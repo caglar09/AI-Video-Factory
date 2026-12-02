@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acpAllowed, acpChoice, acpCommandLine, AGY_BACKEND, cleanAcpSettings, cleanModelSettings, modelFor, parseAcpChoice } from "../src/models.ts";
+import { acpAllowed, acpChoice, acpCommandLine, AGY_BACKEND, CODEX_BACKEND, cleanAcpSettings, cleanModelSettings, modelFor, parseAcpChoice } from "../src/models.ts";
 
 describe("ajan model seçimi", () => {
   it("bilinmeyen ajan ve model atılır", () => {
@@ -42,6 +42,8 @@ describe("ajan model seçimi", () => {
 
   it("çalıştırma izni: hazır tanım birebir, yoksa sunucunun izin listesi; izin atlatan bayrak asla", () => {
     expect(acpAllowed(AGY_BACKEND)).toBe(true);
+    expect(acpAllowed(CODEX_BACKEND)).toBe(true);
+    expect(acpAllowed({ command: "npx", args: ["-y", "@zed-industries/codex-acp@9.9.9"] })).toBe(false);
     expect(acpAllowed({ command: "agy", args: ["acp", "--sandbox"] })).toBe(false);
     expect(acpAllowed({ command: "agy", args: ["chat"] })).toBe(false);
     expect(acpAllowed({ command: "evil.exe", args: [] })).toBe(false);

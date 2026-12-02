@@ -1,8 +1,11 @@
 "use client";
 
-import { AGY_BACKEND, type AcpBackend, type ModelSettings } from "@ys/core/models";
+import { ACP_PRESETS, type AcpBackend, type ModelSettings } from "@ys/core/models";
 import { useState } from "react";
 import { useI18n } from "../locale-provider";
+
+/** Hazır tanımların düğme metinleri (anahtarlar türlü olduğundan elle eşlenir). */
+const PRESET_LABEL: Record<string, "models.acp.add.agy" | "models.acp.add.codex"> = { agy: "models.acp.add.agy", codex: "models.acp.add.codex" };
 
 export interface AcpSaved {
   acp: { backends: AcpBackend[] };
@@ -41,10 +44,10 @@ export function AcpAgents({ backends, onSaved }: { backends: AcpBackend[]; onSav
   const save = (list: AcpBackend[]) => call<AcpSaved>("/api/settings/acp", { method: "PUT", body: JSON.stringify({ backends: list }) });
   const discover = (id: string) => call<AcpSaved>("/api/settings/acp/discover", { method: "POST", body: JSON.stringify({ id }) });
 
-  const addAgy = () =>
-    run("agy", async () => {
-      await save([...backends, AGY_BACKEND]);
-      return discover(AGY_BACKEND.id);
+  const addPreset = (preset: AcpBackend) =>
+    run(preset.id, async () => {
+      await save([...backends, preset]);
+      return discover(preset.id);
     });
   const addCustom = () =>
     run("new", async () => {
@@ -81,11 +84,11 @@ export function AcpAgents({ backends, onSaved }: { backends: AcpBackend[]; onSav
         ))}
       </div>
       <div className="mt-3 flex flex-wrap items-end gap-2 text-sm">
-        {!backends.some((b) => b.id === AGY_BACKEND.id) && (
-          <button className="btn-primary py-1 text-xs" disabled={!!busy} onClick={addAgy}>
-            {busy === "agy" ? t("models.acp.discovering") : t("models.acp.addAgy")}
+        {ACP_PRESETS.filter((p) => !backends.some((b) => b.id === p.id)).map((p) => (
+          <button key={p.id} className="btn-primary py-1 text-xs" disabled={!!busy} onClick={() => addPreset(p)}>
+            {busy === p.id ? t("models.acp.discovering") : t(PRESET_LABEL[p.id] ?? "models.acp.add")}
           </button>
-        )}
+        ))}
         {(["id", "label", "command", "args"] as const).map((field) => (
           <label key={field} className="grid gap-0.5 text-xs text-muted">
             {t(`models.acp.field.${field}`)}
