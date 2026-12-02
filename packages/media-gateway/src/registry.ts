@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ComfyUiAdapter, type ComfyWorkflowSpec } from "./providers/comfyui.ts";
+import { OmniRouteImageAdapter } from "./providers/omniroute.ts";
 import { WhisperCppSttAdapter } from "./providers/whisper.ts";
 import { ElevenLabsMusicAdapter, ElevenLabsSfxAdapter, ElevenLabsSttAdapter, ElevenLabsTtsAdapter } from "./providers/elevenlabs.ts";
 import { FalAdapter } from "./providers/fal.ts";
@@ -181,6 +182,19 @@ export function createProvidersFromEnv(
     );
   } else {
     skipped.push(msg("gw.skip.noKey", { scope: "elevenlabs:*", key: "ELEVENLABS_API_KEY" }));
+  }
+
+  // --- OmniRoute (yerel OpenAI uyumlu yönlendirici): abonelikle (Antigravity, Codex…) görsel; fiyat ücretsiz sayılır ---
+  if (env.OMNIROUTE_IMAGE_MODEL) {
+    providers.push(
+      new OmniRouteImageAdapter({
+        baseUrl: env.OMNIROUTE_URL || "http://localhost:20128",
+        model: env.OMNIROUTE_IMAGE_MODEL,
+        apiKey: env.OMNIROUTE_KEY || undefined,
+      }),
+    );
+  } else {
+    skipped.push(msg("gw.skip.omniroute"));
   }
 
   // --- Yerel konuşmadan metin (whisper.cpp): ücretsiz, yönlendirici kuruluysa Scribe'dan önce seçer ---

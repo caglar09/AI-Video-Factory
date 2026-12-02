@@ -46,6 +46,7 @@ describe("createProvidersFromEnv", () => {
         "fal:* (FAL_KEY yok)",
         "gemini:* (GEMINI_API_KEY yok)",
         "elevenlabs:* (ELEVENLABS_API_KEY yok)",
+        "omniroute:* (OMNIROUTE_IMAGE_MODEL yok)",
         "local:whisper (YS_WHISPER veya YS_WHISPER_MODEL yok)",
       ],
     });
@@ -58,6 +59,7 @@ describe("createProvidersFromEnv", () => {
       "fal:* (no FAL_KEY)",
       "gemini:* (no GEMINI_API_KEY)",
       "elevenlabs:* (no ELEVENLABS_API_KEY)",
+      "omniroute:* (no OMNIROUTE_IMAGE_MODEL)",
       "local:whisper (no YS_WHISPER or YS_WHISPER_MODEL)",
     ]);
     const veo = rawEnv({ GEMINI_API_KEY: "g", GEMINI_VEO_MODEL: "veo-x" }, empty).providers.find((p) => p.id === "gemini:veo")!;
