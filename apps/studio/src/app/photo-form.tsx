@@ -7,6 +7,7 @@ import { STYLE_PACKS } from "@ys/core";
 import { useI18n } from "./locale-provider";
 
 interface Project { id: string; name: string }
+interface Character { id: string; name: string; identityCard?: { status: "draft" | "ready" } | null }
 interface Work { id: string; projectId: string; done: Record<string, string> }
 
 export function PhotoForm() {
@@ -14,14 +15,18 @@ export function PhotoForm() {
   const router = useRouter();
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState("");
+  const [characters, setCharacters] = useState<Character[]>([]);
   const [work, setWork] = useState<Work>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"single" | "variations" | "batch">("single");
   const [retryReady, setRetryReady] = useState(false);
 
-  useEffect(() => { void fetch("/api/projects").then((r) => r.json()).then((b: { projects?: Project[] }) => {
-    const rows = b.projects ?? []; setProjects(rows); setProjectId(rows[0]?.id ?? "");
+  useEffect(() => { void Promise.all([fetch("/api/projects"), fetch("/api/characters/studio").catch(() => null)]).then(async ([projectsRes, charactersRes]) => {
+    if (!projectsRes.ok) throw new Error(t("photo.loadFailed"));
+    const projectBody = await projectsRes.json() as { projects?: Project[] };
+    const characterBody = charactersRes?.ok ? await charactersRes.json() as { characters?: Character[] } : {};
+    const rows = projectBody.projects ?? []; setProjects(rows); setProjectId(rows[0]?.id ?? ""); setCharacters((characterBody.characters ?? []).filter((c) => c.identityCard?.status === "ready"));
   }).catch(() => setError(t("photo.loadFailed"))); }, [t]);
 
   useEffect(() => {
@@ -41,7 +46,9 @@ export function PhotoForm() {
         }
         if (b.job?.status === "error") {
           setError(t("photo.jobFailed")); setBusy(false); setRetryReady(true);
-        } else if (b.job?.status === "done") router.push(`/gallery?projectId=${work.projectId}`);
+          return;
+        }
+        if (b.job?.status === "done") router.push(`/gallery?projectId=${work.projectId}`);
       }).catch(() => { setError(t("photo.loadFailed")); setBusy(false); setRetryReady(true); });
     }, 1500);
     return () => window.clearTimeout(timer);
@@ -66,6 +73,8 @@ export function PhotoForm() {
         count: mode === "variations" ? Number(form.get("count")) : 1, aspectRatio: form.get("aspectRatio"), sizePreset: form.get("sizePreset"),
         stylePackId: form.get("stylePackId") || undefined, styleLock: form.get("styleLock") === "on", improvePrompt: form.get("improvePrompt") === "on",
         tier: "economy",
+        budgetUsd: Number(form.get("budgetUsd")),
+        characterId: form.get("characterId") || undefined,
       };
       const response = await fetch(`/api/projects/${selected}/works`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: body }) });
       const result = await response.json() as { work?: Work; error?: string };
@@ -74,11 +83,17 @@ export function PhotoForm() {
     } catch (e) { setError(e instanceof Error ? e.message : t("photo.jobFailed")); setBusy(false); }
   }
 
-  async function retryWork(currentWork: Work) {
+  async function retryWork(currentWork: Work, form: HTMLFormElement) {
+    const budgetUsd = Number(new FormData(form).get("budgetUsd"));
+    if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) {
+      setError(t("photo.budgetRequired"));
+      setRetryReady(true);
+      return;
+    }
     setBusy(true); setError(""); setRetryReady(false);
     try {
       const response = await fetch(`/api/projects/${currentWork.projectId}/works`, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workId: currentWork.id }),
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workId: currentWork.id, budgetUsd }),
       });
       const result = await response.json() as { work?: Work; error?: string };
       if (!response.ok || !result.work) throw new Error(result.error ?? t("photo.jobFailed"));
@@ -98,11 +113,15 @@ export function PhotoForm() {
         <div><label className="label" htmlFor="aspectRatio">{t("photo.ratio")}</label><select id="aspectRatio" name="aspectRatio" className="field" defaultValue="1:1"><option>1:1</option><option>16:9</option><option>9:16</option></select></div>
         <div><label className="label" htmlFor="sizePreset">{t("photo.size")}</label><select id="sizePreset" name="sizePreset" className="field" defaultValue="medium"><option value="small">{t("photo.small")}</option><option value="medium">{t("photo.medium")}</option><option value="large">{t("photo.large")}</option></select><p className="mt-1 text-xs text-muted">{t("photo.sizeHint")}</p></div>
       </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div><label className="label" htmlFor="characterId">{t("photo.character")}</label><select id="characterId" name="characterId" className="field" defaultValue=""><option value="">{t("photo.noCharacter")}</option>{characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}</select></div>
+        <div><label className="label" htmlFor="budgetUsd">{t("photo.budget")}</label><input id="budgetUsd" name="budgetUsd" type="number" min="0.01" step="0.01" required className="field" /><p className="mt-1 text-xs text-muted">{t("photo.budgetHint")}</p></div>
+      </div>
       <div><label className="label" htmlFor="stylePackId">{t("photo.style")}</label><select id="stylePackId" name="stylePackId" className="field" defaultValue=""><option value="">{t("photo.noStyle")}</option>{STYLE_PACKS.map((pack) => <option key={pack.id} value={pack.id}>{pack.name[locale]}</option>)}</select></div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="styleLock" />{t("photo.styleLock")}</label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="improvePrompt" />{t("photo.improve")}</label>
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
-      {retryReady && work && <button type="button" onClick={() => void retryWork(work)} disabled={busy} className="btn-primary justify-center px-4 py-2">{t("photo.retry")}</button>}
+      {retryReady && work && <button type="button" onClick={(event) => void retryWork(work, event.currentTarget.form!)} disabled={busy} className="btn-primary justify-center px-4 py-2">{t("photo.retry")}</button>}
       <button type="submit" disabled={busy || retryReady} className="btn-primary justify-center px-4 py-2">{busy ? t("photo.working") : t("photo.generate")}</button>
     </div>
     <aside className="card h-fit space-y-3"><h2 className="font-semibold">{t("photo.gallery")}</h2><p className="text-sm text-muted">{t("photo.galleryHint")}</p><Link className="text-sm text-accent underline" href="/gallery">{t("photo.openGallery")} →</Link></aside>

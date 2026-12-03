@@ -2,18 +2,21 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { PhotoWorkInput, STYLE_PACKS } from "@ys/core";
+import { CharacterIdentityCard, PhotoWorkInput, STYLE_PACKS } from "@ys/core";
 import type { AgentDeps } from "@ys/agents";
 import type { MediaGateway } from "@ys/media-gateway";
 import { FsAssetStore } from "@ys/storage";
 import { PhotoWorkModule } from "../src/photo.ts";
-import { listGallery, ProjectRepo, runWork, type WorkState } from "../src/works.ts";
+import { addGalleryItem, listGallery, ProjectRepo, runWork, type WorkState } from "../src/works.ts";
+import { CharacterRepository } from "../src/characters.ts";
 
 const improveAgent = vi.hoisted(() => vi.fn(async (prompt: string, _deps?: unknown, hooks?: { signal?: AbortSignal; onResult?: (result: unknown) => void | Promise<void> }) => {
   await hooks?.onResult?.({ data: { prompt: `AI: ${prompt}` }, name: "art-director", model: "fake:cheap", costUsd: 0.02, durationMs: 5 });
   return `AI: ${prompt}`;
 }));
-vi.mock("@ys/agents", () => ({ improvePhotoPrompt: improveAgent }));
+const guessImage = vi.hoisted(() => vi.fn(async () => ({ data: { guess: "Mina", confidence: 9 }, name: "asset-guess", model: "fake", costUsd: 0.01, durationMs: 1 })));
+const gateImage = vi.hoisted(() => vi.fn(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 })));
+vi.mock("@ys/agents", () => ({ improvePhotoPrompt: improveAgent, assetGuess: guessImage, assetGate: gateImage }));
 
 const store = () => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-photo-")));
 
@@ -22,6 +25,30 @@ async function workFor(s: FsAssetStore, input: unknown): Promise<WorkState> {
   const project = await repo.create("Photo test");
   const work = await repo.createWork(project.id, "photo", input as Record<string, unknown>);
   return work;
+}
+
+async function readyCharacter(s: FsAssetStore, projectId: string) {
+  const characters = new CharacterRepository(s);
+  const character = await characters.create({ name: "Mina", description: "Short dark hair, blue jacket", distinctive: ["silver earrings"] });
+  const source = await new ProjectRepo(s).createWork(projectId, "character", {});
+  const ids: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const item = await addGalleryItem(s, new Uint8Array([10 + i]), {
+      media: "image", mimeType: "image/png", source: { kind: "character", projectId, workId: source.id, stage: "generate" },
+      characterIds: [character.id], tags: [`view:${i}`],
+    });
+    ids.push(item.id);
+  }
+  const now = new Date().toISOString();
+  const card = CharacterIdentityCard.parse({
+    id: "mina-card", characterId: character.id, views: { front: ids[0], side: ids[1], back: ids[2] },
+    expressions: Array.from({ length: 4 }, (_, i) => ({ id: `e${i}`, label: `expression ${i}`, itemId: ids[0]! })),
+    poses: Array.from({ length: 4 }, (_, i) => ({ id: `p${i}`, label: `pose ${i}`, itemId: ids[0]! })),
+    status: "ready", createdAt: now, updatedAt: now,
+  });
+  await characters.saveIdentityCard(character.id, card);
+  await characters.update(character.id, { referenceItemIds: ids });
+  return character;
 }
 
 function fakeGateway(s: FsAssetStore) {
@@ -38,7 +65,7 @@ describe("photo work module", () => {
   it("sends a single t2i request through the gateway and writes a gallery item", async () => {
     const s = store();
     const gateway = fakeGateway(s);
-    const work = await workFor(s, PhotoWorkInput.parse({ mode: "single", prompt: "A red bicycle" }));
+    const work = await workFor(s, PhotoWorkInput.parse({ mode: "single", prompt: "A red bicycle", budgetUsd: 1 }));
     await runWork(s, work, PhotoWorkModule({ store: s, gateway }), {});
     expect(gateway.generate).toHaveBeenCalledTimes(1);
     expect(gateway.generate.mock.calls[0]![0]).toMatchObject({ capability: "t2i", prompt: "A red bicycle", aspectRatio: "1:1" });
@@ -49,7 +76,7 @@ describe("photo work module", () => {
   it("creates prompt variations with distinct seeds and gallery parent links", async () => {
     const s = store();
     const gateway = fakeGateway(s);
-    const work = await workFor(s, PhotoWorkInput.parse({ mode: "variations", prompt: "A kite", count: 3 }));
+    const work = await workFor(s, PhotoWorkInput.parse({ mode: "variations", prompt: "A kite", count: 3, budgetUsd: 1 }));
     await runWork(s, work, PhotoWorkModule({ store: s, gateway }), {});
     const requests = gateway.generate.mock.calls.map(([request]) => request);
     expect(requests).toHaveLength(3);
@@ -70,7 +97,7 @@ describe("photo work module", () => {
       await s.put(key, new Uint8Array([calls]));
       return { providerId: "fake:image", costMicros: 10, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
     }) } as unknown as Pick<MediaGateway, "generate"> & { generate: ReturnType<typeof vi.fn> };
-    const work = await workFor(s, PhotoWorkInput.parse({ mode: "batch", prompt: "", batchPrompts: ["A kite", "A boat"] }));
+    const work = await workFor(s, PhotoWorkInput.parse({ mode: "batch", prompt: "", batchPrompts: ["A kite", "A boat"], budgetUsd: 1 }));
     const module = PhotoWorkModule({ store: s, gateway });
     await expect(runWork(s, work, module)).rejects.toThrow("temporary provider error");
     const partial = await listGallery(s, { kind: "photo", projectId: work.projectId });
@@ -90,7 +117,7 @@ describe("photo work module", () => {
     const improvePrompt = vi.fn(async (prompt: string) => `Editorial: ${prompt}`);
     const style = STYLE_PACKS[0]!;
     const work = await workFor(s, PhotoWorkInput.parse({
-      mode: "batch", prompt: "", batchPrompts: ["A kite", "A boat"], stylePackId: style.id, styleLock: true, improvePrompt: true, aspectRatio: "9:16", sizePreset: "large",
+      mode: "batch", prompt: "", batchPrompts: ["A kite", "A boat"], stylePackId: style.id, styleLock: true, improvePrompt: true, aspectRatio: "9:16", sizePreset: "large", budgetUsd: 1,
     }));
     const module = PhotoWorkModule({ store: s, gateway, improvePrompt });
     await runWork(s, work, module, {});
@@ -108,7 +135,7 @@ describe("photo work module", () => {
   it("uses the default fake prompt agent and rejects malformed persisted work state", async () => {
     const s = store();
     const gateway = fakeGateway(s);
-    const work = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair", improvePrompt: true }));
+    const work = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair", improvePrompt: true, budgetUsd: 1 }));
     const agentDeps: AgentDeps = { models: { "art-director": "claude-haiku-5-5" }, acp: [], log: vi.fn() };
     const onAgentResult = vi.fn();
     const signal = new AbortController().signal;
@@ -118,16 +145,164 @@ describe("photo work module", () => {
     expect(onAgentResult).toHaveBeenCalledWith(expect.objectContaining({ model: "fake:cheap", costUsd: 0.02 }));
     expect(gateway.generate.mock.calls[0]![0].prompt).toBe("AI: A chair");
 
-    const invalid = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair" }));
+    const invalid = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair", budgetUsd: 1 }));
     invalid.input.resolvedPrompts = [42];
     await new ProjectRepo(s).saveWork(invalid);
     await expect(runWork(s, invalid, PhotoWorkModule({ store: s, gateway }), { from: "generate" })).rejects.toThrow("hazırlanmış istem bulunamadı");
   });
 
+  it("uses a ready identity card for i2i and retries a failed photo gate within the media cap", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Character photo");
+    const character = await readyCharacter(s, project.id);
+    const scores = [{ recognizable: 4, limbs: 6 }, { recognizable: 8, limbs: 7 }];
+    gateImage.mockImplementation(async () => ({ data: { ...(scores.shift() ?? { recognizable: 8, limbs: null }), fidelity: 8, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }) as never);
+    const gateway = fakeGateway(s);
+    const work = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Mina at a cafe", characterId: character.id, budgetUsd: 0.5, providerId: "fake:image", stylePackId: STYLE_PACKS[0]!.id, styleLock: true }));
+    await runWork(s, work, PhotoWorkModule({ store: s, gateway }));
+    expect(gateway.generate).toHaveBeenCalledTimes(2);
+    expect(gateway.generate.mock.calls[0]![0]).toMatchObject({ capability: "i2i_multiref", refs: [expect.any(Object), expect.any(Object), expect.any(Object)] });
+    expect(gateway.generate.mock.calls[0]![1].budgetCapMicros).toBe(500_000);
+    expect((await listGallery(s, { kind: "photo", projectId: project.id })).map((item) => item.tags)).toContainEqual(expect.arrayContaining(["quality:passed"]));
+    gateImage.mockReset();
+    gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
+  });
+
+  it("scores an interrupted referenced photo without paying for another image and rejects missing bytes", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Interrupted photo");
+    const character = await readyCharacter(s, project.id);
+    const gateway = fakeGateway(s);
+    const work = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Mina reading", characterId: character.id, budgetUsd: 1 }));
+    await s.put("assets/interrupted.png", new Uint8Array([42]));
+    work.input.resolvedPrompts = ["Mina reading"];
+    work.input.photoOutputs = [{ index: 0, prompt: "Mina reading", fileKey: "assets/interrupted.png", mimeType: "image/png", providerId: "fake:image", costMicros: 10, cacheHit: true, attempts: 1 }];
+    await new ProjectRepo(s).saveWork(work);
+    await runWork(s, work, PhotoWorkModule({ store: s, gateway }), { only: "generate" });
+    expect(gateway.generate).not.toHaveBeenCalled();
+    expect((await listGallery(s, { kind: "photo", projectId: project.id }))[0]?.characterIds).toEqual([character.id]);
+
+    const missing = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Mina outside", characterId: character.id, budgetUsd: 1 }));
+    missing.input.resolvedPrompts = ["Mina outside"];
+    missing.input.photoOutputs = [{ index: 0, prompt: "Mina outside", fileKey: "assets/missing.png", mimeType: "image/png", providerId: "fake:image", costMicros: 10, cacheHit: true, attempts: 1 }];
+    await new ProjectRepo(s).saveWork(missing);
+    await expect(runWork(s, missing, PhotoWorkModule({ store: s, gateway }), { only: "generate" })).rejects.toThrow("depoda bulunamadı");
+  });
+
+  it("does not exceed three paid draws when the best failed photo came from an earlier attempt", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Photo draw ceiling");
+    const character = await readyCharacter(s, project.id);
+    const scores = [6, 5, 4];
+    gateImage.mockImplementation(async () => ({ data: { recognizable: scores.shift() ?? 4, fidelity: 8, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+    const gateway = fakeGateway(s);
+    const work = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Mina at sunset", characterId: character.id, budgetUsd: 1 }));
+    work.input.resolvedPrompts = ["Mina at sunset"];
+    await new ProjectRepo(s).saveWork(work);
+    const module = PhotoWorkModule({ store: s, gateway });
+
+    await expect(runWork(s, work, module, { only: "generate" })).rejects.toThrow("kalite kapısını geçemedi");
+    expect(gateway.generate).toHaveBeenCalledTimes(3);
+    await expect(runWork(s, work, module, { only: "generate" })).rejects.toThrow("kalite kapısını geçemedi");
+    expect(gateway.generate).toHaveBeenCalledTimes(3);
+
+    gateImage.mockReset();
+    gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
+  });
+
+  it("accepts legacy photo jobs without a budget but refuses generation before any paid call", async () => {
+    const s = store();
+    const gateway = fakeGateway(s);
+    const work = await workFor(s, { prompt: "Legacy portrait" });
+    expect(PhotoWorkInput.parse(work.input)).not.toHaveProperty("budgetUsd");
+    work.input.resolvedPrompts = ["Legacy portrait"];
+    await new ProjectRepo(s).saveWork(work);
+
+    await expect(runWork(s, work, PhotoWorkModule({ store: s, gateway }), { only: "generate" })).rejects.toThrow("bütçe tavanı girin");
+    expect(gateway.generate).not.toHaveBeenCalled();
+  });
+
+  it("continues generation when scoring a persisted candidate does not pass", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Rescore failure");
+    const character = await readyCharacter(s, project.id);
+    const scores = [1, 8];
+    gateImage.mockImplementation(async () => ({ data: { recognizable: scores.shift() ?? 8, fidelity: 8, limbs: null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+    const gateway = fakeGateway(s);
+    const work = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Mina at home", characterId: character.id, budgetUsd: 1 }));
+    await s.put("assets/unscored.png", new Uint8Array([80]));
+    work.input.resolvedPrompts = ["Mina at home"];
+    work.input.photoOutputs = [{ index: 0, prompt: "Mina at home", fileKey: "assets/unscored.png", mimeType: "image/png", providerId: "fake", costMicros: 1, cacheHit: true, attempts: 1 }];
+    await new ProjectRepo(s).saveWork(work);
+    await runWork(s, work, PhotoWorkModule({ store: s, gateway }), { only: "generate" });
+    expect(gateway.generate).toHaveBeenCalledTimes(1);
+    expect((await listGallery(s, { kind: "photo", projectId: project.id }))[0]?.tags).toContain("quality:passed");
+    gateImage.mockReset();
+    gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
+  });
+
+  it("requires a ready card, resolves each referenced gallery item, skips passed persisted outputs and honors abort", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Card requirements");
+    const character = await readyCharacter(s, project.id);
+    const gateway = fakeGateway(s);
+    const module = PhotoWorkModule({ store: s, gateway });
+    const noCardCharacter = await new CharacterRepository(s).create({ name: "Ari", description: "Green hat" });
+    const noCard = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Ari", characterId: noCardCharacter.id, budgetUsd: 1 }));
+    await runWork(s, noCard, module, { until: "prompt" });
+    await expect(runWork(s, noCard, module, { only: "generate" })).rejects.toThrow("hazır kimlik kartı yok");
+
+    const characters = new CharacterRepository(s);
+    const card = await characters.getIdentityCard(character.id);
+    const brokenId = card!.views.front!;
+    await s.delete(`gallery/items/${brokenId}.json`);
+    const missingRef = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Mina", characterId: character.id, budgetUsd: 1 }));
+    await runWork(s, missingRef, module, { until: "prompt" });
+    await expect(runWork(s, missingRef, module, { only: "generate" })).rejects.toThrow("Karakter referansı galeride bulunamadı");
+
+    const ready = await readyCharacter(s, project.id);
+    const persisted = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Mina", characterId: ready.id, budgetUsd: 1 }));
+    await s.put("assets/passed.png", new Uint8Array([99]));
+    persisted.input.resolvedPrompts = ["Mina"];
+    persisted.input.photoOutputs = [{ index: 0, prompt: "Mina", fileKey: "assets/passed.png", mimeType: "image/png", providerId: "fake", costMicros: 0, cacheHit: true, attempts: 1, passed: true, scores: { recognizable: 8, fidelity: 8 } }];
+    await new ProjectRepo(s).saveWork(persisted);
+    await runWork(s, persisted, module, { only: "generate" });
+    expect(gateway.generate).not.toHaveBeenCalled();
+
+    const aborted = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Mina running", characterId: ready.id, budgetUsd: 1 }));
+    await runWork(s, aborted, module, { until: "prompt" });
+    await expect(module.stages.generate!(aborted, { signal: { aborted: true, reason: undefined } as AbortSignal })).rejects.toThrow("iptal");
+
+    const noOutput = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Mina outdoors", characterId: ready.id, budgetUsd: 1 }));
+    await runWork(s, noOutput, module, { until: "prompt" });
+    const emptyGateway = { generate: vi.fn(async () => ({ providerId: "fake", costMicros: 0, cacheHit: false, files: [] })) } as unknown as Pick<MediaGateway, "generate">;
+    await expect(runWork(s, noOutput, PhotoWorkModule({ store: s, gateway: emptyGateway }), { only: "generate" })).rejects.toThrow("çıktı döndürmedi");
+
+    const missingBytes = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Mina indoors", characterId: ready.id, budgetUsd: 1 }));
+    await runWork(s, missingBytes, module, { until: "prompt" });
+    const missingGateway = { generate: vi.fn(async () => ({ providerId: "fake", costMicros: 0, cacheHit: false, files: [{ key: "assets/no-bytes.png", uri: "assets/no-bytes.png", mimeType: "image/png" }] })) } as unknown as Pick<MediaGateway, "generate">;
+    await expect(runWork(s, missingBytes, PhotoWorkModule({ store: s, gateway: missingGateway }), { only: "generate" })).rejects.toThrow("depoda bulunamadı");
+  });
+
+  it("saves the best rejected photo after its bounded identity retries", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Rejected photo");
+    const character = await readyCharacter(s, project.id);
+    gateImage.mockImplementation(async () => ({ data: { recognizable: 1, fidelity: 1, limbs: null, defects: ["wrong identity"] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+    const gateway = fakeGateway(s);
+    const work = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Mina outside", characterId: character.id, budgetUsd: 1 }));
+    await expect(runWork(s, work, PhotoWorkModule({ store: s, gateway }))).rejects.toThrow("kalite kapısını geçemedi");
+    expect(gateway.generate).toHaveBeenCalledTimes(3);
+    expect((await listGallery(s, { kind: "photo", projectId: project.id }))[0]?.tags).toContain("quality:rejected");
+    await expect(runWork(s, work, PhotoWorkModule({ store: s, gateway }), { only: "review" })).rejects.toThrow("kalite kapısını geçemedi");
+    gateImage.mockReset();
+    gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
+  });
+
   it("reuses a persisted improved prompt after the prompt stage was interrupted", async () => {
     const s = store();
     const gateway = fakeGateway(s);
-    const work = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair", improvePrompt: true }));
+    const work = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair", improvePrompt: true, budgetUsd: 1 }));
     work.input.resolvedPrompts = ["Editorial chair photo"];
     await new ProjectRepo(s).saveWork(work);
     improveAgent.mockClear();
@@ -145,18 +320,18 @@ describe("photo work module", () => {
       [{ ...validBase, mimeType: 0 }], [{ ...validBase, providerId: 0 }], [{ ...validBase, costMicros: "0" }], [{ ...validBase, cacheHit: 0 }],
     ];
     for (const records of recordsToReject) {
-      const work = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair" }));
+      const work = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair", budgetUsd: 1 }));
       work.input.resolvedPrompts = ["A chair"];
       work.input.photoOutputs = records;
       await new ProjectRepo(s).saveWork(work);
       await expect(runWork(s, work, PhotoWorkModule({ store: s, gateway }), { from: "generate" })).rejects.toThrow("çıktı kaydı geçersiz");
     }
 
-    const noFile = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair" }));
+    const noFile = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair", budgetUsd: 1 }));
     const emptyGateway = { generate: vi.fn(async () => ({ providerId: "fake", costMicros: 0, cacheHit: false, files: [] })) } as unknown as Pick<MediaGateway, "generate">;
     await expect(runWork(s, noFile, PhotoWorkModule({ store: s, gateway: emptyGateway }), {})).rejects.toThrow("çıktı döndürmedi");
 
-    const missing = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair" }));
+    const missing = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair", budgetUsd: 1 }));
     const missingGateway = { generate: vi.fn(async () => ({ providerId: "fake", costMicros: 0, cacheHit: false, files: [{ key: "assets/missing.png", uri: "assets/missing.png", mimeType: "image/png" }] })) } as unknown as Pick<MediaGateway, "generate">;
     await expect(runWork(s, missing, PhotoWorkModule({ store: s, gateway: missingGateway }), {})).rejects.toThrow("depoda bulunamadı");
   });
@@ -164,14 +339,14 @@ describe("photo work module", () => {
   it("rejects unavailable locked styles and missing prepared prompts", async () => {
     const s = store();
     const gateway = fakeGateway(s);
-    const invalidStyle = await workFor(s, { mode: "single", prompt: "A chair", styleLock: true, stylePackId: "not-a-pack" });
+    const invalidStyle = await workFor(s, { mode: "single", prompt: "A chair", styleLock: true, stylePackId: "not-a-pack", budgetUsd: 1 });
     await expect(runWork(s, invalidStyle, PhotoWorkModule({ store: s, gateway }), {})).rejects.toThrow("stil paketi bulunamadı");
     const module = PhotoWorkModule({ store: s, gateway });
-    const invalidInput = await workFor(s, { mode: "single", prompt: "A chair", styleLock: true, stylePackId: "not-a-pack" });
+    const invalidInput = await workFor(s, { mode: "single", prompt: "A chair", styleLock: true, stylePackId: "not-a-pack", budgetUsd: 1 });
     await expect(module.stages.brief!(invalidInput, { signal: undefined })).rejects.toThrow("stil paketi bulunamadı");
     await expect(module.stages.prompt!(invalidInput, { signal: undefined })).rejects.toThrow("stil paketi bulunamadı");
     for (const resolvedPrompts of [null, [], [42]]) {
-      const missingPrompt = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair" }));
+      const missingPrompt = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair", budgetUsd: 1 }));
       missingPrompt.input.resolvedPrompts = resolvedPrompts;
       await new ProjectRepo(s).saveWork(missingPrompt);
       await expect(runWork(s, missingPrompt, module, { from: "generate" })).rejects.toThrow("hazırlanmış istem bulunamadı");

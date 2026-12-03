@@ -96,8 +96,8 @@ Fotoğraf işinin girdisinde `characterId?`, metin kimliği, `styleLock?`, `aspe
 
 | Tür | Aşamalar | Davranış |
 | --- | --- | --- |
-| `photo` | `brief → prompt → generate → review` | `prompt`: gerekirse iyileştir; `generate`: gateway üretimi (count için tekrarlanır); `review`: otomatik kalite kontrol, başarısız ise sınır dahilinde yeni üretim ve sonrasında insan kabulü. |
-| `character` | `brief → identity → references → generate → review` | `identity`: ortak kaydı hazırla; `references`: mevcut referansları yükle; `generate`: ön/yan/arka, ifade ve poz görsellerini üret; `review`: insan onayıyla `ready` yap. |
+| `photo` | `brief → prompt → generate → review` | `prompt`: gerekirse iyileştir; `generate`: gateway üretimi ve karakter kartı seçildiyse referanslı kalite kapısı; geçmeyen çıktıyı `QUALITY_GATE.maxDraws` ile sınırla; `review`: çıktıların galeriye bağını doğrula. Her iş kullanıcı USD medya tavanı ister. |
+| `character` | `brief → identity → references → generate → review` | `identity`: taslak kimlik kartını hazırla; `references`: ortak ve kart referanslarını yükle; `generate`: 3 görünüş, 4 ifade, 4 poz üretip kapıdan geçir; `review`: kartı taslak tut, yalnız açık Stüdyo onayıyla `ready` yap. |
 
 Sıralı listeyi `work-kinds.ts` authoritative hale getirir. Stage fonksiyonları `WorkModule` içinde; her başarı/hata sonrası kayıt ve `from` ile aşağı akış `done` silme Faz 0 davranışına uygun kalır. İnsan onayı mevcut `approved`/`waitingFor` alanları ve `gates` ile ifade edilir. `status: ready` yalnız modül ve sahne bileşenleri gelince işaretlenir. Varyasyon ve toplu sayım aynı photo work'ünde `count`/`parentId` ile temsil edilir; her görsel ayrı gallery item olur.
 
@@ -107,10 +107,10 @@ Sıralı listeyi `work-kinds.ts` authoritative hale getirir. Stage fonksiyonlar�
 | --- | --- |
 | `packages/pipeline/src/lock.ts` | İç key-parametreli acquire fonksiyonu; `acquireLock` eski key üretimini koruyarak delege eder. Video çağıranlarının API'si ve anahtar davranışı değişmez. |
 | `packages/pipeline/src/works.ts` | `createWork` proje varlık kontrolü; `runWork` `ready`-only koruması ve iş kilidi; ortak karakter kayıt okuma/yazma ve galeri bağlantısı için küçük saf repo yardımcıları. |
-| `packages/core/src/work-kinds.ts` | `photo`, 1b sonunda `ready`; `character`, 1c'de tamamlandığında `ready`; mevcut önerilen stage adları korunur; henüz hazır olmayan türler `planned` kalır. |
+| `packages/core/src/work-kinds.ts` | `photo` ve 1c sonunda `character` `ready`; mevcut stage adları korunur; henüz hazır olmayan türler `planned` kalır. |
 | `packages/core/src/characters.ts` (yeni) | `SharedCharacter`, `CharacterIdentityCard` Zod şemaları ve tipleri. |
-| `packages/core/src/rules.ts` | Fotoğraf/karakter kalite alt sınırı ve yeniden deneme üst sınırı; önce mevcut eşiklerden ayrıştırıp karar verilecek. Fotoğraf eşiği hazır kabul edilmez. |
-| `packages/media-gateway/src/providers/omniroute.ts` | `i2i_multiref` kabiliyeti; olası `/v1/images/edits` multipart isteği, ref dosyaları, prompt, size ve response parse; `capabilities` ve `maxRefs` ilanı. Şema/endpoint deneyle kanıtlanana kadar `verified: false`, üretimde opsiyonel/kapalı. |
+| `packages/core/src/rules.ts` | Fotoğraf kalite kapısı mevcut `QUALITY_GATE` eşiklerini ve `maxDraws` değerini kullanır; yeni eşik kodu eklenmez. `limbsMin` yalnız puan dönerse uygulanır. |
+| `packages/media-gateway/src/providers/omniroute.ts` | `i2i_multiref` `/v1/images/edits` multipart mock adapter'ı; `verified: false`; yalnız `OMNIROUTE_I2I_ENABLED=1` ile açıkça kaydedilir, varsayılan kapalıdır. Gerçek çağrı yoktur. |
 | `packages/media-gateway/src/schemas.ts`, `gateway.ts`, `pricing.ts`, sağlayıcı konfigürasyonu | Gerekirse capability literal'i ve refs hash/billing/caching davranışı; yalnız gateway sözleşmesi destekliyorsa. `refs` cache hash'ine dahil ve dosyalar büyükse boyut/format limiti. Dosya adları yerel repo incelemesinde teyit edilmeli. |
 | `packages/pipeline/src/photo.ts` (yeni) | Fotoğraf için saf stage/module kurucusu; prompt, gateway generation, gallery item ekleme ve gate/retry orchestration. Video pipeline'a import veya dispatch yok. |
 | `packages/pipeline/src/character-work.ts` (yeni) | Character work stages; banka adaptörü ve kimlik kartı referanslarını kullanır. |
@@ -219,6 +219,11 @@ Her PR'de repo kuralı gereği `pnpm typecheck && pnpm test` çalıştırılmal�
 3. OmniRoute i2i `verified: false` ve kapalı kalır. Gerçek endpoint denemesi ancak ayrıca açık kullanıcı izniyle yapılır.
 4. Gerçek deneme için harcama tavanı 1c'de `pnpm ys plan --cap i2i_multiref` çıktısı görüldükten sonra kararlaştırılır.
 5. 10 istem ölçütü için mock'lu yazılım akışı ve kullanıcının gerçek görsel kabulü ayrı sonuçlar olarak raporlanır.
+6. Kimlik kartı alanları: ön/yan/arka görünüş ve tam 4 ifade + 4 poz; kart ilk üretimden sonra `draft` kalır, kullanıcı onayı `ready` yapar.
+7. Ücretli görsel işlerinde kullanıcı iş başına USD tavanı girer. `ledger.spent` yalnız medya giderlerini sayar; `llm` kayıtları tavana dahil edilmez ve ayrı raporlanır.
+8. Fotoğraf/karakter kalite kapısı `recognizableMin.character`, `fidelityMin`, `limbsMin` ve `maxDraws` için `QUALITY_GATE`/`gatePasses` kullanır. Referans varken null sadakat puanı kapıyı geçmez; `limbs` ancak skor dönerse değerlendirilir.
+9. İyileştirme ve kalite kontrol için var olan `art-director`, `asset-guess`, `asset-gate` rolleri kullanılır; yeni role eklenmez. Kalite ajanları ucuz varsayılan tier'de kalır ve LLM maliyeti ledger'a `llm` olarak yazılır.
+10. OmniRoute i2i mock adapter'ı `verified: false` kalır; gerçek deneme, ayrıca açık kullanıcı izni ve maliyet tavanı olmadan yapılmaz.
 
 1a'da CLI komutu eklemek gerekli değil: `CharacterRepository` CRUD API'si pipeline/light package exports üzerinden Studio/API tüketicilerine açılır; CLI, 1b Studio iş akışı netleşince gerekirse eklenir. GC yalnız tasarımda kalır; blob silme kodu eklenmez.
 

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   ContentRejectedError,
   OmniRouteImageAdapter,
+  OmniRouteI2IAdapter,
   createProvidersFromEnv,
   omniRouteRoot,
   rankProviders,
@@ -76,5 +77,51 @@ describe("OmniRouteImageAdapter", () => {
     for (const tier of ["ultra", "economy", "standard", "premium"] as const) {
       expect(rankProviders(providers, req, { tier }).map((r) => r.adapter.id)).toEqual(["omniroute:ag/img"]);
     }
+  });
+
+  it("OmniRoute i2i multipart alanlarını mock fetch'e yollar ve doğrulanmamış kalır", async () => {
+    const { fetch, calls } = mock(() => json({ data: [{ b64_json: Buffer.from([3, 4]).toString("base64") }] }));
+    const adapter = new OmniRouteI2IAdapter({ baseUrl: "http://x:1/v1", model: "ag/img", apiKey: "secret" });
+    const result = await adapter.generate({
+      capability: "i2i_multiref", quality: "standard", prompt: "same character", aspectRatio: "1:1",
+      refs: [{ role: "character", bytes: new Uint8Array([1, 2]), mimeType: "image/png" }],
+    }, { fetch });
+    const form = calls[0]!.init.body as FormData;
+    expect(adapter.verified).toBe(false);
+    expect(adapter.capabilities).toEqual(["i2i_multiref"]);
+    expect(calls[0]!.url).toBe("http://x:1/v1/images/edits");
+    expect(calls[0]!.init.method).toBe("POST");
+    expect((calls[0]!.init.headers as Record<string, string>).Authorization).toBe("Bearer secret");
+    expect((calls[0]!.init.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
+    expect(form.get("model")).toBe("ag/img");
+    expect(form.get("prompt")).toBe("same character");
+    expect(form.get("image[]")).toBeInstanceOf(Blob);
+    expect([...result.files[0]!.bytes]).toEqual([3, 4]);
+  });
+
+  it("i2i adapter stays disabled unless explicitly enabled", () => {
+    const empty = mkdtempSync(join(tmpdir(), "ys-comfy-bos-"));
+    const base = { OMNIROUTE_IMAGE_MODEL: "ag/img" } as unknown as NodeJS.ProcessEnv;
+    const defaultReport = createProvidersFromEnv(base, empty);
+    expect(defaultReport.providers.map((p) => p.capabilities)).toEqual([["t2i"]]);
+    const enabled = createProvidersFromEnv({ ...base, OMNIROUTE_I2I_ENABLED: "1" }, empty);
+    expect(enabled.providers.map((p) => p.capabilities)).toEqual([["t2i"], ["i2i_multiref"]]);
+  });
+
+  it("i2i accepts a mock URL response, downloads the image, and rejects missing refs or empty data", async () => {
+    const { fetch, calls } = mock((url) => url.endsWith("/out.png")
+      ? new Response(new Uint8Array([7, 8]), { headers: { "content-type": "image/webp" } })
+      : json({ data: [{ url: "http://x:1/out.png" }] }));
+    const adapter = new OmniRouteI2IAdapter({ baseUrl: "http://x:1", model: "m" });
+    const input = { capability: "i2i_multiref" as const, quality: "draft" as const, refs: [{ role: "character" as const, bytes: new Uint8Array([1]), mimeType: "image/png" }] };
+    const output = await adapter.generate(input, { fetch });
+    expect(output.files[0]).toMatchObject({ mimeType: "image/webp", bytes: new Uint8Array([7, 8]) });
+    expect(calls).toHaveLength(2);
+    expect((calls[0]!.init.headers as Record<string, string>).Authorization).toBeUndefined();
+    await expect(adapter.generate({ ...input, refs: [] }, { fetch })).rejects.toBeInstanceOf(ContentRejectedError);
+    await expect(adapter.generate(input, { fetch: mock(() => json({ data: [] })).fetch })).rejects.toBeInstanceOf(ContentRejectedError);
+    await expect(adapter.generate(input, { fetch: mock(() => json({ data: [{}] })).fetch })).rejects.toBeInstanceOf(ContentRejectedError);
+    await expect(adapter.generate(input, { fetch: mock(() => json({ error: "route down" })).fetch })).rejects.toBeInstanceOf(ContentRejectedError);
+    await expect(adapter.generate(input, { fetch: mock(() => json({ error: { message: "unsupported" } })).fetch })).rejects.toBeInstanceOf(ContentRejectedError);
   });
 });

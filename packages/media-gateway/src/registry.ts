@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ComfyUiAdapter, type ComfyWorkflowSpec } from "./providers/comfyui.ts";
-import { OmniRouteImageAdapter } from "./providers/omniroute.ts";
+import { OmniRouteI2IAdapter, OmniRouteImageAdapter } from "./providers/omniroute.ts";
 import { WhisperCppSttAdapter } from "./providers/whisper.ts";
 import { ElevenLabsMusicAdapter, ElevenLabsSfxAdapter, ElevenLabsSttAdapter, ElevenLabsTtsAdapter } from "./providers/elevenlabs.ts";
 import { FalAdapter } from "./providers/fal.ts";
@@ -193,6 +193,16 @@ export function createProvidersFromEnv(
         apiKey: env.OMNIROUTE_KEY || undefined,
       }),
     );
+    if (env.OMNIROUTE_I2I_ENABLED === "1") {
+      // Açıldığında ücretsiz/abonelikli i2i'nin ücretli sağlayıcıların önüne geçmesi bilinçli sıralama tercihidir.
+      providers.push(new OmniRouteI2IAdapter({
+        baseUrl: env.OMNIROUTE_URL || "http://localhost:20128",
+        model: env.OMNIROUTE_IMAGE_MODEL,
+        apiKey: env.OMNIROUTE_KEY || undefined,
+      }));
+    } else {
+      skipped.push(msg("gw.skip.omnirouteI2I"));
+    }
   } else {
     skipped.push(msg("gw.skip.omniroute"));
   }

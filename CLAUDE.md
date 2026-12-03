@@ -4,6 +4,7 @@ For scene planning, animation and effects, follow the HyperFrames skill routing 
 
 Plan and architecture: `docs/PROJE_PLANI.md` (Turkish). Before changing a major decision, read the relevant section there and update it if needed.
 - Photo work (`packages/pipeline/src/photo.ts`) runs prompt improvement through the existing `art-director` role and image generation through `MediaGateway`; saved outputs become shared gallery items. Keep tests on fake agents and gateways; never call live providers in tests.
+- Character work uses the shared record and identity card; keep the card draft until Studio approval, route all images through `MediaGateway`, and count only paid media in each required USD work cap (`ledger.spent` excludes `llm`).
 The README is English (`README.md`) with a Turkish copy (`README-TR.md`): when you change one, update the other. CHANGELOG and release notes are English. This file is English.
 
 ## Structure

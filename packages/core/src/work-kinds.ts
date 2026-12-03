@@ -27,7 +27,7 @@ export const WORK_KINDS_REGISTRY: readonly WorkKind[] = [
     stages,
     gates: {},
     outputs: ["image"] as const,
-    status: id === "photo" ? "ready" as const : "planned" as const,
+    status: id === "photo" || id === "character" ? "ready" as const : "planned" as const,
   })),
 ];
 
