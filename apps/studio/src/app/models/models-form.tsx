@@ -1,10 +1,11 @@
 "use client";
 
-import { acpChoice, AGENT_ROLES, DEFAULT_TIER_MODEL, MODEL_CHOICES, type AcpBackend, type AgentRole, type ModelSetting, type ModelSettings } from "@ys/core/models";
-import { useState } from "react";
+import { AGENT_ROLES, DEFAULT_TIER_MODEL, type AcpBackend, type AgentRole, type ModelSetting, type ModelSettings } from "@ys/core/models";
+import { useMemo, useState } from "react";
 import type { MessageKey } from "../../lib/i18n";
 import { useI18n } from "../locale-provider";
 import { AcpAgents } from "./acp-agents";
+import { ModelPicker, pickerOptions } from "./model-picker";
 
 /** Aşamaya göre gruplu ajanlar: kullanıcı hangi işin hangi modelle yapıldığını bir bakışta görür. */
 const GROUPS: { title: MessageKey; roles: AgentRole[] }[] = [
@@ -21,11 +22,25 @@ const GROUPS: { title: MessageKey; roles: AgentRole[] }[] = [
   { title: "models.group.image", roles: ["director"] },
 ];
 
+const ALL_ROLES = GROUPS.flatMap((g) => g.roles);
+
 export function ModelsForm({ initial, acp = [] }: { initial: ModelSettings; acp?: AcpBackend[] }) {
   const { t } = useI18n();
   const [settings, setSettings] = useState<ModelSettings>(initial);
   const [backends, setBackends] = useState<AcpBackend[]>(acp);
   const [saved, setSaved] = useState<"idle" | "saving" | "saved" | "error">("idle");
+
+  const options = useMemo(() => pickerOptions(backends, t("models.group.claude")), [backends, t]);
+
+  /** Birden çok role aynı modeli tek kayıtla uygular; boş değer varsayılana döndürür. */
+  const applyTo = (roles: AgentRole[], value: string) => {
+    const next = { ...settings };
+    for (const r of roles) {
+      if (value) next[r] = value as ModelSetting;
+      else delete next[r];
+    }
+    void save(next);
+  };
 
   const save = async (next: ModelSettings) => {
     setSettings(next);
@@ -52,6 +67,13 @@ export function ModelsForm({ initial, acp = [] }: { initial: ModelSettings; acp?
           </button>
         )}
       </div>
+      <section className="card flex flex-wrap items-center justify-between gap-3 text-sm">
+        <div>
+          <div className="font-medium">{t("models.bulk.title")}</div>
+          <div className="text-xs text-muted">{t("models.bulk.hint")}</div>
+        </div>
+        <ModelPicker value="" options={options} defaultLabel={t("models.bulk.pick")} disabled={saved === "saving"} resetLabel={t("models.bulk.resetAll")} onChange={(v) => applyTo(ALL_ROLES, v)} />
+      </section>
       <AcpAgents
         backends={backends}
         onSaved={(saved) => {
@@ -61,7 +83,10 @@ export function ModelsForm({ initial, acp = [] }: { initial: ModelSettings; acp?
       />
       {GROUPS.map((g) => (
         <section key={g.title} className="card">
-          <h2 className="mb-3 font-semibold">{t(g.title)}</h2>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-semibold">{t(g.title)}</h2>
+            <ModelPicker value="" options={options} defaultLabel={t("models.bulk.group")} disabled={saved === "saving"} resetLabel={t("models.bulk.resetGroup")} onChange={(v) => applyTo(g.roles, v)} className="text-xs" />
+          </div>
           <div className="grid gap-2.5">
             {g.roles.map((role) => {
               const fallback = DEFAULT_TIER_MODEL[AGENT_ROLES[role]];
@@ -74,35 +99,14 @@ export function ModelsForm({ initial, acp = [] }: { initial: ModelSettings; acp?
                       <code>{role}</code> · {t("models.default", { model: fallback })}
                     </div>
                   </div>
-                  <select
-                    disabled={saved === "saving"}
-                    className={`rounded-md border bg-panel-2 px-2 py-1 text-sm ${chosen && chosen !== fallback ? "border-accent" : "border-line"}`}
+                  <ModelPicker
                     value={chosen ?? ""}
-                    onChange={(e) => {
-                      const next = { ...settings };
-                      if (e.target.value) next[role] = e.target.value as ModelSetting;
-                      else delete next[role];
-                      void save(next);
-                    }}
-                  >
-                    <option value="">{t("models.useDefault", { model: fallback })}</option>
-                    {MODEL_CHOICES.map((m) => (
-                      <option key={m} value={m}>
-                        {m}
-                      </option>
-                    ))}
-                    {backends
-                      .filter((b) => b.models.length)
-                      .map((b) => (
-                        <optgroup key={b.id} label={b.label}>
-                          {b.models.map((m) => (
-                            <option key={m.id} value={acpChoice(b.id, m.id)}>
-                              {m.name}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ))}
-                  </select>
+                    options={options}
+                    defaultLabel={t("models.useDefault", { model: fallback })}
+                    disabled={saved === "saving"}
+                    highlight={!!chosen && chosen !== fallback}
+                    onChange={(v) => applyTo([role], v)}
+                  />
                 </div>
               );
             })}
