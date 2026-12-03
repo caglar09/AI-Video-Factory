@@ -17,7 +17,7 @@ const TYPES: Record<string, string> = {
 };
 
 /** Üretilmiş varlıkların bulunduğu kökler: görsel/ses üretimleri ve vektör kütüphanesi. */
-const ROOTS = new Set(["assets", "library"]);
+const ROOTS = new Set(["assets", "library", "gallery"]);
 /** Render'ın public/ klasörüne kopyaladığı yazı tipleri (stageTypography); oynatıcı için paketinden sunulur. */
 const FONTS = "typography";
 

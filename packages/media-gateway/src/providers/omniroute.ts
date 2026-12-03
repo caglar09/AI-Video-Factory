@@ -23,10 +23,10 @@ export interface OmniRouteImageConfig {
 }
 
 /** OpenAI görsel API'sinin boyut değerleri; en-boy oranı en yakın boyuta eşlenir. */
-const SIZES: Record<AspectRatio, string> = {
-  "16:9": "1792x1024",
-  "9:16": "1024x1792",
-  "1:1": "1024x1024",
+const SIZES: Record<NonNullable<GenerationRequest["sizePreset"]>, Record<AspectRatio, string>> = {
+  small: { "16:9": "896x512", "9:16": "512x896", "1:1": "512x512" },
+  medium: { "16:9": "1792x1024", "9:16": "1024x1792", "1:1": "1024x1024" },
+  large: { "16:9": "2688x1536", "9:16": "1536x2688", "1:1": "2048x2048" },
 };
 
 interface ImagesResponse {
@@ -66,7 +66,7 @@ export class OmniRouteImageAdapter implements ProviderAdapter {
         model: this.cfg.model,
         prompt: promptWithAvoid(req.prompt, req.negativePrompt) ?? "",
         n: 1,
-        size: SIZES[req.aspectRatio ?? "16:9"],
+        size: SIZES[req.sizePreset ?? "medium"][req.aspectRatio ?? "16:9"],
         response_format: "b64_json",
       }),
       signal: ctx.signal,

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { formatText, isLocalizedError, WORK_KINDS_BY_ID } from "@ys/core";
-import { FsAssetStore } from "@ys/storage";
+import { FsAssetStore, putJson } from "@ys/storage";
 import { GATES, STAGES } from "../src/state.ts";
 import { addGalleryItem, deleteProject, listGallery, ProjectRepo, projectPrefixes, runWork, type WorkState } from "../src/works.ts";
 
@@ -17,6 +17,11 @@ describe("WorkKind video mapping", () => {
   it("keeps the published video work equal to the existing stage and gate constants", () => {
     expect(WORK_KINDS_BY_ID.video.stages).toEqual(STAGES);
     expect(WORK_KINDS_BY_ID.video.gates).toEqual(GATES);
+  });
+
+  it("marks the photo work kind ready while later kinds remain planned", () => {
+    expect(WORK_KINDS_BY_ID.photo.status).toBe("ready");
+    expect(WORK_KINDS_BY_ID.character.status).toBe("planned");
   });
 });
 
@@ -166,6 +171,7 @@ describe("runWork", () => {
     await runWork(s, work, module, { only: "review" });
     expect(seen.at(-1)).toBe("review");
     work.done = { style: "x", story: "x", script: "x", review: "x" };
+    await new ProjectRepo(s).saveWork(work);
     await runWork(s, work, module, { from: "script", until: "script" });
     expect(work.done.style).toBe("x");
     expect(work.done.script).toBeDefined();
@@ -175,7 +181,7 @@ describe("runWork", () => {
 
   it("rejects planned kinds before invoking their module", async () => {
     const stage = vi.fn(async () => undefined);
-    await expect(runWork(store(), { ...state(), kind: "photo" }, { kind: "photo", stages: { brief: stage } }, { only: "brief" })).rejects.toThrow("henüz hazır değil");
+    await expect(runWork(store(), { ...state(), kind: "character" }, { kind: "character", stages: { brief: stage } }, { only: "brief" })).rejects.toThrow("henüz hazır değil");
     expect(stage).not.toHaveBeenCalled();
   });
 
@@ -199,6 +205,23 @@ describe("runWork", () => {
     expect(new TextDecoder().decode(lock!)).toBe("null");
   });
 
+  it("reloads the latest persisted work after acquiring the lock", async () => {
+    const s = store();
+    const work = { ...state(), input: { prompt: "stale" } };
+    await putJson(s, `projects/${work.projectId}/works/${work.id}/state.json`, { ...work, input: { prompt: "disk" } });
+    const seen: string[] = [];
+    await runWork(s, work, { kind: "video", stages: { style: async (current) => { seen.push(String(current.input.prompt)); } } }, { only: "style" });
+    expect(seen).toEqual(["disk"]);
+    expect(work.input.prompt).toBe("disk");
+  });
+
+  it("fails closed when the persisted identity does not match the locked key", async () => {
+    const s = store();
+    const work = state();
+    await putJson(s, `projects/${work.projectId}/works/${work.id}/state.json`, { ...work, id: "other" });
+    await expect(runWork(s, work, { kind: "video", stages: { style: async () => undefined } }, { only: "style" })).rejects.toThrow("Kaydedilmiş iş kimliği eşleşmiyor");
+  });
+
   it("waits at a video approval gate and validates modules, stages, cancellation and failures", async () => {
     const s = store();
     const work = { ...state(), kind: "video" as const };
@@ -206,6 +229,7 @@ describe("runWork", () => {
     const waiting = await runWork(s, work, video, { until: "cast" });
     expect(waiting.waitingFor).toBe("script");
     work.approved.script = "now";
+    await new ProjectRepo(s).saveWork(work);
     await runWork(s, work, video, { only: "cast" });
     expect(work.done.cast).toBeDefined();
     await expect(runWork(s, work, { ...video, kind: "photo" }, {})).rejects.toThrow("eşleşmiyor");

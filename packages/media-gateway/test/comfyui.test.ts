@@ -138,6 +138,19 @@ describe("ComfyUiAdapter", () => {
     vi.restoreAllMocks();
   });
 
+  it("boyut presetine göre genişlik ve yüksekliği ayarlar", async () => {
+    let prompt: Record<string, { inputs: Record<string, unknown> }> = {};
+    const { fetch } = mockFetch((url, call) => {
+      if (url.endsWith("/prompt")) {
+        prompt = JSON.parse(String(call.body)).prompt;
+        return json({ prompt_id: "large" });
+      }
+      return json({ large: { status: { completed: true, status_str: "success" } } });
+    });
+    await new ComfyUiAdapter(spec(), workflow, BASE).generate({ capability: "t2i", quality: "draft", sizePreset: "large" } as never, { fetch });
+    expect(prompt["2"]!.inputs).toMatchObject({ width: 1920, height: 1080 });
+  });
+
   it("ComfyUI hata durumunu mesajlarıyla hataya çevirir", async () => {
     const { fetch } = mockFetch((url) => {
       if (url.endsWith("/prompt")) return json({ prompt_id: "p3" });

@@ -74,7 +74,10 @@ export class ComfyUiAdapter implements ProviderAdapter {
     const images: string[] = [];
     for (const r of req.refs ?? []) images.push(await this.upload(r.bytes, r.mimeType, ctx));
 
-    const [width, height] = SIZES[req.aspectRatio ?? "16:9"];
+    const [baseWidth, baseHeight] = SIZES[req.aspectRatio ?? "16:9"];
+    const scale = ({ small: 0.5, medium: 1, large: 1.5 } as const)[req.sizePreset ?? "medium"];
+    const width = Math.round(baseWidth * scale / 8) * 8;
+    const height = Math.round(baseHeight * scale / 8) * 8;
     const fps = this.spec.fps ?? 24;
     const vars: Record<string, string | number> = {
       prompt: req.prompt ?? "",

@@ -76,6 +76,14 @@ const SEEDREAM_SIZE: Record<AspectRatio, { width: number; height: number }> = {
   "1:1": { width: 2048, height: 2048 },
 };
 
+const imageSize = (base: { width: number; height: number }, req: GenerationRequest) => {
+  const scale = ({ small: 0.5, medium: 1, large: 1.5 } as const)[req.sizePreset ?? "medium"];
+  return { width: Math.round(base.width * scale / 8) * 8, height: Math.round(base.height * scale / 8) * 8 };
+};
+
+const seedreamImageSize = (req: GenerationRequest) =>
+  imageSize(SEEDREAM_SIZE[req.aspectRatio ?? "16:9"], { ...req, sizePreset: req.sizePreset === "small" ? "medium" : req.sizePreset });
+
 export const FAL_MODELS: FalModelSpec[] = [
   {
     id: "fal:flux-dev",
@@ -91,7 +99,7 @@ export const FAL_MODELS: FalModelSpec[] = [
     // negative_prompt alanı yok (https://fal.ai/models/fal-ai/flux/dev/api): prompt'a "Avoid:" olarak eklenir.
     buildInput: (req) => ({
       prompt: promptWithAvoid(req.prompt, req.negativePrompt),
-      image_size: FAL_IMAGE_SIZE[req.aspectRatio ?? "16:9"],
+      image_size: imageSize(FAL_IMAGE_SIZE[req.aspectRatio ?? "16:9"], req),
       seed: req.seed,
       num_images: 1,
     }),
@@ -130,7 +138,7 @@ export const FAL_MODELS: FalModelSpec[] = [
     verified: true,
     buildInput: (req) => ({
       prompt: promptWithAvoid(req.prompt, req.negativePrompt),
-      image_size: SEEDREAM_SIZE[req.aspectRatio ?? "16:9"],
+      image_size: seedreamImageSize(req),
       seed: req.seed,
       num_images: 1,
     }),
@@ -149,7 +157,7 @@ export const FAL_MODELS: FalModelSpec[] = [
     buildInput: (req) => ({
       prompt: promptWithAvoid(req.prompt, req.negativePrompt),
       image_urls: req.refs?.filter((r) => r.mimeType.startsWith("image/")).map((r) => refUri(r)),
-      image_size: SEEDREAM_SIZE[req.aspectRatio ?? "16:9"],
+      image_size: seedreamImageSize(req),
       seed: req.seed,
       num_images: 1,
     }),

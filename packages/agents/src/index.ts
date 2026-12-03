@@ -13,3 +13,4 @@ export * from "./footage.ts";
 export * from "./acp.ts";
 export * from "./youtube.ts";
 export * from "./motion-film.ts";
+export * from "./photo.ts";

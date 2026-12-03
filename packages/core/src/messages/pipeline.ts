@@ -8,6 +8,14 @@ const STYLE_PACK_NAMES = Object.fromEntries(STYLE_PACKS.map((p) => [`style.pack.
 >;
 
 export const PIPELINE_MESSAGES = {
+  "err.photo.outputInvalid": { tr: "Fotoğraf işinin çıktı kaydı geçersiz.", en: "Photo work output record is invalid." },
+  "err.photo.stylePack": { tr: "Seçilen stil paketi bulunamadı.", en: "Selected style pack was not found." },
+  "err.photo.improveUnavailable": { tr: "İstem iyileştirme ajanı kullanılamıyor.", en: "Prompt improvement agent is unavailable." },
+  "err.photo.promptMissing": { tr: "Fotoğraf üretimi için hazırlanmış istem bulunamadı.", en: "Prepared prompt for photo generation was not found." },
+  "err.photo.noOutput": { tr: "Görsel sağlayıcı çıktı döndürmedi.", en: "Image provider returned no output." },
+  "err.photo.outputMissing": { tr: "Üretilen görsel depoda bulunamadı.", en: "Generated image was not found in storage." },
+  "api.photo.invalid": { tr: "Fotoğraf isteği geçersiz.", en: "Invalid photo request." },
+  "api.project.name": { tr: "Proje adı gerekli.", en: "Project name is required." },
   "err.pronunciation.invalid": { tr: "Telaffuz kaydı geçersiz veya sözlük sınırı aşıldı.", en: "Invalid pronunciation data or dictionary limit exceeded." },
   "err.pronunciation.changed": { tr: "Bölüm veya telaffuz sözlüğü değişti; güncel etkiyi yeniden inceleyin.", en: "The episode or pronunciation dictionary changed; review the current impact again." },
   "err.pronunciation.cas": { tr: "Bu depoda ortak sözlük için atomik yazma desteklenmiyor.", en: "This store does not support atomic writes for the shared dictionary." },
@@ -484,6 +492,7 @@ export const PIPELINE_MESSAGES = {
   "err.work.unknownKind": { tr: "Bilinmeyen iş türü: {kind}", en: "Unknown work kind: {kind}" },
   "err.work.notReady": { tr: "Bu iş türü henüz hazır değil: {kind}", en: "This work kind is not ready yet: {kind}" },
   "err.work.projectMissing": { tr: "Proje bulunamadı: {id}", en: "Project not found: {id}" },
+  "err.work.stateMismatch": { tr: "Kaydedilmiş iş kimliği eşleşmiyor", en: "Persisted work identity does not match" },
   "err.work.moduleMismatch": { tr: "İş türü ile modül türü eşleşmiyor", en: "Work kind does not match the module kind" },
   "err.work.unknownStage": { tr: "Bilinmeyen iş aşaması: {stage}", en: "Unknown work stage: {stage}" },
   "err.work.missingStage": { tr: "Aşama modülde tanımlı değil: {stage}", en: "Stage is not defined in the module: {stage}" },

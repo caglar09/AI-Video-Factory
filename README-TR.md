@@ -56,6 +56,10 @@ Demo, önizleme onayında durur; render'ı tamamlamak için [demo adımlarını]
 
 Varlıklar, maliyet defteri ve bölümler varsayılan olarak `.data` altında tutulur. Stüdyo'da giriş sistemi yoktur ve `127.0.0.1` üzerinde çalışır; ağ erişimini güvendiğiniz kişilerle sınırlayın. Yapılandırma için [Başlangıç](docs/GETTING_STARTED.md), ağ ayarları için [Stüdyo erişimi](docs/STUDIO.md#start-and-access) rehberine bakın.
 
+## Fotoğraf aracı
+
+**Araçlar → Fotoğraf** ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı, boyut ön ayarı ve isteğe bağlı stil kilidi seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Üretilen görseller ortak galeriye kaydedilir ve proje bazında açılabilir. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..."` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
+
 ## Bölüm türleri
 
 Stüdyo'da **Yeni bölüm** sayfasının dört sekmesi var: **Konudan bölüm**, **Kendi görüntünden Short**, **YouTube'dan** ve **Hareketli grafik filmi**. Her biri farklı girdi alır ve farklı bir şey üretir. Her sekmenin CLI karşılığı kendi açıklamasının sonunda. `episode new` bölüm kimliğini yazdıktan sonra `pnpm ys episode run <kimlik>` ile çalıştırın, `pnpm ys episode show <kimlik>` ile durumuna bakın.

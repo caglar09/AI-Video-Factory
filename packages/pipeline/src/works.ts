@@ -160,6 +160,13 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
   for (const stage of [opts.until, opts.only, opts.from]) if (stage && !stages.includes(stage)) throw new LocalizedError(msg("err.work.unknownStage", { stage }));
   const release = await acquireLockForKey(store, `${state.projectId}/${state.id}`, `projects/${state.projectId}/works/${state.id}/lock`);
   try {
+    const latest = await getJson<WorkState>(store, workKey(state.projectId, state.id));
+    if (latest) {
+      if (latest.projectId !== state.projectId || latest.id !== state.id || latest.kind !== state.kind) {
+        throw new LocalizedError(msg("err.work.stateMismatch"));
+      }
+      Object.assign(state, latest);
+    }
     if (opts.from) for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
     const selected = opts.only ? [opts.only] : opts.from ? stages.slice(stages.indexOf(opts.from)) : stages;
     for (const stage of selected) {
