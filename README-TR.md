@@ -62,6 +62,8 @@ Varlıklar, maliyet defteri ve bölümler varsayılan olarak `.data` altında tu
 
 **Karakterler** ekranında ortak karakter kaydı oluşturup karakter işiyle ön/yan/arka görünüş, dört ifade ve dört pozdan oluşan kimlik kartı üretebilirsiniz. Kart, Stüdyo'da insan onayı verilene kadar taslak kalır. `pnpm ys character list`, `pnpm ys character create --name "Mina" --desc "Kısa koyu saç, mavi ceket"` ve `pnpm ys character new <proje-kimliği> --character <karakter-kimliği> --budget 2` komutları da kullanılabilir.
 
+OmniRoute i2i açıldığında abonelik/ücretsiz sağlayıcının ücretli sağlayıcılardan önce denenmesi bilinçli bir tercihtir; OmniRoute maliyeti kullanıcı USD tavanına sayılmaz.
+
 ## Bölüm türleri
 
 Stüdyo'da **Yeni bölüm** sayfasının dört sekmesi var: **Konudan bölüm**, **Kendi görüntünden Short**, **YouTube'dan** ve **Hareketli grafik filmi**. Her biri farklı girdi alır ve farklı bir şey üretir. Her sekmenin CLI karşılığı kendi açıklamasının sonunda. `episode new` bölüm kimliğini yazdıktan sonra `pnpm ys episode run <kimlik>` ile çalıştırın, `pnpm ys episode show <kimlik>` ile durumuna bakın.

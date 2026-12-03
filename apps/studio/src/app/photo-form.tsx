@@ -83,11 +83,17 @@ export function PhotoForm() {
     } catch (e) { setError(e instanceof Error ? e.message : t("photo.jobFailed")); setBusy(false); }
   }
 
-  async function retryWork(currentWork: Work) {
+  async function retryWork(currentWork: Work, form: HTMLFormElement) {
+    const budgetUsd = Number(new FormData(form).get("budgetUsd"));
+    if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) {
+      setError(t("photo.budgetRequired"));
+      setRetryReady(true);
+      return;
+    }
     setBusy(true); setError(""); setRetryReady(false);
     try {
       const response = await fetch(`/api/projects/${currentWork.projectId}/works`, {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workId: currentWork.id }),
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workId: currentWork.id, budgetUsd }),
       });
       const result = await response.json() as { work?: Work; error?: string };
       if (!response.ok || !result.work) throw new Error(result.error ?? t("photo.jobFailed"));
@@ -115,7 +121,7 @@ export function PhotoForm() {
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="styleLock" />{t("photo.styleLock")}</label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="improvePrompt" />{t("photo.improve")}</label>
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
-      {retryReady && work && <button type="button" onClick={() => void retryWork(work)} disabled={busy} className="btn-primary justify-center px-4 py-2">{t("photo.retry")}</button>}
+      {retryReady && work && <button type="button" onClick={(event) => void retryWork(work, event.currentTarget.form!)} disabled={busy} className="btn-primary justify-center px-4 py-2">{t("photo.retry")}</button>}
       <button type="submit" disabled={busy || retryReady} className="btn-primary justify-center px-4 py-2">{busy ? t("photo.working") : t("photo.generate")}</button>
     </div>
     <aside className="card h-fit space-y-3"><h2 className="font-semibold">{t("photo.gallery")}</h2><p className="text-sm text-muted">{t("photo.galleryHint")}</p><Link className="text-sm text-accent underline" href="/gallery">{t("photo.openGallery")} →</Link></aside>

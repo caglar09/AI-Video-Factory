@@ -15,6 +15,7 @@ interface PhotoOutput {
   providerId: string;
   costMicros: number;
   cacheHit: boolean;
+  draws?: number;
   galleryItemId?: string;
   attempts?: number;
   scores?: GateScores;
@@ -41,7 +42,7 @@ function outputsOf(state: WorkState): PhotoOutput[] {
     const value = output as Partial<PhotoOutput>;
     return !Number.isInteger(value.index) || typeof value.prompt !== "string" || typeof value.fileKey !== "string" ||
       typeof value.mimeType !== "string" || typeof value.providerId !== "string" || typeof value.costMicros !== "number" || typeof value.cacheHit !== "boolean" ||
-      (value.attempts !== undefined && !Number.isInteger(value.attempts)) || (value.passed !== undefined && typeof value.passed !== "boolean") ||
+      (value.attempts !== undefined && !Number.isInteger(value.attempts)) || (value.draws !== undefined && !Number.isInteger(value.draws)) || (value.passed !== undefined && typeof value.passed !== "boolean") ||
       (value.scores !== undefined && (!value.scores || typeof value.scores !== "object" || typeof value.scores.recognizable !== "number"));
   })) throw new LocalizedError(msg("err.photo.outputInvalid"));
   return outputs as PhotoOutput[];
@@ -116,6 +117,8 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
       },
       generate: async (state, { signal }) => {
         const input = parsedInput(state);
+        const budgetUsd = input.budgetUsd;
+        if (budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
         const prompts = state.input.resolvedPrompts;
         if (!Array.isArray(prompts) || prompts.length !== promptsFor(input).length || prompts.some((prompt) => typeof prompt !== "string")) {
           throw new LocalizedError(msg("err.photo.promptMissing"));
@@ -130,7 +133,8 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           character = await characters.get(input.characterId);
           const card = await characters.getIdentityCard(input.characterId);
           if (!character || !card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id: input.characterId }));
-          const ids = [card.views.front, card.views.side, card.views.back, ...card.poses.map((pose) => pose.itemId)].filter((id): id is string => !!id).slice(0, QUALITY_GATE.maxReferences);
+          // Üç referans sınırı nötr ön/yan/arka ile dolar; ifadeler yüz biçimini değiştirerek kimlik kıyasını bulanıklaştırır.
+          const ids = [card.views.front, card.views.side, card.views.back].filter((id): id is string => !!id).slice(0, QUALITY_GATE.maxReferences);
           const gallery = await listGallery(deps.store);
           for (const id of ids) {
             const item = gallery.find((candidate) => candidate.id === id);
@@ -158,10 +162,12 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
               continue;
             }
           }
-          let attempts = best?.attempts ?? 0;
+          // `attempts` en iyi görselin çekim sırasını, `draws` işte harcanan toplam çekimi tutar.
+          let draws = best?.draws ?? best?.attempts ?? 0;
           let bestScores = best?.scores;
-          for (; character && attempts < QUALITY_GATE.maxDraws && !best?.passed; attempts++) {
+          for (; character && draws < QUALITY_GATE.maxDraws && !best?.passed;) {
             if (signal?.aborted) throw signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
+            const attempt = draws + 1;
             const refs = qualityRefs.map((r) => ({ role: "character" as const, bytes: r.bytes, mimeType: r.mimeType }));
             const result = await deps.gateway.generate({
               capability: "i2i_multiref",
@@ -169,19 +175,20 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
               prompt,
               negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined,
               aspectRatio: input.aspectRatio,
-              seed: seedFor(state.projectId, state.id, index + attempts),
+              seed: seedFor(state.projectId, state.id, index + attempt - 1),
               refs,
             }, {
               policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined },
               episodeId: state.id,
               stage: "generate",
-              refId: `photo-${index + 1}-attempt-${attempts + 1}`,
-              budgetCapMicros: usd(input.budgetUsd),
+              refId: `photo-${index + 1}-attempt-${attempt}`,
+              budgetCapMicros: usd(budgetUsd),
               signal,
             });
             const file = result.files[0];
             if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
-            const candidate: PhotoOutput = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, cacheHit: result.cacheHit, attempts: attempts + 1 };
+            draws = attempt;
+            const candidate: PhotoOutput = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, cacheHit: result.cacheHit, attempts: attempt, draws };
             const oldIndex = outputs.findIndex((output) => output.index === index);
             if (oldIndex < 0) outputs.push(candidate); else outputs[oldIndex] = candidate;
             state.input.photoOutputs = outputs;
@@ -199,9 +206,10 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             if (candidate.passed) best = candidate;
             else prompt += " Keep the same facial identity and distinctive features more closely aligned with the provided reference card.";
           }
+          if (character && best) best.draws = draws;
           if (!character) {
             const result = await deps.gateway.generate({ capability: "t2i", quality: input.quality, prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, seed: seedFor(state.projectId, state.id, index) }, {
-              policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, budgetCapMicros: usd(input.budgetUsd), signal,
+              policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, budgetCapMicros: usd(budgetUsd), signal,
             });
             const file = result.files[0];
             if (!file) throw new LocalizedError(msg("err.photo.noOutput"));

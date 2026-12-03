@@ -1,7 +1,7 @@
 import { CharacterIdentityCard, isLocalizedError, msg } from "@ys/core";
-import { CharacterRepository } from "@ys/pipeline/light";
+import { CharacterRepository, ProjectRepo } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../../../../lib/api";
-import { store } from "../../../../../../lib/server";
+import { getJob, store } from "../../../../../../lib/server";
 import { listGallery } from "@ys/pipeline/light";
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -27,6 +27,11 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const repository = new CharacterRepository(store());
     const card = await repository.getIdentityCard(id);
     if (!card) return apiError(req, msg("err.character.notFound", { id }), 404);
+    const projects = new ProjectRepo(store());
+    for (const project of await projects.list()) {
+      const running = (await projects.listWorks(project.id)).some((work) => work.kind === "character" && work.input.characterId === id && getJob(work.id)?.status === "running");
+      if (running) return apiError(req, msg("api.busy"), 409);
+    }
     const ready = CharacterIdentityCard.parse({ ...card, status: "ready", updatedAt: new Date().toISOString() });
     return Response.json({ card: await repository.saveIdentityCard(id, ready) });
   } catch (error) {

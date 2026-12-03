@@ -49,6 +49,7 @@ export class OmniRouteImageAdapter implements ProviderAdapter {
   readonly limits: ProviderLimits = { aspectRatios: ["16:9", "9:16", "1:1"] };
   readonly id: string;
   readonly qualityPrior: number;
+  // OmniRoute ücreti/aboneliği yönlendiricinin dışında karşılanır; bu gider kullanıcı USD tavanına yazılmaz.
   readonly price: PriceRule = { unit: "free" };
 
   constructor(private readonly cfg: OmniRouteImageConfig) {
@@ -96,6 +97,7 @@ export class OmniRouteI2IAdapter implements ProviderAdapter {
   readonly limits: ProviderLimits = { maxRefs: 3, aspectRatios: ["16:9", "9:16", "1:1"] };
   readonly id: string;
   readonly qualityPrior: number;
+  // Ücretsiz/abonelikli OmniRoute i2i kullanıcı USD tavanına dahil edilmez.
   readonly price: PriceRule = { unit: "free" };
   readonly verified = false;
 

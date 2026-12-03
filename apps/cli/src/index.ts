@@ -17,6 +17,7 @@ import {
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
 import { CharacterRepository, CharacterWorkModule, PhotoWorkModule, ProjectRepo, runWork } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
+import { LocalizedError, msg } from "@ys/core/messages";
 import { bankCommand } from "./bank.ts";
 import { samplesCommand } from "./styles.ts";
 import { episodeCommand, positive, renderDemo } from "./episode.ts";
@@ -434,6 +435,7 @@ async function main(): Promise<void> {
         providerId: values.provider,
         budgetUsd: values.budget ? positive("--budget", values.budget) : undefined,
       });
+      if (!state && input.budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
       const work = state ?? await repo.createWork(projectId, "photo", input);
       const agentDeps = await photoAgentDependencies(store, ledger, work.id, console.error);
       const qualityDeps = await characterAgentDependencies(store, ledger, work.id, console.error);

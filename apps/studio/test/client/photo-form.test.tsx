@@ -196,12 +196,16 @@ describe("photo studio form", () => {
     await submit();
     const retry = await screen.findByRole("button", { name: "Aynı işi sürdür" }, { timeout: 4000 });
     fireEvent.click(retry);
+    expect((await screen.findByRole("alert")).textContent).toContain("bütçe tavanı girin");
+    expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
+    fireEvent.click(retry);
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
     fireEvent.click(screen.getByRole("button", { name: "Aynı işi sürdür" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
     fireEvent.click(screen.getByRole("button", { name: "Aynı işi sürdür" }));
     await waitFor(() => expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(4));
-    expect(JSON.parse(String(api.mock.calls.at(-1)?.[1]?.body))).toEqual({ workId: "w1" });
+    expect(JSON.parse(String(api.mock.calls.at(-1)?.[1]?.body))).toEqual({ workId: "w1", budgetUsd: 1 });
   });
 
   it("keeps an active photo job in the waiting state", async () => {

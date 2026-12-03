@@ -194,6 +194,7 @@ export function createProvidersFromEnv(
       }),
     );
     if (env.OMNIROUTE_I2I_ENABLED === "1") {
+      // Açıldığında ücretsiz/abonelikli i2i'nin ücretli sağlayıcıların önüne geçmesi bilinçli sıralama tercihidir.
       providers.push(new OmniRouteI2IAdapter({
         baseUrl: env.OMNIROUTE_URL || "http://localhost:20128",
         model: env.OMNIROUTE_IMAGE_MODEL,

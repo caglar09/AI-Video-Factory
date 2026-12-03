@@ -358,10 +358,28 @@ describe("üretim komutları", () => {
   it("photo validates a new work input before it is stored", async () => {
     const repo = new ProjectRepo(new FsAssetStore(join(dir, ".data", "assets")));
     const project = await repo.create("Invalid input");
+    const missingCap = await cli("photo", "new", project.id, "--prompt", "A chair");
+    expect(missingCap.code).toBe(1);
+    expect(missingCap.fail).toContain("bütçe tavanı girin");
+    expect(await repo.listWorks(project.id)).toEqual([]);
     const result = await cli("photo", "new", project.id, "--mode", "batch");
     expect(result.code).toBe(1);
     expect(await repo.listWorks(project.id)).toEqual([]);
     expect(lastGateway().generated).toHaveLength(0);
+  });
+
+  it("resumes legacy uncapped photo work without a Zod error or provider call", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Legacy uncapped");
+    const work = await repo.createWork(project.id, "photo", { mode: "single", prompt: "A lamp" });
+
+    const result = await cli("photo", "run", project.id, work.id);
+
+    expect(result.code).toBe(1);
+    expect(result.fail).toContain("bütçe tavanı girin");
+    expect(result.fail).not.toContain("ZodError");
+    expect(fake.state.gateways.at(-1)?.generated).toHaveLength(0);
   });
 
   it("photo refuses to run a different work kind", async () => {

@@ -64,6 +64,7 @@ export class CharacterRepository {
     const card = CharacterIdentityCard.parse(raw);
     if (card.characterId !== id) throw new LocalizedError(msg("err.character.cardMismatch"));
     if (!(await this.get(id))) throw new LocalizedError(msg("err.character.notFound", { id }));
+    // Bankadaki eski SVG/JSON salt okunur kalır; kart ve güncelleme silinebilen ortak gölge kayda gider.
     await putJson(this.store, identityCardKey(id), card);
     await this.update(id, { identityCardId: card.id });
     return card;

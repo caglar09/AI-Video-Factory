@@ -75,6 +75,30 @@ describe("ortak karakter kaydı", () => {
     expect(await getJson(s, `${legacyKey}.json`)).toEqual(legacyMeta);
   });
 
+  it("keeps the legacy bank files read-only while saving and deleting an identity-card shadow", async () => {
+    const s = store();
+    const legacyBytes = new TextEncoder().encode("<svg>legacy</svg>");
+    await s.put(legacyKey, legacyBytes);
+    await putJson(s, `${legacyKey}.json`, legacyMeta);
+    const writes = vi.spyOn(s, "put");
+    const deletes = vi.spyOn(s, "delete");
+    const repo = new CharacterRepository(s);
+    const now = new Date().toISOString();
+    const card = { id: "bank-card", characterId: id, views: {}, expressions: [], poses: [], status: "draft" as const, createdAt: now, updatedAt: now };
+
+    await repo.saveIdentityCard(id, card);
+    expect(writes.mock.calls.map(([key]) => key)).not.toContain(legacyKey);
+    expect(writes.mock.calls.map(([key]) => key)).not.toContain(`${legacyKey}.json`);
+    expect(await s.get(legacyKey)).toEqual(legacyBytes);
+    expect(await getJson(s, `${legacyKey}.json`)).toEqual(legacyMeta);
+
+    expect(await repo.delete(id)).toBe(true);
+    expect(deletes.mock.calls.map(([key]) => key)).not.toContain(legacyKey);
+    expect(deletes.mock.calls.map(([key]) => key)).not.toContain(`${legacyKey}.json`);
+    expect(await s.get(legacyKey)).toEqual(legacyBytes);
+    expect(await getJson(s, `${legacyKey}.json`)).toEqual(legacyMeta);
+  });
+
   it("skips malformed shared records and invalid IDs", async () => {
     const s = store();
     await s.put("library/characters/broken/character.json", new TextEncoder().encode("{"));

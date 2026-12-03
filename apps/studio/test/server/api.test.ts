@@ -158,6 +158,32 @@ describe("photo work API", () => {
     expect((await works.POST(post({ input: { mode: "single", prompt: "A chair", budgetUsd: 1 } }), params({ id: "not-found" }))).status).toBe(404);
   });
 
+  it("requires a budget cap before creating or resuming photo work", async () => {
+    const repo = new ProjectRepo(server.store());
+    const project = await repo.create("Photo cap required");
+    const create = await works.POST(post({ input: { mode: "single", prompt: "A chair" } }), params({ id: project.id }));
+    expect(create.status).toBe(400);
+    expect(await create.json()).toEqual({ error: "Ücretli görsel üretimine devam etmek için iş bütçe tavanı girin." });
+    expect(await repo.listWorks(project.id)).toEqual([]);
+
+    const legacy = await repo.createWork(project.id, "photo", { mode: "single", prompt: "A lamp" });
+    const resume = await works.POST(post({ workId: legacy.id }), params({ id: project.id }));
+    expect(resume.status).toBe(400);
+    expect(await resume.json()).toEqual({ error: "Ücretli görsel üretimine devam etmek için iş bütçe tavanı girin." });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("adds a user-entered budget before resuming a legacy photo work", async () => {
+    const repo = new ProjectRepo(server.store());
+    const project = await repo.create("Legacy photo resume");
+    const legacy = await repo.createWork(project.id, "photo", { mode: "single", prompt: "A chair", resolvedPrompts: ["A chair"] });
+
+    const response = await works.POST(post({ workId: legacy.id, budgetUsd: 0.75 }), params({ id: project.id }));
+    expect(response.status).toBe(200);
+    expect((await response.json()).work.input).toMatchObject({ prompt: "A chair", budgetUsd: 0.75 });
+    expect(spawn).toHaveBeenCalledWith(expect.any(String), expect.arrayContaining(["photo", "run", project.id, legacy.id]), expect.any(Object));
+  });
+
   it("creates shared characters and starts validated identity-card work", async () => {
     const project = await new ProjectRepo(server.store()).create("Identity cards");
     expect((await studioCharacters.POST(post({ name: "Mina", description: "Short hair, blue jacket" }))).status).toBe(201);
@@ -192,6 +218,7 @@ describe("photo work API", () => {
     }
     const now = new Date().toISOString();
     await repository.saveIdentityCard(character.id, CharacterIdentityCard.parse({ id: "mina-card", characterId: character.id, views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now }));
+    lastChild().emit("exit", 0);
     expect((await identityCard.POST(post({ status: "ready" }), params({ id: character.id }))).status).toBe(400);
     const card = CharacterIdentityCard.parse({ id: "mina-card", characterId: character.id, views: { front: ids[0], side: ids[1], back: ids[2] },
       expressions: ids.slice(3, 7).map((itemId, i) => ({ id: `e${i}`, label: `e${i}`, itemId })), poses: ids.slice(7).map((itemId, i) => ({ id: `p${i}`, label: `p${i}`, itemId })),
@@ -208,6 +235,25 @@ describe("photo work API", () => {
     expect(characterRecord?.name).toBe("Mina");
     const invalidKind = await new ProjectRepo(server.store()).createWork(project.id, "game-asset", { prompt: "x" });
     expect((await works.POST(post({ workId: invalidKind.id }), params({ id: project.id }))).status).toBe(404);
+  });
+
+  it("rejects identity-card approval while its character work is running", async () => {
+    const project = await new ProjectRepo(server.store()).create("Busy identity card");
+    const character = await new CharacterRepository(server.store()).create({ name: "Mina", description: "Short hair" });
+    const ids = Array.from({ length: 11 }, (_, index) => `busy-item-${index}`);
+    const now = new Date().toISOString();
+    await new CharacterRepository(server.store()).saveIdentityCard(character.id, CharacterIdentityCard.parse({
+      id: "busy-card", characterId: character.id, views: { front: ids[0], side: ids[1], back: ids[2] },
+      expressions: ids.slice(3, 7).map((itemId, index) => ({ id: `e${index}`, label: `expression ${index}`, itemId })),
+      poses: ids.slice(7).map((itemId, index) => ({ id: `p${index}`, label: `pose ${index}`, itemId })),
+      status: "draft", createdAt: now, updatedAt: now,
+    }));
+    const started = await works.POST(post({ kind: "character", input: { characterId: character.id, budgetUsd: 1 } }), params({ id: project.id }));
+    expect(started.status).toBe(201);
+
+    const approval = await identityCard.POST(post({ status: "ready" }), params({ id: character.id }));
+    expect(approval.status).toBe(409);
+    expect(await approval.json()).toEqual({ error: "Önce çalışan iş bitmeli" });
   });
 
   it("maps shared character API store and validation failures", async () => {

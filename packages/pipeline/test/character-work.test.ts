@@ -110,7 +110,8 @@ describe("character identity work", () => {
       await s.put(key, new Uint8Array([1]));
       return { providerId: "fake:image", costMicros: 10, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
     });
-    gateAgent.mockImplementation(async () => ({ data: { recognizable: 1, fidelity: null, limbs: null, defects: ["wrong identity"] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+    const scores = [1, 2, 3];
+    gateAgent.mockImplementation(async () => ({ data: { recognizable: scores.shift() ?? 3, fidelity: null, limbs: null, defects: ["wrong identity"] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
     const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 2 }));
     const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
     await runWork(s, work, module, { until: "references" });
@@ -119,6 +120,118 @@ describe("character identity work", () => {
     const abortController = new AbortController(); abortController.abort();
     await expect(module.stages.generate!(work, { signal: abortController.signal })).rejects.toThrow();
     await expect(module.stages.generate!(work, { signal: { aborted: true, reason: undefined } as AbortSignal })).rejects.toThrow("iptal");
+  });
+
+  it("records an in-flight slot attempt before an aborting gateway response", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Abort in-flight slot");
+    const character = await new CharacterRepository(s).create({ name: "Ari", description: "Green hat" });
+    const signal = { aborted: false, reason: undefined } as AbortSignal;
+    const generate = vi.fn(async () => {
+      const key = "assets/abort-in-flight.png";
+      await s.put(key, new Uint8Array([1]));
+      (signal as { aborted: boolean }).aborted = true;
+      return { providerId: "fake:image", costMicros: 10, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+    gateAgent.mockImplementation(async () => ({ data: { recognizable: 1, fidelity: null, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
+    const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
+    await runWork(s, work, module, { until: "references" });
+
+    await expect(module.stages.generate!(work, { signal })).rejects.toThrow("iptal");
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(work.input.identityProgress).toMatchObject({ front: { attempts: 1 } });
+    gateAgent.mockReset();
+    gateAgent.mockImplementation(async (input) => ({ data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
+  });
+
+  it("persists failed slot draws, retains only the best rejected item, and never retries after maxDraws", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Slot draw ceiling");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket" });
+    const scores = [1, 2, 3];
+    gateAgent.mockImplementation(async () => ({ data: { recognizable: scores.shift() ?? 3, fidelity: null, limbs: null, defects: ["wrong identity"] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+    const generate = vi.fn(async () => {
+      const key = `assets/slot-ceiling/${generate.mock.calls.length}.png`;
+      await s.put(key, new Uint8Array([generate.mock.calls.length]));
+      return { providerId: "fake:image", costMicros: 10, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
+    const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
+    await runWork(s, work, module, { until: "references" });
+
+    await expect(runWork(s, work, module, { only: "generate" })).rejects.toThrow("kapıyı geçemedi");
+    expect(generate).toHaveBeenCalledTimes(3);
+    const rejected = await listGallery(s, { kind: "character", projectId: project.id, characterId: character.id });
+    gateAgent.mockReset();
+    gateAgent.mockImplementation(async (input) => ({ data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
+    expect(rejected.filter((item) => item.tags.includes("quality:rejected"))).toHaveLength(1);
+    expect(work.input.identityProgress).toMatchObject({ front: { attempts: 3, bestItemId: expect.any(String), scores: expect.any(Object) } });
+
+    await expect(runWork(s, work, module, { only: "generate" })).rejects.toThrow("kapıyı geçemedi");
+    expect(generate).toHaveBeenCalledTimes(3);
+  });
+
+  it("resumes a scored slot after addGalleryItem succeeds but identity-card save fails", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Identity save interruption");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket" });
+    const generate = vi.fn(async () => {
+      const key = `assets/identity-interrupted/${generate.mock.calls.length}.png`;
+      await s.put(key, new Uint8Array([generate.mock.calls.length]));
+      return { providerId: "fake:image", costMicros: 10, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
+    const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
+    await runWork(s, work, module, { until: "references" });
+    const saveCard = vi.spyOn(CharacterRepository.prototype, "saveIdentityCard").mockRejectedValueOnce(new Error("simulated crash"));
+
+    await expect(runWork(s, work, module, { only: "generate" })).rejects.toThrow("simulated crash");
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(work.input.identityProgress).toMatchObject({ front: { attempts: 1, bestItemId: expect.any(String), scores: expect.any(Object) } });
+    saveCard.mockRestore();
+
+    await runWork(s, work, module, { only: "generate" });
+    expect(generate).toHaveBeenCalledTimes(11);
+    const card = await new CharacterRepository(s).getIdentityCard(character.id);
+    expect(card?.views.front).toBeTruthy();
+    expect(await listGallery(s, { kind: "character", projectId: project.id, characterId: character.id })).toHaveLength(11);
+    work.input.identityProgress = { front: { attempts: 1, bestItemId: card!.views.front, scores: { recognizable: 8 }, passed: true } };
+    await new ProjectRepo(s).saveWork(work);
+    await module.stages.generate!(work, { signal: undefined });
+    expect(generate).toHaveBeenCalledTimes(11);
+    expect(work.input.identityProgress).not.toHaveProperty("front");
+  });
+
+  it("reuses a gallery image recorded in pending slot state instead of writing a duplicate", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Pending gallery item");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket" });
+    const generate = vi.fn(async () => {
+      const key = `assets/pending-slot/${generate.mock.calls.length}.png`;
+      await s.put(key, new Uint8Array([generate.mock.calls.length]));
+      return { providerId: "fake:image", costMicros: 10, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+    const repo = new ProjectRepo(s);
+    const work = await repo.createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
+    const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
+    await runWork(s, work, module, { until: "references" });
+    const fileKey = "assets/pending-slot/front.png";
+    const bytes = new Uint8Array([44]);
+    await s.put(fileKey, bytes);
+    const item = await addGalleryItem(s, bytes, {
+      media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: work.id, stage: "generate" },
+      title: "Mina · front", prompt: "front", characterIds: [character.id],
+      tags: ["identity-card", "identity:front", "quality:passed", "attempt:1"], providerId: "fake:image", costMicros: 10,
+    });
+    work.input.identityProgress = { front: { attempts: 1, pending: { attempt: 1, fileKey, mimeType: "image/png", prompt: "front", providerId: "fake:image", costMicros: 10, scores: { recognizable: 8 } } } };
+    await repo.saveWork(work);
+
+    await runWork(s, work, module, { only: "generate" });
+
+    expect(generate).toHaveBeenCalledTimes(10);
+    expect((await new CharacterRepository(s).getIdentityCard(character.id))?.views.front).toBe(item.id);
+    expect((await listGallery(s, { kind: "character", projectId: project.id, characterId: character.id })).filter((galleryItem) => galleryItem.tags.includes("identity:front"))).toHaveLength(1);
   });
 
   it("fails closed for a missing character, missing media bytes, empty gateway output and unscored references", async () => {

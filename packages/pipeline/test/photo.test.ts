@@ -189,6 +189,39 @@ describe("photo work module", () => {
     await expect(runWork(s, missing, PhotoWorkModule({ store: s, gateway }), { only: "generate" })).rejects.toThrow("depoda bulunamadı");
   });
 
+  it("does not exceed three paid draws when the best failed photo came from an earlier attempt", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Photo draw ceiling");
+    const character = await readyCharacter(s, project.id);
+    const scores = [6, 5, 4];
+    gateImage.mockImplementation(async () => ({ data: { recognizable: scores.shift() ?? 4, fidelity: 8, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+    const gateway = fakeGateway(s);
+    const work = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Mina at sunset", characterId: character.id, budgetUsd: 1 }));
+    work.input.resolvedPrompts = ["Mina at sunset"];
+    await new ProjectRepo(s).saveWork(work);
+    const module = PhotoWorkModule({ store: s, gateway });
+
+    await expect(runWork(s, work, module, { only: "generate" })).rejects.toThrow("kalite kapısını geçemedi");
+    expect(gateway.generate).toHaveBeenCalledTimes(3);
+    await expect(runWork(s, work, module, { only: "generate" })).rejects.toThrow("kalite kapısını geçemedi");
+    expect(gateway.generate).toHaveBeenCalledTimes(3);
+
+    gateImage.mockReset();
+    gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
+  });
+
+  it("accepts legacy photo jobs without a budget but refuses generation before any paid call", async () => {
+    const s = store();
+    const gateway = fakeGateway(s);
+    const work = await workFor(s, { prompt: "Legacy portrait" });
+    expect(PhotoWorkInput.parse(work.input)).not.toHaveProperty("budgetUsd");
+    work.input.resolvedPrompts = ["Legacy portrait"];
+    await new ProjectRepo(s).saveWork(work);
+
+    await expect(runWork(s, work, PhotoWorkModule({ store: s, gateway }), { only: "generate" })).rejects.toThrow("bütçe tavanı girin");
+    expect(gateway.generate).not.toHaveBeenCalled();
+  });
+
   it("continues generation when scoring a persisted candidate does not pass", async () => {
     const s = store();
     const project = await new ProjectRepo(s).create("Rescore failure");

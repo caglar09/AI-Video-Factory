@@ -95,6 +95,21 @@ function hasSlot(card: IdentityCard, slot: (typeof allSlots)[number]): boolean {
   return (slot.kind === "expression" ? card.expressions : card.poses).some((entry) => entry.id === slot.id);
 }
 
+interface SlotProgress {
+  attempts: number;
+  bestItemId?: string;
+  scores?: GateScores;
+  passed?: boolean;
+  pending?: { attempt: number; fileKey: string; mimeType: string; prompt: string; providerId: string; costMicros: number; scores?: GateScores };
+}
+
+type SlotProgressMap = Record<string, SlotProgress>;
+
+const slotProgressOf = (state: WorkState): SlotProgressMap => {
+  const progress = state.input.identityProgress;
+  return progress && typeof progress === "object" && !Array.isArray(progress) ? progress as SlotProgressMap : {};
+};
+
 export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule {
   return {
     kind: "character",
@@ -134,50 +149,108 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
         if (!character || !card) throw new LocalizedError(msg("err.character.notFound", { id: input.characterId }));
         const repo = new ProjectRepo(deps.store);
         for (const slot of allSlots) {
-          if (hasSlot(card, slot)) continue;
-          if (signal?.aborted) throw signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
-          const refs = await imagesFor(deps.store, [...character.referenceItemIds, ...cardItemIds(card)]);
-          let best: { item: GalleryItem; scores: GateScores } | undefined;
-          let prompt = `${character.name}: ${character.description}. Distinctive features: ${character.distinctive.join(", ") || character.description}. ${slot.prompt}. Keep the same character identity, face, hair, colors and clothing.`;
-          for (let attempt = 0; attempt < QUALITY_GATE.maxDraws; attempt++) {
-            const request = {
-              capability: refs.images.length ? "i2i_multiref" as const : "t2i" as const,
-              quality: "standard" as const,
-              prompt,
-              aspectRatio: "1:1" as const,
-              refs: refs.items.map((item, i) => ({ role: "character" as const, bytes: refs.images[i]!.data, mimeType: item.mimeType })),
-            };
-            const generated = await deps.gateway.generate(request, {
-              policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined },
-              episodeId: state.id,
-              stage: "generate",
-              refId: `identity-${slot.id}-${attempt + 1}`,
-              budgetCapMicros: usd(input.budgetUsd),
-              signal,
-            });
-            const file = generated.files[0];
-            if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
-            const bytes = await deps.store.get(file.key);
-            if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-            const scores = await scoreCharacterImage(character, { data: bytes, mimeType: file.mimeType }, refs.images, deps, signal);
-            const passed = gatePasses("character", scores);
-            const item = await addGalleryItem(deps.store, bytes, {
-              media: "image", mimeType: file.mimeType,
-              source: { kind: "character", projectId: state.projectId, workId: state.id, stage: "generate" },
-              title: `${character.name} · ${slot.label}`, prompt, characterIds: [character.id],
-              tags: ["identity-card", `identity:${slot.id}`, `quality:${passed ? "passed" : "rejected"}`, `attempt:${attempt + 1}`],
-              providerId: generated.providerId, costMicros: generated.costMicros,
-            });
-            if (!best || betterGate("character", scores, best.scores)) best = { item, scores };
-            if (passed) break;
-            prompt += " Improve the identity and image quality while keeping every established character detail consistent.";
+          let allProgress = slotProgressOf(state);
+          if (hasSlot(card, slot)) {
+            if (allProgress[slot.id]) {
+              allProgress = { ...allProgress };
+              delete allProgress[slot.id];
+              state.input.identityProgress = allProgress;
+              await repo.saveWork(state);
+            }
+            continue;
           }
-          if (!best || !gatePasses("character", best.scores)) throw new LocalizedError(msg("err.character.qualityGate", { slot: slot.label }));
-          card = assignItem(card, slot, best.item.id);
-          await characters.saveIdentityCard(character.id, card);
-          state.input.identityCardId = card.id;
-          state.input.generatedCount = cardItemIds(card).length;
-          await repo.saveWork(state);
+          if (signal?.aborted) throw signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
+          let progress = allProgress[slot.id] ?? { attempts: 0 };
+          let draws = progress.attempts;
+          let bestItemId = progress.bestItemId;
+          let bestScores = progress.scores;
+          let bestPassed = progress.passed ?? false;
+          const basePrompt = `${character.name}: ${character.description}. Distinctive features: ${character.distinctive.join(", ") || character.description}. ${slot.prompt}. Keep the same character identity, face, hair, colors and clothing.`;
+          const refs = await imagesFor(deps.store, [...character.referenceItemIds, ...cardItemIds(card)]);
+          const saveProgress = async () => {
+            allProgress = { ...slotProgressOf(state), [slot.id]: progress };
+            state.input.identityProgress = allProgress;
+            await repo.saveWork(state);
+          };
+
+          if (bestPassed && bestItemId) {
+            card = assignItem(card, slot, bestItemId);
+            await characters.saveIdentityCard(character.id, card);
+            state.input.identityCardId = card.id;
+            state.input.generatedCount = cardItemIds(card).length;
+            allProgress = { ...slotProgressOf(state) };
+            delete allProgress[slot.id];
+            state.input.identityProgress = allProgress;
+            await repo.saveWork(state);
+            continue;
+          }
+
+          while (draws < QUALITY_GATE.maxDraws && !bestPassed) {
+            if (signal?.aborted) throw signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
+            let pending = progress.pending;
+            if (!pending) {
+              const attempt = draws + 1;
+              const request = {
+                capability: refs.images.length ? "i2i_multiref" as const : "t2i" as const,
+                quality: "standard" as const,
+                prompt: basePrompt,
+                aspectRatio: "1:1" as const,
+                refs: refs.items.map((item, i) => ({ role: "character" as const, bytes: refs.images[i]!.data, mimeType: item.mimeType })),
+              };
+              const generated = await deps.gateway.generate(request, {
+                policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined },
+                episodeId: state.id,
+                stage: "generate",
+                refId: `identity-${slot.id}-${attempt}`,
+                budgetCapMicros: usd(input.budgetUsd),
+                signal,
+              });
+              const file = generated.files[0];
+              if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
+              draws = attempt;
+              pending = { attempt, fileKey: file.key, mimeType: file.mimeType, prompt: basePrompt, providerId: generated.providerId, costMicros: generated.costMicros };
+              progress = { attempts: draws, bestItemId, scores: bestScores, passed: bestPassed, pending };
+              await saveProgress();
+            }
+
+            const bytes = await deps.store.get(pending.fileKey);
+            if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
+            const scores = pending.scores ?? await scoreCharacterImage(character, { data: bytes, mimeType: pending.mimeType }, refs.images, deps, signal);
+            pending = { ...pending, scores };
+            progress = { attempts: draws, bestItemId, scores: bestScores, passed: bestPassed, pending };
+            await saveProgress();
+            const passed = gatePasses("character", scores);
+            const isBest = !bestScores || passed || betterGate("character", scores, bestScores);
+            if (isBest) {
+              const identityAttempt = `attempt:${pending.attempt}`;
+              const gallery = await listGallery(deps.store, { kind: "character", projectId: state.projectId });
+              const existing = gallery.find((item) => item.source.workId === state.id && item.tags.includes(`identity:${slot.id}`) && item.tags.includes(identityAttempt));
+              const item = existing ?? await addGalleryItem(deps.store, bytes, {
+                media: "image", mimeType: pending.mimeType,
+                source: { kind: "character", projectId: state.projectId, workId: state.id, stage: "generate" },
+                title: `${character.name} · ${slot.label}`, prompt: pending.prompt, characterIds: [character.id],
+                tags: ["identity-card", `identity:${slot.id}`, `quality:${passed ? "passed" : "rejected"}`, identityAttempt],
+                providerId: pending.providerId, costMicros: pending.costMicros,
+              });
+              if (bestItemId && bestItemId !== item.id) await deps.store.delete(`gallery/items/${bestItemId}.json`);
+              bestItemId = item.id;
+              bestScores = scores;
+              bestPassed = passed;
+            }
+            progress = { attempts: draws, bestItemId, scores: bestScores, passed: bestPassed };
+            await saveProgress();
+            if (bestPassed && bestItemId) {
+              card = assignItem(card, slot, bestItemId);
+              await characters.saveIdentityCard(character.id, card);
+              state.input.identityCardId = card.id;
+              state.input.generatedCount = cardItemIds(card).length;
+              allProgress = { ...slotProgressOf(state) };
+              delete allProgress[slot.id];
+              state.input.identityProgress = allProgress;
+              await repo.saveWork(state);
+            }
+          }
+          if (!bestPassed || !bestItemId) throw new LocalizedError(msg("err.character.qualityGate", { slot: slot.label }));
         }
       },
       review: async (state) => {

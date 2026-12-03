@@ -15,6 +15,7 @@ export const PIPELINE_MESSAGES = {
   "err.photo.noOutput": { tr: "Görsel sağlayıcı çıktı döndürmedi.", en: "Image provider returned no output." },
   "err.photo.outputMissing": { tr: "Üretilen görsel depoda bulunamadı.", en: "Generated image was not found in storage." },
   "err.photo.characterNotReady": { tr: "Seçili karakterin hazır kimlik kartı yok: {id}", en: "Selected character has no ready identity card: {id}" },
+  "err.photo.budgetRequired": { tr: "Ücretli görsel üretimine devam etmek için iş bütçe tavanı girin.", en: "Enter a per-work budget cap before continuing paid image generation." },
   "err.photo.qualityGate": { tr: "Fotoğraf {index} kimlik kartı kalite kapısını geçemedi", en: "Photo {index} did not pass the identity-card quality gate" },
   "api.project.name": { tr: "Proje adı gerekli.", en: "Project name is required." },
   "err.pronunciation.invalid": { tr: "Telaffuz kaydı geçersiz veya sözlük sınırı aşıldı.", en: "Invalid pronunciation data or dictionary limit exceeded." },

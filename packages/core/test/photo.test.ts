@@ -15,7 +15,7 @@ describe("PhotoWorkInput", () => {
       improvePrompt: false,
     });
     expect(PhotoWorkInput.parse({ mode: "single", prompt: "A kite", sizePreset: "large", budgetUsd: 1 }).sizePreset).toBe("medium");
-    expect(PhotoWorkInput.safeParse({ mode: "single", prompt: "A kite" }).success).toBe(false);
+    expect(PhotoWorkInput.safeParse({ mode: "single", prompt: "A kite" }).success).toBe(true);
     expect(PhotoWorkInput.safeParse({ mode: "single", prompt: "A kite", budgetUsd: 1, characterId: "../mina" }).success).toBe(false);
   });
 
