@@ -25,3 +25,4 @@ export * from "./works.ts";
 export * from "./characters.ts";
 export * from "./character-work.ts";
 export * from "./photo.ts";
+export * from "./game-asset.ts";

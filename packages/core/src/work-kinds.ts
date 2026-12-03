@@ -13,7 +13,7 @@ export interface WorkKind {
   legacyHref?: string;
 }
 
-export type GameAssetItemStatus = "pending" | "submitted/unknown" | "complete" | "failed";
+export type GameAssetItemStatus = "pending" | "submitted" | "unknown" | "done" | "failed";
 export interface GameAssetItemState {
   index: number;
   idempotencyKey: string;

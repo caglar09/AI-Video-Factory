@@ -184,6 +184,21 @@ describe("MediaGateway", () => {
     expect(res.providerId).toBe("b");
   });
 
+  it("does not try a second provider when fallback is disabled", async () => {
+    const calls: string[] = [];
+    const { gateway, ledger } = setup([
+      fakeProvider("a", { quality: 0.6, price: { unit: "per_output", usd: 0.01 }, fail: true, calls }),
+      fakeProvider("b", { quality: 0.6, price: { unit: "per_output", usd: 0.02 }, calls }),
+    ]);
+    await expect(gateway.generate(img, { policy: { tier: "economy" }, noFallback: true, episodeId: "ep" })).rejects.toThrow("a çöktü");
+    expect(calls).toEqual(["a"]);
+    expect(await ledger.spent("ep")).toBe(usd(0.01));
+    const other = fakeProvider("other", { quality: 0.6, price: { unit: "free" } });
+    other.generate = async () => { throw "lost"; };
+    const second = setup([other]);
+    await expect(second.gateway.generate(img, { policy: { tier: "economy" }, noFallback: true })).rejects.toBe("lost");
+  });
+
   it("içerik reddi sağlayıcıyı devre dışı bırakmaz; gerçek arıza bırakır", async () => {
     let reject = true;
     const picky: ProviderAdapter = {
