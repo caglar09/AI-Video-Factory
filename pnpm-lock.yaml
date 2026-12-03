@@ -108,6 +108,9 @@ importers:
       server-only:
         specifier: 0.0.1
         version: 0.0.1
+      three:
+        specifier: 0.187.0
+        version: 0.187.0
     devDependencies:
       '@tailwindcss/postcss':
         specifier: 4.3.3
@@ -118,6 +121,9 @@ importers:
       '@types/react-dom':
         specifier: 19.3.0
         version: 19.3.0(@types/react@19.3.0)
+      '@types/three':
+        specifier: 0.187.0
+        version: 0.187.0
       tailwindcss:
         specifier: 4.3.3
         version: 4.3.3
@@ -228,6 +234,9 @@ importers:
       sharp:
         specifier: 0.35.5
         version: 0.35.5(@types/node@26.6.6)
+      three:
+        specifier: 0.187.0
+        version: 0.187.0
       topojson-client:
         specifier: 3.1.0
         version: 3.1.0
@@ -241,6 +250,9 @@ importers:
       '@types/geojson':
         specifier: 7946.0.16
         version: 7946.0.16
+      '@types/three':
+        specifier: 0.187.0
+        version: 0.187.0
       '@types/topojson-client':
         specifier: 3.1.5
         version: 3.1.5

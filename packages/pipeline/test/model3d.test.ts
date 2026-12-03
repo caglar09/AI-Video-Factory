@@ -1,0 +1,180 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isLocalizedError, Model3dWorkInput, STYLE_PACKS, type Model3dRecipe } from "@ys/core";
+import { FsAssetStore } from "@ys/storage";
+import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { buildModel3dScene, disposeModel3dScene, exportModel3dGlb, isValidGlb } from "../src/model3d-glb.ts";
+import { Model3dWorkModule } from "../src/model3d.ts";
+import { addGalleryItem, listGallery, ProjectRepo, runWork, type WorkState } from "../src/works.ts";
+
+const designAgent = vi.hoisted(() => vi.fn(async (input: { prompt: string }) => ({
+  title: input.prompt,
+  summary: "Oak chest with brass bands and handle.",
+  parts: [
+    { name: "chest_base", kind: "box" as const, group: "body", position: { x: 0, y: 0.25, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 0.9, y: 0.5, z: 0.6 }, color: "#8b5a2b", roughness: 0.78, metalness: 0.05 },
+    { name: "chest_lid", kind: "cylinder" as const, group: "lid", position: { x: 0, y: 0.5, z: 0 }, rotation: { x: 0, y: 0, z: Math.PI / 2 }, scale: { x: 0.6, y: 0.9, z: 0.6 }, color: "#704214", roughness: 0.72, metalness: 0.08 },
+    { name: "lock_orb", kind: "sphere" as const, group: "body", position: { x: 0, y: 0.35, z: 0.31 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 0.08, y: 0.08, z: 0.05 }, color: "#c9a227", roughness: 0.3, metalness: 0.85 },
+    { name: "corner_stud", kind: "cone" as const, position: { x: 0.44, y: 0.48, z: 0.29 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 0.05, y: 0.06, z: 0.05 }, color: "#c9a227", roughness: 0.3, metalness: 0.85 },
+    { name: "front_ring", kind: "torus" as const, position: { x: 0, y: 0.28, z: 0.32 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 0.12, y: 0.12, z: 0.12 }, color: "#b59410", roughness: 0.25, metalness: 0.9 },
+  ],
+}) satisfies Model3dRecipe));
+vi.mock("@ys/agents", () => ({ designModel3d: designAgent }));
+
+const store = () => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-model3d-")));
+
+async function makeWork(s: FsAssetStore, input: Record<string, unknown>): Promise<WorkState> {
+  const repo = new ProjectRepo(s);
+  const project = await repo.create("3D Test");
+  return repo.createWork(project.id, "model3d", input);
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  designAgent.mockClear();
+  delete (globalThis as { FileReader?: typeof FileReader }).FileReader;
+});
+
+describe("model3d GLB kurulumu", () => {
+  it("beş ilkel tür ve adlandırılmış gruplardan geçerli GLB üretir ve GLTFLoader ile geri okur", async () => {
+    const recipe = await designAgent({ prompt: "Wooden Chest" });
+    const bytes = await exportModel3dGlb(recipe);
+    expect(isValidGlb(bytes)).toBe(true);
+    expect(globalThis.FileReader).toBeUndefined();
+
+    const gltf = await new GLTFLoader().parseAsync(bytes.slice().buffer as ArrayBuffer, "");
+    const names: string[] = [];
+    gltf.scene.traverse((obj) => {
+      if (obj.name) names.push(obj.name);
+    });
+    expect(names).toEqual(expect.arrayContaining(["model3d", "body", "lid", "chest_base", "chest_lid", "lock_orb", "corner_stud", "front_ring"]));
+
+    // Mevcut FileReader varsa şim yazılmaz ve korunur; geçersiz GLB/çıktı reddedilir.
+    const existing = class {
+      result: ArrayBuffer | null = null;
+      onloadend: (() => void) | null = null;
+      readAsArrayBuffer(blob: Blob): void {
+        void blob.arrayBuffer().then((buf) => { this.result = buf; this.onloadend?.(); });
+      }
+    } as unknown as typeof FileReader;
+    globalThis.FileReader = existing;
+    expect(isValidGlb(await exportModel3dGlb(recipe))).toBe(true);
+    expect(globalThis.FileReader).toBe(existing);
+
+    const root = buildModel3dScene(recipe);
+    disposeModel3dScene(root);
+    expect(isValidGlb(new Uint8Array([1, 2, 3]))).toBe(false);
+    expect(isValidGlb(new Uint8Array(12))).toBe(false);
+
+    vi.spyOn(GLTFExporter.prototype, "parseAsync").mockResolvedValueOnce({ json: true });
+    await expect(exportModel3dGlb(recipe)).rejects.toSatisfy(isLocalizedError);
+  });
+});
+
+describe("Model3dWorkModule", () => {
+  it("plan → build aşamalarını çalıştırır, önizleme kapısında durur ve onayla incelemeyi tamamlar", async () => {
+    const s = store();
+    const pack = STYLE_PACKS[0]!;
+    const logs: string[] = [];
+    const work = await makeWork(s, Model3dWorkInput.parse({ prompt: "Wooden Chair", stylePackId: pack.id }));
+    const mod = Model3dWorkModule({ store: s, log: (line) => logs.push(line) });
+
+    const waiting = await runWork(s, work, mod, {});
+    expect(waiting.done.plan).toBeDefined();
+    expect(waiting.done.build).toBeDefined();
+    expect(waiting.done.review).toBeUndefined();
+    expect(waiting.waitingFor).toBe("preview");
+    expect(designAgent).toHaveBeenCalledWith(expect.objectContaining({
+      prompt: "Wooden Chair",
+      styleName: pack.name.en,
+      artStyle: pack.artStyle,
+      palette: pack.palette,
+    }), undefined, expect.any(Object));
+
+    const gallery = await listGallery(s, { kind: "model3d", projectId: work.projectId });
+    expect(gallery).toHaveLength(1);
+    expect(gallery[0]).toMatchObject({
+      media: "model3d",
+      mimeType: "model/gltf-binary",
+      stylePack: pack.id,
+      tags: expect.arrayContaining(["model3d", "parts:5", "group:body", "group:lid"]),
+    });
+
+    // İkinci runWork çağrısı plan/build tekrar etmez ve yine onay bekler; from: "plan" mevcut tarifi korur.
+    await runWork(s, waiting, mod, {});
+    await runWork(s, waiting, mod, { from: "plan", until: "plan" });
+    expect(designAgent).toHaveBeenCalledTimes(1);
+
+    waiting.approved.preview = new Date().toISOString();
+    await new ProjectRepo(s).saveWork(waiting);
+    const completed = await runWork(s, waiting, mod, {});
+    expect(completed.done.review).toBeDefined();
+    expect(completed.waitingFor).toBeUndefined();
+    expect(logs.length).toBe(3);
+
+    // Stil paketi olmadan sıfırdan plan + build.
+    const plain = await makeWork(s, Model3dWorkInput.parse({ prompt: "Simple Table" }));
+    await runWork(s, plain, mod, { until: "build" });
+    expect(plain.input.model3dOutput).toBeDefined();
+  });
+
+  it("özel palet ve sahte planModel ile idempotent çalışır ve mevcut galeri öğesini yeniden kullanır", async () => {
+    const s = store();
+    const work = await makeWork(s, Model3dWorkInput.parse({ prompt: "Lamp", paletteColors: ["#ffaa00"] }));
+    const recipe = await designAgent({ prompt: "Lamp" });
+    const planModel = vi.fn(async () => recipe);
+    const pre = await addGalleryItem(s, await exportModel3dGlb(recipe), {
+      media: "model3d",
+      mimeType: "model/gltf-binary",
+      source: { kind: "model3d", projectId: work.projectId, workId: work.id, stage: "build" },
+      characterIds: [],
+      tags: ["model3d"],
+    });
+    const mod = Model3dWorkModule({ store: s, planModel });
+    await runWork(s, work, mod, { until: "build" });
+    expect(planModel).toHaveBeenCalledWith({ prompt: "Lamp", palette: ["#ffaa00"] }, expect.any(Object));
+    expect((work.input.model3dOutput as { galleryItemId: string }).galleryItemId).toBe(pre.id);
+
+    // Çıktı ve blob varken build tekrar çalıştırılırsa yeniden üretilmez.
+    await runWork(s, work, mod, { from: "build", until: "build" });
+    expect((await listGallery(s, { kind: "model3d", projectId: work.projectId }))).toHaveLength(1);
+  });
+
+  it("eksik tarif, geçersiz stil paketi, bozuk tarif ve eksik/bozuk GLB hatalarını yakalar", async () => {
+    const s = store();
+    const mod = Model3dWorkModule({ store: s, planModel: async () => ({ invalid: true }) as unknown as Model3dRecipe });
+
+    const badStyle = await makeWork(s, { prompt: "Chair", stylePackId: "non-existent" });
+    await expect(runWork(s, badStyle, mod, { only: "plan" })).rejects.toSatisfy(isLocalizedError);
+
+    const badRecipe = await makeWork(s, { prompt: "Chair" });
+    await expect(runWork(s, badRecipe, mod, { only: "plan" })).rejects.toSatisfy(isLocalizedError);
+
+    const noRecipe = await makeWork(s, { prompt: "Chair" });
+    await expect(runWork(s, noRecipe, mod, { only: "build" })).rejects.toSatisfy(isLocalizedError);
+
+    const noOutput = await makeWork(s, { prompt: "Chair" });
+    noOutput.approved.preview = "now";
+    await new ProjectRepo(s).saveWork(noOutput);
+    await expect(runWork(s, noOutput, mod, { only: "review" })).rejects.toSatisfy(isLocalizedError);
+
+    const missingBlob = await makeWork(s, {
+      prompt: "Chair",
+      model3dOutput: { fileKey: "gallery/blobs/missing.glb", mimeType: "model/gltf-binary", bytes: 100, partsCount: 1, groups: [] },
+    });
+    missingBlob.approved.preview = "now";
+    await new ProjectRepo(s).saveWork(missingBlob);
+    await expect(runWork(s, missingBlob, mod, { only: "review" })).rejects.toSatisfy(isLocalizedError);
+
+    await s.put("gallery/blobs/corrupt.glb", new Uint8Array([0, 1, 2, 3, 4]));
+    const corruptBlob = await makeWork(s, {
+      prompt: "Chair",
+      model3dOutput: { fileKey: "gallery/blobs/corrupt.glb", mimeType: "model/gltf-binary", bytes: 5, partsCount: 1, groups: [] },
+    });
+    corruptBlob.approved.preview = "now";
+    await new ProjectRepo(s).saveWork(corruptBlob);
+    await expect(runWork(s, corruptBlob, mod, { only: "review" })).rejects.toSatisfy(isLocalizedError);
+  });
+});

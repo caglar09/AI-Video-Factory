@@ -1,0 +1,88 @@
+import { designModel3d, type AgentDeps, type AgentError, type AgentResult, type Model3dOut, type Model3dPlanInput } from "@ys/agents";
+import { LocalizedError, Model3dBuildOutput, Model3dRecipe, Model3dWorkInput, msg, stylePackOf, trText } from "@ys/core";
+import type { AssetStore } from "@ys/storage";
+import { exportModel3dGlb, isValidGlb } from "./model3d-glb.ts";
+import { addGalleryItem, listGallery, type WorkModule, type WorkState } from "./works.ts";
+
+export interface Model3dWorkDependencies {
+  store: AssetStore;
+  agentDeps?: AgentDeps;
+  onAgentResult?: (result: AgentResult<Model3dOut>) => Promise<void> | void;
+  onAgentFailure?: (error: AgentError) => Promise<void> | void;
+  planModel?: (input: Model3dPlanInput, opts: { signal?: AbortSignal }) => Promise<Model3dRecipe>;
+  log?: (line: string) => void;
+}
+
+/** 3D model iş modülü: plan (ajan tarifi) → build (Node'da GLB ve galeri) → review (önizleme onayı). */
+export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
+  return {
+    kind: "model3d",
+    stages: {
+      plan: async (state, { signal }) => {
+        const input = Model3dWorkInput.parse(state.input);
+        const style = input.stylePackId ? stylePackOf(input.stylePackId) : undefined;
+        if (input.stylePackId && !style) throw new LocalizedError(msg("err.model3d.stylePack"));
+        if (Model3dRecipe.safeParse(state.input.model3dRecipe).success) return;
+
+        const palette = input.paletteColors?.length ? input.paletteColors : style?.palette;
+        const planInput: Model3dPlanInput = {
+          prompt: input.prompt,
+          ...(style ? { styleName: style.name.en, artStyle: style.artStyle } : {}),
+          ...(palette?.length ? { palette } : {}),
+        };
+        const raw = await (deps.planModel ?? ((req, opts) => designModel3d(req, deps.agentDeps, {
+          ...opts,
+          onResult: deps.onAgentResult,
+          onFailure: deps.onAgentFailure,
+        })))(planInput, { signal });
+        const parsed = Model3dRecipe.safeParse(raw);
+        if (!parsed.success) throw new LocalizedError(msg("err.model3d.recipeInvalid"));
+        state.input.model3dRecipe = parsed.data;
+        deps.log?.(trText(msg("log.model3d.planned", { title: parsed.data.title, parts: parsed.data.parts.length })));
+      },
+      build: async (state) => {
+        const input = Model3dWorkInput.parse(state.input);
+        const recipe = Model3dRecipe.safeParse(state.input.model3dRecipe);
+        if (!recipe.success) throw new LocalizedError(msg("err.model3d.recipeMissing"));
+
+        const existingOutput = Model3dBuildOutput.safeParse(state.input.model3dOutput);
+        if (existingOutput.success && (await deps.store.get(existingOutput.data.fileKey))) return;
+
+        const glb = await exportModel3dGlb(recipe.data);
+        const groups = [...new Set(recipe.data.parts.map((part) => part.group).filter((group): group is string => Boolean(group)))];
+        const existingGallery = (await listGallery(deps.store, { kind: "model3d", projectId: state.projectId }))
+          .find((item) => item.source.workId === state.id);
+        const item = existingGallery ?? await addGalleryItem(deps.store, glb, {
+          media: "model3d",
+          mimeType: "model/gltf-binary",
+          source: { kind: "model3d", projectId: state.projectId, workId: state.id, stage: "build" },
+          title: recipe.data.title,
+          prompt: input.prompt,
+          ...(input.stylePackId ? { stylePack: input.stylePackId } : {}),
+          characterIds: [],
+          tags: ["model3d", `parts:${recipe.data.parts.length}`, ...groups.map((group) => `group:${group}`)],
+        });
+        state.input.model3dOutput = Model3dBuildOutput.parse({
+          fileKey: item.key,
+          mimeType: "model/gltf-binary",
+          bytes: glb.byteLength,
+          partsCount: recipe.data.parts.length,
+          groups,
+          galleryItemId: item.id,
+        });
+        deps.log?.(trText(msg("log.model3d.built", { kb: Math.max(1, Math.round(glb.byteLength / 1024)), parts: recipe.data.parts.length })));
+      },
+      review: async (state) => {
+        const output = Model3dBuildOutput.safeParse(state.input.model3dOutput);
+        if (!output.success) throw new LocalizedError(msg("err.model3d.outputMissing"));
+        const bytes = await deps.store.get(output.data.fileKey);
+        if (!bytes) throw new LocalizedError(msg("err.model3d.outputMissing"));
+        if (!isValidGlb(bytes)) throw new LocalizedError(msg("err.model3d.outputInvalid"));
+        deps.log?.(trText(msg("log.model3d.approved")));
+      },
+    },
+  };
+}
+
+/** İstemci/sunucu yardımcılarında iş durumundaki 3D çıktı ve tarif alanlarını tipli okumak için. */
+export type Model3dWorkState = WorkState;
