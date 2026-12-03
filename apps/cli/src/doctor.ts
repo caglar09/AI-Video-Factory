@@ -64,7 +64,15 @@ export async function inspectEnvironment(options: DoctorOptions = {}, env: Reado
   add("latex", false, latexOutput === undefined ? "warn" : "ok", latexOutput === undefined ? msg("doctor.optionalMissing") : msg("doctor.version", { version: latexOutput.match(/\d+\.\d+(?:\.\d+)?/)?.[0] ?? "?" }));
   const codex = await tool("codex", ["--version"]);
   add("codex", false, codex === undefined ? "warn" : "ok", codex === undefined ? msg("doctor.codexMissing") : msg("doctor.version", { version: codex.match(/\d+\.\d+(?:\.\d+)?/)?.[0] ?? "?" }));
-  add("providers", false, "skipped", msg("doctor.providers", { configured: ["FAL_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "ANTHROPIC_API_KEY", ...(env.YS_IMAGE_CLI?.includes("codex") ? ["YS_IMAGE_CLI=codex"] : [])].filter(key => key.startsWith("YS_IMAGE_CLI=") || !!env[key]).join(", ") || "—" }));
+  const providers = [
+    env.FAL_KEY && "fal",
+    env.GEMINI_API_KEY && "gemini",
+    env.ELEVENLABS_API_KEY && "elevenlabs",
+    env.ANTHROPIC_API_KEY && "claude",
+    env.OMNIROUTE_IMAGE_MODEL && "omniroute",
+    env.YS_IMAGE_CLI?.split(",").map((id) => id.trim()).includes("codex") && "cli-image:codex",
+  ].filter(Boolean).join(", ") || "—";
+  add("providers", false, "skipped", msg("doctor.providers", { configured: providers }));
   if (!options.checkLocal || !env.COMFYUI_URL) {
     add("comfyui", false, "skipped", msg("doctor.localSkipped"));
   } else {
