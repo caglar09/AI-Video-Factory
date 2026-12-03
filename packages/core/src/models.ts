@@ -60,7 +60,8 @@ export type AcpChoice = `acp:${string}:${string}`;
 export type ModelSetting = ModelChoice | AcpChoice;
 
 const ACP_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
-const ACP_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
+// OpenCode kimlikleri "sağlayıcı/model" ve bazen ":" ya da "@" taşır (openrouter/x:free, bedrock sürümleri).
+const ACP_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,99}$/;
 /** Komut ve argümanlar kabuk karakteri taşımaz (.cmd/.bat Windows'ta kabukla açılır; enjeksiyon olmasın). */
 const SAFE_ARG = /^[\w .:\\/@=+,~-]{1,300}$/;
 
@@ -76,6 +77,11 @@ export const AcpBackend = z.object({
   models: z.array(AcpModel).max(300).default([]),
   /** Ajanın düşünme seviyeleri (thought_level), sırayla. */
   efforts: z.array(z.string().max(40)).max(12).default([]),
+  /**
+   * Elle eklenen model kimlikleri (ajanın keşfettiği listede olmayanlar; ör. Codex uygulamasında görünen ama köprünün
+   * listesine girmeyen yeni modeller). "Modelleri bul" bunları silmez; ajan modeli kabul etmezse çağrı hata verir.
+   */
+  custom: z.array(AcpModel).max(50).default([]),
   /** İstem görsel kabul ediyor mu (initialize → promptCapabilities.image). */
   images: z.boolean().default(false),
 });
@@ -86,10 +92,31 @@ export interface AcpSettings {
 }
 
 /** Antigravity CLI'ının hazır tanımı (Modeller sayfasında tek tıkla eklenir; modeller keşifle gelir). */
-export const AGY_BACKEND: AcpBackend = { id: "agy", label: "Antigravity (agy)", command: "agy", args: ["acp"], models: [], efforts: [], images: false };
+export const AGY_BACKEND: AcpBackend = { id: "agy", label: "Antigravity (agy)", command: "agy", args: ["acp"], models: [], custom: [], efforts: [], images: false };
+
+/**
+ * Codex CLI'ının ACP köprüsü (Zed'in `@zed-industries/codex-acp` paketi; Codex girişi/aboneliğiyle çalışır). Sürüm sabit:
+ * `npx` her çağrıda en yeni paketi çalıştırmasın. Modeller keşifle gelir.
+ */
+export const CODEX_BACKEND: AcpBackend = {
+  id: "codex",
+  label: "Codex (codex-acp)",
+  command: "npx",
+  args: ["-y", "@zed-industries/codex-acp@0.16.0"],
+  models: [],
+  custom: [],
+  efforts: [],
+  images: false,
+};
+
+/**
+ * OpenCode'un kendi ACP desteği (`opencode acp`; köprü gerekmez). Modeller `sağlayıcı/model` kimliğiyle, OpenCode'a
+ * bağlı (`opencode auth login`) bütün sağlayıcılardan gelir; keşif bunları oturumdan okur.
+ */
+export const OPENCODE_BACKEND: AcpBackend = { id: "opencode", label: "OpenCode", command: "opencode", args: ["acp"], models: [], custom: [], efforts: [], images: false };
 
 /** Hazır, doğrulanmış ajan tanımları: komut ve argümanlarıyla birebir bunlar API'den kabul edilir. */
-export const ACP_PRESETS: readonly AcpBackend[] = [AGY_BACKEND];
+export const ACP_PRESETS: readonly AcpBackend[] = [AGY_BACKEND, CODEX_BACKEND, OPENCODE_BACKEND];
 
 /**
  * Ajanın izin sormasını kapatan bayraklar (--dangerously-skip-permissions, --yolo, --auto-approve…): ajana giden metnin

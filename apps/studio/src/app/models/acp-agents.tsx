@@ -1,8 +1,15 @@
 "use client";
 
-import { AGY_BACKEND, type AcpBackend, type ModelSettings } from "@ys/core/models";
+import { ACP_PRESETS, type AcpBackend, type ModelSettings } from "@ys/core/models";
 import { useState } from "react";
 import { useI18n } from "../locale-provider";
+
+/** Hazır tanımların düğme metinleri (anahtarlar türlü olduğundan elle eşlenir). */
+const PRESET_LABEL: Record<string, "models.acp.add.agy" | "models.acp.add.codex" | "models.acp.add.opencode"> = {
+  agy: "models.acp.add.agy",
+  codex: "models.acp.add.codex",
+  opencode: "models.acp.add.opencode",
+};
 
 export interface AcpSaved {
   acp: { backends: AcpBackend[] };
@@ -25,6 +32,7 @@ export function AcpAgents({ backends, onSaved }: { backends: AcpBackend[]; onSav
   const { t } = useI18n();
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
+  const [modelDraft, setModelDraft] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState({ id: "", label: "", command: "", args: "" });
 
   const run = async (key: string, fn: () => Promise<AcpSaved>) => {
@@ -41,14 +49,24 @@ export function AcpAgents({ backends, onSaved }: { backends: AcpBackend[]; onSav
   const save = (list: AcpBackend[]) => call<AcpSaved>("/api/settings/acp", { method: "PUT", body: JSON.stringify({ backends: list }) });
   const discover = (id: string) => call<AcpSaved>("/api/settings/acp/discover", { method: "POST", body: JSON.stringify({ id }) });
 
-  const addAgy = () =>
-    run("agy", async () => {
-      await save([...backends, AGY_BACKEND]);
-      return discover(AGY_BACKEND.id);
+  const addPreset = (preset: AcpBackend) =>
+    run(preset.id, async () => {
+      await save([...backends, preset]);
+      return discover(preset.id);
+    });
+  /** Ajanın listesinde görünmeyen bir modeli kimliğiyle ekler (Codex uygulamasındaki yeni modeller gibi). */
+  const addModel = (b: AcpBackend) =>
+    run(`model-${b.id}`, async () => {
+      const id = (modelDraft[b.id] ?? "").trim();
+      const model = { id, name: id };
+      const next = backends.map((x) => (x.id === b.id ? { ...x, custom: [...x.custom.filter((m) => m.id !== id), model], models: [...x.models.filter((m) => m.id !== id), model] } : x));
+      const saved = await save(next);
+      setModelDraft({ ...modelDraft, [b.id]: "" });
+      return saved;
     });
   const addCustom = () =>
     run("new", async () => {
-      const backend: AcpBackend = { id: draft.id.trim(), label: draft.label.trim() || draft.id.trim(), command: draft.command.trim(), args: draft.args.split(/\s+/).filter(Boolean), models: [], efforts: [], images: false };
+      const backend: AcpBackend = { id: draft.id.trim(), label: draft.label.trim() || draft.id.trim(), command: draft.command.trim(), args: draft.args.split(/\s+/).filter(Boolean), models: [], custom: [], efforts: [], images: false };
       const saved = await save([...backends, backend]);
       if (!saved.acp.backends.some((b) => b.id === backend.id)) throw new Error(t("models.acp.invalid"));
       setDraft({ id: "", label: "", command: "", args: "" });
@@ -77,15 +95,26 @@ export function AcpAgents({ backends, onSaved }: { backends: AcpBackend[]; onSav
                 {t("models.acp.remove")}
               </button>
             </div>
+            <div className="flex w-full items-center gap-2">
+              <input
+                className="min-w-0 flex-1 rounded-md border border-line bg-panel-2 px-2 py-1 text-xs"
+                placeholder={t("models.acp.modelId")}
+                value={modelDraft[b.id] ?? ""}
+                onChange={(e) => setModelDraft({ ...modelDraft, [b.id]: e.target.value })}
+              />
+              <button className="btn-ghost py-1 text-xs" disabled={!!busy || !/^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,99}$/.test((modelDraft[b.id] ?? "").trim())} onClick={() => addModel(b)}>
+                {t("models.acp.addModel")}
+              </button>
+            </div>
           </div>
         ))}
       </div>
       <div className="mt-3 flex flex-wrap items-end gap-2 text-sm">
-        {!backends.some((b) => b.id === AGY_BACKEND.id) && (
-          <button className="btn-primary py-1 text-xs" disabled={!!busy} onClick={addAgy}>
-            {busy === "agy" ? t("models.acp.discovering") : t("models.acp.addAgy")}
+        {ACP_PRESETS.filter((p) => !backends.some((b) => b.id === p.id)).map((p) => (
+          <button key={p.id} className="btn-primary py-1 text-xs" disabled={!!busy} onClick={() => addPreset(p)}>
+            {busy === p.id ? t("models.acp.discovering") : t(PRESET_LABEL[p.id] ?? "models.acp.add")}
           </button>
-        )}
+        ))}
         {(["id", "label", "command", "args"] as const).map((field) => (
           <label key={field} className="grid gap-0.5 text-xs text-muted">
             {t(`models.acp.field.${field}`)}

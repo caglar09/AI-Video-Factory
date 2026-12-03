@@ -2,10 +2,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { AGY_BACKEND, formatText, isLocalizedError } from "@ys/core";
+import { AGY_BACKEND, CODEX_BACKEND, OPENCODE_BACKEND, formatText, isLocalizedError } from "@ys/core";
 import { FsAssetStore, getJson, putJson, type AssetStore } from "@ys/storage";
 import { fakeAcp } from "../../agents/test/acp-fake.ts";
-import { discoverAcpBackend } from "../src/acp-settings.ts";
+import { codexCacheModels, codexCachePath, discoverAcpBackend } from "../src/acp-settings.ts";
 import { loadAcpSettings, loadAgentSettings, loadModelSettings, saveAcpSettings, saveModelSettings } from "../src/settings.ts";
 
 const tempStore = (): AssetStore => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-acp-settings-")));
@@ -49,6 +49,36 @@ describe("ACP ayarları", () => {
     expect((await loadAcpSettings(store)).backends).toEqual([]);
   });
 
+  it("Codex keşfi hesabın model önbelleğindeki görünür modelleri ekler; dosya yoksa sessiz", async () => {
+    const cache = JSON.stringify({ models: [{ slug: "gpt-6.2-sol", display_name: "GPT-6.2-Sol", visibility: "list" }, { slug: "gpt-reserve", visibility: "hide" }, { slug: "m1", display_name: "dup", visibility: "list" }, { slug: "gpt-6.2-astra", visibility: "list" }, { display_name: "x", visibility: "list" }] });
+    expect(await codexCacheModels(async () => cache)).toEqual([{ id: "gpt-6.2-sol", name: "GPT-6.2-Sol" }, { id: "m1", name: "dup" }, { id: "gpt-6.2-astra", name: "gpt-6.2-astra" }]);
+    expect(await codexCacheModels(async () => "{}")).toEqual([]);
+    expect(await codexCacheModels(async () => Promise.reject(new Error("yok")))).toEqual([]);
+    expect(codexCachePath({ CODEX_HOME: "/h" } as unknown as NodeJS.ProcessEnv)).toMatch(/h[\\/]models_cache\.json$/);
+    expect(codexCachePath({} as NodeJS.ProcessEnv)).toMatch(/\.codex[\\/]models_cache\.json$/);
+    const store = tempStore();
+    await saveAcpSettings(store, { backends: [{ ...CODEX_BACKEND, custom: [{ id: "elle", name: "elle" }] }] });
+    const out = await discoverAcpBackend(store, "codex", fakeAcp({ config: true }).spawn, async () => cache);
+    // Köprünün eski modelleri (m2) düşer; önbellektekiler ve elle eklenen kalır.
+    expect(out.acp.backends[0]!.models.map((m) => m.id)).toEqual(["gpt-6.2-sol", "m1", "gpt-6.2-astra", "elle"]);
+    expect(out.acp.backends[0]!.custom.map((m) => m.id)).toEqual(["elle"]);
+    // Önbellek yoksa köprünün listesi kalır.
+    const none = await discoverAcpBackend(store, "codex", fakeAcp({ config: true }).spawn, async () => Promise.reject(new Error("yok")));
+    expect(none.acp.backends[0]!.models.map((m) => m.id)).toEqual(["m1", "m2", "elle"]);
+  });
+
+  it("OpenCode: çok sağlayıcılı yüzlerce model şemanın sınırına kırpılır, geçersiz kimlikler atılır, elle eklenenler kalır", async () => {
+    const store = tempStore();
+    await saveAcpSettings(store, { backends: [{ ...OPENCODE_BACKEND, custom: [{ id: "elle/model:free", name: "elle" }] }] });
+    const many = [...Array.from({ length: 400 }, (_, i) => `prov${i % 7}/model-${i}`), "bad id with spaces", `x/${"y".repeat(120)}`];
+    const out = await discoverAcpBackend(store, "opencode", fakeAcp({ models: many }).spawn);
+    const ids = out.acp.backends[0]!.models.map((m) => m.id);
+    expect(ids).toHaveLength(300);
+    expect(ids.at(-1)).toBe("elle/model:free");
+    expect(ids).not.toContain("bad id with spaces");
+    expect(ids[0]).toBe("prov0/model-0");
+  });
+
   it("keşif modelleri ve görsel desteğini kayda yazar; tanımsız ajan ve keşif hatası çevrilebilir hata", async () => {
     const store = tempStore();
     await saveAcpSettings(store, { backends: [AGY_BACKEND, { ...AGY_BACKEND, id: "other", label: "Other" }] });
@@ -56,6 +86,11 @@ describe("ACP ayarları", () => {
     expect(out.acp.backends[0]).toMatchObject({ id: "agy", images: true, efforts: ["low", "medium", "high"], models: [{ id: "m1", name: "M1" }, { id: "m2", name: "M2" }] });
     expect(out.acp.backends[1]).toMatchObject({ id: "other", models: [] });
     expect(out.models).toEqual({});
+    // Elle eklenen model keşifte silinmez, listeye eklenir.
+    await saveAcpSettings(store, { backends: [{ ...AGY_BACKEND, custom: [{ id: "yeni", name: "yeni" }, { id: "m1", name: "m1" }] }, { ...AGY_BACKEND, id: "other", label: "Other" }] });
+    const again = await discoverAcpBackend(store, "agy", fakeAcp({ config: true }).spawn);
+    expect(again.acp.backends[0]!.models.map((m) => m.id)).toEqual(["m1", "m2", "yeni"]);
+    expect(again.acp.backends[0]!.custom).toHaveLength(2);
     const err = async (p: Promise<unknown>) => {
       const e = await p.catch((x: unknown) => x);
       expect(isLocalizedError(e)).toBe(true);
