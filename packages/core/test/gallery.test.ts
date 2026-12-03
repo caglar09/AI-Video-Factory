@@ -8,7 +8,8 @@ describe("work kind and gallery contracts", () => {
     expect(WORK_KINDS_REGISTRY).toHaveLength(WORK_KINDS.length);
     expect(WORK_KINDS_BY_ID.video).toMatchObject({ status: "ready", legacyHref: "/episodes/new" });
     expect(WORK_KINDS_BY_ID.photo).toMatchObject({ status: "ready", stages: ["brief", "prompt", "generate", "review"] });
-    expect(WORK_KINDS_REGISTRY.filter(({ status }) => status === "planned").map(({ id }) => id)).toEqual(["game-asset", "model3d"]);
+    expect(WORK_KINDS_BY_ID.model3d).toMatchObject({ status: "ready", stages: ["plan", "build", "review"], gates: { preview: "review" }, outputs: ["model3d"] });
+    expect(WORK_KINDS_REGISTRY.filter(({ status }) => status === "planned").map(({ id }) => id)).toEqual(["game-asset"]);
     expect(GalleryMedia.parse("atlas")).toBe("atlas");
     expect(() => GalleryMedia.parse("unknown")).toThrow();
   });

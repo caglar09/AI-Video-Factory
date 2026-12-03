@@ -511,4 +511,12 @@ export const PIPELINE_MESSAGES = {
   "err.character.gateUnscored": { tr: "Referanslı görsel için sadakat puanı üretilemedi", en: "Could not score fidelity for a referenced image" },
   "err.character.qualityGate": { tr: "Kimlik kartı görseli kapıyı geçemedi: {slot}", en: "Identity-card image did not pass the gate: {slot}" },
   "err.character.cardIncomplete": { tr: "Kimlik kartı eksik; tüm görünüş, ifade ve pozlar tamamlanmalı", en: "Identity card is incomplete; all views, expressions and poses are required" },
+  "err.model3d.stylePack": { tr: "Seçilen stil paketi bulunamadı.", en: "Selected style pack was not found." },
+  "err.model3d.recipeMissing": { tr: "3D model tarifi henüz hazırlanmadı.", en: "3D model recipe has not been planned yet." },
+  "err.model3d.recipeInvalid": { tr: "3D model tarifi geçersiz.", en: "3D model recipe is invalid." },
+  "err.model3d.outputMissing": { tr: "Üretilen GLB dosyası depoda bulunamadı.", en: "Generated GLB file was not found in storage." },
+  "err.model3d.outputInvalid": { tr: "Üretilen GLB dosyası geçerli değil.", en: "Generated GLB file is invalid." },
+  "log.model3d.planned": { tr: "  3D tarif hazırlandı: {title} ({parts} parça)", en: "  3D recipe planned: {title} ({parts} parts)" },
+  "log.model3d.built": { tr: "  GLB dışa aktarıldı ({kb} KB, {parts} parça)", en: "  GLB exported ({kb} KB, {parts} parts)" },
+  "log.model3d.approved": { tr: "  3D model onaylandı ve galeriye kaydedildi", en: "  3D model approved and saved to gallery" },
 } as const;

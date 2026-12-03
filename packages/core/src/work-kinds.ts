@@ -43,18 +43,18 @@ export const WORK_KIND_DRAFTS = {
   photo: ["brief", "prompt", "generate", "review"],
   character: ["brief", "identity", "references", "generate", "review"],
   "game-asset": ["brief", "prompt", "generate", "cleanup", "atlas", "review"],
-  model3d: ["brief", "model", "preview", "review"],
+  model3d: ["plan", "build", "review"],
 } as const satisfies Record<Exclude<WorkKindId, "video">, readonly string[]>;
 
 // Video aşamaları pipeline/light katmanında tutulur; kayıt burada yalnız sabit eşitlik testiyle izlenir.
 export const WORK_KINDS_REGISTRY: readonly WorkKind[] = [
   { id: "video", stages: ["style", "story", "script", "cast", "concept", "voice", "shots", "keyframes", "clips", "timeline", "render", "package", "short", "review"], gates: { script: "cast", concept: "voice", preview: "render" }, outputs: ["video", "image", "audio"], status: "ready", legacyHref: "/episodes/new" },
-  ...Object.entries(WORK_KIND_DRAFTS).map(([id, stages]) => ({
+  ...Object.entries(WORK_KIND_DRAFTS).map(([id, stages]): WorkKind => ({
     id: id as WorkKindId,
     stages,
-    gates: {},
-    outputs: ["image"] as const,
-    status: id === "photo" || id === "character" ? "ready" as const : "planned" as const,
+    gates: id === "model3d" ? { preview: "review" } : {},
+    outputs: id === "model3d" ? ["model3d"] : ["image"],
+    status: id === "photo" || id === "character" || id === "model3d" ? "ready" : "planned",
   })),
 ];
 
