@@ -80,7 +80,34 @@ describe("Codex CLI image adapter", () => {
     await expect(new CodexCliImageAdapter().generate(req, ctx)).rejects.toThrow(/savedPath/);
   });
 
+  it("finds the single image saved for the current exec thread when JSONL omits it", async () => {
+    await setupImage();
+    const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const dir = join(home, "generated_images", id);
+    mkdirSync(dir);
+    writeFileSync(join(dir, "exec-e9e0fa39-6748-42e1-bd82-dd6b9639da09.png"), PNG);
+    completes([JSON.stringify({ type: "thread.started", thread_id: id }), JSON.stringify({ type: "turn.completed" })].join("\n"));
+    const result = await new CodexCliImageAdapter().generate(req, ctx);
+    expect([...result.files[0]!.bytes]).toEqual([...PNG]);
+    writeFileSync(join(dir, "exec-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.png"), PNG);
+    await expect(new CodexCliImageAdapter().generate(req, ctx)).rejects.toThrow(/savedPath/);
+  });
+
+  it("rejects missing or invalid thread directories", async () => {
+    home = mkdtempSync(join(tmpdir(), "ys-codex-home-"));
+    vi.stubEnv("CODEX_HOME", home);
+    completes(JSON.stringify({ type: "thread.started" }));
+    await expect(new CodexCliImageAdapter().generate(req, ctx)).rejects.toThrow(/savedPath/);
+    completes(JSON.stringify({ type: "thread.started", thread_id: "../../outside" }));
+    await expect(new CodexCliImageAdapter().generate(req, ctx)).rejects.toThrow(/savedPath/);
+    completes(JSON.stringify({ type: "thread.started", thread_id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee" }));
+    await expect(new CodexCliImageAdapter().generate(req, ctx)).rejects.toThrow(/savedPath/);
+    mkdirSync(join(home, "generated_images"));
+    await expect(new CodexCliImageAdapter().generate(req, ctx)).rejects.toThrow(/savedPath/);
+  });
+
   it("clears the concurrency guard when temporary workspace creation fails", async () => {
+    completes(JSON.stringify({ type: "turn.completed" }));
     mocked.failTemp = true;
     const adapter = new CodexCliImageAdapter();
     await expect(adapter.generate(req, ctx)).rejects.toThrow("temp failed");

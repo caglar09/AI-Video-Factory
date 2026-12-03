@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { msg, type Capability } from "@ys/core";
@@ -45,17 +45,28 @@ export class CodexCliImageAdapter implements ProviderAdapter {
         });
       });
       let savedPath: string | undefined;
+      let threadId: string | undefined;
       for (const line of output.split(/\r?\n/)) {
         if (!line) continue;
-        const event = JSON.parse(line) as { type?: string; item?: { type?: string; savedPath?: string; error?: { type?: string; limitId?: string; resetsAt?: string } }; error?: { type?: string; limitId?: string; resetsAt?: string } };
+        const event = JSON.parse(line) as { type?: string; thread_id?: string; item?: { type?: string; savedPath?: string; error?: { type?: string; limitId?: string; resetsAt?: string } }; error?: { type?: string; limitId?: string; resetsAt?: string } };
+        if (event.type === "thread.started" && /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(event.thread_id ?? "")) threadId = event.thread_id;
         const error = event.error ?? event.item?.error;
         if ((event.type === "error" || event.item?.type === "error") && error?.type === "usageLimitExceeded") {
           throw new Error(`Codex subscription quota exceeded (${error.limitId ?? "unknown"}; resets ${error.resetsAt ?? "unknown"})`);
         }
         if (event.item?.type === "imageGeneration" && event.item.savedPath) savedPath = event.item.savedPath;
       }
+      const root = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "generated_images");
+      if (!savedPath && threadId) {
+        const dir = join(root, threadId);
+        const realRoot = await realpath(root).catch(() => "");
+        const realDir = await realpath(dir).catch(() => "");
+        const files = realDir && realDir === join(realRoot, threadId) ? await readdir(realDir) : [];
+        const images = files.filter((file) => /^exec-[0-9a-f-]+\.png$/i.test(file));
+        if (images.length === 1) savedPath = join(dir, images[0]!);
+      }
       if (!savedPath) throw new Error("Codex did not report imageGeneration.savedPath");
-      const imageRoot = await realpath(join(process.env.CODEX_HOME || join(homedir(), ".codex"), "generated_images"));
+      const imageRoot = await realpath(root);
       const resolvedPath = await realpath(savedPath);
       const rel = relative(imageRoot, resolvedPath);
       if (!rel || rel.startsWith("..") || resolve(imageRoot, rel) !== resolvedPath || !basename(resolvedPath).toLowerCase().endsWith(".png")) {
