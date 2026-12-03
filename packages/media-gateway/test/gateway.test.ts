@@ -184,6 +184,59 @@ describe("MediaGateway", () => {
     expect(res.providerId).toBe("b");
   });
 
+  it("does not try a second provider when fallback is disabled", async () => {
+    const calls: string[] = [];
+    const { gateway, ledger } = setup([
+      fakeProvider("a", { quality: 0.6, price: { unit: "per_output", usd: 0.01 }, fail: true, calls }),
+      fakeProvider("b", { quality: 0.6, price: { unit: "per_output", usd: 0.02 }, calls }),
+    ]);
+    await expect(gateway.generate(img, { policy: { tier: "economy" }, noFallback: true, episodeId: "ep" })).rejects.toThrow("a çöktü");
+    expect(calls).toEqual(["a"]);
+    expect(await ledger.spent("ep")).toBe(usd(0.01));
+    const other = fakeProvider("other", { quality: 0.6, price: { unit: "free" } });
+    other.generate = async () => { throw "lost"; };
+    const second = setup([other]);
+    await expect(second.gateway.generate(img, { policy: { tier: "economy" }, noFallback: true })).rejects.toBe("lost");
+  });
+
+  it.each([false, true])("records a content rejection with billed=%s without fallback or health penalty", async (billed) => {
+    const health = new HealthTracker(1);
+    const ledger = new InMemoryLedger();
+    let calls = 0;
+    const first = fakeProvider("a", { quality: 0.6, price: { unit: "per_output", usd: 0.01 } });
+    first.generate = async () => {
+      if (++calls === 1) throw new ContentRejectedError("rejected", { billed });
+      return { files: [{ bytes: new Uint8Array([1]), mimeType: "image/png" }] };
+    };
+    const backups: string[] = [];
+    const gateway = new MediaGateway({ providers: [first, fakeProvider("b", { quality: 0.6, price: { unit: "per_output", usd: 0.02 }, calls: backups })], store: new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-gw-"))), ledger, health });
+    const run = { policy: { tier: "economy" as const }, episodeId: "ep", noFallback: true, budgetCapMicros: usd(billed ? 0.02 : 0.01) };
+    await expect(gateway.generate(img, run)).rejects.toBeInstanceOf(ContentRejectedError);
+    expect(backups).toEqual([]);
+    expect(await ledger.spent("ep")).toBe(usd(billed ? 0.01 : 0));
+    expect(health.isAvailable("a")).toBe(true);
+    await gateway.generate(img, run);
+    expect(calls).toBe(2);
+  });
+
+  it("releases the reservation without a charge on noFallback cancellation", async () => {
+    const controller = new AbortController();
+    let calls = 0;
+    const first = fakeProvider("a", { quality: 0.6, price: { unit: "per_output", usd: 0.01 } });
+    first.generate = async () => {
+      if (++calls === 1) { controller.abort(); throw new Error("cancelled"); }
+      return { files: [{ bytes: new Uint8Array([1]), mimeType: "image/png" }] };
+    };
+    const backups: string[] = [];
+    const { gateway, ledger } = setup([first, fakeProvider("b", { quality: 0.6, price: { unit: "per_output", usd: 0.02 }, calls: backups })]);
+    const run = { policy: { tier: "economy" as const }, episodeId: "ep", noFallback: true, budgetCapMicros: usd(0.01) };
+    await expect(gateway.generate(img, { ...run, signal: controller.signal })).rejects.toThrow("cancelled");
+    expect(ledger.entries).toHaveLength(0);
+    expect(backups).toEqual([]);
+    await gateway.generate(img, run);
+    expect(await ledger.spent("ep")).toBe(usd(0.01));
+  });
+
   it("içerik reddi sağlayıcıyı devre dışı bırakmaz; gerçek arıza bırakır", async () => {
     let reject = true;
     const picky: ProviderAdapter = {
