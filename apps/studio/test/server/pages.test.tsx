@@ -121,6 +121,8 @@ const RulesPage = (await import("../../src/app/rules/page.tsx")).default;
 const ModelsPage = (await import("../../src/app/models/page.tsx")).default;
 const CharactersPage = (await import("../../src/app/characters/page.tsx")).default;
 const DevToolsPage = (await import("../../src/app/dev-tools/page.tsx")).default;
+const ToolsPage = (await import("../../src/app/tools/page.tsx")).default;
+const WorkKindPage = (await import("../../src/app/tools/[kind]/page.tsx")).default;
 const EpisodePage = (await import("../../src/app/episodes/[id]/page.tsx")).default;
 const NewEpisodePage = (await import("../../src/app/episodes/new/page.tsx")).default;
 const layout = await import("../../src/app/layout.tsx");
@@ -556,6 +558,32 @@ describe("Bölüm sayfası", () => {
     fake.episodes = [ep("e1")];
     expect(await html(EpisodePage({ params: Promise.resolve({ id: "e1" }) }))).toBe('<div data-episode="e1"></div>');
     await expect(EpisodePage({ params: Promise.resolve({ id: "yok" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+});
+
+describe("Araçlar", () => {
+  it("lists all tools in Turkish and routes planned tools separately from video", async () => {
+    const h = await html(ToolsPage());
+    expect(text(h)).toContain("Araçlar");
+    expect(text(h)).toContain("Yakında");
+    expect(h).toContain('href="/episodes/new"');
+    expect(h).toContain('href="/tools/photo"');
+    expect(h).toContain('href="/tools/model3d"');
+  });
+
+  it("shows an empty planned kind page in English and existing video link in Turkish", async () => {
+    fake.cookie = "en";
+    const photo = await html(WorkKindPage({ params: Promise.resolve({ kind: "photo" }) }));
+    expect(text(photo)).toContain("Photo tool");
+    expect(text(photo)).toContain("This tool does not produce anything yet.");
+    expect(text(photo)).toContain("Generate");
+    fake.cookie = "tr";
+    const video = await html(WorkKindPage({ params: Promise.resolve({ kind: "video" }) }));
+    expect(video).toContain('href="/episodes/new"');
+    expect(text(video)).toContain("Yeni bölüm aç");
+    await expect(WorkKindPage({ params: Promise.resolve({ kind: "unknown" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(WorkKindPage({ params: Promise.resolve({ kind: "constructor" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(WorkKindPage({ params: Promise.resolve({ kind: "toString" }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });
 

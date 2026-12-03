@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -54,6 +54,12 @@ describe("ACP ayarları", () => {
     expect(await codexCacheModels(async () => cache)).toEqual([{ id: "gpt-6.2-sol", name: "GPT-6.2-Sol" }, { id: "m1", name: "dup" }, { id: "gpt-6.2-astra", name: "gpt-6.2-astra" }]);
     expect(await codexCacheModels(async () => "{}")).toEqual([]);
     expect(await codexCacheModels(async () => Promise.reject(new Error("yok")))).toEqual([]);
+    const home = mkdtempSync(join(tmpdir(), "ys-codex-cache-"));
+    writeFileSync(join(home, "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-6.2-sol", visibility: "list" }] }));
+    const previousHome = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = home;
+    try { expect(await codexCacheModels()).toEqual([{ id: "gpt-6.2-sol", name: "gpt-6.2-sol" }]); }
+    finally { if (previousHome === undefined) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = previousHome; }
     expect(codexCachePath({ CODEX_HOME: "/h" } as unknown as NodeJS.ProcessEnv)).toMatch(/h[\\/]models_cache\.json$/);
     expect(codexCachePath({} as NodeJS.ProcessEnv)).toMatch(/\.codex[\\/]models_cache\.json$/);
     const store = tempStore();

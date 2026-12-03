@@ -864,3 +864,5 @@ Sabit aylık en düşük senaryo: **~$0–25** (Claude Max mevcut, ElevenLabs ge
 ## Medya Stüdyosu yönü
 
 Stüdyonun foto, karakter, oyun varlığı ve 3D araçlarıyla genişletilmesi için bkz. [MEDYA_STUDYOSU_PLANI.md](MEDYA_STUDYOSU_PLANI.md).
+
+Faz 0, mevcut video hattını değiştirmeden kalıcı proje/iş türü kayıtlarını, ortak galeri şemasını ve Studio Araçlar kataloğunu ekler. İş yürütme kaydı `work` adını kullanır; Studio `job` kavramı CLI alt süreci olarak kalır. Kilit desteği Faz 1'e ertelenmiştir; bu fazın `runWork` yürütücüsü kilitsizdir.

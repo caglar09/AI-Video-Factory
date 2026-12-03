@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AGY_BACKEND, CODEX_BACKEND, OPENCODE_BACKEND, type AcpBackend } from "@ys/core/models";
+import { modelIdFromDraft } from "../../src/app/models/acp-agents.tsx";
 import { ModelsForm } from "../../src/app/models/models-form.tsx";
 import { en, json, renderIn, tr } from "./fixtures.tsx";
 
@@ -130,6 +131,11 @@ describe("OpenCode hazır tanımı", () => {
 });
 
 describe("Elle model ekleme", () => {
+  it("boş veya eksik taslaktan boş model kimliği üretir", () => {
+    expect(modelIdFromDraft({}, "agy")).toBe("");
+    expect(modelIdFromDraft({ agy: "  gpt-6.2-sol  " }, "agy")).toBe("gpt-6.2-sol");
+  });
+
   it("listede olmayan model kimliği ajana eklenir ve seçilebilir", async () => {
     const calls = mockApi((c) => json({ acp: c.body, models: {} }));
     renderIn(<ModelsForm initial={{}} acp={[found]} />);
@@ -140,4 +146,18 @@ describe("Elle model ekleme", () => {
     const m = { id: "gpt-6.2-sol-astra", name: "gpt-6.2-sol-astra" };
     expect(calls[0]!.body).toEqual({ backends: [{ ...found, custom: [m], models: [...found.models, m] }] });
   });
+
+  it("yinelenen kimliği değiştirir ve diğer ajan kaydını korur", async () => {
+    const old = { id: "gemini-4-neon", name: "Old name" };
+    const codex = { ...CODEX_BACKEND, models: [{ id: "gpt-6.2-sol", name: "GPT-6.2-Sol" }] };
+    const calls = mockApi((c) => json({ acp: c.body, models: {} }));
+    renderIn(<ModelsForm initial={{}} acp={[{ ...found, custom: [old] }, codex]} />);
+    fireEvent.change(screen.getAllByPlaceholderText(tr("models.acp.modelId"))[0]!, { target: { value: old.id } });
+    await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: tr("models.acp.addModel") })[0]!));
+    const saved = calls[0]!.body.backends as AcpBackend[];
+    expect(saved[0]!.custom).toEqual([{ id: old.id, name: old.id }]);
+    expect(saved[0]!.models.filter((model) => model.id === old.id)).toEqual([{ id: old.id, name: old.id }]);
+    expect(saved[1]).toEqual(codex);
+  });
+
 });

@@ -1,4 +1,6 @@
 export * from "./money.ts";
+export * from "./gallery.ts";
+export * from "./work-kinds.ts";
 export * from "./benchmark-review.ts";
 export * from "./intent.ts";
 export * from "./research.ts";
