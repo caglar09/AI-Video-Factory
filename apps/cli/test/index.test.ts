@@ -65,23 +65,36 @@ const fake = vi.hoisted(() => {
   return { state, FakeGateway, FakePipeline, FakeDbLedger };
 });
 
-// Gerçek modüller bir kez yüklenir: her çalıştırmada CLI yeniden yüklense de yeniden derlenmez (yük altında hızlı).
-const real = await vi.hoisted(async () => ({ light: await import("@ys/pipeline/light"), gateway: await import("@ys/media-gateway") }));
+const cached = vi.hoisted(() => ({
+  gateway: undefined as Record<string, unknown> | undefined,
+  light: undefined as Record<string, unknown> | undefined,
+}));
 
-vi.mock("@ys/media-gateway", () => ({
-  ...real.gateway,
+vi.mock("@ys/media-gateway", async () => ({
+  ...(cached.gateway ??= await import("@ys/media-gateway")),
   createProvidersFromEnv: () => ({ providers: fake.state.providers, skipped: fake.state.skipped }),
   MediaGateway: fake.FakeGateway,
 }));
-vi.mock("@ys/agents", () => ({
+const fakeAgents = vi.hoisted(() => ({
   AgentError: class AgentError extends Error { costUsd = 0; model = "fake"; agent = "asset-gate"; },
   assetGuess: async () => ({ data: { guess: "Mina portrait", confidence: 9 }, name: "asset-guess", model: "fake", costUsd: 0.01, durationMs: 1 }),
   assetGate: async (input: { references?: unknown[] }) => ({ data: { recognizable: 8, fidelity: input.references?.length ? 8 : null, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }),
   improvePhotoPrompt: async (prompt: string) => prompt,
+  designModel3d: async (input: { prompt: string }, _deps?: unknown, hooks?: { onResult?: (r: unknown) => Promise<void> | void }) => {
+    const data = {
+      title: input.prompt,
+      summary: "Fake 3D chest",
+      parts: [{ name: "chest_box", kind: "box" as const, group: "body", position: { x: 0, y: 0.25, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 0.8, y: 0.5, z: 0.6 }, color: "#8b5a2b", roughness: 0.7, metalness: 0.1 }],
+    };
+    await hooks?.onResult?.({ data, name: "model3d-designer", model: "fake:fast", costUsd: 0.01, durationMs: 5 });
+    return data;
+  },
 }));
+vi.mock("@ys/agents", () => fakeAgents);
+vi.mock("../../../packages/agents/src/index.ts", () => fakeAgents);
 vi.mock("@ys/db", () => ({ createDb: (url: string) => ({ url }), DbCostLedger: fake.FakeDbLedger }));
-vi.mock("@ys/pipeline", () => ({
-  ...real.light,
+vi.mock("@ys/pipeline", async () => ({
+  ...(cached.light ??= await import("@ys/pipeline/light")),
   EpisodePipeline: fake.FakePipeline,
   curateLessons: async (
     book: { lessons: { target: string; rule: string; count: number }[] },
@@ -446,6 +459,42 @@ describe("üretim komutları", () => {
     const batch = await cli("photo", "new", project.id, "--mode", "batch", "--batch-prompt", "A kite", "--batch-prompt", "A boat", "--budget", "1");
     expect(batch.code).toBe(0);
     expect(lastGateway().generated.map(([request]) => request.prompt)).toEqual(["A kite", "A boat"]);
+  });
+
+  it("model3d CLI creates a GLB model waiting for preview approval, supports approve and run, and validates errors", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("3D CLI");
+
+    const created = await cli("model3d", "new", project.id, "--prompt", "Wooden chest", "--style-pack", STYLE_PACKS[0]!.id);
+    expect(created.code).toBe(0);
+    const parsed = JSON.parse(created.out) as { workId: string; waitingFor: string; output: { fileKey: string } };
+    expect(parsed.waitingFor).toBe("preview");
+    expect(parsed.output.fileKey).toMatch(/^gallery\/blobs\/[a-f0-9]{64}\.glb$/);
+    expect(await listGallery(store, { kind: "model3d", projectId: project.id })).toHaveLength(1);
+    expect((await repo.getWork(project.id, parsed.workId))?.input.model3dRecipe).toMatchObject({ summary: "Fake 3D chest" });
+
+    const approved = await cli("model3d", "approve", project.id, parsed.workId);
+    expect(approved.code).toBe(0);
+    expect(JSON.parse(approved.out)).toMatchObject({ done: { plan: expect.any(String), build: expect.any(String), review: expect.any(String) } });
+    // Zaten onaylı işte approve tekrar çalışınca mevcut onay korunur.
+    expect((await cli("model3d", "approve", project.id, parsed.workId)).code).toBe(0);
+
+    const autoApproved = await cli("model3d", "new", project.id, "--prompt", "Simple chair", "--approve");
+    expect(autoApproved.code).toBe(0);
+    expect(JSON.parse(autoApproved.out)).toMatchObject({ done: { review: expect.any(String) } });
+
+    const stored = await repo.createWork(project.id, "model3d", { prompt: "Bench" });
+    const resumed = await cli("model3d", "run", project.id, stored.id);
+    expect(resumed.code).toBe(0);
+
+    expect((await cli("model3d", "new")).fail).toBe("Kullanım: model3d new <proje> --prompt ...");
+    expect((await cli("model3d", "run", project.id)).fail).toBe("Kullanım: model3d run <proje> <iş>");
+    expect((await cli("model3d", "approve", project.id)).fail).toBe("Kullanım: model3d approve <proje> <iş>");
+    expect((await cli("model3d", "unknown")).fail).toBe("Kullanım: model3d new <proje> ... | model3d run <proje> <iş> | model3d approve <proje> <iş>");
+    expect((await cli("model3d", "run", project.id, "missing")).fail).toBe("3D model işi bulunamadı: missing");
+    const other = await repo.createWork(project.id, "photo", { mode: "single", prompt: "x", budgetUsd: 1 });
+    expect((await cli("model3d", "run", project.id, other.id)).fail).toBe("Bu iş 3D model işi değil");
   });
 
   it("plan para harcamadan sıralamayı gösterir; aday yoksa söyler", async () => {
