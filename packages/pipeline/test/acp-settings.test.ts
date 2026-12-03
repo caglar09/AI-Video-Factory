@@ -59,8 +59,12 @@ describe("ACP ayarları", () => {
     const store = tempStore();
     await saveAcpSettings(store, { backends: [{ ...CODEX_BACKEND, custom: [{ id: "elle", name: "elle" }] }] });
     const out = await discoverAcpBackend(store, "codex", fakeAcp({ config: true }).spawn, async () => cache);
-    expect(out.acp.backends[0]!.models.map((m) => m.id)).toEqual(["m1", "m2", "elle", "gpt-6.2-sol", "gpt-6.2-astra"]);
-    expect(out.acp.backends[0]!.custom.map((m) => m.id)).toEqual(["elle", "gpt-6.2-sol", "gpt-6.2-astra"]);
+    // Köprünün eski modelleri (m2) düşer; önbellektekiler ve elle eklenen kalır.
+    expect(out.acp.backends[0]!.models.map((m) => m.id)).toEqual(["gpt-6.2-sol", "m1", "gpt-6.2-astra", "elle"]);
+    expect(out.acp.backends[0]!.custom.map((m) => m.id)).toEqual(["elle"]);
+    // Önbellek yoksa köprünün listesi kalır.
+    const none = await discoverAcpBackend(store, "codex", fakeAcp({ config: true }).spawn, async () => Promise.reject(new Error("yok")));
+    expect(none.acp.backends[0]!.models.map((m) => m.id)).toEqual(["m1", "m2", "elle"]);
   });
 
   it("keşif modelleri ve görsel desteğini kayda yazar; tanımsız ajan ve keşif hatası çevrilebilir hata", async () => {

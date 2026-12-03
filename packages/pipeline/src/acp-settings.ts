@@ -33,10 +33,11 @@ export async function discoverAcpBackend(store: AssetStore, id: unknown, spawn?:
   } catch (e) {
     throw new LocalizedError(msg("err.acp.discover", { label: backend.label, detail: (e as Error).message.slice(0, 300) }));
   }
-  // Codex: köprünün listesine girmeyen modeller, hesabın kendi önbelleğinden elle eklenmiş gibi sayılır.
-  const cached = backend.id === "codex" ? (await codexCacheModels(readCache)).filter((c) => !found.models.some((m) => m.id === c.id)) : [];
-  const custom = [...backend.custom.filter((c) => !cached.some((m) => m.id === c.id)), ...cached];
-  const models = [...found.models, ...custom.filter((c) => !found.models.some((m) => m.id === c.id))];
-  const acp = await saveAcpSettings(store, { backends: settings.backends.map((b) => (b.id === backend.id ? { ...b, ...found, custom, models } : b)) });
+  // Codex: liste hesabın kendi önbelleğindeki (Codex uygulamasında görünen) modellerdir; köprünün sabit, eski modelleri
+  // (artık kullanılamayanlar) listeye girmez. Önbellek okunamazsa köprünün listesi kalır. Elle eklenenler hep kalır.
+  const cached = backend.id === "codex" ? await codexCacheModels(readCache) : [];
+  const base = cached.length ? cached : found.models;
+  const models = [...base, ...backend.custom.filter((c) => !base.some((m) => m.id === c.id))];
+  const acp = await saveAcpSettings(store, { backends: settings.backends.map((b) => (b.id === backend.id ? { ...b, ...found, models } : b)) });
   return { acp, models: await loadModelSettings(store) };
 }
