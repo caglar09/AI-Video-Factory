@@ -68,6 +68,10 @@ Varlıklar, maliyet defteri ve bölümler varsayılan olarak `.data` altında tu
 
 OmniRoute i2i açıldığında abonelik/ücretsiz sağlayıcının ücretli sağlayıcılardan önce denenmesi bilinçli bir tercihtir; OmniRoute maliyeti kullanıcı USD tavanına sayılmaz.
 
+### 3D model aracı (prototip)
+
+**Araçlar → 3D model** (`/tools/model3d`) ekranı tek bir nesne istemi ve isteğe bağlı stil paketinden ikili `.glb` dosyası üretir. `model3d-designer` ajanı Zod ile sınırlandırılmış bir ilkel JSON tarifi (`box`, `cylinder`, `sphere`, `cone`, `torus`; sınırlı parça ve grup sayısı, konum/döndürme/ölçek, renk, pürüzlülük/metallik) döner; modelin yazdığı kod asla çalıştırılmaz. Kod Node içinde `three.js` sahnesini kurup `GLTFExporter` ile `.glb` dışa aktarır, ortak galeriye (`media: "model3d"`) kaydeder ve `preview` onay kapısında durur. İş sayfasında döndürülebilir `GLTFLoader` + `OrbitControls` tarayıcı önizlemesini inceleyebilir, `.glb` dosyasını indirebilir, yeniden üretebilir veya onaylayabilirsiniz. CLI: `pnpm ys model3d new <proje-kimliği> --prompt "..." [--style-pack <id>] [--approve]`, `pnpm ys model3d run <proje-kimliği> <iş-kimliği>` ve `pnpm ys model3d approve <proje-kimliği> <iş-kimliği>`.
+
 ## Bölüm türleri
 
 Stüdyo'da **Yeni bölüm** sayfasının dört sekmesi var: **Konudan bölüm**, **Kendi görüntünden Short**, **YouTube'dan** ve **Hareketli grafik filmi**. Her biri farklı girdi alır ve farklı bir şey üretir. Her sekmenin CLI karşılığı kendi açıklamasının sonunda. `episode new` bölüm kimliğini yazdıktan sonra `pnpm ys episode run <kimlik>` ile çalıştırın, `pnpm ys episode show <kimlik>` ile durumuna bakın.

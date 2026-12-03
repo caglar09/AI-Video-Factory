@@ -68,6 +68,10 @@ The **Characters** screen creates shared character records and identity cards wi
 
 When OmniRoute i2i is enabled, trying its subscription/free provider ahead of paid providers is intentional; OmniRoute costs do not count toward the user's USD cap.
 
+### 3D model tool (prototype)
+
+The **Tools → 3D model** (`/tools/model3d`) screen turns a single object prompt and optional style pack into a binary `.glb` file. The `model3d-designer` agent outputs a Zod-validated JSON recipe of primitives (`box`, `cylinder`, `sphere`, `cone`, `torus` with bounded parts, groups, transforms, and PBR colour/roughness/metalness); model-written code is never executed. Code builds the `three.js` scene and exports `.glb` in Node, saves it to the shared gallery (`media: "model3d"`), and pauses at the `preview` gate. On the work page you can inspect the object in a rotatable `GLTFLoader` + `OrbitControls` browser preview, download the `.glb` file, rebuild, or approve it. The CLI supports `pnpm ys model3d new <project-id> --prompt "..." [--style-pack <id>] [--approve]`, `pnpm ys model3d run <project-id> <work-id>`, and `pnpm ys model3d approve <project-id> <work-id>`.
+
 ## Episode types
 
 In the Studio, **New episode** has four tabs: **Episode from a topic**, **Short from your footage**, **From YouTube** and **Motion-graphics film**. Each one takes different input and produces something different. The CLI equivalent of each tab follows its description. After `episode new` prints the episode ID, run it with `pnpm ys episode run <id>` and check it with `pnpm ys episode show <id>`.
