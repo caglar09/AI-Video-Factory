@@ -179,7 +179,13 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
     }
     if (opts.from) {
       for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
-      if (state.kind === "game-asset" && ["generate", "transparency", "review"].includes(opts.from)) delete state.approved.review;
+      if (state.kind === "game-asset" && ["generate", "transparency", "review"].includes(opts.from)) {
+        delete state.approved.review;
+        delete state.input.atlasId;
+        delete state.input.atlasManifestKey;
+        delete state.input.atlasSheetKey;
+        delete state.input.atlasPreviewKey;
+      }
     }
     const selected = opts.only ? [opts.only] : opts.from ? stages.slice(stages.indexOf(opts.from)) : stages;
     for (const stage of selected) {

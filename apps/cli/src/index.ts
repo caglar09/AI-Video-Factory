@@ -498,7 +498,7 @@ async function main(): Promise<void> {
       maxCostMicroUsd: usd(positive("--max-cost-usd", values["max-cost-usd"])),
     }));
     };
-    const run = async (projectId: string, workId?: string, only?: "atlas" | "export") => {
+    const run = async (projectId: string, workId?: string, only?: "atlas" | "export", quiet = false) => {
       const existing = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && (!existing || existing.kind !== "game-asset")) throw new Error(`Oyun varlığı işi bulunamadı: ${workId}`);
       const input = existing ? parseGameAssetProductionInput(existing.input) : makeInput(projectId);
@@ -516,17 +516,17 @@ async function main(): Promise<void> {
         return parsed;
       });
       const completed = await runWork(store, state, GameAssetWorkModule({ store, gateway, retryItems }), only ? { only } : { from: values.from });
-      console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, items: completed.items, paidImageCostMicroUsd: completed.paidImageCostMicroUsd }, null, 2));
+      if (!quiet) console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, items: completed.items, paidImageCostMicroUsd: completed.paidImageCostMicroUsd }, null, 2));
       return completed;
     };
     if (positionals[1] === "new" && positionals[2]) await run(positionals[2]);
     else if ((positionals[1] === "run" || positionals[1] === "export") && positionals[2] && positionals[3]) {
       const exporting = positionals[1] === "export";
-      const completed = (await run(positionals[2], positionals[3], exporting ? "atlas" : undefined))!;
+      const completed = (await run(positionals[2], positionals[3], exporting ? "atlas" : undefined, exporting))!;
       switch (positionals[1]) {
         case "export": {
           if (!completed.done.atlas || typeof completed.input.atlasId !== "string") throw new LocalizedError(msg("err.gameAsset.atlasApproval"));
-          const exported = (await run(positionals[2], positionals[3], "export"))!;
+          const exported = (await run(positionals[2], positionals[3], "export", true))!;
           const directory = resolve(values["output-dir"] ?? `atlas-${exported.input.atlasId}`);
           await mkdir(directory, { recursive: true });
           const files = [["manifest.json", exported.input.atlasManifestKey], ["sheet.png", exported.input.atlasSheetKey], ["preview.png", exported.input.atlasPreviewKey]] as const;

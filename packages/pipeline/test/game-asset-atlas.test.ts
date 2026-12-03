@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { FsAssetStore } from "@ys/storage";
+import { GameAssetInput } from "@ys/core";
 import { createGameAssetAtlas, packGameAssetSprites } from "../src/game-asset-atlas.ts";
 import { GameAssetWorkModule } from "../src/game-asset-work.ts";
 import { listGallery, ProjectRepo, runWork } from "../src/works.ts";
@@ -41,12 +42,12 @@ describe("game asset atlas packing", () => {
     const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-atlas-")));
     const repo = new ProjectRepo(store);
     const project = await repo.create("Duplicate atlas names");
-    const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["same", "same"], count: 2, size: 8, atlasSize: 32, padding: 1, extrude: 1, styleDescription: "pixel", maxCostMicroUsd: 100 });
+    const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["same", "same", "same#2"], count: 3, size: 8, atlasSize: 32, padding: 1, extrude: 1, styleDescription: "pixel", maxCostMicroUsd: 100 });
     const { addGalleryItem } = await import("../src/works.ts");
     const rgba = Buffer.alloc(8 * 8 * 4, 255);
     const png = new Uint8Array(await sharp(rgba, { raw: { width: 8, height: 8, channels: 4 } }).png().toBuffer());
     const items = [];
-    for (let index = 0; index < 2; index++) {
+    for (let index = 0; index < 3; index++) {
       const preview = await addGalleryItem(store, png, { media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: project.id, workId: state.id, stage: "transparency" }, characterIds: [], tags: [`index:${index}`] });
       items.push({ index, idempotencyKey: `fake-${index}`, status: "done" as const, paidImageCostMicroUsd: 0, transparencyKey: preview.key, transparencyStatus: "ready" as const });
     }
@@ -54,8 +55,8 @@ describe("game asset atlas packing", () => {
     state.approved.review = "approved";
     await createGameAssetAtlas(store, state);
     const manifest = JSON.parse(new TextDecoder().decode((await store.get(String(state.input.atlasManifestKey)))!)) as { frames: Record<string, { frame: { x: number; y: number }; sourceGalleryId: string }> };
-    expect(Object.keys(manifest.frames)).toEqual(["same", "same#2"]);
-    expect(new Set(Object.values(manifest.frames).map(({ sourceGalleryId }) => sourceGalleryId)).size).toBe(2);
+    expect(Object.keys(manifest.frames)).toEqual(["same", "same#3", "same#2"]);
+    expect(new Set(Object.values(manifest.frames).map(({ sourceGalleryId }) => sourceGalleryId)).size).toBe(3);
     const { data, info } = await sharp((await store.get(String(state.input.atlasSheetKey)))!).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     const first = Object.values(manifest.frames)[0]!.frame;
     expect(data[((first.y - 1) * info.width + first.x - 1) * 4 + 3]).toBe(255);
@@ -68,15 +69,15 @@ describe("game asset atlas packing", () => {
     const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["sprite"], styleDescription: "pixel", maxCostMicroUsd: 100, size: 4 });
     state.approved.review = "approved";
     state.items = [{ index: 0, idempotencyKey: "fake", status: "done", paidImageCostMicroUsd: 0, transparencyKey: `gallery/blobs/${"a".repeat(64)}.png`, transparencyStatus: "ready" }];
-    await expect(createGameAssetAtlas(store, state)).rejects.toThrow("Üretilen görsel depoda bulunamadı.");
+    await expect(createGameAssetAtlas(store, state)).rejects.toMatchObject({ text: { key: "err.gameAsset.atlasItems", params: { names: "sprite" } } });
     const { addGalleryItem } = await import("../src/works.ts");
     const png = new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 4, background: { r: 40, g: 80, b: 120, alpha: 0.5 } } }).png().toBuffer());
     const item = await addGalleryItem(store, png, { media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: project.id, workId: state.id, stage: "transparency" }, characterIds: [], tags: ["index:0"] });
     state.items[0]!.transparencyKey = item.key;
-    await expect(createGameAssetAtlas(store, state)).rejects.toThrow("Atlas için tüm oyun varlığı öğeleri başarılı şeffaflık incelemesinden geçmeli");
+    await expect(createGameAssetAtlas(store, state)).rejects.toMatchObject({ text: { key: "err.gameAsset.atlasItems", params: { names: "sprite" } } });
     await store.delete(item.key);
     state.input.size = 16;
-    await expect(createGameAssetAtlas(store, state)).rejects.toThrow("Üretilen görsel depoda bulunamadı.");
+    await expect(createGameAssetAtlas(store, state)).rejects.toMatchObject({ text: { key: "err.gameAsset.atlasItems", params: { names: "sprite" } } });
   });
 
   it("requires review approval and rejects failed or missing processed items", async () => {
@@ -88,7 +89,19 @@ describe("game asset atlas packing", () => {
     await expect(module.stages.atlas!(state, {})).rejects.toMatchObject({ text: { key: "err.gameAsset.atlasApproval" } });
     await expect(module.stages.export!(state, {})).rejects.toMatchObject({ text: { key: "err.gameAsset.atlasApproval" } });
     state.approved.review = new Date().toISOString();
-    await expect(module.stages.atlas!(state, {})).rejects.toMatchObject({ text: { key: "err.gameAsset.atlasItems" } });
+    await expect(module.stages.atlas!(state, {})).rejects.toMatchObject({ text: { key: "err.gameAsset.atlasItems", params: { names: "potion" } } });
+    state.items = [{ index: 0, idempotencyKey: "fake", status: "done", paidImageCostMicroUsd: 0, transparencyKey: "missing", transparencyStatus: "review" }];
+    await expect(module.stages.atlas!(state, {})).rejects.toMatchObject({ text: { key: "err.gameAsset.atlasItems", params: { names: "potion" } } });
+    state.items[0]!.userAccepted = true;
+    state.items[0]!.index = 0.5;
+    await expect(module.stages.atlas!(state, {})).rejects.toMatchObject({ text: { key: "err.gameAsset.atlasItems", params: { names: "potion, Öğe 0.5" } } });
+    state.items[0]!.index = 0;
+    state.items[0]!.status = "failed";
+    delete state.items[0]!.transparencyKey;
+    delete state.items[0]!.transparencyStatus;
+    await expect(module.stages.atlas!(state, {})).rejects.toMatchObject({ text: { key: "err.gameAsset.atlasItems", params: { names: "potion" } } });
+    state.items.push({ ...state.items[0]!, idempotencyKey: "duplicate" });
+    await expect(module.stages.atlas!(state, {})).rejects.toMatchObject({ text: { key: "err.gameAsset.atlasItems", params: { names: "potion" } } });
     await expect(module.stages.export!(state, {})).rejects.toMatchObject({ text: { key: "err.gameAsset.atlasMissing" } });
     state.input.atlasManifestKey = "missing-manifest";
     await expect(module.stages.export!(state, {})).rejects.toMatchObject({ text: { key: "err.gameAsset.atlasMissing" } });
@@ -115,10 +128,14 @@ describe("game asset atlas packing", () => {
     await runWork(store, state, module);
     expect(state.waitingFor).toBe("review");
     expect((await store.list(`projects/${project.id}/works/${state.id}/atlas/`))).toEqual([]);
+    state.items![0]!.transparencyStatus = "review";
+    state.items![0]!.transparencyIssues = ["halo"];
+    await repo.saveWork(state);
     state.approved.review = new Date().toISOString();
     await repo.saveWork(state);
     await runWork(store, state, module);
     expect(state.done).toMatchObject({ review: expect.any(String), atlas: expect.any(String), export: expect.any(String) });
+    expect(state.items![0]).toMatchObject({ status: "done", transparencyStatus: "review", userAccepted: true, transparencyIssues: ["halo"] });
     expect(gateway.generate).toHaveBeenCalledTimes(30);
     const galleryBefore = await listGallery(store, { kind: "game-asset", projectId: project.id });
     const atlasItemsBefore = galleryBefore.filter((item) => item.source.stage === "atlas");
@@ -145,6 +162,17 @@ describe("game asset atlas packing", () => {
     expect(galleryAfter.filter((item) => item.source.stage === "atlas")).toHaveLength(2);
     await runWork(store, state, module, { from: "transparency" });
     expect(state.approved.review).toBeUndefined();
+    expect(state.input).not.toHaveProperty("atlasId");
+    expect(state.input).not.toHaveProperty("atlasManifestKey");
+    expect(state.input).not.toHaveProperty("atlasSheetKey");
+    expect(state.input).not.toHaveProperty("atlasPreviewKey");
     expect(state.waitingFor).toBe("review");
+  });
+
+  it("defaults to 2048 pages and rejects page sizes above 4096", () => {
+    const input = { projectId: "p1", assetType: "icon" as const, names: ["potion"], styleDescription: "pixel", maxCostMicroUsd: 1 };
+    expect(GameAssetInput.parse(input).atlasSize).toBe(2048);
+    expect(GameAssetInput.safeParse({ ...input, atlasSize: 4096 }).success).toBe(true);
+    expect(GameAssetInput.safeParse({ ...input, atlasSize: 4097 }).success).toBe(false);
   });
 });

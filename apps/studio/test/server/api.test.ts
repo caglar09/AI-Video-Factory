@@ -125,8 +125,13 @@ describe("game asset atlas downloads", () => {
     expect((await get("sheet")).status).toBe(404);
     await addGalleryItem(server.store(), new Uint8Array([7]), { media: "atlas", mimeType: "image/png", source: { kind: "game-asset", projectId: project.id, workId: work.id, stage: "atlas" }, characterIds: [], tags: ["atlas:test", "atlas:sheet"] });
     await addGalleryItem(server.store(), new Uint8Array([8]), { media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: project.id, workId: work.id, stage: "atlas" }, characterIds: [], tags: ["atlas:test", "atlas:preview"] });
+    await addGalleryItem(server.store(), new Uint8Array([9]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: work.id, stage: "generate" }, characterIds: [], tags: ["character:test"] });
     const listed = await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}`))).json();
-    expect(listed.items.filter((item: { tags: string[] }) => item.tags.includes("atlas:test"))).toHaveLength(2);
+    expect(listed.items).toHaveLength(3);
+    expect((await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}&kind=game-asset`))).json()).items).toHaveLength(2);
+    expect((await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}&kind=character`))).json()).items).toMatchObject([expect.objectContaining({ tags: expect.arrayContaining(["character:test"]) })]);
+    expect((await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}&kind=photo`))).json()).items).toEqual([]);
+    expect((await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}&kind=invalid`))).status).toBe(400);
     const corrupted = await repo.createWork(project.id, "game-asset", {});
     await server.store().put(`projects/${project.id}/works/${corrupted.id}/state.json`, new TextEncoder().encode("{"), "application/json");
     expect((await get("manifest", corrupted.id)).status).toBe(500);

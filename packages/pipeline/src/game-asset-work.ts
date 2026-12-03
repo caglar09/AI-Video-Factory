@@ -101,7 +101,10 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
       },
       review: async (state) => {
         const repo = new ProjectRepo(deps.store);
-        for (const item of state.items ?? []) if (item.status === "review") item.status = "done";
+        for (const item of state.items ?? []) if (item.status === "review") {
+          if (item.transparencyStatus === "review") item.userAccepted = true;
+          item.status = "done";
+        }
         await repo.saveWork(state);
       },
       atlas: async (state) => createGameAssetAtlas(deps.store, state),

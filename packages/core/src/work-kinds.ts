@@ -26,6 +26,7 @@ export interface GameAssetItemState {
   transparencyKey?: string;
   transparencyStatus?: "ready" | "review";
   transparencyIssues?: string[];
+  userAccepted?: boolean;
 }
 
 export const GameAssetInput = z.object({
@@ -37,7 +38,7 @@ export const GameAssetInput = z.object({
   variants: z.array(z.string().trim().min(1).max(120)).max(30).default([]),
   negativePrompt: z.string().trim().max(2000).default(""),
   size: z.number().int().min(1).max(2048).default(256),
-  atlasSize: z.number().int().min(1).max(8192).default(2048),
+  atlasSize: z.number().int().min(1).max(4096).default(2048),
   padding: z.number().int().min(0).max(128).default(2),
   extrude: z.number().int().min(0).max(16).default(0),
   backgroundMode: z.enum(["auto", "chroma-key"]).default("auto"),

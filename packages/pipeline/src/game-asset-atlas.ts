@@ -55,7 +55,7 @@ export function packGameAssetSprites(sprites: GameAssetSpriteInput[], options: G
   return packed;
 }
 
-interface SpriteSource { name: string; sourceGalleryId: string; bytes: Uint8Array; width: number; height: number }
+interface SpriteSource { name: string; sourceGalleryId: string; pixels: Buffer; width: number; height: number }
 const json = (value: unknown) => new TextEncoder().encode(`${JSON.stringify(value, null, 2)}\n`);
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -63,19 +63,22 @@ async function spriteSources(store: AssetStore, state: WorkState): Promise<Sprit
   const input = parseGameAssetProductionInput(state.input);
   if (!state.approved.review) throw new LocalizedError(msg("err.gameAsset.atlasApproval"));
   const items = state.items ?? [];
-  if (items.length !== input.count || items.some((item) => item.status !== "done" || !item.transparencyKey || item.transparencyStatus !== "ready")) {
-    throw new LocalizedError(msg("err.gameAsset.atlasItems"));
-  }
+  const nameFor = (index: number) => input.names[((index % input.names.length) + input.names.length) % input.names.length] ?? `Öğe ${String(index)}`;
+  const missing = Array.from({ length: input.count }, (_, index) => items.some((item) => item.index === index) ? undefined : nameFor(index)).filter((name): name is string => !!name);
+  const invalid = items.filter((item) => !Number.isInteger(item.index) || item.index < 0 || item.index >= input.count || item.status !== "done" || !item.transparencyKey || (item.transparencyStatus === "review" && !item.userAccepted)).map((item) => nameFor(item.index));
+  const duplicates = items.filter((item, index) => items.findIndex((other) => other.index === item.index) !== index).map((item) => nameFor(item.index));
+  const invalidNames = [...new Set([...missing, ...invalid, ...duplicates])];
+  if (invalidNames.length) throw new LocalizedError(msg("err.gameAsset.atlasItems", { names: invalidNames.join(", ") }));
   const gallery = await listGallery(store, { kind: "game-asset", projectId: state.projectId });
   const sources: SpriteSource[] = [];
   for (const item of items) {
     const preview = gallery.find((candidate) => candidate.key === item.transparencyKey && candidate.source.workId === state.id && candidate.source.stage === "transparency" && candidate.tags.includes(`index:${item.index}`));
     const bytes = preview && await store.get(preview.key);
-    if (!preview || !bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
+    const name = nameFor(item.index);
+    if (!preview || !bytes) throw new LocalizedError(msg("err.gameAsset.atlasItems", { names: name }));
     const decoded = await sharp(bytes, { limitInputPixels: 16_777_216 }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-    if (decoded.info.channels !== 4 || decoded.info.width > input.size || decoded.info.height > input.size) throw new LocalizedError(msg("err.gameAsset.atlasItems"));
-    const name = input.names[item.index % input.names.length]!;
-    sources.push({ name, sourceGalleryId: preview.id, bytes, width: decoded.info.width, height: decoded.info.height });
+    if (decoded.info.channels !== 4 || decoded.info.width > input.size || decoded.info.height > input.size) throw new LocalizedError(msg("err.gameAsset.atlasItems", { names: name }));
+    sources.push({ name, sourceGalleryId: preview.id, pixels: decoded.data, width: decoded.info.width, height: decoded.info.height });
   }
   return sources;
 }
@@ -84,8 +87,7 @@ async function composeSheet(sources: SpriteSource[], placements: PackedGameAsset
   const pixels = Buffer.alloc(options.width * options.height * 4);
   for (let index = 0; index < sources.length; index++) {
     const source = sources[index]!;
-    const image = await sharp(source.bytes, { limitInputPixels: 16_777_216 }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-    const { width, height } = image.info;
+    const { width, height } = source;
     const placed = placements[index]!;
     const x0 = placed.x - options.extrude;
     const y0 = placed.y - options.extrude;
@@ -94,7 +96,7 @@ async function composeSheet(sources: SpriteSource[], placements: PackedGameAsset
       const sy = Math.max(0, Math.min(height - 1, y - options.extrude));
       const from = (sy * width + sx) * 4;
       const to = ((y0 + y) * options.width + x0 + x) * 4;
-      image.data.copy(pixels, to, from, from + 4);
+      source.pixels.copy(pixels, to, from, from + 4);
     }
   }
   const sheet = new Uint8Array(await sharp(pixels, { raw: { width: options.width, height: options.height, channels: 4 } }).png().toBuffer());
@@ -112,9 +114,11 @@ export async function createGameAssetAtlas(store: AssetStore, state: WorkState):
   const signature = hash(JSON.stringify({ workId: state.id, size: input.atlasSize, padding: input.padding, extrude: input.extrude, sprites: placements.map((sprite, index) => ({ ...sprite, sourceGalleryId: sources[index]!.sourceGalleryId })) }));
   const atlasId = signature.slice(0, 16);
   const frameNames = new Set<string>();
+  const reservedNames = new Set(placements.map((sprite) => sprite.name));
   const frames = Object.fromEntries(placements.map((sprite, index) => {
     let frameName = sprite.name;
-    if (frameNames.has(frameName)) frameName = `${frameName}#${index + 1}`;
+    let suffix = 2;
+    while (frameNames.has(frameName) || (frameName !== sprite.name && reservedNames.has(frameName))) frameName = `${sprite.name}#${suffix++}`;
     frameNames.add(frameName);
     return [frameName, {
       frame: { x: sprite.x, y: sprite.y, w: sprite.width, h: sprite.height },

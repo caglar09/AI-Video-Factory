@@ -509,7 +509,7 @@ export const PIPELINE_MESSAGES = {
   "err.gameAsset.inputRequired": { tr: "Oyun varlığı üretimi için proje, varlık türü ve öğe adları dahil geçerli iş girdisi gerekli.", en: "Game asset production requires valid work input including project, asset type, and item names." },
   "err.gameAsset.capRequired": { tr: "Oyun varlığı üretiminden önce iş başı ücretli görsel tavanı girin", en: "Set the per-work paid image cap before generating game assets" },
   "err.gameAsset.atlasApproval": { tr: "Atlas oluşturulmadan önce oyun varlığı incelemesi onaylanmalı", en: "Game asset review must be approved before building an atlas" },
-  "err.gameAsset.atlasItems": { tr: "Atlas için tüm oyun varlığı öğeleri başarılı şeffaflık incelemesinden geçmeli", en: "Every game asset item must pass transparency review before atlas packing" },
+  "err.gameAsset.atlasItems": { tr: "Atlas oluşturulamadı; kullanılabilir görseli olmayan veya kullanıcıca kabul edilmemiş öğeler: {names}", en: "Atlas could not be built; items without a usable image or user approval: {names}" },
   "err.gameAsset.atlasSettings": { tr: "Atlas ölçüleri veya görsel boyutları geçersiz", en: "Atlas dimensions or image sizes are invalid" },
   "err.gameAsset.atlasOverflow": { tr: "“{name}” görseli {width}×{height} atlas sayfasına sığmadı; padding veya atlas boyutunu artırın", en: "Image “{name}” does not fit the {width}×{height} atlas page; increase padding or atlas size" },
   "err.gameAsset.atlasMissing": { tr: "Dışa aktarılacak atlas manifesti bulunamadı", en: "Atlas manifest for export was not found" },

@@ -221,6 +221,8 @@ describe("game asset form", () => {
     vi.stubGlobal("fetch", api);
     renderIn(<GameAssetForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("option", { name: "Game" })).toBeTruthy());
+    expect((screen.getByLabelText("Atlas sayfa boyutu (px)") as HTMLInputElement).max).toBe("4096");
     await act(async () => fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } }));
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p2"));
     fireEvent.change(screen.getByLabelText("Stil kaynağı"), { target: { value: "lock" } });

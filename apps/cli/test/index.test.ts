@@ -397,13 +397,13 @@ describe("üretim komutları", () => {
     const directory = join(dir, "atlas-output");
     const result = await cli("game-asset", "export", project.id, work.id, "--output-dir", directory);
     expect(result.code, result.fail).toBe(0);
-    expect(JSON.parse(result.out.slice(result.out.lastIndexOf("\n{\n") + 1))).toMatchObject({ atlasId: "test", downloads: [join(directory, "manifest.json"), join(directory, "sheet.png"), join(directory, "preview.png")] });
+    expect(JSON.parse(result.out)).toMatchObject({ atlasId: "test", downloads: [join(directory, "manifest.json"), join(directory, "sheet.png"), join(directory, "preview.png")] });
     expect(readFileSync(join(directory, "manifest.json"), "utf8")).toBe("{}");
     expect(new Uint8Array(readFileSync(join(directory, "sheet.png")))).toEqual(new Uint8Array([1, 2]));
     expect(lastGateway().generated).toEqual([]);
     const defaults = await cli("game-asset", "export", project.id, work.id);
     expect(defaults.code).toBe(0);
-    expect(JSON.parse(defaults.out.slice(defaults.out.lastIndexOf("\n{\n") + 1)).downloads).toEqual([join(process.cwd(), "atlas-test", "manifest.json"), join(process.cwd(), "atlas-test", "sheet.png"), join(process.cwd(), "atlas-test", "preview.png")]);
+    expect(JSON.parse(defaults.out).downloads).toEqual([join(process.cwd(), "atlas-test", "manifest.json"), join(process.cwd(), "atlas-test", "sheet.png"), join(process.cwd(), "atlas-test", "preview.png")]);
     const blocked = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["Potion"], styleDescription: "pixel", maxCostMicroUsd: 100 });
     blocked.done = { brief: "x", prompt: "x", generate: "x", transparency: "x", review: "x" };
     await repo.saveWork(blocked);
