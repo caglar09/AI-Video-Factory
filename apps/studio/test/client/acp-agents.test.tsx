@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AGY_BACKEND, CODEX_BACKEND, type AcpBackend } from "@ys/core/models";
+import { AGY_BACKEND, CODEX_BACKEND, OPENCODE_BACKEND, type AcpBackend } from "@ys/core/models";
 import { ModelsForm } from "../../src/app/models/models-form.tsx";
 import { en, json, renderIn, tr } from "./fixtures.tsx";
 
@@ -111,6 +111,22 @@ describe("ACP hazır tanımları", () => {
     ]);
     expect(screen.queryByRole("button", { name: tr("models.acp.add.codex") })).toBeNull();
     expect(screen.getByRole("button", { name: tr("models.acp.add.agy") })).toBeTruthy();
+  });
+});
+
+describe("OpenCode hazır tanımı", () => {
+  it("tek tıkla eklenir ve sağlayıcı/model kimlikleri seçilebilir", async () => {
+    const oc: AcpBackend = { ...OPENCODE_BACKEND, models: [{ id: "anthropic/claude-sonnet-4-5", name: "Claude Sonnet 4.5" }, { id: "openrouter/x-ai/grok:free", name: "Grok" }] };
+    const calls = mockApi((c) => (c.url === "/api/settings/acp" ? json({ acp: c.body, models: {} }) : json({ acp: { backends: [oc] }, models: {} })));
+    renderIn(<ModelsForm initial={{}} />);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("models.acp.add.opencode") })));
+    expect(calls.slice(0, 2)).toEqual([
+      { url: "/api/settings/acp", method: "PUT", body: { backends: [OPENCODE_BACKEND] } },
+      { url: "/api/settings/acp/discover", method: "POST", body: { id: "opencode" } },
+    ]);
+    expect(screen.queryByRole("button", { name: tr("models.acp.add.opencode") })).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText(tr("models.acp.modelId")), { target: { value: "openrouter/foo:free" } });
+    expect((screen.getByRole("button", { name: tr("models.acp.addModel") }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
 

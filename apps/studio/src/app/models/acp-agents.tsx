@@ -5,7 +5,11 @@ import { useState } from "react";
 import { useI18n } from "../locale-provider";
 
 /** Hazır tanımların düğme metinleri (anahtarlar türlü olduğundan elle eşlenir). */
-const PRESET_LABEL: Record<string, "models.acp.add.agy" | "models.acp.add.codex"> = { agy: "models.acp.add.agy", codex: "models.acp.add.codex" };
+const PRESET_LABEL: Record<string, "models.acp.add.agy" | "models.acp.add.codex" | "models.acp.add.opencode"> = {
+  agy: "models.acp.add.agy",
+  codex: "models.acp.add.codex",
+  opencode: "models.acp.add.opencode",
+};
 
 export interface AcpSaved {
   acp: { backends: AcpBackend[] };
@@ -98,7 +102,7 @@ export function AcpAgents({ backends, onSaved }: { backends: AcpBackend[]; onSav
                 value={modelDraft[b.id] ?? ""}
                 onChange={(e) => setModelDraft({ ...modelDraft, [b.id]: e.target.value })}
               />
-              <button className="btn-ghost py-1 text-xs" disabled={!!busy || !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test((modelDraft[b.id] ?? "").trim())} onClick={() => addModel(b)}>
+              <button className="btn-ghost py-1 text-xs" disabled={!!busy || !/^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,99}$/.test((modelDraft[b.id] ?? "").trim())} onClick={() => addModel(b)}>
                 {t("models.acp.addModel")}
               </button>
             </div>

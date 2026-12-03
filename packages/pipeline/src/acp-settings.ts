@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { discoverAcp, type AcpSpawn } from "@ys/agents";
-import { LocalizedError, msg, type AcpSettings, type ModelSettings } from "@ys/core";
+import { AcpModel, LocalizedError, msg, type AcpSettings, type ModelSettings } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { loadAcpSettings, loadModelSettings, saveAcpSettings } from "./settings.ts";
 
@@ -36,7 +36,10 @@ export async function discoverAcpBackend(store: AssetStore, id: unknown, spawn?:
   // Codex: liste hesabın kendi önbelleğindeki (Codex uygulamasında görünen) modellerdir; köprünün sabit, eski modelleri
   // (artık kullanılamayanlar) listeye girmez. Önbellek okunamazsa köprünün listesi kalır. Elle eklenenler hep kalır.
   const cached = backend.id === "codex" ? await codexCacheModels(readCache) : [];
-  const base = cached.length ? cached : found.models;
+  // OpenCode gibi çok sağlayıcılı ajanlar yüzlerce model sunar: geçersiz kimlik ve uzun ad ayıklanır, liste şemanın sınırına
+  // (300, elle eklenenler dahil) kırpılır; yoksa kayıt bütünüyle geçersiz sayılıp ajan silinirdi.
+  const listed = (cached.length ? cached : found.models).map((m) => ({ id: m.id, name: m.name.slice(0, 120) })).filter((m) => AcpModel.safeParse(m).success);
+  const base = listed.slice(0, 300 - backend.custom.length);
   const models = [...base, ...backend.custom.filter((c) => !base.some((m) => m.id === c.id))];
   const acp = await saveAcpSettings(store, { backends: settings.backends.map((b) => (b.id === backend.id ? { ...b, ...found, models } : b)) });
   return { acp, models: await loadModelSettings(store) };

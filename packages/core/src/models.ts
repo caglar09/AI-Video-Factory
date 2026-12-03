@@ -60,7 +60,8 @@ export type AcpChoice = `acp:${string}:${string}`;
 export type ModelSetting = ModelChoice | AcpChoice;
 
 const ACP_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
-const ACP_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
+// OpenCode kimlikleri "sağlayıcı/model" ve bazen ":" ya da "@" taşır (openrouter/x:free, bedrock sürümleri).
+const ACP_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,99}$/;
 /** Komut ve argümanlar kabuk karakteri taşımaz (.cmd/.bat Windows'ta kabukla açılır; enjeksiyon olmasın). */
 const SAFE_ARG = /^[\w .:\\/@=+,~-]{1,300}$/;
 
@@ -108,8 +109,14 @@ export const CODEX_BACKEND: AcpBackend = {
   images: false,
 };
 
+/**
+ * OpenCode'un kendi ACP desteği (`opencode acp`; köprü gerekmez). Modeller `sağlayıcı/model` kimliğiyle, OpenCode'a
+ * bağlı (`opencode auth login`) bütün sağlayıcılardan gelir; keşif bunları oturumdan okur.
+ */
+export const OPENCODE_BACKEND: AcpBackend = { id: "opencode", label: "OpenCode", command: "opencode", args: ["acp"], models: [], custom: [], efforts: [], images: false };
+
 /** Hazır, doğrulanmış ajan tanımları: komut ve argümanlarıyla birebir bunlar API'den kabul edilir. */
-export const ACP_PRESETS: readonly AcpBackend[] = [AGY_BACKEND, CODEX_BACKEND];
+export const ACP_PRESETS: readonly AcpBackend[] = [AGY_BACKEND, CODEX_BACKEND, OPENCODE_BACKEND];
 
 /**
  * Ajanın izin sormasını kapatan bayraklar (--dangerously-skip-permissions, --yolo, --auto-approve…): ajana giden metnin

@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { AGY_BACKEND, CODEX_BACKEND, formatText, isLocalizedError } from "@ys/core";
+import { AGY_BACKEND, CODEX_BACKEND, OPENCODE_BACKEND, formatText, isLocalizedError } from "@ys/core";
 import { FsAssetStore, getJson, putJson, type AssetStore } from "@ys/storage";
 import { fakeAcp } from "../../agents/test/acp-fake.ts";
 import { codexCacheModels, codexCachePath, discoverAcpBackend } from "../src/acp-settings.ts";
@@ -65,6 +65,18 @@ describe("ACP ayarları", () => {
     // Önbellek yoksa köprünün listesi kalır.
     const none = await discoverAcpBackend(store, "codex", fakeAcp({ config: true }).spawn, async () => Promise.reject(new Error("yok")));
     expect(none.acp.backends[0]!.models.map((m) => m.id)).toEqual(["m1", "m2", "elle"]);
+  });
+
+  it("OpenCode: çok sağlayıcılı yüzlerce model şemanın sınırına kırpılır, geçersiz kimlikler atılır, elle eklenenler kalır", async () => {
+    const store = tempStore();
+    await saveAcpSettings(store, { backends: [{ ...OPENCODE_BACKEND, custom: [{ id: "elle/model:free", name: "elle" }] }] });
+    const many = [...Array.from({ length: 400 }, (_, i) => `prov${i % 7}/model-${i}`), "bad id with spaces", `x/${"y".repeat(120)}`];
+    const out = await discoverAcpBackend(store, "opencode", fakeAcp({ models: many }).spawn);
+    const ids = out.acp.backends[0]!.models.map((m) => m.id);
+    expect(ids).toHaveLength(300);
+    expect(ids.at(-1)).toBe("elle/model:free");
+    expect(ids).not.toContain("bad id with spaces");
+    expect(ids[0]).toBe("prov0/model-0");
   });
 
   it("keşif modelleri ve görsel desteğini kayda yazar; tanımsız ajan ve keşif hatası çevrilebilir hata", async () => {
