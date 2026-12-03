@@ -1,4 +1,4 @@
-import { GalleryItem, LocalizedError, msg, WORK_KINDS, WORK_KINDS_BY_ID, type GameAssetItemState, type GalleryMedia, type WorkKindId } from "@ys/core";
+import { GalleryItem, LocalizedError, msg, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type GameAssetItemState, type GalleryMedia, type WorkKindId } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { acquireLockForKey } from "./lock.ts";
 
@@ -66,6 +66,11 @@ export class ProjectRepo {
     validateId(projectId);
     if (!WORK_KINDS.includes(kind)) throw new LocalizedError(msg("err.work.unknownKind", { kind: String(kind) }));
     if (!(await this.get(projectId))) throw new LocalizedError(msg("err.work.projectMissing", { id: projectId }));
+    if (kind === "video") {
+      const parsed = VideoWorkInput.safeParse(input);
+      if (!parsed.success) throw new LocalizedError(msg("err.video.workInput"));
+      input = parsed.data;
+    }
     const work: WorkState = { id: randomId(), projectId, kind, createdAt: new Date().toISOString(), input, done: {}, approved: {}, stats: {} };
     await putJson(this.store, workKey(projectId, work.id), work);
     return work;
@@ -177,7 +182,16 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       for (const key of Object.keys(current)) delete current[key];
       Object.assign(state, latest);
     }
-    if (opts.from) for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
+    if (opts.from) {
+      for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
+      if (state.kind === "game-asset" && ["generate", "transparency", "review"].includes(opts.from)) {
+        delete state.approved.review;
+        delete state.input.atlasId;
+        delete state.input.atlasManifestKey;
+        delete state.input.atlasSheetKey;
+        delete state.input.atlasPreviewKey;
+      }
+    }
     const selected = opts.only ? [opts.only] : opts.from ? stages.slice(stages.indexOf(opts.from)) : stages;
     for (const stage of selected) {
       if (state.done[stage]) {
@@ -185,7 +199,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         continue;
       }
       if (opts.signal?.aborted) throw opts.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
-      const gate = Object.entries(kind.gates).find(([, target]) => target === stage)?.[0];
+      const gate = Object.entries(kind.gates).find(([, target]) => Array.isArray(target) ? target.includes(stage) : target === stage)?.[0];
       if (gate && !state.approved[gate]) {
         state.waitingFor = gate;
         await putJson(store, workKey(state.projectId, state.id), state);

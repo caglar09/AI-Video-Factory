@@ -68,10 +68,13 @@ export function isValidGlb(bytes: Uint8Array): boolean {
   return view.getUint32(0, true) === GLB_MAGIC && view.getUint32(4, true) === GLB_VERSION && view.getUint32(8, true) === bytes.byteLength;
 }
 
+let fileReaderRefCount = 0;
+let fileReaderInstalledByUs = false;
+
 async function withNodeFileReader<T>(run: () => Promise<T>): Promise<T> {
-  const hadReader = typeof globalThis.FileReader !== "undefined";
-  if (!hadReader) {
-    // Node içinde GLTFExporter binary çıktı yazarken FileReader.readAsArrayBuffer bekler; geçici olarak sağlanır.
+  if (fileReaderRefCount === 0 && typeof globalThis.FileReader === "undefined") {
+    // Node içinde GLTFExporter binary çıktı yazarken FileReader.readAsArrayBuffer bekler; eşzamanlı çağrılarda sayaçla korunur.
+    fileReaderInstalledByUs = true;
     globalThis.FileReader = class {
       result: ArrayBuffer | null = null;
       onloadend: (() => void) | null = null;
@@ -83,10 +86,15 @@ async function withNodeFileReader<T>(run: () => Promise<T>): Promise<T> {
       }
     } as unknown as typeof FileReader;
   }
+  fileReaderRefCount++;
   try {
     return await run();
   } finally {
-    if (!hadReader) delete (globalThis as { FileReader?: typeof FileReader }).FileReader;
+    fileReaderRefCount--;
+    if (fileReaderRefCount === 0 && fileReaderInstalledByUs) {
+      fileReaderInstalledByUs = false;
+      delete (globalThis as { FileReader?: typeof FileReader }).FileReader;
+    }
   }
 }
 

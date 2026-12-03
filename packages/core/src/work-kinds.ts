@@ -1,5 +1,6 @@
 import type { GalleryMedia } from "./gallery.ts";
 import { z } from "zod";
+import { LocalizedError, msg } from "./messages/index.ts";
 
 export const WORK_KINDS = ["video", "photo", "character", "game-asset", "model3d"] as const;
 export type WorkKindId = (typeof WORK_KINDS)[number];
@@ -7,22 +8,41 @@ export type WorkKindId = (typeof WORK_KINDS)[number];
 export interface WorkKind {
   id: WorkKindId;
   stages: readonly string[];
-  gates: Readonly<Record<string, string>>;
+  gates: Readonly<Record<string, string | readonly string[]>>;
   outputs: readonly GalleryMedia[];
   status: "ready" | "planned";
   legacyHref?: string;
 }
 
-export type GameAssetItemStatus = "pending" | "submitted" | "unknown" | "done" | "failed";
+export type GameAssetItemStatus = "pending" | "submitted" | "unknown" | "done" | "failed" | "review";
 export interface GameAssetItemState {
   index: number;
   idempotencyKey: string;
   status: GameAssetItemStatus;
   paidImageCostMicroUsd: number;
   outputKey?: string;
+  outputMimeType?: string;
+  providerId?: string;
+  transparencyKey?: string;
+  transparencyStatus?: "ready" | "review";
+  transparencyIssues?: string[];
+  userAccepted?: boolean;
 }
 
 export const GameAssetInput = z.object({
+  projectId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
+  assetType: z.enum(["icon", "item", "tile", "ui"]).optional(),
+  characterId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
+  description: z.string().trim().max(2000).default(""),
+  names: z.array(z.string().trim().min(1).max(120)).min(1).max(30).optional(),
+  variants: z.array(z.string().trim().min(1).max(120)).max(30).default([]),
+  negativePrompt: z.string().trim().max(2000).default(""),
+  size: z.number().int().min(1).max(2048).default(256),
+  atlasSize: z.number().int().min(1).max(4096).default(2048),
+  padding: z.number().int().min(0).max(128).default(2),
+  extrude: z.number().int().min(0).max(16).default(0),
+  backgroundMode: z.enum(["auto", "chroma-key"]).default("auto"),
+  backgroundColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#ff00ff"),
   styleLockId: z.string().min(1).optional(),
   styleDescription: z.string().trim().min(1).optional(),
   count: z.number().int().min(1).max(30).default(1),
@@ -31,6 +51,12 @@ export const GameAssetInput = z.object({
   message: "Provide exactly one of styleLockId or styleDescription",
 });
 export type GameAssetInput = z.infer<typeof GameAssetInput>;
+
+export function parseGameAssetProductionInput(value: unknown): GameAssetInput & { projectId: string; assetType: NonNullable<GameAssetInput["assetType"]>; names: string[] } {
+  const parsed = GameAssetInput.safeParse(value);
+  if (!parsed.success || !parsed.data.projectId || !parsed.data.assetType || !parsed.data.names) throw new LocalizedError(msg("err.gameAsset.inputRequired"));
+  return parsed.data as GameAssetInput & { projectId: string; assetType: NonNullable<GameAssetInput["assetType"]>; names: string[] };
+}
 
 export function gameAssetIdempotencyKey(workId: string, index: number, inputHash: string): string {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(workId) || !Number.isInteger(index) || index < 0 || !/^[a-f0-9]{64}$/.test(inputHash)) {
@@ -42,20 +68,24 @@ export function gameAssetIdempotencyKey(workId: string, index: number, inputHash
 export const WORK_KIND_DRAFTS = {
   photo: ["brief", "prompt", "generate", "review"],
   character: ["brief", "identity", "references", "generate", "review"],
-  "game-asset": ["brief", "prompt", "generate", "cleanup", "atlas", "review"],
+  "game-asset": ["brief", "prompt", "generate", "transparency", "review", "atlas", "export"],
   model3d: ["plan", "build", "review"],
 } as const satisfies Record<Exclude<WorkKindId, "video">, readonly string[]>;
 
+const WORK_KIND_META: Record<Exclude<WorkKindId, "video">, Pick<WorkKind, "gates" | "outputs" | "status">> = {
+  photo: { gates: {}, outputs: ["image"], status: "ready" },
+  character: { gates: {}, outputs: ["image"], status: "ready" },
+  "game-asset": { gates: { review: ["review", "atlas"] }, outputs: ["image"], status: "ready" },
+  model3d: { gates: { preview: "review" }, outputs: ["model3d"], status: "ready" },
+};
+
 // Video aşamaları pipeline/light katmanında tutulur; kayıt burada yalnız sabit eşitlik testiyle izlenir.
 export const WORK_KINDS_REGISTRY: readonly WorkKind[] = [
-  { id: "video", stages: ["style", "story", "script", "cast", "concept", "voice", "shots", "keyframes", "clips", "timeline", "render", "package", "short", "review"], gates: { script: "cast", concept: "voice", preview: "render" }, outputs: ["video", "image", "audio"], status: "ready", legacyHref: "/episodes/new" },
-  ...Object.entries(WORK_KIND_DRAFTS).map(([id, stages]): WorkKind => ({
-    id: id as WorkKindId,
-    stages,
-    gates: id === "model3d" ? { preview: "review" } : {},
-    outputs: id === "model3d" ? ["model3d"] : ["image"],
-    status: id === "photo" || id === "character" || id === "model3d" ? "ready" : "planned",
-  })),
+  { id: "video", stages: ["style", "story", "script", "cast", "concept", "voice", "shots", "keyframes", "clips", "timeline", "render", "package", "short", "review"], gates: { script: "cast", concept: "voice", preview: "render" }, outputs: ["video", "image", "audio"], status: "ready", legacyHref: "/episodes/new?kind=video" },
+  ...Object.entries(WORK_KIND_DRAFTS).map(([id, stages]): WorkKind => {
+    const meta = WORK_KIND_META[id as Exclude<WorkKindId, "video">];
+    return { id: id as WorkKindId, stages, ...meta };
+  }),
 ];
 
 export const WORK_KINDS_BY_ID = Object.fromEntries(WORK_KINDS_REGISTRY.map((kind) => [kind.id, kind])) as Record<WorkKindId, WorkKind>;

@@ -6,7 +6,7 @@ import { CharacterIdentityCard, STYLE_CUSTOM, STYLE_PACK_IDS, Timeline } from "@
 import { LocalizedError, msg } from "@ys/core/messages";
 import { JsonlLedger } from "@ys/media-gateway";
 import { addGalleryItem, CharacterRepository, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
-import { getJson, putJson } from "@ys/storage";
+import { FsAssetStore, getJson, putJson } from "@ys/storage";
 import { fakeProvider, lastChild, registry, resetStudio, spawn } from "./fakes.ts";
 
 vi.mock("server-only", () => ({}));
@@ -47,6 +47,7 @@ const styleSample = await import("../../src/app/api/styles/[pack]/sample/route.t
 const projects = await import("../../src/app/api/projects/route.ts");
 const works = await import("../../src/app/api/projects/[id]/works/route.ts");
 const work = await import("../../src/app/api/projects/[id]/works/[workId]/route.ts");
+const atlasFiles = await import("../../src/app/api/projects/[id]/works/[workId]/atlas/[file]/route.ts");
 const gallery = await import("../../src/app/api/gallery/route.ts");
 
 /** Karakter bankasına onaylı karakter koyar (kütüphane kimliği = anahtarın hash'i). */
@@ -76,6 +77,66 @@ const act = (id: string, body: unknown) => action.POST(post(body), params({ id }
 const lockOf = (id: string, pid: number) => putJson(server.store(), `episodes/${id}/run.lock.json`, { pid, host: hostname(), startedAt: "t" });
 const DEAD_PID = 2 ** 22 + 12345;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+describe("game asset atlas downloads", () => {
+  beforeEach(() => resetStudio());
+  afterEach(async () => {
+    const repo = new ProjectRepo(server.store());
+    for (const project of await repo.list()) if (project.name === "Atlas downloads") await repo.delete(project.id);
+  });
+
+  it("streams only the saved work atlas files with safe response headers", async () => {
+    const repo = new ProjectRepo(server.store());
+    const project = await repo.create("Atlas downloads");
+    const work = await repo.createWork(project.id, "game-asset", {});
+    const manifestKey = `projects/${project.id}/works/${work.id}/atlas/test/manifest.json`;
+    const sheetKey = `projects/${project.id}/works/${work.id}/atlas/test/sheet.png`;
+    const previewKey = `projects/${project.id}/works/${work.id}/atlas/test/preview.png`;
+    work.input = { atlasId: "test", atlasManifestKey: manifestKey, atlasSheetKey: sheetKey, atlasPreviewKey: previewKey };
+    await repo.saveWork(work);
+    await server.store().put(manifestKey, new TextEncoder().encode("{}"), "application/json");
+    await server.store().put(sheetKey, new Uint8Array([1, 2, 3]), "image/png");
+    await server.store().put(previewKey, new Uint8Array([4, 5, 6]), "image/png");
+    const get = (file: string, workId = work.id, projectId = project.id) => atlasFiles.GET(new Request("http://localhost/api/atlas"), params({ id: projectId, workId, file }));
+    const manifest = await get("manifest");
+    expect(manifest.status).toBe(200);
+    expect(manifest.headers.get("content-type")).toBe("application/json");
+    expect(manifest.headers.get("content-disposition")).toContain("manifest.json");
+    expect(await manifest.text()).toBe("{}");
+    const sheet = await get("sheet");
+    expect(sheet.headers.get("content-disposition")).toContain("sheet.png");
+    expect(new Uint8Array(await sheet.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+    const preview = await get("preview");
+    expect(preview.headers.get("content-disposition")).toBe("inline");
+    expect((await get("unknown")).status).toBe(404);
+    expect((await get("sheet", "missing-work")).status).toBe(404);
+    expect((await get("sheet", work.id, "bad id")).status).toBe(404);
+    const wrongKind = await repo.createWork(project.id, "photo", {});
+    expect((await get("sheet", wrongKind.id)).status).toBe(404);
+    work.input = {};
+    await repo.saveWork(work);
+    expect((await get("sheet")).status).toBe(404);
+    work.input = { atlasId: "other", atlasSheetKey: sheetKey };
+    await repo.saveWork(work);
+    expect((await get("sheet")).status).toBe(404);
+    work.input = { atlasId: "test", atlasSheetKey: sheetKey };
+    await repo.saveWork(work);
+    await server.store().delete(sheetKey);
+    expect((await get("sheet")).status).toBe(404);
+    await addGalleryItem(server.store(), new Uint8Array([7]), { media: "atlas", mimeType: "image/png", source: { kind: "game-asset", projectId: project.id, workId: work.id, stage: "atlas" }, characterIds: [], tags: ["atlas:test", "atlas:sheet"] });
+    await addGalleryItem(server.store(), new Uint8Array([8]), { media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: project.id, workId: work.id, stage: "atlas" }, characterIds: [], tags: ["atlas:test", "atlas:preview"] });
+    await addGalleryItem(server.store(), new Uint8Array([9]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: work.id, stage: "generate" }, characterIds: [], tags: ["character:test"] });
+    const listed = await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}`))).json();
+    expect(listed.items).toHaveLength(3);
+    expect((await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}&kind=game-asset`))).json()).items).toHaveLength(2);
+    expect((await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}&kind=character`))).json()).items).toMatchObject([expect.objectContaining({ tags: expect.arrayContaining(["character:test"]) })]);
+    expect((await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}&kind=photo`))).json()).items).toEqual([]);
+    expect((await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}&kind=invalid`))).status).toBe(400);
+    const corrupted = await repo.createWork(project.id, "game-asset", {});
+    await server.store().put(`projects/${project.id}/works/${corrupted.id}/state.json`, new TextEncoder().encode("{"), "application/json");
+    expect((await get("manifest", corrupted.id)).status).toBe(500);
+  });
+});
 /** Stil aşaması süren (durum dosyasına göre "çalışıyor") bölüm; heartbeat verilen kadar önce. */
 const runningFor = (heartbeatAgoMs: number): Partial<EpisodeState> => ({
   stats: { style: { startedAt: ago(heartbeatAgoMs) } },
@@ -83,6 +144,77 @@ const runningFor = (heartbeatAgoMs: number): Partial<EpisodeState> => ({
 });
 
 describe("photo work API", () => {
+  it("creates, waits, explicitly retries and approves game asset works", async () => {
+    const repo = new ProjectRepo(server.store());
+    const project = await repo.create("Game API");
+    const input = { projectId: project.id, assetType: "icon", names: ["potion"], count: 1, styleDescription: "pixel", maxCostMicroUsd: 100 };
+    expect((await works.POST(post({ workId: "missing" }), params({ id: project.id }))).status).toBe(404);
+    const unsupported = await repo.createWork(project.id, "video", { episodeId: "e-unsupported", preset: "youtube", characterIds: [] });
+    expect((await works.POST(post({ workId: unsupported.id }), params({ id: project.id }))).status).toBe(404);
+    const started = await works.POST(post({ kind: "game-asset", input }), params({ id: project.id }));
+    expect(started.status).toBe(201);
+    const { work: state } = await started.json();
+    expect(state.kind).toBe("game-asset");
+    expect(spawn).toHaveBeenCalledWith(expect.any(String), expect.arrayContaining(["game-asset", "run", project.id, state.id]), expect.any(Object));
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(409);
+    lastChild().emit("exit", 0);
+    state.waitingFor = "review";
+    await repo.saveWork(state);
+    const waiting = await works.POST(post({ workId: state.id }), params({ id: project.id }));
+    expect((await waiting.json()).job).toBeNull();
+    expect((await works.POST(post({ workId: state.id, retryItems: [1] }), params({ id: project.id }))).status).toBe(400);
+    expect((await works.POST(post({ kind: "game-asset", input: { ...input, projectId: "wrong" } }), params({ id: project.id }))).status).toBe(400);
+    const mismatched = await repo.createWork(project.id, "game-asset", { ...input, projectId: "wrong" });
+    expect((await works.POST(post({ workId: mismatched.id }), params({ id: project.id }))).status).toBe(400);
+    const failingRead = vi.spyOn(server.store(), "get").mockRejectedValueOnce(new Error("storage unavailable"));
+    expect((await works.POST(post({ workId: state.id }), params({ id: project.id }))).status).toBe(500);
+    failingRead.mockRestore();
+    expect((await work.POST(post({ approve: "nope" }), params({ id: project.id, workId: state.id }))).status).toBe(400);
+    const lockKey = `projects/${project.id}/works/${state.id}/lock`;
+    await putJson(server.store(), lockKey, { pid: process.pid, host: hostname(), startedAt: new Date().toISOString(), token: "held" });
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(409);
+    await server.store().delete(lockKey);
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(200);
+    state.waitingFor = "review";
+    state.approved.review = new Date().toISOString();
+    await repo.saveWork(state);
+    const photo = await repo.createWork(project.id, "photo", {});
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: photo.id }))).status).toBe(404);
+    expect((await work.POST(post({ approve: "review" }), params({ id: "bad/id", workId: state.id }))).status).toBe(404);
+    const failedApproval = vi.spyOn(server.store(), "get").mockRejectedValueOnce(new Error("storage unavailable"));
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(500);
+    failedApproval.mockRestore();
+    const compareAndSwap = server.store().compareAndSwap;
+    server.store().compareAndSwap = undefined;
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(400);
+    server.store().compareAndSwap = compareAndSwap;
+    const resumed = await works.POST(post({ workId: state.id, retryItems: [0] }), params({ id: project.id }));
+    expect(resumed.status).toBe(200);
+    expect(spawn).toHaveBeenLastCalledWith(expect.any(String), expect.arrayContaining(["game-asset", "run", project.id, state.id, "--retry-item", "0"]), expect.any(Object));
+    lastChild().emit("exit", 0);
+    await repo.delete(project.id);
+  });
+
+  it("records review approval only after the work has reached its gate", async () => {
+    const repo = new ProjectRepo(server.store());
+    const project = await repo.create("Game review");
+    const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], count: 1, styleDescription: "pixel", maxCostMicroUsd: 100 });
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(409);
+    state.waitingFor = "review";
+    await repo.saveWork(state);
+    const approved = await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }));
+    expect(approved.status).toBe(200);
+    expect((await repo.getWork(project.id, state.id))?.approved.review).toEqual(expect.any(String));
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: "missing" }))).status).toBe(404);
+    const stale = (await repo.getWork(project.id, state.id))!;
+    stale.waitingFor = "review";
+    await repo.saveWork(stale);
+    const racedRead = vi.spyOn(ProjectRepo.prototype, "getWork").mockResolvedValueOnce(stale).mockResolvedValueOnce(null);
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(404);
+    racedRead.mockRestore();
+    await repo.delete(project.id);
+  });
+
   it("creates projects, validates and starts photo work, returns status and shared gallery", async () => {
     expect((await projects.GET(new Request("http://localhost"))).status).toBe(200);
     expect((await projects.POST(post({ name: "  " }))).status).toBe(400);
@@ -239,7 +371,7 @@ describe("photo work API", () => {
     expect(finalCharacters[0]?.identityItems).toHaveLength(11);
     expect(characterRecord?.name).toBe("Mina");
     const invalidKind = await new ProjectRepo(server.store()).createWork(project.id, "game-asset", { prompt: "x" });
-    expect((await works.POST(post({ workId: invalidKind.id }), params({ id: project.id }))).status).toBe(404);
+    expect((await works.POST(post({ workId: invalidKind.id }), params({ id: project.id }))).status).toBe(400);
   });
 
   it("rejects identity-card approval while its character work is running", async () => {
@@ -271,7 +403,7 @@ describe("photo work API", () => {
   });
 
   it("creates, resumes, approves and rebuilds model3d works and filters gallery by kind", async () => {
-    const { exportModel3dGlb } = await import("@ys/pipeline/light");
+    const { exportModel3dGlb } = await import("@ys/pipeline/model3d-glb");
     const project = await new ProjectRepo(server.store()).create("3D Models");
     expect((await works.POST(post({ kind: "model3d", input: { prompt: "Chest", stylePackId: "nope" } }), params({ id: project.id }))).status).toBe(400);
     const started = await works.POST(post({ kind: "model3d", input: { prompt: "Wooden chest", stylePackId: "flat-explainer" } }), params({ id: project.id }));
@@ -286,8 +418,19 @@ describe("photo work API", () => {
     expect(resumed.status).toBe(200);
     lastChild().emit("exit", 0);
 
-    // GLB üretilmeden onay 400 döner; geçerli GLB kaydedilince onay review aşamasını kapatır.
+    // GLB üretilmeden veya bozuk GLB ile onay 400 döner ve approval alanı kaydedilmez.
+    const repo = new ProjectRepo(server.store());
     expect((await work.POST(post({ action: "approve" }), params({ id: project.id, workId: modelWork.id }))).status).toBe(400);
+    expect((await repo.getWork(project.id, modelWork.id))?.approved.preview).toBeUndefined();
+
+    const invalidKey = `gallery/blobs/${"c".repeat(64)}.glb`;
+    await server.store().put(invalidKey, new Uint8Array([1, 2, 3, 4]), "model/gltf-binary");
+    const withBadGlb = (await repo.getWork(project.id, modelWork.id))!;
+    withBadGlb.input.model3dOutput = { fileKey: invalidKey, mimeType: "model/gltf-binary", bytes: 4, partsCount: 1, groups: [] };
+    await repo.saveWork(withBadGlb);
+    expect((await work.POST(post({ action: "approve" }), params({ id: project.id, workId: modelWork.id }))).status).toBe(400);
+    expect((await repo.getWork(project.id, modelWork.id))?.approved.preview).toBeUndefined();
+
     const glb = await exportModel3dGlb({
       title: "Chest",
       summary: "Wooden chest",
@@ -300,12 +443,44 @@ describe("photo work API", () => {
       characterIds: [],
       tags: ["model3d"],
     });
-    const repo = new ProjectRepo(server.store());
     const stored = (await repo.getWork(project.id, modelWork.id))!;
     stored.input.model3dOutput = { fileKey: item.key, mimeType: "model/gltf-binary", bytes: glb.byteLength, partsCount: 1, groups: [], galleryItemId: item.id };
     stored.done = { plan: "t", build: "t" };
     stored.waitingFor = "preview";
     await repo.saveWork(stored);
+
+    // Ön kontrol geçtikten sonra runWork sırasında GLB okunamazsa preview onayı geri alınır.
+    const origGet = server.store().get.bind(server.store());
+    let workReads = 0;
+    const rollbackSpy = vi.spyOn(server.store(), "get").mockImplementation(async (key) => {
+      if (key === item.key) {
+        workReads++;
+        if (workReads === 2) return null;
+      }
+      return origGet(key);
+    });
+    expect((await work.POST(post({ action: "approve" }), params({ id: project.id, workId: modelWork.id }))).status).toBe(400);
+    expect((await repo.getWork(project.id, modelWork.id))?.approved.preview).toBeUndefined();
+    rollbackSpy.mockRestore();
+
+    // Önceki onay varken review hata verirse önceki onay zaman damgası geri yüklenir.
+    const prevTime = "2026-01-01T00:00:00.000Z";
+    const preApproved = (await repo.getWork(project.id, modelWork.id))!;
+    preApproved.approved.preview = prevTime;
+    await repo.saveWork(preApproved);
+    workReads = 0;
+    const prevSpy = vi.spyOn(server.store(), "get").mockImplementation(async (key) => {
+      if (key === item.key) {
+        workReads++;
+        if (workReads === 2) return null;
+      }
+      return origGet(key);
+    });
+    expect((await work.POST(post({ action: "approve" }), params({ id: project.id, workId: modelWork.id }))).status).toBe(400);
+    expect((await repo.getWork(project.id, modelWork.id))?.approved.preview).toBe(prevTime);
+    prevSpy.mockRestore();
+    delete preApproved.approved.preview;
+    await repo.saveWork(preApproved);
 
     const approved = await work.POST(post({ action: "approve" }), params({ id: project.id, workId: modelWork.id }));
     expect(approved.status).toBe(200);
@@ -319,6 +494,7 @@ describe("photo work API", () => {
     expect(cliApproved.status).toBe(200);
     expect((await cliApproved.json()).job).toBeNull();
     expect(await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}&kind=model3d`))).json()).toMatchObject({ items: [expect.objectContaining({ id: item.id })] });
+    expect(await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}`))).json()).toMatchObject({ items: [expect.objectContaining({ id: item.id })] });
     expect((await gallery.GET(new Request("http://localhost/api/gallery?kind=nope"))).status).toBe(400);
 
     // Yeniden üretim eski çıktıyı temizleyip yeni iş başlatır; spawn hatası 409 döner.
@@ -329,19 +505,27 @@ describe("photo work API", () => {
     spawn.mockImplementationOnce(() => { throw new Error("spawn failed"); });
     expect((await work.POST(post({ action: "rebuild" }), params({ id: project.id, workId: modelWork.id }))).status).toBe(409);
 
-    // Geçersiz eylem, bulunmayan/yanlış tür iş ve geçersiz kimlikler.
-    expect((await work.POST(post({ action: "bad" }), params({ id: project.id, workId: modelWork.id }))).status).toBe(400);
+    // Geçersiz eylem, bulunmayan/yanlış tür iş ve geçersiz kimlikler özel yerel hata döndürür.
+    const badAction = await work.POST(post({ action: "bad" }), params({ id: project.id, workId: modelWork.id }));
+    expect(badAction.status).toBe(400);
+    expect((await badAction.json()).error).toContain("Bilinmeyen 3D model eylemi");
+    const missingAction = await work.POST(post({ approve: "review" }), params({ id: project.id, workId: modelWork.id }));
+    expect(missingAction.status).toBe(400);
     expect((await work.POST(post({ action: "approve" }), params({ id: project.id, workId: "missing" }))).status).toBe(404);
     expect((await work.POST(post({ action: "approve" }), params({ id: "bad/id", workId: modelWork.id }))).status).toBe(404);
     const photo = await repo.createWork(project.id, "photo", { mode: "single", prompt: "x", budgetUsd: 1 });
-    expect((await work.POST(post({ action: "approve" }), params({ id: project.id, workId: photo.id }))).status).toBe(400);
+    const wrongKind = await work.POST(post({ action: "approve" }), params({ id: project.id, workId: photo.id }));
+    expect(wrongKind.status).toBe(400);
+    expect((await wrongKind.json()).error).toContain("Bu iş türü bu eylemi desteklemiyor");
   });
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   resetStudio();
   registry.providers = [];
   registry.skipped = [];
+  const repo = new ProjectRepo(new FsAssetStore(join(root, ".data", "assets")));
+  for (const project of await repo.list()) if (project.name === "Game review") await repo.delete(project.id);
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -764,6 +948,7 @@ describe("/api/episodes", () => {
       [{ topic: "x", minutes: 31 }, "Süre 0,5–30 dk olmalı"],
       [{ topic: "x", budgetUsd: 0 }, "Bütçe pozitif olmalı"],
       [{ topic: "x", budgetUsd: "abc" }, "Bütçe pozitif olmalı"],
+      [{ topic: "x", videoPreset: "instagram-feed-4-5" }, "Geçerli bir video platformu ön ayarı seç"],
     ];
     for (const [body, error] of bad) {
       const res = await episodes.POST(post(body));
@@ -845,6 +1030,86 @@ describe("/api/episodes", () => {
     expect(c.input.stylePack).toBe(STYLE_CUSTOM);
     expect(c.input.lineStyle).toBeUndefined();
     expect(c.input.voiceId).toBeUndefined();
+  });
+
+  it("video ön ayarı mevcut episode hattını kullanır ve work kaydını episode'a bağlar", async () => {
+    const id = "a".repeat(32);
+    await bankCharacter(id, "Ada");
+    const response = await episodes.POST(post({ topic: "Video karakteri", videoPreset: "tiktok", motionMode: "vector", presenter: id, stylePack: "auto", captions: false }));
+    expect(response.status).toBe(200);
+    const { id: episodeId, workId, projectId } = await response.json() as { id: string; workId: string; projectId: string };
+    const state = await load(episodeId);
+    expect(state.input).toMatchObject({ width: 1080, height: 1920, captions: false, short: false, presenter: id, stylePack: "flat-explainer", lineStyle: "ink" });
+    expect(lastChild().args.slice(2)).toEqual(["episode", "run", episodeId, "--until", "script"]);
+    const work = await new ProjectRepo(server.store()).getWork(projectId, workId);
+    expect(work).toMatchObject({ kind: "video", input: { episodeId, preset: "tiktok", characterIds: [id], stylePack: "flat-explainer", lineStyle: "ink", projectCreatedForEpisode: true } });
+    const explicit = await episodes.POST(post({ topic: "Explicit TikTok", videoPreset: "tiktok", vertical: false, captions: false, short: true }));
+    const explicitEpisode = await load(((await explicit.json()) as { id: string }).id);
+    expect(explicitEpisode.input).toMatchObject({ width: 1920, height: 1080, captions: false, short: true });
+    const plainResponse = await episodes.POST(post({ topic: "Yatay video", videoPreset: "youtube" }));
+    const plain = await plainResponse.json() as { id: string; workId: string; projectId: string };
+    expect((await load(plain.id)).input).toMatchObject({ width: 1920, height: 1080, captions: true, short: true });
+    expect(await new ProjectRepo(server.store()).getWork(plain.projectId, plain.workId)).toMatchObject({ kind: "video", input: { episodeId: plain.id, preset: "youtube", characterIds: [] } });
+  });
+
+  it("video oluşturma hatası hiçbir yarım project, work ya da episode bırakmaz", async () => {
+    const projectRepo = new ProjectRepo(server.store());
+    const expectNoWrites = async (projects: unknown[], episodesBefore: EpisodeState[]) => {
+      expect(await projectRepo.list()).toEqual(projects);
+      expect(await server.repo().list()).toEqual(episodesBefore);
+    };
+    let projectsBefore = await projectRepo.list();
+    let episodesBefore = await server.repo().list();
+    const createProject = vi.spyOn(ProjectRepo.prototype, "create").mockRejectedValueOnce(new Error("project failed"));
+    expect((await episodes.POST(post({ topic: "Project fail", videoPreset: "youtube" }))).status).toBe(500);
+    await expectNoWrites(projectsBefore, episodesBefore);
+    createProject.mockRestore();
+
+    projectsBefore = await projectRepo.list();
+    episodesBefore = await server.repo().list();
+    const createWork = vi.spyOn(ProjectRepo.prototype, "createWork").mockRejectedValueOnce(new Error("work failed"));
+    expect((await episodes.POST(post({ topic: "Work fail", videoPreset: "youtube" }))).status).toBe(500);
+    await expectNoWrites(projectsBefore, episodesBefore);
+    createWork.mockRestore();
+
+    projectsBefore = await projectRepo.list();
+    episodesBefore = await server.repo().list();
+    const saveEpisodeState = server.repo().save.bind(server.repo());
+    vi.spyOn(server.repo(), "save").mockImplementationOnce(async (state) => {
+      await saveEpisodeState(state);
+      throw new Error("episode write failed after storing");
+    });
+    expect((await episodes.POST(post({ topic: "Save fail", videoPreset: "youtube" }))).status).toBe(500);
+    await expectNoWrites(projectsBefore, episodesBefore);
+
+    projectsBefore = await projectRepo.list();
+    episodesBefore = await server.repo().list();
+    spawn.mockImplementationOnce(() => { throw new Error("spawn failed"); });
+    expect((await episodes.POST(post({ topic: "Start fail", videoPreset: "youtube" }))).status).toBe(500);
+    await expectNoWrites(projectsBefore, episodesBefore);
+  });
+
+  it("old-format episode opens, and the ordinary new-episode pipeline adds no video fields", async () => {
+    const oldState = {
+      id: "legacy-episode",
+      createdAt: "2025-01-01T00:00:00.000Z",
+      input: { topic: "Legacy", lang: "tr", targetSec: 60, tier: "economy", aiClipRatio: 0.2, budgetUsd: 2, width: 1920, height: 1080, fps: 30 },
+      done: { style: "done" },
+      agentCostUsd: 0,
+    } as EpisodeState;
+    await server.repo().save(oldState);
+    expect(await load(oldState.id)).toEqual(oldState);
+    const opened = await episode.GET(new Request("http://localhost/api/episodes/legacy-episode"), params({ id: oldState.id }));
+    expect(opened.status).toBe(200);
+    const openedState = (await opened.json()).state as EpisodeState;
+    expect(openedState.input).toEqual(oldState.input);
+    expect(Object.hasOwn(openedState.input, "videoPreset")).toBe(false);
+
+    const created = await episodes.POST(post({ topic: "Legacy path" }));
+    const response = await created.json() as { id: string; workId?: string; projectId?: string };
+    expect(response).toEqual({ id: expect.any(String) });
+    expect((await load(response.id)).input).not.toHaveProperty("videoPreset");
+    expect(lastChild().args.slice(2)).toEqual(["episode", "run", response.id, "--until", "script"]);
   });
 });
 
@@ -1149,6 +1414,17 @@ describe("DELETE /api/episodes/[id]", () => {
     expect(body.error).toBe("Bölüm bulunamadı: yok");
   });
 
+  it("bölüm okunamazsa 404 döner ve bağlı work temizliği hatasını yutar", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Missing video episode");
+    await projects.createWork(project.id, "video", { episodeId: "missing-video-episode", preset: "youtube", characterIds: [] });
+    vi.spyOn(ProjectRepo.prototype, "list").mockRejectedValueOnce(new Error("project list failed"));
+    expect((await del("missing-video-episode")).res.status).toBe(404);
+
+    vi.spyOn(server.repo(), "load").mockRejectedValueOnce(new Error("episode read failed"));
+    expect((await del("unreadable-episode")).res.status).toBe(404);
+  });
+
   it("bitmiş ya da yarım bölüm silinir: render klasörü, durum, kareler, efekt ve müzik; kütüphane ve öteki bölüm kalır", async () => {
     await saveEpisode("e-sil", { done: { style: "t" }, render: { path: "v.mp4" } as EpisodeState["render"] });
     await saveEpisode("e-sil-2");
@@ -1172,6 +1448,28 @@ describe("DELETE /api/episodes/[id]", () => {
     // Render klasörü hiç oluşmamış (senaryoda kalmış) bölüm de silinir.
     expect((await del("e-sil-2")).res.status).toBe(200);
     expect(await ids()).not.toContain("e-sil-2");
+  });
+
+  it("silinen episode'a bağlı video work'ü kaldırır; yalnız boş, otomatik projeyi siler", async () => {
+    const projects = new ProjectRepo(server.store());
+    const episodeId = "e-video-work-delete";
+    await saveEpisode(episodeId);
+    const automatic = await projects.create("Auto video project");
+    const automaticWork = await projects.createWork(automatic.id, "video", { episodeId, preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
+    const shared = await projects.create("Shared project");
+    const sharedWork = await projects.createWork(shared.id, "video", { episodeId, preset: "tiktok", characterIds: [], projectCreatedForEpisode: true });
+    const otherWork = await projects.createWork(shared.id, "photo", { prompt: "keep me" });
+    const manualProject = await projects.create("Manually grouped video");
+    const manualWork = await projects.createWork(manualProject.id, "video", { episodeId, preset: "youtube", characterIds: [] });
+    const { res } = await del(episodeId);
+    expect(res.status).toBe(200);
+    expect(await projects.getWork(automatic.id, automaticWork.id)).toBeNull();
+    expect(await projects.get(automatic.id)).toBeNull();
+    expect(await projects.getWork(shared.id, sharedWork.id)).toBeNull();
+    expect(await projects.getWork(shared.id, otherWork.id)).not.toBeNull();
+    expect(await projects.get(shared.id)).not.toBeNull();
+    expect(await projects.getWork(manualProject.id, manualWork.id)).toBeNull();
+    expect(await projects.get(manualProject.id)).not.toBeNull();
   });
 
   it("iş sürerken silinmez (Stüdyo işi ya da CLI kilidi)", async () => {

@@ -51,6 +51,18 @@ describe("model3d GLB kurulumu", () => {
     });
     expect(names).toEqual(expect.arrayContaining(["model3d", "body", "lid", "chest_base", "chest_lid", "lock_orb", "corner_stud", "front_ring"]));
 
+    // Eşzamanlı dışa aktarımlar global FileReader yarışına girmez; hepsi bittikten sonra global temizlenir.
+    const concurrent = await Promise.all([exportModel3dGlb(recipe), exportModel3dGlb(recipe), exportModel3dGlb(recipe)]);
+    for (const entry of concurrent) expect(isValidGlb(entry)).toBe(true);
+    expect(globalThis.FileReader).toBeUndefined();
+
+    // @ys/pipeline/light three/model3d-glb sembollerini yeniden dışa aktarmaz.
+    const light = await import("../src/light.ts") as Record<string, unknown>;
+    expect(light.exportModel3dGlb).toBeUndefined();
+    expect(light.buildModel3dScene).toBeUndefined();
+    expect(light.isValidGlb).toBeUndefined();
+    expect(light.Model3dWorkModule).toBeTypeOf("function");
+
     // Mevcut FileReader varsa şim yazılmaz ve korunur; geçersiz GLB/çıktı reddedilir.
     const existing = class {
       result: ArrayBuffer | null = null;

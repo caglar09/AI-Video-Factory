@@ -12,7 +12,7 @@ it("persists completed items and never submits them twice", async () => {
   const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-")));
   const repo = new ProjectRepo(store);
   const project = await repo.create("Game");
-  const state = await repo.createWork(project.id, "game-asset", { count: 1, maxCostMicroUsd: 100, styleDescription: "pixel" });
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["asset"], count: 1, maxCostMicroUsd: 100, styleDescription: "pixel" });
   const generate = vi.fn(async () => ({ files: [{ key: "blob", uri: "blob", mimeType: "image/png" }], requestHash: "hash", providerId: "fake", costMicros: 10, cacheHit: false }));
   const deps = { store, gateway: { generate }, requests: [{ capability: "t2i" as const, quality: "standard" as const, prompt: "icon" }] };
   await runGameAssetItems(state, deps);
@@ -21,11 +21,24 @@ it("persists completed items and never submits them twice", async () => {
   expect((await repo.getWork(project.id, state.id))?.items?.[0]).toMatchObject({ status: "done", outputKey: "blob", paidImageCostMicroUsd: 10 });
 });
 
+it("keeps transparency data when an explicit retry returns the same output key", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["asset"], count: 1, maxCostMicroUsd: 100, styleDescription: "pixel" });
+  const generate = vi.fn(async () => ({ files: [{ key: "same", uri: "same", mimeType: "image/png" }], requestHash: "hash", providerId: "fake", costMicros: 10, cacheHit: false }));
+  const deps = { store, gateway: { generate }, requests: [{ capability: "t2i" as const, quality: "standard" as const, prompt: "icon" }] };
+  await runGameAssetItems(state, deps);
+  Object.assign(state.items![0]!, { status: "review", transparencyKey: "preview", transparencyStatus: "review", transparencyIssues: ["halo"] });
+  await runGameAssetItems(state, { ...deps, retryItems: [0] });
+  expect(state.items?.[0]).toMatchObject({ outputKey: "same", transparencyKey: "preview", transparencyStatus: "review", transparencyIssues: ["halo"] });
+});
+
 it("stops after a lost response, and only retries the chosen item", async () => {
   const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-")));
   const repo = new ProjectRepo(store);
   const project = await repo.create("Game");
-  const state = await repo.createWork(project.id, "game-asset", { count: 2, maxCostMicroUsd: 100, styleDescription: "pixel" });
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["asset"], count: 2, maxCostMicroUsd: 100, styleDescription: "pixel" });
   const requests = ["one", "two"].map((prompt) => ({ capability: "t2i" as const, quality: "standard" as const, prompt }));
   let duringSubmit: Awaited<ReturnType<typeof repo.getWork>> = null;
   const generate = vi.fn().mockImplementationOnce(async () => {
@@ -53,7 +66,7 @@ it("keeps paid outputs and pending items when the cap blocks the next call", asy
   const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-")));
   const repo = new ProjectRepo(store);
   const project = await repo.create("Game");
-  const state = await repo.createWork(project.id, "game-asset", { count: 3, maxCostMicroUsd: 100, styleDescription: "pixel" });
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["asset"], count: 3, maxCostMicroUsd: 100, styleDescription: "pixel" });
   const requests = ["one", "two", "three"].map((prompt) => ({ capability: "t2i" as const, quality: "standard" as const, prompt }));
   const generate = vi.fn().mockResolvedValueOnce({ files: [{ key: "blob" }], costMicros: 100 }).mockRejectedValueOnce(new BudgetExceededError(msg("gw.budget", { episode: state.id })));
   await expect(runGameAssetItems(state, { store, gateway: { generate }, requests })).rejects.toBeInstanceOf(BudgetExceededError);
@@ -67,7 +80,7 @@ it("retains definite failures for explicit retry and rejects changed requests", 
   const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-")));
   const repo = new ProjectRepo(store);
   const project = await repo.create("Game");
-  const state = await repo.createWork(project.id, "game-asset", { count: 1, maxCostMicroUsd: 100, styleDescription: "pixel" });
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["asset"], count: 1, maxCostMicroUsd: 100, styleDescription: "pixel" });
   const requests = [{ capability: "t2i" as const, quality: "standard" as const, prompt: "one" }];
   const generate = vi.fn().mockRejectedValueOnce(new NoProviderError(msg("gw.noProvider", { capability: "t2i", quality: "standard", tier: "economy" }))).mockResolvedValue({ files: [{ key: "blob" }], costMicros: 5 });
   const deps = { store, gateway: { generate }, requests };
@@ -83,7 +96,7 @@ it("applies the real gateway budget while excluding recorded LLM costs", async (
   const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-")));
   const repo = new ProjectRepo(store);
   const project = await repo.create("Game");
-  const state = await repo.createWork(project.id, "game-asset", { count: 2, maxCostMicroUsd: 100, styleDescription: "pixel" });
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["asset"], count: 2, maxCostMicroUsd: 100, styleDescription: "pixel" });
   const ledger = new InMemoryLedger();
   await ledger.record({ at: "now", episodeId: state.id, providerId: "agent", capability: "llm", estimateMicros: 1000, cacheHit: false, requestHash: "llm" });
   const generate = vi.fn(async () => ({ files: [{ bytes: new Uint8Array([1]), mimeType: "image/png" }] }));
@@ -100,7 +113,7 @@ it("validates requests, cancellation, and missing output", async () => {
   const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-")));
   const repo = new ProjectRepo(store);
   const project = await repo.create("Game");
-  const state = await repo.createWork(project.id, "game-asset", { count: 1, maxCostMicroUsd: 100, styleDescription: "pixel" });
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["asset"], count: 1, maxCostMicroUsd: 100, styleDescription: "pixel" });
   const requests = [{ capability: "t2i" as const, quality: "standard" as const, prompt: "one" }];
   const generate = vi.fn().mockResolvedValue({ files: [], costMicros: 7 });
   const deps = { store, gateway: { generate }, requests };
@@ -114,11 +127,20 @@ it("validates requests, cancellation, and missing output", async () => {
   expect(state.items?.[0]).toMatchObject({ status: "failed", paidImageCostMicroUsd: 7 });
 });
 
+it("turns a legacy batch without production details into a localized error", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const state = await repo.createWork(project.id, "game-asset", { styleDescription: "pixel", maxCostMicroUsd: 100, count: 1 });
+  await expect(runGameAssetItems(state, { store, gateway: { generate: vi.fn() }, requests: [{ capability: "t2i", quality: "standard", prompt: "asset" }] }))
+    .rejects.toMatchObject({ text: { key: "err.gameAsset.inputRequired" } });
+});
+
 it("keeps a cancelled in-flight item unknown and preserves it on all budget errors", async () => {
   const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-")));
   const repo = new ProjectRepo(store);
   const project = await repo.create("Game");
-  const state = await repo.createWork(project.id, "game-asset", { count: 1, maxCostMicroUsd: 100, styleDescription: "pixel" });
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["asset"], count: 1, maxCostMicroUsd: 100, styleDescription: "pixel" });
   const controller = new AbortController();
   const generate = vi.fn().mockImplementationOnce(async () => { controller.abort(); throw new Error("cancelled"); })
     .mockRejectedValueOnce(new BudgetExceededError(msg("gw.budget.failed", { episode: state.id, list: "failed" })));

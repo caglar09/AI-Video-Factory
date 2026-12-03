@@ -1,4 +1,4 @@
-import { CharacterWorkInput, LocalizedError, Model3dWorkInput, PhotoWorkInput, isLocalizedError, msg, stylePackOf, type WorkKindId } from "@ys/core";
+import { CharacterWorkInput, LocalizedError, Model3dWorkInput, parseGameAssetProductionInput, PhotoWorkInput, isLocalizedError, msg, stylePackOf, type WorkKindId } from "@ys/core";
 import { ProjectRepo } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../../../lib/api";
 import { startJob, store } from "../../../../../lib/server";
@@ -18,30 +18,40 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   try {
-    const body = await readJson<{ input?: unknown; workId?: unknown; kind?: unknown; budgetUsd?: unknown }>(req);
+    const body = await readJson<{ input?: unknown; workId?: unknown; kind?: unknown; budgetUsd?: unknown; retryItems?: unknown }>(req);
     const repo = new ProjectRepo(store());
     const resumeId = typeof body.workId === "string" ? body.workId : undefined;
-    const kind: WorkKindId = body.kind === "character" ? "character" : body.kind === "model3d" ? "model3d" : "photo";
+    const kind: WorkKindId = body.kind === "character" ? "character" : body.kind === "game-asset" ? "game-asset" : body.kind === "model3d" ? "model3d" : "photo";
     let work = resumeId ? await repo.getWork(id, resumeId) : null;
     if (!resumeId) {
-      let input: Record<string, unknown>;
-      if (kind === "character") input = CharacterWorkInput.parse(body.input);
-      else if (kind === "model3d") {
-        const parsed = Model3dWorkInput.parse(body.input);
-        if (parsed.stylePackId && !stylePackOf(parsed.stylePackId)) throw new LocalizedError(msg("err.model3d.stylePack"));
-        input = parsed;
+      if (kind === "character") work = await repo.createWork(id, kind, CharacterWorkInput.parse(body.input));
+      else if (kind === "game-asset") {
+        const input = parseGameAssetProductionInput(body.input);
+        if (input.projectId !== id) throw new LocalizedError(msg("err.gameAsset.changed"));
+        work = await repo.createWork(id, kind, input);
+      } else if (kind === "model3d") {
+        const input = Model3dWorkInput.parse(body.input);
+        if (input.stylePackId && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.model3d.stylePack"));
+        work = await repo.createWork(id, kind, input);
       } else {
-        const parsed = PhotoWorkInput.parse(body.input);
-        if (parsed.budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
-        input = parsed;
+        const input = PhotoWorkInput.parse(body.input);
+        if (input.budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
+        work = await repo.createWork(id, kind, input);
       }
-      work = await repo.createWork(id, kind, input);
     }
-    if (!work || !(work.kind === "photo" || work.kind === "character" || work.kind === "model3d")) return apiError(req, msg("err.work.projectMissing", { id }), 404);
+    if (!work || !(work.kind === "photo" || work.kind === "character" || work.kind === "game-asset" || work.kind === "model3d")) return apiError(req, msg("api.notFound"), 404);
+    const retryItems = body.retryItems;
+    if (work.kind === "game-asset") {
+      const input = parseGameAssetProductionInput(work.input);
+      if (input.projectId !== id) throw new LocalizedError(msg("err.gameAsset.changed"));
+      if (resumeId && retryItems !== undefined && (!Array.isArray(retryItems) || retryItems.some((index) => !Number.isInteger(index) || index < 0 || index >= input.count))) {
+        throw new LocalizedError(msg("err.gameAsset.retryItems"));
+      }
+    }
     if (resumeId) {
       if (work.kind === "character") CharacterWorkInput.parse(work.input);
       else if (work.kind === "model3d") Model3dWorkInput.parse(work.input);
-      else {
+      else if (work.kind === "photo") {
         const budgetUsd = PhotoWorkInput.shape.budgetUsd.parse(body.budgetUsd !== undefined ? body.budgetUsd : work.input.budgetUsd);
         if (budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
         if (body.budgetUsd !== undefined) {
@@ -50,9 +60,12 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         }
       }
     }
+    if (work.kind === "game-asset" && work.waitingFor === "review" && !work.approved.review) return Response.json({ work, job: null });
     try {
-      const label = work.kind === "photo" ? "job.photo" : work.kind === "character" ? "job.character" : "job.model3d";
-      const job = startJob(work.id, label, [work.kind, "run", id, work.id]);
+      const args = [work.kind, "run", id, work.id];
+      if (work.kind === "game-asset" && Array.isArray(retryItems)) for (const index of retryItems) args.push("--retry-item", String(index));
+      const label = ({ photo: "job.photo", character: "job.character", "game-asset": "job.gameAsset", model3d: "job.model3d" } as const)[work.kind];
+      const job = startJob(work.id, label, args);
       return Response.json({ work, job }, { status: resumeId ? 200 : 201 });
     } catch (e) {
       if (!resumeId) await repo.deleteWork(id, work.id);
@@ -60,6 +73,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }
   } catch (e) {
     const missingProject = isLocalizedError(e) && (e.text.key === "err.work.projectMissing" || e.text.key === "err.work.invalidId");
-    return errorResponse(req, e, missingProject ? 404 : 400);
+    const invalidInput = e instanceof Error && e.name === "ZodError";
+    return errorResponse(req, e, missingProject ? 404 : isLocalizedError(e) || invalidInput ? 400 : 500);
   }
 }

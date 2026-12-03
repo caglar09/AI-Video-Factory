@@ -1,7 +1,6 @@
 import { designModel3d, type AgentDeps, type AgentError, type AgentResult, type Model3dOut, type Model3dPlanInput } from "@ys/agents";
 import { LocalizedError, Model3dBuildOutput, Model3dRecipe, Model3dWorkInput, msg, stylePackOf, trText } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
-import { exportModel3dGlb, isValidGlb } from "./model3d-glb.ts";
 import { addGalleryItem, listGallery, type WorkModule, type WorkState } from "./works.ts";
 
 export interface Model3dWorkDependencies {
@@ -48,6 +47,7 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
         const existingOutput = Model3dBuildOutput.safeParse(state.input.model3dOutput);
         if (existingOutput.success && (await deps.store.get(existingOutput.data.fileKey))) return;
 
+        const { exportModel3dGlb } = await import("./model3d-glb.ts");
         const glb = await exportModel3dGlb(recipe.data);
         const groups = [...new Set(recipe.data.parts.map((part) => part.group).filter((group): group is string => Boolean(group)))];
         const existingGallery = (await listGallery(deps.store, { kind: "model3d", projectId: state.projectId }))
@@ -77,6 +77,7 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
         if (!output.success) throw new LocalizedError(msg("err.model3d.outputMissing"));
         const bytes = await deps.store.get(output.data.fileKey);
         if (!bytes) throw new LocalizedError(msg("err.model3d.outputMissing"));
+        const { isValidGlb } = await import("./model3d-glb.ts");
         if (!isValidGlb(bytes)) throw new LocalizedError(msg("err.model3d.outputInvalid"));
         deps.log?.(trText(msg("log.model3d.approved")));
       },

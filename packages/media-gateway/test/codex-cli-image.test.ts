@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -66,6 +66,38 @@ describe("Codex CLI image adapter", () => {
     expect(args.at(-1)).toContain(JSON.stringify("simple apple"));
   });
 
+  it("passes reference files to the fake child and removes its workspace", async () => {
+    const savedPath = await setupImage();
+    const jpeg = Buffer.from([0xff, 0xd8, 1, 2, 3, 4, 0xff, 0xd9]);
+    const refs = [PNG, jpeg].map((bytes) => ({ role: "character" as const, bytes, mimeType: "image/png" }));
+    completes(JSON.stringify({ type: "item.completed", item: { type: "imageGeneration", savedPath } }));
+    const complete = mocked.spawn.getMockImplementation()!;
+    let paths: string[] = [];
+    mocked.spawn.mockImplementation((command, args, options) => {
+      paths = args.flatMap((arg: string, i: number) => arg === "-i" ? [args[i + 1]] : []);
+      expect(paths).toHaveLength(2);
+      expect(readFileSync(paths[0]!)).toEqual(PNG);
+      expect(readFileSync(paths[1]!)).toEqual(jpeg);
+      expect(args.at(-2)).toBe("--");
+      expect(args.at(-1)).toContain("preserve the referenced character's identity");
+      return complete(command, args, options);
+    });
+    await new CodexCliImageAdapter().generate({ ...req, capability: "i2i_multiref", refs }, ctx);
+    expect(paths.every((path) => !existsSync(path))).toBe(true);
+  });
+
+  it("rejects missing, excessive, malformed and oversized references before spawning", async () => {
+    const adapter = new CodexCliImageAdapter();
+    const ref = (bytes: Uint8Array) => ({ role: "character" as const, bytes, mimeType: "image/png" });
+    const input = { ...req, capability: "i2i_multiref" as const };
+    await expect(adapter.generate(input, ctx)).rejects.toThrow();
+    await expect(adapter.generate({ ...input, refs: Array(5).fill(ref(PNG)) }, ctx)).rejects.toThrow();
+    await expect(adapter.generate({ ...input, refs: [ref(Buffer.alloc(8))] }, ctx)).rejects.toThrow();
+    await expect(adapter.generate({ ...input, refs: [ref(Buffer.alloc(7))] }, ctx)).rejects.toThrow();
+    await expect(adapter.generate({ ...input, refs: [ref(Buffer.alloc(25 * 1024 * 1024 + 1))] }, ctx)).rejects.toThrow();
+    expect(mocked.spawn).not.toHaveBeenCalled();
+  });
+
   it("maps subscription quota JSONL errors to provider failures", async () => {
     completes(JSON.stringify({ type: "item.completed", item: { type: "error", error: { type: "usageLimitExceeded", limitId: "daily", resetsAt: "2030-01-01" } } }));
     await expect(new CodexCliImageAdapter().generate(req, ctx)).rejects.toThrow(/subscription quota exceeded.*daily/);
@@ -100,8 +132,8 @@ describe("Codex CLI image adapter", () => {
 
   it("rejects unsupported requests before starting Codex", async () => {
     const adapter = new CodexCliImageAdapter();
-    await expect(adapter.generate({ ...req, capability: "i2i" as "t2i" }, ctx)).rejects.toThrow(/non-empty t2i/);
-    await expect(adapter.generate({ ...req, prompt: " " }, ctx)).rejects.toThrow(/non-empty t2i/);
+    await expect(adapter.generate({ ...req, capability: "i2i" as "t2i" }, ctx)).rejects.toThrow(/istem|prompt/);
+    await expect(adapter.generate({ ...req, prompt: " " }, ctx)).rejects.toThrow(/istem|prompt/);
     expect(mocked.spawn).not.toHaveBeenCalled();
   });
 

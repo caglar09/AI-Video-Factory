@@ -75,7 +75,7 @@ describe("createProvidersFromEnv", () => {
     const disabled = rawEnv({}, mkdtempSync(join(tmpdir(), "ys-comfy-bos-")));
     expect(disabled.providers.some((provider) => provider.id === "cli-image:codex")).toBe(false);
     const enabled = rawEnv({ YS_IMAGE_CLI: "codex" }, mkdtempSync(join(tmpdir(), "ys-comfy-bos-"))).providers.find((provider) => provider.id === "cli-image:codex")!;
-    expect(enabled).toMatchObject({ id: "cli-image:codex", capabilities: ["t2i"], local: false, qualityPrior: 0.8, verified: false, price: { unit: "free" } });
+    expect(enabled).toMatchObject({ id: "cli-image:codex", capabilities: ["t2i", "i2i_multiref"], limits: { maxRefs: 4 }, local: false, qualityPrior: 0.8, verified: false, price: { unit: "free" } });
     expect(enabled.priceSource?.note).toMatchObject({ key: "price.note.subscriptionQuota" });
   });
 

@@ -30,7 +30,7 @@ Her türün ne istediği, hangi adımlardan geçtiği ve ne verdiği [Bölüm t�
 
 **Node.js 24+**, **pnpm 11**, **FFmpeg** ve oturum açılmış bir Claude Code kurulumu ya da `ANTHROPIC_API_KEY` gerekir. Kullanacağınız ses, görsel ve video servislerinin anahtarlarını ekleyin. Docker isteğe bağlıdır.
 
-Abonelik kotasıyla Codex CLI üzerinden görsel üretmek için Codex CLI'ı kurup oturum açın ve `YS_IMAGE_CLI=codex` ayarlayın. Bu, henüz doğrulanmamış `cli-image:codex` metinden görsele sağlayıcısını açar; API anahtarı ya da görsel başı API ücreti kullanmaz. `pnpm ys doctor`, sağlayıcıya bağlanmadan yerel `codex --version` komutunu denetler. Claude istemi yazıp kalite kapısında inceler; raster görsel üretmez.
+Abonelik kotasıyla Codex CLI üzerinden görsel üretmek için Codex CLI'ı kurup oturum açın ve `YS_IMAGE_CLI=codex` ayarlayın. Bu, henüz doğrulanmamış `cli-image:codex` metinden görsele ve çoklu referanslı görselden görsele sağlayıcısını açar (en fazla dört PNG veya JPEG referans); API anahtarı ya da görsel başı API ücreti kullanmaz. `pnpm ys doctor`, sağlayıcıya bağlanmadan yerel `codex --version` komutunu denetler. Claude istemi yazıp kalite kapısında inceler; raster görsel üretmez.
 
 Codex sınırlı ortam değişkenleriyle çalışır; ancak salt okunur sandbox erişilebilir dosyaları okuyabilir ve ağ erişimini engellemez. Üretilen görseller varlık deposuna kopyalandıktan sonra `$CODEX_HOME/generated_images` içinde kalır.
 
@@ -64,6 +64,14 @@ Varlıklar, maliyet defteri ve bölümler varsayılan olarak `.data` altında tu
 
 **Araçlar → Fotoğraf** ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı, stil kilidi ve hazır kimlik kartı seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Her fotoğraf işinde USD bütçe tavanı girilir: yalnız ücretli görsel üretimleri sayılır, LLM giderleri ayrı gösterilir. Sağlayıcı boyut eşlemeleri doğrulanmadığından çıktı şimdilik medium boyutu kullanır. Üretilen görseller ortak galeriye kaydedilir. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..." --budget 1` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
 
+## Video aracı
+
+**Araçlar → Video** girişi mevcut bölüm hattını YouTube 16:9 ya da YouTube Shorts, Instagram Reels ve TikTok 9:16 ön ayarlarıyla açar. Onaylı ortak karakter bankasından seçilen karakter stil paketini ve çizgi stilini korur. Her yeni video için bir proje ve bölüm kimliğine bağlı `video` iş kaydı oluşturulur; bölüm durumu ve render mevcut pipeline'da kalır.
+
+## Oyun varlığı aracı
+
+**Araçlar → Oyun varlığı**; zorunlu stil tarifi veya stil kilidiyle, isteğe bağlı onaylı karakter kartı kullanarak 1–30 isimli ikon, eşya, tile veya arayüz görseli üretir. İş başı USD tavanına yalnız ücretli görsel üretimi sayılır; LLM defter kayıtları `llm` olarak ayrı tutulur ve tavana girmez. `pnpm ys game-asset new <proje-kimliği> --asset-name "İksir" --style "piksel sanat" --max-cost-usd 2 --count 30 --dry-run` sağlayıcı ve maliyet tahmini gösterir, iş oluşturmaz ve sağlayıcı çağırmaz. Üretimi başlatmak için `--dry-run` seçeneğini kaldırın; işi `pnpm ys game-asset run <proje-kimliği> <iş-kimliği>` ile sürdürün. Sonucu belirsiz öğeyi ücret riski nedeniyle yeniden denemek için önce `--retry-item 0` ile açıkça seçin. Stüdyo üretilen ve şeffaflık işleminden geçen görselleri beyaz ve koyu zeminde, QC bulgusu ve öğe maliyetiyle gösterir. İnsan inceleme onayı olmadan atlas aşaması çalışmaz; onay, QC uyarılı görselleri de kabul eder ve bulguları kayıtta tutar. Onaydan sonra varsayılan 2 px padding ile döndürmesiz, deterministik MaxRects atlası ve TexturePacker/Phaser uyumlu manifest üretilir. Sayfa boyutu 4096×4096 ile sınırlıdır; kenar uzatma ayarlanabilir. Stüdyo önizleme ile manifest, sheet ve preview dosyalarını ayrı indirir. Ortak Galeri tüm varlıkları, fotoğrafları, karakterleri veya oyun varlıklarını filtreler; `/api/gallery` aynı `kind` filtresini kabul eder. `pnpm ys game-asset export <proje-kimliği> <iş-kimliği> [--output-dir atlas-klasörü]` onaylı çıktıları yerel klasöre yazar; yeni görsel üretmez.
+
 **Karakterler** ekranında ortak karakter kaydı oluşturup karakter işiyle ön/yan/arka görünüş, dört ifade ve dört pozdan oluşan kimlik kartı üretebilirsiniz. Kart, Stüdyo'da insan onayı verilene kadar taslak kalır. `pnpm ys character list`, `pnpm ys character create --name "Mina" --desc "Kısa koyu saç, mavi ceket"` ve `pnpm ys character new <proje-kimliği> --character <karakter-kimliği> --budget 2` komutları da kullanılabilir.
 
 OmniRoute i2i açıldığında abonelik/ücretsiz sağlayıcının ücretli sağlayıcılardan önce denenmesi bilinçli bir tercihtir; OmniRoute maliyeti kullanıcı USD tavanına sayılmaz.
@@ -74,7 +82,7 @@ OmniRoute i2i açıldığında abonelik/ücretsiz sağlayıcının ücretli sağ
 
 ## Bölüm türleri
 
-Stüdyo'da **Yeni bölüm** sayfasının dört sekmesi var: **Konudan bölüm**, **Kendi görüntünden Short**, **YouTube'dan** ve **Hareketli grafik filmi**. Her biri farklı girdi alır ve farklı bir şey üretir. Her sekmenin CLI karşılığı kendi açıklamasının sonunda. `episode new` bölüm kimliğini yazdıktan sonra `pnpm ys episode run <kimlik>` ile çalıştırın, `pnpm ys episode show <kimlik>` ile durumuna bakın.
+Stüdyo'da **Yeni bölüm** sayfasının beş sekmesi var: **Konudan bölüm**, **Kendi görüntünden Short**, **YouTube'dan**, **Hareketli grafik filmi** ve **Video**. Her biri farklı girdi alır ve farklı bir şey üretir. Her sekmenin CLI karşılığı kendi açıklamasının sonunda. `episode new` bölüm kimliğini yazdıktan sonra `pnpm ys episode run <kimlik>` ile çalıştırın, `pnpm ys episode show <kimlik>` ile durumuna bakın.
 
 ### Konudan bölüm
 
