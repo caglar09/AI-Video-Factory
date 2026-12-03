@@ -1,0 +1,32 @@
+{
+  "timestamp": "2026-12-03T11:25:24.321Z",
+  "distillationEnabled": true,
+  "patternsConsolidated": 2,
+  "memoryCleaned": 4,
+  "duplicatesRemoved": 2,
+  "episodes": 2,
+  "episodeEmbeddings": 2,
+  "patternEmbeddings": 2,
+  "causalEdges": 0,
+  "promoted": 0,
+  "byProvenance": {
+    "proxy:structural": 2
+  },
+  "namespaces": [
+    "cost-tracking"
+  ],
+  "dryRun": false,
+  "corrupt": false,
+  "stores": [
+    {
+      "dbPath": "/Users/caglar/Desktop/Frontend/AI-Video-Factory/.swarm/memory.db",
+      "processed": 2,
+      "patterns": 1
+    },
+    {
+      "dbPath": "/Users/caglar/Desktop/Frontend/AI-Video-Factory/.swarm/agentdb-memory.db",
+      "processed": 2,
+      "patterns": 1
+    }
+  ]
+}

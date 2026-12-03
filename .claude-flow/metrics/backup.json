@@ -1,0 +1,26 @@
+{
+  "timestamp": "2026-12-03T11:41:24.387Z",
+  "backedUp": true,
+  "backups": [
+    {
+      "backedUp": true,
+      "path": "/Users/caglar/Desktop/Frontend/AI-Video-Factory/.swarm/backups/memory-2026-12-03T11-41-24-342Z.db",
+      "sizeBytes": 491520,
+      "rotatedAway": [],
+      "method": "native-online-backup",
+      "dbPath": "/Users/caglar/Desktop/Frontend/AI-Video-Factory/.swarm/memory.db"
+    },
+    {
+      "backedUp": true,
+      "path": "/Users/caglar/Desktop/Frontend/AI-Video-Factory/.swarm/backups/store-agentdb-memory.db-2026-12-03T11-41-24-383Z.db",
+      "sizeBytes": 499712,
+      "rotatedAway": [],
+      "method": "native-online-backup",
+      "dbPath": "/Users/caglar/Desktop/Frontend/AI-Video-Factory/.swarm/agentdb-memory.db"
+    }
+  ],
+  "path": "/Users/caglar/Desktop/Frontend/AI-Video-Factory/.swarm/backups/memory-2026-12-03T11-41-24-342Z.db",
+  "sizeBytes": 991232,
+  "rotatedAway": 0,
+  "method": "native-online-backup"
+}

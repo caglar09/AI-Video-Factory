@@ -1,0 +1,11 @@
+{
+  "timestamp": "2026-12-03T14:19:19.023Z",
+  "projectRoot": "/Users/caglar/Desktop/Frontend/AI-Video-Factory",
+  "structure": {
+    "hasPackageJson": true,
+    "hasTsConfig": true,
+    "hasClaudeConfig": false,
+    "hasClaudeFlow": true
+  },
+  "scannedAt": 1796307559023
+}
