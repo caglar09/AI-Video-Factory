@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AGY_BACKEND, CODEX_BACKEND, OPENCODE_BACKEND, type AcpBackend } from "@ys/core/models";
 import { ModelsForm } from "../../src/app/models/models-form.tsx";
@@ -43,11 +43,10 @@ describe("ACP ajanları (Modeller)", () => {
     expect(screen.getByText(found.label)).toBeTruthy();
     expect(screen.getByText(`${tr("models.acp.count", { n: 1 })}`, { exact: false })).toBeTruthy();
     expect(screen.queryByRole("button", { name: tr("models.acp.add.agy") })).toBeNull();
-    const select = screen.getByText("youtube-analyst").closest("div.flex")!.querySelector("select")!;
-    const group = select.querySelector("optgroup")!;
-    expect(group.label).toBe(found.label);
-    expect(group.querySelector("option")!.value).toBe("acp:agy:gemini-4-neon");
-    await act(async () => void fireEvent.change(select, { target: { value: "acp:agy:gemini-4-neon" } }));
+    const box = within(screen.getByText("youtube-analyst").closest("div.flex") as HTMLElement).getByRole("combobox");
+    await act(async () => void fireEvent.click(box));
+    expect(within(box.parentElement!).getByText(found.label)).toBeTruthy();
+    await act(async () => void fireEvent.mouseDown(within(box.parentElement!).getByRole("option", { name: "Gemini 4 Neon" })));
     expect(calls.at(-1)).toEqual({ url: "/api/settings/models", method: "PUT", body: { "youtube-analyst": "acp:agy:gemini-4-neon" } });
   });
 
@@ -58,7 +57,7 @@ describe("ACP ajanları (Modeller)", () => {
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: en("models.acp.discover") })));
     expect(calls[0]).toEqual({ url: "/api/settings/acp/discover", method: "POST", body: { id: "agy" } });
     expect(screen.getByText(en("models.acp.images"), { exact: false })).toBeTruthy();
-    expect((screen.getByText("packager").closest("div.flex")!.querySelector("select") as HTMLSelectElement).value).toBe("acp:agy:gemini-4-neon");
+    expect(within(screen.getByText("packager").closest("div.flex") as HTMLElement).getByRole("combobox").textContent).toContain("Gemini 4 Neon");
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: en("models.acp.remove") })));
     expect(calls.at(-1)).toEqual({ url: "/api/settings/acp", method: "PUT", body: { backends: [] } });
     expect(screen.getByText(en("models.acp.none"))).toBeTruthy();

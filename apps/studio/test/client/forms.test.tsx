@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { SeriesSummary } from "@ys/pipeline/light";
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const router = { refresh: vi.fn(), push: vi.fn() };
@@ -361,7 +361,13 @@ describe("ModelsForm", () => {
     );
     return bodies;
   }
-  const selectOf = (role: string) => screen.getByText(role).closest("div.flex")!.querySelector("select")!;
+  const rowOf = (role: string) => screen.getByText(role).closest("div.flex")! as HTMLElement;
+  const boxOf = (role: string) => within(rowOf(role)).getByRole("combobox") as HTMLButtonElement;
+  const choose = async (box: HTMLElement, label: string) => {
+    await act(async () => void fireEvent.click(box));
+    const list = within(box.parentElement!);
+    await act(async () => void fireEvent.mouseDown(list.getByRole("option", { name: label })));
+  };
 
   it("gruplar ve ajanlar varsayılanlarıyla listelenir; seçim kaydedilir", async () => {
     const bodies = mockPut();
@@ -369,34 +375,89 @@ describe("ModelsForm", () => {
     expect(screen.getByText(tr("models.hint"))).toBeTruthy();
     expect(screen.getByText(tr("models.group.vector"))).toBeTruthy();
     expect(screen.queryByRole("button", { name: tr("models.reset") })).toBeNull();
-    const sel = selectOf("screenwriter");
-    expect(sel.value).toBe("");
-    expect(sel.options[0]!.textContent).toBe(tr("models.useDefault", { model: "claude-opus-5-5" }));
-    expect(sel.options).toHaveLength(MODEL_CHOICES.length + 1);
-    await act(async () => void fireEvent.change(sel, { target: { value: "claude-haiku-5-5" } }));
+    expect(boxOf("screenwriter").textContent).toContain(tr("models.useDefault", { model: "claude-opus-5-5" }));
+    await choose(boxOf("screenwriter"), "claude-haiku-5-5");
     expect(bodies).toEqual([{ screenwriter: "claude-haiku-5-5" }]);
     expect(screen.getByText(tr("models.saved"))).toBeTruthy();
-    expect(selectOf("screenwriter").className).toContain("border-accent");
-    // Varsayılanla aynı model seçmek vurgulanmaz; boş seçim kaydı siler.
-    await act(async () => void fireEvent.change(selectOf("director"), { target: { value: "claude-sonnet-5-5" } }));
-    expect(selectOf("director").className).not.toContain("border-accent");
-    await act(async () => void fireEvent.change(selectOf("screenwriter"), { target: { value: "" } }));
+    expect(boxOf("screenwriter").className).toContain("border-accent");
+    // Varsayılanla aynı model seçmek vurgulanmaz; varsayılan satırı kaydı siler.
+    await choose(boxOf("director"), "claude-sonnet-5-5");
+    expect(boxOf("director").className).not.toContain("border-accent");
+    await choose(boxOf("screenwriter"), tr("models.useDefault", { model: "claude-opus-5-5" }));
     expect(bodies.at(-1)).toEqual({ director: "claude-sonnet-5-5" });
-    // Hepsini sıfırla
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("models.reset") })));
     expect(bodies.at(-1)).toEqual({});
     expect(screen.queryByRole("button", { name: tr("models.reset") })).toBeNull();
+  });
+
+  it("arama tüm sağlayıcılarda süzer, klavye ile seçilir, dışarı tıklayınca kapanır", async () => {
+    const bodies = mockPut();
+    const acp = [{ id: "opencode", label: "OpenCode", command: "opencode", args: ["acp"], models: [{ id: "anthropic/claude-x", name: "Anthropic Claude X" }, { id: "openai/gpt-9", name: "OpenAI GPT 9" }] }];
+    renderIn(<ModelsForm initial={{}} acp={acp as never} />);
+    const box = boxOf("screenwriter");
+    await act(async () => void fireEvent.click(box));
+    const search = screen.getByRole("searchbox");
+    expect(within(box.parentElement!).getByText("OpenCode")).toBeTruthy();
+    await act(async () => void fireEvent.change(search, { target: { value: "opencode gpt" } }));
+    expect(within(box.parentElement!).getAllByRole("option")).toHaveLength(1);
+    await act(async () => void fireEvent.change(search, { target: { value: "zzz" } }));
+    expect(screen.getByText(tr("models.noMatch"))).toBeTruthy();
+    await act(async () => void fireEvent.keyDown(search, { key: "Enter" }));
+    expect(bodies).toEqual([]);
+    await act(async () => void fireEvent.change(search, { target: { value: "claude" } }));
+    await act(async () => void fireEvent.keyDown(search, { key: "ArrowDown" }));
+    await act(async () => void fireEvent.keyDown(search, { key: "ArrowDown" }));
+    await act(async () => void fireEvent.keyDown(search, { key: "ArrowUp" }));
+    await act(async () => void fireEvent.mouseEnter(within(box.parentElement!).getAllByRole("option")[1]!));
+    await act(async () => void fireEvent.keyDown(search, { key: "Enter" }));
+    expect(Object.keys(bodies[0]!)).toEqual(["screenwriter"]);
+    expect(boxOf("screenwriter").textContent).toBeTruthy();
+    // Escape ve dışarı tıklama kapatır; kapalıyken tekrar tıklamak açar/kapatır.
+    await act(async () => void fireEvent.click(box));
+    await act(async () => void fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" }));
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    await act(async () => void fireEvent.click(box));
+    await act(async () => void fireEvent.mouseDown(document.body));
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    await act(async () => void fireEvent.click(box));
+    await act(async () => void fireEvent.click(box));
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  it("listede olmayan kayıtlı model ham adıyla gösterilir", async () => {
+    mockPut();
+    renderIn(<ModelsForm initial={{ packager: "acp:gone:model-1" }} />);
+    expect(boxOf("packager").textContent).toContain("acp:gone:model-1");
+    await act(async () => void fireEvent.click(boxOf("packager")));
+    await act(async () => void fireEvent.keyDown(screen.getByRole("searchbox"), { key: "a" }));
+    expect(screen.getByRole("searchbox")).toBeTruthy();
+  });
+
+  it("toplu uygulama: tüm ajanlara ve tek bölüme model yazar, varsayılana döndürür", async () => {
+    const bodies = mockPut();
+    renderIn(<ModelsForm initial={{ packager: "claude-opus-5-5" }} />);
+    const bulk = screen.getByText(tr("models.bulk.title")).closest("section")!;
+    await choose(within(bulk).getByRole("combobox"), "claude-haiku-5-5");
+    const all = bodies.at(-1)!;
+    expect(all.screenwriter).toBe("claude-haiku-5-5");
+    expect(all.packager).toBe("claude-haiku-5-5");
+    const group = screen.getByText(tr("models.group.publish")).closest("section")!;
+    await choose(within(group).getAllByRole("combobox")[0]!, tr("models.bulk.resetGroup"));
+    expect(bodies.at(-1)!.packager).toBeUndefined();
+    expect(bodies.at(-1)!.screenwriter).toBe("claude-haiku-5-5");
+    await choose(within(bulk).getByRole("combobox"), tr("models.bulk.resetAll"));
+    expect(bodies.at(-1)).toEqual({});
   });
 
   it("kaydederken seçimler kilitli; sunucunun temizlediği ayar geri yazılır", async () => {
     let finish: (r: Response) => void = () => {};
     mockPut(() => new Promise<Response>((r) => (finish = r)));
     renderIn(<ModelsForm initial={{ "asset-gate": "claude-opus-5-5" }} />, "en");
-    await act(async () => void fireEvent.change(selectOf("asset-gate"), { target: { value: "claude-fable-5-1" } }));
+    await choose(boxOf("asset-gate"), "claude-fable-5-1");
     expect(screen.getByText(en("models.saving"))).toBeTruthy();
-    expect(selectOf("asset-gate").disabled).toBe(true);
+    expect(boxOf("asset-gate").disabled).toBe(true);
     await act(async () => finish(json({})));
-    expect(selectOf("asset-gate").value).toBe("");
+    expect(boxOf("asset-gate").className).not.toContain("border-accent");
     expect(screen.getByText(en("models.saved"))).toBeTruthy();
   });
 
@@ -404,10 +465,10 @@ describe("ModelsForm", () => {
     let reply: () => Response | Promise<Response> = () => json({ error: "x" }, 500);
     mockPut(() => reply());
     renderIn(<ModelsForm initial={{}} />);
-    await act(async () => void fireEvent.change(selectOf("director"), { target: { value: "claude-opus-5-5" } }));
+    await choose(boxOf("director"), "claude-opus-5-5");
     expect(screen.getByText(tr("models.error")).className).toContain("text-bad");
     reply = () => Promise.reject(new Error("ağ yok"));
-    await act(async () => void fireEvent.change(selectOf("director"), { target: { value: "claude-haiku-5-5" } }));
+    await choose(boxOf("director"), "claude-haiku-5-5");
     expect(screen.getByText(tr("models.error"))).toBeTruthy();
   });
 });
