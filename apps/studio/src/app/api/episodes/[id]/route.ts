@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import { msg } from "@ys/core/messages";
 import { groupCosts, mediaSpentMicros } from "@ys/media-gateway";
-import { deleteEpisode, episodeRevision, estimateEpisode, exportIdentity, lineStyleOf, listLibraryCharacters, motionModeOf, progressOf, runStatusOf, summarizeEpisode, summaryProgress, summaryStatus, type MotionMode } from "@ys/pipeline/light";
+import { deleteEpisode, episodeRevision, estimateEpisode, exportIdentity, lineStyleOf, listLibraryCharacters, motionModeOf, progressOf, ProjectRepo, runStatusOf, summarizeEpisode, summaryProgress, summaryStatus, type MotionMode } from "@ys/pipeline/light";
 import { panelPayload, responseRevision, selectedPanel } from "../../../../lib/episode-payload";
 import { apiError, errorResponse, isMissingEpisode, textResponse } from "../../../../lib/api";
 import { episodeBusy, estimateContext, forgetJob, getJob, ledgerRevision, ledgerSnapshot, quotaOf, repo, store, workDirOf } from "../../../../lib/server";
@@ -17,6 +17,17 @@ async function liveStatus(id: string, state: { heartbeatAt?: string }, status: E
   if (status.status === "stalled" && await episodeBusy(id, state, "stalled")) status.status = "running";
   else if (status.status === "running" && !await episodeBusy(id, state, "running")) status.status = job?.status === "error" ? "error" : "idle";
   return { job, status };
+}
+
+async function deleteVideoWorksForEpisode(id: string) {
+  const projects = new ProjectRepo(store());
+  for (const project of await projects.list()) {
+    const linked = (await projects.listWorks(project.id)).filter((work) => work.kind === "video" && work.input.episodeId === id);
+    for (const work of linked) await projects.deleteWork(project.id, work.id);
+    if (linked.some((work) => work.input.projectCreatedForEpisode === true) && (await projects.listWorks(project.id)).length === 0) {
+      await projects.delete(project.id);
+    }
+  }
 }
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -100,6 +111,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
   try {
     state = await repo().load(id);
   } catch (e) {
+    if (isMissingEpisode(e)) await deleteVideoWorksForEpisode(id).catch(() => undefined);
     return errorResponse(req, e, 404);
   }
   try {
@@ -107,6 +119,7 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }
     forgetJob(id);
     await rm(workDirOf(id), { recursive: true, force: true });
     await deleteEpisode(store(), id);
+    await deleteVideoWorksForEpisode(id);
     return Response.json({ ok: true });
   } catch (e) {
     return errorResponse(req, e, 500);

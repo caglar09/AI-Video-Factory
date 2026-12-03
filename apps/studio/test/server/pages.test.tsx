@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { ReactElement, ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { msg, type Text } from "@ys/core/messages";
+import { LocalizedError, msg, type Text } from "@ys/core/messages";
 import { QUALITY_GATE } from "@ys/core/rules";
 import type { CostEntry, ProviderAdapter, Quota } from "@ys/media-gateway";
 import { addGalleryItem, ProjectRepo, saveLessons, saveModelSettings, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
@@ -25,6 +25,7 @@ const fake = vi.hoisted(() => ({
   skipped: [] as Text[],
   quotas: new Map<string, Quota | Error>(),
   store: undefined as unknown as AssetStore,
+  loadError: undefined as Error | undefined,
   cookie: "tr" as string | undefined,
   job: undefined as { status: string; log: string[] } | undefined,
   update: { current: "1.2.3", available: false } as { current: string; available: boolean; latest?: { version: string; url: string; publishedAt: string } },
@@ -52,8 +53,9 @@ vi.mock("../../src/lib/server", () => ({
     summaries: async () => ({ episodes: fake.episodes.map((await import("@ys/pipeline/light")).summarizeEpisode), notices: fake.notices }),
     list: async () => fake.episodes,
     load: async (id: string) => {
+      if (fake.loadError) throw fake.loadError;
       const e = fake.episodes.find((x) => x.id === id);
-      if (!e) throw new Error(`Bölüm bulunamadı: ${id}`);
+      if (!e) throw new LocalizedError(msg("err.episode.notFound", { id }));
       return e;
     },
   }),
@@ -154,6 +156,7 @@ const img = (key: string) => ({ key, mimeType: "image/png" });
 
 beforeEach(() => {
   fake.episodes = [];
+  fake.loadError = undefined;
   fake.notices = [];
   fake.entries = [];
   fake.providers = [];
@@ -583,6 +586,26 @@ describe("Araçlar", () => {
     const page = await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: work.id }) }));
     expect(page).toContain("data-game-asset-form");
     await expect(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: "missing" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await repo.delete(project.id);
+  });
+
+  it("video work links a live episode and explains when that episode was deleted", async () => {
+    const repo = new ProjectRepo(fake.store);
+    const project = await repo.create("Video work page");
+    const episodeId = "e-video-work-page";
+    const work = await repo.createWork(project.id, "video", { episodeId, preset: "youtube", characterIds: [] });
+    fake.episodes = [ep(episodeId)];
+    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: work.id }) }))).toContain(`href="/episodes/${episodeId}"`);
+    fake.episodes = [];
+    expect(text(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: work.id }) })))).toContain(translator("tr")("video.episodeDeleted"));
+    await fake.store.put(`projects/${project.id}/works/bad/state.json`, new TextEncoder().encode(JSON.stringify({ ...work, id: "bad", input: {} })), "application/json");
+    expect(text(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: "bad" }) })))).toContain(translator("tr")("video.episodeDeleted"));
+    fake.episodes = [ep(episodeId)];
+    fake.loadError = new Error("episode storage failed");
+    await expect(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: work.id }) })).rejects.toThrow("episode storage failed");
+    fake.loadError = undefined;
+    const photo = await repo.createWork(project.id, "photo", { prompt: "photo" });
+    await expect(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: photo.id }) })).rejects.toThrow("NEXT_NOT_FOUND");
     await repo.delete(project.id);
   });
 

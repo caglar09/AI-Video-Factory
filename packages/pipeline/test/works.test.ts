@@ -43,6 +43,9 @@ describe("ProjectRepo", () => {
     expect(await repo.list()).toEqual([project, { id: "older", name: "older", createdAt: "2000-01-01T00:00:00.000Z" }]);
     expect(await repo.listWorks(project.id)).toHaveLength(2);
     expect(await repo.get("missing")).toBeNull();
+    const video = await repo.createWork(project.id, "video", { episodeId: "2026-test-a1b2c3", preset: "youtube", characterIds: ["a".repeat(32)] });
+    expect(video.input).toMatchObject({ episodeId: "2026-test-a1b2c3", preset: "youtube", characterIds: ["a".repeat(32)] });
+    await expect(repo.createWork(project.id, "video", { episodeId: "../bad", preset: "youtube", characterIds: [] })).rejects.toThrow("Video işi episode");
     expect(projectPrefixes(project.id)).toEqual([`projects/${project.id}/`]);
   });
 

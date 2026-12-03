@@ -852,21 +852,61 @@ describe("/api/episodes", () => {
   it("video ön ayarı mevcut episode hattını kullanır ve work kaydını episode'a bağlar", async () => {
     const id = "a".repeat(32);
     await bankCharacter(id, "Ada");
-    const response = await episodes.POST(post({ topic: "Video karakteri", videoPreset: "instagram-reels", motionMode: "vector", presenter: id, stylePack: "auto" }));
+    const response = await episodes.POST(post({ topic: "Video karakteri", videoPreset: "tiktok", motionMode: "vector", presenter: id, stylePack: "auto", captions: false }));
     expect(response.status).toBe(200);
     const { id: episodeId, workId, projectId } = await response.json() as { id: string; workId: string; projectId: string };
     const state = await load(episodeId);
-    expect(state.input).toMatchObject({ width: 1080, height: 1920, captions: true, short: false, presenter: id, stylePack: "flat-explainer", lineStyle: "ink" });
+    expect(state.input).toMatchObject({ width: 1080, height: 1920, captions: false, short: false, presenter: id, stylePack: "flat-explainer", lineStyle: "ink" });
     expect(lastChild().args.slice(2)).toEqual(["episode", "run", episodeId, "--until", "script"]);
     const work = await new ProjectRepo(server.store()).getWork(projectId, workId);
-    expect(work).toMatchObject({ kind: "video", input: { episodeId, preset: "instagram-reels", characterIds: [id], stylePack: "flat-explainer", lineStyle: "ink" } });
+    expect(work).toMatchObject({ kind: "video", input: { episodeId, preset: "tiktok", characterIds: [id], stylePack: "flat-explainer", lineStyle: "ink", projectCreatedForEpisode: true } });
+    const explicit = await episodes.POST(post({ topic: "Explicit TikTok", videoPreset: "tiktok", vertical: false, captions: false, short: true }));
+    const explicitEpisode = await load(((await explicit.json()) as { id: string }).id);
+    expect(explicitEpisode.input).toMatchObject({ width: 1920, height: 1080, captions: false, short: true });
     const plainResponse = await episodes.POST(post({ topic: "Yatay video", videoPreset: "youtube" }));
     const plain = await plainResponse.json() as { id: string; workId: string; projectId: string };
-    expect((await load(plain.id)).input).toMatchObject({ width: 1920, height: 1080, captions: true, short: false });
+    expect((await load(plain.id)).input).toMatchObject({ width: 1920, height: 1080, captions: true, short: true });
     expect(await new ProjectRepo(server.store()).getWork(plain.projectId, plain.workId)).toMatchObject({ kind: "video", input: { episodeId: plain.id, preset: "youtube", characterIds: [] } });
   });
 
-  it("old-format episode state still loads without video-only fields", async () => {
+  it("video oluşturma hatası hiçbir yarım project, work ya da episode bırakmaz", async () => {
+    const projectRepo = new ProjectRepo(server.store());
+    const expectNoWrites = async (projects: unknown[], episodesBefore: EpisodeState[]) => {
+      expect(await projectRepo.list()).toEqual(projects);
+      expect(await server.repo().list()).toEqual(episodesBefore);
+    };
+    let projectsBefore = await projectRepo.list();
+    let episodesBefore = await server.repo().list();
+    const createProject = vi.spyOn(ProjectRepo.prototype, "create").mockRejectedValueOnce(new Error("project failed"));
+    expect((await episodes.POST(post({ topic: "Project fail", videoPreset: "youtube" }))).status).toBe(500);
+    await expectNoWrites(projectsBefore, episodesBefore);
+    createProject.mockRestore();
+
+    projectsBefore = await projectRepo.list();
+    episodesBefore = await server.repo().list();
+    const createWork = vi.spyOn(ProjectRepo.prototype, "createWork").mockRejectedValueOnce(new Error("work failed"));
+    expect((await episodes.POST(post({ topic: "Work fail", videoPreset: "youtube" }))).status).toBe(500);
+    await expectNoWrites(projectsBefore, episodesBefore);
+    createWork.mockRestore();
+
+    projectsBefore = await projectRepo.list();
+    episodesBefore = await server.repo().list();
+    const saveEpisodeState = server.repo().save.bind(server.repo());
+    vi.spyOn(server.repo(), "save").mockImplementationOnce(async (state) => {
+      await saveEpisodeState(state);
+      throw new Error("episode write failed after storing");
+    });
+    expect((await episodes.POST(post({ topic: "Save fail", videoPreset: "youtube" }))).status).toBe(500);
+    await expectNoWrites(projectsBefore, episodesBefore);
+
+    projectsBefore = await projectRepo.list();
+    episodesBefore = await server.repo().list();
+    spawn.mockImplementationOnce(() => { throw new Error("spawn failed"); });
+    expect((await episodes.POST(post({ topic: "Start fail", videoPreset: "youtube" }))).status).toBe(500);
+    await expectNoWrites(projectsBefore, episodesBefore);
+  });
+
+  it("old-format episode opens, and the ordinary new-episode pipeline adds no video fields", async () => {
     const oldState = {
       id: "legacy-episode",
       createdAt: "2025-01-01T00:00:00.000Z",
@@ -876,6 +916,17 @@ describe("/api/episodes", () => {
     } as EpisodeState;
     await server.repo().save(oldState);
     expect(await load(oldState.id)).toEqual(oldState);
+    const opened = await episode.GET(new Request("http://localhost/api/episodes/legacy-episode"), params({ id: oldState.id }));
+    expect(opened.status).toBe(200);
+    const openedState = (await opened.json()).state as EpisodeState;
+    expect(openedState.input).toEqual(oldState.input);
+    expect(Object.hasOwn(openedState.input, "videoPreset")).toBe(false);
+
+    const created = await episodes.POST(post({ topic: "Legacy path" }));
+    const response = await created.json() as { id: string; workId?: string; projectId?: string };
+    expect(response).toEqual({ id: expect.any(String) });
+    expect((await load(response.id)).input).not.toHaveProperty("videoPreset");
+    expect(lastChild().args.slice(2)).toEqual(["episode", "run", response.id, "--until", "script"]);
   });
 });
 
@@ -1180,6 +1231,17 @@ describe("DELETE /api/episodes/[id]", () => {
     expect(body.error).toBe("Bölüm bulunamadı: yok");
   });
 
+  it("bölüm okunamazsa 404 döner ve bağlı work temizliği hatasını yutar", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Missing video episode");
+    await projects.createWork(project.id, "video", { episodeId: "missing-video-episode", preset: "youtube", characterIds: [] });
+    vi.spyOn(ProjectRepo.prototype, "list").mockRejectedValueOnce(new Error("project list failed"));
+    expect((await del("missing-video-episode")).res.status).toBe(404);
+
+    vi.spyOn(server.repo(), "load").mockRejectedValueOnce(new Error("episode read failed"));
+    expect((await del("unreadable-episode")).res.status).toBe(404);
+  });
+
   it("bitmiş ya da yarım bölüm silinir: render klasörü, durum, kareler, efekt ve müzik; kütüphane ve öteki bölüm kalır", async () => {
     await saveEpisode("e-sil", { done: { style: "t" }, render: { path: "v.mp4" } as EpisodeState["render"] });
     await saveEpisode("e-sil-2");
@@ -1203,6 +1265,28 @@ describe("DELETE /api/episodes/[id]", () => {
     // Render klasörü hiç oluşmamış (senaryoda kalmış) bölüm de silinir.
     expect((await del("e-sil-2")).res.status).toBe(200);
     expect(await ids()).not.toContain("e-sil-2");
+  });
+
+  it("silinen episode'a bağlı video work'ü kaldırır; yalnız boş, otomatik projeyi siler", async () => {
+    const projects = new ProjectRepo(server.store());
+    const episodeId = "e-video-work-delete";
+    await saveEpisode(episodeId);
+    const automatic = await projects.create("Auto video project");
+    const automaticWork = await projects.createWork(automatic.id, "video", { episodeId, preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
+    const shared = await projects.create("Shared project");
+    const sharedWork = await projects.createWork(shared.id, "video", { episodeId, preset: "tiktok", characterIds: [], projectCreatedForEpisode: true });
+    const otherWork = await projects.createWork(shared.id, "photo", { prompt: "keep me" });
+    const manualProject = await projects.create("Manually grouped video");
+    const manualWork = await projects.createWork(manualProject.id, "video", { episodeId, preset: "youtube", characterIds: [] });
+    const { res } = await del(episodeId);
+    expect(res.status).toBe(200);
+    expect(await projects.getWork(automatic.id, automaticWork.id)).toBeNull();
+    expect(await projects.get(automatic.id)).toBeNull();
+    expect(await projects.getWork(shared.id, sharedWork.id)).toBeNull();
+    expect(await projects.getWork(shared.id, otherWork.id)).not.toBeNull();
+    expect(await projects.get(shared.id)).not.toBeNull();
+    expect(await projects.getWork(manualProject.id, manualWork.id)).toBeNull();
+    expect(await projects.get(manualProject.id)).not.toBeNull();
   });
 
   it("iş sürerken silinmez (Stüdyo işi ya da CLI kilidi)", async () => {

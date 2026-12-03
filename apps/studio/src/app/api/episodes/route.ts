@@ -1,5 +1,6 @@
-import { BudgetTier, LineStyle, STYLE_AUTO, STYLE_CUSTOM, stylePackOf, VIDEO_PRESETS, videoPresetOf } from "@ys/core";
-import { cleanSeries, loadCustomStyle, MOTION, newEpisodeState, ProjectRepo, UPLOAD_KEY, withBankChoice, youtubeInput, type EpisodeInput, type MotionMode } from "@ys/pipeline/light";
+import { BudgetTier, LineStyle, STYLE_AUTO, STYLE_CUSTOM, stylePackOf } from "@ys/core";
+import { VIDEO_PRESETS, videoPresetOf } from "@ys/core/video-presets";
+import { cleanSeries, deleteEpisode, loadCustomStyle, MOTION, newEpisodeState, ProjectRepo, UPLOAD_KEY, withBankChoice, youtubeInput, type EpisodeInput, type MotionMode } from "@ys/pipeline/light";
 import { msg } from "@ys/core/messages";
 import { apiError, errorResponse, readJson } from "../../../lib/api";
 import { repo, startJob, store } from "../../../lib/server";
@@ -205,6 +206,10 @@ export async function POST(req: Request) {
   if (body.motion !== undefined) return createMotion(req, body);
   const preset = body.videoPreset === undefined ? undefined : videoPresetOf(body.videoPreset);
   if (body.videoPreset !== undefined && !preset) return apiError(req, msg("api.video.preset"));
+  const presetSettings = preset ? VIDEO_PRESETS[preset] : undefined;
+  const vertical = body.vertical !== undefined ? Boolean(body.vertical) : presetSettings?.vertical ?? false;
+  const captions = body.captions !== undefined ? body.captions !== false : presetSettings?.captions ?? true;
+  const short = body.short !== undefined ? body.short !== false : presetSettings?.short ?? true;
   if (typeof body.topic !== "string" || !body.topic.trim()) return apiError(req, msg("api.topic"));
   const minutes = Number(body.minutes ?? 3);
   const budget = Number(body.budgetUsd ?? 20);
@@ -238,19 +243,19 @@ export async function POST(req: Request) {
     // Set eşyası (vektör modunda mekân başına döneme uygun mobilya); gönderilmezse açık.
     setDressing: body.setDressing !== false,
     // Gönderilmezse eski davranış: gömülü.
-    captions: preset ? VIDEO_PRESETS[preset].captions : body.captions !== false,
+    captions,
     // Efekt sesleri yalnız vektör modunda; gönderilmezse açık.
     sfx: body.sfx !== false,
     // Arka plan müziği her modda; gönderilmezse açık.
     music: body.music !== false,
     // Yatay bölümden dikey Short; gönderilmezse açık.
-    short: preset ? VIDEO_PRESETS[preset].short : body.short !== false,
+    short,
     // Boş: stil paketinin çizgi stili.
     lineStyle: body.lineStyle ? LineStyle.optional().catch(undefined).parse(body.lineStyle) : undefined,
     series: typeof body.series === "string" ? cleanSeries(body.series) : undefined,
     stylePack: body.customStyleId ? STYLE_CUSTOM : (body.stylePack === STYLE_CUSTOM || stylePackOf(body.stylePack) ? body.stylePack : STYLE_AUTO),
-    width: (preset ? VIDEO_PRESETS[preset].vertical : body.vertical) ? 1080 : 1920,
-    height: (preset ? VIDEO_PRESETS[preset].vertical : body.vertical) ? 1920 : 1080,
+    width: vertical ? 1080 : 1920,
+    height: vertical ? 1920 : 1080,
     fps: 30,
     presenter: typeof body.presenter === "string" && body.presenter ? body.presenter : undefined,
     bankCast: Array.isArray(body.bankCast) ? body.bankCast.filter((id): id is string => typeof id === "string" && Boolean(id)).slice(0, 5) : undefined,
@@ -262,20 +267,34 @@ export async function POST(req: Request) {
     return errorResponse(req, e);
   }
   const state = newEpisodeState(input);
-  await repo().save(state);
-  let linkedWork: { projectId: string; workId: string } | undefined;
-  if (preset) {
-    const projects = new ProjectRepo(store());
+  if (!preset) {
+    await repo().save(state);
+    startJob(state.id, "job.script", ["episode", "run", state.id, "--until", "script"]);
+    return Response.json({ id: state.id });
+  }
+
+  const projects = new ProjectRepo(store());
+  let projectId: string | undefined;
+  try {
     const project = await projects.create(`${input.topic.slice(0, 72)} ${state.id.slice(-6)}`);
+    projectId = project.id;
     const work = await projects.createWork(project.id, "video", {
       episodeId: state.id,
       preset,
       characterIds: [...(input.presenter ? [input.presenter] : []), ...(input.bankCast ?? [])],
       stylePack: input.stylePack,
       lineStyle: input.lineStyle,
+      projectCreatedForEpisode: true,
     });
-    linkedWork = { projectId: project.id, workId: work.id };
+    await repo().save(state);
+    startJob(state.id, "job.script", ["episode", "run", state.id, "--until", "script"]);
+    return Response.json({ id: state.id, workId: work.id, projectId: project.id });
+  } catch (e) {
+    // Video oluşturma senkron olarak bitene kadar proje kullanıcıya görünmediğinden, hata önce tüm ara kayıtları siler.
+    await Promise.allSettled([
+      deleteEpisode(store(), state.id),
+      ...(projectId ? [projects.delete(projectId)] : []),
+    ]);
+    return errorResponse(req, e, 500);
   }
-  startJob(state.id, "job.script", ["episode", "run", state.id, "--until", "script"]);
-  return Response.json({ id: state.id, ...(linkedWork ? { workId: linkedWork.workId, projectId: linkedWork.projectId } : {}) });
 }
