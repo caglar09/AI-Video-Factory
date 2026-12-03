@@ -253,12 +253,16 @@ export class AcpSession {
   }
 
   /** Modeli (ve varsa düşünme seviyesini) seçer; ajan modeli sunmuyorsa hata. */
-  async configure(model: string, effort?: string): Promise<void> {
+  async configure(model: string, effort?: string, custom = false): Promise<void> {
     const option = this.option("model");
     if (option?.options?.some((o) => o.value === model)) {
       if (option.currentValue !== model) await this.setOption(option.id, model);
     } else if (this.available.some((m) => m.id === model)) {
       await this.rpc.call("session/set_model", { sessionId: this.sessionId, modelId: model });
+    } else if (custom) {
+      // Elle eklenen model: ajanın listesinde yok, ama kabul edebilir; reddederse ajanın hatası olduğu gibi gider.
+      if (option) await this.setOption(option.id, model);
+      else await this.rpc.call("session/set_model", { sessionId: this.sessionId, modelId: model });
     } else {
       throw new AcpRpcError("session/new", -32602, `model not offered: ${model}`);
     }

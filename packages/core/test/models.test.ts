@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acpAllowed, acpChoice, acpCommandLine, AGY_BACKEND, cleanAcpSettings, cleanModelSettings, modelFor, parseAcpChoice } from "../src/models.ts";
+import { acpAllowed, acpChoice, acpCommandLine, AGY_BACKEND, CODEX_BACKEND, cleanAcpSettings, cleanModelSettings, modelFor, parseAcpChoice } from "../src/models.ts";
 
 describe("ajan model seçimi", () => {
   it("bilinmeyen ajan ve model atılır", () => {
@@ -36,12 +36,14 @@ describe("ajan model seçimi", () => {
     const ok = { id: "agy", label: "A", command: "C:\\tools\\agy.exe", args: ["acp", "--sandbox"] };
     const allowed = [acpCommandLine(ok), "a|b"];
     const out = cleanAcpSettings({ backends: [ok, { ...ok, label: "dup" }, { ...ok, id: "evil", args: ["acp & calc"] }, { ...ok, id: "x2", command: "a|b" }, null] }, allowed);
-    expect(out.backends).toEqual([{ ...ok, models: [], efforts: [], images: false }]);
+    expect(out.backends).toEqual([{ ...ok, models: [], custom: [], efforts: [], images: false }]);
     expect(cleanAcpSettings({ backends: Array.from({ length: 12 }, (_, i) => ({ ...ok, id: `b${i}` })) }, allowed).backends).toHaveLength(10);
   });
 
   it("çalıştırma izni: hazır tanım birebir, yoksa sunucunun izin listesi; izin atlatan bayrak asla", () => {
     expect(acpAllowed(AGY_BACKEND)).toBe(true);
+    expect(acpAllowed(CODEX_BACKEND)).toBe(true);
+    expect(acpAllowed({ command: "npx", args: ["-y", "@zed-industries/codex-acp@9.9.9"] })).toBe(false);
     expect(acpAllowed({ command: "agy", args: ["acp", "--sandbox"] })).toBe(false);
     expect(acpAllowed({ command: "agy", args: ["chat"] })).toBe(false);
     expect(acpAllowed({ command: "evil.exe", args: [] })).toBe(false);

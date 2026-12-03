@@ -76,6 +76,11 @@ export const AcpBackend = z.object({
   models: z.array(AcpModel).max(300).default([]),
   /** Ajanın düşünme seviyeleri (thought_level), sırayla. */
   efforts: z.array(z.string().max(40)).max(12).default([]),
+  /**
+   * Elle eklenen model kimlikleri (ajanın keşfettiği listede olmayanlar; ör. Codex uygulamasında görünen ama köprünün
+   * listesine girmeyen yeni modeller). "Modelleri bul" bunları silmez; ajan modeli kabul etmezse çağrı hata verir.
+   */
+  custom: z.array(AcpModel).max(50).default([]),
   /** İstem görsel kabul ediyor mu (initialize → promptCapabilities.image). */
   images: z.boolean().default(false),
 });
@@ -86,10 +91,25 @@ export interface AcpSettings {
 }
 
 /** Antigravity CLI'ının hazır tanımı (Modeller sayfasında tek tıkla eklenir; modeller keşifle gelir). */
-export const AGY_BACKEND: AcpBackend = { id: "agy", label: "Antigravity (agy)", command: "agy", args: ["acp"], models: [], efforts: [], images: false };
+export const AGY_BACKEND: AcpBackend = { id: "agy", label: "Antigravity (agy)", command: "agy", args: ["acp"], models: [], custom: [], efforts: [], images: false };
+
+/**
+ * Codex CLI'ının ACP köprüsü (Zed'in `@zed-industries/codex-acp` paketi; Codex girişi/aboneliğiyle çalışır). Sürüm sabit:
+ * `npx` her çağrıda en yeni paketi çalıştırmasın. Modeller keşifle gelir.
+ */
+export const CODEX_BACKEND: AcpBackend = {
+  id: "codex",
+  label: "Codex (codex-acp)",
+  command: "npx",
+  args: ["-y", "@zed-industries/codex-acp@0.16.0"],
+  models: [],
+  custom: [],
+  efforts: [],
+  images: false,
+};
 
 /** Hazır, doğrulanmış ajan tanımları: komut ve argümanlarıyla birebir bunlar API'den kabul edilir. */
-export const ACP_PRESETS: readonly AcpBackend[] = [AGY_BACKEND];
+export const ACP_PRESETS: readonly AcpBackend[] = [AGY_BACKEND, CODEX_BACKEND];
 
 /**
  * Ajanın izin sormasını kapatan bayraklar (--dangerously-skip-permissions, --yolo, --auto-approve…): ajana giden metnin

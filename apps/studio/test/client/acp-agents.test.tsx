@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AGY_BACKEND, type AcpBackend } from "@ys/core/models";
+import { AGY_BACKEND, CODEX_BACKEND, type AcpBackend } from "@ys/core/models";
 import { ModelsForm } from "../../src/app/models/models-form.tsx";
 import { en, json, renderIn, tr } from "./fixtures.tsx";
 
@@ -35,14 +35,14 @@ describe("ACP ajanları (Modeller)", () => {
     });
     renderIn(<ModelsForm initial={{}} />);
     expect(screen.getByText(tr("models.acp.none"))).toBeTruthy();
-    await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("models.acp.addAgy") })));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("models.acp.add.agy") })));
     expect(calls.slice(0, 2)).toEqual([
       { url: "/api/settings/acp", method: "PUT", body: { backends: [AGY_BACKEND] } },
       { url: "/api/settings/acp/discover", method: "POST", body: { id: "agy" } },
     ]);
     expect(screen.getByText(found.label)).toBeTruthy();
     expect(screen.getByText(`${tr("models.acp.count", { n: 1 })}`, { exact: false })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: tr("models.acp.addAgy") })).toBeNull();
+    expect(screen.queryByRole("button", { name: tr("models.acp.add.agy") })).toBeNull();
     const select = screen.getByText("youtube-analyst").closest("div.flex")!.querySelector("select")!;
     const group = select.querySelector("optgroup")!;
     expect(group.label).toBe(found.label);
@@ -82,7 +82,7 @@ describe("ACP ajanları (Modeller)", () => {
     await act(async () => void fireEvent.click(add));
     expect(screen.getByText(tr("models.acp.failed", { error: tr("models.acp.invalid") }))).toBeTruthy();
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.body).toEqual({ backends: [{ id: "claude", label: "claude", command: "claude-code-acp.cmd", args: ["--x", "--y"], models: [], efforts: [], images: false }] });
+    expect(calls[0]!.body).toEqual({ backends: [{ id: "claude", label: "claude", command: "claude-code-acp.cmd", args: ["--x", "--y"], models: [], custom: [], efforts: [], images: false }] });
     // Kabul edildi ama keşif başarısız: sunucunun iletisi
     accept = true;
     fireEvent.change(field("label"), { target: { value: "Claude" } });
@@ -96,5 +96,33 @@ describe("ACP ajanları (Modeller)", () => {
     renderIn(<ModelsForm initial={{}} acp={[found]} />);
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("models.acp.remove") })));
     expect(screen.getByText(tr("models.acp.failed", { error: "502" }))).toBeTruthy();
+  });
+});
+
+describe("ACP hazır tanımları", () => {
+  it("Codex tek tıkla eklenir; eklenen tanımın düğmesi kalkar", async () => {
+    const codex: AcpBackend = { ...CODEX_BACKEND, models: [{ id: "gpt-5-codex", name: "GPT-5 Codex" }] };
+    const calls = mockApi((c) => (c.url === "/api/settings/acp" ? json({ acp: c.body, models: {} }) : json({ acp: { backends: [codex] }, models: {} })));
+    renderIn(<ModelsForm initial={{}} />);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("models.acp.add.codex") })));
+    expect(calls.slice(0, 2)).toEqual([
+      { url: "/api/settings/acp", method: "PUT", body: { backends: [CODEX_BACKEND] } },
+      { url: "/api/settings/acp/discover", method: "POST", body: { id: "codex" } },
+    ]);
+    expect(screen.queryByRole("button", { name: tr("models.acp.add.codex") })).toBeNull();
+    expect(screen.getByRole("button", { name: tr("models.acp.add.agy") })).toBeTruthy();
+  });
+});
+
+describe("Elle model ekleme", () => {
+  it("listede olmayan model kimliği ajana eklenir ve seçilebilir", async () => {
+    const calls = mockApi((c) => json({ acp: c.body, models: {} }));
+    renderIn(<ModelsForm initial={{}} acp={[found]} />);
+    const add = screen.getByRole("button", { name: tr("models.acp.addModel") }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    fireEvent.change(screen.getByPlaceholderText(tr("models.acp.modelId")), { target: { value: "gpt-6.2-sol-astra" } });
+    await act(async () => void fireEvent.click(add));
+    const m = { id: "gpt-6.2-sol-astra", name: "gpt-6.2-sol-astra" };
+    expect(calls[0]!.body).toEqual({ backends: [{ ...found, custom: [m], models: [...found.models, m] }] });
   });
 });
