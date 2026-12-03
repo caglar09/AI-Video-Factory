@@ -32,10 +32,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (resumeId) {
       if (work.kind === "character") CharacterWorkInput.parse(work.input);
       else {
-        const input = PhotoWorkInput.parse({ ...work.input, ...(body.budgetUsd !== undefined ? { budgetUsd: body.budgetUsd } : {}) });
-        if (input.budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
+        const budgetUsd = PhotoWorkInput.shape.budgetUsd.parse(body.budgetUsd !== undefined ? body.budgetUsd : work.input.budgetUsd);
+        if (budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
         if (body.budgetUsd !== undefined) {
-          work.input = input;
+          work.input = { ...work.input, budgetUsd };
           await repo.saveWork(work);
         }
       }

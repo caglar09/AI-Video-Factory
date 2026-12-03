@@ -176,11 +176,16 @@ describe("photo work API", () => {
   it("adds a user-entered budget before resuming a legacy photo work", async () => {
     const repo = new ProjectRepo(server.store());
     const project = await repo.create("Legacy photo resume");
-    const legacy = await repo.createWork(project.id, "photo", { mode: "single", prompt: "A chair", resolvedPrompts: ["A chair"] });
+    const originalInput = {
+      mode: "single", prompt: "A chair", resolvedPrompts: ["A chair"],
+      photoOutputs: [{ index: 0, prompt: "A chair", fileKey: "assets/partial.png", mimeType: "image/png", providerId: "fake:image", costMicros: 12, cacheHit: false, attempts: 3, draws: 3, scores: { recognizable: 4 }, passed: false }],
+    };
+    const legacy = await repo.createWork(project.id, "photo", originalInput);
 
     const response = await works.POST(post({ workId: legacy.id, budgetUsd: 0.75 }), params({ id: project.id }));
     expect(response.status).toBe(200);
-    expect((await response.json()).work.input).toMatchObject({ prompt: "A chair", budgetUsd: 0.75 });
+    const resumed = await response.json();
+    expect(resumed.work.input).toEqual({ ...originalInput, budgetUsd: 0.75 });
     expect(spawn).toHaveBeenCalledWith(expect.any(String), expect.arrayContaining(["photo", "run", project.id, legacy.id]), expect.any(Object));
   });
 
