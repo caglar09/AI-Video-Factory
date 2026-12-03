@@ -1,0 +1,290 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CharacterStudio } from "../../src/app/characters/character-studio.tsx";
+import { json, renderIn } from "./fixtures.tsx";
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const cardCharacter = (status: "draft" | "ready" = "draft", includeItems = true) => {
+  const ids = Array.from({ length: 11 }, (_, i) => `item-${i}`);
+  const card = { id: "mina-card", status, views: { front: ids[0], side: ids[1], back: ids[2] }, expressions: ids.slice(3, 7).map((itemId, i) => ({ id: `e${i}`, label: `e${i}`, itemId })), poses: ids.slice(7).map((itemId, i) => ({ id: `p${i}`, label: `p${i}`, itemId })) };
+  return { id: "mina", name: "Mina", description: "Short dark hair", distinctive: [], identityCard: card, identityItems: includeItems ? ids.map((id, i) => ({ id, key: `gallery/blobs/${String(i).padStart(64, "0")}.png`, ...(i ? { title: id } : {}) })) : [] };
+};
+
+describe("shared character studio", () => {
+  it("creates a shared character without starting image generation", async () => {
+    let characters: unknown[] = [];
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [] });
+      if (url === "/api/characters/studio" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        expect(body.distinctive).toEqual(["silver earrings", "blue jacket"]);
+        characters = [{ id: "mina", name: body.name, description: body.description, distinctive: body.distinctive, identityCard: null, identityItems: [] }];
+        return json({ character: characters[0] }, 201);
+      }
+      return json({ characters });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<CharacterStudio />);
+    await screen.findByLabelText("Ad");
+    (screen.getByLabelText("Ad") as HTMLInputElement).value = "Mina";
+    (screen.getByLabelText("Görünüş ve kimlik") as HTMLTextAreaElement).value = "Short dark hair";
+    (screen.getByLabelText("Ayırt edici özellikler") as HTMLInputElement).value = "silver earrings, blue jacket";
+    await act(async () => fireEvent.submit(screen.getByRole("button", { name: "Karakteri kaydet" }).closest("form")!));
+    expect(await screen.findByText("Mina")).toBeTruthy();
+    expect(api.mock.calls.some(([url]) => url === "/api/projects/undefined/works")).toBe(false);
+  });
+
+  it("starts identity-card work and exposes human approval for a complete draft", async () => {
+    const character = cardCharacter();
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (url === "/api/characters/studio") return json({ characters: [character] });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work: { id: "w1" } }, 201);
+      if (url === "/api/projects/p1/works/w1") return json({ work: { done: { review: "done" } }, job: { status: "done" } });
+      if (url === "/api/characters/studio/mina/identity-card" && init?.method === "POST") return json({ card: { ...character.identityCard!, status: "ready" } });
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<CharacterStudio />);
+    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
+    await waitFor(() => expect((screen.getByLabelText("Üretim projesi") as HTMLSelectElement).value).toBe("p1"));
+    expect((screen.getByRole("button", { name: "Kimlik kartı üret" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    await waitFor(() => expect(api.mock.calls.some(([url]) => url.endsWith("/works/w1"))).toBe(true), { timeout: 4000 });
+    expect(await screen.findByRole("button", { name: "Kartı onayla" }, { timeout: 4000 })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
+    await waitFor(() => expect(api.mock.calls.some(([url, init]) => url === "/api/characters/studio/mina/identity-card" && init?.method === "POST")).toBe(true));
+  });
+
+  it("creates a project when needed and reports a failed generation start", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects" && init?.method === "POST") return json({ project: { id: "p1", name: "Identity" } }, 201);
+      if (url === "/api/projects") return json({ projects: [] });
+      if (url === "/api/characters/studio") return json({ characters: [cardCharacter()] });
+      if (url === "/api/projects/p1/works") return json({ error: "budget rejected" }, 400);
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<CharacterStudio />);
+    await screen.findByLabelText("Yeni proje adı");
+    fireEvent.change(screen.getByLabelText("Yeni proje adı"), { target: { value: "Identity" } });
+    fireEvent.submit(screen.getByLabelText("Yeni proje adı").closest("form")!);
+    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("budget rejected");
+  });
+
+  it("keeps polling a running identity job and reports its failure", async () => {
+    let polls = 0;
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (url === "/api/characters/studio") return json({ characters: [cardCharacter()] });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work: { id: "w1" } }, 201);
+      if (url === "/api/projects/p1/works/w1") return json({ work: {}, job: { status: ++polls === 1 ? "running" : "error" } });
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<CharacterStudio />);
+    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
+    await waitFor(() => expect((screen.getByLabelText("Üretim projesi") as HTMLSelectElement).value).toBe("p1"));
+    expect((screen.getByRole("button", { name: "Kimlik kartı üret" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    expect(await screen.findByRole("button", { name: "Kimlik kartı üretiliyor…" })).toBeTruthy();
+    expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+  });
+
+  it("reports initial load and approval errors and tolerates missing card thumbnails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
+    renderIn(<CharacterStudio />);
+    expect((await screen.findByRole("alert")).textContent).toContain("Karakter bilgileri yüklenemedi.");
+    cleanup();
+
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (url === "/api/characters/studio") return json({ characters: [cardCharacter("draft", false)] });
+      if (url === "/api/characters/studio/mina/identity-card" && init?.method === "POST") return json({ error: "card incomplete" }, 400);
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<CharacterStudio />);
+    expect(await screen.findByRole("button", { name: "Kartı onayla" })).toBeTruthy();
+    expect(screen.queryAllByRole("img")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("card incomplete");
+  });
+
+  it("reports invalid character and project saves and shows ready-card state", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects" && init?.method === "POST") throw "offline";
+      if (url === "/api/projects") return json({ projects: [] });
+      if (url === "/api/characters/studio" && init?.method === "POST") return json({}, 400);
+      if (url === "/api/characters/studio") return json({ characters: [cardCharacter("ready")] });
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<CharacterStudio />);
+    await screen.findByLabelText("Yeni proje adı");
+    fireEvent.change(screen.getByLabelText("Yeni proje adı"), { target: { value: "Offline" } });
+    fireEvent.submit(screen.getByLabelText("Yeni proje adı").closest("form")!);
+    expect((await screen.findByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    fireEvent.change(screen.getByLabelText("Ad"), { target: { value: "Mina" } });
+    fireEvent.change(screen.getByLabelText("Görünüş ve kimlik"), { target: { value: "Blue jacket" } });
+    await act(async () => fireEvent.submit(screen.getByRole("button", { name: "Karakteri kaydet" }).closest("form")!));
+    await waitFor(() => expect(api.mock.calls.some(([url, init]) => url === "/api/characters/studio" && init?.method === "POST")).toBe(true));
+    expect((screen.getByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    expect(screen.getByText("Hazır")).toBeTruthy();
+  });
+
+  it("reports non-Error project network failures and character validation failures", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects" && init?.method === "POST") throw "offline";
+      if (url === "/api/projects") return json({ projects: [] });
+      if (url === "/api/characters/studio" && init?.method === "POST") return json({}, 400);
+      return json({ characters: [] });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<CharacterStudio />);
+    await screen.findByLabelText("Yeni proje adı");
+    fireEvent.change(screen.getByLabelText("Yeni proje adı"), { target: { value: "Offline" } });
+    fireEvent.submit(screen.getByLabelText("Yeni proje adı").closest("form")!);
+    expect((await screen.findByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    fireEvent.change(screen.getByLabelText("Ad"), { target: { value: "Mina" } });
+    fireEvent.change(screen.getByLabelText("Görünüş ve kimlik"), { target: { value: "Blue jacket" } });
+    fireEvent.submit(screen.getByRole("button", { name: "Karakteri kaydet" }).closest("form")!);
+    expect((await screen.findByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+  });
+
+  it("shows a failed work lookup after the job polling request errors", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (url === "/api/characters/studio") return json({ characters: [cardCharacter()] });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work: { id: "w1" } }, 201);
+      if (url.endsWith("/works/w1")) return json({}, 500);
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<CharacterStudio />);
+    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
+    await waitFor(() => expect((screen.getByLabelText("Üretim projesi") as HTMLSelectElement).value).toBe("p1"));
+    expect((screen.getByRole("button", { name: "Kimlik kartı üret" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+  });
+
+  it("ignores a late successful poll after unmount", async () => {
+    let resolvePoll!: (response: Response) => void;
+    let pollStarted = false;
+    const pending = new Promise<Response>((resolve) => { resolvePoll = resolve; });
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (url === "/api/characters/studio") return json({ characters: [cardCharacter()] });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work: { id: "w1" } }, 201);
+      if (url.endsWith("/works/w1")) { pollStarted = true; return pending; }
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    const view = renderIn(<CharacterStudio />);
+    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    await waitFor(() => expect(pollStarted).toBe(true), { timeout: 4000 });
+    view.unmount();
+    await act(async () => resolvePoll(json({ work: {}, job: { status: "done" } })));
+  });
+
+  it("does not set state when an unmounted poll rejects", async () => {
+    let rejectPoll!: (error: unknown) => void;
+    let pollStarted = false;
+    const pending = new Promise<Response>((_resolve, reject) => { rejectPoll = reject; });
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (url === "/api/characters/studio") return json({ characters: [cardCharacter()] });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work: { id: "w1" } }, 201);
+      if (url.endsWith("/works/w1")) { pollStarted = true; return pending; }
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    const view = renderIn(<CharacterStudio />);
+    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    await waitFor(() => expect(pollStarted).toBe(true), { timeout: 4000 });
+    view.unmount();
+    await act(async () => rejectPoll("offline"));
+  });
+
+  it("switches between existing production projects", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }] }) : json({ characters: [] })));
+    renderIn(<CharacterStudio />);
+    await screen.findByRole("option", { name: "Two" });
+    await act(async () => fireEvent.change(screen.getByLabelText("Üretim projesi"), { target: { value: "p2" } }));
+    expect((screen.getByLabelText("Üretim projesi") as HTMLSelectElement).value).toBe("p2");
+  });
+
+  it("handles non-Error network failures in character, generation and approval actions", async () => {
+    const character = cardCharacter();
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (url === "/api/characters/studio" && init?.method === "POST") throw "offline";
+      if (url === "/api/characters/studio") return json({ characters: [character] });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") throw "offline";
+      if (url === "/api/characters/studio/mina/identity-card" && init?.method === "POST") throw "offline";
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<CharacterStudio />);
+    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    fireEvent.change(screen.getByLabelText("Ad"), { target: { value: "Mina" } });
+    fireEvent.change(screen.getByLabelText("Görünüş ve kimlik"), { target: { value: "Blue jacket" } });
+    screen.getByLabelText("Ayırt edici özellikler").remove();
+    fireEvent.submit(screen.getByRole("button", { name: "Karakteri kaydet" }).closest("form")!);
+    expect((await screen.findByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    await waitFor(() => expect(api.mock.calls.some(([url]) => url === "/api/projects/p1/works")).toBe(true));
+    expect((screen.getByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
+    await waitFor(() => expect(api.mock.calls.some(([url, init]) => url.endsWith("identity-card") && init?.method === "POST")).toBe(true));
+    expect((screen.getByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+  });
+
+  it("reports a successful project response without a project payload", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => url === "/api/projects" && init?.method === "POST" ? json({}) : url === "/api/projects" ? json({ projects: [] }) : json({ characters: [] }));
+    vi.stubGlobal("fetch", api);
+    renderIn(<CharacterStudio />);
+    await screen.findByLabelText("Yeni proje adı");
+    fireEvent.change(screen.getByLabelText("Yeni proje adı"), { target: { value: "No project payload" } });
+    fireEvent.submit(screen.getByLabelText("Yeni proje adı").closest("form")!);
+    expect((await screen.findByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+  });
+
+  it("uses localized fallbacks when create, generate and approve fail without API errors", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (init?.method === "POST") return json({}, 500);
+      if (url === "/api/characters/studio") return json({ characters: [cardCharacter()] });
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<CharacterStudio />);
+    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    fireEvent.change(screen.getByLabelText("Ad"), { target: { value: "Ari" } });
+    fireEvent.change(screen.getByLabelText("Görünüş ve kimlik"), { target: { value: "Green hat" } });
+    await act(async () => fireEvent.submit(screen.getByRole("button", { name: "Karakteri kaydet" }).closest("form")!));
+    await waitFor(() => expect(api.mock.calls.some(([url, init]) => url === "/api/characters/studio" && init?.method === "POST")).toBe(true));
+    expect((await screen.findByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    await waitFor(() => expect(api.mock.calls.some(([url]) => url === "/api/projects/p1/works")).toBe(true));
+    expect((screen.getByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
+    await waitFor(() => expect(api.mock.calls.some(([url, init]) => url.endsWith("identity-card") && init?.method === "POST")).toBe(true));
+    expect((screen.getByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+  });
+});

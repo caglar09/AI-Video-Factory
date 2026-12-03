@@ -96,6 +96,7 @@ vi.mock("../../src/app/characters/character-bank", () => ({
     <div data-bank={initial.map((c) => c.name).join("|")} data-series={series.join("|")} data-job={JSON.stringify(initialJob)} />
   ),
 }));
+vi.mock("../../src/app/characters/character-studio", () => ({ CharacterStudio: () => <div data-character-studio="" /> }));
 // Geliştirici araçları sayfası kullanıcının gerçek ~/.claude'una değil, boş bir geçici dizine bakar.
 vi.mock("node:os", async (orig) => {
   const os = await orig<typeof import("node:os")>();
@@ -576,10 +577,10 @@ describe("Araçlar", () => {
 
   it("shows a planned kind page in English and existing video link in Turkish", async () => {
     fake.cookie = "en";
-    const character = await html(WorkKindPage({ params: Promise.resolve({ kind: "character" }) }));
-    expect(text(character)).toContain("Character tool");
-    expect(text(character)).toContain("This tool does not produce anything yet.");
-    expect(text(character)).toContain("Generate");
+    const gameAsset = await html(WorkKindPage({ params: Promise.resolve({ kind: "game-asset" }) }));
+    expect(text(gameAsset)).toContain("Game asset tool");
+    expect(text(gameAsset)).toContain("This tool does not produce anything yet.");
+    expect(text(gameAsset)).toContain("Generate");
     fake.cookie = "tr";
     const video = await html(WorkKindPage({ params: Promise.resolve({ kind: "video" }) }));
     expect(video).toContain('href="/episodes/new"');

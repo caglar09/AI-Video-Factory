@@ -63,6 +63,7 @@ export const GATEWAY_MESSAGES = {
     tr: "omniroute:* (OMNIROUTE_IMAGE_MODEL yok)",
     en: "omniroute:* (no OMNIROUTE_IMAGE_MODEL)",
   },
+  "gw.skip.omnirouteI2I": { tr: "OmniRoute i2i doğrulanmadı ve kapalı (OMNIROUTE_I2I_ENABLED=1 ile yalnızca açıkça etkinleştirilir)", en: "OmniRoute i2i is unverified and disabled (enable explicitly with OMNIROUTE_I2I_ENABLED=1)" },
   "gw.skip.noKey": { tr: "{scope} ({key} yok)", en: "{scope} (no {key})" },
   "gw.omni.error": { tr: "Gemini Omni hatası: {error}", en: "Gemini Omni error: {error}" },
   "gw.omni.noVideo": { tr: "Gemini Omni video döndürmedi (durum: {status})", en: "Gemini Omni returned no video (status: {status})" },

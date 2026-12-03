@@ -348,6 +348,19 @@ describe("görsel denetçiler", () => {
     expect(b.system).toContain("rain, snow or dots scattered over the walls and floor instead of only inside the windows is a defect");
   });
 
+  it("photo kapısı referans kartıyla gerçekçi karakter benzerliğini değerlendirir", async () => {
+    const guessResult = await capture((d) => assetGuess(img(8), d, "photo"));
+    expect(guessResult.system).toContain("photographic image");
+    expect(guessResult.prompt).toBe("What person or subject does this photo show?");
+    const guess = { guess: "a woman in a blue jacket", confidence: 8 };
+    const result = await capture((d) => assetGate({ kind: "character", media: "photo", name: "Mina", description: "short dark hair, blue jacket", guess, drawing: img(9), references: [img(1), img(2)] }, d));
+    expect(result.system).toContain("photographic character images");
+    expect(result.system).toContain("Compare the same character's facial identity and distinctive features");
+    expect(result.images).toEqual(["AQ==", "Ag==", "CQ=="]);
+    const withoutRefs = await capture((d) => assetGate({ kind: "character", media: "photo", name: "Mina", description: "short dark hair", guess, drawing: img(9) }, d));
+    expect(withoutRefs.system).toContain("a candidate character photo without a reference image");
+  });
+
   it("prop fiziği ajanı adı ve tarifi gönderir", async () => {
     const a = await capture((d) => propPhysics("desk", "oak desk", d));
     expect(a.prompt).toContain("desk");

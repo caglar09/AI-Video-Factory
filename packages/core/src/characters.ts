@@ -46,3 +46,32 @@ export const CharacterUpdate = z.object({
   identityCardId: z.string().optional(),
 });
 export type CharacterUpdate = z.input<typeof CharacterUpdate>;
+
+const IdentityItem = z.object({ id: z.string().min(1), label: z.string().min(1), itemId: z.string().min(1) });
+
+export const CharacterIdentityCard = z.object({
+  id: z.string().min(1),
+  characterId: CharacterId,
+  views: z.object({ front: z.string().min(1).optional(), side: z.string().min(1).optional(), back: z.string().min(1).optional() }),
+  expressions: z.array(IdentityItem).max(4),
+  poses: z.array(IdentityItem).max(4),
+  status: z.enum(["draft", "ready"]),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+}).superRefine((card, ctx) => {
+  if (card.status !== "ready") return;
+  for (const view of ["front", "side", "back"] as const) {
+    if (!card.views[view]) ctx.addIssue({ code: "custom", path: ["views", view], message: `Missing ${view} view` });
+  }
+  if (card.expressions.length !== 4) ctx.addIssue({ code: "custom", path: ["expressions"], message: "Ready cards require four expressions" });
+  if (card.poses.length !== 4) ctx.addIssue({ code: "custom", path: ["poses"], message: "Ready cards require four poses" });
+});
+export type CharacterIdentityCard = z.infer<typeof CharacterIdentityCard>;
+
+export const CharacterWorkInput = z.object({
+  characterId: CharacterId,
+  budgetUsd: z.number().finite().positive(),
+  tier: z.enum(["economy", "standard", "premium"]).default("economy"),
+  providerId: z.string().optional(),
+});
+export type CharacterWorkInput = z.infer<typeof CharacterWorkInput>;

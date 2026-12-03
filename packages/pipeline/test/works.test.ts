@@ -19,9 +19,9 @@ describe("WorkKind video mapping", () => {
     expect(WORK_KINDS_BY_ID.video.gates).toEqual(GATES);
   });
 
-  it("marks the photo work kind ready while later kinds remain planned", () => {
+  it("marks photo and character work kinds ready while later tools remain planned", () => {
     expect(WORK_KINDS_BY_ID.photo.status).toBe("ready");
-    expect(WORK_KINDS_BY_ID.character.status).toBe("planned");
+    expect(WORK_KINDS_BY_ID.character.status).toBe("ready");
   });
 });
 
@@ -181,7 +181,7 @@ describe("runWork", () => {
 
   it("rejects planned kinds before invoking their module", async () => {
     const stage = vi.fn(async () => undefined);
-    await expect(runWork(store(), { ...state(), kind: "character" }, { kind: "character", stages: { brief: stage } }, { only: "brief" })).rejects.toThrow("henüz hazır değil");
+    await expect(runWork(store(), { ...state(), kind: "game-asset" }, { kind: "game-asset", stages: { brief: stage } }, { only: "brief" })).rejects.toThrow("henüz hazır değil");
     expect(stage).not.toHaveBeenCalled();
   });
 

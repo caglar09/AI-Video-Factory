@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { parseArgs } from "node:util";
-import { BudgetTier, Capability, PhotoWorkInput, Quality, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
+import { BudgetTier, Capability, CharacterWorkInput, NewCharacter, PhotoWorkInput, Quality, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
   createProvidersFromEnv,
@@ -15,7 +15,7 @@ import {
   type RunOptions,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
-import { PhotoWorkModule, ProjectRepo, runWork } from "@ys/pipeline/light";
+import { CharacterRepository, CharacterWorkModule, PhotoWorkModule, ProjectRepo, runWork } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { bankCommand } from "./bank.ts";
 import { samplesCommand } from "./styles.ts";
@@ -24,6 +24,7 @@ import { surviveBrokenPipe } from "./pipes.ts";
 import { doctorCommand } from "./doctor.ts";
 import { skillsCommand } from "./skills.ts";
 import { photoAgentDependencies } from "./photo-agent.ts";
+import { characterAgentDependencies } from "./character-agent.ts";
 
 const LEDGER_FILE = ".data/ledger.jsonl";
 const WORK_DIR = ".data/episodes";
@@ -39,7 +40,8 @@ Komutlar:
   skills install [araç...]          Eksikleri ~/.claude'a kurar (tüm projeler; Claude Code, ücretsiz). Ayrıntı: docs/3D_REFERENCES.md
   plan   --cap <yetenek>            Para harcamadan router sıralamasını gösterir
   image  --prompt "..." [--ref yol]...
-  photo new <proje> --prompt "..." [--mode variations|batch] [--count 3] [--batch-prompt "..."]...
+  photo new <proje> --prompt "..." --budget <USD> [--mode variations|batch] [--count 3] [--batch-prompt "..."]...
+  character list | create --name "..." --desc "..." | new <proje> --character <id> --budget <USD> | run <proje> <iş>
   photo run <proje> <iş>              Stüdyo işi veya önceden oluşturulan fotoğraf işini sürdürür
   video  --image yol --prompt "..." [--last yol] [--duration 5]
   tts    --text "..." [--voice id] [--lang tr]
@@ -164,6 +166,8 @@ async function main(): Promise<void> {
       with: { type: "string" },
       name: { type: "string" },
       desc: { type: "string" },
+      character: { type: "string" },
+      distinctive: { type: "string", multiple: true },
       pack: { type: "string" },
       role: { type: "string" },
       reference: { type: "string" },
@@ -393,6 +397,9 @@ async function main(): Promise<void> {
     case "photo":
       req = { ...base, capability: "t2i" };
       break;
+    case "character":
+      req = { ...base, capability: "t2i" };
+      break;
     default:
       throw new Error(`Bilinmeyen komut: ${command}\n\n${HELP}`);
   }
@@ -411,6 +418,7 @@ async function main(): Promise<void> {
     const runPhoto = async (projectId: string, workId?: string) => {
       const state = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && !state) throw new Error(`Fotoğraf işi bulunamadı: ${workId}`);
+      if (state && state.kind !== "photo") throw new Error("Bu iş fotoğraf işi değil");
       const input = PhotoWorkInput.parse(state?.input ?? {
         mode,
         prompt: values.prompt,
@@ -426,13 +434,15 @@ async function main(): Promise<void> {
         providerId: values.provider,
         budgetUsd: values.budget ? positive("--budget", values.budget) : undefined,
       });
-      if (state && state.kind !== "photo") throw new Error("Bu iş fotoğraf işi değil");
       const work = state ?? await repo.createWork(projectId, "photo", input);
       const agentDeps = await photoAgentDependencies(store, ledger, work.id, console.error);
+      const qualityDeps = await characterAgentDependencies(store, ledger, work.id, console.error);
       const completed = await runWork(store, work, PhotoWorkModule({
         store,
         gateway,
         ...agentDeps,
+        onQualityResult: qualityDeps.onAgentResult,
+        onQualityFailure: qualityDeps.onAgentFailure,
       }), { from: values.from });
       console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, outputs: completed.input.photoOutputs }, null, 2));
     };
@@ -443,6 +453,38 @@ async function main(): Promise<void> {
       if (!positionals[2]) throw new Error("Kullanım: photo new <proje> --prompt ...");
       await runPhoto(positionals[2]);
     } else throw new Error("Kullanım: photo new <proje> ... | photo run <proje> <iş>");
+    return;
+  }
+
+  if (command === "character") {
+    const store = createStoreFromEnv(process.env);
+    const repo = new ProjectRepo(store);
+    const characters = new CharacterRepository(store);
+    if (positionals[1] === "list") {
+      console.log(JSON.stringify(await characters.list(), null, 2));
+      return;
+    }
+    if (positionals[1] === "create") {
+      const character = await characters.create(NewCharacter.parse({ name: values.name, description: values.desc, distinctive: values.distinctive ?? [] }));
+      console.log(JSON.stringify(character, null, 2));
+      return;
+    }
+    const runCharacter = async (projectId: string, workId?: string) => {
+      const state = workId ? await repo.getWork(projectId, workId) : null;
+      if (workId && (!state || state.kind !== "character")) throw new Error(`Karakter işi bulunamadı: ${workId}`);
+      const input = state ? CharacterWorkInput.parse(state.input) : CharacterWorkInput.parse({ characterId: values.character, budgetUsd: positive("--budget", values.budget!), tier: values.tier, providerId: values.provider });
+      const work = state ?? await repo.createWork(projectId, "character", input);
+      const agentDeps = await characterAgentDependencies(store, ledger, work.id, console.error);
+      const completed = await runWork(store, work, CharacterWorkModule({ store, gateway, ...agentDeps }), { from: values.from, only: values.only });
+      console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, identityCard: await characters.getIdentityCard(input.characterId) }, null, 2));
+    };
+    if (positionals[1] === "run") {
+      if (!positionals[2] || !positionals[3]) throw new Error("Kullanım: character run <proje> <iş>");
+      await runCharacter(positionals[2], positionals[3]);
+    } else if (positionals[1] === "new") {
+      if (!positionals[2] || !values.character || !values.budget) throw new Error("Kullanım: character new <proje> --character <id> --budget <USD>");
+      await runCharacter(positionals[2]);
+    } else throw new Error("Kullanım: character list | create --name ... --desc ... | new <proje> --character <id> --budget <USD> | run <proje> <iş>");
     return;
   }
   const run: RunOptions = {

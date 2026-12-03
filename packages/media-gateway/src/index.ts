@@ -10,6 +10,6 @@ export { ComfyUiAdapter, fillPlaceholders, type ComfyWorkflowSpec } from "./prov
 export { ElevenLabsMusicAdapter, ElevenLabsSfxAdapter, ElevenLabsSttAdapter, ElevenLabsTtsAdapter } from "./providers/elevenlabs.ts";
 export { FalAdapter, type FalModelSpec } from "./providers/fal.ts";
 export { FAL_MODELS } from "./providers/fal-models.ts";
-export { OmniRouteImageAdapter, omniRouteRoot } from "./providers/omniroute.ts";
+export { OmniRouteImageAdapter, OmniRouteI2IAdapter, omniRouteRoot } from "./providers/omniroute.ts";
 export { GeminiImageAdapter, GeminiTtsAdapter, OmniVideoAdapter, VeoAdapter } from "./providers/gemini.ts";
 export { WhisperCppSttAdapter, whisperWords, type WhisperRun } from "./providers/whisper.ts";

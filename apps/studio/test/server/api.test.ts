@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { STYLE_CUSTOM, STYLE_PACK_IDS, Timeline } from "@ys/core";
+import { CharacterIdentityCard, STYLE_CUSTOM, STYLE_PACK_IDS, Timeline } from "@ys/core";
 import { LocalizedError, msg } from "@ys/core/messages";
 import { JsonlLedger } from "@ys/media-gateway";
-import { ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { addGalleryItem, CharacterRepository, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { getJson, putJson } from "@ys/storage";
 import { fakeProvider, lastChild, registry, resetStudio, spawn } from "./fakes.ts";
 
@@ -40,6 +40,8 @@ const archiveImages = await import("../../src/app/api/archive/[id]/image/route.t
 const estimate = await import("../../src/app/api/estimate/route.ts");
 const models = await import("../../src/app/api/settings/models/route.ts");
 const characters = await import("../../src/app/api/characters/route.ts");
+const studioCharacters = await import("../../src/app/api/characters/studio/route.ts");
+const identityCard = await import("../../src/app/api/characters/studio/[id]/identity-card/route.ts");
 const mascot = await import("../../src/app/api/characters/mascot/route.ts");
 const styleSample = await import("../../src/app/api/styles/[pack]/sample/route.ts");
 const projects = await import("../../src/app/api/projects/route.ts");
@@ -94,7 +96,7 @@ describe("photo work API", () => {
 
     expect((await works.POST(post({ input: { prompt: "" } }), params({ id: project.id }))).status).toBe(400);
     expect((await works.POST(post(null), params({ id: project.id }))).status).toBe(400);
-    const started = await works.POST(post({ input: { mode: "single", prompt: "A chair", aspectRatio: "1:1" } }), params({ id: project.id }));
+    const started = await works.POST(post({ input: { mode: "single", prompt: "A chair", aspectRatio: "1:1", budgetUsd: 1 } }), params({ id: project.id }));
     expect(started.status).toBe(201);
     const { work: photoWork, job } = await started.json();
     expect(photoWork).toMatchObject({ projectId: project.id, kind: "photo", input: { prompt: "A chair", mode: "single" } });
@@ -119,7 +121,7 @@ describe("photo work API", () => {
     expect((await resumed.json()).work.id).toBe(photoWork.id);
 
     const character = await new ProjectRepo(server.store()).createWork(project.id, "character", { prompt: "x" });
-    expect((await works.POST(post({ workId: character.id }), params({ id: project.id }))).status).toBe(404);
+    expect((await works.POST(post({ workId: character.id }), params({ id: project.id }))).status).toBe(400);
   });
 
   it("cleans up a new work if its CLI process cannot start and maps missing project IDs to 404", async () => {
@@ -127,7 +129,7 @@ describe("photo work API", () => {
     const repo = new ProjectRepo(server.store());
     const create = vi.spyOn(ProjectRepo.prototype, "createWork");
     spawn.mockImplementationOnce(() => { throw new Error("spawn failed"); });
-    const failed = await works.POST(post({ input: { mode: "single", prompt: "A chair" } }), params({ id: project.id }));
+    const failed = await works.POST(post({ input: { mode: "single", prompt: "A chair", budgetUsd: 1 } }), params({ id: project.id }));
     expect(failed.status).toBe(409);
     const created = await create.mock.results[0]!.value;
     expect(await repo.getWork(project.id, created.id)).toBeNull();
@@ -153,7 +155,68 @@ describe("photo work API", () => {
   });
 
   it("reports missing projects when creating photo work", async () => {
-    expect((await works.POST(post({ input: { mode: "single", prompt: "A chair" } }), params({ id: "not-found" }))).status).toBe(404);
+    expect((await works.POST(post({ input: { mode: "single", prompt: "A chair", budgetUsd: 1 } }), params({ id: "not-found" }))).status).toBe(404);
+  });
+
+  it("creates shared characters and starts validated identity-card work", async () => {
+    const project = await new ProjectRepo(server.store()).create("Identity cards");
+    expect((await studioCharacters.POST(post({ name: "Mina", description: "Short hair, blue jacket" }))).status).toBe(201);
+    const list = await studioCharacters.GET(new Request("http://localhost/api/characters/studio"));
+    const character = (await list.json()).characters[0];
+    expect(character).toMatchObject({ name: "Mina", identityCard: null });
+    expect((await works.POST(post({ kind: "character", input: { characterId: character.id } }), params({ id: project.id }))).status).toBe(400);
+    const started = await works.POST(post({ kind: "character", input: { characterId: character.id, budgetUsd: 1 } }), params({ id: project.id }));
+    expect(started.status).toBe(201);
+    const { work: characterWork } = await started.json();
+    expect(characterWork.kind).toBe("character");
+    expect(spawn).toHaveBeenCalledWith(expect.any(String), expect.arrayContaining(["character", "run", project.id, characterWork.id]), expect.any(Object));
+    expect((await works.POST(post({ workId: characterWork.id }), params({ id: project.id }))).status).toBe(409);
+    lastChild().emit("exit", 0);
+    const resumed = await works.POST(post({ workId: characterWork.id }), params({ id: project.id }));
+    expect(resumed.status).toBe(200);
+    const notReady = await identityCard.POST(post({ status: "ready" }), params({ id: character.id }));
+    expect(notReady.status).toBe(404);
+    expect((await identityCard.GET(new Request("http://localhost"), params({ id: "bad/id" }))).status).toBe(404);
+    expect((await identityCard.POST(post({ status: "draft" }), params({ id: character.id }))).status).toBe(400);
+
+    const repository = new CharacterRepository(server.store());
+    const characterRecord = await repository.get(character.id);
+    const identityWork = await new ProjectRepo(server.store()).createWork(project.id, "character", {});
+    const ids: string[] = [];
+    for (let i = 0; i < 11; i++) {
+      const item = await addGalleryItem(server.store(), new Uint8Array([i + 20]), {
+        media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: identityWork.id, stage: "generate" },
+        characterIds: [character.id], tags: [`identity:${i}`],
+      });
+      ids.push(item.id);
+    }
+    const now = new Date().toISOString();
+    await repository.saveIdentityCard(character.id, CharacterIdentityCard.parse({ id: "mina-card", characterId: character.id, views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now }));
+    expect((await identityCard.POST(post({ status: "ready" }), params({ id: character.id }))).status).toBe(400);
+    const card = CharacterIdentityCard.parse({ id: "mina-card", characterId: character.id, views: { front: ids[0], side: ids[1], back: ids[2] },
+      expressions: ids.slice(3, 7).map((itemId, i) => ({ id: `e${i}`, label: `e${i}`, itemId })), poses: ids.slice(7).map((itemId, i) => ({ id: `p${i}`, label: `p${i}`, itemId })),
+      status: "draft", createdAt: now, updatedAt: now });
+    await repository.saveIdentityCard(character.id, card);
+    expect((await (await identityCard.GET(new Request("http://localhost"), params({ id: character.id }))).json()).items).toHaveLength(11);
+    expect((await identityCard.POST(post({ status: "ready" }), params({ id: character.id }))).status).toBe(200);
+    expect((await identityCard.POST(post({ status: "ready" }), params({ id: "bad/id" }))).status).toBe(404);
+    vi.spyOn(server.store(), "list").mockRejectedValueOnce(new Error("identity gallery failed"));
+    expect((await identityCard.GET(new Request("http://localhost"), params({ id: character.id }))).status).toBe(500);
+    const finalCharacters = (await (await studioCharacters.GET(new Request("http://localhost"))).json()).characters;
+    expect(finalCharacters[0]?.identityCard.status).toBe("ready");
+    expect(finalCharacters[0]?.identityItems).toHaveLength(11);
+    expect(characterRecord?.name).toBe("Mina");
+    const invalidKind = await new ProjectRepo(server.store()).createWork(project.id, "game-asset", { prompt: "x" });
+    expect((await works.POST(post({ workId: invalidKind.id }), params({ id: project.id }))).status).toBe(404);
+  });
+
+  it("maps shared character API store and validation failures", async () => {
+    const list = vi.spyOn(CharacterRepository.prototype, "list").mockRejectedValueOnce(new Error("characters failed"));
+    expect((await studioCharacters.GET(new Request("http://localhost"))).status).toBe(500);
+    list.mockRestore();
+    expect((await studioCharacters.POST(post({ name: "", description: "" }))).status).toBe(400);
+    expect((await studioCharacters.POST(post(null))).status).toBe(400);
+    expect((await identityCard.GET(new Request("http://localhost"), params({ id: "missing" }))).status).toBe(404);
   });
 });
 

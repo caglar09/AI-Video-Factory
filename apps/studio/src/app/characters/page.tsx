@@ -2,6 +2,7 @@ import { CHARACTER_BANK_ID, listLibraryCharacters, summarizeSeries } from "@ys/p
 import { getI18n } from "../../lib/locale";
 import { getJob, repo, store } from "../../lib/server";
 import { CharacterBank } from "./character-bank";
+import { CharacterStudio } from "./character-studio";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,7 @@ export default async function CharactersPage() {
         <p className="mt-1 max-w-3xl text-sm text-muted">{t("bank.intro")}</p>
       </div>
       <CharacterBank initial={characters} series={summarizeSeries(list.episodes).map((s) => s.name)} initialJob={getJob(CHARACTER_BANK_ID) ?? null} />
+      <CharacterStudio />
     </div>
   );
 }

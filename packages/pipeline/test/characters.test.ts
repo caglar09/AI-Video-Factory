@@ -1,9 +1,9 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { getJson, putJson } from "@ys/storage";
-import { CharacterRepository, libraryCharacterOf } from "../src/characters.ts";
+import { CharacterRepository, identityCardKey, libraryCharacterOf } from "../src/characters.ts";
 import { listLibraryCharacters } from "../src/library.ts";
 import { FsAssetStore } from "@ys/storage";
 
@@ -85,5 +85,27 @@ describe("ortak karakter kaydı", () => {
     expect(await repo.get("broken")).toBeNull();
     expect(await repo.delete("broken")).toBe(false);
     expect(await repo.get("mismatch")).toBeNull();
+  });
+
+  it("persists identity cards under the shared character key and links them to the character", async () => {
+    const s = store();
+    const repo = new CharacterRepository(s);
+    const character = await repo.create({ name: "Mina", description: "Mavi ceket" });
+    const now = new Date().toISOString();
+    const card = {
+      id: "card-mina", characterId: character.id, views: { front: "front-item", side: "side-item", back: "back-item" },
+      expressions: Array.from({ length: 4 }, (_, i) => ({ id: `e${i}`, label: `expression ${i}`, itemId: `e-item-${i}` })),
+      poses: Array.from({ length: 4 }, (_, i) => ({ id: `p${i}`, label: `pose ${i}`, itemId: `p-item-${i}` })),
+      status: "ready" as const, createdAt: now, updatedAt: now,
+    };
+    await repo.saveIdentityCard(character.id, card);
+    expect(identityCardKey(character.id)).toBe(`library/characters/${character.id}/identity-card.json`);
+    expect(await repo.getIdentityCard(character.id)).toEqual(card);
+    expect(await repo.get(character.id)).toMatchObject({ identityCardId: "card-mina" });
+    await expect(repo.saveIdentityCard("wrong-id", card)).rejects.toThrow();
+    const missingOwner = { ...card, characterId: "missing-character" };
+    await expect(repo.saveIdentityCard("missing-character", missingOwner)).rejects.toThrow("Karakter bulunamadı");
+    vi.spyOn(s, "get").mockRejectedValueOnce(new Error("unreadable card"));
+    expect(await repo.getIdentityCard(character.id)).toBeNull();
   });
 });

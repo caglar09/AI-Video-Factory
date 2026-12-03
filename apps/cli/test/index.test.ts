@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { STYLE_PACKS } from "@ys/core";
+import { CharacterIdentityCard, STYLE_PACKS } from "@ys/core";
 import type { CostEntry, GenerationRequest, ProviderAdapter, RunOptions } from "@ys/media-gateway";
-import { listGallery, loadLessons, ProjectRepo, saveLessons } from "@ys/pipeline/light";
+import { CharacterRepository, listGallery, loadLessons, ProjectRepo, saveLessons } from "@ys/pipeline/light";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 
 /**
@@ -72,6 +72,12 @@ vi.mock("@ys/media-gateway", () => ({
   ...real.gateway,
   createProvidersFromEnv: () => ({ providers: fake.state.providers, skipped: fake.state.skipped }),
   MediaGateway: fake.FakeGateway,
+}));
+vi.mock("@ys/agents", () => ({
+  AgentError: class AgentError extends Error { costUsd = 0; model = "fake"; agent = "asset-gate"; },
+  assetGuess: async () => ({ data: { guess: "Mina portrait", confidence: 9 }, name: "asset-guess", model: "fake", costUsd: 0.01, durationMs: 1 }),
+  assetGate: async (input: { references?: unknown[] }) => ({ data: { recognizable: 8, fidelity: input.references?.length ? 8 : null, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }),
+  improvePhotoPrompt: async (prompt: string) => prompt,
 }));
 vi.mock("@ys/db", () => ({ createDb: (url: string) => ({ url }), DbCostLedger: fake.FakeDbLedger }));
 vi.mock("@ys/pipeline", () => ({
@@ -327,14 +333,14 @@ describe("üretim komutları", () => {
     const store = new FsAssetStore(join(dir, ".data", "assets"));
     const repo = new ProjectRepo(store);
     const project = await repo.create("Kampanya");
-    const created = await cli("photo", "new", project.id, "--prompt", "Kırmızı bisiklet", "--aspect", "9:16", "--size", "large");
+    const created = await cli("photo", "new", project.id, "--prompt", "Kırmızı bisiklet", "--aspect", "9:16", "--size", "large", "--budget", "1");
     expect(created.code).toBe(0);
     expect(JSON.parse(created.out)).toMatchObject({ projectId: project.id, done: { brief: expect.any(String), prompt: expect.any(String), generate: expect.any(String), review: expect.any(String) } });
     expect(lastGateway().generated[0]![0]).toMatchObject({ capability: "t2i", prompt: "Kırmızı bisiklet", aspectRatio: "9:16" });
     expect(lastGateway().generated[0]![0]).not.toHaveProperty("sizePreset");
     expect(await listGallery(store, { kind: "photo", projectId: project.id })).toHaveLength(1);
 
-    const work = await repo.createWork(project.id, "photo", { mode: "single", prompt: "İkinci" });
+    const work = await repo.createWork(project.id, "photo", { mode: "single", prompt: "İkinci", budgetUsd: 1 });
     const resumed = await cli("photo", "run", project.id, work.id);
     expect(resumed.code).toBe(0);
     expect(lastGateway().generated[0]![0].prompt).toBe("İkinci");
@@ -366,13 +372,60 @@ describe("üretim komutları", () => {
     expect(fake.state.gateways.at(-1)?.generated ?? []).toHaveLength(0);
   });
 
+  it("character CLI creates and lists shared records without generating images", async () => {
+    const created = await cli("character", "create", "--name", "Mina", "--desc", "Short dark hair", "--distinctive", "blue jacket");
+    expect(created.code).toBe(0);
+    expect(JSON.parse(created.out)).toMatchObject({ name: "Mina", description: "Short dark hair", distinctive: ["blue jacket"] });
+    const listed = await cli("character", "list");
+    expect(JSON.parse(listed.out)).toHaveLength(1);
+    expect(fake.state.gateways.at(-1)?.generated ?? []).toHaveLength(0);
+    const defaulted = await cli("character", "create", "--name", "Ari", "--desc", "Green hat");
+    expect(JSON.parse(defaulted.out).distinctive).toEqual([]);
+  });
+
+  it("character CLI validates a budgeted identity work and resumes an already completed work", async () => {
+    const created = await cli("character", "create", "--name", "Mina", "--desc", "Short dark hair", "--distinctive", "blue jacket");
+    const character = JSON.parse(created.out) as { id: string };
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const project = await new ProjectRepo(store).create("Identity CLI");
+    const now = new Date().toISOString();
+    const card = CharacterIdentityCard.parse({ id: "mina-card", characterId: character.id, views: { front: "front", side: "side", back: "back" },
+      expressions: Array.from({ length: 4 }, (_, i) => ({ id: `e${i}`, label: `e${i}`, itemId: `e${i}` })),
+      poses: Array.from({ length: 4 }, (_, i) => ({ id: `p${i}`, label: `p${i}`, itemId: `p${i}` })), status: "ready", createdAt: now, updatedAt: now });
+    await new CharacterRepository(store).saveIdentityCard(character.id, card);
+    const result = await cli("character", "new", project.id, "--character", character.id, "--budget", "2", "--only", "review");
+    expect(result.code, result.fail).toBe(0);
+    const work = JSON.parse(result.out) as { workId: string; done: Record<string, string> };
+    expect(work.done).toMatchObject({ review: expect.any(String) });
+    const completed = await new ProjectRepo(store).createWork(project.id, "character", { characterId: character.id, budgetUsd: 2 });
+    completed.done = Object.fromEntries(["brief", "identity", "references", "generate", "review"].map((stage) => [stage, now]));
+    await new ProjectRepo(store).saveWork(completed);
+    const resumed = await cli("character", "run", project.id, completed.id);
+    expect(resumed.code).toBe(0);
+    expect(fake.state.gateways.at(-1)?.generated).toHaveLength(0);
+    expect((await new ProjectRepo(store).getWork(project.id, completed.id))?.input.budgetUsd).toBe(2);
+  });
+
+  it("rejects incomplete character commands and work of another kind", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Invalid character CLI");
+    const character = await new CharacterRepository(store).create({ name: "Mina", description: "Blue jacket" });
+    expect((await cli("character", "new", project.id, "--character", character.id)).code).toBe(1);
+    expect((await cli("character", "run", project.id)).code).toBe(1);
+    expect((await cli("character", "unknown")).code).toBe(1);
+    const photo = await repo.createWork(project.id, "photo", { mode: "single", prompt: "x", budgetUsd: 1 });
+    expect((await cli("character", "run", project.id, photo.id)).fail).toContain("Karakter işi bulunamadı");
+    expect(fake.state.gateways.at(-1)?.generated ?? []).toHaveLength(0);
+  });
+
   it("photo variations accept size, provider, budget and batch-prompt options", async () => {
     const project = await new ProjectRepo(new FsAssetStore(join(dir, ".data", "assets"))).create("Options");
     const result = await cli("photo", "new", project.id, "--mode", "variations", "--prompt", "A kite", "--count", "2", "--budget", "1", "--provider", "fake:image");
     expect(result.code).toBe(0);
     expect(lastGateway().generated).toHaveLength(2);
     expect(lastGateway().generated[0]![1]).toMatchObject({ budgetCapMicros: 1_000_000, policy: { allow: ["fake:image"] } });
-    const batch = await cli("photo", "new", project.id, "--mode", "batch", "--batch-prompt", "A kite", "--batch-prompt", "A boat");
+    const batch = await cli("photo", "new", project.id, "--mode", "batch", "--batch-prompt", "A kite", "--batch-prompt", "A boat", "--budget", "1");
     expect(batch.code).toBe(0);
     expect(lastGateway().generated.map(([request]) => request.prompt)).toEqual(["A kite", "A boat"]);
   });

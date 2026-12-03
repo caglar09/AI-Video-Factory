@@ -1,4 +1,4 @@
-import { PhotoWorkInput, isLocalizedError, msg } from "@ys/core";
+import { CharacterWorkInput, PhotoWorkInput, isLocalizedError, msg, type WorkKindId } from "@ys/core";
 import { ProjectRepo } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../../../lib/api";
 import { startJob, store } from "../../../../../lib/server";
@@ -18,13 +18,20 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   try {
-    const body = await readJson<{ input?: unknown; workId?: unknown }>(req);
+    const body = await readJson<{ input?: unknown; workId?: unknown; kind?: unknown }>(req);
     const repo = new ProjectRepo(store());
     const resumeId = typeof body.workId === "string" ? body.workId : undefined;
-    const work = resumeId ? await repo.getWork(id, resumeId) : await repo.createWork(id, "photo", PhotoWorkInput.parse(body.input));
-    if (!work || work.kind !== "photo") return apiError(req, msg("err.work.projectMissing", { id }), 404);
+    const kind: WorkKindId = body.kind === "character" ? "character" : "photo";
+    const work = resumeId
+      ? await repo.getWork(id, resumeId)
+      : await repo.createWork(id, kind, kind === "character" ? CharacterWorkInput.parse(body.input) : PhotoWorkInput.parse(body.input));
+    if (!work || !(work.kind === "photo" || work.kind === "character")) return apiError(req, msg("err.work.projectMissing", { id }), 404);
+    if (resumeId) {
+      if (work.kind === "character") CharacterWorkInput.parse(work.input);
+      else PhotoWorkInput.parse(work.input);
+    }
     try {
-      const job = startJob(work.id, "job.photo", ["photo", "run", id, work.id]);
+      const job = startJob(work.id, work.kind === "photo" ? "job.photo" : "job.character", [work.kind, "run", id, work.id]);
       return Response.json({ work, job }, { status: resumeId ? 200 : 201 });
     } catch (e) {
       if (!resumeId) await repo.deleteWork(id, work.id);

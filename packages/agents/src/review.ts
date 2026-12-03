@@ -268,17 +268,19 @@ export type AssetGuessOut = z.infer<typeof AssetGuessOut>;
  * Kör tanıma: denetçi çizimin ne olduğunu, amaçlanan adı bilmeden söyler. "At" diye çizilen şey "köpek" diye
  * tanınıyorsa kapı geçilmez (adı bilen denetçi iyimser davranır).
  */
-export function assetGuess(drawing: AgentImage, deps?: AgentDeps): Promise<AgentResult<AssetGuessOut>> {
+export function assetGuess(drawing: AgentImage, deps?: AgentDeps, media: "vector" | "photo" = "vector", signal?: AbortSignal): Promise<AgentResult<AssetGuessOut>> {
   return runStructured(
     {
       name: "asset-guess",
       model: models().cheap,
       effort: "low",
       schema: AssetGuessOut,
-      system:
-        "You see one flat vector illustration (an asset for an animated video) on a white background. Say plainly what it depicts. If it is an indistinct shape, a scribble or you cannot tell, say so and give low confidence. Do not be generous.",
-      prompt: "What does this drawing show?",
+      system: media === "photo"
+        ? "You see one photographic image. Say plainly what person or subject it depicts. If the identity or subject is unclear, say so and give low confidence. Do not be generous."
+        : "You see one flat vector illustration (an asset for an animated video) on a white background. Say plainly what it depicts. If it is an indistinct shape, a scribble or you cannot tell, say so and give low confidence. Do not be generous.",
+      prompt: media === "photo" ? "What person or subject does this photo show?" : "What does this drawing show?",
       images: [drawing],
+      signal,
     },
     deps,
   );
@@ -324,12 +326,15 @@ export function assetGate(
     guess: AssetGuessOut;
     drawing: AgentImage;
     references?: AgentImage[];
+    media?: "vector" | "photo";
+    signal?: AbortSignal;
     /** Kanalın sanat stili ve paleti: paletin dayattığı renk ve stilin basamaklı/eskiz çizgisi kusur sayılmasın. */
     style?: { artStyle: string; palette: string[] };
   },
   deps?: AgentDeps,
 ): Promise<AgentResult<AssetGateOut>> {
   const refs = input.references ?? [];
+  const isPhoto = input.media === "photo";
   const what =
     input.kind === "character"
       ? "a person (puppet character); check a believable human figure: one head, two arms, two legs, hands at the ends of arms, face features in place, nothing floating or detached. Its arms, forearms, hands and legs are rotated at the shoulders, elbows, wrists, hips and knees in every gesture, so judge them strictly (limbs): what looks acceptable in a still pose looks broken when it moves"
@@ -342,7 +347,10 @@ export function assetGate(
       model: models().cheap,
       effort: "low",
       schema: AssetGateOut,
-      system: `You are a strict quality gate for vector assets of an animated explainer channel. Flat, simplified cartoon style is expected and is not a defect. Wrong subject, broken anatomy, missing or extra parts, disconnected pieces and unreadable shapes are defects.
+      system: isPhoto
+        ? `You are a strict quality gate for photographic character images. Compare the same character's facial identity and distinctive features against the reference card. Judge face shape, hair, skin tone, clothing and proportions consistently across camera views, expressions and poses. A changed expression or camera angle is expected; a different identity or changed distinguishing feature is a defect. Do not demand vector or animation-ready styling. Score limbs only when visible; otherwise return null.
+The image is ${refs.length ? `the candidate photo after ${refs.length} reference card image(s)` : "a candidate character photo without a reference image"}.
+` : `You are a strict quality gate for vector assets of an animated explainer channel. Flat, simplified cartoon style is expected and is not a defect. Wrong subject, broken anatomy, missing or extra parts, disconnected pieces and unreadable shapes are defects.
 Anatomy and posture must be right for what the subject IS: an animal stands in its natural posture on its real number of legs (a horse on four legs, never upright like a person), a vehicle has its wheels on the ground, a person has human proportions. A subject drawn in an impossible pose or body plan scores recognizable ≤4 even if you can tell what it is meant to be.
 Judge recognisability at the level a general viewer can: a niche identity (a specific job, person, model or era) only has to read as its general category WITH the described distinguishing features (a Pony Express rider reads as a young 1860s western rider with a mail bag; the guess "cowboy" is fine if those features are there).
 References come from a web search and can be wrong: ignore any reference that does not show the subject (a book page, an unrelated scene). If none of them shows the subject, or the subject is a generic kind rather than one specific real thing, fidelity is null.
@@ -355,6 +363,7 @@ A viewer who was NOT told the name looked at the drawing and said: "${input.gues
           : ""
       }`,
       images: [...refs, input.drawing],
+      signal: input.signal,
     },
     deps,
   );

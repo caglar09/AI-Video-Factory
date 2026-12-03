@@ -17,7 +17,8 @@ export const PhotoWorkInput = z.object({
   tier: BudgetTier.default("economy"),
   quality: Quality.default("standard"),
   providerId: z.string().optional(),
-  budgetUsd: z.number().positive().optional(),
+  characterId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
+  budgetUsd: z.number().finite().positive(),
 }).superRefine((input, ctx) => {
   if (input.mode === "batch" ? input.batchPrompts.length === 0 : !input.prompt) {
     ctx.addIssue({ code: "custom", path: [input.mode === "batch" ? "batchPrompts" : "prompt"], message: "At least one prompt is required" });

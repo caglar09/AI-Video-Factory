@@ -1,0 +1,193 @@
+import {
+  CharacterIdentityCard,
+  CharacterWorkInput,
+  GalleryItem,
+  LocalizedError,
+  QUALITY_GATE,
+  betterGate,
+  gatePasses,
+  msg,
+  usd,
+  type CharacterIdentityCard as IdentityCard,
+  type GateScores,
+} from "@ys/core";
+import { AgentError, assetGate, assetGuess, type AgentDeps, type AgentImage } from "@ys/agents";
+import type { MediaGateway } from "@ys/media-gateway";
+import type { AssetStore } from "@ys/storage";
+import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
+import { CharacterRepository } from "./characters.ts";
+
+const EXPRESSIONS = ["happy", "sad", "angry", "surprised"] as const;
+const POSES = ["standing", "walking", "sitting", "gesturing"] as const;
+const cardItemIds = (card: IdentityCard) => [card.views.front, card.views.side, card.views.back, ...card.expressions.map((x) => x.itemId), ...card.poses.map((x) => x.itemId)].filter((id): id is string => !!id);
+const allSlots = [
+  { id: "front", kind: "view", label: "front", prompt: "front view, neutral expression" },
+  { id: "side", kind: "view", label: "side", prompt: "side profile view, neutral expression" },
+  { id: "back", kind: "view", label: "back", prompt: "rear view, neutral expression" },
+  ...EXPRESSIONS.map((label, i) => ({ id: `expression-${i + 1}`, kind: "expression", label, prompt: `${label} facial expression, front view` })),
+  ...POSES.map((label, i) => ({ id: `pose-${i + 1}`, kind: "pose", label, prompt: `${label} full-body pose, front three-quarter view` })),
+] as const;
+
+export interface CharacterWorkDependencies {
+  store: AssetStore;
+  gateway: Pick<MediaGateway, "generate">;
+  agentDeps?: AgentDeps;
+  onAgentResult?: (result: { name: string; model: string; costUsd: number; durationMs: number }) => Promise<void> | void;
+  onAgentFailure?: (error: { message: string; costUsd: number; model?: string; name?: string; agent?: string }) => Promise<void> | void;
+}
+
+export async function scoreCharacterImage(
+  character: { name: string; description: string; distinctive: string[] },
+  drawing: AgentImage,
+  references: AgentImage[],
+  deps: CharacterWorkDependencies,
+  signal?: AbortSignal,
+): Promise<GateScores> {
+  let guess;
+  try {
+    guess = await assetGuess(drawing, deps.agentDeps, "photo", signal);
+  } catch (error) {
+    if (error instanceof AgentError) await deps.onAgentFailure?.(error);
+    throw error;
+  }
+  await deps.onAgentResult?.(guess);
+  let result;
+  try {
+    result = await assetGate({ kind: "character", media: "photo", name: character.name, description: [character.description, ...character.distinctive].join("; "), guess: guess.data, drawing, references, signal }, deps.agentDeps);
+  } catch (error) {
+    if (error instanceof AgentError) await deps.onAgentFailure?.(error);
+    throw error;
+  }
+  await deps.onAgentResult?.(result);
+  if (references.length && result.data.fidelity === null) throw new LocalizedError(msg("err.character.gateUnscored"));
+  return {
+    recognizable: result.data.recognizable,
+    ...(result.data.fidelity === null ? {} : { fidelity: result.data.fidelity }),
+    ...(result.data.limbs === null ? {} : { limbs: result.data.limbs }),
+  };
+}
+
+async function imagesFor(store: AssetStore, ids: string[]): Promise<{ items: GalleryItem[]; images: AgentImage[] }> {
+  const all = await listGallery(store);
+  const byId = new Map(all.map((item) => [item.id, item]));
+  const items: GalleryItem[] = [];
+  const images: AgentImage[] = [];
+  for (const id of [...new Set(ids)].slice(0, QUALITY_GATE.maxReferences)) {
+    const item = byId.get(id);
+    const bytes = item && await store.get(item.key);
+    if (!item || !bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id }));
+    items.push(item);
+    images.push({ data: bytes, mimeType: item.mimeType });
+  }
+  return { items, images };
+}
+
+function assignItem(card: IdentityCard, slot: (typeof allSlots)[number], itemId: string): IdentityCard {
+  const updated = { ...card, views: { ...card.views }, expressions: [...card.expressions], poses: [...card.poses], updatedAt: new Date().toISOString() };
+  if (slot.kind === "view") updated.views[slot.id as "front" | "side" | "back"] = itemId;
+  else if (slot.kind === "expression") updated.expressions.push({ id: slot.id, label: slot.label, itemId });
+  else updated.poses.push({ id: slot.id, label: slot.label, itemId });
+  return CharacterIdentityCard.parse(updated);
+}
+
+function hasSlot(card: IdentityCard, slot: (typeof allSlots)[number]): boolean {
+  if (slot.kind === "view") return Boolean(card.views[slot.id as "front" | "side" | "back"]);
+  return (slot.kind === "expression" ? card.expressions : card.poses).some((entry) => entry.id === slot.id);
+}
+
+export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule {
+  return {
+    kind: "character",
+    stages: {
+      brief: async (state) => {
+        const input = CharacterWorkInput.parse(state.input);
+        if (!(await new CharacterRepository(deps.store).get(input.characterId))) throw new LocalizedError(msg("err.character.notFound", { id: input.characterId }));
+      },
+      identity: async (state) => {
+        const input = CharacterWorkInput.parse(state.input);
+        const characters = new CharacterRepository(deps.store);
+        const character = await characters.get(input.characterId);
+        if (!character) throw new LocalizedError(msg("err.character.notFound", { id: input.characterId }));
+        let card = await characters.getIdentityCard(character.id);
+        if (!card) {
+          const now = new Date().toISOString();
+          card = CharacterIdentityCard.parse({ id: character.identityCardId ?? `${character.id}-identity-card`, characterId: character.id, views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+          await characters.saveIdentityCard(character.id, card);
+        }
+        state.input.identityCardId = card.id;
+      },
+      references: async (state) => {
+        const input = CharacterWorkInput.parse(state.input);
+        const characters = new CharacterRepository(deps.store);
+        const character = await characters.get(input.characterId);
+        const card = await characters.getIdentityCard(input.characterId);
+        if (!character || !card) throw new LocalizedError(msg("err.character.notFound", { id: input.characterId }));
+        const ids = [...character.referenceItemIds, ...cardItemIds(card)];
+        await imagesFor(deps.store, ids);
+        state.input.referenceItemIds = [...new Set(ids)];
+      },
+      generate: async (state, { signal }) => {
+        const input = CharacterWorkInput.parse(state.input);
+        const characters = new CharacterRepository(deps.store);
+        const character = await characters.get(input.characterId);
+        let card = await characters.getIdentityCard(input.characterId);
+        if (!character || !card) throw new LocalizedError(msg("err.character.notFound", { id: input.characterId }));
+        const repo = new ProjectRepo(deps.store);
+        for (const slot of allSlots) {
+          if (hasSlot(card, slot)) continue;
+          if (signal?.aborted) throw signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
+          const refs = await imagesFor(deps.store, [...character.referenceItemIds, ...cardItemIds(card)]);
+          let best: { item: GalleryItem; scores: GateScores } | undefined;
+          let prompt = `${character.name}: ${character.description}. Distinctive features: ${character.distinctive.join(", ") || character.description}. ${slot.prompt}. Keep the same character identity, face, hair, colors and clothing.`;
+          for (let attempt = 0; attempt < QUALITY_GATE.maxDraws; attempt++) {
+            const request = {
+              capability: refs.images.length ? "i2i_multiref" as const : "t2i" as const,
+              quality: "standard" as const,
+              prompt,
+              aspectRatio: "1:1" as const,
+              refs: refs.items.map((item, i) => ({ role: "character" as const, bytes: refs.images[i]!.data, mimeType: item.mimeType })),
+            };
+            const generated = await deps.gateway.generate(request, {
+              policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined },
+              episodeId: state.id,
+              stage: "generate",
+              refId: `identity-${slot.id}-${attempt + 1}`,
+              budgetCapMicros: usd(input.budgetUsd),
+              signal,
+            });
+            const file = generated.files[0];
+            if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
+            const bytes = await deps.store.get(file.key);
+            if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
+            const scores = await scoreCharacterImage(character, { data: bytes, mimeType: file.mimeType }, refs.images, deps, signal);
+            const passed = gatePasses("character", scores);
+            const item = await addGalleryItem(deps.store, bytes, {
+              media: "image", mimeType: file.mimeType,
+              source: { kind: "character", projectId: state.projectId, workId: state.id, stage: "generate" },
+              title: `${character.name} · ${slot.label}`, prompt, characterIds: [character.id],
+              tags: ["identity-card", `identity:${slot.id}`, `quality:${passed ? "passed" : "rejected"}`, `attempt:${attempt + 1}`],
+              providerId: generated.providerId, costMicros: generated.costMicros,
+            });
+            if (!best || betterGate("character", scores, best.scores)) best = { item, scores };
+            if (passed) break;
+            prompt += " Improve the identity and image quality while keeping every established character detail consistent.";
+          }
+          if (!best || !gatePasses("character", best.scores)) throw new LocalizedError(msg("err.character.qualityGate", { slot: slot.label }));
+          card = assignItem(card, slot, best.item.id);
+          await characters.saveIdentityCard(character.id, card);
+          state.input.identityCardId = card.id;
+          state.input.generatedCount = cardItemIds(card).length;
+          await repo.saveWork(state);
+        }
+      },
+      review: async (state) => {
+        const input = CharacterWorkInput.parse(state.input);
+        const card = await new CharacterRepository(deps.store).getIdentityCard(input.characterId);
+        if (!card || card.expressions.length !== 4 || card.poses.length !== 4 || !card.views.front || !card.views.side || !card.views.back) {
+          throw new LocalizedError(msg("err.character.cardIncomplete"));
+        }
+        // Hazır durumu, Stüdyo'daki açık insan onayı verir.
+      },
+    },
+  };
+}

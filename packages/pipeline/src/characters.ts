@@ -1,10 +1,11 @@
-import { CharacterUpdate, LocalizedError, msg, NewCharacter, SharedCharacter, type CharacterUpdate as CharacterPatch, type NewCharacter as NewCharacterInput, type SharedCharacter as SharedCharacterRecord } from "@ys/core";
+import { CharacterIdentityCard, CharacterUpdate, LocalizedError, msg, NewCharacter, SharedCharacter, type CharacterIdentityCard as IdentityCard, type CharacterUpdate as CharacterPatch, type NewCharacter as NewCharacterInput, type SharedCharacter as SharedCharacterRecord } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import { libraryIdOf, listLibraryCharacters, type LibraryCharacter } from "./library.ts";
 
 const CHARACTER_PREFIX = "library/characters/";
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 const characterKey = (id: string) => `${CHARACTER_PREFIX}${id}/character.json`;
+export const identityCardKey = (id: string) => `${CHARACTER_PREFIX}${id}/identity-card.json`;
 
 function validateId(id: string): void {
   if (typeof id !== "string" || !ID_PATTERN.test(id)) throw new LocalizedError(msg("err.character.invalidId", { id: String(id) }));
@@ -49,6 +50,23 @@ export class CharacterRepository {
     if (parsed.success && parsed.data.id === id) return parsed.data;
     const legacy = (await listLibraryCharacters(this.store)).find((character) => libraryIdOf(character.key) === id);
     return legacy ? libraryCharacterOf(legacy) : null;
+  }
+
+  async getIdentityCard(id: string): Promise<IdentityCard | null> {
+    validateId(id);
+    const stored = await getJson<unknown>(this.store, identityCardKey(id)).catch(() => null);
+    const parsed = CharacterIdentityCard.safeParse(stored);
+    return parsed.success && parsed.data.characterId === id ? parsed.data : null;
+  }
+
+  async saveIdentityCard(id: string, raw: IdentityCard): Promise<IdentityCard> {
+    validateId(id);
+    const card = CharacterIdentityCard.parse(raw);
+    if (card.characterId !== id) throw new LocalizedError(msg("err.character.cardMismatch"));
+    if (!(await this.get(id))) throw new LocalizedError(msg("err.character.notFound", { id }));
+    await putJson(this.store, identityCardKey(id), card);
+    await this.update(id, { identityCardId: card.id });
+    return card;
   }
 
   async list(): Promise<SharedCharacterRecord[]> {
