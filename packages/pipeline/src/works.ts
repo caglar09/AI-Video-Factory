@@ -1,5 +1,6 @@
 import { GalleryItem, LocalizedError, msg, WORK_KINDS, WORK_KINDS_BY_ID, type GalleryMedia, type WorkKindId } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
+import { acquireLockForKey } from "./lock.ts";
 
 const putJson = (store: AssetStore, key: string, value: unknown) => store.put(key, new TextEncoder().encode(JSON.stringify(value)), "application/json");
 async function getJson<T>(store: AssetStore, key: string): Promise<T | null> {
@@ -62,6 +63,7 @@ export class ProjectRepo {
   async createWork(projectId: string, kind: WorkKindId, input: Record<string, unknown> = {}): Promise<WorkState> {
     validateId(projectId);
     if (!WORK_KINDS.includes(kind)) throw new LocalizedError(msg("err.work.unknownKind", { kind: String(kind) }));
+    if (!(await this.get(projectId))) throw new LocalizedError(msg("err.work.projectMissing", { id: projectId }));
     const work: WorkState = { id: randomId(), projectId, kind, createdAt: new Date().toISOString(), input, done: {}, approved: {}, stats: {} };
     await putJson(this.store, workKey(projectId, work.id), work);
     return work;
@@ -153,34 +155,40 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
   if (!WORK_KINDS.includes(state.kind)) throw new LocalizedError(msg("err.work.unknownKind", { kind: String(state.kind) }));
   if (state.kind !== module.kind) throw new LocalizedError(msg("err.work.moduleMismatch"));
   const kind = WORK_KINDS_BY_ID[state.kind];
+  if (kind.status !== "ready") throw new LocalizedError(msg("err.work.notReady", { kind: state.kind }));
   const stages = kind.stages;
   for (const stage of [opts.until, opts.only, opts.from]) if (stage && !stages.includes(stage)) throw new LocalizedError(msg("err.work.unknownStage", { stage }));
-  if (opts.from) for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
-  const selected = opts.only ? [opts.only] : opts.from ? stages.slice(stages.indexOf(opts.from)) : stages;
-  for (const stage of selected) {
-    if (opts.signal?.aborted) throw opts.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
-    const gate = Object.entries(kind.gates).find(([, target]) => target === stage)?.[0];
-    if (gate && !state.approved[gate]) {
-      state.waitingFor = gate;
-      await putJson(store, workKey(state.projectId, state.id), state);
-      return state;
+  const release = await acquireLockForKey(store, `${state.projectId}/${state.id}`, `projects/${state.projectId}/works/${state.id}/lock`);
+  try {
+    if (opts.from) for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
+    const selected = opts.only ? [opts.only] : opts.from ? stages.slice(stages.indexOf(opts.from)) : stages;
+    for (const stage of selected) {
+      if (opts.signal?.aborted) throw opts.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
+      const gate = Object.entries(kind.gates).find(([, target]) => target === stage)?.[0];
+      if (gate && !state.approved[gate]) {
+        state.waitingFor = gate;
+        await putJson(store, workKey(state.projectId, state.id), state);
+        return state;
+      }
+      const run = module.stages[stage];
+      if (!run) throw new LocalizedError(msg("err.work.missingStage", { stage }));
+      try {
+        await run(state, { signal: opts.signal });
+        state.done[stage] = new Date().toISOString();
+        state.stats[stage] = (state.stats[stage] ?? 0) + 1;
+        delete state.lastError;
+        delete state.waitingFor;
+        await putJson(store, workKey(state.projectId, state.id), state);
+      } catch (error) {
+        state.lastError = { stage, message: error instanceof Error ? error.message : String(error), at: new Date().toISOString() };
+        await putJson(store, workKey(state.projectId, state.id), state);
+        throw error;
+      }
+      if (opts.until === stage) break;
     }
-    const run = module.stages[stage];
-    if (!run) throw new LocalizedError(msg("err.work.missingStage", { stage }));
-    try {
-      await run(state, { signal: opts.signal });
-      state.done[stage] = new Date().toISOString();
-      state.stats[stage] = (state.stats[stage] ?? 0) + 1;
-      delete state.lastError;
-      delete state.waitingFor;
-      await putJson(store, workKey(state.projectId, state.id), state);
-    } catch (error) {
-      state.lastError = { stage, message: error instanceof Error ? error.message : String(error), at: new Date().toISOString() };
-      await putJson(store, workKey(state.projectId, state.id), state);
-      throw error;
-    }
-    if (opts.until === stage) break;
+    return state;
+  } finally {
+    await release();
   }
-  return state;
 }
 

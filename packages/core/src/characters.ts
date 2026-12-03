@@ -1,0 +1,48 @@
+import { z } from "zod";
+
+const CharacterId = z.string().regex(/^[a-z0-9][a-z0-9-]*$/);
+
+export const SharedCharacter = z.object({
+  id: CharacterId,
+  name: z.string().trim().min(1),
+  description: z.string(),
+  distinctive: z.array(z.string()).default([]),
+  reference: z.string().optional(),
+  stylePack: z.string().optional(),
+  artStyle: z.string().optional(),
+  lineStyle: z.string().optional(),
+  source: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("bank"), key: z.string().regex(/^library\/vector\/character\/[0-9a-f]{32}\.svg$/) }),
+    z.object({ type: z.literal("studio") }),
+  ]),
+  referenceItemIds: z.array(z.string()).default([]),
+  identityCardId: z.string().optional(),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+});
+export type SharedCharacter = z.infer<typeof SharedCharacter>;
+
+export const NewCharacter = z.object({
+  name: z.string().trim().min(1),
+  description: z.string(),
+  distinctive: z.array(z.string()).default([]),
+  reference: z.string().optional(),
+  stylePack: z.string().optional(),
+  artStyle: z.string().optional(),
+  lineStyle: z.string().optional(),
+  referenceItemIds: z.array(z.string()).default([]),
+});
+export type NewCharacter = z.input<typeof NewCharacter>;
+
+export const CharacterUpdate = z.object({
+  name: z.string().trim().min(1).optional(),
+  description: z.string().optional(),
+  distinctive: z.array(z.string()).optional(),
+  reference: z.string().optional(),
+  stylePack: z.string().optional(),
+  artStyle: z.string().optional(),
+  lineStyle: z.string().optional(),
+  referenceItemIds: z.array(z.string()).optional(),
+  identityCardId: z.string().optional(),
+});
+export type CharacterUpdate = z.input<typeof CharacterUpdate>;

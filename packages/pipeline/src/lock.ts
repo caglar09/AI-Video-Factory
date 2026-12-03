@@ -64,9 +64,8 @@ export async function deadLock(store: AssetStore, id: string): Promise<boolean> 
 }
 
 /** Kilidi alır; başka canlı süreç tutuyorsa hata. Dönen fonksiyon kilidi bırakır (yalnız kendi kilidiyse). */
-export async function acquireLock(store: AssetStore, id: string): Promise<() => Promise<void>> {
+export async function acquireLockForKey(store: AssetStore, id: string, key: string): Promise<() => Promise<void>> {
   if (!store.compareAndSwap) throw new LocalizedError(msg("err.lock.unsupported"));
-  const key = lockKey(id);
   const mine: RunLock = { pid: process.pid, host: hostname(), startedAt: new Date().toISOString(), token: randomUUID() };
   const bytes = new TextEncoder().encode(JSON.stringify(mine));
   for (let attempt = 0; attempt < 8; attempt++) {
@@ -82,4 +81,8 @@ export async function acquireLock(store: AssetStore, id: string): Promise<() => 
     }
   }
   throw new LocalizedError(msg("err.lock.contended", { id }));
+}
+
+export async function acquireLock(store: AssetStore, id: string): Promise<() => Promise<void>> {
+  return acquireLockForKey(store, id, lockKey(id));
 }
