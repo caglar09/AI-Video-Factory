@@ -83,6 +83,20 @@ const runningFor = (heartbeatAgoMs: number): Partial<EpisodeState> => ({
 });
 
 describe("photo work API", () => {
+  it("records review approval only after the work has reached its gate", async () => {
+    const repo = new ProjectRepo(server.store());
+    const project = await repo.create("Game review");
+    const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], count: 1, styleDescription: "pixel", maxCostMicroUsd: 100 });
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(409);
+    state.waitingFor = "review";
+    await repo.saveWork(state);
+    const approved = await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }));
+    expect(approved.status).toBe(200);
+    expect((await repo.getWork(project.id, state.id))?.approved.review).toEqual(expect.any(String));
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: "missing" }))).status).toBe(404);
+    await repo.delete(project.id);
+  });
+
   it("creates projects, validates and starts photo work, returns status and shared gallery", async () => {
     expect((await projects.GET(new Request("http://localhost"))).status).toBe(200);
     expect((await projects.POST(post({ name: "  " }))).status).toBe(400);
@@ -239,7 +253,7 @@ describe("photo work API", () => {
     expect(finalCharacters[0]?.identityItems).toHaveLength(11);
     expect(characterRecord?.name).toBe("Mina");
     const invalidKind = await new ProjectRepo(server.store()).createWork(project.id, "game-asset", { prompt: "x" });
-    expect((await works.POST(post({ workId: invalidKind.id }), params({ id: project.id }))).status).toBe(404);
+    expect((await works.POST(post({ workId: invalidKind.id }), params({ id: project.id }))).status).toBe(400);
   });
 
   it("rejects identity-card approval while its character work is running", async () => {

@@ -504,6 +504,8 @@ export const PIPELINE_MESSAGES = {
   "err.gameAsset.incomplete": { tr: "Bazı oyun varlığı öğeleri henüz tamamlanmadı", en: "Some game asset items are not complete yet" },
   "err.gameAsset.changed": { tr: "Oyun varlığı girdisi kayıtlı öğelerle eşleşmiyor", en: "Game asset input does not match the saved items" },
   "err.gameAsset.transparency": { tr: "Oyun varlığı görseli şeffaflık denetiminden geçirilemedi", en: "Game asset image could not be processed for transparency" },
+  "err.gameAsset.retryItems": { tr: "Yeniden denenecek öğe numaraları geçersiz", en: "The selected game asset retry item numbers are invalid" },
+  "err.gameAsset.notWaiting": { tr: "Bu oyun varlığı işi inceleme onayı beklemiyor", en: "This game asset work is not waiting for review approval" },
   "err.gameAsset.inputRequired": { tr: "Oyun varlığı üretimi için proje, varlık türü ve öğe adları dahil geçerli iş girdisi gerekli.", en: "Game asset production requires valid work input including project, asset type, and item names." },
   "err.character.invalidId": { tr: "Geçersiz karakter kimliği: {id}", en: "Invalid character ID: {id}" },
   "err.character.notFound": { tr: "Karakter bulunamadı: {id}", en: "Character not found: {id}" },

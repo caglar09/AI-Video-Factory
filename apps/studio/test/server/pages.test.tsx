@@ -70,6 +70,7 @@ vi.mock("../../src/lib/server", () => ({
 vi.mock("../../src/lib/update", () => ({ updateInfo: async () => fake.update }));
 vi.mock("../../src/app/footage-form", () => ({ FootageForm: () => <div data-footage-form="" /> }));
 vi.mock("../../src/app/photo-form", () => ({ PhotoForm: () => <div data-photo-form="" /> }));
+vi.mock("../../src/app/game-asset-form", () => ({ GameAssetForm: () => <div data-game-asset-form="" /> }));
 vi.mock("../../src/app/youtube-form", () => ({ YoutubeForm: () => <div data-youtube-form="" /> }));
 vi.mock("../../src/app/motion-form", () => ({ MotionForm: () => <div data-motion-form="" /> }));
 vi.mock("../../src/app/new-episode-form", () => ({
@@ -575,11 +576,12 @@ describe("Araçlar", () => {
     expect(h).toContain('href="/tools/model3d"');
   });
 
-  it("shows a planned kind page in English and existing video link in Turkish", async () => {
+  it("shows the ready game asset form in English and existing video link in Turkish", async () => {
     fake.cookie = "en";
     const gameAsset = await html(WorkKindPage({ params: Promise.resolve({ kind: "game-asset" }) }));
     expect(text(gameAsset)).toContain("Game asset tool");
-    expect(text(gameAsset)).toContain("This tool does not produce anything yet.");
+    expect(gameAsset).toContain("data-game-asset-form");
+    expect(text(gameAsset)).toContain("Transparency");
     expect(text(gameAsset)).toContain("Generate");
     fake.cookie = "tr";
     const video = await html(WorkKindPage({ params: Promise.resolve({ kind: "video" }) }));

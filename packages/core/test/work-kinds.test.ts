@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { GameAssetInput, WORK_KINDS_BY_ID, gameAssetIdempotencyKey } from "../src/index.ts";
 
 describe("game asset work contract", () => {
-  it("keeps game assets planned and validates the bounded input", () => {
+  it("enables game assets after 2b and validates the bounded input", () => {
     const base = { projectId: "project-1", assetType: "icon", names: ["asset"] };
-    expect(WORK_KINDS_BY_ID["game-asset"].status).toBe("planned");
+    expect(WORK_KINDS_BY_ID["game-asset"].status).toBe("ready");
     expect(GameAssetInput.parse({ ...base, styleLockId: "style-1", count: 30, maxCostMicroUsd: 100 }).count).toBe(30);
     expect(GameAssetInput.parse({ ...base, styleDescription: "  watercolor  ", maxCostMicroUsd: 100 })).toMatchObject({ styleDescription: "watercolor", count: 1 });
     for (const input of [
