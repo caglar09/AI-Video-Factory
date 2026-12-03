@@ -86,7 +86,13 @@ describe("Codex CLI image adapter", () => {
     const dir = join(home, "generated_images", id);
     mkdirSync(dir);
     writeFileSync(join(dir, "exec-e9e0fa39-6748-42e1-bd82-dd6b9639da09.png"), PNG);
-    completes([JSON.stringify({ type: "thread.started", thread_id: id }), JSON.stringify({ type: "turn.completed" })].join("\n"));
+    completes([
+      { type: "thread.started", thread_id: id },
+      { type: "turn.started" },
+      { type: "item.completed", item: { type: "agent_message" } },
+      { type: "item.completed", item: { type: "agent_message" } },
+      { type: "turn.completed" },
+    ].map((event) => JSON.stringify(event)).join("\n"));
     const result = await new CodexCliImageAdapter().generate(req, ctx);
     expect([...result.files[0]!.bytes]).toEqual([...PNG]);
     writeFileSync(join(dir, "exec-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.png"), PNG);
