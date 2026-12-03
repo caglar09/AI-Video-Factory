@@ -78,6 +78,7 @@ describe("Codex CLI image adapter", () => {
       expect(paths).toHaveLength(2);
       expect(readFileSync(paths[0]!)).toEqual(PNG);
       expect(readFileSync(paths[1]!)).toEqual(jpeg);
+      expect(args.at(-2)).toBe("--");
       expect(args.at(-1)).toContain("preserve the referenced character's identity");
       return complete(command, args, options);
     });

@@ -50,13 +50,14 @@ export class CodexCliImageAdapter implements ProviderAdapter {
         const bytes = Buffer.from(ref.bytes);
         if (bytes.length < PNG.length || bytes.length > MAX_IMAGE_BYTES) throw new LocalizedError(msg("gw.codex.refSize"));
         const png = bytes.subarray(0, PNG.length).equals(PNG);
+        // Bu yalnızca ucuz bir imza kontrolüdür; görselin gerçek çözümlemesini Codex yapar.
         const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes.at(-2) === 0xff && bytes.at(-1) === 0xd9;
         if (!png && !jpeg) throw new LocalizedError(msg("gw.codex.refFormat"));
         const path = join(work, `reference-${index}.${png ? "png" : "jpg"}`);
         await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
         args.push("-i", path);
       }
-      args.push(PROMPT(req.prompt!, !!req.refs?.length));
+      args.push("--", PROMPT(req.prompt!, !!req.refs?.length));
       const env: Record<string, string> = {};
       for (const key of ["PATH", "HOME", "CODEX_HOME", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE"]) {
         const value = process.env[key];
