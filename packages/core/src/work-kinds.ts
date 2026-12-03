@@ -21,6 +21,8 @@ export interface GameAssetItemState {
   status: GameAssetItemStatus;
   paidImageCostMicroUsd: number;
   outputKey?: string;
+  outputMimeType?: string;
+  providerId?: string;
 }
 
 export const GameAssetInput = z.object({

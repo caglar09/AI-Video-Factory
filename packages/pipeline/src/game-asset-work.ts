@@ -1,0 +1,68 @@
+import { createHash } from "node:crypto";
+import { LocalizedError, msg, parseGameAssetProductionInput, stylePackOf } from "@ys/core";
+import type { GenerationRequest, MediaGateway } from "@ys/media-gateway";
+import type { AssetStore } from "@ys/storage";
+import { CharacterRepository } from "./characters.ts";
+import { runGameAssetItems } from "./game-asset.ts";
+import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
+
+export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<MediaGateway, "generate">; retryItems?: number[] }): WorkModule {
+  const inputOf = (state: WorkState) => {
+    const input = parseGameAssetProductionInput(state.input);
+    if (input.projectId !== state.projectId) throw new LocalizedError(msg("err.gameAsset.changed"));
+    return input;
+  };
+  return {
+    kind: "game-asset",
+    stages: {
+      brief: async (state) => {
+        const input = inputOf(state);
+        if (input.styleLockId && !stylePackOf(input.styleLockId)) throw new LocalizedError(msg("err.photo.stylePack"));
+        if (input.characterId) {
+          const characters = new CharacterRepository(deps.store);
+          const character = await characters.get(input.characterId);
+          const card = await characters.getIdentityCard(input.characterId);
+          if (!character || !card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id: input.characterId }));
+        }
+      },
+      prompt: async (state) => {
+        const input = inputOf(state);
+        const style = input.styleLockId ? stylePackOf(input.styleLockId)?.promptPrefix : input.styleDescription;
+        if (!style) throw new LocalizedError(msg("err.photo.stylePack"));
+        state.input.resolvedPrompts = Array.from({ length: input.count }, (_, index) => `${style}\n${input.assetType}: ${input.names[index % input.names.length]}. ${input.description} ${input.variants[index % (input.variants.length || 1)] ?? ""}. Isolated on a solid ${input.backgroundColor} background.`);
+      },
+      generate: async (state, { signal }) => {
+        const input = inputOf(state);
+        const prompts = state.input.resolvedPrompts;
+        if (!Array.isArray(prompts) || prompts.length !== input.count || prompts.some((value) => typeof value !== "string")) throw new LocalizedError(msg("err.photo.promptMissing"));
+        const refs: NonNullable<GenerationRequest["refs"]> = [];
+        if (input.characterId) {
+          const characters = new CharacterRepository(deps.store);
+          const card = await characters.getIdentityCard(input.characterId);
+          if (!card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id: input.characterId }));
+          const gallery = await listGallery(deps.store);
+          for (const id of [card.views.front, card.views.side, card.views.back].filter((value): value is string => !!value)) {
+            const item = gallery.find((candidate) => candidate.id === id);
+            const bytes = item && await deps.store.get(item.key);
+            if (!item || !bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id }));
+            refs.push({ role: "character", bytes, mimeType: item.mimeType });
+          }
+        }
+        const requests: GenerationRequest[] = prompts.map((prompt, index) => ({ capability: refs.length ? "i2i_multiref" : "t2i", quality: "standard", prompt, negativePrompt: input.negativePrompt || undefined, aspectRatio: "1:1", seed: createHash("sha256").update(`${state.projectId}/${state.id}/${index}`).digest().readUInt32BE(), ...(refs.length ? { refs } : {}) }));
+        try {
+          await runGameAssetItems(state, { ...deps, requests, signal });
+        } finally {
+          const repo = new ProjectRepo(deps.store);
+          const existing = await listGallery(deps.store, { kind: "game-asset", projectId: state.projectId });
+          for (const item of state.items ?? []) {
+            if (item.status !== "done" || !item.outputKey || existing.some((candidate) => candidate.source.workId === state.id && candidate.tags.includes(`index:${item.index}`))) continue;
+            const bytes = await deps.store.get(item.outputKey);
+            if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
+            await addGalleryItem(deps.store, bytes, { media: "image", mimeType: item.outputMimeType ?? "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "generate" }, title: input.names[item.index % input.names.length], prompt: prompts[item.index] as string, characterIds: input.characterId ? [input.characterId] : [], stylePack: input.styleLockId, tags: ["game-asset", `index:${item.index}`, `type:${input.assetType}`, "transparency:pending"], costMicros: item.paidImageCostMicroUsd, providerId: item.providerId });
+            await repo.saveWork(state);
+          }
+        }
+      },
+    },
+  };
+}

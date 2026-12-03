@@ -1,0 +1,110 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, vi } from "vitest";
+import { FsAssetStore } from "@ys/storage";
+import { ProjectRepo, listGallery } from "../src/works.ts";
+import { GameAssetWorkModule } from "../src/game-asset-work.ts";
+
+it("creates an item through the shared executor and persists it in the gallery", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], count: 1, styleDescription: "pixel art", maxCostMicroUsd: 100 });
+  await store.put("generated/image.png", new Uint8Array([1, 2, 3]));
+  const generate = vi.fn(async () => ({ files: [{ key: "generated/image.png", uri: "generated/image.png", mimeType: "image/png" }], providerId: "fake", requestHash: "hash", costMicros: 0, cacheHit: false }));
+  const module = GameAssetWorkModule({ store, gateway: { generate } });
+  await module.stages.brief!(state, {});
+  await module.stages.prompt!(state, {});
+  await module.stages.generate!(state, {});
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(state.items?.[0]?.status).toBe("done");
+  expect((await listGallery(store, { kind: "game-asset", projectId: project.id }))[0]).toMatchObject({ source: { workId: state.id }, providerId: "fake", tags: expect.arrayContaining(["game-asset", "index:0"]) });
+});
+
+it("uses distinct repeatable requests for 30 items and skips completed items on resume", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], count: 30, styleDescription: "pixel", maxCostMicroUsd: 100 });
+  await store.put("generated/image.png", new Uint8Array([1]));
+  const seeds: (number | undefined)[] = [];
+  const gateway = { generate: vi.fn(async (request: import("@ys/media-gateway").GenerationRequest) => { seeds.push(request.seed); return { files: [{ key: "generated/image.png", uri: "generated/image.png", mimeType: "image/png" }], providerId: "fake", requestHash: "hash", costMicros: 0, cacheHit: false }; }) };
+  const module = GameAssetWorkModule({ store, gateway });
+  await module.stages.brief!(state, {});
+  await module.stages.prompt!(state, {});
+  await module.stages.generate!(state, {});
+  await module.stages.generate!(state, {});
+  expect(gateway.generate).toHaveBeenCalledTimes(30);
+  expect(new Set(seeds).size).toBe(30);
+  expect(await listGallery(store, { kind: "game-asset", projectId: project.id })).toHaveLength(30);
+});
+
+it("rejects mismatched projects, invalid styles, unfinished prompts and unavailable characters", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const input = { projectId: project.id, assetType: "icon", names: ["potion"], count: 1, styleDescription: "pixel", maxCostMicroUsd: 100 };
+  const state = await repo.createWork(project.id, "game-asset", input);
+  const gateway = { generate: vi.fn(async () => ({ files: [], providerId: "fake", requestHash: "hash", costMicros: 0, cacheHit: false })) };
+  const module = GameAssetWorkModule({ store, gateway });
+  state.input = { ...input, projectId: "wrong" };
+  await expect(module.stages.brief!(state, {})).rejects.toThrow();
+  state.input = { ...input, styleDescription: undefined, styleLockId: "missing" };
+  await expect(module.stages.brief!(state, {})).rejects.toThrow();
+  await expect(module.stages.prompt!(state, {})).rejects.toThrow();
+  state.input = { ...input, characterId: "missing" };
+  await expect(module.stages.brief!(state, {})).rejects.toThrow();
+  state.input.resolvedPrompts = ["potion"];
+  await expect(module.stages.generate!(state, {})).rejects.toThrow();
+  state.input = { ...input };
+  await expect(module.stages.generate!(state, {})).rejects.toThrow();
+  state.input.resolvedPrompts = [42];
+  await expect(module.stages.generate!(state, {})).rejects.toThrow();
+  state.input.resolvedPrompts = [];
+  await expect(module.stages.generate!(state, {})).rejects.toThrow();
+});
+
+it("uses approved character references and reports missing reference or output bytes", async () => {
+  const { CharacterIdentityCard, STYLE_PACKS } = await import("@ys/core");
+  const { CharacterRepository } = await import("../src/characters.ts");
+  const { addGalleryItem } = await import("../src/works.ts");
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const characters = new CharacterRepository(store);
+  const character = await characters.create({ name: "Hero", description: "Hero", distinctive: [] });
+  const source = await repo.createWork(project.id, "character", {});
+  const reference = await addGalleryItem(store, new Uint8Array([4]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: source.id, stage: "generate" }, characterIds: [character.id], tags: [] });
+  const now = new Date().toISOString();
+  const card = CharacterIdentityCard.parse({ id: "card", characterId: character.id, views: { front: reference.id, side: reference.id, back: reference.id }, expressions: Array.from({ length: 4 }, (_, i) => ({ id: `e${i}`, label: `e${i}`, itemId: reference.id })), poses: Array.from({ length: 4 }, (_, i) => ({ id: `p${i}`, label: `p${i}`, itemId: reference.id })), status: "ready", createdAt: now, updatedAt: now });
+  await characters.saveIdentityCard(character.id, card);
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["hero"], count: 1, styleLockId: STYLE_PACKS[0]!.id, characterId: character.id, negativePrompt: "text", variants: ["blue"], maxCostMicroUsd: 100 });
+  const gateway = { generate: vi.fn(async () => ({ files: [{ key: "missing-output", uri: "missing-output", mimeType: "image/png" }], providerId: "fake", requestHash: "hash", costMicros: 0, cacheHit: false })) };
+  const module = GameAssetWorkModule({ store, gateway });
+  await module.stages.brief!(state, {});
+  await module.stages.prompt!(state, {});
+  await store.delete(reference.key);
+  await expect(module.stages.generate!(state, {})).rejects.toThrow();
+  await store.put(reference.key, new Uint8Array([4]));
+  await expect(module.stages.generate!(state, {})).rejects.toThrow();
+  expect(gateway.generate).toHaveBeenCalledTimes(1);
+  expect((gateway.generate.mock.calls as unknown as [Record<string, unknown>][])[0]![0]).toMatchObject({ capability: "i2i_multiref", negativePrompt: "text" });
+  await store.put("missing-output", new Uint8Array([9]));
+  delete state.items![0]!.outputMimeType;
+  await module.stages.generate!(state, {});
+  expect((await listGallery(store, { kind: "game-asset" }))[0]).toMatchObject({ characterIds: [character.id], mimeType: "image/png" });
+});
+
+it("preserves a failure before the item list is initialized", async () => {
+  const executor = await import("../src/game-asset.ts");
+  const failure = vi.spyOn(executor, "runGameAssetItems").mockRejectedValueOnce(new Error("executor failed"));
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], styleDescription: "pixel", maxCostMicroUsd: 100 });
+  const module = GameAssetWorkModule({ store, gateway: { generate: vi.fn() } });
+  await module.stages.prompt!(state, {});
+  await expect(module.stages.generate!(state, {})).rejects.toThrow("executor failed");
+  failure.mockRestore();
+});

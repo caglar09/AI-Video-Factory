@@ -46,6 +46,8 @@ export async function runGameAssetItems(state: WorkState, deps: {
     item.paidImageCostMicroUsd += result.costMicros;
     state.paidImageCostMicroUsd = (state.paidImageCostMicroUsd ?? 0) + result.costMicros;
     item.outputKey = result.files[0]?.key;
+    item.outputMimeType = result.files[0]?.mimeType;
+    item.providerId = result.providerId;
     item.status = item.outputKey ? "done" : "failed";
     await repo.saveWork(state);
     if (!item.outputKey) throw new LocalizedError(msg("err.photo.noOutput"));
