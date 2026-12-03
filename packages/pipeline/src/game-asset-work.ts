@@ -7,6 +7,8 @@ import { processGameAssetImage } from "./game-asset-transparency.ts";
 import { runGameAssetItems } from "./game-asset.ts";
 import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
 
+const outputKeyTag = (key: string) => `output-key:${createHash("sha256").update(key).digest("hex")}`;
+
 export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<MediaGateway, "generate">; retryItems?: number[] }): WorkModule {
   const inputOf = (state: WorkState) => {
     const input = parseGameAssetProductionInput(state.input);
@@ -56,10 +58,13 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
           const repo = new ProjectRepo(deps.store);
           const existing = await listGallery(deps.store, { kind: "game-asset", projectId: state.projectId });
           for (const item of state.items ?? []) {
-            if (item.status !== "done" || !item.outputKey || existing.some((candidate) => candidate.source.workId === state.id && candidate.tags.includes(`index:${item.index}`))) continue;
-            const bytes = await deps.store.get(item.outputKey);
+            const outputKey = item.outputKey;
+            if (item.status !== "done" || !outputKey) continue;
+            const keyTag = outputKeyTag(outputKey);
+            if (existing.some((candidate) => candidate.source.workId === state.id && candidate.source.stage === "generate" && candidate.tags.includes(`index:${item.index}`) && candidate.tags.includes(keyTag))) continue;
+            const bytes = await deps.store.get(outputKey);
             if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-            await addGalleryItem(deps.store, bytes, { media: "image", mimeType: item.outputMimeType ?? "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "generate" }, title: input.names[item.index % input.names.length], prompt: prompts[item.index] as string, characterIds: input.characterId ? [input.characterId] : [], stylePack: input.styleLockId, tags: ["game-asset", `index:${item.index}`, `type:${input.assetType}`, "transparency:pending"], costMicros: item.paidImageCostMicroUsd, providerId: item.providerId });
+            await addGalleryItem(deps.store, bytes, { media: "image", mimeType: item.outputMimeType ?? "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "generate" }, title: input.names[item.index % input.names.length], prompt: prompts[item.index] as string, characterIds: input.characterId ? [input.characterId] : [], stylePack: input.styleLockId, tags: ["game-asset", `index:${item.index}`, `type:${input.assetType}`, keyTag, "transparency:pending"], costMicros: item.paidImageCostMicroUsd, providerId: item.providerId });
             await repo.saveWork(state);
           }
         }
@@ -68,17 +73,19 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
         const input = inputOf(state);
         const repo = new ProjectRepo(deps.store);
         for (const item of state.items ?? []) {
-          if (!item.outputKey || item.transparencyKey) continue;
-          const bytes = await deps.store.get(item.outputKey);
+          const outputKey = item.outputKey;
+          if (!outputKey || item.transparencyKey) continue;
+          const keyTag = outputKeyTag(outputKey);
+          const bytes = await deps.store.get(outputKey);
           if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
           let result;
           try {
-            result = await processGameAssetImage(bytes, { size: input.size, backgroundColor: input.backgroundColor });
+            result = await processGameAssetImage(bytes, { size: input.size, backgroundColor: input.backgroundColor, backgroundMode: input.backgroundMode });
           } catch {
             throw new LocalizedError(msg("err.gameAsset.transparency"));
           }
           const original = (await listGallery(deps.store, { kind: "game-asset", projectId: state.projectId }))
-            .find((candidate) => candidate.source.workId === state.id && candidate.tags.includes(`index:${item.index}`));
+            .find((candidate) => candidate.source.workId === state.id && candidate.source.stage === "generate" && candidate.tags.includes(`index:${item.index}`) && candidate.tags.includes(keyTag));
           const preview = await addGalleryItem(deps.store, result.png, {
             media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "transparency" },
             title: input.names[item.index % input.names.length], prompt: original?.prompt, characterIds: input.characterId ? [input.characterId] : [],

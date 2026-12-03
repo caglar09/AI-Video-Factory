@@ -45,12 +45,18 @@ export async function runGameAssetItems(state: WorkState, deps: {
     }
     item.paidImageCostMicroUsd += result.costMicros;
     state.paidImageCostMicroUsd = (state.paidImageCostMicroUsd ?? 0) + result.costMicros;
-    item.outputKey = result.files[0]?.key;
+    const outputKey = result.files[0]?.key;
+    if (item.outputKey !== outputKey) {
+      delete item.transparencyKey;
+      delete item.transparencyStatus;
+      delete item.transparencyIssues;
+    }
+    item.outputKey = outputKey;
     item.outputMimeType = result.files[0]?.mimeType;
     item.providerId = result.providerId;
     item.status = item.outputKey ? "done" : "failed";
     await repo.saveWork(state);
     if (!item.outputKey) throw new LocalizedError(msg("err.photo.noOutput"));
   }
-  if (state.items.some((item) => item.status !== "done")) throw new LocalizedError(msg("err.gameAsset.incomplete"));
+  if (state.items.some((item) => item.status !== "done" && item.status !== "review")) throw new LocalizedError(msg("err.gameAsset.incomplete"));
 }

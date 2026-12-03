@@ -21,6 +21,19 @@ it("persists completed items and never submits them twice", async () => {
   expect((await repo.getWork(project.id, state.id))?.items?.[0]).toMatchObject({ status: "done", outputKey: "blob", paidImageCostMicroUsd: 10 });
 });
 
+it("keeps transparency data when an explicit retry returns the same output key", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["asset"], count: 1, maxCostMicroUsd: 100, styleDescription: "pixel" });
+  const generate = vi.fn(async () => ({ files: [{ key: "same", uri: "same", mimeType: "image/png" }], requestHash: "hash", providerId: "fake", costMicros: 10, cacheHit: false }));
+  const deps = { store, gateway: { generate }, requests: [{ capability: "t2i" as const, quality: "standard" as const, prompt: "icon" }] };
+  await runGameAssetItems(state, deps);
+  Object.assign(state.items![0]!, { status: "review", transparencyKey: "preview", transparencyStatus: "review", transparencyIssues: ["halo"] });
+  await runGameAssetItems(state, { ...deps, retryItems: [0] });
+  expect(state.items?.[0]).toMatchObject({ outputKey: "same", transparencyKey: "preview", transparencyStatus: "review", transparencyIssues: ["halo"] });
+});
+
 it("stops after a lost response, and only retries the chosen item", async () => {
   const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-")));
   const repo = new ProjectRepo(store);

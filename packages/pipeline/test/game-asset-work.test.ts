@@ -1,10 +1,11 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { FsAssetStore } from "@ys/storage";
-import { ProjectRepo, listGallery } from "../src/works.ts";
+import { ProjectRepo, listGallery, runWork } from "../src/works.ts";
 import { GameAssetWorkModule } from "../src/game-asset-work.ts";
 
 it("creates an item through the shared executor and persists it in the gallery", async () => {
@@ -39,6 +40,74 @@ it("uses distinct repeatable requests for 30 items and skips completed items on 
   expect(gateway.generate).toHaveBeenCalledTimes(30);
   expect(new Set(seeds).size).toBe(30);
   expect(await listGallery(store, { kind: "game-asset", projectId: project.id })).toHaveLength(30);
+});
+
+it("resumes from generate after transparency without failing or duplicating the source", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Resume game asset");
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], size: 2, styleDescription: "pixel", maxCostMicroUsd: 100 });
+  const png = await sharp(Buffer.from([255, 0, 255, 30, 80, 140, 30, 80, 140, 30, 80, 140]), { raw: { width: 2, height: 2, channels: 3 } }).png().toBuffer();
+  await store.put("generated/resume.png", png);
+  const generate = vi.fn(async () => ({ files: [{ key: "generated/resume.png", uri: "generated/resume.png", mimeType: "image/png" }], providerId: "fake", requestHash: "hash", costMicros: 0, cacheHit: false }));
+  const module = GameAssetWorkModule({ store, gateway: { generate } });
+  await runWork(store, state, module, { until: "transparency" });
+  const previewKey = state.items?.[0]?.transparencyKey;
+  await runWork(store, state, module, { from: "generate", until: "generate" });
+  expect(generate).toHaveBeenCalledTimes(1);
+  expect(state.items?.[0]).toMatchObject({ status: "review", transparencyKey: previewKey });
+  expect((await listGallery(store, { kind: "game-asset", projectId: project.id })).filter((item) => item.source.stage === "generate")).toHaveLength(1);
+});
+
+it("retries a replaced output, clears stale QC, and attaches the new preview to its source", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Retry game asset");
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], size: 2, styleDescription: "pixel", maxCostMicroUsd: 100 });
+  const firstPng = await sharp(Buffer.from([255, 0, 255, 30, 80, 140, 30, 80, 140, 30, 80, 140]), { raw: { width: 2, height: 2, channels: 3 } }).png().toBuffer();
+  const secondPng = await sharp(Buffer.from([255, 0, 255, 200, 120, 40, 200, 120, 40, 200, 120, 40]), { raw: { width: 2, height: 2, channels: 3 } }).png().toBuffer();
+  await store.put("generated/first.png", firstPng);
+  await store.put("generated/second.png", secondPng);
+  const firstModule = GameAssetWorkModule({ store, gateway: { generate: vi.fn(async () => ({ files: [{ key: "generated/first.png", uri: "generated/first.png", mimeType: "image/png" }], providerId: "fake", requestHash: "first", costMicros: 0, cacheHit: false })) } });
+  await runWork(store, state, firstModule, { until: "transparency" });
+  const oldTransparencyKey = state.items?.[0]?.transparencyKey;
+  const retryModule = GameAssetWorkModule({
+    store,
+    retryItems: [0],
+    gateway: { generate: vi.fn(async () => ({ files: [{ key: "generated/second.png", uri: "generated/second.png", mimeType: "image/png" }], providerId: "fake", requestHash: "second", costMicros: 0, cacheHit: false })) },
+  });
+  await runWork(store, state, retryModule, { from: "generate", until: "generate" });
+  expect(state.items?.[0]).toMatchObject({ status: "done", outputKey: "generated/second.png" });
+  expect(state.items?.[0]?.transparencyKey).toBeUndefined();
+  expect(state.items?.[0]?.transparencyStatus).toBeUndefined();
+  expect(state.items?.[0]?.transparencyIssues).toBeUndefined();
+  const sources = (await listGallery(store, { kind: "game-asset", projectId: project.id })).filter((item) => item.source.stage === "generate");
+  expect(sources).toHaveLength(2);
+  expect(sources.find((item) => item.tags.includes(`output-key:${createHash("sha256").update("generated/second.png").digest("hex")}`))).toBeTruthy();
+  await runWork(store, state, retryModule, { from: "transparency", until: "transparency" });
+  expect(state.items?.[0]?.transparencyKey).not.toBe(oldTransparencyKey);
+  const preview = (await listGallery(store, { kind: "game-asset", projectId: project.id })).find((item) => item.key === state.items?.[0]?.transparencyKey);
+  expect(preview?.parentId).toBe(sources.find((item) => item.tags.includes(`output-key:${createHash("sha256").update("generated/second.png").digest("hex")}`))?.id);
+});
+
+it("passes chroma-key mode from the work input to transparent processing", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Forced chroma key");
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], count: 1, size: 2, backgroundMode: "chroma-key", backgroundColor: "#ff00ff", styleDescription: "pixel", maxCostMicroUsd: 100 });
+  const rgba = await sharp(Buffer.from([
+    255, 0, 255, 255, 40, 80, 120, 255,
+    0, 0, 0, 0, 40, 80, 120, 255,
+  ]), { raw: { width: 2, height: 2, channels: 4 } }).png().toBuffer();
+  await store.put("generated/forced.png", rgba);
+  const module = GameAssetWorkModule({ store, gateway: { generate: vi.fn(async () => ({ files: [{ key: "generated/forced.png", uri: "generated/forced.png", mimeType: "image/png" }], providerId: "fake", requestHash: "forced", costMicros: 0, cacheHit: false })) } });
+  await module.stages.brief!(state, {});
+  await module.stages.prompt!(state, {});
+  await module.stages.generate!(state, {});
+  await module.stages.transparency!(state, {});
+  const preview = await store.get(state.items?.[0]?.transparencyKey!);
+  expect((await listGallery(store, { kind: "game-asset", projectId: project.id })).find((item) => item.source.stage === "transparency")?.tags).toContain("transparency:chroma-key");
+  expect((await sharp(preview!).ensureAlpha().raw().toBuffer())[3]).toBe(0);
 });
 
 it("rejects mismatched projects, invalid styles, unfinished prompts and unavailable characters", async () => {

@@ -18,8 +18,40 @@ it("preserves real alpha and keys the configured background when alpha is absent
   expect(second[15]).toBe(255);
 });
 
+it("keys opaque RGBA images because their alpha channel contains no transparency", async () => {
+  const pixels = Buffer.from([
+    255, 0, 255, 255, 30, 80, 140, 255,
+    30, 80, 140, 255, 30, 80, 140, 255,
+  ]);
+  const rgba = await sharp(pixels, { raw: { width: 2, height: 2, channels: 4 } }).png().toBuffer();
+  const result = await processGameAssetImage(rgba, { size: 2, backgroundColor: "#ff00ff" });
+  expect(result.usedChromaKey).toBe(true);
+  expect((await sharp(result.png).ensureAlpha().raw().toBuffer())[3]).toBe(0);
+});
+
+it("uses chroma-key mode to override existing alpha while auto preserves it", async () => {
+  const pixels = Buffer.from([
+    255, 0, 255, 255, 40, 80, 120, 255,
+    0, 0, 0, 0, 40, 80, 120, 255,
+  ]);
+  const rgba = await sharp(pixels, { raw: { width: 2, height: 2, channels: 4 } }).png().toBuffer();
+  const auto = await processGameAssetImage(rgba, { size: 2, backgroundColor: "#ff00ff" });
+  const forced = await processGameAssetImage(rgba, { size: 2, backgroundColor: "#ff00ff", backgroundMode: "chroma-key" });
+  expect(auto.usedChromaKey).toBe(false);
+  expect(forced.usedChromaKey).toBe(true);
+  expect((await sharp(auto.png).ensureAlpha().raw().toBuffer())[3]).toBe(255);
+  expect((await sharp(forced.png).ensureAlpha().raw().toBuffer())[3]).toBe(0);
+});
+
+it("keeps near-magenta pink-purple subjects outside the key range opaque", async () => {
+  const rgb = await sharp(Buffer.from([255, 80, 220]), { raw: { width: 1, height: 1, channels: 3 } }).png().toBuffer();
+  const result = await processGameAssetImage(rgb, { size: 1, backgroundColor: "#ff00ff" });
+  expect((await sharp(result.png).ensureAlpha().raw().toBuffer())[3]).toBe(255);
+});
+
 it("reports transparent, haloed, and invalid inputs for human review", async () => {
   await expect(processGameAssetImage(keyed, { size: 0, backgroundColor: "#ff00ff" })).rejects.toThrow("Invalid image processing options");
+  await expect(processGameAssetImage(keyed, { size: 2, backgroundColor: "#ff00ff", backgroundMode: "invalid" as never })).rejects.toThrow("Invalid image processing options");
   const empty = await sharp(Buffer.alloc(2 * 2 * 4), { raw: { width: 2, height: 2, channels: 4 } }).png().toBuffer();
   const halo = await sharp(Buffer.from([255, 0, 255, 255, 255, 0, 255, 128, 20, 50, 90, 255, 20, 50, 90, 255]), { raw: { width: 2, height: 2, channels: 4 } }).png().toBuffer();
   const low = await processGameAssetImage(empty, { size: 2, backgroundColor: "#ff00ff" });
