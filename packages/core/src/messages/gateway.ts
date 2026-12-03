@@ -58,6 +58,11 @@ export const GATEWAY_MESSAGES = {
     tr: "{id} (doğrulanmadı; FAL_ENABLE_UNVERIFIED=1 ile aç)",
     en: "{id} (unverified; enable with FAL_ENABLE_UNVERIFIED=1)",
   },
+  "gw.omniroute.noImage": { tr: "OmniRoute görsel döndürmedi ({reason})", en: "OmniRoute returned no image ({reason})" },
+  "gw.skip.omniroute": {
+    tr: "omniroute:* (OMNIROUTE_IMAGE_MODEL yok)",
+    en: "omniroute:* (no OMNIROUTE_IMAGE_MODEL)",
+  },
   "gw.skip.noKey": { tr: "{scope} ({key} yok)", en: "{scope} (no {key})" },
   "gw.omni.error": { tr: "Gemini Omni hatası: {error}", en: "Gemini Omni error: {error}" },
   "gw.omni.noVideo": { tr: "Gemini Omni video döndürmedi (durum: {status})", en: "Gemini Omni returned no video (status: {status})" },
