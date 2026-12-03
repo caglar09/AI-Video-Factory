@@ -1,4 +1,4 @@
-import { GalleryItem, LocalizedError, msg, WORK_KINDS, WORK_KINDS_BY_ID, type GameAssetItemState, type GalleryMedia, type WorkKindId } from "@ys/core";
+import { GalleryItem, LocalizedError, msg, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type GameAssetItemState, type GalleryMedia, type WorkKindId } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { acquireLockForKey } from "./lock.ts";
 
@@ -66,6 +66,11 @@ export class ProjectRepo {
     validateId(projectId);
     if (!WORK_KINDS.includes(kind)) throw new LocalizedError(msg("err.work.unknownKind", { kind: String(kind) }));
     if (!(await this.get(projectId))) throw new LocalizedError(msg("err.work.projectMissing", { id: projectId }));
+    if (kind === "video") {
+      const parsed = VideoWorkInput.safeParse(input);
+      if (!parsed.success) throw new LocalizedError(msg("err.video.workInput"));
+      input = parsed.data;
+    }
     const work: WorkState = { id: randomId(), projectId, kind, createdAt: new Date().toISOString(), input, done: {}, approved: {}, stats: {} };
     await putJson(this.store, workKey(projectId, work.id), work);
     return work;

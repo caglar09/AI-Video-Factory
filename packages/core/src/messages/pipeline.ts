@@ -496,6 +496,7 @@ export const PIPELINE_MESSAGES = {
   "err.work.projectMissing": { tr: "Proje bulunamadı: {id}", en: "Project not found: {id}" },
   "err.work.stateMismatch": { tr: "Kaydedilmiş iş kimliği eşleşmiyor", en: "Persisted work identity does not match" },
   "err.work.moduleMismatch": { tr: "İş türü ile modül türü eşleşmiyor", en: "Work kind does not match the module kind" },
+  "err.video.workInput": { tr: "Video işi episode, platform ön ayarı ve karakter kimlikleri gerektiriyor.", en: "Video work requires an episode, platform preset, and character IDs." },
   "err.work.unknownStage": { tr: "Bilinmeyen iş aşaması: {stage}", en: "Unknown work stage: {stage}" },
   "err.work.missingStage": { tr: "Aşama modülde tanımlı değil: {stage}", en: "Stage is not defined in the module: {stage}" },
   "err.work.cancelled": { tr: "İş iptal edildi", en: "Work was cancelled" },
