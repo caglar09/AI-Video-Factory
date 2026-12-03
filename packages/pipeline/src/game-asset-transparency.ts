@@ -3,7 +3,7 @@ import sharp from "sharp";
 export async function processGameAssetImage(bytes: Uint8Array, options: { size: number; backgroundColor: string }): Promise<{ png: Uint8Array; usedChromaKey: boolean; issues: string[] }> {
   if (!Number.isInteger(options.size) || options.size < 1 || options.size > 2048 || !/^#[0-9a-f]{6}$/i.test(options.backgroundColor)) throw new Error("Invalid image processing options");
   const background = [1, 3, 5].map((offset) => Number.parseInt(options.backgroundColor.slice(offset, offset + 2), 16));
-  const hasRealAlpha = (await sharp(bytes, { limitInputPixels: 16_000_000, animated: false }).metadata()).hasAlpha ?? false;
+  const hasRealAlpha = (await sharp(bytes, { limitInputPixels: 16_000_000, animated: false }).metadata()).hasAlpha === true;
   const decoded = await sharp(bytes, { limitInputPixels: 16_000_000, animated: false }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const data = decoded.data;
   if (!hasRealAlpha) {

@@ -7,7 +7,7 @@ const alpha = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAACXBIW
 
 it("preserves real alpha and keys the configured background when alpha is absent", async () => {
   const original = await processGameAssetImage(alpha, { size: 2, backgroundColor: "#ff00ff" });
-  const opaque = await sharp(keyed).removeAlpha().png().toBuffer();
+  const opaque = await sharp(Buffer.from([255, 0, 255, 255, 24, 255, 30, 80, 140, 30, 80, 140]), { raw: { width: 2, height: 2, channels: 3 } }).png().toBuffer();
   const removed = await processGameAssetImage(opaque, { size: 2, backgroundColor: "#ff00ff" });
   const first = await sharp(original.png).raw().toBuffer();
   const second = await sharp(removed.png).raw().toBuffer();
@@ -16,4 +16,15 @@ it("preserves real alpha and keys the configured background when alpha is absent
   expect(first[3]).toBe(0);
   expect(second[3]).toBe(0);
   expect(second[15]).toBe(255);
+});
+
+it("reports transparent, haloed, and invalid inputs for human review", async () => {
+  await expect(processGameAssetImage(keyed, { size: 0, backgroundColor: "#ff00ff" })).rejects.toThrow("Invalid image processing options");
+  const empty = await sharp(Buffer.alloc(2 * 2 * 4), { raw: { width: 2, height: 2, channels: 4 } }).png().toBuffer();
+  const halo = await sharp(Buffer.from([255, 0, 255, 255, 255, 0, 255, 128, 20, 50, 90, 255, 20, 50, 90, 255]), { raw: { width: 2, height: 2, channels: 4 } }).png().toBuffer();
+  const low = await processGameAssetImage(empty, { size: 2, backgroundColor: "#ff00ff" });
+  const edge = await processGameAssetImage(halo, { size: 2, backgroundColor: "#ff00ff" });
+  expect(low.issues).toContain("low-alpha");
+  expect(edge.usedChromaKey).toBe(false);
+  expect(edge.issues).toContain("halo");
 });

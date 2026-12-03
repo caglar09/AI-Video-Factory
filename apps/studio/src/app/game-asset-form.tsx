@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { useI18n } from "./locale-provider";
 
@@ -12,12 +13,13 @@ interface WorkResponse { work?: Work; job?: { status: "running" | "done" | "erro
 
 const assetUrl = (key: string) => `/api/assets/${key.split("/").map(encodeURIComponent).join("/")}`;
 
-export function GameAssetForm() {
+export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   const { t } = useI18n();
+  const router = useRouter();
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectId, setProjectId] = useState("");
   const [characters, setCharacters] = useState<Character[]>([]);
-  const [work, setWork] = useState<Work>();
+  const [work, setWork] = useState<Work | undefined>(initialWork);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [styleMode, setStyleMode] = useState<"description" | "lock">("description");
@@ -38,12 +40,14 @@ export function GameAssetForm() {
   }, [t]);
 
   useEffect(() => {
-    if (!work || !busy) return;
+    const project = work?.projectId;
+    const workId = work?.id;
+    if (!project || !workId || !busy) return;
     let active = true;
     let timer = 0;
     const poll = async () => {
       try {
-        const response = await fetch(`/api/projects/${work.projectId}/works/${work.id}`);
+        const response = await fetch(`/api/projects/${project}/works/${workId}`);
         const body = await response.json() as WorkResponse;
         if (!response.ok || !body.work) throw new Error(body.error ?? t("gameAsset.loadFailed"));
         if (!active) return;
@@ -61,11 +65,11 @@ export function GameAssetForm() {
         if (active) { setError(e instanceof Error ? e.message : t("gameAsset.loadFailed")); setBusy(false); }
         return;
       }
-      if (active) timer = window.setTimeout(() => void poll(), 1200);
+      timer = window.setTimeout(() => void poll(), 1200);
     };
     timer = window.setTimeout(() => void poll(), 700);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [work, busy, t]);
+  }, [work?.id, work?.projectId, busy, t]);
 
   async function send(path: string, body: unknown) {
     const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -73,6 +77,7 @@ export function GameAssetForm() {
     if (!response.ok || !result.work) throw new Error(result.error ?? t("gameAsset.jobFailed"));
     setWork(result.work);
     setBusy(Boolean(result.job?.status === "running"));
+    return result.work;
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -80,36 +85,35 @@ export function GameAssetForm() {
     setBusy(true); setError("");
     try {
       const form = new FormData(event.currentTarget);
-      const names = String(form.get("names") ?? "").split(/\r?\n/).map((name) => name.trim()).filter(Boolean);
+      const names = String(form.get("names")).split(/\r?\n/).map((name) => name.trim()).filter(Boolean);
       const capUsd = Number(form.get("maxCostUsd"));
-      await send(`/api/projects/${projectId}/works`, { kind: "game-asset", input: {
+      const created = await send(`/api/projects/${projectId}/works`, { kind: "game-asset", input: {
         projectId, assetType: form.get("assetType"), names, description: form.get("description"), count: Number(form.get("count")),
         ...(styleMode === "lock" ? { styleLockId: form.get("styleLockId") } : { styleDescription: form.get("styleDescription") }),
         characterId: form.get("characterId") || undefined, backgroundColor: form.get("backgroundColor"), maxCostMicroUsd: Math.round(capUsd * 1_000_000),
       } });
+      router.push(`/projects/${projectId}/works/${created.id}`);
     } catch (e) { setError(e instanceof Error ? e.message : t("gameAsset.jobFailed")); setBusy(false); }
   }
 
-  async function approve() {
-    if (!work) return;
+  async function approve(currentWork: Work) {
     setBusy(true); setError("");
     try {
-      await send(`/api/projects/${work.projectId}/works/${work.id}`, { approve: "review" });
-      await send(`/api/projects/${work.projectId}/works`, { workId: work.id });
+      await send(`/api/projects/${currentWork.projectId}/works/${currentWork.id}`, { approve: "review" });
+      await send(`/api/projects/${currentWork.projectId}/works`, { workId: currentWork.id });
       setError(t("gameAsset.approved"));
     } catch (e) { setError(e instanceof Error ? e.message : t("gameAsset.jobFailed")); setBusy(false); }
   }
 
-  async function retry(items: number[]) {
-    if (!work) return;
+  async function retry(currentWork: Work, items: number[]) {
     setBusy(true); setError("");
-    try { await send(`/api/projects/${work.projectId}/works`, { workId: work.id, retryItems: items }); }
+    try { await send(`/api/projects/${currentWork.projectId}/works`, { workId: currentWork.id, retryItems: items }); }
     catch (e) { setError(e instanceof Error ? e.message : t("gameAsset.jobFailed")); setBusy(false); }
   }
 
   const costUsd = ((work?.items ?? []).reduce((sum, item) => sum + item.paidImageCostMicroUsd, 0) / 1_000_000).toFixed(4);
-  return <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-    <form onSubmit={(event) => void submit(event)} className="card grid content-start gap-5">
+  return <div className={`grid gap-6 ${initialWork ? "" : "lg:grid-cols-[minmax(0,1fr)_380px]"}`}>
+    {!initialWork && <form onSubmit={(event) => void submit(event)} className="card grid content-start gap-5">
       <div><h2 className="text-xl font-semibold">{t("gameAsset.title")}</h2><p className="mt-2 text-sm text-muted">{t("gameAsset.intro")}</p></div>
       <div><label className="label" htmlFor="gameProject">{t("gameAsset.project")}</label><select id="gameProject" required className="field" value={projectId} onChange={(event) => setProjectId(event.target.value)}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
       <div><label className="label" htmlFor="assetType">{t("gameAsset.type")}</label><select id="assetType" name="assetType" className="field" defaultValue="icon">{(["icon", "item", "tile", "ui"] as const).map((type) => <option key={type} value={type}>{t(`gameAsset.type.${type}`)}</option>)}</select></div>
@@ -122,19 +126,20 @@ export function GameAssetForm() {
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
       <button type="submit" disabled={busy || !projectId} className="btn-primary justify-center px-4 py-2">{busy ? t("gameAsset.working") : t("gameAsset.generate")}</button>
       <Link href="/tools" className="text-sm text-accent underline">← {t("tools.title")}</Link>
-    </form>
+    </form>}
 
     <aside className="card h-fit space-y-4">
       {work ? <>
         <div><h2 className="font-semibold">{work.id}</h2><p className="text-sm text-muted">{t("gameAsset.cost")}: ${costUsd}</p></div>
+        {initialWork && error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
         {work.lastError && <p role="alert" className="rounded-lg bg-bad/10 p-3 text-sm text-bad">{t("gameAsset.error")}: {work.lastError.message}</p>}
         {(work.items ?? []).map((item) => <div key={item.index} className="space-y-2 border-t border-line pt-3">
           <div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{t("gameAsset.item", { index: item.index + 1 })}</h3><span className="rounded-full border border-line px-2 py-0.5 text-xs">{t(`gameAsset.status.${item.status}`)}</span></div>
           <p className="text-xs text-muted">${(item.paidImageCostMicroUsd / 1_000_000).toFixed(4)} · {item.transparencyIssues?.length ? `${t("gameAsset.qc")}: ${item.transparencyIssues.join(", ")}` : ""}</p>
           {item.outputKey && <div className="grid grid-cols-2 gap-2"><div className="space-y-1"><p className="text-xs text-muted">{t("gameAsset.original")}</p><img className="h-28 w-full rounded border border-line bg-white object-contain p-2" src={assetUrl(item.outputKey)} alt={t("gameAsset.original")} /></div>{item.transparencyKey && <div className="space-y-1"><p className="text-xs text-muted">{t("gameAsset.cleaned")}</p><div className="grid h-28 grid-cols-2 overflow-hidden rounded border border-line"><img className="h-full w-full bg-white object-contain p-2" src={assetUrl(item.transparencyKey)} alt={t("gameAsset.white")} /><img className="h-full w-full bg-slate-800 object-contain p-2" src={assetUrl(item.transparencyKey)} alt={t("gameAsset.dark")} /></div></div>}</div>}
-          {item.status === "unknown" || item.status === "failed" ? <button type="button" onClick={() => void retry([item.index])} disabled={busy} className="text-xs text-accent underline">{t("gameAsset.retrySelected")}</button> : null}
+          {item.status === "unknown" || item.status === "failed" ? <button type="button" onClick={() => void retry(work, [item.index])} disabled={busy} className="text-xs text-accent underline">{t("gameAsset.retrySelected")}</button> : null}
         </div>)}
-        {work.waitingFor === "review" && !busy && <div className="space-y-3 border-t border-line pt-4"><p className="text-sm text-muted">{t("gameAsset.approvalHint")}</p><button type="button" onClick={() => void approve()} disabled={busy} className="btn-primary w-full justify-center px-4 py-2">{t("gameAsset.approve")}</button></div>}
+        {work.waitingFor === "review" && !busy && <div className="space-y-3 border-t border-line pt-4"><p className="text-sm text-muted">{t("gameAsset.approvalHint")}</p><button type="button" onClick={() => void approve(work)} disabled={busy} className="btn-primary w-full justify-center px-4 py-2">{t("gameAsset.approve")}</button></div>}
       </> : <p className="text-sm text-muted">{t("gameAsset.approvalHint")}</p>}
     </aside>
   </div>;

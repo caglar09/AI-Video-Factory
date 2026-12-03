@@ -67,6 +67,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }
   } catch (e) {
     const missingProject = isLocalizedError(e) && (e.text.key === "err.work.projectMissing" || e.text.key === "err.work.invalidId");
-    return errorResponse(req, e, missingProject ? 404 : 400);
+    const invalidInput = e instanceof Error && e.name === "ZodError";
+    return errorResponse(req, e, missingProject ? 404 : isLocalizedError(e) || invalidInput ? 400 : 500);
   }
 }

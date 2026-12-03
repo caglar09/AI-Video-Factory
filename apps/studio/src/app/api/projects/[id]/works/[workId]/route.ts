@@ -38,7 +38,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string; wo
   } catch (e) {
     const notFound = isLocalizedError(e) && e.text.key === "err.work.invalidId";
     const busy = isLocalizedError(e) && e.text.key === "err.lock.busy";
-    return errorResponse(req, e, notFound ? 404 : busy ? 409 : 400);
+    return errorResponse(req, e, notFound ? 404 : busy ? 409 : isLocalizedError(e) ? 400 : 500);
   } finally {
     await release?.();
   }

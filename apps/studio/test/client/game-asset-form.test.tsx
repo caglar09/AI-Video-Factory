@@ -4,39 +4,238 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GameAssetForm } from "../../src/app/game-asset-form.tsx";
 import { json, renderIn } from "./fixtures.tsx";
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+const router = { push: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); router.push.mockReset(); });
 
 const baseWork = { id: "w1", projectId: "p1", done: {}, approved: {}, input: {}, items: [] };
 
 describe("game asset form", () => {
+  it("shows localized load failures and handles empty project and character lists", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ error: "offline" }, 500) : json({ characters: [] })));
+    renderIn(<GameAssetForm />);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Oyun varlığı işi yüklenemedi."));
+    cleanup();
+
+    vi.stubGlobal("fetch", vi.fn(async () => { throw "offline"; }));
+    renderIn(<GameAssetForm />);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Oyun varlığı işi yüklenemedi."));
+    cleanup();
+
+    vi.stubGlobal("fetch", vi.fn(async () => json({})));
+    renderIn(<GameAssetForm />);
+    await waitFor(() => expect((screen.getByRole("button", { name: "Seti üret" }) as HTMLButtonElement).disabled).toBe(true));
+    expect(screen.queryByRole("alert")).toBeNull();
+    cleanup();
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [] }) : json({ error: "offline" }, 500)));
+    renderIn(<GameAssetForm />);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Oyun varlığı işi yüklenemedi."));
+  });
+
+  it("does not update state after its pending project request is unmounted", async () => {
+    let resolveProjects!: (response: Response) => void;
+    vi.stubGlobal("fetch", vi.fn((url: string) => url === "/api/projects" ? new Promise<Response>((resolve) => { resolveProjects = resolve; }) : Promise.resolve(json({ characters: [] }))));
+    const rendered = renderIn(<GameAssetForm />);
+    rendered.unmount();
+    await act(async () => { resolveProjects(json({ projects: [] })); await Promise.resolve(); });
+  });
+
+  it("ignores a rejected project request after unmount", async () => {
+    let rejectProjects!: (error: unknown) => void;
+    vi.stubGlobal("fetch", vi.fn((url: string) => url === "/api/projects" ? new Promise<Response>((_resolve, reject) => { rejectProjects = reject; }) : Promise.resolve(json({ characters: [] }))));
+    const rendered = renderIn(<GameAssetForm />);
+    rendered.unmount();
+    await act(async () => { rejectProjects("offline"); await Promise.resolve(); });
+  });
+
+  it("does not update project state when loading fails after unmount", async () => {
+    let rejectProjects!: (error: unknown) => void;
+    vi.stubGlobal("fetch", vi.fn((url: string) => url === "/api/projects" ? new Promise<Response>((_resolve, reject) => { rejectProjects = reject; }) : Promise.resolve(json({ characters: [] }))));
+    const rendered = renderIn(<GameAssetForm />);
+    rendered.unmount();
+    await act(async () => { rejectProjects(new Error("offline")); await Promise.resolve(); });
+  });
+
+  it("shows saved work errors and handles retry responses without a work form", async () => {
+    const saved = { ...baseWork, waitingFor: "review", lastError: { message: "provider stopped" }, items: [{ index: 0, status: "failed" as const, paidImageCostMicroUsd: 1 }] };
+    let attempts = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [] });
+      if (url === "/api/characters/studio") return json({ characters: [] });
+      if (init?.method === "POST" && attempts++ > 0) throw "retry offline";
+      return json({ error: "retry rejected" }, 409);
+    }));
+    renderIn(<GameAssetForm initialWork={saved} />);
+    await waitFor(() => expect(screen.getByText("Son hata: provider stopped")).toBeTruthy());
+    expect(screen.queryByRole("button", { name: "Seti üret" })).toBeNull();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Seçilenleri açıkça yeniden dene" })));
+    await waitFor(() => expect(screen.getByText("retry rejected")).toBeTruthy());
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Seçilenleri açıkça yeniden dene" })));
+    await waitFor(() => expect(screen.getByText("İş tamamlanamadı.")).toBeTruthy());
+  });
+
+  it("shows approval failures and saved work pages without item records", async () => {
+    const saved = { ...baseWork, waitingFor: "review", items: undefined };
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => init?.method === "POST" ? json({ error: "approval rejected" }, 409) : json({ projects: [], characters: [] })));
+    renderIn(<GameAssetForm initialWork={saved} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Önizlemeleri onayla" })));
+    await waitFor(() => expect(screen.getByText("approval rejected")).toBeTruthy());
+  });
+
+  it("uses the localized approval fallback for non-Error failures", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") throw "offline";
+      return json({ projects: [], characters: [] });
+    }));
+    renderIn(<GameAssetForm initialWork={{ ...baseWork, waitingFor: "review" }} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Önizlemeleri onayla" })));
+    await waitFor(() => expect(screen.getByText("İş tamamlanamadı.")).toBeTruthy());
+  });
+
+  it("continues polling a running job then displays a localized status failure", async () => {
+    let polls = 0;
+    const created = { ...baseWork, items: [] };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Game" }] });
+      if (url === "/api/characters/studio") return json({ characters: [] });
+      if (init?.method === "POST") return json({ work: created, job: { status: "running" } }, 201);
+      polls++;
+      return polls === 1 ? json({ work: created, job: { status: "running" } }) : json({}, 500);
+    }));
+    renderIn(<GameAssetForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Varlık adları (satır başına bir tane)"), { target: { value: "Potion" } });
+    fireEvent.change(screen.getByLabelText("Stil tarifi"), { target: { value: "pixel" } });
+    (screen.getByLabelText("Ücretli görsel tavanı (USD)") as HTMLInputElement).value = "1";
+    await act(async () => fireEvent.submit(document.querySelector("form")!));
+    await waitFor(() => expect(screen.getByText("Oyun varlığı işi yüklenemedi.")).toBeTruthy(), { timeout: 4000 });
+    expect(polls).toBe(2);
+  });
+
+  it("converts non-Error polling failures to the localized fallback", async () => {
+    const created = { ...baseWork, items: [] };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Game" }] });
+      if (url === "/api/characters/studio") return json({ characters: [] });
+      if (init?.method === "POST") return json({ work: created, job: { status: "running" } }, 201);
+      throw "status offline";
+    }));
+    renderIn(<GameAssetForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Varlık adları (satır başına bir tane)"), { target: { value: "Potion" } });
+    fireEvent.change(screen.getByLabelText("Stil tarifi"), { target: { value: "pixel" } });
+    (screen.getByLabelText("Ücretli görsel tavanı (USD)") as HTMLInputElement).value = "1";
+    await act(async () => fireEvent.submit(document.querySelector("form")!));
+    await waitFor(() => expect(screen.getByText("Oyun varlığı işi yüklenemedi.")).toBeTruthy());
+  });
+
+  it("shows the fallback when an accepted create response has no saved work", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Game" }] });
+      if (url === "/api/characters/studio") return json({ characters: [] });
+      return json({}, 201);
+    }));
+    renderIn(<GameAssetForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Varlık adları (satır başına bir tane)"), { target: { value: "Potion" } });
+    fireEvent.change(screen.getByLabelText("Stil tarifi"), { target: { value: "pixel" } });
+    (screen.getByLabelText("Ücretli görsel tavanı (USD)") as HTMLInputElement).value = "1";
+    await act(async () => fireEvent.submit(document.querySelector("form")!));
+    await waitFor(() => expect(screen.getByText("İş tamamlanamadı.")).toBeTruthy());
+  });
+
+  it("uses the localized fallback when create rejects with a non-Error value", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Game" }] });
+      if (url === "/api/characters/studio") return json({ characters: [] });
+      if (init?.method === "POST") throw "offline";
+      return json({ error: "unexpected" }, 500);
+    }));
+    renderIn(<GameAssetForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Varlık adları (satır başına bir tane)"), { target: { value: "Potion" } });
+    fireEvent.change(screen.getByLabelText("Stil tarifi"), { target: { value: "pixel" } });
+    (screen.getByLabelText("Ücretli görsel tavanı (USD)") as HTMLInputElement).value = "1";
+    await act(async () => fireEvent.submit(document.querySelector("form")!));
+    await waitFor(() => expect(screen.getByText("İş tamamlanamadı.")).toBeTruthy());
+  });
+
+  it("stops the poll without updating state when the work page is unmounted", async () => {
+    const created = { ...baseWork, items: [] };
+    let resolvePoll!: (response: Response) => void;
+    let pollStarted = false;
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return Promise.resolve(json({ projects: [{ id: "p1", name: "Game" }] }));
+      if (url === "/api/characters/studio") return Promise.resolve(json({ characters: [] }));
+      if (init?.method === "POST") return Promise.resolve(json({ work: created, job: { status: "running" } }, 201));
+      pollStarted = true;
+      return new Promise<Response>((resolve) => { resolvePoll = resolve; });
+    }));
+    const rendered = renderIn(<GameAssetForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Varlık adları (satır başına bir tane)"), { target: { value: "Potion" } });
+    fireEvent.change(screen.getByLabelText("Stil tarifi"), { target: { value: "pixel" } });
+    (screen.getByLabelText("Ücretli görsel tavanı (USD)") as HTMLInputElement).value = "1";
+    await act(async () => fireEvent.submit(document.querySelector("form")!));
+    await waitFor(() => expect(pollStarted).toBe(true), { timeout: 2000 });
+    rendered.unmount();
+    await act(async () => { resolvePoll(json({ work: created, job: { status: "running" } })); await Promise.resolve(); });
+  });
+
+  it("does not report a rejected poll after the work page is unmounted", async () => {
+    const created = { ...baseWork, items: [] };
+    let rejectPoll!: (error: unknown) => void;
+    let pollStarted = false;
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return Promise.resolve(json({ projects: [{ id: "p1", name: "Game" }] }));
+      if (url === "/api/characters/studio") return Promise.resolve(json({ characters: [] }));
+      if (init?.method === "POST") return Promise.resolve(json({ work: created, job: { status: "running" } }, 201));
+      pollStarted = true;
+      return new Promise<Response>((_resolve, reject) => { rejectPoll = reject; });
+    }));
+    const rendered = renderIn(<GameAssetForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Varlık adları (satır başına bir tane)"), { target: { value: "Potion" } });
+    fireEvent.change(screen.getByLabelText("Stil tarifi"), { target: { value: "pixel" } });
+    (screen.getByLabelText("Ücretli görsel tavanı (USD)") as HTMLInputElement).value = "1";
+    await act(async () => fireEvent.submit(document.querySelector("form")!));
+    await waitFor(() => expect(pollStarted).toBe(true), { timeout: 2000 });
+    rendered.unmount();
+    await act(async () => { rejectPoll(new Error("offline")); await Promise.resolve(); });
+  });
+
   it("submits style-locked assets and asks for human approval after transparency review", async () => {
-    const waiting = { ...baseWork, waitingFor: "review", items: [{ index: 0, status: "review", outputKey: "gallery/blobs/source.png", transparencyKey: "gallery/blobs/clean.png", transparencyIssues: ["halo"], paidImageCostMicroUsd: 2000 }] };
+    const waiting = { ...baseWork, projectId: "p2", waitingFor: "review", items: [{ index: 0, status: "review", outputKey: "gallery/blobs/source.png", transparencyKey: "gallery/blobs/clean.png", transparencyIssues: ["halo"], paidImageCostMicroUsd: 2000 }] };
     const calls: [string, RequestInit?][] = [];
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       calls.push([url, init]);
-      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Game" }] });
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Other" }, { id: "p2", name: "Game" }] });
       if (url === "/api/characters/studio") return json({ characters: [{ id: "hero", name: "Hero", identityCard: { status: "ready" } }] });
-      if (url === "/api/projects/p1/works" && init?.method !== "POST") return json({ work: waiting, job: { status: "done" } });
-      if (url === "/api/projects/p1/works/w1" && init?.method === "POST") return json({ work: { ...waiting, waitingFor: undefined, approved: { review: "now" } } });
-      if (url === "/api/projects/p1/works/w1") return json({ work: waiting, job: { status: "done" } });
-      if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work: waiting, job: { status: "running" } }, 201);
+      if (url === "/api/projects/p2/works/w1" && init?.method === "POST") return json({ work: { ...waiting, waitingFor: undefined, approved: { review: "now" } } });
+      if (url === "/api/projects/p2/works/w1") return json({ work: waiting, job: { status: "running" } });
+      if (url === "/api/projects/p2/works" && init?.method === "POST") return json({ work: waiting, job: { status: "running" } }, 201);
       return json({ error: "unexpected" }, 500);
     });
     vi.stubGlobal("fetch", api);
     renderIn(<GameAssetForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    await act(async () => fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } }));
+    await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p2"));
     fireEvent.change(screen.getByLabelText("Stil kaynağı"), { target: { value: "lock" } });
     fireEvent.change(screen.getByLabelText("Onaylı stil kilidi kimliği"), { target: { value: "flat-explainer" } });
     fireEvent.change(screen.getByLabelText("Varlık adları (satır başına bir tane)"), { target: { value: "Potion" } });
+    fireEvent.change(screen.getByLabelText("Onaylı karakter kimlik kartı"), { target: { value: "hero" } });
     (screen.getByLabelText("Ücretli görsel tavanı (USD)") as HTMLInputElement).value = "2";
     await act(async () => fireEvent.submit(document.querySelector("form")!));
     await waitFor(() => expect(screen.getByRole("button", { name: "Önizlemeleri onayla" })).toBeTruthy());
-    const create = calls.find(([url, init]) => url === "/api/projects/p1/works" && init?.method === "POST");
-    expect(JSON.parse(String(create?.[1]?.body))).toMatchObject({ kind: "game-asset", input: { styleLockId: "flat-explainer", names: ["Potion"], maxCostMicroUsd: 2_000_000 } });
+    const create = calls.find(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST");
+    expect(JSON.parse(String(create?.[1]?.body))).toMatchObject({ kind: "game-asset", input: { projectId: "p2", styleLockId: "flat-explainer", characterId: "hero", names: ["Potion"], maxCostMicroUsd: 2_000_000 } });
     expect(screen.getByAltText("Beyaz zemin")).toBeTruthy();
     expect(screen.getByAltText("Koyu zemin")).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Önizlemeleri onayla" })));
-    await waitFor(() => expect(calls.some(([url, init]) => url === "/api/projects/p1/works" && init?.method === "POST" && JSON.parse(String(init.body)).workId === "w1")).toBe(true));
+    await waitFor(() => expect(calls.some(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST" && JSON.parse(String(init.body)).workId === "w1")).toBe(true));
   });
 
   it("requires explicit selection before retrying unknown items", async () => {

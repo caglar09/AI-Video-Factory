@@ -473,7 +473,9 @@ async function main(): Promise<void> {
   if (command === "game-asset") {
     const store = createStoreFromEnv(process.env);
     const repo = new ProjectRepo(store);
-    const makeInput = (projectId: string) => parseGameAssetProductionInput(GameAssetInputSchema.parse({
+    const makeInput = (projectId: string) => {
+      if (!values["max-cost-usd"]) throw new LocalizedError(msg("err.gameAsset.capRequired"));
+      return parseGameAssetProductionInput(GameAssetInputSchema.parse({
       projectId,
       assetType: values["asset-type"] ?? "icon",
       names: values["asset-name"],
@@ -481,11 +483,13 @@ async function main(): Promise<void> {
       count: values.count ? Number(values.count) : undefined,
       styleLockId: values["style-lock-id"],
       styleDescription: values.style,
+      characterId: values.character,
       negativePrompt: values.negative ?? "",
       size: values.size ? Number(values.size) : undefined,
       backgroundColor: values["background-color"] ?? "#ff00ff",
-      maxCostMicroUsd: values["max-cost-usd"] ? usd(positive("--max-cost-usd", values["max-cost-usd"]!)) : undefined,
+      maxCostMicroUsd: usd(positive("--max-cost-usd", values["max-cost-usd"])),
     }));
+    };
     const run = async (projectId: string, workId?: string) => {
       const existing = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && (!existing || existing.kind !== "game-asset")) throw new Error(`Oyun varlığı işi bulunamadı: ${workId}`);
@@ -500,6 +504,7 @@ async function main(): Promise<void> {
       const retryItems = values["retry-item"]?.map((index) => {
         const parsed = Number(index);
         if (!Number.isInteger(parsed) || parsed < 0) throw new Error("--retry-item sıfır veya daha büyük bir öğe indeksi olmalı");
+        if (parsed >= input.count) throw new LocalizedError(msg("err.gameAsset.retryItems"));
         return parsed;
       });
       const completed = await runWork(store, state, GameAssetWorkModule({ store, gateway, retryItems }), { from: values.from });

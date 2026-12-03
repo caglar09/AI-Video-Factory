@@ -131,3 +131,67 @@ it("keys opaque output, records QC, and holds the cleaned preview for review", a
   expect(preview).toBeTruthy();
   expect((await sharp(preview!).ensureAlpha().raw().toBuffer())[3]).toBe(0);
 });
+
+it("skips missing or already-clean outputs and completes only review items after approval", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], styleDescription: "pixel", maxCostMicroUsd: 100 });
+  const module = GameAssetWorkModule({ store, gateway: { generate: vi.fn() } });
+  await module.stages.transparency!(state, {});
+  await module.stages.review!(state, {});
+  state.items = [
+    { index: 0, idempotencyKey: "pending", status: "pending", paidImageCostMicroUsd: 0 },
+    { index: 1, idempotencyKey: "ready", status: "review", paidImageCostMicroUsd: 0, transparencyKey: "gallery/blobs/existing.png" },
+    { index: 2, idempotencyKey: "missing", status: "done", paidImageCostMicroUsd: 0, outputKey: "missing.png" },
+  ];
+  await expect(module.stages.transparency!(state, {})).rejects.toMatchObject({ text: { key: "err.photo.outputMissing" } });
+  state.items[2]!.outputKey = undefined;
+  await module.stages.transparency!(state, {});
+  await module.stages.review!(state, {});
+  expect(state.items.map(({ status }) => status)).toEqual(["pending", "done", "done"]);
+});
+
+it("localizes corrupt generated image failures during transparency processing", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Corrupt image");
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], styleDescription: "pixel", maxCostMicroUsd: 100 });
+  await store.put("generated/corrupt.png", new Uint8Array([1, 2, 3]));
+  state.items = [{ index: 0, idempotencyKey: "bad", status: "done", outputKey: "generated/corrupt.png", paidImageCostMicroUsd: 0 }];
+  const module = GameAssetWorkModule({ store, gateway: { generate: vi.fn() } });
+  await expect(module.stages.transparency!(state, {})).rejects.toMatchObject({ text: { key: "err.gameAsset.transparency" } });
+});
+
+it("marks a clean transparent preview ready for review and keeps its character tag", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Clean transparent icon");
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["hero"], size: 10, characterId: "hero", styleDescription: "pixel", maxCostMicroUsd: 100 });
+  const pixels = Buffer.alloc(10 * 10 * 4);
+  for (let y = 3; y < 7; y++) for (let x = 3; x < 7; x++) pixels.set([40, 90, 150, 255], (y * 10 + x) * 4);
+  const png = await sharp(pixels, { raw: { width: 10, height: 10, channels: 4 } }).png().toBuffer();
+  await store.put("generated/clean.png", png);
+  state.items = [{ index: 0, idempotencyKey: "clean", status: "done", outputKey: "generated/clean.png", paidImageCostMicroUsd: 1 }];
+  const module = GameAssetWorkModule({ store, gateway: { generate: vi.fn() } });
+  await module.stages.transparency!(state, {});
+  expect(state.items[0]).toMatchObject({ status: "review", transparencyStatus: "ready", transparencyIssues: [] });
+  expect((await listGallery(store, { kind: "game-asset", projectId: project.id }))[0]?.tags).toEqual(expect.arrayContaining(["transparency:alpha", "qc:pass"]));
+  expect((await listGallery(store, { kind: "game-asset", projectId: project.id }))[0]?.characterIds).toEqual(["hero"]);
+});
+
+it("keeps a clean real-alpha image ready for human review and tags an approved character", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Clean image");
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["hero"], size: 10, characterId: "hero", styleDescription: "pixel", maxCostMicroUsd: 100 });
+  const pixels = Buffer.alloc(10 * 10 * 4);
+  for (let y = 3; y < 7; y++) for (let x = 3; x < 7; x++) pixels.set([40, 90, 150, 255], (y * 10 + x) * 4);
+  const png = await sharp(pixels, { raw: { width: 10, height: 10, channels: 4 } }).png().toBuffer();
+  await store.put("generated/alpha.png", png);
+  state.items = [{ index: 0, idempotencyKey: "alpha", status: "done", outputKey: "generated/alpha.png", paidImageCostMicroUsd: 1 }];
+  const module = GameAssetWorkModule({ store, gateway: { generate: vi.fn() } });
+  await module.stages.transparency!(state, {});
+  expect(state.items[0]).toMatchObject({ status: "review", transparencyStatus: "ready", transparencyIssues: [] });
+  expect((await listGallery(store, { kind: "game-asset", projectId: project.id }))[0]?.tags).toEqual(expect.arrayContaining(["transparency:alpha", "qc:pass"]));
+});
