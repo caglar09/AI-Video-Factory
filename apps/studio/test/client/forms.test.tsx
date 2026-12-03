@@ -64,6 +64,18 @@ const series: SeriesSummary[] = [
 describe("NewEpisodeForm", () => {
   beforeEach(() => vi.useFakeTimers());
 
+  it("video modunda vektör karakter bankasını açar ve platform ön ayarını episode girdisine yollar", async () => {
+    const api = mockApi();
+    renderIn(<NewEpisodeForm video />);
+    expect(mode()).toBe("vector");
+    fireEvent.change(field<HTMLSelectElement>("videoPreset"), { target: { value: "tiktok" } });
+    expect((document.querySelector('input[name="vertical"]') as HTMLInputElement).checked).toBe(true);
+    expect((document.querySelector('input[name="captions"]') as HTMLInputElement).checked).toBe(true);
+    expect((document.querySelector('input[name="short"]') as HTMLInputElement).checked).toBe(false);
+    await submit();
+    expect(api.creates[0]).toMatchObject({ videoPreset: "tiktok", motionMode: "vector", vertical: true, captions: true, short: false });
+  });
+
   it("keeps advanced options mounted and applies a series preset without creating an episode", async () => {
     const api = mockApi();
     renderIn(<NewEpisodeForm series={[{ ...series[0]!, defaults: { ...series[0]!.defaults, lineStyle: "ink" } }]} />);

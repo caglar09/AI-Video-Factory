@@ -64,6 +64,10 @@ Assets, the cost ledger and episodes are stored under `.data` by default. The St
 
 The **Tools → Photo** screen creates one image, seeded variations, or a batch of prompts. Choose an aspect ratio, style lock, and optional ready identity card; prompt improvement uses the existing art-director agent. Each photo work requires a USD budget cap: only paid image generation counts, while LLM costs are shown separately. Provider size mappings are unverified, so output currently uses the medium preset. Generated images are saved to the shared gallery. The CLI supports `pnpm ys photo new <project-id> --prompt "..." --budget 1` and `pnpm ys photo run <project-id> <work-id>`.
 
+## Video tool
+
+The **Tools → Video** entry opens the existing episode pipeline with YouTube 16:9 or YouTube Shorts, Instagram Reels, and TikTok 9:16 presets. The selected approved shared character keeps its style pack and line style through the character bank. Each new video creates a project and a `video` work record linked to the episode id; episode state and rendering continue through the existing pipeline.
+
 ## Game asset tool
 
 **Tools → Game asset** creates 1–30 named icons, items, tiles, or UI images with a required style description or style lock and an optional approved character card. Only paid image generation counts toward the per-work USD cap; LLM ledger entries use `llm` and remain outside it. `pnpm ys game-asset new <project-id> --asset-name "Potion" --style "pixel art" --max-cost-usd 2 --count 30 --dry-run` prints a provider and cost estimate without creating a work or calling a provider. Remove `--dry-run` to start generation; resume with `pnpm ys game-asset run <project-id> <work-id>`. If a result is unknown, select its item explicitly with `--retry-item 0` before another paid attempt. Studio shows the generated and transparency-processed image on white and dark backgrounds, QC findings and per-item cost; human approval is saved before the future atlas export stage. Atlas packing and export are not part of this phase.
@@ -74,7 +78,7 @@ When OmniRoute i2i is enabled, trying its subscription/free provider ahead of pa
 
 ## Episode types
 
-In the Studio, **New episode** has four tabs: **Episode from a topic**, **Short from your footage**, **From YouTube** and **Motion-graphics film**. Each one takes different input and produces something different. The CLI equivalent of each tab follows its description. After `episode new` prints the episode ID, run it with `pnpm ys episode run <id>` and check it with `pnpm ys episode show <id>`.
+In the Studio, **New episode** has five tabs: **Episode from a topic**, **Short from your footage**, **From YouTube**, **Motion-graphics film** and **Video**. Each one takes different input and produces something different. The CLI equivalent of each tab follows its description. After `episode new` prints the episode ID, run it with `pnpm ys episode run <id>` and check it with `pnpm ys episode show <id>`.
 
 ### Episode from a topic
 
