@@ -114,6 +114,15 @@ it("validates requests, cancellation, and missing output", async () => {
   expect(state.items?.[0]).toMatchObject({ status: "failed", paidImageCostMicroUsd: 7 });
 });
 
+it("turns a legacy batch without production details into a localized error", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const state = await repo.createWork(project.id, "game-asset", { styleDescription: "pixel", maxCostMicroUsd: 100, count: 1 });
+  await expect(runGameAssetItems(state, { store, gateway: { generate: vi.fn() }, requests: [{ capability: "t2i", quality: "standard", prompt: "asset" }] }))
+    .rejects.toMatchObject({ text: { key: "err.gameAsset.inputRequired" } });
+});
+
 it("keeps a cancelled in-flight item unknown and preserves it on all budget errors", async () => {
   const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-")));
   const repo = new ProjectRepo(store);

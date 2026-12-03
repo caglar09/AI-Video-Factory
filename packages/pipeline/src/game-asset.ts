@@ -1,4 +1,4 @@
-import { GameAssetInput, gameAssetIdempotencyKey, LocalizedError, msg } from "@ys/core";
+import { gameAssetIdempotencyKey, LocalizedError, msg, parseGameAssetProductionInput } from "@ys/core";
 import { BudgetExceededError, hashRequest, NoProviderError, type GenerationRequest, type MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 import { ProjectRepo, type WorkState } from "./works.ts";
@@ -10,7 +10,7 @@ export async function runGameAssetItems(state: WorkState, deps: {
   retryItems?: number[];
   signal?: AbortSignal;
 }): Promise<void> {
-  const input = GameAssetInput.parse(state.input);
+  const input = parseGameAssetProductionInput(state.input);
   const repo = new ProjectRepo(deps.store);
   const keys = deps.requests.map((request, index) => gameAssetIdempotencyKey(state.id, index, hashRequest(request)));
   if (keys.length !== input.count || deps.requests.some((request) => request.capability !== "t2i" && request.capability !== "i2i_multiref")) throw new LocalizedError(msg("err.gameAsset.changed"));
