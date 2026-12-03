@@ -30,6 +30,8 @@ Her türün ne istediği, hangi adımlardan geçtiği ve ne verdiği [Bölüm t�
 
 **Node.js 24+**, **pnpm 11**, **FFmpeg** ve oturum açılmış bir Claude Code kurulumu ya da `ANTHROPIC_API_KEY` gerekir. Kullanacağınız ses, görsel ve video servislerinin anahtarlarını ekleyin. Docker isteğe bağlıdır.
 
+Abonelik kotasıyla Codex CLI üzerinden görsel üretmek için Codex CLI'ı kurup oturum açın ve `YS_IMAGE_CLI=codex` ayarlayın. Bu, henüz doğrulanmamış `cli-image:codex` metinden görsele sağlayıcısını açar; API anahtarı ya da görsel başı API ücreti kullanmaz. `pnpm ys doctor`, sağlayıcıya bağlanmadan yerel `codex --version` komutunu denetler. Claude istemi yazıp kalite kapısında inceler; raster görsel üretmez.
+
 ```sh
 git clone https://github.com/ersinkoc/AI-Video-Factory.git
 cd AI-Video-Factory

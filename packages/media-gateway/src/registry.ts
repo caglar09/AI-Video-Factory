@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ComfyUiAdapter, type ComfyWorkflowSpec } from "./providers/comfyui.ts";
 import { OmniRouteI2IAdapter, OmniRouteImageAdapter } from "./providers/omniroute.ts";
+import { CodexCliImageAdapter } from "./providers/codex-cli-image.ts";
 import { WhisperCppSttAdapter } from "./providers/whisper.ts";
 import { ElevenLabsMusicAdapter, ElevenLabsSfxAdapter, ElevenLabsSttAdapter, ElevenLabsTtsAdapter } from "./providers/elevenlabs.ts";
 import { FalAdapter } from "./providers/fal.ts";
@@ -55,6 +56,8 @@ export function createProvidersFromEnv(
 ): RegistryReport {
   const providers: ProviderAdapter[] = [];
   const skipped: Msg[] = [];
+
+  if (env.YS_IMAGE_CLI?.split(",").map((id) => id.trim()).includes("codex")) providers.push(new CodexCliImageAdapter());
 
   // --- Yerel GPU (ComfyUI) ---
   const manifestPath = join(comfyDir, "manifest.json");
@@ -210,6 +213,8 @@ export function createProvidersFromEnv(
   // --- Yerel konuşmadan metin (whisper.cpp): ücretsiz, yönlendirici kuruluysa Scribe'dan önce seçer ---
   if (env.YS_WHISPER && env.YS_WHISPER_MODEL) providers.push(new WhisperCppSttAdapter(env.YS_WHISPER, env.YS_WHISPER_MODEL));
   else skipped.push(msg("gw.skip.whisper"));
+
+  if (!env.YS_IMAGE_CLI?.split(",").map((id) => id.trim()).includes("codex")) skipped.push(msg("gw.skip.codexImage"));
 
   return { providers, skipped };
 }

@@ -41,6 +41,7 @@ export const COSTS_MESSAGES = {
     tr: "Abonelikte karakter kotasından düşer; ücretsiz plan ticari kullanıma izin vermez",
     en: "Deducted from the subscription's character quota; the free plan does not allow commercial use",
   },
+  "price.note.subscriptionQuota": { tr: "API ücreti yok; abonelik kotasından düşer", en: "No API charge; uses subscription quota" },
   "price.note.sfx": { tr: "Ses efekti; 0.5–30 sn", en: "Sound effects; 0.5–30 s" },
   "price.note.stt": { tr: "Konuşmadan metin (Scribe), kelime zamanlı; doğrulanmadı", en: "Speech to text (Scribe), word timed; unverified" },
   "price.note.perMegapixel": { tr: "~1 MP; megapiksel başına", en: "~1 MP; per megapixel" },

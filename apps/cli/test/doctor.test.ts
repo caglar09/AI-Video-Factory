@@ -101,9 +101,9 @@ describe("doctor environment report", () => {
     expect(f.run.mock.calls.some(([p]) => p === "latex")).toBe(true);
   });
   it("never prints keys or raw tool errors and skips paid provider validation", async () => {
-    const report = await inspectEnvironment({}, { ...env, FAL_KEY: "fal-secret", GEMINI_API_KEY: "gemini-secret", ELEVENLABS_API_KEY: "eleven-secret", ANTHROPIC_API_KEY: "anthropic-secret" });
+    const report = await inspectEnvironment({}, { ...env, FAL_KEY: "fal-secret", GEMINI_API_KEY: "gemini-secret", ELEVENLABS_API_KEY: "eleven-secret", ANTHROPIC_API_KEY: "anthropic-secret", YS_IMAGE_CLI: "codex" });
     expect(JSON.stringify(report)).not.toMatch(/fal-secret|gemini-secret|eleven-secret|anthropic-secret/);
-    expect(report.checks.find(c => c.id === "providers")?.detail.params?.configured).toBe("FAL_KEY, GEMINI_API_KEY, ELEVENLABS_API_KEY, ANTHROPIC_API_KEY");
+    expect(report.checks.find(c => c.id === "providers")?.detail.params?.configured).toBe("FAL_KEY, GEMINI_API_KEY, ELEVENLABS_API_KEY, ANTHROPIC_API_KEY, YS_IMAGE_CLI=codex");
     expect(report.checks.find(c => c.id === "providers")?.status).toBe("skipped");
   });
 });
