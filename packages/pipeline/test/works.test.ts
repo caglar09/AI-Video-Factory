@@ -1,0 +1,143 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { WORK_KINDS_BY_ID } from "@ys/core";
+import { FsAssetStore } from "@ys/storage";
+import { GATES, STAGES } from "../src/state.ts";
+import { addGalleryItem, deleteProject, listGallery, ProjectRepo, projectPrefixes, runWork, type WorkState } from "../src/works.ts";
+
+const store = () => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-works-")));
+const meta = (projectId: string, kind: "photo" | "character" = "photo") => ({
+  media: "image" as const, mimeType: "image/png", source: { kind, projectId, workId: "w1", stage: "generate" },
+  characterIds: ["c1"], tags: ["t"],
+});
+
+describe("WorkKind video mapping", () => {
+  it("keeps the published video work equal to the existing stage and gate constants", () => {
+    expect(WORK_KINDS_BY_ID.video.stages).toEqual(STAGES);
+    expect(WORK_KINDS_BY_ID.video.gates).toEqual(GATES);
+  });
+});
+
+describe("ProjectRepo", () => {
+  it("creates projects and works at stable store keys and reads sorted lists", async () => {
+    const s = store();
+    const repo = new ProjectRepo(s);
+    const project = await repo.create("İstanbul Test");
+    expect(project.id).toMatch(/istanbul-test/);
+    expect(await repo.get(project.id)).toEqual(project);
+    const work = await repo.createWork(project.id, "photo", { prompt: "x" });
+    expect(await repo.getWork(project.id, work.id)).toEqual(work);
+    await repo.saveWork({ ...work, input: { prompt: "changed" } });
+    expect((await repo.listWorks(project.id))[0]?.input).toEqual({ prompt: "changed" });
+    await s.put(`projects/${project.id}/works/bad/state.json`, new TextEncoder().encode("{"));
+    await s.put("projects/bad/project.json", new TextEncoder().encode("{"));
+    await s.put("projects/older/project.json", new TextEncoder().encode(JSON.stringify({ id: "older", name: "older", createdAt: "2000-01-01T00:00:00.000Z" })));
+    await s.put(`projects/${project.id}/works/old/state.json`, new TextEncoder().encode(JSON.stringify({ ...work, id: "old", createdAt: "2000-01-01T00:00:00.000Z" })));
+    expect(await repo.list()).toEqual([project, { id: "older", name: "older", createdAt: "2000-01-01T00:00:00.000Z" }]);
+    expect(await repo.listWorks(project.id)).toHaveLength(2);
+    expect(await repo.get("missing")).toBeNull();
+    expect(projectPrefixes(project.id)).toEqual([`projects/${project.id}/`]);
+  });
+
+  it("handles empty project names and rejects an unknown work kind", async () => {
+    const repo = new ProjectRepo(store());
+    expect((await repo.create("!!!")).id).toContain("-proje-");
+    await expect(repo.createWork("p", "nope" as never)).rejects.toThrow("Bilinmeyen iş türü");
+  });
+
+  it("deletes through the repository facade", async () => {
+    const s = store();
+    const repo = new ProjectRepo(s);
+    const project = await repo.create("Remove");
+    expect(await repo.delete(project.id)).toBe(1);
+  });
+});
+
+describe("gallery helpers", () => {
+  it("stores content-addressed blobs once and filters gallery entries", async () => {
+    const s = store();
+    const bytes = new Uint8Array([1, 2, 3]);
+    const first = await addGalleryItem(s, bytes, meta("p1"));
+    const second = await addGalleryItem(s, bytes, meta("p1", "character"));
+    expect(first.key).toBe(second.key);
+    expect(first.key).toMatch(/^gallery\/blobs\/[a-f0-9]{64}\.png$/);
+    expect(first.bytes).toBe(3);
+    expect(await listGallery(s)).toHaveLength(2);
+    expect(await listGallery(s, { kind: "photo", projectId: "p1", characterId: "c1" })).toHaveLength(1);
+    expect(await listGallery(s, { projectId: "missing" })).toEqual([]);
+    await s.put("gallery/items/bad.json", new TextEncoder().encode("{"));
+    expect(await listGallery(s)).toHaveLength(2);
+  });
+
+  it("uses MIME fallback extension and rejects unsupported item metadata", async () => {
+    const s = store();
+    const input = { ...meta("p"), mimeType: "application/octet-stream" };
+    const item = await addGalleryItem(s, new Uint8Array(), input);
+    expect(item.key.endsWith(".octetstream")).toBe(true);
+    const emptyExt = await addGalleryItem(s, new Uint8Array([2]), { ...meta("p"), mimeType: "application/" });
+    expect(emptyExt.key.endsWith(".bin")).toBe(true);
+    await expect(addGalleryItem(s, new Uint8Array(), { ...meta("p"), media: "wrong" as "image" })).rejects.toThrow();
+    await s.put("gallery/items/null.json", new TextEncoder().encode("null"));
+    expect(await listGallery(s)).toHaveLength(2);
+  });
+});
+
+describe("deleteProject", () => {
+  it("removes project files and matching gallery records but keeps shared blobs", async () => {
+    const s = store();
+    await new ProjectRepo(s).create("A").then(async (p) => addGalleryItem(s, new Uint8Array([7]), meta(p.id)));
+    const other = await addGalleryItem(s, new Uint8Array([8]), meta("other"));
+    await s.put("gallery/items/no-source.json", new TextEncoder().encode(JSON.stringify({ id: "no-source" })));
+    expect(await deleteProject(s, "missing")).toBe(0);
+    const projects = await new ProjectRepo(s).list();
+    const target = projects[0]!;
+    await s.put("gallery/items/bad.json", new TextEncoder().encode("{"));
+    const removed = await deleteProject(s, target.id);
+    expect(removed).toBe(2);
+    expect(await s.get(`projects/${target.id}/project.json`)).toBeNull();
+    expect((await listGallery(s)).map((item) => item.id)).toEqual([other.id]);
+    expect(await s.get(other.key)).not.toBeNull();
+  });
+});
+
+describe("runWork", () => {
+  const state = (): WorkState => ({ id: "w", projectId: "p", kind: "photo", createdAt: "2026-12-03T00:00:00.000Z", input: {}, done: {}, approved: {}, stats: {} });
+
+  it("executes and saves stages in order, supports only/until/from", async () => {
+    const s = store();
+    const seen: string[] = [];
+    const module = { kind: "photo" as const, stages: Object.fromEntries(WORK_KINDS_BY_ID.photo.stages.map((stage) => [stage, async () => { seen.push(stage); }])) };
+    const work = state();
+    await runWork(s, work, module, { until: "prompt" });
+    expect(seen).toEqual(["brief", "prompt"]);
+    await runWork(s, work, module, { only: "review" });
+    expect(seen.at(-1)).toBe("review");
+    work.done = { brief: "x", prompt: "x", generate: "x", review: "x" };
+    await runWork(s, work, module, { from: "generate", until: "generate" });
+    expect(work.done.brief).toBe("x");
+    expect(work.done.generate).toBeDefined();
+    expect(work.done.review).toBeUndefined();
+    expect(await s.get(`projects/p/works/w/state.json`)).not.toBeNull();
+  });
+
+  it("waits at a video approval gate and validates modules, stages, cancellation and failures", async () => {
+    const s = store();
+    const work = { ...state(), kind: "video" as const };
+    const video = { kind: "video" as const, stages: Object.fromEntries(STAGES.map((stage) => [stage, async () => undefined])) };
+    const waiting = await runWork(s, work, video, { until: "cast" });
+    expect(waiting.waitingFor).toBe("script");
+    work.approved.script = "now";
+    await runWork(s, work, video, { only: "cast" });
+    expect(work.done.cast).toBeDefined();
+    await expect(runWork(s, work, { ...video, kind: "photo" }, {})).rejects.toThrow("eşleşmiyor");
+    await expect(runWork(s, state(), { kind: "photo", stages: {} }, { only: "nope" })).rejects.toThrow("Bilinmeyen aşama");
+    await expect(runWork(s, state(), { kind: "photo", stages: {} }, { only: "brief" })).rejects.toThrow("modülde tanımlı değil");
+    const controller = new AbortController(); controller.abort(new Error("stop"));
+    await expect(runWork(s, state(), { kind: "photo", stages: { brief: async () => undefined } }, { only: "brief", signal: controller.signal })).rejects.toThrow("stop");
+    await expect(runWork(s, state(), { kind: "photo", stages: { brief: async () => undefined } }, { only: "brief", signal: { aborted: true } as AbortSignal })).rejects.toThrow("İş iptal edildi");
+    await expect(runWork(s, state(), { kind: "photo", stages: { brief: async () => { throw "bad"; } } }, { only: "brief" })).rejects.toBe("bad");
+    await expect(runWork(s, state(), { kind: "photo", stages: { brief: async () => { throw new Error("failed"); } } }, { only: "brief" })).rejects.toThrow("failed");
+  });
+});

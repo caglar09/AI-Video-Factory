@@ -1,0 +1,27 @@
+import { z } from "zod";
+import { WORK_KINDS } from "./work-kinds.ts";
+
+export const GalleryMedia = z.enum(["image", "svg", "video", "audio", "model3d", "atlas"]);
+export type GalleryMedia = z.infer<typeof GalleryMedia>;
+
+export const GalleryItem = z.object({
+  id: z.string().min(1),
+  media: GalleryMedia,
+  key: z.string().regex(/^gallery\/blobs\/[a-f0-9]{64}\.[a-z0-9]+$/),
+  mimeType: z.string().min(1),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  durationMs: z.number().nonnegative().optional(),
+  bytes: z.number().int().nonnegative(),
+  source: z.object({ kind: z.enum(WORK_KINDS), projectId: z.string().min(1), workId: z.string().min(1), stage: z.string().min(1) }),
+  title: z.string().optional(),
+  prompt: z.string().optional(),
+  stylePack: z.string().optional(),
+  characterIds: z.array(z.string()),
+  tags: z.array(z.string()),
+  providerId: z.string().optional(),
+  costMicros: z.number().int().nonnegative().optional(),
+  parentId: z.string().optional(),
+  createdAt: z.string().datetime(),
+});
+export type GalleryItem = z.infer<typeof GalleryItem>;

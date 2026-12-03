@@ -57,6 +57,7 @@ export function AcpAgents({ backends, onSaved }: { backends: AcpBackend[]; onSav
   /** Ajanın listesinde görünmeyen bir modeli kimliğiyle ekler (Codex uygulamasındaki yeni modeller gibi). */
   const addModel = (b: AcpBackend) =>
     run(`model-${b.id}`, async () => {
+      /* v8 ignore next -- Ekleme düğmesi geçerli model kimliği yokken devre dışıdır. */
       const id = (modelDraft[b.id] ?? "").trim();
       const model = { id, name: id };
       const next = backends.map((x) => (x.id === b.id ? { ...x, custom: [...x.custom.filter((m) => m.id !== id), model], models: [...x.models.filter((m) => m.id !== id), model] } : x));

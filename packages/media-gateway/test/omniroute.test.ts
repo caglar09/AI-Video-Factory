@@ -58,6 +58,7 @@ describe("OmniRouteImageAdapter", () => {
     await expect(a.generate(req, { fetch: mock(() => json({ error: { message: "kota" } })).fetch })).rejects.toBeInstanceOf(ContentRejectedError);
     await expect(a.generate(req, { fetch: mock(() => json({ error: "yok" })).fetch })).rejects.toBeInstanceOf(ContentRejectedError);
     await expect(a.generate(req, { fetch: mock(() => json({})).fetch })).rejects.toBeInstanceOf(ContentRejectedError);
+    await expect(a.generate(req, { fetch: mock(() => json({ data: [{}] })).fetch })).rejects.toBeInstanceOf(ContentRejectedError);
   });
 
   it("OMNIROUTE_IMAGE_MODEL ile kurulur ve her bütçe seviyesinde t2i için seçilir", () => {
