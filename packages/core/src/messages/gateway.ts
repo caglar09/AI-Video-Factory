@@ -4,6 +4,10 @@
  */
 export const GATEWAY_MESSAGES = {
   // Düz metni (eski çağrı, sağlayıcının kendi hata metni) çevrilebilir hataya sarar.
+  "gw.codex.prompt": { tr: "Codex görsel üretimi için geçerli bir istem gerekli", en: "Codex image generation requires a valid prompt" },
+  "gw.codex.refs": { tr: "Codex için 1 ila 4 referans görsel gerekli", en: "Codex requires 1 to 4 reference images" },
+  "gw.codex.refSize": { tr: "Codex referans görsel boyutu geçersiz", en: "Codex reference image size is invalid" },
+  "gw.codex.refFormat": { tr: "Codex referans görsel biçimi geçersiz", en: "Codex reference image format is invalid" },
   "gw.text": { tr: "{text}", en: "{text}" },
   // Liste birleştirme: iç içe mesajlar dil korunarak birleşsin diye.
   "gw.join.pipe": { tr: "{a} | {b}", en: "{a} | {b}" },

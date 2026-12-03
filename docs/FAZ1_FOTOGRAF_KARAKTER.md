@@ -154,6 +154,8 @@ Hiçbir gerçek üretim komutu kendiliğinden maliyetsiz sayılmaz. İlk denemed
 
 ## OmniRoute i2i: deneme tasarımı ve izin sınırı
 
+**Codex CLI:** `YS_IMAGE_CLI=codex` ile açılan, henüz gerçek çağrıyla doğrulanmamış sağlayıcı `i2i_multiref` için en fazla dört PNG/JPEG referansı kabul eder; abonelik kotasını kullanır.
+
 **Kod kanıtı:** Mevcut `ys image` CLI tekrar edilen `--ref` değerlerini `i2i_multiref` isteğine çeviriyor; fakat mevcut `OmniRouteImageAdapter` yalnız `t2i` kabiliyetini ilan ediyor ve JSON `POST /v1/images/generations` yapıyor. Gateway `refs` ve `maxRefs` ile provider uygunluğunu hesaba katıyor. Bu worktree'de `pnpm ys plan --cap i2i_multiref` sonucu “Uygun sağlayıcı yok.”; `pnpm ys plan --cap t2i` de aynı sonucu verdi (sağlayıcı yapılandırması bulunmadığı için). OmniRoute image edit endpoint/model desteği yerel kaynakta doğrulanmış değil.
 
 **Mock'lu uygulama tasarımı:**
