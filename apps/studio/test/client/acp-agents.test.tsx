@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AGY_BACKEND, CODEX_BACKEND, OPENCODE_BACKEND, type AcpBackend } from "@ys/core/models";
+import { modelIdFromDraft } from "../../src/app/models/acp-agents.tsx";
 import { ModelsForm } from "../../src/app/models/models-form.tsx";
 import { en, json, renderIn, tr } from "./fixtures.tsx";
 
@@ -130,6 +131,11 @@ describe("OpenCode hazır tanımı", () => {
 });
 
 describe("Elle model ekleme", () => {
+  it("boş veya eksik taslaktan boş model kimliği üretir", () => {
+    expect(modelIdFromDraft({}, "agy")).toBe("");
+    expect(modelIdFromDraft({ agy: "  gpt-6.2-sol  " }, "agy")).toBe("gpt-6.2-sol");
+  });
+
   it("listede olmayan model kimliği ajana eklenir ve seçilebilir", async () => {
     const calls = mockApi((c) => json({ acp: c.body, models: {} }));
     renderIn(<ModelsForm initial={{}} acp={[found]} />);
@@ -153,4 +159,5 @@ describe("Elle model ekleme", () => {
     expect(saved[0]!.models.filter((model) => model.id === old.id)).toEqual([{ id: old.id, name: old.id }]);
     expect(saved[1]).toEqual(codex);
   });
+
 });

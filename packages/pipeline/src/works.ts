@@ -1,4 +1,4 @@
-import { GalleryItem, WORK_KINDS, WORK_KINDS_BY_ID, type GalleryMedia, type WorkKindId } from "@ys/core";
+import { GalleryItem, LocalizedError, msg, WORK_KINDS, WORK_KINDS_BY_ID, type GalleryMedia, type WorkKindId } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 
 const putJson = (store: AssetStore, key: string, value: unknown) => store.put(key, new TextEncoder().encode(JSON.stringify(value)), "application/json");
@@ -6,10 +6,9 @@ async function getJson<T>(store: AssetStore, key: string): Promise<T | null> {
   const bytes = await store.get(key);
   return bytes ? JSON.parse(new TextDecoder().decode(bytes)) as T : null;
 }
-async function deletePrefix(store: AssetStore, prefix: string): Promise<number> {
-  const keys = await store.list(prefix);
-  for (const key of keys) await store.delete(key);
-  return keys.length;
+const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+function validateId(id: string): void {
+  if (typeof id !== "string" || !ID_PATTERN.test(id)) throw new LocalizedError(msg("err.work.invalidId", { id: String(id) }));
 }
 
 export interface Project {
@@ -31,7 +30,10 @@ export interface WorkState {
   stats: Record<string, number>;
 }
 
-export const projectPrefixes = (id: string): string[] => [`projects/${id}/`];
+export const projectPrefixes = (id: string): string[] => {
+  validateId(id);
+  return [`projects/${id}/`];
+};
 const projectKey = (id: string) => `projects/${id}/project.json`;
 const workKey = (projectId: string, workId: string) => `projects/${projectId}/works/${workId}/state.json`;
 const randomId = () => globalThis.crypto.randomUUID();
@@ -47,6 +49,7 @@ export class ProjectRepo {
   }
 
   async get(id: string): Promise<Project | null> {
+    validateId(id);
     return getJson<Project>(this.store, projectKey(id));
   }
 
@@ -57,21 +60,27 @@ export class ProjectRepo {
   }
 
   async createWork(projectId: string, kind: WorkKindId, input: Record<string, unknown> = {}): Promise<WorkState> {
-    if (!WORK_KINDS.includes(kind)) throw new Error(`Bilinmeyen iş türü: ${kind}`);
+    validateId(projectId);
+    if (!WORK_KINDS.includes(kind)) throw new LocalizedError(msg("err.work.unknownKind", { kind: String(kind) }));
     const work: WorkState = { id: randomId(), projectId, kind, createdAt: new Date().toISOString(), input, done: {}, approved: {}, stats: {} };
     await putJson(this.store, workKey(projectId, work.id), work);
     return work;
   }
 
   async getWork(projectId: string, workId: string): Promise<WorkState | null> {
+    validateId(projectId);
+    validateId(workId);
     return getJson<WorkState>(this.store, workKey(projectId, workId));
   }
 
   async saveWork(state: WorkState): Promise<void> {
+    validateId(state.projectId);
+    validateId(state.id);
     await putJson(this.store, workKey(state.projectId, state.id), state);
   }
 
   async listWorks(projectId: string): Promise<WorkState[]> {
+    validateId(projectId);
     const keys = (await this.store.list(`projects/${projectId}/works/`)).filter((key) => key.endsWith("/state.json"));
     const works = await Promise.all(keys.map((key) => getJson<WorkState>(this.store, key).catch(() => null)));
     return works.filter((work): work is WorkState => work !== null).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -83,8 +92,8 @@ export class ProjectRepo {
 }
 
 export async function deleteProject(store: AssetStore, id: string): Promise<number> {
+  validateId(id);
   let count = 0;
-  for (const prefix of projectPrefixes(id)) count += await deletePrefix(store, prefix);
   const galleryKeys = (await store.list("gallery/items/")).filter((key) => key.endsWith(".json"));
   for (const key of galleryKeys) {
     const item = await getJson<{ source?: { projectId?: string } }>(store, key).catch(() => null);
@@ -93,22 +102,38 @@ export async function deleteProject(store: AssetStore, id: string): Promise<numb
       count++;
     }
   }
+  const prefix = projectPrefixes(id)[0]!;
+  const keys = await store.list(prefix);
+  const metadata = projectKey(id);
+  for (const key of keys) {
+    if (key !== metadata) {
+      await store.delete(key);
+      count++;
+    }
+  }
+  if (keys.includes(metadata)) {
+    await store.delete(metadata);
+    count++;
+  }
   return count;
 }
 
 export type GalleryInput = Omit<GalleryItem, "id" | "key" | "bytes" | "createdAt">;
 
 export async function addGalleryItem(store: AssetStore, bytes: Uint8Array, meta: GalleryInput): Promise<GalleryItem> {
+  validateId(meta.source.projectId);
+  validateId(meta.source.workId);
   const hash = Array.from(new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes.slice().buffer as ArrayBuffer))).map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const extension = ({ "image/jpeg": "jpg", "image/svg+xml": "svg", "model/gltf-binary": "glb", "video/mp4": "mp4", "audio/mpeg": "mp3" } as Record<string, string>)[meta.mimeType] ?? meta.mimeType.split("/").at(-1)?.replace(/[^a-z0-9]/gi, "").toLowerCase();
   const key = `gallery/blobs/${hash}.${extension || "bin"}`;
-  if (!(await store.get(key))) await store.put(key, bytes, meta.mimeType);
   const item = GalleryItem.parse({ ...meta, id: randomId(), key, bytes: bytes.byteLength, createdAt: new Date().toISOString() });
+  if (!(await store.get(key))) await store.put(key, bytes, meta.mimeType);
   await putJson(store, `gallery/items/${item.id}.json`, item);
   return item;
 }
 
 export async function listGallery(store: AssetStore, filter: { kind?: WorkKindId; projectId?: string; characterId?: string } = {}) {
+  if (filter.projectId) validateId(filter.projectId);
   const keys = (await store.list("gallery/items/")).filter((key) => key.endsWith(".json"));
   const items: (GalleryItem | null)[] = await Promise.all(keys.map((key) => getJson<unknown>(store, key).then((value) => value ? GalleryItem.parse(value) : null).catch(() => null)));
   return items.filter((item): item is NonNullable<typeof item> => !!item &&
@@ -123,14 +148,17 @@ export interface WorkModule { kind: WorkKindId; stages: Record<string, WorkStage
 export interface RunWorkOptions { until?: string; only?: string; from?: string; signal?: AbortSignal }
 
 export async function runWork(store: AssetStore, state: WorkState, module: WorkModule, opts: RunWorkOptions = {}): Promise<WorkState> {
-  if (state.kind !== module.kind) throw new Error("İş türü ile modül türü eşleşmiyor");
+  validateId(state.projectId);
+  validateId(state.id);
+  if (!WORK_KINDS.includes(state.kind)) throw new LocalizedError(msg("err.work.unknownKind", { kind: String(state.kind) }));
+  if (state.kind !== module.kind) throw new LocalizedError(msg("err.work.moduleMismatch"));
   const kind = WORK_KINDS_BY_ID[state.kind];
   const stages = kind.stages;
-  for (const stage of [opts.until, opts.only, opts.from]) if (stage && !stages.includes(stage)) throw new Error(`Bilinmeyen aşama: ${stage}`);
+  for (const stage of [opts.until, opts.only, opts.from]) if (stage && !stages.includes(stage)) throw new LocalizedError(msg("err.work.unknownStage", { stage }));
   if (opts.from) for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
   const selected = opts.only ? [opts.only] : opts.from ? stages.slice(stages.indexOf(opts.from)) : stages;
   for (const stage of selected) {
-    if (opts.signal?.aborted) throw opts.signal.reason ?? new Error("İş iptal edildi");
+    if (opts.signal?.aborted) throw opts.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
     const gate = Object.entries(kind.gates).find(([, target]) => target === stage)?.[0];
     if (gate && !state.approved[gate]) {
       state.waitingFor = gate;
@@ -138,7 +166,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       return state;
     }
     const run = module.stages[stage];
-    if (!run) throw new Error(`Aşama modülde tanımlı değil: ${stage}`);
+    if (!run) throw new LocalizedError(msg("err.work.missingStage", { stage }));
     try {
       await run(state, { signal: opts.signal });
       state.done[stage] = new Date().toISOString();

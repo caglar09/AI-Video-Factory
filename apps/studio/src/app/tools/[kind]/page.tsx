@@ -6,7 +6,7 @@ import type { MessageKey } from "../../../lib/i18n";
 
 export default async function WorkKindPage({ params }: { params: Promise<{ kind: string }> }) {
   const { kind: id } = await params;
-  if (!(id in WORK_KINDS_BY_ID)) notFound();
+  if (!Object.hasOwn(WORK_KINDS_BY_ID, id)) notFound();
   const kind = WORK_KINDS_BY_ID[id as WorkKindId];
   const { t } = await getI18n();
   const title = t(`work.kind.${kind.id}.title` as MessageKey);

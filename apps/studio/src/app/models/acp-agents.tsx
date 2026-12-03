@@ -16,6 +16,8 @@ export interface AcpSaved {
   models: ModelSettings;
 }
 
+export const modelIdFromDraft = (draft: Record<string, string>, backendId: string) => (draft[backendId] ?? "").trim();
+
 /** Sunucunun JSON yanıtı; hata gövdesindeki `error` metni fırlatılır (yoksa durum kodu). */
 async function call<T>(url: string, init: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers: { "content-type": "application/json" } });
@@ -57,8 +59,7 @@ export function AcpAgents({ backends, onSaved }: { backends: AcpBackend[]; onSav
   /** Ajanın listesinde görünmeyen bir modeli kimliğiyle ekler (Codex uygulamasındaki yeni modeller gibi). */
   const addModel = (b: AcpBackend) =>
     run(`model-${b.id}`, async () => {
-      /* v8 ignore next -- Ekleme düğmesi geçerli model kimliği yokken devre dışıdır. */
-      const id = (modelDraft[b.id] ?? "").trim();
+      const id = modelIdFromDraft(modelDraft, b.id);
       const model = { id, name: id };
       const next = backends.map((x) => (x.id === b.id ? { ...x, custom: [...x.custom.filter((m) => m.id !== id), model], models: [...x.models.filter((m) => m.id !== id), model] } : x));
       const saved = await save(next);
@@ -103,7 +104,7 @@ export function AcpAgents({ backends, onSaved }: { backends: AcpBackend[]; onSav
                 value={modelDraft[b.id] ?? ""}
                 onChange={(e) => setModelDraft({ ...modelDraft, [b.id]: e.target.value })}
               />
-              <button className="btn-ghost py-1 text-xs" disabled={!!busy || !/^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,99}$/.test((modelDraft[b.id] ?? "").trim())} onClick={() => addModel(b)}>
+              <button className="btn-ghost py-1 text-xs" disabled={!!busy || !/^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,99}$/.test(modelIdFromDraft(modelDraft, b.id))} onClick={() => addModel(b)}>
                 {t("models.acp.addModel")}
               </button>
             </div>

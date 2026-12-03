@@ -60,7 +60,7 @@ export interface WorkModule { kind: WorkKindId; stages: Record<string, WorkStage
 export async function runWork(store, state, module, opts: { until?, only?, from?, signal? }): Promise<WorkState>;
 ```
 
-`runLocked` + `runStage` davranışının türden bağımsız ve Faz 0'da kilitsiz uygulaması: sıra, kapıda durma (`waitingFor`), `done`/`stats`/`lastError` yazımı, her aşamadan sonra kayıt, `from` ile sonraki aşamaların silinmesi. Faz 0'da hiçbir gerçek tür modülü yok; yürütücü sahte bir türle test edilir. CLI ve Studio henüz iş çalıştırmaz.
+`runLocked` + `runStage` davranışının türden bağımsız ve Faz 0'da kilitsiz uygulaması: sıra, kapıda durma (`waitingFor`), `done`/`stats`/`lastError` yazımı, her aşamadan sonra kayıt, `from` ile sonraki aşamaların silinmesi. Faz 0'da hiçbir gerçek tür modülü yok; yürütücü sahte bir türle test edilir. CLI ve Studio henüz iş çalıştırmaz. Faz 1'de `planned` türlerin `runWork` ile yürütülmesini reddet ve `createWork` öncesi proje varlığını doğrula.
 
 Neden video yürütücüsü genelleştirilmiyor: `runLocked` 2800 satırlık sınıfın özel durumuna (`agent`, `save`, defter, günlük) bağlı. Şimdi ayırmak videoyu riske atar; plan gereği video Faz 3'te yeni yürütücüye taşınır. O zaman `runStage`'deki footage/YouTube/motion dispatch'i, türün aşama haritasının "verilmeyen aşama temel türden" kuralına (`extends: "video"`) dönüşür.
 
@@ -74,9 +74,10 @@ Neden video yürütücüsü genelleştirilmiyor: `runLocked` 2800 satırlık sı
 | `gallery/items/<itemId>.json` | `GalleryItem` (öğe başına bir dosya: eşzamanlı yazımda çakışma yok) |
 | `gallery/blobs/<sha256>.<ext>` | İçerik adresli çıktı; aynı bayt bir kez saklanır |
 
-- `projectPrefixes(id) = ["projects/<id>/"]`; `deleteProject` bunları ve projenin galeri öğe kayıtlarını siler, blob'lar kalır (`assets/<hash>` önbelleği gibi paylaşılabilir; yetim blob temizliği sonraki iş).
+- `projectPrefixes(id) = ["projects/<id>/"]`; `deleteProject` önce projenin galeri öğe kayıtlarını, sonra proje dosyalarını siler ve `project.json` dosyasını en sona bırakır. Blob'lar paylaşımlıdır ve proje silinirken kalır; referanssız blob'lar için sonraki fazda bir garbage collector (GC) gerekir.
 - `episodes/` öneki ve `EpisodeRepo.list` değişmez; yeni önekler onu etkilemez (`episodes/` ile başlamıyor).
 - `ProjectRepo`: `create`, `get`, `list` (özetler), `createWork`, `getWork`, `saveWork`, `listWorks`, `delete`. Kimlikler `EpisodeRepo` ile aynı biçimde üretilir.
+- `createWork`, Faz 0'da mevcut olmayan bir proje kimliği için varlık kontrolü yapmaz. `runWork` de `planned` türleri yürütme açısından henüz engellemez. Bu iki kontrol, `lock.ts` anahtarını dışarıdan alan iç fonksiyonla genelleştirip iş kilidini ekleme işiyle birlikte Faz 1'e bırakıldı.
 
 ## Ortak galeri şeması
 
@@ -117,7 +118,7 @@ GalleryItem = z.object({
 | İki yürütücü (video ve iş) birbirinden kopar | Yürütücü video davranışının birebir kopyası olarak yazılır ve aynı senaryolarla test edilir; Faz 3'te video ona taşınır, eski kod silinir |
 | Kilit kodunun çoğaltılması | Kilit Faz 1'e ertelendi. O fazda `lock.ts`, anahtarı dışarıdan alan bir iç fonksiyonla genelleştirilecek; video kilit anahtarı ve davranışı aynı kalacak. |
 | Aşama taslakları Faz 1+'da değişir | `planned` türlerin aşamaları bağlayıcı değil; tür `ready` olurken güncellenir |
-| Galeri blob'larının yetim kalması | Faz 0'da yazan yok; temizlik sonraki fazda referans sayımıyla |
+| Paylaşımlı galeri blob'larının yetim kalması | Proje silme blob'ları korur; referanssız blob'ları sonraki fazda GC referans sayımıyla temizler |
 | Ad çakışması (`job`) | `work` adı seçildi |
 | %100 kapsama | Yeni kod küçük ve saf; her dosyanın testi aynı PR'da |
 

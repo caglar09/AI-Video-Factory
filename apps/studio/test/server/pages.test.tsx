@@ -582,6 +582,8 @@ describe("Araçlar", () => {
     expect(video).toContain('href="/episodes/new"');
     expect(text(video)).toContain("Yeni bölüm aç");
     await expect(WorkKindPage({ params: Promise.resolve({ kind: "unknown" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(WorkKindPage({ params: Promise.resolve({ kind: "constructor" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(WorkKindPage({ params: Promise.resolve({ kind: "toString" }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });
 

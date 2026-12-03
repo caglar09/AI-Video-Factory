@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { WORK_KINDS_BY_ID } from "@ys/core";
+import { formatText, isLocalizedError, WORK_KINDS_BY_ID } from "@ys/core";
 import { FsAssetStore } from "@ys/storage";
 import { GATES, STAGES } from "../src/state.ts";
 import { addGalleryItem, deleteProject, listGallery, ProjectRepo, projectPrefixes, runWork, type WorkState } from "../src/works.ts";
@@ -41,10 +41,24 @@ describe("ProjectRepo", () => {
     expect(projectPrefixes(project.id)).toEqual([`projects/${project.id}/`]);
   });
 
-  it("handles empty project names and rejects an unknown work kind", async () => {
-    const repo = new ProjectRepo(store());
+  it("rejects unsafe project and work identifiers and localizes catalog errors", async () => {
+    const s = store();
+    const repo = new ProjectRepo(s);
     expect((await repo.create("!!!")).id).toContain("-proje-");
-    await expect(repo.createWork("p", "nope" as never)).rejects.toThrow("Bilinmeyen iş türü");
+    const invalid = ["", "../x", "x/y", "..", "/x", "Upper", null] as unknown[];
+    for (const id of invalid) {
+      const failure = await Promise.resolve().then(() => projectPrefixes(id as string)).catch((e: unknown) => e);
+      expect(isLocalizedError(failure)).toBe(true);
+      expect(formatText("en", (failure as { text: never }).text)).toContain("Invalid project or work ID");
+      await expect(repo.createWork(id as string, "photo")).rejects.toSatisfy(isLocalizedError);
+      await expect(repo.get(id as string)).rejects.toSatisfy(isLocalizedError);
+    }
+    const unknownKind = await repo.createWork("p", "nope" as never).catch((e: unknown) => e);
+    expect(formatText("en", (unknownKind as { text: never }).text)).toBe("Unknown work kind: nope");
+    await expect(repo.getWork("../p", "w1")).rejects.toSatisfy(isLocalizedError);
+    await expect(repo.getWork("p", "w/1")).rejects.toSatisfy(isLocalizedError);
+    await expect(repo.saveWork({ id: "w/1", projectId: "p", kind: "photo", createdAt: "t", input: {}, done: {}, approved: {}, stats: {} })).rejects.toSatisfy(isLocalizedError);
+    await expect(repo.listWorks("../p")).rejects.toSatisfy(isLocalizedError);
   });
 
   it("deletes through the repository facade", async () => {
@@ -78,9 +92,13 @@ describe("gallery helpers", () => {
     expect(item.key.endsWith(".octetstream")).toBe(true);
     const emptyExt = await addGalleryItem(s, new Uint8Array([2]), { ...meta("p"), mimeType: "application/" });
     expect(emptyExt.key.endsWith(".bin")).toBe(true);
-    await expect(addGalleryItem(s, new Uint8Array(), { ...meta("p"), media: "wrong" as "image" })).rejects.toThrow();
+    await expect(addGalleryItem(s, new Uint8Array([9]), { ...meta("p"), media: "wrong" as "image" })).rejects.toThrow();
+    expect(await s.list("gallery/blobs/")).toHaveLength(2);
+    await expect(addGalleryItem(s, new Uint8Array([10]), meta("../p"))).rejects.toSatisfy(isLocalizedError);
+    expect(await s.list("gallery/blobs/")).toHaveLength(2);
     await s.put("gallery/items/null.json", new TextEncoder().encode("null"));
     expect(await listGallery(s)).toHaveLength(2);
+    await expect(listGallery(s, { projectId: "../p" })).rejects.toSatisfy(isLocalizedError);
   });
 });
 
@@ -91,6 +109,8 @@ describe("deleteProject", () => {
     const other = await addGalleryItem(s, new Uint8Array([8]), meta("other"));
     await s.put("gallery/items/no-source.json", new TextEncoder().encode(JSON.stringify({ id: "no-source" })));
     expect(await deleteProject(s, "missing")).toBe(0);
+    await expect(deleteProject(s, "")).rejects.toSatisfy(isLocalizedError);
+    expect(await new ProjectRepo(s).list()).toHaveLength(1);
     const projects = await new ProjectRepo(s).list();
     const target = projects[0]!;
     await s.put("gallery/items/bad.json", new TextEncoder().encode("{"));
@@ -99,6 +119,31 @@ describe("deleteProject", () => {
     expect(await s.get(`projects/${target.id}/project.json`)).toBeNull();
     expect((await listGallery(s)).map((item) => item.id)).toEqual([other.id]);
     expect(await s.get(other.key)).not.toBeNull();
+  });
+
+  it("deletes gallery references and project files before project.json so a partial delete can retry", async () => {
+    class RetryStore extends FsAssetStore {
+      failMetadataOnce = true;
+      override async delete(key: string): Promise<void> {
+        if (key.endsWith("/project.json") && this.failMetadataOnce) {
+          this.failMetadataOnce = false;
+          throw new Error("retry");
+        }
+        return super.delete(key);
+      }
+    }
+    const s = new RetryStore(mkdtempSync(join(tmpdir(), "ys-works-retry-")));
+    const repo = new ProjectRepo(s);
+    const project = await repo.create("Retry");
+    const work = await repo.createWork(project.id, "photo");
+    const galleryItem = await addGalleryItem(s, new Uint8Array([3]), { ...meta(project.id), source: { ...meta(project.id).source, workId: work.id } });
+    await expect(repo.delete(project.id)).rejects.toThrow("retry");
+    expect(await s.get(`projects/${project.id}/project.json`)).not.toBeNull();
+    expect(await s.get(`projects/${project.id}/works/${work.id}/state.json`)).toBeNull();
+    expect(await s.get(`gallery/items/${galleryItem.id}.json`)).toBeNull();
+    expect(await s.get(galleryItem.key)).not.toBeNull();
+    expect(await repo.delete(project.id)).toBe(1);
+    expect(await s.get(`projects/${project.id}/project.json`)).toBeNull();
   });
 });
 
@@ -132,11 +177,14 @@ describe("runWork", () => {
     await runWork(s, work, video, { only: "cast" });
     expect(work.done.cast).toBeDefined();
     await expect(runWork(s, work, { ...video, kind: "photo" }, {})).rejects.toThrow("eşleşmiyor");
-    await expect(runWork(s, state(), { kind: "photo", stages: {} }, { only: "nope" })).rejects.toThrow("Bilinmeyen aşama");
-    await expect(runWork(s, state(), { kind: "photo", stages: {} }, { only: "brief" })).rejects.toThrow("modülde tanımlı değil");
+    await expect(runWork(s, { ...state(), projectId: "../p" }, { kind: "photo", stages: {} }, {})).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, { ...state(), id: "w/1" }, { kind: "photo", stages: {} }, {})).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, { ...state(), kind: "invalid" as never }, { kind: "photo", stages: {} }, {})).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, state(), { kind: "photo", stages: {} }, { only: "nope" })).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, state(), { kind: "photo", stages: {} }, { only: "brief" })).rejects.toSatisfy(isLocalizedError);
     const controller = new AbortController(); controller.abort(new Error("stop"));
     await expect(runWork(s, state(), { kind: "photo", stages: { brief: async () => undefined } }, { only: "brief", signal: controller.signal })).rejects.toThrow("stop");
-    await expect(runWork(s, state(), { kind: "photo", stages: { brief: async () => undefined } }, { only: "brief", signal: { aborted: true } as AbortSignal })).rejects.toThrow("İş iptal edildi");
+    await expect(runWork(s, state(), { kind: "photo", stages: { brief: async () => undefined } }, { only: "brief", signal: { aborted: true } as AbortSignal })).rejects.toSatisfy(isLocalizedError);
     await expect(runWork(s, state(), { kind: "photo", stages: { brief: async () => { throw "bad"; } } }, { only: "brief" })).rejects.toBe("bad");
     await expect(runWork(s, state(), { kind: "photo", stages: { brief: async () => { throw new Error("failed"); } } }, { only: "brief" })).rejects.toThrow("failed");
   });
