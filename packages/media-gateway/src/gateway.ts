@@ -46,7 +46,7 @@ export interface RunOptions {
   budgetCapMicros?: Micros;
   /** true: önbelleği atla (ör. reddedilen bir üretimi yeniden denemek için). */
   noCache?: boolean;
-  /** İlk sağlayıcı hatasından sonra yeni ücretli deneme yapma. */
+  /** Hata sonrası ikinci sağlayıcıyı deneme; belirsiz sonuçta tahmini ücreti deftere yaz. */
   noFallback?: boolean;
   /** Maliyet kaydında çağrının ait olduğu çekim/sahne/varlık. */
   refId?: string;
@@ -251,10 +251,14 @@ export class MediaGateway {
         if (result.files.length === 0) throw new LocalizedError(msg("gw.noFiles"));
         this.health.recordSuccess(adapter.id);
       } catch (error) {
+        if (run.noFallback && run.signal?.aborted) {
+          release();
+          throw error;
+        }
         // İş kabul edildikten sonra düştü: sağlayıcı büyük olasılıkla ücretlendirdi. Tahmin deftere yazılır (tavan doğru
         // kalsın) ve başka sağlayıcıya geçilmez (aynı varlık ikinci kez ödenmesin); hata yukarı çıkar. Rezervasyon
         // ancak defter kaydından sonra bırakılır.
-        if (error instanceof SubmittedJobError || run.noFallback) {
+        if (error instanceof SubmittedJobError || (run.noFallback && !(error instanceof ContentRejectedError))) {
           this.health.recordFailure(adapter.id);
           const message = error instanceof Error ? error.message : String(error);
           this.log(`hata (ücretlendirilmiş olabilir): ${adapter.id}: ${message}`);
@@ -320,6 +324,7 @@ export class MediaGateway {
         } else {
           await record();
         }
+        if (run.noFallback) throw error;
         continue;
       }
 

@@ -58,9 +58,11 @@ Kullanıcı kararları: motor bağımsız çekirdek; stil kaynağı her işte zo
 
 ## 2a kapsamı ve veri sözleşmesi
 
-2a, mevcut `game-asset` kaydını `planned` bırakır; `runWork` bunu çalıştırmaya devam etmez. `GameAssetInput` şeması project iş girdisini doğrular: `styleLockId` veya boş olmayan `styleDescription` alanlarından tam biri zorunlu; `maxCostUsd` pozitif ve mikro-dolar tam sayı hassasiyetinde; `count` 1–30; ikon ölçüsü ve atlas/padding varsayılanları yukarıdaki onaylı kararlardır. Maliyet sayacı yalnız ücretli image ledger kayıtlarını toplar; LLM türü dışarıda kalır.
+2a, mevcut `game-asset` kaydını `planned` bırakır; `runWork` bunu çalıştırmaya devam etmez. `GameAssetInput` şeması project iş girdisini doğrular: `styleLockId` veya boş olmayan `styleDescription` alanlarından tam biri zorunlu; `maxCostMicroUsd` pozitif mikro-dolar tam sayısıdır; `count` 1–30; ikon ölçüsü ve atlas/padding varsayılanları yukarıdaki onaylı kararlardır. Tavan ücretli medya ledger kayıtlarından hesaplanır; LLM türü dışarıda kalır.
 
 Kalıcı item kaydı iş JSON'unda `items` listesidir: `index`, istekten türetilmiş `idempotencyKey`, `status` (`pending | submitted | unknown | done | failed`), çıktı anahtarı ve ücretli görsel maliyeti saklanır. Anahtar `game-asset:<workId>:<index>:<canonical-request-hash>` biçimindedir. Gönderim öncesi `submitted` kaydedilir; belirsiz sonuç `unknown` olur ve açık yeniden deneme olmadan tekrar gönderilmez. Tamamlanan öğeler atlanır. `runGameAssetItems` aşama yürütücüsüdür; `game-asset` planned kaldığından `runWork` üretimi 2b'ye kadar reddeder. Gateway tavanı ücretli medya defterine göre uygular; LLM harcaması tavana dahil değildir. Üretim akışında iş kilidi ve yeniden okuma `runWork` sorumluluğundadır.
+
+`paidImageCostMicroUsd` yalnız gateway'in yanıtla döndürdüğü sonuçların maliyetidir; belirsiz denemelerin tahminleri yalnız ledger'da tutulur ve tavana sayılır. İptal gönderim sırasında gerçekleşirse sağlayıcının isteği alıp almadığı bilinmediğinden öğe `unknown` kalır; bu iptal için gateway ücret kaydı yazmaz.
 
 ## Kullanıcıya sorulacak kararlar
 

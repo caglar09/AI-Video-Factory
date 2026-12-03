@@ -113,3 +113,22 @@ it("validates requests, cancellation, and missing output", async () => {
   await expect(runGameAssetItems(state, deps)).rejects.toThrow("çıktı döndürmedi");
   expect(state.items?.[0]).toMatchObject({ status: "failed", paidImageCostMicroUsd: 7 });
 });
+
+it("keeps a cancelled in-flight item unknown and preserves it on all budget errors", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const state = await repo.createWork(project.id, "game-asset", { count: 1, maxCostMicroUsd: 100, styleDescription: "pixel" });
+  const controller = new AbortController();
+  const generate = vi.fn().mockImplementationOnce(async () => { controller.abort(); throw new Error("cancelled"); })
+    .mockRejectedValueOnce(new BudgetExceededError(msg("gw.budget.failed", { episode: state.id, list: "failed" })));
+  const deps = { store, gateway: { generate }, requests: [{ capability: "t2i" as const, quality: "standard" as const, prompt: "one" }] };
+  await expect(runGameAssetItems(state, { ...deps, signal: controller.signal })).rejects.toThrow("cancelled");
+  expect((await repo.getWork(project.id, state.id))?.items?.[0]?.status).toBe("unknown");
+  await expect(runGameAssetItems(state, { ...deps, retryItems: [0] })).rejects.toBeInstanceOf(BudgetExceededError);
+  expect(state.items?.[0]?.status).toBe("unknown");
+  state.items![0]!.status = "pending";
+  generate.mockRejectedValueOnce(new BudgetExceededError(msg("gw.budget.failed", { episode: state.id, list: "failed" })));
+  await expect(runGameAssetItems(state, deps)).rejects.toBeInstanceOf(BudgetExceededError);
+  expect(state.items?.[0]?.status).toBe("pending");
+});

@@ -37,7 +37,7 @@ export async function runGameAssetItems(state: WorkState, deps: {
         budgetCapMicros: input.maxCostMicroUsd, noFallback: true, signal: deps.signal,
       });
     } catch (error) {
-      if (error instanceof BudgetExceededError && error.text.key === "gw.budget") item.status = previousStatus;
+      if (error instanceof BudgetExceededError) item.status = previousStatus;
       else if (error instanceof NoProviderError) item.status = "failed";
       else item.status = "unknown";
       await repo.saveWork(state);
