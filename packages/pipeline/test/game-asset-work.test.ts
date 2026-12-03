@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
+import sharp from "sharp";
 import { FsAssetStore } from "@ys/storage";
 import { ProjectRepo, listGallery } from "../src/works.ts";
 import { GameAssetWorkModule } from "../src/game-asset-work.ts";
@@ -107,4 +108,26 @@ it("preserves a failure before the item list is initialized", async () => {
   await module.stages.prompt!(state, {});
   await expect(module.stages.generate!(state, {})).rejects.toThrow("executor failed");
   failure.mockRestore();
+});
+
+it("keys opaque output, records QC, and holds the cleaned preview for review", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], count: 1, size: 2, backgroundColor: "#ff00ff", styleDescription: "pixel art", maxCostMicroUsd: 100 });
+  const opaque = await sharp(Buffer.from([255, 0, 255, 30, 80, 140, 30, 80, 140, 30, 80, 140]), { raw: { width: 2, height: 2, channels: 3 } }).png().toBuffer();
+  await store.put("generated/opaque.png", opaque);
+  const generate = vi.fn(async () => ({ files: [{ key: "generated/opaque.png", uri: "generated/opaque.png", mimeType: "image/png" }], providerId: "fake", requestHash: "hash", costMicros: 0, cacheHit: false }));
+  const module = GameAssetWorkModule({ store, gateway: { generate } });
+  await module.stages.brief!(state, {});
+  await module.stages.prompt!(state, {});
+  await module.stages.generate!(state, {});
+  await module.stages.transparency!(state, {});
+  expect(state.items?.[0]).toMatchObject({ status: "review", transparencyStatus: expect.any(String), transparencyIssues: expect.any(Array), transparencyKey: expect.stringMatching(/^gallery\/blobs\//) });
+  const rows = await listGallery(store, { kind: "game-asset", projectId: project.id });
+  expect(rows).toHaveLength(2);
+  expect(rows.find((row) => row.source.stage === "transparency")?.tags).toEqual(expect.arrayContaining(["transparency:chroma-key", "qc:review", "qc:background"]));
+  const preview = await store.get(state.items![0]!.transparencyKey!);
+  expect(preview).toBeTruthy();
+  expect((await sharp(preview!).ensureAlpha().raw().toBuffer())[3]).toBe(0);
 });

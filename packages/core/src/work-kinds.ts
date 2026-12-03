@@ -14,7 +14,7 @@ export interface WorkKind {
   legacyHref?: string;
 }
 
-export type GameAssetItemStatus = "pending" | "submitted" | "unknown" | "done" | "failed";
+export type GameAssetItemStatus = "pending" | "submitted" | "unknown" | "done" | "failed" | "review";
 export interface GameAssetItemState {
   index: number;
   idempotencyKey: string;
@@ -23,6 +23,9 @@ export interface GameAssetItemState {
   outputKey?: string;
   outputMimeType?: string;
   providerId?: string;
+  transparencyKey?: string;
+  transparencyStatus?: "ready" | "review";
+  transparencyIssues?: string[];
 }
 
 export const GameAssetInput = z.object({
@@ -63,7 +66,7 @@ export function gameAssetIdempotencyKey(workId: string, index: number, inputHash
 export const WORK_KIND_DRAFTS = {
   photo: ["brief", "prompt", "generate", "review"],
   character: ["brief", "identity", "references", "generate", "review"],
-  "game-asset": ["brief", "prompt", "generate", "cleanup", "atlas", "review"],
+  "game-asset": ["brief", "prompt", "generate", "transparency", "review"],
   model3d: ["brief", "model", "preview", "review"],
 } as const satisfies Record<Exclude<WorkKindId, "video">, readonly string[]>;
 
@@ -73,7 +76,7 @@ export const WORK_KINDS_REGISTRY: readonly WorkKind[] = [
   ...Object.entries(WORK_KIND_DRAFTS).map(([id, stages]) => ({
     id: id as WorkKindId,
     stages,
-    gates: {},
+    gates: (id === "game-asset" ? { review: "review" } : {}) as Readonly<Record<string, string>>,
     outputs: ["image"] as const,
     status: id === "photo" || id === "character" ? "ready" as const : "planned" as const,
   })),

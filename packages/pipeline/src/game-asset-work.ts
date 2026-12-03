@@ -3,6 +3,7 @@ import { LocalizedError, msg, parseGameAssetProductionInput, stylePackOf } from 
 import type { GenerationRequest, MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 import { CharacterRepository } from "./characters.ts";
+import { processGameAssetImage } from "./game-asset-transparency.ts";
 import { runGameAssetItems } from "./game-asset.ts";
 import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
 
@@ -62,6 +63,38 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
             await repo.saveWork(state);
           }
         }
+      },
+      transparency: async (state) => {
+        const input = inputOf(state);
+        const repo = new ProjectRepo(deps.store);
+        for (const item of state.items ?? []) {
+          if (!item.outputKey || item.transparencyKey) continue;
+          const bytes = await deps.store.get(item.outputKey);
+          if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
+          let result;
+          try {
+            result = await processGameAssetImage(bytes, { size: input.size, backgroundColor: input.backgroundColor });
+          } catch {
+            throw new LocalizedError(msg("err.gameAsset.transparency"));
+          }
+          const original = (await listGallery(deps.store, { kind: "game-asset", projectId: state.projectId }))
+            .find((candidate) => candidate.source.workId === state.id && candidate.tags.includes(`index:${item.index}`));
+          const preview = await addGalleryItem(deps.store, result.png, {
+            media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "transparency" },
+            title: input.names[item.index % input.names.length], prompt: original?.prompt, characterIds: input.characterId ? [input.characterId] : [],
+            stylePack: input.styleLockId, parentId: original?.id, tags: ["game-asset", `index:${item.index}`, `type:${input.assetType}`, result.usedChromaKey ? "transparency:chroma-key" : "transparency:alpha", result.issues.length ? "qc:review" : "qc:pass", ...result.issues.map((issue) => `qc:${issue}`)],
+          });
+          item.transparencyKey = preview.key;
+          item.transparencyStatus = result.issues.length ? "review" : "ready";
+          item.transparencyIssues = result.issues;
+          item.status = "review";
+          await repo.saveWork(state);
+        }
+      },
+      review: async (state) => {
+        const repo = new ProjectRepo(deps.store);
+        for (const item of state.items ?? []) if (item.status === "review") item.status = "done";
+        await repo.saveWork(state);
       },
     },
   };
