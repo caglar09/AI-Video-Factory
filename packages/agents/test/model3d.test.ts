@@ -33,8 +33,10 @@ const RECIPE = {
 describe("model3d-designer ajanı", () => {
   it("stil ve paletle ilkel JSON tarifi üretir ve maliyet kancalarını çağırır", async () => {
     let seen: Record<string, unknown> | undefined;
-    const queryFn = ((p: { options: Record<string, unknown> }) => {
+    let seenPrompt = "";
+    const queryFn = ((p: { prompt: string; options: Record<string, unknown> }) => {
       seen = p.options;
+      seenPrompt = p.prompt;
       return (async function* () {
         yield {
           type: "result",
@@ -56,6 +58,11 @@ describe("model3d-designer ajanı", () => {
     expect(out).toEqual(RECIPE);
     expect(onResult).toHaveBeenCalledTimes(1);
     expect(seen?.systemPrompt).toContain("Never output code");
+
+    await designModel3d({ prompt: "Chair", artStyle: "Minimalist" }, { queryFn });
+    expect(seenPrompt).toContain("Style: custom — Minimalist");
+    await designModel3d({ prompt: "Chair", styleName: "Voxel" }, { queryFn });
+    expect(seenPrompt).toContain("Style: Voxel");
   });
 
   it("ücretli ajan hatasında onFailure çağırır, ücretsiz hatada çağırmaz ve şeması uyumludur", async () => {
