@@ -14,6 +14,7 @@ const TYPES: Record<string, string> = {
   mp3: "audio/mpeg",
   wav: "audio/wav",
   svg: "image/svg+xml",
+  glb: "model/gltf-binary",
   woff: "font/woff",
 };
 
