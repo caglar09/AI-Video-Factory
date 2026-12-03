@@ -1,5 +1,6 @@
 import type { GalleryMedia } from "./gallery.ts";
 import { z } from "zod";
+import { LocalizedError, msg } from "./messages/index.ts";
 
 export const WORK_KINDS = ["video", "photo", "character", "game-asset", "model3d"] as const;
 export type WorkKindId = (typeof WORK_KINDS)[number];
@@ -23,6 +24,18 @@ export interface GameAssetItemState {
 }
 
 export const GameAssetInput = z.object({
+  projectId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
+  assetType: z.enum(["icon", "item", "tile", "ui"]).optional(),
+  characterId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
+  description: z.string().trim().max(2000).default(""),
+  names: z.array(z.string().trim().min(1).max(120)).min(1).max(30).optional(),
+  variants: z.array(z.string().trim().min(1).max(120)).max(30).default([]),
+  negativePrompt: z.string().trim().max(2000).default(""),
+  size: z.number().int().min(1).max(2048).default(256),
+  atlasSize: z.number().int().min(1).max(8192).default(2048),
+  padding: z.number().int().min(0).max(128).default(2),
+  backgroundMode: z.enum(["auto", "chroma-key"]).default("auto"),
+  backgroundColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#ff00ff"),
   styleLockId: z.string().min(1).optional(),
   styleDescription: z.string().trim().min(1).optional(),
   count: z.number().int().min(1).max(30).default(1),
@@ -31,6 +44,12 @@ export const GameAssetInput = z.object({
   message: "Provide exactly one of styleLockId or styleDescription",
 });
 export type GameAssetInput = z.infer<typeof GameAssetInput>;
+
+export function parseGameAssetProductionInput(value: unknown): GameAssetInput & { projectId: string; assetType: NonNullable<GameAssetInput["assetType"]>; names: string[] } {
+  const parsed = GameAssetInput.safeParse(value);
+  if (!parsed.success || !parsed.data.projectId || !parsed.data.assetType || !parsed.data.names) throw new LocalizedError(msg("err.gameAsset.inputRequired"));
+  return parsed.data as GameAssetInput & { projectId: string; assetType: NonNullable<GameAssetInput["assetType"]>; names: string[] };
+}
 
 export function gameAssetIdempotencyKey(workId: string, index: number, inputHash: string): string {
   if (!/^[a-z0-9][a-z0-9-]*$/.test(workId) || !Number.isInteger(index) || index < 0 || !/^[a-f0-9]{64}$/.test(inputHash)) {
