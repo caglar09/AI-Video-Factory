@@ -32,6 +32,15 @@ describe("photo studio form", () => {
     expect(JSON.parse(String(api.mock.calls[1]![1]?.body))).toMatchObject({ input: { mode: "single", prompt: "A red bicycle", count: 1, tier: "economy" } });
   });
 
+  it("redirects as soon as the persisted review stage is complete", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : json({ work: { ...work, done: { review: "complete" } }, job: { status: "running" } }, 201)));
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    await submit();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/gallery?projectId=p1"));
+  });
+
   it("creates a project when none exists and reports work and project API errors", async () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects" && init?.method !== "POST") return json({ projects: [] });
@@ -136,9 +145,39 @@ describe("photo studio form", () => {
       (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
       await submit();
       await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy(), { timeout: 4000 });
-      expect((document.querySelector("button[type=submit]") as HTMLButtonElement).disabled).toBe(false);
+      expect(screen.getByRole("button", { name: "Aynı işi sürdür" })).toBeTruthy();
       cleanup();
     }
+  });
+
+  it("resumes a failed job with the same work ID", async () => {
+    let retries = 0;
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { workId?: string };
+        if (body.workId) {
+          retries++;
+          if (retries === 1) return json({}, 500);
+          if (retries === 2) throw "resume offline";
+        }
+        return json({ work: { ...work, ...(body.workId ? { id: body.workId } : {}) }, job: { status: "running" } }, body.workId ? 200 : 201);
+      }
+      return json({ work, job: { status: "error" } });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    await submit();
+    const retry = await screen.findByRole("button", { name: "Aynı işi sürdür" }, { timeout: 4000 });
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
+    fireEvent.click(screen.getByRole("button", { name: "Aynı işi sürdür" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
+    fireEvent.click(screen.getByRole("button", { name: "Aynı işi sürdür" }));
+    await waitFor(() => expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(4));
+    expect(JSON.parse(String(api.mock.calls.at(-1)?.[1]?.body))).toEqual({ workId: "w1" });
   });
 
   it("keeps an active photo job in the waiting state", async () => {
@@ -155,6 +194,20 @@ describe("photo studio form", () => {
     await waitFor(() => expect(api).toHaveBeenCalledTimes(3), { timeout: 4000 });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("redirects when a poll reports a finished job before a done stage is visible", async () => {
+    const api = vi.fn(async (url: string) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (url.endsWith("/works")) return json({ work }, 201);
+      return json({ work: { ...work, done: {} }, job: { status: "done" } });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    await submit();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/gallery?projectId=p1"), { timeout: 4000 });
   });
 
   it("reports a successful but malformed work creation response", async () => {

@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { parseArgs } from "node:util";
-import { BudgetTier, Capability, Quality, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
+import { BudgetTier, Capability, PhotoWorkInput, Quality, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
   createProvidersFromEnv,
@@ -23,6 +23,7 @@ import { episodeCommand, positive, renderDemo } from "./episode.ts";
 import { surviveBrokenPipe } from "./pipes.ts";
 import { doctorCommand } from "./doctor.ts";
 import { skillsCommand } from "./skills.ts";
+import { photoAgentDependencies } from "./photo-agent.ts";
 
 const LEDGER_FILE = ".data/ledger.jsonl";
 const WORK_DIR = ".data/episodes";
@@ -410,7 +411,7 @@ async function main(): Promise<void> {
     const runPhoto = async (projectId: string, workId?: string) => {
       const state = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && !state) throw new Error(`Fotoğraf işi bulunamadı: ${workId}`);
-      const work = state ?? await repo.createWork(projectId, "photo", {
+      const input = PhotoWorkInput.parse(state?.input ?? {
         mode,
         prompt: values.prompt,
         batchPrompts: values["batch-prompt"] ?? [],
@@ -425,10 +426,14 @@ async function main(): Promise<void> {
         providerId: values.provider,
         budgetUsd: values.budget ? positive("--budget", values.budget) : undefined,
       });
+      if (state && state.kind !== "photo") throw new Error("Bu iş fotoğraf işi değil");
+      const work = state ?? await repo.createWork(projectId, "photo", input);
+      const agentDeps = await photoAgentDependencies(store, ledger, work.id, console.error);
       const completed = await runWork(store, work, PhotoWorkModule({
         store,
         gateway,
-      }));
+        ...agentDeps,
+      }), { from: values.from });
       console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, outputs: completed.input.photoOutputs }, null, 2));
     };
     if (positionals[1] === "run") {

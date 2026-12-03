@@ -310,13 +310,11 @@ describe("FAL_MODELS girdileri", () => {
     expect(m.outputUrls({})).toEqual([]);
   });
 
-  it("t2i size presetleri FAL boyutlarını ölçekler ve Seedream'in alt sınırını korur", () => {
+  it("FAL görsel boyutları doğrulanmış orta ön ayarda kalır", () => {
     const flux = model("fal:flux-dev");
-    expect(flux.buildInput({ capability: "t2i", quality: "draft", sizePreset: "small" }).image_size).toEqual({ width: 672, height: 384 });
-    expect(flux.buildInput({ capability: "t2i", quality: "draft", sizePreset: "large" }).image_size).toEqual({ width: 2016, height: 1152 });
+    expect(flux.buildInput({ capability: "t2i", quality: "draft" }).image_size).toEqual({ width: 1344, height: 768 });
     const seedream = model("fal:seedream-4.5");
-    expect(seedream.buildInput({ capability: "t2i", quality: "draft", sizePreset: "small" }).image_size).toEqual({ width: 2560, height: 1440 });
-    expect(seedream.buildInput({ capability: "t2i", quality: "draft", sizePreset: "large" }).image_size).toEqual({ width: 3840, height: 2160 });
+    expect(seedream.buildInput({ capability: "t2i", quality: "draft" }).image_size).toEqual({ width: 2560, height: 1440 });
   });
 
   it("flux-dev: olumsuz prompt alanı yok; 'Avoid:' olarak prompt'a eklenir", () => {

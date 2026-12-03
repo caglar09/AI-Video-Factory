@@ -14,7 +14,6 @@ export const PIPELINE_MESSAGES = {
   "err.photo.promptMissing": { tr: "Fotoğraf üretimi için hazırlanmış istem bulunamadı.", en: "Prepared prompt for photo generation was not found." },
   "err.photo.noOutput": { tr: "Görsel sağlayıcı çıktı döndürmedi.", en: "Image provider returned no output." },
   "err.photo.outputMissing": { tr: "Üretilen görsel depoda bulunamadı.", en: "Generated image was not found in storage." },
-  "api.photo.invalid": { tr: "Fotoğraf isteği geçersiz.", en: "Invalid photo request." },
   "api.project.name": { tr: "Proje adı gerekli.", en: "Project name is required." },
   "err.pronunciation.invalid": { tr: "Telaffuz kaydı geçersiz veya sözlük sınırı aşıldı.", en: "Invalid pronunciation data or dictionary limit exceeded." },
   "err.pronunciation.changed": { tr: "Bölüm veya telaffuz sözlüğü değişti; güncel etkiyi yeniden inceleyin.", en: "The episode or pronunciation dictionary changed; review the current impact again." },

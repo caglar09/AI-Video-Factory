@@ -330,7 +330,8 @@ describe("üretim komutları", () => {
     const created = await cli("photo", "new", project.id, "--prompt", "Kırmızı bisiklet", "--aspect", "9:16", "--size", "large");
     expect(created.code).toBe(0);
     expect(JSON.parse(created.out)).toMatchObject({ projectId: project.id, done: { brief: expect.any(String), prompt: expect.any(String), generate: expect.any(String), review: expect.any(String) } });
-    expect(lastGateway().generated[0]![0]).toMatchObject({ capability: "t2i", prompt: "Kırmızı bisiklet", aspectRatio: "9:16", sizePreset: "large" });
+    expect(lastGateway().generated[0]![0]).toMatchObject({ capability: "t2i", prompt: "Kırmızı bisiklet", aspectRatio: "9:16" });
+    expect(lastGateway().generated[0]![0]).not.toHaveProperty("sizePreset");
     expect(await listGallery(store, { kind: "photo", projectId: project.id })).toHaveLength(1);
 
     const work = await repo.createWork(project.id, "photo", { mode: "single", prompt: "İkinci" });
@@ -346,6 +347,23 @@ describe("üretim komutları", () => {
     const store = new FsAssetStore(join(dir, ".data", "assets"));
     const project = await new ProjectRepo(store).create("Not found");
     expect((await cli("photo", "run", project.id, "missing")).fail).toBe("Fotoğraf işi bulunamadı: missing");
+  });
+
+  it("photo validates a new work input before it is stored", async () => {
+    const repo = new ProjectRepo(new FsAssetStore(join(dir, ".data", "assets")));
+    const project = await repo.create("Invalid input");
+    const result = await cli("photo", "new", project.id, "--mode", "batch");
+    expect(result.code).toBe(1);
+    expect(await repo.listWorks(project.id)).toEqual([]);
+    expect(lastGateway().generated).toHaveLength(0);
+  });
+
+  it("photo refuses to run a different work kind", async () => {
+    const repo = new ProjectRepo(new FsAssetStore(join(dir, ".data", "assets")));
+    const project = await repo.create("Wrong kind");
+    const character = await repo.createWork(project.id, "character", { mode: "single", prompt: "valid" });
+    expect((await cli("photo", "run", project.id, character.id)).fail).toBe("Bu iş fotoğraf işi değil");
+    expect(fake.state.gateways.at(-1)?.generated ?? []).toHaveLength(0);
   });
 
   it("photo variations accept size, provider, budget and batch-prompt options", async () => {

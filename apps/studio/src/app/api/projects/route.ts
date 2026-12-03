@@ -3,8 +3,12 @@ import { ProjectRepo } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../lib/api";
 import { store } from "../../../lib/server";
 
-export async function GET() {
-  return Response.json({ projects: await new ProjectRepo(store()).list() });
+export async function GET(req: Request) {
+  try {
+    return Response.json({ projects: await new ProjectRepo(store()).list() });
+  } catch (e) {
+    return errorResponse(req, e, 500);
+  }
 }
 
 export async function POST(req: Request) {

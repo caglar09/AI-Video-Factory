@@ -159,7 +159,7 @@ describe("deleteProject", () => {
 });
 
 describe("runWork", () => {
-  const state = (): WorkState => ({ id: "w", projectId: "p", kind: "video", createdAt: "2026-12-03T00:00:00.000Z", input: {}, done: {}, approved: {}, stats: {} });
+  const state = (id = "w"): WorkState => ({ id, projectId: "p", kind: "video", createdAt: "2026-12-03T00:00:00.000Z", input: {}, done: {}, approved: {}, stats: {} });
 
   it("executes and saves stages in order, supports only/until/from", async () => {
     const s = store();
@@ -207,12 +207,27 @@ describe("runWork", () => {
 
   it("reloads the latest persisted work after acquiring the lock", async () => {
     const s = store();
-    const work = { ...state(), input: { prompt: "stale" } };
-    await putJson(s, `projects/${work.projectId}/works/${work.id}/state.json`, { ...work, input: { prompt: "disk" } });
+    const work = { ...state(), input: { prompt: "stale" }, stale: "old key" } as WorkState & { stale?: string };
+    const latest = { ...work, input: { prompt: "disk" } } as WorkState & { stale?: string };
+    delete latest.stale;
+    await putJson(s, `projects/${work.projectId}/works/${work.id}/state.json`, latest);
     const seen: string[] = [];
     await runWork(s, work, { kind: "video", stages: { style: async (current) => { seen.push(String(current.input.prompt)); } } }, { only: "style" });
     expect(seen).toEqual(["disk"]);
     expect(work.input.prompt).toBe("disk");
+    expect(work.stale).toBeUndefined();
+  });
+
+  it("skips stages already completed on resume, while from explicitly reopens them", async () => {
+    const s = store();
+    const work = state();
+    const seen: string[] = [];
+    const module = { kind: "video" as const, stages: { style: async () => { seen.push("style"); }, story: async () => { seen.push("story"); } } };
+    await runWork(s, work, module, { until: "story" });
+    await runWork(s, work, module, { until: "story" });
+    expect(seen).toEqual(["style", "story"]);
+    await runWork(s, work, module, { from: "story", only: "story" });
+    expect(seen).toEqual(["style", "story", "story"]);
   });
 
   it("fails closed when the persisted identity does not match the locked key", async () => {
@@ -237,11 +252,11 @@ describe("runWork", () => {
     await expect(runWork(s, { ...state(), id: "w/1" }, { kind: "video", stages: {} }, {})).rejects.toSatisfy(isLocalizedError);
     await expect(runWork(s, { ...state(), kind: "invalid" as never }, { kind: "video", stages: {} }, {})).rejects.toSatisfy(isLocalizedError);
     await expect(runWork(s, state(), { kind: "video", stages: {} }, { only: "nope" })).rejects.toSatisfy(isLocalizedError);
-    await expect(runWork(s, state(), { kind: "video", stages: {} }, { only: "style" })).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, state("missing-stage"), { kind: "video", stages: {} }, { only: "style" })).rejects.toSatisfy(isLocalizedError);
     const controller = new AbortController(); controller.abort(new Error("stop"));
-    await expect(runWork(s, state(), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: controller.signal })).rejects.toThrow("stop");
-    await expect(runWork(s, state(), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: { aborted: true } as AbortSignal })).rejects.toSatisfy(isLocalizedError);
-    await expect(runWork(s, state(), { kind: "video", stages: { style: async () => { throw "bad"; } } }, { only: "style" })).rejects.toBe("bad");
-    await expect(runWork(s, state(), { kind: "video", stages: { style: async () => { throw new Error("failed"); } } }, { only: "style" })).rejects.toThrow("failed");
+    await expect(runWork(s, state("cancel-stage"), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: controller.signal })).rejects.toThrow("stop");
+    await expect(runWork(s, state("pre-abort-stage"), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: { aborted: true } as AbortSignal })).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, state("string-failure"), { kind: "video", stages: { style: async () => { throw "bad"; } } }, { only: "style" })).rejects.toBe("bad");
+    await expect(runWork(s, state("error-failure"), { kind: "video", stages: { style: async () => { throw new Error("failed"); } } }, { only: "style" })).rejects.toThrow("failed");
   });
 });

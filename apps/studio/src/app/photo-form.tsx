@@ -18,27 +18,38 @@ export function PhotoForm() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"single" | "variations" | "batch">("single");
+  const [retryReady, setRetryReady] = useState(false);
 
   useEffect(() => { void fetch("/api/projects").then((r) => r.json()).then((b: { projects?: Project[] }) => {
     const rows = b.projects ?? []; setProjects(rows); setProjectId(rows[0]?.id ?? "");
   }).catch(() => setError(t("photo.loadFailed"))); }, [t]);
 
   useEffect(() => {
-    if (!work || work.done.review) return;
+    if (!work) return;
+    if (work.done.review) {
+      router.push(`/gallery?projectId=${work.projectId}`);
+      return;
+    }
+    if (retryReady) return;
     const timer = window.setTimeout(() => {
       void fetch(`/api/projects/${work.projectId}/works/${work.id}`).then((r) => r.json()).then((b: { work?: Work; job?: { status: string } | null }) => {
         if (!b.work) throw new Error(t("photo.loadFailed"));
         setWork(b.work);
+        if (b.work.done.review) {
+          router.push(`/gallery?projectId=${work.projectId}`);
+          return;
+        }
         if (b.job?.status === "error") {
-          setError(t("photo.jobFailed")); setBusy(false); setWork(undefined);
+          setError(t("photo.jobFailed")); setBusy(false); setRetryReady(true);
         } else if (b.job?.status === "done") router.push(`/gallery?projectId=${work.projectId}`);
-      }).catch(() => { setError(t("photo.loadFailed")); setBusy(false); setWork(undefined); });
+      }).catch(() => { setError(t("photo.loadFailed")); setBusy(false); setRetryReady(true); });
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [work, router, t]);
+  }, [work, retryReady, router, t]);
 
   async function submit(form: FormData) {
     setBusy(true); setError("");
+    setRetryReady(false);
     try {
       let selected = projectId;
       if (!selected) {
@@ -63,6 +74,18 @@ export function PhotoForm() {
     } catch (e) { setError(e instanceof Error ? e.message : t("photo.jobFailed")); setBusy(false); }
   }
 
+  async function retryWork(currentWork: Work) {
+    setBusy(true); setError(""); setRetryReady(false);
+    try {
+      const response = await fetch(`/api/projects/${currentWork.projectId}/works`, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ workId: currentWork.id }),
+      });
+      const result = await response.json() as { work?: Work; error?: string };
+      if (!response.ok || !result.work) throw new Error(result.error ?? t("photo.jobFailed"));
+      setWork(result.work);
+    } catch (e) { setError(e instanceof Error ? e.message : t("photo.jobFailed")); setBusy(false); setRetryReady(true); }
+  }
+
   return <form action={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
     <div className="card grid content-start gap-5">
       <div><h1 className="text-2xl font-semibold">{t("photo.title")}</h1><p className="mt-2 text-sm text-muted">{t("photo.intro")}</p></div>
@@ -73,13 +96,14 @@ export function PhotoForm() {
       <div className={`grid gap-4 ${mode === "variations" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
         {mode === "variations" && <div><label className="label" htmlFor="count">{t("photo.count")}</label><input id="count" name="count" type="number" min={2} max={8} defaultValue={3} className="field" /></div>}
         <div><label className="label" htmlFor="aspectRatio">{t("photo.ratio")}</label><select id="aspectRatio" name="aspectRatio" className="field" defaultValue="1:1"><option>1:1</option><option>16:9</option><option>9:16</option></select></div>
-        <div><label className="label" htmlFor="sizePreset">{t("photo.size")}</label><select id="sizePreset" name="sizePreset" className="field" defaultValue="medium"><option value="small">{t("photo.small")}</option><option value="medium">{t("photo.medium")}</option><option value="large">{t("photo.large")}</option></select></div>
+        <div><label className="label" htmlFor="sizePreset">{t("photo.size")}</label><select id="sizePreset" name="sizePreset" className="field" defaultValue="medium"><option value="small">{t("photo.small")}</option><option value="medium">{t("photo.medium")}</option><option value="large">{t("photo.large")}</option></select><p className="mt-1 text-xs text-muted">{t("photo.sizeHint")}</p></div>
       </div>
       <div><label className="label" htmlFor="stylePackId">{t("photo.style")}</label><select id="stylePackId" name="stylePackId" className="field" defaultValue=""><option value="">{t("photo.noStyle")}</option>{STYLE_PACKS.map((pack) => <option key={pack.id} value={pack.id}>{pack.name[locale]}</option>)}</select></div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="styleLock" />{t("photo.styleLock")}</label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="improvePrompt" />{t("photo.improve")}</label>
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
-      <button type="submit" disabled={busy} className="btn-primary justify-center px-4 py-2">{busy ? t("photo.working") : t("photo.generate")}</button>
+      {retryReady && work && <button type="button" onClick={() => void retryWork(work)} disabled={busy} className="btn-primary justify-center px-4 py-2">{t("photo.retry")}</button>}
+      <button type="submit" disabled={busy || retryReady} className="btn-primary justify-center px-4 py-2">{busy ? t("photo.working") : t("photo.generate")}</button>
     </div>
     <aside className="card h-fit space-y-3"><h2 className="font-semibold">{t("photo.gallery")}</h2><p className="text-sm text-muted">{t("photo.galleryHint")}</p><Link className="text-sm text-accent underline" href="/gallery">{t("photo.openGallery")} →</Link></aside>
   </form>;

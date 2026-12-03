@@ -52,11 +52,11 @@ describe("OmniRouteImageAdapter", () => {
     expect(JSON.parse(String(calls[0]!.init.body)).size).toBe("1792x1024");
   });
 
-  it("size presetine göre istek boyutunu değiştirir", async () => {
+  it("doğrulanmış kare boyutunu kullanır", async () => {
     const { fetch, calls } = mock(() => json({ data: [{ b64_json: Buffer.from([1]).toString("base64") }] }));
     const a = new OmniRouteImageAdapter({ baseUrl: "http://x:1", model: "m" });
-    await a.generate({ ...req, aspectRatio: "1:1", sizePreset: "small" } as GenerationRequest, { fetch });
-    expect(JSON.parse(String(calls[0]!.init.body)).size).toBe("512x512");
+    await a.generate({ ...req, aspectRatio: "1:1" } as GenerationRequest, { fetch });
+    expect(JSON.parse(String(calls[0]!.init.body)).size).toBe("1024x1024");
   });
 
   it("görsel yoksa içerik reddi fırlatır (nedenli ve nedensiz)", async () => {

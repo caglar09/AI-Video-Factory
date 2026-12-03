@@ -58,7 +58,7 @@ Varlıklar, maliyet defteri ve bölümler varsayılan olarak `.data` altında tu
 
 ## Fotoğraf aracı
 
-**Araçlar → Fotoğraf** ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı, boyut ön ayarı ve isteğe bağlı stil kilidi seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Üretilen görseller ortak galeriye kaydedilir ve proje bazında açılabilir. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..."` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
+**Araçlar → Fotoğraf** ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı ve isteğe bağlı stil kilidi seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Sağlayıcı boyut eşlemeleri doğrulanmadığından çıktı şimdilik medium boyutu kullanır. Üretilen görseller ortak galeriye kaydedilir ve proje bazında açılabilir. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..."` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
 
 ## Bölüm türleri
 

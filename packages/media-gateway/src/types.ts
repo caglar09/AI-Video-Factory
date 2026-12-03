@@ -1,4 +1,4 @@
-import { errorText, LocalizedError, msg, type Capability, type ImageSizePreset, type Msg, type Quality, type Text, type WordTiming } from "@ys/core";
+import { errorText, LocalizedError, msg, type Capability, type Msg, type Quality, type Text, type WordTiming } from "@ys/core";
 
 /** Düz metni (sağlayıcının kendi hata metni, eski çağrılar) çevrilebilir mesaja sarar. */
 export const asMsg = (text: Text): Msg => (typeof text === "string" ? msg("gw.text", { text }) : text);
@@ -29,7 +29,6 @@ export interface GenerationRequest {
   refs?: RefInput[];
   durationSec?: number;
   aspectRatio?: AspectRatio;
-  sizePreset?: ImageSizePreset;
   /** TTS metni. */
   text?: string;
   /** Sağlayıcıya özgü ses kimliği; TTS'te zorunlu olabilir. */

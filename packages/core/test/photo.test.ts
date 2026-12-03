@@ -14,6 +14,7 @@ describe("PhotoWorkInput", () => {
       styleLock: false,
       improvePrompt: false,
     });
+    expect(PhotoWorkInput.parse({ mode: "single", prompt: "A kite", sizePreset: "large" }).sizePreset).toBe("medium");
   });
 
   it("requires at least one prompt for batch mode and a pack for style lock", () => {

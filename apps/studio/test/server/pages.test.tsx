@@ -595,6 +595,8 @@ describe("Fotoğraf galerisi", () => {
     expect(await html(PhotoToolPage())).toContain("data-photo-form");
     const empty = await html(GalleryPage({ searchParams: Promise.resolve({}) }));
     expect(text(empty)).toContain("Henüz fotoğraf yok");
+    const invalidProject = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "bad/id" }) }));
+    expect(text(invalidProject)).toContain("Henüz fotoğraf yok");
     await addGalleryItem(fake.store, new Uint8Array([1, 2]), {
       media: "image", mimeType: "image/png", source: { kind: "photo", projectId: "p1", workId: "w1", stage: "generate" },
       title: "Kırmızı bisiklet", prompt: "Kırmızı bir bisiklet", characterIds: [], tags: ["photo", "size:medium"], providerId: "fake:image", costMicros: 10,

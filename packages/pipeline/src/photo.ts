@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { improvePhotoPrompt } from "@ys/agents";
+import { improvePhotoPrompt, type AgentDeps, type AgentError, type AgentResult, type PhotoPromptResult } from "@ys/agents";
 import { LocalizedError, msg, PhotoWorkInput, stylePackOf, usd, type PhotoWorkInput as PhotoInput } from "@ys/core";
 import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
 import type { AssetStore } from "@ys/storage";
@@ -19,6 +19,9 @@ interface PhotoOutput {
 export interface PhotoWorkDependencies {
   store: AssetStore;
   gateway: Pick<MediaGateway, "generate">;
+  agentDeps?: AgentDeps;
+  onAgentResult?: (result: AgentResult<PhotoPromptResult>) => Promise<void> | void;
+  onAgentFailure?: (error: AgentError) => Promise<void> | void;
   improvePrompt?: (prompt: string, opts: { signal?: AbortSignal }) => Promise<string>;
 }
 
@@ -40,6 +43,34 @@ function promptsFor(input: PhotoInput): string[] {
   return Array.from({ length: input.mode === "single" ? 1 : input.count }, () => input.prompt);
 }
 
+async function persistGalleryItem(deps: PhotoWorkDependencies, state: WorkState, input: PhotoInput, outputs: PhotoOutput[], output: PhotoOutput, repo: ProjectRepo): Promise<void> {
+  const current = (await listGallery(deps.store, { kind: "photo", projectId: state.projectId }))
+    .find((item) => item.source.workId === state.id && item.tags.includes(`photo-index:${output.index}`));
+  if (current) {
+    output.galleryItemId = current.id;
+    return;
+  }
+  const bytes = await deps.store.get(output.fileKey);
+  if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
+  const parent = input.mode === "variations" && output.index > 0 ? outputs.find((item) => item.index === 0)?.galleryItemId : undefined;
+  const item = await addGalleryItem(deps.store, bytes, {
+    media: "image",
+    mimeType: output.mimeType,
+    source: { kind: "photo", projectId: state.projectId, workId: state.id, stage: "generate" },
+    title: output.prompt.slice(0, 80),
+    prompt: output.prompt,
+    stylePack: input.stylePackId,
+    characterIds: [],
+    tags: ["photo", input.mode, `photo-index:${output.index}`, "size:medium"],
+    providerId: output.providerId,
+    costMicros: output.costMicros,
+    ...(parent ? { parentId: parent } : {}),
+  });
+  output.galleryItemId = item.id;
+  state.input.photoOutputs = outputs;
+  await repo.saveWork(state);
+}
+
 const seedFor = (projectId: string, workId: string, index: number): number =>
   createHash("sha256").update(`${projectId}/${workId}/${index}`).digest().readUInt32BE(0);
 
@@ -55,15 +86,24 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
         const input = parsedInput(state);
         const style = input.styleLock ? stylePackOf(input.stylePackId) : undefined;
         if (input.styleLock && !style) throw new LocalizedError(msg("err.photo.stylePack"));
-        const prompts: string[] = [];
-        for (const prompt of promptsFor(input)) {
+        const basePrompts = promptsFor(input);
+        const resolved = Array.isArray(state.input.resolvedPrompts) ? state.input.resolvedPrompts.slice(0, basePrompts.length) as unknown[] : [];
+        const repo = new ProjectRepo(deps.store);
+        for (const [index, prompt] of basePrompts.entries()) {
+          if (typeof resolved[index] === "string") continue;
           let improved = prompt;
           if (input.improvePrompt) {
-            improved = await (deps.improvePrompt ?? ((text) => improvePhotoPrompt(text)))(prompt, { signal });
+            improved = await (deps.improvePrompt ?? ((text, options) => improvePhotoPrompt(text, deps.agentDeps, {
+              ...options,
+              onResult: deps.onAgentResult,
+              onFailure: deps.onAgentFailure,
+            })))(prompt, { signal });
           }
-          prompts.push(style ? `${style.promptPrefix}\n${improved}` : improved);
+          resolved[index] = style ? `${style.promptPrefix}\n${improved}` : improved;
+          state.input.resolvedPrompts = resolved;
+          await repo.saveWork(state);
         }
-        state.input.resolvedPrompts = prompts;
+        state.input.resolvedPrompts = resolved;
       },
       generate: async (state, { signal }) => {
         const input = parsedInput(state);
@@ -82,7 +122,6 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             prompt,
             negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined,
             aspectRatio: input.aspectRatio,
-            sizePreset: input.sizePreset,
             seed: seedFor(state.projectId, state.id, index),
           }, {
             policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined },
@@ -98,39 +137,15 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           state.input.photoOutputs = outputs;
           existing.add(index);
           await repo.saveWork(state);
+          await persistGalleryItem(deps, state, input, outputs, outputs.at(-1)!, repo);
         }
       },
       review: async (state) => {
         const input = parsedInput(state);
         const outputs = outputsOf(state);
-        const existing = await listGallery(deps.store, { kind: "photo", projectId: state.projectId });
         const repo = new ProjectRepo(deps.store);
         for (const output of outputs.sort((a, b) => a.index - b.index)) {
-          const current = existing.find((item) => item.source.workId === state.id && item.tags.includes(`photo-index:${output.index}`));
-          if (current) {
-            output.galleryItemId = current.id;
-            continue;
-          }
-          const bytes = await deps.store.get(output.fileKey);
-          if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-          const parent = input.mode === "variations" && output.index > 0 ? outputs.find((item) => item.index === 0)?.galleryItemId : undefined;
-          const item = await addGalleryItem(deps.store, bytes, {
-            media: "image",
-            mimeType: output.mimeType,
-            source: { kind: "photo", projectId: state.projectId, workId: state.id, stage: "generate" },
-            title: output.prompt.slice(0, 80),
-            prompt: output.prompt,
-            stylePack: input.stylePackId,
-            characterIds: [],
-            tags: ["photo", input.mode, `photo-index:${output.index}`, `size:${input.sizePreset}`],
-            providerId: output.providerId,
-            costMicros: output.costMicros,
-            ...(parent ? { parentId: parent } : {}),
-          });
-          output.galleryItemId = item.id;
-          existing.push(item);
-          state.input.photoOutputs = outputs;
-          await repo.saveWork(state);
+          await persistGalleryItem(deps, state, input, outputs, output, repo);
         }
       },
     },
