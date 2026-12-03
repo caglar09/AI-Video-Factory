@@ -73,8 +73,9 @@ vi.mock("../../src/app/photo-form", () => ({ PhotoForm: () => <div data-photo-fo
 vi.mock("../../src/app/youtube-form", () => ({ YoutubeForm: () => <div data-youtube-form="" /> }));
 vi.mock("../../src/app/motion-form", () => ({ MotionForm: () => <div data-motion-form="" /> }));
 vi.mock("../../src/app/new-episode-form", () => ({
-  NewEpisodeForm: ({ series, initialSeries, bank, samples }: { series: { name: string }[]; initialSeries?: string; bank: { name: string }[]; samples: object }) => (
+  NewEpisodeForm: ({ series, initialSeries, bank, samples, video }: { series: { name: string }[]; initialSeries?: string; bank: { name: string }[]; samples: object; video?: boolean }) => (
     <div
+      data-video={video ? "true" : ""}
       data-form={series.map((s) => s.name).join("|")}
       data-initial={initialSeries ?? ""}
       data-bank={bank.map((c) => c.name).join("|")}
@@ -555,6 +556,13 @@ describe("Yeni bölüm sayfası", () => {
     expect(text(motion)).toContain("Hareketli grafik filmi");
     expect(text(motion)).toContain("İnsan figürü ve çizim olmadan");
   });
+
+  it("Tools video sekmesi video formunu seçer", async () => {
+    const video = await html(NewEpisodePage({ searchParams: Promise.resolve({ kind: "video" }) }));
+    expect(video).toContain('data-video="true"');
+    expect(text(video)).toContain("Yeni video işi");
+    expect(video).toContain('href="/episodes/new?kind=video"');
+  });
 });
 
 describe("Bölüm sayfası", () => {
@@ -570,7 +578,7 @@ describe("Araçlar", () => {
     const h = await html(ToolsPage());
     expect(text(h)).toContain("Araçlar");
     expect(text(h)).toContain("Yakında");
-    expect(h).toContain('href="/episodes/new"');
+    expect(h).toContain('href="/episodes/new?kind=video"');
     expect(h).toContain('href="/tools/photo"');
     expect(h).toContain('href="/tools/model3d"');
   });
@@ -583,7 +591,7 @@ describe("Araçlar", () => {
     expect(text(gameAsset)).toContain("Generate");
     fake.cookie = "tr";
     const video = await html(WorkKindPage({ params: Promise.resolve({ kind: "video" }) }));
-    expect(video).toContain('href="/episodes/new"');
+    expect(video).toContain('href="/episodes/new?kind=video"');
     expect(text(video)).toContain("Yeni bölüm aç");
     await expect(WorkKindPage({ params: Promise.resolve({ kind: "unknown" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(WorkKindPage({ params: Promise.resolve({ kind: "constructor" }) })).rejects.toThrow("NEXT_NOT_FOUND");

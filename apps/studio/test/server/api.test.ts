@@ -692,6 +692,7 @@ describe("/api/episodes", () => {
       [{ topic: "x", minutes: 31 }, "Süre 0,5–30 dk olmalı"],
       [{ topic: "x", budgetUsd: 0 }, "Bütçe pozitif olmalı"],
       [{ topic: "x", budgetUsd: "abc" }, "Bütçe pozitif olmalı"],
+      [{ topic: "x", videoPreset: "instagram-feed-4-5" }, "Geçerli bir video platformu ön ayarı seç"],
     ];
     for (const [body, error] of bad) {
       const res = await episodes.POST(post(body));
@@ -773,6 +774,35 @@ describe("/api/episodes", () => {
     expect(c.input.stylePack).toBe(STYLE_CUSTOM);
     expect(c.input.lineStyle).toBeUndefined();
     expect(c.input.voiceId).toBeUndefined();
+  });
+
+  it("video ön ayarı mevcut episode hattını kullanır ve work kaydını episode'a bağlar", async () => {
+    const id = "a".repeat(32);
+    await bankCharacter(id, "Ada");
+    const response = await episodes.POST(post({ topic: "Video karakteri", videoPreset: "instagram-reels", motionMode: "vector", presenter: id, stylePack: "auto" }));
+    expect(response.status).toBe(200);
+    const { id: episodeId, workId, projectId } = await response.json() as { id: string; workId: string; projectId: string };
+    const state = await load(episodeId);
+    expect(state.input).toMatchObject({ width: 1080, height: 1920, captions: true, short: false, presenter: id, stylePack: "flat-explainer", lineStyle: "ink" });
+    expect(lastChild().args.slice(2)).toEqual(["episode", "run", episodeId, "--until", "script"]);
+    const work = await new ProjectRepo(server.store()).getWork(projectId, workId);
+    expect(work).toMatchObject({ kind: "video", input: { episodeId, preset: "instagram-reels", characterIds: [id], stylePack: "flat-explainer", lineStyle: "ink" } });
+    const plainResponse = await episodes.POST(post({ topic: "Yatay video", videoPreset: "youtube" }));
+    const plain = await plainResponse.json() as { id: string; workId: string; projectId: string };
+    expect((await load(plain.id)).input).toMatchObject({ width: 1920, height: 1080, captions: true, short: false });
+    expect(await new ProjectRepo(server.store()).getWork(plain.projectId, plain.workId)).toMatchObject({ kind: "video", input: { episodeId: plain.id, preset: "youtube", characterIds: [] } });
+  });
+
+  it("old-format episode state still loads without video-only fields", async () => {
+    const oldState = {
+      id: "legacy-episode",
+      createdAt: "2025-01-01T00:00:00.000Z",
+      input: { topic: "Legacy", lang: "tr", targetSec: 60, tier: "economy", aiClipRatio: 0.2, budgetUsd: 2, width: 1920, height: 1080, fps: 30 },
+      done: { style: "done" },
+      agentCostUsd: 0,
+    } as EpisodeState;
+    await server.repo().save(oldState);
+    expect(await load(oldState.id)).toEqual(oldState);
   });
 });
 

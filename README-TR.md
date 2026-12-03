@@ -64,13 +64,15 @@ Varlıklar, maliyet defteri ve bölümler varsayılan olarak `.data` altında tu
 
 **Araçlar → Fotoğraf** ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı, stil kilidi ve hazır kimlik kartı seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Her fotoğraf işinde USD bütçe tavanı girilir: yalnız ücretli görsel üretimleri sayılır, LLM giderleri ayrı gösterilir. Sağlayıcı boyut eşlemeleri doğrulanmadığından çıktı şimdilik medium boyutu kullanır. Üretilen görseller ortak galeriye kaydedilir. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..." --budget 1` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
 
+**Araçlar → Video** girişi mevcut bölüm hattını YouTube 16:9 ya da YouTube Shorts, Instagram Reels ve TikTok 9:16 ön ayarlarıyla açar. Onaylı ortak karakter bankasından seçilen karakter stil paketini ve çizgi stilini korur. Her yeni video için bir proje ve bölüm kimliğine bağlı `video` iş kaydı oluşturulur; bölüm durumu ve render mevcut pipeline'da kalır.
+
 **Karakterler** ekranında ortak karakter kaydı oluşturup karakter işiyle ön/yan/arka görünüş, dört ifade ve dört pozdan oluşan kimlik kartı üretebilirsiniz. Kart, Stüdyo'da insan onayı verilene kadar taslak kalır. `pnpm ys character list`, `pnpm ys character create --name "Mina" --desc "Kısa koyu saç, mavi ceket"` ve `pnpm ys character new <proje-kimliği> --character <karakter-kimliği> --budget 2` komutları da kullanılabilir.
 
 OmniRoute i2i açıldığında abonelik/ücretsiz sağlayıcının ücretli sağlayıcılardan önce denenmesi bilinçli bir tercihtir; OmniRoute maliyeti kullanıcı USD tavanına sayılmaz.
 
 ## Bölüm türleri
 
-Stüdyo'da **Yeni bölüm** sayfasının dört sekmesi var: **Konudan bölüm**, **Kendi görüntünden Short**, **YouTube'dan** ve **Hareketli grafik filmi**. Her biri farklı girdi alır ve farklı bir şey üretir. Her sekmenin CLI karşılığı kendi açıklamasının sonunda. `episode new` bölüm kimliğini yazdıktan sonra `pnpm ys episode run <kimlik>` ile çalıştırın, `pnpm ys episode show <kimlik>` ile durumuna bakın.
+Stüdyo'da **Yeni bölüm** sayfasının beş sekmesi var: **Konudan bölüm**, **Kendi görüntünden Short**, **YouTube'dan**, **Hareketli grafik filmi** ve **Video**. Her biri farklı girdi alır ve farklı bir şey üretir. Her sekmenin CLI karşılığı kendi açıklamasının sonunda. `episode new` bölüm kimliğini yazdıktan sonra `pnpm ys episode run <kimlik>` ile çalıştırın, `pnpm ys episode show <kimlik>` ile durumuna bakın.
 
 ### Konudan bölüm
 

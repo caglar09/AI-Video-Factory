@@ -4,7 +4,7 @@ import { formatText } from "@ys/core/messages";
 import type { EpisodeEstimate, LibraryCharacter, MotionMode, SeriesSummary } from "@ys/pipeline/light";
 import { Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { STYLE_AUTO, STYLE_CUSTOM, STYLE_PACKS, stylePackOf } from "@ys/core/styles";
+import { STYLE_AUTO, STYLE_CUSTOM, STYLE_PACKS, VIDEO_PRESETS, stylePackOf, type VideoPresetId } from "@ys/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import type { MessageKey } from "../lib/i18n";
@@ -47,11 +47,13 @@ function estimateInput(form: HTMLFormElement) {
  * maliyet tahmini ve gönder düğmesi. Hareket modu, her modun tahmini fiyatını gösteren kartlarla seçilir.
  */
 export function NewEpisodeForm({
+  video = false,
   series = [],
   initialSeries,
   bank = [],
   samples = {},
 }: {
+  video?: boolean;
   series?: SeriesSummary[];
   initialSeries?: string;
   /** Stil örnekleri (paket → karakter/mekân anahtarı): galeride önizleme. */
@@ -69,7 +71,8 @@ export function NewEpisodeForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [estimates, setEstimates] = useState<Estimates>();
-  const [mode, setMode] = useState<MotionMode>("animated");
+  const [mode, setMode] = useState<MotionMode>(video ? "vector" : "animated");
+  const [videoPreset, setVideoPreset] = useState<VideoPresetId>("youtube");
   const [presenter, setPresenter] = useState("");
   const [bankCast, setBankCast] = useState<string[]>([]);
   const [budget, setBudget] = useState(20);
@@ -148,6 +151,7 @@ export function NewEpisodeForm({
           series: form.get("series"),
           budgetUsd: Number(form.get("budgetUsd")),
           vertical: form.get("vertical") === "on",
+          ...(video ? { videoPreset } : {}),
           qa: form.get("qa") === "on",
           realism: form.get("realism") === "on",
           sideViews: form.get("sideViews") === "on",
@@ -183,6 +187,21 @@ export function NewEpisodeForm({
     <form ref={formRef} action={submit} onChange={scheduleEstimate} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="grid content-start gap-6">
         <p className="text-sm text-muted">{t("form.briefHint")}</p>
+        {video && <Section title={t("video.preset")}>
+          <label className="label" htmlFor="videoPreset">{t("video.preset")}</label>
+          <select id="videoPreset" className="field" value={videoPreset} onChange={(event) => {
+            const next = event.target.value as VideoPresetId;
+            setVideoPreset(next);
+            const controls = VIDEO_PRESETS[next];
+            const form = formRef.current!;
+            (form.elements.namedItem("vertical") as HTMLInputElement).checked = controls.vertical;
+            (form.elements.namedItem("captions") as HTMLInputElement).checked = controls.captions;
+            (form.elements.namedItem("short") as HTMLInputElement).checked = controls.short;
+            scheduleEstimate();
+          }}>
+            {(Object.keys(VIDEO_PRESETS) as VideoPresetId[]).map((id) => <option key={id} value={id}>{t(`video.preset.${id}` as MessageKey)}</option>)}
+          </select>
+        </Section>}
         <Section title={t("form.section.topic")}>
           <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <div>

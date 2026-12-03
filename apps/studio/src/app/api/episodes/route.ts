@@ -1,5 +1,5 @@
-import { BudgetTier, LineStyle, STYLE_AUTO, STYLE_CUSTOM, stylePackOf } from "@ys/core";
-import { cleanSeries, loadCustomStyle, MOTION, newEpisodeState, UPLOAD_KEY, withBankChoice, youtubeInput, type EpisodeInput, type MotionMode } from "@ys/pipeline/light";
+import { BudgetTier, LineStyle, STYLE_AUTO, STYLE_CUSTOM, stylePackOf, VIDEO_PRESETS, videoPresetOf } from "@ys/core";
+import { cleanSeries, loadCustomStyle, MOTION, newEpisodeState, ProjectRepo, UPLOAD_KEY, withBankChoice, youtubeInput, type EpisodeInput, type MotionMode } from "@ys/pipeline/light";
 import { msg } from "@ys/core/messages";
 import { apiError, errorResponse, readJson } from "../../../lib/api";
 import { repo, startJob, store } from "../../../lib/server";
@@ -58,6 +58,7 @@ interface CreateBody {
   lineStyle?: string;
   stylePack?: string;
   series?: string;
+  videoPreset?: unknown;
   /** Kendi görüntünden Short (footage modu): yüklenmiş dosyalar (api/footage), süre ve seçenekler. */
   footage?: { uploads?: unknown; sec?: unknown; narration?: unknown; transcribe?: unknown; texts?: unknown };
   /** YouTube'dan Short: adres, aday sayısı, Short süresi, konuşma tanıma ve hak onayı. */
@@ -202,6 +203,8 @@ export async function POST(req: Request) {
   if (body.footage !== undefined) return createFootage(req, body);
   if (body.youtube !== undefined) return createYoutube(req, body);
   if (body.motion !== undefined) return createMotion(req, body);
+  const preset = body.videoPreset === undefined ? undefined : videoPresetOf(body.videoPreset);
+  if (body.videoPreset !== undefined && !preset) return apiError(req, msg("api.video.preset"));
   if (typeof body.topic !== "string" || !body.topic.trim()) return apiError(req, msg("api.topic"));
   const minutes = Number(body.minutes ?? 3);
   const budget = Number(body.budgetUsd ?? 20);
@@ -235,19 +238,19 @@ export async function POST(req: Request) {
     // Set eşyası (vektör modunda mekân başına döneme uygun mobilya); gönderilmezse açık.
     setDressing: body.setDressing !== false,
     // Gönderilmezse eski davranış: gömülü.
-    captions: body.captions !== false,
+    captions: preset ? VIDEO_PRESETS[preset].captions : body.captions !== false,
     // Efekt sesleri yalnız vektör modunda; gönderilmezse açık.
     sfx: body.sfx !== false,
     // Arka plan müziği her modda; gönderilmezse açık.
     music: body.music !== false,
     // Yatay bölümden dikey Short; gönderilmezse açık.
-    short: body.short !== false,
+    short: preset ? VIDEO_PRESETS[preset].short : body.short !== false,
     // Boş: stil paketinin çizgi stili.
     lineStyle: body.lineStyle ? LineStyle.optional().catch(undefined).parse(body.lineStyle) : undefined,
     series: typeof body.series === "string" ? cleanSeries(body.series) : undefined,
     stylePack: body.customStyleId ? STYLE_CUSTOM : (body.stylePack === STYLE_CUSTOM || stylePackOf(body.stylePack) ? body.stylePack : STYLE_AUTO),
-    width: body.vertical ? 1080 : 1920,
-    height: body.vertical ? 1920 : 1080,
+    width: (preset ? VIDEO_PRESETS[preset].vertical : body.vertical) ? 1080 : 1920,
+    height: (preset ? VIDEO_PRESETS[preset].vertical : body.vertical) ? 1920 : 1080,
     fps: 30,
     presenter: typeof body.presenter === "string" && body.presenter ? body.presenter : undefined,
     bankCast: Array.isArray(body.bankCast) ? body.bankCast.filter((id): id is string => typeof id === "string" && Boolean(id)).slice(0, 5) : undefined,
@@ -260,6 +263,19 @@ export async function POST(req: Request) {
   }
   const state = newEpisodeState(input);
   await repo().save(state);
+  let linkedWork: { projectId: string; workId: string } | undefined;
+  if (preset) {
+    const projects = new ProjectRepo(store());
+    const project = await projects.create(`${input.topic.slice(0, 72)} ${state.id.slice(-6)}`);
+    const work = await projects.createWork(project.id, "video", {
+      episodeId: state.id,
+      preset,
+      characterIds: [...(input.presenter ? [input.presenter] : []), ...(input.bankCast ?? [])],
+      stylePack: input.stylePack,
+      lineStyle: input.lineStyle,
+    });
+    linkedWork = { projectId: project.id, workId: work.id };
+  }
   startJob(state.id, "job.script", ["episode", "run", state.id, "--until", "script"]);
-  return Response.json({ id: state.id });
+  return Response.json({ id: state.id, ...(linkedWork ? { workId: linkedWork.workId, projectId: linkedWork.projectId } : {}) });
 }

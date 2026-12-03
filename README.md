@@ -64,13 +64,15 @@ Assets, the cost ledger and episodes are stored under `.data` by default. The St
 
 The **Tools → Photo** screen creates one image, seeded variations, or a batch of prompts. Choose an aspect ratio, style lock, and optional ready identity card; prompt improvement uses the existing art-director agent. Each photo work requires a USD budget cap: only paid image generation counts, while LLM costs are shown separately. Provider size mappings are unverified, so output currently uses the medium preset. Generated images are saved to the shared gallery. The CLI supports `pnpm ys photo new <project-id> --prompt "..." --budget 1` and `pnpm ys photo run <project-id> <work-id>`.
 
+The **Tools → Video** entry opens the existing episode pipeline with YouTube 16:9 or YouTube Shorts, Instagram Reels, and TikTok 9:16 presets. The selected approved shared character keeps its style pack and line style through the character bank. Each new video creates a project and a `video` work record linked to the episode id; episode state and rendering continue through the existing pipeline.
+
 The **Characters** screen creates shared character records and identity cards with front/side/back views, four expressions and four poses. A card stays in draft until a person approves it in Studio. CLI commands include `pnpm ys character list`, `pnpm ys character create --name "Mina" --desc "Short dark hair, blue jacket"`, and `pnpm ys character new <project-id> --character <character-id> --budget 2`.
 
 When OmniRoute i2i is enabled, trying its subscription/free provider ahead of paid providers is intentional; OmniRoute costs do not count toward the user's USD cap.
 
 ## Episode types
 
-In the Studio, **New episode** has four tabs: **Episode from a topic**, **Short from your footage**, **From YouTube** and **Motion-graphics film**. Each one takes different input and produces something different. The CLI equivalent of each tab follows its description. After `episode new` prints the episode ID, run it with `pnpm ys episode run <id>` and check it with `pnpm ys episode show <id>`.
+In the Studio, **New episode** has five tabs: **Episode from a topic**, **Short from your footage**, **From YouTube**, **Motion-graphics film** and **Video**. Each one takes different input and produces something different. The CLI equivalent of each tab follows its description. After `episode new` prints the episode ID, run it with `pnpm ys episode run <id>` and check it with `pnpm ys episode show <id>`.
 
 ### Episode from a topic
 
