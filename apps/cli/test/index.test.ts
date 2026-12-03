@@ -348,13 +348,14 @@ describe("üretim komutları", () => {
     expect(lastGateway().generated).toHaveLength(0);
 
     fake.state.imageBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAE0lEQVQImWP4z8DAAMIQguH/fwAo6QT8hsFn7wAAAABJRU5ErkJggg==", "base64");
-    const created = await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--max-cost-usd", "5");
+    const created = await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--max-cost-usd", "5", "--atlas-size", "512", "--padding", "3", "--extrude", "1");
     expect(created.code, created.fail).toBe(0);
     const output = JSON.parse(created.out) as { workId: string; waitingFor?: string; items: { status: string }[] };
     expect(output.waitingFor).toBe("review");
     expect(output.items[0]?.status).toBe("review");
     expect(lastGateway().generated).toHaveLength(1);
     const work = (await repo.getWork(project.id, output.workId))!;
+    expect(work.input).toMatchObject({ atlasSize: 512, padding: 3, extrude: 1 });
     work.items![0]!.status = "unknown";
     delete work.done.generate;
     await repo.saveWork(work);
@@ -378,6 +379,47 @@ describe("üretim komutları", () => {
     expect((await cli("game-asset", "run", project.id, "missing")).fail).toBe("Oyun varlığı işi bulunamadı: missing");
     const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["Potion"], styleDescription: "pixel", maxCostMicroUsd: 100 });
     expect((await cli("game-asset", "run", project.id, state.id, "--retry-item=-1")).fail).toContain("sıfır veya daha büyük");
+  });
+
+  it("downloads a previously approved atlas without calling an image provider", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Atlas export CLI");
+    const work = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["Potion"], styleDescription: "pixel", maxCostMicroUsd: 100 });
+    const base = `projects/${project.id}/works/${work.id}/atlas/test`;
+    work.input = { ...work.input, atlasId: "test", atlasManifestKey: `${base}/manifest.json`, atlasSheetKey: `${base}/sheet.png`, atlasPreviewKey: `${base}/preview.png` };
+    work.approved.review = "approved";
+    work.done = { brief: "x", prompt: "x", generate: "x", transparency: "x", review: "x", atlas: "x", export: "x" };
+    await repo.saveWork(work);
+    await store.put(`${base}/manifest.json`, new TextEncoder().encode("{}"));
+    await store.put(`${base}/sheet.png`, new Uint8Array([1, 2]));
+    await store.put(`${base}/preview.png`, new Uint8Array([3, 4]));
+    const directory = join(dir, "atlas-output");
+    const result = await cli("game-asset", "export", project.id, work.id, "--output-dir", directory);
+    expect(result.code, result.fail).toBe(0);
+    expect(JSON.parse(result.out.slice(result.out.lastIndexOf("\n{\n") + 1))).toMatchObject({ atlasId: "test", downloads: [join(directory, "manifest.json"), join(directory, "sheet.png"), join(directory, "preview.png")] });
+    expect(readFileSync(join(directory, "manifest.json"), "utf8")).toBe("{}");
+    expect(new Uint8Array(readFileSync(join(directory, "sheet.png")))).toEqual(new Uint8Array([1, 2]));
+    expect(lastGateway().generated).toEqual([]);
+    const defaults = await cli("game-asset", "export", project.id, work.id);
+    expect(defaults.code).toBe(0);
+    expect(JSON.parse(defaults.out.slice(defaults.out.lastIndexOf("\n{\n") + 1)).downloads).toEqual([join(process.cwd(), "atlas-test", "manifest.json"), join(process.cwd(), "atlas-test", "sheet.png"), join(process.cwd(), "atlas-test", "preview.png")]);
+    const blocked = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["Potion"], styleDescription: "pixel", maxCostMicroUsd: 100 });
+    blocked.done = { brief: "x", prompt: "x", generate: "x", transparency: "x", review: "x" };
+    await repo.saveWork(blocked);
+    expect((await cli("game-asset", "export", project.id, blocked.id)).fail).toContain("incelemesi onaylanmalı");
+    expect(lastGateway().generated).toEqual([]);
+    const missingId = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["Potion"], styleDescription: "pixel", maxCostMicroUsd: 100 });
+    missingId.done = { brief: "x", prompt: "x", generate: "x", transparency: "x", review: "x", atlas: "x", export: "x" };
+    await repo.saveWork(missingId);
+    expect((await cli("game-asset", "export", project.id, missingId.id)).fail).toContain("incelemesi onaylanmalı");
+    work.input.atlasSheetKey = undefined;
+    await repo.saveWork(work);
+    expect((await cli("game-asset", "export", project.id, work.id)).fail).toContain("manifesti bulunamadı");
+    work.input.atlasSheetKey = `${base}/sheet.png`;
+    await repo.saveWork(work);
+    await store.delete(`${base}/sheet.png`);
+    expect((await cli("game-asset", "export", project.id, work.id)).fail).toContain("manifesti bulunamadı");
   });
 
   it("photo new project creates a gallery image through the shared gateway; photo run resumes a stored work", async () => {
