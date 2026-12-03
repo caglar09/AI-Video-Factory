@@ -1,6 +1,6 @@
 # Faz 2 — Oyun varlıkları
 
-Durum: uygulama planı; kod değişikliği değildir. Motor ve tür kararı açık kullanıcı kararlarıdır.
+Durum: 2a uygulama planı. Kullanıcı kararları işlendi: motor bağımsız PNG + genel JSON atlas; motor adaptörü sonraya; varsayılan stil yok; stil kilidi veya kısa stil tarifi zorunlu; 256×256 ikon, tek 2048×2048 sayfa, değiştirilebilir 2 px padding; chroma-key için iş başına değiştirilebilir magenta; otomatik QC sonrasında ve atlas dışa aktarımından önce zorunlu kullanıcı onayı.
 
 ## Amaç ve kapsam
 
@@ -52,9 +52,16 @@ Her dilim Faz 1'in ardışık 1a/1b/1c inceleme düzenini izler: küçük PR, ba
 - Çok büyük atlas veya format uyuşmazlığı: piksel sınırları, sayfa davranışı ve JSON alanları açık; motor adaptörü ertelenir.
 - Yeni raster bağımlılığının native/CI yükü: sürüm ve lisans/kurulum doğrulaması 2b öncesi yapılır; gerekmezse eklenmez.
 
+## Kesinleşen kararlar
+
+Kullanıcı kararları: motor bağımsız çekirdek; stil kaynağı her işte zorunlu; kabul boyutları 256×256 / 2048×2048 tek sayfa / 2 px padding (formda değiştirilebilir); magenta chroma-key fallback ve iş başına renk seçimi; atlas dışa aktarımı öncesi kullanıcı onayı zorunlu.
+
+## 2a kapsamı ve veri sözleşmesi
+
+2a, mevcut `game-asset` kaydını `planned` bırakır; `runWork` bunu çalıştırmaya devam etmez. `GameAssetInput` şeması project iş girdisini doğrular: `styleLockId` veya boş olmayan `styleDescription` alanlarından tam biri zorunlu; `maxCostUsd` pozitif ve mikro-dolar tam sayı hassasiyetinde; `count` 1–30; ikon ölçüsü ve atlas/padding varsayılanları yukarıdaki onaylı kararlardır. Maliyet sayacı yalnız ücretli image ledger kayıtlarını toplar; LLM türü dışarıda kalır.
+
+Kalıcı item kaydı iş JSON'unda `items` listesi olur: her kayıt `index`, girdiden türetilmiş sabit `idempotencyKey`, `status` (`pending | submitted/unknown | complete | failed`), opsiyonel gallery/output key ve paid-image micro-USD toplamını taşır. Idempotency anahtarı `game-asset:<workId>:<index>:<canonical-input-hash>`; yeniden denemede aynı key tekrar kullanılır. Gateway submit timeout/bağlantı kaybı sonrası billing sonucu belirsizse öğe `submitted/unknown` kaydedilir, pipeline durur ve aynı öğeyi otomatik tekrar submit etmez. Tamamlanan öğeler `runWork` resume'da atlanır. 2a stage module henüz eklemez; generic kilit/resume zaten `runWork` içinde mevcut olduğundan bu davranış değiştirilmez. Şema ve öğe kayıt türü storage-independent, fake store/gateway ile sınanır.
+
 ## Kullanıcıya sorulacak kararlar
 
-1. Oyun türü ve hedef görsel dili nedir? **Öneri:** varsayılan stil seçmeden, her işte açık stil kilidi veya kısa stil brief'i iste.
-2. Motor hangisi (Unity/Godot/Phaser/diğer)? **Öneri:** çekirdeği JSON + PNG genel atlas olarak tut, motor adaptörünü sonraki faza bırak.
-3. Sprite boyutu, atlas sayfa sınırı ve padding ne olmalı? **Öneri:** ilk kabul benchmark'ında kare 256×256 ikon, 2048×2048 tek sayfa, 2 px padding; kullanıcı hedefiyle değiştirilebilir.
-4. Chroma-key fallback hangi arka plan rengini kullansın ve kullanıcı onayı zorunlu mu? **Öneri:** nadir olmayan tek renk (varsayılan yeşil değil, iş başına seçilebilir magenta), otomatik QC sonrası atlas dışa aktarımından önce kullanıcı onayı.
+Bu dilim için açık kullanıcı kararı kalmadı.

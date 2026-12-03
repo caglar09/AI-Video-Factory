@@ -1,4 +1,4 @@
-import { GalleryItem, LocalizedError, msg, WORK_KINDS, WORK_KINDS_BY_ID, type GalleryMedia, type WorkKindId } from "@ys/core";
+import { GalleryItem, LocalizedError, msg, WORK_KINDS, WORK_KINDS_BY_ID, type GameAssetItemState, type GalleryMedia, type WorkKindId } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { acquireLockForKey } from "./lock.ts";
 
@@ -29,6 +29,8 @@ export interface WorkState {
   waitingFor?: string;
   lastError?: { stage: string; message: string; at: string };
   stats: Record<string, number>;
+  items?: GameAssetItemState[];
+  paidImageCostMicroUsd?: number;
 }
 
 export const projectPrefixes = (id: string): string[] => {
