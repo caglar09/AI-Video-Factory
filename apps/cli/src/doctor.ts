@@ -62,7 +62,20 @@ export async function inspectEnvironment(options: DoctorOptions = {}, env: Reado
   const latexDir = env.YS_LATEX_BIN || (env.LOCALAPPDATA ? join(env.LOCALAPPDATA, "Programs/MiKTeX/miktex/bin/x64") : undefined);
   const latexOutput = await tool(latexDir ? join(latexDir, platform === "win32" ? "latex.exe" : "latex") : "latex", ["--version"]);
   add("latex", false, latexOutput === undefined ? "warn" : "ok", latexOutput === undefined ? msg("doctor.optionalMissing") : msg("doctor.version", { version: latexOutput.match(/\d+\.\d+(?:\.\d+)?/)?.[0] ?? "?" }));
-  add("providers", false, "skipped", msg("doctor.providers", { configured: ["FAL_KEY", "GEMINI_API_KEY", "ELEVENLABS_API_KEY", "ANTHROPIC_API_KEY"].filter(key => !!env[key]).join(", ") || "—" }));
+  const codexEnabled = env.YS_IMAGE_CLI?.split(",").map((id) => id.trim()).includes("codex");
+  if (codexEnabled) {
+    const codex = await tool("codex", ["--version"]);
+    add("codex", false, codex === undefined ? "warn" : "ok", codex === undefined ? msg("doctor.codexMissing") : msg("doctor.version", { version: codex.match(/\d+\.\d+(?:\.\d+)?/)?.[0] ?? "?" }));
+  } else add("codex", false, "skipped", msg("doctor.codexSkipped"));
+  const providers = [
+    env.FAL_KEY && "fal",
+    env.GEMINI_API_KEY && "gemini",
+    env.ELEVENLABS_API_KEY && "elevenlabs",
+    env.ANTHROPIC_API_KEY && "claude",
+    env.OMNIROUTE_IMAGE_MODEL && "omniroute",
+    env.YS_IMAGE_CLI?.split(",").map((id) => id.trim()).includes("codex") && "cli-image:codex",
+  ].filter(Boolean).join(", ") || "—";
+  add("providers", false, "skipped", msg("doctor.providers", { configured: providers }));
   if (!options.checkLocal || !env.COMFYUI_URL) {
     add("comfyui", false, "skipped", msg("doctor.localSkipped"));
   } else {

@@ -30,6 +30,15 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe("doctor environment report", () => {
+  it("checks Codex only when explicitly enabled", async () => {
+    expect((await check("codex", {}, {})).status).toBe("skipped");
+    expect(f.run.mock.calls.some(([command]) => command === "codex")).toBe(false);
+    expect((await check("codex", {}, { YS_IMAGE_CLI: "codex" })).status).toBe("ok");
+    f.run.mockReturnValue({ stdout: "unknown", stderr: "" });
+    expect((await check("codex", {}, { YS_IMAGE_CLI: "codex" })).detail.params?.version).toBe("?");
+    f.run.mockImplementation((command, args) => { if (command === "codex") throw new Error("missing"); return { stdout: args.includes("-filters") ? filters : "version 1.2.3", stderr: "" }; });
+    expect((await check("codex", {}, { YS_IMAGE_CLI: "codex" })).status).toBe("warn");
+  });
   it("accepts FFmpeg 9's two-column flags as well as the three-column format", async () => {
     f.run.mockImplementation((_command, args) => ({ stdout: args.includes("-filters") ? filters.replaceAll(" ... ", " .. ") : "version 9.0.2", stderr: "" }));
     expect((await check("ffmpeg.filters")).status).toBe("ok");
@@ -101,10 +110,40 @@ describe("doctor environment report", () => {
     expect(f.run.mock.calls.some(([p]) => p === "latex")).toBe(true);
   });
   it("never prints keys or raw tool errors and skips paid provider validation", async () => {
-    const report = await inspectEnvironment({}, { ...env, FAL_KEY: "fal-secret", GEMINI_API_KEY: "gemini-secret", ELEVENLABS_API_KEY: "eleven-secret", ANTHROPIC_API_KEY: "anthropic-secret" });
-    expect(JSON.stringify(report)).not.toMatch(/fal-secret|gemini-secret|eleven-secret|anthropic-secret/);
-    expect(report.checks.find(c => c.id === "providers")?.detail.params?.configured).toBe("FAL_KEY, GEMINI_API_KEY, ELEVENLABS_API_KEY, ANTHROPIC_API_KEY");
+    const report = await inspectEnvironment({}, {
+      ...env,
+      FAL_KEY: "fal-secret",
+      GEMINI_API_KEY: "gemini-secret",
+      ELEVENLABS_API_KEY: "eleven-secret",
+      ANTHROPIC_API_KEY: "anthropic-secret",
+      OMNIROUTE_IMAGE_MODEL: "private-model",
+      OMNIROUTE_URL: "https://private.example",
+      OMNIROUTE_KEY: "private-key",
+      YS_IMAGE_CLI: "codex",
+    });
+    expect(JSON.stringify(report)).not.toMatch(/fal-secret|gemini-secret|eleven-secret|anthropic-secret|private-model|private\.example|private-key/);
+    expect(report.checks.find(c => c.id === "providers")?.detail.params?.configured).toBe("fal, gemini, elevenlabs, claude, omniroute, cli-image:codex");
     expect(report.checks.find(c => c.id === "providers")?.status).toBe("skipped");
+  });
+
+  it("matches OmniRoute and Codex enablement rules without exposing configured values in doctor output", async () => {
+    const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.stubEnv("OMNIROUTE_IMAGE_MODEL", "private-model");
+    vi.stubEnv("OMNIROUTE_URL", "https://private.example");
+    vi.stubEnv("OMNIROUTE_KEY", "private-key");
+    vi.stubEnv("YS_IMAGE_CLI", "other,codex");
+    await doctorCommand({ json: true });
+    const report = JSON.parse(String(output.mock.calls[0]![0]));
+    const providers = report.checks.find((check: { id: string }) => check.id === "providers").detail as string;
+    expect(providers).toContain("omniroute");
+    expect(providers).toContain("cli-image:codex");
+    expect(providers).not.toMatch(/private-model|private\.example|private-key|OMNIROUTE/);
+    output.mockClear();
+    await doctorCommand({});
+    expect(output.mock.calls.map(([line]) => String(line)).join("\n")).toContain("providers: Ayarlarda etkin sağlayıcılar: omniroute, cli-image:codex");
+    vi.stubEnv("YS_IMAGE_CLI", "notcodex");
+    expect((await check("providers", {}, { OMNIROUTE_IMAGE_MODEL: "private-model", YS_IMAGE_CLI: "notcodex" })).detail.params?.configured).toBe("omniroute");
+    expect((await check("providers", {}, { OMNIROUTE_URL: "https://private.example", OMNIROUTE_KEY: "private-key" })).detail.params?.configured).toBe("—");
   });
 });
 

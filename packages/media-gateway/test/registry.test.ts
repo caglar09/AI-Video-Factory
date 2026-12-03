@@ -48,6 +48,7 @@ describe("createProvidersFromEnv", () => {
         "elevenlabs:* (ELEVENLABS_API_KEY yok)",
         "omniroute:* (OMNIROUTE_IMAGE_MODEL yok)",
         "local:whisper (YS_WHISPER veya YS_WHISPER_MODEL yok)",
+        "cli-image:codex (kapalı; YS_IMAGE_CLI=codex ile aç)",
       ],
     });
   });
@@ -61,12 +62,21 @@ describe("createProvidersFromEnv", () => {
       "elevenlabs:* (no ELEVENLABS_API_KEY)",
       "omniroute:* (no OMNIROUTE_IMAGE_MODEL)",
       "local:whisper (no YS_WHISPER or YS_WHISPER_MODEL)",
+      "cli-image:codex (disabled; enable with YS_IMAGE_CLI=codex)",
     ]);
     const veo = rawEnv({ GEMINI_API_KEY: "g", GEMINI_VEO_MODEL: "veo-x" }, empty).providers.find((p) => p.id === "gemini:veo")!;
     expect(formatText("en", veo.priceSource!.note)).toBe("Unverified: Veo is no longer on the pricing page (preview shut down)");
     const fal = rawEnv({ FAL_KEY: "k", FAL_ENABLE_UNVERIFIED: "1" }, empty).providers;
     expect(fal.map((p) => formatText("en", p.priceSource?.note))).toContain("silent $0.084/s, with audio $0.126/s");
     expect(fal.map((p) => formatText("tr", p.priceSource?.note))).toContain("sessiz $0.112/sn, sesli $0.168/sn (ses kontrolü $0.196/sn)");
+  });
+
+  it("Codex CLI adapter is opt-in and reports subscription-quota pricing", () => {
+    const disabled = rawEnv({}, mkdtempSync(join(tmpdir(), "ys-comfy-bos-")));
+    expect(disabled.providers.some((provider) => provider.id === "cli-image:codex")).toBe(false);
+    const enabled = rawEnv({ YS_IMAGE_CLI: "codex" }, mkdtempSync(join(tmpdir(), "ys-comfy-bos-"))).providers.find((provider) => provider.id === "cli-image:codex")!;
+    expect(enabled).toMatchObject({ id: "cli-image:codex", capabilities: ["t2i"], local: false, qualityPrior: 0.8, verified: false, price: { unit: "free" } });
+    expect(enabled.priceSource?.note).toMatchObject({ key: "price.note.subscriptionQuota" });
   });
 
   it("COMFYUI_URL var ama manifest yoksa ComfyUI'ı atlar", () => {
