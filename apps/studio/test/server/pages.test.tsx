@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { msg, type Text } from "@ys/core/messages";
 import { QUALITY_GATE } from "@ys/core/rules";
 import type { CostEntry, ProviderAdapter, Quota } from "@ys/media-gateway";
-import { addGalleryItem, saveLessons, saveModelSettings, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { addGalleryItem, ProjectRepo, saveLessons, saveModelSettings, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 import { translator } from "../../src/lib/i18n.ts";
 import { fakeProvider } from "./fakes.ts";
@@ -70,6 +70,7 @@ vi.mock("../../src/lib/server", () => ({
 vi.mock("../../src/lib/update", () => ({ updateInfo: async () => fake.update }));
 vi.mock("../../src/app/footage-form", () => ({ FootageForm: () => <div data-footage-form="" /> }));
 vi.mock("../../src/app/photo-form", () => ({ PhotoForm: () => <div data-photo-form="" /> }));
+vi.mock("../../src/app/game-asset-form", () => ({ GameAssetForm: () => <div data-game-asset-form="" /> }));
 vi.mock("../../src/app/youtube-form", () => ({ YoutubeForm: () => <div data-youtube-form="" /> }));
 vi.mock("../../src/app/motion-form", () => ({ MotionForm: () => <div data-motion-form="" /> }));
 vi.mock("../../src/app/new-episode-form", () => ({
@@ -125,6 +126,7 @@ const CharactersPage = (await import("../../src/app/characters/page.tsx")).defau
 const DevToolsPage = (await import("../../src/app/dev-tools/page.tsx")).default;
 const ToolsPage = (await import("../../src/app/tools/page.tsx")).default;
 const WorkKindPage = (await import("../../src/app/tools/[kind]/page.tsx")).default;
+const GameAssetWorkPage = (await import("../../src/app/projects/[id]/works/[workId]/page.tsx")).default;
 const PhotoToolPage = (await import("../../src/app/tools/photo/page.tsx")).default;
 const GalleryPage = (await import("../../src/app/gallery/page.tsx")).default;
 const EpisodePage = (await import("../../src/app/episodes/[id]/page.tsx")).default;
@@ -566,6 +568,16 @@ describe("Bölüm sayfası", () => {
 });
 
 describe("Araçlar", () => {
+  it("loads a saved game asset work and returns notFound for missing work", async () => {
+    const repo = new ProjectRepo(fake.store);
+    const project = await repo.create("Game work page");
+    const work = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["Potion"], count: 1, styleDescription: "pixel", maxCostMicroUsd: 100 });
+    const page = await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: work.id }) }));
+    expect(page).toContain("data-game-asset-form");
+    await expect(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: "missing" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await repo.delete(project.id);
+  });
+
   it("lists all tools in Turkish and routes planned tools separately from video", async () => {
     const h = await html(ToolsPage());
     expect(text(h)).toContain("Araçlar");
@@ -575,11 +587,13 @@ describe("Araçlar", () => {
     expect(h).toContain('href="/tools/model3d"');
   });
 
-  it("shows a planned kind page in English and existing video link in Turkish", async () => {
+  it("shows the ready game asset form in English and existing video link in Turkish", async () => {
     fake.cookie = "en";
     const gameAsset = await html(WorkKindPage({ params: Promise.resolve({ kind: "game-asset" }) }));
     expect(text(gameAsset)).toContain("Game asset tool");
-    expect(text(gameAsset)).toContain("This tool does not produce anything yet.");
+    expect(gameAsset).toContain("data-game-asset-form");
+    expect(text(gameAsset)).toContain("Transparency");
+    expect(text(await html(WorkKindPage({ params: Promise.resolve({ kind: "model3d" }) })))).toContain("This tool does not produce anything yet.");
     expect(text(gameAsset)).toContain("Generate");
     fake.cookie = "tr";
     const video = await html(WorkKindPage({ params: Promise.resolve({ kind: "video" }) }));

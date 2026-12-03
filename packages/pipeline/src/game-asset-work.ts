@@ -1,0 +1,108 @@
+import { createHash } from "node:crypto";
+import { LocalizedError, msg, parseGameAssetProductionInput, stylePackOf } from "@ys/core";
+import type { GenerationRequest, MediaGateway } from "@ys/media-gateway";
+import type { AssetStore } from "@ys/storage";
+import { CharacterRepository } from "./characters.ts";
+import { processGameAssetImage } from "./game-asset-transparency.ts";
+import { runGameAssetItems } from "./game-asset.ts";
+import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
+
+const outputKeyTag = (key: string) => `output-key:${createHash("sha256").update(key).digest("hex")}`;
+
+export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<MediaGateway, "generate">; retryItems?: number[] }): WorkModule {
+  const inputOf = (state: WorkState) => {
+    const input = parseGameAssetProductionInput(state.input);
+    if (input.projectId !== state.projectId) throw new LocalizedError(msg("err.gameAsset.changed"));
+    return input;
+  };
+  return {
+    kind: "game-asset",
+    stages: {
+      brief: async (state) => {
+        const input = inputOf(state);
+        if (input.styleLockId && !stylePackOf(input.styleLockId)) throw new LocalizedError(msg("err.photo.stylePack"));
+        if (input.characterId) {
+          const characters = new CharacterRepository(deps.store);
+          const character = await characters.get(input.characterId);
+          const card = await characters.getIdentityCard(input.characterId);
+          if (!character || !card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id: input.characterId }));
+        }
+      },
+      prompt: async (state) => {
+        const input = inputOf(state);
+        const style = input.styleLockId ? stylePackOf(input.styleLockId)?.promptPrefix : input.styleDescription;
+        if (!style) throw new LocalizedError(msg("err.photo.stylePack"));
+        state.input.resolvedPrompts = Array.from({ length: input.count }, (_, index) => `${style}\n${input.assetType}: ${input.names[index % input.names.length]}. ${input.description} ${input.variants[index % (input.variants.length || 1)] ?? ""}. Isolated on a solid ${input.backgroundColor} background.`);
+      },
+      generate: async (state, { signal }) => {
+        const input = inputOf(state);
+        const prompts = state.input.resolvedPrompts;
+        if (!Array.isArray(prompts) || prompts.length !== input.count || prompts.some((value) => typeof value !== "string")) throw new LocalizedError(msg("err.photo.promptMissing"));
+        const refs: NonNullable<GenerationRequest["refs"]> = [];
+        if (input.characterId) {
+          const characters = new CharacterRepository(deps.store);
+          const card = await characters.getIdentityCard(input.characterId);
+          if (!card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id: input.characterId }));
+          const gallery = await listGallery(deps.store);
+          for (const id of [card.views.front, card.views.side, card.views.back].filter((value): value is string => !!value)) {
+            const item = gallery.find((candidate) => candidate.id === id);
+            const bytes = item && await deps.store.get(item.key);
+            if (!item || !bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id }));
+            refs.push({ role: "character", bytes, mimeType: item.mimeType });
+          }
+        }
+        const requests: GenerationRequest[] = prompts.map((prompt, index) => ({ capability: refs.length ? "i2i_multiref" : "t2i", quality: "standard", prompt, negativePrompt: input.negativePrompt || undefined, aspectRatio: "1:1", seed: createHash("sha256").update(`${state.projectId}/${state.id}/${index}`).digest().readUInt32BE(), ...(refs.length ? { refs } : {}) }));
+        try {
+          await runGameAssetItems(state, { ...deps, requests, signal });
+        } finally {
+          const repo = new ProjectRepo(deps.store);
+          const existing = await listGallery(deps.store, { kind: "game-asset", projectId: state.projectId });
+          for (const item of state.items ?? []) {
+            const outputKey = item.outputKey;
+            if (item.status !== "done" || !outputKey) continue;
+            const keyTag = outputKeyTag(outputKey);
+            if (existing.some((candidate) => candidate.source.workId === state.id && candidate.source.stage === "generate" && candidate.tags.includes(`index:${item.index}`) && candidate.tags.includes(keyTag))) continue;
+            const bytes = await deps.store.get(outputKey);
+            if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
+            await addGalleryItem(deps.store, bytes, { media: "image", mimeType: item.outputMimeType ?? "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "generate" }, title: input.names[item.index % input.names.length], prompt: prompts[item.index] as string, characterIds: input.characterId ? [input.characterId] : [], stylePack: input.styleLockId, tags: ["game-asset", `index:${item.index}`, `type:${input.assetType}`, keyTag, "transparency:pending"], costMicros: item.paidImageCostMicroUsd, providerId: item.providerId });
+            await repo.saveWork(state);
+          }
+        }
+      },
+      transparency: async (state) => {
+        const input = inputOf(state);
+        const repo = new ProjectRepo(deps.store);
+        for (const item of state.items ?? []) {
+          const outputKey = item.outputKey;
+          if (!outputKey || item.transparencyKey) continue;
+          const keyTag = outputKeyTag(outputKey);
+          const bytes = await deps.store.get(outputKey);
+          if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
+          let result;
+          try {
+            result = await processGameAssetImage(bytes, { size: input.size, backgroundColor: input.backgroundColor, backgroundMode: input.backgroundMode });
+          } catch {
+            throw new LocalizedError(msg("err.gameAsset.transparency"));
+          }
+          const original = (await listGallery(deps.store, { kind: "game-asset", projectId: state.projectId }))
+            .find((candidate) => candidate.source.workId === state.id && candidate.source.stage === "generate" && candidate.tags.includes(`index:${item.index}`) && candidate.tags.includes(keyTag));
+          const preview = await addGalleryItem(deps.store, result.png, {
+            media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "transparency" },
+            title: input.names[item.index % input.names.length], prompt: original?.prompt, characterIds: input.characterId ? [input.characterId] : [],
+            stylePack: input.styleLockId, parentId: original?.id, tags: ["game-asset", `index:${item.index}`, `type:${input.assetType}`, result.usedChromaKey ? "transparency:chroma-key" : "transparency:alpha", result.issues.length ? "qc:review" : "qc:pass", ...result.issues.map((issue) => `qc:${issue}`)],
+          });
+          item.transparencyKey = preview.key;
+          item.transparencyStatus = result.issues.length ? "review" : "ready";
+          item.transparencyIssues = result.issues;
+          item.status = "review";
+          await repo.saveWork(state);
+        }
+      },
+      review: async (state) => {
+        const repo = new ProjectRepo(deps.store);
+        for (const item of state.items ?? []) if (item.status === "review") item.status = "done";
+        await repo.saveWork(state);
+      },
+    },
+  };
+}

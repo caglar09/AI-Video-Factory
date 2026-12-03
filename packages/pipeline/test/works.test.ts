@@ -179,9 +179,9 @@ describe("runWork", () => {
     expect(await s.get(`projects/p/works/w/state.json`)).not.toBeNull();
   });
 
-  it("rejects planned kinds before invoking their module", async () => {
+  it("rejects remaining planned kinds before invoking their module", async () => {
     const stage = vi.fn(async () => undefined);
-    await expect(runWork(store(), { ...state(), kind: "game-asset" }, { kind: "game-asset", stages: { brief: stage } }, { only: "brief" })).rejects.toThrow("henüz hazır değil");
+    await expect(runWork(store(), { ...state(), kind: "model3d" }, { kind: "model3d", stages: { brief: stage } }, { only: "brief" })).rejects.toThrow("henüz hazır değil");
     expect(stage).not.toHaveBeenCalled();
   });
 
