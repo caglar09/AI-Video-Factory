@@ -286,7 +286,7 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
   try {
     session = await AcpSession.open(backend, deps.acpSpawn, abort.signal);
     if (call.images?.length && !session.info.images) throw new AgentError(msg("agent.acpNoImages", { agent: call.name, backend: backend.label }), 0, model, call.name);
-    await session.configure(choice.model, call.effort);
+    await session.configure(choice.model, call.effort, backend.custom.some((m) => m.id === choice.model));
     const schema = JSON.stringify(toOutputSchema(call.schema));
     let blocks: AcpBlock[] = [
       { type: "text", text: `${call.system}\n\n${ACP_RULES}` },

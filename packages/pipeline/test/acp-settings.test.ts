@@ -56,6 +56,11 @@ describe("ACP ayarları", () => {
     expect(out.acp.backends[0]).toMatchObject({ id: "agy", images: true, efforts: ["low", "medium", "high"], models: [{ id: "m1", name: "M1" }, { id: "m2", name: "M2" }] });
     expect(out.acp.backends[1]).toMatchObject({ id: "other", models: [] });
     expect(out.models).toEqual({});
+    // Elle eklenen model keşifte silinmez, listeye eklenir.
+    await saveAcpSettings(store, { backends: [{ ...AGY_BACKEND, custom: [{ id: "yeni", name: "yeni" }, { id: "m1", name: "m1" }] }, { ...AGY_BACKEND, id: "other", label: "Other" }] });
+    const again = await discoverAcpBackend(store, "agy", fakeAcp({ config: true }).spawn);
+    expect(again.acp.backends[0]!.models.map((m) => m.id)).toEqual(["m1", "m2", "yeni"]);
+    expect(again.acp.backends[0]!.custom).toHaveLength(2);
     const err = async (p: Promise<unknown>) => {
       const e = await p.catch((x: unknown) => x);
       expect(isLocalizedError(e)).toBe(true);

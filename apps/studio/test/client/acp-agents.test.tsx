@@ -82,7 +82,7 @@ describe("ACP ajanları (Modeller)", () => {
     await act(async () => void fireEvent.click(add));
     expect(screen.getByText(tr("models.acp.failed", { error: tr("models.acp.invalid") }))).toBeTruthy();
     expect(calls).toHaveLength(1);
-    expect(calls[0]!.body).toEqual({ backends: [{ id: "claude", label: "claude", command: "claude-code-acp.cmd", args: ["--x", "--y"], models: [], efforts: [], images: false }] });
+    expect(calls[0]!.body).toEqual({ backends: [{ id: "claude", label: "claude", command: "claude-code-acp.cmd", args: ["--x", "--y"], models: [], custom: [], efforts: [], images: false }] });
     // Kabul edildi ama keşif başarısız: sunucunun iletisi
     accept = true;
     fireEvent.change(field("label"), { target: { value: "Claude" } });
@@ -111,5 +111,18 @@ describe("ACP hazır tanımları", () => {
     ]);
     expect(screen.queryByRole("button", { name: tr("models.acp.add.codex") })).toBeNull();
     expect(screen.getByRole("button", { name: tr("models.acp.add.agy") })).toBeTruthy();
+  });
+});
+
+describe("Elle model ekleme", () => {
+  it("listede olmayan model kimliği ajana eklenir ve seçilebilir", async () => {
+    const calls = mockApi((c) => json({ acp: c.body, models: {} }));
+    renderIn(<ModelsForm initial={{}} acp={[found]} />);
+    const add = screen.getByRole("button", { name: tr("models.acp.addModel") }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    fireEvent.change(screen.getByPlaceholderText(tr("models.acp.modelId")), { target: { value: "gpt-6.2-sol-astra" } });
+    await act(async () => void fireEvent.click(add));
+    const m = { id: "gpt-6.2-sol-astra", name: "gpt-6.2-sol-astra" };
+    expect(calls[0]!.body).toEqual({ backends: [{ ...found, custom: [m], models: [...found.models, m] }] });
   });
 });

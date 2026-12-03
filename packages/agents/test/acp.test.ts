@@ -12,7 +12,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...real, rm: (...args: Parameters<typeof real.rm>) => (fsMock.failRm ? Promise.reject(Object.assign(new Error("busy"), { code: "EBUSY" })) : real.rm(...args)) };
 });
 
-const backend: AcpBackend = { id: "fake", label: "Fake ACP", command: "fake-agent", args: ["acp", "--x"], models: [], efforts: [], images: true };
+const backend: AcpBackend = { id: "fake", label: "Fake ACP", command: "fake-agent", args: ["acp", "--x"], models: [], custom: [], efforts: [], images: true };
 const schema = z.object({ ok: z.boolean(), n: z.number().default(1) });
 const call = { name: "youtube-analyst", model: "acp:fake:m2", system: "SYSTEM", prompt: "PROMPT", schema, effort: "max" as const };
 const img = { data: new Uint8Array([1, 2, 3]), mimeType: "image/jpeg" };
@@ -139,6 +139,20 @@ describe("ACP ile yapılandırılmış çağrı", () => {
     expect(await errorText(runStructured(call, {}))).toBe('youtube-analyst: ACP agent "fake" is not set up (Models page)');
     expect(await errorText(run({ image: false }, { images: [img] }).result)).toBe("youtube-analyst: Fake ACP does not accept images; pick a model that does for this agent");
     expect(await errorText(run({ config: true }, { model: "acp:fake:zz" }).result)).toBe("youtube-analyst: ACP error: ACP session/new: model not offered: zz");
+  });
+
+  it("elle eklenen model listede olmasa da ajana gönderilir (seçenekli ve seçeneksiz ajan)", async () => {
+    const withCustom = (opts: FakeOptions) => {
+      const agent = fakeAcp(opts);
+      const b = { ...backend, custom: [{ id: "zz", name: "zz" }] };
+      return { agent, result: runStructured({ ...call, model: "acp:fake:zz" }, { acp: [b], acpSpawn: agent.spawn }) };
+    };
+    const a = withCustom({ config: true, turns: [{ text: '{"ok": true}' }] });
+    await a.result;
+    expect(a.agent.received.filter((m) => m.method === "session/set_config_option" && m.params!.configId === "model").map((m) => m.params!.value)).toEqual(["zz"]);
+    const b = withCustom({ turns: [{ text: '{"ok": true}' }] });
+    await b.result;
+    expect(b.agent.received.filter((m) => m.method === "session/set_model").map((m) => m.params!.modelId)).toEqual(["zz"]);
   });
 
   it("JSON-RPC hatası: kota/aşırı yük geçici (yeniden denenir), giriş hatası değil", async () => {

@@ -17,6 +17,6 @@ export async function discoverAcpBackend(store: AssetStore, id: unknown, spawn?:
   } catch (e) {
     throw new LocalizedError(msg("err.acp.discover", { label: backend.label, detail: (e as Error).message.slice(0, 300) }));
   }
-  const acp = await saveAcpSettings(store, { backends: settings.backends.map((b) => (b.id === backend.id ? { ...b, ...found } : b)) });
+  const acp = await saveAcpSettings(store, { backends: settings.backends.map((b) => (b.id === backend.id ? { ...b, ...found, models: [...found.models, ...b.custom.filter((c) => !found.models.some((m) => m.id === c.id))] } : b)) });
   return { acp, models: await loadModelSettings(store) };
 }
