@@ -46,7 +46,7 @@ export class CharacterRepository {
     validateId(id);
     const stored = await getJson<unknown>(this.store, characterKey(id)).catch(() => null);
     const parsed = SharedCharacter.safeParse(stored);
-    if (parsed.success) return parsed.data;
+    if (parsed.success && parsed.data.id === id) return parsed.data;
     const legacy = (await listLibraryCharacters(this.store)).find((character) => libraryIdOf(character.key) === id);
     return legacy ? libraryCharacterOf(legacy) : null;
   }
@@ -78,10 +78,15 @@ export class CharacterRepository {
   }
 
   async delete(id: string): Promise<boolean> {
+    validateId(id);
+    const stored = await getJson<unknown>(this.store, characterKey(id)).catch(() => null);
+    const parsed = SharedCharacter.safeParse(stored);
+    if (parsed.success && parsed.data.id === id) {
+      await this.store.delete(characterKey(id));
+      return true;
+    }
     const character = await this.get(id);
     if (!character) return false;
-    if (character.source.type === "bank") throw new LocalizedError(msg("err.character.bankDelete", { name: character.name }));
-    await this.store.delete(characterKey(id));
-    return true;
+    throw new LocalizedError(msg("err.character.bankDelete", { name: character.name }));
   }
 }

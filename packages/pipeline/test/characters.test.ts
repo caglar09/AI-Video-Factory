@@ -39,12 +39,12 @@ describe("ortak karakter kaydı", () => {
   it("provides CRUD for Studio records and leaves bank records read-only", async () => {
     const s = store();
     const repo = new CharacterRepository(s);
-    const created = await repo.create({ name: "Mina", description: "Mavi ceket", distinctive: ["mavi ceket"] });
+    const created = await repo.create({ name: "Mina", description: "Mavi ceket", distinctive: ["mavi ceket"], referenceItemIds: ["image-1"] });
     const earlier = await repo.create({ name: "Ari", description: "Yeşil şapka" });
     expect(await repo.get(created.id)).toEqual(created);
     expect((await repo.list()).map((character) => character.id)).toEqual([earlier.id, created.id]);
-    const updated = await repo.update(created.id, { description: "Kırmızı ceket" });
-    expect(updated).toMatchObject({ description: "Kırmızı ceket", source: { type: "studio" } });
+    const updated = await repo.update(created.id, { name: "Mina 2" });
+    expect(updated).toMatchObject({ name: "Mina 2", distinctive: ["mavi ceket"], referenceItemIds: ["image-1"], source: { type: "studio" } });
     expect(await repo.update(created.id, { identityCardId: "card-1" })).toMatchObject({ identityCardId: "card-1" });
     expect(await repo.delete(created.id)).toBe(true);
     expect(await repo.get(created.id)).toBeNull();
@@ -62,6 +62,19 @@ describe("ortak karakter kaydı", () => {
     expect(await getJson(s, `${legacyKey}.json`)).toEqual(legacyMeta);
   });
 
+  it("deletes a bank shadow record without changing its legacy source", async () => {
+    const s = store();
+    await s.put(legacyKey, new TextEncoder().encode("<svg/>"));
+    await putJson(s, `${legacyKey}.json`, legacyMeta);
+    const repo = new CharacterRepository(s);
+    await repo.update(id, { description: "Studio notu" });
+    expect(await s.get(`library/characters/${id}/character.json`)).not.toBeNull();
+    expect(await repo.delete(id)).toBe(true);
+    expect(await s.get(`library/characters/${id}/character.json`)).toBeNull();
+    expect(await repo.get(id)).toMatchObject({ description: "Kısa saçlı", source: { type: "bank" } });
+    expect(await getJson(s, `${legacyKey}.json`)).toEqual(legacyMeta);
+  });
+
   it("skips malformed shared records and invalid IDs", async () => {
     const s = store();
     await s.put("library/characters/broken/character.json", new TextEncoder().encode("{"));
@@ -70,5 +83,7 @@ describe("ortak karakter kaydı", () => {
     const repo = new CharacterRepository(s);
     expect(await repo.list()).toEqual([]);
     expect(await repo.get("broken")).toBeNull();
+    expect(await repo.delete("broken")).toBe(false);
+    expect(await repo.get("mismatch")).toBeNull();
   });
 });

@@ -28,7 +28,7 @@ Korunacaklar: video hattı ve video kilidinin davranışı; `EpisodePipeline`, m
 
 - `WORK_KIND_DRAFTS` şu an `photo: brief → prompt → generate → review`, `character: brief → identity → references → generate → review` olarak tanımlı; tüm yeni türler `planned`. `runWork` ise `WORK_KINDS` kontrolünden sonra tür durumunu kontrol etmiyor. 1a'da `ready` tür şartı yürütücüde fail-closed olmalı.
 - `ProjectRepo.createWork` kimliği doğruluyor fakat `project.json` varlığını kontrol etmiyor. Önce `get(projectId)` ile kontrol edilmeli; bulunamazsa iş kaydı yazılmamalı.
-- `packages/pipeline/src/lock.ts` `acquireLock(store, id)` ile `episodes/<id>/lock` anahtarını `lockKey(id)` içinde türetiyor; 14 mevcut çağrı var. `acquireLockForKey(store, key, id)` gibi iç yardımcıyla genelleme yapılmalı. Eski dış fonksiyon aynı `lockKey(id)` ve aynı CAS, ölü süreç, tekrar deneme, token ile bırakma akışına delege eder. `runWork` proje/işe özel `projects/<projectId>/works/<workId>/lock` anahtarını kullanır; her `runWork` çağrısında kilit alıp `finally` içinde bırakır.
+- `packages/pipeline/src/lock.ts` `acquireLock(store, id)` ile `episodes/<id>/run.lock.json` anahtarını `lockKey(id)` içinde türetiyor; 14 mevcut çağrı var. `acquireLockForKey(store, id, key)` iç yardımcısıyla genelleme yapılır. Eski dış fonksiyon aynı `lockKey(id)` ve aynı CAS, ölü süreç, tekrar deneme, token ile bırakma akışına delege eder. `runWork` proje/işe özel `projects/<projectId>/works/<workId>/lock` anahtarını kullanır; her `runWork` çağrısında kilit alıp `finally` içinde bırakır.
 - Galeri zaten `gallery/items/<id>.json` ve `gallery/blobs/<sha256>.<ext>` kullanıyor; `addGalleryItem` içerik tekrarını blob'da önlüyor. Proje silme öğe kayıtlarını temizliyor ancak ortak blob'u tutuyor. Bu fazda blob silme eklenmemeli; GC algoritması 1a tasarımında kayıt altına alınmalı, uygulanması güvenli referans tarama ve kuru çalıştırma eşiği kararlaştırılınca ayrı iş olmalı.
 - `packages/media-gateway` isteklerinde `refs` ve sağlayıcı `capabilities`/`limits.maxRefs` desteği gateway seçiminde zaten hesaba katılıyor. Ancak bu, OmniRoute'un referanslı üretimi desteklediğini kanıtlamıyor.
 - Video hattındaki mevcut `designAsset`/`gateCheck`, `asset-guess`, `asset-gate`, `QUALITY_GATE` çizim kontrolü ve `maxDraws=3` politikası desen olarak incelenecek; bu yöntemler fotoğraf modülüne bağımlılık olarak bağlanmayacak ve video davranışı değiştirilmeyecek.
@@ -221,6 +221,10 @@ Her PR'de repo kuralı gereği `pnpm typecheck && pnpm test` çalıştırılmal�
 5. 10 istem ölçütü için mock'lu yazılım akışı ve kullanıcının gerçek görsel kabulü ayrı sonuçlar olarak raporlanır.
 
 1a'da CLI komutu eklemek gerekli değil: `CharacterRepository` CRUD API'si pipeline/light package exports üzerinden Studio/API tüketicilerine açılır; CLI, 1b Studio iş akışı netleşince gerekirse eklenir. GC yalnız tasarımda kalır; blob silme kodu eklenmez.
+
+1b açık işi: `runWork` kilidi aldıktan sonra `WorkState`'i diskten yeniden okumaz; kilit öncesi belleğe yüklenmiş eski durum, başka süreçteki güncel state'i ezebilir. State'i lock sonrasında yeniden yükleme ve stage/resume testlerini ekleme 1b'de değerlendirilecek.
+
+Banka gölge kaydı kararı: bankadaki karakterin Studio'da düzenlenmiş kopyası `library/characters/<id>/character.json` altında tutulur. Silme varsa yalnız bu gölge kayıt kaldırılır; legacy banka SVG/meta dosyaları değişmez ve karakter listede banka kaydının salt okunur görünümüyle kalır. Henüz gölge kaydı olmayan banka karakterini silmek reddedilir.
 
 ## Kapsam dışı bulgular
 

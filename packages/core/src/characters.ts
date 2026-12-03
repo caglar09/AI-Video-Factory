@@ -34,5 +34,15 @@ export const NewCharacter = z.object({
 });
 export type NewCharacter = z.input<typeof NewCharacter>;
 
-export const CharacterUpdate = NewCharacter.partial().extend({ identityCardId: z.string().optional() });
+export const CharacterUpdate = z.object({
+  name: z.string().trim().min(1).optional(),
+  description: z.string().optional(),
+  distinctive: z.array(z.string()).optional(),
+  reference: z.string().optional(),
+  stylePack: z.string().optional(),
+  artStyle: z.string().optional(),
+  lineStyle: z.string().optional(),
+  referenceItemIds: z.array(z.string()).optional(),
+  identityCardId: z.string().optional(),
+});
 export type CharacterUpdate = z.input<typeof CharacterUpdate>;
