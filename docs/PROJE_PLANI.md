@@ -859,3 +859,8 @@ Sabit aylık en düşük senaryo: **~$0–25** (Claude Max mevcut, ElevenLabs ge
 - YouTube çok dilli ses / otomatik dublaj: [TechCrunch](https://techcrunch.com/2025/09/10/youtubes-multi-language-audio-feature-for-dubbing-videos-rolls-out-to-all-creators/), [Metricool](https://metricool.com/youtube-multi-language-audio/), [BeMultilingual](https://www.bemultilingual.ca/blog/youtube-dubbing-updates), [ARY News](https://arynews.tv/youtube-expands-auto-dubbing-to-27-languages-with-expressive-speech)
 - ElevenLabs dublaj karşılaştırmaları: [Dupple](https://dupple.com/learn/best-ai-dubbing-tools), [Perso.ai](https://perso.ai/blog/ai-dubbing-tools-comparison-2026)
 - YouTube Data API kota/audit: [Google](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits?authuser=6), [Phyllo](https://www.getphyllo.com/post/is-the-youtube-api-free-in-2026-quota-limits-costs-when-to-pay)
+
+
+## Medya Stüdyosu yönü
+
+Stüdyonun foto, karakter, oyun varlığı ve 3D araçlarıyla genişletilmesi için bkz. [MEDYA_STUDYOSU_PLANI.md](MEDYA_STUDYOSU_PLANI.md).
