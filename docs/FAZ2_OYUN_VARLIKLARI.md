@@ -1,0 +1,60 @@
+# Faz 2 — Oyun varlıkları
+
+Durum: uygulama planı; kod değişikliği değildir. Motor ve tür kararı açık kullanıcı kararlarıdır.
+
+## Amaç ve kapsam
+
+Tek bir `game-asset` işiyle tutarlı stilde ikon/eşya/tile/UI görsel seti üretmek, şeffaf PNG'leri önizlemek ve genel JSON tanımlı atlas/sprite sheet olarak dışa aktarmak. Kabul hedefi: **30 ikonluk set tek komutla, tutarlı stilde, atlas olarak dışa aktarılır.** Mevcut MediaGateway `t2i` ve `i2i_multiref` kabiliyetleri kullanılır; iş akışı sağlayıcıdan bağımsızdır. Üretim testleri sahte gateway ve sahte ajan kullanır; gerçek API çağrısı yoktur.
+
+Kapsam dışı: oyun motoru entegrasyonu (Unity/Godot), motor SDK'ları, oyun türüne özgü sanat yönetimi, animasyon klip üretimi, 3D model/ses ve ayrı ajan CLI görsel sağlayıcısına bağlanma. Motor adaptörü sonradan bağımsız dilim olabilir.
+
+## Mimari ve veri modeli
+
+`work-kinds.ts` içinde `game-asset` önce `planned`, dilimi hazır oldukça `ready` olur; yürütücü planned türleri reddetmeye devam etmelidir. `works.ts` ortak iş kaydı, aşama kaydetme/resume, kilit, iptal ve USD tavanı kurallarını kullanır. Önerilen aşamalar: `brief → prompt → generate → transparency → review → atlas → export`. `photo.ts` ve `character-work.ts` yeniden kullanılabilir davranış/yardımcılar için incelenir; bunlara oyun varlığı özel davranışı yüklenmez. Galeri mevcut item/blob depolamasını kullanır; blob silme/GC bu faza girmez.
+
+Girdi şeması (Zod, kesin adlar 1a API kararı): `projectId`, kısa açıklama ve varlık adları, `assetType` (icon/item/tile/ui), `count` (1–30), stil talimatı veya kilit, isteğe bağlı onaylı `characterId`, ikon başına varyant/negatif talimatlar, ölçü hedefi, arka plan kaldırma modu, atlas adı ve kullanıcı iş başına USD tavanı. Sınırlar şemada doğrulanır; provider/model seçimi giriş sözleşmesine bağlanmaz. Karakter kaydı ve onaylı kimlik/stil kilidi Faz 1 kayıtlarından yeniden kullanılır; taslak karakter veya onaylanmamış kart otomatik kimlik kaynağı sayılmaz.
+
+Galeri etiketleri: `kind=game-asset`, proje, iş, `assetType`, varlık adı/indeksi, karakter kimliği (varsa), stil kilidi kimliği, şeffaflık durumu, atlas kimliği ve üretim/inceleme durumu. Öğe prompt/provider/ölçü/ebeveyn ve iş indeksini taşır. Atlas çıktısı iş deposunda `atlas/<atlasId>/manifest.json`, `atlas/<atlasId>/sheet.png`, `atlas/<atlasId>/preview.png`; manifest her sprite için ad, x/y, genişlik/yükseklik ve kaynak galeri kimliğini tutar. Anahtarlar sabit/tekrar üretilebilir olmalı.
+
+## Alfa ve kalite kontrolü
+
+Öncelik sağlayıcının gerçek alfa PNG çıktısıdır. Desteklenmiyorsa opak düz renk zeminle üret, arka plan rengini/komşu pikselleri maskeleyerek chroma-key uygula, anti-aliased kenarları renk saçaklarından arındır ve alfa kanalını doğrula. Tek renk toleransı kontrollü olmalı; alfa kenarına yakın renk decontamination yapılmalı. Kaynak ve temizlenmiş önizleme kullanıcıya gösterilir. QC: PNG/ölçü doğrulama, boş/çok düşük alfa alanı, kenar halosu ve beklenmeyen arka plan denetimi; başarısız görsel review durumuna düşer, sessizce atlas'a girmez. Otomatik görsel sınıflandırma karar verici değildir; kullanıcı önizleme/onayı nihai kapıdır.
+
+Atlas paketleme: sprite'ları deterministik ad sırasına koy; kenar boşluğu/padding ve isteğe bağlı extrude uygula; dikdörtgenleri MaxRects (best-short-side-fit) ile sabit sayfa genişliği/yüksekliği içinde yerleştir, döndürmeyi varsayılan kapat; sığmayan durumda yeni sayfa aç veya açık hata ver. İlk sürüm tek sayfa kabul ölçütüne göre tek atlas üretir; sayfa sınırı kullanıcı kararıdır. JSON koordinatları piksel tabanlı ve TexturePacker/Phaser uyumlu genel alanlarla belgelenir. Yeniden üretimde aynı girdi aynı yerleşimi ve manifest'i verir.
+
+## Studio ve CLI
+
+Studio `/tools/[kind]` altında proje, stil kilidi/karakter, varlık listesi ve adet, boyut, tavan, şeffaflık/atlas seçenekleri tek formda seçilir. Önizleme iki aşamalı: üretilen şeffaf sprite'lar; ardından atlas sayfası/manifest. Her öğenin durumu, maliyet, hata ve yeniden deneme görünür; kısmi başarı korunur. CLI önerisi: `pnpm ys game-asset --project <id> --manifest <file> --style-lock <id> --max-cost-usd <n> --export atlas`; kesin bayraklar dilim 1a'da kararlaştırılır. Önce dry-run/maliyet tahmini sunulur; üretim komutu açıkça çalıştırılınca tavan aşımı engellenir.
+
+## Maliyet ve tekrar güvenliği
+
+Tavan Faz 1c kuralıyla aynı: yalnız ücretli görsel gideri sayılır, LLM giderleri hariç tutulup ayrı raporlanır (`ledger.spent` semantiği). Her öğe için kalıcı idempotency anahtarı iş kimliği + öğe indeksi + üretim girdisi özeti olur. Aşama her öğeden sonra kaydedilir; tamamlanmış öğeler retry'da atlanır. Provider sonucu belirsiz/submit edilmiş fakat yanıtı kaybolmuşsa otomatik tekrar ücret riski yaratacağından durum `submitted/unknown` olarak durur ve kullanıcı kararı ister; gizli retry yok. Başarısız bağımsız öğeler tekrar edilebilir, yalnız yeni ücretli deneme tavana karşı önceden kontrol edilir. Atlas paketleme ücretsiz/deterministik yeniden çalışır. Gerçek API ve ücretli kabul deneyi bu planın doğrulamasına dahil değildir.
+
+## Bağımlılık kararı
+
+İlk dilimde mevcut bağımlılıklarla PNG okuma/yazma olanağı incelensin. Piksel düzeyinde alfa/atlas işlemi için `sharp` gerekiyorsa uygulamadan hemen önce npm registry'deki güncel sürüm doğrulanıp tam sürüm (aralık değil) sabitlensin; gerekçe: PNG decode/encode, alfa işleme ve performanslı sprite-sheet oluşturma. Bu doküman sürüm numarası uydurmaz; bu turda paket eklenmez. Mevcut testlerde sharp mock/fake sınırında tutulur.
+
+## PR dilimleri
+
+| Dilim | Kapsam ve kabul ölçütü | Test stratejisi |
+|---|---|---|
+| 2a — İş sözleşmesi ve güvenlik | `game-asset` şeması/tür taslağı, maliyet tavanı, kalıcı öğe durumu ve idempotency; planned tür çalıştırılamaz. Mevcut video/photo davranışı değişmez. | Core şema geçerli/geçersiz örnekleri; fake store ile resume, kilit ve tavan; aynı anahtarda çift submit olmaması; hiçbir ağ/API yok. |
+| 2b — Üretim ve alfa | Studio/CLI batch girdisi, gateway t2i/i2i_multiref kullanımı, karakter/stil kilidi, alfa temizleme/önizleme ve kısmi hata. | Fake gateway/agent ile 1 ve 30 öğe, provider yok/hata/abort, sahte gerçek alfa ve chroma-key kenar fikstürleri, retry/unknown billing; API çağrısı yok. |
+| 2c — Atlas, galeri ve dışa aktarma | Deterministik JSON atlas, sprite sheet, galeri etiketleri ve Studio/CLI indirme/önizlemesi. | Sabit dikdörtgen fixture'ları ile çakışmasız sınırlar, padding, sığmayan görsel, tekrar üretimde aynı manifest; 30 ikon uçtan uca fake akış; mevcut galeri kayıtları korunur. |
+
+Her dilim Faz 1'in ardışık 1a/1b/1c inceleme düzenini izler: küçük PR, bağımsız kabul, önceki arayüz kararlı olmadan sonraki dilime geçmeme. Depo kuralı uyarınca typecheck/test ve %100 coverage hedefi uygulanır; mock kalite kanıtı gerçek görsel kalite kanıtı değildir.
+
+## Riskler
+
+- Sahte/yanlış alfa, saçak veya ince detay kaybı: iki zemin rengiyle önizleme, kenar fikstürü ve insan onayı.
+- Batch kısmi hatası ya da retry'da yinelenen ücret: öğe başına idempotency ve belirsiz submit'te fail-closed duruş.
+- Stil tutarsızlığı: onaylı karakter kaydı/stil kilidi sabit referans; prompt'lar öğeye özgü varyasyonla sınırlandırılır.
+- Çok büyük atlas veya format uyuşmazlığı: piksel sınırları, sayfa davranışı ve JSON alanları açık; motor adaptörü ertelenir.
+- Yeni raster bağımlılığının native/CI yükü: sürüm ve lisans/kurulum doğrulaması 2b öncesi yapılır; gerekmezse eklenmez.
+
+## Kullanıcıya sorulacak kararlar
+
+1. Oyun türü ve hedef görsel dili nedir? **Öneri:** varsayılan stil seçmeden, her işte açık stil kilidi veya kısa stil brief'i iste.
+2. Motor hangisi (Unity/Godot/Phaser/diğer)? **Öneri:** çekirdeği JSON + PNG genel atlas olarak tut, motor adaptörünü sonraki faza bırak.
+3. Sprite boyutu, atlas sayfa sınırı ve padding ne olmalı? **Öneri:** ilk kabul benchmark'ında kare 256×256 ikon, 2048×2048 tek sayfa, 2 px padding; kullanıcı hedefiyle değiştirilebilir.
+4. Chroma-key fallback hangi arka plan rengini kullansın ve kullanıcı onayı zorunlu mu? **Öneri:** nadir olmayan tek renk (varsayılan yeşil değil, iş başına seçilebilir magenta), otomatik QC sonrası atlas dışa aktarımından önce kullanıcı onayı.
