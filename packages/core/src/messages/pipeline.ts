@@ -482,8 +482,13 @@ export const PIPELINE_MESSAGES = {
   "err.summary.identity": { tr: "{id}: bölüm kaydının kimliği klasörüyle eşleşmiyor", en: "{id}: episode identity does not match its folder" },
   "err.work.invalidId": { tr: "Geçersiz proje veya iş kimliği: {id}", en: "Invalid project or work ID: {id}" },
   "err.work.unknownKind": { tr: "Bilinmeyen iş türü: {kind}", en: "Unknown work kind: {kind}" },
+  "err.work.notReady": { tr: "Bu iş türü henüz hazır değil: {kind}", en: "This work kind is not ready yet: {kind}" },
+  "err.work.projectMissing": { tr: "Proje bulunamadı: {id}", en: "Project not found: {id}" },
   "err.work.moduleMismatch": { tr: "İş türü ile modül türü eşleşmiyor", en: "Work kind does not match the module kind" },
   "err.work.unknownStage": { tr: "Bilinmeyen iş aşaması: {stage}", en: "Unknown work stage: {stage}" },
   "err.work.missingStage": { tr: "Aşama modülde tanımlı değil: {stage}", en: "Stage is not defined in the module: {stage}" },
   "err.work.cancelled": { tr: "İş iptal edildi", en: "Work was cancelled" },
+  "err.character.invalidId": { tr: "Geçersiz karakter kimliği: {id}", en: "Invalid character ID: {id}" },
+  "err.character.notFound": { tr: "Karakter bulunamadı: {id}", en: "Character not found: {id}" },
+  "err.character.bankDelete": { tr: "Eski karakter kaydı silinemez: {name}", en: "Legacy character records cannot be deleted: {name}" },
 } as const;

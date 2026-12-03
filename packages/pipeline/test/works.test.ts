@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { formatText, isLocalizedError, WORK_KINDS_BY_ID } from "@ys/core";
 import { FsAssetStore } from "@ys/storage";
 import { GATES, STAGES } from "../src/state.ts";
@@ -39,6 +39,12 @@ describe("ProjectRepo", () => {
     expect(await repo.listWorks(project.id)).toHaveLength(2);
     expect(await repo.get("missing")).toBeNull();
     expect(projectPrefixes(project.id)).toEqual([`projects/${project.id}/`]);
+  });
+
+  it("does not create work for a missing project", async () => {
+    const s = store();
+    await expect(new ProjectRepo(s).createWork("missing", "photo")).rejects.toThrow("Proje bulunamadı");
+    expect(await s.list("projects/missing/works/")).toEqual([]);
   });
 
   it("rejects unsafe project and work identifiers and localizes catalog errors", async () => {
@@ -148,23 +154,49 @@ describe("deleteProject", () => {
 });
 
 describe("runWork", () => {
-  const state = (): WorkState => ({ id: "w", projectId: "p", kind: "photo", createdAt: "2026-12-03T00:00:00.000Z", input: {}, done: {}, approved: {}, stats: {} });
+  const state = (): WorkState => ({ id: "w", projectId: "p", kind: "video", createdAt: "2026-12-03T00:00:00.000Z", input: {}, done: {}, approved: {}, stats: {} });
 
   it("executes and saves stages in order, supports only/until/from", async () => {
     const s = store();
     const seen: string[] = [];
-    const module = { kind: "photo" as const, stages: Object.fromEntries(WORK_KINDS_BY_ID.photo.stages.map((stage) => [stage, async () => { seen.push(stage); }])) };
+    const module = { kind: "video" as const, stages: Object.fromEntries(WORK_KINDS_BY_ID.video.stages.map((stage) => [stage, async () => { seen.push(stage); }])) };
     const work = state();
-    await runWork(s, work, module, { until: "prompt" });
-    expect(seen).toEqual(["brief", "prompt"]);
+    await runWork(s, work, module, { until: "story" });
+    expect(seen).toEqual(["style", "story"]);
     await runWork(s, work, module, { only: "review" });
     expect(seen.at(-1)).toBe("review");
-    work.done = { brief: "x", prompt: "x", generate: "x", review: "x" };
-    await runWork(s, work, module, { from: "generate", until: "generate" });
-    expect(work.done.brief).toBe("x");
-    expect(work.done.generate).toBeDefined();
+    work.done = { style: "x", story: "x", script: "x", review: "x" };
+    await runWork(s, work, module, { from: "script", until: "script" });
+    expect(work.done.style).toBe("x");
+    expect(work.done.script).toBeDefined();
     expect(work.done.review).toBeUndefined();
     expect(await s.get(`projects/p/works/w/state.json`)).not.toBeNull();
+  });
+
+  it("rejects planned kinds before invoking their module", async () => {
+    const stage = vi.fn(async () => undefined);
+    await expect(runWork(store(), { ...state(), kind: "photo" }, { kind: "photo", stages: { brief: stage } }, { only: "brief" })).rejects.toThrow("henüz hazır değil");
+    expect(stage).not.toHaveBeenCalled();
+  });
+
+  it("holds a project and work scoped lock for the full run", async () => {
+    const s = store();
+    let finish!: () => void;
+    const running = new Promise<void>((resolve) => { finish = resolve; });
+    let started!: () => void;
+    const entered = new Promise<void>((resolve) => { started = resolve; });
+    let calls = 0;
+    const module = { kind: "video" as const, stages: { style: async () => { if (++calls === 1) { started(); await running; } } } };
+    const work = state();
+    const first = runWork(s, work, module, { only: "style" });
+    await entered;
+    const second = runWork(s, work, module, { only: "style" }).then(() => undefined, (error: unknown) => error);
+    finish();
+    await first;
+    expect(await second).toMatchObject({ message: expect.stringContaining("zaten çalışıyor") });
+    const lock = await s.get("projects/p/works/w/lock");
+    expect(lock).not.toBeNull();
+    expect(new TextDecoder().decode(lock!)).toBe("null");
   });
 
   it("waits at a video approval gate and validates modules, stages, cancellation and failures", async () => {
@@ -177,15 +209,15 @@ describe("runWork", () => {
     await runWork(s, work, video, { only: "cast" });
     expect(work.done.cast).toBeDefined();
     await expect(runWork(s, work, { ...video, kind: "photo" }, {})).rejects.toThrow("eşleşmiyor");
-    await expect(runWork(s, { ...state(), projectId: "../p" }, { kind: "photo", stages: {} }, {})).rejects.toSatisfy(isLocalizedError);
-    await expect(runWork(s, { ...state(), id: "w/1" }, { kind: "photo", stages: {} }, {})).rejects.toSatisfy(isLocalizedError);
-    await expect(runWork(s, { ...state(), kind: "invalid" as never }, { kind: "photo", stages: {} }, {})).rejects.toSatisfy(isLocalizedError);
-    await expect(runWork(s, state(), { kind: "photo", stages: {} }, { only: "nope" })).rejects.toSatisfy(isLocalizedError);
-    await expect(runWork(s, state(), { kind: "photo", stages: {} }, { only: "brief" })).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, { ...state(), projectId: "../p" }, { kind: "video", stages: {} }, {})).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, { ...state(), id: "w/1" }, { kind: "video", stages: {} }, {})).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, { ...state(), kind: "invalid" as never }, { kind: "video", stages: {} }, {})).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, state(), { kind: "video", stages: {} }, { only: "nope" })).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, state(), { kind: "video", stages: {} }, { only: "style" })).rejects.toSatisfy(isLocalizedError);
     const controller = new AbortController(); controller.abort(new Error("stop"));
-    await expect(runWork(s, state(), { kind: "photo", stages: { brief: async () => undefined } }, { only: "brief", signal: controller.signal })).rejects.toThrow("stop");
-    await expect(runWork(s, state(), { kind: "photo", stages: { brief: async () => undefined } }, { only: "brief", signal: { aborted: true } as AbortSignal })).rejects.toSatisfy(isLocalizedError);
-    await expect(runWork(s, state(), { kind: "photo", stages: { brief: async () => { throw "bad"; } } }, { only: "brief" })).rejects.toBe("bad");
-    await expect(runWork(s, state(), { kind: "photo", stages: { brief: async () => { throw new Error("failed"); } } }, { only: "brief" })).rejects.toThrow("failed");
+    await expect(runWork(s, state(), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: controller.signal })).rejects.toThrow("stop");
+    await expect(runWork(s, state(), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: { aborted: true } as AbortSignal })).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, state(), { kind: "video", stages: { style: async () => { throw "bad"; } } }, { only: "style" })).rejects.toBe("bad");
+    await expect(runWork(s, state(), { kind: "video", stages: { style: async () => { throw new Error("failed"); } } }, { only: "style" })).rejects.toThrow("failed");
   });
 });
