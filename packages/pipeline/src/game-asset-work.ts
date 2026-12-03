@@ -4,6 +4,7 @@ import type { GenerationRequest, MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 import { CharacterRepository } from "./characters.ts";
 import { processGameAssetImage } from "./game-asset-transparency.ts";
+import { createGameAssetAtlas } from "./game-asset-atlas.ts";
 import { runGameAssetItems } from "./game-asset.ts";
 import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
 
@@ -100,8 +101,18 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
       },
       review: async (state) => {
         const repo = new ProjectRepo(deps.store);
-        for (const item of state.items ?? []) if (item.status === "review") item.status = "done";
+        for (const item of state.items ?? []) if (item.status === "review") {
+          if (item.transparencyStatus === "review") item.userAccepted = true;
+          item.status = "done";
+        }
         await repo.saveWork(state);
+      },
+      atlas: async (state) => createGameAssetAtlas(deps.store, state),
+      export: async (state) => {
+        if (!state.approved.review) throw new LocalizedError(msg("err.gameAsset.atlasApproval"));
+        const keys = [state.input.atlasManifestKey, state.input.atlasSheetKey, state.input.atlasPreviewKey];
+        if (keys.some((key) => typeof key !== "string")) throw new LocalizedError(msg("err.gameAsset.atlasMissing"));
+        for (const key of keys) if (typeof key === "string" && !(await deps.store.get(key))) throw new LocalizedError(msg("err.gameAsset.atlasMissing"));
       },
     },
   };

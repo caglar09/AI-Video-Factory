@@ -221,6 +221,8 @@ describe("game asset form", () => {
     vi.stubGlobal("fetch", api);
     renderIn(<GameAssetForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("option", { name: "Game" })).toBeTruthy());
+    expect((screen.getByLabelText("Atlas sayfa boyutu (px)") as HTMLInputElement).max).toBe("4096");
     await act(async () => fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } }));
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p2"));
     fireEvent.change(screen.getByLabelText("Stil kaynağı"), { target: { value: "lock" } });
@@ -260,5 +262,15 @@ describe("game asset form", () => {
     await waitFor(() => expect((screen.getByRole("button", { name: "Seçilenleri açıkça yeniden dene" }) as HTMLButtonElement).disabled).toBe(false));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Seçilenleri açıkça yeniden dene" })));
     await waitFor(() => expect(calls.filter(([url, init]) => url === "/api/projects/p1/works" && init?.method === "POST").map(([, init]) => JSON.parse(String(init?.body)).retryItems)).toEqual([undefined, [0]]));
+  });
+
+  it("shows the approved atlas preview and separate download links", async () => {
+    const saved = { ...baseWork, done: { export: "now" }, input: { atlasId: "stable-atlas" } };
+    vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [], characters: [] })));
+    renderIn(<GameAssetForm initialWork={saved} />);
+    expect(screen.getByAltText("Sprite atlası önizlemesi").getAttribute("src")).toBe("/api/projects/p1/works/w1/atlas/preview");
+    expect(screen.getByRole("link", { name: "Manifesti indir" }).getAttribute("href")).toBe("/api/projects/p1/works/w1/atlas/manifest");
+    expect(screen.getByRole("link", { name: "Sprite sheet indir" }).getAttribute("href")).toBe("/api/projects/p1/works/w1/atlas/sheet");
+    expect(screen.getByRole("link", { name: "Önizlemeyi indir" }).getAttribute("href")).toBe("/api/projects/p1/works/w1/atlas/preview");
   });
 });

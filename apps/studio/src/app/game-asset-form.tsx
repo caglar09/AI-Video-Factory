@@ -89,6 +89,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
       const capUsd = Number(form.get("maxCostUsd"));
       const created = await send(`/api/projects/${projectId}/works`, { kind: "game-asset", input: {
         projectId, assetType: form.get("assetType"), names, description: form.get("description"), count: Number(form.get("count")),
+        atlasSize: Number(form.get("atlasSize")), padding: Number(form.get("padding")), extrude: Number(form.get("extrude")),
         ...(styleMode === "lock" ? { styleLockId: form.get("styleLockId") } : { styleDescription: form.get("styleDescription") }),
         characterId: form.get("characterId") || undefined, backgroundColor: form.get("backgroundColor"), maxCostMicroUsd: Math.round(capUsd * 1_000_000),
       } });
@@ -118,6 +119,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
       <div><label className="label" htmlFor="gameProject">{t("gameAsset.project")}</label><select id="gameProject" required className="field" value={projectId} onChange={(event) => setProjectId(event.target.value)}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
       <div><label className="label" htmlFor="assetType">{t("gameAsset.type")}</label><select id="assetType" name="assetType" className="field" defaultValue="icon">{(["icon", "item", "tile", "ui"] as const).map((type) => <option key={type} value={type}>{t(`gameAsset.type.${type}`)}</option>)}</select></div>
       <div className="grid gap-4 sm:grid-cols-2"><div><label className="label" htmlFor="assetCount">{t("gameAsset.count")}</label><input id="assetCount" name="count" type="number" min="1" max="30" defaultValue="1" required className="field" /></div><div><label className="label" htmlFor="maxCostUsd">{t("gameAsset.maxCost")}</label><input id="maxCostUsd" name="maxCostUsd" type="number" min="0.01" step="0.01" required className="field" /><p className="mt-1 text-xs text-muted">{t("gameAsset.llmNote")}</p></div></div>
+      <div className="grid gap-4 sm:grid-cols-3"><div><label className="label" htmlFor="atlasSize">{t("gameAsset.atlasSize")}</label><input id="atlasSize" name="atlasSize" type="number" min="1" max="4096" defaultValue="2048" required className="field" /></div><div><label className="label" htmlFor="atlasPadding">{t("gameAsset.padding")}</label><input id="atlasPadding" name="padding" type="number" min="0" max="128" defaultValue="2" required className="field" /></div><div><label className="label" htmlFor="atlasExtrude">{t("gameAsset.extrude")}</label><input id="atlasExtrude" name="extrude" type="number" min="0" max="16" defaultValue="0" required className="field" /></div></div>
       <div><label className="label" htmlFor="assetNames">{t("gameAsset.names")}</label><textarea id="assetNames" name="names" rows={4} required className="field" placeholder="Potion\nIron key" /></div>
       <div><label className="label" htmlFor="assetDescription">{t("gameAsset.description")}</label><textarea id="assetDescription" name="description" rows={3} className="field" /></div>
       <div><label className="label" htmlFor="styleMode">{t("gameAsset.styleMode")}</label><select id="styleMode" className="field" value={styleMode} onChange={(event) => setStyleMode(event.target.value as typeof styleMode)}><option value="description">{t("gameAsset.style.description")}</option><option value="lock">{t("gameAsset.style.lock")}</option></select></div>
@@ -131,6 +133,15 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
     <aside className="card h-fit space-y-4">
       {work ? <>
         <div><h2 className="font-semibold">{work.id}</h2><p className="text-sm text-muted">{t("gameAsset.cost")}: ${costUsd}</p></div>
+        {work.done.export && typeof work.input.atlasId === "string" && <section className="space-y-3 border-t border-line pt-4">
+          <h3 className="font-semibold">{t("gameAsset.atlas")}</h3>
+          <img className="max-h-64 w-full rounded border border-line bg-slate-100 object-contain p-2" src={`/api/projects/${encodeURIComponent(work.projectId)}/works/${encodeURIComponent(work.id)}/atlas/preview`} alt={t("gameAsset.atlasPreview")} />
+          <div className="flex flex-wrap gap-3 text-sm">
+            <a className="text-accent underline" href={`/api/projects/${encodeURIComponent(work.projectId)}/works/${encodeURIComponent(work.id)}/atlas/manifest`} download="manifest.json">{t("gameAsset.downloadManifest")}</a>
+            <a className="text-accent underline" href={`/api/projects/${encodeURIComponent(work.projectId)}/works/${encodeURIComponent(work.id)}/atlas/sheet`} download="sheet.png">{t("gameAsset.downloadSheet")}</a>
+            <a className="text-accent underline" href={`/api/projects/${encodeURIComponent(work.projectId)}/works/${encodeURIComponent(work.id)}/atlas/preview`} download="preview.png">{t("gameAsset.downloadPreview")}</a>
+          </div>
+        </section>}
         {initialWork && error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
         {work.lastError && <p role="alert" className="rounded-lg bg-bad/10 p-3 text-sm text-bad">{t("gameAsset.error")}: {work.lastError.message}</p>}
         {(work.items ?? []).map((item) => <div key={item.index} className="space-y-2 border-t border-line pt-3">

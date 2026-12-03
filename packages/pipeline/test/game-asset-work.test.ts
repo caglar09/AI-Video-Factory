@@ -71,6 +71,7 @@ it("retries a replaced output, clears stale QC, and attaches the new preview to 
   const firstModule = GameAssetWorkModule({ store, gateway: { generate: vi.fn(async () => ({ files: [{ key: "generated/first.png", uri: "generated/first.png", mimeType: "image/png" }], providerId: "fake", requestHash: "first", costMicros: 0, cacheHit: false })) } });
   await runWork(store, state, firstModule, { until: "transparency" });
   const oldTransparencyKey = state.items?.[0]?.transparencyKey;
+  state.items![0]!.userAccepted = true;
   const retryModule = GameAssetWorkModule({
     store,
     retryItems: [0],
@@ -81,6 +82,7 @@ it("retries a replaced output, clears stale QC, and attaches the new preview to 
   expect(state.items?.[0]?.transparencyKey).toBeUndefined();
   expect(state.items?.[0]?.transparencyStatus).toBeUndefined();
   expect(state.items?.[0]?.transparencyIssues).toBeUndefined();
+  expect(state.items?.[0]?.userAccepted).toBeUndefined();
   const sources = (await listGallery(store, { kind: "game-asset", projectId: project.id })).filter((item) => item.source.stage === "generate");
   expect(sources).toHaveLength(2);
   expect(sources.find((item) => item.tags.includes(`output-key:${createHash("sha256").update("generated/second.png").digest("hex")}`))).toBeTruthy();

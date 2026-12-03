@@ -182,7 +182,16 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       for (const key of Object.keys(current)) delete current[key];
       Object.assign(state, latest);
     }
-    if (opts.from) for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
+    if (opts.from) {
+      for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
+      if (state.kind === "game-asset" && ["generate", "transparency", "review"].includes(opts.from)) {
+        delete state.approved.review;
+        delete state.input.atlasId;
+        delete state.input.atlasManifestKey;
+        delete state.input.atlasSheetKey;
+        delete state.input.atlasPreviewKey;
+      }
+    }
     const selected = opts.only ? [opts.only] : opts.from ? stages.slice(stages.indexOf(opts.from)) : stages;
     for (const stage of selected) {
       if (state.done[stage]) {
@@ -190,7 +199,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         continue;
       }
       if (opts.signal?.aborted) throw opts.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
-      const gate = Object.entries(kind.gates).find(([, target]) => target === stage)?.[0];
+      const gate = Object.entries(kind.gates).find(([, target]) => Array.isArray(target) ? target.includes(stage) : target === stage)?.[0];
       if (gate && !state.approved[gate]) {
         state.waitingFor = gate;
         await putJson(store, workKey(state.projectId, state.id), state);

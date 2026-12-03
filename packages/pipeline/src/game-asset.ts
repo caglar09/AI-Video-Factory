@@ -50,6 +50,7 @@ export async function runGameAssetItems(state: WorkState, deps: {
       delete item.transparencyKey;
       delete item.transparencyStatus;
       delete item.transparencyIssues;
+      delete item.userAccepted;
     }
     item.outputKey = outputKey;
     item.outputMimeType = result.files[0]?.mimeType;

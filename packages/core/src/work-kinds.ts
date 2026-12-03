@@ -8,7 +8,7 @@ export type WorkKindId = (typeof WORK_KINDS)[number];
 export interface WorkKind {
   id: WorkKindId;
   stages: readonly string[];
-  gates: Readonly<Record<string, string>>;
+  gates: Readonly<Record<string, string | readonly string[]>>;
   outputs: readonly GalleryMedia[];
   status: "ready" | "planned";
   legacyHref?: string;
@@ -26,6 +26,7 @@ export interface GameAssetItemState {
   transparencyKey?: string;
   transparencyStatus?: "ready" | "review";
   transparencyIssues?: string[];
+  userAccepted?: boolean;
 }
 
 export const GameAssetInput = z.object({
@@ -37,8 +38,9 @@ export const GameAssetInput = z.object({
   variants: z.array(z.string().trim().min(1).max(120)).max(30).default([]),
   negativePrompt: z.string().trim().max(2000).default(""),
   size: z.number().int().min(1).max(2048).default(256),
-  atlasSize: z.number().int().min(1).max(8192).default(2048),
+  atlasSize: z.number().int().min(1).max(4096).default(2048),
   padding: z.number().int().min(0).max(128).default(2),
+  extrude: z.number().int().min(0).max(16).default(0),
   backgroundMode: z.enum(["auto", "chroma-key"]).default("auto"),
   backgroundColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#ff00ff"),
   styleLockId: z.string().min(1).optional(),
@@ -66,7 +68,7 @@ export function gameAssetIdempotencyKey(workId: string, index: number, inputHash
 export const WORK_KIND_DRAFTS = {
   photo: ["brief", "prompt", "generate", "review"],
   character: ["brief", "identity", "references", "generate", "review"],
-  "game-asset": ["brief", "prompt", "generate", "transparency", "review"],
+  "game-asset": ["brief", "prompt", "generate", "transparency", "review", "atlas", "export"],
   model3d: ["brief", "model", "preview", "review"],
 } as const satisfies Record<Exclude<WorkKindId, "video">, readonly string[]>;
 
@@ -76,7 +78,7 @@ export const WORK_KINDS_REGISTRY: readonly WorkKind[] = [
   ...Object.entries(WORK_KIND_DRAFTS).map(([id, stages]) => ({
     id: id as WorkKindId,
     stages,
-    gates: (id === "game-asset" ? { review: "review" } : {}) as Readonly<Record<string, string>>,
+    gates: (id === "game-asset" ? { review: ["review", "atlas"] } : {}) as Readonly<Record<string, string | readonly string[]>>,
     outputs: ["image"] as const,
     status: id === "photo" || id === "character" || id === "game-asset" ? "ready" as const : "planned" as const,
   })),

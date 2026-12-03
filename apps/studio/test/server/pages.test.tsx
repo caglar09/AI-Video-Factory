@@ -640,9 +640,9 @@ describe("Fotoğraf galerisi", () => {
   it("shows an empty state and saved images in Turkish and English", async () => {
     expect(await html(PhotoToolPage())).toContain("data-photo-form");
     const empty = await html(GalleryPage({ searchParams: Promise.resolve({}) }));
-    expect(text(empty)).toContain("Henüz fotoğraf yok");
+    expect(text(empty)).toContain("Henüz görsel yok");
     const invalidProject = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "bad/id" }) }));
-    expect(text(invalidProject)).toContain("Henüz fotoğraf yok");
+    expect(text(invalidProject)).toContain("Henüz görsel yok");
     await addGalleryItem(fake.store, new Uint8Array([1, 2]), {
       media: "image", mimeType: "image/png", source: { kind: "photo", projectId: "p1", workId: "w1", stage: "generate" },
       title: "Kırmızı bisiklet", prompt: "Kırmızı bir bisiklet", characterIds: [], tags: ["photo", "size:medium"], providerId: "fake:image", costMicros: 10,
@@ -654,9 +654,26 @@ describe("Fotoğraf galerisi", () => {
       media: "image", mimeType: "image/png", source: { kind: "photo", projectId: "p1", workId: "w2", stage: "generate" },
       characterIds: [], tags: [],
     });
+    await addGalleryItem(fake.store, new Uint8Array([4]), {
+      media: "image", mimeType: "image/png", source: { kind: "character", projectId: "p1", workId: "w3", stage: "generate" },
+      title: "Hero card", characterIds: [], tags: [],
+    });
+    await addGalleryItem(fake.store, new Uint8Array([5]), {
+      media: "atlas", mimeType: "image/png", source: { kind: "game-asset", projectId: "p1", workId: "w4", stage: "atlas" },
+      title: "Potion atlas", characterIds: [], tags: ["atlas:test"],
+    });
+    const allKinds = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "p1" }) }));
+    expect(text(allKinds)).toContain("Hero card"); expect(text(allKinds)).toContain("Potion atlas"); expect(text(allKinds)).toContain("4 görsel");
+    expect(text(allKinds)).toContain("Varlık türü"); expect(text(allKinds)).toContain("Oyun varlığı");
+    const photosOnly = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "p1", kind: "photo" }) }));
+    expect(text(photosOnly)).toContain("Kırmızı bisiklet"); expect(text(photosOnly)).not.toContain("Hero card"); expect(text(photosOnly)).not.toContain("Potion atlas");
+    const charactersOnly = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "p1", kind: "character" }) }));
+    expect(text(charactersOnly)).toContain("Hero card"); expect(text(charactersOnly)).not.toContain("Kırmızı bisiklet");
+    const gameAssetsOnly = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "p1", kind: "game-asset" }) }));
+    expect(text(gameAssetsOnly)).toContain("Potion atlas"); expect(text(gameAssetsOnly)).not.toContain("Hero card");
     fake.cookie = "en";
     const english = await html(GalleryPage({ searchParams: Promise.resolve({}) }));
-    expect(text(english)).toContain("2 images");
+    expect(text(english)).toContain("4 images"); expect(text(english)).toContain("Asset kind");
     fake.cookie = "tr";
   });
 });

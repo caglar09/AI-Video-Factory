@@ -47,6 +47,7 @@ const styleSample = await import("../../src/app/api/styles/[pack]/sample/route.t
 const projects = await import("../../src/app/api/projects/route.ts");
 const works = await import("../../src/app/api/projects/[id]/works/route.ts");
 const work = await import("../../src/app/api/projects/[id]/works/[workId]/route.ts");
+const atlasFiles = await import("../../src/app/api/projects/[id]/works/[workId]/atlas/[file]/route.ts");
 const gallery = await import("../../src/app/api/gallery/route.ts");
 
 /** Karakter bankasına onaylı karakter koyar (kütüphane kimliği = anahtarın hash'i). */
@@ -76,6 +77,66 @@ const act = (id: string, body: unknown) => action.POST(post(body), params({ id }
 const lockOf = (id: string, pid: number) => putJson(server.store(), `episodes/${id}/run.lock.json`, { pid, host: hostname(), startedAt: "t" });
 const DEAD_PID = 2 ** 22 + 12345;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+describe("game asset atlas downloads", () => {
+  beforeEach(() => resetStudio());
+  afterEach(async () => {
+    const repo = new ProjectRepo(server.store());
+    for (const project of await repo.list()) if (project.name === "Atlas downloads") await repo.delete(project.id);
+  });
+
+  it("streams only the saved work atlas files with safe response headers", async () => {
+    const repo = new ProjectRepo(server.store());
+    const project = await repo.create("Atlas downloads");
+    const work = await repo.createWork(project.id, "game-asset", {});
+    const manifestKey = `projects/${project.id}/works/${work.id}/atlas/test/manifest.json`;
+    const sheetKey = `projects/${project.id}/works/${work.id}/atlas/test/sheet.png`;
+    const previewKey = `projects/${project.id}/works/${work.id}/atlas/test/preview.png`;
+    work.input = { atlasId: "test", atlasManifestKey: manifestKey, atlasSheetKey: sheetKey, atlasPreviewKey: previewKey };
+    await repo.saveWork(work);
+    await server.store().put(manifestKey, new TextEncoder().encode("{}"), "application/json");
+    await server.store().put(sheetKey, new Uint8Array([1, 2, 3]), "image/png");
+    await server.store().put(previewKey, new Uint8Array([4, 5, 6]), "image/png");
+    const get = (file: string, workId = work.id, projectId = project.id) => atlasFiles.GET(new Request("http://localhost/api/atlas"), params({ id: projectId, workId, file }));
+    const manifest = await get("manifest");
+    expect(manifest.status).toBe(200);
+    expect(manifest.headers.get("content-type")).toBe("application/json");
+    expect(manifest.headers.get("content-disposition")).toContain("manifest.json");
+    expect(await manifest.text()).toBe("{}");
+    const sheet = await get("sheet");
+    expect(sheet.headers.get("content-disposition")).toContain("sheet.png");
+    expect(new Uint8Array(await sheet.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+    const preview = await get("preview");
+    expect(preview.headers.get("content-disposition")).toBe("inline");
+    expect((await get("unknown")).status).toBe(404);
+    expect((await get("sheet", "missing-work")).status).toBe(404);
+    expect((await get("sheet", work.id, "bad id")).status).toBe(404);
+    const wrongKind = await repo.createWork(project.id, "photo", {});
+    expect((await get("sheet", wrongKind.id)).status).toBe(404);
+    work.input = {};
+    await repo.saveWork(work);
+    expect((await get("sheet")).status).toBe(404);
+    work.input = { atlasId: "other", atlasSheetKey: sheetKey };
+    await repo.saveWork(work);
+    expect((await get("sheet")).status).toBe(404);
+    work.input = { atlasId: "test", atlasSheetKey: sheetKey };
+    await repo.saveWork(work);
+    await server.store().delete(sheetKey);
+    expect((await get("sheet")).status).toBe(404);
+    await addGalleryItem(server.store(), new Uint8Array([7]), { media: "atlas", mimeType: "image/png", source: { kind: "game-asset", projectId: project.id, workId: work.id, stage: "atlas" }, characterIds: [], tags: ["atlas:test", "atlas:sheet"] });
+    await addGalleryItem(server.store(), new Uint8Array([8]), { media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: project.id, workId: work.id, stage: "atlas" }, characterIds: [], tags: ["atlas:test", "atlas:preview"] });
+    await addGalleryItem(server.store(), new Uint8Array([9]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: work.id, stage: "generate" }, characterIds: [], tags: ["character:test"] });
+    const listed = await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}`))).json();
+    expect(listed.items).toHaveLength(3);
+    expect((await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}&kind=game-asset`))).json()).items).toHaveLength(2);
+    expect((await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}&kind=character`))).json()).items).toMatchObject([expect.objectContaining({ tags: expect.arrayContaining(["character:test"]) })]);
+    expect((await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}&kind=photo`))).json()).items).toEqual([]);
+    expect((await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}&kind=invalid`))).status).toBe(400);
+    const corrupted = await repo.createWork(project.id, "game-asset", {});
+    await server.store().put(`projects/${project.id}/works/${corrupted.id}/state.json`, new TextEncoder().encode("{"), "application/json");
+    expect((await get("manifest", corrupted.id)).status).toBe(500);
+  });
+});
 /** Stil aşaması süren (durum dosyasına göre "çalışıyor") bölüm; heartbeat verilen kadar önce. */
 const runningFor = (heartbeatAgoMs: number): Partial<EpisodeState> => ({
   stats: { style: { startedAt: ago(heartbeatAgoMs) } },

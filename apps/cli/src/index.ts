@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { extname } from "node:path";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { BudgetTier, Capability, CharacterWorkInput, GameAssetInput as GameAssetInputSchema, NewCharacter, parseGameAssetProductionInput, PhotoWorkInput, Quality, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
@@ -46,6 +46,7 @@ Komutlar:
   photo run <proje> <iş>              Stüdyo işi veya önceden oluşturulan fotoğraf işini sürdürür
   game-asset new <proje> --asset-name "iksir" --style "piksel sanat" --max-cost-usd 2 [--count 30] [--dry-run]
   game-asset run <proje> <iş> [--retry-item 0]  Oyun varlığı işini sürdürür; belirsiz öğeler yalnız açık seçilince denenir
+  game-asset export <proje> <iş> [--output-dir atlas-klasörü]  Onaylı atlas dosyalarını yerel diske indirir
   video  --image yol --prompt "..." [--last yol] [--duration 5]
   tts    --text "..." [--voice id] [--lang tr]
   sfx    --prompt "..." [--duration 3]
@@ -194,6 +195,10 @@ async function main(): Promise<void> {
       "batch-prompt": { type: "string", multiple: true },
       "asset-name": { type: "string", multiple: true },
       "asset-type": { type: "string" },
+      "atlas-size": { type: "string" },
+      padding: { type: "string" },
+      extrude: { type: "string" },
+      "output-dir": { type: "string" },
       "style-lock-id": { type: "string" },
       "background-color": { type: "string" },
       "max-cost-usd": { type: "string" },
@@ -487,10 +492,13 @@ async function main(): Promise<void> {
       negativePrompt: values.negative ?? "",
       size: values.size ? Number(values.size) : undefined,
       backgroundColor: values["background-color"] ?? "#ff00ff",
+      atlasSize: values["atlas-size"] ? Number(values["atlas-size"]) : undefined,
+      padding: values.padding ? Number(values.padding) : undefined,
+      extrude: values.extrude ? Number(values.extrude) : undefined,
       maxCostMicroUsd: usd(positive("--max-cost-usd", values["max-cost-usd"])),
     }));
     };
-    const run = async (projectId: string, workId?: string) => {
+    const run = async (projectId: string, workId?: string, only?: "atlas" | "export", quiet = false) => {
       const existing = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && (!existing || existing.kind !== "game-asset")) throw new Error(`Oyun varlığı işi bulunamadı: ${workId}`);
       const input = existing ? parseGameAssetProductionInput(existing.input) : makeInput(projectId);
@@ -507,12 +515,34 @@ async function main(): Promise<void> {
         if (parsed >= input.count) throw new LocalizedError(msg("err.gameAsset.retryItems"));
         return parsed;
       });
-      const completed = await runWork(store, state, GameAssetWorkModule({ store, gateway, retryItems }), { from: values.from });
-      console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, items: completed.items, paidImageCostMicroUsd: completed.paidImageCostMicroUsd }, null, 2));
+      const completed = await runWork(store, state, GameAssetWorkModule({ store, gateway, retryItems }), only ? { only } : { from: values.from });
+      if (!quiet) console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, items: completed.items, paidImageCostMicroUsd: completed.paidImageCostMicroUsd }, null, 2));
+      return completed;
     };
     if (positionals[1] === "new" && positionals[2]) await run(positionals[2]);
-    else if (positionals[1] === "run" && positionals[2] && positionals[3]) await run(positionals[2], positionals[3]);
-    else throw new Error("Kullanım: game-asset new <proje> --asset-name ... --style ... --max-cost-usd ... [--dry-run] | game-asset run <proje> <iş> [--retry-item n]");
+    else if ((positionals[1] === "run" || positionals[1] === "export") && positionals[2] && positionals[3]) {
+      const exporting = positionals[1] === "export";
+      const completed = (await run(positionals[2], positionals[3], exporting ? "atlas" : undefined, exporting))!;
+      switch (positionals[1]) {
+        case "export": {
+          if (!completed.done.atlas || typeof completed.input.atlasId !== "string") throw new LocalizedError(msg("err.gameAsset.atlasApproval"));
+          const exported = (await run(positionals[2], positionals[3], "export", true))!;
+          const directory = resolve(values["output-dir"] ?? `atlas-${exported.input.atlasId}`);
+          await mkdir(directory, { recursive: true });
+          const files = [["manifest.json", exported.input.atlasManifestKey], ["sheet.png", exported.input.atlasSheetKey], ["preview.png", exported.input.atlasPreviewKey]] as const;
+          for (const [name, key] of files) {
+            if (typeof key !== "string") throw new LocalizedError(msg("err.gameAsset.atlasMissing"));
+            const bytes = await store.get(key);
+            if (!bytes) throw new LocalizedError(msg("err.gameAsset.atlasMissing"));
+            await writeFile(join(directory, name), bytes);
+          }
+          console.log(JSON.stringify({ atlasId: exported.input.atlasId, downloads: files.map(([name]) => join(directory, name)) }, null, 2));
+          break;
+        }
+        case "run": break;
+      }
+    }
+    else throw new Error("Kullanım: game-asset new <proje> --asset-name ... --style ... --max-cost-usd ... [--dry-run] | game-asset run <proje> <iş> [--retry-item n] | game-asset export <proje> <iş> [--output-dir atlas-klasörü]");
     return;
   }
 
