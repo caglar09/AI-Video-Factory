@@ -30,7 +30,7 @@ What each kind asks for, the steps it goes through and what it delivers are unde
 
 You need **Node.js 24+**, **pnpm 11**, **FFmpeg**, and either a signed-in Claude Code installation or an `ANTHROPIC_API_KEY`. Add media-provider keys for the voice, image and video services you want to use. Docker is optional.
 
-For subscription-based Codex CLI image generation, install and sign in to Codex CLI, then set `YS_IMAGE_CLI=codex`. This enables the unverified `cli-image:codex` text-to-image adapter; it uses subscription quota rather than an API key or per-image API charge. `pnpm ys doctor` checks the local `codex --version` command without contacting a provider. Claude continues to write and review prompts; it does not generate raster images.
+For subscription-based Codex CLI image generation, install and sign in to Codex CLI, then set `YS_IMAGE_CLI=codex`. This enables the unverified `cli-image:codex` text-to-image and multi-reference image-to-image adapter (up to four PNG or JPEG references); it uses subscription quota rather than an API key or per-image API charge. `pnpm ys doctor` checks the local `codex --version` command without contacting a provider. Claude continues to write and review prompts; it does not generate raster images.
 
 Codex runs with a restricted environment, but its read-only sandbox can still read accessible files and does not block network access. Generated images remain in `$CODEX_HOME/generated_images` after being copied to the asset store.
 
