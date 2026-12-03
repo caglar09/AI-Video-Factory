@@ -32,6 +32,8 @@ Her türün ne istediği, hangi adımlardan geçtiği ve ne verdiği [Bölüm t�
 
 Abonelik kotasıyla Codex CLI üzerinden görsel üretmek için Codex CLI'ı kurup oturum açın ve `YS_IMAGE_CLI=codex` ayarlayın. Bu, henüz doğrulanmamış `cli-image:codex` metinden görsele sağlayıcısını açar; API anahtarı ya da görsel başı API ücreti kullanmaz. `pnpm ys doctor`, sağlayıcıya bağlanmadan yerel `codex --version` komutunu denetler. Claude istemi yazıp kalite kapısında inceler; raster görsel üretmez.
 
+Codex sınırlı ortam değişkenleriyle çalışır; ancak salt okunur sandbox erişilebilir dosyaları okuyabilir ve ağ erişimini engellemez. Üretilen görseller varlık deposuna kopyalandıktan sonra `$CODEX_HOME/generated_images` içinde kalır.
+
 ```sh
 git clone https://github.com/ersinkoc/AI-Video-Factory.git
 cd AI-Video-Factory

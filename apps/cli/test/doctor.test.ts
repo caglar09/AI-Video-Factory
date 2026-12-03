@@ -30,6 +30,15 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe("doctor environment report", () => {
+  it("checks Codex only when explicitly enabled", async () => {
+    expect((await check("codex", {}, {})).status).toBe("skipped");
+    expect(f.run.mock.calls.some(([command]) => command === "codex")).toBe(false);
+    expect((await check("codex", {}, { YS_IMAGE_CLI: "codex" })).status).toBe("ok");
+    f.run.mockReturnValue({ stdout: "unknown", stderr: "" });
+    expect((await check("codex", {}, { YS_IMAGE_CLI: "codex" })).detail.params?.version).toBe("?");
+    f.run.mockImplementation((command, args) => { if (command === "codex") throw new Error("missing"); return { stdout: args.includes("-filters") ? filters : "version 1.2.3", stderr: "" }; });
+    expect((await check("codex", {}, { YS_IMAGE_CLI: "codex" })).status).toBe("warn");
+  });
   it("accepts FFmpeg 9's two-column flags as well as the three-column format", async () => {
     f.run.mockImplementation((_command, args) => ({ stdout: args.includes("-filters") ? filters.replaceAll(" ... ", " .. ") : "version 9.0.2", stderr: "" }));
     expect((await check("ffmpeg.filters")).status).toBe("ok");

@@ -1,15 +1,19 @@
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const mocked = vi.hoisted(() => ({ spawn: vi.fn(), failTemp: false, home: "" }));
-vi.mock("node:child_process", () => ({ spawn: mocked.spawn }));
+const mocked = vi.hoisted(() => ({ spawn: vi.fn(), execFile: vi.fn(), failTemp: false, shortRead: false, home: "" }));
+vi.mock("node:child_process", () => ({ spawn: mocked.spawn, execFile: mocked.execFile }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
-  return { ...actual, mkdtemp: (...args: Parameters<typeof actual.mkdtemp>) => mocked.failTemp ? Promise.reject(new Error("temp failed")) : actual.mkdtemp(...args) };
+  return { ...actual, mkdtemp: (...args: Parameters<typeof actual.mkdtemp>) => mocked.failTemp ? Promise.reject(new Error("temp failed")) : actual.mkdtemp(...args), open: async (...args: Parameters<typeof actual.open>) => {
+    const file = await actual.open(...args);
+    if (mocked.shortRead) file.read = (async () => ({ bytesRead: 0, buffer: Buffer.alloc(0) })) as typeof file.read;
+    return file;
+  } };
 });
 vi.mock("node:os", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:os")>();
@@ -42,10 +46,11 @@ function completes(line: string) {
   });
 }
 
-afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); if (home) rmSync(home, { recursive: true, force: true }); home = ""; mocked.home = ""; mocked.failTemp = false; vi.clearAllMocks(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); if (home) rmSync(home, { recursive: true, force: true }); home = ""; mocked.home = ""; mocked.failTemp = false; mocked.shortRead = false; vi.clearAllMocks(); });
 
 describe("Codex CLI image adapter", () => {
   it("spawns one read-only ephemeral request and returns a validated PNG", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "secret");
     const savedPath = await setupImage();
     completes(JSON.stringify({ type: "item.completed", item: { type: "imageGeneration", savedPath } }));
     const result = await new CodexCliImageAdapter().generate(req, ctx);
@@ -55,12 +60,37 @@ describe("Codex CLI image adapter", () => {
     expect(command).toBe("codex");
     expect(args).toContain("read-only"); expect(args).toContain("--ephemeral"); expect(args).toContain("--skip-git-repo-check"); expect(args).toContain("--ignore-user-config");
     expect(options).toMatchObject({ shell: false, cwd: args[args.indexOf("-C") + 1] });
+    expect(options.detached).toBe(true);
+    expect(options.env.CODEX_HOME).toBe(home);
+    expect(options.env.OPENAI_API_KEY).toBeUndefined();
     expect(args.at(-1)).toContain(JSON.stringify("simple apple"));
   });
 
   it("maps subscription quota JSONL errors to provider failures", async () => {
     completes(JSON.stringify({ type: "item.completed", item: { type: "error", error: { type: "usageLimitExceeded", limitId: "daily", resetsAt: "2030-01-01" } } }));
     await expect(new CodexCliImageAdapter().generate(req, ctx)).rejects.toThrow(/subscription quota exceeded.*daily/);
+  });
+
+  it("ignores malformed JSON and uses the last image event, even with a flag-like prompt", async () => {
+    const path = await setupImage();
+    completes(["not json", "null", "0", JSON.stringify({ type: "item.completed", item: { type: "imageGeneration", savedPath: "missing" } }), JSON.stringify({ type: "item.completed", item: { type: "imageGeneration", savedPath: path } })].join("\n"));
+    await expect(new CodexCliImageAdapter().generate({ ...req, prompt: "--hello" }, ctx)).resolves.toMatchObject({ files: [{ mimeType: "image/png" }] });
+    expect(mocked.spawn.mock.calls[0]![1].at(-1)).toContain('"--hello"');
+  });
+
+  it("rejects a symlink image", async () => {
+    const path = await setupImage();
+    const link = join(home, "generated_images", "session", "link.png");
+    symlinkSync(path, link);
+    completes(JSON.stringify({ type: "item.completed", item: { type: "imageGeneration", savedPath: link } }));
+    await expect(new CodexCliImageAdapter().generate(req, ctx)).rejects.toThrow(/symlink/);
+  });
+
+  it("rejects a file that shrinks while reading", async () => {
+    const path = await setupImage();
+    mocked.shortRead = true;
+    completes(JSON.stringify({ type: "item.completed", item: { type: "imageGeneration", savedPath: path } }));
+    await expect(new CodexCliImageAdapter().generate(req, ctx)).rejects.toThrow(/size/);
   });
 
   it("fills in missing quota metadata without leaking details", async () => {
@@ -178,25 +208,105 @@ describe("Codex CLI image adapter", () => {
     await expect(new CodexCliImageAdapter().generate(req, ctx)).rejects.toThrow("Codex exited with status 3");
   });
 
-  it("rejects a second concurrent request on the same adapter instance", async () => {
+  it("queues a second concurrent request on the same adapter instance", async () => {
     const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; stderr: PassThrough; kill: ReturnType<typeof vi.fn> };
     child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = vi.fn();
     mocked.spawn.mockReturnValue(child);
     const adapter = new CodexCliImageAdapter();
     const first = adapter.generate(req, ctx);
     await vi.waitFor(() => expect(mocked.spawn).toHaveBeenCalledOnce());
-    await expect(adapter.generate(req, ctx)).rejects.toThrow(/one concurrent request/);
+    const second = adapter.generate(req, ctx);
+    expect(mocked.spawn).toHaveBeenCalledOnce();
     child.emit("close", 0);
     await expect(first).rejects.toThrow(/savedPath/);
+    await vi.waitFor(() => expect(mocked.spawn).toHaveBeenCalledTimes(2));
+    child.emit("close", 0);
+    await expect(second).rejects.toThrow(/savedPath/);
   });
 
   it("kills the child at the timeout", async () => {
     const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; stderr: PassThrough; kill: ReturnType<typeof vi.fn> };
-    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = vi.fn();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = vi.fn(); Object.assign(child, { pid: 99999999 });
     mocked.spawn.mockReturnValue(child);
     vi.spyOn(globalThis, "setTimeout").mockImplementation(((callback: () => void) => { queueMicrotask(callback); return 1; }) as typeof setTimeout);
     const pending = new CodexCliImageAdapter().generate(req, ctx);
     await expect(pending).rejects.toThrow(/timed out/);
     expect(child.kill).toHaveBeenCalledWith("SIGKILL");
+  });
+
+  it("cancels running and queued work without launching the queued job", async () => {
+    const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; stderr: PassThrough; kill: ReturnType<typeof vi.fn>; pid: number };
+    Object.assign(child, { stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(), pid: 12345 });
+    mocked.spawn.mockReturnValue(child);
+    const kill = vi.spyOn(process, "kill").mockImplementation(() => true);
+    const adapter = new CodexCliImageAdapter();
+    const active = new AbortController();
+    const queued = new AbortController();
+    const first = adapter.generate(req, { ...ctx, signal: active.signal });
+    await vi.waitFor(() => expect(mocked.spawn).toHaveBeenCalledOnce());
+    const second = adapter.generate(req, { ...ctx, signal: queued.signal });
+    queued.abort();
+    await expect(second).rejects.toThrow(/aborted/);
+    active.abort();
+    await expect(first).rejects.toThrow(/aborted/);
+    await vi.waitFor(() => expect(kill).toHaveBeenCalledWith(-12345, "SIGKILL"));
+    child.stdout.write("late"); child.stderr.write("late"); child.emit("close", 1); child.emit("error", new Error("late"));
+    await expect(adapter.generate(req, { ...ctx, signal: queued.signal })).rejects.toThrow(/aborted/);
+    expect(mocked.spawn).toHaveBeenCalledOnce();
+    kill.mockRestore();
+  });
+
+  it.each([2, 4, 5])("handles cancellation at setup check %i", async (at) => {
+    const signal = new AbortController().signal;
+    let reads = 0;
+    Object.defineProperty(signal, "aborted", { get: () => ++reads >= at });
+    mocked.spawn.mockImplementation(() => {
+      const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; stderr: PassThrough; kill: ReturnType<typeof vi.fn> };
+      Object.assign(child, { stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
+      return child;
+    });
+    await expect(new CodexCliImageAdapter().generate(req, { ...ctx, signal })).rejects.toThrow(/aborted/);
+  });
+
+  it("uses taskkill for the Windows process tree", async () => {
+    const actualProcess = process;
+    vi.stubGlobal("process", new Proxy(actualProcess, { get: (target, key) => key === "platform" ? "win32" : Reflect.get(target, key) }));
+    mocked.execFile.mockImplementation((_command, _args, _opts, callback) => callback(null));
+    const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; stderr: PassThrough; kill: ReturnType<typeof vi.fn>; pid: number };
+    Object.assign(child, { stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn(), pid: 12345 });
+    mocked.spawn.mockReturnValue(child);
+    const controller = new AbortController();
+    const pending = new CodexCliImageAdapter().generate(req, { ...ctx, signal: controller.signal });
+    await vi.waitFor(() => expect(mocked.spawn).toHaveBeenCalledOnce());
+    controller.abort();
+    await expect(pending).rejects.toThrow(/aborted/);
+    expect(mocked.execFile).toHaveBeenCalledWith("taskkill", ["/pid", "12345", "/T", "/F"], { windowsHide: true }, expect.any(Function));
+  });
+
+  it.each(["stdout", "stderr"] as const)("limits %s from the child", async (stream) => {
+    mocked.spawn.mockImplementation(() => {
+      const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; stderr: PassThrough; kill: ReturnType<typeof vi.fn> };
+      Object.assign(child, { stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
+      queueMicrotask(() => child[stream].write("x".repeat(8 * 1024 * 1024 + 1)));
+      return child;
+    });
+    await expect(new CodexCliImageAdapter().generate(req, ctx)).rejects.toThrow(/exceeded limit/);
+  });
+
+  it("parses quota errors on non-zero exit and truncates stderr", async () => {
+    mocked.spawn.mockImplementationOnce(() => {
+      const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; stderr: PassThrough; kill: ReturnType<typeof vi.fn> };
+      Object.assign(child, { stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
+      queueMicrotask(() => { child.stdout.write(JSON.stringify({ type: "error", error: { type: "usageLimitExceeded" } })); child.emit("close", 1); });
+      return child;
+    });
+    await expect(new CodexCliImageAdapter().generate(req, ctx)).rejects.toThrow(/subscription quota/);
+    mocked.spawn.mockImplementationOnce(() => {
+      const child = new EventEmitter() as EventEmitter & { stdout: PassThrough; stderr: PassThrough; kill: ReturnType<typeof vi.fn> };
+      Object.assign(child, { stdout: new PassThrough(), stderr: new PassThrough(), kill: vi.fn() });
+      queueMicrotask(() => { child.stderr.write("a".repeat(600)); child.emit("close", 1); });
+      return child;
+    });
+    await expect(new CodexCliImageAdapter().generate(req, ctx)).rejects.toThrow(/^a{500}$/);
   });
 });

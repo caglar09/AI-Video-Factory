@@ -32,6 +32,8 @@ You need **Node.js 24+**, **pnpm 11**, **FFmpeg**, and either a signed-in Claude
 
 For subscription-based Codex CLI image generation, install and sign in to Codex CLI, then set `YS_IMAGE_CLI=codex`. This enables the unverified `cli-image:codex` text-to-image adapter; it uses subscription quota rather than an API key or per-image API charge. `pnpm ys doctor` checks the local `codex --version` command without contacting a provider. Claude continues to write and review prompts; it does not generate raster images.
 
+Codex runs with a restricted environment, but its read-only sandbox can still read accessible files and does not block network access. Generated images remain in `$CODEX_HOME/generated_images` after being copied to the asset store.
+
 ```sh
 git clone https://github.com/ersinkoc/AI-Video-Factory.git
 cd AI-Video-Factory
