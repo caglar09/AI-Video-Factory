@@ -310,6 +310,13 @@ describe("FAL_MODELS girdileri", () => {
     expect(m.outputUrls({})).toEqual([]);
   });
 
+  it("FAL görsel boyutları doğrulanmış orta ön ayarda kalır", () => {
+    const flux = model("fal:flux-dev");
+    expect(flux.buildInput({ capability: "t2i", quality: "draft" }).image_size).toEqual({ width: 1344, height: 768 });
+    const seedream = model("fal:seedream-4.5");
+    expect(seedream.buildInput({ capability: "t2i", quality: "draft" }).image_size).toEqual({ width: 2560, height: 1440 });
+  });
+
   it("flux-dev: olumsuz prompt alanı yok; 'Avoid:' olarak prompt'a eklenir", () => {
     const m = model("fal:flux-dev");
     expect(m.buildInput({ capability: "t2i", quality: "draft", prompt: "kedi", negativePrompt: " yazı " }).prompt).toBe("kedi\n\nAvoid: yazı");

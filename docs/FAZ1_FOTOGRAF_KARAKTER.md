@@ -222,7 +222,7 @@ Her PR'de repo kuralı gereği `pnpm typecheck && pnpm test` çalıştırılmal�
 
 1a'da CLI komutu eklemek gerekli değil: `CharacterRepository` CRUD API'si pipeline/light package exports üzerinden Studio/API tüketicilerine açılır; CLI, 1b Studio iş akışı netleşince gerekirse eklenir. GC yalnız tasarımda kalır; blob silme kodu eklenmez.
 
-1b açık işi: `runWork` kilidi aldıktan sonra `WorkState`'i diskten yeniden okumaz; kilit öncesi belleğe yüklenmiş eski durum, başka süreçteki güncel state'i ezebilir. State'i lock sonrasında yeniden yükleme ve stage/resume testlerini ekleme 1b'de değerlendirilecek.
+1b tamamlandı: `runWork` kilidi aldıktan sonra kayıtlı `WorkState`'i diskten yeniden yükler, eski anahtarları temizler, kimlik eşleşmezse fail-closed davranır ve tamamlanmış aşamaları atlar. Her başarılı fotoğraf çıktısı aynı iş kaydında galeriye hemen bağlanır; `photo-index:N` yinelenen öğeyi önler. `gallery/items/` metaverisi de Stüdyo varlık uç noktasından sunulur.
 
 Banka gölge kaydı kararı: bankadaki karakterin Studio'da düzenlenmiş kopyası `library/characters/<id>/character.json` altında tutulur. Silme varsa yalnız bu gölge kayıt kaldırılır; legacy banka SVG/meta dosyaları değişmez ve karakter listede banka kaydının salt okunur görünümüyle kalır. Henüz gölge kaydı olmayan banka karakterini silmek reddedilir.
 

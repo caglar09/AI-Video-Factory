@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { STYLE_CUSTOM, STYLE_PACK_IDS, Timeline } from "@ys/core";
 import { LocalizedError, msg } from "@ys/core/messages";
 import { JsonlLedger } from "@ys/media-gateway";
-import type { EpisodeInput, EpisodeState } from "@ys/pipeline/light";
+import { ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { getJson, putJson } from "@ys/storage";
 import { fakeProvider, lastChild, registry, resetStudio, spawn } from "./fakes.ts";
 
@@ -42,6 +42,10 @@ const models = await import("../../src/app/api/settings/models/route.ts");
 const characters = await import("../../src/app/api/characters/route.ts");
 const mascot = await import("../../src/app/api/characters/mascot/route.ts");
 const styleSample = await import("../../src/app/api/styles/[pack]/sample/route.ts");
+const projects = await import("../../src/app/api/projects/route.ts");
+const works = await import("../../src/app/api/projects/[id]/works/route.ts");
+const work = await import("../../src/app/api/projects/[id]/works/[workId]/route.ts");
+const gallery = await import("../../src/app/api/gallery/route.ts");
 
 /** Karakter bankasına onaylı karakter koyar (kütüphane kimliği = anahtarın hash'i). */
 async function bankCharacter(id: string, name: string, identity: object = {}) {
@@ -74,6 +78,83 @@ const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const runningFor = (heartbeatAgoMs: number): Partial<EpisodeState> => ({
   stats: { style: { startedAt: ago(heartbeatAgoMs) } },
   heartbeatAt: ago(heartbeatAgoMs),
+});
+
+describe("photo work API", () => {
+  it("creates projects, validates and starts photo work, returns status and shared gallery", async () => {
+    expect((await projects.GET(new Request("http://localhost"))).status).toBe(200);
+    expect((await projects.POST(post({ name: "  " }))).status).toBe(400);
+    expect((await projects.POST(post({ name: 4 }))).status).toBe(400);
+    expect((await projects.POST(post(null))).status).toBe(400);
+    const created = await projects.POST(post({ name: "  Product photos  " }));
+    expect(created.status).toBe(201);
+    const project = (await created.json()).project as { id: string; name: string };
+    expect(project.name).toBe("Product photos");
+    expect(await (await projects.GET(new Request("http://localhost"))).json()).toMatchObject({ projects: [expect.objectContaining({ id: project.id })] });
+
+    expect((await works.POST(post({ input: { prompt: "" } }), params({ id: project.id }))).status).toBe(400);
+    expect((await works.POST(post(null), params({ id: project.id }))).status).toBe(400);
+    const started = await works.POST(post({ input: { mode: "single", prompt: "A chair", aspectRatio: "1:1" } }), params({ id: project.id }));
+    expect(started.status).toBe(201);
+    const { work: photoWork, job } = await started.json();
+    expect(photoWork).toMatchObject({ projectId: project.id, kind: "photo", input: { prompt: "A chair", mode: "single" } });
+    expect(job.status).toBe("running");
+    expect(spawn).toHaveBeenCalledWith(expect.any(String), expect.arrayContaining(["photo", "run", project.id, photoWork.id]), expect.objectContaining({ cwd: root }));
+    expect(await (await works.GET(new Request("http://localhost"), params({ id: project.id }))).json()).toMatchObject({ works: [expect.objectContaining({ id: photoWork.id })] });
+    expect((await works.GET(new Request("http://localhost"), params({ id: "invalid/id" }))).status).toBe(404);
+    expect(await (await work.GET(new Request("http://localhost"), params({ id: project.id, workId: photoWork.id }))).json()).toMatchObject({ work: { id: photoWork.id }, job: { status: "running" } });
+    const idle = await new ProjectRepo(server.store()).createWork(project.id, "photo", { prompt: "idle" });
+    expect(await (await work.GET(new Request("http://localhost"), params({ id: project.id, workId: idle.id }))).json()).toMatchObject({ work: { id: idle.id }, job: null });
+    expect((await work.GET(new Request("http://localhost"), params({ id: project.id, workId: "missing" }))).status).toBe(404);
+    expect((await work.GET(new Request("http://localhost"), params({ id: "invalid/id", workId: "x" }))).status).toBe(404);
+    expect((await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}`))).status).toBe(200);
+    expect((await gallery.GET(new Request("http://localhost/api/gallery"))).status).toBe(200);
+    expect((await gallery.GET(new Request("http://localhost/api/gallery?projectId=not-found"))).status).toBe(404);
+    expect((await gallery.GET(new Request("http://localhost/api/gallery?projectId=invalid%2Fid"))).status).toBe(404);
+
+    expect((await works.POST(post({ workId: photoWork.id }), params({ id: project.id }))).status).toBe(409);
+    lastChild().emit("exit", 0);
+    const resumed = await works.POST(post({ workId: photoWork.id }), params({ id: project.id }));
+    expect(resumed.status).toBe(200);
+    expect((await resumed.json()).work.id).toBe(photoWork.id);
+
+    const character = await new ProjectRepo(server.store()).createWork(project.id, "character", { prompt: "x" });
+    expect((await works.POST(post({ workId: character.id }), params({ id: project.id }))).status).toBe(404);
+  });
+
+  it("cleans up a new work if its CLI process cannot start and maps missing project IDs to 404", async () => {
+    const project = await new ProjectRepo(server.store()).create("Start failure");
+    const repo = new ProjectRepo(server.store());
+    const create = vi.spyOn(ProjectRepo.prototype, "createWork");
+    spawn.mockImplementationOnce(() => { throw new Error("spawn failed"); });
+    const failed = await works.POST(post({ input: { mode: "single", prompt: "A chair" } }), params({ id: project.id }));
+    expect(failed.status).toBe(409);
+    const created = await create.mock.results[0]!.value;
+    expect(await repo.getWork(project.id, created.id)).toBeNull();
+    expect((await works.GET(new Request("http://localhost"), params({ id: "missing" }))).status).toBe(404);
+  });
+
+  it("wraps project listing failures in an API response", async () => {
+    const list = vi.spyOn(ProjectRepo.prototype, "list").mockRejectedValueOnce(new Error("store failed"));
+    expect((await projects.GET(new Request("http://localhost"))).status).toBe(500);
+    list.mockRestore();
+  });
+
+  it("maps work and gallery store failures to server errors", async () => {
+    const project = await new ProjectRepo(server.store()).create("Store errors");
+    const listWorks = vi.spyOn(ProjectRepo.prototype, "listWorks").mockRejectedValueOnce(new Error("work store failed"));
+    expect((await works.GET(new Request("http://localhost"), params({ id: project.id }))).status).toBe(500);
+    listWorks.mockRestore();
+    const getWork = vi.spyOn(ProjectRepo.prototype, "getWork").mockRejectedValueOnce(new Error("work store failed"));
+    expect((await work.GET(new Request("http://localhost"), params({ id: project.id, workId: "some-work" }))).status).toBe(500);
+    getWork.mockRestore();
+    vi.spyOn(server.store(), "list").mockRejectedValueOnce(new Error("gallery store failed"));
+    expect((await gallery.GET(new Request("http://localhost/api/gallery"))).status).toBe(500);
+  });
+
+  it("reports missing projects when creating photo work", async () => {
+    expect((await works.POST(post({ input: { mode: "single", prompt: "A chair" } }), params({ id: "not-found" }))).status).toBe(404);
+  });
 });
 
 beforeEach(() => {
@@ -348,7 +429,7 @@ describe("GET /api/styles/[pack]/sample", () => {
 });
 
 describe("GET /api/assets/[...key]", () => {
-  it("yalnız assets/ ve library/ köklerinden; ayraç, nokta ile başlama ve boş parça yasak", async () => {
+  it("yalnız assets/, library/ ve gallery/ köklerinden; ayraç, nokta ile başlama ve boş parça yasak", async () => {
     for (const key of [["episodes", "e1", "state.json"], [], ["assets", "..", "x.png"], ["assets", ".gizli"], ["assets", ""], ["assets", "a/b.png"], ["assets", "a\\b.png"], ["library", "a\0b"]]) {
       const res = await assets.GET(new Request("http://x"), params({ key }));
       expect(res.status, key.join("/")).toBe(403);
@@ -358,6 +439,8 @@ describe("GET /api/assets/[...key]", () => {
   it("depodaki varlığı türü ve kalıcı önbellek başlıklarıyla sunar; olmayan 404", async () => {
     await server.store().put("assets/ab/c.PNG", new Uint8Array([1, 2, 3]), "image/png");
     await server.store().put("library/vector/x.svg", new TextEncoder().encode("<svg/>"), "image/svg+xml");
+    await server.store().put(`gallery/blobs/${"a".repeat(64)}.svg`, new TextEncoder().encode("<svg/>"), "image/svg+xml");
+    await server.store().put("gallery/items/photo-item.json", new TextEncoder().encode("{\"id\":\"photo-item\"}"), "application/json");
     await server.store().put("assets/ab/bilinmez.xyz", new Uint8Array([9]), "application/octet-stream");
 
     const png = await assets.GET(new Request("http://x"), params({ key: ["assets", "ab", "c.PNG"] }));
@@ -371,6 +454,13 @@ describe("GET /api/assets/[...key]", () => {
     // Model SVG'si doğrudan açılsa bile betik çalışmaz.
     expect(svg.headers.get("content-security-policy")).toContain("sandbox");
     expect(svg.headers.get("x-content-type-options")).toBe("nosniff");
+
+    const galleryImage = await assets.GET(new Request("http://x"), params({ key: ["gallery", "blobs", `${"a".repeat(64)}.svg`] }));
+    expect(galleryImage.status).toBe(200);
+    expect(galleryImage.headers.get("content-type")).toBe("image/svg+xml");
+    const galleryItem = await assets.GET(new Request("http://x"), params({ key: ["gallery", "items", "photo-item.json"] }));
+    expect(galleryItem.status).toBe(200);
+    expect(galleryItem.headers.get("content-type")).toBe("application/json");
 
     const other = await assets.GET(new Request("http://x"), params({ key: ["assets", "ab", "bilinmez.xyz"] }));
     expect(other.headers.get("content-type")).toBe("application/octet-stream");

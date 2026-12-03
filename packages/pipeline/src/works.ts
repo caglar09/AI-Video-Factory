@@ -75,6 +75,12 @@ export class ProjectRepo {
     return getJson<WorkState>(this.store, workKey(projectId, workId));
   }
 
+  async deleteWork(projectId: string, workId: string): Promise<void> {
+    validateId(projectId);
+    validateId(workId);
+    await this.store.delete(workKey(projectId, workId));
+  }
+
   async saveWork(state: WorkState): Promise<void> {
     validateId(state.projectId);
     validateId(state.id);
@@ -160,9 +166,22 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
   for (const stage of [opts.until, opts.only, opts.from]) if (stage && !stages.includes(stage)) throw new LocalizedError(msg("err.work.unknownStage", { stage }));
   const release = await acquireLockForKey(store, `${state.projectId}/${state.id}`, `projects/${state.projectId}/works/${state.id}/lock`);
   try {
+    const latest = await getJson<WorkState>(store, workKey(state.projectId, state.id));
+    if (latest) {
+      if (latest.projectId !== state.projectId || latest.id !== state.id || latest.kind !== state.kind) {
+        throw new LocalizedError(msg("err.work.stateMismatch"));
+      }
+      const current = state as unknown as Record<string, unknown>;
+      for (const key of Object.keys(current)) delete current[key];
+      Object.assign(state, latest);
+    }
     if (opts.from) for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
     const selected = opts.only ? [opts.only] : opts.from ? stages.slice(stages.indexOf(opts.from)) : stages;
     for (const stage of selected) {
+      if (state.done[stage]) {
+        if (opts.until === stage) break;
+        continue;
+      }
       if (opts.signal?.aborted) throw opts.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
       const gate = Object.entries(kind.gates).find(([, target]) => target === stage)?.[0];
       if (gate && !state.approved[gate]) {

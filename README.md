@@ -56,6 +56,10 @@ The demo pauses for preview approval; follow the [demo steps](docs/CLI.md#local-
 
 Assets, the cost ledger and episodes are stored under `.data` by default. The Studio has no login and binds to `127.0.0.1`; keep network access limited to people you trust. See [Getting started](docs/GETTING_STARTED.md) for configuration and [Studio access](docs/STUDIO.md#start-and-access) for network setup.
 
+## Photo tool
+
+The **Tools → Photo** screen creates one image, seeded variations, or a batch of prompts. Choose an aspect ratio and optional style lock; prompt improvement uses the existing art-director agent. Provider size mappings are unverified, so output currently uses the medium preset. Generated images are saved to the shared gallery and can be reopened by project. The CLI supports `pnpm ys photo new <project-id> --prompt "..."` and `pnpm ys photo run <project-id> <work-id>`.
+
 ## Episode types
 
 In the Studio, **New episode** has four tabs: **Episode from a topic**, **Short from your footage**, **From YouTube** and **Motion-graphics film**. Each one takes different input and produces something different. The CLI equivalent of each tab follows its description. After `episode new` prints the episode ID, run it with `pnpm ys episode run <id>` and check it with `pnpm ys episode show <id>`.

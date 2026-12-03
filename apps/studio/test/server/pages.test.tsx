@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { msg, type Text } from "@ys/core/messages";
 import { QUALITY_GATE } from "@ys/core/rules";
 import type { CostEntry, ProviderAdapter, Quota } from "@ys/media-gateway";
-import { saveLessons, saveModelSettings, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { addGalleryItem, saveLessons, saveModelSettings, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 import { translator } from "../../src/lib/i18n.ts";
 import { fakeProvider } from "./fakes.ts";
@@ -69,6 +69,7 @@ vi.mock("../../src/lib/server", () => ({
 }));
 vi.mock("../../src/lib/update", () => ({ updateInfo: async () => fake.update }));
 vi.mock("../../src/app/footage-form", () => ({ FootageForm: () => <div data-footage-form="" /> }));
+vi.mock("../../src/app/photo-form", () => ({ PhotoForm: () => <div data-photo-form="" /> }));
 vi.mock("../../src/app/youtube-form", () => ({ YoutubeForm: () => <div data-youtube-form="" /> }));
 vi.mock("../../src/app/motion-form", () => ({ MotionForm: () => <div data-motion-form="" /> }));
 vi.mock("../../src/app/new-episode-form", () => ({
@@ -123,6 +124,8 @@ const CharactersPage = (await import("../../src/app/characters/page.tsx")).defau
 const DevToolsPage = (await import("../../src/app/dev-tools/page.tsx")).default;
 const ToolsPage = (await import("../../src/app/tools/page.tsx")).default;
 const WorkKindPage = (await import("../../src/app/tools/[kind]/page.tsx")).default;
+const PhotoToolPage = (await import("../../src/app/tools/photo/page.tsx")).default;
+const GalleryPage = (await import("../../src/app/gallery/page.tsx")).default;
 const EpisodePage = (await import("../../src/app/episodes/[id]/page.tsx")).default;
 const NewEpisodePage = (await import("../../src/app/episodes/new/page.tsx")).default;
 const layout = await import("../../src/app/layout.tsx");
@@ -571,12 +574,12 @@ describe("Araçlar", () => {
     expect(h).toContain('href="/tools/model3d"');
   });
 
-  it("shows an empty planned kind page in English and existing video link in Turkish", async () => {
+  it("shows a planned kind page in English and existing video link in Turkish", async () => {
     fake.cookie = "en";
-    const photo = await html(WorkKindPage({ params: Promise.resolve({ kind: "photo" }) }));
-    expect(text(photo)).toContain("Photo tool");
-    expect(text(photo)).toContain("This tool does not produce anything yet.");
-    expect(text(photo)).toContain("Generate");
+    const character = await html(WorkKindPage({ params: Promise.resolve({ kind: "character" }) }));
+    expect(text(character)).toContain("Character tool");
+    expect(text(character)).toContain("This tool does not produce anything yet.");
+    expect(text(character)).toContain("Generate");
     fake.cookie = "tr";
     const video = await html(WorkKindPage({ params: Promise.resolve({ kind: "video" }) }));
     expect(video).toContain('href="/episodes/new"');
@@ -584,6 +587,31 @@ describe("Araçlar", () => {
     await expect(WorkKindPage({ params: Promise.resolve({ kind: "unknown" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(WorkKindPage({ params: Promise.resolve({ kind: "constructor" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(WorkKindPage({ params: Promise.resolve({ kind: "toString" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+});
+
+describe("Fotoğraf galerisi", () => {
+  it("shows an empty state and saved images in Turkish and English", async () => {
+    expect(await html(PhotoToolPage())).toContain("data-photo-form");
+    const empty = await html(GalleryPage({ searchParams: Promise.resolve({}) }));
+    expect(text(empty)).toContain("Henüz fotoğraf yok");
+    const invalidProject = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "bad/id" }) }));
+    expect(text(invalidProject)).toContain("Henüz fotoğraf yok");
+    await addGalleryItem(fake.store, new Uint8Array([1, 2]), {
+      media: "image", mimeType: "image/png", source: { kind: "photo", projectId: "p1", workId: "w1", stage: "generate" },
+      title: "Kırmızı bisiklet", prompt: "Kırmızı bir bisiklet", characterIds: [], tags: ["photo", "size:medium"], providerId: "fake:image", costMicros: 10,
+    });
+    const populated = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "p1" }) }));
+    expect(text(populated)).toContain("Kırmızı bisiklet");
+    expect(populated).toContain("/api/assets/gallery/blobs/");
+    await addGalleryItem(fake.store, new Uint8Array([3]), {
+      media: "image", mimeType: "image/png", source: { kind: "photo", projectId: "p1", workId: "w2", stage: "generate" },
+      characterIds: [], tags: [],
+    });
+    fake.cookie = "en";
+    const english = await html(GalleryPage({ searchParams: Promise.resolve({}) }));
+    expect(text(english)).toContain("2 images");
+    fake.cookie = "tr";
   });
 });
 

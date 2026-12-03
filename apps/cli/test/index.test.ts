@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { STYLE_PACKS } from "@ys/core";
 import type { CostEntry, GenerationRequest, ProviderAdapter, RunOptions } from "@ys/media-gateway";
-import { loadLessons, saveLessons } from "@ys/pipeline/light";
-import { FsAssetStore, putJson } from "@ys/storage";
+import { listGallery, loadLessons, ProjectRepo, saveLessons } from "@ys/pipeline/light";
+import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 
 /**
  * CLI giriş noktası: modül içe aktarılınca main() çalışır ve process.exit ile biter. Her test modülü yeniden yükler,
@@ -27,7 +27,7 @@ const fake = vi.hoisted(() => {
   class FakeGateway {
     readonly generated: [GenerationRequest, RunOptions][] = [];
     readonly planned: [GenerationRequest, unknown][] = [];
-    constructor(readonly opts: { log?: (m: string) => void }) {
+    constructor(readonly opts: { log?: (m: string) => void; store?: AssetStore }) {
       opts.log?.("ağ geçidi günlüğü");
       state.gateways.push(this as never);
     }
@@ -37,7 +37,8 @@ const fake = vi.hoisted(() => {
     }
     async generate(req: GenerationRequest, run: RunOptions) {
       this.generated.push([req, run]);
-      return { providerId: "fake:p", costMicros: 1_250_000, cacheHit: false, files: [{ uri: "assets/x.png" }], words: req.capability === "tts" ? [{}, {}] : undefined };
+      await this.opts.store?.put("assets/x.png", new Uint8Array([1, 2, 3]), "image/png");
+      return { providerId: "fake:p", costMicros: 1_250_000, cacheHit: false, files: [{ key: "assets/x.png", uri: "assets/x.png", mimeType: "image/png" }], words: req.capability === "tts" ? [{}, {}] : undefined };
     }
   }
   class FakePipeline {
@@ -322,6 +323,60 @@ describe("episode ve render-demo", () => {
 });
 
 describe("üretim komutları", () => {
+  it("photo new project creates a gallery image through the shared gateway; photo run resumes a stored work", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Kampanya");
+    const created = await cli("photo", "new", project.id, "--prompt", "Kırmızı bisiklet", "--aspect", "9:16", "--size", "large");
+    expect(created.code).toBe(0);
+    expect(JSON.parse(created.out)).toMatchObject({ projectId: project.id, done: { brief: expect.any(String), prompt: expect.any(String), generate: expect.any(String), review: expect.any(String) } });
+    expect(lastGateway().generated[0]![0]).toMatchObject({ capability: "t2i", prompt: "Kırmızı bisiklet", aspectRatio: "9:16" });
+    expect(lastGateway().generated[0]![0]).not.toHaveProperty("sizePreset");
+    expect(await listGallery(store, { kind: "photo", projectId: project.id })).toHaveLength(1);
+
+    const work = await repo.createWork(project.id, "photo", { mode: "single", prompt: "İkinci" });
+    const resumed = await cli("photo", "run", project.id, work.id);
+    expect(resumed.code).toBe(0);
+    expect(lastGateway().generated[0]![0].prompt).toBe("İkinci");
+  });
+
+  it("photo reports invalid commands, missing IDs and unknown stored work", async () => {
+    expect((await cli("photo", "run")).fail).toBe("Kullanım: photo run <proje> <iş>");
+    expect((await cli("photo", "new")).fail).toBe("Kullanım: photo new <proje> --prompt ...");
+    expect((await cli("photo", "unknown")).fail).toBe("Kullanım: photo new <proje> ... | photo run <proje> <iş>");
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const project = await new ProjectRepo(store).create("Not found");
+    expect((await cli("photo", "run", project.id, "missing")).fail).toBe("Fotoğraf işi bulunamadı: missing");
+  });
+
+  it("photo validates a new work input before it is stored", async () => {
+    const repo = new ProjectRepo(new FsAssetStore(join(dir, ".data", "assets")));
+    const project = await repo.create("Invalid input");
+    const result = await cli("photo", "new", project.id, "--mode", "batch");
+    expect(result.code).toBe(1);
+    expect(await repo.listWorks(project.id)).toEqual([]);
+    expect(lastGateway().generated).toHaveLength(0);
+  });
+
+  it("photo refuses to run a different work kind", async () => {
+    const repo = new ProjectRepo(new FsAssetStore(join(dir, ".data", "assets")));
+    const project = await repo.create("Wrong kind");
+    const character = await repo.createWork(project.id, "character", { mode: "single", prompt: "valid" });
+    expect((await cli("photo", "run", project.id, character.id)).fail).toBe("Bu iş fotoğraf işi değil");
+    expect(fake.state.gateways.at(-1)?.generated ?? []).toHaveLength(0);
+  });
+
+  it("photo variations accept size, provider, budget and batch-prompt options", async () => {
+    const project = await new ProjectRepo(new FsAssetStore(join(dir, ".data", "assets"))).create("Options");
+    const result = await cli("photo", "new", project.id, "--mode", "variations", "--prompt", "A kite", "--count", "2", "--budget", "1", "--provider", "fake:image");
+    expect(result.code).toBe(0);
+    expect(lastGateway().generated).toHaveLength(2);
+    expect(lastGateway().generated[0]![1]).toMatchObject({ budgetCapMicros: 1_000_000, policy: { allow: ["fake:image"] } });
+    const batch = await cli("photo", "new", project.id, "--mode", "batch", "--batch-prompt", "A kite", "--batch-prompt", "A boat");
+    expect(batch.code).toBe(0);
+    expect(lastGateway().generated.map(([request]) => request.prompt)).toEqual(["A kite", "A boat"]);
+  });
+
   it("plan para harcamadan sıralamayı gösterir; aday yoksa söyler", async () => {
     const empty = await cli("plan", "--cap", "t2i");
     expect(empty.out).toBe("Uygun sağlayıcı yok.");

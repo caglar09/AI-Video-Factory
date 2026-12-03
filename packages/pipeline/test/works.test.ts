@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { formatText, isLocalizedError, WORK_KINDS_BY_ID } from "@ys/core";
-import { FsAssetStore } from "@ys/storage";
+import { FsAssetStore, putJson } from "@ys/storage";
 import { GATES, STAGES } from "../src/state.ts";
 import { addGalleryItem, deleteProject, listGallery, ProjectRepo, projectPrefixes, runWork, type WorkState } from "../src/works.ts";
 
@@ -17,6 +17,11 @@ describe("WorkKind video mapping", () => {
   it("keeps the published video work equal to the existing stage and gate constants", () => {
     expect(WORK_KINDS_BY_ID.video.stages).toEqual(STAGES);
     expect(WORK_KINDS_BY_ID.video.gates).toEqual(GATES);
+  });
+
+  it("marks the photo work kind ready while later kinds remain planned", () => {
+    expect(WORK_KINDS_BY_ID.photo.status).toBe("ready");
+    expect(WORK_KINDS_BY_ID.character.status).toBe("planned");
   });
 });
 
@@ -154,7 +159,7 @@ describe("deleteProject", () => {
 });
 
 describe("runWork", () => {
-  const state = (): WorkState => ({ id: "w", projectId: "p", kind: "video", createdAt: "2026-12-03T00:00:00.000Z", input: {}, done: {}, approved: {}, stats: {} });
+  const state = (id = "w"): WorkState => ({ id, projectId: "p", kind: "video", createdAt: "2026-12-03T00:00:00.000Z", input: {}, done: {}, approved: {}, stats: {} });
 
   it("executes and saves stages in order, supports only/until/from", async () => {
     const s = store();
@@ -166,6 +171,7 @@ describe("runWork", () => {
     await runWork(s, work, module, { only: "review" });
     expect(seen.at(-1)).toBe("review");
     work.done = { style: "x", story: "x", script: "x", review: "x" };
+    await new ProjectRepo(s).saveWork(work);
     await runWork(s, work, module, { from: "script", until: "script" });
     expect(work.done.style).toBe("x");
     expect(work.done.script).toBeDefined();
@@ -175,7 +181,7 @@ describe("runWork", () => {
 
   it("rejects planned kinds before invoking their module", async () => {
     const stage = vi.fn(async () => undefined);
-    await expect(runWork(store(), { ...state(), kind: "photo" }, { kind: "photo", stages: { brief: stage } }, { only: "brief" })).rejects.toThrow("henüz hazır değil");
+    await expect(runWork(store(), { ...state(), kind: "character" }, { kind: "character", stages: { brief: stage } }, { only: "brief" })).rejects.toThrow("henüz hazır değil");
     expect(stage).not.toHaveBeenCalled();
   });
 
@@ -199,6 +205,38 @@ describe("runWork", () => {
     expect(new TextDecoder().decode(lock!)).toBe("null");
   });
 
+  it("reloads the latest persisted work after acquiring the lock", async () => {
+    const s = store();
+    const work = { ...state(), input: { prompt: "stale" }, stale: "old key" } as WorkState & { stale?: string };
+    const latest = { ...work, input: { prompt: "disk" } } as WorkState & { stale?: string };
+    delete latest.stale;
+    await putJson(s, `projects/${work.projectId}/works/${work.id}/state.json`, latest);
+    const seen: string[] = [];
+    await runWork(s, work, { kind: "video", stages: { style: async (current) => { seen.push(String(current.input.prompt)); } } }, { only: "style" });
+    expect(seen).toEqual(["disk"]);
+    expect(work.input.prompt).toBe("disk");
+    expect(work.stale).toBeUndefined();
+  });
+
+  it("skips stages already completed on resume, while from explicitly reopens them", async () => {
+    const s = store();
+    const work = state();
+    const seen: string[] = [];
+    const module = { kind: "video" as const, stages: { style: async () => { seen.push("style"); }, story: async () => { seen.push("story"); } } };
+    await runWork(s, work, module, { until: "story" });
+    await runWork(s, work, module, { until: "story" });
+    expect(seen).toEqual(["style", "story"]);
+    await runWork(s, work, module, { from: "story", only: "story" });
+    expect(seen).toEqual(["style", "story", "story"]);
+  });
+
+  it("fails closed when the persisted identity does not match the locked key", async () => {
+    const s = store();
+    const work = state();
+    await putJson(s, `projects/${work.projectId}/works/${work.id}/state.json`, { ...work, id: "other" });
+    await expect(runWork(s, work, { kind: "video", stages: { style: async () => undefined } }, { only: "style" })).rejects.toThrow("Kaydedilmiş iş kimliği eşleşmiyor");
+  });
+
   it("waits at a video approval gate and validates modules, stages, cancellation and failures", async () => {
     const s = store();
     const work = { ...state(), kind: "video" as const };
@@ -206,6 +244,7 @@ describe("runWork", () => {
     const waiting = await runWork(s, work, video, { until: "cast" });
     expect(waiting.waitingFor).toBe("script");
     work.approved.script = "now";
+    await new ProjectRepo(s).saveWork(work);
     await runWork(s, work, video, { only: "cast" });
     expect(work.done.cast).toBeDefined();
     await expect(runWork(s, work, { ...video, kind: "photo" }, {})).rejects.toThrow("eşleşmiyor");
@@ -213,11 +252,11 @@ describe("runWork", () => {
     await expect(runWork(s, { ...state(), id: "w/1" }, { kind: "video", stages: {} }, {})).rejects.toSatisfy(isLocalizedError);
     await expect(runWork(s, { ...state(), kind: "invalid" as never }, { kind: "video", stages: {} }, {})).rejects.toSatisfy(isLocalizedError);
     await expect(runWork(s, state(), { kind: "video", stages: {} }, { only: "nope" })).rejects.toSatisfy(isLocalizedError);
-    await expect(runWork(s, state(), { kind: "video", stages: {} }, { only: "style" })).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, state("missing-stage"), { kind: "video", stages: {} }, { only: "style" })).rejects.toSatisfy(isLocalizedError);
     const controller = new AbortController(); controller.abort(new Error("stop"));
-    await expect(runWork(s, state(), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: controller.signal })).rejects.toThrow("stop");
-    await expect(runWork(s, state(), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: { aborted: true } as AbortSignal })).rejects.toSatisfy(isLocalizedError);
-    await expect(runWork(s, state(), { kind: "video", stages: { style: async () => { throw "bad"; } } }, { only: "style" })).rejects.toBe("bad");
-    await expect(runWork(s, state(), { kind: "video", stages: { style: async () => { throw new Error("failed"); } } }, { only: "style" })).rejects.toThrow("failed");
+    await expect(runWork(s, state("cancel-stage"), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: controller.signal })).rejects.toThrow("stop");
+    await expect(runWork(s, state("pre-abort-stage"), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: { aborted: true } as AbortSignal })).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, state("string-failure"), { kind: "video", stages: { style: async () => { throw "bad"; } } }, { only: "style" })).rejects.toBe("bad");
+    await expect(runWork(s, state("error-failure"), { kind: "video", stages: { style: async () => { throw new Error("failed"); } } }, { only: "style" })).rejects.toThrow("failed");
   });
 });

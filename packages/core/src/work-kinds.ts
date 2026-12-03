@@ -22,7 +22,13 @@ export const WORK_KIND_DRAFTS = {
 // Video aşamaları pipeline/light katmanında tutulur; kayıt burada yalnız sabit eşitlik testiyle izlenir.
 export const WORK_KINDS_REGISTRY: readonly WorkKind[] = [
   { id: "video", stages: ["style", "story", "script", "cast", "concept", "voice", "shots", "keyframes", "clips", "timeline", "render", "package", "short", "review"], gates: { script: "cast", concept: "voice", preview: "render" }, outputs: ["video", "image", "audio"], status: "ready", legacyHref: "/episodes/new" },
-  ...Object.entries(WORK_KIND_DRAFTS).map(([id, stages]) => ({ id: id as WorkKindId, stages, gates: {}, outputs: ["image"] as const, status: "planned" as const })),
+  ...Object.entries(WORK_KIND_DRAFTS).map(([id, stages]) => ({
+    id: id as WorkKindId,
+    stages,
+    gates: {},
+    outputs: ["image"] as const,
+    status: id === "photo" ? "ready" as const : "planned" as const,
+  })),
 ];
 
 export const WORK_KINDS_BY_ID = Object.fromEntries(WORK_KINDS_REGISTRY.map((kind) => [kind.id, kind])) as Record<WorkKindId, WorkKind>;

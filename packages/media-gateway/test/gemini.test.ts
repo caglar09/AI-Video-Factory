@@ -88,6 +88,20 @@ describe("GeminiImageAdapter", () => {
     });
   });
 
+  it("doğrulanmamış boyut seçeneği göndermez, en-boy oranını korur", async () => {
+    const { fetch, calls } = mockFetch(() => json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: b64([1]) } }] } }] }));
+    await adapter.generate({ capability: "t2i", quality: "standard" }, { fetch });
+    expect(calls[0]?.body).toMatchObject({ generationConfig: { imageConfig: { aspectRatio: "16:9" } } });
+    expect((calls[0]?.body?.generationConfig as { imageConfig: Record<string, unknown> }).imageConfig).not.toHaveProperty("imageSize");
+  });
+
+  it("2.5 Flash Image için desteklenmeyen imageSize alanını göndermez", async () => {
+    const { fetch, calls } = mockFetch(() => json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: b64([1]) } }] } }] }));
+    await new GeminiImageAdapter(cfg("gemini:2.5", "gemini-2.5-flash-image")).generate({ capability: "t2i", quality: "standard" }, { fetch });
+    expect(calls[0]?.body).toMatchObject({ generationConfig: { imageConfig: { aspectRatio: "16:9" } } });
+    expect(calls[0]?.body?.generationConfig).not.toHaveProperty("imageSize");
+  });
+
   it("olumsuz prompt alanı yok: 'Avoid:' olarak prompt'a eklenir", async () => {
     const { fetch, calls } = mockFetch(() =>
       json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "image/png", data: b64([1]) } }] } }] }),

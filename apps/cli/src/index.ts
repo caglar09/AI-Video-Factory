@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { parseArgs } from "node:util";
-import { BudgetTier, Capability, Quality, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
+import { BudgetTier, Capability, PhotoWorkInput, Quality, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
   createProvidersFromEnv,
@@ -15,6 +15,7 @@ import {
   type RunOptions,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
+import { PhotoWorkModule, ProjectRepo, runWork } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { bankCommand } from "./bank.ts";
 import { samplesCommand } from "./styles.ts";
@@ -22,6 +23,7 @@ import { episodeCommand, positive, renderDemo } from "./episode.ts";
 import { surviveBrokenPipe } from "./pipes.ts";
 import { doctorCommand } from "./doctor.ts";
 import { skillsCommand } from "./skills.ts";
+import { photoAgentDependencies } from "./photo-agent.ts";
 
 const LEDGER_FILE = ".data/ledger.jsonl";
 const WORK_DIR = ".data/episodes";
@@ -37,6 +39,8 @@ Komutlar:
   skills install [araç...]          Eksikleri ~/.claude'a kurar (tüm projeler; Claude Code, ücretsiz). Ayrıntı: docs/3D_REFERENCES.md
   plan   --cap <yetenek>            Para harcamadan router sıralamasını gösterir
   image  --prompt "..." [--ref yol]...
+  photo new <proje> --prompt "..." [--mode variations|batch] [--count 3] [--batch-prompt "..."]...
+  photo run <proje> <iş>              Stüdyo işi veya önceden oluşturulan fotoğraf işini sürdürür
   video  --image yol --prompt "..." [--last yol] [--duration 5]
   tts    --text "..." [--voice id] [--lang tr]
   sfx    --prompt "..." [--duration 3]
@@ -178,6 +182,11 @@ async function main(): Promise<void> {
       "no-transcribe": { type: "boolean", default: false },
       youtube: { type: "string" },
       count: { type: "string" },
+      mode: { type: "string" },
+      size: { type: "string" },
+      "batch-prompt": { type: "string", multiple: true },
+      "style-lock": { type: "boolean", default: false },
+      improve: { type: "boolean", default: false },
       min: { type: "string" },
       max: { type: "string" },
       candidates: { type: "string" },
@@ -381,6 +390,9 @@ async function main(): Promise<void> {
     case "music":
       req = { ...base, capability: "music" };
       break;
+    case "photo":
+      req = { ...base, capability: "t2i" };
+      break;
     default:
       throw new Error(`Bilinmeyen komut: ${command}\n\n${HELP}`);
   }
@@ -391,6 +403,48 @@ async function main(): Promise<void> {
     ledger,
     log: (m) => console.error(`· ${m}`),
   });
+
+  if (command === "photo") {
+    const store = createStoreFromEnv(process.env);
+    const repo = new ProjectRepo(store);
+    const mode = values.mode ?? "single";
+    const runPhoto = async (projectId: string, workId?: string) => {
+      const state = workId ? await repo.getWork(projectId, workId) : null;
+      if (workId && !state) throw new Error(`Fotoğraf işi bulunamadı: ${workId}`);
+      const input = PhotoWorkInput.parse(state?.input ?? {
+        mode,
+        prompt: values.prompt,
+        batchPrompts: values["batch-prompt"] ?? [],
+        count: values.count ? Number(values.count) : undefined,
+        aspectRatio: values.aspect,
+        sizePreset: values.size,
+        stylePackId: values["style-pack"],
+        styleLock: values["style-lock"],
+        improvePrompt: values.improve,
+        tier: values.tier,
+        quality: values.quality,
+        providerId: values.provider,
+        budgetUsd: values.budget ? positive("--budget", values.budget) : undefined,
+      });
+      if (state && state.kind !== "photo") throw new Error("Bu iş fotoğraf işi değil");
+      const work = state ?? await repo.createWork(projectId, "photo", input);
+      const agentDeps = await photoAgentDependencies(store, ledger, work.id, console.error);
+      const completed = await runWork(store, work, PhotoWorkModule({
+        store,
+        gateway,
+        ...agentDeps,
+      }), { from: values.from });
+      console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, outputs: completed.input.photoOutputs }, null, 2));
+    };
+    if (positionals[1] === "run") {
+      if (!positionals[2] || !positionals[3]) throw new Error("Kullanım: photo run <proje> <iş>");
+      await runPhoto(positionals[2], positionals[3]);
+    } else if (positionals[1] === "new") {
+      if (!positionals[2]) throw new Error("Kullanım: photo new <proje> --prompt ...");
+      await runPhoto(positionals[2]);
+    } else throw new Error("Kullanım: photo new <proje> ... | photo run <proje> <iş>");
+    return;
+  }
   const run: RunOptions = {
     policy: {
       tier,

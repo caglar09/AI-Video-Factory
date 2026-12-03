@@ -4,6 +4,7 @@ import { typographyFile } from "../../../../lib/fonts";
 import { store } from "../../../../lib/server";
 
 const TYPES: Record<string, string> = {
+  json: "application/json",
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -16,8 +17,8 @@ const TYPES: Record<string, string> = {
   woff: "font/woff",
 };
 
-/** Üretilmiş varlıkların bulunduğu kökler: görsel/ses üretimleri ve vektör kütüphanesi. */
-const ROOTS = new Set(["assets", "library"]);
+/** Üretilmiş varlıkların bulunduğu kökler: üretim çıktıları, vektör kütüphanesi ve ortak galeri. */
+const ROOTS = new Set(["assets", "library", "gallery"]);
 /** Render'ın public/ klasörüne kopyaladığı yazı tipleri (stageTypography); oynatıcı için paketinden sunulur. */
 const FONTS = "typography";
 

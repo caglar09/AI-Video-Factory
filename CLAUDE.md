@@ -3,6 +3,7 @@
 For scene planning, animation and effects, follow the HyperFrames skill routing and runtime boundaries in `AGENTS.md`. Production craft policies shared by the directors and visual reviewers live in `packages/agents/src/motion-design.ts`; the runnable motion fixtures and engine contracts are documented in `docs/SCENE_MOTION.md`. For three.js, WebGL and shader work, `docs/3D_REFERENCES.md` lists the optional external 3D skills and MCP servers and the project rules that override them.
 
 Plan and architecture: `docs/PROJE_PLANI.md` (Turkish). Before changing a major decision, read the relevant section there and update it if needed.
+- Photo work (`packages/pipeline/src/photo.ts`) runs prompt improvement through the existing `art-director` role and image generation through `MediaGateway`; saved outputs become shared gallery items. Keep tests on fake agents and gateways; never call live providers in tests.
 The README is English (`README.md`) with a Turkish copy (`README-TR.md`): when you change one, update the other. CHANGELOG and release notes are English. This file is English.
 
 ## Structure

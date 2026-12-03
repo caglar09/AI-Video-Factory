@@ -1,0 +1,221 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PhotoForm } from "../../src/app/photo-form.tsx";
+import { json, renderIn } from "./fixtures.tsx";
+
+const router = { push: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); router.push.mockReset(); vi.useRealTimers(); });
+
+const work = { id: "w1", projectId: "p1", done: {} };
+const submit = () => act(async () => void fireEvent.submit(document.querySelector("form")!));
+
+describe("photo studio form", () => {
+  it("loads projects, submits a single image, and navigates after a completed job", async () => {
+    const calls: string[] = [];
+    const api = vi.fn(async (url: string, _init?: RequestInit) => {
+      calls.push(url);
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (url === "/api/projects/p1/works") return json({ work }, 201);
+      return json({ work: { ...work, done: { review: "now" } }, job: { status: "done" } });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await act(async () => Promise.resolve());
+    expect(screen.getByLabelText("Proje")).toBeTruthy();
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A red bicycle";
+    await submit();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/gallery?projectId=p1"), { timeout: 4000 });
+    expect(calls).toEqual(["/api/projects", "/api/projects/p1/works", "/api/projects/p1/works/w1"]);
+    expect(JSON.parse(String(api.mock.calls[1]![1]?.body))).toMatchObject({ input: { mode: "single", prompt: "A red bicycle", count: 1, tier: "economy" } });
+  });
+
+  it("redirects as soon as the persisted review stage is complete", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : json({ work: { ...work, done: { review: "complete" } }, job: { status: "running" } }, 201)));
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    await submit();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/gallery?projectId=p1"));
+  });
+
+  it("creates a project when none exists and reports work and project API errors", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects" && init?.method !== "POST") return json({ projects: [] });
+      if (url === "/api/projects") return json({ project: { id: "p1", name: "New" } }, 201);
+      return json({ work }, 201);
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
+    (document.getElementById("projectName") as HTMLInputElement).value = "New";
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    await submit();
+    await waitFor(() => expect(screen.getByText("İşleniyor…")).toBeTruthy());
+    cleanup();
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "New" }] }) : json({ error: "Photo request rejected" }, 400)));
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    await submit();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Photo request rejected"));
+  });
+
+  it("shows project load and network failures", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf bilgileri yüklenemedi."));
+  });
+
+  it("submits a batch for the selected project and reports project creation failures", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }] });
+      return json({ work: { ...work, projectId: "p2", done: { review: "now" } } }, 201);
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
+    fireEvent.change(screen.getByLabelText("Üretim biçimi"), { target: { value: "batch" } });
+    (document.getElementById("batchPrompts") as HTMLTextAreaElement).value = "A kite\n\n A boat ";
+    await submit();
+    expect(api.mock.calls[1]?.[0]).toBe("/api/projects/p2/works");
+    expect(JSON.parse(String(api.mock.calls[1]?.[1]?.body))).toMatchObject({ input: { mode: "batch", batchPrompts: ["A kite", "A boat"] } });
+    cleanup();
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => url === "/api/projects" && init?.method === "POST" ? json({ error: "Project rejected" }, 400) : json({ projects: [] })));
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
+    (document.getElementById("projectName") as HTMLInputElement).value = "New";
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    await submit();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Project rejected"));
+    cleanup();
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => url === "/api/projects" && init?.method === "POST" ? json({}) : json({ projects: [] })));
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
+    (document.getElementById("projectName") as HTMLInputElement).value = "New";
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    await submit();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf bilgileri yüklenemedi."));
+    cleanup();
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects" && init?.method !== "POST") return json({});
+      if (url === "/api/projects") throw "offline";
+      return json({});
+    }));
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
+    (document.getElementById("projectName") as HTMLInputElement).value = "New";
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    await submit();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
+  });
+
+  it("shows a count only for variations and sends that count", async () => {
+    const api = vi.fn(async (url: string, _init?: RequestInit) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : json({ work: { ...work, done: { review: "now" } } }, 201));
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    expect(screen.queryByLabelText("Görsel sayısı")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Üretim biçimi"), { target: { value: "variations" } });
+    expect((screen.getByLabelText("Görsel sayısı") as HTMLInputElement).value).toBe("3");
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    await submit();
+    expect(JSON.parse(String(api.mock.calls[1]?.[1]?.body))).toMatchObject({ input: { mode: "variations", count: 3 } });
+  });
+
+  it("stops polling and re-enables retry after a failed job or status request", async () => {
+    for (const status of ["error", "offline", "missing"]) {
+      const api = vi.fn(async (url: string) => {
+        if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+        if (url.endsWith("/works")) return json({ work }, 201);
+        if (status === "offline") throw new Error("offline");
+        if (status === "missing") return json({});
+        return json({ work, job: { status } });
+      });
+      vi.stubGlobal("fetch", api);
+      renderIn(<PhotoForm />);
+      await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+      (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+      await submit();
+      await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy(), { timeout: 4000 });
+      expect(screen.getByRole("button", { name: "Aynı işi sürdür" })).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  it("resumes a failed job with the same work ID", async () => {
+    let retries = 0;
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { workId?: string };
+        if (body.workId) {
+          retries++;
+          if (retries === 1) return json({}, 500);
+          if (retries === 2) throw "resume offline";
+        }
+        return json({ work: { ...work, ...(body.workId ? { id: body.workId } : {}) }, job: { status: "running" } }, body.workId ? 200 : 201);
+      }
+      return json({ work, job: { status: "error" } });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    await submit();
+    const retry = await screen.findByRole("button", { name: "Aynı işi sürdür" }, { timeout: 4000 });
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
+    fireEvent.click(screen.getByRole("button", { name: "Aynı işi sürdür" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
+    fireEvent.click(screen.getByRole("button", { name: "Aynı işi sürdür" }));
+    await waitFor(() => expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(4));
+    expect(JSON.parse(String(api.mock.calls.at(-1)?.[1]?.body))).toEqual({ workId: "w1" });
+  });
+
+  it("keeps an active photo job in the waiting state", async () => {
+    const api = vi.fn(async (url: string) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (url.endsWith("/works")) return json({ work }, 201);
+      return json({ work: { ...work }, job: { status: "running" } });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    await submit();
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(3), { timeout: 4000 });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("redirects when a poll reports a finished job before a done stage is visible", async () => {
+    const api = vi.fn(async (url: string) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (url.endsWith("/works")) return json({ work }, 201);
+      return json({ work: { ...work, done: {} }, job: { status: "done" } });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    await submit();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/gallery?projectId=p1"), { timeout: 4000 });
+  });
+
+  it("reports a successful but malformed work creation response", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : json({}, 201)));
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    await submit();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
+  });
+});

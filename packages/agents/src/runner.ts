@@ -29,6 +29,7 @@ export interface AgentCall<T> {
   schema: z.ZodType<T>;
   effort?: Effort;
   maxBudgetUsd?: number;
+  signal?: AbortSignal;
 }
 
 export interface AgentResult<T> {
@@ -186,6 +187,7 @@ export async function runStructured<T>(call: AgentCall<T>, deps: AgentDeps = {})
 }
 
 async function runOnce<T>(call: AgentCall<T>, deps: AgentDeps): Promise<AgentResult<T>> {
+  if (call.signal?.aborted) throw call.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
   const model = modelFor(call.name, call.model, deps.models);
   deps.log?.(`ajan: ${call.name} (${model})`);
   const acp = parseAcpChoice(model);
@@ -193,6 +195,8 @@ async function runOnce<T>(call: AgentCall<T>, deps: AgentDeps): Promise<AgentRes
   const queryFn = deps.queryFn ?? query;
 
   const abort = new AbortController();
+  const forwardAbort = () => abort.abort(call.signal?.reason);
+  call.signal?.addEventListener("abort", forwardAbort, { once: true });
   const timeoutMs = AGENT_TIMEOUT_MS();
   const timer = setTimeout(() => abort.abort(), timeoutMs);
   const timedOut = () => new AgentError(msg("agent.timeout", { agent: call.name, sec: timeoutMs / 1000 }), 0, model, call.name, true);
@@ -219,11 +223,14 @@ async function runOnce<T>(call: AgentCall<T>, deps: AgentDeps): Promise<AgentRes
       if (message.type === "result") return finish(call, model, message, deps);
     }
   } catch (e) {
+    if (call.signal?.aborted) throw call.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
     if (abort.signal.aborted) throw timedOut();
     throw e;
   } finally {
     clearTimeout(timer);
+    call.signal?.removeEventListener("abort", forwardAbort);
   }
+  if (call.signal?.aborted) throw call.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
   if (abort.signal.aborted) throw timedOut();
   // Akış sonuç mesajı vermeden bitti: alt süreç düştü sayılır, yeniden denenir.
   throw new AgentError(msg("agent.noResult", { agent: call.name }), 0, model, call.name, true);
@@ -280,6 +287,8 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
   if (!backend) throw new AgentError(msg("agent.acpMissing", { agent: call.name, backend: choice.backend }), 0, model, call.name);
   const started = Date.now();
   const abort = new AbortController();
+  const forwardAbort = () => abort.abort(call.signal?.reason);
+  call.signal?.addEventListener("abort", forwardAbort, { once: true });
   const timeoutMs = AGENT_TIMEOUT_MS();
   const timer = setTimeout(() => abort.abort(), timeoutMs);
   let session: AcpSession | undefined;
@@ -311,6 +320,7 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
       blocks = [{ type: "text", text: `Your answer could not be used: ${detail.slice(0, 1500)}\nReply again with only the corrected JSON value, nothing else.` }];
     }
   } catch (e) {
+    if (call.signal?.aborted) throw call.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
     if (abort.signal.aborted) throw new AgentError(msg("agent.timeout", { agent: call.name, sec: timeoutMs / 1000 }), 0, model, call.name, true);
     if (e instanceof AgentError) throw e;
     if (e instanceof AcpToolError) throw new AgentError(msg("agent.acpTool", { agent: call.name, title: e.title }), 0, model, call.name);
@@ -319,6 +329,7 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
     throw e;
   } finally {
     clearTimeout(timer);
+    call.signal?.removeEventListener("abort", forwardAbort);
     await session?.close();
   }
 }
