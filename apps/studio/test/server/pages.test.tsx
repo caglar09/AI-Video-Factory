@@ -70,6 +70,12 @@ vi.mock("../../src/lib/server", () => ({
 vi.mock("../../src/lib/update", () => ({ updateInfo: async () => fake.update }));
 vi.mock("../../src/app/footage-form", () => ({ FootageForm: () => <div data-footage-form="" /> }));
 vi.mock("../../src/app/photo-form", () => ({ PhotoForm: () => <div data-photo-form="" /> }));
+vi.mock("../../src/app/model3d-form", () => ({ Model3dForm: () => <div data-model3d-form="" /> }));
+vi.mock("../../src/app/tools/model3d/[projectId]/[workId]/model3d-work-view", () => ({
+  Model3dWorkView: ({ initialWork, initialJob }: { initialWork: { id: string }; initialJob: unknown }) => (
+    <div data-model3d-work={initialWork.id} data-job={JSON.stringify(initialJob)} />
+  ),
+}));
 vi.mock("../../src/app/youtube-form", () => ({ YoutubeForm: () => <div data-youtube-form="" /> }));
 vi.mock("../../src/app/motion-form", () => ({ MotionForm: () => <div data-motion-form="" /> }));
 vi.mock("../../src/app/new-episode-form", () => ({
@@ -126,6 +132,8 @@ const DevToolsPage = (await import("../../src/app/dev-tools/page.tsx")).default;
 const ToolsPage = (await import("../../src/app/tools/page.tsx")).default;
 const WorkKindPage = (await import("../../src/app/tools/[kind]/page.tsx")).default;
 const PhotoToolPage = (await import("../../src/app/tools/photo/page.tsx")).default;
+const Model3dToolPage = (await import("../../src/app/tools/model3d/page.tsx")).default;
+const Model3dWorkPage = (await import("../../src/app/tools/model3d/[projectId]/[workId]/page.tsx")).default;
 const GalleryPage = (await import("../../src/app/gallery/page.tsx")).default;
 const EpisodePage = (await import("../../src/app/episodes/[id]/page.tsx")).default;
 const NewEpisodePage = (await import("../../src/app/episodes/new/page.tsx")).default;
@@ -588,6 +596,24 @@ describe("Araçlar", () => {
     await expect(WorkKindPage({ params: Promise.resolve({ kind: "unknown" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(WorkKindPage({ params: Promise.resolve({ kind: "constructor" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(WorkKindPage({ params: Promise.resolve({ kind: "toString" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+});
+
+describe("3D model sayfaları", () => {
+  it("form sayfasını ve mevcut model3d iş sayfasını render eder; eksik veya yanlış tür notFound", async () => {
+    expect(await html(Model3dToolPage())).toContain("data-model3d-form");
+    const { ProjectRepo } = await import("@ys/pipeline/light");
+    const repo = new ProjectRepo(fake.store);
+    const project = await repo.create("3D Pages");
+    const work = await repo.createWork(project.id, "model3d", { prompt: "Chest" });
+    const other = await repo.createWork(project.id, "photo", { mode: "single", prompt: "x", budgetUsd: 1 });
+
+    expect(await html(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: work.id }) }))).toContain(`data-model3d-work="${work.id}"`);
+    fake.job = { status: "running", log: [] };
+    expect(await html(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: work.id }) }))).toContain("running");
+    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: "missing" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: other.id }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: "bad/id", workId: work.id }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });
 
