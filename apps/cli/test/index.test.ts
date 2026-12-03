@@ -19,6 +19,7 @@ const fake = vi.hoisted(() => {
     skipped: [] as string[],
     gateways: [] as { opts: Record<string, unknown>; generated: [GenerationRequest, RunOptions][]; planned: [GenerationRequest, unknown][] }[],
     planResult: [] as { adapter: { id: string }; estimateMicros: number; score: number }[],
+    imageBytes: undefined as Uint8Array | undefined,
     pipelines: [] as Record<string, unknown>[],
     dbUrls: [] as string[],
     dbRecords: [] as unknown[],
@@ -37,7 +38,7 @@ const fake = vi.hoisted(() => {
     }
     async generate(req: GenerationRequest, run: RunOptions) {
       this.generated.push([req, run]);
-      await this.opts.store?.put("assets/x.png", new Uint8Array([1, 2, 3]), "image/png");
+      await this.opts.store?.put("assets/x.png", state.imageBytes ?? new Uint8Array([1, 2, 3]), "image/png");
       return { providerId: "fake:p", costMicros: 1_250_000, cacheHit: false, files: [{ key: "assets/x.png", uri: "assets/x.png", mimeType: "image/png" }], words: req.capability === "tts" ? [{}, {}] : undefined };
     }
   }
@@ -114,7 +115,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "ys-cli-"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "4.5.6" }));
   process.chdir(dir);
-  Object.assign(fake.state, { providers: [], skipped: [], gateways: [], planResult: [], pipelines: [], dbUrls: [], dbRecords: [], curateCalls: 0 });
+  Object.assign(fake.state, { providers: [], skipped: [], gateways: [], planResult: [], imageBytes: undefined, pipelines: [], dbUrls: [], dbRecords: [], curateCalls: 0 });
   episodeMod.episodeCommand.mockReset();
   episodeMod.renderDemo.mockReset();
   doctorMod.doctorCommand.mockClear();
@@ -329,6 +330,56 @@ describe("episode ve render-demo", () => {
 });
 
 describe("üretim komutları", () => {
+  it("game-asset dry-run estimates without calls, then new and explicit retry use the shared gateway", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Game CLI");
+    fake.state.planResult = [{ adapter: { id: "fake:image" }, estimateMicros: 25_000, score: 1 }];
+    const dryRun = await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--character", "hero", "--size", "128", "--max-cost-usd", "5", "--count", "2", "--dry-run");
+    expect(dryRun.code).toBe(0);
+    expect(JSON.parse(dryRun.out)).toMatchObject({ count: 2, estimateMicroUsd: 50_000, providers: [{ id: "fake:image" }] });
+    expect(lastGateway().planned).toHaveLength(1);
+    expect(lastGateway().planned[0]?.[0].capability).toBe("i2i_multiref");
+    expect(lastGateway().generated).toHaveLength(0);
+    expect(await repo.listWorks(project.id)).toEqual([]);
+    fake.state.planResult = [];
+    const noProvider = await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--max-cost-usd", "5", "--dry-run");
+    expect(JSON.parse(noProvider.out).estimateMicroUsd).toBeNull();
+    expect(lastGateway().generated).toHaveLength(0);
+
+    fake.state.imageBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAE0lEQVQImWP4z8DAAMIQguH/fwAo6QT8hsFn7wAAAABJRU5ErkJggg==", "base64");
+    const created = await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--max-cost-usd", "5");
+    expect(created.code, created.fail).toBe(0);
+    const output = JSON.parse(created.out) as { workId: string; waitingFor?: string; items: { status: string }[] };
+    expect(output.waitingFor).toBe("review");
+    expect(output.items[0]?.status).toBe("review");
+    expect(lastGateway().generated).toHaveLength(1);
+    const work = (await repo.getWork(project.id, output.workId))!;
+    work.items![0]!.status = "unknown";
+    delete work.done.generate;
+    await repo.saveWork(work);
+    const retried = await cli("game-asset", "run", project.id, work.id, "--retry-item", "0");
+    expect(retried.code, retried.fail).toBe(0);
+    expect(lastGateway().generated).toHaveLength(1);
+    expect((await repo.getWork(project.id, work.id))?.items?.[0]?.status).toBe("done");
+    expect((await cli("game-asset", "run", project.id, work.id, "--retry-item", "1")).fail).toContain("öğe numaraları geçersiz");
+  });
+
+  it("game-asset rejects missing, mismatched and malformed CLI commands", async () => {
+    expect((await cli("game-asset")).fail).toContain("Kullanım: game-asset");
+    expect((await cli("game-asset", "new")).fail).toContain("Kullanım: game-asset");
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Bad game input");
+    expect((await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--max-cost-usd", "1")).code).toBe(1);
+    expect((await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art")).fail).toContain("iş başı ücretli görsel tavanı");
+    const photo = await repo.createWork(project.id, "photo", {});
+    expect((await cli("game-asset", "run", project.id, photo.id)).fail).toBe(`Oyun varlığı işi bulunamadı: ${photo.id}`);
+    expect((await cli("game-asset", "run", project.id, "missing")).fail).toBe("Oyun varlığı işi bulunamadı: missing");
+    const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["Potion"], styleDescription: "pixel", maxCostMicroUsd: 100 });
+    expect((await cli("game-asset", "run", project.id, state.id, "--retry-item=-1")).fail).toContain("sıfır veya daha büyük");
+  });
+
   it("photo new project creates a gallery image through the shared gateway; photo run resumes a stored work", async () => {
     const store = new FsAssetStore(join(dir, ".data", "assets"));
     const repo = new ProjectRepo(store);

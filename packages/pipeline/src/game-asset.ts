@@ -1,4 +1,4 @@
-import { GameAssetInput, gameAssetIdempotencyKey, LocalizedError, msg } from "@ys/core";
+import { gameAssetIdempotencyKey, LocalizedError, msg, parseGameAssetProductionInput } from "@ys/core";
 import { BudgetExceededError, hashRequest, NoProviderError, type GenerationRequest, type MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 import { ProjectRepo, type WorkState } from "./works.ts";
@@ -10,7 +10,7 @@ export async function runGameAssetItems(state: WorkState, deps: {
   retryItems?: number[];
   signal?: AbortSignal;
 }): Promise<void> {
-  const input = GameAssetInput.parse(state.input);
+  const input = parseGameAssetProductionInput(state.input);
   const repo = new ProjectRepo(deps.store);
   const keys = deps.requests.map((request, index) => gameAssetIdempotencyKey(state.id, index, hashRequest(request)));
   if (keys.length !== input.count || deps.requests.some((request) => request.capability !== "t2i" && request.capability !== "i2i_multiref")) throw new LocalizedError(msg("err.gameAsset.changed"));
@@ -45,10 +45,18 @@ export async function runGameAssetItems(state: WorkState, deps: {
     }
     item.paidImageCostMicroUsd += result.costMicros;
     state.paidImageCostMicroUsd = (state.paidImageCostMicroUsd ?? 0) + result.costMicros;
-    item.outputKey = result.files[0]?.key;
+    const outputKey = result.files[0]?.key;
+    if (item.outputKey !== outputKey) {
+      delete item.transparencyKey;
+      delete item.transparencyStatus;
+      delete item.transparencyIssues;
+    }
+    item.outputKey = outputKey;
+    item.outputMimeType = result.files[0]?.mimeType;
+    item.providerId = result.providerId;
     item.status = item.outputKey ? "done" : "failed";
     await repo.saveWork(state);
     if (!item.outputKey) throw new LocalizedError(msg("err.photo.noOutput"));
   }
-  if (state.items.some((item) => item.status !== "done")) throw new LocalizedError(msg("err.gameAsset.incomplete"));
+  if (state.items.some((item) => item.status !== "done" && item.status !== "review")) throw new LocalizedError(msg("err.gameAsset.incomplete"));
 }

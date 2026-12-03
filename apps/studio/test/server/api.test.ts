@@ -6,7 +6,7 @@ import { CharacterIdentityCard, STYLE_CUSTOM, STYLE_PACK_IDS, Timeline } from "@
 import { LocalizedError, msg } from "@ys/core/messages";
 import { JsonlLedger } from "@ys/media-gateway";
 import { addGalleryItem, CharacterRepository, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
-import { getJson, putJson } from "@ys/storage";
+import { FsAssetStore, getJson, putJson } from "@ys/storage";
 import { fakeProvider, lastChild, registry, resetStudio, spawn } from "./fakes.ts";
 
 vi.mock("server-only", () => ({}));
@@ -83,6 +83,77 @@ const runningFor = (heartbeatAgoMs: number): Partial<EpisodeState> => ({
 });
 
 describe("photo work API", () => {
+  it("creates, waits, explicitly retries and approves game asset works", async () => {
+    const repo = new ProjectRepo(server.store());
+    const project = await repo.create("Game API");
+    const input = { projectId: project.id, assetType: "icon", names: ["potion"], count: 1, styleDescription: "pixel", maxCostMicroUsd: 100 };
+    expect((await works.POST(post({ workId: "missing" }), params({ id: project.id }))).status).toBe(404);
+    const unsupported = await repo.createWork(project.id, "model3d", {});
+    expect((await works.POST(post({ workId: unsupported.id }), params({ id: project.id }))).status).toBe(404);
+    const started = await works.POST(post({ kind: "game-asset", input }), params({ id: project.id }));
+    expect(started.status).toBe(201);
+    const { work: state } = await started.json();
+    expect(state.kind).toBe("game-asset");
+    expect(spawn).toHaveBeenCalledWith(expect.any(String), expect.arrayContaining(["game-asset", "run", project.id, state.id]), expect.any(Object));
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(409);
+    lastChild().emit("exit", 0);
+    state.waitingFor = "review";
+    await repo.saveWork(state);
+    const waiting = await works.POST(post({ workId: state.id }), params({ id: project.id }));
+    expect((await waiting.json()).job).toBeNull();
+    expect((await works.POST(post({ workId: state.id, retryItems: [1] }), params({ id: project.id }))).status).toBe(400);
+    expect((await works.POST(post({ kind: "game-asset", input: { ...input, projectId: "wrong" } }), params({ id: project.id }))).status).toBe(400);
+    const mismatched = await repo.createWork(project.id, "game-asset", { ...input, projectId: "wrong" });
+    expect((await works.POST(post({ workId: mismatched.id }), params({ id: project.id }))).status).toBe(400);
+    const failingRead = vi.spyOn(server.store(), "get").mockRejectedValueOnce(new Error("storage unavailable"));
+    expect((await works.POST(post({ workId: state.id }), params({ id: project.id }))).status).toBe(500);
+    failingRead.mockRestore();
+    expect((await work.POST(post({ approve: "nope" }), params({ id: project.id, workId: state.id }))).status).toBe(400);
+    const lockKey = `projects/${project.id}/works/${state.id}/lock`;
+    await putJson(server.store(), lockKey, { pid: process.pid, host: hostname(), startedAt: new Date().toISOString(), token: "held" });
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(409);
+    await server.store().delete(lockKey);
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(200);
+    state.waitingFor = "review";
+    state.approved.review = new Date().toISOString();
+    await repo.saveWork(state);
+    const photo = await repo.createWork(project.id, "photo", {});
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: photo.id }))).status).toBe(404);
+    expect((await work.POST(post({ approve: "review" }), params({ id: "bad/id", workId: state.id }))).status).toBe(404);
+    const failedApproval = vi.spyOn(server.store(), "get").mockRejectedValueOnce(new Error("storage unavailable"));
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(500);
+    failedApproval.mockRestore();
+    const compareAndSwap = server.store().compareAndSwap;
+    server.store().compareAndSwap = undefined;
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(400);
+    server.store().compareAndSwap = compareAndSwap;
+    const resumed = await works.POST(post({ workId: state.id, retryItems: [0] }), params({ id: project.id }));
+    expect(resumed.status).toBe(200);
+    expect(spawn).toHaveBeenLastCalledWith(expect.any(String), expect.arrayContaining(["game-asset", "run", project.id, state.id, "--retry-item", "0"]), expect.any(Object));
+    lastChild().emit("exit", 0);
+    await repo.delete(project.id);
+  });
+
+  it("records review approval only after the work has reached its gate", async () => {
+    const repo = new ProjectRepo(server.store());
+    const project = await repo.create("Game review");
+    const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], count: 1, styleDescription: "pixel", maxCostMicroUsd: 100 });
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(409);
+    state.waitingFor = "review";
+    await repo.saveWork(state);
+    const approved = await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }));
+    expect(approved.status).toBe(200);
+    expect((await repo.getWork(project.id, state.id))?.approved.review).toEqual(expect.any(String));
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: "missing" }))).status).toBe(404);
+    const stale = (await repo.getWork(project.id, state.id))!;
+    stale.waitingFor = "review";
+    await repo.saveWork(stale);
+    const racedRead = vi.spyOn(ProjectRepo.prototype, "getWork").mockResolvedValueOnce(stale).mockResolvedValueOnce(null);
+    expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(404);
+    racedRead.mockRestore();
+    await repo.delete(project.id);
+  });
+
   it("creates projects, validates and starts photo work, returns status and shared gallery", async () => {
     expect((await projects.GET(new Request("http://localhost"))).status).toBe(200);
     expect((await projects.POST(post({ name: "  " }))).status).toBe(400);
@@ -239,7 +310,7 @@ describe("photo work API", () => {
     expect(finalCharacters[0]?.identityItems).toHaveLength(11);
     expect(characterRecord?.name).toBe("Mina");
     const invalidKind = await new ProjectRepo(server.store()).createWork(project.id, "game-asset", { prompt: "x" });
-    expect((await works.POST(post({ workId: invalidKind.id }), params({ id: project.id }))).status).toBe(404);
+    expect((await works.POST(post({ workId: invalidKind.id }), params({ id: project.id }))).status).toBe(400);
   });
 
   it("rejects identity-card approval while its character work is running", async () => {
@@ -271,10 +342,12 @@ describe("photo work API", () => {
   });
 });
 
-beforeEach(() => {
+beforeEach(async () => {
   resetStudio();
   registry.providers = [];
   registry.skipped = [];
+  const repo = new ProjectRepo(new FsAssetStore(join(root, ".data", "assets")));
+  for (const project of await repo.list()) if (project.name === "Game review") await repo.delete(project.id);
 });
 afterEach(() => vi.restoreAllMocks());
 

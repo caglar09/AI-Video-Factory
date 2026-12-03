@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { parseArgs } from "node:util";
-import { BudgetTier, Capability, CharacterWorkInput, NewCharacter, PhotoWorkInput, Quality, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
+import { BudgetTier, Capability, CharacterWorkInput, GameAssetInput as GameAssetInputSchema, NewCharacter, parseGameAssetProductionInput, PhotoWorkInput, Quality, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
   createProvidersFromEnv,
@@ -15,7 +15,7 @@ import {
   type RunOptions,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
-import { CharacterRepository, CharacterWorkModule, PhotoWorkModule, ProjectRepo, runWork } from "@ys/pipeline/light";
+import { CharacterRepository, CharacterWorkModule, GameAssetWorkModule, PhotoWorkModule, ProjectRepo, runWork } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { LocalizedError, msg } from "@ys/core/messages";
 import { bankCommand } from "./bank.ts";
@@ -44,6 +44,8 @@ Komutlar:
   photo new <proje> --prompt "..." --budget <USD> [--mode variations|batch] [--count 3] [--batch-prompt "..."]...
   character list | create --name "..." --desc "..." | new <proje> --character <id> --budget <USD> | run <proje> <iş>
   photo run <proje> <iş>              Stüdyo işi veya önceden oluşturulan fotoğraf işini sürdürür
+  game-asset new <proje> --asset-name "iksir" --style "piksel sanat" --max-cost-usd 2 [--count 30] [--dry-run]
+  game-asset run <proje> <iş> [--retry-item 0]  Oyun varlığı işini sürdürür; belirsiz öğeler yalnız açık seçilince denenir
   video  --image yol --prompt "..." [--last yol] [--duration 5]
   tts    --text "..." [--voice id] [--lang tr]
   sfx    --prompt "..." [--duration 3]
@@ -190,6 +192,13 @@ async function main(): Promise<void> {
       mode: { type: "string" },
       size: { type: "string" },
       "batch-prompt": { type: "string", multiple: true },
+      "asset-name": { type: "string", multiple: true },
+      "asset-type": { type: "string" },
+      "style-lock-id": { type: "string" },
+      "background-color": { type: "string" },
+      "max-cost-usd": { type: "string" },
+      "retry-item": { type: "string", multiple: true },
+      "dry-run": { type: "boolean", default: false },
       "style-lock": { type: "boolean", default: false },
       improve: { type: "boolean", default: false },
       min: { type: "string" },
@@ -401,6 +410,9 @@ async function main(): Promise<void> {
     case "character":
       req = { ...base, capability: "t2i" };
       break;
+    case "game-asset":
+      req = { ...base, capability: "t2i" };
+      break;
     default:
       throw new Error(`Bilinmeyen komut: ${command}\n\n${HELP}`);
   }
@@ -455,6 +467,52 @@ async function main(): Promise<void> {
       if (!positionals[2]) throw new Error("Kullanım: photo new <proje> --prompt ...");
       await runPhoto(positionals[2]);
     } else throw new Error("Kullanım: photo new <proje> ... | photo run <proje> <iş>");
+    return;
+  }
+
+  if (command === "game-asset") {
+    const store = createStoreFromEnv(process.env);
+    const repo = new ProjectRepo(store);
+    const makeInput = (projectId: string) => {
+      if (!values["max-cost-usd"]) throw new LocalizedError(msg("err.gameAsset.capRequired"));
+      return parseGameAssetProductionInput(GameAssetInputSchema.parse({
+      projectId,
+      assetType: values["asset-type"] ?? "icon",
+      names: values["asset-name"],
+      description: values.desc ?? "",
+      count: values.count ? Number(values.count) : undefined,
+      styleLockId: values["style-lock-id"],
+      styleDescription: values.style,
+      characterId: values.character,
+      negativePrompt: values.negative ?? "",
+      size: values.size ? Number(values.size) : undefined,
+      backgroundColor: values["background-color"] ?? "#ff00ff",
+      maxCostMicroUsd: usd(positive("--max-cost-usd", values["max-cost-usd"])),
+    }));
+    };
+    const run = async (projectId: string, workId?: string) => {
+      const existing = workId ? await repo.getWork(projectId, workId) : null;
+      if (workId && (!existing || existing.kind !== "game-asset")) throw new Error(`Oyun varlığı işi bulunamadı: ${workId}`);
+      const input = existing ? parseGameAssetProductionInput(existing.input) : makeInput(projectId);
+      const gateway = new MediaGateway({ providers, store, ledger, log: (m) => console.error(`· ${m}`) });
+      if (!existing && values["dry-run"]) {
+        const plan = gateway.plan({ capability: input.characterId ? "i2i_multiref" : "t2i", quality: "standard", prompt: input.description }, { tier: "economy", useLocal: true });
+        console.log(JSON.stringify({ projectId, count: input.count, assetType: input.assetType, styleLockId: input.styleLockId, styleDescription: input.styleDescription, maxCostMicroUsd: input.maxCostMicroUsd, estimateMicroUsd: plan[0] ? plan[0].estimateMicros * input.count : null, providers: plan.map(({ adapter, estimateMicros }) => ({ id: adapter.id, perItemMicroUsd: estimateMicros })) }, null, 2));
+        return;
+      }
+      const state = existing ?? await repo.createWork(projectId, "game-asset", input);
+      const retryItems = values["retry-item"]?.map((index) => {
+        const parsed = Number(index);
+        if (!Number.isInteger(parsed) || parsed < 0) throw new Error("--retry-item sıfır veya daha büyük bir öğe indeksi olmalı");
+        if (parsed >= input.count) throw new LocalizedError(msg("err.gameAsset.retryItems"));
+        return parsed;
+      });
+      const completed = await runWork(store, state, GameAssetWorkModule({ store, gateway, retryItems }), { from: values.from });
+      console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, items: completed.items, paidImageCostMicroUsd: completed.paidImageCostMicroUsd }, null, 2));
+    };
+    if (positionals[1] === "new" && positionals[2]) await run(positionals[2]);
+    else if (positionals[1] === "run" && positionals[2] && positionals[3]) await run(positionals[2], positionals[3]);
+    else throw new Error("Kullanım: game-asset new <proje> --asset-name ... --style ... --max-cost-usd ... [--dry-run] | game-asset run <proje> <iş> [--retry-item n]");
     return;
   }
 
