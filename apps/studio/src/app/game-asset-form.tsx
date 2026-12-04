@@ -150,10 +150,11 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
       <div className="grid gap-4 sm:grid-cols-2"><fieldset><legend className="label">{t("gameAsset.character")}</legend><div className="grid max-h-32 gap-2 overflow-y-auto rounded-lg border border-line p-3">{characters.length ? characters.map((character) => <label key={character.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="characterIds" value={character.id} checked={selectedCharacterIds.includes(character.id)} disabled={!selectedCharacterIds.includes(character.id) && selectedCharacterIds.length >= 4} onChange={(event) => setSelectedCharacterIds((ids) => event.target.checked ? [...ids, character.id] : ids.filter((id) => id !== character.id))} />{character.name}</label>) : <p className="text-sm text-muted">{t("gameAsset.noCharacter")}</p>}</div></fieldset><div><label className="label" htmlFor="backgroundColor">{t("gameAsset.background")}</label><input id="backgroundColor" name="backgroundColor" type="color" defaultValue="#ff00ff" className="field h-11 p-1" /></div></div>
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
       <button type="submit" disabled={busy || !projectId} className="btn-primary justify-center px-4 py-2">{busy ? t("gameAsset.working") : t("gameAsset.generate")}</button>
-      <Link href="/tools" className="text-sm text-accent underline">← {t("tools.title")}</Link>
+      <Link href={projectId ? `/create?project=${encodeURIComponent(projectId)}` : "/create"} className="text-sm text-accent underline">← {t("create.back")}</Link>
     </ToolForm>}
 
     <aside className="card h-fit space-y-4">
+      <div className="sr-only" role="status" aria-live="polite">{busy ? t("gameAsset.working") : work?.waitingFor === "review" ? t("gameAsset.approvalHint") : ""}</div>
       {work ? <>
         <div className="flex items-start justify-between gap-3"><h2 className="font-semibold">{work.id}</h2><StatusChip status={busy ? "running" : error || work.lastError ? "error" : work.waitingFor ? "waiting" : work.done.export ? "done" : "draft"} /></div><p className="text-sm text-muted">{t("gameAsset.cost")}: ${costUsd}</p>
         {work.done.export && typeof work.input.atlasId === "string" && <section className="space-y-3 border-t border-line pt-4">

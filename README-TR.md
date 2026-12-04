@@ -68,7 +68,7 @@ Varlıklar, maliyet defteri ve bölümler varsayılan olarak `.data` altında tu
 
 ## Fotoğraf aracı
 
-**+ Oluştur → Fotoğraf** ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı, stil kilidi ve hazır kimlik kartı seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Her fotoğraf işinde USD bütçe tavanı girilir: yalnız ücretli görsel üretimleri sayılır, LLM giderleri ayrı gösterilir. Sağlayıcı boyut eşlemeleri doğrulanmadığından çıktı şimdilik medium boyutu kullanır. Üretilen görseller ortak galeriye kaydedilir. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..." --budget 1` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
+**+ Oluştur → Fotoğraf** (`/create/photo`) ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı, stil kilidi ve hazır kimlik kartları ya da galeri referans görselleri (`i2i_multiref`) seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Her fotoğraf işinde USD bütçe tavanı girilir: yalnız ücretli görsel üretimleri sayılır, LLM giderleri ayrı gösterilir. Sağlayıcı boyut eşlemeleri doğrulanmadığından çıktı şimdilik medium boyutu kullanır. Üretilen görseller ortak kütüphaneye (`/library`) kaydedilir ve projenin iş sayfasında (`/projects/<id>/works/<work-id>`) açılır. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..." --budget 1`, `pnpm ys photo new <proje-kimliği> --prompt "..." [--ref öğe-kimliği] --dry-run` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
 
 ## Video aracı
 

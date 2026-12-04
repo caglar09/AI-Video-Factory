@@ -36,10 +36,4 @@ describe("shared work shells", () => {
     const page = await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) });
     expect(page).toBeTruthy();
   });
-
-  it("redirects the old 3D work URL to the shared work page", async () => {
-    state.work = { id: "w1", projectId: "p1", kind: "model3d", input: {} };
-    const { default: Model3dWorkPage } = await import("../../src/app/tools/model3d/[projectId]/[workId]/page.tsx");
-    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: "p1", workId: "w1" }) })).rejects.toThrow("NEXT_REDIRECT:/projects/p1/works/w1");
-  });
 });
