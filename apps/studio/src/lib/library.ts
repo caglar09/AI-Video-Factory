@@ -40,10 +40,10 @@ export function filterLibrary(episodes: EpisodeSummary[], filters: LibraryFilter
     .sort((a, b) => (filters.sort === "oldest" ? 1 : -1) * (a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)));
 }
 
-export function libraryHref(filters: LibraryFilters, changes: Partial<LibraryFilters> & { page?: number } = {}): string {
+export function libraryHref(filters: LibraryFilters, changes: Partial<LibraryFilters> & { page?: number } = {}, basePath = "/"): string {
   const values = { ...filters, ...changes }, query = new URLSearchParams();
   for (const [key, value] of Object.entries(values)) if (value !== undefined) query.set(key, String(value));
-  return query.size ? `/?${query}` : "/";
+  return query.size ? `${basePath}?${query}` : basePath;
 }
 
 export function libraryCosts(episodes: EpisodeSummary[], entries: CostEntry[]) {

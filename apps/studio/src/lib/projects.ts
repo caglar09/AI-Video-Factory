@@ -97,7 +97,7 @@ function workHref(work: WorkState, episodeExists: boolean, hasOutputs: boolean):
   if (work.kind === "model3d") return `/projects/${work.projectId}/works/${work.id}`;
   if (work.kind === "game-asset") return `/projects/${work.projectId}/works/${work.id}`;
   if (work.kind === "character") return typeof work.input.characterId === "string" ? `/characters/${work.input.characterId}` : "/characters";
-  return hasOutputs ? `/gallery?projectId=${work.projectId}` : undefined;
+  return hasOutputs ? `/library?projectId=${work.projectId}` : undefined;
 }
 
 /** Tüm projelerin özetlerini (tür sayaçları, durumlar, maliyet ve otomatik video işareti) toplar. */
