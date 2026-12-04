@@ -295,7 +295,8 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
   try {
     session = await AcpSession.open(backend, deps.acpSpawn, abort.signal);
     if (call.images?.length && !session.info.images) throw new AgentError(msg("agent.acpNoImages", { agent: call.name, backend: backend.label }), 0, model, call.name);
-    await session.configure(choice.model, call.effort, backend.custom.some((m) => m.id === choice.model));
+    const unverified = backend.models.some((m) => m.id === choice.model && m.unverified);
+    await session.configure(choice.model, call.effort, backend.custom.some((m) => m.id === choice.model) || unverified);
     const schema = JSON.stringify(toOutputSchema(call.schema));
     let blocks: AcpBlock[] = [
       { type: "text", text: `${call.system}\n\n${ACP_RULES}` },
@@ -324,7 +325,15 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
     if (abort.signal.aborted) throw new AgentError(msg("agent.timeout", { agent: call.name, sec: timeoutMs / 1000 }), 0, model, call.name, true);
     if (e instanceof AgentError) throw e;
     if (e instanceof AcpToolError) throw new AgentError(msg("agent.acpTool", { agent: call.name, title: e.title }), 0, model, call.name);
-    if (e instanceof AcpRpcError) throw new AgentError(msg("agent.acpError", { agent: call.name, detail: e.message.slice(0, 300) }), 0, model, call.name, ACP_TRANSIENT.test(e.message));
+    if (e instanceof AcpRpcError) {
+      throw new AgentError(
+        msg("agent.acpError", { agent: call.name, backend: backend.label, model: choice.model, detail: e.message.slice(0, 600) }),
+        0,
+        model,
+        call.name,
+        ACP_TRANSIENT.test(e.message),
+      );
+    }
     if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new AgentError(msg("agent.acpSpawn", { agent: call.name, command: backend.command }), 0, model, call.name);
     throw e;
   } finally {

@@ -63,6 +63,26 @@ interface Pending {
   reject: (err: Error) => void;
 }
 
+/** JSON-RPC hata gövdesini ve varsa stderr çıktısını tek satırda birleştirir (yalnız "Internal error" kalmasın). */
+function formatRpcError(error: { message?: string; data?: unknown }, stderr: string): string {
+  const base = error.message ?? "error";
+  const parts = [base];
+  if (error.data !== undefined && error.data !== null) {
+    const extra = typeof error.data === "string"
+      ? error.data
+      : typeof error.data === "object" && typeof (error.data as { message?: unknown }).message === "string"
+        ? (error.data as { message: string }).message
+        : typeof error.data === "object" && typeof (error.data as { details?: unknown }).details === "string"
+          ? (error.data as { details: string }).details
+          : JSON.stringify(error.data);
+    const trimmed = extra.trim();
+    if (trimmed && !base.includes(trimmed)) parts.push(trimmed);
+  }
+  const stderrLine = stderr.trim().split("\n").map((l) => l.trim()).filter(Boolean).at(-1);
+  if (stderrLine && !parts.some((p) => p.includes(stderrLine))) parts.push(stderrLine);
+  return parts.join(" — ");
+}
+
 /** Satır tabanlı JSON-RPC bağlantısı. Ajandan gelen istekler `onRequest`, bildirimler `onNotify` ile karşılanır. */
 class Rpc {
   private next = 1;
@@ -94,7 +114,7 @@ class Rpc {
   }
 
   private handle(line: string) {
-    let message: { id?: number | string; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { code?: number; message?: string } };
+    let message: { id?: number | string; method?: string; params?: Record<string, unknown>; result?: unknown; error?: { code?: number; message?: string; data?: unknown } };
     try {
       message = JSON.parse(line);
     } catch {
@@ -105,7 +125,7 @@ class Rpc {
     const waiting = typeof message.id === "number" ? this.pending.get(message.id) : undefined;
     if (!waiting) return;
     this.pending.delete(message.id as number);
-    if (message.error) waiting.reject(new AcpRpcError(waiting.method, message.error.code ?? 0, message.error.message ?? "error"));
+    if (message.error) waiting.reject(new AcpRpcError(waiting.method, message.error.code ?? 0, formatRpcError(message.error, this.stderr)));
     else waiting.resolve(message.result);
   }
 
