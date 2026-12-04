@@ -121,7 +121,7 @@ export default async function VideosPage({ searchParams }: { searchParams: Promi
                   <div className="relative hidden aspect-video w-44 shrink-0 overflow-hidden rounded-lg bg-panel-2 sm:block">
                     {thumb ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={thumb} alt="" loading="lazy" className="h-full w-full object-cover" />
+                      <img src={thumb} alt={e.title ?? e.input.topic} loading="lazy" className="h-full w-full object-cover" />
                     ) : (
                       <Film size={22} className="absolute inset-0 m-auto text-muted/40" />
                     )}

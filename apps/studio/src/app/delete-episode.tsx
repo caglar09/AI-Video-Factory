@@ -43,7 +43,7 @@ export function DeleteEpisode({ id, title, running }: { id: string; title: strin
         disabled={running}
         aria-label={t("home.delete")}
         title={running ? t("home.delete.running") : t("home.delete")}
-        className="absolute right-2 bottom-2 cursor-pointer rounded-lg p-1.5 text-muted transition hover:bg-panel-2 hover:text-bad disabled:cursor-not-allowed disabled:opacity-30"
+        className="absolute right-1.5 bottom-1.5 inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg text-muted transition hover:bg-panel-2 hover:text-bad disabled:cursor-not-allowed disabled:opacity-30"
       >
         <Trash2 size={15} />
       </button>

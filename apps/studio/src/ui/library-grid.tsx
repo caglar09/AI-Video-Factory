@@ -37,7 +37,7 @@ export function LibraryGrid({ items, total, filters, projects, characterOptions,
   const next = offset + 24;
   const previous = Math.max(0, offset - 24);
   return <>
-    <form action={basePath} method="get" className="flex flex-wrap items-end gap-3">
+    <form action={basePath} method="get" className="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
       {projectLocked && filters.projectId && <input type="hidden" name="projectId" value={filters.projectId} />}
       <div><label className="label" htmlFor="libraryKind">{t("gallery.kind")}</label><select id="libraryKind" name="kind" defaultValue={filters.kind ?? "all"} className="field"><option value="all">{t("gallery.kind.all")}</option>{(["photo", "character", "game-asset", "model3d", "video"] as WorkKindId[]).map((kind) => <option key={kind} value={kind}>{t(`work.kind.${kind}.title`)}</option>)}</select></div>
       {!projectLocked && <div><label className="label" htmlFor="libraryProject">{t("gallery.project")}</label><select id="libraryProject" name="projectId" defaultValue={filters.projectId ?? ""} className="field"><option value="">{t("gallery.project.all")}</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>}

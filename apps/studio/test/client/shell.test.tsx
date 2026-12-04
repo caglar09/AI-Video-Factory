@@ -196,4 +196,45 @@ describe("NavMenu", () => {
     expect(createHref("/create/photo", "p1")).toBe("/create/photo?project=p1");
     expect(createHref("/create/photo")).toBe("/create/photo");
   });
+
+  it("mobilde çekmece menüsünü açıp kapatır ve alt Oluştur bağlantısında proje bağlamını korur", () => {
+    nav.path = "/projects/proj-9";
+    renderIn(<NavMenu />, "tr");
+    const toggle = screen.getByRole("button", { name: "Menüyü aç" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.getAttribute("aria-controls")).toBe("mobile-nav-drawer");
+    expect(document.getElementById("mobile-nav-drawer")).toBeNull();
+
+    // Sabit alt çubuktaki + Oluştur bağlantısı aktif projeyi taşır
+    expect(screen.getByRole("link", { name: "Oluştur" }).getAttribute("href")).toBe("/create?project=proj-9");
+
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Menüyü kapat" }).getAttribute("aria-expanded")).toBe("true");
+    const drawer = document.getElementById("mobile-nav-drawer")!;
+    expect(drawer).toBeTruthy();
+    expect(drawer.querySelector('a[href="/projects"][aria-current="page"]')).toBeTruthy();
+    expect(drawer.querySelector('a[href="/create/photo?project=proj-9"]')).toBeTruthy();
+    expect(drawer.querySelector('a[href="/settings/agents"]')).toBeTruthy();
+
+    // Diğer Escape tuşu dışı tuşlar kapatmaz, Escape kapatır
+    fireEvent.keyDown(document, { key: "Enter" });
+    expect(document.getElementById("mobile-nav-drawer")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(document.getElementById("mobile-nav-drawer")).toBeNull();
+
+    // Çekmecedeki bir bağlantıya tıklayınca kapanır
+    fireEvent.click(screen.getByRole("button", { name: "Menüyü aç" }));
+    const link = document.getElementById("mobile-nav-drawer")!.querySelector('a[href="/library"]')!;
+    fireEvent.click(link);
+    expect(document.getElementById("mobile-nav-drawer")).toBeNull();
+
+    // Birincil, Oluştur ve Ayarlar bağlantılarının hepsi tıklanınca çekmeceyi kapatır
+    fireEvent.click(screen.getByRole("button", { name: "Menüyü aç" }));
+    fireEvent.click(document.getElementById("mobile-nav-drawer")!.querySelector('a[href="/create/photo?project=proj-9"]')!);
+    expect(document.getElementById("mobile-nav-drawer")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Menüyü aç" }));
+    fireEvent.click(document.getElementById("mobile-nav-drawer")!.querySelector('a[href="/settings/agents"]')!);
+    expect(document.getElementById("mobile-nav-drawer")).toBeNull();
+  });
 });

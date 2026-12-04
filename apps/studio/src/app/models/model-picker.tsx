@@ -127,7 +127,7 @@ export function ModelPicker({
                 if (r) pick(r.value);
               } else if (e.key === "Escape") close();
             }}
-            className="w-full rounded-t-md border-b border-line bg-panel-2 px-3 py-2 text-sm outline-none"
+            className="w-full rounded-t-md border-b border-line bg-panel-2 px-3 py-2 text-sm"
           />
           <ul role="listbox" className="max-h-72 overflow-auto py-1 text-sm">
             {rows.length === 0 && <li className="px-3 py-2 text-muted">{t("models.noMatch")}</li>}

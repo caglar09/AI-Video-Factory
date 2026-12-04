@@ -1,8 +1,8 @@
 import type { FormHTMLAttributes, ReactNode } from "react";
 
-/** Araç ve üretim ayrıntıları için ortak sayfa kabuğu. */
+/** Araç ve üretim ayrıntıları için ortak sayfa kabuğu (tek main landmark layout.tsx içindedir). */
 export function WorkShell({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <main className={`mx-auto max-w-6xl space-y-6 px-4 py-8 ${className}`}>{children}</main>;
+  return <div className={`mx-auto max-w-6xl space-y-6 ${className}`}>{children}</div>;
 }
 
 /** Oluşturma formlarının ortak kart düzeni. */

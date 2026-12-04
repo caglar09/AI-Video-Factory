@@ -4,14 +4,22 @@
   --color-ink: #0e0e10;
   --color-panel: #17171a;
   --color-panel-2: #1f1f23;
+  --color-surface: #1f1f23;
   --color-line: #2c2c31;
-  --color-muted: #9a9aa3;
+  --color-muted: #a1a1aa;
   --color-accent: #f2b33d;
   --color-accent-ink: #1a1405;
   --color-ok: #4fbf7a;
-  --color-bad: #e5604d;
+  --color-good: #4fbf7a;
+  --color-warn: #f4b03e;
+  --color-bad: #f06d5a;
   --color-run: #5aa9ff;
   --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+}
+
+html,
+body {
+  overflow-x: clip;
 }
 
 body {
@@ -29,7 +37,7 @@ body {
 }
 
 @utility btn {
-  @apply inline-flex cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40;
+  @apply inline-flex min-h-11 md:min-h-0 cursor-pointer items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40;
 }
 
 @utility btn-primary {
@@ -40,8 +48,12 @@ body {
   @apply btn border border-line bg-panel-2 hover:border-muted;
 }
 
+@utility btn-secondary {
+  @apply btn border border-line bg-panel-2 text-white hover:border-muted;
+}
+
 @utility field {
-  @apply w-full rounded-xl border border-line bg-panel-2 px-3 py-2 text-sm outline-none focus:border-accent;
+  @apply w-full rounded-xl border border-line bg-panel-2 px-3 py-2 text-sm focus:border-accent;
 }
 
 @utility chip {

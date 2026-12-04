@@ -64,7 +64,7 @@ export function ProjectsBoard({ initialProjects }: { initialProjects: ProjectSum
 
       <div className="card grid gap-4 md:grid-cols-[minmax(0,1fr)_280px]">
         <form onSubmit={submit} className="flex flex-wrap items-end gap-2">
-          <div className="min-w-[200px] flex-1">
+          <div className="min-w-0 w-full flex-1 sm:w-auto">
             <label className="label" htmlFor="new-project-name">
               {t("projects.new")}
             </label>
