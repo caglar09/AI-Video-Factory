@@ -22,12 +22,16 @@ describe("photo prompt agent wiring", () => {
     deps.agentDeps.log?.("prompt agent");
     expect(log).toHaveBeenCalledWith("prompt agent");
     await deps.onAgentResult({ data: { prompt: "p" }, name: "art-director", model: "claude-haiku-5-5", costUsd: 0.02, durationMs: 50 });
+    await deps.onAgentResult({ data: { prompt: "p2" }, name: "art-director", model: "acp:agy:cheap", costUsd: 0, durationMs: 30 });
     await deps.onAgentFailure({ costUsd: 0.01, model: "claude-haiku-5-5", message: "agent call failed" });
+    await deps.onAgentFailure({ costUsd: 0, model: "acp:agy:cheap", message: "acp failed" });
     await deps.onAgentFailure({ costUsd: 0.001, message: "ACP call failed without usage model" });
     expect(ledger.entries).toEqual([
       expect.objectContaining({ episodeId: "work-1", stage: "prompt", refId: "art-director", providerId: "claude:claude-haiku-5-5", capability: "llm", estimateMicros: 20_000, cacheHit: false, requestHash: "photo:work-1:prompt:1", durationMs: 50 }),
-      expect.objectContaining({ episodeId: "work-1", stage: "prompt", providerId: "claude:claude-haiku-5-5", capability: "llm", estimateMicros: 10_000, error: expect.any(String), requestHash: "photo:work-1:prompt:2" }),
-      expect.objectContaining({ providerId: "claude:?", estimateMicros: 1_000, requestHash: "photo:work-1:prompt:3" }),
+      expect.objectContaining({ episodeId: "work-1", stage: "prompt", refId: "art-director", providerId: "acp:agy:cheap", capability: "llm", estimateMicros: 0, cacheHit: false, requestHash: "photo:work-1:prompt:2", durationMs: 30 }),
+      expect.objectContaining({ episodeId: "work-1", stage: "prompt", providerId: "claude:claude-haiku-5-5", capability: "llm", estimateMicros: 10_000, error: expect.any(String), requestHash: "photo:work-1:prompt:3" }),
+      expect.objectContaining({ episodeId: "work-1", stage: "prompt", providerId: "acp:agy:cheap", capability: "llm", estimateMicros: 0, error: expect.any(String), requestHash: "photo:work-1:prompt:4" }),
+      expect.objectContaining({ providerId: "claude:?", estimateMicros: 1_000, requestHash: "photo:work-1:prompt:5" }),
     ]);
   });
 });

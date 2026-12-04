@@ -175,6 +175,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
               prompt,
               negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined,
               aspectRatio: input.aspectRatio,
+              sizePreset: input.sizePreset,
               seed: seedFor(state.projectId, state.id, index + attempt - 1),
               refs,
             }, {
@@ -208,7 +209,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           }
           if (character && best) best.draws = draws;
           if (!character) {
-            const result = await deps.gateway.generate({ capability: "t2i", quality: input.quality, prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, seed: seedFor(state.projectId, state.id, index) }, {
+            const result = await deps.gateway.generate({ capability: "t2i", quality: input.quality, prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index) }, {
               policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, budgetCapMicros: usd(budgetUsd), signal,
             });
             const file = result.files[0];
