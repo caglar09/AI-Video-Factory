@@ -44,14 +44,14 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
           {t("projects.detail.breadcrumb")}
         </Link>
         <span>›</span>
-        <span className="text-white">{project.name}</span>
+        <span className="min-w-0 break-words text-white [overflow-wrap:anywhere]">{project.name}</span>
       </nav>
 
       <header className="card grid gap-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight">{project.name}</h1>
+              <h1 className="min-w-0 break-words text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{project.name}</h1>
               {summary.autoVideo && (
                 <span className="rounded-full border border-line bg-panel-2 px-2.5 py-0.5 text-xs text-muted">
                   {t("projects.autoBadge")}
@@ -122,14 +122,14 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
           <h2 className="text-base font-semibold text-accent">{t("projects.detail.waitingSection")}</h2>
           <ul className="grid gap-2">
             {waitingWorks.map((item) => (
-              <li key={item.work.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel-2 px-3 py-2 text-sm">
-                <div>
+              <li key={item.work.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-line bg-panel-2 px-3 py-2 text-sm">
+                <div className="min-w-0 break-words [overflow-wrap:anywhere]">
                   <span className="mr-2 text-xs text-muted">{t(`work.kind.${item.work.kind}.title` as MessageKey)}</span>
                   <span className="font-medium">{item.title}</span>
                   {item.status.gate && <span className="ml-2 text-xs text-accent">· {item.status.gate}</span>}
                 </div>
                 {item.href && (
-                  <Link href={item.href} className="text-xs font-medium text-accent hover:underline">
+                    <Link href={item.href} className="shrink-0 whitespace-nowrap text-xs font-medium text-accent hover:underline">
                     {t(item.work.kind === "video" ? "projects.detail.openEpisode" : "projects.detail.openWork")} →
                   </Link>
                 )}
@@ -146,15 +146,15 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
             {errorWorks.map((item) => {
               const budget = typeof item.work.input.budgetUsd === "number" ? item.work.input.budgetUsd : undefined;
               return (
-                <li key={item.work.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel-2 px-3 py-2 text-sm">
+                <li key={item.work.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-line bg-panel-2 px-3 py-2 text-sm">
                   <div className="min-w-0 space-y-0.5">
                     <div>
                       <span className="mr-2 text-xs text-muted">{t(`work.kind.${item.work.kind}.title` as MessageKey)}</span>
-                      <span className="font-medium">{item.title}</span>
+                      <span className="break-words font-medium [overflow-wrap:anywhere]">{item.title}</span>
                     </div>
-                    {item.work.lastError && <p className="text-xs text-bad">{item.work.lastError.message}</p>}
+                    {item.work.lastError && <p className="break-words text-xs text-bad [overflow-wrap:anywhere]">{item.work.lastError.message}</p>}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {item.work.kind === "photo" && (
                       <PhotoRetryButton projectId={project.id} workId={item.work.id} initialBudgetUsd={budget} />
                     )}
@@ -181,7 +181,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
           </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {recentOutputs.map((item) => (
-              <div key={item.id} className="overflow-hidden rounded-xl border border-line bg-panel-2">
+              <div key={item.id} className="min-w-0 overflow-hidden rounded-xl border border-line bg-panel-2">
                 {item.media === "model3d" ? (
                   <Link
                     href={`/projects/${item.source.projectId}/works/${item.source.workId}`}
@@ -189,6 +189,10 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                   >
                     3D · GLB
                   </Link>
+                ) : item.source.kind === "game-asset" ? (
+                  <div className="flex aspect-square w-full items-center justify-center bg-panel p-2">
+                    <img src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} className="h-full w-full object-contain" />
+                  </div>
                 ) : (
                   <img src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} className="aspect-square w-full object-cover" />
                 )}
@@ -209,14 +213,14 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
               const budget = typeof item.work.input.budgetUsd === "number" ? item.work.input.budgetUsd : undefined;
               const isPhotoFailed = item.work.kind === "photo" && item.status.status === "error";
               return (
-                <li key={item.work.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel-2 px-3 py-2.5 text-sm">
+                <li key={item.work.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-line bg-panel-2 px-3 py-2.5 text-sm">
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded border border-line px-1.5 py-0.5 text-xs text-muted">
                         {t(`work.kind.${item.work.kind}.title` as MessageKey)}
                       </span>
-                      <span className="font-medium">{item.title}</span>
-                      <span className={`rounded-full border px-2 py-0.5 text-xs ${STATUS_TONE[item.status.status]}`}>
+                      <span className="min-w-0 break-words font-medium [overflow-wrap:anywhere]">{item.title}</span>
+                      <span className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs ${STATUS_TONE[item.status.status]}`}>
                         {t(`work.status.${item.status.status}` as MessageKey)}
                       </span>
                     </div>
@@ -224,9 +228,9 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                       {fmt.date(item.work.createdAt)} · {fmt.usd(item.costMicros / 1_000_000)}
                       {item.outputs.length > 0 && ` · ${t("projects.counts.outputs", { n: item.outputs.length })}`}
                     </div>
-                    {item.work.lastError && <p className="text-xs text-bad">{item.work.lastError.message}</p>}
+                    {item.work.lastError && <p className="break-words text-xs text-bad [overflow-wrap:anywhere]">{item.work.lastError.message}</p>}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {isPhotoFailed && (
                       <PhotoRetryButton projectId={project.id} workId={item.work.id} initialBudgetUsd={budget} />
                     )}

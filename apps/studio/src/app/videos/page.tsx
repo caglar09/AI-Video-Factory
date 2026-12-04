@@ -116,7 +116,7 @@ export default async function VideosPage({ searchParams }: { searchParams: Promi
             const usd = costs.byId.get(e.id)!.total / 1_000_000;
             const queue = libraryQueue(e);
             return (
-              <li key={e.id} className="relative">
+              <li key={e.id} className="relative min-w-0">
                 <Link href={`/episodes/${e.id}`} className="card flex gap-4 p-3 transition hover:border-muted">
                   <div className="relative hidden aspect-video w-44 shrink-0 overflow-hidden rounded-lg bg-panel-2 sm:block">
                     {thumb ? (
@@ -127,17 +127,17 @@ export default async function VideosPage({ searchParams }: { searchParams: Promi
                     )}
                   </div>
                   <div className="grid min-w-0 flex-1 grid-cols-1 content-between gap-2 py-0.5">
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-start justify-between gap-3">
                       <div className="min-w-0">
                         {seriesOf(e) && filter === undefined && <div className="text-[11px] font-medium text-accent">{seriesOf(e)}</div>}
-                        <div className="break-words font-medium">{e.title ?? e.input.topic}</div>
-                        <div className="mt-1 text-xs text-muted">
+                        <div className="break-words font-medium [overflow-wrap:anywhere]">{e.title ?? e.input.topic}</div>
+                        <div className="mt-1 break-words text-xs text-muted [overflow-wrap:anywhere]">
                           {e.input.lang.toUpperCase()} · {fmt.duration(e.input.targetSec)} · {t(kindLabel(e.input))} ·{" "}
                           {fmt.date(e.createdAt)}
                         </div>
                         {queue && <p className="mt-1 text-xs text-accent">{t(`library.queue.${queue}`)}</p>}
                       </div>
-                      <Badge status={st.status}>{statusLabel(t, st)}</Badge>
+                      <span className="shrink-0"><Badge status={st.status}>{statusLabel(t, st)}</Badge></span>
                     </div>
                     <div className="flex items-center gap-3 pr-8">
                       <ol className="flex flex-1 gap-0.5" aria-label={t("home.stages", { done: Object.keys(e.done).length, total: STAGES.length })}>
