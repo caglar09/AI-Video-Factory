@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@ys/core": "workspace:*",
-    "@ys/storage": "workspace:*"
+    "@ys/storage": "workspace:*",
+    "@ys/video": "workspace:*"
   }
 }

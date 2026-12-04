@@ -13,4 +13,14 @@ export { FAL_MODELS } from "./providers/fal-models.ts";
 export { OmniRouteImageAdapter, OmniRouteI2IAdapter, omniRouteRoot } from "./providers/omniroute.ts";
 export { CodexCliImageAdapter } from "./providers/codex-cli-image.ts";
 export { GeminiImageAdapter, GeminiTtsAdapter, OmniVideoAdapter, VeoAdapter } from "./providers/gemini.ts";
+export {
+  SAY_RATE_MAX,
+  SAY_RATE_MIN,
+  SAY_VOICES,
+  SayTtsAdapter,
+  parseSayRate,
+  selectSayVoice,
+  validateSayVoice,
+  type SayTtsOptions,
+} from "./providers/say-tts.ts";
 export { WhisperCppSttAdapter, whisperWords, type WhisperRun } from "./providers/whisper.ts";

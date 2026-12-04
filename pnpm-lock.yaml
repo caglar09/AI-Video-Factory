@@ -201,6 +201,9 @@ importers:
       '@ys/storage':
         specifier: workspace:*
         version: link:../storage
+      '@ys/video':
+        specifier: workspace:*
+        version: link:../video
 
   packages/pipeline:
     dependencies:

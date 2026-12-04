@@ -9,6 +9,7 @@ import { ElevenLabsMusicAdapter, ElevenLabsSfxAdapter, ElevenLabsSttAdapter, Ele
 import { FalAdapter } from "./providers/fal.ts";
 import { FAL_MODELS } from "./providers/fal-models.ts";
 import { GeminiImageAdapter, GeminiTtsAdapter, OmniVideoAdapter, VeoAdapter } from "./providers/gemini.ts";
+import { SayTtsAdapter } from "./providers/say-tts.ts";
 import { msg, type Msg } from "@ys/core";
 import type { ProviderAdapter } from "./types.ts";
 
@@ -53,6 +54,7 @@ export function createProvidersFromEnv(
   env: NodeJS.ProcessEnv,
   comfyDir = DEFAULT_COMFY_DIR,
   now = new Date(),
+  platform = process.platform,
 ): RegistryReport {
   const providers: ProviderAdapter[] = [];
   const skipped: Msg[] = [];
@@ -215,6 +217,18 @@ export function createProvidersFromEnv(
   else skipped.push(msg("gw.skip.whisper"));
 
   if (!env.YS_IMAGE_CLI?.split(",").map((id) => id.trim()).includes("codex")) skipped.push(msg("gw.skip.codexImage"));
+
+  // --- Yerel macOS say TTS (ücretsiz, isteğe bağlı) ---
+  const sayEnabled = env.YS_TTS_LOCAL?.split(",").map((id) => id.trim()).includes("say");
+  if (sayEnabled) {
+    if (platform === "darwin") {
+      providers.push(new SayTtsAdapter({ voice: env.YS_SAY_VOICE, rate: env.YS_SAY_RATE, platform }));
+    } else {
+      skipped.push(msg("gw.skip.sayDarwin", { platform }));
+    }
+  } else {
+    skipped.push(msg("gw.skip.say"));
+  }
 
   return { providers, skipped };
 }
