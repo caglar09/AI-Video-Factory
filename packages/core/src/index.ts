@@ -4,6 +4,7 @@ export * from "./work-kinds.ts";
 export * from "./video-presets.ts";
 export * from "./characters.ts";
 export * from "./photo.ts";
+export * from "./model3d.ts";
 export * from "./benchmark-review.ts";
 export * from "./intent.ts";
 export * from "./research.ts";

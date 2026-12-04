@@ -19,6 +19,7 @@ const GROUPS: { title: MessageKey; roles: AgentRole[] }[] = [
   { title: "models.group.footage", roles: ["footage-editor", "footage-inspector"] },
   { title: "models.group.youtube", roles: ["youtube-analyst", "youtube-curator"] },
   { title: "models.group.motion", roles: ["motion-director", "film-critic"] },
+  { title: "models.group.model3d", roles: ["model3d-designer"] },
   { title: "models.group.image", roles: ["director"] },
 ];
 

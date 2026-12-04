@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { BudgetTier, Capability, CharacterWorkInput, GameAssetInput as GameAssetInputSchema, NewCharacter, parseGameAssetProductionInput, PhotoWorkInput, Quality, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
+import { BudgetTier, Capability, CharacterWorkInput, GameAssetInput as GameAssetInputSchema, Model3dWorkInput, NewCharacter, parseGameAssetProductionInput, PhotoWorkInput, Quality, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
   createProvidersFromEnv,
@@ -15,7 +15,7 @@ import {
   type RunOptions,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
-import { CharacterRepository, CharacterWorkModule, GameAssetWorkModule, PhotoWorkModule, ProjectRepo, runWork } from "@ys/pipeline/light";
+import { CharacterRepository, CharacterWorkModule, GameAssetWorkModule, Model3dWorkModule, PhotoWorkModule, ProjectRepo, runWork } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { LocalizedError, msg } from "@ys/core/messages";
 import { bankCommand } from "./bank.ts";
@@ -26,6 +26,7 @@ import { doctorCommand } from "./doctor.ts";
 import { skillsCommand } from "./skills.ts";
 import { photoAgentDependencies } from "./photo-agent.ts";
 import { characterAgentDependencies } from "./character-agent.ts";
+import { model3dAgentDependencies } from "./model3d-agent.ts";
 
 const LEDGER_FILE = ".data/ledger.jsonl";
 const WORK_DIR = ".data/episodes";
@@ -44,6 +45,8 @@ Komutlar:
   photo new <proje> --prompt "..." --budget <USD> [--mode variations|batch] [--count 3] [--batch-prompt "..."]...
   character list | create --name "..." --desc "..." | new <proje> --character <id> --budget <USD> | run <proje> <iş>
   photo run <proje> <iş>              Stüdyo işi veya önceden oluşturulan fotoğraf işini sürdürür
+  model3d new <proje> --prompt "..." [--style-pack <id>] [--approve]
+  model3d run|approve <proje> <iş>    3D model işini sürdürür veya önizleme kapısını onaylar
   game-asset new <proje> --asset-name "iksir" --style "piksel sanat" --max-cost-usd 2 [--count 30] [--dry-run]
   game-asset run <proje> <iş> [--retry-item 0]  Oyun varlığı işini sürdürür; belirsiz öğeler yalnız açık seçilince denenir
   game-asset export <proje> <iş> [--output-dir atlas-klasörü]  Onaylı atlas dosyalarını yerel diske indirir
@@ -116,6 +119,12 @@ async function loadRef(path: string, role: RefInput["role"]): Promise<RefInput> 
   const mimeType = MIME[extname(path).toLowerCase()];
   if (!mimeType) throw new Error(`Desteklenmeyen dosya türü: ${path}`);
   return { role, bytes: new Uint8Array(await readFile(path)), mimeType };
+}
+
+async function ensurePreviewApproved(repo: ProjectRepo, work: { projectId: string; id: string; kind: "model3d"; createdAt: string; input: Record<string, unknown>; done: Record<string, string>; approved: Record<string, string>; stats: Record<string, number> }, approve: boolean): Promise<void> {
+  if (!approve) return;
+  work.approved.preview ??= new Date().toISOString();
+  await repo.saveWork(work);
 }
 
 function createLedger(): CostLedger {
@@ -220,6 +229,7 @@ async function main(): Promise<void> {
       version: { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       "check-local": { type: "boolean", default: false },
+      approve: { type: "boolean", default: false },
     },
   });
 
@@ -368,6 +378,36 @@ async function main(): Promise<void> {
       minutes: values.minutes,
       lang: values.lang,
     });
+  }
+
+  if (command === "model3d") {
+    const store = createStoreFromEnv(process.env);
+    const repo = new ProjectRepo(store);
+    const runModel3d = async (projectId: string, workId: string | undefined, approveFlag: boolean) => {
+      const state = workId ? await repo.getWork(projectId, workId) : null;
+      if (workId && !state) throw new Error(`3D model işi bulunamadı: ${workId}`);
+      if (state && state.kind !== "model3d") throw new Error("Bu iş 3D model işi değil");
+      const input = Model3dWorkInput.parse(state?.input ?? { prompt: values.prompt, stylePackId: values["style-pack"] });
+      const work = state ?? await repo.createWork(projectId, "model3d", input);
+      await ensurePreviewApproved(repo, work as Parameters<typeof ensurePreviewApproved>[1], approveFlag);
+      const agentDeps = await model3dAgentDependencies(store, ledger, work.id, console.error);
+      const completed = await runWork(store, work, Model3dWorkModule({ store, ...agentDeps, log: console.error }), { from: values.from });
+      console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, output: completed.input.model3dOutput }, null, 2));
+    };
+    const sub = positionals[1];
+    if (sub === "run") {
+      if (!positionals[2] || !positionals[3]) throw new Error("Kullanım: model3d run <proje> <iş>");
+      await runModel3d(positionals[2], positionals[3], values.approve);
+    } else if (sub === "approve") {
+      if (!positionals[2] || !positionals[3]) throw new Error("Kullanım: model3d approve <proje> <iş>");
+      await runModel3d(positionals[2], positionals[3], true);
+    } else if (sub === "new") {
+      if (!positionals[2]) throw new Error("Kullanım: model3d new <proje> --prompt ...");
+      await runModel3d(positionals[2], undefined, values.approve);
+    } else {
+      throw new Error("Kullanım: model3d new <proje> ... | model3d run <proje> <iş> | model3d approve <proje> <iş>");
+    }
+    return;
   }
 
   const tier = BudgetTier.parse(values.tier);

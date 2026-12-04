@@ -182,10 +182,16 @@ describe("runWork", () => {
     expect(await s.get(`projects/p/works/w/state.json`)).not.toBeNull();
   });
 
-  it("rejects remaining planned kinds before invoking their module", async () => {
+  it("rejects planned kinds before invoking their module", async () => {
     const stage = vi.fn(async () => undefined);
-    await expect(runWork(store(), { ...state(), kind: "model3d" }, { kind: "model3d", stages: { brief: stage } }, { only: "brief" })).rejects.toThrow("henüz hazır değil");
-    expect(stage).not.toHaveBeenCalled();
+    const kind = WORK_KINDS_BY_ID.model3d as { status: "ready" | "planned" };
+    kind.status = "planned";
+    try {
+      await expect(runWork(store(), { ...state(), kind: "model3d" }, { kind: "model3d", stages: { plan: stage } }, { only: "plan" })).rejects.toThrow("henüz hazır değil");
+      expect(stage).not.toHaveBeenCalled();
+    } finally {
+      kind.status = "ready";
+    }
   });
 
   it("holds a project and work scoped lock for the full run", async () => {

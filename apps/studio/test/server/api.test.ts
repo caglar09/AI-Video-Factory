@@ -149,7 +149,7 @@ describe("photo work API", () => {
     const project = await repo.create("Game API");
     const input = { projectId: project.id, assetType: "icon", names: ["potion"], count: 1, styleDescription: "pixel", maxCostMicroUsd: 100 };
     expect((await works.POST(post({ workId: "missing" }), params({ id: project.id }))).status).toBe(404);
-    const unsupported = await repo.createWork(project.id, "model3d", {});
+    const unsupported = await repo.createWork(project.id, "video", { episodeId: "e-unsupported", preset: "youtube", characterIds: [] });
     expect((await works.POST(post({ workId: unsupported.id }), params({ id: project.id }))).status).toBe(404);
     const started = await works.POST(post({ kind: "game-asset", input }), params({ id: project.id }));
     expect(started.status).toBe(201);
@@ -400,6 +400,123 @@ describe("photo work API", () => {
     expect((await studioCharacters.POST(post({ name: "", description: "" }))).status).toBe(400);
     expect((await studioCharacters.POST(post(null))).status).toBe(400);
     expect((await identityCard.GET(new Request("http://localhost"), params({ id: "missing" }))).status).toBe(404);
+  });
+
+  it("creates, resumes, approves and rebuilds model3d works and filters gallery by kind", async () => {
+    const { exportModel3dGlb } = await import("@ys/pipeline/model3d-glb");
+    const project = await new ProjectRepo(server.store()).create("3D Models");
+    expect((await works.POST(post({ kind: "model3d", input: { prompt: "Chest", stylePackId: "nope" } }), params({ id: project.id }))).status).toBe(400);
+    const started = await works.POST(post({ kind: "model3d", input: { prompt: "Wooden chest", stylePackId: "flat-explainer" } }), params({ id: project.id }));
+    expect(started.status).toBe(201);
+    const { work: modelWork } = await started.json();
+    expect(modelWork.kind).toBe("model3d");
+    expect(spawn).toHaveBeenCalledWith(expect.any(String), expect.arrayContaining(["model3d", "run", project.id, modelWork.id]), expect.any(Object));
+    expect((await work.POST(post({ action: "approve" }), params({ id: project.id, workId: modelWork.id }))).status).toBe(409);
+
+    lastChild().emit("exit", 0);
+    const resumed = await works.POST(post({ workId: modelWork.id }), params({ id: project.id }));
+    expect(resumed.status).toBe(200);
+    lastChild().emit("exit", 0);
+
+    // GLB üretilmeden veya bozuk GLB ile onay 400 döner ve approval alanı kaydedilmez.
+    const repo = new ProjectRepo(server.store());
+    expect((await work.POST(post({ action: "approve" }), params({ id: project.id, workId: modelWork.id }))).status).toBe(400);
+    expect((await repo.getWork(project.id, modelWork.id))?.approved.preview).toBeUndefined();
+
+    const invalidKey = `gallery/blobs/${"c".repeat(64)}.glb`;
+    await server.store().put(invalidKey, new Uint8Array([1, 2, 3, 4]), "model/gltf-binary");
+    const withBadGlb = (await repo.getWork(project.id, modelWork.id))!;
+    withBadGlb.input.model3dOutput = { fileKey: invalidKey, mimeType: "model/gltf-binary", bytes: 4, partsCount: 1, groups: [] };
+    await repo.saveWork(withBadGlb);
+    expect((await work.POST(post({ action: "approve" }), params({ id: project.id, workId: modelWork.id }))).status).toBe(400);
+    expect((await repo.getWork(project.id, modelWork.id))?.approved.preview).toBeUndefined();
+
+    const glb = await exportModel3dGlb({
+      title: "Chest",
+      summary: "Wooden chest",
+      parts: [{ name: "box1", kind: "box", position: { x: 0, y: 0.25, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 0.8, y: 0.5, z: 0.6 }, color: "#8b5a2b", roughness: 0.7, metalness: 0.1 }],
+    });
+    const item = await addGalleryItem(server.store(), glb, {
+      media: "model3d",
+      mimeType: "model/gltf-binary",
+      source: { kind: "model3d", projectId: project.id, workId: modelWork.id, stage: "build" },
+      characterIds: [],
+      tags: ["model3d"],
+    });
+    const stored = (await repo.getWork(project.id, modelWork.id))!;
+    stored.input.model3dOutput = { fileKey: item.key, mimeType: "model/gltf-binary", bytes: glb.byteLength, partsCount: 1, groups: [], galleryItemId: item.id };
+    stored.done = { plan: "t", build: "t" };
+    stored.waitingFor = "preview";
+    await repo.saveWork(stored);
+
+    // Ön kontrol geçtikten sonra runWork sırasında GLB okunamazsa preview onayı geri alınır.
+    const origGet = server.store().get.bind(server.store());
+    let workReads = 0;
+    const rollbackSpy = vi.spyOn(server.store(), "get").mockImplementation(async (key) => {
+      if (key === item.key) {
+        workReads++;
+        if (workReads === 2) return null;
+      }
+      return origGet(key);
+    });
+    expect((await work.POST(post({ action: "approve" }), params({ id: project.id, workId: modelWork.id }))).status).toBe(400);
+    expect((await repo.getWork(project.id, modelWork.id))?.approved.preview).toBeUndefined();
+    rollbackSpy.mockRestore();
+
+    // Önceki onay varken review hata verirse önceki onay zaman damgası geri yüklenir.
+    const prevTime = "2026-01-01T00:00:00.000Z";
+    const preApproved = (await repo.getWork(project.id, modelWork.id))!;
+    preApproved.approved.preview = prevTime;
+    await repo.saveWork(preApproved);
+    workReads = 0;
+    const prevSpy = vi.spyOn(server.store(), "get").mockImplementation(async (key) => {
+      if (key === item.key) {
+        workReads++;
+        if (workReads === 2) return null;
+      }
+      return origGet(key);
+    });
+    expect((await work.POST(post({ action: "approve" }), params({ id: project.id, workId: modelWork.id }))).status).toBe(400);
+    expect((await repo.getWork(project.id, modelWork.id))?.approved.preview).toBe(prevTime);
+    prevSpy.mockRestore();
+    delete preApproved.approved.preview;
+    await repo.saveWork(preApproved);
+
+    const approved = await work.POST(post({ action: "approve" }), params({ id: project.id, workId: modelWork.id }));
+    expect(approved.status).toBe(200);
+    expect((await approved.json()).work.done.review).toBeDefined();
+
+    // Bellek içi işi olmayan (ör. CLI'dan gelen) bir işin onayı da job: null ile 200 döner.
+    const cliWork = await repo.createWork(project.id, "model3d", { prompt: "Chair" });
+    cliWork.input.model3dOutput = stored.input.model3dOutput;
+    await repo.saveWork(cliWork);
+    const cliApproved = await work.POST(post({ action: "approve" }), params({ id: project.id, workId: cliWork.id }));
+    expect(cliApproved.status).toBe(200);
+    expect((await cliApproved.json()).job).toBeNull();
+    expect(await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}&kind=model3d`))).json()).toMatchObject({ items: [expect.objectContaining({ id: item.id })] });
+    expect(await (await gallery.GET(new Request(`http://localhost/api/gallery?projectId=${project.id}`))).json()).toMatchObject({ items: [expect.objectContaining({ id: item.id })] });
+    expect((await gallery.GET(new Request("http://localhost/api/gallery?kind=nope"))).status).toBe(400);
+
+    // Yeniden üretim eski çıktıyı temizleyip yeni iş başlatır; spawn hatası 409 döner.
+    const rebuilt = await work.POST(post({ action: "rebuild" }), params({ id: project.id, workId: modelWork.id }));
+    expect(rebuilt.status).toBe(200);
+    expect((await rebuilt.json()).work.done.build).toBeUndefined();
+    lastChild().emit("exit", 0);
+    spawn.mockImplementationOnce(() => { throw new Error("spawn failed"); });
+    expect((await work.POST(post({ action: "rebuild" }), params({ id: project.id, workId: modelWork.id }))).status).toBe(409);
+
+    // Geçersiz eylem, bulunmayan/yanlış tür iş ve geçersiz kimlikler özel yerel hata döndürür.
+    const badAction = await work.POST(post({ action: "bad" }), params({ id: project.id, workId: modelWork.id }));
+    expect(badAction.status).toBe(400);
+    expect((await badAction.json()).error).toContain("Bilinmeyen 3D model eylemi");
+    const missingAction = await work.POST(post({ approve: "review" }), params({ id: project.id, workId: modelWork.id }));
+    expect(missingAction.status).toBe(400);
+    expect((await work.POST(post({ action: "approve" }), params({ id: project.id, workId: "missing" }))).status).toBe(404);
+    expect((await work.POST(post({ action: "approve" }), params({ id: "bad/id", workId: modelWork.id }))).status).toBe(404);
+    const photo = await repo.createWork(project.id, "photo", { mode: "single", prompt: "x", budgetUsd: 1 });
+    const wrongKind = await work.POST(post({ action: "approve" }), params({ id: project.id, workId: photo.id }));
+    expect(wrongKind.status).toBe(400);
+    expect((await wrongKind.json()).error).toContain("Bu iş türü bu eylemi desteklemiyor");
   });
 });
 
@@ -688,8 +805,13 @@ describe("GET /api/assets/[...key]", () => {
     await server.store().put("assets/ab/c.PNG", new Uint8Array([1, 2, 3]), "image/png");
     await server.store().put("library/vector/x.svg", new TextEncoder().encode("<svg/>"), "image/svg+xml");
     await server.store().put(`gallery/blobs/${"a".repeat(64)}.svg`, new TextEncoder().encode("<svg/>"), "image/svg+xml");
+    await server.store().put(`gallery/blobs/${"b".repeat(64)}.glb`, new Uint8Array([0x67, 0x6c, 0x54, 0x46]), "model/gltf-binary");
     await server.store().put("gallery/items/photo-item.json", new TextEncoder().encode("{\"id\":\"photo-item\"}"), "application/json");
     await server.store().put("assets/ab/bilinmez.xyz", new Uint8Array([9]), "application/octet-stream");
+
+    const glb = await assets.GET(new Request("http://x"), params({ key: ["gallery", "blobs", `${"b".repeat(64)}.glb`] }));
+    expect(glb.status).toBe(200);
+    expect(glb.headers.get("content-type")).toBe("model/gltf-binary");
 
     const png = await assets.GET(new Request("http://x"), params({ key: ["assets", "ab", "c.PNG"] }));
     expect(png.status).toBe(200);

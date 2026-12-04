@@ -49,6 +49,7 @@ export const AGENT_ROLES = {
   "youtube-analyst": "fast",
   "youtube-curator": "fast",
   "motion-director": "fast",
+  "model3d-designer": "fast",
 } as const satisfies Record<string, ModelTier>;
 export type AgentRole = keyof typeof AGENT_ROLES;
 

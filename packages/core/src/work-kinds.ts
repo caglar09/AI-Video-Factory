@@ -69,19 +69,23 @@ export const WORK_KIND_DRAFTS = {
   photo: ["brief", "prompt", "generate", "review"],
   character: ["brief", "identity", "references", "generate", "review"],
   "game-asset": ["brief", "prompt", "generate", "transparency", "review", "atlas", "export"],
-  model3d: ["brief", "model", "preview", "review"],
+  model3d: ["plan", "build", "review"],
 } as const satisfies Record<Exclude<WorkKindId, "video">, readonly string[]>;
+
+const WORK_KIND_META: Record<Exclude<WorkKindId, "video">, Pick<WorkKind, "gates" | "outputs" | "status">> = {
+  photo: { gates: {}, outputs: ["image"], status: "ready" },
+  character: { gates: {}, outputs: ["image"], status: "ready" },
+  "game-asset": { gates: { review: ["review", "atlas"] }, outputs: ["image"], status: "ready" },
+  model3d: { gates: { preview: "review" }, outputs: ["model3d"], status: "ready" },
+};
 
 // Video aşamaları pipeline/light katmanında tutulur; kayıt burada yalnız sabit eşitlik testiyle izlenir.
 export const WORK_KINDS_REGISTRY: readonly WorkKind[] = [
   { id: "video", stages: ["style", "story", "script", "cast", "concept", "voice", "shots", "keyframes", "clips", "timeline", "render", "package", "short", "review"], gates: { script: "cast", concept: "voice", preview: "render" }, outputs: ["video", "image", "audio"], status: "ready", legacyHref: "/episodes/new?kind=video" },
-  ...Object.entries(WORK_KIND_DRAFTS).map(([id, stages]) => ({
-    id: id as WorkKindId,
-    stages,
-    gates: (id === "game-asset" ? { review: ["review", "atlas"] } : {}) as Readonly<Record<string, string | readonly string[]>>,
-    outputs: ["image"] as const,
-    status: id === "photo" || id === "character" || id === "game-asset" ? "ready" as const : "planned" as const,
-  })),
+  ...Object.entries(WORK_KIND_DRAFTS).map(([id, stages]): WorkKind => {
+    const meta = WORK_KIND_META[id as Exclude<WorkKindId, "video">];
+    return { id: id as WorkKindId, stages, ...meta };
+  }),
 ];
 
 export const WORK_KINDS_BY_ID = Object.fromEntries(WORK_KINDS_REGISTRY.map((kind) => [kind.id, kind])) as Record<WorkKindId, WorkKind>;

@@ -27,3 +27,4 @@ export * from "./character-work.ts";
 export * from "./photo.ts";
 export * from "./game-asset-work.ts";
 export * from "./game-asset.ts";
+export * from "./model3d.ts";

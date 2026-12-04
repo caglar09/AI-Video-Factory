@@ -8,8 +8,11 @@ describe("work kind and gallery contracts", () => {
     expect(WORK_KINDS_REGISTRY).toHaveLength(WORK_KINDS.length);
     expect(WORK_KINDS_BY_ID.video).toMatchObject({ status: "ready", legacyHref: "/episodes/new?kind=video" });
     expect(WORK_KINDS_BY_ID.photo).toMatchObject({ status: "ready", stages: ["brief", "prompt", "generate", "review"] });
-    expect(WORK_KINDS_REGISTRY.filter(({ status }) => status === "planned").map(({ id }) => id)).toEqual(["model3d"]);
+    expect(WORK_KINDS_BY_ID["game-asset"]).toMatchObject({ status: "ready", stages: ["brief", "prompt", "generate", "transparency", "review", "atlas", "export"], gates: { review: ["review", "atlas"] }, outputs: ["image"] });
+    expect(WORK_KINDS_BY_ID.model3d).toMatchObject({ status: "ready", stages: ["plan", "build", "review"], gates: { preview: "review" }, outputs: ["model3d"] });
+    expect(WORK_KINDS_REGISTRY.filter(({ status }) => status === "planned").map(({ id }) => id)).toEqual([]);
     expect(GalleryMedia.parse("atlas")).toBe("atlas");
+    expect(GalleryMedia.parse("model3d")).toBe("model3d");
     expect(() => GalleryMedia.parse("unknown")).toThrow();
   });
 

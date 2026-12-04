@@ -72,6 +72,12 @@ vi.mock("../../src/lib/server", () => ({
 vi.mock("../../src/lib/update", () => ({ updateInfo: async () => fake.update }));
 vi.mock("../../src/app/footage-form", () => ({ FootageForm: () => <div data-footage-form="" /> }));
 vi.mock("../../src/app/photo-form", () => ({ PhotoForm: () => <div data-photo-form="" /> }));
+vi.mock("../../src/app/model3d-form", () => ({ Model3dForm: () => <div data-model3d-form="" /> }));
+vi.mock("../../src/app/tools/model3d/[projectId]/[workId]/model3d-work-view", () => ({
+  Model3dWorkView: ({ initialWork, initialJob }: { initialWork: { id: string }; initialJob: unknown }) => (
+    <div data-model3d-work={initialWork.id} data-job={JSON.stringify(initialJob)} />
+  ),
+}));
 vi.mock("../../src/app/game-asset-form", () => ({ GameAssetForm: () => <div data-game-asset-form="" /> }));
 vi.mock("../../src/app/youtube-form", () => ({ YoutubeForm: () => <div data-youtube-form="" /> }));
 vi.mock("../../src/app/motion-form", () => ({ MotionForm: () => <div data-motion-form="" /> }));
@@ -131,6 +137,8 @@ const ToolsPage = (await import("../../src/app/tools/page.tsx")).default;
 const WorkKindPage = (await import("../../src/app/tools/[kind]/page.tsx")).default;
 const GameAssetWorkPage = (await import("../../src/app/projects/[id]/works/[workId]/page.tsx")).default;
 const PhotoToolPage = (await import("../../src/app/tools/photo/page.tsx")).default;
+const Model3dToolPage = (await import("../../src/app/tools/model3d/page.tsx")).default;
+const Model3dWorkPage = (await import("../../src/app/tools/model3d/[projectId]/[workId]/page.tsx")).default;
 const GalleryPage = (await import("../../src/app/gallery/page.tsx")).default;
 const EpisodePage = (await import("../../src/app/episodes/[id]/page.tsx")).default;
 const NewEpisodePage = (await import("../../src/app/episodes/new/page.tsx")).default;
@@ -612,19 +620,27 @@ describe("Araçlar", () => {
   it("lists all tools in Turkish and routes planned tools separately from video", async () => {
     const h = await html(ToolsPage());
     expect(text(h)).toContain("Araçlar");
-    expect(text(h)).toContain("Yakında");
+    expect(text(h)).toContain("Hazır");
     expect(h).toContain('href="/episodes/new?kind=video"');
     expect(h).toContain('href="/tools/photo"');
     expect(h).toContain('href="/tools/model3d"');
   });
 
   it("shows the ready game asset form in English and existing video link in Turkish", async () => {
+    const { WORK_KINDS_BY_ID } = await import("@ys/core");
     fake.cookie = "en";
     const gameAsset = await html(WorkKindPage({ params: Promise.resolve({ kind: "game-asset" }) }));
     expect(text(gameAsset)).toContain("Game asset tool");
     expect(gameAsset).toContain("data-game-asset-form");
     expect(text(gameAsset)).toContain("Transparency");
-    expect(text(await html(WorkKindPage({ params: Promise.resolve({ kind: "model3d" }) })))).toContain("This tool does not produce anything yet.");
+    expect(text(await html(WorkKindPage({ params: Promise.resolve({ kind: "model3d" }) })))).toContain("Ready");
+    const model3dKind = WORK_KINDS_BY_ID.model3d as { status: "ready" | "planned" };
+    model3dKind.status = "planned";
+    try {
+      expect(text(await html(WorkKindPage({ params: Promise.resolve({ kind: "model3d" }) })))).toContain("This tool does not produce anything yet.");
+    } finally {
+      model3dKind.status = "ready";
+    }
     expect(text(gameAsset)).toContain("Generate");
     fake.cookie = "tr";
     const video = await html(WorkKindPage({ params: Promise.resolve({ kind: "video" }) }));
@@ -633,6 +649,24 @@ describe("Araçlar", () => {
     await expect(WorkKindPage({ params: Promise.resolve({ kind: "unknown" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(WorkKindPage({ params: Promise.resolve({ kind: "constructor" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(WorkKindPage({ params: Promise.resolve({ kind: "toString" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+});
+
+describe("3D model sayfaları", () => {
+  it("form sayfasını ve mevcut model3d iş sayfasını render eder; eksik veya yanlış tür notFound", async () => {
+    expect(await html(Model3dToolPage())).toContain("data-model3d-form");
+    const { ProjectRepo } = await import("@ys/pipeline/light");
+    const repo = new ProjectRepo(fake.store);
+    const project = await repo.create("3D Pages");
+    const work = await repo.createWork(project.id, "model3d", { prompt: "Chest" });
+    const other = await repo.createWork(project.id, "photo", { mode: "single", prompt: "x", budgetUsd: 1 });
+
+    expect(await html(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: work.id }) }))).toContain(`data-model3d-work="${work.id}"`);
+    fake.job = { status: "running", log: [] };
+    expect(await html(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: work.id }) }))).toContain("running");
+    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: "missing" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: other.id }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: "bad/id", workId: work.id }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });
 
@@ -662,18 +696,24 @@ describe("Fotoğraf galerisi", () => {
       media: "atlas", mimeType: "image/png", source: { kind: "game-asset", projectId: "p1", workId: "w4", stage: "atlas" },
       title: "Potion atlas", characterIds: [], tags: ["atlas:test"],
     });
+    await addGalleryItem(fake.store, new Uint8Array([0x67, 0x6c, 0x54, 0x46]), {
+      media: "model3d", mimeType: "model/gltf-binary", source: { kind: "model3d", projectId: "p1", workId: "w5", stage: "build" },
+      title: "Oak chest", characterIds: [], tags: ["model3d"],
+    });
     const allKinds = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "p1" }) }));
-    expect(text(allKinds)).toContain("Hero card"); expect(text(allKinds)).toContain("Potion atlas"); expect(text(allKinds)).toContain("4 görsel");
-    expect(text(allKinds)).toContain("Varlık türü"); expect(text(allKinds)).toContain("Oyun varlığı");
+    expect(text(allKinds)).toContain("Hero card"); expect(text(allKinds)).toContain("Potion atlas"); expect(text(allKinds)).toContain("Oak chest"); expect(text(allKinds)).toContain("5 görsel");
+    expect(text(allKinds)).toContain("Varlık türü"); expect(text(allKinds)).toContain("Oyun varlığı"); expect(text(allKinds)).toContain("3D model");
     const photosOnly = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "p1", kind: "photo" }) }));
     expect(text(photosOnly)).toContain("Kırmızı bisiklet"); expect(text(photosOnly)).not.toContain("Hero card"); expect(text(photosOnly)).not.toContain("Potion atlas");
     const charactersOnly = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "p1", kind: "character" }) }));
     expect(text(charactersOnly)).toContain("Hero card"); expect(text(charactersOnly)).not.toContain("Kırmızı bisiklet");
     const gameAssetsOnly = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "p1", kind: "game-asset" }) }));
     expect(text(gameAssetsOnly)).toContain("Potion atlas"); expect(text(gameAssetsOnly)).not.toContain("Hero card");
+    const modelsOnly = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "p1", kind: "model3d" }) }));
+    expect(text(modelsOnly)).toContain("Oak chest"); expect(modelsOnly).toContain('href="/tools/model3d/p1/w5"');
     fake.cookie = "en";
     const english = await html(GalleryPage({ searchParams: Promise.resolve({}) }));
-    expect(text(english)).toContain("4 images"); expect(text(english)).toContain("Asset kind");
+    expect(text(english)).toContain("5 images"); expect(text(english)).toContain("Asset kind");
     fake.cookie = "tr";
   });
 });
