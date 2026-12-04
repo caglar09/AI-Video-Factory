@@ -45,7 +45,7 @@ export function createHref(baseHref: string, projectId?: string): string {
 /** Menü öğesinin geçerli sayfayı temsil edip etmediğini belirler. */
 export function isActive(href: string, path: string): boolean {
   if (!path) return false;
-  if (href === "/") return path === "/";
+  if (href === "/") return path === "/" || path === "/videos" || (path.startsWith("/episodes/") && path !== "/episodes/new");
   if (href === "/create") return path === "/create" || path.startsWith("/create/") || path === "/episodes/new";
   return path === href || path.startsWith(`${href}/`);
 }
@@ -143,7 +143,7 @@ function NavDropdown({
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-controls={`nav-menu-${id}`}
+        aria-controls={open ? `nav-menu-${id}` : undefined}
         onClick={() => (open ? onClose() : onOpen(id))}
         onKeyDown={onButtonKeyDown}
         className={`${buttonClass} ${active ? "ring-2 ring-accent/40" : ""}`}

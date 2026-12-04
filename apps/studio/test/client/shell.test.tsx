@@ -72,7 +72,9 @@ describe("NavMenu", () => {
     expect(screen.getByRole("link", { name: "Kütüphane" }).getAttribute("href")).toBe("/library");
     expect(screen.getByRole("link", { name: "Karakterler" }).getAttribute("href")).toBe("/characters");
     expect(screen.getByRole("button", { name: "Oluştur" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "Oluştur" }).getAttribute("aria-controls")).toBeNull();
     expect(screen.getByRole("button", { name: "Ayarlar" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "Ayarlar" }).getAttribute("aria-controls")).toBeNull();
 
     cleanup();
     nav.path = "/settings/agents";
@@ -81,6 +83,7 @@ describe("NavMenu", () => {
     expect(settingsBtn.className).toContain("ring-2");
     fireEvent.click(settingsBtn);
     expect(settingsBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(settingsBtn.getAttribute("aria-controls")).toBe("nav-menu-settings");
     const agentsItem = screen.getByRole("menuitem", { name: "Ajanlar ve modeller" });
     expect(agentsItem.getAttribute("href")).toBe("/settings/agents");
     expect(agentsItem.getAttribute("aria-current")).toBe("page");
@@ -175,7 +178,9 @@ describe("NavMenu", () => {
   it("isActive, projectIdFromPath ve createHref yardımcılarını doğrular", () => {
     expect(isActive("/", "")).toBe(false);
     expect(isActive("/", "/")).toBe(true);
-    expect(isActive("/", "/episodes/e1")).toBe(false);
+    expect(isActive("/", "/videos")).toBe(true);
+    expect(isActive("/", "/episodes/e1")).toBe(true);
+    expect(isActive("/", "/episodes/new")).toBe(false);
     expect(isActive("/projects", "/projects/p1")).toBe(true);
     expect(isActive("/library", "/library/item-1")).toBe(true);
     expect(isActive("/characters", "/characters/x")).toBe(true);

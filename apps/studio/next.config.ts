@@ -14,9 +14,14 @@ const config: NextConfig = {
   experimental: { proxyClientMaxBodySize: (footageMb + 1) * 1024 * 1024 },
   async redirects() {
     return [
+      { source: "/", has: [{ type: "query", key: "series" }], destination: "/videos", permanent: true },
+      { source: "/", has: [{ type: "query", key: "q" }], destination: "/videos", permanent: true },
+      { source: "/", has: [{ type: "query", key: "queue" }], destination: "/videos", permanent: true },
+      { source: "/", has: [{ type: "query", key: "page" }], destination: "/videos", permanent: true },
       { source: "/tools", destination: "/create", permanent: true },
       { source: "/tools/model3d/:projectId/:workId", destination: "/projects/:projectId/works/:workId", permanent: true },
       { source: "/tools/:kind", destination: "/create/:kind", permanent: true },
+      { source: "/episodes/new", missing: [{ type: "query", key: "kind" }], destination: "/create/video?kind=topic", permanent: true },
       { source: "/episodes/new", destination: "/create/video", permanent: true },
       { source: "/gallery", destination: "/library", permanent: true },
       { source: "/models", destination: "/settings/agents", permanent: true },

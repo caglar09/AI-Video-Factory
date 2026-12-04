@@ -162,7 +162,6 @@ const CreatePage = (await import("../../src/app/create/page.tsx")).default;
 const CreateKindPage = (await import("../../src/app/create/[kind]/page.tsx")).default;
 const GameAssetWorkPage = (await import("../../src/app/projects/[id]/works/[workId]/page.tsx")).default;
 const Model3dWorkPage = (await import("../../src/app/tools/model3d/[projectId]/[workId]/page.tsx")).default;
-const LegacyGalleryPage = (await import("../../src/app/gallery/page.tsx")).default;
 const GalleryPage = (await import("../../src/app/library/page.tsx")).default;
 const LibraryItemPage = (await import("../../src/app/library/[itemId]/page.tsx")).default;
 const GalleryUsageGET = (await import("../../src/app/api/usage/route.ts")).GET;
@@ -865,9 +864,6 @@ describe("Fotoğraf galerisi", () => {
     expect(text(empty)).toContain("Henüz çıktı yok");
     const invalidProject = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "bad/id" }) }));
     expect(text(invalidProject)).toContain("Henüz çıktı yok");
-    await expect(LegacyGalleryPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT:/library");
-    await expect(LegacyGalleryPage({ searchParams: Promise.resolve({ projectId: undefined, kind: "photo" }) })).rejects.toThrow("NEXT_REDIRECT:/library?kind=photo");
-    await expect(LegacyGalleryPage({ searchParams: Promise.resolve({ projectId: "p1", kind: "photo" }) })).rejects.toThrow("NEXT_REDIRECT:/library?projectId=p1&kind=photo");
     const firstItem = await addGalleryItem(fake.store, new Uint8Array([1, 2]), {
       media: "image", mimeType: "image/png", source: { kind: "photo", projectId: "p1", workId: "w1", stage: "generate" },
       title: "Kırmızı bisiklet", prompt: "Kırmızı bir bisiklet", characterIds: ["char-1"], stylePack: "ink", tags: ["photo", "size:medium"], providerId: "fake:image", costMicros: 10,
@@ -1135,15 +1131,31 @@ describe("Project media tabs", () => {
 });
 
 describe("Yönlendirmeler ve i18n tutarlılığı", () => {
-  it("eski yolları kalıcı (308) olarak yeni rotalara yönlendirir", async () => {
+  it("eski yolları kalıcı (308) olarak yeni rotalara yönlendirir ve sorguları korur", async () => {
     const nextConfig = (await import("../../next.config.ts")).default;
     const redirects = await nextConfig.redirects!();
     const bySource = new Map(redirects.map((r) => [r.source, r]));
+
+    // Kök dizindeki eski video liste süzgeçleri /videos'a sorguyu koruyarak yönlenir
+    const homeRedirects = redirects.filter((r) => r.source === "/");
+    expect(homeRedirects).toEqual([
+      { source: "/", has: [{ type: "query", key: "series" }], destination: "/videos", permanent: true },
+      { source: "/", has: [{ type: "query", key: "q" }], destination: "/videos", permanent: true },
+      { source: "/", has: [{ type: "query", key: "queue" }], destination: "/videos", permanent: true },
+      { source: "/", has: [{ type: "query", key: "page" }], destination: "/videos", permanent: true },
+    ]);
+
+    // /episodes/new kind yokken topic sekmesine, kind varken genel video sayfasına gider ve sorguyu korur
+    const epNewRedirects = redirects.filter((r) => r.source === "/episodes/new");
+    expect(epNewRedirects).toEqual([
+      { source: "/episodes/new", missing: [{ type: "query", key: "kind" }], destination: "/create/video?kind=topic", permanent: true },
+      { source: "/episodes/new", destination: "/create/video", permanent: true },
+    ]);
+
     expect(bySource.get("/tools")).toMatchObject({ destination: "/create", permanent: true });
     expect(bySource.get("/tools/model3d/:projectId/:workId")).toMatchObject({ destination: "/projects/:projectId/works/:workId", permanent: true });
     expect(bySource.get("/tools/:kind")).toMatchObject({ destination: "/create/:kind", permanent: true });
-    expect(bySource.get("/episodes/new")).toMatchObject({ destination: "/create/video", permanent: true });
-    expect(bySource.get("/gallery")).toMatchObject({ destination: "/library", permanent: true });
+    expect(bySource.get("/gallery")).toEqual({ source: "/gallery", destination: "/library", permanent: true });
     expect(bySource.get("/models")).toMatchObject({ destination: "/settings/agents", permanent: true });
     expect(bySource.get("/pricing")).toMatchObject({ destination: "/settings/pricing", permanent: true });
     expect(bySource.get("/prices")).toMatchObject({ destination: "/settings/pricing", permanent: true });
