@@ -496,6 +496,8 @@ export const PIPELINE_MESSAGES = {
   "err.work.notReady": { tr: "Bu iş türü henüz hazır değil: {kind}", en: "This work kind is not ready yet: {kind}" },
   "err.work.projectMissing": { tr: "Proje bulunamadı: {id}", en: "Project not found: {id}" },
   "err.gallery.notFound": { tr: "Galeri çıktısı bulunamadı: {id}", en: "Gallery output not found: {id}" },
+  "err.gallery.indexUnavailable": { tr: "Galeri indeksi için atomik yazma bu depoda kullanılamıyor", en: "Atomic writes are unavailable for the gallery index store" },
+  "err.gallery.indexBusy": { tr: "Galeri indeksi güncellenemedi; yeniden deneyin", en: "Could not update the gallery index; try again" },
   "err.work.stateMismatch": { tr: "Kaydedilmiş iş kimliği eşleşmiyor", en: "Persisted work identity does not match" },
   "err.work.moduleMismatch": { tr: "İş türü ile modül türü eşleşmiyor", en: "Work kind does not match the module kind" },
   "err.video.workInput": { tr: "Video işi episode, platform ön ayarı ve karakter kimlikleri gerektiriyor.", en: "Video work requires an episode, platform preset, and character IDs." },
