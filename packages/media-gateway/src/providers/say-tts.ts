@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { errorText, LocalizedError, msg, type Capability } from "@ys/core";
 import type { GenerateContext, GenerationRequest, GenerationResult, PriceRule, PriceSource, ProviderAdapter, ProviderLimits } from "../types.ts";
 
@@ -102,9 +103,11 @@ async function spawnSay(args: string[], voice: string, signal?: AbortSignal): Pr
 }
 
 /**
- * macOS yerleşik `say` komutuyla yerel, ücretsiz TTS sağlayıcısı (`local:say`).
+ * macOS yerleşik `say` komutuyla yerel, ücretsiz TTS sağlayıcısı (`local:say`, `YS_TTS_LOCAL=say` ile isteğe bağlı açılır).
  * Kelime zamanlaması üretmez; seslendirme aşaması sessizlik tespiti + `alignWords` ile hizalar.
- * `qualityPrior` (0.6) Gemini (0.75) ve ElevenLabs'in (0.9) altındadır; premium seviyede ücretli sağlayıcılar seçilir.
+ * Açık olduğunda $0 fiyatı nedeniyle `ultra`/`economy`/`standard` seviyelerinde Gemini TTS'in önüne geçer (`premium`
+ * seviyesinde `TIER_MIN_QUALITY` tarafından elenir); ElevenLabs ise aşama önce `tts_timestamps` istediği için kazanmaya
+ * devam eder.
  */
 export class SayTtsAdapter implements ProviderAdapter {
   readonly id = "local:say";
@@ -141,10 +144,13 @@ export class SayTtsAdapter implements ProviderAdapter {
       await spawnSay(args, voice, ctx.signal);
 
       try {
-        // `@ys/video/tools` içe aktarımı `@remotion/renderer` yüklediği için yalnızca gerçek üretimde yapılır.
-        const { runMediaTool } = await import("@ys/video/tools");
-        await runMediaTool("ffmpeg", ["-y", "-v", "error", "-i", aiffPath, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", wavPath]);
+        await promisify(execFile)(
+          "ffmpeg",
+          ["-y", "-v", "error", "-i", aiffPath, "-ar", "44100", "-ac", "1", "-c:a", "pcm_s16le", wavPath],
+          { signal: ctx.signal, windowsHide: true },
+        );
       } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === "ENOENT") throw new LocalizedError(msg("gw.say.ffmpegMissing"));
         throw new LocalizedError(msg("gw.say.ffmpegFailed", { detail: errorText(err) }));
       }
 

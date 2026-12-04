@@ -6,11 +6,10 @@ import { formatText } from "@ys/core";
 
 const mocked = vi.hoisted(() => ({
   spawn: vi.fn(),
-  runMediaTool: vi.fn(),
+  execFile: vi.fn(),
 }));
 
-vi.mock("node:child_process", () => ({ spawn: mocked.spawn }));
-vi.mock("@ys/video/tools", () => ({ runMediaTool: mocked.runMediaTool }));
+vi.mock("node:child_process", () => ({ spawn: mocked.spawn, execFile: mocked.execFile }));
 
 import {
   SayTtsAdapter,
@@ -38,11 +37,18 @@ function mockSaySuccess(onArgs?: (args: string[]) => void) {
     });
     return child;
   });
-  mocked.runMediaTool.mockImplementation(async (_tool: string, args: string[]) => {
-    const wavPath = args.at(-1)!;
-    writeFileSync(wavPath, WAV_STUB);
-    return { stdout: "", stderr: "" };
-  });
+  mocked.execFile.mockImplementation(
+    (
+      _cmd: string,
+      args: string[],
+      _opts: unknown,
+      cb: (err: Error | null, res?: { stdout: string; stderr: string }) => void,
+    ) => {
+      const wavPath = args.at(-1)!;
+      writeFileSync(wavPath, WAV_STUB);
+      cb(null, { stdout: "", stderr: "" });
+    },
+  );
 }
 
 afterEach(() => {
@@ -108,20 +114,25 @@ describe("SayTtsAdapter", () => {
       expect.stringContaining("speech.aiff"),
     ]);
     expect(mocked.spawn).toHaveBeenCalledWith("say", capturedArgs, expect.objectContaining({ shell: false }));
-    expect(mocked.runMediaTool).toHaveBeenCalledWith("ffmpeg", [
-      "-y",
-      "-v",
-      "error",
-      "-i",
-      expect.stringContaining("speech.aiff"),
-      "-ar",
-      "44100",
-      "-ac",
-      "1",
-      "-c:a",
-      "pcm_s16le",
-      expect.stringContaining("speech.wav"),
-    ]);
+    expect(mocked.execFile).toHaveBeenCalledWith(
+      "ffmpeg",
+      [
+        "-y",
+        "-v",
+        "error",
+        "-i",
+        expect.stringContaining("speech.aiff"),
+        "-ar",
+        "44100",
+        "-ac",
+        "1",
+        "-c:a",
+        "pcm_s16le",
+        expect.stringContaining("speech.wav"),
+      ],
+      expect.objectContaining({ windowsHide: true }),
+      expect.any(Function),
+    );
     expect(res.words).toBeUndefined();
     expect(res.files).toEqual([{ bytes: WAV_STUB, mimeType: "audio/wav" }]);
     expect(existsSync(capturedArgs[capturedArgs.indexOf("-f") + 1]!)).toBe(false);
@@ -218,9 +229,17 @@ describe("SayTtsAdapter", () => {
     });
     await expect(mac.generate({ capability: "tts", quality: "standard", text: "hi" }, ctx)).rejects.toThrow("audio device error");
 
-    // ffmpeg hatası
+    // ffmpeg eksik (ENOENT) ve genel ffmpeg hatası
     mockSaySuccess();
-    mocked.runMediaTool.mockRejectedValueOnce(new Error("ffmpeg boom"));
+    mocked.execFile.mockImplementationOnce((_c: string, _a: string[], _o: unknown, cb: (err: Error) => void) => {
+      cb(Object.assign(new Error("spawn ffmpeg ENOENT"), { code: "ENOENT" }));
+    });
+    await expect(mac.generate({ capability: "tts", quality: "standard", text: "hi" }, ctx)).rejects.toThrow("FFmpeg'i kurun");
+
+    mockSaySuccess();
+    mocked.execFile.mockImplementationOnce((_c: string, _a: string[], _o: unknown, cb: (err: Error) => void) => {
+      cb(new Error("ffmpeg boom"));
+    });
     await expect(mac.generate({ capability: "tts", quality: "standard", text: "hi" }, ctx)).rejects.toThrow("ffmpeg boom");
   });
 

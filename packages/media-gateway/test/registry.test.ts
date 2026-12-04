@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { formatText, trText } from "@ys/core";
 import {
   ComfyUiAdapter,
@@ -96,6 +96,13 @@ describe("createProvidersFromEnv", () => {
     const onLinux = createProvidersFromEnv({ YS_TTS_LOCAL: "say" }, empty, "linux");
     expect(onLinux.providers.some((p) => p.id === "local:say")).toBe(false);
     expect(onLinux.skipped).toContain("local:say (yalnızca macOS üzerinde çalışır; mevcut: linux)");
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const unknown = createProvidersFromEnv({ YS_TTS_LOCAL: "kokoro" }, empty, "darwin");
+    expect(unknown.providers.some((p) => p.id === "local:say")).toBe(false);
+    expect(unknown.skipped).toContain("local:say (bilinmeyen YS_TTS_LOCAL değeri: kokoro; desteklenen: say)");
+    expect(warn).toHaveBeenCalledWith("local:say (bilinmeyen YS_TTS_LOCAL değeri: kokoro; desteklenen: say)");
+    warn.mockRestore();
   });
 
   it("COMFYUI_URL var ama manifest yoksa ComfyUI'ı atlar", () => {
