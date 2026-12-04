@@ -199,13 +199,16 @@ export function workStatus(
   } = {},
 ): WorkStatusInfo {
   if (work.kind === "video") {
+    if (opts.jobStatus === "running" || opts.locked) {
+      const stage = opts.episode ? summaryStatus(opts.episode, opts.now).stage : undefined;
+      return { status: "running", ...(stage ? { stage } : {}) };
+    }
     if (opts.episode) {
       const es = summaryStatus(opts.episode, opts.now);
       if (es.status === "idle") return { status: "draft", stage: es.stage };
       if (es.status === "waiting") return { status: "waiting", stage: es.stage, gate: opts.episode.waitingFor };
       return { status: es.status, stage: es.stage };
     }
-    if (opts.jobStatus === "running" || opts.locked) return { status: "running" };
     if (work.lastError) return { status: "error", stage: work.lastError.stage };
     if (work.waitingFor) return { status: "waiting", gate: work.waitingFor };
     if (work.done.render || work.done.review) return { status: "done" };
@@ -269,100 +272,105 @@ export interface ProjectSummariesOptions {
   now?: number;
 }
 
+/** Tek bir projenin tür sayaçlarını, durum özetini, son çıktı tarihini ve maliyetlerini hesaplar. */
+export function summarizeProject(
+  project: Project,
+  works: readonly WorkState[],
+  projectGallery: readonly GalleryItem[],
+  opts: ProjectSummariesOptions = {},
+): ProjectSummary {
+  const episodesById = new Map((opts.episodes ?? []).map((episode) => [episode.id, episode]));
+  const costs = opts.costs ?? [];
+  const byKind = Object.fromEntries(
+    WORK_KINDS.map((kind) => [kind, { works: 0, outputs: 0, running: 0, waiting: 0, error: 0, done: 0 }]),
+  ) as Record<WorkKindId, ProjectKindCounts>;
+
+  let running = 0;
+  let waiting = 0;
+  let error = 0;
+  let done = 0;
+  let totalOutputs = 0;
+  let lastOutputAt: string | undefined;
+  const considerOutput = (at: string) => {
+    if (!lastOutputAt || at > lastOutputAt) lastOutputAt = at;
+  };
+
+  const workIds = new Set<string>();
+  const episodeIds = new Set<string>();
+  for (const work of works) {
+    workIds.add(work.id);
+    const episodeId = work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
+    if (episodeId) episodeIds.add(episodeId);
+    const episode = episodeId ? episodesById.get(episodeId) : undefined;
+    const st = workStatus(work, {
+      jobStatus: opts.runningWorkIds?.has(work.id) ? "running" : undefined,
+      locked: opts.lockedWorkIds?.has(work.id),
+      episode,
+      now: opts.now,
+    });
+    const counts = byKind[work.kind];
+    counts.works++;
+    if (st.status === "running") { counts.running++; running++; }
+    else if (st.status === "waiting") { counts.waiting++; waiting++; }
+    else if (st.status === "error" || st.status === "stalled") { counts.error++; error++; }
+    else if (st.status === "done") { counts.done++; done++; }
+    if (episode?.render) {
+      byKind.video.outputs++;
+      totalOutputs++;
+      considerOutput(episode.render.at);
+    }
+  }
+
+  for (const item of projectGallery) {
+    byKind[item.source.kind].outputs++;
+    totalOutputs++;
+    considerOutput(item.createdAt);
+  }
+
+  let mediaMicros = 0;
+  let agentMicros = 0;
+  for (const entry of costs) {
+    if (entry.cacheHit) continue;
+    const matches =
+      entry.projectId === project.id ||
+      (entry.workId !== undefined && workIds.has(entry.workId)) ||
+      (entry.episodeId !== undefined && (workIds.has(entry.episodeId) || episodeIds.has(entry.episodeId)));
+    if (!matches) continue;
+    if (entry.capability === "llm") agentMicros += entry.estimateMicros;
+    else mediaMicros += entry.estimateMicros;
+  }
+
+  const dates = [project.createdAt, ...(lastOutputAt ? [lastOutputAt] : []), ...works.map((work) => work.createdAt)];
+  const lastActivityAt = dates.reduce((latest, candidate) => (candidate > latest ? candidate : latest));
+
+  return {
+    project,
+    autoVideo: isAutoVideoProject(project, works),
+    totalWorks: works.length,
+    totalOutputs,
+    running,
+    waiting,
+    error,
+    done,
+    byKind,
+    ...(lastOutputAt ? { lastOutputAt } : {}),
+    lastActivityAt,
+    cost: { mediaMicros, agentMicros, totalMicros: mediaMicros + agentMicros },
+  };
+}
+
 /** Tüm projelerin tür sayaçlarını, durum özetlerini, son çıktı tarihini ve maliyetlerini tek galeri taramasıyla toplar. */
 export async function projectSummaries(store: AssetStore, opts: ProjectSummariesOptions = {}): Promise<ProjectSummary[]> {
   const repo = new ProjectRepo(store);
   const [projects, gallery] = await Promise.all([repo.list(), listGallery(store)]);
   const worksByProject = await Promise.all(projects.map((project) => repo.listWorks(project.id)));
-  const episodesById = new Map((opts.episodes ?? []).map((episode) => [episode.id, episode]));
   const galleryByProject = new Map<string, GalleryItem[]>();
   for (const item of gallery) {
     const bucket = galleryByProject.get(item.source.projectId);
     if (bucket) bucket.push(item);
     else galleryByProject.set(item.source.projectId, [item]);
   }
-  const costs = opts.costs ?? [];
-
-  return projects.map((project, index) => {
-    const works = worksByProject[index]!;
-    const projectGallery = galleryByProject.get(project.id) ?? [];
-    const byKind = Object.fromEntries(
-      WORK_KINDS.map((kind) => [kind, { works: 0, outputs: 0, running: 0, waiting: 0, error: 0, done: 0 }]),
-    ) as Record<WorkKindId, ProjectKindCounts>;
-
-    let running = 0;
-    let waiting = 0;
-    let error = 0;
-    let done = 0;
-    let totalOutputs = 0;
-    let lastOutputAt: string | undefined;
-    const considerOutput = (at: string) => {
-      if (!lastOutputAt || at > lastOutputAt) lastOutputAt = at;
-    };
-
-    const workIds = new Set<string>();
-    const episodeIds = new Set<string>();
-    for (const work of works) {
-      workIds.add(work.id);
-      const episodeId = work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
-      if (episodeId) episodeIds.add(episodeId);
-      const episode = episodeId ? episodesById.get(episodeId) : undefined;
-      const st = workStatus(work, {
-        jobStatus: opts.runningWorkIds?.has(work.id) ? "running" : undefined,
-        locked: opts.lockedWorkIds?.has(work.id),
-        episode,
-        now: opts.now,
-      });
-      const counts = byKind[work.kind];
-      counts.works++;
-      if (st.status === "running") { counts.running++; running++; }
-      else if (st.status === "waiting") { counts.waiting++; waiting++; }
-      else if (st.status === "error" || st.status === "stalled") { counts.error++; error++; }
-      else if (st.status === "done") { counts.done++; done++; }
-      if (episode?.render) {
-        byKind.video.outputs++;
-        totalOutputs++;
-        considerOutput(episode.render.at);
-      }
-    }
-
-    for (const item of projectGallery) {
-      byKind[item.source.kind].outputs++;
-      totalOutputs++;
-      considerOutput(item.createdAt);
-    }
-
-    let mediaMicros = 0;
-    let agentMicros = 0;
-    for (const entry of costs) {
-      if (entry.cacheHit) continue;
-      const matches =
-        entry.projectId === project.id ||
-        (entry.workId !== undefined && workIds.has(entry.workId)) ||
-        (entry.episodeId !== undefined && (workIds.has(entry.episodeId) || episodeIds.has(entry.episodeId)));
-      if (!matches) continue;
-      if (entry.capability === "llm") agentMicros += entry.estimateMicros;
-      else mediaMicros += entry.estimateMicros;
-    }
-
-    const dates = [project.createdAt, ...(lastOutputAt ? [lastOutputAt] : []), ...works.map((work) => work.createdAt)];
-    const lastActivityAt = dates.reduce((latest, candidate) => (candidate > latest ? candidate : latest));
-
-    return {
-      project,
-      autoVideo: isAutoVideoProject(project, works),
-      totalWorks: works.length,
-      totalOutputs,
-      running,
-      waiting,
-      error,
-      done,
-      byKind,
-      ...(lastOutputAt ? { lastOutputAt } : {}),
-      lastActivityAt,
-      cost: { mediaMicros, agentMicros, totalMicros: mediaMicros + agentMicros },
-    };
-  });
+  return projects.map((project, index) => summarizeProject(project, worksByProject[index]!, galleryByProject.get(project.id) ?? [], opts));
 }
 
 export interface ProjectDeleteImpact {

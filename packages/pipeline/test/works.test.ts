@@ -325,6 +325,8 @@ describe("Project updates, status, summaries and delete impact", () => {
     const errEp = summarizeEpisode(baseEpisode("e4", { lastError: { stage: "voice", message: "fail", at: "t" } }));
     const doneEp = summarizeEpisode(baseEpisode("e5", { render: { path: "out.mp4", at: "2026-12-02T00:00:00.000Z" }, done: { render: "t" } }));
     expect(workStatus(makeWork("video"), { episode: idleEp })).toEqual({ status: "draft", stage: "style" });
+    expect(workStatus(makeWork("video"), { jobStatus: "running", episode: idleEp })).toEqual({ status: "running", stage: "style" });
+    expect(workStatus(makeWork("video"), { jobStatus: "running", episode: doneEp })).toEqual({ status: "running" });
     expect(workStatus(makeWork("video"), { episode: waitEp })).toEqual({ status: "waiting", stage: "cast", gate: "script" });
     expect(workStatus(makeWork("video"), { episode: runEp })).toEqual({ status: "running", stage: "style" });
     expect(workStatus(makeWork("video"), { episode: errEp })).toEqual({ status: "error", stage: "voice" });
