@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { useI18n } from "./locale-provider";
+import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
+import { EmptyState, ToolForm } from "../ui/work-shell";
+import { StatusChip } from "../ui/status-chip";
 
-interface Project { id: string; name: string }
 interface Character { id: string; name: string; identityCard?: { status: string } | null }
 interface Item { index: number; status: "pending" | "submitted" | "unknown" | "done" | "failed" | "review"; outputKey?: string; transparencyKey?: string; transparencyStatus?: string; transparencyIssues?: string[]; paidImageCostMicroUsd: number }
 interface Work { id: string; projectId: string; done: Record<string, string>; approved: Record<string, string>; waitingFor?: string; input: Record<string, unknown>; items?: Item[]; lastError?: { message: string } }
@@ -17,7 +19,7 @@ const isPendingWork = (work?: Work) => Boolean(work && !work.done.export && !wor
 export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   const { t } = useI18n();
   const router = useRouter();
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState("");
   const [characters, setCharacters] = useState<Character[]>([]);
   const [work, setWork] = useState<Work | undefined>(initialWork);
@@ -29,11 +31,12 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
     let active = true;
     void Promise.all([fetch("/api/projects"), fetch("/api/characters/studio")]).then(async ([p, c]) => {
       if (!p.ok || !c.ok) throw new Error(t("gameAsset.loadFailed"));
-      const projectRows = (await p.json() as { projects?: Project[] }).projects ?? [];
+      const projectRows = (await p.json() as { projects?: ProjectOption[] }).projects ?? [];
       const characterRows = (await c.json() as { characters?: Character[] }).characters ?? [];
       if (active) {
         setProjects(projectRows);
-        setProjectId(projectRows[0]?.id ?? "");
+        const preferred = new URLSearchParams(window.location.search).get("project");
+        setProjectId(projectRows.find((row) => row.id === preferred)?.id ?? projectRows[0]?.id ?? "");
         setCharacters(characterRows.filter((row) => row.identityCard?.status === "ready"));
       }
     }).catch(() => { if (active) setError(t("gameAsset.loadFailed")); });
@@ -85,6 +88,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
     event.preventDefault();
     setBusy(true); setError("");
     try {
+      if (!projectId) throw new Error(t("projects.required"));
       const form = new FormData(event.currentTarget);
       const names = String(form.get("names")).split(/\r?\n/).map((name) => name.trim()).filter(Boolean);
       const capUsd = Number(form.get("maxCostUsd"));
@@ -115,9 +119,8 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
 
   const costUsd = ((work?.items ?? []).reduce((sum, item) => sum + item.paidImageCostMicroUsd, 0) / 1_000_000).toFixed(4);
   return <div className={`grid gap-6 ${initialWork ? "" : "lg:grid-cols-[minmax(0,1fr)_380px]"}`}>
-    {!initialWork && <form onSubmit={(event) => void submit(event)} className="card grid content-start gap-5">
-      <div><h2 className="text-xl font-semibold">{t("gameAsset.title")}</h2><p className="mt-2 text-sm text-muted">{t("gameAsset.intro")}</p></div>
-      <div><label className="label" htmlFor="gameProject">{t("gameAsset.project")}</label><select id="gameProject" required className="field" value={projectId} onChange={(event) => setProjectId(event.target.value)}>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>
+    {!initialWork && <ToolForm onSubmit={(event) => void submit(event)}>
+      <ProjectPicker projects={projects} value={projectId} onChange={setProjectId} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
       <div><label className="label" htmlFor="assetType">{t("gameAsset.type")}</label><select id="assetType" name="assetType" className="field" defaultValue="icon">{(["icon", "item", "tile", "ui"] as const).map((type) => <option key={type} value={type}>{t(`gameAsset.type.${type}`)}</option>)}</select></div>
       <div className="grid gap-4 sm:grid-cols-2"><div><label className="label" htmlFor="assetCount">{t("gameAsset.count")}</label><input id="assetCount" name="count" type="number" min="1" max="30" defaultValue="1" required className="field" /></div><div><label className="label" htmlFor="maxCostUsd">{t("gameAsset.maxCost")}</label><input id="maxCostUsd" name="maxCostUsd" type="number" min="0.01" step="0.01" required className="field" /><p className="mt-1 text-xs text-muted">{t("gameAsset.llmNote")}</p></div></div>
       <div className="grid gap-4 sm:grid-cols-3"><div><label className="label" htmlFor="atlasSize">{t("gameAsset.atlasSize")}</label><input id="atlasSize" name="atlasSize" type="number" min="1" max="4096" defaultValue="2048" required className="field" /></div><div><label className="label" htmlFor="atlasPadding">{t("gameAsset.padding")}</label><input id="atlasPadding" name="padding" type="number" min="0" max="128" defaultValue="2" required className="field" /></div><div><label className="label" htmlFor="atlasExtrude">{t("gameAsset.extrude")}</label><input id="atlasExtrude" name="extrude" type="number" min="0" max="16" defaultValue="0" required className="field" /></div></div>
@@ -129,11 +132,11 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
       <button type="submit" disabled={busy || !projectId} className="btn-primary justify-center px-4 py-2">{busy ? t("gameAsset.working") : t("gameAsset.generate")}</button>
       <Link href="/tools" className="text-sm text-accent underline">← {t("tools.title")}</Link>
-    </form>}
+    </ToolForm>}
 
     <aside className="card h-fit space-y-4">
       {work ? <>
-        <div><h2 className="font-semibold">{work.id}</h2><p className="text-sm text-muted">{t("gameAsset.cost")}: ${costUsd}</p></div>
+        <div className="flex items-start justify-between gap-3"><h2 className="font-semibold">{work.id}</h2><StatusChip status={busy ? "running" : error || work.lastError ? "error" : work.waitingFor ? "waiting" : work.done.export ? "done" : "draft"} /></div><p className="text-sm text-muted">{t("gameAsset.cost")}: ${costUsd}</p>
         {work.done.export && typeof work.input.atlasId === "string" && <section className="space-y-3 border-t border-line pt-4">
           <h3 className="font-semibold">{t("gameAsset.atlas")}</h3>
           <img className="max-h-64 w-full rounded border border-line bg-slate-100 object-contain p-2" src={`/api/projects/${encodeURIComponent(work.projectId)}/works/${encodeURIComponent(work.id)}/atlas/preview`} alt={t("gameAsset.atlasPreview")} />
@@ -152,7 +155,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
           {item.status === "unknown" || item.status === "failed" ? <button type="button" onClick={() => void retry(work, [item.index])} disabled={busy} className="text-xs text-accent underline">{t("gameAsset.retrySelected")}</button> : null}
         </div>)}
         {work.waitingFor === "review" && !busy && <div className="space-y-3 border-t border-line pt-4"><p className="text-sm text-muted">{t("gameAsset.approvalHint")}</p><button type="button" onClick={() => void approve(work)} disabled={busy} className="btn-primary w-full justify-center px-4 py-2">{t("gameAsset.approve")}</button></div>}
-      </> : <p className="text-sm text-muted">{t("gameAsset.approvalHint")}</p>}
+      </> : <EmptyState>{t("gameAsset.approvalHint")}</EmptyState>}
     </aside>
   </div>;
 }
