@@ -7,6 +7,7 @@ import { processGameAssetImage } from "./game-asset-transparency.ts";
 import { createGameAssetAtlas } from "./game-asset-atlas.ts";
 import { runGameAssetItems } from "./game-asset.ts";
 import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
+import { workGatewayWithActivity } from "./work-activity.ts";
 
 const outputKeyTag = (key: string) => `output-key:${createHash("sha256").update(key).digest("hex")}`;
 
@@ -35,8 +36,9 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
         if (!style) throw new LocalizedError(msg("err.photo.stylePack"));
         state.input.resolvedPrompts = Array.from({ length: input.count }, (_, index) => `${style}\n${input.assetType}: ${input.names[index % input.names.length]}. ${input.description} ${input.variants[index % (input.variants.length || 1)] ?? ""}. Isolated on a solid ${input.backgroundColor} background.`);
       },
-      generate: async (state, { signal }) => {
+      generate: async (state, { signal, log }) => {
         const input = inputOf(state);
+        const gateway = workGatewayWithActivity(deps.gateway, log, "generate");
         const prompts = state.input.resolvedPrompts;
         if (!Array.isArray(prompts) || prompts.length !== input.count || prompts.some((value) => typeof value !== "string")) throw new LocalizedError(msg("err.photo.promptMissing"));
         const refs: NonNullable<GenerationRequest["refs"]> = [];
@@ -60,7 +62,7 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
         }
         const requests: GenerationRequest[] = prompts.map((prompt, index) => ({ capability: refs.length ? "i2i_multiref" : "t2i", quality: "standard", ...(input.providerId ? { providerId: input.providerId } : {}), prompt, negativePrompt: input.negativePrompt || undefined, aspectRatio: "1:1", seed: createHash("sha256").update(`${state.projectId}/${state.id}/${index}`).digest().readUInt32BE(), ...(refs.length ? { refs } : {}) }));
         try {
-          await runGameAssetItems(state, { ...deps, requests, signal });
+          await runGameAssetItems(state, { ...deps, gateway, requests, signal });
         } finally {
           const repo = new ProjectRepo(deps.store);
           const existing = await listGallery(deps.store, { kind: "game-asset", projectId: state.projectId });
@@ -77,7 +79,7 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
           }
         }
       },
-      transparency: async (state) => {
+      transparency: async (state, { log }) => {
         const input = inputOf(state);
         const repo = new ProjectRepo(deps.store);
         for (const item of state.items ?? []) {
@@ -103,13 +105,24 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
           item.transparencyStatus = result.issues.length ? "review" : "ready";
           item.transparencyIssues = result.issues;
           item.status = "review";
+          log?.({
+            stage: "transparency",
+            level: result.issues.length ? "warn" : "info",
+            text: msg(result.issues.length ? "log.work.transparencyIssues" : "log.work.transparencyOk", {
+              index: item.index + 1,
+              issues: result.issues.join(", "),
+            }),
+          });
           await repo.saveWork(state);
         }
       },
-      review: async (state) => {
+      review: async (state, { log }) => {
         const repo = new ProjectRepo(deps.store);
         for (const item of state.items ?? []) if (item.status === "review") {
-          if (item.transparencyStatus === "review") item.userAccepted = true;
+          if (item.transparencyStatus === "review") {
+            item.userAccepted = true;
+            log?.({ stage: "review", level: "info", text: msg("log.work.reviewAccepted", { index: item.index + 1 }) });
+          }
           item.status = "done";
         }
         await repo.saveWork(state);

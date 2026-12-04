@@ -140,7 +140,7 @@ describe("photo work module", () => {
     const signal = new AbortController().signal;
     await runWork(s, work, PhotoWorkModule({ store: s, gateway, agentDeps, onAgentResult }), { signal });
     expect(improveAgent).toHaveBeenCalled();
-    expect(improveAgent.mock.calls.at(-1)).toEqual(["A chair", agentDeps, expect.objectContaining({ signal })]);
+    expect(improveAgent.mock.calls.at(-1)).toEqual(["A chair", expect.objectContaining({ ...agentDeps, onEvent: expect.any(Function) }), expect.objectContaining({ signal })]);
     expect(onAgentResult).toHaveBeenCalledWith(expect.objectContaining({ model: "fake:cheap", costUsd: 0.02 }));
     expect(gateway.generate.mock.calls[0]![0].prompt).toBe("AI: A chair");
 

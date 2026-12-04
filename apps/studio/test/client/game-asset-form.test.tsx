@@ -12,6 +12,43 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); router.p
 const baseWork = { id: "w1", projectId: "p1", done: {}, approved: {}, input: {}, items: [] };
 
 describe("game asset form", () => {
+  it("prefills the original game asset input and project while leaving the picker visible", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects"
+      ? json({ projects: [{ id: "p1", name: "Sprites" }] }) : url === "/api/characters/studio" ? json({ characters: [{ id: "mira", name: "Mira", identityCard: { status: "ready" } }] }) : json({ providers: [], unavailable: [] })));
+    renderIn(<GameAssetForm initialProjectId="p1" initialInput={{ assetType: "item", count: 2, maxCostMicroUsd: 500000, atlasSize: 1024, padding: 4, extrude: 1, names: ["Potion", "Key"], description: "Inventory items", styleDescription: "Pixel art", backgroundColor: "#112233", characterIds: ["mira"] }} />);
+    await screen.findByRole("option", { name: "Sprites" });
+    await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
+    expect((screen.getByLabelText("Varlık adları (satır başına bir tane)") as HTMLTextAreaElement).value).toBe("Potion\nKey");
+    expect((screen.getByLabelText("Set açıklaması") as HTMLTextAreaElement).value).toBe("Inventory items");
+    expect((screen.getByLabelText("Atlas sayfa boyutu (px)") as HTMLInputElement).value).toBe("1024");
+    await waitFor(() => expect((screen.getByLabelText("Stil tarifi") as HTMLTextAreaElement).value).toBe("Pixel art"));
+    expect((screen.getByLabelText("Mira") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByLabelText("Medya sağlayıcısı / modeli")).toBeTruthy();
+  });
+
+  it("uses project style defaults with a legacy single character reference", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Sprites", defaultStylePackId: "flat-explainer" }] }) : json({ characters: [{ id: "mira", name: "Mira", identityCard: { status: "ready" } }] })));
+    renderIn(<GameAssetForm initialProjectId="p1" initialInput={{ characterId: "mira" }} />);
+    await screen.findByRole("option", { name: "Sprites" });
+    await waitFor(() => expect((screen.getByLabelText("Mira") as HTMLInputElement).checked).toBe(true));
+    expect((screen.getByLabelText("Stil tarifi") as HTMLTextAreaElement).value).toContain("bold flat geometric");
+  });
+
+  it("keeps the source style description when changing projects", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Sprites" }, { id: "p2", name: "Other" }] }) : json({ characters: [] })));
+    renderIn(<GameAssetForm initialProjectId="p1" initialInput={{ styleDescription: "Source style" }} />);
+    await screen.findByRole("option", { name: "Other" });
+    fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
+    expect((screen.getByLabelText("Stil tarifi") as HTMLTextAreaElement).value).toBe("Source style");
+  });
+
+  it("prefills the approved style lock mode", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Sprites" }] }) : json({ characters: [] })));
+    renderIn(<GameAssetForm initialInput={{ styleLockId: "flat-explainer" }} />);
+    await waitFor(() => expect((screen.getByLabelText("Stil kaynağı") as HTMLSelectElement).value).toBe("lock"));
+    expect((screen.getByLabelText("Onaylı stil kilidi kimliği") as HTMLInputElement).value).toBe("flat-explainer");
+  });
+
   it("omits an empty metadata separator after a zero cost", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [], characters: [] })));
     renderIn(<GameAssetForm initialWork={{ ...baseWork, items: [{ index: 0, status: "done", providerId: "fake:image", paidImageCostMicroUsd: 0 }] }} />);
@@ -396,5 +433,20 @@ describe("game asset form", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(700); });
     view.unmount();
     await act(async () => { rejectWork("offline"); await Promise.resolve(); });
+  });
+
+  it("shows stalled status when heartbeat expired and triggers onStarted via WorkFailureSummary retry", async () => {
+    const stalled = { ...baseWork, done: {}, activeStage: "generate", heartbeatAt: "2020-01-01T00:00:00.000Z", items: [] };
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [] });
+      if (url === "/api/characters/studio") return json({ characters: [] });
+      if (url.endsWith("/works") && init?.method === "POST") return json({ work: { ...stalled, heartbeatAt: new Date().toISOString() }, job: { status: "running" } }, 200);
+      return json({ work: stalled });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<GameAssetForm initialWork={stalled} />);
+    expect(screen.getAllByText(/takılmış olabilir/).length).toBeGreaterThan(0);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Yeniden dene" })); });
+    await waitFor(() => expect(api.mock.calls.some(([u, init]) => String(u).endsWith("/works") && init?.method === "POST")).toBe(true));
   });
 });

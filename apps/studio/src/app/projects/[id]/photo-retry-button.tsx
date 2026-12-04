@@ -11,11 +11,13 @@ export function PhotoRetryButton({
   workId,
   initialBudgetUsd,
   disabled,
+  onStarted,
 }: {
   projectId: string;
   workId: string;
   initialBudgetUsd?: number;
   disabled?: boolean;
+  onStarted?: () => void;
 }) {
   const { t } = useI18n();
   const router = useRouter();
@@ -45,6 +47,7 @@ export function PhotoRetryButton({
         // Bozuk/boş gövdede yedek hata mesajı kullanılır.
       }
       if (!res.ok) throw new Error(body.error ?? t("photo.jobFailed"));
+      onStarted?.();
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("photo.jobFailed"));

@@ -1,6 +1,6 @@
 import { WORK_KINDS_BY_ID, type WorkKindId } from "@ys/core";
 import { stylePackOf } from "@ys/core/styles";
-import { CHARACTER_BANK_ID, CharacterRepository, listLibraryCharacters, loadStyleSamples, summarizeSeries } from "@ys/pipeline/light";
+import { CHARACTER_BANK_ID, CharacterRepository, ProjectRepo, listLibraryCharacters, loadStyleSamples, summarizeSeries } from "@ys/pipeline/light";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -30,13 +30,16 @@ export default async function CreateKindPage({
   searchParams,
 }: {
   params: Promise<{ kind: string }>;
-  searchParams: Promise<{ series?: string; kind?: string; characterId?: string; project?: string; ref?: string }>;
+  searchParams: Promise<{ series?: string; kind?: string; characterId?: string; project?: string; ref?: string; fromWork?: string }>;
 }) {
   const { kind: rawKind } = await params;
   if (!Object.hasOwn(WORK_KINDS_BY_ID, rawKind)) notFound();
   const kind = rawKind as WorkKindId;
   const [query, { t }] = await Promise.all([searchParams, getI18n()]);
   const project = query.project?.trim() || undefined;
+  const fromWork = query.fromWork?.trim() || undefined;
+  const sourceWork = project && fromWork ? await new ProjectRepo(store()).getWork(project, fromWork).catch(() => null) : null;
+  const sourceInput = sourceWork?.kind === kind ? sourceWork.input : undefined;
   const backHref = project ? `/projects/${encodeURIComponent(project)}` : "/create";
   const backLabel = project ? t("projects.open") : t("create.back");
 
@@ -160,7 +163,7 @@ export default async function CreateKindPage({
         <Link href={backHref} className="flex w-fit items-center gap-1 text-sm text-muted hover:text-white">
           <ArrowLeft size={14} /> {backLabel}
         </Link>
-        <PhotoForm />
+        <PhotoForm initialInput={sourceInput} initialProjectId={sourceWork?.projectId ?? project} />
       </div>
     );
   }
@@ -171,7 +174,7 @@ export default async function CreateKindPage({
         <Link href={backHref} className="flex w-fit items-center gap-1 text-sm text-muted hover:text-white">
           <ArrowLeft size={14} /> {backLabel}
         </Link>
-        <Model3dForm />
+        <Model3dForm initialInput={sourceInput} initialProjectId={sourceWork?.projectId ?? project} />
       </div>
     );
   }
@@ -181,7 +184,7 @@ export default async function CreateKindPage({
       <Link href={backHref} className="flex w-fit items-center gap-1 text-sm text-muted hover:text-white">
         <ArrowLeft size={14} /> {backLabel}
       </Link>
-      <GameAssetForm />
+      <GameAssetForm initialInput={sourceInput} initialProjectId={sourceWork?.projectId ?? project} />
     </div>
   );
 }

@@ -1,0 +1,105 @@
+import {
+  extractSafeErrorReason,
+  LocalizedError,
+  msg,
+  redactMsg,
+  redactSecrets,
+  safeErrorText,
+  sanitizeWorkText,
+  stripUrlQuery,
+  summarizeError,
+} from "@ys/core";
+import { describe, expect, it } from "vitest";
+
+describe("secret redaction helpers", () => {
+  it("redacts Bearer tokens, API keys, headers, JSON fields and query params", () => {
+    const raw = [
+      "Authorization: Bearer tok_secret_123",
+      "x-api-key: key_abc",
+      "sk-ant-api03-abcdef12345",
+      '{"api_key":"secret-val","nested":{"password":"pw"}}',
+      "https://api.example.com/v1/gen?key=AIzaSecret123&token=t99",
+    ].join(" ");
+    const clean = redactSecrets(raw);
+    expect(clean).not.toContain("tok_secret_123");
+    expect(clean).not.toContain("key_abc");
+    expect(clean).not.toContain("abcdef12345");
+    expect(clean).not.toContain("secret-val");
+    expect(clean).not.toContain("pw");
+    expect(clean).not.toContain("AIzaSecret123");
+    expect(clean).not.toContain("t99");
+    expect(clean).toContain("[gizli]");
+    expect(stripUrlQuery("https://api.x/v1?key=123#frag")).toBe("https://api.x/v1#frag");
+  });
+
+  it("drops query strings and raw response bodies while keeping redacted safe error reasons", () => {
+    expect(summarizeError("  Bearer abc123   ", 15)).toBe("Bearer [gizli]");
+    const nested = msg("gw.failure", { provider: "fal:flux", error: msg("gw.text", { text: "sk-12345 failed" }) });
+    const redacted = redactMsg(nested);
+    expect(redacted).toEqual({
+      key: "gw.failure",
+      params: { provider: "fal:flux", error: { key: "gw.text", params: { text: "[gizli] failed" } } },
+    });
+    expect(redactMsg(msg("err.unknown"))).toEqual({ key: "err.unknown" });
+    expect(redactMsg({ key: "gw.failure", params: { provider: "fal", count: 2, empty: "  " } })).toEqual({
+      key: "gw.failure",
+      params: { provider: "fal", count: 2, empty: "" },
+    });
+
+    // Ham HTTP yanıt gövdesi veya query string asla sızmaz.
+    const rawBodyLoc = new LocalizedError(msg("gw.http", { status: 401, url: "https://x?key=secret99", body: "Bearer mytok prompt: hidden" }));
+    expect(safeErrorText(rawBodyLoc)).toEqual({
+      key: "gw.http",
+      params: { status: 401, url: "https://x", body: { key: "gw.noDetails" } },
+    });
+
+    // JSON içindeki güvenli alanlar çıkarılır, prompt/negativePrompt ve anahtarlar atılır.
+    const safeJsonLoc = new LocalizedError(
+      msg("gw.http", {
+        status: 429,
+        url: "https://api.fal.ai/v1?api_key=abc",
+        body: JSON.stringify({
+          error: { message: "Rate limit for Bearer tok_secret" },
+          prompt: "SECRET PROMPT",
+          negativePrompt: "SECRET NEGATIVE",
+        }),
+      }),
+    );
+    const serializedSafe = JSON.stringify(safeErrorText(safeJsonLoc));
+    expect(serializedSafe).toContain("Rate limit for Bearer [gizli]");
+    expect(serializedSafe).not.toContain("SECRET PROMPT");
+    expect(serializedSafe).not.toContain("SECRET NEGATIVE");
+    expect(serializedSafe).not.toContain("api_key");
+    expect(serializedSafe).not.toContain("tok_secret");
+
+    // Bilinen güvenli alanlar: detail string, detail[] array, message, reason, title; prompt yankısı içerenler elenir.
+    expect(extractSafeErrorReason(JSON.stringify({ detail: [{ msg: "Invalid width" }] }))).toBe("Invalid width");
+    expect(extractSafeErrorReason(JSON.stringify({ detail: [{ message: "Bad param" }] }))).toBe("Bad param");
+    expect(extractSafeErrorReason(JSON.stringify({ error: { message: "prompt: echoed" }, prompt: "a" }))).toBeUndefined();
+    expect(extractSafeErrorReason(JSON.stringify("plain json string"))).toBeUndefined();
+    expect(extractSafeErrorReason("   ")).toBeUndefined();
+
+    // Timeout URL query, agent API hatası ve düz string/HTML hata sanitizasyonu.
+    expect(redactMsg(msg("gw.timeout.request", { ms: 5000, url: "https://api.x/run?token=s1" }))).toEqual({
+      key: "gw.timeout.request",
+      params: { ms: 5000, url: "https://api.x/run" },
+    });
+    expect(redactMsg(msg("agent.apiError", { agent: "writer", status: " 500", result: JSON.stringify({ message: "Overloaded", raw: "secret" }) }))).toEqual({
+      key: "agent.apiError",
+      params: { agent: "writer", status: " 500", result: "Overloaded" },
+    });
+    expect(safeErrorText(new Error('HTTP 400 {"error":{"message":"Bad arg"},"prompt":"leaked"}'))).toBe("HTTP 400: Bad arg");
+    expect(safeErrorText(new Error('HTTP 502 {"prompt":"leaked"}'))).toBe("HTTP 502");
+    expect(safeErrorText('{"error":{"message":"Quota exceeded"}}')).toBe("Quota exceeded");
+    expect(safeErrorText('{"prompt":"leaked"}')).toEqual({ key: "gw.noDetails" });
+    expect(safeErrorText(new Error("<html>bad gateway</html>"))).toEqual({ key: "gw.noDetails" });
+    expect(safeErrorText(new Error("HTTP 500\n<html>err</html>"))).toBe("HTTP 500");
+    expect(safeErrorText("token=topsecret")).toBe("token=[gizli]");
+    expect(sanitizeWorkText("prompt: secret stuff")).toEqual({ key: "gw.noDetails" });
+    expect(redactMsg(msg("gw.failure", { provider: "fal", error: "prompt: leaked" }))).toEqual({
+      key: "gw.failure",
+      params: { provider: "fal", error: { key: "gw.noDetails" } },
+    });
+    expect(sanitizeWorkText(msg("err.unknown"))).toEqual({ key: "err.unknown" });
+  });
+});

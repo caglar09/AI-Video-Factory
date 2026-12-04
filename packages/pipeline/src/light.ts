@@ -22,6 +22,7 @@ export * from "./youtube-shorts.ts";
 export * from "./motion.ts";
 export * from "./dev-tools.ts";
 export * from "./works.ts";
+export * from "./work-activity.ts";
 export * from "./characters.ts";
 export * from "./character-work.ts";
 export * from "./photo.ts";

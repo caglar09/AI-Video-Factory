@@ -1,5 +1,5 @@
 import { query, type Options, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { acpAllowed, cleanModelSettings, LocalizedError, modelFor, msg, parseAcpChoice, type AcpBackend, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
+import { acpAllowed, cleanModelSettings, errorText, LocalizedError, modelFor, msg, parseAcpChoice, type AcpBackend, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { z } from "zod";
 import { AcpRpcError, AcpSession, AcpToolError, extractJson, type AcpBlock, type AcpSpawn } from "./acp.ts";
 
@@ -43,6 +43,12 @@ export interface AgentResult<T> {
   durationMs: number;
 }
 
+export type AgentEvent =
+  | { type: "start"; agent: string; model: string; attempt: number }
+  | { type: "retry"; agent: string; model: string; attempt: number; delayMs: number; error: Text }
+  | { type: "done"; agent: string; model: string; costUsd: number; durationMs: number }
+  | { type: "failed"; agent: string; model: string; costUsd: number; durationMs: number; error: Text };
+
 export interface AgentDeps {
   queryFn?: QueryFn;
   log?: (message: string) => void;
@@ -52,6 +58,8 @@ export interface AgentDeps {
   acp?: readonly AcpBackend[];
   /** ACP alt sürecini açan işlev (testler sahtesini verir). */
   acpSpawn?: AcpSpawn;
+  /** Ajan çağrı olaylarını dinleyen isteğe bağlı kanca. */
+  onEvent?: (event: AgentEvent) => void;
 }
 
 /**
@@ -170,25 +178,32 @@ const RETRY_DELAYS_MS = [2000, 5000];
 export async function runStructured<T>(call: AgentCall<T>, deps: AgentDeps = {}): Promise<AgentResult<T>> {
   // Düşen denemelerin harcadığı para kaybolmasın: başarılı sonuca (ya da son hataya) eklenir.
   let failedCost = 0;
+  const startedAt = Date.now();
   for (let attempt = 0; ; attempt++) {
     try {
-      const res = await slot(() => runOnce(call, deps));
-      return failedCost ? { ...res, costUsd: res.costUsd + failedCost } : res;
+      const res = await slot(() => runOnce(call, deps, attempt + 1));
+      const finalRes = failedCost ? { ...res, costUsd: res.costUsd + failedCost } : res;
+      deps.onEvent?.({ type: "done", agent: finalRes.name, model: finalRes.model, costUsd: finalRes.costUsd, durationMs: finalRes.durationMs });
+      return finalRes;
     } catch (e) {
       const delay = RETRY_DELAYS_MS[attempt];
+      const model = (e instanceof AgentError && e.model) || modelFor(call.name, call.model, deps.models);
       if (delay === undefined || !isTransientAgentFailure(e)) {
+        const totalCost = failedCost + (e instanceof AgentError ? e.costUsd : 0);
+        deps.onEvent?.({ type: "failed", agent: call.name, model, costUsd: totalCost, durationMs: Date.now() - startedAt, error: errorText(e) });
         if (failedCost && e instanceof AgentError) throw new AgentError(e.text, e.costUsd + failedCost, e.model, e.agent, e.transient);
         throw e;
       }
       if (e instanceof AgentError) failedCost += e.costUsd;
       const reason = (e as Error).message.split("\n")[0];
       deps.log?.(`ajan: ${call.name} alt süreci düştü (${reason}), ${delay / 1000} sn sonra yeniden deneniyor`);
+      deps.onEvent?.({ type: "retry", agent: call.name, model, attempt: attempt + 1, delayMs: delay, error: errorText(e) });
       await new Promise((r) => setTimeout(r, delay));
     }
   }
 }
 
-async function runOnce<T>(call: AgentCall<T>, deps: AgentDeps): Promise<AgentResult<T>> {
+async function runOnce<T>(call: AgentCall<T>, deps: AgentDeps, attempt: number): Promise<AgentResult<T>> {
   if (call.signal?.aborted) throw call.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
   const acpOverride = call.modelOverride ? parseAcpChoice(call.modelOverride) : undefined;
   if (acpOverride && !deps.acp?.some((backend) => backend.id === acpOverride.backend && acpAllowed(backend) && backend.models.some((model) => model.id === acpOverride.model))) {
@@ -198,6 +213,7 @@ async function runOnce<T>(call: AgentCall<T>, deps: AgentDeps): Promise<AgentRes
   if (call.modelOverride && !override?.[call.name as keyof ModelSettings]) throw new LocalizedError(msg("agent.modelOverrideInvalid", { agent: call.name }));
   const model = modelFor(call.name, call.model, { ...deps.models, ...override });
   deps.log?.(`ajan: ${call.name} (${model})`);
+  deps.onEvent?.({ type: "start", agent: call.name, model, attempt });
   const acp = parseAcpChoice(model);
   if (acp) return runAcp(call, model, acp, deps);
   const queryFn = deps.queryFn ?? query;

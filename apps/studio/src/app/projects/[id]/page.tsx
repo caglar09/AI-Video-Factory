@@ -5,6 +5,7 @@ import type { WorkStatusId } from "@ys/pipeline/light";
 import type { MessageKey } from "../../../lib/i18n";
 import { getI18n } from "../../../lib/locale";
 import { loadProjectDetail } from "../../../lib/projects";
+import { workErrorSummaryText } from "../../../lib/work-failure";
 import { AutoRefresh } from "../../auto-refresh";
 import { ProjectActions } from "../project-actions";
 import { PhotoRetryButton } from "./photo-retry-button";
@@ -23,7 +24,7 @@ const STATUS_TONE: Record<WorkStatusId, string> = {
 
 export default async function ProjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [detail, { t, fmt }] = await Promise.all([
+  const [detail, { t, fmt, locale }] = await Promise.all([
     loadProjectDetail(id).catch(() => null),
     getI18n(),
   ]);
@@ -152,13 +153,17 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                       <span className="mr-2 text-xs text-muted">{t(`work.kind.${item.work.kind}.title` as MessageKey)}</span>
                       <span className="break-words font-medium [overflow-wrap:anywhere]">{item.title}</span>
                     </div>
-                    {item.work.lastError && <p className="break-words text-xs text-bad [overflow-wrap:anywhere]">{item.work.lastError.message}</p>}
+                    {item.work.lastError && <p className="break-words text-xs text-bad [overflow-wrap:anywhere]">{workErrorSummaryText(item.work.lastError, locale)}</p>}
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {item.work.kind === "photo" && (
                       <PhotoRetryButton projectId={project.id} workId={item.work.id} initialBudgetUsd={budget} />
                     )}
-                    {item.href && item.work.kind !== "photo" && (
+                    {item.work.kind === "photo" ? (
+                      <Link href={`/projects/${project.id}/works/${item.work.id}`} className="text-xs font-medium text-accent hover:underline">
+                        {t("projects.detail.openWork")} →
+                      </Link>
+                    ) : item.href && (
                       <Link href={item.href} className="text-xs font-medium text-accent hover:underline">
                         {t(item.work.kind === "video" ? "projects.detail.openEpisode" : "projects.detail.openWork")} →
                       </Link>
@@ -228,7 +233,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                       {fmt.date(item.work.createdAt)} · {fmt.usd(item.costMicros / 1_000_000)}
                       {item.outputs.length > 0 && ` · ${t("projects.counts.outputs", { n: item.outputs.length })}`}
                     </div>
-                    {item.work.lastError && <p className="break-words text-xs text-bad [overflow-wrap:anywhere]">{item.work.lastError.message}</p>}
+                    {item.work.lastError && <p className="break-words text-xs text-bad [overflow-wrap:anywhere]">{workErrorSummaryText(item.work.lastError, locale)}</p>}
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {isPhotoFailed && (
@@ -237,8 +242,8 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                     {item.episodeDeleted ? (
                       <span className="text-xs text-muted">{t("projects.detail.episodeDeleted")}</span>
                     ) : (
-                      item.href && (
-                        <Link href={item.href} className="text-xs font-medium text-accent hover:underline">
+                      (item.work.kind === "photo" ? `/projects/${project.id}/works/${item.work.id}` : item.href) && (
+                        <Link href={item.work.kind === "photo" ? `/projects/${project.id}/works/${item.work.id}` : item.href!} className="text-xs font-medium text-accent hover:underline">
                           {t(item.work.kind === "video" ? "projects.detail.openEpisode" : "projects.detail.openWork")} →
                         </Link>
                       )

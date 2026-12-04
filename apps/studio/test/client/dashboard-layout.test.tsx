@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
+import { msg } from "@ys/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dashboardErrorDetails, dashboardErrorSummary } from "../../src/lib/dashboard-error.ts";
 import { characterStylePackOptions } from "../../src/lib/character-style-packs.ts";
@@ -20,6 +21,9 @@ describe("dashboard overflow and summaries", () => {
       error: "https://localhost/secret {\"error\":\"secret\"}", at: "2026-01-02",
     }, {
       id: "w3", kind: "video", status: "draft", href: "/episodes/w3", title: "No metadata", at: "2026-01-03",
+    }, {
+      id: "w4", kind: "photo", status: "error", href: "/projects/p/works/w4", title: "Localized error text only",
+      errorText: msg("gw.noProvider", { capability: "t2i", quality: "standard", tier: "economy" }), at: "2026-01-04",
     }]} t={tr} />);
     const row = screen.getAllByRole("listitem")[0]!;
     expect(row.className).toContain("min-w-0");

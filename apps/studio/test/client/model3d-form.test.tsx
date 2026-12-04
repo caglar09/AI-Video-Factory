@@ -12,6 +12,14 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); router.push.mockReset(); win
 const submit = () => act(async () => { fireEvent.submit(document.querySelector("form")!); });
 
 describe("Model3dForm", () => {
+  it("prefills a 3D work prompt, project and its role picker", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Props" }] }) : json({ works: [], characters: [], items: [] })));
+    renderIn(<Model3dForm initialProjectId="p1" initialInput={{ prompt: "A brass compass", stylePackId: "flat-explainer", characterId: "mira", referenceItemId: "ref-1" }} />);
+    await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
+    expect((screen.getByLabelText("Nesne istemi") as HTMLTextAreaElement).value).toBe("A brass compass");
+    expect(screen.getByLabelText("model3d-designer ajan modeli")).toBeTruthy();
+  });
+
   it("projeleri ve son 3D işlerini yükler, stil paketiyle yeni iş başlatır ve iş sayfasına yönlendirir", async () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Props" }, { id: "p2", name: "Furniture" }] });

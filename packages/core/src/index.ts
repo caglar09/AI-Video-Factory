@@ -28,4 +28,5 @@ export * from "./image-profile.ts";
 export * from "./continuity.ts";
 export * from "./texture.ts";
 export * from "./likeness.ts";
+export * from "./redact.ts";
 export * from "./messages/index.ts";

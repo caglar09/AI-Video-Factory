@@ -12,7 +12,7 @@ import { AutoRefresh } from "./auto-refresh";
 export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const [data, { t, fmt }] = await Promise.all([loadDashboardData(), getI18n()]);
+  const [data, { t, fmt, locale }] = await Promise.all([loadDashboardData(), getI18n()]);
 
   return (
     <div className="grid gap-8">
@@ -93,12 +93,12 @@ export default async function Home() {
         </div>
       </section>
 
-      <DashboardAttentionPanels waitingItems={data.waitingItems} errorItems={data.errorItems} t={t} />
+      <DashboardAttentionPanels waitingItems={data.waitingItems} errorItems={data.errorItems} t={t} locale={locale} />
 
       {data.runningItems.length > 0 && (
         <section className="card space-y-3 border-run/40">
           <h2 className="text-base font-semibold text-run">{t("dashboard.running")}</h2>
-          <DashboardAttentionList items={data.runningItems} t={t} />
+          <DashboardAttentionList items={data.runningItems} t={t} locale={locale} />
         </section>
       )}
 

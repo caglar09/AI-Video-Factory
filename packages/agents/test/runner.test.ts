@@ -109,6 +109,8 @@ describe("indexWords", () => {
 describe("alt süreç çökmesi", () => {
   it("Claude Code süreci düşerse yeniden denenir; model hatası denenmez", async () => {
     let calls = 0;
+    const events: string[] = [];
+    const onEvent = (e: { type: string; model?: string; attempt?: number }) => events.push(`${e.type}:${e.model}:${e.attempt}`);
     const flaky = (() => {
       calls++;
       return (async function* () {
@@ -117,13 +119,15 @@ describe("alt süreç çökmesi", () => {
       })();
     }) as unknown as QueryFn;
     vi.useFakeTimers();
-    const pending = runStructured({ name: "t", model: "m", system: "", prompt: "", schema: z.object({ ok: z.boolean() }) }, { queryFn: flaky });
+    const pending = runStructured({ name: "t", model: "m", system: "", prompt: "", schema: z.object({ ok: z.boolean() }) }, { queryFn: flaky, onEvent });
     await vi.advanceTimersByTimeAsync(2000);
     const res = await pending;
     vi.useRealTimers();
     expect(res.data.ok).toBe(true);
     expect(calls).toBe(2);
+    expect(events).toEqual(["start:m:1", "retry:m:1", "start:m:2", "done:m:undefined"]);
 
+    events.length = 0;
     let modelCalls = 0;
     const turns = (() => {
       modelCalls++;
@@ -131,7 +135,8 @@ describe("alt süreç çökmesi", () => {
         yield { type: "result", subtype: "error_max_turns", duration_ms: 1, total_cost_usd: 0.01 };
       })();
     }) as unknown as QueryFn;
-    await expect(runStructured({ name: "t", model: "m", system: "", prompt: "", schema: z.object({}) }, { queryFn: turns })).rejects.toThrow(AgentError);
+    await expect(runStructured({ name: "t", model: "m", system: "", prompt: "", schema: z.object({}) }, { queryFn: turns, onEvent })).rejects.toThrow(AgentError);
     expect(modelCalls).toBe(1);
+    expect(events).toEqual(["start:m:1", "failed:m:undefined"]);
   });
 });
