@@ -18,6 +18,8 @@ export const PIPELINE_MESSAGES = {
   "err.photo.budgetRequired": { tr: "Ücretli görsel üretimine devam etmek için iş bütçe tavanı girin.", en: "Enter a per-work budget cap before continuing paid image generation." },
   "err.photo.qualityGate": { tr: "Fotoğraf {index} kimlik kartı kalite kapısını geçemedi", en: "Photo {index} did not pass the identity-card quality gate" },
   "api.project.name": { tr: "Proje adı gerekli.", en: "Project name is required." },
+  "api.project.id": { tr: "Proje kimliği geçersiz.", en: "Invalid project ID." },
+  "api.projectMigration.action": { tr: "Migrasyon eylemi geçersiz.", en: "Invalid migration action." },
   "err.pronunciation.invalid": { tr: "Telaffuz kaydı geçersiz veya sözlük sınırı aşıldı.", en: "Invalid pronunciation data or dictionary limit exceeded." },
   "err.pronunciation.changed": { tr: "Bölüm veya telaffuz sözlüğü değişti; güncel etkiyi yeniden inceleyin.", en: "The episode or pronunciation dictionary changed; review the current impact again." },
   "err.pronunciation.cas": { tr: "Bu depoda ortak sözlük için atomik yazma desteklenmiyor.", en: "This store does not support atomic writes for the shared dictionary." },
