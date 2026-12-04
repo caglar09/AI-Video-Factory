@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { formatText, isLocalizedError, WORK_KINDS_BY_ID } from "@ys/core";
 import { FsAssetStore, putJson } from "@ys/storage";
-import { GATES, STAGES } from "../src/state.ts";
-import { addGalleryItem, deleteProject, listGallery, ProjectRepo, projectPrefixes, runWork, type WorkState } from "../src/works.ts";
+import { GATES, STAGES, type EpisodeState } from "../src/state.ts";
+import { summarizeEpisode } from "../src/summaries.ts";
+import { addGalleryItem, deleteProject, isAutoVideoProject, listGallery, projectDeleteImpact, ProjectRepo, projectPrefixes, projectSummaries, runWork, workStatus, type WorkState } from "../src/works.ts";
 
 const store = () => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-works-")));
 const meta = (projectId: string, kind: "photo" | "character" = "photo") => ({
@@ -79,6 +80,9 @@ describe("ProjectRepo", () => {
     const s = store();
     const repo = new ProjectRepo(s);
     const project = await repo.create("Remove");
+    const tempWork = await repo.createWork(project.id, "photo");
+    await repo.deleteWork(project.id, tempWork.id);
+    expect(await repo.getWork(project.id, tempWork.id)).toBeNull();
     expect(await repo.delete(project.id)).toBe(1);
   });
 });
@@ -267,5 +271,176 @@ describe("runWork", () => {
     await expect(runWork(s, state("pre-abort-stage"), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: { aborted: true } as AbortSignal })).rejects.toSatisfy(isLocalizedError);
     await expect(runWork(s, state("string-failure"), { kind: "video", stages: { style: async () => { throw "bad"; } } }, { only: "style" })).rejects.toBe("bad");
     await expect(runWork(s, state("error-failure"), { kind: "video", stages: { style: async () => { throw new Error("failed"); } } }, { only: "style" })).rejects.toThrow("failed");
+  });
+});
+
+describe("Project updates, status, summaries and delete impact", () => {
+  const baseEpisode = (id: string, over: Partial<EpisodeState> = {}): EpisodeState => ({
+    id,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    input: { topic: "Test", lang: "tr", targetSec: 60, tier: "economy", aiClipRatio: 0.2, budgetUsd: 5, width: 1920, height: 1080, fps: 30 },
+    done: {},
+    agentCostUsd: 0,
+    ...over,
+  } as EpisodeState);
+
+  it("updates project name and kind and classifies auto-video projects", async () => {
+    const s = store();
+    const repo = new ProjectRepo(s);
+    const auto = await repo.create("Auto", { kind: "auto-video" });
+    expect(auto.kind).toBe("auto-video");
+    expect(await repo.update("missing", { name: "X" })).toBeNull();
+    await expect(repo.update(auto.id, { name: "   " })).rejects.toSatisfy(isLocalizedError);
+    const renamedKeep = await repo.update(auto.id, { name: "  Auto 2 " });
+    expect(renamedKeep).toMatchObject({ id: auto.id, name: "Auto 2", kind: "auto-video" });
+    const promoted = await repo.update(auto.id, { kind: "standard" });
+    expect(promoted).toMatchObject({ id: auto.id, name: "Auto 2", kind: "standard" });
+
+    const plain = await repo.create("Plain");
+    expect(await repo.update(plain.id, { name: "Plain 2" })).toEqual({ id: plain.id, name: "Plain 2", createdAt: plain.createdAt });
+
+    const legacyAuto = await repo.create("Legacy Auto");
+    const legacyWork = await repo.createWork(legacyAuto.id, "video", { episodeId: "e1", preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
+    expect(isAutoVideoProject(auto, [])).toBe(true);
+    expect(isAutoVideoProject(promoted!, [legacyWork])).toBe(false);
+    expect(isAutoVideoProject(legacyAuto, [legacyWork])).toBe(true);
+    expect(isAutoVideoProject(legacyAuto, [])).toBe(false);
+  });
+
+  it("computes unified workStatus for video and tool works", () => {
+    const makeWork = (kind: WorkState["kind"], patch: Partial<WorkState> = {}): WorkState => ({
+      id: "w1", projectId: "p1", kind, createdAt: "2026-12-01T00:00:00.000Z", input: {}, done: {}, approved: {}, stats: {}, ...patch,
+    });
+    expect(workStatus(makeWork("video"))).toEqual({ status: "draft" });
+    expect(workStatus(makeWork("video"), { jobStatus: "running" })).toEqual({ status: "running" });
+    expect(workStatus(makeWork("video"), { locked: true })).toEqual({ status: "running" });
+    expect(workStatus(makeWork("video", { lastError: { stage: "voice", message: "err", at: "t" } }))).toEqual({ status: "error", stage: "voice" });
+    expect(workStatus(makeWork("video", { waitingFor: "script" }))).toEqual({ status: "waiting", gate: "script" });
+    expect(workStatus(makeWork("video", { done: { render: "t" } }))).toEqual({ status: "done" });
+    expect(workStatus(makeWork("video", { done: { review: "t" } }))).toEqual({ status: "done" });
+
+    const idleEp = summarizeEpisode(baseEpisode("e1"));
+    const waitEp = summarizeEpisode(baseEpisode("e2", { done: { style: "t", story: "t", script: "t" }, waitingFor: "script" }));
+    const runEp = summarizeEpisode(baseEpisode("e3", { stats: { style: { startedAt: new Date().toISOString() } }, heartbeatAt: new Date().toISOString() }));
+    const errEp = summarizeEpisode(baseEpisode("e4", { lastError: { stage: "voice", message: "fail", at: "t" } }));
+    const doneEp = summarizeEpisode(baseEpisode("e5", { render: { path: "out.mp4", at: "2026-12-02T00:00:00.000Z" }, done: { render: "t" } }));
+    expect(workStatus(makeWork("video"), { episode: idleEp })).toEqual({ status: "draft", stage: "style" });
+    expect(workStatus(makeWork("video"), { episode: waitEp })).toEqual({ status: "waiting", stage: "cast", gate: "script" });
+    expect(workStatus(makeWork("video"), { episode: runEp })).toEqual({ status: "running", stage: "style" });
+    expect(workStatus(makeWork("video"), { episode: errEp })).toEqual({ status: "error", stage: "voice" });
+    expect(workStatus(makeWork("video"), { episode: doneEp })).toEqual({ status: "done", stage: undefined });
+
+    expect(workStatus(makeWork("photo"))).toEqual({ status: "draft", stage: "brief" });
+    expect(workStatus(makeWork("photo"), { jobStatus: "running" })).toEqual({ status: "running", stage: "brief" });
+    expect(workStatus(makeWork("photo"), { locked: true })).toEqual({ status: "running", stage: "brief" });
+    expect(workStatus(makeWork("photo", { lastError: { stage: "generate", message: "err", at: "t" } }))).toEqual({ status: "error", stage: "generate" });
+    expect(workStatus(makeWork("model3d", { waitingFor: "preview" }))).toEqual({ status: "waiting", gate: "preview" });
+    expect(workStatus(makeWork("model3d", { done: { plan: "t", build: "t", review: "t" } }))).toEqual({ status: "done" });
+  });
+
+  it("summarizes projects with kind counts, outputs, costs, and delete impact", async () => {
+    const s = store();
+    const repo = new ProjectRepo(s);
+    const empty = await repo.create("Empty");
+    const rich = await repo.create("Rich");
+    const auto = await repo.create("Auto Video", { kind: "auto-video" });
+
+    const photoDone = await repo.createWork(rich.id, "photo", { prompt: "x" });
+    photoDone.done = { brief: "t", prompt: "t", generate: "t", review: "t" };
+    await repo.saveWork(photoDone);
+    const photoErr = await repo.createWork(rich.id, "photo", { prompt: "y" });
+    photoErr.lastError = { stage: "generate", message: "quota", at: "t" };
+    await repo.saveWork(photoErr);
+    const modelWait = await repo.createWork(rich.id, "model3d", { prompt: "chair" });
+    modelWait.waitingFor = "preview";
+    await repo.saveWork(modelWait);
+    const charRun = await repo.createWork(rich.id, "character", { characterId: "c1", budgetUsd: 1 });
+    const stalledEp = summarizeEpisode(baseEpisode("ep-stalled", {
+      stats: { style: { startedAt: "2020-01-01T00:00:00.000Z" } },
+      heartbeatAt: "2020-01-01T00:00:00.000Z",
+    }));
+    const videoStalled = await repo.createWork(rich.id, "video", { episodeId: "ep-stalled", preset: "youtube", characterIds: [] });
+
+    const doneEp = summarizeEpisode(baseEpisode("ep-done", {
+      render: { path: "v.mp4", at: "2026-12-03T12:00:00.000Z" },
+      done: { render: "t" },
+    }));
+    await repo.createWork(auto.id, "video", { episodeId: "ep-done", preset: "tiktok", characterIds: [], projectCreatedForEpisode: true });
+
+    const g1 = await addGalleryItem(s, new Uint8Array([1, 2]), {
+      media: "image", mimeType: "image/png",
+      source: { kind: "photo", projectId: rich.id, workId: photoDone.id, stage: "generate" },
+      characterIds: [], tags: [],
+    });
+    const g2 = await addGalleryItem(s, new Uint8Array([3, 4]), {
+      media: "model3d", mimeType: "model/gltf-binary",
+      source: { kind: "model3d", projectId: rich.id, workId: modelWait.id, stage: "build" },
+      characterIds: [], tags: [],
+    });
+    // Eski tarihli bir galeri öğesi ve gelecek tarihli bir proje ile tarih karşılaştırma dallarını zorla.
+    await putJson(s, `gallery/items/${g2.id}.json`, { ...g2, createdAt: "2020-01-01T00:00:00.000Z" });
+    const future = await repo.create("Future");
+    await putJson(s, `projects/${future.id}/project.json`, { ...future, createdAt: "2099-01-01T00:00:00.000Z" });
+    await repo.createWork(future.id, "photo", { prompt: "old" });
+    expect(await listGallery(s, { kinds: ["photo"] })).toHaveLength(1);
+    expect(await listGallery(s, { kinds: ["photo", "model3d"] })).toHaveLength(2);
+
+    const emptySummaries = await projectSummaries(s);
+    expect(emptySummaries.length).toBeGreaterThan(0);
+    expect(await projectDeleteImpact(s, rich.id)).toMatchObject({ worksCount: 5 });
+
+    const summaries = await projectSummaries(s, {
+      episodes: [stalledEp, doneEp],
+      runningWorkIds: new Set([charRun.id]),
+      costs: [
+        { episodeId: photoDone.id, capability: "t2i", estimateMicros: 40_000, cacheHit: false },
+        { episodeId: photoDone.id, capability: "t2i", estimateMicros: 99_000, cacheHit: true },
+        { workId: modelWait.id, capability: "llm", estimateMicros: 12_000, cacheHit: false },
+        { workId: "other-work", episodeId: "other-ep", capability: "t2i", estimateMicros: 77_000, cacheHit: false },
+        { projectId: rich.id, capability: "i2i_multiref", estimateMicros: 5_000, cacheHit: false },
+        { episodeId: "ep-done", capability: "tts", estimateMicros: 15_000, cacheHit: false },
+      ],
+    });
+    const byId = new Map(summaries.map((item) => [item.project.id, item]));
+    expect(byId.get(empty.id)).toMatchObject({
+      autoVideo: false, totalWorks: 0, totalOutputs: 0, running: 0, waiting: 0, error: 0, done: 0,
+      cost: { mediaMicros: 0, agentMicros: 0, totalMicros: 0 },
+    });
+    expect(byId.get(rich.id)).toMatchObject({
+      autoVideo: false,
+      totalWorks: 5,
+      totalOutputs: 2,
+      running: 1,
+      waiting: 1,
+      error: 2,
+      done: 1,
+      cost: { mediaMicros: 45_000, agentMicros: 12_000, totalMicros: 57_000 },
+    });
+    expect(byId.get(rich.id)!.lastOutputAt).toBe(g1.createdAt);
+    expect(byId.get(future.id)!.lastActivityAt).toBe("2099-01-01T00:00:00.000Z");
+    expect(byId.get(auto.id)).toMatchObject({
+      autoVideo: true,
+      totalWorks: 1,
+      totalOutputs: 1,
+      done: 1,
+      lastOutputAt: "2026-12-03T12:00:00.000Z",
+      cost: { mediaMicros: 15_000, agentMicros: 0, totalMicros: 15_000 },
+    });
+
+    expect(await projectDeleteImpact(s, "missing")).toBeNull();
+    const impact = await projectDeleteImpact(s, rich.id, {
+      episodes: [stalledEp],
+      runningWorkIds: new Set([charRun.id]),
+    });
+    expect(impact).toMatchObject({
+      worksCount: 5,
+      galleryItemsCount: 2,
+      videoWorksCount: 1,
+      episodeIds: ["ep-stalled"],
+      hasRunningWork: true,
+    });
+    const autoImpact = await projectDeleteImpact(s, auto.id, { episodes: [doneEp] });
+    expect(autoImpact?.hasRunningWork).toBe(false);
+    expect(videoStalled.kind).toBe("video");
   });
 });

@@ -1,6 +1,7 @@
-import { GalleryItem, LocalizedError, msg, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type GameAssetItemState, type GalleryMedia, type WorkKindId } from "@ys/core";
+import { GalleryItem, LocalizedError, msg, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type GameAssetItemState, type Micros, type WorkKindId } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { acquireLockForKey } from "./lock.ts";
+import { summaryStatus, type EpisodeSummary } from "./summaries.ts";
 
 const putJson = (store: AssetStore, key: string, value: unknown) => store.put(key, new TextEncoder().encode(JSON.stringify(value)), "application/json");
 async function getJson<T>(store: AssetStore, key: string): Promise<T | null> {
@@ -12,10 +13,13 @@ function validateId(id: string): void {
   if (typeof id !== "string" || !ID_PATTERN.test(id)) throw new LocalizedError(msg("err.work.invalidId", { id: String(id) }));
 }
 
+export type ProjectKind = "auto-video" | "standard";
+
 export interface Project {
   id: string;
   name: string;
   createdAt: string;
+  kind?: ProjectKind;
 }
 
 export interface WorkState {
@@ -45,10 +49,27 @@ const makeId = (name: string) => `${new Date().toISOString().slice(0, 10)}-${nam
 export class ProjectRepo {
   constructor(private readonly store: AssetStore) {}
 
-  async create(name: string): Promise<Project> {
-    const project = { id: makeId(name), name: name.trim(), createdAt: new Date().toISOString() };
+  async create(name: string, opts?: { kind?: ProjectKind }): Promise<Project> {
+    const project: Project = {
+      id: makeId(name),
+      name: name.trim(),
+      createdAt: new Date().toISOString(),
+      ...(opts?.kind ? { kind: opts.kind } : {}),
+    };
     await putJson(this.store, projectKey(project.id), project);
     return project;
+  }
+
+  async update(id: string, patch: { name?: string; kind?: ProjectKind }): Promise<Project | null> {
+    validateId(id);
+    const current = await this.get(id);
+    if (!current) return null;
+    const name = patch.name !== undefined ? patch.name.trim() : current.name;
+    if (!name) throw new LocalizedError(msg("api.project.name"));
+    const kind = patch.kind ?? current.kind;
+    const next: Project = { id: current.id, name, createdAt: current.createdAt, ...(kind ? { kind } : {}) };
+    await putJson(this.store, projectKey(id), next);
+    return next;
   }
 
   async get(id: string): Promise<Project | null> {
@@ -147,15 +168,241 @@ export async function addGalleryItem(store: AssetStore, bytes: Uint8Array, meta:
   return item;
 }
 
-export async function listGallery(store: AssetStore, filter: { kind?: WorkKindId; projectId?: string; characterId?: string } = {}) {
+export async function listGallery(store: AssetStore, filter: { kind?: WorkKindId; kinds?: readonly WorkKindId[]; projectId?: string; characterId?: string } = {}) {
   if (filter.projectId) validateId(filter.projectId);
   const keys = (await store.list("gallery/items/")).filter((key) => key.endsWith(".json"));
   const items: (GalleryItem | null)[] = await Promise.all(keys.map((key) => getJson<unknown>(store, key).then((value) => value ? GalleryItem.parse(value) : null).catch(() => null)));
   return items.filter((item): item is NonNullable<typeof item> => !!item &&
     (!filter.kind || item.source.kind === filter.kind) &&
+    (!filter.kinds || filter.kinds.includes(item.source.kind)) &&
     (!filter.projectId || item.source.projectId === filter.projectId) &&
     (!filter.characterId || item.characterIds.includes(filter.characterId))
   ).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export type WorkStatusId = "draft" | "running" | "waiting" | "error" | "stalled" | "done";
+
+export interface WorkStatusInfo {
+  status: WorkStatusId;
+  stage?: string;
+  gate?: string;
+}
+
+/** Tek işin birleşik durumu; video işleri bağlı bölüm özetinden türetilir. */
+export function workStatus(
+  work: WorkState,
+  opts: {
+    jobStatus?: "running" | "done" | "error";
+    locked?: boolean;
+    episode?: EpisodeSummary;
+    now?: number;
+  } = {},
+): WorkStatusInfo {
+  if (work.kind === "video") {
+    if (opts.episode) {
+      const es = summaryStatus(opts.episode, opts.now);
+      if (es.status === "idle") return { status: "draft", stage: es.stage };
+      if (es.status === "waiting") return { status: "waiting", stage: es.stage, gate: opts.episode.waitingFor };
+      return { status: es.status, stage: es.stage };
+    }
+    if (opts.jobStatus === "running" || opts.locked) return { status: "running" };
+    if (work.lastError) return { status: "error", stage: work.lastError.stage };
+    if (work.waitingFor) return { status: "waiting", gate: work.waitingFor };
+    if (work.done.render || work.done.review) return { status: "done" };
+    return { status: "draft" };
+  }
+  const stages = WORK_KINDS_BY_ID[work.kind].stages;
+  if (opts.jobStatus === "running" || opts.locked) {
+    return { status: "running", stage: stages.find((s) => !work.done[s]) };
+  }
+  if (work.lastError) return { status: "error", stage: work.lastError.stage };
+  if (work.waitingFor) return { status: "waiting", gate: work.waitingFor };
+  const next = stages.find((s) => !work.done[s]);
+  return next ? { status: "draft", stage: next } : { status: "done" };
+}
+
+/** Video ön ayarının açtığı gizli otomatik proje mi (eski kayıtlar work üzerinden tanınır). */
+export function isAutoVideoProject(project: Project, works: readonly WorkState[]): boolean {
+  if (project.kind === "auto-video") return true;
+  if (project.kind === "standard") return false;
+  return works.length > 0 && works.every((work) => work.kind === "video" && work.input.projectCreatedForEpisode === true);
+}
+
+export interface ProjectKindCounts {
+  works: number;
+  outputs: number;
+  running: number;
+  waiting: number;
+  error: number;
+  done: number;
+}
+
+export interface ProjectSummary {
+  project: Project;
+  autoVideo: boolean;
+  totalWorks: number;
+  totalOutputs: number;
+  running: number;
+  waiting: number;
+  error: number;
+  done: number;
+  byKind: Record<WorkKindId, ProjectKindCounts>;
+  lastOutputAt?: string;
+  lastActivityAt: string;
+  cost: { mediaMicros: number; agentMicros: number; totalMicros: number };
+}
+
+export interface CostEntryLike {
+  episodeId?: string;
+  projectId?: string;
+  workId?: string;
+  capability: Capability;
+  estimateMicros: Micros;
+  cacheHit: boolean;
+}
+
+export interface ProjectSummariesOptions {
+  episodes?: readonly EpisodeSummary[];
+  costs?: readonly CostEntryLike[];
+  runningWorkIds?: ReadonlySet<string>;
+  lockedWorkIds?: ReadonlySet<string>;
+  now?: number;
+}
+
+/** Tüm projelerin tür sayaçlarını, durum özetlerini, son çıktı tarihini ve maliyetlerini tek galeri taramasıyla toplar. */
+export async function projectSummaries(store: AssetStore, opts: ProjectSummariesOptions = {}): Promise<ProjectSummary[]> {
+  const repo = new ProjectRepo(store);
+  const [projects, gallery] = await Promise.all([repo.list(), listGallery(store)]);
+  const worksByProject = await Promise.all(projects.map((project) => repo.listWorks(project.id)));
+  const episodesById = new Map((opts.episodes ?? []).map((episode) => [episode.id, episode]));
+  const galleryByProject = new Map<string, GalleryItem[]>();
+  for (const item of gallery) {
+    const bucket = galleryByProject.get(item.source.projectId);
+    if (bucket) bucket.push(item);
+    else galleryByProject.set(item.source.projectId, [item]);
+  }
+  const costs = opts.costs ?? [];
+
+  return projects.map((project, index) => {
+    const works = worksByProject[index]!;
+    const projectGallery = galleryByProject.get(project.id) ?? [];
+    const byKind = Object.fromEntries(
+      WORK_KINDS.map((kind) => [kind, { works: 0, outputs: 0, running: 0, waiting: 0, error: 0, done: 0 }]),
+    ) as Record<WorkKindId, ProjectKindCounts>;
+
+    let running = 0;
+    let waiting = 0;
+    let error = 0;
+    let done = 0;
+    let totalOutputs = 0;
+    let lastOutputAt: string | undefined;
+    const considerOutput = (at: string) => {
+      if (!lastOutputAt || at > lastOutputAt) lastOutputAt = at;
+    };
+
+    const workIds = new Set<string>();
+    const episodeIds = new Set<string>();
+    for (const work of works) {
+      workIds.add(work.id);
+      const episodeId = work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
+      if (episodeId) episodeIds.add(episodeId);
+      const episode = episodeId ? episodesById.get(episodeId) : undefined;
+      const st = workStatus(work, {
+        jobStatus: opts.runningWorkIds?.has(work.id) ? "running" : undefined,
+        locked: opts.lockedWorkIds?.has(work.id),
+        episode,
+        now: opts.now,
+      });
+      const counts = byKind[work.kind];
+      counts.works++;
+      if (st.status === "running") { counts.running++; running++; }
+      else if (st.status === "waiting") { counts.waiting++; waiting++; }
+      else if (st.status === "error" || st.status === "stalled") { counts.error++; error++; }
+      else if (st.status === "done") { counts.done++; done++; }
+      if (episode?.render) {
+        byKind.video.outputs++;
+        totalOutputs++;
+        considerOutput(episode.render.at);
+      }
+    }
+
+    for (const item of projectGallery) {
+      byKind[item.source.kind].outputs++;
+      totalOutputs++;
+      considerOutput(item.createdAt);
+    }
+
+    let mediaMicros = 0;
+    let agentMicros = 0;
+    for (const entry of costs) {
+      if (entry.cacheHit) continue;
+      const matches =
+        entry.projectId === project.id ||
+        (entry.workId !== undefined && workIds.has(entry.workId)) ||
+        (entry.episodeId !== undefined && (workIds.has(entry.episodeId) || episodeIds.has(entry.episodeId)));
+      if (!matches) continue;
+      if (entry.capability === "llm") agentMicros += entry.estimateMicros;
+      else mediaMicros += entry.estimateMicros;
+    }
+
+    const dates = [project.createdAt, ...(lastOutputAt ? [lastOutputAt] : []), ...works.map((work) => work.createdAt)];
+    const lastActivityAt = dates.reduce((latest, candidate) => (candidate > latest ? candidate : latest));
+
+    return {
+      project,
+      autoVideo: isAutoVideoProject(project, works),
+      totalWorks: works.length,
+      totalOutputs,
+      running,
+      waiting,
+      error,
+      done,
+      byKind,
+      ...(lastOutputAt ? { lastOutputAt } : {}),
+      lastActivityAt,
+      cost: { mediaMicros, agentMicros, totalMicros: mediaMicros + agentMicros },
+    };
+  });
+}
+
+export interface ProjectDeleteImpact {
+  project: Project;
+  worksCount: number;
+  galleryItemsCount: number;
+  videoWorksCount: number;
+  episodeIds: string[];
+  hasRunningWork: boolean;
+}
+
+/** Proje silinmeden önce etki özetini (üretimler, galeri kayıtları, bağlı videolar ve çalışan iş durumu) hesaplar. */
+export async function projectDeleteImpact(
+  store: AssetStore,
+  id: string,
+  opts: { runningWorkIds?: ReadonlySet<string>; lockedWorkIds?: ReadonlySet<string>; episodes?: readonly EpisodeSummary[]; now?: number } = {},
+): Promise<ProjectDeleteImpact | null> {
+  const repo = new ProjectRepo(store);
+  const project = await repo.get(id);
+  if (!project) return null;
+  const [works, gallery] = await Promise.all([repo.listWorks(id), listGallery(store, { projectId: id })]);
+  const episodeIds = [...new Set(works.filter((w) => w.kind === "video" && typeof w.input.episodeId === "string").map((w) => String(w.input.episodeId)))];
+  const episodesById = new Map((opts.episodes ?? []).map((episode) => [episode.id, episode]));
+  const hasRunningWork = works.some((work) => {
+    const episode = work.kind === "video" && typeof work.input.episodeId === "string" ? episodesById.get(work.input.episodeId) : undefined;
+    return workStatus(work, {
+      jobStatus: opts.runningWorkIds?.has(work.id) ? "running" : undefined,
+      locked: opts.lockedWorkIds?.has(work.id),
+      episode,
+      now: opts.now,
+    }).status === "running";
+  });
+  return {
+    project,
+    worksCount: works.length,
+    galleryItemsCount: gallery.length,
+    videoWorksCount: works.filter((w) => w.kind === "video").length,
+    episodeIds,
+    hasRunningWork,
+  };
 }
 
 export type WorkStageFn = (state: WorkState, opts: { signal?: AbortSignal }) => Promise<void>;
