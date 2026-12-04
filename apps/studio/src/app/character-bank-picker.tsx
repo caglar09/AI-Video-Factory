@@ -9,6 +9,8 @@ import { useI18n } from "./locale-provider";
 
 const PAGE_SIZE = 12;
 const CAST_LIMIT = 5;
+export type VideoCharacter = LibraryCharacter & { identityCardStatus?: "draft" | "ready" };
+export type DrawingNeededCharacter = { id: string; name: string; description: string; identityCardStatus?: "draft" | "ready" };
 const imageUrl = (key: string) => `/api/assets/${key.split("/").map(encodeURIComponent).join("/")}`;
 const searchable = (value: string) => value.toLocaleLowerCase("tr").normalize("NFD").replace(/\p{M}/gu, "").replaceAll("ı", "i");
 
@@ -22,8 +24,8 @@ function CharacterImage({ character }: { character: LibraryCharacter }) {
 }
 
 /** Seçim, arama ve sayfadan bağımsızdır; yeni bölüm sunucu/kadro kimliklerini aynı sözleşmeyle gönderir. */
-export function CharacterBankPicker({ bank, presenter, setPresenter, cast, setCast, disabled = false }: {
-  bank: LibraryCharacter[]; presenter: string; setPresenter: (id: string) => void; cast: string[]; setCast: (ids: string[]) => void; disabled?: boolean;
+export function CharacterBankPicker({ bank, drawingNeeded = [], presenter, setPresenter, cast, setCast, disabled = false }: {
+  bank: VideoCharacter[]; drawingNeeded?: DrawingNeededCharacter[]; presenter: string; setPresenter: (id: string) => void; cast: string[]; setCast: (ids: string[]) => void; disabled?: boolean;
 }) {
   const { t, locale } = useI18n();
   const [query, setQuery] = useState(""), [pack, setPack] = useState(""), [line, setLine] = useState(""), [compatibleOnly, setCompatibleOnly] = useState(false), [requestedPage, setPage] = useState(0);
@@ -39,6 +41,7 @@ export function CharacterBankPicker({ bank, presenter, setPresenter, cast, setCa
   return <fieldset disabled={disabled} className="min-w-0 space-y-4 rounded-xl border border-line p-3 sm:p-4">
     <legend className="px-1 text-sm font-semibold">{t("form.bank.title")}</legend>
     <div className="space-y-2"><p className="text-sm text-muted">{t("form.bank.hint")}</p><p className="text-xs text-muted">{t("form.bank.limit", { n: CAST_LIMIT })}</p><a className="inline-block text-xs text-accent underline" href="/characters">{t("form.bank.manage")}</a></div>
+    {drawingNeeded.length > 0 && <section className="grid gap-2 rounded-lg border border-line p-3"><h3 className="text-sm font-medium">{t("form.bank.drawingMissing")}</h3>{drawingNeeded.map((character) => <div key={character.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span>{character.name}</span><a className="text-xs text-accent underline" href={`/characters/${character.id}`}>{t("form.bank.createDrawing")}</a></div>)}</section>}
     {bank.length === 0 ? <p className="rounded-lg border border-dashed border-line p-5 text-center text-sm text-muted">{t("bank.empty")}</p> : <>
       <div className="space-y-2 rounded-lg border border-line bg-panel-2/50 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-medium">{t("form.bank.selected", { n: chosen.length })}</h3>{chosen.length > 0 && <button type="button" className="text-xs text-accent underline" disabled={disabled} onClick={() => { setPresenter(""); setCast([]); }}>{t("form.bank.clear")}</button>}</div>
@@ -62,6 +65,7 @@ export function CharacterBankPicker({ bank, presenter, setPresenter, cast, setCa
             <p className="break-words text-xs text-muted">{packName(c.pack)} · {t(`line.${c.lineStyle}` as MessageKey)}</p>
             <p className="line-clamp-2 break-words text-xs text-muted" title={c.description}>{c.description}</p>
             <p className="text-[11px] text-muted">{t("bank.episodes", { n: c.episodes.length })}{c.bank ? ` · ${t("bank.badge.bank")}` : ""}</p>
+            {c.identityCardStatus === "draft" && <p role="status" className="text-xs text-warn">{t("form.bank.draftWarning")}</p>}
             {conflict && !selected(c) && <p className="text-xs text-muted">{t("form.bank.incompatible")}</p>}
             <div className="mt-auto grid gap-2 pt-1"><button type="button" className={isPresenter ? "btn-primary justify-center px-2 py-1.5 text-xs" : "btn-ghost justify-center px-2 py-1.5 text-xs"} aria-label={t(isPresenter ? "form.bank.removePresenter" : "form.bank.asPresenter", { name: c.name })} aria-pressed={isPresenter} disabled={blocked} onClick={() => { setPresenter(isPresenter ? "" : c.id); if (!isPresenter) setCast(cast.filter((id) => id !== c.id)); }}>{t(isPresenter ? "form.bank.presenterBadge" : "form.bank.presenterAction")}</button>
               <label className={`flex items-center justify-center gap-2 text-xs ${blocked || isPresenter || !isCast && cast.length >= CAST_LIMIT ? "text-muted" : ""}`}><input type="checkbox" aria-label={t("form.bank.asCast", { name: c.name })} checked={isCast && !isPresenter} disabled={blocked || isPresenter || !isCast && cast.length >= CAST_LIMIT} onChange={() => setCast(isCast ? cast.filter((id) => id !== c.id) : [...cast, c.id])} />{t("form.bank.cast")}</label>

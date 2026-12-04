@@ -18,6 +18,7 @@ export const STUDIO_MESSAGES = {
   "api.topic": { tr: "Konu gerekli", en: "A topic is required" },
   "api.video.preset": { tr: "Geçerli bir video platformu ön ayarı seç", en: "Choose a valid video platform preset" },
   "api.bank.fields": { tr: "Ad ve tarif gerekli (çizgi stili geçerli olmalı)", en: "A name and a description are required (and a valid line style)" },
+  "api.character.confirmRequired": { tr: "Video çizimi üretmek için açık onay gerekli", en: "Explicit approval is required to create a video drawing" },
   "api.minutes": { tr: "Süre 0,5–30 dk olmalı", en: "Length must be 0.5–30 min" },
   "api.budget": { tr: "Bütçe pozitif olmalı", en: "Budget must be positive" },
   "api.jobRunning": { tr: "Zaten çalışan bir iş var: {label}", en: "A job is already running: {label}" },

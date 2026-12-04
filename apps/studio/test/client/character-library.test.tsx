@@ -1,0 +1,211 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { SharedCharacter, CharacterIdentityCard } from "@ys/core";
+import { CharacterLibrary } from "../../src/app/characters/character-library.tsx";
+import { CharacterDetail } from "../../src/app/characters/[id]/character-detail.tsx";
+import { CharacterCreate } from "../../src/app/characters/character-create.tsx";
+import { json, renderIn, tr } from "./fixtures.tsx";
+
+const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("../../src/app/characters/character-bank", () => ({ CharacterBank: () => <div data-testid="create-form" data-create-form="video" /> }));
+vi.mock("../../src/app/characters/character-studio", () => ({ CharacterStudio: () => <div data-testid="create-form" data-create-form="identity" /> }));
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); router.refresh.mockClear(); });
+type LibraryChar = SharedCharacter & { identityCard: { status: "draft" | "ready" } | null };
+const studio = (id: string, extra: Partial<LibraryChar> = {}) => ({ id, name: id, description: `Appearance ${id}`, distinctive: [], source: { type: "studio" as const }, referenceItemIds: [], identityCard: null, ...extra });
+const draft = { id: "card", characterId: "mina", views: {}, expressions: [], poses: [], status: "draft" as const, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } satisfies CharacterIdentityCard;
+
+describe("unified character library", () => {
+  it("filters by representation and searches names/descriptions", () => {
+    const characters = [studio("mina", { identityCard: { status: "draft" } }), studio("ready", { vector: { bankKey: `library/vector/character/${"a".repeat(32)}.svg` } }), { ...studio("bank"), source: { type: "bank" as const, key: `library/vector/character/${"b".repeat(32)}.svg` } }];
+    renderIn(<CharacterLibrary characters={characters} />);
+    expect(screen.getAllByRole("link")).toHaveLength(3);
+    fireEvent.change(screen.getByLabelText(tr("characters.filter")), { target: { value: "card" } });
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText(tr("characters.filter")), { target: { value: "video" } });
+    expect(screen.getAllByRole("link")).toHaveLength(2);
+    fireEvent.change(screen.getByLabelText(tr("characters.filter")), { target: { value: "drawing" } });
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "absent" } });
+    expect(screen.getByText(tr("characters.empty"))).toBeTruthy();
+  });
+
+  it("keeps one selected character-creation form visible at a time", () => {
+    renderIn(<CharacterCreate initial={[]} series={[]} initialJob={null} />);
+    expect(screen.getByTestId("create-form").getAttribute("data-create-form")).toBe("identity");
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.create.video") }));
+    expect(screen.getByTestId("create-form").getAttribute("data-create-form")).toBe("video");
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.create.identity") }));
+    expect(screen.getByTestId("create-form").getAttribute("data-create-form")).toBe("identity");
+  });
+
+  it("shows identity artwork, warns on drafts and asks before starting an agent drawing", async () => {
+    const confirm = vi.fn(() => false); Object.defineProperty(window, "confirm", { configurable: true, value: confirm });
+    const fetcher = vi.fn(async () => json({})); vi.stubGlobal("fetch", fetcher);
+    const { container } = renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[{ id: "front", key: "gallery/blobs/front.png", title: "Front" }]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
+    expect(screen.getByRole("status").textContent).toContain(tr("characters.draftWarning"));
+    expect(screen.getByText(tr("bank.add.cost"))).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Front" }).getAttribute("src")).toBe("/api/assets/gallery/blobs/front.png");
+    expect(screen.getByText(tr("characters.startVideo")).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.change(container.querySelector("select")!, { target: { value: "flat-explainer" } });
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
+    expect(confirm).toHaveBeenCalledOnce(); expect(fetcher).not.toHaveBeenCalled();
+    expect(container.querySelector("select")).toBeTruthy();
+  });
+
+  it("reports failed confirmed drawing requests and preserves enabled video/photo actions", async () => {
+    Object.defineProperty(window, "confirm", { configurable: true, value: () => true });
+    const fetcher = vi.fn(async () => json({ error: "offline" }, 500)); vi.stubGlobal("fetch", fetcher);
+    renderIn(<CharacterDetail character={studio("mina")} videoId="bank-id" card={draft} identityItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
+    expect(screen.getByRole("link", { name: tr("characters.startVideo") }).getAttribute("href")).toContain("characterId=bank-id");
+    expect(screen.getByRole("link", { name: tr("characters.makePhoto") })).toBeTruthy();
+    expect(screen.getByRole("link", { name: tr("characters.makeGameAsset") })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
+    expect((await screen.findByRole("alert")).textContent).toBe("offline"); expect(fetcher).toHaveBeenCalledOnce();
+    cleanup();
+    const success = vi.fn(async () => json({ job: { status: "running" } }, 202)); vi.stubGlobal("fetch", success);
+    renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
+    expect(await screen.findByRole("status")).toBeTruthy();
+    expect((screen.getByRole("button", { name: tr("characters.generateDrawing") }) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    const emptyBody = vi.fn(async () => json({}, 500)); vi.stubGlobal("fetch", emptyBody);
+    renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Kimlik kartı işi tamamlanamadı.");
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async () => { throw "offline"; }));
+    renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Kimlik kartı işi tamamlanamadı.");
+  });
+
+  it("stops polling and reports a failed vector job", async () => {
+    Object.defineProperty(window, "confirm", { configurable: true, value: () => true });
+    const fetcher = vi.fn(async (url: string) => url.includes("/vector") ? json({ job: { status: "running" } }, 202) : json({ job: { status: "error" } }));
+    vi.stubGlobal("fetch", fetcher);
+    renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
+    expect(await screen.findByText(tr("characters.drawingFailed"))).toBeTruthy();
+    expect(router.refresh).not.toHaveBeenCalled();
+    cleanup();
+
+    const unexpected = vi.fn(async (url: string) => url.includes("/vector") ? json({ job: { status: "running" } }, 202) : json({ job: { status: "waiting" } }));
+    vi.stubGlobal("fetch", unexpected);
+    renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
+    expect(await screen.findByText(tr("characters.drawingFailed"))).toBeTruthy();
+  });
+
+  it("handles an already-linked drawing response and unexpected polling responses", async () => {
+    Object.defineProperty(window, "confirm", { configurable: true, value: () => true });
+    vi.stubGlobal("fetch", vi.fn(async () => json({ existing: true })));
+    renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
+    expect(await screen.findByText(tr("characters.drawingDone"))).toBeTruthy();
+    expect(router.refresh).toHaveBeenCalledOnce();
+    cleanup();
+
+    const badPoll = vi.fn(async (url: string) => url.includes("/vector") ? json({ job: { status: "running" } }, 202) : json({}, 500));
+    vi.stubGlobal("fetch", badPoll);
+    renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
+    expect(await screen.findByText(tr("characters.drawingFailed"))).toBeTruthy();
+  });
+
+  it("loads usage on demand, displays truncated results and reports an API failure", async () => {
+    const fetcher = vi.fn(async () => json({ uses: [{ key: "u1", href: "/episodes/e1", title: "A video", kind: "video" }], truncated: true }));
+    vi.stubGlobal("fetch", fetcher);
+    renderIn(<CharacterDetail character={studio("mina")} card={null} identityItems={[]} usedIn={[]} usageUrl="/api/characters/studio/mina/usage" packs={[]} />);
+    expect(await screen.findByRole("link", { name: /A video/ })).toBeTruthy();
+    expect(screen.getByText(tr("characters.usageTruncated"))).toBeTruthy();
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
+    renderIn(<CharacterDetail character={studio("mina")} card={null} identityItems={[]} usedIn={[]} usageUrl="/api/characters/studio/mina/usage" packs={[]} />);
+    expect(await screen.findByText(tr("characters.usageFailed"))).toBeTruthy();
+  });
+
+  it("polls the drawing job until completion and refreshes the detail", async () => {
+    Object.defineProperty(window, "confirm", { configurable: true, value: () => true });
+    let polls = 0;
+    const fetcher = vi.fn(async (url: string) => url.includes("/vector") ? json({ job: { status: "running" } }, 202) : json({ job: { status: ++polls === 1 ? "running" : "done" } }));
+    vi.stubGlobal("fetch", fetcher);
+    renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
+    await waitFor(() => expect(router.refresh).toHaveBeenCalledOnce(), { timeout: 4000 });
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(screen.getByText(tr("characters.drawingDone"))).toBeTruthy();
+    expect(router.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("reports a failed polled drawing job and lazily loads bounded usage details", async () => {
+    Object.defineProperty(window, "confirm", { configurable: true, value: () => true });
+    const fetcher = vi.fn(async (url: string) => {
+      if (url.includes("/vector")) return json({ job: { status: "running" } }, 202);
+      if (url === "/api/characters") return json({ job: { status: "error" } });
+      return json({ uses: [{ key: "u1", href: "/episodes/e1", title: "A video", kind: "video" }], truncated: true });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} usedIn={[]} usageUrl="/api/characters/studio/mina/usage" packs={[{ id: "flat-explainer", name: "Flat" }]} />);
+    expect(await screen.findByRole("link", { name: /A video/ })).toBeTruthy();
+    expect(screen.getByText(tr("characters.usageTruncated"))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
+    expect((await screen.findByRole("alert")).textContent).toBe(tr("characters.drawingFailed"));
+  });
+
+  it("shows a localized message when usage loading fails", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
+    renderIn(<CharacterDetail character={studio("mina")} card={null} identityItems={[]} usedIn={[]} usageUrl="/api/characters/studio/mina/usage" packs={[]} />);
+    expect(await screen.findByText(tr("characters.usageFailed"))).toBeTruthy();
+  });
+
+  it("shows an empty usage state when the lazy result has no uses", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ truncated: false })));
+    renderIn(<CharacterDetail character={studio("mina")} card={null} identityItems={[]} usedIn={[]} usageUrl="/api/characters/studio/mina/usage" packs={[]} />);
+    expect(await screen.findByText(tr("characters.usedInEmpty"))).toBeTruthy();
+  });
+
+  it("ignores usage responses and failures after unmount", async () => {
+    let resolve!: (value: Response) => void;
+    const pending = new Promise<Response>((done) => { resolve = done; });
+    vi.stubGlobal("fetch", vi.fn(() => pending));
+    const view = renderIn(<CharacterDetail character={studio("mina")} card={null} identityItems={[]} usedIn={[]} usageUrl="/api/characters/studio/mina/usage" packs={[]} />);
+    view.unmount();
+    await act(async () => { resolve(json({ uses: [] })); await pending; });
+
+    let reject!: (reason: unknown) => void;
+    const failed = new Promise<Response>((_done, fail) => { reject = fail; });
+    vi.stubGlobal("fetch", vi.fn(() => failed));
+    const failedView = renderIn(<CharacterDetail character={studio("mina2")} card={null} identityItems={[]} usedIn={[]} usageUrl="/api/characters/studio/mina2/usage" packs={[]} />);
+    failedView.unmount();
+    await act(async () => { reject(new Error("offline")); await failed.catch(() => undefined); });
+  });
+
+  it("ignores a poll failure after the detail unmounts", async () => {
+    Object.defineProperty(window, "confirm", { configurable: true, value: () => true });
+    let rejectPoll!: (reason: unknown) => void;
+    const fetcher = vi.fn((url: string) => url.includes("/vector") ? Promise.resolve(json({ job: { status: "running" } }, 202)) : new Promise<Response>((_done, fail) => { rejectPoll = fail; }));
+    vi.stubGlobal("fetch", fetcher);
+    const view = renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    view.unmount();
+    await act(async () => { rejectPoll(new Error("offline")); await Promise.resolve(); });
+  });
+
+  it("renders legacy bank drawings, approved cards, and used-in links without starting work", () => {
+    const bankKey = `library/vector/character/${"b".repeat(32)}.svg`;
+    const readyCard = { ...draft, status: "ready" as const };
+    const { container } = renderIn(<CharacterDetail character={{ ...studio("bank"), distinctive: ["silver ring"], source: { type: "bank", key: bankKey } }} videoId="bank-id" card={readyCard} identityItems={[{ id: "front", key: "gallery/blobs/front.png" }]} usedIn={[{ key: "w1", href: "/projects/p1/works/w1", title: "Portraits", kind: "character" }]} packs={[]} />);
+    expect(screen.getAllByRole("img", { name: "bank" })[0]!.getAttribute("src")).toBe(`/api/assets/${bankKey}`);
+    expect(screen.getByRole("link", { name: /Portraits/ }).getAttribute("href")).toBe("/projects/p1/works/w1");
+    expect(screen.getByRole("link", { name: tr("characters.startVideo") })).toBeTruthy();
+    expect(container.querySelector("button")).toBeNull();
+    cleanup();
+    renderIn(<CharacterDetail character={studio("empty")} card={null} identityItems={[]} usedIn={[]} packs={[]} />);
+    expect(screen.getByText(tr("characters.noDrawing"))).toBeTruthy();
+    expect(screen.getByText(/Kimlik kartı yok/)).toBeTruthy();
+  });
+});
