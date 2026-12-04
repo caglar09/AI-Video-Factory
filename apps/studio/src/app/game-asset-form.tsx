@@ -12,6 +12,7 @@ interface Work { id: string; projectId: string; done: Record<string, string>; ap
 interface WorkResponse { work?: Work; job?: { status: "running" | "done" | "error" } | null; error?: string }
 
 const assetUrl = (key: string) => `/api/assets/${key.split("/").map(encodeURIComponent).join("/")}`;
+const isPendingWork = (work?: Work) => Boolean(work && !work.done.export && !work.lastError && work.waitingFor !== "review");
 
 export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   const { t } = useI18n();
@@ -20,7 +21,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   const [projectId, setProjectId] = useState("");
   const [characters, setCharacters] = useState<Character[]>([]);
   const [work, setWork] = useState<Work | undefined>(initialWork);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(() => isPendingWork(initialWork));
   const [error, setError] = useState("");
   const [styleMode, setStyleMode] = useState<"description" | "lock">("description");
 
@@ -57,7 +58,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
           setBusy(false);
           return;
         }
-        if (body.job?.status === "done" || body.work.waitingFor === "review") {
+        if (body.job?.status === "done" || body.job === null || body.work.done.export || body.work.waitingFor === "review") {
           setBusy(false);
           return;
         }
@@ -147,7 +148,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
         {(work.items ?? []).map((item) => <div key={item.index} className="space-y-2 border-t border-line pt-3">
           <div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{t("gameAsset.item", { index: item.index + 1 })}</h3><span className="rounded-full border border-line px-2 py-0.5 text-xs">{t(`gameAsset.status.${item.status}`)}</span></div>
           <p className="text-xs text-muted">${(item.paidImageCostMicroUsd / 1_000_000).toFixed(4)} · {item.transparencyIssues?.length ? `${t("gameAsset.qc")}: ${item.transparencyIssues.join(", ")}` : ""}</p>
-          {item.outputKey && <div className="grid grid-cols-2 gap-2"><div className="space-y-1"><p className="text-xs text-muted">{t("gameAsset.original")}</p><img className="h-28 w-full rounded border border-line bg-white object-contain p-2" src={assetUrl(item.outputKey)} alt={t("gameAsset.original")} /></div>{item.transparencyKey && <div className="space-y-1"><p className="text-xs text-muted">{t("gameAsset.cleaned")}</p><div className="grid h-28 grid-cols-2 overflow-hidden rounded border border-line"><img className="h-full w-full bg-white object-contain p-2" src={assetUrl(item.transparencyKey)} alt={t("gameAsset.white")} /><img className="h-full w-full bg-slate-800 object-contain p-2" src={assetUrl(item.transparencyKey)} alt={t("gameAsset.dark")} /></div></div>}</div>}
+          {item.outputKey && <div className="grid grid-cols-2 gap-2"><div className="space-y-1"><p className="text-xs text-muted">{t("gameAsset.original")}</p><img className="h-28 w-full rounded border border-line bg-white object-contain p-2" src={assetUrl(item.outputKey)} alt={t("gameAsset.original")} /></div>{item.transparencyKey && <div className="space-y-1"><p className="text-xs text-muted">{t("gameAsset.cleaned")}</p><div className="grid h-28 min-h-0 grid-cols-2 overflow-hidden rounded border border-line"><img className="h-28 min-h-0 w-full bg-white object-contain p-2" src={assetUrl(item.transparencyKey)} alt={t("gameAsset.white")} /><img className="h-28 min-h-0 w-full bg-slate-800 object-contain p-2" src={assetUrl(item.transparencyKey)} alt={t("gameAsset.dark")} /></div></div>}</div>}
           {item.status === "unknown" || item.status === "failed" ? <button type="button" onClick={() => void retry(work, [item.index])} disabled={busy} className="text-xs text-accent underline">{t("gameAsset.retrySelected")}</button> : null}
         </div>)}
         {work.waitingFor === "review" && !busy && <div className="space-y-3 border-t border-line pt-4"><p className="text-sm text-muted">{t("gameAsset.approvalHint")}</p><button type="button" onClick={() => void approve(work)} disabled={busy} className="btn-primary w-full justify-center px-4 py-2">{t("gameAsset.approve")}</button></div>}
