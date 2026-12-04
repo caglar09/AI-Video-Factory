@@ -1,21 +1,23 @@
-import { CHARACTER_BANK_ID, listLibraryCharacters, summarizeSeries } from "@ys/pipeline/light";
+import { CHARACTER_BANK_ID, CharacterRepository, listLibraryCharacters, summarizeSeries } from "@ys/pipeline/light";
 import { getI18n } from "../../lib/locale";
 import { getJob, repo, store } from "../../lib/server";
-import { CharacterBank } from "./character-bank";
-import { CharacterStudio } from "./character-studio";
+import { CharacterLibrary } from "./character-library";
+import { CharacterCreate } from "./character-create";
 
 export const dynamic = "force-dynamic";
 
 export default async function CharactersPage() {
-  const [characters, list, { t }] = await Promise.all([listLibraryCharacters(store()), repo().summaries(), getI18n()]);
+  const characterRepo = new CharacterRepository(store());
+  const [characters, list, { t }, shared] = await Promise.all([listLibraryCharacters(store()), repo().summaries(), getI18n(), characterRepo.list()]);
+  const unified = await Promise.all(shared.map(async (character) => ({ ...character, identityCard: await characterRepo.getIdentityCard(character.id) })));
   return (
     <div className="grid gap-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("bank.title")}</h1>
-        <p className="mt-1 max-w-3xl text-sm text-muted">{t("bank.intro")}</p>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("characters.title")}</h1>
+        <p className="mt-1 max-w-3xl text-sm text-muted">{t("characters.intro")}</p>
       </div>
-      <CharacterBank initial={characters} series={summarizeSeries(list.episodes).map((s) => s.name)} initialJob={getJob(CHARACTER_BANK_ID) ?? null} />
-      <CharacterStudio />
+      <CharacterLibrary characters={unified} />
+      <CharacterCreate initial={characters} series={summarizeSeries(list.episodes).map((s) => s.name)} initialJob={getJob(CHARACTER_BANK_ID) ?? null} />
     </div>
   );
 }
