@@ -68,7 +68,7 @@ Assets, the cost ledger and episodes are stored under `.data` by default. The St
 
 ## Photo tool
 
-The **+ Create → Photo** screen creates one image, seeded variations, or a batch of prompts. Choose an aspect ratio, style lock, and optional ready identity card; prompt improvement uses the existing art-director agent. Each photo work requires a USD budget cap: only paid image generation counts, while LLM costs are shown separately. Provider size mappings are unverified, so output currently uses the medium preset. Generated images are saved to the shared gallery. The CLI supports `pnpm ys photo new <project-id> --prompt "..." --budget 1` and `pnpm ys photo run <project-id> <work-id>`.
+The **+ Create → Photo** (`/create/photo`) screen creates one image, seeded variations, or a batch of prompts. Choose an aspect ratio, style lock, and optional ready identity cards or gallery reference images (`i2i_multiref`); prompt improvement uses the existing art-director agent. Each photo work requires a USD budget cap: only paid image generation counts, while LLM costs are shown separately. Provider size mappings are unverified, so output currently uses the medium preset. Generated images are saved to the shared library (`/library`) and shown on the project work page (`/projects/<id>/works/<work-id>`). The CLI supports `pnpm ys photo new <project-id> --prompt "..." --budget 1`, `pnpm ys photo new <project-id> --prompt "..." [--ref item-id] --dry-run`, and `pnpm ys photo run <project-id> <work-id>`.
 
 ## Video tool
 

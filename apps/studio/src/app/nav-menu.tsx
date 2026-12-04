@@ -1,7 +1,7 @@
 "use client";
 
 import { WORK_KINDS } from "@ys/core";
-import { ChevronDown, Plus, Settings } from "lucide-react";
+import { ChevronDown, Menu, Plus, Settings, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -159,7 +159,7 @@ function NavDropdown({
           role="menu"
           aria-label={label}
           onKeyDown={onMenuKeyDown}
-          className="absolute right-0 z-30 mt-1.5 min-w-52 rounded-xl border border-line bg-panel p-1.5 shadow-xl"
+          className="absolute right-0 z-30 mt-1.5 min-w-52 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-panel p-1.5 shadow-xl"
         >
           {items.map((item) => {
             const baseHref = item.href.split("?")[0]!;
@@ -172,7 +172,7 @@ function NavDropdown({
                   role="menuitem"
                   aria-current={itemActive ? "page" : undefined}
                   onClick={onClose}
-                  className={`block rounded-lg px-3 py-2 text-sm transition focus:bg-panel-2 focus:text-white focus:outline-none ${
+                  className={`flex min-h-11 items-center rounded-lg px-3 py-2 text-sm transition focus:bg-panel-2 focus:text-white focus-visible:outline-2 focus-visible:outline-accent ${
                     itemActive ? "bg-panel-2 font-medium text-white" : "text-muted hover:bg-panel-2 hover:text-white"
                   }`}
                 >
@@ -187,18 +187,29 @@ function NavDropdown({
   );
 }
 
-/** Birincil üst gezinme: Ana sayfa, Projeler, Kütüphane, Karakterler, + Oluştur ▾ ve Ayarlar ▾. */
+/** Birincil üst gezinme: masaüstünde yatay çubuk ve açılır menüler; mobilde hamburger çekmece ve alt Oluştur çubuğu. */
 export function NavMenu() {
   const { t } = useI18n();
   // Next dışında (sunucu testinde) yol bağlamı yoktur.
   const path = usePathname() ?? "";
   const [openMenu, setOpenMenu] = useState<MenuId | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const closeMenu = useCallback(() => setOpenMenu(null), []);
   const projectId = projectIdFromPath(path);
 
   useEffect(() => {
     setOpenMenu(null);
+    setMobileOpen(false);
   }, [path]);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
 
   const createItems = [
     ...WORK_KINDS.map((kind) => ({
@@ -214,46 +225,119 @@ export function NavMenu() {
   }));
 
   return (
-    <nav aria-label={t("nav.label")} className="flex flex-wrap items-center gap-1.5 text-sm">
-      {PRIMARY_LINKS.map((item) => {
-        const on = isActive(item.href, path);
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            aria-current={on ? "page" : undefined}
-            className={`rounded-lg border px-3 py-1.5 transition ${
-              on ? "border-line bg-panel-2 text-white" : "border-transparent text-muted hover:border-line hover:text-white"
-            }`}
-          >
-            {t(item.label)}
-          </Link>
-        );
-      })}
-      <NavDropdown
-        id="create"
-        label={t("nav.create")}
-        icon={<Plus size={15} />}
-        buttonClass="btn-primary px-3 py-1.5"
-        active={isActive("/create", path)}
-        open={openMenu === "create"}
-        onOpen={setOpenMenu}
-        onClose={closeMenu}
-        items={createItems}
-        path={path}
-      />
-      <NavDropdown
-        id="settings"
-        label={t("nav.settings")}
-        icon={<Settings size={15} />}
-        buttonClass="flex items-center gap-1.5 rounded-lg border border-transparent px-3 py-1.5 text-muted transition hover:border-line hover:text-white"
-        active={isActive("/settings", path)}
-        open={openMenu === "settings"}
-        onOpen={setOpenMenu}
-        onClose={closeMenu}
-        items={settingsItems}
-        path={path}
-      />
+    <nav aria-label={t("nav.label")} className="flex items-center">
+      <div className="hidden flex-wrap items-center gap-1.5 text-sm md:flex">
+        {PRIMARY_LINKS.map((item) => {
+          const on = isActive(item.href, path);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={on ? "page" : undefined}
+              className={`rounded-lg border px-3 py-1.5 transition ${
+                on ? "border-line bg-panel-2 text-white" : "border-transparent text-muted hover:border-line hover:text-white"
+              }`}
+            >
+              {t(item.label)}
+            </Link>
+          );
+        })}
+        <NavDropdown
+          id="create"
+          label={t("nav.create")}
+          icon={<Plus size={15} />}
+          buttonClass="btn-primary px-3 py-1.5"
+          active={isActive("/create", path)}
+          open={openMenu === "create"}
+          onOpen={setOpenMenu}
+          onClose={closeMenu}
+          items={createItems}
+          path={path}
+        />
+        <NavDropdown
+          id="settings"
+          label={t("nav.settings")}
+          icon={<Settings size={15} />}
+          buttonClass="flex items-center gap-1.5 rounded-lg border border-transparent px-3 py-1.5 text-muted transition hover:border-line hover:text-white"
+          active={isActive("/settings", path)}
+          open={openMenu === "settings"}
+          onOpen={setOpenMenu}
+          onClose={closeMenu}
+          items={settingsItems}
+          path={path}
+        />
+      </div>
+
+      <button
+        type="button"
+        aria-expanded={mobileOpen}
+        aria-controls="mobile-nav-drawer"
+        aria-label={t(mobileOpen ? "nav.closeMenu" : "nav.menu")}
+        onClick={() => setMobileOpen((open) => !open)}
+        className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border border-line bg-panel-2 text-white md:hidden"
+      >
+        {mobileOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
+      </button>
+
+      {mobileOpen && (
+        <div
+          id="mobile-nav-drawer"
+          className="fixed inset-x-0 top-[69px] bottom-16 z-40 overflow-y-auto border-b border-line bg-panel p-4 shadow-2xl md:hidden"
+        >
+          <div className="grid gap-4 text-sm">
+            <div className="grid gap-1">
+              {PRIMARY_LINKS.map((item) => {
+                const on = isActive(item.href, path);
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    aria-current={on ? "page" : undefined}
+                    onClick={() => setMobileOpen(false)}
+                    className={`flex min-h-11 items-center rounded-lg border px-3 py-2 ${
+                      on ? "border-line bg-panel-2 font-medium text-white" : "border-transparent text-muted hover:bg-panel-2 hover:text-white"
+                    }`}
+                  >
+                    {t(item.label)}
+                  </Link>
+                );
+              })}
+            </div>
+            <div className="grid gap-1 border-t border-line pt-3">
+              <div className="px-3 text-xs font-medium tracking-wide text-muted uppercase">{t("nav.create")}</div>
+              {createItems.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileOpen(false)}
+                  className="flex min-h-11 items-center rounded-lg px-3 py-2 text-muted hover:bg-panel-2 hover:text-white"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+            <div className="grid gap-1 border-t border-line pt-3">
+              <div className="px-3 text-xs font-medium tracking-wide text-muted uppercase">{t("nav.settings")}</div>
+              {settingsItems.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileOpen(false)}
+                  className="flex min-h-11 items-center rounded-lg px-3 py-2 text-muted hover:bg-panel-2 hover:text-white"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel/95 px-4 py-2 backdrop-blur md:hidden">
+        <Link href={createHref("/create", projectId)} className="btn-primary flex min-h-11 w-full justify-center">
+          <Plus size={16} aria-hidden="true" /> {t("nav.create")}
+        </Link>
+      </div>
     </nav>
   );
 }

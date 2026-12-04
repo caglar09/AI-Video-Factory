@@ -75,7 +75,7 @@ vi.mock("../../src/lib/update", () => ({ updateInfo: async () => fake.update }))
 vi.mock("../../src/app/footage-form", () => ({ FootageForm: () => <div data-footage-form="" /> }));
 vi.mock("../../src/app/photo-form", () => ({ PhotoForm: () => <div data-photo-form="" /> }));
 vi.mock("../../src/app/model3d-form", () => ({ Model3dForm: () => <div data-model3d-form="" /> }));
-vi.mock("../../src/app/tools/model3d/[projectId]/[workId]/model3d-work-view", () => ({
+vi.mock("../../src/app/projects/[id]/works/[workId]/model3d-work-view", () => ({
   Model3dWorkView: ({ initialWork, initialJob }: { initialWork: { id: string }; initialJob: unknown }) => (
     <div data-model3d-work={initialWork.id} data-job={JSON.stringify(initialJob)} />
   ),
@@ -162,7 +162,6 @@ const DevToolsPage = (await import("../../src/app/settings/dev-tools/page.tsx"))
 const CreatePage = (await import("../../src/app/create/page.tsx")).default;
 const CreateKindPage = (await import("../../src/app/create/[kind]/page.tsx")).default;
 const GameAssetWorkPage = (await import("../../src/app/projects/[id]/works/[workId]/page.tsx")).default;
-const Model3dWorkPage = (await import("../../src/app/tools/model3d/[projectId]/[workId]/page.tsx")).default;
 const GalleryPage = (await import("../../src/app/library/page.tsx")).default;
 const LibraryItemPage = (await import("../../src/app/library/[itemId]/page.tsx")).default;
 const GalleryUsageGET = (await import("../../src/app/api/usage/route.ts")).GET;
@@ -172,6 +171,14 @@ const getI18n = (await import("../../src/lib/locale.ts")).getI18n;
 const ProjectsPage = (await import("../../src/app/projects/page.tsx")).default;
 const ProjectDetailPage = (await import("../../src/app/projects/[id]/page.tsx")).default;
 const EpisodePage = (await import("../../src/app/episodes/[id]/page.tsx")).default;
+const RootNotFound = (await import("../../src/app/not-found.tsx")).default;
+const ProjectsNotFound = (await import("../../src/app/projects/not-found.tsx")).default;
+const LibraryNotFound = (await import("../../src/app/library/not-found.tsx")).default;
+const CharactersNotFound = (await import("../../src/app/characters/not-found.tsx")).default;
+const CreateNotFound = (await import("../../src/app/create/not-found.tsx")).default;
+const VideosNotFound = (await import("../../src/app/videos/not-found.tsx")).default;
+const EpisodesNotFound = (await import("../../src/app/episodes/not-found.tsx")).default;
+const SettingsNotFound = (await import("../../src/app/settings/not-found.tsx")).default;
 const layout = await import("../../src/app/layout.tsx");
 
 const html = async (el: Promise<ReactElement> | ReactElement) => renderToStaticMarkup(await el);
@@ -847,18 +854,6 @@ describe("Araçlar", () => {
     await expect(GameAssetWorkPage({ params: Promise.resolve({ id: "../bad", workId: "../bad" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     await repo.delete(project.id);
   });
-
-  it("eski 3D iş bağlantısını ortak iş sayfasına yönlendirir", async () => {
-    const { ProjectRepo } = await import("@ys/pipeline/light");
-    const repo = new ProjectRepo(fake.store);
-    const project = await repo.create("3D Pages");
-    const work = await repo.createWork(project.id, "model3d", { prompt: "Chest" });
-    const other = await repo.createWork(project.id, "photo", { mode: "single", prompt: "x", budgetUsd: 1 });
-
-    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: work.id }) })).rejects.toThrow(`NEXT_REDIRECT:/projects/${project.id}/works/${work.id}`);
-    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: "missing" }) })).rejects.toThrow(`NEXT_REDIRECT:/projects/${project.id}/works/missing`);
-    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: other.id }) })).rejects.toThrow(`NEXT_REDIRECT:/projects/${project.id}/works/${other.id}`);
-  });
 });
 
 describe("Fotoğraf galerisi", () => {
@@ -996,10 +991,14 @@ describe("Kök yerleşim", () => {
     expect(await layout.generateMetadata()).toEqual({ title: "AI Video Factory", description: "From one topic to a finished video: an AI video factory" });
   });
 
-  it("gezinti, sürüm ve güncelleme yoksa uyarısız", async () => {
+  it("gezinti, sürüm, #main atlama bağlantısı ve tek main landmarkı taşır; güncelleme yoksa uyarısız", async () => {
     const h = await html(layout.default({ children: <p>içerik</p> }));
     expect(h).toContain('<html lang="tr">');
     expect(h).toContain('data-locale="tr"');
+    expect(h).toContain('href="#main"');
+    expect(h).toContain('id="main"');
+    expect(h.match(/<main\b/g)).toHaveLength(1);
+    expect(text(h)).toContain("İçeriğe geç");
     expect(text(h)).toContain("AI Video Factory v1.2.3");
     expect(h).toContain("data-nav");
     expect(h).toContain("<p>içerik</p>");
@@ -1179,6 +1178,32 @@ describe("Yönlendirmeler ve i18n tutarlılığı", () => {
     for (const key of trKeys) {
       const k = key as keyof typeof DICTIONARIES.tr;
       expect(varsOf(DICTIONARIES.en[k])).toEqual(varsOf(DICTIONARIES.tr[k]));
+    }
+  });
+
+  it("kök ve ana bölümlerin not-found sayfalarını TR ve EN olarak render eder", async () => {
+    const routes: [() => ReactElement | Promise<ReactElement>, string, string, string][] = [
+      [RootNotFound, "/", "Ana sayfaya dön", "Back to home"],
+      [ProjectsNotFound, "/projects", "Projelere dön", "Back to projects"],
+      [LibraryNotFound, "/library", "Kütüphaneye dön", "Back to library"],
+      [CharactersNotFound, "/characters", "Karakterlere dön", "Back to characters"],
+      [CreateNotFound, "/create", "Oluşturmaya dön", "Back to create"],
+      [VideosNotFound, "/videos", "Videolara dön", "Back to videos"],
+      [EpisodesNotFound, "/videos", "Videolara dön", "Back to videos"],
+      [SettingsNotFound, "/settings/agents", "Ayarlara dön", "Back to settings"],
+    ];
+    for (const [Page, href, trLabel, enLabel] of routes) {
+      fake.cookie = "tr";
+      const hTr = await html(Page());
+      expect(text(hTr)).toContain("Sayfa bulunamadı");
+      expect(text(hTr)).toContain(trLabel);
+      expect(hTr).toContain(`href="${href}"`);
+
+      fake.cookie = "en";
+      const hEn = await html(Page());
+      expect(text(hEn)).toContain("Page not found");
+      expect(text(hEn)).toContain(enLabel);
+      expect(hEn).toContain(`href="${href}"`);
     }
   });
 });

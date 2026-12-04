@@ -6,7 +6,7 @@ import { GameAssetForm } from "../../../../game-asset-form";
 import { isMissingEpisode } from "../../../../../lib/api";
 import { getI18n } from "../../../../../lib/locale";
 import { getJob, repo, store } from "../../../../../lib/server";
-import { Model3dWorkView } from "../../../../tools/model3d/[projectId]/[workId]/model3d-work-view";
+import { Model3dWorkView } from "./model3d-work-view";
 import { EmptyState, OutputCard, WorkShell } from "../../../../../ui/work-shell";
 import { StatusChip } from "../../../../../ui/status-chip";
 import { PhotoRetryButton } from "../../photo-retry-button";

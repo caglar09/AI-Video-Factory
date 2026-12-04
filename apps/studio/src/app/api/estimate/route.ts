@@ -1,12 +1,15 @@
-import { BudgetTier } from "@ys/core";
+import { BudgetTier, Quality } from "@ys/core";
+import { rankProviders, type AspectRatio } from "@ys/media-gateway";
 import { estimateEpisode, newEpisodeState, type MotionMode } from "@ys/pipeline/light";
 import { errorResponse, readJson } from "../../../lib/api";
 import { estimateContext } from "../../../lib/server";
 
 interface Body {
+  kind?: string;
   lang?: string;
   minutes?: number;
   tier?: string;
+  quality?: string;
   motionMode?: MotionMode;
   voiceId?: string;
   budgetUsd?: number;
@@ -15,15 +18,58 @@ interface Body {
   sideViews?: boolean;
   reverseViews?: boolean;
   setDressing?: boolean;
+  mode?: "single" | "variations" | "batch";
+  count?: number;
+  batchPrompts?: string[];
+  aspectRatio?: AspectRatio;
+  characterId?: string;
+  characterIds?: string[];
+  referenceItemIds?: string[];
+  providerId?: string;
 }
 
-/** Yeni bölüm formu için canlı tahmin: henüz oluşturulmamış bir bölümün üç hareket modundaki maliyet ve süresi. */
+/** Yeni bölüm veya fotoğraf formu için canlı maliyet tahmini. */
 export async function POST(req: Request) {
   let b: Body;
   try {
     b = await readJson<Body>(req);
   } catch (e) {
     return errorResponse(req, e);
+  }
+  const ctx = await estimateContext();
+  if (b.kind === "photo") {
+    const mode = b.mode === "variations" || b.mode === "batch" ? b.mode : "single";
+    const batchCount = Array.isArray(b.batchPrompts) ? b.batchPrompts.filter((x) => typeof x === "string" && x.trim()).length : 0;
+    const count = mode === "batch" ? Math.max(1, batchCount) : mode === "variations" ? Math.max(1, Math.min(8, Number(b.count) || 1)) : 1;
+    const charIds = new Set([
+      ...(Array.isArray(b.characterIds) ? b.characterIds.filter((x): x is string => typeof x === "string" && x.length > 0) : []),
+      ...(typeof b.characterId === "string" && b.characterId ? [b.characterId] : []),
+    ]);
+    const refItems = Array.isArray(b.referenceItemIds) ? b.referenceItemIds.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
+    const refCount = charIds.size + refItems.length;
+    const capability = refCount > 0 ? "i2i_multiref" : "t2i";
+    const tier = BudgetTier.catch("economy").parse(b.tier);
+    const quality = Quality.catch("standard").parse(b.quality);
+    const aspectRatio: AspectRatio | undefined = b.aspectRatio === "16:9" || b.aspectRatio === "9:16" || b.aspectRatio === "1:1" ? b.aspectRatio : undefined;
+    const ranked = rankProviders(
+      ctx.providers,
+      {
+        capability,
+        quality,
+        aspectRatio,
+        ...(refCount > 0 ? { refs: Array.from({ length: refCount }, () => ({ role: "character" as const, bytes: new Uint8Array(), mimeType: "image/png" })) } : {}),
+      },
+      { tier, useLocal: true, allow: typeof b.providerId === "string" && b.providerId ? [b.providerId] : undefined },
+    );
+    const top = ranked[0];
+    return Response.json({
+      capability,
+      count,
+      providerId: top?.adapter.id ?? null,
+      unitUsd: top ? top.estimateMicros / 1_000_000 : null,
+      totalUsd: top ? (top.estimateMicros * count) / 1_000_000 : null,
+      providers: ranked.map(({ adapter, estimateMicros }) => ({ id: adapter.id, unitUsd: estimateMicros / 1_000_000 })),
+    });
   }
   const state = newEpisodeState({
     topic: "tahmin",
@@ -42,7 +88,6 @@ export async function POST(req: Request) {
     height: b.vertical ? 1920 : 1080,
     fps: 30,
   });
-  const ctx = await estimateContext();
   return Response.json(
     Object.fromEntries((["animated", "mixed", "still", "vector"] as const).map((m) => [m, estimateEpisode(state, ctx, m)])),
   );

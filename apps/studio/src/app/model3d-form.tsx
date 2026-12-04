@@ -90,7 +90,7 @@ export function Model3dForm() {
       });
       const result = (await response.json()) as { work?: WorkState; error?: string };
       if (!response.ok || !result.work) throw new Error(result.error ?? t("model3d.jobFailed"));
-      router.push(`/tools/model3d/${selected}/${result.work.id}`);
+      router.push(`/projects/${selected}/works/${result.work.id}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("model3d.jobFailed"));
       setBusy(false);
@@ -143,7 +143,7 @@ export function Model3dForm() {
               const title = (work.input.model3dRecipe as { title?: string } | undefined)?.title ?? String(work.input.prompt ?? work.id);
               return (
                 <li key={work.id}>
-                  <Link href={`/tools/model3d/${work.projectId}/${work.id}`} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 transition hover:border-accent">
+                  <Link href={`/projects/${work.projectId}/works/${work.id}`} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 transition hover:border-accent">
                     <span className="truncate">{title}</span>
                     <StatusChip status={work.done.review ? "done" : work.waitingFor === "preview" ? "waiting" : "draft"} />
                   </Link>

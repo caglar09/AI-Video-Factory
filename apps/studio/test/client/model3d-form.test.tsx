@@ -39,7 +39,7 @@ describe("Model3dForm", () => {
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A wooden chest";
     fireEvent.change(screen.getByLabelText("Stil paketi veya karakter stili (isteğe bağlı)"), { target: { value: "flat-explainer" } });
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/tools/model3d/p2/w-new"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p2/works/w-new"));
     const postCall = api.mock.calls.find(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST");
     expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ kind: "model3d", input: { prompt: "A wooden chest", stylePackId: "flat-explainer" } });
   });
@@ -106,7 +106,7 @@ describe("Model3dForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
     await screen.findByLabelText("Proje");
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/tools/model3d/p-created/w9"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p-created/works/w9"));
     const postCall = api.mock.calls.find(([url, init]) => url === "/api/projects/p-created/works" && init?.method === "POST");
     expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ kind: "model3d", input: { prompt: "Simple chair" } });
     cleanup();

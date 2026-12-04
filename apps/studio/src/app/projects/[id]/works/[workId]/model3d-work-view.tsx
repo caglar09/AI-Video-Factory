@@ -95,8 +95,8 @@ export function Model3dWorkView({ initialWork, initialJob }: { initialWork: Work
           </div>
           <StatusChip status={running ? "running" : error || work.lastError ? "error" : work.waitingFor ? "waiting" : work.done.review ? "done" : "draft"} />
         </div>
-        {running && <p className="text-sm text-accent">{t("model3d.working")}</p>}
-        {work.waitingFor === "preview" && !running && <p className="text-sm text-muted">{t("model3d.waitingNotice")}</p>}
+        {running && <p role="status" aria-live="polite" className="text-sm text-accent">{t("model3d.working")}</p>}
+        {work.waitingFor === "preview" && !running && <p role="status" aria-live="polite" className="text-sm text-muted">{t("model3d.waitingNotice")}</p>}
         {(error || (!running && work.lastError?.message)) && (
           <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">
             {error || work.lastError?.message}

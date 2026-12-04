@@ -1328,6 +1328,29 @@ describe("POST /api/estimate", () => {
     const custom = (await (await estimate.POST(post({ lang: "en", minutes: 1, tier: "premium", motionMode: "still", voiceId: "v", budgetUsd: 3, vertical: true, qa: false }))).json()) as typeof all;
     expect(custom.still!.rows.find((r) => r.stage === "render")?.quantity).toBe(60);
   });
+
+  it("fotoğraf tahmininde referans görselleri varsa i2i_multiref, yoksa t2i olarak fiyatlar", async () => {
+    registry.providers = [
+      fakeProvider({ id: "fake:t2i", capabilities: ["t2i"], price: { unit: "per_output", usd: 0.02 } }),
+      fakeProvider({ id: "fake:i2i", capabilities: ["i2i_multiref"], price: { unit: "per_output", usd: 0.05 }, limits: { maxRefs: 4 } }),
+    ];
+    resetStudio();
+
+    const t2iRes = await (await estimate.POST(post({ kind: "photo", mode: "single", aspectRatio: "16:9" }))).json();
+    expect(t2iRes).toMatchObject({ capability: "t2i", count: 1, providerId: "fake:t2i", unitUsd: 0.02, totalUsd: 0.02 });
+
+    const refRes = await (await estimate.POST(post({ kind: "photo", mode: "variations", count: 3, referenceItemIds: ["ref-1"], characterIds: ["mina"], characterId: "mina", providerId: "fake:i2i" }))).json();
+    expect(refRes).toMatchObject({ capability: "i2i_multiref", count: 3, providerId: "fake:i2i", unitUsd: 0.05, totalUsd: 0.15 });
+
+    const batchRes = await (await estimate.POST(post({ kind: "photo", mode: "batch", batchPrompts: ["one", "two"], characterId: "mina", aspectRatio: "9:16" }))).json();
+    expect(batchRes).toMatchObject({ capability: "i2i_multiref", count: 2, providerId: "fake:i2i", unitUsd: 0.05, totalUsd: 0.1 });
+
+    const tooManyRefs = await (await estimate.POST(post({ kind: "photo", mode: "batch", batchPrompts: [], referenceItemIds: ["r1", "r2", "r3", "r4", "r5"], aspectRatio: "1:1" }))).json();
+    expect(tooManyRefs).toMatchObject({ capability: "i2i_multiref", count: 1, providerId: null, unitUsd: null, totalUsd: null });
+
+    const defaultVarCount = await (await estimate.POST(post({ kind: "photo", mode: "variations" }))).json();
+    expect(defaultVarCount).toMatchObject({ capability: "t2i", count: 1 });
+  });
 });
 
 describe("/api/settings/models", () => {

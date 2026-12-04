@@ -116,7 +116,7 @@ vi.mock("three/examples/jsm/loaders/GLTFLoader.js", () => ({ GLTFLoader: threeMo
 
 const dynamicCalls = vi.hoisted(() => [] as { module: Promise<{ default: unknown }>; options: unknown }[]);
 vi.mock("next/dynamic", async () => {
-  const { default: Viewer } = await import("../../src/app/tools/model3d/[projectId]/[workId]/model3d-viewer.tsx");
+  const { default: Viewer } = await import("../../src/app/projects/[id]/works/[workId]/model3d-viewer.tsx");
   return {
     default: (loader: () => Promise<{ default: unknown }>, options: unknown) => {
       dynamicCalls.push({ module: loader(), options });
@@ -125,8 +125,8 @@ vi.mock("next/dynamic", async () => {
   };
 });
 
-const { default: Model3dViewer } = await import("../../src/app/tools/model3d/[projectId]/[workId]/model3d-viewer.tsx");
-const { Model3dWorkView } = await import("../../src/app/tools/model3d/[projectId]/[workId]/model3d-work-view.tsx");
+const { default: Model3dViewer } = await import("../../src/app/projects/[id]/works/[workId]/model3d-viewer.tsx");
+const { Model3dWorkView } = await import("../../src/app/projects/[id]/works/[workId]/model3d-work-view.tsx");
 
 const RECIPE = {
   title: "Oak Chest",

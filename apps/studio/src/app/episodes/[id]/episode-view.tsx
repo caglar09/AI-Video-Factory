@@ -179,7 +179,7 @@ export function EpisodeView({ id }: { id: string }) {
       <Header data={data} act={act} />
       <LivePanel data={data} busy={busy} act={act} onTab={setTab} />
       <PipelineRail data={data} onStage={openStage} />
-      {error && <div className="rounded-xl border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">{error}</div>}
+      {error && <div role="alert" className="rounded-xl border border-bad/40 bg-bad/10 px-4 py-3 text-sm text-bad">{error}</div>}
 
       <section className="card min-w-0 p-0">
         <nav className="flex gap-1 overflow-x-auto border-b border-line px-3" role="tablist">
@@ -241,7 +241,7 @@ function SeriesTag({ series, act }: { series?: string; act: Act }) {
           setEditing(false);
         }}
       >
-        <input autoFocus className="field w-56 py-0.5 text-xs" value={value} maxLength={80} placeholder={t("series.placeholder")} onChange={(e) => setValue(e.target.value)} />
+        <input autoFocus aria-label={t("series.inputLabel")} className="field w-full py-0.5 text-xs sm:w-56" value={value} maxLength={80} placeholder={t("series.placeholder")} onChange={(e) => setValue(e.target.value)} />
         <button className="btn-primary py-0.5 text-xs">{t("series.save")}</button>
         <button type="button" className="btn-ghost py-0.5 text-xs" onClick={() => setEditing(false)}>
           {t("gate.cancel")}
@@ -492,7 +492,7 @@ function LivePanel({ data, busy, act, onTab }: { data: EpisodeResponse; busy: bo
   return (
     <section className={`card grid gap-4 ${tone.border} md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]`}>
       <div className="grid content-start gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2" aria-live="polite">
           <StatusIcon status={status.status} size={18} />
           <h2 className={`font-semibold ${tone.text}`}>{headline}</h2>
         </div>
