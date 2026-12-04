@@ -44,6 +44,7 @@ describe("unified character library", () => {
     const fetcher = vi.fn(async () => json({})); vi.stubGlobal("fetch", fetcher);
     const { container } = renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[{ id: "front", key: "gallery/blobs/front.png", title: "Front" }]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
     expect(screen.getByRole("status").textContent).toContain(tr("characters.draftWarning"));
+    expect(screen.getByText(tr("bank.add.cost"))).toBeTruthy();
     expect(screen.getByRole("img", { name: "Front" }).getAttribute("src")).toBe("/api/assets/gallery/blobs/front.png");
     expect(screen.getByText(tr("characters.startVideo")).getAttribute("aria-disabled")).toBe("true");
     fireEvent.change(container.querySelector("select")!, { target: { value: "flat-explainer" } });
