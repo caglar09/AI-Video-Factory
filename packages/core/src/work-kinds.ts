@@ -1,5 +1,6 @@
 import type { GalleryMedia } from "./gallery.ts";
 import { z } from "zod";
+import { AgentModelOverrides } from "./models.ts";
 import { LocalizedError, msg } from "./messages/index.ts";
 
 export const WORK_KINDS = ["video", "photo", "character", "game-asset", "model3d"] as const;
@@ -48,6 +49,8 @@ export const GameAssetInput = z.object({
   styleDescription: z.string().trim().min(1).optional(),
   count: z.number().int().min(1).max(30).default(1),
   maxCostMicroUsd: z.number().int().positive(),
+  providerId: z.string().optional(),
+  agentModels: AgentModelOverrides.optional(),
 }).refine((input) => Boolean(input.styleLockId) !== Boolean(input.styleDescription), {
   message: "Provide exactly one of styleLockId or styleDescription",
 }).superRefine((input, ctx) => {

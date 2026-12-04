@@ -5,7 +5,8 @@ import type { EpisodeEstimate, LibraryCharacter, MotionMode, SeriesSummary } fro
 import { Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { STYLE_AUTO, STYLE_CUSTOM, STYLE_PACKS, stylePackOf } from "@ys/core/styles";
-import { VIDEO_PRESETS, type VideoPresetId } from "@ys/core/video-presets";
+import { VIDEO_PRESETS, type VideoPresetId, type VideoWorkInput } from "@ys/core/video-presets";
+import type { AgentRole, ModelChoice } from "@ys/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import type { MessageKey } from "../lib/i18n";
@@ -16,6 +17,7 @@ import { useI18n } from "./locale-provider";
 import { CustomStyleEditor } from "./custom-style-editor";
 import { StyleGallery, type SampleKeys } from "./style-gallery";
 import { CharacterBankPicker, type DrawingNeededCharacter, type VideoCharacter } from "./character-bank-picker";
+import { ModelPicker } from "../ui/model-picker";
 
 const LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"];
 
@@ -26,6 +28,7 @@ type Estimates = Record<MotionMode, EpisodeEstimate>;
 /** Formdaki tahmine etki eden alanlar. */
 function estimateInput(form: HTMLFormElement) {
   const f = new FormData(form);
+  const agentModels = JSON.parse(String(f.get("agentModels") || "{}")) as Partial<Record<AgentRole, ModelChoice>>;
   return {
     lang: f.get("lang"),
     minutes: Number(f.get("minutes")),
@@ -36,6 +39,8 @@ function estimateInput(form: HTMLFormElement) {
     vertical: f.get("vertical") === "on",
     qa: f.get("qa") === "on",
     realism: f.get("realism") === "on",
+    providerId: f.get("providerId") || undefined,
+    ...(Object.keys(agentModels).length ? { agentModels } : {}),
     sideViews: f.get("sideViews") === "on",
     // Ters açı yalnız vektör modunda (anahtar yalnız orada görünür); yoksa açık sayılır.
     reverseViews: f.get("motionMode") !== "vector" || f.get("reverseViews") === "on",
@@ -53,6 +58,8 @@ export function NewEpisodeForm({
   series = [],
   initialSeries,
   initialPresenter,
+  initialTopic,
+  initialVideoInput,
   bank = [],
   drawingNeeded = [],
   samples = {},
@@ -62,6 +69,8 @@ export function NewEpisodeForm({
   series?: SeriesSummary[];
   initialSeries?: string;
   initialPresenter?: string;
+  initialTopic?: string;
+  initialVideoInput?: VideoWorkInput;
   /** Stil örnekleri (paket → karakter/mekân anahtarı): galeride önizleme. */
   samples?: SampleKeys;
   /** Karakter bankası: yalnız bugünkü bir stil paketiyle çizilmiş (stili kurulabilen, seçilebilir) karakterler. */
@@ -70,8 +79,8 @@ export function NewEpisodeForm({
 }) {
   const router = useRouter();
   const { t, fmt, locale } = useI18n();
-  const [pack, setPack] = useState<string>(STYLE_AUTO);
-  const [lineStyle, setLineStyle] = useState("");
+  const [pack, setPack] = useState<string>(initialVideoInput?.stylePack ?? STYLE_AUTO);
+  const [lineStyle, setLineStyle] = useState(initialVideoInput?.lineStyle ?? "");
   const [customStyleId, setCustomStyleId] = useState<string>();
   const [customStyleDirty, setCustomStyleDirty] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -79,9 +88,11 @@ export function NewEpisodeForm({
   const [error, setError] = useState<string>();
   const [estimates, setEstimates] = useState<Estimates>();
   const [mode, setMode] = useState<MotionMode>(video ? "vector" : "animated");
-  const [videoPreset, setVideoPreset] = useState<VideoPresetId>("youtube");
-  const [presenter, setPresenter] = useState(initialPresenter ?? "");
-  const [bankCast, setBankCast] = useState<string[]>([]);
+  const [videoPreset, setVideoPreset] = useState<VideoPresetId>(initialVideoInput?.preset ?? "youtube");
+  const [providerId, setProviderId] = useState(initialVideoInput?.providerId ?? "");
+  const [agentModels, setAgentModels] = useState<Partial<Record<AgentRole, ModelChoice>>>(initialVideoInput?.agentModels ?? {});
+  const [presenter, setPresenter] = useState(initialPresenter ?? initialVideoInput?.characterIds?.[0] ?? "");
+  const [bankCast, setBankCast] = useState<string[]>(initialVideoInput?.characterIds?.slice(1) ?? []);
   const [budget, setBudget] = useState(20);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const findSeries = (name: string) => series.find((s) => s.name.trim().toLocaleLowerCase("tr") === name.trim().toLocaleLowerCase("tr"));
@@ -134,7 +145,7 @@ export function NewEpisodeForm({
 
   useEffect(() => {
     // Seri sayfasından açıldıysa ayarlar o serinin son bölümünden doldurulur.
-    if (initialSeries) applySeries(initialSeries);
+    if (initialSeries && !initialVideoInput) applySeries(initialSeries);
     scheduleEstimate();
     return () => clearTimeout(timer.current);
   }, []);
@@ -159,6 +170,8 @@ export function NewEpisodeForm({
           budgetUsd: Number(form.get("budgetUsd")),
           vertical: form.get("vertical") === "on",
           ...(video ? { videoPreset } : {}),
+          ...(video && providerId ? { providerId } : {}),
+          ...(video && Object.keys(agentModels).length ? { agentModels } : {}),
           qa: form.get("qa") === "on",
           realism: form.get("realism") === "on",
           sideViews: form.get("sideViews") === "on",
@@ -209,6 +222,9 @@ export function NewEpisodeForm({
           }}>
             {(Object.keys(VIDEO_PRESETS) as VideoPresetId[]).map((id) => <option key={id} value={id}>{t(`video.preset.${id}` as MessageKey)}</option>)}
           </select>
+          <input type="hidden" name="providerId" value={providerId} />
+          <input type="hidden" name="agentModels" value={JSON.stringify(agentModels)} />
+          <ModelPicker capability="i2v" providerId={providerId} onProviderChange={(id) => { setProviderId(id); scheduleEstimate(); }} roles={["director", "vector-director"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => ({ ...current, [role]: model }))} />
         </Section>}
         <Section title={t("form.section.topic")}>
           <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
@@ -233,7 +249,7 @@ export function NewEpisodeForm({
             </div>
             <div>
               <label className="label" htmlFor="topic">{t("form.topic")}</label>
-              <textarea id="topic" name="topic" required rows={4} className="field" placeholder={t("form.topic.placeholder")} />
+              <textarea id="topic" name="topic" required rows={4} className="field" defaultValue={initialTopic} placeholder={t("form.topic.placeholder")} />
             </div>
           </div>
           {series.length > 0 && <div className="grid gap-2"><h3 className="text-xs text-muted">{t("form.presets")}</h3><div className="flex flex-wrap gap-2">{series.slice(0, 6).map(s => <button key={s.name} type="button" className="chip max-w-full break-words text-left" onClick={() => applySeries(s.name)} title={t("form.presetHint", { lang: s.defaults.lang.toUpperCase(), minutes: s.defaults.minutes, mode: t(`motion.${s.defaults.motionMode ?? "animated"}`), usd: fmt.usd(s.defaults.budgetUsd) })}>{t("form.preset", { name: s.name })}</button>)}</div></div>}
@@ -259,7 +275,7 @@ export function NewEpisodeForm({
             <div>
               <label className="label" htmlFor="stylePack">{t("form.stylePack")}</label>
               <div className="flex items-center gap-2">
-                <select id="stylePack" name="stylePack" className="field" value={pack} onChange={(e) => setPack(e.target.value)}>
+              <select id="stylePack" name="stylePack" className="field" value={pack} onChange={(e) => setPack(e.target.value)}>
                   <option value={STYLE_AUTO}>{t("form.stylePack.auto")}</option>
                   {STYLE_PACKS.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -341,11 +357,11 @@ export function NewEpisodeForm({
               <input id="budgetUsd" name="budgetUsd" type="number" min={1} defaultValue={20} className="field" />
             </div>
             <label className="flex items-center gap-2 self-end pb-2 text-sm">
-              <input type="checkbox" name="vertical" /> {t("form.vertical")}
+              <input type="checkbox" name="vertical" defaultChecked={initialVideoInput ? VIDEO_PRESETS[videoPreset].vertical : false} /> {t("form.vertical")}
             </label>
           </div>
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-            <Toggle name="captions" label={t("form.captions")} hint={t("form.captions.hint")} />
+            <Toggle name="captions" defaultChecked={initialVideoInput ? VIDEO_PRESETS[videoPreset].captions : undefined} label={t("form.captions")} hint={t("form.captions.hint")} />
             <Toggle name="qa" defaultChecked label={t("form.qa")} hint={t("form.qa.hint")} />
             <Toggle name="realism" defaultChecked label={t("form.realism")} hint={t("form.realism.hint")} />
             <Toggle name="sideViews" label={t("form.sideViews")} hint={t("form.sideViews.hint")} />
@@ -354,7 +370,7 @@ export function NewEpisodeForm({
             {mode === "vector" && <Toggle name="setDressing" defaultChecked label={t("form.setDressing")} hint={t("form.setDressing.hint")} />}
             {mode === "vector" && <Toggle name="world" label={t("form.world")} hint={t("form.world.hint")} />}
             <Toggle name="music" defaultChecked label={t("form.music")} hint={t("form.music.hint")} />
-            <Toggle name="short" defaultChecked label={t("form.short")} hint={t("form.short.hint")} />
+            <Toggle name="short" defaultChecked={initialVideoInput ? VIDEO_PRESETS[videoPreset].short : true} label={t("form.short")} hint={t("form.short.hint")} />
           </div>
         </Section>
       </div>

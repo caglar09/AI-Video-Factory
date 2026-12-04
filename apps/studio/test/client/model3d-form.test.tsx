@@ -12,6 +12,14 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); router.push.mockReset(); win
 const submit = () => act(async () => { fireEvent.submit(document.querySelector("form")!); });
 
 describe("Model3dForm", () => {
+  it("prefills a 3D work prompt, project and its role picker", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Props" }] }) : json({ works: [], characters: [], items: [] })));
+    renderIn(<Model3dForm initialProjectId="p1" initialInput={{ prompt: "A brass compass", stylePackId: "flat-explainer", characterId: "mira", referenceItemId: "ref-1" }} />);
+    await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
+    expect((screen.getByLabelText("Nesne istemi") as HTMLTextAreaElement).value).toBe("A brass compass");
+    expect(screen.getByLabelText("model3d-designer ajan modeli")).toBeTruthy();
+  });
+
   it("projeleri ve son 3D işlerini yükler, stil paketiyle yeni iş başlatır ve iş sayfasına yönlendirir", async () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Props" }, { id: "p2", name: "Furniture" }] });
@@ -20,6 +28,7 @@ describe("Model3dForm", () => {
           works: [
             { id: "w0", projectId: "p1", kind: "photo", input: {}, done: {}, approved: {}, stats: {} },
             { id: "w-done", projectId: "p1", kind: "model3d", input: { prompt: "Chair", model3dRecipe: { title: "Oak Chair" } }, done: { review: "t" }, approved: {}, stats: {} },
+            { id: "w-agent", projectId: "p1", kind: "model3d", input: { prompt: "Table", model3dRecipe: { title: "Table" }, actualAgentModel: "claude-sonnet-5-5" }, done: { review: "t" }, approved: {}, stats: {} },
             { id: "w-wait", projectId: "p1", kind: "model3d", input: { prompt: "Chest" }, done: { build: "t" }, waitingFor: "preview", approved: {}, stats: {} },
             { id: "w-pend", projectId: "p1", kind: "model3d", input: {}, done: {}, approved: {}, stats: {} },
           ],
@@ -32,16 +41,18 @@ describe("Model3dForm", () => {
     vi.stubGlobal("fetch", api);
     renderIn(<Model3dForm />);
     await waitFor(() => expect(screen.getByText("Oak Chair")).toBeTruthy());
+    expect(screen.getByText(/Kullanılan: claude-sonnet-5-5/)).toBeTruthy();
     expect(screen.getByText("Chest")).toBeTruthy();
     expect(screen.getByText("w-pend")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A wooden chest";
     fireEvent.change(screen.getByLabelText("Stil paketi veya karakter stili (isteğe bağlı)"), { target: { value: "flat-explainer" } });
+    fireEvent.change(screen.getByLabelText("model3d-designer ajan modeli"), { target: { value: "claude-haiku-5-5" } });
     await submit();
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p2/works/w-new"));
     const postCall = api.mock.calls.find(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST");
-    expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ kind: "model3d", input: { prompt: "A wooden chest", stylePackId: "flat-explainer" } });
+    expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ kind: "model3d", input: { prompt: "A wooden chest", stylePackId: "flat-explainer", agentModels: { "model3d-designer": "claude-haiku-5-5" } } });
   });
 
   it("preselects and submits a character style plus photo palette reference", async () => {

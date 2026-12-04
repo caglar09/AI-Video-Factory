@@ -13,6 +13,8 @@ import { StatusChip } from "../../../../../ui/status-chip";
 import { VideoWorkActivity } from "./video-work-activity";
 import { WorkLivePanel } from "../../../../../ui/work-activity-panel";
 import { WorkErrorDetails } from "../../../../../ui/work-error-details";
+import { PhotoRetryButton } from "../../photo-retry-button";
+import { WorkAlternateModelLink } from "../../../../../ui/work-alternate-model-link";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +45,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
       if (!isMissingEpisode(error)) throw error;
       return <WorkShell>{breadcrumb}{work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}<p role="status">{t("video.episodeDeleted")}</p></WorkShell>;
     }
+    const providers = [...new Set(Object.values(episode.clips ?? {}).map((clip) => clip.providerId).filter((provider): provider is string => Boolean(provider)))];
     const episodeJob = getJob(input.data.episodeId) ?? job;
     const episodeLocked = Boolean(await liveLock(storage, input.data.episodeId).catch(() => false));
     status = workStatus(work, {
@@ -54,48 +57,36 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
     return (
       <WorkShell>
         {breadcrumb}
+        <WorkAlternateModelLink work={work} />
+        {providers.length > 0 && <p className="text-sm text-muted">{t("modelPicker.used", { model: providers.join(", ") })}</p>}
         {work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}
-        <VideoWorkActivity
-          initialWork={work}
-          initialJob={episodeJob}
-          initialStatus={status}
-          initialActivity={episodeActivity}
-          episodeId={input.data.episodeId}
-          title={title}
-        />
+        <VideoWorkActivity initialWork={work} initialJob={episodeJob} initialStatus={status} initialActivity={episodeActivity} episodeId={input.data.episodeId} title={title} />
+        <Link className="text-sm text-accent" href={`/episodes/${input.data.episodeId}`}>{t("video.openEpisode")}</Link>
       </WorkShell>
     );
   }
 
-  if (work.kind === "model3d") return <WorkShell>{breadcrumb}<Model3dWorkView initialWork={work} initialJob={job} initialStatus={status} />{work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}</WorkShell>;
-  if (work.kind === "game-asset") return <WorkShell>{breadcrumb}<header className="flex min-w-0 flex-wrap items-center justify-between gap-3"><h1 className="min-w-0 break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1><StatusChip status={status.status} /></header>{work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}<GameAssetForm initialWork={work} /></WorkShell>;
+  if (work.kind === "model3d") return <WorkShell>{breadcrumb}<WorkAlternateModelLink work={work} /><Model3dWorkView initialWork={work} initialJob={job} initialStatus={status} />{work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}</WorkShell>;
+  if (work.kind === "game-asset") return <WorkShell>{breadcrumb}<header className="flex min-w-0 flex-wrap items-center justify-between gap-3"><h1 className="min-w-0 break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1><StatusChip status={status.status} /></header><WorkAlternateModelLink work={work} />{work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}<GameAssetForm initialWork={work} /></WorkShell>;
 
   const outputs = (await listGallery(storage, { projectId: id })).filter((item) => item.source.workId === work.id);
   return (
     <WorkShell>
       {breadcrumb}
-      <WorkLivePanel
-        initialWork={work}
-        initialJob={job}
-        initialStatus={status}
-        title={title}
-        subtitle={t(`work.kind.${work.kind}.title`)}
-      >
+      <WorkLivePanel initialWork={work} initialJob={job} initialStatus={status} title={title} subtitle={t(`work.kind.${work.kind}.title`)}>
+        {work.waitingFor && <p className="card border-accent/40 text-sm text-accent">{t("projects.work.waiting", { gate: work.waitingFor })}</p>}
+        {work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}
+        {work.kind === "photo" && status.status === "error" && <PhotoRetryButton projectId={id} workId={work.id} initialBudgetUsd={typeof work.input.budgetUsd === "number" ? work.input.budgetUsd : undefined} />}
+        <WorkAlternateModelLink work={work} />
         {work.kind === "character" && <Link className="text-sm text-accent underline" href={characterHref}>{t("projects.tabs.characters")}</Link>}
         <section className="space-y-3">
           <h2 className="text-lg font-semibold">{t("projects.detail.outputsSection")}</h2>
-          {outputs.length ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {outputs.map((item) => (
-                <OutputCard key={item.id} className="overflow-hidden p-0">
-                  <img className="aspect-square w-full object-cover" src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} />
-                  <p className="px-3 py-2 text-xs text-muted">{item.title ?? t("gallery.untitled")}</p>
-                </OutputCard>
-              ))}
-            </div>
-          ) : (
-            <EmptyState>{t("projects.detail.outputsEmpty")}</EmptyState>
-          )}
+          {outputs.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{outputs.map((item) => (
+            <OutputCard key={item.id} className="overflow-hidden p-0">
+              <img className="aspect-square w-full object-cover" src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} />
+              <p className="px-3 py-2 text-xs text-muted">{item.title ?? t("gallery.untitled")}{item.providerId ? ` · ${t("modelPicker.used", { model: item.providerId })}` : ""}</p>
+            </OutputCard>
+          ))}</div> : <EmptyState>{t("projects.detail.outputsEmpty")}</EmptyState>}
         </section>
       </WorkLivePanel>
     </WorkShell>

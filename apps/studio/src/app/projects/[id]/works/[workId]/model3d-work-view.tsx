@@ -150,6 +150,7 @@ export function Model3dWorkView({
         status={effectiveStatus}
         onRetry={() => void postAction("rebuild")}
         retrying={busy}
+        hideAnotherModel
       />
 
       {output?.fileKey && (

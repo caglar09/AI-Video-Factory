@@ -13,6 +13,48 @@ const work = { id: "w1", projectId: "p1", done: {} };
 const submit = () => act(async () => { const budget = document.getElementById("budgetUsd") as HTMLInputElement | null; if (budget && !budget.value) budget.value = "1"; fireEvent.submit(document.querySelector("form")!); });
 
 describe("photo studio form", () => {
+  it("prefills a single prompt when the original input has one character reference", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : url === "/api/characters/studio" ? json({ characters: [{ id: "mira", name: "Mira", identityCard: { status: "ready" } }] }) : json({ items: [] })));
+    renderIn(<PhotoForm initialProjectId="p1" initialInput={{ mode: "single", prompt: "A red bicycle", count: 1, aspectRatio: "1:1", characterId: "mira", sizePreset: "medium" }} />);
+    expect((await screen.findByLabelText("Görsel istemi") as HTMLTextAreaElement).value).toBe("A red bicycle");
+    await waitFor(() => expect((screen.getByLabelText("Mira") as HTMLInputElement).checked).toBe(true));
+  });
+
+  it("prefills the original prompt and project with the model picker ready for another attempt", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects"
+      ? json({ projects: [{ id: "p1", name: "Photos" }] })
+      : url === "/api/characters/studio" ? json({ characters: [{ id: "mira", name: "Mira", identityCard: { status: "ready" } }] }) : json({ items: [{ id: "ref-1", media: "image", mimeType: "image/png" }] })));
+    renderIn(<PhotoForm initialProjectId="p1" initialInput={{ mode: "batch", prompt: "A red bicycle", batchPrompts: ["A red bicycle", "A blue bicycle"], count: 2, aspectRatio: "16:9", sizePreset: "large", budgetUsd: 1, stylePackId: "flat-explainer", styleLock: true, improvePrompt: true, characterIds: ["mira"], referenceItemIds: ["ref-1"] }} />);
+    expect((await screen.findByLabelText("Toplu istemler") as HTMLTextAreaElement).value).toBe("A red bicycle\nA blue bicycle");
+    expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1");
+    expect(screen.getByLabelText("Medya sağlayıcısı / modeli")).toBeTruthy();
+    expect((screen.getByLabelText("Toplu istemler") as HTMLTextAreaElement).value).toBe("A red bicycle\nA blue bicycle");
+    expect((screen.getByLabelText("En-boy oranı") as HTMLSelectElement).value).toBe("16:9");
+    expect((screen.getByLabelText("İş bütçe tavanı ($)") as HTMLInputElement).value).toBe("1");
+  });
+
+  it("stores the pinned media provider and role model in the new work input", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (url.startsWith("/api/model-options")) return json({ providers: [{ id: "fal:test", local: false, billing: "paid", price: { unit: "per_output", usd: 0.02 }, verified: true }], unavailable: [] });
+      if (url === "/api/estimate") return json({ capability: "t2i", totalUsd: 0.02, providerId: "fal:test", agentModels: { "art-director": "claude-haiku-5-5" } });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work }, 201);
+      return json({ work: { ...work, done: { review: "now" } }, job: { status: "done" } });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await screen.findByLabelText("Medya sağlayıcısı / modeli");
+    fireEvent.change(screen.getByLabelText("Medya sağlayıcısı / modeli"), { target: { value: "fal:test" } });
+    fireEvent.change(screen.getByLabelText("art-director ajan modeli"), { target: { value: "claude-haiku-5-5" } });
+    await waitFor(() => expect(api.mock.calls.some(([url, init]) => url === "/api/estimate" && JSON.parse(String(init?.body)).agentModels?.["art-director"] === "claude-haiku-5-5")).toBe(true));
+    expect(screen.getByText(/Ajan tahmini seçilen modellerle hesaplandı/)).toBeTruthy();
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A red bicycle";
+    (document.getElementById("budgetUsd") as HTMLInputElement).value = "1";
+    await submit();
+    const sent = JSON.parse(String(api.mock.calls.find(([url]) => url === "/api/projects/p1/works")?.[1]?.body));
+    expect(sent.input).toMatchObject({ providerId: "fal:test", agentModels: { "art-director": "claude-haiku-5-5" } });
+  });
+
   it("prefills style and character defaults when switching projects", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects"
       ? json({ projects: [{ id: "p1", name: "One", defaultStylePackId: "flat-explainer", defaultCharacterIds: ["mira"] }, { id: "p2", name: "Two", defaultStylePackId: "warm-documentary", defaultCharacterIds: ["lena"] }] })

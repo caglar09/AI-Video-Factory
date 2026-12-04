@@ -76,7 +76,7 @@ export function WorkLivePanel({
         </p>
       )}
 
-      <WorkFailureSummary work={work} status={status} onStarted={handleRetryStarted} />
+      <WorkFailureSummary work={work} status={status} onStarted={handleRetryStarted} hideAnotherModel />
 
       {children}
 

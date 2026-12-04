@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { AGY_BACKEND } from "@ys/core";
 import { AgentError, indexWords, runStructured, wordsPerMinute, type QueryFn } from "../src/index.ts";
 
 /** Agent SDK'nın query() akışını taklit eder: önce ara mesajlar, sonra result. */
@@ -33,6 +34,34 @@ describe("runStructured", () => {
     const schema = (seen.options as { outputFormat: { schema: Record<string, unknown> } }).outputFormat.schema;
     expect(schema).not.toHaveProperty("$schema");
     expect(schema).toMatchObject({ type: "object", required: ["title", "n"] });
+  });
+
+  it("rol için katalogdaki çağrı başına model seçimini uygular", async () => {
+    const seen: { options?: unknown } = {};
+    const result = await runStructured({ ...call, name: "art-director", modelOverride: "claude-haiku-5-5" }, {
+      queryFn: fakeQuery({ subtype: "success", structured_output: { title: "x", n: 1 } }, seen),
+    });
+    expect(result.model).toBe("claude-haiku-5-5");
+    expect(seen.options).toMatchObject({ model: "claude-haiku-5-5" });
+    const selectedFromDeps = await runStructured({ ...call, name: "art-director" }, {
+      models: { "art-director": "claude-haiku-5-5" },
+      queryFn: fakeQuery({ subtype: "success", structured_output: { title: "x", n: 1 } }),
+    });
+    expect(selectedFromDeps.model).toBe("claude-haiku-5-5");
+    await expect(runStructured({ ...call, name: "art-director", modelOverride: "not-in-catalog" as never }, {
+      queryFn: fakeQuery({ subtype: "success", structured_output: { title: "x", n: 1 } }),
+    })).rejects.toThrow(/katalog/);
+    await expect(runStructured({ ...call, name: "art-director", modelOverride: "acp:custom:model" }, {
+      queryFn: fakeQuery({ subtype: "success", structured_output: { title: "x", n: 1 } }),
+    })).rejects.toThrow(/katalog/);
+    await expect(runStructured({ ...call, name: "art-director", modelOverride: "acp:agy:model" }, {
+      acp: [{ ...AGY_BACKEND, models: [] }],
+      queryFn: fakeQuery({ subtype: "success", structured_output: { title: "x", n: 1 } }),
+    })).rejects.toThrow(/katalog/);
+    await expect(runStructured({ ...call, name: "art-director", modelOverride: "acp:agy:model" }, {
+      acp: [{ ...AGY_BACKEND, args: ["--yolo"], models: [{ id: "model", name: "Model" }] }],
+      queryFn: fakeQuery({ subtype: "success", structured_output: { title: "x", n: 1 } }),
+    })).rejects.toThrow(/katalog/);
   });
 
   it("şemaya uymayan çıktıda hata verir", async () => {

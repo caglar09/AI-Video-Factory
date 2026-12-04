@@ -71,6 +71,11 @@ describe("rankProviders", () => {
     expect(ids).not.toContain("comfy:flux");
   });
 
+  it("sabitlenmiş sağlayıcıyı tek aday yapar", () => {
+    expect(rankProviders([pro, cheap, local], { ...img, providerId: "fal:flux" }, { tier: "economy" }).map((row) => row.adapter.id)).toEqual(["fal:flux"]);
+    expect(rankProviders([pro, local], { ...img, providerId: "missing" }, { tier: "economy" })).toEqual([]);
+  });
+
   it("video süresine göre maliyet tahmin eder ve limit dışını eler", () => {
     const veo = fakeProvider("veo", { quality: 0.9, price: { unit: "per_second", usd: 0.4 } });
     const req: GenerationRequest = { capability: "i2v", quality: "standard", durationSec: 5 };

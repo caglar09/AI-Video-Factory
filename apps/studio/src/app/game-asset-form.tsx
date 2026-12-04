@@ -11,10 +11,11 @@ import { ActivityLog } from "../ui/activity-log";
 import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
 import { EmptyState, ToolForm } from "../ui/work-shell";
 import { StatusChip } from "../ui/status-chip";
+import { ModelPicker } from "../ui/model-picker";
 import { WorkFailureSummary } from "../ui/work-failure-summary";
 
 interface Character { id: string; name: string; identityCard?: { status: string } | null }
-interface Item { index: number; status: "pending" | "submitted" | "unknown" | "done" | "failed" | "review"; outputKey?: string; transparencyKey?: string; transparencyStatus?: string; transparencyIssues?: string[]; paidImageCostMicroUsd: number }
+interface Item { index: number; status: "pending" | "submitted" | "unknown" | "done" | "failed" | "review"; outputKey?: string; providerId?: string; transparencyKey?: string; transparencyStatus?: string; transparencyIssues?: string[]; paidImageCostMicroUsd: number }
 interface Work { id: string; projectId: string; kind?: WorkState["kind"]; createdAt?: string; done: Record<string, string>; approved: Record<string, string>; waitingFor?: string; activeStage?: string; heartbeatAt?: string; input: Record<string, unknown>; items?: Item[]; lastError?: { stage?: string; message: string; at?: string }; activity?: WorkActivityEntry[] }
 interface WorkResponse { work?: Work; job?: JobView | null; status?: WorkStatusInfo; error?: string }
 
@@ -22,13 +23,13 @@ const assetUrl = (key: string) => `/api/assets/${key.split("/").map(encodeURICom
 const isPendingWork = (work?: Work) => Boolean(work && !work.done.export && !work.lastError && work.waitingFor !== "review");
 const STALL_AFTER_MS = 15 * 60_000;
 
-export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
+export function GameAssetForm({ initialWork, initialInput, initialProjectId }: { initialWork?: Work; initialInput?: Record<string, unknown>; initialProjectId?: string }) {
   const { t } = useI18n();
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectOption[]>([]);
-  const [projectId, setProjectId] = useState("");
-  const [selectedCharacterIds, setSelectedCharacterIds] = useState<string[]>([]);
-  const [defaultStylePackId, setDefaultStylePackId] = useState("");
+  const [projectId, setProjectId] = useState(initialProjectId ?? "");
+  const [selectedCharacterIds, setSelectedCharacterIds] = useState<string[]>(Array.isArray(initialInput?.characterIds) ? initialInput.characterIds.filter((id): id is string => typeof id === "string") : []);
+  const [defaultStylePackId, setDefaultStylePackId] = useState(typeof initialInput?.styleLockId === "string" ? initialInput.styleLockId : "");
   const [defaultStyleDescription, setDefaultStyleDescription] = useState("");
   const [characters, setCharacters] = useState<Character[]>([]);
   const [work, setWork] = useState<Work | undefined>(initialWork);
@@ -36,7 +37,8 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   const [serverStatus, setServerStatus] = useState<WorkStatusInfo | undefined>(undefined);
   const [busy, setBusy] = useState(() => isPendingWork(initialWork));
   const [error, setError] = useState("");
-  const [styleMode, setStyleMode] = useState<"description" | "lock">("description");
+  const [styleMode, setStyleMode] = useState<"description" | "lock">(typeof initialInput?.styleLockId === "string" ? "lock" : "description");
+  const [providerId, setProviderId] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -47,14 +49,15 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
       if (active) {
         setProjects(projectRows);
         const preferred = new URLSearchParams(window.location.search).get("project");
-        const selected = projectRows.find((row) => row.id === preferred) ?? projectRows[0];
+        const selected = projectRows.find((row) => row.id === (preferred ?? initialProjectId)) ?? projectRows[0];
         setProjectId(selected?.id ?? "");
         const params = new URLSearchParams(window.location.search);
         const preferredCharacters = params.getAll("characterId");
         if (!preferredCharacters.length && params.has("ref")) preferredCharacters.push(params.get("ref")!);
-        setSelectedCharacterIds(preferredCharacters.length ? preferredCharacters : selected?.defaultCharacterIds ?? []);
-        setDefaultStylePackId(selected?.defaultStylePackId ?? "");
-        setDefaultStyleDescription(stylePackOf(selected?.defaultStylePackId)?.promptPrefix ?? "");
+        const inputCharacters = Array.isArray(initialInput?.characterIds) ? initialInput.characterIds.filter((id): id is string => typeof id === "string") : typeof initialInput?.characterId === "string" ? [initialInput.characterId] : [];
+        setSelectedCharacterIds(inputCharacters.length ? inputCharacters : preferredCharacters.length ? preferredCharacters : selected?.defaultCharacterIds ?? []);
+        setDefaultStylePackId(typeof initialInput?.styleLockId === "string" ? initialInput.styleLockId : selected?.defaultStylePackId ?? "");
+        setDefaultStyleDescription(typeof initialInput?.styleDescription === "string" ? initialInput.styleDescription : stylePackOf(selected?.defaultStylePackId)?.promptPrefix ?? "");
         setCharacters(characterRows.filter((row) => row.identityCard?.status === "ready"));
       }
     }).catch(() => { if (active) setError(t("gameAsset.loadFailed")); });
@@ -66,7 +69,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
     setProjectId(id);
     setSelectedCharacterIds(selected?.defaultCharacterIds ?? []);
     setDefaultStylePackId(selected?.defaultStylePackId ?? "");
-    setDefaultStyleDescription(stylePackOf(selected?.defaultStylePackId)?.promptPrefix ?? "");
+    setDefaultStyleDescription(typeof initialInput?.styleDescription === "string" ? initialInput.styleDescription : stylePackOf(selected?.defaultStylePackId)?.promptPrefix ?? "");
   }
 
   useEffect(() => {
@@ -127,6 +130,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
         atlasSize: Number(form.get("atlasSize")), padding: Number(form.get("padding")), extrude: Number(form.get("extrude")),
         ...(styleMode === "lock" ? { styleLockId: form.get("styleLockId") } : { styleDescription: form.get("styleDescription") }),
         characterId: selectedCharacterIds[0], characterIds: selectedCharacterIds, backgroundColor: form.get("backgroundColor"), maxCostMicroUsd: Math.round(capUsd * 1_000_000),
+        ...(providerId ? { providerId } : {}),
       } });
       router.push(`/projects/${projectId}/works/${created.id}`);
     } catch (e) { setError(e instanceof Error ? e.message : t("gameAsset.jobFailed")); setBusy(false); }
@@ -168,14 +172,15 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   return <div className={`grid gap-6 ${initialWork ? "" : "lg:grid-cols-[minmax(0,1fr)_380px]"}`}>
     {!initialWork && <ToolForm onSubmit={(event) => void submit(event)}>
       <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
-      <div><label className="label" htmlFor="assetType">{t("gameAsset.type")}</label><select id="assetType" name="assetType" className="field" defaultValue="icon">{(["icon", "item", "tile", "ui"] as const).map((type) => <option key={type} value={type}>{t(`gameAsset.type.${type}`)}</option>)}</select></div>
-      <div className="grid gap-4 sm:grid-cols-2"><div><label className="label" htmlFor="assetCount">{t("gameAsset.count")}</label><input id="assetCount" name="count" type="number" min="1" max="30" defaultValue="1" required className="field" /></div><div><label className="label" htmlFor="maxCostUsd">{t("gameAsset.maxCost")}</label><input id="maxCostUsd" name="maxCostUsd" type="number" min="0.01" step="0.01" required className="field" /><p className="mt-1 text-xs text-muted">{t("gameAsset.llmNote")}</p></div></div>
-      <div className="grid gap-4 sm:grid-cols-3"><div><label className="label" htmlFor="atlasSize">{t("gameAsset.atlasSize")}</label><input id="atlasSize" name="atlasSize" type="number" min="1" max="4096" defaultValue="2048" required className="field" /></div><div><label className="label" htmlFor="atlasPadding">{t("gameAsset.padding")}</label><input id="atlasPadding" name="padding" type="number" min="0" max="128" defaultValue="2" required className="field" /></div><div><label className="label" htmlFor="atlasExtrude">{t("gameAsset.extrude")}</label><input id="atlasExtrude" name="extrude" type="number" min="0" max="16" defaultValue="0" required className="field" /></div></div>
-      <div><label className="label" htmlFor="assetNames">{t("gameAsset.names")}</label><textarea id="assetNames" name="names" rows={4} required className="field" placeholder="Potion\nIron key" /></div>
-      <div><label className="label" htmlFor="assetDescription">{t("gameAsset.description")}</label><textarea id="assetDescription" name="description" rows={3} className="field" /></div>
+      <ModelPicker capability={selectedCharacterIds.length ? "i2i_multiref" : "t2i"} providerId={providerId} onProviderChange={setProviderId} />
+      <div><label className="label" htmlFor="assetType">{t("gameAsset.type")}</label><select id="assetType" name="assetType" className="field" defaultValue={typeof initialInput?.assetType === "string" ? initialInput.assetType : "icon"}>{(["icon", "item", "tile", "ui"] as const).map((type) => <option key={type} value={type}>{t(`gameAsset.type.${type}`)}</option>)}</select></div>
+      <div className="grid gap-4 sm:grid-cols-2"><div><label className="label" htmlFor="assetCount">{t("gameAsset.count")}</label><input id="assetCount" name="count" type="number" min="1" max="30" defaultValue={typeof initialInput?.count === "number" ? initialInput.count : 1} required className="field" /></div><div><label className="label" htmlFor="maxCostUsd">{t("gameAsset.maxCost")}</label><input id="maxCostUsd" name="maxCostUsd" type="number" min="0.01" step="0.01" required defaultValue={typeof initialInput?.maxCostMicroUsd === "number" ? initialInput.maxCostMicroUsd / 1_000_000 : ""} className="field" /><p className="mt-1 text-xs text-muted">{t("gameAsset.llmNote")}</p></div></div>
+      <div className="grid gap-4 sm:grid-cols-3"><div><label className="label" htmlFor="atlasSize">{t("gameAsset.atlasSize")}</label><input id="atlasSize" name="atlasSize" type="number" min="1" max="4096" defaultValue={typeof initialInput?.atlasSize === "number" ? initialInput.atlasSize : 2048} required className="field" /></div><div><label className="label" htmlFor="atlasPadding">{t("gameAsset.padding")}</label><input id="atlasPadding" name="padding" type="number" min="0" max="128" defaultValue={typeof initialInput?.padding === "number" ? initialInput.padding : 2} required className="field" /></div><div><label className="label" htmlFor="atlasExtrude">{t("gameAsset.extrude")}</label><input id="atlasExtrude" name="extrude" type="number" min="0" max="16" defaultValue={typeof initialInput?.extrude === "number" ? initialInput.extrude : 0} required className="field" /></div></div>
+      <div><label className="label" htmlFor="assetNames">{t("gameAsset.names")}</label><textarea id="assetNames" name="names" rows={4} required defaultValue={Array.isArray(initialInput?.names) ? initialInput.names.filter((value): value is string => typeof value === "string").join("\n") : ""} className="field" placeholder="Potion\nIron key" /></div>
+      <div><label className="label" htmlFor="assetDescription">{t("gameAsset.description")}</label><textarea id="assetDescription" name="description" rows={3} defaultValue={typeof initialInput?.description === "string" ? initialInput.description : ""} className="field" /></div>
       <div><label className="label" htmlFor="styleMode">{t("gameAsset.styleMode")}</label><select id="styleMode" className="field" value={styleMode} onChange={(event) => setStyleMode(event.target.value as typeof styleMode)}><option value="description">{t("gameAsset.style.description")}</option><option value="lock">{t("gameAsset.style.lock")}</option></select></div>
-      {styleMode === "description" ? <div><label className="label" htmlFor="styleDescription">{t("gameAsset.styleDescription")}</label><textarea id="styleDescription" name="styleDescription" rows={3} required className="field" value={defaultStyleDescription} onChange={(event) => setDefaultStyleDescription(event.target.value)} /></div> : <div><label className="label" htmlFor="styleLockId">{t("gameAsset.styleLockId")}</label><input id="styleLockId" name="styleLockId" required className="field" value={defaultStylePackId} onChange={(event) => setDefaultStylePackId(event.target.value)} placeholder="flat-explainer" /></div>}
-      <div className="grid gap-4 sm:grid-cols-2"><fieldset><legend className="label">{t("gameAsset.character")}</legend><div className="grid max-h-32 gap-2 overflow-y-auto rounded-lg border border-line p-3">{characters.length ? characters.map((character) => <label key={character.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="characterIds" value={character.id} checked={selectedCharacterIds.includes(character.id)} disabled={!selectedCharacterIds.includes(character.id) && selectedCharacterIds.length >= 4} onChange={(event) => setSelectedCharacterIds((ids) => event.target.checked ? [...ids, character.id] : ids.filter((id) => id !== character.id))} />{character.name}</label>) : <p className="text-sm text-muted">{t("gameAsset.noCharacter")}</p>}</div></fieldset><div><label className="label" htmlFor="backgroundColor">{t("gameAsset.background")}</label><input id="backgroundColor" name="backgroundColor" type="color" defaultValue="#ff00ff" className="field h-11 p-1" /></div></div>
+      {styleMode === "description" ? <div><label className="label" htmlFor="styleDescription">{t("gameAsset.styleDescription")}</label><textarea id="styleDescription" name="styleDescription" rows={3} required className="field" value={typeof initialInput?.styleDescription === "string" ? defaultStyleDescription || initialInput.styleDescription : defaultStyleDescription} onChange={(event) => setDefaultStyleDescription(event.target.value)} /></div> : <div><label className="label" htmlFor="styleLockId">{t("gameAsset.styleLockId")}</label><input id="styleLockId" name="styleLockId" required className="field" value={defaultStylePackId} onChange={(event) => setDefaultStylePackId(event.target.value)} placeholder="flat-explainer" /></div>}
+      <div className="grid gap-4 sm:grid-cols-2"><fieldset><legend className="label">{t("gameAsset.character")}</legend><div className="grid max-h-32 gap-2 overflow-y-auto rounded-lg border border-line p-3">{characters.length ? characters.map((character) => <label key={character.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="characterIds" value={character.id} checked={selectedCharacterIds.includes(character.id)} disabled={!selectedCharacterIds.includes(character.id) && selectedCharacterIds.length >= 4} onChange={(event) => setSelectedCharacterIds((ids) => event.target.checked ? [...ids, character.id] : ids.filter((id) => id !== character.id))} />{character.name}</label>) : <p className="text-sm text-muted">{t("gameAsset.noCharacter")}</p>}</div></fieldset><div><label className="label" htmlFor="backgroundColor">{t("gameAsset.background")}</label><input id="backgroundColor" name="backgroundColor" type="color" defaultValue={typeof initialInput?.backgroundColor === "string" ? initialInput.backgroundColor : "#ff00ff"} className="field h-11 p-1" /></div></div>
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
       <button type="submit" disabled={busy || !projectId} className="btn-primary justify-center px-4 py-2">{busy ? t("gameAsset.working") : t("gameAsset.generate")}</button>
       <Link href={projectId ? `/create?project=${encodeURIComponent(projectId)}` : "/create"} className="text-sm text-accent underline">← {t("create.back")}</Link>
@@ -185,7 +190,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
       <div className="sr-only" role="status" aria-live="polite">{busy ? t("gameAsset.working") : work?.waitingFor === "review" ? t("gameAsset.approvalHint") : ""}</div>
       {work ? <>
         <div className="flex min-w-0 items-start justify-between gap-3"><h2 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]">{work.id}</h2><span className="shrink-0"><StatusChip status={effectiveStatus.status} /></span></div><p className="text-sm text-muted">{t("gameAsset.cost")}: ${costUsd}</p>
-        {workState && <WorkFailureSummary work={workState} status={effectiveStatus} onStarted={() => setBusy(true)} />}
+        {workState && <WorkFailureSummary work={workState} status={effectiveStatus} onStarted={() => setBusy(true)} hideAnotherModel />}
         {work.done.export && typeof work.input.atlasId === "string" && <section className="space-y-3 border-t border-line pt-4">
           <h3 className="font-semibold">{t("gameAsset.atlas")}</h3>
           <img className="max-h-64 w-full rounded border border-line bg-slate-100 object-contain p-2" src={`/api/projects/${encodeURIComponent(work.projectId)}/works/${encodeURIComponent(work.id)}/atlas/preview`} alt={t("gameAsset.atlasPreview")} />
@@ -201,6 +206,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
           <div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{t("gameAsset.item", { index: item.index + 1 })}</h3><span className="rounded-full border border-line px-2 py-0.5 text-xs">{t(`gameAsset.status.${item.status}`)}</span></div>
           <p className="break-words text-xs text-muted [overflow-wrap:anywhere]">{[
             `$${(item.paidImageCostMicroUsd / 1_000_000).toFixed(4)}`,
+            item.providerId ? t("modelPicker.used", { model: item.providerId }) : "",
             item.transparencyIssues?.length ? `${t("gameAsset.qc")}: ${item.transparencyIssues.join(", ")}` : "",
           ].filter(Boolean).join(" · ")}</p>
           {item.outputKey && <div className="grid grid-cols-2 gap-2"><div className="space-y-1"><p className="text-xs text-muted">{t("gameAsset.original")}</p><img className="h-28 w-full rounded border border-line bg-white object-contain p-2" src={assetUrl(item.outputKey)} alt={t("gameAsset.original")} /></div>{item.transparencyKey && <div className="space-y-1"><p className="text-xs text-muted">{t("gameAsset.cleaned")}</p><div className="grid h-28 min-h-0 grid-cols-2 overflow-hidden rounded border border-line"><img className="h-28 min-h-0 w-full bg-white object-contain p-2" src={assetUrl(item.transparencyKey)} alt={t("gameAsset.white")} /><img className="h-28 min-h-0 w-full bg-slate-800 object-contain p-2" src={assetUrl(item.transparencyKey)} alt={t("gameAsset.dark")} /></div></div>}</div>}

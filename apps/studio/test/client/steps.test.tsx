@@ -418,7 +418,7 @@ function shotsState(over: Partial<EpisodeState> = {}, input: Parameters<typeof m
         shots: { sh3: { score: 5, issues: [] }, sh4: { score: 8, issues: [{ type: "hands", detail: "el" }] }, sh1: { score: 7, issues: [] } },
         lessons: [],
       },
-      clips: { sh2: { ...png("c2.mp4"), durationSec: 5 } },
+      clips: { sh2: { ...png("c2.mp4"), durationSec: 5, providerId: "fal:kling-v3-pro" } },
       draftReview: { at: "t", shots: {}, lessons: [], avg: 6.25, revisedScenes: ["s1", "s2"] },
       ...over,
     },
@@ -477,13 +477,17 @@ describe("ShotsTab", () => {
     expect(screen.getByText("9/10").className).toContain("text-ok");
     expect(screen.getByText("5/10").className).toContain("text-bad");
     expect(screen.getByText("8/10 · 1!").className).toContain("text-bad");
-    expect(screen.getByText(`▶ 5 ${tr("unit.sec")}`)).toBeTruthy();
+    expect(screen.getByText(`▶ 5 ${tr("unit.sec")} · fal:kling-v3-pro`)).toBeTruthy();
     expect(screen.getByText(`3.5 ${tr("unit.sec")}`)).toBeTruthy();
     // Karesi olmayan çekim kimliğiyle gösterilir.
     expect(container.querySelectorAll("img")).toHaveLength(3);
     fireEvent.click(screen.getByRole("button", { name: tr("shots.weakOnly") }));
     expect(screen.queryByText("9/10")).toBeNull();
     expect(screen.getByText("4/10 · 1!")).toBeTruthy();
+    const legacy = renderIn(<ShotsTab data={makeData(shotsState({ clips: { sh2: { ...png("legacy.mp4"), durationSec: 5 } } }))} busy={false} act={okAct()} />);
+    const legacyClip = legacy.container.querySelector(".text-run");
+    expect(legacyClip?.textContent).toBe(`▶ 5 ${tr("unit.sec")}`);
+    expect(legacyClip?.getAttribute("title")).toBeNull();
   });
 
   it("geçmeyenleri seç, temizle ve yeniden çizdir (sunucu reddederse seçim kalır)", async () => {

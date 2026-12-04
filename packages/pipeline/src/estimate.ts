@@ -154,16 +154,18 @@ function agentPrice(
   roles: readonly AgentRole[],
   claudeUsd: number,
 ): { providerId: string; costUsd: number } {
+  const selected = roles.map((role) => modelFor(role, "", models)).filter(Boolean);
   const backends = roles.map((r) => acpBackend(models, r));
   if (backends.every(Boolean)) {
     const uniq = [...new Set(backends)];
     return { providerId: uniq.length === 1 ? `acp:${uniq[0]}` : "acp", costUsd: 0 };
   }
-  return { providerId: "claude", costUsd: claudeUsd };
+  return { providerId: selected.length === roles.length ? `claude:${[...new Set(selected)].join("+")}` : "claude", costUsd: claudeUsd };
 }
 
 export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeOverride?: MotionMode): EpisodeEstimate {
   const input = { ...state.input, motionMode: modeOverride ?? motionModeOf(state.input) };
+  const models = ctx.models || input.agentModels ? { ...ctx.models, ...input.agentModels } : undefined;
   const mode = input.motionMode;
   const policy = { tier: input.tier };
   const warnings: Text[] = [];
@@ -186,7 +188,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
 
   /** Bir isteği router'dan geçirip tek çağrının maliyet ve süresini verir. */
   const price = (req: PricedRequest) => {
-    const top = rankProviders(ctx.providers, req, policy)[0];
+    const top = rankProviders(ctx.providers, req.capability === "i2v" && input.providerId ? { ...req, providerId: input.providerId } : req, policy)[0];
     if (!top) {
       warn(msg("cost.noProvider", { capability: req.capability }));
       return { providerId: undefined, usd: 0, ms: DEFAULT_LATENCY_MS[req.capability], basis: msg("cost.basis.noProvider"), units: 0 };
@@ -210,7 +212,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   const vector = mode === "vector";
   for (const stage of vector ? (["style", "story", "script", "cast"] as const) : (["style", "story", "script", "cast", "shots"] as const)) {
     const m = AGENT_MODEL[stage]!;
-    const agent = agentPrice(ctx.models, STAGE_ROLES[stage], m.usd + m.usdPerMin * minutes);
+    const agent = agentPrice(models, STAGE_ROLES[stage], m.usd + m.usdPerMin * minutes);
     add({
       stage,
       ...agent,
@@ -230,14 +232,14 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   if (vector) {
     const assets = chars + locs;
     const charAgent = agentPrice(
-      ctx.models,
+      models,
       ["vector-designer:character"],
       chars * (GATE.planUsd + VECTOR.characterUsd + GATE.extraDraws * VECTOR.backgroundUsd * 2 + GATE.checkUsd * (1 + GATE.extraDraws)),
     );
-    const locAgent = agentPrice(ctx.models, ["vector-designer:background"], locs * withReality(VECTOR.backgroundUsd));
+    const locAgent = agentPrice(models, ["vector-designer:background"], locs * withReality(VECTOR.backgroundUsd));
     const conceptAgent =
       charAgent.costUsd === 0 && locAgent.costUsd === 0
-        ? agentPrice(ctx.models, ["vector-designer:character", "vector-designer:background"], 0)
+        ? agentPrice(models, ["vector-designer:character", "vector-designer:background"], 0)
         : { providerId: "claude", costUsd: charAgent.costUsd + locAgent.costUsd };
     add({
       stage: "concept",
@@ -294,7 +296,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   if (vector) {
     add({
       stage: "shots",
-      ...agentPrice(ctx.models, ["vector-director"], scenes * VECTOR.sceneUsd),
+      ...agentPrice(models, ["vector-director"], scenes * VECTOR.sceneUsd),
       quantity: scenes,
       unit: msg("unit.scene"),
       seconds: Math.ceil(scenes / PARALLEL) * VECTOR.sceneSec,
@@ -303,7 +305,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     const props = Math.round(scenes * VECTOR.propsPerScene);
     add({
       stage: "keyframes",
-      ...agentPrice(ctx.models, ["vector-designer:prop"], props * (withReality(VECTOR.propUsd) + GATE.readyMadeUsd)),
+      ...agentPrice(models, ["vector-designer:prop"], props * (withReality(VECTOR.propUsd) + GATE.readyMadeUsd)),
       via: msg("cost.via.svg"),
       quantity: props,
       unit: msg("unit.object"),
@@ -315,7 +317,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
       const pieces = state.sets ? Object.values(state.sets).reduce((n, ids) => n + ids.length, 0) : locs * SET_PIECES;
       add({
         stage: "keyframes",
-        ...agentPrice(ctx.models, ["set-dresser", "vector-designer:prop"], SET_DRESSING.agentUsd + pieces * (withReality(VECTOR.propUsd) + GATE.readyMadeUsd)),
+        ...agentPrice(models, ["set-dresser", "vector-designer:prop"], SET_DRESSING.agentUsd + pieces * (withReality(VECTOR.propUsd) + GATE.readyMadeUsd)),
         via: msg("cost.via.svg"),
         quantity: pieces,
         unit: msg("unit.object"),
@@ -328,7 +330,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
       const walkers = state.sideViews ? Object.keys(state.sideViews).length : chars;
       add({
         stage: "keyframes",
-        ...agentPrice(ctx.models, ["vector-designer:character", "vector-designer:redraw"], walkers * (SIDE_VIEW.drawUsd + SIDE_VIEW.checkUsd + GATE.extraDraws * (SIDE_VIEW.redrawUsd + SIDE_VIEW.checkUsd))),
+        ...agentPrice(models, ["vector-designer:character", "vector-designer:redraw"], walkers * (SIDE_VIEW.drawUsd + SIDE_VIEW.checkUsd + GATE.extraDraws * (SIDE_VIEW.redrawUsd + SIDE_VIEW.checkUsd))),
         via: msg("cost.via.svg"),
         quantity: walkers,
         unit: msg("unit.asset"),
@@ -341,7 +343,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
       const rooms = state.backgroundViews ? Object.keys(state.backgroundViews).length : Math.min(REVERSE.max, locs);
       add({
         stage: "keyframes",
-        ...agentPrice(ctx.models, ["vector-designer:background"], rooms * (REVERSE_VIEW.drawUsd + REVERSE_VIEW.checkUsd) * (1 + GATE.extraDraws)),
+        ...agentPrice(models, ["vector-designer:background"], rooms * (REVERSE_VIEW.drawUsd + REVERSE_VIEW.checkUsd) * (1 + GATE.extraDraws)),
         via: msg("cost.via.svg"),
         quantity: rooms,
         unit: msg("unit.asset"),
@@ -357,7 +359,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     const rechecks = Math.ceil(rechecked / REVIEW.perBatch);
     add({
       stage: "keyframes",
-      ...agentPrice(ctx.models, ["scene-critic", "vector-director"], (draftBatches + rechecks) * REVIEW.batchUsd + replans * VECTOR.sceneUsd),
+      ...agentPrice(models, ["scene-critic", "vector-director"], (draftBatches + rechecks) * REVIEW.batchUsd + replans * VECTOR.sceneUsd),
       via: msg("cost.via.draftReview"),
       quantity: shotCount,
       unit: msg("unit.frame"),
@@ -380,7 +382,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   const qaOn = state.input.qa !== false;
   const draws = shotCount * (qaOn ? 1 + QA.redrawRate : 1);
   const checks = qaOn ? draws : 0;
-  const qaUsd = qaOn && !acpBackend(ctx.models, "frame-inspector") ? QA.usd : 0;
+  const qaUsd = qaOn && !acpBackend(models, "frame-inspector") ? QA.usd : 0;
   if (!vector) add({
     stage: "keyframes",
     providerId: kf.providerId,
@@ -446,7 +448,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   // --- yayın paketi: tek yazım çağrısı ve yerel küçük resim
   add({
     stage: "package",
-    ...agentPrice(ctx.models, ["packager"], PACKAGE.usd),
+    ...agentPrice(models, ["packager"], PACKAGE.usd),
     quantity: 1,
     unit: msg("unit.call"),
     seconds: PACKAGE.sec,
@@ -471,7 +473,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   const batches = Math.ceil(shotCount / REVIEW.perBatch);
   add({
     stage: "review",
-    ...agentPrice(ctx.models, ["scene-critic"], batches * REVIEW.batchUsd),
+    ...agentPrice(models, ["scene-critic"], batches * REVIEW.batchUsd),
     via: msg("cost.via.vision"),
     quantity: shotCount,
     unit: msg("unit.frame"),

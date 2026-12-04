@@ -15,7 +15,7 @@ import { AgentError, assetGate, assetGuess, type AgentDeps, type AgentImage } fr
 import type { MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 import { addGalleryItem, deleteGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
-import { logQualityGate, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
+import { logQualityGate, logWorkModelChoices, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
 import { CharacterRepository } from "./characters.ts";
 
 const EXPRESSIONS = ["happy", "sad", "angry", "surprised"] as const;
@@ -144,6 +144,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
       },
       generate: async (state, { signal, log }) => {
         const input = CharacterWorkInput.parse(state.input);
+        logWorkModelChoices(log, "generate", input.providerId, input.agentModels);
         const gateway = workGatewayWithActivity(deps.gateway, log, "generate");
         const agentDeps = workAgentDepsWithActivity(deps.agentDeps, log, "generate");
         const characters = new CharacterRepository(deps.store);
@@ -196,6 +197,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
               const request = {
                 capability: refs.images.length ? "i2i_multiref" as const : "t2i" as const,
                 quality: "standard" as const,
+                ...(input.providerId ? { providerId: input.providerId } : {}),
                 prompt: basePrompt,
                 aspectRatio: "1:1" as const,
                 refs: refs.items.map((item, i) => ({ role: "character" as const, bytes: refs.images[i]!.data, mimeType: item.mimeType })),
@@ -218,7 +220,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
 
             const bytes = await deps.store.get(pending.fileKey);
             if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-            const scores = pending.scores ?? await scoreCharacterImage(character, { data: bytes, mimeType: pending.mimeType }, refs.images, { ...deps, agentDeps }, signal);
+            const scores = pending.scores ?? await scoreCharacterImage(character, { data: bytes, mimeType: pending.mimeType }, refs.images, { ...deps, agentDeps: { ...agentDeps, models: { ...agentDeps?.models, ...input.agentModels } } }, signal);
             pending = { ...pending, scores };
             progress = { attempts: draws, bestItemId, scores: bestScores, passed: bestPassed, pending };
             await saveProgress();

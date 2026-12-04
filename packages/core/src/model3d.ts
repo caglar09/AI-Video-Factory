@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentModelOverrides } from "./models.ts";
 
 /** 3D model tarifi sınırları: ajan çıktısı bu sınırları aşamaz, modelin kodu çalıştırılmaz. */
 export const MODEL3D_LIMITS = {
@@ -72,6 +73,7 @@ export const Model3dWorkInput = z.object({
   characterId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
   referenceItemId: z.string().min(1).optional(),
   paletteColors: z.array(z.string().regex(HEX_COLOR)).max(8).optional(),
+  agentModels: AgentModelOverrides.optional(),
 });
 export type Model3dWorkInput = z.infer<typeof Model3dWorkInput>;
 

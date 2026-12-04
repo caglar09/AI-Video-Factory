@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { SeriesSummary } from "@ys/pipeline/light";
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const router = { refresh: vi.fn(), push: vi.fn() };
@@ -29,6 +29,7 @@ function mockApi({ estimate = () => json(makeEstimates()), create = () => json({
   const estimates: Record<string, unknown>[] = [];
   const creates: Record<string, unknown>[] = [];
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.startsWith("/api/model-options")) return json({ providers: [{ id: "fake:video", local: false, billing: "paid", price: { unit: "per_second", usd: 0.01 }, verified: true }], unavailable: [] });
     if (url === "/api/styles/custom") return json([]);
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     if (url === "/api/estimate") {
@@ -69,11 +70,41 @@ describe("NewEpisodeForm", () => {
     renderIn(<NewEpisodeForm video projectId="project-1" />);
     expect(mode()).toBe("vector");
     fireEvent.change(field<HTMLSelectElement>("videoPreset"), { target: { value: "tiktok" } });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    fireEvent.change(screen.getByLabelText("Medya sağlayıcısı / modeli"), { target: { value: "fake:video" } });
+    fireEvent.change(screen.getByLabelText("director ajan modeli"), { target: { value: "claude-haiku-5-5" } });
+    await tick(400);
+    expect(api.estimates.at(-1)?.agentModels).toMatchObject({ director: "claude-haiku-5-5" });
     expect((document.querySelector('input[name="vertical"]') as HTMLInputElement).checked).toBe(true);
     expect((document.querySelector('input[name="captions"]') as HTMLInputElement).checked).toBe(true);
     expect((document.querySelector('input[name="short"]') as HTMLInputElement).checked).toBe(false);
     await submit();
-    expect(api.creates[0]).toMatchObject({ videoPreset: "tiktok", projectId: "project-1", motionMode: "vector", vertical: true, captions: true, short: false });
+    expect(api.creates[0]).toMatchObject({ videoPreset: "tiktok", projectId: "project-1", motionMode: "vector", vertical: true, captions: true, short: false, providerId: "fake:video", agentModels: { director: "claude-haiku-5-5" } });
+  });
+
+  it("prefills a video work's preset, cast, project and selected models for another attempt", async () => {
+    const api = mockApi();
+    const presenterId = "a".repeat(32), castId = "b".repeat(32);
+    const bank = [presenterId, castId].map((id, index) => ({
+      id, name: index ? "Cast" : "Presenter", key: `library/${id}.svg`, pack: "flat-explainer", artStyle: "flat", lineStyle: "flat" as const,
+      description: "A character", mascotOf: [], role: "", episodes: [],
+    }));
+    renderIn(<NewEpisodeForm
+      video
+      projectId="project-1"
+      initialTopic="A paper city"
+      initialVideoInput={{ episodeId: "episode-1", preset: "tiktok", characterIds: [presenterId, castId], providerId: "fake:video", agentModels: { director: "claude-haiku-5-5" }, stylePack: "flat-explainer", lineStyle: "flat" }}
+      bank={bank}
+    />);
+    expect(field<HTMLSelectElement>("videoPreset").value).toBe("tiktok");
+    expect(field<HTMLTextAreaElement>("topic").value).toBe("A paper city");
+    await tick(400);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect((screen.getByLabelText("Medya sağlayıcısı / modeli") as HTMLSelectElement).value).toBe("fake:video");
+    expect((screen.getByLabelText("director ajan modeli") as HTMLSelectElement).value).toBe("claude-haiku-5-5");
+    expect(screen.getByText(/Presenter ·/)).toBeTruthy();
+    await submit();
+    expect(api.creates[0]).toMatchObject({ topic: "A paper city", videoPreset: "tiktok", projectId: "project-1", providerId: "fake:video", agentModels: { director: "claude-haiku-5-5" }, presenter: presenterId, bankCast: [castId] });
   });
 
   it("keeps advanced options mounted and applies a series preset without creating an episode", async () => {

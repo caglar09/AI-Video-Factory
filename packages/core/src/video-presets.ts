@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentModelOverrides } from "./models.ts";
 
 const VIDEO_PRESET_IDS = ["youtube", "youtube-shorts", "instagram-reels", "tiktok"] as const;
 export const VideoPresetIdSchema = z.enum(VIDEO_PRESET_IDS);
@@ -20,6 +21,8 @@ export const VideoWorkInput = z.object({
   lineStyle: z.enum(["outline", "flat", "sketch", "ink"]).optional(),
   projectCreatedForEpisode: z.boolean().optional(),
   migration: z.literal("phase7").optional(),
+  providerId: z.string().optional(),
+  agentModels: AgentModelOverrides.optional(),
 });
 export type VideoWorkInput = z.infer<typeof VideoWorkInput>;
 

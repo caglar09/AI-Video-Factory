@@ -833,8 +833,8 @@ function ShotCard({
         </span>
       )}
       {clip && (
-        <span className="absolute top-1.5 left-1.5 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] text-run">
-          ▶ {clip.durationSec} {t("unit.sec")}
+        <span className="absolute top-1.5 left-1.5 max-w-[90%] truncate rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] text-run" title={clip.providerId ? t("modelPicker.used", { model: clip.providerId }) : undefined}>
+          ▶ {clip.durationSec} {t("unit.sec")}{clip.providerId ? ` · ${clip.providerId}` : ""}
         </span>
       )}
       {onPick && (

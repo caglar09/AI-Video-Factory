@@ -13,6 +13,16 @@ const cardCharacter = (status: "draft" | "ready" = "draft", includeItems = true)
 };
 
 describe("shared character studio", () => {
+  it("prefills the source character project and budget while keeping model choices visible", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Studio" }] }) : json({ characters: [cardCharacter(), { ...cardCharacter("ready"), id: "other", name: "Other" }] })));
+    renderIn(<CharacterStudio initialProjectId="p1" initialInput={{ characterId: "mina", budgetUsd: 3 }} />);
+    await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
+    expect((screen.getByLabelText("İş bütçe tavanı ($)") as HTMLInputElement).value).toBe("3");
+    expect(screen.getByLabelText("Medya sağlayıcısı / modeli")).toBeTruthy();
+    await screen.findByText("Mina");
+    expect(screen.queryByText("Other")).toBeNull();
+  });
+
   it("creates a shared character without starting image generation", async () => {
     let characters: unknown[] = [];
     const api = vi.fn(async (url: string, init?: RequestInit) => {
@@ -41,6 +51,7 @@ describe("shared character studio", () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
       if (url === "/api/characters/studio") return json({ characters: [character] });
+      if (url.startsWith("/api/model-options")) return json({ providers: [{ id: "fake:image", local: false, billing: "paid", price: { unit: "per_output", usd: 0.02 }, verified: true }], unavailable: [] });
       if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work: { id: "w1" } }, 201);
       if (url === "/api/projects/p1/works/w1") return json({ work: { done: { review: "done" } }, job: { status: "done" } });
       if (url === "/api/characters/studio/mina/identity-card" && init?.method === "POST") return json({ card: { ...character.identityCard!, status: "ready" } });
@@ -50,9 +61,14 @@ describe("shared character studio", () => {
     renderIn(<CharacterStudio />);
     await screen.findByRole("button", { name: "Kimlik kartı üret" });
     fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
+    await screen.findByLabelText("Medya sağlayıcısı / modeli");
+    fireEvent.change(screen.getByLabelText("Medya sağlayıcısı / modeli"), { target: { value: "fake:image" } });
+    fireEvent.change(screen.getByLabelText("asset-guess ajan modeli"), { target: { value: "claude-haiku-5-5" } });
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
     expect((screen.getByRole("button", { name: "Kimlik kartı üret" }) as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    const sent = JSON.parse(String(api.mock.calls.find(([url, init]) => url === "/api/projects/p1/works" && init?.method === "POST")?.[1]?.body));
+    expect(sent.input).toMatchObject({ providerId: "fake:image", agentModels: { "asset-guess": "claude-haiku-5-5" } });
     await waitFor(() => expect(api.mock.calls.some(([url]) => url.endsWith("/works/w1"))).toBe(true), { timeout: 4000 });
     expect(await screen.findByRole("button", { name: "Kartı onayla" }, { timeout: 4000 })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));

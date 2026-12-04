@@ -348,11 +348,13 @@ describe("üretim komutları", () => {
     const repo = new ProjectRepo(store);
     const project = await repo.create("Game CLI");
     fake.state.planResult = [{ adapter: { id: "fake:image" }, estimateMicros: 25_000, score: 1 }];
-    const dryRun = await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--character", "hero", "--size", "128", "--max-cost-usd", "5", "--count", "2", "--dry-run");
+    const dryRun = await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--character", "hero", "--size", "128", "--max-cost-usd", "5", "--count", "2", "--provider", "fake:image", "--dry-run");
     expect(dryRun.code).toBe(0);
     expect(JSON.parse(dryRun.out)).toMatchObject({ count: 2, estimateMicroUsd: 50_000, providers: [{ id: "fake:image" }] });
     expect(lastGateway().planned).toHaveLength(1);
     expect(lastGateway().planned[0]?.[0].capability).toBe("i2i_multiref");
+    expect(lastGateway().planned[0]?.[0].providerId).toBe("fake:image");
+    expect((lastGateway().planned[0]?.[1] as { allow?: string[] }).allow).toEqual(["fake:image"]);
     expect(lastGateway().generated).toHaveLength(0);
     expect(await repo.listWorks(project.id)).toEqual([]);
     fake.state.planResult = [];
@@ -599,7 +601,7 @@ describe("üretim komutları", () => {
     const r = await cli("plan", "--cap", "tts", "--text", "merhaba", "--voice", "v1", "--tier", "premium", "--budget", "5", "--provider", "fal:a", "--no-local");
     expect(r.out.split("\n")).toEqual([expect.stringMatching(/^1\. fal:a\s+~\$0\.0400\s+skor=12\.35$/), expect.stringMatching(/^2\. fal:b\s+~\$1\.00\s+skor=1\.00$/)]);
     const [req, policy] = lastGateway().planned[0]!;
-    expect(req).toMatchObject({ capability: "tts", text: "merhaba", voiceId: "v1", quality: "standard" });
+    expect(req).toMatchObject({ capability: "tts", text: "merhaba", voiceId: "v1", quality: "standard", providerId: "fal:a" });
     expect(policy).toEqual({ tier: "premium", useLocal: false, allow: ["fal:a"] });
     expect(lastGateway().generated).toHaveLength(0);
 

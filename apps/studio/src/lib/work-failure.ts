@@ -5,7 +5,7 @@ import { dashboardErrorDetails, dashboardErrorSummary } from "./dashboard-error"
 import { translator, type Locale, type MessageKey, type Translate } from "./i18n";
 
 /** Faz 10 `/create/[kind]` içinde `fromWork` desteğini açtığında true yapılabilir; kanca hazır tutulur. */
-export const SUPPORTS_FROM_WORK = false;
+export const SUPPORTS_FROM_WORK = true;
 
 export interface WorkFailureExplanation {
   stalled: boolean;
@@ -31,7 +31,7 @@ export function workErrorDetailText(error: Pick<WorkError, "message" | "text"> |
   return dashboardErrorDetails(formatText(locale, safe));
 }
 
-/** İşi yeniden açmak için form bağlantısını üretir (`fromWork` kancası `/create/[kind]` hazır olduğunda eklenir). */
+/** İşi yeniden açmak için form bağlantısını üretir (`fromWork` destekli türlerde özgün girdiyi taşır). */
 export function tryAnotherModelHref(
   work: Pick<WorkState, "id" | "projectId" | "kind">,
   options: { fromWork?: boolean } = {},

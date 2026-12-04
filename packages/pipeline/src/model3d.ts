@@ -1,8 +1,8 @@
 import { designModel3d, type AgentDeps, type AgentError, type AgentResult, type Model3dOut, type Model3dPlanInput } from "@ys/agents";
 import { LocalizedError, Model3dBuildOutput, Model3dRecipe, Model3dWorkInput, msg, stylePackOf, trText } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
-import { addGalleryItem, listGallery, type WorkModule, type WorkState } from "./works.ts";
-import { workAgentDepsWithActivity } from "./work-activity.ts";
+import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
+import { logWorkModelChoices, workAgentDepsWithActivity } from "./work-activity.ts";
 import { CharacterRepository } from "./characters.ts";
 import { measureImage } from "./image-profile.ts";
 
@@ -48,15 +48,21 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
         state.input.resolvedStylePackId = stylePackId;
         state.input.resolvedCharacterIds = characterIds;
         if (Model3dRecipe.safeParse(state.input.model3dRecipe).success) return;
+        logWorkModelChoices(log, "plan", undefined, input.agentModels);
         const planInput: Model3dPlanInput = {
           prompt: input.prompt,
           ...((style?.name.en ?? characterStyle?.name) ? { styleName: style?.name.en ?? characterStyle?.name } : {}),
           ...((style?.artStyle ?? characterStyle?.artStyle) ? { artStyle: style?.artStyle ?? characterStyle?.artStyle } : {}),
           ...(palette?.length ? { palette } : {}),
         };
-        const raw = await (deps.planModel ?? ((req, opts) => designModel3d(req, agentDeps, {
+        const selectedAgentDeps = input.agentModels ? { ...agentDeps, models: { ...agentDeps?.models, ...input.agentModels } } : agentDeps;
+        const raw = await (deps.planModel ?? ((req, opts) => designModel3d(req, selectedAgentDeps, {
           ...opts,
-          onResult: deps.onAgentResult,
+          onResult: async (result) => {
+            state.input.actualAgentModel = result.model;
+            await new ProjectRepo(deps.store).saveWork(state);
+            await deps.onAgentResult?.(result);
+          },
           onFailure: deps.onAgentFailure,
         })))(planInput, { signal });
         const parsed = Model3dRecipe.safeParse(raw);
@@ -89,6 +95,7 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
           prompt: input.prompt,
           ...(stylePackId ? { stylePack: stylePackId } : {}),
           characterIds,
+          ...(typeof state.input.actualAgentModel === "string" ? { providerId: `claude:${state.input.actualAgentModel}` } : {}),
           tags: ["model3d", `parts:${recipe.data.parts.length}`, ...(input.referenceItemId ? [`palette-reference:${input.referenceItemId}`] : []), ...groups.map((group) => `group:${group}`)],
         });
         state.input.model3dOutput = Model3dBuildOutput.parse({

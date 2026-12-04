@@ -24,6 +24,8 @@ export type AspectRatio = "16:9" | "9:16" | "1:1";
 export interface GenerationRequest {
   capability: Capability;
   quality: Quality;
+  /** Kayıtlı sağlayıcı kimliği; sabitlenince yönlendirici başka sağlayıcıya geçmez. */
+  providerId?: string;
   prompt?: string;
   negativePrompt?: string;
   refs?: RefInput[];
@@ -106,6 +108,8 @@ export interface Quota {
 export interface ProviderAdapter {
   /** "kaynak:model" biçiminde benzersiz kimlik, örn. "fal:kling-v3-pro-i2v". */
   readonly id: string;
+  readonly verified?: boolean;
+  readonly billing?: "free" | "subscription" | "paid";
   readonly local: boolean;
   readonly capabilities: readonly Capability[];
   readonly limits: ProviderLimits;

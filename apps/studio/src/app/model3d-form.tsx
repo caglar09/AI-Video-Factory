@@ -9,25 +9,28 @@ import { useI18n } from "./locale-provider";
 import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
 import { EmptyState, OutputCard, ToolForm } from "../ui/work-shell";
 import { StatusChip } from "../ui/status-chip";
+import { ModelPicker } from "../ui/model-picker";
+import type { AgentRole, ModelChoice } from "@ys/core";
 
 interface StyleCharacter { id: string; name: string; stylePack?: string }
 interface PalettePhoto { id: string; title?: string; stylePack?: string; media: string; mimeType: string }
 
 
 /** Yeni 3D model işi başlatma formu ve seçili projenin son 3D işleri. */
-export function Model3dForm() {
+export function Model3dForm({ initialInput, initialProjectId }: { initialInput?: Record<string, unknown>; initialProjectId?: string }) {
   const { t, locale } = useI18n();
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectOption[]>([]);
-  const [projectId, setProjectId] = useState("");
-  const [defaultStylePackId, setDefaultStylePackId] = useState("");
+  const [projectId, setProjectId] = useState(initialProjectId ?? "");
+  const [defaultStylePackId, setDefaultStylePackId] = useState(typeof initialInput?.stylePackId === "string" ? initialInput.stylePackId : "");
   const [characters, setCharacters] = useState<StyleCharacter[]>([]);
   const [photos, setPhotos] = useState<PalettePhoto[]>([]);
-  const [characterId, setCharacterId] = useState("");
-  const [referenceItemId, setReferenceItemId] = useState("");
+  const [characterId, setCharacterId] = useState(typeof initialInput?.characterId === "string" ? initialInput.characterId : "");
+  const [referenceItemId, setReferenceItemId] = useState(typeof initialInput?.referenceItemId === "string" ? initialInput.referenceItemId : "");
   const [works, setWorks] = useState<WorkState[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [agentModels, setAgentModels] = useState<Partial<Record<AgentRole, ModelChoice>>>({});
 
   useEffect(() => {
     void fetch("/api/projects").then(async (res) => {
@@ -36,7 +39,7 @@ export function Model3dForm() {
       const rows = body.projects ?? [];
       setProjects(rows);
       const preferred = new URLSearchParams(window.location.search).get("project");
-      const selected = rows.find((row) => row.id === preferred) ?? rows[0];
+      const selected = rows.find((row) => row.id === (preferred ?? initialProjectId)) ?? rows[0];
       setProjectId(selected?.id ?? "");
       setDefaultStylePackId(selected?.defaultStylePackId ?? "");
       const params = new URLSearchParams(window.location.search);
@@ -85,6 +88,7 @@ export function Model3dForm() {
             ...(stylePackId ? { stylePackId } : {}),
             ...(characterId ? { characterId } : {}),
             ...(referenceItemId ? { referenceItemId } : {}),
+            ...(Object.keys(agentModels).length ? { agentModels } : {}),
           },
         }),
       });
@@ -105,9 +109,10 @@ export function Model3dForm() {
           <p className="mt-2 text-sm text-muted">{t("model3d.intro")}</p>
         </div>
         <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
+        <ModelPicker roles={["model3d-designer"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => ({ ...current, [role]: model }))} />
         <div>
           <label className="label" htmlFor="prompt">{t("model3d.prompt")}</label>
-          <textarea id="prompt" name="prompt" rows={4} required className="field" placeholder={t("model3d.promptPlaceholder")} />
+          <textarea id="prompt" name="prompt" rows={4} required defaultValue={typeof initialInput?.prompt === "string" ? initialInput.prompt : ""} className="field" placeholder={t("model3d.promptPlaceholder")} />
         </div>
         <div>
           <label className="label" htmlFor="stylePackId">{t("model3d.style")}</label>
@@ -144,7 +149,7 @@ export function Model3dForm() {
               return (
                 <li key={work.id}>
                   <Link href={`/projects/${work.projectId}/works/${work.id}`} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 transition hover:border-accent">
-                    <span className="truncate">{title}</span>
+                    <span className="truncate">{title}{typeof work.input.actualAgentModel === "string" ? ` · ${t("modelPicker.used", { model: work.input.actualAgentModel })}` : ""}</span>
                     <StatusChip status={work.done.review ? "done" : work.waitingFor === "preview" ? "waiting" : "draft"} />
                   </Link>
                 </li>
