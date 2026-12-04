@@ -37,7 +37,7 @@ export function tryAnotherModelHref(
   options: { fromWork?: boolean } = {},
 ): string {
   const params = new URLSearchParams({ project: work.projectId });
-  if ((options.fromWork ?? SUPPORTS_FROM_WORK) && ["photo", "game-asset", "model3d"].includes(work.kind)) params.set("fromWork", work.id);
+  if (options.fromWork ?? SUPPORTS_FROM_WORK) params.set("fromWork", work.id);
   return `/create/${work.kind}?${params.toString()}`;
 }
 

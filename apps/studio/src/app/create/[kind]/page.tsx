@@ -40,6 +40,7 @@ export default async function CreateKindPage({
   const fromWork = query.fromWork?.trim() || undefined;
   const sourceWork = project && fromWork ? await new ProjectRepo(store()).getWork(project, fromWork).catch(() => null) : null;
   const sourceInput = sourceWork?.kind === kind ? sourceWork.input : undefined;
+  const sourceEpisode = kind === "video" && typeof sourceInput?.episodeId === "string" ? await repo().load(sourceInput.episodeId).catch(() => null) : null;
   const backHref = project ? `/projects/${encodeURIComponent(project)}` : "/create";
   const backLabel = project ? t("projects.open") : t("create.back");
 
@@ -120,8 +121,9 @@ export default async function CreateKindPage({
             video={video}
             projectId={project}
             series={series}
-            initialSeries={query.series || undefined}
+            initialSeries={query.series || sourceEpisode?.input.series || undefined}
             initialPresenter={query.characterId}
+            initialTopic={sourceEpisode?.input.topic}
             bank={bank}
             drawingNeeded={drawingNeeded}
             samples={samples}
@@ -152,6 +154,8 @@ export default async function CreateKindPage({
           initial={library}
           series={summarizeSeries(list.episodes).map((s) => s.name)}
           initialJob={getJob(CHARACTER_BANK_ID) ?? null}
+          initialInput={sourceInput}
+          initialProjectId={sourceWork?.projectId ?? project}
         />
       </div>
     );

@@ -169,7 +169,8 @@ describe("work failure explanation and summary", () => {
       if (c.agentLink) expect(exp.agentSettingsHref).toBe("/settings/agents");
     }
     expect(tryAnotherModelHref(baseWork(), { fromWork: true })).toBe("/create/photo?project=p1&fromWork=w1");
-    expect(tryAnotherModelHref(baseWork({ kind: "video" }), { fromWork: true })).toBe("/create/video?project=p1");
+    expect(tryAnotherModelHref(baseWork(), { fromWork: false })).toBe("/create/photo?project=p1");
+    expect(tryAnotherModelHref(baseWork({ kind: "video" }), { fromWork: true })).toBe("/create/video?project=p1&fromWork=w1");
 
     const leakedBody = JSON.stringify({
       error: { message: "Provider rate limit Bearer tok_leak" },

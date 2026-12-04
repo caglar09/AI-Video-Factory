@@ -58,6 +58,7 @@ export function NewEpisodeForm({
   series = [],
   initialSeries,
   initialPresenter,
+  initialTopic,
   bank = [],
   drawingNeeded = [],
   samples = {},
@@ -67,6 +68,7 @@ export function NewEpisodeForm({
   series?: SeriesSummary[];
   initialSeries?: string;
   initialPresenter?: string;
+  initialTopic?: string;
   /** Stil örnekleri (paket → karakter/mekân anahtarı): galeride önizleme. */
   samples?: SampleKeys;
   /** Karakter bankası: yalnız bugünkü bir stil paketiyle çizilmiş (stili kurulabilen, seçilebilir) karakterler. */
@@ -245,7 +247,7 @@ export function NewEpisodeForm({
             </div>
             <div>
               <label className="label" htmlFor="topic">{t("form.topic")}</label>
-              <textarea id="topic" name="topic" required rows={4} className="field" placeholder={t("form.topic.placeholder")} />
+              <textarea id="topic" name="topic" required rows={4} className="field" defaultValue={initialTopic} placeholder={t("form.topic.placeholder")} />
             </div>
           </div>
           {series.length > 0 && <div className="grid gap-2"><h3 className="text-xs text-muted">{t("form.presets")}</h3><div className="flex flex-wrap gap-2">{series.slice(0, 6).map(s => <button key={s.name} type="button" className="chip max-w-full break-words text-left" onClick={() => applySeries(s.name)} title={t("form.presetHint", { lang: s.defaults.lang.toUpperCase(), minutes: s.defaults.minutes, mode: t(`motion.${s.defaults.motionMode ?? "animated"}`), usd: fmt.usd(s.defaults.budgetUsd) })}>{t("form.preset", { name: s.name })}</button>)}</div></div>}

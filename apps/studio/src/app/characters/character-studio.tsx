@@ -14,12 +14,12 @@ interface ActiveWork { projectId: string; workId: string }
 
 const labels = ["front", "side", "back"] as const;
 
-export function CharacterStudio({ hideList = false }: { hideList?: boolean }) {
+export function CharacterStudio({ hideList = false, initialInput, initialProjectId }: { hideList?: boolean; initialInput?: Record<string, unknown>; initialProjectId?: string }) {
   const { t } = useI18n();
   const [characters, setCharacters] = useState<Character[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
-  const [projectId, setProjectId] = useState("");
-  const [budget, setBudget] = useState("");
+  const [projectId, setProjectId] = useState(initialProjectId ?? "");
+  const [budget, setBudget] = useState(typeof initialInput?.budgetUsd === "number" ? String(initialInput.budgetUsd) : "");
   const [active, setActive] = useState<ActiveWork>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -34,7 +34,7 @@ export function CharacterStudio({ hideList = false }: { hideList?: boolean }) {
     setCharacters(characterBody.characters);
     setProjects(projectBody.projects);
     const preferred = new URLSearchParams(window.location.search).get("project");
-    setProjectId((current) => current || projectBody.projects.find((project) => project.id === preferred)?.id || projectBody.projects[0]?.id || "");
+    setProjectId((current) => current || projectBody.projects.find((project) => project.id === (preferred ?? initialProjectId))?.id || projectBody.projects[0]?.id || "");
   }
 
   useEffect(() => { void reload().catch(() => setError(t("character.loadFailed"))); }, [t]);
