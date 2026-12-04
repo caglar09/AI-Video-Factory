@@ -1,10 +1,4 @@
-function redactError(error: string): string {
-  return error
-    .replace(/\bBearer\s+\S+/gi, "Bearer [gizli]")
-    .replace(/\bsk[-_][A-Za-z0-9._-]+/g, "[gizli]")
-    .replace(/("(?:[^"]*(?:token|key|secret|password)[^"]*)"\s*:\s*)"[^"]*(?:"|$)/gi, '$1"[gizli]"')
-    .replace(/\b([A-Za-z0-9_.-]*(?:token|key|secret|password))\s*=\s*([^\s,;]+)/gi, "$1=[gizli]");
-}
+import { redactSecrets } from "@ys/core";
 
 function jsonErrorMessage(error: string): string | undefined {
   const body = error.slice(error.indexOf("{"));
@@ -22,11 +16,11 @@ function jsonErrorMessage(error: string): string | undefined {
 }
 
 export function dashboardErrorDetails(error: string): string {
-  return redactError(error);
+  return redactSecrets(error);
 }
 
 export function dashboardErrorSummary(error: string): string {
-  return redactError(jsonErrorMessage(error) ?? error)
+  return redactSecrets(jsonErrorMessage(error) ?? error)
     .replace(/\bhttps?:\/\/[^\s]+/gi, "")
     .replace(/\s+\{[\s\S]*$/, "")
     .replace(/\s+/g, " ")
