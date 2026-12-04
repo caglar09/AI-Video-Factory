@@ -158,13 +158,13 @@ describe("Projects API and detail loader", () => {
     expect(byWork.get(photoErr.id)?.href).toBeUndefined();
     expect(byWork.get(photoEmpty.id)).toMatchObject({ title: photoEmpty.id, href: `/gallery?projectId=${auto.id}` });
     expect(byWork.get(photoEmpty.id)?.outputs).toHaveLength(2);
-    expect(byWork.get(model.id)).toMatchObject({ title: "Masa", href: `/tools/model3d/${auto.id}/${model.id}`, costMicros: 10_000 });
+    expect(byWork.get(model.id)).toMatchObject({ title: "Masa", href: `/projects/${auto.id}/works/${model.id}`, costMicros: 10_000 });
     expect(byWork.get(modelNoRecipe.id)?.title).toBe("Sandalye");
     expect(byWork.get(modelEmpty.id)?.title).toBe(modelEmpty.id);
     expect(byWork.get(game.id)).toMatchObject({ title: "İksir, Kalkan", href: `/projects/${auto.id}/works/${game.id}` });
     expect(byWork.get(gameDesc.id)?.title).toBe("Piksel set");
     expect(byWork.get(gameEmpty.id)?.title).toBe(gameEmpty.id);
-    expect(byWork.get(charWork.id)).toMatchObject({ title: "Mira", href: "/characters" });
+    expect(byWork.get(charWork.id)).toMatchObject({ title: "Mira", href: `/characters/${character.id}` });
     expect(byWork.get(charMissing.id)?.title).toBe(charMissing.id);
     expect(detailBody.works.some((w) => w.episodeDeleted)).toBe(true);
 

@@ -1,5 +1,5 @@
 import { stylePackOf } from "@ys/core/styles";
-import { listLibraryCharacters, loadStyleSamples, summarizeSeries } from "@ys/pipeline/light";
+import { CharacterRepository, listLibraryCharacters, loadStyleSamples, summarizeSeries } from "@ys/pipeline/light";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { getI18n } from "../../../lib/locale";
@@ -15,11 +15,22 @@ export const dynamic = "force-dynamic";
  * Yeni bölüm sayfası: form tam genişlikte. "?series=Ad" ile açılırsa ayarlar o serinin son bölümünden dolar;
  * "?kind=footage" kendi görüntünden Short formunu, "?kind=youtube" YouTube videosundan Short analizini açar.
  */
-export default async function NewEpisodePage({ searchParams }: { searchParams: Promise<{ series?: string; kind?: string }> }) {
-  const [list, { t }, params, library, samples] = await Promise.all([repo().summaries(), getI18n(), searchParams, listLibraryCharacters(store()), loadStyleSamples(store())]);
+export default async function NewEpisodePage({ searchParams }: { searchParams: Promise<{ series?: string; kind?: string; characterId?: string }> }) {
+  const characters = new CharacterRepository(store());
+  const [list, { t }, params, library, samples, shared] = await Promise.all([repo().summaries(), getI18n(), searchParams, listLibraryCharacters(store()), loadStyleSamples(store()), characters.list()]);
   const series = summarizeSeries(list.episodes.filter((e) => e.input.topic !== "render demo"));
   // Karakter bankasından seçilebilenler: stili bir paketle yeniden kurulabilenler.
-  const bank = library.filter((c) => c.pack && stylePackOf(c.pack));
+  const bank = await Promise.all(library.filter((c) => c.pack && stylePackOf(c.pack)).map(async (character) => {
+    const record = shared.find((item) => item.vector?.bankKey === character.key || item.source.type === "bank" && item.source.key === character.key);
+    const card = record ? await characters.getIdentityCard(record.id) : null;
+    return { ...character, identityCardStatus: card?.status };
+  }));
+  const drawingNeeded = await Promise.all(shared.filter((character) => character.source.type === "studio" && !character.vector).map(async (character) => ({
+    id: character.id,
+    name: character.name,
+    description: character.description,
+    identityCardStatus: (await characters.getIdentityCard(character.id))?.status,
+  })));
   const footage = params.kind === "footage";
   const youtube = params.kind === "youtube";
   const motion = params.kind === "motion";
@@ -42,7 +53,7 @@ export default async function NewEpisodePage({ searchParams }: { searchParams: P
           <Link href="/episodes/new?kind=video" className={tab(video)} aria-current={video ? "page" : undefined}>{t("work.kind.video.title")}</Link>
         </nav>
       </div>
-      {footage ? <FootageForm /> : youtube ? <YoutubeForm /> : motion ? <MotionForm /> : <NewEpisodeForm video={video} series={series} initialSeries={params.series || undefined} bank={bank} samples={samples} />}
+      {footage ? <FootageForm /> : youtube ? <YoutubeForm /> : motion ? <MotionForm /> : <NewEpisodeForm video={video} series={series} initialSeries={params.series || undefined} initialPresenter={params.characterId} bank={bank} drawingNeeded={drawingNeeded} samples={samples} />}
     </div>
   );
 }

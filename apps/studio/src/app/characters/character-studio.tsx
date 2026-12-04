@@ -12,7 +12,7 @@ interface ActiveWork { projectId: string; workId: string }
 
 const labels = ["front", "side", "back"] as const;
 
-export function CharacterStudio() {
+export function CharacterStudio({ hideList = false }: { hideList?: boolean }) {
   const { t } = useI18n();
   const [characters, setCharacters] = useState<Character[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
@@ -109,7 +109,7 @@ export function CharacterStudio() {
       <p className="self-end text-xs text-muted">{t("character.budgetHint")}</p>
     </div>
     {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
-    {characters.length ? <div className="grid gap-4 md:grid-cols-2">{characters.map((character) => {
+    {!hideList && (characters.length ? <div className="grid gap-4 md:grid-cols-2">{characters.map((character) => {
       const items = new Map(character.identityItems.map((item) => [item.id, item]));
       const card = character.identityCard;
       const ids = card ? [...labels.map((key) => card.views[key]), ...card.expressions.map((x) => x.itemId), ...card.poses.map((x) => x.itemId)].filter((id): id is string => !!id) : [];
@@ -119,6 +119,6 @@ export function CharacterStudio() {
         <div className="flex flex-wrap gap-2"><button type="button" className="btn-primary px-3 py-2" disabled={busy || !projectId || !budget || Boolean(active)} onClick={() => void generate(character.id)}>{active ? t("character.working") : t("character.generate")}</button>
           {card?.status === "draft" && ids.length === 11 && <button type="button" className="btn px-3 py-2" disabled={busy} onClick={() => void approve(character.id)}>{t("character.approve")}</button>}</div>
       </OutputCard>;
-    })}</div> : <EmptyState>{t("character.empty")}</EmptyState>}
+    })}</div> : <EmptyState>{t("character.empty")}</EmptyState>)}
   </section>;
 }

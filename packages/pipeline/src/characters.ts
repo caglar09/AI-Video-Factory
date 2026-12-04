@@ -70,6 +70,11 @@ export class CharacterRepository {
     return card;
   }
 
+  async linkVector(id: string, bankKey: string): Promise<SharedCharacterRecord> {
+    if (!/^library\/vector\/character\/[0-9a-f]{32}\.svg$/.test(bankKey)) throw new LocalizedError(msg("err.character.invalidVector"));
+    return this.update(id, { vector: { bankKey } });
+  }
+
   async list(): Promise<SharedCharacterRecord[]> {
     const records = new Map<string, SharedCharacterRecord>();
     const keys = (await this.store.list(CHARACTER_PREFIX)).filter((key) => /^library\/characters\/[a-z0-9][a-z0-9-]*\/character\.json$/.test(key));
@@ -79,7 +84,9 @@ export class CharacterRepository {
       const keyId = key.slice(CHARACTER_PREFIX.length, -"/character.json".length);
       if (parsed.success && parsed.data.id === keyId) records.set(parsed.data.id, parsed.data);
     }
+    const linkedVectors = new Set([...records.values()].map((character) => character.vector?.bankKey).filter((key): key is string => Boolean(key)));
     for (const legacy of await listLibraryCharacters(this.store)) {
+      if (linkedVectors.has(legacy.key)) continue;
       const adapted = libraryCharacterOf(legacy);
       if (!records.has(adapted.id)) records.set(adapted.id, adapted);
     }

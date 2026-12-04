@@ -27,6 +27,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
     : work.kind === "character" ? String(work.input.characterId ?? work.id)
       : work.kind === "model3d" ? String((work.input.model3dRecipe as { title?: string } | undefined)?.title ?? work.input.prompt ?? work.id)
         : work.kind === "game-asset" ? (Array.isArray(work.input.names) ? work.input.names.join(", ") : String(work.input.description ?? work.id)) : work.id;
+  const characterHref = typeof work.input.characterId === "string" ? `/characters/${encodeURIComponent(work.input.characterId)}` : "/characters";
   const breadcrumb = <nav aria-label={t("projects.breadcrumb")} className="text-sm text-muted"><Link className="text-accent" href="/projects">{t("projects.title")}</Link> › <Link className="text-accent" href={`/projects/${id}`}>{project?.name ?? id}</Link> › <span aria-current="page">{title}</span></nav>;
 
   if (work.kind === "video") {
@@ -50,7 +51,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
     {work.waitingFor && <p className="card border-accent/40 text-sm text-accent">{t("projects.work.waiting", { gate: work.waitingFor })}</p>}
     {work.lastError && <p role="alert" className="card border-bad/40 text-sm text-bad">{work.lastError.message}</p>}
     {work.kind === "photo" && status.status === "error" && <PhotoRetryButton projectId={id} workId={work.id} initialBudgetUsd={typeof work.input.budgetUsd === "number" ? work.input.budgetUsd : undefined} />}
-    {work.kind === "character" && <Link className="text-sm text-accent underline" href="/characters">{t("projects.tabs.characters")}</Link>}
+    {work.kind === "character" && <Link className="text-sm text-accent underline" href={characterHref}>{t("projects.tabs.characters")}</Link>}
     <section className="space-y-3"><h2 className="text-lg font-semibold">{t("projects.detail.outputsSection")}</h2>{outputs.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{outputs.map((item) => <OutputCard key={item.id} className="overflow-hidden p-0"><img className="aspect-square w-full object-cover" src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} /><p className="px-3 py-2 text-xs text-muted">{item.title ?? t("gallery.untitled")}</p></OutputCard>)}</div> : <EmptyState>{t("projects.detail.outputsEmpty")}</EmptyState>}</section>
   </WorkShell>;
 }

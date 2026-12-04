@@ -132,4 +132,17 @@ describe("ortak karakter kaydı", () => {
     vi.spyOn(s, "get").mockRejectedValueOnce(new Error("unreadable card"));
     expect(await repo.getIdentityCard(character.id)).toBeNull();
   });
+
+  it("links the video drawing to its Studio record and hides the duplicate bank row", async () => {
+    const s = store();
+    const repo = new CharacterRepository(s);
+    const character = await repo.create({ name: "Mina", description: "Mavi ceket" });
+    await repo.linkVector(character.id, legacyKey);
+    await s.put(legacyKey, new TextEncoder().encode("<svg/>"));
+    await putJson(s, `${legacyKey}.json`, legacyMeta);
+    expect(await repo.get(character.id)).toMatchObject({ vector: { bankKey: legacyKey } });
+    expect((await repo.list()).map((item) => item.id)).toEqual([character.id]);
+    await expect(repo.linkVector(character.id, "../../bad.svg")).rejects.toThrow("Karakter çizimi bağlantısı geçersiz");
+    await expect(repo.linkVector("missing", legacyKey)).rejects.toThrow("Karakter bulunamadı");
+  });
 });

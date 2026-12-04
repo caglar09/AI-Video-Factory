@@ -15,7 +15,7 @@ import { providerText } from "../lib/text";
 import { useI18n } from "./locale-provider";
 import { CustomStyleEditor } from "./custom-style-editor";
 import { StyleGallery, type SampleKeys } from "./style-gallery";
-import { CharacterBankPicker } from "./character-bank-picker";
+import { CharacterBankPicker, type DrawingNeededCharacter, type VideoCharacter } from "./character-bank-picker";
 
 const LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"];
 
@@ -51,16 +51,20 @@ export function NewEpisodeForm({
   video = false,
   series = [],
   initialSeries,
+  initialPresenter,
   bank = [],
+  drawingNeeded = [],
   samples = {},
 }: {
   video?: boolean;
   series?: SeriesSummary[];
   initialSeries?: string;
+  initialPresenter?: string;
   /** Stil örnekleri (paket → karakter/mekân anahtarı): galeride önizleme. */
   samples?: SampleKeys;
   /** Karakter bankası: yalnız bugünkü bir stil paketiyle çizilmiş (stili kurulabilen, seçilebilir) karakterler. */
-  bank?: LibraryCharacter[];
+  bank?: VideoCharacter[];
+  drawingNeeded?: DrawingNeededCharacter[];
 }) {
   const router = useRouter();
   const { t, fmt, locale } = useI18n();
@@ -74,7 +78,7 @@ export function NewEpisodeForm({
   const [estimates, setEstimates] = useState<Estimates>();
   const [mode, setMode] = useState<MotionMode>(video ? "vector" : "animated");
   const [videoPreset, setVideoPreset] = useState<VideoPresetId>("youtube");
-  const [presenter, setPresenter] = useState("");
+  const [presenter, setPresenter] = useState(initialPresenter ?? "");
   const [bankCast, setBankCast] = useState<string[]>([]);
   const [budget, setBudget] = useState(20);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -289,7 +293,7 @@ export function NewEpisodeForm({
           </div>
           <CustomStyleEditor active={pack === STYLE_CUSTOM} selected={customStyleId} onSelect={(id) => { setCustomStyleId(id); if (id) { setPresenter(""); setBankCast([]); } }} onDirty={setCustomStyleDirty} />
           {mode === "vector" && (
-            <CharacterBankPicker bank={bank} presenter={presenter} setPresenter={setPresenter} cast={bankCast} setCast={setBankCast} disabled={busy} />
+            <CharacterBankPicker bank={bank} drawingNeeded={drawingNeeded} presenter={presenter} setPresenter={setPresenter} cast={bankCast} setCast={setBankCast} disabled={busy} />
           )}
           <StyleGallery samples={samples} pack={pack} onPick={setPack} />
         </Section>

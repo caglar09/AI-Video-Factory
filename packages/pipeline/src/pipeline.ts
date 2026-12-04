@@ -182,7 +182,7 @@ export const levelOf = (message: string): ActivityEntry["level"] =>
  * mobilyasız oda kabuğu + zemin çizgisi (shell2: orta bant boş, raf kalabalığı yok); nesneler gerçek boy ve yüzey bilgisiyle.
  */
 /** Tasarım isteği: gerçek bir özneyse internetten referans görsel aranacak sorgu. */
-type AssetBrief = VectorAssetBrief & { reference?: string; /** Kadro ya da nesne kimliği. */ id?: string };
+type AssetBrief = VectorAssetBrief & { reference?: string; referenceIdentity?: string; referenceImages?: AgentImage[]; /** Kadro ya da nesne kimliği. */ id?: string };
 
 /** Harita/bayrak üreticisinin sürümü (kütüphane anahtarının parçası). */
 /** Manim tahtası betiği değişince eski klipler yeniden üretilsin. */
@@ -496,9 +496,11 @@ export class EpisodePipeline {
     pack: string;
     lineStyle?: LineStyle;
     reference?: string;
+    referenceIdentity?: string;
+    referenceImages?: AgentImage[];
   }): Promise<LibraryCharacter> {
     const state = virtualState(CHARACTER_BANK_ID, o.pack, o.name, o.lineStyle);
-    const ref = await this.designAsset(state, "concept", { kind: "character", name: o.name, description: o.description, reference: o.reference });
+    const ref = await this.designAsset(state, "concept", { kind: "character", name: o.name, description: o.description, reference: o.reference, referenceIdentity: o.referenceIdentity, referenceImages: o.referenceImages });
     const meta = VectorAssetMeta.parse(await getJson(this.deps.store, `${ref.key}.json`));
     await putJson(this.deps.store, `${ref.key}.json`, { ...meta, identity: { ...meta.identity!, role: o.role?.trim() || undefined, bank: true } });
     return (await listLibraryCharacters(this.deps.store)).find((c) => c.key === ref.key)!;
@@ -868,6 +870,8 @@ export class EpisodePipeline {
           brief.lineStyle,
           // Referanstan çizilenler ayrı anahtar alır; referanssız eski varlıkların anahtarı değişmez.
           ...(brief.reference ? [`ref:${brief.reference.trim().toLowerCase()}`] : []),
+          // Kart görselleri, arama sorgusu olmadan da çizim önbelleğini ayırır.
+          ...(brief.referenceIdentity ? [`ref-id:${brief.referenceIdentity}`] : []),
         ]),
       )
       .digest("hex")
@@ -959,6 +963,7 @@ export class EpisodePipeline {
     let query = brief.reference ?? (brief.kind === "prop" ? searchQuery(brief.description) : undefined);
     let refs: References | undefined;
     const loadRefs = async () => {
+      if (brief.referenceImages?.length) return brief.referenceImages;
       if (!refs && query) {
         refs = await findReferences(query, { store: this.deps.store, log: this.log });
         this.log(

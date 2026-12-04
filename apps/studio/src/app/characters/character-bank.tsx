@@ -13,7 +13,7 @@ export interface BankJob {
 
 const LINES = ["outline", "flat", "sketch", "ink"] as const;
 
-export function CharacterBank({ initial, series, initialJob }: { initial: LibraryCharacter[]; series: string[]; initialJob: BankJob | null }) {
+export function CharacterBank({ initial, series, initialJob, hideList = false }: { initial: LibraryCharacter[]; series: string[]; initialJob: BankJob | null; hideList?: boolean }) {
   const { t, locale } = useI18n();
   const [characters, setCharacters] = useState(initial);
   const [job, setJob] = useState<BankJob | null>(initialJob);
@@ -127,7 +127,7 @@ export function CharacterBank({ initial, series, initialJob }: { initial: Librar
         {error && <p className="text-sm text-bad" role="alert">{error}</p>}
       </form>
 
-      <div className="flex items-center gap-3">
+      {!hideList && <div className="flex items-center gap-3">
         <select aria-label={t("bank.add.pack")} className="field max-w-xs" value={filter} onChange={(e) => setFilter(e.target.value)}>
           <option value="">{t("bank.filter.all")}</option>
           {[...new Set(characters.map((c) => c.pack).filter((p): p is string => Boolean(p)))].map((p) => (
@@ -136,9 +136,9 @@ export function CharacterBank({ initial, series, initialJob }: { initial: Librar
             </option>
           ))}
         </select>
-      </div>
+      </div>}
 
-      {shown.length === 0 ? (
+      {!hideList && (shown.length === 0 ? (
         <p className="text-sm text-muted">{t("bank.empty")}</p>
       ) : (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
@@ -146,7 +146,7 @@ export function CharacterBank({ initial, series, initialJob }: { initial: Librar
             <CharacterCard key={c.id} c={c} series={series} packName={packName(c.pack)} onMascot={mascot} />
           ))}
         </div>
-      )}
+      ))}
     </div>
   );
 }
