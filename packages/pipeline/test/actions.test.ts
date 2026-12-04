@@ -237,6 +237,60 @@ describe("setWorld", () => {
     expect(flat.input.world).toBeUndefined();
     expect(flat.done.render).toBe("t");
   });
+
+  it("3D anahtarı yeniden render edilmeden geri alınırsa mevcut 2D tamamlanma işaretleri ve önizleme onayı geri gelir", () => {
+    const s: EpisodeState = {
+      ...rendered(),
+      timeline: { episodeId: "ep", lang: "tr", fps: 30, width: 1080, height: 1920, durationInFrames: 90, visuals: [], audio: [], captions: [], speech: [], vectorAssets: {}, palette: [], lineStyle: "outline", texture: "none" },
+      review: { at: "2026-12-04T07:44:50.000Z", shots: {}, lessons: [] },
+      stats: {
+        timeline: { startedAt: "2026-12-04T07:40:00.000Z", endedAt: "2026-12-04T07:40:02.000Z", durationMs: 2000 },
+        render: { startedAt: "2026-12-04T07:41:00.000Z", endedAt: "2026-12-04T07:44:00.000Z", durationMs: 180000 },
+        short: { startedAt: "2026-12-04T07:44:10.000Z", endedAt: "2026-12-04T07:44:11.000Z", durationMs: 1000 },
+        review: { startedAt: "2026-12-04T07:44:12.000Z", endedAt: "2026-12-04T07:44:50.000Z", durationMs: 38000 },
+      },
+    };
+    setWorld(s, true);
+    expect(s.done.timeline ?? s.done.render ?? s.done.short ?? s.done.review).toBeUndefined();
+    expect(s.approvals?.preview).toBeUndefined();
+    setWorld(s, false);
+    expect(s.done.timeline).toBe("2026-12-04T07:40:02.000Z");
+    expect(s.done.render).toBe("2026-12-04T07:44:00.000Z");
+    expect(s.done.short).toBe("2026-12-04T07:44:11.000Z");
+    expect(s.done.review).toBe("2026-12-04T07:44:50.000Z");
+    expect(s.approvals?.preview).toBeDefined();
+    // Gerçek 3D timeline üretildiyse kapatmak yine yeniden render ister.
+    s.timeline!.world = true;
+    setWorld(s, true);
+    s.done.timeline = "2026-12-04T07:50:00.000Z";
+    setWorld(s, false);
+    expect(s.done.timeline).toBeUndefined();
+    // Yalnız timeline varken (render/short/review yoksa) yalnızca timeline geri yüklenir.
+    const onlyTimeline: EpisodeState = {
+      ...rendered(),
+      render: undefined,
+      timeline: { episodeId: "ep", lang: "tr", fps: 30, width: 1080, height: 1920, durationInFrames: 90, visuals: [], audio: [], captions: [], speech: [], vectorAssets: {}, palette: [], lineStyle: "outline", texture: "none" },
+      stats: { timeline: { startedAt: "2026-12-04T07:40:00.000Z", endedAt: "2026-12-04T07:40:02.000Z", durationMs: 2000 } },
+    };
+    setWorld(onlyTimeline, true);
+    setWorld(onlyTimeline, false);
+    expect(onlyTimeline.done.timeline).toBe("2026-12-04T07:40:02.000Z");
+    expect(onlyTimeline.done.render).toBeUndefined();
+    // Render var ama short ve review yoksa yalnız timeline ve render geri yüklenir.
+    const noShortNoReview: EpisodeState = {
+      ...rendered(),
+      timeline: onlyTimeline.timeline,
+      stats: {
+        timeline: { startedAt: "2026-12-04T07:40:00.000Z", endedAt: "2026-12-04T07:40:02.000Z", durationMs: 2000 },
+        render: { startedAt: "2026-12-04T07:41:00.000Z", endedAt: "2026-12-04T07:44:00.000Z", durationMs: 180000 },
+      },
+    };
+    setWorld(noShortNoReview, true);
+    setWorld(noShortNoReview, false);
+    expect(noShortNoReview.done.render).toBe("2026-12-04T07:44:00.000Z");
+    expect(noShortNoReview.done.short).toBeUndefined();
+    expect(noShortNoReview.done.review).toBeUndefined();
+  });
 });
 
 describe("replanShots", () => {
