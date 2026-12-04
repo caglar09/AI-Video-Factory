@@ -6,7 +6,47 @@ import { formatText, isLocalizedError, WORK_KINDS_BY_ID } from "@ys/core";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 import { GATES, STAGES, type EpisodeState } from "../src/state.ts";
 import { summarizeEpisode } from "../src/summaries.ts";
-import { addGalleryItem, deleteGalleryItem, deleteProject, isAutoVideoProject, listGallery, projectDeleteImpact, ProjectRepo, projectPrefixes, projectSummaries, queryGallery, runWork, updateGalleryItem, workStatus, type WorkState } from "../src/works.ts";
+import { addGalleryItem, deleteGalleryItem, deleteProject, getOrCreateGeneralProject, isAutoVideoProject, listGallery, migrateEpisodes, projectDeleteImpact, ProjectRepo, projectPrefixes, projectSummaries, queryGallery, runWork, updateGalleryItem, workStatus, type WorkState } from "../src/works.ts";
+
+class FakeStore {
+  files = new Map<string, Uint8Array>();
+  async put(key: string, bytes: Uint8Array): Promise<string> { this.files.set(key, bytes.slice()); return key; }
+  async get(key: string): Promise<Uint8Array | null> { return this.files.get(key)?.slice() ?? null; }
+  async list(prefix: string): Promise<string[]> { return [...this.files.keys()].filter((key) => key.startsWith(prefix)); }
+  async delete(key: string): Promise<void> { this.files.delete(key); }
+  async compareAndSwap(key: string, expected: Uint8Array | null, bytes: Uint8Array): Promise<boolean> {
+    const current = this.files.get(key) ?? null;
+    if (current?.toString() !== expected?.toString()) return false;
+    this.files.set(key, bytes.slice());
+    return true;
+  }
+}
+
+function pausedMigrationStore() {
+  let onManifest!: () => void;
+  let onSecondLockRead!: () => void;
+  let openGate!: () => void;
+  const manifest = new Promise<void>((resolve) => { onManifest = resolve; });
+  const secondLockRead = new Promise<void>((resolve) => { onSecondLockRead = resolve; });
+  const gate = new Promise<void>((resolve) => { openGate = resolve; });
+  class PausedStore extends FakeStore {
+    lockReads = 0;
+    paused = false;
+    override async get(key: string): Promise<Uint8Array | null> {
+      if (key === "projects/.migrations/phase7.lock" && ++this.lockReads === 2) onSecondLockRead();
+      return super.get(key);
+    }
+    override async put(key: string, bytes: Uint8Array): Promise<string> {
+      if (key === "projects/.migrations/phase7.json" && !this.paused) {
+        this.paused = true;
+        onManifest();
+        await gate;
+      }
+      return super.put(key, bytes);
+    }
+  }
+  return { store: new PausedStore(), manifest, secondLockRead, resume: openGate };
+}
 
 const store = () => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-works-")));
 class GalleryTrackingStore extends FsAssetStore {
@@ -98,6 +138,214 @@ describe("ProjectRepo", () => {
     await repo.deleteWork(project.id, tempWork.id);
     expect(await repo.getWork(project.id, tempWork.id)).toBeNull();
     expect(await repo.delete(project.id)).toBe(1);
+  });
+});
+
+describe("migrateEpisodes", () => {
+  it("serializes concurrent apply calls so only one work is written", async () => {
+    const { store: s, manifest, secondLockRead, resume } = pausedMigrationStore();
+    await putJson(s, "episodes/2026-parallel/state.json", { id: "2026-parallel", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    const first = migrateEpisodes(s);
+    await manifest;
+    const second = migrateEpisodes(s).then((value) => ({ value }), (error: unknown) => ({ error }));
+    await secondLockRead;
+    const contention = await second;
+    expect("error" in contention && isLocalizedError(contention.error) && contention.error.text.key).toBe("err.lock.busy");
+    resume();
+    await first;
+    const general = (await new ProjectRepo(s).list())[0]!;
+    expect(await new ProjectRepo(s).listWorks(general.id)).toHaveLength(1);
+  });
+
+  it("blocks a rollback that races with apply, then allows the rollback to remove its work", async () => {
+    const { store: s, manifest, secondLockRead, resume } = pausedMigrationStore();
+    await putJson(s, "episodes/2026-parallel-rollback/state.json", { id: "2026-parallel-rollback", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    const first = migrateEpisodes(s);
+    await manifest;
+    const competingRollback = migrateEpisodes(s, { rollback: true }).then((value) => ({ value }), (error: unknown) => ({ error }));
+    await secondLockRead;
+    const contention = await competingRollback;
+    expect("error" in contention && isLocalizedError(contention.error) && contention.error.text.key).toBe("err.lock.busy");
+    resume();
+    await first;
+    expect(await migrateEpisodes(s, { rollback: true })).toMatchObject({ removedWorks: 1 });
+    expect(await new ProjectRepo(s).list()).toEqual([]);
+  });
+
+  it("returns the same General project for concurrent video creation", async () => {
+    const s = new FakeStore();
+    const projects = await Promise.allSettled([getOrCreateGeneralProject(s), getOrCreateGeneralProject(s)]);
+    expect(projects.some((project) => project.status === "fulfilled")).toBe(true);
+    expect(await new ProjectRepo(s).list()).toHaveLength(1);
+  });
+
+  it("keeps a recorded migration-created General ID during later apply", async () => {
+    const s = new FakeStore();
+    const repo = new ProjectRepo(s);
+    const general = await repo.create("Genel");
+    await putJson(s, "projects/.migrations/phase7.json", {
+      addedWorks: [], markedProjects: [], createdDefaultIntent: true, createdDefaultProjectId: general.id,
+    });
+    expect(await migrateEpisodes(s)).toMatchObject({ createdDefault: false, linkedEpisodes: 0 });
+    expect(await repo.get(general.id)).toEqual(general);
+  });
+
+  it("skips invalid episode locks and reports the affected episode", async () => {
+    const s = new FakeStore();
+    const general = await new ProjectRepo(s).create("Genel");
+    await putJson(s, "episodes/2026-invalid-lock/state.json", { id: "2026-invalid-lock", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    await s.put("episodes/2026-invalid-lock/run.lock.json", new TextEncoder().encode("{"));
+    expect(await migrateEpisodes(s)).toMatchObject({ linkedEpisodes: 0, skippedEpisodes: 1, skippedEpisodeIds: ["2026-invalid-lock"] });
+    expect(await new ProjectRepo(s).listWorks(general.id)).toEqual([]);
+  });
+
+  it("propagates lock-store failures that are not malformed lock records", async () => {
+    class ReadFailStore extends FakeStore {
+      override async get(key: string): Promise<Uint8Array | null> {
+        if (key === "episodes/2026-lock-read-failure/run.lock.json") throw new Error("lock read failed");
+        return super.get(key);
+      }
+    }
+    const s = new ReadFailStore();
+    await putJson(s, "episodes/2026-lock-read-failure/state.json", { id: "2026-lock-read-failure", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    await expect(migrateEpisodes(s, { dryRun: true })).rejects.toThrow("lock read failed");
+  });
+
+  it("undoes an empty General project left after creation but before its manifest ID is written", async () => {
+    class CrashWindowStore extends FakeStore {
+      manifestWrites = 0;
+      projectWritten = false;
+      override async put(key: string, bytes: Uint8Array): Promise<string> {
+        if (key.startsWith("projects/") && key.endsWith("/project.json") && JSON.parse(new TextDecoder().decode(bytes)).name === "Genel") this.projectWritten = true;
+        if (key === "projects/.migrations/phase7.json" && ++this.manifestWrites === 2 && this.projectWritten) throw new Error("simulated crash window");
+        return super.put(key, bytes);
+      }
+      override async delete(key: string): Promise<void> {
+        return super.delete(key);
+      }
+    }
+    const s = new CrashWindowStore();
+    await putJson(s, "episodes/2026-crash/state.json", { id: "2026-crash", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    await expect(migrateEpisodes(s)).rejects.toThrow("simulated crash window");
+    expect((await new ProjectRepo(s).list()).map((project) => project.name)).toContain("Genel");
+    expect(await migrateEpisodes(s, { rollback: true })).toMatchObject({ removedDefault: true });
+    expect(await new ProjectRepo(s).list()).toEqual([]);
+    expect(await s.get("episodes/2026-crash/state.json")).not.toBeNull();
+  });
+
+  it("previews, migrates idempotently, and reverses only migration metadata", async () => {
+    const s = new FakeStore();
+    const repo = new ProjectRepo(s);
+    const auto = await repo.create("Old automatic video");
+    await repo.createWork(auto.id, "video", { episodeId: "2026-old-preset", preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
+    const general = await repo.create("Genel");
+    await putJson(s, "episodes/2026-old-preset/state.json", { id: "2026-old-preset", createdAt: "2026-01-01T00:00:00.000Z", input: { topic: "preset" } });
+    await putJson(s, "episodes/2026-legacy/state.json", { id: "2026-legacy", createdAt: "2026-01-02T00:00:00.000Z", input: { topic: "legacy" } });
+    const before = await s.get("episodes/2026-legacy/state.json");
+
+    expect(await migrateEpisodes(s, { dryRun: true })).toMatchObject({ linkedEpisodes: 1, markedProjects: 1, skippedEpisodes: 0 });
+    expect(await s.get("episodes/2026-legacy/state.json")).toEqual(before);
+    expect((await repo.get(auto.id))?.kind).toBeUndefined();
+
+    const applied = await migrateEpisodes(s);
+    expect(applied).toMatchObject({ linkedEpisodes: 1, markedProjects: 1, skippedEpisodes: 0 });
+    const work = (await repo.listWorks(general.id)).find((entry) => entry.input.episodeId === "2026-legacy");
+    expect(work).toMatchObject({ kind: "video", input: { migration: "phase7", episodeId: "2026-legacy" } });
+    expect(await repo.get(auto.id)).toMatchObject({ kind: "auto-video" });
+    expect(await migrateEpisodes(s)).toMatchObject({ linkedEpisodes: 0, markedProjects: 0 });
+
+    expect(await migrateEpisodes(s, { rollback: true })).toMatchObject({ removedWorks: 1, restoredProjects: 1 });
+    expect(await repo.listWorks(general.id)).toEqual([]);
+    expect((await repo.get(auto.id))?.kind).toBeUndefined();
+    expect(await s.get("episodes/2026-legacy/state.json")).toEqual(before);
+  });
+
+  it("skips an episode whose lock is held", async () => {
+    const s = new FakeStore();
+    const repo = new ProjectRepo(s);
+    const general = await repo.create("Genel");
+    await putJson(s, "episodes/2026-running/state.json", { id: "2026-running", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    await s.put("episodes/2026-running/run.lock.json", new TextEncoder().encode(JSON.stringify({ pid: process.pid, host: "local", startedAt: new Date().toISOString(), token: "held" })));
+    expect(await migrateEpisodes(s)).toMatchObject({ linkedEpisodes: 0, skippedEpisodes: 1 });
+    expect(await repo.listWorks(general.id)).toEqual([]);
+  });
+
+  it("skips a lock acquired between preview and apply", async () => {
+    class RacyStore extends FakeStore {
+      lockReads = 0;
+      override async get(key: string): Promise<Uint8Array | null> {
+        if (key === "episodes/2026-race/run.lock.json" && ++this.lockReads === 2) {
+          return new TextEncoder().encode(JSON.stringify({ pid: process.pid, host: "remote", startedAt: new Date().toISOString(), token: "other" }));
+        }
+        return super.get(key);
+      }
+    }
+    const s = new RacyStore();
+    await putJson(s, "episodes/2026-race/state.json", { id: "2026-race", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    expect(await migrateEpisodes(s)).toMatchObject({ linkedEpisodes: 0, skippedEpisodes: 1 });
+  });
+
+  it("propagates store write failures after releasing the episode lock", async () => {
+    class FailingStore extends FakeStore {
+      override async put(key: string, bytes: Uint8Array): Promise<string> {
+        if (key.includes("/works/")) throw new Error("work write failed");
+        return super.put(key, bytes);
+      }
+    }
+    const s = new FailingStore();
+    await putJson(s, "episodes/2026-failure/state.json", { id: "2026-failure", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    await expect(migrateEpisodes(s)).rejects.toThrow("work write failed");
+    expect(new TextDecoder().decode((await s.get("episodes/2026-failure/run.lock.json"))!)).toBe("null");
+    expect(await migrateEpisodes(s, { rollback: true })).toMatchObject({ removedWorks: 0, removedDefault: true });
+    expect(await new ProjectRepo(s).list()).toEqual([]);
+    expect(await s.get("episodes/2026-failure/state.json")).not.toBeNull();
+  });
+
+  it("removes the default project it created on rollback only while it is still unused", async () => {
+    const s = new FakeStore();
+    const repo = new ProjectRepo(s);
+    await putJson(s, "episodes/2026-created-default/state.json", { id: "2026-created-default", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    expect(await migrateEpisodes(s)).toMatchObject({ createdDefault: true, linkedEpisodes: 1 });
+    const general = (await repo.list())[0]!;
+    await repo.createWork(general.id, "photo", { prompt: "new user work" });
+    expect(await migrateEpisodes(s, { rollback: true })).toMatchObject({ removedWorks: 1, removedDefault: false });
+    expect(await repo.list()).toContainEqual(general);
+    expect(await repo.listWorks(general.id)).toHaveLength(1);
+
+    const empty = new FakeStore();
+    await putJson(empty, "episodes/2026-empty-default/state.json", { id: "2026-empty-default", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    await migrateEpisodes(empty);
+    expect(await migrateEpisodes(empty)).toMatchObject({ createdDefault: false, linkedEpisodes: 0 });
+    expect(await migrateEpisodes(empty, { rollback: true })).toMatchObject({ removedWorks: 1, removedDefault: true });
+    expect(await new ProjectRepo(empty).list()).toEqual([]);
+    expect(await empty.get("episodes/2026-empty-default/state.json")).not.toBeNull();
+    expect(await migrateEpisodes(empty, { rollback: true })).toMatchObject({ removedWorks: 0, removedDefault: false });
+  });
+
+  it("preserves a promoted project and tolerates an already removed migration work", async () => {
+    const s = new FakeStore();
+    const repo = new ProjectRepo(s);
+    const auto = await repo.create("Old preset project");
+    await repo.createWork(auto.id, "video", { episodeId: "2026-promoted", preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
+    await putJson(s, "episodes/2026-promoted/state.json", { id: "2026-promoted", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    await putJson(s, "episodes/2026-unlinked/state.json", { id: "2026-unlinked", createdAt: "2026-01-03T00:00:00.000Z", input: {} });
+    await migrateEpisodes(s);
+    await repo.update(auto.id, { kind: "standard" });
+    const general = (await repo.list()).find((project) => project.name === "Genel")!;
+    const migrated = (await repo.listWorks(general.id))[0]!;
+    await repo.deleteWork(general.id, migrated.id);
+    expect(await migrateEpisodes(s, { rollback: true })).toMatchObject({ removedWorks: 0, restoredProjects: 0 });
+    expect((await repo.get(auto.id))?.kind).toBe("standard");
+  });
+
+  it("does not duplicate a project already recorded in the reversible manifest", async () => {
+    const s = new FakeStore();
+    const repo = new ProjectRepo(s);
+    const auto = await repo.create("Legacy auto");
+    await repo.createWork(auto.id, "video", { episodeId: "2026-linked", preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
+    await putJson(s, "projects/.migrations/phase7.json", { addedWorks: [], markedProjects: [auto.id] });
+    expect(await migrateEpisodes(s)).toMatchObject({ markedProjects: 1, linkedEpisodes: 0 });
+    expect((await repo.get(auto.id))?.kind).toBe("auto-video");
   });
 });
 

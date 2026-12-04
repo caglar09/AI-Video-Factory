@@ -665,8 +665,12 @@ describe("Araçlar", () => {
     const project = await repo.create("Video work page");
     const episodeId = "e-video-work-page";
     const work = await repo.createWork(project.id, "video", { episodeId, preset: "youtube", characterIds: [] });
-    fake.episodes = [ep(episodeId)];
+    const migrated = await repo.createWork(project.id, "video", { episodeId: "e-migrated-work-page", migration: "phase7", projectCreatedForEpisode: false });
+    const presetless = await repo.createWork(project.id, "video", { episodeId: "e-presetless-work-page", projectCreatedForEpisode: false });
+    fake.episodes = [ep(episodeId), ep("e-migrated-work-page"), ep("e-presetless-work-page")];
     expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: work.id }) }))).toContain(`href="/episodes/${episodeId}"`);
+    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: migrated.id }) }))).toContain('href="/episodes/e-migrated-work-page"');
+    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: presetless.id }) }))).toContain('href="/episodes/e-presetless-work-page"');
     fake.episodes = [];
     expect(text(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: work.id }) })))).toContain(translator("tr")("video.episodeDeleted"));
     await fake.store.put(`projects/${project.id}/works/bad/state.json`, new TextEncoder().encode(JSON.stringify({ ...work, id: "bad", input: {} })), "application/json");
@@ -1014,7 +1018,7 @@ describe("Project media tabs", () => {
     const tabs = ["videos", "photos", "characters", "game-assets", "models", "library"];
     for (const tab of tabs) {
       const page = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab }) }));
-      const createHref = tab === "videos" ? `/episodes/new?project=${project.id}` : tab === "characters" ? `/characters?project=${project.id}` : `/tools/${tab === "game-assets" ? "game-asset" : tab === "models" ? "model3d" : tab === "library" ? "photo" : "photo"}?project=${project.id}`;
+      const createHref = tab === "videos" ? `/episodes/new?kind=video&amp;project=${project.id}` : tab === "characters" ? `/characters?project=${project.id}` : `/tools/${tab === "game-assets" ? "game-asset" : tab === "models" ? "model3d" : tab === "library" ? "photo" : "photo"}?project=${project.id}`;
       expect(page).toContain(createHref);
     }
     const projectLibrary = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "library" }), searchParams: Promise.resolve({ kind: "photo", status: "completed", q: "Portrait" }) }));

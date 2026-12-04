@@ -144,7 +144,7 @@ describe("YouTube formu", () => {
 
   it("adres, sayılar, seçenekler ve hak onayı gönderilir; bölüm açılır", async () => {
     const bodies = mockApi();
-    renderIn(<YoutubeForm />);
+    renderIn(<YoutubeForm projectId="project-1" />);
     (document.getElementById("url") as HTMLInputElement).value = "https://youtu.be/dQw4w9WgXcQ";
     (document.getElementById("topic") as HTMLTextAreaElement).value = "Sohbet";
     (document.getElementById("count") as HTMLInputElement).value = "4";
@@ -152,6 +152,7 @@ describe("YouTube formu", () => {
     fireEvent.click(document.querySelector('input[name="rights"]')!);
     await submit();
     expect(bodies[0]).toEqual({
+      projectId: "project-1",
       topic: "Sohbet",
       lang: "tr",
       budgetUsd: 5,

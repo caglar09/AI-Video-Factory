@@ -1096,7 +1096,7 @@ describe("/api/episodes", () => {
     await expectNoWrites(projectsBefore, episodesBefore);
   });
 
-  it("old-format episode opens, and the ordinary new-episode pipeline adds no video fields", async () => {
+  it("old-format episode opens, and ordinary new episodes link a work without changing episode inputs", async () => {
     const oldState = {
       id: "legacy-episode",
       createdAt: "2025-01-01T00:00:00.000Z",
@@ -1114,7 +1114,10 @@ describe("/api/episodes", () => {
 
     const created = await episodes.POST(post({ topic: "Legacy path" }));
     const response = await created.json() as { id: string; workId?: string; projectId?: string };
-    expect(response).toEqual({ id: expect.any(String) });
+    expect(response).toMatchObject({ id: expect.any(String), workId: expect.any(String), projectId: expect.any(String) });
+    const projects = new ProjectRepo(server.store());
+    expect((await projects.get(response.projectId!))?.name).toBe("Genel");
+    expect((await projects.getWork(response.projectId!, response.workId!))?.input).toMatchObject({ episodeId: response.id, projectCreatedForEpisode: false });
     expect((await load(response.id)).input).not.toHaveProperty("videoPreset");
     expect(lastChild().args.slice(2)).toEqual(["episode", "run", response.id, "--until", "script"]);
   });

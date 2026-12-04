@@ -11,7 +11,7 @@ const LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"];
  * YouTube'dan Short (22 Kas): adres, rapor dili, aday sayısı, Short süresi, konuşma tanıma ve Short'ların sesleri; hak
  * onayı zorunlu. Gönderince analiz bölümü açılır ve iş hemen başlar (indirme → döküm → sahneler → analiz → adaylar).
  */
-export function YoutubeForm() {
+export function YoutubeForm({ projectId }: { projectId?: string }) {
   const router = useRouter();
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
@@ -25,6 +25,7 @@ export function YoutubeForm() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
+          ...(projectId ? { projectId } : {}),
           topic: form.get("topic"),
           lang: form.get("lang"),
           budgetUsd: Number(form.get("budgetUsd")),
