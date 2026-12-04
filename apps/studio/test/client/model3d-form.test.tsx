@@ -7,7 +7,7 @@ import { json, renderIn } from "./fixtures.tsx";
 const router = { push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); router.push.mockReset(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); router.push.mockReset(); window.history.replaceState(null, "", "/"); });
 
 const submit = () => act(async () => { fireEvent.submit(document.querySelector("form")!); });
 
@@ -37,11 +37,57 @@ describe("Model3dForm", () => {
 
     fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A wooden chest";
-    fireEvent.change(screen.getByLabelText("Stil paketi (isteğe bağlı)"), { target: { value: "flat-explainer" } });
+    fireEvent.change(screen.getByLabelText("Stil paketi veya karakter stili (isteğe bağlı)"), { target: { value: "flat-explainer" } });
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/tools/model3d/p2/w-new"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p2/works/w-new"));
     const postCall = api.mock.calls.find(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST");
     expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ kind: "model3d", input: { prompt: "A wooden chest", stylePackId: "flat-explainer" } });
+  });
+
+  it("preselects and submits a character style plus photo palette reference", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Props" }] });
+      if (url === "/api/characters/studio") return json({ characters: [{ id: "mina", name: "Mina", stylePack: "flat-explainer" }, { id: "plain", name: "Plain" }] });
+      if (url === "/api/gallery?kind=photo&projectId=p1") return json({ items: [{ id: "photo-1", media: "image", mimeType: "image/png", title: "Photo", stylePack: "warm-documentary" }, { id: "photo-2", media: "image", mimeType: "image/png" }] });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work: { id: "w-ref", projectId: "p1" } }, 201);
+      return json({ works: [] });
+    });
+    window.history.replaceState(null, "", "/?project=p1&characterId=mina&referenceItemId=photo-1");
+    vi.stubGlobal("fetch", api);
+    renderIn(<Model3dForm />);
+    const character = await screen.findByLabelText("Karakter stili referansı") as HTMLSelectElement;
+    const photo = await screen.findByLabelText("Fotoğraftan renk paleti çıkar") as HTMLSelectElement;
+    await waitFor(() => expect(character.value).toBe("mina"));
+    await waitFor(() => expect(photo.value).toBe("photo-1"));
+    expect([...photo.options].map((option) => option.value)).toContain("photo-2");
+    expect([...photo.options].map((option) => option.value)).toContain("photo-2");
+    fireEvent.change(character, { target: { value: "plain" } });
+    fireEvent.change(photo, { target: { value: "photo-2" } });
+    fireEvent.change(character, { target: { value: "mina" } });
+    fireEvent.change(photo, { target: { value: "photo-1" } });
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "Mina's chair";
+    await submit();
+    const creation = api.mock.calls.find(([url, init]) => url === "/api/projects/p1/works" && init?.method === "POST");
+    expect(JSON.parse(String(creation?.[1]?.body))).toMatchObject({ input: { prompt: "Mina's chair", characterId: "mina", referenceItemId: "photo-1", stylePackId: "warm-documentary" } });
+  });
+
+  it("ignores optional character and gallery lookup failures", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Props" }] });
+      throw new Error("optional lookup failed");
+    }));
+    renderIn(<Model3dForm />);
+    await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not update the selected project's work list after the form unmounts", async () => {
+    let resolveWorks!: (response: Response) => void;
+    vi.stubGlobal("fetch", vi.fn((url: string) => url === "/api/projects" ? Promise.resolve(json({ projects: [{ id: "p1", name: "Props" }] })) : url === "/api/characters/studio" ? Promise.resolve(json({ characters: [] })) : url.includes("/works") ? new Promise<Response>((resolve) => { resolveWorks = resolve; }) : Promise.resolve(json({ items: [] }))));
+    const view = renderIn(<Model3dForm />);
+    await waitFor(() => expect(resolveWorks).toBeTypeOf("function"));
+    view.unmount();
+    await act(async () => { resolveWorks(json({ works: [] })); await Promise.resolve(); });
   });
 
   it("proje yoksa yeni proje oluşturur, stil seçmeden gönderir ve iptal/ağ/API hatalarını yönetir", async () => {
@@ -55,10 +101,12 @@ describe("Model3dForm", () => {
     vi.stubGlobal("fetch", api);
     renderIn(<Model3dForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
-    (document.getElementById("projectName") as HTMLInputElement).value = "New 3D";
+    fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New 3D" } });
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "Simple chair";
+    fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
+    await screen.findByLabelText("Proje");
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/tools/model3d/p-created/w9"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p-created/works/w9"));
     const postCall = api.mock.calls.find(([url, init]) => url === "/api/projects/p-created/works" && init?.method === "POST");
     expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ kind: "model3d", input: { prompt: "Simple chair" } });
     cleanup();
@@ -70,9 +118,8 @@ describe("Model3dForm", () => {
     }));
     renderIn(<Model3dForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
-    (document.getElementById("projectName") as HTMLInputElement).value = "Bad";
-    (document.getElementById("prompt") as HTMLTextAreaElement).value = "Chair";
-    await submit();
+    fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "Bad" } });
+    fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Proje reddedildi"));
     cleanup();
 
@@ -115,10 +162,9 @@ describe("Model3dForm", () => {
     }));
     renderIn(<Model3dForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
-    (document.getElementById("projectName") as HTMLInputElement).value = "X";
-    (document.getElementById("prompt") as HTMLTextAreaElement).value = "Chair";
-    await submit();
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("3D model bilgileri yüklenemedi."));
+    fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "X" } });
+    fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Proje oluşturulamadı."));
   });
 
   it("eksik yanıt alanları ve unmount durumlarını yönetir", async () => {
@@ -153,5 +199,13 @@ describe("Model3dForm", () => {
     await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
     view.unmount();
     await act(async () => { resolveWorks(json({ works: [] })); });
+  });
+
+  it("requires a project before starting a model", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [] })));
+    renderIn(<Model3dForm />);
+    await screen.findByLabelText("Proje adı");
+    await submit();
+    expect((await screen.findByRole("alert")).textContent).toBe("Devam etmek için bir proje seçin veya oluşturun.");
   });
 });

@@ -6,15 +6,25 @@ import { useEffect, useState } from "react";
 import { STYLE_PACKS } from "@ys/core";
 import type { WorkState } from "@ys/pipeline/light";
 import { useI18n } from "./locale-provider";
+import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
+import { EmptyState, OutputCard, ToolForm } from "../ui/work-shell";
+import { StatusChip } from "../ui/status-chip";
 
-interface Project { id: string; name: string }
+interface StyleCharacter { id: string; name: string; stylePack?: string }
+interface PalettePhoto { id: string; title?: string; stylePack?: string; media: string; mimeType: string }
+
 
 /** Yeni 3D model işi başlatma formu ve seçili projenin son 3D işleri. */
 export function Model3dForm() {
   const { t, locale } = useI18n();
   const router = useRouter();
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState("");
+  const [defaultStylePackId, setDefaultStylePackId] = useState("");
+  const [characters, setCharacters] = useState<StyleCharacter[]>([]);
+  const [photos, setPhotos] = useState<PalettePhoto[]>([]);
+  const [characterId, setCharacterId] = useState("");
+  const [referenceItemId, setReferenceItemId] = useState("");
   const [works, setWorks] = useState<WorkState[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -22,12 +32,25 @@ export function Model3dForm() {
   useEffect(() => {
     void fetch("/api/projects").then(async (res) => {
       if (!res.ok) throw new Error(t("model3d.loadFailed"));
-      const body = (await res.json()) as { projects?: Project[] };
+      const body = (await res.json()) as { projects?: ProjectOption[] };
       const rows = body.projects ?? [];
       setProjects(rows);
-      setProjectId(rows[0]?.id ?? "");
+      const preferred = new URLSearchParams(window.location.search).get("project");
+      const selected = rows.find((row) => row.id === preferred) ?? rows[0];
+      setProjectId(selected?.id ?? "");
+      setDefaultStylePackId(selected?.defaultStylePackId ?? "");
+      const params = new URLSearchParams(window.location.search);
+      setCharacterId(params.get("characterId") ?? "");
+      setReferenceItemId(params.get("ref") ?? params.get("referenceItemId") ?? "");
     }).catch(() => setError(t("model3d.loadFailed")));
+    void fetch("/api/characters/studio").then(async (res) => { const body = await res.json() as { characters?: StyleCharacter[] }; setCharacters(body.characters ?? []); }).catch(() => {});
   }, [t]);
+
+  function selectProject(id: string) {
+    const selected = projects.find((project) => project.id === id);
+    setProjectId(id);
+    setDefaultStylePackId(selected?.defaultStylePackId ?? "");
+  }
 
   useEffect(() => {
     if (!projectId) { setWorks([]); return; }
@@ -40,23 +63,17 @@ export function Model3dForm() {
     return () => { cancelled = true; };
   }, [projectId]);
 
+  useEffect(() => {
+    if (!projectId) { setPhotos([]); return; }
+    void fetch("/api/gallery?kind=photo&projectId=" + encodeURIComponent(projectId)).then(async (res) => { const body = await res.json() as { items?: PalettePhoto[] }; setPhotos((body.items ?? []).filter((item) => item.media === "image" && item.mimeType.startsWith("image/"))); }).catch(() => {});
+  }, [projectId]);
+
   async function submit(form: FormData) {
     setBusy(true);
     setError("");
     try {
-      let selected = projectId;
-      if (!selected) {
-        const created = await fetch("/api/projects", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ name: form.get("projectName") }),
-        });
-        const result = (await created.json()) as { project?: Project; error?: string };
-        if (!created.ok || !result.project) throw new Error(result.error ?? t("model3d.loadFailed"));
-        selected = result.project.id;
-        setProjects((rows) => [result.project!, ...rows]);
-        setProjectId(selected);
-      }
+      const selected = projectId;
+      if (!selected) throw new Error(t("projects.required"));
       const stylePackId = String(form.get("stylePackId")).trim();
       const response = await fetch(`/api/projects/${selected}/works`, {
         method: "POST",
@@ -66,12 +83,14 @@ export function Model3dForm() {
           input: {
             prompt: String(form.get("prompt")),
             ...(stylePackId ? { stylePackId } : {}),
+            ...(characterId ? { characterId } : {}),
+            ...(referenceItemId ? { referenceItemId } : {}),
           },
         }),
       });
       const result = (await response.json()) as { work?: WorkState; error?: string };
       if (!response.ok || !result.work) throw new Error(result.error ?? t("model3d.jobFailed"));
-      router.push(`/tools/model3d/${selected}/${result.work.id}`);
+      router.push(`/projects/${selected}/works/${result.work.id}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("model3d.jobFailed"));
       setBusy(false);
@@ -79,62 +98,63 @@ export function Model3dForm() {
   }
 
   return (
-    <form action={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="card grid content-start gap-5">
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <ToolForm action={submit}>
         <div>
           <h1 className="text-2xl font-semibold">{t("model3d.title")}</h1>
           <p className="mt-2 text-sm text-muted">{t("model3d.intro")}</p>
         </div>
-        {!projects.length ? (
-          <div>
-            <label className="label" htmlFor="projectName">{t("model3d.projectName")}</label>
-            <input id="projectName" name="projectName" required className="field" placeholder={t("model3d.projectPlaceholder")} />
-          </div>
-        ) : (
-          <div>
-            <label className="label" htmlFor="projectId">{t("model3d.project")}</label>
-            <select id="projectId" className="field" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </div>
-        )}
+        <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
         <div>
           <label className="label" htmlFor="prompt">{t("model3d.prompt")}</label>
           <textarea id="prompt" name="prompt" rows={4} required className="field" placeholder={t("model3d.promptPlaceholder")} />
         </div>
         <div>
           <label className="label" htmlFor="stylePackId">{t("model3d.style")}</label>
-          <select id="stylePackId" name="stylePackId" className="field" defaultValue="">
+          <select id="stylePackId" name="stylePackId" className="field" value={defaultStylePackId} onChange={(event) => setDefaultStylePackId(event.target.value)}>
             <option value="">{t("model3d.noStyle")}</option>
             {STYLE_PACKS.map((pack) => <option key={pack.id} value={pack.id}>{pack.name[locale]}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="characterId">{t("model3d.characterReference")}</label>
+          <select id="characterId" className="field" value={characterId} onChange={(event) => { const id = event.target.value; setCharacterId(id); const style = characters.find((character) => character.id === id)?.stylePack; if (style) setDefaultStylePackId(style); }}>
+            <option value="">{t("model3d.noCharacterReference")}</option>
+            {characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="referenceItemId">{t("model3d.paletteReference")}</label>
+          <select id="referenceItemId" className="field" value={referenceItemId} onChange={(event) => { const id = event.target.value; setReferenceItemId(id); const style = photos.find((photo) => photo.id === id)?.stylePack; if (style) setDefaultStylePackId(style); }}>
+            <option value="">{t("model3d.noPaletteReference")}</option>
+            {photos.map((photo) => <option key={photo.id} value={photo.id}>{photo.title ?? photo.id}</option>)}
           </select>
         </div>
         {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
         <button type="submit" disabled={busy} className="btn-primary justify-center px-4 py-2">
           {busy ? t("model3d.working") : t("model3d.generate")}
         </button>
-      </div>
-      <aside className="card h-fit space-y-3">
+      </ToolForm>
+      <OutputCard className="h-fit space-y-3">
         <h2 className="font-semibold">{t("model3d.recent")}</h2>
         {works.length ? (
           <ul className="space-y-2 text-sm">
             {works.map((work) => {
               const title = (work.input.model3dRecipe as { title?: string } | undefined)?.title ?? String(work.input.prompt ?? work.id);
-              const badge = work.done.review ? t("model3d.approved") : work.waitingFor === "preview" ? t("model3d.stageWaiting") : t("model3d.stagePending");
               return (
                 <li key={work.id}>
-                  <Link href={`/tools/model3d/${work.projectId}/${work.id}`} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 transition hover:border-accent">
+                  <Link href={`/projects/${work.projectId}/works/${work.id}`} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 transition hover:border-accent">
                     <span className="truncate">{title}</span>
-                    <span className="shrink-0 text-xs text-muted">{badge}</span>
+                    <StatusChip status={work.done.review ? "done" : work.waitingFor === "preview" ? "waiting" : "draft"} />
                   </Link>
                 </li>
               );
             })}
           </ul>
         ) : (
-          <p className="text-sm text-muted">{t("model3d.recentEmpty")}</p>
+          <EmptyState>{t("model3d.recentEmpty")}</EmptyState>
         )}
-      </aside>
-    </form>
+      </OutputCard>
+    </div>
   );
 }

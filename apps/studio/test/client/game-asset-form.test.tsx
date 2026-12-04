@@ -7,7 +7,7 @@ import { json, renderIn } from "./fixtures.tsx";
 const router = { push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); router.push.mockReset(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); router.push.mockReset(); window.history.replaceState(null, "", "/"); });
 
 const baseWork = { id: "w1", projectId: "p1", done: {}, approved: {}, input: {}, items: [] };
 
@@ -25,13 +25,41 @@ describe("game asset form", () => {
 
     vi.stubGlobal("fetch", vi.fn(async () => json({})));
     renderIn(<GameAssetForm />);
-    await waitFor(() => expect((screen.getByRole("button", { name: "Seti üret" }) as HTMLButtonElement).disabled).toBe(true));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Oluştur" }) as HTMLButtonElement).disabled).toBe(true));
     expect(screen.queryByRole("alert")).toBeNull();
     cleanup();
 
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [] }) : json({ error: "offline" }, 500)));
     renderIn(<GameAssetForm />);
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Oyun varlığı işi yüklenemedi."));
+  });
+
+  it("creates a project inline and sends a game asset work, then shows the shared draft status", async () => {
+    const created = { ...baseWork, projectId: "p2" };
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects" && init?.method === "POST") return json({ project: { id: "p2", name: "New project" } }, 201);
+      if (url === "/api/projects") return json({ projects: [] });
+      if (url === "/api/characters/studio") return json({ characters: [] });
+      if (url === "/api/projects/p2/works" && init?.method === "POST") return json({ work: created, job: { status: "done" } }, 201);
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<GameAssetForm />);
+    await screen.findByLabelText("Proje adı");
+    fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New project" } });
+    fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
+    await screen.findByLabelText("Proje");
+    await act(async () => fireEvent.submit(document.querySelector("form")!));
+    expect(await screen.findByText("Taslak")).toBeTruthy();
+    expect(api.mock.calls.some(([url]) => url === "/api/projects/p2/works")).toBe(true);
+  });
+
+  it("requires a project before starting a game asset work", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [], characters: [] })));
+    renderIn(<GameAssetForm />);
+    await screen.findByLabelText("Proje adı");
+    await act(async () => fireEvent.submit(document.querySelector("form")!));
+    expect((await screen.findByRole("alert")).textContent).toBe("Devam etmek için bir proje seçin veya oluşturun.");
   });
 
   it("does not update state after its pending project request is unmounted", async () => {
@@ -69,7 +97,7 @@ describe("game asset form", () => {
     }));
     renderIn(<GameAssetForm initialWork={saved} />);
     await waitFor(() => expect(screen.getByText("Son hata: provider stopped")).toBeTruthy());
-    expect(screen.queryByRole("button", { name: "Seti üret" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Oluştur" })).toBeNull();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Seçilenleri açıkça yeniden dene" })));
     await waitFor(() => expect(screen.getByText("retry rejected")).toBeTruthy());
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Seçilenleri açıkça yeniden dene" })));
@@ -80,7 +108,7 @@ describe("game asset form", () => {
     const saved = { ...baseWork, waitingFor: "review", items: undefined };
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => init?.method === "POST" ? json({ error: "approval rejected" }, 409) : json({ projects: [], characters: [] })));
     renderIn(<GameAssetForm initialWork={saved} />);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Önizlemeleri onayla" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Onayla" })));
     await waitFor(() => expect(screen.getByText("approval rejected")).toBeTruthy());
   });
 
@@ -90,7 +118,7 @@ describe("game asset form", () => {
       return json({ projects: [], characters: [] });
     }));
     renderIn(<GameAssetForm initialWork={{ ...baseWork, waitingFor: "review" }} />);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Önizlemeleri onayla" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Onayla" })));
     await waitFor(() => expect(screen.getByText("İş tamamlanamadı.")).toBeTruthy());
   });
 
@@ -211,7 +239,7 @@ describe("game asset form", () => {
     const calls: [string, RequestInit?][] = [];
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       calls.push([url, init]);
-      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Other" }, { id: "p2", name: "Game" }] });
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Other" }, { id: "p2", name: "Game", defaultStylePackId: "flat-explainer" }] });
       if (url === "/api/characters/studio") return json({ characters: [{ id: "hero", name: "Hero", identityCard: { status: "ready" } }] });
       if (url === "/api/projects/p2/works/w1" && init?.method === "POST") return json({ work: { ...waiting, waitingFor: undefined, approved: { review: "now" } } });
       if (url === "/api/projects/p2/works/w1") return json({ work: waiting, job: { status: "running" } });
@@ -226,18 +254,50 @@ describe("game asset form", () => {
     await act(async () => fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } }));
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p2"));
     fireEvent.change(screen.getByLabelText("Stil kaynağı"), { target: { value: "lock" } });
-    fireEvent.change(screen.getByLabelText("Onaylı stil kilidi kimliği"), { target: { value: "flat-explainer" } });
+    expect((screen.getByLabelText("Onaylı stil kilidi kimliği") as HTMLInputElement).value).toBe("flat-explainer");
+    fireEvent.change(screen.getByLabelText("Onaylı stil kilidi kimliği"), { target: { value: "clay-warm" } });
     fireEvent.change(screen.getByLabelText("Varlık adları (satır başına bir tane)"), { target: { value: "Potion" } });
-    fireEvent.change(screen.getByLabelText("Onaylı karakter kimlik kartı"), { target: { value: "hero" } });
+    fireEvent.click(screen.getByLabelText("Hero"));
     (screen.getByLabelText("Ücretli görsel tavanı (USD)") as HTMLInputElement).value = "2";
     await act(async () => fireEvent.submit(document.querySelector("form")!));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Önizlemeleri onayla" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Onayla" })).toBeTruthy());
     const create = calls.find(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST");
-    expect(JSON.parse(String(create?.[1]?.body))).toMatchObject({ kind: "game-asset", input: { projectId: "p2", styleLockId: "flat-explainer", characterId: "hero", names: ["Potion"], maxCostMicroUsd: 2_000_000 } });
+    expect(JSON.parse(String(create?.[1]?.body))).toMatchObject({ kind: "game-asset", input: { projectId: "p2", styleLockId: "clay-warm", characterId: "hero", names: ["Potion"], maxCostMicroUsd: 2_000_000 } });
     expect(screen.getByAltText("Beyaz zemin")).toBeTruthy();
     expect(screen.getByAltText("Koyu zemin")).toBeTruthy();
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Önizlemeleri onayla" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Onayla" })));
     await waitFor(() => expect(calls.some(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST" && JSON.parse(String(init.body)).workId === "w1")).toBe(true));
+  });
+
+  it("preselects multiple approved identity cards", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Game" }] });
+      if (url === "/api/characters/studio") return json({ characters: [{ id: "mina", name: "Mina", identityCard: { status: "ready" } }, { id: "ari", name: "Ari", identityCard: { status: "ready" } }, { id: "ali", name: "Ali", identityCard: { status: "ready" } }, { id: "eda", name: "Eda", identityCard: { status: "ready" } }, { id: "sena", name: "Sena", identityCard: { status: "ready" } }] });
+      return json({ work: { ...baseWork, id: "w2" }, job: { status: "done" } }, 201);
+    });
+    window.history.replaceState(null, "", "/?project=p1&characterId=mina&characterId=ari&characterId=ali&characterId=eda");
+    vi.stubGlobal("fetch", api);
+    renderIn(<GameAssetForm />);
+    expect(screen.getByText("Onaylı karakter kimlik kartları (en çok 4)")).toBeTruthy();
+    await waitFor(() => expect(screen.getByLabelText("Mina")).toBeTruthy());
+    const mina = screen.getByLabelText("Mina") as HTMLInputElement;
+    const sena = screen.getByLabelText("Sena") as HTMLInputElement;
+    await waitFor(() => expect(mina.checked).toBe(true));
+    expect((screen.getByLabelText("Ari") as HTMLInputElement).checked).toBe(true);
+    expect(sena.disabled).toBe(true);
+    fireEvent.click(mina);
+    expect(mina.checked).toBe(false);
+    expect(sena.disabled).toBe(false);
+    expect(api.mock.calls.some(([url, init]) => url === "/api/projects/p1/works" && init?.method === "POST")).toBe(false);
+  });
+
+  it("preselects a character reference from the create route", async () => {
+    window.history.replaceState(null, "", "/create/game-asset?project=p1&ref=mina");
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects"
+      ? json({ projects: [{ id: "p1", name: "Game" }] })
+      : json({ characters: [{ id: "mina", name: "Mina", identityCard: { status: "ready" } }] })));
+    renderIn(<GameAssetForm />);
+    await waitFor(() => expect((screen.getByLabelText("Mina") as HTMLInputElement).checked).toBe(true));
   });
 
   it("requires explicit selection before retrying unknown items", async () => {
@@ -293,7 +353,7 @@ describe("game asset form", () => {
       return json({}, 404);
     }));
     renderIn(<GameAssetForm initialWork={running} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Önizlemeleri onayla" })).toBeTruthy(), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Onayla" })).toBeTruthy(), { timeout: 4000 });
     expect(polls).toBe(2);
     const white = screen.getByAltText("Beyaz zemin");
     const dark = screen.getByAltText("Koyu zemin");

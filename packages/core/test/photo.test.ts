@@ -33,4 +33,12 @@ describe("PhotoWorkInput", () => {
     expect(PhotoWorkInput.safeParse({ mode: "single", prompt: "A kite", batchPrompts: ["A boat"], budgetUsd: 1 }).success).toBe(false);
     expect(PhotoWorkInput.safeParse({ mode: "single", prompt: "A kite", count: 2, budgetUsd: 1 }).success).toBe(false);
   });
+
+  it("accepts multiple characters and gallery references without breaking legacy input", () => {
+    expect(PhotoWorkInput.parse({ prompt: "A scene", budgetUsd: 1, characterId: "mira" }).characterId).toBe("mira");
+    expect(PhotoWorkInput.parse({ prompt: "A scene", budgetUsd: 1, characterIds: ["mira", "lena"], referenceItemIds: ["photo-1"] })).toMatchObject({ characterIds: ["mira", "lena"], referenceItemIds: ["photo-1"] });
+    expect(PhotoWorkInput.safeParse({ prompt: "A scene", budgetUsd: 1, characterIds: ["mira", "mira"] }).success).toBe(false);
+    expect(PhotoWorkInput.safeParse({ prompt: "A scene", budgetUsd: 1, referenceItemIds: ["photo-1", "photo-1"] }).success).toBe(false);
+    expect(PhotoWorkInput.safeParse({ prompt: "A scene", budgetUsd: 1, characterIds: ["a", "b", "c", "d"], referenceItemIds: ["photo-1"] }).success).toBe(false);
+  });
 });

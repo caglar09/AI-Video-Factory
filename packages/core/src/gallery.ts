@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { WORK_KINDS } from "./work-kinds.ts";
 
+export const GALLERY_ITEM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export const GalleryMedia = z.enum(["image", "svg", "video", "audio", "model3d", "atlas"]);
 export type GalleryMedia = z.infer<typeof GalleryMedia>;
 

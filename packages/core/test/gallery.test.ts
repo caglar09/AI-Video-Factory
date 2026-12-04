@@ -6,7 +6,7 @@ describe("work kind and gallery contracts", () => {
   it("lists unique kinds with ready video, photo and game asset tools plus planned drafts", () => {
     expect(new Set(WORK_KINDS).size).toBe(WORK_KINDS.length);
     expect(WORK_KINDS_REGISTRY).toHaveLength(WORK_KINDS.length);
-    expect(WORK_KINDS_BY_ID.video).toMatchObject({ status: "ready", legacyHref: "/episodes/new?kind=video" });
+    expect(WORK_KINDS_BY_ID.video).toMatchObject({ status: "ready", legacyHref: "/create/video" });
     expect(WORK_KINDS_BY_ID.photo).toMatchObject({ status: "ready", stages: ["brief", "prompt", "generate", "review"] });
     expect(WORK_KINDS_BY_ID["game-asset"]).toMatchObject({ status: "ready", stages: ["brief", "prompt", "generate", "transparency", "review", "atlas", "export"], gates: { review: ["review", "atlas"] }, outputs: ["image"] });
     expect(WORK_KINDS_BY_ID.model3d).toMatchObject({ status: "ready", stages: ["plan", "build", "review"], gates: { preview: "review" }, outputs: ["model3d"] });

@@ -143,9 +143,12 @@ describe("karakter bankası: yeni karakter", () => {
     expect(added).toMatchObject({ name: "Ada", role: "presenter", bank: true, pack: "flat-explainer", lineStyle: stylePackOf("flat-explainer")!.lineStyle, artStyle: STYLE.artStyle });
     expect(callsOf("vectorDesigner")[0]!.args[0]).toMatchObject({ kind: "character", name: "Ada", description: "young host" });
     expect(h.store.map.has(`episodes/${CHARACTER_BANK_ID}/state.json`)).toBe(false);
-    const roleless = await h.pipeline.createBankCharacter({ name: "Bora", description: "old man", pack: "flat-explainer", lineStyle: "ink", reference: "x" });
+    const imageReference = { data: new Uint8Array([7, 8]), mimeType: "image/png" };
+    const roleless = await h.pipeline.createBankCharacter({ name: "Bora", description: "old man", pack: "flat-explainer", lineStyle: "ink", referenceIdentity: "gallery-key", referenceImages: [imageReference] });
     expect(roleless).toMatchObject({ lineStyle: "ink", bank: true });
     expect(roleless.role).toBeUndefined();
+    expect(callsOf("assetPlanner").at(-1)!.args[0]).toMatchObject({ references: [imageReference] });
+    expect(refs.find).not.toHaveBeenCalled();
   });
 
   it("bilinmeyen paket ve kapıdan geçemeyen çizim hata verir", async () => {

@@ -1,0 +1,382 @@
+import { hostname } from "node:os";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { JsonlLedger } from "@ys/media-gateway";
+import { acquireLock, addGalleryItem, CharacterRepository, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { VideoWorkInput } from "@ys/core/video-presets";
+import { putJson } from "@ys/storage";
+import { resetStudio } from "./fakes.ts";
+
+vi.mock("server-only", () => ({}));
+vi.mock("node:child_process", async (orig) => ({ ...(await orig<object>()), spawn: (await import("./fakes.ts")).spawn }));
+vi.mock("@ys/media-gateway", async (orig) => ({
+  ...(await orig<object>()),
+  createProvidersFromEnv: (await import("./fakes.ts")).createProvidersFromEnv,
+}));
+
+const root = await vi.hoisted(async () => {
+  const { tempRoot } = await import("./fakes.ts");
+  const dir = tempRoot();
+  process.env.YS_ROOT = dir;
+  delete process.env.STORE;
+  delete process.env.LEDGER;
+  return dir;
+});
+
+const server = await import("../../src/lib/server.ts");
+const projectsLib = await import("../../src/lib/projects.ts");
+const projectsRoute = await import("../../src/app/api/projects/route.ts");
+const projectRoute = await import("../../src/app/api/projects/[id]/route.ts");
+const worksRoute = await import("../../src/app/api/projects/[id]/works/route.ts");
+const episodesRoute = await import("../../src/app/api/episodes/route.ts");
+const migrateRoute = await import("../../src/app/api/projects/migrate/route.ts");
+
+const params = <T,>(p: T) => ({ params: Promise.resolve(p) });
+const TR = { "accept-language": "tr-TR,tr;q=0.9" };
+const req = (method: string, body?: unknown, headers: Record<string, string> = TR, url = "http://localhost:3100/api/projects") =>
+  new Request(url, {
+    method,
+    headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
+    ...(body !== undefined ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}),
+  });
+
+const BASE_INPUT: EpisodeInput = { topic: "Konu", lang: "tr", targetSec: 60, tier: "economy", aiClipRatio: 0.2, budgetUsd: 5, width: 1920, height: 1080, fps: 30 };
+
+describe("Projects API and detail loader", () => {
+  beforeEach(() => resetStudio());
+
+  it("hides auto-video projects in default GET /api/projects and exposes them with ?includeAuto=1 and ?summary=1", async () => {
+    const repo = new ProjectRepo(server.store());
+    const manual = await repo.create("Manuel Proje");
+    const standard = await repo.create("Standart", { kind: "standard" });
+    const markedAuto = await repo.create("Oto İşaretli", { kind: "auto-video" });
+    const legacyAuto = await repo.create("Eski Oto Video");
+    await repo.createWork(legacyAuto.id, "video", { episodeId: "ep-legacy-auto", preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
+
+    const pickerList = (await (await projectsRoute.GET(new Request("http://localhost/api/projects"))).json()) as { projects: { id: string }[] };
+    expect(pickerList.projects.map((p) => p.id).sort()).toEqual([manual.id, standard.id].sort());
+
+    const allList = (await (await projectsRoute.GET(new Request("http://localhost/api/projects?includeAuto=1"))).json()) as { projects: { id: string }[] };
+    expect(allList.projects).toHaveLength(4);
+
+    const summaryList = (await (await projectsRoute.GET(new Request("http://localhost/api/projects?summary=1"))).json()) as {
+      projects: { project: { id: string }; autoVideo: boolean }[];
+    };
+    const byId = new Map(summaryList.projects.map((item) => [item.project.id, item]));
+    expect(byId.get(markedAuto.id)?.autoVideo).toBe(true);
+    expect(byId.get(legacyAuto.id)?.autoVideo).toBe(true);
+    expect(byId.get(manual.id)?.autoVideo).toBe(false);
+    expect(byId.get(standard.id)?.autoVideo).toBe(false);
+  });
+
+  it("marks projects created by video presets as auto-video", async () => {
+    const res = await episodesRoute.POST(req("POST", { topic: "Gökyüzü neden mavi", videoPreset: "youtube" }));
+    expect(res.status).toBe(200);
+    const { projectId } = (await res.json()) as { projectId: string };
+    const stored = await new ProjectRepo(server.store()).get(projectId);
+    expect(stored?.kind).toBe("auto-video");
+  });
+
+  it("removes a failed auto-project creation without leaving its project metadata", async () => {
+    const repo = new ProjectRepo(server.store());
+    const before = (await repo.list()).length;
+    const storage = server.store();
+    const original = storage.put.bind(storage);
+    const put = vi.spyOn(storage, "put").mockImplementation(async (key, bytes, contentType) => {
+      if (key.includes("/works/")) throw new Error("work write failed");
+      return original(key, bytes, contentType);
+    });
+    try {
+      const response = await episodesRoute.POST(req("POST", { topic: "Failed auto project", videoPreset: "youtube" }));
+      expect(response.status).toBe(500);
+      expect(await repo.list()).toHaveLength(before);
+    } finally {
+      put.mockRestore();
+    }
+  });
+
+  it("links a project-scoped video to the selected project and keeps preset auto-projects otherwise", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Selected project");
+    const res = await episodesRoute.POST(req("POST", { topic: "Project video", videoPreset: "youtube", projectId: project.id }));
+    expect(res.status).toBe(200);
+    const response = await res.json() as { id: string; projectId: string };
+    expect(response.projectId).toBe(project.id);
+    expect(await projects.listWorks(project.id)).toMatchObject([{ kind: "video", input: { episodeId: response.id, projectCreatedForEpisode: false } }]);
+    expect((await projects.get(project.id))?.kind).toBeUndefined();
+
+    const plain = await episodesRoute.POST(req("POST", { topic: "Plain project video", projectId: project.id }));
+    const plainResponse = await plain.json() as { id: string; projectId: string };
+    expect(plainResponse.projectId).toBe(project.id);
+    const projectWorks = await projects.listWorks(project.id);
+    expect(projectWorks.find((work) => work.input.episodeId === response.id)?.input).toMatchObject({ episodeId: response.id, preset: "youtube" });
+    expect(projectWorks.find((work) => work.input.episodeId === plainResponse.id)?.input).toMatchObject({ episodeId: plainResponse.id, projectCreatedForEpisode: false });
+    expect(VideoWorkInput.safeParse(projectWorks.find((work) => work.input.episodeId === plainResponse.id)?.input).success).toBe(true);
+    const defaultVideo = await episodesRoute.POST(req("POST", { topic: "Default project video" }));
+    const defaultResponse = await defaultVideo.json() as { id: string; projectId: string };
+    expect((await projects.get(defaultResponse.projectId))?.name).toBe("Genel");
+    expect((await projects.listWorks(defaultResponse.projectId)).some((work) => work.input.episodeId === defaultResponse.id)).toBe(true);
+    const concurrent = await Promise.all(["Concurrent A", "Concurrent B"].map(async (topic) => {
+      const response = await episodesRoute.POST(req("POST", { topic }));
+      return { status: response.status, body: await response.json() as { id?: string; projectId?: string } };
+    }));
+    expect(concurrent.some((entry) => entry.status === 200)).toBe(true);
+    expect(new Set(concurrent.filter((entry) => entry.status === 200).map((entry) => entry.body.projectId))).toEqual(new Set([defaultResponse.projectId]));
+    expect((await projects.list()).filter((entry) => entry.name === "Genel")).toHaveLength(1);
+    expect((await episodesRoute.POST(req("POST", { topic: "Invalid project", projectId: false }))).status).toBe(400);
+    expect((await episodesRoute.POST(req("POST", { topic: "Missing plain project", projectId: "missing-project" }))).status).toBe(404);
+    expect((await episodesRoute.POST(req("POST", { topic: "Missing project", videoPreset: "youtube", projectId: "missing-project" }))).status).toBe(404);
+
+    const save = vi.spyOn(server.repo(), "save").mockRejectedValue(new Error("episode write failed"));
+    try {
+      expect((await episodesRoute.POST(req("POST", { topic: "Failed plain project", projectId: project.id }))).status).toBe(500);
+      expect((await projects.listWorks(project.id))).toHaveLength(2);
+    } finally {
+      save.mockRestore();
+    }
+
+    const savePreset = vi.spyOn(server.repo(), "save").mockRejectedValue(new Error("episode write failed"));
+    try {
+      expect((await episodesRoute.POST(req("POST", { topic: "Failed project preset", videoPreset: "youtube", projectId: project.id }))).status).toBe(500);
+      expect(await projects.listWorks(project.id)).toHaveLength(2);
+    } finally {
+      savePreset.mockRestore();
+    }
+  });
+
+  it("cleans up an episode when the default-project work write fails", async () => {
+    const saveWork = vi.spyOn(ProjectRepo.prototype, "createWork").mockRejectedValue(new Error("work write failed"));
+    try {
+      expect((await episodesRoute.POST(req("POST", { topic: "Failed default project" }))).status).toBe(500);
+    } finally {
+      saveWork.mockRestore();
+    }
+  });
+
+  it("previews, applies, and rolls back project migration through the explicit API", async () => {
+    const episodeId = "phase7-unlinked";
+    await server.repo().save({ id: episodeId, createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState);
+    const url = "http://localhost:3100/api/projects/migrate";
+    const before = await new ProjectRepo(server.store()).list();
+    const preview = await migrateRoute.POST(req("POST", { action: "preview" }, TR, url));
+    const previewResult = await preview.json() as { linkedEpisodes: number; createdDefault: boolean };
+    expect(previewResult.linkedEpisodes).toBeGreaterThanOrEqual(1);
+    expect(await new ProjectRepo(server.store()).list()).toEqual(before);
+    const applied = await migrateRoute.POST(req("POST", { action: "apply" }, TR, url));
+    const applyResult = await applied.json() as { linkedEpisodes: number; createdDefault: boolean };
+    expect(applyResult.linkedEpisodes).toBe(previewResult.linkedEpisodes);
+    expect(applyResult.createdDefault).toBe(previewResult.createdDefault);
+    const general = (await new ProjectRepo(server.store()).list()).find((project) => project.name === "Genel");
+    const migrated = general && (await new ProjectRepo(server.store()).listWorks(general.id)).find((work) => work.input.episodeId === episodeId);
+    expect(VideoWorkInput.safeParse(migrated?.input).data?.migration).toBe("phase7");
+    const rollback = await migrateRoute.POST(req("POST", { action: "rollback" }, TR, url));
+    expect(await rollback.json()).toMatchObject({ removedWorks: applyResult.linkedEpisodes });
+    expect((await new ProjectRepo(server.store()).list()).map(({ name }) => name).sort()).toEqual(before.map(({ name }) => name).sort());
+    expect((await server.repo().load(episodeId)).input.topic).toBe("Konu");
+    expect((await migrateRoute.POST(req("POST", { action: "invalid" }, TR, url))).status).toBe(400);
+    expect((await migrateRoute.POST(req("POST", "{", TR, url))).status).toBe(500);
+  });
+
+  it("refuses migration apply and rollback while any job or episode run is active", async () => {
+    const url = "http://localhost:3100/api/projects/migrate";
+    server.startJob("unrelated-running-job", "job.photo", []);
+    expect((await migrateRoute.POST(req("POST", { action: "apply" }, TR, url))).status).toBe(409);
+    server.forgetJob("unrelated-running-job");
+
+    const episodeId = "phase7-running-lock";
+    await server.repo().save({ id: episodeId, createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState);
+    const release = await acquireLock(server.store(), episodeId);
+    try {
+      expect((await migrateRoute.POST(req("POST", { action: "rollback" }, TR, url))).status).toBe(409);
+    } finally {
+      await release();
+    }
+  });
+
+  it("skips broken episode locks and reports them instead of failing the migration", async () => {
+    const episodeId = "phase7-invalid-run-lock";
+    await server.repo().save({ id: episodeId, createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState);
+    await server.store().put(`episodes/${episodeId}/run.lock.json`, new TextEncoder().encode("{"), "application/json");
+    const response = await migrateRoute.POST(req("POST", { action: "apply" }, TR, "http://localhost:3100/api/projects/migrate"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ skippedEpisodes: expect.any(Number), skippedEpisodeIds: expect.arrayContaining([episodeId]) });
+  });
+
+  it("returns a server error when migration cannot read a lock for a reason other than invalid JSON", async () => {
+    const episodeId = "phase7-lock-read-error";
+    await server.repo().save({ id: episodeId, createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState);
+    const storage = server.store();
+    const original = storage.get.bind(storage);
+    const get = vi.spyOn(storage, "get").mockImplementation(async (key) => {
+      if (key === `episodes/${episodeId}/run.lock.json`) throw new Error("disk read failed");
+      return original(key);
+    });
+    try {
+      expect((await migrateRoute.POST(req("POST", { action: "apply" }, TR, "http://localhost:3100/api/projects/migrate"))).status).toBe(500);
+    } finally {
+      get.mockRestore();
+    }
+  });
+
+  it("handles GET/PATCH/DELETE on /api/projects/[id] with validation, promote, impact, and busy lock", async () => {
+    const repo = new ProjectRepo(server.store());
+    const charRepo = new CharacterRepository(server.store());
+    const character = await charRepo.create({ name: "Mira", description: "kısa saç", distinctive: [] });
+    const auto = await repo.create("Video oto", { kind: "auto-video" });
+    const epId = "ep-project-detail";
+    await server.repo().save({ id: epId, createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: { render: "t" }, render: { path: "v.mp4", at: "2026-12-02T00:00:00.000Z" }, agentCostUsd: 0 } as EpisodeState);
+    const epWaiting = "ep-project-wait";
+    await server.repo().save({ id: epWaiting, createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: { style: "t", story: "t", script: "t" }, waitingFor: "script", agentCostUsd: 0 } as EpisodeState);
+
+    await repo.createWork(auto.id, "video", { episodeId: epId, preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
+    await repo.createWork(auto.id, "video", { episodeId: epWaiting, preset: "tiktok", characterIds: [] });
+    await repo.createWork(auto.id, "video", { episodeId: "ep-deleted", preset: "youtube", characterIds: [] });
+    await putJson(server.store(), `projects/${auto.id}/works/bad-video/state.json`, {
+      id: "bad-video", projectId: auto.id, kind: "video", createdAt: "2026-12-01T00:00:00.000Z", input: {}, done: {}, approved: {}, stats: {},
+    });
+    const photoErr = await repo.createWork(auto.id, "photo", { batchPrompts: ["  ", "Sokak"], budgetUsd: 1 });
+    photoErr.lastError = { stage: "generate", message: "provider error", at: "2026-12-02T00:00:00.000Z" };
+    await repo.saveWork(photoErr);
+    const photoEmpty = await repo.createWork(auto.id, "photo", {});
+    const model = await repo.createWork(auto.id, "model3d", { prompt: "Tahta masa", model3dRecipe: { title: "Masa" } });
+    const modelNoRecipe = await repo.createWork(auto.id, "model3d", { prompt: "Sandalye" });
+    const modelEmpty = await repo.createWork(auto.id, "model3d", {});
+    const game = await repo.createWork(auto.id, "game-asset", { names: ["İksir", "Kalkan"] });
+    const gameDesc = await repo.createWork(auto.id, "game-asset", { description: "Piksel set" });
+    const gameEmpty = await repo.createWork(auto.id, "game-asset", {});
+    const charWork = await repo.createWork(auto.id, "character", { characterId: character.id, budgetUsd: 1 });
+    const charMissing = await repo.createWork(auto.id, "character", {});
+
+    const filteredWorks = await (await worksRoute.GET(req("GET", undefined, TR, `http://localhost/api/projects/${auto.id}/works?kind=photo`), params({ id: auto.id }))).json() as { works: { id: string; kind: string }[] };
+    expect(filteredWorks.works.map((work) => work.kind)).toEqual(["photo", "photo"]);
+    expect(filteredWorks.works.map((work) => work.id)).toContain(photoErr.id);
+    expect((await worksRoute.GET(req("GET", undefined, TR, `http://localhost/api/projects/${auto.id}/works?kind=unknown`), params({ id: auto.id }))).status).toBe(400);
+
+    const g1 = await addGalleryItem(server.store(), new Uint8Array([1, 2, 3]), {
+      media: "image", mimeType: "image/png",
+      source: { kind: "photo", projectId: auto.id, workId: photoEmpty.id, stage: "generate" },
+      characterIds: [], tags: [],
+    });
+    const g2 = await addGalleryItem(server.store(), new Uint8Array([4, 5, 6]), {
+      media: "image", mimeType: "image/png",
+      source: { kind: "photo", projectId: auto.id, workId: photoEmpty.id, stage: "generate" },
+      characterIds: [], tags: [],
+    });
+    await new JsonlLedger(`${root}/.data/ledger.jsonl`).record({
+      at: "2026-12-02T00:00:00.000Z", episodeId: photoErr.id, providerId: "fake:img", capability: "t2i", estimateMicros: 25_000, cacheHit: false, requestHash: "h1",
+    });
+    await new JsonlLedger(`${root}/.data/ledger.jsonl`).record({
+      at: "2026-12-02T00:00:00.000Z", episodeId: model.id, providerId: "claude", capability: "llm", estimateMicros: 10_000, cacheHit: false, requestHash: "h2",
+    });
+    await new JsonlLedger(`${root}/.data/ledger.jsonl`).record({
+      at: "2026-12-02T00:00:00.000Z", episodeId: model.id, providerId: "claude", capability: "llm", estimateMicros: 50_000, cacheHit: true, requestHash: "h3",
+    });
+
+    // Geçersiz ve eksik GET istekleri
+    expect((await projectRoute.GET(req("GET"), params({ id: "missing" }))).status).toBe(404);
+    expect((await projectRoute.GET(req("GET"), params({ id: "../bad" }))).status).toBe(404);
+    expect((await projectRoute.GET(req("GET", undefined, TR, `http://localhost/api/projects/missing?impact=1`), params({ id: "missing" }))).status).toBe(404);
+
+    // Impact + Full Detail (bir işi çalışırken de kontrol et)
+    server.startJob(photoEmpty.id, "job.photo", []);
+    const runningDetail = await projectsLib.loadProjectDetail(auto.id);
+    expect(runningDetail?.summary.running).toBe(1);
+    server.forgetJob(photoEmpty.id);
+
+    const impactRes = await projectRoute.GET(req("GET", undefined, TR, `http://localhost/api/projects/${auto.id}?impact=1`), params({ id: auto.id }));
+    expect(impactRes.status).toBe(200);
+    expect(await impactRes.json()).toMatchObject({ impact: { worksCount: 14, galleryItemsCount: 2, videoWorksCount: 4, hasRunningWork: false } });
+
+    const detailRes = await projectRoute.GET(req("GET"), params({ id: auto.id }));
+    expect(detailRes.status).toBe(200);
+    const detailBody = (await detailRes.json()) as {
+      summary: { totalOutputs: number; error: number; waiting: number; cost: { mediaMicros: number; agentMicros: number } };
+      works: { work: { id: string }; title: string; href?: string; episodeDeleted: boolean; costMicros: number; outputs: unknown[] }[];
+    };
+    expect(detailBody.summary.totalOutputs).toBe(3); // 2 galeri + 1 render edilmiş video
+    expect(detailBody.summary.error).toBe(1);
+    expect(detailBody.summary.waiting).toBe(1);
+    expect(detailBody.summary.cost).toEqual({ mediaMicros: 25_000, agentMicros: 10_000, totalMicros: 35_000 });
+    const byWork = new Map(detailBody.works.map((w) => [w.work.id, w]));
+    expect(byWork.get(photoErr.id)).toMatchObject({ title: "Sokak", costMicros: 25_000 });
+    expect(byWork.get(photoErr.id)?.href).toBeUndefined();
+    expect(byWork.get(photoEmpty.id)).toMatchObject({ title: photoEmpty.id, href: `/library?projectId=${auto.id}` });
+    expect(byWork.get(photoEmpty.id)?.outputs).toHaveLength(2);
+    expect(byWork.get(model.id)).toMatchObject({ title: "Masa", href: `/projects/${auto.id}/works/${model.id}`, costMicros: 10_000 });
+    expect(byWork.get(modelNoRecipe.id)?.title).toBe("Sandalye");
+    expect(byWork.get(modelEmpty.id)?.title).toBe(modelEmpty.id);
+    expect(byWork.get(game.id)).toMatchObject({ title: "İksir, Kalkan", href: `/projects/${auto.id}/works/${game.id}` });
+    expect(byWork.get(gameDesc.id)?.title).toBe("Piksel set");
+    expect(byWork.get(gameEmpty.id)?.title).toBe(gameEmpty.id);
+    expect(byWork.get(charWork.id)).toMatchObject({ title: "Mira", href: `/characters/${character.id}` });
+    expect(byWork.get(charMissing.id)?.title).toBe(charMissing.id);
+    expect(detailBody.works.some((w) => w.episodeDeleted)).toBe(true);
+
+    // Karakter deposu hatasında bile loadProjectDetail çalışır
+    const charSpy = vi.spyOn(CharacterRepository.prototype, "list").mockRejectedValueOnce(new Error("char fail"));
+    expect(await projectsLib.loadProjectDetail(auto.id)).not.toBeNull();
+    charSpy.mockRestore();
+
+    // PATCH doğrulama ve yeniden adlandırma + promote
+    expect((await projectRoute.PATCH(req("PATCH", {}), params({ id: auto.id }))).status).toBe(400);
+    expect((await projectRoute.PATCH(req("PATCH", { name: "   " }), params({ id: auto.id }))).status).toBe(400);
+    expect((await projectRoute.PATCH(req("PATCH", { name: 5 }), params({ id: auto.id }))).status).toBe(400);
+    expect((await projectRoute.PATCH(req("PATCH", "{", { cookie: "ys-lang=en" }), params({ id: auto.id }))).status).toBe(400);
+    expect((await projectRoute.PATCH(req("PATCH", { name: "Yok" }), params({ id: "missing" }))).status).toBe(404);
+    expect((await projectRoute.PATCH(req("PATCH", { name: "Yeni" }), params({ id: "../bad" }))).status).toBe(404);
+    expect((await projectRoute.PATCH(req("PATCH", { defaultCharacterIds: ["../bad"] }), params({ id: auto.id }))).status).toBe(400);
+    expect((await projectRoute.PATCH(req("PATCH", { defaultStylePackId: "unknown-style" }), params({ id: auto.id }))).status).toBe(400);
+
+    const defaults = await projectRoute.PATCH(req("PATCH", { defaultStylePackId: "flat-explainer", defaultCharacterIds: [character.id] }), params({ id: auto.id }));
+    expect(await defaults.json()).toMatchObject({ project: { defaultStylePackId: "flat-explainer", defaultCharacterIds: [character.id] } });
+    const clearedDefaults = await projectRoute.PATCH(req("PATCH", { defaultStylePackId: null, defaultCharacterIds: [] }), params({ id: auto.id }));
+    expect(await clearedDefaults.json()).toMatchObject({ project: { defaultCharacterIds: [] } });
+
+    const patched = await projectRoute.PATCH(req("PATCH", { name: "  Büyük Proje  ", promote: true }), params({ id: auto.id }));
+    expect(patched.status).toBe(200);
+    expect(await patched.json()).toMatchObject({ project: { id: auto.id, name: "Büyük Proje", kind: "standard" } });
+    const promoteOnly = await projectRoute.PATCH(req("PATCH", { promote: true }), params({ id: auto.id }));
+    expect(promoteOnly.status).toBe(200);
+
+    // DELETE: çalışan iş veya kilit varken 409
+    server.startJob(photoErr.id, "job.photo", []);
+    expect((await projectRoute.DELETE(req("DELETE", {}), params({ id: auto.id }))).status).toBe(409);
+    server.forgetJob(photoErr.id);
+
+    await putJson(server.store(), `projects/${auto.id}/works/${model.id}/lock`, { pid: process.pid, host: hostname(), startedAt: "t" });
+    expect((await projectRoute.DELETE(req("DELETE", {}), params({ id: auto.id }))).status).toBe(409);
+    await server.store().delete(`projects/${auto.id}/works/${model.id}/lock`);
+
+    server.startJob(epId, "job.render", []);
+    expect((await projectRoute.DELETE(req("DELETE", {}), params({ id: auto.id }))).status).toBe(409);
+    server.forgetJob(epId);
+
+    await putJson(server.store(), `episodes/${epId}/run.lock.json`, { pid: process.pid, host: hostname(), startedAt: "t" });
+    expect((await projectRoute.DELETE(req("DELETE", {}), params({ id: auto.id }))).status).toBe(409);
+    await server.store().delete(`episodes/${epId}/run.lock.json`);
+
+    // DELETE eksik / geçersiz / sunucu hatası / başarılı silme
+    expect((await projectRoute.DELETE(req("DELETE", {}), params({ id: "missing" }))).status).toBe(404);
+    expect((await projectRoute.DELETE(req("DELETE", {}), params({ id: "../bad" }))).status).toBe(404);
+
+    const getSpy = vi.spyOn(ProjectRepo.prototype, "get").mockRejectedValueOnce(new Error("disk error"));
+    expect((await projectRoute.GET(req("GET"), params({ id: auto.id }))).status).toBe(500);
+    getSpy.mockRestore();
+
+    const patchSpy = vi.spyOn(ProjectRepo.prototype, "update").mockRejectedValueOnce(new Error("disk error"));
+    expect((await projectRoute.PATCH(req("PATCH", { name: "X" }), params({ id: auto.id }))).status).toBe(500);
+    patchSpy.mockRestore();
+
+    const delSpy = vi.spyOn(ProjectRepo.prototype, "delete").mockRejectedValueOnce(new Error("disk error"));
+    expect((await projectRoute.DELETE(req("DELETE", {}), params({ id: auto.id }))).status).toBe(500);
+    delSpy.mockRestore();
+
+    const deleted = await projectRoute.DELETE(req("DELETE", {}), params({ id: auto.id }));
+    expect(deleted.status).toBe(200);
+    expect(await deleted.json()).toMatchObject({ ok: true });
+    expect(await repo.get(auto.id)).toBeNull();
+    // Blob ve episode korunur
+    expect(await server.store().get(g1.key)).not.toBeNull();
+    expect(await server.store().get(g2.key)).not.toBeNull();
+    expect(await server.repo().load(epId)).toBeDefined();
+  });
+});

@@ -30,7 +30,7 @@ export function LanguageSwitch() {
           key={l}
           type="button"
           onClick={() => choose(l)}
-          className={`px-2 py-1 uppercase ${l === locale ? "bg-panel-2 text-white" : "text-muted hover:text-white"}`}
+          className={`inline-flex min-h-11 min-w-11 items-center justify-center px-2.5 py-1.5 uppercase md:min-h-8 md:min-w-8 ${l === locale ? "bg-panel-2 text-white" : "text-muted hover:text-white"}`}
           aria-pressed={l === locale}
         >
           {l}

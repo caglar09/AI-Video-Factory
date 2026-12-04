@@ -41,7 +41,11 @@ const estimate = await import("../../src/app/api/estimate/route.ts");
 const models = await import("../../src/app/api/settings/models/route.ts");
 const characters = await import("../../src/app/api/characters/route.ts");
 const studioCharacters = await import("../../src/app/api/characters/studio/route.ts");
+const allCharacters = await import("../../src/app/api/characters/all/route.ts");
+const vectorDrawing = await import("../../src/app/api/characters/studio/[id]/vector/route.ts");
+const usageRoute = await import("../../src/app/api/characters/studio/[id]/usage/route.ts");
 const identityCard = await import("../../src/app/api/characters/studio/[id]/identity-card/route.ts");
+const characterReferences = await import("../../src/app/api/characters/studio/[id]/references/route.ts");
 const mascot = await import("../../src/app/api/characters/mascot/route.ts");
 const styleSample = await import("../../src/app/api/styles/[pack]/sample/route.ts");
 const projects = await import("../../src/app/api/projects/route.ts");
@@ -282,8 +286,9 @@ describe("photo work API", () => {
     const getWork = vi.spyOn(ProjectRepo.prototype, "getWork").mockRejectedValueOnce(new Error("work store failed"));
     expect((await work.GET(new Request("http://localhost"), params({ id: project.id, workId: "some-work" }))).status).toBe(500);
     getWork.mockRestore();
-    vi.spyOn(server.store(), "list").mockRejectedValueOnce(new Error("gallery store failed"));
+    const galleryGet = vi.spyOn(server.store(), "get").mockRejectedValueOnce(new Error("gallery store failed"));
     expect((await gallery.GET(new Request("http://localhost/api/gallery"))).status).toBe(500);
+    galleryGet.mockRestore();
   });
 
   it("reports missing projects when creating photo work", async () => {
@@ -364,8 +369,11 @@ describe("photo work API", () => {
     expect((await (await identityCard.GET(new Request("http://localhost"), params({ id: character.id }))).json()).items).toHaveLength(11);
     expect((await identityCard.POST(post({ status: "ready" }), params({ id: character.id }))).status).toBe(200);
     expect((await identityCard.POST(post({ status: "ready" }), params({ id: "bad/id" }))).status).toBe(404);
-    vi.spyOn(server.store(), "list").mockRejectedValueOnce(new Error("identity gallery failed"));
+    const assetStore = server.store();
+    const originalGet = assetStore.get.bind(assetStore);
+    const galleryGet = vi.spyOn(assetStore, "get").mockImplementation((key) => key === "gallery/index.json" ? Promise.reject(new Error("identity gallery failed")) : originalGet(key));
     expect((await identityCard.GET(new Request("http://localhost"), params({ id: character.id }))).status).toBe(500);
+    galleryGet.mockRestore();
     const finalCharacters = (await (await studioCharacters.GET(new Request("http://localhost"))).json()).characters;
     expect(finalCharacters[0]?.identityCard.status).toBe("ready");
     expect(finalCharacters[0]?.identityItems).toHaveLength(11);
@@ -1089,7 +1097,7 @@ describe("/api/episodes", () => {
     await expectNoWrites(projectsBefore, episodesBefore);
   });
 
-  it("old-format episode opens, and the ordinary new-episode pipeline adds no video fields", async () => {
+  it("old-format episode opens, and ordinary new episodes link a work without changing episode inputs", async () => {
     const oldState = {
       id: "legacy-episode",
       createdAt: "2025-01-01T00:00:00.000Z",
@@ -1107,7 +1115,10 @@ describe("/api/episodes", () => {
 
     const created = await episodes.POST(post({ topic: "Legacy path" }));
     const response = await created.json() as { id: string; workId?: string; projectId?: string };
-    expect(response).toEqual({ id: expect.any(String) });
+    expect(response).toMatchObject({ id: expect.any(String), workId: expect.any(String), projectId: expect.any(String) });
+    const projects = new ProjectRepo(server.store());
+    expect((await projects.get(response.projectId!))?.name).toBe("Genel");
+    expect((await projects.getWork(response.projectId!, response.workId!))?.input).toMatchObject({ episodeId: response.id, projectCreatedForEpisode: false });
     expect((await load(response.id)).input).not.toHaveProperty("videoPreset");
     expect(lastChild().args.slice(2)).toEqual(["episode", "run", response.id, "--until", "script"]);
   });
@@ -1116,11 +1127,153 @@ describe("/api/episodes", () => {
 describe("/api/characters", () => {
   const HOST = "a".repeat(32);
 
+  it("attaches only photo gallery images as shared character references", async () => {
+    const repo = new CharacterRepository(server.store());
+    const character = await repo.create({ name: "Mina", description: "Short hair" });
+    const project = await new ProjectRepo(server.store()).create("Reference photos");
+    const work = await new ProjectRepo(server.store()).createWork(project.id, "photo", {});
+    const photo = await addGalleryItem(server.store(), new Uint8Array([1]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: work.id, stage: "generate" }, characterIds: [], tags: [] });
+    const game = await addGalleryItem(server.store(), new Uint8Array([2]), { media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: project.id, workId: work.id, stage: "generate" }, characterIds: [], tags: [] });
+    const add = (itemId: unknown, id = character.id) => characterReferences.POST(post({ itemId }), params({ id }));
+
+    expect((await add(undefined)).status).toBe(400);
+    expect((await add(photo.id, "missing")).status).toBe(404);
+    expect((await add("missing-item")).status).toBe(404);
+    expect((await add(game.id)).status).toBe(404);
+    expect((await add(photo.id, "bad/id")).status).toBe(404);
+    expect((await add(photo.id)).status).toBe(200);
+    expect((await add(photo.id)).status).toBe(200);
+    expect((await repo.get(character.id))?.referenceItemIds).toEqual([photo.id]);
+    vi.spyOn(CharacterRepository.prototype, "get").mockRejectedValueOnce(new Error("character store failed"));
+    expect((await add(photo.id)).status).toBe(400);
+  });
+
   it("GET bankadaki karakterleri ve banka işinin durumunu verir", async () => {
     await bankCharacter(HOST, "Ada", { role: "sunucu" });
     const body = (await (await characters.GET()).json()) as { characters: { id: string; role: string }[]; job: unknown };
     expect(body.characters).toEqual([expect.objectContaining({ id: HOST, role: "sunucu", mascotOf: [] })]);
     expect(body.job).toBeNull();
+  });
+
+  it("returns one combined character list and starts an explicitly confirmed drawing with card image references", async () => {
+    const repository = new CharacterRepository(server.store());
+    const studio = await repository.create({ name: "Mina", description: "Mavi ceket", stylePack: "flat-explainer", lineStyle: "ink", reference: "Mina search" });
+    const image = await addGalleryItem(server.store(), new Uint8Array([1, 2, 3]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: "project", workId: "work", stage: "identity" }, title: "Mina front", characterIds: [studio.id], tags: [] });
+    const now = new Date().toISOString();
+    const card = { id: "mina-card", characterId: studio.id, views: { front: image.id }, expressions: [{ id: "e1", label: "happy", itemId: image.id }], poses: [{ id: "p1", label: "standing", itemId: image.id }], status: "draft" as const, createdAt: now, updatedAt: now };
+    await repository.saveIdentityCard(studio.id, card);
+    const combined = (await (await allCharacters.GET(new Request("http://localhost/api/characters/all"))).json()) as { characters: { id: string; identityCard: { status: string } | null }[] };
+    expect(combined.characters).toContainEqual(expect.objectContaining({ id: studio.id, identityCard: expect.objectContaining({ status: "draft" }) }));
+    const unconfirmed = await vectorDrawing.POST(post({ confirmed: false, pack: "flat-explainer" }), params({ id: studio.id }));
+    expect(unconfirmed.status).toBe(400);
+    expect(await unconfirmed.json()).toEqual({ error: "Video çizimi üretmek için açık onay gerekli" });
+    const response = await vectorDrawing.POST(post({ confirmed: true }), params({ id: studio.id }));
+    expect(response.status).toBe(202);
+    expect(lastChild().args.slice(2)).toEqual(["bank", "add", "--name", "Mina", "--desc", "Mavi ceket", "--pack", "flat-explainer", "--character-id", studio.id, "--reference-images", JSON.stringify([{ key: image.key, mimeType: "image/png" }]), "--reference", "Mina search", "--line", "ink"]);
+    expect((await vectorDrawing.POST(post({ confirmed: true, pack: "flat-explainer" }), params({ id: studio.id }))).status).toBe(409);
+    const linked = await repository.create({ name: "Linked", description: "A" });
+    await repository.linkVector(linked.id, `library/vector/character/${"f".repeat(32)}.svg`);
+    expect(await (await vectorDrawing.POST(post({ confirmed: true }), params({ id: linked.id }))).json()).toMatchObject({ existing: true });
+    expect((await vectorDrawing.POST(post({ confirmed: true }), params({ id: "valid-but-missing" }))).status).toBe(404);
+  });
+
+  it("rejects drawing requests without a card, with an unsupported style, or for an invalid character id", async () => {
+    const repository = new CharacterRepository(server.store());
+    const noCard = await repository.create({ name: "No card", description: "A" });
+    const missing = await repository.create({ name: "Missing refs", description: "B", stylePack: "flat-explainer" });
+    const noStyle = await repository.create({ name: "No style", description: "C" });
+    const now = new Date().toISOString();
+    await repository.saveIdentityCard(missing.id, { id: "missing-image-card", characterId: missing.id, views: { front: "no-gallery-item" }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+    await repository.saveIdentityCard(noStyle.id, { id: "no-style-card", characterId: noStyle.id, views: { front: "no-gallery-item" }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+    expect((await vectorDrawing.POST(post({ confirmed: true, pack: "bad" }), params({ id: noCard.id }))).status).toBe(409);
+    expect((await vectorDrawing.POST(post({ confirmed: true, pack: "flat-explainer" }), params({ id: missing.id }))).status).toBe(409);
+    const badStyle = await vectorDrawing.POST(post({ confirmed: true, pack: "not-a-pack" }), params({ id: noStyle.id }));
+    expect(badStyle.status).toBe(400);
+    expect(await badStyle.json()).toEqual({ error: "Geçersiz karakter çizim stili: not-a-pack" });
+    expect((await vectorDrawing.POST(post({ confirmed: true }), params({ id: noStyle.id }))).status).toBe(400);
+    expect((await vectorDrawing.POST(post({ confirmed: true, pack: "flat-explainer" }), params({ id: "../unsafe" }))).status).toBe(404);
+    resetStudio();
+    const noOptionalStyle = await new CharacterRepository(server.store()).create({ name: "Plain", description: "A", stylePack: "flat-explainer" });
+    const plainImage = await addGalleryItem(server.store(), new Uint8Array([2]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: "project", workId: "work", stage: "identity" }, characterIds: [noOptionalStyle.id], tags: [] });
+    await new CharacterRepository(server.store()).saveIdentityCard(noOptionalStyle.id, { id: "plain-card", characterId: noOptionalStyle.id, views: { front: plainImage.id }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+    const invalidPack = await vectorDrawing.POST(post({ confirmed: true, pack: "unknown" }), params({ id: noOptionalStyle.id }));
+    expect(invalidPack.status).toBe(400);
+    expect(await invalidPack.json()).toEqual({ error: "Geçersiz karakter çizim stili: unknown" });
+    expect((await vectorDrawing.POST(post({ confirmed: true, pack: "flat-explainer" }), params({ id: noOptionalStyle.id }))).status).toBe(202);
+    expect(lastChild().args.slice(-2)).toEqual(["--reference", "Plain"]);
+    expect(lastChild().args).not.toContain("--line");
+  });
+
+  it("returns a localized error when the combined character repository cannot be read", async () => {
+    vi.spyOn(server.store(), "list").mockRejectedValueOnce(new Error("unreadable"));
+    const response = await allCharacters.GET(new Request("http://localhost/api/characters/all"));
+    expect(response.status).toBe(500);
+  });
+
+  it("loads bounded character usage on demand and caches compact episode and work results", async () => {
+    const charactersRepo = new CharacterRepository(server.store());
+    const character = await charactersRepo.create({ name: "Usage subject", description: "A" });
+    const videoId = "1".repeat(32);
+    await charactersRepo.linkVector(character.id, `library/vector/character/${videoId}.svg`);
+    const projectRepo = new ProjectRepo(server.store());
+    const project = await projectRepo.create("Usage project");
+    const characterWork = await projectRepo.createWork(project.id, "character", { characterId: character.id, budgetUsd: 1 });
+    const namedWork = await projectRepo.createWork(project.id, "character", { characterId: character.id, budgetUsd: 1, name: "Mira portrait" });
+    await projectRepo.createWork(project.id, "video", { episodeId: "episode-usage", preset: "youtube", characterIds: [videoId] });
+    await putJson(server.store(), "projects/orphan/works/orphan-work/state.json", { id: "orphan-work", projectId: "orphan", kind: "character", input: { characterId: character.id }, done: {}, approved: {}, stats: {}, createdAt: "2026-12-04T12:00:00.000Z" });
+    await server.store().put(`projects/${project.id}/works/broken/state.json`, new TextEncoder().encode("{"), "application/json");
+    await saveEpisode("episode-usage", {}, { presenter: videoId });
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-04T13:00:00Z"));
+    try {
+      const getUsage = () => usageRoute.GET(new Request("http://localhost/api/characters/usage"), params({ id: character.id }));
+      const first = await (await getUsage()).json() as { uses: { key: string; title: string; href: string }[]; truncated: boolean };
+      expect(first.uses.map(({ href }) => href)).toEqual(expect.arrayContaining([`/projects/${project.id}/works/${characterWork.id}`, `/episodes/episode-usage`]));
+      expect(first.uses.find(({ href }) => href === `/projects/${project.id}/works/${characterWork.id}`)?.title).toContain(`character · ${characterWork.id.slice(0, 8)}`);
+      expect(first.uses.find(({ href }) => href === `/projects/${project.id}/works/${namedWork.id}`)?.title).toContain("Mira portrait");
+      expect(first.uses.find(({ href }) => href === "/projects/orphan/works/orphan-work")?.title).toContain("orphan · character · orphan-w");
+      expect(first.truncated).toBe(false);
+
+      const projectList = vi.spyOn(ProjectRepo.prototype, "list");
+      const episodeList = vi.spyOn(server.repo(), "list");
+      await getUsage();
+      expect(projectList).not.toHaveBeenCalled();
+      expect(episodeList).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(31_000);
+      await getUsage();
+      expect(projectList).toHaveBeenCalledOnce();
+      expect(episodeList).toHaveBeenCalledOnce();
+      expect(episodeList).toHaveBeenCalledWith({ includeTimeline: false });
+      projectList.mockRestore(); episodeList.mockRestore();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("caps work reads and returns 404 for missing or invalid usage IDs", async () => {
+    const character = await new CharacterRepository(server.store()).create({ name: "Bounded", description: "A" });
+    const storage = server.store();
+    const originalList = storage.list.bind(storage);
+    const workKeys = Array.from({ length: 501 }, (_, index) => `projects/p1/works/w${index}/state.json`);
+    const listSpy = vi.spyOn(storage, "list").mockImplementation(async (prefix) => prefix === "projects/" ? workKeys : originalList(prefix));
+    const getUsage = (id: string) => usageRoute.GET(new Request("http://localhost/api/characters/usage"), params({ id }));
+    expect(await (await getUsage(character.id)).json()).toEqual({ uses: [], truncated: true });
+    expect((await getUsage("missing-usage-character")).status).toBe(404);
+    expect((await getUsage("../unsafe")).status).toBe(404);
+    listSpy.mockRestore();
+  });
+
+  it("includes legacy bank uses and maps unexpected scan failures to 500", async () => {
+    const bankId = "f".repeat(32);
+    await bankCharacter(bankId, "Legacy host");
+    const bankResult = await usageRoute.GET(new Request("http://localhost/api/characters/usage"), params({ id: bankId }));
+    expect(await bankResult.json()).toEqual({ uses: [], truncated: false });
+    const studio = await new CharacterRepository(server.store()).create({ name: "Read error", description: "A" });
+    const listSpy = vi.spyOn(server.store(), "list").mockImplementation(async (prefix) => {
+      if (prefix === "projects/") throw new Error("storage unavailable");
+      return [];
+    });
+    expect((await usageRoute.GET(new Request("http://localhost/api/characters/usage"), params({ id: studio.id }))).status).toBe(500);
+    listSpy.mockRestore();
   });
 
   it("POST alanları doğrular, çizim işini CLI'ye verir; iş sürerken 409", async () => {
@@ -1174,6 +1327,29 @@ describe("POST /api/estimate", () => {
 
     const custom = (await (await estimate.POST(post({ lang: "en", minutes: 1, tier: "premium", motionMode: "still", voiceId: "v", budgetUsd: 3, vertical: true, qa: false }))).json()) as typeof all;
     expect(custom.still!.rows.find((r) => r.stage === "render")?.quantity).toBe(60);
+  });
+
+  it("fotoğraf tahmininde referans görselleri varsa i2i_multiref, yoksa t2i olarak fiyatlar", async () => {
+    registry.providers = [
+      fakeProvider({ id: "fake:t2i", capabilities: ["t2i"], price: { unit: "per_output", usd: 0.02 } }),
+      fakeProvider({ id: "fake:i2i", capabilities: ["i2i_multiref"], price: { unit: "per_output", usd: 0.05 }, limits: { maxRefs: 4 } }),
+    ];
+    resetStudio();
+
+    const t2iRes = await (await estimate.POST(post({ kind: "photo", mode: "single", aspectRatio: "16:9" }))).json();
+    expect(t2iRes).toMatchObject({ capability: "t2i", count: 1, providerId: "fake:t2i", unitUsd: 0.02, totalUsd: 0.02 });
+
+    const refRes = await (await estimate.POST(post({ kind: "photo", mode: "variations", count: 3, referenceItemIds: ["ref-1"], characterIds: ["mina"], characterId: "mina", providerId: "fake:i2i" }))).json();
+    expect(refRes).toMatchObject({ capability: "i2i_multiref", count: 3, providerId: "fake:i2i", unitUsd: 0.05, totalUsd: 0.15 });
+
+    const batchRes = await (await estimate.POST(post({ kind: "photo", mode: "batch", batchPrompts: ["one", "two"], characterId: "mina", aspectRatio: "9:16" }))).json();
+    expect(batchRes).toMatchObject({ capability: "i2i_multiref", count: 2, providerId: "fake:i2i", unitUsd: 0.05, totalUsd: 0.1 });
+
+    const tooManyRefs = await (await estimate.POST(post({ kind: "photo", mode: "batch", batchPrompts: [], referenceItemIds: ["r1", "r2", "r3", "r4", "r5"], aspectRatio: "1:1" }))).json();
+    expect(tooManyRefs).toMatchObject({ capability: "i2i_multiref", count: 1, providerId: null, unitUsd: null, totalUsd: null });
+
+    const defaultVarCount = await (await estimate.POST(post({ kind: "photo", mode: "variations" }))).json();
+    expect(defaultVarCount).toMatchObject({ capability: "t2i", count: 1 });
   });
 });
 

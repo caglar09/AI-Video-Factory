@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import sharp from "sharp";
 import { FsAssetStore } from "@ys/storage";
-import { ProjectRepo, listGallery, runWork } from "../src/works.ts";
+import { addGalleryItem, ProjectRepo, listGallery, runWork } from "../src/works.ts";
 import { GameAssetWorkModule } from "../src/game-asset-work.ts";
 
 it("creates an item through the shared executor and persists it in the gallery", async () => {
@@ -161,11 +161,51 @@ it("uses approved character references and reports missing reference or output b
   await store.put(reference.key, new Uint8Array([4]));
   await expect(module.stages.generate!(state, {})).rejects.toThrow();
   expect(gateway.generate).toHaveBeenCalledTimes(1);
-  expect((gateway.generate.mock.calls as unknown as [Record<string, unknown>][])[0]![0]).toMatchObject({ capability: "i2i_multiref", negativePrompt: "text" });
+  expect((gateway.generate.mock.calls as unknown as [Record<string, unknown>][])[0]![0]).toMatchObject({
+    capability: "i2i_multiref",
+    negativePrompt: "text",
+    refs: [{ role: "character" }, { role: "character" }, { role: "character" }],
+  });
   await store.put("missing-output", new Uint8Array([9]));
   delete state.items![0]!.outputMimeType;
   await module.stages.generate!(state, {});
   expect((await listGallery(store, { kind: "game-asset" }))[0]).toMatchObject({ characterIds: [character.id], mimeType: "image/png" });
+});
+
+it("uses only one front identity reference per selected character and records the full cast", async () => {
+  const { CharacterIdentityCard } = await import("@ys/core");
+  const { CharacterRepository } = await import("../src/characters.ts");
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-multi-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game cast");
+  const characters = new CharacterRepository(store);
+  const ids: string[] = [];
+  const expectedFrontBytes: number[][] = [];
+  for (const [index, name] of ["Hero", "Guide"].entries()) {
+    const character = await characters.create({ name, description: name });
+    const source = await repo.createWork(project.id, "character", {});
+    const frontByte = (index + 1) * 10 + 1;
+    const sideByte = (index + 1) * 10 + 2;
+    const backByte = (index + 1) * 10 + 3;
+    const front = await addGalleryItem(store, new Uint8Array([frontByte]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: source.id, stage: "generate" }, characterIds: [character.id], tags: ["identity-card", "view:front"] });
+    const side = await addGalleryItem(store, new Uint8Array([sideByte]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: source.id, stage: "generate" }, characterIds: [character.id], tags: ["identity-card", "view:side"] });
+    const back = await addGalleryItem(store, new Uint8Array([backByte]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: source.id, stage: "generate" }, characterIds: [character.id], tags: ["identity-card", "view:back"] });
+    const now = new Date().toISOString();
+    await characters.saveIdentityCard(character.id, CharacterIdentityCard.parse({ id: `${character.id}-card`, characterId: character.id, views: { front: front.id, side: side.id, back: back.id }, expressions: Array.from({ length: 4 }, (_, i) => ({ id: `e${i}`, label: `e${i}`, itemId: front.id })), poses: Array.from({ length: 4 }, (_, i) => ({ id: `p${i}`, label: `p${i}`, itemId: front.id })), status: "ready", createdAt: now, updatedAt: now }));
+    ids.push(character.id);
+    expectedFrontBytes.push([frontByte]);
+  }
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["pair"], count: 1, characterIds: ids, styleDescription: "pixel art", maxCostMicroUsd: 100 });
+  const generate = vi.fn(async (_request: import("@ys/media-gateway").GenerationRequest) => { await store.put("generated/pair.png", new Uint8Array([9])); return { files: [{ key: "generated/pair.png", uri: "generated/pair.png", mimeType: "image/png" }], providerId: "fake", requestHash: "hash", costMicros: 1, cacheHit: false }; });
+  const module = GameAssetWorkModule({ store, gateway: { generate } });
+  await module.stages.brief!(state, {});
+  await module.stages.prompt!(state, {});
+  await module.stages.generate!(state, {});
+
+  const request = generate.mock.calls[0]![0];
+  expect(request).toMatchObject({ capability: "i2i_multiref", refs: [{ role: "character" }, { role: "character" }] });
+  expect(request.refs?.map((ref) => [...ref.bytes])).toEqual(expectedFrontBytes);
+  expect((await listGallery(store, { kind: "game-asset", projectId: project.id }))[0]?.characterIds).toEqual(ids);
 });
 
 it("preserves a failure before the item list is initialized", async () => {

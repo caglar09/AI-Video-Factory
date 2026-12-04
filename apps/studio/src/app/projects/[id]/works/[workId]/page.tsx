@@ -1,28 +1,57 @@
-import { notFound } from "next/navigation";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { VideoWorkInput } from "@ys/core/video-presets";
-import { ProjectRepo } from "@ys/pipeline/light";
+import { listGallery, ProjectRepo, workStatus } from "@ys/pipeline/light";
 import { GameAssetForm } from "../../../../game-asset-form";
 import { isMissingEpisode } from "../../../../../lib/api";
 import { getI18n } from "../../../../../lib/locale";
-import { repo, store } from "../../../../../lib/server";
+import { getJob, repo, store } from "../../../../../lib/server";
+import { Model3dWorkView } from "./model3d-work-view";
+import { EmptyState, OutputCard, WorkShell } from "../../../../../ui/work-shell";
+import { StatusChip } from "../../../../../ui/status-chip";
+import { PhotoRetryButton } from "../../photo-retry-button";
+
+export const dynamic = "force-dynamic";
 
 export default async function ProjectWorkPage({ params }: { params: Promise<{ id: string; workId: string }> }) {
   const { id, workId } = await params;
-  const work = await new ProjectRepo(store()).getWork(id, workId);
+  const storage = store();
+  const projectRepo = new ProjectRepo(storage);
+  const work = await projectRepo.getWork(id, workId).catch(() => null);
+  const project = await projectRepo.get(id).catch(() => null);
   const { t } = await getI18n();
   if (!work) notFound();
+  const job = getJob(workId) ?? null;
+  const status = workStatus(work, { jobStatus: job?.status === "running" ? "running" : undefined });
+  const title = work.kind === "photo" ? String(work.input.prompt ?? work.id)
+    : work.kind === "character" ? String(work.input.characterId ?? work.id)
+      : work.kind === "model3d" ? String((work.input.model3dRecipe as { title?: string } | undefined)?.title ?? work.input.prompt ?? work.id)
+        : work.kind === "game-asset" ? (Array.isArray(work.input.names) ? work.input.names.join(", ") : String(work.input.description ?? work.id)) : work.id;
+  const characterHref = typeof work.input.characterId === "string" ? `/characters/${encodeURIComponent(work.input.characterId)}` : "/characters";
+  const breadcrumb = <nav aria-label={t("projects.breadcrumb")} className="text-sm text-muted"><Link className="text-accent" href="/projects">{t("projects.title")}</Link> › <Link className="text-accent" href={`/projects/${id}`}>{project?.name ?? id}</Link> › <span aria-current="page">{title}</span></nav>;
+
   if (work.kind === "video") {
     const input = VideoWorkInput.safeParse(work.input);
-    if (!input.success) return <main className="mx-auto max-w-3xl space-y-6 px-4 py-8"><p role="status">{t("video.episodeDeleted")}</p></main>;
-    try {
-      await repo().load(input.data.episodeId);
-    } catch (error) {
+    if (!input.success) return <WorkShell>{breadcrumb}<p role="status">{t("video.episodeDeleted")}</p></WorkShell>;
+    try { await repo().load(input.data.episodeId); }
+    catch (error) {
       if (!isMissingEpisode(error)) throw error;
-      return <main className="mx-auto max-w-3xl space-y-6 px-4 py-8"><p role="status">{t("video.episodeDeleted")}</p></main>;
+      return <WorkShell>{breadcrumb}<p role="status">{t("video.episodeDeleted")}</p></WorkShell>;
     }
-    return <main className="mx-auto max-w-3xl space-y-6 px-4 py-8"><Link className="text-sm text-accent" href={`/episodes/${input.data.episodeId}`}>{t("video.openEpisode")}</Link></main>;
+    return <WorkShell>{breadcrumb}<header className="card flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold">{title}</h1><StatusChip status={status.status} /></header><Link className="text-sm text-accent" href={`/episodes/${input.data.episodeId}`}>{t("video.openEpisode")}</Link></WorkShell>;
   }
-  if (work.kind !== "game-asset") notFound();
-  return <main className="mx-auto max-w-6xl space-y-6 px-4 py-8"><header><h1 className="text-2xl font-semibold">{t("gameAsset.workTitle")}</h1><p className="mt-2 text-sm text-muted">{work.id}</p></header><GameAssetForm initialWork={work} /></main>;
+
+  if (work.kind === "model3d") return <WorkShell>{breadcrumb}<Model3dWorkView initialWork={work} initialJob={job} /></WorkShell>;
+  if (work.kind === "game-asset") return <WorkShell>{breadcrumb}<header className="flex items-center justify-between gap-3"><h1 className="text-2xl font-semibold">{title}</h1><StatusChip status={status.status} /></header><GameAssetForm initialWork={work} /></WorkShell>;
+
+  const outputs = (await listGallery(storage, { projectId: id })).filter((item) => item.source.workId === work.id);
+  return <WorkShell>
+    {breadcrumb}
+    <header className="card flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-semibold">{title}</h1><p className="mt-1 text-sm text-muted">{t(`work.kind.${work.kind}.title`)}</p></div><StatusChip status={status.status} /></header>
+    {work.waitingFor && <p className="card border-accent/40 text-sm text-accent">{t("projects.work.waiting", { gate: work.waitingFor })}</p>}
+    {work.lastError && <p role="alert" className="card border-bad/40 text-sm text-bad">{work.lastError.message}</p>}
+    {work.kind === "photo" && status.status === "error" && <PhotoRetryButton projectId={id} workId={work.id} initialBudgetUsd={typeof work.input.budgetUsd === "number" ? work.input.budgetUsd : undefined} />}
+    {work.kind === "character" && <Link className="text-sm text-accent underline" href={characterHref}>{t("projects.tabs.characters")}</Link>}
+    <section className="space-y-3"><h2 className="text-lg font-semibold">{t("projects.detail.outputsSection")}</h2>{outputs.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{outputs.map((item) => <OutputCard key={item.id} className="overflow-hidden p-0"><img className="aspect-square w-full object-cover" src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} /><p className="px-3 py-2 text-xs text-muted">{item.title ?? t("gallery.untitled")}</p></OutputCard>)}</div> : <EmptyState>{t("projects.detail.outputsEmpty")}</EmptyState>}</section>
+  </WorkShell>;
 }

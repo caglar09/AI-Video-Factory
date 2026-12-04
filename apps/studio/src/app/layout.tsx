@@ -18,14 +18,20 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang={locale}>
       <body className="min-h-screen antialiased">
         <LocaleProvider locale={locale}>
+          <a
+            href="#main"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-xl focus:bg-accent focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-accent-ink"
+          >
+            {t("nav.skipToContent")}
+          </a>
           <header className="border-b border-line">
-            <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-              <Link href="/" className="flex items-center gap-2 font-semibold">
-                <span className="inline-block h-3 w-3 rounded-full bg-accent" />
-                AI Video Factory
-                <span className="text-xs font-normal text-muted">v{update.current}</span>
+            <div className="mx-auto flex max-w-screen-2xl items-center justify-between gap-3 px-4 py-3">
+              <Link href="/" className="flex min-w-0 items-center gap-2 font-semibold">
+                <span className="inline-block h-3 w-3 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                <span className="truncate">AI Video Factory</span>
+                <span className="shrink-0 text-xs font-normal text-muted">v{update.current}</span>
               </Link>
-              <div className="flex flex-wrap items-center justify-end gap-3">
+              <div className="flex shrink-0 items-center justify-end gap-2 md:gap-3">
                 <NavMenu />
                 <LanguageSwitch />
               </div>
@@ -44,7 +50,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               </div>
             </div>
           )}
-          <main className="mx-auto max-w-screen-2xl px-4 py-8">{children}</main>
+          <main id="main" tabIndex={-1} className="mx-auto max-w-screen-2xl px-4 py-8 pb-24 md:pb-8 focus:outline-none">{children}</main>
         </LocaleProvider>
       </body>
     </html>

@@ -8,7 +8,7 @@ export * from "./library.ts";
 export * from "./samples.ts";
 export * from "./custom-styles.ts";
 export * from "./series.ts";
-export { acquireLock, acquireLockForKey, deadLock, liveLock } from "./lock.ts";
+export { acquireLock, acquireLockForKey, deadLock, liveLock, liveLockForKey } from "./lock.ts";
 export type { RunLock } from "./lock.ts";
 export * from "./quality.ts";
 export * from "./research.ts";

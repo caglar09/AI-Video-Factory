@@ -20,7 +20,7 @@ Turn a topic into a narrated, animated YouTube video. Claude agents write the st
 - **Shorts from your own footage:** upload videos and photos, pick a length (15–180 s), and AI edits a 9:16 Short with narration or the original speech, captions, on-screen texts, music and sound effects.
 - **Motion-graphics films:** from a brief, brand colours and a logo, a film of kinetic type, charts, diagrams, card montages, particle fields and 3D objects cut on the beat to a synthesized score; no people, no drawings, narration optional, 16:9 or 9:16.
 - **Shorts from a YouTube video:** a long video of yours is analysed scene by scene into a scene log, cuts and ranked Short candidates; the ones you pick become vertical Shorts.
-- **Any model through ACP:** besides Claude, each agent can run on an Agent Client Protocol agent such as Antigravity (`agy`), with its Gemini, Claude or GPT-OSS models, picked per agent on the Models page. A motion-graphics film without narration whose agents all run this way costs nothing.
+- **Any model through ACP:** besides Claude, each agent can run on an Agent Client Protocol agent such as Antigravity (`agy`), with its Gemini, Claude or GPT-OSS models, picked per agent on the **Settings → Agents and models** page (`/settings/agents`). A motion-graphics film without narration whose agents all run this way costs nothing.
 - **Review throughout production:** script and concept approvals, shot previews and drawing checks. Before the render every frame is checked against a checklist and must score 8/10; scenes below the bar are replanned, and while any stays below, the render waits for your approval. Re-create selected shots with a note, and play an episode in the browser without rendering it.
 - **Resumable, cost-aware production:** saved stage progress, generation caching, provider fallback and estimates before paid calls.
 
@@ -28,7 +28,7 @@ What each kind asks for, the steps it goes through and what it delivers are unde
 
 ## Media Studio
 
-This repository includes four Media Studio work tools: **Photo** for single images, variations and prompt batches; **Characters** for shared character records and reviewable identity cards; **Game assets** for icon and item sets, transparent PNGs and sprite atlases; and **3D models** for simple prompt-built GLB objects. **Video** uses the existing episode pipeline with YouTube, Shorts, Instagram Reels and TikTok presets. The Studio puts these tools under **Tools**; the CLI supports photo, character, game-asset and model3d work. See [examples](examples/README.md) for sample inputs and commands.
+This repository includes four Media Studio work tools: **Photo** for single images, variations and prompt batches; **Characters** for shared character records and reviewable identity cards; **Game assets** for icon and item sets, transparent PNGs and sprite atlases; and **3D models** for simple prompt-built GLB objects. **Video** uses the existing episode pipeline with YouTube, Shorts, Instagram Reels and TikTok presets. **Projects** (`/projects`) groups works, output counts, status and costs by project; auto-created video preset projects are marked `auto-video`, hidden in tool pickers, and grouped under a collapsed **Videos (auto)** section. The Studio shows pending approvals, errors and recent outputs on the **Home** dashboard (`/`), moves the full video list to `/videos`, and puts all creation tools under **+ Create** (`/create`); the CLI supports photo, character, game-asset and model3d work. See [examples](examples/README.md) for sample inputs and commands.
 
 ## Quick start
 
@@ -53,7 +53,7 @@ pnpm studio
 
 Open **<http://localhost:3100>**, create an episode and review its script and concept before production. For smooth in-browser episode playback, use `pnpm studio:build` followed by `pnpm studio:start`.
 
-To make your first photo, create or select a project in **Tools → Photo**, enter a prompt and budget cap, then start the work. For CLI use, copy the project ID from Studio and run `pnpm ys photo new <project-id> --prompt "A red bicycle leaning against a sunlit brick wall" --budget 1`. Photo generation needs an available image provider and may use paid provider quota; `pnpm doctor:setup` itself never generates media.
+To make your first photo, create or select a project in **+ Create → Photo** (`/create/photo`), enter a prompt and budget cap, then start the work. For CLI use, copy the project ID from Studio and run `pnpm ys photo new <project-id> --prompt "A red bicycle leaning against a sunlit brick wall" --budget 1`. Photo generation needs an available image provider and may use paid provider quota; `pnpm doctor:setup` itself never generates media.
 
 To inspect your setup or try a local render without paid API calls:
 
@@ -68,15 +68,15 @@ Assets, the cost ledger and episodes are stored under `.data` by default. The St
 
 ## Photo tool
 
-The **Tools → Photo** screen creates one image, seeded variations, or a batch of prompts. Choose an aspect ratio, style lock, and optional ready identity card; prompt improvement uses the existing art-director agent. Each photo work requires a USD budget cap: only paid image generation counts, while LLM costs are shown separately. Provider size mappings are unverified, so output currently uses the medium preset. Generated images are saved to the shared gallery. The CLI supports `pnpm ys photo new <project-id> --prompt "..." --budget 1` and `pnpm ys photo run <project-id> <work-id>`.
+The **+ Create → Photo** (`/create/photo`) screen creates one image, seeded variations, or a batch of prompts. Choose an aspect ratio, style lock, and optional ready identity cards or gallery reference images (`i2i_multiref`); prompt improvement uses the existing art-director agent. Each photo work requires a USD budget cap: only paid image generation counts, while LLM costs are shown separately. Provider size mappings are unverified, so output currently uses the medium preset. Generated images are saved to the shared library (`/library`) and shown on the project work page (`/projects/<id>/works/<work-id>`). The CLI supports `pnpm ys photo new <project-id> --prompt "..." --budget 1`, `pnpm ys photo new <project-id> --prompt "..." [--ref item-id] --dry-run`, and `pnpm ys photo run <project-id> <work-id>`.
 
 ## Video tool
 
-The **Tools → Video** entry opens the existing episode pipeline with YouTube 16:9 or YouTube Shorts, Instagram Reels, and TikTok 9:16 presets. The selected approved shared character keeps its style pack and line style through the character bank. Each new video creates a project and a `video` work record linked to the episode id; episode state and rendering continue through the existing pipeline.
+The **+ Create → Video** entry opens the existing episode pipeline with YouTube 16:9 or YouTube Shorts, Instagram Reels, and TikTok 9:16 presets. The selected approved shared character keeps its style pack and line style through the character bank. Each new video creates an `auto-video` project and a `video` work record linked to the episode id; episode state and rendering continue through the existing pipeline.
 
 ## Game asset tool
 
-**Tools → Game asset** creates 1–30 named icons, items, tiles, or UI images with a required style description or style lock and an optional approved character card. Only paid image generation counts toward the per-work USD cap; LLM ledger entries use `llm` and remain outside it. `pnpm ys game-asset new <project-id> --asset-name "Potion" --style "pixel art" --max-cost-usd 2 --count 30 --dry-run` prints a provider and cost estimate without creating a work or calling a provider. Remove `--dry-run` to start generation; resume with `pnpm ys game-asset run <project-id> <work-id>`. If a result is unknown, select its item explicitly with `--retry-item 0` before another paid attempt. After reviewing and approving the transparency previews in Studio, QC-flagged items are accepted into the atlas and retain their QC findings. The work creates one deterministic, unrotated MaxRects atlas with a TexturePacker/Phaser-compatible JSON manifest. Padding defaults to 2 px; the configurable page is capped at 4096×4096 and supports optional edge extrusion. Studio shows the atlas preview and separate manifest, sheet, and preview downloads. The shared Gallery can filter all items, photos, characters, or game assets; the `/api/gallery` endpoint accepts the same `kind` filter. `pnpm ys game-asset export <project-id> <work-id> [--output-dir atlas-folder]` downloads approved outputs to disk; it does not generate new images.
+**+ Create → Game asset** creates 1–30 named icons, items, tiles, or UI images with a required style description or style lock and an optional approved character card. Only paid image generation counts toward the per-work USD cap; LLM ledger entries use `llm` and remain outside it. `pnpm ys game-asset new <project-id> --asset-name "Potion" --style "pixel art" --max-cost-usd 2 --count 30 --dry-run` prints a provider and cost estimate without creating a work or calling a provider. Remove `--dry-run` to start generation; resume with `pnpm ys game-asset run <project-id> <work-id>`. If a result is unknown, select its item explicitly with `--retry-item 0` before another paid attempt. After reviewing and approving the transparency previews in Studio, QC-flagged items are accepted into the atlas and retain their QC findings. The work creates one deterministic, unrotated MaxRects atlas with a TexturePacker/Phaser-compatible JSON manifest. Padding defaults to 2 px; the configurable page is capped at 4096×4096 and supports optional edge extrusion. Studio shows the atlas preview and separate manifest, sheet, and preview downloads. The shared Library (`/library`) can filter all items, photos, characters, or game assets; the `/api/gallery` endpoint accepts the same `kind` filter. `pnpm ys game-asset export <project-id> <work-id> [--output-dir atlas-folder]` downloads approved outputs to disk; it does not generate new images.
 
 The **Characters** screen creates shared character records and identity cards with front/side/back views, four expressions and four poses. A card stays in draft until a person approves it in Studio. CLI commands include `pnpm ys character list`, `pnpm ys character create --name "Mina" --desc "Short dark hair, blue jacket"`, and `pnpm ys character new <project-id> --character <character-id> --budget 2`.
 
@@ -84,11 +84,11 @@ When OmniRoute i2i is enabled, trying its subscription/free provider ahead of pa
 
 ### 3D model tool (prototype)
 
-The **Tools → 3D model** (`/tools/model3d`) screen turns a single object prompt and optional style pack into a binary `.glb` file. The `model3d-designer` agent outputs a Zod-validated JSON recipe of primitives (`box`, `cylinder`, `sphere`, `cone`, `torus` with bounded parts, groups, transforms, and PBR colour/roughness/metalness); model-written code is never executed. Code builds the `three.js` scene and exports `.glb` in Node, saves it to the shared gallery (`media: "model3d"`), and pauses at the `preview` gate. On the work page you can inspect the object in a rotatable `GLTFLoader` + `OrbitControls` browser preview, download the `.glb` file, rebuild, or approve it. The CLI supports `pnpm ys model3d new <project-id> --prompt "..." [--style-pack <id>] [--approve]`, `pnpm ys model3d run <project-id> <work-id>`, and `pnpm ys model3d approve <project-id> <work-id>`.
+The **+ Create → 3D model** (`/create/model3d`) screen turns a single object prompt and optional style pack into a binary `.glb` file. The `model3d-designer` agent outputs a Zod-validated JSON recipe of primitives (`box`, `cylinder`, `sphere`, `cone`, `torus` with bounded parts, groups, transforms, and PBR colour/roughness/metalness); model-written code is never executed. Code builds the `three.js` scene and exports `.glb` in Node, saves it to the shared gallery (`media: "model3d"`), and pauses at the `preview` gate. On the work page you can inspect the object in a rotatable `GLTFLoader` + `OrbitControls` browser preview, download the `.glb` file, rebuild, or approve it. The CLI supports `pnpm ys model3d new <project-id> --prompt "..." [--style-pack <id>] [--approve]`, `pnpm ys model3d run <project-id> <work-id>`, and `pnpm ys model3d approve <project-id> <work-id>`.
 
-## Episode types
+## Video types
 
-In the Studio, **New episode** has five tabs: **Episode from a topic**, **Short from your footage**, **From YouTube**, **Motion-graphics film** and **Video**. Each one takes different input and produces something different. The CLI equivalent of each tab follows its description. After `episode new` prints the episode ID, run it with `pnpm ys episode run <id>` and check it with `pnpm ys episode show <id>`.
+In the Studio, **+ Create → Video** (`/create/video`) has five tabs: **Video**, **Video from a topic**, **Short from your footage**, **From YouTube** and **Motion-graphics film**. Each one takes different input and produces something different. The CLI equivalent of each tab follows its description. After `episode new` prints the episode ID, run it with `pnpm ys episode run <id>` and check it with `pnpm ys episode show <id>`.
 
 ### Episode from a topic
 
@@ -361,9 +361,9 @@ pnpm ys episode run <id>
 - `--no-captions` and `--no-qa` turn the matching switch off.
 - `--budget` defaults to 5.
 
-### Models
+### Agents and models
 
-Every agent above can run on Claude or on an ACP agent, chosen per agent on the Studio's **Models** page. The [CLI guide](docs/CLI.md) covers approvals, retries, `--until`/`--from`/`--only` stage runs and character reuse.
+Every agent above can run on Claude or on an ACP agent, chosen per agent on the Studio's **Settings → Agents and models** page (`/settings/agents`). The [CLI guide](docs/CLI.md) covers approvals, retries, `--until`/`--from`/`--only` stage runs and character reuse.
 
 ## Documentation
 

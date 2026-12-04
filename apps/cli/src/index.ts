@@ -40,9 +40,9 @@ Komutlar:
   doctor [--json] [--check-local]    Yerel araçları ve ayarları inceler; üretim yapmaz
   skills [list]                     Kodlama oturumları için 3D skill'leri ve MCP sunucusunun durumu
   skills install [araç...]          Eksikleri ~/.claude'a kurar (tüm projeler; Claude Code, ücretsiz). Ayrıntı: docs/3D_REFERENCES.md
-  plan   --cap <yetenek>            Para harcamadan router sıralamasını gösterir
+  plan   --cap <yetenek> [--ref yol]...  Para harcamadan router sıralamasını gösterir
   image  --prompt "..." [--ref yol]...
-  photo new <proje> --prompt "..." --budget <USD> [--mode variations|batch] [--count 3] [--batch-prompt "..."]...
+  photo new <proje> --prompt "..." [--budget <USD> | --dry-run] [--mode variations|batch] [--count 3] [--batch-prompt "..."]... [--character id] [--ref itemId]...
   character list | create --name "..." --desc "..." | new <proje> --character <id> --budget <USD> | run <proje> <iş>
   photo run <proje> <iş>              Stüdyo işi veya önceden oluşturulan fotoğraf işini sürdürür
   model3d new <proje> --prompt "..." [--style-pack <id>] [--approve]
@@ -424,9 +424,13 @@ async function main(): Promise<void> {
 
   let req: GenerationRequest;
   switch (command) {
-    case "plan":
-      req = { ...base, capability: Capability.parse(values.cap), text: values.text, voiceId: values.voice };
+    case "plan": {
+      const refs = await Promise.all((values.ref ?? []).map((p) => loadRef(p, "character")));
+      const cap = Capability.parse(values.cap);
+      // Referans görselleri verildiğinde t2i seçilmiş olsa bile i2i_multiref olarak planla.
+      req = { ...base, capability: refs.length && cap === "t2i" ? "i2i_multiref" : cap, text: values.text, voiceId: values.voice, ...(refs.length ? { refs } : {}) };
       break;
+    }
     case "image": {
       const refs = await Promise.all((values.ref ?? []).map((p) => loadRef(p, "character")));
       req = { ...base, capability: refs.length ? "i2i_multiref" : "t2i", refs };
@@ -490,8 +494,27 @@ async function main(): Promise<void> {
         tier: values.tier,
         quality: values.quality,
         providerId: values.provider,
+        characterId: values.character,
+        referenceItemIds: values.ref ?? [],
         budgetUsd: values.budget ? positive("--budget", values.budget) : undefined,
       });
+      if (!state && values["dry-run"]) {
+        const hasRefs = Boolean(input.characterId || input.characterIds.length || input.referenceItemIds.length);
+        const count = input.mode === "batch" ? input.batchPrompts.length : input.mode === "variations" ? input.count : 1;
+        const refCount = new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])]).size + input.referenceItemIds.length;
+        const plan = gateway.plan(
+          {
+            capability: hasRefs ? "i2i_multiref" : "t2i",
+            quality: input.quality,
+            prompt: input.prompt || input.batchPrompts[0],
+            aspectRatio: input.aspectRatio,
+            ...(hasRefs ? { refs: Array.from({ length: Math.max(1, refCount) }, () => ({ role: "character" as const, bytes: new Uint8Array(), mimeType: "image/png" })) } : {}),
+          },
+          { tier: input.tier, useLocal: !values["no-local"], allow: input.providerId ? [input.providerId] : undefined },
+        );
+        console.log(JSON.stringify({ projectId, count, capability: hasRefs ? "i2i_multiref" : "t2i", estimateMicroUsd: plan[0] ? plan[0].estimateMicros * count : null, providers: plan.map(({ adapter, estimateMicros }) => ({ id: adapter.id, perItemMicroUsd: estimateMicros })) }, null, 2));
+        return;
+      }
       if (!state && input.budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
       const work = state ?? await repo.createWork(projectId, "photo", input);
       const agentDeps = await photoAgentDependencies(store, ledger, work.id, console.error);
@@ -544,7 +567,8 @@ async function main(): Promise<void> {
       const input = existing ? parseGameAssetProductionInput(existing.input) : makeInput(projectId);
       const gateway = new MediaGateway({ providers, store, ledger, log: (m) => console.error(`· ${m}`) });
       if (!existing && values["dry-run"]) {
-        const plan = gateway.plan({ capability: input.characterId ? "i2i_multiref" : "t2i", quality: "standard", prompt: input.description }, { tier: "economy", useLocal: true });
+        const hasRefs = Boolean(input.characterId || input.characterIds.length);
+        const plan = gateway.plan({ capability: hasRefs ? "i2i_multiref" : "t2i", quality: "standard", prompt: input.description }, { tier: "economy", useLocal: true });
         console.log(JSON.stringify({ projectId, count: input.count, assetType: input.assetType, styleLockId: input.styleLockId, styleDescription: input.styleDescription, maxCostMicroUsd: input.maxCostMicroUsd, estimateMicroUsd: plan[0] ? plan[0].estimateMicros * input.count : null, providers: plan.map(({ adapter, estimateMicros }) => ({ id: adapter.id, perItemMicroUsd: estimateMicros })) }, null, 2));
         return;
       }

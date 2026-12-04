@@ -1,6 +1,7 @@
-import { GalleryItem, LocalizedError, msg, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type GameAssetItemState, type GalleryMedia, type WorkKindId } from "@ys/core";
+import { GalleryItem, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type GameAssetItemState, type Micros, type WorkKindId } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
-import { acquireLockForKey } from "./lock.ts";
+import { acquireLock, acquireLockForKey, liveLock } from "./lock.ts";
+import { summaryStatus, type EpisodeSummary } from "./summaries.ts";
 
 const putJson = (store: AssetStore, key: string, value: unknown) => store.put(key, new TextEncoder().encode(JSON.stringify(value)), "application/json");
 async function getJson<T>(store: AssetStore, key: string): Promise<T | null> {
@@ -12,10 +13,36 @@ function validateId(id: string): void {
   if (typeof id !== "string" || !ID_PATTERN.test(id)) throw new LocalizedError(msg("err.work.invalidId", { id: String(id) }));
 }
 
+export type ProjectKind = "auto-video" | "standard";
+
 export interface Project {
   id: string;
   name: string;
   createdAt: string;
+  kind?: ProjectKind;
+  defaultStylePackId?: string;
+  defaultCharacterIds?: string[];
+}
+
+const projectMigrationKey = "projects/.migrations/phase7.json";
+const projectMigrationLockKey = "projects/.migrations/phase7.lock";
+const projectMigrationLockId = "phase7-migration";
+interface ProjectMigrationRecord {
+  addedWorks: { projectId: string; workId: string }[];
+  markedProjects: string[];
+  createdDefaultProjectId?: string;
+  createdDefaultIntent?: boolean;
+}
+
+export interface EpisodeMigrationResult {
+  createdDefault: boolean;
+  linkedEpisodes: number;
+  markedProjects: number;
+  skippedEpisodes: number;
+  skippedEpisodeIds: string[];
+  removedWorks: number;
+  restoredProjects: number;
+  removedDefault: boolean;
 }
 
 export interface WorkState {
@@ -45,10 +72,33 @@ const makeId = (name: string) => `${new Date().toISOString().slice(0, 10)}-${nam
 export class ProjectRepo {
   constructor(private readonly store: AssetStore) {}
 
-  async create(name: string): Promise<Project> {
-    const project = { id: makeId(name), name: name.trim(), createdAt: new Date().toISOString() };
+  async create(name: string, opts?: { kind?: ProjectKind }): Promise<Project> {
+    const project: Project = {
+      id: makeId(name),
+      name: name.trim(),
+      createdAt: new Date().toISOString(),
+      ...(opts?.kind ? { kind: opts.kind } : {}),
+    };
     await putJson(this.store, projectKey(project.id), project);
     return project;
+  }
+
+  async update(id: string, patch: { name?: string; kind?: ProjectKind | null; defaultStylePackId?: string | null; defaultCharacterIds?: string[] }): Promise<Project | null> {
+    validateId(id);
+    const current = await this.get(id);
+    if (!current) return null;
+    const name = patch.name !== undefined ? patch.name.trim() : current.name;
+    if (!name) throw new LocalizedError(msg("api.project.name"));
+    const kind = patch.kind === null ? undefined : patch.kind ?? current.kind;
+    const next: Project = {
+      ...current,
+      name,
+      ...(patch.kind === null ? { kind: undefined } : kind ? { kind } : {}),
+      ...(patch.defaultStylePackId !== undefined ? patch.defaultStylePackId ? { defaultStylePackId: patch.defaultStylePackId } : { defaultStylePackId: undefined } : {}),
+      ...(patch.defaultCharacterIds !== undefined ? { defaultCharacterIds: patch.defaultCharacterIds } : {}),
+    };
+    await putJson(this.store, projectKey(id), next);
+    return next;
   }
 
   async get(id: string): Promise<Project | null> {
@@ -106,17 +156,134 @@ export class ProjectRepo {
   }
 }
 
+async function findOrCreateGeneralProject(store: AssetStore): Promise<Project> {
+  const repo = new ProjectRepo(store);
+  return (await repo.list()).find((project) => project.name.trim().toLocaleLowerCase("tr") === "genel") ?? repo.create("Genel");
+}
+
+/** Varsayılan projeyi aynı kilitle oluşturur; eşzamanlı episode istekleri aynı projeyi alır. */
+export async function getOrCreateGeneralProject(store: AssetStore): Promise<Project> {
+  const release = await acquireLockForKey(store, projectMigrationLockId, projectMigrationLockKey);
+  try { return await findOrCreateGeneralProject(store); }
+  finally { await release(); }
+}
+
+/** Projesiz eski videolara yalnız work meta kaydı ekler; bölüm dosyalarına dokunmaz. */
+export async function migrateEpisodes(store: AssetStore, options: { dryRun?: boolean; rollback?: boolean } = {}): Promise<EpisodeMigrationResult> {
+  if (options.dryRun && !options.rollback) return migrateEpisodesUnlocked(store, options);
+  const release = await acquireLockForKey(store, projectMigrationLockId, projectMigrationLockKey);
+  try { return await migrateEpisodesUnlocked(store, options); }
+  finally { await release(); }
+}
+
+async function migrationEpisodeLock(store: AssetStore, episodeId: string): Promise<"running" | "invalid" | undefined> {
+  try { return await liveLock(store, episodeId) ? "running" : undefined; }
+  catch (error) {
+    if (isLocalizedError(error) && error.text.key === "err.lock.invalid") return "invalid";
+    throw error;
+  }
+}
+
+async function migrateEpisodesUnlocked(store: AssetStore, options: { dryRun?: boolean; rollback?: boolean }): Promise<EpisodeMigrationResult> {
+  const repo = new ProjectRepo(store);
+  const manifestBytes = await store.get(projectMigrationKey);
+  const manifest = manifestBytes ? JSON.parse(new TextDecoder().decode(manifestBytes)) as ProjectMigrationRecord : { addedWorks: [], markedProjects: [] };
+  const result: EpisodeMigrationResult = { createdDefault: false, linkedEpisodes: 0, markedProjects: 0, skippedEpisodes: 0, skippedEpisodeIds: [], removedWorks: 0, restoredProjects: 0, removedDefault: false };
+
+  if (options.rollback) {
+    if (!manifestBytes) return result;
+    for (const work of manifest.addedWorks) {
+      if ((await repo.getWork(work.projectId, work.workId))?.input.migration === "phase7") {
+        await repo.deleteWork(work.projectId, work.workId);
+        result.removedWorks++;
+      }
+    }
+    for (const projectId of manifest.markedProjects) {
+      if ((await repo.get(projectId))?.kind === "auto-video") {
+        await repo.update(projectId, { kind: null });
+        result.restoredProjects++;
+      }
+    }
+    const defaultProjectId = manifest.createdDefaultIntent
+      ? manifest.createdDefaultProjectId ?? (await repo.list()).find((project) => project.name.trim().toLocaleLowerCase("tr") === "genel")?.id
+      : undefined;
+    if (defaultProjectId && await repo.get(defaultProjectId) &&
+      (await store.list(`projects/${defaultProjectId}/`)).filter((key) => key !== projectKey(defaultProjectId)).length === 0 &&
+      (await listGallery(store, { projectId: defaultProjectId })).length === 0) {
+      await store.delete(projectKey(defaultProjectId));
+      result.removedDefault = true;
+    }
+    await store.delete(projectMigrationKey);
+    return result;
+  }
+
+  const projects = await repo.list();
+  const projectWorks = await Promise.all(projects.map(async (project) => [project, await repo.listWorks(project.id)] as const));
+  const toMark = projectWorks.filter(([project, works]) => !project.kind && isAutoVideoProject(project, works)).map(([project]) => project.id);
+  const episodes = (await store.list("episodes/")).filter((key) => /^episodes\/[^/]+\/state\.json$/.test(key));
+  const linkedIds = new Set(projectWorks.flatMap(([, works]) => works.filter((work) => work.kind === "video").map((work) => work.input.episodeId).filter((id): id is string => typeof id === "string")));
+  const unlinked = episodes.map((key) => key.split("/")[1]!).filter((id) => !linkedIds.has(id));
+  const locks = await Promise.all(unlinked.map((id) => migrationEpisodeLock(store, id)));
+  result.createdDefault = !projects.some((project) => project.name.trim().toLocaleLowerCase("tr") === "genel");
+  result.linkedEpisodes = unlinked.filter((_, index) => !locks[index]).length;
+  result.skippedEpisodeIds = unlinked.filter((_, index) => Boolean(locks[index]));
+  result.skippedEpisodes = result.skippedEpisodeIds.length;
+  result.markedProjects = toMark.length;
+  if (options.dryRun) return result;
+
+  result.linkedEpisodes = 0;
+  result.skippedEpisodes = 0;
+  result.skippedEpisodeIds = [];
+  const nextManifest: ProjectMigrationRecord = {
+    addedWorks: [...manifest.addedWorks],
+    markedProjects: [...manifest.markedProjects],
+    ...(manifest.createdDefaultProjectId ? { createdDefaultProjectId: manifest.createdDefaultProjectId } : {}),
+    ...(result.createdDefault || manifest.createdDefaultIntent ? { createdDefaultIntent: true } : {}),
+  };
+  await putJson(store, projectMigrationKey, nextManifest);
+  const general = projects.find((project) => project.name.trim().toLocaleLowerCase("tr") === "genel") ?? await repo.create("Genel");
+  nextManifest.createdDefaultProjectId ??= general.id;
+  await putJson(store, projectMigrationKey, nextManifest);
+  for (const projectId of toMark) {
+    if (!nextManifest.markedProjects.includes(projectId)) nextManifest.markedProjects.push(projectId);
+    await putJson(store, projectMigrationKey, nextManifest);
+    await repo.update(projectId, { kind: "auto-video" });
+  }
+  for (const [index, episodeId] of unlinked.entries()) {
+    if (locks[index]) {
+      result.skippedEpisodes++;
+      result.skippedEpisodeIds.push(episodeId);
+      continue;
+    }
+    let release: (() => Promise<void>) | undefined;
+    try {
+      release = await acquireLock(store, episodeId);
+      const work: WorkState = {
+        id: randomId(), projectId: general.id, kind: "video", createdAt: new Date().toISOString(),
+        input: { episodeId, migration: "phase7", projectCreatedForEpisode: false }, done: {}, approved: {}, stats: {},
+      };
+      nextManifest.addedWorks.push({ projectId: general.id, workId: work.id });
+      await putJson(store, projectMigrationKey, nextManifest);
+      await repo.saveWork(work);
+      result.linkedEpisodes++;
+    } catch (error) {
+      if (isLocalizedError(error) && error.text.key === "err.lock.busy") {
+        result.skippedEpisodes++;
+        result.skippedEpisodeIds.push(episodeId);
+      } else throw error;
+    } finally {
+      await release?.();
+    }
+  }
+  result.markedProjects = toMark.length;
+  return result;
+}
+
 export async function deleteProject(store: AssetStore, id: string): Promise<number> {
   validateId(id);
   let count = 0;
-  const galleryKeys = (await store.list("gallery/items/")).filter((key) => key.endsWith(".json"));
-  for (const key of galleryKeys) {
-    const item = await getJson<{ source?: { projectId?: string } }>(store, key).catch(() => null);
-    if (item?.source?.projectId === id) {
-      await store.delete(key);
-      count++;
-    }
-  }
+  const galleryItems = (await readGalleryIndex(store)).items.filter((item) => item.projectId === id);
+  for (const item of galleryItems) if (await deleteGalleryItem(store, item.id)) count++;
   const prefix = projectPrefixes(id)[0]!;
   const keys = await store.list(prefix);
   const metadata = projectKey(id);
@@ -135,6 +302,163 @@ export async function deleteProject(store: AssetStore, id: string): Promise<numb
 
 export type GalleryInput = Omit<GalleryItem, "id" | "key" | "bytes" | "createdAt">;
 
+export interface GalleryIndexItem {
+  id: string;
+  kind: WorkKindId;
+  projectId: string;
+  characterIds: string[];
+  style?: string;
+  status: string;
+  createdAt: string;
+  title?: string;
+  searchText: string;
+}
+
+export interface GalleryIndex {
+  version: number;
+  items: GalleryIndexItem[];
+}
+
+export interface GalleryFilter {
+  kind?: WorkKindId;
+  kinds?: readonly WorkKindId[];
+  projectId?: string;
+  characterId?: string;
+  stylePack?: string;
+  status?: string;
+  q?: string;
+  from?: string;
+  to?: string;
+  offset?: number;
+  limit?: number;
+}
+
+export interface GalleryPage {
+  items: GalleryItem[];
+  total: number;
+  offset: number;
+  limit: number;
+  characterIds: string[];
+  styles: string[];
+}
+
+const GALLERY_INDEX_KEY = "gallery/index.json";
+const GALLERY_INDEX_VERSION = 1;
+const GALLERY_INDEX_RETRIES = 25;
+const galleryJson = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+
+function normalizedSearch(value: string): string {
+  return value.toLocaleLowerCase("tr").replaceAll("ı", "i");
+}
+
+function galleryIndexItem(item: GalleryItem): GalleryIndexItem {
+  return {
+    id: item.id,
+    kind: item.source.kind,
+    projectId: item.source.projectId,
+    characterIds: item.characterIds,
+    ...(item.stylePack ? { style: item.stylePack } : {}),
+    status: "completed",
+    createdAt: item.createdAt,
+    ...(item.title ? { title: item.title } : {}),
+    searchText: normalizedSearch([item.title, item.prompt, item.providerId, ...item.tags].filter(Boolean).join(" ")),
+  };
+}
+
+function validGalleryIndexItem(value: unknown): value is GalleryIndexItem {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<GalleryIndexItem>;
+  return typeof item.id === "string" && GALLERY_ITEM_ID.test(item.id) &&
+    typeof item.kind === "string" && WORK_KINDS.includes(item.kind as WorkKindId) &&
+    typeof item.projectId === "string" && Array.isArray(item.characterIds) && item.characterIds.every((id) => typeof id === "string") &&
+    (item.style === undefined || typeof item.style === "string") && typeof item.status === "string" &&
+    typeof item.createdAt === "string" && (item.title === undefined || typeof item.title === "string") && typeof item.searchText === "string";
+}
+
+function parseGalleryIndex(bytes: Uint8Array | null): GalleryIndex | undefined {
+  if (!bytes) return undefined;
+  try {
+    const value = JSON.parse(new TextDecoder().decode(bytes)) as Partial<GalleryIndex>;
+    return value.version === GALLERY_INDEX_VERSION && Array.isArray(value.items) && value.items.every(validGalleryIndexItem)
+      ? { version: GALLERY_INDEX_VERSION, items: value.items }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function buildGalleryIndex(store: AssetStore): Promise<GalleryIndex> {
+  const keys = (await store.list("gallery/items/")).filter((key) => key.endsWith(".json"));
+  const records = await Promise.all(keys.map(async (key) => {
+    try {
+      const value = await getJson<unknown>(store, key);
+      const parsed = GalleryItem.safeParse(value);
+      return parsed.success ? galleryIndexItem(parsed.data) : null;
+    } catch {
+      return null;
+    }
+  }));
+  return { version: GALLERY_INDEX_VERSION, items: records.filter((item): item is GalleryIndexItem => item !== null) };
+}
+
+/** İndeksi eksikse veya sürümü eskidiyse tek CAS yazımıyla yeniden kurar. */
+async function readGalleryIndex(store: AssetStore): Promise<GalleryIndex> {
+  const compareAndSwap = store.compareAndSwap;
+  if (!compareAndSwap) throw new LocalizedError(msg("err.gallery.indexUnavailable"));
+  for (let attempt = 0; attempt < GALLERY_INDEX_RETRIES; attempt++) {
+    const current = await store.get(GALLERY_INDEX_KEY);
+    const index = parseGalleryIndex(current);
+    if (index) return index;
+    const rebuilt = await buildGalleryIndex(store);
+    const written = await compareAndSwap.call(store, GALLERY_INDEX_KEY, current, galleryJson(rebuilt), "application/json");
+    if (written) return rebuilt;
+  }
+  throw new LocalizedError(msg("err.gallery.indexBusy"));
+}
+
+async function mutateGalleryIndex(store: AssetStore, update: (index: GalleryIndex) => GalleryIndex): Promise<GalleryIndex> {
+  const compareAndSwap = store.compareAndSwap;
+  if (!compareAndSwap) throw new LocalizedError(msg("err.gallery.indexUnavailable"));
+  for (let attempt = 0; attempt < GALLERY_INDEX_RETRIES; attempt++) {
+    const current = await store.get(GALLERY_INDEX_KEY);
+    const index = parseGalleryIndex(current) ?? await buildGalleryIndex(store);
+    const next = update(index);
+    const written = await compareAndSwap.call(store, GALLERY_INDEX_KEY, current, galleryJson(next), "application/json");
+    if (written) return next;
+  }
+  throw new LocalizedError(msg("err.gallery.indexBusy"));
+}
+
+function upsertGalleryIndexItem(index: GalleryIndex, item: GalleryIndexItem): GalleryIndex {
+  return { version: GALLERY_INDEX_VERSION, items: [...index.items.filter((current) => current.id !== item.id), item] };
+}
+
+export async function deleteGalleryItem(store: AssetStore, id: string): Promise<boolean> {
+  if (!GALLERY_ITEM_ID.test(id)) throw new LocalizedError(msg("err.gallery.notFound", { id }));
+  const key = `gallery/items/${id}.json`;
+  const existed = (await store.get(key)) !== null;
+  await mutateGalleryIndex(store, (index) => ({ ...index, items: index.items.filter((item) => item.id !== id) }));
+  try {
+    await store.delete(key);
+  } catch (error) {
+    if (existed) {
+      const value = await getJson<unknown>(store, key).catch(() => null);
+      const parsed = GalleryItem.safeParse(value);
+      if (parsed.success) await mutateGalleryIndex(store, (index) => upsertGalleryIndexItem(index, galleryIndexItem(parsed.data)));
+    }
+    throw error;
+  }
+  return existed;
+}
+
+export async function updateGalleryItem(store: AssetStore, value: GalleryItem): Promise<void> {
+  const item = GalleryItem.parse(value);
+  const key = `gallery/items/${item.id}.json`;
+  if (!(await store.get(key))) throw new LocalizedError(msg("err.gallery.notFound", { id: item.id }));
+  await putJson(store, key, item);
+  await mutateGalleryIndex(store, (index) => upsertGalleryIndexItem(index, galleryIndexItem(item)));
+}
+
 export async function addGalleryItem(store: AssetStore, bytes: Uint8Array, meta: GalleryInput): Promise<GalleryItem> {
   validateId(meta.source.projectId);
   validateId(meta.source.workId);
@@ -143,19 +467,279 @@ export async function addGalleryItem(store: AssetStore, bytes: Uint8Array, meta:
   const key = `gallery/blobs/${hash}.${extension || "bin"}`;
   const item = GalleryItem.parse({ ...meta, id: randomId(), key, bytes: bytes.byteLength, createdAt: new Date().toISOString() });
   if (!(await store.get(key))) await store.put(key, bytes, meta.mimeType);
-  await putJson(store, `gallery/items/${item.id}.json`, item);
+  const itemKey = `gallery/items/${item.id}.json`;
+  await putJson(store, itemKey, item);
+  try {
+    await mutateGalleryIndex(store, (index) => upsertGalleryIndexItem(index, galleryIndexItem(item)));
+  } catch (error) {
+    await store.delete(itemKey);
+    throw error;
+  }
   return item;
 }
 
-export async function listGallery(store: AssetStore, filter: { kind?: WorkKindId; projectId?: string; characterId?: string } = {}) {
+export async function queryGallery(store: AssetStore, filter: GalleryFilter = {}): Promise<GalleryPage> {
   if (filter.projectId) validateId(filter.projectId);
-  const keys = (await store.list("gallery/items/")).filter((key) => key.endsWith(".json"));
-  const items: (GalleryItem | null)[] = await Promise.all(keys.map((key) => getJson<unknown>(store, key).then((value) => value ? GalleryItem.parse(value) : null).catch(() => null)));
-  return items.filter((item): item is NonNullable<typeof item> => !!item &&
-    (!filter.kind || item.source.kind === filter.kind) &&
-    (!filter.projectId || item.source.projectId === filter.projectId) &&
-    (!filter.characterId || item.characterIds.includes(filter.characterId))
+  const index = await readGalleryIndex(store);
+  const scoped = index.items.filter((item) => !filter.projectId || item.projectId === filter.projectId);
+  const characterIds = [...new Set(scoped.flatMap((item) => item.characterIds))].sort();
+  const styles = [...new Set(scoped.flatMap((item) => item.style ? [item.style] : []))].sort();
+  const query = filter.q ? normalizedSearch(filter.q.trim()) : undefined;
+  const matching = scoped.filter((item) =>
+    (!filter.kind || item.kind === filter.kind) &&
+    (!filter.kinds || filter.kinds.includes(item.kind)) &&
+    (!filter.characterId || item.characterIds.includes(filter.characterId)) &&
+    (!filter.stylePack || item.style === filter.stylePack) &&
+    (!filter.status || item.status === filter.status) &&
+    (!filter.from || item.createdAt >= filter.from) &&
+    (!filter.to || item.createdAt.slice(0, 10) <= filter.to) &&
+    (!query || item.searchText.includes(query))
   ).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const offset = Math.max(0, Math.floor(filter.offset ?? 0));
+  const limit = filter.limit === undefined ? 24 : Math.max(1, Math.floor(filter.limit));
+  const selected = matching.slice(offset, offset + limit);
+  const records = await Promise.all(selected.map((entry) => getJson<unknown>(store, `gallery/items/${entry.id}.json`).then((value) => {
+    const parsed = GalleryItem.safeParse(value);
+    return parsed.success && parsed.data.id === entry.id ? parsed.data : null;
+  }).catch(() => null)));
+  return { items: records.filter((item): item is GalleryItem => item !== null), total: matching.length, offset, limit, characterIds, styles };
+}
+
+export async function listGallery(store: AssetStore, filter: GalleryFilter = {}): Promise<GalleryItem[]> {
+  return (await queryGallery(store, { ...filter, limit: filter.limit ?? Number.MAX_SAFE_INTEGER })).items;
+}
+
+export type WorkStatusId = "draft" | "running" | "waiting" | "error" | "stalled" | "done";
+
+export interface WorkStatusInfo {
+  status: WorkStatusId;
+  stage?: string;
+  gate?: string;
+}
+
+/** Tek işin birleşik durumu; video işleri bağlı bölüm özetinden türetilir. */
+export function workStatus(
+  work: WorkState,
+  opts: {
+    jobStatus?: "running" | "done" | "error";
+    locked?: boolean;
+    episode?: EpisodeSummary;
+    now?: number;
+  } = {},
+): WorkStatusInfo {
+  if (work.kind === "video") {
+    if (opts.jobStatus === "running" || opts.locked) {
+      const stage = opts.episode ? summaryStatus(opts.episode, opts.now).stage : undefined;
+      return { status: "running", ...(stage ? { stage } : {}) };
+    }
+    if (opts.episode) {
+      const es = summaryStatus(opts.episode, opts.now);
+      if (es.status === "idle") return { status: "draft", stage: es.stage };
+      if (es.status === "waiting") return { status: "waiting", stage: es.stage, gate: opts.episode.waitingFor };
+      return { status: es.status, stage: es.stage };
+    }
+    if (work.lastError) return { status: "error", stage: work.lastError.stage };
+    if (work.waitingFor) return { status: "waiting", gate: work.waitingFor };
+    if (work.done.render || work.done.review) return { status: "done" };
+    return { status: "draft" };
+  }
+  const stages = WORK_KINDS_BY_ID[work.kind].stages;
+  if (opts.jobStatus === "running" || opts.locked) {
+    return { status: "running", stage: stages.find((s) => !work.done[s]) };
+  }
+  if (work.lastError) return { status: "error", stage: work.lastError.stage };
+  if (work.waitingFor) return { status: "waiting", gate: work.waitingFor };
+  const next = stages.find((s) => !work.done[s]);
+  return next ? { status: "draft", stage: next } : { status: "done" };
+}
+
+/** Video ön ayarının açtığı gizli otomatik proje mi (eski kayıtlar work üzerinden tanınır). */
+export function isAutoVideoProject(project: Project, works: readonly WorkState[]): boolean {
+  if (project.kind === "auto-video") return true;
+  if (project.kind === "standard") return false;
+  return works.length > 0 && works.every((work) => work.kind === "video" && work.input.projectCreatedForEpisode === true);
+}
+
+export interface ProjectKindCounts {
+  works: number;
+  outputs: number;
+  running: number;
+  waiting: number;
+  error: number;
+  done: number;
+}
+
+export interface ProjectSummary {
+  project: Project;
+  autoVideo: boolean;
+  totalWorks: number;
+  totalOutputs: number;
+  running: number;
+  waiting: number;
+  error: number;
+  done: number;
+  byKind: Record<WorkKindId, ProjectKindCounts>;
+  lastOutputAt?: string;
+  lastActivityAt: string;
+  cost: { mediaMicros: number; agentMicros: number; totalMicros: number };
+}
+
+export interface CostEntryLike {
+  episodeId?: string;
+  projectId?: string;
+  workId?: string;
+  capability: Capability;
+  estimateMicros: Micros;
+  cacheHit: boolean;
+}
+
+export interface ProjectSummariesOptions {
+  episodes?: readonly EpisodeSummary[];
+  costs?: readonly CostEntryLike[];
+  runningWorkIds?: ReadonlySet<string>;
+  lockedWorkIds?: ReadonlySet<string>;
+  now?: number;
+}
+
+/** Tek bir projenin tür sayaçlarını, durum özetini, son çıktı tarihini ve maliyetlerini hesaplar. */
+export function summarizeProject(
+  project: Project,
+  works: readonly WorkState[],
+  projectGallery: readonly GalleryItem[],
+  opts: ProjectSummariesOptions = {},
+): ProjectSummary {
+  const episodesById = new Map((opts.episodes ?? []).map((episode) => [episode.id, episode]));
+  const costs = opts.costs ?? [];
+  const byKind = Object.fromEntries(
+    WORK_KINDS.map((kind) => [kind, { works: 0, outputs: 0, running: 0, waiting: 0, error: 0, done: 0 }]),
+  ) as Record<WorkKindId, ProjectKindCounts>;
+
+  let running = 0;
+  let waiting = 0;
+  let error = 0;
+  let done = 0;
+  let totalOutputs = 0;
+  let lastOutputAt: string | undefined;
+  const considerOutput = (at: string) => {
+    if (!lastOutputAt || at > lastOutputAt) lastOutputAt = at;
+  };
+
+  const workIds = new Set<string>();
+  const episodeIds = new Set<string>();
+  for (const work of works) {
+    workIds.add(work.id);
+    const episodeId = work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
+    if (episodeId) episodeIds.add(episodeId);
+    const episode = episodeId ? episodesById.get(episodeId) : undefined;
+    const st = workStatus(work, {
+      jobStatus: opts.runningWorkIds?.has(work.id) ? "running" : undefined,
+      locked: opts.lockedWorkIds?.has(work.id),
+      episode,
+      now: opts.now,
+    });
+    const counts = byKind[work.kind];
+    counts.works++;
+    if (st.status === "running") { counts.running++; running++; }
+    else if (st.status === "waiting") { counts.waiting++; waiting++; }
+    else if (st.status === "error" || st.status === "stalled") { counts.error++; error++; }
+    else if (st.status === "done") { counts.done++; done++; }
+    if (episode?.render) {
+      byKind.video.outputs++;
+      totalOutputs++;
+      considerOutput(episode.render.at);
+    }
+  }
+
+  for (const item of projectGallery) {
+    byKind[item.source.kind].outputs++;
+    totalOutputs++;
+    considerOutput(item.createdAt);
+  }
+
+  let mediaMicros = 0;
+  let agentMicros = 0;
+  for (const entry of costs) {
+    if (entry.cacheHit) continue;
+    const matches =
+      entry.projectId === project.id ||
+      (entry.workId !== undefined && workIds.has(entry.workId)) ||
+      (entry.episodeId !== undefined && (workIds.has(entry.episodeId) || episodeIds.has(entry.episodeId)));
+    if (!matches) continue;
+    if (entry.capability === "llm") agentMicros += entry.estimateMicros;
+    else mediaMicros += entry.estimateMicros;
+  }
+
+  const dates = [project.createdAt, ...(lastOutputAt ? [lastOutputAt] : []), ...works.map((work) => work.createdAt)];
+  const lastActivityAt = dates.reduce((latest, candidate) => (candidate > latest ? candidate : latest));
+
+  return {
+    project,
+    autoVideo: isAutoVideoProject(project, works),
+    totalWorks: works.length,
+    totalOutputs,
+    running,
+    waiting,
+    error,
+    done,
+    byKind,
+    ...(lastOutputAt ? { lastOutputAt } : {}),
+    lastActivityAt,
+    cost: { mediaMicros, agentMicros, totalMicros: mediaMicros + agentMicros },
+  };
+}
+
+/** Tüm projelerin tür sayaçlarını, durum özetlerini, son çıktı tarihini ve maliyetlerini tek galeri taramasıyla toplar. */
+export async function projectSummaries(store: AssetStore, opts: ProjectSummariesOptions = {}): Promise<ProjectSummary[]> {
+  const repo = new ProjectRepo(store);
+  const [projects, gallery] = await Promise.all([repo.list(), listGallery(store)]);
+  const worksByProject = await Promise.all(projects.map((project) => repo.listWorks(project.id)));
+  const galleryByProject = new Map<string, GalleryItem[]>();
+  for (const item of gallery) {
+    const bucket = galleryByProject.get(item.source.projectId);
+    if (bucket) bucket.push(item);
+    else galleryByProject.set(item.source.projectId, [item]);
+  }
+  return projects.map((project, index) => summarizeProject(project, worksByProject[index]!, galleryByProject.get(project.id) ?? [], opts));
+}
+
+export interface ProjectDeleteImpact {
+  project: Project;
+  worksCount: number;
+  galleryItemsCount: number;
+  videoWorksCount: number;
+  episodeIds: string[];
+  hasRunningWork: boolean;
+}
+
+/** Proje silinmeden önce etki özetini (üretimler, galeri kayıtları, bağlı videolar ve çalışan iş durumu) hesaplar. */
+export async function projectDeleteImpact(
+  store: AssetStore,
+  id: string,
+  opts: { runningWorkIds?: ReadonlySet<string>; lockedWorkIds?: ReadonlySet<string>; episodes?: readonly EpisodeSummary[]; now?: number } = {},
+): Promise<ProjectDeleteImpact | null> {
+  const repo = new ProjectRepo(store);
+  const project = await repo.get(id);
+  if (!project) return null;
+  const [works, gallery] = await Promise.all([repo.listWorks(id), listGallery(store, { projectId: id })]);
+  const episodeIds = [...new Set(works.filter((w) => w.kind === "video" && typeof w.input.episodeId === "string").map((w) => String(w.input.episodeId)))];
+  const episodesById = new Map((opts.episodes ?? []).map((episode) => [episode.id, episode]));
+  const hasRunningWork = works.some((work) => {
+    const episode = work.kind === "video" && typeof work.input.episodeId === "string" ? episodesById.get(work.input.episodeId) : undefined;
+    return workStatus(work, {
+      jobStatus: opts.runningWorkIds?.has(work.id) ? "running" : undefined,
+      locked: opts.lockedWorkIds?.has(work.id),
+      episode,
+      now: opts.now,
+    }).status === "running";
+  });
+  return {
+    project,
+    worksCount: works.length,
+    galleryItemsCount: gallery.length,
+    videoWorksCount: works.filter((w) => w.kind === "video").length,
+    episodeIds,
+    hasRunningWork,
+  };
 }
 
 export type WorkStageFn = (state: WorkState, opts: { signal?: AbortSignal }) => Promise<void>;

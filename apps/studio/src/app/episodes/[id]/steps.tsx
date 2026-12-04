@@ -300,8 +300,9 @@ export function ConceptTab({ data, busy, act }: { data: EpisodeResponse; busy: b
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <div className="grid content-start gap-2">
-          <div className="label">{t("concept.voice")}</div>
+          <label className="label" htmlFor="concept-voice">{t("concept.voice")}</label>
           <select
+            id="concept-voice"
             className="field"
             value={state.input.voiceId ?? ""}
             disabled={busy || Boolean(state.done.voice)}
@@ -371,6 +372,7 @@ function ReuseFromLibrary({ data, castId, act }: { data: EpisodeResponse; castId
   if (!options.length) return null;
   return (
     <select
+      aria-label={t("concept.reuseLabel")}
       className="field mt-2 py-1 text-xs"
       value=""
       title={t("concept.reuseHint")}
@@ -512,7 +514,7 @@ function HumanDecision({
   if (rejecting) {
     return (
       <div className="grid gap-2">
-        <textarea className="field min-h-16 text-xs" placeholder={t("gate.notePlaceholder")} value={note} onChange={(e) => setNote(e.target.value)} />
+        <textarea aria-label={t("gate.rejectNoteLabel")} className="field min-h-16 text-xs" placeholder={t("gate.notePlaceholder")} value={note} onChange={(e) => setNote(e.target.value)} />
         <div className="flex gap-2">
           <button
             className="btn-primary py-1 text-xs"
