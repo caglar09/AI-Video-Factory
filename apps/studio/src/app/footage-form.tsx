@@ -54,7 +54,8 @@ export function FootageForm({ projectId }: { projectId?: string }) {
       const body = await response.json() as { items?: GalleryPhoto[] };
       const photos = (body.items ?? []).filter((item) => item.media === "image" && item.mimeType.startsWith("image/"));
       setGalleryPhotos(photos);
-      const preselected = new URLSearchParams(window.location.search).get("galleryItemId");
+      const params = new URLSearchParams(window.location.search);
+      const preselected = params.get("ref") ?? params.get("galleryItemId");
       const item = photos.find((photo) => photo.id === preselected);
       if (item) void addGallery(item);
     }).catch(() => setGalleryPhotos([]));

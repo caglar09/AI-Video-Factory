@@ -1,14 +1,14 @@
 import { formatText, msg, type Msg } from "@ys/core/messages";
 import { describePrice, measuredLatency, type ProviderAdapter, type Quota } from "@ys/media-gateway";
-import type { MessageKey } from "../../lib/i18n";
-import { getI18n } from "../../lib/locale";
-import { catalog, ledgerEntries, quotaOf } from "../../lib/server";
+import type { MessageKey } from "../../../lib/i18n";
+import { getI18n } from "../../../lib/locale";
+import { catalog, ledgerEntries, quotaOf } from "../../../lib/server";
 
 export const dynamic = "force-dynamic";
 
 const QUOTA_UNIT: Record<Quota["unit"], Msg> = { chars: msg("unit.chars"), credits: msg("unit.credits"), usd: msg("unit.usd") };
 
-export default async function PricingPage() {
+export default async function SettingsPricingPage() {
   const { providers, skipped } = catalog();
   const { t, fmt, locale } = await getI18n();
   const { duration, number } = fmt;

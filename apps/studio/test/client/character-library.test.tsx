@@ -216,8 +216,22 @@ describe("unified character library", () => {
     await act(async () => { reject(new Error("offline")); await failed.catch(() => undefined); });
   });
 
-  it("ignores a poll failure after the detail unmounts", async () => {
+  it("ignores a poll response or failure after the detail unmounts", async () => {
     Object.defineProperty(window, "confirm", { configurable: true, value: () => true });
+    let resolvePoll!: (value: Response) => void;
+    const fetcherOk = vi.fn((url: string) =>
+      url.includes("/vector")
+        ? Promise.resolve(json({ job: { status: "running" } }, 202))
+        : new Promise<Response>((done) => { resolvePoll = done; }),
+    );
+    vi.stubGlobal("fetch", fetcherOk);
+    const okView = renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
+    await waitFor(() => expect(fetcherOk).toHaveBeenCalledTimes(2));
+    okView.unmount();
+    await act(async () => { resolvePoll(json({ job: { status: "done" } })); await Promise.resolve(); });
+    expect(router.refresh).not.toHaveBeenCalled();
+
     let rejectPoll!: (reason: unknown) => void;
     const fetcher = vi.fn((url: string) => url.includes("/vector") ? Promise.resolve(json({ job: { status: "running" } }, 202)) : new Promise<Response>((_done, fail) => { rejectPoll = fail; }));
     vi.stubGlobal("fetch", fetcher);

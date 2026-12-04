@@ -74,7 +74,7 @@ export function Model3dWorkView({ initialWork, initialJob }: { initialWork: Work
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href="/tools/model3d" className="text-sm text-accent">← {t("model3d.back")}</Link>
+        <Link href="/create/model3d" className="text-sm text-accent">← {t("model3d.back")}</Link>
         <div className="flex flex-wrap gap-2">
           {STAGES.map((stage) => {
             const label = work.done[stage] ? t("model3d.stageDone") : work.waitingFor === "preview" && stage === "review" ? t("model3d.stageWaiting") : t("model3d.stagePending");

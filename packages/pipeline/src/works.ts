@@ -1,4 +1,4 @@
-import { GalleryItem, isLocalizedError, LocalizedError, msg, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type GameAssetItemState, type Micros, type WorkKindId } from "@ys/core";
+import { GalleryItem, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type GameAssetItemState, type Micros, type WorkKindId } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { acquireLock, acquireLockForKey, liveLock } from "./lock.ts";
 import { summaryStatus, type EpisodeSummary } from "./summaries.ts";
@@ -282,14 +282,8 @@ async function migrateEpisodesUnlocked(store: AssetStore, options: { dryRun?: bo
 export async function deleteProject(store: AssetStore, id: string): Promise<number> {
   validateId(id);
   let count = 0;
-  const galleryKeys = (await store.list("gallery/items/")).filter((key) => key.endsWith(".json"));
-  for (const key of galleryKeys) {
-    const item = await getJson<{ source?: { projectId?: string } }>(store, key).catch(() => null);
-    if (item?.source?.projectId === id) {
-      await store.delete(key);
-      count++;
-    }
-  }
+  const galleryItems = (await readGalleryIndex(store)).items.filter((item) => item.projectId === id);
+  for (const item of galleryItems) if (await deleteGalleryItem(store, item.id)) count++;
   const prefix = projectPrefixes(id)[0]!;
   const keys = await store.list(prefix);
   const metadata = projectKey(id);
@@ -308,6 +302,163 @@ export async function deleteProject(store: AssetStore, id: string): Promise<numb
 
 export type GalleryInput = Omit<GalleryItem, "id" | "key" | "bytes" | "createdAt">;
 
+export interface GalleryIndexItem {
+  id: string;
+  kind: WorkKindId;
+  projectId: string;
+  characterIds: string[];
+  style?: string;
+  status: string;
+  createdAt: string;
+  title?: string;
+  searchText: string;
+}
+
+export interface GalleryIndex {
+  version: number;
+  items: GalleryIndexItem[];
+}
+
+export interface GalleryFilter {
+  kind?: WorkKindId;
+  kinds?: readonly WorkKindId[];
+  projectId?: string;
+  characterId?: string;
+  stylePack?: string;
+  status?: string;
+  q?: string;
+  from?: string;
+  to?: string;
+  offset?: number;
+  limit?: number;
+}
+
+export interface GalleryPage {
+  items: GalleryItem[];
+  total: number;
+  offset: number;
+  limit: number;
+  characterIds: string[];
+  styles: string[];
+}
+
+const GALLERY_INDEX_KEY = "gallery/index.json";
+const GALLERY_INDEX_VERSION = 1;
+const GALLERY_INDEX_RETRIES = 25;
+const galleryJson = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+
+function normalizedSearch(value: string): string {
+  return value.toLocaleLowerCase("tr").replaceAll("ı", "i");
+}
+
+function galleryIndexItem(item: GalleryItem): GalleryIndexItem {
+  return {
+    id: item.id,
+    kind: item.source.kind,
+    projectId: item.source.projectId,
+    characterIds: item.characterIds,
+    ...(item.stylePack ? { style: item.stylePack } : {}),
+    status: "completed",
+    createdAt: item.createdAt,
+    ...(item.title ? { title: item.title } : {}),
+    searchText: normalizedSearch([item.title, item.prompt, item.providerId, ...item.tags].filter(Boolean).join(" ")),
+  };
+}
+
+function validGalleryIndexItem(value: unknown): value is GalleryIndexItem {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<GalleryIndexItem>;
+  return typeof item.id === "string" && GALLERY_ITEM_ID.test(item.id) &&
+    typeof item.kind === "string" && WORK_KINDS.includes(item.kind as WorkKindId) &&
+    typeof item.projectId === "string" && Array.isArray(item.characterIds) && item.characterIds.every((id) => typeof id === "string") &&
+    (item.style === undefined || typeof item.style === "string") && typeof item.status === "string" &&
+    typeof item.createdAt === "string" && (item.title === undefined || typeof item.title === "string") && typeof item.searchText === "string";
+}
+
+function parseGalleryIndex(bytes: Uint8Array | null): GalleryIndex | undefined {
+  if (!bytes) return undefined;
+  try {
+    const value = JSON.parse(new TextDecoder().decode(bytes)) as Partial<GalleryIndex>;
+    return value.version === GALLERY_INDEX_VERSION && Array.isArray(value.items) && value.items.every(validGalleryIndexItem)
+      ? { version: GALLERY_INDEX_VERSION, items: value.items }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function buildGalleryIndex(store: AssetStore): Promise<GalleryIndex> {
+  const keys = (await store.list("gallery/items/")).filter((key) => key.endsWith(".json"));
+  const records = await Promise.all(keys.map(async (key) => {
+    try {
+      const value = await getJson<unknown>(store, key);
+      const parsed = GalleryItem.safeParse(value);
+      return parsed.success ? galleryIndexItem(parsed.data) : null;
+    } catch {
+      return null;
+    }
+  }));
+  return { version: GALLERY_INDEX_VERSION, items: records.filter((item): item is GalleryIndexItem => item !== null) };
+}
+
+/** İndeksi eksikse veya sürümü eskidiyse tek CAS yazımıyla yeniden kurar. */
+async function readGalleryIndex(store: AssetStore): Promise<GalleryIndex> {
+  const compareAndSwap = store.compareAndSwap;
+  if (!compareAndSwap) throw new LocalizedError(msg("err.gallery.indexUnavailable"));
+  for (let attempt = 0; attempt < GALLERY_INDEX_RETRIES; attempt++) {
+    const current = await store.get(GALLERY_INDEX_KEY);
+    const index = parseGalleryIndex(current);
+    if (index) return index;
+    const rebuilt = await buildGalleryIndex(store);
+    const written = await compareAndSwap.call(store, GALLERY_INDEX_KEY, current, galleryJson(rebuilt), "application/json");
+    if (written) return rebuilt;
+  }
+  throw new LocalizedError(msg("err.gallery.indexBusy"));
+}
+
+async function mutateGalleryIndex(store: AssetStore, update: (index: GalleryIndex) => GalleryIndex): Promise<GalleryIndex> {
+  const compareAndSwap = store.compareAndSwap;
+  if (!compareAndSwap) throw new LocalizedError(msg("err.gallery.indexUnavailable"));
+  for (let attempt = 0; attempt < GALLERY_INDEX_RETRIES; attempt++) {
+    const current = await store.get(GALLERY_INDEX_KEY);
+    const index = parseGalleryIndex(current) ?? await buildGalleryIndex(store);
+    const next = update(index);
+    const written = await compareAndSwap.call(store, GALLERY_INDEX_KEY, current, galleryJson(next), "application/json");
+    if (written) return next;
+  }
+  throw new LocalizedError(msg("err.gallery.indexBusy"));
+}
+
+function upsertGalleryIndexItem(index: GalleryIndex, item: GalleryIndexItem): GalleryIndex {
+  return { version: GALLERY_INDEX_VERSION, items: [...index.items.filter((current) => current.id !== item.id), item] };
+}
+
+export async function deleteGalleryItem(store: AssetStore, id: string): Promise<boolean> {
+  if (!GALLERY_ITEM_ID.test(id)) throw new LocalizedError(msg("err.gallery.notFound", { id }));
+  const key = `gallery/items/${id}.json`;
+  const existed = (await store.get(key)) !== null;
+  await mutateGalleryIndex(store, (index) => ({ ...index, items: index.items.filter((item) => item.id !== id) }));
+  try {
+    await store.delete(key);
+  } catch (error) {
+    if (existed) {
+      const value = await getJson<unknown>(store, key).catch(() => null);
+      const parsed = GalleryItem.safeParse(value);
+      if (parsed.success) await mutateGalleryIndex(store, (index) => upsertGalleryIndexItem(index, galleryIndexItem(parsed.data)));
+    }
+    throw error;
+  }
+  return existed;
+}
+
+export async function updateGalleryItem(store: AssetStore, value: GalleryItem): Promise<void> {
+  const item = GalleryItem.parse(value);
+  const key = `gallery/items/${item.id}.json`;
+  if (!(await store.get(key))) throw new LocalizedError(msg("err.gallery.notFound", { id: item.id }));
+  await putJson(store, key, item);
+  await mutateGalleryIndex(store, (index) => upsertGalleryIndexItem(index, galleryIndexItem(item)));
+}
+
 export async function addGalleryItem(store: AssetStore, bytes: Uint8Array, meta: GalleryInput): Promise<GalleryItem> {
   validateId(meta.source.projectId);
   validateId(meta.source.workId);
@@ -316,20 +467,46 @@ export async function addGalleryItem(store: AssetStore, bytes: Uint8Array, meta:
   const key = `gallery/blobs/${hash}.${extension || "bin"}`;
   const item = GalleryItem.parse({ ...meta, id: randomId(), key, bytes: bytes.byteLength, createdAt: new Date().toISOString() });
   if (!(await store.get(key))) await store.put(key, bytes, meta.mimeType);
-  await putJson(store, `gallery/items/${item.id}.json`, item);
+  const itemKey = `gallery/items/${item.id}.json`;
+  await putJson(store, itemKey, item);
+  try {
+    await mutateGalleryIndex(store, (index) => upsertGalleryIndexItem(index, galleryIndexItem(item)));
+  } catch (error) {
+    await store.delete(itemKey);
+    throw error;
+  }
   return item;
 }
 
-export async function listGallery(store: AssetStore, filter: { kind?: WorkKindId; kinds?: readonly WorkKindId[]; projectId?: string; characterId?: string } = {}) {
+export async function queryGallery(store: AssetStore, filter: GalleryFilter = {}): Promise<GalleryPage> {
   if (filter.projectId) validateId(filter.projectId);
-  const keys = (await store.list("gallery/items/")).filter((key) => key.endsWith(".json"));
-  const items: (GalleryItem | null)[] = await Promise.all(keys.map((key) => getJson<unknown>(store, key).then((value) => value ? GalleryItem.parse(value) : null).catch(() => null)));
-  return items.filter((item): item is NonNullable<typeof item> => !!item &&
-    (!filter.kind || item.source.kind === filter.kind) &&
-    (!filter.kinds || filter.kinds.includes(item.source.kind)) &&
-    (!filter.projectId || item.source.projectId === filter.projectId) &&
-    (!filter.characterId || item.characterIds.includes(filter.characterId))
+  const index = await readGalleryIndex(store);
+  const scoped = index.items.filter((item) => !filter.projectId || item.projectId === filter.projectId);
+  const characterIds = [...new Set(scoped.flatMap((item) => item.characterIds))].sort();
+  const styles = [...new Set(scoped.flatMap((item) => item.style ? [item.style] : []))].sort();
+  const query = filter.q ? normalizedSearch(filter.q.trim()) : undefined;
+  const matching = scoped.filter((item) =>
+    (!filter.kind || item.kind === filter.kind) &&
+    (!filter.kinds || filter.kinds.includes(item.kind)) &&
+    (!filter.characterId || item.characterIds.includes(filter.characterId)) &&
+    (!filter.stylePack || item.style === filter.stylePack) &&
+    (!filter.status || item.status === filter.status) &&
+    (!filter.from || item.createdAt >= filter.from) &&
+    (!filter.to || item.createdAt.slice(0, 10) <= filter.to) &&
+    (!query || item.searchText.includes(query))
   ).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const offset = Math.max(0, Math.floor(filter.offset ?? 0));
+  const limit = filter.limit === undefined ? 24 : Math.max(1, Math.floor(filter.limit));
+  const selected = matching.slice(offset, offset + limit);
+  const records = await Promise.all(selected.map((entry) => getJson<unknown>(store, `gallery/items/${entry.id}.json`).then((value) => {
+    const parsed = GalleryItem.safeParse(value);
+    return parsed.success && parsed.data.id === entry.id ? parsed.data : null;
+  }).catch(() => null)));
+  return { items: records.filter((item): item is GalleryItem => item !== null), total: matching.length, offset, limit, characterIds, styles };
+}
+
+export async function listGallery(store: AssetStore, filter: GalleryFilter = {}): Promise<GalleryItem[]> {
+  return (await queryGallery(store, { ...filter, limit: filter.limit ?? Number.MAX_SAFE_INTEGER })).items;
 }
 
 export type WorkStatusId = "draft" | "running" | "waiting" | "error" | "stalled" | "done";

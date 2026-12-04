@@ -42,7 +42,9 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
         const preferred = new URLSearchParams(window.location.search).get("project");
         const selected = projectRows.find((row) => row.id === preferred) ?? projectRows[0];
         setProjectId(selected?.id ?? "");
-        const preferredCharacters = new URLSearchParams(window.location.search).getAll("characterId");
+        const params = new URLSearchParams(window.location.search);
+        const preferredCharacters = params.getAll("characterId");
+        if (!preferredCharacters.length && params.has("ref")) preferredCharacters.push(params.get("ref")!);
         setSelectedCharacterIds(preferredCharacters.length ? preferredCharacters : selected?.defaultCharacterIds ?? []);
         setDefaultStylePackId(selected?.defaultStylePackId ?? "");
         setDefaultStyleDescription(stylePackOf(selected?.defaultStylePackId)?.promptPrefix ?? "");

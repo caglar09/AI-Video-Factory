@@ -291,6 +291,15 @@ describe("game asset form", () => {
     expect(api.mock.calls.some(([url, init]) => url === "/api/projects/p1/works" && init?.method === "POST")).toBe(false);
   });
 
+  it("preselects a character reference from the create route", async () => {
+    window.history.replaceState(null, "", "/create/game-asset?project=p1&ref=mina");
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects"
+      ? json({ projects: [{ id: "p1", name: "Game" }] })
+      : json({ characters: [{ id: "mina", name: "Mina", identityCard: { status: "ready" } }] })));
+    renderIn(<GameAssetForm />);
+    await waitFor(() => expect((screen.getByLabelText("Mina") as HTMLInputElement).checked).toBe(true));
+  });
+
   it("requires explicit selection before retrying unknown items", async () => {
     const unknown = { ...baseWork, items: [{ index: 0, status: "unknown", paidImageCostMicroUsd: 0 }] };
     const calls: [string, RequestInit?][] = [];

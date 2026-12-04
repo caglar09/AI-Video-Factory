@@ -1,181 +1,268 @@
+import { WORK_KINDS, type WorkKindId } from "@ys/core";
+import { AlertTriangle, CheckCircle2, Clock, Film, FolderKanban, Plus } from "lucide-react";
 import Link from "next/link";
-import { statusLabel } from "../lib/status";
-import { sameSeries, seriesOf, STAGES, summarizeSeries, summaryStatus, type EpisodeSummary, type RunStatus } from "@ys/pipeline/light";
-import { stylePackOf } from "@ys/core/styles";
-import { episodeStyle, filterLibrary, libraryCosts, libraryFilters, libraryHref, libraryQueue, LIBRARY_QUEUES, LIBRARY_STATUSES, type LibraryParams } from "../lib/library";
-import { Film, Plus } from "lucide-react";
 import type { MessageKey } from "../lib/i18n";
-import { kindLabel } from "../lib/episode-kind";
+import { loadDashboardData, type DashboardAttentionItem } from "../lib/dashboard";
 import { getI18n } from "../lib/locale";
-import { ledgerEntries, repo } from "../lib/server";
-import { Badge } from "./episodes/[id]/parts";
+import { EmptyState, OutputCard } from "../ui/work-shell";
+import { StatusChip } from "../ui/status-chip";
 import { AutoRefresh } from "./auto-refresh";
-import { DeleteEpisode } from "./delete-episode";
 
 export const dynamic = "force-dynamic";
 
-/** Kartın küçük resmi: ilk çekimin karesi, yoksa seçilen ilk konsept görseli. */
-function thumbOf(e: EpisodeSummary): string | undefined {
-  return e.thumbnail ? `/api/assets/${e.thumbnail}` : undefined;
-}
-
-const SEGMENT: Record<RunStatus | "pending", string> = {
-  running: "bg-run animate-pulse",
-  stalled: "bg-bad",
-  error: "bg-bad",
-  waiting: "bg-accent",
-  done: "bg-ok",
-  idle: "bg-panel-2",
-  pending: "bg-panel-2",
-};
-
-/** "?series=Ad" o seriyi, "?series=-" serisizleri gösterir; parametre yoksa hepsi. */
-const NO_SERIES = "-";
-
-export default async function Home({ searchParams }: { searchParams: Promise<LibraryParams> }) {
-  const [list, entries, { t, fmt, locale }, params] = await Promise.all([repo().summaries(), ledgerEntries(), getI18n(), searchParams]);
-  const everything = list.episodes.filter((e) => e.input.topic !== "render demo");
-  const series = summarizeSeries(everything);
-  const filters = libraryFilters(params), filter = filters.series;
-  const episodes = filterLibrary(everything, filters);
-  const queueBase = filterLibrary(everything, { ...filters, queue: undefined });
-  const styles = [...new Set([...everything.map(episodeStyle), ...(filters.style ? [filters.style] : [])])].sort();
-  const unseries = everything.filter((e) => !seriesOf(e)).length;
-  const requestedPage = typeof params.page === "string" ? Number(params.page) : 0;
-  const page = Number.isSafeInteger(requestedPage) && requestedPage >= 0 ? Math.min(requestedPage, Math.max(0, Math.ceil(episodes.length / 20) - 1)) : 0;
-  const paged = { episodes: episodes.slice(page * 20, (page + 1) * 20), total: episodes.length };
-  const pageHref = (p: number) => libraryHref(filters, { page: p });
-  const costs = libraryCosts(episodes, entries);
-  const statuses = new Map(episodes.map((e) => [e.id, summaryStatus(e)]));
-  const running = [...statuses.values()].filter((s) => s.status === "running").length;
+export default async function Home() {
+  const [data, { t, fmt }] = await Promise.all([loadDashboardData(), getI18n()]);
 
   return (
     <div className="grid gap-8">
-      <section className="grid content-start gap-5">
-        <AutoRefresh everyMs={running ? 4000 : 30_000} />
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-semibold tracking-tight">{filter && filter !== NO_SERIES ? t("series.label", { name: filter }) : t("home.title")}</h1>
-          {/* Seri sayfasındaysa yeni bölüm o serinin ayarlarıyla açılır. */}
-          <Link href={filter && filter !== NO_SERIES ? `/episodes/new?series=${encodeURIComponent(filter)}` : "/episodes/new"} className="btn-primary">
-            <Plus size={16} /> {t("nav.new")}
+      {data.runningCount > 0 && <AutoRefresh everyMs={4000} />}
+
+      <section className="flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight">{t("dashboard.title")}</h1>
+          <p className="text-sm text-muted">
+            {t("dashboard.summary", {
+              projects: fmt.number(data.projectCount),
+              works: fmt.number(data.totalWorks),
+              running: fmt.number(data.runningCount),
+              spent: fmt.usd(data.monthMicros / 1_000_000),
+            })}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/videos" className="btn-ghost text-sm">
+            <Film size={15} /> {t("dashboard.allVideos")}
+          </Link>
+          <Link href="/create" className="btn-primary text-sm">
+            <Plus size={15} /> {t("nav.create")}
           </Link>
         </div>
-        {series.length > 0 && (
-          <nav className="flex flex-wrap gap-2 text-sm" aria-label={t("series.filter")}>
-            <Link href={libraryHref(filters, { series: undefined })} className={`chip ${filter === undefined ? "chip-on" : ""}`}>
-              {t("series.all")} <span className="text-muted">{everything.length}</span>
-            </Link>
-            {series.map((s) => (
+      </section>
+
+      {data.indexNotices > 0 && (
+        <p role="alert" className="text-sm text-accent">
+          {t("home.indexWarning", { n: data.indexNotices })}
+        </p>
+      )}
+
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className={`card px-4 py-3 ${data.waitingCount > 0 ? "border-accent/40" : ""}`}>
+          <div className="flex items-center justify-between text-xs font-medium tracking-wide text-muted uppercase">
+            <span>{t("dashboard.waiting")}</span>
+            <Clock size={14} className={data.waitingCount > 0 ? "text-accent" : "text-muted"} />
+          </div>
+          <div className={`mt-1 text-2xl font-semibold tabular-nums ${data.waitingCount > 0 ? "text-accent" : ""}`}>
+            {fmt.number(data.waitingCount)}
+          </div>
+        </div>
+
+        <div className={`card px-4 py-3 ${data.errorCount > 0 ? "border-bad/40" : ""}`}>
+          <div className="flex items-center justify-between text-xs font-medium tracking-wide text-muted uppercase">
+            <span>{t("dashboard.errors")}</span>
+            <AlertTriangle size={14} className={data.errorCount > 0 ? "text-bad" : "text-muted"} />
+          </div>
+          <div className={`mt-1 text-2xl font-semibold tabular-nums ${data.errorCount > 0 ? "text-bad" : ""}`}>
+            {fmt.number(data.errorCount)}
+          </div>
+        </div>
+
+        <div className={`card px-4 py-3 ${data.runningCount > 0 ? "border-run/40" : ""}`}>
+          <div className="flex items-center justify-between text-xs font-medium tracking-wide text-muted uppercase">
+            <span>{t("dashboard.running")}</span>
+            <CheckCircle2 size={14} className={data.runningCount > 0 ? "text-run" : "text-muted"} />
+          </div>
+          <div className={`mt-1 text-2xl font-semibold tabular-nums ${data.runningCount > 0 ? "text-run" : ""}`}>
+            {fmt.number(data.runningCount)}
+          </div>
+        </div>
+
+        <div className="card grid gap-2 px-4 py-3">
+          <div className="text-xs font-medium tracking-wide text-muted uppercase">{t("nav.create")}</div>
+          <div className="flex flex-wrap gap-1.5">
+            {WORK_KINDS.map((kind) => (
               <Link
-                key={s.name}
-                href={libraryHref(filters, { series: s.name })}
-                className={`chip ${filter !== undefined && sameSeries(filter, s.name) ? "chip-on" : ""}`}
+                key={kind}
+                href={`/create/${kind}`}
+                className="rounded-lg border border-line bg-panel-2 px-2.5 py-1 text-xs transition hover:border-accent hover:text-white"
               >
-                {s.name} <span className="text-muted">{s.episodes}</span>
+                {t(`work.kind.${kind}.title` as MessageKey)}
               </Link>
             ))}
-            {unseries > 0 && (
-              <Link href={libraryHref(filters, { series: NO_SERIES })} className={`chip ${filter === NO_SERIES ? "chip-on" : ""}`}>
-                {t("series.none")} <span className="text-muted">{unseries}</span>
-              </Link>
-            )}
-          </nav>
-        )}
-        <form method="get" action="/" role="search" aria-label={t("library.search")} className="card grid min-w-0 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">
-          <label className="min-w-0"><span className="label">{t("library.search")}</span><input className="field" name="q" defaultValue={filters.q} maxLength={500} type="search" placeholder={t("library.searchHint")} /></label>
-          <label><span className="label">{t("library.status")}</span><select className="field" name="status" defaultValue={filters.status ?? ""}><option value="">{t("series.all")}</option>{LIBRARY_STATUSES.map(s => <option key={s} value={s}>{t(`status.${s}`)}</option>)}</select></label>
-          <label><span className="label">{t("form.stylePack")}</span><select className="field" name="style" defaultValue={filters.style ?? ""}><option value="">{t("series.all")}</option>{styles.map(s => <option key={s} value={s}>{stylePackOf(s)?.name[locale] ?? (s === "auto" ? t("form.stylePack.auto") : s === "custom" ? t("form.stylePack.custom") : s)}</option>)}</select></label>
-          <label><span className="label">{t("library.sort")}</span><select className="field" name="sort" defaultValue={filters.sort ?? "newest"}><option value="newest">{t("library.newest")}</option><option value="oldest">{t("library.oldest")}</option></select></label>
-          {filter !== undefined && <input type="hidden" name="series" value={filter} />}
-          {filters.queue && <input type="hidden" name="queue" value={filters.queue} />}
-          <div className="flex flex-wrap items-end gap-2"><button className="btn-primary" type="submit">{t("library.apply")}</button><Link href="/" className="btn-ghost">{t("library.clear")}</Link></div>
-        </form>
-        <section className="grid min-w-0 gap-2" aria-label={t("library.queue")}>
-          <h2 className="text-sm font-semibold">{t("library.queue")}</h2>
-          <nav className="flex flex-wrap gap-2" aria-label={t("library.queue")}>
-            <Link href={libraryHref(filters, { queue: undefined })} className={`chip ${!filters.queue ? "chip-on" : ""}`} aria-current={!filters.queue ? "page" : undefined}>{t("series.all")} · {queueBase.length}</Link>
-            {LIBRARY_QUEUES.map(q => <Link key={q} href={libraryHref(filters, { queue: q })} className={`chip ${filters.queue === q ? "chip-on" : ""}`} aria-current={filters.queue === q ? "page" : undefined}>{t(`library.queue.${q}`)} · {queueBase.filter(e => libraryQueue(e) === q).length}</Link>)}
-          </nav>
-          <p className="text-xs text-muted">{t("library.queueHint")}</p>
-        </section>
-        <p className="text-xs text-muted">{t("library.scope", { n: episodes.length })} {t("library.budget", { usd: fmt.usd(costs.budget) })}</p>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-          <Kpi label={t("home.kpi.episodes")} value={fmt.number(episodes.length)} />
-          <Kpi label={t("home.kpi.videos")} value={fmt.number(episodes.filter((e) => e.render).length)} />
-          <Kpi label={t("library.media")} value={fmt.usd(costs.media / 1_000_000)} />
-          <Kpi label={t("library.agents")} value={fmt.usd(costs.agents / 1_000_000)} />
-          <Kpi label={t("home.kpi.spent")} value={fmt.usd(costs.total / 1_000_000)} />
-          <Kpi label={t("home.kpi.running")} value={fmt.number(running)} tone={running ? "text-run" : undefined} />
+          </div>
         </div>
-        {episodes.length === 0 && <p role="status" className="text-muted">{t(everything.length ? "library.empty" : "home.empty")}</p>}
-        {list.notices.length > 0 && <p role="alert" className="text-sm text-accent">{t("home.indexWarning", { n: list.notices.length })}</p>}
-        <ul className="grid gap-3 xl:grid-cols-2">
-          {paged.episodes.map((e) => {
-            const st = statuses.get(e.id)!;
-            const thumb = thumbOf(e);
-            const usd = costs.byId.get(e.id)!.total / 1_000_000;
-            const queue = libraryQueue(e);
-            return (
-              <li key={e.id} className="relative">
-                <Link href={`/episodes/${e.id}`} className="card flex gap-4 p-3 transition hover:border-muted">
-                  <div className="relative hidden aspect-video w-44 shrink-0 overflow-hidden rounded-lg bg-panel-2 sm:block">
-                    {thumb ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={thumb} alt="" loading="lazy" className="h-full w-full object-cover" />
-                    ) : (
-                      <Film size={22} className="absolute inset-0 m-auto text-muted/40" />
-                    )}
-                  </div>
-                  <div className="grid min-w-0 flex-1 grid-cols-1 content-between gap-2 py-0.5">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        {seriesOf(e) && filter === undefined && <div className="text-[11px] font-medium text-accent">{seriesOf(e)}</div>}
-                        <div className="break-words font-medium">{e.title ?? e.input.topic}</div>
-                        <div className="mt-1 text-xs text-muted">
-                          {e.input.lang.toUpperCase()} · {fmt.duration(e.input.targetSec)} · {t(kindLabel(e.input))} ·{" "}
-                          {fmt.date(e.createdAt)}
-                        </div>
-                        {queue && <p className="mt-1 text-xs text-accent">{t(`library.queue.${queue}`)}</p>}
-                      </div>
-                      <Badge status={st.status}>{statusLabel(t, st)}</Badge>
-                    </div>
-                    <div className="flex items-center gap-3 pr-8">
-                      <ol className="flex flex-1 gap-0.5" aria-label={t("home.stages", { done: Object.keys(e.done).length, total: STAGES.length })}>
-                        {STAGES.map((s) => (
-                          <li
-                            key={s}
-                            title={t(`stage.${s}` as MessageKey)}
-                            className={`h-1.5 flex-1 rounded-full ${e.done[s] ? SEGMENT.done : st.stage === s ? SEGMENT[st.status] : SEGMENT.pending}`}
-                          />
-                        ))}
-                      </ol>
-                      <span className="shrink-0 text-xs text-muted tabular-nums">
-                        {Object.keys(e.done).length}/{STAGES.length} · {fmt.usd(usd)}
-                      </span>
+      </section>
+
+      <section className="grid gap-4 lg:grid-cols-2" aria-label={t("dashboard.attentionTitle")}>
+        <div className={`card space-y-3 ${data.waitingItems.length > 0 ? "border-accent/40" : ""}`}>
+          <h2 className="text-base font-semibold text-accent">{t("dashboard.waiting")}</h2>
+          {data.waitingItems.length === 0 ? (
+            <p className="text-sm text-muted">{t("dashboard.waitingNone")}</p>
+          ) : (
+            <AttentionList items={data.waitingItems} t={t} />
+          )}
+        </div>
+
+        <div className={`card space-y-3 ${data.errorItems.length > 0 ? "border-bad/40" : ""}`}>
+          <h2 className="text-base font-semibold text-bad">{t("dashboard.errors")}</h2>
+          {data.errorItems.length === 0 ? (
+            <p className="text-sm text-muted">{t("dashboard.errorsNone")}</p>
+          ) : (
+            <AttentionList items={data.errorItems} t={t} />
+          )}
+        </div>
+      </section>
+
+      {data.runningItems.length > 0 && (
+        <section className="card space-y-3 border-run/40">
+          <h2 className="text-base font-semibold text-run">{t("dashboard.running")}</h2>
+          <AttentionList items={data.runningItems} t={t} />
+        </section>
+      )}
+
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">{t("dashboard.recentOutputs")}</h2>
+          <Link href="/library" className="text-sm text-accent hover:underline">
+            {t("dashboard.openLibrary")} →
+          </Link>
+        </div>
+        {data.recentOutputs.length === 0 ? (
+          <EmptyState
+            action={
+              <Link href="/create" className="btn-primary inline-flex px-3 py-1.5 text-sm">
+                <Plus size={14} /> {t("nav.create")}
+              </Link>
+            }
+          >
+            {t("dashboard.outputsEmpty")}
+          </EmptyState>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {data.recentOutputs.map((item) => (
+              <OutputCard key={item.id} className="overflow-hidden p-0">
+                <Link href={`/library/${encodeURIComponent(item.id)}`} className="block hover:text-accent">
+                  {item.media === "model3d" ? (
+                    <span className="flex aspect-square w-full items-center justify-center bg-panel-2 text-xs font-medium text-accent">
+                      3D · GLB
+                    </span>
+                  ) : item.media === "video" ? (
+                    <video className="aspect-square w-full object-cover" src={`/api/assets/${item.key}`} preload="metadata" />
+                  ) : item.media === "audio" ? (
+                    <span className="flex aspect-square w-full items-center justify-center bg-panel-2 text-xs font-medium text-accent">
+                      {t("gallery.audio")}
+                    </span>
+                  ) : (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={`/api/assets/${item.key}`}
+                      alt={item.title ?? t("gallery.imageAlt")}
+                      className="aspect-square w-full object-cover"
+                      loading="lazy"
+                    />
+                  )}
+                  <div className="space-y-1 px-2.5 py-2">
+                    <div className="truncate text-xs font-medium">{item.title ?? t("gallery.untitled")}</div>
+                    <div className="truncate text-[11px] text-muted">
+                      {t(`work.kind.${item.source.kind}.title` as MessageKey)} · {fmt.day(item.createdAt)}
                     </div>
                   </div>
                 </Link>
-                {/* Kartın dışında: bağlantının içine düğme konamaz. */}
-                <DeleteEpisode id={e.id} title={e.title ?? e.input.topic} running={st.status === "running"} />
+              </OutputCard>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold">{t("dashboard.projects")}</h2>
+          <Link href="/projects" className="text-sm text-accent hover:underline">
+            {t("dashboard.allProjects")} →
+          </Link>
+        </div>
+        {data.projects.length === 0 ? (
+          <EmptyState
+            action={
+              <Link href="/projects" className="btn-primary inline-flex px-3 py-1.5 text-sm">
+                <FolderKanban size={14} /> {t("dashboard.createProject")}
+              </Link>
+            }
+          >
+            {t("dashboard.projectsEmpty")}
+          </EmptyState>
+        ) : (
+          <ul className="grid gap-3 md:grid-cols-2">
+            {data.projects.map((row) => (
+              <li key={row.project.id} className="card flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link href={`/projects/${row.project.id}`} className="font-medium hover:text-accent">
+                      {row.project.name}
+                    </Link>
+                    {row.autoVideo && (
+                      <span className="rounded-full border border-line bg-panel-2 px-2 py-0.5 text-[11px] text-muted">
+                        {t("projects.autoBadge")}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
+                    {(Object.entries(row.counts) as [WorkKindId, number][])
+                      .filter(([, count]) => count > 0)
+                      .map(([kind, count]) => (
+                        <span key={kind}>
+                          {t(`work.kind.${kind}.title` as MessageKey)}: {fmt.number(count)}
+                        </span>
+                      ))}
+                    {row.totalWorks === 0 && <span>{t("projects.counts.works", { n: 0 })}</span>}
+                  </div>
+                </div>
+                <Link href={`/projects/${row.project.id}`} className="btn-ghost text-xs">
+                  {t("dashboard.open")} →
+                </Link>
               </li>
-            );
-          })}
-        </ul>
-        {(page > 0 || paged.total > 20) && <nav className="flex items-center gap-3" aria-label={t("home.pages")}>
-          {page > 0 && <Link className="btn-ghost" href={pageHref(page - 1)}>{t("quality.previous")}</Link>}
-          <span className="text-sm text-muted">{t("home.page", { n: page + 1, total: Math.max(1, Math.ceil(paged.total / 20)) })}</span>
-          {(page + 1) * 20 < paged.total && <Link className="btn-ghost" href={pageHref(page + 1)}>{t("quality.next")}</Link>}
-        </nav>}
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );
 }
 
-function Kpi({ label, value, tone }: { label: string; value: string; tone?: string }) {
+function AttentionList({
+  items,
+  t,
+}: {
+  items: DashboardAttentionItem[];
+  t: Awaited<ReturnType<typeof getI18n>>["t"];
+}) {
   return (
-    <div className="card px-4 py-3">
-      <div className="text-[11px] font-medium tracking-wide text-muted uppercase">{label}</div>
-      <div className={`mt-0.5 text-xl font-semibold tabular-nums ${tone ?? ""}`}>{value}</div>
-    </div>
+    <ul className="grid gap-2">
+      {items.map((item) => {
+        const stageLabel = item.stage
+          ? t(`${item.kind === "video" ? "stage" : "work.stage"}.${item.stage}` as MessageKey)
+          : undefined;
+        const meta = [item.projectName, item.gate ?? stageLabel].filter(Boolean).join(" · ");
+        return (
+          <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel-2 px-3 py-2 text-sm">
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded border border-line px-1.5 py-0.5 text-xs text-muted">
+                  {t(`work.kind.${item.kind}.title` as MessageKey)}
+                </span>
+                <span className="truncate font-medium">{item.title}</span>
+                <StatusChip status={item.status} />
+              </div>
+              <div className="flex flex-wrap gap-1.5 text-xs text-muted">
+                <span>{meta}</span>
+                {item.error && <span className="text-bad">{item.error}</span>}
+              </div>
+            </div>
+            <Link href={item.href} className="shrink-0 text-xs font-medium text-accent hover:underline">
+              {t("dashboard.open")} →
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

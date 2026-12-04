@@ -41,7 +41,7 @@ export function Model3dForm() {
       setDefaultStylePackId(selected?.defaultStylePackId ?? "");
       const params = new URLSearchParams(window.location.search);
       setCharacterId(params.get("characterId") ?? "");
-      setReferenceItemId(params.get("referenceItemId") ?? "");
+      setReferenceItemId(params.get("ref") ?? params.get("referenceItemId") ?? "");
     }).catch(() => setError(t("model3d.loadFailed")));
     void fetch("/api/characters/studio").then(async (res) => { const body = await res.json() as { characters?: StyleCharacter[] }; setCharacters(body.characters ?? []); }).catch(() => {});
   }, [t]);

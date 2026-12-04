@@ -40,7 +40,8 @@ export function PhotoForm() {
     void fetch("/api/gallery?kind=photo&projectId=" + encodeURIComponent(projectId)).then(async (response) => {
       if (!response.ok) throw new Error(t("photo.loadFailed"));
       const body = await response.json() as { items?: GalleryPhoto[] };
-      const selected = new URLSearchParams(window.location.search).get("referenceItemId");
+      const params = new URLSearchParams(window.location.search);
+      const selected = params.get("ref") ?? params.get("referenceItemId");
       setGalleryPhotos(body.items ?? []);
       if (selected && (body.items ?? []).some((item) => item.id === selected)) setReferenceItemIds([selected]);
     }).catch(() => setGalleryPhotos([]));

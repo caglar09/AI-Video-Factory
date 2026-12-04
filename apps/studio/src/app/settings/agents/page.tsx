@@ -1,11 +1,11 @@
 import { loadAgentSettings } from "@ys/pipeline/light";
-import { getI18n } from "../../lib/locale";
-import { store } from "../../lib/server";
-import { ModelsForm } from "./models-form";
+import { getI18n } from "../../../lib/locale";
+import { store } from "../../../lib/server";
+import { ModelsForm } from "../../models/models-form";
 
 export const dynamic = "force-dynamic";
 
-export default async function ModelsPage() {
+export default async function SettingsAgentsPage() {
   const [settings, { t }] = await Promise.all([loadAgentSettings(store()), getI18n()]);
   return (
     <div className="grid max-w-4xl gap-6">
