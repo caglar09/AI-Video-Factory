@@ -437,7 +437,17 @@ Her faz bağımsız teslim edilir, `pnpm typecheck && pnpm test` yeşil, kapsam 
 
 ### Sıra ve bağımlılık
 
-`1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10`. Faz 1 ve 2 birbirinden bağımsız başlatılabilir ama 2, 1'in API'sini kullanır; 3 ve 4 paralel yürütülebilir; 6, 4 ve 5'ten sonra gelir. Faz 10, Faz 2'nin ortak `ToolForm` ve Faz 6'nın `OutputCard` bileşenlerini kullanır; Faz 8'deki form/girdi değişiklikleriyle eşgüdümlenir. Kullanıcının üç ana şikâyeti (karakter/3D bulunamıyor, proje yok, sayaç yok) Faz 1–3 ile giderilir.
+`1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11`. Faz 1 ve 2 birbirinden bağımsız başlatılabilir ama 2, 1'in API'sini kullanır; 3 ve 4 paralel yürütülebilir; 6, 4 ve 5'ten sonra gelir. Faz 10, Faz 2'nin ortak `ToolForm` ve Faz 6'nın `OutputCard` bileşenlerini kullanır. Faz 11, Faz 2'nin `WorkShell`'ini ve Faz 6'nın çıktı/görsel bileşenlerini kullanır; Faz 10 sağlayıcı/model kimliğiyle bütünleşir. Kullanıcının üç ana şikâyeti (karakter/3D bulunamıyor, proje yok, sayaç yok) Faz 1–3 ile giderilir.
+
+### Faz 11: Tüm üretimlerde etkinlik günlüğü ve hata açıklaması — **L** — karar: D19–D21
+
+Çözdüğü: fotoğraf ve diğer work'lerde hata nedeninin görünmemesi, aşama/deneme geçmişinin kaybolması ve takılmış işlerin ayırt edilememesi.
+
+- **Bugünkü durum:** Episode `ActivityEntry`; zaman, aşama, seviye ve çevrilebilir `Msg` taşır, `ACTIVITY_LIMIT = 400` ile sınırlıdır (`packages/pipeline/src/state.ts:237-250`). Episode runner günlük girdilerini duruma ekler ve `heartbeatAt` günceller (`packages/pipeline/src/pipeline.ts:401-405, 478-480`); `runStatusOf`/stall eşiği `packages/pipeline/src/estimate.ts` içindedir. Studio `ActivityTab` ile filtrelenebilir panel sunar (`apps/studio/src/app/episodes/[id]/activity.tsx:53-95`), episode sayfası buraya bağlar (`episode-view.tsx:218`). Work `WorkState` yalnız `lastError`, `waitingFor`, `stats` alanlarına sahiptir (`packages/pipeline/src/works.ts:20-32`); `runWork` gate'te beklemeyi, aşama başarı sayısını ve ham hata metnini saklar ama append-only günlük/heartbeat tutmaz (`works.ts:165-225`). Work modülleri `photo.ts:87`, `character-work.ts:113`, `game-asset-work.ts:13`, `model3d.ts:16` aşama modülleridir; video work durumu episode'a delege edilir. Medya gateway log callback'i provider denemesi/başarı/hata metinlerini üretir (`packages/media-gateway/src/gateway.ts:245-299`), fakat `runWork` bunları WorkState etkinlik geçmişi olarak standartlaştırmaz.
+- **Tasarım/veri:** `WorkState.activity` için Episode `ActivityEntry`/`ACTIVITY_LIMIT` desenini paylaşan, son 400 girdilik günlük; yerelleştirilebilir `msg()` ve level/stage/time ile provider/model, duration, cost alanları. `runWork` aşama başlangıç/bitişini, gate beklemesini, başarı/hata ve heartbeat'i yazar. Gateway callback'i seçilen provider, fallback/retry denemeleri ve ACP ile aynı token/key redaksiyonundan geçmiş hata özetini ekler; ajan çağrıları model adıyla, QC sonucu da seviyeli kayıtla günlüğe girer. `lastError` geriye uyumlu kalır ve detaylı başarısızlık özeti için kaynak olur.
+- **UI:** Ortak `ActivityLog`, mevcut episode `ActivityTab`/`ActivityLine` bileşenleri mümkün olduğunca genelleştirilerek Faz 2 `WorkShell` içine canlı yenilemeyle eklenir. Başarısız işin üstünde “ne başarısız oldu / neden / sonraki adım” özeti görünür; varsa Faz 10 model seçicisine “başka modelle dene” bağlantısı verir. Work heartbeat'i için episode `STALL_AFTER_MS` benzeri eşik kullanılır; durum “takılmış olabilir” diye açıkça belirtilir, otomatik yeniden çalıştırma yapılmaz. Video work'ünde episode günlük paneli tek doğruluk kaynağı kalır; çift günlük tutulmaz.
+- **Testler/uyumluluk:** eski WorkState.activity yoksa boş kabul; sınır 400; mesaj dili seçimi; tüm provider/agent/gate/QC olay tipleri; redaction'da token/key sızıntı testi; canlı panel/başarısızlık özeti/stall eşiği; episode günlük regresyonu. Giderilmiş eski hatalar için geçmiş uydurulmaz.
+- **Risk/boyut:** **L**. Günlükte hassas istem/yanıt saklanmamalı; yalnız redakte edilmiş kısa hata özeti tutulmalı. Gateway log callback'lerini work bağlamına bağlamak ve episode/video work çift sayımını önlemek kapsamın ana riskidir.
 
 ### Faz 10: Üretim başına sağlayıcı ve ajan modeli seçimi — **L** — karar: D16–D18
 
@@ -474,6 +484,9 @@ Her soruda önerim kalın.
 | D16 | Her üretimde sağlayıcı/model seçimi varsayılan mı olsun? | **Otomatik (önerilen) varsayılan; katalogdan isteğe bağlı sabitleme ve seçim kullanılabilirliği/fiyatı önceden gösterilir.** |
 | D17 | Deneme seçimi nasıl kalıcı olsun; başka modelle deneme özgünü değiştirsin mi? | **Seçim work girdisinde saklanır; başka model denemesi özgün çıktıyı koruyan yeni bir deneme/work oluşturur.** |
 | D18 | Ajan modeli kullanıcıya ne kadar açılmalı? | **Yalnız ilgili rol için katalogda izinli model seçimi; ACP'de `acpAllowed` zorunlu, serbest komut yok.** |
+| D19 | Work etkinlik geçmişi ne kadar saklansın? | **Son 400 yapılandırılmış kayıt; eski WorkState kayıtları boş günlükle açılır.** |
+| D20 | Hata metninde hangi ayrıntı gösterilsin? | **Kullanıcıya redakte edilmiş kısa neden ve yapılabilir sonraki adım; token/key, ham prompt ve gizli yanıt yok.** |
+| D21 | Takılmış iş otomatik yeniden başlatılsın mı? | **Hayır; heartbeat eşiği aşılınca “takılmış olabilir” göster, yeniden denemeyi kullanıcı başlatsın.** |
 
 ## 11. Riskler ve geri dönüş
 
