@@ -118,7 +118,7 @@ export default async function CreateKindPage({
             projectId={project}
             series={series}
             initialSeries={query.series || undefined}
-            initialPresenter={query.characterId ?? query.ref}
+            initialPresenter={query.characterId}
             bank={bank}
             drawingNeeded={drawingNeeded}
             samples={samples}

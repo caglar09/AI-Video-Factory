@@ -15,7 +15,7 @@ const improveAgent = vi.hoisted(() => vi.fn(async (prompt: string, _deps?: unkno
   return `AI: ${prompt}`;
 }));
 const guessImage = vi.hoisted(() => vi.fn(async () => ({ data: { guess: "Mina", confidence: 9 }, name: "asset-guess", model: "fake", costUsd: 0.01, durationMs: 1 })));
-const gateImage = vi.hoisted(() => vi.fn(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 })));
+const gateImage = vi.hoisted(() => vi.fn(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null as number | null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 })));
 vi.mock("@ys/agents", () => ({ improvePhotoPrompt: improveAgent, assetGuess: guessImage, assetGate: gateImage }));
 
 const store = () => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-photo-")));
@@ -393,5 +393,37 @@ describe("photo work module", () => {
     const nonImage = await addGalleryItem(s, new Uint8Array([3]), { media: "audio", mimeType: "audio/wav", source: { kind: "photo", projectId: project.id, workId: source.id, stage: "generate" }, characterIds: [], tags: [] });
     const wrongKind = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "A chair", referenceItemIds: [nonImage.id], budgetUsd: 1 }));
     await expect(runWork(s, wrongKind, PhotoWorkModule({ store: s, gateway }))).rejects.toThrow("Seçili fotoğraf referansı bulunamadı");
+
+    const otherProject = await new ProjectRepo(s).create("Other project");
+    const otherSource = await new ProjectRepo(s).createWork(otherProject.id, "photo", {});
+    const otherPhoto = await addGalleryItem(s, new Uint8Array([9]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: otherProject.id, workId: otherSource.id, stage: "generate" }, characterIds: [], tags: [] });
+    const crossProject = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "A chair", referenceItemIds: [otherPhoto.id], budgetUsd: 1 }));
+    await expect(runWork(s, crossProject, PhotoWorkModule({ store: s, gateway }))).rejects.toThrow("Seçili fotoğraf referansı bulunamadı");
+
+    const model3dPreview = await addGalleryItem(s, new Uint8Array([8]), { media: "image", mimeType: "image/png", source: { kind: "model3d", projectId: project.id, workId: source.id, stage: "build" }, characterIds: [], tags: [] });
+    const wrongSourceKind = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "A chair", referenceItemIds: [model3dPreview.id], budgetUsd: 1 }));
+    await expect(runWork(s, wrongSourceKind, PhotoWorkModule({ store: s, gateway }))).rejects.toThrow("Seçili fotoğraf referansı bulunamadı");
+  });
+
+  it("checks the quality gate for every selected character", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Multi character gate");
+    const first = await readyCharacter(s, project.id);
+    const second = await readyCharacter(s, project.id);
+    const gateway = fakeGateway(s);
+    const work = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Mina and Ari", characterIds: [first.id, second.id], budgetUsd: 1 }));
+
+    let gateCalls = 0;
+    gateImage.mockImplementation(async () => {
+      gateCalls++;
+      return gateCalls % 2 === 1
+        ? { data: { recognizable: 9, fidelity: 9, limbs: 9, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }
+        : { data: { recognizable: 3, fidelity: 3, limbs: 3, defects: ["wrong second character"] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 };
+    });
+
+    await expect(runWork(s, work, PhotoWorkModule({ store: s, gateway }))).rejects.toThrow("kalite kapısını geçemedi");
+    expect(gateCalls).toBeGreaterThanOrEqual(4);
+    await expect(PhotoWorkModule({ store: s, gateway }).stages.review!(work, { signal: undefined })).rejects.toThrow("kalite kapısını geçemedi");
+    gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
   });
 });

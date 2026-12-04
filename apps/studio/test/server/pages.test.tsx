@@ -84,11 +84,12 @@ vi.mock("../../src/app/game-asset-form", () => ({ GameAssetForm: () => <div data
 vi.mock("../../src/app/youtube-form", () => ({ YoutubeForm: () => <div data-youtube-form="" /> }));
 vi.mock("../../src/app/motion-form", () => ({ MotionForm: () => <div data-motion-form="" /> }));
 vi.mock("../../src/app/new-episode-form", () => ({
-  NewEpisodeForm: ({ series, initialSeries, bank, drawingNeeded, samples, video }: { series: { name: string }[]; initialSeries?: string; bank: { name: string }[]; drawingNeeded: { name: string }[]; samples: object; video?: boolean }) => (
+  NewEpisodeForm: ({ series, initialSeries, initialPresenter, bank, drawingNeeded, samples, video }: { series: { name: string }[]; initialSeries?: string; initialPresenter?: string; bank: { name: string }[]; drawingNeeded: { name: string }[]; samples: object; video?: boolean }) => (
     <div
       data-video={video ? "true" : ""}
       data-form={series.map((s) => s.name).join("|")}
       data-initial={initialSeries ?? ""}
+      data-presenter={initialPresenter ?? ""}
       data-bank={bank.map((c) => c.name).join("|")}
       data-drawing-needed={drawingNeeded.map((c) => c.name).join("|")}
       data-samples={Object.keys(samples).join("|")}
@@ -738,6 +739,8 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
     expect(h).toContain('data-form="Osmanlı"');
     expect(h).toContain('data-initial="Osmanlı"');
     expect(await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ series: "", kind: "topic" }) }))).toContain('data-initial=""');
+    expect(await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ ref: "gallery-item-1" }) }))).toContain('data-presenter=""');
+    expect(await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ characterId: "mina", ref: "gallery-item-1" }) }))).toContain('data-presenter="mina"');
   });
 
   it("video sekmelerini ve proje geri bağlantısını destekler", async () => {

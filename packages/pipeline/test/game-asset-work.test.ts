@@ -161,7 +161,11 @@ it("uses approved character references and reports missing reference or output b
   await store.put(reference.key, new Uint8Array([4]));
   await expect(module.stages.generate!(state, {})).rejects.toThrow();
   expect(gateway.generate).toHaveBeenCalledTimes(1);
-  expect((gateway.generate.mock.calls as unknown as [Record<string, unknown>][])[0]![0]).toMatchObject({ capability: "i2i_multiref", negativePrompt: "text" });
+  expect((gateway.generate.mock.calls as unknown as [Record<string, unknown>][])[0]![0]).toMatchObject({
+    capability: "i2i_multiref",
+    negativePrompt: "text",
+    refs: [{ role: "character" }, { role: "character" }, { role: "character" }],
+  });
   await store.put("missing-output", new Uint8Array([9]));
   delete state.items![0]!.outputMimeType;
   await module.stages.generate!(state, {});

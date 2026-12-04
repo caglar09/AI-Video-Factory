@@ -81,6 +81,43 @@ async function persistGalleryItem(deps: PhotoWorkDependencies, state: WorkState,
   await repo.saveWork(state);
 }
 
+const ALLOWED_REFERENCE_KINDS = new Set(["photo", "character", "game-asset", "video"]);
+
+type CharacterRecord = NonNullable<Awaited<ReturnType<CharacterRepository["get"]>>>;
+interface CharacterGateTarget {
+  character: CharacterRecord;
+  qualityRefs: { data: Uint8Array; mimeType: string }[];
+}
+
+function mergeGateScores(results: readonly GateScores[]): GateScores {
+  const limbs = results.map((s) => s.limbs).filter((v): v is number => v !== undefined);
+  return {
+    recognizable: Math.min(...results.map((s) => s.recognizable)),
+    fidelity: Math.min(...results.map((s) => s.fidelity as number)),
+    ...(limbs.length ? { limbs: Math.min(...limbs) } : {}),
+  };
+}
+
+/** Seçili tüm karakterlerin kimlik kartı kalite kapısını tek tek değerlendirir. */
+async function scorePhotoCharacters(
+  targets: readonly CharacterGateTarget[],
+  drawing: { data: Uint8Array; mimeType: string },
+  deps: PhotoWorkDependencies,
+  signal?: AbortSignal,
+): Promise<{ scores: GateScores; passed: boolean }> {
+  const results: GateScores[] = [];
+  for (const target of targets) {
+    results.push(await scoreCharacterImage(
+      target.character,
+      drawing,
+      target.qualityRefs,
+      { store: deps.store, gateway: deps.gateway, agentDeps: deps.agentDeps, onAgentResult: deps.onQualityResult, onAgentFailure: deps.onQualityFailure },
+      signal,
+    ));
+  }
+  return { scores: mergeGateScores(results), passed: results.every((s) => gatePasses("character", s)) };
+}
+
 const seedFor = (projectId: string, workId: string, index: number): number =>
   createHash("sha256").update(`${projectId}/${workId}/${index}`).digest().readUInt32BE(0);
 
@@ -126,8 +163,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
         const outputs = outputsOf(state);
         const outputOfIndex = (index: number) => outputs.find((output) => output.index === index);
         const repo = new ProjectRepo(deps.store);
-        let character: Awaited<ReturnType<CharacterRepository["get"]>> = null;
-        let qualityRefs: { itemId: string; bytes: Uint8Array; mimeType: string }[] = [];
+        const characterTargets: CharacterGateTarget[] = [];
         const generationRefs: { role: "character" | "style"; bytes: Uint8Array; mimeType: string }[] = [];
         const characterIds = [...new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])])];
         if (characterIds.length) {
@@ -137,38 +173,46 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             const found = await characters.get(id);
             const card = await characters.getIdentityCard(id);
             if (!found || !card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
-            character ??= found;
-            for (const view of (id === characterIds[0] ? [card.views.front, card.views.side, card.views.back] : [card.views.front]).filter((value): value is string => Boolean(value))) {
+            const qualityRefs: { data: Uint8Array; mimeType: string }[] = [];
+            const viewIds = [card.views.front, card.views.side, card.views.back].filter((value): value is string => Boolean(value));
+            for (const view of viewIds) {
               const item = gallery.find((candidate) => candidate.id === view);
               const bytes = item && await deps.store.get(item.key);
               if (!item || !bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id: view }));
-              if (id === characterIds[0] && qualityRefs.length < QUALITY_GATE.maxReferences) qualityRefs.push({ itemId: item.id, bytes, mimeType: item.mimeType });
-              if (id !== characterIds[0] || (characterIds.length === 1 && input.referenceItemIds.length === 0) || view === card.views.front) generationRefs.push({ role: "character", bytes, mimeType: item.mimeType });
+              qualityRefs.push({ data: bytes, mimeType: item.mimeType });
+              if ((characterIds.length === 1 && input.referenceItemIds.length === 0) || view === card.views.front) {
+                generationRefs.push({ role: "character", bytes, mimeType: item.mimeType });
+              }
             }
+            characterTargets.push({ character: found, qualityRefs });
           }
         }
         if (input.referenceItemIds.length) {
-          const gallery = await listGallery(deps.store);
+          const gallery = await listGallery(deps.store, { projectId: state.projectId });
           for (const id of input.referenceItemIds) {
             const item = gallery.find((candidate) => candidate.id === id);
-            const bytes = item?.media === "image" && item.mimeType.startsWith("image/") ? await deps.store.get(item.key) : undefined;
+            const bytes = item?.media === "image" && item.mimeType.startsWith("image/") && ALLOWED_REFERENCE_KINDS.has(item.source.kind)
+              ? await deps.store.get(item.key)
+              : undefined;
             if (!item || !bytes) throw new LocalizedError(msg("err.photo.referenceMissing", { id }));
             generationRefs.push({ role: "style", bytes, mimeType: item.mimeType });
           }
         }
+        const hasCharacters = characterTargets.length > 0;
         for (const [index, basePrompt] of prompts.entries()) {
           let prompt = basePrompt;
           let best = outputOfIndex(index);
-          if (best && !character && !generationRefs.length) {
+          if (best && !hasCharacters && !generationRefs.length) {
             await persistGalleryItem(deps, state, input, outputs, best, repo);
             continue;
           }
           if (best?.passed) continue;
-          if (best && character && best.scores === undefined) {
+          if (best && hasCharacters && best.scores === undefined) {
             const bytes = await deps.store.get(best.fileKey);
             if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-            best.scores = await scoreCharacterImage(character, { data: bytes, mimeType: best.mimeType }, qualityRefs.map((r) => ({ data: r.bytes, mimeType: r.mimeType })), { store: deps.store, gateway: deps.gateway, agentDeps: deps.agentDeps, onAgentResult: deps.onQualityResult, onAgentFailure: deps.onQualityFailure }, signal);
-            best.passed = gatePasses("character", best.scores);
+            const gate = await scorePhotoCharacters(characterTargets, { data: bytes, mimeType: best.mimeType }, deps, signal);
+            best.scores = gate.scores;
+            best.passed = gate.passed;
             await repo.saveWork(state);
             if (best.passed) {
               await persistGalleryItem(deps, state, input, outputs, best, repo);
@@ -178,7 +222,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           // `attempts` en iyi görselin çekim sırasını, `draws` işte harcanan toplam çekimi tutar.
           let draws = best?.draws ?? best?.attempts ?? 0;
           let bestScores = best?.scores;
-          for (; character && draws < QUALITY_GATE.maxDraws && !best?.passed;) {
+          for (; hasCharacters && draws < QUALITY_GATE.maxDraws && !best?.passed;) {
             if (signal?.aborted) throw signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
             const attempt = draws + 1;
             const refs = generationRefs;
@@ -209,8 +253,9 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             await repo.saveWork(state);
             const bytes = await deps.store.get(file.key);
             if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-            candidate.scores = await scoreCharacterImage(character!, { data: bytes, mimeType: file.mimeType }, qualityRefs.map((r) => ({ data: r.bytes, mimeType: r.mimeType })), { store: deps.store, gateway: deps.gateway, agentDeps: deps.agentDeps, onAgentResult: deps.onQualityResult, onAgentFailure: deps.onQualityFailure }, signal);
-            candidate.passed = gatePasses("character", candidate.scores);
+            const gate = await scorePhotoCharacters(characterTargets, { data: bytes, mimeType: file.mimeType }, deps, signal);
+            candidate.scores = gate.scores;
+            candidate.passed = gate.passed;
             state.input.photoOutputs = outputs;
             await repo.saveWork(state);
             if (!best || betterGate("character", candidate.scores, bestScores)) {
@@ -220,8 +265,8 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             if (candidate.passed) best = candidate;
             else prompt += " Keep the same facial identity and distinctive features more closely aligned with the provided reference card.";
           }
-          if (character && best) best.draws = draws;
-          if (!character) {
+          if (hasCharacters && best) best.draws = draws;
+          if (!hasCharacters) {
             const result = await deps.gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
               policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, budgetCapMicros: usd(budgetUsd), signal,
             });
@@ -232,17 +277,17 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             state.input.photoOutputs = outputs;
             await repo.saveWork(state);
           }
-          if (character) outputs[outputs.findIndex((output) => output.index === index)] = best!;
+          if (hasCharacters) outputs[outputs.findIndex((output) => output.index === index)] = best!;
           state.input.photoOutputs = outputs;
           await repo.saveWork(state);
           await persistGalleryItem(deps, state, input, outputs, best!, repo);
-          if (character && !best!.passed) throw new LocalizedError(msg("err.photo.qualityGate", { index: index + 1 }));
+          if (hasCharacters && !best!.passed) throw new LocalizedError(msg("err.photo.qualityGate", { index: index + 1 }));
         }
       },
       review: async (state) => {
         const input = parsedInput(state);
         const outputs = outputsOf(state);
-        if (parsedInput(state).characterId && outputs.some((output) => !output.passed)) throw new LocalizedError(msg("err.photo.qualityGate", { index: outputs.find((output) => !output.passed)!.index + 1 }));
+        if ((input.characterId || input.characterIds.length > 0) && outputs.some((output) => !output.passed)) throw new LocalizedError(msg("err.photo.qualityGate", { index: outputs.find((output) => !output.passed)!.index + 1 }));
         const repo = new ProjectRepo(deps.store);
         for (const output of outputs.sort((a, b) => a.index - b.index)) {
           await persistGalleryItem(deps, state, input, outputs, output, repo);

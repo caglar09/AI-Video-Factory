@@ -47,11 +47,15 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
           for (const id of characterIds) {
             const card = await characters.getIdentityCard(id);
             if (!card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
-            const referenceId = card.views.front;
-            const item = referenceId && gallery.find((candidate) => candidate.id === referenceId);
-            const bytes = item && await deps.store.get(item.key);
-            if (!referenceId || !item || !bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id }));
-            refs.push({ role: "character", bytes, mimeType: item.mimeType });
+            // Tek karakterde üç görünüm (ön, yan, arka); çoklu karakterde yalnızca ön görünüm gönderilir.
+            const viewIds = (characterIds.length === 1 ? [card.views.front, card.views.side, card.views.back] : [card.views.front])
+              .filter((value): value is string => Boolean(value));
+            for (const referenceId of viewIds) {
+              const item = gallery.find((candidate) => candidate.id === referenceId);
+              const bytes = item && await deps.store.get(item.key);
+              if (!item || !bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id: referenceId }));
+              refs.push({ role: "character", bytes, mimeType: item.mimeType });
+            }
           }
         }
         const requests: GenerationRequest[] = prompts.map((prompt, index) => ({ capability: refs.length ? "i2i_multiref" : "t2i", quality: "standard", prompt, negativePrompt: input.negativePrompt || undefined, aspectRatio: "1:1", seed: createHash("sha256").update(`${state.projectId}/${state.id}/${index}`).digest().readUInt32BE(), ...(refs.length ? { refs } : {}) }));
