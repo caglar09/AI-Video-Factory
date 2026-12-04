@@ -2,10 +2,10 @@ import { WORK_KINDS, type WorkKindId } from "@ys/core";
 import { AlertTriangle, CheckCircle2, Clock, Film, FolderKanban, Plus } from "lucide-react";
 import Link from "next/link";
 import type { MessageKey } from "../lib/i18n";
-import { loadDashboardData, type DashboardAttentionItem } from "../lib/dashboard";
+import { loadDashboardData } from "../lib/dashboard";
 import { getI18n } from "../lib/locale";
 import { EmptyState, OutputCard } from "../ui/work-shell";
-import { StatusChip } from "../ui/status-chip";
+import { DashboardAttentionList } from "../ui/dashboard-attention-list";
 import { AutoRefresh } from "./auto-refresh";
 
 export const dynamic = "force-dynamic";
@@ -92,22 +92,22 @@ export default async function Home() {
         </div>
       </section>
 
-      <section className="grid gap-4 lg:grid-cols-2" aria-label={t("dashboard.attentionTitle")}>
-        <div className={`card space-y-3 ${data.waitingItems.length > 0 ? "border-accent/40" : ""}`}>
+      <section className="grid items-stretch gap-4 lg:grid-cols-2" aria-label={t("dashboard.attentionTitle")}>
+        <div className={`card h-full min-w-0 space-y-3 ${data.waitingItems.length > 0 ? "border-accent/40" : ""}`}>
           <h2 className="text-base font-semibold text-accent">{t("dashboard.waiting")}</h2>
           {data.waitingItems.length === 0 ? (
             <p className="text-sm text-muted">{t("dashboard.waitingNone")}</p>
           ) : (
-            <AttentionList items={data.waitingItems} t={t} />
+            <DashboardAttentionList items={data.waitingItems} t={t} />
           )}
         </div>
 
-        <div className={`card space-y-3 ${data.errorItems.length > 0 ? "border-bad/40" : ""}`}>
+        <div className={`card h-full min-w-0 space-y-3 ${data.errorItems.length > 0 ? "border-bad/40" : ""}`}>
           <h2 className="text-base font-semibold text-bad">{t("dashboard.errors")}</h2>
           {data.errorItems.length === 0 ? (
             <p className="text-sm text-muted">{t("dashboard.errorsNone")}</p>
           ) : (
-            <AttentionList items={data.errorItems} t={t} />
+            <DashboardAttentionList items={data.errorItems} t={t} />
           )}
         </div>
       </section>
@@ -115,7 +115,7 @@ export default async function Home() {
       {data.runningItems.length > 0 && (
         <section className="card space-y-3 border-run/40">
           <h2 className="text-base font-semibold text-run">{t("dashboard.running")}</h2>
-          <AttentionList items={data.runningItems} t={t} />
+          <DashboardAttentionList items={data.runningItems} t={t} />
         </section>
       )}
 
@@ -150,6 +150,11 @@ export default async function Home() {
                   ) : item.media === "audio" ? (
                     <span className="flex aspect-square w-full items-center justify-center bg-panel-2 text-xs font-medium text-accent">
                       {t("gallery.audio")}
+                    </span>
+                  ) : item.source.kind === "game-asset" ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <span className="flex aspect-square w-full items-center justify-center bg-panel-2 p-2">
+                      <img src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} className="h-full w-full object-contain" loading="lazy" />
                     </span>
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -225,44 +230,5 @@ export default async function Home() {
         )}
       </section>
     </div>
-  );
-}
-
-function AttentionList({
-  items,
-  t,
-}: {
-  items: DashboardAttentionItem[];
-  t: Awaited<ReturnType<typeof getI18n>>["t"];
-}) {
-  return (
-    <ul className="grid gap-2">
-      {items.map((item) => {
-        const stageLabel = item.stage
-          ? t(`${item.kind === "video" ? "stage" : "work.stage"}.${item.stage}` as MessageKey)
-          : undefined;
-        const meta = [item.projectName, item.gate ?? stageLabel].filter(Boolean).join(" · ");
-        return (
-          <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel-2 px-3 py-2 text-sm">
-            <div className="min-w-0 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded border border-line px-1.5 py-0.5 text-xs text-muted">
-                  {t(`work.kind.${item.kind}.title` as MessageKey)}
-                </span>
-                <span className="truncate font-medium">{item.title}</span>
-                <StatusChip status={item.status} />
-              </div>
-              <div className="flex flex-wrap gap-1.5 text-xs text-muted">
-                <span>{meta}</span>
-                {item.error && <span className="text-bad">{item.error}</span>}
-              </div>
-            </div>
-            <Link href={item.href} className="shrink-0 text-xs font-medium text-accent hover:underline">
-              {t("dashboard.open")} →
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
   );
 }

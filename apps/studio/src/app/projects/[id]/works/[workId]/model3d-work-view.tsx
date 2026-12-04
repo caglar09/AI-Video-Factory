@@ -89,16 +89,16 @@ export function Model3dWorkView({ initialWork, initialJob }: { initialWork: Work
 
       <header className="card space-y-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-semibold">{title}</h1>
-            <p className="mt-1 text-sm text-muted">{recipe?.summary ?? String(work.input.prompt ?? "")}</p>
+          <div className="min-w-0">
+            <h1 className="break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1>
+            <p className="mt-1 break-words text-sm text-muted [overflow-wrap:anywhere]">{recipe?.summary ?? String(work.input.prompt ?? "")}</p>
           </div>
           <StatusChip status={running ? "running" : error || work.lastError ? "error" : work.waitingFor ? "waiting" : work.done.review ? "done" : "draft"} />
         </div>
         {running && <p role="status" aria-live="polite" className="text-sm text-accent">{t("model3d.working")}</p>}
         {work.waitingFor === "preview" && !running && <p role="status" aria-live="polite" className="text-sm text-muted">{t("model3d.waitingNotice")}</p>}
         {(error || (!running && work.lastError?.message)) && (
-          <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">
+          <p role="alert" className="break-words rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad [overflow-wrap:anywhere]">
             {error || work.lastError?.message}
           </p>
         )}

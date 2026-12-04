@@ -23,7 +23,7 @@ describe("bounded usage scan", () => {
     const full = await scanWorkUsage(store, matches);
     expect(full.uses.map(({ key }) => key).sort()).toEqual([`${project.id}-${first.id}`, `${project.id}-${second.id}`, "orphan-work"].sort());
     expect(full.uses.map(({ title }) => title).join("|")).toContain("Portrait");
-    expect(full.uses.map(({ title }) => title).join("|")).toContain("game-asset");
+    expect(full.uses.map(({ kind }) => kind).join("|")).toContain("game-asset");
     expect(full.truncated).toBe(false);
     expect((await scanWorkUsage(store, matches, 1)).truncated).toBe(true);
   });
