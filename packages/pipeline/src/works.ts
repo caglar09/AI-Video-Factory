@@ -20,6 +20,8 @@ export interface Project {
   name: string;
   createdAt: string;
   kind?: ProjectKind;
+  defaultStylePackId?: string;
+  defaultCharacterIds?: string[];
 }
 
 export interface WorkState {
@@ -60,14 +62,20 @@ export class ProjectRepo {
     return project;
   }
 
-  async update(id: string, patch: { name?: string; kind?: ProjectKind }): Promise<Project | null> {
+  async update(id: string, patch: { name?: string; kind?: ProjectKind; defaultStylePackId?: string | null; defaultCharacterIds?: string[] }): Promise<Project | null> {
     validateId(id);
     const current = await this.get(id);
     if (!current) return null;
     const name = patch.name !== undefined ? patch.name.trim() : current.name;
     if (!name) throw new LocalizedError(msg("api.project.name"));
     const kind = patch.kind ?? current.kind;
-    const next: Project = { id: current.id, name, createdAt: current.createdAt, ...(kind ? { kind } : {}) };
+    const next: Project = {
+      ...current,
+      name,
+      ...(kind ? { kind } : {}),
+      ...(patch.defaultStylePackId !== undefined ? patch.defaultStylePackId ? { defaultStylePackId: patch.defaultStylePackId } : { defaultStylePackId: undefined } : {}),
+      ...(patch.defaultCharacterIds !== undefined ? { defaultCharacterIds: patch.defaultCharacterIds } : {}),
+    };
     await putJson(this.store, projectKey(id), next);
     return next;
   }

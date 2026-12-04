@@ -16,6 +16,8 @@ export function PhotoForm() {
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState("");
+  const [defaultStylePackId, setDefaultStylePackId] = useState("");
+  const [defaultCharacterId, setDefaultCharacterId] = useState("");
   const [characters, setCharacters] = useState<Character[]>([]);
   const [work, setWork] = useState<Work>();
   const [error, setError] = useState("");
@@ -27,8 +29,13 @@ export function PhotoForm() {
     if (!projectsRes.ok) throw new Error(t("photo.loadFailed"));
     const projectBody = await projectsRes.json() as { projects?: ProjectOption[] };
     const characterBody = charactersRes?.ok ? await charactersRes.json() as { characters?: Character[] } : {};
-    const rows = projectBody.projects ?? []; setProjects(rows); const preferred = new URLSearchParams(window.location.search).get("project"); setProjectId(rows.find((p) => p.id === preferred)?.id ?? rows[0]?.id ?? ""); setCharacters((characterBody.characters ?? []).filter((c) => c.identityCard?.status === "ready"));
+    const rows = projectBody.projects ?? []; const preferred = new URLSearchParams(window.location.search).get("project"); const selected = rows.find((p) => p.id === preferred) ?? rows[0]; setProjects(rows); setProjectId(selected?.id ?? ""); setDefaultStylePackId(selected?.defaultStylePackId ?? ""); setDefaultCharacterId(selected?.defaultCharacterIds?.[0] ?? ""); setCharacters((characterBody.characters ?? []).filter((c) => c.identityCard?.status === "ready"));
   }).catch(() => setError(t("photo.loadFailed"))); }, [t]);
+
+  function selectProject(id: string) {
+    const selected = projects.find((project) => project.id === id);
+    setProjectId(id); setDefaultStylePackId(selected?.defaultStylePackId ?? ""); setDefaultCharacterId(selected?.defaultCharacterIds?.[0] ?? "");
+  }
 
   useEffect(() => {
     if (!work) return;
@@ -99,7 +106,7 @@ export function PhotoForm() {
   return <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
     <ToolForm action={submit} className="">
       <div><h1 className="text-2xl font-semibold">{t("photo.title")}</h1><p className="mt-2 text-sm text-muted">{t("photo.intro")}</p></div>
-      <ProjectPicker projects={projects} value={projectId} onChange={setProjectId} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
+      <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
       <div><label className="label" htmlFor="mode">{t("photo.mode")}</label><select id="mode" name="mode" className="field" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}><option value="single">{t("photo.single")}</option><option value="variations">{t("photo.variations")}</option><option value="batch">{t("photo.batch")}</option></select></div>
       {mode === "batch" ? <div><label className="label" htmlFor="batchPrompts">{t("photo.batchPrompts")}</label><textarea id="batchPrompts" name="batchPrompts" rows={5} className="field" placeholder={t("photo.batchHint")} /></div> : <div><label className="label" htmlFor="prompt">{t("photo.prompt")}</label><textarea id="prompt" name="prompt" rows={5} className="field" placeholder={t("photo.promptPlaceholder")} /></div>}
       <div className={`grid gap-4 ${mode === "variations" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
@@ -108,10 +115,10 @@ export function PhotoForm() {
         <div><label className="label" htmlFor="sizePreset">{t("photo.size")}</label><select id="sizePreset" name="sizePreset" className="field" defaultValue="medium"><option value="small">{t("photo.small")}</option><option value="medium">{t("photo.medium")}</option><option value="large">{t("photo.large")}</option></select><p className="mt-1 text-xs text-muted">{t("photo.sizeHint")}</p></div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div><label className="label" htmlFor="characterId">{t("photo.character")}</label><select id="characterId" name="characterId" className="field" defaultValue=""><option value="">{t("photo.noCharacter")}</option>{characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}</select></div>
+        <div><label className="label" htmlFor="characterId">{t("photo.character")}</label><select id="characterId" name="characterId" className="field" value={characters.some((character) => character.id === defaultCharacterId) ? defaultCharacterId : ""} onChange={(event) => setDefaultCharacterId(event.target.value)}><option value="">{t("photo.noCharacter")}</option>{characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}</select></div>
         <div><label className="label" htmlFor="budgetUsd">{t("photo.budget")}</label><input id="budgetUsd" name="budgetUsd" type="number" min="0.01" step="0.01" required className="field" /><p className="mt-1 text-xs text-muted">{t("photo.budgetHint")}</p></div>
       </div>
-      <div><label className="label" htmlFor="stylePackId">{t("photo.style")}</label><select id="stylePackId" name="stylePackId" className="field" defaultValue=""><option value="">{t("photo.noStyle")}</option>{STYLE_PACKS.map((pack) => <option key={pack.id} value={pack.id}>{pack.name[locale]}</option>)}</select></div>
+      <div><label className="label" htmlFor="stylePackId">{t("photo.style")}</label><select id="stylePackId" name="stylePackId" className="field" value={defaultStylePackId} onChange={(event) => setDefaultStylePackId(event.target.value)}><option value="">{t("photo.noStyle")}</option>{STYLE_PACKS.map((pack) => <option key={pack.id} value={pack.id}>{pack.name[locale]}</option>)}</select></div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="styleLock" />{t("photo.styleLock")}</label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="improvePrompt" />{t("photo.improve")}</label>
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}

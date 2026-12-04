@@ -1,0 +1,42 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import type { WorkKindId } from "@ys/core";
+import type { MessageKey } from "../../../../lib/i18n";
+import { getI18n } from "../../../../lib/locale";
+import { loadProjectDetail } from "../../../../lib/projects";
+import { PhotoRetryButton } from "../photo-retry-button";
+import { EmptyState, OutputCard, WorkShell } from "../../../../ui/work-shell";
+import { StatusChip } from "../../../../ui/status-chip";
+
+export const dynamic = "force-dynamic";
+
+const TABS: Record<string, { kind?: WorkKindId; create: string }> = {
+  videos: { kind: "video", create: "video" },
+  photos: { kind: "photo", create: "photo" },
+  characters: { kind: "character", create: "character" },
+  "game-assets": { kind: "game-asset", create: "game-asset" },
+  models: { kind: "model3d", create: "model3d" },
+  library: { create: "photo" },
+};
+
+export default async function ProjectTabPage({ params }: { params: Promise<{ id: string; tab: string }> }) {
+  const { id, tab } = await params;
+  const config = TABS[tab];
+  if (!config) notFound();
+  const [detail, { t }] = await Promise.all([loadProjectDetail(id).catch(() => null), getI18n()]);
+  if (!detail) notFound();
+  const { project } = detail.summary;
+  const works = config.kind ? detail.works.filter(({ work }) => work.kind === config.kind) : detail.works;
+  const outputs = detail.gallery.filter((item) => !config.kind || item.source.kind === config.kind).slice(0, 12);
+  const title = t(tab === "game-assets" ? "projects.tabs.gameAssets" : tab === "models" ? "projects.tabs.models" : tab === "library" ? "projects.tabs.library" : `projects.tabs.${tab}` as MessageKey);
+  const count = tab === "library" ? t("projects.counts.outputs", { n: detail.gallery.length }) : t("projects.detail.worksCount", { n: works.length });
+  const createHref = config.create === "video" ? `/episodes/new?project=${project.id}` : config.create === "character" ? `/characters?project=${project.id}` : `/tools/${config.create}?project=${project.id}`;
+
+  return <WorkShell>
+    <nav aria-label={t("projects.tabs.label")} className="text-sm text-muted"><Link href="/projects" className="text-accent">{t("projects.title")}</Link> › <Link href={`/projects/${id}`} className="text-accent">{project.name}</Link> › <span aria-current="page">{title}</span></nav>
+    <header className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-2xl font-semibold">{title}</h1><p className="mt-1 text-sm text-muted">{count}</p></div><Link className="btn-primary px-4 py-2 text-sm" href={createHref}>{t("projects.tabs.new", { kind: t(`work.kind.${config.create}.title` as MessageKey) })}</Link></header>
+    <nav aria-label={t("projects.tabs.label")} className="flex flex-wrap gap-2 border-b border-line pb-3">{Object.keys(TABS).map((key) => <Link key={key} href={`/projects/${id}/${key}`} className={`btn-ghost px-3 py-1.5 text-xs ${key === tab ? "border-accent text-accent" : ""}`}>{t(key === "game-assets" ? "projects.tabs.gameAssets" : key === "models" ? "projects.tabs.models" : key === "library" ? "projects.tabs.library" : `projects.tabs.${key}` as MessageKey)}</Link>)}</nav>
+    <section className="space-y-3"><h2 className="text-lg font-semibold">{t("projects.detail.outputsSection")}</h2>{outputs.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{outputs.map((item) => <OutputCard key={item.id} className="overflow-hidden p-0">{item.media === "model3d" ? <Link className="flex aspect-square items-center justify-center text-sm text-accent" href={`/projects/${id}/works/${item.source.workId}`}>{t("projects.output3d")}</Link> : <img className="aspect-square w-full object-cover" src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} />}<p className="truncate px-3 py-2 text-xs text-muted">{item.title ?? t("gallery.untitled")}</p></OutputCard>)}</div> : <EmptyState>{t("projects.detail.outputsEmpty")}</EmptyState>}</section>
+    {config.kind && <section className="space-y-3"><h2 className="text-lg font-semibold">{t("projects.detail.worksSection")}</h2>{works.length ? <ul className="grid gap-2">{works.map(({ work, status, title: workTitle, outputs: workOutputs }) => <li key={work.id} className="card flex flex-wrap items-center justify-between gap-3 p-3"><div className="min-w-0"><Link href={work.kind === "character" ? "/characters" : `/projects/${id}/works/${work.id}`} className="font-medium hover:text-accent">{workTitle}</Link><p className="mt-1 text-xs text-muted">{workOutputs.length} · {work.lastError?.message ?? status.stage ?? ""}</p>{work.kind === "character" && <Link href={`/projects/${id}/works/${work.id}`} className="text-xs text-accent hover:underline">{t("projects.detail.openWork")} →</Link>}</div><div className="flex items-center gap-2"><StatusChip status={status.status} />{work.kind === "photo" && status.status === "error" && <PhotoRetryButton projectId={id} workId={work.id} initialBudgetUsd={typeof work.input.budgetUsd === "number" ? work.input.budgetUsd : undefined} />}</div></li>)}</ul> : <EmptyState>{t("projects.detail.worksEmpty")}</EmptyState>}</section>}
+  </WorkShell>;
+}

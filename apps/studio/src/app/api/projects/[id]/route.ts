@@ -1,4 +1,4 @@
-import { isLocalizedError, msg } from "@ys/core";
+import { isLocalizedError, msg, stylePackOf } from "@ys/core";
 import { ProjectRepo } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../../lib/api";
 import { loadProjectDeleteImpact, loadProjectDetail } from "../../../../lib/projects";
@@ -32,15 +32,24 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   try {
-    const body = await readJson<{ name?: unknown; promote?: unknown }>(req);
+    const body = await readJson<{ name?: unknown; promote?: unknown; defaultStylePackId?: unknown; defaultCharacterIds?: unknown }>(req);
     const hasName = body.name !== undefined;
     const promote = body.promote === true;
-    if (!hasName && !promote) return apiError(req, msg("api.badJson"));
+    const hasDefaults = body.defaultStylePackId !== undefined || body.defaultCharacterIds !== undefined;
+    if (!hasName && !promote && !hasDefaults) return apiError(req, msg("api.badJson"));
+    const stylePack = body.defaultStylePackId;
+    const characterIds = body.defaultCharacterIds;
+    if ((stylePack !== undefined && stylePack !== null && (typeof stylePack !== "string" || !stylePack.trim() || !stylePackOf(stylePack))) ||
+      (characterIds !== undefined && (!Array.isArray(characterIds) || characterIds.length > 20 || characterIds.some((id) => typeof id !== "string" || !/^[a-z0-9][a-z0-9-]*$/.test(id))))) {
+      return apiError(req, msg("api.badJson"));
+    }
     const name = hasName ? (typeof body.name === "string" ? body.name.trim().slice(0, 100) : "") : undefined;
     if (hasName && !name) return apiError(req, msg("api.project.name"));
     const updated = await new ProjectRepo(store()).update(id, {
       ...(name !== undefined ? { name } : {}),
       ...(promote ? { kind: "standard" } : {}),
+      ...(stylePack !== undefined ? { defaultStylePackId: stylePack as string | null } : {}),
+      ...(characterIds !== undefined ? { defaultCharacterIds: characterIds as string[] } : {}),
     });
     if (!updated) return apiError(req, msg("err.work.projectMissing", { id }), 404);
     return Response.json({ project: updated });

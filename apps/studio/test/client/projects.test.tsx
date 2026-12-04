@@ -10,6 +10,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 import { ProjectsBoard } from "../../src/app/projects/projects-board.tsx";
 import { ProjectActions } from "../../src/app/projects/project-actions.tsx";
 import { PhotoRetryButton } from "../../src/app/projects/[id]/photo-retry-button.tsx";
+import { ProjectDefaults } from "../../src/app/projects/[id]/project-defaults.tsx";
 
 afterEach(() => {
   cleanup();
@@ -102,6 +103,36 @@ describe("ProjectsBoard & ProjectCard", () => {
     cleanup();
     renderIn(<ProjectsBoard initialProjects={[auto]} />);
     expect(screen.getByText("Şu anda yalnızca video ön ayarlarının otomatik açtığı projeler var.")).toBeTruthy();
+  });
+});
+
+describe("ProjectDefaults", () => {
+  it("saves the optional style and character defaults and reports errors", async () => {
+    const api = vi.fn(async () => json({ project: { id: "p1" } }));
+    vi.stubGlobal("fetch", api);
+    renderIn(<ProjectDefaults projectId="p1" stylePackId="flat-explainer" characterIds={["mira"]} characters={[{ id: "mira", name: "Mira" }]} />);
+    fireEvent.change(screen.getByLabelText("Varsayılan stil paketi"), { target: { value: "" } });
+    const characterSet = screen.getByLabelText("Varsayılan karakter seti") as HTMLSelectElement;
+    characterSet.options[0]!.selected = true;
+    fireEvent.change(characterSet);
+    fireEvent.change(screen.getByLabelText("Varsayılan stil paketi"), { target: { value: "flat-explainer" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
+    expect(api).toHaveBeenCalledWith("/api/projects/p1", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ defaultStylePackId: "flat-explainer", defaultCharacterIds: ["mira"] }) }));
+    expect(screen.getByRole("status").textContent).toBe("Proje varsayılanları kaydedildi.");
+    fireEvent.change(screen.getByLabelText("Varsayılan stil paketi"), { target: { value: "" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
+    expect(api).toHaveBeenLastCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify({ defaultStylePackId: null, defaultCharacterIds: ["mira"] }) }));
+
+    vi.stubGlobal("fetch", vi.fn(async () => json({ error: "offline" }, 500)));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
+    expect(screen.getByRole("status").textContent).toBe("offline");
+
+    vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
+    expect(screen.getByRole("status").textContent).toBe("İşlem başarısız");
+    vi.stubGlobal("fetch", vi.fn(async () => { throw "offline"; }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
+    expect(screen.getByRole("status").textContent).toBe("İşlem başarısız");
   });
 });
 

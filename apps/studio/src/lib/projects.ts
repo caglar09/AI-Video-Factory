@@ -34,6 +34,7 @@ export interface ProjectDetail {
   impact: ProjectDeleteImpact;
   works: ProjectWorkItem[];
   gallery: GalleryItem[];
+  characters: { id: string; name: string }[];
 }
 
 async function collectRunningAndLocked(works: readonly WorkState[]) {
@@ -203,5 +204,5 @@ export async function loadProjectDetail(id: string): Promise<ProjectDetail | nul
     hasRunningWork: summary.running > 0,
   };
 
-  return { summary, impact, works: workItems, gallery };
+  return { summary, impact, works: workItems, gallery, characters: characters.map(({ id, name }) => ({ id, name })) };
 }
