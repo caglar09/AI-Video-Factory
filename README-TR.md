@@ -28,7 +28,7 @@ Her türün ne istediği, hangi adımlardan geçtiği ve ne verdiği [Bölüm t�
 
 ## Medya Stüdyosu
 
-Depoda dört Medya Stüdyosu iş aracı var: **Fotoğraf**, tek görsel, varyasyon ve istem toplu üretimi; **Karakterler**, ortak karakter kaydı ve incelenebilir kimlik kartları; **Oyun varlıkları**, ikon/eşya kümeleri, şeffaf PNG ve sprite atlasları; **3D modeller**, istemden basit GLB nesneleri üretir. **Video**, YouTube, Shorts, Instagram Reels ve TikTok ön ayarlarıyla mevcut bölüm hattını kullanır. Stüdyo bu araçları **Araçlar** altında sunar; CLI fotoğraf, karakter, oyun varlığı ve model3d işlerini destekler. Örnek girdiler ve komutlar için [örneklere](examples/README.md) bakın.
+Depoda dört Medya Stüdyosu iş aracı var: **Fotoğraf**, tek görsel, varyasyon ve istem toplu üretimi; **Karakterler**, ortak karakter kaydı ve incelenebilir kimlik kartları; **Oyun varlıkları**, ikon/eşya kümeleri, şeffaf PNG ve sprite atlasları; **3D modeller**, istemden basit GLB nesneleri üretir. **Video**, YouTube, Shorts, Instagram Reels ve TikTok ön ayarlarıyla mevcut bölüm hattını kullanır. **Projeler** (`/projects`) üretimleri, çıktı sayılarını, durumları ve maliyetleri proje altında toplar; video ön ayarlarının otomatik açtığı projeler `auto-video` ile işaretlenir, araç seçicilerinde gizlenir ve kapalı **Videolar (otomatik)** grubunda listelenir. Stüdyo bu araçları **Araçlar** altında sunar; CLI fotoğraf, karakter, oyun varlığı ve model3d işlerini destekler. Örnek girdiler ve komutlar için [örneklere](examples/README.md) bakın.
 
 ## Hızlı başlangıç
 
@@ -72,7 +72,7 @@ Varlıklar, maliyet defteri ve bölümler varsayılan olarak `.data` altında tu
 
 ## Video aracı
 
-**Araçlar → Video** girişi mevcut bölüm hattını YouTube 16:9 ya da YouTube Shorts, Instagram Reels ve TikTok 9:16 ön ayarlarıyla açar. Onaylı ortak karakter bankasından seçilen karakter stil paketini ve çizgi stilini korur. Her yeni video için bir proje ve bölüm kimliğine bağlı `video` iş kaydı oluşturulur; bölüm durumu ve render mevcut pipeline'da kalır.
+**Araçlar → Video** girişi mevcut bölüm hattını YouTube 16:9 ya da YouTube Shorts, Instagram Reels ve TikTok 9:16 ön ayarlarıyla açar. Onaylı ortak karakter bankasından seçilen karakter stil paketini ve çizgi stilini korur. Her yeni video için `auto-video` işaretli bir proje ve bölüm kimliğine bağlı `video` iş kaydı oluşturulur; bölüm durumu ve render mevcut pipeline'da kalır.
 
 ## Oyun varlığı aracı
 
