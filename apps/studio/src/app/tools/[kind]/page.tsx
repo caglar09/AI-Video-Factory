@@ -11,6 +11,7 @@ export default async function WorkKindPage({ params }: { params: Promise<{ kind:
   const kind = WORK_KINDS_BY_ID[id as WorkKindId];
   const { t } = await getI18n();
   const title = t(`work.kind.${kind.id}.title` as MessageKey);
+  if (kind.id === "character") return <article className="mx-auto max-w-3xl space-y-6"><Link href="/tools" className="text-sm text-accent">← {t("tools.title")}</Link><header><h1 className="text-2xl font-semibold">{title}</h1><p className="mt-2 text-muted">{t("tools.character.hint")}</p></header><Link href="/characters" className="btn-primary inline-flex px-4 py-2">{t("tools.character.open")}</Link></article>;
   return (
     <article className="mx-auto max-w-3xl space-y-6">
       <Link href="/tools" className="text-sm text-accent">← {t("tools.title")}</Link>

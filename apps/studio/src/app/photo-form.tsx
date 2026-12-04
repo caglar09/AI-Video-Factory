@@ -5,15 +5,16 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { STYLE_PACKS } from "@ys/core";
 import { useI18n } from "./locale-provider";
+import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
+import { EmptyState, OutputCard, ToolForm } from "../ui/work-shell";
 
-interface Project { id: string; name: string }
 interface Character { id: string; name: string; identityCard?: { status: "draft" | "ready" } | null }
 interface Work { id: string; projectId: string; done: Record<string, string> }
 
 export function PhotoForm() {
   const { t, locale } = useI18n();
   const router = useRouter();
-  const [projects, setProjects] = useState<Project[]>([]);
+  const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState("");
   const [characters, setCharacters] = useState<Character[]>([]);
   const [work, setWork] = useState<Work>();
@@ -24,9 +25,9 @@ export function PhotoForm() {
 
   useEffect(() => { void Promise.all([fetch("/api/projects"), fetch("/api/characters/studio").catch(() => null)]).then(async ([projectsRes, charactersRes]) => {
     if (!projectsRes.ok) throw new Error(t("photo.loadFailed"));
-    const projectBody = await projectsRes.json() as { projects?: Project[] };
+    const projectBody = await projectsRes.json() as { projects?: ProjectOption[] };
     const characterBody = charactersRes?.ok ? await charactersRes.json() as { characters?: Character[] } : {};
-    const rows = projectBody.projects ?? []; setProjects(rows); setProjectId(rows[0]?.id ?? ""); setCharacters((characterBody.characters ?? []).filter((c) => c.identityCard?.status === "ready"));
+    const rows = projectBody.projects ?? []; setProjects(rows); const preferred = new URLSearchParams(window.location.search).get("project"); setProjectId(rows.find((p) => p.id === preferred)?.id ?? rows[0]?.id ?? ""); setCharacters((characterBody.characters ?? []).filter((c) => c.identityCard?.status === "ready"));
   }).catch(() => setError(t("photo.loadFailed"))); }, [t]);
 
   useEffect(() => {
@@ -58,14 +59,8 @@ export function PhotoForm() {
     setBusy(true); setError("");
     setRetryReady(false);
     try {
-      let selected = projectId;
-      if (!selected) {
-        const created = await fetch("/api/projects", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: form.get("projectName") }) });
-        const result = await created.json() as { project?: Project; error?: string };
-        if (!created.ok || !result.project) throw new Error(result.error ?? t("photo.loadFailed"));
-        selected = result.project.id;
-        setProjects((rows) => [result.project!, ...rows]); setProjectId(selected);
-      }
+      const selected = projectId;
+      if (!selected) throw new Error(t("projects.required"));
       const mode = String(form.get("mode"));
       const body = {
         mode, prompt: mode === "batch" ? "" : form.get("prompt"),
@@ -101,11 +96,10 @@ export function PhotoForm() {
     } catch (e) { setError(e instanceof Error ? e.message : t("photo.jobFailed")); setBusy(false); setRetryReady(true); }
   }
 
-  return <form action={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-    <div className="card grid content-start gap-5">
+  return <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+    <ToolForm action={submit} className="">
       <div><h1 className="text-2xl font-semibold">{t("photo.title")}</h1><p className="mt-2 text-sm text-muted">{t("photo.intro")}</p></div>
-      {!projects.length && <div><label className="label" htmlFor="projectName">{t("photo.projectName")}</label><input id="projectName" name="projectName" required className="field" placeholder={t("photo.projectPlaceholder")} /></div>}
-      {projects.length > 0 && <div><label className="label" htmlFor="projectId">{t("photo.project")}</label><select id="projectId" className="field" value={projectId} onChange={(e) => setProjectId(e.target.value)}>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>}
+      <ProjectPicker projects={projects} value={projectId} onChange={setProjectId} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
       <div><label className="label" htmlFor="mode">{t("photo.mode")}</label><select id="mode" name="mode" className="field" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}><option value="single">{t("photo.single")}</option><option value="variations">{t("photo.variations")}</option><option value="batch">{t("photo.batch")}</option></select></div>
       {mode === "batch" ? <div><label className="label" htmlFor="batchPrompts">{t("photo.batchPrompts")}</label><textarea id="batchPrompts" name="batchPrompts" rows={5} className="field" placeholder={t("photo.batchHint")} /></div> : <div><label className="label" htmlFor="prompt">{t("photo.prompt")}</label><textarea id="prompt" name="prompt" rows={5} className="field" placeholder={t("photo.promptPlaceholder")} /></div>}
       <div className={`grid gap-4 ${mode === "variations" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
@@ -123,7 +117,7 @@ export function PhotoForm() {
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
       {retryReady && work && <button type="button" onClick={(event) => void retryWork(work, event.currentTarget.form!)} disabled={busy} className="btn-primary justify-center px-4 py-2">{t("photo.retry")}</button>}
       <button type="submit" disabled={busy || retryReady} className="btn-primary justify-center px-4 py-2">{busy ? t("photo.working") : t("photo.generate")}</button>
-    </div>
-    <aside className="card h-fit space-y-3"><h2 className="font-semibold">{t("photo.gallery")}</h2><p className="text-sm text-muted">{t("photo.galleryHint")}</p><Link className="text-sm text-accent underline" href="/gallery">{t("photo.openGallery")} →</Link></aside>
-  </form>;
+    </ToolForm>
+    <OutputCard className="h-fit space-y-3"><h2 className="font-semibold">{t("photo.gallery")}</h2><EmptyState>{t("photo.galleryHint")}</EmptyState><Link className="text-sm text-accent underline" href="/gallery">{t("photo.openGallery")} →</Link></OutputCard>
+  </div>;
 }

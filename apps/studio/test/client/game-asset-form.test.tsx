@@ -25,13 +25,41 @@ describe("game asset form", () => {
 
     vi.stubGlobal("fetch", vi.fn(async () => json({})));
     renderIn(<GameAssetForm />);
-    await waitFor(() => expect((screen.getByRole("button", { name: "Seti üret" }) as HTMLButtonElement).disabled).toBe(true));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Oluştur" }) as HTMLButtonElement).disabled).toBe(true));
     expect(screen.queryByRole("alert")).toBeNull();
     cleanup();
 
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [] }) : json({ error: "offline" }, 500)));
     renderIn(<GameAssetForm />);
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Oyun varlığı işi yüklenemedi."));
+  });
+
+  it("creates a project inline and sends a game asset work, then shows the shared draft status", async () => {
+    const created = { ...baseWork, projectId: "p2" };
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects" && init?.method === "POST") return json({ project: { id: "p2", name: "New project" } }, 201);
+      if (url === "/api/projects") return json({ projects: [] });
+      if (url === "/api/characters/studio") return json({ characters: [] });
+      if (url === "/api/projects/p2/works" && init?.method === "POST") return json({ work: created, job: { status: "done" } }, 201);
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<GameAssetForm />);
+    await screen.findByLabelText("Proje adı");
+    fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New project" } });
+    fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
+    await screen.findByLabelText("Proje");
+    await act(async () => fireEvent.submit(document.querySelector("form")!));
+    expect(await screen.findByText("Taslak")).toBeTruthy();
+    expect(api.mock.calls.some(([url]) => url === "/api/projects/p2/works")).toBe(true);
+  });
+
+  it("requires a project before starting a game asset work", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [], characters: [] })));
+    renderIn(<GameAssetForm />);
+    await screen.findByLabelText("Proje adı");
+    await act(async () => fireEvent.submit(document.querySelector("form")!));
+    expect((await screen.findByRole("alert")).textContent).toBe("Devam etmek için bir proje seçin veya oluşturun.");
   });
 
   it("does not update state after its pending project request is unmounted", async () => {
@@ -69,7 +97,7 @@ describe("game asset form", () => {
     }));
     renderIn(<GameAssetForm initialWork={saved} />);
     await waitFor(() => expect(screen.getByText("Son hata: provider stopped")).toBeTruthy());
-    expect(screen.queryByRole("button", { name: "Seti üret" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Oluştur" })).toBeNull();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Seçilenleri açıkça yeniden dene" })));
     await waitFor(() => expect(screen.getByText("retry rejected")).toBeTruthy());
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Seçilenleri açıkça yeniden dene" })));
@@ -80,7 +108,7 @@ describe("game asset form", () => {
     const saved = { ...baseWork, waitingFor: "review", items: undefined };
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => init?.method === "POST" ? json({ error: "approval rejected" }, 409) : json({ projects: [], characters: [] })));
     renderIn(<GameAssetForm initialWork={saved} />);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Önizlemeleri onayla" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Onayla" })));
     await waitFor(() => expect(screen.getByText("approval rejected")).toBeTruthy());
   });
 
@@ -90,7 +118,7 @@ describe("game asset form", () => {
       return json({ projects: [], characters: [] });
     }));
     renderIn(<GameAssetForm initialWork={{ ...baseWork, waitingFor: "review" }} />);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Önizlemeleri onayla" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Onayla" })));
     await waitFor(() => expect(screen.getByText("İş tamamlanamadı.")).toBeTruthy());
   });
 
@@ -231,12 +259,12 @@ describe("game asset form", () => {
     fireEvent.change(screen.getByLabelText("Onaylı karakter kimlik kartı"), { target: { value: "hero" } });
     (screen.getByLabelText("Ücretli görsel tavanı (USD)") as HTMLInputElement).value = "2";
     await act(async () => fireEvent.submit(document.querySelector("form")!));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Önizlemeleri onayla" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Onayla" })).toBeTruthy());
     const create = calls.find(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST");
     expect(JSON.parse(String(create?.[1]?.body))).toMatchObject({ kind: "game-asset", input: { projectId: "p2", styleLockId: "flat-explainer", characterId: "hero", names: ["Potion"], maxCostMicroUsd: 2_000_000 } });
     expect(screen.getByAltText("Beyaz zemin")).toBeTruthy();
     expect(screen.getByAltText("Koyu zemin")).toBeTruthy();
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Önizlemeleri onayla" })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Onayla" })));
     await waitFor(() => expect(calls.some(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST" && JSON.parse(String(init.body)).workId === "w1")).toBe(true));
   });
 
@@ -293,7 +321,7 @@ describe("game asset form", () => {
       return json({}, 404);
     }));
     renderIn(<GameAssetForm initialWork={running} />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "Önizlemeleri onayla" })).toBeTruthy(), { timeout: 4000 });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Onayla" })).toBeTruthy(), { timeout: 4000 });
     expect(polls).toBe(2);
     const white = screen.getByAltText("Beyaz zemin");
     const dark = screen.getByAltText("Koyu zemin");
