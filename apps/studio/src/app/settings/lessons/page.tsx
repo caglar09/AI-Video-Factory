@@ -1,13 +1,13 @@
 import { loadLessons, type Lesson } from "@ys/pipeline/light";
-import type { MessageKey } from "../../lib/i18n";
-import { getI18n } from "../../lib/locale";
-import { store } from "../../lib/server";
+import type { MessageKey } from "../../../lib/i18n";
+import { getI18n } from "../../../lib/locale";
+import { store } from "../../../lib/server";
 
 export const dynamic = "force-dynamic";
 
 const TARGETS = ["director", "designer", "script"] as const;
 
-export default async function LessonsPage() {
+export default async function SettingsLessonsPage() {
   const [{ lessons }, { t, fmt }] = await Promise.all([loadLessons(store()), getI18n()]);
   const sorted = (target: (typeof TARGETS)[number]): Lesson[] =>
     lessons

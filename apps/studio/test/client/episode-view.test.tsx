@@ -77,7 +77,7 @@ describe("EpisodeView: yükleme ve üst bilgi", () => {
     // %95 harcandı → kırmızı çubuk.
     expect(document.querySelector(".bg-bad[style]")).toBeTruthy();
     expect(screen.getByText(tr("series.none"))).toBeTruthy();
-    expect(screen.getByRole("link", { name: tr("nav.episodes") }).getAttribute("href")).toBe("/");
+    expect(screen.getByRole("link", { name: tr("nav.episodes") }).getAttribute("href")).toBe("/videos");
   });
 
   it("discloses an initial GET failure and offers retry instead of remaining in loading", async () => {
@@ -92,7 +92,7 @@ describe("EpisodeView: yükleme ve üst bilgi", () => {
   it("seri etiketi bağlantıdır; kalemle düzenlenir, kaydedilir ya da vazgeçilir", async () => {
     const { actions } = await show(makeData(makeState({}, { series: "Osmanlı Sırları" })));
     const link = screen.getByRole("link", { name: tr("series.label", { name: "Osmanlı Sırları" }) });
-    expect(link.getAttribute("href")).toBe(`/?series=${encodeURIComponent("Osmanlı Sırları")}`);
+    expect(link.getAttribute("href")).toBe(`/videos?series=${encodeURIComponent("Osmanlı Sırları")}`);
     expect(document.querySelector(".bg-accent[style]")).toBeTruthy();
     await click(screen.getByTitle(tr("series.edit")));
     const input = screen.getByPlaceholderText(tr("series.placeholder")) as HTMLInputElement;

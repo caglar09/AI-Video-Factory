@@ -1,11 +1,11 @@
 import { DEV_TOOLS, DEV_TOOLS_JOB, devToolStatus } from "@ys/pipeline/light";
-import { getI18n } from "../../lib/locale";
-import { getJob } from "../../lib/server";
-import { DevToolsPanel } from "./dev-tools-panel";
+import { getI18n } from "../../../lib/locale";
+import { getJob } from "../../../lib/server";
+import { DevToolsPanel } from "../../dev-tools/dev-tools-panel";
 
 export const dynamic = "force-dynamic";
 
-export default async function DevToolsPage() {
+export default async function SettingsDevToolsPage() {
   const [status, { t }] = await Promise.all([devToolStatus(), getI18n()]);
   return (
     <div className="grid max-w-4xl gap-6">

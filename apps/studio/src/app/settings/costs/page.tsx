@@ -2,17 +2,17 @@ import type { MessageLocale } from "@ys/core/messages";
 import { groupCosts, unitText, type CostGroup } from "@ys/media-gateway";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { Formatters, MessageKey, Translate } from "../../lib/i18n";
-import { getI18n } from "../../lib/locale";
-import { ledgerEntries, repo } from "../../lib/server";
-import { quantityText } from "../../lib/text";
+import type { Formatters, MessageKey, Translate } from "../../../lib/i18n";
+import { getI18n } from "../../../lib/locale";
+import { ledgerEntries, repo } from "../../../lib/server";
+import { quantityText } from "../../../lib/text";
 
 export const dynamic = "force-dynamic";
 
 const dollars = (g: CostGroup) => g.micros / 1_000_000;
 const byCost = (a: CostGroup, b: CostGroup) => b.micros - a.micros;
 
-export default async function CostsPage() {
+export default async function SettingsCostsPage() {
   const [entries, list, { t, fmt, locale }] = await Promise.all([ledgerEntries(), repo().summaries(), getI18n()]);
   const episodes = list.episodes;
   const { usd, duration, number } = fmt;

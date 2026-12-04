@@ -19,7 +19,7 @@ afterEach(() => {
   router.refresh.mockReset();
 });
 
-const ask = () => fireEvent.click(screen.getByRole("button", { name: "Bölümü sil" }));
+const ask = () => fireEvent.click(screen.getByRole("button", { name: "Videoyu sil" }));
 const confirm = async () => {
   await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Sil" })));
 };
@@ -46,7 +46,7 @@ describe("DeleteEpisode", () => {
 
   it("sunucunun hatası, gövdesiz hata ve ağ hatası onay kutusunda gösterilir", async () => {
     renderIn(<DeleteEpisode id="e1" title="Fatih" running={false} />, "en");
-    fireEvent.click(screen.getByRole("button", { name: "Delete episode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete video" }));
     fetchMock.mockResolvedValueOnce(Response.json({ error: "Wait for the running job to finish first" }, { status: 409 }));
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Delete" })));
     expect(screen.getByRole("alertdialog").textContent).toContain("Wait for the running job to finish first");
@@ -59,13 +59,13 @@ describe("DeleteEpisode", () => {
     expect(router.refresh).not.toHaveBeenCalled();
     // Vazgeçip yeniden açınca eski hata görünmez.
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(screen.getByRole("button", { name: "Delete episode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete video" }));
     expect(screen.getByRole("alertdialog").textContent).not.toContain("Action failed");
   });
 
   it("iş sürerken düğme kapalı ve nedenini söyler", () => {
     renderIn(<DeleteEpisode id="e1" title="Fatih" running />);
-    const button = screen.getByRole("button", { name: "Bölümü sil" }) as HTMLButtonElement;
+    const button = screen.getByRole("button", { name: "Videoyu sil" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(button.title).toBe("İş sürerken silinemez; önce durdur.");
   });

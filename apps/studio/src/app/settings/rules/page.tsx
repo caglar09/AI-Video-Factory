@@ -1,12 +1,12 @@
 import { ANIMATION_LINT, QUALITY_GATE, READABLE_SIDE, TEXT_RULES } from "@ys/core/rules";
-import { getI18n } from "../../lib/locale";
-import type { MessageKey } from "../../lib/i18n";
+import type { MessageKey } from "../../../lib/i18n";
+import { getI18n } from "../../../lib/locale";
 
 /**
  * Stüdyo kuralları. Sayılar koddaki sabitlerden okunur (core/rules.ts): sayfa ile pipeline'ın uyguladığı kural
  * ayrışamaz. Her kural bir cümle; ayrıntı belgede (docs/PROJE_PLANI.md §9).
  */
-export default async function RulesPage() {
+export default async function SettingsRulesPage() {
   const { t } = await getI18n();
   const g = QUALITY_GATE;
   const cm = (m: number) => Math.round(m * 100);

@@ -299,7 +299,7 @@ describe("Projects API and detail loader", () => {
     const byWork = new Map(detailBody.works.map((w) => [w.work.id, w]));
     expect(byWork.get(photoErr.id)).toMatchObject({ title: "Sokak", costMicros: 25_000 });
     expect(byWork.get(photoErr.id)?.href).toBeUndefined();
-    expect(byWork.get(photoEmpty.id)).toMatchObject({ title: photoEmpty.id, href: `/gallery?projectId=${auto.id}` });
+    expect(byWork.get(photoEmpty.id)).toMatchObject({ title: photoEmpty.id, href: `/library?projectId=${auto.id}` });
     expect(byWork.get(photoEmpty.id)?.outputs).toHaveLength(2);
     expect(byWork.get(model.id)).toMatchObject({ title: "Masa", href: `/projects/${auto.id}/works/${model.id}`, costMicros: 10_000 });
     expect(byWork.get(modelNoRecipe.id)?.title).toBe("Sandalye");

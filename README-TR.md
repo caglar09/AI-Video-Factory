@@ -20,7 +20,7 @@ Bir konudan seslendirilmiş, animasyonlu YouTube videosu üretin. Claude ajanlar
 - **Kendi görüntünüzden Short:** video ve fotoğraflarınızı yükleyin, süreyi seçin (15–180 sn); AI anlatımla ya da orijinal konuşmayla, altyazı, ekran yazıları, müzik ve efektle 9:16 bir Short kurgular.
 - **Hareketli grafik filmi:** bir brif, marka renkleri ve logodan, sentezlenen müziğin vuruşuna kesilen kinetik yazı, grafik, diyagram, kart montajı, parçacık alanı ve 3D nesneden bir film; insan ve çizim yok, anlatım isteğe bağlı, 16:9 ya da 9:16.
 - **YouTube videosundan Short:** uzun bir videonuz sahne sahne incelenip sahne günlüğü, kesilecek yerler ve sıralı Short adaylarına dönüşür; seçtikleriniz dikey Short olur.
-- **ACP ile istediğiniz model:** Claude'un yanında her ajan, Antigravity (`agy`) gibi bir Agent Client Protocol ajanında ve onun Gemini, Claude ya da GPT-OSS modelleriyle çalışabilir; seçim Modeller sayfasında ajan başına yapılır. Bütün ajanları böyle çalışan anlatımsız bir hareketli grafik filmi hiçbir ücret doğurmaz.
+- **ACP ile istediğiniz model:** Claude'un yanında her ajan, Antigravity (`agy`) gibi bir Agent Client Protocol ajanında ve onun Gemini, Claude ya da GPT-OSS modelleriyle çalışabilir; seçim **Ayarlar → Ajanlar ve modeller** (`/settings/agents`) sayfasında ajan başına yapılır. Bütün ajanları böyle çalışan anlatımsız bir hareketli grafik filmi hiçbir ücret doğurmaz.
 - **Üretim boyunca inceleme:** senaryo ve konsept onayları, çekim önizlemeleri ve çizim denetimleri. Render'dan önce her kare bir kontrol listesiyle denetlenir ve 8/10 almalıdır; barajın altındaki sahneler yeniden planlanır, altında kalan sahne varken render onayınızı bekler. Seçili çekimleri bir notla yeniden yaptırabilir, bölümü render etmeden tarayıcıda oynatabilirsiniz.
 - **Kaldığı yerden süren, maliyeti izlenen üretim:** aşama kaydı, üretim önbelleği, yedek sağlayıcı ve ücretli çağrılardan önce tahmin.
 
@@ -28,7 +28,7 @@ Her türün ne istediği, hangi adımlardan geçtiği ve ne verdiği [Bölüm t�
 
 ## Medya Stüdyosu
 
-Depoda dört Medya Stüdyosu iş aracı var: **Fotoğraf**, tek görsel, varyasyon ve istem toplu üretimi; **Karakterler**, ortak karakter kaydı ve incelenebilir kimlik kartları; **Oyun varlıkları**, ikon/eşya kümeleri, şeffaf PNG ve sprite atlasları; **3D modeller**, istemden basit GLB nesneleri üretir. **Video**, YouTube, Shorts, Instagram Reels ve TikTok ön ayarlarıyla mevcut bölüm hattını kullanır. **Projeler** (`/projects`) üretimleri, çıktı sayılarını, durumları ve maliyetleri proje altında toplar; video ön ayarlarının otomatik açtığı projeler `auto-video` ile işaretlenir, araç seçicilerinde gizlenir ve kapalı **Videolar (otomatik)** grubunda listelenir. Stüdyo bu araçları **Araçlar** altında sunar; CLI fotoğraf, karakter, oyun varlığı ve model3d işlerini destekler. Örnek girdiler ve komutlar için [örneklere](examples/README.md) bakın.
+Depoda dört Medya Stüdyosu iş aracı var: **Fotoğraf**, tek görsel, varyasyon ve istem toplu üretimi; **Karakterler**, ortak karakter kaydı ve incelenebilir kimlik kartları; **Oyun varlıkları**, ikon/eşya kümeleri, şeffaf PNG ve sprite atlasları; **3D modeller**, istemden basit GLB nesneleri üretir. **Video**, YouTube, Shorts, Instagram Reels ve TikTok ön ayarlarıyla mevcut bölüm hattını kullanır. **Projeler** (`/projects`) üretimleri, çıktı sayılarını, durumları ve maliyetleri proje altında toplar; video ön ayarlarının otomatik açtığı projeler `auto-video` ile işaretlenir, araç seçicilerinde gizlenir ve kapalı **Videolar (otomatik)** grubunda listelenir. Stüdyo **Ana sayfa** (`/`) panelinde bekleyen onayları, hataları ve son çıktıları öne çıkarır; tüm video listesini `/videos` altına taşır ve tüm üretim araçlarını **+ Oluştur** (`/create`) menüsü altında sunar; CLI fotoğraf, karakter, oyun varlığı ve model3d işlerini destekler. Örnek girdiler ve komutlar için [örneklere](examples/README.md) bakın.
 
 ## Hızlı başlangıç
 
@@ -53,7 +53,7 @@ pnpm studio
 
 **<http://localhost:3100>** adresini açın, bir bölüm oluşturun ve üretimden önce senaryo ile konsepti inceleyin. Tarayıcıda akıcı bölüm oynatımı için `pnpm studio:build`, ardından `pnpm studio:start` kullanın.
 
-İlk fotoğraf için **Araçlar → Fotoğraf** bölümünde proje oluşturun veya seçin; istem ve bütçe üst sınırını girip işi başlatın. CLI'da Stüdyo'dan proje kimliğini alıp `pnpm ys photo new <project-id> --prompt "Güneş alan tuğla duvara yaslanmış kırmızı bisiklet" --budget 1` çalıştırın. Fotoğraf için kullanılabilir görsel sağlayıcı gerekir ve ücretli kota kullanılabilir; `pnpm doctor:setup` medya üretmez.
+İlk fotoğraf için **+ Oluştur → Fotoğraf** (`/create/photo`) bölümünde proje oluşturun veya seçin; istem ve bütçe üst sınırını girip işi başlatın. CLI'da Stüdyo'dan proje kimliğini alıp `pnpm ys photo new <project-id> --prompt "Güneş alan tuğla duvara yaslanmış kırmızı bisiklet" --budget 1` çalıştırın. Fotoğraf için kullanılabilir görsel sağlayıcı gerekir ve ücretli kota kullanılabilir; `pnpm doctor:setup` medya üretmez.
 
 Kurulumu incelemek veya ücretli API çağrısı yapmadan yerel render denemek için:
 
@@ -68,15 +68,15 @@ Varlıklar, maliyet defteri ve bölümler varsayılan olarak `.data` altında tu
 
 ## Fotoğraf aracı
 
-**Araçlar → Fotoğraf** ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı, stil kilidi ve hazır kimlik kartı seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Her fotoğraf işinde USD bütçe tavanı girilir: yalnız ücretli görsel üretimleri sayılır, LLM giderleri ayrı gösterilir. Sağlayıcı boyut eşlemeleri doğrulanmadığından çıktı şimdilik medium boyutu kullanır. Üretilen görseller ortak galeriye kaydedilir. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..." --budget 1` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
+**+ Oluştur → Fotoğraf** ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı, stil kilidi ve hazır kimlik kartı seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Her fotoğraf işinde USD bütçe tavanı girilir: yalnız ücretli görsel üretimleri sayılır, LLM giderleri ayrı gösterilir. Sağlayıcı boyut eşlemeleri doğrulanmadığından çıktı şimdilik medium boyutu kullanır. Üretilen görseller ortak galeriye kaydedilir. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..." --budget 1` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
 
 ## Video aracı
 
-**Araçlar → Video** girişi mevcut bölüm hattını YouTube 16:9 ya da YouTube Shorts, Instagram Reels ve TikTok 9:16 ön ayarlarıyla açar. Onaylı ortak karakter bankasından seçilen karakter stil paketini ve çizgi stilini korur. Her yeni video için `auto-video` işaretli bir proje ve bölüm kimliğine bağlı `video` iş kaydı oluşturulur; bölüm durumu ve render mevcut pipeline'da kalır.
+**+ Oluştur → Video** girişi mevcut bölüm hattını YouTube 16:9 ya da YouTube Shorts, Instagram Reels ve TikTok 9:16 ön ayarlarıyla açar. Onaylı ortak karakter bankasından seçilen karakter stil paketini ve çizgi stilini korur. Her yeni video için `auto-video` işaretli bir proje ve bölüm kimliğine bağlı `video` iş kaydı oluşturulur; bölüm durumu ve render mevcut pipeline'da kalır.
 
 ## Oyun varlığı aracı
 
-**Araçlar → Oyun varlığı**; zorunlu stil tarifi veya stil kilidiyle, isteğe bağlı onaylı karakter kartı kullanarak 1–30 isimli ikon, eşya, tile veya arayüz görseli üretir. İş başı USD tavanına yalnız ücretli görsel üretimi sayılır; LLM defter kayıtları `llm` olarak ayrı tutulur ve tavana girmez. `pnpm ys game-asset new <proje-kimliği> --asset-name "İksir" --style "piksel sanat" --max-cost-usd 2 --count 30 --dry-run` sağlayıcı ve maliyet tahmini gösterir, iş oluşturmaz ve sağlayıcı çağırmaz. Üretimi başlatmak için `--dry-run` seçeneğini kaldırın; işi `pnpm ys game-asset run <proje-kimliği> <iş-kimliği>` ile sürdürün. Sonucu belirsiz öğeyi ücret riski nedeniyle yeniden denemek için önce `--retry-item 0` ile açıkça seçin. Stüdyo üretilen ve şeffaflık işleminden geçen görselleri beyaz ve koyu zeminde, QC bulgusu ve öğe maliyetiyle gösterir. İnsan inceleme onayı olmadan atlas aşaması çalışmaz; onay, QC uyarılı görselleri de kabul eder ve bulguları kayıtta tutar. Onaydan sonra varsayılan 2 px padding ile döndürmesiz, deterministik MaxRects atlası ve TexturePacker/Phaser uyumlu manifest üretilir. Sayfa boyutu 4096×4096 ile sınırlıdır; kenar uzatma ayarlanabilir. Stüdyo önizleme ile manifest, sheet ve preview dosyalarını ayrı indirir. Ortak Galeri tüm varlıkları, fotoğrafları, karakterleri veya oyun varlıklarını filtreler; `/api/gallery` aynı `kind` filtresini kabul eder. `pnpm ys game-asset export <proje-kimliği> <iş-kimliği> [--output-dir atlas-klasörü]` onaylı çıktıları yerel klasöre yazar; yeni görsel üretmez.
+**+ Oluştur → Oyun varlığı**; zorunlu stil tarifi veya stil kilidiyle, isteğe bağlı onaylı karakter kartı kullanarak 1–30 isimli ikon, eşya, tile veya arayüz görseli üretir. İş başı USD tavanına yalnız ücretli görsel üretimi sayılır; LLM defter kayıtları `llm` olarak ayrı tutulur ve tavana girmez. `pnpm ys game-asset new <proje-kimliği> --asset-name "İksir" --style "piksel sanat" --max-cost-usd 2 --count 30 --dry-run` sağlayıcı ve maliyet tahmini gösterir, iş oluşturmaz ve sağlayıcı çağırmaz. Üretimi başlatmak için `--dry-run` seçeneğini kaldırın; işi `pnpm ys game-asset run <proje-kimliği> <iş-kimliği>` ile sürdürün. Sonucu belirsiz öğeyi ücret riski nedeniyle yeniden denemek için önce `--retry-item 0` ile açıkça seçin. Stüdyo üretilen ve şeffaflık işleminden geçen görselleri beyaz ve koyu zeminde, QC bulgusu ve öğe maliyetiyle gösterir. İnsan inceleme onayı olmadan atlas aşaması çalışmaz; onay, QC uyarılı görselleri de kabul eder ve bulguları kayıtta tutar. Onaydan sonra varsayılan 2 px padding ile döndürmesiz, deterministik MaxRects atlası ve TexturePacker/Phaser uyumlu manifest üretilir. Sayfa boyutu 4096×4096 ile sınırlıdır; kenar uzatma ayarlanabilir. Stüdyo önizleme ile manifest, sheet ve preview dosyalarını ayrı indirir. Ortak Kütüphane (`/library`) tüm varlıkları, fotoğrafları, karakterleri veya oyun varlıklarını filtreler; `/api/gallery` aynı `kind` filtresini kabul eder. `pnpm ys game-asset export <proje-kimliği> <iş-kimliği> [--output-dir atlas-klasörü]` onaylı çıktıları yerel klasöre yazar; yeni görsel üretmez.
 
 **Karakterler** ekranında ortak karakter kaydı oluşturup karakter işiyle ön/yan/arka görünüş, dört ifade ve dört pozdan oluşan kimlik kartı üretebilirsiniz. Kart, Stüdyo'da insan onayı verilene kadar taslak kalır. `pnpm ys character list`, `pnpm ys character create --name "Mina" --desc "Kısa koyu saç, mavi ceket"` ve `pnpm ys character new <proje-kimliği> --character <karakter-kimliği> --budget 2` komutları da kullanılabilir.
 
@@ -84,11 +84,11 @@ OmniRoute i2i açıldığında abonelik/ücretsiz sağlayıcının ücretli sağ
 
 ### 3D model aracı (prototip)
 
-**Araçlar → 3D model** (`/tools/model3d`) ekranı tek bir nesne istemi ve isteğe bağlı stil paketinden ikili `.glb` dosyası üretir. `model3d-designer` ajanı Zod ile sınırlandırılmış bir ilkel JSON tarifi (`box`, `cylinder`, `sphere`, `cone`, `torus`; sınırlı parça ve grup sayısı, konum/döndürme/ölçek, renk, pürüzlülük/metallik) döner; modelin yazdığı kod asla çalıştırılmaz. Kod Node içinde `three.js` sahnesini kurup `GLTFExporter` ile `.glb` dışa aktarır, ortak galeriye (`media: "model3d"`) kaydeder ve `preview` onay kapısında durur. İş sayfasında döndürülebilir `GLTFLoader` + `OrbitControls` tarayıcı önizlemesini inceleyebilir, `.glb` dosyasını indirebilir, yeniden üretebilir veya onaylayabilirsiniz. CLI: `pnpm ys model3d new <proje-kimliği> --prompt "..." [--style-pack <id>] [--approve]`, `pnpm ys model3d run <proje-kimliği> <iş-kimliği>` ve `pnpm ys model3d approve <proje-kimliği> <iş-kimliği>`.
+**+ Oluştur → 3D model** (`/create/model3d`) ekranı tek bir nesne istemi ve isteğe bağlı stil paketinden ikili `.glb` dosyası üretir. `model3d-designer` ajanı Zod ile sınırlandırılmış bir ilkel JSON tarifi (`box`, `cylinder`, `sphere`, `cone`, `torus`; sınırlı parça ve grup sayısı, konum/döndürme/ölçek, renk, pürüzlülük/metallik) döner; modelin yazdığı kod asla çalıştırılmaz. Kod Node içinde `three.js` sahnesini kurup `GLTFExporter` ile `.glb` dışa aktarır, ortak galeriye (`media: "model3d"`) kaydeder ve `preview` onay kapısında durur. İş sayfasında döndürülebilir `GLTFLoader` + `OrbitControls` tarayıcı önizlemesini inceleyebilir, `.glb` dosyasını indirebilir, yeniden üretebilir veya onaylayabilirsiniz. CLI: `pnpm ys model3d new <proje-kimliği> --prompt "..." [--style-pack <id>] [--approve]`, `pnpm ys model3d run <proje-kimliği> <iş-kimliği>` ve `pnpm ys model3d approve <proje-kimliği> <iş-kimliği>`.
 
-## Bölüm türleri
+## Video türleri
 
-Stüdyo'da **Yeni bölüm** sayfasının beş sekmesi var: **Konudan bölüm**, **Kendi görüntünden Short**, **YouTube'dan**, **Hareketli grafik filmi** ve **Video**. Her biri farklı girdi alır ve farklı bir şey üretir. Her sekmenin CLI karşılığı kendi açıklamasının sonunda. `episode new` bölüm kimliğini yazdıktan sonra `pnpm ys episode run <kimlik>` ile çalıştırın, `pnpm ys episode show <kimlik>` ile durumuna bakın.
+Stüdyo'da **+ Oluştur → Video** (`/create/video`) sayfasının beş sekmesi var: **Video**, **Konudan video**, **Kendi görüntünden Short**, **YouTube'dan** ve **Hareketli grafik filmi**. Her biri farklı girdi alır ve farklı bir şey üretir. Her sekmenin CLI karşılığı kendi açıklamasının sonunda. `episode new` bölüm kimliğini yazdıktan sonra `pnpm ys episode run <kimlik>` ile çalıştırın, `pnpm ys episode show <kimlik>` ile durumuna bakın.
 
 ### Konudan bölüm
 
@@ -361,9 +361,9 @@ pnpm ys episode run <kimlik>
 - `--no-captions` ve `--no-qa` ilgili anahtarı kapatır.
 - `--budget` varsayılanı 5.
 
-### Modeller
+### Ajanlar ve modeller
 
-Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim Stüdyo'nun **Modeller** sayfasında ajan başına yapılır. Onaylar, yeniden deneme, `--until`/`--from`/`--only` ile aşama çalıştırma ve karakter kullanımı [CLI rehberinde](docs/CLI.md) açıklanır.
+Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim Stüdyo'nun **Ayarlar → Ajanlar ve modeller** (`/settings/agents`) sayfasında ajan başına yapılır. Onaylar, yeniden deneme, `--until`/`--from`/`--only` ile aşama çalıştırma ve karakter kullanımı [CLI rehberinde](docs/CLI.md) açıklanır.
 
 ## Dokümanlar
 

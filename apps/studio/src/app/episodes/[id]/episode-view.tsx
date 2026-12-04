@@ -252,7 +252,7 @@ function SeriesTag({ series, act }: { series?: string; act: Act }) {
   return (
     <span className="flex items-center gap-1.5 text-xs">
       {series ? (
-        <Link href={`/?series=${encodeURIComponent(series)}`} className="rounded-full bg-accent/15 px-2 py-0.5 font-medium text-accent hover:bg-accent/25">
+        <Link href={`/videos?series=${encodeURIComponent(series)}`} className="rounded-full bg-accent/15 px-2 py-0.5 font-medium text-accent hover:bg-accent/25">
           {t("series.label", { name: series })}
         </Link>
       ) : (
@@ -271,7 +271,7 @@ function Header({ data, act }: { data: EpisodeResponse; act: Act }) {
   const pct = Math.min(100, (spentUsd / state.input.budgetUsd) * 100);
   return (
     <div className="grid gap-3">
-      <Link href="/" className="inline-flex w-fit items-center gap-1 text-xs text-muted hover:text-white">
+      <Link href="/videos" className="inline-flex w-fit items-center gap-1 text-xs text-muted hover:text-white">
         <ArrowLeft size={14} /> {t("nav.episodes")}
       </Link>
       <div className="flex flex-wrap items-start justify-between gap-4">
