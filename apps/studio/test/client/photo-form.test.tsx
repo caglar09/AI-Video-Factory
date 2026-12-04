@@ -52,7 +52,7 @@ describe("photo studio form", () => {
   it("redirects as soon as the persisted review stage is complete", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : json({ work: { ...work, done: { review: "complete" } }, job: { status: "running" } }, 201)));
     renderIn(<PhotoForm />);
-    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
     await submit();
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/gallery?projectId=p1"));
@@ -67,8 +67,10 @@ describe("photo studio form", () => {
     vi.stubGlobal("fetch", api);
     renderIn(<PhotoForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
-    (document.getElementById("projectName") as HTMLInputElement).value = "New";
+    fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New" } });
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
+    await screen.findByLabelText("Proje");
     await submit();
     await waitFor(() => expect(screen.getByText("İşleniyor…")).toBeTruthy());
     cleanup();
@@ -93,6 +95,26 @@ describe("photo studio form", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf bilgileri yüklenemedi."));
   });
 
+  it("rejects submission until a project is selected or created", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [] }) : json({ characters: [] })));
+    renderIn(<PhotoForm />);
+    await screen.findByLabelText("Proje adı");
+    await submit();
+    expect((await screen.findByRole("alert")).textContent).toBe("Devam etmek için bir proje seçin veya oluşturun.");
+  });
+
+  it("localizes a non-Error photo submission failure", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (init?.method === "POST") throw "offline";
+      return json({ characters: [] });
+    }));
+    renderIn(<PhotoForm />);
+    await screen.findByLabelText("Proje");
+    await submit();
+    expect((await screen.findByRole("alert")).textContent).toBe("Fotoğraf işi tamamlanamadı.");
+  });
+
   it("submits a batch for the selected project and reports project creation failures", async () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "One" }, { id: "p2", name: "Two" }] });
@@ -113,19 +135,17 @@ describe("photo studio form", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => url === "/api/projects" && init?.method === "POST" ? json({ error: "Project rejected" }, 400) : json({ projects: [] })));
     renderIn(<PhotoForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
-    (document.getElementById("projectName") as HTMLInputElement).value = "New";
-    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
-    await submit();
+    fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New" } });
+    fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Project rejected"));
     cleanup();
 
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => url === "/api/projects" && init?.method === "POST" ? json({}) : json({ projects: [] })));
     renderIn(<PhotoForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
-    (document.getElementById("projectName") as HTMLInputElement).value = "New";
-    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
-    await submit();
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf bilgileri yüklenemedi."));
+    fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New" } });
+    fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Proje oluşturulamadı."));
     cleanup();
 
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -135,10 +155,9 @@ describe("photo studio form", () => {
     }));
     renderIn(<PhotoForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
-    (document.getElementById("projectName") as HTMLInputElement).value = "New";
-    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
-    await submit();
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
+    fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New" } });
+    fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Proje oluşturulamadı."));
   });
 
   it("shows a count only for variations and sends that count", async () => {
@@ -169,7 +188,7 @@ describe("photo studio form", () => {
       (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
       await submit();
       await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy(), { timeout: 4000 });
-      expect(screen.getByRole("button", { name: "Aynı işi sürdür" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Devam et" })).toBeTruthy();
       cleanup();
     }
   });
@@ -194,16 +213,16 @@ describe("photo studio form", () => {
     await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
     await submit();
-    const retry = await screen.findByRole("button", { name: "Aynı işi sürdür" }, { timeout: 4000 });
+    const retry = await screen.findByRole("button", { name: "Devam et" }, { timeout: 4000 });
     fireEvent.click(retry);
     expect((await screen.findByRole("alert")).textContent).toContain("bütçe tavanı girin");
     expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
     fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
     fireEvent.click(retry);
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
-    fireEvent.click(screen.getByRole("button", { name: "Aynı işi sürdür" }));
+    fireEvent.click(screen.getByRole("button", { name: "Devam et" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
-    fireEvent.click(screen.getByRole("button", { name: "Aynı işi sürdür" }));
+    fireEvent.click(screen.getByRole("button", { name: "Devam et" }));
     await waitFor(() => expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(4));
     expect(JSON.parse(String(api.mock.calls.at(-1)?.[1]?.body))).toEqual({ workId: "w1", budgetUsd: 1 });
   });

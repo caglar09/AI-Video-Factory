@@ -7,6 +7,7 @@ import type { Model3dBuildOutput, Model3dRecipe } from "@ys/core";
 import type { WorkState } from "@ys/pipeline/light";
 import { useI18n } from "../../../../locale-provider";
 import type { MessageKey } from "../../../../../lib/i18n";
+import { StatusChip } from "../../../../../ui/status-chip";
 
 const Model3dViewer = dynamic(() => import("./model3d-viewer"), { ssr: false });
 
@@ -92,7 +93,7 @@ export function Model3dWorkView({ initialWork, initialJob }: { initialWork: Work
             <h1 className="text-2xl font-semibold">{title}</h1>
             <p className="mt-1 text-sm text-muted">{recipe?.summary ?? String(work.input.prompt ?? "")}</p>
           </div>
-          {work.done.review && <span className="rounded-full border border-good/40 bg-good/10 px-3 py-1 text-xs text-good">{t("model3d.approved")}</span>}
+          <StatusChip status={running ? "running" : error || work.lastError ? "error" : work.waitingFor ? "waiting" : work.done.review ? "done" : "draft"} />
         </div>
         {running && <p className="text-sm text-accent">{t("model3d.working")}</p>}
         {work.waitingFor === "preview" && !running && <p className="text-sm text-muted">{t("model3d.waitingNotice")}</p>}

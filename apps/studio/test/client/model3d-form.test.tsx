@@ -55,8 +55,10 @@ describe("Model3dForm", () => {
     vi.stubGlobal("fetch", api);
     renderIn(<Model3dForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
-    (document.getElementById("projectName") as HTMLInputElement).value = "New 3D";
+    fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New 3D" } });
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "Simple chair";
+    fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
+    await screen.findByLabelText("Proje");
     await submit();
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/tools/model3d/p-created/w9"));
     const postCall = api.mock.calls.find(([url, init]) => url === "/api/projects/p-created/works" && init?.method === "POST");
@@ -70,9 +72,8 @@ describe("Model3dForm", () => {
     }));
     renderIn(<Model3dForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
-    (document.getElementById("projectName") as HTMLInputElement).value = "Bad";
-    (document.getElementById("prompt") as HTMLTextAreaElement).value = "Chair";
-    await submit();
+    fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "Bad" } });
+    fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Proje reddedildi"));
     cleanup();
 
@@ -115,10 +116,9 @@ describe("Model3dForm", () => {
     }));
     renderIn(<Model3dForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
-    (document.getElementById("projectName") as HTMLInputElement).value = "X";
-    (document.getElementById("prompt") as HTMLTextAreaElement).value = "Chair";
-    await submit();
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("3D model bilgileri yüklenemedi."));
+    fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "X" } });
+    fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Proje oluşturulamadı."));
   });
 
   it("eksik yanıt alanları ve unmount durumlarını yönetir", async () => {
@@ -153,5 +153,13 @@ describe("Model3dForm", () => {
     await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
     view.unmount();
     await act(async () => { resolveWorks(json({ works: [] })); });
+  });
+
+  it("requires a project before starting a model", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [] })));
+    renderIn(<Model3dForm />);
+    await screen.findByLabelText("Proje adı");
+    await submit();
+    expect((await screen.findByRole("alert")).textContent).toBe("Devam etmek için bir proje seçin veya oluşturun.");
   });
 });

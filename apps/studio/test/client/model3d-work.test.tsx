@@ -259,6 +259,11 @@ describe("Model3dViewer", () => {
 });
 
 describe("Model3dWorkView", () => {
+  it("shows the shared draft status when a work has no gate or error", () => {
+    renderIn(<Model3dWorkView initialWork={makeWork({ input: { prompt: "Chair" }, done: {}, waitingFor: undefined })} initialJob={null} />);
+    expect(screen.getByText(tr("work.status.draft"))).toBeTruthy();
+  });
+
   it("GLB önizlemesini, indirme bağlantısını, parça listesini ve onay akışını gösterir", async () => {
     vi.stubGlobal("ResizeObserver", threeMock.FakeResizeObserver);
     vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));
@@ -282,7 +287,7 @@ describe("Model3dWorkView", () => {
     expect(screen.getByText(tr("model3d.groupsLabel", { groups: "base" }))).toBeTruthy();
 
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: tr("model3d.approve") })); });
-    expect(screen.getByText(tr("model3d.approved"))).toBeTruthy();
+    expect(screen.getAllByText(tr("work.status.done")).length).toBeGreaterThan(0);
 
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: tr("model3d.rebuild") })); });
     expect(screen.getByText(tr("model3d.working"))).toBeTruthy();
@@ -360,7 +365,7 @@ describe("Model3dWorkView", () => {
     const v6 = renderIn(<Model3dWorkView initialWork={makeWork({ input: { prompt: "Chair" }, done: {} })} initialJob={{ status: "running" }} />);
     await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: tr("model3d.rebuild") })); });
-    expect(screen.getByText(tr("model3d.approved"))).toBeTruthy();
+    expect(screen.getAllByText(tr("work.status.done")).length).toBeGreaterThan(0);
     v6.unmount();
   });
 });
