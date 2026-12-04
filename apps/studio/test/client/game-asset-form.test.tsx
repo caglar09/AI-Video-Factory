@@ -370,4 +370,27 @@ describe("game asset form", () => {
     expect(dark.className).toContain("h-28");
     expect(dark.className).toContain("object-contain");
   });
+
+  it("shows stalled status when heartbeat expired and triggers onStarted via WorkFailureSummary retry", async () => {
+    const stalled = {
+      ...baseWork,
+      done: {},
+      activeStage: "generate",
+      heartbeatAt: "2020-01-01T00:00:00.000Z",
+      items: [],
+    };
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [] });
+      if (url === "/api/characters/studio") return json({ characters: [] });
+      if (url.endsWith("/works") && init?.method === "POST") return json({ work: { ...stalled, heartbeatAt: new Date().toISOString() }, job: { status: "running" } }, 200);
+      return json({ work: stalled });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<GameAssetForm initialWork={stalled} />);
+    expect(screen.getAllByText(/takılmış olabilir/).length).toBeGreaterThan(0);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Yeniden dene" }));
+    });
+    await waitFor(() => expect(api.mock.calls.some(([u, init]) => String(u).endsWith("/works") && init?.method === "POST")).toBe(true));
+  });
 });

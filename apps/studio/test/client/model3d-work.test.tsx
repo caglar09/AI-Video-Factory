@@ -367,5 +367,51 @@ describe("Model3dWorkView", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: tr("model3d.rebuild") })); });
     expect(screen.getAllByText(tr("work.status.done")).length).toBeGreaterThan(0);
     v6.unmount();
+    cleanup();
+
+    // Takılma tespiti (running+bayat heartbeat ve idle+createdAt fallback), 30 sn timeout ve WorkFailureSummary retry tıklaması.
+    const staleRunning = makeWork({
+      activeStage: "build",
+      heartbeatAt: "2020-01-01T00:00:00.000Z",
+      waitingFor: undefined,
+      done: {},
+    });
+    vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => new Promise<Response>((resolve) => {
+      init?.signal?.addEventListener("abort", () => resolve(json({}, 408)), { once: true });
+    })));
+    const vStaleRun = renderIn(<Model3dWorkView initialWork={staleRunning} initialJob={{ status: "running" }} />);
+    expect(screen.getAllByText(/takılmış olabilir/).length).toBeGreaterThan(0);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(screen.getByRole("alert").textContent).toBe(tr("model3d.loadFailed"));
+    vStaleRun.unmount();
+    cleanup();
+
+    const rebuildFetch = vi.fn(async (_url?: string, _init?: RequestInit) => json({ work: makeWork({ done: { plan: "t", build: "t" } }), job: { status: "running" }, status: { status: "running", stage: "build" } }));
+    vi.stubGlobal("fetch", rebuildFetch);
+    const staleIdle = makeWork({
+      createdAt: "2020-01-01T00:00:00.000Z",
+      heartbeatAt: undefined,
+      activeStage: "build",
+      waitingFor: undefined,
+      done: {},
+    });
+    renderIn(<Model3dWorkView initialWork={staleIdle} initialJob={null} />);
+    expect(screen.getAllByText(/takılmış olabilir/).length).toBeGreaterThan(0);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: tr("work.fail.retry") }));
+    });
+    expect(rebuildFetch.mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "POST")).toBe(true);
+    vStaleRun.unmount();
+    cleanup();
+
+    const freshIdle = makeWork({
+      heartbeatAt: new Date().toISOString(),
+      activeStage: "build",
+      waitingFor: undefined,
+      done: {},
+    });
+    renderIn(<Model3dWorkView initialWork={freshIdle} initialJob={null} />);
+    expect(screen.getByText(tr("work.status.draft"))).toBeTruthy();
   });
 });

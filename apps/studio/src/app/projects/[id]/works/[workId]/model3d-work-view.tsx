@@ -2,48 +2,87 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Model3dBuildOutput, Model3dRecipe } from "@ys/core";
-import type { WorkState } from "@ys/pipeline/light";
+import type { WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { useI18n } from "../../../../locale-provider";
 import type { MessageKey } from "../../../../../lib/i18n";
+import { ActivityLog, type ActivityJobInfo } from "../../../../../ui/activity-log";
 import { StatusChip } from "../../../../../ui/status-chip";
+import { WorkFailureSummary } from "../../../../../ui/work-failure-summary";
 
 const Model3dViewer = dynamic(() => import("./model3d-viewer"), { ssr: false });
 
 const STAGES = ["plan", "build", "review"] as const;
+const STALL_AFTER_MS = 15 * 60_000;
 
-interface JobInfo { status: string; log?: string[] }
+function resolveModel3dStatus(work: WorkState, running: boolean, error: string, serverStatus?: WorkStatusInfo): WorkStatusInfo {
+  if (serverStatus) return serverStatus;
+  if (running) {
+    const hb = work.heartbeatAt ? Date.parse(work.heartbeatAt) : NaN;
+    if (Number.isFinite(hb) && Date.now() - hb > STALL_AFTER_MS) return { status: "stalled", stage: work.activeStage };
+    return { status: "running", stage: work.activeStage };
+  }
+  if (error || work.lastError) return { status: "error", stage: work.lastError?.stage };
+  if (work.waitingFor) return { status: "waiting", gate: work.waitingFor };
+  if (work.activeStage) {
+    const hb = Date.parse(work.heartbeatAt ?? work.createdAt);
+    if (Date.now() - hb > STALL_AFTER_MS) return { status: "stalled", stage: work.activeStage };
+  }
+  return work.done.review ? { status: "done" } : { status: "draft" };
+}
 
 /** Tek bir 3D model işinin aşama durumu, döndürülebilir önizlemesi, GLB indirme ve onay kontrolleri. */
-export function Model3dWorkView({ initialWork, initialJob }: { initialWork: WorkState; initialJob: JobInfo | null }) {
+export function Model3dWorkView({
+  initialWork,
+  initialJob,
+  initialStatus,
+}: {
+  initialWork: WorkState;
+  initialJob: ActivityJobInfo | null;
+  initialStatus?: WorkStatusInfo;
+}) {
   const { t } = useI18n();
   const [work, setWork] = useState<WorkState>(initialWork);
-  const [job, setJob] = useState<JobInfo | null>(initialJob);
+  const [job, setJob] = useState<ActivityJobInfo | null>(initialJob);
+  const [serverStatus, setServerStatus] = useState<WorkStatusInfo | undefined>(initialStatus);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const requestId = useRef(0);
 
-  const running = job?.status === "running";
+  const running = job?.status === "running" || serverStatus?.status === "running";
 
   useEffect(() => {
     if (!running) return;
     let cancelled = false;
+    const controller = new AbortController();
+    const id = ++requestId.current;
+    const timeout = window.setTimeout(() => controller.abort(), 30_000);
     const timer = window.setTimeout(() => {
-      void fetch(`/api/projects/${work.projectId}/works/${work.id}`).then(async (res) => {
-        const body = (await res.json()) as { work?: WorkState; job?: JobInfo | null; error?: string };
-        if (cancelled) return;
+      void fetch(`/api/projects/${work.projectId}/works/${work.id}`, { cache: "no-store", signal: controller.signal }).then(async (res) => {
+        const body = (await res.json()) as { work?: WorkState; job?: ActivityJobInfo | null; status?: WorkStatusInfo; error?: string };
+        if (cancelled || id !== requestId.current) return;
         if (!res.ok || !body.work) throw new Error(body.error ?? t("model3d.loadFailed"));
         setWork(body.work);
         setJob(body.job ?? null);
+        setServerStatus(body.status);
         if (body.job?.status === "error") setError(body.work.lastError?.message ?? t("model3d.jobFailed"));
       }).catch(() => {
-        if (!cancelled) {
+        if (!cancelled && id === requestId.current) {
           setError(t("model3d.loadFailed"));
           setJob(null);
+          setServerStatus(undefined);
         }
+      }).finally(() => {
+        window.clearTimeout(timeout);
       });
     }, 1500);
-    return () => { cancelled = true; window.clearTimeout(timer); };
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, [running, work, t]);
 
   async function postAction(action: "approve" | "rebuild") {
@@ -55,10 +94,11 @@ export function Model3dWorkView({ initialWork, initialJob }: { initialWork: Work
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ action }),
       });
-      const body = (await response.json()) as { work?: WorkState; job?: JobInfo | null; error?: string };
+      const body = (await response.json()) as { work?: WorkState; job?: ActivityJobInfo | null; status?: WorkStatusInfo; error?: string };
       if (!response.ok || !body.work) throw new Error(body.error ?? t("model3d.jobFailed"));
       setWork(body.work);
       setJob(body.job ?? null);
+      setServerStatus(body.status);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("model3d.jobFailed"));
     } finally {
@@ -70,6 +110,7 @@ export function Model3dWorkView({ initialWork, initialJob }: { initialWork: Work
   const output = work.input.model3dOutput as Model3dBuildOutput | undefined;
   const title = recipe?.title ?? String(work.input.prompt ?? work.id);
   const fileName = `${title.replace(/[^a-z0-9_-]+/gi, "-").replace(/^-|-$/g, "").toLowerCase() || "model"}.glb`;
+  const effectiveStatus = resolveModel3dStatus(work, running, error, serverStatus);
 
   return (
     <div className="space-y-6">
@@ -93,7 +134,7 @@ export function Model3dWorkView({ initialWork, initialJob }: { initialWork: Work
             <h1 className="break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1>
             <p className="mt-1 break-words text-sm text-muted [overflow-wrap:anywhere]">{recipe?.summary ?? String(work.input.prompt ?? "")}</p>
           </div>
-          <StatusChip status={running ? "running" : error || work.lastError ? "error" : work.waitingFor ? "waiting" : work.done.review ? "done" : "draft"} />
+          <StatusChip status={effectiveStatus.status} />
         </div>
         {running && <p role="status" aria-live="polite" className="text-sm text-accent">{t("model3d.working")}</p>}
         {work.waitingFor === "preview" && !running && <p role="status" aria-live="polite" className="text-sm text-muted">{t("model3d.waitingNotice")}</p>}
@@ -103,6 +144,13 @@ export function Model3dWorkView({ initialWork, initialJob }: { initialWork: Work
           </p>
         )}
       </header>
+
+      <WorkFailureSummary
+        work={work}
+        status={effectiveStatus}
+        onRetry={() => void postAction("rebuild")}
+        retrying={busy}
+      />
 
       {output?.fileKey && (
         <section className="card space-y-4">
@@ -155,6 +203,17 @@ export function Model3dWorkView({ initialWork, initialJob }: { initialWork: Work
           </ul>
         </section>
       )}
+
+      <section className="card space-y-3">
+        <h2 className="text-lg font-semibold">{t("act.title")}</h2>
+        <ActivityLog
+          activity={work.activity ?? []}
+          job={job}
+          emptyMessage={t("act.work.empty")}
+          live={running}
+          stalled={effectiveStatus.status === "stalled"}
+        />
+      </section>
     </div>
   );
 }

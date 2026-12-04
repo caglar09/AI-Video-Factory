@@ -4,12 +4,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { STYLE_PACKS } from "@ys/core";
+import type { WorkActivityEntry, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { useI18n } from "./locale-provider";
+import type { JobView } from "../lib/types";
+import { ActivityLog } from "../ui/activity-log";
 import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
 import { EmptyState, OutputCard, ToolForm } from "../ui/work-shell";
+import { WorkFailureSummary } from "../ui/work-failure-summary";
 
 interface Character { id: string; name: string; identityCard?: { status: "draft" | "ready" } | null }
-interface Work { id: string; projectId: string; done: Record<string, string> }
+interface Work { id: string; projectId: string; kind?: WorkState["kind"]; createdAt?: string; done: Record<string, string>; waitingFor?: string; activeStage?: string; heartbeatAt?: string; lastError?: WorkState["lastError"]; activity?: WorkActivityEntry[]; input?: Record<string, unknown> }
 interface GalleryPhoto { id: string; title?: string; media: string; mimeType: string }
 interface PhotoEstimate { capability: string; totalUsd: number | null; providerId: string | null }
 
@@ -24,6 +28,8 @@ export function PhotoForm() {
   const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhoto[]>([]);
   const [referenceItemIds, setReferenceItemIds] = useState<string[]>([]);
   const [work, setWork] = useState<Work>();
+  const [job, setJob] = useState<JobView | null>(null);
+  const [serverStatus, setServerStatus] = useState<WorkStatusInfo | undefined>(undefined);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"single" | "variations" | "batch">("single");
@@ -86,9 +92,11 @@ export function PhotoForm() {
     }
     if (retryReady) return;
     const timer = window.setTimeout(() => {
-      void fetch(`/api/projects/${work.projectId}/works/${work.id}`).then((r) => r.json()).then((b: { work?: Work; job?: { status: string } | null }) => {
+      void fetch(`/api/projects/${work.projectId}/works/${work.id}`).then((r) => r.json()).then((b: { work?: Work; job?: JobView | null; status?: WorkStatusInfo }) => {
         if (!b.work) throw new Error(t("photo.loadFailed"));
         setWork(b.work);
+        setJob(b.job ?? null);
+        setServerStatus(b.status);
         if (b.work.done.review) {
           router.push(workHref);
           return;
@@ -177,6 +185,46 @@ export function PhotoForm() {
       {retryReady && work && <button type="button" onClick={(event) => void retryWork(work, event.currentTarget.form!)} disabled={busy} className="btn-primary justify-center px-4 py-2">{t("photo.retry")}</button>}
       <button type="submit" disabled={busy || retryReady} className="btn-primary justify-center px-4 py-2">{busy ? t("photo.working") : t("photo.generate")}</button>
     </ToolForm>
-    <OutputCard className="h-fit space-y-3"><h2 className="font-semibold">{t("photo.gallery")}</h2><EmptyState>{t("photo.galleryHint")}</EmptyState><Link className="text-sm text-accent underline" href={projectId ? `/projects/${encodeURIComponent(projectId)}/library` : "/library"}>{t("photo.openGallery")} →</Link></OutputCard>
+    <div className="grid content-start gap-4">
+      <OutputCard className="h-fit space-y-3"><h2 className="font-semibold">{t("photo.gallery")}</h2><EmptyState>{t("photo.galleryHint")}</EmptyState><Link className="text-sm text-accent underline" href={projectId ? `/projects/${encodeURIComponent(projectId)}/library` : "/library"}>{t("photo.openGallery")} →</Link></OutputCard>
+      {work && (
+        <div className="space-y-4">
+          <WorkFailureSummary
+            work={{
+              id: work.id,
+              projectId: work.projectId,
+              kind: work.kind ?? "photo",
+              createdAt: work.createdAt ?? new Date(0).toISOString(),
+              input: work.input ?? {},
+              done: work.done,
+              approved: {},
+              waitingFor: work.waitingFor,
+              activeStage: work.activeStage,
+              heartbeatAt: work.heartbeatAt,
+              lastError: work.lastError,
+              activity: work.activity,
+              stats: {},
+            }}
+            status={serverStatus ?? (busy ? { status: "running", stage: work.activeStage } : (retryReady || error || work.lastError) ? { status: "error", stage: work.lastError?.stage } : { status: "draft" })}
+            hideRetry
+          />
+          <OutputCard className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">{t("act.title")}</h2>
+              <Link className="text-xs text-accent underline" href={`/projects/${encodeURIComponent(work.projectId)}/works/${encodeURIComponent(work.id)}`}>
+                {t("work.detail.openWork")} →
+              </Link>
+            </div>
+            <ActivityLog
+              activity={work.activity ?? []}
+              job={job}
+              emptyMessage={t("act.work.empty")}
+              live={busy}
+              stalled={serverStatus?.status === "stalled"}
+            />
+          </OutputCard>
+        </div>
+      )}
+    </div>
   </div>;
 }

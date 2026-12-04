@@ -1,15 +1,49 @@
-import { Model3dWorkModule, ProjectRepo, acquireLockForKey, runWork } from "@ys/pipeline/light";
+import { VideoWorkInput } from "@ys/core/video-presets";
+import {
+  ACTIVITY_LIMIT,
+  liveLock,
+  liveLockForKey,
+  Model3dWorkModule,
+  ProjectRepo,
+  acquireLockForKey,
+  runWork,
+  summarizeEpisode,
+  workStatus,
+  type EpisodeState,
+} from "@ys/pipeline/light";
 import { isValidGlb } from "@ys/pipeline/model3d-glb";
-import { apiError, errorResponse, readJson, textResponse } from "../../../../../../lib/api";
-import { getJob, startJob, store } from "../../../../../../lib/server";
+import { apiError, errorResponse, isMissingEpisode, readJson, textResponse } from "../../../../../../lib/api";
+import { getJob, repo, startJob, store } from "../../../../../../lib/server";
 import { Model3dBuildOutput, isLocalizedError, msg } from "@ys/core";
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string; workId: string }> }) {
   const { id, workId } = await ctx.params;
   try {
-    const work = await new ProjectRepo(store()).getWork(id, workId);
+    const storage = store();
+    const work = await new ProjectRepo(storage).getWork(id, workId);
     if (!work) return textResponse(req, msg("api.notFound"), 404);
-    return Response.json({ work, job: getJob(workId) ?? null });
+    const job = getJob(workId) ?? null;
+    const locked = Boolean(await liveLockForKey(storage, `${id}/${workId}`, `projects/${id}/works/${workId}/lock`).catch(() => false));
+    if (work.kind === "video") {
+      const parsed = VideoWorkInput.safeParse(work.input);
+      if (parsed.success) {
+        const episodeId = parsed.data.episodeId;
+        let episode: EpisodeState | null = null;
+        try { episode = await repo().load(episodeId); }
+        catch (err) { if (!isMissingEpisode(err)) throw err; }
+        const episodeJob = getJob(episodeId) ?? job;
+        const episodeLocked = Boolean(await liveLock(storage, episodeId).catch(() => false));
+        const status = workStatus(work, {
+          jobStatus: episodeJob?.status === "running" ? "running" : undefined,
+          locked: locked || episodeLocked,
+          ...(episode ? { episode: summarizeEpisode(episode) } : {}),
+        });
+        const activity = episode && Array.isArray(episode.activity) ? episode.activity.slice(-ACTIVITY_LIMIT) : [];
+        return Response.json({ work, job: episodeJob, status, activity, episodeMissing: !episode });
+      }
+    }
+    const status = workStatus(work, { jobStatus: job?.status === "running" ? "running" : undefined, locked });
+    return Response.json({ work, job, status });
   } catch (e) {
     const notFound = isLocalizedError(e) && e.text.key === "err.work.invalidId";
     return errorResponse(req, e, notFound ? 404 : 500);

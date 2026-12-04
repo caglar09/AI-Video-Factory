@@ -311,7 +311,7 @@ describe("photo studio form", () => {
       if (url.endsWith("/works")) return json({ work }, 201);
       if (url.endsWith("/works/w1")) {
         polls += 1;
-        return json({ work: { ...work, done: {} }, job: { status: polls === 1 ? "running" : "done" } });
+        return json(polls === 1 ? { work: { ...work, done: {} } } : { work: { ...work, done: {} }, job: { status: "done" } });
       }
       return json({});
     });

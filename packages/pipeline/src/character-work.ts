@@ -15,6 +15,7 @@ import { AgentError, assetGate, assetGuess, type AgentDeps, type AgentImage } fr
 import type { MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 import { addGalleryItem, deleteGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
+import { logQualityGate, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
 import { CharacterRepository } from "./characters.ts";
 
 const EXPRESSIONS = ["happy", "sad", "angry", "surprised"] as const;
@@ -141,8 +142,10 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
         await imagesFor(deps.store, ids);
         state.input.referenceItemIds = [...new Set(ids)];
       },
-      generate: async (state, { signal }) => {
+      generate: async (state, { signal, log }) => {
         const input = CharacterWorkInput.parse(state.input);
+        const gateway = workGatewayWithActivity(deps.gateway, log, "generate");
+        const agentDeps = workAgentDepsWithActivity(deps.agentDeps, log, "generate");
         const characters = new CharacterRepository(deps.store);
         const character = await characters.get(input.characterId);
         let card = await characters.getIdentityCard(input.characterId);
@@ -197,7 +200,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
                 aspectRatio: "1:1" as const,
                 refs: refs.items.map((item, i) => ({ role: "character" as const, bytes: refs.images[i]!.data, mimeType: item.mimeType })),
               };
-              const generated = await deps.gateway.generate(request, {
+              const generated = await gateway.generate(request, {
                 policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined },
                 episodeId: state.id,
                 stage: "generate",
@@ -215,11 +218,12 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
 
             const bytes = await deps.store.get(pending.fileKey);
             if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-            const scores = pending.scores ?? await scoreCharacterImage(character, { data: bytes, mimeType: pending.mimeType }, refs.images, deps, signal);
+            const scores = pending.scores ?? await scoreCharacterImage(character, { data: bytes, mimeType: pending.mimeType }, refs.images, { ...deps, agentDeps }, signal);
             pending = { ...pending, scores };
             progress = { attempts: draws, bestItemId, scores: bestScores, passed: bestPassed, pending };
             await saveProgress();
             const passed = gatePasses("character", scores);
+            logQualityGate(log, "generate", `${slot.label} #${pending.attempt}`, scores, passed);
             const isBest = !bestScores || passed || betterGate("character", scores, bestScores);
             if (isBest) {
               const identityAttempt = `attempt:${pending.attempt}`;

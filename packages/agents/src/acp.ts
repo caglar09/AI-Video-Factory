@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AcpBackend, AcpModel } from "@ys/core";
+import { redactSecrets, type AcpBackend, type AcpModel } from "@ys/core";
 
 /**
  * ACP (Agent Client Protocol) istemcisi: ajan CLI'ı (agy acp, claude-code-acp…) alt süreç olarak açılır, stdio üzerinden
@@ -67,13 +67,7 @@ const ACP_PART_CAP = 200;
 
 /** Hata ve stderr parçalarındaki gizli belirteç/anahtarları `[gizli]` ile değiştirir ve uzunluğu sınırlar. */
 function redactAcpText(text: string): string {
-  return text
-    .replace(/\bBearer\s+\S+/gi, "Bearer [gizli]")
-    .replace(/\bsk[-_][A-Za-z0-9._-]+/g, "[gizli]")
-    .replace(/("(?:[^"]*(?:token|key|secret|password)[^"]*)"\s*:\s*)"[^"]*(?:"|$)/gi, '$1"[gizli]"')
-    .replace(/\b([A-Za-z0-9_.-]*(?:token|key|secret|password))\s*=\s*([^\s,;]+)/gi, "$1=[gizli]")
-    .trim()
-    .slice(0, ACP_PART_CAP);
+  return redactSecrets(text).trim().slice(0, ACP_PART_CAP);
 }
 
 /** JSON-RPC hata gövdesini ve varsa stderr çıktısını tek satırda birleştirir (yalnız "Internal error" kalmasın). */
