@@ -22,7 +22,7 @@ export async function scanWorkUsage(store: AssetStore, matches: (work: { id: str
       if (!work || !matches(work)) continue;
       const input = work.input;
       const name = typeof input.name === "string" ? input.name : typeof input.topic === "string" ? input.topic : undefined;
-      uses.push({ key: `${work.projectId}-${work.id}`, href: `/projects/${work.projectId}/works/${work.id}`, title: `${names.get(work.projectId) ?? work.projectId} · ${work.kind}${name ? ` · ${name}` : ""} · ${work.id.slice(0, 8)}`, kind: work.kind });
+      uses.push({ key: `${work.projectId}-${work.id}`, href: `/projects/${work.projectId}/works/${work.id}`, title: `${names.get(work.projectId) ?? work.projectId}${name ? ` · ${name}` : ""} · ${work.id.slice(0, 8)}`, kind: work.kind });
     }
   }
   return { uses, truncated: keys.length > selected.length };

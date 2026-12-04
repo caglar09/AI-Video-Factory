@@ -156,7 +156,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
     <aside className="card h-fit space-y-4">
       <div className="sr-only" role="status" aria-live="polite">{busy ? t("gameAsset.working") : work?.waitingFor === "review" ? t("gameAsset.approvalHint") : ""}</div>
       {work ? <>
-        <div className="flex items-start justify-between gap-3"><h2 className="font-semibold">{work.id}</h2><StatusChip status={busy ? "running" : error || work.lastError ? "error" : work.waitingFor ? "waiting" : work.done.export ? "done" : "draft"} /></div><p className="text-sm text-muted">{t("gameAsset.cost")}: ${costUsd}</p>
+        <div className="flex min-w-0 items-start justify-between gap-3"><h2 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]">{work.id}</h2><span className="shrink-0"><StatusChip status={busy ? "running" : error || work.lastError ? "error" : work.waitingFor ? "waiting" : work.done.export ? "done" : "draft"} /></span></div><p className="text-sm text-muted">{t("gameAsset.cost")}: ${costUsd}</p>
         {work.done.export && typeof work.input.atlasId === "string" && <section className="space-y-3 border-t border-line pt-4">
           <h3 className="font-semibold">{t("gameAsset.atlas")}</h3>
           <img className="max-h-64 w-full rounded border border-line bg-slate-100 object-contain p-2" src={`/api/projects/${encodeURIComponent(work.projectId)}/works/${encodeURIComponent(work.id)}/atlas/preview`} alt={t("gameAsset.atlasPreview")} />
@@ -166,11 +166,14 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
             <a className="text-accent underline" href={`/api/projects/${encodeURIComponent(work.projectId)}/works/${encodeURIComponent(work.id)}/atlas/preview`} download="preview.png">{t("gameAsset.downloadPreview")}</a>
           </div>
         </section>}
-        {initialWork && error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
-        {work.lastError && <p role="alert" className="rounded-lg bg-bad/10 p-3 text-sm text-bad">{t("gameAsset.error")}: {work.lastError.message}</p>}
+        {initialWork && error && <p role="alert" className="break-words rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad [overflow-wrap:anywhere]">{error}</p>}
+        {work.lastError && <p role="alert" className="break-words rounded-lg bg-bad/10 p-3 text-sm text-bad [overflow-wrap:anywhere]">{t("gameAsset.error")}: {work.lastError.message}</p>}
         {(work.items ?? []).map((item) => <div key={item.index} className="space-y-2 border-t border-line pt-3">
           <div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{t("gameAsset.item", { index: item.index + 1 })}</h3><span className="rounded-full border border-line px-2 py-0.5 text-xs">{t(`gameAsset.status.${item.status}`)}</span></div>
-          <p className="text-xs text-muted">${(item.paidImageCostMicroUsd / 1_000_000).toFixed(4)} · {item.transparencyIssues?.length ? `${t("gameAsset.qc")}: ${item.transparencyIssues.join(", ")}` : ""}</p>
+          <p className="break-words text-xs text-muted [overflow-wrap:anywhere]">{[
+            `$${(item.paidImageCostMicroUsd / 1_000_000).toFixed(4)}`,
+            item.transparencyIssues?.length ? `${t("gameAsset.qc")}: ${item.transparencyIssues.join(", ")}` : "",
+          ].filter(Boolean).join(" · ")}</p>
           {item.outputKey && <div className="grid grid-cols-2 gap-2"><div className="space-y-1"><p className="text-xs text-muted">{t("gameAsset.original")}</p><img className="h-28 w-full rounded border border-line bg-white object-contain p-2" src={assetUrl(item.outputKey)} alt={t("gameAsset.original")} /></div>{item.transparencyKey && <div className="space-y-1"><p className="text-xs text-muted">{t("gameAsset.cleaned")}</p><div className="grid h-28 min-h-0 grid-cols-2 overflow-hidden rounded border border-line"><img className="h-28 min-h-0 w-full bg-white object-contain p-2" src={assetUrl(item.transparencyKey)} alt={t("gameAsset.white")} /><img className="h-28 min-h-0 w-full bg-slate-800 object-contain p-2" src={assetUrl(item.transparencyKey)} alt={t("gameAsset.dark")} /></div></div>}</div>}
           {item.status === "unknown" || item.status === "failed" ? <button type="button" onClick={() => void retry(work, [item.index])} disabled={busy} className="text-xs text-accent underline">{t("gameAsset.retrySelected")}</button> : null}
         </div>)}

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { CharacterRepository, libraryIdOf, listGallery } from "@ys/pipeline/light";
-import { STYLE_PACKS } from "@ys/core/styles";
+import { characterStylePackOptions } from "../../../lib/character-style-packs";
 import { getI18n } from "../../../lib/locale";
 import { store } from "../../../lib/server";
 import { CharacterDetail } from "./character-detail";
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 // Sayfa hızlı açılsın; kullanım bilgisi ayrıntı bileşeninde isteğe bağlı yüklenir.
 // Karakterin temsilleri tek kayıttan okunur, galeri yalnız kart görselleri için taranır.
 export default async function CharacterPage({ params }: { params: Promise<{ id: string }> }) {
-  const [{ id }, { t }, repository] = await Promise.all([params, getI18n(), Promise.resolve(new CharacterRepository(store()))]);
+  const [{ id }, { t, locale }, repository] = await Promise.all([params, getI18n(), Promise.resolve(new CharacterRepository(store()))]);
   const character = await repository.get(id);
   if (!character) notFound();
   const identityCard = await repository.getIdentityCard(id);
@@ -23,6 +23,6 @@ export default async function CharacterPage({ params }: { params: Promise<{ id: 
   return <div className="mx-auto grid max-w-5xl gap-5">
     <Link href="/characters" className="w-fit text-sm text-muted underline">{t("characters.back")}</Link>
     <h1 className="text-2xl font-semibold">{character.name}</h1>
-    <CharacterDetail character={character} videoId={videoId} card={identityCard} identityItems={identityItems} referenceItems={referenceItems} usedIn={[]} usageUrl={`/api/characters/studio/${encodeURIComponent(id)}/usage`} packs={STYLE_PACKS.map(({ id: packId, name }) => ({ id: packId, name: name.tr }))} />
+    <CharacterDetail character={character} videoId={videoId} card={identityCard} identityItems={identityItems} referenceItems={referenceItems} usedIn={[]} usageUrl={`/api/characters/studio/${encodeURIComponent(id)}/usage`} packs={characterStylePackOptions(locale)} />
   </div>;
 }

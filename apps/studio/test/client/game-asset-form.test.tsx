@@ -12,6 +12,13 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); router.p
 const baseWork = { id: "w1", projectId: "p1", done: {}, approved: {}, input: {}, items: [] };
 
 describe("game asset form", () => {
+  it("omits an empty metadata separator after a zero cost", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [], characters: [] })));
+    renderIn(<GameAssetForm initialWork={{ ...baseWork, items: [{ index: 0, status: "done", paidImageCostMicroUsd: 0 }] }} />);
+    expect(screen.getByText("$0.0000", { exact: true })).toBeTruthy();
+    expect(screen.queryByText("$0.0000 ·", { exact: true })).toBeNull();
+  });
+
   it("shows localized load failures and handles empty project and character lists", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ error: "offline" }, 500) : json({ characters: [] })));
     renderIn(<GameAssetForm />);

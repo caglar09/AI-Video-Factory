@@ -2,7 +2,7 @@
 import { act, cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UsagePanel } from "../../src/app/library/[itemId]/usage-panel.tsx";
-import { en, renderIn } from "./fixtures.tsx";
+import { en, renderIn, tr } from "./fixtures.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -10,11 +10,18 @@ describe("gallery usage panel", () => {
   it("loads usage lazily for an episode and reports truncation", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       expect(url).toBe("/api/usage?episodeId=episode%2F1");
-      return Response.json({ uses: [{ key: "p-w", href: "/projects/p/works/w", title: "Project · video", kind: "video" }], truncated: true });
+      return Response.json({ uses: [{ key: "p-w", href: "/projects/p/works/w", title: "Project · Episode", kind: "video" }], truncated: true });
     }));
     renderIn(<UsagePanel episodeId="episode/1" />, "en");
-    expect(await screen.findByRole("link", { name: "Project · video" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Project · Episode · Video" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: / · video$/ })).toBeNull();
     expect(screen.getByText(en("gallery.usageTruncated"))).toBeTruthy();
+  });
+
+  it("uses the localized work kind in Turkish", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ uses: [{ key: "p-w", href: "/projects/p/works/w", title: "Project · Asset", kind: "model3d" }], truncated: false })));
+    renderIn(<UsagePanel itemId="asset-1" />, "tr");
+    expect(await screen.findByRole("link", { name: `Project · Asset · ${tr("work.kind.model3d.title")}` })).toBeTruthy();
   });
 
   it("announces a failed request", async () => {

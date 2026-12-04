@@ -1229,9 +1229,9 @@ describe("/api/characters", () => {
       const getUsage = () => usageRoute.GET(new Request("http://localhost/api/characters/usage"), params({ id: character.id }));
       const first = await (await getUsage()).json() as { uses: { key: string; title: string; href: string }[]; truncated: boolean };
       expect(first.uses.map(({ href }) => href)).toEqual(expect.arrayContaining([`/projects/${project.id}/works/${characterWork.id}`, `/episodes/episode-usage`]));
-      expect(first.uses.find(({ href }) => href === `/projects/${project.id}/works/${characterWork.id}`)?.title).toContain(`character · ${characterWork.id.slice(0, 8)}`);
+      expect(first.uses.find(({ href }) => href === `/projects/${project.id}/works/${characterWork.id}`)?.title).toContain(`Usage project · ${characterWork.id.slice(0, 8)}`);
       expect(first.uses.find(({ href }) => href === `/projects/${project.id}/works/${namedWork.id}`)?.title).toContain("Mira portrait");
-      expect(first.uses.find(({ href }) => href === "/projects/orphan/works/orphan-work")?.title).toContain("orphan · character · orphan-w");
+      expect(first.uses.find(({ href }) => href === "/projects/orphan/works/orphan-work")?.title).toContain("orphan · orphan-w");
       expect(first.truncated).toBe(false);
 
       const projectList = vi.spyOn(ProjectRepo.prototype, "list");
