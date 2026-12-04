@@ -65,12 +65,20 @@ describe("ACP ayarları", () => {
     const store = tempStore();
     await saveAcpSettings(store, { backends: [{ ...CODEX_BACKEND, custom: [{ id: "elle", name: "elle" }] }] });
     const out = await discoverAcpBackend(store, "codex", fakeAcp({ config: true }).spawn, async () => cache);
-    // Köprünün eski modelleri (m2) düşer; önbellektekiler ve elle eklenen kalır.
-    expect(out.acp.backends[0]!.models.map((m) => m.id)).toEqual(["gpt-6.2-sol", "m1", "gpt-6.2-astra", "elle"]);
+    // Köprü kendi modellerini bildiriyorsa bunlar kullanılır (önbellek üzerine yazmaz); elle eklenen kalır.
+    expect(out.acp.backends[0]!.models).toEqual([{ id: "m1", name: "M1" }, { id: "m2", name: "M2" }, { id: "elle", name: "elle" }]);
     expect(out.acp.backends[0]!.custom.map((m) => m.id)).toEqual(["elle"]);
-    // Önbellek yoksa köprünün listesi kalır.
-    const none = await discoverAcpBackend(store, "codex", fakeAcp({ config: true }).spawn, async () => Promise.reject(new Error("yok")));
-    expect(none.acp.backends[0]!.models.map((m) => m.id)).toEqual(["m1", "m2", "elle"]);
+    // Köprü hiç model bildirmezse önbelleğe düşülür ve bu modeller doğrulanmamış (`unverified: true`) işaretlenir.
+    const fallback = await discoverAcpBackend(store, "codex", fakeAcp({ config: true, models: [] }).spawn, async () => cache);
+    expect(fallback.acp.backends[0]!.models).toEqual([
+      { id: "gpt-6.2-sol", name: "GPT-6.2-Sol", unverified: true },
+      { id: "m1", name: "dup", unverified: true },
+      { id: "gpt-6.2-astra", name: "gpt-6.2-astra", unverified: true },
+      { id: "elle", name: "elle" },
+    ]);
+    // Önbellek de yoksa boş (yalnız elle eklenen) kalır.
+    const none = await discoverAcpBackend(store, "codex", fakeAcp({ config: true, models: [] }).spawn, async () => Promise.reject(new Error("yok")));
+    expect(none.acp.backends[0]!.models.map((m) => m.id)).toEqual(["elle"]);
   });
 
   it("OpenCode: çok sağlayıcılı yüzlerce model şemanın sınırına kırpılır, geçersiz kimlikler atılır, elle eklenenler kalır", async () => {

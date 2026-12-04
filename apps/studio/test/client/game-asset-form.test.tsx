@@ -273,4 +273,34 @@ describe("game asset form", () => {
     expect(screen.getByRole("link", { name: "Sprite sheet indir" }).getAttribute("href")).toBe("/api/projects/p1/works/w1/atlas/sheet");
     expect(screen.getByRole("link", { name: "Önizlemeyi indir" }).getAttribute("href")).toBe("/api/projects/p1/works/w1/atlas/preview");
   });
+
+  it("polls in-progress initialWork until it reaches review and renders unclipped cleaned previews", async () => {
+    let polls = 0;
+    const running = { ...baseWork, done: {}, items: [] };
+    const ready = {
+      ...baseWork,
+      done: { brief: "now", prompt: "now", generate: "now", transparency: "now" },
+      waitingFor: "review",
+      items: [{ index: 0, status: "review" as const, outputKey: "a/orig.png", transparencyKey: "a/clean.png", paidImageCostMicroUsd: 100 }],
+    };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/projects") return json({ projects: [] });
+      if (url === "/api/characters/studio") return json({ characters: [] });
+      if (url === "/api/projects/p1/works/w1") {
+        polls++;
+        return json({ work: polls === 1 ? running : ready, job: polls === 1 ? { status: "running" } : null });
+      }
+      return json({}, 404);
+    }));
+    renderIn(<GameAssetForm initialWork={running} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Önizlemeleri onayla" })).toBeTruthy(), { timeout: 4000 });
+    expect(polls).toBe(2);
+    const white = screen.getByAltText("Beyaz zemin");
+    const dark = screen.getByAltText("Koyu zemin");
+    expect(white.className).toContain("h-28");
+    expect(white.className).toContain("min-h-0");
+    expect(white.className).toContain("object-contain");
+    expect(dark.className).toContain("h-28");
+    expect(dark.className).toContain("object-contain");
+  });
 });

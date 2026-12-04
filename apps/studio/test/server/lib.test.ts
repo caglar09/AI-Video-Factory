@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { WORK_KINDS_REGISTRY } from "@ys/core";
 import { errorKey } from "../../src/lib/errors.ts";
 import { formatters, isLocale, localeFromHeader, translator, type MessageKey } from "../../src/lib/i18n.ts";
 import { statusLabel } from "../../src/lib/status.ts";
@@ -57,6 +58,18 @@ describe("i18n", () => {
       expect(translator("en")(v.label)).not.toBe(v.label);
     }
     expect(VOICES.find((v) => v.id === "")?.label).toBe("voice.gemini");
+  });
+
+  it("tüm iş türlerinin aşama etiketleri iki dilde tanımlıdır", () => {
+    const tr = translator("tr");
+    const en = translator("en");
+    for (const kind of WORK_KINDS_REGISTRY) {
+      for (const stage of kind.stages) {
+        const key = `work.stage.${stage}` as MessageKey;
+        expect(tr(key), `tr missing ${key}`).not.toBe(key);
+        expect(en(key), `en missing ${key}`).not.toBe(key);
+      }
+    }
   });
 
   it("çevirmen değişkenleri doldurur, eksik değişkeni ve bilinmeyen anahtarı olduğu gibi bırakır", () => {

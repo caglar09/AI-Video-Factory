@@ -66,7 +66,7 @@ const ACP_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,99}$/;
 /** Komut ve argümanlar kabuk karakteri taşımaz (.cmd/.bat Windows'ta kabukla açılır; enjeksiyon olmasın). */
 const SAFE_ARG = /^[\w .:\\/@=+,~-]{1,300}$/;
 
-export const AcpModel = z.object({ id: z.string().regex(ACP_MODEL_ID), name: z.string().max(120) });
+export const AcpModel = z.object({ id: z.string().regex(ACP_MODEL_ID), name: z.string().max(120), unverified: z.boolean().optional() });
 export type AcpModel = z.infer<typeof AcpModel>;
 
 export const AcpBackend = z.object({

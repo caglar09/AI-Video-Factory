@@ -33,12 +33,17 @@ export async function discoverAcpBackend(store: AssetStore, id: unknown, spawn?:
   } catch (e) {
     throw new LocalizedError(msg("err.acp.discover", { label: backend.label, detail: (e as Error).message.slice(0, 300) }));
   }
-  // Codex: liste hesabın kendi önbelleğindeki (Codex uygulamasında görünen) modellerdir; köprünün sabit, eski modelleri
-  // (artık kullanılamayanlar) listeye girmez. Önbellek okunamazsa köprünün listesi kalır. Elle eklenenler hep kalır.
-  const cached = backend.id === "codex" ? await codexCacheModels(readCache) : [];
+  // Codex: köprünün oturumda bildirdiği modeller kullanılır; köprü hiç model bildirmezse hesabın önbelleğine düşülür
+  // ve bu modeller doğrulanmamış (`unverified`) sayılır, böylece çalışma anında önceden reddedilmez.
+  const fallback = backend.id === "codex" && found.models.length === 0
+    ? (await codexCacheModels(readCache)).map((m) => ({ ...m, unverified: true as const }))
+    : [];
+  const rawModels = found.models.length > 0 ? found.models : fallback;
   // OpenCode gibi çok sağlayıcılı ajanlar yüzlerce model sunar: geçersiz kimlik ve uzun ad ayıklanır, liste şemanın sınırına
   // (300, elle eklenenler dahil) kırpılır; yoksa kayıt bütünüyle geçersiz sayılıp ajan silinirdi.
-  const listed = (cached.length ? cached : found.models).map((m) => ({ id: m.id, name: m.name.slice(0, 120) })).filter((m) => AcpModel.safeParse(m).success);
+  const listed = rawModels
+    .map((m) => ({ id: m.id, name: m.name.slice(0, 120), ...("unverified" in m && m.unverified ? { unverified: true } : {}) }))
+    .filter((m) => AcpModel.safeParse(m).success);
   const base = listed.slice(0, 300 - backend.custom.length);
   const models = [...base, ...backend.custom.filter((c) => !base.some((m) => m.id === c.id))];
   const acp = await saveAcpSettings(store, { backends: settings.backends.map((b) => (b.id === backend.id ? { ...b, ...found, models } : b)) });

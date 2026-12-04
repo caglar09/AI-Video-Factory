@@ -7,7 +7,9 @@ export interface FakeTurn {
   text?: string;
   stop?: string;
   /** JSON-RPC hatasıyla yanıtla. */
-  error?: { code: number; message: string };
+  error?: { code?: number; message?: string; data?: unknown };
+  /** Hata öncesi stderr satırı yazar. */
+  stderr?: string;
   /** Önce araç izni iste (istemci geri çevirmeli). */
   permission?: { optionId: string; kind: string }[];
   /** Süreç bu turda çöker. */
@@ -28,7 +30,11 @@ export interface FakeOptions {
   efforts?: string[];
   turns?: FakeTurn[];
   /** initialize'a hata ile yanıt ver. */
-  initError?: { code: number; message: string };
+  initError?: { code: number; message: string; data?: unknown };
+  /** session/set_config_option'a hata ile yanıt ver. */
+  setOptionError?: { code: number; message: string; data?: unknown };
+  /** Açılışta stderr çıktısı yazar. */
+  stderr?: string;
   /** session/new'e hiç yanıt verme. */
   hangOpen?: boolean;
   /** Açılışta süreç hatası (ENOENT gibi). */
@@ -95,6 +101,7 @@ export function fakeAcp(opts: FakeOptions = {}): FakeAgent {
       const reply = (result: unknown) => send({ jsonrpc: "2.0", id: m.id, result });
       switch (m.method) {
         case "initialize":
+          if (opts.stderr) stderr.emit("data", opts.stderr);
           if (opts.initError) return send({ jsonrpc: "2.0", id: m.id, error: opts.initError });
           if (opts.noise) {
             stdout.emit("data", "Agent starting...\n\n");
@@ -117,6 +124,7 @@ export function fakeAcp(opts: FakeOptions = {}): FakeAgent {
             ...(opts.config ? { configOptions: config() } : {}),
           });
         case "session/set_config_option":
+          if (opts.setOptionError) return send({ jsonrpc: "2.0", id: m.id, error: opts.setOptionError });
           if (opts.bare) return reply({});
           if (m.params.configId === "model") model = String(m.params.value);
           else effort = String(m.params.value);
@@ -129,6 +137,7 @@ export function fakeAcp(opts: FakeOptions = {}): FakeAgent {
         case "session/prompt": {
           const turn = turns.shift() ?? { text: "{}" };
           if (turn.hang) return;
+          if (turn.stderr) stderr.emit("data", turn.stderr);
           if (turn.exit !== undefined) return die(turn.exit, turn.quiet);
           if (turn.error) return send({ jsonrpc: "2.0", id: m.id, error: turn.error });
           if (turn.tool !== undefined)

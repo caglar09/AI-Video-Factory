@@ -68,8 +68,7 @@ describe("photo work module", () => {
     const work = await workFor(s, PhotoWorkInput.parse({ mode: "single", prompt: "A red bicycle", budgetUsd: 1 }));
     await runWork(s, work, PhotoWorkModule({ store: s, gateway }), {});
     expect(gateway.generate).toHaveBeenCalledTimes(1);
-    expect(gateway.generate.mock.calls[0]![0]).toMatchObject({ capability: "t2i", prompt: "A red bicycle", aspectRatio: "1:1" });
-    expect(gateway.generate.mock.calls[0]![0]).not.toHaveProperty("sizePreset");
+    expect(gateway.generate.mock.calls[0]![0]).toMatchObject({ capability: "t2i", prompt: "A red bicycle", aspectRatio: "1:1", sizePreset: "medium" });
     expect(await listGallery(s, { kind: "photo", projectId: work.projectId })).toHaveLength(1);
   });
 
@@ -126,7 +125,7 @@ describe("photo work module", () => {
       expect.stringContaining(`${style.promptPrefix}\nEditorial: A kite`),
       expect.stringContaining(`${style.promptPrefix}\nEditorial: A boat`),
     ]);
-    expect(gateway.generate.mock.calls[0]![0]).toMatchObject({ aspectRatio: "9:16" });
+    expect(gateway.generate.mock.calls[0]![0]).toMatchObject({ aspectRatio: "9:16", sizePreset: "large" });
     await runWork(s, work, module, { from: "generate" });
     expect(gateway.generate).toHaveBeenCalledTimes(2);
     expect((await listGallery(s, { kind: "photo", projectId: work.projectId })).length).toBe(2);

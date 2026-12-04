@@ -442,8 +442,7 @@ describe("üretim komutları", () => {
     const created = await cli("photo", "new", project.id, "--prompt", "Kırmızı bisiklet", "--aspect", "9:16", "--size", "large", "--budget", "1");
     expect(created.code).toBe(0);
     expect(JSON.parse(created.out)).toMatchObject({ projectId: project.id, done: { brief: expect.any(String), prompt: expect.any(String), generate: expect.any(String), review: expect.any(String) } });
-    expect(lastGateway().generated[0]![0]).toMatchObject({ capability: "t2i", prompt: "Kırmızı bisiklet", aspectRatio: "9:16" });
-    expect(lastGateway().generated[0]![0]).not.toHaveProperty("sizePreset");
+    expect(lastGateway().generated[0]![0]).toMatchObject({ capability: "t2i", prompt: "Kırmızı bisiklet", aspectRatio: "9:16", sizePreset: "large" });
     expect(await listGallery(store, { kind: "photo", projectId: project.id })).toHaveLength(1);
 
     const work = await repo.createWork(project.id, "photo", { mode: "single", prompt: "İkinci", budgetUsd: 1 });

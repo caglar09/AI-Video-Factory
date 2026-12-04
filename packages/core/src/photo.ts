@@ -10,7 +10,7 @@ export const PhotoWorkInput = z.object({
   batchPrompts: z.array(z.string().trim().min(1)).max(8).default([]),
   count: z.number().int().min(1).max(8).default(1),
   aspectRatio: z.enum(["16:9", "9:16", "1:1"]).default("1:1"),
-  sizePreset: ImageSizePreset.default("medium").transform(() => "medium" as const),
+  sizePreset: ImageSizePreset.default("medium"),
   stylePackId: z.string().optional(),
   styleLock: z.boolean().default(false),
   improvePrompt: z.boolean().default(false),

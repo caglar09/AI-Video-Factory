@@ -138,10 +138,10 @@ describe("ACP ile yapılandırılmış çağrı", () => {
   it("tanımsız ajan, görsel desteklemeyen ajan ve sunulmayan model açık hatayla düşer", async () => {
     expect(await errorText(runStructured(call, {}))).toBe('youtube-analyst: ACP agent "fake" is not set up (Models page)');
     expect(await errorText(run({ image: false }, { images: [img] }).result)).toBe("youtube-analyst: Fake ACP does not accept images; pick a model that does for this agent");
-    expect(await errorText(run({ config: true }, { model: "acp:fake:zz" }).result)).toBe("youtube-analyst: ACP error: ACP session/new: model not offered: zz");
+    expect(await errorText(run({ config: true }, { model: "acp:fake:zz" }).result)).toBe("youtube-analyst (Fake ACP/zz): ACP error: ACP session/new: model not offered: zz");
   });
 
-  it("elle eklenen model listede olmasa da ajana gönderilir (seçenekli ve seçeneksiz ajan)", async () => {
+  it("elle eklenen ve doğrulanmamış (unverified) modeller listede olmasa da ajana gönderilir", async () => {
     const withCustom = (opts: FakeOptions) => {
       const agent = fakeAcp(opts);
       const b = { ...backend, custom: [{ id: "zz", name: "zz" }] };
@@ -153,20 +153,60 @@ describe("ACP ile yapılandırılmış çağrı", () => {
     const b = withCustom({ turns: [{ text: '{"ok": true}' }] });
     await b.result;
     expect(b.agent.received.filter((m) => m.method === "session/set_model").map((m) => m.params!.modelId)).toEqual(["zz"]);
+
+    // Doğrulanmamış (önbellek yedeklemesinden gelen) model de önceden reddedilmez, köprünün kendi hatası gelir.
+    const unverifiedAgent = fakeAcp({
+      config: true,
+      setOptionError: { code: -32603, message: "Internal error", data: { details: "model_not_in_accessible_catalog: not supported when using Codex with a ChatGPT account" } },
+      stderr: "failed to decode models response: unknown variant 'max'\n",
+    });
+    const unverifiedBackend = { ...backend, id: "codex", label: "Codex (codex-acp)", models: [{ id: "gpt-6-luna", name: "GPT-6 Luna", unverified: true }] };
+    const errText = await errorText(runStructured({ ...call, model: "acp:codex:gpt-6-luna" }, { acp: [unverifiedBackend], acpSpawn: unverifiedAgent.spawn }));
+    expect(errText).toContain("Codex (codex-acp)/gpt-6-luna");
+    expect(errText).toContain("model_not_in_accessible_catalog");
+    expect(errText).toContain("failed to decode models response: unknown variant 'max'");
   });
 
-  it("JSON-RPC hatası: kota/aşırı yük geçici (yeniden denenir), giriş hatası değil", async () => {
+  it("JSON-RPC hatası: kota/aşırı yük geçici (yeniden denenir), giriş hatası değil; data/stderr detayı taşınır", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const busy = run({ turns: [{ error: { code: -32000, message: "429 RESOURCE_EXHAUSTED" } }, { text: '{"ok":true}' }] });
     expect(await drive(busy.result, 500)).toMatchObject({ data: { ok: true } });
     expect(busy.agent.spawned).toHaveLength(2);
     vi.useRealTimers();
     const auth = run({ initError: { code: -32000, message: "Authentication required" } });
-    expect(await errorText(auth.result)).toBe("youtube-analyst: ACP error: ACP initialize: Authentication required");
+    expect(await errorText(auth.result)).toBe("youtube-analyst (Fake ACP/m2): ACP error: ACP initialize: Authentication required");
     expect(auth.agent.spawned).toHaveLength(1);
     // Hata kodu/mesajı olmayan yanıt
     const bare = run({ initError: {} as never });
-    expect(await errorText(bare.result)).toBe("youtube-analyst: ACP error: ACP initialize: error");
+    expect(await errorText(bare.result)).toBe("youtube-analyst (Fake ACP/m2): ACP error: ACP initialize: error");
+    // data string / message / JSON biçimleri
+    expect(await errorText(run({ turns: [{ error: { code: -32603, message: "Internal error", data: "raw detail" } }] }).result)).toContain("Internal error — raw detail");
+    expect(await errorText(run({ turns: [{ error: { code: -32603, message: "Internal error", data: { message: "msg detail" } } }] }).result)).toContain("Internal error — msg detail");
+    expect(await errorText(run({ turns: [{ error: { code: -32603, message: "Internal error", data: { code: "E_CAT" } }, stderr: "stderr line\n" }] }).result)).toContain('Internal error — {"code":"E_CAT"} — stderr line');
+    expect(await errorText(run({ turns: [{ error: { code: -32603, message: "Internal error", data: "Internal error" }, stderr: "Internal error\n" }] }).result)).toMatch(/ACP session\/prompt: Internal error$/);
+    // Gizli belirteç/anahtarlar [gizli] ile sansürlenir ve her parça 200 karakterle sınırlanır.
+    const secretData = { access_token: "tok-123", msg: "Bearer abc.def sk-proj-999 sk_live_888 token=t1 api_key=k1 secret=s1 password=p1" };
+    const redactedErr = await errorText(run({
+      turns: [{ error: { code: -32603, message: "Internal error", data: secretData }, stderr: "auth Bearer xyz sk_test_111 key=k2\n" }],
+    }).result);
+    expect(redactedErr).toContain('"access_token":"[gizli]"');
+    expect(redactedErr).toContain("Bearer [gizli]");
+    expect(redactedErr).toContain("key=[gizli]");
+    expect(redactedErr).not.toMatch(/tok-123|abc\.def|sk-proj-999|sk_live_888|sk_test_111|\bt1\b|\bk1\b|\bk2\b|\bs1\b|\bp1\b|xyz/);
+    const longErr = await errorText(run({
+      turns: [{ error: { code: -32603, message: "Internal error", data: { blob: "A".repeat(300) } }, stderr: `${"B".repeat(300)}\n` }],
+    }).result);
+    expect(longErr).not.toContain("A".repeat(201));
+    expect(longErr).not.toContain("B".repeat(201));
+    // Süreç çıkışındaki stderr satırı da sansürlenir ve 200 karakterle sınırlanır.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const exitTurn = { exit: 2, quiet: true, stderr: `Bearer secret-tok sk-abc token=t0 ${"Z".repeat(250)}\n` };
+    const exited = run({ turns: [exitTurn, exitTurn, exitTurn] });
+    const exitMsg = ((await drive(exited.result, 1000)) as Error).message;
+    expect(exitMsg).toContain("Bearer [gizli] [gizli] token=[gizli]");
+    expect(exitMsg).not.toMatch(/secret-tok|sk-abc|t0/);
+    expect(exitMsg.length).toBeLessThanOrEqual("process exited with code 2: ".length + 200);
+    vi.useRealTimers();
   });
 
   it("komut bulunamazsa (ENOENT) yeniden denenmeden açık hata; eşzamanlı spawn hatası olduğu gibi", async () => {

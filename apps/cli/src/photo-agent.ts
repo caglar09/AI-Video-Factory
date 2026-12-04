@@ -15,7 +15,7 @@ export async function photoAgentDependencies(store: AssetStore, ledger: CostLedg
     episodeId: workId,
     stage: "prompt",
     refId: "art-director",
-    providerId: `claude:${model ?? "?"}`,
+    providerId: model?.startsWith("acp:") ? model : `claude:${model ?? "?"}`,
     capability: "llm",
     estimateMicros: usd(costUsd),
     cacheHit: false,
