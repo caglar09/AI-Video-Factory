@@ -44,6 +44,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
   redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); },
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
@@ -883,7 +884,7 @@ describe("Project media tabs", () => {
     const tabs = ["videos", "photos", "characters", "game-assets", "models", "library"];
     for (const tab of tabs) {
       const page = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab }) }));
-      const createHref = tab === "videos" ? `/episodes/new?project=${project.id}` : tab === "characters" ? `/characters?project=${project.id}` : `/tools/${tab === "game-assets" ? "game-asset" : tab === "models" ? "model3d" : tab === "library" ? "photo" : "photo"}?project=${project.id}`;
+      const createHref = tab === "videos" ? `/episodes/new?kind=video&amp;project=${project.id}` : tab === "characters" ? `/characters?project=${project.id}` : `/tools/${tab === "game-assets" ? "game-asset" : tab === "models" ? "model3d" : tab === "library" ? "photo" : "photo"}?project=${project.id}`;
       expect(page).toContain(createHref);
     }
     const photos = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "photos" }) }));

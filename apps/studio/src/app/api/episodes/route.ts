@@ -1,6 +1,6 @@
-import { BudgetTier, LineStyle, STYLE_AUTO, STYLE_CUSTOM, stylePackOf } from "@ys/core";
+import { BudgetTier, LineStyle, LocalizedError, STYLE_AUTO, STYLE_CUSTOM, stylePackOf } from "@ys/core";
 import { VIDEO_PRESETS, videoPresetOf } from "@ys/core/video-presets";
-import { cleanSeries, deleteEpisode, loadCustomStyle, MOTION, newEpisodeState, ProjectRepo, UPLOAD_KEY, withBankChoice, youtubeInput, type EpisodeInput, type MotionMode } from "@ys/pipeline/light";
+import { cleanSeries, deleteEpisode, loadCustomStyle, MOTION, newEpisodeState, ProjectRepo, UPLOAD_KEY, withBankChoice, youtubeInput, type EpisodeInput, type MotionMode, type WorkState } from "@ys/pipeline/light";
 import { msg } from "@ys/core/messages";
 import { apiError, errorResponse, readJson } from "../../../lib/api";
 import { repo, startJob, store } from "../../../lib/server";
@@ -60,6 +60,7 @@ interface CreateBody {
   stylePack?: string;
   series?: string;
   videoPreset?: unknown;
+  projectId?: unknown;
   /** Kendi görüntünden Short (footage modu): yüklenmiş dosyalar (api/footage), süre ve seçenekler. */
   footage?: { uploads?: unknown; sec?: unknown; narration?: unknown; transcribe?: unknown; texts?: unknown };
   /** YouTube'dan Short: adres, aday sayısı, Short süresi, konuşma tanıma ve hak onayı. */
@@ -267,33 +268,64 @@ export async function POST(req: Request) {
     return errorResponse(req, e);
   }
   const state = newEpisodeState(input);
+  const selectedProjectId = typeof body.projectId === "string" && body.projectId ? body.projectId : undefined;
+  if (body.projectId !== undefined && !selectedProjectId) return apiError(req, msg("api.project.id"));
   if (!preset) {
-    await repo().save(state);
-    startJob(state.id, "job.script", ["episode", "run", state.id, "--until", "script"]);
-    return Response.json({ id: state.id });
+    const projects = new ProjectRepo(store());
+    if (selectedProjectId && !await projects.get(selectedProjectId)) {
+      return errorResponse(req, new LocalizedError(msg("err.work.projectMissing", { id: selectedProjectId })), 404);
+    }
+    let projectId = selectedProjectId;
+    let workId: string | undefined;
+    try {
+      projectId ??= (await projects.list()).find((project) => project.name.trim().toLocaleLowerCase("tr") === "genel")?.id;
+      projectId ??= (await projects.create("Genel")).id;
+      const work: WorkState = {
+        id: globalThis.crypto.randomUUID(), projectId, kind: "video", createdAt: new Date().toISOString(),
+        input: { episodeId: state.id, projectCreatedForEpisode: false }, done: {}, approved: {}, stats: {},
+      };
+      await projects.saveWork(work);
+      workId = work.id;
+      await repo().save(state);
+      startJob(state.id, "job.script", ["episode", "run", state.id, "--until", "script"]);
+      return Response.json({ id: state.id, workId: work.id, projectId });
+    } catch (e) {
+      await Promise.allSettled([
+        deleteEpisode(store(), state.id),
+        ...(projectId && workId ? [projects.deleteWork(projectId, workId)] : []),
+      ]);
+      return errorResponse(req, e, 500);
+    }
   }
 
   const projects = new ProjectRepo(store());
   let projectId: string | undefined;
+  let createdProjectId: string | undefined;
+  let createdWorkId: string | undefined;
   try {
-    const project = await projects.create(`${input.topic.slice(0, 72)} ${state.id.slice(-6)}`, { kind: "auto-video" });
-    projectId = project.id;
-    const work = await projects.createWork(project.id, "video", {
+    if (selectedProjectId) projectId = selectedProjectId;
+    else {
+      const project = await projects.create(`${input.topic.slice(0, 72)} ${state.id.slice(-6)}`, { kind: "auto-video" });
+      projectId = project.id;
+      createdProjectId = project.id;
+    }
+    const work = await projects.createWork(projectId!, "video", {
       episodeId: state.id,
       preset,
       characterIds: [...(input.presenter ? [input.presenter] : []), ...(input.bankCast ?? [])],
       stylePack: input.stylePack,
       lineStyle: input.lineStyle,
-      projectCreatedForEpisode: true,
+      projectCreatedForEpisode: !selectedProjectId,
     });
+    createdWorkId = work.id;
     await repo().save(state);
     startJob(state.id, "job.script", ["episode", "run", state.id, "--until", "script"]);
-    return Response.json({ id: state.id, workId: work.id, projectId: project.id });
+    return Response.json({ id: state.id, workId: work.id, projectId });
   } catch (e) {
     // Video oluşturma senkron olarak bitene kadar proje kullanıcıya görünmediğinden, hata önce tüm ara kayıtları siler.
     await Promise.allSettled([
       deleteEpisode(store(), state.id),
-      ...(projectId ? [projects.delete(projectId)] : []),
+      ...(createdProjectId ? [projects.delete(createdProjectId)] : projectId && createdWorkId ? [projects.deleteWork(projectId, createdWorkId)] : []),
     ]);
     return errorResponse(req, e, 500);
   }

@@ -49,12 +49,14 @@ function estimateInput(form: HTMLFormElement) {
  */
 export function NewEpisodeForm({
   video = false,
+  projectId,
   series = [],
   initialSeries,
   bank = [],
   samples = {},
 }: {
   video?: boolean;
+  projectId?: string;
   series?: SeriesSummary[];
   initialSeries?: string;
   /** Stil örnekleri (paket → karakter/mekân anahtarı): galeride önizleme. */
@@ -160,6 +162,7 @@ export function NewEpisodeForm({
           ...(mode === "vector" ? { sfx: form.get("sfx") === "on", reverseViews: form.get("reverseViews") === "on", setDressing: form.get("setDressing") === "on", world: form.get("world") === "on" } : {}),
           music: form.get("music") === "on",
           short: form.get("short") === "on",
+          ...(projectId ? { projectId } : {}),
           lineStyle: form.get("lineStyle") || undefined,
           stylePack: form.get("stylePack"),
           ...(pack === STYLE_CUSTOM && customStyleId ? { customStyleId } : {}),

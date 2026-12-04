@@ -11,6 +11,7 @@ import { ProjectsBoard } from "../../src/app/projects/projects-board.tsx";
 import { ProjectActions } from "../../src/app/projects/project-actions.tsx";
 import { PhotoRetryButton } from "../../src/app/projects/[id]/photo-retry-button.tsx";
 import { ProjectDefaults } from "../../src/app/projects/[id]/project-defaults.tsx";
+import { ProjectMigration } from "../../src/app/projects/project-migration.tsx";
 
 afterEach(() => {
   cleanup();
@@ -133,6 +134,66 @@ describe("ProjectDefaults", () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw "offline"; }));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
     expect(screen.getByRole("status").textContent).toBe("İşlem başarısız");
+  });
+});
+
+describe("ProjectMigration", () => {
+  it("previews before applying, reports the result, and can roll back", async () => {
+    const api = vi.fn(async (_url: string, init?: RequestInit) => {
+      const action = (JSON.parse(String(init?.body)) as { action: string }).action;
+      return json(action === "preview"
+        ? { createdDefault: true, linkedEpisodes: 2, markedProjects: 1, skippedEpisodes: 1 }
+        : action === "apply"
+          ? { linkedEpisodes: 2, markedProjects: 1, skippedEpisodes: 1 }
+          : { removedWorks: 2, restoredProjects: 1 });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<ProjectMigration />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Değişiklikleri önizle" })));
+    expect(screen.getByRole("status").textContent).toContain("2 video bağlanacak");
+    expect(api).toHaveBeenLastCalledWith("/api/projects/migrate", expect.objectContaining({ body: JSON.stringify({ action: "preview" }) }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Migrasyonu uygula" })));
+    expect(screen.getByRole("status").textContent).toContain("2 video bağlandı");
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Migrasyonu geri al" })));
+    expect(screen.getByRole("status").textContent).toContain("2 iş bağlantısı kaldırıldı");
+    expect(api).toHaveBeenLastCalledWith("/api/projects/migrate", expect.objectContaining({ body: JSON.stringify({ action: "rollback" }) }));
+  });
+
+  it("does not offer apply for an empty preview, and reports request errors", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ createdDefault: false, linkedEpisodes: 0, markedProjects: 0, skippedEpisodes: 0 })));
+    renderIn(<ProjectMigration />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Değişiklikleri önizle" })));
+    expect(screen.getByRole("status").textContent).toBe("Uygulanacak değişiklik yok.");
+    expect((screen.getByRole("button", { name: "Migrasyonu uygula" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Vazgeç" }));
+    vi.stubGlobal("fetch", vi.fn(async () => json({ error: "Sunucu reddetti" }, 500)));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Değişiklikleri önizle" })));
+    expect(screen.getByRole("alert").textContent).toBe("Sunucu reddetti");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("bad", { status: 500 })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Değişiklikleri önizle" })));
+    expect(screen.getByRole("alert").textContent).toBe("İşlem başarısız");
+    vi.stubGlobal("fetch", vi.fn(async () => { throw "offline"; }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Değişiklikleri önizle" })));
+    expect(screen.getByRole("alert").textContent).toBe("İşlem başarısız");
+  });
+
+  it("handles changed previews, no-op applies, and missing API error text", async () => {
+    const api = vi.fn(async (_url: string, init?: RequestInit) => {
+      const action = (JSON.parse(String(init?.body)) as { action: string }).action;
+      return action === "preview"
+        ? json({ createdDefault: false, linkedEpisodes: 1, markedProjects: 0, skippedEpisodes: 0 })
+        : json({ createdDefault: false, linkedEpisodes: 0, markedProjects: 0, skippedEpisodes: 0 });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<ProjectMigration />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Değişiklikleri önizle" })));
+    expect(screen.getByRole("status").textContent).toContain("Genel projesi zaten var");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Migrasyonu uygula" })));
+    expect(screen.queryByRole("button", { name: "Migrasyonu geri al" })).toBeNull();
+    vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Değişiklikleri önizle" })));
+    expect(screen.getByRole("alert").textContent).toBe("İşlem başarısız");
   });
 });
 

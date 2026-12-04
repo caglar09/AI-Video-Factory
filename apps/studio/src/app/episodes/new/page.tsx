@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
  * Yeni bölüm sayfası: form tam genişlikte. "?series=Ad" ile açılırsa ayarlar o serinin son bölümünden dolar;
  * "?kind=footage" kendi görüntünden Short formunu, "?kind=youtube" YouTube videosundan Short analizini açar.
  */
-export default async function NewEpisodePage({ searchParams }: { searchParams: Promise<{ series?: string; kind?: string }> }) {
+export default async function NewEpisodePage({ searchParams }: { searchParams: Promise<{ series?: string; kind?: string; project?: string }> }) {
   const [list, { t }, params, library, samples] = await Promise.all([repo().summaries(), getI18n(), searchParams, listLibraryCharacters(store()), loadStyleSamples(store())]);
   const series = summarizeSeries(list.episodes.filter((e) => e.input.topic !== "render demo"));
   // Karakter bankasından seçilebilenler: stili bir paketle yeniden kurulabilenler.
@@ -42,7 +42,7 @@ export default async function NewEpisodePage({ searchParams }: { searchParams: P
           <Link href="/episodes/new?kind=video" className={tab(video)} aria-current={video ? "page" : undefined}>{t("work.kind.video.title")}</Link>
         </nav>
       </div>
-      {footage ? <FootageForm /> : youtube ? <YoutubeForm /> : motion ? <MotionForm /> : <NewEpisodeForm video={video} series={series} initialSeries={params.series || undefined} bank={bank} samples={samples} />}
+      {footage ? <FootageForm /> : youtube ? <YoutubeForm /> : motion ? <MotionForm /> : <NewEpisodeForm video={video} projectId={params.project} series={series} initialSeries={params.series || undefined} bank={bank} samples={samples} />}
     </div>
   );
 }
