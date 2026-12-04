@@ -437,7 +437,18 @@ Her faz bağımsız teslim edilir, `pnpm typecheck && pnpm test` yeşil, kapsam 
 
 ### Sıra ve bağımlılık
 
-`1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9`. Faz 1 ve 2 birbirinden bağımsız başlatılabilir ama 2, 1'in API'sini kullanır; 3 ve 4 paralel yürütülebilir; 6, 4 ve 5'ten sonra gelir (yönlendirilecek hedefler hazır olmalı); 7, 6'dan önce de yapılabilir ama yeni menüyle birlikte anlam kazanır. Kullanıcının üç ana şikâyeti (karakter/3D bulunamıyor, proje yok, sayaç yok) Faz 1–3 ile giderilir.
+`1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10`. Faz 1 ve 2 birbirinden bağımsız başlatılabilir ama 2, 1'in API'sini kullanır; 3 ve 4 paralel yürütülebilir; 6, 4 ve 5'ten sonra gelir. Faz 10, Faz 2'nin ortak `ToolForm` ve Faz 6'nın `OutputCard` bileşenlerini kullanır; Faz 8'deki form/girdi değişiklikleriyle eşgüdümlenir. Kullanıcının üç ana şikâyeti (karakter/3D bulunamıyor, proje yok, sayaç yok) Faz 1–3 ile giderilir.
+
+### Faz 10: Üretim başına sağlayıcı ve ajan modeli seçimi — **L** — karar: D16–D18
+
+Çözdüğü: deneysel üretimlerde sağlayıcı/model kontrolünün olmaması ve küresel ajan modeli ayarının tekil işler için yetersiz kalması.
+
+- **Bugünkü durum:** `GenerationRequest` (`packages/media-gateway/src/types.ts:24-45`) `capability`, `quality` ve içerik alanlarını taşır; `providerId`/model alanı yoktur. `MediaGateway.plan` sağlayıcıları `rankProviders` ile sıralar (`packages/media-gateway/src/gateway.ts:171-173`); yönlendirici kalite eşiği, tier ve maliyete göre puanlar (`packages/media-gateway/src/router.ts:85-99`). Sağlayıcı kayıtları/adapter'lar `registry.ts` ve fal katalog dosyalarında tanımlıdır. Work girdilerinde `providerId` (ör. `GameAssetItemState.providerId`, `packages/core/src/work-kinds.ts:20-35`) görülebilse de tüm türler için standart tercih yoktur; foto/karakter/3D/video tercihleri tutarlı biçimde saklanmaz. `runStructured(call,deps)` imzası çağrı başına model seçeneği sunmaz (`packages/agents/src/runner.ts:168`); rol modelleri `models` üzerinden küresel belirlenir (`packages/core/src/models.ts:1-60`).
+- **Tasarım:** Faz 2 `ToolForm` içine ortak, isteğe bağlı iki seçici: medya sağlayıcısı/modeli ve role göre ajan modeli. Photo, character, game asset, 3D ve video preset/episode formlarında gösterilir. Varsayılan `Otomatik (önerilen)` mevcut router davranışını korur. Katalogda kayıtlı ve yapılandırılmış sağlayıcılar fiyat, `verified` durumu ve abonelik/kota/ücretsiz etiketiyle görünür; eksik anahtar veya erişilemeyen sağlayıcı açıklamalı devre dışı kalır. Serbest metin komut kabul edilmez; yalnız katalog ID'leri doğrulanır. ACP modellerinde `acpAllowed` kısıtı değişmez.
+- Seçim work `input`'unda saklanır; tekrar deneme ve yeniden çalıştırma aynı seçimi taşır. Çıktı metaverisine gerçekleşen sağlayıcı/model eklenir ve `OutputCard`'da gösterilir. Çıktıdan “Aynı istemi başka modelle dene” yeni work/deneme girdisini üretir, özgün çıktıyı değiştirmez. Tahmin endpoint'i ve `pnpm ys plan` seçili ID'yi hesaba katar; otomatik yönlendirme mevcut tahmini sürdürür.
+- **API/veri:** tipli `providerSelection` ve role→`agentModelId` alanları work girdisine; tamamlanan çıktılara gerçekleşen provider/model metaverisi. Planlama API'si seçimi doğrular, tahmini döndürür; run API'si aynı doğrulamayı tekrarlar. Eski girdiler alan yoksa `auto` sayılır; eski çıktı/kayıtlar bilinmeyen sağlayıcı bilgisi uydurmaz. `GenerationRequest` seçili provider/modeli taşıyacak şekilde genişletilir; router açık seçimde yalnız o kayıtlı ve uygun adapter'ı planlar.
+- **Testler:** şema ve eski kayıt geriye uyumu; katalog dışı ID/ACP reddi; router pin/auto sıralaması; configured/unavailable UI ve maliyet tahmini; work retry/rerun aktarımı; çıktı metaverisi ve A/B kopya girdisi; `pnpm ys plan` seçimi. Sahte provider/ajan kullanılır, ücretli çağrı yok.
+- **Risk/boyut:** **L**. Sabit fiyat ve abonelik kotası gerçek çağrı maliyetini göstermeyebilir; `verified` güncelliği ve anahtar varlığı hassas bilgi sızdırmadan açıklanmalı. Sabitlenen sağlayıcının hata halinde otomatiğe sessiz düşmesi seçimi ihlal eder; açık kullanıcı onayı olmadan fallback yapılmamalı.
 
 ## 10. Ürün kararları (cevabı sizden bekleyen sorular)
 
@@ -460,6 +471,9 @@ Her soruda önerim kalın.
 | D13 | "Araçlar" menüsü adı/rolü? | **"+ Oluştur ▾" açılır menü (5 tür); `/tools` → `/create`; araç sayfası "proje seç + formu doldur"** |
 | D14 | Proje düzeyinde varsayılan stil paketi ve karakter seti? | **Opsiyonel proje ayarı (Faz 4); formlar önceden doldurur** |
 | D15 | Ana sayfa neyi öne çıkarsın: son çıktılar mı, bekleyen onaylar mı? | **Bekleyen onaylar + hatalar üstte, sonra son çıktılar ve projeler** |
+| D16 | Her üretimde sağlayıcı/model seçimi varsayılan mı olsun? | **Otomatik (önerilen) varsayılan; katalogdan isteğe bağlı sabitleme ve seçim kullanılabilirliği/fiyatı önceden gösterilir.** |
+| D17 | Deneme seçimi nasıl kalıcı olsun; başka modelle deneme özgünü değiştirsin mi? | **Seçim work girdisinde saklanır; başka model denemesi özgün çıktıyı koruyan yeni bir deneme/work oluşturur.** |
+| D18 | Ajan modeli kullanıcıya ne kadar açılmalı? | **Yalnız ilgili rol için katalogda izinli model seçimi; ACP'de `acpAllowed` zorunlu, serbest komut yok.** |
 
 ## 11. Riskler ve geri dönüş
 
