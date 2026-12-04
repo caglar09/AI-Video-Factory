@@ -1,5 +1,5 @@
 import "server-only";
-import type { GalleryItem, WorkKindId } from "@ys/core";
+import type { GalleryItem, Msg, WorkKindId } from "@ys/core";
 import {
   isAutoVideoProject,
   liveLock,
@@ -29,6 +29,7 @@ export interface DashboardAttentionItem {
   gate?: string;
   stage?: string;
   error?: string;
+  errorText?: Msg;
   at: string;
 }
 
@@ -170,6 +171,7 @@ export async function loadDashboardData(now = new Date()): Promise<DashboardData
         gate: st.gate,
         stage: st.stage,
         error: work.lastError?.message,
+        ...(work.lastError?.text ? { errorText: work.lastError.text } : {}),
         at: work.lastError?.at ?? work.createdAt,
       };
       if (st.status === "waiting") {

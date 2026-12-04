@@ -4,18 +4,23 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { stylePackOf } from "@ys/core";
+import type { WorkActivityEntry, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { useI18n } from "./locale-provider";
+import type { JobView } from "../lib/types";
+import { ActivityLog } from "../ui/activity-log";
 import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
 import { EmptyState, ToolForm } from "../ui/work-shell";
 import { StatusChip } from "../ui/status-chip";
+import { WorkFailureSummary } from "../ui/work-failure-summary";
 
 interface Character { id: string; name: string; identityCard?: { status: string } | null }
 interface Item { index: number; status: "pending" | "submitted" | "unknown" | "done" | "failed" | "review"; outputKey?: string; transparencyKey?: string; transparencyStatus?: string; transparencyIssues?: string[]; paidImageCostMicroUsd: number }
-interface Work { id: string; projectId: string; done: Record<string, string>; approved: Record<string, string>; waitingFor?: string; input: Record<string, unknown>; items?: Item[]; lastError?: { message: string } }
-interface WorkResponse { work?: Work; job?: { status: "running" | "done" | "error" } | null; error?: string }
+interface Work { id: string; projectId: string; kind?: WorkState["kind"]; createdAt?: string; done: Record<string, string>; approved: Record<string, string>; waitingFor?: string; activeStage?: string; heartbeatAt?: string; input: Record<string, unknown>; items?: Item[]; lastError?: { stage?: string; message: string; at?: string }; activity?: WorkActivityEntry[] }
+interface WorkResponse { work?: Work; job?: JobView | null; status?: WorkStatusInfo; error?: string }
 
 const assetUrl = (key: string) => `/api/assets/${key.split("/").map(encodeURIComponent).join("/")}`;
 const isPendingWork = (work?: Work) => Boolean(work && !work.done.export && !work.lastError && work.waitingFor !== "review");
+const STALL_AFTER_MS = 15 * 60_000;
 
 export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   const { t } = useI18n();
@@ -27,6 +32,8 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   const [defaultStyleDescription, setDefaultStyleDescription] = useState("");
   const [characters, setCharacters] = useState<Character[]>([]);
   const [work, setWork] = useState<Work | undefined>(initialWork);
+  const [job, setJob] = useState<JobView | null>(null);
+  const [serverStatus, setServerStatus] = useState<WorkStatusInfo | undefined>(undefined);
   const [busy, setBusy] = useState(() => isPendingWork(initialWork));
   const [error, setError] = useState("");
   const [styleMode, setStyleMode] = useState<"description" | "lock">("description");
@@ -75,6 +82,8 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
         if (!response.ok || !body.work) throw new Error(body.error ?? t("gameAsset.loadFailed"));
         if (!active) return;
         setWork(body.work);
+        setJob(body.job ?? null);
+        setServerStatus(body.status);
         if (body.job?.status === "error") {
           setError(body.work.lastError?.message ?? t("gameAsset.jobFailed"));
           setBusy(false);
@@ -99,6 +108,8 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
     const result = await response.json() as WorkResponse;
     if (!response.ok || !result.work) throw new Error(result.error ?? t("gameAsset.jobFailed"));
     setWork(result.work);
+    setJob(result.job ?? null);
+    setServerStatus(result.status);
     setBusy(Boolean(result.job?.status === "running"));
     return result.work;
   }
@@ -137,6 +148,23 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   }
 
   const costUsd = ((work?.items ?? []).reduce((sum, item) => sum + item.paidImageCostMicroUsd, 0) / 1_000_000).toFixed(4);
+  const workState = work ? {
+    ...work,
+    kind: work.kind ?? "game-asset",
+    createdAt: work.createdAt ?? new Date(0).toISOString(),
+    stats: {},
+    lastError: work.lastError ? { stage: work.lastError.stage ?? "generate", message: work.lastError.message, at: work.lastError.at ?? "" } : undefined,
+  } as WorkState : undefined;
+  const effectiveStatus: WorkStatusInfo = serverStatus ?? (busy
+    ? (work?.heartbeatAt && Date.now() - Date.parse(work.heartbeatAt) > STALL_AFTER_MS ? { status: "stalled", stage: work.activeStage } : { status: "running", stage: work?.activeStage })
+    : error || work?.lastError
+      ? { status: "error", stage: work?.lastError?.stage }
+      : work?.waitingFor
+        ? { status: "waiting", gate: work.waitingFor }
+        : work?.done.export
+          ? { status: "done" }
+          : { status: "draft" });
+
   return <div className={`grid gap-6 ${initialWork ? "" : "lg:grid-cols-[minmax(0,1fr)_380px]"}`}>
     {!initialWork && <ToolForm onSubmit={(event) => void submit(event)}>
       <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
@@ -156,7 +184,8 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
     <aside className="card h-fit space-y-4">
       <div className="sr-only" role="status" aria-live="polite">{busy ? t("gameAsset.working") : work?.waitingFor === "review" ? t("gameAsset.approvalHint") : ""}</div>
       {work ? <>
-        <div className="flex min-w-0 items-start justify-between gap-3"><h2 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]">{work.id}</h2><span className="shrink-0"><StatusChip status={busy ? "running" : error || work.lastError ? "error" : work.waitingFor ? "waiting" : work.done.export ? "done" : "draft"} /></span></div><p className="text-sm text-muted">{t("gameAsset.cost")}: ${costUsd}</p>
+        <div className="flex min-w-0 items-start justify-between gap-3"><h2 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]">{work.id}</h2><span className="shrink-0"><StatusChip status={effectiveStatus.status} /></span></div><p className="text-sm text-muted">{t("gameAsset.cost")}: ${costUsd}</p>
+        {workState && <WorkFailureSummary work={workState} status={effectiveStatus} onStarted={() => setBusy(true)} />}
         {work.done.export && typeof work.input.atlasId === "string" && <section className="space-y-3 border-t border-line pt-4">
           <h3 className="font-semibold">{t("gameAsset.atlas")}</h3>
           <img className="max-h-64 w-full rounded border border-line bg-slate-100 object-contain p-2" src={`/api/projects/${encodeURIComponent(work.projectId)}/works/${encodeURIComponent(work.id)}/atlas/preview`} alt={t("gameAsset.atlasPreview")} />
@@ -178,6 +207,18 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
           {item.status === "unknown" || item.status === "failed" ? <button type="button" onClick={() => void retry(work, [item.index])} disabled={busy} className="text-xs text-accent underline">{t("gameAsset.retrySelected")}</button> : null}
         </div>)}
         {work.waitingFor === "review" && !busy && <div className="space-y-3 border-t border-line pt-4"><p className="text-sm text-muted">{t("gameAsset.approvalHint")}</p><button type="button" onClick={() => void approve(work)} disabled={busy} className="btn-primary w-full justify-center px-4 py-2">{t("gameAsset.approve")}</button></div>}
+        {initialWork && (
+          <section className="space-y-3 border-t border-line pt-4">
+            <h3 className="text-base font-semibold">{t("act.title")}</h3>
+            <ActivityLog
+              activity={work.activity ?? []}
+              job={job}
+              emptyMessage={t("act.work.empty")}
+              live={busy}
+              stalled={effectiveStatus.status === "stalled"}
+            />
+          </section>
+        )}
       </> : <EmptyState>{t("gameAsset.approvalHint")}</EmptyState>}
     </aside>
   </div>;
