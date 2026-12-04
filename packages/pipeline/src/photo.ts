@@ -103,6 +103,7 @@ async function scorePhotoCharacters(
   targets: readonly CharacterGateTarget[],
   drawing: { data: Uint8Array; mimeType: string },
   deps: PhotoWorkDependencies,
+  agentModels: PhotoInput["agentModels"],
   signal?: AbortSignal,
 ): Promise<{ scores: GateScores; passed: boolean }> {
   const results: GateScores[] = [];
@@ -111,7 +112,7 @@ async function scorePhotoCharacters(
       target.character,
       drawing,
       target.qualityRefs,
-      { store: deps.store, gateway: deps.gateway, agentDeps: deps.agentDeps, onAgentResult: deps.onQualityResult, onAgentFailure: deps.onQualityFailure },
+      { store: deps.store, gateway: deps.gateway, agentDeps: { ...deps.agentDeps, models: { ...deps.agentDeps?.models, ...agentModels } }, onAgentResult: deps.onQualityResult, onAgentFailure: deps.onQualityFailure },
       signal,
     ));
   }
@@ -210,7 +211,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           if (best && hasCharacters && best.scores === undefined) {
             const bytes = await deps.store.get(best.fileKey);
             if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-            const gate = await scorePhotoCharacters(characterTargets, { data: bytes, mimeType: best.mimeType }, deps, signal);
+            const gate = await scorePhotoCharacters(characterTargets, { data: bytes, mimeType: best.mimeType }, deps, input.agentModels, signal);
             best.scores = gate.scores;
             best.passed = gate.passed;
             await repo.saveWork(state);
@@ -229,6 +230,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             const result = await deps.gateway.generate({
               capability: "i2i_multiref",
               quality: input.quality,
+              ...(input.providerId ? { providerId: input.providerId } : {}),
               prompt,
               negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined,
               aspectRatio: input.aspectRatio,
@@ -253,7 +255,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             await repo.saveWork(state);
             const bytes = await deps.store.get(file.key);
             if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-            const gate = await scorePhotoCharacters(characterTargets, { data: bytes, mimeType: file.mimeType }, deps, signal);
+            const gate = await scorePhotoCharacters(characterTargets, { data: bytes, mimeType: file.mimeType }, deps, input.agentModels, signal);
             candidate.scores = gate.scores;
             candidate.passed = gate.passed;
             state.input.photoOutputs = outputs;
@@ -267,7 +269,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           }
           if (hasCharacters && best) best.draws = draws;
           if (!hasCharacters) {
-            const result = await deps.gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
+            const result = await deps.gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, ...(input.providerId ? { providerId: input.providerId } : {}), prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
               policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, budgetCapMicros: usd(budgetUsd), signal,
             });
             const file = result.files[0];

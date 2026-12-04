@@ -6,7 +6,7 @@ import type { RenderAuditSummary } from "./render-audit.ts";
 import type { StyleComparison, StyleReference, styleSamples } from "./style-comparison.ts";
 import type { ArchiveImage, ArchiveCandidate } from "@ys/core";
 import type { CastOut, LessonTarget, MotionMode, ScriptOut, ShotPlanOut, StoryOut, StyleBibleOut } from "@ys/agents";
-import type { Ambience, AssetCheck, BudgetTier, FlagSpec, LineStyle, MapSpec, MotionFilm, Msg, SceneBelow, ShotReviewRecord, Timeline, VectorShot, WordTiming } from "@ys/core";
+import type { AgentModelOverrides, Ambience, AssetCheck, BudgetTier, FlagSpec, LineStyle, MapSpec, MotionFilm, Msg, SceneBelow, ShotReviewRecord, Timeline, VectorShot, WordTiming } from "@ys/core";
 import { scenesBelow, stylePackOf } from "@ys/core";
 import type { FootageAssets, FootageCut, FootageInput, FootagePlan, FootageScan } from "./footage.ts";
 import type { YoutubeInput, YoutubeState } from "./youtube.ts";
@@ -66,6 +66,9 @@ export interface EpisodeInput {
   aiClipRatio: number;
   /** Bölüm harcama tavanı (USD). */
   budgetUsd: number;
+  /** Video preset işinde isteğe bağlı sabit i2v sağlayıcısı. */
+  providerId?: string;
+  agentModels?: AgentModelOverrides;
   /** TTS ses kimliği (sağlayıcıya özgü). */
   voiceId?: string;
   /** true: onay kapılarında durma (CLI varsayılanı). Stüdyo false kullanır. */
@@ -399,7 +402,7 @@ export interface EpisodeState {
   replans?: Record<string, { note: string; shots: string[]; findings?: string[]; at: string }>;
   /** Çekim başına kare denetimi sonucu. */
   qa?: Record<string, FrameQa>;
-  clips?: Record<string, AssetRef & { durationSec: number }>;
+  clips?: Record<string, AssetRef & { durationSec: number; providerId?: string }>;
   timeline?: Timeline;
   /** thumbnail: videonun yanındaki küçük resim (1280×720 JPEG), üretilebildiyse. */
   styleReference?: StyleReference;

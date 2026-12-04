@@ -193,6 +193,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
               const request = {
                 capability: refs.images.length ? "i2i_multiref" as const : "t2i" as const,
                 quality: "standard" as const,
+                ...(input.providerId ? { providerId: input.providerId } : {}),
                 prompt: basePrompt,
                 aspectRatio: "1:1" as const,
                 refs: refs.items.map((item, i) => ({ role: "character" as const, bytes: refs.images[i]!.data, mimeType: item.mimeType })),
@@ -215,7 +216,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
 
             const bytes = await deps.store.get(pending.fileKey);
             if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-            const scores = pending.scores ?? await scoreCharacterImage(character, { data: bytes, mimeType: pending.mimeType }, refs.images, deps, signal);
+            const scores = pending.scores ?? await scoreCharacterImage(character, { data: bytes, mimeType: pending.mimeType }, refs.images, { ...deps, agentDeps: { ...deps.agentDeps, models: { ...deps.agentDeps?.models, ...input.agentModels } } }, signal);
             pending = { ...pending, scores };
             progress = { attempts: draws, bestItemId, scores: bestScores, passed: bestPassed, pending };
             await saveProgress();

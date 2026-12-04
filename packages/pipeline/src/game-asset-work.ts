@@ -58,7 +58,7 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
             }
           }
         }
-        const requests: GenerationRequest[] = prompts.map((prompt, index) => ({ capability: refs.length ? "i2i_multiref" : "t2i", quality: "standard", prompt, negativePrompt: input.negativePrompt || undefined, aspectRatio: "1:1", seed: createHash("sha256").update(`${state.projectId}/${state.id}/${index}`).digest().readUInt32BE(), ...(refs.length ? { refs } : {}) }));
+        const requests: GenerationRequest[] = prompts.map((prompt, index) => ({ capability: refs.length ? "i2i_multiref" : "t2i", quality: "standard", ...(input.providerId ? { providerId: input.providerId } : {}), prompt, negativePrompt: input.negativePrompt || undefined, aspectRatio: "1:1", seed: createHash("sha256").update(`${state.projectId}/${state.id}/${index}`).digest().readUInt32BE(), ...(refs.length ? { refs } : {}) }));
         try {
           await runGameAssetItems(state, { ...deps, requests, signal });
         } finally {

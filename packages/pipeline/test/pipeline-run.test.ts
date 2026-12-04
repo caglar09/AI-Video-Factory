@@ -928,11 +928,23 @@ describe("klip aşaması", () => {
     );
     const state = await h.pipeline.run(id, { only: "clips" });
     expect(state.clips).toMatchObject({ a: { durationSec: 5 }, b: { durationSec: 8 } });
+    expect(state.clips?.a?.providerId).toBe("vid:fake");
     expect(h.gateway.generate.mock.calls[0]![0]).toMatchObject({ capability: "i2v", refs: [{ role: "first_frame" }] });
     expect(h.logs).toContain("  c klip atlandı: i2v düştü");
     expect(h.logs).toContain("  d klip atlandı: düz");
     expect(h.logs).toContain("  e klip atlandı: Depoda yok: assets/kf-kayip.png");
     expect(h.logs).toContain("  a klip ✓ (vid:fake)");
+  });
+
+  it("sabitlenmiş i2v sağlayıcısını isteğe ekler ve hata alınca istemi düşürmez", async () => {
+    const h = harness();
+    await h.store.put("assets/kf-pinned.png", new Uint8Array([1]));
+    const input = makeState({}, { shots: [shot("pinned", 5000)], keyframes: { pinned: { key: "assets/kf-pinned.png", mimeType: "image/png" } } });
+    input.input.providerId = "vid:only";
+    const id = await h.seed(input);
+    h.gateway.generate.mockImplementation(async () => { throw new Error("pinned provider failed"); });
+    await expect(h.pipeline.run(id, { only: "clips" })).rejects.toThrow("pinned provider failed");
+    expect(h.gateway.generate.mock.calls[0]?.[0]).toMatchObject({ providerId: "vid:only" });
   });
 });
 
@@ -1343,13 +1355,16 @@ it.each(["still", "animated", "mixed"] as const)("keeps a saved custom style thr
  const { RECIPE } = await import("../../core/test/style-recipe-fixture.ts");
  const { saveCustomStyle } = await import("../src/custom-styles.ts");
  const h = harness(); const saved = await saveCustomStyle(h.store, RECIPE);
- const id = await h.seed(makeState({ customStyleId: saved.id, motionMode }, { script: SCRIPT, voice: { s1: voiceOf("s1"), s2: voiceOf("s2") } }));
+ const input = makeState({ customStyleId: saved.id, motionMode }, { script: SCRIPT, voice: { s1: voiceOf("s1"), s2: voiceOf("s2") } });
+ input.input.agentModels = { director: "claude-haiku-5-5" };
+ const id = await h.seed(input);
  onAgent("director", () => ({ scenes: SCRIPT.scenes.map((s) => ({ sceneId: s.id, shots: [{ startWord: 0, characterIds: [], locationId: "", kind: motionMode === "still" ? "still_motion" : "ai_clip", description: "one parcel", imagePrompt: "one parcel", motionPrompt: "gentle push", camera: "static", ambience: "none" }] })) }));
  onAgent("frameInspector", () => ({ score: 9, issues: [], fix: "" }));
  await h.pipeline.run(id, { only: "style" });
  await h.pipeline.run(id, { only: "shots" });
  const state = await h.pipeline.run(id, { only: "keyframes" });
  expect(callsOf("director")[0]!.args[1]).toMatchObject({ motionRules: RECIPE.motionRules, typographyRules: RECIPE.typographyRules });
+ expect(callsOf("director")[0]!.args[4]).toMatchObject({ models: { director: "claude-haiku-5-5" } });
  expect(h.gateway.requests[0]!.req.prompt).toContain(RECIPE.promptPrefix);
  expect(callsOf("frameInspector")[0]!.args[0]).toMatchObject({ style: { artStyle: RECIPE.artStyle, palette: RECIPE.palette, reviewRules: RECIPE.reviewRules } });
  expect(Object.values(state.qa!).every((q) => q.passed)).toBe(true);

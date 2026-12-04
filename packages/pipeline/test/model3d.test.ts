@@ -12,17 +12,21 @@ import { buildModel3dScene, disposeModel3dScene, exportModel3dGlb, isValidGlb } 
 import { Model3dWorkModule } from "../src/model3d.ts";
 import { addGalleryItem, listGallery, ProjectRepo, runWork, type WorkState } from "../src/works.ts";
 
-const designAgent = vi.hoisted(() => vi.fn(async (input: { prompt: string }) => ({
-  title: input.prompt,
-  summary: "Oak chest with brass bands and handle.",
-  parts: [
+const designAgent = vi.hoisted(() => vi.fn(async (input: { prompt: string }, _deps?: unknown, hooks?: { onResult?: (result: unknown) => Promise<void> | void }) => {
+  const recipe = {
+    title: input.prompt,
+    summary: "Oak chest with brass bands and handle.",
+    parts: [
     { name: "chest_base", kind: "box" as const, group: "body", position: { x: 0, y: 0.25, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 0.9, y: 0.5, z: 0.6 }, color: "#8b5a2b", roughness: 0.78, metalness: 0.05 },
     { name: "chest_lid", kind: "cylinder" as const, group: "lid", position: { x: 0, y: 0.5, z: 0 }, rotation: { x: 0, y: 0, z: Math.PI / 2 }, scale: { x: 0.6, y: 0.9, z: 0.6 }, color: "#704214", roughness: 0.72, metalness: 0.08 },
     { name: "lock_orb", kind: "sphere" as const, group: "body", position: { x: 0, y: 0.35, z: 0.31 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 0.08, y: 0.08, z: 0.05 }, color: "#c9a227", roughness: 0.3, metalness: 0.85 },
     { name: "corner_stud", kind: "cone" as const, position: { x: 0.44, y: 0.48, z: 0.29 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 0.05, y: 0.06, z: 0.05 }, color: "#c9a227", roughness: 0.3, metalness: 0.85 },
     { name: "front_ring", kind: "torus" as const, position: { x: 0, y: 0.28, z: 0.32 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 0.12, y: 0.12, z: 0.12 }, color: "#b59410", roughness: 0.25, metalness: 0.9 },
-  ],
-}) satisfies Model3dRecipe));
+    ],
+  } satisfies Model3dRecipe;
+  await hooks?.onResult?.({ data: recipe, name: "model3d-designer", model: "claude-sonnet-5-5", costUsd: 0, durationMs: 1 });
+  return recipe;
+}));
 vi.mock("@ys/agents", () => ({ designModel3d: designAgent }));
 
 const store = () => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-model3d-")));
@@ -92,7 +96,7 @@ describe("Model3dWorkModule", () => {
     const s = store();
     const pack = STYLE_PACKS[0]!;
     const logs: string[] = [];
-    const work = await makeWork(s, Model3dWorkInput.parse({ prompt: "Wooden Chair", stylePackId: pack.id }));
+    const work = await makeWork(s, Model3dWorkInput.parse({ prompt: "Wooden Chair", stylePackId: pack.id, agentModels: { "model3d-designer": "claude-haiku-5-5" } }));
     const mod = Model3dWorkModule({ store: s, log: (line) => logs.push(line) });
 
     const waiting = await runWork(s, work, mod, {});
@@ -105,12 +109,13 @@ describe("Model3dWorkModule", () => {
       styleName: pack.name.en,
       artStyle: pack.artStyle,
       palette: pack.palette,
-    }), undefined, expect.any(Object));
+    }), expect.objectContaining({ models: { "model3d-designer": "claude-haiku-5-5" } }), expect.any(Object));
 
     const gallery = await listGallery(s, { kind: "model3d", projectId: work.projectId });
     expect(gallery).toHaveLength(1);
     expect(gallery[0]).toMatchObject({
       media: "model3d",
+      providerId: "claude:claude-sonnet-5-5",
       mimeType: "model/gltf-binary",
       stylePack: pack.id,
       tags: expect.arrayContaining(["model3d", "parts:5", "group:body", "group:lid"]),

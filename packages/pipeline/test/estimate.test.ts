@@ -74,6 +74,16 @@ describe("estimateEpisode", () => {
     expect(e.warnings).toEqual([]);
   });
 
+  it("i2v tahmininde sabitlenen sağlayıcıyı kullanır", () => {
+    const picked = estimateEpisode(state({ input: { ...state().input, providerId: "kling" } }), { providers, latency: {} });
+    expect(picked.rows.find((row) => row.stage === "clips")).toMatchObject({ providerId: "kling" });
+  });
+
+  it("plan çıktısında iş girdisindeki ajan modelini gösterir", () => {
+    const picked = estimateEpisode(state({ input: { ...state().input, agentModels: { director: "claude-haiku-5-5" } } }), { providers, latency: {} });
+    expect(picked.rows.find((row) => row.stage === "shots")?.providerId).toBe("claude:claude-haiku-5-5");
+  });
+
   it("çekim planı varken gerçek sürelerle faturalar: 6 sn çekim 10 sn klip", () => {
     const shot = (id: string, startMs: number, endMs: number) => ({
       id, sceneId: "s1", kind: "ai_clip" as const, startMs, endMs, description: "", imagePrompt: "", motionPrompt: "", camera: "static" as const,

@@ -12,14 +12,15 @@ it("creates an item through the shared executor and persists it in the gallery",
   const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
   const repo = new ProjectRepo(store);
   const project = await repo.create("Game");
-  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], count: 1, styleDescription: "pixel art", maxCostMicroUsd: 100 });
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["potion"], count: 1, styleDescription: "pixel art", maxCostMicroUsd: 100, providerId: "fal:test" });
   await store.put("generated/image.png", new Uint8Array([1, 2, 3]));
-  const generate = vi.fn(async () => ({ files: [{ key: "generated/image.png", uri: "generated/image.png", mimeType: "image/png" }], providerId: "fake", requestHash: "hash", costMicros: 0, cacheHit: false }));
+  const generate = vi.fn(async (_request: import("@ys/media-gateway").GenerationRequest) => ({ files: [{ key: "generated/image.png", uri: "generated/image.png", mimeType: "image/png" }], providerId: "fake", requestHash: "hash", costMicros: 0, cacheHit: false }));
   const module = GameAssetWorkModule({ store, gateway: { generate } });
   await module.stages.brief!(state, {});
   await module.stages.prompt!(state, {});
   await module.stages.generate!(state, {});
   expect(generate).toHaveBeenCalledTimes(1);
+  expect(generate.mock.calls[0]?.[0]).toMatchObject({ providerId: "fal:test" });
   expect(state.items?.[0]?.status).toBe("done");
   expect((await listGallery(store, { kind: "game-asset", projectId: project.id }))[0]).toMatchObject({ source: { workId: state.id }, providerId: "fake", tags: expect.arrayContaining(["game-asset", "index:0"]) });
 });
