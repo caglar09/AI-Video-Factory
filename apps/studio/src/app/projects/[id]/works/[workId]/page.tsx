@@ -26,5 +26,5 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
     return <WorkShell><Link className="text-sm text-accent" href={`/episodes/${input.data.episodeId}`}>{t("video.openEpisode")}</Link></WorkShell>;
   }
   if (work.kind !== "game-asset") notFound();
-  return <WorkShell><nav aria-label={t("projects.breadcrumb")} className="text-sm text-muted"><Link className="text-accent" href="/projects">{t("projects.title")}</Link> › <Link className="text-accent" href={`/projects/${id}`}>{project?.name ?? id}</Link> › {t("gameAsset.workTitle")}</nav><header><h1 className="text-2xl font-semibold">{String(work.input.names ?? t("gameAsset.workTitle"))}</h1><p className="mt-2 text-sm text-muted">{project?.name ?? id}</p></header><GameAssetForm initialWork={work} /></WorkShell>;
+  return <WorkShell><nav aria-label={t("projects.breadcrumb")} className="text-sm text-muted"><Link className="text-accent" href="/projects">{t("projects.title")}</Link> › <Link className="text-accent" href={`/projects/${id}`}>{project?.name ?? id}</Link> › <span aria-current="page">{t("gameAsset.workTitle")}</span></nav><header><h1 className="text-2xl font-semibold">{String(work.input.names ?? t("gameAsset.workTitle"))}</h1><p className="mt-2 text-sm text-muted">{project?.name ?? id}</p></header><GameAssetForm initialWork={work} /></WorkShell>;
 }

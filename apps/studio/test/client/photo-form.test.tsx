@@ -52,7 +52,7 @@ describe("photo studio form", () => {
   it("redirects as soon as the persisted review stage is complete", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : json({ work: { ...work, done: { review: "complete" } }, job: { status: "running" } }, 201)));
     renderIn(<PhotoForm />);
-    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
     await submit();
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/gallery?projectId=p1"));

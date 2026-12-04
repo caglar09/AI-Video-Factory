@@ -9,6 +9,24 @@ import { json, renderIn } from "./fixtures.tsx";
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("shared studio UI", () => {
+  it("creates a project with Enter without submitting the surrounding tool form", async () => {
+    const submit = vi.fn();
+    const onCreated = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async () => json({ project: { id: "p2", name: "New" } }, 201)));
+    renderIn(<ToolForm onSubmit={submit}><ProjectPicker projects={[]} value="" onChange={vi.fn()} onCreated={onCreated} /></ToolForm>);
+    const input = screen.getByLabelText("Proje adı");
+    expect((document.querySelector('label[for="project-picker"]') as HTMLLabelElement | null)?.htmlFor).toBe(input.id);
+    fireEvent.change(input, { target: { value: "New" } });
+    const otherKey = new KeyboardEvent("keydown", { key: "n", bubbles: true, cancelable: true });
+    input.dispatchEvent(otherKey);
+    expect(otherKey.defaultPrevented).toBe(false);
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    input.dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith({ id: "p2", name: "New" }));
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it("creates a project inline, selects it and can return to the list", async () => {
     const onChange = vi.fn();
     const onCreated = vi.fn();

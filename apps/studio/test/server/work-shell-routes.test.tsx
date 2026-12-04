@@ -20,6 +20,9 @@ describe("shared work shells", () => {
     const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
     const page = await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) });
     const children = (page as React.ReactElement<{ children: React.ReactNode[] }>).props.children;
+    const nav = children[0] as React.ReactElement<{ children: React.ReactNode[] }>;
+    const breadcrumb = nav.props.children.at(-1) as React.ReactElement<{ "aria-current": string }>;
+    expect(breadcrumb.props["aria-current"]).toBe("page");
     const header = children[1] as React.ReactElement<{ children: React.ReactNode[] }>;
     expect(header.props.children[0]).toBeTruthy();
     expect(header.props.children[1]).toBeTruthy();
@@ -37,6 +40,9 @@ describe("shared work shells", () => {
     state.work = { id: "w1", projectId: "p1", kind: "model3d", input: {} };
     const { default: Model3dWorkPage } = await import("../../src/app/tools/model3d/[projectId]/[workId]/page.tsx");
     const page = await Model3dWorkPage({ params: Promise.resolve({ projectId: "p1", workId: "w1" }) });
-    expect(page).toBeTruthy();
+    const children = (page as React.ReactElement<{ children: React.ReactNode[] }>).props.children;
+    const nav = children[0] as React.ReactElement<{ children: React.ReactNode[] }>;
+    const breadcrumb = nav.props.children.at(-1) as React.ReactElement<{ "aria-current": string }>;
+    expect(breadcrumb.props["aria-current"]).toBe("page");
   });
 });

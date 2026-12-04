@@ -17,7 +17,7 @@ export default async function Model3dWorkPage({ params }: { params: Promise<{ pr
   const { t } = await getI18n();
   return (
     <WorkShell>
-      <nav aria-label={t("projects.breadcrumb")} className="text-sm text-muted"><Link className="text-accent" href="/projects">{t("projects.title")}</Link> › <Link className="text-accent" href={`/projects/${projectId}`}>{project?.name ?? projectId}</Link> › {t("work.kind.model3d.title" as MessageKey)}</nav>
+      <nav aria-label={t("projects.breadcrumb")} className="text-sm text-muted"><Link className="text-accent" href="/projects">{t("projects.title")}</Link> › <Link className="text-accent" href={`/projects/${projectId}`}>{project?.name ?? projectId}</Link> › <span aria-current="page">{t("work.kind.model3d.title" as MessageKey)}</span></nav>
       <Model3dWorkView initialWork={work} initialJob={getJob(workId) ?? null} />
     </WorkShell>
   );

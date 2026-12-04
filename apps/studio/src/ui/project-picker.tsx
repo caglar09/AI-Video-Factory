@@ -5,6 +5,7 @@ import { useI18n } from "../app/locale-provider";
 
 export interface ProjectOption { id: string; name: string }
 
+/** Proje seçimini ve satır içi proje oluşturmayı ortaklaştırır. */
 export function ProjectPicker({ projects, value, onChange, onCreated, disabled = false }: {
   projects: ProjectOption[];
   value: string;
@@ -32,7 +33,7 @@ export function ProjectPicker({ projects, value, onChange, onCreated, disabled =
   return <div className="grid gap-2">
     <label className="label" htmlFor="project-picker">{t("projects.picker")}</label>
     {!creating && projects.length > 0 && <div className="flex gap-2"><select id="project-picker" className="field" value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled}><option value="">{t("projects.choose")}</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select><button type="button" className="btn shrink-0 px-3" onClick={() => setCreating(true)} disabled={disabled}>{t("projects.new")}</button></div>}
-    {(creating || projects.length === 0) && <div className="flex gap-2"><input id="projectName" className="field" value={name} onChange={(event) => setName(event.target.value)} required maxLength={100} placeholder={t("projects.namePlaceholder")} aria-label={t("projects.name")} disabled={disabled || busy} /><button type="button" className="btn shrink-0 px-3" onClick={() => void create()} disabled={disabled || busy || !name.trim()}>{busy ? t("projects.creating") : t("projects.createProject")}</button>{projects.length > 0 && <button type="button" className="btn px-3" onClick={() => setCreating(false)} disabled={busy}>{t("projects.cancel")}</button>}</div>}
+    {(creating || projects.length === 0) && <div className="flex gap-2"><input id="project-picker" className="field" value={name} onChange={(event) => setName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void create(); } }} required maxLength={100} placeholder={t("projects.namePlaceholder")} aria-label={t("projects.name")} disabled={disabled || busy} /><button type="button" className="btn shrink-0 px-3" onClick={() => void create()} disabled={disabled || busy || !name.trim()}>{busy ? t("projects.creating") : t("projects.createProject")}</button>{projects.length > 0 && <button type="button" className="btn px-3" onClick={() => setCreating(false)} disabled={busy}>{t("projects.cancel")}</button>}</div>}
     {error && <p role="alert" className="text-sm text-bad">{error}</p>}
   </div>;
 }
