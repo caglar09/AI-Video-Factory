@@ -184,6 +184,29 @@ describe("ACP ile yapılandırılmış çağrı", () => {
     expect(await errorText(run({ turns: [{ error: { code: -32603, message: "Internal error", data: { message: "msg detail" } } }] }).result)).toContain("Internal error — msg detail");
     expect(await errorText(run({ turns: [{ error: { code: -32603, message: "Internal error", data: { code: "E_CAT" } }, stderr: "stderr line\n" }] }).result)).toContain('Internal error — {"code":"E_CAT"} — stderr line');
     expect(await errorText(run({ turns: [{ error: { code: -32603, message: "Internal error", data: "Internal error" }, stderr: "Internal error\n" }] }).result)).toMatch(/ACP session\/prompt: Internal error$/);
+    // Gizli belirteç/anahtarlar [gizli] ile sansürlenir ve her parça 200 karakterle sınırlanır.
+    const secretData = { access_token: "tok-123", msg: "Bearer abc.def sk-proj-999 sk_live_888 token=t1 api_key=k1 secret=s1 password=p1" };
+    const redactedErr = await errorText(run({
+      turns: [{ error: { code: -32603, message: "Internal error", data: secretData }, stderr: "auth Bearer xyz sk_test_111 key=k2\n" }],
+    }).result);
+    expect(redactedErr).toContain('"access_token":"[gizli]"');
+    expect(redactedErr).toContain("Bearer [gizli]");
+    expect(redactedErr).toContain("key=[gizli]");
+    expect(redactedErr).not.toMatch(/tok-123|abc\.def|sk-proj-999|sk_live_888|sk_test_111|\bt1\b|\bk1\b|\bk2\b|\bs1\b|\bp1\b|xyz/);
+    const longErr = await errorText(run({
+      turns: [{ error: { code: -32603, message: "Internal error", data: { blob: "A".repeat(300) } }, stderr: `${"B".repeat(300)}\n` }],
+    }).result);
+    expect(longErr).not.toContain("A".repeat(201));
+    expect(longErr).not.toContain("B".repeat(201));
+    // Süreç çıkışındaki stderr satırı da sansürlenir ve 200 karakterle sınırlanır.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const exitTurn = { exit: 2, quiet: true, stderr: `Bearer secret-tok sk-abc token=t0 ${"Z".repeat(250)}\n` };
+    const exited = run({ turns: [exitTurn, exitTurn, exitTurn] });
+    const exitMsg = ((await drive(exited.result, 1000)) as Error).message;
+    expect(exitMsg).toContain("Bearer [gizli] [gizli] token=[gizli]");
+    expect(exitMsg).not.toMatch(/secret-tok|sk-abc|t0/);
+    expect(exitMsg.length).toBeLessThanOrEqual("process exited with code 2: ".length + 200);
+    vi.useRealTimers();
   });
 
   it("komut bulunamazsa (ENOENT) yeniden denenmeden açık hata; eşzamanlı spawn hatası olduğu gibi", async () => {

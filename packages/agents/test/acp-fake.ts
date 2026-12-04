@@ -137,8 +137,8 @@ export function fakeAcp(opts: FakeOptions = {}): FakeAgent {
         case "session/prompt": {
           const turn = turns.shift() ?? { text: "{}" };
           if (turn.hang) return;
-          if (turn.exit !== undefined) return die(turn.exit, turn.quiet);
           if (turn.stderr) stderr.emit("data", turn.stderr);
+          if (turn.exit !== undefined) return die(turn.exit, turn.quiet);
           if (turn.error) return send({ jsonrpc: "2.0", id: m.id, error: turn.error });
           if (turn.tool !== undefined)
             send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "s1", update: turn.tool ? { sessionUpdate: "tool_call", toolCallId: "t1", title: turn.tool } : { sessionUpdate: "tool_call_update", toolCallId: "t1" } } });

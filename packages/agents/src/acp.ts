@@ -63,6 +63,19 @@ interface Pending {
   reject: (err: Error) => void;
 }
 
+const ACP_PART_CAP = 200;
+
+/** Hata ve stderr parçalarındaki gizli belirteç/anahtarları `[gizli]` ile değiştirir ve uzunluğu sınırlar. */
+function redactAcpText(text: string): string {
+  return text
+    .replace(/\bBearer\s+\S+/gi, "Bearer [gizli]")
+    .replace(/\bsk[-_][A-Za-z0-9._-]+/g, "[gizli]")
+    .replace(/("(?:[^"]*(?:token|key|secret|password)[^"]*)"\s*:\s*)"[^"]*(?:"|$)/gi, '$1"[gizli]"')
+    .replace(/\b([A-Za-z0-9_.-]*(?:token|key|secret|password))\s*=\s*([^\s,;]+)/gi, "$1=[gizli]")
+    .trim()
+    .slice(0, ACP_PART_CAP);
+}
+
 /** JSON-RPC hata gövdesini ve varsa stderr çıktısını tek satırda birleştirir (yalnız "Internal error" kalmasın). */
 function formatRpcError(error: { message?: string; data?: unknown }, stderr: string): string {
   const base = error.message ?? "error";
@@ -75,11 +88,11 @@ function formatRpcError(error: { message?: string; data?: unknown }, stderr: str
         ? obj.message
         : typeof obj?.details === "string"
           ? obj.details
-          : JSON.stringify(error.data);
-    const trimmed = extra.trim();
+          : JSON.stringify(error.data).slice(0, ACP_PART_CAP * 2);
+    const trimmed = redactAcpText(extra);
     if (trimmed && !base.includes(trimmed)) parts.push(trimmed);
   }
-  const stderrLine = stderr.trim().split("\n").map((l) => l.trim()).filter(Boolean).at(-1);
+  const stderrLine = redactAcpText(stderr.trim().split("\n").map((l) => l.trim()).filter(Boolean).at(-1) ?? "");
   if (stderrLine && !parts.some((p) => p.includes(stderrLine))) parts.push(stderrLine);
   return parts.join(" — ");
 }
@@ -100,7 +113,10 @@ class Rpc {
     child.stdout.on("data", (chunk) => this.feed(String(chunk)));
     // Son 2000 karakter hata iletisinde kullanılır (giriş yapılmamış, model yok…).
     child.stderr.on("data", (chunk) => (this.stderr = (this.stderr + String(chunk)).slice(-2000)));
-    child.on("exit", (code) => this.close(new Error(`process exited with code ${code}${this.stderr ? `: ${this.stderr.trim().split("\n").at(-1)}` : ""}`)));
+    child.on("exit", (code) => {
+      const tail = this.stderr ? redactAcpText(this.stderr.trim().split("\n").at(-1)!) : "";
+      this.close(new Error(`process exited with code ${code}${tail ? `: ${tail}` : ""}`));
+    });
     child.on("error", (err) => this.close(err));
   }
 
