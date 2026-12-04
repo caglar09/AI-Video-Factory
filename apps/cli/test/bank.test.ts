@@ -65,7 +65,8 @@ describe("bank komutu", () => {
     const linked = JSON.parse(new TextDecoder().decode(store.map.get(`library/characters/${characterId}/character.json`)!));
     expect(linked.vector.bankKey).toBe(`${DIR}${ID}.svg`);
     expect((deps.pipeline.createBankCharacter as ReturnType<typeof vi.fn>).mock.calls[0]![0].referenceImages).toEqual([{ mimeType: "image/png", data: new Uint8Array([1, 2, 3]) }]);
-    await expect(bankCommand(deps, "add", undefined, { name: "Mina", desc: "x", pack: "flat-explainer", referenceImages: "{}" })).rejects.toThrow("Kimlik kartı referansları geçersiz");
+    await expect(bankCommand(deps, "add", undefined, { name: "Mina", desc: "x", pack: "flat-explainer", referenceImages: "not-json" })).rejects.toThrow("Karakter kimlik kartı görsel referansları geçersiz");
+    await expect(bankCommand(deps, "add", undefined, { name: "Mina", desc: "x", pack: "flat-explainer", referenceImages: "{}" })).rejects.toThrow("Karakter kimlik kartı görsel referansları geçersiz");
     await expect(bankCommand(deps, "add", undefined, { name: "Mina", desc: "x", pack: "flat-explainer", referenceImages: JSON.stringify([{ key: `gallery/blobs/${"b".repeat(64)}.png`, mimeType: "image/png" }]) })).rejects.toThrow("görseli bulunamadı");
   });
 

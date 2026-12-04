@@ -95,7 +95,7 @@ function workHref(work: WorkState, episodeExists: boolean, hasOutputs: boolean):
   }
   if (work.kind === "model3d") return `/tools/model3d/${work.projectId}/${work.id}`;
   if (work.kind === "game-asset") return `/projects/${work.projectId}/works/${work.id}`;
-  if (work.kind === "character") return "/characters";
+  if (work.kind === "character") return typeof work.input.characterId === "string" ? `/characters/${work.input.characterId}` : "/characters";
   return hasOutputs ? `/gallery?projectId=${work.projectId}` : undefined;
 }
 

@@ -521,6 +521,8 @@ export const PIPELINE_MESSAGES = {
   "err.character.cardMismatch": { tr: "Kimlik kartı başka bir karaktere ait", en: "Identity card belongs to another character" },
   "err.character.referenceMissing": { tr: "Karakter referansı galeride bulunamadı: {id}", en: "Character reference not found in gallery: {id}" },
   "err.character.invalidVector": { tr: "Karakter çizimi bağlantısı geçersiz", en: "Character drawing link is invalid" },
+  "err.character.referencePayload": { tr: "Karakter kimlik kartı görsel referansları geçersiz", en: "Character identity-card image references are invalid" },
+  "err.character.referenceImageMissing": { tr: "Kimlik kartı görseli bulunamadı: {id}", en: "Identity-card image not found: {id}" },
   "err.character.gateUnscored": { tr: "Referanslı görsel için sadakat puanı üretilemedi", en: "Could not score fidelity for a referenced image" },
   "err.character.qualityGate": { tr: "Kimlik kartı görseli kapıyı geçemedi: {slot}", en: "Identity-card image did not pass the gate: {slot}" },
   "err.character.cardIncomplete": { tr: "Kimlik kartı eksik; tüm görünüş, ifade ve pozlar tamamlanmalı", en: "Identity card is incomplete; all views, expressions and poses are required" },

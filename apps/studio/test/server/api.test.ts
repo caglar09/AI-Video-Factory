@@ -1127,29 +1127,48 @@ describe("/api/characters", () => {
 
   it("returns one combined character list and starts an explicitly confirmed drawing with card image references", async () => {
     const repository = new CharacterRepository(server.store());
-    const studio = await repository.create({ name: "Mina", description: "Mavi ceket", stylePack: "flat-explainer" });
+    const studio = await repository.create({ name: "Mina", description: "Mavi ceket", stylePack: "flat-explainer", lineStyle: "ink", reference: "Mina search" });
     const image = await addGalleryItem(server.store(), new Uint8Array([1, 2, 3]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: "project", workId: "work", stage: "identity" }, title: "Mina front", characterIds: [studio.id], tags: [] });
     const now = new Date().toISOString();
-    const card = { id: "mina-card", characterId: studio.id, views: { front: image.id }, expressions: [], poses: [], status: "draft" as const, createdAt: now, updatedAt: now };
+    const card = { id: "mina-card", characterId: studio.id, views: { front: image.id }, expressions: [{ id: "e1", label: "happy", itemId: image.id }], poses: [{ id: "p1", label: "standing", itemId: image.id }], status: "draft" as const, createdAt: now, updatedAt: now };
     await repository.saveIdentityCard(studio.id, card);
     const combined = (await (await allCharacters.GET(new Request("http://localhost/api/characters/all"))).json()) as { characters: { id: string; identityCard: { status: string } | null }[] };
     expect(combined.characters).toContainEqual(expect.objectContaining({ id: studio.id, identityCard: expect.objectContaining({ status: "draft" }) }));
     expect((await vectorDrawing.POST(post({ confirmed: false, pack: "flat-explainer" }), params({ id: studio.id }))).status).toBe(400);
-    const response = await vectorDrawing.POST(post({ confirmed: true, pack: "flat-explainer" }), params({ id: studio.id }));
+    const response = await vectorDrawing.POST(post({ confirmed: true }), params({ id: studio.id }));
     expect(response.status).toBe(202);
-    expect(lastChild().args.slice(2)).toEqual(["bank", "add", "--name", "Mina", "--desc", "Mavi ceket", "--pack", "flat-explainer", "--character-id", studio.id, "--reference", "identity-card:mina-card", "--reference-images", JSON.stringify([{ key: image.key, mimeType: "image/png" }])]);
+    expect(lastChild().args.slice(2)).toEqual(["bank", "add", "--name", "Mina", "--desc", "Mavi ceket", "--pack", "flat-explainer", "--character-id", studio.id, "--reference", "identity-card:mina-card | Mina search", "--reference-images", JSON.stringify([{ key: image.key, mimeType: "image/png" }]), "--line", "ink"]);
     expect((await vectorDrawing.POST(post({ confirmed: true, pack: "flat-explainer" }), params({ id: studio.id }))).status).toBe(409);
+    const linked = await repository.create({ name: "Linked", description: "A" });
+    await repository.linkVector(linked.id, `library/vector/character/${"f".repeat(32)}.svg`);
+    expect(await (await vectorDrawing.POST(post({ confirmed: true }), params({ id: linked.id }))).json()).toMatchObject({ existing: true });
+    expect((await vectorDrawing.POST(post({ confirmed: true }), params({ id: "valid-but-missing" }))).status).toBe(404);
   });
 
   it("rejects drawing requests without a card, with an unsupported style, or for an invalid character id", async () => {
     const repository = new CharacterRepository(server.store());
     const noCard = await repository.create({ name: "No card", description: "A" });
     const missing = await repository.create({ name: "Missing refs", description: "B", stylePack: "flat-explainer" });
+    const noStyle = await repository.create({ name: "No style", description: "C" });
     const now = new Date().toISOString();
     await repository.saveIdentityCard(missing.id, { id: "missing-image-card", characterId: missing.id, views: { front: "no-gallery-item" }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+    await repository.saveIdentityCard(noStyle.id, { id: "no-style-card", characterId: noStyle.id, views: { front: "no-gallery-item" }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
     expect((await vectorDrawing.POST(post({ confirmed: true, pack: "bad" }), params({ id: noCard.id }))).status).toBe(409);
-    expect((await vectorDrawing.POST(post({ confirmed: true, pack: "bad" }), params({ id: missing.id }))).status).toBe(409);
+    expect((await vectorDrawing.POST(post({ confirmed: true, pack: "flat-explainer" }), params({ id: missing.id }))).status).toBe(409);
+    expect((await vectorDrawing.POST(post({ confirmed: true }), params({ id: noStyle.id }))).status).toBe(409);
     expect((await vectorDrawing.POST(post({ confirmed: true, pack: "flat-explainer" }), params({ id: "../unsafe" }))).status).toBe(404);
+    resetStudio();
+    const noOptionalStyle = await new CharacterRepository(server.store()).create({ name: "Plain", description: "A", stylePack: "flat-explainer" });
+    const plainImage = await addGalleryItem(server.store(), new Uint8Array([2]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: "project", workId: "work", stage: "identity" }, characterIds: [noOptionalStyle.id], tags: [] });
+    await new CharacterRepository(server.store()).saveIdentityCard(noOptionalStyle.id, { id: "plain-card", characterId: noOptionalStyle.id, views: { front: plainImage.id }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+    expect((await vectorDrawing.POST(post({ confirmed: true, pack: "flat-explainer" }), params({ id: noOptionalStyle.id }))).status).toBe(202);
+    expect(lastChild().args).not.toContain("--line");
+  });
+
+  it("returns a localized error when the combined character repository cannot be read", async () => {
+    vi.spyOn(server.store(), "list").mockRejectedValueOnce(new Error("unreadable"));
+    const response = await allCharacters.GET(new Request("http://localhost/api/characters/all"));
+    expect(response.status).toBe(500);
   });
 
   it("POST alanları doğrular, çizim işini CLI'ye verir; iş sürerken 409", async () => {

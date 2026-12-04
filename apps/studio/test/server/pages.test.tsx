@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalizedError, msg, type Text } from "@ys/core/messages";
 import { QUALITY_GATE } from "@ys/core/rules";
 import type { CostEntry, ProviderAdapter, Quota } from "@ys/media-gateway";
-import { addGalleryItem, ProjectRepo, saveLessons, saveModelSettings, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { addGalleryItem, CharacterRepository, ProjectRepo, saveLessons, saveModelSettings, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 import { translator } from "../../src/lib/i18n.ts";
 import { fakeProvider } from "./fakes.ts";
@@ -136,6 +136,12 @@ vi.mock("../../src/app/projects/[id]/photo-retry-button", () => ({
 vi.mock("../../src/app/locale-provider", () => ({
   LocaleProvider: ({ locale, children }: { locale: string; children: ReactNode }) => <div data-locale={locale}>{children}</div>,
   LanguageSwitch: () => <span data-lang-switch="" />,
+  useI18n: () => ({ t: translator("tr"), locale: "tr" }),
+}));
+vi.mock("../../src/app/characters/character-create", () => ({
+  CharacterCreate: ({ initial, series, initialJob }: { initial: { name: string }[]; series: string[]; initialJob: unknown }) => (
+    <div data-bank={initial.map((character) => character.name).join("|")} data-series={series.join("|")} data-job={JSON.stringify(initialJob)} />
+  ),
 }));
 
 const Home = (await import("../../src/app/page.tsx")).default;
@@ -145,6 +151,7 @@ const LessonsPage = (await import("../../src/app/lessons/page.tsx")).default;
 const RulesPage = (await import("../../src/app/rules/page.tsx")).default;
 const ModelsPage = (await import("../../src/app/models/page.tsx")).default;
 const CharactersPage = (await import("../../src/app/characters/page.tsx")).default;
+const CharacterDetailPage = (await import("../../src/app/characters/[id]/page.tsx")).default;
 const DevToolsPage = (await import("../../src/app/dev-tools/page.tsx")).default;
 const ToolsPage = (await import("../../src/app/tools/page.tsx")).default;
 const WorkKindPage = (await import("../../src/app/tools/[kind]/page.tsx")).default;
@@ -507,13 +514,17 @@ describe("Karakterler sayfası", () => {
     expect(h).toContain('data-bank="Ada"');
     expect(h).toContain('data-series="Bilim"');
     expect(h).toContain("&quot;running&quot;");
-    expect(text(h)).toContain(translator("tr")("bank.title"));
+    expect(text(h)).toContain(translator("tr")("characters.title"));
     fake.job = undefined;
     expect(await html(CharactersPage())).toContain('data-job="null"');
   });
 
   it("yeni bölüm formuna yalnız paketli (seçilebilir) karakterler gider", async () => {
+    expect(await html(NewEpisodePage({ searchParams: Promise.resolve({}) }))).toContain('data-bank=""');
     await libraryCharacter("a", "Ada", "flat-explainer");
+    const emptyShared = vi.spyOn(CharacterRepository.prototype, "list").mockResolvedValueOnce([]);
+    expect(await html(NewEpisodePage({ searchParams: Promise.resolve({}) }))).toContain('data-bank="Ada"');
+    emptyShared.mockRestore();
     await libraryCharacter("b", "Özel");
     await libraryCharacter("c", "Eski paket", "kaldirilmis-paket");
     expect(await html(NewEpisodePage({ searchParams: Promise.resolve({}) }))).toContain('data-bank="Ada"');
@@ -523,6 +534,44 @@ describe("Karakterler sayfası", () => {
     expect(await html(NewEpisodePage({ searchParams: Promise.resolve({}) }))).toContain('data-samples=""');
     await putJson(fake.store, "library/style-samples.json", { noir: { character: "c.svg", source: "drawn", at: "t" }, pixel: { background: "b.svg", source: "library", at: "t" } });
     expect(await html(NewEpisodePage({ searchParams: Promise.resolve({}) }))).toContain('data-samples="noir|pixel"');
+  });
+});
+
+describe("Karakter detayı", () => {
+  it("renders identity references, vector status and the works where a character is used", async () => {
+    const repository = new CharacterRepository(fake.store);
+    const character = await repository.create({ name: "Mira", description: "Short hair", distinctive: ["blue jacket"], stylePack: "flat-explainer" });
+    const videoId = "c".repeat(32);
+    await repository.linkVector(character.id, `library/vector/character/${videoId}.svg`);
+    const projectRepo = new ProjectRepo(fake.store);
+    const project = await projectRepo.create("Portraits");
+    const episode = ep("ep-mira", {}, { presenter: videoId });
+    fake.episodes = [episode];
+    await putJson(fake.store, `episodes/${episode.id}/state.json`, episode);
+    const castEpisode = ep("ep-cast", {}, { bankCast: [videoId] });
+    await putJson(fake.store, `episodes/${castEpisode.id}/state.json`, castEpisode);
+    await fake.store.put("episodes/broken/state.json", new TextEncoder().encode("{"), "application/json");
+    const image = await addGalleryItem(fake.store, new Uint8Array([1]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: "identity", stage: "identity" }, title: "Front", characterIds: [character.id], tags: [] });
+    await repository.saveIdentityCard(character.id, { id: "mira-card", characterId: character.id, views: { front: image.id }, expressions: [{ id: "e1", label: "happy", itemId: image.id }], poses: [{ id: "p1", label: "standing", itemId: image.id }], status: "draft", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    await projectRepo.createWork(project.id, "character", { characterId: character.id, budgetUsd: 1 });
+    await projectRepo.createWork(project.id, "video", { episodeId: "ep-mira", preset: "youtube", characterIds: ["d".repeat(32), videoId] });
+    await projectRepo.createWork(project.id, "photo", { characterId: "other", budgetUsd: 1 });
+    const result = await html(CharacterDetailPage({ params: Promise.resolve({ id: character.id }) }));
+    expect(text(result)).toContain("Kullanıldığı yerler");
+    expect(result).toContain(`/projects/${project.id}/works/`);
+    expect(result).toContain('href="/episodes/ep-mira"');
+    expect(result).toContain('href="/episodes/ep-cast"');
+    expect(result).toContain("/api/assets/");
+  });
+
+  it("shows a bank character without an identity card and handles a missing character", async () => {
+    const id = "e".repeat(32);
+    await libraryCharacter(id, "Ada", "flat-explainer");
+    const result = await html(CharacterDetailPage({ params: Promise.resolve({ id }) }));
+    expect(text(result)).toContain("Video çizimi hazır");
+    const studio = await new CharacterRepository(fake.store).create({ name: "Taslak", description: "henüz çizilmedi" });
+    expect(await html(CharacterDetailPage({ params: Promise.resolve({ id: studio.id }) }))).toContain("Video çizimi yok");
+    await expect(CharacterDetailPage({ params: Promise.resolve({ id: "missing-character" }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });
 

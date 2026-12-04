@@ -1,14 +1,13 @@
 // @vitest-environment happy-dom
 import { useState } from "react";
-import type { LibraryCharacter } from "@ys/pipeline/light";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { CharacterBankPicker } from "../../src/app/character-bank-picker.tsx";
+import { CharacterBankPicker, type VideoCharacter } from "../../src/app/character-bank-picker.tsx";
 import { en, renderIn, tr } from "./fixtures.tsx";
 
 afterEach(cleanup);
-const character = (i: number, extra: Partial<LibraryCharacter> = {}): LibraryCharacter => ({ id: i.toString(16).padStart(32, "0"), key: `library/vector/character/${i.toString(16).padStart(32, "0")}.svg`, name: `Character ${i}`, description: `Appearance ${i}`, role: "presenter", pack: "flat-explainer", artStyle: "flat", lineStyle: "outline", episodes: [], mascotOf: [], ...extra });
-function Gallery({ bank, disabled = false, initialPresenter = "", initialCast = [] }: { bank: LibraryCharacter[]; disabled?: boolean; initialPresenter?: string; initialCast?: string[] }) {
+const character = (i: number, extra: Partial<VideoCharacter> = {}): VideoCharacter => ({ id: i.toString(16).padStart(32, "0"), key: `library/vector/character/${i.toString(16).padStart(32, "0")}.svg`, name: `Character ${i}`, description: `Appearance ${i}`, role: "presenter", pack: "flat-explainer", artStyle: "flat", lineStyle: "outline", episodes: [], mascotOf: [], ...extra });
+function Gallery({ bank, disabled = false, initialPresenter = "", initialCast = [] }: { bank: VideoCharacter[]; disabled?: boolean; initialPresenter?: string; initialCast?: string[] }) {
   const [presenter, setPresenter] = useState(initialPresenter), [cast, setCast] = useState<string[]>(initialCast);
   return <><CharacterBankPicker bank={bank} presenter={presenter} setPresenter={setPresenter} cast={cast} setCast={setCast} disabled={disabled} /><output data-testid="selection">{JSON.stringify({ presenter, cast })}</output></>;
 }
@@ -58,6 +57,10 @@ describe("new episode character gallery", () => {
     fireEvent.error(img); img = screen.getByRole("img", { name: c.name }); expect(img.getAttribute("src")).toBe(`/api/assets/${c.key}`);
     fireEvent.error(img); expect(screen.getByRole("img", { name: en("form.bank.imageMissing", { name: c.name }) })).toBeTruthy();
     expect(screen.getByRole("button", { name: en("form.bank.asPresenter", { name: c.name }) })).toBeTruthy();
+  });
+  it("warns when a selected video drawing has an unapproved identity card", () => {
+    const c = character(1, { identityCardStatus: "draft" }); renderIn(<Gallery bank={[c]} />);
+    expect(screen.getAllByRole("status")[0]!.textContent).toBe(tr("form.bank.draftWarning"));
   });
   it("keeps explicit roles disabled during submission and provides an empty-bank route", () => {
     const { unmount } = renderIn(<Gallery bank={[character(1)]} disabled />);

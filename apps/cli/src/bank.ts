@@ -1,4 +1,4 @@
-import { LineStyle } from "@ys/core";
+import { LineStyle, LocalizedError, msg } from "@ys/core";
 import { listLibraryCharacters, setMascot, type EpisodePipeline } from "@ys/pipeline";
 import { CharacterRepository } from "@ys/pipeline/light";
 import type { AssetStore } from "@ys/storage";
@@ -43,12 +43,13 @@ export async function bankCommand(deps: BankDeps, sub: string | undefined, id: s
       if (!args.name?.trim() || !args.desc?.trim() || !args.pack) throw new Error("Kullanım: bank add --name \"...\" --desc \"...\" --pack <paket> [--line outline|flat|sketch|ink] [--role \"...\"]");
       let referenceImages: { key: string; mimeType: string; data: Uint8Array }[] | undefined;
       if (args.referenceImages) {
-        const entries: unknown = JSON.parse(args.referenceImages);
-        if (!Array.isArray(entries) || entries.some((item: unknown) => !item || typeof item !== "object" || typeof (item as { key?: unknown }).key !== "string" || !/^gallery\/blobs\/[a-f0-9]{64}\.[a-z0-9]+$/.test((item as { key: string }).key) || typeof (item as { mimeType?: unknown }).mimeType !== "string")) throw new Error("Kimlik kartı referansları geçersiz");
+        let entries: unknown;
+        try { entries = JSON.parse(args.referenceImages); } catch { throw new LocalizedError(msg("err.character.referencePayload")); }
+        if (!Array.isArray(entries) || entries.some((item: unknown) => !item || typeof item !== "object" || typeof (item as { key?: unknown }).key !== "string" || !/^gallery\/blobs\/[a-f0-9]{64}\.[a-z0-9]+$/.test((item as { key: string }).key) || typeof (item as { mimeType?: unknown }).mimeType !== "string")) throw new LocalizedError(msg("err.character.referencePayload"));
         referenceImages = await Promise.all(entries.map(async (item) => {
           const entry = item as { key: string; mimeType: string };
           const data = await deps.store.get(entry.key);
-          if (!data) throw new Error(`Kimlik kartı görseli bulunamadı: ${entry.key}`);
+          if (!data) throw new LocalizedError(msg("err.character.referenceImageMissing", { id: entry.key }));
           return { key: entry.key, mimeType: entry.mimeType, data };
         }));
       }

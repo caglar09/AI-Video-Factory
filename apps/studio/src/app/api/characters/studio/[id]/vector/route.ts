@@ -22,9 +22,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (!referenceImages.length) return apiError(req, msg("err.character.cardIncomplete"), 409);
     const job = startJob(CHARACTER_BANK_ID, "job.bankAdd", [
       "bank", "add", "--name", character.name, "--desc", [character.description, ...character.distinctive].filter(Boolean).join(". "),
-      "--pack", pack, "--character-id", id, "--reference", `identity-card:${card.id}`, "--reference-images", JSON.stringify(referenceImages),
+      "--pack", pack, "--character-id", id, "--reference", [`identity-card:${card.id}`, character.reference].filter(Boolean).join(" | "), "--reference-images", JSON.stringify(referenceImages),
       ...(character.lineStyle ? ["--line", character.lineStyle] : []),
-      ...(character.reference ? ["--reference", character.reference] : []),
     ]);
     return Response.json({ job }, { status: 202 });
   } catch (error) {
