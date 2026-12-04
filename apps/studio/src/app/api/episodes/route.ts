@@ -276,7 +276,7 @@ export async function POST(req: Request) {
   const projects = new ProjectRepo(store());
   let projectId: string | undefined;
   try {
-    const project = await projects.create(`${input.topic.slice(0, 72)} ${state.id.slice(-6)}`);
+    const project = await projects.create(`${input.topic.slice(0, 72)} ${state.id.slice(-6)}`, { kind: "auto-video" });
     projectId = project.id;
     const work = await projects.createWork(project.id, "video", {
       episodeId: state.id,
