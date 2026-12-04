@@ -1,6 +1,6 @@
-import { BudgetTier, LineStyle, STYLE_AUTO, STYLE_CUSTOM, stylePackOf } from "@ys/core";
-import { VIDEO_PRESETS, videoPresetOf } from "@ys/core/video-presets";
-import { cleanSeries, deleteEpisode, loadCustomStyle, MOTION, newEpisodeState, ProjectRepo, UPLOAD_KEY, withBankChoice, youtubeInput, type EpisodeInput, type MotionMode } from "@ys/pipeline/light";
+import { BudgetTier, LineStyle, LocalizedError, STYLE_AUTO, STYLE_CUSTOM, stylePackOf } from "@ys/core";
+import { VIDEO_PRESETS, videoPresetOf, type VideoPresetId } from "@ys/core/video-presets";
+import { cleanSeries, deleteEpisode, getOrCreateGeneralProject, loadCustomStyle, MOTION, newEpisodeState, ProjectRepo, UPLOAD_KEY, withBankChoice, youtubeInput, type EpisodeInput, type MotionMode } from "@ys/pipeline/light";
 import { msg } from "@ys/core/messages";
 import { apiError, errorResponse, readJson } from "../../../lib/api";
 import { repo, startJob, store } from "../../../lib/server";
@@ -60,6 +60,7 @@ interface CreateBody {
   stylePack?: string;
   series?: string;
   videoPreset?: unknown;
+  projectId?: unknown;
   /** Kendi görüntünden Short (footage modu): yüklenmiş dosyalar (api/footage), süre ve seçenekler. */
   footage?: { uploads?: unknown; sec?: unknown; narration?: unknown; transcribe?: unknown; texts?: unknown };
   /** YouTube'dan Short: adres, aday sayısı, Short süresi, konuşma tanıma ve hak onayı. */
@@ -70,11 +71,49 @@ interface CreateBody {
 
 const num = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
 
+async function startEpisode(req: Request, state: ReturnType<typeof newEpisodeState>, options: {
+  projectId?: string;
+  preset?: VideoPresetId;
+  autoProject?: boolean;
+  characterIds?: string[];
+  stylePack?: string;
+  lineStyle?: EpisodeInput["lineStyle"];
+}, label: string, args: string[]): Promise<Response> {
+  const projects = new ProjectRepo(store());
+  let projectId = options.projectId;
+  let createdProjectId: string | undefined;
+  let workId: string | undefined;
+  try {
+    if (!projectId && options.preset && options.autoProject) {
+      const project = await projects.create(`${state.input.topic.slice(0, 72)} ${state.id.slice(-6)}`, { kind: "auto-video" });
+      projectId = createdProjectId = project.id;
+    }
+    projectId ??= (await getOrCreateGeneralProject(store())).id;
+    const work = await projects.createWork(projectId, "video", {
+      episodeId: state.id,
+      ...(options.preset ? { preset: options.preset, characterIds: options.characterIds! } : {}),
+      ...(options.stylePack ? { stylePack: options.stylePack } : {}),
+      ...(options.lineStyle ? { lineStyle: options.lineStyle } : {}),
+      projectCreatedForEpisode: Boolean(options.preset && options.autoProject && !options.projectId),
+    });
+    workId = work.id;
+    await repo().save(state);
+    startJob(state.id, label, args);
+    return Response.json({ id: state.id, workId, projectId });
+  } catch (error) {
+    await Promise.allSettled([
+      deleteEpisode(store(), state.id),
+      ...(createdProjectId ? [projects.delete(createdProjectId)] : projectId && workId ? [projects.deleteWork(projectId, workId)] : []),
+    ]);
+    return errorResponse(req, error, 500);
+  }
+}
+
 /**
  * YouTube analiz bölümü: adres doğrulanır (yalnız kanonik adres yt-dlp'ye gider), kullanıcı hakkını onaylamalı. İş hemen
  * başlar ve onay beklemeden rapora kadar gider; Short'lar rapordan seçilir.
  */
-async function createYoutube(req: Request, body: CreateBody): Promise<Response> {
+async function createYoutube(req: Request, body: CreateBody, projectId?: string): Promise<Response> {
   const y = body.youtube!;
   if (y.rights !== true) return apiError(req, msg("api.youtube.rights"));
   const budget = Number(body.budgetUsd ?? 5);
@@ -99,9 +138,7 @@ async function createYoutube(req: Request, body: CreateBody): Promise<Response> 
       height: 1920,
       fps: 30,
     });
-    await repo().save(state);
-    startJob(state.id, "job.youtube", ["episode", "run", state.id]);
-    return Response.json({ id: state.id });
+    return startEpisode(req, state, { projectId }, "job.youtube", ["episode", "run", state.id]);
   } catch (e) {
     return errorResponse(req, e);
   }
@@ -111,7 +148,7 @@ async function createYoutube(req: Request, body: CreateBody): Promise<Response> 
  * Footage bölümü: yüklenmiş dosyalar bekleme alanından bölüme işin ilk aşamasında alınır (ölçüm orada). Dikey 1080×1920,
  * kurgu onayında durur (senaryo kapısı), konu isteğe bağlı kısa bilgidir.
  */
-async function createFootage(req: Request, body: CreateBody): Promise<Response> {
+async function createFootage(req: Request, body: CreateBody, projectId?: string): Promise<Response> {
   const f = body.footage;
   const raw: unknown[] = Array.isArray(f?.uploads) ? f.uploads : [];
   const uploads = raw.flatMap((u) => {
@@ -144,16 +181,14 @@ async function createFootage(req: Request, body: CreateBody): Promise<Response> 
     fps: 30,
   };
   const state = newEpisodeState(input);
-  await repo().save(state);
-  startJob(state.id, "job.script", ["episode", "run", state.id, "--until", "script"]);
-  return Response.json({ id: state.id });
+  return startEpisode(req, state, { projectId }, "job.script", ["episode", "run", state.id, "--until", "script"]);
 }
 
 /**
  * Hareketli grafik filmi: brif zorunlu; görseller bekleme alanından bölüme işin ilk aşamasında alınır (imza orada da
  * denetlenir). Yatay 1920×1080 ya da dikey 1080×1920, senaryo onayında durur (filmin tarifi gözden geçirilir).
  */
-async function createMotion(req: Request, body: CreateBody): Promise<Response> {
+async function createMotion(req: Request, body: CreateBody, projectId?: string): Promise<Response> {
   const m = body.motion!;
   if (typeof body.topic !== "string" || !body.topic.trim()) return apiError(req, msg("api.topic"));
   const raw: unknown[] = Array.isArray(m.uploads) ? m.uploads : [];
@@ -188,9 +223,7 @@ async function createMotion(req: Request, body: CreateBody): Promise<Response> {
     fps: 30,
   };
   const state = newEpisodeState(input);
-  await repo().save(state);
-  startJob(state.id, "job.script", ["episode", "run", state.id, "--until", "script"]);
-  return Response.json({ id: state.id });
+  return startEpisode(req, state, { projectId }, "job.script", ["episode", "run", state.id, "--until", "script"]);
 }
 
 /** Bölümü oluşturur ve senaryo üretimini hemen başlatır (stil → hikâye → senaryo, sonra onay bekler). */
@@ -201,9 +234,12 @@ export async function POST(req: Request) {
   } catch (e) {
     return errorResponse(req, e);
   }
-  if (body.footage !== undefined) return createFootage(req, body);
-  if (body.youtube !== undefined) return createYoutube(req, body);
-  if (body.motion !== undefined) return createMotion(req, body);
+  const projectId = typeof body.projectId === "string" && body.projectId ? body.projectId : undefined;
+  if (body.projectId !== undefined && !projectId) return apiError(req, msg("api.project.id"));
+  if (projectId && !await new ProjectRepo(store()).get(projectId)) return errorResponse(req, new LocalizedError(msg("err.work.projectMissing", { id: projectId })), 404);
+  if (body.footage !== undefined) return createFootage(req, body, projectId);
+  if (body.youtube !== undefined) return createYoutube(req, body, projectId);
+  if (body.motion !== undefined) return createMotion(req, body, projectId);
   const preset = body.videoPreset === undefined ? undefined : videoPresetOf(body.videoPreset);
   if (body.videoPreset !== undefined && !preset) return apiError(req, msg("api.video.preset"));
   const presetSettings = preset ? VIDEO_PRESETS[preset] : undefined;
@@ -267,34 +303,10 @@ export async function POST(req: Request) {
     return errorResponse(req, e);
   }
   const state = newEpisodeState(input);
-  if (!preset) {
-    await repo().save(state);
-    startJob(state.id, "job.script", ["episode", "run", state.id, "--until", "script"]);
-    return Response.json({ id: state.id });
-  }
-
-  const projects = new ProjectRepo(store());
-  let projectId: string | undefined;
-  try {
-    const project = await projects.create(`${input.topic.slice(0, 72)} ${state.id.slice(-6)}`, { kind: "auto-video" });
-    projectId = project.id;
-    const work = await projects.createWork(project.id, "video", {
-      episodeId: state.id,
-      preset,
-      characterIds: [...(input.presenter ? [input.presenter] : []), ...(input.bankCast ?? [])],
-      stylePack: input.stylePack,
-      lineStyle: input.lineStyle,
-      projectCreatedForEpisode: true,
-    });
-    await repo().save(state);
-    startJob(state.id, "job.script", ["episode", "run", state.id, "--until", "script"]);
-    return Response.json({ id: state.id, workId: work.id, projectId: project.id });
-  } catch (e) {
-    // Video oluşturma senkron olarak bitene kadar proje kullanıcıya görünmediğinden, hata önce tüm ara kayıtları siler.
-    await Promise.allSettled([
-      deleteEpisode(store(), state.id),
-      ...(projectId ? [projects.delete(projectId)] : []),
-    ]);
-    return errorResponse(req, e, 500);
-  }
+  return startEpisode(req, state, {
+    projectId,
+    ...(preset ? { preset, characterIds: [...(input.presenter ? [input.presenter] : []), ...(input.bankCast ?? [])], autoProject: !projectId } : {}),
+    stylePack: input.stylePack,
+    lineStyle: input.lineStyle,
+  }, "job.script", ["episode", "run", state.id, "--until", "script"]);
 }

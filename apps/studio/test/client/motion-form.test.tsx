@@ -46,7 +46,7 @@ describe("marka renkleri", () => {
 describe("hareketli grafik filmi formu", () => {
   it("görselsiz de gönderilir: brif, süre, yatay, renkler, anlatım kapalı; bölüm sayfasına gider", async () => {
     const api = mockApi();
-    renderIn(<MotionForm />);
+    renderIn(<MotionForm projectId="project-1" />);
     expect(screen.getByTestId("motion-input").getAttribute("accept")).toBe(MOTION_ACCEPT);
     // Anlatım kapalıyken ses seçimi yok.
     expect(document.getElementById("voiceId")).toBeNull();
@@ -58,6 +58,7 @@ describe("hareketli grafik filmi formu", () => {
     await submit();
     expect(api.uploads).toEqual([]);
     expect(api.creates[0]).toMatchObject({
+      projectId: "project-1",
       topic: "Render önbelleği 27 dakikadan 3 dakikaya",
       lang: "tr",
       budgetUsd: 5,

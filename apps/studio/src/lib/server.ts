@@ -224,4 +224,8 @@ export function getJob(episodeId: string): JobView | undefined {
   return job && view(job);
 }
 
+export function hasRunningJobs(): boolean {
+  return [...init().jobs.values()].some((job) => job.status === "running");
+}
+
 const view = ({ child: _child, ...rest }: Job): JobView => ({ ...rest, log: [...rest.log] });

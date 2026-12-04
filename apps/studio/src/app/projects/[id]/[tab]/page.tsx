@@ -30,7 +30,7 @@ export default async function ProjectTabPage({ params }: { params: Promise<{ id:
   const outputs = detail.gallery.filter((item) => !config.kind || item.source.kind === config.kind).slice(0, 12);
   const title = t(tab === "game-assets" ? "projects.tabs.gameAssets" : tab === "models" ? "projects.tabs.models" : tab === "library" ? "projects.tabs.library" : `projects.tabs.${tab}` as MessageKey);
   const count = tab === "library" ? t("projects.counts.outputs", { n: detail.gallery.length }) : t("projects.detail.worksCount", { n: works.length });
-  const createHref = config.create === "video" ? `/episodes/new?project=${project.id}` : config.create === "character" ? `/characters?project=${project.id}` : `/tools/${config.create}?project=${project.id}`;
+  const createHref = config.create === "video" ? `/episodes/new?kind=video&project=${project.id}` : config.create === "character" ? `/characters?project=${project.id}` : `/tools/${config.create}?project=${project.id}`;
 
   return <WorkShell>
     <nav aria-label={t("projects.tabs.label")} className="text-sm text-muted"><Link href="/projects" className="text-accent">{t("projects.title")}</Link> › <Link href={`/projects/${id}`} className="text-accent">{project.name}</Link> › <span aria-current="page">{title}</span></nav>

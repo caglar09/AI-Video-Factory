@@ -42,7 +42,7 @@ const button = () => document.querySelector("button.btn-primary") as HTMLButtonE
 describe("kendi görüntünden Short formu", () => {
   it("seçilen dosyalar sırayla yüklenir; bölüm yüklenenlerle açılır", async () => {
     const api = mockApi();
-    renderIn(<FootageForm />);
+    renderIn(<FootageForm projectId="project-1" />);
     expect(screen.getByTestId("footage-input").getAttribute("accept")).toBe(FOOTAGE_ACCEPT);
     expect(button().disabled).toBe(true);
     await pick(new File([new Uint8Array([1])], "yol.mp4", { type: "video/mp4" }), new File([new Uint8Array([2])], "eski.mkv"));
@@ -57,6 +57,7 @@ describe("kendi görüntünden Short formu", () => {
     fireEvent.click(document.querySelector('input[name="narration"]')!);
     await submit();
     expect(api.creates[0]).toMatchObject({
+      projectId: "project-1",
       lang: "tr",
       budgetUsd: 5,
       captions: true,

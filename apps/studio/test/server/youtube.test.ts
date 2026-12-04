@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { EpisodeState, YoutubeCandidate } from "@ys/pipeline/light";
+import { ProjectRepo, type EpisodeState, type YoutubeCandidate } from "@ys/pipeline/light";
 import { putJson } from "@ys/storage";
 import { registry, resetStudio, spawn } from "./fakes.ts";
 
@@ -36,9 +36,13 @@ beforeEach(() => {
 
 describe("YouTube analiz bölümü oluşturma", () => {
   it("adres doğrulanır, sayılar sınırlanır, iş onay beklemeden başlar", async () => {
-    const res = await create({ topic: "  Sohbet ", lang: "en", tier: "premium", budgetUsd: 3, music: false, youtube: { url: "https://youtu.be/dQw4w9WgXcQ?si=x", count: 99, minSec: "30", maxSec: 45, transcribe: false, rights: true } });
+    const project = await new ProjectRepo(server.store()).create("YouTube project");
+    const res = await create({ topic: "  Sohbet ", projectId: project.id, lang: "en", tier: "premium", budgetUsd: 3, music: false, youtube: { url: "https://youtu.be/dQw4w9WgXcQ?si=x", count: 99, minSec: "30", maxSec: 45, transcribe: false, rights: true } });
     expect(res.status).toBe(200);
     const { id } = (await res.json()) as { id: string };
+    const work = (await new ProjectRepo(server.store()).listWorks(project.id)).find((item) => item.input.episodeId === id);
+    expect(work?.input.youtube).toBeUndefined();
+    expect(work?.input.episodeId).toBe(id);
     const state = await server.repo().load(id);
     expect(state.input).toMatchObject({
       topic: "Sohbet",
