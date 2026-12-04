@@ -183,6 +183,7 @@ describe("ACP ile yapılandırılmış çağrı", () => {
     expect(await errorText(run({ turns: [{ error: { code: -32603, message: "Internal error", data: "raw detail" } }] }).result)).toContain("Internal error — raw detail");
     expect(await errorText(run({ turns: [{ error: { code: -32603, message: "Internal error", data: { message: "msg detail" } } }] }).result)).toContain("Internal error — msg detail");
     expect(await errorText(run({ turns: [{ error: { code: -32603, message: "Internal error", data: { code: "E_CAT" } }, stderr: "stderr line\n" }] }).result)).toContain('Internal error — {"code":"E_CAT"} — stderr line');
+    expect(await errorText(run({ turns: [{ error: { code: -32603, message: "Internal error", data: "Internal error" }, stderr: "Internal error\n" }] }).result)).toMatch(/ACP session\/prompt: Internal error$/);
   });
 
   it("komut bulunamazsa (ENOENT) yeniden denenmeden açık hata; eşzamanlı spawn hatası olduğu gibi", async () => {

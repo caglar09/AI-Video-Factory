@@ -67,13 +67,14 @@ interface Pending {
 function formatRpcError(error: { message?: string; data?: unknown }, stderr: string): string {
   const base = error.message ?? "error";
   const parts = [base];
-  if (error.data !== undefined && error.data !== null) {
+  if (error.data != null) {
+    const obj = typeof error.data === "object" ? (error.data as { message?: unknown; details?: unknown }) : undefined;
     const extra = typeof error.data === "string"
       ? error.data
-      : typeof error.data === "object" && typeof (error.data as { message?: unknown }).message === "string"
-        ? (error.data as { message: string }).message
-        : typeof error.data === "object" && typeof (error.data as { details?: unknown }).details === "string"
-          ? (error.data as { details: string }).details
+      : typeof obj?.message === "string"
+        ? obj.message
+        : typeof obj?.details === "string"
+          ? obj.details
           : JSON.stringify(error.data);
     const trimmed = extra.trim();
     if (trimmed && !base.includes(trimmed)) parts.push(trimmed);
