@@ -1,8 +1,11 @@
-import { redactMsg, type Msg } from "@ys/core";
+import { redactMsg, sanitizeWorkText, type Msg } from "@ys/core";
 import { formatText } from "@ys/core/messages";
 import type { WorkError, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { dashboardErrorDetails, dashboardErrorSummary } from "./dashboard-error";
 import { translator, type Locale, type MessageKey, type Translate } from "./i18n";
+
+/** Faz 10 `/create/[kind]` içinde `fromWork` desteğini açtığında true yapılabilir; kanca hazır tutulur. */
+export const SUPPORTS_FROM_WORK = false;
 
 export interface WorkFailureExplanation {
   stalled: boolean;
@@ -16,21 +19,25 @@ export interface WorkFailureExplanation {
   agentSettingsHref?: string;
 }
 
-/** Hata nesnesini seçili dilde, gizli değerlerden arındırılmış kısa özet metne dönüştürür. */
+/** Hata nesnesini seçili dilde, ham gövde ve gizli değerlerden arındırılmış kısa özet metne dönüştürür. */
 export function workErrorSummaryText(error: Pick<WorkError, "message" | "text"> | { message: string; text?: Msg }, locale: Locale): string {
-  if (error.text) return dashboardErrorSummary(formatText(locale, redactMsg(error.text, 180)));
-  return dashboardErrorSummary(error.message);
+  const safe = error.text ? redactMsg(error.text, 160) : sanitizeWorkText(error.message, 160);
+  return dashboardErrorSummary(formatText(locale, safe));
 }
 
-/** Hata nesnesini seçili dilde, gizli değerlerden arındırılmış ayrıntı metnine dönüştürür. */
+/** Hata nesnesini seçili dilde, ham gövde ve gizli değerlerden arındırılmış ayrıntı metnine dönüştürür. */
 export function workErrorDetailText(error: Pick<WorkError, "message" | "text"> | { message: string; text?: Msg }, locale: Locale): string {
-  if (error.text) return dashboardErrorDetails(formatText(locale, redactMsg(error.text, 300)));
-  return dashboardErrorDetails(error.message);
+  const safe = error.text ? redactMsg(error.text, 160) : sanitizeWorkText(error.message, 160);
+  return dashboardErrorDetails(formatText(locale, safe));
 }
 
-/** İşi farklı bir sağlayıcı/model ile yeniden kurgulamak için form bağlantısını üretir (Faz 10 kancası). */
-export function tryAnotherModelHref(work: Pick<WorkState, "id" | "projectId" | "kind">): string {
-  const params = new URLSearchParams({ project: work.projectId, fromWork: work.id });
+/** İşi yeniden açmak için form bağlantısını üretir (`fromWork` kancası `/create/[kind]` hazır olduğunda eklenir). */
+export function tryAnotherModelHref(
+  work: Pick<WorkState, "id" | "projectId" | "kind">,
+  options: { fromWork?: boolean } = {},
+): string {
+  const params = new URLSearchParams({ project: work.projectId });
+  if (options.fromWork ?? SUPPORTS_FROM_WORK) params.set("fromWork", work.id);
   return `/create/${work.kind}?${params.toString()}`;
 }
 

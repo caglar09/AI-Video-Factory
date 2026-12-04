@@ -1,17 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { VideoWorkInput } from "@ys/core/video-presets";
-import { listGallery, liveLockForKey, ProjectRepo, summarizeEpisode, workStatus, type EpisodeState, type WorkStatusInfo } from "@ys/pipeline/light";
+import { ACTIVITY_LIMIT, listGallery, liveLock, liveLockForKey, ProjectRepo, summarizeEpisode, workStatus, type EpisodeState, type WorkStatusInfo } from "@ys/pipeline/light";
 import { GameAssetForm } from "../../../../game-asset-form";
 import { isMissingEpisode } from "../../../../../lib/api";
 import { getI18n } from "../../../../../lib/locale";
 import { getJob, repo, store } from "../../../../../lib/server";
 import { workErrorDetailText } from "../../../../../lib/work-failure";
 import { Model3dWorkView } from "./model3d-work-view";
-import { ActivityLog } from "../../../../../ui/activity-log";
 import { EmptyState, OutputCard, WorkShell } from "../../../../../ui/work-shell";
 import { StatusChip } from "../../../../../ui/status-chip";
-import { WorkActivityPanelPlaceholder } from "./video-work-activity";
+import { VideoWorkActivity } from "./video-work-activity";
 import { WorkLivePanel } from "../../../../../ui/work-activity-panel";
 import { WorkErrorDetails } from "../../../../../ui/work-error-details";
 
@@ -44,25 +43,26 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
       if (!isMissingEpisode(error)) throw error;
       return <WorkShell>{breadcrumb}{work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}<p role="status">{t("video.episodeDeleted")}</p></WorkShell>;
     }
-    status = workStatus(work, { jobStatus: job?.status === "running" ? "running" : undefined, locked, episode: summarizeEpisode(episode) });
-    const episodeActivity = Array.isArray(episode.activity) ? episode.activity : [];
+    const episodeJob = getJob(input.data.episodeId) ?? job;
+    const episodeLocked = Boolean(await liveLock(storage, input.data.episodeId).catch(() => false));
+    status = workStatus(work, {
+      jobStatus: episodeJob?.status === "running" ? "running" : undefined,
+      locked: locked || episodeLocked,
+      episode: summarizeEpisode(episode),
+    });
+    const episodeActivity = (Array.isArray(episode.activity) ? episode.activity : []).slice(-ACTIVITY_LIMIT);
     return (
       <WorkShell>
         {breadcrumb}
-        <header className="card flex min-w-0 flex-wrap items-center justify-between gap-3">
-          <h1 className="min-w-0 break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1>
-          <StatusChip status={status.status} />
-        </header>
         {work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}
-        <div className="flex flex-wrap items-center gap-4 text-sm">
-          <Link className="text-accent" href={`/episodes/${input.data.episodeId}`}>{t("video.openEpisode")}</Link>
-          <Link className="text-muted hover:text-accent" href={`/episodes/${input.data.episodeId}#activity`}>{t("live.allLog")}</Link>
-        </div>
-        {episodeActivity.length > 0 && (
-          <WorkActivityPanelPlaceholder>
-            <ActivityLog activity={episodeActivity} stalled={status.status === "stalled"} />
-          </WorkActivityPanelPlaceholder>
-        )}
+        <VideoWorkActivity
+          initialWork={work}
+          initialJob={episodeJob}
+          initialStatus={status}
+          initialActivity={episodeActivity}
+          episodeId={input.data.episodeId}
+          title={title}
+        />
       </WorkShell>
     );
   }

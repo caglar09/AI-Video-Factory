@@ -12,9 +12,11 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@ys/pipeline/light", () => ({
+  ACTIVITY_LIMIT: 400,
   ProjectRepo: class { async getWork() { return state.work; } async get() { return state.project; } },
   listGallery: async () => [],
   workStatus: () => ({ status: "draft" }),
+  liveLock: async () => { if (state.lockReject) throw new Error("ep lock fail"); return false; },
   liveLockForKey: async () => { if (state.lockReject) throw new Error("lock fail"); return false; },
   summarizeEpisode: (ep: { id?: string }) => ep,
 }));
@@ -64,6 +66,7 @@ describe("shared work shells", () => {
     state.loadError = true;
     expect(renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }))).toContain("projects.work.details");
     state.loadError = false;
+    state.lockReject = true;
     state.job = { status: "running" };
     state.episode = { activity: [{ at: "2026-12-01T10:00:00.000Z", stage: "brief", level: "info", msg: "Episode activity line" }] };
     const videoHtml = renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }));

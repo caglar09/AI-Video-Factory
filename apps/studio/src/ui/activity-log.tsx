@@ -33,7 +33,7 @@ function readable(
   locale: Locale,
   stageText: (stage: string) => string,
 ): string {
-  if (entry.text) return formatText(locale, redactMsg(entry.text, 240));
+  if (entry.text) return formatText(locale, redactMsg(entry.text, 160));
   const start = /^▶ (\w+)/.exec(entry.msg);
   if (start) return t("act.started", { stage: stageText(start[1]!) });
   const done = /^✓ (\w+)(?: \((\d+) sn\))?/.exec(entry.msg);

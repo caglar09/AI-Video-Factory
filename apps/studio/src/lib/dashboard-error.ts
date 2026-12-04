@@ -1,4 +1,4 @@
-import { redactSecrets } from "@ys/core";
+import { redactSecrets, stripUrlQuery } from "@ys/core";
 
 function jsonErrorMessage(error: string): string | undefined {
   const body = error.slice(error.indexOf("{"));
@@ -16,7 +16,7 @@ function jsonErrorMessage(error: string): string | undefined {
 }
 
 export function dashboardErrorDetails(error: string): string {
-  return redactSecrets(error);
+  return redactSecrets(stripUrlQuery(error));
 }
 
 export function dashboardErrorSummary(error: string): string {

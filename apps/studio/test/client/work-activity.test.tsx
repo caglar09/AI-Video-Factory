@@ -3,11 +3,12 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { msg } from "@ys/core";
 import type { WorkState, WorkStatusInfo } from "@ys/pipeline/light";
-import { explainWorkFailure, resolveStageLabel, workErrorDetailText, workErrorSummaryText } from "../../src/lib/work-failure.ts";
+import { explainWorkFailure, resolveStageLabel, tryAnotherModelHref, workErrorDetailText, workErrorSummaryText } from "../../src/lib/work-failure.ts";
 import { ActivityLine, ActivityLog } from "../../src/ui/activity-log.tsx";
 import { WorkLivePanel } from "../../src/ui/work-activity-panel.tsx";
 import { WorkFailureSummary } from "../../src/ui/work-failure-summary.tsx";
 import { WorkRetryButton } from "../../src/ui/work-retry-button.tsx";
+import { VideoWorkActivity } from "../../src/app/projects/[id]/works/[workId]/video-work-activity.tsx";
 import { json, renderIn, tr } from "./fixtures.tsx";
 
 const router = { refresh: vi.fn() };
@@ -139,6 +140,13 @@ describe("work failure explanation and summary", () => {
     const errorNoLastErr = explainWorkFailure(baseWork({ lastError: undefined }), { status: "error" }, "en")!;
     expect(errorNoLastErr.reason).toBeTruthy();
 
+    const emptyParamFallback = explainWorkFailure(
+      baseWork({ lastError: { stage: "generate", message: "", text: msg("gw.text", { text: "" }), at: "t" } }),
+      { status: "error", stage: "generate" },
+      "tr",
+    )!;
+    expect(emptyParamFallback.reason).toBe(tr("dashboard.errorFallback"));
+
     const errorEmptyMsg = explainWorkFailure(baseWork({ lastError: { stage: "generate", message: "   ", at: "t" } }), { status: "error" }, "en")!;
     expect(errorEmptyMsg.reason).toBeTruthy();
 
@@ -157,12 +165,27 @@ describe("work failure explanation and summary", () => {
       expect(exp.nextStep).toMatch(c.expectedNext);
       expect(exp.reason).not.toContain("tok123");
       expect(exp.reason).not.toContain("secret_999");
-      expect(exp.tryAnotherModelHref).toBe("/create/photo?project=p1&fromWork=w1");
+      expect(exp.tryAnotherModelHref).toBe("/create/photo?project=p1");
       if (c.agentLink) expect(exp.agentSettingsHref).toBe("/settings/agents");
     }
+    expect(tryAnotherModelHref(baseWork(), { fromWork: true })).toBe("/create/photo?project=p1&fromWork=w1");
 
-    const detail = workErrorDetailText({ message: "Bearer raw_123", text: msg("gw.http", { status: 401, url: "https://x?key=secret1", body: "bad" }) }, "en");
-    expect(detail).not.toContain("secret1");
+    const leakedBody = JSON.stringify({
+      error: { message: "Provider rate limit Bearer tok_leak" },
+      prompt: "SECRET_PROMPT_ECHO",
+      negativePrompt: "SECRET_NEG_ECHO",
+    });
+    const httpErr = { message: leakedBody, text: msg("gw.http", { status: 429, url: "https://api.x/gen?api_key=qsec", body: leakedBody }) };
+    const summaryText = workErrorSummaryText(httpErr, "en");
+    const detailText = workErrorDetailText(httpErr, "en");
+    for (const rendered of [summaryText, detailText]) {
+      expect(rendered).toContain("429");
+      expect(rendered).toContain("Provider rate limit Bearer [gizli]");
+      expect(rendered).not.toContain("SECRET_PROMPT_ECHO");
+      expect(rendered).not.toContain("SECRET_NEG_ECHO");
+      expect(rendered).not.toContain("qsec");
+      expect(rendered).not.toContain("tok_leak");
+    }
     expect(workErrorSummaryText({ message: "Bearer raw_123" }, "en")).toBe("Bearer [gizli]");
   });
 
@@ -170,7 +193,7 @@ describe("work failure explanation and summary", () => {
     const stalled = baseWork({ activeStage: "generate", heartbeatAt: "2020-01-01T00:00:00.000Z" });
     renderIn(<WorkFailureSummary work={stalled} status={{ status: "stalled", stage: "generate" }} />);
     expect(screen.getByText(/takılmış olabilir/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: tr("work.fail.tryAnotherModel") }).getAttribute("href")).toBe("/create/photo?project=p1&fromWork=w1");
+    expect(screen.getByRole("link", { name: tr("work.fail.tryAnotherModel") }).getAttribute("href")).toBe("/create/photo?project=p1");
     cleanup();
 
     const api = vi.fn(async () => json({ work: baseWork({ kind: "character" }) }, 200));
@@ -411,5 +434,67 @@ describe("WorkLivePanel polling", () => {
     );
     await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
     await act(async () => { view4.unmount(); });
+    cleanup();
+
+    // CLI'da çalışıyor olabilecek takılmış işte (job yoksa bile) yoklama sürer ve tamamlanınca durur.
+    let cliPoll = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      cliPoll++;
+      return cliPoll === 1
+        ? json({ work: baseWork({ activeStage: "generate" }), job: null, status: { status: "stalled", stage: "generate" } })
+        : json({ work: baseWork({ done: { brief: "t", prompt: "t", generate: "t", review: "t" } }), job: null, status: { status: "done" } });
+    }));
+    const stalledView = renderIn(
+      <WorkLivePanel
+        initialWork={baseWork({ activeStage: "generate", heartbeatAt: "2020-01-01T00:00:00.000Z" })}
+        initialJob={null}
+        initialStatus={{ status: "stalled", stage: "generate" }}
+        title="CLI stalled poll"
+        subtitle="Fotoğraf"
+      />,
+    );
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(cliPoll).toBe(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(cliPoll).toBe(2);
+    expect(screen.getByText(tr("work.status.done"))).toBeTruthy();
+    stalledView.unmount();
+    cleanup();
+
+    // VideoWorkActivity bağlı bölümün günlüğünü yoklar ve günceller (hata uyarısı, status/activity yokluğu ve done).
+    let vPoll = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      vPoll++;
+      if (vPoll === 1) return json({}, 500);
+      if (vPoll === 2) {
+        return json({
+          work: baseWork({ kind: "video", input: { episodeId: "ep-1" } }),
+          job: null,
+          status: { status: "running", stage: "render" },
+          activity: [{ at: "2026-12-04T10:00:05.000Z", stage: "render", level: "info", msg: "render completed" }],
+        });
+      }
+      return json({
+        work: baseWork({ kind: "video", input: { episodeId: "ep-1" }, done: { brief: "t", plan: "t", assets: "t", render: "t" } }),
+        job: null,
+      });
+    }));
+    const videoView = renderIn(
+      <VideoWorkActivity
+        initialWork={baseWork({ kind: "video", input: { episodeId: "ep-1" } })}
+        initialJob={null}
+        initialStatus={{ status: "running", stage: "brief" }}
+        initialActivity={[]}
+        episodeId="ep-1"
+        title="Video Work"
+      />,
+    );
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(screen.getByText(tr("work.fail.staleWarning"))).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(screen.getByText("render completed")).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(screen.getByText(tr("work.status.done"))).toBeTruthy();
+    videoView.unmount();
   });
 });

@@ -2,21 +2,33 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { msg } from "@ys/core";
-import { ProjectRepo, STALL_AFTER_MS } from "@ys/pipeline/light";
+import { LocalizedError, msg } from "@ys/core";
+import { ACTIVITY_LIMIT, ProjectRepo, STALL_AFTER_MS } from "@ys/pipeline/light";
 import { FsAssetStore } from "@ys/storage";
 
 const fake = vi.hoisted(() => ({
   store: undefined as unknown as FsAssetStore,
-  job: undefined as { status: "running" | "done" | "error"; label: string; log: string[]; startedAt: string } | undefined,
+  jobs: new Map<string, { status: "running" | "done" | "error"; label: string; log: string[]; startedAt: string }>(),
+  episode: null as Record<string, unknown> | null,
+  episodeMissing: false,
+  episodeLoadError: false,
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("../../src/lib/server", () => ({
   store: () => fake.store,
-  getJob: () => fake.job,
+  getJob: (id: string) => fake.jobs.get(id),
   startJob: vi.fn(),
-  repo: () => ({ summaries: async () => ({ episodes: [], notices: [] }) }),
+  repo: () => ({
+    summaries: async () => ({ episodes: [], notices: [] }),
+    load: async () => {
+      if (fake.episodeLoadError) throw new Error("unexpected episode read error");
+      if (fake.episodeMissing || !fake.episode) {
+        throw new LocalizedError(msg("err.episode.notFound", { id: "ep-1" }));
+      }
+      return fake.episode;
+    },
+  }),
   ledgerEntries: async () => [],
 }));
 
@@ -25,7 +37,10 @@ const { loadDashboardData } = await import("../../src/lib/dashboard.ts");
 
 const dirs: string[] = [];
 afterEach(() => {
-  fake.job = undefined;
+  fake.jobs.clear();
+  fake.episode = null;
+  fake.episodeMissing = false;
+  fake.episodeLoadError = false;
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
@@ -47,7 +62,7 @@ describe("GET /api/projects/[id]/works/[workId] status", () => {
 
     work.heartbeatAt = new Date().toISOString();
     await repo.saveWork(work);
-    fake.job = { status: "running", label: "job.photo", log: [], startedAt: new Date().toISOString() };
+    fake.jobs.set(work.id, { status: "running", label: "job.photo", log: [], startedAt: new Date().toISOString() });
     const runRes = await GET(new Request("http://localhost"), { params: Promise.resolve({ id: project.id, workId: work.id }) });
     expect(await runRes.json()).toMatchObject({ status: { status: "running", stage: "generate" } });
 
@@ -60,7 +75,7 @@ describe("GET /api/projects/[id]/works/[workId] status", () => {
     expect(fallbackRes.status).toBe(200);
 
     fake.store.get = origGet;
-    fake.job = undefined;
+    fake.jobs.clear();
     work.activeStage = undefined;
     work.lastError = {
       stage: "generate",
@@ -71,5 +86,67 @@ describe("GET /api/projects/[id]/works/[workId] status", () => {
     await repo.saveWork(work);
     const dashboard = await loadDashboardData();
     expect(dashboard.errorItems[0]?.errorText?.key).toBe("gw.noProvider");
+  });
+
+  it("returns bounded read-only episode activity and status for video works", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ys-video-api-"));
+    dirs.push(dir);
+    fake.store = new FsAssetStore(dir);
+    const repo = new ProjectRepo(fake.store);
+    const project = await repo.create("Video API");
+    const videoWork = await repo.createWork(project.id, "video", { episodeId: "ep-1" });
+
+    fake.episode = {
+      id: "ep-1",
+      createdAt: "2026-12-04T10:00:00.000Z",
+      input: { topic: "Uzay" },
+      done: {},
+      approved: {},
+      stats: {},
+      activity: Array.from({ length: 405 }, (_, i) => ({
+        at: "2026-12-04T10:00:00.000Z",
+        stage: "script",
+        level: "info",
+        msg: `ep line ${i + 1}`,
+      })),
+    };
+    fake.jobs.set("ep-1", { status: "running", label: "job.episode", log: ["step"], startedAt: "2026-12-04T10:00:00.000Z" });
+
+    const res = await GET(new Request("http://localhost"), { params: Promise.resolve({ id: project.id, workId: videoWork.id }) });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { activity: Array<{ msg: string }>; status: { status: string }; episodeMissing: boolean; job: { status: string } };
+    expect(body.episodeMissing).toBe(false);
+    expect(body.status.status).toBe("running");
+    expect(body.job.status).toBe("running");
+    expect(body.activity).toHaveLength(ACTIVITY_LIMIT);
+    expect(body.activity[0]?.msg).toBe("ep line 6");
+
+    fake.jobs.clear();
+    fake.episodeMissing = true;
+    const missingRes = await GET(new Request("http://localhost"), { params: Promise.resolve({ id: project.id, workId: videoWork.id }) });
+    expect(missingRes.status).toBe(200);
+    expect(await missingRes.json()).toMatchObject({ episodeMissing: true, activity: [] });
+
+    fake.episodeMissing = false;
+    fake.episodeLoadError = true;
+    const errRes = await GET(new Request("http://localhost"), { params: Promise.resolve({ id: project.id, workId: videoWork.id }) });
+    expect(errRes.status).toBe(500);
+
+    // Episode kilidi okunamadığında hata fırlatmaz, kilitsiz kabul edilir; geçersiz video inputunda standart yanıt döner.
+    fake.episodeLoadError = false;
+    const origGet2 = fake.store.get.bind(fake.store);
+    fake.store.get = async (key: string) => {
+      if (key.includes("ep-1")) throw new Error("ep lock fail");
+      return origGet2(key);
+    };
+    const lockFailRes = await GET(new Request("http://localhost"), { params: Promise.resolve({ id: project.id, workId: videoWork.id }) });
+    expect(lockFailRes.status).toBe(200);
+    fake.store.get = origGet2;
+
+    const badWork = { id: "bad-video", projectId: project.id, kind: "video", createdAt: new Date().toISOString(), input: { invalid: true }, done: {}, approved: {}, stats: {} };
+    await fake.store.put(`projects/${project.id}/works/${badWork.id}/state.json`, new TextEncoder().encode(JSON.stringify(badWork)));
+    const badRes = await GET(new Request("http://localhost"), { params: Promise.resolve({ id: project.id, workId: badWork.id }) });
+    expect(badRes.status).toBe(200);
+    expect((await badRes.json() as { activity?: unknown }).activity).toBeUndefined();
   });
 });
