@@ -124,6 +124,7 @@ export const GATEWAY_MESSAGES = {
   "agent.schema": { tr: "{agent}: şemaya uymayan çıktı: {detail}", en: "{agent}: output does not match the schema: {detail}" },
   "agent.acpMissing": { tr: "{agent}: ACP ajanı \"{backend}\" tanımlı değil (Modeller sayfası)", en: "{agent}: ACP agent \"{backend}\" is not set up (Models page)" },
   "agent.acpNoImages": { tr: "{agent}: {backend} görsel kabul etmiyor; bu ajan için görsel alan bir model seçin", en: "{agent}: {backend} does not accept images; pick a model that does for this agent" },
+  "agent.modelOverrideInvalid": { tr: "{agent}: seçilen ajan modeli katalogda izinli değil", en: "{agent}: selected agent model is not allowed by the catalog" },
   "agent.acpStop": { tr: "{agent}: ACP turu bitmeden durdu ({reason})", en: "{agent}: the ACP turn stopped early ({reason})" },
   "agent.acpError": { tr: "{agent} ({backend}/{model}): ACP hatası: {detail}", en: "{agent} ({backend}/{model}): ACP error: {detail}" },
   "agent.acpTool": { tr: "{agent}: ACP ajanı araç kullanmaya kalktı ({title}), çağrı kesildi", en: "{agent}: the ACP agent started using a tool ({title}), the call was stopped" },

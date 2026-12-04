@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatText, type AcpBackend } from "@ys/core";
+import { AGY_BACKEND, formatText, type AcpBackend } from "@ys/core";
 import { z } from "zod";
 import { AcpRpcError, AcpSession, AgentError, discoverAcp, extractJson, nearestEffort, needsShell, runStructured, spawnAcp } from "../src/index.ts";
 import { fakeAcp, type FakeOptions } from "./acp-fake.ts";
@@ -49,6 +49,15 @@ async function drive(p: Promise<unknown>, stepMs: number, steps = 20_000): Promi
 }
 
 describe("ACP ile yapılandırılmış çağrı", () => {
+  it("çağrı başına ACP modelini keşfedilmiş katalogdan doğrular", async () => {
+    const agent = fakeAcp({ config: true, turns: [{ text: '{"ok":true}' }] });
+    const selected = runStructured({ ...call, modelOverride: "acp:agy:m2" }, {
+      acp: [{ ...AGY_BACKEND, models: [{ id: "m2", name: "Model 2" }] }],
+      acpSpawn: agent.spawn,
+    });
+    await expect(selected).resolves.toMatchObject({ data: { ok: true }, model: "acp:agy:m2" });
+  });
+
   it("modeli ve çabayı seçer, talimatı/görselleri/şemayı gönderir, parça parça gelen JSON'u doğrular", async () => {
     const logs: string[] = [];
     const { agent, result } = run({ config: true, efforts: ["low", "high", "xhigh"], turns: [{ text: '```json\n{"ok": true}\n```' }] }, { images: [img] }, logs);

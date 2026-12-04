@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BudgetTier, Quality } from "./schemas.ts";
+import { AgentModelOverrides } from "./models.ts";
 
 export const ImageSizePreset = z.enum(["small", "medium", "large"]);
 export type ImageSizePreset = z.infer<typeof ImageSizePreset>;
@@ -17,6 +18,7 @@ export const PhotoWorkInput = z.object({
   tier: BudgetTier.default("economy"),
   quality: Quality.default("standard"),
   providerId: z.string().optional(),
+  agentModels: AgentModelOverrides.optional(),
   characterId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
   characterIds: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/)).max(4).default([]),
   referenceItemIds: z.array(z.string().min(1)).max(4).default([]),

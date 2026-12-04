@@ -162,6 +162,12 @@ export function parseAcpChoice(model: string): { backend: string; model: string 
 export const ModelSettings = z.record(z.string(), z.string());
 export type ModelSettings = Partial<Record<AgentRole, ModelSetting>>;
 
+/** İş girdisinde saklanan ajan başına katalog modeli seçimleri. */
+export const AgentModelOverrides = z.record(z.string(), z.enum(MODEL_CHOICES)).superRefine((value, ctx) => {
+  for (const role of Object.keys(value)) if (!Object.hasOwn(AGENT_ROLES, role)) ctx.addIssue({ code: "custom", path: [role], message: "Unknown agent role" });
+});
+export type AgentModelOverrides = z.infer<typeof AgentModelOverrides>;
+
 /**
  * Geçerli seçimleri süzer: bilinmeyen ajan ya da model sessizce atılır (eski ayar dosyası çalışmayı bozmaz). ACP seçimi,
  * ajanlar verilmişse yalnız tanımlı bir ajanın keşfedilmiş bir modeliyse kalır (silinen ajan çağrıyı düşürmesin).

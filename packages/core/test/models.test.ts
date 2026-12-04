@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { acpAllowed, acpChoice, acpCommandLine, AGY_BACKEND, CODEX_BACKEND, OPENCODE_BACKEND, cleanAcpSettings, cleanModelSettings, modelFor, parseAcpChoice } from "../src/models.ts";
+import { acpAllowed, acpChoice, acpCommandLine, AGY_BACKEND, AgentModelOverrides, CODEX_BACKEND, OPENCODE_BACKEND, cleanAcpSettings, cleanModelSettings, modelFor, parseAcpChoice } from "../src/models.ts";
 
 describe("ajan model seçimi", () => {
+  it("iş girdisindeki ajan seçimlerini yalnız rol ve model kataloğuyla kabul eder", () => {
+    expect(AgentModelOverrides.parse({ "model3d-designer": "claude-haiku-5-5" })).toEqual({ "model3d-designer": "claude-haiku-5-5" });
+    expect(AgentModelOverrides.safeParse({ "unknown-role": "claude-haiku-5-5" }).success).toBe(false);
+    expect(AgentModelOverrides.safeParse({ "model3d-designer": "gpt-custom" }).success).toBe(false);
+  });
   it("bilinmeyen ajan ve model atılır", () => {
     expect(cleanModelSettings({ "asset-gate": "claude-sonnet-5-5", "no-such-agent": "claude-opus-5-5", screenwriter: "gpt-x" })).toEqual({
       "asset-gate": "claude-sonnet-5-5",

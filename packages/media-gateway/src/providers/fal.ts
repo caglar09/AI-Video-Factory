@@ -59,6 +59,7 @@ const QUEUE_BASE = "https://queue.fal.run";
 export class FalAdapter implements ProviderAdapter {
   readonly local = false;
   readonly id: string;
+  readonly verified: boolean;
   readonly capabilities: readonly Capability[];
   readonly limits: ProviderLimits;
   readonly qualityPrior: number;
@@ -70,6 +71,7 @@ export class FalAdapter implements ProviderAdapter {
     private readonly apiKey: string,
   ) {
     this.id = spec.id;
+    this.verified = spec.verified;
     this.capabilities = spec.capabilities;
     this.limits = spec.limits;
     this.qualityPrior = spec.qualityPrior;

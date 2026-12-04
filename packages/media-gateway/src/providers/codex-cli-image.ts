@@ -20,6 +20,7 @@ export class CodexCliImageAdapter implements ProviderAdapter {
   readonly qualityPrior = 0.8;
   readonly price: PriceRule = { unit: "free" };
   readonly verified = false;
+  readonly billing = "subscription" as const;
   readonly priceSource = { url: "https://help.openai.com/", checked: "2026-12-03", note: msg("price.note.subscriptionQuota") };
   private queue: Promise<void> = Promise.resolve();
 

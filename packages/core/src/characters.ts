@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AgentModelOverrides } from "./models.ts";
 
 const CharacterId = z.string().regex(/^[a-z0-9][a-z0-9-]*$/);
 
@@ -75,5 +76,6 @@ export const CharacterWorkInput = z.object({
   budgetUsd: z.number().finite().positive(),
   tier: z.enum(["economy", "standard", "premium"]).default("economy"),
   providerId: z.string().optional(),
+  agentModels: AgentModelOverrides.optional(),
 });
 export type CharacterWorkInput = z.infer<typeof CharacterWorkInput>;

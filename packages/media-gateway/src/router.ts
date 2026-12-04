@@ -87,6 +87,7 @@ export function rankProviders(
 
   return adapters
     .filter((a) => supports(a, req))
+    .filter((a) => !req.providerId || a.id === req.providerId)
     .filter((a) => policy.useLocal !== false || !a.local)
     .filter((a) => !policy.allow || policy.allow.includes(a.id))
     .filter((a) => !policy.deny?.includes(a.id))

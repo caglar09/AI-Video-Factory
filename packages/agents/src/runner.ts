@@ -1,5 +1,5 @@
 import { query, type Options, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { LocalizedError, modelFor, msg, parseAcpChoice, type AcpBackend, type ModelSettings, type Msg, type Text } from "@ys/core";
+import { acpAllowed, cleanModelSettings, LocalizedError, modelFor, msg, parseAcpChoice, type AcpBackend, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { z } from "zod";
 import { AcpRpcError, AcpSession, AcpToolError, extractJson, type AcpBlock, type AcpSpawn } from "./acp.ts";
 
@@ -22,6 +22,8 @@ export interface AgentImage {
 export interface AgentCall<T> {
   name: string;
   model: string;
+  /** Yalnızca katalogdaki model; ACP seçimi yapılandırılmış izin listesinde de bulunmalıdır. */
+  modelOverride?: ModelSetting;
   system: string;
   prompt: string;
   /** Prompt metninden önce gönderilen görseller (görsel kalite kontrolü gibi işler için). */
@@ -188,7 +190,13 @@ export async function runStructured<T>(call: AgentCall<T>, deps: AgentDeps = {})
 
 async function runOnce<T>(call: AgentCall<T>, deps: AgentDeps): Promise<AgentResult<T>> {
   if (call.signal?.aborted) throw call.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
-  const model = modelFor(call.name, call.model, deps.models);
+  const acpOverride = call.modelOverride ? parseAcpChoice(call.modelOverride) : undefined;
+  if (acpOverride && !deps.acp?.some((backend) => backend.id === acpOverride.backend && acpAllowed(backend) && backend.models.some((model) => model.id === acpOverride.model))) {
+    throw new LocalizedError(msg("agent.modelOverrideInvalid", { agent: call.name }));
+  }
+  const override = call.modelOverride ? cleanModelSettings({ [call.name]: call.modelOverride }, deps.acp) : undefined;
+  if (call.modelOverride && !override?.[call.name as keyof ModelSettings]) throw new LocalizedError(msg("agent.modelOverrideInvalid", { agent: call.name }));
+  const model = modelFor(call.name, call.model, { ...deps.models, ...override });
   deps.log?.(`ajan: ${call.name} (${model})`);
   const acp = parseAcpChoice(model);
   if (acp) return runAcp(call, model, acp, deps);
