@@ -46,12 +46,17 @@ function parseLock(bytes: Uint8Array | null, id: string): RunLock | undefined {
   }
 }
 
-/** Canlı kilit (yoksa ya da sahibi ölmüşse undefined). */
-export async function liveLock(store: AssetStore, id: string): Promise<RunLock | undefined> {
-  const lock = parseLock(await store.get(lockKey(id)), id);
+/** Belirli bir anahtardaki canlı kilit (yoksa ya da sahibi ölmüşse undefined). */
+export async function liveLockForKey(store: AssetStore, id: string, key: string): Promise<RunLock | undefined> {
+  const lock = parseLock(await store.get(key), id);
   if (!lock) return undefined;
   if (lock.host !== hostname()) return lock;
   return alive(lock.pid) ? lock : undefined;
+}
+
+/** Canlı kilit (yoksa ya da sahibi ölmüşse undefined). */
+export async function liveLock(store: AssetStore, id: string): Promise<RunLock | undefined> {
+  return liveLockForKey(store, id, lockKey(id));
 }
 
 /**

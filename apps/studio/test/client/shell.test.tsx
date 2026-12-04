@@ -70,6 +70,7 @@ describe("NavMenu", () => {
     expect(links[0]!.textContent).toContain("Yeni bölüm");
     expect(links[0]!.className).not.toContain("ring-2");
     expect(screen.getByRole("link", { name: "Maliyetler" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Projeler" }).getAttribute("href")).toBe("/projects");
     expect(screen.getByRole("link", { name: "Araçlar" }).getAttribute("href")).toBe("/tools");
     expect(screen.getByRole("link", { name: "Bölümler" }).getAttribute("aria-current")).toBeNull();
     cleanup();
@@ -90,6 +91,7 @@ describe("NavMenu", () => {
     expect(isActive("/", "/episodes/new")).toBe(false);
     expect(isActive("/", "/costs")).toBe(false);
     expect(isActive("/tools", "/tools/photo")).toBe(true);
+    expect(isActive("/projects", "/projects/p1")).toBe(true);
     expect(isActive("/characters", "/characters/x")).toBe(true);
     expect(isActive("/costs", "/costsx")).toBe(false);
   });

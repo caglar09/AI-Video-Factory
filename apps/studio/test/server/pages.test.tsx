@@ -120,6 +120,19 @@ vi.mock("../../src/app/dev-tools/dev-tools-panel", () => ({
   ),
 }));
 vi.mock("../../src/app/models/models-form", () => ({ ModelsForm: ({ initial }: { initial: object }) => <div data-models={JSON.stringify(initial)} /> }));
+vi.mock("../../src/app/projects/projects-board", () => ({
+  ProjectsBoard: ({ initialProjects }: { initialProjects: { project: { id: string } }[] }) => (
+    <div data-projects-board={initialProjects.map((p) => p.project.id).join("|")} />
+  ),
+}));
+vi.mock("../../src/app/projects/project-actions", () => ({
+  ProjectActions: ({ projectId, autoVideo }: { projectId: string; autoVideo: boolean }) => (
+    <div data-project-actions={projectId} data-auto={String(autoVideo)} />
+  ),
+}));
+vi.mock("../../src/app/projects/[id]/photo-retry-button", () => ({
+  PhotoRetryButton: ({ workId }: { workId: string }) => <button data-photo-retry={workId} type="button" />,
+}));
 vi.mock("../../src/app/locale-provider", () => ({
   LocaleProvider: ({ locale, children }: { locale: string; children: ReactNode }) => <div data-locale={locale}>{children}</div>,
   LanguageSwitch: () => <span data-lang-switch="" />,
@@ -140,6 +153,8 @@ const PhotoToolPage = (await import("../../src/app/tools/photo/page.tsx")).defau
 const Model3dToolPage = (await import("../../src/app/tools/model3d/page.tsx")).default;
 const Model3dWorkPage = (await import("../../src/app/tools/model3d/[projectId]/[workId]/page.tsx")).default;
 const GalleryPage = (await import("../../src/app/gallery/page.tsx")).default;
+const ProjectsPage = (await import("../../src/app/projects/page.tsx")).default;
+const ProjectDetailPage = (await import("../../src/app/projects/[id]/page.tsx")).default;
 const EpisodePage = (await import("../../src/app/episodes/[id]/page.tsx")).default;
 const NewEpisodePage = (await import("../../src/app/episodes/new/page.tsx")).default;
 const layout = await import("../../src/app/layout.tsx");
@@ -740,5 +755,77 @@ describe("Kök yerleşim", () => {
     expect(text(h)).toContain("Yeni sürüm çıktı: v1.3.0 (şu an v1.2.3).");
     expect(h).toContain('href="https://github.com/r/v1.3.0"');
     expect(text(h)).toContain("git pull && pnpm install && pnpm studio:build");
+  });
+});
+
+describe("Projeler sayfaları", () => {
+  it("renders /projects empty, with summaries and AutoRefresh when a work is running", async () => {
+    const emptyHtml = await html(ProjectsPage());
+    expect(emptyHtml).toContain('data-projects-board=""');
+    expect(emptyHtml).not.toContain("data-refresh");
+
+    const repo = new ProjectRepo(fake.store);
+    const project = await repo.create("Liste Projesi");
+    const runningWork = await repo.createWork(project.id, "photo", { prompt: "koşuyor" });
+    fake.job = { status: "running", log: [] };
+    const busyHtml = await html(ProjectsPage());
+    expect(busyHtml).toContain(`data-projects-board="${project.id}"`);
+    expect(busyHtml).toContain('data-refresh="4000"');
+    fake.job = undefined;
+    expect(runningWork.id).toBeTruthy();
+  });
+
+  it("renders /projects/[id] with empty works, full details, waiting/errors/outputs, and notFound", async () => {
+    await expect(ProjectDetailPage({ params: Promise.resolve({ id: "missing" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(ProjectDetailPage({ params: Promise.resolve({ id: "../bad" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+
+    const repo = new ProjectRepo(fake.store);
+    const emptyProj = await repo.create("Boş Proje");
+    const emptyDetail = await html(ProjectDetailPage({ params: Promise.resolve({ id: emptyProj.id }) }));
+    expect(text(emptyDetail)).toContain("Boş Proje");
+    expect(text(emptyDetail)).toContain("Bu projede henüz bir üretim başlatılmamış.");
+
+    const rich = await repo.create("Zengin Proje", { kind: "auto-video" });
+    const epWait = ep("ep-wait-proj", { done: { style: "t", story: "t", script: "t" }, waitingFor: "script" });
+    const epRun = ep("ep-run-proj", { stats: { style: { startedAt: new Date().toISOString() } }, heartbeatAt: new Date().toISOString() });
+    const epStalled = ep("ep-stalled-proj", { stats: { style: { startedAt: "2020-01-01T00:00:00.000Z" } }, heartbeatAt: "2020-01-01T00:00:00.000Z" });
+    fake.episodes = [epWait, epRun, epStalled];
+    await repo.createWork(rich.id, "video", { episodeId: epWait.id, preset: "youtube", characterIds: [] });
+    await repo.createWork(rich.id, "video", { episodeId: epRun.id, preset: "tiktok", characterIds: [] });
+    await repo.createWork(rich.id, "video", { episodeId: epStalled.id, preset: "youtube", characterIds: [] });
+    await repo.createWork(rich.id, "video", { episodeId: "ep-gone", preset: "youtube", characterIds: [] });
+    const photoErr = await repo.createWork(rich.id, "photo", { prompt: "Kedi", budgetUsd: 1 });
+    photoErr.lastError = { stage: "generate", message: "Sağlayıcı hatası", at: "t" };
+    await repo.saveWork(photoErr);
+    const modelWait = await repo.createWork(rich.id, "model3d", { prompt: "Masa" });
+    modelWait.waitingFor = "preview";
+    await repo.saveWork(modelWait);
+    const modelErr = await repo.createWork(rich.id, "model3d", { prompt: "Bozuk" });
+    modelErr.lastError = { stage: "plan", message: "Tarif geçersiz", at: "t" };
+    await repo.saveWork(modelErr);
+
+    await addGalleryItem(fake.store, new Uint8Array([1, 2]), {
+      media: "image", mimeType: "image/png",
+      source: { kind: "photo", projectId: rich.id, workId: photoErr.id, stage: "generate" },
+      characterIds: [], tags: [],
+    });
+    await addGalleryItem(fake.store, new Uint8Array([0x67, 0x6c, 0x54, 0x46]), {
+      media: "model3d", mimeType: "model/gltf-binary",
+      source: { kind: "model3d", projectId: rich.id, workId: modelWait.id, stage: "build" },
+      characterIds: [], tags: [],
+    });
+
+    const richHtml = await html(ProjectDetailPage({ params: Promise.resolve({ id: rich.id }) }));
+    expect(richHtml).toContain('data-refresh="4000"');
+    expect(richHtml).toContain('data-auto="true"');
+    expect(richHtml).toContain(`data-photo-retry="${photoErr.id}"`);
+    expect(text(richHtml)).toContain("Otomatik video");
+    expect(text(richHtml)).toContain("Onay bekleyenler");
+    expect(text(richHtml)).toContain("Hatalı veya durmuş üretimler");
+    expect(text(richHtml)).toContain("Son çıktılar");
+    expect(text(richHtml)).toContain("Bağlı bölüm silinmiş");
+    expect(text(richHtml)).toContain("3D · GLB");
+    expect(richHtml).toContain(`href="/episodes/${epWait.id}"`);
+    expect(richHtml).toContain(`href="/tools/model3d/${rich.id}/${modelWait.id}"`);
   });
 });

@@ -1,11 +1,32 @@
 import { msg } from "@ys/core";
-import { ProjectRepo } from "@ys/pipeline/light";
+import { isAutoVideoProject, ProjectRepo } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../lib/api";
+import { loadProjectSummaries } from "../../../lib/projects";
 import { store } from "../../../lib/server";
 
 export async function GET(req: Request) {
   try {
-    return Response.json({ projects: await new ProjectRepo(store()).list() });
+    const query = new URL(req.url).searchParams;
+    if (query.get("summary") === "1") {
+      return Response.json({ projects: await loadProjectSummaries() });
+    }
+    const repo = new ProjectRepo(store());
+    const all = await repo.list();
+    if (query.get("includeAuto") === "1") {
+      return Response.json({ projects: all });
+    }
+    // D2: video ön ayarının otomatik açtığı projeler seçicilerde gizlenir.
+    const visible = (
+      await Promise.all(
+        all.map(async (project) => {
+          if (project.kind === "auto-video") return null;
+          if (project.kind === "standard") return project;
+          const works = await repo.listWorks(project.id);
+          return isAutoVideoProject(project, works) ? null : project;
+        }),
+      )
+    ).filter((project): project is NonNullable<typeof project> => project !== null);
+    return Response.json({ projects: visible });
   } catch (e) {
     return errorResponse(req, e, 500);
   }
