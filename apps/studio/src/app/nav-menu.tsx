@@ -9,6 +9,7 @@ import { useI18n } from "./locale-provider";
 const ITEMS: { href: string; label: MessageKey }[] = [
   { href: "/", label: "nav.episodes" },
   { href: "/projects", label: "nav.projects" },
+  { href: "/library", label: "nav.library" },
   { href: "/tools", label: "nav.tools" },
   { href: "/costs", label: "nav.costs" },
   { href: "/pricing", label: "nav.pricing" },

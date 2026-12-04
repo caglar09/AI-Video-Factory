@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { formatText, isLocalizedError, WORK_KINDS_BY_ID } from "@ys/core";
-import { FsAssetStore, putJson } from "@ys/storage";
+import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 import { GATES, STAGES, type EpisodeState } from "../src/state.ts";
 import { summarizeEpisode } from "../src/summaries.ts";
-import { addGalleryItem, deleteProject, getOrCreateGeneralProject, isAutoVideoProject, listGallery, migrateEpisodes, projectDeleteImpact, ProjectRepo, projectPrefixes, projectSummaries, runWork, workStatus, type WorkState } from "../src/works.ts";
+import { addGalleryItem, deleteGalleryItem, deleteProject, getOrCreateGeneralProject, isAutoVideoProject, listGallery, migrateEpisodes, projectDeleteImpact, ProjectRepo, projectPrefixes, projectSummaries, queryGallery, runWork, updateGalleryItem, workStatus, type WorkState } from "../src/works.ts";
 
 class FakeStore {
   files = new Map<string, Uint8Array>();
@@ -49,6 +49,20 @@ function pausedMigrationStore() {
 }
 
 const store = () => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-works-")));
+class GalleryTrackingStore extends FsAssetStore {
+  itemLists = 0;
+  itemReads = 0;
+  failItemRead?: string;
+  override async list(prefix: string) {
+    if (prefix === "gallery/items/") this.itemLists++;
+    return super.list(prefix);
+  }
+  override async get(key: string) {
+    if (key.startsWith("gallery/items/")) this.itemReads++;
+    if (key === this.failItemRead) throw new Error("item read failed");
+    return super.get(key);
+  }
+}
 const meta = (projectId: string, kind: "photo" | "character" = "photo") => ({
   media: "image" as const, mimeType: "image/png", source: { kind, projectId, workId: "w1", stage: "generate" },
   characterIds: ["c1"], tags: ["t"],
@@ -346,9 +360,13 @@ describe("gallery helpers", () => {
     expect(first.bytes).toBe(3);
     expect(await listGallery(s)).toHaveLength(2);
     expect(await listGallery(s, { kind: "photo", projectId: "p1", characterId: "c1" })).toHaveLength(1);
+    const searchable = await addGalleryItem(s, new Uint8Array([8]), { ...meta("p1"), title: "İstanbul", stylePack: "ink" });
+    const day = searchable.createdAt.slice(0, 10);
+    expect(await listGallery(s, { q: "ISTANBUL", stylePack: "ink", from: day, to: day })).toEqual([searchable]);
+    expect(await listGallery(s, { from: "9999-12-30" })).toEqual([]);
     expect(await listGallery(s, { projectId: "missing" })).toEqual([]);
     await s.put("gallery/items/bad.json", new TextEncoder().encode("{"));
-    expect(await listGallery(s)).toHaveLength(2);
+    expect(await listGallery(s)).toHaveLength(3);
   });
 
   it("uses MIME fallback extension and rejects unsupported item metadata", async () => {
@@ -366,9 +384,151 @@ describe("gallery helpers", () => {
     expect(await listGallery(s)).toHaveLength(2);
     await expect(listGallery(s, { projectId: "../p" })).rejects.toSatisfy(isLocalizedError);
   });
+
+  it("filters and pages from the versioned index, exposes scoped options, rebuilds only when absent or stale, and indexes updates/deletes", async () => {
+    const s = new GalleryTrackingStore(mkdtempSync(join(tmpdir(), "ys-gallery-index-")));
+    const first = await addGalleryItem(s, new Uint8Array([1]), { ...meta("p1"), title: "First", stylePack: "ink" });
+    const second = await addGalleryItem(s, new Uint8Array([2]), { ...meta("p1"), title: "Second", stylePack: "noir", characterIds: ["c2"] });
+    const third = await addGalleryItem(s, new Uint8Array([3]), { ...meta("p2"), title: "Third", stylePack: "paper", characterIds: ["c3"] });
+    await addGalleryItem(s, new Uint8Array([4]), { ...meta("p1"), title: "Fourth", stylePack: "velvet", characterIds: ["c4"] });
+    const raw = await s.get("gallery/index.json");
+    const indexed = JSON.parse(new TextDecoder().decode(raw!)) as { version: number; items: Record<string, unknown>[] };
+    expect(indexed).toMatchObject({ version: 1 });
+    expect(indexed.items.find((row) => row.id === first.id)).toMatchObject({ kind: "photo", projectId: "p1", characterIds: ["c1"], style: "ink", status: "completed", title: "First" });
+
+    s.itemLists = 0;
+    s.itemReads = 0;
+    const page = await queryGallery(s, { projectId: "p1", characterId: "c1", limit: 1 });
+    expect(page).toMatchObject({ total: 1, items: [first], characterIds: ["c1", "c2", "c4"], styles: ["ink", "noir", "velvet"] });
+    expect(s.itemLists).toBe(0);
+    expect(s.itemReads).toBe(1);
+    const pastEnd = await queryGallery(s, { projectId: "p1", offset: 40, limit: 1 });
+    expect(pastEnd.items).toEqual([]);
+    expect(pastEnd.characterIds).toContain("c4");
+    expect(pastEnd.styles).toContain("velvet");
+
+    const modified = { ...indexed, items: indexed.items.map((row) => row.id === second.id ? { ...row, status: "waiting" } : row) };
+    await s.put("gallery/index.json", new TextEncoder().encode(JSON.stringify(modified)));
+    expect((await queryGallery(s, { status: "completed", limit: 10 })).total).toBe(3);
+    await updateGalleryItem(s, { ...second, title: "Renamed", stylePack: "updated" });
+    expect((await queryGallery(s, { q: "renamed", stylePack: "updated" })).items).toMatchObject([{ id: second.id, title: "Renamed" }]);
+    expect(await deleteGalleryItem(s, third.id)).toBe(true);
+    expect(await deleteGalleryItem(s, globalThis.crypto.randomUUID())).toBe(false);
+    expect((await queryGallery(s, { projectId: "p2" })).total).toBe(0);
+    await expect(deleteGalleryItem(s, "invalid")).rejects.toSatisfy(isLocalizedError);
+    await expect(updateGalleryItem(s, { ...third, title: "Missing" })).rejects.toSatisfy(isLocalizedError);
+
+    s.failItemRead = `gallery/items/${first.id}.json`;
+    expect(await queryGallery(s, { characterId: "c1" })).toMatchObject({ total: 1, items: [] });
+    s.failItemRead = undefined;
+    await s.put("gallery/items/bad.json", new TextEncoder().encode("{"));
+    await s.put("gallery/items/null.json", new TextEncoder().encode("null"));
+    await s.delete("gallery/index.json");
+    s.itemLists = 0;
+    expect((await queryGallery(s)).total).toBe(3);
+    expect(s.itemLists).toBe(1);
+    await queryGallery(s);
+    expect(s.itemLists).toBe(1);
+    await s.put("gallery/index.json", new TextEncoder().encode(JSON.stringify({ version: 0, items: [] })));
+    s.itemLists = 0;
+    expect((await queryGallery(s)).total).toBe(3);
+    expect(s.itemLists).toBe(1);
+    await s.put("gallery/index.json", new TextEncoder().encode("{"));
+    s.itemLists = 0;
+    expect((await queryGallery(s)).total).toBe(3);
+    expect(s.itemLists).toBe(1);
+    await s.put("gallery/index.json", new TextEncoder().encode(JSON.stringify({ version: 1, items: [null] })));
+    s.itemLists = 0;
+    expect((await queryGallery(s)).total).toBe(3);
+    expect(s.itemLists).toBe(1);
+  });
+
+  it("keeps concurrent gallery additions in the CAS index", async () => {
+    const s = store();
+    const created = await Promise.all(Array.from({ length: 12 }, (_, i) => addGalleryItem(s, new Uint8Array([i]), { ...meta("p1"), title: `Output ${i}` })));
+    const result = await queryGallery(s, { limit: 24 });
+    expect(result.total).toBe(12);
+    expect(result.items.map((item) => item.id).sort()).toEqual(created.map((item) => item.id).sort());
+  });
+
+  it("fails closed when the backing store cannot atomically write the index", async () => {
+    const inner = store();
+    const noCas: AssetStore = {
+      put: (key, bytes) => inner.put(key, bytes),
+      get: (...args) => inner.get(...args),
+      list: (...args) => inner.list(...args),
+      delete: (...args) => inner.delete(...args),
+    };
+    await expect(queryGallery(noCas)).rejects.toSatisfy(isLocalizedError);
+    await expect(addGalleryItem(noCas, new Uint8Array([1]), meta("p1"))).rejects.toSatisfy(isLocalizedError);
+    expect(await inner.list("gallery/items/")).toEqual([]);
+  });
+
+  it("retries a contended index CAS a bounded number of times and fails closed", async () => {
+    const inner = store();
+    const conflicted: AssetStore = {
+      put: (key, bytes) => inner.put(key, bytes),
+      get: (key) => inner.get(key),
+      list: (prefix) => inner.list(prefix),
+      delete: (key) => inner.delete(key),
+      compareAndSwap: async () => false,
+    };
+    await expect(queryGallery(conflicted)).rejects.toSatisfy(isLocalizedError);
+    await expect(addGalleryItem(conflicted, new Uint8Array([2]), meta("p1"))).rejects.toSatisfy(isLocalizedError);
+    expect(await inner.list("gallery/items/")).toEqual([]);
+  });
+
+  it("restores the index entry if deleting an output record fails", async () => {
+    class DeleteOnceStore extends FsAssetStore {
+      failKey = "";
+      override async delete(key: string): Promise<void> {
+        if (key === this.failKey) {
+          this.failKey = "";
+          throw new Error("delete failed");
+        }
+        return super.delete(key);
+      }
+    }
+    const s = new DeleteOnceStore(mkdtempSync(join(tmpdir(), "ys-gallery-delete-")));
+    const item = await addGalleryItem(s, new Uint8Array([3]), meta("p1"));
+    s.failKey = `gallery/items/${item.id}.json`;
+    await expect(deleteGalleryItem(s, item.id)).rejects.toThrow("delete failed");
+    expect((await queryGallery(s)).items).toMatchObject([{ id: item.id }]);
+  });
+
+  it("propagates failed deletes when the item is missing or its metadata is unreadable", async () => {
+    class DeleteFailStore extends FsAssetStore {
+      failKey = "";
+      override async delete(key: string): Promise<void> {
+        if (key === this.failKey) throw new Error("delete failed");
+        return super.delete(key);
+      }
+    }
+    const missingStore = new DeleteFailStore(mkdtempSync(join(tmpdir(), "ys-gallery-delete-missing-")));
+    const missingId = globalThis.crypto.randomUUID();
+    missingStore.failKey = `gallery/items/${missingId}.json`;
+    await expect(deleteGalleryItem(missingStore, missingId)).rejects.toThrow("delete failed");
+
+    const unreadableStore = new DeleteFailStore(mkdtempSync(join(tmpdir(), "ys-gallery-delete-unreadable-")));
+    const item = await addGalleryItem(unreadableStore, new Uint8Array([4]), meta("p1"));
+    const key = `gallery/items/${item.id}.json`;
+    await unreadableStore.put(key, new TextEncoder().encode("{"));
+    unreadableStore.failKey = key;
+    await expect(deleteGalleryItem(unreadableStore, item.id)).rejects.toThrow("delete failed");
+    expect((await queryGallery(unreadableStore)).total).toBe(0);
+  });
 });
 
 describe("deleteProject", () => {
+  it("prunes indexed entries whose metadata disappeared before project deletion", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Missing output metadata");
+    const item = await addGalleryItem(s, new Uint8Array([1]), meta(project.id));
+    await s.delete(`gallery/items/${item.id}.json`);
+    expect(await deleteProject(s, project.id)).toBe(1);
+    expect((await queryGallery(s)).total).toBe(0);
+  });
+
   it("removes project files and matching gallery records but keeps shared blobs", async () => {
     const s = store();
     await new ProjectRepo(s).create("A").then(async (p) => addGalleryItem(s, new Uint8Array([7]), meta(p.id)));

@@ -14,7 +14,7 @@ import {
 import { AgentError, assetGate, assetGuess, type AgentDeps, type AgentImage } from "@ys/agents";
 import type { MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
-import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
+import { addGalleryItem, deleteGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
 import { CharacterRepository } from "./characters.ts";
 
 const EXPRESSIONS = ["happy", "sad", "angry", "surprised"] as const;
@@ -232,7 +232,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
                 tags: ["identity-card", `identity:${slot.id}`, `quality:${passed ? "passed" : "rejected"}`, identityAttempt],
                 providerId: pending.providerId, costMicros: pending.costMicros,
               });
-              if (bestItemId && bestItemId !== item.id) await deps.store.delete(`gallery/items/${bestItemId}.json`);
+              if (bestItemId && bestItemId !== item.id) await deleteGalleryItem(deps.store, bestItemId);
               bestItemId = item.id;
               bestScores = scores;
               bestPassed = passed;
