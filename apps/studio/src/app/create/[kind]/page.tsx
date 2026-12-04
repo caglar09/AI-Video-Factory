@@ -30,7 +30,7 @@ export default async function CreateKindPage({
   searchParams,
 }: {
   params: Promise<{ kind: string }>;
-  searchParams: Promise<{ series?: string; kind?: string; characterId?: string; project?: string }>;
+  searchParams: Promise<{ series?: string; kind?: string; characterId?: string; project?: string; ref?: string }>;
 }) {
   const { kind: rawKind } = await params;
   if (!Object.hasOwn(WORK_KINDS_BY_ID, rawKind)) notFound();

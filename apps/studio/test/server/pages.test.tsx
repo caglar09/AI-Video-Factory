@@ -84,11 +84,12 @@ vi.mock("../../src/app/game-asset-form", () => ({ GameAssetForm: () => <div data
 vi.mock("../../src/app/youtube-form", () => ({ YoutubeForm: () => <div data-youtube-form="" /> }));
 vi.mock("../../src/app/motion-form", () => ({ MotionForm: () => <div data-motion-form="" /> }));
 vi.mock("../../src/app/new-episode-form", () => ({
-  NewEpisodeForm: ({ series, initialSeries, bank, drawingNeeded, samples, video }: { series: { name: string }[]; initialSeries?: string; bank: { name: string }[]; drawingNeeded: { name: string }[]; samples: object; video?: boolean }) => (
+  NewEpisodeForm: ({ series, initialSeries, initialPresenter, bank, drawingNeeded, samples, video }: { series: { name: string }[]; initialSeries?: string; initialPresenter?: string; bank: { name: string }[]; drawingNeeded: { name: string }[]; samples: object; video?: boolean }) => (
     <div
       data-video={video ? "true" : ""}
       data-form={series.map((s) => s.name).join("|")}
       data-initial={initialSeries ?? ""}
+      data-presenter={initialPresenter ?? ""}
       data-bank={bank.map((c) => c.name).join("|")}
       data-drawing-needed={drawingNeeded.map((c) => c.name).join("|")}
       data-samples={Object.keys(samples).join("|")}
@@ -673,6 +674,7 @@ describe("Karakter detayı", () => {
     const projectRepo = new ProjectRepo(fake.store);
     const project = await projectRepo.create("Portraits");
     const image = await addGalleryItem(fake.store, new Uint8Array([1]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: "identity", stage: "identity" }, title: "Front", characterIds: [character.id], tags: [] });
+    await addGalleryItem(fake.store, new Uint8Array([2]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: "photo-work", stage: "generate" }, title: "Cafe", characterIds: [], tags: [] });
     await repository.saveIdentityCard(character.id, { id: "mira-card", characterId: character.id, views: { front: image.id }, expressions: [{ id: "e1", label: "happy", itemId: image.id }], poses: [{ id: "p1", label: "standing", itemId: image.id }], status: "draft", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     const result = await html(CharacterDetailPage({ params: Promise.resolve({ id: character.id }) }));
     expect(text(result)).toContain("Kullanıldığı yerler");
@@ -737,6 +739,8 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
     expect(h).toContain('data-form="Osmanlı"');
     expect(h).toContain('data-initial="Osmanlı"');
     expect(await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ series: "", kind: "topic" }) }))).toContain('data-initial=""');
+    expect(await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ ref: "gallery-item-1" }) }))).toContain('data-presenter=""');
+    expect(await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ characterId: "mina", ref: "gallery-item-1" }) }))).toContain('data-presenter="mina"');
   });
 
   it("video sekmelerini ve proje geri bağlantısını destekler", async () => {

@@ -2,6 +2,8 @@ import { designModel3d, type AgentDeps, type AgentError, type AgentResult, type 
 import { LocalizedError, Model3dBuildOutput, Model3dRecipe, Model3dWorkInput, msg, stylePackOf, trText } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { addGalleryItem, listGallery, type WorkModule, type WorkState } from "./works.ts";
+import { CharacterRepository } from "./characters.ts";
+import { measureImage } from "./image-profile.ts";
 
 export interface Model3dWorkDependencies {
   store: AssetStore;
@@ -19,14 +21,35 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
     stages: {
       plan: async (state, { signal }) => {
         const input = Model3dWorkInput.parse(state.input);
-        const style = input.stylePackId ? stylePackOf(input.stylePackId) : undefined;
-        if (input.stylePackId && !style) throw new LocalizedError(msg("err.model3d.stylePack"));
+        let stylePackId = input.stylePackId;
+        let characterIds: string[] = [];
+        let characterStyle: { name?: string; artStyle?: string } | undefined;
+        if (input.characterId) {
+          const character = await new CharacterRepository(deps.store).get(input.characterId);
+          if (!character) throw new LocalizedError(msg("err.photo.characterNotReady", { id: input.characterId }));
+          stylePackId ??= character.stylePack;
+          characterStyle = { name: character.name, artStyle: character.artStyle };
+          characterIds = [character.id];
+        }
+        let referenceBytes: Uint8Array | undefined;
+        if (input.referenceItemId) {
+          const item = (await listGallery(deps.store, { projectId: state.projectId })).find((candidate) => candidate.id === input.referenceItemId);
+          const bytes = item?.media === "image" && item.mimeType.startsWith("image/") ? await deps.store.get(item.key) : undefined;
+          if (!item || !bytes) throw new LocalizedError(msg("err.photo.referenceMissing", { id: input.referenceItemId }));
+          stylePackId ??= item.stylePack;
+          referenceBytes = bytes;
+          characterIds = [...new Set([...characterIds, ...item.characterIds])];
+        }
+        const style = stylePackId ? stylePackOf(stylePackId) : undefined;
+        if (stylePackId && !style) throw new LocalizedError(msg("err.model3d.stylePack"));
+        const palette = referenceBytes ? (await measureImage(referenceBytes)).palette.map((color) => color.color) : input.paletteColors?.length ? input.paletteColors : style?.palette;
+        state.input.resolvedStylePackId = stylePackId;
+        state.input.resolvedCharacterIds = characterIds;
         if (Model3dRecipe.safeParse(state.input.model3dRecipe).success) return;
-
-        const palette = input.paletteColors?.length ? input.paletteColors : style?.palette;
         const planInput: Model3dPlanInput = {
           prompt: input.prompt,
-          ...(style ? { styleName: style.name.en, artStyle: style.artStyle } : {}),
+          ...((style?.name.en ?? characterStyle?.name) ? { styleName: style?.name.en ?? characterStyle?.name } : {}),
+          ...((style?.artStyle ?? characterStyle?.artStyle) ? { artStyle: style?.artStyle ?? characterStyle?.artStyle } : {}),
           ...(palette?.length ? { palette } : {}),
         };
         const raw = await (deps.planModel ?? ((req, opts) => designModel3d(req, deps.agentDeps, {
@@ -43,6 +66,8 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
         const input = Model3dWorkInput.parse(state.input);
         const recipe = Model3dRecipe.safeParse(state.input.model3dRecipe);
         if (!recipe.success) throw new LocalizedError(msg("err.model3d.recipeMissing"));
+        const stylePackId = typeof state.input.resolvedStylePackId === "string" ? state.input.resolvedStylePackId : input.stylePackId;
+        const characterIds = Array.isArray(state.input.resolvedCharacterIds) ? state.input.resolvedCharacterIds.filter((id): id is string => typeof id === "string") : input.characterId ? [input.characterId] : [];
 
         const existingOutput = Model3dBuildOutput.safeParse(state.input.model3dOutput);
         if (existingOutput.success && (await deps.store.get(existingOutput.data.fileKey))) return;
@@ -58,9 +83,9 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
           source: { kind: "model3d", projectId: state.projectId, workId: state.id, stage: "build" },
           title: recipe.data.title,
           prompt: input.prompt,
-          ...(input.stylePackId ? { stylePack: input.stylePackId } : {}),
-          characterIds: [],
-          tags: ["model3d", `parts:${recipe.data.parts.length}`, ...groups.map((group) => `group:${group}`)],
+          ...(stylePackId ? { stylePack: stylePackId } : {}),
+          characterIds,
+          tags: ["model3d", `parts:${recipe.data.parts.length}`, ...(input.referenceItemId ? [`palette-reference:${input.referenceItemId}`] : []), ...groups.map((group) => `group:${group}`)],
         });
         state.input.model3dOutput = Model3dBuildOutput.parse({
           fileKey: item.key,

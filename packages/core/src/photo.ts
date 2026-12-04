@@ -18,6 +18,8 @@ export const PhotoWorkInput = z.object({
   quality: Quality.default("standard"),
   providerId: z.string().optional(),
   characterId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
+  characterIds: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/)).max(4).default([]),
+  referenceItemIds: z.array(z.string().min(1)).max(4).default([]),
   // Eski fotoğraf işleri tavan alanı eklenmeden kaydedilmiş olabilir; üretim öncesi tavanı ayrıca doğrula.
   budgetUsd: z.number().finite().positive().optional(),
 }).superRefine((input, ctx) => {
@@ -36,6 +38,9 @@ export const PhotoWorkInput = z.object({
   if (input.styleLock && !input.stylePackId) {
     ctx.addIssue({ code: "custom", path: ["stylePackId"], message: "A style pack is required when style lock is enabled" });
   }
+  if (new Set(input.characterIds).size !== input.characterIds.length) ctx.addIssue({ code: "custom", path: ["characterIds"], message: "Character references must be unique" });
+  if (new Set(input.referenceItemIds).size !== input.referenceItemIds.length) ctx.addIssue({ code: "custom", path: ["referenceItemIds"], message: "Image references must be unique" });
+  if (new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])]).size + input.referenceItemIds.length > 4) ctx.addIssue({ code: "custom", path: ["referenceItemIds"], message: "At most four total image references are allowed" });
 });
 export type PhotoWorkInput = z.infer<typeof PhotoWorkInput>;
 export type PhotoWorkInputDraft = z.input<typeof PhotoWorkInput>;

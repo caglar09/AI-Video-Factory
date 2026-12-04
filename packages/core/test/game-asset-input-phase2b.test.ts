@@ -9,6 +9,13 @@ it("validates a game asset batch and supplies the agreed dimensions", () => {
   ]) expect(GameAssetInput.safeParse({ ...input, ...bad }).success).toBe(false);
 });
 
+it("accepts multiple character cards and still parses the legacy single-character field", () => {
+  const legacy = GameAssetInput.parse({ projectId: "project-1", assetType: "icon", names: ["potion"], styleDescription: "pixel art", maxCostMicroUsd: 100, characterId: "mira" });
+  expect(legacy.characterId).toBe("mira");
+  expect(GameAssetInput.parse({ ...legacy, characterIds: ["mira", "lena"] }).characterIds).toEqual(["mira", "lena"]);
+  expect(GameAssetInput.safeParse({ ...legacy, characterIds: ["mira", "mira"] }).success).toBe(false);
+});
+
 it("reads legacy 2a input but requires production details when starting a new workflow", async () => {
   const { parseGameAssetProductionInput, isLocalizedError } = await import("../src/index.ts");
   const legacy = { styleDescription: "pixel", maxCostMicroUsd: 100, count: 1 };

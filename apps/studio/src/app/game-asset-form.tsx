@@ -22,7 +22,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState("");
-  const [defaultCharacterId, setDefaultCharacterId] = useState("");
+  const [selectedCharacterIds, setSelectedCharacterIds] = useState<string[]>([]);
   const [defaultStylePackId, setDefaultStylePackId] = useState("");
   const [defaultStyleDescription, setDefaultStyleDescription] = useState("");
   const [characters, setCharacters] = useState<Character[]>([]);
@@ -42,7 +42,10 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
         const preferred = new URLSearchParams(window.location.search).get("project");
         const selected = projectRows.find((row) => row.id === preferred) ?? projectRows[0];
         setProjectId(selected?.id ?? "");
-        setDefaultCharacterId(selected?.defaultCharacterIds?.[0] ?? "");
+        const params = new URLSearchParams(window.location.search);
+        const preferredCharacters = params.getAll("characterId");
+        if (!preferredCharacters.length && params.has("ref")) preferredCharacters.push(params.get("ref")!);
+        setSelectedCharacterIds(preferredCharacters.length ? preferredCharacters : selected?.defaultCharacterIds ?? []);
         setDefaultStylePackId(selected?.defaultStylePackId ?? "");
         setDefaultStyleDescription(stylePackOf(selected?.defaultStylePackId)?.promptPrefix ?? "");
         setCharacters(characterRows.filter((row) => row.identityCard?.status === "ready"));
@@ -54,7 +57,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   function selectProject(id: string) {
     const selected = projects.find((project) => project.id === id);
     setProjectId(id);
-    setDefaultCharacterId(selected?.defaultCharacterIds?.[0] ?? "");
+    setSelectedCharacterIds(selected?.defaultCharacterIds ?? []);
     setDefaultStylePackId(selected?.defaultStylePackId ?? "");
     setDefaultStyleDescription(stylePackOf(selected?.defaultStylePackId)?.promptPrefix ?? "");
   }
@@ -112,7 +115,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
         projectId, assetType: form.get("assetType"), names, description: form.get("description"), count: Number(form.get("count")),
         atlasSize: Number(form.get("atlasSize")), padding: Number(form.get("padding")), extrude: Number(form.get("extrude")),
         ...(styleMode === "lock" ? { styleLockId: form.get("styleLockId") } : { styleDescription: form.get("styleDescription") }),
-        characterId: form.get("characterId") || undefined, backgroundColor: form.get("backgroundColor"), maxCostMicroUsd: Math.round(capUsd * 1_000_000),
+        characterId: selectedCharacterIds[0], characterIds: selectedCharacterIds, backgroundColor: form.get("backgroundColor"), maxCostMicroUsd: Math.round(capUsd * 1_000_000),
       } });
       router.push(`/projects/${projectId}/works/${created.id}`);
     } catch (e) { setError(e instanceof Error ? e.message : t("gameAsset.jobFailed")); setBusy(false); }
@@ -144,7 +147,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
       <div><label className="label" htmlFor="assetDescription">{t("gameAsset.description")}</label><textarea id="assetDescription" name="description" rows={3} className="field" /></div>
       <div><label className="label" htmlFor="styleMode">{t("gameAsset.styleMode")}</label><select id="styleMode" className="field" value={styleMode} onChange={(event) => setStyleMode(event.target.value as typeof styleMode)}><option value="description">{t("gameAsset.style.description")}</option><option value="lock">{t("gameAsset.style.lock")}</option></select></div>
       {styleMode === "description" ? <div><label className="label" htmlFor="styleDescription">{t("gameAsset.styleDescription")}</label><textarea id="styleDescription" name="styleDescription" rows={3} required className="field" value={defaultStyleDescription} onChange={(event) => setDefaultStyleDescription(event.target.value)} /></div> : <div><label className="label" htmlFor="styleLockId">{t("gameAsset.styleLockId")}</label><input id="styleLockId" name="styleLockId" required className="field" value={defaultStylePackId} onChange={(event) => setDefaultStylePackId(event.target.value)} placeholder="flat-explainer" /></div>}
-      <div className="grid gap-4 sm:grid-cols-2"><div><label className="label" htmlFor="characterId">{t("gameAsset.character")}</label><select id="characterId" name="characterId" className="field" value={characters.some((character) => character.id === defaultCharacterId) ? defaultCharacterId : ""} onChange={(event) => setDefaultCharacterId(event.target.value)}><option value="">{t("gameAsset.noCharacter")}</option>{characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}</select></div><div><label className="label" htmlFor="backgroundColor">{t("gameAsset.background")}</label><input id="backgroundColor" name="backgroundColor" type="color" defaultValue="#ff00ff" className="field h-11 p-1" /></div></div>
+      <div className="grid gap-4 sm:grid-cols-2"><fieldset><legend className="label">{t("gameAsset.character")}</legend><div className="grid max-h-32 gap-2 overflow-y-auto rounded-lg border border-line p-3">{characters.length ? characters.map((character) => <label key={character.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="characterIds" value={character.id} checked={selectedCharacterIds.includes(character.id)} disabled={!selectedCharacterIds.includes(character.id) && selectedCharacterIds.length >= 4} onChange={(event) => setSelectedCharacterIds((ids) => event.target.checked ? [...ids, character.id] : ids.filter((id) => id !== character.id))} />{character.name}</label>) : <p className="text-sm text-muted">{t("gameAsset.noCharacter")}</p>}</div></fieldset><div><label className="label" htmlFor="backgroundColor">{t("gameAsset.background")}</label><input id="backgroundColor" name="backgroundColor" type="color" defaultValue="#ff00ff" className="field h-11 p-1" /></div></div>
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
       <button type="submit" disabled={busy || !projectId} className="btn-primary justify-center px-4 py-2">{busy ? t("gameAsset.working") : t("gameAsset.generate")}</button>
       <Link href="/tools" className="text-sm text-accent underline">← {t("tools.title")}</Link>

@@ -10,6 +10,9 @@ import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
 import { EmptyState, OutputCard, ToolForm } from "../ui/work-shell";
 import { StatusChip } from "../ui/status-chip";
 
+interface StyleCharacter { id: string; name: string; stylePack?: string }
+interface PalettePhoto { id: string; title?: string; stylePack?: string; media: string; mimeType: string }
+
 
 /** Yeni 3D model işi başlatma formu ve seçili projenin son 3D işleri. */
 export function Model3dForm() {
@@ -18,6 +21,10 @@ export function Model3dForm() {
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState("");
   const [defaultStylePackId, setDefaultStylePackId] = useState("");
+  const [characters, setCharacters] = useState<StyleCharacter[]>([]);
+  const [photos, setPhotos] = useState<PalettePhoto[]>([]);
+  const [characterId, setCharacterId] = useState("");
+  const [referenceItemId, setReferenceItemId] = useState("");
   const [works, setWorks] = useState<WorkState[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,7 +39,11 @@ export function Model3dForm() {
       const selected = rows.find((row) => row.id === preferred) ?? rows[0];
       setProjectId(selected?.id ?? "");
       setDefaultStylePackId(selected?.defaultStylePackId ?? "");
+      const params = new URLSearchParams(window.location.search);
+      setCharacterId(params.get("characterId") ?? "");
+      setReferenceItemId(params.get("ref") ?? params.get("referenceItemId") ?? "");
     }).catch(() => setError(t("model3d.loadFailed")));
+    void fetch("/api/characters/studio").then(async (res) => { const body = await res.json() as { characters?: StyleCharacter[] }; setCharacters(body.characters ?? []); }).catch(() => {});
   }, [t]);
 
   function selectProject(id: string) {
@@ -52,6 +63,11 @@ export function Model3dForm() {
     return () => { cancelled = true; };
   }, [projectId]);
 
+  useEffect(() => {
+    if (!projectId) { setPhotos([]); return; }
+    void fetch("/api/gallery?kind=photo&projectId=" + encodeURIComponent(projectId)).then(async (res) => { const body = await res.json() as { items?: PalettePhoto[] }; setPhotos((body.items ?? []).filter((item) => item.media === "image" && item.mimeType.startsWith("image/"))); }).catch(() => {});
+  }, [projectId]);
+
   async function submit(form: FormData) {
     setBusy(true);
     setError("");
@@ -67,6 +83,8 @@ export function Model3dForm() {
           input: {
             prompt: String(form.get("prompt")),
             ...(stylePackId ? { stylePackId } : {}),
+            ...(characterId ? { characterId } : {}),
+            ...(referenceItemId ? { referenceItemId } : {}),
           },
         }),
       });
@@ -96,6 +114,20 @@ export function Model3dForm() {
           <select id="stylePackId" name="stylePackId" className="field" value={defaultStylePackId} onChange={(event) => setDefaultStylePackId(event.target.value)}>
             <option value="">{t("model3d.noStyle")}</option>
             {STYLE_PACKS.map((pack) => <option key={pack.id} value={pack.id}>{pack.name[locale]}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="characterId">{t("model3d.characterReference")}</label>
+          <select id="characterId" className="field" value={characterId} onChange={(event) => { const id = event.target.value; setCharacterId(id); const style = characters.find((character) => character.id === id)?.stylePack; if (style) setDefaultStylePackId(style); }}>
+            <option value="">{t("model3d.noCharacterReference")}</option>
+            {characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="label" htmlFor="referenceItemId">{t("model3d.paletteReference")}</label>
+          <select id="referenceItemId" className="field" value={referenceItemId} onChange={(event) => { const id = event.target.value; setReferenceItemId(id); const style = photos.find((photo) => photo.id === id)?.stylePack; if (style) setDefaultStylePackId(style); }}>
+            <option value="">{t("model3d.noPaletteReference")}</option>
+            {photos.map((photo) => <option key={photo.id} value={photo.id}>{photo.title ?? photo.id}</option>)}
           </select>
         </div>
         {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}

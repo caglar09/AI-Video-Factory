@@ -82,6 +82,39 @@ describe("unified character library", () => {
     expect((await screen.findByRole("alert")).textContent).toBe("Kimlik kartı işi tamamlanamadı.");
   });
 
+  it("adds a gallery photo to a character reference list and localizes a failed save", async () => {
+    const character = studio("mina");
+    const referenceItems = [{ id: "photo-1" }];
+    const save = vi.fn(async () => json({ character }, 200));
+    vi.stubGlobal("fetch", save);
+    renderIn(<CharacterDetail character={character} card={null} identityItems={[]} referenceItems={referenceItems} usedIn={[]} packs={[]} />);
+    expect(screen.getByRole("link", { name: tr("characters.makeModel3d") }).getAttribute("href")).toContain("characterId=mina");
+    fireEvent.change(screen.getByLabelText(tr("characters.addReference")), { target: { value: "photo-1" } });
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.addReference") }));
+    await waitFor(() => expect(screen.getByText("photo-1", { selector: "li" })).toBeTruthy());
+    expect(save).toHaveBeenCalledWith("/api/characters/studio/mina/references", expect.objectContaining({ method: "POST" }));
+    cleanup();
+
+    vi.stubGlobal("fetch", vi.fn(async () => json({ error: "offline" }, 500)));
+    renderIn(<CharacterDetail character={character} card={null} identityItems={[]} referenceItems={referenceItems} usedIn={[]} packs={[]} />);
+    fireEvent.change(screen.getByLabelText(tr("characters.addReference")), { target: { value: "photo-1" } });
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.addReference") }));
+    expect(await screen.findByText(tr("characters.referenceFailed"))).toBeTruthy();
+  });
+
+  it("ignores a completed vector poll after the character detail unmounts", async () => {
+    Object.defineProperty(window, "confirm", { configurable: true, value: () => true });
+    let resolvePoll!: (response: Response) => void;
+    const fetcher = vi.fn((url: string) => url.includes("/vector") ? Promise.resolve(json({ job: { status: "running" } }, 202)) : new Promise<Response>((resolve) => { resolvePoll = resolve; }));
+    vi.stubGlobal("fetch", fetcher);
+    const view = renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} referenceItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+    view.unmount();
+    await act(async () => { resolvePoll(json({ job: { status: "done" } })); await Promise.resolve(); });
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
   it("stops polling and reports a failed vector job", async () => {
     Object.defineProperty(window, "confirm", { configurable: true, value: () => true });
     const fetcher = vi.fn(async (url: string) => url.includes("/vector") ? json({ job: { status: "running" } }, 202) : json({ job: { status: "error" } }));

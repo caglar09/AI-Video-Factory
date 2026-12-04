@@ -7,7 +7,7 @@ import { json, renderIn } from "./fixtures.tsx";
 const router = { push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); router.push.mockReset(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); router.push.mockReset(); vi.useRealTimers(); window.history.replaceState(null, "", "/"); });
 
 const work = { id: "w1", projectId: "p1", done: {} };
 const submit = () => act(async () => { const budget = document.getElementById("budgetUsd") as HTMLInputElement | null; if (budget && !budget.value) budget.value = "1"; fireEvent.submit(document.querySelector("form")!); });
@@ -21,7 +21,7 @@ describe("photo studio form", () => {
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
     fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
     expect((screen.getByLabelText("Stil paketi") as HTMLSelectElement).value).toBe("warm-documentary");
-    expect((screen.getByLabelText("Karakter kimlik kartı (isteğe bağlı)") as HTMLSelectElement).value).toBe("lena");
+    expect((screen.getByLabelText("Lena") as HTMLInputElement).checked).toBe(true);
     fireEvent.change(screen.getByLabelText("Stil paketi"), { target: { value: "flat-explainer" } });
   });
 
@@ -40,7 +40,7 @@ describe("photo studio form", () => {
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A red bicycle";
     await submit();
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/gallery?projectId=p1"), { timeout: 4000 });
-    expect(calls).toEqual(["/api/projects", "/api/characters/studio", "/api/projects/p1/works", "/api/projects/p1/works/w1"]);
+    expect(calls).toEqual(expect.arrayContaining(["/api/projects", "/api/characters/studio", "/api/gallery?kind=photo&projectId=p1", "/api/projects/p1/works", "/api/projects/p1/works/w1"]));
     expect(JSON.parse(String(api.mock.calls.find(([url]) => url === "/api/projects/p1/works")?.[1]?.body))).toMatchObject({ input: { mode: "single", prompt: "A red bicycle", count: 1, tier: "economy", budgetUsd: 1 } });
   });
 
@@ -53,12 +53,58 @@ describe("photo studio form", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<PhotoForm />);
-    await waitFor(() => expect(screen.getByLabelText("Karakter kimlik kartı (isteğe bağlı)")).toBeTruthy());
-    fireEvent.change(screen.getByLabelText("Karakter kimlik kartı (isteğe bağlı)"), { target: { value: "mina" } });
+    fireEvent.click(await screen.findByLabelText("Mina"));
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "Mina at a cafe";
     (document.getElementById("budgetUsd") as HTMLInputElement).value = "0.5";
     await submit();
     expect(JSON.parse(String(api.mock.calls.find(([url]) => url === "/api/projects/p1/works")?.[1]?.body))).toMatchObject({ input: { characterId: "mina", budgetUsd: 0.5 } });
+  });
+
+  it("preselects a gallery photo reference", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (url === "/api/characters/studio") return json({ characters: [{ id: "mina", name: "Mina", identityCard: { status: "ready" } }, { id: "ari", name: "Ari", identityCard: { status: "ready" } }, { id: "ali", name: "Ali", identityCard: { status: "ready" } }] });
+      if (url === "/api/gallery?kind=photo&projectId=p1") return json({ items: [{ id: "reference-1", title: "Old photo", media: "image", mimeType: "image/png" }, { id: "reference-2", media: "image", mimeType: "image/png" }] });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work }, 201);
+      return json({ work: { ...work, done: { review: "now" } }, job: { status: "done" } });
+    });
+    window.history.replaceState(null, "", "/?project=p1&characterId=mina&characterId=ari&characterId=ali&referenceItemId=reference-1");
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    expect(screen.getByText("Karakter kimlik kartları (en çok 4)")).toBeTruthy();
+    const mina = await screen.findByLabelText("Mina") as HTMLInputElement;
+    await waitFor(() => expect(mina.checked).toBe(true));
+    expect((screen.getByLabelText("Ari") as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(mina);
+    expect(mina.checked).toBe(false);
+    fireEvent.click(mina);
+    expect(mina.checked).toBe(true);
+    expect((screen.getByLabelText("Ali") as HTMLInputElement).checked).toBe(true);
+    const photo = await screen.findByLabelText("Old photo") as HTMLInputElement;
+    const secondPhoto = screen.getByLabelText("reference-2") as HTMLInputElement;
+    expect(photo.checked).toBe(true);
+    expect(secondPhoto.disabled).toBe(true);
+    fireEvent.click(photo);
+    expect(photo.checked).toBe(false);
+    expect(secondPhoto.disabled).toBe(false);
+    fireEvent.click(photo);
+    expect(photo.checked).toBe(true);
+    expect(secondPhoto.disabled).toBe(true);
+    expect(api.mock.calls.some(([url, init]) => url === "/api/projects/p1/works" && init?.method === "POST")).toBe(false);
+  });
+
+  it("does not preselect an unknown gallery photo reference", async () => {
+    window.history.replaceState(null, "", "/?project=p1&referenceItemId=missing");
+    const api = vi.fn(async (url: string) => url === "/api/projects"
+      ? json({ projects: [{ id: "p1", name: "Photos" }] })
+      : url === "/api/gallery?kind=photo&projectId=p1"
+        ? json({})
+        : json({ characters: [] }));
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await screen.findByLabelText("Proje");
+    await waitFor(() => expect(api.mock.calls.some(([url]) => url === "/api/gallery?kind=photo&projectId=p1")).toBe(true));
+    expect(screen.queryByLabelText("Known photo")).toBeNull();
   });
 
   it("redirects as soon as the persisted review stage is complete", async () => {
@@ -250,7 +296,7 @@ describe("photo studio form", () => {
     await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
     await submit();
-    await waitFor(() => expect(api).toHaveBeenCalledTimes(3), { timeout: 4000 });
+    await waitFor(() => expect(api.mock.calls.filter(([url]) => url.endsWith("/works/w1"))).toHaveLength(1), { timeout: 4000 });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(router.push).not.toHaveBeenCalled();
   });

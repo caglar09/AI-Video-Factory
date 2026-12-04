@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const router = { refresh: vi.fn(), push: vi.fn() };
@@ -12,6 +12,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   router.push.mockReset();
+  window.history.replaceState(null, "", "/");
 });
 
 type Upload = (headers: Record<string, string>, body: unknown) => Response | Promise<Response>;
@@ -66,6 +67,58 @@ describe("kendi görüntünden Short formu", () => {
       footage: { uploads: [{ key: "uploads/footage/k.mp4", name: "yol.mp4" }, { key: "uploads/footage/k.mp4", name: "eski.mkv" }], sec: 45, narration: false, transcribe: true, texts: ["Bir", "İki"] },
     });
     expect(router.push).toHaveBeenCalledWith("/episodes/yeni");
+  });
+
+  it("loads a project photo from the gallery through the existing footage upload route", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(url);
+      if (url.startsWith("/api/gallery?")) return json({ items: [{ id: "photo-1", key: "gallery/blobs/aabb.png", media: "image", mimeType: "image/png" }, { id: "photo-2", key: "gallery/blobs/bbcc.png", title: "Cover.png", media: "image", mimeType: "image/png" }, { id: "audio-1", key: "gallery/blobs/audio.wav", media: "audio", mimeType: "audio/wav" }] });
+      if (url.startsWith("/api/assets/")) return new Response(new Blob([new Uint8Array([1, 2])], { type: "image/png" }));
+      if (url === "/api/footage") return json({ key: "uploads/footage/cafe.png" });
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      expect(body.footage).toMatchObject({ uploads: [{ key: "uploads/footage/cafe.png", name: "photo-1.png" }, { key: "uploads/footage/cafe.png", name: "Cover.png" }] });
+      return json({ id: "episode-1" });
+    }));
+    window.history.replaceState(null, "", "/?galleryItemId=photo-1");
+    renderIn(<FootageForm projectId="project-1" />);
+    await screen.findByText(tr("footage.uploaded"));
+    expect(calls).toContain("/api/assets/gallery/blobs/aabb.png");
+    expect(calls).toContain("/api/footage");
+    fireEvent.change(await screen.findByLabelText(tr("footage.gallery")), { target: { value: "photo-2" } });
+    await waitFor(() => expect(screen.getAllByText(tr("footage.uploaded"))).toHaveLength(2));
+    expect(calls).toContain("/api/assets/gallery/blobs/bbcc.png");
+    await submit();
+    expect(router.push).toHaveBeenCalledWith("/episodes/episode-1");
+  });
+
+  it("shows gallery fetch, image fetch, and missing image errors without uploading", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("/api/gallery?")) return json({ items: [{ id: "photo-2", key: "gallery/blobs/bbcc.png", media: "image", mimeType: "image/png" }] });
+      if (url === "/api/assets/gallery/blobs/bbcc.png") return new Response("missing", { status: 404 });
+      throw "offline";
+    }));
+    renderIn(<FootageForm projectId="project-1" />);
+    const picker = await screen.findByLabelText(tr("footage.gallery"));
+    fireEvent.change(picker, { target: { value: "" } });
+    fireEvent.change(picker, { target: { value: "photo-2" } });
+    expect(await screen.findByText(tr("footage.galleryFailed"))).toBeTruthy();
+    cleanup();
+
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.startsWith("/api/gallery?") ? json({ items: [{ id: "photo-3", key: "gallery/blobs/ccdd.png", media: "image", mimeType: "image/png" }] }) : Promise.reject("offline")));
+    renderIn(<FootageForm projectId="project-1" />);
+    fireEvent.change(await screen.findByLabelText(tr("footage.gallery")), { target: { value: "photo-3" } });
+    expect(await screen.findByText(tr("footage.galleryFailed"))).toBeTruthy();
+
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("gallery offline"); }));
+    renderIn(<FootageForm projectId="project-1" />);
+    await waitFor(() => expect(screen.queryByLabelText(tr("footage.gallery"))).toBeNull());
+
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async () => json({})));
+    renderIn(<FootageForm projectId="project-1" />);
+    await waitFor(() => expect(screen.queryByLabelText(tr("footage.gallery"))).toBeNull());
   });
 
   it("reddedilen ve ağda düşen yükleme hatayla görünür, kaldırılabilir; yüklenen yoksa gönderilemez", async () => {

@@ -10,6 +10,7 @@ import { EmptyState, OutputCard, ToolForm } from "../ui/work-shell";
 
 interface Character { id: string; name: string; identityCard?: { status: "draft" | "ready" } | null }
 interface Work { id: string; projectId: string; done: Record<string, string> }
+interface GalleryPhoto { id: string; title?: string; media: string; mimeType: string }
 
 export function PhotoForm() {
   const { t, locale } = useI18n();
@@ -17,8 +18,10 @@ export function PhotoForm() {
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState("");
   const [defaultStylePackId, setDefaultStylePackId] = useState("");
-  const [defaultCharacterId, setDefaultCharacterId] = useState("");
+  const [selectedCharacterIds, setSelectedCharacterIds] = useState<string[]>([]);
   const [characters, setCharacters] = useState<Character[]>([]);
+  const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhoto[]>([]);
+  const [referenceItemIds, setReferenceItemIds] = useState<string[]>([]);
   const [work, setWork] = useState<Work>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,12 +32,24 @@ export function PhotoForm() {
     if (!projectsRes.ok) throw new Error(t("photo.loadFailed"));
     const projectBody = await projectsRes.json() as { projects?: ProjectOption[] };
     const characterBody = charactersRes?.ok ? await charactersRes.json() as { characters?: Character[] } : {};
-    const rows = projectBody.projects ?? []; const preferred = new URLSearchParams(window.location.search).get("project"); const selected = rows.find((p) => p.id === preferred) ?? rows[0]; setProjects(rows); setProjectId(selected?.id ?? ""); setDefaultStylePackId(selected?.defaultStylePackId ?? ""); setDefaultCharacterId(selected?.defaultCharacterIds?.[0] ?? ""); setCharacters((characterBody.characters ?? []).filter((c) => c.identityCard?.status === "ready"));
+    const rows = projectBody.projects ?? []; const params = new URLSearchParams(window.location.search); const selected = rows.find((p) => p.id === params.get("project")) ?? rows[0]; const preferredCharacters = params.getAll("characterId"); const defaults = preferredCharacters.length ? preferredCharacters : selected?.defaultCharacterIds ?? []; setProjects(rows); setProjectId(selected?.id ?? ""); setDefaultStylePackId(selected?.defaultStylePackId ?? ""); setSelectedCharacterIds(defaults); setCharacters((characterBody.characters ?? []).filter((c) => c.identityCard?.status === "ready"));
   }).catch(() => setError(t("photo.loadFailed"))); }, [t]);
+
+  useEffect(() => {
+    if (!projectId) { setGalleryPhotos([]); return; }
+    void fetch("/api/gallery?kind=photo&projectId=" + encodeURIComponent(projectId)).then(async (response) => {
+      if (!response.ok) throw new Error(t("photo.loadFailed"));
+      const body = await response.json() as { items?: GalleryPhoto[] };
+      const params = new URLSearchParams(window.location.search);
+      const selected = params.get("ref") ?? params.get("referenceItemId");
+      setGalleryPhotos(body.items ?? []);
+      if (selected && (body.items ?? []).some((item) => item.id === selected)) setReferenceItemIds([selected]);
+    }).catch(() => setGalleryPhotos([]));
+  }, [projectId, t]);
 
   function selectProject(id: string) {
     const selected = projects.find((project) => project.id === id);
-    setProjectId(id); setDefaultStylePackId(selected?.defaultStylePackId ?? ""); setDefaultCharacterId(selected?.defaultCharacterIds?.[0] ?? "");
+    setProjectId(id); setDefaultStylePackId(selected?.defaultStylePackId ?? ""); setSelectedCharacterIds(selected?.defaultCharacterIds ?? []);
   }
 
   useEffect(() => {
@@ -76,7 +91,9 @@ export function PhotoForm() {
         stylePackId: form.get("stylePackId") || undefined, styleLock: form.get("styleLock") === "on", improvePrompt: form.get("improvePrompt") === "on",
         tier: "economy",
         budgetUsd: Number(form.get("budgetUsd")),
-        characterId: form.get("characterId") || undefined,
+        characterId: form.getAll("characterIds")[0] || undefined,
+        characterIds: form.getAll("characterIds"),
+        referenceItemIds: form.getAll("referenceItemIds"),
       };
       const response = await fetch(`/api/projects/${selected}/works`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: body }) });
       const result = await response.json() as { work?: Work; error?: string };
@@ -115,9 +132,10 @@ export function PhotoForm() {
         <div><label className="label" htmlFor="sizePreset">{t("photo.size")}</label><select id="sizePreset" name="sizePreset" className="field" defaultValue="medium"><option value="small">{t("photo.small")}</option><option value="medium">{t("photo.medium")}</option><option value="large">{t("photo.large")}</option></select><p className="mt-1 text-xs text-muted">{t("photo.sizeHint")}</p></div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
-        <div><label className="label" htmlFor="characterId">{t("photo.character")}</label><select id="characterId" name="characterId" className="field" value={characters.some((character) => character.id === defaultCharacterId) ? defaultCharacterId : ""} onChange={(event) => setDefaultCharacterId(event.target.value)}><option value="">{t("photo.noCharacter")}</option>{characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}</select></div>
+        <fieldset><legend className="label">{t("photo.character")}</legend><div className="grid max-h-32 gap-2 overflow-y-auto rounded-lg border border-line p-3">{characters.length ? characters.map((character) => <label key={character.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="characterIds" value={character.id} checked={selectedCharacterIds.includes(character.id)} disabled={!selectedCharacterIds.includes(character.id) && selectedCharacterIds.length + referenceItemIds.length >= 4} onChange={(event) => setSelectedCharacterIds((ids) => event.target.checked ? [...ids, character.id] : ids.filter((id) => id !== character.id))} />{character.name}</label>) : <p className="text-sm text-muted">{t("photo.noCharacter")}</p>}</div></fieldset>
         <div><label className="label" htmlFor="budgetUsd">{t("photo.budget")}</label><input id="budgetUsd" name="budgetUsd" type="number" min="0.01" step="0.01" required className="field" /><p className="mt-1 text-xs text-muted">{t("photo.budgetHint")}</p></div>
       </div>
+      <fieldset><legend className="label">{t("photo.references")}</legend><div className="grid max-h-32 gap-2 overflow-y-auto rounded-lg border border-line p-3">{galleryPhotos.filter((item) => item.media === "image" && item.mimeType.startsWith("image/")).map((item) => <label key={item.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="referenceItemIds" value={item.id} checked={referenceItemIds.includes(item.id)} disabled={!referenceItemIds.includes(item.id) && selectedCharacterIds.length + referenceItemIds.length >= 4} onChange={(event) => setReferenceItemIds((ids) => event.target.checked ? [...ids, item.id] : ids.filter((id) => id !== item.id))} />{item.title ?? item.id}</label>)}</div></fieldset>
       <div><label className="label" htmlFor="stylePackId">{t("photo.style")}</label><select id="stylePackId" name="stylePackId" className="field" value={defaultStylePackId} onChange={(event) => setDefaultStylePackId(event.target.value)}><option value="">{t("photo.noStyle")}</option>{STYLE_PACKS.map((pack) => <option key={pack.id} value={pack.id}>{pack.name[locale]}</option>)}</select></div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="styleLock" />{t("photo.styleLock")}</label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="improvePrompt" />{t("photo.improve")}</label>
