@@ -8,13 +8,14 @@ vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => 
 
 import { AutoRefresh } from "../../src/app/auto-refresh.tsx";
 import { LanguageSwitch, useI18n } from "../../src/app/locale-provider.tsx";
-import { isActive, NavMenu } from "../../src/app/nav-menu.tsx";
+import { createHref, isActive, NavMenu, projectIdFromPath } from "../../src/app/nav-menu.tsx";
 import { renderIn } from "./fixtures.tsx";
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   router.refresh.mockReset();
+  nav.path = "/";
 });
 
 describe("AutoRefresh", () => {
@@ -62,37 +63,132 @@ describe("LanguageSwitch / useI18n", () => {
 });
 
 describe("NavMenu", () => {
-  it("önde Yeni bölüm düğmesi; bulunulan sayfa işaretli", () => {
-    nav.path = "/costs";
+  it("yeni birincil menüyü, aktif sayfayı ve açılır menü öğelerini gösterir", () => {
+    nav.path = "/";
     renderIn(<NavMenu />, "tr");
-    const links = screen.getAllByRole("link");
-    expect(links[0]!.getAttribute("href")).toBe("/episodes/new");
-    expect(links[0]!.textContent).toContain("Yeni bölüm");
-    expect(links[0]!.className).not.toContain("ring-2");
-    expect(screen.getByRole("link", { name: "Maliyetler" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("navigation", { name: "Ana gezinme" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Ana sayfa" }).getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("link", { name: "Projeler" }).getAttribute("href")).toBe("/projects");
-    expect(screen.getByRole("link", { name: "Araçlar" }).getAttribute("href")).toBe("/tools");
-    expect(screen.getByRole("link", { name: "Bölümler" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.getByRole("link", { name: "Kütüphane" }).getAttribute("href")).toBe("/library");
+    expect(screen.getByRole("link", { name: "Karakterler" }).getAttribute("href")).toBe("/characters");
+    expect(screen.getByRole("button", { name: "Oluştur" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "Ayarlar" }).getAttribute("aria-expanded")).toBe("false");
+
     cleanup();
-    nav.path = "/episodes/new";
-    renderIn(<NavMenu />, "en");
-    expect(screen.getAllByRole("link")[0]!.className).toContain("ring-2");
-    expect(screen.queryByRole("link", { current: "page" })).toBeNull();
+    nav.path = "/settings/agents";
+    renderIn(<NavMenu />, "tr");
+    const settingsBtn = screen.getByRole("button", { name: "Ayarlar" });
+    expect(settingsBtn.className).toContain("ring-2");
+    fireEvent.click(settingsBtn);
+    expect(settingsBtn.getAttribute("aria-expanded")).toBe("true");
+    const agentsItem = screen.getByRole("menuitem", { name: "Ajanlar ve modeller" });
+    expect(agentsItem.getAttribute("href")).toBe("/settings/agents");
+    expect(agentsItem.getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("menuitem", { name: "Fiyatlar" }).getAttribute("href")).toBe("/settings/pricing");
+    expect(screen.getByRole("menuitem", { name: "Kurallar" }).getAttribute("href")).toBe("/settings/rules");
+    expect(screen.getByRole("menuitem", { name: "Dersler" }).getAttribute("href")).toBe("/settings/lessons");
+    expect(screen.getByRole("menuitem", { name: "Maliyetler" }).getAttribute("href")).toBe("/settings/costs");
+    expect(screen.getByRole("menuitem", { name: "Geliştirici araçları" }).getAttribute("href")).toBe("/settings/dev-tools");
+    fireEvent.click(settingsBtn);
+    expect(settingsBtn.getAttribute("aria-expanded")).toBe("false");
+
     cleanup();
     // Next dışında yol yoksa hiçbir öğe seçili değil.
     nav.path = null;
-    renderIn(<NavMenu />, "tr");
+    renderIn(<NavMenu />, "en");
     expect(screen.queryByRole("link", { current: "page" })).toBeNull();
   });
 
-  it("isActive: Bölümler bölüm sayfalarını da kapsar, yeni bölüm hariç; alt sayfalar üst öğeyi seçer", () => {
+  it("+ Oluştur menüsü proje bağlamındayken projeyi önceden seçer", () => {
+    nav.path = "/projects/proj-1/photos";
+    renderIn(<NavMenu />, "tr");
+    const createBtn = screen.getByRole("button", { name: "Oluştur" });
+    fireEvent.click(createBtn);
+    expect(screen.getByRole("menuitem", { name: "Video" }).getAttribute("href")).toBe("/create/video?project=proj-1");
+    expect(screen.getByRole("menuitem", { name: "Fotoğraf" }).getAttribute("href")).toBe("/create/photo?project=proj-1");
+    expect(screen.getByRole("menuitem", { name: "Karakter" }).getAttribute("href")).toBe("/create/character?project=proj-1");
+    expect(screen.getByRole("menuitem", { name: "Oyun varlığı" }).getAttribute("href")).toBe("/create/game-asset?project=proj-1");
+    expect(screen.getByRole("menuitem", { name: "3D model" }).getAttribute("href")).toBe("/create/model3d?project=proj-1");
+    expect(screen.getByRole("menuitem", { name: "Tüm üretim türleri" }).getAttribute("href")).toBe("/create?project=proj-1");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Fotoğraf" }));
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("açılır menülerde klavye gezinmesi, Escape ve dışarı tıklama çalışır", () => {
+    nav.path = "/create/photo";
+    renderIn(<NavMenu />, "tr");
+    const createBtn = screen.getByRole("button", { name: "Oluştur" });
+    expect(createBtn.className).toContain("ring-2");
+
+    // ArrowDown ile aç ve ilk öğeye odaklan
+    fireEvent.keyDown(createBtn, { key: "ArrowDown" });
+    const menu = screen.getByRole("menu", { name: "Oluştur" });
+    const items = screen.getAllByRole("menuitem");
+    expect(document.activeElement).toBe(items[0]);
+
+    // Düğmede açıkken ArrowUp son öğeye gider, Escape kapatır
+    fireEvent.keyDown(createBtn, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(items.at(-1));
+    fireEvent.keyDown(createBtn, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    // ArrowUp ile aç ve son öğeye odaklan
+    fireEvent.keyDown(createBtn, { key: "ArrowUp" });
+    const itemsReopened = screen.getAllByRole("menuitem");
+    expect(document.activeElement).toBe(itemsReopened.at(-1));
+
+    // Menü içinde Home, End, ArrowDown, ArrowUp, Escape
+    const reopenedMenu = screen.getByRole("menu", { name: "Oluştur" });
+    fireEvent.keyDown(reopenedMenu, { key: "Home" });
+    expect(document.activeElement).toBe(itemsReopened[0]);
+    fireEvent.keyDown(reopenedMenu, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(itemsReopened[1]);
+    fireEvent.keyDown(reopenedMenu, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(itemsReopened[0]);
+    fireEvent.keyDown(reopenedMenu, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(itemsReopened.at(-1));
+    fireEvent.keyDown(reopenedMenu, { key: "End" });
+    expect(document.activeElement).toBe(itemsReopened.at(-1));
+    fireEvent.keyDown(reopenedMenu, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(createBtn);
+
+    // Tab menüyü kapatır; diğer tuşlar ve kapalı düğmede Escape menüyü etkilemez
+    fireEvent.keyDown(createBtn, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.click(createBtn);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Enter" });
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Tab" });
+    expect(screen.queryByRole("menu")).toBeNull();
+
+    // Dışarı tıklama menüyü kapatır; içeride pointerdown kapatmaz
+    fireEvent.click(createBtn);
+    const activeMenu = screen.getByRole("menu");
+    fireEvent.pointerDown(activeMenu);
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).toBeNull();
+    void menu;
+  });
+
+  it("isActive, projectIdFromPath ve createHref yardımcılarını doğrular", () => {
+    expect(isActive("/", "")).toBe(false);
     expect(isActive("/", "/")).toBe(true);
-    expect(isActive("/", "/episodes/e1")).toBe(true);
-    expect(isActive("/", "/episodes/new")).toBe(false);
-    expect(isActive("/", "/costs")).toBe(false);
-    expect(isActive("/tools", "/tools/photo")).toBe(true);
+    expect(isActive("/", "/episodes/e1")).toBe(false);
     expect(isActive("/projects", "/projects/p1")).toBe(true);
+    expect(isActive("/library", "/library/item-1")).toBe(true);
     expect(isActive("/characters", "/characters/x")).toBe(true);
-    expect(isActive("/costs", "/costsx")).toBe(false);
+    expect(isActive("/create", "/create")).toBe(true);
+    expect(isActive("/create", "/create/photo")).toBe(true);
+    expect(isActive("/create", "/episodes/new")).toBe(true);
+    expect(isActive("/settings", "/settings/costs")).toBe(true);
+    expect(isActive("/settings", "/settingsx")).toBe(false);
+
+    expect(projectIdFromPath("/projects/abc%201/videos")).toBe("abc 1");
+    expect(projectIdFromPath("/projects/%E0%A4%A")).toBe("%E0%A4%A");
+    expect(projectIdFromPath("/library")).toBeUndefined();
+    expect(createHref("/create/photo", "p1")).toBe("/create/photo?project=p1");
+    expect(createHref("/create/photo")).toBe("/create/photo");
   });
 });

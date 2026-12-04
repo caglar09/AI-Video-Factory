@@ -158,7 +158,7 @@ describe("ProjectMigration", () => {
     expect(screen.getByRole("status").textContent).toContain("Atlanan videolar: e-skip");
     expect(router.refresh).toHaveBeenCalledTimes(1);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Migrasyonu geri al" })));
-    expect(screen.getByRole("status").textContent).toContain("2 iş bağlantısı kaldırıldı");
+    expect(screen.getByRole("status").textContent).toContain("2 üretim bağlantısı kaldırıldı");
     expect(api).toHaveBeenLastCalledWith("/api/projects/migrate", expect.objectContaining({ body: JSON.stringify({ action: "rollback" }) }));
   });
 
@@ -293,7 +293,7 @@ describe("ProjectActions", () => {
     // initialImpact ile direkt açılma ve silince redirect
     renderIn(<ProjectActions projectId="p1" projectName="P1" autoVideo={false} running={false} initialImpact={{ ...impact, videoWorksCount: 0, episodeIds: [] }} redirectAfterDelete="/projects" />);
     fireEvent.click(screen.getByRole("button", { name: "Sil" }));
-    expect(screen.getByText("Bağlı video bölümleri silinmez.")).toBeTruthy();
+    expect(screen.getByText("Bağlı videolar silinmez.")).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Evet, projeyi sil" })));
     expect(router.push).toHaveBeenCalledWith("/projects");
     cleanup();
