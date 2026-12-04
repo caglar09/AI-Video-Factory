@@ -98,9 +98,13 @@ describe("gallery helpers", () => {
     expect(first.bytes).toBe(3);
     expect(await listGallery(s)).toHaveLength(2);
     expect(await listGallery(s, { kind: "photo", projectId: "p1", characterId: "c1" })).toHaveLength(1);
+    const searchable = await addGalleryItem(s, new Uint8Array([8]), { ...meta("p1"), title: "İstanbul", stylePack: "ink" });
+    const day = searchable.createdAt.slice(0, 10);
+    expect(await listGallery(s, { q: "ISTANBUL", stylePack: "ink", from: day, to: day })).toEqual([searchable]);
+    expect(await listGallery(s, { from: "9999-12-30" })).toEqual([]);
     expect(await listGallery(s, { projectId: "missing" })).toEqual([]);
     await s.put("gallery/items/bad.json", new TextEncoder().encode("{"));
-    expect(await listGallery(s)).toHaveLength(2);
+    expect(await listGallery(s)).toHaveLength(3);
   });
 
   it("uses MIME fallback extension and rejects unsupported item metadata", async () => {

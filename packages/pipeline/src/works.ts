@@ -176,15 +176,20 @@ export async function addGalleryItem(store: AssetStore, bytes: Uint8Array, meta:
   return item;
 }
 
-export async function listGallery(store: AssetStore, filter: { kind?: WorkKindId; kinds?: readonly WorkKindId[]; projectId?: string; characterId?: string } = {}) {
+export async function listGallery(store: AssetStore, filter: { kind?: WorkKindId; kinds?: readonly WorkKindId[]; projectId?: string; characterId?: string; stylePack?: string; q?: string; from?: string; to?: string } = {}) {
   if (filter.projectId) validateId(filter.projectId);
   const keys = (await store.list("gallery/items/")).filter((key) => key.endsWith(".json"));
   const items: (GalleryItem | null)[] = await Promise.all(keys.map((key) => getJson<unknown>(store, key).then((value) => value ? GalleryItem.parse(value) : null).catch(() => null)));
+  const query = filter.q?.trim().toLocaleLowerCase("tr").replaceAll("ı", "i");
   return items.filter((item): item is NonNullable<typeof item> => !!item &&
     (!filter.kind || item.source.kind === filter.kind) &&
     (!filter.kinds || filter.kinds.includes(item.source.kind)) &&
     (!filter.projectId || item.source.projectId === filter.projectId) &&
-    (!filter.characterId || item.characterIds.includes(filter.characterId))
+    (!filter.characterId || item.characterIds.includes(filter.characterId)) &&
+    (!filter.stylePack || item.stylePack === filter.stylePack) &&
+    (!filter.from || item.createdAt >= filter.from) &&
+    (!filter.to || item.createdAt.slice(0, 10) <= filter.to) &&
+    (!query || [item.title, item.prompt, item.providerId, ...item.tags].some((value) => value?.toLocaleLowerCase("tr").replaceAll("ı", "i").includes(query)))
   ).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
