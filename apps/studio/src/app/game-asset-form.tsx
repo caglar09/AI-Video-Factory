@@ -8,9 +8,10 @@ import { useI18n } from "./locale-provider";
 import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
 import { EmptyState, ToolForm } from "../ui/work-shell";
 import { StatusChip } from "../ui/status-chip";
+import { ModelPicker } from "../ui/model-picker";
 
 interface Character { id: string; name: string; identityCard?: { status: string } | null }
-interface Item { index: number; status: "pending" | "submitted" | "unknown" | "done" | "failed" | "review"; outputKey?: string; transparencyKey?: string; transparencyStatus?: string; transparencyIssues?: string[]; paidImageCostMicroUsd: number }
+interface Item { index: number; status: "pending" | "submitted" | "unknown" | "done" | "failed" | "review"; outputKey?: string; providerId?: string; transparencyKey?: string; transparencyStatus?: string; transparencyIssues?: string[]; paidImageCostMicroUsd: number }
 interface Work { id: string; projectId: string; done: Record<string, string>; approved: Record<string, string>; waitingFor?: string; input: Record<string, unknown>; items?: Item[]; lastError?: { message: string } }
 interface WorkResponse { work?: Work; job?: { status: "running" | "done" | "error" } | null; error?: string }
 
@@ -30,6 +31,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   const [busy, setBusy] = useState(() => isPendingWork(initialWork));
   const [error, setError] = useState("");
   const [styleMode, setStyleMode] = useState<"description" | "lock">("description");
+  const [providerId, setProviderId] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -116,6 +118,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
         atlasSize: Number(form.get("atlasSize")), padding: Number(form.get("padding")), extrude: Number(form.get("extrude")),
         ...(styleMode === "lock" ? { styleLockId: form.get("styleLockId") } : { styleDescription: form.get("styleDescription") }),
         characterId: selectedCharacterIds[0], characterIds: selectedCharacterIds, backgroundColor: form.get("backgroundColor"), maxCostMicroUsd: Math.round(capUsd * 1_000_000),
+        ...(providerId ? { providerId } : {}),
       } });
       router.push(`/projects/${projectId}/works/${created.id}`);
     } catch (e) { setError(e instanceof Error ? e.message : t("gameAsset.jobFailed")); setBusy(false); }
@@ -140,6 +143,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   return <div className={`grid gap-6 ${initialWork ? "" : "lg:grid-cols-[minmax(0,1fr)_380px]"}`}>
     {!initialWork && <ToolForm onSubmit={(event) => void submit(event)}>
       <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
+      <ModelPicker capability={selectedCharacterIds.length ? "i2i_multiref" : "t2i"} providerId={providerId} onProviderChange={setProviderId} />
       <div><label className="label" htmlFor="assetType">{t("gameAsset.type")}</label><select id="assetType" name="assetType" className="field" defaultValue="icon">{(["icon", "item", "tile", "ui"] as const).map((type) => <option key={type} value={type}>{t(`gameAsset.type.${type}`)}</option>)}</select></div>
       <div className="grid gap-4 sm:grid-cols-2"><div><label className="label" htmlFor="assetCount">{t("gameAsset.count")}</label><input id="assetCount" name="count" type="number" min="1" max="30" defaultValue="1" required className="field" /></div><div><label className="label" htmlFor="maxCostUsd">{t("gameAsset.maxCost")}</label><input id="maxCostUsd" name="maxCostUsd" type="number" min="0.01" step="0.01" required className="field" /><p className="mt-1 text-xs text-muted">{t("gameAsset.llmNote")}</p></div></div>
       <div className="grid gap-4 sm:grid-cols-3"><div><label className="label" htmlFor="atlasSize">{t("gameAsset.atlasSize")}</label><input id="atlasSize" name="atlasSize" type="number" min="1" max="4096" defaultValue="2048" required className="field" /></div><div><label className="label" htmlFor="atlasPadding">{t("gameAsset.padding")}</label><input id="atlasPadding" name="padding" type="number" min="0" max="128" defaultValue="2" required className="field" /></div><div><label className="label" htmlFor="atlasExtrude">{t("gameAsset.extrude")}</label><input id="atlasExtrude" name="extrude" type="number" min="0" max="16" defaultValue="0" required className="field" /></div></div>
@@ -172,6 +176,7 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
           <div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{t("gameAsset.item", { index: item.index + 1 })}</h3><span className="rounded-full border border-line px-2 py-0.5 text-xs">{t(`gameAsset.status.${item.status}`)}</span></div>
           <p className="break-words text-xs text-muted [overflow-wrap:anywhere]">{[
             `$${(item.paidImageCostMicroUsd / 1_000_000).toFixed(4)}`,
+            item.providerId ? t("modelPicker.used", { model: item.providerId }) : "",
             item.transparencyIssues?.length ? `${t("gameAsset.qc")}: ${item.transparencyIssues.join(", ")}` : "",
           ].filter(Boolean).join(" · ")}</p>
           {item.outputKey && <div className="grid grid-cols-2 gap-2"><div className="space-y-1"><p className="text-xs text-muted">{t("gameAsset.original")}</p><img className="h-28 w-full rounded border border-line bg-white object-contain p-2" src={assetUrl(item.outputKey)} alt={t("gameAsset.original")} /></div>{item.transparencyKey && <div className="space-y-1"><p className="text-xs text-muted">{t("gameAsset.cleaned")}</p><div className="grid h-28 min-h-0 grid-cols-2 overflow-hidden rounded border border-line"><img className="h-28 min-h-0 w-full bg-white object-contain p-2" src={assetUrl(item.transparencyKey)} alt={t("gameAsset.white")} /><img className="h-28 min-h-0 w-full bg-slate-800 object-contain p-2" src={assetUrl(item.transparencyKey)} alt={t("gameAsset.dark")} /></div></div>}</div>}

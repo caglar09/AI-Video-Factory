@@ -1,7 +1,7 @@
-import { BudgetTier, Quality } from "@ys/core";
+import { AgentModelOverrides, BudgetTier, msg, Quality } from "@ys/core";
 import { rankProviders, type AspectRatio } from "@ys/media-gateway";
 import { estimateEpisode, newEpisodeState, type MotionMode } from "@ys/pipeline/light";
-import { errorResponse, readJson } from "../../../lib/api";
+import { apiError, errorResponse, readJson } from "../../../lib/api";
 import { estimateContext } from "../../../lib/server";
 
 interface Body {
@@ -26,6 +26,7 @@ interface Body {
   characterIds?: string[];
   referenceItemIds?: string[];
   providerId?: string;
+  agentModels?: unknown;
 }
 
 /** Yeni bölüm veya fotoğraf formu için canlı maliyet tahmini. */
@@ -36,7 +37,10 @@ export async function POST(req: Request) {
   } catch (e) {
     return errorResponse(req, e);
   }
+  const agentModels = AgentModelOverrides.safeParse(b.agentModels ?? {});
+  if (!agentModels.success) return apiError(req, msg("api.badJson"));
   const ctx = await estimateContext();
+  ctx.models = { ...ctx.models, ...agentModels.data };
   if (b.kind === "photo") {
     const mode = b.mode === "variations" || b.mode === "batch" ? b.mode : "single";
     const batchCount = Array.isArray(b.batchPrompts) ? b.batchPrompts.filter((x) => typeof x === "string" && x.trim()).length : 0;
@@ -79,6 +83,7 @@ export async function POST(req: Request) {
     motionMode: b.motionMode ?? "animated",
     aiClipRatio: 0.2,
     budgetUsd: b.budgetUsd || 20,
+    ...(typeof b.providerId === "string" && b.providerId ? { providerId: b.providerId } : {}),
     voiceId: b.voiceId || undefined,
     qa: b.qa !== false,
     sideViews: b.sideViews === true,

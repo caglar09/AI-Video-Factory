@@ -4,7 +4,7 @@ import { JsonlLedger } from "@ys/media-gateway";
 import { acquireLock, addGalleryItem, CharacterRepository, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { VideoWorkInput } from "@ys/core/video-presets";
 import { putJson } from "@ys/storage";
-import { resetStudio } from "./fakes.ts";
+import { fakeProvider, registry, resetStudio } from "./fakes.ts";
 
 vi.mock("server-only", () => ({}));
 vi.mock("node:child_process", async (orig) => ({ ...(await orig<object>()), spawn: (await import("./fakes.ts")).spawn }));
@@ -28,6 +28,7 @@ const projectsRoute = await import("../../src/app/api/projects/route.ts");
 const projectRoute = await import("../../src/app/api/projects/[id]/route.ts");
 const worksRoute = await import("../../src/app/api/projects/[id]/works/route.ts");
 const episodesRoute = await import("../../src/app/api/episodes/route.ts");
+const estimateRoute = await import("../../src/app/api/estimate/route.ts");
 const migrateRoute = await import("../../src/app/api/projects/migrate/route.ts");
 
 const params = <T,>(p: T) => ({ params: Promise.resolve(p) });
@@ -43,6 +44,50 @@ const BASE_INPUT: EpisodeInput = { topic: "Konu", lang: "tr", targetSec: 60, tie
 
 describe("Projects API and detail loader", () => {
   beforeEach(() => resetStudio());
+
+  it("validates and preserves a registered per-work photo provider", async () => {
+    registry.providers = [fakeProvider({ id: "fake:image", capabilities: ["t2i"], price: { unit: "per_output", usd: 0.02 } }), fakeProvider({ id: "fake:i2i", capabilities: ["i2i_multiref"], price: { unit: "per_output", usd: 0.02 } })];
+    const project = await new ProjectRepo(server.store()).create("Pinned photo");
+    const path = `http://localhost:3100/api/projects/${project.id}/works`;
+    const unavailable = await worksRoute.POST(req("POST", { input: { prompt: "A red bicycle", budgetUsd: 1, providerId: "missing:image" } }, TR, path), params({ id: project.id }));
+    expect(unavailable.status).toBe(400);
+    const response = await worksRoute.POST(req("POST", { input: { prompt: "A red bicycle", budgetUsd: 1, providerId: "fake:image" } }, TR, path), params({ id: project.id }));
+    expect(response.status).toBe(201);
+    expect((await response.json()).work.input.providerId).toBe("fake:image");
+    const i2iPhoto = await worksRoute.POST(req("POST", { input: { prompt: "Mina at a cafe", budgetUsd: 1, characterIds: ["mina"], providerId: "fake:i2i" } }, TR, path), params({ id: project.id }));
+    expect(i2iPhoto.status).toBe(201);
+    const character = await worksRoute.POST(req("POST", { kind: "character", input: { characterId: "mina", budgetUsd: 1, providerId: "fake:image" } }, TR, path), params({ id: project.id }));
+    expect(character.status).toBe(201);
+    const characterI2i = await worksRoute.POST(req("POST", { kind: "character", input: { characterId: "mina", budgetUsd: 1, providerId: "fake:i2i" } }, TR, path), params({ id: project.id }));
+    expect(characterI2i.status).toBe(201);
+    const missingCharacterProvider = await worksRoute.POST(req("POST", { kind: "character", input: { characterId: "mina", budgetUsd: 1, providerId: "missing:image" } }, TR, path), params({ id: project.id }));
+    expect(missingCharacterProvider.status).toBe(400);
+    const gameAsset = await worksRoute.POST(req("POST", { kind: "game-asset", input: { projectId: project.id, assetType: "icon", names: ["Potion"], styleDescription: "pixel", maxCostMicroUsd: 100, providerId: "fake:image" } }, TR, path), params({ id: project.id }));
+    expect(gameAsset.status).toBe(201);
+    const gameAssetI2i = await worksRoute.POST(req("POST", { kind: "game-asset", input: { projectId: project.id, assetType: "icon", names: ["Potion"], characterIds: ["mina"], styleDescription: "pixel", maxCostMicroUsd: 100, providerId: "fake:i2i" } }, TR, path), params({ id: project.id }));
+    expect(gameAssetI2i.status).toBe(201);
+    const missingGameProvider = await worksRoute.POST(req("POST", { kind: "game-asset", input: { projectId: project.id, assetType: "icon", names: ["Potion"], styleDescription: "pixel", maxCostMicroUsd: 100, providerId: "missing:image" } }, TR, path), params({ id: project.id }));
+    expect(missingGameProvider.status).toBe(400);
+    await new ProjectRepo(server.store()).delete(project.id);
+  });
+
+  it("validates and saves the pinned i2v provider on a video preset work", async () => {
+    registry.providers = [fakeProvider({ id: "fake:video", capabilities: ["i2v"] })];
+    const body = { topic: "Pinned clip", lang: "en", minutes: 1, tier: "economy", motionMode: "animated", budgetUsd: 2, videoPreset: "youtube", providerId: "fake:video", agentModels: { director: "claude-haiku-5-5" } };
+    const response = await episodesRoute.POST(req("POST", body, TR, "http://localhost:3100/api/episodes"));
+    expect(response.status).toBe(200);
+    const saved = await response.json() as { projectId: string; workId: string };
+    expect((await new ProjectRepo(server.store()).getWork(saved.projectId, saved.workId))?.input).toMatchObject({ providerId: "fake:video", agentModels: { director: "claude-haiku-5-5" } });
+    const estimate = await estimateRoute.POST(req("POST", { lang: "en", minutes: 1, tier: "economy", motionMode: "animated", budgetUsd: 2, providerId: "fake:video", agentModels: { director: "claude-haiku-5-5" } }));
+    const estimates = await estimate.json() as Record<string, { rows: { stage: string; providerId?: string }[] }>;
+    expect(estimates.animated?.rows.find((row) => row.stage === "clips")?.providerId).toBe("fake:video");
+    expect((await estimateRoute.POST(req("POST", { agentModels: { director: "not-in-catalog" } }))).status).toBe(400);
+    const invalid = await episodesRoute.POST(req("POST", { ...body, videoPreset: undefined }, TR, "http://localhost:3100/api/episodes"));
+    expect(invalid.status).toBe(400);
+    const invalidAgentModel = await episodesRoute.POST(req("POST", { ...body, agentModels: { unknown: "claude-haiku-5-5" } }, TR, "http://localhost:3100/api/episodes"));
+    expect(invalidAgentModel.status).toBe(400);
+    await new ProjectRepo(server.store()).delete(saved.projectId);
+  });
 
   it("hides auto-video projects in default GET /api/projects and exposes them with ?includeAuto=1 and ?summary=1", async () => {
     const repo = new ProjectRepo(server.store());

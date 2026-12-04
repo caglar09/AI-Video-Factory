@@ -6,11 +6,13 @@ const state = vi.hoisted(() => ({
   work: { id: "w1", projectId: "p1", kind: "game-asset", input: {} } as { id: string; projectId: string; kind: string; input: Record<string, unknown>; lastError?: { message: string; at: string } } | null,
   project: null as { id: string; name: string } | null,
   loadError: false,
+  episodeClips: {} as Record<string, { providerId?: string }>,
+  outputs: [] as { id: string; key: string; media: string; mimeType: string; providerId?: string }[],
 }));
 
-vi.mock("@ys/pipeline/light", () => ({ ProjectRepo: class { async getWork() { return state.work; } async get() { return state.project; } }, listGallery: async () => [], workStatus: () => ({ status: "draft" }) }));
-vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); } }));
-vi.mock("../../src/lib/server", () => ({ store: () => ({}), repo: () => ({ load: async () => { if (state.loadError) throw new Error("missing episode"); return {}; } }), getJob: () => null }));
+vi.mock("@ys/pipeline/light", () => ({ ProjectRepo: class { async getWork() { return state.work; } async get() { return state.project; } }, listGallery: async () => state.outputs, workStatus: () => ({ status: "draft" }) }));
+vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); }, useRouter: () => ({ push: () => {} }) }));
+vi.mock("../../src/lib/server", () => ({ store: () => ({}), repo: () => ({ load: async () => { if (state.loadError) throw new Error("missing episode"); return { clips: state.episodeClips }; } }), getJob: () => null }));
 vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ t: (key: string) => key }) }));
 vi.mock("../../src/lib/api", () => ({ isMissingEpisode: () => true }));
 vi.mock("../../src/app/projects/[id]/works/[workId]/model3d-work-view", () => ({ Model3dWorkView: () => <div data-model3d-work-view="" /> }));
@@ -20,6 +22,8 @@ beforeEach(() => {
   state.work = { id: "w1", projectId: "p1", kind: "game-asset", input: {} };
   state.project = null;
   state.loadError = false;
+  state.outputs = [];
+  state.episodeClips = {};
 });
 
 describe("shared work shells", () => {
@@ -54,9 +58,24 @@ describe("shared work shells", () => {
     expect(renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }))).toContain("projects.work.details");
   });
 
+  it("shows the actual provider on a video work page after clips have run", async () => {
+    state.work = { id: "w1", projectId: "p1", kind: "video", input: { episodeId: "ep-1" } };
+    state.episodeClips = { shot: { providerId: "fal:kling-v3-pro" } };
+    const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
+    expect(renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }))).toContain("modelPicker.used");
+  });
+
   it("shows error details on a 3D model work page", async () => {
     state.work = { id: "w1", projectId: "p1", kind: "model3d", input: {}, lastError: { message: "model failure", at: "2026-12-01" } };
     const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
     expect(renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }))).toContain("model failure");
+  });
+
+  it("labels saved output cards with the provider that actually ran", async () => {
+    state.work = { id: "w1", projectId: "p1", kind: "photo", input: { prompt: "A bicycle", budgetUsd: 1 } };
+    state.outputs = [{ id: "o1", key: "assets/bike.png", media: "image", mimeType: "image/png", providerId: "fal:flux-dev", source: { kind: "photo", projectId: "p1", workId: "w1", stage: "generate" } } as never];
+    const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
+    const html = renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }));
+    expect(html).toContain("modelPicker.used");
   });
 });

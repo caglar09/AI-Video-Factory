@@ -13,6 +13,25 @@ const work = { id: "w1", projectId: "p1", done: {} };
 const submit = () => act(async () => { const budget = document.getElementById("budgetUsd") as HTMLInputElement | null; if (budget && !budget.value) budget.value = "1"; fireEvent.submit(document.querySelector("form")!); });
 
 describe("photo studio form", () => {
+  it("stores the pinned media provider and role model in the new work input", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (url.startsWith("/api/model-options")) return json({ providers: [{ id: "fal:test", local: false, billing: "paid", price: { unit: "per_output", usd: 0.02 }, verified: true }], unavailable: [] });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work }, 201);
+      return json({ work: { ...work, done: { review: "now" } }, job: { status: "done" } });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await screen.findByLabelText("Medya sağlayıcısı / modeli");
+    fireEvent.change(screen.getByLabelText("Medya sağlayıcısı / modeli"), { target: { value: "fal:test" } });
+    fireEvent.change(screen.getByLabelText("art-director ajan modeli"), { target: { value: "claude-haiku-5-5" } });
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A red bicycle";
+    (document.getElementById("budgetUsd") as HTMLInputElement).value = "1";
+    await submit();
+    const sent = JSON.parse(String(api.mock.calls.find(([url]) => url === "/api/projects/p1/works")?.[1]?.body));
+    expect(sent.input).toMatchObject({ providerId: "fal:test", agentModels: { "art-director": "claude-haiku-5-5" } });
+  });
+
   it("prefills style and character defaults when switching projects", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects"
       ? json({ projects: [{ id: "p1", name: "One", defaultStylePackId: "flat-explainer", defaultCharacterIds: ["mira"] }, { id: "p2", name: "Two", defaultStylePackId: "warm-documentary", defaultCharacterIds: ["lena"] }] })

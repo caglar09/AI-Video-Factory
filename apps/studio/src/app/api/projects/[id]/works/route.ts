@@ -1,7 +1,7 @@
 import { CharacterWorkInput, LocalizedError, Model3dWorkInput, parseGameAssetProductionInput, PhotoWorkInput, isLocalizedError, msg, stylePackOf, WORK_KINDS, type WorkKindId } from "@ys/core";
 import { ProjectRepo } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../../../lib/api";
-import { startJob, store } from "../../../../../lib/server";
+import { catalog, startJob, store } from "../../../../../lib/server";
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -27,10 +27,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const kind: WorkKindId = body.kind === "character" ? "character" : body.kind === "game-asset" ? "game-asset" : body.kind === "model3d" ? "model3d" : "photo";
     let work = resumeId ? await repo.getWork(id, resumeId) : null;
     if (!resumeId) {
-      if (kind === "character") work = await repo.createWork(id, kind, CharacterWorkInput.parse(body.input));
+      if (kind === "character") {
+        const input = CharacterWorkInput.parse(body.input);
+        if (input.providerId && !catalog().providers.some((provider) => provider.id === input.providerId && (provider.capabilities.includes("t2i") || provider.capabilities.includes("i2i_multiref")))) throw new LocalizedError(msg("api.badJson"));
+        work = await repo.createWork(id, kind, input);
+      }
       else if (kind === "game-asset") {
         const input = parseGameAssetProductionInput(body.input);
         if (input.projectId !== id) throw new LocalizedError(msg("err.gameAsset.changed"));
+        if (input.providerId && !catalog().providers.some((provider) => provider.id === input.providerId && (provider.capabilities.includes("t2i") || provider.capabilities.includes("i2i_multiref")))) throw new LocalizedError(msg("api.badJson"));
         work = await repo.createWork(id, kind, input);
       } else if (kind === "model3d") {
         const input = Model3dWorkInput.parse(body.input);
@@ -39,6 +44,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       } else {
         const input = PhotoWorkInput.parse(body.input);
         if (input.budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
+        if (input.providerId && !catalog().providers.some((provider) => provider.id === input.providerId && provider.capabilities.includes(input.characterIds.length || input.characterId || input.referenceItemIds.length ? "i2i_multiref" : "t2i"))) throw new LocalizedError(msg("api.badJson"));
         work = await repo.createWork(id, kind, input);
       }
     }

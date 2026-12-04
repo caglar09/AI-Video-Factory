@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { VideoWorkInput } from "@ys/core/video-presets";
-import { listGallery, ProjectRepo, workStatus } from "@ys/pipeline/light";
+import { listGallery, ProjectRepo, workStatus, type EpisodeState } from "@ys/pipeline/light";
 import { GameAssetForm } from "../../../../game-asset-form";
 import { isMissingEpisode } from "../../../../../lib/api";
 import { getI18n } from "../../../../../lib/locale";
@@ -11,6 +11,7 @@ import { EmptyState, OutputCard, WorkShell } from "../../../../../ui/work-shell"
 import { StatusChip } from "../../../../../ui/status-chip";
 import { WorkErrorDetails } from "../../../../../ui/work-error-details";
 import { PhotoRetryButton } from "../../photo-retry-button";
+import { PhotoAlternateModel } from "./photo-alternate-model";
 
 export const dynamic = "force-dynamic";
 
@@ -34,12 +35,14 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
   if (work.kind === "video") {
     const input = VideoWorkInput.safeParse(work.input);
     if (!input.success) return <WorkShell>{breadcrumb}{work.lastError && <WorkErrorDetails error={work.lastError.message} label={t("projects.work.details")} />}<p role="status">{t("video.episodeDeleted")}</p></WorkShell>;
-    try { await repo().load(input.data.episodeId); }
+    let episode: EpisodeState;
+    try { episode = await repo().load(input.data.episodeId); }
     catch (error) {
       if (!isMissingEpisode(error)) throw error;
       return <WorkShell>{breadcrumb}{work.lastError && <WorkErrorDetails error={work.lastError.message} label={t("projects.work.details")} />}<p role="status">{t("video.episodeDeleted")}</p></WorkShell>;
     }
-    return <WorkShell>{breadcrumb}<header className="card flex min-w-0 flex-wrap items-center justify-between gap-3"><h1 className="min-w-0 break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1><StatusChip status={status.status} /></header>{work.lastError && <WorkErrorDetails error={work.lastError.message} label={t("projects.work.details")} />}<Link className="text-sm text-accent" href={`/episodes/${input.data.episodeId}`}>{t("video.openEpisode")}</Link></WorkShell>;
+    const providers = [...new Set(Object.values(episode.clips ?? {}).map((clip) => clip.providerId).filter((provider): provider is string => Boolean(provider)))];
+    return <WorkShell>{breadcrumb}<header className="card flex min-w-0 flex-wrap items-center justify-between gap-3"><h1 className="min-w-0 break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1><StatusChip status={status.status} /></header>{providers.length > 0 && <p className="text-sm text-muted">{t("modelPicker.used", { model: providers.join(", ") })}</p>}{work.lastError && <WorkErrorDetails error={work.lastError.message} label={t("projects.work.details")} />}<Link className="text-sm text-accent" href={`/episodes/${input.data.episodeId}`}>{t("video.openEpisode")}</Link></WorkShell>;
   }
 
   if (work.kind === "model3d") return <WorkShell>{breadcrumb}<Model3dWorkView initialWork={work} initialJob={job} />{work.lastError && <WorkErrorDetails error={work.lastError.message} label={t("projects.work.details")} />}</WorkShell>;
@@ -52,7 +55,8 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
     {work.waitingFor && <p className="card border-accent/40 text-sm text-accent">{t("projects.work.waiting", { gate: work.waitingFor })}</p>}
     {work.lastError && <WorkErrorDetails error={work.lastError.message} label={t("projects.work.details")} />}
     {work.kind === "photo" && status.status === "error" && <PhotoRetryButton projectId={id} workId={work.id} initialBudgetUsd={typeof work.input.budgetUsd === "number" ? work.input.budgetUsd : undefined} />}
+    {work.kind === "photo" && <PhotoAlternateModel projectId={id} input={work.input} />}
     {work.kind === "character" && <Link className="text-sm text-accent underline" href={characterHref}>{t("projects.tabs.characters")}</Link>}
-    <section className="space-y-3"><h2 className="text-lg font-semibold">{t("projects.detail.outputsSection")}</h2>{outputs.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{outputs.map((item) => <OutputCard key={item.id} className="overflow-hidden p-0"><img className="aspect-square w-full object-cover" src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} /><p className="px-3 py-2 text-xs text-muted">{item.title ?? t("gallery.untitled")}</p></OutputCard>)}</div> : <EmptyState>{t("projects.detail.outputsEmpty")}</EmptyState>}</section>
+    <section className="space-y-3"><h2 className="text-lg font-semibold">{t("projects.detail.outputsSection")}</h2>{outputs.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{outputs.map((item) => <OutputCard key={item.id} className="overflow-hidden p-0"><img className="aspect-square w-full object-cover" src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} /><p className="px-3 py-2 text-xs text-muted">{item.title ?? t("gallery.untitled")}{item.providerId ? ` · ${t("modelPicker.used", { model: item.providerId })}` : ""}</p></OutputCard>)}</div> : <EmptyState>{t("projects.detail.outputsEmpty")}</EmptyState>}</section>
   </WorkShell>;
 }

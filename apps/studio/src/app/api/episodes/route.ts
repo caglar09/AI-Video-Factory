@@ -1,9 +1,9 @@
-import { BudgetTier, LineStyle, LocalizedError, STYLE_AUTO, STYLE_CUSTOM, stylePackOf } from "@ys/core";
+import { AgentModelOverrides, BudgetTier, LineStyle, LocalizedError, STYLE_AUTO, STYLE_CUSTOM, stylePackOf, type AgentModelOverrides as AgentModelSelection } from "@ys/core";
 import { VIDEO_PRESETS, videoPresetOf, type VideoPresetId } from "@ys/core/video-presets";
 import { cleanSeries, deleteEpisode, getOrCreateGeneralProject, loadCustomStyle, MOTION, newEpisodeState, ProjectRepo, UPLOAD_KEY, withBankChoice, youtubeInput, type EpisodeInput, type MotionMode } from "@ys/pipeline/light";
 import { msg } from "@ys/core/messages";
 import { apiError, errorResponse, readJson } from "../../../lib/api";
-import { repo, startJob, store } from "../../../lib/server";
+import { catalog, repo, startJob, store } from "../../../lib/server";
 import { filterLibrary, libraryFilters, LIBRARY_QUEUES } from "../../../lib/library";
 
 export async function GET(req?: Request) {
@@ -60,6 +60,8 @@ interface CreateBody {
   stylePack?: string;
   series?: string;
   videoPreset?: unknown;
+  providerId?: unknown;
+  agentModels?: unknown;
   projectId?: unknown;
   /** Kendi görüntünden Short (footage modu): yüklenmiş dosyalar (api/footage), süre ve seçenekler. */
   footage?: { uploads?: unknown; sec?: unknown; narration?: unknown; transcribe?: unknown; texts?: unknown };
@@ -78,6 +80,8 @@ async function startEpisode(req: Request, state: ReturnType<typeof newEpisodeSta
   characterIds?: string[];
   stylePack?: string;
   lineStyle?: EpisodeInput["lineStyle"];
+  providerId?: string;
+  agentModels?: AgentModelSelection;
 }, label: string, args: string[]): Promise<Response> {
   const projects = new ProjectRepo(store());
   let projectId = options.projectId;
@@ -94,6 +98,8 @@ async function startEpisode(req: Request, state: ReturnType<typeof newEpisodeSta
       ...(options.preset ? { preset: options.preset, characterIds: options.characterIds! } : {}),
       ...(options.stylePack ? { stylePack: options.stylePack } : {}),
       ...(options.lineStyle ? { lineStyle: options.lineStyle } : {}),
+      ...(options.providerId ? { providerId: options.providerId } : {}),
+      ...(options.agentModels ? { agentModels: options.agentModels } : {}),
       projectCreatedForEpisode: Boolean(options.preset && options.autoProject && !options.projectId),
     });
     workId = work.id;
@@ -242,6 +248,11 @@ export async function POST(req: Request) {
   if (body.motion !== undefined) return createMotion(req, body, projectId);
   const preset = body.videoPreset === undefined ? undefined : videoPresetOf(body.videoPreset);
   if (body.videoPreset !== undefined && !preset) return apiError(req, msg("api.video.preset"));
+  const providerId = typeof body.providerId === "string" && body.providerId ? body.providerId : undefined;
+  if (providerId && (!preset || !catalog().providers.some((provider) => provider.id === providerId && provider.capabilities.includes("i2v")))) return apiError(req, msg("api.badJson"));
+  const parsedAgentModels = AgentModelOverrides.safeParse(body.agentModels ?? {});
+  if (!parsedAgentModels.success) return apiError(req, msg("api.badJson"));
+  const agentModels = Object.keys(parsedAgentModels.data).length ? parsedAgentModels.data : undefined;
   const presetSettings = preset ? VIDEO_PRESETS[preset] : undefined;
   const vertical = body.vertical !== undefined ? Boolean(body.vertical) : presetSettings?.vertical ?? false;
   const captions = body.captions !== undefined ? body.captions !== false : presetSettings?.captions ?? true;
@@ -265,6 +276,8 @@ export async function POST(req: Request) {
     motionMode,
     aiClipRatio: 0.2,
     budgetUsd: budget,
+    ...(providerId ? { providerId } : {}),
+    ...(agentModels ? { agentModels } : {}),
     voiceId: typeof body.voiceId === "string" && body.voiceId ? body.voiceId : undefined,
     customStyleId: body.customStyleId,
     styleHint: typeof body.styleHint === "string" ? body.styleHint.trim().slice(0, 300) || undefined : undefined,
@@ -308,5 +321,7 @@ export async function POST(req: Request) {
     ...(preset ? { preset, characterIds: [...(input.presenter ? [input.presenter] : []), ...(input.bankCast ?? [])], autoProject: !projectId } : {}),
     stylePack: input.stylePack,
     lineStyle: input.lineStyle,
+    ...(providerId ? { providerId } : {}),
+    ...(agentModels ? { agentModels } : {}),
   }, "job.script", ["episode", "run", state.id, "--until", "script"]);
 }

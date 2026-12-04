@@ -14,9 +14,8 @@ const baseWork = { id: "w1", projectId: "p1", done: {}, approved: {}, input: {},
 describe("game asset form", () => {
   it("omits an empty metadata separator after a zero cost", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [], characters: [] })));
-    renderIn(<GameAssetForm initialWork={{ ...baseWork, items: [{ index: 0, status: "done", paidImageCostMicroUsd: 0 }] }} />);
-    expect(screen.getByText("$0.0000", { exact: true })).toBeTruthy();
-    expect(screen.queryByText("$0.0000 ·", { exact: true })).toBeNull();
+    renderIn(<GameAssetForm initialWork={{ ...baseWork, items: [{ index: 0, status: "done", providerId: "fake:image", paidImageCostMicroUsd: 0 }] }} />);
+    expect(screen.getByText(/\$0\.0000 · Kullanılan: fake:image/)).toBeTruthy();
   });
 
   it("shows localized load failures and handles empty project and character lists", async () => {
@@ -47,6 +46,7 @@ describe("game asset form", () => {
       if (url === "/api/projects" && init?.method === "POST") return json({ project: { id: "p2", name: "New project" } }, 201);
       if (url === "/api/projects") return json({ projects: [] });
       if (url === "/api/characters/studio") return json({ characters: [] });
+      if (url.startsWith("/api/model-options")) return json({ providers: [{ id: "fake:image", local: false, billing: "paid", price: { unit: "per_output", usd: 0.02 }, verified: true }], unavailable: [] });
       if (url === "/api/projects/p2/works" && init?.method === "POST") return json({ work: created, job: { status: "done" } }, 201);
       return json({});
     });
@@ -56,9 +56,12 @@ describe("game asset form", () => {
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New project" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
     await screen.findByLabelText("Proje");
+    fireEvent.change(await screen.findByLabelText("Medya sağlayıcısı / modeli"), { target: { value: "fake:image" } });
     await act(async () => fireEvent.submit(document.querySelector("form")!));
     expect(await screen.findByText("Taslak")).toBeTruthy();
     expect(api.mock.calls.some(([url]) => url === "/api/projects/p2/works")).toBe(true);
+    const sent = JSON.parse(String(api.mock.calls.find(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST")?.[1]?.body));
+    expect(sent.input.providerId).toBe("fake:image");
   });
 
   it("requires a project before starting a game asset work", async () => {
@@ -369,5 +372,29 @@ describe("game asset form", () => {
     expect(white.className).toContain("object-contain");
     expect(dark.className).toContain("h-28");
     expect(dark.className).toContain("object-contain");
+  });
+
+  it("ignores a completed poll after the work page unmounts", async () => {
+    vi.useFakeTimers();
+    let resolveWork!: (response: Response) => void;
+    vi.stubGlobal("fetch", vi.fn((url: string) => url === "/api/projects/p1/works/w1"
+      ? new Promise<Response>((resolve) => { resolveWork = resolve; })
+      : Promise.resolve(json({ projects: [], characters: [] }))));
+    const view = renderIn(<GameAssetForm initialWork={{ ...baseWork, done: {}, items: [] }} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    view.unmount();
+    await act(async () => { resolveWork(json({ work: { ...baseWork, done: { export: "now" } }, job: null })); await Promise.resolve(); });
+  });
+
+  it("ignores a rejected poll after the work page unmounts", async () => {
+    vi.useFakeTimers();
+    let rejectWork!: (error: unknown) => void;
+    vi.stubGlobal("fetch", vi.fn((url: string) => url === "/api/projects/p1/works/w1"
+      ? new Promise<Response>((_, reject) => { rejectWork = reject; })
+      : Promise.resolve(json({ projects: [], characters: [] }))));
+    const view = renderIn(<GameAssetForm initialWork={{ ...baseWork, done: {}, items: [] }} />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    view.unmount();
+    await act(async () => { rejectWork("offline"); await Promise.resolve(); });
   });
 });

@@ -415,6 +415,7 @@ async function main(): Promise<void> {
   const durationSec = values.duration ? Number(values.duration) : undefined;
   const base = {
     quality,
+    providerId: values.provider,
     prompt: values.prompt,
     negativePrompt: values.negative,
     aspectRatio: values.aspect as AspectRatio | undefined,
@@ -553,6 +554,7 @@ async function main(): Promise<void> {
       styleDescription: values.style,
       characterId: values.character,
       negativePrompt: values.negative ?? "",
+      providerId: values.provider,
       size: values.size ? Number(values.size) : undefined,
       backgroundColor: values["background-color"] ?? "#ff00ff",
       atlasSize: values["atlas-size"] ? Number(values["atlas-size"]) : undefined,
@@ -568,7 +570,7 @@ async function main(): Promise<void> {
       const gateway = new MediaGateway({ providers, store, ledger, log: (m) => console.error(`· ${m}`) });
       if (!existing && values["dry-run"]) {
         const hasRefs = Boolean(input.characterId || input.characterIds.length);
-        const plan = gateway.plan({ capability: hasRefs ? "i2i_multiref" : "t2i", quality: "standard", prompt: input.description }, { tier: "economy", useLocal: true });
+        const plan = gateway.plan({ capability: hasRefs ? "i2i_multiref" : "t2i", quality: "standard", ...(input.providerId ? { providerId: input.providerId } : {}), prompt: input.description }, { tier: "economy", useLocal: true, allow: input.providerId ? [input.providerId] : undefined });
         console.log(JSON.stringify({ projectId, count: input.count, assetType: input.assetType, styleLockId: input.styleLockId, styleDescription: input.styleDescription, maxCostMicroUsd: input.maxCostMicroUsd, estimateMicroUsd: plan[0] ? plan[0].estimateMicros * input.count : null, providers: plan.map(({ adapter, estimateMicros }) => ({ id: adapter.id, perItemMicroUsd: estimateMicros })) }, null, 2));
         return;
       }

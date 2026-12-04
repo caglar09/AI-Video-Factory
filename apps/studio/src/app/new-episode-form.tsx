@@ -6,6 +6,7 @@ import { Sparkles } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { STYLE_AUTO, STYLE_CUSTOM, STYLE_PACKS, stylePackOf } from "@ys/core/styles";
 import { VIDEO_PRESETS, type VideoPresetId } from "@ys/core/video-presets";
+import type { AgentRole, ModelChoice } from "@ys/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
 import type { MessageKey } from "../lib/i18n";
@@ -16,6 +17,7 @@ import { useI18n } from "./locale-provider";
 import { CustomStyleEditor } from "./custom-style-editor";
 import { StyleGallery, type SampleKeys } from "./style-gallery";
 import { CharacterBankPicker, type DrawingNeededCharacter, type VideoCharacter } from "./character-bank-picker";
+import { ModelPicker } from "../ui/model-picker";
 
 const LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"];
 
@@ -26,6 +28,7 @@ type Estimates = Record<MotionMode, EpisodeEstimate>;
 /** Formdaki tahmine etki eden alanlar. */
 function estimateInput(form: HTMLFormElement) {
   const f = new FormData(form);
+  const agentModels = JSON.parse(String(f.get("agentModels") || "{}")) as Partial<Record<AgentRole, ModelChoice>>;
   return {
     lang: f.get("lang"),
     minutes: Number(f.get("minutes")),
@@ -36,6 +39,8 @@ function estimateInput(form: HTMLFormElement) {
     vertical: f.get("vertical") === "on",
     qa: f.get("qa") === "on",
     realism: f.get("realism") === "on",
+    providerId: f.get("providerId") || undefined,
+    ...(Object.keys(agentModels).length ? { agentModels } : {}),
     sideViews: f.get("sideViews") === "on",
     // Ters açı yalnız vektör modunda (anahtar yalnız orada görünür); yoksa açık sayılır.
     reverseViews: f.get("motionMode") !== "vector" || f.get("reverseViews") === "on",
@@ -80,6 +85,8 @@ export function NewEpisodeForm({
   const [estimates, setEstimates] = useState<Estimates>();
   const [mode, setMode] = useState<MotionMode>(video ? "vector" : "animated");
   const [videoPreset, setVideoPreset] = useState<VideoPresetId>("youtube");
+  const [providerId, setProviderId] = useState("");
+  const [agentModels, setAgentModels] = useState<Partial<Record<AgentRole, ModelChoice>>>({});
   const [presenter, setPresenter] = useState(initialPresenter ?? "");
   const [bankCast, setBankCast] = useState<string[]>([]);
   const [budget, setBudget] = useState(20);
@@ -159,6 +166,8 @@ export function NewEpisodeForm({
           budgetUsd: Number(form.get("budgetUsd")),
           vertical: form.get("vertical") === "on",
           ...(video ? { videoPreset } : {}),
+          ...(video && providerId ? { providerId } : {}),
+          ...(video && Object.keys(agentModels).length ? { agentModels } : {}),
           qa: form.get("qa") === "on",
           realism: form.get("realism") === "on",
           sideViews: form.get("sideViews") === "on",
@@ -209,6 +218,9 @@ export function NewEpisodeForm({
           }}>
             {(Object.keys(VIDEO_PRESETS) as VideoPresetId[]).map((id) => <option key={id} value={id}>{t(`video.preset.${id}` as MessageKey)}</option>)}
           </select>
+          <input type="hidden" name="providerId" value={providerId} />
+          <input type="hidden" name="agentModels" value={JSON.stringify(agentModels)} />
+          <ModelPicker capability="i2v" providerId={providerId} onProviderChange={(id) => { setProviderId(id); scheduleEstimate(); }} roles={["director", "vector-director"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => ({ ...current, [role]: model }))} />
         </Section>}
         <Section title={t("form.section.topic")}>
           <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">

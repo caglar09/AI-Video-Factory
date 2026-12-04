@@ -29,6 +29,7 @@ function mockApi({ estimate = () => json(makeEstimates()), create = () => json({
   const estimates: Record<string, unknown>[] = [];
   const creates: Record<string, unknown>[] = [];
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.startsWith("/api/model-options")) return json({ providers: [{ id: "fake:video", local: false, billing: "paid", price: { unit: "per_second", usd: 0.01 }, verified: true }], unavailable: [] });
     if (url === "/api/styles/custom") return json([]);
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     if (url === "/api/estimate") {
@@ -69,11 +70,16 @@ describe("NewEpisodeForm", () => {
     renderIn(<NewEpisodeForm video projectId="project-1" />);
     expect(mode()).toBe("vector");
     fireEvent.change(field<HTMLSelectElement>("videoPreset"), { target: { value: "tiktok" } });
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    fireEvent.change(screen.getByLabelText("Medya sağlayıcısı / modeli"), { target: { value: "fake:video" } });
+    fireEvent.change(screen.getByLabelText("director ajan modeli"), { target: { value: "claude-haiku-5-5" } });
+    await tick(400);
+    expect(api.estimates.at(-1)?.agentModels).toMatchObject({ director: "claude-haiku-5-5" });
     expect((document.querySelector('input[name="vertical"]') as HTMLInputElement).checked).toBe(true);
     expect((document.querySelector('input[name="captions"]') as HTMLInputElement).checked).toBe(true);
     expect((document.querySelector('input[name="short"]') as HTMLInputElement).checked).toBe(false);
     await submit();
-    expect(api.creates[0]).toMatchObject({ videoPreset: "tiktok", projectId: "project-1", motionMode: "vector", vertical: true, captions: true, short: false });
+    expect(api.creates[0]).toMatchObject({ videoPreset: "tiktok", projectId: "project-1", motionMode: "vector", vertical: true, captions: true, short: false, providerId: "fake:video", agentModels: { director: "claude-haiku-5-5" } });
   });
 
   it("keeps advanced options mounted and applies a series preset without creating an episode", async () => {

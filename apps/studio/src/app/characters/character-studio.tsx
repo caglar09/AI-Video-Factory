@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useI18n } from "../locale-provider";
 import { ProjectPicker, type ProjectOption } from "../../ui/project-picker";
 import { EmptyState, OutputCard, ToolForm } from "../../ui/work-shell";
+import { ModelPicker } from "../../ui/model-picker";
+import type { AgentRole, ModelChoice } from "@ys/core";
 
 interface IdentityCard { id: string; status: "draft" | "ready"; views: { front?: string; side?: string; back?: string }; expressions: { id: string; label: string; itemId: string }[]; poses: { id: string; label: string; itemId: string }[] }
 interface GalleryItem { id: string; key: string; title?: string }
@@ -21,6 +23,8 @@ export function CharacterStudio({ hideList = false }: { hideList?: boolean }) {
   const [active, setActive] = useState<ActiveWork>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [providerId, setProviderId] = useState("");
+  const [agentModels, setAgentModels] = useState<Partial<Record<AgentRole, ModelChoice>>>({});
 
   async function reload() {
     const [charactersRes, projectsRes] = await Promise.all([fetch("/api/characters/studio"), fetch("/api/projects")]);
@@ -75,7 +79,7 @@ export function CharacterStudio({ hideList = false }: { hideList?: boolean }) {
   async function generate(characterId: string) {
     setBusy(true); setError("");
     try {
-      const response = await fetch(`/api/projects/${projectId}/works`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "character", input: { characterId, budgetUsd: Number(budget) } }) });
+      const response = await fetch(`/api/projects/${projectId}/works`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "character", input: { characterId, budgetUsd: Number(budget), ...(providerId ? { providerId } : {}), ...(Object.keys(agentModels).length ? { agentModels } : {}) } }) });
       const body = await response.json() as { work?: { id: string }; error?: string };
       if (!response.ok || !body.work) throw new Error(body.error ?? t("character.jobFailed"));
       setActive({ projectId, workId: body.work.id });
@@ -107,6 +111,7 @@ export function CharacterStudio({ hideList = false }: { hideList?: boolean }) {
       <ProjectPicker projects={projects} value={projectId} onChange={setProjectId} onCreated={(project) => setProjects((current) => [project, ...current])} disabled={busy} />
       <div><label className="label" htmlFor="character-budget">{t("character.budget")}</label><input id="character-budget" type="number" min="0.01" step="0.01" required value={budget} onChange={(event) => setBudget(event.target.value)} className="field" /></div>
       <p className="self-end text-xs text-muted">{t("character.budgetHint")}</p>
+      <ModelPicker capability="t2i,i2i_multiref" providerId={providerId} onProviderChange={setProviderId} roles={["asset-guess", "asset-gate"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => ({ ...current, [role]: model }))} />
     </div>
     {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
     {!hideList && (characters.length ? <div className="grid gap-4 md:grid-cols-2">{characters.map((character) => {
