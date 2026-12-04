@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { errorText, formatUsd, LocalizedError, msg, type Micros, type Msg, type WordTiming } from "@ys/core";
+import { errorText, formatUsd, LocalizedError, msg, type Capability, type Micros, type Msg, type Text, type WordTiming } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import type { CostLedger } from "./ledger.ts";
 import { billing } from "./pricing.ts";
@@ -38,6 +38,13 @@ export interface GeneratedAsset {
   cacheHit: boolean;
 }
 
+export type GatewayEvent =
+  | { type: "cache_hit"; providerId: string; capability: Capability; stage?: string; refId?: string }
+  | { type: "attempt"; providerId: string; capability: Capability; estimateMicros: Micros; stage?: string; refId?: string; attempt: number; total: number }
+  | { type: "success"; providerId: string; capability: Capability; costMicros: Micros; durationMs: number; stage?: string; refId?: string }
+  | { type: "failure"; providerId: string; capability: Capability; durationMs: number; error: Text; billed: boolean; fallback: boolean; stage?: string; refId?: string }
+  | { type: "budget_skip"; providerId: string; capability: Capability; estimateMicros: Micros; stage?: string; refId?: string };
+
 export interface RunOptions {
   policy: RoutePolicy;
   episodeId?: string;
@@ -51,6 +58,8 @@ export interface RunOptions {
   /** Maliyet kaydında çağrının ait olduğu çekim/sahne/varlık. */
   refId?: string;
   signal?: AbortSignal;
+  /** Çalışma sırasında oluşan sağlayıcı olaylarını dinleyen isteğe bağlı kanca. */
+  onEvent?: (event: GatewayEvent) => void;
 }
 
 export interface GatewayOptions {
@@ -60,6 +69,8 @@ export interface GatewayOptions {
   fetch?: typeof fetch;
   health?: HealthTracker;
   log?: (message: string) => void;
+  /** Tüm çağrılarda sağlayıcı olaylarını dinleyen isteğe bağlı kanca. */
+  onEvent?: (event: GatewayEvent) => void;
 }
 
 interface CacheEntry {
@@ -173,6 +184,10 @@ export class MediaGateway {
   }
 
   async generate(req: GenerationRequest, run: RunOptions): Promise<GeneratedAsset> {
+    const emit = (event: GatewayEvent) => {
+      run.onEvent?.(event);
+      this.opts.onEvent?.(event);
+    };
     const requestHash = hashRequest(req);
     const manifestKey = `cache/${requestHash}.json`;
     const { store, ledger } = this.opts;
@@ -188,6 +203,7 @@ export class MediaGateway {
       const cached = cachedId ? manifest.entries[cachedId] : undefined;
       if (cached) {
         this.log(`önbellek: ${requestHash.slice(0, 12)} (${cached.providerId})`);
+        emit({ type: "cache_hit", providerId: cached.providerId, capability: req.capability, stage: run.stage, refId: run.refId });
         await ledger.record({
           at: new Date().toISOString(),
           episodeId: run.episodeId,
@@ -211,7 +227,7 @@ export class MediaGateway {
     const failures: { providerId: string; error: unknown }[] = [];
     let skippedForBudget = 0;
 
-    for (const { adapter, estimateMicros } of candidates) {
+    for (const [index, { adapter, estimateMicros }] of candidates.entries()) {
       const bill = billing(adapter.price, req);
       // Paralel çağrılar aynı anda "tavanın altında" görmesin: süren çağrıların tahmini de sayılır (rezervasyon).
       const episode = run.episodeId;
@@ -227,6 +243,7 @@ export class MediaGateway {
         return true;
       });
       if (!fits) {
+        emit({ type: "budget_skip", providerId: adapter.id, capability: req.capability, estimateMicros, stage: run.stage, refId: run.refId });
         skippedForBudget++;
         continue;
       }
@@ -243,6 +260,16 @@ export class MediaGateway {
       let result: Awaited<ReturnType<typeof adapter.generate>>;
       try {
         this.log(`üretiliyor: ${adapter.id} ~${formatUsd(estimateMicros)}`);
+        emit({
+          type: "attempt",
+          providerId: adapter.id,
+          capability: req.capability,
+          estimateMicros,
+          stage: run.stage,
+          refId: run.refId,
+          attempt: index + 1,
+          total: candidates.length,
+        });
         result = await adapter.generate(req, {
           fetch: this.fetchFn,
           signal: run.signal,
@@ -260,8 +287,20 @@ export class MediaGateway {
         // ancak defter kaydından sonra bırakılır.
         if (error instanceof SubmittedJobError || (run.noFallback && !(error instanceof ContentRejectedError))) {
           this.health.recordFailure(adapter.id);
+          const durationMs = Date.now() - startedAt;
           const message = error instanceof Error ? error.message : String(error);
           this.log(`hata (ücretlendirilmiş olabilir): ${adapter.id}: ${message}`);
+          emit({
+            type: "failure",
+            providerId: adapter.id,
+            capability: req.capability,
+            durationMs,
+            error: errorText(error),
+            billed: error instanceof SubmittedJobError,
+            fallback: false,
+            stage: run.stage,
+            refId: run.refId,
+          });
           try {
             await this.budgetTurn(episode, async () => {
               await ledger.record({
@@ -274,7 +313,7 @@ export class MediaGateway {
                 estimateMicros,
                 cacheHit: false,
                 requestHash,
-                durationMs: Date.now() - startedAt,
+                durationMs,
                 error: message.slice(0, 300),
               });
               release();
@@ -294,8 +333,20 @@ export class MediaGateway {
         if (!billed) release();
         // İçerik reddi sağlayıcı arızası değildir; sayılırsa birkaç ret tüm sağlayıcıyı kapatır (30 Eki).
         if (!(error instanceof ContentRejectedError)) this.health.recordFailure(adapter.id);
+        const durationMs = Date.now() - startedAt;
         const message = error instanceof Error ? error.message : String(error);
         this.log(`hata${billed ? " (ücretlendi)" : ""}: ${adapter.id}: ${message}`);
+        emit({
+          type: "failure",
+          providerId: adapter.id,
+          capability: req.capability,
+          durationMs,
+          error: errorText(error),
+          billed,
+          fallback: !run.noFallback && index < candidates.length - 1,
+          stage: run.stage,
+          refId: run.refId,
+        });
         failures.push({ providerId: adapter.id, error });
         // Başarısız deneme de kayda geçer: hangi sağlayıcı ne kadar süre sonra neden düştü görünsün.
         const record = () =>
@@ -309,7 +360,7 @@ export class MediaGateway {
             estimateMicros: billed ? estimateMicros : 0,
             cacheHit: false,
             requestHash,
-            durationMs: Date.now() - startedAt,
+            durationMs,
             error: message.slice(0, 300),
           });
         if (billed) {
@@ -331,6 +382,7 @@ export class MediaGateway {
       // Üretim ödendi: buradan sonraki depo/defter hataları sağlayıcı arızası sayılmaz ve başka sağlayıcıya
       // yeniden ödetilmez; hata yukarı çıkar (aynı istek tekrar çalışınca önbellek ya da yeni üretim karar verir).
       try {
+        const durationMs = Date.now() - startedAt;
         // Önce defter: dosya yazımı başarısız olsa da ödenen üretim tavana sayılır. Kayıt ve rezervasyonun bırakılması
         // aynı sırada: arada bir bütçe kontrolü tutarı iki yerde de göremez.
         await this.budgetTurn(episode, async () => {
@@ -344,7 +396,7 @@ export class MediaGateway {
             estimateMicros,
             cacheHit: false,
             requestHash,
-            durationMs: Date.now() - startedAt,
+            durationMs,
             units: bill.units,
             unitLabel: bill.unitLabel,
           });
@@ -361,6 +413,7 @@ export class MediaGateway {
         const entry: CacheEntry = { providerId: adapter.id, files, words: result.words };
         manifest.entries[adapter.id] = entry;
         await putJson(store, manifestKey, manifest);
+        emit({ type: "success", providerId: adapter.id, capability: req.capability, costMicros: estimateMicros, durationMs, stage: run.stage, refId: run.refId });
         return { requestHash, ...entry, costMicros: estimateMicros, cacheHit: false };
       } finally {
         release();

@@ -370,4 +370,57 @@ describe("gönderilmiş iş düşerse", () => {
     expect(calls).toEqual(["fal:video"]);
     expect(await ledger.spent("e1")).toBe(usd(0.5));
   });
+
+  it("emits onEvent callbacks for attempt, failure, success, cache_hit, and budget_skip", async () => {
+    const events: string[] = [];
+    const ledger = new InMemoryLedger();
+    const gateway = new MediaGateway({
+      providers: [
+        fakeProvider("pahali", { quality: 0.95, price: { unit: "per_output", usd: 1 } }),
+        fakeProvider("bozuk", { quality: 0.85, price: { unit: "per_output", usd: 0.02 }, fail: true }),
+        fakeProvider("saglam", { quality: 0.8, price: { unit: "per_output", usd: 0.03 } }),
+      ],
+      store: new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-ev-"))),
+      ledger,
+    });
+    await ledger.record({
+      at: new Date().toISOString(),
+      episodeId: "ep-ev",
+      providerId: "x",
+      capability: "t2i",
+      estimateMicros: usd(0.5),
+      cacheHit: false,
+      requestHash: "h0",
+    });
+
+    const onEvent = (event: { type: string; providerId: string }) => events.push(`${event.type}:${event.providerId}`);
+    await gateway.generate(img, {
+      policy: { tier: "premium" },
+      episodeId: "ep-ev",
+      budgetCapMicros: usd(0.8),
+      onEvent,
+    });
+    await gateway.generate(img, {
+      policy: { tier: "premium" },
+      episodeId: "ep-ev",
+      budgetCapMicros: usd(0.8),
+      onEvent,
+    });
+
+    await gateway.generate(img, {
+      policy: { tier: "premium", allow: ["pahali"] },
+      episodeId: "ep-ev",
+      budgetCapMicros: usd(0.8),
+      onEvent,
+    }).catch(() => undefined);
+
+    expect(events).toEqual([
+      "attempt:bozuk",
+      "failure:bozuk",
+      "attempt:saglam",
+      "success:saglam",
+      "cache_hit:saglam",
+      "budget_skip:pahali",
+    ]);
+  });
 });
