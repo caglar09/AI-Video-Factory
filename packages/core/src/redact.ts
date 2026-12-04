@@ -1,4 +1,14 @@
-import { isLocalizedError, isMsg, type Msg, type MsgParam, type Text } from "./messages/index.ts";
+import { isLocalizedError, isMsg, msg, type Msg, type MsgParam, type Text } from "./messages/index.ts";
+
+const URL_QUERY_RE = /(https?:\/\/[^\s"'<>?#]+)\?[^\s"'<>#)]*/gi;
+const PROMPT_ECHO_RE = /\b(?:prompt|negative[_ -]?prompt)\b\s*[:=]/i;
+const HTML_BODY_RE = /<!doctype\b|<html\b/i;
+const HTTP_PREFIX_RE = /^HTTP\s+(\d{3})\b/i;
+
+/** URL adreslerindeki sorgu dizelerini (?token=..., ?key=...) temizler. */
+export function stripUrlQuery(text: string): string {
+  return text.replace(URL_QUERY_RE, "$1");
+}
 
 /**
  * Hata ve günlük metinlerindeki gizli belirteçleri, API anahtarlarını ve parola değerlerini `[gizli]` ile değiştirir.
@@ -13,30 +23,121 @@ export function redactSecrets(text: string): string {
     .replace(/([A-Za-z0-9_.-]*(?:token|key|secret|password|apikey|api_key))\s*=\s*([^\s,;&]+)/gi, "$1=[gizli]");
 }
 
-/** Hata metnini redakte edip tek kısa özet satırına sınırlar. */
-export function summarizeError(text: string, maxLen = 200): string {
-  return redactSecrets(text).trim().slice(0, maxLen);
+function cleanReasonFragment(value: string, maxLen: number): string | undefined {
+  const cleaned = redactSecrets(stripUrlQuery(value)).replace(/\s+/g, " ").trim();
+  if (!cleaned || PROMPT_ECHO_RE.test(cleaned) || HTML_BODY_RE.test(cleaned)) return undefined;
+  return cleaned.slice(0, maxLen);
 }
 
-function redactParam(value: MsgParam, maxParamLen: number): MsgParam {
-  if (typeof value === "string") return redactSecrets(value).trim().slice(0, maxParamLen);
+function readStringField(record: Record<string, unknown>, key: string): string | undefined {
+  const v = record[key];
+  return typeof v === "string" ? v : undefined;
+}
+
+/**
+ * Sağlayıcı/ajan hata gövdelerinden yalnızca bilinen güvenli neden alanlarını (`error.message`, `detail`, `message`, `reason`)
+ * çıkarır ve redakte eder. Ham yanıt gövdesini, HTML sayfalarını ve prompt yankılarını asla geçirmez.
+ */
+export function extractSafeErrorReason(raw: string, maxLen = 160): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (!parsed || typeof parsed !== "object") return undefined;
+    const obj = parsed as Record<string, unknown>;
+    const nestedError = obj.error && typeof obj.error === "object" ? obj.error as Record<string, unknown> : undefined;
+    const detailArr = Array.isArray(obj.detail) ? obj.detail[0] : undefined;
+    const firstDetail = detailArr && typeof detailArr === "object" ? detailArr as Record<string, unknown> : undefined;
+    const candidates = [
+      nestedError ? readStringField(nestedError, "message") : undefined,
+      nestedError ? readStringField(nestedError, "detail") : undefined,
+      readStringField(obj, "detail"),
+      firstDetail ? readStringField(firstDetail, "msg") ?? readStringField(firstDetail, "message") : undefined,
+      readStringField(obj, "message"),
+      readStringField(obj, "reason"),
+      readStringField(obj, "title"),
+    ];
+    for (const candidate of candidates) {
+      if (!candidate) continue;
+      const safe = cleanReasonFragment(candidate, maxLen);
+      if (safe) return safe;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sanitizeStringError(raw: string, maxLen: number): string | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const httpStatus = HTTP_PREFIX_RE.exec(trimmed)?.[1];
+  const jsonStart = trimmed.indexOf("{");
+  if (jsonStart !== -1) {
+    const prefix = jsonStart > 0 ? cleanReasonFragment(trimmed.slice(0, jsonStart), maxLen) : undefined;
+    const extracted = extractSafeErrorReason(trimmed.slice(jsonStart), maxLen);
+    if (prefix && extracted) return `${prefix}: ${extracted}`.slice(0, maxLen);
+    if (extracted) return extracted;
+    if (prefix) return prefix;
+    return undefined;
+  }
+  if (HTML_BODY_RE.test(trimmed) || trimmed.includes("\n") || PROMPT_ECHO_RE.test(trimmed)) {
+    return httpStatus ? `HTTP ${httpStatus}` : undefined;
+  }
+  return cleanReasonFragment(trimmed, maxLen);
+}
+
+/** Hata metnini sorgu dizeleri ve gizli anahtarlardan arındırıp kısa özet satırına sınırlar. */
+export function summarizeError(text: string, maxLen = 160): string {
+  return redactSecrets(stripUrlQuery(text)).trim().slice(0, maxLen);
+}
+
+const BODY_PARAM_KEYS: Record<string, string[]> = {
+  "gw.http": ["body"],
+  "gw.fal.contentRejected": ["body"],
+  "gw.gemini.noImageText": ["text"],
+  "gw.comfy.error": ["detail"],
+  "agent.apiError": ["result"],
+};
+
+function sanitizeParam(messageKey: string, paramKey: string, value: MsgParam, maxParamLen: number): MsgParam {
   if (isMsg(value)) return redactMsg(value, maxParamLen);
-  return value;
+  if (typeof value !== "string") return value;
+  if (paramKey === "url") return stripUrlQuery(value).trim().slice(0, maxParamLen);
+  if (paramKey === "status" && messageKey === "agent.apiError") return redactSecrets(value).slice(0, 24);
+  const bodyParams = BODY_PARAM_KEYS[messageKey];
+  if (bodyParams?.includes(paramKey)) {
+    return extractSafeErrorReason(value, maxParamLen) ?? msg("gw.noDetails");
+  }
+  if (!value.trim()) return "";
+  return sanitizeStringError(value, maxParamLen) ?? msg("gw.noDetails");
 }
 
-/** Çevrilebilir mesaj içindeki tüm metin parametrelerini redakte eder ve uzunluğunu sınırlar. */
-export function redactMsg(message: Msg, maxParamLen = 200): Msg {
+/**
+ * Çevrilebilir mesaj içindeki URL sorgularını, gizli belirteçleri ve ham sağlayıcı/ajan yanıt gövdelerini temizler.
+ */
+export function redactMsg(message: Msg, maxParamLen = 160): Msg {
   if (!message.params) return message;
   const params: Record<string, MsgParam> = {};
   for (const [key, value] of Object.entries(message.params)) {
-    params[key] = redactParam(value, maxParamLen);
+    params[key] = sanitizeParam(message.key, key, value, maxParamLen);
   }
   return { key: message.key, params };
 }
 
-/** Herhangi bir hatayı redakte edilmiş ve mümkünse çevrilebilir kısa metne dönüştürür. */
-export function safeErrorText(error: unknown, maxLen = 300): Text {
+/**
+ * Ham metin veya `Msg` değerini iş günlüğü / hata özeti için güvenli, sızdırmaz biçime dönüştürür.
+ */
+export function sanitizeWorkText(text: Text, maxReasonLen = 160): Text {
+  if (typeof text !== "string") return redactMsg(text, maxReasonLen);
+  return sanitizeStringError(text, maxReasonLen) ?? msg("gw.noDetails");
+}
+
+/**
+ * Herhangi bir hatayı (HTTP yanıt gövdesi, prompt yankısı ve gizli anahtarlardan arındırılmış) güvenli iş hatasına çevirir.
+ */
+export function safeErrorText(error: unknown, maxLen = 160): Text {
   if (isLocalizedError(error)) return redactMsg(error.text, maxLen);
-  if (error instanceof Error) return summarizeError(error.message, maxLen);
-  return summarizeError(String(error), maxLen);
+  const raw = error instanceof Error ? error.message : String(error);
+  return sanitizeStringError(raw, maxLen) ?? msg("gw.noDetails");
 }

@@ -423,4 +423,24 @@ describe("gönderilmiş iş düşerse", () => {
       "budget_skip:pahali",
     ]);
   });
+
+  it("ignores errors thrown by onEvent hooks without triggering provider fallback", async () => {
+    const calls: string[] = [];
+    const gateway = new MediaGateway({
+      providers: [
+        fakeProvider("birinci", { quality: 0.9, price: { unit: "per_output", usd: 0.01 }, calls }),
+        fakeProvider("ikinci", { quality: 0.8, price: { unit: "per_output", usd: 0.02 }, calls }),
+      ],
+      store: new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-hook-err-"))),
+      ledger: new InMemoryLedger(),
+      onEvent: () => { throw new Error("opts hook failed"); },
+    });
+
+    const out = await gateway.generate(img, {
+      policy: { tier: "economy" },
+      onEvent: () => { throw new Error("run hook failed"); },
+    });
+    expect(out.providerId).toBe("birinci");
+    expect(calls).toEqual(["birinci"]);
+  });
 });

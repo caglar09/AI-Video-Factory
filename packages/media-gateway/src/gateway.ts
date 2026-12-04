@@ -185,8 +185,8 @@ export class MediaGateway {
 
   async generate(req: GenerationRequest, run: RunOptions): Promise<GeneratedAsset> {
     const emit = (event: GatewayEvent) => {
-      run.onEvent?.(event);
-      this.opts.onEvent?.(event);
+      try { run.onEvent?.(event); } catch { /* Gözlemci hatası sağlayıcı denemesini bozmaz */ }
+      try { this.opts.onEvent?.(event); } catch { /* Gözlemci hatası sağlayıcı denemesini bozmaz */ }
     };
     const requestHash = hashRequest(req);
     const manifestKey = `cache/${requestHash}.json`;
