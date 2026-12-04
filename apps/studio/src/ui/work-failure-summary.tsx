@@ -16,6 +16,7 @@ export function WorkFailureSummary({
   onStarted,
   retrying = false,
   hideRetry = false,
+  hideAnotherModel = false,
 }: {
   work: WorkState;
   status: WorkStatusInfo;
@@ -25,6 +26,7 @@ export function WorkFailureSummary({
   onStarted?: () => void;
   retrying?: boolean;
   hideRetry?: boolean;
+  hideAnotherModel?: boolean;
 }) {
   const { t, locale } = useI18n();
   const info = explainWorkFailure(work, status, locale);
@@ -76,9 +78,7 @@ export function WorkFailureSummary({
               onStarted={onStarted}
             />
           ) : null)}
-          <Link href={info.tryAnotherModelHref} className="btn-ghost px-3 py-1.5 text-xs">
-            {t("work.fail.tryAnotherModel")}
-          </Link>
+          {!hideAnotherModel && <Link href={info.tryAnotherModelHref} className="btn-ghost px-3 py-1.5 text-xs">{t("work.fail.tryAnotherModel")}</Link>}
           {info.agentSettingsHref && (
             <Link href={info.agentSettingsHref} className="btn-ghost px-3 py-1.5 text-xs">
               {t("work.fail.agentSettings")}

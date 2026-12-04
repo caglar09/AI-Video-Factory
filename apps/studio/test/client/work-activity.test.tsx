@@ -260,6 +260,12 @@ describe("work failure explanation and summary", () => {
     expect(screen.queryByRole("button", { name: tr("work.fail.retry") })).toBeNull();
   });
 
+  it("lets a work page render the general alternate-model link without duplicating the failure action", () => {
+    const work = baseWork({ lastError: { stage: "generate", message: "failed", at: "t" } });
+    renderIn(<WorkFailureSummary work={work} status={{ status: "error", stage: "generate" }} hideAnotherModel />);
+    expect(screen.queryByRole("link", { name: tr("work.fail.tryAnotherModel") })).toBeNull();
+  });
+
   it("handles WorkRetryButton error and non-Error rejection", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ error: "busy" }, 409)));
     renderIn(<WorkRetryButton projectId="p1" workId="w1" retryItems={[0]} />);

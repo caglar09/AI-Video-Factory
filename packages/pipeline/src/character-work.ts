@@ -15,7 +15,7 @@ import { AgentError, assetGate, assetGuess, type AgentDeps, type AgentImage } fr
 import type { MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 import { addGalleryItem, deleteGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
-import { logQualityGate, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
+import { logQualityGate, logWorkModelChoices, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
 import { CharacterRepository } from "./characters.ts";
 
 const EXPRESSIONS = ["happy", "sad", "angry", "surprised"] as const;
@@ -144,6 +144,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
       },
       generate: async (state, { signal, log }) => {
         const input = CharacterWorkInput.parse(state.input);
+        logWorkModelChoices(log, "generate", input.providerId, input.agentModels);
         const gateway = workGatewayWithActivity(deps.gateway, log, "generate");
         const agentDeps = workAgentDepsWithActivity(deps.agentDeps, log, "generate");
         const characters = new CharacterRepository(deps.store);

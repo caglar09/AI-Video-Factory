@@ -5,8 +5,10 @@ import { loadResearch, mutateResearch, researchView } from "../src/research.ts";
 import { episodeFingerprint, saveNarrationEdit } from "../src/editing.ts";
 import { EpisodeRepo } from "../src/actions.ts";
 import { applyPronunciationImpact, loadPronunciationBook, mutateSharedPronunciations, previewPronunciationImpact } from "../src/pronunciation-settings.ts";
-import { formatText, STYLE_PACKS } from "@ys/core";
+import { AGY_BACKEND, formatText, msg, STYLE_PACKS } from "@ys/core";
+import { BudgetExceededError } from "@ys/media-gateway";
 import { FRAME_RULES, levelOf, QuotaError, type EpisodeState } from "../src/index.ts";
+import { STAGES } from "../src/state.ts";
 import { callsOf, checked, onAgent, render, media, resetFakes, scored } from "./pipeline-fakes.ts";
 import { CAST, harness, makeState, scene, SCRIPT, STYLE, voiceOf } from "./pipeline-harness.ts";
 
@@ -46,6 +48,24 @@ beforeEach(() => {
 });
 
 describe("yardımcılar", () => {
+  it("revalidates saved per-role models against the catalog and allowed ACP backends", () => {
+    const h = harness();
+    const state = makeState();
+    state.input.agentModels = { director: "acp:agy:model-1" } as never;
+    const pipeline = h.pipeline as unknown as { acp: unknown[]; agentDepsFor: (state: EpisodeState) => { models?: Record<string, string> } };
+    pipeline.acp = [{ ...AGY_BACKEND, models: [{ id: "model-1", name: "Model 1" }] }];
+    expect(pipeline.agentDepsFor(state).models?.director).toBe("acp:agy:model-1");
+
+    state.input.agentModels = { director: "acp:agy:model-1", "unknown-role": "Bearer secret-key" } as never;
+    pipeline.acp = [{ ...AGY_BACKEND, args: ["--yolo"], models: [{ id: "model-1", name: "Model 1" }] }];
+    expect(pipeline.agentDepsFor(state).models?.director).toBeUndefined();
+    expect(h.logs.some((line) => line.includes("kayıtlı ajan modeli geçersiz olduğu için atlandı") && !line.includes("secret-key"))).toBe(true);
+
+    state.input.agentModels = "malformed" as never;
+    expect(pipeline.agentDepsFor(state).models?.director).toBeUndefined();
+    expect(h.logs.at(-1)).toContain("geçersiz olduğu için atlandı");
+  });
+
   it("levelOf günlük satırının önemini ayırır", () => {
     expect(levelOf("▶ style")).toBe("stage");
     expect(levelOf("  kare atlandı")).toBe("warn");
@@ -72,6 +92,15 @@ describe("yardımcılar", () => {
 });
 
 describe("run düzeni", () => {
+  it("tüm aşamalar tamamlanmış eski bir bölümde aşama yedeği olarak clips kullanır", async () => {
+    const h = harness();
+    const state = makeState();
+    state.done = Object.fromEntries(STAGES.map((stage) => [stage, "2026-12-01T00:00:00.000Z"])) as EpisodeState["done"];
+    const id = await h.seed(state);
+    await h.pipeline.run(id);
+    expect(h.gateway.requests).toHaveLength(0);
+  });
+
   it("feeds sources into writing and persists final exact-quote annotations as unreviewed candidates", async () => {
     const h = harness(), id = await h.seed(makeState({}, { style: STYLE, done: { style: "t" } }));
     await mutateResearch({ id, store: h.store, load: () => h.load(id), expectedRevision: 0, mutation: { type: "put-source", source: { title: "Fixture note", url: "https://example.org/note", excerpt: "Synthetic evidence." } } });
@@ -941,10 +970,36 @@ describe("klip aşaması", () => {
     await h.store.put("assets/kf-pinned.png", new Uint8Array([1]));
     const input = makeState({}, { shots: [shot("pinned", 5000)], keyframes: { pinned: { key: "assets/kf-pinned.png", mimeType: "image/png" } } });
     input.input.providerId = "vid:only";
+    input.input.agentModels = { director: "claude-haiku-5-5" };
     const id = await h.seed(input);
-    h.gateway.generate.mockImplementation(async () => { throw new Error("pinned provider failed"); });
+    h.gateway.generate.mockImplementation(async (_req, run) => {
+      run.onEvent?.({ type: "failure", providerId: "vid:only", capability: "i2v", durationMs: 1, error: "pinned provider failed", billed: false, fallback: false, stage: "clips", refId: "pinned" });
+      throw new Error("pinned provider failed");
+    });
     await expect(h.pipeline.run(id, { only: "clips" })).rejects.toThrow("pinned provider failed");
     expect(h.gateway.generate.mock.calls[0]?.[0]).toMatchObject({ providerId: "vid:only" });
+    expect(h.gateway.generate).toHaveBeenCalledTimes(1);
+    expect(h.logs.some((line) => line.includes("sabitlenmiş sağlayıcı başarısız oldu; otomatik yedek kullanılmadı") && line.includes("vid:only"))).toBe(true);
+    expect(h.logs.some((line) => line.includes("sabitlenmiş sağlayıcı: vid:only"))).toBe(true);
+    expect(h.logs.some((line) => line.includes("ajan modeli seçildi: director (claude-haiku-5-5)"))).toBe(true);
+  });
+});
+
+describe("pinned provider error without events", () => {
+  it("olay göndermeden gelen sağlayıcı hatasını günlüğe yazar, bütçe engelini sağlayıcı hatası saymaz", async () => {
+    const h = harness();
+    await h.store.put("assets/kf-no-provider.png", new Uint8Array([1]));
+    const input = makeState({}, { shots: [{ id: "pinned", sceneId: "s1", kind: "ai_clip", startMs: 0, endMs: 5000, description: "d", imagePrompt: "i", motionPrompt: "gallop", camera: "static" }], keyframes: { pinned: { key: "assets/kf-no-provider.png", mimeType: "image/png" } } });
+    input.input.providerId = "vid:missing";
+    const id = await h.seed(input);
+    h.gateway.generate.mockRejectedValueOnce(new Error("provider failed"));
+    await expect(h.pipeline.run(id, { only: "clips" })).rejects.toThrow();
+    expect(h.logs.some((line) => line.includes("sabitlenmiş sağlayıcı başarısız oldu; otomatik yedek kullanılmadı") && line.includes("vid:missing"))).toBe(true);
+
+    const budgetId = await h.seed(input);
+    h.gateway.generate.mockRejectedValueOnce(new BudgetExceededError(msg("gw.budget", { episode: budgetId })));
+    await expect(h.pipeline.run(budgetId, { only: "clips" })).rejects.toThrow();
+    expect(h.logs.some((line) => line.includes("sabitlenmiş sağlayıcı başarısız oldu") && line.includes(budgetId))).toBe(false);
   });
 });
 
@@ -1356,7 +1411,7 @@ it.each(["still", "animated", "mixed"] as const)("keeps a saved custom style thr
  const { saveCustomStyle } = await import("../src/custom-styles.ts");
  const h = harness(); const saved = await saveCustomStyle(h.store, RECIPE);
  const input = makeState({ customStyleId: saved.id, motionMode }, { script: SCRIPT, voice: { s1: voiceOf("s1"), s2: voiceOf("s2") } });
- input.input.agentModels = { director: "claude-haiku-5-5" };
+ input.input.agentModels = { director: "claude-haiku-5-5", "unknown-role": "Bearer secret-model", "story-architect": "not-in-catalog", pronouncer: "acp:missing:model" } as never;
  const id = await h.seed(input);
  onAgent("director", () => ({ scenes: SCRIPT.scenes.map((s) => ({ sceneId: s.id, shots: [{ startWord: 0, characterIds: [], locationId: "", kind: motionMode === "still" ? "still_motion" : "ai_clip", description: "one parcel", imagePrompt: "one parcel", motionPrompt: "gentle push", camera: "static", ambience: "none" }] })) }));
  onAgent("frameInspector", () => ({ score: 9, issues: [], fix: "" }));
@@ -1365,6 +1420,7 @@ it.each(["still", "animated", "mixed"] as const)("keeps a saved custom style thr
  const state = await h.pipeline.run(id, { only: "keyframes" });
  expect(callsOf("director")[0]!.args[1]).toMatchObject({ motionRules: RECIPE.motionRules, typographyRules: RECIPE.typographyRules });
  expect(callsOf("director")[0]!.args[4]).toMatchObject({ models: { director: "claude-haiku-5-5" } });
+ expect(h.logs.some((line) => line.includes("kayıtlı ajan modeli geçersiz olduğu için atlandı") && !line.includes("secret-model"))).toBe(true);
  expect(h.gateway.requests[0]!.req.prompt).toContain(RECIPE.promptPrefix);
  expect(callsOf("frameInspector")[0]!.args[0]).toMatchObject({ style: { artStyle: RECIPE.artStyle, palette: RECIPE.palette, reviewRules: RECIPE.reviewRules } });
  expect(Object.values(state.qa!).every((q) => q.passed)).toBe(true);

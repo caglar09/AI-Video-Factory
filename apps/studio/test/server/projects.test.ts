@@ -46,7 +46,7 @@ describe("Projects API and detail loader", () => {
   beforeEach(() => resetStudio());
 
   it("validates and preserves a registered per-work photo provider", async () => {
-    registry.providers = [fakeProvider({ id: "fake:image", capabilities: ["t2i"], price: { unit: "per_output", usd: 0.02 } }), fakeProvider({ id: "fake:i2i", capabilities: ["i2i_multiref"], price: { unit: "per_output", usd: 0.02 } })];
+    registry.providers = [fakeProvider({ id: "fake:image", capabilities: ["t2i", "i2i_multiref"], price: { unit: "per_output", usd: 0.02 } }), fakeProvider({ id: "fake:i2i", capabilities: ["t2i", "i2i_multiref"], price: { unit: "per_output", usd: 0.02 } })];
     const project = await new ProjectRepo(server.store()).create("Pinned photo");
     const path = `http://localhost:3100/api/projects/${project.id}/works`;
     const unavailable = await worksRoute.POST(req("POST", { input: { prompt: "A red bicycle", budgetUsd: 1, providerId: "missing:image" } }, TR, path), params({ id: project.id }));
@@ -62,12 +62,19 @@ describe("Projects API and detail loader", () => {
     expect(characterI2i.status).toBe(201);
     const missingCharacterProvider = await worksRoute.POST(req("POST", { kind: "character", input: { characterId: "mina", budgetUsd: 1, providerId: "missing:image" } }, TR, path), params({ id: project.id }));
     expect(missingCharacterProvider.status).toBe(400);
+    expect((await missingCharacterProvider.json()).error).toContain("Seçilen medya modeli bu üretim için kullanılamıyor");
     const gameAsset = await worksRoute.POST(req("POST", { kind: "game-asset", input: { projectId: project.id, assetType: "icon", names: ["Potion"], styleDescription: "pixel", maxCostMicroUsd: 100, providerId: "fake:image" } }, TR, path), params({ id: project.id }));
     expect(gameAsset.status).toBe(201);
     const gameAssetI2i = await worksRoute.POST(req("POST", { kind: "game-asset", input: { projectId: project.id, assetType: "icon", names: ["Potion"], characterIds: ["mina"], styleDescription: "pixel", maxCostMicroUsd: 100, providerId: "fake:i2i" } }, TR, path), params({ id: project.id }));
     expect(gameAssetI2i.status).toBe(201);
     const missingGameProvider = await worksRoute.POST(req("POST", { kind: "game-asset", input: { projectId: project.id, assetType: "icon", names: ["Potion"], styleDescription: "pixel", maxCostMicroUsd: 100, providerId: "missing:image" } }, TR, path), params({ id: project.id }));
     expect(missingGameProvider.status).toBe(400);
+    const invalidModels = await worksRoute.POST(req("POST", { input: { prompt: "A bicycle", budgetUsd: 1, agentModels: { "art-director": "not-a-model" } } }, TR, path), params({ id: project.id }));
+    expect((await invalidModels.json()).error).toContain("Seçilen ajan modeli katalogda yok");
+    const malformedInput = await worksRoute.POST(req("POST", { input: "malformed" }, TR, path), params({ id: project.id }));
+    expect(malformedInput.status).toBe(400);
+    const malformedAgentModels = await worksRoute.POST(req("POST", { input: { prompt: "A bicycle", budgetUsd: 1, agentModels: "malformed" } }, TR, path), params({ id: project.id }));
+    expect((await malformedAgentModels.json()).error).toContain("Seçilen ajan modeli katalogda yok");
     await new ProjectRepo(server.store()).delete(project.id);
   });
 
@@ -82,10 +89,16 @@ describe("Projects API and detail loader", () => {
     const estimates = await estimate.json() as Record<string, { rows: { stage: string; providerId?: string }[] }>;
     expect(estimates.animated?.rows.find((row) => row.stage === "clips")?.providerId).toBe("fake:video");
     expect((await estimateRoute.POST(req("POST", { agentModels: { director: "not-in-catalog" } }))).status).toBe(400);
+    expect((await estimateRoute.POST(req("POST", { agentModels: "malformed" }))).status).toBe(400);
     const invalid = await episodesRoute.POST(req("POST", { ...body, videoPreset: undefined }, TR, "http://localhost:3100/api/episodes"));
     expect(invalid.status).toBe(400);
     const invalidAgentModel = await episodesRoute.POST(req("POST", { ...body, agentModels: { unknown: "claude-haiku-5-5" } }, TR, "http://localhost:3100/api/episodes"));
     expect(invalidAgentModel.status).toBe(400);
+    expect((await invalidAgentModel.json()).error).toContain("Seçilen ajan modeli katalogda yok");
+    const malformedAgentModel = await episodesRoute.POST(req("POST", { ...body, agentModels: "malformed" }, TR, "http://localhost:3100/api/episodes"));
+    expect((await malformedAgentModel.json()).error).toContain("Seçilen ajan modeli katalogda yok");
+    const invalidVideoProvider = await episodesRoute.POST(req("POST", { ...body, providerId: "missing:video" }, TR, "http://localhost:3100/api/episodes"));
+    expect((await invalidVideoProvider.json()).error).toContain("Seçilen medya modeli bu üretim için kullanılamıyor");
     await new ProjectRepo(server.store()).delete(saved.projectId);
   });
 

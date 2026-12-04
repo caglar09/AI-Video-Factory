@@ -52,6 +52,7 @@ describe("shared work shells", () => {
     const header = children[1] as React.ReactElement<{ children: React.ReactNode[] }>;
     expect(header.props.children[0]).toBeTruthy();
     expect(header.props.children[1]).toBeTruthy();
+    expect(renderToStaticMarkup(page)).toContain("/create/game-asset?project=p1&amp;fromWork=w1");
   });
 
   it("uses the saved project and work names when present", async () => {
@@ -83,14 +84,18 @@ describe("shared work shells", () => {
     state.work = { id: "w1", projectId: "p1", kind: "video", input: { episodeId: "ep-1" } };
     state.episodeClips = { shot: { providerId: "fal:kling-v3-pro" } };
     const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
-    expect(renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }))).toContain("modelPicker.used");
+    const html = renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }));
+    expect(html).toContain("modelPicker.used");
+    expect(html).toContain("/create/video?project=p1&amp;fromWork=w1");
   });
 
   it("shows error details on a 3D model work page", async () => {
     state.lockReject = true;
     state.work = { id: "w1", projectId: "p1", kind: "model3d", input: {}, lastError: { message: "model failure", at: "2026-12-01" } };
     const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
-    expect(renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }))).toContain("model failure");
+    const html = renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }));
+    expect(html).toContain("model failure");
+    expect(html).toContain("/create/model3d?project=p1&amp;fromWork=w1");
   });
 
   it("labels saved output cards with the provider that actually ran", async () => {
@@ -99,5 +104,6 @@ describe("shared work shells", () => {
     const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
     const html = renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }));
     expect(html).toContain("modelPicker.used");
+    expect(html).toContain("/create/photo?project=p1&amp;fromWork=w1");
   });
 });

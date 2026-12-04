@@ -14,11 +14,13 @@ const cardCharacter = (status: "draft" | "ready" = "draft", includeItems = true)
 
 describe("shared character studio", () => {
   it("prefills the source character project and budget while keeping model choices visible", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Studio" }] }) : json({ characters: [] })));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Studio" }] }) : json({ characters: [cardCharacter(), { ...cardCharacter("ready"), id: "other", name: "Other" }] })));
     renderIn(<CharacterStudio initialProjectId="p1" initialInput={{ characterId: "mina", budgetUsd: 3 }} />);
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
     expect((screen.getByLabelText("İş bütçe tavanı ($)") as HTMLInputElement).value).toBe("3");
     expect(screen.getByLabelText("Medya sağlayıcısı / modeli")).toBeTruthy();
+    await screen.findByText("Mina");
+    expect(screen.queryByText("Other")).toBeNull();
   });
 
   it("creates a shared character without starting image generation", async () => {

@@ -190,7 +190,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId }: {
       <div className="sr-only" role="status" aria-live="polite">{busy ? t("gameAsset.working") : work?.waitingFor === "review" ? t("gameAsset.approvalHint") : ""}</div>
       {work ? <>
         <div className="flex min-w-0 items-start justify-between gap-3"><h2 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]">{work.id}</h2><span className="shrink-0"><StatusChip status={effectiveStatus.status} /></span></div><p className="text-sm text-muted">{t("gameAsset.cost")}: ${costUsd}</p>
-        {workState && <WorkFailureSummary work={workState} status={effectiveStatus} onStarted={() => setBusy(true)} />}
+        {workState && <WorkFailureSummary work={workState} status={effectiveStatus} onStarted={() => setBusy(true)} hideAnotherModel />}
         {work.done.export && typeof work.input.atlasId === "string" && <section className="space-y-3 border-t border-line pt-4">
           <h3 className="font-semibold">{t("gameAsset.atlas")}</h3>
           <img className="max-h-64 w-full rounded border border-line bg-slate-100 object-contain p-2" src={`/api/projects/${encodeURIComponent(work.projectId)}/works/${encodeURIComponent(work.id)}/atlas/preview`} alt={t("gameAsset.atlasPreview")} />

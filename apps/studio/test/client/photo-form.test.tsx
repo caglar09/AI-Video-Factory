@@ -37,6 +37,7 @@ describe("photo studio form", () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
       if (url.startsWith("/api/model-options")) return json({ providers: [{ id: "fal:test", local: false, billing: "paid", price: { unit: "per_output", usd: 0.02 }, verified: true }], unavailable: [] });
+      if (url === "/api/estimate") return json({ capability: "t2i", totalUsd: 0.02, providerId: "fal:test", agentModels: { "art-director": "claude-haiku-5-5" } });
       if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work }, 201);
       return json({ work: { ...work, done: { review: "now" } }, job: { status: "done" } });
     });
@@ -45,6 +46,8 @@ describe("photo studio form", () => {
     await screen.findByLabelText("Medya sağlayıcısı / modeli");
     fireEvent.change(screen.getByLabelText("Medya sağlayıcısı / modeli"), { target: { value: "fal:test" } });
     fireEvent.change(screen.getByLabelText("art-director ajan modeli"), { target: { value: "claude-haiku-5-5" } });
+    await waitFor(() => expect(api.mock.calls.some(([url, init]) => url === "/api/estimate" && JSON.parse(String(init?.body)).agentModels?.["art-director"] === "claude-haiku-5-5")).toBe(true));
+    expect(screen.getByText(/Ajan tahmini seçilen modellerle hesaplandı/)).toBeTruthy();
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A red bicycle";
     (document.getElementById("budgetUsd") as HTMLInputElement).value = "1";
     await submit();

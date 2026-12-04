@@ -249,9 +249,9 @@ export async function POST(req: Request) {
   const preset = body.videoPreset === undefined ? undefined : videoPresetOf(body.videoPreset);
   if (body.videoPreset !== undefined && !preset) return apiError(req, msg("api.video.preset"));
   const providerId = typeof body.providerId === "string" && body.providerId ? body.providerId : undefined;
-  if (providerId && (!preset || !catalog().providers.some((provider) => provider.id === providerId && provider.capabilities.includes("i2v")))) return apiError(req, msg("api.badJson"));
+  if (providerId && (!preset || !catalog().providers.some((provider) => provider.id === providerId && provider.capabilities.includes("i2v")))) return apiError(req, msg("api.provider.unavailable", { provider: providerId }));
   const parsedAgentModels = AgentModelOverrides.safeParse(body.agentModels ?? {});
-  if (!parsedAgentModels.success) return apiError(req, msg("api.badJson"));
+  if (!parsedAgentModels.success) return apiError(req, msg("api.agentModel.invalid", { agent: String(parsedAgentModels.error.issues[0]?.path[0] ?? "?") }));
   const agentModels = Object.keys(parsedAgentModels.data).length ? parsedAgentModels.data : undefined;
   const presetSettings = preset ? VIDEO_PRESETS[preset] : undefined;
   const vertical = body.vertical !== undefined ? Boolean(body.vertical) : presetSettings?.vertical ?? false;

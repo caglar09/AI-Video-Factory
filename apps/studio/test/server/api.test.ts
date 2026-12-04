@@ -1342,6 +1342,9 @@ describe("POST /api/estimate", () => {
     const refRes = await (await estimate.POST(post({ kind: "photo", mode: "variations", count: 3, referenceItemIds: ["ref-1"], characterIds: ["mina"], characterId: "mina", providerId: "fake:i2i" }))).json();
     expect(refRes).toMatchObject({ capability: "i2i_multiref", count: 3, providerId: "fake:i2i", unitUsd: 0.05, totalUsd: 0.15 });
 
+    const modelEstimate = await (await estimate.POST(post({ kind: "photo", mode: "single", agentModels: { "art-director": "claude-haiku-5-5" } }))).json();
+    expect(modelEstimate).toMatchObject({ agentModels: { "art-director": "claude-haiku-5-5" } });
+
     const batchRes = await (await estimate.POST(post({ kind: "photo", mode: "batch", batchPrompts: ["one", "two"], characterId: "mina", aspectRatio: "9:16" }))).json();
     expect(batchRes).toMatchObject({ capability: "i2i_multiref", count: 2, providerId: "fake:i2i", unitUsd: 0.05, totalUsd: 0.1 });
 

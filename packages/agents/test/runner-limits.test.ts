@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatText, msg } from "@ys/core";
 import { z } from "zod";
+import { AGY_BACKEND } from "@ys/core";
 
 // Varsayılan queryFn gerçek Agent SDK'dır: burada sahtesiyle değiştirilir (ağ ve Claude çağrısı yok).
 const sdk = vi.hoisted(() => {
@@ -19,6 +20,8 @@ vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
 
 const { AgentError, isTransientAgentFailure, lessonsBlock, runStructured } = await import("../src/runner.ts");
 type QueryFn = import("../src/runner.ts").QueryFn;
+type AcpSpawn = import("../src/acp.ts").AcpSpawn;
+import { fakeAcp } from "./acp-fake.ts";
 
 const call = { name: "t", model: "m", system: "s", prompt: "p", schema: z.object({ ok: z.boolean() }) };
 const success = () =>
@@ -41,9 +44,45 @@ describe("runStructured: kalan durumlar", () => {
 
   it("kullanıcının model seçimi ajanın varsayılanını ezer", async () => {
     sdk.calls = [];
-    const res = await runStructured(call, { models: { t: "x-model" } as never });
-    expect(res.model).toBe("x-model");
-    expect((sdk.calls[0] as { options: { model: string } }).options.model).toBe("x-model");
+    const res = await runStructured({ ...call, name: "art-director" }, { models: { "art-director": "claude-haiku-5-5" } });
+    expect(res.model).toBe("claude-haiku-5-5");
+    expect((sdk.calls[0] as { options: { model: string } }).options.model).toBe("claude-haiku-5-5");
+  });
+
+  it("iptal nedeni olmayan akış hatasında yerelleştirilmiş iptal hatasını kullanır", async () => {
+    const state = { aborted: false };
+    const signal = {
+      get aborted() { return state.aborted; },
+      reason: undefined,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    } as unknown as AbortSignal;
+    const queryFn = (() => (async function* () { state.aborted = true; throw new Error("stream failed"); })()) as unknown as QueryFn;
+    await expect(runStructured({ ...call, signal }, { queryFn })).rejects.toMatchObject({ text: { key: "err.work.cancelled" } });
+  });
+
+  it("ACP akışı iptal nedeni olmadan kesilirse yerelleştirilmiş iptal hatasını kullanır", async () => {
+    const state = { aborted: false };
+    const signal = {
+      get aborted() { return state.aborted; },
+      reason: undefined,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    } as unknown as AbortSignal;
+    const agent = fakeAcp({ turns: [{ exit: 1 }] });
+    const spawn = ((command, args, cwd) => {
+      const child = agent.spawn(command, args, cwd);
+      const write = child.stdin.write.bind(child.stdin);
+      child.stdin.write = (line) => {
+        if (line.includes("session/prompt")) state.aborted = true;
+        write(line);
+      };
+      return child;
+    }) as AcpSpawn;
+    await expect(runStructured({ ...call, name: "art-director", model: "acp:agy:m1", signal }, {
+      acp: [{ ...AGY_BACKEND, models: [{ id: "m1", name: "Model 1" }] }],
+      acpSpawn: spawn,
+    })).rejects.toMatchObject({ text: { key: "err.work.cancelled" } });
   });
 
   it("sonuç mesajı gelmeden akış biterse alt süreç düşmüş sayılır: iki kez yeniden denenir, sonra hata", async () => {

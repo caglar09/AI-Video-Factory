@@ -4,7 +4,7 @@ import { betterGate, gatePasses, LocalizedError, msg, PhotoWorkInput, QUALITY_GA
 import { CharacterRepository } from "./characters.ts";
 import { scoreCharacterImage, type CharacterWorkDependencies } from "./character-work.ts";
 import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkStageLogInput, type WorkState } from "./works.ts";
-import { logQualityGate, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
+import { logQualityGate, logWorkModelChoices, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
 import type { AssetStore } from "@ys/storage";
 import type { MediaGateway, RunOptions } from "@ys/media-gateway";
 
@@ -137,6 +137,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
       },
       prompt: async (state, { signal, log }) => {
         const input = parsedInput(state);
+        logWorkModelChoices(log, "prompt", undefined, input.agentModels);
         const style = input.styleLock ? stylePackOf(input.stylePackId) : undefined;
         if (input.styleLock && !style) throw new LocalizedError(msg("err.photo.stylePack"));
         const basePrompts = promptsFor(input);
@@ -161,6 +162,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
       },
       generate: async (state, { signal, log }) => {
         const input = parsedInput(state);
+        logWorkModelChoices(log, "generate", input.providerId, input.agentModels);
         const gateway = workGatewayWithActivity(deps.gateway, log, "generate");
         const budgetUsd = input.budgetUsd;
         if (budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));

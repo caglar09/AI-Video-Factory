@@ -79,7 +79,7 @@ describe("photo prompt improvement", () => {
     const controller = new AbortController();
     const pending = improvePhotoPrompt("A kite", {
       models: { "art-director": "acp:agy:m1" },
-      acp: [AGY_BACKEND],
+      acp: [{ ...AGY_BACKEND, models: [{ id: "m1", name: "Model 1" }] }],
       acpSpawn: agent.spawn,
     }, { signal: controller.signal });
     await vi.waitFor(() => expect(agent.spawned).toHaveLength(1));

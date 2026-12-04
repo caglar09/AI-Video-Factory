@@ -38,7 +38,7 @@ export async function POST(req: Request) {
     return errorResponse(req, e);
   }
   const agentModels = AgentModelOverrides.safeParse(b.agentModels ?? {});
-  if (!agentModels.success) return apiError(req, msg("api.badJson"));
+  if (!agentModels.success) return apiError(req, msg("api.agentModel.invalid", { agent: String(agentModels.error.issues[0]?.path[0] ?? "?") }));
   const ctx = await estimateContext();
   ctx.models = { ...ctx.models, ...agentModels.data };
   if (b.kind === "photo") {
@@ -73,6 +73,7 @@ export async function POST(req: Request) {
       unitUsd: top ? top.estimateMicros / 1_000_000 : null,
       totalUsd: top ? (top.estimateMicros * count) / 1_000_000 : null,
       providers: ranked.map(({ adapter, estimateMicros }) => ({ id: adapter.id, unitUsd: estimateMicros / 1_000_000 })),
+      agentModels: agentModels.data,
     });
   }
   const state = newEpisodeState({

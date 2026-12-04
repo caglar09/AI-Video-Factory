@@ -4,7 +4,7 @@ import { collectVoiceAudit, type VoiceMeasure } from "./voice-audit.ts";
 import { loadPronunciationBook, pronunciationLanguage, pronunciationRulesFingerprint, pronunciationTerms, pronunciationTermsFingerprint } from "./pronunciation-settings.ts";
 import { PronunciationEntry, pronunciationTermKey, type PronunciationBook } from "@ys/core";
 import { measureVoiceAudio } from "@ys/video/voice-audit";
-import { shotIntentText, type AcpBackend } from "@ys/core";
+import { acpAllowed, AGENT_ROLES, MODEL_CHOICES, parseAcpChoice, sanitizeWorkText, shotIntentText, type AcpBackend, type AgentRole, type ModelSetting } from "@ys/core";
 import type { auditRenderedVideo } from "@ys/video/audit";
 import { collectRenderAudit, pendingRenderAudit } from "./render-audit.ts";
 import { compareRenderedStyle, styleSamples } from "./style-comparison.ts";
@@ -102,19 +102,20 @@ import {
   type VectorAsset,
   type VectorShot,
 } from "@ys/core";
-import type {
-  AspectRatio,
-  CostLedger,
-  GenerationRequest,
-  MediaGateway,
-  RefInput,
-  RunOptions,
+import {
+  BudgetExceededError,
+  type AspectRatio,
+  type CostLedger,
+  type GenerationRequest,
+  type MediaGateway,
+  type RefInput,
+  type RunOptions,
 } from "@ys/media-gateway";
 import { deletePrefix, getJson, putJson, type AssetStore } from "@ys/storage";
 import { renderEpisode, renderFigurePreviews, renderStills, renderThumbnail, thumbnailShot, thumbnailTitle } from "@ys/video/render";
 import { readFile } from "node:fs/promises";
 import { curateLessons } from "./curate.ts";
-import { loadAgentSettings } from "./settings.ts";
+import { allowedAcpCommands, loadAgentSettings } from "./settings.ts";
 import { acquireLock } from "./lock.ts";
 import { CHARACTER_BANK_ID, listLibraryCharacters, noteCharacterUse, seriesMascots, withBankChoice, type LibraryCharacter } from "./library.ts";
 import { loadCustomStyle } from "./custom-styles.ts";
@@ -128,6 +129,7 @@ import { alignWords } from "./align.ts";
 import { detectSilences, mapLimit, normalizeClip, probeDurationMs } from "./media.ts";
 import { anonymizeNames, castAliases } from "./names.ts";
 import { generateFlag, generateMap } from "./geo.ts";
+import { logWorkModelChoices, workGatewayWithActivity } from "./work-activity.ts";
 import { HISTORY, historyCredits, loadHistory, type Polity } from "./history.ts";
 import { boardAccent, cleanMath, renderBoard } from "./manim.ts";
 import { lintShot } from "@ys/video/lint";
@@ -397,8 +399,33 @@ export class EpisodePipeline {
     return { acp: this.acp, ...this.deps.agentDeps, models: { ...this.deps.agentDeps?.models, ...this.models } };
   }
 
+  private agentOverridesFor(state: EpisodeState): ModelSettings {
+    const accepted: ModelSettings = {};
+    const raw = state.input.agentModels as unknown;
+    const overrides = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : undefined;
+    if (overrides) {
+      for (const [role, value] of Object.entries(overrides)) {
+        let valid = false;
+        if (Object.hasOwn(AGENT_ROLES, role) && typeof value === "string") {
+          if ((MODEL_CHOICES as readonly string[]).includes(value)) valid = true;
+          else {
+            const choice = parseAcpChoice(value);
+            const backend = choice && this.acp.find((candidate) => candidate.id === choice.backend);
+            valid = Boolean(backend && acpAllowed(backend, allowedAcpCommands()) && [...backend.models, ...backend.custom].some((model) => model.id === choice!.model));
+          }
+        }
+        if (valid) accepted[role as AgentRole] = value as ModelSetting;
+        else this.log(msg("log.agent.overrideDropped", { agent: sanitizeWorkText(role, 60), model: sanitizeWorkText(String(value), 100) }));
+      }
+    } else if (raw !== undefined) {
+      this.log(msg("log.agent.overrideDropped", { agent: "?", model: sanitizeWorkText(String(raw), 100) }));
+    }
+    state.input.agentModels = Object.keys(accepted).length ? accepted as EpisodeInput["agentModels"] : undefined;
+    return accepted;
+  }
+
   private agentDepsFor(state: EpisodeState): AgentDeps {
-    return { ...this.agentDeps, models: { ...this.agentDeps.models, ...state.input.agentModels } };
+    return { ...this.agentDeps, models: { ...this.agentDeps.models, ...this.agentOverridesFor(state) } };
   }
 
   constructor(private readonly deps: PipelineDeps) {
@@ -647,6 +674,12 @@ export class EpisodePipeline {
   private async runLocked(id: string, opts: RunEpisodeOptions): Promise<EpisodeState> {
     const state = await this.load(id);
     ({ models: this.models, acp: this.acp } = await loadAgentSettings(this.deps.store));
+    const overrides = this.agentOverridesFor(state);
+    const firstStage = opts.only ?? STAGES.find((stage) => !state.done[stage]) ?? "clips";
+    this.currentStage = firstStage;
+    logWorkModelChoices((entry) => this.log(entry.text), firstStage, state.input.providerId, overrides);
+    this.currentStage = undefined;
+    await this.save(state);
     const chosen = Object.entries(this.models);
     if (chosen.length) this.log(msg("log.run.models", { list: chosen.map(([role, model]) => `${role} → ${model}`).join(", ") }));
     if (opts.only) {
@@ -3244,13 +3277,14 @@ export class EpisodePipeline {
       const clips = state.clips;
       const todo = shots.filter((s) => s.kind === "ai_clip" && !clips[s.id] && keyframes[s.id] && !state.archives?.[s.id]);
       if (todo.length === 0) return;
+      const gateway = workGatewayWithActivity(this.deps.gateway, (entry) => this.log(entry.text), "clips", false);
 
       await mapLimit(todo, this.deps.concurrency ?? 3, async (shot) => {
         const kf = keyframes[shot.id]!;
         const shotSec = (shot.endMs - shot.startMs) / 1000;
         const clipSec = clipSeconds(shotSec);
         try {
-          const res = await this.deps.gateway.generate(
+          const res = await gateway.generate(
             {
               capability: "i2v",
               quality: "standard",
@@ -3261,13 +3295,20 @@ export class EpisodePipeline {
               durationSec: clipSec,
               aspectRatio: this.aspect(state),
             },
-            this.runOptions(state, "clips", opts.signal, shot.id),
+            {
+              ...this.runOptions(state, "clips", opts.signal, shot.id),
+            },
           );
           clips[shot.id] = { key: res.files[0]!.key, mimeType: res.files[0]!.mimeType, durationSec: clipSec, providerId: res.providerId };
           await this.save(state);
           this.log(msg("log.clip.done", { shot: shot.id, provider: res.providerId }));
         } catch (e) {
-          if (state.input.providerId) throw e;
+          if (state.input.providerId) {
+            if (!(e instanceof BudgetExceededError)) {
+              this.log(msg("log.work.pinnedProviderFailed", { provider: sanitizeWorkText(state.input.providerId, 120), error: sanitizeWorkText(errorText(e), 160) }));
+            }
+            throw e;
+          }
           // Klip üretilemezse çekim hareketlendirilmiş resim olarak kalır; bölüm durmaz.
           this.log(msg("log.clip.skipped", { shot: shot.id, error: errorText(e) }));
         }

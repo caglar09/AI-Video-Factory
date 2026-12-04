@@ -25,6 +25,7 @@ export function CharacterStudio({ hideList = false, initialInput, initialProject
   const [busy, setBusy] = useState(false);
   const [providerId, setProviderId] = useState("");
   const [agentModels, setAgentModels] = useState<Partial<Record<AgentRole, ModelChoice>>>({});
+  const visibleCharacters = typeof initialInput?.characterId === "string" ? characters.filter((character) => character.id === initialInput.characterId) : characters;
 
   async function reload() {
     const [charactersRes, projectsRes] = await Promise.all([fetch("/api/characters/studio"), fetch("/api/projects")]);
@@ -114,7 +115,7 @@ export function CharacterStudio({ hideList = false, initialInput, initialProject
       <ModelPicker capability="t2i,i2i_multiref" providerId={providerId} onProviderChange={setProviderId} roles={["asset-guess", "asset-gate"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => ({ ...current, [role]: model }))} />
     </div>
     {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
-    {!hideList && (characters.length ? <div className="grid gap-4 md:grid-cols-2">{characters.map((character) => {
+    {!hideList && (visibleCharacters.length ? <div className="grid gap-4 md:grid-cols-2">{visibleCharacters.map((character) => {
       const items = new Map(character.identityItems.map((item) => [item.id, item]));
       const card = character.identityCard;
       const ids = card ? [...labels.map((key) => card.views[key]), ...card.expressions.map((x) => x.itemId), ...card.poses.map((x) => x.itemId)].filter((id): id is string => !!id) : [];

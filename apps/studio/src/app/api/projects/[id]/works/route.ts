@@ -1,4 +1,4 @@
-import { CharacterWorkInput, LocalizedError, Model3dWorkInput, parseGameAssetProductionInput, PhotoWorkInput, isLocalizedError, msg, stylePackOf, WORK_KINDS, type WorkKindId } from "@ys/core";
+import { AgentModelOverrides, CharacterWorkInput, LocalizedError, Model3dWorkInput, parseGameAssetProductionInput, PhotoWorkInput, isLocalizedError, msg, stylePackOf, WORK_KINDS, type WorkKindId } from "@ys/core";
 import { ProjectRepo } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../../../lib/api";
 import { catalog, startJob, store } from "../../../../../lib/server";
@@ -27,15 +27,19 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const kind: WorkKindId = body.kind === "character" ? "character" : body.kind === "game-asset" ? "game-asset" : body.kind === "model3d" ? "model3d" : "photo";
     let work = resumeId ? await repo.getWork(id, resumeId) : null;
     if (!resumeId) {
+      const rawInput = body.input && typeof body.input === "object" && !Array.isArray(body.input) ? body.input as Record<string, unknown> : {};
+      const parsedAgentModels = AgentModelOverrides.safeParse(rawInput.agentModels ?? {});
+      if (!parsedAgentModels.success) throw new LocalizedError(msg("api.agentModel.invalid", { agent: String(parsedAgentModels.error.issues[0]?.path[0] ?? "?") }));
       if (kind === "character") {
         const input = CharacterWorkInput.parse(body.input);
-        if (input.providerId && !catalog().providers.some((provider) => provider.id === input.providerId && (provider.capabilities.includes("t2i") || provider.capabilities.includes("i2i_multiref")))) throw new LocalizedError(msg("api.badJson"));
+        if (input.providerId && !catalog().providers.some((provider) => provider.id === input.providerId && provider.capabilities.includes("t2i") && provider.capabilities.includes("i2i_multiref"))) throw new LocalizedError(msg("api.provider.unavailable", { provider: input.providerId }));
         work = await repo.createWork(id, kind, input);
       }
       else if (kind === "game-asset") {
         const input = parseGameAssetProductionInput(body.input);
         if (input.projectId !== id) throw new LocalizedError(msg("err.gameAsset.changed"));
-        if (input.providerId && !catalog().providers.some((provider) => provider.id === input.providerId && (provider.capabilities.includes("t2i") || provider.capabilities.includes("i2i_multiref")))) throw new LocalizedError(msg("api.badJson"));
+        const capability = input.characterIds.length || input.characterId ? "i2i_multiref" : "t2i";
+        if (input.providerId && !catalog().providers.some((provider) => provider.id === input.providerId && provider.capabilities.includes(capability))) throw new LocalizedError(msg("api.provider.unavailable", { provider: input.providerId }));
         work = await repo.createWork(id, kind, input);
       } else if (kind === "model3d") {
         const input = Model3dWorkInput.parse(body.input);
@@ -44,7 +48,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       } else {
         const input = PhotoWorkInput.parse(body.input);
         if (input.budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
-        if (input.providerId && !catalog().providers.some((provider) => provider.id === input.providerId && provider.capabilities.includes(input.characterIds.length || input.characterId || input.referenceItemIds.length ? "i2i_multiref" : "t2i"))) throw new LocalizedError(msg("api.badJson"));
+        if (input.providerId && !catalog().providers.some((provider) => provider.id === input.providerId && provider.capabilities.includes(input.characterIds.length || input.characterId || input.referenceItemIds.length ? "i2i_multiref" : "t2i"))) throw new LocalizedError(msg("api.provider.unavailable", { provider: input.providerId }));
         work = await repo.createWork(id, kind, input);
       }
     }

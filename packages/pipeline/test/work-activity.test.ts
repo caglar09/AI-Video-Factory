@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentError, type AgentDeps, type QueryFn } from "@ys/agents";
 import { LocalizedError, msg } from "@ys/core";
-import { InMemoryLedger, MediaGateway, type ProviderAdapter } from "@ys/media-gateway";
+import { AllProvidersFailedError, BudgetExceededError, InMemoryLedger, MediaGateway, NoProviderError, type ProviderAdapter } from "@ys/media-gateway";
 import { FsAssetStore } from "@ys/storage";
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,7 @@ import { PhotoWorkModule } from "../src/photo.ts";
 import {
   appendWorkActivity,
   gateMsg,
+  logWorkModelChoices,
   stageMsg,
   workAgentDepsWithActivity,
   workGatewayWithActivity,
@@ -51,6 +52,55 @@ function fakeQuery(output: unknown): QueryFn {
 }
 
 describe("WorkState activity log, redaction, and stall detection", () => {
+  it("records pinned provider and per-role overrides as redacted message events", () => {
+    const state: WorkState = { id: "w-models", projectId: "p1", kind: "photo", createdAt: new Date().toISOString(), input: {}, done: {}, approved: {}, stats: {} };
+    logWorkModelChoices((entry) => appendWorkActivity(state, { ...entry, level: entry.level ?? "info", stage: entry.stage ?? "generate" }), "generate", "fal:image", { "art-director": "claude-haiku-5-5", invalid: "Bearer secret_model" });
+    expect(state.activity).toEqual(expect.arrayContaining([
+      expect.objectContaining({ provider: "fal:image", text: msg("log.work.providerPinned", { provider: "fal:image" }) }),
+      expect.objectContaining({ model: "claude-haiku-5-5", text: msg("log.work.agentOverride", { agent: "art-director", model: "claude-haiku-5-5" }) }),
+    ]));
+    expect(state.activity?.at(-1)).toMatchObject({ model: "Bearer [gizli]", msg: expect.not.stringContaining("secret_model") });
+  });
+
+  it("logs pinned provider failures raised before gateway events, but not budget stops", async () => {
+    const errors = [
+      new NoProviderError(msg("gw.noProvider", { capability: "t2i", quality: "balanced", tier: "economy" })),
+      new AllProvidersFailedError([]),
+      new BudgetExceededError(msg("gw.budget", { episode: "e1" })),
+    ];
+    const logged: Array<{ text: unknown }> = [];
+    for (const error of errors) {
+      const gateway = workGatewayWithActivity({ generate: async () => { throw error; } } as never, (entry) => logged.push(entry), "generate");
+      await expect(gateway.generate({ providerId: "fal:pinned", capability: "t2i" } as never, { policy: { tier: "economy" } } as never)).rejects.toBe(error);
+    }
+    expect(logged.map((entry) => (entry.text as { key?: string }).key)).toEqual([
+      "log.work.pinnedProviderFailed",
+      "log.work.pinnedProviderFailed",
+    ]);
+    const silent = workGatewayWithActivity({ generate: async () => { throw errors[0]; } } as never, (entry) => logged.push(entry), "generate", false);
+    await expect(silent.generate({ providerId: "fal:pinned", capability: "t2i" } as never, { policy: { tier: "economy" } } as never)).rejects.toBe(errors[0]);
+    expect(logged).toHaveLength(2);
+  });
+
+  it("PhotoWorkModule writes pinned provider and role selections at generation start", async () => {
+    const store = createStore();
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Pinned selections");
+    const work = await repo.createWork(project.id, "photo", {
+      mode: "single", prompt: "A red bicycle", budgetUsd: 1, providerId: "fal:pinned", agentModels: { "art-director": "claude-haiku-5-5" },
+    });
+    const gateway = new MediaGateway({
+      providers: [{ id: "fal:pinned", capabilities: ["t2i"], price: { unit: "per_output", usd: 0.02 }, limits: {}, qualityPrior: 0.9, local: false, generate: async () => ({ files: [{ bytes: await makePng(), mimeType: "image/png" }] }) }],
+      store, ledger: new InMemoryLedger(),
+    });
+    const result = await runWork(store, work, PhotoWorkModule({ store, gateway }));
+    expect(result.activity).toEqual(expect.arrayContaining([
+      expect.objectContaining({ provider: "fal:pinned", text: msg("log.work.providerPinned", { provider: "fal:pinned" }) }),
+      expect.objectContaining({ model: "claude-haiku-5-5", text: msg("log.work.agentOverride", { agent: "art-director", model: "claude-haiku-5-5" }) }),
+      expect.objectContaining({ provider: "fal:pinned", text: expect.objectContaining({ key: "log.work.gwAttempt" }) }),
+    ]));
+  });
+
   it("treats legacy WorkState records without activity or heartbeat as empty and caps entries at 400", () => {
     const legacy: WorkState = {
       id: "w-legacy",
@@ -391,6 +441,20 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     await wrappedGw.generate({ prompt: "ok", quality: "standard", capability: "t2i" }, { policy: { tier: "premium" } });
     expect(entries).toContain("log.work.gwBudgetSkip");
     expect(entries).toContain("log.work.gwSuccess");
+
+    const pinnedEntries: { provider?: string; text: string }[] = [];
+    const pinGateway = new MediaGateway({
+      providers: [
+        { id: "fal:pinned", capabilities: ["t2i"], price: { unit: "per_output", usd: 0.02 }, limits: {}, qualityPrior: 0.9, local: false, generate: async () => { throw new Error("429 Bearer provider_secret"); } },
+        { id: "fal:backup", capabilities: ["t2i"], price: { unit: "per_output", usd: 0.03 }, limits: {}, qualityPrior: 0.8, local: false, generate: async () => ({ files: [{ bytes: png, mimeType: "image/png" }] }) },
+      ], store, ledger: new InMemoryLedger(),
+    });
+    const pinned = workGatewayWithActivity(pinGateway, (entry) => pinnedEntries.push({ provider: entry.provider, text: typeof entry.text === "string" ? entry.text : entry.text.key }), "generate");
+    await expect(pinned.generate({ prompt: "pinned", quality: "standard", capability: "t2i", providerId: "fal:pinned" }, { policy: { tier: "standard" }, noFallback: true })).rejects.toThrow();
+    expect(pinnedEntries.length).toBeGreaterThanOrEqual(2);
+    expect(pinnedEntries.every((entry) => !entry.provider || entry.provider === "fal:pinned")).toBe(true);
+    expect(pinnedEntries).toEqual(expect.arrayContaining([expect.objectContaining({ provider: "fal:pinned", text: "log.work.gwAttempt" })]));
+    expect(pinnedEntries.some((entry) => entry.text === "log.work.pinnedProviderFailed")).toBe(true);
 
     let tries = 0;
     const retryDeps = workAgentDepsWithActivity({

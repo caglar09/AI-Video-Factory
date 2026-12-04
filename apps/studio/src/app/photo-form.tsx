@@ -17,7 +17,7 @@ import { WorkFailureSummary } from "../ui/work-failure-summary";
 interface Character { id: string; name: string; identityCard?: { status: "draft" | "ready" } | null }
 interface Work { id: string; projectId: string; kind?: WorkState["kind"]; createdAt?: string; done: Record<string, string>; waitingFor?: string; activeStage?: string; heartbeatAt?: string; lastError?: WorkState["lastError"]; activity?: WorkActivityEntry[]; input?: Record<string, unknown> }
 interface GalleryPhoto { id: string; title?: string; media: string; mimeType: string }
-interface PhotoEstimate { capability: string; totalUsd: number | null; providerId: string | null }
+interface PhotoEstimate { capability: string; totalUsd: number | null; providerId: string | null; agentModels?: Partial<Record<AgentRole, ModelChoice>> }
 
 export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: Record<string, unknown>; initialProjectId?: string }) {
   const { t, fmt, locale } = useI18n();
@@ -74,14 +74,15 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
         characterIds: selectedCharacterIds,
         referenceItemIds,
         providerId,
+        agentModels,
       }),
     }).then(async (response) => {
       if (!response.ok || !active) return;
       const body = await response.json() as Partial<PhotoEstimate>;
-      if (active && typeof body.capability === "string") setEstimate({ capability: body.capability, totalUsd: body.totalUsd ?? null, providerId: body.providerId ?? null });
+      if (active && typeof body.capability === "string") setEstimate({ capability: body.capability, totalUsd: body.totalUsd ?? null, providerId: body.providerId ?? null, agentModels: body.agentModels });
     }).catch(() => {});
     return () => { active = false; };
-  }, [mode, count, aspectRatio, selectedCharacterIds, referenceItemIds, providerId]);
+  }, [mode, count, aspectRatio, selectedCharacterIds, referenceItemIds, providerId, agentModels]);
 
   function selectProject(id: string) {
     const selected = projects.find((project) => project.id === id);
@@ -186,6 +187,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
           {estimate.totalUsd !== null && estimate.providerId
             ? t("photo.estimate", { usd: fmt.usd(estimate.totalUsd), capability: estimate.capability, provider: estimate.providerId })
             : t("photo.estimateNone")}
+          {estimate.agentModels && Object.keys(estimate.agentModels).length > 0 && ` · ${t("photo.estimateAgents", { models: Object.entries(estimate.agentModels).map(([role, model]) => `${role}: ${model}`).join(", ") })}`}
         </p>
       )}
       <div className="sr-only" role="status" aria-live="polite">{busy ? t("photo.working") : ""}</div>

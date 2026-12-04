@@ -205,12 +205,14 @@ export async function runStructured<T>(call: AgentCall<T>, deps: AgentDeps = {})
 
 async function runOnce<T>(call: AgentCall<T>, deps: AgentDeps, attempt: number): Promise<AgentResult<T>> {
   if (call.signal?.aborted) throw call.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
-  const acpOverride = call.modelOverride ? parseAcpChoice(call.modelOverride) : undefined;
+  // İş girdisindeki ajan rolü seçimi, çağrı başına doğrulanan override olur; açık çağrı override'ı daha önceliklidir.
+  const modelOverride = call.modelOverride ?? deps.models?.[call.name as keyof ModelSettings];
+  const acpOverride = modelOverride ? parseAcpChoice(modelOverride) : undefined;
   if (acpOverride && !deps.acp?.some((backend) => backend.id === acpOverride.backend && acpAllowed(backend) && backend.models.some((model) => model.id === acpOverride.model))) {
     throw new LocalizedError(msg("agent.modelOverrideInvalid", { agent: call.name }));
   }
-  const override = call.modelOverride ? cleanModelSettings({ [call.name]: call.modelOverride }, deps.acp) : undefined;
-  if (call.modelOverride && !override?.[call.name as keyof ModelSettings]) throw new LocalizedError(msg("agent.modelOverrideInvalid", { agent: call.name }));
+  const override = modelOverride ? cleanModelSettings({ [call.name]: modelOverride }, deps.acp) : undefined;
+  if (modelOverride && !override?.[call.name as keyof ModelSettings]) throw new LocalizedError(msg("agent.modelOverrideInvalid", { agent: call.name }));
   const model = modelFor(call.name, call.model, { ...deps.models, ...override });
   deps.log?.(`ajan: ${call.name} (${model})`);
   deps.onEvent?.({ type: "start", agent: call.name, model, attempt });

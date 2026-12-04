@@ -14,7 +14,7 @@ import { VideoWorkActivity } from "./video-work-activity";
 import { WorkLivePanel } from "../../../../../ui/work-activity-panel";
 import { WorkErrorDetails } from "../../../../../ui/work-error-details";
 import { PhotoRetryButton } from "../../photo-retry-button";
-import { PhotoAlternateModel } from "./photo-alternate-model";
+import { WorkAlternateModelLink } from "../../../../../ui/work-alternate-model-link";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +57,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
     return (
       <WorkShell>
         {breadcrumb}
+        <WorkAlternateModelLink work={work} />
         {providers.length > 0 && <p className="text-sm text-muted">{t("modelPicker.used", { model: providers.join(", ") })}</p>}
         {work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}
         <VideoWorkActivity initialWork={work} initialJob={episodeJob} initialStatus={status} initialActivity={episodeActivity} episodeId={input.data.episodeId} title={title} />
@@ -65,8 +66,8 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
     );
   }
 
-  if (work.kind === "model3d") return <WorkShell>{breadcrumb}<Model3dWorkView initialWork={work} initialJob={job} initialStatus={status} />{work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}</WorkShell>;
-  if (work.kind === "game-asset") return <WorkShell>{breadcrumb}<header className="flex min-w-0 flex-wrap items-center justify-between gap-3"><h1 className="min-w-0 break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1><StatusChip status={status.status} /></header>{work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}<GameAssetForm initialWork={work} /></WorkShell>;
+  if (work.kind === "model3d") return <WorkShell>{breadcrumb}<WorkAlternateModelLink work={work} /><Model3dWorkView initialWork={work} initialJob={job} initialStatus={status} />{work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}</WorkShell>;
+  if (work.kind === "game-asset") return <WorkShell>{breadcrumb}<header className="flex min-w-0 flex-wrap items-center justify-between gap-3"><h1 className="min-w-0 break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1><StatusChip status={status.status} /></header><WorkAlternateModelLink work={work} />{work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}<GameAssetForm initialWork={work} /></WorkShell>;
 
   const outputs = (await listGallery(storage, { projectId: id })).filter((item) => item.source.workId === work.id);
   return (
@@ -76,7 +77,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
         {work.waitingFor && <p className="card border-accent/40 text-sm text-accent">{t("projects.work.waiting", { gate: work.waitingFor })}</p>}
         {work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}
         {work.kind === "photo" && status.status === "error" && <PhotoRetryButton projectId={id} workId={work.id} initialBudgetUsd={typeof work.input.budgetUsd === "number" ? work.input.budgetUsd : undefined} />}
-        {work.kind === "photo" && <PhotoAlternateModel projectId={id} input={work.input} />}
+        <WorkAlternateModelLink work={work} />
         {work.kind === "character" && <Link className="text-sm text-accent underline" href={characterHref}>{t("projects.tabs.characters")}</Link>}
         <section className="space-y-3">
           <h2 className="text-lg font-semibold">{t("projects.detail.outputsSection")}</h2>

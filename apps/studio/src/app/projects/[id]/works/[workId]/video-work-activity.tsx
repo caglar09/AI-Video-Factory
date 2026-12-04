@@ -66,7 +66,7 @@ export function VideoWorkActivity({
         </p>
       )}
 
-      <WorkFailureSummary work={work} status={status} />
+      <WorkFailureSummary work={work} status={status} hideAnotherModel />
 
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <Link className="text-accent" href={`/episodes/${episodeId}`}>{t("video.openEpisode")}</Link>

@@ -2,7 +2,7 @@ import { designModel3d, type AgentDeps, type AgentError, type AgentResult, type 
 import { LocalizedError, Model3dBuildOutput, Model3dRecipe, Model3dWorkInput, msg, stylePackOf, trText } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
-import { workAgentDepsWithActivity } from "./work-activity.ts";
+import { logWorkModelChoices, workAgentDepsWithActivity } from "./work-activity.ts";
 import { CharacterRepository } from "./characters.ts";
 import { measureImage } from "./image-profile.ts";
 
@@ -48,6 +48,7 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
         state.input.resolvedStylePackId = stylePackId;
         state.input.resolvedCharacterIds = characterIds;
         if (Model3dRecipe.safeParse(state.input.model3dRecipe).success) return;
+        logWorkModelChoices(log, "plan", undefined, input.agentModels);
         const planInput: Model3dPlanInput = {
           prompt: input.prompt,
           ...((style?.name.en ?? characterStyle?.name) ? { styleName: style?.name.en ?? characterStyle?.name } : {}),

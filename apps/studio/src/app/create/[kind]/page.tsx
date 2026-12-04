@@ -1,5 +1,6 @@
 import { WORK_KINDS_BY_ID, type WorkKindId } from "@ys/core";
 import { stylePackOf } from "@ys/core/styles";
+import { VideoWorkInput } from "@ys/core/video-presets";
 import { CHARACTER_BANK_ID, CharacterRepository, ProjectRepo, listLibraryCharacters, loadStyleSamples, summarizeSeries } from "@ys/pipeline/light";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
@@ -40,7 +41,8 @@ export default async function CreateKindPage({
   const fromWork = query.fromWork?.trim() || undefined;
   const sourceWork = project && fromWork ? await new ProjectRepo(store()).getWork(project, fromWork).catch(() => null) : null;
   const sourceInput = sourceWork?.kind === kind ? sourceWork.input : undefined;
-  const sourceEpisode = kind === "video" && typeof sourceInput?.episodeId === "string" ? await repo().load(sourceInput.episodeId).catch(() => null) : null;
+  const sourceVideoInput = kind === "video" ? VideoWorkInput.safeParse(sourceInput) : undefined;
+  const sourceEpisode = sourceVideoInput?.success ? await repo().load(sourceVideoInput.data.episodeId).catch(() => null) : null;
   const backHref = project ? `/projects/${encodeURIComponent(project)}` : "/create";
   const backLabel = project ? t("projects.open") : t("create.back");
 
@@ -122,8 +124,9 @@ export default async function CreateKindPage({
             projectId={project}
             series={series}
             initialSeries={query.series || sourceEpisode?.input.series || undefined}
-            initialPresenter={query.characterId}
+            initialPresenter={query.characterId || (sourceVideoInput?.success ? sourceVideoInput.data.characterIds?.[0] : undefined)}
             initialTopic={sourceEpisode?.input.topic}
+            initialVideoInput={sourceVideoInput?.success ? sourceVideoInput.data : undefined}
             bank={bank}
             drawingNeeded={drawingNeeded}
             samples={samples}

@@ -7,7 +7,7 @@ import { processGameAssetImage } from "./game-asset-transparency.ts";
 import { createGameAssetAtlas } from "./game-asset-atlas.ts";
 import { runGameAssetItems } from "./game-asset.ts";
 import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
-import { workGatewayWithActivity } from "./work-activity.ts";
+import { logWorkModelChoices, workGatewayWithActivity } from "./work-activity.ts";
 
 const outputKeyTag = (key: string) => `output-key:${createHash("sha256").update(key).digest("hex")}`;
 
@@ -38,6 +38,7 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
       },
       generate: async (state, { signal, log }) => {
         const input = inputOf(state);
+        logWorkModelChoices(log, "generate", input.providerId, input.agentModels);
         const gateway = workGatewayWithActivity(deps.gateway, log, "generate");
         const prompts = state.input.resolvedPrompts;
         if (!Array.isArray(prompts) || prompts.length !== input.count || prompts.some((value) => typeof value !== "string")) throw new LocalizedError(msg("err.photo.promptMissing"));

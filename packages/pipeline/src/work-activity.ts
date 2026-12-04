@@ -1,6 +1,6 @@
 import type { AgentDeps, AgentEvent } from "@ys/agents";
 import { MESSAGES, msg, sanitizeWorkText, trText, usd, type GateScores, type MessageId, type Msg, type Text } from "@ys/core";
-import type { GatewayEvent, MediaGateway } from "@ys/media-gateway";
+import { AllProvidersFailedError, BudgetExceededError, NoProviderError, type GatewayEvent, type MediaGateway } from "@ys/media-gateway";
 import { ACTIVITY_LIMIT, type WorkActivityEntry } from "./state.ts";
 import type { WorkStageLogInput, WorkState } from "./works.ts";
 
@@ -23,6 +23,11 @@ export function sanitizeActivityText(text: Text, maxLen = 160): Text {
   return sanitizeWorkText(text, maxLen);
 }
 
+const safeActivityLabel = (value: string, maxLen = 120): string => {
+  const safe = sanitizeActivityText(value, maxLen);
+  return trText(safe);
+};
+
 /** WorkState üzerine son 400 girdiyle sınırlı, redakte edilmiş etkinlik satırı ekler ve heartbeat günceller. */
 export function appendWorkActivity(
   state: WorkState,
@@ -37,8 +42,8 @@ export function appendWorkActivity(
     stage: entry.stage,
     msg: message,
     ...(typeof safeText === "string" ? {} : { text: safeText }),
-    ...(entry.provider ? { provider: entry.provider } : {}),
-    ...(entry.model ? { model: entry.model } : {}),
+    ...(entry.provider ? { provider: safeActivityLabel(entry.provider) } : {}),
+    ...(entry.model ? { model: safeActivityLabel(entry.model) } : {}),
     ...(entry.durationMs !== undefined ? { durationMs: entry.durationMs } : {}),
     ...(entry.costMicros !== undefined ? { costMicros: entry.costMicros } : {}),
   };
@@ -91,17 +96,55 @@ export function workGatewayWithActivity(
   gateway: Pick<MediaGateway, "generate">,
   log: ((entry: WorkStageLogInput) => void) | undefined,
   stage: string,
+  logPinnedFailure = true,
 ): Pick<MediaGateway, "generate"> {
   if (!log) return gateway;
   return {
-    generate: (req, run) => gateway.generate(req, {
-      ...run,
-      onEvent: (event) => {
-        run.onEvent?.(event);
-        logGatewayEvent(log, run.stage ?? stage, event);
-      },
-    }),
+    generate: async (req, run) => {
+      let pinnedFailureLogged = false;
+      try {
+        return await gateway.generate(req, {
+          ...run,
+          onEvent: (event) => {
+            try { run.onEvent?.(event); } catch { /* İzleyici hatası iş günlüğünü ve üretimi bozmamalı */ }
+            logGatewayEvent(log, run.stage ?? stage, event);
+            if (req.providerId && event.type === "failure") {
+              pinnedFailureLogged = true;
+              if (logPinnedFailure) logPinnedProviderFailure(log, run.stage ?? stage, req.providerId, event.error);
+            }
+          },
+        });
+      } catch (error) {
+        if (req.providerId && !pinnedFailureLogged && !(error instanceof BudgetExceededError) && (error instanceof NoProviderError || error instanceof AllProvidersFailedError)) {
+          if (logPinnedFailure) logPinnedProviderFailure(log, run.stage ?? stage, req.providerId, error.message);
+        }
+        throw error;
+      }
+    },
   };
+}
+
+function logPinnedProviderFailure(log: (entry: WorkStageLogInput) => void, stage: string, provider: string, error: Text): void {
+  const safeProvider = safeActivityLabel(provider);
+  log({ stage, level: "error", provider: safeProvider, text: msg("log.work.pinnedProviderFailed", { provider: safeProvider, error: sanitizeActivityText(error, 160) }) });
+}
+
+/** İş veya aşama başında sabit medya sağlayıcısını ve ajan rolü seçimlerini günlüğe yazar. */
+export function logWorkModelChoices(
+  log: ((entry: WorkStageLogInput) => void) | undefined,
+  stage: string,
+  providerId?: string,
+  agentModels?: Readonly<Record<string, string>>,
+): void {
+  if (providerId) {
+    const provider = safeActivityLabel(providerId);
+    log?.({ stage, level: "info", provider, text: msg("log.work.providerPinned", { provider }) });
+  }
+  for (const [agent, model] of Object.entries(agentModels ?? {})) {
+    const safeAgent = safeActivityLabel(agent, 60);
+    const safeModel = safeActivityLabel(model);
+    log?.({ stage, level: "info", model: safeModel, text: msg("log.work.agentOverride", { agent: safeAgent, model: safeModel }) });
+  }
 }
 
 function logAgentEvent(log: (entry: WorkStageLogInput) => void, stage: string, event: AgentEvent): void {

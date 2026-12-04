@@ -43,6 +43,11 @@ describe("runStructured", () => {
     });
     expect(result.model).toBe("claude-haiku-5-5");
     expect(seen.options).toMatchObject({ model: "claude-haiku-5-5" });
+    const selectedFromDeps = await runStructured({ ...call, name: "art-director" }, {
+      models: { "art-director": "claude-haiku-5-5" },
+      queryFn: fakeQuery({ subtype: "success", structured_output: { title: "x", n: 1 } }),
+    });
+    expect(selectedFromDeps.model).toBe("claude-haiku-5-5");
     await expect(runStructured({ ...call, name: "art-director", modelOverride: "not-in-catalog" as never }, {
       queryFn: fakeQuery({ subtype: "success", structured_output: { title: "x", n: 1 } }),
     })).rejects.toThrow(/katalog/);

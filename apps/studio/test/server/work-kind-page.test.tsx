@@ -31,7 +31,7 @@ vi.mock("@ys/pipeline/light", async (orig) => {
 vi.mock("../../src/app/characters/character-create", () => ({
   CharacterCreate: ({ initialInput, initialProjectId }: { initialInput?: Record<string, unknown>; initialProjectId?: string }) => <div data-character-create="" data-project={initialProjectId} data-character={initialInput?.characterId} />,
 }));
-vi.mock("../../src/app/new-episode-form", () => ({ NewEpisodeForm: ({ projectId, initialTopic, initialSeries }: { projectId?: string; initialTopic?: string; initialSeries?: string }) => <div data-new-episode="" data-project={projectId} data-topic={initialTopic} data-series={initialSeries} /> }));
+vi.mock("../../src/app/new-episode-form", () => ({ NewEpisodeForm: ({ projectId, initialTopic, initialSeries, initialVideoInput }: { projectId?: string; initialTopic?: string; initialSeries?: string; initialVideoInput?: { preset?: string; characterIds?: string[]; providerId?: string; agentModels?: Record<string, string> } }) => <div data-new-episode="" data-project={projectId} data-topic={initialTopic} data-series={initialSeries} data-preset={initialVideoInput?.preset} data-characters={initialVideoInput?.characterIds?.join(",")} data-provider={initialVideoInput?.providerId} data-agent-models={JSON.stringify(initialVideoInput?.agentModels ?? {})} /> }));
 vi.mock("../../src/app/photo-form", () => ({ PhotoForm: ({ initialInput, initialProjectId }: { initialInput?: Record<string, unknown>; initialProjectId?: string }) => <div data-photo-form="" data-prompt={initialInput?.prompt} data-project={initialProjectId} /> }));
 
 describe("character create route", () => {
@@ -65,12 +65,13 @@ describe("character create route", () => {
   });
 
   it("prefills the original topic and project when trying another video model", async () => {
-    routeState.sourceWork = { id: "vw1", projectId: "p3", kind: "video", input: { episodeId: "ep-2" } };
+    routeState.sourceWork = { id: "vw1", projectId: "p3", kind: "video", input: { episodeId: "ep-2", preset: "tiktok", characterIds: ["a".repeat(32)], providerId: "fake:video", agentModels: { director: "claude-haiku-5-5" } } };
     routeState.episode = { input: { topic: "A paper city", series: "Science" } };
     const { default: CreateKindPage } = await import("../../src/app/create/[kind]/page.tsx");
     const page = await CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ project: "p3", fromWork: "vw1" }) });
     const markup = renderToStaticMarkup(page);
-    expect(markup).toContain('data-project="p3" data-topic="A paper city" data-series="Science"');
+    expect(markup).toContain('data-project="p3" data-topic="A paper city" data-series="Science" data-preset="tiktok"');
+    expect(markup).toContain(`data-characters="${"a".repeat(32)}" data-provider="fake:video" data-agent-models="{&quot;director&quot;:&quot;claude-haiku-5-5&quot;}"`);
     routeState.rejectEpisode = true;
     const missingEpisode = await CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ project: "p3", fromWork: "vw1" }) });
     expect(renderToStaticMarkup(missingEpisode)).toContain('data-project="p3"');
