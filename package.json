@@ -11,6 +11,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p apps/studio/tsconfig.json",
+    "doctor:setup": "node scripts/setup.mjs",
     "motion:preview": "tsx scripts/preview-scene-motion.ts",
     "motion:film": "tsx scripts/preview-motion-film.ts",
     "typography:preview": "tsx scripts/preview-typography.ts",
