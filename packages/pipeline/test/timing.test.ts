@@ -110,6 +110,9 @@ describe("buildTimeline", () => {
     // 3D sahne: timeline bayrağı yalnız açıkken.
     expect(buildTimeline(state, (k) => k).world).toBeUndefined();
     expect(buildTimeline({ ...state, input: { ...state.input, world: true } }, (k) => k).world).toBe(true);
+    // Yerel dikey bölüm: vertical bayrağı yalnız dikey girdide.
+    expect(buildTimeline(state, (k) => k).vertical).toBeUndefined();
+    expect(buildTimeline({ ...state, input: { ...state.input, width: 1080, height: 1920 } }, (k) => k).vertical).toBe(true);
   });
 });
 

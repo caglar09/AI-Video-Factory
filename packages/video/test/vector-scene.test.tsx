@@ -187,6 +187,7 @@ interface Opts {
   /** Varsayılan varlıkların üstüne eklenen ya da yerlerine geçen varlıklar. */
   assets?: Record<string, VectorAsset>;
   typography?: { pair: "editorial" };
+  vertical?: boolean;
 }
 
 function scene(shot: object, o: Opts = {}) {
@@ -209,6 +210,7 @@ function scene(shot: object, o: Opts = {}) {
     ...(o.ambience ? { ambience: o.ambience as never } : {}),
     ...(o.insets === undefined ? {} : { insets: o.insets }),
     ...(o.typography ? { typography: o.typography } : {}),
+    ...(o.vertical === undefined ? {} : { vertical: o.vertical }),
   };
   return render(o.lineStyle ? <VectorScene {...props} lineStyle={o.lineStyle} /> : <VectorScene {...props} />).container;
 }
@@ -2804,6 +2806,32 @@ describe("vektör sahne: yazılar", () => {
     expect(tall!.x).toBeLessThan(b.right - 100);
     const [left] = layoutTexts([{ ...t, x: 100 }], true, undefined, b);
     expect(left!.x).toBeGreaterThan(b.left + 100);
+  });
+
+  it("yerel dikey (9:16) bölümde sahne tam yüksekliği doldurur; bilgi kartı görünür aralıkta kalır", () => {
+    const fill = 1920 / 1080;
+    expect(stageFit(1080, 1920, true)).toBeCloseTo(fill);
+    expect(stageFit(1080, 1920, false)).toBeCloseTo(0.73125);
+    const b = tagBounds(1080, 1920, fill);
+    expect(b.left).toBeCloseTo(960 - 1080 / (2 * fill));
+    expect(b.right).toBeCloseTo(960 + (1080 / 2 - 150) / fill);
+    const [lo, hi] = verticalStrip(1080, 1920, fill);
+    expect(lo * 1920).toBeCloseTo(b.left);
+    expect(hi * 1920).toBeCloseTo(960 + 1080 / (2 * fill));
+    const card = VectorShot.shape.texts.parse([{ text: "London, 1869", style: "title", x: 0, y: 0 }])[0]!;
+    const [placedCard] = layoutTexts([card], true, undefined, b);
+    expect(placedCard!.x).toBeGreaterThanOrEqual(b.left + 24);
+    expect(placedCard!.x).toBeLessThan(b.right);
+    // Ortadaki içerikte yerel dikey çekim tam yüksekliği doldurur; geniş içerikte contentFit içeriği sığdırır.
+    const centeredShot = VectorShot.parse({ background: "room", layers: [{ asset: "ada", x: 960 }] });
+    expect(shotModel(centeredShot, ASSETS, "outline", 1080, 1920, false, 4, [], true).fit).toBeCloseTo(fill);
+    const wideShot = VectorShot.parse({ background: "room", layers: [{ asset: "ada", x: 560, anims: [{ type: "walk", toX: 660, start: 0, end: 1 }] }, { asset: "babbage", x: 1360, depth: 0.6 }] });
+    const wideModel = shotModel(wideShot, ASSETS, "outline", 1080, 1920, false, 4, [], true);
+    expect(wideModel.fit).toBeLessThan(fill);
+    expect(wideModel.fit).toBeGreaterThan(0.73125);
+    const rendered = scene({ background: "room", layers: [{ asset: "ada", x: 960 }] }, { width: 1080, height: 1920, vertical: true });
+    const box = [...rendered.querySelectorAll("div")].find((d) => d.style.transformOrigin === "0 0" || d.style.transformOrigin === "0px 0px") as HTMLElement;
+    expect(Number(/scale\(([\d.]+)\)/.exec(box.style.transform)![1])).toBeCloseTo(fill);
   });
 });
 

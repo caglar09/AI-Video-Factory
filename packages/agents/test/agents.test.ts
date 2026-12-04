@@ -218,6 +218,7 @@ describe("görsel denetçiler", () => {
     expect(a.prompt).toBe("Image 1 = sh1: atlı\nImage 2 = sh2: çöl\nAnswer all 14 checks for each of the 2 image(s).");
     // Kontrol listesi (12 Kas): her madde komutta, önce kanıt sonra karar; puanı denetçi değil kod verir.
     for (const c of REVIEW_CHECKS) expect(a.system).toContain(`- ${c.id}: ${c.ask}`);
+    expect(a.system).toContain("vertical frame");
     expect(a.system).toContain("- off_story: Does the frame show what the shot is about");
     expect(a.system).toContain("pass when nothing. (never na)");
     expect(a.system).toContain("first write the evidence");
@@ -510,6 +511,7 @@ describe("vektör ajanları", () => {
     expect(a.system).toContain('in language "tr"');
     const b = await capture((d) => vectorDirector({ ...input, vertical: true, feedback: "yazılar üst üste" }, style, d));
     expect(b.system).toContain("VERTICAL VIDEO (9:16)");
+    expect(b.system).toContain("x 680–1180");
     // 3D sahne: kamera hareketi kuralı yalnız orada.
     expect(a.system).not.toContain(WORLD_CAMERA_RULE);
     const w = await capture((d) => vectorDirector({ ...input, world: true }, style, d));

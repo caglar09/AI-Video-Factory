@@ -2610,10 +2610,12 @@ interface PlacedText {
 }
 
 /**
- * Sahnenin (1920×1080 tuval) videoya ölçeği: aynı oranda 1; dikeyde tam sığdırma sahneyi çok küçültür, 1,3 kat yakın
- * çekim (kenarlardan ~%12 kırpılır); yatay/kareye yakın oranlarda büyütme yok.
+ * Sahnenin (1920×1080 tuval) videoya ölçeği: aynı oranda 1; yerel dikey bölümde (vertical) tam yüksekliği doldurur;
+ * 16:9 → Short kesiminde tam sığdırma sahneyi çok küçültür, 1,3 kat yakın çekim (kenarlardan ~%12 kırpılır);
+ * yatay/kareye yakın oranlarda büyütme yok.
  */
-export function stageFit(width: number, height: number): number {
+export function stageFit(width: number, height: number, vertical = false): number {
+  if (vertical && width < height) return height / H;
   return Math.min(height / H, (width / W) * (width < height ? 1.3 : 1));
 }
 
@@ -2669,6 +2671,8 @@ export function layoutTexts(
   const anchors = new Map(texts.filter((text) => text.style === "label").map((text) => [text, anchor(text)]));
   const shown = texts.filter((text) => text.style !== "label" || anchors.get(text)).slice(0, MAX_TEXTS);
   let cardBottom = CARD.top;
+  const margin = vertical ? Math.max(CARD.verticalX, Math.ceil(bounds.left + 24)) : CARD.x;
+  const rightEdge = vertical ? Math.min(W - CARD.verticalX, Math.floor(bounds.right)) : W - CARD.x;
   const card = shown
     .filter((text) => text.style !== "label")
     .map((text) => {
@@ -2676,18 +2680,17 @@ export function layoutTexts(
       const y = cardBottom;
       const height = lines * size * 1.15 + size * 0.3;
       cardBottom += height + CARD.gap;
-      return { text, x: vertical ? CARD.verticalX : CARD.x, y, size, height, card: true };
+      return { text, x: margin, y, size, height, card: true };
     });
   // Kart sol üstte bir karakterin başını ya da kaldırdığı kolunu örtüyorsa (3 Kas, Pascal: "1970" kartı sevinen kişinin
   // elinin üstündeydi) ve sağ üst belirgin biçimde boşsa kart sağa, sağa yaslı geçer.
-  const margin = vertical ? CARD.verticalX : CARD.x;
   const blockWidth = Math.max(0, ...card.map((c) => plateWidth(c.text.text, c.size, CARD.width)));
   const block = (x: number): Box => ({ x, y: CARD.top, w: blockWidth, h: cardBottom - CARD.top });
   const covered = (b: Box) => occupied.reduce((n, o) => n + overlap(b, o), 0) * weight;
   // Solda kayda değer bir örtüşme varsa (kartın %15'i; kenara değen kol sayılmaz) ve sağ belirgin biçimde boşsa
   // (örtülen alan yarıdan az) geçer; eşitlikte yerinde kalır.
   const lo = margin;
-  const hi = Math.max(lo, W - margin - blockWidth);
+  const hi = Math.max(lo, rightEdge - blockWidth);
   const leftCovered = covered(block(lo));
   let right = card.length > 0 && leftCovered > blockWidth * (cardBottom - CARD.top) * 0.15 && covered(block(hi)) < leftCovered / 2;
   // Köşedeki kart bir yüzü (ya da bir etiketin kafa üstündeki yerini) örtüyorsa yüzlerin arasındaki boşluğa kayar (5 Kas:
@@ -2712,7 +2715,7 @@ export function layoutTexts(
     }
   }
   // Sağdaki kartta x satırın sağ kenarıdır; aradaki kart sola yaslı.
-  for (const c of card) c.x = right ? W - margin : cardX;
+  for (const c of card) c.x = right ? rightEdge : cardX;
   const tags = shown
     .filter((text) => text.style === "label")
     .map((text) => ({ text, ...tagSpot(text, anchors.get(text)!, bounds), card: false }))
@@ -3096,10 +3099,13 @@ export function VectorScene({
   insets = true,
   typography,
   world = false,
+  vertical = false,
 }: {
   typography?: Typography;
   /** 3D sahne (world modu): oda, figürler ve eşya three.js ile, kamera hareket eder (world.ts). */
   world?: boolean;
+  /** Yerel dikey (9:16) bölüm: sahne dikey yüksekliği doldurur. */
+  vertical?: boolean;
   visual: Visual;
   assets: Assets;
   palette: string[];
@@ -3131,7 +3137,7 @@ export function VectorScene({
   // Sahnenin ilk çekiminde katmanlar sırayla belirir (entrance.ts).
   const vector = useMemo(() => visualVector(visual, assets, fps)!, [visual, assets, fps]);
   const dressing = visual.dressing;
-  const model = useMemo(() => shotModel(vector, assets, lineStyle, width, height, overlay, dur, dressing), [vector, assets, lineStyle, width, height, overlay, dur, dressing]);
+  const model = useMemo(() => shotModel(vector, assets, lineStyle, width, height, overlay, dur, dressing, vertical), [vector, assets, lineStyle, width, height, overlay, dur, dressing, vertical]);
   const shot = shotFrame(model, { shotId: visual.shotId, frame, fps, durationInFrames: visual.durationInFrames, voice, width, height, insets, overlay });
   const [c0 = "#1d2433", c1 = "#3a4a66", accent = "#ffd84d"] = palette;
   const grain = useMemo(() => textureLayer(texture, `${visual.shotId}-tex`), [texture, visual.shotId]);
@@ -3315,6 +3321,7 @@ export function shotModel(
   overlay: boolean,
   dur: number,
   dressing: readonly string[] = [],
+  vertical = false,
 ): ShotModel {
   // Eski planlarda aynı karakterin kopyaları olabilir; render'da da tek kalır.
   const unique = uniqueCharacters(vector, (id) => assets[id]?.kind === "character");
@@ -3399,13 +3406,14 @@ export function shotModel(
     const joint = jointSafe(framed.cam, framed.centre, people, keyed ? [...keep, key!] : keep, headTop);
     return { cam: faceSafe(joint, framed.centre, faces, false, bodies, props), centre: framed.centre, ...(keyed ? { subject: key!.index } : {}) };
   })();
+  const baseFit = stageFit(width, height, vertical);
   // 3D illüstrasyon kişilerin yüzünden, önündeki nesnelerden ve kadraj kenarından uzak, okunur boyda (threeSpot).
-  const three = spec.three?.length && !bg?.meta.exact ? threeSpots(spec, safe, placed, cam, centre, verticalStrip(width, height), bg) : undefined;
+  const three = spec.three?.length && !bg?.meta.exact ? threeSpots(spec, safe, placed, cam, centre, verticalStrip(width, height, baseFit), bg) : undefined;
   // Dikey kadraj: geniş çekimde kenara düşen kişi/nesne kesilmesin diye sahne gerektiği kadar küçülür (contentFit).
   // Yakın çekim bilerek kırpar; harita tuvalin tamamıdır; tahta ekrana sabittir, sahneyle aynı ölçekte kalmalı. 3D de
   // sayılır (27 Kas: yana taşınan 3D dikey Short'ta 52 çekimin 31'inde şeridin dışında kalıyordu, plandakinde 23).
   const fit = (() => {
-    const base = stageFit(width, height);
+    const base = overlay ? stageFit(width, height) : baseFit;
     if (height <= width || overlay || bg?.meta.exact || Math.max(cam.zoomFrom, cam.zoomTo) >= CLOSE_UP.zoom) return base;
     const edges = [...keep.map((pl) => [pl.x - pl.width / 2, pl.x + pl.width / 2, pl.y]), ...(three ?? []).map((t) => [contentBox(t).x, contentBox(t).x + contentBox(t).w, t.y])];
     const xs = edges.flatMap(([l, r, y]) => [0, 1].flatMap((q) => [l!, r!].map((x) => cameraPoint(cam, q, centre, [x, y!])[0])));
@@ -3425,9 +3433,9 @@ export function shotModel(
  * geniş çekimde contentFit sahneyi yalnız küçültür, şerit genişler. Öteki oranlarda bütün tuval. 3D yerleşimi dikeyde
  * buna göre arar (27 Kas: yana taşınan 3D, dikey Short'un yakın çekimlerinde şeridin dışında kalıyordu).
  */
-export function verticalStrip(width: number, height: number): [number, number] {
+export function verticalStrip(width: number, height: number, fit = stageFit(width, height)): [number, number] {
   if (height <= width) return [0, 1];
-  const shown = width / (W * stageFit(width, height));
+  const shown = width / (W * fit);
   return [(1 - shown) / 2, (1 + shown) / 2];
 }
 

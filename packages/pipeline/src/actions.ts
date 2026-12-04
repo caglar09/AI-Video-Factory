@@ -503,6 +503,22 @@ export function setWorld(state: EpisodeState, enabled: boolean): void {
   if (motionModeOf(state.input) !== "vector" || (state.input.world === true) === enabled) return;
   if (enabled) state.input.world = true;
   else delete state.input.world;
+  if (state.timeline && Boolean(state.timeline.world) === enabled && state.stats?.timeline?.endedAt) {
+    // Önizleme ya da render henüz yeniden üretilmeden karar geri alındıysa mevcut çıktılar hâlâ bu moddadır:
+    // tamamlanma işaretlerini ve önizleme onayını geri yükle.
+    state.done.timeline = state.stats.timeline.endedAt;
+    if (state.render && state.stats.render?.endedAt && Date.parse(state.stats.render.endedAt) >= Date.parse(state.stats.timeline.endedAt)) {
+      state.done.render = state.stats.render.endedAt;
+      if (state.stats.short?.endedAt && Date.parse(state.stats.short.endedAt) >= Date.parse(state.stats.render.endedAt)) {
+        state.done.short = state.stats.short.endedAt;
+      }
+      if (state.review && state.stats.review?.endedAt && Date.parse(state.stats.review.endedAt) >= Date.parse(state.stats.render.endedAt)) {
+        state.done.review = state.stats.review.endedAt;
+      }
+      keepPreview(state);
+    }
+    return;
+  }
   if (state.approvals) delete state.approvals.preview;
   delete state.done.timeline;
   delete state.done.render;
