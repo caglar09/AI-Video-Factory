@@ -45,6 +45,7 @@ const allCharacters = await import("../../src/app/api/characters/all/route.ts");
 const vectorDrawing = await import("../../src/app/api/characters/studio/[id]/vector/route.ts");
 const usageRoute = await import("../../src/app/api/characters/studio/[id]/usage/route.ts");
 const identityCard = await import("../../src/app/api/characters/studio/[id]/identity-card/route.ts");
+const characterReferences = await import("../../src/app/api/characters/studio/[id]/references/route.ts");
 const mascot = await import("../../src/app/api/characters/mascot/route.ts");
 const styleSample = await import("../../src/app/api/styles/[pack]/sample/route.ts");
 const projects = await import("../../src/app/api/projects/route.ts");
@@ -1121,6 +1122,27 @@ describe("/api/episodes", () => {
 
 describe("/api/characters", () => {
   const HOST = "a".repeat(32);
+
+  it("attaches only photo gallery images as shared character references", async () => {
+    const repo = new CharacterRepository(server.store());
+    const character = await repo.create({ name: "Mina", description: "Short hair" });
+    const project = await new ProjectRepo(server.store()).create("Reference photos");
+    const work = await new ProjectRepo(server.store()).createWork(project.id, "photo", {});
+    const photo = await addGalleryItem(server.store(), new Uint8Array([1]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: work.id, stage: "generate" }, characterIds: [], tags: [] });
+    const game = await addGalleryItem(server.store(), new Uint8Array([2]), { media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: project.id, workId: work.id, stage: "generate" }, characterIds: [], tags: [] });
+    const add = (itemId: unknown, id = character.id) => characterReferences.POST(post({ itemId }), params({ id }));
+
+    expect((await add(undefined)).status).toBe(400);
+    expect((await add(photo.id, "missing")).status).toBe(404);
+    expect((await add("missing-item")).status).toBe(404);
+    expect((await add(game.id)).status).toBe(404);
+    expect((await add(photo.id, "bad/id")).status).toBe(404);
+    expect((await add(photo.id)).status).toBe(200);
+    expect((await add(photo.id)).status).toBe(200);
+    expect((await repo.get(character.id))?.referenceItemIds).toEqual([photo.id]);
+    vi.spyOn(CharacterRepository.prototype, "get").mockRejectedValueOnce(new Error("character store failed"));
+    expect((await add(photo.id)).status).toBe(400);
+  });
 
   it("GET bankadaki karakterleri ve banka işinin durumunu verir", async () => {
     await bankCharacter(HOST, "Ada", { role: "sunucu" });

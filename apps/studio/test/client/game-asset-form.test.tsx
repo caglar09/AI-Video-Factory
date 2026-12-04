@@ -7,7 +7,7 @@ import { json, renderIn } from "./fixtures.tsx";
 const router = { push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); router.push.mockReset(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); router.push.mockReset(); window.history.replaceState(null, "", "/"); });
 
 const baseWork = { id: "w1", projectId: "p1", done: {}, approved: {}, input: {}, items: [] };
 
@@ -257,7 +257,7 @@ describe("game asset form", () => {
     expect((screen.getByLabelText("Onaylı stil kilidi kimliği") as HTMLInputElement).value).toBe("flat-explainer");
     fireEvent.change(screen.getByLabelText("Onaylı stil kilidi kimliği"), { target: { value: "clay-warm" } });
     fireEvent.change(screen.getByLabelText("Varlık adları (satır başına bir tane)"), { target: { value: "Potion" } });
-    fireEvent.change(screen.getByLabelText("Onaylı karakter kimlik kartı"), { target: { value: "hero" } });
+    fireEvent.click(screen.getByLabelText("Hero"));
     (screen.getByLabelText("Ücretli görsel tavanı (USD)") as HTMLInputElement).value = "2";
     await act(async () => fireEvent.submit(document.querySelector("form")!));
     await waitFor(() => expect(screen.getByRole("button", { name: "Onayla" })).toBeTruthy());
@@ -267,6 +267,28 @@ describe("game asset form", () => {
     expect(screen.getByAltText("Koyu zemin")).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Onayla" })));
     await waitFor(() => expect(calls.some(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST" && JSON.parse(String(init.body)).workId === "w1")).toBe(true));
+  });
+
+  it("preselects multiple approved identity cards", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Game" }] });
+      if (url === "/api/characters/studio") return json({ characters: [{ id: "mina", name: "Mina", identityCard: { status: "ready" } }, { id: "ari", name: "Ari", identityCard: { status: "ready" } }, { id: "ali", name: "Ali", identityCard: { status: "ready" } }, { id: "eda", name: "Eda", identityCard: { status: "ready" } }, { id: "sena", name: "Sena", identityCard: { status: "ready" } }] });
+      return json({ work: { ...baseWork, id: "w2" }, job: { status: "done" } }, 201);
+    });
+    window.history.replaceState(null, "", "/?project=p1&characterId=mina&characterId=ari&characterId=ali&characterId=eda");
+    vi.stubGlobal("fetch", api);
+    renderIn(<GameAssetForm />);
+    expect(screen.getByText("Onaylı karakter kimlik kartları (en çok 4)")).toBeTruthy();
+    await waitFor(() => expect(screen.getByLabelText("Mina")).toBeTruthy());
+    const mina = screen.getByLabelText("Mina") as HTMLInputElement;
+    const sena = screen.getByLabelText("Sena") as HTMLInputElement;
+    await waitFor(() => expect(mina.checked).toBe(true));
+    expect((screen.getByLabelText("Ari") as HTMLInputElement).checked).toBe(true);
+    expect(sena.disabled).toBe(true);
+    fireEvent.click(mina);
+    expect(mina.checked).toBe(false);
+    expect(sena.disabled).toBe(false);
+    expect(api.mock.calls.some(([url, init]) => url === "/api/projects/p1/works" && init?.method === "POST")).toBe(false);
   });
 
   it("requires explicit selection before retrying unknown items", async () => {

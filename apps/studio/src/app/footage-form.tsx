@@ -2,7 +2,7 @@
 
 import { Clapperboard, Trash2, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { VOICES } from "../lib/voices";
 import { useI18n } from "./locale-provider";
 
@@ -17,6 +17,7 @@ interface Item {
   key?: string;
   error?: string;
 }
+interface GalleryPhoto { id: string; key: string; title?: string; mimeType: string; media: string }
 
 /** Tek dosyayı bekleme alanına yükler; gövde dosyanın kendisidir. */
 export async function uploadFile(file: File): Promise<{ key: string } | { error: string }> {
@@ -44,6 +45,20 @@ export function FootageForm({ projectId }: { projectId?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [next, setNext] = useState(1);
+  const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhoto[]>([]);
+  const [selectedGalleryId, setSelectedGalleryId] = useState("");
+
+  useEffect(() => {
+    if (!projectId) return;
+    void fetch("/api/gallery?kind=photo&projectId=" + encodeURIComponent(projectId)).then(async (response) => {
+      const body = await response.json() as { items?: GalleryPhoto[] };
+      const photos = (body.items ?? []).filter((item) => item.media === "image" && item.mimeType.startsWith("image/"));
+      setGalleryPhotos(photos);
+      const preselected = new URLSearchParams(window.location.search).get("galleryItemId");
+      const item = photos.find((photo) => photo.id === preselected);
+      if (item) void addGallery(item);
+    }).catch(() => setGalleryPhotos([]));
+  }, [projectId]);
 
   async function add(files: File[]) {
     const fresh = files.map((file, i) => ({ id: next + i, file, status: "uploading" as const }));
@@ -53,6 +68,20 @@ export function FootageForm({ projectId }: { projectId?: string }) {
     for (const item of fresh) {
       const res = await uploadFile(item.file);
       setItems((list) => list.map((x) => (x.id === item.id ? { ...x, ...("key" in res ? { status: "done", key: res.key } : { status: "error", error: res.error }) } : x)));
+    }
+  }
+
+  async function addGallery(item: GalleryPhoto) {
+    setSelectedGalleryId("");
+    try {
+      const url = "/api/assets/" + item.key.split("/").map(encodeURIComponent).join("/");
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(t("footage.galleryFailed"));
+      const title = item.title?.replace(/\.[a-z\d]+$/i, "") ?? item.id;
+      const file = new File([await response.blob()], title + "." + item.mimeType.split("/")[1], { type: item.mimeType });
+      await add([file]);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : t("footage.galleryFailed"));
     }
   }
 
@@ -118,6 +147,7 @@ export function FootageForm({ projectId }: { projectId?: string }) {
             />
           </label>
           <p className="text-xs text-muted">{t("footage.pickHint")}</p>
+          {galleryPhotos.length > 0 && <div><label className="label" htmlFor="galleryFootage">{t("footage.gallery")}</label><select id="galleryFootage" className="field" value={selectedGalleryId} onChange={(event) => { const id = event.target.value; setSelectedGalleryId(id); const item = galleryPhotos.find((photo) => photo.id === id); if (item) void addGallery(item); }}><option value="">{t("footage.galleryPick")}</option>{galleryPhotos.map((item) => <option key={item.id} value={item.id}>{item.title ?? item.id}</option>)}</select></div>}
           {items.length > 0 && (
             <ul className="grid gap-1 text-sm">
               {items.map((i) => (

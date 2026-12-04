@@ -551,6 +551,7 @@ describe("Karakter detayı", () => {
     const projectRepo = new ProjectRepo(fake.store);
     const project = await projectRepo.create("Portraits");
     const image = await addGalleryItem(fake.store, new Uint8Array([1]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: "identity", stage: "identity" }, title: "Front", characterIds: [character.id], tags: [] });
+    await addGalleryItem(fake.store, new Uint8Array([2]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: "photo-work", stage: "generate" }, title: "Cafe", characterIds: [], tags: [] });
     await repository.saveIdentityCard(character.id, { id: "mira-card", characterId: character.id, views: { front: image.id }, expressions: [{ id: "e1", label: "happy", itemId: image.id }], poses: [{ id: "p1", label: "standing", itemId: image.id }], status: "draft", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     const result = await html(CharacterDetailPage({ params: Promise.resolve({ id: character.id }) }));
     expect(text(result)).toContain("Kullanıldığı yerler");
