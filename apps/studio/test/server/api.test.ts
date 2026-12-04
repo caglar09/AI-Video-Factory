@@ -41,6 +41,8 @@ const estimate = await import("../../src/app/api/estimate/route.ts");
 const models = await import("../../src/app/api/settings/models/route.ts");
 const characters = await import("../../src/app/api/characters/route.ts");
 const studioCharacters = await import("../../src/app/api/characters/studio/route.ts");
+const allCharacters = await import("../../src/app/api/characters/all/route.ts");
+const vectorDrawing = await import("../../src/app/api/characters/studio/[id]/vector/route.ts");
 const identityCard = await import("../../src/app/api/characters/studio/[id]/identity-card/route.ts");
 const mascot = await import("../../src/app/api/characters/mascot/route.ts");
 const styleSample = await import("../../src/app/api/styles/[pack]/sample/route.ts");
@@ -1121,6 +1123,33 @@ describe("/api/characters", () => {
     const body = (await (await characters.GET()).json()) as { characters: { id: string; role: string }[]; job: unknown };
     expect(body.characters).toEqual([expect.objectContaining({ id: HOST, role: "sunucu", mascotOf: [] })]);
     expect(body.job).toBeNull();
+  });
+
+  it("returns one combined character list and starts an explicitly confirmed drawing with card image references", async () => {
+    const repository = new CharacterRepository(server.store());
+    const studio = await repository.create({ name: "Mina", description: "Mavi ceket", stylePack: "flat-explainer" });
+    const image = await addGalleryItem(server.store(), new Uint8Array([1, 2, 3]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: "project", workId: "work", stage: "identity" }, title: "Mina front", characterIds: [studio.id], tags: [] });
+    const now = new Date().toISOString();
+    const card = { id: "mina-card", characterId: studio.id, views: { front: image.id }, expressions: [], poses: [], status: "draft" as const, createdAt: now, updatedAt: now };
+    await repository.saveIdentityCard(studio.id, card);
+    const combined = (await (await allCharacters.GET(new Request("http://localhost/api/characters/all"))).json()) as { characters: { id: string; identityCard: { status: string } | null }[] };
+    expect(combined.characters).toContainEqual(expect.objectContaining({ id: studio.id, identityCard: expect.objectContaining({ status: "draft" }) }));
+    expect((await vectorDrawing.POST(post({ confirmed: false, pack: "flat-explainer" }), params({ id: studio.id }))).status).toBe(400);
+    const response = await vectorDrawing.POST(post({ confirmed: true, pack: "flat-explainer" }), params({ id: studio.id }));
+    expect(response.status).toBe(202);
+    expect(lastChild().args.slice(2)).toEqual(["bank", "add", "--name", "Mina", "--desc", "Mavi ceket", "--pack", "flat-explainer", "--character-id", studio.id, "--reference", "identity-card:mina-card", "--reference-images", JSON.stringify([{ key: image.key, mimeType: "image/png" }])]);
+    expect((await vectorDrawing.POST(post({ confirmed: true, pack: "flat-explainer" }), params({ id: studio.id }))).status).toBe(409);
+  });
+
+  it("rejects drawing requests without a card, with an unsupported style, or for an invalid character id", async () => {
+    const repository = new CharacterRepository(server.store());
+    const noCard = await repository.create({ name: "No card", description: "A" });
+    const missing = await repository.create({ name: "Missing refs", description: "B", stylePack: "flat-explainer" });
+    const now = new Date().toISOString();
+    await repository.saveIdentityCard(missing.id, { id: "missing-image-card", characterId: missing.id, views: { front: "no-gallery-item" }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+    expect((await vectorDrawing.POST(post({ confirmed: true, pack: "bad" }), params({ id: noCard.id }))).status).toBe(409);
+    expect((await vectorDrawing.POST(post({ confirmed: true, pack: "bad" }), params({ id: missing.id }))).status).toBe(409);
+    expect((await vectorDrawing.POST(post({ confirmed: true, pack: "flat-explainer" }), params({ id: "../unsafe" }))).status).toBe(404);
   });
 
   it("POST alanları doğrular, çizim işini CLI'ye verir; iş sürerken 409", async () => {
