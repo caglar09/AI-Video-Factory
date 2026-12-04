@@ -70,8 +70,8 @@ async function persistGalleryItem(deps: PhotoWorkDependencies, state: WorkState,
     title: output.prompt.slice(0, 80),
     prompt: output.prompt,
     stylePack: input.stylePackId,
-    characterIds: input.characterId ? [input.characterId] : [],
-    tags: ["photo", input.mode, `photo-index:${output.index}`, "size:medium", ...(input.characterId ? [`quality:${output.passed ? "passed" : "rejected"}`] : [])],
+    characterIds: [...new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])])],
+    tags: ["photo", input.mode, `photo-index:${output.index}`, "size:medium", ...(input.characterId || input.characterIds.length ? [`quality:${output.passed ? "passed" : "rejected"}`] : [])],
     providerId: output.providerId,
     costMicros: output.costMicros,
     ...(parent ? { parentId: parent } : {}),
@@ -128,25 +128,38 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
         const repo = new ProjectRepo(deps.store);
         let character: Awaited<ReturnType<CharacterRepository["get"]>> = null;
         let qualityRefs: { itemId: string; bytes: Uint8Array; mimeType: string }[] = [];
-        if (input.characterId) {
+        const generationRefs: { role: "character" | "style"; bytes: Uint8Array; mimeType: string }[] = [];
+        const characterIds = [...new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])])];
+        if (characterIds.length) {
           const characters = new CharacterRepository(deps.store);
-          character = await characters.get(input.characterId);
-          const card = await characters.getIdentityCard(input.characterId);
-          if (!character || !card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id: input.characterId }));
-          // Üç referans sınırı nötr ön/yan/arka ile dolar; ifadeler yüz biçimini değiştirerek kimlik kıyasını bulanıklaştırır.
-          const ids = [card.views.front, card.views.side, card.views.back].filter((id): id is string => !!id).slice(0, QUALITY_GATE.maxReferences);
           const gallery = await listGallery(deps.store);
-          for (const id of ids) {
+          for (const id of characterIds) {
+            const found = await characters.get(id);
+            const card = await characters.getIdentityCard(id);
+            if (!found || !card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
+            character ??= found;
+            for (const view of (id === characterIds[0] ? [card.views.front, card.views.side, card.views.back] : [card.views.front]).filter((value): value is string => Boolean(value))) {
+              const item = gallery.find((candidate) => candidate.id === view);
+              const bytes = item && await deps.store.get(item.key);
+              if (!item || !bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id: view }));
+              if (id === characterIds[0] && qualityRefs.length < QUALITY_GATE.maxReferences) qualityRefs.push({ itemId: item.id, bytes, mimeType: item.mimeType });
+              if (id !== characterIds[0] || (characterIds.length === 1 && input.referenceItemIds.length === 0) || view === card.views.front) generationRefs.push({ role: "character", bytes, mimeType: item.mimeType });
+            }
+          }
+        }
+        if (input.referenceItemIds.length) {
+          const gallery = await listGallery(deps.store);
+          for (const id of input.referenceItemIds) {
             const item = gallery.find((candidate) => candidate.id === id);
-            const bytes = item && await deps.store.get(item.key);
-            if (!item || !bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id }));
-            qualityRefs.push({ itemId: item.id, bytes, mimeType: item.mimeType });
+            const bytes = item?.media === "image" && item.mimeType.startsWith("image/") ? await deps.store.get(item.key) : undefined;
+            if (!item || !bytes) throw new LocalizedError(msg("err.photo.referenceMissing", { id }));
+            generationRefs.push({ role: "style", bytes, mimeType: item.mimeType });
           }
         }
         for (const [index, basePrompt] of prompts.entries()) {
           let prompt = basePrompt;
           let best = outputOfIndex(index);
-          if (best && !character) {
+          if (best && !character && !generationRefs.length) {
             await persistGalleryItem(deps, state, input, outputs, best, repo);
             continue;
           }
@@ -168,7 +181,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           for (; character && draws < QUALITY_GATE.maxDraws && !best?.passed;) {
             if (signal?.aborted) throw signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
             const attempt = draws + 1;
-            const refs = qualityRefs.map((r) => ({ role: "character" as const, bytes: r.bytes, mimeType: r.mimeType }));
+            const refs = generationRefs;
             const result = await deps.gateway.generate({
               capability: "i2i_multiref",
               quality: input.quality,
@@ -209,7 +222,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           }
           if (character && best) best.draws = draws;
           if (!character) {
-            const result = await deps.gateway.generate({ capability: "t2i", quality: input.quality, prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index) }, {
+            const result = await deps.gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
               policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, budgetCapMicros: usd(budgetUsd), signal,
             });
             const file = result.files[0];

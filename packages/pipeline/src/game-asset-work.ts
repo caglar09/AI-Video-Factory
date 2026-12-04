@@ -22,11 +22,11 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
       brief: async (state) => {
         const input = inputOf(state);
         if (input.styleLockId && !stylePackOf(input.styleLockId)) throw new LocalizedError(msg("err.photo.stylePack"));
-        if (input.characterId) {
-          const characters = new CharacterRepository(deps.store);
-          const character = await characters.get(input.characterId);
-          const card = await characters.getIdentityCard(input.characterId);
-          if (!character || !card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id: input.characterId }));
+        const characters = new CharacterRepository(deps.store);
+        for (const id of new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])])) {
+          const character = await characters.get(id);
+          const card = await characters.getIdentityCard(id);
+          if (!character || !card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
         }
       },
       prompt: async (state) => {
@@ -40,15 +40,17 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
         const prompts = state.input.resolvedPrompts;
         if (!Array.isArray(prompts) || prompts.length !== input.count || prompts.some((value) => typeof value !== "string")) throw new LocalizedError(msg("err.photo.promptMissing"));
         const refs: NonNullable<GenerationRequest["refs"]> = [];
-        if (input.characterId) {
+        const characterIds = [...new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])])];
+        if (characterIds.length) {
           const characters = new CharacterRepository(deps.store);
-          const card = await characters.getIdentityCard(input.characterId);
-          if (!card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id: input.characterId }));
           const gallery = await listGallery(deps.store);
-          for (const id of [card.views.front, card.views.side, card.views.back].filter((value): value is string => !!value)) {
-            const item = gallery.find((candidate) => candidate.id === id);
+          for (const id of characterIds) {
+            const card = await characters.getIdentityCard(id);
+            if (!card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
+            const referenceId = card.views.front;
+            const item = referenceId && gallery.find((candidate) => candidate.id === referenceId);
             const bytes = item && await deps.store.get(item.key);
-            if (!item || !bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id }));
+            if (!referenceId || !item || !bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id }));
             refs.push({ role: "character", bytes, mimeType: item.mimeType });
           }
         }
@@ -65,7 +67,8 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
             if (existing.some((candidate) => candidate.source.workId === state.id && candidate.source.stage === "generate" && candidate.tags.includes(`index:${item.index}`) && candidate.tags.includes(keyTag))) continue;
             const bytes = await deps.store.get(outputKey);
             if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-            await addGalleryItem(deps.store, bytes, { media: "image", mimeType: item.outputMimeType ?? "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "generate" }, title: input.names[item.index % input.names.length], prompt: prompts[item.index] as string, characterIds: input.characterId ? [input.characterId] : [], stylePack: input.styleLockId, tags: ["game-asset", `index:${item.index}`, `type:${input.assetType}`, keyTag, "transparency:pending"], costMicros: item.paidImageCostMicroUsd, providerId: item.providerId });
+            const characterIds = [...new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])])];
+            await addGalleryItem(deps.store, bytes, { media: "image", mimeType: item.outputMimeType ?? "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "generate" }, title: input.names[item.index % input.names.length], prompt: prompts[item.index] as string, characterIds, stylePack: input.styleLockId, tags: ["game-asset", `index:${item.index}`, `type:${input.assetType}`, keyTag, "transparency:pending"], costMicros: item.paidImageCostMicroUsd, providerId: item.providerId });
             await repo.saveWork(state);
           }
         }
@@ -89,7 +92,7 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
             .find((candidate) => candidate.source.workId === state.id && candidate.source.stage === "generate" && candidate.tags.includes(`index:${item.index}`) && candidate.tags.includes(keyTag));
           const preview = await addGalleryItem(deps.store, result.png, {
             media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "transparency" },
-            title: input.names[item.index % input.names.length], prompt: original?.prompt, characterIds: input.characterId ? [input.characterId] : [],
+            title: input.names[item.index % input.names.length], prompt: original?.prompt, characterIds: [...new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])])],
             stylePack: input.styleLockId, parentId: original?.id, tags: ["game-asset", `index:${item.index}`, `type:${input.assetType}`, result.usedChromaKey ? "transparency:chroma-key" : "transparency:alpha", result.issues.length ? "qc:review" : "qc:pass", ...result.issues.map((issue) => `qc:${issue}`)],
           });
           item.transparencyKey = preview.key;

@@ -33,6 +33,7 @@ export const GameAssetInput = z.object({
   projectId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
   assetType: z.enum(["icon", "item", "tile", "ui"]).optional(),
   characterId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
+  characterIds: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/)).max(4).default([]),
   description: z.string().trim().max(2000).default(""),
   names: z.array(z.string().trim().min(1).max(120)).min(1).max(30).optional(),
   variants: z.array(z.string().trim().min(1).max(120)).max(30).default([]),
@@ -49,6 +50,8 @@ export const GameAssetInput = z.object({
   maxCostMicroUsd: z.number().int().positive(),
 }).refine((input) => Boolean(input.styleLockId) !== Boolean(input.styleDescription), {
   message: "Provide exactly one of styleLockId or styleDescription",
+}).superRefine((input, ctx) => {
+  if (new Set(input.characterIds).size !== input.characterIds.length) ctx.addIssue({ code: "custom", path: ["characterIds"], message: "Character references must be unique" });
 });
 export type GameAssetInput = z.infer<typeof GameAssetInput>;
 

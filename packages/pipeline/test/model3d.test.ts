@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isLocalizedError, Model3dWorkInput, STYLE_PACKS, type Model3dRecipe } from "@ys/core";
+import type { Model3dPlanInput } from "@ys/agents";
 import { FsAssetStore } from "@ys/storage";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import sharp from "sharp";
 import { buildModel3dScene, disposeModel3dScene, exportModel3dGlb, isValidGlb } from "../src/model3d-glb.ts";
 import { Model3dWorkModule } from "../src/model3d.ts";
 import { addGalleryItem, listGallery, ProjectRepo, runWork, type WorkState } from "../src/works.ts";
@@ -136,7 +138,7 @@ describe("Model3dWorkModule", () => {
     const s = store();
     const work = await makeWork(s, Model3dWorkInput.parse({ prompt: "Lamp", paletteColors: ["#ffaa00"] }));
     const recipe = await designAgent({ prompt: "Lamp" });
-    const planModel = vi.fn(async () => recipe);
+    const planModel = vi.fn(async (_input: Model3dPlanInput) => recipe);
     const pre = await addGalleryItem(s, await exportModel3dGlb(recipe), {
       media: "model3d",
       mimeType: "model/gltf-binary",
@@ -152,6 +154,63 @@ describe("Model3dWorkModule", () => {
     // Çıktı ve blob varken build tekrar çalıştırılırsa yeniden üretilmez.
     await runWork(s, work, mod, { from: "build", until: "build" });
     expect((await listGallery(s, { kind: "model3d", projectId: work.projectId }))).toHaveLength(1);
+  });
+
+  it("measures a selected photo palette locally and keeps its source on the 3D output", async () => {
+    const s = store();
+    const repo = new ProjectRepo(s);
+    const project = await repo.create("3D palette source");
+    const photoWork = await repo.createWork(project.id, "photo", {});
+    const png = new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 210, g: 42, b: 18 } } }).png().toBuffer());
+    const photo = await addGalleryItem(s, png, { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: photoWork.id, stage: "generate" }, stylePack: STYLE_PACKS[0]!.id, characterIds: ["mina"], tags: [] });
+    const recipe = await designAgent({ prompt: "Red lamp" });
+    const planModel = vi.fn(async (_input: Model3dPlanInput) => recipe);
+    const work = await repo.createWork(project.id, "model3d", Model3dWorkInput.parse({ prompt: "Red lamp", referenceItemId: photo.id }));
+
+    await runWork(s, work, Model3dWorkModule({ store: s, planModel }), { until: "build" });
+
+    expect(planModel.mock.calls[0]![0]).toMatchObject({ prompt: "Red lamp", palette: ["#d22a12"] });
+    expect(planModel.mock.calls[0]![0].styleName).toBe(STYLE_PACKS[0]!.name.en);
+    expect((await listGallery(s, { kind: "model3d", projectId: project.id }))[0]).toMatchObject({ characterIds: ["mina"], tags: expect.arrayContaining([`palette-reference:${photo.id}`]) });
+
+    const characterWork = await new ProjectRepo(s).createWork(project.id, "model3d", Model3dWorkInput.parse({ prompt: "Mina lamp", characterId: "mina" }));
+    characterWork.input.model3dRecipe = recipe;
+    await new ProjectRepo(s).saveWork(characterWork);
+    await runWork(s, characterWork, Model3dWorkModule({ store: s, planModel }), { only: "build" });
+    expect((await listGallery(s, { kind: "model3d", projectId: project.id })).find((item) => item.source.workId === characterWork.id)?.characterIds).toEqual(["mina"]);
+  });
+
+  it("uses character style metadata and rejects missing or non-image palette references", async () => {
+    const s = store();
+    const repo = new ProjectRepo(s);
+    const project = await repo.create("Character style");
+    const { CharacterRepository } = await import("../src/characters.ts");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue coat", artStyle: "soft clay" });
+    const recipe = await designAgent({ prompt: "Mina figure" });
+    const planModel = vi.fn(async (_input: Model3dPlanInput) => recipe);
+    const work = await repo.createWork(project.id, "model3d", Model3dWorkInput.parse({ prompt: "Mina figure", characterId: character.id }));
+    await runWork(s, work, Model3dWorkModule({ store: s, planModel }), { only: "plan" });
+    expect(planModel.mock.calls[0]![0]).toMatchObject({ styleName: "Mina", artStyle: "soft clay" });
+
+    const plainBuild = await repo.createWork(project.id, "model3d", Model3dWorkInput.parse({ prompt: "Plain lamp" }));
+    plainBuild.input.model3dRecipe = recipe;
+    await repo.saveWork(plainBuild);
+    await runWork(s, plainBuild, Model3dWorkModule({ store: s, planModel }), { only: "build" });
+    expect((await listGallery(s, { kind: "model3d", projectId: project.id })).find((item) => item.source.workId === plainBuild.id)?.characterIds).toEqual([]);
+
+    const missingCharacter = await repo.createWork(project.id, "model3d", Model3dWorkInput.parse({ prompt: "Missing", characterId: "missing" }));
+    await expect(runWork(s, missingCharacter, Model3dWorkModule({ store: s, planModel }), { only: "plan" })).rejects.toSatisfy(isLocalizedError);
+
+    const audioWork = await repo.createWork(project.id, "photo", {});
+    const audio = await addGalleryItem(s, new Uint8Array([1]), { media: "audio", mimeType: "audio/wav", source: { kind: "photo", projectId: project.id, workId: audioWork.id, stage: "generate" }, characterIds: [], tags: [] });
+    const wrongKind = await repo.createWork(project.id, "model3d", Model3dWorkInput.parse({ prompt: "Audio palette", referenceItemId: audio.id }));
+    await expect(runWork(s, wrongKind, Model3dWorkModule({ store: s, planModel }), { only: "plan" })).rejects.toSatisfy(isLocalizedError);
+
+    const photoWork = await repo.createWork(project.id, "photo", {});
+    const photo = await addGalleryItem(s, new Uint8Array([1]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: photoWork.id, stage: "generate" }, characterIds: [], tags: [] });
+    await s.delete(photo.key);
+    const missingBytes = await repo.createWork(project.id, "model3d", Model3dWorkInput.parse({ prompt: "Missing image", referenceItemId: photo.id }));
+    await expect(runWork(s, missingBytes, Model3dWorkModule({ store: s, planModel }), { only: "plan" })).rejects.toSatisfy(isLocalizedError);
   });
 
   it("eksik tarif, geçersiz stil paketi, bozuk tarif ve eksik/bozuk GLB hatalarını yakalar", async () => {
