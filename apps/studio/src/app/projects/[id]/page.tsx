@@ -1,0 +1,233 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { WORK_KINDS, type WorkKindId } from "@ys/core";
+import type { WorkStatusId } from "@ys/pipeline/light";
+import type { MessageKey } from "../../../lib/i18n";
+import { getI18n } from "../../../lib/locale";
+import { loadProjectDetail } from "../../../lib/projects";
+import { AutoRefresh } from "../../auto-refresh";
+import { ProjectActions } from "../project-actions";
+import { PhotoRetryButton } from "./photo-retry-button";
+
+export const dynamic = "force-dynamic";
+
+const STATUS_TONE: Record<WorkStatusId, string> = {
+  done: "border-ok/40 bg-ok/12 text-ok",
+  running: "border-run/40 bg-run/12 text-run",
+  waiting: "border-accent/40 bg-accent/12 text-accent",
+  error: "border-bad/40 bg-bad/12 text-bad",
+  stalled: "border-bad/40 bg-bad/12 text-bad",
+  draft: "border-line bg-panel-2 text-muted",
+};
+
+export default async function ProjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const [detail, { t, fmt }] = await Promise.all([loadProjectDetail(id).catch(() => null), getI18n()]);
+  if (!detail) notFound();
+
+  const { summary, impact, works, gallery } = detail;
+  const { project } = summary;
+  const waitingWorks = works.filter((item) => item.status.status === "waiting");
+  const errorWorks = works.filter((item) => item.status.status === "error" || item.status.status === "stalled");
+  const recentOutputs = gallery.slice(0, 6);
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6">
+      {summary.running > 0 && <AutoRefresh everyMs={4000} />}
+
+      <nav aria-label={t("projects.detail.breadcrumb")} className="flex items-center gap-2 text-sm text-muted">
+        <Link href="/projects" className="hover:text-white">
+          {t("projects.detail.breadcrumb")}
+        </Link>
+        <span>›</span>
+        <span className="text-white">{project.name}</span>
+      </nav>
+
+      <header className="card grid gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight">{project.name}</h1>
+              {summary.autoVideo && (
+                <span className="rounded-full border border-line bg-panel-2 px-2.5 py-0.5 text-xs text-muted">
+                  {t("projects.autoBadge")}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-muted">
+              {t("projects.createdAt", { date: fmt.date(project.createdAt) })}
+              {" · "}
+              {summary.lastOutputAt
+                ? t("projects.lastOutput", { date: fmt.date(summary.lastOutputAt) })
+                : t("projects.noOutputYet")}
+            </p>
+          </div>
+          <Link href={`/gallery?projectId=${project.id}`} className="btn-ghost text-xs">
+            {t("projects.detail.openGallery")} →
+          </Link>
+        </div>
+
+        <ProjectActions
+          projectId={project.id}
+          projectName={project.name}
+          autoVideo={summary.autoVideo}
+          running={summary.running > 0}
+          initialImpact={impact}
+          redirectAfterDelete="/projects"
+        />
+      </header>
+
+      <section className="grid gap-3 md:grid-cols-6">
+        {WORK_KINDS.map((kind: WorkKindId) => {
+          const c = summary.byKind[kind];
+          return (
+            <div key={kind} className="card p-4">
+              <div className="text-xs text-muted">{t(`work.kind.${kind}.title` as MessageKey)}</div>
+              <div className="mt-1 text-xl font-semibold">{fmt.number(c.works)}</div>
+              <div className="mt-1 text-xs text-muted">{t("projects.counts.outputs", { n: c.outputs })}</div>
+            </div>
+          );
+        })}
+        <div className="card p-4">
+          <div className="text-xs text-muted">{t("projects.cost.total")}</div>
+          <div className="mt-1 text-xl font-semibold">{fmt.usd(summary.cost.totalMicros / 1_000_000)}</div>
+          <div className="mt-1 text-xs text-muted">
+            {t("projects.cost.paid")}: {fmt.usd(summary.cost.mediaMicros / 1_000_000)}
+            {" · "}
+            {t("projects.cost.agent")}: {fmt.usd(summary.cost.agentMicros / 1_000_000)}
+          </div>
+        </div>
+      </section>
+
+      {waitingWorks.length > 0 && (
+        <section className="card space-y-3 border-accent/40">
+          <h2 className="text-base font-semibold text-accent">{t("projects.detail.waitingSection")}</h2>
+          <ul className="grid gap-2">
+            {waitingWorks.map((item) => (
+              <li key={item.work.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel-2 px-3 py-2 text-sm">
+                <div>
+                  <span className="mr-2 text-xs text-muted">{t(`work.kind.${item.work.kind}.title` as MessageKey)}</span>
+                  <span className="font-medium">{item.title}</span>
+                  {item.status.gate && <span className="ml-2 text-xs text-accent">· {item.status.gate}</span>}
+                </div>
+                {item.href && (
+                  <Link href={item.href} className="text-xs font-medium text-accent hover:underline">
+                    {t(item.work.kind === "video" ? "projects.detail.openEpisode" : "projects.detail.openWork")} →
+                  </Link>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {errorWorks.length > 0 && (
+        <section className="card space-y-3 border-bad/40">
+          <h2 className="text-base font-semibold text-bad">{t("projects.detail.errorsSection")}</h2>
+          <ul className="grid gap-2">
+            {errorWorks.map((item) => {
+              const budget = typeof item.work.input.budgetUsd === "number" ? item.work.input.budgetUsd : undefined;
+              return (
+                <li key={item.work.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel-2 px-3 py-2 text-sm">
+                  <div className="min-w-0 space-y-0.5">
+                    <div>
+                      <span className="mr-2 text-xs text-muted">{t(`work.kind.${item.work.kind}.title` as MessageKey)}</span>
+                      <span className="font-medium">{item.title}</span>
+                    </div>
+                    {item.work.lastError && <p className="text-xs text-bad">{item.work.lastError.message}</p>}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {item.work.kind === "photo" && (
+                      <PhotoRetryButton projectId={project.id} workId={item.work.id} initialBudgetUsd={budget} />
+                    )}
+                    {item.href && item.work.kind !== "photo" && (
+                      <Link href={item.href} className="text-xs font-medium text-accent hover:underline">
+                        {t(item.work.kind === "video" ? "projects.detail.openEpisode" : "projects.detail.openWork")} →
+                      </Link>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      {recentOutputs.length > 0 && (
+        <section className="card space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-base font-semibold">{t("projects.detail.outputsSection")}</h2>
+            <Link href={`/gallery?projectId=${project.id}`} className="text-xs text-accent hover:underline">
+              {t("projects.detail.openGallery")} →
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            {recentOutputs.map((item) => (
+              <div key={item.id} className="overflow-hidden rounded-xl border border-line bg-panel-2">
+                {item.media === "model3d" ? (
+                  <Link
+                    href={`/tools/model3d/${item.source.projectId}/${item.source.workId}`}
+                    className="flex aspect-square items-center justify-center text-xs font-medium text-accent hover:bg-panel"
+                  >
+                    3D · GLB
+                  </Link>
+                ) : (
+                  <img src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} className="aspect-square w-full object-cover" />
+                )}
+                <div className="truncate px-2 py-1.5 text-xs text-muted">{item.title ?? t("gallery.untitled")}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="card space-y-3">
+        <h2 className="text-base font-semibold">{t("projects.detail.worksSection")}</h2>
+        {works.length === 0 ? (
+          <p className="text-sm text-muted">{t("projects.detail.worksEmpty")}</p>
+        ) : (
+          <ul className="grid gap-2">
+            {works.map((item) => {
+              const budget = typeof item.work.input.budgetUsd === "number" ? item.work.input.budgetUsd : undefined;
+              const isPhotoFailed = item.work.kind === "photo" && item.status.status === "error";
+              return (
+                <li key={item.work.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel-2 px-3 py-2.5 text-sm">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded border border-line px-1.5 py-0.5 text-xs text-muted">
+                        {t(`work.kind.${item.work.kind}.title` as MessageKey)}
+                      </span>
+                      <span className="font-medium">{item.title}</span>
+                      <span className={`rounded-full border px-2 py-0.5 text-xs ${STATUS_TONE[item.status.status]}`}>
+                        {t(`work.status.${item.status.status}` as MessageKey)}
+                      </span>
+                    </div>
+                    <div className="text-xs text-muted">
+                      {fmt.date(item.work.createdAt)} · {fmt.usd(item.costMicros / 1_000_000)}
+                      {item.outputs.length > 0 && ` · ${t("projects.counts.outputs", { n: item.outputs.length })}`}
+                    </div>
+                    {item.work.lastError && <p className="text-xs text-bad">{item.work.lastError.message}</p>}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {isPhotoFailed && (
+                      <PhotoRetryButton projectId={project.id} workId={item.work.id} initialBudgetUsd={budget} />
+                    )}
+                    {item.episodeDeleted ? (
+                      <span className="text-xs text-muted">{t("projects.detail.episodeDeleted")}</span>
+                    ) : (
+                      item.href && (
+                        <Link href={item.href} className="text-xs font-medium text-accent hover:underline">
+                          {t(item.work.kind === "video" ? "projects.detail.openEpisode" : "projects.detail.openWork")} →
+                        </Link>
+                      )
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+}

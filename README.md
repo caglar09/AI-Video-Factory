@@ -28,7 +28,7 @@ What each kind asks for, the steps it goes through and what it delivers are unde
 
 ## Media Studio
 
-This repository includes four Media Studio work tools: **Photo** for single images, variations and prompt batches; **Characters** for shared character records and reviewable identity cards; **Game assets** for icon and item sets, transparent PNGs and sprite atlases; and **3D models** for simple prompt-built GLB objects. **Video** uses the existing episode pipeline with YouTube, Shorts, Instagram Reels and TikTok presets. The Studio puts these tools under **Tools**; the CLI supports photo, character, game-asset and model3d work. See [examples](examples/README.md) for sample inputs and commands.
+This repository includes four Media Studio work tools: **Photo** for single images, variations and prompt batches; **Characters** for shared character records and reviewable identity cards; **Game assets** for icon and item sets, transparent PNGs and sprite atlases; and **3D models** for simple prompt-built GLB objects. **Video** uses the existing episode pipeline with YouTube, Shorts, Instagram Reels and TikTok presets. **Projects** (`/projects`) groups works, output counts, status and costs by project; auto-created video preset projects are marked `auto-video`, hidden in tool pickers, and grouped under a collapsed **Videos (auto)** section. The Studio puts these tools under **Tools**; the CLI supports photo, character, game-asset and model3d work. See [examples](examples/README.md) for sample inputs and commands.
 
 ## Quick start
 
@@ -72,7 +72,7 @@ The **Tools → Photo** screen creates one image, seeded variations, or a batch 
 
 ## Video tool
 
-The **Tools → Video** entry opens the existing episode pipeline with YouTube 16:9 or YouTube Shorts, Instagram Reels, and TikTok 9:16 presets. The selected approved shared character keeps its style pack and line style through the character bank. Each new video creates a project and a `video` work record linked to the episode id; episode state and rendering continue through the existing pipeline.
+The **Tools → Video** entry opens the existing episode pipeline with YouTube 16:9 or YouTube Shorts, Instagram Reels, and TikTok 9:16 presets. The selected approved shared character keeps its style pack and line style through the character bank. Each new video creates an `auto-video` project and a `video` work record linked to the episode id; episode state and rendering continue through the existing pipeline.
 
 ## Game asset tool
 
