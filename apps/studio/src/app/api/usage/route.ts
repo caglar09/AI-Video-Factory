@@ -1,4 +1,4 @@
-import { GalleryItem, isLocalizedError, msg } from "@ys/core";
+import { GalleryItem, GALLERY_ITEM_ID, isLocalizedError, msg } from "@ys/core";
 import { CharacterRepository } from "@ys/pipeline/light";
 import { getJson } from "@ys/storage";
 import { apiError, errorResponse } from "../../../lib/api";
@@ -6,7 +6,6 @@ import { store } from "../../../lib/server";
 import { scanWorkUsage } from "../../../lib/usage";
 
 const CACHE_TTL_MS = 30_000;
-const ITEM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let cached: { id: string; until: number; result: { uses: Awaited<ReturnType<typeof scanWorkUsage>>["uses"]; truncated: boolean } } | undefined;
 
 export async function GET(req: Request) {
@@ -18,7 +17,7 @@ export async function GET(req: Request) {
     const storage = store();
     if (!id && !episodeId) return apiError(req, msg("err.gallery.notFound", { id }), 404);
     if (cached?.id === cacheId && cached.until > Date.now()) return Response.json(cached.result);
-    const value = id && ITEM_ID.test(id) ? await getJson<unknown>(storage, `gallery/items/${id}.json`) : null;
+    const value = id && GALLERY_ITEM_ID.test(id) ? await getJson<unknown>(storage, `gallery/items/${id}.json`) : null;
     const item = value ? GalleryItem.parse(value) : undefined;
     if (id && !item) return apiError(req, msg("err.gallery.notFound", { id }), 404);
     const scanned = await scanWorkUsage(storage, (work) => episodeId

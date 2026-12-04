@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { listGallery } from "@ys/pipeline/light";
+import { GalleryItem, GALLERY_ITEM_ID } from "@ys/core";
+import { getJson } from "@ys/storage";
 import { getI18n } from "../../../lib/locale";
 import { store } from "../../../lib/server";
 import { WorkShell } from "../../../ui/work-shell";
@@ -10,7 +11,10 @@ export const dynamic = "force-dynamic";
 
 export default async function LibraryItemPage({ params }: { params: Promise<{ itemId: string }> }) {
   const [{ itemId }, { t, fmt }] = await Promise.all([params, getI18n()]);
-  const item = (await listGallery(store())).find((candidate) => candidate.id === itemId);
+  if (!GALLERY_ITEM_ID.test(itemId)) notFound();
+  const value = await getJson<unknown>(store(), `gallery/items/${itemId}.json`);
+  const parsed = GalleryItem.safeParse(value);
+  const item = parsed.success && parsed.data.id === itemId ? parsed.data : null;
   if (!item) notFound();
   return <WorkShell>
     <nav className="text-sm text-muted"><Link className="text-accent" href={item.source.kind === "video" ? "/library" : `/projects/${item.source.projectId}/library`}>{t("gallery.back")}</Link></nav>

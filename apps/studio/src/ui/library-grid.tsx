@@ -18,11 +18,13 @@ export interface LibraryFilters {
   offset?: number;
 }
 
-export function LibraryGrid({ items, total, filters, projects, t, fmt, basePath, projectLocked = false }: {
+export function LibraryGrid({ items, total, filters, projects, characterOptions, styleOptions, t, fmt, basePath, projectLocked = false }: {
   items: GalleryItem[];
   total: number;
   filters: LibraryFilters;
   projects: { id: string; name: string }[];
+  characterOptions: string[];
+  styleOptions: string[];
   t: StudioI18n["t"];
   fmt: StudioI18n["fmt"];
   basePath: string;
@@ -39,8 +41,8 @@ export function LibraryGrid({ items, total, filters, projects, t, fmt, basePath,
       <div><label className="label" htmlFor="libraryKind">{t("gallery.kind")}</label><select id="libraryKind" name="kind" defaultValue={filters.kind ?? "all"} className="field"><option value="all">{t("gallery.kind.all")}</option>{(["photo", "character", "game-asset", "model3d", "video"] as WorkKindId[]).map((kind) => <option key={kind} value={kind}>{t(`work.kind.${kind}.title`)}</option>)}</select></div>
       {!projectLocked && <div><label className="label" htmlFor="libraryProject">{t("gallery.project")}</label><select id="libraryProject" name="projectId" defaultValue={filters.projectId ?? ""} className="field"><option value="">{t("gallery.project.all")}</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>}
       <div><label className="label" htmlFor="libraryStatus">{t("gallery.status")}</label><select id="libraryStatus" name="status" defaultValue={filters.status ?? "all"} className="field"><option value="all">{t("gallery.status.all")}</option><option value="completed">{t("gallery.status.completed")}</option></select></div>
-      <div><label className="label" htmlFor="libraryCharacter">{t("gallery.character")}</label><select id="libraryCharacter" name="characterId" defaultValue={filters.characterId ?? ""} className="field"><option value="">{t("gallery.character.all")}</option>{[...new Set(items.flatMap((item) => item.characterIds))].map((id) => <option key={id} value={id}>{id}</option>)}</select></div>
-      <div><label className="label" htmlFor="libraryStyle">{t("gallery.style")}</label><select id="libraryStyle" name="stylePack" defaultValue={filters.stylePack ?? ""} className="field"><option value="">{t("gallery.style.all")}</option>{[...new Set(items.flatMap((item) => item.stylePack ? [item.stylePack] : []))].map((style) => <option key={style} value={style}>{style}</option>)}</select></div>
+      <div><label className="label" htmlFor="libraryCharacter">{t("gallery.character")}</label><select id="libraryCharacter" name="characterId" defaultValue={filters.characterId ?? ""} className="field"><option value="">{t("gallery.character.all")}</option>{[...new Set([...characterOptions, ...(filters.characterId ? [filters.characterId] : [])])].map((id) => <option key={id} value={id}>{id}</option>)}</select></div>
+      <div><label className="label" htmlFor="libraryStyle">{t("gallery.style")}</label><select id="libraryStyle" name="stylePack" defaultValue={filters.stylePack ?? ""} className="field"><option value="">{t("gallery.style.all")}</option>{[...new Set([...styleOptions, ...(filters.stylePack ? [filters.stylePack] : [])])].map((style) => <option key={style} value={style}>{style}</option>)}</select></div>
       <div><label className="label" htmlFor="libraryFrom">{t("gallery.from")}</label><input id="libraryFrom" className="field" type="date" name="from" defaultValue={filters.from} /></div>
       <div><label className="label" htmlFor="libraryTo">{t("gallery.to")}</label><input id="libraryTo" className="field" type="date" name="to" defaultValue={filters.to} /></div>
       <div><label className="label" htmlFor="librarySearch">{t("gallery.search")}</label><input id="librarySearch" className="field" type="search" name="q" defaultValue={filters.q} /></div>

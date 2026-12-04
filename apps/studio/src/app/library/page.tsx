@@ -1,5 +1,5 @@
 import type { WorkKindId } from "@ys/core";
-import { listGallery, ProjectRepo } from "@ys/pipeline/light";
+import { queryGallery, ProjectRepo } from "@ys/pipeline/light";
 import { getI18n } from "../../lib/locale";
 import { store } from "../../lib/server";
 import { LibraryGrid, type LibraryFilters } from "../../ui/library-grid";
@@ -22,21 +22,23 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
     offset,
   };
   const storage = store();
-  const [allItems, projects] = await Promise.all([
-    listGallery(storage, {
+  const [page, projects] = await Promise.all([
+    queryGallery(storage, {
       kind: filters.kind as WorkKindId | undefined,
       projectId: filters.projectId,
       characterId: filters.characterId,
       stylePack: filters.stylePack,
+      status: filters.status as "completed" | undefined,
       q: filters.q,
       from: filters.from,
       to: filters.to,
-    }).catch(() => []),
+      offset,
+      limit: 24,
+    }).catch(() => ({ items: [], total: 0, offset, limit: 24, characterIds: [], styles: [] })),
     new ProjectRepo(storage).list(),
   ]);
-  const items = allItems.slice(offset, offset + 24);
   return <div className="mx-auto max-w-6xl space-y-6">
-    <header><h1 className="text-2xl font-semibold">{t("gallery.libraryTitle")}</h1><p className="mt-2 text-sm text-muted">{t("gallery.outputCount", { n: allItems.length })}</p></header>
-    <LibraryGrid items={items} total={allItems.length} filters={filters} projects={projects} t={t} fmt={fmt} basePath="/library" />
+    <header><h1 className="text-2xl font-semibold">{t("gallery.libraryTitle")}</h1><p className="mt-2 text-sm text-muted">{t("gallery.outputCount", { n: page.total })}</p></header>
+    <LibraryGrid items={page.items} total={page.total} filters={filters} projects={projects} characterOptions={page.characterIds} styleOptions={page.styles} t={t} fmt={fmt} basePath="/library" />
   </div>;
 }

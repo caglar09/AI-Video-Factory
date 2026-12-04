@@ -285,8 +285,9 @@ describe("photo work API", () => {
     const getWork = vi.spyOn(ProjectRepo.prototype, "getWork").mockRejectedValueOnce(new Error("work store failed"));
     expect((await work.GET(new Request("http://localhost"), params({ id: project.id, workId: "some-work" }))).status).toBe(500);
     getWork.mockRestore();
-    vi.spyOn(server.store(), "list").mockRejectedValueOnce(new Error("gallery store failed"));
+    const galleryGet = vi.spyOn(server.store(), "get").mockRejectedValueOnce(new Error("gallery store failed"));
     expect((await gallery.GET(new Request("http://localhost/api/gallery"))).status).toBe(500);
+    galleryGet.mockRestore();
   });
 
   it("reports missing projects when creating photo work", async () => {
@@ -367,8 +368,11 @@ describe("photo work API", () => {
     expect((await (await identityCard.GET(new Request("http://localhost"), params({ id: character.id }))).json()).items).toHaveLength(11);
     expect((await identityCard.POST(post({ status: "ready" }), params({ id: character.id }))).status).toBe(200);
     expect((await identityCard.POST(post({ status: "ready" }), params({ id: "bad/id" }))).status).toBe(404);
-    vi.spyOn(server.store(), "list").mockRejectedValueOnce(new Error("identity gallery failed"));
+    const assetStore = server.store();
+    const originalGet = assetStore.get.bind(assetStore);
+    const galleryGet = vi.spyOn(assetStore, "get").mockImplementation((key) => key === "gallery/index.json" ? Promise.reject(new Error("identity gallery failed")) : originalGet(key));
     expect((await identityCard.GET(new Request("http://localhost"), params({ id: character.id }))).status).toBe(500);
+    galleryGet.mockRestore();
     const finalCharacters = (await (await studioCharacters.GET(new Request("http://localhost"))).json()).characters;
     expect(finalCharacters[0]?.identityCard.status).toBe("ready");
     expect(finalCharacters[0]?.identityItems).toHaveLength(11);

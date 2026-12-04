@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { WorkKindId } from "@ys/core";
-import { listGallery, ProjectRepo } from "@ys/pipeline/light";
+import { queryGallery, ProjectRepo } from "@ys/pipeline/light";
 import type { MessageKey } from "../../../../lib/i18n";
 import { getI18n } from "../../../../lib/locale";
 import { loadProjectDetail } from "../../../../lib/projects";
@@ -32,13 +32,12 @@ export default async function ProjectTabPage({ params, searchParams }: { params:
     if (!project) notFound();
     const offset = Math.max(0, Number.parseInt(query.offset ?? "0", 10) || 0);
     const filters: LibraryFilters = { projectId: id, kind: ["photo", "character", "game-asset", "model3d", "video"].includes(query.kind ?? "") ? query.kind : undefined, characterId: query.characterId, stylePack: query.stylePack, status: query.status === "completed" ? "completed" : undefined, from: query.from, to: query.to, q: query.q?.trim().slice(0, 200) || undefined, offset };
-    const allItems = await listGallery(store(), { projectId: id, kind: filters.kind as WorkKindId | undefined, characterId: filters.characterId, stylePack: filters.stylePack, from: filters.from, to: filters.to, q: filters.q }).catch(() => []);
-    const items = allItems.slice(offset, offset + 24);
+    const page = await queryGallery(store(), { projectId: id, kind: filters.kind as WorkKindId | undefined, characterId: filters.characterId, stylePack: filters.stylePack, status: filters.status as "completed" | undefined, from: filters.from, to: filters.to, q: filters.q, offset, limit: 24 }).catch(() => ({ items: [], total: 0, offset, limit: 24, characterIds: [], styles: [] }));
     return <WorkShell>
       <nav aria-label={t("projects.tabs.label")} className="text-sm text-muted"><Link href="/projects" className="text-accent">{t("projects.title")}</Link> › <Link href={`/projects/${id}`} className="text-accent">{project.name}</Link> › <span aria-current="page">{t("projects.tabs.library")}</span></nav>
-      <header className="flex items-end justify-between gap-3"><div><h1 className="text-2xl font-semibold">{t("projects.tabs.library")}</h1><p className="mt-1 text-sm text-muted">{t("gallery.outputCount", { n: allItems.length })}</p></div><Link className="btn-primary px-4 py-2 text-sm" href={`/tools/photo?project=${id}`}>{t("projects.tabs.new", { kind: t("work.kind.photo.title") })}</Link></header>
+      <header className="flex items-end justify-between gap-3"><div><h1 className="text-2xl font-semibold">{t("projects.tabs.library")}</h1><p className="mt-1 text-sm text-muted">{t("gallery.outputCount", { n: page.total })}</p></div><Link className="btn-primary px-4 py-2 text-sm" href={`/tools/photo?project=${id}`}>{t("projects.tabs.new", { kind: t("work.kind.photo.title") })}</Link></header>
       <nav aria-label={t("projects.tabs.label")} className="flex flex-wrap gap-2 border-b border-line pb-3">{Object.keys(TABS).map((key) => <Link key={key} href={`/projects/${id}/${key}`} className={`btn-ghost px-3 py-1.5 text-xs ${key === tab ? "border-accent text-accent" : ""}`}>{t(key === "game-assets" ? "projects.tabs.gameAssets" : key === "models" ? "projects.tabs.models" : key === "library" ? "projects.tabs.library" : `projects.tabs.${key}` as MessageKey)}</Link>)}</nav>
-      <LibraryGrid items={items} total={allItems.length} filters={filters} projects={[project]} t={t} fmt={fmt} basePath={`/projects/${id}/library`} projectLocked />
+      <LibraryGrid items={page.items} total={page.total} filters={filters} projects={[project]} characterOptions={page.characterIds} styleOptions={page.styles} t={t} fmt={fmt} basePath={`/projects/${id}/library`} projectLocked />
     </WorkShell>;
   }
   const kind = config.kind as WorkKindId;

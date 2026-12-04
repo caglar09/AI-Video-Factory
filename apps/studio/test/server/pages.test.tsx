@@ -781,9 +781,9 @@ describe("Fotoğraf galerisi", () => {
     const searched = await html(GalleryPage({ searchParams: Promise.resolve({ projectId: "p1", q: "KIRMIZI", from: firstItem.createdAt.slice(0, 10), to: firstItem.createdAt.slice(0, 10), status: "completed" }) }));
     expect(text(searched)).toContain("Kırmızı bisiklet"); expect(text(searched)).toContain("Tamamlandı");
     const { t, fmt } = await getI18n();
-    const nextPage = await html(<LibraryGrid items={[firstItem]} total={2} filters={{ offset: 0 }} projects={[]} t={t} fmt={fmt} basePath="/library" />);
-    await html(<LibraryGrid items={[]} total={0} filters={{}} projects={[]} t={t} fmt={fmt} basePath="/library" />);
-    const previousPage = await html(<LibraryGrid items={[firstItem]} total={25} filters={{ offset: 24, projectId: "p1" }} projects={[]} t={t} fmt={fmt} basePath="/projects/p1/library" projectLocked />);
+    const nextPage = await html(<LibraryGrid items={[firstItem]} total={2} filters={{ offset: 0 }} projects={[]} characterOptions={["char-1"]} styleOptions={["ink"]} t={t} fmt={fmt} basePath="/library" />);
+    await html(<LibraryGrid items={[]} total={0} filters={{}} projects={[]} characterOptions={[]} styleOptions={[]} t={t} fmt={fmt} basePath="/library" />);
+    const previousPage = await html(<LibraryGrid items={[firstItem]} total={25} filters={{ offset: 24, projectId: "p1", characterId: "char-1", stylePack: "ink" }} projects={[]} characterOptions={["char-1"]} styleOptions={["ink"]} t={t} fmt={fmt} basePath="/projects/p1/library" projectLocked />);
     expect(nextPage).toContain("gallery"); expect(nextPage).toContain("offset=24");
     expect(previousPage).toContain("offset=0"); expect(previousPage).toContain("projectId=p1");
     expect(previousPage).toContain("char-1"); expect(previousPage).toContain("ink");
@@ -842,6 +842,7 @@ describe("Fotoğraf galerisi", () => {
     const untitledDetail = await html(LibraryItemPage({ params: Promise.resolve({ itemId: untitledItem.id }) }));
     expect(untitledDetail).toContain('alt="Üretilen görsel"');
     await expect(LibraryItemPage({ params: Promise.resolve({ itemId: "missing" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(LibraryItemPage({ params: Promise.resolve({ itemId: "00000000-0000-4000-8000-000000000001" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     fake.cookie = "en";
     const english = await html(GalleryPage({ searchParams: Promise.resolve({}) }));
     expect(text(english)).toContain("9 outputs"); expect(text(english)).toContain("Asset kind");
@@ -861,6 +862,7 @@ describe("Fotoğraf galerisi", () => {
     const request = (url: string) => new Request(`http://localhost${url}`);
     const legacyGallery = await GalleryAPIGet(request(`/api/gallery?projectId=${project.id}&kind=all`));
     expect((await legacyGallery.json()).items).toHaveLength(2);
+    expect((await (await GalleryAPIGet(request(`/api/gallery?projectId=${project.id}&status=completed`))).json()).total).toBe(2);
     const pagedGallery = await GalleryAPIGet(request(`/api/gallery?projectId=${project.id}&limit=1&offset=1`));
     expect(await pagedGallery.json()).toMatchObject({ total: 2, nextOffset: null });
     expect(await (await GalleryAPIGet(request(`/api/gallery?projectId=${project.id}&limit=1`))).json()).toMatchObject({ total: 2, nextOffset: 1 });
@@ -868,7 +870,8 @@ describe("Fotoğraf galerisi", () => {
     expect((await GalleryAPIGet(request("/api/gallery?kind=unknown"))).status).toBe(400);
     expect((await GalleryAPIGet(request("/api/gallery?projectId=missing"))).status).toBe(404);
     expect((await GalleryAPIGet(request("/api/gallery?projectId=../bad"))).status).toBe(404);
-    const galleryFailure = vi.spyOn(fake.store, "list").mockRejectedValue(new Error("offline"));
+    const originalGet = fake.store.get.bind(fake.store);
+    const galleryFailure = vi.spyOn(fake.store, "get").mockImplementation(async (key) => { if (key === "gallery/index.json") throw new Error("offline"); return originalGet(key); });
     expect((await GalleryAPIGet(request("/api/gallery?kind=all"))).status).toBe(500);
     galleryFailure.mockRestore();
     const response = await GalleryUsageGET(request(`/api/usage?itemId=${item.id}`));
@@ -1016,11 +1019,11 @@ describe("Project media tabs", () => {
     }
     const projectLibrary = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "library" }), searchParams: Promise.resolve({ kind: "photo", status: "completed", q: "Portrait" }) }));
     expect(text(projectLibrary)).toContain("Portrait"); expect(text(projectLibrary)).toContain("1 çıktı");
-    const originalList = fake.store.list.bind(fake.store);
-    fake.store.list = async (prefix) => { if (prefix === "gallery/items/") throw new Error("offline"); return originalList(prefix); };
+    const originalGet = fake.store.get.bind(fake.store);
+    fake.store.get = async (key) => { if (key === "gallery/index.json") throw new Error("offline"); return originalGet(key); };
     const emptyProjectLibrary = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "library" }) }));
     expect(text(emptyProjectLibrary)).toContain("Henüz çıktı yok");
-    fake.store.list = originalList;
+    fake.store.get = originalGet;
     await expect(ProjectTabPage({ params: Promise.resolve({ id: "../bad", tab: "library" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     const photos = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "photos" }) }));
     expect(photos).toContain(`data-photo-retry="${photo.id}"`);
