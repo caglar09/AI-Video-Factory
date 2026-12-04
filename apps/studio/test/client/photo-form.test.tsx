@@ -39,8 +39,9 @@ describe("photo studio form", () => {
     expect(screen.getByLabelText("Proje")).toBeTruthy();
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A red bicycle";
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/gallery?projectId=p1"), { timeout: 4000 });
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p1/works/w1"), { timeout: 4000 });
     expect(calls).toEqual(expect.arrayContaining(["/api/projects", "/api/characters/studio", "/api/gallery?kind=photo&projectId=p1", "/api/projects/p1/works", "/api/projects/p1/works/w1"]));
+    expect(screen.getByRole("link", { name: /Galeriyi aç/ }).getAttribute("href")).toBe("/projects/p1/library");
     expect(JSON.parse(String(api.mock.calls.find(([url]) => url === "/api/projects/p1/works")?.[1]?.body))).toMatchObject({ input: { mode: "single", prompt: "A red bicycle", count: 1, tier: "economy", budgetUsd: 1 } });
   });
 
@@ -113,7 +114,7 @@ describe("photo studio form", () => {
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/gallery?projectId=p1"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p1/works/w1"));
   });
 
   it("creates a project when none exists and reports work and project API errors", async () => {
@@ -130,7 +131,7 @@ describe("photo studio form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
     await screen.findByLabelText("Proje");
     await submit();
-    await waitFor(() => expect(screen.getByText("İşleniyor…")).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "İşleniyor…" })).toBeTruthy());
     cleanup();
 
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "New" }] }) : json({ error: "Photo request rejected" }, 400)));
@@ -274,15 +275,15 @@ describe("photo studio form", () => {
     const retry = await screen.findByRole("button", { name: "Devam et" }, { timeout: 4000 });
     fireEvent.click(retry);
     expect((await screen.findByRole("alert")).textContent).toContain("bütçe tavanı girin");
-    expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+    expect(api.mock.calls.filter(([url, init]) => url.includes("/works") && init?.method === "POST")).toHaveLength(1);
     fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
     fireEvent.click(retry);
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
     fireEvent.click(screen.getByRole("button", { name: "Devam et" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
     fireEvent.click(screen.getByRole("button", { name: "Devam et" }));
-    await waitFor(() => expect(api.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(4));
-    expect(JSON.parse(String(api.mock.calls.at(-1)?.[1]?.body))).toEqual({ workId: "w1", budgetUsd: 1 });
+    await waitFor(() => expect(api.mock.calls.filter(([url, init]) => url.includes("/works") && init?.method === "POST")).toHaveLength(4));
+    expect(JSON.parse(String(api.mock.calls.filter(([url]) => url.includes("/works")).at(-1)?.[1]?.body))).toEqual({ workId: "w1", budgetUsd: 1 });
   });
 
   it("keeps an active photo job in the waiting state", async () => {
@@ -306,16 +307,20 @@ describe("photo studio form", () => {
     const api = vi.fn(async (url: string) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
       if (url === "/api/characters/studio") return json({ characters: [] });
+      if (url === "/api/estimate") return json({});
       if (url.endsWith("/works")) return json({ work }, 201);
-      polls += 1;
-      return json({ work: { ...work, done: {} }, job: { status: polls === 1 ? "running" : "done" } });
+      if (url.endsWith("/works/w1")) {
+        polls += 1;
+        return json({ work: { ...work, done: {} }, job: { status: polls === 1 ? "running" : "done" } });
+      }
+      return json({});
     });
     vi.stubGlobal("fetch", api);
     renderIn(<PhotoForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/gallery?projectId=p1"), { timeout: 4000 });
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p1/works/w1"), { timeout: 4000 });
     expect(polls).toBe(2);
   });
 
@@ -326,5 +331,30 @@ describe("photo studio form", () => {
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
     await submit();
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
+  });
+
+  it("updates live estimate as i2i_multiref when a reference image is selected and handles missing providers", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (url === "/api/characters/studio") return json({ characters: [{ id: "mina", name: "Mina", identityCard: { status: "ready" } }] });
+      if (url === "/api/gallery?kind=photo&projectId=p1") return json({ items: [{ id: "ref-1", title: "Ref 1", media: "image", mimeType: "image/png" }] });
+      if (url === "/api/estimate" && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as { referenceItemIds?: string[]; characterIds?: string[]; mode?: string; count?: number };
+        const hasRefs = Boolean(body.referenceItemIds?.length || body.characterIds?.length);
+        if (body.mode === "variations") return json({ capability: hasRefs ? "i2i_multiref" : "t2i", totalUsd: null, providerId: null });
+        return json({ capability: hasRefs ? "i2i_multiref" : "t2i", totalUsd: hasRefs ? 0.05 : 0.02, providerId: hasRefs ? "fake:i2i" : "fake:t2i" });
+      }
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByText(/t2i.*fake:t2i/)).toBeTruthy());
+    fireEvent.click(await screen.findByLabelText("Ref 1"));
+    await waitFor(() => expect(screen.getByText(/i2i_multiref.*fake:i2i/)).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Üretim biçimi"), { target: { value: "variations" } });
+    fireEvent.change(screen.getByLabelText("Görsel sayısı"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Görsel sayısı"), { target: { value: "4" } });
+    fireEvent.change(screen.getByLabelText("En-boy oranı"), { target: { value: "16:9" } });
+    await waitFor(() => expect(screen.getByText("Bu seçim için uygun görsel sağlayıcı bulunamadı.")).toBeTruthy());
   });
 });

@@ -589,7 +589,7 @@ describe("üretim komutları", () => {
     expect((await cli("model3d", "run", project.id, other.id)).fail).toBe("Bu iş 3D model işi değil");
   });
 
-  it("plan para harcamadan sıralamayı gösterir; aday yoksa söyler", async () => {
+  it("plan para harcamadan sıralamayı gösterir; referanslı görsellerde i2i_multiref seçer ve aday yoksa söyler", async () => {
     const empty = await cli("plan", "--cap", "t2i");
     expect(empty.out).toBe("Uygun sağlayıcı yok.");
     fake.state.planResult = [
@@ -601,6 +601,40 @@ describe("üretim komutları", () => {
     const [req, policy] = lastGateway().planned[0]!;
     expect(req).toMatchObject({ capability: "tts", text: "merhaba", voiceId: "v1", quality: "standard" });
     expect(policy).toEqual({ tier: "premium", useLocal: false, allow: ["fal:a"] });
+    expect(lastGateway().generated).toHaveLength(0);
+
+    writeFileSync(join(dir, "ref.png"), new Uint8Array([7, 8]));
+    const refPlan = await cli("plan", "--cap", "t2i", "--ref", "ref.png", "--prompt", "portrait");
+    expect(refPlan.code).toBe(0);
+    expect(lastGateway().planned[0]![0]).toMatchObject({
+      capability: "i2i_multiref",
+      refs: [{ role: "character", mimeType: "image/png" }],
+    });
+    expect(lastGateway().generated).toHaveLength(0);
+  });
+
+  it("photo dry-run estimates without creating works or calling providers, using i2i_multiref with references", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Photo dry run");
+    fake.state.planResult = [{ adapter: { id: "fake:i2i" }, estimateMicros: 30_000, score: 1 }];
+    const withRef = await cli("photo", "new", project.id, "--prompt", "Hero portrait", "--ref", "item-1", "--mode", "variations", "--count", "3", "--dry-run");
+    expect(withRef.code).toBe(0);
+    expect(JSON.parse(withRef.out)).toMatchObject({ capability: "i2i_multiref", count: 3, estimateMicroUsd: 90_000 });
+    expect(lastGateway().planned[0]![0]).toMatchObject({ capability: "i2i_multiref", refs: [{ role: "character" }] });
+    expect(lastGateway().generated).toHaveLength(0);
+    expect(await repo.listWorks(project.id)).toEqual([]);
+
+    const withChar = await cli("photo", "new", project.id, "--mode", "batch", "--batch-prompt", "One", "--batch-prompt", "Two", "--character", "mina", "--dry-run");
+    expect(withChar.code).toBe(0);
+    expect(JSON.parse(withChar.out)).toMatchObject({ capability: "i2i_multiref", count: 2, estimateMicroUsd: 60_000 });
+
+    fake.state.planResult = [];
+    const noRef = await cli("photo", "new", project.id, "--prompt", "Plain chair", "--provider", "fake:t2i", "--dry-run");
+    expect(noRef.code).toBe(0);
+    expect(JSON.parse(noRef.out)).toMatchObject({ capability: "t2i", count: 1, estimateMicroUsd: null });
+    expect(lastGateway().planned[0]![0]).toMatchObject({ capability: "t2i" });
+    expect(lastGateway().planned[0]![1]).toMatchObject({ allow: ["fake:t2i"] });
     expect(lastGateway().generated).toHaveLength(0);
   });
 

@@ -11,9 +11,10 @@ import { EmptyState, OutputCard, ToolForm } from "../ui/work-shell";
 interface Character { id: string; name: string; identityCard?: { status: "draft" | "ready" } | null }
 interface Work { id: string; projectId: string; done: Record<string, string> }
 interface GalleryPhoto { id: string; title?: string; media: string; mimeType: string }
+interface PhotoEstimate { capability: string; totalUsd: number | null; providerId: string | null }
 
 export function PhotoForm() {
-  const { t, locale } = useI18n();
+  const { t, fmt, locale } = useI18n();
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState("");
@@ -26,6 +27,9 @@ export function PhotoForm() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [mode, setMode] = useState<"single" | "variations" | "batch">("single");
+  const [count, setCount] = useState(3);
+  const [aspectRatio, setAspectRatio] = useState<"1:1" | "16:9" | "9:16">("1:1");
+  const [estimate, setEstimate] = useState<PhotoEstimate>();
   const [retryReady, setRetryReady] = useState(false);
 
   useEffect(() => { void Promise.all([fetch("/api/projects"), fetch("/api/characters/studio").catch(() => null)]).then(async ([projectsRes, charactersRes]) => {
@@ -47,6 +51,27 @@ export function PhotoForm() {
     }).catch(() => setGalleryPhotos([]));
   }, [projectId, t]);
 
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/estimate", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        kind: "photo",
+        mode,
+        count: mode === "variations" ? count : 1,
+        aspectRatio,
+        characterIds: selectedCharacterIds,
+        referenceItemIds,
+      }),
+    }).then(async (response) => {
+      if (!response.ok || !active) return;
+      const body = await response.json() as Partial<PhotoEstimate>;
+      if (active && typeof body.capability === "string") setEstimate({ capability: body.capability, totalUsd: body.totalUsd ?? null, providerId: body.providerId ?? null });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [mode, count, aspectRatio, selectedCharacterIds, referenceItemIds]);
+
   function selectProject(id: string) {
     const selected = projects.find((project) => project.id === id);
     setProjectId(id); setDefaultStylePackId(selected?.defaultStylePackId ?? ""); setSelectedCharacterIds(selected?.defaultCharacterIds ?? []);
@@ -54,8 +79,9 @@ export function PhotoForm() {
 
   useEffect(() => {
     if (!work) return;
+    const workHref = `/projects/${work.projectId}/works/${work.id}`;
     if (work.done.review) {
-      router.push(`/gallery?projectId=${work.projectId}`);
+      router.push(workHref);
       return;
     }
     if (retryReady) return;
@@ -64,14 +90,14 @@ export function PhotoForm() {
         if (!b.work) throw new Error(t("photo.loadFailed"));
         setWork(b.work);
         if (b.work.done.review) {
-          router.push(`/gallery?projectId=${work.projectId}`);
+          router.push(workHref);
           return;
         }
         if (b.job?.status === "error") {
           setError(t("photo.jobFailed")); setBusy(false); setRetryReady(true);
           return;
         }
-        if (b.job?.status === "done") router.push(`/gallery?projectId=${work.projectId}`);
+        if (b.job?.status === "done") router.push(workHref);
       }).catch(() => { setError(t("photo.loadFailed")); setBusy(false); setRetryReady(true); });
     }, 1500);
     return () => window.clearTimeout(timer);
@@ -127,8 +153,8 @@ export function PhotoForm() {
       <div><label className="label" htmlFor="mode">{t("photo.mode")}</label><select id="mode" name="mode" className="field" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}><option value="single">{t("photo.single")}</option><option value="variations">{t("photo.variations")}</option><option value="batch">{t("photo.batch")}</option></select></div>
       {mode === "batch" ? <div><label className="label" htmlFor="batchPrompts">{t("photo.batchPrompts")}</label><textarea id="batchPrompts" name="batchPrompts" rows={5} className="field" placeholder={t("photo.batchHint")} /></div> : <div><label className="label" htmlFor="prompt">{t("photo.prompt")}</label><textarea id="prompt" name="prompt" rows={5} className="field" placeholder={t("photo.promptPlaceholder")} /></div>}
       <div className={`grid gap-4 ${mode === "variations" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
-        {mode === "variations" && <div><label className="label" htmlFor="count">{t("photo.count")}</label><input id="count" name="count" type="number" min={2} max={8} defaultValue={3} className="field" /></div>}
-        <div><label className="label" htmlFor="aspectRatio">{t("photo.ratio")}</label><select id="aspectRatio" name="aspectRatio" className="field" defaultValue="1:1"><option>1:1</option><option>16:9</option><option>9:16</option></select></div>
+        {mode === "variations" && <div><label className="label" htmlFor="count">{t("photo.count")}</label><input id="count" name="count" type="number" min={2} max={8} value={count} onChange={(e) => setCount(Math.max(2, Math.min(8, Number(e.target.value) || 2)))} className="field" /></div>}
+        <div><label className="label" htmlFor="aspectRatio">{t("photo.ratio")}</label><select id="aspectRatio" name="aspectRatio" className="field" value={aspectRatio} onChange={(e) => setAspectRatio(e.target.value as typeof aspectRatio)}><option>1:1</option><option>16:9</option><option>9:16</option></select></div>
         <div><label className="label" htmlFor="sizePreset">{t("photo.size")}</label><select id="sizePreset" name="sizePreset" className="field" defaultValue="medium"><option value="small">{t("photo.small")}</option><option value="medium">{t("photo.medium")}</option><option value="large">{t("photo.large")}</option></select><p className="mt-1 text-xs text-muted">{t("photo.sizeHint")}</p></div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -139,10 +165,18 @@ export function PhotoForm() {
       <div><label className="label" htmlFor="stylePackId">{t("photo.style")}</label><select id="stylePackId" name="stylePackId" className="field" value={defaultStylePackId} onChange={(event) => setDefaultStylePackId(event.target.value)}><option value="">{t("photo.noStyle")}</option>{STYLE_PACKS.map((pack) => <option key={pack.id} value={pack.id}>{pack.name[locale]}</option>)}</select></div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="styleLock" />{t("photo.styleLock")}</label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="improvePrompt" />{t("photo.improve")}</label>
+      {estimate && (
+        <p role="status" aria-live="polite" className="rounded-lg border border-line bg-panel-2 px-3 py-2 text-xs text-muted">
+          {estimate.totalUsd !== null && estimate.providerId
+            ? t("photo.estimate", { usd: fmt.usd(estimate.totalUsd), capability: estimate.capability, provider: estimate.providerId })
+            : t("photo.estimateNone")}
+        </p>
+      )}
+      <div className="sr-only" role="status" aria-live="polite">{busy ? t("photo.working") : ""}</div>
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
       {retryReady && work && <button type="button" onClick={(event) => void retryWork(work, event.currentTarget.form!)} disabled={busy} className="btn-primary justify-center px-4 py-2">{t("photo.retry")}</button>}
       <button type="submit" disabled={busy || retryReady} className="btn-primary justify-center px-4 py-2">{busy ? t("photo.working") : t("photo.generate")}</button>
     </ToolForm>
-    <OutputCard className="h-fit space-y-3"><h2 className="font-semibold">{t("photo.gallery")}</h2><EmptyState>{t("photo.galleryHint")}</EmptyState><Link className="text-sm text-accent underline" href="/gallery">{t("photo.openGallery")} →</Link></OutputCard>
+    <OutputCard className="h-fit space-y-3"><h2 className="font-semibold">{t("photo.gallery")}</h2><EmptyState>{t("photo.galleryHint")}</EmptyState><Link className="text-sm text-accent underline" href={projectId ? `/projects/${encodeURIComponent(projectId)}/library` : "/library"}>{t("photo.openGallery")} →</Link></OutputCard>
   </div>;
 }
