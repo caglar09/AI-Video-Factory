@@ -1,9 +1,11 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dashboardErrorSummary } from "../../src/lib/dashboard-error.ts";
+import { dashboardErrorDetails, dashboardErrorSummary } from "../../src/lib/dashboard-error.ts";
 import { characterStylePackOptions } from "../../src/lib/character-style-packs.ts";
 import { DashboardAttentionList } from "../../src/ui/dashboard-attention-list.tsx";
+import { DashboardAttentionPanels } from "../../src/ui/dashboard-attention-panels.tsx";
+import { WorkErrorDetails } from "../../src/ui/work-error-details.tsx";
 import { tr } from "./fixtures.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -41,6 +43,44 @@ describe("dashboard overflow and summaries", () => {
     expect(summary).not.toContain("https://");
     expect(summary).not.toContain("json-secret");
     expect(dashboardErrorSummary("x".repeat(300))).toHaveLength(180);
+  });
+
+  it("extracts provider JSON messages and redacts secrets in the extracted message", () => {
+    expect(dashboardErrorSummary('HTTP 400 https://gateway.example/api {"error":{"message":"No credentials for provider: antigravity"}}'))
+      .toBe("No credentials for provider: antigravity");
+    const redacted = dashboardErrorSummary('{"error":{"message":"Bearer provider-secret sk-live-secret api_key=key-secret"}}');
+    expect(redacted).toContain("Bearer [gizli]");
+    expect(redacted).not.toContain("secret");
+    expect(dashboardErrorSummary('{"message":"Top-level message"}')).toBe("Top-level message");
+    expect(dashboardErrorSummary('{"detail":"Top-level detail"}')).toBe("Top-level detail");
+    expect(dashboardErrorSummary('{"error":{"detail":"Nested detail"}}')).toBe("Nested detail");
+    expect(dashboardErrorSummary('{"error":null}')).toBe('{"error":null}');
+    expect(dashboardErrorSummary('{"error":{"message":""}}')).toBe('{"error":{"message":""}}');
+    expect(dashboardErrorSummary("Provider failed {not-json")).toBe("Provider failed");
+    expect(dashboardErrorSummary("42")).toBe("42");
+  });
+
+  it("shows the full redacted work error in a wrapped collapsible details block", () => {
+    const fullError = `Long provider failure ${"x".repeat(240)}\nBearer bearer-secret`;
+    render(<WorkErrorDetails error={fullError} label="Ayrıntılar" />);
+    const details = screen.getByText("Ayrıntılar").closest("details");
+    expect(details).toBeTruthy();
+    const error = screen.getByRole("alert");
+    expect(error.textContent).toContain("x".repeat(240));
+    expect(error.textContent).toContain("Bearer [gizli]");
+    expect(error.textContent).not.toContain("bearer-secret");
+    expect(error.className).toContain("whitespace-pre-wrap");
+    expect(error.className).toContain("break-words");
+  });
+
+  it("keeps attention panels top-aligned and renders compact empty states", () => {
+    render(<DashboardAttentionPanels waitingItems={[]} errorItems={[]} t={tr} />);
+    const panels = screen.getByRole("region", { name: tr("dashboard.attentionTitle") });
+    expect(panels.className).toContain("items-start");
+    expect(panels.className).not.toContain("items-stretch");
+    expect(panels.querySelectorAll(":scope > div")).toHaveLength(2);
+    expect(screen.getByText(tr("dashboard.waitingNone")).className).toContain("text-sm");
+    expect(screen.getByText(tr("dashboard.errorsNone")).className).toContain("text-sm");
   });
 
   it("uses the selected locale for character style pack names", () => {

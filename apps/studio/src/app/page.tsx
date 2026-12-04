@@ -6,6 +6,7 @@ import { loadDashboardData } from "../lib/dashboard";
 import { getI18n } from "../lib/locale";
 import { EmptyState, OutputCard } from "../ui/work-shell";
 import { DashboardAttentionList } from "../ui/dashboard-attention-list";
+import { DashboardAttentionPanels } from "../ui/dashboard-attention-panels";
 import { AutoRefresh } from "./auto-refresh";
 
 export const dynamic = "force-dynamic";
@@ -92,25 +93,7 @@ export default async function Home() {
         </div>
       </section>
 
-      <section className="grid items-stretch gap-4 lg:grid-cols-2" aria-label={t("dashboard.attentionTitle")}>
-        <div className={`card h-full min-w-0 space-y-3 ${data.waitingItems.length > 0 ? "border-accent/40" : ""}`}>
-          <h2 className="text-base font-semibold text-accent">{t("dashboard.waiting")}</h2>
-          {data.waitingItems.length === 0 ? (
-            <p className="text-sm text-muted">{t("dashboard.waitingNone")}</p>
-          ) : (
-            <DashboardAttentionList items={data.waitingItems} t={t} />
-          )}
-        </div>
-
-        <div className={`card h-full min-w-0 space-y-3 ${data.errorItems.length > 0 ? "border-bad/40" : ""}`}>
-          <h2 className="text-base font-semibold text-bad">{t("dashboard.errors")}</h2>
-          {data.errorItems.length === 0 ? (
-            <p className="text-sm text-muted">{t("dashboard.errorsNone")}</p>
-          ) : (
-            <DashboardAttentionList items={data.errorItems} t={t} />
-          )}
-        </div>
-      </section>
+      <DashboardAttentionPanels waitingItems={data.waitingItems} errorItems={data.errorItems} t={t} />
 
       {data.runningItems.length > 0 && (
         <section className="card space-y-3 border-run/40">

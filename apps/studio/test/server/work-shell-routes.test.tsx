@@ -1,19 +1,25 @@
 import type React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
-  work: { id: "w1", projectId: "p1", kind: "game-asset", input: {} } as { id: string; projectId: string; kind: string; input: Record<string, unknown> } | null,
+  work: { id: "w1", projectId: "p1", kind: "game-asset", input: {} } as { id: string; projectId: string; kind: string; input: Record<string, unknown>; lastError?: { message: string; at: string } } | null,
   project: null as { id: string; name: string } | null,
+  loadError: false,
 }));
 
-vi.mock("@ys/pipeline/light", () => ({ ProjectRepo: class { async getWork() { return state.work; } async get() { return state.project; } }, workStatus: () => ({ status: "draft" }) }));
+vi.mock("@ys/pipeline/light", () => ({ ProjectRepo: class { async getWork() { return state.work; } async get() { return state.project; } }, listGallery: async () => [], workStatus: () => ({ status: "draft" }) }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); } }));
-vi.mock("../../src/lib/server", () => ({ store: () => ({}), repo: () => ({}), getJob: () => null }));
+vi.mock("../../src/lib/server", () => ({ store: () => ({}), repo: () => ({ load: async () => { if (state.loadError) throw new Error("missing episode"); return {}; } }), getJob: () => null }));
 vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ t: (key: string) => key }) }));
+vi.mock("../../src/lib/api", () => ({ isMissingEpisode: () => true }));
+vi.mock("../../src/app/projects/[id]/works/[workId]/model3d-work-view", () => ({ Model3dWorkView: () => <div data-model3d-work-view="" /> }));
+vi.mock("../../src/app/game-asset-form", () => ({ GameAssetForm: () => <div data-game-asset-form="" /> }));
 
 beforeEach(() => {
   state.work = { id: "w1", projectId: "p1", kind: "game-asset", input: {} };
   state.project = null;
+  state.loadError = false;
 });
 
 describe("shared work shells", () => {
@@ -31,9 +37,26 @@ describe("shared work shells", () => {
 
   it("uses the saved project and work names when present", async () => {
     state.project = { id: "p1", name: "Sprites" };
-    state.work = { id: "w1", projectId: "p1", kind: "game-asset", input: { names: ["Potion"] } };
+    state.work = { id: "w1", projectId: "p1", kind: "game-asset", input: { names: ["Potion"] }, lastError: { message: "Bearer provider-secret", at: "2026-12-01" } };
     const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
     const page = await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) });
-    expect(page).toBeTruthy();
+    expect(renderToStaticMarkup(page)).toContain("Bearer [gizli]");
+  });
+
+  it("shows error details on the video work page whether its episode is invalid, missing or present", async () => {
+    const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
+    state.work = { id: "w1", projectId: "p1", kind: "video", input: {}, lastError: { message: "invalid input failure", at: "2026-12-01" } };
+    expect(renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }))).toContain("invalid input failure");
+    state.work.input = { episodeId: "ep-1" };
+    state.loadError = true;
+    expect(renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }))).toContain("projects.work.details");
+    state.loadError = false;
+    expect(renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }))).toContain("projects.work.details");
+  });
+
+  it("shows error details on a 3D model work page", async () => {
+    state.work = { id: "w1", projectId: "p1", kind: "model3d", input: {}, lastError: { message: "model failure", at: "2026-12-01" } };
+    const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
+    expect(renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }))).toContain("model failure");
   });
 });
