@@ -94,3 +94,7 @@ Toplam: tek kişi tempoyla yaklaşık 10–17 hafta; 3D ve video taşıma en bel
 - [ ] Lisans: fork'un lisansı ve üçüncü taraf varlıkları (stil paketleri, dokümanlar) açık kaynak yayınına uygun mu? Faz 5'te gözden geçirilir.
 
 **İlk adım:** Faz 0 için küçük bir tasarım notu (`docs/` altında, Türkçe) ve OmniRoute'ta referans görselli üretimin hızlı bir denemesi.
+
+## Yapılacaklar (Backlog)
+
+- **Yerel TTS:** Kalite yolu olarak yerel Kokoro (`kokoro-onnx`) TTS adaptörü eklenecek; ardından [jamiepine/voicebox](https://github.com/jamiepine/voicebox) entegrasyonu araştırılacak.

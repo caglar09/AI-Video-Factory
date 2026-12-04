@@ -232,6 +232,7 @@ Kendi videolarınızdan ve fotoğraflarınızdan kurgulanan dikey bir Short (108
 - Claude ajanları.
 - Anlatım (TTS), yalnız açıksa.
 - Konuşmadan metne, yalnız döküm açıksa: ElevenLabs Scribe ile saati yaklaşık 0,40 $, yerel whisper.cpp ile ücretsiz (`YS_WHISPER`, `YS_WHISPER_MODEL`).
+- macOS üzerinde yerel seslendirme (isteğe bağlı, $0): yerleşik `say` ses adaptörünü (`local:say`) açmak için `YS_TTS_LOCAL=say` ayarlayın (isteğe bağlı `YS_SAY_VOICE` ve `YS_SAY_RATE` geçersiz kılmaları).
 
 **CLI'dan**
 
