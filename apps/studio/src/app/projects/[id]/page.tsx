@@ -66,7 +66,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                 : t("projects.noOutputYet")}
             </p>
           </div>
-          <Link href={`/gallery?projectId=${project.id}`} className="btn-ghost text-xs">
+          <Link href={`/projects/${project.id}/library`} className="btn-ghost text-xs">
             {t("projects.detail.openGallery")} →
           </Link>
         </div>
@@ -175,7 +175,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
         <section className="card space-y-3">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-base font-semibold">{t("projects.detail.outputsSection")}</h2>
-            <Link href={`/gallery?projectId=${project.id}`} className="text-xs text-accent hover:underline">
+            <Link href={`/projects/${project.id}/library`} className="text-xs text-accent hover:underline">
               {t("projects.detail.openGallery")} →
             </Link>
           </div>
@@ -184,7 +184,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
               <div key={item.id} className="overflow-hidden rounded-xl border border-line bg-panel-2">
                 {item.media === "model3d" ? (
                   <Link
-                    href={`/tools/model3d/${item.source.projectId}/${item.source.workId}`}
+                    href={`/projects/${item.source.projectId}/works/${item.source.workId}`}
                     className="flex aspect-square items-center justify-center text-xs font-medium text-accent hover:bg-panel"
                   >
                     3D · GLB
