@@ -144,7 +144,7 @@ describe("karakter bankası: yeni karakter", () => {
     expect(callsOf("vectorDesigner")[0]!.args[0]).toMatchObject({ kind: "character", name: "Ada", description: "young host" });
     expect(h.store.map.has(`episodes/${CHARACTER_BANK_ID}/state.json`)).toBe(false);
     const imageReference = { data: new Uint8Array([7, 8]), mimeType: "image/png" };
-    const roleless = await h.pipeline.createBankCharacter({ name: "Bora", description: "old man", pack: "flat-explainer", lineStyle: "ink", reference: "identity-card:bora", referenceImages: [imageReference] });
+    const roleless = await h.pipeline.createBankCharacter({ name: "Bora", description: "old man", pack: "flat-explainer", lineStyle: "ink", referenceIdentity: "gallery-key", referenceImages: [imageReference] });
     expect(roleless).toMatchObject({ lineStyle: "ink", bank: true });
     expect(roleless.role).toBeUndefined();
     expect(callsOf("assetPlanner").at(-1)!.args[0]).toMatchObject({ references: [imageReference] });

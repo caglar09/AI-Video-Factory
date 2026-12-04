@@ -6,6 +6,7 @@ import { CharacterCreate } from "./character-create";
 
 export const dynamic = "force-dynamic";
 
+// İki eski kaynağı tek kütüphane listesinde birleştir.
 export default async function CharactersPage() {
   const characterRepo = new CharacterRepository(store());
   const [characters, list, { t }, shared] = await Promise.all([listLibraryCharacters(store()), repo().summaries(), getI18n(), characterRepo.list()]);

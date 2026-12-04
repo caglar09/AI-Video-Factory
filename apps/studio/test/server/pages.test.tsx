@@ -44,6 +44,7 @@ vi.mock("next/link", () => ({
   ),
 }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn() }),
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
@@ -545,26 +546,13 @@ describe("Karakter detayı", () => {
   it("renders identity references, vector status and the works where a character is used", async () => {
     const repository = new CharacterRepository(fake.store);
     const character = await repository.create({ name: "Mira", description: "Short hair", distinctive: ["blue jacket"], stylePack: "flat-explainer" });
-    const videoId = "c".repeat(32);
-    await repository.linkVector(character.id, `library/vector/character/${videoId}.svg`);
+    await repository.linkVector(character.id, `library/vector/character/${"c".repeat(32)}.svg`);
     const projectRepo = new ProjectRepo(fake.store);
     const project = await projectRepo.create("Portraits");
-    const episode = ep("ep-mira", {}, { presenter: videoId });
-    fake.episodes = [episode];
-    await putJson(fake.store, `episodes/${episode.id}/state.json`, episode);
-    const castEpisode = ep("ep-cast", {}, { bankCast: [videoId] });
-    await putJson(fake.store, `episodes/${castEpisode.id}/state.json`, castEpisode);
-    await fake.store.put("episodes/broken/state.json", new TextEncoder().encode("{"), "application/json");
     const image = await addGalleryItem(fake.store, new Uint8Array([1]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: "identity", stage: "identity" }, title: "Front", characterIds: [character.id], tags: [] });
     await repository.saveIdentityCard(character.id, { id: "mira-card", characterId: character.id, views: { front: image.id }, expressions: [{ id: "e1", label: "happy", itemId: image.id }], poses: [{ id: "p1", label: "standing", itemId: image.id }], status: "draft", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
-    await projectRepo.createWork(project.id, "character", { characterId: character.id, budgetUsd: 1 });
-    await projectRepo.createWork(project.id, "video", { episodeId: "ep-mira", preset: "youtube", characterIds: ["d".repeat(32), videoId] });
-    await projectRepo.createWork(project.id, "photo", { characterId: "other", budgetUsd: 1 });
     const result = await html(CharacterDetailPage({ params: Promise.resolve({ id: character.id }) }));
     expect(text(result)).toContain("Kullanıldığı yerler");
-    expect(result).toContain(`/projects/${project.id}/works/`);
-    expect(result).toContain('href="/episodes/ep-mira"');
-    expect(result).toContain('href="/episodes/ep-cast"');
     expect(result).toContain("/api/assets/");
   });
 

@@ -7,7 +7,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const { id } = await ctx.params;
   try {
     const body = await readJson<{ confirmed?: unknown; pack?: unknown }>(req);
-    if (body.confirmed !== true) return apiError(req, msg("api.badJson"));
+    if (body.confirmed !== true) return apiError(req, msg("api.character.confirmRequired"));
     const repository = new CharacterRepository(store());
     const character = await repository.get(id);
     if (!character) return apiError(req, msg("err.character.notFound", { id }), 404);
@@ -15,14 +15,17 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const card = await repository.getIdentityCard(id);
     if (!card) return apiError(req, msg("err.character.cardIncomplete"), 409);
     const pack = typeof body.pack === "string" ? body.pack : character.stylePack;
-    if (!pack || !stylePackOf(pack)) return apiError(req, msg("err.character.cardIncomplete"), 409);
+    if (!pack || !stylePackOf(pack)) return apiError(req, msg("err.character.badPack", { pack: String(pack ?? "") }), 400);
     const ids = [card.views.front, card.views.side, card.views.back, ...card.expressions.map((item) => item.itemId), ...card.poses.map((item) => item.itemId)].filter((item): item is string => Boolean(item));
     const gallery = await listGallery(store(), { characterId: id });
     const referenceImages = gallery.filter((item) => ids.includes(item.id)).map(({ key, mimeType }) => ({ key, mimeType }));
     if (!referenceImages.length) return apiError(req, msg("err.character.cardIncomplete"), 409);
+    // Kimlik kartı görsellerini doğrudan referans olarak aktar; arama sorgusu kullanıcı girdisinden gelsin.
+    const searchReference = character.reference?.trim() || character.name;
     const job = startJob(CHARACTER_BANK_ID, "job.bankAdd", [
       "bank", "add", "--name", character.name, "--desc", [character.description, ...character.distinctive].filter(Boolean).join(". "),
-      "--pack", pack, "--character-id", id, "--reference", [`identity-card:${card.id}`, character.reference].filter(Boolean).join(" | "), "--reference-images", JSON.stringify(referenceImages),
+      "--pack", pack, "--character-id", id, "--reference-images", JSON.stringify(referenceImages),
+      "--reference", searchReference,
       ...(character.lineStyle ? ["--line", character.lineStyle] : []),
     ]);
     return Response.json({ job }, { status: 202 });

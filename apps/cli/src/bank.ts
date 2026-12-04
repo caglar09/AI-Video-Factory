@@ -60,6 +60,7 @@ export async function bankCommand(deps: BankDeps, sub: string | undefined, id: s
         pack: args.pack,
         lineStyle: args.line ? LineStyle.parse(args.line) : undefined,
         reference: args.reference?.trim() || undefined,
+        referenceIdentity: referenceImages?.map(({ key }) => key).sort().join("|"),
         referenceImages: referenceImages?.map(({ mimeType, data }) => ({ mimeType, data })),
       });
       if (args.characterId) await new CharacterRepository(deps.store).linkVector(args.characterId, c.key);
