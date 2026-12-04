@@ -1,17 +1,20 @@
-import { CharacterWorkInput, LocalizedError, Model3dWorkInput, parseGameAssetProductionInput, PhotoWorkInput, isLocalizedError, msg, stylePackOf, type WorkKindId } from "@ys/core";
+import { CharacterWorkInput, LocalizedError, Model3dWorkInput, parseGameAssetProductionInput, PhotoWorkInput, isLocalizedError, msg, stylePackOf, WORK_KINDS, type WorkKindId } from "@ys/core";
 import { ProjectRepo } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../../../lib/api";
 import { startJob, store } from "../../../../../lib/server";
 
-export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   try {
     const repo = new ProjectRepo(store());
-    if (!(await repo.get(id))) return apiError(_req, msg("err.work.projectMissing", { id }), 404);
-    return Response.json({ works: await repo.listWorks(id) });
+    if (!(await repo.get(id))) return apiError(req, msg("err.work.projectMissing", { id }), 404);
+    const kind = new URL(req.url).searchParams.get("kind");
+    if (kind && !WORK_KINDS.includes(kind as WorkKindId)) return apiError(req, msg("api.badJson"));
+    const works = await repo.listWorks(id);
+    return Response.json({ works: kind ? works.filter((work) => work.kind === kind) : works });
   } catch (e) {
     const notFound = isLocalizedError(e) && e.text.key === "err.work.invalidId";
-    return errorResponse(_req, e, notFound ? 404 : 500);
+    return errorResponse(req, e, notFound ? 404 : 500);
   }
 }
 

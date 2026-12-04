@@ -45,6 +45,7 @@ vi.mock("next/link", () => ({
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
+  redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); },
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
@@ -668,8 +669,38 @@ describe("Araçlar", () => {
     fake.loadError = new Error("episode storage failed");
     await expect(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: work.id }) })).rejects.toThrow("episode storage failed");
     fake.loadError = undefined;
-    const photo = await repo.createWork(project.id, "photo", { prompt: "photo" });
-    await expect(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: photo.id }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    const photo = await repo.createWork(project.id, "photo", { prompt: "photo", budgetUsd: 1 });
+    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: photo.id }) }))).toContain("Bu bölümde henüz çıktı yok.");
+    photo.lastError = { stage: "generate", message: "photo failed", at: "t" };
+    photo.waitingFor = "review";
+    await repo.saveWork(photo);
+    const failedPhoto = await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: photo.id }) }));
+    expect(failedPhoto).toContain("data-photo-retry");
+    expect(failedPhoto).toContain("photo failed");
+    const photoWithoutBudget = await repo.createWork(project.id, "photo", { prompt: "no budget" });
+    photoWithoutBudget.lastError = { stage: "generate", message: "photo failed", at: "t" };
+    await repo.saveWork(photoWithoutBudget);
+    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: photoWithoutBudget.id }) }))).toContain("data-photo-retry");
+    const photoGate = await repo.createWork(project.id, "photo", { prompt: "gate" });
+    photoGate.waitingFor = "review";
+    await repo.saveWork(photoGate);
+    expect(text(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: photoGate.id }) })))).toContain("Onay bekliyor: review");
+    const outputPhoto = await repo.createWork(project.id, "photo", { prompt: "output" });
+    await addGalleryItem(fake.store, new Uint8Array([9]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: outputPhoto.id, stage: "generate" }, characterIds: [], tags: [] });
+    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: outputPhoto.id }) }))).toContain("/api/assets/gallery/blobs/");
+    const character = await repo.createWork(project.id, "character", { characterId: "mira", budgetUsd: 1 });
+    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: character.id }) }))).toContain('href="/characters"');
+    const unnamedCharacter = await repo.createWork(project.id, "character", {});
+    expect(text(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: unnamedCharacter.id }) })))).toContain(unnamedCharacter.id);
+    const model = await repo.createWork(project.id, "model3d", { prompt: "Model" });
+    fake.job = { status: "running", log: [] };
+    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: model.id }) }))).toContain(`data-model3d-work="${model.id}"`);
+    fake.job = undefined;
+    const unnamedModel = await repo.createWork(project.id, "model3d", {});
+    expect(text(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: unnamedModel.id }) })))).toContain(unnamedModel.id);
+    const unnamedPhoto = await repo.createWork(project.id, "photo", {});
+    expect(text(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: unnamedPhoto.id }) })))).toContain(unnamedPhoto.id);
+    await expect(GameAssetWorkPage({ params: Promise.resolve({ id: "../bad", workId: "../bad" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     await repo.delete(project.id);
   });
 
@@ -709,7 +740,7 @@ describe("Araçlar", () => {
 });
 
 describe("3D model sayfaları", () => {
-  it("form sayfasını ve mevcut model3d iş sayfasını render eder; eksik veya yanlış tür notFound", async () => {
+  it("form sayfasını render eder ve eski iş bağlantısını ortak iş sayfasına yönlendirir", async () => {
     expect(await html(Model3dToolPage())).toContain("data-model3d-form");
     const { ProjectRepo } = await import("@ys/pipeline/light");
     const repo = new ProjectRepo(fake.store);
@@ -717,12 +748,9 @@ describe("3D model sayfaları", () => {
     const work = await repo.createWork(project.id, "model3d", { prompt: "Chest" });
     const other = await repo.createWork(project.id, "photo", { mode: "single", prompt: "x", budgetUsd: 1 });
 
-    expect(await html(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: work.id }) }))).toContain(`data-model3d-work="${work.id}"`);
-    fake.job = { status: "running", log: [] };
-    expect(await html(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: work.id }) }))).toContain("running");
-    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: "missing" }) })).rejects.toThrow("NEXT_NOT_FOUND");
-    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: other.id }) })).rejects.toThrow("NEXT_NOT_FOUND");
-    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: "bad/id", workId: work.id }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: work.id }) })).rejects.toThrow(`NEXT_REDIRECT:/projects/${project.id}/works/${work.id}`);
+    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: "missing" }) })).rejects.toThrow(`NEXT_REDIRECT:/projects/${project.id}/works/missing`);
+    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: project.id, workId: other.id }) })).rejects.toThrow(`NEXT_REDIRECT:/projects/${project.id}/works/${other.id}`);
   });
 });
 
@@ -827,6 +855,7 @@ describe("Projeler sayfaları", () => {
     expect(text(emptyDetail)).toContain("Bu projede henüz bir üretim başlatılmamış.");
 
     const rich = await repo.create("Zengin Proje", { kind: "auto-video" });
+    await new CharacterRepository(fake.store).create({ name: "Mira", description: "Karakter", distinctive: [] });
     const epWait = ep("ep-wait-proj", { done: { style: "t", story: "t", script: "t" }, waitingFor: "script" });
     const epRun = ep("ep-run-proj", { stats: { style: { startedAt: new Date().toISOString() } }, heartbeatAt: new Date().toISOString() });
     const epStalled = ep("ep-stalled-proj", { stats: { style: { startedAt: "2020-01-01T00:00:00.000Z" } }, heartbeatAt: "2020-01-01T00:00:00.000Z" });
@@ -868,5 +897,42 @@ describe("Projeler sayfaları", () => {
     expect(text(richHtml)).toContain("3D · GLB");
     expect(richHtml).toContain(`href="/episodes/${epWait.id}"`);
     expect(richHtml).toContain(`href="/tools/model3d/${rich.id}/${modelWait.id}"`);
+  });
+});
+
+describe("Project media tabs", () => {
+  it("shows counts, creation links, failed photo work, filtered outputs, and missing tabs", async () => {
+    const { ProjectRepo } = await import("@ys/pipeline/light");
+    const repo = new ProjectRepo(fake.store);
+    const project = await repo.create("Tab tests");
+    const photo = await repo.createWork(project.id, "photo", { prompt: "Portrait", budgetUsd: 1 });
+    photo.lastError = { stage: "generate", message: "failed", at: new Date().toISOString() };
+    await repo.saveWork(photo);
+    const photoWithoutBudget = await repo.createWork(project.id, "photo", { prompt: "No budget" });
+    photoWithoutBudget.lastError = { stage: "generate", message: "failed", at: new Date().toISOString() };
+    await repo.saveWork(photoWithoutBudget);
+    const completedPhoto = await repo.createWork(project.id, "photo", {});
+    completedPhoto.done = { brief: "t", prompt: "t", generate: "t", review: "t" };
+    await repo.saveWork(completedPhoto);
+    const model = await repo.createWork(project.id, "model3d", { prompt: "Chair" });
+    await repo.createWork(project.id, "character", { characterId: "mira" });
+    await addGalleryItem(fake.store, new Uint8Array([5, 6]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: photo.id, stage: "generate" }, characterIds: [], tags: [], title: "Portrait" });
+    await addGalleryItem(fake.store, new Uint8Array([6, 7]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: photo.id, stage: "generate" }, characterIds: [], tags: [] });
+    await addGalleryItem(fake.store, new Uint8Array([7, 8]), { media: "model3d", mimeType: "model/gltf-binary", source: { kind: "model3d", projectId: project.id, workId: model.id, stage: "build" }, characterIds: [], tags: [], title: "Chair" });
+    const { default: ProjectTabPage } = await import("../../src/app/projects/[id]/[tab]/page.tsx");
+    const tabs = ["videos", "photos", "characters", "game-assets", "models", "library"];
+    for (const tab of tabs) {
+      const page = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab }) }));
+      const createHref = tab === "videos" ? `/episodes/new?project=${project.id}` : tab === "characters" ? `/characters?project=${project.id}` : `/tools/${tab === "game-assets" ? "game-asset" : tab === "models" ? "model3d" : tab === "library" ? "photo" : "photo"}?project=${project.id}`;
+      expect(page).toContain(createHref);
+    }
+    const photos = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "photos" }) }));
+    expect(photos).toContain(`data-photo-retry="${photo.id}"`);
+    expect(photos).toContain("Portrait");
+    expect(await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "models" }) }))).toContain("3D model · GLB");
+    const characters = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "characters" }) }));
+    expect(characters).toContain('href="/characters"');
+    await expect(ProjectTabPage({ params: Promise.resolve({ id: "../bad", tab: "photos" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+    await expect(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "missing" }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });

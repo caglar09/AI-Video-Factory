@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
+import { stylePackOf } from "@ys/core";
 import { useI18n } from "./locale-provider";
 import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
 import { EmptyState, ToolForm } from "../ui/work-shell";
@@ -21,6 +22,9 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState("");
+  const [defaultCharacterId, setDefaultCharacterId] = useState("");
+  const [defaultStylePackId, setDefaultStylePackId] = useState("");
+  const [defaultStyleDescription, setDefaultStyleDescription] = useState("");
   const [characters, setCharacters] = useState<Character[]>([]);
   const [work, setWork] = useState<Work | undefined>(initialWork);
   const [busy, setBusy] = useState(() => isPendingWork(initialWork));
@@ -36,12 +40,24 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
       if (active) {
         setProjects(projectRows);
         const preferred = new URLSearchParams(window.location.search).get("project");
-        setProjectId(projectRows.find((row) => row.id === preferred)?.id ?? projectRows[0]?.id ?? "");
+        const selected = projectRows.find((row) => row.id === preferred) ?? projectRows[0];
+        setProjectId(selected?.id ?? "");
+        setDefaultCharacterId(selected?.defaultCharacterIds?.[0] ?? "");
+        setDefaultStylePackId(selected?.defaultStylePackId ?? "");
+        setDefaultStyleDescription(stylePackOf(selected?.defaultStylePackId)?.promptPrefix ?? "");
         setCharacters(characterRows.filter((row) => row.identityCard?.status === "ready"));
       }
     }).catch(() => { if (active) setError(t("gameAsset.loadFailed")); });
     return () => { active = false; };
   }, [t]);
+
+  function selectProject(id: string) {
+    const selected = projects.find((project) => project.id === id);
+    setProjectId(id);
+    setDefaultCharacterId(selected?.defaultCharacterIds?.[0] ?? "");
+    setDefaultStylePackId(selected?.defaultStylePackId ?? "");
+    setDefaultStyleDescription(stylePackOf(selected?.defaultStylePackId)?.promptPrefix ?? "");
+  }
 
   useEffect(() => {
     const project = work?.projectId;
@@ -120,15 +136,15 @@ export function GameAssetForm({ initialWork }: { initialWork?: Work }) {
   const costUsd = ((work?.items ?? []).reduce((sum, item) => sum + item.paidImageCostMicroUsd, 0) / 1_000_000).toFixed(4);
   return <div className={`grid gap-6 ${initialWork ? "" : "lg:grid-cols-[minmax(0,1fr)_380px]"}`}>
     {!initialWork && <ToolForm onSubmit={(event) => void submit(event)}>
-      <ProjectPicker projects={projects} value={projectId} onChange={setProjectId} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
+      <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
       <div><label className="label" htmlFor="assetType">{t("gameAsset.type")}</label><select id="assetType" name="assetType" className="field" defaultValue="icon">{(["icon", "item", "tile", "ui"] as const).map((type) => <option key={type} value={type}>{t(`gameAsset.type.${type}`)}</option>)}</select></div>
       <div className="grid gap-4 sm:grid-cols-2"><div><label className="label" htmlFor="assetCount">{t("gameAsset.count")}</label><input id="assetCount" name="count" type="number" min="1" max="30" defaultValue="1" required className="field" /></div><div><label className="label" htmlFor="maxCostUsd">{t("gameAsset.maxCost")}</label><input id="maxCostUsd" name="maxCostUsd" type="number" min="0.01" step="0.01" required className="field" /><p className="mt-1 text-xs text-muted">{t("gameAsset.llmNote")}</p></div></div>
       <div className="grid gap-4 sm:grid-cols-3"><div><label className="label" htmlFor="atlasSize">{t("gameAsset.atlasSize")}</label><input id="atlasSize" name="atlasSize" type="number" min="1" max="4096" defaultValue="2048" required className="field" /></div><div><label className="label" htmlFor="atlasPadding">{t("gameAsset.padding")}</label><input id="atlasPadding" name="padding" type="number" min="0" max="128" defaultValue="2" required className="field" /></div><div><label className="label" htmlFor="atlasExtrude">{t("gameAsset.extrude")}</label><input id="atlasExtrude" name="extrude" type="number" min="0" max="16" defaultValue="0" required className="field" /></div></div>
       <div><label className="label" htmlFor="assetNames">{t("gameAsset.names")}</label><textarea id="assetNames" name="names" rows={4} required className="field" placeholder="Potion\nIron key" /></div>
       <div><label className="label" htmlFor="assetDescription">{t("gameAsset.description")}</label><textarea id="assetDescription" name="description" rows={3} className="field" /></div>
       <div><label className="label" htmlFor="styleMode">{t("gameAsset.styleMode")}</label><select id="styleMode" className="field" value={styleMode} onChange={(event) => setStyleMode(event.target.value as typeof styleMode)}><option value="description">{t("gameAsset.style.description")}</option><option value="lock">{t("gameAsset.style.lock")}</option></select></div>
-      {styleMode === "description" ? <div><label className="label" htmlFor="styleDescription">{t("gameAsset.styleDescription")}</label><textarea id="styleDescription" name="styleDescription" rows={3} required className="field" /></div> : <div><label className="label" htmlFor="styleLockId">{t("gameAsset.styleLockId")}</label><input id="styleLockId" name="styleLockId" required className="field" placeholder="flat-explainer" /></div>}
-      <div className="grid gap-4 sm:grid-cols-2"><div><label className="label" htmlFor="characterId">{t("gameAsset.character")}</label><select id="characterId" name="characterId" className="field" defaultValue=""><option value="">{t("gameAsset.noCharacter")}</option>{characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}</select></div><div><label className="label" htmlFor="backgroundColor">{t("gameAsset.background")}</label><input id="backgroundColor" name="backgroundColor" type="color" defaultValue="#ff00ff" className="field h-11 p-1" /></div></div>
+      {styleMode === "description" ? <div><label className="label" htmlFor="styleDescription">{t("gameAsset.styleDescription")}</label><textarea id="styleDescription" name="styleDescription" rows={3} required className="field" value={defaultStyleDescription} onChange={(event) => setDefaultStyleDescription(event.target.value)} /></div> : <div><label className="label" htmlFor="styleLockId">{t("gameAsset.styleLockId")}</label><input id="styleLockId" name="styleLockId" required className="field" value={defaultStylePackId} onChange={(event) => setDefaultStylePackId(event.target.value)} placeholder="flat-explainer" /></div>}
+      <div className="grid gap-4 sm:grid-cols-2"><div><label className="label" htmlFor="characterId">{t("gameAsset.character")}</label><select id="characterId" name="characterId" className="field" value={characters.some((character) => character.id === defaultCharacterId) ? defaultCharacterId : ""} onChange={(event) => setDefaultCharacterId(event.target.value)}><option value="">{t("gameAsset.noCharacter")}</option>{characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}</select></div><div><label className="label" htmlFor="backgroundColor">{t("gameAsset.background")}</label><input id="backgroundColor" name="backgroundColor" type="color" defaultValue="#ff00ff" className="field h-11 p-1" /></div></div>
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
       <button type="submit" disabled={busy || !projectId} className="btn-primary justify-center px-4 py-2">{busy ? t("gameAsset.working") : t("gameAsset.generate")}</button>
       <Link href="/tools" className="text-sm text-accent underline">← {t("tools.title")}</Link>

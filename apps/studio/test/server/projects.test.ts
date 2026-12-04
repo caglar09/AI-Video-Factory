@@ -25,6 +25,7 @@ const server = await import("../../src/lib/server.ts");
 const projectsLib = await import("../../src/lib/projects.ts");
 const projectsRoute = await import("../../src/app/api/projects/route.ts");
 const projectRoute = await import("../../src/app/api/projects/[id]/route.ts");
+const worksRoute = await import("../../src/app/api/projects/[id]/works/route.ts");
 const episodesRoute = await import("../../src/app/api/episodes/route.ts");
 
 const params = <T,>(p: T) => ({ params: Promise.resolve(p) });
@@ -102,6 +103,11 @@ describe("Projects API and detail loader", () => {
     const charWork = await repo.createWork(auto.id, "character", { characterId: character.id, budgetUsd: 1 });
     const charMissing = await repo.createWork(auto.id, "character", {});
 
+    const filteredWorks = await (await worksRoute.GET(req("GET", undefined, TR, `http://localhost/api/projects/${auto.id}/works?kind=photo`), params({ id: auto.id }))).json() as { works: { id: string; kind: string }[] };
+    expect(filteredWorks.works.map((work) => work.kind)).toEqual(["photo", "photo"]);
+    expect(filteredWorks.works.map((work) => work.id)).toContain(photoErr.id);
+    expect((await worksRoute.GET(req("GET", undefined, TR, `http://localhost/api/projects/${auto.id}/works?kind=unknown`), params({ id: auto.id }))).status).toBe(400);
+
     const g1 = await addGalleryItem(server.store(), new Uint8Array([1, 2, 3]), {
       media: "image", mimeType: "image/png",
       source: { kind: "photo", projectId: auto.id, workId: photoEmpty.id, stage: "generate" },
@@ -174,6 +180,13 @@ describe("Projects API and detail loader", () => {
     expect((await projectRoute.PATCH(req("PATCH", "{", { cookie: "ys-lang=en" }), params({ id: auto.id }))).status).toBe(400);
     expect((await projectRoute.PATCH(req("PATCH", { name: "Yok" }), params({ id: "missing" }))).status).toBe(404);
     expect((await projectRoute.PATCH(req("PATCH", { name: "Yeni" }), params({ id: "../bad" }))).status).toBe(404);
+    expect((await projectRoute.PATCH(req("PATCH", { defaultCharacterIds: ["../bad"] }), params({ id: auto.id }))).status).toBe(400);
+    expect((await projectRoute.PATCH(req("PATCH", { defaultStylePackId: "unknown-style" }), params({ id: auto.id }))).status).toBe(400);
+
+    const defaults = await projectRoute.PATCH(req("PATCH", { defaultStylePackId: "flat-explainer", defaultCharacterIds: [character.id] }), params({ id: auto.id }));
+    expect(await defaults.json()).toMatchObject({ project: { defaultStylePackId: "flat-explainer", defaultCharacterIds: [character.id] } });
+    const clearedDefaults = await projectRoute.PATCH(req("PATCH", { defaultStylePackId: null, defaultCharacterIds: [] }), params({ id: auto.id }));
+    expect(await clearedDefaults.json()).toMatchObject({ project: { defaultCharacterIds: [] } });
 
     const patched = await projectRoute.PATCH(req("PATCH", { name: "  Büyük Proje  ", promote: true }), params({ id: auto.id }));
     expect(patched.status).toBe(200);

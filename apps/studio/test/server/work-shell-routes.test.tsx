@@ -6,7 +6,8 @@ const state = vi.hoisted(() => ({
   project: null as { id: string; name: string } | null,
 }));
 
-vi.mock("@ys/pipeline/light", () => ({ ProjectRepo: class { async getWork() { return state.work; } async get() { return state.project; } } }));
+vi.mock("@ys/pipeline/light", () => ({ ProjectRepo: class { async getWork() { return state.work; } async get() { return state.project; } }, workStatus: () => ({ status: "draft" }) }));
+vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); } }));
 vi.mock("../../src/lib/server", () => ({ store: () => ({}), repo: () => ({}), getJob: () => null }));
 vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ t: (key: string) => key }) }));
 
@@ -36,13 +37,9 @@ describe("shared work shells", () => {
     expect(page).toBeTruthy();
   });
 
-  it("renders the 3D work breadcrumb with the project id when the project is missing", async () => {
+  it("redirects the old 3D work URL to the shared work page", async () => {
     state.work = { id: "w1", projectId: "p1", kind: "model3d", input: {} };
     const { default: Model3dWorkPage } = await import("../../src/app/tools/model3d/[projectId]/[workId]/page.tsx");
-    const page = await Model3dWorkPage({ params: Promise.resolve({ projectId: "p1", workId: "w1" }) });
-    const children = (page as React.ReactElement<{ children: React.ReactNode[] }>).props.children;
-    const nav = children[0] as React.ReactElement<{ children: React.ReactNode[] }>;
-    const breadcrumb = nav.props.children.at(-1) as React.ReactElement<{ "aria-current": string }>;
-    expect(breadcrumb.props["aria-current"]).toBe("page");
+    await expect(Model3dWorkPage({ params: Promise.resolve({ projectId: "p1", workId: "w1" }) })).rejects.toThrow("NEXT_REDIRECT:/projects/p1/works/w1");
   });
 });
