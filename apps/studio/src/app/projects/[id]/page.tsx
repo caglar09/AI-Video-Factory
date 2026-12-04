@@ -8,6 +8,7 @@ import { loadProjectDetail } from "../../../lib/projects";
 import { AutoRefresh } from "../../auto-refresh";
 import { ProjectActions } from "../project-actions";
 import { PhotoRetryButton } from "./photo-retry-button";
+import { ProjectDefaults } from "./project-defaults";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +23,10 @@ const STATUS_TONE: Record<WorkStatusId, string> = {
 
 export default async function ProjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const [detail, { t, fmt }] = await Promise.all([loadProjectDetail(id).catch(() => null), getI18n()]);
+  const [detail, { t, fmt }] = await Promise.all([
+    loadProjectDetail(id).catch(() => null),
+    getI18n(),
+  ]);
   if (!detail) notFound();
 
   const { summary, impact, works, gallery } = detail;
@@ -98,6 +102,20 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
           </div>
         </div>
       </section>
+
+      <nav aria-label={t("projects.tabs.label")} className="flex flex-wrap gap-2 border-b border-line pb-3">
+        {[
+          ["overview", t("projects.tabs.overview"), undefined],
+          ["videos", t("projects.tabs.videos"), summary.byKind.video.works],
+          ["photos", t("projects.tabs.photos"), summary.byKind.photo.works],
+          ["characters", t("projects.tabs.characters"), summary.byKind.character.works],
+          ["game-assets", t("projects.tabs.gameAssets"), summary.byKind["game-asset"].works],
+          ["models", t("projects.tabs.models"), summary.byKind.model3d.works],
+          ["library", t("projects.tabs.library"), detail.gallery.length],
+        ].map(([tab, label, count]) => <Link key={String(tab)} className="btn-ghost px-3 py-1.5 text-xs" href={tab === "overview" ? `/projects/${project.id}` : `/projects/${project.id}/${tab}`}>{String(label)}{count !== undefined && ` (${count})`}</Link>)}
+      </nav>
+
+      <ProjectDefaults projectId={project.id} stylePackId={project.defaultStylePackId} characterIds={project.defaultCharacterIds} characters={detail.characters} />
 
       {waitingWorks.length > 0 && (
         <section className="card space-y-3 border-accent/40">

@@ -13,6 +13,18 @@ const work = { id: "w1", projectId: "p1", done: {} };
 const submit = () => act(async () => { const budget = document.getElementById("budgetUsd") as HTMLInputElement | null; if (budget && !budget.value) budget.value = "1"; fireEvent.submit(document.querySelector("form")!); });
 
 describe("photo studio form", () => {
+  it("prefills style and character defaults when switching projects", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects"
+      ? json({ projects: [{ id: "p1", name: "One", defaultStylePackId: "flat-explainer", defaultCharacterIds: ["mira"] }, { id: "p2", name: "Two", defaultStylePackId: "warm-documentary", defaultCharacterIds: ["lena"] }] })
+      : json({ characters: [{ id: "mira", name: "Mira", identityCard: { status: "ready" } }, { id: "lena", name: "Lena", identityCard: { status: "ready" } }] })));
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
+    fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
+    expect((screen.getByLabelText("Stil paketi") as HTMLSelectElement).value).toBe("warm-documentary");
+    expect((screen.getByLabelText("Karakter kimlik kartı (isteğe bağlı)") as HTMLSelectElement).value).toBe("lena");
+    fireEvent.change(screen.getByLabelText("Stil paketi"), { target: { value: "flat-explainer" } });
+  });
+
   it("loads projects, submits a single image, and navigates after a completed job", async () => {
     const calls: string[] = [];
     const api = vi.fn(async (url: string, _init?: RequestInit) => {
@@ -184,7 +196,7 @@ describe("photo studio form", () => {
       });
       vi.stubGlobal("fetch", api);
       renderIn(<PhotoForm />);
-      await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+      await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
       (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
       await submit();
       await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy(), { timeout: 4000 });

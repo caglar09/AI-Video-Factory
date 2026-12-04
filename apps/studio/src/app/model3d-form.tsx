@@ -17,6 +17,7 @@ export function Model3dForm() {
   const router = useRouter();
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [projectId, setProjectId] = useState("");
+  const [defaultStylePackId, setDefaultStylePackId] = useState("");
   const [works, setWorks] = useState<WorkState[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,9 +29,17 @@ export function Model3dForm() {
       const rows = body.projects ?? [];
       setProjects(rows);
       const preferred = new URLSearchParams(window.location.search).get("project");
-      setProjectId(rows.find((row) => row.id === preferred)?.id ?? rows[0]?.id ?? "");
+      const selected = rows.find((row) => row.id === preferred) ?? rows[0];
+      setProjectId(selected?.id ?? "");
+      setDefaultStylePackId(selected?.defaultStylePackId ?? "");
     }).catch(() => setError(t("model3d.loadFailed")));
   }, [t]);
+
+  function selectProject(id: string) {
+    const selected = projects.find((project) => project.id === id);
+    setProjectId(id);
+    setDefaultStylePackId(selected?.defaultStylePackId ?? "");
+  }
 
   useEffect(() => {
     if (!projectId) { setWorks([]); return; }
@@ -77,14 +86,14 @@ export function Model3dForm() {
           <h1 className="text-2xl font-semibold">{t("model3d.title")}</h1>
           <p className="mt-2 text-sm text-muted">{t("model3d.intro")}</p>
         </div>
-        <ProjectPicker projects={projects} value={projectId} onChange={setProjectId} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
+        <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
         <div>
           <label className="label" htmlFor="prompt">{t("model3d.prompt")}</label>
           <textarea id="prompt" name="prompt" rows={4} required className="field" placeholder={t("model3d.promptPlaceholder")} />
         </div>
         <div>
           <label className="label" htmlFor="stylePackId">{t("model3d.style")}</label>
-          <select id="stylePackId" name="stylePackId" className="field" defaultValue="">
+          <select id="stylePackId" name="stylePackId" className="field" value={defaultStylePackId} onChange={(event) => setDefaultStylePackId(event.target.value)}>
             <option value="">{t("model3d.noStyle")}</option>
             {STYLE_PACKS.map((pack) => <option key={pack.id} value={pack.id}>{pack.name[locale]}</option>)}
           </select>

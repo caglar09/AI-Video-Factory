@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useI18n } from "../app/locale-provider";
 
-export interface ProjectOption { id: string; name: string }
+export interface ProjectOption { id: string; name: string; defaultStylePackId?: string; defaultCharacterIds?: string[] }
 
 /** Proje seçimini ve satır içi proje oluşturmayı ortaklaştırır. */
 export function ProjectPicker({ projects, value, onChange, onCreated, disabled = false }: {
