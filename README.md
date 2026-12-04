@@ -26,9 +26,13 @@ Turn a topic into a narrated, animated YouTube video. Claude agents write the st
 
 What each kind asks for, the steps it goes through and what it delivers are under [Episode types](#episode-types). The episode budget caps paid image, voice and video APIs. Claude agent usage is tracked separately and can exceed that cap. See [Production features](docs/FEATURES.md) for the details.
 
+## Media Studio
+
+This repository includes four Media Studio work tools: **Photo** for single images, variations and prompt batches; **Characters** for shared character records and reviewable identity cards; **Game assets** for icon and item sets, transparent PNGs and sprite atlases; and **3D models** for simple prompt-built GLB objects. **Video** uses the existing episode pipeline with YouTube, Shorts, Instagram Reels and TikTok presets. The Studio puts these tools under **Tools**; the CLI supports photo, character, game-asset and model3d work. See [examples](examples/README.md) for sample inputs and commands.
+
 ## Quick start
 
-You need **Node.js 24+**, **pnpm 11**, **FFmpeg**, and either a signed-in Claude Code installation or an `ANTHROPIC_API_KEY`. Add media-provider keys for the voice, image and video services you want to use. Docker is optional.
+You need **Node.js 24+** and **pnpm 11**. FFmpeg is optional for setup and is used by selected video workflows; Docker is optional. For agents, sign in to Claude Code or configure `ANTHROPIC_API_KEY`; Codex CLI image generation is optional (`YS_IMAGE_CLI=codex`), and ACP agents such as Antigravity use their own CLI sign-in. OmniRoute is optional; its configuration names are `OMNIROUTE_URL`, `OMNIROUTE_KEY` and `OMNIROUTE_IMAGE_MODEL`. Add only the media-provider credentials for the services you choose.
 
 For subscription-based Codex CLI image generation, install and sign in to Codex CLI, then set `YS_IMAGE_CLI=codex`. This enables the unverified `cli-image:codex` text-to-image and multi-reference image-to-image adapter (up to four PNG or JPEG references); it uses subscription quota rather than an API key or per-image API charge. `pnpm ys doctor` checks the local `codex --version` command without contacting a provider. Claude continues to write and review prompts; it does not generate raster images.
 
@@ -38,16 +42,18 @@ Codex runs with a restricted environment, but its read-only sandbox can still re
 git clone https://github.com/ersinkoc/AI-Video-Factory.git
 cd AI-Video-Factory
 pnpm install
-cp .env.example .env
+pnpm doctor:setup
 ```
 
-In PowerShell, use `Copy-Item .env.example .env` for the last step. Fill in your keys in `.env`; providers with empty keys are disabled. Then start the Studio:
+`pnpm doctor:setup` checks Node, pnpm and optional local tools, and creates `.env` from `.env.example` only when `.env` is absent. It does not read or print `.env` values, install tools, or call providers. Edit `.env` locally if you need provider configuration; providers without credentials are disabled. Then start the Studio:
 
 ```sh
 pnpm studio
 ```
 
 Open **<http://localhost:3100>**, create an episode and review its script and concept before production. For smooth in-browser episode playback, use `pnpm studio:build` followed by `pnpm studio:start`.
+
+To make your first photo, create or select a project in **Tools → Photo**, enter a prompt and budget cap, then start the work. For CLI use, copy the project ID from Studio and run `pnpm ys photo new <project-id> --prompt "A red bicycle leaning against a sunlit brick wall" --budget 1`. Photo generation needs an available image provider and may use paid provider quota; `pnpm doctor:setup` itself never generates media.
 
 To inspect your setup or try a local render without paid API calls:
 

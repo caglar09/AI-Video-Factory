@@ -26,9 +26,13 @@ Bir konudan seslendirilmiş, animasyonlu YouTube videosu üretin. Claude ajanlar
 
 Her türün ne istediği, hangi adımlardan geçtiği ve ne verdiği [Bölüm türleri](#bölüm-türleri) altında. Bölüm bütçesi ücretli görsel, ses ve video API'lerini sınırlar. Claude ajan kullanımı ayrı izlenir ve bu sınırı aşabilir. Ayrıntılar [Üretim özellikleri](docs/FEATURES.md) rehberinde.
 
+## Medya Stüdyosu
+
+Depoda dört Medya Stüdyosu iş aracı var: **Fotoğraf**, tek görsel, varyasyon ve istem toplu üretimi; **Karakterler**, ortak karakter kaydı ve incelenebilir kimlik kartları; **Oyun varlıkları**, ikon/eşya kümeleri, şeffaf PNG ve sprite atlasları; **3D modeller**, istemden basit GLB nesneleri üretir. **Video**, YouTube, Shorts, Instagram Reels ve TikTok ön ayarlarıyla mevcut bölüm hattını kullanır. Stüdyo bu araçları **Araçlar** altında sunar; CLI fotoğraf, karakter, oyun varlığı ve model3d işlerini destekler. Örnek girdiler ve komutlar için [örneklere](examples/README.md) bakın.
+
 ## Hızlı başlangıç
 
-**Node.js 24+**, **pnpm 11**, **FFmpeg** ve oturum açılmış bir Claude Code kurulumu ya da `ANTHROPIC_API_KEY` gerekir. Kullanacağınız ses, görsel ve video servislerinin anahtarlarını ekleyin. Docker isteğe bağlıdır.
+**Node.js 24+** ve **pnpm 11** gerekir. FFmpeg kurulum için isteğe bağlıdır; bazı video işlerinde kullanılır. Docker da isteğe bağlıdır. Ajanlar için Claude Code'da oturum açın veya `ANTHROPIC_API_KEY` ayarlayın; Codex CLI görsel üretimi isteğe bağlıdır (`YS_IMAGE_CLI=codex`), Antigravity gibi ACP ajanları kendi CLI oturumlarını kullanır. OmniRoute isteğe bağlıdır; ayar adları `OMNIROUTE_URL`, `OMNIROUTE_KEY` ve `OMNIROUTE_IMAGE_MODEL` şeklindedir. Yalnız seçtiğiniz servislerin medya kimlik bilgilerini ekleyin.
 
 Abonelik kotasıyla Codex CLI üzerinden görsel üretmek için Codex CLI'ı kurup oturum açın ve `YS_IMAGE_CLI=codex` ayarlayın. Bu, henüz doğrulanmamış `cli-image:codex` metinden görsele ve çoklu referanslı görselden görsele sağlayıcısını açar (en fazla dört PNG veya JPEG referans); API anahtarı ya da görsel başı API ücreti kullanmaz. `pnpm ys doctor`, sağlayıcıya bağlanmadan yerel `codex --version` komutunu denetler. Claude istemi yazıp kalite kapısında inceler; raster görsel üretmez.
 
@@ -38,16 +42,18 @@ Codex sınırlı ortam değişkenleriyle çalışır; ancak salt okunur sandbox 
 git clone https://github.com/ersinkoc/AI-Video-Factory.git
 cd AI-Video-Factory
 pnpm install
-cp .env.example .env
+pnpm doctor:setup
 ```
 
-PowerShell'de son adım için `Copy-Item .env.example .env` kullanın. `.env` dosyasına anahtarlarınızı girin; anahtarı boş sağlayıcılar devre dışı kalır. Ardından Stüdyo'yu başlatın:
+`pnpm doctor:setup`, Node, pnpm ve isteğe bağlı yerel araçları denetler; `.env` yoksa `.env.example` dosyasını kopyalar. Mevcut `.env` dosyasına dokunmaz, değerlerini okumaz veya yazdırmaz; araç kurmaz ve sağlayıcı çağrısı yapmaz. Gerekirse sağlayıcı ayarlarını `.env` dosyasına yerel olarak ekleyin; kimlik bilgisi olmayan sağlayıcılar devre dışı kalır. Ardından Stüdyo'yu başlatın:
 
 ```sh
 pnpm studio
 ```
 
 **<http://localhost:3100>** adresini açın, bir bölüm oluşturun ve üretimden önce senaryo ile konsepti inceleyin. Tarayıcıda akıcı bölüm oynatımı için `pnpm studio:build`, ardından `pnpm studio:start` kullanın.
+
+İlk fotoğraf için **Araçlar → Fotoğraf** bölümünde proje oluşturun veya seçin; istem ve bütçe üst sınırını girip işi başlatın. CLI'da Stüdyo'dan proje kimliğini alıp `pnpm ys photo new <project-id> --prompt "Güneş alan tuğla duvara yaslanmış kırmızı bisiklet" --budget 1` çalıştırın. Fotoğraf için kullanılabilir görsel sağlayıcı gerekir ve ücretli kota kullanılabilir; `pnpm doctor:setup` medya üretmez.
 
 Kurulumu incelemek veya ücretli API çağrısı yapmadan yerel render denemek için:
 
