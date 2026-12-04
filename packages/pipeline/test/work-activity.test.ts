@@ -179,19 +179,58 @@ describe("WorkState activity log, redaction, and stall detection", () => {
       qualityPrior: 0.8,
       local: false,
       generate: async () => {
-        throw new LocalizedError(msg("gw.http", { status: 401, url: "https://api.x/v1?key=secret_123", body: "Bearer my_tok" }));
+        throw new LocalizedError(
+          msg("gw.http", {
+            status: 401,
+            url: "https://api.x/v1?key=secret_123",
+            body: JSON.stringify({
+              error: { message: "Unauthorized Bearer my_tok" },
+              prompt: "ECHO_SECRET_PROMPT",
+              negativePrompt: "ECHO_NEGATIVE_PROMPT",
+            }),
+          }),
+        );
       },
     };
     const gateway = new MediaGateway({ providers: [badProvider], store, ledger: new InMemoryLedger() });
     await expect(runWork(store, work, PhotoWorkModule({ store, gateway }))).rejects.toThrow();
 
     expect(work.lastError?.stage).toBe("generate");
+    expect(work.lastError?.message).toContain("401");
     expect(work.lastError?.message).toContain("[gizli]");
     expect(work.lastError?.message).not.toContain("secret_123");
     expect(work.lastError?.message).not.toContain("my_tok");
+    expect(work.lastError?.message).not.toContain("ECHO_SECRET_PROMPT");
+    expect(work.lastError?.message).not.toContain("ECHO_NEGATIVE_PROMPT");
+    expect(JSON.stringify(work.activity)).not.toContain("ECHO_SECRET_PROMPT");
+    expect(JSON.stringify(work.activity)).not.toContain("ECHO_NEGATIVE_PROMPT");
+    expect(JSON.stringify(work.activity)).not.toContain("secret_123");
+    expect(JSON.stringify(work.activity)).not.toContain("my_tok");
     expect(work.lastError?.text?.key).toBe("gw.allFailed");
     expect(work.activeStage).toBeUndefined();
     expect(work.activity?.some((e) => e.level === "error" && e.provider === "fal:only")).toBe(true);
+
+    // Ham düz gövde (JSON güvenli alanları içermeyen prompt yankısı + belirteç) tamamen elenir.
+    const rawBodyWork = await repo.createWork(project.id, "photo", { mode: "single", prompt: "Dog", budgetUsd: 1 });
+    const rawBodyProvider: ProviderAdapter = {
+      ...badProvider,
+      id: "fal:raw",
+      generate: async () => {
+        throw new LocalizedError(msg("gw.http", {
+          status: 422,
+          url: "https://api.x/v1/gen?token=raw_q",
+          body: "prompt=RAW_ECHO_PROMPT negativePrompt=RAW_NEG_ECHO Bearer raw_secret_tok",
+        }));
+      },
+    };
+    const rawGw = new MediaGateway({ providers: [rawBodyProvider], store, ledger: new InMemoryLedger() });
+    await expect(runWork(store, rawBodyWork, PhotoWorkModule({ store, gateway: rawGw }))).rejects.toThrow();
+    const rawSerialized = JSON.stringify({ lastError: rawBodyWork.lastError, activity: rawBodyWork.activity });
+    expect(rawSerialized).toContain("422");
+    expect(rawSerialized).not.toContain("RAW_ECHO_PROMPT");
+    expect(rawSerialized).not.toContain("RAW_NEG_ECHO");
+    expect(rawSerialized).not.toContain("raw_q");
+    expect(rawSerialized).not.toContain("raw_secret_tok");
 
     const agentFailWork = await repo.createWork(project.id, "model3d", { prompt: "Box" });
     const failingAgent: AgentDeps = {
@@ -389,5 +428,92 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     const res = await runWork(store, work, mod);
     expect(res.activity?.some((e) => e.msg === "plain log line" && e.level === "info")).toBe(true);
     expect(res.activity?.some((e) => e.msg === "explicit log line" && e.stage === "prompt" && e.level === "warn")).toBe(true);
+  });
+
+  it("persists emitted activity with 2s throttling, immediate error/gate flush, fresh heartbeatAt, and serialized locking", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-04T12:00:00.000Z"));
+      const store = createStore();
+      const repo = new ProjectRepo(store);
+      const project = await repo.create("Live Persist");
+      const work = await repo.createWork(project.id, "photo", { mode: "single", prompt: "Live", budgetUsd: 1 });
+
+      const origPut = store.put.bind(store);
+      let statePutCount = 0;
+      let failOnce = true;
+      let pendingPut: Promise<unknown> = Promise.resolve();
+      store.put = (key: string, bytes: Uint8Array) => {
+        const op = (async () => {
+          if (key.endsWith(`/works/${work.id}/state.json`)) {
+            statePutCount++;
+            // İlk ara yazmada geçici hata simülasyonu; zincirin kırılmadığını doğrular.
+            if (statePutCount === 2 && failOnce) {
+              failOnce = false;
+              throw new Error("transient write failure");
+            }
+          }
+          return origPut(key, bytes);
+        })();
+        pendingPut = op.catch(() => undefined);
+        return op as Promise<string>;
+      };
+
+      const mod: WorkModule = {
+        kind: "photo",
+        stages: {
+          brief: async (_s, ctx) => {
+            const putsBefore = statePutCount;
+            // Hızlı ardışık 5 emit: throttle yüzünden her biri ayrı put yapmaz.
+            for (let i = 1; i <= 5; i++) ctx.log?.({ text: `step ${i}` });
+            expect(statePutCount).toBe(putsBefore);
+
+            // 2 saniye dolunca ara kayıtlar + heartbeat diske yazılır (ilk put hatasından sonraki flush dahil).
+            await vi.advanceTimersByTimeAsync(2_000);
+            await pendingPut;
+            ctx.log?.({ text: "step 6" });
+            await vi.advanceTimersByTimeAsync(2_000);
+            await pendingPut;
+            const mid = await repo.getWork(project.id, work.id);
+            expect(mid?.activity?.some((e) => e.msg === "step 6")).toBe(true);
+            expect(mid?.heartbeatAt).toBe("2026-12-04T12:00:02.000Z");
+
+            // 16 dakikalık uzun aşamada aralıklarla emit geldiği için takılmış görünmez.
+            for (let m = 0; m < 4; m++) {
+              await vi.advanceTimersByTimeAsync(4 * 60_000);
+              ctx.log?.({ text: `long running ${m}` });
+              await vi.advanceTimersByTimeAsync(2_000);
+              await pendingPut;
+            }
+            const longSaved = await repo.getWork(project.id, work.id);
+            expect(workStatus(longSaved!, { locked: true, now: Date.now() })).toEqual({ status: "running", stage: "brief" });
+
+            // Hata ve kapı olayları timer beklemeden anında diske yazılır.
+            const flushAsync = async () => {
+              for (let k = 0; k < 6; k++) await Promise.resolve();
+              await pendingPut;
+            };
+            const putsBeforeErr = statePutCount;
+            ctx.log?.({ level: "error", text: "immediate error event" });
+            await flushAsync();
+            expect(statePutCount).toBeGreaterThan(putsBeforeErr);
+            const putsBeforeGate = statePutCount;
+            ctx.log?.({ text: msg("log.work.waitingGate", { gate: "review" }) });
+            await flushAsync();
+            expect(statePutCount).toBeGreaterThan(putsBeforeGate);
+          },
+          prompt: async (s) => { s.done.generate = new Date().toISOString(); s.done.review = new Date().toISOString(); },
+          generate: async () => {},
+          review: async () => {},
+        },
+      };
+
+      const finished = await runWork(store, work, mod);
+      expect(finished.activity?.some((e) => e.msg === "immediate error event")).toBe(true);
+      const disk = await repo.getWork(project.id, work.id);
+      expect(disk?.activity?.length).toBe(finished.activity?.length);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

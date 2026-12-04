@@ -6,6 +6,7 @@ import type { WorkActivityEntry } from "./state.ts";
 import { summaryStatus, type EpisodeSummary } from "./summaries.ts";
 import { appendWorkActivity, gateMsg, stageMsg } from "./work-activity.ts";
 
+const WORK_LOG_FLUSH_MS = 2_000;
 const putJson = (store: AssetStore, key: string, value: unknown) => store.put(key, new TextEncoder().encode(JSON.stringify(value)), "application/json");
 async function getJson<T>(store: AssetStore, key: string): Promise<T | null> {
   const bytes = await store.get(key);
@@ -850,6 +851,42 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       appendWorkActivity(state, { at: startedAt, stage, level: "stage", text: msg("log.work.stageStart", { stage: stageMsg(stage) }) });
       await putJson(store, workKey(state.projectId, state.id), state);
 
+      let lastPersistedAt = started;
+      let flushTimer: ReturnType<typeof setTimeout> | undefined;
+      let writeChain: Promise<void> = Promise.resolve();
+      const flushNow = (): Promise<void> => {
+        if (flushTimer !== undefined) {
+          clearTimeout(flushTimer);
+          flushTimer = undefined;
+        }
+        lastPersistedAt = Date.now();
+        // Kilit altındaki ara yazmaları seri kuyruğa alır; geçici hata sonraki yazmayı bozmaz.
+        writeChain = writeChain
+          .then(async () => { await putJson(store, workKey(state.projectId, state.id), state); })
+          .catch(() => undefined);
+        return writeChain;
+      };
+      const schedulePersist = (immediate: boolean) => {
+        const elapsed = Date.now() - lastPersistedAt;
+        if (immediate || elapsed >= WORK_LOG_FLUSH_MS) {
+          void flushNow();
+          return;
+        }
+        if (flushTimer === undefined) {
+          flushTimer = setTimeout(() => {
+            flushTimer = undefined;
+            void flushNow();
+          }, WORK_LOG_FLUSH_MS - elapsed);
+        }
+      };
+      const drainPersist = async () => {
+        if (flushTimer !== undefined) {
+          await flushNow();
+          return;
+        }
+        await writeChain;
+      };
+
       const emit = (entry: WorkStageLogInput) => {
         appendWorkActivity(state, {
           stage: entry.stage ?? stage,
@@ -860,14 +897,17 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
           durationMs: entry.durationMs,
           costMicros: entry.costMicros,
         });
+        const isGate = typeof entry.text !== "string" && entry.text.key === "log.work.waitingGate";
+        schedulePersist(entry.level === "error" || isGate);
       };
       const touch = async () => {
         state.heartbeatAt = new Date().toISOString();
-        await putJson(store, workKey(state.projectId, state.id), state);
+        await flushNow();
       };
 
       try {
         await run(state, { signal: opts.signal, log: emit, touch });
+        await drainPersist();
         const ended = Date.now();
         const endedAt = new Date(ended).toISOString();
         const durationMs = ended - started;
@@ -885,11 +925,12 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         });
         await putJson(store, workKey(state.projectId, state.id), state);
       } catch (error) {
+        await drainPersist();
         const failed = Date.now();
         const failedAt = new Date(failed).toISOString();
         const durationMs = failed - started;
         delete state.activeStage;
-        const safe = safeErrorText(error, 300);
+        const safe = safeErrorText(error, 160);
         const message = trText(safe);
         // appendWorkActivity aşama başlangıcında state.activity dizisini oluşturmuş olur.
         const lastErrorLog = state.activity!.slice().reverse().find((a) => a.stage === stage && a.level === "error");

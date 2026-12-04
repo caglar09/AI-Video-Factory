@@ -1,5 +1,5 @@
 import type { AgentDeps, AgentEvent } from "@ys/agents";
-import { MESSAGES, msg, redactMsg, summarizeError, trText, usd, type GateScores, type MessageId, type Msg, type Text } from "@ys/core";
+import { MESSAGES, msg, sanitizeWorkText, trText, usd, type GateScores, type MessageId, type Msg, type Text } from "@ys/core";
 import type { GatewayEvent, MediaGateway } from "@ys/media-gateway";
 import { ACTIVITY_LIMIT, type WorkActivityEntry } from "./state.ts";
 import type { WorkStageLogInput, WorkState } from "./works.ts";
@@ -18,9 +18,9 @@ export function gateMsg(gate: string): Msg | string {
   return hasMessage(key) ? msg(key) : gate;
 }
 
-/** Günlük parametresindeki ham metin veya mesajdaki gizli anahtarları redakte eder. */
-export function sanitizeActivityText(text: Text, maxLen = 240): Text {
-  return typeof text === "string" ? summarizeError(text, maxLen) : redactMsg(text, maxLen);
+/** Günlük parametresindeki ham yanıt gövdesi, sorgu dizesi, prompt yankısı ve gizli anahtarları temizler. */
+export function sanitizeActivityText(text: Text, maxLen = 160): Text {
+  return sanitizeWorkText(text, maxLen);
 }
 
 /** WorkState üzerine son 400 girdiyle sınırlı, redakte edilmiş etkinlik satırı ekler ve heartbeat günceller. */
@@ -80,7 +80,7 @@ function logGatewayEvent(log: (entry: WorkStageLogInput) => void, stage: string,
       durationMs: event.durationMs,
       text: msg(event.fallback ? "log.work.gwFallback" : "log.work.gwFailed", {
         provider: event.providerId,
-        error: sanitizeActivityText(event.error, 180),
+        error: sanitizeActivityText(event.error, 160),
       }),
     });
   }
@@ -116,7 +116,7 @@ function logAgentEvent(log: (entry: WorkStageLogInput) => void, stage: string, e
         agent: event.agent,
         model: event.model,
         attempt: event.attempt,
-        error: sanitizeActivityText(event.error, 180),
+        error: sanitizeActivityText(event.error, 160),
       }),
     });
   } else if (event.type === "done") {
@@ -144,7 +144,7 @@ function logAgentEvent(log: (entry: WorkStageLogInput) => void, stage: string, e
         agent: event.agent,
         model: event.model,
         cost: event.costUsd.toFixed(4),
-        error: sanitizeActivityText(event.error, 180),
+        error: sanitizeActivityText(event.error, 160),
       }),
     });
   }
@@ -157,17 +157,14 @@ export function workAgentDepsWithActivity(
   stage: string,
 ): AgentDeps | undefined {
   if (!log) return agentDeps;
-  const wrapped: AgentDeps = agentDeps ? { ...agentDeps } : {};
   const previous = agentDeps?.onEvent;
-  Object.defineProperty(wrapped, "onEvent", {
-    value: (event: AgentEvent) => {
+  return {
+    ...agentDeps,
+    onEvent: (event: AgentEvent) => {
       previous?.(event);
       logAgentEvent(log, stage, event);
     },
-    enumerable: false,
-    configurable: true,
-  });
-  return wrapped;
+  };
 }
 
 /** Kalite kapısı değerlendirme sonucunu etkinlik günlüğüne yazar. */
