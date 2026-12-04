@@ -239,7 +239,7 @@ describe("game asset form", () => {
     const calls: [string, RequestInit?][] = [];
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       calls.push([url, init]);
-      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Other" }, { id: "p2", name: "Game" }] });
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Other" }, { id: "p2", name: "Game", defaultStylePackId: "flat-explainer" }] });
       if (url === "/api/characters/studio") return json({ characters: [{ id: "hero", name: "Hero", identityCard: { status: "ready" } }] });
       if (url === "/api/projects/p2/works/w1" && init?.method === "POST") return json({ work: { ...waiting, waitingFor: undefined, approved: { review: "now" } } });
       if (url === "/api/projects/p2/works/w1") return json({ work: waiting, job: { status: "running" } });
@@ -254,14 +254,15 @@ describe("game asset form", () => {
     await act(async () => fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } }));
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p2"));
     fireEvent.change(screen.getByLabelText("Stil kaynağı"), { target: { value: "lock" } });
-    fireEvent.change(screen.getByLabelText("Onaylı stil kilidi kimliği"), { target: { value: "flat-explainer" } });
+    expect((screen.getByLabelText("Onaylı stil kilidi kimliği") as HTMLInputElement).value).toBe("flat-explainer");
+    fireEvent.change(screen.getByLabelText("Onaylı stil kilidi kimliği"), { target: { value: "clay-warm" } });
     fireEvent.change(screen.getByLabelText("Varlık adları (satır başına bir tane)"), { target: { value: "Potion" } });
     fireEvent.change(screen.getByLabelText("Onaylı karakter kimlik kartı"), { target: { value: "hero" } });
     (screen.getByLabelText("Ücretli görsel tavanı (USD)") as HTMLInputElement).value = "2";
     await act(async () => fireEvent.submit(document.querySelector("form")!));
     await waitFor(() => expect(screen.getByRole("button", { name: "Onayla" })).toBeTruthy());
     const create = calls.find(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST");
-    expect(JSON.parse(String(create?.[1]?.body))).toMatchObject({ kind: "game-asset", input: { projectId: "p2", styleLockId: "flat-explainer", characterId: "hero", names: ["Potion"], maxCostMicroUsd: 2_000_000 } });
+    expect(JSON.parse(String(create?.[1]?.body))).toMatchObject({ kind: "game-asset", input: { projectId: "p2", styleLockId: "clay-warm", characterId: "hero", names: ["Potion"], maxCostMicroUsd: 2_000_000 } });
     expect(screen.getByAltText("Beyaz zemin")).toBeTruthy();
     expect(screen.getByAltText("Koyu zemin")).toBeTruthy();
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Onayla" })));

@@ -689,7 +689,7 @@ describe("Araçlar", () => {
     await addGalleryItem(fake.store, new Uint8Array([9]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: outputPhoto.id, stage: "generate" }, characterIds: [], tags: [] });
     expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: outputPhoto.id }) }))).toContain("/api/assets/gallery/blobs/");
     const character = await repo.createWork(project.id, "character", { characterId: "mira", budgetUsd: 1 });
-    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: character.id }) }))).toContain('href="/characters"');
+    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: character.id }) }))).toContain('href="/characters/mira"');
     const unnamedCharacter = await repo.createWork(project.id, "character", {});
     expect(text(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: unnamedCharacter.id }) })))).toContain(unnamedCharacter.id);
     const model = await repo.createWork(project.id, "model3d", { prompt: "Model" });
@@ -931,7 +931,7 @@ describe("Project media tabs", () => {
     expect(photos).toContain("Portrait");
     expect(await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "models" }) }))).toContain("3D model · GLB");
     const characters = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "characters" }) }));
-    expect(characters).toContain('href="/characters"');
+    expect(characters).toContain('href="/characters/mira"');
     await expect(ProjectTabPage({ params: Promise.resolve({ id: "../bad", tab: "photos" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "missing" }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
