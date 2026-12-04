@@ -1,4 +1,4 @@
-import { DRAFT_REVIEW, msg, SET_PIECES, type Capability, type Msg, type Text } from "@ys/core";
+import { DRAFT_REVIEW, modelFor, msg, parseAcpChoice, SET_PIECES, type AgentRole, type Capability, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { billing, rankProviders, type GenerationRequest, type ProviderAdapter } from "@ys/media-gateway";
 import { gateBefore, isApproved, motionModeOf, STAGES, type EpisodeState, type MotionMode, type Stage } from "./state.ts";
 import { SHORT } from "./short.ts";
@@ -132,6 +132,34 @@ export interface EstimateContext {
   providers: readonly ProviderAdapter[];
   /** measuredLatency() çıktısı. */
   latency: Record<string, { avgMs: number; n: number }>;
+  /** Kullanıcı model seçimleri (`acp:<ajan>:<model>` rolleri $0 sayılır). */
+  models?: ModelSettings;
+}
+
+const STAGE_ROLES: Record<"style" | "story" | "script" | "cast" | "shots", readonly AgentRole[]> = {
+  style: ["style-picker"],
+  story: ["story-architect"],
+  script: ["screenwriter", "script-doctor"],
+  cast: ["casting-director"],
+  shots: ["director"],
+};
+
+/** Verilen ajan rolü ACP (`acp:<ajan>:<model>`) seçimiyle çalışıyorsa arka uç adını döndürür. */
+const acpBackend = (models: ModelSettings | undefined, role: AgentRole): string | undefined =>
+  models ? parseAcpChoice(modelFor(role, "", models))?.backend : undefined;
+
+/** Tüm roller ACP ise maliyeti $0 ve sağlayıcıyı `acp:<ajan>` olarak döndürür; değilse Claude tahmini kalır. */
+function agentPrice(
+  models: ModelSettings | undefined,
+  roles: readonly AgentRole[],
+  claudeUsd: number,
+): { providerId: string; costUsd: number } {
+  const backends = roles.map((r) => acpBackend(models, r));
+  if (backends.every(Boolean)) {
+    const uniq = [...new Set(backends)];
+    return { providerId: uniq.length === 1 ? `acp:${uniq[0]}` : "acp", costUsd: 0 };
+  }
+  return { providerId: "claude", costUsd: claudeUsd };
 }
 
 export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeOverride?: MotionMode): EpisodeEstimate {
@@ -182,12 +210,12 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   const vector = mode === "vector";
   for (const stage of vector ? (["style", "story", "script", "cast"] as const) : (["style", "story", "script", "cast", "shots"] as const)) {
     const m = AGENT_MODEL[stage]!;
+    const agent = agentPrice(ctx.models, STAGE_ROLES[stage], m.usd + m.usdPerMin * minutes);
     add({
       stage,
-      providerId: "claude",
+      ...agent,
       quantity: 1,
       unit: msg("unit.call"),
-      costUsd: m.usd + m.usdPerMin * minutes,
       seconds: m.sec + m.secPerMin * minutes,
       basis: msg("cost.basis.agents"),
     });
@@ -201,16 +229,23 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   const castNote = !state.cast && msg("cost.basis.castGuess", { characters: chars, locations: locs });
   if (vector) {
     const assets = chars + locs;
+    const charAgent = agentPrice(
+      ctx.models,
+      ["vector-designer:character"],
+      chars * (GATE.planUsd + VECTOR.characterUsd + GATE.extraDraws * VECTOR.backgroundUsd * 2 + GATE.checkUsd * (1 + GATE.extraDraws)),
+    );
+    const locAgent = agentPrice(ctx.models, ["vector-designer:background"], locs * withReality(VECTOR.backgroundUsd));
+    const conceptAgent =
+      charAgent.costUsd === 0 && locAgent.costUsd === 0
+        ? agentPrice(ctx.models, ["vector-designer:character", "vector-designer:background"], 0)
+        : { providerId: "claude", costUsd: charAgent.costUsd + locAgent.costUsd };
     add({
       stage: "concept",
-      providerId: "claude",
+      ...conceptAgent,
       via: msg("cost.via.svg"),
       quantity: assets,
       unit: msg("unit.asset"),
       // Karakterin ilk çizimi Opus, düzeltmeleri Sonnet; mekânlar Sonnet.
-      costUsd:
-        chars * (GATE.planUsd + VECTOR.characterUsd + GATE.extraDraws * VECTOR.backgroundUsd * 2 + GATE.checkUsd * (1 + GATE.extraDraws)) +
-        locs * withReality(VECTOR.backgroundUsd),
       seconds: (Math.ceil(assets / PARALLEL) * VECTOR.assetSec),
       basis: joinText(
         msg("cost.basis.vectorConcept", { character: VECTOR.characterUsd, location: VECTOR.backgroundUsd }),
@@ -259,21 +294,19 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   if (vector) {
     add({
       stage: "shots",
-      providerId: "claude",
+      ...agentPrice(ctx.models, ["vector-director"], scenes * VECTOR.sceneUsd),
       quantity: scenes,
       unit: msg("unit.scene"),
-      costUsd: scenes * VECTOR.sceneUsd,
       seconds: Math.ceil(scenes / PARALLEL) * VECTOR.sceneSec,
       basis: msg("cost.basis.scenes", { usd: VECTOR.sceneUsd }),
     });
     const props = Math.round(scenes * VECTOR.propsPerScene);
     add({
       stage: "keyframes",
-      providerId: "claude",
+      ...agentPrice(ctx.models, ["vector-designer:prop"], props * (withReality(VECTOR.propUsd) + GATE.readyMadeUsd)),
       via: msg("cost.via.svg"),
       quantity: props,
       unit: msg("unit.object"),
-      costUsd: props * (withReality(VECTOR.propUsd) + GATE.readyMadeUsd),
       seconds: Math.ceil(props / PARALLEL) * VECTOR.propSec,
       basis: msg("cost.basis.props"),
     });
@@ -282,11 +315,10 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
       const pieces = state.sets ? Object.values(state.sets).reduce((n, ids) => n + ids.length, 0) : locs * SET_PIECES;
       add({
         stage: "keyframes",
-        providerId: "claude",
+        ...agentPrice(ctx.models, ["set-dresser", "vector-designer:prop"], SET_DRESSING.agentUsd + pieces * (withReality(VECTOR.propUsd) + GATE.readyMadeUsd)),
         via: msg("cost.via.svg"),
         quantity: pieces,
         unit: msg("unit.object"),
-        costUsd: SET_DRESSING.agentUsd + pieces * (withReality(VECTOR.propUsd) + GATE.readyMadeUsd),
         seconds: SET_DRESSING.agentSec + Math.ceil(pieces / PARALLEL) * VECTOR.propSec,
         basis: msg("cost.basis.setDressing", { max: SET_PIECES }),
       });
@@ -296,11 +328,10 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
       const walkers = state.sideViews ? Object.keys(state.sideViews).length : chars;
       add({
         stage: "keyframes",
-        providerId: "claude",
+        ...agentPrice(ctx.models, ["vector-designer:character", "vector-designer:redraw"], walkers * (SIDE_VIEW.drawUsd + SIDE_VIEW.checkUsd + GATE.extraDraws * (SIDE_VIEW.redrawUsd + SIDE_VIEW.checkUsd))),
         via: msg("cost.via.svg"),
         quantity: walkers,
         unit: msg("unit.asset"),
-        costUsd: walkers * (SIDE_VIEW.drawUsd + SIDE_VIEW.checkUsd + GATE.extraDraws * (SIDE_VIEW.redrawUsd + SIDE_VIEW.checkUsd)),
         seconds: Math.ceil(walkers / PARALLEL) * SIDE_VIEW.sec,
         basis: msg("cost.basis.sideViews", { usd: SIDE_VIEW.drawUsd }),
       });
@@ -310,11 +341,10 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
       const rooms = state.backgroundViews ? Object.keys(state.backgroundViews).length : Math.min(REVERSE.max, locs);
       add({
         stage: "keyframes",
-        providerId: "claude",
+        ...agentPrice(ctx.models, ["vector-designer:background"], rooms * (REVERSE_VIEW.drawUsd + REVERSE_VIEW.checkUsd) * (1 + GATE.extraDraws)),
         via: msg("cost.via.svg"),
         quantity: rooms,
         unit: msg("unit.asset"),
-        costUsd: rooms * (REVERSE_VIEW.drawUsd + REVERSE_VIEW.checkUsd) * (1 + GATE.extraDraws),
         seconds: Math.ceil(rooms / PARALLEL) * REVERSE_VIEW.sec,
         basis: msg("cost.basis.reverseViews", { max: REVERSE.max, usd: REVERSE_VIEW.drawUsd }),
       });
@@ -327,11 +357,10 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     const rechecks = Math.ceil(rechecked / REVIEW.perBatch);
     add({
       stage: "keyframes",
-      providerId: "claude",
+      ...agentPrice(ctx.models, ["scene-critic", "vector-director"], (draftBatches + rechecks) * REVIEW.batchUsd + replans * VECTOR.sceneUsd),
       via: msg("cost.via.draftReview"),
       quantity: shotCount,
       unit: msg("unit.frame"),
-      costUsd: (draftBatches + rechecks) * REVIEW.batchUsd + replans * VECTOR.sceneUsd,
       seconds:
         (shotCount + rechecked) * REVIEW.stillSec +
         (Math.ceil(draftBatches / PARALLEL) + Math.ceil(rechecks / PARALLEL)) * REVIEW.batchSec +
@@ -351,12 +380,13 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   const qaOn = state.input.qa !== false;
   const draws = shotCount * (qaOn ? 1 + QA.redrawRate : 1);
   const checks = qaOn ? draws : 0;
+  const qaUsd = qaOn && !acpBackend(ctx.models, "frame-inspector") ? QA.usd : 0;
   if (!vector) add({
     stage: "keyframes",
     providerId: kf.providerId,
     quantity: Math.round(draws),
     unit: msg("unit.image"),
-    costUsd: kf.usd * draws + QA.usd * checks,
+    costUsd: kf.usd * draws + qaUsd * checks,
     seconds: (Math.ceil(shotCount / PARALLEL) * (kf.ms * (draws / Math.max(1, shotCount)) + (qaOn ? QA.ms : 0))) / 1000,
     basis: joinText(
       kf.basis,
@@ -416,10 +446,9 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   // --- yayın paketi: tek yazım çağrısı ve yerel küçük resim
   add({
     stage: "package",
-    providerId: "claude",
+    ...agentPrice(ctx.models, ["packager"], PACKAGE.usd),
     quantity: 1,
     unit: msg("unit.call"),
-    costUsd: PACKAGE.usd,
     seconds: PACKAGE.sec,
     basis: msg("cost.basis.package", { usd: PACKAGE.usd }),
   });
@@ -442,11 +471,10 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   const batches = Math.ceil(shotCount / REVIEW.perBatch);
   add({
     stage: "review",
-    providerId: "claude",
+    ...agentPrice(ctx.models, ["scene-critic"], batches * REVIEW.batchUsd),
     via: msg("cost.via.vision"),
     quantity: shotCount,
     unit: msg("unit.frame"),
-    costUsd: batches * REVIEW.batchUsd,
     seconds: shotCount * REVIEW.stillSec + Math.ceil(batches / PARALLEL) * REVIEW.batchSec,
     basis: msg("cost.basis.review", { n: REVIEW.perBatch, usd: REVIEW.batchUsd }),
   });

@@ -16,7 +16,7 @@ import {
   type ProviderAdapter,
   type Quota,
 } from "@ys/media-gateway";
-import { deadLock, EpisodeRepo, liveLock, type EstimateContext } from "@ys/pipeline/light";
+import { deadLock, EpisodeRepo, liveLock, loadAgentSettings, type EstimateContext } from "@ys/pipeline/light";
 import { createStoreFromEnv, type AssetStore } from "@ys/storage";
 
 /** Monorepo kökü: stüdyo apps/studio içinden çalışır, veriler kökteki .data altındadır. */
@@ -92,9 +92,10 @@ export async function episodeSpentUsd(episodeId: string): Promise<number> {
   return (await init().ledger.spent(episodeId)) / 1_000_000;
 }
 
-/** Tahmin motorunun girdisi: etkin sağlayıcılar ve defterden ölçülen gecikmeler. */
+/** Tahmin motorunun girdisi: etkin sağlayıcılar, defterden ölçülen gecikmeler ve ajan model seçimleri. */
 export async function estimateContext(entries?: readonly CostEntry[]): Promise<EstimateContext> {
-  return { providers: init().providers, latency: measuredLatency(entries ?? await ledgerEntries()) };
+  const { models } = await loadAgentSettings(init().store);
+  return { providers: init().providers, latency: measuredLatency(entries ?? await ledgerEntries()), models };
 }
 
 const QUOTA_TTL_MS = 60_000;
