@@ -9,6 +9,7 @@ import { getJob, repo, store } from "../../../../../lib/server";
 import { Model3dWorkView } from "./model3d-work-view";
 import { EmptyState, OutputCard, WorkShell } from "../../../../../ui/work-shell";
 import { StatusChip } from "../../../../../ui/status-chip";
+import { WorkErrorDetails } from "../../../../../ui/work-error-details";
 import { PhotoRetryButton } from "../../photo-retry-button";
 
 export const dynamic = "force-dynamic";
@@ -32,24 +33,24 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
 
   if (work.kind === "video") {
     const input = VideoWorkInput.safeParse(work.input);
-    if (!input.success) return <WorkShell>{breadcrumb}<p role="status">{t("video.episodeDeleted")}</p></WorkShell>;
+    if (!input.success) return <WorkShell>{breadcrumb}{work.lastError && <WorkErrorDetails error={work.lastError.message} label={t("projects.work.details")} />}<p role="status">{t("video.episodeDeleted")}</p></WorkShell>;
     try { await repo().load(input.data.episodeId); }
     catch (error) {
       if (!isMissingEpisode(error)) throw error;
-      return <WorkShell>{breadcrumb}<p role="status">{t("video.episodeDeleted")}</p></WorkShell>;
+      return <WorkShell>{breadcrumb}{work.lastError && <WorkErrorDetails error={work.lastError.message} label={t("projects.work.details")} />}<p role="status">{t("video.episodeDeleted")}</p></WorkShell>;
     }
-    return <WorkShell>{breadcrumb}<header className="card flex min-w-0 flex-wrap items-center justify-between gap-3"><h1 className="min-w-0 break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1><StatusChip status={status.status} /></header><Link className="text-sm text-accent" href={`/episodes/${input.data.episodeId}`}>{t("video.openEpisode")}</Link></WorkShell>;
+    return <WorkShell>{breadcrumb}<header className="card flex min-w-0 flex-wrap items-center justify-between gap-3"><h1 className="min-w-0 break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1><StatusChip status={status.status} /></header>{work.lastError && <WorkErrorDetails error={work.lastError.message} label={t("projects.work.details")} />}<Link className="text-sm text-accent" href={`/episodes/${input.data.episodeId}`}>{t("video.openEpisode")}</Link></WorkShell>;
   }
 
-  if (work.kind === "model3d") return <WorkShell>{breadcrumb}<Model3dWorkView initialWork={work} initialJob={job} /></WorkShell>;
-  if (work.kind === "game-asset") return <WorkShell>{breadcrumb}<header className="flex min-w-0 flex-wrap items-center justify-between gap-3"><h1 className="min-w-0 break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1><StatusChip status={status.status} /></header><GameAssetForm initialWork={work} /></WorkShell>;
+  if (work.kind === "model3d") return <WorkShell>{breadcrumb}<Model3dWorkView initialWork={work} initialJob={job} />{work.lastError && <WorkErrorDetails error={work.lastError.message} label={t("projects.work.details")} />}</WorkShell>;
+  if (work.kind === "game-asset") return <WorkShell>{breadcrumb}<header className="flex min-w-0 flex-wrap items-center justify-between gap-3"><h1 className="min-w-0 break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1><StatusChip status={status.status} /></header>{work.lastError && <WorkErrorDetails error={work.lastError.message} label={t("projects.work.details")} />}<GameAssetForm initialWork={work} /></WorkShell>;
 
   const outputs = (await listGallery(storage, { projectId: id })).filter((item) => item.source.workId === work.id);
   return <WorkShell>
     {breadcrumb}
     <header className="card flex min-w-0 flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h1 className="break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1><p className="mt-1 text-sm text-muted">{t(`work.kind.${work.kind}.title`)}</p></div><StatusChip status={status.status} /></header>
     {work.waitingFor && <p className="card border-accent/40 text-sm text-accent">{t("projects.work.waiting", { gate: work.waitingFor })}</p>}
-    {work.lastError && <p role="alert" className="card break-words border-bad/40 text-sm text-bad [overflow-wrap:anywhere]">{work.lastError.message}</p>}
+    {work.lastError && <WorkErrorDetails error={work.lastError.message} label={t("projects.work.details")} />}
     {work.kind === "photo" && status.status === "error" && <PhotoRetryButton projectId={id} workId={work.id} initialBudgetUsd={typeof work.input.budgetUsd === "number" ? work.input.budgetUsd : undefined} />}
     {work.kind === "character" && <Link className="text-sm text-accent underline" href={characterHref}>{t("projects.tabs.characters")}</Link>}
     <section className="space-y-3"><h2 className="text-lg font-semibold">{t("projects.detail.outputsSection")}</h2>{outputs.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{outputs.map((item) => <OutputCard key={item.id} className="overflow-hidden p-0"><img className="aspect-square w-full object-cover" src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} /><p className="px-3 py-2 text-xs text-muted">{item.title ?? t("gallery.untitled")}</p></OutputCard>)}</div> : <EmptyState>{t("projects.detail.outputsEmpty")}</EmptyState>}</section>

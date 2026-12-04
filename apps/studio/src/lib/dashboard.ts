@@ -177,7 +177,7 @@ export async function loadDashboardData(now = new Date()): Promise<DashboardData
         waitingItems.push(item);
       } else if (st.status === "error" || st.status === "stalled") {
         error++;
-        errorItems.push(item);
+        errorItems.push({ ...item, href: `/projects/${work.projectId}/works/${work.id}` });
       } else if (st.status === "running") {
         running++;
         runningItems.push(item);
