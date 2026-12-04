@@ -29,7 +29,7 @@ function setup() {
   const pipeline = {
     createBankCharacter: vi.fn(async (o: { name: string }) => {
       created.push(o);
-      return { id: ID, name: o.name } as LibraryCharacter;
+      return { id: ID, name: o.name, key: `${DIR}${ID}.svg` } as LibraryCharacter;
     }),
   };
   return { deps: { pipeline, store, print: (l: string) => lines.push(l) }, lines, created, store };
@@ -53,6 +53,20 @@ describe("bank komutu", () => {
     await bankCommand(deps, "add", undefined, { name: "B", desc: "d", pack: "flat-explainer", reference: "Atatürk" });
     expect(created[1]).toMatchObject({ lineStyle: undefined, reference: "Atatürk" });
     await expect(bankCommand(deps, "add", undefined, { name: "B", desc: "d", pack: "p", line: "kalın" })).rejects.toThrow();
+  });
+
+  it("attaches supplied identity-card reference images and links the resulting SVG", async () => {
+    const { deps, store } = setup();
+    const characterId = "studio-character";
+    store.map.set(`library/characters/${characterId}/character.json`, new TextEncoder().encode(JSON.stringify({ id: characterId, name: "Mina", description: "Mavi ceket", distinctive: [], source: { type: "studio" }, referenceItemIds: [] })));
+    const imageKey = `gallery/blobs/${"a".repeat(64)}.png`;
+    store.map.set(imageKey, new Uint8Array([1, 2, 3]));
+    await bankCommand(deps, "add", undefined, { name: "Mina", desc: "Mavi ceket", pack: "flat-explainer", characterId, referenceImages: JSON.stringify([{ key: imageKey, mimeType: "image/png" }]) });
+    const linked = JSON.parse(new TextDecoder().decode(store.map.get(`library/characters/${characterId}/character.json`)!));
+    expect(linked.vector.bankKey).toBe(`${DIR}${ID}.svg`);
+    expect((deps.pipeline.createBankCharacter as ReturnType<typeof vi.fn>).mock.calls[0]![0].referenceImages).toEqual([{ mimeType: "image/png", data: new Uint8Array([1, 2, 3]) }]);
+    await expect(bankCommand(deps, "add", undefined, { name: "Mina", desc: "x", pack: "flat-explainer", referenceImages: "{}" })).rejects.toThrow("Kimlik kartı referansları geçersiz");
+    await expect(bankCommand(deps, "add", undefined, { name: "Mina", desc: "x", pack: "flat-explainer", referenceImages: JSON.stringify([{ key: `gallery/blobs/${"b".repeat(64)}.png`, mimeType: "image/png" }]) })).rejects.toThrow("görseli bulunamadı");
   });
 
   it("mascot: kısa kimlikle eklenir ve çıkarılır; eksik bilgi ve bilinmeyen alt komut hata", async () => {

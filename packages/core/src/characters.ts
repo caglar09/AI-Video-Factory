@@ -15,6 +15,7 @@ export const SharedCharacter = z.object({
     z.object({ type: z.literal("bank"), key: z.string().regex(/^library\/vector\/character\/[0-9a-f]{32}\.svg$/) }),
     z.object({ type: z.literal("studio") }),
   ]),
+  vector: z.object({ bankKey: z.string().regex(/^library\/vector\/character\/[0-9a-f]{32}\.svg$/) }).optional(),
   referenceItemIds: z.array(z.string()).default([]),
   identityCardId: z.string().optional(),
   createdAt: z.string().optional(),
@@ -44,6 +45,7 @@ export const CharacterUpdate = z.object({
   lineStyle: z.string().optional(),
   referenceItemIds: z.array(z.string()).optional(),
   identityCardId: z.string().optional(),
+  vector: z.object({ bankKey: z.string().regex(/^library\/vector\/character\/[0-9a-f]{32}\.svg$/) }).optional(),
 });
 export type CharacterUpdate = z.input<typeof CharacterUpdate>;
 

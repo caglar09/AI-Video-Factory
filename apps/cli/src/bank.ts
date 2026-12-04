@@ -1,5 +1,6 @@
 import { LineStyle } from "@ys/core";
 import { listLibraryCharacters, setMascot, type EpisodePipeline } from "@ys/pipeline";
+import { CharacterRepository } from "@ys/pipeline/light";
 import type { AssetStore } from "@ys/storage";
 
 export interface BankArgs {
@@ -9,6 +10,8 @@ export interface BankArgs {
   line?: string;
   role?: string;
   reference?: string;
+  referenceImages?: string;
+  characterId?: string;
   series?: string;
   remove?: boolean;
 }
@@ -38,6 +41,17 @@ export async function bankCommand(deps: BankDeps, sub: string | undefined, id: s
     }
     case "add": {
       if (!args.name?.trim() || !args.desc?.trim() || !args.pack) throw new Error("Kullanım: bank add --name \"...\" --desc \"...\" --pack <paket> [--line outline|flat|sketch|ink] [--role \"...\"]");
+      let referenceImages: { key: string; mimeType: string; data: Uint8Array }[] | undefined;
+      if (args.referenceImages) {
+        const entries: unknown = JSON.parse(args.referenceImages);
+        if (!Array.isArray(entries) || entries.some((item: unknown) => !item || typeof item !== "object" || typeof (item as { key?: unknown }).key !== "string" || !/^gallery\/blobs\/[a-f0-9]{64}\.[a-z0-9]+$/.test((item as { key: string }).key) || typeof (item as { mimeType?: unknown }).mimeType !== "string")) throw new Error("Kimlik kartı referansları geçersiz");
+        referenceImages = await Promise.all(entries.map(async (item) => {
+          const entry = item as { key: string; mimeType: string };
+          const data = await deps.store.get(entry.key);
+          if (!data) throw new Error(`Kimlik kartı görseli bulunamadı: ${entry.key}`);
+          return { key: entry.key, mimeType: entry.mimeType, data };
+        }));
+      }
       const c = await deps.pipeline.createBankCharacter({
         name: args.name.trim(),
         description: args.desc.trim(),
@@ -45,7 +59,9 @@ export async function bankCommand(deps: BankDeps, sub: string | undefined, id: s
         pack: args.pack,
         lineStyle: args.line ? LineStyle.parse(args.line) : undefined,
         reference: args.reference?.trim() || undefined,
+        referenceImages: referenceImages?.map(({ mimeType, data }) => ({ mimeType, data })),
       });
+      if (args.characterId) await new CharacterRepository(deps.store).linkVector(args.characterId, c.key);
       deps.print(`${c.id.slice(0, 8)}  ${c.name} bankaya eklendi`);
       return;
     }
