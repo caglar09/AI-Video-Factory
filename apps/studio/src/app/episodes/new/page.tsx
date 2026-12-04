@@ -25,6 +25,12 @@ export default async function NewEpisodePage({ searchParams }: { searchParams: P
     const card = record ? await characters.getIdentityCard(record.id) : null;
     return { ...character, identityCardStatus: card?.status };
   }));
+  const drawingNeeded = await Promise.all(shared.filter((character) => character.source.type === "studio" && !character.vector).map(async (character) => ({
+    id: character.id,
+    name: character.name,
+    description: character.description,
+    identityCardStatus: (await characters.getIdentityCard(character.id))?.status,
+  })));
   const footage = params.kind === "footage";
   const youtube = params.kind === "youtube";
   const motion = params.kind === "motion";
@@ -47,7 +53,7 @@ export default async function NewEpisodePage({ searchParams }: { searchParams: P
           <Link href="/episodes/new?kind=video" className={tab(video)} aria-current={video ? "page" : undefined}>{t("work.kind.video.title")}</Link>
         </nav>
       </div>
-      {footage ? <FootageForm /> : youtube ? <YoutubeForm /> : motion ? <MotionForm /> : <NewEpisodeForm video={video} series={series} initialSeries={params.series || undefined} initialPresenter={params.characterId} bank={bank} samples={samples} />}
+      {footage ? <FootageForm /> : youtube ? <YoutubeForm /> : motion ? <MotionForm /> : <NewEpisodeForm video={video} series={series} initialSeries={params.series || undefined} initialPresenter={params.characterId} bank={bank} drawingNeeded={drawingNeeded} samples={samples} />}
     </div>
   );
 }

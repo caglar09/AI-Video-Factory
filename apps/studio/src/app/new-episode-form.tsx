@@ -15,7 +15,7 @@ import { providerText } from "../lib/text";
 import { useI18n } from "./locale-provider";
 import { CustomStyleEditor } from "./custom-style-editor";
 import { StyleGallery, type SampleKeys } from "./style-gallery";
-import { CharacterBankPicker, type VideoCharacter } from "./character-bank-picker";
+import { CharacterBankPicker, type DrawingNeededCharacter, type VideoCharacter } from "./character-bank-picker";
 
 const LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"];
 
@@ -53,6 +53,7 @@ export function NewEpisodeForm({
   initialSeries,
   initialPresenter,
   bank = [],
+  drawingNeeded = [],
   samples = {},
 }: {
   video?: boolean;
@@ -63,6 +64,7 @@ export function NewEpisodeForm({
   samples?: SampleKeys;
   /** Karakter bankası: yalnız bugünkü bir stil paketiyle çizilmiş (stili kurulabilen, seçilebilir) karakterler. */
   bank?: VideoCharacter[];
+  drawingNeeded?: DrawingNeededCharacter[];
 }) {
   const router = useRouter();
   const { t, fmt, locale } = useI18n();
@@ -291,7 +293,7 @@ export function NewEpisodeForm({
           </div>
           <CustomStyleEditor active={pack === STYLE_CUSTOM} selected={customStyleId} onSelect={(id) => { setCustomStyleId(id); if (id) { setPresenter(""); setBankCast([]); } }} onDirty={setCustomStyleDirty} />
           {mode === "vector" && (
-            <CharacterBankPicker bank={bank} presenter={presenter} setPresenter={setPresenter} cast={bankCast} setCast={setBankCast} disabled={busy} />
+            <CharacterBankPicker bank={bank} drawingNeeded={drawingNeeded} presenter={presenter} setPresenter={setPresenter} cast={bankCast} setCast={setBankCast} disabled={busy} />
           )}
           <StyleGallery samples={samples} pack={pack} onPick={setPack} />
         </Section>

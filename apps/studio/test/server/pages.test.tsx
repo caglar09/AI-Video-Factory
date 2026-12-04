@@ -82,12 +82,13 @@ vi.mock("../../src/app/game-asset-form", () => ({ GameAssetForm: () => <div data
 vi.mock("../../src/app/youtube-form", () => ({ YoutubeForm: () => <div data-youtube-form="" /> }));
 vi.mock("../../src/app/motion-form", () => ({ MotionForm: () => <div data-motion-form="" /> }));
 vi.mock("../../src/app/new-episode-form", () => ({
-  NewEpisodeForm: ({ series, initialSeries, bank, samples, video }: { series: { name: string }[]; initialSeries?: string; bank: { name: string }[]; samples: object; video?: boolean }) => (
+  NewEpisodeForm: ({ series, initialSeries, bank, drawingNeeded, samples, video }: { series: { name: string }[]; initialSeries?: string; bank: { name: string }[]; drawingNeeded: { name: string }[]; samples: object; video?: boolean }) => (
     <div
       data-video={video ? "true" : ""}
       data-form={series.map((s) => s.name).join("|")}
       data-initial={initialSeries ?? ""}
       data-bank={bank.map((c) => c.name).join("|")}
+      data-drawing-needed={drawingNeeded.map((c) => c.name).join("|")}
       data-samples={Object.keys(samples).join("|")}
     />
   ),
@@ -527,7 +528,10 @@ describe("Karakterler sayfası", () => {
     emptyShared.mockRestore();
     await libraryCharacter("b", "Özel");
     await libraryCharacter("c", "Eski paket", "kaldirilmis-paket");
-    expect(await html(NewEpisodePage({ searchParams: Promise.resolve({}) }))).toContain('data-bank="Ada"');
+    await new CharacterRepository(fake.store).create({ name: "Mira", description: "Short hair" });
+    const page = await html(NewEpisodePage({ searchParams: Promise.resolve({}) }));
+    expect(page).toContain('data-bank="Ada"');
+    expect(page).toContain('data-drawing-needed="Mira"');
   });
 
   it("yeni bölüm formuna stil örnekleri gider; örnek yoksa boş", async () => {
