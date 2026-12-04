@@ -229,5 +229,7 @@ export const Timeline = z.object({
   motion: MotionLook.optional(),
   /** 3D sahne (world modu): vektör çekimleri three.js ile, hareketli kamerayla çizilir; eski timeline'da yok. */
   world: z.boolean().optional(),
+  /** Yerel dikey (9:16) bölüm: sahne yüksekliği doldurur; 16:9 Short kesiminde yok. */
+  vertical: z.boolean().optional(),
 });
 export type Timeline = z.infer<typeof Timeline>;

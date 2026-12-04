@@ -234,6 +234,7 @@ export function buildTimeline(
     lineStyle: lineStyleOf(state),
     texture: state.style?.texture ?? stylePackOf(state.style?.pack ?? "")?.texture ?? "none",
     ...(state.input.world ? { world: true } : {}),
+    ...(input.height > input.width ? { vertical: true } : {}),
   };
 }
 

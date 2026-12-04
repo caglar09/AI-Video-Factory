@@ -400,7 +400,7 @@ ${
 - Avoid repetition: consecutive shots must differ in background, framing or layout. Mix wide shots (whole room), medium shots (zoom ~1.3 on people) and close-ups (zoom 1.6–2.2 with focusX/focusY on a face or object).
 ${
         input.vertical
-          ? `- VERTICAL VIDEO (9:16): the 1920×1080 canvas is shown centre-cropped, only about x 240–1680 is visible. Keep every character, prop and text inside x 360–1560; stack instead of spreading side by side; at most 2 characters per shot; prefer medium shots and close-ups.
+          ? `- VERTICAL VIDEO (9:16): the 1920×1080 canvas is scaled to fill the full height and centre-cropped, so only about x 656–1264 is visible (right edge x 1180–1264 sits behind platform UI). Keep every character, prop and text inside x 680–1180; stack vertically or by depth instead of spreading side by side; at most 2 characters per shot; prefer medium shots and close-ups.
 `
           : ""
       }${input.world ? `${WORLD_CAMERA_RULE}\n` : ""}- mood sets the colour grade: day, warm (nostalgia, success), cool (tension, technology), night, dramatic (twist, crisis), neutral. Follow the emotional arc.
