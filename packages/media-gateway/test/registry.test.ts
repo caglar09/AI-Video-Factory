@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { formatText, trText } from "@ys/core";
 import {
   ComfyUiAdapter,
@@ -11,11 +11,12 @@ import {
   geminiTtsPricePer1k,
 } from "../src/index.ts";
 
-const rawEnv = (env: Record<string, string>, dir?: string) => fromEnvTyped(env as NodeJS.ProcessEnv, dir);
+const rawEnv = (env: Record<string, string>, dir?: string, platform?: NodeJS.Platform) =>
+  fromEnvTyped(env as NodeJS.ProcessEnv, dir, undefined, platform);
 
 /** Gerçek process.env yerine sahte değerlerle çağırır; atlanma nedenleri Türkçe metne çevrilir. */
-const createProvidersFromEnv = (env: Record<string, string>, dir?: string) => {
-  const r = rawEnv(env, dir);
+const createProvidersFromEnv = (env: Record<string, string>, dir?: string, platform?: NodeJS.Platform) => {
+  const r = rawEnv(env, dir, platform);
   return { ...r, skipped: r.skipped.map(trText) };
 };
 
@@ -49,6 +50,7 @@ describe("createProvidersFromEnv", () => {
         "omniroute:* (OMNIROUTE_IMAGE_MODEL yok)",
         "local:whisper (YS_WHISPER veya YS_WHISPER_MODEL yok)",
         "cli-image:codex (kapalı; YS_IMAGE_CLI=codex ile aç)",
+        "local:say (kapalı; YS_TTS_LOCAL=say ile aç)",
       ],
     });
   });
@@ -63,6 +65,7 @@ describe("createProvidersFromEnv", () => {
       "omniroute:* (no OMNIROUTE_IMAGE_MODEL)",
       "local:whisper (no YS_WHISPER or YS_WHISPER_MODEL)",
       "cli-image:codex (disabled; enable with YS_IMAGE_CLI=codex)",
+      "local:say (disabled; enable with YS_TTS_LOCAL=say)",
     ]);
     const veo = rawEnv({ GEMINI_API_KEY: "g", GEMINI_VEO_MODEL: "veo-x" }, empty).providers.find((p) => p.id === "gemini:veo")!;
     expect(formatText("en", veo.priceSource!.note)).toBe("Unverified: Veo is no longer on the pricing page (preview shut down)");
@@ -77,6 +80,29 @@ describe("createProvidersFromEnv", () => {
     const enabled = rawEnv({ YS_IMAGE_CLI: "codex" }, mkdtempSync(join(tmpdir(), "ys-comfy-bos-"))).providers.find((provider) => provider.id === "cli-image:codex")!;
     expect(enabled).toMatchObject({ id: "cli-image:codex", capabilities: ["t2i", "i2i_multiref"], limits: { maxRefs: 4 }, local: false, qualityPrior: 0.8, verified: false, price: { unit: "free" } });
     expect(enabled.priceSource?.note).toMatchObject({ key: "price.note.subscriptionQuota" });
+  });
+
+  it("local:say sadece YS_TTS_LOCAL=say ve darwin üzerinde kurulur", () => {
+    const empty = mkdtempSync(join(tmpdir(), "ys-comfy-bos-"));
+    const onMac = rawEnv({ YS_TTS_LOCAL: "say" }, empty, "darwin");
+    expect(onMac.providers.find((p) => p.id === "local:say")).toMatchObject({
+      id: "local:say",
+      local: true,
+      capabilities: ["tts"],
+      qualityPrior: 0.6,
+      verified: false,
+      price: { unit: "free" },
+    });
+    const onLinux = createProvidersFromEnv({ YS_TTS_LOCAL: "say" }, empty, "linux");
+    expect(onLinux.providers.some((p) => p.id === "local:say")).toBe(false);
+    expect(onLinux.skipped).toContain("local:say (yalnızca macOS üzerinde çalışır; mevcut: linux)");
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const unknown = createProvidersFromEnv({ YS_TTS_LOCAL: "kokoro" }, empty, "darwin");
+    expect(unknown.providers.some((p) => p.id === "local:say")).toBe(false);
+    expect(unknown.skipped).toContain("local:say (bilinmeyen YS_TTS_LOCAL değeri: kokoro; desteklenen: say)");
+    expect(warn).toHaveBeenCalledWith("local:say (bilinmeyen YS_TTS_LOCAL değeri: kokoro; desteklenen: say)");
+    warn.mockRestore();
   });
 
   it("COMFYUI_URL var ama manifest yoksa ComfyUI'ı atlar", () => {

@@ -76,6 +76,10 @@ export const COSTS_MESSAGES = {
     tr: "Doğrulanmadı: fiyat sayfasında artık Veo yok (preview kapandı)",
     en: "Unverified: Veo is no longer on the pricing page (preview shut down)",
   },
+  "price.note.localSay": {
+    tr: "macOS yerleşik say komutu; yerel ve ücretsiz (kelime zamanlaması yok)",
+    en: "macOS built-in say command; local and free (no word timestamps)",
+  },
 
   // --- bölüm tahmini (estimate.ts)
   "cost.stage.style": { tr: "Stil", en: "Style" },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderAdapter } from "@ys/media-gateway";
-import { formatText, trText } from "@ys/core";
+import { AGENT_ROLES, formatText, trText, type ModelSettings } from "@ys/core";
 import { estimateEpisode as estimateRaw, progressOf as progressRaw, type EpisodeState } from "../src/light.ts";
 
 /** Tahmini Türkçe metinleriyle karşılaştırmak için: mesajlar trText ile düz metne çevrilir. */
@@ -94,6 +94,36 @@ describe("estimateEpisode", () => {
     const noVideo = estimateEpisode(state({ input: { ...state().input, budgetUsd: 1 } }), { providers: providers.slice(0, 1), latency: {} });
     expect(noVideo.warnings.some((w) => w.includes("i2v"))).toBe(true);
     expect(noVideo.warnings.some((w) => w.includes("bütçe"))).toBe(true);
+  });
+
+  it("acp: ajan rollerini $0 sayar ve local:say seslendirmeyi $0 gösterir", () => {
+    const allAgy = Object.fromEntries(Object.keys(AGENT_ROLES).map((r) => [r, "acp:agy:gemini-4-neon"])) as ModelSettings;
+    const localSay = adapter("local:say", { local: true, capabilities: ["tts"], qualityPrior: 0.6, price: { unit: "free" } });
+
+    const vec = estimateEpisode(
+      state({ input: { ...state().input, sideViews: true, reverseViews: true, setDressing: true } }),
+      { providers: [localSay], latency: {}, models: allAgy },
+      "vector",
+    );
+    expect(vec.rows.find((r) => r.stage === "voice")).toMatchObject({ providerId: "local:say", costUsd: 0 });
+    expect(vec.totalUsd).toBe(0);
+    expect(vec.rows.filter((r) => r.providerId === "acp:agy").length).toBeGreaterThan(0);
+
+    // Farklı ACP arka uçları tek satırda birleşince providerId "acp" olur; kısmi ACP'de Claude kalır.
+    const mixed: ModelSettings = {
+      screenwriter: "acp:agy:m1",
+      "script-doctor": "acp:codex:m2",
+      "frame-inspector": "acp:agy:m1",
+      "vector-designer:character": "acp:agy:m1",
+    };
+    const anim = estimateEpisode(state(), { providers, latency: {}, models: mixed }, "animated");
+    expect(anim.rows.find((r) => r.stage === "script")).toMatchObject({ providerId: "acp", costUsd: 0 });
+    expect(anim.rows.find((r) => r.stage === "keyframes")!.costUsd).toBeCloseTo(13 * 1.45 * 0.03);
+
+    const vecPartial = estimateEpisode(state(), { providers: [localSay], latency: {}, models: mixed }, "vector");
+    const concept = vecPartial.rows.find((r) => r.stage === "concept")!;
+    expect(concept.providerId).toBe("claude");
+    expect(concept.costUsd).toBeGreaterThan(0);
   });
 });
 

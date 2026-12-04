@@ -53,6 +53,26 @@ export const GATEWAY_MESSAGES = {
   "gw.comfy.error": { tr: "ComfyUI hata: {detail}", en: "ComfyUI error: {detail}" },
   "gw.eleven.missing": { tr: "ElevenLabs TTS için voiceId ve text gerekli", en: "ElevenLabs TTS requires voiceId and text" },
   "gw.stt.missing": { tr: "Konuşmadan metin için ses dosyası (source_audio) gerekli", en: "Speech to text requires an audio file (source_audio)" },
+  "gw.say.nonDarwin": {
+    tr: "macOS say TTS yalnızca macOS (darwin) üzerinde çalışır (mevcut: {platform})",
+    en: "macOS say TTS only runs on macOS (darwin) (current: {platform})",
+  },
+  "gw.say.missingText": { tr: "macOS say TTS için metin gerekli", en: "macOS say TTS requires text" },
+  "gw.say.badVoice": { tr: "Geçersiz macOS say ses adı: {voice}", en: "Invalid macOS say voice name: {voice}" },
+  "gw.say.badRate": {
+    tr: "Geçersiz YS_SAY_RATE değeri ({rate}); {min}-{max} arası olmalı",
+    en: "Invalid YS_SAY_RATE value ({rate}); must be between {min} and {max}",
+  },
+  "gw.say.notFound": { tr: "macOS say komutu bulunamadı", en: "macOS say command not found" },
+  "gw.say.unknownVoice": { tr: "Bilinmeyen macOS say sesi: {voice}", en: "Unknown macOS say voice: {voice}" },
+  "gw.say.failed": { tr: "macOS say başarısız: {detail}", en: "macOS say failed: {detail}" },
+  "gw.say.ffmpegMissing": {
+    tr: "ffmpeg bulunamadı: ses dönüşümü için FFmpeg'i kurun ve PATH'e ekleyin",
+    en: "ffmpeg not found: install FFmpeg and add it to PATH for audio conversion",
+  },
+  "gw.say.ffmpegFailed": { tr: "macOS say ses dönüşümü başarısız: {detail}", en: "macOS say audio conversion failed: {detail}" },
+  "gw.say.aborted": { tr: "macOS say ses üretimi iptal edildi", en: "macOS say speech generation aborted" },
+  "gw.say.timeout": { tr: "macOS say ses üretimi zaman aşımına uğradı", en: "macOS say speech generation timed out" },
 
   // Kurulmayan sağlayıcılar (Fiyatlar sayfası, CLI).
   "gw.skip.comfyFile": { tr: "comfy:{id} (workflow dosyası yok: {file})", en: "comfy:{id} (workflow file missing: {file})" },
@@ -69,6 +89,15 @@ export const GATEWAY_MESSAGES = {
   },
   "gw.skip.omnirouteI2I": { tr: "OmniRoute i2i doğrulanmadı ve kapalı (OMNIROUTE_I2I_ENABLED=1 ile yalnızca açıkça etkinleştirilir)", en: "OmniRoute i2i is unverified and disabled (enable explicitly with OMNIROUTE_I2I_ENABLED=1)" },
   "gw.skip.codexImage": { tr: "cli-image:codex (kapalı; YS_IMAGE_CLI=codex ile aç)", en: "cli-image:codex (disabled; enable with YS_IMAGE_CLI=codex)" },
+  "gw.skip.say": { tr: "local:say (kapalı; YS_TTS_LOCAL=say ile aç)", en: "local:say (disabled; enable with YS_TTS_LOCAL=say)" },
+  "gw.skip.sayUnknown": {
+    tr: "local:say (bilinmeyen YS_TTS_LOCAL değeri: {value}; desteklenen: say)",
+    en: "local:say (unknown YS_TTS_LOCAL value: {value}; supported: say)",
+  },
+  "gw.skip.sayDarwin": {
+    tr: "local:say (yalnızca macOS üzerinde çalışır; mevcut: {platform})",
+    en: "local:say (macOS only; current: {platform})",
+  },
   "gw.skip.noKey": { tr: "{scope} ({key} yok)", en: "{scope} (no {key})" },
   "gw.omni.error": { tr: "Gemini Omni hatası: {error}", en: "Gemini Omni error: {error}" },
   "gw.omni.noVideo": { tr: "Gemini Omni video döndürmedi (durum: {status})", en: "Gemini Omni returned no video (status: {status})" },

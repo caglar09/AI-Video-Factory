@@ -232,6 +232,7 @@ A vertical Short (1080×1920) edited from your own videos and photos.
 - Claude agents.
 - Narration (TTS), only when it is on.
 - Speech-to-text, only when transcription is on: ElevenLabs Scribe at about $0.40 per hour, or free with a local whisper.cpp (`YS_WHISPER`, `YS_WHISPER_MODEL`).
+- Local text-to-speech on macOS (opt-in, $0): set `YS_TTS_LOCAL=say` to enable the built-in `say` voice adapter (`local:say`; optional `YS_SAY_VOICE` and `YS_SAY_RATE` overrides). When enabled, `local:say` outranks Gemini TTS at `ultra`/`economy`/`standard` tiers (filtered at `premium`), while ElevenLabs still wins the voice stage when its key is set because it provides `tts_timestamps`.
 
 **From the CLI**
 
