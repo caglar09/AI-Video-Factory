@@ -53,7 +53,7 @@ export default async function NewEpisodePage({ searchParams }: { searchParams: P
           <Link href="/episodes/new?kind=video" className={tab(video)} aria-current={video ? "page" : undefined}>{t("work.kind.video.title")}</Link>
         </nav>
       </div>
-      {footage ? <FootageForm /> : youtube ? <YoutubeForm /> : motion ? <MotionForm /> : <NewEpisodeForm video={video} projectId={params.project} series={series} initialSeries={params.series || undefined} initialPresenter={params.characterId} bank={bank} drawingNeeded={drawingNeeded} samples={samples} />}
+      {footage ? <FootageForm projectId={params.project} /> : youtube ? <YoutubeForm projectId={params.project} /> : motion ? <MotionForm projectId={params.project} /> : <NewEpisodeForm video={video} projectId={params.project} series={series} initialSeries={params.series || undefined} initialPresenter={params.characterId} bank={bank} drawingNeeded={drawingNeeded} samples={samples} />}
     </div>
   );
 }

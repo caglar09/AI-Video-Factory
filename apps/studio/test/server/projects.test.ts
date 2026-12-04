@@ -1,7 +1,8 @@
 import { hostname } from "node:os";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { JsonlLedger } from "@ys/media-gateway";
-import { addGalleryItem, CharacterRepository, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { acquireLock, addGalleryItem, CharacterRepository, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { VideoWorkInput } from "@ys/core/video-presets";
 import { putJson } from "@ys/storage";
 import { resetStudio } from "./fakes.ts";
 
@@ -108,14 +109,22 @@ describe("Projects API and detail loader", () => {
     expect(plainResponse.projectId).toBe(project.id);
     const projectWorks = await projects.listWorks(project.id);
     expect(projectWorks.find((work) => work.input.episodeId === response.id)?.input).toMatchObject({ episodeId: response.id, preset: "youtube" });
-    expect(projectWorks.find((work) => work.input.episodeId === plainResponse.id)?.input).toEqual({ episodeId: plainResponse.id, projectCreatedForEpisode: false });
+    expect(projectWorks.find((work) => work.input.episodeId === plainResponse.id)?.input).toMatchObject({ episodeId: plainResponse.id, projectCreatedForEpisode: false });
+    expect(VideoWorkInput.safeParse(projectWorks.find((work) => work.input.episodeId === plainResponse.id)?.input).success).toBe(true);
     const defaultVideo = await episodesRoute.POST(req("POST", { topic: "Default project video" }));
     const defaultResponse = await defaultVideo.json() as { id: string; projectId: string };
     expect((await projects.get(defaultResponse.projectId))?.name).toBe("Genel");
     expect((await projects.listWorks(defaultResponse.projectId)).some((work) => work.input.episodeId === defaultResponse.id)).toBe(true);
+    const concurrent = await Promise.all(["Concurrent A", "Concurrent B"].map(async (topic) => {
+      const response = await episodesRoute.POST(req("POST", { topic }));
+      return { status: response.status, body: await response.json() as { id?: string; projectId?: string } };
+    }));
+    expect(concurrent.some((entry) => entry.status === 200)).toBe(true);
+    expect(new Set(concurrent.filter((entry) => entry.status === 200).map((entry) => entry.body.projectId))).toEqual(new Set([defaultResponse.projectId]));
+    expect((await projects.list()).filter((entry) => entry.name === "Genel")).toHaveLength(1);
     expect((await episodesRoute.POST(req("POST", { topic: "Invalid project", projectId: false }))).status).toBe(400);
     expect((await episodesRoute.POST(req("POST", { topic: "Missing plain project", projectId: "missing-project" }))).status).toBe(404);
-    expect((await episodesRoute.POST(req("POST", { topic: "Missing project", videoPreset: "youtube", projectId: "missing-project" }))).status).toBe(500);
+    expect((await episodesRoute.POST(req("POST", { topic: "Missing project", videoPreset: "youtube", projectId: "missing-project" }))).status).toBe(404);
 
     const save = vi.spyOn(server.repo(), "save").mockRejectedValue(new Error("episode write failed"));
     try {
@@ -135,7 +144,7 @@ describe("Projects API and detail loader", () => {
   });
 
   it("cleans up an episode when the default-project work write fails", async () => {
-    const saveWork = vi.spyOn(ProjectRepo.prototype, "saveWork").mockRejectedValue(new Error("work write failed"));
+    const saveWork = vi.spyOn(ProjectRepo.prototype, "createWork").mockRejectedValue(new Error("work write failed"));
     try {
       expect((await episodesRoute.POST(req("POST", { topic: "Failed default project" }))).status).toBe(500);
     } finally {
@@ -156,12 +165,56 @@ describe("Projects API and detail loader", () => {
     const applyResult = await applied.json() as { linkedEpisodes: number; createdDefault: boolean };
     expect(applyResult.linkedEpisodes).toBe(previewResult.linkedEpisodes);
     expect(applyResult.createdDefault).toBe(previewResult.createdDefault);
+    const general = (await new ProjectRepo(server.store()).list()).find((project) => project.name === "Genel");
+    const migrated = general && (await new ProjectRepo(server.store()).listWorks(general.id)).find((work) => work.input.episodeId === episodeId);
+    expect(VideoWorkInput.safeParse(migrated?.input).data?.migration).toBe("phase7");
     const rollback = await migrateRoute.POST(req("POST", { action: "rollback" }, TR, url));
     expect(await rollback.json()).toMatchObject({ removedWorks: applyResult.linkedEpisodes });
     expect((await new ProjectRepo(server.store()).list()).map(({ name }) => name).sort()).toEqual(before.map(({ name }) => name).sort());
     expect((await server.repo().load(episodeId)).input.topic).toBe("Konu");
     expect((await migrateRoute.POST(req("POST", { action: "invalid" }, TR, url))).status).toBe(400);
     expect((await migrateRoute.POST(req("POST", "{", TR, url))).status).toBe(500);
+  });
+
+  it("refuses migration apply and rollback while any job or episode run is active", async () => {
+    const url = "http://localhost:3100/api/projects/migrate";
+    server.startJob("unrelated-running-job", "job.photo", []);
+    expect((await migrateRoute.POST(req("POST", { action: "apply" }, TR, url))).status).toBe(409);
+    server.forgetJob("unrelated-running-job");
+
+    const episodeId = "phase7-running-lock";
+    await server.repo().save({ id: episodeId, createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState);
+    const release = await acquireLock(server.store(), episodeId);
+    try {
+      expect((await migrateRoute.POST(req("POST", { action: "rollback" }, TR, url))).status).toBe(409);
+    } finally {
+      await release();
+    }
+  });
+
+  it("skips broken episode locks and reports them instead of failing the migration", async () => {
+    const episodeId = "phase7-invalid-run-lock";
+    await server.repo().save({ id: episodeId, createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState);
+    await server.store().put(`episodes/${episodeId}/run.lock.json`, new TextEncoder().encode("{"), "application/json");
+    const response = await migrateRoute.POST(req("POST", { action: "apply" }, TR, "http://localhost:3100/api/projects/migrate"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ skippedEpisodes: expect.any(Number), skippedEpisodeIds: expect.arrayContaining([episodeId]) });
+  });
+
+  it("returns a server error when migration cannot read a lock for a reason other than invalid JSON", async () => {
+    const episodeId = "phase7-lock-read-error";
+    await server.repo().save({ id: episodeId, createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState);
+    const storage = server.store();
+    const original = storage.get.bind(storage);
+    const get = vi.spyOn(storage, "get").mockImplementation(async (key) => {
+      if (key === `episodes/${episodeId}/run.lock.json`) throw new Error("disk read failed");
+      return original(key);
+    });
+    try {
+      expect((await migrateRoute.POST(req("POST", { action: "apply" }, TR, "http://localhost:3100/api/projects/migrate"))).status).toBe(500);
+    } finally {
+      get.mockRestore();
+    }
   });
 
   it("handles GET/PATCH/DELETE on /api/projects/[id] with validation, promote, impact, and busy lock", async () => {

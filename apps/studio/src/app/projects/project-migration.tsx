@@ -66,11 +66,13 @@ export function ProjectMigration() {
             skipped: preview.skippedEpisodes,
             created: t(preview.createdDefault ? "projects.migrate.generalWillCreate" : "projects.migrate.generalExists"),
           })}
+        {preview.skippedEpisodeIds?.length ? <p className="mt-1 text-xs text-muted">{t("projects.migrate.skippedIds", { ids: preview.skippedEpisodeIds.join(", ") })}</p> : null}
       </div>}
       {outcome && <p role="status" className="text-sm">
         {outcome.action === "apply"
           ? t("projects.migrate.done", { linked: outcome.result.linkedEpisodes, marked: outcome.result.markedProjects, skipped: outcome.result.skippedEpisodes })
           : t("projects.migrate.rolledBack", { works: outcome.result.removedWorks, projects: outcome.result.restoredProjects })}
+        {outcome.action === "apply" && outcome.result.skippedEpisodeIds?.length ? <span> {t("projects.migrate.skippedIds", { ids: outcome.result.skippedEpisodeIds.join(", ") })}</span> : null}
       </p>}
       <div className="flex flex-wrap gap-2">
         {!preview && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void run("preview")}>

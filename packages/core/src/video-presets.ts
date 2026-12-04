@@ -14,11 +14,12 @@ export const VIDEO_PRESETS: Record<VideoPresetId, { aspectRatio: string; vertica
 
 export const VideoWorkInput = z.object({
   episodeId: z.string().regex(/^[a-z0-9][a-z0-9-]{0,120}$/),
-  preset: VideoPresetIdSchema,
-  characterIds: z.array(z.string().regex(/^[a-f0-9]{32}$/)).max(6),
+  preset: VideoPresetIdSchema.optional(),
+  characterIds: z.array(z.string().regex(/^[a-f0-9]{32}$/)).max(6).optional(),
   stylePack: z.string().min(1).optional(),
   lineStyle: z.enum(["outline", "flat", "sketch", "ink"]).optional(),
   projectCreatedForEpisode: z.boolean().optional(),
+  migration: z.literal("phase7").optional(),
 });
 export type VideoWorkInput = z.infer<typeof VideoWorkInput>;
 

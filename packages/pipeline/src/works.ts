@@ -25,10 +25,13 @@ export interface Project {
 }
 
 const projectMigrationKey = "projects/.migrations/phase7.json";
+const projectMigrationLockKey = "projects/.migrations/phase7.lock";
+const projectMigrationLockId = "phase7-migration";
 interface ProjectMigrationRecord {
   addedWorks: { projectId: string; workId: string }[];
   markedProjects: string[];
   createdDefaultProjectId?: string;
+  createdDefaultIntent?: boolean;
 }
 
 export interface EpisodeMigrationResult {
@@ -36,6 +39,7 @@ export interface EpisodeMigrationResult {
   linkedEpisodes: number;
   markedProjects: number;
   skippedEpisodes: number;
+  skippedEpisodeIds: string[];
   removedWorks: number;
   restoredProjects: number;
   removedDefault: boolean;
@@ -152,12 +156,39 @@ export class ProjectRepo {
   }
 }
 
+async function findOrCreateGeneralProject(store: AssetStore): Promise<Project> {
+  const repo = new ProjectRepo(store);
+  return (await repo.list()).find((project) => project.name.trim().toLocaleLowerCase("tr") === "genel") ?? repo.create("Genel");
+}
+
+/** Varsayılan projeyi aynı kilitle oluşturur; eşzamanlı episode istekleri aynı projeyi alır. */
+export async function getOrCreateGeneralProject(store: AssetStore): Promise<Project> {
+  const release = await acquireLockForKey(store, projectMigrationLockId, projectMigrationLockKey);
+  try { return await findOrCreateGeneralProject(store); }
+  finally { await release(); }
+}
+
 /** Projesiz eski videolara yalnız work meta kaydı ekler; bölüm dosyalarına dokunmaz. */
 export async function migrateEpisodes(store: AssetStore, options: { dryRun?: boolean; rollback?: boolean } = {}): Promise<EpisodeMigrationResult> {
+  if (options.dryRun && !options.rollback) return migrateEpisodesUnlocked(store, options);
+  const release = await acquireLockForKey(store, projectMigrationLockId, projectMigrationLockKey);
+  try { return await migrateEpisodesUnlocked(store, options); }
+  finally { await release(); }
+}
+
+async function migrationEpisodeLock(store: AssetStore, episodeId: string): Promise<"running" | "invalid" | undefined> {
+  try { return await liveLock(store, episodeId) ? "running" : undefined; }
+  catch (error) {
+    if (isLocalizedError(error) && error.text.key === "err.lock.invalid") return "invalid";
+    throw error;
+  }
+}
+
+async function migrateEpisodesUnlocked(store: AssetStore, options: { dryRun?: boolean; rollback?: boolean }): Promise<EpisodeMigrationResult> {
   const repo = new ProjectRepo(store);
   const manifestBytes = await store.get(projectMigrationKey);
   const manifest = manifestBytes ? JSON.parse(new TextDecoder().decode(manifestBytes)) as ProjectMigrationRecord : { addedWorks: [], markedProjects: [] };
-  const result: EpisodeMigrationResult = { createdDefault: false, linkedEpisodes: 0, markedProjects: 0, skippedEpisodes: 0, removedWorks: 0, restoredProjects: 0, removedDefault: false };
+  const result: EpisodeMigrationResult = { createdDefault: false, linkedEpisodes: 0, markedProjects: 0, skippedEpisodes: 0, skippedEpisodeIds: [], removedWorks: 0, restoredProjects: 0, removedDefault: false };
 
   if (options.rollback) {
     if (!manifestBytes) return result;
@@ -173,10 +204,13 @@ export async function migrateEpisodes(store: AssetStore, options: { dryRun?: boo
         result.restoredProjects++;
       }
     }
-    if (manifest.createdDefaultProjectId && await repo.get(manifest.createdDefaultProjectId) &&
-      (await store.list(`projects/${manifest.createdDefaultProjectId}/`)).filter((key) => key !== projectKey(manifest.createdDefaultProjectId!)).length === 0 &&
-      (await listGallery(store, { projectId: manifest.createdDefaultProjectId })).length === 0) {
-      await store.delete(projectKey(manifest.createdDefaultProjectId));
+    const defaultProjectId = manifest.createdDefaultIntent
+      ? manifest.createdDefaultProjectId ?? (await repo.list()).find((project) => project.name.trim().toLocaleLowerCase("tr") === "genel")?.id
+      : undefined;
+    if (defaultProjectId && await repo.get(defaultProjectId) &&
+      (await store.list(`projects/${defaultProjectId}/`)).filter((key) => key !== projectKey(defaultProjectId)).length === 0 &&
+      (await listGallery(store, { projectId: defaultProjectId })).length === 0) {
+      await store.delete(projectKey(defaultProjectId));
       result.removedDefault = true;
     }
     await store.delete(projectMigrationKey);
@@ -189,22 +223,26 @@ export async function migrateEpisodes(store: AssetStore, options: { dryRun?: boo
   const episodes = (await store.list("episodes/")).filter((key) => /^episodes\/[^/]+\/state\.json$/.test(key));
   const linkedIds = new Set(projectWorks.flatMap(([, works]) => works.filter((work) => work.kind === "video").map((work) => work.input.episodeId).filter((id): id is string => typeof id === "string")));
   const unlinked = episodes.map((key) => key.split("/")[1]!).filter((id) => !linkedIds.has(id));
-  const locks = await Promise.all(unlinked.map((id) => liveLock(store, id)));
+  const locks = await Promise.all(unlinked.map((id) => migrationEpisodeLock(store, id)));
   result.createdDefault = !projects.some((project) => project.name.trim().toLocaleLowerCase("tr") === "genel");
   result.linkedEpisodes = unlinked.filter((_, index) => !locks[index]).length;
-  result.skippedEpisodes = locks.filter(Boolean).length;
+  result.skippedEpisodeIds = unlinked.filter((_, index) => Boolean(locks[index]));
+  result.skippedEpisodes = result.skippedEpisodeIds.length;
   result.markedProjects = toMark.length;
   if (options.dryRun) return result;
 
   result.linkedEpisodes = 0;
   result.skippedEpisodes = 0;
-  const general = projects.find((project) => project.name.trim().toLocaleLowerCase("tr") === "genel") ?? await repo.create("Genel");
-  const createdDefaultProjectId = result.createdDefault ? general.id : manifest.createdDefaultProjectId;
+  result.skippedEpisodeIds = [];
   const nextManifest: ProjectMigrationRecord = {
     addedWorks: [...manifest.addedWorks],
     markedProjects: [...manifest.markedProjects],
-    ...(createdDefaultProjectId ? { createdDefaultProjectId } : {}),
+    ...(manifest.createdDefaultProjectId ? { createdDefaultProjectId: manifest.createdDefaultProjectId } : {}),
+    ...(result.createdDefault || manifest.createdDefaultIntent ? { createdDefaultIntent: true } : {}),
   };
+  await putJson(store, projectMigrationKey, nextManifest);
+  const general = projects.find((project) => project.name.trim().toLocaleLowerCase("tr") === "genel") ?? await repo.create("Genel");
+  nextManifest.createdDefaultProjectId ??= general.id;
   await putJson(store, projectMigrationKey, nextManifest);
   for (const projectId of toMark) {
     if (!nextManifest.markedProjects.includes(projectId)) nextManifest.markedProjects.push(projectId);
@@ -214,6 +252,7 @@ export async function migrateEpisodes(store: AssetStore, options: { dryRun?: boo
   for (const [index, episodeId] of unlinked.entries()) {
     if (locks[index]) {
       result.skippedEpisodes++;
+      result.skippedEpisodeIds.push(episodeId);
       continue;
     }
     let release: (() => Promise<void>) | undefined;
@@ -230,6 +269,7 @@ export async function migrateEpisodes(store: AssetStore, options: { dryRun?: boo
     } catch (error) {
       if (isLocalizedError(error) && error.text.key === "err.lock.busy") {
         result.skippedEpisodes++;
+        result.skippedEpisodeIds.push(episodeId);
       } else throw error;
     } finally {
       await release?.();

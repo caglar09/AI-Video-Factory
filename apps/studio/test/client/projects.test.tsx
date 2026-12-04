@@ -142,18 +142,20 @@ describe("ProjectMigration", () => {
     const api = vi.fn(async (_url: string, init?: RequestInit) => {
       const action = (JSON.parse(String(init?.body)) as { action: string }).action;
       return json(action === "preview"
-        ? { createdDefault: true, linkedEpisodes: 2, markedProjects: 1, skippedEpisodes: 1 }
+        ? { createdDefault: true, linkedEpisodes: 2, markedProjects: 1, skippedEpisodes: 1, skippedEpisodeIds: ["e-skip"] }
         : action === "apply"
-          ? { linkedEpisodes: 2, markedProjects: 1, skippedEpisodes: 1 }
+          ? { linkedEpisodes: 2, markedProjects: 1, skippedEpisodes: 1, skippedEpisodeIds: ["e-skip"] }
           : { removedWorks: 2, restoredProjects: 1 });
     });
     vi.stubGlobal("fetch", api);
     renderIn(<ProjectMigration />);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Değişiklikleri önizle" })));
     expect(screen.getByRole("status").textContent).toContain("2 video bağlanacak");
+    expect(screen.getByRole("status").textContent).toContain("Atlanan videolar: e-skip");
     expect(api).toHaveBeenLastCalledWith("/api/projects/migrate", expect.objectContaining({ body: JSON.stringify({ action: "preview" }) }));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Migrasyonu uygula" })));
     expect(screen.getByRole("status").textContent).toContain("2 video bağlandı");
+    expect(screen.getByRole("status").textContent).toContain("Atlanan videolar: e-skip");
     expect(router.refresh).toHaveBeenCalledTimes(1);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Migrasyonu geri al" })));
     expect(screen.getByRole("status").textContent).toContain("2 iş bağlantısı kaldırıldı");

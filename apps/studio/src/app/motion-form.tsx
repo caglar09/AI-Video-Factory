@@ -26,7 +26,7 @@ interface Item {
  * (footage yüklemesiyle), anlatım (varsayılan kapalı: müzik ve efekt). Gönderince bölüm açılır ve yönetmen filmi yazar
  * (senaryo onayında durur).
  */
-export function MotionForm() {
+export function MotionForm({ projectId }: { projectId?: string }) {
   const router = useRouter();
   const { t } = useI18n();
   const [items, setItems] = useState<Item[]>([]);
@@ -58,6 +58,7 @@ export function MotionForm() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
+          ...(projectId ? { projectId } : {}),
           topic: form.get("topic"),
           lang: form.get("lang"),
           voiceId: form.get("voiceId"),

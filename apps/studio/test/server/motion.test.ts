@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EpisodeInput, EpisodeState } from "@ys/pipeline/light";
+import { ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { lastChild, registry, resetStudio, spawn } from "./fakes.ts";
 
 vi.mock("server-only", () => ({}));
@@ -45,8 +45,10 @@ async function staged(name = "logo.jpg", bytes: Uint8Array<ArrayBuffer> = JPEG, 
 describe("hareketli grafik filmi oluşturma", () => {
   it("yatay film: görseller bekleyen, renkler süzülür, senaryo işi başlar", async () => {
     const key = await staged();
+    const project = await new ProjectRepo(server.store()).create("Motion project");
     const res = await create({
       topic: "  Hızlı derleme  ",
+      projectId: project.id,
       lang: "en",
       voiceId: "v1",
       tier: "premium",
@@ -58,6 +60,7 @@ describe("hareketli grafik filmi oluşturma", () => {
     });
     expect(res.status).toBe(200);
     const { id } = (await res.json()) as { id: string };
+    expect((await new ProjectRepo(server.store()).listWorks(project.id)).some((work) => work.input.episodeId === id)).toBe(true);
     const state = (await server.repo().load(id)) as EpisodeState;
     expect(state.input).toMatchObject({
       topic: "Hızlı derleme",

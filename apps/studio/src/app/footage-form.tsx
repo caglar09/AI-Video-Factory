@@ -37,7 +37,7 @@ export async function uploadFile(file: File): Promise<{ key: string } | { error:
  * Kendi görüntünden Short (footage modu, 22 Kas): videolar ve resimler seçilince hemen yüklenir; süre, anlatım, konuşma
  * dökümü, ekran yazıları ve ses seçenekleri; gönderince bölüm açılır ve kurgu yazılır (kurgu onayında durur).
  */
-export function FootageForm() {
+export function FootageForm({ projectId }: { projectId?: string }) {
   const router = useRouter();
   const { t } = useI18n();
   const [items, setItems] = useState<Item[]>([]);
@@ -67,6 +67,7 @@ export function FootageForm() {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
+          ...(projectId ? { projectId } : {}),
           topic: form.get("topic"),
           lang: form.get("lang"),
           voiceId: form.get("voiceId"),

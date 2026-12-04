@@ -6,7 +6,7 @@ import { formatText, isLocalizedError, WORK_KINDS_BY_ID } from "@ys/core";
 import { FsAssetStore, putJson } from "@ys/storage";
 import { GATES, STAGES, type EpisodeState } from "../src/state.ts";
 import { summarizeEpisode } from "../src/summaries.ts";
-import { addGalleryItem, deleteProject, isAutoVideoProject, listGallery, migrateEpisodes, projectDeleteImpact, ProjectRepo, projectPrefixes, projectSummaries, runWork, workStatus, type WorkState } from "../src/works.ts";
+import { addGalleryItem, deleteProject, getOrCreateGeneralProject, isAutoVideoProject, listGallery, migrateEpisodes, projectDeleteImpact, ProjectRepo, projectPrefixes, projectSummaries, runWork, workStatus, type WorkState } from "../src/works.ts";
 
 class FakeStore {
   files = new Map<string, Uint8Array>();
@@ -20,6 +20,32 @@ class FakeStore {
     this.files.set(key, bytes.slice());
     return true;
   }
+}
+
+function pausedMigrationStore() {
+  let onManifest!: () => void;
+  let onSecondLockRead!: () => void;
+  let openGate!: () => void;
+  const manifest = new Promise<void>((resolve) => { onManifest = resolve; });
+  const secondLockRead = new Promise<void>((resolve) => { onSecondLockRead = resolve; });
+  const gate = new Promise<void>((resolve) => { openGate = resolve; });
+  class PausedStore extends FakeStore {
+    lockReads = 0;
+    paused = false;
+    override async get(key: string): Promise<Uint8Array | null> {
+      if (key === "projects/.migrations/phase7.lock" && ++this.lockReads === 2) onSecondLockRead();
+      return super.get(key);
+    }
+    override async put(key: string, bytes: Uint8Array): Promise<string> {
+      if (key === "projects/.migrations/phase7.json" && !this.paused) {
+        this.paused = true;
+        onManifest();
+        await gate;
+      }
+      return super.put(key, bytes);
+    }
+  }
+  return { store: new PausedStore(), manifest, secondLockRead, resume: openGate };
 }
 
 const store = () => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-works-")));
@@ -102,6 +128,97 @@ describe("ProjectRepo", () => {
 });
 
 describe("migrateEpisodes", () => {
+  it("serializes concurrent apply calls so only one work is written", async () => {
+    const { store: s, manifest, secondLockRead, resume } = pausedMigrationStore();
+    await putJson(s, "episodes/2026-parallel/state.json", { id: "2026-parallel", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    const first = migrateEpisodes(s);
+    await manifest;
+    const second = migrateEpisodes(s).then((value) => ({ value }), (error: unknown) => ({ error }));
+    await secondLockRead;
+    const contention = await second;
+    expect("error" in contention && isLocalizedError(contention.error) && contention.error.text.key).toBe("err.lock.busy");
+    resume();
+    await first;
+    const general = (await new ProjectRepo(s).list())[0]!;
+    expect(await new ProjectRepo(s).listWorks(general.id)).toHaveLength(1);
+  });
+
+  it("blocks a rollback that races with apply, then allows the rollback to remove its work", async () => {
+    const { store: s, manifest, secondLockRead, resume } = pausedMigrationStore();
+    await putJson(s, "episodes/2026-parallel-rollback/state.json", { id: "2026-parallel-rollback", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    const first = migrateEpisodes(s);
+    await manifest;
+    const competingRollback = migrateEpisodes(s, { rollback: true }).then((value) => ({ value }), (error: unknown) => ({ error }));
+    await secondLockRead;
+    const contention = await competingRollback;
+    expect("error" in contention && isLocalizedError(contention.error) && contention.error.text.key).toBe("err.lock.busy");
+    resume();
+    await first;
+    expect(await migrateEpisodes(s, { rollback: true })).toMatchObject({ removedWorks: 1 });
+    expect(await new ProjectRepo(s).list()).toEqual([]);
+  });
+
+  it("returns the same General project for concurrent video creation", async () => {
+    const s = new FakeStore();
+    const projects = await Promise.allSettled([getOrCreateGeneralProject(s), getOrCreateGeneralProject(s)]);
+    expect(projects.some((project) => project.status === "fulfilled")).toBe(true);
+    expect(await new ProjectRepo(s).list()).toHaveLength(1);
+  });
+
+  it("keeps a recorded migration-created General ID during later apply", async () => {
+    const s = new FakeStore();
+    const repo = new ProjectRepo(s);
+    const general = await repo.create("Genel");
+    await putJson(s, "projects/.migrations/phase7.json", {
+      addedWorks: [], markedProjects: [], createdDefaultIntent: true, createdDefaultProjectId: general.id,
+    });
+    expect(await migrateEpisodes(s)).toMatchObject({ createdDefault: false, linkedEpisodes: 0 });
+    expect(await repo.get(general.id)).toEqual(general);
+  });
+
+  it("skips invalid episode locks and reports the affected episode", async () => {
+    const s = new FakeStore();
+    const general = await new ProjectRepo(s).create("Genel");
+    await putJson(s, "episodes/2026-invalid-lock/state.json", { id: "2026-invalid-lock", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    await s.put("episodes/2026-invalid-lock/run.lock.json", new TextEncoder().encode("{"));
+    expect(await migrateEpisodes(s)).toMatchObject({ linkedEpisodes: 0, skippedEpisodes: 1, skippedEpisodeIds: ["2026-invalid-lock"] });
+    expect(await new ProjectRepo(s).listWorks(general.id)).toEqual([]);
+  });
+
+  it("propagates lock-store failures that are not malformed lock records", async () => {
+    class ReadFailStore extends FakeStore {
+      override async get(key: string): Promise<Uint8Array | null> {
+        if (key === "episodes/2026-lock-read-failure/run.lock.json") throw new Error("lock read failed");
+        return super.get(key);
+      }
+    }
+    const s = new ReadFailStore();
+    await putJson(s, "episodes/2026-lock-read-failure/state.json", { id: "2026-lock-read-failure", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    await expect(migrateEpisodes(s, { dryRun: true })).rejects.toThrow("lock read failed");
+  });
+
+  it("undoes an empty General project left after creation but before its manifest ID is written", async () => {
+    class CrashWindowStore extends FakeStore {
+      manifestWrites = 0;
+      projectWritten = false;
+      override async put(key: string, bytes: Uint8Array): Promise<string> {
+        if (key.startsWith("projects/") && key.endsWith("/project.json") && JSON.parse(new TextDecoder().decode(bytes)).name === "Genel") this.projectWritten = true;
+        if (key === "projects/.migrations/phase7.json" && ++this.manifestWrites === 2 && this.projectWritten) throw new Error("simulated crash window");
+        return super.put(key, bytes);
+      }
+      override async delete(key: string): Promise<void> {
+        return super.delete(key);
+      }
+    }
+    const s = new CrashWindowStore();
+    await putJson(s, "episodes/2026-crash/state.json", { id: "2026-crash", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
+    await expect(migrateEpisodes(s)).rejects.toThrow("simulated crash window");
+    expect((await new ProjectRepo(s).list()).map((project) => project.name)).toContain("Genel");
+    expect(await migrateEpisodes(s, { rollback: true })).toMatchObject({ removedDefault: true });
+    expect(await new ProjectRepo(s).list()).toEqual([]);
+    expect(await s.get("episodes/2026-crash/state.json")).not.toBeNull();
+  });
+
   it("previews, migrates idempotently, and reverses only migration metadata", async () => {
     const s = new FakeStore();
     const repo = new ProjectRepo(s);
@@ -184,6 +301,7 @@ describe("migrateEpisodes", () => {
     const empty = new FakeStore();
     await putJson(empty, "episodes/2026-empty-default/state.json", { id: "2026-empty-default", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
     await migrateEpisodes(empty);
+    expect(await migrateEpisodes(empty)).toMatchObject({ createdDefault: false, linkedEpisodes: 0 });
     expect(await migrateEpisodes(empty, { rollback: true })).toMatchObject({ removedWorks: 1, removedDefault: true });
     expect(await new ProjectRepo(empty).list()).toEqual([]);
     expect(await empty.get("episodes/2026-empty-default/state.json")).not.toBeNull();

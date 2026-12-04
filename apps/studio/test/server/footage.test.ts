@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EpisodeState } from "@ys/pipeline/light";
+import { ProjectRepo, type EpisodeState } from "@ys/pipeline/light";
 import { lastChild, registry, resetStudio, spawn } from "./fakes.ts";
 
 vi.mock("server-only", () => ({}));
@@ -96,8 +96,10 @@ describe("footage bölümü oluşturma", () => {
 
   it("dikey bölüm: yüklenenler bekleyen dosya, kurgu işi başlar; seçenekler ve yazılar temizlenir", async () => {
     const key = await staged();
+    const project = await new ProjectRepo(server.store()).create("Footage project");
     const res = await create({
       topic: "  Balon turu ",
+      projectId: project.id,
       lang: "en",
       voiceId: "v1",
       tier: "premium",
@@ -109,6 +111,7 @@ describe("footage bölümü oluşturma", () => {
     });
     expect(res.status).toBe(200);
     const { id } = (await res.json()) as { id: string };
+    expect((await new ProjectRepo(server.store()).listWorks(project.id)).some((work) => work.input.episodeId === id)).toBe(true);
     const state = (await server.repo().load(id)) as EpisodeState;
     expect(state.input).toMatchObject({
       topic: "Balon turu",

@@ -1113,7 +1113,7 @@ describe("/api/episodes", () => {
     expect(response).toMatchObject({ id: expect.any(String), workId: expect.any(String), projectId: expect.any(String) });
     const projects = new ProjectRepo(server.store());
     expect((await projects.get(response.projectId!))?.name).toBe("Genel");
-    expect((await projects.getWork(response.projectId!, response.workId!))?.input).toEqual({ episodeId: response.id, projectCreatedForEpisode: false });
+    expect((await projects.getWork(response.projectId!, response.workId!))?.input).toMatchObject({ episodeId: response.id, projectCreatedForEpisode: false });
     expect((await load(response.id)).input).not.toHaveProperty("videoPreset");
     expect(lastChild().args.slice(2)).toEqual(["episode", "run", response.id, "--until", "script"]);
   });
