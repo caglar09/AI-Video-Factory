@@ -3,7 +3,8 @@ import { improvePhotoPrompt, type AgentDeps, type AgentError, type AgentResult, 
 import { betterGate, gatePasses, LocalizedError, msg, PhotoWorkInput, QUALITY_GATE, stylePackOf, usd, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
 import { CharacterRepository } from "./characters.ts";
 import { scoreCharacterImage, type CharacterWorkDependencies } from "./character-work.ts";
-import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
+import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkStageLogInput, type WorkState } from "./works.ts";
+import { logQualityGate, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
 import type { AssetStore } from "@ys/storage";
 import type { MediaGateway, RunOptions } from "@ys/media-gateway";
 
@@ -104,16 +105,20 @@ async function scorePhotoCharacters(
   drawing: { data: Uint8Array; mimeType: string },
   deps: PhotoWorkDependencies,
   signal?: AbortSignal,
+  log?: (entry: WorkStageLogInput) => void,
 ): Promise<{ scores: GateScores; passed: boolean }> {
+  const agentDeps = workAgentDepsWithActivity(deps.agentDeps, log, "generate");
   const results: GateScores[] = [];
   for (const target of targets) {
-    results.push(await scoreCharacterImage(
+    const scores = await scoreCharacterImage(
       target.character,
       drawing,
       target.qualityRefs,
-      { store: deps.store, gateway: deps.gateway, agentDeps: deps.agentDeps, onAgentResult: deps.onQualityResult, onAgentFailure: deps.onQualityFailure },
+      { store: deps.store, gateway: deps.gateway, agentDeps, onAgentResult: deps.onQualityResult, onAgentFailure: deps.onQualityFailure },
       signal,
-    ));
+    );
+    logQualityGate(log, "generate", target.character.name, scores, gatePasses("character", scores));
+    results.push(scores);
   }
   return { scores: mergeGateScores(results), passed: results.every((s) => gatePasses("character", s)) };
 }
@@ -129,18 +134,19 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
         const input = parsedInput(state);
         if (input.styleLock && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.photo.stylePack"));
       },
-      prompt: async (state, { signal }) => {
+      prompt: async (state, { signal, log }) => {
         const input = parsedInput(state);
         const style = input.styleLock ? stylePackOf(input.stylePackId) : undefined;
         if (input.styleLock && !style) throw new LocalizedError(msg("err.photo.stylePack"));
         const basePrompts = promptsFor(input);
         const resolved = Array.isArray(state.input.resolvedPrompts) ? state.input.resolvedPrompts.slice(0, basePrompts.length) as unknown[] : [];
         const repo = new ProjectRepo(deps.store);
+        const agentDeps = workAgentDepsWithActivity(deps.agentDeps, log, "prompt");
         for (const [index, prompt] of basePrompts.entries()) {
           if (typeof resolved[index] === "string") continue;
           let improved = prompt;
           if (input.improvePrompt) {
-            improved = await (deps.improvePrompt ?? ((text, options) => improvePhotoPrompt(text, deps.agentDeps, {
+            improved = await (deps.improvePrompt ?? ((text, options) => improvePhotoPrompt(text, agentDeps, {
               ...options,
               onResult: deps.onAgentResult,
               onFailure: deps.onAgentFailure,
@@ -152,8 +158,9 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
         }
         state.input.resolvedPrompts = resolved;
       },
-      generate: async (state, { signal }) => {
+      generate: async (state, { signal, log }) => {
         const input = parsedInput(state);
+        const gateway = workGatewayWithActivity(deps.gateway, log, "generate");
         const budgetUsd = input.budgetUsd;
         if (budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
         const prompts = state.input.resolvedPrompts;
@@ -210,7 +217,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           if (best && hasCharacters && best.scores === undefined) {
             const bytes = await deps.store.get(best.fileKey);
             if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-            const gate = await scorePhotoCharacters(characterTargets, { data: bytes, mimeType: best.mimeType }, deps, signal);
+            const gate = await scorePhotoCharacters(characterTargets, { data: bytes, mimeType: best.mimeType }, deps, signal, log);
             best.scores = gate.scores;
             best.passed = gate.passed;
             await repo.saveWork(state);
@@ -226,7 +233,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             if (signal?.aborted) throw signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
             const attempt = draws + 1;
             const refs = generationRefs;
-            const result = await deps.gateway.generate({
+            const result = await gateway.generate({
               capability: "i2i_multiref",
               quality: input.quality,
               prompt,
@@ -253,7 +260,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             await repo.saveWork(state);
             const bytes = await deps.store.get(file.key);
             if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
-            const gate = await scorePhotoCharacters(characterTargets, { data: bytes, mimeType: file.mimeType }, deps, signal);
+            const gate = await scorePhotoCharacters(characterTargets, { data: bytes, mimeType: file.mimeType }, deps, signal, log);
             candidate.scores = gate.scores;
             candidate.passed = gate.passed;
             state.input.photoOutputs = outputs;
@@ -267,7 +274,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           }
           if (hasCharacters && best) best.draws = draws;
           if (!hasCharacters) {
-            const result = await deps.gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
+            const result = await gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
               policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, budgetCapMicros: usd(budgetUsd), signal,
             });
             const file = result.files[0];

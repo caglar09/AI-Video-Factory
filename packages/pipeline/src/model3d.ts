@@ -2,6 +2,7 @@ import { designModel3d, type AgentDeps, type AgentError, type AgentResult, type 
 import { LocalizedError, Model3dBuildOutput, Model3dRecipe, Model3dWorkInput, msg, stylePackOf, trText } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { addGalleryItem, listGallery, type WorkModule, type WorkState } from "./works.ts";
+import { workAgentDepsWithActivity } from "./work-activity.ts";
 import { CharacterRepository } from "./characters.ts";
 import { measureImage } from "./image-profile.ts";
 
@@ -19,8 +20,9 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
   return {
     kind: "model3d",
     stages: {
-      plan: async (state, { signal }) => {
+      plan: async (state, { signal, log }) => {
         const input = Model3dWorkInput.parse(state.input);
+        const agentDeps = workAgentDepsWithActivity(deps.agentDeps, log, "plan");
         let stylePackId = input.stylePackId;
         let characterIds: string[] = [];
         let characterStyle: { name?: string; artStyle?: string } | undefined;
@@ -52,7 +54,7 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
           ...((style?.artStyle ?? characterStyle?.artStyle) ? { artStyle: style?.artStyle ?? characterStyle?.artStyle } : {}),
           ...(palette?.length ? { palette } : {}),
         };
-        const raw = await (deps.planModel ?? ((req, opts) => designModel3d(req, deps.agentDeps, {
+        const raw = await (deps.planModel ?? ((req, opts) => designModel3d(req, agentDeps, {
           ...opts,
           onResult: deps.onAgentResult,
           onFailure: deps.onAgentFailure,
@@ -60,9 +62,11 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
         const parsed = Model3dRecipe.safeParse(raw);
         if (!parsed.success) throw new LocalizedError(msg("err.model3d.recipeInvalid"));
         state.input.model3dRecipe = parsed.data;
-        deps.log?.(trText(msg("log.model3d.planned", { title: parsed.data.title, parts: parsed.data.parts.length })));
+        const plannedMsg = msg("log.model3d.planned", { title: parsed.data.title, parts: parsed.data.parts.length });
+        deps.log?.(trText(plannedMsg));
+        log?.({ stage: "plan", level: "info", text: plannedMsg });
       },
-      build: async (state) => {
+      build: async (state, { log }) => {
         const input = Model3dWorkInput.parse(state.input);
         const recipe = Model3dRecipe.safeParse(state.input.model3dRecipe);
         if (!recipe.success) throw new LocalizedError(msg("err.model3d.recipeMissing"));
@@ -95,16 +99,20 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
           groups,
           galleryItemId: item.id,
         });
-        deps.log?.(trText(msg("log.model3d.built", { kb: Math.max(1, Math.round(glb.byteLength / 1024)), parts: recipe.data.parts.length })));
+        const builtMsg = msg("log.model3d.built", { kb: Math.max(1, Math.round(glb.byteLength / 1024)), parts: recipe.data.parts.length });
+        deps.log?.(trText(builtMsg));
+        log?.({ stage: "build", level: "info", text: builtMsg });
       },
-      review: async (state) => {
+      review: async (state, { log }) => {
         const output = Model3dBuildOutput.safeParse(state.input.model3dOutput);
         if (!output.success) throw new LocalizedError(msg("err.model3d.outputMissing"));
         const bytes = await deps.store.get(output.data.fileKey);
         if (!bytes) throw new LocalizedError(msg("err.model3d.outputMissing"));
         const { isValidGlb } = await import("./model3d-glb.ts");
         if (!isValidGlb(bytes)) throw new LocalizedError(msg("err.model3d.outputInvalid"));
-        deps.log?.(trText(msg("log.model3d.approved")));
+        const approvedMsg = msg("log.model3d.approved");
+        deps.log?.(trText(approvedMsg));
+        log?.({ stage: "review", level: "info", text: approvedMsg });
       },
     },
   };

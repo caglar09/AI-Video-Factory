@@ -105,7 +105,7 @@ describe("Model3dWorkModule", () => {
       styleName: pack.name.en,
       artStyle: pack.artStyle,
       palette: pack.palette,
-    }), undefined, expect.any(Object));
+    }), expect.objectContaining({}), expect.any(Object));
 
     const gallery = await listGallery(s, { kind: "model3d", projectId: work.projectId });
     expect(gallery).toHaveLength(1);

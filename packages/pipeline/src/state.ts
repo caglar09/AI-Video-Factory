@@ -233,16 +233,27 @@ export interface StageStat {
   durationMs?: number;
 }
 
-/** Bölüm günlüğünün bir satırı; CLI'dan da Stüdyo'dan da çalışsa kalıcıdır. */
-export interface ActivityEntry {
+/** Bölüm veya iş günlüğünün bir satırı; CLI'dan da Stüdyo'dan da çalışsa kalıcıdır. */
+export interface ActivityEntry<TStage extends string = Stage> {
   at: string;
-  stage?: Stage;
+  stage?: TStage;
   level: "stage" | "info" | "warn" | "error";
   /** Türkçe metin (CLI, eski kayıtlar). */
   msg: string;
   /** Çevrilebilir mesaj: varsa Stüdyo bunu seçili dilde gösterir. */
   text?: Msg;
+  /** Varsa kullanılan sağlayıcı kimliği. */
+  provider?: string;
+  /** Varsa kullanılan model kimliği. */
+  model?: string;
+  /** İşlem süresi (ms). */
+  durationMs?: number;
+  /** Maliyet (tam sayı mikro-dolar). */
+  costMicros?: number;
 }
+
+/** Üretim (work) günlük satırı; tüm work türleri aynı yapıyı paylaşır. */
+export type WorkActivityEntry = ActivityEntry<string>;
 
 /** Durumda tutulan günlük satırı sınırı (state.json büyümesin). */
 export const ACTIVITY_LIMIT = 400;

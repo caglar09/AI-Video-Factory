@@ -1,7 +1,10 @@
-import { GalleryItem, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type GameAssetItemState, type Micros, type WorkKindId } from "@ys/core";
+import { GalleryItem, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, trText, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
+import { STALL_AFTER_MS } from "./estimate.ts";
 import { acquireLock, acquireLockForKey, liveLock } from "./lock.ts";
+import type { WorkActivityEntry } from "./state.ts";
 import { summaryStatus, type EpisodeSummary } from "./summaries.ts";
+import { appendWorkActivity, gateMsg, stageMsg } from "./work-activity.ts";
 
 const putJson = (store: AssetStore, key: string, value: unknown) => store.put(key, new TextEncoder().encode(JSON.stringify(value)), "application/json");
 async function getJson<T>(store: AssetStore, key: string): Promise<T | null> {
@@ -45,6 +48,15 @@ export interface EpisodeMigrationResult {
   removedDefault: boolean;
 }
 
+export interface WorkError {
+  stage: string;
+  message: string;
+  text?: Msg;
+  at: string;
+  provider?: string;
+  model?: string;
+}
+
 export interface WorkState {
   id: string;
   projectId: string;
@@ -54,7 +66,13 @@ export interface WorkState {
   done: Record<string, string>;
   approved: Record<string, string>;
   waitingFor?: string;
-  lastError?: { stage: string; message: string; at: string };
+  /** Çalışmakta olan aşama (çökmüş/takılmış işi tanımak için; bitince veya durunca temizlenir). */
+  activeStage?: string;
+  /** İşin son canlılık kaydı (takılma eşiği kontrolü). */
+  heartbeatAt?: string;
+  lastError?: WorkError;
+  /** Son günlük satırları (en yeni sonda, en çok 400). */
+  activity?: WorkActivityEntry[];
   stats: Record<string, number>;
   items?: GameAssetItemState[];
   paidImageCostMicroUsd?: number;
@@ -141,6 +159,7 @@ export class ProjectRepo {
   async saveWork(state: WorkState): Promise<void> {
     validateId(state.projectId);
     validateId(state.id);
+    if (state.activeStage) state.heartbeatAt = new Date().toISOString();
     await putJson(this.store, workKey(state.projectId, state.id), state);
   }
 
@@ -544,11 +563,21 @@ export function workStatus(
     return { status: "draft" };
   }
   const stages = WORK_KINDS_BY_ID[work.kind].stages;
+  const now = opts.now ?? Date.now();
+  const heartbeat = work.heartbeatAt ? Date.parse(work.heartbeatAt) : NaN;
   if (opts.jobStatus === "running" || opts.locked) {
-    return { status: "running", stage: stages.find((s) => !work.done[s]) };
+    const stage = work.activeStage ?? stages.find((s) => !work.done[s]);
+    if (Number.isFinite(heartbeat) && now - heartbeat > STALL_AFTER_MS) {
+      return { status: "stalled", stage };
+    }
+    return { status: "running", stage };
   }
   if (work.lastError) return { status: "error", stage: work.lastError.stage };
   if (work.waitingFor) return { status: "waiting", gate: work.waitingFor };
+  if (work.activeStage) {
+    const last = Number.isFinite(heartbeat) ? heartbeat : Date.parse(work.createdAt);
+    if (now - last > STALL_AFTER_MS) return { status: "stalled", stage: work.activeStage };
+  }
   const next = stages.find((s) => !work.done[s]);
   return next ? { status: "draft", stage: next } : { status: "done" };
 }
@@ -742,7 +771,21 @@ export async function projectDeleteImpact(
   };
 }
 
-export type WorkStageFn = (state: WorkState, opts: { signal?: AbortSignal }) => Promise<void>;
+export interface WorkStageLogInput {
+  level?: WorkActivityEntry["level"];
+  stage?: string;
+  text: Text;
+  provider?: string;
+  model?: string;
+  durationMs?: number;
+  costMicros?: number;
+}
+export interface WorkStageOptions {
+  signal?: AbortSignal;
+  log?: (entry: WorkStageLogInput) => void;
+  touch?: () => Promise<void>;
+}
+export type WorkStageFn = (state: WorkState, opts: WorkStageOptions) => Promise<void>;
 export interface WorkModule { kind: WorkKindId; stages: Record<string, WorkStageFn> }
 export interface RunWorkOptions { until?: string; only?: string; from?: string; signal?: AbortSignal }
 
@@ -767,6 +810,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       Object.assign(state, latest);
     }
     if (opts.from) {
+      delete state.activeStage;
       for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
       if (state.kind === "game-asset" && ["generate", "transparency", "review"].includes(opts.from)) {
         delete state.approved.review;
@@ -785,21 +829,92 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       if (opts.signal?.aborted) throw opts.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
       const gate = Object.entries(kind.gates).find(([, target]) => Array.isArray(target) ? target.includes(stage) : target === stage)?.[0];
       if (gate && !state.approved[gate]) {
+        const wasWaiting = state.waitingFor === gate;
         state.waitingFor = gate;
+        delete state.activeStage;
+        const now = new Date().toISOString();
+        state.heartbeatAt = now;
+        if (!wasWaiting) {
+          appendWorkActivity(state, { at: now, stage, level: "info", text: msg("log.work.waitingGate", { gate: gateMsg(gate) }) });
+        }
         await putJson(store, workKey(state.projectId, state.id), state);
         return state;
       }
       const run = module.stages[stage];
       if (!run) throw new LocalizedError(msg("err.work.missingStage", { stage }));
+      const started = Date.now();
+      const startedAt = new Date(started).toISOString();
+      state.activeStage = stage;
+      delete state.lastError;
+      delete state.waitingFor;
+      appendWorkActivity(state, { at: startedAt, stage, level: "stage", text: msg("log.work.stageStart", { stage: stageMsg(stage) }) });
+      await putJson(store, workKey(state.projectId, state.id), state);
+
+      const emit = (entry: WorkStageLogInput) => {
+        appendWorkActivity(state, {
+          stage: entry.stage ?? stage,
+          level: entry.level ?? "info",
+          text: entry.text,
+          provider: entry.provider,
+          model: entry.model,
+          durationMs: entry.durationMs,
+          costMicros: entry.costMicros,
+        });
+      };
+      const touch = async () => {
+        state.heartbeatAt = new Date().toISOString();
+        await putJson(store, workKey(state.projectId, state.id), state);
+      };
+
       try {
-        await run(state, { signal: opts.signal });
-        state.done[stage] = new Date().toISOString();
+        await run(state, { signal: opts.signal, log: emit, touch });
+        const ended = Date.now();
+        const endedAt = new Date(ended).toISOString();
+        const durationMs = ended - started;
+        state.done[stage] = endedAt;
         state.stats[stage] = (state.stats[stage] ?? 0) + 1;
+        delete state.activeStage;
         delete state.lastError;
         delete state.waitingFor;
+        appendWorkActivity(state, {
+          at: endedAt,
+          stage,
+          level: "stage",
+          durationMs,
+          text: msg("log.work.stageDone", { stage: stageMsg(stage), sec: Math.max(0, Math.round(durationMs / 1000)) }),
+        });
         await putJson(store, workKey(state.projectId, state.id), state);
       } catch (error) {
-        state.lastError = { stage, message: error instanceof Error ? error.message : String(error), at: new Date().toISOString() };
+        const failed = Date.now();
+        const failedAt = new Date(failed).toISOString();
+        const durationMs = failed - started;
+        delete state.activeStage;
+        const safe = safeErrorText(error, 300);
+        const message = trText(safe);
+        // appendWorkActivity aşama başlangıcında state.activity dizisini oluşturmuş olur.
+        const lastErrorLog = state.activity!.slice().reverse().find((a) => a.stage === stage && a.level === "error");
+        const errorModel = error instanceof Error && "model" in error && typeof (error as { model?: unknown }).model === "string"
+          ? String((error as { model?: unknown }).model)
+          : undefined;
+        const provider = lastErrorLog?.provider;
+        const model = errorModel ?? lastErrorLog?.model;
+        state.lastError = {
+          stage,
+          message,
+          ...(typeof safe === "string" ? {} : { text: safe }),
+          at: failedAt,
+          ...(provider ? { provider } : {}),
+          ...(model ? { model } : {}),
+        };
+        appendWorkActivity(state, {
+          at: failedAt,
+          stage,
+          level: "error",
+          durationMs,
+          ...(provider ? { provider } : {}),
+          ...(model ? { model } : {}),
+          text: typeof safe === "string" ? msg("gw.text", { text: safe }) : safe,
+        });
         await putJson(store, workKey(state.projectId, state.id), state);
         throw error;
       }

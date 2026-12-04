@@ -1,0 +1,393 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AgentError, type AgentDeps, type QueryFn } from "@ys/agents";
+import { LocalizedError, msg } from "@ys/core";
+import { InMemoryLedger, MediaGateway, type ProviderAdapter } from "@ys/media-gateway";
+import { FsAssetStore } from "@ys/storage";
+import sharp from "sharp";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ACTIVITY_LIMIT, STALL_AFTER_MS } from "../src/index.ts";
+import { CharacterRepository } from "../src/characters.ts";
+import { CharacterWorkModule } from "../src/character-work.ts";
+import { GameAssetWorkModule } from "../src/game-asset-work.ts";
+import { Model3dWorkModule } from "../src/model3d.ts";
+import { PhotoWorkModule } from "../src/photo.ts";
+import {
+  appendWorkActivity,
+  gateMsg,
+  stageMsg,
+  workAgentDepsWithActivity,
+  workGatewayWithActivity,
+} from "../src/work-activity.ts";
+import { ProjectRepo, queryGallery, runWork, workStatus, type WorkModule, type WorkState } from "../src/works.ts";
+
+const tempDirs: string[] = [];
+const createStore = () => {
+  const dir = mkdtempSync(join(tmpdir(), "ys-work-activity-"));
+  tempDirs.push(dir);
+  return new FsAssetStore(dir);
+};
+
+afterEach(() => {
+  while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true });
+});
+
+async function makePng(width = 64, height = 64, bg = { r: 255, g: 0, b: 255, alpha: 1 }): Promise<Uint8Array> {
+  return new Uint8Array(await sharp({ create: { width, height, channels: 4, background: bg } }).png().toBuffer());
+}
+
+function fakeQuery(output: unknown): QueryFn {
+  return (() => (async function* () {
+    yield {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      total_cost_usd: 0.012,
+      duration_ms: 420,
+      structured_output: output,
+    };
+  })()) as unknown as QueryFn;
+}
+
+describe("WorkState activity log, redaction, and stall detection", () => {
+  it("treats legacy WorkState records without activity or heartbeat as empty and caps entries at 400", () => {
+    const legacy: WorkState = {
+      id: "w-legacy",
+      projectId: "p1",
+      kind: "photo",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      input: {},
+      done: {},
+      approved: {},
+      stats: {},
+    };
+    expect(legacy.activity ?? []).toEqual([]);
+    expect(workStatus(legacy)).toEqual({ status: "draft", stage: "brief" });
+
+    for (let i = 1; i <= 450; i++) {
+      appendWorkActivity(legacy, { stage: "generate", level: "info", text: `line ${i} Bearer secret_${i}` });
+    }
+    expect(legacy.activity).toHaveLength(ACTIVITY_LIMIT);
+    expect(legacy.activity![0]!.msg).toContain("line 51");
+    expect(legacy.activity!.at(-1)!.msg).toContain("line 450 Bearer [gizli]");
+    expect(legacy.activity!.some((entry) => entry.msg.includes("secret_"))).toBe(false);
+    expect(legacy.heartbeatAt).toBeDefined();
+  });
+
+  it("logs stage lifecycle, agent calls, provider fallback, and QC results for PhotoWorkModule", async () => {
+    const store = createStore();
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Photo Logs");
+    const png = await makePng();
+    const characters = new CharacterRepository(store);
+    const char = await characters.create({ name: "Mira", description: "Blue coat", distinctive: ["scarf"] });
+    const refPhoto = await (await import("../src/works.ts")).addGalleryItem(store, png, {
+      media: "image",
+      mimeType: "image/png",
+      source: { kind: "character", projectId: project.id, workId: "w-card", stage: "generate" },
+      characterIds: [char.id],
+      tags: ["identity-card"],
+    });
+    const now = new Date().toISOString();
+    const views = { front: refPhoto.id, side: refPhoto.id, back: refPhoto.id };
+    const shots = ["happy", "sad", "angry", "surprised"].map((label) => ({ id: label, label, itemId: refPhoto.id }));
+    await characters.saveIdentityCard(char.id, {
+      id: "mira-card",
+      characterId: char.id,
+      views,
+      expressions: shots,
+      poses: shots,
+      status: "ready",
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const failingProvider: ProviderAdapter = {
+      id: "fal:primary",
+      capabilities: ["i2i_multiref", "t2i"],
+      price: { unit: "per_output", usd: 0.02 },
+      limits: { maxRefs: 4 },
+      qualityPrior: 0.9,
+      local: false,
+      generate: async () => {
+        throw new Error("HTTP 429 Bearer sk_live_secret_token");
+      },
+    };
+    const okProvider: ProviderAdapter = {
+      id: "fal:backup",
+      capabilities: ["i2i_multiref", "t2i"],
+      price: { unit: "per_output", usd: 0.03 },
+      limits: { maxRefs: 4 },
+      qualityPrior: 0.8,
+      local: false,
+      generate: async () => ({ files: [{ bytes: png, mimeType: "image/png" }] }),
+    };
+
+    const gateway = new MediaGateway({ providers: [failingProvider, okProvider], store, ledger: new InMemoryLedger() });
+    let agentIndex = 0;
+    const agentDeps: AgentDeps = {
+      queryFn: ((() => (async function* () {
+        agentIndex++;
+        const output = agentIndex === 1
+          ? { prompt: "Improved portrait prompt" }
+          : agentIndex === 2
+            ? { guess: "Mira", confidence: 9 }
+            : { recognizable: 9, fidelity: 8, limbs: 8, defects: [] };
+        yield {
+          type: "result",
+          subtype: "success",
+          is_error: false,
+          total_cost_usd: 0.005,
+          duration_ms: 150,
+          structured_output: output,
+        };
+      })()) as unknown as QueryFn),
+    };
+
+    const work = await repo.createWork(project.id, "photo", {
+      mode: "single",
+      prompt: "Mira smiling",
+      improvePrompt: true,
+      characterIds: [char.id],
+      budgetUsd: 1,
+    });
+
+    await runWork(store, work, PhotoWorkModule({ store, gateway, agentDeps }));
+    const activity = work.activity ?? [];
+    expect(activity.some((e) => e.level === "stage" && e.text?.key === "log.work.stageStart")).toBe(true);
+    expect(activity.some((e) => e.level === "stage" && e.text?.key === "log.work.stageDone")).toBe(true);
+    expect(activity.some((e) => e.text?.key === "log.work.agentStart" && e.model)).toBe(true);
+    expect(activity.some((e) => e.text?.key === "log.work.agentDone" && e.costMicros === 5000)).toBe(true);
+    expect(activity.some((e) => e.level === "warn" && e.text?.key === "log.work.gwFallback" && e.provider === "fal:primary")).toBe(true);
+    expect(activity.some((e) => e.text?.key === "log.work.gwSuccess" && e.provider === "fal:backup" && e.costMicros === 30_000)).toBe(true);
+    expect(activity.some((e) => e.text?.key === "log.work.qcPass")).toBe(true);
+    expect(JSON.stringify(activity)).not.toContain("sk_live_secret_token");
+  });
+
+  it("logs provider failures without fallback, agent failures, and redacts lastError", async () => {
+    const store = createStore();
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Error Logs");
+    const work = await repo.createWork(project.id, "photo", { mode: "single", prompt: "Cat", budgetUsd: 1 });
+
+    const badProvider: ProviderAdapter = {
+      id: "fal:only",
+      capabilities: ["t2i"],
+      price: { unit: "per_output", usd: 0.01 },
+      limits: {},
+      qualityPrior: 0.8,
+      local: false,
+      generate: async () => {
+        throw new LocalizedError(msg("gw.http", { status: 401, url: "https://api.x/v1?key=secret_123", body: "Bearer my_tok" }));
+      },
+    };
+    const gateway = new MediaGateway({ providers: [badProvider], store, ledger: new InMemoryLedger() });
+    await expect(runWork(store, work, PhotoWorkModule({ store, gateway }))).rejects.toThrow();
+
+    expect(work.lastError?.stage).toBe("generate");
+    expect(work.lastError?.message).toContain("[gizli]");
+    expect(work.lastError?.message).not.toContain("secret_123");
+    expect(work.lastError?.message).not.toContain("my_tok");
+    expect(work.lastError?.text?.key).toBe("gw.allFailed");
+    expect(work.activeStage).toBeUndefined();
+    expect(work.activity?.some((e) => e.level === "error" && e.provider === "fal:only")).toBe(true);
+
+    const agentFailWork = await repo.createWork(project.id, "model3d", { prompt: "Box" });
+    const failingAgent: AgentDeps = {
+      queryFn: (() => (async function* () {
+        throw new AgentError(msg("agent.apiError", { agent: "model3d-designer", status: " 500", result: "sk-proj-secret" }), 0.01, "claude-sonnet-5-5", "model3d-designer", false);
+      })()) as unknown as QueryFn,
+    };
+    await expect(runWork(store, agentFailWork, Model3dWorkModule({ store, agentDeps: failingAgent }))).rejects.toThrow();
+    expect(agentFailWork.lastError?.model).toBe("claude-sonnet-5-5");
+    expect(JSON.stringify(agentFailWork.lastError)).not.toContain("sk-proj-secret");
+    expect(agentFailWork.activity?.some((e) => e.level === "error" && e.text?.key === "log.work.agentFailed" && e.model === "claude-sonnet-5-5")).toBe(true);
+  });
+
+  it("logs gate waits, transparency QC, and approval for GameAssetWorkModule and Model3dWorkModule", async () => {
+    const store = createStore();
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Gate Logs");
+    const png = await makePng(64, 64, { r: 10, g: 20, b: 30, alpha: 1 });
+
+    const provider: ProviderAdapter = {
+      id: "fal:sprite",
+      capabilities: ["t2i"],
+      price: { unit: "per_output", usd: 0.01 },
+      limits: {},
+      qualityPrior: 0.8,
+      local: false,
+      generate: async () => ({ files: [{ bytes: png, mimeType: "image/png" }] }),
+    };
+    const gateway = new MediaGateway({ providers: [provider], store, ledger: new InMemoryLedger() });
+    const gameWork = await repo.createWork(project.id, "game-asset", {
+      projectId: project.id,
+      assetType: "icon",
+      names: ["Sword"],
+      count: 1,
+      styleDescription: "pixel art",
+      maxCostMicroUsd: 100_000,
+    });
+
+    const waiting = await runWork(store, gameWork, GameAssetWorkModule({ store, gateway }));
+    expect(waiting.waitingFor).toBe("review");
+    expect(waiting.activity?.some((e) => e.text?.key === "log.work.waitingGate")).toBe(true);
+    expect(waiting.activity?.some((e) => e.text?.key === "log.work.transparencyIssues" || e.text?.key === "log.work.transparencyOk")).toBe(true);
+
+    // Tekrar çalıştırma aynı gate satırını çoğaltmaz.
+    const countBefore = waiting.activity!.length;
+    await runWork(store, waiting, GameAssetWorkModule({ store, gateway }));
+    expect(waiting.activity!.length).toBe(countBefore);
+
+    const modelWork = await repo.createWork(project.id, "model3d", { prompt: "Simple cube" });
+    const recipe = {
+      title: "Cube",
+      summary: "One box",
+      parts: [{ name: "box1", kind: "box", position: { x: 0, y: 0.5, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, color: "#ff0000", roughness: 0.5, metalness: 0.1 }],
+    };
+    const modelWaiting = await runWork(store, modelWork, Model3dWorkModule({ store, agentDeps: { queryFn: fakeQuery(recipe) } }));
+    expect(modelWaiting.waitingFor).toBe("preview");
+    expect(modelWaiting.activity?.some((e) => e.text?.key === "log.model3d.planned")).toBe(true);
+    expect(modelWaiting.activity?.some((e) => e.text?.key === "log.model3d.built")).toBe(true);
+    expect(modelWaiting.activity?.some((e) => e.text?.key === "log.work.waitingGate")).toBe(true);
+  });
+
+  it("logs QC rejections and retries for CharacterWorkModule", async () => {
+    const store = createStore();
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Char Logs");
+    const png = await makePng();
+    const characters = new CharacterRepository(store);
+    const char = await characters.create({ name: "Ali", description: "Red hat", distinctive: ["hat"] });
+
+    const provider: ProviderAdapter = {
+      id: "fal:char",
+      capabilities: ["t2i", "i2i_multiref"],
+      price: { unit: "per_output", usd: 0.01 },
+      limits: { maxRefs: 4 },
+      qualityPrior: 0.8,
+      local: false,
+      generate: async () => ({ files: [{ bytes: png, mimeType: "image/png" }] }),
+    };
+    const gateway = new MediaGateway({ providers: [provider], store, ledger: new InMemoryLedger() });
+    let call = 0;
+    const agentDeps: AgentDeps = {
+      queryFn: (() => (async function* () {
+        call++;
+        const output = call % 2 === 1
+          ? { guess: "Ali", confidence: 8 }
+          : { recognizable: 4, fidelity: 4, limbs: 4, defects: ["bad"] };
+        yield { type: "result", subtype: "success", is_error: false, total_cost_usd: 0.002, duration_ms: 80, structured_output: output };
+      })()) as unknown as QueryFn,
+    };
+
+    const work = await repo.createWork(project.id, "character", { characterId: char.id, budgetUsd: 1 });
+    await expect(runWork(store, work, CharacterWorkModule({ store, gateway, agentDeps }))).rejects.toThrow();
+    expect(work.activity?.some((e) => e.level === "warn" && e.text?.key === "log.work.qcFail")).toBe(true);
+    expect(work.lastError?.text?.key).toBe("err.character.qualityGate");
+  });
+
+  it("detects stalled works once heartbeat threshold passes without auto-restarting", () => {
+    const baseTime = Date.parse("2026-12-04T12:00:00.000Z");
+    const fresh: WorkState = {
+      id: "w-run",
+      projectId: "p1",
+      kind: "photo",
+      createdAt: "2026-12-04T11:50:00.000Z",
+      activeStage: "generate",
+      heartbeatAt: new Date(baseTime - 60_000).toISOString(),
+      input: {},
+      done: { brief: "t", prompt: "t" },
+      approved: {},
+      stats: {},
+    };
+    expect(workStatus(fresh, { locked: true, now: baseTime })).toEqual({ status: "running", stage: "generate" });
+
+    const staleLocked: WorkState = {
+      ...fresh,
+      heartbeatAt: new Date(baseTime - STALL_AFTER_MS - 1000).toISOString(),
+    };
+    expect(workStatus(staleLocked, { locked: true, now: baseTime })).toEqual({ status: "stalled", stage: "generate" });
+    expect(workStatus(staleLocked, { now: baseTime })).toEqual({ status: "stalled", stage: "generate" });
+    expect(workStatus({ ...staleLocked, heartbeatAt: undefined, createdAt: new Date(baseTime - STALL_AFTER_MS - 1000).toISOString() }, { now: baseTime })).toEqual({ status: "stalled", stage: "generate" });
+    expect(workStatus({ ...fresh, heartbeatAt: undefined, createdAt: new Date(baseTime - 60_000).toISOString() }, { now: baseTime })).toEqual({ status: "draft", stage: "generate" });
+  });
+
+  it("handles unknown stage/gate names, undefined wrapper logs, budget skips, agent retries, touch(), and invalid gallery index entries", async () => {
+    expect(stageMsg("custom_stage")).toBe("custom_stage");
+    expect(gateMsg("custom_gate")).toBe("custom_gate");
+
+    const store = createStore();
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Misc Activity");
+    const png = await makePng();
+    const item = await (await import("../src/works.ts")).addGalleryItem(store, png, {
+      media: "image",
+      mimeType: "image/png",
+      source: { kind: "photo", projectId: project.id, workId: "w-idx", stage: "generate" },
+      characterIds: [],
+      tags: [],
+    });
+    await store.put(
+      "gallery/index.json",
+      new TextEncoder().encode(JSON.stringify({ version: 1, items: [{ id: item.id, kind: "photo", projectId: project.id, characterIds: [], style: 123, status: "completed", createdAt: item.createdAt, searchText: "" }] })),
+    );
+    expect((await queryGallery(store)).total).toBe(1);
+
+    const ledger = new InMemoryLedger();
+    await ledger.record({ at: new Date().toISOString(), episodeId: "ep-b", providerId: "x", capability: "t2i", estimateMicros: 500_000, cacheHit: false, requestHash: "h" });
+    const baseGw = new MediaGateway({
+      providers: [{ id: "fal:cap", capabilities: ["t2i"], price: { unit: "per_output", usd: 1 }, limits: {}, qualityPrior: 0.9, local: false, generate: async () => ({ files: [{ bytes: png, mimeType: "image/png" }] }) }],
+      store,
+      ledger,
+    });
+    expect(workGatewayWithActivity(baseGw, undefined, "generate")).toBe(baseGw);
+    const baseDeps: AgentDeps = { queryFn: fakeQuery({ ok: true }) };
+    expect(workAgentDepsWithActivity(baseDeps, undefined, "brief")).toBe(baseDeps);
+
+    const entries: string[] = [];
+    const wrappedGw = workGatewayWithActivity(baseGw, (e) => entries.push(typeof e.text === "string" ? e.text : e.text.key), "generate");
+    await expect(wrappedGw.generate({ prompt: "hi", quality: "standard", capability: "t2i" }, { policy: { tier: "standard" }, episodeId: "ep-b", budgetCapMicros: 800_000, stage: "custom_gw" })).rejects.toThrow();
+    await wrappedGw.generate({ prompt: "ok", quality: "standard", capability: "t2i" }, { policy: { tier: "premium" } });
+    expect(entries).toContain("log.work.gwBudgetSkip");
+    expect(entries).toContain("log.work.gwSuccess");
+
+    let tries = 0;
+    const retryDeps = workAgentDepsWithActivity({
+      queryFn: (() => (async function* () {
+        tries++;
+        if (tries === 1) throw new Error("Claude Code process exited with code 3221226505");
+        yield { type: "result", subtype: "success", is_error: false, total_cost_usd: 0.001, duration_ms: 10, structured_output: { prompt: "Improved" } };
+      })()) as unknown as QueryFn,
+    }, (e) => entries.push(typeof e.text === "string" ? e.text : e.text.key), "brief");
+    vi.useFakeTimers();
+    const { improvePhotoPrompt } = await import("@ys/agents");
+    const pending = improvePhotoPrompt("Cat", retryDeps);
+    await vi.advanceTimersByTimeAsync(2000);
+    await pending;
+    vi.useRealTimers();
+    expect(entries).toContain("log.work.agentRetry");
+
+    const work = await repo.createWork(project.id, "photo", { mode: "single", prompt: "x", budgetUsd: 1 });
+    const mod: WorkModule = {
+      kind: "photo",
+      stages: {
+        brief: async (s, ctx) => {
+          await ctx.touch?.();
+          ctx.log?.({ text: "plain log line" });
+          ctx.log?.({ stage: "prompt", level: "warn", text: "explicit log line" });
+          s.done.prompt = new Date().toISOString();
+          s.done.generate = new Date().toISOString();
+          s.done.review = new Date().toISOString();
+        },
+        prompt: async () => {},
+        generate: async () => {},
+        review: async () => {},
+      },
+    };
+    const res = await runWork(store, work, mod);
+    expect(res.activity?.some((e) => e.msg === "plain log line" && e.level === "info")).toBe(true);
+    expect(res.activity?.some((e) => e.msg === "explicit log line" && e.stage === "prompt" && e.level === "warn")).toBe(true);
+  });
+});
