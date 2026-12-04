@@ -10,7 +10,7 @@ export function runSetup({
   copy = copyFileSync,
   run = (command, args, options) => spawnSync(command, args, options),
   print = console.log,
-}) {
+} = {}) {
   let failed = false;
   const nodeMajor = Number(nodeVersion.replace(/^v/, "").split(".")[0]);
   if (!Number.isInteger(nodeMajor) || nodeMajor < 24) {

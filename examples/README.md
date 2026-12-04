@@ -42,4 +42,4 @@ pnpm ys model3d run <project-id> <work-id>
 pnpm ys model3d approve <project-id> <work-id>
 ```
 
-The agent creates a bounded primitive recipe and the local pipeline exports a GLB. Approval closes the preview gate; this tool does not call an image provider, but the agent may use configured agent quota.
+`model3d new` starts the work; copy `<work-id>` from its JSON output for the next commands. The agent creates a bounded primitive recipe and the local pipeline exports a GLB. Approval closes the preview gate; this tool does not call an image provider, but the agent may use configured agent quota.

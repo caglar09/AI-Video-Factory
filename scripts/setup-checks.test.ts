@@ -1,5 +1,20 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { runSetup } from "./setup-checks.mjs";
+
+const setupMocks = vi.hoisted(() => ({
+  existsSync: vi.fn(() => true),
+  copyFileSync: vi.fn(),
+  spawnSync: vi.fn(() => ({ status: 0, error: undefined })),
+}));
+
+vi.mock("node:fs", () => ({ existsSync: setupMocks.existsSync, copyFileSync: setupMocks.copyFileSync }));
+vi.mock("node:child_process", () => ({ spawnSync: setupMocks.spawnSync }));
+
+beforeEach(() => {
+  setupMocks.existsSync.mockReset().mockReturnValue(true);
+  setupMocks.copyFileSync.mockReset();
+  setupMocks.spawnSync.mockReset().mockReturnValue({ status: 0, error: undefined });
+});
 
 const fixture = (overrides: Partial<Parameters<typeof runSetup>[0]> = {}) => {
   const calls: unknown[][] = [];
@@ -18,6 +33,13 @@ const fixture = (overrides: Partial<Parameters<typeof runSetup>[0]> = {}) => {
 };
 
 describe("runSetup", () => {
+  it("runs with no arguments using the safe defaults", () => {
+    expect(runSetup()).toBe(0);
+    expect(setupMocks.spawnSync).toHaveBeenCalledTimes(4);
+    expect(setupMocks.existsSync).toHaveBeenCalled();
+    expect(setupMocks.copyFileSync).not.toHaveBeenCalled();
+  });
+
   it("checks required and optional tools and creates .env once without reading it", () => {
     const { options, print } = fixture();
     expect(runSetup(options)).toBe(0);
