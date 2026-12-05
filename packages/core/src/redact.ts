@@ -101,8 +101,12 @@ function sanitizeStringError(raw: string, maxLen: number): string | undefined {
     if (prefix) return prefix;
     return undefined;
   }
-  if (HTML_BODY_RE.test(trimmed) || trimmed.includes("\n") || PROMPT_ECHO_RE.test(trimmed)) {
+  if (HTML_BODY_RE.test(trimmed) || PROMPT_ECHO_RE.test(trimmed)) {
     return httpStatus ? `HTTP ${httpStatus}` : undefined;
+  }
+  if (trimmed.includes("\n")) {
+    if (httpStatus) return `HTTP ${httpStatus}`;
+    return cleanReasonFragment(trimmed.split(/\r?\n/, 1)[0]!, maxLen);
   }
   return cleanReasonFragment(trimmed, maxLen);
 }

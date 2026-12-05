@@ -91,6 +91,10 @@ describe("secret redaction helpers", () => {
     });
     expect(safeErrorText(new Error('HTTP 400 {"error":{"message":"Bad arg"},"prompt":"leaked"}'))).toBe("HTTP 400: Bad arg");
     expect(safeErrorText(new Error('HTTP 502 {"prompt":"leaked"}'))).toBe("HTTP 502");
+    expect(safeErrorText(new Error("agy exited with code 1\nstderr: boom"))).toBe("agy exited with code 1");
+    expect(safeErrorText(new Error("Codex ACP backend exited with code 1\nstderr: boom"))).toBe("Codex ACP backend exited with code 1");
+    expect(safeErrorText(new Error("HTTP 429\nprovider response body"))).toBe("HTTP 429");
+    expect(safeErrorText(new Error("provider failed\nprompt: echoed user prompt"))).toEqual({ key: "gw.noDetails" });
     expect(safeErrorText('{"error":{"message":"Quota exceeded"}}')).toBe("Quota exceeded");
     expect(safeErrorText('{"prompt":"leaked"}')).toEqual({ key: "gw.noDetails" });
     expect(safeErrorText(new Error("<html>bad gateway</html>"))).toEqual({ key: "gw.noDetails" });

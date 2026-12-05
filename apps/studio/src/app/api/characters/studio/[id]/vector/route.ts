@@ -22,7 +22,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (!referenceImages.length) return apiError(req, msg("err.character.cardIncomplete"), 409);
     // Kimlik kartı görsellerini doğrudan referans olarak aktar; arama sorgusu kullanıcı girdisinden gelsin.
     const searchReference = character.reference?.trim() || character.name;
-    const job = startJob(CHARACTER_BANK_ID, "job.bankAdd", [
+    const job = await startJob(CHARACTER_BANK_ID, "job.bankAdd", [
       "bank", "add", "--name", character.name, "--desc", [character.description, ...character.distinctive].filter(Boolean).join(". "),
       "--pack", pack, "--character-id", id, "--reference-images", JSON.stringify(referenceImages),
       "--reference", searchReference,

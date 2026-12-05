@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   const ids = Array.isArray(raw) ? devToolIds(raw) : undefined;
   if (!ids) return apiError(req, msg("devtools.unknown", { id: String(raw), ids: DEV_TOOLS.map((t) => t.id).join(", ") }));
   try {
-    return Response.json({ job: startJob(DEV_TOOLS_JOB, "job.devTools", ["skills", "install", ...ids]) });
+    return Response.json({ job: await startJob(DEV_TOOLS_JOB, "job.devTools", ["skills", "install", ...ids]) });
   } catch (e) {
     // Bir kurulum zaten sürüyor.
     return errorResponse(req, e, 409);

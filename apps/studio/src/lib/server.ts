@@ -27,6 +27,8 @@ import {
   type EstimateContext,
 } from "@ys/pipeline/light";
 import { createStoreFromEnv, type AssetStore } from "@ys/storage";
+import { getI18n } from "./locale";
+import type { MessageKey } from "./i18n";
 
 /** Monorepo kökü: stüdyo apps/studio içinden çalışır, veriler kökteki .data altındadır. */
 // Çalışma anında çözülen veri klasörü; derleyicinin tüm projeyi pakete izlemesini engeller.
@@ -197,10 +199,13 @@ const MAX_LOG = 400;
  * Ağır işi (ajanlar, görsel/video üretimi, render) ayrı bir CLI sürecinde çalıştırır.
  * Stüdyo sunucusu hafif kalır; aynı komut ileride Trigger.dev task'ına taşınabilir.
  */
-export function startJob(episodeId: string, label: string, args: string[]): JobView {
+export async function startJob(episodeId: string, label: string, args: string[]): Promise<JobView> {
   const { jobs } = init();
   const current = jobs.get(episodeId);
-  if (current?.status === "running") throw new LocalizedError(msg("api.jobRunning", { label: current.label }));
+  if (current?.status === "running") {
+    const { t } = await getI18n();
+    throw new LocalizedError(msg("api.jobRunning", { label: t(current.label as MessageKey) }));
+  }
 
   const s = init();
   // Stüdyo'nun .env'den yüklediği anahtarları alt sürece "kabuk değişkeni" gibi aktarma: çocuk .env'yi kendi yükler,

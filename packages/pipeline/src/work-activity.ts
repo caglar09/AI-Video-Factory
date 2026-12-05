@@ -106,17 +106,21 @@ export function workGatewayWithActivity(
         return await gateway.generate(req, {
           ...run,
           onEvent: (event) => {
-            try { run.onEvent?.(event); } catch { /* İzleyici hatası iş günlüğünü ve üretimi bozmamalı */ }
-            logGatewayEvent(log, run.stage ?? stage, event);
-            if (req.providerId && event.type === "failure") {
-              pinnedFailureLogged = true;
-              if (logPinnedFailure) logPinnedProviderFailure(log, run.stage ?? stage, req.providerId, event.error);
+            try { run.onEvent?.(event); } catch { console.warn("[work-activity] Gateway observer failed"); }
+            try {
+              logGatewayEvent(log, run.stage ?? stage, event);
+              if (req.providerId && event.type === "failure") {
+                pinnedFailureLogged = true;
+                if (logPinnedFailure) logPinnedProviderFailure(log, run.stage ?? stage, req.providerId, event.error);
+              }
+            } catch {
+              console.warn("[work-activity] Gateway activity logger failed");
             }
           },
         });
       } catch (error) {
         if (req.providerId && !pinnedFailureLogged && !(error instanceof BudgetExceededError) && (error instanceof NoProviderError || error instanceof AllProvidersFailedError)) {
-          if (logPinnedFailure) logPinnedProviderFailure(log, run.stage ?? stage, req.providerId, error.message);
+          if (logPinnedFailure) try { logPinnedProviderFailure(log, run.stage ?? stage, req.providerId, error.message); } catch { console.warn("[work-activity] Gateway activity logger failed"); }
         }
         throw error;
       }
@@ -204,8 +208,8 @@ export function workAgentDepsWithActivity(
   return {
     ...agentDeps,
     onEvent: (event: AgentEvent) => {
-      previous?.(event);
-      logAgentEvent(log, stage, event);
+      try { previous?.(event); } catch { console.warn("[work-activity] Agent observer failed"); }
+      try { logAgentEvent(log, stage, event); } catch { console.warn("[work-activity] Agent activity logger failed"); }
     },
   };
 }
