@@ -1,4 +1,4 @@
-import { redactMsg, sanitizeWorkText, type Msg } from "@ys/core";
+import { msg, redactMsg, sanitizeWorkText, type Msg } from "@ys/core";
 import { formatText } from "@ys/core/messages";
 import type { WorkError, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { dashboardErrorDetails, dashboardErrorSummary } from "./dashboard-error";
@@ -22,13 +22,15 @@ export interface WorkFailureExplanation {
 /** Hata nesnesini seçili dilde, ham gövde ve gizli değerlerden arındırılmış kısa özet metne dönüştürür. */
 export function workErrorSummaryText(error: Pick<WorkError, "message" | "text"> | { message: string; text?: Msg }, locale: Locale): string {
   const safe = error.text ? redactMsg(error.text, 160) : sanitizeWorkText(error.message, 160);
-  return dashboardErrorSummary(formatText(locale, safe));
+  const formatted = formatText(locale, safe);
+  return dashboardErrorSummary(formatted === formatText(locale, msg("gw.noDetails")) ? translator(locale)("work.fail.noSafeDetails") : formatted);
 }
 
 /** Hata nesnesini seçili dilde, ham gövde ve gizli değerlerden arındırılmış ayrıntı metnine dönüştürür. */
 export function workErrorDetailText(error: Pick<WorkError, "message" | "text"> | { message: string; text?: Msg }, locale: Locale): string {
   const safe = error.text ? redactMsg(error.text, 160) : sanitizeWorkText(error.message, 160);
-  return dashboardErrorDetails(formatText(locale, safe));
+  const formatted = formatText(locale, safe);
+  return dashboardErrorDetails(formatted === formatText(locale, msg("gw.noDetails")) ? translator(locale)("work.fail.noSafeDetails") : formatted);
 }
 
 /** İşi yeniden açmak için form bağlantısını üretir (`fromWork` destekli türlerde özgün girdiyi taşır). */

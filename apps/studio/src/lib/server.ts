@@ -133,7 +133,7 @@ const MAX_LOG = 400;
 export function startJob(episodeId: string, label: string, args: string[]): JobView {
   const { jobs } = init();
   const current = jobs.get(episodeId);
-  if (current?.status === "running") throw new LocalizedError(msg("api.jobRunning", { label: current.label }));
+  if (current?.status === "running") throw new LocalizedError(msg("api.busy"));
 
   const tsx = join(ROOT, "node_modules", "tsx", "dist", "cli.mjs");
   const child = spawn(process.execPath, [tsx, join(ROOT, "apps", "cli", "src", "index.ts"), ...args], {

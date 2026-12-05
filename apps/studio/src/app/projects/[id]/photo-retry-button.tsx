@@ -11,12 +11,14 @@ export function PhotoRetryButton({
   workId,
   initialBudgetUsd,
   disabled,
+  running = false,
   onStarted,
 }: {
   projectId: string;
   workId: string;
   initialBudgetUsd?: number;
   disabled?: boolean;
+  running?: boolean;
   onStarted?: () => void;
 }) {
   const { t } = useI18n();
@@ -77,7 +79,7 @@ export function PhotoRetryButton({
           disabled={busy || disabled}
           onClick={() => void retry()}
         >
-          <RotateCcw size={13} /> {busy ? t("projects.detail.retryingPhoto") : t("projects.detail.retryPhoto")}
+          <RotateCcw size={13} /> {running ? t("work.live.title") : busy ? t("projects.detail.retryingPhoto") : t("projects.detail.retryPhoto")}
         </button>
       </div>
       {error && (

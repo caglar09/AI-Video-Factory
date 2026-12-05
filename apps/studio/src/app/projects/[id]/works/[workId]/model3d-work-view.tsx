@@ -10,6 +10,9 @@ import type { MessageKey } from "../../../../../lib/i18n";
 import { ActivityLog, type ActivityJobInfo } from "../../../../../ui/activity-log";
 import { StatusChip } from "../../../../../ui/status-chip";
 import { WorkFailureSummary } from "../../../../../ui/work-failure-summary";
+import { WorkRunningSummary } from "../../../../../ui/work-running-summary";
+import { WorkErrorDetails } from "../../../../../ui/work-error-details";
+import { workErrorDetailText } from "../../../../../lib/work-failure";
 
 const Model3dViewer = dynamic(() => import("./model3d-viewer"), { ssr: false });
 
@@ -17,12 +20,13 @@ const STAGES = ["plan", "build", "review"] as const;
 const STALL_AFTER_MS = 15 * 60_000;
 
 function resolveModel3dStatus(work: WorkState, running: boolean, error: string, serverStatus?: WorkStatusInfo): WorkStatusInfo {
-  if (serverStatus) return serverStatus;
   if (running) {
+    if (serverStatus?.status === "stalled") return serverStatus;
     const hb = work.heartbeatAt ? Date.parse(work.heartbeatAt) : NaN;
     if (Number.isFinite(hb) && Date.now() - hb > STALL_AFTER_MS) return { status: "stalled", stage: work.activeStage };
-    return { status: "running", stage: work.activeStage };
+    return { status: "running", stage: work.activeStage ?? serverStatus?.stage };
   }
+  if (serverStatus) return serverStatus;
   if (error || work.lastError) return { status: "error", stage: work.lastError?.stage };
   if (work.waitingFor) return { status: "waiting", gate: work.waitingFor };
   if (work.activeStage) {
@@ -42,7 +46,7 @@ export function Model3dWorkView({
   initialJob: ActivityJobInfo | null;
   initialStatus?: WorkStatusInfo;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [work, setWork] = useState<WorkState>(initialWork);
   const [job, setJob] = useState<ActivityJobInfo | null>(initialJob);
   const [serverStatus, setServerStatus] = useState<WorkStatusInfo | undefined>(initialStatus);
@@ -138,9 +142,9 @@ export function Model3dWorkView({
         </div>
         {running && <p role="status" aria-live="polite" className="text-sm text-accent">{t("model3d.working")}</p>}
         {work.waitingFor === "preview" && !running && <p role="status" aria-live="polite" className="text-sm text-muted">{t("model3d.waitingNotice")}</p>}
-        {(error || (!running && work.lastError?.message)) && (
+        {error && error !== work.lastError?.message && (
           <p role="alert" className="break-words rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad [overflow-wrap:anywhere]">
-            {error || work.lastError?.message}
+            {error}
           </p>
         )}
       </header>
@@ -151,7 +155,10 @@ export function Model3dWorkView({
         onRetry={() => void postAction("rebuild")}
         retrying={busy}
         hideAnotherModel
+        running={job?.status === "running"}
       />
+      <WorkRunningSummary work={work} job={job} status={effectiveStatus} />
+      {job?.status !== "running" && effectiveStatus.status !== "running" && work.lastError && (!error || error === work.lastError.message) && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}
 
       {output?.fileKey && (
         <section className="card space-y-4">

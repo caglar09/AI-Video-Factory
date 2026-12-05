@@ -174,7 +174,7 @@ describe("arka plan işleri", () => {
     server.getJob("e1")!.log.push("dışarıdan");
     expect(server.getJob("e1")?.log).toHaveLength(3);
 
-    expect(() => server.startJob("e1", "job.concept", [])).toThrow("Zaten çalışan bir iş var: job.script");
+    expect(() => server.startJob("e1", "job.concept", [])).toThrow("Önce çalışan iş bitmeli");
 
     child.emit("exit", 0, null);
     child.emit("close", 1, null); // "exit"ten sonra gelen "close" sonucu değiştirmez.

@@ -52,6 +52,24 @@ function fakeQuery(output: unknown): QueryFn {
 }
 
 describe("WorkState activity log, redaction, and stall detection", () => {
+  it("persists the first running stage and its log before awaiting stage work", async () => {
+    const store = createStore();
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Early work state");
+    const work = await repo.createWork(project.id, "photo", { prompt: "Hat" });
+    let release!: () => void;
+    let markStarted!: () => void;
+    const wait = new Promise<void>((resolve) => { release = resolve; });
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    const pending = runWork(store, work, { kind: "photo", stages: { brief: async () => { markStarted(); await wait; } } }, { only: "brief" });
+    await started;
+    const saved = await repo.getWork(project.id, work.id);
+    expect(saved).toMatchObject({ activeStage: "brief", heartbeatAt: expect.any(String) });
+    expect(saved?.activity?.[0]?.text?.key).toBe("log.work.stageStart");
+    release();
+    await pending;
+  });
+
   it("records pinned provider and per-role overrides as redacted message events", () => {
     const state: WorkState = { id: "w-models", projectId: "p1", kind: "photo", createdAt: new Date().toISOString(), input: {}, done: {}, approved: {}, stats: {} };
     logWorkModelChoices((entry) => appendWorkActivity(state, { ...entry, level: entry.level ?? "info", stage: entry.stage ?? "generate" }), "generate", "fal:image", { "art-director": "claude-haiku-5-5", invalid: "Bearer secret_model" });
@@ -292,6 +310,25 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     expect(agentFailWork.lastError?.model).toBe("claude-sonnet-5-5");
     expect(JSON.stringify(agentFailWork.lastError)).not.toContain("sk-proj-secret");
     expect(agentFailWork.activity?.some((e) => e.level === "error" && e.text?.key === "log.work.agentFailed" && e.model === "claude-sonnet-5-5")).toBe(true);
+
+    const promptFailWork = await repo.createWork(project.id, "photo", { mode: "single", prompt: "Cat", improvePrompt: true, budgetUsd: 1 });
+    await expect(runWork(store, promptFailWork, PhotoWorkModule({
+      store,
+      gateway: {} as never,
+      agentDeps: { queryFn: (() => (async function* () {
+        throw new AgentError(msg("agent.apiError", { agent: "art-director", status: " 503", result: "opaque provider response" }), 0, "claude-haiku-5-5", "art-director");
+      })()) as unknown as QueryFn },
+    }), { only: "prompt" })).rejects.toThrow();
+    expect(promptFailWork.lastError).toMatchObject({ stage: "prompt", model: "claude-haiku-5-5", text: { key: "agent.apiError" } });
+    expect(promptFailWork.lastError?.message).toContain("503");
+    expect(promptFailWork.lastError?.message).toContain("ayrıntı yok");
+    expect(JSON.stringify(promptFailWork.lastError)).not.toContain("opaque provider response");
+    expect(promptFailWork.activity?.some((entry) => entry.level === "error" && entry.text?.key === "log.work.agentFailed")).toBe(true);
+  });
+
+  it("treats throwing agent log hooks as observers", () => {
+    const deps = workAgentDepsWithActivity({ onEvent: () => { throw new Error("observer failed"); } }, () => { throw new Error("log failed"); }, "prompt");
+    expect(() => deps?.onEvent?.({ type: "start", agent: "art-director", model: "claude-haiku-5-5", attempt: 1 })).not.toThrow();
   });
 
   it("logs gate waits, transparency QC, and approval for GameAssetWorkModule and Model3dWorkModule", async () => {

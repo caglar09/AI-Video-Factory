@@ -17,6 +17,7 @@ export function WorkFailureSummary({
   retrying = false,
   hideRetry = false,
   hideAnotherModel = false,
+  running = false,
 }: {
   work: WorkState;
   status: WorkStatusInfo;
@@ -27,6 +28,7 @@ export function WorkFailureSummary({
   retrying?: boolean;
   hideRetry?: boolean;
   hideAnotherModel?: boolean;
+  running?: boolean;
 }) {
   const { t, locale } = useI18n();
   const info = explainWorkFailure(work, status, locale);
@@ -59,15 +61,17 @@ export function WorkFailureSummary({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!hideRetry && (onRetry ? (
-            <button type="button" disabled={retrying} onClick={onRetry} className="btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs">
+            <button type="button" disabled={retrying || running} onClick={onRetry} className="btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs">
               <RotateCcw size={13} />
-              {retrying ? t("work.fail.retrying") : t("work.fail.retry")}
+              {running ? t("work.live.title") : retrying ? t("work.fail.retrying") : t("work.fail.retry")}
             </button>
           ) : work.kind === "photo" ? (
             <PhotoRetryButton
               projectId={work.projectId}
               workId={work.id}
               initialBudgetUsd={typeof work.input.budgetUsd === "number" ? work.input.budgetUsd : undefined}
+              disabled={running}
+              running={running}
               onStarted={onStarted}
             />
           ) : work.kind !== "video" ? (
@@ -75,6 +79,8 @@ export function WorkFailureSummary({
               projectId={work.projectId}
               workId={work.id}
               retryItems={failedIndices.length ? failedIndices : undefined}
+              disabled={running}
+              running={running}
               onStarted={onStarted}
             />
           ) : null)}

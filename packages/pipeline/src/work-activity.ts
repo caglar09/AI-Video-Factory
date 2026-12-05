@@ -107,16 +107,16 @@ export function workGatewayWithActivity(
           ...run,
           onEvent: (event) => {
             try { run.onEvent?.(event); } catch { /* İzleyici hatası iş günlüğünü ve üretimi bozmamalı */ }
-            logGatewayEvent(log, run.stage ?? stage, event);
+            try { logGatewayEvent(log, run.stage ?? stage, event); } catch { /* İzleyici hatası sağlayıcı hatası sayılmamalı */ }
             if (req.providerId && event.type === "failure") {
               pinnedFailureLogged = true;
-              if (logPinnedFailure) logPinnedProviderFailure(log, run.stage ?? stage, req.providerId, event.error);
+              if (logPinnedFailure) try { logPinnedProviderFailure(log, run.stage ?? stage, req.providerId, event.error); } catch { /* İzleyici hatası sağlayıcı hatası sayılmamalı */ }
             }
           },
         });
       } catch (error) {
         if (req.providerId && !pinnedFailureLogged && !(error instanceof BudgetExceededError) && (error instanceof NoProviderError || error instanceof AllProvidersFailedError)) {
-          if (logPinnedFailure) logPinnedProviderFailure(log, run.stage ?? stage, req.providerId, error.message);
+          if (logPinnedFailure) try { logPinnedProviderFailure(log, run.stage ?? stage, req.providerId, error.message); } catch { /* İzleyici hatası sağlayıcı hatası sayılmamalı */ }
         }
         throw error;
       }
@@ -204,8 +204,8 @@ export function workAgentDepsWithActivity(
   return {
     ...agentDeps,
     onEvent: (event: AgentEvent) => {
-      previous?.(event);
-      logAgentEvent(log, stage, event);
+      try { previous?.(event); } catch { /* İzleyici hatası ajan çağrısını bozmamalı */ }
+      try { logAgentEvent(log, stage, event); } catch { /* İzleyici hatası ajan hatası sayılmamalı */ }
     },
   };
 }
