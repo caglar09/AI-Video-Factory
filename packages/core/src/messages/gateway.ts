@@ -128,6 +128,22 @@ export const GATEWAY_MESSAGES = {
   "agent.acpStop": { tr: "{agent}: ACP turu bitmeden durdu ({reason})", en: "{agent}: the ACP turn stopped early ({reason})" },
   "agent.acpError": { tr: "{agent} ({backend}/{model}): ACP hatası: {detail}", en: "{agent} ({backend}/{model}): ACP error: {detail}" },
   "agent.acpTool": { tr: "{agent}: ACP ajanı araç kullanmaya kalktı ({title}), çağrı kesildi", en: "{agent}: the ACP agent started using a tool ({title}), the call was stopped" },
+
+  // Sıfır maliyetli sağlayıcı/araç yoklama (probe) mesajları.
+  "probe.unknown": { tr: "Bilinmeyen test hedefi: {target}", en: "Unknown probe target: {target}" },
+  "probe.versionOk": { tr: "Hazır (sürüm {version})", en: "Ready (version {version})" },
+  "probe.toolMissing": { tr: "Komut bulunamadı veya çalıştırılamadı", en: "Command not found or could not run" },
+  "probe.sayVoices": { tr: "macOS say hazır ({count} ses bulundu)", en: "macOS say ready ({count} voices found)" },
+  "probe.whisperReady": { tr: "whisper.cpp ikilisi ve model dosyası hazır", en: "whisper.cpp binary and model file ready" },
+  "probe.whisperBadPath": { tr: "whisper ikilisi veya model dosyası okunamıyor", en: "whisper binary or model file is not readable" },
+  "probe.httpOk": { tr: "Bağlantı başarılı (HTTP {status})", en: "Connected successfully (HTTP {status})" },
+  "probe.httpFail": { tr: "Bağlanılamadı ({detail})", en: "Connection failed ({detail})" },
+  "probe.elevenlabsOk": { tr: "ElevenLabs hazır ({plan}, kalan {remaining} karakter)", en: "ElevenLabs ready ({plan}, {remaining} chars remaining)" },
+  "probe.geminiOk": { tr: "Gemini API hazır ({count} model listelendi)", en: "Gemini API ready ({count} models listed)" },
+  "probe.falLocal": { tr: "FAL_KEY kayıtlı. fal ücretsiz test ucu sunmadığından canlı istek atılmadı.", en: "FAL_KEY is set. fal has no free verification endpoint, so no live request was sent." },
+  "probe.anthropicKey": { tr: "ANTHROPIC_API_KEY kayıtlı (ücretli çağrı yapılmadı).", en: "ANTHROPIC_API_KEY is set (no paid request sent)." },
+  "probe.browserOk": { tr: "Tarayıcı çalıştırılabilir dosyası hazır", en: "Browser executable is ready" },
+  "probe.browserDefault": { tr: "Özel yol yok; Remotion yerleşik headless tarayıcısı kullanılacak.", en: "No custom path set; Remotion bundled headless browser will be used." },
   "agent.acpSpawn": { tr: "{agent}: ACP ajanı başlatılamadı, komut bulunamadı: {command}", en: "{agent}: could not start the ACP agent, command not found: {command}" },
   "err.ledger.changed": { tr: "Maliyet defteri okuma sırasında değişti; yeniden deneyin", en: "Cost ledger changed during reading; try again" },
 } as const;

@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { fontAsset, formatText, msg, trText, TYPOGRAPHY_PAIRS, type Msg } from "@ys/core";
+import { fontAsset, formatText, getRuntimeEnv, msg, trText, TYPOGRAPHY_PAIRS, type Msg } from "@ys/core";
 
 const run = promisify(execFile);
 const videoRequire = createRequire(new URL("../../../packages/video/package.json", import.meta.url));
@@ -23,7 +23,7 @@ async function tool(command: string, args: string[]): Promise<string | undefined
   } catch { return undefined; }
 }
 
-export async function inspectEnvironment(options: DoctorOptions = {}, env: Readonly<Record<string, string | undefined>> = process.env, node = process.versions.node, platform = process.platform): Promise<DoctorReport> {
+export async function inspectEnvironment(options: DoctorOptions = {}, env: Readonly<Record<string, string | undefined>> = getRuntimeEnv(), node = process.versions.node, platform = process.platform): Promise<DoctorReport> {
   const checks: DoctorCheck[] = [];
   const add = (id: string, required: boolean, status: DoctorCheck["status"], detail: Msg) => { checks.push({ id, required, status, detail }); };
   add("node", true, Number(node.split(".")[0]) >= 24 ? "ok" : "fail", msg("doctor.node", { version: node }));

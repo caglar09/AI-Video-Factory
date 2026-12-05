@@ -1,7 +1,11 @@
+import { setRuntimeEnv } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import { createProvidersFromEnv, HealthTracker, JsonlLedger, MediaGateway, type CostLedger } from "@ys/media-gateway";
 import { EpisodePipeline } from "@ys/pipeline";
+import { loadDotenvInto, resolveEffectiveEnvSync } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
+
+let dotenvState: { dotenv: Record<string, string>; loadedKeys: Set<string> } | undefined;
 
 let shared:
   | {
@@ -18,10 +22,18 @@ let shared:
  */
 export function getPipeline(log: (message: string) => void): EpisodePipeline {
   const env = process.env;
+  dotenvState ??= loadDotenvInto(".env", env);
+  const effective = resolveEffectiveEnvSync({
+    rootDir: process.cwd(),
+    baseEnv: env,
+    dotenv: dotenvState.dotenv,
+    dotenvLoadedKeys: dotenvState.loadedKeys,
+  });
+  setRuntimeEnv(effective.env);
   shared ??= {
     store: createStoreFromEnv(env),
     ledger: env.LEDGER === "db" && env.DATABASE_URL ? new DbCostLedger(createDb(env.DATABASE_URL)) : new JsonlLedger(".data/ledger.jsonl"),
-    providers: createProvidersFromEnv(env).providers,
+    providers: createProvidersFromEnv(effective.env).providers,
     // Sağlayıcı sağlığı süreç boyunca ortak: bir çalıştırmada çöken sağlayıcı diğerinde de soğumada sayılır.
     health: new HealthTracker(),
   };
@@ -31,7 +43,7 @@ export function getPipeline(log: (message: string) => void): EpisodePipeline {
     gateway,
     store,
     ledger,
-    workDir: env.YS_WORK_DIR ?? ".data/episodes",
+    workDir: effective.env.YS_WORK_DIR ?? ".data/episodes",
     log,
     agentDeps: { log },
   });

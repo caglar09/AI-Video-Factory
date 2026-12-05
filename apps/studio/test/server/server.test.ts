@@ -2,6 +2,8 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetRuntimeEnv, setRedactedSecrets } from "@ys/core";
+import { loadDotenvInto, patchLocalSecrets, resolveEffectiveEnv, saveConfigSettings } from "@ys/pipeline/light";
 import { putJson } from "@ys/storage";
 import { JsonlLedger } from "@ys/media-gateway";
 import { dbCalls, fakeProvider, lastChild, quotaCalls, registry, resetStudio, spawn } from "./fakes.ts";
@@ -41,6 +43,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  resetRuntimeEnv();
   delete process.env.LEDGER;
   delete process.env.DATABASE_URL;
 });
@@ -291,6 +294,63 @@ describe("episodeBusy", () => {
     // Sonradan gelen çıkış olayı kaydı değiştirmez.
     child.emit("exit", 0, null);
     expect(server.getJob("b5")!.status).toBe("error");
+  });
+
+  it("reloadCatalog panel yapılandırmasını depodan okuyup kataloğu ve kota önbelleğini yeniler", async () => {
+    registry.providers = [fakeProvider({ id: "q-reload", quotaValue: { unit: "chars", used: 2, limit: 10 } })];
+    await server.quotaOf("q-reload");
+    expect(quotaCalls).toEqual(["q-reload"]);
+
+    await saveConfigSettings(server.store(), { values: { YS_IMAGE_CLI: "codex" } });
+    registry.providers = [fakeProvider({ id: "q-reload", quotaValue: { unit: "chars", used: 3, limit: 10 } }), fakeProvider({ id: "cli-image:codex" })];
+    const reloaded = await server.reloadCatalog();
+    expect(reloaded.config.values.YS_IMAGE_CLI).toBe("codex");
+    expect(server.studioConfigState().sources.YS_IMAGE_CLI).toBe("panel");
+    expect(server.catalog().providers.map((p) => p.id)).toEqual(["q-reload", "cli-image:codex"]);
+    await server.quotaOf("q-reload");
+    expect(quotaCalls).toEqual(["q-reload", "q-reload"]);
+  });
+
+  it("startJob alt sürece Studio'nun .env anahtarlarını kabuk değişkeni gibi sızdırmaz", async () => {
+    const envPath = join(root, ".env");
+    writeFileSync(envPath, "GEMINI_IMAGE_MODEL=from-dotenv\n");
+    delete process.env.GEMINI_IMAGE_MODEL;
+    resetStudio();
+
+    await saveConfigSettings(server.store(), { values: { GEMINI_IMAGE_MODEL: "from-panel" } });
+    await server.startJob("job-env-test", "job.produce", ["episode", "run", "e1"]);
+
+    const childEnv = { ...(lastChild().options.env as Record<string, string | undefined>) };
+    expect(childEnv.GEMINI_IMAGE_MODEL).toBeUndefined();
+
+    // Çocuk süreç kendi .env dosyasını yüklediğinde panel değeri .env'yi yener.
+    const { dotenv, loadedKeys } = loadDotenvInto(envPath, childEnv);
+    const resolved = await resolveEffectiveEnv({
+      store: server.store(),
+      rootDir: root,
+      baseEnv: childEnv,
+      dotenv,
+      dotenvLoadedKeys: loadedKeys,
+    });
+    expect(resolved.env.GEMINI_IMAGE_MODEL).toBe("from-panel");
+    expect(resolved.sources.GEMINI_IMAGE_MODEL).toBe("panel");
+    delete process.env.GEMINI_IMAGE_MODEL;
+  });
+
+  it("startJob alt süreç günlüklerindeki kayıtlı gizli anahtarları redakte eder", async () => {
+    patchLocalSecrets(root, { GEMINI_API_KEY: "AIzaStudioChildLeak99" });
+    try {
+      await server.startJob("job-redact", "job.produce", ["episode", "run", "e1"]);
+      const child = lastChild();
+      child.stdout.emit("data", Buffer.from("Calling Gemini with AIzaStudioChildLeak99\n"));
+      child.emit("error", new Error("Spawn failed AIzaStudioChildLeak99"));
+      const job = server.getJob("job-redact")!;
+      expect(job.log.join("\n")).not.toContain("AIzaStudioChildLeak99");
+      expect(job.log.join("\n")).toContain("[gizli]");
+    } finally {
+      patchLocalSecrets(root, { GEMINI_API_KEY: null });
+      setRedactedSecrets([]);
+    }
   });
 });
 

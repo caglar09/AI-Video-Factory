@@ -162,9 +162,17 @@ export function parseAcpChoice(model: string): { backend: string; model: string 
 export const ModelSettings = z.record(z.string(), z.string());
 export type ModelSettings = Partial<Record<AgentRole, ModelSetting>>;
 
-/** İş girdisinde saklanan ajan başına katalog modeli seçimleri. */
-export const AgentModelOverrides = z.record(z.string(), z.enum(MODEL_CHOICES)).superRefine((value, ctx) => {
-  for (const role of Object.keys(value)) if (!Object.hasOwn(AGENT_ROLES, role)) ctx.addIssue({ code: "custom", path: [role], message: "Unknown agent role" });
+/** İş girdisinde saklanan ajan başına model seçimleri (Claude kataloğu veya `acp:<ajan>:<model>`). */
+export const AgentModelOverrides = z.record(z.string(), z.string()).superRefine((value, ctx) => {
+  for (const [role, model] of Object.entries(value)) {
+    if (!Object.hasOwn(AGENT_ROLES, role)) {
+      ctx.addIssue({ code: "custom", path: [role], message: "Unknown agent role" });
+      continue;
+    }
+    if (!(MODEL_CHOICES as readonly string[]).includes(model) && !parseAcpChoice(model)) {
+      ctx.addIssue({ code: "custom", path: [role], message: "Unknown agent model" });
+    }
+  }
 });
 export type AgentModelOverrides = z.infer<typeof AgentModelOverrides>;
 

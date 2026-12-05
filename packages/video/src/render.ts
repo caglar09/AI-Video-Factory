@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
 import { makeCancelSignal, openBrowser, renderMedia, renderStill, selectComposition, type CancelSignal, type OpenGlRenderer } from "@remotion/renderer";
-import { LocalizedError, msg, type FigureSpec, type Timeline } from "@ys/core";
+import { LocalizedError, msg, readRuntimeEnv, type FigureSpec, type Timeline } from "@ys/core";
 import { audioKey, chunkKeys, chunkRanges, renderCode } from "./chunks.ts";
 import { runMediaTool } from "./tools.ts";
 
@@ -73,7 +73,7 @@ export const SOFTWARE_GL: OpenGlRenderer = "swangle";
  * 3D figürlü sahne 56 → 8,2 sn; yazılım GL'de figür 4,6 kat yavaştı). `YS_RENDER_GL` ile değişir (bilinmeyen değer
  * varsayılana döner). Ekran kartıyla render tarayıcı/GPU hatasıyla düşerse bir kez yazılım GL ile baştan alınır.
  */
-export function renderGl(env = process.env.YS_RENDER_GL): OpenGlRenderer {
+export function renderGl(env = readRuntimeEnv("YS_RENDER_GL")): OpenGlRenderer {
   return GL_BACKENDS.find((g) => g === env) ?? "angle";
 }
 
@@ -83,7 +83,7 @@ export function renderGl(env = process.env.YS_RENDER_GL): OpenGlRenderer {
  * 149 sorunsuz). `YS_BROWSER_EXECUTABLE` çalışan bir Chrome / Chrome for Testing yolunu gösterirse tarayıcıyı kendisi
  * açan her Remotion çağrısı onu kullanır; boşsa Remotion'ın kendi tarayıcısı.
  */
-export function browserExecutable(env = process.env.YS_BROWSER_EXECUTABLE): string | undefined {
+export function browserExecutable(env = readRuntimeEnv("YS_BROWSER_EXECUTABLE")): string | undefined {
   return env?.trim() || undefined;
 }
 

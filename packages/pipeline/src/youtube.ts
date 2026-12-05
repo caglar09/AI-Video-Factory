@@ -1,5 +1,5 @@
 import type { YoutubeShortsOut, YoutubeWindowOut } from "@ys/agents";
-import { LocalizedError, msg, type VectorMood, type WordTiming } from "@ys/core";
+import { LocalizedError, msg, readRuntimeEnv, type VectorMood, type WordTiming } from "@ys/core";
 import { FOOTAGE, normalizePlan, type FootagePlan, type FootageSource } from "./footage.ts";
 
 /**
@@ -47,7 +47,7 @@ export const YOUTUBE = {
   wordPadMs: 1000,
 };
 
-export const youtubeMaxMs = () => Math.max(1, Number(process.env.YS_YOUTUBE_MAX_MIN) || YOUTUBE.maxMin) * 60_000;
+export const youtubeMaxMs = () => Math.max(1, Number(readRuntimeEnv("YS_YOUTUBE_MAX_MIN")) || YOUTUBE.maxMin) * 60_000;
 
 export interface YoutubeInput {
   /** Kanonik adres (https://www.youtube.com/watch?v=<id>). */

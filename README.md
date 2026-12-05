@@ -66,6 +66,16 @@ The demo pauses for preview approval; follow the [demo steps](docs/CLI.md#local-
 
 Assets, the cost ledger and episodes are stored under `.data` by default. The Studio has no login and binds to `127.0.0.1`; keep network access limited to people you trust. See [Getting started](docs/GETTING_STARTED.md) for configuration and [Studio access](docs/STUDIO.md#start-and-access) for network setup.
 
+## Studio configuration center
+
+After starting Studio, open **Configuration** (`/settings/agents`) to manage providers, API keys, subscription/local tools, ComfyUI workflows, ACP agents, and agent model defaults without editing `.env` by hand. Changes refresh the Studio catalog immediately and are picked up by new CLI and worker runs:
+
+- **Precedence:** `shell env > Studio panel > .env > code defaults`, with per-field reset back to `.env`/default.
+- **Write-only local secrets:** Keys entered in the panel are stored only on disk in `.data/secrets.json` (`0o600`, atomic write), never uploaded to `AssetStore`/S3, never returned by `GET /api/settings/config`, and redacted verbatim from logs and errors. Set `YS_STUDIO_ALLOW_SECRETS=0` to disable panel secret edits.
+- **Safe server-side defaults:** Executable paths (`YS_WHISPER`, `YS_WHISPER_MODEL`, `YS_BROWSER_EXECUTABLE`, `YS_MANIM`, `YS_LATEX_BIN`, `YS_YTDLP`) can only be chosen from server-detected candidates unless `YS_ALLOW_EXEC_PATHS=1` is set on the server. `COMFYUI_URL` and `OMNIROUTE_URL` are restricted to loopback addresses unless `YS_ALLOW_REMOTE_URLS=1` is set. `YS_ACP_COMMANDS` stays read-only from the server environment with one-click ACP agent registration.
+- **Zero-cost probes & ComfyUI workflows:** Test buttons validate presence, binary versions, and free loopback/metadata endpoints without paid media calls. Custom `t2i`/`i2i`/`t2v`/`i2v`/`depth`/`upscale` ComfyUI API-format workflows can be uploaded or reset to bundled defaults in the same view (overriding via `YS_COMFY_WORKFLOWS_DIR`).
+- **`pnpm ys doctor` alignment:** Running `pnpm ys doctor` resolves effective settings (`shell > panel > .env > defaults`) without exposing secret values.
+
 ## Photo tool
 
 The **+ Create → Photo** (`/create/photo`) screen creates one image, seeded variations, or a batch of prompts. Choose an aspect ratio, style lock, and optional ready identity cards or gallery reference images (`i2i_multiref`); prompt improvement uses the existing art-director agent. Each photo work requires a USD budget cap: only paid image generation counts, while LLM costs are shown separately. Provider size mappings are unverified, so output currently uses the medium preset. Generated images are saved to the shared library (`/library`) and shown on the project work page (`/projects/<id>/works/<work-id>`). The CLI supports `pnpm ys photo new <project-id> --prompt "..." --budget 1`, `pnpm ys photo new <project-id> --prompt "..." [--ref item-id] --dry-run`, and `pnpm ys photo run <project-id> <work-id>`.

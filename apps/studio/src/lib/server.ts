@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { LocalizedError, msg, type Msg } from "@ys/core/messages";
+import { LocalizedError, msg, redactSecrets, setRuntimeEnv, type ConfigSettings, type ConfigSource, type Msg } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
   createProvidersFromEnv,
@@ -16,7 +16,16 @@ import {
   type ProviderAdapter,
   type Quota,
 } from "@ys/media-gateway";
-import { deadLock, EpisodeRepo, liveLock, loadAgentSettings, type EstimateContext } from "@ys/pipeline/light";
+import {
+  deadLock,
+  EpisodeRepo,
+  liveLock,
+  loadAgentSettings,
+  loadDotenvInto,
+  resolveEffectiveEnv,
+  resolveEffectiveEnvSync,
+  type EstimateContext,
+} from "@ys/pipeline/light";
 import { createStoreFromEnv, type AssetStore } from "@ys/storage";
 import { getI18n } from "./locale";
 import type { MessageKey } from "./i18n";
@@ -37,6 +46,11 @@ interface Studio {
   gateway: MediaGateway;
   jobs: Map<string, Job>;
   quotas: Map<string, { at: number; quota: Quota | undefined }>;
+  dotenv: Record<string, string>;
+  dotenvLoadedKeys: Set<string>;
+  config: ConfigSettings;
+  sources: Record<string, ConfigSource>;
+  effectiveEnv: Record<string, string | undefined>;
 }
 
 const g = globalThis as unknown as { __ys?: Studio };
@@ -48,17 +62,38 @@ function init(): Studio {
     return g.__ys;
   }
   const envFile = join(ROOT, ".env");
-  if (existsSync(envFile)) process.loadEnvFile(envFile);
+  const { dotenv, loadedKeys } = loadDotenvInto(envFile, process.env);
   const store = createStoreFromEnv(process.env, join(ROOT, ".data", "assets"));
   // CLI ile aynı defter: LEDGER=db ise Postgres, değilse JSONL dosyası.
   const ledger: CostLedger =
     process.env.LEDGER === "db" && process.env.DATABASE_URL
       ? new DbCostLedger(createDb(process.env.DATABASE_URL))
       : new JsonlLedger(join(ROOT, ".data", "ledger.jsonl"));
-  const { providers, skipped } = createProvidersFromEnv(process.env);
+  const effective = resolveEffectiveEnvSync({
+    rootDir: ROOT,
+    baseEnv: process.env,
+    dotenv,
+    dotenvLoadedKeys: loadedKeys,
+  });
+  setRuntimeEnv(effective.env);
+  const { providers, skipped } = createProvidersFromEnv(effective.env);
   // Stüdyonun gateway'i sadece kota sorgusu için; üretim CLI sürecinde yapılır.
   const gateway = new MediaGateway({ providers, store, ledger: new InMemoryLedger() });
-  g.__ys = { store, repo: new EpisodeRepo(store), ledger, providers, skipped, gateway, jobs: new Map(), quotas: new Map() };
+  g.__ys = {
+    store,
+    repo: new EpisodeRepo(store),
+    ledger,
+    providers,
+    skipped,
+    gateway,
+    jobs: new Map(),
+    quotas: new Map(),
+    dotenv,
+    dotenvLoadedKeys: loadedKeys,
+    config: effective.config,
+    sources: effective.sources,
+    effectiveEnv: effective.env,
+  };
   return g.__ys;
 }
 
@@ -66,6 +101,38 @@ export const store = () => init().store;
 export const ledger = () => init().ledger;
 export const repo = () => init().repo;
 export const catalog = () => ({ providers: init().providers, skipped: init().skipped });
+export const studioConfigState = () => {
+  const s = init();
+  return { config: s.config, sources: s.sources, dotenv: s.dotenv, effectiveEnv: s.effectiveEnv };
+};
+
+/** Panel ayarları değiştiğinde sağlayıcı kataloğunu Stüdyo yeniden başlatılmadan yeniler. */
+export async function reloadCatalog(): Promise<{
+  providers: ProviderAdapter[];
+  skipped: Msg[];
+  config: ConfigSettings;
+  sources: Record<string, ConfigSource>;
+  effectiveEnv: Record<string, string | undefined>;
+}> {
+  const s = init();
+  const effective = await resolveEffectiveEnv({
+    store: s.store,
+    rootDir: ROOT,
+    baseEnv: process.env,
+    dotenv: s.dotenv,
+    dotenvLoadedKeys: s.dotenvLoadedKeys,
+  });
+  setRuntimeEnv(effective.env);
+  const { providers, skipped } = createProvidersFromEnv(effective.env);
+  s.providers = providers;
+  s.skipped = skipped;
+  s.gateway = new MediaGateway({ providers, store: s.store, ledger: new InMemoryLedger() });
+  s.quotas.clear();
+  s.config = effective.config;
+  s.sources = effective.sources;
+  s.effectiveEnv = effective.env;
+  return { providers, skipped, config: s.config, sources: s.sources, effectiveEnv: s.effectiveEnv };
+}
 
 export async function ledgerEntries(episodeId?: string): Promise<CostEntry[]> {
   return init().ledger.list(episodeId);
@@ -140,10 +207,16 @@ export async function startJob(episodeId: string, label: string, args: string[])
     throw new LocalizedError(msg("api.jobRunning", { label: t(current.label as MessageKey) }));
   }
 
+  const s = init();
+  // Stüdyo'nun .env'den yüklediği anahtarları alt sürece "kabuk değişkeni" gibi aktarma: çocuk .env'yi kendi yükler,
+  // böylece panelde yapılan ayarlar başlatılan CLI işinde .env'yi her zaman geçersiz kılar.
+  const childEnv: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of s.dotenvLoadedKeys) delete childEnv[key];
+
   const tsx = join(ROOT, "node_modules", "tsx", "dist", "cli.mjs");
   const child = spawn(process.execPath, [tsx, join(ROOT, "apps", "cli", "src", "index.ts"), ...args], {
     cwd: ROOT,
-    env: process.env,
+    env: childEnv,
     windowsHide: true,
     // Kendi süreç grubunda (Windows: kendi gizli konsolu): Stüdyo'yu durduran Ctrl+C işe ulaşmasın. 5 Kas: Stüdyo yeniden
     // derlenmek için iki kez durduruldu, ikisinde de render %10'da sessizce öldü; kilitler bırakılmadı, günlüğe satır düşmedi.
@@ -152,8 +225,9 @@ export async function startJob(episodeId: string, label: string, args: string[])
   const job: Job = { episodeId, label, status: "running", startedAt: new Date().toISOString(), log: [], child };
   const push = (chunk: Buffer) => {
     for (const line of chunk.toString("utf8").split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      job.log.push(line);
+      const clean = redactSecrets(line);
+      if (!clean.trim()) continue;
+      job.log.push(clean);
       if (job.log.length > MAX_LOG) job.log.splice(0, job.log.length - MAX_LOG);
     }
   };
@@ -173,7 +247,7 @@ export async function startJob(episodeId: string, label: string, args: string[])
   child.on("close", finish);
   // Süreç hiç başlatılamazsa (node ya da tsx yolu yok, izin, bellek) "exit" gelmez, "error" gelir. Dinleyicisi olmayan
   // "error" olayı yakalanmamış istisnadır: tek bir işin başlayamaması Stüdyo sunucusunu kapatırdı.
-  child.on("error", (e: Error) => finish(null, null, `Süreç başlatılamadı: ${e.message}`));
+  child.on("error", (e: Error) => finish(null, null, `Süreç başlatılamadı: ${redactSecrets(e.message)}`));
   jobs.set(episodeId, job);
   return view(job);
 }

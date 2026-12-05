@@ -51,7 +51,7 @@ export interface RegistryReport {
 
 /** Anahtarı tanımlı olan sağlayıcıları kurar; eksik olanları nedeniyle birlikte raporlar. */
 export function createProvidersFromEnv(
-  env: NodeJS.ProcessEnv,
+  env: Readonly<Record<string, string | undefined>>,
   comfyDir = DEFAULT_COMFY_DIR,
   now = new Date(),
   platform = process.platform,
@@ -63,10 +63,12 @@ export function createProvidersFromEnv(
 
   // --- Yerel GPU (ComfyUI) ---
   const manifestPath = join(comfyDir, "manifest.json");
+  const userComfyDir = env.YS_COMFY_WORKFLOWS_DIR?.trim();
   if (env.COMFYUI_URL && existsSync(manifestPath)) {
     const specs = JSON.parse(readFileSync(manifestPath, "utf8")) as ComfyWorkflowSpec[];
     for (const spec of specs) {
-      const file = join(comfyDir, spec.file);
+      const userFile = userComfyDir ? join(userComfyDir, spec.file) : undefined;
+      const file = userFile && existsSync(userFile) ? userFile : join(comfyDir, spec.file);
       if (!existsSync(file)) {
         skipped.push(msg("gw.skip.comfyFile", { id: spec.id, file: spec.file }));
         continue;

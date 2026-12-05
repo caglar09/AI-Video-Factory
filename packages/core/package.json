@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./rules": "./src/rules.ts",
     "./models": "./src/models.ts",
+    "./config": "./src/config.ts",
     "./styles": "./src/styles.ts",
     "./video-presets": "./src/video-presets.ts",
     "./typography": "./src/typography.ts",

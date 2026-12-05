@@ -1,8 +1,7 @@
-import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { BudgetTier, Capability, CharacterWorkInput, GameAssetInput as GameAssetInputSchema, Model3dWorkInput, NewCharacter, parseGameAssetProductionInput, PhotoWorkInput, Quality, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
+import { BudgetTier, Capability, CharacterWorkInput, GameAssetInput as GameAssetInputSchema, Model3dWorkInput, NewCharacter, parseGameAssetProductionInput, PhotoWorkInput, Quality, setRuntimeEnv, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
   createProvidersFromEnv,
@@ -15,7 +14,7 @@ import {
   type RunOptions,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
-import { CharacterRepository, CharacterWorkModule, GameAssetWorkModule, Model3dWorkModule, PhotoWorkModule, ProjectRepo, runWork } from "@ys/pipeline/light";
+import { CharacterRepository, CharacterWorkModule, GameAssetWorkModule, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { LocalizedError, msg } from "@ys/core/messages";
 import { bankCommand } from "./bank.ts";
@@ -135,7 +134,7 @@ function createLedger(): CostLedger {
 }
 
 async function main(): Promise<void> {
-  if (existsSync(".env")) process.loadEnvFile(".env");
+  const { dotenv, loadedKeys } = loadDotenvInto(".env", process.env);
 
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -240,6 +239,15 @@ async function main(): Promise<void> {
   }
 
   if (command === "doctor") {
+    const store = createStoreFromEnv(process.env);
+    const effective = await resolveEffectiveEnv({
+      store,
+      rootDir: process.cwd(),
+      baseEnv: process.env,
+      dotenv,
+      dotenvLoadedKeys: loadedKeys,
+    });
+    setRuntimeEnv(effective.env);
     process.exitCode = await doctorCommand({ json: values.json, checkLocal: values["check-local"] });
     return;
   }
@@ -249,7 +257,16 @@ async function main(): Promise<void> {
     return;
   }
 
-  const { providers, skipped } = createProvidersFromEnv(process.env);
+  const store = createStoreFromEnv(process.env);
+  const effective = await resolveEffectiveEnv({
+    store,
+    rootDir: process.cwd(),
+    baseEnv: process.env,
+    dotenv,
+    dotenvLoadedKeys: loadedKeys,
+  });
+  setRuntimeEnv(effective.env);
+  const { providers, skipped } = createProvidersFromEnv(effective.env);
   const ledger = createLedger();
 
   if (command === "version") {
@@ -259,7 +276,6 @@ async function main(): Promise<void> {
   }
 
   if (command === "library") {
-    const store = createStoreFromEnv(process.env);
     if (values.backfill) console.log(`${await backfillLibraryIdentities(store)} karaktere kimlik yazıldı`);
     for (const c of await listLibraryCharacters(store)) {
       console.log(`${c.id.slice(0, 8)}  ${c.name.padEnd(28)} ${(c.pack ?? "özel").padEnd(18)} ${c.lineStyle.padEnd(8)} ${c.episodes.length} bölüm`);
@@ -268,7 +284,6 @@ async function main(): Promise<void> {
   }
 
   if (command === "styles" && positionals[1] === "samples") {
-    const store = createStoreFromEnv(process.env);
     const log = (m: string) => console.error(m);
     const gateway = new MediaGateway({ providers, store, ledger, log: (m) => log(`  · ${m}`) });
     const pipeline = new EpisodePipeline({ gateway, store, ledger, workDir: WORK_DIR, log, agentDeps: { log } });

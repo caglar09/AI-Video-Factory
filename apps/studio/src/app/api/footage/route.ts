@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
+import { readRuntimeEnv } from "@ys/core";
 import { msg } from "@ys/core/messages";
 import { FOOTAGE_TYPES, isFootageExt, sniffFootage } from "@ys/pipeline/light";
 import { apiError } from "../../../lib/api";
 import { store } from "../../../lib/server";
 
 /** Yükleme sınırı (MB); büyük telefon videoları için YS_FOOTAGE_MAX_MB ile artırılır. */
-const maxMb = () => Number(process.env.YS_FOOTAGE_MAX_MB) || 1024;
+const maxMb = () => Number(readRuntimeEnv("YS_FOOTAGE_MAX_MB")) || 1024;
 
 /** Gövdeyi sınırla okur: sınır aşılınca okuma kesilir (belleğe sınırsız dosya alınmaz). */
 async function readLimited(req: Request, limit: number): Promise<Uint8Array | undefined> {

@@ -1,6 +1,6 @@
 "use client";
 
-import { ACP_PRESETS, type AcpBackend, type ModelSettings } from "@ys/core/models";
+import { ACP_PRESETS, acpCommandLine, type AcpBackend, type ModelSettings } from "@ys/core/models";
 import { useState } from "react";
 import { useI18n } from "../locale-provider";
 
@@ -30,7 +30,15 @@ async function call<T>(url: string, init: RequestInit): Promise<T> {
  * ACP ajanları (Modeller sayfası): Agent Client Protocol konuşan ajan CLI'ları. Antigravity tek tıkla eklenir, başka bir
  * ajan komutuyla tanımlanır; modeller ajanın kendisinden bulunur (istem gönderilmez, kota harcanmaz).
  */
-export function AcpAgents({ backends, onSaved }: { backends: AcpBackend[]; onSaved: (saved: AcpSaved) => void }) {
+export function AcpAgents({
+  backends,
+  allowedCommands = [],
+  onSaved,
+}: {
+  backends: AcpBackend[];
+  allowedCommands?: string[];
+  onSaved: (saved: AcpSaved) => void;
+}) {
   const { t } = useI18n();
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
@@ -66,6 +74,21 @@ export function AcpAgents({ backends, onSaved }: { backends: AcpBackend[]; onSav
       setModelDraft({ ...modelDraft, [b.id]: "" });
       return saved;
     });
+  const addAllowed = (line: string) => {
+    const parts = line.trim().split(/\s+/).filter(Boolean);
+    const command = parts[0]!;
+    const args = parts.slice(1);
+    const base = command.split(/[\\/]/).pop()!.replace(/[^a-z0-9-]/gi, "-").replace(/^-+|-+$/g, "").toLowerCase() || "acp";
+    let id = base.slice(0, 28);
+    let n = 2;
+    while (backends.some((b) => b.id === id)) id = `${base.slice(0, 24)}-${n++}`;
+    return run(`allowed-${line}`, async () => {
+      const backend: AcpBackend = { id, label: command, command, args, models: [], custom: [], efforts: [], images: false };
+      await save([...backends, backend]);
+      return discover(id);
+    });
+  };
+  const activeLines = new Set(backends.map((b) => acpCommandLine(b)));
   const addCustom = () =>
     run("new", async () => {
       const backend: AcpBackend = { id: draft.id.trim(), label: draft.label.trim() || draft.id.trim(), command: draft.command.trim(), args: draft.args.split(/\s+/).filter(Boolean), models: [], custom: [], efforts: [], images: false };
@@ -114,7 +137,7 @@ export function AcpAgents({ backends, onSaved }: { backends: AcpBackend[]; onSav
       <div className="mt-3 flex flex-wrap items-end gap-2 text-sm">
         {ACP_PRESETS.filter((p) => !backends.some((b) => b.id === p.id)).map((p) => (
           <button key={p.id} className="btn-primary py-1 text-xs" disabled={!!busy} onClick={() => addPreset(p)}>
-            {busy === p.id ? t("models.acp.discovering") : t(PRESET_LABEL[p.id] ?? "models.acp.add")}
+            {busy === p.id ? t("models.acp.discovering") : t(PRESET_LABEL[p.id]!)}
           </button>
         ))}
         {(["id", "label", "command", "args"] as const).map((field) => (
@@ -131,6 +154,30 @@ export function AcpAgents({ backends, onSaved }: { backends: AcpBackend[]; onSav
           {busy === "new" ? t("models.acp.discovering") : t("models.acp.add")}
         </button>
       </div>
+      {allowedCommands.length > 0 && (
+        <div className="mt-4 border-t border-line/50 pt-3">
+          <div className="text-xs font-medium">{t("models.acp.allowedTitle")}</div>
+          <p className="mt-0.5 text-xs text-muted">{t("models.acp.allowedHint")}</p>
+          <ul className="mt-2 grid gap-1.5">
+            {allowedCommands.map((cmdLine) => {
+              const normalized = cmdLine.trim().replace(/\s+/g, " ");
+              const added = activeLines.has(normalized);
+              return (
+                <li key={normalized} className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <code className="rounded bg-panel-2 px-1.5 py-0.5">{normalized}</code>
+                  {added ? (
+                    <span className="text-ok">{t("models.acp.allowedAdded")}</span>
+                  ) : (
+                    <button type="button" className="btn-ghost py-1 text-xs" disabled={!!busy} onClick={() => addAllowed(normalized)}>
+                      {busy === `allowed-${normalized}` ? t("models.acp.discovering") : t("models.acp.allowedAdd")}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
       {error && <p className="mt-2 text-xs text-bad">{t("models.acp.failed", { error })}</p>}
     </section>
   );

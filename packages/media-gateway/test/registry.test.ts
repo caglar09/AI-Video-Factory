@@ -222,4 +222,12 @@ describe("createProvidersFromEnv", () => {
     const { skipped } = createProvidersFromEnv({ COMFYUI_URL: "http://gpu:8188" });
     expect(skipped).not.toContain("comfy:* (COMFYUI_URL veya manifest.json yok)");
   });
+
+  it("YS_COMFY_WORKFLOWS_DIR içindeki kullanıcı workflow dosyasını paket klasörüne tercih eder", () => {
+    const base = comfyDir();
+    const userDir = mkdtempSync(join(tmpdir(), "ys-comfy-user-"));
+    writeFileSync(join(userDir, "yok.json"), JSON.stringify({ "1": { class_type: "UserNode", inputs: {} } }));
+    const { providers } = createProvidersFromEnv({ COMFYUI_URL: "http://127.0.0.1:8188", YS_COMFY_WORKFLOWS_DIR: userDir }, base);
+    expect(providers.map((p) => p.id)).toEqual(["comfy:var", "comfy:yok"]);
+  });
 });

@@ -4,7 +4,7 @@ import { collectVoiceAudit, type VoiceMeasure } from "./voice-audit.ts";
 import { loadPronunciationBook, pronunciationLanguage, pronunciationRulesFingerprint, pronunciationTerms, pronunciationTermsFingerprint } from "./pronunciation-settings.ts";
 import { PronunciationEntry, pronunciationTermKey, type PronunciationBook } from "@ys/core";
 import { measureVoiceAudio } from "@ys/video/voice-audit";
-import { acpAllowed, AGENT_ROLES, MODEL_CHOICES, parseAcpChoice, sanitizeWorkText, shotIntentText, type AcpBackend, type AgentRole, type ModelSetting } from "@ys/core";
+import { acpAllowed, AGENT_ROLES, MODEL_CHOICES, parseAcpChoice, redactMsg, redactSecrets, sanitizeWorkText, shotIntentText, type AcpBackend, type AgentRole, type ModelSetting } from "@ys/core";
 import type { auditRenderedVideo } from "@ys/video/audit";
 import { collectRenderAudit, pendingRenderAudit } from "./render-audit.ts";
 import { compareRenderedStyle, styleSamples } from "./style-comparison.ts";
@@ -430,14 +430,14 @@ export class EpisodePipeline {
 
   constructor(private readonly deps: PipelineDeps) {
     this.log = (text) => {
-      const message = trText(text);
+      const message = redactSecrets(trText(text));
       deps.log?.(message);
       this.pending.push({
         at: new Date().toISOString(),
         stage: this.currentStage,
         level: levelOf(message),
         msg: message.trim(),
-        ...(typeof text === "string" ? {} : { text }),
+        ...(typeof text === "string" ? {} : { text: redactMsg(text) }),
       });
     };
   }

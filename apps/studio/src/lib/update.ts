@@ -1,7 +1,7 @@
 import "server-only";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { compareVersions } from "@ys/core";
+import { compareVersions, readRuntimeEnv } from "@ys/core";
 import { ROOT } from "./server";
 
 /** Güncelleme uyarısının baktığı depo (herkese açık; istek kimlik bilgisi taşımaz). */
@@ -31,7 +31,7 @@ export function currentVersion(): string {
  */
 export async function updateInfo(): Promise<UpdateInfo & { available: boolean }> {
   const current = currentVersion();
-  if (process.env.YS_UPDATE_CHECK !== "0") {
+  if (readRuntimeEnv("YS_UPDATE_CHECK") !== "0") {
     const cached = g.__ysUpdate;
     if (!cached || Date.now() - cached.at > cached.ttl) {
       // Aynı anda gelen istekler tek GitHub sorgusunu paylaşır; önbellek varken sayfa sorguyu beklemez.

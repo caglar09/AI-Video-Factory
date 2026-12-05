@@ -1,25 +1,44 @@
-import { Capability, MODEL_CHOICES, AGENT_ROLES, formatText, msg } from "@ys/core";
+import { acpChoice, AGENT_ROLES, Capability, DEFAULT_TIER_MODEL, formatText, MODEL_CHOICES, modelFor, msg, type AgentRole } from "@ys/core";
+import { loadAgentSettings } from "@ys/pipeline/light";
 import { apiError, errorResponse } from "../../../lib/api";
-import { catalog } from "../../../lib/server";
+import * as server from "../../../lib/server";
 
 export async function GET(req: Request) {
   try {
-    const capability = new URL(req.url).searchParams.get("capability");
+    const url = new URL(req.url);
+    const capability = url.searchParams.get("capability");
     const requested = (capability ?? "").split(",").map((value) => Capability.safeParse(value));
-    const capabilities = requested.flatMap((value) => value.success ? [value.data] : []);
+    const capabilities = requested.flatMap((value) => (value.success ? [value.data] : []));
     if (!requested.length || capabilities.length !== requested.length) return apiError(req, msg("api.badJson"));
-    const { providers, skipped } = catalog();
+
+    const { providers, skipped } = server.catalog();
+    const agentSettings = typeof server.store === "function" ? await loadAgentSettings(server.store()) : { models: {}, acp: [] };
+    const agentChoices = [
+      ...MODEL_CHOICES,
+      ...agentSettings.acp.flatMap((b) => b.models.map((m) => acpChoice(b.id, m.id))),
+    ];
+    const effectiveDefaults = Object.fromEntries(
+      (Object.keys(AGENT_ROLES) as AgentRole[]).map((role) => [
+        role,
+        modelFor(role, DEFAULT_TIER_MODEL[AGENT_ROLES[role]], agentSettings.models),
+      ]),
+    );
+
     return Response.json({
-      providers: providers.filter((provider) => capabilities.every((value) => provider.capabilities.includes(value))).map((provider) => ({
-        id: provider.id,
-        local: provider.local,
-        billing: provider.billing ?? (provider.local ? "free" : "paid"),
-        price: provider.price,
-        verified: provider.verified ?? false,
-        priceSource: provider.priceSource,
-      })),
-      unavailable: skipped.map((reason) => formatText(new URL(req.url).searchParams.get("locale") === "en" ? "en" : "tr", reason)),
+      providers: providers
+        .filter((provider) => capabilities.every((value) => provider.capabilities.includes(value)))
+        .map((provider) => ({
+          id: provider.id,
+          local: provider.local,
+          billing: provider.billing ?? (provider.local ? "free" : "paid"),
+          price: provider.price,
+          verified: provider.verified ?? false,
+          priceSource: provider.priceSource,
+        })),
+      unavailable: skipped.map((reason) => formatText(url.searchParams.get("locale") === "en" ? "en" : "tr", reason)),
       models: MODEL_CHOICES,
+      agentChoices,
+      effectiveDefaults,
       roles: Object.keys(AGENT_ROLES),
     });
   } catch (error) {
