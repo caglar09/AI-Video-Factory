@@ -6,6 +6,7 @@ import {
   redactSecrets,
   safeErrorText,
   sanitizeWorkText,
+  setRedactedSecrets,
   stripUrlQuery,
   summarizeError,
 } from "@ys/core";
@@ -101,5 +102,18 @@ describe("secret redaction helpers", () => {
       params: { provider: "fal", error: { key: "gw.noDetails" } },
     });
     expect(sanitizeWorkText(msg("err.unknown"))).toEqual({ key: "err.unknown" });
+  });
+
+  it("redacts registered exact secret values regardless of prefix and resets cleanly", () => {
+    setRedactedSecrets(["  ab  ", "fal_key_custom_123456", "fal_key_custom_123456_longer"]);
+    try {
+      const text = "Failed with fal_key_custom_123456_longer and fal_key_custom_123456, keep ab intact";
+      const out = redactSecrets(text);
+      expect(out).toBe("Failed with [gizli] and [gizli], keep ab intact");
+      expect(redactSecrets("no match here")).toBe("no match here");
+    } finally {
+      setRedactedSecrets([]);
+    }
+    expect(redactSecrets("fal_key_custom_123456")).toBe("fal_key_custom_123456");
   });
 });

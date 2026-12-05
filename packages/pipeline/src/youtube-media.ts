@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { LocalizedError, msg } from "@ys/core";
+import { LocalizedError, msg, readRuntimeEnv } from "@ys/core";
 import { runMediaTool } from "@ys/video/tools";
 import { parseSilences } from "./align.ts";
 import { YOUTUBE, type YtInfo } from "./youtube.ts";
@@ -18,7 +18,7 @@ import { YOUTUBE, type YtInfo } from "./youtube.ts";
 const execFileP = promisify(execFile);
 
 /** yt-dlp yolu: YS_YTDLP, yoksa PATH'teki yt-dlp. */
-export const ytDlpPath = () => process.env.YS_YTDLP || "yt-dlp";
+export const ytDlpPath = () => readRuntimeEnv("YS_YTDLP") || "yt-dlp";
 
 /** Uzun işler (bir saatlik videonun indirilmesi, kod çözme) için süre ve çıktı sınırı. */
 const LONG = { timeout: 3 * 3600_000, maxBuffer: 256 * 1024 * 1024 };

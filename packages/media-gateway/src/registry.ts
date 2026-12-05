@@ -51,7 +51,7 @@ export interface RegistryReport {
 
 /** Anahtarı tanımlı olan sağlayıcıları kurar; eksik olanları nedeniyle birlikte raporlar. */
 export function createProvidersFromEnv(
-  env: NodeJS.ProcessEnv,
+  env: Readonly<Record<string, string | undefined>>,
   comfyDir = DEFAULT_COMFY_DIR,
   now = new Date(),
   platform = process.platform,

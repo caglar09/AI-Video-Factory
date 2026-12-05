@@ -1,5 +1,5 @@
 import { query, type Options, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { acpAllowed, cleanModelSettings, errorText, LocalizedError, modelFor, msg, parseAcpChoice, type AcpBackend, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
+import { acpAllowed, cleanModelSettings, errorText, getRuntimeEnv, LocalizedError, modelFor, msg, parseAcpChoice, readRuntimeEnv, type AcpBackend, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { z } from "zod";
 import { AcpRpcError, AcpSession, AcpToolError, extractJson, type AcpBlock, type AcpSpawn } from "./acp.ts";
 
@@ -9,9 +9,9 @@ export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 
 /** Model kimlikleri env ile ezilebilir (çağrı anında okunur); varsayılanlar plan §1.5'teki dağılım. */
 export const models = () => ({
-  creative: process.env.YS_MODEL_CREATIVE ?? "claude-opus-5-5",
-  fast: process.env.YS_MODEL_FAST ?? "claude-sonnet-5-5",
-  cheap: process.env.YS_MODEL_CHEAP ?? "claude-haiku-5-5",
+  creative: readRuntimeEnv("YS_MODEL_CREATIVE") ?? "claude-opus-5-5",
+  fast: readRuntimeEnv("YS_MODEL_FAST") ?? "claude-sonnet-5-5",
+  cheap: readRuntimeEnv("YS_MODEL_CHEAP") ?? "claude-haiku-5-5",
 });
 
 export interface AgentImage {
@@ -80,7 +80,7 @@ export class AgentError extends LocalizedError {
 }
 
 /** Takılan alt süreç eşzamanlılık yuvasını sonsuza dek tutmasın (varsayılan 10 dk; tasarımcı çağrıları ~30 sn). */
-const AGENT_TIMEOUT_MS = () => Math.max(10_000, Number(process.env.YS_AGENT_TIMEOUT_MS) || 600_000);
+const AGENT_TIMEOUT_MS = () => Math.max(10_000, Number(readRuntimeEnv("YS_AGENT_TIMEOUT_MS")) || 600_000);
 
 /**
  * Alt sürece kullanıcının ~/.claude ayarlarından hiçbir şey taşınmaz. settingSources: [] kullanıcı/proje ayarlarını,
@@ -145,11 +145,11 @@ async function* withImages(text: string, images: AgentImage[]): AsyncIterable<SD
  * Aynı anda çalışan Claude Code alt süreci sınırı (süreç başına). Her ajan çağrısı ayrı bir Claude Code süreci açar;
  * iki bölüm × 3 paralel iş Windows'ta alt süreçlerin çökmesine (0xC0000409) yol açtı (30 Eki).
  */
-const MAX_CLAUDE = Math.max(1, Number(process.env.YS_CLAUDE_CONCURRENCY) || 4);
+const maxClaude = () => Math.max(1, Number(readRuntimeEnv("YS_CLAUDE_CONCURRENCY")) || 4);
 let active = 0;
 const waiting: (() => void)[] = [];
 async function slot<R>(fn: () => Promise<R>): Promise<R> {
-  if (active >= MAX_CLAUDE) await new Promise<void>((r) => waiting.push(r));
+  if (active >= maxClaude()) await new Promise<void>((r) => waiting.push(r));
   active++;
   try {
     return await fn();
@@ -234,7 +234,7 @@ async function runOnce<T>(call: AgentCall<T>, deps: AgentDeps, attempt: number):
       outputFormat: { type: "json_schema", schema: toOutputSchema(call.schema) },
       tools: [],
       ...ISOLATION,
-      env: { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ENABLE_CLAUDEAI_MCP_SERVERS: "false" } as Record<string, string>,
+      env: { ...getRuntimeEnv(), CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1", ENABLE_CLAUDEAI_MCP_SERVERS: "false" } as Record<string, string>,
       abortController: abort,
       persistSession: false,
       permissionMode: "dontAsk",

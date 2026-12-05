@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { LocalizedError, msg, type Msg } from "@ys/core/messages";
+import { LocalizedError, msg, setRuntimeEnv, type ConfigSettings, type ConfigSource, type Msg } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
   createProvidersFromEnv,
@@ -16,7 +16,16 @@ import {
   type ProviderAdapter,
   type Quota,
 } from "@ys/media-gateway";
-import { deadLock, EpisodeRepo, liveLock, loadAgentSettings, type EstimateContext } from "@ys/pipeline/light";
+import {
+  deadLock,
+  EpisodeRepo,
+  liveLock,
+  loadAgentSettings,
+  loadDotenvInto,
+  resolveEffectiveEnv,
+  resolveEffectiveEnvSync,
+  type EstimateContext,
+} from "@ys/pipeline/light";
 import { createStoreFromEnv, type AssetStore } from "@ys/storage";
 
 /** Monorepo kökü: stüdyo apps/studio içinden çalışır, veriler kökteki .data altındadır. */
@@ -35,6 +44,10 @@ interface Studio {
   gateway: MediaGateway;
   jobs: Map<string, Job>;
   quotas: Map<string, { at: number; quota: Quota | undefined }>;
+  dotenv: Record<string, string>;
+  dotenvLoadedKeys: Set<string>;
+  config: ConfigSettings;
+  sources: Record<string, ConfigSource>;
 }
 
 const g = globalThis as unknown as { __ys?: Studio };
@@ -46,17 +59,37 @@ function init(): Studio {
     return g.__ys;
   }
   const envFile = join(ROOT, ".env");
-  if (existsSync(envFile)) process.loadEnvFile(envFile);
+  const { dotenv, loadedKeys } = loadDotenvInto(envFile, process.env);
   const store = createStoreFromEnv(process.env, join(ROOT, ".data", "assets"));
   // CLI ile aynı defter: LEDGER=db ise Postgres, değilse JSONL dosyası.
   const ledger: CostLedger =
     process.env.LEDGER === "db" && process.env.DATABASE_URL
       ? new DbCostLedger(createDb(process.env.DATABASE_URL))
       : new JsonlLedger(join(ROOT, ".data", "ledger.jsonl"));
-  const { providers, skipped } = createProvidersFromEnv(process.env);
+  const effective = resolveEffectiveEnvSync({
+    rootDir: ROOT,
+    baseEnv: process.env,
+    dotenv,
+    dotenvLoadedKeys: loadedKeys,
+  });
+  setRuntimeEnv(effective.env);
+  const { providers, skipped } = createProvidersFromEnv(effective.env);
   // Stüdyonun gateway'i sadece kota sorgusu için; üretim CLI sürecinde yapılır.
   const gateway = new MediaGateway({ providers, store, ledger: new InMemoryLedger() });
-  g.__ys = { store, repo: new EpisodeRepo(store), ledger, providers, skipped, gateway, jobs: new Map(), quotas: new Map() };
+  g.__ys = {
+    store,
+    repo: new EpisodeRepo(store),
+    ledger,
+    providers,
+    skipped,
+    gateway,
+    jobs: new Map(),
+    quotas: new Map(),
+    dotenv,
+    dotenvLoadedKeys: loadedKeys,
+    config: effective.config,
+    sources: effective.sources,
+  };
   return g.__ys;
 }
 
@@ -64,6 +97,36 @@ export const store = () => init().store;
 export const ledger = () => init().ledger;
 export const repo = () => init().repo;
 export const catalog = () => ({ providers: init().providers, skipped: init().skipped });
+export const studioConfigState = () => {
+  const s = init();
+  return { config: s.config, sources: s.sources, dotenv: s.dotenv };
+};
+
+/** Panel ayarları değiştiğinde sağlayıcı kataloğunu Stüdyo yeniden başlatılmadan yeniler. */
+export async function reloadCatalog(): Promise<{
+  providers: ProviderAdapter[];
+  skipped: Msg[];
+  config: ConfigSettings;
+  sources: Record<string, ConfigSource>;
+}> {
+  const s = init();
+  const effective = await resolveEffectiveEnv({
+    store: s.store,
+    rootDir: ROOT,
+    baseEnv: process.env,
+    dotenv: s.dotenv,
+    dotenvLoadedKeys: s.dotenvLoadedKeys,
+  });
+  setRuntimeEnv(effective.env);
+  const { providers, skipped } = createProvidersFromEnv(effective.env);
+  s.providers = providers;
+  s.skipped = skipped;
+  s.gateway = new MediaGateway({ providers, store: s.store, ledger: new InMemoryLedger() });
+  s.quotas.clear();
+  s.config = effective.config;
+  s.sources = effective.sources;
+  return { providers, skipped, config: s.config, sources: s.sources };
+}
 
 export async function ledgerEntries(episodeId?: string): Promise<CostEntry[]> {
   return init().ledger.list(episodeId);

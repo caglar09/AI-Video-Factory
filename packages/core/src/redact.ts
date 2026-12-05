@@ -10,17 +10,37 @@ export function stripUrlQuery(text: string): string {
   return text.replace(URL_QUERY_RE, "$1");
 }
 
+const activeSecrets = new Set<string>();
+let sortedSecrets: string[] = [];
+
+/**
+ * Bellekteki gerçek gizli anahtar değerlerini çalışma anı redaksiyon listesine kaydeder.
+ * `sk-` öneki taşımayan anahtarların da hata veya log metinlerine sızmasını engeller.
+ */
+export function setRedactedSecrets(values: Iterable<string>): void {
+  activeSecrets.clear();
+  for (const raw of values) {
+    const value = raw.trim();
+    if (value.length >= 4) activeSecrets.add(value);
+  }
+  sortedSecrets = [...activeSecrets].sort((a, b) => b.length - a.length);
+}
+
 /**
  * Hata ve günlük metinlerindeki gizli belirteçleri, API anahtarlarını ve parola değerlerini `[gizli]` ile değiştirir.
  * ACP istemcisi, iş günlüğü ve Studio hata panelleri aynı kuralı paylaşır.
  */
 export function redactSecrets(text: string): string {
-  return text
+  let out = text
     .replace(/\bBearer\s+\S+/gi, "Bearer [gizli]")
     .replace(/\b(x-api-key|api-key|xi-api-key|authorization)\s*:\s*([^\s,;]+)/gi, "$1: [gizli]")
     .replace(/\bsk[-_][A-Za-z0-9._-]+/g, "[gizli]")
     .replace(/("(?:[^"]*(?:token|key|secret|password|apikey|api_key)[^"]*)"\s*:\s*)"[^"]*(?:"|$)/gi, '$1"[gizli]"')
     .replace(/([A-Za-z0-9_.-]*(?:token|key|secret|password|apikey|api_key))\s*=\s*([^\s,;&]+)/gi, "$1=[gizli]");
+  for (const secret of sortedSecrets) {
+    if (out.includes(secret)) out = out.split(secret).join("[gizli]");
+  }
+  return out;
 }
 
 function cleanReasonFragment(value: string, maxLen: number): string | undefined {

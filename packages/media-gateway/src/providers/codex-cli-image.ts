@@ -3,7 +3,7 @@ import { constants } from "node:fs";
 import { lstat, mkdtemp, open, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
-import { LocalizedError, msg, type Capability } from "@ys/core";
+import { LocalizedError, msg, readRuntimeEnv, type Capability } from "@ys/core";
 import type { GenerateContext, GenerationRequest, GenerationResult, PriceRule, ProviderAdapter, ProviderLimits } from "../types.ts";
 
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
@@ -61,7 +61,7 @@ export class CodexCliImageAdapter implements ProviderAdapter {
       args.push("--", PROMPT(req.prompt!, !!req.refs?.length));
       const env: Record<string, string> = {};
       for (const key of ["PATH", "HOME", "CODEX_HOME", "SystemRoot", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE"]) {
-        const value = process.env[key];
+        const value = readRuntimeEnv(key);
         if (value !== undefined) env[key] = value;
       }
       const { stdout: output, stderr, code } = await new Promise<{ stdout: string; stderr: string; code: number | null }>((resolveOutput, reject) => {
@@ -111,7 +111,7 @@ export class CodexCliImageAdapter implements ProviderAdapter {
         if (event.item?.type === "imageGeneration" && event.item.savedPath) savedPath = event.item.savedPath;
       }
       if (code !== 0) throw new Error(stderr.slice(0, 500) || `Codex exited with status ${code}`);
-      const root = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "generated_images");
+      const root = join(readRuntimeEnv("CODEX_HOME") || join(homedir(), ".codex"), "generated_images");
       if (!savedPath && threadId) {
         const dir = join(root, threadId);
         const realRoot = await realpath(root).catch(() => "");

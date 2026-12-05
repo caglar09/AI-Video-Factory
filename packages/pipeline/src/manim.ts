@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LocalizedError, MATH_BOARD, msg, type MathSpec } from "@ys/core";
+import { getRuntimeEnv, LocalizedError, MATH_BOARD, msg, type MathSpec } from "@ys/core";
 
 /**
  * Manim tahtası: yönetmenin formül/grafik tarifinden kod bir Manim sahnesi yazar ve yerel Manim ile saydam WebM
@@ -166,14 +166,14 @@ export const spawnRun: BoardRun = (cmd, args, env, cwd) =>
   });
 
 /** Manim'in yeri: YS_MANIM ya da projenin `.data/tools/manim-venv` sanal ortamı (README → Manim tahtaları). */
-export function manimPath(env: Env = process.env, platform = process.platform): string {
+export function manimPath(env: Env = getRuntimeEnv(), platform = process.platform): string {
   if (env.YS_MANIM) return env.YS_MANIM;
   const venv = fileURLToPath(new URL("../../../.data/tools/manim-venv/", import.meta.url));
   return platform === "win32" ? join(venv, "Scripts", "manim.exe") : join(venv, "bin", "manim");
 }
 
 /** LaTeX (MiKTeX) klasörü: YS_LATEX_BIN ya da kullanıcı kurulumunun varsayılan yeri; PATH'in başına eklenir. */
-export function latexBin(env: Env = process.env): string | undefined {
+export function latexBin(env: Env = getRuntimeEnv()): string | undefined {
   if (env.YS_LATEX_BIN) return env.YS_LATEX_BIN;
   return env.LOCALAPPDATA ? join(env.LOCALAPPDATA, "Programs", "MiKTeX", "miktex", "bin", "x64") : undefined;
 }
@@ -190,7 +190,7 @@ async function findFile(dir: string, name: string): Promise<string | undefined> 
 }
 
 /** Tahtayı render eder ve saydam WebM baytlarını döndürür; çalışma klasörü sonra silinir. */
-export async function renderBoard(spec: MathSpec, sec: number, accent: string, dir: string, run: BoardRun = spawnRun, env: Env = process.env): Promise<Uint8Array> {
+export async function renderBoard(spec: MathSpec, sec: number, accent: string, dir: string, run: BoardRun = spawnRun, env: Env = getRuntimeEnv()): Promise<Uint8Array> {
   if (!spec.steps.length && !spec.graph) throw new LocalizedError(msg("err.math.empty"));
   const exe = manimPath(env);
   if (!existsSync(exe)) throw new LocalizedError(msg("err.math.unavailable", { path: exe }));
