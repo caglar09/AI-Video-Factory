@@ -318,7 +318,7 @@ describe("episodeBusy", () => {
     resetStudio();
 
     await saveConfigSettings(server.store(), { values: { GEMINI_IMAGE_MODEL: "from-panel" } });
-    server.startJob("job-env-test", "job.produce", ["episode", "run", "e1"]);
+    await server.startJob("job-env-test", "job.produce", ["episode", "run", "e1"]);
 
     const childEnv = { ...(lastChild().options.env as Record<string, string | undefined>) };
     expect(childEnv.GEMINI_IMAGE_MODEL).toBeUndefined();
@@ -337,10 +337,10 @@ describe("episodeBusy", () => {
     delete process.env.GEMINI_IMAGE_MODEL;
   });
 
-  it("startJob alt süreç günlüklerindeki kayıtlı gizli anahtarları redakte eder", () => {
+  it("startJob alt süreç günlüklerindeki kayıtlı gizli anahtarları redakte eder", async () => {
     patchLocalSecrets(root, { GEMINI_API_KEY: "AIzaStudioChildLeak99" });
     try {
-      server.startJob("job-redact", "job.produce", ["episode", "run", "e1"]);
+      await server.startJob("job-redact", "job.produce", ["episode", "run", "e1"]);
       const child = lastChild();
       child.stdout.emit("data", Buffer.from("Calling Gemini with AIzaStudioChildLeak99\n"));
       child.emit("error", new Error("Spawn failed AIzaStudioChildLeak99"));
