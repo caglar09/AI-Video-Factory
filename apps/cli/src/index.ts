@@ -239,6 +239,15 @@ async function main(): Promise<void> {
   }
 
   if (command === "doctor") {
+    const store = createStoreFromEnv(process.env);
+    const effective = await resolveEffectiveEnv({
+      store,
+      rootDir: process.cwd(),
+      baseEnv: process.env,
+      dotenv,
+      dotenvLoadedKeys: loadedKeys,
+    });
+    setRuntimeEnv(effective.env);
     process.exitCode = await doctorCommand({ json: values.json, checkLocal: values["check-local"] });
     return;
   }

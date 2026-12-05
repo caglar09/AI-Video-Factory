@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { formatText } from "@ys/core";
+import { formatText, resetRuntimeEnv, setRuntimeEnv } from "@ys/core";
 
 const f = vi.hoisted(() => ({
   run: vi.fn(), read: vi.fn(), stat: vi.fn(), access: vi.fn(), resolve: vi.fn(), cache: vi.fn(), require: vi.fn(), fetch: vi.fn(),
@@ -27,7 +27,7 @@ beforeEach(() => {
   f.fetch.mockResolvedValue({ ok: true, body: { cancel: vi.fn(async () => {}) } });
   vi.stubGlobal("fetch", f.fetch);
 });
-afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
+afterEach(() => { resetRuntimeEnv(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe("doctor environment report", () => {
   it("checks Codex only when explicitly enabled", async () => {
@@ -178,4 +178,15 @@ it("prints readable text or English JSON and returns a failing status for requir
   expect(await doctorCommand({})).toBe(1);
   expect(output.mock.calls.some(([line]) => String(line).includes("[fail] browser"))).toBe(true);
   expect(formatText("tr", (await check("browser")).detail)).toContain("Tarayıcı");
+});
+
+it("reads panel/effective values via getRuntimeEnv() without leaking secrets", async () => {
+  const output = vi.spyOn(console, "log").mockImplementation(() => {});
+  setRuntimeEnv({ GEMINI_API_KEY: "panel-secret-token", YS_IMAGE_CLI: "codex" });
+  expect(await doctorCommand({ json: true })).toBe(0);
+  const report = JSON.parse(String(output.mock.calls[0]![0]));
+  const providers = report.checks.find((c: { id: string }) => c.id === "providers").detail as string;
+  expect(providers).toContain("gemini");
+  expect(providers).toContain("cli-image:codex");
+  expect(JSON.stringify(report)).not.toContain("panel-secret-token");
 });

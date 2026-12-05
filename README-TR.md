@@ -66,6 +66,16 @@ Demo, önizleme onayında durur; render'ı tamamlamak için [demo adımlarını]
 
 Varlıklar, maliyet defteri ve bölümler varsayılan olarak `.data` altında tutulur. Stüdyo'da giriş sistemi yoktur ve `127.0.0.1` üzerinde çalışır; ağ erişimini güvendiğiniz kişilerle sınırlayın. Yapılandırma için [Başlangıç](docs/GETTING_STARTED.md), ağ ayarları için [Stüdyo erişimi](docs/STUDIO.md#start-and-access) rehberine bakın.
 
+## Stüdyo yapılandırma merkezi
+
+Stüdyo'yu başlattıktan sonra `.env` dosyasını elle düzenlemeden sağlayıcıları, API anahtarlarını, abonelik/yerel CLI'ları, ComfyUI workflow şablonlarını, ACP ajanlarını ve ajan model varsayılanlarını yönetmek için **Yapılandırma** (`/settings/agents`) sayfasını açın. Yapılan değişiklikler Stüdyo kataloğunu yeniden başlatma gerekmeden yeniler ve yeni CLI ile worker işleri tarafından otomatik okunur:
+
+- **Öncelik sırası:** `kabuk ortamı > Stüdyo paneli > .env > kod varsayılanları`. Her alan tek tıkla `.env`/varsayılana sıfırlanabilir.
+- **Salt-yazılır yerel sırlar:** Panelden girilen API anahtarları yalnızca yerel diskte `.data/secrets.json` (`0o600`, atomik yazım) dosyasında saklanır; `AssetStore`/S3'e asla yüklenmez, `GET /api/settings/config` yanıtında geri dönmez ve günlüklerle hata mesajlarından tam değer olarak redakte edilir. Panel sırlarını kapatmak için sunucuda `YS_STUDIO_ALLOW_SECRETS=0` ayarlayın.
+- **Sunucu güvenlik sınırları:** Çalıştırılabilir dosya yolları (`YS_WHISPER`, `YS_WHISPER_MODEL`, `YS_BROWSER_EXECUTABLE`, `YS_MANIM`, `YS_LATEX_BIN`, `YS_YTDLP`) sunucuda `YS_ALLOW_EXEC_PATHS=1` açılmadıkça yalnızca sunucunun algıladığı adaylar arasından seçilebilir. `COMFYUI_URL` ve `OMNIROUTE_URL`, `YS_ALLOW_REMOTE_URLS=1` ayarlanmadıkça yalnızca yerel loopback adresleriyle sınırlıdır. `YS_ACP_COMMANDS` panelden düzenlenemez ve yalnızca salt-okunur listelenip tek tıkla ACP ajanı olarak eklenir.
+- **Ücretsiz bağlantıyı test et & ComfyUI workflow'ları:** Test düğmeleri ücretli medya çağrısı yapmadan dosya varlığı, sürüm ve ücretsiz loopback/metadata uç noktalarını doğrular. Özel `t2i`/`i2i`/`t2v`/`i2v`/`depth`/`upscale` ComfyUI API workflow JSON dosyalarını doğrudan panelden yükleyebilir veya paket varsayılanına döndürebilirsiniz (`YS_COMFY_WORKFLOWS_DIR` ile de geçersiz kılınabilir).
+- **`pnpm ys doctor` uyumu:** `pnpm ys doctor` etkili ortamı (`kabuk > panel > .env > varsayılanlar`) okuyarak panelde kaydedilen sağlayıcıları ve araç yollarını gizli değerleri sızdırmadan denetler.
+
 ## Fotoğraf aracı
 
 **+ Oluştur → Fotoğraf** (`/create/photo`) ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı, stil kilidi ve hazır kimlik kartları ya da galeri referans görselleri (`i2i_multiref`) seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Her fotoğraf işinde USD bütçe tavanı girilir: yalnız ücretli görsel üretimleri sayılır, LLM giderleri ayrı gösterilir. Sağlayıcı boyut eşlemeleri doğrulanmadığından çıktı şimdilik medium boyutu kullanır. Üretilen görseller ortak kütüphaneye (`/library`) kaydedilir ve projenin iş sayfasında (`/projects/<id>/works/<work-id>`) açılır. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..." --budget 1`, `pnpm ys photo new <proje-kimliği> --prompt "..." [--ref öğe-kimliği] --dry-run` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.

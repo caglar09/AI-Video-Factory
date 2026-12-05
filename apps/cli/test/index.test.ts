@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { CharacterIdentityCard, STYLE_PACKS } from "@ys/core";
+import { CharacterIdentityCard, resetRuntimeEnv, setRedactedSecrets, STYLE_PACKS } from "@ys/core";
 import type { CostEntry, GenerationRequest, ProviderAdapter, RunOptions } from "@ys/media-gateway";
-import { CharacterRepository, listGallery, loadLessons, ProjectRepo, saveLessons } from "@ys/pipeline/light";
+import { CharacterRepository, listGallery, loadLessons, patchLocalSecrets, ProjectRepo, saveConfigSettings, saveLessons } from "@ys/pipeline/light";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 
 /**
@@ -135,6 +135,8 @@ beforeEach(() => {
   skillsMod.skillsCommand.mockClear();
 });
 afterEach(() => {
+  resetRuntimeEnv();
+  setRedactedSecrets([]);
   process.chdir(cwd);
   process.exitCode = undefined;
   delete process.env.LEDGER;
@@ -179,10 +181,18 @@ const provider = (over: Partial<ProviderAdapter> & { id: string }): ProviderAdap
 const lastGateway = () => fake.state.gateways.at(-1)!;
 
 describe("yardım, sürüm ve listeler", () => {
-  it("doctor üretim veya Postgres başlatmadan seçenekleri tanılamaya aktarır", async () => {
+  it("doctor üretim veya Postgres başlatmadan seçenekleri tanılamaya aktarır ve panel ayarlarını yükler", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    await saveConfigSettings(store, { values: { YS_IMAGE_CLI: "codex" } });
+    patchLocalSecrets(dir, { GEMINI_API_KEY: "panel-doc-secret" });
     process.env.LEDGER = "db"; process.env.DATABASE_URL = "postgres://must-not-connect";
     expect((await cli("doctor", "--json", "--check-local")).code).toBe(0);
     expect(doctorMod.doctorCommand).toHaveBeenCalledWith({ json: true, checkLocal: true });
+    const coreAfter = await import("@ys/core");
+    expect(coreAfter.getRuntimeEnv().YS_IMAGE_CLI).toBe("codex");
+    expect(coreAfter.getRuntimeEnv().GEMINI_API_KEY).toBe("panel-doc-secret");
+    coreAfter.resetRuntimeEnv();
+    coreAfter.setRedactedSecrets([]);
     expect(fake.state.dbUrls).toEqual([]); expect(fake.state.gateways).toEqual([]); expect(fake.state.pipelines).toEqual([]);
   });
   it("skills sağlayıcı ya da defter kurmadan alt komutu ve araçları aktarır, çıkış kodunu korur", async () => {
