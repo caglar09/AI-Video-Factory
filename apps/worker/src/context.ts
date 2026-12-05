@@ -5,6 +5,8 @@ import { EpisodePipeline } from "@ys/pipeline";
 import { loadDotenvInto, resolveEffectiveEnvSync } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 
+let dotenvState: { dotenv: Record<string, string>; loadedKeys: Set<string> } | undefined;
+
 let shared:
   | {
       store: ReturnType<typeof createStoreFromEnv>;
@@ -20,8 +22,13 @@ let shared:
  */
 export function getPipeline(log: (message: string) => void): EpisodePipeline {
   const env = process.env;
-  const { dotenv, loadedKeys } = loadDotenvInto(".env", env);
-  const effective = resolveEffectiveEnvSync({ rootDir: process.cwd(), baseEnv: env, dotenv, dotenvLoadedKeys: loadedKeys });
+  dotenvState ??= loadDotenvInto(".env", env);
+  const effective = resolveEffectiveEnvSync({
+    rootDir: process.cwd(),
+    baseEnv: env,
+    dotenv: dotenvState.dotenv,
+    dotenvLoadedKeys: dotenvState.loadedKeys,
+  });
   setRuntimeEnv(effective.env);
   shared ??= {
     store: createStoreFromEnv(env),

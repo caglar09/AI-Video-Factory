@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetRuntimeEnv } from "@ys/core";
@@ -57,6 +57,8 @@ afterEach(() => {
 describe("Studio configuration center API routes", () => {
   it("GET returns snapshot without ever leaking secret values", async () => {
     process.env.YS_STUDIO_HOSTS = "studio.local";
+    process.env.S3_ENDPOINT = "https://user:pass@r2.example";
+    process.env.YS_ACP_COMMANDS = "claude-code-acp";
     registry.providers = [fakeProvider({ id: "fal:flux" }), fakeProvider({ id: "comfy:local", local: true })];
     registry.skipped = ["fal:* (FAL_KEY yok)"];
     await configRoute.PUT(
@@ -70,20 +72,27 @@ describe("Studio configuration center API routes", () => {
     const rawText = await res.text();
     expect(rawText).not.toContain("super-secret-fal-9999");
     expect(rawText).not.toContain("9999");
+    expect(rawText).not.toContain("user:pass");
 
     const body = JSON.parse(rawText) as {
       values: Record<string, string>;
       secrets: Record<string, { configured: boolean; source: string }>;
       flags: { studioHostsConfigured: boolean; allowSecrets: boolean };
       bootstrap: { key: string; configured: boolean; value?: string }[];
+      allowedAcpCommands: string[];
     };
     expect(body.values.YS_IMAGE_CLI).toBe("codex");
     expect(body.secrets.FAL_KEY).toEqual({ configured: true, source: "panel" });
     expect(body.secrets.GEMINI_API_KEY).toEqual({ configured: false, source: "none" });
     expect(body.flags.studioHostsConfigured).toBe(true);
     expect(body.bootstrap.some((b) => b.key === "YS_ROOT" && b.configured)).toBe(true);
+    expect(body.bootstrap.find((b) => b.key === "S3_ENDPOINT")).toEqual({ key: "S3_ENDPOINT", configured: true });
+    expect(body.bootstrap.find((b) => b.key === "YS_ACP_COMMANDS")).toEqual({ key: "YS_ACP_COMMANDS", configured: true });
+    expect(body.allowedAcpCommands).toEqual(["claude-code-acp"]);
     expect(await server.store().get("settings/secrets.json")).toBeNull();
     expect(readFileSync(secretsFilePath(root), "utf8")).toContain("super-secret-fal-9999");
+    delete process.env.S3_ENDPOINT;
+    delete process.env.YS_ACP_COMMANDS;
   });
 
   it("enforces candidate-only executable selection, loopback URLs, and YS_STUDIO_ALLOW_SECRETS=0", async () => {
@@ -168,8 +177,32 @@ describe("Studio configuration center API routes", () => {
     );
     expect(emptyPut.status).toBe(200);
 
-    // GET hata dalını test etmek için bozuk JSON veya hata fırlatan reload.
-    const errSpy = vi.spyOn(server, "reloadCatalog").mockRejectedValueOnce(new Error("boom"));
+    // Geçersiz bir alan varsa gizli anahtarlar dahil hiçbir şey kısmen yazılmaz (atomik doğrulama).
+    const partialAttempt = await configRoute.PUT(
+      req("/api/settings/config", {
+        method: "PUT",
+        body: JSON.stringify({
+          secrets: { FAL_KEY: "should-not-write" },
+          values: { YS_IMAGE_CLI: "invalid-toggle" },
+        }),
+      }),
+    );
+    expect(partialAttempt.status).toBe(400);
+    expect(existsSync(secretsFilePath(root))).toBe(false);
+
+    // null sıfırlama doğrulaması bilinmeyen anahtarda da yazmadan reddeder.
+    const badReset = await configRoute.PUT(
+      req("/api/settings/config", {
+        method: "PUT",
+        body: JSON.stringify({ values: { YS_ACP_COMMANDS: null } }),
+      }),
+    );
+    expect(badReset.status).toBe(400);
+
+    // GET hata dalını test etmek için hata fırlatan studioConfigState.
+    const errSpy = vi.spyOn(server, "studioConfigState").mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
     const getErr = await configRoute.GET(req("/api/settings/config"));
     expect(getErr.status).toBe(400);
     errSpy.mockRestore();
@@ -190,6 +223,14 @@ describe("Studio configuration center API routes", () => {
     expect((await okProbe.json()).status).toBe("warn");
 
     // ComfyUI workflow yükleme & silme + reloadCatalog
+    const tooBigHeaders = new Request("http://localhost:3100/api/settings/comfy-workflows/flux2-dev-t2i", {
+      method: "POST",
+      headers: { "accept-language": "tr-TR", "content-type": "application/json", "content-length": String(5 * 1024 * 1024) },
+      body: JSON.stringify({ json: "{}" }),
+    });
+    const preCheck = await comfyRoute.POST(tooBigHeaders, { params: Promise.resolve({ id: "flux2-dev-t2i" }) });
+    expect(preCheck.status).toBe(413);
+
     const badWorkflowBody = await comfyRoute.POST(
       req("/api/settings/comfy-workflows/flux2-dev-t2i", { method: "POST", body: JSON.stringify({ json: 123 }) }),
       { params: Promise.resolve({ id: "flux2-dev-t2i" }) },

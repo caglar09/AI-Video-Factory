@@ -39,6 +39,29 @@ export function saveLocalSecretsSync(rootDir: string, values: Partial<Record<Sec
   chmodSync(target, 0o600);
 }
 
+/** Panelden gönderilen API anahtarı güncellemelerini diske yazmadan doğrular. */
+export function validateSecretPatch(
+  patch: Record<string, string | null>,
+  allowSecrets = true,
+): Partial<Record<SecretKey, string | null>> {
+  if (!allowSecrets) throw new LocalizedError(msg("api.config.secretsDisabled"));
+  const out: Partial<Record<SecretKey, string | null>> = {};
+  for (const [key, value] of Object.entries(patch)) {
+    if (!SECRET_KEYS.includes(key as SecretKey)) {
+      throw new LocalizedError(msg("api.config.unknownKey", { key }));
+    }
+    if (value === null || value.trim() === "") {
+      out[key as SecretKey] = null;
+      continue;
+    }
+    if (/[\r\n\0]/.test(value)) {
+      throw new LocalizedError(msg("api.config.invalidValue", { key }));
+    }
+    out[key as SecretKey] = value.trim();
+  }
+  return out;
+}
+
 /**
  * Panelden gönderilen API anahtarı güncellemelerini uygular (`null` veya boş dizge anahtarı siler).
  * `YS_STUDIO_ALLOW_SECRETS=0` iken yazmayı reddeder.
@@ -48,23 +71,13 @@ export function patchLocalSecrets(
   patch: Record<string, string | null>,
   allowSecrets = true,
 ): Partial<Record<SecretKey, string>> {
-  if (!allowSecrets) throw new LocalizedError(msg("api.config.secretsDisabled"));
+  const validated = validateSecretPatch(patch, allowSecrets);
   const next = loadLocalSecretsSync(rootDir);
-  for (const [key, value] of Object.entries(patch)) {
-    if (!SECRET_KEYS.includes(key as SecretKey)) {
-      throw new LocalizedError(msg("api.config.unknownKey", { key }));
-    }
-    if (value === null || value.trim() === "") {
-      delete next[key as SecretKey];
-      continue;
-    }
-    if (/[\r\n\0]/.test(value)) {
-      throw new LocalizedError(msg("api.config.invalidValue", { key }));
-    }
-    next[key as SecretKey] = value.trim();
+  for (const [key, value] of Object.entries(validated)) {
+    if (value === null) delete next[key as SecretKey];
+    else next[key as SecretKey] = value;
   }
   saveLocalSecretsSync(rootDir, next);
-  syncSecretRedaction(next);
   return next;
 }
 

@@ -8,6 +8,7 @@ import {
   LocalizedError,
   msg,
   SECRET_KEYS,
+  validateConfigEntry,
   type ConfigFieldKey,
   type ConfigSource,
   type ExecPathKey,
@@ -21,47 +22,28 @@ import {
   listComfyWorkflowSlots,
   patchConfigSettings,
   patchLocalSecrets,
-  type ComfyWorkflowSlotStatus,
-  type ExecCandidate,
+  validateSecretPatch,
 } from "@ys/pipeline/light";
+import type {
+  BootstrapStatus,
+  ConfigUpdateBody,
+  SecretStatus,
+  StudioConfigSnapshot,
+} from "./config-types";
 import type { Locale } from "./i18n";
 import { catalog, reloadCatalog, ROOT, store, studioConfigState } from "./server";
 
-/** Bootstrap alanlarından kimlik/parola içerebilenlerin değerini asla geri döndürmeyiz. */
-const REDACTED_BOOTSTRAP = new Set<string>(["DATABASE_URL", "REDIS_URL", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"]);
+export type { BootstrapStatus, ConfigUpdateBody, SecretStatus, StudioConfigSnapshot };
 
-export interface SecretStatus {
-  configured: boolean;
-  source: ConfigSource;
-}
-
-export interface BootstrapStatus {
-  key: string;
-  configured: boolean;
-  value?: string;
-}
-
-export interface StudioConfigSnapshot {
-  values: Partial<Record<ConfigFieldKey, string>>;
-  effectiveValues: Partial<Record<ConfigFieldKey, string>>;
-  sources: Record<string, ConfigSource>;
-  secrets: Record<SecretKey, SecretStatus>;
-  bootstrap: BootstrapStatus[];
-  flags: {
-    allowSecrets: boolean;
-    allowExecPaths: boolean;
-    allowRemoteUrls: boolean;
-    studioHostsConfigured: boolean;
-    platform: NodeJS.Platform;
-  };
-  execCandidates: Record<ExecPathKey, ExecCandidate[]>;
-  allowedAcpCommands: string[];
-  comfyWorkflows: ComfyWorkflowSlotStatus[];
-  catalog: {
-    providers: { id: string; local: boolean; billing: "free" | "subscription" | "paid"; capabilities: readonly string[] }[];
-    skipped: string[];
-  };
-}
+/** Bootstrap alanlarından kimlik/parola içerebilenlerin ya da ham liste değerlerinin tamamını gizler. */
+const REDACTED_BOOTSTRAP = new Set<string>([
+  "DATABASE_URL",
+  "REDIS_URL",
+  "S3_ENDPOINT",
+  "S3_ACCESS_KEY_ID",
+  "S3_SECRET_ACCESS_KEY",
+  "YS_ACP_COMMANDS",
+]);
 
 /** Stüdyo yapılandırma merkezinin tam anlık görüntüsünü oluşturur (API anahtarları asla dönmez). */
 export function getStudioConfigSnapshot(locale: Locale): StudioConfigSnapshot {
@@ -73,7 +55,7 @@ export function getStudioConfigSnapshot(locale: Locale): StudioConfigSnapshot {
   for (const key of CONFIG_KEYS) {
     const val = effectiveEnv[key];
     if (val !== undefined) effectiveValues[key] = val;
-    else if ("defaultValue" in CONFIG_FIELDS[key]) {
+    else if (CONFIG_FIELDS[key].kind !== "url" && "defaultValue" in CONFIG_FIELDS[key]) {
       effectiveValues[key] = (CONFIG_FIELDS[key] as { defaultValue: string }).defaultValue;
     }
   }
@@ -125,12 +107,6 @@ export function getStudioConfigSnapshot(locale: Locale): StudioConfigSnapshot {
   };
 }
 
-export interface ConfigUpdateBody {
-  values?: Record<string, string | null>;
-  execCandidateIds?: Record<string, string | null>;
-  secrets?: Record<string, string | null>;
-}
-
 /** Panelden gelen ayar, tespitli ikili seçimi ve anahtar güncellemelerini uygulayıp kataloğu yeniler. */
 export async function applyStudioConfigUpdate(body: ConfigUpdateBody, locale: Locale): Promise<StudioConfigSnapshot> {
   const { effectiveEnv } = studioConfigState();
@@ -164,6 +140,16 @@ export async function applyStudioConfigUpdate(body: ConfigUpdateBody, locale: Lo
     }
   }
 
+  // Önce tüm alanları ve gizli anahtarları doğrula: tek bir geçersiz alan varsa hiçbir şey diske yazılmaz.
+  for (const [key, rawValue] of Object.entries(mergedPatch)) {
+    if (rawValue === null) {
+      if (!Object.hasOwn(CONFIG_FIELDS, key)) validateConfigEntry(key, "", validation);
+    } else {
+      validateConfigEntry(key, rawValue, validation);
+    }
+  }
+
+  let secretUpdates: Record<string, string | null> | undefined;
   if (body.secrets && typeof body.secrets === "object" && !Array.isArray(body.secrets)) {
     const cleanSecrets: Record<string, string | null> = {};
     for (const [k, v] of Object.entries(body.secrets)) {
@@ -171,8 +157,13 @@ export async function applyStudioConfigUpdate(body: ConfigUpdateBody, locale: Lo
       else throw new LocalizedError(msg("api.config.invalidValue", { key: k }));
     }
     if (Object.keys(cleanSecrets).length > 0) {
-      patchLocalSecrets(ROOT, cleanSecrets, effectiveEnv.YS_STUDIO_ALLOW_SECRETS !== "0");
+      validateSecretPatch(cleanSecrets, effectiveEnv.YS_STUDIO_ALLOW_SECRETS !== "0");
+      secretUpdates = cleanSecrets;
     }
+  }
+
+  if (secretUpdates) {
+    patchLocalSecrets(ROOT, secretUpdates, effectiveEnv.YS_STUDIO_ALLOW_SECRETS !== "0");
   }
 
   if (Object.keys(mergedPatch).length > 0) {

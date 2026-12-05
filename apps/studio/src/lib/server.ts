@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { LocalizedError, msg, setRuntimeEnv, type ConfigSettings, type ConfigSource, type Msg } from "@ys/core";
+import { LocalizedError, msg, redactSecrets, setRuntimeEnv, type ConfigSettings, type ConfigSource, type Msg } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
   createProvidersFromEnv,
@@ -220,8 +220,9 @@ export function startJob(episodeId: string, label: string, args: string[]): JobV
   const job: Job = { episodeId, label, status: "running", startedAt: new Date().toISOString(), log: [], child };
   const push = (chunk: Buffer) => {
     for (const line of chunk.toString("utf8").split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      job.log.push(line);
+      const clean = redactSecrets(line);
+      if (!clean.trim()) continue;
+      job.log.push(clean);
       if (job.log.length > MAX_LOG) job.log.splice(0, job.log.length - MAX_LOG);
     }
   };
@@ -241,7 +242,7 @@ export function startJob(episodeId: string, label: string, args: string[]): JobV
   child.on("close", finish);
   // Süreç hiç başlatılamazsa (node ya da tsx yolu yok, izin, bellek) "exit" gelmez, "error" gelir. Dinleyicisi olmayan
   // "error" olayı yakalanmamış istisnadır: tek bir işin başlayamaması Stüdyo sunucusunu kapatırdı.
-  child.on("error", (e: Error) => finish(null, null, `Süreç başlatılamadı: ${e.message}`));
+  child.on("error", (e: Error) => finish(null, null, `Süreç başlatılamadı: ${redactSecrets(e.message)}`));
   jobs.set(episodeId, job);
   return view(job);
 }

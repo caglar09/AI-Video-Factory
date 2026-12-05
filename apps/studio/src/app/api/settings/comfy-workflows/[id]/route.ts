@@ -1,12 +1,18 @@
 import { LocalizedError, msg } from "@ys/core";
-import { deleteComfyWorkflowSlot, saveComfyWorkflowSlot } from "@ys/pipeline/light";
-import { errorResponse, readJson, requestLocale } from "../../../../../lib/api";
+import { deleteComfyWorkflowSlot, MAX_COMFY_WORKFLOW_BYTES, saveComfyWorkflowSlot } from "@ys/pipeline/light";
+import { apiError, errorResponse, readJson, requestLocale } from "../../../../../lib/api";
 import { getStudioConfigSnapshot } from "../../../../../lib/config-api";
 import { reloadCatalog, ROOT, studioConfigState } from "../../../../../lib/server";
+
+const MAX_BODY_BYTES = MAX_COMFY_WORKFLOW_BYTES + 65_536;
 
 /** Belirtilen ComfyUI yuvasına doğrulanmış workflow JSON yükler ve kataloğu yeniler. */
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
+    const len = Number(req.headers.get("content-length"));
+    if (Number.isFinite(len) && len > MAX_BODY_BYTES) {
+      return apiError(req, msg("api.config.comfyTooLarge"), 413);
+    }
     const { id } = await ctx.params;
     const body = await readJson<{ json?: unknown }>(req);
     if (typeof body.json !== "string") throw new LocalizedError(msg("api.config.comfyBadJson"));

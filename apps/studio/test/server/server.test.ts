@@ -2,8 +2,8 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetRuntimeEnv } from "@ys/core";
-import { loadDotenvInto, resolveEffectiveEnv, saveConfigSettings } from "@ys/pipeline/light";
+import { resetRuntimeEnv, setRedactedSecrets } from "@ys/core";
+import { loadDotenvInto, patchLocalSecrets, resolveEffectiveEnv, saveConfigSettings } from "@ys/pipeline/light";
 import { putJson } from "@ys/storage";
 import { JsonlLedger } from "@ys/media-gateway";
 import { dbCalls, fakeProvider, lastChild, quotaCalls, registry, resetStudio, spawn } from "./fakes.ts";
@@ -334,6 +334,22 @@ describe("episodeBusy", () => {
     expect(resolved.env.GEMINI_IMAGE_MODEL).toBe("from-panel");
     expect(resolved.sources.GEMINI_IMAGE_MODEL).toBe("panel");
     delete process.env.GEMINI_IMAGE_MODEL;
+  });
+
+  it("startJob alt süreç günlüklerindeki kayıtlı gizli anahtarları redakte eder", () => {
+    patchLocalSecrets(root, { GEMINI_API_KEY: "AIzaStudioChildLeak99" });
+    try {
+      server.startJob("job-redact", "job.produce", ["episode", "run", "e1"]);
+      const child = lastChild();
+      child.stdout.emit("data", Buffer.from("Calling Gemini with AIzaStudioChildLeak99\n"));
+      child.emit("error", new Error("Spawn failed AIzaStudioChildLeak99"));
+      const job = server.getJob("job-redact")!;
+      expect(job.log.join("\n")).not.toContain("AIzaStudioChildLeak99");
+      expect(job.log.join("\n")).toContain("[gizli]");
+    } finally {
+      patchLocalSecrets(root, { GEMINI_API_KEY: null });
+      setRedactedSecrets([]);
+    }
   });
 });
 

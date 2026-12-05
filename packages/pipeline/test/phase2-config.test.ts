@@ -2,9 +2,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeF
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { isLocalizedError, redactSecrets, setRedactedSecrets } from "@ys/core";
+import { isLocalizedError, msg, redactSecrets, setRedactedSecrets } from "@ys/core";
 import {
   allowedExecPathMap,
+  appendWorkActivity,
   deleteComfyWorkflowSlot,
   detectExecCandidates,
   execCandidateId,
@@ -13,9 +14,15 @@ import {
   MAX_COMFY_WORKFLOW_BYTES,
   parseComfyWorkflowGraph,
   patchLocalSecrets,
+  ProjectRepo,
+  resolveEffectiveEnvSync,
+  runWork,
   saveComfyWorkflowSlot,
   secretsFilePath,
 } from "@ys/pipeline/light";
+import { EpisodePipeline } from "../src/pipeline.ts";
+import { FsAssetStore } from "@ys/storage";
+import { InMemoryLedger, MediaGateway } from "@ys/media-gateway";
 
 const dirs: string[] = [];
 const tempDir = () => {
@@ -44,6 +51,8 @@ describe("local secrets store (0o600, never AssetStore)", () => {
     const updated = patchLocalSecrets(dir, { FAL_KEY: "  fal_secret_custom_xyz  ", GEMINI_API_KEY: "gem-1" });
     expect(updated).toEqual({ FAL_KEY: "fal_secret_custom_xyz", GEMINI_API_KEY: "gem-1" });
     expect(loadLocalSecretsSync(dir)).toEqual({ FAL_KEY: "fal_secret_custom_xyz", GEMINI_API_KEY: "gem-1" });
+    // Redaksiyon listesi resolveEffectiveEnvSync üzerinden tek noktada senkronize edilir.
+    resolveEffectiveEnvSync({ rootDir: dir, baseEnv: {} });
     expect(redactSecrets("Error using fal_secret_custom_xyz!")).toBe("Error using [gizli]!");
 
     if (process.platform !== "win32") {
@@ -217,5 +226,58 @@ describe("ComfyUI workflow manager", () => {
     writeFileSync(join(manifestDir, "manifest.json"), "{bad");
     expect(listComfyWorkflowSlots(root, userDir, manifestDir)).toEqual([]);
     expect(listComfyWorkflowSlots(root, userDir, join(root, "no-manifest"))).toEqual([]);
+  });
+});
+
+describe("exact-value secret redaction across pipeline, work activity, and lastError", () => {
+  it("redacts non-sk API keys from pipeline logs, work activity, and lastError", async () => {
+    const dir = tempDir();
+    const gemKey = "AIzaNonSkGeminiSecret9988";
+    const elKey = "el_custom_secret_7766";
+    setRedactedSecrets([gemKey, elKey]);
+
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const ledger = new InMemoryLedger();
+    const gateway = new MediaGateway({ providers: [], store, ledger });
+
+    // 1. EpisodePipeline this.log (hem string hem Msg)
+    const logged: string[] = [];
+    const pipeline = new EpisodePipeline({ workDir: dir, gateway, store, ledger, log: (m) => logged.push(m) });
+    const ep = await pipeline.create({ topic: "Test", lang: "tr", targetSec: 60, tier: "economy", aiClipRatio: 0, budgetUsd: 1, width: 1920, height: 1080, fps: 30 });
+    (pipeline as unknown as { log: (t: unknown) => void }).log(`Hata: ${gemKey}`);
+    (pipeline as unknown as { log: (t: unknown) => void }).log(msg("gw.text", { text: `ElevenLabs ${elKey}` }));
+    expect(logged.some((m) => m.includes(gemKey))).toBe(false);
+    expect(logged.some((m) => m.includes("[gizli]"))).toBe(true);
+    await (pipeline as unknown as { save: (s: unknown) => Promise<void> }).save(ep);
+    const savedEp = await pipeline.load(ep.id);
+    expect(JSON.stringify(savedEp.activity)).not.toContain(gemKey);
+    expect(JSON.stringify(savedEp.activity)).not.toContain(elKey);
+
+    // 2. Work activity + runWork lastError
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("P");
+    const work = await repo.createWork(project.id, "photo", { prompt: "x" });
+    appendWorkActivity(work, { stage: "generate", level: "error", text: `Gemini fail ${gemKey}` });
+    await repo.saveWork(work);
+    const noop = async () => {};
+    await expect(
+      runWork(store, work, {
+        kind: "photo",
+        stages: {
+          brief: async () => {
+            throw new Error(`Provider failed with ${elKey}`);
+          },
+          prompt: noop,
+          generate: noop,
+          review: noop,
+        },
+      }),
+    ).rejects.toThrow();
+    const failedWork = (await repo.getWork(project.id, work.id))!;
+    expect(failedWork.lastError?.message).not.toContain(elKey);
+    expect(failedWork.lastError?.message).toContain("[gizli]");
+    expect(JSON.stringify(failedWork.activity)).not.toContain(gemKey);
+    expect(JSON.stringify(failedWork.activity)).not.toContain(elKey);
+    setRedactedSecrets([]);
   });
 });

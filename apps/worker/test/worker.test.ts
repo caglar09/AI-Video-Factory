@@ -127,6 +127,36 @@ describe("getPipeline", () => {
     getPipeline(() => {});
     expect(fake.state.dbUrls).toEqual([]);
   });
+
+  it("aynı süreçte art arda getPipeline çağrılarında panel ayarı .env dosyasını ezmeyi sürdürür", async () => {
+    const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { readRuntimeEnv, resetRuntimeEnv } = await import("@ys/core");
+    const cwd = process.cwd();
+    const dir = mkdtempSync(join(tmpdir(), "ys-worker-env-"));
+    try {
+      process.chdir(dir);
+      writeFileSync(join(dir, ".env"), "YS_WORKER_TEST_MODEL=from-dotenv\nGEMINI_IMAGE_MODEL=from-dotenv\n");
+      mkdirSync(join(dir, ".data", "assets", "settings"), { recursive: true });
+      writeFileSync(
+        join(dir, ".data", "assets", "settings", "config.json"),
+        JSON.stringify({ values: { GEMINI_IMAGE_MODEL: "from-panel" } }),
+      );
+      const { getPipeline } = await import("../src/context.ts");
+      getPipeline(() => {});
+      expect(readRuntimeEnv("GEMINI_IMAGE_MODEL")).toBe("from-panel");
+      // İkinci çağrıda process.env içinde .env anahtarı artık mevcut olsa bile panel kazanır.
+      getPipeline(() => {});
+      expect(readRuntimeEnv("GEMINI_IMAGE_MODEL")).toBe("from-panel");
+    } finally {
+      process.chdir(cwd);
+      resetRuntimeEnv();
+      delete process.env.YS_WORKER_TEST_MODEL;
+      delete process.env.GEMINI_IMAGE_MODEL;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("run-episode görevi", () => {
