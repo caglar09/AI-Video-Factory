@@ -123,7 +123,9 @@ describe("config validation and precedence", () => {
     expect(
       cleanConfigSettings({
         values: {
-          YS_IMAGE_CLI: "codex",
+          YS_IMAGE_CLI: "",
+          GEMINI_IMAGE_MODEL: "",
+          COMFYUI_URL: "",
           FAL_KEY: "must-drop",
           YS_ACP_COMMANDS: "must-drop",
           YS_WHISPER: "/unapproved/path",
@@ -133,7 +135,7 @@ describe("config validation and precedence", () => {
       }),
     ).toEqual({
       values: {
-        YS_IMAGE_CLI: "codex",
+        YS_IMAGE_CLI: "",
         YS_RENDER_GL: "angle",
       },
     });
@@ -155,6 +157,7 @@ describe("config validation and precedence", () => {
       configValues: {
         YS_IMAGE_CLI: "",
         COMFYUI_URL: "http://localhost:9999",
+        GEMINI_IMAGE_MODEL: "",
         YS_CLAUDE_CONCURRENCY: "2",
       },
       secrets: {

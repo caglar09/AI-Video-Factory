@@ -2,7 +2,7 @@ import { setRuntimeEnv } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import { createProvidersFromEnv, HealthTracker, JsonlLedger, MediaGateway, type CostLedger } from "@ys/media-gateway";
 import { EpisodePipeline } from "@ys/pipeline";
-import { resolveEffectiveEnvSync } from "@ys/pipeline/light";
+import { loadDotenvInto, resolveEffectiveEnvSync } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 
 let shared:
@@ -20,7 +20,8 @@ let shared:
  */
 export function getPipeline(log: (message: string) => void): EpisodePipeline {
   const env = process.env;
-  const effective = resolveEffectiveEnvSync({ rootDir: process.cwd(), baseEnv: env });
+  const { dotenv, loadedKeys } = loadDotenvInto(".env", env);
+  const effective = resolveEffectiveEnvSync({ rootDir: process.cwd(), baseEnv: env, dotenv, dotenvLoadedKeys: loadedKeys });
   setRuntimeEnv(effective.env);
   shared ??= {
     store: createStoreFromEnv(env),

@@ -3,6 +3,7 @@ export * from "./gateway.ts";
 export * from "./http.ts";
 export * from "./ledger.ts";
 export * from "./pricing.ts";
+export * from "./probe.ts";
 export * from "./registry.ts";
 export * from "./router.ts";
 export * from "./types.ts";

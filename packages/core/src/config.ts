@@ -31,6 +31,7 @@ export const BOOTSTRAP_KEYS = [
   "YS_STUDIO_ALLOW_SECRETS",
   "YS_ALLOW_EXEC_PATHS",
   "YS_ALLOW_REMOTE_URLS",
+  "YS_COMFY_WORKFLOWS_DIR",
   "CODEX_HOME",
 ] as const;
 export type BootstrapKey = (typeof BOOTSTRAP_KEYS)[number];
@@ -97,7 +98,14 @@ export const CONFIG_FIELDS = {
 export type ConfigFieldKey = keyof typeof CONFIG_FIELDS;
 export const CONFIG_KEYS = Object.keys(CONFIG_FIELDS) as ConfigFieldKey[];
 
-export const EXEC_PATH_KEYS = CONFIG_KEYS.filter((k) => CONFIG_FIELDS[k].kind === "execPath");
+export const EXEC_PATH_KEYS = [
+  "YS_WHISPER",
+  "YS_WHISPER_MODEL",
+  "YS_BROWSER_EXECUTABLE",
+  "YS_MANIM",
+  "YS_LATEX_BIN",
+  "YS_YTDLP",
+] as const;
 export type ExecPathKey = (typeof EXEC_PATH_KEYS)[number];
 
 export type ConfigSource = "shell" | "panel" | "dotenv" | "default" | "none";
@@ -203,7 +211,9 @@ export function cleanConfigSettings(raw: unknown, options: ConfigValidationOptio
   const out: Partial<Record<ConfigFieldKey, string>> = {};
   for (const [key, value] of Object.entries(parsed.data.values)) {
     try {
-      out[key as ConfigFieldKey] = validateConfigEntry(key, value, options);
+      const cleaned = validateConfigEntry(key, value, options);
+      if (cleaned === "" && CONFIG_FIELDS[key as ConfigFieldKey].kind !== "toggle") continue;
+      out[key as ConfigFieldKey] = cleaned;
     } catch {
       // Geçersiz ya da yasaklı alan sessizce atılır.
     }
@@ -249,9 +259,12 @@ export function mergeEffectiveEnv({ baseEnv, dotenv, dotenvLoadedKeys, configVal
     }
     if (Object.hasOwn(panelMap, key) && panelMap[key] !== undefined && !BOOTSTRAP_SET.has(key)) {
       const val = panelMap[key]!;
-      env[key] = val;
-      sources[key] = "panel";
-      continue;
+      const isToggle = Object.hasOwn(CONFIG_FIELDS, key) && CONFIG_FIELDS[key as ConfigFieldKey].kind === "toggle";
+      if (val !== "" || isToggle) {
+        env[key] = val;
+        sources[key] = "panel";
+        continue;
+      }
     }
     if (dotenv[key] !== undefined) {
       env[key] = dotenv[key];

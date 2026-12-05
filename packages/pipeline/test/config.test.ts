@@ -69,8 +69,16 @@ describe("pipeline config and env resolution", () => {
     const patched = await patchConfigSettings(store, {
       YS_IMAGE_CLI: null,
       YS_TTS_LOCAL: "say",
+      GEMINI_IMAGE_MODEL: "custom-model",
     });
-    expect(patched).toEqual({ values: { YS_SAY_RATE: "200", YS_TTS_LOCAL: "say" } });
+    expect(patched).toEqual({ values: { YS_SAY_RATE: "200", YS_TTS_LOCAL: "say", GEMINI_IMAGE_MODEL: "custom-model" } });
+
+    // String alanda boş dizge varsayılana dönmek için silinir; toggle'da "" kapatma değeri olarak saklanır.
+    const cleared = await patchConfigSettings(store, {
+      GEMINI_IMAGE_MODEL: "",
+      YS_TTS_LOCAL: "",
+    });
+    expect(cleared).toEqual({ values: { YS_SAY_RATE: "200", YS_TTS_LOCAL: "" } });
 
     try {
       await patchConfigSettings(store, { FAL_KEY: null });

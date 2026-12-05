@@ -48,6 +48,7 @@ interface Studio {
   dotenvLoadedKeys: Set<string>;
   config: ConfigSettings;
   sources: Record<string, ConfigSource>;
+  effectiveEnv: Record<string, string | undefined>;
 }
 
 const g = globalThis as unknown as { __ys?: Studio };
@@ -89,6 +90,7 @@ function init(): Studio {
     dotenvLoadedKeys: loadedKeys,
     config: effective.config,
     sources: effective.sources,
+    effectiveEnv: effective.env,
   };
   return g.__ys;
 }
@@ -99,7 +101,7 @@ export const repo = () => init().repo;
 export const catalog = () => ({ providers: init().providers, skipped: init().skipped });
 export const studioConfigState = () => {
   const s = init();
-  return { config: s.config, sources: s.sources, dotenv: s.dotenv };
+  return { config: s.config, sources: s.sources, dotenv: s.dotenv, effectiveEnv: s.effectiveEnv };
 };
 
 /** Panel ayarları değiştiğinde sağlayıcı kataloğunu Stüdyo yeniden başlatılmadan yeniler. */
@@ -108,6 +110,7 @@ export async function reloadCatalog(): Promise<{
   skipped: Msg[];
   config: ConfigSettings;
   sources: Record<string, ConfigSource>;
+  effectiveEnv: Record<string, string | undefined>;
 }> {
   const s = init();
   const effective = await resolveEffectiveEnv({
@@ -125,7 +128,8 @@ export async function reloadCatalog(): Promise<{
   s.quotas.clear();
   s.config = effective.config;
   s.sources = effective.sources;
-  return { providers, skipped, config: s.config, sources: s.sources };
+  s.effectiveEnv = effective.env;
+  return { providers, skipped, config: s.config, sources: s.sources, effectiveEnv: s.effectiveEnv };
 }
 
 export async function ledgerEntries(episodeId?: string): Promise<CostEntry[]> {
@@ -198,10 +202,16 @@ export function startJob(episodeId: string, label: string, args: string[]): JobV
   const current = jobs.get(episodeId);
   if (current?.status === "running") throw new LocalizedError(msg("api.jobRunning", { label: current.label }));
 
+  const s = init();
+  // Stüdyo'nun .env'den yüklediği anahtarları alt sürece "kabuk değişkeni" gibi aktarma: çocuk .env'yi kendi yükler,
+  // böylece panelde yapılan ayarlar başlatılan CLI işinde .env'yi her zaman geçersiz kılar.
+  const childEnv: NodeJS.ProcessEnv = { ...process.env };
+  for (const key of s.dotenvLoadedKeys) delete childEnv[key];
+
   const tsx = join(ROOT, "node_modules", "tsx", "dist", "cli.mjs");
   const child = spawn(process.execPath, [tsx, join(ROOT, "apps", "cli", "src", "index.ts"), ...args], {
     cwd: ROOT,
-    env: process.env,
+    env: childEnv,
     windowsHide: true,
     // Kendi süreç grubunda (Windows: kendi gizli konsolu): Stüdyo'yu durduran Ctrl+C işe ulaşmasın. 5 Kas: Stüdyo yeniden
     // derlenmek için iki kez durduruldu, ikisinde de render %10'da sessizce öldü; kilitler bırakılmadı, günlüğe satır düşmedi.

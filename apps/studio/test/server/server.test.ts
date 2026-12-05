@@ -3,7 +3,7 @@ import { hostname } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetRuntimeEnv } from "@ys/core";
-import { saveConfigSettings } from "@ys/pipeline/light";
+import { loadDotenvInto, resolveEffectiveEnv, saveConfigSettings } from "@ys/pipeline/light";
 import { putJson } from "@ys/storage";
 import { JsonlLedger } from "@ys/media-gateway";
 import { dbCalls, fakeProvider, lastChild, quotaCalls, registry, resetStudio, spawn } from "./fakes.ts";
@@ -308,6 +308,32 @@ describe("episodeBusy", () => {
     expect(server.catalog().providers.map((p) => p.id)).toEqual(["q-reload", "cli-image:codex"]);
     await server.quotaOf("q-reload");
     expect(quotaCalls).toEqual(["q-reload", "q-reload"]);
+  });
+
+  it("startJob alt sürece Studio'nun .env anahtarlarını kabuk değişkeni gibi sızdırmaz", async () => {
+    const envPath = join(root, ".env");
+    writeFileSync(envPath, "GEMINI_IMAGE_MODEL=from-dotenv\n");
+    delete process.env.GEMINI_IMAGE_MODEL;
+    resetStudio();
+
+    await saveConfigSettings(server.store(), { values: { GEMINI_IMAGE_MODEL: "from-panel" } });
+    server.startJob("job-env-test", "job.produce", ["episode", "run", "e1"]);
+
+    const childEnv = { ...(lastChild().options.env as Record<string, string | undefined>) };
+    expect(childEnv.GEMINI_IMAGE_MODEL).toBeUndefined();
+
+    // Çocuk süreç kendi .env dosyasını yüklediğinde panel değeri .env'yi yener.
+    const { dotenv, loadedKeys } = loadDotenvInto(envPath, childEnv);
+    const resolved = await resolveEffectiveEnv({
+      store: server.store(),
+      rootDir: root,
+      baseEnv: childEnv,
+      dotenv,
+      dotenvLoadedKeys: loadedKeys,
+    });
+    expect(resolved.env.GEMINI_IMAGE_MODEL).toBe("from-panel");
+    expect(resolved.sources.GEMINI_IMAGE_MODEL).toBe("panel");
+    delete process.env.GEMINI_IMAGE_MODEL;
   });
 });
 
