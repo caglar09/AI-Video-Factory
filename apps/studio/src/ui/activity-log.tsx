@@ -85,7 +85,7 @@ export function ActivityLine({
   );
 }
 
-export type ActivityJobInfo = Pick<JobView, "status"> & { label?: string; log?: string[] };
+export type ActivityJobInfo = Pick<JobView, "status"> & { label?: string; log?: string[]; startedAt?: string };
 
 /** Bölüm ve iş sayfalarının paylaştığı filtrelenebilir etkinlik günlüğü paneli. */
 export function ActivityLog({

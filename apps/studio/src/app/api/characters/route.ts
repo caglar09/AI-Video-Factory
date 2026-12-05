@@ -33,7 +33,7 @@ export async function POST(req: Request) {
   if (line && !line.success) return apiError(req, msg("api.bank.fields"));
   const opt = (flag: string, v: unknown) => (typeof v === "string" && v.trim() ? [flag, v.trim().slice(0, 200)] : []);
   try {
-    const job = startJob(CHARACTER_BANK_ID, "job.bankAdd", [
+    const job = await startJob(CHARACTER_BANK_ID, "job.bankAdd", [
       "bank",
       "add",
       "--name",

@@ -259,6 +259,14 @@ describe("Model3dViewer", () => {
 });
 
 describe("Model3dWorkView", () => {
+  it("keeps a live job visibly stalled and preserves a terminal server status", () => {
+    renderIn(<Model3dWorkView initialWork={makeWork({ input: { prompt: "Chair" }, done: {} })} initialJob={{ status: "running" }} initialStatus={{ status: "stalled", stage: "build" }} />);
+    expect(screen.getByText(tr("work.status.stalled"))).toBeTruthy();
+    cleanup();
+    renderIn(<Model3dWorkView initialWork={makeWork({ input: { prompt: "Chair" }, done: { plan: "t", build: "t", review: "t" } })} initialJob={{ status: "done" }} initialStatus={{ status: "done" }} />);
+    expect(screen.getAllByText(tr("work.status.done")).length).toBeGreaterThan(0);
+  });
+
   it("shows the shared draft status when a work has no gate or error", () => {
     renderIn(<Model3dWorkView initialWork={makeWork({ input: { prompt: "Chair" }, done: {}, waitingFor: undefined })} initialJob={null} />);
     expect(screen.getByText(tr("work.status.draft"))).toBeTruthy();

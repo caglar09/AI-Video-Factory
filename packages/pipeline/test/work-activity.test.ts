@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentError, type AgentDeps, type QueryFn } from "@ys/agents";
 import { LocalizedError, msg } from "@ys/core";
-import { AllProvidersFailedError, BudgetExceededError, InMemoryLedger, MediaGateway, NoProviderError, type ProviderAdapter } from "@ys/media-gateway";
+import { AllProvidersFailedError, BudgetExceededError, InMemoryLedger, MediaGateway, NoProviderError, type GatewayEvent, type ProviderAdapter } from "@ys/media-gateway";
 import { FsAssetStore } from "@ys/storage";
 import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -52,6 +52,24 @@ function fakeQuery(output: unknown): QueryFn {
 }
 
 describe("WorkState activity log, redaction, and stall detection", () => {
+  it("persists the first running stage and its log before awaiting stage work", async () => {
+    const store = createStore();
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Early work state");
+    const work = await repo.createWork(project.id, "photo", { prompt: "Hat" });
+    let release!: () => void;
+    let markStarted!: () => void;
+    const wait = new Promise<void>((resolve) => { release = resolve; });
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    const pending = runWork(store, work, { kind: "photo", stages: { brief: async () => { markStarted(); await wait; } } }, { only: "brief" });
+    await started;
+    const saved = await repo.getWork(project.id, work.id);
+    expect(saved).toMatchObject({ activeStage: "brief", heartbeatAt: expect.any(String) });
+    expect(saved?.activity?.[0]?.text?.key).toBe("log.work.stageStart");
+    release();
+    await pending;
+  });
+
   it("records pinned provider and per-role overrides as redacted message events", () => {
     const state: WorkState = { id: "w-models", projectId: "p1", kind: "photo", createdAt: new Date().toISOString(), input: {}, done: {}, approved: {}, stats: {} };
     logWorkModelChoices((entry) => appendWorkActivity(state, { ...entry, level: entry.level ?? "info", stage: entry.stage ?? "generate" }), "generate", "fal:image", { "art-director": "claude-haiku-5-5", invalid: "Bearer secret_model" });
@@ -292,6 +310,63 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     expect(agentFailWork.lastError?.model).toBe("claude-sonnet-5-5");
     expect(JSON.stringify(agentFailWork.lastError)).not.toContain("sk-proj-secret");
     expect(agentFailWork.activity?.some((e) => e.level === "error" && e.text?.key === "log.work.agentFailed" && e.model === "claude-sonnet-5-5")).toBe(true);
+
+    const codexFailWork = await repo.createWork(project.id, "model3d", { prompt: "Box" });
+    const codexAgent: AgentDeps = {
+      queryFn: (() => (async function* () {
+        throw new AgentError("Codex ACP backend exited with code 1\nstderr: private detail", 0, "acp:codex:gpt-6-luna", "model3d-designer");
+      })()) as unknown as QueryFn,
+    };
+    await expect(runWork(store, codexFailWork, Model3dWorkModule({ store, agentDeps: codexAgent }))).rejects.toThrow();
+    expect(codexFailWork.lastError?.message).toContain("exited with code 1");
+    expect(codexFailWork.lastError?.model).toBe("acp:codex:gpt-6-luna");
+    expect(JSON.stringify(codexFailWork.lastError)).not.toContain("private detail");
+
+    const promptFailWork = await repo.createWork(project.id, "photo", { mode: "single", prompt: "Cat", improvePrompt: true, budgetUsd: 1 });
+    await expect(runWork(store, promptFailWork, PhotoWorkModule({
+      store,
+      gateway: {} as never,
+      agentDeps: { queryFn: (() => (async function* () {
+        throw new AgentError(msg("agent.apiError", { agent: "art-director", status: " 503", result: "opaque provider response" }), 0, "claude-haiku-5-5", "art-director");
+      })()) as unknown as QueryFn },
+    }), { only: "prompt" })).rejects.toThrow();
+    expect(promptFailWork.lastError).toMatchObject({ stage: "prompt", model: "claude-haiku-5-5", text: { key: "agent.apiError" } });
+    expect(promptFailWork.lastError?.message).toContain("503");
+    expect(promptFailWork.lastError?.message).toContain("ayrıntı yok");
+    expect(JSON.stringify(promptFailWork.lastError)).not.toContain("opaque provider response");
+    expect(promptFailWork.activity?.some((entry) => entry.level === "error" && entry.text?.key === "log.work.agentFailed")).toBe(true);
+  });
+
+  it("treats throwing agent log hooks as observers", () => {
+    const deps = workAgentDepsWithActivity({ onEvent: () => { throw new Error("observer failed"); } }, () => { throw new Error("log failed"); }, "prompt");
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(() => deps?.onEvent?.({ type: "start", agent: "art-director", model: "claude-haiku-5-5", attempt: 1 })).not.toThrow();
+    expect(warning).toHaveBeenCalledWith("[work-activity] Agent observer failed");
+    expect(warning).toHaveBeenCalledWith("[work-activity] Agent activity logger failed");
+    warning.mockRestore();
+  });
+
+  it("warns when a gateway observer fails without replacing the provider error", async () => {
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failure = new NoProviderError(msg("gw.noProvider", { capability: "t2i", quality: "standard", tier: "economy" }));
+    const gateway = workGatewayWithActivity({ generate: async () => { throw failure; } } as never, () => { throw new Error("log observer failed"); }, "generate");
+    await expect(gateway.generate({ providerId: "fal:pinned", capability: "t2i" } as never, { policy: { tier: "economy" } } as never)).rejects.toBe(failure);
+    expect(warning).toHaveBeenCalledWith("[work-activity] Gateway activity logger failed");
+
+    const eventGateway = workGatewayWithActivity({ generate: async (_req: unknown, run: { onEvent?: (event: GatewayEvent) => void }) => {
+      run.onEvent?.({ type: "attempt", providerId: "fal:only", capability: "t2i", estimateMicros: 0, attempt: 1, total: 1 });
+      throw failure;
+    } } as never, () => {}, "generate");
+    await expect(eventGateway.generate({ capability: "t2i" } as never, { policy: { tier: "economy" }, onEvent: () => { throw new Error("observer failed"); } } as never)).rejects.toBe(failure);
+    expect(warning).toHaveBeenCalledWith("[work-activity] Gateway observer failed");
+
+    const activityGateway = workGatewayWithActivity({ generate: async (_req: unknown, run: { onEvent?: (event: GatewayEvent) => void }) => {
+      run.onEvent?.({ type: "attempt", providerId: "fal:only", capability: "t2i", estimateMicros: 0, attempt: 1, total: 1 });
+      throw failure;
+    } } as never, () => { throw new Error("activity logger failed"); }, "generate");
+    await expect(activityGateway.generate({ capability: "t2i" } as never, { policy: { tier: "economy" } } as never)).rejects.toBe(failure);
+    expect(warning).toHaveBeenCalledWith("[work-activity] Gateway activity logger failed");
+    warning.mockRestore();
   });
 
   it("logs gate waits, transparency QC, and approval for GameAssetWorkModule and Model3dWorkModule", async () => {

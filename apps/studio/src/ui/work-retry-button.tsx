@@ -11,12 +11,14 @@ export function WorkRetryButton({
   workId,
   retryItems,
   disabled,
+  running = false,
   onStarted,
 }: {
   projectId: string;
   workId: string;
   retryItems?: number[];
   disabled?: boolean;
+  running?: boolean;
   onStarted?: () => void;
 }) {
   const { t } = useI18n();
@@ -56,7 +58,7 @@ export function WorkRetryButton({
         className="btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs"
       >
         <RotateCcw size={13} />
-        {busy ? t("work.fail.retrying") : t("work.fail.retry")}
+        {running ? t("work.live.title") : busy ? t("work.fail.retrying") : t("work.fail.retry")}
       </button>
       {error && (
         <p role="alert" className="text-xs text-bad">

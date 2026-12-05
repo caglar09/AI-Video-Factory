@@ -102,7 +102,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string; wo
       delete current.input.model3dOutput;
       await repo.saveWork(current);
       try {
-        const job = startJob(current.id, "job.model3d", ["model3d", "run", id, current.id]);
+        const job = await startJob(current.id, "job.model3d", ["model3d", "run", id, current.id]);
         return Response.json({ work: current, job });
       } catch (e) {
         return errorResponse(req, e, 409);

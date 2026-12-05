@@ -104,7 +104,7 @@ async function startEpisode(req: Request, state: ReturnType<typeof newEpisodeSta
     });
     workId = work.id;
     await repo().save(state);
-    startJob(state.id, label, args);
+    await startJob(state.id, label, args);
     return Response.json({ id: state.id, workId, projectId });
   } catch (error) {
     await Promise.allSettled([

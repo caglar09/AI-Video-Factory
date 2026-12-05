@@ -1,4 +1,4 @@
-import { redactMsg, sanitizeWorkText, type Msg } from "@ys/core";
+import { isMsg, msg, redactMsg, sanitizeWorkText, type Msg, type Text } from "@ys/core";
 import { formatText } from "@ys/core/messages";
 import type { WorkError, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { dashboardErrorDetails, dashboardErrorSummary } from "./dashboard-error";
@@ -21,14 +21,22 @@ export interface WorkFailureExplanation {
 
 /** Hata nesnesini seçili dilde, ham gövde ve gizli değerlerden arındırılmış kısa özet metne dönüştürür. */
 export function workErrorSummaryText(error: Pick<WorkError, "message" | "text"> | { message: string; text?: Msg }, locale: Locale): string {
-  const safe = error.text ? redactMsg(error.text, 160) : sanitizeWorkText(error.message, 160);
-  return dashboardErrorSummary(formatText(locale, safe));
+  return dashboardErrorSummary(formattedWorkError(error, locale));
 }
 
 /** Hata nesnesini seçili dilde, ham gövde ve gizli değerlerden arındırılmış ayrıntı metnine dönüştürür. */
 export function workErrorDetailText(error: Pick<WorkError, "message" | "text"> | { message: string; text?: Msg }, locale: Locale): string {
+  return dashboardErrorDetails(formattedWorkError(error, locale));
+}
+
+function formattedWorkError(error: Pick<WorkError, "message" | "text"> | { message: string; text?: Msg }, locale: Locale): string {
   const safe = error.text ? redactMsg(error.text, 160) : sanitizeWorkText(error.message, 160);
-  return dashboardErrorDetails(formatText(locale, safe));
+  const formatted = formatText(locale, safe);
+  return hasNoSafeDetails(safe) ? formatted.split(formatText(locale, msg("gw.noDetails"))).join(translator(locale)("work.fail.noSafeDetails")) : formatted;
+}
+
+function hasNoSafeDetails(text: Text): boolean {
+  return isMsg(text) && (text.key === "gw.noDetails" || Object.values(text.params ?? {}).some((value) => isMsg(value) && hasNoSafeDetails(value)));
 }
 
 /** İşi yeniden açmak için form bağlantısını üretir (`fromWork` destekli türlerde özgün girdiyi taşır). */

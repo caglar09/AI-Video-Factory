@@ -8,6 +8,9 @@ import { ActivityLog } from "./activity-log";
 import { StatusChip } from "./status-chip";
 import { useWorkPoll } from "./use-work-poll";
 import { WorkFailureSummary } from "./work-failure-summary";
+import { WorkRunningSummary } from "./work-running-summary";
+import { WorkErrorDetails } from "./work-error-details";
+import { workErrorDetailText } from "../lib/work-failure";
 
 /**
  * Fotoğraf ve karakter gibi iş sayfalarında durum çipi, üst hata özeti ve canlı etkinlik günlüğünü yönetir.
@@ -28,10 +31,10 @@ export function WorkLivePanel({
   subtitle: string;
   children?: ReactNode;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [work, setWork] = useState<WorkState>(initialWork);
   const [job, setJob] = useState<JobView | null>(initialJob);
-  const [status, setStatus] = useState<WorkStatusInfo>(initialStatus);
+  const [status, setStatus] = useState<WorkStatusInfo>(() => initialJob?.status === "running" ? { status: "running", stage: initialWork.activeStage ?? initialStatus.stage } : initialStatus);
 
   const { polling, loadFailed, startPolling } = useWorkPoll<JobView>({
     projectId: work.projectId,
@@ -76,7 +79,9 @@ export function WorkLivePanel({
         </p>
       )}
 
-      <WorkFailureSummary work={work} status={status} onStarted={handleRetryStarted} hideAnotherModel />
+      <WorkRunningSummary work={work} job={job} status={status} />
+      <WorkFailureSummary work={work} status={status} onStarted={handleRetryStarted} hideAnotherModel running={job?.status === "running"} />
+      {job?.status !== "running" && status.status !== "running" && work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}
 
       {children}
 

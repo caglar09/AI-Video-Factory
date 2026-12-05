@@ -383,7 +383,7 @@ describe("game asset form", () => {
 
   it("polls in-progress initialWork until it reaches review and renders unclipped cleaned previews", async () => {
     let polls = 0;
-    const running = { ...baseWork, done: {}, items: [] };
+    const running = { ...baseWork, done: {}, items: [], lastError: { stage: "generate", message: "old failure", at: "t" } };
     const ready = {
       ...baseWork,
       done: { brief: "now", prompt: "now", generate: "now", transparency: "now" },
@@ -399,7 +399,9 @@ describe("game asset form", () => {
       }
       return json({}, 404);
     }));
-    renderIn(<GameAssetForm initialWork={running} />);
+    renderIn(<GameAssetForm initialWork={running} initialJob={{ status: "running", label: "job.gameAsset", log: [], startedAt: "2026-12-04T10:00:00.000Z" }} initialStatus={{ status: "error", stage: "generate" }} />);
+    expect(screen.getByText("İş çalışıyor")).toBeTruthy();
+    expect(screen.queryByText("Son hata: old failure")).toBeNull();
     await waitFor(() => expect(screen.getByRole("button", { name: "Onayla" })).toBeTruthy(), { timeout: 4000 });
     expect(polls).toBe(2);
     const white = screen.getByAltText("Beyaz zemin");

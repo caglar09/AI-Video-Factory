@@ -8,6 +8,9 @@ import { ActivityLog, type ActivityJobInfo } from "../../../../../ui/activity-lo
 import { StatusChip } from "../../../../../ui/status-chip";
 import { useWorkPoll } from "../../../../../ui/use-work-poll";
 import { WorkFailureSummary } from "../../../../../ui/work-failure-summary";
+import { WorkRunningSummary } from "../../../../../ui/work-running-summary";
+import { WorkErrorDetails } from "../../../../../ui/work-error-details";
+import { workErrorDetailText } from "../../../../../lib/work-failure";
 
 const MAX_ACTIVITY = 400;
 
@@ -30,10 +33,10 @@ export function VideoWorkActivity({
   episodeId: string;
   title: string;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [work, setWork] = useState<WorkState>(initialWork);
   const [job, setJob] = useState<ActivityJobInfo | null>(initialJob);
-  const [status, setStatus] = useState<WorkStatusInfo>(initialStatus);
+  const [status, setStatus] = useState<WorkStatusInfo>(() => initialJob?.status === "running" ? { status: "running", stage: initialWork.activeStage ?? initialStatus.stage } : initialStatus);
   const [activity, setActivity] = useState<WorkActivityEntry[]>(() => initialActivity.slice(-MAX_ACTIVITY));
 
   const { polling, loadFailed } = useWorkPoll<ActivityJobInfo>({
@@ -67,6 +70,8 @@ export function VideoWorkActivity({
       )}
 
       <WorkFailureSummary work={work} status={status} hideAnotherModel />
+      <WorkRunningSummary work={work} job={job} status={status} activity={activity} />
+      {job?.status !== "running" && status.status !== "running" && work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}
 
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <Link className="text-accent" href={`/episodes/${episodeId}`}>{t("video.openEpisode")}</Link>

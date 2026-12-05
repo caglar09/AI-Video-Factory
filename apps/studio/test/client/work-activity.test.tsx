@@ -7,6 +7,7 @@ import { explainWorkFailure, resolveStageLabel, tryAnotherModelHref, workErrorDe
 import { ActivityLine, ActivityLog } from "../../src/ui/activity-log.tsx";
 import { WorkLivePanel } from "../../src/ui/work-activity-panel.tsx";
 import { WorkFailureSummary } from "../../src/ui/work-failure-summary.tsx";
+import { WorkRunningSummary } from "../../src/ui/work-running-summary.tsx";
 import { WorkRetryButton } from "../../src/ui/work-retry-button.tsx";
 import { VideoWorkActivity } from "../../src/app/projects/[id]/works/[workId]/video-work-activity.tsx";
 import { json, renderIn, tr } from "./fixtures.tsx";
@@ -189,6 +190,19 @@ describe("work failure explanation and summary", () => {
       expect(rendered).not.toContain("tok_leak");
     }
     expect(workErrorSummaryText({ message: "Bearer raw_123" }, "en")).toBe("Bearer [gizli]");
+    expect(workErrorSummaryText({ message: "ayrıntı yok", text: msg("gw.noDetails") }, "en")).toMatch(/no safe error reason/i);
+    expect(workErrorDetailText({ message: "ayrıntı yok", text: msg("gw.noDetails") }, "tr")).toMatch(/güvenli bir hata nedeni/);
+    expect(workErrorSummaryText({ message: "No details available for this error." }, "en")).toBe("No details available for this error.");
+    expect(workErrorSummaryText({ message: "generic", text: msg("err.unknown") }, "en")).toBe("Unknown error");
+    const nestedNoDetails = { message: "art-director: API hatası 503: ayrıntı yok", text: msg("agent.apiError", { agent: "art-director", status: " 503", result: msg("gw.noDetails") }) };
+    expect(workErrorSummaryText(nestedNoDetails, "en")).toContain("503");
+    expect(workErrorSummaryText(nestedNoDetails, "en")).toMatch(/no safe error reason/i);
+    expect(workErrorSummaryText(nestedNoDetails, "en")).not.toContain("no details");
+    expect(workErrorDetailText(nestedNoDetails, "en")).toMatch(/art-director: API error 503/);
+    const withProviderModel = baseWork({ lastError: { stage: "prompt", message: "provider failed", text: msg("agent.apiError", { agent: "codex", status: " 429", result: msg("gw.noDetails") }), at: "t", provider: "acp:codex", model: "gpt-6-luna" } });
+    renderIn(<WorkFailureSummary work={withProviderModel} status={{ status: "error", stage: "prompt" }} />);
+    expect(screen.getByText("acp:codex")).toBeTruthy();
+    expect(screen.getByText("gpt-6-luna")).toBeTruthy();
   });
 
   it("renders WorkFailureSummary for stalled and failed works with Retry and Try another model", async () => {
@@ -264,6 +278,55 @@ describe("work failure explanation and summary", () => {
     const work = baseWork({ lastError: { stage: "generate", message: "failed", at: "t" } });
     renderIn(<WorkFailureSummary work={work} status={{ status: "error", stage: "generate" }} hideAnotherModel />);
     expect(screen.queryByRole("link", { name: tr("work.fail.tryAnotherModel") })).toBeNull();
+  });
+
+  it("shows a running job over a stale failure and renders live stage/model/heartbeat", () => {
+    const stale = baseWork({
+      activeStage: "prompt",
+      heartbeatAt: "2026-12-04T10:00:10.000Z",
+      lastError: { stage: "prompt", message: "previous failure", at: "t" },
+      activity: [{ at: "2026-12-04T10:00:10.000Z", stage: "prompt", level: "info", model: "claude-haiku-5-5", msg: "agent started" }],
+    });
+    renderIn(
+      <WorkLivePanel
+        initialWork={stale}
+        initialJob={{ status: "running", label: "job.photo", log: [], startedAt: "2026-12-04T10:00:00.000Z" }}
+        initialStatus={{ status: "error", stage: "prompt" }}
+        title="Red bicycle"
+        subtitle="Photo"
+      />,
+    );
+    expect(screen.getByText(tr("work.live.title"))).toBeTruthy();
+    expect(screen.getByText(tr("work.live.stage", { stage: tr("work.stage.prompt") }))).toBeTruthy();
+    expect(screen.getByText(tr("work.live.model", { model: "claude-haiku-5-5" }))).toBeTruthy();
+    expect(screen.getByText(/Last update|Son güncelleme/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: tr("work.live.title") })).toBeNull();
+    expect(screen.queryByRole("region", { name: tr("work.fail.errorTitle", { stage: tr("work.stage.prompt") }) })).toBeNull();
+    expect(screen.queryByRole("button", { name: tr("work.fail.retry") })).toBeNull();
+  });
+
+  it("disables a stale failure retry if the underlying job is still running", () => {
+    renderIn(<WorkFailureSummary work={baseWork({ lastError: { stage: "prompt", message: "failed", at: "t" } })} status={{ status: "error", stage: "prompt" }} running />);
+    expect(screen.getByRole("button", { name: tr("work.live.title") }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("uses input model choices when no activity metadata exists and ticks elapsed time", async () => {
+    vi.useFakeTimers();
+    const work = baseWork({
+      input: { providerId: "fal:local", agentModels: { "art-director": "claude-haiku-5-5", ignored: 1 } },
+      activity: [{ at: "2026-12-04T10:00:00.000Z", stage: "prompt", level: "info", msg: "stage started" }],
+    });
+    renderIn(<WorkRunningSummary work={work} job={null} status={{ status: "running" }} />);
+    expect(screen.getByText(tr("work.live.model", { model: "fal:local · art-director → claude-haiku-5-5" }))).toBeTruthy();
+    expect(screen.queryByText(/Şu an/)).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(screen.queryByRole("button", { name: tr("work.live.title") })).toBeNull();
+    cleanup();
+    renderIn(<WorkRunningSummary work={baseWork({ activeStage: "prompt", activity: [{ at: "2026-12-04T10:00:00.000Z", stage: "prompt", level: "info", model: "claude-haiku-5-5", msg: "agent started", text: msg("log.work.agentStart", { agent: "art-director", model: "claude-haiku-5-5" }) }] })} job={null} status={{ status: "running", stage: "prompt" }} />);
+    expect(screen.getByText(tr("work.live.model", { model: "art-director → claude-haiku-5-5" }))).toBeTruthy();
+    cleanup();
+    renderIn(<WorkRunningSummary work={work} job={{ status: "done" }} status={{ status: "done" }} />);
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("handles WorkRetryButton error and non-Error rejection", async () => {

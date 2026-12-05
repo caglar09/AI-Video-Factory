@@ -17,18 +17,19 @@ vi.mock("@ys/pipeline/light", () => ({
   ACTIVITY_LIMIT: 400,
   ProjectRepo: class { async getWork() { return state.work; } async get() { return state.project; } },
   listGallery: async () => state.outputs,
-  workStatus: () => ({ status: "draft" }),
+  workStatus: (work: { lastError?: { stage?: string } }, options?: { jobStatus?: string }) => options?.jobStatus === "running" ? { status: "running" } : work.lastError ? { status: "error", stage: work.lastError.stage } : { status: "draft" },
   liveLock: async () => { if (state.lockReject) throw new Error("ep lock fail"); return false; },
   liveLockForKey: async () => { if (state.lockReject) throw new Error("lock fail"); return false; },
   summarizeEpisode: (ep: { id?: string }) => ep,
 }));
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); }, useRouter: () => ({ refresh: () => {}, push: () => {} }) }));
 vi.mock("../../src/app/locale-provider", () => ({ useI18n: () => ({ t: (key: string) => key, locale: "tr" }) }));
+vi.mock("../../src/ui/work-running-summary", () => ({ WorkRunningSummary: () => null }));
 vi.mock("../../src/lib/server", () => ({ store: () => ({}), repo: () => ({ load: async () => { if (state.loadError) throw new Error("missing episode"); return { ...state.episode, clips: state.episodeClips }; } }), getJob: () => state.job }));
-vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ t: (key: string) => key }) }));
+vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ t: (key: string) => key, locale: "tr" }) }));
 vi.mock("../../src/lib/api", () => ({ isMissingEpisode: () => true }));
-vi.mock("../../src/app/projects/[id]/works/[workId]/model3d-work-view", () => ({ Model3dWorkView: () => <div data-model3d-work-view="" /> }));
-vi.mock("../../src/app/game-asset-form", () => ({ GameAssetForm: () => <div data-game-asset-form="" /> }));
+vi.mock("../../src/app/projects/[id]/works/[workId]/model3d-work-view", () => ({ Model3dWorkView: ({ initialWork }: { initialWork: { lastError?: { message: string } } }) => <div data-model3d-work-view="">{initialWork.lastError?.message}</div> }));
+vi.mock("../../src/app/game-asset-form", () => ({ GameAssetForm: ({ initialWork }: { initialWork?: { lastError?: { message: string } } }) => <div data-game-asset-form="">{initialWork?.lastError?.message}</div> }));
 
 beforeEach(() => {
   state.work = { id: "w1", projectId: "p1", kind: "game-asset", input: {} };
@@ -49,9 +50,8 @@ describe("shared work shells", () => {
     const nav = children[0] as React.ReactElement<{ children: React.ReactNode[] }>;
     const breadcrumb = nav.props.children.at(-1) as React.ReactElement<{ "aria-current": string }>;
     expect(breadcrumb.props["aria-current"]).toBe("page");
-    const header = children[1] as React.ReactElement<{ children: React.ReactNode[] }>;
-    expect(header.props.children[0]).toBeTruthy();
-    expect(header.props.children[1]).toBeTruthy();
+    const form = children[2] as React.ReactElement<{ initialWork: { id: string } }>;
+    expect(form.props.initialWork.id).toBe("w1");
     expect(renderToStaticMarkup(page)).toContain("/create/game-asset?project=p1&amp;fromWork=w1");
   });
 
@@ -60,7 +60,8 @@ describe("shared work shells", () => {
     state.work = { id: "w1", projectId: "p1", kind: "game-asset", input: { names: ["Potion"] }, lastError: { message: "Bearer provider-secret", at: "2026-12-01" } };
     const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
     const page = await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) });
-    expect(renderToStaticMarkup(page)).toContain("Bearer [gizli]");
+    const form = (page as React.ReactElement<{ children: React.ReactNode[] }>).props.children[2] as React.ReactElement<{ initialWork: { lastError?: { message: string } } }>;
+    expect(form.props.initialWork.lastError?.message).toBe("Bearer provider-secret");
   });
 
   it("shows error details on the video work page whether its episode is invalid, missing or present", async () => {
@@ -75,9 +76,11 @@ describe("shared work shells", () => {
     state.job = { status: "running" };
     state.episode = { activity: [{ at: "2026-12-01T10:00:00.000Z", stage: "brief", level: "info", msg: "Episode activity line" }] };
     const videoHtml = renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }));
-    expect(videoHtml).toContain("projects.work.details");
+    expect(videoHtml).not.toContain("projects.work.details");
     expect(videoHtml).toContain("Episode activity line");
     expect(videoHtml).toContain("act.title");
+    state.job = null;
+    expect(renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }))).toContain("projects.work.details");
   });
 
   it("shows the actual provider on a video work page after clips have run", async () => {
