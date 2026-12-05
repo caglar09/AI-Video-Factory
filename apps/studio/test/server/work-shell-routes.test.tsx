@@ -26,7 +26,7 @@ vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error
 vi.mock("../../src/app/locale-provider", () => ({ useI18n: () => ({ t: (key: string) => key, locale: "tr" }) }));
 vi.mock("../../src/ui/work-running-summary", () => ({ WorkRunningSummary: () => null }));
 vi.mock("../../src/lib/server", () => ({ store: () => ({}), repo: () => ({ load: async () => { if (state.loadError) throw new Error("missing episode"); return { ...state.episode, clips: state.episodeClips }; } }), getJob: () => state.job }));
-vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ t: (key: string) => key }) }));
+vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ t: (key: string) => key, locale: "tr" }) }));
 vi.mock("../../src/lib/api", () => ({ isMissingEpisode: () => true }));
 vi.mock("../../src/app/projects/[id]/works/[workId]/model3d-work-view", () => ({ Model3dWorkView: ({ initialWork }: { initialWork: { lastError?: { message: string } } }) => <div data-model3d-work-view="">{initialWork.lastError?.message}</div> }));
 vi.mock("../../src/app/game-asset-form", () => ({ GameAssetForm: ({ initialWork }: { initialWork?: { lastError?: { message: string } } }) => <div data-game-asset-form="">{initialWork?.lastError?.message}</div> }));

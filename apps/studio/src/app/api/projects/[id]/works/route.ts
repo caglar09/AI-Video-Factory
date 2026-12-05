@@ -78,7 +78,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       const args = [work.kind, "run", id, work.id];
       if (work.kind === "game-asset" && Array.isArray(retryItems)) for (const index of retryItems) args.push("--retry-item", String(index));
       const label = ({ photo: "job.photo", character: "job.character", "game-asset": "job.gameAsset", model3d: "job.model3d" } as const)[work.kind];
-      const job = startJob(work.id, label, args);
+      const job = await startJob(work.id, label, args);
       return Response.json({ work, job }, { status: resumeId ? 200 : 201 });
     } catch (e) {
       if (!resumeId) await repo.deleteWork(id, work.id);

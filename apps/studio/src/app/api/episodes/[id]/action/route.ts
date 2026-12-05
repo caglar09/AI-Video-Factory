@@ -87,10 +87,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     }
     switch (action.type) {
       case "generate-script":
-        startJob(id, "job.script", ["episode", "run", id, "--until", "script"]);
+        await startJob(id, "job.script", ["episode", "run", id, "--until", "script"]);
         break;
       case "rewrite-script":
-        startJob(id, "job.rewriteScript", ["episode", "rewrite-script", id]);
+        await startJob(id, "job.rewriteScript", ["episode", "rewrite-script", id]);
         break;
       case "edit-narration":
         await saveNarrationEdit({ id, store: store(), repo: episodes, sceneId: action.sceneId, narration: action.narration, fingerprint: action.fingerprint });
@@ -101,8 +101,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       case "approve-script": {
         const state = await episodes.update(id, (s) => approve(s, "script"));
         // Footage bölümünde konsept yok: onaydan sonra ses, kesim ve timeline önizleme onayına kadar sürer.
-        if (state.input.footage || state.input.motion) startJob(id, "job.produce", ["episode", "run", id]);
-        else startJob(id, "job.concept", ["episode", "run", id, "--until", "concept"]);
+        if (state.input.footage || state.input.motion) await startJob(id, "job.produce", ["episode", "run", id]);
+        else await startJob(id, "job.concept", ["episode", "run", id, "--until", "concept"]);
         break;
       }
       case "edit-footage":
@@ -111,7 +111,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       case "remake-film":
         // Yönetmen filmi notla yeniden yazar; senaryo kapısında yine durur.
         await episodes.update(id, (s) => remakeFilm(s, typeof action.note === "string" ? action.note : ""));
-        startJob(id, "job.script", ["episode", "run", id, "--until", "script"]);
+        await startJob(id, "job.script", ["episode", "run", id, "--until", "script"]);
         break;
       case "revoke-script":
         await episodes.update(id, (s) => revokeApproval(s, "script"));
@@ -120,10 +120,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         await episodes.update(id, (s) => selectCandidate(s, action.entityId, action.index));
         break;
       case "regenerate-concept":
-        startJob(id, "job.regenerate", ["episode", "run", id, "--only", "concept"]);
+        await startJob(id, "job.regenerate", ["episode", "run", id, "--only", "concept"]);
         break;
       case "preview":
-        startJob(id, "job.preview", ["episode", "preview", id]);
+        await startJob(id, "job.preview", ["episode", "preview", id]);
         break;
       case "set-motion":
         if (!MOTION_MODES.includes(action.motionMode)) throw new LocalizedError(msg("api.badMotion"));
@@ -131,22 +131,22 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         break;
       case "approve-concept":
         await episodes.update(id, (s) => approve(s, "concept"));
-        startJob(id, "job.produce", ["episode", "run", id]);
+        await startJob(id, "job.produce", ["episode", "run", id]);
         break;
       case "approve-preview":
         await episodes.update(id, (s) => approve(s, "preview"));
-        startJob(id, "job.render", ["episode", "run", id]);
+        await startJob(id, "job.render", ["episode", "run", id]);
         break;
       case "change-voice":
         await episodes.update(id, (s) => changeVoice(s, action.voiceId));
         break;
       case "redraw":
         await episodes.update(id, (s) => redrawShots(s, action.shotIds));
-        startJob(id, "job.redraw", ["episode", "run", id]);
+        await startJob(id, "job.redraw", ["episode", "run", id]);
         break;
       case "replan":
         await episodes.update(id, (s) => replanShots(s, Array.isArray(action.shotIds) ? action.shotIds : [], typeof action.note === "string" ? action.note : ""));
-        startJob(id, "job.replan", ["episode", "run", id]);
+        await startJob(id, "job.replan", ["episode", "run", id]);
         break;
       case "accept-asset":
       case "reject-asset": {
@@ -190,7 +190,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         await episodes.update(id, (s) => setShort(s, action.enabled === true));
         break;
       case "resume":
-        startJob(id, "job.resume", ["episode", "run", id]);
+        await startJob(id, "job.resume", ["episode", "run", id]);
         break;
       case "use-archive":
       case "remove-archive": {
@@ -208,16 +208,16 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         const state = await episodes.load(id);
         if (action.target !== undefined && action.target !== "main" && action.target !== "short") throw new LocalizedError(msg("api.badAction", { type: "audit target" }));
         if (action.target === "short" ? !state.short : !state.render || (!state.render.auditRanges?.length && !state.timeline)) throw new LocalizedError(msg("err.missing", { what: action.target === "short" ? "short" : "timeline/render" }));
-        startJob(id, "job.audit", ["episode", "audit", id, ...(action.target === "short" ? ["--short"] : [])]);
+        await startJob(id, "job.audit", ["episode", "audit", id, ...(action.target === "short" ? ["--short"] : [])]);
         break;
       }
       case "audit-voice":
-        startJob(id, "job.voiceAudit", ["episode", "audit-voice", id]);
+        await startJob(id, "job.voiceAudit", ["episode", "audit-voice", id]);
         break;
       case "compare-style": {
         const state = await episodes.load(id);
         if (!state.render?.styleReference || !state.render.styleSampling) throw new LocalizedError(msg("err.missing", { what: "render/style reference" }));
-        startJob(id, "job.compareStyle", ["episode", "compare-style", id]);
+        await startJob(id, "job.compareStyle", ["episode", "compare-style", id]);
         break;
       }
       case "make-shorts": {
@@ -226,7 +226,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         if (!picks.length) throw new LocalizedError(msg("api.youtube.candidates"));
         const review = action.review === true;
         const created = await createYoutubeShorts(store(), id, picks, { review, music: action.music !== false });
-        if (!review) for (const s of created) startJob(s.id, "job.produce", ["episode", "run", s.id]);
+        if (!review) for (const s of created) await startJob(s.id, "job.produce", ["episode", "run", s.id]);
         return Response.json({ ok: true, ids: created.map((s) => s.id) });
       }
       case "cancel":

@@ -1,10 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { RotateCcw } from "lucide-react";
 import type { WorkActivityEntry, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { useI18n } from "../app/locale-provider";
-import type { MessageKey } from "../lib/i18n";
+import { resolveStageLabel } from "../lib/work-failure";
 
 type RunningJob = { status: string; startedAt?: string } | null;
 
@@ -26,7 +25,12 @@ export function WorkRunningSummary({ work, job, status, activity }: { work: Work
   const latest = [...(activity ?? work.activity ?? [])].reverse().find((entry) => !stage || entry.stage === stage);
   const provider = latest?.provider ?? (typeof work.input.providerId === "string" ? work.input.providerId : undefined);
   const models = work.input.agentModels;
-  const model = latest?.model ?? (models && typeof models === "object" ? Object.values(models).filter((item): item is string => typeof item === "string").join(", ") : undefined);
+  const agent = typeof latest?.text?.params?.agent === "string" ? latest.text.params.agent : undefined;
+  const model = latest?.model
+    ? `${agent ? `${agent} → ` : ""}${latest.model}`
+    : models && typeof models === "object"
+      ? Object.entries(models).filter((entry): entry is [string, string] => typeof entry[1] === "string").map(([role, name]) => `${role} → ${name}`).join(", ")
+      : undefined;
   const since = job?.startedAt ?? latest?.at;
   const elapsed = since ? Math.max(0, Math.floor((now - Date.parse(since)) / 1000)) : undefined;
   const heartbeat = work.heartbeatAt ?? latest?.at;
@@ -34,11 +38,10 @@ export function WorkRunningSummary({ work, job, status, activity }: { work: Work
   return (
     <section role="status" aria-live="polite" className="card space-y-1 border-accent/40 bg-accent/5 text-sm">
       <p className="font-medium text-accent">{t("work.live.title")}</p>
-      {stage && <p>{t("work.live.stage", { stage: t(("work.stage." + stage) as MessageKey) })}</p>}
+      {stage && <p>{t("work.live.stage", { stage: resolveStageLabel(t, stage) })}</p>}
       {(provider || model) && <p className="break-words text-muted [overflow-wrap:anywhere]">{t("work.live.model", { model: [provider, model].filter(Boolean).join(" · ") })}</p>}
       {elapsed !== undefined && <p className="text-muted">{t("work.live.elapsed", { time: fmt.duration(elapsed) })}</p>}
       {heartbeat && <p className="text-xs text-muted">{t("work.live.heartbeat", { time: fmt.time(heartbeat) })}</p>}
-      <button type="button" disabled className="btn-ghost mt-2 inline-flex items-center gap-1.5 px-3 py-1 text-xs opacity-70"><RotateCcw size={12} />{t("work.live.retry")}</button>
     </section>
   );
 }

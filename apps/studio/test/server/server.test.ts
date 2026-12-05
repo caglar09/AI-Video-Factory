@@ -16,6 +16,7 @@ vi.mock("@ys/db", async () => {
   const f = await import("./fakes.ts");
   return { createDb: f.createDb, DbCostLedger: f.FakeDbLedger };
 });
+vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ t: (key: string) => key === "job.script" ? "Senaryo yazılıyor" : key }) }));
 
 const root = await vi.hoisted(async () => {
   const { tempRoot } = await import("./fakes.ts");
@@ -156,8 +157,8 @@ describe("Stüdyo sunucusu: kök ve kurulum", () => {
 });
 
 describe("arka plan işleri", () => {
-  it("startJob CLI'ı ayrı süreçte başlatır, çıktıyı satır satır toplar ve 0 ile biterse 'done' olur", () => {
-    const view = server.startJob("e1", "job.script", ["episode", "run", "e1", "--until", "script"]);
+  it("startJob CLI'ı ayrı süreçte başlatır, çıktıyı satır satır toplar ve 0 ile biterse 'done' olur", async () => {
+    const view = await server.startJob("e1", "job.script", ["episode", "run", "e1", "--until", "script"]);
     expect(view.status).toBe("running");
     expect(view).not.toHaveProperty("child");
     expect(spawn).toHaveBeenCalledTimes(1);
@@ -174,7 +175,7 @@ describe("arka plan işleri", () => {
     server.getJob("e1")!.log.push("dışarıdan");
     expect(server.getJob("e1")?.log).toHaveLength(3);
 
-    expect(() => server.startJob("e1", "job.concept", [])).toThrow("Önce çalışan iş bitmeli");
+    await expect(server.startJob("e1", "job.concept", [])).rejects.toThrow("Zaten çalışan bir iş var: Senaryo yazılıyor");
 
     child.emit("exit", 0, null);
     child.emit("close", 1, null); // "exit"ten sonra gelen "close" sonucu değiştirmez.
@@ -184,8 +185,8 @@ describe("arka plan işleri", () => {
     expect(done.log).not.toContain("Süreç çıkış kodu: 1 (0x1)");
   });
 
-  it("başlatılamayan süreç Stüdyo'yu düşürmez: iş hatayla kapanır, nedeni kayda geçer", () => {
-    server.startJob("e1", "job.script", []);
+  it("başlatılamayan süreç Stüdyo'yu düşürmez: iş hatayla kapanır, nedeni kayda geçer", async () => {
+    await server.startJob("e1", "job.script", []);
     const child = lastChild();
     // Dinleyici yoksa EventEmitter "error" olayını istisna olarak fırlatır.
     expect(() => child.emit("error", new Error("spawn node ENOENT"))).not.toThrow();
@@ -196,11 +197,11 @@ describe("arka plan işleri", () => {
     // Ardından gelen "close" sonucu ve kaydı değiştirmez; yeni iş başlatılabilir.
     child.emit("close", -2, null);
     expect(server.getJob("e1")!.log).toHaveLength(1);
-    expect(server.startJob("e1", "job.resume", []).status).toBe("running");
+    expect((await server.startJob("e1", "job.resume", [])).status).toBe("running");
   });
 
-  it("kayıt en çok 400 satır tutar", () => {
-    server.startJob("e1", "job.script", []);
+  it("kayıt en çok 400 satır tutar", async () => {
+    await server.startJob("e1", "job.script", []);
     const lines = Array.from({ length: 450 }, (_, i) => `satır ${i}`).join("\n");
     lastChild().stdout.emit("data", Buffer.from(lines));
     const log = server.getJob("e1")!.log;
@@ -208,22 +209,22 @@ describe("arka plan işleri", () => {
     expect(log[0]).toBe("satır 50");
   });
 
-  it("sıfır olmayan çıkış kodu Windows onaltılığıyla, sinyal adıyla kaydedilir", () => {
-    server.startJob("e1", "job.script", []);
+  it("sıfır olmayan çıkış kodu Windows onaltılığıyla, sinyal adıyla kaydedilir", async () => {
+    await server.startJob("e1", "job.script", []);
     lastChild().emit("exit", -1073740791, null);
     expect(server.getJob("e1")).toMatchObject({ status: "error" });
     expect(server.getJob("e1")!.log.at(-1)).toBe("Süreç çıkış kodu: -1073740791 (0xC0000409)");
 
-    server.startJob("e2", "job.script", []);
+    await server.startJob("e2", "job.script", []);
     lastChild().emit("close", null, "SIGTERM");
     expect(server.getJob("e2")!.log.at(-1)).toBe("Süreç çıkış kodu: SIGTERM");
     // Biten işin yerine yenisi başlatılabilir.
-    expect(server.startJob("e2", "job.resume", []).status).toBe("running");
+    expect((await server.startJob("e2", "job.resume", [])).status).toBe("running");
   });
 
-  it("cancelJob yalnız çalışan işi öldürür", () => {
+  it("cancelJob yalnız çalışan işi öldürür", async () => {
     server.cancelJob("yok");
-    server.startJob("e1", "job.script", []);
+    await server.startJob("e1", "job.script", []);
     const child = lastChild();
     server.cancelJob("e1");
     expect(child.kill).toHaveBeenCalledTimes(1);
@@ -248,7 +249,7 @@ describe("episodeBusy", () => {
   });
 
   it("Stüdyo işi son kayıttan sonra bittiyse dosyadaki 'sürüyor' bayattır", async () => {
-    server.startJob("b3", "job.script", []);
+    await server.startJob("b3", "job.script", []);
     lastChild().emit("exit", 1, null);
     const endedAt = server.getJob("b3")!.endedAt!;
     expect(await server.episodeBusy("b3", { heartbeatAt: "2000-01-01T00:00:00Z" }, "running")).toBe(false);
@@ -260,7 +261,7 @@ describe("episodeBusy", () => {
   it("çalışan iş: kilit ya da 'running' dosya meşgul; yeni başlamış ya da yakın zamanda duran süreç öldürülmez", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-31T10:00:00Z"));
-    server.startJob("b4", "job.script", []);
+    await server.startJob("b4", "job.script", []);
     await lockOf("b4", process.ppid);
     expect(await server.episodeBusy("b4", {}, "idle")).toBe(true);
     await lockOf("b4", DEAD_PID);
@@ -278,7 +279,7 @@ describe("episodeBusy", () => {
   it("pipeline bittikten 60 sn sonra kapanmayan süreç ölü iştir: öldürülür ve hata olarak kapanır", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-31T10:00:00Z"));
-    server.startJob("b5", "job.produce", []);
+    await server.startJob("b5", "job.produce", []);
     const child = lastChild();
     vi.setSystemTime(new Date("2026-10-31T10:05:00Z"));
     expect(await server.episodeBusy("b5", { heartbeatAt: "2026-10-31T10:01:00Z" }, "done")).toBe(false);

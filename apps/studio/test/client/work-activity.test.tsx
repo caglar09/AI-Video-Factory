@@ -192,6 +192,17 @@ describe("work failure explanation and summary", () => {
     expect(workErrorSummaryText({ message: "Bearer raw_123" }, "en")).toBe("Bearer [gizli]");
     expect(workErrorSummaryText({ message: "ayrıntı yok", text: msg("gw.noDetails") }, "en")).toMatch(/no safe error reason/i);
     expect(workErrorDetailText({ message: "ayrıntı yok", text: msg("gw.noDetails") }, "tr")).toMatch(/güvenli bir hata nedeni/);
+    expect(workErrorSummaryText({ message: "No details available for this error." }, "en")).toBe("No details available for this error.");
+    expect(workErrorSummaryText({ message: "generic", text: msg("err.unknown") }, "en")).toBe("Unknown error");
+    const nestedNoDetails = { message: "art-director: API hatası 503: ayrıntı yok", text: msg("agent.apiError", { agent: "art-director", status: " 503", result: msg("gw.noDetails") }) };
+    expect(workErrorSummaryText(nestedNoDetails, "en")).toContain("503");
+    expect(workErrorSummaryText(nestedNoDetails, "en")).toMatch(/no safe error reason/i);
+    expect(workErrorSummaryText(nestedNoDetails, "en")).not.toContain("no details");
+    expect(workErrorDetailText(nestedNoDetails, "en")).toMatch(/art-director: API error 503/);
+    const withProviderModel = baseWork({ lastError: { stage: "prompt", message: "provider failed", text: msg("agent.apiError", { agent: "codex", status: " 429", result: msg("gw.noDetails") }), at: "t", provider: "acp:codex", model: "gpt-6-luna" } });
+    renderIn(<WorkFailureSummary work={withProviderModel} status={{ status: "error", stage: "prompt" }} />);
+    expect(screen.getByText("acp:codex")).toBeTruthy();
+    expect(screen.getByText("gpt-6-luna")).toBeTruthy();
   });
 
   it("renders WorkFailureSummary for stalled and failed works with Retry and Try another model", async () => {
@@ -289,7 +300,7 @@ describe("work failure explanation and summary", () => {
     expect(screen.getByText(tr("work.live.stage", { stage: tr("work.stage.prompt") }))).toBeTruthy();
     expect(screen.getByText(tr("work.live.model", { model: "claude-haiku-5-5" }))).toBeTruthy();
     expect(screen.getByText(/Last update|Son güncelleme/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: tr("work.live.retry") }).hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("button", { name: tr("work.live.title") })).toBeNull();
     expect(screen.queryByRole("region", { name: tr("work.fail.errorTitle", { stage: tr("work.stage.prompt") }) })).toBeNull();
     expect(screen.queryByRole("button", { name: tr("work.fail.retry") })).toBeNull();
   });
@@ -306,10 +317,13 @@ describe("work failure explanation and summary", () => {
       activity: [{ at: "2026-12-04T10:00:00.000Z", stage: "prompt", level: "info", msg: "stage started" }],
     });
     renderIn(<WorkRunningSummary work={work} job={null} status={{ status: "running" }} />);
-    expect(screen.getByText(tr("work.live.model", { model: "fal:local · claude-haiku-5-5" }))).toBeTruthy();
+    expect(screen.getByText(tr("work.live.model", { model: "fal:local · art-director → claude-haiku-5-5" }))).toBeTruthy();
     expect(screen.queryByText(/Şu an/)).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(screen.getByRole("button", { name: tr("work.live.retry") }).hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("button", { name: tr("work.live.title") })).toBeNull();
+    cleanup();
+    renderIn(<WorkRunningSummary work={baseWork({ activeStage: "prompt", activity: [{ at: "2026-12-04T10:00:00.000Z", stage: "prompt", level: "info", model: "claude-haiku-5-5", msg: "agent started", text: msg("log.work.agentStart", { agent: "art-director", model: "claude-haiku-5-5" }) }] })} job={null} status={{ status: "running", stage: "prompt" }} />);
+    expect(screen.getByText(tr("work.live.model", { model: "art-director → claude-haiku-5-5" }))).toBeTruthy();
     cleanup();
     renderIn(<WorkRunningSummary work={work} job={{ status: "done" }} status={{ status: "done" }} />);
     expect(screen.queryByRole("status")).toBeNull();
