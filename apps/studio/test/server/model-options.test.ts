@@ -1,8 +1,13 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { msg } from "@ys/core";
+import { saveAcpSettings, saveModelSettings } from "@ys/pipeline/light";
+import { FsAssetStore } from "@ys/storage";
 
 vi.mock("server-only", () => ({}));
-const state = vi.hoisted(() => ({ fail: false }));
+const state = vi.hoisted(() => ({ fail: false, store: undefined as FsAssetStore | undefined }));
 vi.mock("../../src/lib/server", () => ({
   catalog: () => {
     if (state.fail) throw new Error("catalog failed");
@@ -15,11 +20,19 @@ vi.mock("../../src/lib/server", () => ({
       skipped: [msg("gw.skip.noKey", { scope: "fal:*", key: "FAL_KEY" })],
     };
   },
+  get store() {
+    return state.store ? () => state.store! : undefined;
+  },
 }));
 
 import { GET } from "../../src/app/api/model-options/route";
 
-afterEach(() => { state.fail = false; });
+const dirs: string[] = [];
+afterEach(() => {
+  state.fail = false;
+  state.store = undefined;
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
 
 describe("GET /api/model-options", () => {
   it("lists only registered providers for the requested capability with localized availability", async () => {
@@ -35,6 +48,32 @@ describe("GET /api/model-options", () => {
     expect((await turkish.json()).unavailable[0]).toContain("FAL_KEY");
     const local = await GET(new Request("http://localhost/api/model-options?capability=i2v"));
     expect((await local.json()).providers).toMatchObject([{ id: "other:test", billing: "free", verified: false }]);
+  });
+
+  it("includes discovered ACP choices and effective defaults when server.store is available", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ys-mo-"));
+    dirs.push(dir);
+    state.store = new FsAssetStore(dir);
+    await saveAcpSettings(state.store, {
+      backends: [
+        {
+          id: "agy",
+          label: "Antigravity",
+          command: "agy",
+          args: ["acp"],
+          models: [{ id: "gemini-pro", name: "Gemini Pro" }],
+          custom: [],
+          efforts: [],
+          images: false,
+        },
+      ],
+    });
+    await saveModelSettings(state.store, { director: "acp:agy:gemini-pro" });
+    const response = await GET(new Request("http://localhost/api/model-options?capability=t2i"));
+    const body = await response.json();
+    expect(body.agentChoices).toContain("acp:agy:gemini-pro");
+    expect(body.effectiveDefaults.director).toBe("acp:agy:gemini-pro");
+    expect(body.roles).toContain("director");
   });
 
   it("rejects an unknown capability and reports catalog failures", async () => {

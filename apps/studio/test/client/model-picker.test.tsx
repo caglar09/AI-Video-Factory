@@ -33,4 +33,23 @@ describe("ModelPicker", () => {
     await waitFor(() => expect(screen.getByLabelText("Medya sağlayıcısı / modeli")).toBeTruthy());
     expect((screen.getByLabelText("Medya sağlayıcısı / modeli") as HTMLSelectElement).value).toBe("");
   });
+
+  it("shows global effective defaults and discovered ACP choices when provided", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        json({
+          providers: [],
+          unavailable: [],
+          agentChoices: ["claude-sonnet-5-5", "acp:agy:gemini-4-neon"],
+          effectiveDefaults: { "art-director": "acp:agy:gemini-4-neon" },
+        }),
+      ),
+    );
+    const onAgentModelChange = vi.fn();
+    renderIn(<ModelPicker capability="t2i" roles={["art-director"]} onAgentModelChange={onAgentModelChange} />);
+    await screen.findByText("Otomatik (önerilen) (acp:agy:gemini-4-neon)");
+    fireEvent.change(screen.getByLabelText("art-director ajan modeli"), { target: { value: "acp:agy:gemini-4-neon" } });
+    expect(onAgentModelChange).toHaveBeenCalledWith("art-director", "acp:agy:gemini-4-neon");
+  });
 });

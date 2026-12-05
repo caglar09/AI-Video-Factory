@@ -2,9 +2,11 @@
 
 import { AGENT_ROLES, DEFAULT_TIER_MODEL, type AcpBackend, type AgentRole, type ModelSetting, type ModelSettings } from "@ys/core/models";
 import { useMemo, useState } from "react";
+import type { StudioConfigSnapshot } from "../../lib/config-types";
 import type { MessageKey } from "../../lib/i18n";
 import { useI18n } from "../locale-provider";
 import { AcpAgents } from "./acp-agents";
+import { ConfigCenter } from "./config-center";
 import { ModelPicker, pickerOptions } from "./model-picker";
 
 /** Aşamaya göre gruplu ajanlar: kullanıcı hangi işin hangi modelle yapıldığını bir bakışta görür. */
@@ -25,10 +27,19 @@ const GROUPS: { title: MessageKey; roles: AgentRole[] }[] = [
 
 const ALL_ROLES = GROUPS.flatMap((g) => g.roles);
 
-export function ModelsForm({ initial, acp = [] }: { initial: ModelSettings; acp?: AcpBackend[] }) {
+export function ModelsForm({
+  initial,
+  acp = [],
+  initialConfig,
+}: {
+  initial: ModelSettings;
+  acp?: AcpBackend[];
+  initialConfig?: StudioConfigSnapshot;
+}) {
   const { t } = useI18n();
   const [settings, setSettings] = useState<ModelSettings>(initial);
   const [backends, setBackends] = useState<AcpBackend[]>(acp);
+  const [config, setConfig] = useState<StudioConfigSnapshot | undefined>(initialConfig);
   const [saved, setSaved] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
   const options = useMemo(() => pickerOptions(backends, t("models.group.claude")), [backends, t]);
@@ -56,7 +67,7 @@ export function ModelsForm({ initial, acp = [] }: { initial: ModelSettings; acp?
     }
   };
 
-  return (
+  const agentsContent = (
     <div className="grid gap-4">
       <div className="flex items-center justify-between gap-3 text-xs">
         <span className={saved === "error" ? "text-bad" : "text-muted"}>
@@ -77,6 +88,7 @@ export function ModelsForm({ initial, acp = [] }: { initial: ModelSettings; acp?
       </section>
       <AcpAgents
         backends={backends}
+        allowedCommands={config?.allowedAcpCommands}
         onSaved={(saved) => {
           setBackends(saved.acp.backends);
           setSettings(saved.models);
@@ -116,4 +128,9 @@ export function ModelsForm({ initial, acp = [] }: { initial: ModelSettings; acp?
       ))}
     </div>
   );
+
+  if (config) {
+    return <ConfigCenter config={config} onConfigChange={setConfig} agentsSlot={agentsContent} />;
+  }
+  return agentsContent;
 }

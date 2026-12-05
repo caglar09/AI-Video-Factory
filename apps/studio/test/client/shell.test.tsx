@@ -84,7 +84,7 @@ describe("NavMenu", () => {
     fireEvent.click(settingsBtn);
     expect(settingsBtn.getAttribute("aria-expanded")).toBe("true");
     expect(settingsBtn.getAttribute("aria-controls")).toBe("nav-menu-settings");
-    const agentsItem = screen.getByRole("menuitem", { name: "Ajanlar ve modeller" });
+    const agentsItem = screen.getByRole("menuitem", { name: "Yapılandırma" });
     expect(agentsItem.getAttribute("href")).toBe("/settings/agents");
     expect(agentsItem.getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("menuitem", { name: "Fiyatlar" }).getAttribute("href")).toBe("/settings/pricing");
