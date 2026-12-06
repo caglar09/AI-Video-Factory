@@ -49,6 +49,6 @@ export async function POST(req: Request) {
     if (typeof e === "object" && e !== null && (e as { ysHttpStatus?: unknown }).ysHttpStatus === 500) {
       return errorResponse(req, e, 500);
     }
-    return errorResponse(req, e);
+    return errorResponse(req, e, isLocalizedError(e) ? 400 : 500);
   }
 }

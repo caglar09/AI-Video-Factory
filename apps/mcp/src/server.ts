@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -59,11 +60,28 @@ export interface McpServerDeps {
   jobs: McpJobRunner;
   workDirOf: (episodeId: string) => string;
   locale?: MessageLocale;
+  maxBudgetUsd?: number;
 }
 
 /** MCP ajan mesajları için dil seçimi: varsayılan İngilizce, `YS_MCP_LOCALE=tr` ile Türkçe. */
 export function resolveMcpLocale(raw: string | undefined = process.env.YS_MCP_LOCALE): MessageLocale {
   return raw?.trim().toLowerCase() === "tr" ? "tr" : "en";
+}
+
+/** Kabuk ortamından isteğe bağlı bölüm bütçe tavanını (`YS_MCP_MAX_BUDGET_USD`) okur. */
+export function resolveMaxBudgetUsd(raw: string | undefined = process.env.YS_MCP_MAX_BUDGET_USD): number | undefined {
+  if (!raw?.trim()) return undefined;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function readPackageVersion(rootDir: string): string {
+  try {
+    const parsed = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf8")) as { version?: unknown };
+    return typeof parsed.version === "string" && parsed.version ? parsed.version : "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
 }
 
 function redactValue(value: unknown): unknown {
@@ -156,6 +174,7 @@ export function createDefaultMcpDeps(
     jobs: createJobRunner({ rootDir, store, dotenvLoadedKeys: loadedKeys }),
     workDirOf: (episodeId) => join(rootDir, ".data", "episodes", episodeId),
     locale: resolveMcpLocale(envCopy.YS_MCP_LOCALE),
+    maxBudgetUsd: resolveMaxBudgetUsd(baseEnv.YS_MCP_MAX_BUDGET_USD),
   };
 }
 
@@ -184,7 +203,7 @@ function formatEstimatePayload(
 /** AI Video Factory MCP sunucusunu oluşturur ve Faz 1 araçlarını kaydeder. */
 export function createMcpServer(deps: McpServerDeps): McpServer {
   const locale = deps.locale ?? resolveMcpLocale();
-  const server = new McpServer({ name: "ai-video-factory", version: "0.7.8" });
+  const server = new McpServer({ name: "ai-video-factory", version: readPackageVersion(deps.rootDir) });
 
   const runTool = async <T extends Record<string, unknown>>(fn: () => Promise<T>) => {
     try {
@@ -253,12 +272,12 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
     {
       description: "Show episode summary, waiting gates, draftBelow scenes, publishing package, and costs (without timeline).",
       inputSchema: {
-        episodeId: z.string().optional(),
+        episodeId: z.string(),
       },
     },
     (args) =>
       runTool(async () => {
-        const episodeId = args.episodeId ?? "";
+        const episodeId = args.episodeId;
         assertValidEpisodeId(episodeId);
         const [state, costSnapshot] = await Promise.all([deps.repo.load(episodeId), deps.ledgerSnapshot()]);
         const entries = costSnapshot.entries.filter((e) => e.episodeId === episodeId);
@@ -309,13 +328,13 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
     {
       description: "Read live run status, progress, active run lock, and recent redacted logs of jobs started by this server.",
       inputSchema: {
-        episodeId: z.string().optional(),
+        episodeId: z.string(),
         logLines: z.number().optional(),
       },
     },
     (args) =>
       runTool(async () => {
-        const episodeId = args.episodeId ?? "";
+        const episodeId = args.episodeId;
         assertValidEpisodeId(episodeId);
         const state = await deps.repo.load(episodeId);
         const fileStatus = runStatusOf(state);
@@ -382,7 +401,8 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
   server.registerTool(
     "episode_create",
     {
-      description: "Create a normal topic-based episode with Studio validation, optionally starting `run --until script`.",
+      description:
+        "Create a normal topic-based episode with Studio validation. Does not start production by default (startRun defaults to false; pass startRun: true to start run --until script).",
       inputSchema: {
         topic: z.string().optional(),
         lang: z.string().optional(),
@@ -426,7 +446,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
             startJob: (episodeId, label, cliArgs) => deps.jobs.start(episodeId, label, cliArgs),
           },
           args as CreateEpisodeBody,
-          { startRun: args.startRun === true },
+          { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd },
         );
         return {
           episodeId: created.id,
@@ -442,7 +462,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
     {
       description: "Start a detached pipeline run for an episode (supporting until/from/only stage filters); refuses if busy.",
       inputSchema: {
-        episodeId: z.string().optional(),
+        episodeId: z.string(),
         until: z.string().optional(),
         from: z.string().optional(),
         only: z.string().optional(),
@@ -450,7 +470,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
     },
     (args) =>
       runTool(async () => {
-        const episodeId = args.episodeId ?? "";
+        const episodeId = args.episodeId;
         assertValidEpisodeId(episodeId);
         const until = args.until !== undefined ? parseStageName(args.until) : undefined;
         const from = args.from !== undefined ? parseStageName(args.from) : undefined;
@@ -480,7 +500,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
       description:
         "Select a concept candidate and/or approve a gate (script, concept, preview). Requires force: true when draftBelow scenes exist on preview.",
       inputSchema: {
-        episodeId: z.string().optional(),
+        episodeId: z.string(),
         gate: z.string().optional(),
         entityId: z.string().optional(),
         index: z.number().optional(),
@@ -497,7 +517,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
             startJob: (episodeId, label, cliArgs) => deps.jobs.start(episodeId, label, cliArgs),
           },
           {
-            episodeId: args.episodeId ?? "",
+            episodeId: args.episodeId,
             gate: args.gate,
             entityId: args.entityId,
             index: args.index,
@@ -514,14 +534,14 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
     {
       description: "Return absolute output paths (mp4, short, thumbnail, srt) and redacted publishing package text (no base64 video).",
       inputSchema: {
-        episodeId: z.string().optional(),
+        episodeId: z.string(),
       },
     },
     (args) =>
       runTool(async () => {
         const result = await getEpisodeOutputs(
           { repo: deps.repo, rootDir: deps.rootDir, workDirOf: deps.workDirOf },
-          args.episodeId ?? "",
+          args.episodeId,
         );
         return { ...result };
       }),

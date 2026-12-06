@@ -23,6 +23,10 @@ export const STUDIO_MESSAGES = {
   "api.character.confirmRequired": { tr: "Video çizimi üretmek için açık onay gerekli", en: "Explicit approval is required to create a video drawing" },
   "api.minutes": { tr: "Süre 0,5–30 dk olmalı", en: "Length must be 0.5–30 min" },
   "api.budget": { tr: "Bütçe pozitif olmalı", en: "Budget must be positive" },
+  "api.budget.exceedsMax": {
+    tr: "Bütçe sınırı izin verilen tavanı aşıyor (en fazla ${max} USD)",
+    en: "Budget exceeds the allowed ceiling (max ${max} USD)",
+  },
   "api.jobRunning": { tr: "Zaten çalışan bir iş var: {label}", en: "A job is already running: {label}" },
   "api.noTimeline": { tr: "Zaman çizelgesi yok (önce çekimler ve sesler hazırlanmalı)", en: "No timeline yet (shots and audio must be prepared first)" },
   "api.noVideo": { tr: "Video yok", en: "No video" },

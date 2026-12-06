@@ -47,7 +47,7 @@ vi.mock("@ys/db", () => ({
 }));
 
 const { createJobRunner } = await import("../src/jobs.ts");
-const { createDefaultMcpDeps, createMcpServer, resolveMcpLocale } = await import("../src/server.ts");
+const { createDefaultMcpDeps, createMcpServer, resolveMaxBudgetUsd, resolveMcpLocale } = await import("../src/server.ts");
 
 function fakeProvider(over: Partial<ProviderAdapter> & { id: string }): ProviderAdapter {
   return {
@@ -109,7 +109,7 @@ describe("apps/mcp server and jobs", () => {
   let entries: CostEntry[];
   let providers: ProviderAdapter[];
 
-  const createDeps = (locale?: MessageLocale) => {
+  const createDeps = (locale?: MessageLocale, over: Partial<Parameters<typeof createMcpServer>[0]> = {}) => {
     const jobs = createJobRunner({
       rootDir,
       store,
@@ -126,6 +126,7 @@ describe("apps/mcp server and jobs", () => {
       jobs,
       workDirOf: (id: string) => join(rootDir, ".data", "episodes", id),
       locale,
+      ...over,
     };
   };
 
@@ -159,9 +160,11 @@ describe("apps/mcp server and jobs", () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it("lists all 8 Phase 1 tools via MCP protocol", async () => {
+  it("lists all 8 Phase 1 tools with required episodeId schemas and reads version from root package.json", async () => {
+    writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version: "9.8.7" }));
     const conn = await connectTestClient(createDeps("en"));
     try {
+      expect(conn.client.getServerVersion()).toEqual({ name: "ai-video-factory", version: "9.8.7" });
       const { tools } = await conn.client.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual([
         "episode_approve",
@@ -173,8 +176,30 @@ describe("apps/mcp server and jobs", () => {
         "episode_show",
         "episode_status",
       ]);
+      for (const name of ["episode_show", "episode_status", "episode_run", "episode_approve", "episode_outputs"]) {
+        const tool = tools.find((t) => t.name === name)!;
+        expect(tool.inputSchema.required).toContain("episodeId");
+      }
+      const createTool = tools.find((t) => t.name === "episode_create")!;
+      expect(createTool.description).toContain("startRun defaults to false");
     } finally {
       await conn.close();
+    }
+
+    // package.json yoksa veya version eksikse "0.0.0" sürümüne düşer
+    writeFileSync(join(rootDir, "package.json"), JSON.stringify({}));
+    const fallbackConn = await connectTestClient(createDeps("en"));
+    try {
+      expect(fallbackConn.client.getServerVersion()).toEqual({ name: "ai-video-factory", version: "0.0.0" });
+    } finally {
+      await fallbackConn.close();
+    }
+    rmSync(join(rootDir, "package.json"), { force: true });
+    const missingConn = await connectTestClient(createDeps("en"));
+    try {
+      expect(missingConn.client.getServerVersion()).toEqual({ name: "ai-video-factory", version: "0.0.0" });
+    } finally {
+      await missingConn.close();
     }
   });
 
@@ -351,6 +376,33 @@ describe("apps/mcp server and jobs", () => {
       expect((children[0]!.options.env as Record<string, unknown>).DOTENV_ONLY_KEY).toBeUndefined();
     } finally {
       delete process.env.DOTENV_ONLY_KEY;
+      await connEn.close();
+      await connTr.close();
+    }
+  });
+
+  it("episode_create enforces optional maxBudgetUsd ceiling in EN and TR", async () => {
+    const connEn = await connectTestClient(createDeps("en", { maxBudgetUsd: 10 }));
+    const connTr = await connectTestClient(createDeps("tr", { maxBudgetUsd: 10 }));
+    try {
+      const overEn = await connEn.client.callTool({ name: "episode_create", arguments: { topic: "Expensive", budgetUsd: 15 } });
+      expect(overEn.isError).toBe(true);
+      expect(overEn.structuredContent).toEqual({
+        code: "api.budget.exceedsMax",
+        error: "Budget exceeds the allowed ceiling (max $10 USD)",
+      });
+
+      const defaultOverTr = await connTr.client.callTool({ name: "episode_create", arguments: { topic: "Varsayılan 20" } });
+      expect(defaultOverTr.isError).toBe(true);
+      expect(defaultOverTr.structuredContent).toEqual({
+        code: "api.budget.exceedsMax",
+        error: "Bütçe sınırı izin verilen tavanı aşıyor (en fazla $10 USD)",
+      });
+
+      const ok = await connEn.client.callTool({ name: "episode_create", arguments: { topic: "Within Cap", budgetUsd: 10 } });
+      expect(ok.isError).toBeUndefined();
+      expect(ok.structuredContent).toMatchObject({ status: "idle" });
+    } finally {
       await connEn.close();
       await connTr.close();
     }
@@ -580,7 +632,7 @@ describe("apps/mcp server and jobs", () => {
       expect(badId.structuredContent).toEqual({ code: "api.badEpisode", error: "Invalid episode" });
 
       for (const toolName of ["episode_show", "episode_status", "episode_run", "episode_approve", "episode_outputs"]) {
-        const missingId = await conn.client.callTool({ name: toolName, arguments: {} });
+        const missingId = await conn.client.callTool({ name: toolName, arguments: { episodeId: "" } });
         expect(missingId.isError).toBe(true);
         expect(missingId.structuredContent).toEqual({ code: "api.badEpisode", error: "Invalid episode" });
       }
@@ -590,22 +642,24 @@ describe("apps/mcp server and jobs", () => {
 
     const defaultLocaleConn = await connectTestClient(createDeps(undefined));
     try {
-      const err = await defaultLocaleConn.client.callTool({ name: "episode_show", arguments: {} });
+      const err = await defaultLocaleConn.client.callTool({ name: "episode_show", arguments: { episodeId: "" } });
       expect(err.structuredContent).toEqual({ code: "api.badEpisode", error: "Invalid episode" });
     } finally {
       await defaultLocaleConn.close();
     }
   });
 
-  it("createDefaultMcpDeps resolves env, locale, JSONL and DB ledgers, and jobs", async () => {
-    writeFileSync(join(rootDir, ".env"), "YS_MCP_LOCALE=tr\n");
+  it("createDefaultMcpDeps resolves env, locale, shell-only maxBudgetUsd, JSONL and DB ledgers, and jobs", async () => {
+    writeFileSync(join(rootDir, ".env"), "YS_MCP_LOCALE=tr\nYS_MCP_MAX_BUDGET_USD=999\n");
     const depsJsonl = createDefaultMcpDeps(rootDir);
     expect(depsJsonl.locale).toBe("tr");
+    expect(depsJsonl.maxBudgetUsd).toBeUndefined();
     expect((await depsJsonl.ledgerSnapshot()).entries).toEqual([]);
     expect((await depsJsonl.estimateContext()).latency).toEqual({});
     expect(depsJsonl.workDirOf("abc")).toBe(join(rootDir, ".data", "episodes", "abc"));
 
-    const depsDb = createDefaultMcpDeps(rootDir, { LEDGER: "db", DATABASE_URL: "postgres://mcp-test" });
+    const depsDb = createDefaultMcpDeps(rootDir, { LEDGER: "db", DATABASE_URL: "postgres://mcp-test", YS_MCP_MAX_BUDGET_USD: "15" });
+    expect(depsDb.maxBudgetUsd).toBe(15);
     expect(dbCalls).toEqual(["postgres://mcp-test"]);
     const snap = await depsDb.ledgerSnapshot();
     expect(snap.entries).toEqual([]);
@@ -613,6 +667,10 @@ describe("apps/mcp server and jobs", () => {
     expect((await depsDb.estimateContext([])).latency).toEqual({});
     expect(resolveMcpLocale("TR")).toBe("tr");
     expect(resolveMcpLocale(undefined)).toBe("en");
+    expect(resolveMaxBudgetUsd(undefined)).toBeUndefined();
+    expect(resolveMaxBudgetUsd("0")).toBeUndefined();
+    expect(resolveMaxBudgetUsd("abc")).toBeUndefined();
+    expect(resolveMaxBudgetUsd("12.5")).toBe(12.5);
   });
 
   it("jobs runner handles cancel, log bounds, and buildCleanChildEnv without dotenv keys", () => {

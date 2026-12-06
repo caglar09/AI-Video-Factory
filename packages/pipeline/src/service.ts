@@ -352,7 +352,7 @@ async function resolveProjectId(store: AssetStore, rawProjectId: unknown): Promi
 export async function createNormalEpisode(
   deps: CreateEpisodeDeps,
   body: CreateEpisodeBody,
-  options: { startRun?: boolean } = {},
+  options: { startRun?: boolean; maxBudgetUsd?: number } = {},
 ): Promise<CreateEpisodeResult> {
   const projectId = await resolveProjectId(deps.store, body.projectId);
   const preset = body.videoPreset === undefined ? undefined : videoPresetOf(body.videoPreset);
@@ -378,6 +378,9 @@ export async function createNormalEpisode(
   const budget = Number(body.budgetUsd ?? 20);
   if (!Number.isFinite(minutes) || minutes < 0.5 || minutes > 30) throw new LocalizedError(msg("api.minutes"));
   if (!Number.isFinite(budget) || budget <= 0) throw new LocalizedError(msg("api.budget"));
+  if (options.maxBudgetUsd !== undefined && budget > options.maxBudgetUsd) {
+    throw new LocalizedError(msg("api.budget.exceedsMax", { max: options.maxBudgetUsd }));
+  }
   const motionMode = NORMAL_MODES.find((m) => m === body.motionMode) ?? "animated";
   const lang = typeof body.lang === "string" && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(body.lang) ? body.lang : "tr";
   if (body.customStyleId !== undefined) {
