@@ -26,6 +26,7 @@ export interface McpJobRunner {
   get(episodeId: string): CliJobView | undefined;
   isBusy(episodeId: string, state: { heartbeatAt?: string }, fileStatus: string): Promise<boolean>;
   cancel(episodeId: string): void;
+  forget(episodeId: string): void;
   recentLogs(episodeId: string, limit?: number): string[];
 }
 
@@ -83,6 +84,10 @@ export function createJobRunner(options: CreateJobRunnerOptions): McpJobRunner {
 
     cancel(episodeId) {
       cancelCliJob(jobs.get(episodeId));
+    },
+
+    forget(episodeId) {
+      jobs.delete(episodeId);
     },
 
     recentLogs(episodeId, limit = 50) {

@@ -393,10 +393,27 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
 - `episode_show`: bölüm özetini, bekleyen onay kapılarını, `draftBelow` sahnelerini, yayın paketini ve maliyetleri gösterir (`timeline` içermez).
 - `episode_status`: canlı `runStatusOf`, `progressOf`, etkin `run.lock.json` kilidi ve bu MCP sunucusunun başlattığı işlerin redakte edilmiş son günlük satırlarını döner.
 - `episode_estimate`: Stüdyo `POST /api/estimate` ile aynı ücretsiz maliyet ve süre tahminini hesaplar.
-- `episode_create`: Stüdyo doğrulamasıyla normal konudan bölüm oluşturur (`startRun` varsayılanı `false`; `run --until script` başlatmak için `startRun: true` verin).
-- `episode_run`: ayrık bir CLI çalışması başlatır (`--until`, `--from`, `--only`); bölüm meşgulse (`episodeBusy`) reddeder. `from` veya `only` kullanımı ilgili aşamaları yeniden çalıştırır (ve yeniden ücretlendirir).
-- `episode_approve`: konsept adayı seçer ve `script`, `concept` veya `preview` kapılarını onaylar (`draftBelow` sahneleri varken `preview` onayı için açık `force: true` gerekir).
+- `episode_create`: Stüdyo doğrulamasıyla normal konudan bölüm oluşturur (`startRun` varsayılanı `false`; `run --until script` başlatmak için `startRun: true` verin; isteğe bağlı `wait` saniyesi).
+- `episode_create_footage`: `YS_MCP_ALLOWED_DIRS` içindeki yerel video/resim dosyalarından dikey footage Short oluşturur (`targetSec`, `overlays`, `narration`, `transcribe`, `startRun`, `wait`).
+- `episode_create_motion`: hareketli grafik filmi bölümü oluşturur (`topic`/`brief`, `sec`, `vertical`, `colors`, `YS_MCP_ALLOWED_DIRS` içinden isteğe bağlı `assets`, `narration`, `startRun`, `wait`).
+- `episode_create_youtube`: YouTube analizi bölümü oluşturur (`url`, zorunlu `rightsConfirmed: true`, `count`, `minSec`, `maxSec`, `transcribe`, `startRun`, `wait`).
+- `episode_make_shorts`: YouTube analizi adaylarından dikey Short bölümleri üretir (`candidates`, `review`, `music`, `startRun`, `wait`).
+- `episode_run`: ayrık bir CLI çalışması başlatır (`--until`, `--from`, `--only`); bölüm meşgulse (`episodeBusy`) reddeder. `from` veya `only` kullanımı ilgili aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). İsteğe bağlı `wait` (üst sınırlı) saniyesi boyunca durumu izler ve istemci `progressToken` gönderdiyse `notifications/progress` yollar.
+- `episode_approve`: konsept adayı seçer ve `script`, `concept` veya `preview` kapılarını onaylar (`draftBelow` sahneleri varken `preview` onayı için açık `force: true` gerekir; isteğe bağlı `wait`).
+- `episode_replan`: vektör çekimleri yapımcı notuyla yeniden oluşturur (`shotIds`, `note`, isteğe bağlı `wait`).
+- `episode_redraw`: seçilen çekimleri yeni tohumla yeniden çizer (`shotIds`, isteğe bağlı `wait`).
+- `episode_edit_narration`: senaryo onayından önce sahne anlatımını düzenler (`sceneId`, `narration`, isteğe bağlı `fingerprint`).
+- `episode_rewrite_script`: toplanan kaynaklarla senaryoyu yeniden yazar (isteğe bağlı `wait`).
+- `episode_set_options`: bölüm seçeneklerini değiştirir (`captions`, `sfx`, `music`, `short`, `world`).
+- `episode_delete`: bölümü, yerel render klasörünü ve bağlı video işlerini siler; iş çalışıyorken reddeder.
+- `episode_cancel`: bu MCP sunucusunun başlattığı çalışan CLI işini iptal eder.
+- `episode_get_image`: bölüme ait `still`, `preview`, `thumbnail`, `keyframe` veya `concept` görselini MCP image içeriği (base64 PNG/JPEG/WebP) olarak döner; anahtarı o bölümün önekleri/varlıklarıyla sınırlar ve boyut sınırı uygular.
 - `episode_outputs`: mutlak çıktı dosya yollarını (`mp4`, `short`, `thumbnail`, `srt`) ve redakte edilmiş yayın paketi metnini döner (base64 video döndürmez).
+
+### Kaynaklar (Resources)
+
+- `ys://episodes`: bölüm özetlerinin JSON listesi.
+- `ys://episodes/{id}`: ayrıntılı bölüm JSON verisini (`timeline` olmadan, gizli veriler redakte edilerek) sunan kaynak şablonu.
 
 ### İstemci kurulumu
 
@@ -431,9 +448,10 @@ args = ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
 
 ### Bütçe, dil ve güvenlik notları
 
-- **Bütçe uyarısı:** Her bölümün `budgetUsd` medya bütçe tavanını çağıran belirler. `episode_run` (ve `startRun: true` ile `episode_create`) bu tavan altında ücretli API çağrıları yapabilen gerçek aşamaları başlatır; `episode_run` için `from` veya `only` kullanımı seçilen aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). Claude ajan maliyetleri ayrıca izlenir. Ücretsiz maliyet önizlemesi için önce `episode_estimate` kullanın. İsteğe bağlı olarak MCP sürecinin kabuk ortamında `YS_MCP_MAX_BUDGET_USD` ayarlanırsa `episode_create` için azami `budgetUsd` tavanı zorunlu tutulur.
+- **Bütçe uyarısı:** Her bölümün `budgetUsd` medya bütçe tavanını çağıran belirler. `episode_run` (ve çalışma başlatan oluşturma/onay/düzenleme araçları) bu tavan altında ücretli API çağrıları yapabilen gerçek aşamaları başlatır; `episode_run` için `from` veya `only` kullanımı seçilen aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). Claude ajan maliyetleri ayrıca izlenir. Ücretsiz maliyet önizlemesi için önce `episode_estimate` kullanın. İsteğe bağlı olarak MCP sürecinin kabuk ortamında `YS_MCP_MAX_BUDGET_USD` ayarlanırsa bölüm oluşturma ve `episode_make_shorts` için azami `budgetUsd` tavanı zorunlu tutulur.
+- **İzinli yerel klasörler (`YS_MCP_ALLOWED_DIRS`):** `episode_create_footage` ve `episode_create_motion` (`assets`) araçlarının yerel dosya okuyabilmesi için MCP kabuk ortamında `YS_MCP_ALLOWED_DIRS` (yol ayıracıyla ayrılmış mutlak yollar) ayarlayın. Ayarlı değilse yerel dosya girdileri reddedilir. Tüm yollar `realpath` ile çözümlenir, uzantı izin listesi + sihirli bayt (`sniffFootage`) ile doğrulanır ve `YS_FOOTAGE_MAX_MB` sınırına uyar.
 - **Dil (`YS_MCP_LOCALE`):** araç mesajları ve hataları varsayılan olarak İngilizcedir; Türkçe için `YS_MCP_LOCALE=tr` ayarlayın.
-- **Gizli bilgiler:** Faz 1 ayar veya gizli anahtar aracı içermez. Sunucu, Stüdyo gibi çalışma anı sağlayıcı çözümlemesi için `.env` ve panel sırlarını belleğe yükler ancak `.env`, `.data/secrets.json` veya `OPENAI_COMPAT_KEY__*` değerlerini asla dışa açmaz veya döndürmez; tüm günlük, hata ve çıktıları `redactSecrets()` süzgecinden geçirir.
+- **Gizli bilgiler:** Ayar veya gizli anahtar aracı sunulmaz. Sunucu, Stüdyo gibi çalışma anı sağlayıcı çözümlemesi için `.env` ve panel sırlarını belleğe yükler ancak `.env`, `.data/secrets.json` veya `OPENAI_COMPAT_KEY__*` değerlerini asla dışa açmaz veya döndürmez; tüm günlük, hata, kaynak ve çıktıları `redactSecrets()` süzgecinden geçirir.
 
 ## Dokümanlar
 

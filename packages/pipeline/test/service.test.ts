@@ -1,14 +1,22 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EpisodeRepo, type EpisodeState } from "@ys/pipeline/light";
 import {
   approveEpisodeGate,
+  createMotionEpisode,
   createNormalEpisode,
+  createYoutubeEpisode,
   deleteEpisodeById,
   estimateProduction,
+  getEpisodeImage,
   getEpisodeOutputs,
+  importLocalFootageFiles,
+  makeYoutubeShorts,
+  resolveAllowedDirs,
+  resolveAllowedFilePath,
+  storeFootageUpload,
 } from "@ys/pipeline/service";
 import { FsAssetStore } from "@ys/storage";
 
@@ -164,5 +172,119 @@ describe("@ys/pipeline/service edge cases", () => {
     expect(out.packageFile).toBeNull();
     expect(out.packageText).toBe("Fallback Title\n\nFallback Desc\n\nt1, t2");
     expect(out.package?.short).toBeUndefined();
+  });
+
+  it("handles allowedDirs, storeFootageUpload limits, importLocalFootageFiles maxCount, makeYoutubeShorts guards, and getEpisodeImage edge cases", async () => {
+    const missingDir = join(rootDir, "nonexistent-dir");
+    expect(resolveAllowedDirs(`${missingDir}${delimiter}relative${delimiter}`)).toEqual([missingDir]);
+    expect(() => resolveAllowedFilePath("", [missingDir])).toThrow();
+    expect(() => resolveAllowedFilePath("   ", [missingDir])).toThrow();
+
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
+    const dir = join(rootDir, "local");
+    mkdirSync(dir, { recursive: true });
+    const pngPath = join(dir, "ok.png");
+    writeFileSync(pngPath, png);
+
+    // storeFootageUpload default maxMb + size limit + empty name
+    process.env.YS_FOOTAGE_MAX_MB = "0.000001";
+    await expect(storeFootageUpload(store, { name: "ok.png", bytes: png })).rejects.toThrow(/ok\.png/);
+    delete process.env.YS_FOOTAGE_MAX_MB;
+    await expect(storeFootageUpload(store, { name: "", bytes: png })).rejects.toThrow(/\?/);
+    await expect(storeFootageUpload(store, { name: "noext", bytes: png })).rejects.toThrow();
+
+    // createYoutubeEpisode & createMotionEpisode missing sub-object defaults
+    await expect(createYoutubeEpisode({ store, repo, providers: [], startJob: async () => undefined }, {})).rejects.toThrow();
+    await expect(createMotionEpisode({ store, repo, providers: [], startJob: async () => undefined }, {})).rejects.toThrow();
+
+    // importLocalFootageFiles maxCount (imagesOnly true & false)
+    await expect(importLocalFootageFiles(store, [pngPath, pngPath], [dir], { maxCount: 1 })).rejects.toThrow();
+    await expect(importLocalFootageFiles(store, [pngPath, pngPath], [dir], { imagesOnly: true, maxCount: 1 })).rejects.toThrow();
+
+    // makeYoutubeShorts busy & maxBudgetUsd guards
+    await repo.save(makeState("ep-yt-busy", {}, { budgetUsd: 15 }));
+    await expect(
+      makeYoutubeShorts(
+        { store, repo, isBusy: async () => true, startJob: async () => undefined },
+        { episodeId: "ep-yt-busy", candidates: ["c1"] },
+      ),
+    ).rejects.toThrow(/Finish|bitmeli/i);
+    await expect(
+      makeYoutubeShorts(
+        { store, repo, isBusy: async () => false, startJob: async () => undefined },
+        { episodeId: "ep-yt-busy", candidates: ["c1"], maxBudgetUsd: 10 },
+      ),
+    ).rejects.toThrow(/10/);
+
+    // getEpisodeImage edge cases (figurePreviews, archives, shotId/index/entityId, thumbnail guards)
+    const figKey = "library/vector/c1.figure.png";
+    const archKey = "assets/archive/arch1.png";
+    const candKey = "assets/hash/cand.png";
+    await store.put(figKey, png);
+    await store.put(archKey, png);
+    await store.put(candKey, png);
+
+    const epWork = join(rootDir, ".data", "episodes", "ep-img-edge");
+    mkdirSync(epWork, { recursive: true });
+    const relThumb = ".data/episodes/ep-img-edge/thumb.png";
+    writeFileSync(join(rootDir, relThumb), png);
+
+    await repo.save(
+      makeState("ep-img-edge", {
+        stills: { s1: { key: "assets/stills/ep-img-edge/missing.png", mimeType: "image/png" } },
+        keyframes: { sh1: { key: figKey, mimeType: "image/png" } },
+        concept: {
+          candidates: { c1: [{ key: candKey, mimeType: "image/png" }] },
+          selected: {},
+          previews: [{ key: archKey, mimeType: "image/png", caption: "c" }],
+        },
+        figurePreviews: { "c1.svg": figKey },
+        archives: { sh1: { key: archKey, mimeType: "image/png" } as never },
+        render: { path: "out.mp4", at: "t", thumbnail: relThumb },
+      }),
+    );
+
+    const imgDeps = { store, repo, rootDir, workDirOf: (id: string) => join(rootDir, ".data", "episodes", id) };
+    // relative thumbnail path
+    expect((await getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "thumbnail" })).byteLength).toBe(png.length);
+    // shotId / index / entityId / candidate fallback
+    expect((await getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "keyframe", shotId: "sh1" })).key).toBe(figKey);
+    expect((await getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "preview", index: 0 })).key).toBe(archKey);
+    expect((await getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "concept", entityId: "c1", index: 0 })).key).toBe(candKey);
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "concept", entityId: "c1" })).rejects.toThrow();
+    // selected boşken candidates[0][0]
+    expect((await getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "concept" })).key).toBe(candKey);
+    // figurePreviews & archives via key
+    expect((await getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", key: figKey })).key).toBe(figKey);
+    expect((await getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", key: archKey })).key).toBe(archKey);
+
+    // missing stored object & negative preview index & safe key checks & extensionless stored file
+    await store.put("assets/stills/ep-img-edge/noext", png);
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", key: "assets/stills/ep-img-edge/noext" })).rejects.toThrow();
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "still", shotId: "s1" })).rejects.toThrow();
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "preview", index: -1 })).rejects.toThrow();
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", key: "/abs/path.png" })).rejects.toThrow();
+
+    // boş state üzerinde key/kind fallback dalları
+    await repo.save(makeState("ep-img-blank"));
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-blank", key: "assets/other/x.png" })).rejects.toThrow();
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-blank", kind: "still" })).rejects.toThrow();
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-blank", kind: "keyframe" })).rejects.toThrow();
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-blank", kind: "concept" })).rejects.toThrow();
+
+    // thumbnail tooLarge, outside workDir, missing file, no thumbnail
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "thumbnail", maxBytes: 4 })).rejects.toThrow();
+    await repo.update("ep-img-edge", (s) => {
+      s.render = { path: "out.mp4", at: "t", thumbnail: pngPath };
+    });
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "thumbnail" })).rejects.toThrow();
+    await repo.update("ep-img-edge", (s) => {
+      s.render = { path: "out.mp4", at: "t", thumbnail: join(epWork, "gone.png") };
+    });
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "thumbnail" })).rejects.toThrow();
+    await repo.update("ep-img-edge", (s) => {
+      delete s.render;
+    });
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "thumbnail" })).rejects.toThrow();
   });
 });

@@ -1,0 +1,55 @@
+/** MCP sunucusu ve paylaşılan yerel dosya/görsel araçları için yerelleştirilmiş mesajlar (bkz. ./index.ts). */
+export const MCP_MESSAGES = {
+  "mcp.files.noAllowedDirs": {
+    tr: "Yerel dosya yolları için kabuk ortamında YS_MCP_ALLOWED_DIRS ayarlı değil.",
+    en: "YS_MCP_ALLOWED_DIRS is not configured in the shell environment for local file paths.",
+  },
+  "mcp.files.outsideAllowedDirs": {
+    tr: "Dosya yolu izin verilen klasörlerin dışında: {path}",
+    en: "File path is outside allowed directories: {path}",
+  },
+  "mcp.files.notFound": {
+    tr: "Yerel dosya bulunamadı veya okunamıyor: {path}",
+    en: "Local file was not found or is not readable: {path}",
+  },
+  "mcp.image.missingTarget": {
+    tr: "Görsel anahtarı (key) veya görsel türü (kind) belirtilmelidir.",
+    en: "Either an image store key (key) or image kind (kind) must be provided.",
+  },
+  "mcp.image.badKey": {
+    tr: "Geçersiz görsel anahtarı veya bu bölüme ait değil: {key}",
+    en: "Invalid image key or key does not belong to this episode: {key}",
+  },
+  "mcp.image.notFound": {
+    tr: "Bölüm görseli bulunamadı: {key}",
+    en: "Episode image not found: {key}",
+  },
+  "mcp.image.notImage": {
+    tr: "Dosya geçerli bir PNG veya JPEG görseli değil: {key}",
+    en: "File is not a valid PNG or JPEG image: {key}",
+  },
+  "mcp.image.tooLarge": {
+    tr: "Görsel MCP boyut sınırını aşıyor (en çok {maxMb} MB): {key}",
+    en: "Image exceeds the MCP size limit (max {maxMb} MB): {key}",
+  },
+  "mcp.options.empty": {
+    tr: "En az bir seçenek belirtilmelidir (captions, sfx, music, short, world).",
+    en: "At least one option must be provided (captions, sfx, music, short, world).",
+  },
+  "mcp.action.badShots": {
+    tr: "En az bir çekim kimliği (shotIds) gereklidir.",
+    en: "At least one shot ID (shotIds) is required.",
+  },
+  "mcp.progress.running": {
+    tr: "Çalışıyor ({stage})",
+    en: "Running ({stage})",
+  },
+  "mcp.progress.done": {
+    tr: "Tamamlandı",
+    en: "Completed",
+  },
+  "mcp.progress.error": {
+    tr: "Hata ile durdu",
+    en: "Stopped with error",
+  },
+} as const;

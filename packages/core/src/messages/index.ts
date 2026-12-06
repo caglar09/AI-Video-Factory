@@ -11,6 +11,7 @@ import { PIPELINE_MESSAGES } from "./pipeline.ts";
 import { STUDIO_MESSAGES } from "./studio.ts";
 import { DOCTOR_MESSAGES } from "./doctor.ts";
 import { DEVTOOLS_MESSAGES } from "./devtools.ts";
+import { MCP_MESSAGES } from "./mcp.ts";
 
 export type MessageLocale = "tr" | "en";
 export type MessageTexts = Readonly<Record<string, { readonly tr: string; readonly en: string }>>;
@@ -23,6 +24,7 @@ export const MESSAGES = {
   ...STUDIO_MESSAGES,
   ...DOCTOR_MESSAGES,
   ...DEVTOOLS_MESSAGES,
+  ...MCP_MESSAGES,
 } as const satisfies MessageTexts;
 
 export type MessageId = keyof typeof MESSAGES;

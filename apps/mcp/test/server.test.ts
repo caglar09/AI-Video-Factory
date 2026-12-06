@@ -1,13 +1,13 @@
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { msg, resetRuntimeEnv, setRedactedSecrets, type MessageLocale } from "@ys/core";
 import { JsonlLedger, type CostEntry, type ProviderAdapter } from "@ys/media-gateway";
-import type { EpisodeState } from "@ys/pipeline/light";
+import { youtubeInput, type EpisodeState } from "@ys/pipeline/light";
 import {
   buildCleanChildEnv,
   EpisodeRepo,
@@ -160,7 +160,7 @@ describe("apps/mcp server and jobs", () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it("lists all 8 Phase 1 tools with required episodeId schemas and reads version from root package.json", async () => {
+  it("lists all 20 Phase 1+2 tools with required episodeId schemas and reads version from root package.json", async () => {
     writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version: "9.8.7" }));
     const conn = await connectTestClient(createDeps("en"));
     try {
@@ -168,15 +168,42 @@ describe("apps/mcp server and jobs", () => {
       const { tools } = await conn.client.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual([
         "episode_approve",
+        "episode_cancel",
         "episode_create",
+        "episode_create_footage",
+        "episode_create_motion",
+        "episode_create_youtube",
+        "episode_delete",
+        "episode_edit_narration",
         "episode_estimate",
+        "episode_get_image",
         "episode_list",
+        "episode_make_shorts",
         "episode_outputs",
+        "episode_redraw",
+        "episode_replan",
+        "episode_rewrite_script",
         "episode_run",
+        "episode_set_options",
         "episode_show",
         "episode_status",
       ]);
-      for (const name of ["episode_show", "episode_status", "episode_run", "episode_approve", "episode_outputs"]) {
+      for (const name of [
+        "episode_show",
+        "episode_status",
+        "episode_run",
+        "episode_approve",
+        "episode_outputs",
+        "episode_make_shorts",
+        "episode_replan",
+        "episode_redraw",
+        "episode_edit_narration",
+        "episode_rewrite_script",
+        "episode_set_options",
+        "episode_delete",
+        "episode_cancel",
+        "episode_get_image",
+      ]) {
         const tool = tools.find((t) => t.name === name)!;
         expect(tool.inputSchema.required).toContain("episodeId");
       }
@@ -716,6 +743,720 @@ describe("apps/mcp server and jobs", () => {
       cwdSpy.mockRestore();
       if (prevRoot === undefined) delete process.env.YS_ROOT;
       else process.env.YS_ROOT = prevRoot;
+    }
+  });
+
+  it("enforces YS_MCP_ALLOWED_DIRS (shell-only, realpath, symlink escape) and YS_FOOTAGE_MAX_MB on footage and motion creation", async () => {
+    const allowedDir = join(rootDir, "allowed-media");
+    const outsideDir = join(rootDir, "outside-media");
+    mkdirSync(allowedDir, { recursive: true });
+    mkdirSync(outsideDir, { recursive: true });
+
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 1]);
+    const mp4Bytes = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0]);
+    const allowedPng = join(allowedDir, "logo.png");
+    const allowedMp4 = join(allowedDir, "clip.mp4");
+    const badMagic = join(allowedDir, "fake.png");
+    const outsidePng = join(outsideDir, "secret.png");
+    const symlinkEscape = join(allowedDir, "escape.png");
+    writeFileSync(allowedPng, pngBytes);
+    writeFileSync(allowedMp4, mp4Bytes);
+    writeFileSync(badMagic, Buffer.from("not-a-png-file-1234"));
+    writeFileSync(outsidePng, pngBytes);
+    symlinkSync(outsidePng, symlinkEscape);
+
+    // .env içindeki YS_MCP_ALLOWED_DIRS yoksayılır, sadece kabuk ortamından okunur
+    writeFileSync(join(rootDir, ".env"), `YS_MCP_ALLOWED_DIRS=${allowedDir}\n`);
+    const envCheckDeps = createDefaultMcpDeps(rootDir, {
+      YS_MCP_ALLOWED_DIRS: `relative/dir${delimiter}${allowedDir}`,
+    });
+    expect(envCheckDeps.allowedDirs).toEqual([realpathSync(allowedDir)]);
+    const noShellDirs = createDefaultMcpDeps(rootDir, {});
+    expect(noShellDirs.allowedDirs).toEqual([]);
+
+    // İzinli dizin yoksa dosya isteyen araçlar reddedilir
+    const noDirConn = await connectTestClient(createDeps("en"));
+    try {
+      const refusedFootage = await noDirConn.client.callTool({
+        name: "episode_create_footage",
+        arguments: { files: [allowedMp4] },
+      });
+      expect(refusedFootage.isError).toBe(true);
+      expect(refusedFootage.structuredContent).toMatchObject({ code: "mcp.files.noAllowedDirs" });
+
+      const refusedMotion = await noDirConn.client.callTool({
+        name: "episode_create_motion",
+        arguments: { topic: "No dirs", assets: [allowedPng] },
+      });
+      expect(refusedMotion.isError).toBe(true);
+      expect(refusedMotion.structuredContent).toMatchObject({ code: "mcp.files.noAllowedDirs" });
+
+      // Motion assets olmadan çalışır
+      const motionNoAssets = await noDirConn.client.callTool({
+        name: "episode_create_motion",
+        arguments: { brief: "Kinetic intro", sec: 20, vertical: true, colors: ["#ff4f1f"], narration: true },
+      });
+      expect(motionNoAssets.isError).toBeUndefined();
+      const motionId = (motionNoAssets.structuredContent as { episodeId: string }).episodeId;
+      const motionState = await repo.load(motionId);
+      expect(motionState.input).toMatchObject({
+        topic: "Kinetic intro",
+        targetSec: 20,
+        width: 1080,
+        height: 1920,
+        motion: { colors: ["#ff4f1f"], narration: true },
+      });
+    } finally {
+      await noDirConn.close();
+    }
+
+    const conn = await connectTestClient(createDeps("en", { allowedDirs: [allowedDir], maxBudgetUsd: 8 }));
+    try {
+      // Dış yol ve symlink kaçışı reddedilir
+      for (const badPath of [outsidePng, symlinkEscape, "relative/clip.mp4"]) {
+        const res = await conn.client.callTool({ name: "episode_create_footage", arguments: { files: [badPath] } });
+        expect(res.isError).toBe(true);
+        expect(res.structuredContent).toMatchObject({ code: "mcp.files.outsideAllowedDirs" });
+      }
+
+      // Var olmayan dosya ve dizin reddedilir
+      const missingFile = await conn.client.callTool({
+        name: "episode_create_footage",
+        arguments: { files: [join(allowedDir, "missing.mp4")] },
+      });
+      expect(missingFile.structuredContent).toMatchObject({ code: "mcp.files.notFound" });
+
+      const dirAsFile = await conn.client.callTool({
+        name: "episode_create_footage",
+        arguments: { files: [allowedDir] },
+      });
+      expect(dirAsFile.structuredContent).toMatchObject({ code: "mcp.files.notFound" });
+
+      // Sahte magic bytes reddedilir; motion video uzantısını da reddeder
+      const badSignature = await conn.client.callTool({
+        name: "episode_create_footage",
+        arguments: { files: [badMagic] },
+      });
+      expect(badSignature.structuredContent).toMatchObject({ code: "api.footage.type" });
+
+      const videoInMotion = await conn.client.callTool({
+        name: "episode_create_motion",
+        arguments: { topic: "Bad asset", assets: [allowedMp4] },
+      });
+      expect(videoInMotion.structuredContent).toMatchObject({ code: "api.footage.type" });
+
+      // YS_FOOTAGE_MAX_MB sınırı uygulanır
+      process.env.YS_FOOTAGE_MAX_MB = "0.000001";
+      const tooBig = await conn.client.callTool({
+        name: "episode_create_footage",
+        arguments: { files: [allowedMp4] },
+      });
+      expect(tooBig.structuredContent).toMatchObject({ code: "api.footage.tooLarge" });
+      delete process.env.YS_FOOTAGE_MAX_MB;
+
+      // Bütçe tavanı kontrolü (dosya yüklemeden önce reddeder)
+      const overCapFootage = await conn.client.callTool({
+        name: "episode_create_footage",
+        arguments: { files: [allowedMp4], budgetUsd: 12 },
+      });
+      expect(overCapFootage.structuredContent).toMatchObject({ code: "api.budget.exceedsMax" });
+
+      const overCapMotion = await conn.client.callTool({
+        name: "episode_create_motion",
+        arguments: { topic: "Expensive", assets: [allowedPng], budgetUsd: 12 },
+      });
+      expect(overCapMotion.structuredContent).toMatchObject({ code: "api.budget.exceedsMax" });
+
+      // Boş files reddedilir
+      const emptyFiles = await conn.client.callTool({
+        name: "episode_create_footage",
+        arguments: { files: [] },
+      });
+      expect(emptyFiles.structuredContent).toMatchObject({ code: "api.footage.uploads" });
+
+      // startRun: false ile footage oluşturma
+      const footageIdle = await conn.client.callTool({
+        name: "episode_create_footage",
+        arguments: { files: [allowedMp4], topic: "Idle Footage" },
+      });
+      expect(footageIdle.structuredContent).toMatchObject({ status: "idle" });
+
+      // Geçerli footage + motion oluşturma (startRun: true)
+      const footageRes = await conn.client.callTool({
+        name: "episode_create_footage",
+        arguments: {
+          files: [allowedMp4, allowedPng],
+          topic: "City Walk",
+          targetSec: 45,
+          overlays: ["Hook Line"],
+          narration: false,
+          transcribe: true,
+          budgetUsd: 5,
+          startRun: true,
+        },
+      });
+      expect(footageRes.isError).toBeUndefined();
+      const footPayload = footageRes.structuredContent as {
+        episodeId: string;
+        uploads: { key: string; name: string }[];
+        job: { status: string };
+      };
+      expect(footPayload.uploads).toHaveLength(2);
+      expect(footPayload.uploads[0]!.key).toMatch(/^uploads\/footage\/[0-9a-f]{24}\.mp4$/);
+      expect(await store.get(footPayload.uploads[0]!.key)).toEqual(mp4Bytes);
+      expect(footPayload.job.status).toBe("running");
+      children.at(-1)!.emit("exit", 0, null);
+
+      const motionRes = await conn.client.callTool({
+        name: "episode_create_motion",
+        arguments: { topic: "Product Launch", sec: 30, assets: [allowedPng], startRun: true },
+      });
+      expect(motionRes.isError).toBeUndefined();
+      const motionId = (motionRes.structuredContent as { episodeId: string }).episodeId;
+      expect((await repo.load(motionId)).input.motion?.pending).toHaveLength(1);
+      children.at(-1)!.emit("exit", 0, null);
+    } finally {
+      delete process.env.YS_FOOTAGE_MAX_MB;
+      await conn.close();
+    }
+  });
+
+  it("episode_create_youtube and episode_make_shorts enforce rights, budgets, and candidates", async () => {
+    const conn = await connectTestClient(createDeps("en", { maxBudgetUsd: 10 }));
+    try {
+      const noRights = await conn.client.callTool({
+        name: "episode_create_youtube",
+        arguments: { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", rightsConfirmed: false },
+      });
+      expect(noRights.isError).toBe(true);
+      expect(noRights.structuredContent).toMatchObject({ code: "api.youtube.rights" });
+
+      const overBudget = await conn.client.callTool({
+        name: "episode_create_youtube",
+        arguments: { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", rightsConfirmed: true, budgetUsd: 25 },
+      });
+      expect(overBudget.structuredContent).toMatchObject({ code: "api.budget.exceedsMax" });
+
+      const ytIdle = await conn.client.callTool({
+        name: "episode_create_youtube",
+        arguments: { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", rightsConfirmed: true },
+      });
+      expect(ytIdle.structuredContent).toMatchObject({ status: "idle" });
+
+      const ytCreated = await conn.client.callTool({
+        name: "episode_create_youtube",
+        arguments: {
+          url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+          rightsConfirmed: true,
+          count: 4,
+          minSec: 20,
+          maxSec: 50,
+          transcribe: true,
+          budgetUsd: 5,
+          startRun: true,
+        },
+      });
+      expect(ytCreated.isError).toBeUndefined();
+      const ytId = (ytCreated.structuredContent as { episodeId: string }).episodeId;
+      expect(children.at(-1)!.args.slice(2)).toEqual(["episode", "run", ytId]);
+      children.at(-1)!.emit("exit", 0, null);
+
+      // Rapor olmadan shorts hata verir
+      const missingReport = await conn.client.callTool({
+        name: "episode_make_shorts",
+        arguments: { episodeId: ytId, candidates: ["c1"] },
+      });
+      expect(missingReport.structuredContent).toMatchObject({ code: "err.youtube.noReport" });
+
+      // Rapor ve video ekleyip review: true ile ve startRun: true ile shorts üret
+      await store.put(`assets/youtube/${ytId}/video.mp4`, new Uint8Array([1, 2, 3]));
+      await repo.update(ytId, (s) => {
+        s.youtube = {
+          video: { key: `assets/youtube/${ytId}/video.mp4`, durationMs: 90_000, width: 1080, height: 1920, audio: true },
+          meta: { title: "Demo Video", uploader: "Channel", durationSec: 90 },
+          report: {
+            summary: "Summary",
+            cuts: [],
+            candidates: [
+              {
+                id: "c1",
+                title: "First Short",
+                hook: "Wait for it",
+                why: "Great moment",
+                durationMs: 25_000,
+                score: 9,
+                segments: [{ fromMs: 0, toMs: 25_000, reason: "intro" }],
+              },
+              {
+                id: "c2",
+                title: "Second Short",
+                hook: "Look here",
+                why: "Action",
+                durationMs: 30_000,
+                score: 8,
+                segments: [{ fromMs: 30_000, toMs: 60_000, reason: "climax" }],
+              },
+            ],
+          },
+        } as unknown as EpisodeState["youtube"];
+      });
+
+      const badPick = await conn.client.callTool({
+        name: "episode_make_shorts",
+        arguments: { episodeId: ytId, candidates: ["bad"] },
+      });
+      expect(badPick.structuredContent).toMatchObject({ code: "api.youtube.candidates" });
+
+      const reviewShorts = await conn.client.callTool({
+        name: "episode_make_shorts",
+        arguments: { episodeId: ytId, candidates: ["c1"], review: true, music: false },
+      });
+      expect(reviewShorts.isError).toBeUndefined();
+      const reviewPayload = reviewShorts.structuredContent as { ids: string[]; review: boolean; jobs: unknown[] };
+      expect(reviewPayload.ids).toHaveLength(1);
+      expect(reviewPayload.review).toBe(true);
+      expect(reviewPayload.jobs).toEqual([]);
+
+      const runShorts = await conn.client.callTool({
+        name: "episode_make_shorts",
+        arguments: { episodeId: ytId, candidates: ["c2"], review: false, startRun: true },
+      });
+      expect(runShorts.isError).toBeUndefined();
+      const runPayload = runShorts.structuredContent as { ids: string[]; jobs: { episodeId: string }[] };
+      expect(runPayload.jobs).toHaveLength(1);
+      expect(runPayload.jobs[0]!.episodeId).toBe(runPayload.ids[0]);
+      children.at(-1)!.emit("exit", 0, null);
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("supports editing actions (replan, redraw, edit narration, rewrite script, options), delete, and cancel", async () => {
+    await repo.save(
+      makeState("ep-edit", {
+        script: { title: "Title", logline: "Log", scenes: [{ id: "s1", narration: "Old narration" }] } as unknown as EpisodeState["script"],
+        shots: [
+          {
+            id: "sh1",
+            sceneId: "s1",
+            kind: "still_motion",
+            startMs: 0,
+            endMs: 2000,
+            description: "Desc",
+            imagePrompt: "Img",
+            motionPrompt: "Mot",
+            camera: "static",
+          },
+        ],
+        done: { style: "t", story: "t", script: "t", keyframes: "t" },
+      }),
+    );
+
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      // edit_narration
+      const edited = await conn.client.callTool({
+        name: "episode_edit_narration",
+        arguments: { episodeId: "ep-edit", sceneId: "s1", narration: "Updated narration" },
+      });
+      expect(edited.isError).toBeUndefined();
+      expect((await repo.load("ep-edit")).script?.scenes[0]?.narration).toBe("Updated narration");
+
+      // set_options (boş reddedilir, dolular uygulanır)
+      const emptyOpts = await conn.client.callTool({
+        name: "episode_set_options",
+        arguments: { episodeId: "ep-edit" },
+      });
+      expect(emptyOpts.structuredContent).toMatchObject({ code: "mcp.options.empty" });
+
+      const setOpts = await conn.client.callTool({
+        name: "episode_set_options",
+        arguments: { episodeId: "ep-edit", captions: false, sfx: false, music: false, short: false, world: true },
+      });
+      expect(setOpts.isError).toBeUndefined();
+      expect(setOpts.structuredContent).toMatchObject({
+        options: { captions: false, sfx: false, music: false, short: false, world: true },
+      });
+
+      // replan (boş shotIds reddedilir, geçerli replan + cancel)
+      const badReplan = await conn.client.callTool({
+        name: "episode_replan",
+        arguments: { episodeId: "ep-edit", shotIds: [], note: "Fix framing" },
+      });
+      expect(badReplan.structuredContent).toMatchObject({ code: "mcp.action.badShots" });
+
+      const replanned = await conn.client.callTool({
+        name: "episode_replan",
+        arguments: { episodeId: "ep-edit", shotIds: ["sh1"], note: "Zoom closer" },
+      });
+      expect(replanned.isError).toBeUndefined();
+      expect((await repo.load("ep-edit")).replans?.s1?.note).toBe("Zoom closer");
+
+      // Çalışırken episode_delete reddedilir, episode_cancel ile iptal edilir
+      const busyDel = await conn.client.callTool({ name: "episode_delete", arguments: { episodeId: "ep-edit" } });
+      expect(busyDel.structuredContent).toMatchObject({ code: "api.busy" });
+
+      const cancelled = await conn.client.callTool({ name: "episode_cancel", arguments: { episodeId: "ep-edit" } });
+      expect(cancelled.isError).toBeUndefined();
+      expect(cancelled.structuredContent).toMatchObject({ ok: true, cancelled: true });
+      children.at(-1)!.emit("exit", 1, null);
+
+      // Boşta cancel
+      // Boşta ve job kaydı olmadan cancel
+      const neverRanCancel = await conn.client.callTool({ name: "episode_cancel", arguments: { episodeId: "ep-never-ran" } });
+      expect(neverRanCancel.structuredContent).toMatchObject({ ok: true, cancelled: false, job: null });
+
+      const idleCancel = await conn.client.callTool({ name: "episode_cancel", arguments: { episodeId: "ep-edit" } });
+      expect(idleCancel.structuredContent).toMatchObject({ ok: true, cancelled: false });
+
+      // redraw
+      const badRedraw = await conn.client.callTool({
+        name: "episode_redraw",
+        arguments: { episodeId: "ep-edit", shotIds: [] },
+      });
+      expect(badRedraw.structuredContent).toMatchObject({ code: "mcp.action.badShots" });
+
+      const redrawn = await conn.client.callTool({
+        name: "episode_redraw",
+        arguments: { episodeId: "ep-edit", shotIds: ["sh1"] },
+      });
+      expect(redrawn.isError).toBeUndefined();
+      expect((await repo.load("ep-edit")).redraws?.sh1).toBe(1);
+      children.at(-1)!.emit("exit", 0, null);
+
+      // rewrite_script
+      const rewritten = await conn.client.callTool({
+        name: "episode_rewrite_script",
+        arguments: { episodeId: "ep-edit" },
+      });
+      expect(rewritten.isError).toBeUndefined();
+      expect(children.at(-1)!.args.slice(2)).toEqual(["episode", "rewrite-script", "ep-edit"]);
+      children.at(-1)!.emit("exit", 0, null);
+
+      // episode_delete render klasörü ve store kayıtlarını siler
+      const renderDir = join(rootDir, ".data", "episodes", "ep-edit");
+      mkdirSync(renderDir, { recursive: true });
+      writeFileSync(join(renderDir, "ep-edit.mp4"), "video");
+      const deleted = await conn.client.callTool({ name: "episode_delete", arguments: { episodeId: "ep-edit" } });
+      expect(deleted.structuredContent).toEqual({ ok: true, episodeId: "ep-edit" });
+      await expect(repo.load("ep-edit")).rejects.toThrow();
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("episode_get_image returns base64 PNG/JPEG with strict episode prefix validation and size cap", async () => {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+    const jpgBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+
+    const stillKey = "assets/stills/ep-img/sh1-abc.jpg";
+    const keyframeKey = "assets/hash123/fake-t2i-1/kf.png";
+    const previewKey = "assets/hash456/fake-t2i-2/preview.png";
+    const conceptKey = "assets/hash789/fake-t2i-3/char.png";
+    const otherEpStill = "assets/stills/ep-other/sh1.jpg";
+    const badTextKey = "assets/stills/ep-img/not-an-image.png";
+
+    await store.put(stillKey, jpgBytes);
+    await store.put(keyframeKey, pngBytes);
+    await store.put(previewKey, pngBytes);
+    await store.put(conceptKey, pngBytes);
+    await store.put(otherEpStill, jpgBytes);
+    await store.put(badTextKey, Buffer.from("not-png"));
+
+    const epDir = join(rootDir, ".data", "episodes", "ep-img");
+    mkdirSync(epDir, { recursive: true });
+    const thumbPath = join(epDir, "ep-img.jpg");
+    writeFileSync(thumbPath, jpgBytes);
+
+    await repo.save(
+      makeState("ep-img", {
+        stills: { sh1: { key: stillKey, mimeType: "image/jpeg" } },
+        keyframes: { sh1: { key: keyframeKey, mimeType: "image/png" } },
+        concept: {
+          candidates: { c1: [{ key: conceptKey, mimeType: "image/png" }] },
+          selected: { c1: { key: conceptKey, mimeType: "image/png" } },
+          previews: [{ key: previewKey, mimeType: "image/png", caption: "Opening" }],
+        },
+        render: { path: join(epDir, "ep-img.mp4"), at: "t", thumbnail: thumbPath },
+      }),
+    );
+
+    // Varsayılan maxImageBytes ile de çalışır
+    const defaultImgConn = await connectTestClient(createDeps("en"));
+    try {
+      const defImg = await defaultImgConn.client.callTool({ name: "episode_get_image", arguments: { episodeId: "ep-img", kind: "still" } });
+      expect(defImg.isError).toBeUndefined();
+    } finally {
+      await defaultImgConn.close();
+    }
+
+    const conn = await connectTestClient(createDeps("en", { maxImageBytes: 64 }));
+    try {
+      const byKey = await conn.client.callTool({
+        name: "episode_get_image",
+        arguments: { episodeId: "ep-img", key: stillKey },
+      });
+      expect(byKey.isError).toBeUndefined();
+      expect(byKey.content).toEqual([
+        { type: "image", data: Buffer.from(jpgBytes).toString("base64"), mimeType: "image/jpeg" },
+      ]);
+
+      for (const [kind, expectedMime] of [
+        ["still", "image/jpeg"],
+        ["keyframe", "image/png"],
+        ["preview", "image/png"],
+        ["concept", "image/png"],
+        ["thumbnail", "image/jpeg"],
+      ] as const) {
+        const res = await conn.client.callTool({ name: "episode_get_image", arguments: { episodeId: "ep-img", kind } });
+        expect(res.isError).toBeUndefined();
+        expect((res.content as { mimeType: string }[])[0]!.mimeType).toBe(expectedMime);
+      }
+
+      // Başka bölümün key'i veya traversal reddedilir
+      for (const badKey of [otherEpStill, "episodes/ep-img/state.json", "../secret.png", "assets/unknown/x.png"]) {
+        const res = await conn.client.callTool({
+          name: "episode_get_image",
+          arguments: { episodeId: "ep-img", key: badKey },
+        });
+        expect(res.isError).toBe(true);
+        expect(res.structuredContent).toMatchObject({ code: "mcp.image.badKey" });
+      }
+
+      // Bozuk görsel imzası reddedilir
+      const notImg = await conn.client.callTool({
+        name: "episode_get_image",
+        arguments: { episodeId: "ep-img", key: badTextKey },
+      });
+      expect(notImg.structuredContent).toMatchObject({ code: "mcp.image.notImage" });
+
+      // Boyut sınırı reddedilir
+      const bigKey = "assets/stills/ep-img/big.png";
+      await store.put(bigKey, Buffer.concat([pngBytes, Buffer.alloc(100)]));
+      const tooBig = await conn.client.callTool({
+        name: "episode_get_image",
+        arguments: { episodeId: "ep-img", key: bigKey },
+      });
+      expect(tooBig.structuredContent).toMatchObject({ code: "mcp.image.tooLarge" });
+
+      // Hedef eksik
+      const noTarget = await conn.client.callTool({ name: "episode_get_image", arguments: { episodeId: "ep-img" } });
+      expect(noTarget.structuredContent).toMatchObject({ code: "mcp.image.missingTarget" });
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("exposes ys://episodes and ys://episodes/{id} resources with secret redaction", async () => {
+    setRedactedSecrets(["ResourceSecret777"]);
+    await repo.save(
+      makeState("ep-res", {
+        story: { title: "Title ResourceSecret777" } as EpisodeState["story"],
+      }),
+    );
+
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const list = await conn.client.listResources();
+      expect(list.resources.some((r) => r.uri === "ys://episodes")).toBe(true);
+      expect(list.resources.some((r) => r.uri === "ys://episodes/ep-res")).toBe(true);
+
+      const templates = await conn.client.listResourceTemplates();
+      expect(templates.resourceTemplates.map((t) => t.uriTemplate)).toContain("ys://episodes/{id}");
+
+      const allRes = await conn.client.readResource({ uri: "ys://episodes" });
+      const allJson = JSON.parse((allRes.contents[0] as { text: string }).text) as { episodes: { id: string }[]; total: number };
+      expect(allJson.total).toBe(1);
+      expect(allJson.episodes[0]!.id).toBe("ep-res");
+
+      await repo.save(makeState("ep-res-notitle"));
+      const list2 = await conn.client.listResources();
+      expect(list2.resources.find((r) => r.uri === "ys://episodes/ep-res-notitle")?.title).toBe("Osmanlı Matbaası");
+
+      const oneRes = await conn.client.readResource({ uri: "ys://episodes/ep-res" });
+      const oneText = (oneRes.contents[0] as { text: string }).text;
+      expect(oneText).not.toContain("ResourceSecret777");
+      expect(JSON.parse(oneText)).toMatchObject({ summary: { id: "ep-res", title: "Title [gizli]" } });
+
+      await expect(conn.client.readResource({ uri: "ys://episodes/missing-ep" })).rejects.toThrow();
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("episode_run and make_shorts support wait with notifications/progress and timeout handling", async () => {
+    await repo.save(
+      makeState("ep-wait", {
+        script: { title: "W", logline: "L", scenes: [{ id: "s1", narration: "n" }] } as unknown as EpisodeState["script"],
+        stats: { voice: { startedAt: "2026-11-10T10:00:00.000Z" } },
+      }),
+    );
+
+    const conn = await connectTestClient(createDeps("en", { pollIntervalMs: 15, maxWaitSec: 5 }));
+    try {
+      const progressEvents: { progress: number; total?: number; message?: string }[] = [];
+      const runPromise = conn.client.callTool(
+        { name: "episode_run", arguments: { episodeId: "ep-wait", wait: 2 } },
+        undefined,
+        { onprogress: (p) => progressEvents.push(p) },
+      );
+
+      // Kısa süre sonra state heartbeat/activity güncelle ve süreci tamamla
+      await new Promise((r) => setTimeout(r, 25));
+      await repo.update("ep-wait", (s) => {
+        s.heartbeatAt = new Date().toISOString();
+        s.renderPct = 42;
+        s.activity = [{ at: new Date().toISOString(), level: "info", msg: "Rendering frame 42" }];
+      });
+      await new Promise((r) => setTimeout(r, 30));
+      children.at(-1)!.emit("exit", 0, null);
+
+      const res = await runPromise;
+      expect(res.isError).toBeUndefined();
+      expect(res.structuredContent).toMatchObject({ waited: true, completed: true, timedOut: false });
+      expect(progressEvents.length).toBeGreaterThanOrEqual(2);
+      expect(progressEvents.some((p) => p.message?.includes("Rendering frame 42"))).toBe(true);
+      expect(progressEvents.at(-1)?.progress).toBe(100);
+
+      // Timeout senaryosu: iş bitmeden wait süresi dolar
+      const timeoutRes = await conn.client.callTool({
+        name: "episode_run",
+        arguments: { episodeId: "ep-wait", wait: 0.03 },
+      });
+      expect(timeoutRes.isError).toBeUndefined();
+      expect(timeoutRes.structuredContent).toMatchObject({ waited: true, completed: false, timedOut: true });
+      children.at(-1)!.emit("exit", 0, null);
+
+      // progressOf (done/total) + activity.text (Msg) + hata durumu + AbortSignal iptali
+      await repo.update("ep-wait", (s) => {
+        delete s.renderPct;
+        s.voice = { s1: { key: "v1", mimeType: "audio/mpeg", durationMs: 1000, words: [], estimatedTiming: false } };
+        s.stats = { voice: { startedAt: new Date().toISOString() } };
+        s.activity = [{ at: new Date().toISOString(), level: "info", msg: "fallback", text: msg("api.noVideo") }];
+      });
+      const progEvents2: { progress: number; message?: string }[] = [];
+      const waitMsgRun = conn.client.callTool(
+        { name: "episode_run", arguments: { episodeId: "ep-wait", wait: 2 } },
+        undefined,
+        { onprogress: (p) => progEvents2.push(p) },
+      );
+      await new Promise((r) => setTimeout(r, 25));
+      await repo.update("ep-wait", (s) => {
+        s.activity = [];
+        s.lastError = { stage: "voice", message: "boom", at: new Date().toISOString() };
+        delete s.stats?.voice;
+      });
+      children.at(-1)!.emit("exit", 1, null);
+      const errWaitRes = await waitMsgRun;
+      expect(errWaitRes.structuredContent).toMatchObject({ waited: true, completed: true, status: { status: "error" } });
+      expect(progEvents2.some((p) => p.message === "No video")).toBe(true);
+      expect(progEvents2.at(-1)?.message).toBe("Stopped with error");
+
+      // AbortSignal ile bekleme sırasında iptal
+      const ac = new AbortController();
+      const abortRun = conn.client.callTool(
+        { name: "episode_run", arguments: { episodeId: "ep-wait", wait: 5 } },
+        undefined,
+        { signal: ac.signal },
+      );
+      await new Promise((r) => setTimeout(r, 20));
+      ac.abort();
+      await expect(abortRun).rejects.toThrow();
+      children.at(-1)!.emit("exit", 0, null);
+
+      // Çoklu episode wait + creation/approve/edit wait dalları (child çıkışlarını kısa timer ile tetikle)
+      const allowedDir = join(rootDir, "wait-media");
+      mkdirSync(allowedDir, { recursive: true });
+      const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 1]);
+      const pngFile = join(allowedDir, "a.png");
+      writeFileSync(pngFile, pngBytes);
+
+      const waitDeps = createDeps("en", { allowedDirs: [allowedDir], pollIntervalMs: 10, maxWaitSec: 2 });
+      const origStart = waitDeps.jobs.start.bind(waitDeps.jobs);
+      waitDeps.jobs.start = async (...args) => {
+        const res = await origStart(...args);
+        const childIdx = children.length - 1;
+        setTimeout(() => children[childIdx]?.emit("exit", 0, null), 20);
+        return res;
+      };
+      const wConn = await connectTestClient(waitDeps);
+      try {
+        const c1 = await wConn.client.callTool({ name: "episode_create", arguments: { topic: "Wait Create", motionMode: "vector", startRun: true, wait: 1 } });
+        expect(c1.structuredContent).toMatchObject({ waited: true, completed: true });
+
+        const cFoot = await wConn.client.callTool({ name: "episode_create_footage", arguments: { files: [pngFile], startRun: true, wait: 1 } });
+        expect(cFoot.structuredContent).toMatchObject({ waited: true, completed: true });
+
+        const cMot = await wConn.client.callTool({ name: "episode_create_motion", arguments: { topic: "Wait Mot", startRun: true, wait: 1 } });
+        expect(cMot.structuredContent).toMatchObject({ waited: true, completed: true });
+
+        const cYt = await wConn.client.callTool({
+          name: "episode_create_youtube",
+          arguments: { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", rightsConfirmed: true, startRun: true, wait: 1 },
+        });
+        expect(cYt.structuredContent).toMatchObject({ waited: true, completed: true });
+
+        const epW = (c1.structuredContent as { episodeId: string }).episodeId;
+        await repo.update(epW, (s) => {
+          s.script = { title: "T", logline: "L", scenes: [{ id: "s1", narration: "n" }] } as unknown as EpisodeState["script"];
+          s.shots = [{ id: "sh1", sceneId: "s1", kind: "still_motion", startMs: 0, endMs: 1000, description: "d", imagePrompt: "p", motionPrompt: "m", camera: "static" }];
+        });
+        const appW = await wConn.client.callTool({ name: "episode_approve", arguments: { episodeId: epW, gate: "script", startRun: true, wait: 1 } });
+        expect(appW.structuredContent).toMatchObject({ waited: true, completed: true });
+
+        const replanW = await wConn.client.callTool({ name: "episode_replan", arguments: { episodeId: epW, shotIds: ["sh1"], note: "Fix", wait: 1 } });
+        expect(replanW.structuredContent).toMatchObject({ waited: true, completed: true });
+
+        const redrawW = await wConn.client.callTool({ name: "episode_redraw", arguments: { episodeId: epW, shotIds: ["sh1"], wait: 1 } });
+        expect(redrawW.structuredContent).toMatchObject({ waited: true, completed: true });
+
+        const rewriteW = await wConn.client.callTool({ name: "episode_rewrite_script", arguments: { episodeId: epW, wait: 1 } });
+        expect(rewriteW.structuredContent).toMatchObject({ waited: true, completed: true });
+
+        await repo.save(makeState("ep-yt-multi", {
+          youtube: {
+            video: { key: "assets/youtube/ep-yt-multi/v.mp4", durationMs: 60_000, width: 1080, height: 1920, audio: true },
+            meta: { title: "YT", uploader: "U", durationSec: 60 },
+            report: {
+              summary: "S",
+              cuts: [],
+              candidates: [
+                { id: "c1", title: "S1", hook: "H1", why: "W1", durationMs: 20_000, score: 9, segments: [{ fromMs: 0, toMs: 20_000, reason: "r" }] },
+                { id: "c2", title: "S2", hook: "H2", why: "W2", durationMs: 20_000, score: 8, segments: [{ fromMs: 20_000, toMs: 40_000, reason: "r" }] },
+              ],
+            },
+          } as unknown as EpisodeState["youtube"],
+        }, { youtube: youtubeInput({ url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", count: 2, transcribe: true }) }));
+        const multiProg: number[] = [];
+        const shortsWait = await wConn.client.callTool(
+          { name: "episode_make_shorts", arguments: { episodeId: "ep-yt-multi", candidates: ["c1", "c2"], startRun: true, wait: 2 } },
+          undefined,
+          { onprogress: (p) => multiProg.push(p.progress) },
+        );
+        expect(shortsWait.structuredContent).toMatchObject({ waited: true, completed: true });
+        expect((shortsWait.structuredContent as { episodes: unknown[] }).episodes).toHaveLength(2);
+        expect(multiProg.at(-1)).toBe(100);
+      } finally {
+        await wConn.close();
+      }
+
+      // Varsayılan pollIntervalMs ve maxWaitSec ile wait
+      const defWaitDeps = createDeps("en");
+      const origDefStart = defWaitDeps.jobs.start.bind(defWaitDeps.jobs);
+      defWaitDeps.jobs.start = async (...args) => {
+        const res = await origDefStart(...args);
+        setTimeout(() => children.at(-1)?.emit("exit", 0, null), 10);
+        return res;
+      };
+      const defWaitConn = await connectTestClient(defWaitDeps);
+      try {
+        const defRes = await defWaitConn.client.callTool({ name: "episode_run", arguments: { episodeId: "ep-wait", wait: 1 } });
+        expect(defRes.structuredContent).toMatchObject({ waited: true, completed: true });
+      } finally {
+        await defWaitConn.close();
+      }
+    } finally {
+      await conn.close();
     }
   });
 });

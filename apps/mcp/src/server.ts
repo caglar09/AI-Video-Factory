@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import {
   formatText,
   isLocalizedError,
+  LocalizedError,
+  msg,
   redactSecrets,
   setRuntimeEnv,
   type MessageLocale,
@@ -27,28 +29,46 @@ import {
   liveLock,
   loadAgentSettings,
   loadDotenvInto,
+  MOTION,
   progressOf,
   resolveEffectiveEnvSync,
   runStatusOf,
   summarizeEpisode,
   summaryStatus,
   type EpisodeEstimate,
+  type EpisodeState,
   type EstimateContext,
   type MotionMode,
 } from "@ys/pipeline/light";
 import {
   approveEpisodeGate,
   assertValidEpisodeId,
+  createFootageEpisode,
+  createMotionEpisode,
   createNormalEpisode,
+  createYoutubeEpisode,
+  deleteEpisodeById,
+  dispatchEpisodeAction,
   estimateProduction,
+  getEpisodeImage,
   getEpisodeOutputs,
+  importLocalFootageFiles,
+  makeYoutubeShorts,
+  MAX_MCP_IMAGE_BYTES,
   parseStageName,
+  resolveAllowedDirs,
   resolveLiveEpisodeStatus,
   type CreateEpisodeBody,
+  type EpisodeAction,
+  type EpisodeActionDeps,
   type EstimateRequestBody,
 } from "@ys/pipeline/service";
 import { createStoreFromEnv, type AssetStore } from "@ys/storage";
 import { createJobRunner, type McpJobRunner } from "./jobs.ts";
+
+/** `wait` parametresi için varsayılan en uzun bekleme süresi (saniye). */
+export const DEFAULT_MAX_WAIT_SEC = 120;
+const DEFAULT_POLL_INTERVAL_MS = 1000;
 
 export interface McpServerDeps {
   rootDir: string;
@@ -61,6 +81,19 @@ export interface McpServerDeps {
   workDirOf: (episodeId: string) => string;
   locale?: MessageLocale;
   maxBudgetUsd?: number;
+  allowedDirs?: readonly string[];
+  pollIntervalMs?: number;
+  maxWaitSec?: number;
+  maxImageBytes?: number;
+}
+
+interface ProgressExtra {
+  signal: AbortSignal;
+  _meta?: { progressToken?: string | number };
+  sendNotification: (notification: {
+    method: "notifications/progress";
+    params: { progressToken: string | number; progress: number; total?: number; message?: string };
+  }) => Promise<void>;
 }
 
 /** MCP ajan mesajları için dil seçimi: varsayılan İngilizce, `YS_MCP_LOCALE=tr` ile Türkçe. */
@@ -97,14 +130,18 @@ function redactValue(value: unknown): unknown {
   return value;
 }
 
-function formatToolError(err: unknown, locale: MessageLocale) {
-  const code = isLocalizedError(err) ? err.text.key : "err.unknown";
+function formatErrorMessage(err: unknown, locale: MessageLocale): string {
   const raw = isLocalizedError(err)
     ? formatText(locale, err.text)
     : err instanceof Error
       ? err.message
       : String(err);
-  const text = redactSecrets(raw);
+  return redactSecrets(raw);
+}
+
+function formatToolError(err: unknown, locale: MessageLocale) {
+  const code = isLocalizedError(err) ? err.text.key : "err.unknown";
+  const text = formatErrorMessage(err, locale);
   return {
     isError: true as const,
     content: [{ type: "text" as const, text }],
@@ -175,6 +212,7 @@ export function createDefaultMcpDeps(
     workDirOf: (episodeId) => join(rootDir, ".data", "episodes", episodeId),
     locale: resolveMcpLocale(envCopy.YS_MCP_LOCALE),
     maxBudgetUsd: resolveMaxBudgetUsd(baseEnv.YS_MCP_MAX_BUDGET_USD),
+    allowedDirs: resolveAllowedDirs(baseEnv.YS_MCP_ALLOWED_DIRS),
   };
 }
 
@@ -200,7 +238,243 @@ function formatEstimatePayload(
   return { estimates: modes };
 }
 
-/** AI Video Factory MCP sunucusunu oluşturur ve Faz 1 araçlarını kaydeder. */
+async function buildEpisodeListPayload(
+  deps: McpServerDeps,
+  args: { status?: string; series?: string; q?: string; offset?: number; limit?: number } = {},
+) {
+  const list = await deps.repo.summaries();
+  const q = args.q?.trim().toLowerCase();
+  const series = args.series?.trim();
+  const statusFilter = args.status?.trim();
+  const offset = Math.max(0, Math.trunc(args.offset ?? 0));
+  const limit = Math.max(1, Math.min(100, Math.trunc(args.limit ?? 50)));
+
+  const filtered = list.episodes
+    .map((item) => ({
+      id: item.id,
+      createdAt: item.createdAt,
+      topic: item.input.topic,
+      title: item.title ?? null,
+      lang: item.input.lang,
+      series: item.input.series ?? null,
+      motionMode: item.input.motionMode ?? null,
+      status: summaryStatus(item),
+      waitingFor: item.waitingFor ?? null,
+      done: Object.keys(item.done),
+      counts: item.counts,
+      hasVideo: Boolean(item.render),
+      render: item.render ?? null,
+    }))
+    .filter((item) => {
+      if (statusFilter && item.status.status !== statusFilter) return false;
+      if (series && item.series !== series) return false;
+      if (q && !`${item.id} ${item.topic} ${item.title ?? ""}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+  return {
+    episodes: filtered.slice(offset, offset + limit),
+    total: filtered.length,
+    offset,
+    limit,
+    notices: list.notices,
+  };
+}
+
+function formatLastError(state: EpisodeState, locale: MessageLocale) {
+  if (!state.lastError) return null;
+  return {
+    stage: state.lastError.stage,
+    at: state.lastError.at,
+    message: state.lastError.text ? formatText(locale, state.lastError.text) : state.lastError.message,
+  };
+}
+
+async function buildEpisodeShowPayload(deps: McpServerDeps, episodeId: string, locale: MessageLocale) {
+  assertValidEpisodeId(episodeId);
+  const [state, costSnapshot] = await Promise.all([deps.repo.load(episodeId), deps.ledgerSnapshot()]);
+  const entries = costSnapshot.entries.filter((e) => e.episodeId === episodeId);
+  const summary = summarizeEpisode(state);
+  const { status, job } = await resolveLiveEpisodeStatus({
+    id: episodeId,
+    state,
+    status: runStatusOf(state),
+    getJob: deps.jobs.get,
+    isBusy: deps.jobs.isBusy,
+  });
+  const below = draftBelow(state);
+  const spentUsd = mediaSpentMicros(entries, episodeId) / 1_000_000;
+  const claudeUsd =
+    entries.filter((e) => e.capability === "llm" && !e.cacheHit).reduce((n, e) => n + e.estimateMicros, 0) /
+    1_000_000;
+
+  return {
+    summary,
+    status,
+    job: job ? { jobId: job.jobId, label: job.label, status: job.status, startedAt: job.startedAt, endedAt: job.endedAt } : null,
+    waitingFor: state.waitingFor ?? null,
+    waitingGates: state.waitingFor ? [state.waitingFor] : [],
+    approvals: state.approvals ?? {},
+    draftBelow: below,
+    package: state.package ?? null,
+    lastError: formatLastError(state, locale),
+    costs: {
+      budgetUsd: state.input.budgetUsd,
+      spentUsd,
+      claudeUsd,
+      agentCostUsd: state.agentCostUsd,
+      byStage: groupCosts(entries, (e) => e.stage ?? "—"),
+      byProvider: groupCosts(entries, (e) => e.providerId),
+    },
+  };
+}
+
+function buildActionDeps(deps: McpServerDeps): EpisodeActionDeps {
+  return {
+    store: deps.store,
+    repo: deps.repo,
+    isBusy: deps.jobs.isBusy,
+    startJob: (episodeId, label, cliArgs) => deps.jobs.start(episodeId, label, cliArgs),
+    cancelJob: deps.jobs.cancel,
+  };
+}
+
+function buildCreateDeps(deps: McpServerDeps) {
+  return {
+    store: deps.store,
+    repo: deps.repo,
+    providers: deps.providers,
+    startJob: (episodeId: string, label: string, cliArgs: string[]) => deps.jobs.start(episodeId, label, cliArgs),
+  };
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((done) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      done();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      done();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+function describeEpisodeProgress(state: EpisodeState, busy: boolean, statusName: string, locale: MessageLocale) {
+  const progressRaw = progressOf(state);
+  const progress = progressRaw ? { ...progressRaw, label: formatText(locale, progressRaw.label) } : null;
+  const lastActivity = state.activity?.at(-1);
+  const activityMessage = lastActivity
+    ? lastActivity.text
+      ? formatText(locale, lastActivity.text)
+      : lastActivity.msg
+    : undefined;
+  const stageLabel = progress?.label ?? formatText(locale, msg("mcp.progress.running", { stage: statusName }));
+  const message = activityMessage ?? (busy ? stageLabel : statusName === "error" ? formatText(locale, msg("mcp.progress.error")) : formatText(locale, msg("mcp.progress.done")));
+  const pct =
+    !busy && statusName !== "error"
+      ? 100
+      : (state.renderPct ??
+        (progress && progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0));
+  return { progress, pct, message };
+}
+
+/**
+ * İsteğe bağlı `wait` süresi boyunca bölüm işini izler ve istemci `progressToken` gönderdiyse
+ * `state.heartbeatAt` / `state.activity` değişikliklerinden `notifications/progress` bildirimi yollar.
+ */
+async function waitForEpisodeRun(
+  deps: McpServerDeps,
+  episodeIds: readonly string[],
+  waitSec: number | undefined,
+  extra: ProgressExtra,
+  locale: MessageLocale,
+): Promise<Record<string, unknown> | undefined> {
+  if (waitSec === undefined || !Number.isFinite(waitSec) || waitSec <= 0 || episodeIds.length === 0) {
+    return undefined;
+  }
+  const maxWait = deps.maxWaitSec ?? DEFAULT_MAX_WAIT_SEC;
+  const boundedWaitSec = Math.min(maxWait, Math.max(0, waitSec));
+  const pollMs = Math.max(5, deps.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS);
+  const deadline = Date.now() + boundedWaitSec * 1000;
+  const token = extra._meta?.progressToken;
+  let lastSignature = "";
+
+  for (;;) {
+    const snapshots = await Promise.all(
+      episodeIds.map(async (id) => {
+        const state = await deps.repo.load(id);
+        const fileStatus = runStatusOf(state);
+        const busy = await deps.jobs.isBusy(id, state, fileStatus.status);
+        const live = await resolveLiveEpisodeStatus({
+          id,
+          state,
+          status: { ...fileStatus },
+          getJob: deps.jobs.get,
+          isBusy: deps.jobs.isBusy,
+        });
+        const desc = describeEpisodeProgress(state, busy, live.status.status, locale);
+        return { id, state, busy, live, ...desc };
+      }),
+    );
+
+    const anyBusy = snapshots.some((s) => s.busy);
+    const avgPct = Math.round(snapshots.reduce((sum, s) => sum + s.pct, 0) / snapshots.length);
+    const lead = snapshots.find((s) => s.busy) ?? snapshots[snapshots.length - 1]!;
+    const signature = snapshots
+      .map((s) => `${s.id}:${s.pct}:${s.state.heartbeatAt ?? ""}:${s.state.activity?.length ?? 0}:${s.live.status.status}:${s.message}`)
+      .join("|");
+
+    if (token !== undefined && signature !== lastSignature) {
+      lastSignature = signature;
+      await extra.sendNotification({
+        method: "notifications/progress",
+        params: {
+          progressToken: token,
+          progress: avgPct,
+          total: 100,
+          message: redactSecrets(lead.message),
+        },
+      });
+    }
+
+    const timedOut = anyBusy && Date.now() >= deadline;
+    if (!anyBusy || extra.signal.aborted || timedOut) {
+      if (episodeIds.length === 1) {
+        const one = snapshots[0]!;
+        return {
+          waited: true,
+          completed: !one.busy,
+          timedOut,
+          status: one.live.status,
+          progress: one.progress,
+          waitingFor: one.state.waitingFor ?? null,
+          lastError: formatLastError(one.state, locale),
+          logs: deps.jobs.recentLogs(one.id),
+        };
+      }
+      return {
+        waited: true,
+        completed: !anyBusy,
+        timedOut,
+        episodes: snapshots.map((s) => ({
+          episodeId: s.id,
+          status: s.live.status,
+          progress: s.progress,
+          waitingFor: s.state.waitingFor ?? null,
+          lastError: formatLastError(s.state, locale),
+        })),
+      };
+    }
+
+    const remaining = deadline - Date.now();
+    await sleep(Math.min(pollMs, Math.max(1, remaining)), extra.signal);
+  }
+}
+
+/** AI Video Factory MCP sunucusunu oluşturur; Faz 1 ve Faz 2 araçları ile kaynaklarını kaydeder. */
 export function createMcpServer(deps: McpServerDeps): McpServer {
   const locale = deps.locale ?? resolveMcpLocale();
   const server = new McpServer({ name: "ai-video-factory", version: readPackageVersion(deps.rootDir) });
@@ -212,6 +486,68 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
       return formatToolError(e, locale);
     }
   };
+
+  server.registerResource(
+    "episodes",
+    "ys://episodes",
+    {
+      title: "Episodes",
+      description: "List of AI Video Factory episode summaries.",
+      mimeType: "application/json",
+    },
+    async (uri) => {
+      const payload = redactValue(await buildEpisodeListPayload(deps));
+      return {
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: "application/json",
+            text: JSON.stringify(payload, null, 2),
+          },
+        ],
+      };
+    },
+  );
+
+  server.registerResource(
+    "episode",
+    new ResourceTemplate("ys://episodes/{id}", {
+      list: async () => {
+        const list = await deps.repo.summaries();
+        return {
+          resources: list.episodes.map((item) => ({
+            uri: `ys://episodes/${item.id}`,
+            name: item.id,
+            title: redactSecrets(item.title ?? item.input.topic),
+            mimeType: "application/json",
+          })),
+        };
+      },
+    }),
+    {
+      title: "Episode Detail",
+      description: "Episode summary, gates, draftBelow scenes, publishing package, and costs (without timeline).",
+      mimeType: "application/json",
+    },
+    async (uri, variables) => {
+      try {
+        /* v8 ignore next */
+        const rawId = (Array.isArray(variables.id) ? variables.id[0] : variables.id) ?? "";
+        const payload = redactValue(await buildEpisodeShowPayload(deps, rawId, locale));
+        return {
+          contents: [
+            {
+              uri: uri.href,
+              mimeType: "application/json",
+              text: JSON.stringify(payload, null, 2),
+            },
+          ],
+        };
+      } catch (e) {
+        throw new Error(formatErrorMessage(e, locale));
+      }
+    },
+  );
 
   server.registerTool(
     "episode_list",
@@ -225,46 +561,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         limit: z.number().optional(),
       },
     },
-    (args) =>
-      runTool(async () => {
-        const list = await deps.repo.summaries();
-        const q = args.q?.trim().toLowerCase();
-        const series = args.series?.trim();
-        const statusFilter = args.status?.trim();
-        const offset = Math.max(0, Math.trunc(args.offset ?? 0));
-        const limit = Math.max(1, Math.min(100, Math.trunc(args.limit ?? 50)));
-
-        const filtered = list.episodes
-          .map((item) => ({
-            id: item.id,
-            createdAt: item.createdAt,
-            topic: item.input.topic,
-            title: item.title ?? null,
-            lang: item.input.lang,
-            series: item.input.series ?? null,
-            motionMode: item.input.motionMode ?? null,
-            status: summaryStatus(item),
-            waitingFor: item.waitingFor ?? null,
-            done: Object.keys(item.done),
-            counts: item.counts,
-            hasVideo: Boolean(item.render),
-            render: item.render ?? null,
-          }))
-          .filter((item) => {
-            if (statusFilter && item.status.status !== statusFilter) return false;
-            if (series && item.series !== series) return false;
-            if (q && !`${item.id} ${item.topic} ${item.title ?? ""}`.toLowerCase().includes(q)) return false;
-            return true;
-          });
-
-        return {
-          episodes: filtered.slice(offset, offset + limit),
-          total: filtered.length,
-          offset,
-          limit,
-          notices: list.notices,
-        };
-      }),
+    (args) => runTool(() => buildEpisodeListPayload(deps, args)),
   );
 
   server.registerTool(
@@ -275,52 +572,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         episodeId: z.string(),
       },
     },
-    (args) =>
-      runTool(async () => {
-        const episodeId = args.episodeId;
-        assertValidEpisodeId(episodeId);
-        const [state, costSnapshot] = await Promise.all([deps.repo.load(episodeId), deps.ledgerSnapshot()]);
-        const entries = costSnapshot.entries.filter((e) => e.episodeId === episodeId);
-        const summary = summarizeEpisode(state);
-        const { status, job } = await resolveLiveEpisodeStatus({
-          id: episodeId,
-          state,
-          status: runStatusOf(state),
-          getJob: deps.jobs.get,
-          isBusy: deps.jobs.isBusy,
-        });
-        const below = draftBelow(state);
-        const spentUsd = mediaSpentMicros(entries, episodeId) / 1_000_000;
-        const claudeUsd =
-          entries.filter((e) => e.capability === "llm" && !e.cacheHit).reduce((n, e) => n + e.estimateMicros, 0) /
-          1_000_000;
-
-        return {
-          summary,
-          status,
-          job: job ? { jobId: job.jobId, label: job.label, status: job.status, startedAt: job.startedAt, endedAt: job.endedAt } : null,
-          waitingFor: state.waitingFor ?? null,
-          waitingGates: state.waitingFor ? [state.waitingFor] : [],
-          approvals: state.approvals ?? {},
-          draftBelow: below,
-          package: state.package ?? null,
-          lastError: state.lastError
-            ? {
-                stage: state.lastError.stage,
-                at: state.lastError.at,
-                message: state.lastError.text ? formatText(locale, state.lastError.text) : state.lastError.message,
-              }
-            : null,
-          costs: {
-            budgetUsd: state.input.budgetUsd,
-            spentUsd,
-            claudeUsd,
-            agentCostUsd: state.agentCostUsd,
-            byStage: groupCosts(entries, (e) => e.stage ?? "—"),
-            byProvider: groupCosts(entries, (e) => e.providerId),
-          },
-        };
-      }),
+    (args) => runTool(() => buildEpisodeShowPayload(deps, args.episodeId, locale)),
   );
 
   server.registerTool(
@@ -402,7 +654,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
     "episode_create",
     {
       description:
-        "Create a normal topic-based episode with Studio validation. Does not start production by default (startRun defaults to false; pass startRun: true to start run --until script).",
+        "Create a normal topic-based episode with Studio validation. Does not start production by default (startRun defaults to false; pass startRun: true to start run --until script). Optional wait seconds monitors progress when startRun is true.",
       inputSchema: {
         topic: z.string().optional(),
         lang: z.string().optional(),
@@ -434,25 +686,277 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         agentModels: z.record(z.string(), z.string()).optional(),
         projectId: z.string().optional(),
         startRun: z.boolean().optional(),
+        wait: z.number().optional(),
       },
     },
-    (args) =>
+    (args, extra) =>
       runTool(async () => {
         const created = await createNormalEpisode(
-          {
-            store: deps.store,
-            repo: deps.repo,
-            providers: deps.providers,
-            startJob: (episodeId, label, cliArgs) => deps.jobs.start(episodeId, label, cliArgs),
-          },
+          buildCreateDeps(deps),
           args as CreateEpisodeBody,
           { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd },
         );
+        const waitResult =
+          created.job !== undefined
+            ? await waitForEpisodeRun(deps, [created.id], args.wait, extra as ProgressExtra, locale)
+            : undefined;
         return {
           episodeId: created.id,
           workId: created.workId,
           projectId: created.projectId,
           ...(created.job !== undefined ? { job: created.job } : { status: "idle" }),
+          ...(waitResult ?? {}),
+        };
+      }),
+  );
+
+  server.registerTool(
+    "episode_create_footage",
+    {
+      description:
+        "Create a vertical footage Short from local video/image files inside YS_MCP_ALLOWED_DIRS (startRun defaults to false; pass startRun: true to start run --until script).",
+      inputSchema: {
+        files: z.array(z.string()),
+        topic: z.string().optional(),
+        lang: z.string().optional(),
+        targetSec: z.number().optional(),
+        overlays: z.array(z.string()).optional(),
+        narration: z.boolean().optional(),
+        transcribe: z.boolean().optional(),
+        tier: z.string().optional(),
+        budgetUsd: z.number().optional(),
+        voiceId: z.string().optional(),
+        captions: z.boolean().optional(),
+        sfx: z.boolean().optional(),
+        music: z.boolean().optional(),
+        projectId: z.string().optional(),
+        startRun: z.boolean().optional(),
+        wait: z.number().optional(),
+      },
+    },
+    (args, extra) =>
+      runTool(async () => {
+        const budget = Number(args.budgetUsd ?? 5);
+        if (deps.maxBudgetUsd !== undefined && Number.isFinite(budget) && budget > deps.maxBudgetUsd) {
+          throw new LocalizedError(msg("api.budget.exceedsMax", { max: deps.maxBudgetUsd }));
+        }
+        if (!args.files.length) throw new LocalizedError(msg("api.footage.uploads"));
+        const uploads = await importLocalFootageFiles(deps.store, args.files, deps.allowedDirs ?? [], {
+          maxCount: 20,
+        });
+        const created = await createFootageEpisode(
+          buildCreateDeps(deps),
+          {
+            topic: args.topic,
+            lang: args.lang,
+            tier: args.tier,
+            budgetUsd: args.budgetUsd,
+            voiceId: args.voiceId,
+            captions: args.captions,
+            sfx: args.sfx,
+            music: args.music,
+            projectId: args.projectId,
+            footage: {
+              uploads: uploads.map((u) => ({ key: u.key, name: u.name })),
+              sec: args.targetSec,
+              narration: args.narration,
+              transcribe: args.transcribe,
+              texts: args.overlays,
+            },
+          },
+          { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd },
+        );
+        const waitResult =
+          created.job !== undefined
+            ? await waitForEpisodeRun(deps, [created.id], args.wait, extra as ProgressExtra, locale)
+            : undefined;
+        return {
+          episodeId: created.id,
+          workId: created.workId,
+          projectId: created.projectId,
+          uploads: uploads.map((u) => ({ key: u.key, name: u.name, size: u.size })),
+          ...(created.job !== undefined ? { job: created.job } : { status: "idle" }),
+          ...(waitResult ?? {}),
+        };
+      }),
+  );
+
+  server.registerTool(
+    "episode_create_motion",
+    {
+      description:
+        "Create a motion-graphics film episode with optional local image assets inside YS_MCP_ALLOWED_DIRS (startRun defaults to false; pass startRun: true to start run --until script).",
+      inputSchema: {
+        topic: z.string().optional(),
+        brief: z.string().optional(),
+        sec: z.number().optional(),
+        vertical: z.boolean().optional(),
+        colors: z.array(z.string()).optional(),
+        assets: z.array(z.string()).optional(),
+        narration: z.boolean().optional(),
+        lang: z.string().optional(),
+        tier: z.string().optional(),
+        budgetUsd: z.number().optional(),
+        voiceId: z.string().optional(),
+        captions: z.boolean().optional(),
+        sfx: z.boolean().optional(),
+        music: z.boolean().optional(),
+        projectId: z.string().optional(),
+        startRun: z.boolean().optional(),
+        wait: z.number().optional(),
+      },
+    },
+    (args, extra) =>
+      runTool(async () => {
+        const topic = args.topic ?? args.brief;
+        const budget = Number(args.budgetUsd ?? 5);
+        if (deps.maxBudgetUsd !== undefined && Number.isFinite(budget) && budget > deps.maxBudgetUsd) {
+          throw new LocalizedError(msg("api.budget.exceedsMax", { max: deps.maxBudgetUsd }));
+        }
+        const uploads = args.assets?.length
+          ? await importLocalFootageFiles(deps.store, args.assets, deps.allowedDirs ?? [], {
+              imagesOnly: true,
+              maxCount: MOTION.images,
+            })
+          : [];
+        const created = await createMotionEpisode(
+          buildCreateDeps(deps),
+          {
+            topic,
+            lang: args.lang,
+            tier: args.tier,
+            budgetUsd: args.budgetUsd,
+            voiceId: args.voiceId,
+            captions: args.captions,
+            sfx: args.sfx,
+            music: args.music,
+            projectId: args.projectId,
+            motion: {
+              uploads: uploads.map((u) => ({ key: u.key, name: u.name })),
+              sec: args.sec,
+              vertical: args.vertical,
+              colors: args.colors,
+              narration: args.narration,
+            },
+          },
+          { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd },
+        );
+        const waitResult =
+          created.job !== undefined
+            ? await waitForEpisodeRun(deps, [created.id], args.wait, extra as ProgressExtra, locale)
+            : undefined;
+        return {
+          episodeId: created.id,
+          workId: created.workId,
+          projectId: created.projectId,
+          ...(uploads.length ? { uploads: uploads.map((u) => ({ key: u.key, name: u.name, size: u.size })) } : {}),
+          ...(created.job !== undefined ? { job: created.job } : { status: "idle" }),
+          ...(waitResult ?? {}),
+        };
+      }),
+  );
+
+  server.registerTool(
+    "episode_create_youtube",
+    {
+      description:
+        "Create a YouTube analysis episode (requires rightsConfirmed: true; startRun defaults to false, pass startRun: true to start analysis).",
+      inputSchema: {
+        url: z.string(),
+        rightsConfirmed: z.boolean(),
+        count: z.number().optional(),
+        minSec: z.number().optional(),
+        maxSec: z.number().optional(),
+        transcribe: z.boolean().optional(),
+        topic: z.string().optional(),
+        lang: z.string().optional(),
+        tier: z.string().optional(),
+        budgetUsd: z.number().optional(),
+        captions: z.boolean().optional(),
+        sfx: z.boolean().optional(),
+        music: z.boolean().optional(),
+        projectId: z.string().optional(),
+        startRun: z.boolean().optional(),
+        wait: z.number().optional(),
+      },
+    },
+    (args, extra) =>
+      runTool(async () => {
+        const created = await createYoutubeEpisode(
+          buildCreateDeps(deps),
+          {
+            topic: args.topic,
+            lang: args.lang,
+            tier: args.tier,
+            budgetUsd: args.budgetUsd,
+            captions: args.captions,
+            sfx: args.sfx,
+            music: args.music,
+            projectId: args.projectId,
+            youtube: {
+              url: args.url,
+              count: args.count,
+              minSec: args.minSec,
+              maxSec: args.maxSec,
+              transcribe: args.transcribe,
+              rights: args.rightsConfirmed === true,
+            },
+          },
+          { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd },
+        );
+        const waitResult =
+          created.job !== undefined
+            ? await waitForEpisodeRun(deps, [created.id], args.wait, extra as ProgressExtra, locale)
+            : undefined;
+        return {
+          episodeId: created.id,
+          workId: created.workId,
+          projectId: created.projectId,
+          ...(created.job !== undefined ? { job: created.job } : { status: "idle" }),
+          ...(waitResult ?? {}),
+        };
+      }),
+  );
+
+  server.registerTool(
+    "episode_make_shorts",
+    {
+      description:
+        "Create vertical Short episodes from selected candidates of a YouTube analysis episode (startRun defaults to false unless startRun: true and review is false).",
+      inputSchema: {
+        episodeId: z.string(),
+        candidates: z.array(z.string()),
+        review: z.boolean().optional(),
+        music: z.boolean().optional(),
+        startRun: z.boolean().optional(),
+        wait: z.number().optional(),
+      },
+    },
+    (args, extra) =>
+      runTool(async () => {
+        const res = await makeYoutubeShorts(
+          {
+            store: deps.store,
+            repo: deps.repo,
+            isBusy: deps.jobs.isBusy,
+            startJob: (episodeId, label, cliArgs) => deps.jobs.start(episodeId, label, cliArgs),
+          },
+          {
+            episodeId: args.episodeId,
+            candidates: args.candidates,
+            review: args.review,
+            music: args.music,
+            startRun: args.startRun === true,
+            maxBudgetUsd: deps.maxBudgetUsd,
+          },
+        );
+        const waitResult =
+          res.jobs.length > 0
+            ? await waitForEpisodeRun(deps, res.ids, args.wait, extra as ProgressExtra, locale)
+            : undefined;
+        return {
+          ...res,
+          ...(waitResult ?? {}),
         };
       }),
   );
@@ -460,15 +964,17 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
   server.registerTool(
     "episode_run",
     {
-      description: "Start a detached pipeline run for an episode (supporting until/from/only stage filters); refuses if busy.",
+      description:
+        "Start a detached pipeline run for an episode (supporting until/from/only stage filters); refuses if busy. Optional wait seconds polls and emits notifications/progress.",
       inputSchema: {
         episodeId: z.string(),
         until: z.string().optional(),
         from: z.string().optional(),
         only: z.string().optional(),
+        wait: z.number().optional(),
       },
     },
-    (args) =>
+    (args, extra) =>
       runTool(async () => {
         const episodeId = args.episodeId;
         assertValidEpisodeId(episodeId);
@@ -490,7 +996,8 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
           cliArgs,
           { heartbeatAt: state.heartbeatAt, fileStatus: runStatusOf(state).status },
         );
-        return { ...job };
+        const waitResult = await waitForEpisodeRun(deps, [episodeId], args.wait, extra as ProgressExtra, locale);
+        return { ...job, ...(waitResult ?? {}) };
       }),
   );
 
@@ -506,9 +1013,10 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         index: z.number().optional(),
         force: z.boolean().optional(),
         startRun: z.boolean().optional(),
+        wait: z.number().optional(),
       },
     },
-    (args) =>
+    (args, extra) =>
       runTool(async () => {
         const result = await approveEpisodeGate(
           {
@@ -525,8 +1033,231 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
             startRun: args.startRun,
           },
         );
-        return { ...result };
+        const waitResult =
+          result.job !== undefined
+            ? await waitForEpisodeRun(deps, [args.episodeId], args.wait, extra as ProgressExtra, locale)
+            : undefined;
+        return { ...result, ...(waitResult ?? {}) };
       }),
+  );
+
+  server.registerTool(
+    "episode_replan",
+    {
+      description: "Re-create vector shots with a producer note via dispatchEpisodeAction and run the episode.",
+      inputSchema: {
+        episodeId: z.string(),
+        shotIds: z.array(z.string()),
+        note: z.string(),
+        wait: z.number().optional(),
+      },
+    },
+    (args, extra) =>
+      runTool(async () => {
+        if (!args.shotIds.length) throw new LocalizedError(msg("mcp.action.badShots"));
+        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, {
+          type: "replan",
+          shotIds: args.shotIds,
+          note: args.note,
+        });
+        const job = deps.jobs.get(args.episodeId);
+        const waitResult = await waitForEpisodeRun(deps, [args.episodeId], args.wait, extra as ProgressExtra, locale);
+        return { ok: true, episodeId: args.episodeId, job, ...(waitResult ?? {}) };
+      }),
+  );
+
+  server.registerTool(
+    "episode_redraw",
+    {
+      description: "Redraw selected shots with a new seed via dispatchEpisodeAction and run the episode.",
+      inputSchema: {
+        episodeId: z.string(),
+        shotIds: z.array(z.string()),
+        wait: z.number().optional(),
+      },
+    },
+    (args, extra) =>
+      runTool(async () => {
+        if (!args.shotIds.length) throw new LocalizedError(msg("mcp.action.badShots"));
+        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, {
+          type: "redraw",
+          shotIds: args.shotIds,
+        });
+        const job = deps.jobs.get(args.episodeId);
+        const waitResult = await waitForEpisodeRun(deps, [args.episodeId], args.wait, extra as ProgressExtra, locale);
+        return { ok: true, episodeId: args.episodeId, job, ...(waitResult ?? {}) };
+      }),
+  );
+
+  server.registerTool(
+    "episode_edit_narration",
+    {
+      description: "Edit a scene's narration before script approval via dispatchEpisodeAction.",
+      inputSchema: {
+        episodeId: z.string(),
+        sceneId: z.string(),
+        narration: z.string(),
+        fingerprint: z.string().optional(),
+      },
+    },
+    (args) =>
+      runTool(async () => {
+        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, {
+          type: "edit-narration",
+          sceneId: args.sceneId,
+          narration: args.narration,
+          fingerprint: args.fingerprint,
+        });
+        return { ok: true, episodeId: args.episodeId, sceneId: args.sceneId };
+      }),
+  );
+
+  server.registerTool(
+    "episode_rewrite_script",
+    {
+      description: "Rewrite the episode script using gathered sources via dispatchEpisodeAction.",
+      inputSchema: {
+        episodeId: z.string(),
+        wait: z.number().optional(),
+      },
+    },
+    (args, extra) =>
+      runTool(async () => {
+        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, { type: "rewrite-script" });
+        const job = deps.jobs.get(args.episodeId);
+        const waitResult = await waitForEpisodeRun(deps, [args.episodeId], args.wait, extra as ProgressExtra, locale);
+        return { ok: true, episodeId: args.episodeId, job, ...(waitResult ?? {}) };
+      }),
+  );
+
+  server.registerTool(
+    "episode_set_options",
+    {
+      description: "Toggle episode options (captions, sfx, music, short, world) via dispatchEpisodeAction.",
+      inputSchema: {
+        episodeId: z.string(),
+        captions: z.boolean().optional(),
+        sfx: z.boolean().optional(),
+        music: z.boolean().optional(),
+        short: z.boolean().optional(),
+        world: z.boolean().optional(),
+      },
+    },
+    (args) =>
+      runTool(async () => {
+        const updates: EpisodeAction[] = [];
+        if (args.captions !== undefined) updates.push({ type: "set-captions", enabled: args.captions });
+        if (args.sfx !== undefined) updates.push({ type: "set-sfx", enabled: args.sfx });
+        if (args.music !== undefined) updates.push({ type: "set-music", enabled: args.music });
+        if (args.short !== undefined) updates.push({ type: "set-short", enabled: args.short });
+        if (args.world !== undefined) updates.push({ type: "set-world", enabled: args.world });
+        if (!updates.length) throw new LocalizedError(msg("mcp.options.empty"));
+        const actionDeps = buildActionDeps(deps);
+        for (const action of updates) {
+          await dispatchEpisodeAction(actionDeps, args.episodeId, action);
+        }
+        const state = await deps.repo.load(args.episodeId);
+        return {
+          ok: true,
+          episodeId: args.episodeId,
+          options: {
+            captions: state.input.captions !== false,
+            sfx: state.input.sfx !== false,
+            music: state.input.music !== false,
+            short: state.input.short !== false,
+            world: state.input.world === true,
+          },
+        };
+      }),
+  );
+
+  server.registerTool(
+    "episode_delete",
+    {
+      description: "Delete an episode, its local render directory, and linked video works; refuses if busy.",
+      inputSchema: {
+        episodeId: z.string(),
+      },
+    },
+    (args) =>
+      runTool(async () => {
+        await deleteEpisodeById(
+          {
+            store: deps.store,
+            repo: deps.repo,
+            workDirOf: deps.workDirOf,
+            forgetJob: deps.jobs.forget,
+            isBusy: deps.jobs.isBusy,
+          },
+          args.episodeId,
+        );
+        return { ok: true, episodeId: args.episodeId };
+      }),
+  );
+
+  server.registerTool(
+    "episode_cancel",
+    {
+      description: "Cancel a running CLI job started by this MCP server via cancelCliJob.",
+      inputSchema: {
+        episodeId: z.string(),
+      },
+    },
+    (args) =>
+      runTool(async () => {
+        const before = deps.jobs.get(args.episodeId);
+        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, { type: "cancel" });
+        const after = deps.jobs.get(args.episodeId) ?? null;
+        return {
+          ok: true,
+          episodeId: args.episodeId,
+          cancelled: before?.status === "running",
+          job: after,
+        };
+      }),
+  );
+
+  server.registerTool(
+    "episode_get_image",
+    {
+      description:
+        "Return an episode still, preview, thumbnail, keyframe, or concept image as MCP image content (base64 PNG/JPEG/WebP). Validates store key ownership and size cap.",
+      inputSchema: {
+        episodeId: z.string(),
+        key: z.string().optional(),
+        kind: z.enum(["thumbnail", "still", "preview", "keyframe", "concept"]).optional(),
+        shotId: z.string().optional(),
+        entityId: z.string().optional(),
+        index: z.number().optional(),
+      },
+    },
+    async (args) => {
+      try {
+        const image = await getEpisodeImage(
+          { store: deps.store, repo: deps.repo, rootDir: deps.rootDir, workDirOf: deps.workDirOf },
+          {
+            episodeId: args.episodeId,
+            key: args.key,
+            kind: args.kind,
+            shotId: args.shotId,
+            entityId: args.entityId,
+            index: args.index,
+            maxBytes: deps.maxImageBytes ?? MAX_MCP_IMAGE_BYTES,
+          },
+        );
+        return {
+          content: [{ type: "image" as const, data: image.data, mimeType: image.mimeType }],
+          structuredContent: {
+            episodeId: image.episodeId,
+            key: redactSecrets(image.key),
+            mimeType: image.mimeType,
+            byteLength: image.byteLength,
+          },
+        };
+      } catch (e) {
+        return formatToolError(e, locale);
+      }
+    },
   );
 
   server.registerTool(
