@@ -99,9 +99,21 @@ describe("OpenAI-compatible chat backend (runOpenAi)", () => {
       type: "json_schema",
       json_schema: {
         name: "vector-designer_character",
-        strict: true,
+        strict: false,
         schema: expect.objectContaining({ type: "object", required: ["title", "n"] }),
       },
+    });
+
+    // Varsayılanlı alanlar strict:false ile JSON Schema required dışında kalır ve Zod tarafından doldurulur.
+    const SchemaWithDefault = z.object({ title: z.string(), count: z.number().int().default(3) });
+    const fDef = fakeFetch(() => jsonRes({ choices: [{ message: { content: '{"title":"Def"}' } }] }));
+    const rDef = await runStructured(
+      { name: "director", model: "openai:ollama:qwen:7b", system: "SYS", prompt: "P", schema: SchemaWithDefault },
+      { openaiProviders: [ollama()], openAiOptions: { fetchFn: fDef.fetch } },
+    );
+    expect(rDef.data).toEqual({ title: "Def", count: 3 });
+    expect(fDef.calls[0]!.body.response_format).toMatchObject({
+      json_schema: { strict: false, schema: expect.objectContaining({ required: ["title"] }) },
     });
     const sentMsgs = f1.calls[0]!.body.messages as { role: string; content: string }[];
     expect(sentMsgs[0]!.role).toBe("system");
@@ -166,7 +178,7 @@ describe("OpenAI-compatible chat backend (runOpenAi)", () => {
     expect(f2.calls).toHaveLength(1);
     expect(f2.calls[0]!.body.response_format).toBeUndefined();
 
-    // 422 json_schema hatası da aynı fallback'i tetikler; ama 400 ilgisiz hata düşüş yapmaz ve ham gövdeyi sızdırmaz.
+    // 422 json_schema, 400 "Unsupported parameter" ve 400 "strict" hataları fallback tetikler; baseUrl değişince cache sıfırdan başlar.
     const f422 = fakeFetch((_u, _i, idx) =>
       idx === 0
         ? jsonRes({ detail: "json_schema unsupported" }, 422)
@@ -177,6 +189,32 @@ describe("OpenAI-compatible chat backend (runOpenAi)", () => {
       { openaiProviders: [ollama()], openAiOptions: { fetchFn: f422.fetch } },
     );
     expect(r422.data).toEqual({ title: "422ok", n: 9 });
+
+    // Aynı instance+model için farklı baseUrl verildiğinde response_format yeniden denenir ve Unsupported parameter yakalanır.
+    const fBase = fakeFetch((_u, _i, idx) =>
+      idx === 0
+        ? jsonRes({ error: { message: "Unsupported parameter" } }, 400)
+        : jsonRes({ choices: [{ message: { content: '{"title":"NewBase","n":3}' } }] }),
+    );
+    const rBase = await runStructured(
+      { name: "director", model: "openai:ollama:qwen:7b", system: "S", prompt: "P", schema: Schema },
+      { openaiProviders: [ollama({ baseUrl: "http://127.0.0.1:11435" })], openAiOptions: { fetchFn: fBase.fetch } },
+    );
+    expect(rBase.data).toEqual({ title: "NewBase", n: 3 });
+    expect(fBase.calls[0]!.body.response_format).toBeDefined();
+    expect(fBase.calls[1]!.body.response_format).toBeUndefined();
+
+    // 400 "strict" mesajı da fallback tetikler.
+    const fStrict = fakeFetch((_u, _i, idx) =>
+      idx === 0
+        ? jsonRes({ error: { message: "Invalid strict option" } }, 400)
+        : jsonRes({ choices: [{ message: { content: '{"title":"StrictOk","n":4}' } }] }),
+    );
+    const rStrict = await runStructured(
+      { name: "director", model: "openai:ollama:qwen:7b", system: "S", prompt: "P", schema: Schema },
+      { openaiProviders: [ollama({ baseUrl: "http://127.0.0.1:11436" })], openAiOptions: { fetchFn: fStrict.fetch } },
+    );
+    expect(rStrict.data).toEqual({ title: "StrictOk", n: 4 });
 
     clearOpenAiJsonSchemaCache();
     const f400Other = fakeFetch(() => new Response("prompt: TOP_SECRET_PROMPT bad syntax", { status: 400 }));
@@ -239,7 +277,7 @@ describe("OpenAI-compatible chat backend (runOpenAi)", () => {
     expect(errExhaust.costUsd).toBeCloseTo(3 * ((500 * 2 + 50 * 8) / 1_000_000), 8);
   });
 
-  it("retries 429, 5xx, and network errors (2 retries), and maps images to data URLs", async () => {
+  it("retries 408, 429, 5xx, and network errors (2 retries), and maps images to data URLs", async () => {
     vi.useFakeTimers();
     const fRetry = fakeFetch((_u, _i, idx) => {
       if (idx === 0) return new Response("prompt: HIDE_ME rate limit", { status: 429 });
@@ -322,6 +360,21 @@ describe("OpenAI-compatible chat backend (runOpenAi)", () => {
     );
     await vi.advanceTimersByTimeAsync(2000);
     expect((await pTypeErr).data.n).toBe(1);
+    vi.useRealTimers();
+
+    // 408 Request Timeout geçicidir (retry yapılır).
+    vi.useFakeTimers();
+    const f408 = fakeFetch((_u, _i, idx) =>
+      idx === 0
+        ? new Response("request timeout", { status: 408 })
+        : jsonRes({ choices: [{ message: { content: '{"title":"Ok408","n":8}' } }] }),
+    );
+    const p408 = runStructured(
+      { name: "director", model: "openai:ollama:qwen:7b", system: "S", prompt: "P", schema: Schema },
+      { openaiProviders: [ollama()], openAiOptions: { fetchFn: f408.fetch } },
+    );
+    await vi.advanceTimersByTimeAsync(2000);
+    expect((await p408).data).toEqual({ title: "Ok408", n: 8 });
     vi.useRealTimers();
   });
 

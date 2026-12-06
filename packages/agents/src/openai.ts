@@ -55,7 +55,7 @@ function isResponseFormatRejection(err: unknown): boolean {
   return (
     err instanceof OpenAiHttpError &&
     (err.status === 400 || err.status === 422) &&
-    /response[_ ]?format|json[_ ]?schema/i.test(err.reason ?? "")
+    /response[_ ]?format|json[_ ]?schema|\bstrict\b|unsupported parameter/i.test(err.reason ?? "")
   );
 }
 
@@ -119,11 +119,12 @@ export async function runOpenAi<T>(
   const timer = setTimeout(() => abort.abort(), timeoutMs);
 
   const networkOpts = buildNetworkOptions(undefined, deps.openAiOptions, { timeoutMs });
-  const endpoint = `${openAiBaseRoot(instance.baseUrl)}/v1/chat/completions`;
+  const baseRoot = openAiBaseRoot(instance.baseUrl);
+  const endpoint = `${baseRoot}/v1/chat/completions`;
   const outputSchema = toOutputSchema(call.schema);
   const schemaJson = JSON.stringify(outputSchema);
   const schemaName = sanitizeSchemaName(call.name);
-  const cacheKey = `${instance.id}:${choice.model}`;
+  const cacheKey = `${instance.id}:${baseRoot}:${choice.model}`;
 
   let useJsonSchema = !jsonSchemaUnsupported.has(cacheKey);
   const promptWithSchema = `${call.prompt}\n\n${schemaPromptInstruction(schemaJson)}`;
@@ -145,7 +146,8 @@ export async function runOpenAi<T>(
               type: "json_schema",
               json_schema: {
                 name: schemaName,
-                strict: true,
+                // toOutputSchema (io:"input") varsayılanlı alanları required dışında bırakır; strict:false Zod uyumluluğunu korur.
+                strict: false,
                 schema: outputSchema,
               },
             },
@@ -212,7 +214,7 @@ export async function runOpenAi<T>(
     }
     if (e instanceof AgentError) throw e;
     if (e instanceof OpenAiHttpError) {
-      throw new AgentError(e.text, totalCost, model, call.name, e.status === 429 || e.status >= 500);
+      throw new AgentError(e.text, totalCost, model, call.name, e.status === 408 || e.status === 429 || e.status >= 500);
     }
     if (e instanceof LocalizedError) {
       const transient = e.text.key === "api.config.openaiRequestTimeout";
