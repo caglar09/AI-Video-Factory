@@ -1,10 +1,12 @@
 "use client";
 
 import { RENDER_GL_VALUES, type ConfigFieldKey, type ConfigSource, type ExecPathKey, type SecretKey } from "@ys/core/config";
+import type { ModelSettings } from "@ys/core/models";
 import { useState, type ReactNode } from "react";
 import type { ConfigUpdateBody, ProbeResponse, StudioConfigSnapshot } from "../../lib/config-types";
 import type { MessageKey } from "../../lib/i18n";
 import { useI18n } from "../locale-provider";
+import { OpenAiProvidersSection } from "./openai-providers";
 
 type TabId = "image" | "video" | "audio" | "agents" | "tools" | "infra";
 
@@ -94,10 +96,12 @@ function ProviderCard({
 export function ConfigCenter({
   config,
   onConfigChange,
+  onOpenAiModelsChange,
   agentsSlot,
 }: {
   config: StudioConfigSnapshot;
   onConfigChange: (next: StudioConfigSnapshot) => void;
+  onOpenAiModelsChange?: (nextModels: ModelSettings) => void;
   agentsSlot: ReactNode;
 }) {
   const { t } = useI18n();
@@ -677,6 +681,14 @@ export function ConfigCenter({
             {renderTextField("YS_AGENT_TIMEOUT_MS")}
             {renderTextField("YS_CLAUDE_CONCURRENCY")}
           </ProviderCard>
+          <OpenAiProvidersSection
+            state={config.openaiProviders}
+            allowSecrets={config.flags.allowSecrets}
+            onSaved={(next) => {
+              onConfigChange(next.config);
+              if (next.models) onOpenAiModelsChange?.(next.models);
+            }}
+          />
           {agentsSlot}
         </div>
       )}

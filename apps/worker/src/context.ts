@@ -12,13 +12,15 @@ let shared:
       store: ReturnType<typeof createStoreFromEnv>;
       ledger: CostLedger;
       providers: ReturnType<typeof createProvidersFromEnv>["providers"];
+      providersSignature: string;
       health: HealthTracker;
     }
   | undefined;
 
 /**
  * Her çalıştırmaya ayrı pipeline (günlük tamponu, aşama ve model seçimi örnek başına; aynı anda iki bölüm koşarsa
- * karışmasın). Depo, defter (DB bağlantısı), sağlayıcılar ve sağlık takibi süreç başına paylaşılır.
+ * karışmasın). Depo, defter (DB bağlantısı) ve sağlık takibi süreç başına paylaşılır; OpenAI uyumlu sağlayıcı
+ * yapılandırması değiştiğinde adaptör listesi yeniden kurulur.
  */
 export function getPipeline(log: (message: string) => void): EpisodePipeline {
   const env = process.env;
@@ -29,14 +31,33 @@ export function getPipeline(log: (message: string) => void): EpisodePipeline {
     dotenv: dotenvState.dotenv,
     dotenvLoadedKeys: dotenvState.loadedKeys,
   });
-  setRuntimeEnv(effective.env);
-  shared ??= {
-    store: createStoreFromEnv(env),
-    ledger: env.LEDGER === "db" && env.DATABASE_URL ? new DbCostLedger(createDb(env.DATABASE_URL)) : new JsonlLedger(".data/ledger.jsonl"),
-    providers: createProvidersFromEnv(effective.env).providers,
-    // Sağlayıcı sağlığı süreç boyunca ortak: bir çalıştırmada çöken sağlayıcı diğerinde de soğumada sayılır.
-    health: new HealthTracker(),
-  };
+  setRuntimeEnv(effective.env, undefined, {
+    rootDir: process.cwd(),
+    dotenv: dotenvState.dotenv,
+    dotenvLoadedKeys: dotenvState.loadedKeys,
+  });
+
+  const providersSignature = JSON.stringify(effective.openaiProviders);
+  const buildProviders = () =>
+    createProvidersFromEnv(effective.env, undefined, undefined, undefined, {
+      providers: effective.openaiProviders,
+      warnings: effective.openaiProviderWarnings,
+    }).providers;
+
+  if (!shared) {
+    shared = {
+      store: createStoreFromEnv(env),
+      ledger: env.LEDGER === "db" && env.DATABASE_URL ? new DbCostLedger(createDb(env.DATABASE_URL)) : new JsonlLedger(".data/ledger.jsonl"),
+      providers: buildProviders(),
+      providersSignature,
+      // Sağlayıcı sağlığı süreç boyunca ortak: bir çalıştırmada çöken sağlayıcı diğerinde de soğumada sayılır.
+      health: new HealthTracker(),
+    };
+  } else if (shared.providersSignature !== providersSignature) {
+    shared.providers = buildProviders();
+    shared.providersSignature = providersSignature;
+  }
+
   const { store, ledger, providers, health } = shared;
   const gateway = new MediaGateway({ providers, store, ledger, health, log });
   return new EpisodePipeline({

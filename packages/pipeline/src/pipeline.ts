@@ -4,7 +4,22 @@ import { collectVoiceAudit, type VoiceMeasure } from "./voice-audit.ts";
 import { loadPronunciationBook, pronunciationLanguage, pronunciationRulesFingerprint, pronunciationTerms, pronunciationTermsFingerprint } from "./pronunciation-settings.ts";
 import { PronunciationEntry, pronunciationTermKey, type PronunciationBook } from "@ys/core";
 import { measureVoiceAudio } from "@ys/video/voice-audit";
-import { acpAllowed, AGENT_ROLES, MODEL_CHOICES, parseAcpChoice, redactMsg, redactSecrets, sanitizeWorkText, shotIntentText, type AcpBackend, type AgentRole, type ModelSetting } from "@ys/core";
+import {
+  acpAllowed,
+  AGENT_ROLES,
+  isOpenAiModelAllowed,
+  MODEL_CHOICES,
+  parseAcpChoice,
+  parseOpenAiChoice,
+  redactMsg,
+  redactSecrets,
+  sanitizeWorkText,
+  shotIntentText,
+  type AcpBackend,
+  type AgentRole,
+  type ModelSetting,
+  type OpenAiProviderConfig,
+} from "@ys/core";
 import type { auditRenderedVideo } from "@ys/video/audit";
 import { collectRenderAudit, pendingRenderAudit } from "./render-audit.ts";
 import { compareRenderedStyle, styleSamples } from "./style-comparison.ts";
@@ -394,9 +409,16 @@ export class EpisodePipeline {
   private models: ModelSettings = {};
   /** Tanımlı ACP ajanları; model seçimiyle birlikte okunur. */
   private acp: AcpBackend[] = [];
+  /** Tanımlı OpenAI uyumlu sağlayıcılar; model seçimiyle birlikte okunur. */
+  private openaiProviders: OpenAiProviderConfig[] = [];
   private get agentDeps(): AgentDeps {
-    // Testlerin verdiği ajanlar (deps.agentDeps.acp) depodakileri ezer.
-    return { acp: this.acp, ...this.deps.agentDeps, models: { ...this.deps.agentDeps?.models, ...this.models } };
+    // Testlerin verdiği ajanlar (deps.agentDeps.acp / openaiProviders) depodakileri ezer.
+    return {
+      acp: this.acp,
+      openaiProviders: this.openaiProviders,
+      ...this.deps.agentDeps,
+      models: { ...this.deps.agentDeps?.models, ...this.models },
+    };
   }
 
   private agentOverridesFor(state: EpisodeState): ModelSettings {
@@ -409,9 +431,14 @@ export class EpisodePipeline {
         if (Object.hasOwn(AGENT_ROLES, role) && typeof value === "string") {
           if ((MODEL_CHOICES as readonly string[]).includes(value)) valid = true;
           else {
-            const choice = parseAcpChoice(value);
-            const backend = choice && this.acp.find((candidate) => candidate.id === choice.backend);
-            valid = Boolean(backend && acpAllowed(backend, allowedAcpCommands()) && [...backend.models, ...backend.custom].some((model) => model.id === choice!.model));
+            const acpChoice = parseAcpChoice(value);
+            const backend = acpChoice && this.acp.find((candidate) => candidate.id === acpChoice.backend);
+            if (backend && acpAllowed(backend, allowedAcpCommands()) && [...backend.models, ...backend.custom].some((model) => model.id === acpChoice!.model)) {
+              valid = true;
+            } else {
+              const openaiChoice = parseOpenAiChoice(value);
+              valid = Boolean(openaiChoice && isOpenAiModelAllowed(openaiChoice, this.openaiProviders));
+            }
           }
         }
         if (valid) accepted[role as AgentRole] = value as ModelSetting;
@@ -673,7 +700,7 @@ export class EpisodePipeline {
 
   private async runLocked(id: string, opts: RunEpisodeOptions): Promise<EpisodeState> {
     const state = await this.load(id);
-    ({ models: this.models, acp: this.acp } = await loadAgentSettings(this.deps.store));
+    ({ models: this.models, acp: this.acp, openaiProviders: this.openaiProviders } = await loadAgentSettings(this.deps.store));
     const overrides = this.agentOverridesFor(state);
     const firstStage = opts.only ?? STAGES.find((stage) => !state.done[stage]) ?? "clips";
     this.currentStage = firstStage;

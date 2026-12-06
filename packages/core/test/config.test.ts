@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   cleanConfigSettings,
+  cleanConfigSettingsWithWarnings,
   getRuntimeEnv,
+  getRuntimeEnvMeta,
   isLocalizedError,
+  isManagedSecretKey,
   isSafeExecPath,
   mergeEffectiveEnv,
   readRuntimeEnv,
@@ -42,6 +45,11 @@ describe("runtime-env overlay", () => {
       expect(readRuntimeEnv("YS_TEST_RUNTIME_KEY")).toBeUndefined();
       expect(getRuntimeEnv()).not.toHaveProperty("YS_TEST_RUNTIME_KEY");
 
+      resetRuntimeEnv();
+      expect(getRuntimeEnvMeta()).toBeUndefined();
+      const loadedKeys = new Set(["DOTENV_K"]);
+      setRuntimeEnv({ DOTENV_K: "v" }, undefined, { rootDir: "/tmp/r", dotenv: { DOTENV_K: "v" }, dotenvLoadedKeys: loadedKeys });
+      expect(getRuntimeEnvMeta()).toEqual({ rootDir: "/tmp/r", dotenv: { DOTENV_K: "v" }, dotenvLoadedKeys: loadedKeys });
       resetRuntimeEnv();
       process.env.YS_TEST_RUNTIME_KEY = "from-proc";
       expect(readRuntimeEnv("YS_TEST_RUNTIME_KEY")).toBe("from-proc");
@@ -186,5 +194,85 @@ describe("config validation and precedence", () => {
 
     expect(result.sources.YS_RENDER_GL).toBe("default");
     expect(result.sources.GEMINI_API_KEY).toBe("none");
+  });
+
+  it("handles openaiProviders, dynamic secrets, and shell-only YS_ALLOWED_REMOTE_HOSTS", () => {
+    expect(isManagedSecretKey("FAL_KEY")).toBe(true);
+    expect(isManagedSecretKey("OPENAI_COMPAT_KEY__OPENROUTER")).toBe(true);
+    expect(isManagedSecretKey("OTHER")).toBe(false);
+
+    const withWarnings = cleanConfigSettingsWithWarnings({
+      values: { YS_RENDER_GL: "angle" },
+      openaiProviders: [
+        { id: "local", label: "Local", baseUrl: "http://localhost:11434/" },
+        { id: "remote-bad", label: "Bad", baseUrl: "https://evil.example.com" },
+      ],
+    });
+    expect(withWarnings.config.openaiProviders).toHaveLength(1);
+    expect(withWarnings.openaiProviderWarnings[0]?.id).toBe("remote-bad");
+
+    const cleaned = cleanConfigSettings({
+      values: { YS_RENDER_GL: "angle" },
+      openaiProviders: [
+        { id: "local", label: "Local", baseUrl: "http://localhost:11434/" },
+        { id: "remote-bad", label: "Bad", baseUrl: "https://evil.example.com" },
+      ],
+    });
+    expect(cleaned.openaiProviders).toHaveLength(1);
+    expect(cleaned.openaiProviders![0]?.id).toBe("local");
+
+    const merged = mergeEffectiveEnv({
+      baseEnv: {
+        YS_ALLOWED_REMOTE_HOSTS: "from-dotenv.evil",
+        OPENAI_COMPAT_KEY__SHELL: "sk-shell",
+      },
+      dotenv: {
+        YS_ALLOWED_REMOTE_HOSTS: "from-dotenv.evil",
+        OPENAI_COMPAT_KEY__PANEL: "from-dotenv",
+        YS_OPENAI_PROVIDERS: "[]",
+      },
+      dotenvLoadedKeys: new Set(["YS_ALLOWED_REMOTE_HOSTS", "OPENAI_COMPAT_KEY__PANEL", "YS_OPENAI_PROVIDERS"]),
+      configValues: {},
+      secrets: {
+        OPENAI_COMPAT_KEY__PANEL: "panel-secret",
+      },
+      openaiProviders: cleaned.openaiProviders,
+    });
+    expect(merged.env.YS_ALLOWED_REMOTE_HOSTS).toBeUndefined();
+    expect(merged.sources.YS_ALLOWED_REMOTE_HOSTS).toBe("none");
+    expect(merged.env.OPENAI_COMPAT_KEY__SHELL).toBe("sk-shell");
+    expect(merged.sources.OPENAI_COMPAT_KEY__SHELL).toBe("shell");
+    expect(merged.env.OPENAI_COMPAT_KEY__PANEL).toBe("panel-secret");
+    expect(merged.sources.OPENAI_COMPAT_KEY__PANEL).toBe("panel");
+    expect(merged.sources.YS_OPENAI_PROVIDERS).toBe("panel");
+    expect(JSON.parse(merged.env.YS_OPENAI_PROVIDERS!)).toHaveLength(1);
+    expect(merged.openaiProviders).toHaveLength(1);
+
+    // Boş panel dizisi [] bile .env katmanını geçersiz kılar; shell ise ikisini de yener.
+    const emptyPanelOverridesDotenv = mergeEffectiveEnv({
+      baseEnv: {},
+      dotenv: { YS_OPENAI_PROVIDERS: JSON.stringify([{ id: "d1", label: "D1", baseUrl: "http://localhost:11434" }]) },
+      dotenvLoadedKeys: new Set(),
+      configValues: {},
+      openaiProviders: [],
+    });
+    expect(emptyPanelOverridesDotenv.sources.YS_OPENAI_PROVIDERS).toBe("panel");
+    expect(emptyPanelOverridesDotenv.openaiProviders).toEqual([]);
+
+    const shellWinsWithWarnings = mergeEffectiveEnv({
+      baseEnv: {
+        YS_OPENAI_PROVIDERS: JSON.stringify([
+          { id: "s1", label: "S1", baseUrl: "http://localhost:11434" },
+          { id: "s2", label: "S2", baseUrl: "https://evil.example.com" },
+        ]),
+      },
+      dotenv: {},
+      dotenvLoadedKeys: new Set(),
+      configValues: {},
+      openaiProviders: [],
+    });
+    expect(shellWinsWithWarnings.sources.YS_OPENAI_PROVIDERS).toBe("shell");
+    expect(shellWinsWithWarnings.openaiProviders.map((p) => p.id)).toEqual(["s1"]);
+    expect(shellWinsWithWarnings.openaiProviderWarnings[0]?.id).toBe("s2");
   });
 });

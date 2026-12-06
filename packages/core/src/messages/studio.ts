@@ -51,4 +51,96 @@ export const STUDIO_MESSAGES = {
   "api.config.comfyBadJson": { tr: "Geçerli bir ComfyUI API workflow JSON nesnesi seçin.", en: "Select a valid ComfyUI API workflow JSON object." },
   "api.config.comfyTooLarge": { tr: "Workflow JSON dosyası çok büyük (en çok 2 MB).", en: "Workflow JSON file is too large (up to 2 MB)." },
   "api.config.comfyUnknownSlot": { tr: "Bilinmeyen ComfyUI workflow yuvası: {id}", en: "Unknown ComfyUI workflow slot: {id}" },
+  "api.config.openaiInvalidId": {
+    tr: "Geçersiz sağlayıcı kimliği: {id} (küçük harf, rakam ve tire kullanın, 1-32 karakter)",
+    en: "Invalid provider id: {id} (use lowercase letters, digits and hyphens, 1-32 chars)",
+  },
+  "api.config.openaiDuplicateId": {
+    tr: "Yinelenen sağlayıcı kimliği: {id}",
+    en: "Duplicate provider id: {id}",
+  },
+  "api.config.openaiTooMany": {
+    tr: "En fazla {max} OpenAI uyumlu sağlayıcı eklenebilir.",
+    en: "At most {max} OpenAI-compatible providers can be configured.",
+  },
+  "api.config.openaiInvalidLabel": {
+    tr: "Sağlayıcı adı 1-80 karakter arasında olmalı: {id}",
+    en: "Provider label must be 1-80 characters: {id}",
+  },
+  "api.config.openaiInvalidUrl": {
+    tr: "Geçerli bir http/https temel adresi girin (kimlik bilgisi, sorgu veya parça olmadan): {host}",
+    en: "Enter a valid http/https base URL (without credentials, query, or fragment): {host}",
+  },
+  "api.config.openaiRemoteHttpsRequired": {
+    tr: "Uzak OpenAI uyumlu adresler için HTTPS zorunludur: {host}",
+    en: "HTTPS is required for remote OpenAI-compatible endpoints: {host}",
+  },
+  "api.config.openaiRemotePortNotAllowed": {
+    tr: "Uzak OpenAI uyumlu adreslerde yalnızca varsayılan HTTPS portu (443) kullanılabilir: {host}",
+    en: "Remote OpenAI-compatible endpoints are only allowed on the default HTTPS port (443): {host}",
+  },
+  "api.config.openaiRemoteHostNotAllowed": {
+    tr: "Bu uzak sunucu izinli listede değil ({host}). Yerleşik anahtarlar (api.openai.com, openrouter.ai, api.groq.com, api.together.xyz) veya sunucuda YS_ALLOWED_REMOTE_HOSTS / YS_ALLOW_REMOTE_URLS=1 gerekir.",
+    en: "Remote host is not on the allowlist ({host}). Built-in hosts (api.openai.com, openrouter.ai, api.groq.com, api.together.xyz) or YS_ALLOWED_REMOTE_HOSTS / YS_ALLOW_REMOTE_URLS=1 on the server is required.",
+  },
+  "api.config.openaiBlockedIp": {
+    tr: "Güvenlik nedeniyle özel, yerel veya metadata IP adresine çözümlenen uzak uç engellendi ({host}).",
+    en: "Blocked remote endpoint resolving to a private, loopback, link-local, or metadata IP ({host}).",
+  },
+  "api.config.openaiDnsFailed": {
+    tr: "Uzak sunucu alan adı çözümlenemedi ({host}).",
+    en: "Could not resolve remote host ({host}).",
+  },
+  "api.config.openaiRedirectBlocked": {
+    tr: "Güvenlik nedeniyle HTTP yönlendirmesi engellendi.",
+    en: "HTTP redirect was blocked for security.",
+  },
+  "api.config.openaiRequestTimeout": {
+    tr: "Sağlayıcı isteği zaman aşımına uğradı ({host}, {ms} ms).",
+    en: "Provider request timed out ({host}, {ms} ms).",
+  },
+  "api.config.openaiResponseTooLarge": {
+    tr: "Sağlayıcı yanıtı izin verilen boyut sınırını aştı ({host}, en fazla {maxBytes} bayt).",
+    en: "Provider response exceeded the maximum allowed size ({host}, max {maxBytes} bytes).",
+  },
+  "api.config.openaiInvalidModel": {
+    tr: "Geçersiz model veya ses adı: {model}",
+    en: "Invalid model or voice identifier: {model}",
+  },
+  "api.config.openaiMissingChatModels": {
+    tr: "Sohbet (chat) yeteneği açıkken en az bir model belirtilmelidir: {id}",
+    en: "At least one model is required when chat capability is enabled: {id}",
+  },
+  "api.config.openaiMissingT2iModel": {
+    tr: "Görsel üretimi (t2i) yeteneği açıkken bir model adı belirtilmelidir: {id}",
+    en: "A model name is required when t2i capability is enabled: {id}",
+  },
+  "api.config.openaiMissingTtsModel": {
+    tr: "Seslendirme (tts) yeteneği açıkken bir model adı belirtilmelidir: {id}",
+    en: "A model name is required when tts capability is enabled: {id}",
+  },
+  "api.config.openaiMissingTtsVoice": {
+    tr: "Seslendirme (tts) yeteneği açıkken bir ses adı (ttsVoice) belirtilmelidir: {id}",
+    en: "A voice name (ttsVoice) is required when tts capability is enabled: {id}",
+  },
+  "api.config.openaiMissingPaidPrice": {
+    tr: "Ücretli (paid) modda etkin her yetenek için tam sayı mikro-dolar birim fiyatı girilmelidir: {id}",
+    en: "Paid billing requires an integer micro-dollar unit price for every enabled capability: {id}",
+  },
+  "api.config.openaiInvalidBilling": {
+    tr: "Geçersiz ücretlendirme veya mikro-dolar fiyat değeri: {id}",
+    en: "Invalid billing configuration or micro-dollar price: {id}",
+  },
+  "api.config.openaiInvalidQuality": {
+    tr: "Kalite önceliği (qualityPrior) 0 ile 1 arasında olmalı: {id}",
+    en: "qualityPrior must be between 0 and 1: {id}",
+  },
+  "api.config.openaiShellLocked": {
+    tr: "OpenAI uyumlu sağlayıcı listesi kabuk ortamında (YS_OPENAI_PROVIDERS) tanımlı; panelden değiştirilemez.",
+    en: "OpenAI-compatible providers are defined via YS_OPENAI_PROVIDERS in the shell and are read-only in the panel.",
+  },
+  "api.config.openaiUnknownInstance": {
+    tr: "Kayıtlı OpenAI uyumlu sağlayıcı bulunamadı: {id}",
+    en: "Configured OpenAI-compatible provider instance not found: {id}",
+  },
 } as const;

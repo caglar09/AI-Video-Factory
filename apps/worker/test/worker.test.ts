@@ -72,7 +72,7 @@ vi.mock("@ys/media-gateway", () => ({
   MediaGateway: fake.FakeGateway,
   createProvidersFromEnv: () => {
     fake.state.providerCalls++;
-    return { providers: [{ id: "fake" }], skipped: [] };
+    return { providers: [{ id: `fake-${fake.state.providerCalls}` }], skipped: [] };
   },
 }));
 
@@ -106,7 +106,7 @@ describe("getPipeline", () => {
     expect(a.opts.agentDeps.log).toBe(log);
     const [ga, gb] = fake.state.gateways;
     expect(ga!.health).toBe(gb!.health);
-    expect(ga!.providers).toEqual([{ id: "fake" }]);
+    expect(ga!.providers).toEqual([{ id: "fake-1" }]);
     expect(ga!.log).toBe(log);
     expect(a.opts.gateway).toBeInstanceOf(fake.FakeGateway);
   });
@@ -149,6 +149,28 @@ describe("getPipeline", () => {
       // İkinci çağrıda process.env içinde .env anahtarı artık mevcut olsa bile panel kazanır.
       getPipeline(() => {});
       expect(readRuntimeEnv("GEMINI_IMAGE_MODEL")).toBe("from-panel");
+      expect(fake.state.providerCalls).toBe(1);
+
+      // Paneldeki OpenAI uyumlu sağlayıcı yapılandırması değiştiğinde worker sağlayıcıları yeniden kurar.
+      writeFileSync(
+        join(dir, ".data", "assets", "settings", "config.json"),
+        JSON.stringify({
+          values: { GEMINI_IMAGE_MODEL: "from-panel" },
+          openaiProviders: [
+            {
+              id: "local",
+              label: "Local",
+              baseUrl: "http://localhost:11434",
+              enabled: true,
+              capabilities: { t2i: true },
+              models: { t2i: "flux" },
+            },
+          ],
+        }),
+      );
+      getPipeline(() => {});
+      expect(fake.state.providerCalls).toBe(2);
+      expect(fake.state.gateways.at(-1)!.providers).toEqual([{ id: "fake-2" }]);
     } finally {
       process.chdir(cwd);
       resetRuntimeEnv();

@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  OPENAI_INSTANCE_ID_RE,
+  OPENAI_MODEL_ID_RE,
+  type OpenAiProviderConfig,
+} from "./openai-providers.ts";
 
 /**
  * Claude ajanlarının model seçimi. Her ajanın kodda bir varsayılan sınıfı var (creative/fast/cheap, plan §1.5);
@@ -58,7 +63,8 @@ export type AgentRole = keyof typeof AGENT_ROLES;
  * codex-acp…). Seçim `acp:<ajan>:<model>` biçiminde saklanır; modeller ajanın oturumundan keşfedilir (istem göndermeden).
  */
 export type AcpChoice = `acp:${string}:${string}`;
-export type ModelSetting = ModelChoice | AcpChoice;
+export type OpenAiChoice = `openai:${string}:${string}`;
+export type ModelSetting = ModelChoice | AcpChoice | OpenAiChoice;
 
 const ACP_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 // OpenCode kimlikleri "sağlayıcı/model" ve bazen ":" ya da "@" taşır (openrouter/x:free, bedrock sürümleri).
@@ -159,17 +165,37 @@ export function parseAcpChoice(model: string): { backend: string; model: string 
   return m && ACP_ID.test(m[1]!) && ACP_MODEL_ID.test(m[2]!) ? { backend: m[1]!, model: m[2]! } : undefined;
 }
 
+export const openaiChoice = (instanceId: string, model: string): OpenAiChoice => `openai:${instanceId}:${model}`;
+
+/** `openai:<örnek>:<model>` seçimini çözer (ilk iki iki noktadan böler); OpenAI uyumlu seçim değilse undefined. */
+export function parseOpenAiChoice(model: string): { instanceId: string; model: string } | undefined {
+  const m = /^openai:([^:]+):(.+)$/.exec(model);
+  return m && OPENAI_INSTANCE_ID_RE.test(m[1]!) && OPENAI_MODEL_ID_RE.test(m[2]!)
+    ? { instanceId: m[1]!, model: m[2]! }
+    : undefined;
+}
+
+/** OpenAI uyumlu seçimin verilen sağlayıcı listesinde etkin, chat yetenekli ve model listesinde olup olmadığını denetler. */
+export function isOpenAiModelAllowed(
+  choice: { instanceId: string; model: string },
+  providers: readonly OpenAiProviderConfig[],
+): boolean {
+  return providers.some(
+    (p) => p.id === choice.instanceId && p.enabled && Boolean(p.capabilities.chat) && Boolean(p.models.chat?.includes(choice.model)),
+  );
+}
+
 export const ModelSettings = z.record(z.string(), z.string());
 export type ModelSettings = Partial<Record<AgentRole, ModelSetting>>;
 
-/** İş girdisinde saklanan ajan başına model seçimleri (Claude kataloğu veya `acp:<ajan>:<model>`). */
+/** İş girdisinde saklanan ajan başına model seçimleri (Claude kataloğu, `acp:<ajan>:<model>` veya `openai:<örnek>:<model>`). */
 export const AgentModelOverrides = z.record(z.string(), z.string()).superRefine((value, ctx) => {
   for (const [role, model] of Object.entries(value)) {
     if (!Object.hasOwn(AGENT_ROLES, role)) {
       ctx.addIssue({ code: "custom", path: [role], message: "Unknown agent role" });
       continue;
     }
-    if (!(MODEL_CHOICES as readonly string[]).includes(model) && !parseAcpChoice(model)) {
+    if (!(MODEL_CHOICES as readonly string[]).includes(model) && !parseAcpChoice(model) && !parseOpenAiChoice(model)) {
       ctx.addIssue({ code: "custom", path: [role], message: "Unknown agent model" });
     }
   }
@@ -177,10 +203,14 @@ export const AgentModelOverrides = z.record(z.string(), z.string()).superRefine(
 export type AgentModelOverrides = z.infer<typeof AgentModelOverrides>;
 
 /**
- * Geçerli seçimleri süzer: bilinmeyen ajan ya da model sessizce atılır (eski ayar dosyası çalışmayı bozmaz). ACP seçimi,
- * ajanlar verilmişse yalnız tanımlı bir ajanın keşfedilmiş bir modeliyse kalır (silinen ajan çağrıyı düşürmesin).
+ * Geçerli seçimleri süzer: bilinmeyen ajan ya da model sessizce atılır (eski ayar dosyası çalışmayı bozmaz).
+ * ACP ve OpenAI seçimleri ilgili liste verilmişse yalnızca etkin/tanımlı bir modelse kalır.
  */
-export function cleanModelSettings(raw: unknown, backends?: readonly AcpBackend[]): ModelSettings {
+export function cleanModelSettings(
+  raw: unknown,
+  backends?: readonly AcpBackend[],
+  openaiProviders?: readonly OpenAiProviderConfig[],
+): ModelSettings {
   const parsed = ModelSettings.safeParse(raw);
   if (!parsed.success) return {};
   const out: ModelSettings = {};
@@ -188,7 +218,13 @@ export function cleanModelSettings(raw: unknown, backends?: readonly AcpBackend[
     if (!Object.hasOwn(AGENT_ROLES, role)) continue;
     if ((MODEL_CHOICES as readonly string[]).includes(model)) out[role as AgentRole] = model as ModelChoice;
     const acp = parseAcpChoice(model);
-    if (acp && (!backends || backends.some((b) => b.id === acp.backend && b.models.some((m) => m.id === acp.model)))) out[role as AgentRole] = model as AcpChoice;
+    if (acp && (!backends || backends.some((b) => b.id === acp.backend && b.models.some((m) => m.id === acp.model)))) {
+      out[role as AgentRole] = model as AcpChoice;
+    }
+    const openai = parseOpenAiChoice(model);
+    if (openai && (!openaiProviders || isOpenAiModelAllowed(openai, openaiProviders))) {
+      out[role as AgentRole] = model as OpenAiChoice;
+    }
   }
   return out;
 }

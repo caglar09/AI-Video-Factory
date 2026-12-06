@@ -5,7 +5,18 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { fontAsset, formatText, getRuntimeEnv, msg, trText, TYPOGRAPHY_PAIRS, type Msg } from "@ys/core";
+import {
+  fontAsset,
+  formatText,
+  getRuntimeEnv,
+  msg,
+  parseAllowedRemoteHosts,
+  readOpenAiProvidersFromEnv,
+  safeUrlHost,
+  trText,
+  TYPOGRAPHY_PAIRS,
+  type Msg,
+} from "@ys/core";
 
 const run = promisify(execFile);
 const videoRequire = createRequire(new URL("../../../packages/video/package.json", import.meta.url));
@@ -67,6 +78,10 @@ export async function inspectEnvironment(options: DoctorOptions = {}, env: Reado
     const codex = await tool("codex", ["--version"]);
     add("codex", false, codex === undefined ? "warn" : "ok", codex === undefined ? msg("doctor.codexMissing") : msg("doctor.version", { version: codex.match(/\d+\.\d+(?:\.\d+)?/)?.[0] ?? "?" }));
   } else add("codex", false, "skipped", msg("doctor.codexSkipped"));
+  const openAiInstances = readOpenAiProvidersFromEnv(env, {
+    allowRemoteUrls: env.YS_ALLOW_REMOTE_URLS === "1",
+    allowedRemoteHosts: parseAllowedRemoteHosts(env.YS_ALLOWED_REMOTE_HOSTS),
+  });
   const providers = [
     env.FAL_KEY && "fal",
     env.GEMINI_API_KEY && "gemini",
@@ -74,8 +89,20 @@ export async function inspectEnvironment(options: DoctorOptions = {}, env: Reado
     env.ANTHROPIC_API_KEY && "claude",
     env.OMNIROUTE_IMAGE_MODEL && "omniroute",
     env.YS_IMAGE_CLI?.split(",").map((id) => id.trim()).includes("codex") && "cli-image:codex",
+    ...openAiInstances.filter((p) => p.enabled).map((p) => `openai:${p.id}`),
   ].filter(Boolean).join(", ") || "—";
   add("providers", false, "skipped", msg("doctor.providers", { configured: providers }));
+  if (openAiInstances.length > 0) {
+    const list = openAiInstances
+      .map((p) => {
+        const caps = (["chat", "t2i", "tts"] as const).filter((c) => p.capabilities[c]).join("/") || "none";
+        return `${p.id} (${p.enabled ? "on" : "off"}, ${caps}, ${safeUrlHost(p.baseUrl)})`;
+      })
+      .join("; ");
+    add("openai-providers", false, "skipped", msg("doctor.openaiProviders", { list }));
+  } else {
+    add("openai-providers", false, "skipped", msg("doctor.openaiProvidersNone"));
+  }
   if (!options.checkLocal || !env.COMFYUI_URL) {
     add("comfyui", false, "skipped", msg("doctor.localSkipped"));
   } else {

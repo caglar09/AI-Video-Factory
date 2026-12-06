@@ -10,7 +10,20 @@ import { FalAdapter } from "./providers/fal.ts";
 import { FAL_MODELS } from "./providers/fal-models.ts";
 import { GeminiImageAdapter, GeminiTtsAdapter, OmniVideoAdapter, VeoAdapter } from "./providers/gemini.ts";
 import { SayTtsAdapter } from "./providers/say-tts.ts";
-import { formatText, msg, type Msg } from "@ys/core";
+import {
+  OpenAiCompatImageAdapter,
+  OpenAiCompatTtsAdapter,
+  type OpenAiCompatOptions,
+} from "./providers/openai-compat.ts";
+import {
+  formatText,
+  msg,
+  parseAllowedRemoteHosts,
+  readOpenAiProvidersFromEnvWithWarnings,
+  type Msg,
+  type OpenAiProviderConfig,
+  type OpenAiProviderWarning,
+} from "@ys/core";
 import type { ProviderAdapter } from "./types.ts";
 
 const GEMINI_PRICING = "https://ai.google.dev/gemini-api/docs/pricing";
@@ -49,12 +62,52 @@ export interface RegistryReport {
   skipped: Msg[];
 }
 
+export interface CreateOpenAiProvidersOptions {
+  /** Tek resolver (`resolveEffectiveOpenAiProviders`) üzerinden gelen çözülmüş örnek listesi. */
+  providers?: readonly OpenAiProviderConfig[];
+  /** Doğrulamadan düşen örnek uyarıları. */
+  warnings?: readonly OpenAiProviderWarning[];
+  /** Adaptörlere geçirilecek isteğe bağlı ağ/anahtar seçenekleri. */
+  adapterOptions?: OpenAiCompatOptions;
+}
+
+/** OpenAI uyumlu yapılandırılmış örneklerden etkin T2I ve TTS adaptörlerini kurar. */
+export function buildOpenAiCompatProviders(
+  env: Readonly<Record<string, string | undefined>>,
+  options?: CreateOpenAiProvidersOptions,
+): RegistryReport {
+  const resolved = options?.providers
+    ? { providers: options.providers, warnings: options.warnings ?? [] }
+    : readOpenAiProvidersFromEnvWithWarnings(env, {
+        allowRemoteUrls: env.YS_ALLOW_REMOTE_URLS === "1",
+        allowedRemoteHosts: parseAllowedRemoteHosts(env.YS_ALLOWED_REMOTE_HOSTS),
+      });
+
+  const providers: ProviderAdapter[] = [];
+  const skipped: Msg[] = resolved.warnings.map((w) => w.reason);
+  for (const instance of resolved.providers) {
+    if (!instance.enabled) continue;
+    if (instance.capabilities.t2i && instance.models.t2i) {
+      providers.push(new OpenAiCompatImageAdapter(instance, instance.models.t2i, options?.adapterOptions));
+    }
+    if (instance.capabilities.tts) {
+      if (instance.models.tts && instance.models.ttsVoice) {
+        providers.push(new OpenAiCompatTtsAdapter(instance, instance.models.tts, options?.adapterOptions));
+      } else if (!instance.models.ttsVoice) {
+        skipped.push(msg("gw.skip.openaiTtsVoice", { id: instance.id }));
+      }
+    }
+  }
+  return { providers, skipped };
+}
+
 /** Anahtarı tanımlı olan sağlayıcıları kurar; eksik olanları nedeniyle birlikte raporlar. */
 export function createProvidersFromEnv(
   env: Readonly<Record<string, string | undefined>>,
   comfyDir = DEFAULT_COMFY_DIR,
   now = new Date(),
   platform = process.platform,
+  openaiOptions?: CreateOpenAiProvidersOptions,
 ): RegistryReport {
   const providers: ProviderAdapter[] = [];
   const skipped: Msg[] = [];
@@ -236,6 +289,11 @@ export function createProvidersFromEnv(
   } else {
     skipped.push(msg("gw.skip.say"));
   }
+
+  // --- OpenAI uyumlu sağlayıcı örnekleri (t2i + tts) ---
+  const openAiBuilt = buildOpenAiCompatProviders(env, openaiOptions);
+  providers.push(...openAiBuilt.providers);
+  skipped.push(...openAiBuilt.skipped);
 
   return { providers, skipped };
 }

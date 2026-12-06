@@ -1,4 +1,15 @@
-import { acpChoice, AGENT_ROLES, Capability, DEFAULT_TIER_MODEL, formatText, MODEL_CHOICES, modelFor, msg, type AgentRole } from "@ys/core";
+import {
+  acpChoice,
+  AGENT_ROLES,
+  Capability,
+  DEFAULT_TIER_MODEL,
+  formatText,
+  MODEL_CHOICES,
+  modelFor,
+  msg,
+  openaiChoice,
+  type AgentRole,
+} from "@ys/core";
 import { loadAgentSettings } from "@ys/pipeline/light";
 import { apiError, errorResponse } from "../../../lib/api";
 import * as server from "../../../lib/server";
@@ -12,10 +23,15 @@ export async function GET(req: Request) {
     if (!requested.length || capabilities.length !== requested.length) return apiError(req, msg("api.badJson"));
 
     const { providers, skipped } = server.catalog();
-    const agentSettings = typeof server.store === "function" ? await loadAgentSettings(server.store()) : { models: {}, acp: [] };
+    const agentSettings = typeof server.store === "function"
+      ? await loadAgentSettings(server.store())
+      : { models: {}, acp: [], openaiProviders: [] };
     const agentChoices = [
       ...MODEL_CHOICES,
       ...agentSettings.acp.flatMap((b) => b.models.map((m) => acpChoice(b.id, m.id))),
+      ...agentSettings.openaiProviders
+        .filter((p) => p.enabled && Boolean(p.capabilities.chat))
+        .flatMap((p) => p.models.chat!.map((m) => openaiChoice(p.id, m))),
     ];
     const effectiveDefaults = Object.fromEntries(
       (Object.keys(AGENT_ROLES) as AgentRole[]).map((role) => [

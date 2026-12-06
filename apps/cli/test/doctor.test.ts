@@ -190,3 +190,36 @@ it("reads panel/effective values via getRuntimeEnv() without leaking secrets", a
   expect(providers).toContain("cli-image:codex");
   expect(JSON.stringify(report)).not.toContain("panel-secret-token");
 });
+
+it("lists configured OpenAI-compatible instances without exposing secrets", async () => {
+  const emptyReport = await inspectEnvironment({}, {});
+  expect(emptyReport.checks.find((c) => c.id === "openai-providers")?.detail.key).toBe("doctor.openaiProvidersNone");
+
+  const withInstances = await inspectEnvironment({}, {
+    YS_OPENAI_PROVIDERS: JSON.stringify([
+      {
+        id: "ollama",
+        label: "Ollama",
+        baseUrl: "http://localhost:11434/v1",
+        enabled: true,
+        capabilities: { chat: true, t2i: false },
+        models: { chat: ["qwen:7b"] },
+      },
+      {
+        id: "idle",
+        label: "Idle",
+        baseUrl: "http://127.0.0.1:8080",
+        enabled: false,
+        capabilities: {},
+        models: {},
+      },
+    ]),
+    OPENAI_COMPAT_KEY__OLLAMA: "super-secret-ollama-token",
+  });
+  const oaCheck = withInstances.checks.find((c) => c.id === "openai-providers")!;
+  const provCheck = withInstances.checks.find((c) => c.id === "providers")!;
+  expect(provCheck.detail.params?.configured).toBe("openai:ollama");
+  expect(formatText("en", oaCheck.detail)).toContain("ollama (on, chat, localhost)");
+  expect(formatText("en", oaCheck.detail)).toContain("idle (off, none, 127.0.0.1)");
+  expect(JSON.stringify(withInstances)).not.toContain("super-secret-ollama-token");
+});

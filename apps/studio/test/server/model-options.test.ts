@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { msg } from "@ys/core";
-import { saveAcpSettings, saveModelSettings } from "@ys/pipeline/light";
+import { saveAcpSettings, saveModelSettings, saveOpenAiProviders } from "@ys/pipeline/light";
 import { FsAssetStore } from "@ys/storage";
 
 vi.mock("server-only", () => ({}));
@@ -68,10 +68,38 @@ describe("GET /api/model-options", () => {
         },
       ],
     });
+    await saveOpenAiProviders(state.store, dir, [
+      {
+        id: "ollama",
+        label: "Ollama",
+        baseUrl: "http://localhost:11434",
+        enabled: true,
+        capabilities: { chat: true },
+        models: { chat: ["qwen:7b"] },
+      },
+      {
+        id: "off-oa",
+        label: "Off",
+        baseUrl: "http://localhost:11435",
+        enabled: false,
+        capabilities: { chat: true },
+        models: { chat: ["hidden"] },
+      },
+      {
+        id: "t2i-oa",
+        label: "T2I Only",
+        baseUrl: "http://localhost:11436",
+        enabled: true,
+        capabilities: { t2i: true },
+        models: { t2i: "flux" },
+      },
+    ]);
     await saveModelSettings(state.store, { director: "acp:agy:gemini-pro" });
     const response = await GET(new Request("http://localhost/api/model-options?capability=t2i"));
     const body = await response.json();
     expect(body.agentChoices).toContain("acp:agy:gemini-pro");
+    expect(body.agentChoices).toContain("openai:ollama:qwen:7b");
+    expect(body.agentChoices).not.toContain("openai:off-oa:hidden");
     expect(body.effectiveDefaults.director).toBe("acp:agy:gemini-pro");
     expect(body.roles).toContain("director");
   });

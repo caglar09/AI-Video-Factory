@@ -1,5 +1,12 @@
 import { z } from "zod";
 import { LocalizedError, msg } from "./messages/index.ts";
+import {
+  cleanOpenAiProvidersWithWarnings,
+  isOpenAiSecretKey,
+  readOpenAiProvidersFromEnvWithWarnings,
+  type OpenAiProviderConfig,
+  type OpenAiProviderWarning,
+} from "./openai-providers.ts";
 
 /** Panelden yönetilebilen gizli API anahtarları (asla config.json'a veya AssetStore/S3'e yazılmaz). */
 export const SECRET_KEYS = [
@@ -31,6 +38,7 @@ export const BOOTSTRAP_KEYS = [
   "YS_STUDIO_ALLOW_SECRETS",
   "YS_ALLOW_EXEC_PATHS",
   "YS_ALLOW_REMOTE_URLS",
+  "YS_ALLOWED_REMOTE_HOSTS",
   "YS_COMFY_WORKFLOWS_DIR",
   "CODEX_HOME",
 ] as const;
@@ -112,15 +120,19 @@ export type ConfigSource = "shell" | "panel" | "dotenv" | "default" | "none";
 
 export interface ConfigSettings {
   values: Partial<Record<ConfigFieldKey, string>>;
+  openaiProviders?: OpenAiProviderConfig[];
 }
 
 export const ConfigSettingsSchema = z.object({
   values: z.record(z.string(), z.string()).default({}),
+  openaiProviders: z.array(z.unknown()).optional(),
 });
 
 export interface ConfigValidationOptions {
   /** Uzak HTTP/HTTPS servis adreslerine (ComfyUI, OmniRoute) izin verir. Varsayılan false (yalnızca loopback). */
   allowRemoteUrls?: boolean;
+  /** OpenAI uyumlu uzak servisler için sunucu başlangıç ortamından izin verilen ek alan adları. */
+  allowedRemoteHosts?: readonly string[];
   /** Çalıştırılabilir/model dosya yollarında serbest metne izin verir. Varsayılan false. */
   allowExecPaths?: boolean;
   /** `allowExecPaths` kapalıyken izin verilen sunucu-tespitli yollar kümesi. */
@@ -129,6 +141,12 @@ export interface ConfigValidationOptions {
 
 const SECRET_SET = new Set<string>(SECRET_KEYS);
 const BOOTSTRAP_SET = new Set<string>(BOOTSTRAP_KEYS);
+const SHELL_ONLY_SET = new Set<string>(["YS_ALLOWED_REMOTE_HOSTS"]);
+
+/** Anahtarın sabit veya dinamik OpenAI uyumlu gizli anahtar olup olmadığını denetler. */
+export function isManagedSecretKey(key: string): boolean {
+  return SECRET_SET.has(key) || isOpenAiSecretKey(key);
+}
 
 /** Verilen URL'nin geçerli http/https servis adresi olup olmadığını ve loopback kısıtını denetler. */
 export function validateServiceUrl(raw: string, allowRemote = false): { ok: true; value: string } | { ok: false; reason: "invalidUrl" | "remoteUrlDisabled" } {
@@ -205,9 +223,16 @@ export function validateConfigEntry(key: string, raw: string, options: ConfigVal
  * Kaydedilmiş `settings/config.json` verisini süzer: bilinmeyen, yasaklı veya geçersiz değerler sessizce atılır
  * (bozuk veya elle düzenlenmiş dosya çalışmayı durdurmasın).
  */
-export function cleanConfigSettings(raw: unknown, options: ConfigValidationOptions = {}): ConfigSettings {
+/**
+ * Kaydedilmiş `settings/config.json` verisini süzer ve düşen OpenAI örnekleri için uyarı üretir:
+ * bilinmeyen, yasaklı veya geçersiz değerler sessizce atılır.
+ */
+export function cleanConfigSettingsWithWarnings(
+  raw: unknown,
+  options: ConfigValidationOptions = {},
+): { config: ConfigSettings; openaiProviderWarnings: OpenAiProviderWarning[] } {
   const parsed = ConfigSettingsSchema.safeParse(raw);
-  if (!parsed.success) return { values: {} };
+  if (!parsed.success) return { config: { values: {} }, openaiProviderWarnings: [] };
   const out: Partial<Record<ConfigFieldKey, string>> = {};
   for (const [key, value] of Object.entries(parsed.data.values)) {
     try {
@@ -218,7 +243,22 @@ export function cleanConfigSettings(raw: unknown, options: ConfigValidationOptio
       // Geçersiz ya da yasaklı alan sessizce atılır.
     }
   }
-  return { values: out };
+  if (parsed.data.openaiProviders !== undefined) {
+    const cleaned = cleanOpenAiProvidersWithWarnings(parsed.data.openaiProviders, options);
+    return {
+      config: {
+        values: out,
+        openaiProviders: cleaned.providers,
+      },
+      openaiProviderWarnings: cleaned.warnings,
+    };
+  }
+  return { config: { values: out }, openaiProviderWarnings: [] };
+}
+
+/** Kaydedilmiş `settings/config.json` verisini süzer (yalnızca temizlenmiş ayar nesnesi). */
+export function cleanConfigSettings(raw: unknown, options: ConfigValidationOptions = {}): ConfigSettings {
+  return cleanConfigSettingsWithWarnings(raw, options).config;
 }
 
 export interface MergeEnvInput {
@@ -230,31 +270,60 @@ export interface MergeEnvInput {
   dotenvLoadedKeys: ReadonlySet<string>;
   /** Studio panelinden kaydedilmiş ayarlar (`settings/config.json`). */
   configValues: Partial<Record<ConfigFieldKey, string>>;
-  /** Yerel `secrets.json` içinden okunan gizli anahtarlar. */
-  secrets?: Partial<Record<SecretKey, string>>;
+  /** Yerel `secrets.json` içinden okunan gizli anahtarlar (sabit + dinamik OpenAI anahtarları). */
+  secrets?: Readonly<Record<string, string | undefined>>;
+  /** Panelden kaydedilmiş OpenAI uyumlu sağlayıcı listesi (tanımlıysa `.env` üzerindeki `YS_OPENAI_PROVIDERS`'ı ezer). */
+  openaiProviders?: readonly OpenAiProviderConfig[];
+  /** Panel dışındaki (`shell`/`.env`) OpenAI örneklerini doğrulamak için güvenlik kuralları. */
+  validation?: ConfigValidationOptions;
 }
 
 export interface EffectiveEnvResult {
   env: Record<string, string | undefined>;
   sources: Record<string, ConfigSource>;
+  openaiProviders: OpenAiProviderConfig[];
+  openaiProviderWarnings: OpenAiProviderWarning[];
 }
 
 /**
  * 4 katmanlı ortam değişkeni birleştirme:
  * 1. Kabuk (shell) env  >  2. Studio Paneli (config/secrets)  >  3. .env dosyası  >  4. Kod varsayılanları
  */
-export function mergeEffectiveEnv({ baseEnv, dotenv, dotenvLoadedKeys, configValues, secrets = {} }: MergeEnvInput): EffectiveEnvResult {
+export function mergeEffectiveEnv({
+  baseEnv,
+  dotenv,
+  dotenvLoadedKeys,
+  configValues,
+  secrets = {},
+  openaiProviders,
+  validation = {},
+}: MergeEnvInput): EffectiveEnvResult {
   const env: Record<string, string | undefined> = { ...baseEnv };
   const sources: Record<string, ConfigSource> = {};
 
-  const panelMap: Record<string, string | undefined> = { ...configValues, ...secrets };
-  const allManaged = new Set<string>([...CONFIG_KEYS, ...SECRET_KEYS, ...BOOTSTRAP_KEYS]);
+  const panelMap: Record<string, string | undefined> = {
+    ...configValues,
+    ...secrets,
+    // Panelde boş dizi [] bile açıkça kaydedildiyse ("[]") .env katmanını geçersiz kılar; yalnızca undefined ise .env kullanılır.
+    ...(openaiProviders !== undefined ? { YS_OPENAI_PROVIDERS: JSON.stringify(openaiProviders) } : {}),
+  };
+  const allManaged = new Set<string>([...CONFIG_KEYS, ...SECRET_KEYS, ...BOOTSTRAP_KEYS, "YS_OPENAI_PROVIDERS"]);
+  for (const map of [baseEnv, dotenv, secrets]) {
+    for (const key of Object.keys(map)) {
+      if (isOpenAiSecretKey(key)) allManaged.add(key);
+    }
+  }
 
   for (const key of allManaged) {
     const inBase = baseEnv[key] !== undefined;
     const fromDotenv = dotenvLoadedKeys.has(key) && baseEnv[key] === dotenv[key];
     if (inBase && !fromDotenv) {
       sources[key] = "shell";
+      continue;
+    }
+    if (SHELL_ONLY_SET.has(key)) {
+      delete env[key];
+      sources[key] = "none";
       continue;
     }
     if (Object.hasOwn(panelMap, key) && panelMap[key] !== undefined && !BOOTSTRAP_SET.has(key)) {
@@ -275,5 +344,20 @@ export function mergeEffectiveEnv({ baseEnv, dotenv, dotenvLoadedKeys, configVal
     sources[key] = hasDefault ? "default" : "none";
   }
 
-  return { env, sources };
+  const providerSource = sources.YS_OPENAI_PROVIDERS;
+  let resolvedProviders: OpenAiProviderConfig[];
+  let openaiProviderWarnings: OpenAiProviderWarning[];
+  if (providerSource === "shell" || providerSource === "dotenv") {
+    const parsed = readOpenAiProvidersFromEnvWithWarnings(env, validation);
+    resolvedProviders = parsed.providers;
+    openaiProviderWarnings = parsed.warnings;
+  } else if (providerSource === "panel") {
+    resolvedProviders = [...openaiProviders!];
+    openaiProviderWarnings = [];
+  } else {
+    resolvedProviders = [];
+    openaiProviderWarnings = [];
+  }
+
+  return { env, sources, openaiProviders: resolvedProviders, openaiProviderWarnings };
 }
