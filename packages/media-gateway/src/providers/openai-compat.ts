@@ -1,4 +1,5 @@
 import {
+  DEFAULT_OPENAI_QUALITY_PRIOR,
   extractSafeErrorReason,
   isLoopbackHost,
   LocalizedError,
@@ -33,6 +34,13 @@ export const OPENAI_IMAGE_SIZES: Record<AspectRatio, string> = {
   "9:16": "1024x1792",
   "1:1": "1024x1024",
 };
+
+/** Görsel üretimi ve URL indirme istekleri için varsayılan zaman aşımı (OmniRoute ile aynı: 300 sn). */
+export const OPENAI_IMAGE_TIMEOUT_MS = 300_000;
+/** TTS istekleri için varsayılan zaman aşımı (120 sn). */
+export const OPENAI_TTS_TIMEOUT_MS = 120_000;
+/** TTS ses dosyaları 16 MB varsayılanını aşabileceğinden 64 MB yanıt tavanı. */
+export const OPENAI_TTS_MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 
 export interface OpenAiImagesResponse {
   data?: { b64_json?: string; url?: string }[];
@@ -99,10 +107,16 @@ function resolveInstanceKey(instanceId: string, opts?: OpenAiCompatOptions): str
   return trimmed || undefined;
 }
 
-function buildNetworkOptions(ctxFetch: typeof fetch | undefined, opts?: OpenAiCompatOptions): OpenAiSafeFetchOptions {
+function buildNetworkOptions(
+  ctxFetch: typeof fetch | undefined,
+  opts?: OpenAiCompatOptions,
+  defaults?: Pick<OpenAiSafeFetchOptions, "timeoutMs" | "maxResponseBytes">,
+): OpenAiSafeFetchOptions {
   const envAllowedHosts = parseAllowedRemoteHosts(readRuntimeEnv("YS_ALLOWED_REMOTE_HOSTS"));
   return {
     ...opts,
+    timeoutMs: opts?.timeoutMs ?? defaults?.timeoutMs,
+    maxResponseBytes: opts?.maxResponseBytes ?? defaults?.maxResponseBytes,
     allowRemoteUrls: opts?.allowRemoteUrls ?? readRuntimeEnv("YS_ALLOW_REMOTE_URLS") === "1",
     allowedRemoteHosts: opts?.allowedRemoteHosts ?? (envAllowedHosts.length > 0 ? envAllowedHosts : undefined),
     fetchFn: ctxFetch && ctxFetch !== globalThis.fetch ? ctxFetch : opts?.fetchFn,
@@ -171,7 +185,7 @@ export class OpenAiCompatImageAdapter implements ProviderAdapter {
   ) {
     this.id = `openai:${instance.id}:${model}`;
     this.local = isLoopbackBaseUrl(instance.baseUrl);
-    this.qualityPrior = instance.qualityPrior;
+    this.qualityPrior = instance.qualityPrior ?? DEFAULT_OPENAI_QUALITY_PRIOR;
     if (instance.billing.kind === "paid") {
       this.billing = "paid";
       // user-entered price
@@ -183,7 +197,7 @@ export class OpenAiCompatImageAdapter implements ProviderAdapter {
   }
 
   async generate(req: GenerationRequest, ctx: GenerateContext): Promise<GenerationResult> {
-    const networkOpts = buildNetworkOptions(ctx.fetch, this.opts);
+    const networkOpts = buildNetworkOptions(ctx.fetch, this.opts, { timeoutMs: OPENAI_IMAGE_TIMEOUT_MS });
     const apiKey = resolveInstanceKey(this.instance.id, this.opts);
     const endpoint = `${openAiBaseRoot(this.instance.baseUrl)}/v1/images/generations`;
     const json = await openAiRequestJson<OpenAiImagesResponse>(
@@ -259,7 +273,7 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
   ) {
     this.id = `openai:${instance.id}:${model}`;
     this.local = isLoopbackBaseUrl(instance.baseUrl);
-    this.qualityPrior = instance.qualityPrior;
+    this.qualityPrior = instance.qualityPrior ?? DEFAULT_OPENAI_QUALITY_PRIOR;
     if (instance.billing.kind === "paid") {
       this.billing = "paid";
       // user-entered price
@@ -274,12 +288,16 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
     if (!req.text?.trim()) {
       throw new LocalizedError(msg("gw.openai.missingText"));
     }
-    const voice = req.voiceId?.trim() || this.instance.models.ttsVoice;
+    // Bölüm girdisindeki req.voiceId ElevenLabs/Gemini ses kimliği taşır; her zaman örneğin kendi ttsVoice ayarı kullanılır.
+    const voice = this.instance.models.ttsVoice;
     if (!voice) {
       throw new LocalizedError(msg("gw.openai.missingVoice"));
     }
 
-    const networkOpts = buildNetworkOptions(ctx.fetch, this.opts);
+    const networkOpts = buildNetworkOptions(ctx.fetch, this.opts, {
+      timeoutMs: OPENAI_TTS_TIMEOUT_MS,
+      maxResponseBytes: OPENAI_TTS_MAX_RESPONSE_BYTES,
+    });
     const apiKey = resolveInstanceKey(this.instance.id, this.opts);
     const endpoint = `${openAiBaseRoot(this.instance.baseUrl)}/v1/audio/speech`;
     const res = await openAiRequest(

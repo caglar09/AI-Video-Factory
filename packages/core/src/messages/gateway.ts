@@ -90,6 +90,7 @@ export const GATEWAY_MESSAGES = {
   "gw.openai.missingText": { tr: "OpenAI uyumlu TTS için metin gerekli", en: "OpenAI-compatible TTS requires text" },
   "gw.openai.missingVoice": { tr: "OpenAI uyumlu TTS için ses kimliği gerekli", en: "OpenAI-compatible TTS requires a voice identifier" },
   "gw.openai.noAudio": { tr: "OpenAI uyumlu TTS ses döndürmedi", en: "OpenAI-compatible TTS returned no audio" },
+  "gw.skip.openaiTtsVoice": { tr: "openai:{id}:tts (ttsVoice missing)", en: "openai:{id}:tts (ttsVoice missing)" },
   "gw.skip.omniroute": {
     tr: "omniroute:* (OMNIROUTE_IMAGE_MODEL yok)",
     en: "omniroute:* (no OMNIROUTE_IMAGE_MODEL)",

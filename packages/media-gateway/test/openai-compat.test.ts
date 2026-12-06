@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   formatText,
   isLocalizedError,
@@ -15,6 +15,9 @@ import {
   buildOpenAiCompatProviders,
   ContentRejectedError,
   createProvidersFromEnv,
+  OPENAI_IMAGE_TIMEOUT_MS,
+  OPENAI_TTS_MAX_RESPONSE_BYTES,
+  OPENAI_TTS_TIMEOUT_MS,
   OpenAiCompatImageAdapter,
   OpenAiCompatTtsAdapter,
   probeOpenAiModels,
@@ -245,9 +248,13 @@ describe("OpenAiCompatTtsAdapter (tts)", () => {
     expect(paidTts.billing).toBe("paid");
     expect(paidTts.price).toEqual({ unit: "per_1k_chars", usd: 0.015 });
 
-    const mp3Res = await paidTts.generate({ capability: "tts", quality: "standard", text: "Hi", voiceId: "shimmer" }, { fetch: mMp3.fetch });
+    // Bölüm girdisinden gelen yabancı voiceId görmezden gelinir; her zaman instance.models.ttsVoice gönderilir.
+    const mp3Res = await paidTts.generate(
+      { capability: "tts", quality: "standard", text: "Hi", voiceId: "elevenlabs-Rachel" },
+      { fetch: mMp3.fetch },
+    );
     expect(mp3Res.files[0]!.mimeType).toBe("audio/mpeg");
-    expect(JSON.parse(String(mMp3.calls[0]!.init.body)).voice).toBe("shimmer");
+    expect(JSON.parse(String(mMp3.calls[0]!.init.body)).voice).toBe("nova");
 
     // octet-stream içinde ID3 / MPEG frame veya varsayılan wav tespiti
     const mId3Mp3 = mockFetch(() => new Response(new Uint8Array([0x49, 0x44, 0x33, 0x04]), { headers: { "content-type": "application/octet-stream" } }));
@@ -384,5 +391,79 @@ describe("probeOpenAiModels, key rotation, router ranking and registry wiring", 
     expect(t2iRanked[0]!.adapter.id).toBe("openai:local-oa:flux-dev");
     const ttsRanked = rankProviders(envReport.providers as ProviderAdapter[], { capability: "tts", quality: "standard", text: "selam" }, { tier: "standard" });
     expect(ttsRanked[0]!.adapter.id).toBe("openai:local-oa:kokoro");
+  });
+
+  it("applies 300s/120s timeouts, 64 MB TTS cap, qualityPrior 0.8 default, and skipped ttsVoice missing", async () => {
+    expect(OPENAI_IMAGE_TIMEOUT_MS).toBe(300_000);
+    expect(OPENAI_TTS_TIMEOUT_MS).toBe(120_000);
+    expect(OPENAI_TTS_MAX_RESPONSE_BYTES).toBe(64 * 1024 * 1024);
+
+    // qualityPrior yoksa 0.8 varsayılanı uygulanır.
+    const noPrior = { ...localInstance(), qualityPrior: undefined as unknown as number };
+    expect(new OpenAiCompatImageAdapter(noPrior, "flux-dev").qualityPrior).toBe(0.8);
+    expect(new OpenAiCompatTtsAdapter(noPrior, "kokoro").qualityPrior).toBe(0.8);
+
+    // Image (hem üretim hem url indirme) 300 s, TTS 120 s zaman aşımı kullanır; opts.timeoutMs isterse ezer.
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout");
+    try {
+      const img = new OpenAiCompatImageAdapter(localInstance(), "flux-dev");
+      const mImg = mockFetch((u) =>
+        u.endsWith("/dl.png")
+          ? new Response(new Uint8Array([7, 7]), { headers: { "content-type": "image/png" } })
+          : jsonRes({ data: [{ url: "http://localhost:11434/dl.png" }] }),
+      );
+      await img.generate({ capability: "t2i", quality: "standard", prompt: "cat" }, { fetch: mImg.fetch });
+      expect(timeoutSpy).toHaveBeenNthCalledWith(1, 300_000);
+      expect(timeoutSpy).toHaveBeenNthCalledWith(2, 300_000);
+
+      timeoutSpy.mockClear();
+      const tts = new OpenAiCompatTtsAdapter(localInstance(), "kokoro");
+      const mTts = mockFetch(() => new Response(new Uint8Array([82, 73, 70, 70]), { headers: { "content-type": "audio/wav" } }));
+      await tts.generate({ capability: "tts", quality: "standard", text: "selam" }, { fetch: mTts.fetch });
+      expect(timeoutSpy).toHaveBeenCalledExactlyOnceWith(120_000);
+
+      timeoutSpy.mockClear();
+      const customTimeoutTts = new OpenAiCompatTtsAdapter(localInstance(), "kokoro", { timeoutMs: 45_000 });
+      await customTimeoutTts.generate({ capability: "tts", quality: "standard", text: "selam" }, { fetch: mTts.fetch });
+      expect(timeoutSpy).toHaveBeenCalledExactlyOnceWith(45_000);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+
+    // TTS varsayılan yanıt sınırı 64 MB'dir (20 MB Content-Length geçer, 65 MB reddedilir).
+    const ttsDefaultCap = new OpenAiCompatTtsAdapter(localInstance(), "kokoro");
+    const res20MbHeader = await ttsDefaultCap.generate(
+      { capability: "tts", quality: "draft", text: "hi" },
+      {
+        fetch: mockFetch(
+          () => new Response(new Uint8Array([82, 73, 70, 70]), { headers: { "content-type": "audio/wav", "content-length": String(20 * 1024 * 1024) } }),
+        ).fetch,
+      },
+    );
+    expect(res20MbHeader.files[0]!.mimeType).toBe("audio/wav");
+
+    await expect(
+      ttsDefaultCap.generate(
+        { capability: "tts", quality: "draft", text: "hi" },
+        {
+          fetch: mockFetch(
+            () => new Response(new Uint8Array([82, 73, 70, 70]), { headers: { "content-type": "audio/wav", "content-length": String(65 * 1024 * 1024) } }),
+          ).fetch,
+        },
+      ),
+    ).rejects.toMatchObject({ text: { key: "api.config.openaiResponseTooLarge" } });
+
+    // tts etkin ama ttsVoice eksikse adaptör kurulmaz ve skipped içinde "ttsVoice missing" yer alır.
+    const missingVoiceBuilt = buildOpenAiCompatProviders(
+      {},
+      {
+        providers: [
+          localInstance({ id: "no-voice", capabilities: { tts: true }, models: { tts: "kokoro" } }),
+          localInstance({ id: "no-tts-model", capabilities: { tts: true }, models: { ttsVoice: "alloy" } }),
+        ],
+      },
+    );
+    expect(missingVoiceBuilt.providers).toEqual([]);
+    expect(missingVoiceBuilt.skipped.map((s) => formatText("en", s))).toEqual(["openai:no-voice:tts (ttsVoice missing)"]);
   });
 });

@@ -90,8 +90,12 @@ export function buildOpenAiCompatProviders(
     if (instance.capabilities.t2i && instance.models.t2i) {
       providers.push(new OpenAiCompatImageAdapter(instance, instance.models.t2i, options?.adapterOptions));
     }
-    if (instance.capabilities.tts && instance.models.tts && instance.models.ttsVoice) {
-      providers.push(new OpenAiCompatTtsAdapter(instance, instance.models.tts, options?.adapterOptions));
+    if (instance.capabilities.tts) {
+      if (instance.models.tts && instance.models.ttsVoice) {
+        providers.push(new OpenAiCompatTtsAdapter(instance, instance.models.tts, options?.adapterOptions));
+      } else if (!instance.models.ttsVoice) {
+        skipped.push(msg("gw.skip.openaiTtsVoice", { id: instance.id }));
+      }
     }
   }
   return { providers, skipped };
