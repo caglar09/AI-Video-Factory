@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, realpathSync, statSync } from "node:fs";
-import { readFile, rm, stat } from "node:fs/promises";
-import { basename, delimiter, isAbsolute, join, relative, resolve } from "node:path";
+import { constants as fsConstants, existsSync, lstatSync, realpathSync } from "node:fs";
+import { open, readFile, rm, stat } from "node:fs/promises";
+import { basename, delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   AgentModelOverrides,
   BudgetTier,
@@ -26,7 +26,6 @@ import {
   changeVoice,
   deleteEpisode,
   editFootagePlan,
-  episodePrefixes,
   redrawShots,
   rejectAsset,
   remakeFilm,
@@ -221,6 +220,11 @@ function canonicalDir(dirPath: string): string {
   }
 }
 
+function isPathInsideDir(baseDir: string, targetPath: string): boolean {
+  const rel = relative(baseDir, targetPath);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
 /** Kabuk ortamındaki `YS_MCP_ALLOWED_DIRS` değerinden geçerli mutlak izinli dizinleri çözer. */
 export function resolveAllowedDirs(raw: string | undefined): string[] {
   if (!raw?.trim()) return [];
@@ -233,35 +237,40 @@ export function resolveAllowedDirs(raw: string | undefined): string[] {
   return dirs;
 }
 
-/** Verilen yerel dosya yolunu `realpath` ile çözüp izinli dizinler altında olduğunu doğrular. */
+/** Verilen yerel dosya yolunu önce sözlüksel olarak, ardından `realpath` ile çözüp izinli dizinler altında olduğunu doğrular. */
 export function resolveAllowedFilePath(rawPath: string, allowedDirs: readonly string[]): string {
   if (!allowedDirs.length) throw new LocalizedError(msg("mcp.files.noAllowedDirs"));
   const candidate = rawPath.trim();
   if (!candidate || !isAbsolute(candidate)) {
     throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawPath || "?" }));
   }
+  const lexicalPath = resolve(candidate);
+  const lexicalAllowed = allowedDirs.some(
+    (dir) => isPathInsideDir(resolve(dir), lexicalPath) || isPathInsideDir(canonicalDir(dir), lexicalPath),
+  );
+  if (!lexicalAllowed) {
+    throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawPath }));
+  }
   let realPath: string;
   try {
-    realPath = realpathSync(candidate);
-    if (!statSync(realPath).isFile()) {
-      throw new LocalizedError(msg("mcp.files.notFound", { path: rawPath }));
+    realPath = realpathSync(lexicalPath);
+  } catch {
+    try {
+      if (lstatSync(lexicalPath).isSymbolicLink()) {
+        throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawPath }));
+      }
+    } catch (e) {
+      if (isLocalizedError(e)) throw e;
     }
-  } catch (e) {
-    if (isLocalizedError(e)) throw e;
     throw new LocalizedError(msg("mcp.files.notFound", { path: rawPath }));
   }
-  const inside = allowedDirs.some((dir) => {
-    const base = canonicalDir(dir);
-    const rel = relative(base, realPath);
-    return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
-  });
-  if (!inside) {
+  if (!allowedDirs.some((dir) => isPathInsideDir(canonicalDir(dir), realPath))) {
     throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawPath }));
   }
   return realPath;
 }
 
-/** İzinli yerel klasörlerdeki medya dosyalarını doğrulayarak depo bekleme alanına kopyalar. */
+/** İzinli yerel klasörlerdeki medya dosyalarını `O_RDONLY | O_NOFOLLOW` ile açıp doğrulayarak depo bekleme alanına kopyalar. */
 export async function importLocalFootageFiles(
   store: AssetStore,
   filePaths: readonly string[],
@@ -277,12 +286,25 @@ export async function importLocalFootageFiles(
   for (const filePath of filePaths) {
     const realPath = resolveAllowedFilePath(filePath, allowedDirs);
     const name = basename(realPath);
-    const info = await stat(realPath);
-    if (info.size > limit) {
-      throw new LocalizedError(msg("api.footage.tooLarge", { name, mb: maxMb }));
+    let handle: Awaited<ReturnType<typeof open>>;
+    try {
+      handle = await open(realPath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    } catch {
+      throw new LocalizedError(msg("mcp.files.notFound", { path: filePath }));
     }
-    const bytes = new Uint8Array(await readFile(realPath));
-    imported.push(await storeFootageUpload(store, { name, bytes, maxMb, imagesOnly: opts.imagesOnly }));
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) {
+        throw new LocalizedError(msg("mcp.files.notFound", { path: filePath }));
+      }
+      if (info.size > limit) {
+        throw new LocalizedError(msg("api.footage.tooLarge", { name, mb: maxMb }));
+      }
+      const bytes = new Uint8Array(await handle.readFile());
+      imported.push(await storeFootageUpload(store, { name, bytes, maxMb, imagesOnly: opts.imagesOnly }));
+    } finally {
+      await handle.close();
+    }
   }
   return imported;
 }
@@ -1290,11 +1312,23 @@ function isSafeStoreKey(key: string): boolean {
   return key.split("/").every((part) => Boolean(part) && part !== "." && part !== "..");
 }
 
+function episodeImagePrefixes(episodeId: string): string[] {
+  return [
+    `assets/stills/${episodeId}/`,
+    `assets/footage/${episodeId}/frames/`,
+    `assets/youtube/${episodeId}/frames/`,
+    `assets/motion/${episodeId}/img/`,
+  ];
+}
+
 function isAllowedEpisodeImageKey(episodeId: string, state: EpisodeState, key: string): boolean {
   if (!isSafeStoreKey(key)) return false;
-  const imagePrefixes = episodePrefixes(episodeId).filter((prefix) => prefix.startsWith("assets/") && !prefix.startsWith(`assets/sfx/`) && !prefix.startsWith(`assets/music/`));
-  if (imagePrefixes.some((prefix) => key.startsWith(prefix))) return true;
+  if (episodeImagePrefixes(episodeId).some((prefix) => key.startsWith(prefix))) return true;
   return collectEpisodeImageKeys(state).has(key);
+}
+
+function imageExtOf(target: string): string {
+  return target.includes(".") ? target.split(".").pop()!.toLowerCase() : "";
 }
 
 function resolveKeyFromKind(state: EpisodeState, params: GetEpisodeImageParams): string | undefined {
@@ -1337,6 +1371,8 @@ export async function getEpisodeImage(
   }
 
   let keyLabel: string;
+  let ext: string;
+  let mimeType: "image/png" | "image/jpeg" | "image/webp" | undefined;
   let bytes: Uint8Array | undefined;
 
   if (!params.key && params.kind === "thumbnail") {
@@ -1350,10 +1386,12 @@ export async function getEpisodeImage(
     } catch {
       throw new LocalizedError(msg("mcp.image.notFound", { key: rawThumb }));
     }
-    const rel = relative(workBase, realThumb);
-    if (!rel || rel.startsWith("..") || isAbsolute(rel)) {
+    if (!isPathInsideDir(workBase, realThumb)) {
       throw new LocalizedError(msg("mcp.image.badKey", { key: rawThumb }));
     }
+    ext = imageExtOf(realThumb);
+    mimeType = MCP_IMAGE_MIME[ext];
+    if (!mimeType) throw new LocalizedError(msg("mcp.image.notImage", { key: rawThumb }));
     const info = await stat(realThumb);
     if (info.size > maxBytes) throw new LocalizedError(msg("mcp.image.tooLarge", { key: rawThumb, maxMb }));
     bytes = new Uint8Array(await readFile(realThumb));
@@ -1366,6 +1404,11 @@ export async function getEpisodeImage(
     if (!isAllowedEpisodeImageKey(params.episodeId, state, resolvedKey)) {
       throw new LocalizedError(msg("mcp.image.badKey", { key: resolvedKey }));
     }
+    ext = imageExtOf(resolvedKey);
+    mimeType = MCP_IMAGE_MIME[ext];
+    if (!mimeType) {
+      throw new LocalizedError(msg("mcp.image.notImage", { key: resolvedKey }));
+    }
     const stored = await deps.store.get(resolvedKey);
     if (!stored) throw new LocalizedError(msg("mcp.image.notFound", { key: resolvedKey }));
     if (stored.byteLength > maxBytes) throw new LocalizedError(msg("mcp.image.tooLarge", { key: resolvedKey, maxMb }));
@@ -1373,9 +1416,7 @@ export async function getEpisodeImage(
     keyLabel = resolvedKey;
   }
 
-  const ext = keyLabel.includes(".") ? keyLabel.split(".").pop()!.toLowerCase() : "";
-  const mimeType = MCP_IMAGE_MIME[ext];
-  if (!mimeType || !sniffFootage(bytes.subarray(0, 16), ext)) {
+  if (!sniffFootage(bytes.subarray(0, 16), ext)) {
     throw new LocalizedError(msg("mcp.image.notImage", { key: keyLabel }));
   }
 

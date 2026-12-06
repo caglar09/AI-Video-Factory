@@ -429,15 +429,19 @@ async function waitForEpisodeRun(
 
     if (token !== undefined && signature !== lastSignature) {
       lastSignature = signature;
-      await extra.sendNotification({
-        method: "notifications/progress",
-        params: {
-          progressToken: token,
-          progress: avgPct,
-          total: 100,
-          message: redactSecrets(lead.message),
-        },
-      });
+      try {
+        await extra.sendNotification({
+          method: "notifications/progress",
+          params: {
+            progressToken: token,
+            progress: avgPct,
+            total: 100,
+            message: redactSecrets(lead.message),
+          },
+        });
+      } catch {
+        // İstemci bildirim kanalını kapatsa veya reddetse bile iş sonucu dönmelidir.
+      }
     }
 
     const timedOut = anyBusy && Date.now() >= deadline;

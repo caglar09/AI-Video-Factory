@@ -755,11 +755,14 @@ describe("apps/mcp server and jobs", () => {
     const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 1]);
     const mp4Bytes = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d, 0, 0, 0, 0]);
     const allowedPng = join(allowedDir, "logo.png");
+    const dotdotPng = join(allowedDir, "..foo.png");
     const allowedMp4 = join(allowedDir, "clip.mp4");
     const badMagic = join(allowedDir, "fake.png");
     const outsidePng = join(outsideDir, "secret.png");
+    const outsideMissing = join(outsideDir, "missing-outside.png");
     const symlinkEscape = join(allowedDir, "escape.png");
     writeFileSync(allowedPng, pngBytes);
+    writeFileSync(dotdotPng, pngBytes);
     writeFileSync(allowedMp4, mp4Bytes);
     writeFileSync(badMagic, Buffer.from("not-a-png-file-1234"));
     writeFileSync(outsidePng, pngBytes);
@@ -812,12 +815,19 @@ describe("apps/mcp server and jobs", () => {
 
     const conn = await connectTestClient(createDeps("en", { allowedDirs: [allowedDir], maxBudgetUsd: 8 }));
     try {
-      // Dış yol ve symlink kaçışı reddedilir
-      for (const badPath of [outsidePng, symlinkEscape, "relative/clip.mp4"]) {
+      // Dış yol (var olan ve var olmayan birebir aynı hata) ve symlink kaçışı reddedilir
+      for (const badPath of [outsidePng, outsideMissing, symlinkEscape, "relative/clip.mp4"]) {
         const res = await conn.client.callTool({ name: "episode_create_footage", arguments: { files: [badPath] } });
         expect(res.isError).toBe(true);
         expect(res.structuredContent).toMatchObject({ code: "mcp.files.outsideAllowedDirs" });
       }
+
+      // ..foo.png gibi izinli dizin içindeki dosya adı kabul edilir
+      const dotdotOk = await conn.client.callTool({
+        name: "episode_create_footage",
+        arguments: { files: [dotdotPng], topic: "Dotdot File" },
+      });
+      expect(dotdotOk.isError).toBeUndefined();
 
       // Var olmayan dosya ve dizin reddedilir
       const missingFile = await conn.client.callTool({
@@ -826,11 +836,19 @@ describe("apps/mcp server and jobs", () => {
       });
       expect(missingFile.structuredContent).toMatchObject({ code: "mcp.files.notFound" });
 
+      const subDir = join(allowedDir, "subdir");
+      mkdirSync(subDir, { recursive: true });
       const dirAsFile = await conn.client.callTool({
+        name: "episode_create_footage",
+        arguments: { files: [subDir] },
+      });
+      expect(dirAsFile.structuredContent).toMatchObject({ code: "mcp.files.notFound" });
+
+      const rootDirAsFile = await conn.client.callTool({
         name: "episode_create_footage",
         arguments: { files: [allowedDir] },
       });
-      expect(dirAsFile.structuredContent).toMatchObject({ code: "mcp.files.notFound" });
+      expect(rootDirAsFile.structuredContent).toMatchObject({ code: "mcp.files.outsideAllowedDirs" });
 
       // Sahte magic bytes reddedilir; motion video uzantısını da reddeder
       const badSignature = await conn.client.callTool({
@@ -1352,17 +1370,22 @@ describe("apps/mcp server and jobs", () => {
       expect(progEvents2.some((p) => p.message === "No video")).toBe(true);
       expect(progEvents2.at(-1)?.message).toBe("Stopped with error");
 
-      // AbortSignal ile bekleme sırasında iptal
-      const ac = new AbortController();
-      const abortRun = conn.client.callTool(
-        { name: "episode_run", arguments: { episodeId: "ep-wait", wait: 5 } },
-        undefined,
-        { signal: ac.signal },
-      );
-      await new Promise((r) => setTimeout(r, 20));
-      ac.abort();
-      await expect(abortRun).rejects.toThrow();
-      children.at(-1)!.emit("exit", 0, null);
+      // AbortSignal ile bekleme sırasında iptal (sleep zamanlayıcısı içindeyken tetiklenir)
+      const abortConn = await connectTestClient(createDeps("en", { pollIntervalMs: 300, maxWaitSec: 5 }));
+      try {
+        const ac = new AbortController();
+        const abortRun = abortConn.client.callTool(
+          { name: "episode_run", arguments: { episodeId: "ep-wait", wait: 5 } },
+          undefined,
+          { signal: ac.signal },
+        );
+        await new Promise((r) => setTimeout(r, 30));
+        ac.abort();
+        await expect(abortRun).rejects.toThrow();
+        children.at(-1)!.emit("exit", 0, null);
+      } finally {
+        await abortConn.close();
+      }
 
       // Çoklu episode wait + creation/approve/edit wait dalları (child çıkışlarını kısa timer ile tetikle)
       const allowedDir = join(rootDir, "wait-media");
@@ -1452,6 +1475,17 @@ describe("apps/mcp server and jobs", () => {
       try {
         const defRes = await defWaitConn.client.callTool({ name: "episode_run", arguments: { episodeId: "ep-wait", wait: 1 } });
         expect(defRes.structuredContent).toMatchObject({ waited: true, completed: true });
+
+        // Bulgu 4: sendNotification reddetse bile episode_run sonucu başarıyla döner
+        const notifySpy = vi.spyOn(defWaitConn.server.server, "notification").mockRejectedValue(new Error("notify failed"));
+        const notifyFailRes = await defWaitConn.client.callTool(
+          { name: "episode_run", arguments: { episodeId: "ep-wait", wait: 1 } },
+          undefined,
+          { onprogress: () => undefined },
+        );
+        expect(notifyFailRes.isError).toBeUndefined();
+        expect(notifyFailRes.structuredContent).toMatchObject({ waited: true, completed: true, episodeId: "ep-wait" });
+        notifySpy.mockRestore();
       } finally {
         await defWaitConn.close();
       }

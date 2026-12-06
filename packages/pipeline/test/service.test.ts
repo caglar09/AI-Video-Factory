@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -182,9 +182,27 @@ describe("@ys/pipeline/service edge cases", () => {
 
     const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
     const dir = join(rootDir, "local");
+    const outside = join(rootDir, "outside");
     mkdirSync(dir, { recursive: true });
+    mkdirSync(outside, { recursive: true });
     const pngPath = join(dir, "ok.png");
+    const dotdotPath = join(dir, "..foo.png");
+    const outsideExisting = join(outside, "real.png");
+    const outsideMissing = join(outside, "missing.png");
+    const brokenSymlink = join(dir, "broken-link.png");
     writeFileSync(pngPath, png);
+    writeFileSync(dotdotPath, png);
+    writeFileSync(outsideExisting, png);
+    symlinkSync(outsideMissing, brokenSymlink);
+
+    // Bulgu 5: ..foo.png izinli dizin içinde kabul edilir
+    expect(resolveAllowedFilePath(dotdotPath, [dir])).toContain("..foo.png");
+    // Bulgu 3: dışarıdaki var olan ve olmayan yollar aynı outsideAllowedDirs hatasını verir (existence oracle yok)
+    expect(() => resolveAllowedFilePath(outsideExisting, [dir])).toThrow(/outside allowed directories|izin verilen klasörlerin dışında/i);
+    expect(() => resolveAllowedFilePath(outsideMissing, [dir])).toThrow(/outside allowed directories|izin verilen klasörlerin dışında/i);
+    // Kırık symlink de outsideAllowedDirs verir; izinli dizin içindeki gerçek dosya eksikse notFound verir
+    expect(() => resolveAllowedFilePath(brokenSymlink, [dir])).toThrow(/outside allowed directories|izin verilen klasörlerin dışında/i);
+    expect(() => resolveAllowedFilePath(join(dir, "missing-inside.png"), [dir])).toThrow(/not found|bulunamadı/i);
 
     // storeFootageUpload default maxMb + size limit + empty name
     process.env.YS_FOOTAGE_MAX_MB = "0.000001";
@@ -200,6 +218,16 @@ describe("@ys/pipeline/service edge cases", () => {
     // importLocalFootageFiles maxCount (imagesOnly true & false)
     await expect(importLocalFootageFiles(store, [pngPath, pngPath], [dir], { maxCount: 1 })).rejects.toThrow();
     await expect(importLocalFootageFiles(store, [pngPath, pngPath], [dir], { imagesOnly: true, maxCount: 1 })).rejects.toThrow();
+
+    // open(O_RDONLY | O_NOFOLLOW) başarısız olduğunda (ör. izin yok) mcp.files.notFound döner
+    const unreadable = join(dir, "unreadable.png");
+    writeFileSync(unreadable, png);
+    chmodSync(unreadable, 0o000);
+    try {
+      await expect(importLocalFootageFiles(store, [unreadable], [dir])).rejects.toThrow(/not found|bulunamadı/i);
+    } finally {
+      chmodSync(unreadable, 0o644);
+    }
 
     // makeYoutubeShorts busy & maxBudgetUsd guards
     await repo.save(makeState("ep-yt-busy", {}, { budgetUsd: 15 }));
@@ -260,7 +288,26 @@ describe("@ys/pipeline/service edge cases", () => {
 
     // missing stored object & negative preview index & safe key checks & extensionless stored file
     await store.put("assets/stills/ep-img-edge/noext", png);
+    const getSpy = vi.spyOn(store, "get");
     await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", key: "assets/stills/ep-img-edge/noext" })).rejects.toThrow();
+    // Bulgu 1: .mp4 veya video prefixi store.get çağrılmadan reddedilir
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", key: "assets/stills/ep-img-edge/clip.mp4" })).rejects.toThrow();
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", key: "assets/youtube/ep-img-edge/video.mp4" })).rejects.toThrow();
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", key: "assets/footage/ep-img-edge/raw.mp4" })).rejects.toThrow();
+    expect(getSpy.mock.calls.filter(([k]) => !k.endsWith("/state.json"))).toEqual([]);
+    getSpy.mockRestore();
+
+    // Uzantısız thumbnail okunmadan reddedilir
+    const noExtThumb = join(epWork, "thumb-noext");
+    writeFileSync(noExtThumb, png);
+    await repo.update("ep-img-edge", (s) => {
+      s.render = { path: "out.mp4", at: "t", thumbnail: noExtThumb };
+    });
+    await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "thumbnail" })).rejects.toThrow();
+    await repo.update("ep-img-edge", (s) => {
+      s.render = { path: "out.mp4", at: "t", thumbnail: relThumb };
+    });
+
     await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "still", shotId: "s1" })).rejects.toThrow();
     await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", kind: "preview", index: -1 })).rejects.toThrow();
     await expect(getEpisodeImage(imgDeps, { episodeId: "ep-img-edge", key: "/abs/path.png" })).rejects.toThrow();
