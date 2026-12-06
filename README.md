@@ -385,35 +385,56 @@ Every agent above can run on Claude or on an ACP agent, chosen per agent on the 
 
 ## MCP server
 
-`apps/mcp` exposes the episode pipeline as a local **stdio** Model Context Protocol server (`pnpm mcp`), letting external coding agents (Claude Code, Codex, Cursor) create, estimate, run, approve, and inspect episodes without running Studio.
+`apps/mcp` exposes the episode and Media Studio pipelines as a local **stdio** (default) or optional **Streamable HTTP** Model Context Protocol server (`pnpm mcp`), letting external coding agents (Claude Code, Codex, Cursor) create, estimate, run, approve, and inspect episodes, character bank entries, gallery assets, Media Studio works, styles, and agent model settings without running Studio.
 
 ### Tools
 
-- `episode_list`: list episode summaries with optional `status`, `series`, `q`, `offset`, and `limit` filters.
-- `episode_show`: inspect episode summary, waiting gates, `draftBelow` scenes, publishing package, and costs (omits `timeline`).
-- `episode_status`: check live `runStatusOf`, `progressOf`, active `run.lock.json`, and recent redacted logs of jobs started by this MCP server.
-- `episode_estimate`: run the same free cost/duration estimate as Studio `POST /api/estimate`.
-- `episode_create`: create a normal topic episode with Studio validation (`startRun` defaults to `false`; pass `startRun: true` to start `run --until script`; optional `wait` seconds).
-- `episode_create_footage`: create a vertical footage Short from local video/image files inside `YS_MCP_ALLOWED_DIRS` (`targetSec`, `overlays`, `narration`, `transcribe`, `startRun`, `wait`).
-- `episode_create_motion`: create a motion-graphics film episode (`topic`/`brief`, `sec`, `vertical`, `colors`, optional local image `assets` inside `YS_MCP_ALLOWED_DIRS`, `narration`, `startRun`, `wait`).
-- `episode_create_youtube`: create a YouTube analysis episode (`url`, required `rightsConfirmed: true`, `count`, `minSec`, `maxSec`, `transcribe`, `startRun`, `wait`).
-- `episode_make_shorts`: generate vertical Short episodes from YouTube analysis candidates (`candidates`, `review`, `music`, `startRun`, `wait`).
-- `episode_run`: start a detached CLI run (`--until`, `--from`, `--only`); refuses when `episodeBusy` is active. Using `from` or `only` re-runs (and re-bills) those stages. Optional `wait` seconds (capped) polls progress and sends `notifications/progress` when the caller supplies a `progressToken`.
-- `episode_approve`: select concept candidates and approve `script`, `concept`, or `preview` gates (requires explicit `force: true` for `preview` when `draftBelow` scenes exist; optional `wait`).
-- `episode_replan`: re-create vector shots with a producer note (`shotIds`, `note`, optional `wait`).
-- `episode_redraw`: redraw selected shots with a new seed (`shotIds`, optional `wait`).
-- `episode_edit_narration`: update a scene's narration before script approval (`sceneId`, `narration`, optional `fingerprint`).
-- `episode_rewrite_script`: re-run script rewriting with gathered sources (optional `wait`).
-- `episode_set_options`: toggle episode flags (`captions`, `sfx`, `music`, `short`, `world`).
-- `episode_delete`: delete an episode, its local render directory, and linked video works; refuses while busy.
-- `episode_cancel`: cancel a running CLI job started by this MCP server.
-- `episode_get_image`: return a `still`, `preview`, `thumbnail`, `keyframe`, or `concept` image as MCP image content (base64 PNG/JPEG/WebP), strictly validated to that episode's prefixes/assets and capped by size.
-- `episode_outputs`: return absolute file paths (`mp4`, `short`, `thumbnail`, `srt`) and redacted publishing package text (never base64 video).
+- **Episodes (Phases 1–2):**
+  - `episode_list`: list episode summaries with optional `status`, `series`, `q`, `offset`, and `limit` filters.
+  - `episode_show`: inspect episode summary, waiting gates, `draftBelow` scenes, publishing package, and costs (omits `timeline`).
+  - `episode_status`: check live `runStatusOf`, `progressOf`, active `run.lock.json`, and recent redacted logs of jobs started by this MCP server.
+  - `episode_estimate`: run the same free cost/duration estimate as Studio `POST /api/estimate`.
+  - `episode_create`: create a normal topic episode with Studio validation (`startRun` defaults to `false`; pass `startRun: true` to start `run --until script`; optional `wait` seconds).
+  - `episode_create_footage`: create a vertical footage Short from local video/image files inside `YS_MCP_ALLOWED_DIRS` (`targetSec`, `overlays`, `narration`, `transcribe`, `startRun`, `wait`).
+  - `episode_create_motion`: create a motion-graphics film episode (`topic`/`brief`, `sec`, `vertical`, `colors`, optional local image `assets` inside `YS_MCP_ALLOWED_DIRS`, `narration`, `startRun`, `wait`).
+  - `episode_create_youtube`: create a YouTube analysis episode (`url`, required `rightsConfirmed: true`, `count`, `minSec`, `maxSec`, `transcribe`, `startRun`, `wait`).
+  - `episode_make_shorts`: generate vertical Short episodes from YouTube analysis candidates (`candidates`, `review`, `music`, `startRun`, `wait`).
+  - `episode_run`: start a detached CLI run (`--until`, `--from`, `--only`); refuses when `episodeBusy` is active. Using `from` or `only` re-runs (and re-bills) those stages. Optional `wait` seconds (capped) polls progress and sends `notifications/progress` when the caller supplies a `progressToken`.
+  - `episode_approve`: select concept candidates and approve `script`, `concept`, or `preview` gates (requires explicit `force: true` for `preview` when `draftBelow` scenes exist; optional `wait`).
+  - `episode_replan`: re-create vector shots with a producer note (`shotIds`, `note`, optional `wait`).
+  - `episode_redraw`: redraw selected shots with a new seed (`shotIds`, optional `wait`).
+  - `episode_edit_narration`: update a scene's narration before script approval (`sceneId`, `narration`, optional `fingerprint`).
+  - `episode_rewrite_script`: re-run script rewriting with gathered sources (optional `wait`).
+  - `episode_set_options`: toggle episode flags (`captions`, `sfx`, `music`, `short`, `world`).
+  - `episode_delete`: delete an episode, its local render directory, and linked video works; refuses while busy.
+  - `episode_cancel`: cancel a running CLI job started by this MCP server.
+  - `episode_get_image`: return a `still`, `preview`, `thumbnail`, `keyframe`, or `concept` image as MCP image content (base64 PNG/JPEG/WebP), strictly validated to that episode's prefixes/assets and capped by size.
+  - `episode_outputs`: return absolute file paths (`mp4`, `short`, `thumbnail`, `srt`) and redacted publishing package text (never base64 video).
+- **Character bank, gallery, styles & Media Studio works (Phase 3):**
+  - `bank_list`: list approved characters in the shared character bank with optional `pack`, `lineStyle`, `series`, `bankOnly`, and `q` filters.
+  - `bank_show`: inspect a character bank entry by full id or unique prefix (`>=6` chars), with optional `includeImage: true` PNG preview (rasterized from sanitized SVG when no `figurePreview` exists).
+  - `bank_add`: start a detached `bank add` CLI drawing job matching Studio (`name`, `description`, `pack`, `lineStyle`, `role`, `reference`; optional local `referenceImages` strictly inside `YS_MCP_ALLOWED_DIRS`).
+  - `gallery_list`: query shared gallery items by `kind` (`all`, `photo`, `character`, `game-asset`, `model3d`, `video`) and optional project/character/style/date/search filters.
+  - `gallery_get_image`: return a gallery PNG/JPEG/WebP image as MCP image content (`itemId` or `key`), restricted to registered gallery items, checking the image extension before reading, magic bytes, and size cap.
+  - `work_list`: list Media Studio works (`photo`, `character`, `model3d`, `game-asset`, or `all`) across all projects or a single `projectId`.
+  - `work_show`: inspect a Media Studio work, its live lock/job status, and gallery outputs.
+  - `work_create`: create a `photo`, `character`, `model3d`, or `game-asset` work with Studio form validation (`startRun` defaults to `false`; enforces required per-work USD caps and `YS_MCP_MAX_BUDGET_USD`).
+  - `work_run`: start or resume a detached CLI job for an existing Media Studio work (honours `YS_MCP_MAX_BUDGET_USD`, supports `from`, `retryItems`, and `wait` with `notifications/progress`).
+  - `work_approve`: approve or rebuild waiting gates matching Studio (`model3d`: `approve`/`rebuild` or `gate: "preview"`; `game-asset`: `approve: "review"` or `gate: "review"`).
+  - `work_cancel`: cancel a running Media Studio work CLI job started by this MCP server.
+  - `work_outputs`: return work outputs and gallery items; optionally export approved `game-asset` atlas files (`manifest.json`, `sheet.png`, `preview.png`) only to a directory inside `YS_MCP_ALLOWED_DIRS` (refuses to overwrite existing files unless `overwrite: true`).
+  - `styles_list`: list all built-in style packs with ids, localized names, palette/line/texture metadata, and stored sample image keys (free).
+- **Settings (Phase 4):**
+  - `settings_models_get` / `settings_models_set`: inspect and update per-agent model choices (`settings/models.json`) using the exact same validation as Studio `/api/settings/models`.
+  - `settings_providers_get`: inspect OpenAI-compatible provider instances (`hasKey: boolean` only, never secret values), read-only ACP backends (`id`, `label`, `models`, `allowed`, without `command`/`args`), and media providers.
 
 ### Resources
 
 - `ys://episodes`: JSON list of episode summaries.
 - `ys://episodes/{id}`: resource template returning detailed episode JSON (without `timeline`, with secrets redacted).
+- `ys://bank`: JSON list of approved character bank entries.
+- `ys://gallery`: JSON page of shared gallery items.
+- `ys://works/{id}`: resource template returning detailed Media Studio or video work JSON with secrets redacted.
 
 ### Client setup
 
@@ -446,12 +467,22 @@ args = ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
 }
 ```
 
+**Optional Streamable HTTP transport (`127.0.0.1` only):**
+
+`stdio` remains the default. To expose Streamable HTTP over loopback (`http://127.0.0.1:8765/mcp`), set a bearer token and start with `--http` or `YS_MCP_HTTP=1`:
+
+```sh
+YS_MCP_HTTP_TOKEN="your-long-random-token" pnpm mcp -- --http
+# Optional: YS_MCP_HTTP=1 YS_MCP_HTTP_PORT=8765 YS_MCP_HOSTS="localhost"
+```
+
 ### Budget, locale, and security notes
 
-- **Budget warning:** The caller sets each episode's `budgetUsd` media cap. `episode_run` (and creation/approval/edit tools that start a run) executes real pipeline stages that make paid API calls under that cap, and `episode_run` with `from` or `only` re-runs (and re-bills) the selected stages; Claude agent usage is tracked separately. Use `episode_estimate` first for a free cost preview. Optionally set `YS_MCP_MAX_BUDGET_USD` in the MCP process shell environment to enforce a maximum `budgetUsd` ceiling on episode creation and `episode_make_shorts`.
-- **Allowed local folders (`YS_MCP_ALLOWED_DIRS`):** set `YS_MCP_ALLOWED_DIRS` (path-delimiter separated absolute paths) in the MCP shell environment to allow `episode_create_footage` and `episode_create_motion` (`assets`) to read local files. When unset, local file inputs are refused. All paths are resolved via `realpath`, checked against the extension allow-list + magic bytes (`sniffFootage`), and size-limited by `YS_FOOTAGE_MAX_MB`.
+- **Budget warning:** The caller sets each episode's `budgetUsd` and each paid Media Studio work's USD cap (`budgetUsd` for `photo`/`character`, `maxCostMicroUsd`/`maxCostUsd` for `game-asset`). `episode_run` / `work_run` (and creation/approval/edit tools that start a run) execute real pipeline stages that make paid API calls under that cap, and `episode_run` / `work_run` with `from` or `only` re-runs (and re-bills) the selected stages; Claude agent usage is tracked separately. Use `episode_estimate` first for a free cost preview. Optionally set `YS_MCP_MAX_BUDGET_USD` in the MCP process shell environment to enforce a **per-episode / per-work** maximum USD ceiling (not a cumulative server spend limit) on episode creation, `episode_make_shorts`, `work_create`, and `work_run`.
+- **Allowed local folders (`YS_MCP_ALLOWED_DIRS`):** set `YS_MCP_ALLOWED_DIRS` (path-delimiter separated absolute paths) in the MCP shell environment to allow `episode_create_footage`, `episode_create_motion` (`assets`), `bank_add` (`referenceImages`), and `work_outputs` (`exportDir` for approved `game-asset` atlases) to read/write local paths. When unset, local file inputs and exports are refused. All paths are lexically and `realpath`-checked against symlinks, read/written with `O_NOFOLLOW`, verified by extension + magic bytes (`sniffFootage`), and size-limited by `YS_FOOTAGE_MAX_MB`.
+- **HTTP transport security:** Streamable HTTP refuses to start without `YS_MCP_HTTP_TOKEN`, binds strictly to `127.0.0.1` (default port `8765` via `YS_MCP_HTTP_PORT`), validates `Authorization: Bearer` in constant time, enforces a `Host` allow-list (`localhost`, `127.0.0.1`, `[::1]`, plus `YS_MCP_HOSTS`), checks `Origin` / `Sec-Fetch-Site`, caps concurrent sessions (`YS_MCP_HTTP_MAX_SESSIONS`, default `16`), and closes idle sessions after 30 minutes (`YS_MCP_HTTP_IDLE_TIMEOUT_MS`).
 - **Locale (`YS_MCP_LOCALE`):** tool messages and errors are English by default; set `YS_MCP_LOCALE=tr` for Turkish.
-- **Secrets:** No settings or secret tools are exposed. The server loads `.env` and panel secrets into memory for runtime provider resolution (just like Studio), never exposes or returns `.env`, `.data/secrets.json`, or `OPENAI_COMPAT_KEY__*` values, and passes logs, errors, resources, and outputs through `redactSecrets()`.
+- **Secrets:** No secret-writing or ACP-writing tools are exposed. `settings_providers_get` reports `hasKey: boolean` only. The server loads `.env` and panel secrets into memory for runtime provider resolution (just like Studio), never exposes or returns `.env`, `.data/secrets.json`, or `OPENAI_COMPAT_KEY__*` values, and passes logs, errors, resources, and outputs through `redactSecrets()`.
 
 ## Documentation
 

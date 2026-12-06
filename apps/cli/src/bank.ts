@@ -1,5 +1,5 @@
 import { LineStyle, LocalizedError, msg } from "@ys/core";
-import { listLibraryCharacters, setMascot, type EpisodePipeline } from "@ys/pipeline";
+import { listLibraryCharacters, setMascot, UPLOAD_KEY, type EpisodePipeline } from "@ys/pipeline";
 import { CharacterRepository } from "@ys/pipeline/light";
 import type { AssetStore } from "@ys/storage";
 
@@ -45,7 +45,12 @@ export async function bankCommand(deps: BankDeps, sub: string | undefined, id: s
       if (args.referenceImages) {
         let entries: unknown;
         try { entries = JSON.parse(args.referenceImages); } catch { throw new LocalizedError(msg("err.character.referencePayload")); }
-        if (!Array.isArray(entries) || entries.some((item: unknown) => !item || typeof item !== "object" || typeof (item as { key?: unknown }).key !== "string" || !/^gallery\/blobs\/[a-f0-9]{64}\.[a-z0-9]+$/.test((item as { key: string }).key) || typeof (item as { mimeType?: unknown }).mimeType !== "string")) throw new LocalizedError(msg("err.character.referencePayload"));
+        if (!Array.isArray(entries) || entries.some((item: unknown) => {
+          if (!item || typeof item !== "object") return true;
+          const { key, mimeType } = item as { key?: unknown; mimeType?: unknown };
+          const validKey = typeof key === "string" && (/^gallery\/blobs\/[a-f0-9]{64}\.[a-z0-9]+$/.test(key) || UPLOAD_KEY.test(key));
+          return !validKey || typeof mimeType !== "string";
+        })) throw new LocalizedError(msg("err.character.referencePayload"));
         referenceImages = await Promise.all(entries.map(async (item) => {
           const entry = item as { key: string; mimeType: string };
           const data = await deps.store.get(entry.key);

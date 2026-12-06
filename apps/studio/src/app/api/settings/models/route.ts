@@ -1,4 +1,5 @@
-import { loadModelSettings, saveModelSettings } from "@ys/pipeline/light";
+import { loadModelSettings } from "@ys/pipeline/light";
+import { updateModelSettingsForService } from "@ys/pipeline/service";
 import { errorResponse, readJson } from "../../../../lib/api";
 import { store } from "../../../../lib/server";
 
@@ -9,7 +10,8 @@ export async function GET() {
 
 export async function PUT(req: Request) {
   try {
-    return Response.json(await saveModelSettings(store(), await readJson(req)));
+    const { models } = await updateModelSettingsForService(store(), await readJson(req));
+    return Response.json(models);
   } catch (e) {
     return errorResponse(req, e);
   }

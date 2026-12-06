@@ -385,35 +385,56 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
 
 ## MCP sunucusu
 
-`apps/mcp`, bölüm hattını yerel bir **stdio** Model Context Protocol sunucusu (`pnpm mcp`) olarak dışa açar; böylece dış kodlama ajanları (Claude Code, Codex, Cursor) Stüdyo çalışmasa bile bölüm oluşturabilir, tahmin alabilir, aşama çalıştırabilir, onay verebilir ve çıktıları okuyabilir.
+`apps/mcp`, bölüm ve Media Studio üretim hatlarını yerel bir **stdio** (varsayılan) veya isteğe bağlı **Streamable HTTP** Model Context Protocol sunucusu (`pnpm mcp`) olarak dışa açar; böylece dış kodlama ajanları (Claude Code, Codex, Cursor) Stüdyo çalışmasa bile bölüm, karakter bankası, galeri, Media Studio işleri, stil paketleri ve model ayarlarını yönetip çıktıları okuyabilir.
 
 ### Araçlar
 
-- `episode_list`: isteğe bağlı `status`, `series`, `q`, `offset` ve `limit` filtreleriyle bölüm özetlerini listeler.
-- `episode_show`: bölüm özetini, bekleyen onay kapılarını, `draftBelow` sahnelerini, yayın paketini ve maliyetleri gösterir (`timeline` içermez).
-- `episode_status`: canlı `runStatusOf`, `progressOf`, etkin `run.lock.json` kilidi ve bu MCP sunucusunun başlattığı işlerin redakte edilmiş son günlük satırlarını döner.
-- `episode_estimate`: Stüdyo `POST /api/estimate` ile aynı ücretsiz maliyet ve süre tahminini hesaplar.
-- `episode_create`: Stüdyo doğrulamasıyla normal konudan bölüm oluşturur (`startRun` varsayılanı `false`; `run --until script` başlatmak için `startRun: true` verin; isteğe bağlı `wait` saniyesi).
-- `episode_create_footage`: `YS_MCP_ALLOWED_DIRS` içindeki yerel video/resim dosyalarından dikey footage Short oluşturur (`targetSec`, `overlays`, `narration`, `transcribe`, `startRun`, `wait`).
-- `episode_create_motion`: hareketli grafik filmi bölümü oluşturur (`topic`/`brief`, `sec`, `vertical`, `colors`, `YS_MCP_ALLOWED_DIRS` içinden isteğe bağlı `assets`, `narration`, `startRun`, `wait`).
-- `episode_create_youtube`: YouTube analizi bölümü oluşturur (`url`, zorunlu `rightsConfirmed: true`, `count`, `minSec`, `maxSec`, `transcribe`, `startRun`, `wait`).
-- `episode_make_shorts`: YouTube analizi adaylarından dikey Short bölümleri üretir (`candidates`, `review`, `music`, `startRun`, `wait`).
-- `episode_run`: ayrık bir CLI çalışması başlatır (`--until`, `--from`, `--only`); bölüm meşgulse (`episodeBusy`) reddeder. `from` veya `only` kullanımı ilgili aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). İsteğe bağlı `wait` (üst sınırlı) saniyesi boyunca durumu izler ve istemci `progressToken` gönderdiyse `notifications/progress` yollar.
-- `episode_approve`: konsept adayı seçer ve `script`, `concept` veya `preview` kapılarını onaylar (`draftBelow` sahneleri varken `preview` onayı için açık `force: true` gerekir; isteğe bağlı `wait`).
-- `episode_replan`: vektör çekimleri yapımcı notuyla yeniden oluşturur (`shotIds`, `note`, isteğe bağlı `wait`).
-- `episode_redraw`: seçilen çekimleri yeni tohumla yeniden çizer (`shotIds`, isteğe bağlı `wait`).
-- `episode_edit_narration`: senaryo onayından önce sahne anlatımını düzenler (`sceneId`, `narration`, isteğe bağlı `fingerprint`).
-- `episode_rewrite_script`: toplanan kaynaklarla senaryoyu yeniden yazar (isteğe bağlı `wait`).
-- `episode_set_options`: bölüm seçeneklerini değiştirir (`captions`, `sfx`, `music`, `short`, `world`).
-- `episode_delete`: bölümü, yerel render klasörünü ve bağlı video işlerini siler; iş çalışıyorken reddeder.
-- `episode_cancel`: bu MCP sunucusunun başlattığı çalışan CLI işini iptal eder.
-- `episode_get_image`: bölüme ait `still`, `preview`, `thumbnail`, `keyframe` veya `concept` görselini MCP image içeriği (base64 PNG/JPEG/WebP) olarak döner; anahtarı o bölümün önekleri/varlıklarıyla sınırlar ve boyut sınırı uygular.
-- `episode_outputs`: mutlak çıktı dosya yollarını (`mp4`, `short`, `thumbnail`, `srt`) ve redakte edilmiş yayın paketi metnini döner (base64 video döndürmez).
+- **Bölümler (Faz 1–2):**
+  - `episode_list`: isteğe bağlı `status`, `series`, `q`, `offset` ve `limit` filtreleriyle bölüm özetlerini listeler.
+  - `episode_show`: bölüm özetini, bekleyen onay kapılarını, `draftBelow` sahnelerini, yayın paketini ve maliyetleri gösterir (`timeline` içermez).
+  - `episode_status`: canlı `runStatusOf`, `progressOf`, etkin `run.lock.json` kilidi ve bu MCP sunucusunun başlattığı işlerin redakte edilmiş son günlük satırlarını döner.
+  - `episode_estimate`: Stüdyo `POST /api/estimate` ile aynı ücretsiz maliyet ve süre tahminini hesaplar.
+  - `episode_create`: Stüdyo doğrulamasıyla normal konudan bölüm oluşturur (`startRun` varsayılanı `false`; `run --until script` başlatmak için `startRun: true` verin; isteğe bağlı `wait` saniyesi).
+  - `episode_create_footage`: `YS_MCP_ALLOWED_DIRS` içindeki yerel video/resim dosyalarından dikey footage Short oluşturur (`targetSec`, `overlays`, `narration`, `transcribe`, `startRun`, `wait`).
+  - `episode_create_motion`: hareketli grafik filmi bölümü oluşturur (`topic`/`brief`, `sec`, `vertical`, `colors`, `YS_MCP_ALLOWED_DIRS` içinden isteğe bağlı `assets`, `narration`, `startRun`, `wait`).
+  - `episode_create_youtube`: YouTube analizi bölümü oluşturur (`url`, zorunlu `rightsConfirmed: true`, `count`, `minSec`, `maxSec`, `transcribe`, `startRun`, `wait`).
+  - `episode_make_shorts`: YouTube analizi adaylarından dikey Short bölümleri üretir (`candidates`, `review`, `music`, `startRun`, `wait`).
+  - `episode_run`: ayrık bir CLI çalışması başlatır (`--until`, `--from`, `--only`); bölüm meşgulse (`episodeBusy`) reddeder. `from` veya `only` kullanımı ilgili aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). İsteğe bağlı `wait` (üst sınırlı) saniyesi boyunca durumu izler ve istemci `progressToken` gönderdiyse `notifications/progress` yollar.
+  - `episode_approve`: konsept adayı seçer ve `script`, `concept` veya `preview` kapılarını onaylar (`draftBelow` sahneleri varken `preview` onayı için açık `force: true` gerekir; isteğe bağlı `wait`).
+  - `episode_replan`: vektör çekimleri yapımcı notuyla yeniden oluşturur (`shotIds`, `note`, isteğe bağlı `wait`).
+  - `episode_redraw`: seçilen çekimleri yeni tohumla yeniden çizer (`shotIds`, isteğe bağlı `wait`).
+  - `episode_edit_narration`: senaryo onayından önce sahne anlatımını düzenler (`sceneId`, `narration`, isteğe bağlı `fingerprint`).
+  - `episode_rewrite_script`: toplanan kaynaklarla senaryoyu yeniden yazar (isteğe bağlı `wait`).
+  - `episode_set_options`: bölüm seçeneklerini değiştirir (`captions`, `sfx`, `music`, `short`, `world`).
+  - `episode_delete`: bölümü, yerel render klasörünü ve bağlı video işlerini siler; iş çalışıyorken reddeder.
+  - `episode_cancel`: bu MCP sunucusunun başlattığı çalışan CLI işini iptal eder.
+  - `episode_get_image`: bölüme ait `still`, `preview`, `thumbnail`, `keyframe` veya `concept` görselini MCP image içeriği (base64 PNG/JPEG/WebP) olarak döner; anahtarı o bölümün önekleri/varlıklarıyla sınırlar ve boyut sınırı uygular.
+  - `episode_outputs`: mutlak çıktı dosya yollarını (`mp4`, `short`, `thumbnail`, `srt`) ve redakte edilmiş yayın paketi metnini döner (base64 video döndürmez).
+- **Karakter bankası, galeri, stiller ve Media Studio işleri (Faz 3):**
+  - `bank_list`: paylaşılan karakter bankasındaki onaylı karakterleri isteğe bağlı `pack`, `lineStyle`, `series`, `bankOnly` ve `q` filtreleriyle listeler.
+  - `bank_show`: tam kimlik veya benzersiz önek (`>=6` karakter) ile karakter bankası kaydını döner; isteğe bağlı `includeImage: true` ile PNG önizleme görseli üretir/döner.
+  - `bank_add`: Stüdyo / `bank add` CLI ile aynı yoldan ayrık çizim işi başlatır (`name`, `description`, `pack`, `lineStyle`, `role`, `reference`; yerel `referenceImages` yalnızca `YS_MCP_ALLOWED_DIRS` içinden okunur).
+  - `gallery_list`: ortak galeriyi `kind` (`all`, `photo`, `character`, `game-asset`, `model3d`, `video`) ve isteğe bağlı proje/karakter/stil/tarih/arama filtreleriyle sorgular.
+  - `gallery_get_image`: galeri öğesine ait PNG/JPEG/WebP görseli (`itemId` veya `key`) MCP image içeriği olarak döner; galeri üyeliğini, okumadan önce uzantıyı, sihirli baytları ve boyut sınırını denetler.
+  - `work_list`: tüm projelerdeki veya belirli bir projedeki Media Studio işlerini (`photo`, `character`, `model3d`, `game-asset` veya `all`) listeler.
+  - `work_show`: bir Media Studio işinin ayrıntılarını, canlı kilit/iş durumunu ve galeri çıktılarını döner.
+  - `work_create`: Stüdyo form doğrulamasıyla `photo`, `character`, `model3d` veya `game-asset` işi oluşturur (`startRun` varsayılanı `false`; iş başı USD tavanını ve `YS_MCP_MAX_BUDGET_USD` tavanını zorunlu tutar).
+  - `work_run`: mevcut bir Media Studio işi için ayrık CLI işi başlatır/sürdürür (`YS_MCP_MAX_BUDGET_USD` tavanını uygular, `from`, `retryItems` ve `notifications/progress` destekli `wait` kabul eder).
+  - `work_approve`: Stüdyo kapılarıyla aynı onay/yeniden kurma işlemlerini yürütür (`model3d`: `approve`/`rebuild` veya `gate: "preview"`; `game-asset`: `approve: "review"` veya `gate: "review"`).
+  - `work_cancel`: bu MCP sunucusunun başlattığı çalışan Media Studio işi CLI sürecini iptal eder.
+  - `work_outputs`: işin çıktılarını ve galeri öğelerini döner; onaylı `game-asset` atlas dosyalarını (`manifest.json`, `sheet.png`, `preview.png`) yalnızca `YS_MCP_ALLOWED_DIRS` içindeki bir klasöre dışa aktarabilir (`overwrite: true` verilmedikçe mevcut dosyaların üzerine yazmayı reddeder).
+  - `styles_list`: tüm yerleşik stil paketlerini kimlik, yerelleştirilmiş ad, palet/çizgi/doku bilgisi ve kayıtlı örnek görsel anahtarlarıyla listeler (ücretsiz).
+- **Ayarlar (Faz 4):**
+  - `settings_models_get` / `settings_models_set`: Stüdyo `/api/settings/models` ile aynı doğrulamayı kullanarak ajan başına model seçimlerini (`settings/models.json`) okur ve günceller.
+  - `settings_providers_get`: OpenAI uyumlu sağlayıcıları (gizli anahtar değeri olmadan, yalnız `hasKey: boolean`), salt okunur ACP arka uçlarını (`id`, `label`, model listesi ve `allowed` bayrağı; `command`/`args` olmadan) ve medya sağlayıcılarını döner.
 
 ### Kaynaklar (Resources)
 
 - `ys://episodes`: bölüm özetlerinin JSON listesi.
 - `ys://episodes/{id}`: ayrıntılı bölüm JSON verisini (`timeline` olmadan, gizli veriler redakte edilerek) sunan kaynak şablonu.
+- `ys://bank`: karakter bankasındaki onaylı karakterlerin JSON listesi.
+- `ys://gallery`: ortak galeri öğelerinin JSON sayfası.
+- `ys://works/{id}`: Media Studio veya video işinin ayrıntılı JSON verisini gizli verileri redakte ederek sunan kaynak şablonu.
 
 ### İstemci kurulumu
 
@@ -446,12 +467,22 @@ args = ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
 }
 ```
 
+**İsteğe bağlı Streamable HTTP aktarımı (yalnızca `127.0.0.1`):**
+
+Varsayılan mod `stdio` olarak kalır. Yerel döngü adresi (`http://127.0.0.1:8765/mcp`) üzerinden Streamable HTTP açmak için taşıyıcı belirteci ayarlayıp `--http` veya `YS_MCP_HTTP=1` ile başlatın:
+
+```sh
+YS_MCP_HTTP_TOKEN="uzun-rastgele-belirtec" pnpm mcp -- --http
+# İsteğe bağlı: YS_MCP_HTTP=1 YS_MCP_HTTP_PORT=8765 YS_MCP_HOSTS="localhost"
+```
+
 ### Bütçe, dil ve güvenlik notları
 
-- **Bütçe uyarısı:** Her bölümün `budgetUsd` medya bütçe tavanını çağıran belirler. `episode_run` (ve çalışma başlatan oluşturma/onay/düzenleme araçları) bu tavan altında ücretli API çağrıları yapabilen gerçek aşamaları başlatır; `episode_run` için `from` veya `only` kullanımı seçilen aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). Claude ajan maliyetleri ayrıca izlenir. Ücretsiz maliyet önizlemesi için önce `episode_estimate` kullanın. İsteğe bağlı olarak MCP sürecinin kabuk ortamında `YS_MCP_MAX_BUDGET_USD` ayarlanırsa bölüm oluşturma ve `episode_make_shorts` için azami `budgetUsd` tavanı zorunlu tutulur.
-- **İzinli yerel klasörler (`YS_MCP_ALLOWED_DIRS`):** `episode_create_footage` ve `episode_create_motion` (`assets`) araçlarının yerel dosya okuyabilmesi için MCP kabuk ortamında `YS_MCP_ALLOWED_DIRS` (yol ayıracıyla ayrılmış mutlak yollar) ayarlayın. Ayarlı değilse yerel dosya girdileri reddedilir. Tüm yollar `realpath` ile çözümlenir, uzantı izin listesi + sihirli bayt (`sniffFootage`) ile doğrulanır ve `YS_FOOTAGE_MAX_MB` sınırına uyar.
+- **Bütçe uyarısı:** Her bölümün `budgetUsd` ve her ücretli Media Studio işinin USD bütçe tavanını (`photo`/`character` için `budgetUsd`, `game-asset` için `maxCostMicroUsd`/`maxCostUsd`) çağıran belirler. `episode_run` / `work_run` (ve çalışma başlatan oluşturma/onay/düzenleme araçları) bu tavan altında ücretli API çağrıları yapabilen gerçek aşamaları başlatır; `from` veya `only` kullanımı seçilen aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). Claude ajan maliyetleri ayrıca izlenir. Ücretsiz maliyet önizlemesi için önce `episode_estimate` kullanın. İsteğe bağlı olarak MCP sürecinin kabuk ortamında `YS_MCP_MAX_BUDGET_USD` ayarlanırsa bölüm oluşturma, `episode_make_shorts`, `work_create` ve `work_run` için (kümülatif sunucu harcama sınırı değil) **bölüm başına / iş başına** azami USD tavanı zorunlu tutulur.
+- **İzinli yerel klasörler (`YS_MCP_ALLOWED_DIRS`):** `episode_create_footage`, `episode_create_motion` (`assets`), `bank_add` (`referenceImages`) ve `work_outputs` (onaylı `game-asset` atlasları için `exportDir`) araçlarının yerel dosya okuyup yazabilmesi için MCP kabuk ortamında `YS_MCP_ALLOWED_DIRS` (yol ayıracıyla ayrılmış mutlak yollar) ayarlayın. Ayarlı değilse yerel dosya girdileri ve dışa aktarımlar reddedilir. Tüm yollar sözlüksel olarak ve `realpath` ile sembolik bağlara karşı doğrulanır, `O_NOFOLLOW` ile açılır/yazılır, uzantı + sihirli bayt (`sniffFootage`) kontrolünden geçer ve `YS_FOOTAGE_MAX_MB` sınırına uyar.
+- **HTTP aktarım güvenliği:** Streamable HTTP, `YS_MCP_HTTP_TOKEN` olmadan başlamayı reddeder, yalnızca `127.0.0.1` adresine bağlanır (varsayılan port `YS_MCP_HTTP_PORT=8765`), `Authorization: Bearer` belirtecini sabit zamanlı karşılaştırır, `Host` izin listesini (`localhost`, `127.0.0.1`, `[::1]` + `YS_MCP_HOSTS`) ve `Origin` / `Sec-Fetch-Site` başlıklarını denetler, eşzamanlı oturumları sınırlar (`YS_MCP_HTTP_MAX_SESSIONS`, varsayılan `16`) ve boşta kalan oturumları 30 dakika sonra kapatır (`YS_MCP_HTTP_IDLE_TIMEOUT_MS`).
 - **Dil (`YS_MCP_LOCALE`):** araç mesajları ve hataları varsayılan olarak İngilizcedir; Türkçe için `YS_MCP_LOCALE=tr` ayarlayın.
-- **Gizli bilgiler:** Ayar veya gizli anahtar aracı sunulmaz. Sunucu, Stüdyo gibi çalışma anı sağlayıcı çözümlemesi için `.env` ve panel sırlarını belleğe yükler ancak `.env`, `.data/secrets.json` veya `OPENAI_COMPAT_KEY__*` değerlerini asla dışa açmaz veya döndürmez; tüm günlük, hata, kaynak ve çıktıları `redactSecrets()` süzgecinden geçirir.
+- **Gizli bilgiler:** Gizli anahtar veya ACP ayarı yazma aracı sunulmaz. `settings_providers_get` yalnızca `hasKey: boolean` bildirir. Sunucu, Stüdyo gibi çalışma anı sağlayıcı çözümlemesi için `.env` ve panel sırlarını belleğe yükler ancak `.env`, `.data/secrets.json` veya `OPENAI_COMPAT_KEY__*` değerlerini asla dışa açmaz veya döndürmez; tüm günlük, hata, kaynak ve çıktıları `redactSecrets()` süzgecinden geçirir.
 
 ## Dokümanlar
 

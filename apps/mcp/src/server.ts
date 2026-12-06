@@ -5,7 +5,6 @@ import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mc
 import { z } from "zod";
 import {
   formatText,
-  isLocalizedError,
   LocalizedError,
   msg,
   redactSecrets,
@@ -65,36 +64,21 @@ import {
 } from "@ys/pipeline/service";
 import { createStoreFromEnv, type AssetStore } from "@ys/storage";
 import { createJobRunner, type McpJobRunner } from "./jobs.ts";
+import {
+  DEFAULT_MAX_WAIT_SEC,
+  DEFAULT_POLL_INTERVAL_MS,
+  formatErrorMessage,
+  formatToolError,
+  redactValue,
+  runTool as runMcpTool,
+  sleepWithSignal,
+  type McpServerDeps,
+  type ProgressExtra,
+} from "./shared.ts";
+import { registerPhase3ToolsAndResources } from "./tools-phase3.ts";
+import { registerPhase4Tools } from "./tools-phase4.ts";
 
-/** `wait` parametresi için varsayılan en uzun bekleme süresi (saniye). */
-export const DEFAULT_MAX_WAIT_SEC = 120;
-const DEFAULT_POLL_INTERVAL_MS = 1000;
-
-export interface McpServerDeps {
-  rootDir: string;
-  store: AssetStore;
-  repo: EpisodeRepo;
-  ledgerSnapshot: () => Promise<{ entries: CostEntry[]; revision: string }>;
-  estimateContext: (entries?: readonly CostEntry[]) => Promise<EstimateContext>;
-  providers: readonly ProviderAdapter[];
-  jobs: McpJobRunner;
-  workDirOf: (episodeId: string) => string;
-  locale?: MessageLocale;
-  maxBudgetUsd?: number;
-  allowedDirs?: readonly string[];
-  pollIntervalMs?: number;
-  maxWaitSec?: number;
-  maxImageBytes?: number;
-}
-
-interface ProgressExtra {
-  signal: AbortSignal;
-  _meta?: { progressToken?: string | number };
-  sendNotification: (notification: {
-    method: "notifications/progress";
-    params: { progressToken: string | number; progress: number; total?: number; message?: string };
-  }) => Promise<void>;
-}
+export { DEFAULT_MAX_WAIT_SEC, type McpServerDeps };
 
 /** MCP ajan mesajları için dil seçimi: varsayılan İngilizce, `YS_MCP_LOCALE=tr` ile Türkçe. */
 export function resolveMcpLocale(raw: string | undefined = process.env.YS_MCP_LOCALE): MessageLocale {
@@ -115,46 +99,6 @@ function readPackageVersion(rootDir: string): string {
   } catch {
     return "0.0.0";
   }
-}
-
-function redactValue(value: unknown): unknown {
-  if (typeof value === "string") return redactSecrets(value);
-  if (Array.isArray(value)) return value.map(redactValue);
-  if (value !== null && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value)) {
-      if (item !== undefined) out[key] = redactValue(item);
-    }
-    return out;
-  }
-  return value;
-}
-
-function formatErrorMessage(err: unknown, locale: MessageLocale): string {
-  const raw = isLocalizedError(err)
-    ? formatText(locale, err.text)
-    : err instanceof Error
-      ? err.message
-      : String(err);
-  return redactSecrets(raw);
-}
-
-function formatToolError(err: unknown, locale: MessageLocale) {
-  const code = isLocalizedError(err) ? err.text.key : "err.unknown";
-  const text = formatErrorMessage(err, locale);
-  return {
-    isError: true as const,
-    content: [{ type: "text" as const, text }],
-    structuredContent: { code, error: text },
-  };
-}
-
-function formatToolResult<T extends Record<string, unknown>>(data: T) {
-  const clean = redactValue(data) as Record<string, unknown>;
-  return {
-    content: [{ type: "text" as const, text: JSON.stringify(clean, null, 2) }],
-    structuredContent: clean,
-  };
 }
 
 type SnapshotLedger = CostLedger & { snapshot(): Promise<{ entries: CostEntry[]; revision: string }> };
@@ -213,6 +157,9 @@ export function createDefaultMcpDeps(
     locale: resolveMcpLocale(envCopy.YS_MCP_LOCALE),
     maxBudgetUsd: resolveMaxBudgetUsd(baseEnv.YS_MCP_MAX_BUDGET_USD),
     allowedDirs: resolveAllowedDirs(baseEnv.YS_MCP_ALLOWED_DIRS),
+    baseEnv: envCopy,
+    dotenv,
+    dotenvLoadedKeys: loadedKeys,
   };
 }
 
@@ -348,20 +295,6 @@ function buildCreateDeps(deps: McpServerDeps) {
   };
 }
 
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((done) => {
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      done();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      done();
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
-  });
-}
-
 function describeEpisodeProgress(state: EpisodeState, busy: boolean, statusName: string, locale: MessageLocale) {
   const progressRaw = progressOf(state);
   const progress = progressRaw ? { ...progressRaw, label: formatText(locale, progressRaw.label) } : null;
@@ -474,22 +407,16 @@ async function waitForEpisodeRun(
     }
 
     const remaining = deadline - Date.now();
-    await sleep(Math.min(pollMs, Math.max(1, remaining)), extra.signal);
+    await sleepWithSignal(Math.min(pollMs, Math.max(1, remaining)), extra.signal);
   }
 }
 
-/** AI Video Factory MCP sunucusunu oluşturur; Faz 1 ve Faz 2 araçları ile kaynaklarını kaydeder. */
+/** AI Video Factory MCP sunucusunu oluşturur; Faz 1–4 araçları ile kaynaklarını kaydeder. */
 export function createMcpServer(deps: McpServerDeps): McpServer {
   const locale = deps.locale ?? resolveMcpLocale();
   const server = new McpServer({ name: "ai-video-factory", version: readPackageVersion(deps.rootDir) });
 
-  const runTool = async <T extends Record<string, unknown>>(fn: () => Promise<T>) => {
-    try {
-      return formatToolResult(await fn());
-    } catch (e) {
-      return formatToolError(e, locale);
-    }
-  };
+  const runTool = <T extends Record<string, unknown>>(fn: () => Promise<T>) => runMcpTool(locale, fn);
 
   server.registerResource(
     "episodes",
@@ -1281,6 +1208,9 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         return { ...result };
       }),
   );
+
+  registerPhase3ToolsAndResources(server, deps, locale);
+  registerPhase4Tools(server, deps, locale);
 
   return server;
 }

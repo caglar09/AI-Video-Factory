@@ -1,0 +1,1111 @@
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
+import {
+  acpAllowed,
+  AGENT_ROLES,
+  AgentModelOverrides,
+  applyLineStyle,
+  CharacterWorkInput,
+  DEFAULT_TIER_MODEL,
+  GALLERY_ITEM_ID,
+  isLocalizedError,
+  LineStyle,
+  LocalizedError,
+  MODEL_CHOICES,
+  modelFor,
+  Model3dBuildOutput,
+  Model3dWorkInput,
+  msg,
+  openaiChoice,
+  openaiSecretKey,
+  parseGameAssetProductionInput,
+  PhotoWorkInput,
+  sanitizeSvg,
+  STYLE_PACKS,
+  stylePackOf,
+  WORK_KINDS,
+  WORK_KINDS_BY_ID,
+  acpChoice,
+  type AgentRole,
+  type Capability,
+  type GalleryItem,
+  type MessageLocale,
+  type ModelSettings,
+  type OpenAiProviderBilling,
+  type OpenAiProviderCapabilities,
+  type OpenAiProviderModels,
+  type WorkKindId,
+} from "@ys/core";
+import { VideoWorkInput } from "@ys/core/video-presets";
+import type { ProviderAdapter } from "@ys/media-gateway";
+import { getJson, type AssetStore } from "@ys/storage";
+import { VectorAssetMeta } from "@ys/core";
+import type { EpisodeRepo } from "./actions.ts";
+import type { CliJobView } from "./cli-jobs.ts";
+import { resolveEffectiveEnv } from "./config.ts";
+import { runStatusOf } from "./estimate.ts";
+import { FOOTAGE_TYPES, sniffFootage } from "./footage.ts";
+import { CHARACTER_BANK_ID, listLibraryCharacters, type LibraryCharacter } from "./library.ts";
+import { acquireLockForKey, liveLock, liveLockForKey } from "./lock.ts";
+import { Model3dWorkModule } from "./model3d.ts";
+import { rasterizeSvg } from "./reference.ts";
+import { loadStyleSamples, type StyleSample } from "./samples.ts";
+import { sameSeries } from "./series.ts";
+import { ACTIVITY_LIMIT, type EpisodeState } from "./state.ts";
+import { summarizeEpisode } from "./summaries.ts";
+import {
+  enforceMaxBudget,
+  imageExtOf,
+  importLocalFootageFiles,
+  isSafeStoreKey,
+  MAX_MCP_IMAGE_BYTES,
+  MCP_IMAGE_MIME,
+  resolveAllowedOutputDir,
+  writeAllowedOutputFile,
+} from "./service-paths.ts";
+import { allowedAcpCommands, loadAcpSettings, loadAgentSettings, loadModelSettings, saveModelSettings } from "./settings.ts";
+import {
+  getOrCreateGeneralProject,
+  listGallery,
+  ProjectRepo,
+  queryGallery,
+  runWork,
+  workStatus,
+  type GalleryPage,
+  type WorkState,
+  type WorkStatusInfo,
+} from "./works.ts";
+
+export interface BankAddBody {
+  name?: unknown;
+  description?: unknown;
+  role?: unknown;
+  pack?: unknown;
+  lineStyle?: unknown;
+  reference?: unknown;
+  referenceImages?: unknown;
+}
+
+export interface BankCharacterDetail {
+  character: LibraryCharacter;
+  meta: VectorAssetMeta | null;
+  previewImage?: {
+    key: string;
+    mimeType: "image/png" | "image/jpeg" | "image/webp";
+    data: string;
+    byteLength: number;
+  };
+}
+
+/** Kütüphanedeki onaylı karakterleri isteğe bağlı filtrelerle listeler. */
+export async function listBankCharacters(
+  store: AssetStore,
+  filters: { pack?: string; lineStyle?: string; series?: string; bankOnly?: boolean; q?: string } = {},
+): Promise<LibraryCharacter[]> {
+  const all = await listLibraryCharacters(store);
+  const q = filters.q?.trim().toLowerCase();
+  return all.filter((c) => {
+    if (filters.pack && c.pack !== filters.pack) return false;
+    if (filters.lineStyle && c.lineStyle !== filters.lineStyle) return false;
+    if (filters.series && !c.mascotOf.some((s) => sameSeries(s, filters.series!))) return false;
+    if (filters.bankOnly && !c.bank) return false;
+    if (q && !`${c.id} ${c.name} ${c.description} ${c.role ?? ""}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+/** Tam kimlik, kütüphane anahtarı veya benzersiz (>=6 karakter) önek ile banka karakterini bulur. */
+export async function resolveBankCharacter(store: AssetStore, idOrPrefix: string): Promise<LibraryCharacter> {
+  const query = idOrPrefix.trim();
+  const all = await listLibraryCharacters(store);
+  const exact = all.find((c) => c.id === query || c.key === query);
+  if (exact) return exact;
+  if (query.length >= 6) {
+    const matches = all.filter((c) => c.id.startsWith(query));
+    if (matches.length === 1) return matches[0]!;
+  }
+  throw new LocalizedError(msg("err.bank.notFound", { id: idOrPrefix }));
+}
+
+async function readCheckedPngOrRaster(
+  store: AssetStore,
+  character: LibraryCharacter,
+  maxBytes: number,
+): Promise<BankCharacterDetail["previewImage"]> {
+  const maxMb = Number((maxBytes / (1024 * 1024)).toFixed(2));
+  if (character.figurePreview) {
+    if (!isSafeStoreKey(character.figurePreview)) {
+      throw new LocalizedError(msg("mcp.image.badKey", { key: character.figurePreview }));
+    }
+    const ext = imageExtOf(character.figurePreview);
+    const mimeType = MCP_IMAGE_MIME[ext];
+    if (!mimeType) {
+      throw new LocalizedError(msg("mcp.image.notImage", { key: character.figurePreview }));
+    }
+    const bytes = await store.get(character.figurePreview);
+    if (!bytes) {
+      throw new LocalizedError(msg("mcp.image.notFound", { key: character.figurePreview }));
+    }
+    if (bytes.byteLength > maxBytes) {
+      throw new LocalizedError(msg("mcp.image.tooLarge", { key: character.figurePreview, maxMb }));
+    }
+    if (!sniffFootage(bytes.subarray(0, 16), ext)) {
+      throw new LocalizedError(msg("mcp.image.notImage", { key: character.figurePreview }));
+    }
+    return {
+      key: character.figurePreview,
+      mimeType,
+      data: Buffer.from(bytes).toString("base64"),
+      byteLength: bytes.byteLength,
+    };
+  }
+
+  const svgBytes = await store.get(character.key);
+  if (!svgBytes) {
+    throw new LocalizedError(msg("mcp.image.notFound", { key: character.key }));
+  }
+  const style = character.pack ? stylePackOf(character.pack) : undefined;
+  const lineStyle = LineStyle.safeParse(character.lineStyle).data;
+  const cleanSvg = sanitizeSvg(new TextDecoder().decode(svgBytes));
+  const styledSvg = applyLineStyle(cleanSvg, lineStyle ?? style?.lineStyle ?? "outline");
+  const raster = await rasterizeSvg(styledSvg);
+  if (raster.data.byteLength > maxBytes) {
+    throw new LocalizedError(msg("mcp.image.tooLarge", { key: character.key, maxMb }));
+  }
+  return {
+    key: character.key,
+    mimeType: "image/png",
+    data: Buffer.from(raster.data).toString("base64"),
+    byteLength: raster.data.byteLength,
+  };
+}
+
+/** Banka karakterinin meta bilgilerini ve isteğe bağlı önizleme görselini döndürür. */
+export async function getBankCharacterDetail(
+  deps: { store: AssetStore; maxImageBytes?: number },
+  params: { id: string; includeImage?: boolean },
+): Promise<BankCharacterDetail> {
+  const character = await resolveBankCharacter(deps.store, params.id);
+  const rawMeta = await getJson(deps.store, `${character.key}.json`);
+  const parsedMeta = VectorAssetMeta.safeParse(rawMeta);
+  const meta = parsedMeta.success ? parsedMeta.data : null;
+  const previewImage = params.includeImage
+    ? await readCheckedPngOrRaster(deps.store, character, deps.maxImageBytes ?? MAX_MCP_IMAGE_BYTES)
+    : undefined;
+  return {
+    character,
+    meta,
+    ...(previewImage ? { previewImage } : {}),
+  };
+}
+
+/**
+ * Stüdyo `/api/characters` POST ve MCP `bank_add` için ortak karakter bankası çizim işi başlatıcısı.
+ * MCP tarafında `allowReferenceImages: true` ile yalnızca `YS_MCP_ALLOWED_DIRS` içindeki görseller kabul edilir.
+ */
+export async function startBankCharacterAdd(
+  deps: {
+    store: AssetStore;
+    allowedDirs?: readonly string[];
+    startJob: (episodeId: string, label: string, args: string[]) => Promise<unknown>;
+    isBankBusy?: () => Promise<boolean>;
+  },
+  body: BankAddBody,
+  options: { allowReferenceImages?: boolean } = {},
+): Promise<{ job: unknown; referenceUploads?: { key: string; name: string; size: number }[] }> {
+  const name = typeof body.name === "string" ? body.name.trim().slice(0, 80) : "";
+  const description = typeof body.description === "string" ? body.description.trim().slice(0, 800) : "";
+  if (!name || !description) {
+    throw Object.assign(new LocalizedError(msg("api.bank.fields")), { ysHttpStatus: 400 });
+  }
+  if (typeof body.pack !== "string" || !stylePackOf(body.pack)) {
+    throw Object.assign(new LocalizedError(msg("err.bank.badPack", { pack: String(body.pack) })), { ysHttpStatus: 400 });
+  }
+  const line = body.lineStyle ? LineStyle.safeParse(body.lineStyle) : undefined;
+  if (line && !line.success) {
+    throw Object.assign(new LocalizedError(msg("api.bank.fields")), { ysHttpStatus: 400 });
+  }
+
+  let validatedPaths: string[] | undefined;
+  if (options.allowReferenceImages && Array.isArray(body.referenceImages) && body.referenceImages.length > 0) {
+    const filePaths = body.referenceImages.filter((item): item is string => typeof item === "string");
+    if (filePaths.length !== body.referenceImages.length) {
+      throw Object.assign(new LocalizedError(msg("err.character.referencePayload")), { ysHttpStatus: 400 });
+    }
+    validatedPaths = filePaths;
+  }
+
+  // Referans dosyaları depoya kopyalamadan önce banka meşguliyetini doğrula.
+  if (deps.isBankBusy && await deps.isBankBusy()) {
+    throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  }
+  if (await liveLock(deps.store, CHARACTER_BANK_ID).catch(() => undefined)) {
+    throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  }
+
+  let referenceUploads: { key: string; name: string; size: number; mimeType: string }[] = [];
+  if (validatedPaths) {
+    const imported = await importLocalFootageFiles(deps.store, validatedPaths, deps.allowedDirs ?? [], {
+      imagesOnly: true,
+      maxCount: 4,
+    });
+    referenceUploads = imported.map((u) => ({
+      key: u.key,
+      name: u.name,
+      size: u.size,
+      mimeType: FOOTAGE_TYPES[u.ext],
+    }));
+  }
+
+  const opt = (flag: string, v: unknown) => (typeof v === "string" && v.trim() ? [flag, v.trim().slice(0, 200)] : []);
+  const cliArgs = [
+    "bank",
+    "add",
+    "--name",
+    name,
+    "--desc",
+    description,
+    "--pack",
+    body.pack,
+    ...opt("--line", line?.data),
+    ...opt("--role", body.role),
+    ...opt("--reference", body.reference),
+    ...(referenceUploads.length
+      ? ["--reference-images", JSON.stringify(referenceUploads.map(({ key, mimeType }) => ({ key, mimeType })))]
+      : []),
+  ];
+
+  const job = await deps.startJob(CHARACTER_BANK_ID, "job.bankAdd", cliArgs);
+  return {
+    job,
+    ...(referenceUploads.length
+      ? { referenceUploads: referenceUploads.map(({ key, name: fileName, size }) => ({ key, name: fileName, size })) }
+      : {}),
+  };
+}
+
+export const GALLERY_QUERY_KINDS = ["all", "photo", "character", "game-asset", "model3d", "video"] as const;
+export type GalleryQueryKind = (typeof GALLERY_QUERY_KINDS)[number];
+
+export interface QueryStudioGalleryParams {
+  projectId?: string;
+  kind?: string;
+  characterId?: string;
+  stylePack?: string;
+  status?: string;
+  q?: string;
+  from?: string;
+  to?: string;
+  offset?: number;
+  limit?: number;
+}
+
+/** Stüdyo `/api/gallery` ve MCP `gallery_list` için ortak galeri sorgulama servisi. */
+export async function queryStudioGallery(
+  store: AssetStore,
+  params: QueryStudioGalleryParams = {},
+): Promise<GalleryPage & { nextOffset: number | null }> {
+  const kind = (params.kind || "all") as GalleryQueryKind;
+  if (!GALLERY_QUERY_KINDS.includes(kind)) {
+    throw Object.assign(new LocalizedError(msg("err.work.unknownKind", { kind })), { ysHttpStatus: 400 });
+  }
+  const limit = Math.min(100, Math.max(1, Number(params.limit) || 24));
+  const offset = Math.max(0, Number(params.offset) || 0);
+  if (params.projectId && !(await new ProjectRepo(store).get(params.projectId))) {
+    throw Object.assign(new LocalizedError(msg("err.work.projectMissing", { id: params.projectId })), { ysHttpStatus: 404 });
+  }
+  const page = await queryGallery(store, {
+    kinds: kind === "all" ? ["photo", "character", "game-asset", "model3d", "video"] : undefined,
+    kind: kind === "all" ? undefined : kind,
+    projectId: params.projectId || undefined,
+    characterId: params.characterId || undefined,
+    stylePack: params.stylePack || undefined,
+    status: params.status === "completed" ? "completed" : undefined,
+    q: params.q || undefined,
+    from: params.from || undefined,
+    to: params.to || undefined,
+    offset,
+    limit,
+  });
+  return {
+    ...page,
+    nextOffset: offset + page.items.length < page.total ? offset + page.items.length : null,
+  };
+}
+
+export interface GalleryImageResult {
+  item: GalleryItem;
+  key: string;
+  mimeType: "image/png" | "image/jpeg" | "image/webp";
+  data: string;
+  byteLength: number;
+}
+
+/**
+ * Yalnızca kayıtlı bir galeri öğesine ait PNG/JPEG/WebP görseli doğrular;
+ * okumadan önce uzantıyı kontrol eder, boyut tavanını ve magic byte imzasını uygular.
+ */
+export async function getGalleryImage(
+  deps: { store: AssetStore; maxBytes?: number },
+  params: { itemId?: string; key?: string; maxBytes?: number },
+): Promise<GalleryImageResult> {
+  if (!params.itemId && !params.key) {
+    throw new LocalizedError(msg("mcp.gallery.missingTarget"));
+  }
+  const maxBytes = params.maxBytes ?? deps.maxBytes ?? MAX_MCP_IMAGE_BYTES;
+  const maxMb = Number((maxBytes / (1024 * 1024)).toFixed(2));
+  const all = await listGallery(deps.store);
+
+  let item: GalleryItem | undefined;
+  if (params.itemId) {
+    if (!GALLERY_ITEM_ID.test(params.itemId)) {
+      throw new LocalizedError(msg("err.gallery.notFound", { id: params.itemId }));
+    }
+    item = all.find((candidate) => candidate.id === params.itemId);
+    if (!item) {
+      throw new LocalizedError(msg("err.gallery.notFound", { id: params.itemId }));
+    }
+    if (params.key && item.key !== params.key) {
+      throw new LocalizedError(msg("mcp.gallery.badKey", { key: params.key }));
+    }
+  } else {
+    const rawKey = params.key!;
+    if (!isSafeStoreKey(rawKey) || !/^gallery\/blobs\/[a-f0-9]{64}\.[a-z0-9]+$/i.test(rawKey)) {
+      throw new LocalizedError(msg("mcp.gallery.badKey", { key: rawKey }));
+    }
+    item = all.find((candidate) => candidate.key === rawKey);
+    if (!item) {
+      throw new LocalizedError(msg("mcp.gallery.badKey", { key: rawKey }));
+    }
+  }
+
+  const resolvedKey = item.key;
+  const ext = imageExtOf(resolvedKey);
+  const mimeType = MCP_IMAGE_MIME[ext];
+  if (!mimeType) {
+    throw new LocalizedError(msg("mcp.image.notImage", { key: resolvedKey }));
+  }
+  // Tam nesneyi depodan okumadan önce galeri kaydındaki bayt boyutunu tavanla karşılaştır.
+  if (item.bytes > maxBytes) {
+    throw new LocalizedError(msg("mcp.image.tooLarge", { key: resolvedKey, maxMb }));
+  }
+
+  const bytes = await deps.store.get(resolvedKey);
+  if (!bytes) {
+    throw new LocalizedError(msg("mcp.image.notFound", { key: resolvedKey }));
+  }
+  if (bytes.byteLength > maxBytes) {
+    throw new LocalizedError(msg("mcp.image.tooLarge", { key: resolvedKey, maxMb }));
+  }
+  if (!sniffFootage(bytes.subarray(0, 16), ext)) {
+    throw new LocalizedError(msg("mcp.image.notImage", { key: resolvedKey }));
+  }
+
+  return {
+    item,
+    key: resolvedKey,
+    mimeType,
+    data: Buffer.from(bytes).toString("base64"),
+    byteLength: bytes.byteLength,
+  };
+}
+
+export const SUPPORTED_MEDIA_WORK_KINDS = ["photo", "character", "game-asset", "model3d"] as const;
+export type SupportedMediaWorkKind = (typeof SUPPORTED_MEDIA_WORK_KINDS)[number];
+
+/** Bir projenin işlerini listeler; isteğe bağlı tür filtresi uygular. */
+export async function listProjectWorks(
+  store: AssetStore,
+  projectId: string,
+  kind?: string | null,
+): Promise<WorkState[]> {
+  const repo = new ProjectRepo(store);
+  if (!(await repo.get(projectId))) {
+    throw Object.assign(new LocalizedError(msg("err.work.projectMissing", { id: projectId })), { ysHttpStatus: 404 });
+  }
+  if (kind && !WORK_KINDS.includes(kind as WorkKindId)) {
+    throw Object.assign(new LocalizedError(msg("api.badJson")), { ysHttpStatus: 400 });
+  }
+  const works = await repo.listWorks(projectId);
+  return kind ? works.filter((work) => work.kind === kind) : works;
+}
+
+/** Tüm projelerdeki veya tek bir projedeki işleri birleşik canlı durumlarıyla listeler. */
+export async function listWorksWithStatus(
+  deps: { store: AssetStore; getJob: (id: string) => CliJobView | undefined },
+  filters: { projectId?: string; kind?: string; status?: string } = {},
+): Promise<{ work: WorkState; status: WorkStatusInfo; job: CliJobView | null }[]> {
+  const repo = new ProjectRepo(deps.store);
+  let works: WorkState[];
+  if (filters.projectId) {
+    works = await listProjectWorks(deps.store, filters.projectId, filters.kind && filters.kind !== "all" ? filters.kind : undefined);
+  } else {
+    if (filters.kind && filters.kind !== "all" && !WORK_KINDS.includes(filters.kind as WorkKindId)) {
+      throw Object.assign(new LocalizedError(msg("err.work.unknownKind", { kind: filters.kind })), { ysHttpStatus: 400 });
+    }
+    const projects = await repo.list();
+    const perProject = await Promise.all(projects.map((p) => repo.listWorks(p.id)));
+    works = perProject.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (filters.kind && filters.kind !== "all") {
+      works = works.filter((w) => w.kind === filters.kind);
+    }
+  }
+
+  const enriched = await Promise.all(
+    works.map(async (work) => {
+      const job = deps.getJob(work.id) ?? null;
+      const locked = Boolean(
+        await liveLockForKey(deps.store, `${work.projectId}/${work.id}`, `projects/${work.projectId}/works/${work.id}/lock`).catch(
+          () => false,
+        ),
+      );
+      const status = workStatus(work, { jobStatus: job?.status === "running" ? "running" : undefined, locked });
+      return { work, status, job };
+    }),
+  );
+
+  return filters.status ? enriched.filter((item) => item.status.status === filters.status) : enriched;
+}
+
+/** `workId` ile iş kaydını bulur (`projectId` verilmezse tüm projelerde arar). */
+export async function findWorkById(store: AssetStore, workId: string, projectId?: string): Promise<WorkState> {
+  const repo = new ProjectRepo(store);
+  if (projectId) {
+    const work = await repo.getWork(projectId, workId);
+    if (!work) throw Object.assign(new LocalizedError(msg("mcp.work.notFound", { id: workId })), { ysHttpStatus: 404 });
+    return work;
+  }
+  const projects = await repo.list();
+  for (const project of projects) {
+    const work = await repo.getWork(project.id, workId);
+    if (work) return work;
+  }
+  throw Object.assign(new LocalizedError(msg("mcp.work.notFound", { id: workId })), { ysHttpStatus: 404 });
+}
+
+export interface ProjectWorkDetailResult {
+  work: WorkState;
+  job: CliJobView | null;
+  status: WorkStatusInfo;
+  activity?: EpisodeState["activity"];
+  episodeMissing?: boolean;
+}
+
+/** Tek bir üretim işinin canlı durumunu ve bağlı video bölüm özetini okur. */
+export async function getProjectWorkDetail(
+  deps: { store: AssetStore; episodeRepo: EpisodeRepo; getJob: (id: string) => CliJobView | undefined },
+  projectId: string,
+  workId: string,
+): Promise<ProjectWorkDetailResult | null> {
+  const work = await new ProjectRepo(deps.store).getWork(projectId, workId);
+  if (!work) return null;
+  const job = deps.getJob(workId) ?? null;
+  const locked = Boolean(
+    await liveLockForKey(deps.store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`).catch(() => false),
+  );
+  if (work.kind === "video") {
+    const parsed = VideoWorkInput.safeParse(work.input);
+    if (parsed.success) {
+      const episodeId = parsed.data.episodeId;
+      let episode: EpisodeState | null = null;
+      try {
+        episode = await deps.episodeRepo.load(episodeId);
+      } catch (err) {
+        if (!(isLocalizedError(err) && err.text.key === "err.episode.notFound")) throw err;
+      }
+      const episodeJob = deps.getJob(episodeId) ?? job;
+      const episodeLocked = Boolean(await liveLock(deps.store, episodeId).catch(() => false));
+      const status = workStatus(work, {
+        jobStatus: episodeJob?.status === "running" ? "running" : undefined,
+        locked: locked || episodeLocked,
+        ...(episode ? { episode: summarizeEpisode(episode) } : {}),
+      });
+      const activity = episode && Array.isArray(episode.activity) ? episode.activity.slice(-ACTIVITY_LIMIT) : [];
+      return { work, job: episodeJob, status, activity, episodeMissing: !episode };
+    }
+  }
+  const status = workStatus(work, { jobStatus: job?.status === "running" ? "running" : undefined, locked });
+  return { work, job, status };
+}
+
+export interface CreateOrResumeWorkDeps {
+  store: AssetStore;
+  providers: readonly ProviderAdapter[] | (() => readonly ProviderAdapter[]);
+  startJob: (workId: string, label: string, args: string[]) => Promise<unknown>;
+  isBusy?: (workId: string, work: WorkState) => Promise<boolean>;
+}
+
+export interface CreateOrResumeWorkBody {
+  input?: unknown;
+  workId?: unknown;
+  kind?: unknown;
+  budgetUsd?: unknown;
+  retryItems?: unknown;
+  from?: unknown;
+}
+
+const WORK_JOB_LABELS: Record<SupportedMediaWorkKind, string> = {
+  photo: "job.photo",
+  character: "job.character",
+  "game-asset": "job.gameAsset",
+  model3d: "job.model3d",
+};
+
+function isSupportedMediaWorkKind(kind: unknown): kind is SupportedMediaWorkKind {
+  return kind === "photo" || kind === "character" || kind === "game-asset" || kind === "model3d";
+}
+
+function validateProviderForWork(
+  providers: readonly ProviderAdapter[],
+  providerId: string | undefined,
+  capabilities: readonly Capability[],
+): void {
+  if (!providerId) return;
+  if (!providers.some((p) => p.id === providerId && capabilities.every((c) => p.capabilities.includes(c)))) {
+    throw new LocalizedError(msg("api.provider.unavailable", { provider: providerId }));
+  }
+}
+
+/** Yeni bir Media Studio işi için tüm şema, USD bütçe tavanı ve sağlayıcı kısıtlarını yan etkisiz doğrular. */
+export function validateWorkCreateInput(
+  kind: SupportedMediaWorkKind,
+  projectId: string,
+  rawBodyInput: unknown,
+  providers: readonly ProviderAdapter[],
+  maxBudgetUsd?: number,
+): Record<string, unknown> {
+  const rawObj =
+    rawBodyInput && typeof rawBodyInput === "object" && !Array.isArray(rawBodyInput)
+      ? (rawBodyInput as Record<string, unknown>)
+      : {};
+  const parsedAgentModels = AgentModelOverrides.safeParse(rawObj.agentModels ?? {});
+  if (!parsedAgentModels.success) {
+    throw new LocalizedError(msg("api.agentModel.invalid", { agent: String(parsedAgentModels.error.issues[0]?.path[0] ?? "?") }));
+  }
+
+  if (kind === "character") {
+    const input = CharacterWorkInput.parse(rawBodyInput);
+    enforceMaxBudget(input.budgetUsd, maxBudgetUsd);
+    validateProviderForWork(providers, input.providerId, ["t2i", "i2i_multiref"]);
+    return input as Record<string, unknown>;
+  }
+  if (kind === "game-asset") {
+    const input = parseGameAssetProductionInput(rawBodyInput);
+    if (input.projectId !== projectId) throw new LocalizedError(msg("err.gameAsset.changed"));
+    enforceMaxBudget(input.maxCostMicroUsd / 1_000_000, maxBudgetUsd);
+    const capability = input.characterIds.length || input.characterId ? "i2i_multiref" : "t2i";
+    validateProviderForWork(providers, input.providerId, [capability]);
+    return input as Record<string, unknown>;
+  }
+  if (kind === "model3d") {
+    const input = Model3dWorkInput.parse(rawBodyInput);
+    if (input.stylePackId && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.model3d.stylePack"));
+    return input as Record<string, unknown>;
+  }
+  const input = PhotoWorkInput.parse(rawBodyInput);
+  if (input.budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
+  enforceMaxBudget(input.budgetUsd, maxBudgetUsd);
+  const needI2i = input.characterIds.length || input.characterId || input.referenceItemIds.length;
+  validateProviderForWork(providers, input.providerId, [needI2i ? "i2i_multiref" : "t2i"]);
+  return input as Record<string, unknown>;
+}
+
+/**
+ * Stüdyo `/api/projects/[id]/works` POST ve MCP `work_create` / `work_run` için ortak iş oluşturma ve sürdürme servisi.
+ * Varsayılan olarak `startRun: true` (Stüdyo davranışı); MCP oluştururken `startRun: false` geçebilir.
+ */
+export async function createOrResumeProjectWork(
+  deps: CreateOrResumeWorkDeps,
+  projectId: string,
+  body: CreateOrResumeWorkBody,
+  options: { startRun?: boolean; maxBudgetUsd?: number; autoProject?: boolean } = {},
+): Promise<{ work: WorkState; job: unknown; status: 200 | 201 }> {
+  const repo = new ProjectRepo(deps.store);
+  const resolvedProjectId = options.autoProject && !projectId ? (await getOrCreateGeneralProject(deps.store)).id : projectId;
+  const resumeId = typeof body.workId === "string" ? body.workId : undefined;
+  const kind: SupportedMediaWorkKind =
+    body.kind === "character"
+      ? "character"
+      : body.kind === "game-asset"
+        ? "game-asset"
+        : body.kind === "model3d"
+          ? "model3d"
+          : "photo";
+
+  const availableProviders = typeof deps.providers === "function" ? deps.providers() : deps.providers;
+  let work = resumeId ? await repo.getWork(resolvedProjectId, resumeId) : null;
+
+  if (!resumeId) {
+    const input = validateWorkCreateInput(kind, resolvedProjectId, body.input, availableProviders, options.maxBudgetUsd);
+    work = await repo.createWork(resolvedProjectId, kind, input);
+  }
+
+  if (!work || !isSupportedMediaWorkKind(work.kind)) {
+    throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
+  }
+
+  const retryItems = body.retryItems;
+  if (work.kind === "game-asset") {
+    const input = parseGameAssetProductionInput(work.input);
+    if (input.projectId !== resolvedProjectId) throw new LocalizedError(msg("err.gameAsset.changed"));
+    enforceMaxBudget(input.maxCostMicroUsd / 1_000_000, options.maxBudgetUsd);
+    if (
+      resumeId &&
+      retryItems !== undefined &&
+      (!Array.isArray(retryItems) || retryItems.some((index) => !Number.isInteger(index) || index < 0 || index >= input.count))
+    ) {
+      throw new LocalizedError(msg("err.gameAsset.retryItems"));
+    }
+  }
+
+  if (resumeId) {
+    if (work.kind === "character") {
+      const parsed = CharacterWorkInput.parse(work.input);
+      enforceMaxBudget(parsed.budgetUsd, options.maxBudgetUsd);
+    } else if (work.kind === "model3d") {
+      Model3dWorkInput.parse(work.input);
+    } else if (work.kind === "photo") {
+      const budgetUsd = PhotoWorkInput.shape.budgetUsd.parse(body.budgetUsd !== undefined ? body.budgetUsd : work.input.budgetUsd);
+      if (budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
+      enforceMaxBudget(budgetUsd, options.maxBudgetUsd);
+      if (body.budgetUsd !== undefined) {
+        work.input = { ...work.input, budgetUsd };
+        await repo.saveWork(work);
+      }
+    }
+  }
+
+  let fromStage: string | undefined;
+  if (typeof body.from === "string" && body.from.trim()) {
+    const candidate = body.from.trim();
+    if (!WORK_KINDS_BY_ID[work.kind].stages.includes(candidate)) {
+      throw new LocalizedError(msg("err.work.unknownStage", { stage: candidate }));
+    }
+    fromStage = candidate;
+  }
+
+  if (options.startRun === false) {
+    return { work, job: null, status: resumeId ? 200 : 201 };
+  }
+
+  if (work.kind === "game-asset" && work.waitingFor === "review" && !work.approved.review) {
+    return { work, job: null, status: 200 };
+  }
+
+  if (deps.isBusy && await deps.isBusy(work.id, work)) {
+    throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  }
+  const locked = await liveLockForKey(
+    deps.store,
+    `${resolvedProjectId}/${work.id}`,
+    `projects/${resolvedProjectId}/works/${work.id}/lock`,
+  ).catch(() => undefined);
+  if (locked) {
+    throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  }
+
+  try {
+    const args = [work.kind, "run", resolvedProjectId, work.id];
+    if (work.kind === "game-asset" && Array.isArray(retryItems)) {
+      for (const index of retryItems) args.push("--retry-item", String(index));
+    }
+    if (fromStage) args.push("--from", fromStage);
+    const job = await deps.startJob(work.id, WORK_JOB_LABELS[work.kind], args);
+    return { work, job, status: resumeId ? 200 : 201 };
+  } catch (error) {
+    if (!resumeId) await repo.deleteWork(resolvedProjectId, work.id);
+    if (error instanceof Error) Object.assign(error, { ysHttpStatus: 409 });
+    throw error;
+  }
+}
+
+/** Stüdyo `/api/projects/[id]/works/[workId]` POST ve MCP `work_approve` için ortak onay / yeniden kurma servisi. */
+export async function handleProjectWorkAction(
+  deps: {
+    store: AssetStore;
+    getJob: (id: string) => CliJobView | undefined;
+    startJob: (workId: string, label: string, args: string[]) => Promise<unknown>;
+  },
+  projectId: string,
+  workId: string,
+  body: { approve?: unknown; action?: unknown },
+): Promise<{ work: WorkState; job?: unknown }> {
+  const repo = new ProjectRepo(deps.store);
+  const current = await repo.getWork(projectId, workId);
+  if (!current) {
+    throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
+  }
+
+  if (body.action !== undefined && current.kind !== "model3d") {
+    throw Object.assign(new LocalizedError(msg("err.work.unsupportedActionKind", { kind: current.kind })), { ysHttpStatus: 400 });
+  }
+
+  if (current.kind === "model3d") {
+    if (body.action !== "approve" && body.action !== "rebuild") {
+      throw Object.assign(new LocalizedError(msg("err.model3d.unknownAction", { action: String(body.action ?? "") })), { ysHttpStatus: 400 });
+    }
+    if (deps.getJob(workId)?.status === "running") {
+      throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+    }
+
+    if (body.action === "approve") {
+      const output = Model3dBuildOutput.safeParse(current.input.model3dOutput);
+      const glbBytes = output.success ? await deps.store.get(output.data.fileKey) : null;
+      if (!glbBytes) {
+        throw Object.assign(new LocalizedError(msg("err.model3d.outputMissing")), { ysHttpStatus: 400 });
+      }
+      const { isValidGlb } = await import("./model3d-glb.ts");
+      if (!isValidGlb(glbBytes)) {
+        throw Object.assign(new LocalizedError(msg("err.model3d.outputInvalid")), { ysHttpStatus: 400 });
+      }
+
+      const previousApproval = current.approved.preview;
+      current.approved = { ...current.approved, preview: previousApproval ?? new Date().toISOString() };
+      await repo.saveWork(current);
+      try {
+        const updated = await runWork(deps.store, current, Model3dWorkModule({ store: deps.store }), { only: "review" });
+        return { work: updated, job: deps.getJob(workId) ?? null };
+      } catch (error) {
+        current.approved = { ...current.approved };
+        if (previousApproval === undefined) delete current.approved.preview;
+        else current.approved.preview = previousApproval;
+        await repo.saveWork(current);
+        throw error;
+      }
+    }
+
+    delete current.done.plan;
+    delete current.done.build;
+    delete current.done.review;
+    delete current.approved.preview;
+    delete current.waitingFor;
+    delete current.lastError;
+    delete current.input.model3dRecipe;
+    delete current.input.model3dOutput;
+    await repo.saveWork(current);
+    try {
+      const job = await deps.startJob(current.id, "job.model3d", ["model3d", "run", projectId, current.id]);
+      return { work: current, job };
+    } catch (error) {
+      if (error instanceof Error) Object.assign(error, { ysHttpStatus: 409 });
+      throw error;
+    }
+  }
+
+  if (current.kind !== "game-asset") {
+    throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
+  }
+  if (body.approve !== "review") {
+    throw Object.assign(new LocalizedError(msg("err.work.unknownStage", { stage: String(body.approve) })), { ysHttpStatus: 400 });
+  }
+  if (deps.getJob(workId)?.status === "running") {
+    throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  }
+
+  const release = await acquireLockForKey(deps.store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`);
+  try {
+    const work = await repo.getWork(projectId, workId);
+    if (!work || work.kind !== "game-asset") {
+      throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
+    }
+    if (work.waitingFor !== "review") {
+      throw Object.assign(new LocalizedError(msg("err.gameAsset.notWaiting")), { ysHttpStatus: 409 });
+    }
+    work.approved.review = new Date().toISOString();
+    delete work.waitingFor;
+    await repo.saveWork(work);
+    return { work };
+  } finally {
+    await release();
+  }
+}
+
+export interface WorkOutputsResult {
+  projectId: string;
+  workId: string;
+  kind: WorkKindId;
+  galleryItems: GalleryItem[];
+  model3dOutput: Record<string, unknown> | null;
+  photoOutputs: unknown[] | null;
+  atlas: {
+    atlasId: string | null;
+    manifestKey: string | null;
+    sheetKey: string | null;
+    previewKey: string | null;
+  } | null;
+  exported?: {
+    atlasId: string;
+    directory: string;
+    files: string[];
+  };
+}
+
+/**
+ * Bir üretim işinin galeri çıktılarını ve tür bazlı çıktı özetlerini döndürür.
+ * `exportDir` verilirse yalnızca onaylı `game-asset` atlas dosyalarını `YS_MCP_ALLOWED_DIRS` içine yazar.
+ */
+export async function getWorkOutputs(
+  deps: { store: AssetStore; allowedDirs?: readonly string[] },
+  params: { workId: string; projectId?: string; exportDir?: string; overwrite?: boolean },
+): Promise<WorkOutputsResult> {
+  const work = await findWorkById(deps.store, params.workId, params.projectId);
+  const galleryItems = (await listGallery(deps.store, { projectId: work.projectId, kind: work.kind })).filter(
+    (item) => item.source.workId === work.id,
+  );
+
+  const atlas =
+    work.kind === "game-asset"
+      ? {
+          atlasId: typeof work.input.atlasId === "string" ? work.input.atlasId : null,
+          manifestKey: typeof work.input.atlasManifestKey === "string" ? work.input.atlasManifestKey : null,
+          sheetKey: typeof work.input.atlasSheetKey === "string" ? work.input.atlasSheetKey : null,
+          previewKey: typeof work.input.atlasPreviewKey === "string" ? work.input.atlasPreviewKey : null,
+        }
+      : null;
+
+  let exported: WorkOutputsResult["exported"];
+  if (params.exportDir !== undefined) {
+    if (work.kind !== "game-asset") {
+      throw new LocalizedError(msg("err.work.unsupportedActionKind", { kind: work.kind }));
+    }
+    if (!work.approved.review || !work.done.atlas || !atlas?.atlasId) {
+      throw new LocalizedError(msg("err.gameAsset.atlasApproval"));
+    }
+    const files = [
+      ["manifest.json", atlas.manifestKey],
+      ["sheet.png", atlas.sheetKey],
+      ["preview.png", atlas.previewKey],
+    ] as const;
+    const loaded: { name: string; bytes: Uint8Array }[] = [];
+    for (const [name, key] of files) {
+      if (!key) throw new LocalizedError(msg("err.gameAsset.atlasMissing"));
+      const bytes = await deps.store.get(key);
+      if (!bytes) throw new LocalizedError(msg("err.gameAsset.atlasMissing"));
+      loaded.push({ name, bytes });
+    }
+    const resolvedDir = await resolveAllowedOutputDir(params.exportDir, deps.allowedDirs ?? []);
+    if (!params.overwrite) {
+      for (const file of loaded) {
+        const candidatePath = join(resolvedDir, file.name);
+        let exists = false;
+        try {
+          lstatSync(candidatePath);
+          exists = true;
+        } catch {
+          exists = false;
+        }
+        if (exists) {
+          throw new LocalizedError(msg("mcp.files.exists", { path: candidatePath }));
+        }
+      }
+    }
+    const writtenPaths: string[] = [];
+    for (const file of loaded) {
+      writtenPaths.push(await writeAllowedOutputFile(resolvedDir, file.name, file.bytes, { overwrite: params.overwrite }));
+    }
+    exported = { atlasId: atlas.atlasId, directory: resolvedDir, files: writtenPaths };
+  }
+
+  return {
+    projectId: work.projectId,
+    workId: work.id,
+    kind: work.kind,
+    galleryItems,
+    model3dOutput:
+      work.kind === "model3d" && work.input.model3dOutput && typeof work.input.model3dOutput === "object"
+        ? (work.input.model3dOutput as Record<string, unknown>)
+        : null,
+    photoOutputs:
+      work.kind === "photo" && Array.isArray(work.input.photoOutputs) ? work.input.photoOutputs : null,
+    atlas,
+    ...(exported ? { exported } : {}),
+  };
+}
+
+export interface StylePackSummaryItem {
+  id: string;
+  name: string;
+  names: { tr: string; en: string };
+  artStyle: string;
+  lineStyle: string;
+  texture: string;
+  figure: string | null;
+  palette: string[];
+  sample: {
+    characterKey: string | null;
+    backgroundKey: string | null;
+    figureKey: string | null;
+    source: StyleSample["source"];
+    at: string;
+  } | null;
+}
+
+/** Tüm stil paketlerini kimlik, ad ve varsa örnek görsel anahtarlarıyla listeler (ücretsiz). */
+export async function listStylePacksWithSamples(
+  store: AssetStore,
+  locale: MessageLocale = "en",
+): Promise<StylePackSummaryItem[]> {
+  const samples = await loadStyleSamples(store);
+  return STYLE_PACKS.map((pack) => {
+    const sample = samples[pack.id];
+    return {
+      id: pack.id,
+      name: pack.name[locale],
+      names: pack.name,
+      artStyle: pack.artStyle,
+      lineStyle: pack.lineStyle,
+      texture: pack.texture,
+      figure: pack.figure ?? null,
+      palette: [...pack.palette],
+      sample: sample
+        ? {
+            characterKey: sample.character ?? null,
+            backgroundKey: sample.background ?? null,
+            figureKey: sample.figure ?? null,
+            source: sample.source,
+            at: sample.at,
+          }
+        : null,
+    };
+  });
+}
+
+export interface ModelSettingsSummary {
+  models: ModelSettings;
+  effectiveDefaults: Record<AgentRole, string>;
+  roles: AgentRole[];
+  availableChoices: string[];
+}
+
+/** Ajan başına model seçimlerini, geçerli varsayılanları ve seçilebilir model kataloğunu döndürür. */
+export async function getModelSettingsSummary(store: AssetStore): Promise<ModelSettingsSummary> {
+  const agentSettings = await loadAgentSettings(store);
+  const roles = Object.keys(AGENT_ROLES) as AgentRole[];
+  const effectiveDefaults = Object.fromEntries(
+    roles.map((role) => [role, modelFor(role, DEFAULT_TIER_MODEL[AGENT_ROLES[role]], agentSettings.models)]),
+  ) as Record<AgentRole, string>;
+  const availableChoices = [
+    ...MODEL_CHOICES,
+    ...agentSettings.acp.flatMap((b) => b.models.map((m) => acpChoice(b.id, m.id))),
+    ...agentSettings.openaiProviders
+      .filter((p) => p.enabled && Boolean(p.capabilities.chat))
+      .flatMap((p) => p.models.chat!.map((m) => openaiChoice(p.id, m))),
+  ];
+  return {
+    models: agentSettings.models,
+    effectiveDefaults,
+    roles,
+    availableChoices,
+  };
+}
+
+/** Stüdyo `/api/settings/models` PUT ile aynı doğrulamayla model seçimlerini kaydeder. */
+export async function updateModelSettingsForService(
+  store: AssetStore,
+  raw: unknown,
+  options: { merge?: boolean } = {},
+): Promise<{ models: ModelSettings; ignoredKeys: string[] }> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw Object.assign(new LocalizedError(msg("api.badJson")), { ysHttpStatus: 400 });
+  }
+  const incoming = raw as Record<string, unknown>;
+  const current = options.merge ? await loadModelSettings(store) : {};
+  const candidate = options.merge ? { ...current, ...incoming } : incoming;
+  const saved = await saveModelSettings(store, candidate);
+  const ignoredKeys = Object.keys(incoming).filter((k) => !(k in saved));
+  return { models: saved, ignoredKeys };
+}
+
+export interface SafeOpenAiProviderSummary {
+  id: string;
+  label: string;
+  baseUrl: string;
+  enabled: boolean;
+  capabilities: OpenAiProviderCapabilities;
+  models: OpenAiProviderModels;
+  billing: OpenAiProviderBilling;
+  qualityPrior: number;
+  hasKey: boolean;
+}
+
+export interface SafeAcpBackendSummary {
+  id: string;
+  label: string;
+  models: { id: string; name: string; unverified?: boolean }[];
+  efforts: string[];
+  custom: { id: string; name: string; unverified?: boolean }[];
+  images: boolean;
+  allowed: boolean;
+}
+
+export interface ProvidersSettingsSummary {
+  openaiProviders: SafeOpenAiProviderSummary[];
+  acpBackends: SafeAcpBackendSummary[];
+  mediaProviders: {
+    id: string;
+    local: boolean;
+    billing: "free" | "paid" | "subscription";
+    capabilities: readonly string[];
+    verified: boolean;
+  }[];
+  readOnly: {
+    secretsEditable: false;
+    acpWritable: false;
+  };
+}
+
+/**
+ * OpenAI uyumlu sağlayıcıları, ACP arka uçlarını ve medya sağlayıcılarını gizli anahtar değeri olmadan döndürür.
+ * Yalnızca `hasKey: boolean` bilgisi paylaşılır; MCP üzerinden anahtar veya ACP ayarı değiştirilemez.
+ */
+export async function getProvidersSettingsSummary(deps: {
+  store: AssetStore;
+  rootDir: string;
+  baseEnv?: Readonly<Record<string, string | undefined>>;
+  dotenv?: Readonly<Record<string, string>>;
+  dotenvLoadedKeys?: ReadonlySet<string>;
+  providers: readonly ProviderAdapter[];
+}): Promise<ProvidersSettingsSummary> {
+  const effective = await resolveEffectiveEnv({
+    store: deps.store,
+    rootDir: deps.rootDir,
+    baseEnv: deps.baseEnv,
+    dotenv: deps.dotenv,
+    dotenvLoadedKeys: deps.dotenvLoadedKeys,
+  });
+  const [{ backends }, allowedCmds] = await Promise.all([loadAcpSettings(deps.store), Promise.resolve(allowedAcpCommands())]);
+
+  return {
+    openaiProviders: effective.openaiProviders.map((p) => ({
+      id: p.id,
+      label: p.label,
+      baseUrl: p.baseUrl,
+      enabled: p.enabled,
+      capabilities: p.capabilities,
+      models: p.models,
+      billing: p.billing,
+      qualityPrior: p.qualityPrior,
+      hasKey: Boolean(effective.env[openaiSecretKey(p.id)]?.trim()),
+    })),
+    acpBackends: backends.map((b) => ({
+      id: b.id,
+      label: b.label,
+      models: b.models.map((m) => ({ ...m })),
+      efforts: [...b.efforts],
+      custom: b.custom.map((c) => ({ ...c })),
+      images: b.images,
+      allowed: acpAllowed(b, allowedCmds),
+    })),
+    mediaProviders: deps.providers.map((p) => ({
+      id: p.id,
+      local: p.local,
+      billing: p.billing ?? (p.local ? "free" : "paid"),
+      capabilities: p.capabilities,
+      verified: p.verified ?? false,
+    })),
+    readOnly: {
+      secretsEditable: false,
+      acpWritable: false,
+    },
+  };
+}

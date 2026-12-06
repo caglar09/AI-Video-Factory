@@ -160,13 +160,16 @@ describe("apps/mcp server and jobs", () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it("lists all 20 Phase 1+2 tools with required episodeId schemas and reads version from root package.json", async () => {
+  it("lists all 36 Phase 1–4 tools with required episodeId schemas and reads version from root package.json", async () => {
     writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version: "9.8.7" }));
     const conn = await connectTestClient(createDeps("en"));
     try {
       expect(conn.client.getServerVersion()).toEqual({ name: "ai-video-factory", version: "9.8.7" });
       const { tools } = await conn.client.listTools();
       expect(tools.map((t) => t.name).sort()).toEqual([
+        "bank_add",
+        "bank_list",
+        "bank_show",
         "episode_approve",
         "episode_cancel",
         "episode_create",
@@ -187,6 +190,19 @@ describe("apps/mcp server and jobs", () => {
         "episode_set_options",
         "episode_show",
         "episode_status",
+        "gallery_get_image",
+        "gallery_list",
+        "settings_models_get",
+        "settings_models_set",
+        "settings_providers_get",
+        "styles_list",
+        "work_approve",
+        "work_cancel",
+        "work_create",
+        "work_list",
+        "work_outputs",
+        "work_run",
+        "work_show",
       ]);
       for (const name of [
         "episode_show",
