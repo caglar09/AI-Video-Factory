@@ -12,6 +12,18 @@ export { ElevenLabsMusicAdapter, ElevenLabsSfxAdapter, ElevenLabsSttAdapter, Ele
 export { FalAdapter, type FalModelSpec } from "./providers/fal.ts";
 export { FAL_MODELS } from "./providers/fal-models.ts";
 export { OmniRouteImageAdapter, OmniRouteI2IAdapter, omniRouteRoot } from "./providers/omniroute.ts";
+export {
+  buildOpenAiImagePayload,
+  extractOpenAiImageFiles,
+  OPENAI_IMAGE_SIZES,
+  openAiBaseRoot,
+  OpenAiCompatImageAdapter,
+  OpenAiCompatTtsAdapter,
+  probeOpenAiModels,
+  type OpenAiCompatOptions,
+  type OpenAiImagesResponse,
+  type ProbeOpenAiModelsOptions,
+} from "./providers/openai-compat.ts";
 export { CodexCliImageAdapter } from "./providers/codex-cli-image.ts";
 export { GeminiImageAdapter, GeminiTtsAdapter, OmniVideoAdapter, VeoAdapter } from "./providers/gemini.ts";
 export {

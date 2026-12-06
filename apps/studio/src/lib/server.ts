@@ -76,7 +76,10 @@ function init(): Studio {
     dotenvLoadedKeys: loadedKeys,
   });
   setRuntimeEnv(effective.env, undefined, { rootDir: ROOT, dotenv, dotenvLoadedKeys: loadedKeys });
-  const { providers, skipped } = createProvidersFromEnv(effective.env);
+  const { providers, skipped } = createProvidersFromEnv(effective.env, undefined, undefined, undefined, {
+    providers: effective.openaiProviders,
+    warnings: effective.openaiProviderWarnings,
+  });
   // Stüdyonun gateway'i sadece kota sorgusu için; üretim CLI sürecinde yapılır.
   const gateway = new MediaGateway({ providers, store, ledger: new InMemoryLedger() });
   g.__ys = {
@@ -123,7 +126,10 @@ export async function reloadCatalog(): Promise<{
     dotenvLoadedKeys: s.dotenvLoadedKeys,
   });
   setRuntimeEnv(effective.env, undefined, { rootDir: ROOT, dotenv: s.dotenv, dotenvLoadedKeys: s.dotenvLoadedKeys });
-  const { providers, skipped } = createProvidersFromEnv(effective.env);
+  const { providers, skipped } = createProvidersFromEnv(effective.env, undefined, undefined, undefined, {
+    providers: effective.openaiProviders,
+    warnings: effective.openaiProviderWarnings,
+  });
   s.providers = providers;
   s.skipped = skipped;
   s.gateway = new MediaGateway({ providers, store: s.store, ledger: new InMemoryLedger() });

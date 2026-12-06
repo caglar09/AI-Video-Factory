@@ -1,0 +1,388 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  formatText,
+  isLocalizedError,
+  openaiSecretKey,
+  resetRuntimeEnv,
+  setRuntimeEnv,
+  type OpenAiProviderConfig,
+} from "@ys/core";
+import {
+  buildOpenAiCompatProviders,
+  ContentRejectedError,
+  createProvidersFromEnv,
+  OpenAiCompatImageAdapter,
+  OpenAiCompatTtsAdapter,
+  probeOpenAiModels,
+  rankProviders,
+  type ProviderAdapter,
+} from "../src/index.ts";
+
+const dirs: string[] = [];
+const emptyComfy = () => {
+  const d = mkdtempSync(join(tmpdir(), "ys-oa-comfy-"));
+  dirs.push(d);
+  return d;
+};
+
+afterEach(() => {
+  resetRuntimeEnv();
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+const jsonRes = (data: unknown, status = 200) =>
+  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+
+function mockFetch(handler: (url: string, init: RequestInit) => Response | Promise<Response>) {
+  const calls: { url: string; init: RequestInit; headers: Record<string, string> }[] = [];
+  const fn = (async (input: string | URL | Request, init?: RequestInit) => {
+    const rawHeaders = (init?.headers ?? {}) as Record<string, string>;
+    calls.push({ url: String(input), init: init ?? {}, headers: rawHeaders });
+    return handler(String(input), init ?? {});
+  }) as typeof fetch;
+  return { fetch: fn, calls };
+}
+
+const localInstance = (overrides: Partial<OpenAiProviderConfig> = {}): OpenAiProviderConfig => ({
+  id: "local-oa",
+  label: "Local OA",
+  baseUrl: "http://localhost:11434/v1",
+  enabled: true,
+  capabilities: { chat: true, t2i: true, tts: true },
+  models: { chat: ["qwen2.5"], t2i: "flux-dev", tts: "kokoro", ttsVoice: "alloy" },
+  billing: { kind: "free" },
+  qualityPrior: 0.8,
+  ...overrides,
+});
+
+const remotePaidInstance = (overrides: Partial<OpenAiProviderConfig> = {}): OpenAiProviderConfig => ({
+  id: "openai-main",
+  label: "OpenAI",
+  baseUrl: "https://api.openai.com",
+  enabled: true,
+  capabilities: { t2i: true, tts: true },
+  models: { t2i: "gpt-image-1", tts: "gpt-4o-mini-tts", ttsVoice: "nova" },
+  billing: { kind: "paid", t2iPerImage: 40_000, ttsPer1kChars: 15_000 },
+  qualityPrior: 0.85,
+  ...overrides,
+});
+
+describe("OpenAiCompatImageAdapter (t2i)", () => {
+  it("generates images from b64_json and falls back to safe url download", async () => {
+    const b64 = Buffer.from([1, 2, 3, 4]).toString("base64");
+    const m1 = mockFetch(() => jsonRes({ data: [{ b64_json: b64 }] }));
+    const inst = localInstance();
+    const adapter = new OpenAiCompatImageAdapter(inst, "flux-dev");
+
+    expect(adapter.id).toBe("openai:local-oa:flux-dev");
+    expect(adapter.verified).toBe(false);
+    expect(adapter.local).toBe(true);
+    expect(adapter.billing).toBe("free");
+    expect(adapter.price).toEqual({ unit: "free" });
+    expect(adapter.qualityPrior).toBe(0.8);
+
+    // Anahtar yokken Authorization başlığı gönderilmez.
+    const res1 = await adapter.generate({ capability: "t2i", quality: "standard", prompt: "cat", aspectRatio: "1:1" }, { fetch: m1.fetch });
+    expect([...res1.files[0]!.bytes]).toEqual([1, 2, 3, 4]);
+    expect(res1.files[0]!.mimeType).toBe("image/png");
+    expect(m1.calls[0]!.url).toBe("http://localhost:11434/v1/images/generations");
+    expect(m1.calls[0]!.headers.Authorization).toBeUndefined();
+
+    // url fallback: indirme de safeOpenAiNodeFetch üzerinden geçer ve Authorization sadece key varsa eklenir.
+    setRuntimeEnv({ [openaiSecretKey("openai-main")]: "sk-test-secret" });
+    const m2 = mockFetch((url) =>
+      url.endsWith("/out.webp")
+        ? new Response(new Uint8Array([9, 8]), { headers: { "content-type": "image/webp" } })
+        : jsonRes({ data: [{ url: "https://api.openai.com/files/out.webp" }] }),
+    );
+    const remote = new OpenAiCompatImageAdapter(remotePaidInstance(), "gpt-image-1", {
+      resolveHost: async () => ["104.18.7.192"],
+    });
+    expect(remote.local).toBe(false);
+    expect(remote.billing).toBe("paid");
+    expect(remote.price).toEqual({ unit: "per_output", usd: 0.04 });
+
+    const res2 = await remote.generate({ capability: "t2i", quality: "hero", prompt: "dog" }, { fetch: m2.fetch });
+    expect(res2.files[0]).toEqual({ bytes: new Uint8Array([9, 8]), mimeType: "image/webp" });
+    expect(m2.calls[0]!.headers.Authorization).toBe("Bearer sk-test-secret");
+    expect(m2.calls[1]!.url).toBe("https://api.openai.com/files/out.webp");
+
+    // application/octet-stream veya content-type olmayan URL yanıtı image/png olarak kabul edilir.
+    const m3 = mockFetch((url) =>
+      url.endsWith("/raw")
+        ? new Response(new Uint8Array([5]), { headers: { "content-type": "application/octet-stream" } })
+        : jsonRes({ data: [{ url: "http://localhost:11434/raw" }] }),
+    );
+    const res3 = await adapter.generate({ capability: "t2i", quality: "draft", prompt: "x" }, { fetch: m3.fetch });
+    expect(res3.files[0]!.mimeType).toBe("image/png");
+
+    const m4 = mockFetch((url) =>
+      url.endsWith("/noct")
+        ? new Response(new Uint8Array([6]))
+        : jsonRes({ data: [{ url: "http://localhost:11434/noct" }] }),
+    );
+    const res4 = await adapter.generate({ capability: "t2i", quality: "draft", prompt: "x" }, { fetch: m4.fetch });
+    expect(res4.files[0]!.mimeType).toBe("image/png");
+
+    // YS_ALLOWED_REMOTE_HOSTS env üzerinden okunur ve paid billing fiyat yoksa 0'a düşer.
+    setRuntimeEnv({ YS_ALLOWED_REMOTE_HOSTS: "custom.oa.internal" });
+    const customHostAdapter = new OpenAiCompatImageAdapter(
+      remotePaidInstance({ baseUrl: "https://custom.oa.internal", billing: { kind: "paid" } }),
+      "img-0",
+      { resolveHost: async () => ["104.18.7.192"] },
+    );
+    expect(customHostAdapter.price).toEqual({ unit: "per_output", usd: 0 });
+    const m5 = mockFetch(() => jsonRes({ data: [{ b64_json: b64 }] }));
+    await customHostAdapter.generate({ capability: "t2i", quality: "draft", prompt: "ok" }, { fetch: m5.fetch });
+    expect(m5.calls[0]!.url).toBe("https://custom.oa.internal/v1/images/generations");
+  });
+
+  it("rejects 4xx/5xx without leaking prompt echo, bad JSON, missing data, bad mime, and oversize", async () => {
+    const adapter = new OpenAiCompatImageAdapter(localInstance(), "flux-dev", { maxResponseBytes: 64 });
+
+    // 500 yanıtında prompt yankısı hata mesajına sızmaz.
+    const err500 = await adapter
+      .generate(
+        { capability: "t2i", quality: "standard", prompt: "SECRET_PROMPT_TEXT" },
+        {
+          fetch: mockFetch(() =>
+            new Response('prompt: SECRET_PROMPT_TEXT failed at upstream', { status: 502 }),
+          ).fetch,
+        },
+      )
+      .catch((e) => e);
+    expect(isLocalizedError(err500)).toBe(true);
+    const msg500 = formatText("en", err500.text);
+    expect(msg500).toContain("502");
+    expect(msg500).not.toContain("SECRET_PROMPT_TEXT");
+
+    // Bad JSON
+    await expect(
+      adapter.generate(
+        { capability: "t2i", quality: "draft", prompt: "x" },
+        { fetch: mockFetch(() => new Response("{bad", { status: 200 })).fetch },
+      ),
+    ).rejects.toMatchObject({ text: { key: "gw.openai.badJson" } });
+
+    // Missing / empty data (error string, error object, empty array)
+    await expect(
+      adapter.generate(
+        { capability: "t2i", quality: "draft", prompt: "x" },
+        { fetch: mockFetch(() => jsonRes({ error: { message: "quota reached" } })).fetch },
+      ),
+    ).rejects.toBeInstanceOf(ContentRejectedError);
+    await expect(
+      adapter.generate(
+        { capability: "t2i", quality: "draft", prompt: "x" },
+        { fetch: mockFetch(() => jsonRes({ data: [] })).fetch },
+      ),
+    ).rejects.toBeInstanceOf(ContentRejectedError);
+
+    // Bad download MIME & empty downloaded bytes
+    await expect(
+      adapter.generate(
+        { capability: "t2i", quality: "draft", prompt: "x" },
+        {
+          fetch: mockFetch((u) =>
+            u.endsWith("/bad")
+              ? new Response("<html/>", { headers: { "content-type": "text/html" } })
+              : jsonRes({ data: [{ url: "http://localhost:11434/bad" }] }),
+          ).fetch,
+        },
+      ),
+    ).rejects.toMatchObject({ text: { key: "gw.openai.badImage" } });
+
+    await expect(
+      adapter.generate(
+        { capability: "t2i", quality: "draft", prompt: "x" },
+        {
+          fetch: mockFetch((u) =>
+            u.endsWith("/empty")
+              ? new Response(new Uint8Array([]), { headers: { "content-type": "image/png" } })
+              : jsonRes({ data: [{ url: "http://localhost:11434/empty" }] }),
+          ).fetch,
+        },
+      ),
+    ).rejects.toBeInstanceOf(ContentRejectedError);
+
+    // Oversize response
+    await expect(
+      adapter.generate(
+        { capability: "t2i", quality: "draft", prompt: "x" },
+        { fetch: mockFetch(() => new Response("x".repeat(200), { status: 200 })).fetch },
+      ),
+    ).rejects.toMatchObject({ text: { key: "api.config.openaiResponseTooLarge" } });
+  });
+});
+
+describe("OpenAiCompatTtsAdapter (tts)", () => {
+  it("requests wav, accepts wav and mp3, and maps paid pricing per 1k chars", async () => {
+    const mWav = mockFetch(() => new Response(new Uint8Array([82, 73, 70, 70]), { headers: { "content-type": "audio/wav" } }));
+    const localTts = new OpenAiCompatTtsAdapter(localInstance(), "kokoro");
+    expect(localTts.id).toBe("openai:local-oa:kokoro");
+    expect(localTts.verified).toBe(false);
+    expect(localTts.local).toBe(true);
+    expect(localTts.price).toEqual({ unit: "free" });
+
+    const wavRes = await localTts.generate({ capability: "tts", quality: "standard", text: "Merhaba" }, { fetch: mWav.fetch });
+    expect(wavRes.files[0]).toEqual({ bytes: new Uint8Array([82, 73, 70, 70]), mimeType: "audio/wav" });
+    expect(JSON.parse(String(mWav.calls[0]!.init.body))).toEqual({
+      model: "kokoro",
+      input: "Merhaba",
+      voice: "alloy",
+      response_format: "wav",
+    });
+
+    // MP3 header ve MIME kabul edilir; paid fiyatlandırma per_1k_chars olarak eşlenir.
+    const mMp3 = mockFetch(() => new Response(new Uint8Array([0x49, 0x44, 0x33, 1]), { headers: { "content-type": "audio/mpeg" } }));
+    const paidTts = new OpenAiCompatTtsAdapter(remotePaidInstance(), "gpt-4o-mini-tts", {
+      resolveHost: async () => ["104.18.7.192"],
+    });
+    expect(paidTts.billing).toBe("paid");
+    expect(paidTts.price).toEqual({ unit: "per_1k_chars", usd: 0.015 });
+
+    const mp3Res = await paidTts.generate({ capability: "tts", quality: "standard", text: "Hi", voiceId: "shimmer" }, { fetch: mMp3.fetch });
+    expect(mp3Res.files[0]!.mimeType).toBe("audio/mpeg");
+    expect(JSON.parse(String(mMp3.calls[0]!.init.body)).voice).toBe("shimmer");
+
+    // octet-stream içinde ID3 / MPEG frame veya varsayılan wav tespiti
+    const mId3Mp3 = mockFetch(() => new Response(new Uint8Array([0x49, 0x44, 0x33, 0x04]), { headers: { "content-type": "application/octet-stream" } }));
+    expect((await localTts.generate({ capability: "tts", quality: "draft", text: "x" }, { fetch: mId3Mp3.fetch })).files[0]!.mimeType).toBe("audio/mpeg");
+
+    const mOctetMp3 = mockFetch(() => new Response(new Uint8Array([0xff, 0xfb, 0x90, 0x00]), { headers: { "content-type": "application/octet-stream" } }));
+    expect((await localTts.generate({ capability: "tts", quality: "draft", text: "x" }, { fetch: mOctetMp3.fetch })).files[0]!.mimeType).toBe("audio/mpeg");
+
+    const mOctetWav = mockFetch(() => new Response(new Uint8Array([1, 2, 3, 4])));
+    expect((await localTts.generate({ capability: "tts", quality: "draft", text: "x" }, { fetch: mOctetWav.fetch })).files[0]!.mimeType).toBe("audio/wav");
+
+    const paidNoPriceTts = new OpenAiCompatTtsAdapter(remotePaidInstance({ billing: { kind: "paid" } }), "m");
+    expect(paidNoPriceTts.price).toEqual({ unit: "per_1k_chars", usd: 0 });
+  });
+
+  it("validates TTS text/voice and rejects empty, non-audio, 4xx/5xx and oversize responses", async () => {
+    const tts = new OpenAiCompatTtsAdapter(localInstance(), "kokoro", { maxResponseBytes: 64 });
+    const noVoice = new OpenAiCompatTtsAdapter(localInstance({ models: { tts: "kokoro" } }), "kokoro");
+
+    await expect(tts.generate({ capability: "tts", quality: "draft", text: "  " }, { fetch: mockFetch(() => new Response()).fetch })).rejects.toMatchObject({
+      text: { key: "gw.openai.missingText" },
+    });
+    await expect(noVoice.generate({ capability: "tts", quality: "draft", text: "hi" }, { fetch: mockFetch(() => new Response()).fetch })).rejects.toMatchObject({
+      text: { key: "gw.openai.missingVoice" },
+    });
+    await expect(
+      tts.generate({ capability: "tts", quality: "draft", text: "hi" }, { fetch: mockFetch(() => new Response(new Uint8Array([]))).fetch }),
+    ).rejects.toMatchObject({ text: { key: "gw.openai.noAudio" } });
+    await expect(
+      tts.generate(
+        { capability: "tts", quality: "draft", text: "hi" },
+        { fetch: mockFetch(() => jsonRes({ ok: false })).fetch },
+      ),
+    ).rejects.toMatchObject({ text: { key: "gw.openai.noAudio" } });
+    await expect(
+      tts.generate(
+        { capability: "tts", quality: "draft", text: "hi" },
+        { fetch: mockFetch(() => jsonRes({ error: { message: "bad voice" } }, 400)).fetch },
+      ),
+    ).rejects.toMatchObject({ text: { key: "gw.openai.httpError" } });
+    await expect(
+      tts.generate(
+        { capability: "tts", quality: "draft", text: "hi" },
+        { fetch: mockFetch(() => new Response(new Uint8Array(100), { headers: { "content-type": "audio/wav" } })).fetch },
+      ),
+    ).rejects.toMatchObject({ text: { key: "api.config.openaiResponseTooLarge" } });
+  });
+});
+
+describe("probeOpenAiModels, key rotation, router ranking and registry wiring", () => {
+  it("probes GET /v1/models via safeOpenAiNodeFetch and handles malformed payloads", async () => {
+    const m = mockFetch(() => jsonRes({ data: [null, { id: " gpt-4o " }, { id: "gpt-4o" }, { id: "" }, { nope: 1 }] }));
+    const ids = await probeOpenAiModels(localInstance(), { fetchFn: m.fetch });
+    expect(ids).toEqual(["gpt-4o"]);
+    expect(m.calls[0]!.url).toBe("http://localhost:11434/v1/models");
+    expect(m.calls[0]!.headers.Authorization).toBeUndefined();
+
+    const mAuth = mockFetch(() => jsonRes({ nope: [] }));
+    expect(await probeOpenAiModels(localInstance(), { fetchFn: mAuth.fetch, apiKey: "sk-probe" })).toEqual([]);
+    expect(mAuth.calls[0]!.headers.Authorization).toBe("Bearer sk-probe");
+
+    await expect(
+      probeOpenAiModels(localInstance(), { fetchFn: mockFetch(() => new Response("bad", { status: 200 })).fetch }),
+    ).rejects.toMatchObject({ text: { key: "gw.openai.badJson" } });
+
+    // Gerçek lokal sunucu üzerinden loopback safeOpenAiNodeFetch doğrulaması
+    const srv = createServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ data: [{ id: "local-model-1" }] }));
+    });
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      expect(await probeOpenAiModels({ id: "srv", baseUrl: `http://127.0.0.1:${port}` })).toEqual(["local-model-1"]);
+    } finally {
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+  });
+
+  it("resolves rotated API keys at call time without reconstructing the adapter", async () => {
+    const inst = localInstance();
+    const adapter = new OpenAiCompatImageAdapter(inst, "flux-dev");
+    const m = mockFetch(() => jsonRes({ data: [{ b64_json: Buffer.from([1]).toString("base64") }] }));
+
+    setRuntimeEnv({ [openaiSecretKey("local-oa")]: "key-v1" });
+    await adapter.generate({ capability: "t2i", quality: "draft", prompt: "a" }, { fetch: m.fetch });
+    expect(m.calls[0]!.headers.Authorization).toBe("Bearer key-v1");
+
+    setRuntimeEnv({ [openaiSecretKey("local-oa")]: "key-v2" });
+    await adapter.generate({ capability: "t2i", quality: "draft", prompt: "a" }, { fetch: m.fetch });
+    expect(m.calls[1]!.headers.Authorization).toBe("Bearer key-v2");
+
+    // getApiKey hook ile özel çözümleyici ve geçersiz URL için isLoopback fallback
+    const badBase = new OpenAiCompatImageAdapter({ ...inst, baseUrl: "not-url" }, "flux-dev");
+    expect(badBase.local).toBe(false);
+    const customHookRes = await probeOpenAiModels(inst, {
+      getApiKey: () => "custom-hook-key",
+      fetchFn: m.fetch,
+    });
+    expect(customHookRes).toEqual([]);
+    expect(m.calls.at(-1)!.headers.Authorization).toBe("Bearer custom-hook-key");
+  });
+
+  it("ranks free OpenAI-compatible instances ahead of paid providers and skips disabled/chat-only instances", () => {
+    const providersList = [
+      localInstance(),
+      localInstance({ id: "disabled-inst", enabled: false }),
+      localInstance({ id: "chat-only", capabilities: { chat: true }, models: { chat: ["qwen"] } }),
+      remotePaidInstance(),
+    ];
+
+    const built = buildOpenAiCompatProviders({}, {
+      providers: providersList,
+      warnings: [{ id: "dropped", reason: { key: "api.badJson" } }],
+    });
+    expect(buildOpenAiCompatProviders({}, { providers: [] })).toEqual({ providers: [], skipped: [] });
+    expect(built.providers.map((p) => p.id)).toEqual([
+      "openai:local-oa:flux-dev",
+      "openai:local-oa:kokoro",
+      "openai:openai-main:gpt-image-1",
+      "openai:openai-main:gpt-4o-mini-tts",
+    ]);
+    expect(built.skipped).toEqual([{ key: "api.badJson" }]);
+
+    // Free instance q=0.8 ücretli Gemini/fal adaptörünün önüne geçer.
+    const envReport = createProvidersFromEnv(
+      {
+        GEMINI_API_KEY: "gem-k",
+        YS_OPENAI_PROVIDERS: JSON.stringify([localInstance()]),
+      },
+      emptyComfy(),
+    );
+    const t2iRanked = rankProviders(envReport.providers as ProviderAdapter[], { capability: "t2i", quality: "standard" }, { tier: "standard" });
+    expect(t2iRanked[0]!.adapter.id).toBe("openai:local-oa:flux-dev");
+    const ttsRanked = rankProviders(envReport.providers as ProviderAdapter[], { capability: "tts", quality: "standard", text: "selam" }, { tier: "standard" });
+    expect(ttsRanked[0]!.adapter.id).toBe("openai:local-oa:kokoro");
+  });
+});

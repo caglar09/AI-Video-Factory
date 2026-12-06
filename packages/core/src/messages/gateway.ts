@@ -83,6 +83,13 @@ export const GATEWAY_MESSAGES = {
     en: "{id} (unverified; enable with FAL_ENABLE_UNVERIFIED=1)",
   },
   "gw.omniroute.noImage": { tr: "OmniRoute görsel döndürmedi ({reason})", en: "OmniRoute returned no image ({reason})" },
+  "gw.openai.httpError": { tr: "HTTP {status} ({host}): {reason}", en: "HTTP {status} ({host}): {reason}" },
+  "gw.openai.badJson": { tr: "Sağlayıcı geçersiz JSON yanıtı döndürdü ({host})", en: "Provider returned invalid JSON ({host})" },
+  "gw.openai.noImage": { tr: "OpenAI uyumlu sağlayıcı görsel döndürmedi ({reason})", en: "OpenAI-compatible provider returned no image ({reason})" },
+  "gw.openai.badImage": { tr: "OpenAI uyumlu görsel indirme geçersiz içerik döndürdü ({mimeType})", en: "OpenAI-compatible image download returned invalid content ({mimeType})" },
+  "gw.openai.missingText": { tr: "OpenAI uyumlu TTS için metin gerekli", en: "OpenAI-compatible TTS requires text" },
+  "gw.openai.missingVoice": { tr: "OpenAI uyumlu TTS için ses kimliği gerekli", en: "OpenAI-compatible TTS requires a voice identifier" },
+  "gw.openai.noAudio": { tr: "OpenAI uyumlu TTS ses döndürmedi", en: "OpenAI-compatible TTS returned no audio" },
   "gw.skip.omniroute": {
     tr: "omniroute:* (OMNIROUTE_IMAGE_MODEL yok)",
     en: "omniroute:* (no OMNIROUTE_IMAGE_MODEL)",

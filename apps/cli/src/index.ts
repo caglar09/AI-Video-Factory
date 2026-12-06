@@ -266,7 +266,10 @@ async function main(): Promise<void> {
     dotenvLoadedKeys: loadedKeys,
   });
   setRuntimeEnv(effective.env, undefined, { rootDir: process.cwd(), dotenv, dotenvLoadedKeys: loadedKeys });
-  const { providers, skipped } = createProvidersFromEnv(effective.env);
+  const { providers, skipped } = createProvidersFromEnv(effective.env, undefined, undefined, undefined, {
+    providers: effective.openaiProviders,
+    warnings: effective.openaiProviderWarnings,
+  });
   const ledger = createLedger();
 
   if (command === "version") {

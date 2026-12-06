@@ -1,13 +1,18 @@
 import { msg, type Capability } from "@ys/core";
-import { fromBase64, requestBytes, requestJson } from "../http.ts";
+import { requestBytes, requestJson } from "../http.ts";
+import {
+  buildOpenAiImagePayload,
+  extractOpenAiImageFiles,
+  OPENAI_IMAGE_SIZES,
+  openAiBaseRoot,
+  type OpenAiImagesResponse,
+} from "./openai-compat.ts";
 import {
   ContentRejectedError,
   promptWithAvoid,
-  type AspectRatio,
   type GenerateContext,
   type GenerationRequest,
   type GenerationResult,
-  type OutputFile,
   type PriceRule,
   type ProviderAdapter,
   type ProviderLimits,
@@ -22,21 +27,9 @@ export interface OmniRouteImageConfig {
   qualityPrior?: number;
 }
 
-/** OpenAI görsel API'sinin boyut değerleri; en-boy oranı en yakın boyuta eşlenir. */
-const SIZES: Record<AspectRatio, string> = {
-  "16:9": "1792x1024",
-  "9:16": "1024x1792",
-  "1:1": "1024x1024",
-};
-
-interface ImagesResponse {
-  data?: { b64_json?: string; url?: string }[];
-  error?: { message?: string } | string;
-}
-
 /** `/v1` ekini ve sondaki eğik çizgileri atar; adres her iki biçimde de verilebilir. */
 export function omniRouteRoot(baseUrl: string): string {
-  return baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
+  return openAiBaseRoot(baseUrl);
 }
 
 /**
@@ -60,32 +53,21 @@ export class OmniRouteImageAdapter implements ProviderAdapter {
   async generate(req: GenerationRequest, ctx: GenerateContext): Promise<GenerationResult> {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (this.cfg.apiKey) headers.Authorization = `Bearer ${this.cfg.apiKey}`;
-    const res = await requestJson<ImagesResponse>(ctx.fetch, `${omniRouteRoot(this.cfg.baseUrl)}/v1/images/generations`, {
+    const res = await requestJson<OpenAiImagesResponse>(ctx.fetch, `${omniRouteRoot(this.cfg.baseUrl)}/v1/images/generations`, {
       method: "POST",
       headers,
-      body: JSON.stringify({
-        model: this.cfg.model,
-        prompt: promptWithAvoid(req.prompt, req.negativePrompt) ?? "",
-        n: 1,
-        size: SIZES[req.aspectRatio ?? "16:9"],
-        response_format: "b64_json",
-      }),
+      body: JSON.stringify(buildOpenAiImagePayload(this.cfg.model, req)),
       signal: ctx.signal,
       timeoutMs: 300_000,
     });
-    const items = res.data ?? [];
-    const files: OutputFile[] = [];
-    for (const item of items) {
-      if (item.b64_json) files.push({ bytes: fromBase64(item.b64_json), mimeType: "image/png" });
-      else if (item.url) {
-        const got = await requestBytes(ctx.fetch, item.url, { signal: ctx.signal });
-        files.push({ bytes: got.bytes, mimeType: got.mimeType });
-      }
-    }
-    if (files.length === 0) {
-      const err = typeof res.error === "string" ? res.error : res.error?.message;
-      throw new ContentRejectedError(msg("gw.omniroute.noImage", { reason: err ?? msg("gw.noReason") }));
-    }
+    const files = await extractOpenAiImageFiles(
+      res,
+      async (url) => {
+        const got = await requestBytes(ctx.fetch, url, { signal: ctx.signal });
+        return { bytes: got.bytes, mimeType: got.mimeType };
+      },
+      (reason) => new ContentRejectedError(msg("gw.omniroute.noImage", { reason: reason ?? msg("gw.noReason") })),
+    );
     return { files };
   }
 }
@@ -111,25 +93,21 @@ export class OmniRouteI2IAdapter implements ProviderAdapter {
     const form = new FormData();
     form.set("model", this.cfg.model);
     form.set("prompt", promptWithAvoid(req.prompt, req.negativePrompt) ?? "");
-    form.set("size", SIZES[req.aspectRatio ?? "16:9"]);
+    form.set("size", OPENAI_IMAGE_SIZES[req.aspectRatio ?? "16:9"]);
     for (const ref of req.refs) form.append("image[]", new Blob([Buffer.from(ref.bytes)], { type: ref.mimeType }), "reference");
     const headers: Record<string, string> = {};
     if (this.cfg.apiKey) headers.Authorization = `Bearer ${this.cfg.apiKey}`;
-    const res = await requestJson<ImagesResponse>(ctx.fetch, `${omniRouteRoot(this.cfg.baseUrl)}/v1/images/edits`, {
+    const res = await requestJson<OpenAiImagesResponse>(ctx.fetch, `${omniRouteRoot(this.cfg.baseUrl)}/v1/images/edits`, {
       method: "POST", headers, body: form, signal: ctx.signal, timeoutMs: 300_000,
     });
-    const files: OutputFile[] = [];
-    for (const item of res.data ?? []) {
-      if (item.b64_json) files.push({ bytes: fromBase64(item.b64_json), mimeType: "image/png" });
-      else if (item.url) {
-        const got = await requestBytes(ctx.fetch, item.url, { signal: ctx.signal });
-        files.push({ bytes: got.bytes, mimeType: got.mimeType });
-      }
-    }
-    if (!files.length) {
-      const reason = typeof res.error === "string" ? res.error : res.error?.message;
-      throw new ContentRejectedError(msg("gw.omniroute.noImage", { reason: reason ?? msg("gw.noReason") }));
-    }
+    const files = await extractOpenAiImageFiles(
+      res,
+      async (url) => {
+        const got = await requestBytes(ctx.fetch, url, { signal: ctx.signal });
+        return { bytes: got.bytes, mimeType: got.mimeType };
+      },
+      (reason) => new ContentRejectedError(msg("gw.omniroute.noImage", { reason: reason ?? msg("gw.noReason") })),
+    );
     return { files };
   }
 }
