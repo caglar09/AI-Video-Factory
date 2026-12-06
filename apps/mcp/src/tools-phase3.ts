@@ -33,6 +33,7 @@ import {
   MAX_MCP_IMAGE_BYTES,
   queryStudioGallery,
   startBankCharacterAdd,
+  validateWorkCreateInput,
 } from "@ys/pipeline/service";
 import {
   DEFAULT_MAX_WAIT_SEC,
@@ -542,17 +543,28 @@ export function registerPhase3ToolsAndResources(
     },
     (args, extra) =>
       runTool(locale, async () => {
-        const projectId = args.projectId
-          ? ((await new ProjectRepo(deps.store).get(args.projectId))?.id ??
-              (() => {
-                throw new LocalizedError(msg("err.work.projectMissing", { id: args.projectId! }));
-              })())
-          : (await getOrCreateGeneralProject(deps.store)).id;
+        const projectRepo = new ProjectRepo(deps.store);
+        const existingProject = args.projectId ? await projectRepo.get(args.projectId) : null;
+        if (args.projectId && !existingProject) {
+          throw new LocalizedError(msg("err.work.projectMissing", { id: args.projectId }));
+        }
+        const checkProjectId = existingProject?.id ?? "general";
 
+        const validationInput = buildWorkCreateInput(args as unknown as Record<string, unknown>, checkProjectId);
+        const needsNewCharacter = args.kind === "character" && !validationInput.characterId && args.newCharacter !== undefined;
+        const parsedNewCharacter = needsNewCharacter ? NewCharacter.parse(args.newCharacter) : undefined;
+        const candidateForCheck = parsedNewCharacter
+          ? { ...validationInput, characterId: "placeholder-char" }
+          : validationInput;
+
+        // Tüm bütçe (YS_MCP_MAX_BUDGET_USD dahil), şema ve sağlayıcı doğrulamalarını General projesi
+        // veya yeni karakter diske yazılmadan önce tamamla.
+        validateWorkCreateInput(args.kind, checkProjectId, candidateForCheck, deps.providers, deps.maxBudgetUsd);
+
+        const projectId = existingProject?.id ?? (await getOrCreateGeneralProject(deps.store)).id;
         const mergedInput = buildWorkCreateInput(args as unknown as Record<string, unknown>, projectId);
-
-        if (args.kind === "character" && !mergedInput.characterId && args.newCharacter) {
-          const createdChar = await new CharacterRepository(deps.store).create(NewCharacter.parse(args.newCharacter));
+        if (parsedNewCharacter) {
+          const createdChar = await new CharacterRepository(deps.store).create(parsedNewCharacter);
           mergedInput.characterId = createdChar.id;
         }
 
@@ -715,13 +727,14 @@ export function registerPhase3ToolsAndResources(
         workId: z.string(),
         projectId: z.string().optional(),
         exportDir: z.string().optional(),
+        overwrite: z.boolean().optional(),
       },
     },
     (args) =>
       runTool(locale, async () => ({
         ...(await getWorkOutputs(
           { store: deps.store, allowedDirs: deps.allowedDirs },
-          { workId: args.workId, projectId: args.projectId, exportDir: args.exportDir },
+          { workId: args.workId, projectId: args.projectId, exportDir: args.exportDir, overwrite: args.overwrite },
         )),
       })),
   );

@@ -9,6 +9,7 @@ import { AGY_BACKEND, msg, resetRuntimeEnv, setRedactedSecrets, type MessageLoca
 import type { CostEntry, ProviderAdapter } from "@ys/media-gateway";
 import {
   addGalleryItem,
+  CharacterRepository,
   EpisodeRepo,
   ProjectRepo,
   saveAcpSettings,
@@ -433,6 +434,20 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       expect(okExport.isError).not.toBe(true);
       expect(readFileSync(join(exportTarget, "manifest.json"), "utf8")).toBe('{"atlas":1}');
 
+      // Bulgu 5: aynı klasöre overwrite: true olmadan ikinci dışa aktarım reddedilir; overwrite: true ile güncellenir
+      const noOverwrite = await conn.client.callTool({
+        name: "work_outputs",
+        arguments: { workId: gameWorkId, exportDir: exportTarget },
+      });
+      expect(noOverwrite.isError).toBe(true);
+      expect(noOverwrite.structuredContent).toMatchObject({ code: "mcp.files.exists" });
+
+      const withOverwrite = await conn.client.callTool({
+        name: "work_outputs",
+        arguments: { workId: gameWorkId, exportDir: exportTarget, overwrite: true },
+      });
+      expect(withOverwrite.isError).not.toBe(true);
+
       // work_list & work_show
       const listRes = await conn.client.callTool({ name: "work_list", arguments: { kind: "all" } });
       expect((listRes.structuredContent as { total: number }).total).toBeGreaterThanOrEqual(4);
@@ -551,11 +566,36 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       const providersRes = await conn.client.callTool({ name: "settings_providers_get", arguments: {} });
       const rawJson = JSON.stringify(providersRes.structuredContent);
       expect(rawJson).not.toContain("sk-live-secret-do-not-expose");
+      const acpList = (providersRes.structuredContent as { acpBackends: Record<string, unknown>[] }).acpBackends;
+      expect(Object.keys(acpList[0]!).sort()).toEqual(["allowed", "custom", "efforts", "id", "images", "label", "models"]);
+      expect("command" in acpList[0]!).toBe(false);
+      expect("args" in acpList[0]!).toBe(false);
       expect(providersRes.structuredContent).toMatchObject({
         openaiProviders: [{ id: "openai-test", hasKey: true }],
         acpBackends: [{ id: "agy", allowed: true }],
         readOnly: { secretsEditable: false, acpWritable: false },
       });
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("validates work_create (incl. YS_MCP_MAX_BUDGET_USD) before creating newCharacter or General project", async () => {
+    const conn = await connectTestClient(createDeps("en", { maxBudgetUsd: 5 }));
+    try {
+      const over = await conn.client.callTool({
+        name: "work_create",
+        arguments: {
+          kind: "character",
+          budgetUsd: 50,
+          newCharacter: { name: "Should Not Exist", description: "Skipped due to budget" },
+        },
+      });
+      expect(over.isError).toBe(true);
+      expect(over.structuredContent).toMatchObject({ code: "api.budget.exceedsMax" });
+
+      expect(await projectRepo.list()).toHaveLength(0);
+      expect(await new CharacterRepository(store).list()).toHaveLength(0);
     } finally {
       await conn.close();
     }

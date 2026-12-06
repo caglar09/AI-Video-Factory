@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants as fsConstants, lstatSync, realpathSync } from "node:fs";
+import { constants as fsConstants, lstatSync, realpathSync, type Stats } from "node:fs";
 import { mkdir, open } from "node:fs/promises";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { isLocalizedError, LocalizedError, msg, readRuntimeEnv } from "@ys/core";
@@ -107,7 +107,48 @@ export function resolveAllowedDirs(raw: string | undefined): string[] {
   return dirs;
 }
 
-/** Verilen yerel dosya yolunu önce sözlüksel olarak, ardından `realpath` ile çözüp izinli dizinler altında olduğunu doğrular. */
+function findNearestExistingStat(startPath: string): { probe: string; stat: Stats } | null {
+  let probe = startPath;
+  for (;;) {
+    try {
+      return { probe, stat: lstatSync(probe) };
+    } catch {
+      const parent = dirname(probe);
+      /* v8 ignore next -- mutlak yol en geç dosya sistemi kökünde mevcut olur */
+      if (parent === probe) return null;
+      probe = parent;
+    }
+  }
+}
+
+function hasDisallowedSymlinkStep(
+  probe: string,
+  allowedCanonDirs: readonly string[],
+): boolean {
+  let cur = probe;
+  for (;;) {
+    let st: Stats;
+    try {
+      st = lstatSync(cur);
+    } catch {
+      /* v8 ignore next -- probe ve üst ataları mevcut olarak doğrulandıktan sonra yalnızca TOCTOU ile silinebilir */
+      return true;
+    }
+    if (st.isSymbolicLink()) {
+      const realTarget = canonicalDir(cur);
+      // İzinli klasörlere giren dahili sembolik bağları reddet;
+      // yalnız izinli klasörün üzerindeki sistem köprüleri (/var -> /private/var) hariç tutulur.
+      if (allowedCanonDirs.some((dir) => isPathInsideOrEqualDir(dir, realTarget))) {
+        return true;
+      }
+    }
+    const parent = dirname(cur);
+    if (parent === cur) return false;
+    cur = parent;
+  }
+}
+
+/** Verilen yerel dosya yolunu önce sözlüksel (veya en yakın mevcut ata gerçek yolu) ardından `realpath` ile doğrular. */
 export function resolveAllowedFilePath(rawPath: string, allowedDirs: readonly string[]): string {
   if (!allowedDirs.length) throw new LocalizedError(msg("mcp.files.noAllowedDirs"));
   const candidate = rawPath.trim();
@@ -115,12 +156,22 @@ export function resolveAllowedFilePath(rawPath: string, allowedDirs: readonly st
     throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawPath || "?" }));
   }
   const lexicalPath = resolve(candidate);
-  const lexicalAllowed = allowedDirs.some(
+  const allowedCanonDirs = allowedDirs.map((dir) => canonicalDir(dir));
+  const lexicalDirect = allowedDirs.some(
     (dir) => isPathInsideDir(resolve(dir), lexicalPath) || isPathInsideDir(canonicalDir(dir), lexicalPath),
   );
-  if (!lexicalAllowed) {
-    throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawPath }));
+  if (!lexicalDirect) {
+    const ancestor = findNearestExistingStat(dirname(lexicalPath));
+    const ancestorAllowed =
+      ancestor !== null &&
+      !ancestor.stat.isSymbolicLink() &&
+      !hasDisallowedSymlinkStep(ancestor.probe, allowedCanonDirs) &&
+      allowedCanonDirs.some((dir) => isPathInsideOrEqualDir(dir, canonicalDir(ancestor.probe)));
+    if (!ancestorAllowed) {
+      throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawPath }));
+    }
   }
+
   let realPath: string;
   try {
     realPath = realpathSync(lexicalPath);
@@ -134,7 +185,7 @@ export function resolveAllowedFilePath(rawPath: string, allowedDirs: readonly st
     }
     throw new LocalizedError(msg("mcp.files.notFound", { path: rawPath }));
   }
-  if (!allowedDirs.some((dir) => isPathInsideDir(canonicalDir(dir), realPath))) {
+  if (!allowedCanonDirs.some((dir) => isPathInsideDir(dir, realPath))) {
     throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawPath }));
   }
   return realPath;
@@ -182,8 +233,8 @@ export async function importLocalFootageFiles(
 }
 
 /**
- * Dışa aktarım klasörünün sözlüksel ve gerçek yol olarak `YS_MCP_ALLOWED_DIRS` içinde kaldığını doğrular,
- * sembolik bağları reddeder ve gerekirse klasörü oluşturur.
+ * Dışa aktarım klasörünün sözlüksel, sembolik bağsız ata ve gerçek yol olarak
+ * `YS_MCP_ALLOWED_DIRS` içinde kaldığını `mkdir` öncesi doğrular ve klasörü oluşturur.
  */
 export async function resolveAllowedOutputDir(rawDir: string, allowedDirs: readonly string[]): Promise<string> {
   if (!allowedDirs.length) throw new LocalizedError(msg("mcp.files.noAllowedDirs"));
@@ -192,37 +243,19 @@ export async function resolveAllowedOutputDir(rawDir: string, allowedDirs: reado
     throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawDir || "?" }));
   }
   const lexicalPath = resolve(candidate);
-  const lexicalAllowed = allowedDirs.some(
-    (dir) => isPathInsideOrEqualDir(resolve(dir), lexicalPath) || isPathInsideOrEqualDir(canonicalDir(dir), lexicalPath),
-  );
-  if (!lexicalAllowed) {
-    throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawDir }));
-  }
+  const allowedCanonDirs = allowedDirs.map((dir) => canonicalDir(dir));
 
-  let probe = lexicalPath;
-  let existingStat: ReturnType<typeof lstatSync>;
-  for (;;) {
-    try {
-      existingStat = lstatSync(probe);
-      break;
-    } catch {
-      const parent = dirname(probe);
-      /* v8 ignore next -- mutlak yol en geç dosya sistemi kökünde mevcut olur */
-      if (parent === probe) throw new LocalizedError(msg("mcp.files.notDirectory", { path: rawDir }));
-      probe = parent;
-    }
-  }
+  const nearest = findNearestExistingStat(lexicalPath);
+  /* v8 ignore next -- mutlak yol en geç dosya sistemi kökünde mevcut olur */
+  if (!nearest) throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawDir }));
 
-  if (existingStat.isSymbolicLink() || !existingStat.isDirectory()) {
-    throw new LocalizedError(msg("mcp.files.notDirectory", { path: rawDir }));
-  }
+  const { probe, stat: existingStat } = nearest;
   const realProbe = canonicalDir(probe);
-  const probeAllowed = allowedDirs.some((dir) => {
-    const realAllowed = canonicalDir(dir);
-    return isPathInsideOrEqualDir(realAllowed, realProbe) || isPathInsideOrEqualDir(realProbe, realAllowed);
-  });
-  if (!probeAllowed) {
+  if (!allowedCanonDirs.some((dir) => isPathInsideOrEqualDir(dir, realProbe))) {
     throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawDir }));
+  }
+  if (existingStat.isSymbolicLink() || !existingStat.isDirectory() || hasDisallowedSymlinkStep(probe, allowedCanonDirs)) {
+    throw new LocalizedError(msg("mcp.files.notDirectory", { path: rawDir }));
   }
 
   await mkdir(lexicalPath, { recursive: true });
@@ -233,20 +266,37 @@ export async function resolveAllowedOutputDir(rawDir: string, allowedDirs: reado
   }
   const realDir = canonicalDir(lexicalPath);
   /* v8 ignore next -- mkdir sonrası yalnızca eşzamanlı TOCTOU yarışında izin verilen klasör dışına çıkabilir */
-  if (!allowedDirs.some((dir) => isPathInsideOrEqualDir(canonicalDir(dir), realDir))) {
+  if (!allowedCanonDirs.some((dir) => isPathInsideOrEqualDir(dir, realDir))) {
     throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawDir }));
   }
   return realDir;
 }
 
-/** Doğrulanmış klasöre `O_NOFOLLOW` ile sembolik bağları izlemeden güvenli dosya yazar. */
-export async function writeAllowedOutputFile(dirPath: string, fileName: string, bytes: Uint8Array): Promise<string> {
+/**
+ * Doğrulanmış klasöre `O_NOFOLLOW` ile sembolik bağları izlemeden güvenli dosya yazar.
+ * Varsayılan olarak mevcut dosyanın üzerine yazmayı reddeder (`O_EXCL`); `overwrite: true` gereklidir.
+ */
+export async function writeAllowedOutputFile(
+  dirPath: string,
+  fileName: string,
+  bytes: Uint8Array,
+  options: { overwrite?: boolean } = {},
+): Promise<string> {
   const targetPath = join(dirPath, fileName);
-  const handle = await open(
-    targetPath,
-    fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | fsConstants.O_NOFOLLOW,
-    0o644,
-  );
+  const modeFlag = options.overwrite ? fsConstants.O_TRUNC : fsConstants.O_EXCL;
+  let handle: Awaited<ReturnType<typeof open>>;
+  try {
+    handle = await open(
+      targetPath,
+      fsConstants.O_WRONLY | fsConstants.O_CREAT | modeFlag | fsConstants.O_NOFOLLOW,
+      0o644,
+    );
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "EEXIST") {
+      throw new LocalizedError(msg("mcp.files.exists", { path: targetPath }));
+    }
+    throw err;
+  }
   try {
     await handle.writeFile(bytes);
   } finally {

@@ -76,6 +76,10 @@ export const MCP_MESSAGES = {
     tr: "Hedef klasör yolu geçerli bir klasör değil veya sembolik bağ içeriyor: {path}",
     en: "Target path is not a valid directory or traverses a symbolic link: {path}",
   },
+  "mcp.files.exists": {
+    tr: "Hedef dosya zaten var (üzerine yazmak için overwrite: true verin): {path}",
+    en: "Target file already exists (pass overwrite: true to overwrite): {path}",
+  },
   "mcp.http.missingToken": {
     tr: "Streamable HTTP aktarımı için kabuk ortamında YS_MCP_HTTP_TOKEN ayarlı olmalıdır.",
     en: "YS_MCP_HTTP_TOKEN must be configured in the shell environment to start Streamable HTTP transport.",
@@ -99,5 +103,9 @@ export const MCP_MESSAGES = {
   "mcp.http.badSession": {
     tr: "Geçersiz veya süresi dolmuş MCP oturumu.",
     en: "Invalid or expired MCP session.",
+  },
+  "mcp.http.tooManySessions": {
+    tr: "Çok fazla eşzamanlı MCP HTTP oturumu açık.",
+    en: "Too many concurrent MCP HTTP sessions are open.",
   },
 } as const;

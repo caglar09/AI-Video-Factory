@@ -7,6 +7,10 @@ import { createDefaultMcpDeps, createMcpServer, resolveMcpLocale, type McpServer
 
 /** Streamable HTTP aktarımı için varsayılan dinleme portu. */
 export const DEFAULT_MCP_HTTP_PORT = 8765;
+/** Varsayılan eşzamanlı oturum üst sınırı. */
+export const DEFAULT_MCP_HTTP_MAX_SESSIONS = 16;
+/** Varsayılan boşta kalan oturum zaman aşımı (30 dakika). */
+export const DEFAULT_MCP_HTTP_SESSION_IDLE_MS = 30 * 60 * 1000;
 /** Güvenlik gereği yalnızca loopback arayüzüne bağlanır. */
 export const MCP_HTTP_BIND_HOST = "127.0.0.1";
 /** Varsayılan izinli Host adları (DNS rebinding koruması). */
@@ -19,6 +23,8 @@ export interface StartHttpMcpOptions {
   hostsEnv?: string;
   locale?: MessageLocale;
   enableJsonResponse?: boolean;
+  maxSessions?: number;
+  sessionIdleTimeoutMs?: number;
 }
 
 export interface RunningHttpMcp {
@@ -133,9 +139,22 @@ function sendJsonError(
   res.end(JSON.stringify({ error: text, code: key }));
 }
 
+/** `YS_MCP_HTTP_MAX_SESSIONS` değerini çözer; geçersiz veya eksikse varsayılanı (16) döner. */
+export function resolveHttpMaxSessions(raw: string | undefined = process.env.YS_MCP_HTTP_MAX_SESSIONS): number {
+  const n = Number(raw?.trim());
+  return Number.isInteger(n) && n >= 1 ? n : DEFAULT_MCP_HTTP_MAX_SESSIONS;
+}
+
+/** `YS_MCP_HTTP_IDLE_TIMEOUT_MS` değerini çözer; geçersiz veya eksikse 30 dakika döner. */
+export function resolveHttpSessionIdleMs(raw: string | undefined = process.env.YS_MCP_HTTP_IDLE_TIMEOUT_MS): number {
+  const n = Number(raw?.trim());
+  return Number.isInteger(n) && n >= 1 ? n : DEFAULT_MCP_HTTP_SESSION_IDLE_MS;
+}
+
 interface HttpSessionEntry {
   server: McpServer;
   transport: StreamableHTTPServerTransport;
+  idleTimer?: ReturnType<typeof setTimeout>;
 }
 
 /**
@@ -147,8 +166,25 @@ export async function startHttpMcp(options: StartHttpMcpOptions = {}): Promise<R
   const locale = options.locale ?? deps.locale ?? resolveMcpLocale();
   const port = options.port ?? resolveHttpPort();
   const token = options.token !== undefined ? resolveHttpToken(options.token) : resolveHttpToken();
+  const maxSessions = Math.max(1, options.maxSessions ?? resolveHttpMaxSessions());
+  const sessionIdleTimeoutMs = Math.max(1, options.sessionIdleTimeoutMs ?? resolveHttpSessionIdleMs());
   const allowedHosts = resolveAllowedMcpHosts(options.hostsEnv);
   const sessions = new Map<string, HttpSessionEntry>();
+
+  const closeSession = async (sessionId: string, entry: HttpSessionEntry): Promise<void> => {
+    sessions.delete(sessionId);
+    clearTimeout(entry.idleTimer);
+    await Promise.allSettled([entry.transport.close(), entry.server.close()]);
+  };
+
+  const touchSession = (sessionId: string, entry: HttpSessionEntry): void => {
+    clearTimeout(entry.idleTimer);
+    const timer = setTimeout(() => {
+      void closeSession(sessionId, entry);
+    }, sessionIdleTimeoutMs);
+    timer.unref();
+    entry.idleTimer = timer;
+  };
 
   const handleHttpRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const rawHost = typeof req.headers.host === "string" ? req.headers.host : "";
@@ -185,6 +221,7 @@ export async function startHttpMcp(options: StartHttpMcpOptions = {}): Promise<R
         sendJsonError(res, 404, locale, "mcp.http.badSession");
         return;
       }
+      touchSession(sessionHeader, existing);
       await existing.transport.handleRequest(req, res);
       return;
     }
@@ -194,17 +231,27 @@ export async function startHttpMcp(options: StartHttpMcpOptions = {}): Promise<R
       return;
     }
 
+    if (sessions.size >= maxSessions) {
+      sendJsonError(res, 503, locale, "mcp.http.tooManySessions");
+      return;
+    }
+
     const mcpServer = createMcpServer(deps);
     let transport: StreamableHTTPServerTransport;
     transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
       enableJsonResponse: options.enableJsonResponse,
       onsessioninitialized: (sessionId) => {
-        sessions.set(sessionId, { server: mcpServer, transport });
+        const entry: HttpSessionEntry = { server: mcpServer, transport };
+        sessions.set(sessionId, entry);
+        touchSession(sessionId, entry);
       },
     });
     transport.onclose = () => {
-      if (transport.sessionId) sessions.delete(transport.sessionId);
+      const sid = transport.sessionId;
+      const entry = sid ? sessions.get(sid) : undefined;
+      if (sid) sessions.delete(sid);
+      clearTimeout(entry?.idleTimer);
       void mcpServer.close();
     };
 
@@ -254,6 +301,7 @@ export async function startHttpMcp(options: StartHttpMcpOptions = {}): Promise<R
     close: async () => {
       const entries = [...sessions.values()];
       sessions.clear();
+      for (const e of entries) clearTimeout(e.idleTimer);
       await Promise.allSettled(entries.flatMap((e) => [e.transport.close(), e.server.close()]));
       await new Promise<void>((resolveClose) => {
         httpServer.close(() => resolveClose());

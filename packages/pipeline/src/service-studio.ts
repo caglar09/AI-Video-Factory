@@ -1,3 +1,5 @@
+import { lstatSync } from "node:fs";
+import { join } from "node:path";
 import {
   acpAllowed,
   AGENT_ROLES,
@@ -224,13 +226,26 @@ export async function startBankCharacterAdd(
     throw Object.assign(new LocalizedError(msg("api.bank.fields")), { ysHttpStatus: 400 });
   }
 
-  let referenceUploads: { key: string; name: string; size: number; mimeType: string }[] = [];
+  let validatedPaths: string[] | undefined;
   if (options.allowReferenceImages && Array.isArray(body.referenceImages) && body.referenceImages.length > 0) {
     const filePaths = body.referenceImages.filter((item): item is string => typeof item === "string");
     if (filePaths.length !== body.referenceImages.length) {
       throw Object.assign(new LocalizedError(msg("err.character.referencePayload")), { ysHttpStatus: 400 });
     }
-    const imported = await importLocalFootageFiles(deps.store, filePaths, deps.allowedDirs ?? [], {
+    validatedPaths = filePaths;
+  }
+
+  // Referans dosyaları depoya kopyalamadan önce banka meşguliyetini doğrula.
+  if (deps.isBankBusy && await deps.isBankBusy()) {
+    throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  }
+  if (await liveLock(deps.store, CHARACTER_BANK_ID).catch(() => undefined)) {
+    throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  }
+
+  let referenceUploads: { key: string; name: string; size: number; mimeType: string }[] = [];
+  if (validatedPaths) {
+    const imported = await importLocalFootageFiles(deps.store, validatedPaths, deps.allowedDirs ?? [], {
       imagesOnly: true,
       maxCount: 4,
     });
@@ -240,13 +255,6 @@ export async function startBankCharacterAdd(
       size: u.size,
       mimeType: FOOTAGE_TYPES[u.ext],
     }));
-  }
-
-  if (deps.isBankBusy && await deps.isBankBusy()) {
-    throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
-  }
-  if (await liveLock(deps.store, CHARACTER_BANK_ID).catch(() => undefined)) {
-    throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
   }
 
   const opt = (flag: string, v: unknown) => (typeof v === "string" && v.trim() ? [flag, v.trim().slice(0, 200)] : []);
@@ -376,6 +384,10 @@ export async function getGalleryImage(
   const mimeType = MCP_IMAGE_MIME[ext];
   if (!mimeType) {
     throw new LocalizedError(msg("mcp.image.notImage", { key: resolvedKey }));
+  }
+  // Tam nesneyi depodan okumadan önce galeri kaydındaki bayt boyutunu tavanla karşılaştır.
+  if (item.bytes > maxBytes) {
+    throw new LocalizedError(msg("mcp.image.tooLarge", { key: resolvedKey, maxMb }));
   }
 
   const bytes = await deps.store.get(resolvedKey);
@@ -554,7 +566,8 @@ function validateProviderForWork(
   }
 }
 
-function validateNewWorkInput(
+/** Yeni bir Media Studio işi için tüm şema, USD bütçe tavanı ve sağlayıcı kısıtlarını yan etkisiz doğrular. */
+export function validateWorkCreateInput(
   kind: SupportedMediaWorkKind,
   projectId: string,
   rawBodyInput: unknown,
@@ -623,7 +636,7 @@ export async function createOrResumeProjectWork(
   let work = resumeId ? await repo.getWork(resolvedProjectId, resumeId) : null;
 
   if (!resumeId) {
-    const input = validateNewWorkInput(kind, resolvedProjectId, body.input, availableProviders, options.maxBudgetUsd);
+    const input = validateWorkCreateInput(kind, resolvedProjectId, body.input, availableProviders, options.maxBudgetUsd);
     work = await repo.createWork(resolvedProjectId, kind, input);
   }
 
@@ -833,7 +846,7 @@ export interface WorkOutputsResult {
  */
 export async function getWorkOutputs(
   deps: { store: AssetStore; allowedDirs?: readonly string[] },
-  params: { workId: string; projectId?: string; exportDir?: string },
+  params: { workId: string; projectId?: string; exportDir?: string; overwrite?: boolean },
 ): Promise<WorkOutputsResult> {
   const work = await findWorkById(deps.store, params.workId, params.projectId);
   const galleryItems = (await listGallery(deps.store, { projectId: work.projectId, kind: work.kind })).filter(
@@ -871,9 +884,24 @@ export async function getWorkOutputs(
       loaded.push({ name, bytes });
     }
     const resolvedDir = await resolveAllowedOutputDir(params.exportDir, deps.allowedDirs ?? []);
+    if (!params.overwrite) {
+      for (const file of loaded) {
+        const candidatePath = join(resolvedDir, file.name);
+        let exists = false;
+        try {
+          lstatSync(candidatePath);
+          exists = true;
+        } catch {
+          exists = false;
+        }
+        if (exists) {
+          throw new LocalizedError(msg("mcp.files.exists", { path: candidatePath }));
+        }
+      }
+    }
     const writtenPaths: string[] = [];
     for (const file of loaded) {
-      writtenPaths.push(await writeAllowedOutputFile(resolvedDir, file.name, file.bytes));
+      writtenPaths.push(await writeAllowedOutputFile(resolvedDir, file.name, file.bytes, { overwrite: params.overwrite }));
     }
     exported = { atlasId: atlas.atlasId, directory: resolvedDir, files: writtenPaths };
   }
@@ -1003,8 +1031,6 @@ export interface SafeOpenAiProviderSummary {
 export interface SafeAcpBackendSummary {
   id: string;
   label: string;
-  command: string;
-  args: string[];
   models: { id: string; name: string; unverified?: boolean }[];
   efforts: string[];
   custom: { id: string; name: string; unverified?: boolean }[];
@@ -1064,8 +1090,6 @@ export async function getProvidersSettingsSummary(deps: {
     acpBackends: backends.map((b) => ({
       id: b.id,
       label: b.label,
-      command: b.command,
-      args: [...b.args],
       models: b.models.map((m) => ({ ...m })),
       efforts: [...b.efforts],
       custom: b.custom.map((c) => ({ ...c })),

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,6 +30,7 @@ import {
   listWorksWithStatus,
   queryStudioGallery,
   resolveAllowedDirs,
+  resolveAllowedFilePath,
   resolveAllowedOutputDir,
   resolveBankCharacter,
   startBankCharacterAdd,
@@ -101,6 +102,9 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
 
     const written = await writeAllowedOutputFile(nestedOut, "manifest.json", new TextEncoder().encode("{}"));
     expect(written).toBe(join(nestedOut, "manifest.json"));
+    await expect(writeAllowedOutputFile(nestedOut, "manifest.json", new TextEncoder().encode("{}"))).rejects.toThrow(
+      /already exists|zaten var/i,
+    );
   });
 
   it("handles character bank listing, prefix lookup, preview image rasterization, and bank add", async () => {
@@ -204,12 +208,17 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     expect(added.referenceUploads).toHaveLength(1);
     expect(startJob).toHaveBeenCalledTimes(1);
 
+    const putSpy = vi.spyOn(store, "put");
     await expect(
       startBankCharacterAdd(
         { store, allowedDirs: allowed, startJob, isBankBusy: async () => true },
-        { name: "B", description: "d", pack: "flat-explainer" },
+        { name: "B", description: "d", pack: "flat-explainer", referenceImages: [refFile] },
+        { allowReferenceImages: true },
       ),
     ).rejects.toThrow();
+    // Bulgu 4: banka meşgulken referans görseller depoya kopyalanmamalı
+    expect(putSpy).not.toHaveBeenCalled();
+    putSpy.mockRestore();
 
     const rel = await acquireLock(store, "character-bank");
     try {
@@ -256,7 +265,18 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     expect(loaded.mimeType).toBe("image/png");
     expect(loaded.byteLength).toBe(16);
 
+    // Bulgu 7: galeri öğesinde kayıtlı item.bytes sınırı aşıyorsa depodan tam nesne okunmaz
+    const sizeSpy = vi.spyOn(store, "get");
     await expect(getGalleryImage({ store, maxBytes: 4 }, { itemId: pngItem.id })).rejects.toThrow();
+    expect(sizeSpy.mock.calls.some(([k]) => k === pngItem.key)).toBe(false);
+    sizeSpy.mockRestore();
+
+    // Kayıtta küçük görünse bile depodaki gerçek boyut sınırı aşarsa okuma sonrası da engellenir
+    const oversized = new Uint8Array(24);
+    oversized.set(validPngBytes());
+    await store.put(pngItem.key, oversized);
+    await expect(getGalleryImage({ store, maxBytes: pngItem.bytes }, { itemId: pngItem.id })).rejects.toThrow();
+    await store.put(pngItem.key, validPngBytes());
 
     await store.put(pngItem.key, new Uint8Array([1, 2, 3, 4]));
     await expect(getGalleryImage({ store }, { itemId: pngItem.id })).rejects.toThrow();
@@ -394,6 +414,19 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
       { workId: gaWork.id, exportDir: join(allowedDir, "out-atlas") },
     );
     expect(exported.exported?.files).toHaveLength(3);
+
+    // Bulgu 5: varsayılan olarak mevcut çıktı dosyalarının üzerine yazmaz, overwrite: true ile yazar
+    await expect(
+      getWorkOutputs(
+        { store, allowedDirs: resolveAllowedDirs(allowedDir) },
+        { workId: gaWork.id, exportDir: join(allowedDir, "out-atlas") },
+      ),
+    ).rejects.toThrow(/already exists|zaten var/i);
+    const overwritten = await getWorkOutputs(
+      { store, allowedDirs: resolveAllowedDirs(allowedDir) },
+      { workId: gaWork.id, exportDir: join(allowedDir, "out-atlas"), overwrite: true },
+    );
+    expect(overwritten.exported?.files).toHaveLength(3);
   });
 
   it("handles handleProjectWorkAction error branches, style packs, and Phase 4 settings summaries", async () => {
@@ -480,12 +513,61 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     expect(providerSummary.openaiProviders[0]).toMatchObject({ id: "local-llm", hasKey: true });
     expect(JSON.stringify(providerSummary)).not.toContain("sk-super-secret-value-never-exposed");
     expect(providerSummary.acpBackends[0]).toMatchObject({ id: "agy", allowed: true });
+    expect(Object.keys(providerSummary.acpBackends[0]!).sort()).toEqual([
+      "allowed",
+      "custom",
+      "efforts",
+      "id",
+      "images",
+      "label",
+      "models",
+    ]);
+    expect("command" in providerSummary.acpBackends[0]!).toBe(false);
+    expect("args" in providerSummary.acpBackends[0]!).toBe(false);
     expect(providerSummary.mediaProviders.find((p) => p.id === "paid:default")?.billing).toBe("paid");
     expect(providerSummary.readOnly).toEqual({ secretsEditable: false, acpWritable: false });
   });
 
-  it("covers remaining output path, character fallback, lock catch, video detail, and model3d/photo branches", async () => {
-    // 1. resolveAllowedOutputDir: escaping parent symlink & not-yet-created allowed root
+  it("covers macOS symlinked temp paths, pre-mkdir validation, character fallbacks, lock catch, video detail, and outputs", async () => {
+    // 1. Bulgu 1 & 5: macOS /tmp -> /private/tmp sembolik bağı (hem raw hem realpath), kırık/dahili symlink ata reddi, var olmayan kök reddi
+    const macRoot = mkdtempSync(join("/tmp", "ys-mcp-mac-"));
+    try {
+      const macAllowed = join(macRoot, "allowed");
+      mkdirSync(macAllowed, { recursive: true });
+      const macFile = join(macAllowed, "a.png");
+      writeFileSync(macFile, validPngBytes());
+
+      // YS_MCP_ALLOWED_DIRS=/tmp/... kanonik realpath'e çözülse bile ham /tmp/... yollarını ve raw dir'i kabul eder
+      const resolvedMac = resolveAllowedDirs(macAllowed);
+      expect(resolvedMac).toEqual([realpathSync(macAllowed)]);
+      expect(resolveAllowedFilePath(macFile, resolvedMac)).toBe(realpathSync(macFile));
+      expect(resolveAllowedFilePath(macFile, [macAllowed])).toBe(realpathSync(macFile));
+      // Dışarıdaki sembolik bağ üzerinden içeri atlamayı reddet (no existence oracle)
+      const outsideJump = join(outsideDir, "jump-to-mac");
+      symlinkSync(realpathSync(macAllowed), outsideJump);
+      await expect(Promise.resolve().then(() => resolveAllowedFilePath(join(outsideJump, "a.png"), [realpathSync(macAllowed)]))).rejects.toThrow();
+
+      // Export hedefinde yalnızca realpath verilmişken /tmp/... çalışır; ama var olmayan izinli kökün atasında mkdir açmaz
+      const macOut = await resolveAllowedOutputDir(join(macAllowed, "exports", "r1"), [realpathSync(macAllowed)]);
+      expect(macOut).toBe(join(realpathSync(macAllowed), "exports", "r1"));
+
+      // İzinli dizin içinde sembolik bağ ata (real-sub/inner üzerine dahili symlink) -> mkdir-p öncesi reddedilir
+      const realSub = join(macAllowed, "real-sub");
+      mkdirSync(join(realSub, "inner"), { recursive: true });
+      symlinkSync(realSub, join(macAllowed, "internal-link"));
+      await expect(resolveAllowedOutputDir(join(macAllowed, "internal-link", "inner", "created"), [macAllowed])).rejects.toThrow();
+      expect(existsSync(join(realSub, "inner", "created"))).toBe(false);
+
+      // Kırık sembolik bağ adımında da reddedilir
+      symlinkSync(join(outsideDir, "missing-target"), join(macAllowed, "broken-link"));
+      await expect(resolveAllowedOutputDir(join(macAllowed, "broken-link", "sub"), [macAllowed])).rejects.toThrow();
+
+      // Mevcut dosyanın kendisine yazma dışındaki EEXIST dışı hatalar (EISDIR) olduğu gibi iletilir
+      await expect(writeAllowedOutputFile(realpathSync(macAllowed), "real-sub", validPngBytes(), { overwrite: true })).rejects.toThrow();
+    } finally {
+      rmSync(macRoot, { recursive: true, force: true });
+    }
+
     const escapeTarget = join(outsideDir, "deep");
     mkdirSync(escapeTarget, { recursive: true });
     symlinkSync(outsideDir, join(allowedDir, "escape-parent"));
@@ -493,9 +575,10 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
       resolveAllowedOutputDir(join(allowedDir, "escape-parent", "deep", "new"), resolveAllowedDirs(allowedDir)),
     ).rejects.toThrow();
 
+    // Var olmayan izinli kökün atası yalnızca atasını görür -> kabul edilmez ve klasör yaratmaz
     const futureAllowed = join(allowedDir, "future-allowed");
-    const createdSub = await resolveAllowedOutputDir(join(futureAllowed, "sub"), [futureAllowed]);
-    expect(createdSub).toBe(join(realpathSync(allowedDir), "future-allowed", "sub"));
+    await expect(resolveAllowedOutputDir(join(futureAllowed, "sub"), [futureAllowed])).rejects.toThrow();
+    expect(existsSync(futureAllowed)).toBe(false);
 
     // 2. listBankCharacters series/bankOnly mismatch & custom char without pack/lineStyle + null meta after resolve
     const idH = "aaaabbbb".padEnd(32, "0");

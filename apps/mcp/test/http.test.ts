@@ -8,13 +8,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EpisodeRepo } from "@ys/pipeline/light";
 import { FsAssetStore } from "@ys/storage";
 import {
+  DEFAULT_MCP_HTTP_MAX_SESSIONS,
   DEFAULT_MCP_HTTP_PORT,
+  DEFAULT_MCP_HTTP_SESSION_IDLE_MS,
   isAllowedHttpHost,
   isAllowedHttpOrigin,
   isValidBearerToken,
   MCP_HTTP_BIND_HOST,
   resolveAllowedMcpHosts,
+  resolveHttpMaxSessions,
   resolveHttpPort,
+  resolveHttpSessionIdleMs,
   resolveHttpToken,
   startHttpMcp,
   type RunningHttpMcp,
@@ -96,6 +100,13 @@ describe("apps/mcp Streamable HTTP transport", () => {
     expect(() => resolveHttpPort("abc")).toThrow();
     expect(() => resolveHttpPort("0")).toThrow();
     expect(() => resolveHttpPort("70000")).toThrow();
+
+    expect(resolveHttpMaxSessions(undefined)).toBe(DEFAULT_MCP_HTTP_MAX_SESSIONS);
+    expect(resolveHttpMaxSessions("4")).toBe(4);
+    expect(resolveHttpMaxSessions("0")).toBe(DEFAULT_MCP_HTTP_MAX_SESSIONS);
+    expect(resolveHttpSessionIdleMs(undefined)).toBe(DEFAULT_MCP_HTTP_SESSION_IDLE_MS);
+    expect(resolveHttpSessionIdleMs("5000")).toBe(5000);
+    expect(resolveHttpSessionIdleMs("bad")).toBe(DEFAULT_MCP_HTTP_SESSION_IDLE_MS);
 
     expect(() => resolveHttpToken(undefined)).toThrow(/YS_MCP_HTTP_TOKEN/);
     expect(() => resolveHttpToken("   ")).toThrow(/YS_MCP_HTTP_TOKEN/);
@@ -323,6 +334,63 @@ describe("apps/mcp Streamable HTTP transport", () => {
       expect(nonErrRes.writeHead).toHaveBeenCalledWith(500, expect.any(Object));
     } finally {
       await envServer.close();
+    }
+
+    // Bulgu 6: eşzamanlı oturum sınırı (503) ve boşta kalma zaman aşımıyla otomatik kapanış
+    const cappedServer = await startHttpMcp({
+      deps: makeDeps(),
+      port: 0,
+      token: "cap-tok",
+      maxSessions: 1,
+      sessionIdleTimeoutMs: 60,
+    });
+    try {
+      const c1 = new Client({ name: "c1", version: "1.0.0" });
+      const t1 = new StreamableHTTPClientTransport(new URL(cappedServer.url), {
+        requestInit: { headers: { authorization: "Bearer cap-tok" } },
+      });
+      await c1.connect(t1);
+
+      const rejectSecond = await rawHttpCall({
+        port: cappedServer.port,
+        method: "POST",
+        path: "/mcp",
+        headers: {
+          host: `127.0.0.1:${cappedServer.port}`,
+          authorization: "Bearer cap-tok",
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "c2", version: "1.0.0" } },
+        }),
+      });
+      expect(rejectSecond.status).toBe(503);
+
+      // Etkin istek timer'ı yeniler; ardından idle timeout geçince oturum düşer (404)
+      await c1.listTools();
+      await new Promise((r) => setTimeout(r, 120));
+
+      const afterTimeout = await rawHttpCall({
+        port: cappedServer.port,
+        method: "POST",
+        path: "/mcp",
+        headers: {
+          host: `127.0.0.1:${cappedServer.port}`,
+          authorization: "Bearer cap-tok",
+          "mcp-session-id": t1.sessionId!,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
+      });
+      expect(afterTimeout.status).toBe(404);
+      await c1.close();
+    } finally {
+      await cappedServer.close();
     }
   });
 });
