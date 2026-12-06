@@ -143,4 +143,18 @@ export const STUDIO_MESSAGES = {
     tr: "Kayıtlı OpenAI uyumlu sağlayıcı bulunamadı: {id}",
     en: "Configured OpenAI-compatible provider instance not found: {id}",
   },
+  "api.badStage": { tr: "Geçersiz aşama: {stage}", en: "Invalid stage: {stage}" },
+  "api.badGate": { tr: "Geçersiz onay kapısı: {gate}", en: "Invalid approval gate: {gate}" },
+  "api.preview.draftBelow": {
+    tr: "Kalite barajını geçemeyen sahneler var ({scenes}); yine de onaylamak için force: true gönderin",
+    en: "Scenes below the quality bar ({scenes}); pass force: true to approve anyway",
+  },
+  "api.approve.missingTarget": {
+    tr: "Onay kapısı (gate) veya aday seçimi (entityId ve index) gerekli",
+    en: "An approval gate or candidate selection (entityId and index) is required",
+  },
+  "api.approve.missingIndex": {
+    tr: "Aday seçimi için geçerli bir sıra numarası (index) gerekli",
+    en: "A valid candidate index is required for candidate selection",
+  },
 } as const;

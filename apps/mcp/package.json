@@ -1,0 +1,15 @@
+{
+  "name": "@ys/mcp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@ys/core": "workspace:*",
+    "@ys/db": "workspace:*",
+    "@ys/media-gateway": "workspace:*",
+    "@ys/pipeline": "workspace:*",
+    "@ys/storage": "workspace:*",
+    "zod": "4.6.7"
+  }
+}
