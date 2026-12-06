@@ -210,14 +210,22 @@ describe("OpenAI-compatible providers Studio API routes", () => {
   });
 
   it("probes saved instances and drafts via safe fetch and rejects SSRF URLs or unknown instances", async () => {
-    const authSeen: string[] = [];
+    const authSeen: (string | null)[] = [];
     const srv = createServer((httpReq, res) => {
-      if (httpReq.headers.authorization) authSeen.push(httpReq.headers.authorization);
+      authSeen.push(httpReq.headers.authorization ?? null);
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ data: [{ id: "m-one" }, { id: "m-two" }] }));
     });
+    const otherAuthSeen: (string | null)[] = [];
+    const otherSrv = createServer((httpReq, res) => {
+      otherAuthSeen.push(httpReq.headers.authorization ?? null);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ data: [{ id: "other-model" }] }));
+    });
     await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+    await new Promise<void>((resolve) => otherSrv.listen(0, "127.0.0.1", resolve));
     const port = (srv.address() as { port: number }).port;
+    const otherPort = (otherSrv.address() as { port: number }).port;
 
     try {
       await oaRoute.PUT(
@@ -233,13 +241,21 @@ describe("OpenAI-compatible providers Studio API routes", () => {
                 capabilities: { chat: true },
                 models: { chat: ["m-one"] },
               },
+              {
+                id: "no-key-srv",
+                label: "NoKey",
+                baseUrl: `http://127.0.0.1:${otherPort}`,
+                enabled: true,
+                capabilities: { chat: true },
+                models: { chat: ["other-model"] },
+              },
             ],
             secrets: { OPENAI_COMPAT_KEY__LOCAL_SRV: "sk-saved-srv" },
           }),
         }),
       );
 
-      // Kayıtlı instance ile yoklama (kaydedilmiş gizli anahtarı kullanır)
+      // Kayıtlı instance ile yoklama (kaydedilmiş gizli anahtarı kullanır; anahtarsız instance'da başlık göndermez)
       const savedProbe = await probeRoute.POST(
         req("/api/settings/openai-providers/probe", {
           method: "POST",
@@ -249,6 +265,15 @@ describe("OpenAI-compatible providers Studio API routes", () => {
       expect(savedProbe.status).toBe(200);
       expect(await savedProbe.json()).toEqual({ models: ["m-one", "m-two"] });
       expect(authSeen).toEqual(["Bearer sk-saved-srv"]);
+
+      const unkeyedProbe = await probeRoute.POST(
+        req("/api/settings/openai-providers/probe", {
+          method: "POST",
+          body: JSON.stringify({ instanceId: "no-key-srv" }),
+        }),
+      );
+      expect(unkeyedProbe.status).toBe(200);
+      expect(otherAuthSeen).toEqual([null]);
 
       // Taslak ile yoklama (taslak apiKey ile; kayıtlı key olmasa da çalışır)
       const draftProbe = await probeRoute.POST(
@@ -260,12 +285,36 @@ describe("OpenAI-compatible providers Studio API routes", () => {
       expect(draftProbe.status).toBe(200);
       expect(authSeen).toEqual(["Bearer sk-saved-srv", "Bearer sk-draft-probe"]);
 
-      // Taslak id bilinen instance ise ve apiKey gönderilmemişse kayıtlı anahtar kullanılır.
+      // Taslak id bilinen instance ise ve canonical baseUrl eşleşiyorsa (sondaki `/` dahil) kayıtlı anahtar kullanılır.
       expect(
         await configApi.probeStudioOpenAiModels({
-          draft: { id: "local-srv", baseUrl: `http://127.0.0.1:${port}` },
+          draft: { id: "local-srv", baseUrl: `http://127.0.0.1:${port}/` },
         }),
       ).toEqual(["m-one", "m-two"]);
+      expect(authSeen).toEqual(["Bearer sk-saved-srv", "Bearer sk-draft-probe", "Bearer sk-saved-srv"]);
+
+      // Taslak id bilinen instance ile eşleşse bile canonical baseUrl değişmişse kayıtlı anahtar GÖNDERİLMEZ (env fallback dahil).
+      process.env.OPENAI_COMPAT_KEY__LOCAL_SRV = "sk-saved-srv";
+      const changedHostNoKey = await probeRoute.POST(
+        req("/api/settings/openai-providers/probe", {
+          method: "POST",
+          body: JSON.stringify({ draft: { id: "local-srv", baseUrl: `http://127.0.0.1:${otherPort}` } }),
+        }),
+      );
+      expect(changedHostNoKey.status).toBe(200);
+      expect(await changedHostNoKey.json()).toEqual({ models: ["other-model"] });
+
+      // Değişmiş hosta aynı istekte açıkça apiKey gönderilirse yalnızca o istekteki anahtar kullanılır.
+      const changedHostWithDraftKey = await probeRoute.POST(
+        req("/api/settings/openai-providers/probe", {
+          method: "POST",
+          body: JSON.stringify({
+            draft: { id: "local-srv", baseUrl: `http://127.0.0.1:${otherPort}`, apiKey: "sk-explicit-new" },
+          }),
+        }),
+      );
+      expect(changedHostWithDraftKey.status).toBe(200);
+      expect(otherAuthSeen).toEqual([null, null, "Bearer sk-explicit-new"]);
 
       // Hata durumları: bilinmeyen instance, eksik baseUrl, SSRF uzak URL, boş body
       expect(
@@ -289,7 +338,9 @@ describe("OpenAI-compatible providers Studio API routes", () => {
       expect(ssrfText).not.toContain("secret");
       expect(ssrfText).toContain("169.254.169.254");
     } finally {
+      delete process.env.OPENAI_COMPAT_KEY__LOCAL_SRV;
       await new Promise<void>((resolve) => srv.close(() => resolve()));
+      await new Promise<void>((resolve) => otherSrv.close(() => resolve()));
     }
   });
 });

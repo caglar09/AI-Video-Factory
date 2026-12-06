@@ -13,6 +13,7 @@ import {
   readOpenAiProvidersFromEnv,
   SECRET_KEYS,
   validateConfigEntry,
+  validateOpenAiBaseUrl,
   validateOpenAiProviders,
   type ConfigFieldKey,
   type ExecPathKey,
@@ -257,6 +258,13 @@ export interface OpenAiProbeBody {
   fetchFn?: typeof fetch;
 }
 
+const noEnvKeyFallback = (): string | undefined => undefined;
+
+function canonicalOpenAiBaseUrl(raw: string): string {
+  const parsed = new URL(raw.trim());
+  return `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}`;
+}
+
 /** Kayıtlı bir OpenAI uyumlu örneği veya gönderilen taslağı güvenli `GET /v1/models` ile yoklar (yalnızca model listesi döner). */
 export async function probeStudioOpenAiModels(body: OpenAiProbeBody): Promise<string[]> {
   const { effectiveEnv, openaiProviders } = studioConfigState();
@@ -269,7 +277,7 @@ export async function probeStudioOpenAiModels(body: OpenAiProbeBody): Promise<st
       throw new LocalizedError(msg("api.config.openaiUnknownInstance", { id: body.instanceId }));
     }
     const apiKey = effectiveEnv[openaiSecretKey(instance.id)];
-    return probeOpenAiModels(instance, { ...netOpts, apiKey });
+    return probeOpenAiModels(instance, apiKey ? { ...netOpts, apiKey } : { ...netOpts, getApiKey: noEnvKeyFallback });
   }
 
   if (body.draft && typeof body.draft === "object" && !Array.isArray(body.draft)) {
@@ -282,8 +290,17 @@ export async function probeStudioOpenAiModels(body: OpenAiProbeBody): Promise<st
     const draftKey = typeof body.draft.apiKey === "string" && body.draft.apiKey.trim()
       ? body.draft.apiKey.trim()
       : undefined;
-    const savedKey = rawId !== "probe-draft" ? effectiveEnv[openaiSecretKey(rawId)] : undefined;
-    return probeOpenAiModels({ id: rawId, baseUrl: body.draft.baseUrl }, { ...netOpts, apiKey: draftKey ?? savedKey });
+    const saved = rawId !== "probe-draft" ? openaiProviders.find((p) => p.id === rawId) : undefined;
+    const draftCheck = validateOpenAiBaseUrl(body.draft.baseUrl, validation);
+    const sameSavedBaseUrl = Boolean(
+      saved && draftCheck.ok && canonicalOpenAiBaseUrl(saved.baseUrl) === draftCheck.value,
+    );
+    const savedKey = sameSavedBaseUrl ? effectiveEnv[openaiSecretKey(rawId)] : undefined;
+    const apiKey = draftKey ?? savedKey;
+    return probeOpenAiModels(
+      { id: rawId, baseUrl: body.draft.baseUrl },
+      apiKey ? { ...netOpts, apiKey } : { ...netOpts, getApiKey: noEnvKeyFallback },
+    );
   }
 
   throw new LocalizedError(msg("api.badJson"));

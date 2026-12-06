@@ -204,10 +204,10 @@ describe("OpenAI-compatible chat backend (runOpenAi)", () => {
     expect(fBase.calls[0]!.body.response_format).toBeDefined();
     expect(fBase.calls[1]!.body.response_format).toBeUndefined();
 
-    // 400 "strict" mesajı da fallback tetikler.
+    // 400 şema bağlamlı "strict" mesajı fallback tetikler; ilgisiz "strict" mesajı tetiklemez.
     const fStrict = fakeFetch((_u, _i, idx) =>
       idx === 0
-        ? jsonRes({ error: { message: "Invalid strict option" } }, 400)
+        ? jsonRes({ error: { message: "Invalid schema strict option" } }, 400)
         : jsonRes({ choices: [{ message: { content: '{"title":"StrictOk","n":4}' } }] }),
     );
     const rStrict = await runStructured(
@@ -215,6 +215,15 @@ describe("OpenAI-compatible chat backend (runOpenAi)", () => {
       { openaiProviders: [ollama({ baseUrl: "http://127.0.0.1:11436" })], openAiOptions: { fetchFn: fStrict.fetch } },
     );
     expect(rStrict.data).toEqual({ title: "StrictOk", n: 4 });
+
+    const fStrictPolicy = fakeFetch(() => jsonRes({ error: { message: "strict content policy rejected" } }, 400));
+    await expect(
+      runStructured(
+        { name: "director", model: "openai:ollama:qwen:7b", system: "S", prompt: "P", schema: Schema },
+        { openaiProviders: [ollama({ baseUrl: "http://127.0.0.1:11437" })], openAiOptions: { fetchFn: fStrictPolicy.fetch } },
+      ),
+    ).rejects.toMatchObject({ transient: false });
+    expect(fStrictPolicy.calls).toHaveLength(1);
 
     clearOpenAiJsonSchemaCache();
     const f400Other = fakeFetch(() => new Response("prompt: TOP_SECRET_PROMPT bad syntax", { status: 400 }));

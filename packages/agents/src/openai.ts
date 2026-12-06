@@ -55,7 +55,9 @@ function isResponseFormatRejection(err: unknown): boolean {
   return (
     err instanceof OpenAiHttpError &&
     (err.status === 400 || err.status === 422) &&
-    /response[_ ]?format|json[_ ]?schema|\bstrict\b|unsupported parameter/i.test(err.reason ?? "")
+    /response[_ ]?format|json[_ ]?schema|unsupported parameter|\bstrict\b.{0,32}(?:schema|structured)|(?:schema|structured).{0,32}\bstrict\b/i.test(
+      err.reason ?? "",
+    )
   );
 }
 
