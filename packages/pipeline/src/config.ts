@@ -2,20 +2,25 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import {
+  cleanAcpSettings,
   cleanConfigSettings,
+  cleanModelSettings,
   CONFIG_FIELDS,
   mergeEffectiveEnv,
+  parseAllowedRemoteHosts,
+  readOpenAiProvidersFromEnv,
   validateConfigEntry,
+  validateOpenAiProviders,
   type ConfigFieldKey,
   type ConfigSettings,
   type ConfigSource,
   type ConfigValidationOptions,
-  type SecretKey,
+  type OpenAiProviderConfig,
 } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 
 import { allowedExecPathMap, detectExecCandidates } from "./exec-candidates.ts";
-import { loadLocalSecretsSync, syncSecretRedaction } from "./secrets.ts";
+import { loadLocalSecretsSync, pruneOpenAiInstanceSecrets, syncSecretRedaction } from "./secrets.ts";
 
 export const CONFIG_KEY = "settings/config.json";
 
@@ -23,10 +28,14 @@ export const CONFIG_KEY = "settings/config.json";
 export function configValidationFromEnv(
   env: Readonly<Record<string, string | undefined>> = process.env,
   rootDir?: string,
+  dotenvLoadedKeys?: ReadonlySet<string>,
 ): ConfigValidationOptions {
+  const rawAllowedHosts = dotenvLoadedKeys?.has("YS_ALLOWED_REMOTE_HOSTS") ? undefined : env.YS_ALLOWED_REMOTE_HOSTS;
+  const allowedRemoteHosts = parseAllowedRemoteHosts(rawAllowedHosts);
   return {
     allowRemoteUrls: env.YS_ALLOW_REMOTE_URLS === "1",
     allowExecPaths: env.YS_ALLOW_EXEC_PATHS === "1",
+    ...(allowedRemoteHosts.length > 0 ? { allowedRemoteHosts } : {}),
     ...(rootDir ? { allowedExecPaths: allowedExecPathMap(detectExecCandidates({ rootDir, env })) } : {}),
   };
 }
@@ -100,9 +109,40 @@ export async function patchConfigSettings(
     }
     next[key as ConfigFieldKey] = validated;
   }
-  const saved: ConfigSettings = { values: next };
+  const saved: ConfigSettings = {
+    values: next,
+    ...(current.openaiProviders !== undefined ? { openaiProviders: current.openaiProviders } : {}),
+  };
   await putJson(store, CONFIG_KEY, saved);
   return saved;
+}
+
+/**
+ * Panelden gönderilen OpenAI uyumlu sağlayıcı listesini katı doğrular, kaydeder,
+ * silinen örneklerin yerel gizli anahtarlarını ve geçersiz ajan model seçimlerini temizler.
+ */
+export async function saveOpenAiProviders(
+  store: AssetStore,
+  rootDir: string,
+  rawProviders: unknown,
+  options: ConfigValidationOptions = {},
+  allowedAcp: readonly string[] = [],
+): Promise<OpenAiProviderConfig[]> {
+  const validated = validateOpenAiProviders(rawProviders, options);
+  const current = await loadConfigSettings(store, { ...options, allowExecPaths: true, allowRemoteUrls: true });
+  const saved: ConfigSettings = {
+    values: current.values,
+    openaiProviders: validated,
+  };
+  await putJson(store, CONFIG_KEY, saved);
+  pruneOpenAiInstanceSecrets(rootDir, validated.map((p) => p.id));
+
+  const rawModels = await getJson(store, "settings/models.json");
+  if (rawModels) {
+    const acp = cleanAcpSettings(await getJson(store, "settings/acp.json"), allowedAcp);
+    await putJson(store, "settings/models.json", cleanModelSettings(rawModels, acp.backends, validated));
+  }
+  return validated;
 }
 
 /** Yerel dosya sistemi deposundan senkron `config.json` okur (Studio/Worker senkron başlatması için). */
@@ -122,7 +162,7 @@ export interface ResolveEffectiveEnvInput {
   baseEnv?: Readonly<Record<string, string | undefined>>;
   dotenv?: Readonly<Record<string, string | undefined>>;
   dotenvLoadedKeys?: ReadonlySet<string>;
-  secrets?: Partial<Record<SecretKey, string>>;
+  secrets?: Readonly<Record<string, string | undefined>>;
   validation?: ConfigValidationOptions;
 }
 
@@ -131,10 +171,12 @@ export interface ResolvedEffectiveEnv {
   sources: Record<string, ConfigSource>;
   config: ConfigSettings;
   dotenv: Record<string, string>;
+  openaiProviders: OpenAiProviderConfig[];
 }
 
 function finishResolve(
   config: ConfigSettings,
+  validation: ConfigValidationOptions,
   { rootDir, baseEnv = process.env, dotenv, dotenvLoadedKeys = new Set<string>(), secrets }: Omit<ResolveEffectiveEnvInput, "store" | "validation">,
 ): ResolvedEffectiveEnv {
   const resolvedDotenv = dotenv ? ({ ...dotenv } as Record<string, string>) : readDotenvFile(join(rootDir, ".env"));
@@ -145,22 +187,30 @@ function finishResolve(
     dotenvLoadedKeys,
     configValues: config.values,
     secrets: resolvedSecrets,
+    openaiProviders: config.openaiProviders,
   });
   merged.env.YS_COMFY_WORKFLOWS_DIR ??= join(rootDir, ".data", "comfy-workflows");
+  const source = merged.sources.YS_OPENAI_PROVIDERS;
+  const openaiProviders =
+    source === "shell" || source === "dotenv"
+      ? readOpenAiProvidersFromEnv(merged.env, validation)
+      : (config.openaiProviders ?? []);
   syncSecretRedaction(merged.env, resolvedSecrets);
-  return { ...merged, config, dotenv: resolvedDotenv };
+  return { ...merged, config, dotenv: resolvedDotenv, openaiProviders };
 }
 
 /** `AssetStore` üzerinden tüm katmanları birleştirerek etkin çalışma ortamını çözer. */
 export async function resolveEffectiveEnv(input: ResolveEffectiveEnvInput): Promise<ResolvedEffectiveEnv> {
-  const effectiveValidation = input.validation ?? configValidationFromEnv(input.baseEnv, input.rootDir);
+  const effectiveValidation =
+    input.validation ?? configValidationFromEnv(input.baseEnv, input.rootDir, input.dotenvLoadedKeys);
   const config = await loadConfigSettings(input.store, effectiveValidation);
-  return finishResolve(config, input);
+  return finishResolve(config, effectiveValidation, input);
 }
 
 /** Yerel dosya sisteminden senkron olarak etkin çalışma ortamını çözer. */
 export function resolveEffectiveEnvSync(input: Omit<ResolveEffectiveEnvInput, "store">): ResolvedEffectiveEnv {
-  const effectiveValidation = input.validation ?? configValidationFromEnv(input.baseEnv, input.rootDir);
+  const effectiveValidation =
+    input.validation ?? configValidationFromEnv(input.baseEnv, input.rootDir, input.dotenvLoadedKeys);
   const config = loadLocalConfigSync(input.rootDir, effectiveValidation);
-  return finishResolve(config, input);
+  return finishResolve(config, effectiveValidation, input);
 }

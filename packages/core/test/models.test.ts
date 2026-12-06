@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acpAllowed, acpChoice, acpCommandLine, AGY_BACKEND, AgentModelOverrides, CODEX_BACKEND, OPENCODE_BACKEND, cleanAcpSettings, cleanModelSettings, modelFor, parseAcpChoice } from "../src/models.ts";
+import { acpAllowed, acpChoice, acpCommandLine, AGY_BACKEND, AgentModelOverrides, CODEX_BACKEND, OPENCODE_BACKEND, cleanAcpSettings, cleanModelSettings, modelFor, openaiChoice, parseAcpChoice, parseOpenAiChoice } from "../src/models.ts";
 
 describe("ajan model seçimi", () => {
   it("iş girdisindeki ajan seçimlerini yalnız rol ve model kataloğuyla kabul eder", () => {
@@ -63,5 +63,57 @@ describe("ajan model seçimi", () => {
     for (const flag of ["--dangerously-skip-permissions", "--yolo", "--auto-approve", "--allow-all-tools", "--no-sandbox", "--trust"])
       expect(acpAllowed({ command: "claude-code-acp", args: [flag] }, ["claude-code-acp"]), flag).toBe(false);
     expect(cleanAcpSettings({ backends: [AGY_BACKEND, { ...AGY_BACKEND, id: "x", command: "rm" }] }).backends.map((b) => b.id)).toEqual(["agy"]);
+  });
+
+  it("OpenAI seçimi: biçim, etkin ve chat yetenekli örnek filtresi", () => {
+    expect(openaiChoice("local", "qwen2.5:7b")).toBe("openai:local:qwen2.5:7b");
+    expect(parseOpenAiChoice("openai:local:qwen2.5:7b")).toEqual({ instanceId: "local", model: "qwen2.5:7b" });
+    expect(parseOpenAiChoice("openai:Bad_Id:m")).toBeUndefined();
+    expect(AgentModelOverrides.parse({ "model3d-designer": "openai:local:qwen2.5:7b" })).toEqual({
+      "model3d-designer": "openai:local:qwen2.5:7b",
+    });
+
+    const raw = {
+      director: "openai:local:qwen2.5:7b",
+      screenwriter: "openai:local:missing-model",
+      packager: "openai:disabled:m1",
+      pronouncer: "openai:nochat:m1",
+    };
+    expect(cleanModelSettings(raw)).toEqual(raw);
+    const providers = [
+      {
+        id: "local",
+        label: "Local",
+        baseUrl: "http://localhost:11434",
+        enabled: true,
+        capabilities: { chat: true },
+        models: { chat: ["qwen2.5:7b"] },
+        billing: { kind: "free" as const },
+        qualityPrior: 0.8,
+      },
+      {
+        id: "disabled",
+        label: "Disabled",
+        baseUrl: "http://localhost:1234",
+        enabled: false,
+        capabilities: { chat: true },
+        models: { chat: ["m1"] },
+        billing: { kind: "free" as const },
+        qualityPrior: 0.8,
+      },
+      {
+        id: "nochat",
+        label: "NoChat",
+        baseUrl: "http://localhost:20128",
+        enabled: true,
+        capabilities: { t2i: true },
+        models: { t2i: "flux" },
+        billing: { kind: "free" as const },
+        qualityPrior: 0.8,
+      },
+    ];
+    expect(cleanModelSettings(raw, undefined, providers)).toEqual({
+      director: "openai:local:qwen2.5:7b",
+    });
   });
 });

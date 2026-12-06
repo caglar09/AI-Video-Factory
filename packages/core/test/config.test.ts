@@ -3,6 +3,7 @@ import {
   cleanConfigSettings,
   getRuntimeEnv,
   isLocalizedError,
+  isManagedSecretKey,
   isSafeExecPath,
   mergeEffectiveEnv,
   readRuntimeEnv,
@@ -186,5 +187,47 @@ describe("config validation and precedence", () => {
 
     expect(result.sources.YS_RENDER_GL).toBe("default");
     expect(result.sources.GEMINI_API_KEY).toBe("none");
+  });
+
+  it("handles openaiProviders, dynamic secrets, and shell-only YS_ALLOWED_REMOTE_HOSTS", () => {
+    expect(isManagedSecretKey("FAL_KEY")).toBe(true);
+    expect(isManagedSecretKey("OPENAI_COMPAT_KEY__OPENROUTER")).toBe(true);
+    expect(isManagedSecretKey("OTHER")).toBe(false);
+
+    const cleaned = cleanConfigSettings({
+      values: { YS_RENDER_GL: "angle" },
+      openaiProviders: [
+        { id: "local", label: "Local", baseUrl: "http://localhost:11434/" },
+        { id: "remote-bad", label: "Bad", baseUrl: "https://evil.example.com" },
+      ],
+    });
+    expect(cleaned.openaiProviders).toHaveLength(1);
+    expect(cleaned.openaiProviders![0]?.id).toBe("local");
+
+    const merged = mergeEffectiveEnv({
+      baseEnv: {
+        YS_ALLOWED_REMOTE_HOSTS: "from-dotenv.evil",
+        OPENAI_COMPAT_KEY__SHELL: "sk-shell",
+      },
+      dotenv: {
+        YS_ALLOWED_REMOTE_HOSTS: "from-dotenv.evil",
+        OPENAI_COMPAT_KEY__PANEL: "from-dotenv",
+        YS_OPENAI_PROVIDERS: "[]",
+      },
+      dotenvLoadedKeys: new Set(["YS_ALLOWED_REMOTE_HOSTS", "OPENAI_COMPAT_KEY__PANEL", "YS_OPENAI_PROVIDERS"]),
+      configValues: {},
+      secrets: {
+        OPENAI_COMPAT_KEY__PANEL: "panel-secret",
+      },
+      openaiProviders: cleaned.openaiProviders,
+    });
+    expect(merged.env.YS_ALLOWED_REMOTE_HOSTS).toBeUndefined();
+    expect(merged.sources.YS_ALLOWED_REMOTE_HOSTS).toBe("none");
+    expect(merged.env.OPENAI_COMPAT_KEY__SHELL).toBe("sk-shell");
+    expect(merged.sources.OPENAI_COMPAT_KEY__SHELL).toBe("shell");
+    expect(merged.env.OPENAI_COMPAT_KEY__PANEL).toBe("panel-secret");
+    expect(merged.sources.OPENAI_COMPAT_KEY__PANEL).toBe("panel");
+    expect(merged.sources.YS_OPENAI_PROVIDERS).toBe("panel");
+    expect(JSON.parse(merged.env.YS_OPENAI_PROVIDERS!)).toHaveLength(1);
   });
 });

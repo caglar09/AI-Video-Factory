@@ -30,5 +30,6 @@ export * from "./texture.ts";
 export * from "./likeness.ts";
 export * from "./redact.ts";
 export * from "./config.ts";
+export * from "./openai-providers.ts";
 export * from "./runtime-env.ts";
 export * from "./messages/index.ts";

@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LocalizedError, msg, SECRET_KEYS, setRedactedSecrets, type SecretKey } from "@ys/core";
+import {
+  isManagedSecretKey,
+  isOpenAiSecretKey,
+  LocalizedError,
+  msg,
+  openaiSecretKey,
+  setRedactedSecrets,
+} from "@ys/core";
 
 export const secretsFilePath = (rootDir: string) => join(rootDir, ".data", "secrets.json");
 
@@ -9,16 +16,16 @@ export const secretsFilePath = (rootDir: string) => join(rootDir, ".data", "secr
  * Yerel `ROOT/.data/secrets.json` dosyasını okur. Asla `AssetStore`/S3 üzerine yazılmaz
  * ve bozuk dosya çalışmayı durdurmaz.
  */
-export function loadLocalSecretsSync(rootDir: string): Partial<Record<SecretKey, string>> {
+export function loadLocalSecretsSync(rootDir: string): Partial<Record<string, string>> {
   const file = secretsFilePath(rootDir);
   if (!existsSync(file)) return {};
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8")) as { values?: unknown };
     if (!parsed || typeof parsed !== "object" || !parsed.values || typeof parsed.values !== "object") return {};
-    const out: Partial<Record<SecretKey, string>> = {};
+    const out: Partial<Record<string, string>> = {};
     const raw = parsed.values as Record<string, unknown>;
-    for (const key of SECRET_KEYS) {
-      const value = raw[key];
+    for (const [key, value] of Object.entries(raw)) {
+      if (!isManagedSecretKey(key)) continue;
       if (typeof value === "string" && value.trim()) out[key] = value.trim();
     }
     return out;
@@ -28,7 +35,7 @@ export function loadLocalSecretsSync(rootDir: string): Partial<Record<SecretKey,
 }
 
 /** Gizli anahtarları atomik olarak `0o600` izinle yerel `.data/secrets.json` dosyasına yazar. */
-export function saveLocalSecretsSync(rootDir: string, values: Partial<Record<SecretKey, string>>): void {
+export function saveLocalSecretsSync(rootDir: string, values: Partial<Record<string, string>>): void {
   const dataDir = join(rootDir, ".data");
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const target = secretsFilePath(rootDir);
@@ -43,21 +50,21 @@ export function saveLocalSecretsSync(rootDir: string, values: Partial<Record<Sec
 export function validateSecretPatch(
   patch: Record<string, string | null>,
   allowSecrets = true,
-): Partial<Record<SecretKey, string | null>> {
+): Partial<Record<string, string | null>> {
   if (!allowSecrets) throw new LocalizedError(msg("api.config.secretsDisabled"));
-  const out: Partial<Record<SecretKey, string | null>> = {};
+  const out: Partial<Record<string, string | null>> = {};
   for (const [key, value] of Object.entries(patch)) {
-    if (!SECRET_KEYS.includes(key as SecretKey)) {
+    if (!isManagedSecretKey(key)) {
       throw new LocalizedError(msg("api.config.unknownKey", { key }));
     }
     if (value === null || value.trim() === "") {
-      out[key as SecretKey] = null;
+      out[key] = null;
       continue;
     }
     if (/[\r\n\0]/.test(value)) {
       throw new LocalizedError(msg("api.config.invalidValue", { key }));
     }
-    out[key as SecretKey] = value.trim();
+    out[key] = value.trim();
   }
   return out;
 }
@@ -70,15 +77,38 @@ export function patchLocalSecrets(
   rootDir: string,
   patch: Record<string, string | null>,
   allowSecrets = true,
-): Partial<Record<SecretKey, string>> {
+): Partial<Record<string, string>> {
   const validated = validateSecretPatch(patch, allowSecrets);
   const next = loadLocalSecretsSync(rootDir);
   for (const [key, value] of Object.entries(validated)) {
-    if (value === null) delete next[key as SecretKey];
-    else next[key as SecretKey] = value;
+    if (value === null) delete next[key];
+    else next[key] = value;
   }
   saveLocalSecretsSync(rootDir, next);
   return next;
+}
+
+/** Tek bir OpenAI uyumlu sağlayıcı örneğinin yerel gizli anahtarını siler (yoksa işlem yapmaz). */
+export function deleteOpenAiInstanceSecret(rootDir: string, instanceId: string): void {
+  const key = openaiSecretKey(instanceId);
+  const current = loadLocalSecretsSync(rootDir);
+  if (!(key in current)) return;
+  delete current[key];
+  saveLocalSecretsSync(rootDir, current);
+}
+
+/** Etkin listede artık bulunmayan OpenAI uyumlu örneklerin gizli anahtarlarını temizler. */
+export function pruneOpenAiInstanceSecrets(rootDir: string, activeInstanceIds: readonly string[]): void {
+  const activeKeys = new Set(activeInstanceIds.map((id) => openaiSecretKey(id)));
+  const current = loadLocalSecretsSync(rootDir);
+  let changed = false;
+  for (const key of Object.keys(current)) {
+    if (isOpenAiSecretKey(key) && !activeKeys.has(key)) {
+      delete current[key];
+      changed = true;
+    }
+  }
+  if (changed) saveLocalSecretsSync(rootDir, current);
 }
 
 /** Etkin ortamdaki ve yerel dosyadaki tüm gizli değerleri exact-value redaksiyon listesine kaydeder. */
@@ -87,9 +117,8 @@ export function syncSecretRedaction(
 ): void {
   const collected: string[] = [];
   for (const source of sources) {
-    for (const key of SECRET_KEYS) {
-      const value = source[key];
-      if (value) collected.push(value);
+    for (const [key, value] of Object.entries(source)) {
+      if (isManagedSecretKey(key) && value) collected.push(value);
     }
   }
   setRedactedSecrets(collected);

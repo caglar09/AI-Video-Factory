@@ -8,6 +8,8 @@
     "./rules": "./src/rules.ts",
     "./models": "./src/models.ts",
     "./config": "./src/config.ts",
+    "./openai-providers": "./src/openai-providers.ts",
+    "./openai-network": "./src/openai-network.ts",
     "./styles": "./src/styles.ts",
     "./video-presets": "./src/video-presets.ts",
     "./typography": "./src/typography.ts",
