@@ -1122,6 +1122,22 @@ describe("/api/episodes", () => {
     expect((await load(response.id)).input).not.toHaveProperty("videoPreset");
     expect(lastChild().args.slice(2)).toEqual(["episode", "run", response.id, "--until", "script"]);
   });
+
+  it("POST beklenmedik depo/durum hatalarında 500 döner (footage, motion ve normal yollarda)", async () => {
+    vi.spyOn(server.store(), "list").mockRejectedValueOnce(new Error("store list failed"));
+    const normalBankFail = await episodes.POST(post({ topic: "Bank fail", motionMode: "vector", presenter: "c1" }));
+    expect(normalBankFail.status).toBe(500);
+
+    const footageKey = `uploads/footage/${"a".repeat(24)}.mp4`;
+    vi.spyOn(server.store(), "list").mockRejectedValueOnce(new Error("footage store failed"));
+    const footageFail = await episodes.POST(post({ footage: { uploads: [{ key: footageKey, name: "a.mp4" }] } }));
+    expect(footageFail.status).toBe(500);
+
+    const motionKey = `uploads/footage/${"b".repeat(24)}.png`;
+    vi.spyOn(server.store(), "list").mockRejectedValueOnce(new Error("motion store failed"));
+    const motionFail = await episodes.POST(post({ topic: "Motion", motion: { uploads: [{ key: motionKey, name: "b.png" }] } }));
+    expect(motionFail.status).toBe(500);
+  });
 });
 
 describe("/api/characters", () => {
@@ -1353,6 +1369,16 @@ describe("POST /api/estimate", () => {
 
     const defaultVarCount = await (await estimate.POST(post({ kind: "photo", mode: "variations" }))).json();
     expect(defaultVarCount).toMatchObject({ capability: "t2i", count: 1 });
+  });
+
+  it("estimateContext veya estimateEpisode beklenmedik hata attığında 500, geçersiz modelde 400 döner", async () => {
+    const bad = await estimate.POST(post({ agentModels: { screenwriter: "invalid-model" } }));
+    expect(bad.status).toBe(400);
+
+    vi.spyOn(JsonlLedger.prototype, "all").mockRejectedValueOnce(new Error("ledger unreadable"));
+    const failed = await estimate.POST(post({}));
+    expect(failed.status).toBe(500);
+    expect(await failed.json()).toEqual({ error: "ledger unreadable" });
   });
 });
 

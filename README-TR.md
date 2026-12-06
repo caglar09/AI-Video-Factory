@@ -383,6 +383,58 @@ pnpm ys episode run <kimlik>
 
 Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim Stüdyo'nun **Ayarlar → Ajanlar ve modeller** (`/settings/agents`) sayfasında ajan başına yapılır. Onaylar, yeniden deneme, `--until`/`--from`/`--only` ile aşama çalıştırma ve karakter kullanımı [CLI rehberinde](docs/CLI.md) açıklanır.
 
+## MCP sunucusu
+
+`apps/mcp`, bölüm hattını yerel bir **stdio** Model Context Protocol sunucusu (`pnpm mcp`) olarak dışa açar; böylece dış kodlama ajanları (Claude Code, Codex, Cursor) Stüdyo çalışmasa bile bölüm oluşturabilir, tahmin alabilir, aşama çalıştırabilir, onay verebilir ve çıktıları okuyabilir.
+
+### Araçlar
+
+- `episode_list`: isteğe bağlı `status`, `series`, `q`, `offset` ve `limit` filtreleriyle bölüm özetlerini listeler.
+- `episode_show`: bölüm özetini, bekleyen onay kapılarını, `draftBelow` sahnelerini, yayın paketini ve maliyetleri gösterir (`timeline` içermez).
+- `episode_status`: canlı `runStatusOf`, `progressOf`, etkin `run.lock.json` kilidi ve bu MCP sunucusunun başlattığı işlerin redakte edilmiş son günlük satırlarını döner.
+- `episode_estimate`: Stüdyo `POST /api/estimate` ile aynı ücretsiz maliyet ve süre tahminini hesaplar.
+- `episode_create`: Stüdyo doğrulamasıyla normal konudan bölüm oluşturur (`startRun` varsayılanı `false`; `run --until script` başlatmak için `startRun: true` verin).
+- `episode_run`: ayrık bir CLI çalışması başlatır (`--until`, `--from`, `--only`); bölüm meşgulse (`episodeBusy`) reddeder. `from` veya `only` kullanımı ilgili aşamaları yeniden çalıştırır (ve yeniden ücretlendirir).
+- `episode_approve`: konsept adayı seçer ve `script`, `concept` veya `preview` kapılarını onaylar (`draftBelow` sahneleri varken `preview` onayı için açık `force: true` gerekir).
+- `episode_outputs`: mutlak çıktı dosya yollarını (`mp4`, `short`, `thumbnail`, `srt`) ve redakte edilmiş yayın paketi metnini döner (base64 video döndürmez).
+
+### İstemci kurulumu
+
+`/abs/path/to/AI-Video-Factory` yerine yerel depo yolunuzu yazın.
+
+**Claude Code:**
+
+```sh
+claude mcp add ai-video-factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
+```
+
+**Codex (`~/.codex/config.toml`):**
+
+```toml
+[mcp_servers.ai_video_factory]
+command = "pnpm"
+args = ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
+```
+
+**Cursor (`.cursor/mcp.json`):**
+
+```json
+{
+  "mcpServers": {
+    "ai-video-factory": {
+      "command": "pnpm",
+      "args": ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
+    }
+  }
+}
+```
+
+### Bütçe, dil ve güvenlik notları
+
+- **Bütçe uyarısı:** Her bölümün `budgetUsd` medya bütçe tavanını çağıran belirler. `episode_run` (ve `startRun: true` ile `episode_create`) bu tavan altında ücretli API çağrıları yapabilen gerçek aşamaları başlatır; `episode_run` için `from` veya `only` kullanımı seçilen aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). Claude ajan maliyetleri ayrıca izlenir. Ücretsiz maliyet önizlemesi için önce `episode_estimate` kullanın. İsteğe bağlı olarak MCP sürecinin kabuk ortamında `YS_MCP_MAX_BUDGET_USD` ayarlanırsa `episode_create` için azami `budgetUsd` tavanı zorunlu tutulur.
+- **Dil (`YS_MCP_LOCALE`):** araç mesajları ve hataları varsayılan olarak İngilizcedir; Türkçe için `YS_MCP_LOCALE=tr` ayarlayın.
+- **Gizli bilgiler:** Faz 1 ayar veya gizli anahtar aracı içermez. Sunucu, Stüdyo gibi çalışma anı sağlayıcı çözümlemesi için `.env` ve panel sırlarını belleğe yükler ancak `.env`, `.data/secrets.json` veya `OPENAI_COMPAT_KEY__*` değerlerini asla dışa açmaz veya döndürmez; tüm günlük, hata ve çıktıları `redactSecrets()` süzgecinden geçirir.
+
 ## Dokümanlar
 
 Ayrıntılı rehberler İngilizce tutulur; proje planı Türkçedir.

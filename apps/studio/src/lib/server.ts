@@ -1,12 +1,9 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
   LocalizedError,
   msg,
-  redactSecrets,
   setRuntimeEnv,
   type ConfigSettings,
   type ConfigSource,
@@ -27,15 +24,21 @@ import {
   type Quota,
 } from "@ys/media-gateway";
 import {
-  deadLock,
   EpisodeRepo,
-  liveLock,
   loadAgentSettings,
   loadDotenvInto,
   resolveEffectiveEnv,
   resolveEffectiveEnvSync,
   type EstimateContext,
 } from "@ys/pipeline/light";
+import {
+  cancelCliJob,
+  checkEpisodeBusy,
+  spawnCliJob,
+  toCliJobView,
+  type CliJob,
+  type CliJobView,
+} from "@ys/pipeline/service";
 import { createStoreFromEnv, type AssetStore } from "@ys/storage";
 import { getI18n } from "./locale";
 import type { MessageKey } from "./i18n";
@@ -220,116 +223,48 @@ export async function quotaOf(providerId: string): Promise<Quota | undefined> {
 
 // ---------------- arka plan işleri ----------------
 
-export interface Job {
-  episodeId: string;
-  label: string;
-  status: "running" | "done" | "error";
-  startedAt: string;
-  endedAt?: string;
-  log: string[];
-  child?: ChildProcess;
-}
-
-export type JobView = Omit<Job, "child">;
-
-const MAX_LOG = 400;
+export type Job = CliJob;
+export type JobView = CliJobView;
 
 /**
  * Ağır işi (ajanlar, görsel/video üretimi, render) ayrı bir CLI sürecinde çalıştırır.
  * Stüdyo sunucusu hafif kalır; aynı komut ileride Trigger.dev task'ına taşınabilir.
  */
 export async function startJob(episodeId: string, label: string, args: string[]): Promise<JobView> {
-  const { jobs } = init();
+  const { jobs, dotenvLoadedKeys } = init();
   const current = jobs.get(episodeId);
   if (current?.status === "running") {
     const { t } = await getI18n();
     throw new LocalizedError(msg("api.jobRunning", { label: t(current.label as MessageKey) }));
   }
 
-  const s = init();
-  // Stüdyo'nun .env'den yüklediği anahtarları alt sürece "kabuk değişkeni" gibi aktarma: çocuk .env'yi kendi yükler,
-  // böylece panelde yapılan ayarlar başlatılan CLI işinde .env'yi her zaman geçersiz kılar.
-  const childEnv: NodeJS.ProcessEnv = { ...process.env };
-  for (const key of s.dotenvLoadedKeys) delete childEnv[key];
-
-  const tsx = join(ROOT, "node_modules", "tsx", "dist", "cli.mjs");
-  const child = spawn(process.execPath, [tsx, join(ROOT, "apps", "cli", "src", "index.ts"), ...args], {
-    cwd: ROOT,
-    env: childEnv,
-    windowsHide: true,
-    // Kendi süreç grubunda (Windows: kendi gizli konsolu): Stüdyo'yu durduran Ctrl+C işe ulaşmasın. 5 Kas: Stüdyo yeniden
-    // derlenmek için iki kez durduruldu, ikisinde de render %10'da sessizce öldü; kilitler bırakılmadı, günlüğe satır düşmedi.
-    detached: true,
+  const job = spawnCliJob({
+    rootDir: ROOT,
+    episodeId,
+    label,
+    args,
+    dotenvLoadedKeys,
   });
-  const job: Job = { episodeId, label, status: "running", startedAt: new Date().toISOString(), log: [], child };
-  const push = (chunk: Buffer) => {
-    for (const line of chunk.toString("utf8").split(/\r?\n/)) {
-      const clean = redactSecrets(line);
-      if (!clean.trim()) continue;
-      job.log.push(clean);
-      if (job.log.length > MAX_LOG) job.log.splice(0, job.log.length - MAX_LOG);
-    }
-  };
-  child.stdout.on("data", push);
-  child.stderr.on("data", push);
-  // "exit": süreç bitince. "close" ise stdout'u devralan torun süreçler (Chrome) kapanana kadar gecikebiliyor ve iş
-  // sonsuza dek "çalışıyor" görünüyordu (30 Eki).
-  const finish = (code: number | null, signal?: NodeJS.Signals | null, failure?: string) => {
-    if (job.status !== "running") return;
-    job.status = code === 0 ? "done" : "error";
-    // Sessiz çöküşler (yerel modül, bellek) kayıtta hiçbir satır bırakmıyordu; çıkış kodu Windows'ta onaltılık okunur.
-    if (code !== 0) job.log.push(failure ?? `Süreç çıkış kodu: ${code === null ? signal : `${code} (0x${(code >>> 0).toString(16).toUpperCase()})`}`);
-    job.endedAt = new Date().toISOString();
-    delete job.child;
-  };
-  child.on("exit", finish);
-  child.on("close", finish);
-  // Süreç hiç başlatılamazsa (node ya da tsx yolu yok, izin, bellek) "exit" gelmez, "error" gelir. Dinleyicisi olmayan
-  // "error" olayı yakalanmamış istisnadır: tek bir işin başlayamaması Stüdyo sunucusunu kapatırdı.
-  child.on("error", (e: Error) => finish(null, null, `Süreç başlatılamadı: ${redactSecrets(e.message)}`));
   jobs.set(episodeId, job);
-  return view(job);
+  return toCliJobView(job);
 }
 
 export function cancelJob(episodeId: string): void {
-  const job = init().jobs.get(episodeId);
-  if (job?.status === "running") {
-    job.child?.kill();
-    job.log.push("İptal edildi.");
-  }
+  cancelCliJob(init().jobs.get(episodeId));
 }
-
-const ZOMBIE_GRACE_MS = 60_000;
 
 /**
  * Bölümde iş sürüyor mu: Stüdyo'nun işi ya da durum dosyasına göre (CLI'dan başlayanlar). Stüdyo'nun işi durum dosyasının
  * son kaydından sonra bittiyse (iptal, çökme) dosyadaki "sürüyor" bayattır: süreç aşamayı kapatamadan öldü.
  */
 export async function episodeBusy(episodeId: string, state: { heartbeatAt?: string }, fileStatus: string): Promise<boolean> {
-  const job = init().jobs.get(episodeId);
-  // Kesin bilgi: çalışma kilidi (CLI süreçleri dahil). Sahibi canlıysa "takıldı" görünse de iş sürüyor; ölmüşse
-  // dosyadaki "sürüyor" bayattır (iptal, çökme).
-  const locked = Boolean(await liveLock(init().store, episodeId));
-  if (job?.status === "running") {
-    if (locked || fileStatus === "running") return true;
-    // Pipeline bitti (kilit bırakıldı, aşama kapandı) ama süreç kapanmadı (açık kalan tarayıcı vb.): ölü iş. Kapatılır ki
-    // kullanıcı devam ettirebilsin. Yalnız bu iş başladıktan sonra pipeline gerçekten çalışıp en az ZOMBIE_GRACE_MS önce
-    // durduysa: yeni başlayan süreç ilk saniyelerde kilidi henüz almamıştır, onu öldürmek "devam"ı bozuyordu (30 Eki).
-    const heartbeat = state.heartbeatAt ? Date.parse(state.heartbeatAt) : NaN;
-    const ranAfterStart = heartbeat > Date.parse(job.startedAt);
-    if (!ranAfterStart || Date.now() - heartbeat < ZOMBIE_GRACE_MS) return true;
-    job.child?.kill();
-    job.status = "error";
-    job.endedAt = new Date().toISOString();
-    job.log.push("Süreç pipeline bittikten sonra kapanmadı; sonlandırıldı.");
-    delete job.child;
-    return false;
-  }
-  if (locked) return true;
-  if (fileStatus !== "running") return false;
-  // Kilidin sahibi öldüyse (çökme, öldürülme) dosyadaki "sürüyor" kesin bayattır.
-  if (await deadLock(init().store, episodeId)) return false;
-  return !(job?.endedAt && job.endedAt >= (state.heartbeatAt ?? ""));
+  return checkEpisodeBusy({
+    store: init().store,
+    episodeId,
+    state,
+    fileStatus,
+    job: init().jobs.get(episodeId),
+  });
 }
 
 /** Silinen bölümün (bitmiş) işi listeden düşer. */
@@ -339,11 +274,9 @@ export function forgetJob(episodeId: string): void {
 
 export function getJob(episodeId: string): JobView | undefined {
   const job = init().jobs.get(episodeId);
-  return job && view(job);
+  return job && toCliJobView(job);
 }
 
 export function hasRunningJobs(): boolean {
   return [...init().jobs.values()].some((job) => job.status === "running");
 }
-
-const view = ({ child: _child, ...rest }: Job): JobView => ({ ...rest, log: [...rest.log] });

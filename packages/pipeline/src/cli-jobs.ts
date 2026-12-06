@@ -1,0 +1,148 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { redactSecrets } from "@ys/core";
+import type { AssetStore } from "@ys/storage";
+import { deadLock, liveLock } from "./lock.ts";
+
+/** Alt süreç belleğinde tutulacak en fazla günlük satırı. */
+export const MAX_JOB_LOG = 400;
+const ZOMBIE_GRACE_MS = 60_000;
+
+export interface CliJob {
+  jobId: string;
+  episodeId: string;
+  label: string;
+  status: "running" | "done" | "error";
+  startedAt: string;
+  endedAt?: string;
+  log: string[];
+  child?: ChildProcess;
+}
+
+export type CliJobView = Omit<CliJob, "child">;
+
+export type SpawnFn = typeof spawn;
+
+export interface SpawnCliJobOptions {
+  rootDir: string;
+  episodeId: string;
+  label: string;
+  args: string[];
+  dotenvLoadedKeys?: ReadonlySet<string>;
+  baseEnv?: Readonly<Record<string, string | undefined>>;
+  spawnImpl?: SpawnFn;
+}
+
+/**
+ * Alt sürecin `.env` dosyasını kendi başına ve panel ayarlarının gerisinde yükleyebilmesi için
+ * üst süreçte `.env` üzerinden enjekte edilen anahtarları temizler.
+ */
+export function buildCleanChildEnv(
+  dotenvLoadedKeys?: ReadonlySet<string>,
+  baseEnv: Readonly<Record<string, string | undefined>> = process.env,
+): Record<string, string | undefined> {
+  const childEnv: Record<string, string | undefined> = { ...baseEnv };
+  if (dotenvLoadedKeys) {
+    for (const key of dotenvLoadedKeys) delete childEnv[key];
+  }
+  return childEnv;
+}
+
+/**
+ * CLI işini ana süreçten bağımsız (`detached: true`) başlatır ve gizli verileri redakte ederek
+ * stdout/stderr satırlarını bellekte toplar.
+ */
+export function spawnCliJob(options: SpawnCliJobOptions): CliJob {
+  const childEnv = buildCleanChildEnv(options.dotenvLoadedKeys, options.baseEnv);
+  const tsx = join(options.rootDir, "node_modules", "tsx", "dist", "cli.mjs");
+  const cliEntry = join(options.rootDir, "apps", "cli", "src", "index.ts");
+  const runSpawn = options.spawnImpl ?? spawn;
+  const child = runSpawn(process.execPath, [tsx, cliEntry, ...options.args], {
+    cwd: options.rootDir,
+    env: childEnv as NodeJS.ProcessEnv,
+    windowsHide: true,
+    detached: true,
+  });
+
+  const job: CliJob = {
+    jobId: `${options.episodeId}-${randomUUID().slice(0, 8)}`,
+    episodeId: options.episodeId,
+    label: options.label,
+    status: "running",
+    startedAt: new Date().toISOString(),
+    log: [],
+    child,
+  };
+
+  const push = (chunk: Buffer) => {
+    for (const line of chunk.toString("utf8").split(/\r?\n/)) {
+      const clean = redactSecrets(line);
+      if (!clean.trim()) continue;
+      job.log.push(clean);
+      if (job.log.length > MAX_JOB_LOG) job.log.splice(0, job.log.length - MAX_JOB_LOG);
+    }
+  };
+
+  child.stdout?.on("data", push);
+  child.stderr?.on("data", push);
+
+  const finish = (code: number | null, signal?: NodeJS.Signals | null, failure?: string) => {
+    if (job.status !== "running") return;
+    job.status = code === 0 ? "done" : "error";
+    if (code !== 0) {
+      job.log.push(
+        failure ?? `Süreç çıkış kodu: ${code === null ? signal : `${code} (0x${(code >>> 0).toString(16).toUpperCase()})`}`,
+      );
+    }
+    job.endedAt = new Date().toISOString();
+    delete job.child;
+  };
+
+  child.on("exit", finish);
+  child.on("close", finish);
+  child.on("error", (e: Error) => finish(null, null, `Süreç başlatılamadı: ${redactSecrets(e.message)}`));
+  return job;
+}
+
+/** Çalışan bir CLI işini sonlandırır. */
+export function cancelCliJob(job: CliJob | undefined): void {
+  if (job?.status === "running") {
+    job.child?.kill();
+    job.log.push("İptal edildi.");
+  }
+}
+
+/** Dışarıya `child` referansı ve değiştirilebilir log dizisi sızdırmayan görünüm üretir. */
+export const toCliJobView = ({ child: _child, ...rest }: CliJob): CliJobView => ({ ...rest, log: [...rest.log] });
+
+/**
+ * Bölümde çalışan bir iş olup olmadığını canlı kilit, durum dosyası ve bellek içi iş kaydı üzerinden
+ * denetler. Pipeline bittiği halde kapanmayan zombi süreçleri sonlandırır.
+ */
+export async function checkEpisodeBusy(params: {
+  store: AssetStore;
+  episodeId: string;
+  state: { heartbeatAt?: string };
+  fileStatus: string;
+  job?: CliJob;
+}): Promise<boolean> {
+  const { store, episodeId, state, fileStatus, job } = params;
+  const locked = Boolean(await liveLock(store, episodeId));
+  if (job?.status === "running") {
+    if (locked || fileStatus === "running") return true;
+    const heartbeat = state.heartbeatAt ? Date.parse(state.heartbeatAt) : NaN;
+    const ranAfterStart = heartbeat > Date.parse(job.startedAt);
+    if (!ranAfterStart || Date.now() - heartbeat < ZOMBIE_GRACE_MS) return true;
+    job.child?.kill();
+    job.status = "error";
+    job.endedAt = new Date().toISOString();
+    job.log.push("Süreç pipeline bittikten sonra kapanmadı; sonlandırıldı.");
+    delete job.child;
+    return false;
+  }
+  if (locked) return true;
+  if (fileStatus !== "running") return false;
+  if (await deadLock(store, episodeId)) return false;
+  return !(job?.endedAt && job.endedAt >= (state.heartbeatAt ?? ""));
+}

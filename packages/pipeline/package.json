@@ -9,7 +9,8 @@
     "./archive": "./src/archive.ts",
     "./style-authoring": "./src/style-authoring.ts",
     "./acp": "./src/acp-settings.ts",
-    "./model3d-glb": "./src/model3d-glb.ts"
+    "./model3d-glb": "./src/model3d-glb.ts",
+    "./service": "./src/service.ts"
   },
   "dependencies": {
     "@ys/agents": "workspace:*",

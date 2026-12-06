@@ -28,6 +28,7 @@
     "studio": "pnpm --filter @ys/studio dev",
     "studio:build": "pnpm --filter @ys/studio build",
     "studio:start": "pnpm --filter @ys/studio start",
+    "mcp": "tsx apps/mcp/src/index.ts",
     "release": "tsx scripts/release.ts",
     "bench": "tsx packages/pipeline/scripts/bench.ts",
     "test": "vitest run",

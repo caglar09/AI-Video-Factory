@@ -383,6 +383,58 @@ pnpm ys episode run <id>
 
 Every agent above can run on Claude or on an ACP agent, chosen per agent on the Studio's **Settings → Agents and models** page (`/settings/agents`). The [CLI guide](docs/CLI.md) covers approvals, retries, `--until`/`--from`/`--only` stage runs and character reuse.
 
+## MCP server
+
+`apps/mcp` exposes the episode pipeline as a local **stdio** Model Context Protocol server (`pnpm mcp`), letting external coding agents (Claude Code, Codex, Cursor) create, estimate, run, approve, and inspect episodes without running Studio.
+
+### Tools
+
+- `episode_list`: list episode summaries with optional `status`, `series`, `q`, `offset`, and `limit` filters.
+- `episode_show`: inspect episode summary, waiting gates, `draftBelow` scenes, publishing package, and costs (omits `timeline`).
+- `episode_status`: check live `runStatusOf`, `progressOf`, active `run.lock.json`, and recent redacted logs of jobs started by this MCP server.
+- `episode_estimate`: run the same free cost/duration estimate as Studio `POST /api/estimate`.
+- `episode_create`: create a normal topic episode with Studio validation (`startRun` defaults to `false`; pass `startRun: true` to start `run --until script`).
+- `episode_run`: start a detached CLI run (`--until`, `--from`, `--only`); refuses when `episodeBusy` is active. Using `from` or `only` re-runs (and re-bills) those stages.
+- `episode_approve`: select concept candidates and approve `script`, `concept`, or `preview` gates (requires explicit `force: true` for `preview` when `draftBelow` scenes exist).
+- `episode_outputs`: return absolute file paths (`mp4`, `short`, `thumbnail`, `srt`) and redacted publishing package text (never base64 video).
+
+### Client setup
+
+Replace `/abs/path/to/AI-Video-Factory` with your local repository path.
+
+**Claude Code:**
+
+```sh
+claude mcp add ai-video-factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
+```
+
+**Codex (`~/.codex/config.toml`):**
+
+```toml
+[mcp_servers.ai_video_factory]
+command = "pnpm"
+args = ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
+```
+
+**Cursor (`.cursor/mcp.json`):**
+
+```json
+{
+  "mcpServers": {
+    "ai-video-factory": {
+      "command": "pnpm",
+      "args": ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
+    }
+  }
+}
+```
+
+### Budget, locale, and security notes
+
+- **Budget warning:** The caller sets each episode's `budgetUsd` media cap. `episode_run` (and `episode_create` with `startRun: true`) executes real pipeline stages that make paid API calls under that cap, and `episode_run` with `from` or `only` re-runs (and re-bills) the selected stages; Claude agent usage is tracked separately. Use `episode_estimate` first for a free cost preview. Optionally set `YS_MCP_MAX_BUDGET_USD` in the MCP process shell environment to enforce a maximum `budgetUsd` ceiling on `episode_create`.
+- **Locale (`YS_MCP_LOCALE`):** tool messages and errors are English by default; set `YS_MCP_LOCALE=tr` for Turkish.
+- **Secrets:** Phase 1 exposes no settings or secret tools. The server loads `.env` and panel secrets into memory for runtime provider resolution (just like Studio), never exposes or returns `.env`, `.data/secrets.json`, or `OPENAI_COMPAT_KEY__*` values, and passes logs, errors, and outputs through `redactSecrets()`.
+
 ## Documentation
 
 | I want to… | Guide |

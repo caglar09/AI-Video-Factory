@@ -23,6 +23,10 @@ export const STUDIO_MESSAGES = {
   "api.character.confirmRequired": { tr: "Video çizimi üretmek için açık onay gerekli", en: "Explicit approval is required to create a video drawing" },
   "api.minutes": { tr: "Süre 0,5–30 dk olmalı", en: "Length must be 0.5–30 min" },
   "api.budget": { tr: "Bütçe pozitif olmalı", en: "Budget must be positive" },
+  "api.budget.exceedsMax": {
+    tr: "Bütçe sınırı izin verilen tavanı aşıyor (en fazla ${max} USD)",
+    en: "Budget exceeds the allowed ceiling (max ${max} USD)",
+  },
   "api.jobRunning": { tr: "Zaten çalışan bir iş var: {label}", en: "A job is already running: {label}" },
   "api.noTimeline": { tr: "Zaman çizelgesi yok (önce çekimler ve sesler hazırlanmalı)", en: "No timeline yet (shots and audio must be prepared first)" },
   "api.noVideo": { tr: "Video yok", en: "No video" },
@@ -142,5 +146,19 @@ export const STUDIO_MESSAGES = {
   "api.config.openaiUnknownInstance": {
     tr: "Kayıtlı OpenAI uyumlu sağlayıcı bulunamadı: {id}",
     en: "Configured OpenAI-compatible provider instance not found: {id}",
+  },
+  "api.badStage": { tr: "Geçersiz aşama: {stage}", en: "Invalid stage: {stage}" },
+  "api.badGate": { tr: "Geçersiz onay kapısı: {gate}", en: "Invalid approval gate: {gate}" },
+  "api.preview.draftBelow": {
+    tr: "Kalite barajını geçemeyen sahneler var ({scenes}); yine de onaylamak için force: true gönderin",
+    en: "Scenes below the quality bar ({scenes}); pass force: true to approve anyway",
+  },
+  "api.approve.missingTarget": {
+    tr: "Onay kapısı (gate) veya aday seçimi (entityId ve index) gerekli",
+    en: "An approval gate or candidate selection (entityId and index) is required",
+  },
+  "api.approve.missingIndex": {
+    tr: "Aday seçimi için geçerli bir sıra numarası (index) gerekli",
+    en: "A valid candidate index is required for candidate selection",
   },
 } as const;
