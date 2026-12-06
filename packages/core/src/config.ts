@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { LocalizedError, msg } from "./messages/index.ts";
 import {
-  cleanOpenAiProviders,
+  cleanOpenAiProvidersWithWarnings,
   isOpenAiSecretKey,
+  readOpenAiProvidersFromEnvWithWarnings,
   type OpenAiProviderConfig,
+  type OpenAiProviderWarning,
 } from "./openai-providers.ts";
 
 /** Panelden yönetilebilen gizli API anahtarları (asla config.json'a veya AssetStore/S3'e yazılmaz). */
@@ -221,9 +223,16 @@ export function validateConfigEntry(key: string, raw: string, options: ConfigVal
  * Kaydedilmiş `settings/config.json` verisini süzer: bilinmeyen, yasaklı veya geçersiz değerler sessizce atılır
  * (bozuk veya elle düzenlenmiş dosya çalışmayı durdurmasın).
  */
-export function cleanConfigSettings(raw: unknown, options: ConfigValidationOptions = {}): ConfigSettings {
+/**
+ * Kaydedilmiş `settings/config.json` verisini süzer ve düşen OpenAI örnekleri için uyarı üretir:
+ * bilinmeyen, yasaklı veya geçersiz değerler sessizce atılır.
+ */
+export function cleanConfigSettingsWithWarnings(
+  raw: unknown,
+  options: ConfigValidationOptions = {},
+): { config: ConfigSettings; openaiProviderWarnings: OpenAiProviderWarning[] } {
   const parsed = ConfigSettingsSchema.safeParse(raw);
-  if (!parsed.success) return { values: {} };
+  if (!parsed.success) return { config: { values: {} }, openaiProviderWarnings: [] };
   const out: Partial<Record<ConfigFieldKey, string>> = {};
   for (const [key, value] of Object.entries(parsed.data.values)) {
     try {
@@ -235,12 +244,21 @@ export function cleanConfigSettings(raw: unknown, options: ConfigValidationOptio
     }
   }
   if (parsed.data.openaiProviders !== undefined) {
+    const cleaned = cleanOpenAiProvidersWithWarnings(parsed.data.openaiProviders, options);
     return {
-      values: out,
-      openaiProviders: cleanOpenAiProviders(parsed.data.openaiProviders, options),
+      config: {
+        values: out,
+        openaiProviders: cleaned.providers,
+      },
+      openaiProviderWarnings: cleaned.warnings,
     };
   }
-  return { values: out };
+  return { config: { values: out }, openaiProviderWarnings: [] };
+}
+
+/** Kaydedilmiş `settings/config.json` verisini süzer (yalnızca temizlenmiş ayar nesnesi). */
+export function cleanConfigSettings(raw: unknown, options: ConfigValidationOptions = {}): ConfigSettings {
+  return cleanConfigSettingsWithWarnings(raw, options).config;
 }
 
 export interface MergeEnvInput {
@@ -256,11 +274,15 @@ export interface MergeEnvInput {
   secrets?: Readonly<Record<string, string | undefined>>;
   /** Panelden kaydedilmiş OpenAI uyumlu sağlayıcı listesi (tanımlıysa `.env` üzerindeki `YS_OPENAI_PROVIDERS`'ı ezer). */
   openaiProviders?: readonly OpenAiProviderConfig[];
+  /** Panel dışındaki (`shell`/`.env`) OpenAI örneklerini doğrulamak için güvenlik kuralları. */
+  validation?: ConfigValidationOptions;
 }
 
 export interface EffectiveEnvResult {
   env: Record<string, string | undefined>;
   sources: Record<string, ConfigSource>;
+  openaiProviders: OpenAiProviderConfig[];
+  openaiProviderWarnings: OpenAiProviderWarning[];
 }
 
 /**
@@ -274,6 +296,7 @@ export function mergeEffectiveEnv({
   configValues,
   secrets = {},
   openaiProviders,
+  validation = {},
 }: MergeEnvInput): EffectiveEnvResult {
   const env: Record<string, string | undefined> = { ...baseEnv };
   const sources: Record<string, ConfigSource> = {};
@@ -281,6 +304,7 @@ export function mergeEffectiveEnv({
   const panelMap: Record<string, string | undefined> = {
     ...configValues,
     ...secrets,
+    // Panelde boş dizi [] bile açıkça kaydedildiyse ("[]") .env katmanını geçersiz kılar; yalnızca undefined ise .env kullanılır.
     ...(openaiProviders !== undefined ? { YS_OPENAI_PROVIDERS: JSON.stringify(openaiProviders) } : {}),
   };
   const allManaged = new Set<string>([...CONFIG_KEYS, ...SECRET_KEYS, ...BOOTSTRAP_KEYS, "YS_OPENAI_PROVIDERS"]);
@@ -320,5 +344,20 @@ export function mergeEffectiveEnv({
     sources[key] = hasDefault ? "default" : "none";
   }
 
-  return { env, sources };
+  const providerSource = sources.YS_OPENAI_PROVIDERS;
+  let resolvedProviders: OpenAiProviderConfig[];
+  let openaiProviderWarnings: OpenAiProviderWarning[];
+  if (providerSource === "shell" || providerSource === "dotenv") {
+    const parsed = readOpenAiProvidersFromEnvWithWarnings(env, validation);
+    resolvedProviders = parsed.providers;
+    openaiProviderWarnings = parsed.warnings;
+  } else if (providerSource === "panel") {
+    resolvedProviders = [...openaiProviders!];
+    openaiProviderWarnings = [];
+  } else {
+    resolvedProviders = [];
+    openaiProviderWarnings = [];
+  }
+
+  return { env, sources, openaiProviders: resolvedProviders, openaiProviderWarnings };
 }

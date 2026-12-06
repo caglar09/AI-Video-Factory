@@ -75,7 +75,7 @@ function init(): Studio {
     dotenv,
     dotenvLoadedKeys: loadedKeys,
   });
-  setRuntimeEnv(effective.env);
+  setRuntimeEnv(effective.env, undefined, { rootDir: ROOT, dotenv, dotenvLoadedKeys: loadedKeys });
   const { providers, skipped } = createProvidersFromEnv(effective.env);
   // Stüdyonun gateway'i sadece kota sorgusu için; üretim CLI sürecinde yapılır.
   const gateway = new MediaGateway({ providers, store, ledger: new InMemoryLedger() });
@@ -122,7 +122,7 @@ export async function reloadCatalog(): Promise<{
     dotenv: s.dotenv,
     dotenvLoadedKeys: s.dotenvLoadedKeys,
   });
-  setRuntimeEnv(effective.env);
+  setRuntimeEnv(effective.env, undefined, { rootDir: ROOT, dotenv: s.dotenv, dotenvLoadedKeys: s.dotenvLoadedKeys });
   const { providers, skipped } = createProvidersFromEnv(effective.env);
   s.providers = providers;
   s.skipped = skipped;

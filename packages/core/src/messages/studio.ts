@@ -68,12 +68,16 @@ export const STUDIO_MESSAGES = {
     en: "Provider label must be 1-80 characters: {id}",
   },
   "api.config.openaiInvalidUrl": {
-    tr: "Geçerli bir http/https temel adresi girin (kimlik bilgisi veya sorgu olmadan): {key}",
-    en: "Enter a valid http/https base URL (without credentials or query): {key}",
+    tr: "Geçerli bir http/https temel adresi girin (kimlik bilgisi, sorgu veya parça olmadan): {host}",
+    en: "Enter a valid http/https base URL (without credentials, query, or fragment): {host}",
   },
   "api.config.openaiRemoteHttpsRequired": {
     tr: "Uzak OpenAI uyumlu adresler için HTTPS zorunludur: {host}",
     en: "HTTPS is required for remote OpenAI-compatible endpoints: {host}",
+  },
+  "api.config.openaiRemotePortNotAllowed": {
+    tr: "Uzak OpenAI uyumlu adreslerde yalnızca varsayılan HTTPS portu (443) kullanılabilir: {host}",
+    en: "Remote OpenAI-compatible endpoints are only allowed on the default HTTPS port (443): {host}",
   },
   "api.config.openaiRemoteHostNotAllowed": {
     tr: "Bu uzak sunucu izinli listede değil ({host}). Yerleşik anahtarlar (api.openai.com, openrouter.ai, api.groq.com, api.together.xyz) veya sunucuda YS_ALLOWED_REMOTE_HOSTS / YS_ALLOW_REMOTE_URLS=1 gerekir.",
@@ -91,9 +95,37 @@ export const STUDIO_MESSAGES = {
     tr: "Güvenlik nedeniyle HTTP yönlendirmesi engellendi.",
     en: "HTTP redirect was blocked for security.",
   },
+  "api.config.openaiRequestTimeout": {
+    tr: "Sağlayıcı isteği zaman aşımına uğradı ({host}, {ms} ms).",
+    en: "Provider request timed out ({host}, {ms} ms).",
+  },
+  "api.config.openaiResponseTooLarge": {
+    tr: "Sağlayıcı yanıtı izin verilen boyut sınırını aştı ({host}, en fazla {maxBytes} bayt).",
+    en: "Provider response exceeded the maximum allowed size ({host}, max {maxBytes} bytes).",
+  },
   "api.config.openaiInvalidModel": {
     tr: "Geçersiz model veya ses adı: {model}",
     en: "Invalid model or voice identifier: {model}",
+  },
+  "api.config.openaiMissingChatModels": {
+    tr: "Sohbet (chat) yeteneği açıkken en az bir model belirtilmelidir: {id}",
+    en: "At least one model is required when chat capability is enabled: {id}",
+  },
+  "api.config.openaiMissingT2iModel": {
+    tr: "Görsel üretimi (t2i) yeteneği açıkken bir model adı belirtilmelidir: {id}",
+    en: "A model name is required when t2i capability is enabled: {id}",
+  },
+  "api.config.openaiMissingTtsModel": {
+    tr: "Seslendirme (tts) yeteneği açıkken bir model adı belirtilmelidir: {id}",
+    en: "A model name is required when tts capability is enabled: {id}",
+  },
+  "api.config.openaiMissingTtsVoice": {
+    tr: "Seslendirme (tts) yeteneği açıkken bir ses adı (ttsVoice) belirtilmelidir: {id}",
+    en: "A voice name (ttsVoice) is required when tts capability is enabled: {id}",
+  },
+  "api.config.openaiMissingPaidPrice": {
+    tr: "Ücretli (paid) modda etkin her yetenek için tam sayı mikro-dolar birim fiyatı girilmelidir: {id}",
+    en: "Paid billing requires an integer micro-dollar unit price for every enabled capability: {id}",
   },
   "api.config.openaiInvalidBilling": {
     tr: "Geçersiz ücretlendirme veya mikro-dolar fiyat değeri: {id}",

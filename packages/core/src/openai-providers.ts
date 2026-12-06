@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { LocalizedError, msg } from "./messages/index.ts";
+import { LocalizedError, msg, type Msg } from "./messages/index.ts";
 import type { Micros } from "./money.ts";
 
 /** OpenAI uyumlu sağlayıcı örnek kimliği (slug): küçük harf, rakam ve tire, en fazla 32 karakter. */
@@ -15,6 +15,8 @@ export const OPENAI_SECRET_KEY_RE = /^OPENAI_COMPAT_KEY__[A-Z0-9][A-Z0-9_]{0,31}
 
 export const DEFAULT_OPENAI_QUALITY_PRIOR = 0.8;
 export const MAX_OPENAI_PROVIDERS = 20;
+export const DEFAULT_OPENAI_REQUEST_TIMEOUT_MS = 60_000;
+export const DEFAULT_OPENAI_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 
 /** Ek sunucu yapılandırması olmadan HTTPS üzerinden izin verilen yerleşik uzak OpenAI uyumlu sunucular. */
 export const BUILTIN_ALLOWED_REMOTE_HOSTS = [
@@ -60,6 +62,11 @@ export interface OpenAiProviderConfig {
   qualityPrior: number;
 }
 
+export interface OpenAiProviderWarning {
+  id?: string;
+  reason: Msg;
+}
+
 export interface OpenAiUrlValidationOptions {
   /** `YS_ALLOW_REMOTE_URLS=1` karşılığı: uzak HTTP ve özel ağ adreslerine izin verir. */
   allowRemoteUrls?: boolean;
@@ -75,11 +82,16 @@ export interface OpenAiUrlCheckOptions extends OpenAiUrlValidationOptions {
 export interface OpenAiSafeFetchOptions extends OpenAiUrlCheckOptions {
   /** İstek fonksiyonu (testler için sahte `fetch` enjekte edilebilir). */
   fetchFn?: typeof fetch;
+  /** İstek zaman aşımı (ms). Varsayılan `DEFAULT_OPENAI_REQUEST_TIMEOUT_MS`. */
+  timeoutMs?: number;
+  /** Yanıt gövdesi azami bayt sınırı. Varsayılan `DEFAULT_OPENAI_MAX_RESPONSE_BYTES`. */
+  maxResponseBytes?: number;
 }
 
 export type OpenAiUrlErrorReason =
   | "openaiInvalidUrl"
   | "openaiRemoteHttpsRequired"
+  | "openaiRemotePortNotAllowed"
   | "openaiRemoteHostNotAllowed"
   | "openaiBlockedIp"
   | "openaiDnsFailed";
@@ -115,7 +127,16 @@ export function parseAllowedRemoteHosts(raw?: string): string[] {
   return [...seen];
 }
 
-function normalizeHostname(rawHost: string): string {
+/** Hata mesajlarında kimlik bilgisi veya sorgu dizgesi sızmaması için yalnızca güvenli alan adını çıkarır. */
+export function safeUrlHost(raw: string): string {
+  try {
+    return new URL(raw.trim()).hostname || "(invalid)";
+  } catch {
+    return "(invalid)";
+  }
+}
+
+export function normalizeHostname(rawHost: string): string {
   const lower = rawHost.trim().toLowerCase().replace(/\.$/, "");
   return lower.startsWith("[") && lower.endsWith("]") ? lower.slice(1, -1) : lower;
 }
@@ -146,6 +167,7 @@ function isBlockedIpv4(bytes: readonly [number, number, number, number]): boolea
   if (b0 === 169 && b1 === 254) return true;
   if (b0 === 172 && b1 >= 16 && b1 <= 31) return true;
   if (b0 === 192 && b1 === 0 && (b2 === 0 || b2 === 2)) return true;
+  if (b0 === 192 && b1 === 88 && b2 === 99) return true;
   if (b0 === 192 && b1 === 168) return true;
   if (b0 === 198 && (b1 === 18 || b1 === 19)) return true;
   if (b0 === 198 && b1 === 51 && b2 === 100) return true;
@@ -191,18 +213,33 @@ function parseIpv6(raw: string): number[] | "zone" | undefined {
   return [...left, ...Array<number>(fill).fill(0), ...right];
 }
 
+function embeddedIpv4FromWords(hi: number, lo: number): [number, number, number, number] {
+  return [(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff];
+}
+
 function isBlockedIpv6Groups(groups: readonly number[]): boolean {
   const [g0, g1, g2, g3, g4, g5, g6, g7] = groups as [number, number, number, number, number, number, number, number];
   const zeroPrefix = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0 && g4 === 0;
-  // :: ve ::1
-  if (zeroPrefix && g5 === 0 && g6 === 0 && (g7 === 0 || g7 === 1)) return true;
+  // :: , ::1 ve IPv4-compatible ::a.b.c.d (RFC 4291)
+  if (zeroPrefix && g5 === 0) {
+    if (g6 === 0 && (g7 === 0 || g7 === 1)) return true;
+    return isBlockedIpv4(embeddedIpv4FromWords(g6, g7));
+  }
   // IPv4-mapped ::ffff:0:0/96
   if (zeroPrefix && g5 === 0xffff) {
-    return isBlockedIpv4([(g6 >> 8) & 0xff, g6 & 0xff, (g7 >> 8) & 0xff, g7 & 0xff]);
+    return isBlockedIpv4(embeddedIpv4FromWords(g6, g7));
+  }
+  // NAT64 well-known 64:ff9b::/96 (gömmülü IPv4 kontrolü)
+  if (g0 === 0x0064 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
+    return isBlockedIpv4(embeddedIpv4FromWords(g6, g7));
+  }
+  // Teredo 2001::/32
+  if (g0 === 0x2001 && g1 === 0x0000) {
+    return true;
   }
   // 6to4 2002::/16 içinde gömülü IPv4
   if (g0 === 0x2002) {
-    return isBlockedIpv4([(g1 >> 8) & 0xff, g1 & 0xff, (g2 >> 8) & 0xff, g2 & 0xff]);
+    return isBlockedIpv4(embeddedIpv4FromWords(g1, g2));
   }
   // link-local fe80::/10, site-local fec0::/10, ULA fc00::/7, multicast ff00::/8
   if ((g0 & 0xffc0) === 0xfe80 || (g0 & 0xffc0) === 0xfec0 || (g0 & 0xfe00) === 0xfc00 || (g0 & 0xff00) === 0xff00) {
@@ -214,7 +251,7 @@ function isBlockedIpv6Groups(groups: readonly number[]): boolean {
   return false;
 }
 
-/** Verilen IP adresinin özel, loopback, link-local, metadata veya ayrılmış aralıkta olup olmadığını denetler. */
+/** Verilen IP adresinin özel, loopback, link-local, metadata, Teredo/NAT64/6to4 veya ayrılmış aralıkta olup olmadığını denetler. */
 export function isPrivateOrReservedIp(ip: string): boolean {
   const trimmed = ip.trim();
   const ipv4 = parseIpv4(trimmed);
@@ -225,15 +262,15 @@ export function isPrivateOrReservedIp(ip: string): boolean {
   return true;
 }
 
-function isIpLiteral(hostname: string): boolean {
+export function isIpLiteral(hostname: string): boolean {
   const clean = normalizeHostname(hostname);
   return parseIpv4(clean) !== undefined || parseIpv6(clean) !== undefined;
 }
 
 /**
- * OpenAI uyumlu temel URL'yi statik olarak doğrular ve normalleştirir:
+ * OpenAI uyumlu temel URL'yi statik olarak doğrular ve kanonik biçime (`origin + pathname`, sondaki `/` olmadan) çevirir:
  * - Loopback (`localhost`, `127.0.0.1`, `[::1]`) için HTTP ve HTTPS izinli.
- * - `YS_ALLOW_REMOTE_URLS=1` kapalıyken uzak adreslerde HTTPS + özel/metadata IP engeli + allowlist zorunlu.
+ * - `YS_ALLOW_REMOTE_URLS=1` kapalıyken uzak adreslerde HTTPS + 443/varsayılan port + özel/metadata IP engeli + allowlist zorunlu.
  */
 export function validateOpenAiBaseUrl(
   raw: string,
@@ -250,14 +287,18 @@ export function validateOpenAiBaseUrl(
     return { ok: false, reason: "openaiInvalidUrl" };
   }
 
-  const normalizedUrl = trimmed.replace(/\/+$/, "");
+  const canonicalPath = parsed.pathname.replace(/\/+$/, "");
+  const canonicalUrl = `${parsed.origin}${canonicalPath}`;
   const loopback = isLoopbackHost(parsed.hostname);
   if (loopback || options.allowRemoteUrls) {
-    return { ok: true, value: normalizedUrl, isLoopback: loopback };
+    return { ok: true, value: canonicalUrl, isLoopback: loopback };
   }
 
   if (parsed.protocol !== "https:") {
     return { ok: false, reason: "openaiRemoteHttpsRequired" };
+  }
+  if (parsed.port !== "" && parsed.port !== "443") {
+    return { ok: false, reason: "openaiRemotePortNotAllowed" };
   }
 
   const host = normalizeHostname(parsed.hostname);
@@ -273,12 +314,12 @@ export function validateOpenAiBaseUrl(
   if (!allowed.has(host)) {
     return { ok: false, reason: "openaiRemoteHostNotAllowed" };
   }
-  return { ok: true, value: normalizedUrl, isLoopback: false };
+  return { ok: true, value: canonicalUrl, isLoopback: false };
 }
 
 /**
  * Uzak URL'leri statik kurallara ek olarak DNS üzerinden çözümler ve özel/loopback/link-local/metadata
- * IP adreslerine çözümlenen (DNS rebinding vb.) hedefleri engeller.
+ * IP adreslerine çözümlenen hedefleri engeller.
  */
 export async function resolveAndCheckOpenAiUrl(
   raw: string,
@@ -307,24 +348,69 @@ export async function resolveAndCheckOpenAiUrl(
   return staticCheck;
 }
 
-function urlHostFallback(raw: string): string {
-  try {
-    return new URL(raw.trim()).hostname;
-  } catch {
-    return raw.trim();
-  }
-}
-
-/** URL doğrulamasını çalıştırır; başarısızsa yerelleştirilmiş `LocalizedError` fırlatır. */
+/** URL doğrulamasını çalıştırır; başarısızsa ham URL yerine yalnızca alan adıyla yerelleştirilmiş `LocalizedError` fırlatır. */
 export async function assertSafeOpenAiUrl(raw: string, options: OpenAiUrlCheckOptions = {}): Promise<string> {
   const check = await resolveAndCheckOpenAiUrl(raw, options);
   if (check.ok) return check.value;
-  throw new LocalizedError(msg(`api.config.${check.reason}`, { host: urlHostFallback(raw), key: raw }));
+  throw new LocalizedError(msg(`api.config.${check.reason}`, { host: safeUrlHost(raw) }));
+}
+
+/** Akışı sessizce iptal eder (zaten kilitli veya kapalıysa yok sayar). */
+export async function cancelBodyQuietly(body: { cancel: () => Promise<void> } | null | undefined): Promise<void> {
+  if (!body) return;
+  try {
+    await body.cancel();
+  } catch {
+    // Akış zaten kapalı olabilir.
+  }
+}
+
+/** Yanıt gövdesini `maxResponseBytes` sınırına göre akış üzerinden güvenli biçimde okur ve yeniden sarar. */
+export async function readCappedResponse(res: Response, host: string, maxResponseBytes: number): Promise<Response> {
+  const contentLengthHeader = res.headers.get("content-length");
+  if (contentLengthHeader !== null) {
+    const contentLength = Number(contentLengthHeader);
+    if (Number.isFinite(contentLength) && contentLength > maxResponseBytes) {
+      await cancelBodyQuietly(res.body);
+      throw new LocalizedError(msg("api.config.openaiResponseTooLarge", { host, maxBytes: maxResponseBytes }));
+    }
+  }
+  if (!res.body) return res;
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxResponseBytes) {
+        await cancelBodyQuietly(reader);
+        throw new LocalizedError(msg("api.config.openaiResponseTooLarge", { host, maxBytes: maxResponseBytes }));
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new Response(combined, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
 }
 
 /**
- * OpenAI uyumlu uç noktalara SSRF korumalı HTTP isteği gönderir:
- * çağrıdan önce DNS/IP doğrulaması yapar ve HTTP yönlendirmelerini (`redirect: "manual"`) engeller.
+ * Tarayıcı/test uyumlu SSRF korumalı `fetch` yardımcısı (gerçek soket düzeyinde connect-time DNS kilidi için
+ * Node ortamında `@ys/core/openai-network` içindeki `safeOpenAiNodeFetch` kullanılır).
  */
 export async function safeOpenAiFetch(
   url: string,
@@ -332,12 +418,29 @@ export async function safeOpenAiFetch(
   options: OpenAiSafeFetchOptions = {},
 ): Promise<Response> {
   const safeUrl = await assertSafeOpenAiUrl(url, options);
+  const host = safeUrlHost(safeUrl);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_OPENAI_REQUEST_TIMEOUT_MS;
+  const maxResponseBytes = options.maxResponseBytes ?? DEFAULT_OPENAI_MAX_RESPONSE_BYTES;
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const callerSignal = init?.signal ?? undefined;
+  const signal = callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal;
   const fetchFn = options.fetchFn ?? fetch;
-  const res = await fetchFn(safeUrl, { ...init, redirect: "manual" });
+
+  let res: Response;
+  try {
+    res = await fetchFn(safeUrl, { ...init, redirect: "manual", signal });
+  } catch (error) {
+    if (timeoutSignal.aborted && !callerSignal?.aborted) {
+      throw new LocalizedError(msg("api.config.openaiRequestTimeout", { host, ms: timeoutMs }));
+    }
+    throw error;
+  }
+
   if (res.status >= 300 && res.status < 400) {
+    await cancelBodyQuietly(res.body);
     throw new LocalizedError(msg("api.config.openaiRedirectBlocked"));
   }
-  return res;
+  return await readCappedResponse(res, host, maxResponseBytes);
 }
 
 const RawOpenAiCapabilities = z.object({
@@ -405,7 +508,7 @@ function normalizeOptionalModel(raw: string | undefined, pattern: RegExp): strin
   return trimmed;
 }
 
-/** Tek bir OpenAI uyumlu sağlayıcı tanımını doğrular ve normalleştirir (boş model alanları silinir). */
+/** Tek bir OpenAI uyumlu sağlayıcı tanımını doğrular ve normalleştirir (etkin yetenekler model/ses/ücret gerektirir). */
 export function normalizeOpenAiProvider(raw: unknown, options: OpenAiUrlValidationOptions = {}): OpenAiProviderConfig {
   const parsed = RawOpenAiProvider.safeParse(raw);
   if (!parsed.success) {
@@ -428,7 +531,7 @@ export function normalizeOpenAiProvider(raw: unknown, options: OpenAiUrlValidati
 
   const urlCheck = validateOpenAiBaseUrl(data.baseUrl, options);
   if (!urlCheck.ok) {
-    throw new LocalizedError(msg(`api.config.${urlCheck.reason}`, { host: urlHostFallback(data.baseUrl), key: id }));
+    throw new LocalizedError(msg(`api.config.${urlCheck.reason}`, { host: safeUrlHost(data.baseUrl) }));
   }
 
   const qualityPrior = data.qualityPrior ?? DEFAULT_OPENAI_QUALITY_PRIOR;
@@ -450,6 +553,34 @@ export function normalizeOpenAiProvider(raw: unknown, options: OpenAiUrlValidati
   const tts = normalizeOptionalModel(data.models?.tts, OPENAI_MODEL_ID_RE);
   const ttsVoice = normalizeOptionalModel(data.models?.ttsVoice, OPENAI_VOICE_RE);
 
+  const capabilities: OpenAiProviderCapabilities = {
+    chat: Boolean(data.capabilities?.chat),
+    t2i: Boolean(data.capabilities?.t2i),
+    tts: Boolean(data.capabilities?.tts),
+  };
+  const billing = normalizeBilling(data.billing, id);
+
+  // Etkinleştirilen her yetenek için ilgili model (ve TTS sesi) + ücretli modda tam sayı mikro-dolar fiyat zorunludur.
+  if (capabilities.chat) {
+    if (chatSet.size === 0) throw new LocalizedError(msg("api.config.openaiMissingChatModels", { id }));
+    if (billing.kind === "paid" && (billing.chatInputPer1M === undefined || billing.chatOutputPer1M === undefined)) {
+      throw new LocalizedError(msg("api.config.openaiMissingPaidPrice", { id }));
+    }
+  }
+  if (capabilities.t2i) {
+    if (t2i === undefined) throw new LocalizedError(msg("api.config.openaiMissingT2iModel", { id }));
+    if (billing.kind === "paid" && billing.t2iPerImage === undefined) {
+      throw new LocalizedError(msg("api.config.openaiMissingPaidPrice", { id }));
+    }
+  }
+  if (capabilities.tts) {
+    if (tts === undefined) throw new LocalizedError(msg("api.config.openaiMissingTtsModel", { id }));
+    if (ttsVoice === undefined) throw new LocalizedError(msg("api.config.openaiMissingTtsVoice", { id }));
+    if (billing.kind === "paid" && billing.ttsPer1kChars === undefined) {
+      throw new LocalizedError(msg("api.config.openaiMissingPaidPrice", { id }));
+    }
+  }
+
   const models: OpenAiProviderModels = {
     ...(chatSet.size > 0 ? { chat: [...chatSet] } : {}),
     ...(t2i !== undefined ? { t2i } : {}),
@@ -462,13 +593,9 @@ export function normalizeOpenAiProvider(raw: unknown, options: OpenAiUrlValidati
     label,
     baseUrl: urlCheck.value,
     enabled: data.enabled ?? true,
-    capabilities: {
-      chat: Boolean(data.capabilities?.chat),
-      t2i: Boolean(data.capabilities?.t2i),
-      tts: Boolean(data.capabilities?.tts),
-    },
+    capabilities,
     models,
-    billing: normalizeBilling(data.billing, id),
+    billing,
     qualityPrior,
   };
 }
@@ -497,25 +624,64 @@ export function validateOpenAiProviders(
   return out;
 }
 
+/** Bozuk veya yetkisiz kayıtları süzüp atılan her kayıt için yapılandırılmış uyarı döndürür. */
+export function cleanOpenAiProvidersWithWarnings(
+  rawList: unknown,
+  options: OpenAiUrlValidationOptions = {},
+): { providers: OpenAiProviderConfig[]; warnings: OpenAiProviderWarning[] } {
+  if (!Array.isArray(rawList)) {
+    return rawList === undefined
+      ? { providers: [], warnings: [] }
+      : { providers: [], warnings: [{ reason: msg("api.badJson") }] };
+  }
+  const warnings: OpenAiProviderWarning[] = [];
+  if (rawList.length > MAX_OPENAI_PROVIDERS) {
+    warnings.push({ reason: msg("api.config.openaiTooMany", { max: MAX_OPENAI_PROVIDERS }) });
+  }
+  const seen = new Set<string>();
+  const providers: OpenAiProviderConfig[] = [];
+  for (const item of rawList.slice(0, MAX_OPENAI_PROVIDERS)) {
+    const rawId = item && typeof item === "object" && typeof (item as { id?: unknown }).id === "string"
+      ? (item as { id: string }).id.trim() || undefined
+      : undefined;
+    try {
+      const clean = normalizeOpenAiProvider(item, options);
+      if (seen.has(clean.id)) {
+        warnings.push({ id: clean.id, reason: msg("api.config.openaiDuplicateId", { id: clean.id }) });
+        continue;
+      }
+      seen.add(clean.id);
+      providers.push(clean);
+    } catch (error) {
+      warnings.push({
+        ...(rawId ? { id: rawId } : {}),
+        reason: (error as LocalizedError).text,
+      });
+    }
+  }
+  return { providers, warnings };
+}
+
 /** Bozuk veya yetkisiz kayıtları sessizce atarak OpenAI sağlayıcı listesini süzer. */
 export function cleanOpenAiProviders(
   rawList: unknown,
   options: OpenAiUrlValidationOptions = {},
 ): OpenAiProviderConfig[] {
-  if (!Array.isArray(rawList)) return [];
-  const seen = new Set<string>();
-  const out: OpenAiProviderConfig[] = [];
-  for (const item of rawList.slice(0, MAX_OPENAI_PROVIDERS)) {
-    try {
-      const clean = normalizeOpenAiProvider(item, options);
-      if (seen.has(clean.id)) continue;
-      seen.add(clean.id);
-      out.push(clean);
-    } catch {
-      // Geçersiz ya da güvenlik politikasına aykırı kayıt sessizce atlanır.
-    }
+  return cleanOpenAiProvidersWithWarnings(rawList, options).providers;
+}
+
+/** Etkin ortam değişkenindeki (`YS_OPENAI_PROVIDERS`) OpenAI uyumlu sağlayıcı listesini ve düşen uyarılarını okur. */
+export function readOpenAiProvidersFromEnvWithWarnings(
+  env: Readonly<Record<string, string | undefined>>,
+  options: OpenAiUrlValidationOptions = {},
+): { providers: OpenAiProviderConfig[]; warnings: OpenAiProviderWarning[] } {
+  const raw = env.YS_OPENAI_PROVIDERS?.trim();
+  if (!raw) return { providers: [], warnings: [] };
+  try {
+    return cleanOpenAiProvidersWithWarnings(JSON.parse(raw) as unknown, options);
+  } catch {
+    return { providers: [], warnings: [{ reason: msg("api.badJson") }] };
   }
-  return out;
 }
 
 /** Etkin ortam değişkenindeki (`YS_OPENAI_PROVIDERS`) OpenAI uyumlu sağlayıcı listesini okur. */
@@ -523,11 +689,5 @@ export function readOpenAiProvidersFromEnv(
   env: Readonly<Record<string, string | undefined>>,
   options: OpenAiUrlValidationOptions = {},
 ): OpenAiProviderConfig[] {
-  const raw = env.YS_OPENAI_PROVIDERS?.trim();
-  if (!raw) return [];
-  try {
-    return cleanOpenAiProviders(JSON.parse(raw) as unknown, options);
-  } catch {
-    return [];
-  }
+  return readOpenAiProvidersFromEnvWithWarnings(env, options).providers;
 }

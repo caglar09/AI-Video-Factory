@@ -6,11 +6,38 @@ import {
   isOpenAiSecretKey,
   LocalizedError,
   msg,
+  OPENAI_INSTANCE_ID_RE,
+  openaiInstanceIdFromSecretKey,
   openaiSecretKey,
+  readOpenAiProvidersFromEnv,
   setRedactedSecrets,
 } from "@ys/core";
 
 export const secretsFilePath = (rootDir: string) => join(rootDir, ".data", "secrets.json");
+
+function readKnownOpenAiIdsSync(rootDir: string): Set<string> {
+  const ids = new Set<string>();
+  const configFile = join(rootDir, ".data", "assets", "settings", "config.json");
+  if (existsSync(configFile)) {
+    try {
+      const parsed = JSON.parse(readFileSync(configFile, "utf8")) as { openaiProviders?: unknown };
+      if (Array.isArray(parsed?.openaiProviders)) {
+        for (const item of parsed.openaiProviders) {
+          const rawId = item && typeof item === "object" ? (item as { id?: unknown }).id : undefined;
+          if (typeof rawId === "string" && OPENAI_INSTANCE_ID_RE.test(rawId.trim())) {
+            ids.add(rawId.trim());
+          }
+        }
+      }
+    } catch {
+      // Bozuk config dosyası kimlik okumasını durdurmaz.
+    }
+  }
+  for (const p of readOpenAiProvidersFromEnv(process.env, { allowRemoteUrls: true })) {
+    ids.add(p.id);
+  }
+  return ids;
+}
 
 /**
  * Yerel `ROOT/.data/secrets.json` dosyasını okur. Asla `AssetStore`/S3 üzerine yazılmaz
@@ -50,12 +77,22 @@ export function saveLocalSecretsSync(rootDir: string, values: Partial<Record<str
 export function validateSecretPatch(
   patch: Record<string, string | null>,
   allowSecrets = true,
+  knownOpenAiInstanceIds?: ReadonlySet<string> | readonly string[],
 ): Partial<Record<string, string | null>> {
   if (!allowSecrets) throw new LocalizedError(msg("api.config.secretsDisabled"));
+  const knownIds = knownOpenAiInstanceIds
+    ? (knownOpenAiInstanceIds instanceof Set ? knownOpenAiInstanceIds : new Set(knownOpenAiInstanceIds))
+    : undefined;
   const out: Partial<Record<string, string | null>> = {};
   for (const [key, value] of Object.entries(patch)) {
     if (!isManagedSecretKey(key)) {
       throw new LocalizedError(msg("api.config.unknownKey", { key }));
+    }
+    if (knownIds && isOpenAiSecretKey(key)) {
+      const instanceId = openaiInstanceIdFromSecretKey(key)!;
+      if (!knownIds.has(instanceId)) {
+        throw new LocalizedError(msg("api.config.unknownKey", { key }));
+      }
     }
     if (value === null || value.trim() === "") {
       out[key] = null;
@@ -71,14 +108,17 @@ export function validateSecretPatch(
 
 /**
  * Panelden gönderilen API anahtarı güncellemelerini uygular (`null` veya boş dizge anahtarı siler).
+ * Bilinmeyen OpenAI örnek kimliklerine ait `OPENAI_COMPAT_KEY__*` anahtarlarını reddeder.
  * `YS_STUDIO_ALLOW_SECRETS=0` iken yazmayı reddeder.
  */
 export function patchLocalSecrets(
   rootDir: string,
   patch: Record<string, string | null>,
   allowSecrets = true,
+  knownOpenAiInstanceIds?: ReadonlySet<string> | readonly string[],
 ): Partial<Record<string, string>> {
-  const validated = validateSecretPatch(patch, allowSecrets);
+  const knownIds = knownOpenAiInstanceIds ?? readKnownOpenAiIdsSync(rootDir);
+  const validated = validateSecretPatch(patch, allowSecrets, knownIds);
   const next = loadLocalSecretsSync(rootDir);
   for (const [key, value] of Object.entries(validated)) {
     if (value === null) delete next[key];

@@ -29,7 +29,11 @@ export function getPipeline(log: (message: string) => void): EpisodePipeline {
     dotenv: dotenvState.dotenv,
     dotenvLoadedKeys: dotenvState.loadedKeys,
   });
-  setRuntimeEnv(effective.env);
+  setRuntimeEnv(effective.env, undefined, {
+    rootDir: process.cwd(),
+    dotenv: dotenvState.dotenv,
+    dotenvLoadedKeys: dotenvState.loadedKeys,
+  });
   shared ??= {
     store: createStoreFromEnv(env),
     ledger: env.LEDGER === "db" && env.DATABASE_URL ? new DbCostLedger(createDb(env.DATABASE_URL)) : new JsonlLedger(".data/ledger.jsonl"),

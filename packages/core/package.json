@@ -19,6 +19,7 @@
     "./messages": "./src/messages/index.ts"
   },
   "dependencies": {
+    "undici": "7.28.0",
     "zod": "4.6.7"
   }
 }

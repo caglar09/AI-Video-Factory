@@ -4,11 +4,12 @@ import { parseEnv } from "node:util";
 import {
   cleanAcpSettings,
   cleanConfigSettings,
+  cleanConfigSettingsWithWarnings,
   cleanModelSettings,
   CONFIG_FIELDS,
+  getRuntimeEnvMeta,
   mergeEffectiveEnv,
   parseAllowedRemoteHosts,
-  readOpenAiProvidersFromEnv,
   validateConfigEntry,
   validateOpenAiProviders,
   type ConfigFieldKey,
@@ -16,6 +17,7 @@ import {
   type ConfigSource,
   type ConfigValidationOptions,
   type OpenAiProviderConfig,
+  type OpenAiProviderWarning,
 } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 
@@ -119,7 +121,8 @@ export async function patchConfigSettings(
 
 /**
  * Panelden gönderilen OpenAI uyumlu sağlayıcı listesini katı doğrular, kaydeder,
- * silinen örneklerin yerel gizli anahtarlarını ve geçersiz ajan model seçimlerini temizler.
+ * yalnızca yeni panel listesinden açıkça çıkarılan örneklerin gizli anahtarlarını temizler
+ * ve geçersiz ajan model seçimlerini günceller.
  */
 export async function saveOpenAiProviders(
   store: AssetStore,
@@ -140,20 +143,25 @@ export async function saveOpenAiProviders(
   const rawModels = await getJson(store, "settings/models.json");
   if (rawModels) {
     const acp = cleanAcpSettings(await getJson(store, "settings/acp.json"), allowedAcp);
-    await putJson(store, "settings/models.json", cleanModelSettings(rawModels, acp.backends, validated));
+    const { providers } = await resolveEffectiveOpenAiProviders({ store, rootDir, validation: options });
+    await putJson(store, "settings/models.json", cleanModelSettings(rawModels, acp.backends, providers));
   }
   return validated;
 }
 
+function readRawLocalConfigSync(rootDir: string): unknown {
+  const file = join(rootDir, ".data", "assets", "settings", "config.json");
+  if (!existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 /** Yerel dosya sistemi deposundan senkron `config.json` okur (Studio/Worker senkron başlatması için). */
 export function loadLocalConfigSync(rootDir: string, options?: ConfigValidationOptions): ConfigSettings {
-  const file = join(rootDir, ".data", "assets", "settings", "config.json");
-  if (!existsSync(file)) return { values: {} };
-  try {
-    return cleanConfigSettings(JSON.parse(readFileSync(file, "utf8")) as unknown, options);
-  } catch {
-    return { values: {} };
-  }
+  return cleanConfigSettings(readRawLocalConfigSync(rootDir), options);
 }
 
 export interface ResolveEffectiveEnvInput {
@@ -172,13 +180,15 @@ export interface ResolvedEffectiveEnv {
   config: ConfigSettings;
   dotenv: Record<string, string>;
   openaiProviders: OpenAiProviderConfig[];
+  openaiProviderWarnings: OpenAiProviderWarning[];
 }
 
-function finishResolve(
-  config: ConfigSettings,
+function resolveFromRawConfig(
+  rawConfig: unknown,
   validation: ConfigValidationOptions,
   { rootDir, baseEnv = process.env, dotenv, dotenvLoadedKeys = new Set<string>(), secrets }: Omit<ResolveEffectiveEnvInput, "store" | "validation">,
 ): ResolvedEffectiveEnv {
+  const { config, openaiProviderWarnings: panelWarnings } = cleanConfigSettingsWithWarnings(rawConfig, validation);
   const resolvedDotenv = dotenv ? ({ ...dotenv } as Record<string, string>) : readDotenvFile(join(rootDir, ".env"));
   const resolvedSecrets = secrets ?? loadLocalSecretsSync(rootDir);
   const merged = mergeEffectiveEnv({
@@ -188,29 +198,79 @@ function finishResolve(
     configValues: config.values,
     secrets: resolvedSecrets,
     openaiProviders: config.openaiProviders,
+    validation,
   });
   merged.env.YS_COMFY_WORKFLOWS_DIR ??= join(rootDir, ".data", "comfy-workflows");
-  const source = merged.sources.YS_OPENAI_PROVIDERS;
-  const openaiProviders =
-    source === "shell" || source === "dotenv"
-      ? readOpenAiProvidersFromEnv(merged.env, validation)
-      : (config.openaiProviders ?? []);
+  const openaiProviderWarnings =
+    merged.sources.YS_OPENAI_PROVIDERS === "panel" ? panelWarnings : merged.openaiProviderWarnings;
+  // Doğrulamadan düşen örneklerin secrets.json anahtarları sessizce silinmez; sadece redaksiyona eklenir.
   syncSecretRedaction(merged.env, resolvedSecrets);
-  return { ...merged, config, dotenv: resolvedDotenv, openaiProviders };
+  return {
+    ...merged,
+    config,
+    dotenv: resolvedDotenv,
+    openaiProviders: merged.openaiProviders,
+    openaiProviderWarnings,
+  };
 }
 
 /** `AssetStore` üzerinden tüm katmanları birleştirerek etkin çalışma ortamını çözer. */
 export async function resolveEffectiveEnv(input: ResolveEffectiveEnvInput): Promise<ResolvedEffectiveEnv> {
   const effectiveValidation =
     input.validation ?? configValidationFromEnv(input.baseEnv, input.rootDir, input.dotenvLoadedKeys);
-  const config = await loadConfigSettings(input.store, effectiveValidation);
-  return finishResolve(config, effectiveValidation, input);
+  const rawConfig = await getJson(input.store, CONFIG_KEY);
+  return resolveFromRawConfig(rawConfig, effectiveValidation, input);
 }
 
 /** Yerel dosya sisteminden senkron olarak etkin çalışma ortamını çözer. */
 export function resolveEffectiveEnvSync(input: Omit<ResolveEffectiveEnvInput, "store">): ResolvedEffectiveEnv {
   const effectiveValidation =
     input.validation ?? configValidationFromEnv(input.baseEnv, input.rootDir, input.dotenvLoadedKeys);
-  const config = loadLocalConfigSync(input.rootDir, effectiveValidation);
-  return finishResolve(config, effectiveValidation, input);
+  const rawConfig = readRawLocalConfigSync(input.rootDir);
+  return resolveFromRawConfig(rawConfig, effectiveValidation, input);
+}
+
+export interface ResolveOpenAiProvidersInput {
+  store: AssetStore;
+  rootDir?: string;
+  baseEnv?: Readonly<Record<string, string | undefined>>;
+  dotenv?: Readonly<Record<string, string | undefined>>;
+  dotenvLoadedKeys?: ReadonlySet<string>;
+  validation?: ConfigValidationOptions;
+}
+
+/**
+ * Tüm çalışma zamanları ve `settings.ts` için tek OpenAI uyumlu sağlayıcı çözümleyicisi:
+ * terminal (shell) > panel > .env > varsayılan önceliğini ve aynı HTTPS/allowlist URL kurallarını uygular.
+ */
+export async function resolveEffectiveOpenAiProviders(
+  input: ResolveOpenAiProvidersInput,
+): Promise<{
+  providers: OpenAiProviderConfig[];
+  warnings: OpenAiProviderWarning[];
+  source: ConfigSource;
+}> {
+  const meta = getRuntimeEnvMeta();
+  const rootDir = input.rootDir ?? meta?.rootDir;
+  const baseEnv = input.baseEnv ?? process.env;
+  const dotenvLoadedKeys = input.dotenvLoadedKeys ?? meta?.dotenvLoadedKeys ?? new Set<string>();
+  const dotenv = input.dotenv ?? meta?.dotenv ?? (rootDir ? readDotenvFile(join(rootDir, ".env")) : {});
+  const validation = input.validation ?? configValidationFromEnv(baseEnv, rootDir, dotenvLoadedKeys);
+  const rawConfig = await getJson(input.store, CONFIG_KEY);
+  const { config, openaiProviderWarnings: panelWarnings } = cleanConfigSettingsWithWarnings(rawConfig, validation);
+  const merged = mergeEffectiveEnv({
+    baseEnv,
+    dotenv,
+    dotenvLoadedKeys,
+    configValues: config.values,
+    secrets: {},
+    openaiProviders: config.openaiProviders,
+    validation,
+  });
+  const source = merged.sources.YS_OPENAI_PROVIDERS!;
+  return {
+    providers: merged.openaiProviders,
+    warnings: source === "panel" ? panelWarnings : merged.openaiProviderWarnings,
+    source,
+  };
 }

@@ -247,7 +247,7 @@ async function main(): Promise<void> {
       dotenv,
       dotenvLoadedKeys: loadedKeys,
     });
-    setRuntimeEnv(effective.env);
+    setRuntimeEnv(effective.env, undefined, { rootDir: process.cwd(), dotenv, dotenvLoadedKeys: loadedKeys });
     process.exitCode = await doctorCommand({ json: values.json, checkLocal: values["check-local"] });
     return;
   }
@@ -265,7 +265,7 @@ async function main(): Promise<void> {
     dotenv,
     dotenvLoadedKeys: loadedKeys,
   });
-  setRuntimeEnv(effective.env);
+  setRuntimeEnv(effective.env, undefined, { rootDir: process.cwd(), dotenv, dotenvLoadedKeys: loadedKeys });
   const { providers, skipped } = createProvidersFromEnv(effective.env);
   const ledger = createLedger();
 
