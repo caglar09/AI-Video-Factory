@@ -135,4 +135,12 @@ export const STUDIO_MESSAGES = {
     tr: "Kalite önceliği (qualityPrior) 0 ile 1 arasında olmalı: {id}",
     en: "qualityPrior must be between 0 and 1: {id}",
   },
+  "api.config.openaiShellLocked": {
+    tr: "OpenAI uyumlu sağlayıcı listesi kabuk ortamında (YS_OPENAI_PROVIDERS) tanımlı; panelden değiştirilemez.",
+    en: "OpenAI-compatible providers are defined via YS_OPENAI_PROVIDERS in the shell and are read-only in the panel.",
+  },
+  "api.config.openaiUnknownInstance": {
+    tr: "Kayıtlı OpenAI uyumlu sağlayıcı bulunamadı: {id}",
+    en: "Configured OpenAI-compatible provider instance not found: {id}",
+  },
 } as const;

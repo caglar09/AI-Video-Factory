@@ -72,7 +72,7 @@ vi.mock("../../src/lib/server", () => ({
   getJob: () => fake.job,
 }));
 vi.mock("../../src/lib/update", () => ({ updateInfo: async () => fake.update }));
-vi.mock("../../src/lib/config-api", () => ({ getStudioConfigSnapshot: () => ({ catalog: { providers: [], skipped: [] }, values: {}, effectiveValues: {}, sources: {}, secrets: {}, bootstrap: [], flags: { allowSecrets: true, allowExecPaths: false, allowRemoteUrls: false, studioHostsConfigured: false, platform: "darwin" }, execCandidates: {}, allowedAcpCommands: [], comfyWorkflows: [] }) }));
+vi.mock("../../src/lib/config-api", () => ({ getStudioConfigSnapshot: () => ({ catalog: { providers: [], skipped: [] }, openaiProviders: { items: [], source: "none", warnings: [], allowedRemoteHosts: [] }, values: {}, effectiveValues: {}, sources: {}, secrets: {}, bootstrap: [], flags: { allowSecrets: true, allowExecPaths: false, allowRemoteUrls: false, studioHostsConfigured: false, platform: "darwin" }, execCandidates: {}, allowedAcpCommands: [], comfyWorkflows: [] }) }));
 vi.mock("../../src/app/footage-form", () => ({ FootageForm: () => <div data-footage-form="" /> }));
 vi.mock("../../src/app/photo-form", () => ({ PhotoForm: () => <div data-photo-form="" /> }));
 vi.mock("../../src/app/model3d-form", () => ({ Model3dForm: () => <div data-model3d-form="" /> }));

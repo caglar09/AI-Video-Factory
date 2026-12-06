@@ -7,33 +7,43 @@ import {
   formatText,
   LocalizedError,
   msg,
+  OPENAI_INSTANCE_ID_RE,
+  openaiSecretKey,
+  parseAllowedRemoteHosts,
+  readOpenAiProvidersFromEnv,
   SECRET_KEYS,
   validateConfigEntry,
+  validateOpenAiProviders,
   type ConfigFieldKey,
-  type ConfigSource,
   type ExecPathKey,
+  type ModelSettings,
+  type OpenAiProviderConfig,
   type SecretKey,
 } from "@ys/core";
+import { probeOpenAiModels } from "@ys/media-gateway";
 import {
   allowedAcpCommands,
   allowedExecPathMap,
   configValidationFromEnv,
   detectExecCandidates,
   listComfyWorkflowSlots,
+  loadModelSettings,
   patchConfigSettings,
   patchLocalSecrets,
+  saveOpenAiProviders,
   validateSecretPatch,
 } from "@ys/pipeline/light";
 import type {
   BootstrapStatus,
   ConfigUpdateBody,
+  OpenAiProviderView,
   SecretStatus,
   StudioConfigSnapshot,
 } from "./config-types";
 import type { Locale } from "./i18n";
 import { catalog, reloadCatalog, ROOT, store, studioConfigState } from "./server";
 
-export type { BootstrapStatus, ConfigUpdateBody, SecretStatus, StudioConfigSnapshot };
+export type { BootstrapStatus, ConfigUpdateBody, OpenAiProviderView, SecretStatus, StudioConfigSnapshot };
 
 /** Bootstrap alanlarından kimlik/parola içerebilenlerin ya da ham liste değerlerinin tamamını gizler. */
 const REDACTED_BOOTSTRAP = new Set<string>([
@@ -47,7 +57,7 @@ const REDACTED_BOOTSTRAP = new Set<string>([
 
 /** Stüdyo yapılandırma merkezinin tam anlık görüntüsünü oluşturur (API anahtarları asla dönmez). */
 export function getStudioConfigSnapshot(locale: Locale): StudioConfigSnapshot {
-  const { config, sources, effectiveEnv } = studioConfigState();
+  const { config, sources, effectiveEnv, openaiProviders, openaiProviderWarnings } = studioConfigState();
   const { providers, skipped } = catalog();
   const execCandidates = detectExecCandidates({ rootDir: ROOT, env: effectiveEnv });
 
@@ -103,6 +113,19 @@ export function getStudioConfigSnapshot(locale: Locale): StudioConfigSnapshot {
         capabilities: p.capabilities,
       })),
       skipped: skipped.map((m) => formatText(locale, m)),
+    },
+    openaiProviders: {
+      items: openaiProviders.map((p): OpenAiProviderView => {
+        const keyName = openaiSecretKey(p.id);
+        return {
+          ...p,
+          secretConfigured: Boolean(effectiveEnv[keyName]?.trim()),
+          secretSource: sources[keyName] ?? "none",
+        };
+      }),
+      source: sources.YS_OPENAI_PROVIDERS ?? "none",
+      warnings: openaiProviderWarnings.map((w) => formatText(locale, w.reason)),
+      allowedRemoteHosts: parseAllowedRemoteHosts(effectiveEnv.YS_ALLOWED_REMOTE_HOSTS),
     },
   };
 }
@@ -172,4 +195,96 @@ export async function applyStudioConfigUpdate(body: ConfigUpdateBody, locale: Lo
 
   await reloadCatalog();
   return getStudioConfigSnapshot(locale);
+}
+
+export interface OpenAiProvidersUpdateBody {
+  providers?: unknown;
+  secrets?: Record<string, unknown>;
+}
+
+/** Panelden OpenAI uyumlu sağlayıcı listesini ve/veya dinamik anahtarları atomik olarak günceller. */
+export async function updateStudioOpenAiProviders(
+  body: OpenAiProvidersUpdateBody,
+  locale: Locale,
+): Promise<{ config: StudioConfigSnapshot; models: ModelSettings }> {
+  const { sources, effectiveEnv, openaiProviders } = studioConfigState();
+  const allowSecrets = effectiveEnv.YS_STUDIO_ALLOW_SECRETS !== "0";
+  const validation = configValidationFromEnv(effectiveEnv, ROOT);
+
+  let validatedProviders: OpenAiProviderConfig[] | undefined;
+  if (body.providers !== undefined) {
+    if (sources.YS_OPENAI_PROVIDERS === "shell") {
+      throw new LocalizedError(msg("api.config.openaiShellLocked"));
+    }
+    validatedProviders = validateOpenAiProviders(body.providers, validation);
+  }
+
+  let cleanSecrets: Record<string, string | null> | undefined;
+  const knownIds = new Set<string>([
+    ...(validatedProviders ?? openaiProviders).map((p) => p.id),
+    ...readOpenAiProvidersFromEnv(process.env, { allowRemoteUrls: true }).map((p) => p.id),
+  ]);
+  if (body.secrets && typeof body.secrets === "object" && !Array.isArray(body.secrets)) {
+    const parsedSecrets: Record<string, string | null> = {};
+    for (const [k, v] of Object.entries(body.secrets)) {
+      if (v === null || typeof v === "string") parsedSecrets[k] = v;
+      else throw new LocalizedError(msg("api.config.invalidValue", { key: k }));
+    }
+    if (Object.keys(parsedSecrets).length > 0) {
+      validateSecretPatch(parsedSecrets, allowSecrets, knownIds);
+      cleanSecrets = parsedSecrets;
+    }
+  }
+
+  if (validatedProviders !== undefined) {
+    await saveOpenAiProviders(store(), ROOT, validatedProviders, validation, allowedAcpCommands());
+  }
+  if (cleanSecrets) {
+    patchLocalSecrets(ROOT, cleanSecrets, allowSecrets, knownIds);
+  }
+
+  await reloadCatalog();
+  return {
+    config: getStudioConfigSnapshot(locale),
+    models: await loadModelSettings(store()),
+  };
+}
+
+export interface OpenAiProbeBody {
+  instanceId?: unknown;
+  draft?: { id?: unknown; baseUrl?: unknown; apiKey?: unknown };
+  /** Testlerde sahte `fetch` enjekte etmek için (üretim rotasından dışarıdan kabul edilmez). */
+  fetchFn?: typeof fetch;
+}
+
+/** Kayıtlı bir OpenAI uyumlu örneği veya gönderilen taslağı güvenli `GET /v1/models` ile yoklar (yalnızca model listesi döner). */
+export async function probeStudioOpenAiModels(body: OpenAiProbeBody): Promise<string[]> {
+  const { effectiveEnv, openaiProviders } = studioConfigState();
+  const validation = configValidationFromEnv(effectiveEnv, ROOT);
+  const netOpts = { ...validation, fetchFn: body.fetchFn };
+
+  if (typeof body.instanceId === "string" && !body.draft) {
+    const instance = openaiProviders.find((p) => p.id === body.instanceId);
+    if (!instance) {
+      throw new LocalizedError(msg("api.config.openaiUnknownInstance", { id: body.instanceId }));
+    }
+    const apiKey = effectiveEnv[openaiSecretKey(instance.id)];
+    return probeOpenAiModels(instance, { ...netOpts, apiKey });
+  }
+
+  if (body.draft && typeof body.draft === "object" && !Array.isArray(body.draft)) {
+    if (typeof body.draft.baseUrl !== "string") {
+      throw new LocalizedError(msg("api.config.openaiInvalidUrl", { host: "(empty)" }));
+    }
+    const rawId = typeof body.draft.id === "string" && OPENAI_INSTANCE_ID_RE.test(body.draft.id.trim())
+      ? body.draft.id.trim()
+      : "probe-draft";
+    const draftKey = typeof body.draft.apiKey === "string" && body.draft.apiKey.trim()
+      ? body.draft.apiKey.trim()
+      : undefined;
+    const savedKey = rawId !== "probe-draft" ? effectiveEnv[openaiSecretKey(rawId)] : undefined;
+    return probeOpenAiModels({ id: rawId, baseUrl: body.draft.baseUrl }, { ...netOpts, apiKey: draftKey ?? savedKey });
+  }
+
+  throw new LocalizedError(msg("api.badJson"));
 }

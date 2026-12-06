@@ -1,5 +1,24 @@
-import type { ConfigFieldKey, ConfigSource, ExecPathKey, SecretKey } from "@ys/core";
+import type {
+  ConfigFieldKey,
+  ConfigSource,
+  ExecPathKey,
+  OpenAiProviderBilling,
+  SecretKey,
+} from "@ys/core";
 import type { ComfyWorkflowSlotStatus, ExecCandidate } from "@ys/pipeline/light";
+
+export interface OpenAiProviderView {
+  id: string;
+  label: string;
+  baseUrl: string;
+  enabled: boolean;
+  capabilities: { chat?: boolean; t2i?: boolean; tts?: boolean };
+  models: { chat?: string[]; t2i?: string; tts?: string; ttsVoice?: string };
+  billing: OpenAiProviderBilling;
+  qualityPrior: number;
+  secretConfigured: boolean;
+  secretSource: ConfigSource;
+}
 
 export interface SecretStatus {
   configured: boolean;
@@ -31,6 +50,12 @@ export interface StudioConfigSnapshot {
   catalog: {
     providers: { id: string; local: boolean; billing: "free" | "subscription" | "paid"; capabilities: readonly string[] }[];
     skipped: string[];
+  };
+  openaiProviders: {
+    items: OpenAiProviderView[];
+    source: ConfigSource;
+    warnings: string[];
+    allowedRemoteHosts: string[];
   };
 }
 

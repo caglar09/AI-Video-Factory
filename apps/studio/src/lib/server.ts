@@ -3,7 +3,17 @@ import { createHash } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { LocalizedError, msg, redactSecrets, setRuntimeEnv, type ConfigSettings, type ConfigSource, type Msg } from "@ys/core";
+import {
+  LocalizedError,
+  msg,
+  redactSecrets,
+  setRuntimeEnv,
+  type ConfigSettings,
+  type ConfigSource,
+  type Msg,
+  type OpenAiProviderConfig,
+  type OpenAiProviderWarning,
+} from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
   createProvidersFromEnv,
@@ -51,6 +61,8 @@ interface Studio {
   config: ConfigSettings;
   sources: Record<string, ConfigSource>;
   effectiveEnv: Record<string, string | undefined>;
+  openaiProviders: OpenAiProviderConfig[];
+  openaiProviderWarnings: OpenAiProviderWarning[];
 }
 
 const g = globalThis as unknown as { __ys?: Studio };
@@ -96,6 +108,8 @@ function init(): Studio {
     config: effective.config,
     sources: effective.sources,
     effectiveEnv: effective.env,
+    openaiProviders: effective.openaiProviders,
+    openaiProviderWarnings: effective.openaiProviderWarnings,
   };
   return g.__ys;
 }
@@ -106,7 +120,14 @@ export const repo = () => init().repo;
 export const catalog = () => ({ providers: init().providers, skipped: init().skipped });
 export const studioConfigState = () => {
   const s = init();
-  return { config: s.config, sources: s.sources, dotenv: s.dotenv, effectiveEnv: s.effectiveEnv };
+  return {
+    config: s.config,
+    sources: s.sources,
+    dotenv: s.dotenv,
+    effectiveEnv: s.effectiveEnv,
+    openaiProviders: s.openaiProviders,
+    openaiProviderWarnings: s.openaiProviderWarnings,
+  };
 };
 
 /** Panel ayarları değiştiğinde sağlayıcı kataloğunu Stüdyo yeniden başlatılmadan yeniler. */
@@ -116,6 +137,8 @@ export async function reloadCatalog(): Promise<{
   config: ConfigSettings;
   sources: Record<string, ConfigSource>;
   effectiveEnv: Record<string, string | undefined>;
+  openaiProviders: OpenAiProviderConfig[];
+  openaiProviderWarnings: OpenAiProviderWarning[];
 }> {
   const s = init();
   const effective = await resolveEffectiveEnv({
@@ -137,7 +160,17 @@ export async function reloadCatalog(): Promise<{
   s.config = effective.config;
   s.sources = effective.sources;
   s.effectiveEnv = effective.env;
-  return { providers, skipped, config: s.config, sources: s.sources, effectiveEnv: s.effectiveEnv };
+  s.openaiProviders = effective.openaiProviders;
+  s.openaiProviderWarnings = effective.openaiProviderWarnings;
+  return {
+    providers,
+    skipped,
+    config: s.config,
+    sources: s.sources,
+    effectiveEnv: s.effectiveEnv,
+    openaiProviders: s.openaiProviders,
+    openaiProviderWarnings: s.openaiProviderWarnings,
+  };
 }
 
 export async function ledgerEntries(episodeId?: string): Promise<CostEntry[]> {

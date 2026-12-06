@@ -1,6 +1,14 @@
 "use client";
 
-import { AGENT_ROLES, DEFAULT_TIER_MODEL, type AcpBackend, type AgentRole, type ModelSetting, type ModelSettings } from "@ys/core/models";
+import {
+  AGENT_ROLES,
+  DEFAULT_TIER_MODEL,
+  type AcpBackend,
+  type AgentRole,
+  type ModelSetting,
+  type ModelSettings,
+} from "@ys/core/models";
+import type { OpenAiProviderConfig } from "@ys/core/openai-providers";
 import { useMemo, useState } from "react";
 import type { StudioConfigSnapshot } from "../../lib/config-types";
 import type { MessageKey } from "../../lib/i18n";
@@ -30,10 +38,12 @@ const ALL_ROLES = GROUPS.flatMap((g) => g.roles);
 export function ModelsForm({
   initial,
   acp = [],
+  openaiProviders = [],
   initialConfig,
 }: {
   initial: ModelSettings;
   acp?: AcpBackend[];
+  openaiProviders?: OpenAiProviderConfig[];
   initialConfig?: StudioConfigSnapshot;
 }) {
   const { t } = useI18n();
@@ -42,7 +52,11 @@ export function ModelsForm({
   const [config, setConfig] = useState<StudioConfigSnapshot | undefined>(initialConfig);
   const [saved, setSaved] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
-  const options = useMemo(() => pickerOptions(backends, t("models.group.claude")), [backends, t]);
+  const effectiveOpenAi = config ? config.openaiProviders.items : openaiProviders;
+  const options = useMemo(
+    () => pickerOptions(backends, t("models.group.claude"), effectiveOpenAi),
+    [backends, effectiveOpenAi, t],
+  );
 
   /** Birden çok role aynı modeli tek kayıtla uygular; boş değer varsayılana döndürür. */
   const applyTo = (roles: AgentRole[], value: string) => {
@@ -130,7 +144,14 @@ export function ModelsForm({
   );
 
   if (config) {
-    return <ConfigCenter config={config} onConfigChange={setConfig} agentsSlot={agentsContent} />;
+    return (
+      <ConfigCenter
+        config={config}
+        onConfigChange={setConfig}
+        onOpenAiModelsChange={setSettings}
+        agentsSlot={agentsContent}
+      />
+    );
   }
   return agentsContent;
 }

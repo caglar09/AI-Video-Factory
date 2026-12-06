@@ -81,6 +81,12 @@ function baseSnapshot(over: Partial<StudioConfigSnapshot> = {}): StudioConfigSna
       providers: [{ id: "cli-image:codex", local: true, billing: "subscription", capabilities: ["t2i"] }],
       skipped: ["FAL_KEY tanımlı değil"],
     },
+    openaiProviders: {
+      items: [],
+      source: "none",
+      warnings: [],
+      allowedRemoteHosts: [],
+    },
     ...over,
   };
 }

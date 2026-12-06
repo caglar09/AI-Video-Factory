@@ -1,16 +1,24 @@
 "use client";
 
-import { acpChoice, MODEL_CHOICES, type AcpBackend } from "@ys/core/models";
+import { acpChoice, MODEL_CHOICES, openaiChoice, type AcpBackend } from "@ys/core/models";
+import type { OpenAiProviderConfig } from "@ys/core/openai-providers";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../locale-provider";
 
 export type PickerOption = { value: string; label: string; group: string };
 
-/** Claude + ACP ajanlarının tüm modellerini tek düz listeye çevirir (sıra: Claude, sonra ajanlar). */
-export function pickerOptions(backends: AcpBackend[], claudeLabel: string): PickerOption[] {
+/** Claude + ACP + OpenAI uyumlu ajanların tüm modellerini gruplu düz listeye çevirir. */
+export function pickerOptions(
+  backends: AcpBackend[],
+  claudeLabel: string,
+  openaiProviders: readonly OpenAiProviderConfig[] = [],
+): PickerOption[] {
   return [
     ...MODEL_CHOICES.map((m) => ({ value: m, label: m, group: claudeLabel })),
     ...backends.flatMap((b) => b.models.map((m) => ({ value: acpChoice(b.id, m.id), label: m.name, group: b.label }))),
+    ...openaiProviders
+      .filter((p) => p.enabled && Boolean(p.capabilities.chat) && (p.models.chat?.length ?? 0) > 0)
+      .flatMap((p) => p.models.chat!.map((m) => ({ value: openaiChoice(p.id, m), label: m, group: p.label }))),
   ];
 }
 

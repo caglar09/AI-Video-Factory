@@ -12,6 +12,8 @@ export const DOCTOR_MESSAGES = {
   "doctor.fontsMissing": { tr: "Font dosyası eksik, okunamıyor veya WOFF başlığı bozuk. pnpm install --frozen-lockfile çalıştırın.", en: "A font file is missing, unreadable or has an invalid WOFF header. Run pnpm install --frozen-lockfile." },
   "doctor.optionalMissing": { tr: "İsteğe bağlı araç çalıştırılamadı veya 5 saniyeyi aştı; Manim tahtaları kullanılamayabilir. README kurulumuna bakın.", en: "Optional tool unavailable or exceeded 5 seconds; Manim boards may be unavailable. See README setup." },
   "doctor.providers": { tr: "Ayarlarda etkin sağlayıcılar: {configured}. Kimlik doğrulama ve sağlayıcı erişimi sınanmadı.", en: "Enabled providers in configuration: {configured}. Authentication and provider access were not tested." },
+  "doctor.openaiProviders": { tr: "OpenAI uyumlu sağlayıcılar: {list}", en: "OpenAI-compatible providers: {list}" },
+  "doctor.openaiProvidersNone": { tr: "OpenAI uyumlu sağlayıcılar: tanımlı değil.", en: "OpenAI-compatible providers: none configured." },
   "doctor.codexMissing": { tr: "Codex CLI bulunamadı veya --version 5 saniyeyi aştı; görsel sağlayıcısı kullanılamaz.", en: "Codex CLI not found or --version exceeded 5 seconds; image provider is unavailable." },
   "doctor.codexSkipped": { tr: "Codex görsel sağlayıcısı etkin değil.", en: "Codex image provider is not enabled." },
   "doctor.localSkipped": { tr: "Ağ kontrolü atlandı. Yerel COMFYUI_URL ve --check-local ile yalnız erişilebilirliği sınayın.", en: "Network check skipped. Set a local COMFYUI_URL and --check-local to test reachability only." },
