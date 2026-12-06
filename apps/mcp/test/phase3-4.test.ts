@@ -1,0 +1,689 @@
+import { EventEmitter } from "node:events";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AGY_BACKEND, msg, resetRuntimeEnv, setRedactedSecrets, type MessageLocale, type OpenAiProviderConfig } from "@ys/core";
+import type { CostEntry, ProviderAdapter } from "@ys/media-gateway";
+import {
+  addGalleryItem,
+  EpisodeRepo,
+  ProjectRepo,
+  saveAcpSettings,
+  STYLE_SAMPLES_KEY,
+  type EpisodeState,
+} from "@ys/pipeline/light";
+import { exportModel3dGlb } from "@ys/pipeline/model3d-glb";
+import { type SpawnFn } from "@ys/pipeline/service";
+import { FsAssetStore, putJson } from "@ys/storage";
+import { createJobRunner } from "../src/jobs.ts";
+import { createMcpServer, type McpServerDeps } from "../src/server.ts";
+
+class FakeChild extends EventEmitter {
+  readonly stdout = new EventEmitter();
+  readonly stderr = new EventEmitter();
+  readonly kill = vi.fn(() => true);
+  constructor(
+    readonly command: string,
+    readonly args: string[],
+    readonly options: Record<string, unknown>,
+  ) {
+    super();
+  }
+}
+
+function fakeProvider(over: Partial<ProviderAdapter> & { id: string }): ProviderAdapter {
+  return {
+    local: false,
+    capabilities: ["t2i", "i2i_multiref"],
+    limits: {},
+    qualityPrior: 0.8,
+    price: { unit: "per_output", usd: 0.02 },
+    generate: async () => {
+      throw new Error("no paid call in tests");
+    },
+    ...over,
+  };
+}
+
+function validPngBytes(): Uint8Array {
+  return new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]);
+}
+
+async function connectTestClient(deps: McpServerDeps) {
+  const server = createMcpServer(deps);
+  const client = new Client({ name: "mcp-phase3-4-test", version: "1.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  return {
+    server,
+    client,
+    close: async () => {
+      await Promise.all([client.close(), server.close()]);
+    },
+  };
+}
+
+describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
+  let rootDir: string;
+  let allowedDir: string;
+  let outsideDir: string;
+  let store: FsAssetStore;
+  let repo: EpisodeRepo;
+  let projectRepo: ProjectRepo;
+  let children: FakeChild[];
+  let spawnMock: ReturnType<typeof vi.fn>;
+  let entries: CostEntry[];
+  let providers: ProviderAdapter[];
+
+  const createDeps = (locale: MessageLocale = "en", over: Partial<McpServerDeps> = {}): McpServerDeps => {
+    const jobs = createJobRunner({
+      rootDir,
+      store,
+      spawnImpl: spawnMock as unknown as SpawnFn,
+    });
+    return {
+      rootDir,
+      store,
+      repo,
+      ledgerSnapshot: async () => ({ entries, revision: `rev-${entries.length}` }),
+      estimateContext: async () => ({ providers, latency: {}, models: {} }),
+      providers,
+      jobs,
+      workDirOf: (id: string) => join(rootDir, ".data", "episodes", id),
+      locale,
+      allowedDirs: [allowedDir],
+      maxBudgetUsd: 10,
+      pollIntervalMs: 10,
+      maxWaitSec: 2,
+      ...over,
+    };
+  };
+
+  beforeEach(() => {
+    rootDir = mkdtempSync(join(tmpdir(), "ys-mcp-p34-"));
+    allowedDir = join(rootDir, "allowed");
+    outsideDir = join(rootDir, "outside");
+    mkdirSync(join(rootDir, ".data", "episodes"), { recursive: true });
+    mkdirSync(allowedDir, { recursive: true });
+    mkdirSync(outsideDir, { recursive: true });
+    store = new FsAssetStore(join(rootDir, ".data", "assets"));
+    repo = new EpisodeRepo(store);
+    projectRepo = new ProjectRepo(store);
+    children = [];
+    spawnMock = vi.fn((command: string, args: string[], options: Record<string, unknown>) => {
+      const child = new FakeChild(command, args, options);
+      children.push(child);
+      return child;
+    });
+    entries = [];
+    providers = [fakeProvider({ id: "fake:t2i", capabilities: ["t2i", "i2i_multiref"] })];
+    setRedactedSecrets([]);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    resetRuntimeEnv();
+    setRedactedSecrets([]);
+    rmSync(rootDir, { recursive: true, force: true });
+  });
+
+  it("exposes all Phase 1–4 tools and Phase 3 resources with secret redaction", async () => {
+    setRedactedSecrets(["SUPER_SECRET_KEY_123"]);
+    const charId = "abcdef12".padEnd(32, "0");
+    const charKey = `library/vector/character/${charId}.svg`;
+    await store.put(
+      charKey,
+      new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><circle cx="20" cy="20" r="10" fill="#1d2b53"/></svg>'),
+    );
+    await putJson(store, `${charKey}.json`, {
+      check: { kind: "character", name: "Ada", recognizable: 9, passed: true, defects: [], attempts: 1, sources: [], refs: [] },
+      identity: {
+        name: "Ada",
+        description: "Secret note SUPER_SECRET_KEY_123",
+        role: "presenter",
+        bank: true,
+        pack: "flat-explainer",
+        artStyle: "flat",
+        lineStyle: "outline",
+        episodes: [],
+        mascotOf: [],
+      },
+    });
+
+    const project = await projectRepo.create("Resource Project");
+    const work = await projectRepo.createWork(project.id, "photo", { prompt: "Photo with SUPER_SECRET_KEY_123", budgetUsd: 2 });
+    await addGalleryItem(store, validPngBytes(), {
+      media: "image",
+      mimeType: "image/png",
+      source: { kind: "photo", projectId: project.id, workId: work.id, stage: "generate" },
+      title: "Img SUPER_SECRET_KEY_123",
+      characterIds: [],
+      tags: [],
+    });
+
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const tools = await conn.client.listTools();
+      expect(tools.tools.map((t) => t.name)).toEqual(
+        expect.arrayContaining([
+          "bank_list",
+          "bank_show",
+          "bank_add",
+          "gallery_list",
+          "gallery_get_image",
+          "work_list",
+          "work_show",
+          "work_create",
+          "work_run",
+          "work_approve",
+          "work_cancel",
+          "work_outputs",
+          "styles_list",
+          "settings_models_get",
+          "settings_models_set",
+          "settings_providers_get",
+        ]),
+      );
+
+      const listedRes = await conn.client.listResources();
+      expect(listedRes.resources.map((r) => r.uri)).toEqual(
+        expect.arrayContaining(["ys://episodes", "ys://bank", "ys://gallery"]),
+      );
+
+      const templates = await conn.client.listResourceTemplates();
+      expect(templates.resourceTemplates.map((t) => t.uriTemplate)).toEqual(
+        expect.arrayContaining(["ys://episodes/{id}", "ys://works/{id}"]),
+      );
+
+      const bankRes = await conn.client.readResource({ uri: "ys://bank" });
+      const bankText = (bankRes.contents[0] as { text: string }).text;
+      expect(bankText).not.toContain("SUPER_SECRET_KEY_123");
+      expect(JSON.parse(bankText).total).toBe(1);
+
+      const galRes = await conn.client.readResource({ uri: "ys://gallery" });
+      const galText = (galRes.contents[0] as { text: string }).text;
+      expect(galText).not.toContain("SUPER_SECRET_KEY_123");
+      expect(JSON.parse(galText).total).toBe(1);
+
+      const workRes = await conn.client.readResource({ uri: `ys://works/${work.id}` });
+      const workText = (workRes.contents[0] as { text: string }).text;
+      expect(workText).not.toContain("SUPER_SECRET_KEY_123");
+      expect(JSON.parse(workText).work.id).toBe(work.id);
+
+      await expect(conn.client.readResource({ uri: "ys://works/missing-work" })).rejects.toThrow(/Work not found/);
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("runs bank_list, bank_show (with optional image), bank_add (allowed dirs), gallery_list, and gallery_get_image", async () => {
+    const charId = "12345678".padEnd(32, "0");
+    const charKey = `library/vector/character/${charId}.svg`;
+    await store.put(
+      charKey,
+      new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="40" height="40" fill="#2e86ab"/></svg>'),
+    );
+    await putJson(store, `${charKey}.json`, {
+      check: { kind: "character", name: "Mina", recognizable: 9, passed: true, defects: [], attempts: 1, sources: [], refs: [] },
+      identity: { name: "Mina", description: "Host", role: "presenter", bank: true, pack: "flat-explainer", artStyle: "flat", lineStyle: "outline", episodes: [], mascotOf: ["Tech"] },
+    });
+
+    const project = await projectRepo.create("Media Gallery");
+    const work = await projectRepo.createWork(project.id, "photo", { prompt: "Cafe", budgetUsd: 1 });
+    const imgItem = await addGalleryItem(store, validPngBytes(), {
+      media: "image",
+      mimeType: "image/png",
+      source: { kind: "photo", projectId: project.id, workId: work.id, stage: "generate" },
+      title: "Cafe shot",
+      characterIds: [],
+      tags: [],
+    });
+
+    const refPath = join(allowedDir, "mina-ref.png");
+    const outsidePath = join(outsideDir, "outside.png");
+    writeFileSync(refPath, validPngBytes());
+    writeFileSync(outsidePath, validPngBytes());
+
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const bankList = await conn.client.callTool({ name: "bank_list", arguments: { series: "tech", bankOnly: true } });
+      expect((bankList.structuredContent as { total: number }).total).toBe(1);
+
+      const bankShow = await conn.client.callTool({ name: "bank_show", arguments: { id: "12345678", includeImage: true } });
+      expect(bankShow.isError).not.toBe(true);
+      expect(bankShow.content).toHaveLength(2);
+      expect((bankShow.content as unknown[])[1]).toMatchObject({ type: "image", mimeType: "image/png" });
+
+      const bankShowErr = await conn.client.callTool({ name: "bank_show", arguments: { id: "nope" } });
+      expect(bankShowErr.isError).toBe(true);
+      expect(bankShowErr.structuredContent).toMatchObject({ code: "err.bank.notFound" });
+
+      const bankAddBadPath = await conn.client.callTool({
+        name: "bank_add",
+        arguments: { name: "Ali", description: "Engineer", pack: "flat-explainer", referenceImages: [outsidePath] },
+      });
+      expect(bankAddBadPath.isError).toBe(true);
+      expect(bankAddBadPath.structuredContent).toMatchObject({ code: "mcp.files.outsideAllowedDirs" });
+
+      const bankAddOk = await conn.client.callTool({
+        name: "bank_add",
+        arguments: { name: "Ali", description: "Engineer", pack: "flat-explainer", referenceImages: [refPath] },
+      });
+      expect(bankAddOk.isError).not.toBe(true);
+      expect((bankAddOk.structuredContent as { ok: boolean; referenceUploads: unknown[] }).referenceUploads).toHaveLength(1);
+      expect(children.at(-1)?.args).toEqual(expect.arrayContaining(["bank", "add", "--reference-images"]));
+      children.at(-1)?.emit("exit", 0, null);
+
+      const galList = await conn.client.callTool({ name: "gallery_list", arguments: { kind: "photo", projectId: project.id } });
+      expect((galList.structuredContent as { total: number }).total).toBe(1);
+
+      const galImg = await conn.client.callTool({ name: "gallery_get_image", arguments: { itemId: imgItem.id } });
+      expect(galImg.isError).not.toBe(true);
+      expect((galImg.content as unknown[])[0]).toMatchObject({ type: "image", mimeType: "image/png" });
+      expect(galImg.structuredContent).toMatchObject({ itemId: imgItem.id, key: imgItem.key });
+
+      const galImgErr = await conn.client.callTool({ name: "gallery_get_image", arguments: { key: `gallery/blobs/${"e".repeat(64)}.png` } });
+      expect(galImgErr.isError).toBe(true);
+      expect(galImgErr.structuredContent).toMatchObject({ code: "mcp.gallery.badKey" });
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("creates, lists, shows, runs (with wait/progress), approves, cancels, and exports works across all 4 kinds", async () => {
+    const project = await projectRepo.create("All Works");
+    const deps = createDeps("en", { maxBudgetUsd: 5 });
+    const origStart = deps.jobs.start.bind(deps.jobs);
+    let autoExit = false;
+    deps.jobs.start = async (...args) => {
+      const res = await origStart(...args);
+      const childIdx = children.length - 1;
+      if (autoExit) setTimeout(() => children[childIdx]?.emit("exit", 0, null), 20);
+      return res;
+    };
+
+    const conn = await connectTestClient(deps);
+    try {
+      // 1. Photo work: budget required & capped by YS_MCP_MAX_BUDGET_USD
+      const photoOverCap = await conn.client.callTool({
+        name: "work_create",
+        arguments: { kind: "photo", projectId: project.id, prompt: "Mountain", budgetUsd: 8 },
+      });
+      expect(photoOverCap.isError).toBe(true);
+      expect(photoOverCap.structuredContent).toMatchObject({ code: "api.budget.exceedsMax" });
+
+      const photoCreated = await conn.client.callTool({
+        name: "work_create",
+        arguments: { kind: "photo", projectId: project.id, prompt: "Mountain", budgetUsd: 2 },
+      });
+      expect(photoCreated.isError).not.toBe(true);
+      expect((photoCreated.structuredContent as { job: null }).job).toBeNull();
+
+      // 2. Character work with inline newCharacter creation
+      const charCreated = await conn.client.callTool({
+        name: "work_create",
+        arguments: {
+          kind: "character",
+          projectId: project.id,
+          budgetUsd: 2,
+          newCharacter: { name: "Leo", description: "Red scarf" },
+        },
+      });
+      expect(charCreated.isError).not.toBe(true);
+      const charWorkId = (charCreated.structuredContent as { workId: string }).workId;
+
+      // 3. Model3d work: create -> approve gate -> rebuild -> wait
+      const modelCreated = await conn.client.callTool({
+        name: "work_create",
+        arguments: { kind: "model3d", projectId: project.id, prompt: "Wooden crate", stylePackId: "flat-explainer" },
+      });
+      expect(modelCreated.isError).not.toBe(true);
+      const modelWorkId = (modelCreated.structuredContent as { workId: string }).workId;
+
+      const glb = await exportModel3dGlb({
+        title: "Crate",
+        summary: "Crate",
+        parts: [{ name: "box1", kind: "box", position: { x: 0, y: 0.5, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 }, color: "#8b5a2b", roughness: 0.7, metalness: 0.1 }],
+      });
+      const glbItem = await addGalleryItem(store, glb, {
+        media: "model3d",
+        mimeType: "model/gltf-binary",
+        source: { kind: "model3d", projectId: project.id, workId: modelWorkId, stage: "build" },
+        characterIds: [],
+        tags: ["model3d"],
+      });
+      const modelState = (await projectRepo.getWork(project.id, modelWorkId))!;
+      modelState.input.model3dOutput = { fileKey: glbItem.key, mimeType: "model/gltf-binary", bytes: glb.byteLength, partsCount: 1, groups: [], galleryItemId: glbItem.id };
+      modelState.done = { plan: "t", build: "t" };
+      modelState.waitingFor = "preview";
+      await projectRepo.saveWork(modelState);
+
+      const missingApproveArg = await conn.client.callTool({ name: "work_approve", arguments: { workId: modelWorkId } });
+      expect(missingApproveArg.isError).toBe(true);
+      expect(missingApproveArg.structuredContent).toMatchObject({ code: "mcp.work.approveMissing" });
+
+      const modelApproved = await conn.client.callTool({
+        name: "work_approve",
+        arguments: { workId: modelWorkId, gate: "preview" },
+      });
+      expect(modelApproved.isError).not.toBe(true);
+
+      autoExit = true;
+      const modelRebuilt = await conn.client.callTool({
+        name: "work_approve",
+        arguments: { workId: modelWorkId, action: "rebuild", wait: 1 },
+      });
+      expect(modelRebuilt.structuredContent).toMatchObject({ waited: true, completed: true });
+      autoExit = false;
+
+      // 4. Game-asset work: maxCostUsd conversion, waiting review gate, atlas export to allowedDirs only
+      const badGameCap = await conn.client.callTool({
+        name: "work_create",
+        arguments: { kind: "game-asset", assetType: "icon", names: ["Sword"], styleDescription: "pixel", maxCostUsd: 0 },
+      });
+      expect(badGameCap.isError).toBe(true);
+      expect(badGameCap.structuredContent).toMatchObject({ code: "err.gameAsset.capRequired" });
+
+      const gameCreated = await conn.client.callTool({
+        name: "work_create",
+        arguments: { kind: "game-asset", assetType: "icon", names: ["Sword"], styleDescription: "pixel", maxCostUsd: 2 },
+      });
+      expect(gameCreated.isError).not.toBe(true);
+      const gameProjId = (gameCreated.structuredContent as { projectId: string }).projectId;
+      const gameWorkId = (gameCreated.structuredContent as { workId: string }).workId;
+
+      const gameStored = (await projectRepo.getWork(gameProjId, gameWorkId))!;
+      gameStored.waitingFor = "review";
+      await projectRepo.saveWork(gameStored);
+
+      const gameApproved = await conn.client.callTool({
+        name: "work_approve",
+        arguments: { workId: gameWorkId, gate: "review" },
+      });
+      expect(gameApproved.isError).not.toBe(true);
+
+      const atlasId = "atlas-mcp";
+      const manifestKey = `projects/${gameProjId}/works/${gameWorkId}/atlas/${atlasId}/manifest.json`;
+      const sheetKey = `projects/${gameProjId}/works/${gameWorkId}/atlas/${atlasId}/sheet.png`;
+      const previewKey = `projects/${gameProjId}/works/${gameWorkId}/atlas/${atlasId}/preview.png`;
+      await store.put(manifestKey, new TextEncoder().encode('{"atlas":1}'));
+      await store.put(sheetKey, validPngBytes());
+      await store.put(previewKey, validPngBytes());
+
+      const gameAfter = (await projectRepo.getWork(gameProjId, gameWorkId))!;
+      gameAfter.done.atlas = "2026-12-06T00:00:00.000Z";
+      gameAfter.input = { ...gameAfter.input, atlasId, atlasManifestKey: manifestKey, atlasSheetKey: sheetKey, atlasPreviewKey: previewKey };
+      await projectRepo.saveWork(gameAfter);
+
+      const badExport = await conn.client.callTool({
+        name: "work_outputs",
+        arguments: { workId: gameWorkId, exportDir: outsideDir },
+      });
+      expect(badExport.isError).toBe(true);
+      expect(badExport.structuredContent).toMatchObject({ code: "mcp.files.outsideAllowedDirs" });
+
+      const exportTarget = join(allowedDir, "exported-atlas");
+      const okExport = await conn.client.callTool({
+        name: "work_outputs",
+        arguments: { workId: gameWorkId, exportDir: exportTarget },
+      });
+      expect(okExport.isError).not.toBe(true);
+      expect(readFileSync(join(exportTarget, "manifest.json"), "utf8")).toBe('{"atlas":1}');
+
+      // work_list & work_show
+      const listRes = await conn.client.callTool({ name: "work_list", arguments: { kind: "all" } });
+      expect((listRes.structuredContent as { total: number }).total).toBeGreaterThanOrEqual(4);
+
+      const showRes = await conn.client.callTool({ name: "work_show", arguments: { workId: modelWorkId, projectId: project.id } });
+      expect(showRes.structuredContent).toMatchObject({ work: { id: modelWorkId } });
+
+      // work_run with progress notification, error activity & timeout, plus work_cancel
+      const progEvents: number[] = [];
+      const runTimeout = await conn.client.callTool(
+        { name: "work_run", arguments: { workId: charWorkId, wait: 0.04 } },
+        undefined,
+        { onprogress: (p) => progEvents.push(p.progress) },
+      );
+      expect(runTimeout.structuredContent).toMatchObject({ waited: true, completed: false, timedOut: true });
+      expect(progEvents.length).toBeGreaterThan(0);
+
+      const cancelled = await conn.client.callTool({ name: "work_cancel", arguments: { workId: charWorkId } });
+      expect(cancelled.structuredContent).toMatchObject({ ok: true, cancelled: true });
+      children.at(-1)?.emit("exit", 0, null);
+
+      // work_run completion on exit + startRun=true in work_create
+      autoExit = true;
+      const runDone = await conn.client.callTool({ name: "work_run", arguments: { workId: charWorkId, wait: 1 } });
+      expect(runDone.structuredContent).toMatchObject({ waited: true, completed: true });
+
+      const createAndRun = await conn.client.callTool({
+        name: "work_create",
+        arguments: { kind: "photo", projectId: project.id, prompt: "Forest", budgetUsd: 1, startRun: true, wait: 1 },
+      });
+      expect(createAndRun.structuredContent).toMatchObject({ waited: true, completed: true });
+
+      // Error state and localized text in waitForWorkRun
+      const errWork = await projectRepo.getWork(project.id, charWorkId);
+      errWork!.lastError = { stage: "generate", message: "Hata", text: msg("err.photo.noOutput"), at: "2026-12-06T00:00:00.000Z" };
+      errWork!.activity = [{ at: "2026-12-06T00:00:00.000Z", stage: "generate", level: "error", msg: "boom" }];
+      await projectRepo.saveWork(errWork!);
+      autoExit = true;
+      const notifySpy = vi.spyOn(conn.server.server, "notification").mockRejectedValueOnce(new Error("notify drop"));
+      const runAfterErr = await conn.client.callTool(
+        { name: "work_run", arguments: { workId: charWorkId, wait: 1 } },
+        undefined,
+        { onprogress: () => undefined },
+      );
+      expect(runAfterErr.structuredContent).toMatchObject({
+        waited: true,
+        completed: true,
+        lastError: { stage: "generate" },
+      });
+      notifySpy.mockRestore();
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("exposes styles_list and Phase 4 settings_models_get/set and settings_providers_get without exposing secrets", async () => {
+    await putJson(store, STYLE_SAMPLES_KEY, {
+      "flat-explainer": { character: "library/vector/character/c1.svg", background: "library/vector/background/b1.svg", source: "library", at: "2026-12-06T00:00:00.000Z" },
+    });
+    await saveAcpSettings(store, { backends: [{ ...AGY_BACKEND, models: [{ id: "m1", name: "M1" }] }] });
+
+    const openaiCfg: OpenAiProviderConfig[] = [
+      {
+        id: "openai-test",
+        label: "Test OpenAI",
+        baseUrl: "http://127.0.0.1:11434/v1",
+        enabled: true,
+        capabilities: { chat: true },
+        models: { chat: ["llama3"] },
+        billing: { kind: "free" },
+        qualityPrior: 0.8,
+      },
+    ];
+
+    const deps = createDeps("tr", {
+      baseEnv: {
+        YS_OPENAI_PROVIDERS: JSON.stringify(openaiCfg),
+        OPENAI_COMPAT_KEY__OPENAI_TEST: "sk-live-secret-do-not-expose",
+      },
+    });
+    const conn = await connectTestClient(deps);
+    try {
+      const stylesAll = await conn.client.callTool({ name: "styles_list", arguments: {} });
+      expect((stylesAll.structuredContent as { total: number }).total).toBeGreaterThan(20);
+
+      const stylesSampled = await conn.client.callTool({ name: "styles_list", arguments: { hasSamples: true } });
+      expect((stylesSampled.structuredContent as { total: number; styles: { id: string }[] }).styles.map((s) => s.id)).toEqual(["flat-explainer"]);
+
+      const styles3d = await conn.client.callTool({ name: "styles_list", arguments: { figureOnly: true } });
+      expect((styles3d.structuredContent as { total: number }).total).toBeGreaterThan(0);
+
+      const setModels = await conn.client.callTool({
+        name: "settings_models_set",
+        arguments: { models: { screenwriter: "claude-haiku-5-5", "unknown-role": "claude-haiku-5-5" } },
+      });
+      expect(setModels.structuredContent).toMatchObject({
+        ok: true,
+        models: { screenwriter: "claude-haiku-5-5" },
+        ignoredKeys: ["unknown-role"],
+      });
+
+      const mergedModels = await conn.client.callTool({
+        name: "settings_models_set",
+        arguments: { models: { director: "acp:agy:m1" }, merge: true },
+      });
+      expect(mergedModels.structuredContent).toMatchObject({
+        models: { screenwriter: "claude-haiku-5-5", director: "acp:agy:m1" },
+      });
+
+      const getModels = await conn.client.callTool({ name: "settings_models_get", arguments: {} });
+      expect(getModels.structuredContent).toMatchObject({
+        models: { screenwriter: "claude-haiku-5-5", director: "acp:agy:m1" },
+        effectiveDefaults: { screenwriter: "claude-haiku-5-5" },
+      });
+
+      const providersRes = await conn.client.callTool({ name: "settings_providers_get", arguments: {} });
+      const rawJson = JSON.stringify(providersRes.structuredContent);
+      expect(rawJson).not.toContain("sk-live-secret-do-not-expose");
+      expect(providersRes.structuredContent).toMatchObject({
+        openaiProviders: [{ id: "openai-test", hasKey: true }],
+        acpBackends: [{ id: "agy", allowed: true }],
+        readOnly: { secretsEditable: false, acpWritable: false },
+      });
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("covers remaining Phase 3 tool branches (defaults, resource title fallbacks, lock catch, done status, approve variants)", async () => {
+    const project = await projectRepo.create("Edge Branch Project");
+    // Prompt olmadan yalnızca title ve ne title ne prompt içeren work kaynak listesi
+    await projectRepo.createWork(project.id, "model3d", { title: "Titled 3D" });
+    const bareWork = await projectRepo.createWork(project.id, "photo", { budgetUsd: 1 });
+    // Done fotoğraf işi + yalnızca error mesajlı iş (waitForWorkRun içinde done ve running/no-stage yolları için)
+    const doneWork = await projectRepo.createWork(project.id, "photo", { prompt: "Done Shot", budgetUsd: 1 });
+    doneWork.done = { brief: "t", prompt: "t", generate: "t", review: "t" };
+    await projectRepo.saveWork(doneWork);
+    const errPlainWork = await projectRepo.createWork(project.id, "photo", { prompt: "Plain Err Shot", budgetUsd: 1 });
+    errPlainWork.lastError = { stage: "check", message: "raw plain message", at: "2026-12-06T00:00:00.000Z" };
+    await projectRepo.saveWork(errPlainWork);
+
+    const charId = "87654321".padEnd(32, "0");
+    const charKey = `library/vector/character/${charId}.svg`;
+    await store.put(charKey, new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"></svg>'));
+    await putJson(store, `${charKey}.json`, {
+      check: { kind: "character", name: "Ece", recognizable: 9, passed: true, defects: [], attempts: 1, sources: [], refs: [] },
+      identity: { name: "Ece", description: "Guide", bank: true, pack: "flat-explainer", artStyle: "flat", lineStyle: "outline", episodes: [], mascotOf: [] },
+    });
+    const imgItem = await addGalleryItem(store, validPngBytes(), {
+      media: "image",
+      mimeType: "image/png",
+      source: { kind: "photo", projectId: project.id, workId: bareWork.id, stage: "generate" },
+      characterIds: [],
+      tags: [],
+    });
+
+    const deps = createDeps("en", { pollIntervalMs: undefined, maxWaitSec: undefined, maxImageBytes: undefined });
+    const origStart = deps.jobs.start.bind(deps.jobs);
+    deps.jobs.start = async (...args) => {
+      const res = await origStart(...args);
+      const childIdx = children.length - 1;
+      setTimeout(() => children[childIdx]?.emit("exit", 0, null), 10);
+      return res;
+    };
+
+    const conn = await connectTestClient(deps);
+    try {
+      // Resource list fallback titles + bank_show without includeImage + gallery_get_image without maxImageBytes
+      const templates = await conn.client.listResources();
+      expect(templates.resources.some((r) => r.uri === `ys://works/${bareWork.id}`)).toBe(true);
+
+      const bankNoImg = await conn.client.callTool({ name: "bank_show", arguments: { id: charId } });
+      expect(bankNoImg.content).toHaveLength(1);
+
+      const galDefaultCap = await conn.client.callTool({ name: "gallery_get_image", arguments: { itemId: imgItem.id } });
+      expect(galDefaultCap.isError).not.toBe(true);
+
+      // work_create: missing projectId, nested input override + existing maxCostMicroUsd, startRun without wait
+      const missingProj = await conn.client.callTool({
+        name: "work_create",
+        arguments: { kind: "photo", projectId: "missing-proj", prompt: "Sea", budgetUsd: 1 },
+      });
+      expect(missingProj.isError).toBe(true);
+      expect(missingProj.structuredContent).toMatchObject({ code: "err.work.projectMissing" });
+
+      const gameMicro = await conn.client.callTool({
+        name: "work_create",
+        arguments: {
+          kind: "game-asset",
+          projectId: project.id,
+          input: { projectId: project.id, assetType: "icon", names: ["Shield"], styleDescription: "pixel", maxCostMicroUsd: 1_500_000 },
+        },
+      });
+      expect(gameMicro.isError).not.toBe(true);
+      const gmWorkId = (gameMicro.structuredContent as { workId: string }).workId;
+
+      // game-asset waiting review -> work_run returns job: null (no wait) + approve using `approve: "review"` + work_cancel idle
+      const gmStored = (await projectRepo.getWork(project.id, gmWorkId))!;
+      gmStored.waitingFor = "review";
+      await projectRepo.saveWork(gmStored);
+
+      const runWaiting = await conn.client.callTool({ name: "work_run", arguments: { workId: gmWorkId } });
+      expect(runWaiting.structuredContent).toMatchObject({ job: null });
+
+      const approveDirect = await conn.client.callTool({ name: "work_approve", arguments: { workId: gmWorkId, approve: "review" } });
+      expect(approveDirect.structuredContent).toMatchObject({ ok: true });
+
+      const cancelIdle = await conn.client.callTool({ name: "work_cancel", arguments: { workId: bareWork.id } });
+      expect(cancelIdle.structuredContent).toMatchObject({ cancelled: false });
+
+      // work_approve model3d via action without gate + unknown gate on model3d
+      const mOther = await projectRepo.createWork(project.id, "model3d", { prompt: "Box" });
+      const badAction = await conn.client.callTool({ name: "work_approve", arguments: { workId: mOther.id, gate: "other" } });
+      expect(badAction.isError).toBe(true);
+
+      const badPhotoApprove = await conn.client.callTool({ name: "work_approve", arguments: { workId: bareWork.id, action: "approve" } });
+      expect(badPhotoApprove.isError).toBe(true);
+
+      // work_run without wait + work_run with wait on done work (activity yok, lock get throws -> catch, status=done, pct=100, msg=done)
+      const noWaitRun = await conn.client.callTool({ name: "work_run", arguments: { workId: bareWork.id } });
+      expect(noWaitRun.isError).not.toBe(true);
+      await new Promise((r) => setTimeout(r, 25));
+
+      const origGet = store.get.bind(store);
+      const lockSpy = vi.spyOn(store, "get").mockImplementation(async (k) => {
+        if (k.includes("/lock")) throw new Error("lock boom");
+        return origGet(k);
+      });
+      const doneRunWait = await conn.client.callTool(
+        { name: "work_run", arguments: { workId: doneWork.id, wait: 1 } },
+        undefined,
+        { onprogress: () => undefined },
+      );
+      expect(doneRunWait.structuredContent).toMatchObject({
+        waited: true,
+        completed: true,
+      });
+      const errPlainWait = await conn.client.callTool({ name: "work_run", arguments: { workId: errPlainWork.id, wait: 1 } });
+      expect(errPlainWait.structuredContent).toMatchObject({
+        waited: true,
+        completed: true,
+        lastError: { message: "raw plain message" },
+      });
+      lockSpy.mockRestore();
+
+      // work_run wait with empty activity while running (stageName + running message branch)
+      const runningWork = await projectRepo.createWork(project.id, "photo", { prompt: "River", budgetUsd: 1 });
+      const rStatus = await conn.client.callTool({ name: "work_run", arguments: { workId: runningWork.id, wait: 0.5 } });
+      expect(rStatus.structuredContent).toMatchObject({ waited: true, completed: true });
+    } finally {
+      await conn.close();
+    }
+  });
+});

@@ -183,6 +183,8 @@ async function main(): Promise<void> {
       pack: { type: "string" },
       role: { type: "string" },
       reference: { type: "string" },
+      "reference-images": { type: "string" },
+      "character-id": { type: "string" },
       remove: { type: "boolean", default: false },
       curate: { type: "boolean", default: false },
       line: { type: "string" },
@@ -370,7 +372,16 @@ async function main(): Promise<void> {
     const log = (m: string) => console.error(m);
     const gateway = new MediaGateway({ providers, store, ledger, log: (m) => log(`  · ${m}`) });
     const pipeline = new EpisodePipeline({ gateway, store, ledger, workDir: WORK_DIR, log, agentDeps: { log } });
-    return bankCommand({ pipeline, store, print: (l) => console.log(l) }, positionals[1], positionals[2], values);
+    return bankCommand(
+      { pipeline, store, print: (l) => console.log(l) },
+      positionals[1],
+      positionals[2],
+      {
+        ...values,
+        referenceImages: values["reference-images"],
+        characterId: values["character-id"],
+      },
+    );
   }
 
   if (command === "episode" || command === "render-demo") {

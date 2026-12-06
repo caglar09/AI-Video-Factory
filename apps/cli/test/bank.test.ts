@@ -69,6 +69,12 @@ describe("bank komutu", () => {
     await expect(bankCommand(deps, "add", undefined, { name: "Mina", desc: "x", pack: "flat-explainer", referenceImages: "not-json" })).rejects.toThrow("Karakter kimlik kartı görsel referansları geçersiz");
     await expect(bankCommand(deps, "add", undefined, { name: "Mina", desc: "x", pack: "flat-explainer", referenceImages: "{}" })).rejects.toThrow("Karakter kimlik kartı görsel referansları geçersiz");
     await expect(bankCommand(deps, "add", undefined, { name: "Mina", desc: "x", pack: "flat-explainer", referenceImages: JSON.stringify([{ key: `gallery/blobs/${"b".repeat(64)}.png`, mimeType: "image/png" }]) })).rejects.toThrow("görseli bulunamadı");
+    await expect(bankCommand(deps, "add", undefined, { name: "Mina", desc: "x", pack: "flat-explainer", referenceImages: JSON.stringify([null]) })).rejects.toThrow("referansları geçersiz");
+
+    const uploadKey = `uploads/footage/${"c".repeat(24)}.png`;
+    store.map.set(uploadKey, new Uint8Array([9, 8, 7]));
+    await bankCommand(deps, "add", undefined, { name: "Mina2", desc: "Upload ref", pack: "flat-explainer", referenceImages: JSON.stringify([{ key: uploadKey, mimeType: "image/png" }]) });
+    expect((deps.pipeline.createBankCharacter as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0].referenceIdentity).toBe(uploadKey);
   });
 
   it("mascot: kısa kimlikle eklenir ve çıkarılır; eksik bilgi ve bilinmeyen alt komut hata", async () => {

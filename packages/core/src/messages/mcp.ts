@@ -52,4 +52,52 @@ export const MCP_MESSAGES = {
     tr: "Hata ile durdu",
     en: "Stopped with error",
   },
+  "mcp.gallery.missingTarget": {
+    tr: "Galeri öğesi kimliği (itemId) veya depo anahtarı (key) belirtilmelidir.",
+    en: "Either a gallery itemId or store key must be provided.",
+  },
+  "mcp.gallery.badKey": {
+    tr: "Geçersiz galeri görsel anahtarı veya kayıtlı bir galeri öğesine ait değil: {key}",
+    en: "Invalid gallery image key or key does not belong to a gallery item: {key}",
+  },
+  "mcp.work.notFound": {
+    tr: "Üretim işi bulunamadı: {id}",
+    en: "Work not found: {id}",
+  },
+  "mcp.work.missingKind": {
+    tr: "İş türü (kind: photo, character, model3d, game-asset) gereklidir.",
+    en: "Work kind (photo, character, model3d, game-asset) is required.",
+  },
+  "mcp.work.approveMissing": {
+    tr: "Onay veya yeniden kurma eylemi (action veya approve) belirtilmelidir.",
+    en: "An approval or rebuild action (action or approve) must be provided.",
+  },
+  "mcp.files.notDirectory": {
+    tr: "Hedef klasör yolu geçerli bir klasör değil veya sembolik bağ içeriyor: {path}",
+    en: "Target path is not a valid directory or traverses a symbolic link: {path}",
+  },
+  "mcp.http.missingToken": {
+    tr: "Streamable HTTP aktarımı için kabuk ortamında YS_MCP_HTTP_TOKEN ayarlı olmalıdır.",
+    en: "YS_MCP_HTTP_TOKEN must be configured in the shell environment to start Streamable HTTP transport.",
+  },
+  "mcp.http.badPort": {
+    tr: "Geçersiz YS_MCP_HTTP_PORT değeri: {port}",
+    en: "Invalid YS_MCP_HTTP_PORT value: {port}",
+  },
+  "mcp.http.unauthorized": {
+    tr: "Yetkisiz istek: geçerli Bearer belirteci gerekli.",
+    en: "Unauthorized request: a valid Bearer token is required.",
+  },
+  "mcp.http.forbiddenHost": {
+    tr: "İzin verilmeyen Host başlığı: {host}",
+    en: "Host header is not allowed: {host}",
+  },
+  "mcp.http.forbiddenOrigin": {
+    tr: "İzin verilmeyen Origin veya çapraz köken isteği.",
+    en: "Origin header is not allowed or cross-origin request was rejected.",
+  },
+  "mcp.http.badSession": {
+    tr: "Geçersiz veya süresi dolmuş MCP oturumu.",
+    en: "Invalid or expired MCP session.",
+  },
 } as const;
