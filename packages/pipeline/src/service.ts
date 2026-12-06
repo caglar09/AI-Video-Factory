@@ -1,12 +1,15 @@
-import { existsSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { constants as fsConstants, existsSync, lstatSync, realpathSync } from "node:fs";
+import { open, readFile, rm, stat } from "node:fs/promises";
+import { basename, delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   AgentModelOverrides,
   BudgetTier,
+  isLocalizedError,
   LineStyle,
   LocalizedError,
   msg,
+  readRuntimeEnv,
   redactSecrets,
   STYLE_AUTO,
   STYLE_CUSTOM,
@@ -53,7 +56,7 @@ import {
   type Progress,
   type RunStatus,
 } from "./estimate.ts";
-import { UPLOAD_KEY } from "./footage.ts";
+import { FOOTAGE_TYPES, isFootageExt, sniffFootage, UPLOAD_KEY, type FootageExt } from "./footage.ts";
 import { listLibraryCharacters, withBankChoice, type LibraryCharacter } from "./library.ts";
 import { acquireLock } from "./lock.ts";
 import { MOTION } from "./motion.ts";
@@ -161,6 +164,157 @@ export interface CreateEpisodeResult {
 
 const num = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
 
+const IMAGE_FOOTAGE_EXTS = new Set<FootageExt>(["jpg", "jpeg", "png", "webp"]);
+const MCP_IMAGE_MIME: Record<string, "image/png" | "image/jpeg" | "image/webp"> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+};
+
+/** MCP görsel okumalarında tek yanıt için varsayılan boyut sınırı (5 MB). */
+export const MAX_MCP_IMAGE_BYTES = 5 * 1024 * 1024;
+
+/** Kabuk veya runtime yapılandırmasından footage yükleme sınırını (MB) okur. */
+export function resolveFootageMaxMb(): number {
+  return Number(readRuntimeEnv("YS_FOOTAGE_MAX_MB")) || 1024;
+}
+
+/** Yüklenen dosya adını yol ayraçlarından arındırıp en fazla 120 karaktere kısaltır. */
+export function sanitizeFootageName(rawName: string): string {
+  return rawName.replace(/[\\/]/g, "_").trim().slice(-120);
+}
+
+/**
+ * Ham baytları uzantı izin listesi, boyut sınırı ve magic byte imzasıyla doğrulayıp
+ * içerik adresli bekleme alanına (`uploads/footage/<sha24>.<ext>`) yazar.
+ */
+export async function storeFootageUpload(
+  store: AssetStore,
+  params: { name: string; bytes: Uint8Array; maxMb?: number; imagesOnly?: boolean },
+): Promise<{ key: string; name: string; size: number; ext: FootageExt }> {
+  const name = sanitizeFootageName(params.name);
+  const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
+  if (!isFootageExt(ext) || (params.imagesOnly && !IMAGE_FOOTAGE_EXTS.has(ext))) {
+    throw new LocalizedError(msg("api.footage.type", { name: name || "?" }));
+  }
+  const maxMb = params.maxMb ?? resolveFootageMaxMb();
+  const limit = maxMb * 1024 * 1024;
+  if (params.bytes.byteLength > limit) {
+    const err = new LocalizedError(msg("api.footage.tooLarge", { name, mb: maxMb }));
+    throw Object.assign(err, { ysHttpStatus: 413 });
+  }
+  if (!sniffFootage(params.bytes.subarray(0, 16), ext)) {
+    throw new LocalizedError(msg("api.footage.type", { name }));
+  }
+  const key = `uploads/footage/${createHash("sha256").update(params.bytes).digest("hex").slice(0, 24)}.${ext}`;
+  await store.put(key, params.bytes, FOOTAGE_TYPES[ext]);
+  return { key, name, size: params.bytes.byteLength, ext };
+}
+
+function canonicalDir(dirPath: string): string {
+  try {
+    return realpathSync(dirPath);
+  } catch {
+    return resolve(dirPath);
+  }
+}
+
+function isPathInsideDir(baseDir: string, targetPath: string): boolean {
+  const rel = relative(baseDir, targetPath);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+/** Kabuk ortamındaki `YS_MCP_ALLOWED_DIRS` değerinden geçerli mutlak izinli dizinleri çözer. */
+export function resolveAllowedDirs(raw: string | undefined): string[] {
+  if (!raw?.trim()) return [];
+  const dirs: string[] = [];
+  for (const part of raw.split(delimiter)) {
+    const trimmed = part.trim();
+    if (!trimmed || !isAbsolute(trimmed)) continue;
+    dirs.push(canonicalDir(trimmed));
+  }
+  return dirs;
+}
+
+/** Verilen yerel dosya yolunu önce sözlüksel olarak, ardından `realpath` ile çözüp izinli dizinler altında olduğunu doğrular. */
+export function resolveAllowedFilePath(rawPath: string, allowedDirs: readonly string[]): string {
+  if (!allowedDirs.length) throw new LocalizedError(msg("mcp.files.noAllowedDirs"));
+  const candidate = rawPath.trim();
+  if (!candidate || !isAbsolute(candidate)) {
+    throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawPath || "?" }));
+  }
+  const lexicalPath = resolve(candidate);
+  const lexicalAllowed = allowedDirs.some(
+    (dir) => isPathInsideDir(resolve(dir), lexicalPath) || isPathInsideDir(canonicalDir(dir), lexicalPath),
+  );
+  if (!lexicalAllowed) {
+    throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawPath }));
+  }
+  let realPath: string;
+  try {
+    realPath = realpathSync(lexicalPath);
+  } catch {
+    try {
+      if (lstatSync(lexicalPath).isSymbolicLink()) {
+        throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawPath }));
+      }
+    } catch (e) {
+      if (isLocalizedError(e)) throw e;
+    }
+    throw new LocalizedError(msg("mcp.files.notFound", { path: rawPath }));
+  }
+  if (!allowedDirs.some((dir) => isPathInsideDir(canonicalDir(dir), realPath))) {
+    throw new LocalizedError(msg("mcp.files.outsideAllowedDirs", { path: rawPath }));
+  }
+  return realPath;
+}
+
+/** İzinli yerel klasörlerdeki medya dosyalarını `O_RDONLY | O_NOFOLLOW` ile açıp doğrulayarak depo bekleme alanına kopyalar. */
+export async function importLocalFootageFiles(
+  store: AssetStore,
+  filePaths: readonly string[],
+  allowedDirs: readonly string[],
+  opts: { imagesOnly?: boolean; maxMb?: number; maxCount?: number } = {},
+): Promise<{ key: string; name: string; size: number; ext: FootageExt }[]> {
+  if (opts.maxCount !== undefined && filePaths.length > opts.maxCount) {
+    throw new LocalizedError(msg(opts.imagesOnly ? "api.motion.uploads" : "api.footage.uploads"));
+  }
+  const maxMb = opts.maxMb ?? resolveFootageMaxMb();
+  const limit = maxMb * 1024 * 1024;
+  const imported: { key: string; name: string; size: number; ext: FootageExt }[] = [];
+  for (const filePath of filePaths) {
+    const realPath = resolveAllowedFilePath(filePath, allowedDirs);
+    const name = basename(realPath);
+    let handle: Awaited<ReturnType<typeof open>>;
+    try {
+      handle = await open(realPath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    } catch {
+      throw new LocalizedError(msg("mcp.files.notFound", { path: filePath }));
+    }
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) {
+        throw new LocalizedError(msg("mcp.files.notFound", { path: filePath }));
+      }
+      if (info.size > limit) {
+        throw new LocalizedError(msg("api.footage.tooLarge", { name, mb: maxMb }));
+      }
+      const bytes = new Uint8Array(await handle.readFile());
+      imported.push(await storeFootageUpload(store, { name, bytes, maxMb, imagesOnly: opts.imagesOnly }));
+    } finally {
+      await handle.close();
+    }
+  }
+  return imported;
+}
+
+function enforceMaxBudget(budget: number, maxBudgetUsd?: number): void {
+  if (maxBudgetUsd !== undefined && budget > maxBudgetUsd) {
+    throw new LocalizedError(msg("api.budget.exceedsMax", { max: maxBudgetUsd }));
+  }
+}
+
 function markStartFailure(error: unknown): Error {
   const err = error instanceof Error ? error : new Error(String(error));
   return Object.assign(err, { ysHttpStatus: 500 });
@@ -215,15 +369,18 @@ async function persistAndStartEpisode(
   }
 }
 
-async function createYoutubeEpisode(
+/** YouTube analizinden bölüm oluşturur, bütçe tavanını doğrular ve istenirse çalışmayı başlatır. */
+export async function createYoutubeEpisode(
   deps: CreateEpisodeDeps,
   body: CreateEpisodeBody,
-  projectId?: string,
+  options: { projectId?: string; startRun?: boolean; maxBudgetUsd?: number } = {},
 ): Promise<CreateEpisodeResult> {
-  const y = body.youtube!;
+  const projectId = options.projectId ?? (await resolveProjectId(deps.store, body.projectId));
+  const y = body.youtube ?? {};
   if (y.rights !== true) throw new LocalizedError(msg("api.youtube.rights"));
   const budget = Number(body.budgetUsd ?? 5);
   if (!Number.isFinite(budget) || budget <= 0) throw new LocalizedError(msg("api.budget"));
+  enforceMaxBudget(budget, options.maxBudgetUsd);
   const counts = [num(y.count), num(y.minSec), num(y.maxSec)].map((n) => (n !== undefined && Number.isFinite(n) ? n : undefined));
   const youtube = youtubeInput({
     url: typeof y.url === "string" ? y.url : "",
@@ -249,14 +406,16 @@ async function createYoutubeEpisode(
     height: 1920,
     fps: 30,
   });
-  return persistAndStartEpisode(deps, state, { projectId }, "job.youtube", ["episode", "run", state.id]);
+  return persistAndStartEpisode(deps, state, { projectId, startRun: options.startRun }, "job.youtube", ["episode", "run", state.id]);
 }
 
-async function createFootageEpisode(
+/** Yüklenmiş medya kaynaklarından dikey Short (footage) bölümü oluşturur. */
+export async function createFootageEpisode(
   deps: CreateEpisodeDeps,
   body: CreateEpisodeBody,
-  projectId?: string,
+  options: { projectId?: string; startRun?: boolean; maxBudgetUsd?: number } = {},
 ): Promise<CreateEpisodeResult> {
+  const projectId = options.projectId ?? (await resolveProjectId(deps.store, body.projectId));
   const f = body.footage;
   const raw: unknown[] = Array.isArray(f?.uploads) ? f.uploads : [];
   const uploads = raw.flatMap((u) => {
@@ -269,6 +428,7 @@ async function createFootageEpisode(
   if (!Number.isFinite(sec) || sec < 15 || sec > 180) throw new LocalizedError(msg("api.footage.sec"));
   const budget = Number(body.budgetUsd ?? 5);
   if (!Number.isFinite(budget) || budget <= 0) throw new LocalizedError(msg("api.budget"));
+  enforceMaxBudget(budget, options.maxBudgetUsd);
   const texts = (Array.isArray(f!.texts) ? f!.texts : [])
     .filter((t): t is string => typeof t === "string" && Boolean(t.trim()))
     .map((t) => t.trim().slice(0, 60))
@@ -291,15 +451,17 @@ async function createFootageEpisode(
     height: 1920,
     fps: 30,
   });
-  return persistAndStartEpisode(deps, state, { projectId }, "job.script", ["episode", "run", state.id, "--until", "script"]);
+  return persistAndStartEpisode(deps, state, { projectId, startRun: options.startRun }, "job.script", ["episode", "run", state.id, "--until", "script"]);
 }
 
-async function createMotionEpisode(
+/** Hareketli grafik (motion) film bölümü oluşturur ve istenirse senaryo aşamasını başlatır. */
+export async function createMotionEpisode(
   deps: CreateEpisodeDeps,
   body: CreateEpisodeBody,
-  projectId?: string,
+  options: { projectId?: string; startRun?: boolean; maxBudgetUsd?: number } = {},
 ): Promise<CreateEpisodeResult> {
-  const m = body.motion!;
+  const projectId = options.projectId ?? (await resolveProjectId(deps.store, body.projectId));
+  const m = body.motion ?? {};
   if (typeof body.topic !== "string" || !body.topic.trim()) throw new LocalizedError(msg("api.topic"));
   const raw: unknown[] = Array.isArray(m.uploads) ? m.uploads : [];
   const uploads = raw.flatMap((u) => {
@@ -314,6 +476,7 @@ async function createMotionEpisode(
   if (!Number.isFinite(sec) || sec < MOTION.minSec || sec > MOTION.maxSec) throw new LocalizedError(msg("api.motion.sec"));
   const budget = Number(body.budgetUsd ?? 5);
   if (!Number.isFinite(budget) || budget <= 0) throw new LocalizedError(msg("api.budget"));
+  enforceMaxBudget(budget, options.maxBudgetUsd);
   const colors = (Array.isArray(m.colors) ? m.colors : [])
     .filter((c): c is string => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c))
     .slice(0, 6);
@@ -336,7 +499,7 @@ async function createMotionEpisode(
     height: vertical ? 1920 : 1080,
     fps: 30,
   });
-  return persistAndStartEpisode(deps, state, { projectId }, "job.script", ["episode", "run", state.id, "--until", "script"]);
+  return persistAndStartEpisode(deps, state, { projectId, startRun: options.startRun }, "job.script", ["episode", "run", state.id, "--until", "script"]);
 }
 
 async function resolveProjectId(store: AssetStore, rawProjectId: unknown): Promise<string | undefined> {
@@ -378,9 +541,7 @@ export async function createNormalEpisode(
   const budget = Number(body.budgetUsd ?? 20);
   if (!Number.isFinite(minutes) || minutes < 0.5 || minutes > 30) throw new LocalizedError(msg("api.minutes"));
   if (!Number.isFinite(budget) || budget <= 0) throw new LocalizedError(msg("api.budget"));
-  if (options.maxBudgetUsd !== undefined && budget > options.maxBudgetUsd) {
-    throw new LocalizedError(msg("api.budget.exceedsMax", { max: options.maxBudgetUsd }));
-  }
+  enforceMaxBudget(budget, options.maxBudgetUsd);
   const motionMode = NORMAL_MODES.find((m) => m === body.motionMode) ?? "animated";
   const lang = typeof body.lang === "string" && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(body.lang) ? body.lang : "tr";
   if (body.customStyleId !== undefined) {
@@ -447,15 +608,54 @@ export async function createNormalEpisode(
 export async function createEpisode(
   deps: CreateEpisodeDeps,
   body: CreateEpisodeBody,
-  options: { startRun?: boolean } = {},
+  options: { startRun?: boolean; maxBudgetUsd?: number } = {},
 ): Promise<CreateEpisodeResult> {
   const projectId = await resolveProjectId(deps.store, body.projectId);
-  if (body.footage !== undefined) return createFootageEpisode(deps, body, projectId);
-  if (body.youtube !== undefined) return createYoutubeEpisode(deps, body, projectId);
-  if (body.motion !== undefined) return createMotionEpisode(deps, body, projectId);
+  if (body.footage !== undefined) return createFootageEpisode(deps, body, { ...options, projectId });
+  if (body.youtube !== undefined) return createYoutubeEpisode(deps, body, { ...options, projectId });
+  if (body.motion !== undefined) return createMotionEpisode(deps, body, { ...options, projectId });
   return createNormalEpisode(deps, body, options);
 }
 
+async function runMakeYoutubeShorts(
+  deps: Pick<EpisodeActionDeps, "store" | "startJob">,
+  id: string,
+  params: { candidates: unknown; review?: boolean; music?: boolean; startRun?: boolean },
+): Promise<{ ok: true; ids: string[]; review: boolean; jobs: unknown[] }> {
+  const picks = Array.isArray(params.candidates)
+    ? params.candidates.filter((c): c is string => typeof c === "string" && /^c\d{1,2}$/.test(c)).slice(0, 12)
+    : [];
+  if (!picks.length) throw new LocalizedError(msg("api.youtube.candidates"));
+  const review = params.review === true;
+  const created = await createYoutubeShorts(deps.store, id, picks, { review, music: params.music !== false });
+  const jobs: unknown[] = [];
+  if (!review && params.startRun !== false) {
+    for (const s of created) jobs.push(await deps.startJob(s.id, "job.produce", ["episode", "run", s.id]));
+  }
+  return { ok: true, ids: created.map((s) => s.id), review, jobs };
+}
+
+/** YouTube analizinden seçilen adaylar için dikey Short bölümleri üretir ve isteğe bağlı çalıştırır. */
+export async function makeYoutubeShorts(
+  deps: Pick<EpisodeActionDeps, "store" | "repo" | "isBusy" | "startJob">,
+  params: {
+    episodeId: string;
+    candidates: unknown;
+    review?: boolean;
+    music?: boolean;
+    startRun?: boolean;
+    maxBudgetUsd?: number;
+  },
+): Promise<{ ok: true; episodeId: string; ids: string[]; review: boolean; jobs: unknown[] }> {
+  assertValidEpisodeId(params.episodeId);
+  const state = await deps.repo.load(params.episodeId);
+  if (await deps.isBusy(params.episodeId, state, runStatusOf(state).status)) {
+    throw new LocalizedError(msg("api.busy"));
+  }
+  enforceMaxBudget(state.input.budgetUsd, params.maxBudgetUsd);
+  const res = await runMakeYoutubeShorts(deps, params.episodeId, params);
+  return { ok: true, episodeId: params.episodeId, ids: res.ids, review: res.review, jobs: res.jobs };
+}
 // actions.ts'deki newEpisodeState'i doğrudan dışa aktarmak yerine dahili alias kullanıyoruz (barrel çakışmasını önler).
 import { newEpisodeState as createNewEpisodeState } from "./actions.ts";
 
@@ -896,14 +1096,13 @@ export async function dispatchEpisodeAction(
       break;
     }
     case "make-shorts": {
-      const picks = Array.isArray(action.candidates)
-        ? action.candidates.filter((c): c is string => typeof c === "string" && /^c\d{1,2}$/.test(c)).slice(0, 12)
-        : [];
-      if (!picks.length) throw new LocalizedError(msg("api.youtube.candidates"));
-      const review = action.review === true;
-      const created = await createYoutubeShorts(deps.store, id, picks, { review, music: action.music !== false });
-      if (!review) for (const s of created) await deps.startJob(s.id, "job.produce", ["episode", "run", s.id]);
-      return { ok: true, ids: created.map((s) => s.id) };
+      const res = await runMakeYoutubeShorts(deps, id, {
+        candidates: action.candidates,
+        review: action.review === true,
+        music: action.music !== false,
+        startRun: true,
+      });
+      return { ok: true, ids: res.ids };
     }
     case "cancel":
       deps.cancelJob(id);
@@ -1071,5 +1270,161 @@ export async function getEpisodeOutputs(
     packageFile,
     packageText,
     package: pkg,
+  };
+}
+
+export type EpisodeImageKind = "thumbnail" | "still" | "preview" | "keyframe" | "concept";
+
+export interface GetEpisodeImageParams {
+  episodeId: string;
+  key?: string;
+  kind?: EpisodeImageKind;
+  shotId?: string;
+  entityId?: string;
+  index?: number;
+  maxBytes?: number;
+}
+
+export interface EpisodeImageResult {
+  episodeId: string;
+  key: string;
+  mimeType: "image/png" | "image/jpeg" | "image/webp";
+  data: string;
+  byteLength: number;
+}
+
+function collectEpisodeImageKeys(state: EpisodeState): Set<string> {
+  const keys = new Set<string>();
+  for (const ref of Object.values(state.stills ?? {})) keys.add(ref.key);
+  for (const ref of Object.values(state.keyframes ?? {})) keys.add(ref.key);
+  for (const ref of state.concept?.previews ?? []) keys.add(ref.key);
+  for (const ref of Object.values(state.concept?.selected ?? {})) keys.add(ref.key);
+  for (const list of Object.values(state.concept?.candidates ?? {})) {
+    for (const ref of list) keys.add(ref.key);
+  }
+  for (const previewKey of Object.values(state.figurePreviews ?? {})) keys.add(previewKey);
+  for (const arch of Object.values(state.archives ?? {})) keys.add(arch.key);
+  return keys;
+}
+
+function isSafeStoreKey(key: string): boolean {
+  if (!key || key.startsWith("/") || key.includes("\\") || key.includes("\0")) return false;
+  return key.split("/").every((part) => Boolean(part) && part !== "." && part !== "..");
+}
+
+function episodeImagePrefixes(episodeId: string): string[] {
+  return [
+    `assets/stills/${episodeId}/`,
+    `assets/footage/${episodeId}/frames/`,
+    `assets/youtube/${episodeId}/frames/`,
+    `assets/motion/${episodeId}/img/`,
+  ];
+}
+
+function isAllowedEpisodeImageKey(episodeId: string, state: EpisodeState, key: string): boolean {
+  if (!isSafeStoreKey(key)) return false;
+  if (episodeImagePrefixes(episodeId).some((prefix) => key.startsWith(prefix))) return true;
+  return collectEpisodeImageKeys(state).has(key);
+}
+
+function imageExtOf(target: string): string {
+  return target.includes(".") ? target.split(".").pop()!.toLowerCase() : "";
+}
+
+function resolveKeyFromKind(state: EpisodeState, params: GetEpisodeImageParams): string | undefined {
+  switch (params.kind) {
+    case "still":
+      return params.shotId ? state.stills?.[params.shotId]?.key : Object.values(state.stills ?? {})[0]?.key;
+    case "keyframe":
+      return params.shotId ? state.keyframes?.[params.shotId]?.key : Object.values(state.keyframes ?? {})[0]?.key;
+    case "preview": {
+      const idx = params.index ?? 0;
+      return idx >= 0 ? state.concept?.previews?.[idx]?.key : undefined;
+    }
+    case "concept": {
+      if (params.entityId) {
+        return params.index !== undefined
+          ? state.concept?.candidates?.[params.entityId]?.[params.index]?.key
+          : state.concept?.selected?.[params.entityId]?.key;
+      }
+      const firstSelected = Object.values(state.concept?.selected ?? {})[0]?.key;
+      return firstSelected ?? Object.values(state.concept?.candidates ?? {})[0]?.[0]?.key;
+    }
+  }
+}
+
+/**
+ * Bölüme ait bir kare, önizleme, konsept veya küçük resmi doğrular, boyut sınırını kontrol eder
+ * ve MCP görsel içeriği olarak base64 formatında döner.
+ */
+export async function getEpisodeImage(
+  deps: { store: AssetStore; repo: EpisodeRepo; rootDir: string; workDirOf: (id: string) => string },
+  params: GetEpisodeImageParams,
+): Promise<EpisodeImageResult> {
+  assertValidEpisodeId(params.episodeId);
+  const state = await deps.repo.load(params.episodeId);
+  const maxBytes = params.maxBytes ?? MAX_MCP_IMAGE_BYTES;
+  const maxMb = Number((maxBytes / (1024 * 1024)).toFixed(2));
+
+  if (!params.key && !params.kind) {
+    throw new LocalizedError(msg("mcp.image.missingTarget"));
+  }
+
+  let keyLabel: string;
+  let ext: string;
+  let mimeType: "image/png" | "image/jpeg" | "image/webp" | undefined;
+  let bytes: Uint8Array | undefined;
+
+  if (!params.key && params.kind === "thumbnail") {
+    const rawThumb = state.render?.thumbnail;
+    if (!rawThumb) throw new LocalizedError(msg("api.noThumbnail"));
+    const abs = isAbsolute(rawThumb) ? resolve(rawThumb) : resolve(deps.rootDir, rawThumb);
+    const workBase = canonicalDir(deps.workDirOf(params.episodeId));
+    let realThumb: string;
+    try {
+      realThumb = realpathSync(abs);
+    } catch {
+      throw new LocalizedError(msg("mcp.image.notFound", { key: rawThumb }));
+    }
+    if (!isPathInsideDir(workBase, realThumb)) {
+      throw new LocalizedError(msg("mcp.image.badKey", { key: rawThumb }));
+    }
+    ext = imageExtOf(realThumb);
+    mimeType = MCP_IMAGE_MIME[ext];
+    if (!mimeType) throw new LocalizedError(msg("mcp.image.notImage", { key: rawThumb }));
+    const info = await stat(realThumb);
+    if (info.size > maxBytes) throw new LocalizedError(msg("mcp.image.tooLarge", { key: rawThumb, maxMb }));
+    bytes = new Uint8Array(await readFile(realThumb));
+    keyLabel = realThumb;
+  } else {
+    const resolvedKey = params.key ?? resolveKeyFromKind(state, params);
+    if (!resolvedKey) {
+      throw new LocalizedError(msg("mcp.image.notFound", { key: params.kind! }));
+    }
+    if (!isAllowedEpisodeImageKey(params.episodeId, state, resolvedKey)) {
+      throw new LocalizedError(msg("mcp.image.badKey", { key: resolvedKey }));
+    }
+    ext = imageExtOf(resolvedKey);
+    mimeType = MCP_IMAGE_MIME[ext];
+    if (!mimeType) {
+      throw new LocalizedError(msg("mcp.image.notImage", { key: resolvedKey }));
+    }
+    const stored = await deps.store.get(resolvedKey);
+    if (!stored) throw new LocalizedError(msg("mcp.image.notFound", { key: resolvedKey }));
+    if (stored.byteLength > maxBytes) throw new LocalizedError(msg("mcp.image.tooLarge", { key: resolvedKey, maxMb }));
+    bytes = stored;
+    keyLabel = resolvedKey;
+  }
+
+  if (!sniffFootage(bytes.subarray(0, 16), ext)) {
+    throw new LocalizedError(msg("mcp.image.notImage", { key: keyLabel }));
+  }
+
+  return {
+    episodeId: params.episodeId,
+    key: keyLabel,
+    mimeType,
+    data: Buffer.from(bytes).toString("base64"),
+    byteLength: bytes.byteLength,
   };
 }

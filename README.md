@@ -393,10 +393,27 @@ Every agent above can run on Claude or on an ACP agent, chosen per agent on the 
 - `episode_show`: inspect episode summary, waiting gates, `draftBelow` scenes, publishing package, and costs (omits `timeline`).
 - `episode_status`: check live `runStatusOf`, `progressOf`, active `run.lock.json`, and recent redacted logs of jobs started by this MCP server.
 - `episode_estimate`: run the same free cost/duration estimate as Studio `POST /api/estimate`.
-- `episode_create`: create a normal topic episode with Studio validation (`startRun` defaults to `false`; pass `startRun: true` to start `run --until script`).
-- `episode_run`: start a detached CLI run (`--until`, `--from`, `--only`); refuses when `episodeBusy` is active. Using `from` or `only` re-runs (and re-bills) those stages.
-- `episode_approve`: select concept candidates and approve `script`, `concept`, or `preview` gates (requires explicit `force: true` for `preview` when `draftBelow` scenes exist).
+- `episode_create`: create a normal topic episode with Studio validation (`startRun` defaults to `false`; pass `startRun: true` to start `run --until script`; optional `wait` seconds).
+- `episode_create_footage`: create a vertical footage Short from local video/image files inside `YS_MCP_ALLOWED_DIRS` (`targetSec`, `overlays`, `narration`, `transcribe`, `startRun`, `wait`).
+- `episode_create_motion`: create a motion-graphics film episode (`topic`/`brief`, `sec`, `vertical`, `colors`, optional local image `assets` inside `YS_MCP_ALLOWED_DIRS`, `narration`, `startRun`, `wait`).
+- `episode_create_youtube`: create a YouTube analysis episode (`url`, required `rightsConfirmed: true`, `count`, `minSec`, `maxSec`, `transcribe`, `startRun`, `wait`).
+- `episode_make_shorts`: generate vertical Short episodes from YouTube analysis candidates (`candidates`, `review`, `music`, `startRun`, `wait`).
+- `episode_run`: start a detached CLI run (`--until`, `--from`, `--only`); refuses when `episodeBusy` is active. Using `from` or `only` re-runs (and re-bills) those stages. Optional `wait` seconds (capped) polls progress and sends `notifications/progress` when the caller supplies a `progressToken`.
+- `episode_approve`: select concept candidates and approve `script`, `concept`, or `preview` gates (requires explicit `force: true` for `preview` when `draftBelow` scenes exist; optional `wait`).
+- `episode_replan`: re-create vector shots with a producer note (`shotIds`, `note`, optional `wait`).
+- `episode_redraw`: redraw selected shots with a new seed (`shotIds`, optional `wait`).
+- `episode_edit_narration`: update a scene's narration before script approval (`sceneId`, `narration`, optional `fingerprint`).
+- `episode_rewrite_script`: re-run script rewriting with gathered sources (optional `wait`).
+- `episode_set_options`: toggle episode flags (`captions`, `sfx`, `music`, `short`, `world`).
+- `episode_delete`: delete an episode, its local render directory, and linked video works; refuses while busy.
+- `episode_cancel`: cancel a running CLI job started by this MCP server.
+- `episode_get_image`: return a `still`, `preview`, `thumbnail`, `keyframe`, or `concept` image as MCP image content (base64 PNG/JPEG/WebP), strictly validated to that episode's prefixes/assets and capped by size.
 - `episode_outputs`: return absolute file paths (`mp4`, `short`, `thumbnail`, `srt`) and redacted publishing package text (never base64 video).
+
+### Resources
+
+- `ys://episodes`: JSON list of episode summaries.
+- `ys://episodes/{id}`: resource template returning detailed episode JSON (without `timeline`, with secrets redacted).
 
 ### Client setup
 
@@ -431,9 +448,10 @@ args = ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
 
 ### Budget, locale, and security notes
 
-- **Budget warning:** The caller sets each episode's `budgetUsd` media cap. `episode_run` (and `episode_create` with `startRun: true`) executes real pipeline stages that make paid API calls under that cap, and `episode_run` with `from` or `only` re-runs (and re-bills) the selected stages; Claude agent usage is tracked separately. Use `episode_estimate` first for a free cost preview. Optionally set `YS_MCP_MAX_BUDGET_USD` in the MCP process shell environment to enforce a maximum `budgetUsd` ceiling on `episode_create`.
+- **Budget warning:** The caller sets each episode's `budgetUsd` media cap. `episode_run` (and creation/approval/edit tools that start a run) executes real pipeline stages that make paid API calls under that cap, and `episode_run` with `from` or `only` re-runs (and re-bills) the selected stages; Claude agent usage is tracked separately. Use `episode_estimate` first for a free cost preview. Optionally set `YS_MCP_MAX_BUDGET_USD` in the MCP process shell environment to enforce a maximum `budgetUsd` ceiling on episode creation and `episode_make_shorts`.
+- **Allowed local folders (`YS_MCP_ALLOWED_DIRS`):** set `YS_MCP_ALLOWED_DIRS` (path-delimiter separated absolute paths) in the MCP shell environment to allow `episode_create_footage` and `episode_create_motion` (`assets`) to read local files. When unset, local file inputs are refused. All paths are resolved via `realpath`, checked against the extension allow-list + magic bytes (`sniffFootage`), and size-limited by `YS_FOOTAGE_MAX_MB`.
 - **Locale (`YS_MCP_LOCALE`):** tool messages and errors are English by default; set `YS_MCP_LOCALE=tr` for Turkish.
-- **Secrets:** Phase 1 exposes no settings or secret tools. The server loads `.env` and panel secrets into memory for runtime provider resolution (just like Studio), never exposes or returns `.env`, `.data/secrets.json`, or `OPENAI_COMPAT_KEY__*` values, and passes logs, errors, and outputs through `redactSecrets()`.
+- **Secrets:** No settings or secret tools are exposed. The server loads `.env` and panel secrets into memory for runtime provider resolution (just like Studio), never exposes or returns `.env`, `.data/secrets.json`, or `OPENAI_COMPAT_KEY__*` values, and passes logs, errors, resources, and outputs through `redactSecrets()`.
 
 ## Documentation
 
