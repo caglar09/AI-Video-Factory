@@ -146,7 +146,7 @@ export async function safeOpenAiNodeFetch(
     },
   });
 
-  let res: Response;
+  let completed = false;
   try {
     const requestInit: RequestInitWithDispatcher = {
       ...init,
@@ -154,6 +154,7 @@ export async function safeOpenAiNodeFetch(
       signal,
       dispatcher: agent,
     };
+    let res: Response;
     if (options.fetchFn) {
       if (!staticCheck.isLoopback && !options.allowRemoteUrls) {
         await assertSafeOpenAiUrl(safeUrl, {
@@ -165,6 +166,14 @@ export async function safeOpenAiNodeFetch(
     } else {
       res = await fetch(safeUrl, requestInit);
     }
+
+    if (res.status >= 300 && res.status < 400) {
+      await cancelBodyQuietly(res.body);
+      throw new LocalizedError(msg("api.config.openaiRedirectBlocked"));
+    }
+    const capped = await readCappedResponse(res, host, maxResponseBytes);
+    completed = true;
+    return capped;
   } catch (error) {
     if (lookupFailure) throw lookupFailure;
     if (timeoutSignal.aborted && !callerSignal?.aborted) {
@@ -172,12 +181,7 @@ export async function safeOpenAiNodeFetch(
     }
     throw error;
   } finally {
-    await agent.close();
+    // Gövde tamamen okunduktan sonra nazikçe kapat; hata/iptal yollarında soketi hemen yok et (asılı kalmasın).
+    await (completed ? agent.close() : agent.destroy());
   }
-
-  if (res.status >= 300 && res.status < 400) {
-    await cancelBodyQuietly(res.body);
-    throw new LocalizedError(msg("api.config.openaiRedirectBlocked"));
-  }
-  return await readCappedResponse(res, host, maxResponseBytes);
 }

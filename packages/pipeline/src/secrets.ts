@@ -137,20 +137,6 @@ export function deleteOpenAiInstanceSecret(rootDir: string, instanceId: string):
   saveLocalSecretsSync(rootDir, current);
 }
 
-/** Etkin listede artık bulunmayan OpenAI uyumlu örneklerin gizli anahtarlarını temizler. */
-export function pruneOpenAiInstanceSecrets(rootDir: string, activeInstanceIds: readonly string[]): void {
-  const activeKeys = new Set(activeInstanceIds.map((id) => openaiSecretKey(id)));
-  const current = loadLocalSecretsSync(rootDir);
-  let changed = false;
-  for (const key of Object.keys(current)) {
-    if (isOpenAiSecretKey(key) && !activeKeys.has(key)) {
-      delete current[key];
-      changed = true;
-    }
-  }
-  if (changed) saveLocalSecretsSync(rootDir, current);
-}
-
 /** Etkin ortamdaki ve yerel dosyadaki tüm gizli değerleri exact-value redaksiyon listesine kaydeder. */
 export function syncSecretRedaction(
   ...sources: Readonly<Record<string, string | undefined>>[]

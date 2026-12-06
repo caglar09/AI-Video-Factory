@@ -229,9 +229,12 @@ function isBlockedIpv6Groups(groups: readonly number[]): boolean {
   if (zeroPrefix && g5 === 0xffff) {
     return isBlockedIpv4(embeddedIpv4FromWords(g6, g7));
   }
-  // NAT64 well-known 64:ff9b::/96 (gömmülü IPv4 kontrolü)
-  if (g0 === 0x0064 && g1 === 0xff9b && g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
-    return isBlockedIpv4(embeddedIpv4FromWords(g6, g7));
+  // NAT64 well-known 64:ff9b::/96 (gömmülü IPv4 kontrolü) ve local-use 64:ff9b:1::/48 (RFC 8215)
+  if (g0 === 0x0064 && g1 === 0xff9b) {
+    if (g2 === 0x0001) return true;
+    if (g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) {
+      return isBlockedIpv4(embeddedIpv4FromWords(g6, g7));
+    }
   }
   // Teredo 2001::/32
   if (g0 === 0x2001 && g1 === 0x0000) {
@@ -241,13 +244,20 @@ function isBlockedIpv6Groups(groups: readonly number[]): boolean {
   if (g0 === 0x2002) {
     return isBlockedIpv4(embeddedIpv4FromWords(g1, g2));
   }
-  // link-local fe80::/10, site-local fec0::/10, ULA fc00::/7, multicast ff00::/8
-  if ((g0 & 0xffc0) === 0xfe80 || (g0 & 0xffc0) === 0xfec0 || (g0 & 0xfe00) === 0xfc00 || (g0 & 0xff00) === 0xff00) {
+  // link-local fe80::/10, site-local fec0::/10, ULA fc00::/7, multicast ff00::/8, SRv6 5f00::/16
+  if (
+    (g0 & 0xffc0) === 0xfe80 ||
+    (g0 & 0xffc0) === 0xfec0 ||
+    (g0 & 0xfe00) === 0xfc00 ||
+    (g0 & 0xff00) === 0xff00 ||
+    g0 === 0x5f00
+  ) {
     return true;
   }
-  // discard 100::/64 ve dokümantasyon 2001:db8::/32
+  // discard 100::/64 ve dokümantasyon 2001:db8::/32, 3fff::/20 (RFC 9637)
   if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true;
   if (g0 === 0x2001 && g1 === 0x0db8) return true;
+  if (g0 === 0x3fff && (g1 & 0xf000) === 0) return true;
   return false;
 }
 
@@ -406,41 +416,6 @@ export async function readCappedResponse(res: Response, host: string, maxRespons
     statusText: res.statusText,
     headers: res.headers,
   });
-}
-
-/**
- * Tarayıcı/test uyumlu SSRF korumalı `fetch` yardımcısı (gerçek soket düzeyinde connect-time DNS kilidi için
- * Node ortamında `@ys/core/openai-network` içindeki `safeOpenAiNodeFetch` kullanılır).
- */
-export async function safeOpenAiFetch(
-  url: string,
-  init: RequestInit | undefined,
-  options: OpenAiSafeFetchOptions = {},
-): Promise<Response> {
-  const safeUrl = await assertSafeOpenAiUrl(url, options);
-  const host = safeUrlHost(safeUrl);
-  const timeoutMs = options.timeoutMs ?? DEFAULT_OPENAI_REQUEST_TIMEOUT_MS;
-  const maxResponseBytes = options.maxResponseBytes ?? DEFAULT_OPENAI_MAX_RESPONSE_BYTES;
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  const callerSignal = init?.signal ?? undefined;
-  const signal = callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal;
-  const fetchFn = options.fetchFn ?? fetch;
-
-  let res: Response;
-  try {
-    res = await fetchFn(safeUrl, { ...init, redirect: "manual", signal });
-  } catch (error) {
-    if (timeoutSignal.aborted && !callerSignal?.aborted) {
-      throw new LocalizedError(msg("api.config.openaiRequestTimeout", { host, ms: timeoutMs }));
-    }
-    throw error;
-  }
-
-  if (res.status >= 300 && res.status < 400) {
-    await cancelBodyQuietly(res.body);
-    throw new LocalizedError(msg("api.config.openaiRedirectBlocked"));
-  }
-  return await readCappedResponse(res, host, maxResponseBytes);
 }
 
 const RawOpenAiCapabilities = z.object({

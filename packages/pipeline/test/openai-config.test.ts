@@ -24,7 +24,6 @@ import {
   loadModelSettings,
   patchConfigSettings,
   patchLocalSecrets,
-  pruneOpenAiInstanceSecrets,
   resolveEffectiveEnv,
   resolveEffectiveEnvSync,
   resolveEffectiveOpenAiProviders,
@@ -141,13 +140,84 @@ describe("OpenAI-compatible pipeline config, secrets, redaction and unified reso
     });
 
     // openrouter listeden çıkarıldığında hem gizli anahtarı hem model seçimi temizlenir.
-    await saveOpenAiProviders(store, dir, []);
+    await saveOpenAiProviders(store, dir, [{
+      id: "ollama",
+      label: "Ollama",
+      baseUrl: "http://localhost:11434",
+      enabled: true,
+      capabilities: { chat: true },
+      models: { chat: ["qwen2.5:7b"] },
+    }]);
     expect(loadLocalSecretsSync(dir)).toEqual({ FAL_KEY: "fal_keep" });
     expect(await loadAgentSettings(store, { rootDir: dir })).toMatchObject({
       models: { screenwriter: "claude-haiku-5-5" },
     });
 
-    pruneOpenAiInstanceSecrets(dir, []);
+    // Terminal YS_OPENAI_PROVIDERS ile tanımlı örneğin anahtarı panel kaydı sırasında asla silinmez;
+    // yalnız panelin açıkça sildiği örneklerin anahtarı silinir.
+    const shellEnv = {
+      YS_OPENAI_PROVIDERS: JSON.stringify([
+        {
+          id: "term-only",
+          label: "Terminal Only",
+          baseUrl: "http://localhost:1234",
+          enabled: true,
+          capabilities: { chat: true },
+          models: { chat: ["m1"] },
+        },
+        {
+          id: "ollama",
+          label: "Ollama Terminal",
+          baseUrl: "http://localhost:11434",
+          enabled: true,
+          capabilities: { chat: true },
+          models: { chat: ["qwen2.5:7b"] },
+        },
+      ]),
+    };
+    patchLocalSecrets(dir, {
+      OPENAI_COMPAT_KEY__TERM_ONLY: "term-secret",
+      OPENAI_COMPAT_KEY__OLLAMA: "shared-secret",
+    }, true, new Set(["term-only", "ollama"]));
+
+    // Panelden tüm örnekler silinse bile terminalde tanımlı olan term-only ve ollama anahtarları korunur.
+    await saveOpenAiProviders(store, dir, [], {}, [], shellEnv);
+    expect(loadLocalSecretsSync(dir)).toEqual({
+      FAL_KEY: "fal_keep",
+      OPENAI_COMPAT_KEY__TERM_ONLY: "term-secret",
+      OPENAI_COMPAT_KEY__OLLAMA: "shared-secret",
+    });
+
+    // .env üzerinden gelen bir YS_OPENAI_PROVIDERS terminal sayılmaz (dotenvLoadedKeys içindedir):
+    // panelde silinen örnek bu durumda temizlenir.
+    await saveOpenAiProviders(
+      store,
+      dir,
+      [{ id: "dotenv-only", label: "Dotenv", baseUrl: "http://localhost:11434", enabled: true, capabilities: { chat: true }, models: { chat: ["m"] } }],
+      {},
+      [],
+      {},
+    );
+    patchLocalSecrets(dir, { OPENAI_COMPAT_KEY__DOTENV_ONLY: "dotenv-key" });
+    const prevProcOpenAi = process.env.YS_OPENAI_PROVIDERS;
+    process.env.YS_OPENAI_PROVIDERS = JSON.stringify([
+      { id: "dotenv-only", label: "Dotenv", baseUrl: "http://localhost:11434" },
+    ]);
+    try {
+      await saveOpenAiProviders(
+        store,
+        dir,
+        [],
+        {},
+        [],
+        process.env,
+        new Set(["YS_OPENAI_PROVIDERS"]),
+      );
+      expect(loadLocalSecretsSync(dir).OPENAI_COMPAT_KEY__DOTENV_ONLY).toBeUndefined();
+    } finally {
+      if (prevProcOpenAi === undefined) delete process.env.YS_OPENAI_PROVIDERS;
+      else process.env.YS_OPENAI_PROVIDERS = prevProcOpenAi;
+    }
   });
 
   it("emits warnings for dropped instances without silently pruning secrets", async () => {
@@ -279,6 +349,7 @@ describe("OpenAI-compatible pipeline config, secrets, redaction and unified reso
     const resolvedBySingle = await resolveEffectiveOpenAiProviders({ store, rootDir: dir, baseEnv: shellBaseEnv });
     expect(resolvedBySingle.source).toBe("shell");
     expect(resolvedBySingle.providers.map((p) => p.id)).toEqual(["shell-groq"]);
+    expect((await resolveEffectiveOpenAiProviders({ store, baseEnv: {} })).source).toBe("panel");
 
     const savedInShell = await saveModelSettings(
       store,

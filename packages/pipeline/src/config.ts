@@ -9,7 +9,9 @@ import {
   CONFIG_FIELDS,
   getRuntimeEnvMeta,
   mergeEffectiveEnv,
+  OPENAI_INSTANCE_ID_RE,
   parseAllowedRemoteHosts,
+  readOpenAiProvidersFromEnv,
   validateConfigEntry,
   validateOpenAiProviders,
   type ConfigFieldKey,
@@ -22,7 +24,7 @@ import {
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 
 import { allowedExecPathMap, detectExecCandidates } from "./exec-candidates.ts";
-import { loadLocalSecretsSync, pruneOpenAiInstanceSecrets, syncSecretRedaction } from "./secrets.ts";
+import { deleteOpenAiInstanceSecret, loadLocalSecretsSync, syncSecretRedaction } from "./secrets.ts";
 
 export const CONFIG_KEY = "settings/config.json";
 
@@ -119,10 +121,22 @@ export async function patchConfigSettings(
   return saved;
 }
 
+function collectRawProviderIds(rawList: unknown): string[] {
+  if (!Array.isArray(rawList)) return [];
+  const ids: string[] = [];
+  for (const item of rawList) {
+    const rawId = item && typeof item === "object" ? (item as { id?: unknown }).id : undefined;
+    if (typeof rawId === "string" && OPENAI_INSTANCE_ID_RE.test(rawId.trim())) {
+      ids.push(rawId.trim());
+    }
+  }
+  return ids;
+}
+
 /**
  * Panelden gönderilen OpenAI uyumlu sağlayıcı listesini katı doğrular, kaydeder,
- * yalnızca yeni panel listesinden açıkça çıkarılan örneklerin gizli anahtarlarını temizler
- * ve geçersiz ajan model seçimlerini günceller.
+ * yalnızca panelin açıkça sildiği örneklerin (terminal `YS_OPENAI_PROVIDERS` içinde tanımlı olmayanların)
+ * gizli anahtarlarını temizler ve geçersiz ajan model seçimlerini günceller.
  */
 export async function saveOpenAiProviders(
   store: AssetStore,
@@ -130,20 +144,36 @@ export async function saveOpenAiProviders(
   rawProviders: unknown,
   options: ConfigValidationOptions = {},
   allowedAcp: readonly string[] = [],
+  shellEnv: Readonly<Record<string, string | undefined>> = process.env,
+  dotenvLoadedKeys?: ReadonlySet<string>,
 ): Promise<OpenAiProviderConfig[]> {
   const validated = validateOpenAiProviders(rawProviders, options);
-  const current = await loadConfigSettings(store, { ...options, allowExecPaths: true, allowRemoteUrls: true });
+  const rawCurrent = await getJson<{ values?: unknown; openaiProviders?: unknown }>(store, CONFIG_KEY);
+  const current = cleanConfigSettings(rawCurrent, { ...options, allowExecPaths: true, allowRemoteUrls: true });
   const saved: ConfigSettings = {
     values: current.values,
     openaiProviders: validated,
   };
   await putJson(store, CONFIG_KEY, saved);
-  pruneOpenAiInstanceSecrets(rootDir, validated.map((p) => p.id));
+
+  const meta = getRuntimeEnvMeta();
+  const effectiveDotenvKeys = dotenvLoadedKeys ?? meta?.dotenvLoadedKeys;
+  const shellOnlyOpenAi =
+    !(shellEnv === process.env && effectiveDotenvKeys?.has("YS_OPENAI_PROVIDERS"))
+      ? readOpenAiProvidersFromEnv(shellEnv, { allowRemoteUrls: true })
+      : [];
+  const terminalIds = new Set(shellOnlyOpenAi.map((p) => p.id));
+  const newPanelIds = new Set(validated.map((p) => p.id));
+  for (const oldId of collectRawProviderIds(rawCurrent?.openaiProviders)) {
+    if (!newPanelIds.has(oldId) && !terminalIds.has(oldId)) {
+      deleteOpenAiInstanceSecret(rootDir, oldId);
+    }
+  }
 
   const rawModels = await getJson(store, "settings/models.json");
   if (rawModels) {
     const acp = cleanAcpSettings(await getJson(store, "settings/acp.json"), allowedAcp);
-    const { providers } = await resolveEffectiveOpenAiProviders({ store, rootDir, validation: options });
+    const { providers } = await resolveEffectiveOpenAiProviders({ store, rootDir, baseEnv: shellEnv, validation: options });
     await putJson(store, "settings/models.json", cleanModelSettings(rawModels, acp.backends, providers));
   }
   return validated;

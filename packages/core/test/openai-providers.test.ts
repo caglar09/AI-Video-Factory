@@ -17,10 +17,10 @@ import {
   openaiInstanceIdFromSecretKey,
   openaiSecretKey,
   parseAllowedRemoteHosts,
+  readCappedResponse,
   readOpenAiProvidersFromEnv,
   readOpenAiProvidersFromEnvWithWarnings,
   resolveAndCheckOpenAiUrl,
-  safeOpenAiFetch,
   safeUrlHost,
   type Msg,
   validateOpenAiBaseUrl,
@@ -272,7 +272,7 @@ describe("URL, host allowlist, IPv4/IPv6 SSRF, connect-time Agent lookup, timeou
     expect(safeUrlHost("file:///etc/passwd")).toBe("(invalid)");
   });
 
-  it("blocks private, loopback, link-local, metadata, NAT64, IPv4-compatible, Teredo, 6to4 and 192.88.99.0/24 addresses", () => {
+  it("blocks private, loopback, link-local, metadata, NAT64, IPv4-compatible, Teredo, 6to4, SRv6, RFC 9637 and 192.88.99.0/24", () => {
     const blocked = [
       "0.0.0.0",
       "10.0.0.1",
@@ -299,10 +299,11 @@ describe("URL, host allowlist, IPv4/IPv6 SSRF, connect-time Agent lookup, timeou
       "::7f00:1",
       "::127.0.0.1",
       "::a9fe:a9fe",
-      // NAT64 64:ff9b::/96
+      // NAT64 64:ff9b::/96 ve local-use 64:ff9b:1::/48
       "64:ff9b::7f00:1",
       "64:ff9b::a9fe:a9fe",
       "64:ff9b::10.0.0.1",
+      "64:ff9b:1::1",
       // Teredo 2001::/32
       "2001::1",
       "2001:0:4136:e378:8000:63bf:3fff:fdd2",
@@ -311,6 +312,10 @@ describe("URL, host allowlist, IPv4/IPv6 SSRF, connect-time Agent lookup, timeou
       "2002:7f00:0001::1",
       "2002:a9fe:a9fe::1",
       "2002:c058:6301::1",
+      // SRv6 5f00::/16 ve dokümantasyon 3fff::/20
+      "5f00::1",
+      "3fff::1",
+      "3fff:0fff::1",
       // Diğer özel / ayrılmış IPv6
       "fe80::1",
       "fe80::1%eth0",
@@ -346,8 +351,10 @@ describe("URL, host allowlist, IPv4/IPv6 SSRF, connect-time Agent lookup, timeou
       "192.169.1.1",
       "::8.8.8.8",
       "64:ff9b::0808:0808",
+      "64:ff9b:0:1::1",
       "::ffff:8.8.8.8",
       "2002:0808:0808::1",
+      "3fff:1000::1",
       "2606:4700:4700::1111",
       "2001:4860:4860:0:0:0:0:8888",
     ];
@@ -409,7 +416,7 @@ describe("URL, host allowlist, IPv4/IPv6 SSRF, connect-time Agent lookup, timeou
     });
   });
 
-  it("enforces safeOpenAiFetch timeouts, size caps, and redirect blocking", async () => {
+  it("enforces resolveAndCheckOpenAiUrl, assertSafeOpenAiUrl, readCappedResponse and cancelBodyQuietly", async () => {
     expect(await resolveAndCheckOpenAiUrl("http://localhost:11434")).toEqual({
       ok: true,
       value: "http://localhost:11434",
@@ -452,27 +459,7 @@ describe("URL, host allowlist, IPv4/IPv6 SSRF, connect-time Agent lookup, timeou
     expect(blockedErr.text.key).toBe("api.config.openaiBlockedIp");
     expect(blockedErr.text.params).toEqual({ host: "api.openai.com" });
 
-    const okRes = await safeOpenAiFetch(
-      "https://api.openai.com/v1/models",
-      { method: "GET" },
-      {
-        resolveHost: async () => ["104.18.7.192"],
-        fetchFn: async (_url, init) => {
-          expect(init?.redirect).toBe("manual");
-          return new Response('{"data":[]}', { status: 200 });
-        },
-      },
-    );
-    expect(await okRes.text()).toBe('{"data":[]}');
-
-    const emptyRes = await safeOpenAiFetch(
-      "http://localhost:11434/v1/health",
-      undefined,
-      { fetchFn: async () => new Response(null, { status: 204 }) },
-    );
-    expect(emptyRes.status).toBe(204);
-
-    // Content-Length <= maxResponseBytes ve hatalı cancel() güvenli işlenir
+    // readCappedResponse & cancelBodyQuietly birim testleri
     await cancelBodyQuietly(null);
     await cancelBodyQuietly({
       cancel: async () => {
@@ -480,86 +467,47 @@ describe("URL, host allowlist, IPv4/IPv6 SSRF, connect-time Agent lookup, timeou
       },
     });
 
-    const smallRes = await safeOpenAiFetch("http://localhost:11434/v1/models", undefined, {
-      maxResponseBytes: 10,
-      fetchFn: async () => new Response("12345", { status: 200, headers: { "content-length": "5" } }),
-    });
+    const emptyRes = await readCappedResponse(new Response(null, { status: 204 }), "localhost", 10);
+    expect(emptyRes.status).toBe(204);
+
+    const smallRes = await readCappedResponse(
+      new Response("12345", { status: 200, headers: { "content-length": "5" } }),
+      "localhost",
+      10,
+    );
     expect(await smallRes.text()).toBe("12345");
 
     expect(
       await errKeyAsync(() =>
-        safeOpenAiFetch("http://localhost:11434/v1/models", undefined, {
-          maxResponseBytes: 10,
-          fetchFn: async () => new Response("x".repeat(20), { status: 200, headers: { "content-length": "20" } }),
-        }),
+        readCappedResponse(
+          new Response("x".repeat(20), { status: 200, headers: { "content-length": "20" } }),
+          "localhost",
+          10,
+        ),
       ),
     ).toBe("api.config.openaiResponseTooLarge");
 
     expect(
       await errKeyAsync(() =>
-        safeOpenAiFetch("http://localhost:11434/v1/models", undefined, {
-          maxResponseBytes: 10,
-          fetchFn: async () =>
-            new Response(
-              new ReadableStream({
-                start(ctrl) {
-                  ctrl.enqueue(new TextEncoder().encode("123456"));
-                  ctrl.enqueue(new TextEncoder().encode("789012"));
-                  ctrl.close();
-                },
-              }),
-              { status: 200 },
-            ),
-        }),
-      ),
-    ).toBe("api.config.openaiResponseTooLarge");
-
-    // Zaman aşımı ve harici iptal
-    expect(
-      await errKeyAsync(() =>
-        safeOpenAiFetch("http://localhost:11434/v1/models", undefined, {
-          timeoutMs: 15,
-          fetchFn: (_url, init) =>
-            new Promise((_resolve, reject) => {
-              init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        readCappedResponse(
+          new Response(
+            new ReadableStream({
+              start(ctrl) {
+                ctrl.enqueue(new TextEncoder().encode("123456"));
+                ctrl.enqueue(new TextEncoder().encode("789012"));
+                ctrl.close();
+              },
             }),
-        }),
+            { status: 200 },
+          ),
+          "localhost",
+          10,
+        ),
       ),
-    ).toBe("api.config.openaiRequestTimeout");
-
-    const caller = new AbortController();
-    caller.abort(new Error("caller-cancelled"));
-    await expect(
-      safeOpenAiFetch(
-        "http://localhost:11434/v1/models",
-        { signal: caller.signal },
-        {
-          fetchFn: (_url, init) => Promise.reject(init?.signal?.reason),
-        },
-      ),
-    ).rejects.toThrow("caller-cancelled");
-
-    expect(
-      await errKeyAsync(() =>
-        safeOpenAiFetch("https://api.openai.com/v1/models", undefined, {
-          resolveHost: async () => ["104.18.7.192"],
-          fetchFn: async () => new Response(null, { status: 302, headers: { location: "http://169.254.169.254" } }),
-        }),
-      ),
-    ).toBe("api.config.openaiRedirectBlocked");
-
-    // Varsayılan global fetch dalı (sahte stub ile, ağa çıkmadan)
-    const origFetch = globalThis.fetch;
-    globalThis.fetch = (async () => new Response("ok", { status: 200 })) as typeof fetch;
-    try {
-      const defRes = await safeOpenAiFetch("http://localhost:11434/v1/models", undefined);
-      expect(await defRes.text()).toBe("ok");
-    } finally {
-      globalThis.fetch = origFetch;
-    }
+    ).toBe("api.config.openaiResponseTooLarge");
   });
 
-  it("enforces connect-time undici Agent DNS lookup, timeout, size cap and redirects in safeOpenAiNodeFetch", async () => {
+  it("reads >1MB responses cleanly and rejects oversized/redirect/slow bodies fast in safeOpenAiNodeFetch", async () => {
     const ips = await nodeResolveHost("localhost");
     expect(ips.length).toBeGreaterThan(0);
 
@@ -571,11 +519,7 @@ describe("URL, host allowlist, IPv4/IPv6 SSRF, connect-time Agent lookup, timeou
     expect(await assertSafeOpenAiUrlWithDns("http://127.0.0.1:11434")).toBe("http://127.0.0.1:11434");
 
     // createSafeLookup birim testleri (all:true, all:false, IPv6, IP literal, DNS fail, private IP)
-    const runLookup = (
-      fn: ReturnType<typeof createSafeLookup>,
-      host: string,
-      all: boolean,
-    ) =>
+    const runLookup = (fn: ReturnType<typeof createSafeLookup>, host: string, all: boolean) =>
       new Promise<{ err?: unknown; res?: unknown }>((resolve) => {
         fn(host, { all } as never, (err, address, family) => {
           if (err) resolve({ err });
@@ -621,7 +565,8 @@ describe("URL, host allowlist, IPv4/IPv6 SSRF, connect-time Agent lookup, timeou
       "api.config.openaiBlockedIp",
     );
 
-    // Gerçek lokal HTTP sunucusuna undici Agent üzerinden bağlantı testi (ağa çıkmadan loopback soket).
+    // Gerçek lokal HTTP sunucusuna (127.0.0.1) >1MB gövde, redirect, timeout ve stream size cap testleri
+    const largePayload = "a".repeat(1536 * 1024); // 1.5 MiB
     const server = createServer((req, res) => {
       if (req.url === "/redirect") {
         res.writeHead(302, { location: "http://127.0.0.1" });
@@ -631,12 +576,28 @@ describe("URL, host allowlist, IPv4/IPv6 SSRF, connect-time Agent lookup, timeou
       if (req.url === "/slow") {
         setTimeout(() => {
           res.end("late");
-        }, 200);
+        }, 250);
+        return;
+      }
+      if (req.url === "/slow-body") {
+        res.writeHead(200, { "content-type": "text/plain" });
+        res.write("head");
+        setTimeout(() => {
+          res.end("tail");
+        }, 250);
         return;
       }
       if (req.url === "/big") {
+        res.writeHead(200, { "content-type": "text/plain", "content-length": String(largePayload.length) });
+        res.end(largePayload);
+        return;
+      }
+      if (req.url === "/big-chunked") {
         res.writeHead(200, { "content-type": "text/plain" });
-        res.end("a".repeat(64));
+        for (let i = 0; i < 6; i++) {
+          res.write("b".repeat(256 * 1024));
+        }
+        res.end();
         return;
       }
       res.writeHead(200, { "content-type": "application/json" });
@@ -645,17 +606,45 @@ describe("URL, host allowlist, IPv4/IPv6 SSRF, connect-time Agent lookup, timeou
 
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const addr = server.address() as { port: number };
-    const base = `http://localhost:${addr.port}`;
+    const base = `http://127.0.0.1:${addr.port}`;
     try {
       const ok = await safeOpenAiNodeFetch(`${base}/v1/models`);
       expect(await ok.json()).toEqual({ ok: true });
+
+      // 1 MB üzeri gövdeler: sınır altındaysa hızlıca başarılı, sınır üstündeyse zaman aşımından çok önce reddedilir.
+      const tStartOk = Date.now();
+      const largeOk = await safeOpenAiNodeFetch(`${base}/big`, undefined, {
+        maxResponseBytes: 2 * 1024 * 1024,
+        timeoutMs: 10_000,
+      });
+      expect((await largeOk.text()).length).toBe(largePayload.length);
+      expect(Date.now() - tStartOk).toBeLessThan(2000);
+
+      const tStartChunkedOk = Date.now();
+      const chunkedOk = await safeOpenAiNodeFetch(`${base}/big-chunked`, undefined, {
+        maxResponseBytes: 2 * 1024 * 1024,
+        timeoutMs: 10_000,
+      });
+      expect((await chunkedOk.text()).length).toBe(6 * 256 * 1024);
+      expect(Date.now() - tStartChunkedOk).toBeLessThan(2000);
+
+      const tStartOver = Date.now();
+      expect(
+        await errKeyAsync(() =>
+          safeOpenAiNodeFetch(`${base}/big-chunked`, undefined, {
+            maxResponseBytes: 1024 * 1024,
+            timeoutMs: 10_000,
+          }),
+        ),
+      ).toBe("api.config.openaiResponseTooLarge");
+      expect(Date.now() - tStartOver).toBeLessThan(2000);
 
       expect(await errKeyAsync(() => safeOpenAiNodeFetch(`${base}/redirect`))).toBe("api.config.openaiRedirectBlocked");
       expect(await errKeyAsync(() => safeOpenAiNodeFetch(`${base}/slow`, undefined, { timeoutMs: 25 }))).toBe(
         "api.config.openaiRequestTimeout",
       );
-      expect(await errKeyAsync(() => safeOpenAiNodeFetch(`${base}/big`, undefined, { maxResponseBytes: 16 }))).toBe(
-        "api.config.openaiResponseTooLarge",
+      expect(await errKeyAsync(() => safeOpenAiNodeFetch(`${base}/slow-body`, undefined, { timeoutMs: 25 }))).toBe(
+        "api.config.openaiRequestTimeout",
       );
 
       // Connect-time DNS rebinding engeli: gerçek fetch + Agent içinde tek çözümlemede private IP reddedilir.
@@ -676,33 +665,24 @@ describe("URL, host allowlist, IPv4/IPv6 SSRF, connect-time Agent lookup, timeou
       expect(await errKeyAsync(() => safeOpenAiNodeFetch("https://evil.example.com/v1/models"))).toBe(
         "api.config.openaiRemoteHostNotAllowed",
       );
-      const fakeRes = await safeOpenAiNodeFetch(
-        "https://api.openai.com/v1/models",
-        undefined,
-        {
-          resolveHost: async () => ["104.18.7.192"],
-          fetchFn: async (_url, init) => {
-            expect((init as { dispatcher?: unknown }).dispatcher).toBeDefined();
-            return new Response("{}", { status: 200 });
-          },
+      const fakeRes = await safeOpenAiNodeFetch("https://api.openai.com/v1/models", undefined, {
+        resolveHost: async () => ["104.18.7.192"],
+        fetchFn: async (_url, init) => {
+          expect((init as { dispatcher?: unknown }).dispatcher).toBeDefined();
+          return new Response("{}", { status: 200 });
         },
-      );
+      });
       expect(fakeRes.status).toBe(200);
 
-      const loopbackFakeRes = await safeOpenAiNodeFetch(
-        "http://localhost:11434/v1/models",
-        undefined,
-        { fetchFn: async () => new Response("{}", { status: 200 }) },
-      );
+      const loopbackFakeRes = await safeOpenAiNodeFetch("http://localhost:11434/v1/models", undefined, {
+        fetchFn: async () => new Response("{}", { status: 200 }),
+      });
       expect(loopbackFakeRes.status).toBe(200);
 
       const aborted = new AbortController();
       aborted.abort(new Error("user-stop"));
-      await expect(
-        safeOpenAiNodeFetch(`${base}/v1/models`, { signal: aborted.signal }),
-      ).rejects.toThrow("user-stop");
+      await expect(safeOpenAiNodeFetch(`${base}/v1/models`, { signal: aborted.signal })).rejects.toThrow("user-stop");
 
-      // fetchFn içinde varsayılan DNS fallback'ı (resolveHost verilmezse nodeResolveHost kullanır)
       expect(
         await errKeyAsync(() =>
           safeOpenAiNodeFetch("https://nonexistent.invalid.test/v1", undefined, {
