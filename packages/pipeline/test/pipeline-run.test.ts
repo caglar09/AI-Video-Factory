@@ -64,6 +64,33 @@ describe("yardımcılar", () => {
     state.input.agentModels = "malformed" as never;
     expect(pipeline.agentDepsFor(state).models?.director).toBeUndefined();
     expect(h.logs.at(-1)).toContain("geçersiz olduğu için atlandı");
+
+    // OpenAI seçimleri etkin/chat yetenekli/listelenen model ise kalır; bilinmeyen/devre dışı/yanlış model uyarıyla atılır.
+    const oaPipeline = h.pipeline as unknown as {
+      openaiProviders: unknown[];
+      agentDepsFor: (state: EpisodeState) => { models?: Record<string, string> };
+    };
+    oaPipeline.openaiProviders = [
+      {
+        id: "ollama",
+        label: "Ollama",
+        baseUrl: "http://localhost:11434",
+        enabled: true,
+        capabilities: { chat: true },
+        models: { chat: ["qwen:7b"] },
+        billing: { kind: "free" },
+        qualityPrior: 0.8,
+      },
+    ];
+    state.input.agentModels = {
+      director: "openai:ollama:qwen:7b",
+      screenwriter: "openai:ollama:other",
+      packager: "openai:unknown:m1",
+    } as never;
+    const depsWithOa = oaPipeline.agentDepsFor(state);
+    expect(depsWithOa.models).toEqual({ director: "openai:ollama:qwen:7b" });
+    expect(h.logs.some((line) => line.includes("openai:ollama:other"))).toBe(true);
+    expect(h.logs.some((line) => line.includes("openai:unknown:m1"))).toBe(true);
   });
 
   it("levelOf günlük satırının önemini ayırır", () => {

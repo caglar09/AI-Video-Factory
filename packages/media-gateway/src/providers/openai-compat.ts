@@ -4,16 +4,19 @@ import {
   isLoopbackHost,
   LocalizedError,
   msg,
-  openaiSecretKey,
-  parseAllowedRemoteHosts,
-  readRuntimeEnv,
-  safeUrlHost,
   toDollars,
   type Capability,
   type OpenAiProviderConfig,
-  type OpenAiSafeFetchOptions,
 } from "@ys/core";
-import { safeOpenAiNodeFetch } from "@ys/core/openai-network";
+import {
+  buildNetworkOptions,
+  openAiAuthHeaders,
+  openAiBaseRoot,
+  openAiRequest,
+  openAiRequestJson,
+  resolveInstanceKey,
+  type OpenAiCompatOptions,
+} from "@ys/core/openai-network";
 import { fromBase64 } from "../http.ts";
 import {
   ContentRejectedError,
@@ -47,10 +50,8 @@ export interface OpenAiImagesResponse {
   error?: { message?: string } | string;
 }
 
-/** `/v1` ekini ve sondaki eğik çizgileri atar; temel adres her iki biçimde de verilebilir. */
-export function openAiBaseRoot(baseUrl: string): string {
-  return baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
-}
+/** `/v1` ekini ve sondaki eğik çizgileri atar; ortak yardımcı `@ys/core/openai-network` üzerinden sağlanır. */
+export { openAiBaseRoot, type OpenAiCompatOptions };
 
 /** OpenAI `/v1/images/generations` istek gövdesini oluşturur. */
 export function buildOpenAiImagePayload(model: string, req: GenerationRequest): Record<string, unknown> {
@@ -88,79 +89,11 @@ export async function extractOpenAiImageFiles(
   return files;
 }
 
-export interface OpenAiCompatOptions extends OpenAiSafeFetchOptions {
-  /** Çağrı anında API anahtarı çözümlemesini özelleştirmek için (varsayılan: `readRuntimeEnv`). */
-  getApiKey?: (instanceId: string) => string | undefined;
-}
-
 function isLoopbackBaseUrl(baseUrl: string): boolean {
   try {
     return isLoopbackHost(new URL(baseUrl).hostname);
   } catch {
     return false;
-  }
-}
-
-function resolveInstanceKey(instanceId: string, opts?: OpenAiCompatOptions): string | undefined {
-  const raw = opts?.getApiKey ? opts.getApiKey(instanceId) : readRuntimeEnv(openaiSecretKey(instanceId));
-  const trimmed = raw?.trim();
-  return trimmed || undefined;
-}
-
-function buildNetworkOptions(
-  ctxFetch: typeof fetch | undefined,
-  opts?: OpenAiCompatOptions,
-  defaults?: Pick<OpenAiSafeFetchOptions, "timeoutMs" | "maxResponseBytes">,
-): OpenAiSafeFetchOptions {
-  const envAllowedHosts = parseAllowedRemoteHosts(readRuntimeEnv("YS_ALLOWED_REMOTE_HOSTS"));
-  return {
-    ...opts,
-    timeoutMs: opts?.timeoutMs ?? defaults?.timeoutMs,
-    maxResponseBytes: opts?.maxResponseBytes ?? defaults?.maxResponseBytes,
-    allowRemoteUrls: opts?.allowRemoteUrls ?? readRuntimeEnv("YS_ALLOW_REMOTE_URLS") === "1",
-    allowedRemoteHosts: opts?.allowedRemoteHosts ?? (envAllowedHosts.length > 0 ? envAllowedHosts : undefined),
-    fetchFn: ctxFetch && ctxFetch !== globalThis.fetch ? ctxFetch : opts?.fetchFn,
-  };
-}
-
-function authHeaders(apiKey: string | undefined, extra?: Record<string, string>): Record<string, string> {
-  return {
-    ...extra,
-    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-  };
-}
-
-async function openAiRequest(
-  url: string,
-  init: RequestInit,
-  networkOpts: OpenAiSafeFetchOptions,
-): Promise<Response> {
-  const res = await safeOpenAiNodeFetch(url, init, networkOpts);
-  if (!res.ok) {
-    // Sağlayıcı hata gövdesi prompt yankısı içerebileceğinden yalnızca status ve temizlenmiş kısa neden aktarılır.
-    const rawBody = await res.text();
-    const reason = extractSafeErrorReason(rawBody, 160);
-    throw new LocalizedError(
-      msg("gw.openai.httpError", {
-        status: res.status,
-        host: safeUrlHost(url),
-        reason: reason ?? msg("gw.noDetails"),
-      }),
-    );
-  }
-  return res;
-}
-
-async function openAiRequestJson<T>(
-  url: string,
-  init: RequestInit,
-  networkOpts: OpenAiSafeFetchOptions,
-): Promise<T> {
-  const res = await openAiRequest(url, init, networkOpts);
-  try {
-    return (await res.json()) as T;
-  } catch {
-    throw new LocalizedError(msg("gw.openai.badJson", { host: safeUrlHost(url) }));
   }
 }
 
@@ -204,7 +137,7 @@ export class OpenAiCompatImageAdapter implements ProviderAdapter {
       endpoint,
       {
         method: "POST",
-        headers: authHeaders(apiKey, { "Content-Type": "application/json" }),
+        headers: openAiAuthHeaders(apiKey, { "Content-Type": "application/json" }),
         body: JSON.stringify(buildOpenAiImagePayload(this.model, req)),
         signal: ctx.signal,
       },
@@ -304,7 +237,7 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
       endpoint,
       {
         method: "POST",
-        headers: authHeaders(apiKey, { "Content-Type": "application/json" }),
+        headers: openAiAuthHeaders(apiKey, { "Content-Type": "application/json" }),
         body: JSON.stringify({
           model: this.model,
           input: req.text,
@@ -344,7 +277,7 @@ export async function probeOpenAiModels(
     endpoint,
     {
       method: "GET",
-      headers: authHeaders(apiKey),
+      headers: openAiAuthHeaders(apiKey),
     },
     networkOpts,
   );

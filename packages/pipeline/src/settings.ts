@@ -4,6 +4,7 @@ import {
   type AcpBackend,
   type AcpSettings,
   type ModelSettings,
+  type OpenAiProviderConfig,
 } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import { resolveEffectiveOpenAiProviders, type ResolveOpenAiProvidersInput } from "./config.ts";
@@ -48,12 +49,16 @@ export async function saveAcpSettings(
 export async function loadAgentSettings(
   store: AssetStore,
   options?: AgentSettingsResolveOptions,
-): Promise<{ models: ModelSettings; acp: AcpBackend[] }> {
+): Promise<{ models: ModelSettings; acp: AcpBackend[]; openaiProviders: OpenAiProviderConfig[] }> {
   const [{ backends }, { providers }] = await Promise.all([
     loadAcpSettings(store),
     resolveEffectiveOpenAiProviders({ store, ...options }),
   ]);
-  return { models: cleanModelSettings(await getJson(store, MODELS_KEY), backends, providers), acp: backends };
+  return {
+    models: cleanModelSettings(await getJson(store, MODELS_KEY), backends, providers),
+    acp: backends,
+    openaiProviders: providers,
+  };
 }
 
 /** Kullanıcının ajan başına model seçimi (Stüdyo → Modeller). Dosya yoksa ya da bozuksa boş: varsayılanlar geçerli. */

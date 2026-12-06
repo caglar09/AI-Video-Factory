@@ -167,12 +167,22 @@ export function parseAcpChoice(model: string): { backend: string; model: string 
 
 export const openaiChoice = (instanceId: string, model: string): OpenAiChoice => `openai:${instanceId}:${model}`;
 
-/** `openai:<örnek>:<model>` seçimini çözer; OpenAI uyumlu seçim değilse undefined. */
+/** `openai:<örnek>:<model>` seçimini çözer (ilk iki iki noktadan böler); OpenAI uyumlu seçim değilse undefined. */
 export function parseOpenAiChoice(model: string): { instanceId: string; model: string } | undefined {
   const m = /^openai:([^:]+):(.+)$/.exec(model);
   return m && OPENAI_INSTANCE_ID_RE.test(m[1]!) && OPENAI_MODEL_ID_RE.test(m[2]!)
     ? { instanceId: m[1]!, model: m[2]! }
     : undefined;
+}
+
+/** OpenAI uyumlu seçimin verilen sağlayıcı listesinde etkin, chat yetenekli ve model listesinde olup olmadığını denetler. */
+export function isOpenAiModelAllowed(
+  choice: { instanceId: string; model: string },
+  providers: readonly OpenAiProviderConfig[],
+): boolean {
+  return providers.some(
+    (p) => p.id === choice.instanceId && p.enabled && Boolean(p.capabilities.chat) && Boolean(p.models.chat?.includes(choice.model)),
+  );
 }
 
 export const ModelSettings = z.record(z.string(), z.string());
@@ -212,13 +222,7 @@ export function cleanModelSettings(
       out[role as AgentRole] = model as AcpChoice;
     }
     const openai = parseOpenAiChoice(model);
-    if (
-      openai &&
-      (!openaiProviders ||
-        openaiProviders.some(
-          (p) => p.id === openai.instanceId && p.enabled && Boolean(p.capabilities.chat) && Boolean(p.models.chat?.includes(openai.model)),
-        ))
-    ) {
+    if (openai && (!openaiProviders || isOpenAiModelAllowed(openai, openaiProviders))) {
       out[role as AgentRole] = model as OpenAiChoice;
     }
   }

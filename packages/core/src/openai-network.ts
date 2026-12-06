@@ -3,6 +3,8 @@ import type { LookupAddress } from "node:dns";
 import type { LookupFunction } from "node:net";
 import { Agent, type Dispatcher } from "undici";
 import { LocalizedError, msg } from "./messages/index.ts";
+import { extractSafeErrorReason } from "./redact.ts";
+import { readRuntimeEnv } from "./runtime-env.ts";
 import {
   assertSafeOpenAiUrl,
   cancelBodyQuietly,
@@ -12,6 +14,8 @@ import {
   isLoopbackHost,
   isPrivateOrReservedIp,
   normalizeHostname,
+  openaiSecretKey,
+  parseAllowedRemoteHosts,
   readCappedResponse,
   resolveAndCheckOpenAiUrl,
   safeUrlHost,
@@ -183,5 +187,94 @@ export async function safeOpenAiNodeFetch(
   } finally {
     // Gövde tamamen okunduktan sonra nazikçe kapat; hata/iptal yollarında soketi hemen yok et (asılı kalmasın).
     await (completed ? agent.close() : agent.destroy());
+  }
+}
+
+export interface OpenAiCompatOptions extends OpenAiSafeFetchOptions {
+  /** Çağrı anında API anahtarı çözümlemesini özelleştirmek için (varsayılan: `readRuntimeEnv`). */
+  getApiKey?: (instanceId: string) => string | undefined;
+}
+
+/** `/v1` ekini ve sondaki eğik çizgileri atar; temel adres her iki biçimde de verilebilir. */
+export function openAiBaseRoot(baseUrl: string): string {
+  return baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
+}
+
+/** Sağlayıcı örneğinin API anahtarını çağrı anında çözer (boş dizge ise `undefined`). */
+export function resolveInstanceKey(instanceId: string, opts?: OpenAiCompatOptions): string | undefined {
+  const raw = opts?.getApiKey ? opts.getApiKey(instanceId) : readRuntimeEnv(openaiSecretKey(instanceId));
+  const trimmed = raw?.trim();
+  return trimmed || undefined;
+}
+
+/** OpenAI uyumlu istekler için ortam/enjekte seçenekleri birleştirilmiş ağ seçeneklerini üretir. */
+export function buildNetworkOptions(
+  ctxFetch: typeof fetch | undefined,
+  opts?: OpenAiCompatOptions,
+  defaults?: Pick<OpenAiSafeFetchOptions, "timeoutMs" | "maxResponseBytes">,
+): OpenAiSafeFetchOptions {
+  const envAllowedHosts = parseAllowedRemoteHosts(readRuntimeEnv("YS_ALLOWED_REMOTE_HOSTS"));
+  return {
+    ...opts,
+    timeoutMs: opts?.timeoutMs ?? defaults?.timeoutMs,
+    maxResponseBytes: opts?.maxResponseBytes ?? defaults?.maxResponseBytes,
+    allowRemoteUrls: opts?.allowRemoteUrls ?? readRuntimeEnv("YS_ALLOW_REMOTE_URLS") === "1",
+    allowedRemoteHosts: opts?.allowedRemoteHosts ?? (envAllowedHosts.length > 0 ? envAllowedHosts : undefined),
+    fetchFn: ctxFetch && ctxFetch !== globalThis.fetch ? ctxFetch : opts?.fetchFn,
+  };
+}
+
+/** Yalnızca anahtar varsa `Authorization: Bearer ...` başlığını ekler. */
+export function openAiAuthHeaders(apiKey: string | undefined, extra?: Record<string, string>): Record<string, string> {
+  return {
+    ...extra,
+    ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+  };
+}
+
+/** Ham hata gövdesini saklamadan HTTP durum kodu ve temizlenmiş kısa nedeni taşıyan hata. */
+export class OpenAiHttpError extends LocalizedError {
+  constructor(
+    readonly status: number,
+    readonly host: string,
+    readonly reason: string | undefined,
+  ) {
+    super(
+      msg("gw.openai.httpError", {
+        status,
+        host,
+        reason: reason ?? msg("gw.noDetails"),
+      }),
+    );
+  }
+}
+
+/** Bağlantı zamanı SSRF korumalı `safeOpenAiNodeFetch` üzerinden istek atar; !ok yanıtlarda güvenli hata fırlatır. */
+export async function openAiRequest(
+  url: string,
+  init: RequestInit,
+  networkOpts: OpenAiSafeFetchOptions,
+): Promise<Response> {
+  const res = await safeOpenAiNodeFetch(url, init, networkOpts);
+  if (!res.ok) {
+    // Sağlayıcı hata gövdesi prompt yankısı içerebileceğinden yalnızca status ve temizlenmiş kısa neden aktarılır.
+    const rawBody = await res.text();
+    const reason = extractSafeErrorReason(rawBody, 160);
+    throw new OpenAiHttpError(res.status, safeUrlHost(url), reason);
+  }
+  return res;
+}
+
+/** Bağlantı zamanı SSRF korumalı OpenAI JSON isteği; bozuk JSON durumunda yerelleştirilmiş hata fırlatır. */
+export async function openAiRequestJson<T>(
+  url: string,
+  init: RequestInit,
+  networkOpts: OpenAiSafeFetchOptions,
+): Promise<T> {
+  const res = await openAiRequest(url, init, networkOpts);
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new LocalizedError(msg("gw.openai.badJson", { host: safeUrlHost(url) }));
   }
 }

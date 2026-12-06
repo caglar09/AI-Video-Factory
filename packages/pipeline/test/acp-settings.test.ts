@@ -18,7 +18,7 @@ describe("ACP ayarları", () => {
     expect(await saveModelSettings(store, { "youtube-analyst": "acp:agy:gemini-4-neon", packager: "claude-haiku-5-5" })).toEqual({ packager: "claude-haiku-5-5" });
     expect((await saveAcpSettings(store, { backends: [agy, { id: "BAD" }] })).backends).toEqual([agy]);
     expect(await saveModelSettings(store, { "youtube-analyst": "acp:agy:gemini-4-neon", "youtube-curator": "acp:agy:yok" })).toEqual({ "youtube-analyst": "acp:agy:gemini-4-neon" });
-    expect(await loadAgentSettings(store)).toEqual({ models: { "youtube-analyst": "acp:agy:gemini-4-neon" }, acp: [agy] });
+    expect(await loadAgentSettings(store)).toEqual({ models: { "youtube-analyst": "acp:agy:gemini-4-neon" }, acp: [agy], openaiProviders: [] });
     // Dosyadaki eski seçim okunurken de süzülür.
     await putJson(store, "settings/models.json", { "youtube-analyst": "acp:gone:x", packager: "claude-opus-5-5" });
     expect(await loadModelSettings(store)).toEqual({ packager: "claude-opus-5-5" });

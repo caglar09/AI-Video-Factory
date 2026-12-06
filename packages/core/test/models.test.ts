@@ -68,7 +68,10 @@ describe("ajan model seçimi", () => {
   it("OpenAI seçimi: biçim, etkin ve chat yetenekli örnek filtresi", () => {
     expect(openaiChoice("local", "qwen2.5:7b")).toBe("openai:local:qwen2.5:7b");
     expect(parseOpenAiChoice("openai:local:qwen2.5:7b")).toEqual({ instanceId: "local", model: "qwen2.5:7b" });
+    expect(parseOpenAiChoice("openai:ollama:qwen:7b")).toEqual({ instanceId: "ollama", model: "qwen:7b" });
+    expect(parseOpenAiChoice("openai:ollama:llama3.1:8b")).toEqual({ instanceId: "ollama", model: "llama3.1:8b" });
     expect(parseOpenAiChoice("openai:Bad_Id:m")).toBeUndefined();
+    expect(parseOpenAiChoice("openai:onlyonecolon")).toBeUndefined();
     expect(AgentModelOverrides.parse({ "model3d-designer": "openai:local:qwen2.5:7b" })).toEqual({
       "model3d-designer": "openai:local:qwen2.5:7b",
     });

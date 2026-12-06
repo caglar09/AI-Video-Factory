@@ -428,6 +428,13 @@ describe("OpenAI-compatible pipeline config, secrets, redaction and unified reso
     expect(await loadAgentSettings(store, { rootDir: dir })).toEqual({
       models: { "asset-gate": "openai:groq:llama-3.3-70b" },
       acp: [],
+      openaiProviders: [
+        expect.objectContaining({
+          id: "groq",
+          enabled: true,
+          models: { chat: ["llama-3.3-70b"] },
+        }),
+      ],
     });
 
     // Bozuk config.json senkron okumada güvenli boş config döner ve readKnownOpenAiIdsSync çökmez.
