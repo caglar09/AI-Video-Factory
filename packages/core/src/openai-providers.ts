@@ -41,9 +41,13 @@ export interface OpenAiProviderCapabilities {
 export interface OpenAiProviderModels {
   chat?: string[];
   t2i?: string;
+  /** Birincil `t2i` modeline ek görsel modelleri (her biri katalogda ayrı model; aynı fiyat uygulanır). */
+  t2iMore?: string[];
   tts?: string;
+  ttsMore?: string[];
   ttsVoice?: string;
   video?: string;
+  videoMore?: string[];
 }
 
 export type OpenAiProviderBilling =
@@ -435,9 +439,12 @@ const RawOpenAiCapabilities = z.object({
 const RawOpenAiModels = z.object({
   chat: z.array(z.string()).max(100).optional(),
   t2i: z.string().optional(),
+  t2iMore: z.array(z.string()).max(100).optional(),
   tts: z.string().optional(),
+  ttsMore: z.array(z.string()).max(100).optional(),
   ttsVoice: z.string().optional(),
   video: z.string().optional(),
+  videoMore: z.array(z.string()).max(100).optional(),
 });
 
 const RawOpenAiProvider = z.object({
@@ -535,10 +542,25 @@ export function normalizeOpenAiProvider(raw: unknown, options: OpenAiUrlValidati
     }
     chatSet.add(trimmed);
   }
+  const moreOf = (primary: string | undefined, raw: string[] | undefined): string[] => {
+    const out = new Set<string>();
+    for (const item of raw ?? []) {
+      const trimmed = item.trim();
+      if (!trimmed || trimmed === primary) continue;
+      if (!OPENAI_MODEL_ID_RE.test(trimmed)) {
+        throw new LocalizedError(msg("api.config.openaiInvalidModel", { model: trimmed.slice(0, 60) }));
+      }
+      out.add(trimmed);
+    }
+    return [...out];
+  };
   const t2i = normalizeOptionalModel(data.models?.t2i, OPENAI_MODEL_ID_RE);
   const tts = normalizeOptionalModel(data.models?.tts, OPENAI_MODEL_ID_RE);
   const ttsVoice = normalizeOptionalModel(data.models?.ttsVoice, OPENAI_VOICE_RE);
   const video = normalizeOptionalModel(data.models?.video, OPENAI_MODEL_ID_RE);
+  const t2iMore = moreOf(t2i, data.models?.t2iMore);
+  const ttsMore = moreOf(tts, data.models?.ttsMore);
+  const videoMore = moreOf(video, data.models?.videoMore);
 
   const capabilities: OpenAiProviderCapabilities = {
     chat: Boolean(data.capabilities?.chat),
@@ -581,9 +603,12 @@ export function normalizeOpenAiProvider(raw: unknown, options: OpenAiUrlValidati
   const models: OpenAiProviderModels = {
     ...(chatSet.size > 0 ? { chat: [...chatSet] } : {}),
     ...(t2i !== undefined ? { t2i } : {}),
+    ...(t2i !== undefined && t2iMore.length > 0 ? { t2iMore } : {}),
     ...(tts !== undefined ? { tts } : {}),
+    ...(tts !== undefined && ttsMore.length > 0 ? { ttsMore } : {}),
     ...(ttsVoice !== undefined ? { ttsVoice } : {}),
     ...(video !== undefined ? { video } : {}),
+    ...(video !== undefined && videoMore.length > 0 ? { videoMore } : {}),
   };
 
   return {

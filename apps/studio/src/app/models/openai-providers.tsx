@@ -81,10 +81,10 @@ function toDraft(item: OpenAiProviderView, index: number): OpenAiDraft {
     video: Boolean(item.capabilities.video),
     i2i: Boolean(item.capabilities.i2i),
     chatModelsText: (item.models.chat ?? []).join(", "),
-    t2iModel: item.models.t2i ?? "",
-    ttsModel: item.models.tts ?? "",
+    t2iModel: [item.models.t2i, ...(item.models.t2iMore ?? [])].filter(Boolean).join(", "),
+    ttsModel: [item.models.tts, ...(item.models.ttsMore ?? [])].filter(Boolean).join(", "),
     ttsVoice: item.models.ttsVoice ?? "",
-    videoModel: item.models.video ?? "",
+    videoModel: [item.models.video, ...(item.models.videoMore ?? [])].filter(Boolean).join(", "),
     billingKind: paid ? "paid" : "free",
     chatInputUsd: microsToUsdInput(paid?.chatInputPer1M),
     chatOutputUsd: microsToUsdInput(paid?.chatOutputPer1M),
@@ -108,6 +108,10 @@ function uniqueId(base: string, list: readonly OpenAiDraft[]): string {
 export function buildProviderPayload(draft: OpenAiDraft, badPriceMessage: string): OpenAiProviderConfig {
   const qualityNum = draft.qualityPrior.trim() ? Number(draft.qualityPrior) : 0.8;
   const chat = draft.chatModelsText.split(",").map((s) => s.trim()).filter(Boolean);
+  const list = (text: string): string[] => text.split(",").map((s) => s.trim()).filter(Boolean);
+  const [t2iFirst, ...t2iRest] = list(draft.t2iModel);
+  const [ttsFirst, ...ttsRest] = list(draft.ttsModel);
+  const [videoFirst, ...videoRest] = list(draft.videoModel);
   let billing: OpenAiProviderBilling = { kind: "free" };
   if (draft.billingKind === "paid") {
     const chatInputPer1M = draft.chat ? toUsdMicros(draft.chatInputUsd) : undefined;
@@ -135,10 +139,13 @@ export function buildProviderPayload(draft: OpenAiDraft, badPriceMessage: string
     capabilities: { chat: draft.chat, t2i: draft.t2i, tts: draft.tts, video: draft.video, ...(draft.t2i && draft.i2i ? { i2i: true } : {}) },
     models: {
       ...(chat.length > 0 ? { chat } : {}),
-      ...(draft.t2iModel.trim() ? { t2i: draft.t2iModel.trim() } : {}),
-      ...(draft.ttsModel.trim() ? { tts: draft.ttsModel.trim() } : {}),
+      ...(t2iFirst ? { t2i: t2iFirst } : {}),
+      ...(t2iFirst && t2iRest.length > 0 ? { t2iMore: t2iRest } : {}),
+      ...(ttsFirst ? { tts: ttsFirst } : {}),
+      ...(ttsFirst && ttsRest.length > 0 ? { ttsMore: ttsRest } : {}),
       ...(draft.ttsVoice.trim() ? { ttsVoice: draft.ttsVoice.trim() } : {}),
-      ...(draft.videoModel.trim() ? { video: draft.videoModel.trim() } : {}),
+      ...(videoFirst ? { video: videoFirst } : {}),
+      ...(videoFirst && videoRest.length > 0 ? { videoMore: videoRest } : {}),
     },
     billing,
     qualityPrior: qualityNum,
@@ -568,6 +575,23 @@ export function OpenAiProvidersSection({
                           <option key={mId} value={mId} />
                         ))}
                       </datalist>
+                    )}
+                  </div>
+                )}
+                {fetchedList.length > 0 && !shellLocked && (draft.t2i || draft.video || draft.tts) && (
+                  <div className="grid gap-1.5">
+                    <p className="text-[11px] text-muted">{t("config.openai.multiHint")}</p>
+                    {([["t2i", "t2iModel", "config.openai.t2iModel"], ["video", "videoModel", "config.openai.videoModel"], ["tts", "ttsModel", "config.openai.ttsModel"]] as const).map(([cap, field, label]) =>
+                      draft[cap] ? (
+                        <ChatModelPicker
+                          key={cap}
+                          title={t(label)}
+                          models={fetchedList}
+                          selected={draft[field].split(",").map((x) => x.trim()).filter(Boolean)}
+                          disabled={!!busy}
+                          onChange={(next) => updateDraft(draft.uid, { [field]: next.join(", ") })}
+                        />
+                      ) : null,
                     )}
                   </div>
                 )}
