@@ -1,4 +1,5 @@
 import { loadAgentSettings } from "@ys/pipeline/light";
+import { loadClaudeModels } from "@ys/pipeline/refresh";
 import { getStudioConfigSnapshot } from "../../../lib/config-api";
 import { getI18n } from "../../../lib/locale";
 import { store } from "../../../lib/server";
@@ -8,7 +9,7 @@ import { RoutingTabs } from "../../models/routing-tabs";
 export const dynamic = "force-dynamic";
 
 export default async function SettingsAgentsPage() {
-  const [settings, { t, locale }] = await Promise.all([loadAgentSettings(store()), getI18n()]);
+  const [settings, claude, { t, locale }] = await Promise.all([loadAgentSettings(store()), loadClaudeModels(store()), getI18n()]);
   const initialConfig = getStudioConfigSnapshot(locale);
   return (
     <div className="grid max-w-4xl gap-6">
@@ -20,6 +21,7 @@ export default async function SettingsAgentsPage() {
       <ModelsForm
         initial={settings.roleModels}
         acp={settings.acp}
+        claude={claude}
         openaiProviders={settings.openaiProviders}
         initialConfig={initialConfig}
       />

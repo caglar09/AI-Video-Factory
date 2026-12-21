@@ -16,6 +16,7 @@ import { useI18n } from "../locale-provider";
 import { AcpAgents } from "./acp-agents";
 import { ConfigCenter } from "./config-center";
 import { ModelPicker, pickerOptions } from "./model-picker";
+import { ModelRefresh, type ClaudeStatus } from "./model-refresh";
 
 /** Aşamaya göre gruplu ajanlar: kullanıcı hangi işin hangi modelle yapıldığını bir bakışta görür. */
 const GROUPS: { title: MessageKey; roles: AgentRole[] }[] = [
@@ -38,24 +39,27 @@ const ALL_ROLES = GROUPS.flatMap((g) => g.roles);
 export function ModelsForm({
   initial,
   acp = [],
+  claude: initialClaude = { models: [] },
   openaiProviders = [],
   initialConfig,
 }: {
   initial: ModelSettings;
   acp?: AcpBackend[];
+  claude?: ClaudeStatus;
   openaiProviders?: OpenAiProviderConfig[];
   initialConfig?: StudioConfigSnapshot;
 }) {
   const { t } = useI18n();
   const [settings, setSettings] = useState<ModelSettings>(initial);
   const [backends, setBackends] = useState<AcpBackend[]>(acp);
+  const [claude, setClaude] = useState<ClaudeStatus>(initialClaude);
   const [config, setConfig] = useState<StudioConfigSnapshot | undefined>(initialConfig);
   const [saved, setSaved] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
   const effectiveOpenAi = config ? config.openaiProviders.items : openaiProviders;
   const options = useMemo(
-    () => pickerOptions(backends, t("models.group.claude"), effectiveOpenAi),
-    [backends, effectiveOpenAi, t],
+    () => pickerOptions(backends, t("models.group.claude"), effectiveOpenAi, claude.models.length ? claude.models : undefined),
+    [backends, claude, effectiveOpenAi, t],
   );
 
   /** Birden çok role aynı modeli tek kayıtla uygular; boş değer varsayılana döndürür. */
@@ -100,6 +104,15 @@ export function ModelsForm({
         </div>
         <ModelPicker value="" options={options} defaultLabel={t("models.bulk.pick")} disabled={saved === "saving"} resetLabel={t("models.bulk.resetAll")} onChange={(v) => applyTo(ALL_ROLES, v)} />
       </section>
+      <ModelRefresh
+        claude={claude}
+        backends={backends}
+        onRefreshed={(r) => {
+          setBackends(r.acp.backends);
+          setSettings(r.models);
+          setClaude(r.claude);
+        }}
+      />
       <AcpAgents
         backends={backends}
         allowedCommands={config?.allowedAcpCommands}

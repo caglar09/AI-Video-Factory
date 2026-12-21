@@ -41,7 +41,7 @@ describe("ACP ajanları (Modeller)", () => {
       { url: "/api/settings/acp", method: "PUT", body: { backends: [AGY_BACKEND] } },
       { url: "/api/settings/acp/discover", method: "POST", body: { id: "agy" } },
     ]);
-    expect(screen.getByText(found.label)).toBeTruthy();
+    expect(screen.getAllByText(found.label).length).toBeGreaterThan(0);
     expect(screen.getByText(`${tr("models.acp.count", { n: 1 })}`, { exact: false })).toBeTruthy();
     expect(screen.queryByRole("button", { name: tr("models.acp.add.agy") })).toBeNull();
     const box = within(screen.getByText("youtube-analyst").closest("div.flex") as HTMLElement).getByRole("combobox");

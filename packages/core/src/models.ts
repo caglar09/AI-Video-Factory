@@ -14,6 +14,12 @@ import {
 export const MODEL_CHOICES = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"] as const;
 export type ModelChoice = (typeof MODEL_CHOICES)[number];
 
+/**
+ * Claude Code'un kabul ettiği model kimliği. `MODEL_CHOICES` yalnız yedek listedir: Claude Code'dan canlı çekilen yeni
+ * sürümler (claude-…) de seçilebilir; yanlış bir kimliği Claude Code çağrıda reddeder.
+ */
+export const isClaudeModel = (m: string): boolean => (MODEL_CHOICES as readonly string[]).includes(m) || /^claude-[a-z0-9][a-z0-9.-]{2,60}$/.test(m);
+
 export type ModelTier = "creative" | "fast" | "cheap";
 
 export const DEFAULT_TIER_MODEL: Record<ModelTier, ModelChoice> = {
@@ -96,6 +102,10 @@ export const AcpBackend = z.object({
    * listesine girmeyen yeni modeller). "Modelleri bul" bunları silmez; ajan modeli kabul etmezse çağrı hata verir.
    */
   custom: z.array(AcpModel).max(50).default([]),
+  /** Modellerin son başarılı keşif zamanı (ISO); hiç keşfedilmediyse yok. */
+  refreshedAt: z.string().max(40).optional(),
+  /** Son keşif başarısızsa nedeni: liste son bilinen (önbellekteki) olarak kalır. */
+  refreshError: z.string().max(300).optional(),
   /** İstem görsel kabul ediyor mu (initialize → promptCapabilities.image). */
   images: z.boolean().default(false),
 });
@@ -214,7 +224,7 @@ export const AgentModelOverrides = z.record(z.string(), z.string()).superRefine(
       ctx.addIssue({ code: "custom", path: [role], message: "Unknown agent role" });
       continue;
     }
-    if (!(MODEL_CHOICES as readonly string[]).includes(model) && !parseAcpChoice(model) && !parseOpenAiChoice(model)) {
+    if (!isClaudeModel(model) && !parseAcpChoice(model) && !parseOpenAiChoice(model)) {
       ctx.addIssue({ code: "custom", path: [role], message: "Unknown agent model" });
     }
   }
@@ -235,7 +245,7 @@ export function cleanModelSettings(
   const out: ModelSettings = {};
   for (const [role, model] of Object.entries(parsed.data)) {
     if (!Object.hasOwn(AGENT_ROLES, role)) continue;
-    if ((MODEL_CHOICES as readonly string[]).includes(model)) out[role as AgentRole] = model as ModelChoice;
+    if (isClaudeModel(model)) out[role as AgentRole] = model as ModelChoice;
     const acp = parseAcpChoice(model);
     if (acp && (!backends || backends.some((b) => b.id === acp.backend && b.models.some((m) => m.id === acp.model)))) {
       out[role as AgentRole] = model as AcpChoice;

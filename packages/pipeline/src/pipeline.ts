@@ -8,7 +8,7 @@ import {
   acpAllowed,
   AGENT_ROLES,
   isOpenAiModelAllowed,
-  MODEL_CHOICES,
+  isClaudeModel,
   parseAcpChoice,
   parseOpenAiChoice,
   redactMsg,
@@ -432,7 +432,7 @@ export class EpisodePipeline {
       for (const [role, value] of Object.entries(overrides)) {
         let valid = false;
         if (Object.hasOwn(AGENT_ROLES, role) && typeof value === "string") {
-          if ((MODEL_CHOICES as readonly string[]).includes(value)) valid = true;
+          if (isClaudeModel(value)) valid = true;
           else {
             const acpChoice = parseAcpChoice(value);
             const backend = acpChoice && this.acp.find((candidate) => candidate.id === acpChoice.backend);
