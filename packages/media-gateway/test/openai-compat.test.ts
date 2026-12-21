@@ -18,6 +18,7 @@ import {
   OPENAI_IMAGE_TIMEOUT_MS,
   OPENAI_TTS_MAX_RESPONSE_BYTES,
   OPENAI_TTS_TIMEOUT_MS,
+  OpenAiCompatI2IAdapter,
   OpenAiCompatImageAdapter,
   OpenAiCompatTtsAdapter,
   probeOpenAiModels,
@@ -465,5 +466,60 @@ describe("probeOpenAiModels, key rotation, router ranking and registry wiring", 
     );
     expect(missingVoiceBuilt.providers).toEqual([]);
     expect(missingVoiceBuilt.skipped.map((s) => formatText("en", s))).toEqual(["openai:no-voice:tts (ttsVoice missing)"]);
+  });
+});
+
+describe("OpenAiCompatI2IAdapter (i2i_multiref)", () => {
+  it("referansları /v1/images/edits'e çok parçalı gönderir; referanssız isteği reddeder", async () => {
+    const b64 = Buffer.from([9, 8, 7]).toString("base64");
+    const m = mockFetch(() => jsonRes({ data: [{ b64_json: b64 }] }));
+    const inst = localInstance({ capabilities: { chat: true, t2i: true, i2i: true, tts: true } });
+    const adapter = new OpenAiCompatI2IAdapter(inst, "flux-dev");
+    expect(adapter.id).toBe("openai-i2i:local-oa:flux-dev");
+    expect(adapter.capabilities).toEqual(["i2i_multiref"]);
+    expect(adapter.limits.maxRefs).toBe(3);
+
+    const res = await adapter.generate(
+      { capability: "i2i_multiref", quality: "standard", prompt: "cat", negativePrompt: "blur", refs: [{ role: "character", bytes: new Uint8Array([1, 2]), mimeType: "image/png" }] },
+      { fetch: m.fetch },
+    );
+    expect([...res.files[0]!.bytes]).toEqual([9, 8, 7]);
+    expect(m.calls[0]!.url).toBe("http://localhost:11434/v1/images/edits");
+    const body = m.calls[0]!.init.body as FormData;
+    expect(body.get("model")).toBe("flux-dev");
+    expect(body.getAll("image[]")).toHaveLength(1);
+    expect(m.calls[0]!.headers["Content-Type"]).toBeUndefined();
+
+    await expect(adapter.generate({ capability: "i2i_multiref", quality: "standard", prompt: "cat" }, { fetch: m.fetch })).rejects.toBeInstanceOf(ContentRejectedError);
+    const square = await adapter.generate(
+      { capability: "i2i_multiref", quality: "standard", prompt: "x", aspectRatio: "1:1", refs: [{ role: "style", bytes: new Uint8Array([3]), mimeType: "image/png" }] },
+      { fetch: m.fetch },
+    );
+    expect(square.files).toHaveLength(1);
+    expect((m.calls[1]!.init.body as FormData).get("size")).toBe("1024x1024");
+    // en-boy oranı verilmezse varsayılan 16:9 boyutu kullanılır
+    await adapter.generate({ capability: "i2i_multiref", quality: "standard", prompt: "y", refs: [{ role: "style", bytes: new Uint8Array([3]), mimeType: "image/png" }] }, { fetch: m.fetch });
+    expect((m.calls[2]!.init.body as FormData).get("size")).toBe("1792x1024");
+    await adapter.generate({ capability: "i2i_multiref", quality: "standard", refs: [{ role: "style", bytes: new Uint8Array([3]), mimeType: "image/png" }] }, { fetch: m.fetch });
+    expect((m.calls[3]!.init.body as FormData).get("prompt")).toBe("");
+  });
+
+  it("kayıt defteri i2i yeteneği açık örnek için adaptörü kurar ve eski OmniRoute alanlarının tekrarını atlar", () => {
+    const inst = localInstance({ id: "omniroute", baseUrl: "http://localhost:20128", capabilities: { t2i: true, i2i: true }, models: { t2i: "seedream" } });
+    const env = { OMNIROUTE_IMAGE_MODEL: "seedream", OMNIROUTE_URL: "http://localhost:20128/v1", OMNIROUTE_I2I_ENABLED: "1" };
+    const built = createProvidersFromEnv(env, emptyComfy(), new Date(), "linux", { providers: [inst] });
+    const ids = built.providers.map((p) => p.id);
+    expect(ids).toContain("openai:omniroute:seedream");
+    expect(ids).toContain("openai-i2i:omniroute:seedream");
+    expect(ids.some((id) => id.startsWith("omniroute:") || id.startsWith("omniroute-i2i:"))).toBe(false);
+    expect(built.skipped.filter((m) => formatText("en", m).includes("duplicate"))).toHaveLength(2);
+
+    // Farklı sunucu ya da i2i örnekte kapalıysa eski alanlar çalışmaya devam eder.
+    const other = createProvidersFromEnv({ ...env, OMNIROUTE_URL: "http://localhost:9999" }, emptyComfy(), new Date(), "linux", { providers: [inst] });
+    expect(other.providers.map((p) => p.id)).toEqual(expect.arrayContaining(["omniroute:seedream", "omniroute-i2i:seedream"]));
+    const t2iOnly = localInstance({ id: "omniroute", baseUrl: "http://localhost:20128", capabilities: { t2i: true }, models: { t2i: "seedream" } });
+    const partial = createProvidersFromEnv(env, emptyComfy(), new Date(), "linux", { providers: [t2iOnly] });
+    expect(partial.providers.map((p) => p.id)).toEqual(expect.arrayContaining(["openai:omniroute:seedream", "omniroute-i2i:seedream"]));
+    expect(partial.providers.map((p) => p.id)).not.toContain("omniroute:seedream");
   });
 });

@@ -129,16 +129,26 @@ export class OpenAiCompatImageAdapter implements ProviderAdapter {
     }
   }
 
+  /** İstek yolu ve gövdesi (alt sınıf `/v1/images/edits` için çok parçalı gövde verir). */
+  protected requestParts(req: GenerationRequest): { path: string; headers: Record<string, string>; body: BodyInit } {
+    return {
+      path: "/v1/images/generations",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(buildOpenAiImagePayload(this.model, req)),
+    };
+  }
+
   async generate(req: GenerationRequest, ctx: GenerateContext): Promise<GenerationResult> {
     const networkOpts = buildNetworkOptions(ctx.fetch, this.opts, { timeoutMs: OPENAI_IMAGE_TIMEOUT_MS });
     const apiKey = resolveInstanceKey(this.instance.id, this.opts);
-    const endpoint = `${openAiBaseRoot(this.instance.baseUrl)}/v1/images/generations`;
+    const parts = this.requestParts(req);
+    const endpoint = `${openAiBaseRoot(this.instance.baseUrl)}${parts.path}`;
     const json = await openAiRequestJson<OpenAiImagesResponse>(
       endpoint,
       {
         method: "POST",
-        headers: openAiAuthHeaders(apiKey, { "Content-Type": "application/json" }),
-        body: JSON.stringify(buildOpenAiImagePayload(this.model, req)),
+        headers: openAiAuthHeaders(apiKey, parts.headers),
+        body: parts.body,
         signal: ctx.signal,
       },
       networkOpts,
@@ -165,6 +175,30 @@ export class OpenAiCompatImageAdapter implements ProviderAdapter {
     );
 
     return { files };
+  }
+}
+
+/**
+ * OpenAI uyumlu referanslı görsel (`i2i_multiref`) adaptörü: `POST /v1/images/edits` (çok parçalı, en çok 3 referans).
+ * Örnekteki görsel modelini kullanır; fiyat t2i ile aynıdır. Uç nokta sözleşmesi gerçek çağrıyla doğrulanana dek `verified: false`.
+ */
+export class OpenAiCompatI2IAdapter extends OpenAiCompatImageAdapter {
+  override readonly capabilities: readonly Capability[] = ["i2i_multiref"];
+  override readonly limits: ProviderLimits = { maxRefs: 3, aspectRatios: ["16:9", "9:16", "1:1"] };
+
+  constructor(instance: OpenAiProviderConfig, model: string, opts: OpenAiCompatOptions = {}) {
+    super(instance, model, opts);
+    (this as { id: string }).id = `openai-i2i:${instance.id}:${model}`;
+  }
+
+  protected override requestParts(req: GenerationRequest) {
+    if (!req.refs?.length) throw new ContentRejectedError(msg("gw.openai.noImage", { reason: msg("gw.noReason") }));
+    const form = new FormData();
+    form.set("model", this.model);
+    form.set("prompt", promptWithAvoid(req.prompt, req.negativePrompt) ?? "");
+    form.set("size", OPENAI_IMAGE_SIZES[req.aspectRatio ?? "16:9"]);
+    for (const ref of req.refs) form.append("image[]", new Blob([Buffer.from(ref.bytes)], { type: ref.mimeType }), "reference");
+    return { path: "/v1/images/edits", headers: {}, body: form };
   }
 }
 

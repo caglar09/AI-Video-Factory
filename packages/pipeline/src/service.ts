@@ -51,6 +51,7 @@ import {
   runStatusOf,
   type EpisodeEstimate,
   type EstimateContext,
+  withRouting,
   type Progress,
   type RunStatus,
 } from "./estimate.ts";
@@ -587,7 +588,9 @@ export function estimateProduction(
         aspectRatio,
         ...(refCount > 0 ? { refs: Array.from({ length: refCount }, () => ({ role: "character" as const, bytes: new Uint8Array(), mimeType: "image/png" })) } : {}),
       },
-      { tier, useLocal: true, allow: typeof body.providerId === "string" && body.providerId ? [body.providerId] : undefined },
+      typeof body.providerId === "string" && body.providerId
+        ? { tier, useLocal: true, allow: [body.providerId] }
+        : withRouting(ctx, { capability }, { tier, useLocal: true }),
     );
     const top = ranked[0];
     return {

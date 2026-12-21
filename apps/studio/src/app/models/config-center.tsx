@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 import type { ConfigUpdateBody, ProbeResponse, StudioConfigSnapshot } from "../../lib/config-types";
 import type { MessageKey } from "../../lib/i18n";
 import { useI18n } from "../locale-provider";
-import { OpenAiProvidersSection } from "./openai-providers";
+import { OmniRouteMigration, OpenAiProvidersSection } from "./openai-providers";
 
 type TabId = "image" | "video" | "audio" | "agents" | "tools" | "infra";
 
@@ -507,6 +507,7 @@ export function ConfigCenter({
             probeResult={probes.omniroute}
             onProbe={() => runProbe("omniroute")}
           >
+            <OmniRouteMigration config={config} onSaved={onConfigChange} />
             {renderTextField("OMNIROUTE_IMAGE_MODEL", "provider/model")}
             {renderTextField("OMNIROUTE_URL", "http://localhost:20128", urlHint)}
             {renderSecretField("OMNIROUTE_KEY")}

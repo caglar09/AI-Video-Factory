@@ -712,3 +712,12 @@ describe("URL, host allowlist, IPv4/IPv6 SSRF, connect-time Agent lookup, timeou
     }
   });
 });
+
+describe("i2i yeteneği", () => {
+  it("t2i ile birlikte kabul edilir, t2i olmadan reddedilir", () => {
+    const base = { id: "omniroute", label: "OmniRoute", baseUrl: "http://localhost:20128", models: { t2i: "m" }, billing: { kind: "free" } };
+    expect(normalizeOpenAiProvider({ ...base, capabilities: { t2i: true, i2i: true } }).capabilities.i2i).toBe(true);
+    expect(normalizeOpenAiProvider({ ...base, capabilities: { t2i: true } }).capabilities.i2i).toBeUndefined();
+    expect(() => normalizeOpenAiProvider({ ...base, capabilities: { i2i: true } })).toThrow();
+  });
+});

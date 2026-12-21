@@ -1,0 +1,84 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { saveAcpSettings, saveOpenAiProviders } from "@ys/pipeline/light";
+import { FsAssetStore } from "@ys/storage";
+
+vi.mock("server-only", () => ({}));
+const state = vi.hoisted(() => ({ store: undefined as FsAssetStore | undefined }));
+vi.mock("../../src/lib/server", () => ({
+  catalog: () => ({
+    providers: [
+      { id: "local:img", local: true, capabilities: ["t2i"], price: { unit: "free" } },
+      { id: "fal:img", local: false, billing: "paid", capabilities: ["t2i"], price: { unit: "per_output", usd: 0.02 } },
+      { id: "tts:x", local: false, capabilities: ["tts"], price: { unit: "free" } },
+    ],
+    skipped: [],
+  }),
+  store: () => state.store!,
+}));
+
+import { GET, PUT } from "../../src/app/api/settings/routing/route";
+
+const dirs: string[] = [];
+afterEach(() => {
+  state.store = undefined;
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+const open = () => {
+  const dir = mkdtempSync(join(tmpdir(), "ys-routing-"));
+  dirs.push(dir);
+  state.store = new FsAssetStore(dir);
+};
+
+describe("/api/settings/routing", () => {
+  it("returns options and the effective model of every task", async () => {
+    open();
+    const body = await (await GET(new Request("http://localhost/api/settings/routing"))).json();
+    expect(body.routing).toEqual({ tasks: {} });
+    expect(body.llmOptions.length).toBeGreaterThan(0);
+    expect(body.mediaOptions.image.map((o: { id: string }) => o.id)).toEqual(["local:img", "fal:img"]);
+    expect(body.mediaOptions.speech.map((o: { id: string }) => o.id)).toEqual(["tts:x"]);
+    expect(body.tasks.find((t: { id: string }) => t.id === "story")).toMatchObject({ source: "default" });
+  });
+
+  it("saves valid routes, drops unknown providers and reports the new effective state", async () => {
+    open();
+    const response = await PUT(
+      new Request("http://localhost/api/settings/routing", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ tasks: { image: { models: ["local:img", "fal:img", "ghost"], allowPaidFallback: false }, story: { models: ["claude-haiku-5-5"] } } }),
+      }),
+    );
+    const body = await response.json();
+    expect(body.routing.tasks.image.models).toEqual(["local:img", "fal:img"]);
+    expect(body.tasks.find((t: { id: string }) => t.id === "image")).toMatchObject({ model: "local:img", source: "task", fallbacks: [] });
+    expect(body.tasks.find((t: { id: string }) => t.id === "story")).toMatchObject({ model: "claude-haiku-5-5", source: "task" });
+  });
+
+  it("offers ACP and OpenAI-compatible chat models with their billing", async () => {
+    open();
+    await saveAcpSettings(state.store!, { backends: [{ id: "agy", label: "Antigravity", command: "agy", args: ["acp"], models: [{ id: "gemini-pro", name: "Gemini Pro" }], custom: [], efforts: [], images: false }] });
+    const dir = dirs[0]!;
+    await saveOpenAiProviders(state.store!, dir, [
+      { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", enabled: true, capabilities: { chat: true }, models: { chat: ["qwen:7b"] } },
+      { id: "cloud", label: "Cloud", baseUrl: "http://localhost:11437", enabled: true, capabilities: { chat: true }, models: { chat: ["big"] }, billing: { kind: "paid", chatInputPer1M: 1, chatOutputPer1M: 1 } },
+    ]);
+    const body = await (await GET(new Request("http://localhost/api/settings/routing"))).json();
+    const byValue = Object.fromEntries(body.llmOptions.map((o: { value: string; billing: string }) => [o.value, o.billing]));
+    expect(byValue["acp:agy:gemini-pro"]).toBe("subscription");
+    expect(byValue["openai:ollama:qwen:7b"]).toBe("free");
+    expect(byValue["openai:cloud:big"]).toBe("paid");
+  });
+
+  it("answers bad bodies and failures with an error response", async () => {
+    open();
+    const bad = await PUT(new Request("http://localhost/api/settings/routing", { method: "PUT", headers: { "content-type": "application/json" }, body: "not json" }));
+    expect(bad.status).toBe(400);
+    state.store = undefined;
+    const failed = await GET(new Request("http://localhost/api/settings/routing"));
+    expect(failed.status).toBeGreaterThanOrEqual(400);
+  });
+});

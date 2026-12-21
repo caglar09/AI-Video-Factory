@@ -146,6 +146,9 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
 
     fireEvent.click(screen.getByLabelText(tr("config.openai.cap.t2i")));
     fireEvent.click(screen.getByLabelText(tr("config.openai.cap.tts")));
+    fireEvent.click(screen.getByLabelText(tr("config.openai.cap.i2i")));
+    fireEvent.click(screen.getByLabelText(tr("config.openai.cap.video")));
+    fireEvent.change(screen.getByLabelText(tr("config.openai.videoModel")), { target: { value: "wan" } });
     fireEvent.change(screen.getByLabelText(tr("config.openai.t2iModel")), { target: { value: "flux" } });
     fireEvent.change(screen.getByLabelText(tr("config.openai.ttsModel")), { target: { value: "kokoro" } });
     fireEvent.change(screen.getByLabelText(tr("config.openai.ttsVoice")), { target: { value: "alloy" } });
@@ -154,6 +157,7 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
     fireEvent.change(screen.getByLabelText(tr("config.openai.priceChatOutput")), { target: { value: "2.5" } });
     fireEvent.change(screen.getByLabelText(tr("config.openai.priceT2i")), { target: { value: "0.04" } });
     fireEvent.change(screen.getByLabelText(tr("config.openai.priceTts")), { target: { value: "0.015" } });
+    fireEvent.change(screen.getByLabelText(tr("config.openai.priceVideo")), { target: { value: "0.1" } });
     fireEvent.change(screen.getByLabelText(tr("config.openai.qualityPrior")), { target: { value: "0.85" } });
     fireEvent.change(screen.getByLabelText(tr("config.openai.label")), { target: { value: "My Ollama" } });
     fireEvent.change(screen.getByLabelText(tr("config.openai.id")), { target: { value: "ollama-new" } });
@@ -178,6 +182,7 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
       chatOutputPer1M: 2_500_000,
       t2iPerImage: 40_000,
       ttsPer1kChars: 15_000,
+      videoPerSec: 100_000,
     });
     expect(sent.providers[0]!.qualityPrior).toBe(0.85);
     expect(sent.secrets).toEqual({ OPENAI_COMPAT_KEY__OLLAMA: "sk-draft" });
@@ -360,6 +365,7 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
     const customPayload = buildProviderPayload(
       {
         uid: "u",
+        i2i: false,
         id: "t",
         label: "T",
         baseUrl: "http://localhost:1",

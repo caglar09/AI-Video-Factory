@@ -18,6 +18,7 @@ import {
   JsonlLedger,
   MediaGateway,
   measuredLatency,
+  routingFromSettings,
   type CostEntry,
   type CostLedger,
   type ProviderAdapter,
@@ -205,8 +206,9 @@ export async function episodeSpentUsd(episodeId: string): Promise<number> {
 
 /** Tahmin motorunun girdisi: etkin sağlayıcılar, defterden ölçülen gecikmeler ve ajan model seçimleri. */
 export async function estimateContext(entries?: readonly CostEntry[]): Promise<EstimateContext> {
-  const { models } = await loadAgentSettings(init().store);
-  return { providers: init().providers, latency: measuredLatency(entries ?? await ledgerEntries()), models };
+  const { models, routing } = await loadAgentSettings(init().store);
+  const providers = init().providers;
+  return { providers, latency: measuredLatency(entries ?? await ledgerEntries()), models, routing: routingFromSettings(routing, providers) };
 }
 
 const QUOTA_TTL_MS = 60_000;

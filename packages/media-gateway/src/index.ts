@@ -20,6 +20,7 @@ export {
   OPENAI_TTS_MAX_RESPONSE_BYTES,
   OPENAI_TTS_TIMEOUT_MS,
   openAiBaseRoot,
+  OpenAiCompatI2IAdapter,
   OpenAiCompatImageAdapter,
   OpenAiCompatTtsAdapter,
   probeOpenAiModels,

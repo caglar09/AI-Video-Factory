@@ -11,6 +11,8 @@ import { FAL_MODELS } from "./providers/fal-models.ts";
 import { GeminiImageAdapter, GeminiTtsAdapter, OmniVideoAdapter, VeoAdapter } from "./providers/gemini.ts";
 import { SayTtsAdapter } from "./providers/say-tts.ts";
 import {
+  openAiBaseRoot,
+  OpenAiCompatI2IAdapter,
   OpenAiCompatImageAdapter,
   OpenAiCompatTtsAdapter,
   type OpenAiCompatOptions,
@@ -21,11 +23,15 @@ import {
   msg,
   parseAllowedRemoteHosts,
   readOpenAiProvidersFromEnvWithWarnings,
+  type Capability,
   type Msg,
   type OpenAiProviderConfig,
   type OpenAiProviderWarning,
 } from "@ys/core";
 import type { ProviderAdapter } from "./types.ts";
+
+/** İki adres aynı sunucuyu mu gösteriyor (`/v1` eki ve büyük/küçük harf yok sayılır). */
+const sameServer = (a: string, b: string) => openAiBaseRoot(a).toLowerCase() === openAiBaseRoot(b).toLowerCase();
 
 const GEMINI_PRICING = "https://ai.google.dev/gemini-api/docs/pricing";
 
@@ -90,6 +96,9 @@ export function buildOpenAiCompatProviders(
     if (!instance.enabled) continue;
     if (instance.capabilities.t2i && instance.models.t2i) {
       providers.push(new OpenAiCompatImageAdapter(instance, instance.models.t2i, options?.adapterOptions));
+    }
+    if (instance.capabilities.i2i && instance.models.t2i) {
+      providers.push(new OpenAiCompatI2IAdapter(instance, instance.models.t2i, options?.adapterOptions));
     }
     if (instance.capabilities.video && instance.models.video) {
       providers.push(new OpenAiCompatVideoAdapter(instance, instance.models.video, options?.adapterOptions));
@@ -248,22 +257,26 @@ export function createProvidersFromEnv(
     skipped.push(msg("gw.skip.noKey", { scope: "elevenlabs:*", key: "ELEVENLABS_API_KEY" }));
   }
 
+  // --- OpenAI uyumlu sağlayıcı örnekleri (t2i + i2i + tts + video); eski OmniRoute alanlarının tekrarını önlemek için önce kurulur ---
+  const openAiBuilt = buildOpenAiCompatProviders(env, openaiOptions);
+
   // --- OmniRoute (yerel OpenAI uyumlu yönlendirici): abonelikle (Antigravity, Codex…) görsel; fiyat ücretsiz sayılır ---
   if (env.OMNIROUTE_IMAGE_MODEL) {
-    providers.push(
-      new OmniRouteImageAdapter({
-        baseUrl: env.OMNIROUTE_URL || "http://localhost:20128",
-        model: env.OMNIROUTE_IMAGE_MODEL,
-        apiKey: env.OMNIROUTE_KEY || undefined,
-      }),
-    );
+    const baseUrl = env.OMNIROUTE_URL || "http://localhost:20128";
+    // Aynı sunucu OpenAI uyumlu örnek olarak da tanımlıysa eski alanlar ikinci bir giriş açmaz (tekrar önlenir).
+    const covers = (capability: Capability) =>
+      openAiBuilt.providers.some(
+        (p) => p instanceof OpenAiCompatImageAdapter && p.capabilities.includes(capability) && sameServer(p.instance.baseUrl, baseUrl),
+      );
+    if (covers("t2i")) {
+      skipped.push(msg("gw.skip.omnirouteDuplicate"));
+    } else {
+      providers.push(new OmniRouteImageAdapter({ baseUrl, model: env.OMNIROUTE_IMAGE_MODEL, apiKey: env.OMNIROUTE_KEY || undefined }));
+    }
     if (env.OMNIROUTE_I2I_ENABLED === "1") {
       // Açıldığında ücretsiz/abonelikli i2i'nin ücretli sağlayıcıların önüne geçmesi bilinçli sıralama tercihidir.
-      providers.push(new OmniRouteI2IAdapter({
-        baseUrl: env.OMNIROUTE_URL || "http://localhost:20128",
-        model: env.OMNIROUTE_IMAGE_MODEL,
-        apiKey: env.OMNIROUTE_KEY || undefined,
-      }));
+      if (covers("i2i_multiref")) skipped.push(msg("gw.skip.omnirouteDuplicate"));
+      else providers.push(new OmniRouteI2IAdapter({ baseUrl, model: env.OMNIROUTE_IMAGE_MODEL, apiKey: env.OMNIROUTE_KEY || undefined }));
     } else {
       skipped.push(msg("gw.skip.omnirouteI2I"));
     }
@@ -294,8 +307,6 @@ export function createProvidersFromEnv(
     skipped.push(msg("gw.skip.say"));
   }
 
-  // --- OpenAI uyumlu sağlayıcı örnekleri (t2i + tts) ---
-  const openAiBuilt = buildOpenAiCompatProviders(env, openaiOptions);
   providers.push(...openAiBuilt.providers);
   skipped.push(...openAiBuilt.skipped);
 

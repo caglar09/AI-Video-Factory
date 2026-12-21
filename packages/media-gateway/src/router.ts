@@ -1,4 +1,4 @@
-import type { BudgetTier, Micros, Quality } from "@ys/core";
+import { mediaOrder, type Billing, type BudgetTier, type Capability, type Micros, type Quality, type RoutingSettings } from "@ys/core";
 import { estimateCost, supports } from "./pricing.ts";
 import type { GenerationRequest, ProviderAdapter } from "./types.ts";
 
@@ -9,6 +9,11 @@ export interface RoutePolicy {
   maxCostMicros?: Micros;
   allow?: string[];
   deny?: string[];
+  /**
+   * Görev yönlendirmesinden gelen sağlayıcı sırası (ilki birincil, gerisi yedek). Verilince yalnız bunlar aday olur,
+   * bu sırayla denenir; kullanıcı bilerek seçtiği için seviye/kalite tabanları ve yerel-kapalı süzgeci uygulanmaz.
+   */
+  order?: string[];
 }
 
 export interface RankedProvider {
@@ -88,10 +93,11 @@ export function rankProviders(
   return adapters
     .filter((a) => supports(a, req))
     .filter((a) => !req.providerId || a.id === req.providerId)
-    .filter((a) => policy.useLocal !== false || !a.local)
+    .filter((a) => policy.order || policy.useLocal !== false || !a.local)
     .filter((a) => !policy.allow || policy.allow.includes(a.id))
     .filter((a) => !policy.deny?.includes(a.id))
-    .filter((a) => a.qualityPrior >= minQuality)
+    .filter((a) => !policy.order || policy.order.includes(a.id))
+    .filter((a) => policy.order || a.qualityPrior >= minQuality)
     .filter((a) => health?.isAvailable(a.id) ?? true)
     .map((adapter) => {
       const estimateMicros = estimateCost(adapter.price, req);
@@ -99,5 +105,24 @@ export function rankProviders(
       return { adapter, estimateMicros, score: adapter.qualityPrior ** exponent / costUsd };
     })
     .filter((r) => policy.maxCostMicros === undefined || r.estimateMicros <= policy.maxCostMicros)
-    .sort((a, b) => b.score - a.score);
+    .sort((a, b) => (policy.order ? policy.order.indexOf(a.adapter.id) - policy.order.indexOf(b.adapter.id) : b.score - a.score));
+}
+
+/** Sağlayıcının ücret türü: açıkça belirtilmediyse yerel ücretsiz, diğerleri ücretli sayılır. */
+export const billingOfAdapter = (a: Pick<ProviderAdapter, "billing" | "local">): Billing => a.billing ?? (a.local ? "free" : "paid");
+
+/**
+ * Görev yönlendirmesinden yetenek → sağlayıcı sırası üretir (`GatewayOptions.routing`). Kayıtlı olmayan sağlayıcılar
+ * sıradan düşer; yedekteki ücretli sağlayıcılar `allowPaidFallback` kapalıyken çıkar. Sıra boş kalırsa otomatik seçim.
+ */
+export function routingFromSettings(
+  routing: RoutingSettings,
+  providers: readonly Pick<ProviderAdapter, "id" | "billing" | "local">[],
+): (capability: Capability) => string[] | undefined {
+  const byId = new Map(providers.map((p) => [p.id, p]));
+  return (capability) => {
+    const order = mediaOrder(routing, capability, (id) => (byId.has(id) ? billingOfAdapter(byId.get(id)!) : "paid"));
+    const known = order?.filter((id) => byId.has(id));
+    return known?.length ? known : undefined;
+  };
 }

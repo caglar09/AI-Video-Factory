@@ -1,5 +1,5 @@
 import { DRAFT_REVIEW, modelFor, msg, parseAcpChoice, SET_PIECES, type AgentRole, type Capability, type ModelSettings, type Msg, type Text } from "@ys/core";
-import { billing, rankProviders, type GenerationRequest, type ProviderAdapter } from "@ys/media-gateway";
+import { billing, rankProviders, type GenerationRequest, type ProviderAdapter, type RoutePolicy } from "@ys/media-gateway";
 import { gateBefore, isApproved, motionModeOf, STAGES, type EpisodeState, type MotionMode, type Stage } from "./state.ts";
 import { SHORT } from "./short.ts";
 import { clipSeconds } from "./timing.ts";
@@ -134,6 +134,14 @@ export interface EstimateContext {
   latency: Record<string, { avgMs: number; n: number }>;
   /** Kullanıcı model seçimleri (`acp:<ajan>:<model>` rolleri $0 sayılır). */
   models?: ModelSettings;
+  /** Görev yönlendirmesi (yetenek → sağlayıcı sırası): tahmin gerçek üretimin seçeceği sağlayıcıyla yapılır. */
+  routing?: (capability: Capability) => string[] | undefined;
+}
+
+/** Yönlendirme sırasını politikaya işler (istekte sağlayıcı sabitliyse dokunmaz). */
+export function withRouting(ctx: Pick<EstimateContext, "routing">, req: Pick<GenerationRequest, "capability" | "providerId">, policy: RoutePolicy): RoutePolicy {
+  const order = req.providerId ? undefined : ctx.routing?.(req.capability);
+  return order?.length ? { ...policy, order } : policy;
 }
 
 const STAGE_ROLES: Record<"style" | "story" | "script" | "cast" | "shots", readonly AgentRole[]> = {
@@ -188,7 +196,8 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
 
   /** Bir isteği router'dan geçirip tek çağrının maliyet ve süresini verir. */
   const price = (req: PricedRequest) => {
-    const top = rankProviders(ctx.providers, req.capability === "i2v" && input.providerId ? { ...req, providerId: input.providerId } : req, policy)[0];
+    const pinned = req.capability === "i2v" && input.providerId ? { ...req, providerId: input.providerId } : req;
+    const top = rankProviders(ctx.providers, pinned, withRouting(ctx, pinned, policy))[0];
     if (!top) {
       warn(msg("cost.noProvider", { capability: req.capability }));
       return { providerId: undefined, usd: 0, ms: DEFAULT_LATENCY_MS[req.capability], basis: msg("cost.basis.noProvider"), units: 0 };
@@ -280,7 +289,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     voiceId: input.voiceId,
     language: input.lang,
   };
-  const ttsReq = rankProviders(ctx.providers, vReq, policy).length ? vReq : { ...vReq, capability: "tts" as const };
+  const ttsReq = rankProviders(ctx.providers, vReq, withRouting(ctx, vReq, policy)).length ? vReq : { ...vReq, capability: "tts" as const };
   const v = price(ttsReq);
   add({
     stage: "voice",

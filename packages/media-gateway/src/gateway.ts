@@ -71,6 +71,11 @@ export interface GatewayOptions {
   log?: (message: string) => void;
   /** Tüm çağrılarda sağlayıcı olaylarını dinleyen isteğe bağlı kanca. */
   onEvent?: (event: GatewayEvent) => void;
+  /**
+   * Görev yönlendirmesi: yeteneğin sağlayıcı sırası (Stüdyo → Modeller → Görev yönlendirme); yoksa otomatik seçim.
+   * İstekte `providerId` sabitlenmişse (iş bazlı seçim) yönlendirme uygulanmaz.
+   */
+  routing?: (capability: Capability) => string[] | undefined | Promise<string[] | undefined>;
 }
 
 interface CacheEntry {
@@ -183,7 +188,15 @@ export class MediaGateway {
     return rankProviders(this.opts.providers, req, policy, this.health);
   }
 
+  /** Yönlendirme sırasını politikaya işler (iş bazlı sağlayıcı seçimi varsa dokunmaz). */
+  private async routedPolicy(req: GenerationRequest, policy: RoutePolicy): Promise<RoutePolicy> {
+    if (req.providerId || !this.opts.routing) return policy;
+    const order = await this.opts.routing(req.capability);
+    return order?.length ? { ...policy, order } : policy;
+  }
+
   async generate(req: GenerationRequest, run: RunOptions): Promise<GeneratedAsset> {
+    const policy = await this.routedPolicy(req, run.policy);
     const emit = (event: GatewayEvent) => {
       try { run.onEvent?.(event); } catch { /* Gözlemci hatası sağlayıcı denemesini bozmaz */ }
       try { this.opts.onEvent?.(event); } catch { /* Gözlemci hatası sağlayıcı denemesini bozmaz */ }
@@ -198,7 +211,7 @@ export class MediaGateway {
       // Önbellekteki sonuç ancak bu politikanın seçebileceği bir sağlayıcıdan geliyorsa kullanılır
       // (ör. --provider ile başka model istendiyse veya premium bölümde ucuz model sonucu varsa kullanılmaz).
       // Sağlık durumu dikkate alınmaz: soğumadaki sağlayıcının eski sonucu hâlâ geçerlidir.
-      const acceptable = rankProviders(this.opts.providers, req, run.policy).map((r) => r.adapter.id);
+      const acceptable = rankProviders(this.opts.providers, req, policy).map((r) => r.adapter.id);
       const cachedId = acceptable.find((id) => manifest.entries[id]);
       const cached = cachedId ? manifest.entries[cachedId] : undefined;
       if (cached) {
@@ -219,9 +232,9 @@ export class MediaGateway {
       }
     }
 
-    const candidates = this.plan(req, run.policy);
+    const candidates = this.plan(req, policy);
     if (candidates.length === 0) {
-      throw new NoProviderError(msg("gw.noProvider", { capability: req.capability, quality: req.quality, tier: run.policy.tier }));
+      throw new NoProviderError(msg("gw.noProvider", { capability: req.capability, quality: req.quality, tier: policy.tier }));
     }
 
     const failures: { providerId: string; error: unknown }[] = [];

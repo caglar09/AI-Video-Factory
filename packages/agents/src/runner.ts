@@ -121,6 +121,26 @@ const RETRY_DELAYS_MS = [2000, 5000];
  * Alt süreç çökerse (sonuç mesajı gelmeden) iki kez daha denenir; modelin kendi hataları (tur sınırı, şema) denenmez.
  */
 export async function runStructured<T>(call: AgentCall<T>, deps: AgentDeps = {}): Promise<AgentResult<T>> {
+  const chain = call.modelOverride ? [] : (deps.fallbacks?.[call.name] ?? deps.fallbacks?.[call.name.split(":")[0]!] ?? []);
+  try {
+    return await runStructuredWithRetries(call, deps);
+  } catch (first) {
+    if (call.signal?.aborted) throw first;
+    let last = first;
+    for (const model of chain) {
+      deps.log?.(`ajan: ${call.name} birincil model başarısız, yedek deneniyor (${model})`);
+      try {
+        return await runStructuredWithRetries({ ...call, modelOverride: model }, deps);
+      } catch (e) {
+        if (call.signal?.aborted) throw e;
+        last = e;
+      }
+    }
+    throw last;
+  }
+}
+
+async function runStructuredWithRetries<T>(call: AgentCall<T>, deps: AgentDeps): Promise<AgentResult<T>> {
   // Düşen denemelerin harcadığı para kaybolmasın: başarılı sonuca (ya da son hataya) eklenir.
   let failedCost = 0;
   const startedAt = Date.now();
