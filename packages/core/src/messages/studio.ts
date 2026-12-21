@@ -119,6 +119,10 @@ export const STUDIO_MESSAGES = {
     tr: "Görsel üretimi (t2i) yeteneği açıkken bir model adı belirtilmelidir: {id}",
     en: "A model name is required when t2i capability is enabled: {id}",
   },
+  "api.config.openaiI2iNeedsT2i": {
+    tr: "Referanslı görsel (i2i) için görsel üretimi (t2i) yeteneği de açık olmalıdır: {id}",
+    en: "Reference-image (i2i) capability also requires t2i to be enabled: {id}",
+  },
   "api.config.openaiMissingVideoModel": {
     tr: "Video üretimi yeteneği açıkken bir model adı belirtilmelidir: {id}",
     en: "A model name is required when video capability is enabled: {id}",

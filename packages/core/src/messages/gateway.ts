@@ -98,6 +98,7 @@ export const GATEWAY_MESSAGES = {
     tr: "omniroute:* (OMNIROUTE_IMAGE_MODEL yok)",
     en: "omniroute:* (no OMNIROUTE_IMAGE_MODEL)",
   },
+  "gw.skip.omnirouteDuplicate": { tr: "Eski OmniRoute alanları atlandı: aynı sunucu OpenAI uyumlu bağlantı olarak zaten tanımlı (tekrar önlendi)", en: "Legacy OmniRoute fields skipped: the same server is already defined as an OpenAI-compatible connection (duplicate avoided)" },
   "gw.skip.omnirouteI2I": { tr: "OmniRoute i2i doğrulanmadı ve kapalı (OMNIROUTE_I2I_ENABLED=1 ile yalnızca açıkça etkinleştirilir)", en: "OmniRoute i2i is unverified and disabled (enable explicitly with OMNIROUTE_I2I_ENABLED=1)" },
   "gw.skip.codexImage": { tr: "cli-image:codex (kapalı; YS_IMAGE_CLI=codex ile aç)", en: "cli-image:codex (disabled; enable with YS_IMAGE_CLI=codex)" },
   "gw.skip.say": { tr: "local:say (kapalı; YS_TTS_LOCAL=say ile aç)", en: "local:say (disabled; enable with YS_TTS_LOCAL=say)" },

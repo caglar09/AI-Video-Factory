@@ -31,6 +31,8 @@ const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export interface OpenAiProviderCapabilities {
   chat?: boolean;
   t2i?: boolean;
+  /** Referans görselle üretim: `POST /v1/images/edits`; `t2i` modelini kullanır (t2i açık olmalı). */
+  i2i?: boolean;
   tts?: boolean;
   /** Metinden/görselden video: `POST /v1/videos/generations` (OmniRoute ve uyumlu yönlendiriciler). */
   video?: boolean;
@@ -425,6 +427,7 @@ export async function readCappedResponse(res: Response, host: string, maxRespons
 const RawOpenAiCapabilities = z.object({
   chat: z.boolean().optional(),
   t2i: z.boolean().optional(),
+  i2i: z.boolean().optional(),
   tts: z.boolean().optional(),
   video: z.boolean().optional(),
 });
@@ -540,6 +543,7 @@ export function normalizeOpenAiProvider(raw: unknown, options: OpenAiUrlValidati
   const capabilities: OpenAiProviderCapabilities = {
     chat: Boolean(data.capabilities?.chat),
     t2i: Boolean(data.capabilities?.t2i),
+    ...(data.capabilities?.i2i ? { i2i: true } : {}),
     tts: Boolean(data.capabilities?.tts),
     video: Boolean(data.capabilities?.video),
   };
@@ -558,6 +562,7 @@ export function normalizeOpenAiProvider(raw: unknown, options: OpenAiUrlValidati
       throw new LocalizedError(msg("api.config.openaiMissingPaidPrice", { id }));
     }
   }
+  if (capabilities.i2i && !capabilities.t2i) throw new LocalizedError(msg("api.config.openaiI2iNeedsT2i", { id }));
   if (capabilities.tts) {
     if (tts === undefined) throw new LocalizedError(msg("api.config.openaiMissingTtsModel", { id }));
     if (ttsVoice === undefined) throw new LocalizedError(msg("api.config.openaiMissingTtsVoice", { id }));
