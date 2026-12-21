@@ -48,6 +48,11 @@ export interface AgentDeps {
   log?: (message: string) => void;
   /** Kullanıcının ajan başına model seçimi (Stüdyo → Modeller); ajanın varsayılanını ezer. */
   models?: ModelSettings;
+  /**
+   * Görev yönlendirmesinden gelen yedek modeller (ajan rolü → sıralı model listesi). Birincil model hata verirse
+   * (iptal dışında) sırayla denenir; ücretli yedekler ayarlarda izin verilmedikçe listeye girmez.
+   */
+  fallbacks?: Readonly<Record<string, readonly string[]>>;
   /** Tanımlı ACP ajanları (`acp:<ajan>:<model>` seçimleri bunlarla çalışır). */
   acp?: readonly AcpBackend[];
   /** ACP alt sürecini açan işlev (testler sahtesini verir). */
