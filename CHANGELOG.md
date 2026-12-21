@@ -2,6 +2,10 @@
 
 Releases are cut with `pnpm release`. The Studio shows an update banner when a newer GitHub release exists.
 
+## Unreleased
+
+- OpenAI-compatible providers (including OmniRoute) can now generate video (`POST /v1/videos/generations`, text-to-video and image-to-video, instant or polled jobs) next to images and speech; the OmniRoute template enables all of them.
+
 ## v0.7.8 (2026-11-29)
 
 - In 3D scenes the moving camera no longer cuts a standing person at the ankles or shins when the flat frame showed their feet; when a push-in or crane would, the camera slides sideways or orbits instead.

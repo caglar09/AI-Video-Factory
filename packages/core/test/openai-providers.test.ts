@@ -89,7 +89,7 @@ describe("OpenAI-compatible provider schemas and secret keys", () => {
       label: "Local Ollama",
       baseUrl: "http://localhost:11434/v1",
       enabled: true,
-      capabilities: { chat: true, t2i: false, tts: false },
+      capabilities: { chat: true, t2i: false, tts: false, video: false },
       models: { chat: ["llama3.3", "qwen2.5:7b"] },
       billing: { kind: "paid", chatInputPer1M: 1500, chatOutputPer1M: 3000 },
       qualityPrior: DEFAULT_OPENAI_QUALITY_PRIOR,
@@ -144,6 +144,22 @@ describe("OpenAI-compatible provider schemas and secret keys", () => {
     expect(
       errKey(() => normalizeOpenAiProvider({ ...base, capabilities: { tts: true }, models: { tts: "tts-1" } })),
     ).toBe("api.config.openaiMissingTtsVoice");
+    expect(errKey(() => normalizeOpenAiProvider({ ...base, capabilities: { video: true } }))).toBe(
+      "api.config.openaiMissingVideoModel",
+    );
+    expect(
+      errKey(() =>
+        normalizeOpenAiProvider({ ...base, capabilities: { video: true }, models: { video: "runway/gen-3" }, billing: { kind: "paid" } }),
+      ),
+    ).toBe("api.config.openaiMissingPaidPrice");
+    const vid = normalizeOpenAiProvider({
+      ...base,
+      capabilities: { video: true },
+      models: { video: "runway/gen-3" },
+      billing: { kind: "paid", videoPerSec: 50_000 },
+    });
+    expect(vid.models.video).toBe("runway/gen-3");
+    expect(vid.billing).toEqual({ kind: "paid", videoPerSec: 50_000 });
 
     expect(
       errKey(() =>

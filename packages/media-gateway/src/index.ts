@@ -27,6 +27,12 @@ export {
   type OpenAiImagesResponse,
   type ProbeOpenAiModelsOptions,
 } from "./providers/openai-compat.ts";
+export {
+  buildVideoPayload,
+  OpenAiCompatVideoAdapter,
+  parseVideoReply,
+  type VideoReply,
+} from "./providers/openai-compat-video.ts";
 export { CodexCliImageAdapter } from "./providers/codex-cli-image.ts";
 export { GeminiImageAdapter, GeminiTtsAdapter, OmniVideoAdapter, VeoAdapter } from "./providers/gemini.ts";
 export {

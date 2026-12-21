@@ -119,6 +119,10 @@ export const STUDIO_MESSAGES = {
     tr: "Görsel üretimi (t2i) yeteneği açıkken bir model adı belirtilmelidir: {id}",
     en: "A model name is required when t2i capability is enabled: {id}",
   },
+  "api.config.openaiMissingVideoModel": {
+    tr: "Video üretimi yeteneği açıkken bir model adı belirtilmelidir: {id}",
+    en: "A model name is required when video capability is enabled: {id}",
+  },
   "api.config.openaiMissingTtsModel": {
     tr: "Seslendirme (tts) yeteneği açıkken bir model adı belirtilmelidir: {id}",
     en: "A model name is required when tts capability is enabled: {id}",
