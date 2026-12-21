@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { readRuntimeEnv } from "./runtime-env.ts";
 import {
   OPENAI_INSTANCE_ID_RE,
   OPENAI_MODEL_ID_RE,
@@ -20,6 +21,12 @@ export const DEFAULT_TIER_MODEL: Record<ModelTier, ModelChoice> = {
   fast: "claude-sonnet-5-5",
   cheap: "claude-haiku-5-5",
 };
+
+/** Sınıf modeli: `YS_MODEL_*` ortam değişkeni (çağrı anında okunur) yoksa koddaki varsayılan. Çalışma ve ekran aynı değeri kullanır. */
+export function tierModel(tier: ModelTier): string {
+  const key = { creative: "YS_MODEL_CREATIVE", fast: "YS_MODEL_FAST", cheap: "YS_MODEL_CHEAP" }[tier];
+  return readRuntimeEnv(key) ?? DEFAULT_TIER_MODEL[tier];
+}
 
 /** Ajan anahtarı → varsayılan sınıf. Anahtar ajan çağrısının adıdır (günlükte ve maliyet dökümünde görünen). */
 export const AGENT_ROLES = {
@@ -173,6 +180,18 @@ export function parseOpenAiChoice(model: string): { instanceId: string; model: s
   return m && OPENAI_INSTANCE_ID_RE.test(m[1]!) && OPENAI_MODEL_ID_RE.test(m[2]!)
     ? { instanceId: m[1]!, model: m[2]! }
     : undefined;
+}
+
+/**
+ * "cx/gpt-6.1-terra" gibi yalın bir model adı Claude kataloğunda yoksa ve tam bir etkin OpenAI uyumlu örneğin sohbet
+ * listesinde yer alıyorsa `openai:<örnek>:<model>` olur (yanlışlıkla Claude Code alt sürecine gidip bağlantı hatası
+ * vermesin). Birden çok örnekte ya da hiçbirinde varsa olduğu gibi döner.
+ */
+export function resolveBareChatModel(model: string, providers: readonly OpenAiProviderConfig[] = []): string {
+  if ((MODEL_CHOICES as readonly string[]).includes(model) || parseAcpChoice(model) || parseOpenAiChoice(model)) return model;
+  if (/^claude-/.test(model)) return model;
+  const hits = providers.filter((p) => p.enabled && p.capabilities.chat && p.models.chat?.includes(model));
+  return hits.length === 1 ? openaiChoice(hits[0]!.id, model) : model;
 }
 
 /** OpenAI uyumlu seçimin verilen sağlayıcı listesinde etkin, chat yetenekli ve model listesinde olup olmadığını denetler. */

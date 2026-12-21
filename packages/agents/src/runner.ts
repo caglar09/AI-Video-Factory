@@ -1,5 +1,5 @@
 import { query, type Options, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { acpAllowed, cleanModelSettings, errorText, getRuntimeEnv, LocalizedError, modelFor, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
+import { acpAllowed, cleanModelSettings, errorText, getRuntimeEnv, LocalizedError, modelFor, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { z } from "zod";
 import { AcpRpcError, AcpSession, AcpToolError, type AcpBlock } from "./acp.ts";
 import { runOpenAi } from "./openai.ts";
@@ -30,9 +30,9 @@ export {
 
 /** Model kimlikleri env ile ezilebilir (çağrı anında okunur); varsayılanlar plan §1.5'teki dağılım. */
 export const models = () => ({
-  creative: readRuntimeEnv("YS_MODEL_CREATIVE") ?? "claude-opus-5-5",
-  fast: readRuntimeEnv("YS_MODEL_FAST") ?? "claude-sonnet-5-5",
-  cheap: readRuntimeEnv("YS_MODEL_CHEAP") ?? "claude-haiku-5-5",
+  creative: tierModel("creative"),
+  fast: tierModel("fast"),
+  cheap: tierModel("cheap"),
 });
 
 /** Takılan alt süreç eşzamanlılık yuvasını sonsuza dek tutmasın (varsayılan 10 dk; tasarımcı çağrıları ~30 sn). */
@@ -178,7 +178,7 @@ async function runOnce<T>(call: AgentCall<T>, deps: AgentDeps, attempt: number):
   }
   const override = modelOverride ? cleanModelSettings({ [call.name]: modelOverride }, deps.acp, deps.openaiProviders) : undefined;
   if (modelOverride && !override?.[call.name as keyof ModelSettings]) throw new LocalizedError(msg("agent.modelOverrideInvalid", { agent: call.name }));
-  const model = modelFor(call.name, call.model, { ...deps.models, ...override });
+  const model = resolveBareChatModel(modelFor(call.name, call.model, { ...deps.models, ...override }), deps.openaiProviders);
   deps.log?.(`ajan: ${call.name} (${model})`);
   deps.onEvent?.({ type: "start", agent: call.name, model, attempt });
   const acp = parseAcpChoice(model);

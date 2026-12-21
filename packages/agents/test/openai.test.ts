@@ -104,6 +104,14 @@ describe("OpenAI-compatible chat backend (runOpenAi)", () => {
       },
     });
 
+    // Yalın model adı (ör. YS_MODEL_FAST=cx/x) etkin tek OpenAI uyumlu örnekte varsa Claude'a değil oraya gider.
+    const f0 = fakeFetch(() => jsonRes({ choices: [{ message: { content: '{"title":"Ok","n":1}' } }] }));
+    const r0 = await runStructured(
+      { name: "director", model: "qwen:7b", system: "S", prompt: "P", schema: Schema },
+      { openaiProviders: [ollama()], openAiOptions: { fetchFn: f0.fetch } },
+    );
+    expect(r0.model).toBe("openai:ollama:qwen:7b");
+
     // Varsayılanlı alanlar strict:false ile JSON Schema required dışında kalır ve Zod tarafından doldurulur.
     const SchemaWithDefault = z.object({ title: z.string(), count: z.number().int().default(3) });
     const fDef = fakeFetch(() => jsonRes({ choices: [{ message: { content: '{"title":"Def"}' } }] }));
