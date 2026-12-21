@@ -49,6 +49,14 @@ function SlotPicker({ id, value, options, emptyLabel, providerLabel, modelLabel,
 export function TaskRouting({ initial, onGoProviders }: { initial?: RoutingSummary; onGoProviders?: () => void }) {
   const { t } = useI18n();
   const [data, setData] = useState<RoutingSummary | undefined>(initial);
+  const [moreOpen, setMoreOpen] = useState<Set<string>>(new Set());
+  const toggleMore = (id: string) =>
+    setMoreOpen((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   const [draft, setDraft] = useState<RoutingSettings>(initial?.routing ?? { tasks: {} });
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
@@ -164,20 +172,15 @@ export function TaskRouting({ initial, onGoProviders }: { initial?: RoutingSumma
                       <div className="mt-0.5 text-xs text-muted">
                         {view && (view.mixed ? t("route.mixed") : `${view.model ?? t("route.auto")} (${t(`source.${view.source}` as MessageKey)}${view.billing ? `, ${t(`billing.${view.billing}` as MessageKey)}` : ""})`)}
                       </div>
-                      <details className="mt-1 text-xs text-muted">
-                        <summary className="cursor-pointer">{t("route.more")}</summary>
-                        <p className="mt-1">{t(`task.${id}.what` as MessageKey)}</p>
-                        <p className="mt-1 flex flex-wrap items-center gap-1">
-                          <span className="rounded border border-line px-1.5 py-0.5">{t(task.kind === "llm" ? "route.kind.llm" : "route.kind.media")}</span>
-                          <span>{t("route.usedBy")}:</span>
-                          {task.tools.map((tool) => <span key={tool} className="rounded bg-panel-2 px-1.5 py-0.5">{tool}</span>)}
-                        </p>
-                        <ul className="mt-1 grid gap-1">
-                          {terms.map((c) => (
-                            <li key={c}><span className="font-medium text-white">{t(`cap.${c}.name` as MessageKey)}</span>: {t(`cap.${c}.what` as MessageKey)}</li>
-                          ))}
-                        </ul>
-                      </details>
+                      <button
+                        type="button"
+                        className="mt-1 text-xs text-muted underline"
+                        aria-expanded={moreOpen.has(id)}
+                        aria-controls={`more-${id}`}
+                        onClick={() => toggleMore(id)}
+                      >
+                        {moreOpen.has(id) ? "▾" : "▸"} {t("route.more")}
+                      </button>
                       {task.kind === "media" && options.length === 0 && (
                         <p className="mt-1 text-xs text-amber-400">
                           {t("route.noModels")}{" "}
@@ -199,6 +202,23 @@ export function TaskRouting({ initial, onGoProviders }: { initial?: RoutingSumma
                       </td>
                     ))}
                   </tr>
+                  {moreOpen.has(id) && (
+                    <tr id={`more-${id}`} className="bg-panel-2/30 text-xs text-muted">
+                      <td colSpan={4} className="px-3 pb-3">
+                        <p>{t(`task.${id}.what` as MessageKey)}</p>
+                        <p className="mt-1 flex flex-wrap items-center gap-1">
+                          <span className="rounded border border-line px-1.5 py-0.5">{t(task.kind === "llm" ? "route.kind.llm" : "route.kind.media")}</span>
+                          <span>{t("route.usedBy")}:</span>
+                          {task.tools.map((tool) => <span key={tool} className="rounded bg-panel px-1.5 py-0.5">{tool}</span>)}
+                        </p>
+                        <ul className="mt-1 grid gap-1 sm:grid-cols-2">
+                          {terms.map((c) => (
+                            <li key={c}><span className="font-medium text-white">{t(`cap.${c}.name` as MessageKey)}</span>: {t(`cap.${c}.what` as MessageKey)}</li>
+                          ))}
+                        </ul>
+                      </td>
+                    </tr>
+                  )}
                   {models.length > 1 && (
                     <tr>
                       <td />

@@ -26,6 +26,12 @@ describe("TaskRouting", () => {
     renderIn(<TaskRouting />);
     expect((await screen.findAllByText(/Yazıdan resim \(t2i\)/)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Örnekten resim \(i2i_multiref\)/).length).toBeGreaterThan(0);
+    const more = screen.getAllByText(/Ayrıntı ve terimler/)[0]!;
+    expect(document.querySelector("tr[id^=more-]")).toBeNull();
+    fireEvent.click(more);
+    expect(document.querySelector("tr[id^=more-] td")!.getAttribute("colspan")).toBe("4");
+    fireEvent.click(more.closest("button")!);
+    expect(document.querySelector("tr[id^=more-]")).toBeNull();
     fireEvent.change(document.querySelector("#slot-image-0-provider")!, { target: { value: "Yerel" } });
     fireEvent.change(document.querySelector("#slot-image-0")!, { target: { value: "local:img" } });
     fireEvent.change(document.querySelector("#slot-image-1-provider")!, { target: { value: "fal.ai" } });
