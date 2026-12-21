@@ -152,3 +152,25 @@ describe("medya yönlendirme", () => {
     expect(mediaOrder(routing, "music", billingOf)).toBeUndefined();
   });
 });
+
+describe("routingView", () => {
+  const providers = [
+    { id: "a", capabilities: ["t2i" as const], billing: "free" as const, local: true },
+    { id: "b", capabilities: ["t2i" as const], billing: "paid" as const, local: false },
+  ];
+  it("reports defaults, task routes, mixed roles and media order", async () => {
+    const { routingView } = await import("../src/model-tasks.ts");
+    const empty = routingView({ routing: { tasks: {} }, roleModels: {}, providers });
+    expect(empty.find((t) => t.id === "story")!.source).toBe("default");
+    expect(empty.find((t) => t.id === "image")).toMatchObject({ model: null, source: "auto" });
+    const routed = routingView({
+      routing: { tasks: { story: { models: ["claude-sonnet-5-5", "claude-haiku-5-5"], allowPaidFallback: false }, image: { models: ["a", "b", "ghost"], allowPaidFallback: true } } },
+      roleModels: { "scene-critic": "claude-haiku-5-5" },
+      providers,
+    });
+    expect(routed.find((t) => t.id === "story")).toMatchObject({ model: "claude-sonnet-5-5", source: "task", fallbacks: ["claude-haiku-5-5"] });
+    expect(routed.find((t) => t.id === "image")).toMatchObject({ model: "a", source: "task", fallbacks: ["b"], billing: "free" });
+    const mixed = routingView({ routing: { tasks: {} }, roleModels: { "scene-critic": "claude-opus-5-5" }, providers });
+    expect(mixed.find((t) => t.id === "frame-review")).toMatchObject({ mixed: true, model: null });
+  });
+});

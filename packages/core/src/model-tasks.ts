@@ -229,3 +229,65 @@ export function resolveRole(
   }
   return { role, model: DEFAULT_TIER_MODEL[AGENT_ROLES[role]], source: "default", fallbacks: [] };
 }
+
+// ---------- Arayüz özeti (Stüdyo "Görev yönlendirme" ve araç adım şeridi) ----------
+
+export interface RoutingProviderInfo {
+  id: string;
+  capabilities: readonly Capability[];
+  billing: Billing;
+  local: boolean;
+}
+
+export interface TaskView {
+  id: ModelTaskId;
+  kind: "llm" | "media";
+  /** Görevin etkin birincil modeli; medyada yönlendirme yoksa null (otomatik seçim). */
+  model: string | null;
+  source: ModelSource | "auto";
+  /** Görevin ajanları farklı modeller kullanıyor (ajan özel seçim): tek bir model gösterilemez. */
+  mixed: boolean;
+  billing: Billing | null;
+  fallbacks: string[];
+}
+
+/** Her görevin şu an hangi modelle çalışacağı (üretimle aynı çözümleme). `jobModels` bu işe özel seçimdir. */
+export function routingView(input: {
+  routing: RoutingSettings;
+  roleModels: ModelSettings;
+  jobModels?: ModelSettings;
+  openaiProviders?: readonly OpenAiProviderConfig[];
+  providers: readonly RoutingProviderInfo[];
+}): TaskView[] {
+  const byId = new Map(input.providers.map((p) => [p.id, p]));
+  const billingOf = (id: string): Billing => byId.get(id)?.billing ?? "paid";
+  return (MODEL_TASKS as readonly ModelTask[]).map((task): TaskView => {
+    if (task.kind === "llm") {
+      const resolved = task.roles.map((role) =>
+        resolveRole(role, { jobModels: input.jobModels, roleModels: input.roleModels, routing: input.routing, openaiProviders: input.openaiProviders }),
+      );
+      const first = resolved[0]!;
+      const mixed = resolved.some((r) => r.model !== first.model);
+      return {
+        id: task.id as ModelTaskId,
+        kind: "llm",
+        model: mixed ? null : first.model,
+        source: mixed ? "role" : first.source,
+        mixed,
+        billing: mixed ? null : llmBilling(first.model, input.openaiProviders),
+        fallbacks: mixed ? [] : first.fallbacks,
+      };
+    }
+    const capability = task.capabilities.find((c) => mediaOrder(input.routing, c, billingOf)?.length) ?? task.capabilities[0]!;
+    const order = (mediaOrder(input.routing, capability, billingOf) ?? []).filter((id) => byId.has(id));
+    return {
+      id: task.id as ModelTaskId,
+      kind: "media",
+      model: order[0] ?? null,
+      source: order.length ? "task" : "auto",
+      mixed: false,
+      billing: order.length ? billingOf(order[0]!) : null,
+      fallbacks: order.slice(1),
+    };
+  });
+}

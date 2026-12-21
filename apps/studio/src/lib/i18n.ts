@@ -3,11 +3,14 @@
  * Türkçe'nin tüm anahtarlarını içermek zorundadır (tip denetimi). Değişkenler {ad} biçimindedir.
  */
 
+import { routingEn, routingTr } from "./i18n-routing.ts";
+
 export const LOCALES = ["tr", "en"] as const;
 export type Locale = (typeof LOCALES)[number];
 export const LOCALE_COOKIE = "ys-lang";
 
 const tr = {
+  ...routingTr,
   "form.bank.packFilter": "Stile göre filtrele", "form.bank.lineFilter": "Çizgi stiline göre filtrele",
   "form.bank.limit": "Bir sunucu ve en fazla {n} ek karakter seçebilirsiniz. Seçimler arama ve sayfa değişince korunur.", "form.bank.manage": "Karakter kütüphanesini aç", "form.bank.selected": "Seçilen karakterler ({n})", "form.bank.noneSelected": "Galeriden bir sunucu veya kadro karakteri seçin.", "form.bank.clear": "Seçimleri temizle", "form.bank.removeSelected": "{name} seçimini kaldır", "form.bank.draftWarning": "Kimlik kartı onaysız; bu karakter videoda seçilebilir ama tutarlılık garanti edilmez.", "form.bank.drawingMissing": "Video çizimi gereken Studio karakterleri", "form.bank.createDrawing": "Karttan video çizimi üret",
   "form.bank.presenterBadge": "Sunucu", "form.bank.castBadge": "Kadro", "form.bank.presenterAction": "Sunucu yap", "form.bank.asPresenter": "{name} karakterini sunucu yap", "form.bank.removePresenter": "{name} sunuculuğunu kaldır", "form.bank.asCast": "{name} karakterini kadroya ekle",
@@ -1476,6 +1479,7 @@ const tr = {
 export type MessageKey = keyof typeof tr;
 
 const en: Record<MessageKey, string> = {
+  ...routingEn,
   "modelPicker.title": "Generation model",
   "modelPicker.provider": "Media provider / model",
   "modelPicker.auto": "Automatic (recommended)",
