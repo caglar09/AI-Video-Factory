@@ -6,7 +6,7 @@ import { AGY_BACKEND, MODEL_CHOICES } from "@ys/core";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 import { fakeAcp } from "../../agents/test/acp-fake.ts";
 import { claudeCatalogModels, loadClaudeModels, refreshAllModels } from "../src/refresh-models.ts";
-import { loadAcpSettings, saveAcpSettings } from "../src/settings.ts";
+import { loadAcpSettings, saveAcpSettings, saveModelSettings, saveRoutingSettings } from "../src/settings.ts";
 
 const tempStore = (): AssetStore => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-refresh-")));
 const now = () => new Date("2026-12-21T10:00:00Z");
@@ -59,5 +59,15 @@ describe("CLI modellerini yenile", () => {
     const store = tempStore();
     const report = await refreshAllModels(store, { discoverClaude: async () => [] });
     expect(report).toEqual([{ id: "claude", label: "Claude Code", ok: false, source: "builtin", count: MODEL_CHOICES.length, error: "no models reported" }]);
+  });
+
+  it("yenilemeden sonra listede olmayan kayıtlı seçimler rapora yazılır", async () => {
+    const store = tempStore();
+    await saveAcpSettings(store, { backends: [{ ...AGY_BACKEND, models: [{ id: "eski", name: "Eski" }, { id: "gemini-5", name: "G5" }] }] });
+    await saveModelSettings(store, { packager: "acp:agy:eski", "scene-critic": "acp:agy:gemini-5" });
+    await saveRoutingSettings(store, { tasks: { "asset-check": { models: ["acp:agy:eski"], allowPaidFallback: false } } });
+    const report = await refreshAllModels(store, { discoverClaude: async () => [{ id: "claude-a-1", name: "claude-a-1" }], spawn: fakeAcp({ config: true, models: ["gemini-5"] }).spawn, now });
+    expect(report.find((r) => r.id === "agy")!.removed).toEqual(["acp:agy:eski"]);
+    expect(report.find((r) => r.id === "claude")!.removed).toBeUndefined();
   });
 });

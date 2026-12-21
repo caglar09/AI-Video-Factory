@@ -263,7 +263,13 @@ function finish<T>(call: AgentCall<T>, model: string, message: SDKResultMessage,
 }
 
 /** Geçici ACP hataları: kota/oran sınırı, aşırı yük, 5xx, bağlantı. */
-const ACP_TRANSIENT = /429|RESOURCE_EXHAUSTED|rate.?limit|quota|overload|unavailable|5\d\d|deadline|timed? ?out|ECONN|network/i;
+const ACP_TRANSIENT = /429|RESOURCE_EXHAUSTED|rate.?limit|quota|overload|unavailable|\b5\d\d\b|deadline|timed? ?out|ECONN|network/i;
+/**
+ * Kalıcı hata: model hesapta yok ya da istek geçersiz. Yeniden denemek aynı sonucu verir (22 Ara: Codex "model_not_found"
+ * hatasının günlük saatindeki "…357935Z" rakamları `5\d\d` ile eşleşip iki kez boşuna denendi); hemen yedeğe geçilir.
+ */
+const ACP_PERMANENT = /model_not_found|not supported when using|invalid_request_error|unauthorized|forbidden|invalid_api_key|\b40[0-4]\b/i;
+const acpTransient = (message: string) => !ACP_PERMANENT.test(message) && ACP_TRANSIENT.test(message);
 
 /**
  * ACP ajanıyla tek bir yapılandırılmış çağrı: sistem talimatı ve görseller istemle gider, yanıttaki JSON şemaya göre
@@ -314,7 +320,7 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
         0,
         model,
         call.name,
-        ACP_TRANSIENT.test(e.message),
+        acpTransient(e.message),
       );
     }
     if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new AgentError(msg("agent.acpSpawn", { agent: call.name, command: backend.command }), 0, model, call.name);

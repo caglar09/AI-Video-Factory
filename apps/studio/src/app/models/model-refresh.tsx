@@ -11,7 +11,7 @@ export interface ClaudeStatus {
 }
 
 export interface RefreshResult {
-  report: { id: string; label: string; ok: boolean; source: "live" | "cache" | "builtin"; count: number; error?: string }[];
+  report: { id: string; label: string; ok: boolean; source: "live" | "cache" | "builtin"; count: number; error?: string; removed?: string[] }[];
   acp: { backends: AcpBackend[] };
   models: ModelSettings;
   claude: ClaudeStatus;
@@ -27,6 +27,7 @@ export function ModelRefresh({ claude, backends, onRefreshed }: { claude: Claude
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [removed, setRemoved] = useState<string[]>([]);
 
   const refresh = async () => {
     setBusy(true);
@@ -35,6 +36,7 @@ export function ModelRefresh({ claude, backends, onRefreshed }: { claude: Claude
       const res = await fetch("/api/settings/models/refresh", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
       const body = (await res.json().catch(() => ({}))) as Partial<RefreshResult> & { error?: string };
       if (!res.ok || !body.acp || !body.claude || !body.models) throw new Error(body.error ?? String(res.status));
+      setRemoved((body.report ?? []).flatMap((r) => r.removed ?? []));
       onRefreshed(body as RefreshResult);
     } catch (e) {
       setError((e as Error).message);
@@ -68,6 +70,9 @@ export function ModelRefresh({ claude, backends, onRefreshed }: { claude: Claude
           </li>
         ))}
       </ul>
+      {removed.length > 0 && (
+        <p role="status" className="text-xs text-warn">{t("models.refresh.removed", { list: removed.join(", ") })}</p>
+      )}
       {error && <p role="alert" className="text-xs text-bad">{t("models.acp.failed", { error })}</p>}
     </section>
   );
