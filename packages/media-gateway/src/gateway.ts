@@ -188,6 +188,16 @@ export class MediaGateway {
     return rankProviders(this.opts.providers, req, policy, this.health);
   }
 
+  /**
+   * Yönlendirmenin bu istek için ilk seçeceği sağlayıcının referans sınırı (`maxRefs`); sağlayıcı yoksa ya da sınırsızsa
+   * undefined. İstek referanssız sıralanır: çağıran, sınıra göre kaç görsel göndereceğini önceden planlayabilir
+   * (sınırı aşan istek o sağlayıcıyı eler).
+   */
+  async refLimit(req: Omit<GenerationRequest, "refs">, policy: RoutePolicy): Promise<number | undefined> {
+    const routed = await this.routedPolicy(req, policy);
+    return this.plan(req, routed)[0]?.adapter.limits.maxRefs;
+  }
+
   /** Yönlendirme sırasını politikaya işler (iş bazlı sağlayıcı seçimi varsa dokunmaz). */
   private async routedPolicy(req: GenerationRequest, policy: RoutePolicy): Promise<RoutePolicy> {
     if (req.providerId || !this.opts.routing) return policy;

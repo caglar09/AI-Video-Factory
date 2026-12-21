@@ -33,6 +33,8 @@ export interface OpenAiProviderCapabilities {
   t2i?: boolean;
   /** Referans görselle üretim: `POST /v1/images/edits`; `t2i` modelini kullanır (t2i açık olmalı). */
   i2i?: boolean;
+  /** `i2i` için bir istekte en çok kaç referans görsel gönderilir (1-10, verilmezse 3); sağlayıcı katmanına göre değişir. */
+  i2iMaxRefs?: number;
   tts?: boolean;
   /** Metinden/görselden video: `POST /v1/videos/generations` (OmniRoute ve uyumlu yönlendiriciler). */
   video?: boolean;
@@ -432,6 +434,7 @@ const RawOpenAiCapabilities = z.object({
   chat: z.boolean().optional(),
   t2i: z.boolean().optional(),
   i2i: z.boolean().optional(),
+  i2iMaxRefs: z.number().int().min(1).max(10).optional(),
   tts: z.boolean().optional(),
   video: z.boolean().optional(),
 });
@@ -566,6 +569,7 @@ export function normalizeOpenAiProvider(raw: unknown, options: OpenAiUrlValidati
     chat: Boolean(data.capabilities?.chat),
     t2i: Boolean(data.capabilities?.t2i),
     ...(data.capabilities?.i2i ? { i2i: true } : {}),
+    ...(data.capabilities?.i2i && data.capabilities.i2iMaxRefs ? { i2iMaxRefs: data.capabilities.i2iMaxRefs } : {}),
     tts: Boolean(data.capabilities?.tts),
     video: Boolean(data.capabilities?.video),
   };

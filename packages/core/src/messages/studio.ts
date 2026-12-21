@@ -7,6 +7,8 @@ export const STUDIO_MESSAGES = {
   "api.style.reference": { tr: "Geçerli bir PNG, JPEG veya WebP görseli seç (en çok 4 MB).", en: "Choose a valid PNG, JPEG or WebP image (up to 4 MB)." },
   "api.style.recipe": { tr: "Stil alanlarını ve en az üç #RRGGBB rengini kontrol et.", en: "Check the style fields and at least three #RRGGBB colours." },
   "api.style.missing": { tr: "Kaydedilmiş stil bulunamadı.", en: "Saved style not found." },
+  "api.cards.vector": { tr: "Kimlik kartlı karakterler yalnız gerçekçi (görsel) modlarda kullanılır; vektör modunda karakter bankasını seçin.", en: "Identity-card characters work only in the realistic (image) modes; pick characters from the bank in vector mode." },
+  "api.cards.max": { tr: "En çok 4 kimlik kartlı karakter seçilebilir.", en: "At most 4 identity-card characters can be selected." },
   "api.style.bank": { tr: "Özel stil ile hazır stilin karakter bankası birlikte seçilemez.", en: "A custom style cannot be combined with characters from a ready-made style." },
   "api.youtube.rights": { tr: "Videonun sahibi olduğunu ya da kullanma hakkın olduğunu onayla", en: "Confirm that you own the video or have the right to use it" },
   "api.youtube.candidates": { tr: "En az bir Short adayı seç", en: "Pick at least one Short candidate" },

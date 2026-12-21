@@ -133,6 +133,11 @@ export interface EpisodeInput {
   /** Karakter bankasından kadroya eklenen karakterler (kütüphane kimlikleri); yönetmen uygun sahnelerde kullanır. */
   bankCast?: string[];
   /**
+   * Kimlik kartı hazır karakterler (SharedCharacter kimlikleri): gerçekçi (raster) modda kadroya yeniden çizilmeden girer,
+   * her karede kartın görselleri referans olur. Vektör modunda kullanılmaz (orada `bankCast` vardır).
+   */
+  cardCharacters?: string[];
+  /**
    * Footage modu (22 Kas): kullanıcının kendi videolarından ve resimlerinden dikey Short. Verilince stil, kadro,
    * konsept ve kare aşamaları atlanır; kurgu ajanı parçaları seçer (footage.ts).
    */
@@ -218,6 +223,15 @@ export interface AssetRef {
   mimeType: string;
 }
 
+/** Bir karenin referans planının özeti (ShotRefPlan.summary ile aynı). */
+export interface RefPlanSummary {
+  mode: "single" | "sheet" | "shared-sheet";
+  limit: number;
+  sent: number;
+  items: string[];
+  locationDropped: boolean;
+}
+
 export interface ConceptState {
   /** Karakter/mekân kimliği → aday görseller. */
   candidates: Record<string, AssetRef[]>;
@@ -297,6 +311,10 @@ export interface EpisodeState {
   /** Doktordan önce kaydedilen senarist taslağı (girdilerin parmak iziyle); senaryo aşaması bitince silinir. */
   scriptDraft?: { sig: string; script: ScriptOut };
   cast?: CastOut;
+  /** Kadro kimliği (c1…) → kimlik kartlı karakterin kaydı (SharedCharacter kimliği); kare referansları karttan gelir. */
+  cardCast?: Record<string, string>;
+  /** Çekim kimliği → kare referansının nasıl kurulduğu (hangi kart görselleri, sınır, sayfa mı); Stüdyo çekim kartında gösterir. */
+  refPlans?: Record<string, RefPlanSummary>;
   concept?: ConceptState;
   voice?: Record<string, SceneVoice>;
   /** Konuşma kayıtlarının ayrı denetimi; tam rapor normal yoklama yanıtına eklenmez. */

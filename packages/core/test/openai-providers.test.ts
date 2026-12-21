@@ -729,4 +729,12 @@ describe("i2i yeteneği", () => {
     expect(normalizeOpenAiProvider({ ...base, capabilities: { t2i: true } }).capabilities.i2i).toBeUndefined();
     expect(() => normalizeOpenAiProvider({ ...base, capabilities: { i2i: true } })).toThrow();
   });
+  it("i2iMaxRefs yalnız i2i açıkken saklanır (1-10); dışı reddedilir", () => {
+    const base = { id: "omniroute", label: "OmniRoute", baseUrl: "http://localhost:20128", models: { t2i: "m" }, billing: { kind: "free" } };
+    expect(normalizeOpenAiProvider({ ...base, capabilities: { t2i: true, i2i: true, i2iMaxRefs: 1 } }).capabilities.i2iMaxRefs).toBe(1);
+    expect(normalizeOpenAiProvider({ ...base, capabilities: { t2i: true, i2i: true } }).capabilities.i2iMaxRefs).toBeUndefined();
+    expect(normalizeOpenAiProvider({ ...base, capabilities: { t2i: true, i2iMaxRefs: 2 } }).capabilities.i2iMaxRefs).toBeUndefined();
+    expect(() => normalizeOpenAiProvider({ ...base, capabilities: { t2i: true, i2i: true, i2iMaxRefs: 11 } })).toThrow();
+    expect(() => normalizeOpenAiProvider({ ...base, capabilities: { t2i: true, i2i: true, i2iMaxRefs: 0 } })).toThrow();
+  });
 });

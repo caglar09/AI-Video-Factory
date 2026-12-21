@@ -93,3 +93,28 @@ describe("MediaGateway routing", () => {
     expect(empty.providerId).toBe("p1");
   });
 });
+
+describe("MediaGateway.refLimit: yönlendirmenin ilk seçeceği sağlayıcının referans sınırı", () => {
+  const adapter = (id: string, maxRefs: number | undefined, prior = 0.8): ProviderAdapter => ({
+    id, local: false, capabilities: ["i2i_multiref"], limits: maxRefs === undefined ? {} : { maxRefs }, qualityPrior: prior,
+    price: { unit: "free" }, generate: async () => ({ files: [] }),
+  });
+  const req = { capability: "i2i_multiref", quality: "standard", prompt: "" } as const;
+  const make = (providers: ProviderAdapter[], routing?: (c: never) => string[] | undefined) =>
+    new MediaGateway({ providers, store: new FsAssetStore(mkdtempSync(join(tmpdir(), "gw-lim-"))), ledger: new InMemoryLedger(), ...(routing ? { routing: routing as never } : {}) });
+
+  it("görev sırasındaki ilk sağlayıcının sınırı döner; sıra değişince sınır da değişir", async () => {
+    const providers = [adapter("one", 1), adapter("three", 3)];
+    expect(await make(providers, () => ["one", "three"]).refLimit(req, { tier: "economy" })).toBe(1);
+    expect(await make(providers, () => ["three", "one"]).refLimit(req, { tier: "economy" })).toBe(3);
+  });
+  it("yönlendirme yoksa politika sırası; sınırsız sağlayıcı undefined, sağlayıcı yoksa undefined", async () => {
+    expect(await make([adapter("a", 2, 0.9), adapter("b", 5, 0.5)]).refLimit(req, { tier: "premium" })).toBe(2);
+    expect(await make([adapter("free", undefined)]).refLimit(req, { tier: "economy" })).toBeUndefined();
+    expect(await make([]).refLimit(req, { tier: "economy" })).toBeUndefined();
+  });
+  it("sağlayıcı iş için sabitlendiyse (providerId) onun sınırı", async () => {
+    const providers = [adapter("one", 1), adapter("three", 3)];
+    expect(await make(providers, () => ["one"]).refLimit({ ...req, providerId: "three" }, { tier: "economy" })).toBe(3);
+  });
+});

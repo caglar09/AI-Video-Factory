@@ -179,15 +179,17 @@ export class OpenAiCompatImageAdapter implements ProviderAdapter {
 }
 
 /**
- * OpenAI uyumlu referanslı görsel (`i2i_multiref`) adaptörü: `POST /v1/images/edits` (çok parçalı, en çok 3 referans).
+ * OpenAI uyumlu referanslı görsel (`i2i_multiref`) adaptörü: `POST /v1/images/edits` (çok parçalı, örnekteki `i2iMaxRefs` kadar referans, varsayılan 3).
  * Örnekteki görsel modelini kullanır; fiyat t2i ile aynıdır. Uç nokta sözleşmesi gerçek çağrıyla doğrulanana dek `verified: false`.
  */
 export class OpenAiCompatI2IAdapter extends OpenAiCompatImageAdapter {
   override readonly capabilities: readonly Capability[] = ["i2i_multiref"];
-  override readonly limits: ProviderLimits = { maxRefs: 3, aspectRatios: ["16:9", "9:16", "1:1"] };
+  override readonly limits: ProviderLimits;
 
   constructor(instance: OpenAiProviderConfig, model: string, opts: OpenAiCompatOptions = {}) {
     super(instance, model, opts);
+    // Referans sınırı sağlayıcı katmanına bağlıdır (ör. OmniRoute özel sağlayıcısı 1, doğrudan API 3+): örnek ayarından gelir.
+    this.limits = { maxRefs: instance.capabilities.i2iMaxRefs ?? 3, aspectRatios: ["16:9", "9:16", "1:1"] };
     (this as { id: string }).id = `openai-i2i:${instance.id}:${model}`;
   }
 
