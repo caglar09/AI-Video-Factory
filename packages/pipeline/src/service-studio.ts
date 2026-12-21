@@ -1002,7 +1002,7 @@ export async function getModelSettingsSummary(store: AssetStore): Promise<ModelS
       .flatMap((p) => p.models.chat!.map((m) => openaiChoice(p.id, m))),
   ];
   return {
-    models: agentSettings.models,
+    models: agentSettings.roleModels,
     effectiveDefaults,
     roles,
     availableChoices,

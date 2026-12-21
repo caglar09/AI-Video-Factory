@@ -18,6 +18,7 @@ import {
   JsonlLedger,
   measuredLatency,
   mediaSpentMicros,
+  routingFromSettings,
   type CostEntry,
   type CostLedger,
   type ProviderAdapter,
@@ -138,11 +139,11 @@ export function createDefaultMcpDeps(
   };
 
   const estimateContext = async (entries?: readonly CostEntry[]): Promise<EstimateContext> => {
-    const [{ models }, list] = await Promise.all([
+    const [{ models, routing }, list] = await Promise.all([
       loadAgentSettings(store),
       entries ? Promise.resolve(entries) : ledger.list(),
     ]);
-    return { providers, latency: measuredLatency(list), models };
+    return { providers, latency: measuredLatency(list), models, routing: routingFromSettings(routing, providers) };
   };
 
   return {

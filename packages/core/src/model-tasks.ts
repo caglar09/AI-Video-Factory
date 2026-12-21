@@ -199,7 +199,7 @@ export function mediaOrder(
   billingOf: (providerId: string) => Billing,
 ): string[] | undefined {
   const task = taskOfCapability(capability);
-  const route = task ? routing.tasks[task.id] : undefined;
+  const route = task ? routing.tasks[task.id as ModelTaskId] : undefined;
   if (!route?.models.length) return undefined;
   return route.models.filter((id, i) => i === 0 || route.allowPaidFallback || billingOf(id) !== "paid");
 }

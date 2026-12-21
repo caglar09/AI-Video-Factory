@@ -2,7 +2,7 @@ import { setRuntimeEnv } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import { createProvidersFromEnv, HealthTracker, JsonlLedger, MediaGateway, type CostLedger } from "@ys/media-gateway";
 import { EpisodePipeline } from "@ys/pipeline";
-import { loadDotenvInto, resolveEffectiveEnvSync } from "@ys/pipeline/light";
+import { createMediaRouting, loadDotenvInto, resolveEffectiveEnvSync } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 
 let dotenvState: { dotenv: Record<string, string>; loadedKeys: Set<string> } | undefined;
@@ -59,7 +59,7 @@ export function getPipeline(log: (message: string) => void): EpisodePipeline {
   }
 
   const { store, ledger, providers, health } = shared;
-  const gateway = new MediaGateway({ providers, store, ledger, health, log });
+  const gateway = new MediaGateway({ providers, store, ledger, health, log, routing: createMediaRouting(store, providers) });
   return new EpisodePipeline({
     gateway,
     store,

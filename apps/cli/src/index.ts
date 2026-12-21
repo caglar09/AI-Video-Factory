@@ -14,7 +14,7 @@ import {
   type RunOptions,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
-import { CharacterRepository, CharacterWorkModule, GameAssetWorkModule, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork } from "@ys/pipeline/light";
+import { CharacterRepository, CharacterWorkModule, createMediaRouting, GameAssetWorkModule, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { LocalizedError, msg } from "@ys/core/messages";
 import { bankCommand } from "./bank.ts";
@@ -291,7 +291,7 @@ async function main(): Promise<void> {
 
   if (command === "styles" && positionals[1] === "samples") {
     const log = (m: string) => console.error(m);
-    const gateway = new MediaGateway({ providers, store, ledger, log: (m) => log(`  · ${m}`) });
+    const gateway = new MediaGateway({ providers, store, ledger, routing: createMediaRouting(store, providers), log: (m) => log(`  · ${m}`) });
     const pipeline = new EpisodePipeline({ gateway, store, ledger, workDir: WORK_DIR, log, agentDeps: { log } });
     return samplesCommand({ pipeline, print: (l) => console.log(l) }, positionals.slice(2));
   }
@@ -371,7 +371,7 @@ async function main(): Promise<void> {
   if (command === "bank") {
     const store = createStoreFromEnv(process.env);
     const log = (m: string) => console.error(m);
-    const gateway = new MediaGateway({ providers, store, ledger, log: (m) => log(`  · ${m}`) });
+    const gateway = new MediaGateway({ providers, store, ledger, routing: createMediaRouting(store, providers), log: (m) => log(`  · ${m}`) });
     // --models: yalnız bu çizim için ajan modeli seçimi (JSON rol → model); Studio'nun karakter formu gönderir.
     let models: Record<string, string> | undefined;
     if (values.models) {
@@ -397,7 +397,7 @@ async function main(): Promise<void> {
   if (command === "episode" || command === "render-demo") {
     const store = createStoreFromEnv(process.env);
     const log = (m: string) => console.error(m);
-    const gateway = new MediaGateway({ providers, store, ledger, log: (m) => log(`  · ${m}`) });
+    const gateway = new MediaGateway({ providers, store, ledger, routing: createMediaRouting(store, providers), log: (m) => log(`  · ${m}`) });
     const pipeline = new EpisodePipeline({ gateway, store, ledger, workDir: WORK_DIR, log, agentDeps: { log } });
     if (command === "render-demo") return renderDemo(pipeline, store);
     return episodeCommand(pipeline, positionals[1], positionals[2], {
@@ -506,9 +506,11 @@ async function main(): Promise<void> {
       throw new Error(`Bilinmeyen komut: ${command}\n\n${HELP}`);
   }
 
+  const routingStore = createStoreFromEnv(process.env);
   const gateway = new MediaGateway({
     providers,
-    store: createStoreFromEnv(process.env),
+    store: routingStore,
+    routing: createMediaRouting(routingStore, providers),
     ledger,
     log: (m) => console.error(`· ${m}`),
   });
@@ -606,7 +608,7 @@ async function main(): Promise<void> {
       const existing = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && (!existing || existing.kind !== "game-asset")) throw new Error(`Oyun varlığı işi bulunamadı: ${workId}`);
       const input = existing ? parseGameAssetProductionInput(existing.input) : makeInput(projectId);
-      const gateway = new MediaGateway({ providers, store, ledger, log: (m) => console.error(`· ${m}`) });
+      const gateway = new MediaGateway({ providers, store, ledger, routing: createMediaRouting(store, providers), log: (m) => console.error(`· ${m}`) });
       if (!existing && values["dry-run"]) {
         const hasRefs = Boolean(input.characterId || input.characterIds.length);
         const plan = gateway.plan({ capability: hasRefs ? "i2i_multiref" : "t2i", quality: "standard", ...(input.providerId ? { providerId: input.providerId } : {}), prompt: input.description }, { tier: "economy", useLocal: true, allow: input.providerId ? [input.providerId] : undefined });

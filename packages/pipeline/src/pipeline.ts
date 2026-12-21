@@ -411,11 +411,14 @@ export class EpisodePipeline {
   private acp: AcpBackend[] = [];
   /** Tanımlı OpenAI uyumlu sağlayıcılar; model seçimiyle birlikte okunur. */
   private openaiProviders: OpenAiProviderConfig[] = [];
+  /** Görev yönlendirmesinden gelen yedek modeller (ajan rolü → sıralı liste). */
+  private fallbacks: Record<string, string[]> = {};
   private get agentDeps(): AgentDeps {
     // Testlerin verdiği ajanlar (deps.agentDeps.acp / openaiProviders) depodakileri ezer.
     return {
       acp: this.acp,
       openaiProviders: this.openaiProviders,
+      fallbacks: this.fallbacks,
       ...this.deps.agentDeps,
       models: { ...this.deps.agentDeps?.models, ...this.models },
     };
@@ -700,7 +703,7 @@ export class EpisodePipeline {
 
   private async runLocked(id: string, opts: RunEpisodeOptions): Promise<EpisodeState> {
     const state = await this.load(id);
-    ({ models: this.models, acp: this.acp, openaiProviders: this.openaiProviders } = await loadAgentSettings(this.deps.store));
+    ({ models: this.models, acp: this.acp, openaiProviders: this.openaiProviders, fallbacks: this.fallbacks } = await loadAgentSettings(this.deps.store));
     const overrides = this.agentOverridesFor(state);
     const firstStage = opts.only ?? STAGES.find((stage) => !state.done[stage]) ?? "clips";
     this.currentStage = firstStage;

@@ -16,7 +16,7 @@ export default async function SettingsAgentsPage() {
         <p className="mt-1 text-sm text-muted">{t("models.intro")}</p>
       </div>
       <ModelsForm
-        initial={settings.models}
+        initial={settings.roleModels}
         acp={settings.acp}
         openaiProviders={settings.openaiProviders}
         initialConfig={initialConfig}
