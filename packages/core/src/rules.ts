@@ -46,6 +46,13 @@ export const QUALITY_GATE = {
  * Önceki düzen (en kötü kare ≤ 4, sahnelerin en çok %25'i, 2 tur) tek bir genel puana bakıyordu: 41 bölümün 2049 karesinin
  * %87'si 4–6 almış, yalnız 7'si 8'e ulaşmıştı.
  */
+/**
+ * Kimlik kartlı karakterin karedeki kimlik denetimi (gerçekçi mod): karakter başına 0–10 puan, bu eşiğin altı yeniden çizilir.
+ * `redraws`: kimlik tutmayan kareye kare denetiminin yeniden çizim hakkına ek olarak tanınan en çok yeniden çizim sayısı
+ * (toplam hak bunların büyüğüdür; abonelik görsel modelinde ödeme yok, kota harcanır). `views`: denetçiye giden kart sayfasındaki görünüş sayısı.
+ */
+export const IDENTITY_CHECK = { passAtLeast: 7, redraws: 2, views: 2 } as const;
+
 export const DRAFT_REVIEW = {
   /** Bir karenin geçmesi için gereken puan (kontrol listesinden: ağır kusur yok, en çok iki hafif kusur). */
   passAtLeast: 8,

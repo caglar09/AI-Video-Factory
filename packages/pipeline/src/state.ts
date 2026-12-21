@@ -214,6 +214,8 @@ export interface FrameQa {
   passed: boolean;
   /** Denetçinin yeniden çizim için önerisi. */
   fix?: string;
+  /** Kimlik kartlı karakterlerin karedeki kimlik puanları (gerçekçi mod); `score` bunların en düşüğüyle sınırlanır. */
+  identity?: { name: string; present: boolean; score: number }[];
   /** Denetim yapılamadıysa nedeni (ajan hatası, görsel çok büyük…). */
   skipped?: string;
 }

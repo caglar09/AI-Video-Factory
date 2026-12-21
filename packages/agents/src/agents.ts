@@ -4,7 +4,7 @@ import { RESEARCH_POLICY, SCRIPT_CLAIM_POLICY, researchBlock } from "./research.
 import { customStyleBlock } from "@ys/core";
 import { MOTION_DESIGN_POLICY, MOTION_REVIEW_POLICY, SHOT_INTENT_POLICY } from "./motion-design.ts";
 import { lessonsBlock, models, runStructured, type AgentDeps, type AgentImage, type AgentResult } from "./runner.ts";
-import { CastOut, FrameReviewOut, ScriptDoctorOut, ScriptOut, ShotPlanOut, StoryOut, StyleBibleOut } from "./schemas.ts";
+import { CastOut, FrameReviewOut, IdentityCheckOut, ScriptDoctorOut, ScriptOut, ShotPlanOut, StoryOut, StyleBibleOut } from "./schemas.ts";
 
 /*
  * Model'e giden talimatlar İngilizce (görsel modeller de İngilizce prompt bekliyor);
@@ -330,6 +330,39 @@ fix: one short instruction that would prevent the problems when redrawing (e.g. 
       prompt: `Shot description: ${input.description}
 Image prompt used: ${input.imagePrompt}
 Expected characters: ${input.characters.length ? input.characters.join(", ") : "none specified"}
+${refList}`,
+    },
+    deps,
+  );
+}
+
+export interface IdentityCheckInput {
+  frame: AgentImage;
+  /** Kimlik kartlı karakterler: ad, kısa tarif ve kartın görünüşlerinin yan yana sayfası. */
+  characters: { name: string; description: string; sheet: AgentImage }[];
+  description: string;
+}
+
+/**
+ * Kare gerçekten kimlik kartındaki kişi mi? Karakter başına ayrı puan verir (kare denetçisi tüm kareye tek puan verir ve
+ * kimliği ince ayırmaz). Yalnızca yüz, saç, yaş, yapı ve kıyafet karşılaştırılır; kimlik tahmini yapılmaz.
+ */
+export function identityChecker(input: IdentityCheckInput, deps?: AgentDeps): Promise<AgentResult<IdentityCheckOut>> {
+  const refList = input.characters.map((c, i) => `Image ${i + 2}: reference sheet of ${c.name} (${c.description})`).join("\n");
+  return runStructured(
+    {
+      name: "identity-checker",
+      model: models().cheap,
+      effort: "low",
+      schema: IdentityCheckOut,
+      images: [input.frame, ...input.characters.map((c) => c.sheet)],
+      system: `You compare people in a generated video frame with fixed character reference sheets. Image 1 is the frame; each further image is one character's reference sheet (the same person from several angles, side by side).
+For each listed character: say whether they are visibly present in image 1, then score how well that person matches their sheet: face shape and features, skin tone, hair colour/length/style, age, build and clothing. Judge only what is visible; never guess who someone is, never name real people.
+Score 9–10: clearly the same person. 7–8: same person with small differences (lighting, angle). 4–6: noticeable differences (different hairstyle or colour, different age). 0–3: a different person.
+Different clothing is only a difference when the sheet shows fixed clothing. A character seen from behind or very small in the frame cannot be judged harshly: score 7 when what is visible matches.
+differences: short notes ("hair is black, reference is auburn"). fix: one short instruction for the redraw, or empty.`,
+      prompt: `Shot description: ${input.description}
+Characters to check, in order:
 ${refList}`,
     },
     deps,

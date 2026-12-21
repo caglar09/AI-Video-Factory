@@ -22,6 +22,7 @@ export const AGENT_NAMES = [
   "castingDirector",
   "director",
   "frameInspector",
+  "identityChecker",
   "screenwriter",
   "sceneCritic",
   "stylePicker",
