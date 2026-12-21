@@ -9,14 +9,14 @@ import { ModelPicker, type PickerOption } from "./model-picker";
 export interface RoutingSummary {
   routing: RoutingSettings;
   llmOptions: (PickerOption & { billing: Billing })[];
-  mediaOptions: Record<string, { id: string; billing: Billing; local: boolean }[]>;
+  mediaOptions: Record<string, { id: string; label: string; group: string; billing: Billing; local: boolean }[]>;
   tasks: TaskView[];
 }
 
 const SLOTS = 3; // birincil + 2 yedek
 
 /** "Hangi görev hangi modelle çalışsın" ekranı: sade adlar, terim açıklamaları, sıralı yedekler, ücretli yedek izni. */
-export function TaskRouting({ initial }: { initial?: RoutingSummary }) {
+export function TaskRouting({ initial, onGoProviders }: { initial?: RoutingSummary; onGoProviders?: () => void }) {
   const { t } = useI18n();
   const [data, setData] = useState<RoutingSummary | undefined>(initial);
   const [draft, setDraft] = useState<RoutingSettings>(initial?.routing ?? { tasks: {} });
@@ -90,6 +90,7 @@ export function TaskRouting({ initial }: { initial?: RoutingSummary }) {
   return (
     <div className="grid gap-4">
       <p className="text-sm text-muted">{t("route.intro")}</p>
+      <p className="text-xs text-muted">{t("route.fromCatalog")}</p>
       <details className="card p-3 text-sm" open>
         <summary className="cursor-pointer font-medium">{t("route.glossary")}</summary>
         <dl className="mt-2 grid gap-2">
@@ -128,6 +129,12 @@ export function TaskRouting({ initial }: { initial?: RoutingSummary }) {
                 </li>
               ))}
             </ul>
+            {task.kind === "media" && (data.mediaOptions[id] ?? []).length === 0 && (
+              <p className="text-xs text-amber-400">
+                {t("route.noModels")}{" "}
+                {onGoProviders && <button type="button" className="underline" onClick={onGoProviders}>{t("cat.goProviders")}</button>}
+              </p>
+            )}
             <div className="grid gap-2 md:grid-cols-3">
               {Array.from({ length: SLOTS }, (_, slot) => {
                 const label = slot === 0 ? t("route.primary") : t("route.fallback", { n: slot });
@@ -135,24 +142,13 @@ export function TaskRouting({ initial }: { initial?: RoutingSummary }) {
                 return (
                   <div key={slot}>
                     <label className="label" htmlFor={`slot-${id}-${slot}`}>{label}</label>
-                    {task.kind === "llm" ? (
-                      <ModelPicker
-                        id={`slot-${id}-${slot}`}
-                        value={value}
-                        options={data.llmOptions}
-                        defaultLabel={slot === 0 ? t("route.auto") : t("route.none")}
-                        onChange={(v) => setSlot(id, slot, v)}
-                      />
-                    ) : (
-                      <select id={`slot-${id}-${slot}`} className="field" value={value} onChange={(e) => setSlot(id, slot, e.target.value)}>
-                        <option value="">{slot === 0 ? t("route.auto") : t("route.none")}</option>
-                        {(data.mediaOptions[id] ?? []).map((o) => (
-                          <option key={o.id} value={o.id}>
-                            {o.id} · {t(`billing.${o.billing}` as MessageKey)}
-                          </option>
-                        ))}
-                      </select>
-                    )}
+                    <ModelPicker
+                      id={`slot-${id}-${slot}`}
+                      value={value}
+                      options={task.kind === "llm" ? data.llmOptions : (data.mediaOptions[id] ?? []).map((o) => ({ value: o.id, label: `${o.label} · ${t(`billing.${o.billing}` as MessageKey)}`, group: o.group }))}
+                      defaultLabel={slot === 0 ? t("route.auto") : t("route.none")}
+                      onChange={(v) => setSlot(id, slot, v)}
+                    />
                   </div>
                 );
               })}

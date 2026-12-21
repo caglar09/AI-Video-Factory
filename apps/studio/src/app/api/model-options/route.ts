@@ -10,6 +10,7 @@ import {
   openaiChoice,
   type AgentRole,
 } from "@ys/core";
+import { buildModelCatalog, modelsFor } from "@ys/core/model-catalog";
 import { loadAgentSettings } from "@ys/pipeline/light";
 import { apiError, errorResponse } from "../../../lib/api";
 import * as server from "../../../lib/server";
@@ -34,6 +35,13 @@ export async function GET(req: Request) {
         .filter((p) => p.enabled && Boolean(p.capabilities.chat))
         .flatMap((p) => p.models.chat!.map((m) => openaiChoice(p.id, m))),
     ];
+    const catalogView = buildModelCatalog({
+      acp: agentSettings.acp,
+      openaiProviders: agentSettings.openaiProviders,
+      media: providers.map((p) => ({ id: p.id, capabilities: p.capabilities, billing: p.billing ?? (p.local ? ("free" as const) : ("paid" as const)), local: p.local })),
+    });
+    const agentOptions = modelsFor(catalogView, "llm").map((m) => ({ value: m.id, label: m.name, group: m.providerLabel }));
+    const providerLabels = Object.fromEntries(catalogView.models.map((m) => [m.id, { name: m.name, group: m.providerLabel }]));
     const effectiveDefaults = Object.fromEntries(
       (Object.keys(AGENT_ROLES) as AgentRole[]).map((role) => [
         role,
@@ -47,6 +55,8 @@ export async function GET(req: Request) {
         .filter((provider) => capabilities.length > 0 && capabilities.some((value) => provider.capabilities.includes(value)))
         .map((provider) => ({
           id: provider.id,
+          name: providerLabels[provider.id]?.name ?? provider.id,
+          group: providerLabels[provider.id]?.group ?? provider.id,
           local: provider.local,
           billing: provider.billing ?? (provider.local ? "free" : "paid"),
           price: provider.price,
@@ -56,6 +66,7 @@ export async function GET(req: Request) {
       unavailable: skipped.map((reason) => formatText(url.searchParams.get("locale") === "en" ? "en" : "tr", reason)),
       models: MODEL_CHOICES,
       agentChoices,
+      agentOptions,
       effectiveDefaults,
       roles: Object.keys(AGENT_ROLES),
     });

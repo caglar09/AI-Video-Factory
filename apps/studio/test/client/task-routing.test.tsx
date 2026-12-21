@@ -11,7 +11,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const summary = {
   routing: { tasks: {} },
   llmOptions: [{ value: "claude-haiku-5-5", label: "claude-haiku-5-5", group: "Claude", billing: "subscription" }],
-  mediaOptions: { image: [{ id: "local:img", billing: "free", local: true }, { id: "fal:img", billing: "paid", local: false }] },
+  mediaOptions: { image: [{ id: "local:img", label: "img", group: "Yerel", billing: "free", local: true }, { id: "fal:img", label: "img", group: "fal.ai", billing: "paid", local: false }] },
   tasks: [
     { id: "story", kind: "llm", model: "claude-opus-5-5", source: "default", mixed: false, billing: "subscription", fallbacks: [] },
     { id: "image", kind: "media", model: null, source: "auto", mixed: false, billing: null, fallbacks: [] },
@@ -26,10 +26,10 @@ describe("TaskRouting", () => {
     renderIn(<TaskRouting />);
     expect((await screen.findAllByText(/Yazıdan resim \(t2i\)/)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Örnekten resim \(i2i_multiref\)/).length).toBeGreaterThan(0);
-    const primary = document.querySelector("select#slot-image-0") as HTMLSelectElement;
-    fireEvent.change(primary, { target: { value: "local:img" } });
-    const fallback = document.querySelector("select#slot-image-1") as HTMLSelectElement;
-    fireEvent.change(fallback, { target: { value: "fal:img" } });
+    fireEvent.click(document.querySelector("#slot-image-0")!);
+    fireEvent.mouseDown(screen.getByRole("option", { name: "img · ücretsiz" }));
+    fireEvent.click(document.querySelector("#slot-image-1")!);
+    fireEvent.mouseDown(screen.getByRole("option", { name: "img · ücretli" }));
     expect(screen.getByText("Bu yedek ücretli ve izin kapalı: kullanılmaz.")).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Yedekler ücretliyse de denensin/));
     expect(screen.queryByText("Bu yedek ücretli ve izin kapalı: kullanılmaz.")).toBeNull();
@@ -37,8 +37,6 @@ describe("TaskRouting", () => {
     await waitFor(() => expect(put).toHaveBeenCalled());
     expect(JSON.parse(String(put.mock.calls[0]![1]!.body)).tasks.image).toEqual({ models: ["local:img", "fal:img"], allowPaidFallback: true });
     expect(await screen.findByText("Kaydedildi: bir sonraki çalıştırmada geçerli olur.")).toBeTruthy();
-    fireEvent.change(primary, { target: { value: "" } });
-    fireEvent.change(fallback, { target: { value: "" } });
   });
 
   it("picks a text model from the searchable list", async () => {
@@ -81,11 +79,19 @@ describe("TaskRouting", () => {
 });
 
 describe("RoutingTabs and ToolFlow", () => {
-  it("switches between routing and connection tabs", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json(summary)));
+  it("walks providers, catalog and routing in order", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => json(String(url).includes("catalog") ? { providers: [], models: [] } : summary)));
     renderIn(<RoutingTabs><p>eski form</p></RoutingTabs>);
-    fireEvent.click(screen.getByRole("tab", { name: "Bağlantılar ve ajan ayrıntıları" }));
-    expect(screen.getByText("eski form").closest("div")!.hidden).toBe(false);
+    expect(screen.getByRole("tab", { name: "1. Sağlayıcılar" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("tab", { name: "2. Model kataloğu" }));
+    expect(await screen.findByText("Katalog boş.")).toBeTruthy();
+    fireEvent.click(screen.getByText("Sağlayıcı ekle"));
+    expect(screen.getByRole("tab", { name: "1. Sağlayıcılar" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("tab", { name: "3. Görev yönlendirme" }));
+    expect(await screen.findByText(/Model kataloğundan gelir/)).toBeTruthy();
+    // Katalogda modeli olmayan medya görevi sağlayıcı eklemeye yönlendirir.
+    fireEvent.click(screen.getAllByText("Sağlayıcı ekle")[0]!);
+    expect(screen.getByRole("tab", { name: "1. Sağlayıcılar" }).getAttribute("aria-selected")).toBe("true");
   });
 
   it("lists the steps of a tool with their models and local steps", async () => {
