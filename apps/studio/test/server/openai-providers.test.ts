@@ -343,4 +343,25 @@ describe("OpenAI-compatible providers Studio API routes", () => {
       await new Promise<void>((resolve) => otherSrv.close(() => resolve()));
     }
   });
+
+  it("migrates the legacy OMNIROUTE_KEY to the new instance on the server and never returns it", async () => {
+    process.env.OMNIROUTE_KEY = "legacy-secret-key";
+    resetRuntimeEnv();
+    try {
+      const res = await oaRoute.PUT(
+        req("/api/settings/openai-providers", {
+          method: "PUT",
+          body: JSON.stringify({
+            providers: [{ id: "omniroute", label: "OmniRoute", baseUrl: "http://localhost:20128", enabled: true, capabilities: { chat: true }, models: { chat: ["a/b"] }, billing: { kind: "free" } }],
+            migrateLegacyKeyTo: "omniroute",
+          }),
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(JSON.stringify(await res.json())).not.toContain("legacy-secret-key");
+      expect(readFileSync(secretsFilePath(root), "utf8")).toContain("OPENAI_COMPAT_KEY__OMNIROUTE");
+    } finally {
+      delete process.env.OMNIROUTE_KEY;
+    }
+  });
 });

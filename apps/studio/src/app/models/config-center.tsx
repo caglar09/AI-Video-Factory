@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 import type { ConfigUpdateBody, ProbeResponse, StudioConfigSnapshot } from "../../lib/config-types";
 import type { MessageKey } from "../../lib/i18n";
 import { useI18n } from "../locale-provider";
-import { OmniRouteMigration, OpenAiProvidersSection } from "./openai-providers";
+import { legacyOmniRouteCovered, OmniRouteMigration, OpenAiProvidersSection } from "./openai-providers";
 
 type TabId = "image" | "video" | "audio" | "agents" | "tools" | "infra";
 
@@ -497,6 +497,7 @@ export function ConfigCenter({
             onProbe={() => runProbe("codex")}
           />
 
+          {!legacyOmniRouteCovered(config) && (
           <ProviderCard
             title={t("config.provider.omniroute.title")}
             desc={t("config.provider.omniroute.desc")}
@@ -513,6 +514,7 @@ export function ConfigCenter({
             {renderSecretField("OMNIROUTE_KEY")}
             {renderToggleField("OMNIROUTE_I2I_ENABLED", "1", "0")}
           </ProviderCard>
+          )}
 
           <ProviderCard
             title={t("config.provider.comfyui.title")}
