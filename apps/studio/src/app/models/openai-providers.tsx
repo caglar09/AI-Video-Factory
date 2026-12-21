@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { OpenAiProviderView, StudioConfigSnapshot } from "../../lib/config-types";
 import type { MessageKey } from "../../lib/i18n";
 import { useI18n } from "../locale-provider";
+import { ChatModelPicker } from "./chat-model-picker";
 
 export interface OpenAiDraft {
   uid: string;
@@ -311,13 +312,6 @@ export function OpenAiProvidersSection({
     }
   };
 
-  const toggleChatModel = (draft: OpenAiDraft, modelId: string) => {
-    const current = draft.chatModelsText.split(",").map((s) => s.trim()).filter(Boolean);
-    const exists = current.includes(modelId);
-    const next = exists ? current.filter((m) => m !== modelId) : [...current, modelId];
-    updateDraft(draft.uid, { chatModelsText: next.join(", ") });
-  };
-
   return (
     <section className="card grid gap-4" aria-label={t("config.openai.title")}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -509,19 +503,12 @@ export function OpenAiProvidersSection({
                       />
                     </label>
                     {fetchedList.length > 0 && !shellLocked && (
-                      <div className="flex flex-wrap gap-2">
-                        {fetchedList.map((mId) => (
-                          <label key={mId} className="flex items-center gap-1 rounded border border-line bg-panel px-2 py-0.5 text-[11px]">
-                            <input
-                              type="checkbox"
-                              checked={selectedChat.has(mId)}
-                              disabled={!!busy}
-                              onChange={() => toggleChatModel(draft, mId)}
-                            />
-                            <code>{mId}</code>
-                          </label>
-                        ))}
-                      </div>
+                      <ChatModelPicker
+                        models={fetchedList}
+                        selected={[...selectedChat]}
+                        disabled={!!busy}
+                        onChange={(next) => updateDraft(draft.uid, { chatModelsText: next.join(", ") })}
+                      />
                     )}
                   </div>
                 )}
@@ -767,6 +754,13 @@ export function omnirouteMigration(config: StudioConfigSnapshot): OpenAiProvider
   };
 }
 
+/** Eski OMNIROUTE_URL zaten bir OpenAI uyumlu bağlantıyla karşılanıyorsa eski kart gizlenir. */
+export function legacyOmniRouteCovered(config: StudioConfigSnapshot): boolean {
+  const url = config.effectiveValues.OMNIROUTE_URL?.trim();
+  if (!url) return false;
+  return config.openaiProviders.items.some((p) => p.enabled && sameRoot(p.baseUrl, url));
+}
+
 /** Eski OmniRoute kartının üstünde çıkan "tek bağlantıya taşı" uyarısı. */
 export function OmniRouteMigration({ config, onSaved }: { config: StudioConfigSnapshot; onSaved: (next: StudioConfigSnapshot) => void }) {
   const { t } = useI18n();
@@ -781,7 +775,7 @@ export function OmniRouteMigration({ config, onSaved }: { config: StudioConfigSn
       const res = await fetch("/api/settings/openai-providers", {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ providers: [...existing, next] }),
+        body: JSON.stringify({ providers: [...existing, next], migrateLegacyKeyTo: next.id }),
       });
       const body = (await res.json().catch(() => ({}))) as { config?: StudioConfigSnapshot; error?: string };
       if (!res.ok || !body.config) {

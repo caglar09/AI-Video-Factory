@@ -137,6 +137,7 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
     await waitFor(() => expect(screen.getByText(tr("config.openai.fetchedCount", { n: 2 }))).toBeTruthy());
 
     // Chat modeli checkbox ile seç/kaldır + elle input + capabilities + paid USD fiyatları
+    fireEvent.click(screen.getByText(new RegExp(tr("chatpick.other"))));
     const qwenCheckbox = screen.getByLabelText("qwen:7b") as HTMLInputElement;
     fireEvent.click(qwenCheckbox);
     expect((screen.getByLabelText(tr("config.openai.chatModels")) as HTMLInputElement).value).toBe("qwen:7b");

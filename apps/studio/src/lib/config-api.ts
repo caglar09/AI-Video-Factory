@@ -201,6 +201,8 @@ export async function applyStudioConfigUpdate(body: ConfigUpdateBody, locale: Lo
 export interface OpenAiProvidersUpdateBody {
   providers?: unknown;
   secrets?: Record<string, unknown>;
+  /** Eski OMNIROUTE_KEY değerini bu örneğin anahtarına sunucuda kopyalar (anahtar tarayıcıya gitmez). */
+  migrateLegacyKeyTo?: unknown;
 }
 
 /** Panelden OpenAI uyumlu sağlayıcı listesini ve/veya dinamik anahtarları atomik olarak günceller. */
@@ -235,6 +237,16 @@ export async function updateStudioOpenAiProviders(
       validateSecretPatch(parsedSecrets, allowSecrets, knownIds);
       cleanSecrets = parsedSecrets;
     }
+  }
+
+  const legacyTarget = typeof body.migrateLegacyKeyTo === "string" ? body.migrateLegacyKeyTo.trim() : "";
+  const legacyKey = effectiveEnv.OMNIROUTE_KEY?.trim();
+  if (legacyTarget && legacyKey && (validatedProviders ?? []).some((p) => p.id === legacyTarget)) {
+    const targetKey = openaiSecretKey(legacyTarget);
+    const patch: Record<string, string | null> = { ...(cleanSecrets ?? {}) };
+    if (!patch[targetKey]) patch[targetKey] = legacyKey;
+    patch.OMNIROUTE_KEY = null;
+    cleanSecrets = validateSecretPatch(patch, allowSecrets, knownIds) as Record<string, string | null>;
   }
 
   if (validatedProviders !== undefined) {

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildProviderPayload, OmniRouteMigration, omnirouteMigration } from "../../src/app/models/openai-providers.tsx";
+import { buildProviderPayload, legacyOmniRouteCovered, OmniRouteMigration, omnirouteMigration } from "../../src/app/models/openai-providers.tsx";
 import { json, renderIn } from "./fixtures.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -33,7 +33,9 @@ describe("OmniRoute migration", () => {
     renderIn(<OmniRouteMigration config={config(values)} onSaved={saved} />);
     fireEvent.click(screen.getByText("Tek bağlantıya taşı"));
     await waitFor(() => expect(saved).toHaveBeenCalled());
-    expect(JSON.parse(String(put.mock.calls[0]![1]!.body)).providers).toHaveLength(1);
+    const sent = JSON.parse(String(put.mock.calls[0]![1]!.body));
+    expect(sent.providers).toHaveLength(1);
+    expect(sent.migrateLegacyKeyTo).toBe("omniroute");
     expect(screen.getByText(/Taşındı/)).toBeTruthy();
     cleanup();
     vi.stubGlobal("fetch", vi.fn(async () => json({ error: "reddedildi" }, 400)));
@@ -59,5 +61,12 @@ describe("OmniRoute migration", () => {
     const draft = { uid: "u", i2i: true, id: "o", label: "O", baseUrl: "http://x:1", enabled: true, chat: false, t2i: true, tts: false, video: false, chatModelsText: "", t2iModel: "m", ttsModel: "", ttsVoice: "", videoModel: "", billingKind: "free" as const, chatInputUsd: "", chatOutputUsd: "", t2iUsd: "", ttsUsd: "", videoUsd: "", qualityPrior: "", secretConfigured: false, secretSource: "none" as const };
     expect(buildProviderPayload(draft, "bad").capabilities.i2i).toBe(true);
     expect(buildProviderPayload({ ...draft, t2i: false }, "bad").capabilities.i2i).toBeUndefined();
+  });
+
+  it("hides the legacy card once a connection covers the same server", () => {
+    expect(legacyOmniRouteCovered(config({}))).toBe(false);
+    expect(legacyOmniRouteCovered(config({ OMNIROUTE_URL: "http://localhost:20128" }))).toBe(false);
+    expect(legacyOmniRouteCovered(config({ OMNIROUTE_URL: "http://localhost:20128" }, [instance()]))).toBe(true);
+    expect(legacyOmniRouteCovered(config({ OMNIROUTE_URL: "http://localhost:20128" }, [instance({ enabled: false })]))).toBe(false);
   });
 });
