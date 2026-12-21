@@ -12,9 +12,10 @@ export function pickerOptions(
   backends: AcpBackend[],
   claudeLabel: string,
   openaiProviders: readonly OpenAiProviderConfig[] = [],
+  claude: readonly { id: string; name: string }[] = MODEL_CHOICES.map((id) => ({ id, name: id })),
 ): PickerOption[] {
   return [
-    ...MODEL_CHOICES.map((m) => ({ value: m, label: m, group: claudeLabel })),
+    ...claude.map((m) => ({ value: m.id, label: m.name, group: claudeLabel })),
     ...backends.flatMap((b) => b.models.map((m) => ({ value: acpChoice(b.id, m.id), label: m.name, group: b.label }))),
     ...openaiProviders
       .filter((p) => p.enabled && Boolean(p.capabilities.chat) && (p.models.chat?.length ?? 0) > 0)

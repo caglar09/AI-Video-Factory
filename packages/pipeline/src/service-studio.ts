@@ -1,3 +1,4 @@
+import { claudeCatalogModels } from "./refresh-models.ts";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -11,7 +12,6 @@ import {
   isLocalizedError,
   LineStyle,
   LocalizedError,
-  MODEL_CHOICES,
   modelFor,
   Model3dBuildOutput,
   Model3dWorkInput,
@@ -995,7 +995,7 @@ export async function getModelSettingsSummary(store: AssetStore): Promise<ModelS
     roles.map((role) => [role, modelFor(role, DEFAULT_TIER_MODEL[AGENT_ROLES[role]], agentSettings.models)]),
   ) as Record<AgentRole, string>;
   const availableChoices = [
-    ...MODEL_CHOICES,
+    ...(await claudeCatalogModels(store)).map((m) => m.id),
     ...agentSettings.acp.flatMap((b) => b.models.map((m) => acpChoice(b.id, m.id))),
     ...agentSettings.openaiProviders
       .filter((p) => p.enabled && Boolean(p.capabilities.chat))

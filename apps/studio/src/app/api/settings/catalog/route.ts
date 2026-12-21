@@ -1,5 +1,6 @@
 import { buildModelCatalog } from "@ys/core/model-catalog";
 import { loadAgentSettings } from "@ys/pipeline/light";
+import { claudeCatalogModels } from "@ys/pipeline/refresh";
 import { errorResponse } from "../../../../lib/api";
 import { catalog, store } from "../../../../lib/server";
 
@@ -13,7 +14,8 @@ export async function GET(req: Request) {
       billing: p.billing ?? (p.local ? ("free" as const) : ("paid" as const)),
       local: p.local,
     }));
-    return Response.json(buildModelCatalog({ acp: settings.acp, openaiProviders: settings.openaiProviders, media }));
+    const claude = await claudeCatalogModels(store());
+    return Response.json(buildModelCatalog({ acp: settings.acp, openaiProviders: settings.openaiProviders, media, claude }));
   } catch (e) {
     return errorResponse(req, e);
   }

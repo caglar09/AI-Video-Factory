@@ -12,6 +12,7 @@ import {
 } from "@ys/core";
 import { buildModelCatalog, modelsFor } from "@ys/core/model-catalog";
 import { loadAgentSettings } from "@ys/pipeline/light";
+import { claudeCatalogModels } from "@ys/pipeline/refresh";
 import { apiError, errorResponse } from "../../../lib/api";
 import * as server from "../../../lib/server";
 
@@ -28,8 +29,9 @@ export async function GET(req: Request) {
     const agentSettings = typeof server.store === "function"
       ? await loadAgentSettings(server.store())
       : { models: {}, acp: [], openaiProviders: [] };
+    const claude = typeof server.store === "function" ? await claudeCatalogModels(server.store()) : MODEL_CHOICES.map((id) => ({ id, name: id }));
     const agentChoices = [
-      ...MODEL_CHOICES,
+      ...claude.map((m) => m.id),
       ...agentSettings.acp.flatMap((b) => b.models.map((m) => acpChoice(b.id, m.id))),
       ...agentSettings.openaiProviders
         .filter((p) => p.enabled && Boolean(p.capabilities.chat))
@@ -38,6 +40,7 @@ export async function GET(req: Request) {
     const catalogView = buildModelCatalog({
       acp: agentSettings.acp,
       openaiProviders: agentSettings.openaiProviders,
+      claude,
       media: providers.map((p) => ({ id: p.id, capabilities: p.capabilities, billing: p.billing ?? (p.local ? ("free" as const) : ("paid" as const)), local: p.local })),
     });
     const agentOptions = modelsFor(catalogView, "llm").map((m) => ({ value: m.id, label: m.name, group: m.providerLabel }));
@@ -64,7 +67,7 @@ export async function GET(req: Request) {
           priceSource: provider.priceSource,
         })),
       unavailable: skipped.map((reason) => formatText(url.searchParams.get("locale") === "en" ? "en" : "tr", reason)),
-      models: MODEL_CHOICES,
+      models: claude.map((m) => m.id),
       agentChoices,
       agentOptions,
       effectiveDefaults,

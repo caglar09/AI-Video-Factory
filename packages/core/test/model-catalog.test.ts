@@ -68,3 +68,17 @@ describe("model kataloğu", () => {
     expect(splitMediaId("gemini:veo")).toMatchObject({ label: "Google Gemini", name: "veo" });
   });
 });
+
+describe("canlı Claude listesi", () => {
+  it("verilen Claude modelleri yedek listenin yerine kullanılır; yeni claude-… kimliği geçerlidir", async () => {
+    const { buildModelCatalog } = await import("../src/model-catalog.ts");
+    const { isClaudeModel, cleanModelSettings } = await import("../src/models.ts");
+    const cat = buildModelCatalog({ acp: [], openaiProviders: [], media: [], claude: [{ id: "claude-opus-5-6", name: "claude-opus-5-6 (Opus)" }] });
+    expect(cat.models.map((m) => m.id)).toEqual(["claude-opus-5-6"]);
+    expect(cat.providers[0]!.modelCount).toBe(1);
+    expect(buildModelCatalog({ acp: [], openaiProviders: [], media: [] }).models.length).toBeGreaterThan(1);
+    expect(isClaudeModel("claude-opus-5-6")).toBe(true);
+    expect(isClaudeModel("gpt-5.4")).toBe(false);
+    expect(cleanModelSettings({ packager: "claude-opus-5-6", "scene-critic": "gpt-5.4" })).toEqual({ packager: "claude-opus-5-6" });
+  });
+});

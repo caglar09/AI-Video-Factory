@@ -78,16 +78,19 @@ export function buildModelCatalog(input: {
   acp: readonly AcpBackend[];
   openaiProviders: readonly OpenAiProviderConfig[];
   media: readonly MediaProviderInput[];
+  /** Claude Code'dan canlı çekilen modeller; verilmezse yerleşik yedek liste (`MODEL_CHOICES`). */
+  claude?: readonly { id: string; name: string }[];
 }): ModelCatalog {
   const providers = new Map<string, CatalogProvider>();
   const models: CatalogModel[] = [];
 
+  const claude = input.claude?.length ? input.claude : MODEL_CHOICES.map((id) => ({ id, name: id }));
   providers.set("claude", {
     id: "claude", label: "Claude (Claude Code)", kind: "claude", billing: "subscription", local: true, ready: true, enabled: true,
-    capabilities: ["llm", "vision"], modelCount: MODEL_CHOICES.length,
+    capabilities: ["llm", "vision"], modelCount: claude.length,
   });
-  for (const m of MODEL_CHOICES) {
-    models.push({ id: m, name: m, providerId: "claude", providerLabel: "Claude (Claude Code)", capabilities: ["llm", "vision"], billing: "subscription" });
+  for (const m of claude) {
+    models.push({ id: m.id, name: m.name, providerId: "claude", providerLabel: "Claude (Claude Code)", capabilities: ["llm", "vision"], billing: "subscription" });
   }
 
   for (const b of input.acp) {
