@@ -182,6 +182,10 @@ describe("ACP ile yapılandırılmış çağrı", () => {
     expect(await drive(busy.result, 500)).toMatchObject({ data: { ok: true } });
     expect(busy.agent.spawned).toHaveLength(2);
     vi.useRealTimers();
+    // Kalıcı hata (hesapta olmayan model): iletideki "…357935Z" rakamları 5xx sayılmaz, yeniden denenmez.
+    const gone = run({ turns: [{ error: { code: -32603, message: "Internal error", data: 'The \'gpt-6.1-terra\' model is not supported when using Codex with a ChatGPT account. code:"model_not_found" 22:24:14.357935Z' } }] });
+    expect(await errorText(gone.result)).toContain("model_not_found");
+    expect(gone.agent.spawned).toHaveLength(1);
     const auth = run({ initError: { code: -32000, message: "Authentication required" } });
     expect(await errorText(auth.result)).toBe("youtube-analyst (Fake ACP/m2): ACP error: ACP initialize: Authentication required");
     expect(auth.agent.spawned).toHaveLength(1);

@@ -35,4 +35,11 @@ describe("CLI model yenileme paneli", () => {
     renderIn(<ModelRefresh claude={{ models: [], error: "not logged in" }} backends={[]} onRefreshed={vi.fn()} />, "en");
     expect(screen.getByRole("alert").textContent).toContain("built-in");
   });
+
+  it("kaldırılan seçimleri uyarı olarak gösterir", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ ...result, report: [{ id: "agy", label: "A", ok: true, source: "live", count: 1, removed: ["acp:agy:eski"] }, { id: "claude", label: "C", ok: true, source: "live", count: 1 }] })));
+    renderIn(<ModelRefresh claude={{ models: [] }} backends={[]} onRefreshed={vi.fn()} />, "en");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: en("models.refresh.button") })));
+    expect(screen.getByRole("status").textContent).toContain("acp:agy:eski");
+  });
 });

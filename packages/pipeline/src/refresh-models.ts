@@ -2,7 +2,7 @@ import { discoverClaudeModels, type AcpSpawn, type ClaudeModelEntry } from "@ys/
 import { MODEL_CHOICES } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import { discoverAcpBackend } from "./acp-settings.ts";
-import { loadAcpSettings, saveAcpSettings } from "./settings.ts";
+import { loadAcpSettings, loadModelSettings, loadRoutingSettings, saveAcpSettings } from "./settings.ts";
 
 const CLAUDE_KEY = "settings/claude-models.json";
 
@@ -38,6 +38,8 @@ export interface RefreshReportItem {
   source: "live" | "cache" | "builtin";
   count: number;
   error?: string;
+  /** Bu yenilemeden sonra listede olmadığı için düşen kayıtlı seçimler (ajan ya da görev yönlendirmesi). */
+  removed?: string[];
 }
 
 export interface RefreshDeps {
@@ -55,6 +57,23 @@ const short = (e: unknown) => (e as Error).message.slice(0, 300);
  * hiç liste yoksa Claude için yerleşik yedek kullanılır. Ajanlar sırayla işlenir: ayar dosyasına yarış olmasın.
  */
 export async function refreshAllModels(store: AssetStore, deps: RefreshDeps = {}): Promise<RefreshReportItem[]> {
+  const before = await selectedModels(store);
+  const report = await refreshLists(store, deps);
+  const after = new Set(await selectedModels(store));
+  const gone = before.filter((m) => !after.has(m));
+  return report.map((r) => {
+    const removed = gone.filter((m) => (r.id === "claude" ? m.startsWith("claude-") : m.startsWith(`acp:${r.id}:`)));
+    return removed.length ? { ...r, removed } : r;
+  });
+}
+
+/** Ajan başına ve görev yönlendirmesindeki kayıtlı LLM seçimleri (listede olmayanlar okunurken zaten süzülür). */
+async function selectedModels(store: AssetStore): Promise<string[]> {
+  const [models, routing] = await Promise.all([loadModelSettings(store), loadRoutingSettings(store)]);
+  return [...new Set([...Object.values(models), ...Object.values(routing.tasks).flatMap((t) => t?.models ?? [])])];
+}
+
+async function refreshLists(store: AssetStore, deps: RefreshDeps): Promise<RefreshReportItem[]> {
   const now = () => (deps.now ?? (() => new Date()))().toISOString();
   const claude = (async (): Promise<RefreshReportItem> => {
     const prev = await loadClaudeModels(store);
