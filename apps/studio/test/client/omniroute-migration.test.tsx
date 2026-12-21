@@ -60,6 +60,8 @@ describe("OmniRoute migration", () => {
   it("writes the i2i capability only for image servers that opted in", () => {
     const draft = { uid: "u", i2i: true, id: "o", label: "O", baseUrl: "http://x:1", enabled: true, chat: false, t2i: true, tts: false, video: false, chatModelsText: "", t2iModel: "m", ttsModel: "", ttsVoice: "", videoModel: "", billingKind: "free" as const, chatInputUsd: "", chatOutputUsd: "", t2iUsd: "", ttsUsd: "", videoUsd: "", qualityPrior: "", secretConfigured: false, secretSource: "none" as const };
     expect(buildProviderPayload(draft, "bad").capabilities.i2i).toBe(true);
+    const multi = buildProviderPayload({ ...draft, t2iModel: "a, b", ttsModel: "t1, t2", videoModel: "v1, v2" }, "bad").models;
+    expect(multi).toMatchObject({ t2i: "a", t2iMore: ["b"], tts: "t1", ttsMore: ["t2"], video: "v1", videoMore: ["v2"] });
     expect(buildProviderPayload({ ...draft, t2i: false }, "bad").capabilities.i2i).toBeUndefined();
   });
 

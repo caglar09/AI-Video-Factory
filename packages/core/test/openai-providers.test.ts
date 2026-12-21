@@ -105,6 +105,15 @@ describe("OpenAI-compatible provider schemas and secret keys", () => {
       billing: { kind: "paid", chatInputPer1M: 100, chatOutputPer1M: 200, t2iPerImage: 40000, ttsPer1kChars: 15000 },
       qualityPrior: 0.95,
     });
+    const more = normalizeOpenAiProvider({
+      id: "multi", label: "Multi", baseUrl: "http://localhost:20128", capabilities: { t2i: true, tts: true, video: true },
+      models: { t2i: "a", t2iMore: ["b", "a", " ", "b"], tts: "t", ttsMore: ["t2"], ttsVoice: "alloy", video: "v", videoMore: ["v2"] },
+      billing: { kind: "free" },
+    });
+    expect(more.models).toEqual({ t2i: "a", t2iMore: ["b"], tts: "t", ttsMore: ["t2"], ttsVoice: "alloy", video: "v", videoMore: ["v2"] });
+    expect(() => normalizeOpenAiProvider({
+      id: "bad", label: "Bad", baseUrl: "http://localhost:20128", capabilities: { t2i: true }, models: { t2i: "a", t2iMore: ["b c!"] }, billing: { kind: "free" },
+    })).toThrow();
     expect(canonicalRemote.baseUrl).toBe("https://api.openai.com/v1");
     expect(canonicalRemote.models).toEqual({ chat: ["gpt-4o"], t2i: "dall-e-3", tts: "tts-1", ttsVoice: "alloy" });
     expect(canonicalRemote.enabled).toBe(false);

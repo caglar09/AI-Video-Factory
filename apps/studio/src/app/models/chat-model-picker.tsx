@@ -35,11 +35,14 @@ export function ChatModelPicker({
   models,
   selected,
   disabled,
+  title,
   onChange,
 }: {
   models: readonly string[];
   selected: readonly string[];
   disabled?: boolean;
+  /** Başlık (varsayılan: "Keşfedilen modeller"). */
+  title?: string;
   onChange: (next: string[]) => void;
 }) {
   const { t } = useI18n();
@@ -69,7 +72,7 @@ export function ChatModelPicker({
   return (
     <details className="rounded border border-line bg-panel/60 p-2">
       <summary className="cursor-pointer text-xs font-medium">
-        {t("chatpick.summary")}{" "}
+        {title ?? t("chatpick.summary")}{" "}
         <span className="font-normal text-muted">
           {t("chatpick.count", { shown, total: models.length, selected: selected.length })}
         </span>

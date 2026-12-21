@@ -94,19 +94,20 @@ export function buildOpenAiCompatProviders(
   const skipped: Msg[] = resolved.warnings.map((w) => w.reason);
   for (const instance of resolved.providers) {
     if (!instance.enabled) continue;
-    if (instance.capabilities.t2i && instance.models.t2i) {
-      providers.push(new OpenAiCompatImageAdapter(instance, instance.models.t2i, options?.adapterOptions));
+    const m = instance.models;
+    if (instance.capabilities.t2i && m.t2i) {
+      for (const model of [m.t2i, ...(m.t2iMore ?? [])]) providers.push(new OpenAiCompatImageAdapter(instance, model, options?.adapterOptions));
     }
-    if (instance.capabilities.i2i && instance.models.t2i) {
-      providers.push(new OpenAiCompatI2IAdapter(instance, instance.models.t2i, options?.adapterOptions));
+    if (instance.capabilities.i2i && m.t2i) {
+      for (const model of [m.t2i, ...(m.t2iMore ?? [])]) providers.push(new OpenAiCompatI2IAdapter(instance, model, options?.adapterOptions));
     }
-    if (instance.capabilities.video && instance.models.video) {
-      providers.push(new OpenAiCompatVideoAdapter(instance, instance.models.video, options?.adapterOptions));
+    if (instance.capabilities.video && m.video) {
+      for (const model of [m.video, ...(m.videoMore ?? [])]) providers.push(new OpenAiCompatVideoAdapter(instance, model, options?.adapterOptions));
     }
     if (instance.capabilities.tts) {
-      if (instance.models.tts && instance.models.ttsVoice) {
-        providers.push(new OpenAiCompatTtsAdapter(instance, instance.models.tts, options?.adapterOptions));
-      } else if (!instance.models.ttsVoice) {
+      if (m.tts && m.ttsVoice) {
+        for (const model of [m.tts, ...(m.ttsMore ?? [])]) providers.push(new OpenAiCompatTtsAdapter(instance, model, options?.adapterOptions));
+      } else if (!m.ttsVoice) {
         skipped.push(msg("gw.skip.openaiTtsVoice", { id: instance.id }));
       }
     }

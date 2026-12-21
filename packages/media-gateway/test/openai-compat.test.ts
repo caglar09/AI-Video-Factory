@@ -359,6 +359,18 @@ describe("probeOpenAiModels, key rotation, router ranking and registry wiring", 
     expect(m.calls.at(-1)!.headers.Authorization).toBe("Bearer custom-hook-key");
   });
 
+  it("builds one adapter per extra image, video and speech model", () => {
+    const inst = localInstance({
+      capabilities: { t2i: true, i2i: true, tts: true, video: true },
+      models: { t2i: "a", t2iMore: ["b"], tts: "t1", ttsMore: ["t2"], ttsVoice: "v", video: "v1", videoMore: ["v2"] },
+    });
+    const ids = buildOpenAiCompatProviders({}, { providers: [inst] }).providers.map((p) => p.id);
+    expect(ids).toEqual(expect.arrayContaining([
+      `openai:${inst.id}:a`, `openai:${inst.id}:b`, `openai-i2i:${inst.id}:a`, `openai-i2i:${inst.id}:b`,
+      `openai:${inst.id}:t1`, `openai:${inst.id}:t2`, `openai:${inst.id}:v1`, `openai:${inst.id}:v2`,
+    ]));
+  });
+
   it("ranks free OpenAI-compatible instances ahead of paid providers and skips disabled/chat-only instances", () => {
     const providersList = [
       localInstance(),
