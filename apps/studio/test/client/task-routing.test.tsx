@@ -63,6 +63,15 @@ describe("TaskRouting", () => {
     expect(await screen.findByText("Modeller yükleniyor…")).toBeTruthy();
   });
 
+  it("treats a saved model that is no longer offered as paid and reports bare save failures", async () => {
+    const stale = { ...summary, routing: { tasks: { image: { models: ["local:img", "gone:img"], allowPaidFallback: false } } } };
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => (init?.method === "PUT" ? json({}, 500) : json(stale))));
+    renderIn(<TaskRouting />);
+    expect(await screen.findByText("Bu yedek ücretli ve izin kapalı: kullanılmaz.")).toBeTruthy();
+    fireEvent.click(screen.getByText("Yönlendirmeyi kaydet"));
+    await waitFor(() => expect(screen.queryByText("Kaydedildi: bir sonraki çalıştırmada geçerli olur.")).toBeNull());
+  });
+
   it("shows an API error message when saving fails and picks LLM models", async () => {
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => (init?.method === "PUT" ? json({ error: "bozuk" }, 400) : json(summary))));
     renderIn(<TaskRouting initial={summary as never} />);

@@ -22,7 +22,7 @@ async function summary() {
     ...settings.acp.flatMap((b) => b.models.map((m) => ({ value: acpChoice(b.id, m.id), label: m.name, group: b.label, billing: "subscription" as const }))),
     ...settings.openaiProviders
       .filter((p) => p.enabled && Boolean(p.capabilities.chat))
-      .flatMap((p) => (p.models.chat ?? []).map((m) => ({ value: openaiChoice(p.id, m), label: m, group: p.label, billing: llmBilling(openaiChoice(p.id, m), settings.openaiProviders) }))),
+      .flatMap((p) => p.models.chat!.map((m) => ({ value: openaiChoice(p.id, m), label: m, group: p.label, billing: llmBilling(openaiChoice(p.id, m), settings.openaiProviders) }))),
   ];
   const mediaOptions = Object.fromEntries(
     MODEL_TASKS.filter((t) => t.kind === "media").map((t) => [

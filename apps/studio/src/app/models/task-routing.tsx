@@ -57,10 +57,8 @@ export function TaskRouting({ initial }: { initial?: RoutingSummary }) {
 
   const setPaid = useCallback((id: ModelTaskId, allow: boolean) => {
     setNote("");
-    setDraft((cur) => {
-      const old = cur.tasks[id];
-      return old ? { tasks: { ...cur.tasks, [id]: { ...old, allowPaidFallback: allow } } } : cur;
-    });
+    // Anahtar yalnız yedek seçilmiş (yani kayıtlı) bir görevde görünür.
+    setDraft((cur) => ({ tasks: { ...cur.tasks, [id]: { ...cur.tasks[id]!, allowPaidFallback: allow } } }));
   }, []);
 
   const save = async () => {

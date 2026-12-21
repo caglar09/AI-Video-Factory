@@ -774,15 +774,14 @@ export function OmniRouteMigration({ config, onSaved }: { config: StudioConfigSn
   const [message, setMessage] = useState("");
   const proposal = omnirouteMigration(config);
   if (!proposal && !message) return null;
-  const migrate = async () => {
-    if (!proposal) return;
+  const migrate = async (next: OpenAiProviderConfig) => {
     setBusy(true);
     try {
       const existing = config.openaiProviders.items.map((item, i) => buildProviderPayload(toDraft(item, i), ""));
       const res = await fetch("/api/settings/openai-providers", {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ providers: [...existing, proposal] }),
+        body: JSON.stringify({ providers: [...existing, next] }),
       });
       const body = (await res.json().catch(() => ({}))) as { config?: StudioConfigSnapshot; error?: string };
       if (!res.ok || !body.config) {
@@ -803,7 +802,7 @@ export function OmniRouteMigration({ config, onSaved }: { config: StudioConfigSn
         <>
           <p className="font-medium">{t("omni.migrate.title")}</p>
           <p className="mt-1 text-xs text-muted">{t("omni.migrate.body")}</p>
-          <button type="button" className="btn-ghost mt-2 py-1 text-xs" disabled={busy} onClick={migrate}>{t("omni.migrate.button")}</button>
+          <button type="button" className="btn-ghost mt-2 py-1 text-xs" disabled={busy} onClick={() => migrate(proposal)}>{t("omni.migrate.button")}</button>
         </>
       )}
       {message && <p className="mt-1 text-xs">{message}</p>}

@@ -500,6 +500,8 @@ describe("OpenAiCompatI2IAdapter (i2i_multiref)", () => {
     // en-boy oranı verilmezse varsayılan 16:9 boyutu kullanılır
     await adapter.generate({ capability: "i2i_multiref", quality: "standard", prompt: "y", refs: [{ role: "style", bytes: new Uint8Array([3]), mimeType: "image/png" }] }, { fetch: m.fetch });
     expect((m.calls[2]!.init.body as FormData).get("size")).toBe("1792x1024");
+    await adapter.generate({ capability: "i2i_multiref", quality: "standard", refs: [{ role: "style", bytes: new Uint8Array([3]), mimeType: "image/png" }] }, { fetch: m.fetch });
+    expect((m.calls[3]!.init.body as FormData).get("prompt")).toBe("");
   });
 
   it("kayıt defteri i2i yeteneği açık örnek için adaptörü kurar ve eski OmniRoute alanlarının tekrarını atlar", () => {

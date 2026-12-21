@@ -41,6 +41,11 @@ describe("OmniRoute migration", () => {
     fireEvent.click(screen.getByText("Tek bağlantıya taşı"));
     expect(await screen.findByText("reddedildi")).toBeTruthy();
     cleanup();
+    vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
+    renderIn(<OmniRouteMigration config={config(values)} onSaved={saved} />);
+    fireEvent.click(screen.getByText("Tek bağlantıya taşı"));
+    expect(await screen.findByText("500")).toBeTruthy();
+    cleanup();
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
     renderIn(<OmniRouteMigration config={config(values)} onSaved={saved} />);
     fireEvent.click(screen.getByText("Tek bağlantıya taşı"));
