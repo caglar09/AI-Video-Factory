@@ -112,6 +112,7 @@ describe("CharacterBank", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.startsWith("/api/model-options")) return json({ providers: [], unavailable: [] });
         const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
         calls.push({ url, body });
         const error = fail?.(url);

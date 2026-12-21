@@ -107,7 +107,10 @@ describe("GET /api/model-options", () => {
   });
 
   it("rejects an unknown capability and reports catalog failures", async () => {
-    expect((await GET(new Request("http://localhost/api/model-options"))).status).toBe(400);
+    // Yetenek verilmezse yalnız ajan modelleri gelir; sağlayıcı listesi boştur.
+    const agentsOnly = await GET(new Request("http://localhost/api/model-options"));
+    expect(agentsOnly.status).toBe(200);
+    expect((await agentsOnly.json()).providers).toEqual([]);
     expect((await GET(new Request("http://localhost/api/model-options?capability=custom"))).status).toBe(400);
     state.fail = true;
     expect((await GET(new Request("http://localhost/api/model-options?capability=t2i"))).status).toBe(400);

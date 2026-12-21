@@ -18,9 +18,10 @@ export async function GET(req: Request) {
   try {
     const url = new URL(req.url);
     const capability = url.searchParams.get("capability");
-    const requested = (capability ?? "").split(",").map((value) => Capability.safeParse(value));
+    // Yetenek verilmezse yalnız ajan modelleri istenir (ör. video çizimi formu): sağlayıcı listesi boş döner.
+    const requested = capability ? capability.split(",").map((value) => Capability.safeParse(value)) : [];
     const capabilities = requested.flatMap((value) => (value.success ? [value.data] : []));
-    if (!requested.length || capabilities.length !== requested.length) return apiError(req, msg("api.badJson"));
+    if (capabilities.length !== requested.length) return apiError(req, msg("api.badJson"));
 
     const { providers, skipped } = server.catalog();
     const agentSettings = typeof server.store === "function"
@@ -43,7 +44,7 @@ export async function GET(req: Request) {
     return Response.json({
       providers: providers
         // Virgüllü liste "herhangi biri" demektir: yalnız t2i sunan (OpenAI uyumlu vb.) sağlayıcı da görünür.
-        .filter((provider) => capabilities.some((value) => provider.capabilities.includes(value)))
+        .filter((provider) => capabilities.length > 0 && capabilities.some((value) => provider.capabilities.includes(value)))
         .map((provider) => ({
           id: provider.id,
           local: provider.local,
