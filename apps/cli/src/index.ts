@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { BudgetTier, Capability, CharacterWorkInput, GameAssetInput as GameAssetInputSchema, Model3dWorkInput, NewCharacter, parseGameAssetProductionInput, PhotoWorkInput, Quality, setRuntimeEnv, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
+import { AgentModelOverrides, BudgetTier, Capability, CharacterWorkInput, GameAssetInput as GameAssetInputSchema, Model3dWorkInput, NewCharacter, parseGameAssetProductionInput, PhotoWorkInput, Quality, setRuntimeEnv, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
   createProvidersFromEnv,
@@ -184,6 +184,7 @@ async function main(): Promise<void> {
       role: { type: "string" },
       reference: { type: "string" },
       "reference-images": { type: "string" },
+      models: { type: "string" },
       "character-id": { type: "string" },
       remove: { type: "boolean", default: false },
       curate: { type: "boolean", default: false },
@@ -371,7 +372,16 @@ async function main(): Promise<void> {
     const store = createStoreFromEnv(process.env);
     const log = (m: string) => console.error(m);
     const gateway = new MediaGateway({ providers, store, ledger, log: (m) => log(`  · ${m}`) });
-    const pipeline = new EpisodePipeline({ gateway, store, ledger, workDir: WORK_DIR, log, agentDeps: { log } });
+    // --models: yalnız bu çizim için ajan modeli seçimi (JSON rol → model); Studio'nun karakter formu gönderir.
+    let models: Record<string, string> | undefined;
+    if (values.models) {
+      let raw: unknown;
+      try { raw = JSON.parse(values.models); } catch { throw new LocalizedError(msg("api.badJson")); }
+      const parsed = AgentModelOverrides.safeParse(raw);
+      if (!parsed.success) throw new LocalizedError(msg("api.badJson"));
+      models = parsed.data;
+    }
+    const pipeline = new EpisodePipeline({ gateway, store, ledger, workDir: WORK_DIR, log, agentDeps: { log, ...(models ? { models } : {}) } });
     return bankCommand(
       { pipeline, store, print: (l) => console.log(l) },
       positionals[1],

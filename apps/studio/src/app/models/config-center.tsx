@@ -392,6 +392,18 @@ export function ConfigCenter({
   const sayEnabled = config.effectiveValues.YS_TTS_LOCAL === "say";
   const urlHint = config.flags.allowRemoteUrls ? undefined : t("config.url.loopbackHint");
 
+  // OpenAI uyumlu örnekler görsel, video ve ses sekmelerinde de görünür (aynı liste; yetenekler kartta açılır).
+  const openAiSection = (
+    <OpenAiProvidersSection
+      state={config.openaiProviders}
+      allowSecrets={config.flags.allowSecrets}
+      onSaved={(next) => {
+        onConfigChange(next.config);
+        if (next.models) onOpenAiModelsChange?.(next.models);
+      }}
+    />
+  );
+
   return (
     <div className="grid gap-5">
       {config.flags.studioHostsConfigured && (
@@ -591,6 +603,7 @@ export function ConfigCenter({
           >
             {renderSecretField("FAL_KEY")}
           </ProviderCard>
+          {openAiSection}
         </div>
       )}
 
@@ -604,6 +617,7 @@ export function ConfigCenter({
             {renderTextField("GEMINI_OMNI_MODEL")}
             {renderTextField("GEMINI_VEO_MODEL")}
           </ProviderCard>
+          {openAiSection}
         </div>
       )}
 
@@ -659,6 +673,7 @@ export function ConfigCenter({
           <ProviderCard title={t("config.provider.gemini.title")} desc={t("config.provider.gemini.desc")} billing="paid" ready={hasProvider("gemini:tts")}>
             {renderTextField("GEMINI_TTS_MODEL")}
           </ProviderCard>
+          {openAiSection}
         </div>
       )}
 
@@ -681,14 +696,7 @@ export function ConfigCenter({
             {renderTextField("YS_AGENT_TIMEOUT_MS")}
             {renderTextField("YS_CLAUDE_CONCURRENCY")}
           </ProviderCard>
-          <OpenAiProvidersSection
-            state={config.openaiProviders}
-            allowSecrets={config.flags.allowSecrets}
-            onSaved={(next) => {
-              onConfigChange(next.config);
-              if (next.models) onOpenAiModelsChange?.(next.models);
-            }}
-          />
+          {openAiSection}
           {agentsSlot}
         </div>
       )}

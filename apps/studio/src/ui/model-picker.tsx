@@ -17,13 +17,13 @@ export function ModelPicker({ capability, providerId, onProviderChange, roles = 
   const { t, locale } = useI18n();
   const [options, setOptions] = useState<Options>();
   useEffect(() => {
-    if (!capability) return;
+    if (!capability && roles.length === 0) return;
     let active = true;
-    void fetch(`/api/model-options?capability=${encodeURIComponent(capability)}&locale=${locale}`).then((response) => response.json()).then((body: Partial<Options>) => {
+    void fetch(`/api/model-options?capability=${encodeURIComponent(capability ?? "")}&locale=${locale}`).then((response) => response.json()).then((body: Partial<Options>) => {
       if (active) setOptions({ providers: body.providers ?? [], unavailable: body.unavailable ?? [], agentChoices: body.agentChoices, effectiveDefaults: body.effectiveDefaults });
     }).catch(() => {});
     return () => { active = false; };
-  }, [capability, locale]);
+  }, [capability, locale, roles.length]);
   const price = (row: ProviderOption) => row.price.unit === "free" ? t("modelPicker.free") : row.price.usd === undefined ? row.price.unit : `$${row.price.usd}/${row.price.unit === "per_output" ? t("modelPicker.output") : row.price.unit}`;
   const modelList = options?.agentChoices?.length ? options.agentChoices : MODEL_CHOICES;
   return <fieldset className="grid gap-3 rounded-lg border border-line p-3"><legend className="label">{t("modelPicker.title")}</legend>

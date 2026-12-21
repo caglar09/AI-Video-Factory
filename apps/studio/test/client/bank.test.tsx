@@ -112,6 +112,7 @@ describe("CharacterBank", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.startsWith("/api/model-options")) return json({ providers: [], unavailable: [] });
         const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
         calls.push({ url, body });
         const error = fail?.(url);
@@ -168,6 +169,21 @@ describe("CharacterBank", () => {
     await act(async () => void (await vi.advanceTimersByTimeAsync(2000)));
     expect(screen.getByRole("status").textContent).toBe(tr("bank.job.done"));
     expect(screen.getByAltText("Ada")).toBeTruthy();
+  });
+
+  it("ajan modeli seçimi isteğe eklenir, otomatiğe dönünce çıkar", async () => {
+    const calls = bankApi({ characters: [], job: null });
+    const posts = () => calls.filter((c) => c.url === "/api/characters" && c.body);
+    renderIn(<CharacterBank initial={[]} series={[]} initialJob={null} />);
+    fireEvent.change(screen.getByLabelText(tr("bank.add.name")), { target: { value: "Ada" } });
+    fireEvent.change(screen.getByLabelText(tr("bank.add.desc")), { target: { value: "host" } });
+    const picker = document.getElementById("agent-asset-gate") as HTMLSelectElement;
+    fireEvent.change(picker, { target: { value: "claude-haiku-5-5" } });
+    await act(async () => void fireEvent.submit(screen.getByRole("button", { name: tr("bank.add.submit") }).closest("form")!));
+    expect(posts().at(-1)!.body).toMatchObject({ agentModels: { "asset-gate": "claude-haiku-5-5" } });
+    fireEvent.change(picker, { target: { value: "" } });
+    await act(async () => void fireEvent.submit(screen.getByRole("button", { name: tr("bank.add.submit") }).closest("form")!));
+    expect(posts().at(-1)!.body).not.toHaveProperty("agentModels");
   });
 
   it("çizgi stili seçilmezse gönderilmez; hata ve başarısız iş görünür", async () => {

@@ -84,6 +84,8 @@ export interface BankAddBody {
   lineStyle?: unknown;
   reference?: unknown;
   referenceImages?: unknown;
+  /** Yalnız bu çizim için ajan modeli seçimi (rol → model); panel ayarlarını değiştirmez. */
+  agentModels?: unknown;
 }
 
 export interface BankCharacterDetail {
@@ -226,6 +228,13 @@ export async function startBankCharacterAdd(
     throw Object.assign(new LocalizedError(msg("api.bank.fields")), { ysHttpStatus: 400 });
   }
 
+  let agentModels: Record<string, string> | undefined;
+  if (body.agentModels !== undefined && body.agentModels !== null) {
+    const parsed = AgentModelOverrides.safeParse(body.agentModels);
+    if (!parsed.success) throw Object.assign(new LocalizedError(msg("api.bank.fields")), { ysHttpStatus: 400 });
+    if (Object.keys(parsed.data).length > 0) agentModels = parsed.data;
+  }
+
   let validatedPaths: string[] | undefined;
   if (options.allowReferenceImages && Array.isArray(body.referenceImages) && body.referenceImages.length > 0) {
     const filePaths = body.referenceImages.filter((item): item is string => typeof item === "string");
@@ -270,6 +279,7 @@ export async function startBankCharacterAdd(
     ...opt("--line", line?.data),
     ...opt("--role", body.role),
     ...opt("--reference", body.reference),
+    ...(agentModels ? ["--models", JSON.stringify(agentModels)] : []),
     ...(referenceUploads.length
       ? ["--reference-images", JSON.stringify(referenceUploads.map(({ key, mimeType }) => ({ key, mimeType })))]
       : []),

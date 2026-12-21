@@ -52,4 +52,16 @@ describe("ModelPicker", () => {
     fireEvent.change(screen.getByLabelText("art-director ajan modeli"), { target: { value: "acp:agy:gemini-4-neon" } });
     expect(onAgentModelChange).toHaveBeenCalledWith("art-director", "acp:agy:gemini-4-neon");
   });
+
+  it("yetenek verilmese de roller varsa ajan modelleri (OpenAI uyumlu dahil) getirilir; ikisi de yoksa istek yapılmaz", async () => {
+    const fetchMock = vi.fn(async () => json({ providers: [], unavailable: [], agentChoices: ["openai:omniroute:gpt-x"] }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderIn(<ModelPicker roles={["asset-gate"]} onAgentModelChange={() => {}} />);
+    await screen.findByText("openai:omniroute:gpt-x");
+    expect(String((fetchMock.mock.calls as unknown as string[][])[0]![0])).toContain("/api/model-options?capability=&");
+    cleanup();
+    fetchMock.mockClear();
+    renderIn(<ModelPicker />);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
