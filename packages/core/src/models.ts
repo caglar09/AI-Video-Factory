@@ -31,7 +31,7 @@ export const DEFAULT_TIER_MODEL: Record<ModelTier, ModelChoice> = {
 /** Sınıf modeli: `YS_MODEL_*` ortam değişkeni (çağrı anında okunur) yoksa koddaki varsayılan. Çalışma ve ekran aynı değeri kullanır. */
 export function tierModel(tier: ModelTier): string {
   const key = { creative: "YS_MODEL_CREATIVE", fast: "YS_MODEL_FAST", cheap: "YS_MODEL_CHEAP" }[tier];
-  return readRuntimeEnv(key) ?? DEFAULT_TIER_MODEL[tier];
+  return readRuntimeEnv(key)?.trim() || DEFAULT_TIER_MODEL[tier];
 }
 
 /** Ajan anahtarı → varsayılan sınıf. Anahtar ajan çağrısının adıdır (günlükte ve maliyet dökümünde görünen). */

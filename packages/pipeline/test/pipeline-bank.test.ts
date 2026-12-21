@@ -160,4 +160,43 @@ describe("karakter bankası: yeni karakter", () => {
     onAgent("assetGate", () => ({ recognizable: 3, fidelity: null, defects: ["belirsiz"] }));
     await expect(h.pipeline.createBankCharacter({ name: "A", description: "x", pack: "flat-explainer" })).rejects.toBeInstanceOf(AssetRejectedError);
   });
+
+  it("kayıtlı ajan modelleri bankada da okunur; işin kendi seçimi kaydı ezer (araçlar arası ayar tutarlılığı)", async () => {
+    const stub = () => {
+      onAgent("assetPlanner", () => ({ subject: "a presenter", moved: [], cues: [] }));
+      onAgent("vectorDesigner", () => ({ svg: CHARACTER_SVG, realHeight: 1.75, grounded: true }));
+      onAgent("assetGuess", () => ({ guess: "a woman", confidence: 8 }));
+      onAgent("assetGate", () => ({ recognizable: 9, fidelity: null, defects: [] }));
+    };
+    const stored = harness();
+    stored.store.putJsonSync("settings/models.json", { "asset-planner": "claude-haiku-5-5" });
+    stub();
+    await stored.pipeline.createBankCharacter({ name: "Ada", description: "x", pack: "flat-explainer" });
+    expect(callsOf("assetPlanner").at(-1)!.args.at(-1)).toMatchObject({ models: { "asset-planner": "claude-haiku-5-5" } });
+
+    const job = harness({ agentDeps: { models: { "asset-planner": "claude-sonnet-5-5" } } });
+    job.store.putJsonSync("settings/models.json", { "asset-planner": "claude-haiku-5-5" });
+    stub();
+    await job.pipeline.createBankCharacter({ name: "Bora", description: "x", pack: "flat-explainer" });
+    expect(callsOf("assetPlanner").at(-1)!.args.at(-1)).toMatchObject({ models: { "asset-planner": "claude-sonnet-5-5" } });
+  });
+
+  it("kayıtlı OpenAI uyumlu bağlantı (OmniRoute) ve görev yönlendirmesi bankada da uygulanır", async () => {
+    const h = harness({ agentDeps: { models: { "vector-designer:character": "openai:omniroute:cc/claude-opus-5-5" } } });
+    h.store.putJsonSync("settings/config.json", {
+      values: {},
+      openaiProviders: [{ id: "omniroute", label: "OmniRoute", baseUrl: "http://localhost:20128", enabled: true, capabilities: { chat: true }, models: { chat: ["cc/claude-opus-5-5", "cc/claude-sonnet-5-5"] }, billing: { kind: "free" }, qualityPrior: 0.8 }],
+    });
+    h.store.putJsonSync("settings/routing.json", { tasks: { "asset-check": { models: ["openai:omniroute:cc/claude-sonnet-5-5"], allowPaidFallback: false } } });
+    onAgent("assetPlanner", () => ({ subject: "a presenter", moved: [], cues: [] }));
+    onAgent("vectorDesigner", () => ({ svg: CHARACTER_SVG, realHeight: 1.75, grounded: true }));
+    onAgent("assetGuess", () => ({ guess: "a woman", confidence: 8 }));
+    onAgent("assetGate", () => ({ recognizable: 9, fidelity: null, defects: [] }));
+    await h.pipeline.createBankCharacter({ name: "Ada", description: "x", pack: "flat-explainer" });
+    const deps = callsOf("assetGuess").at(-1)!.args.at(-1) as { openaiProviders: { id: string }[]; models: Record<string, string> };
+    expect(deps.openaiProviders.map((p) => p.id)).toEqual(["omniroute"]);
+    expect(deps.models["asset-guess"]).toBe("openai:omniroute:cc/claude-sonnet-5-5");
+    expect(deps.models["asset-gate"]).toBe("openai:omniroute:cc/claude-sonnet-5-5");
+    expect((callsOf("vectorDesigner").at(-1)!.args.at(-1) as typeof deps).models["vector-designer:character"]).toBe("openai:omniroute:cc/claude-opus-5-5");
+  });
 });

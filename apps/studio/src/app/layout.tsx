@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { getI18n } from "../lib/locale";
 import { updateInfo } from "../lib/update";
+import { ActiveJobs } from "./active-jobs";
 import { LanguageSwitch, LocaleProvider } from "./locale-provider";
 import { NavMenu } from "./nav-menu";
 import "./globals.css";
@@ -37,6 +38,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               </div>
             </div>
           </header>
+          <ActiveJobs />
           {update.available && update.latest && (
             <div className="border-b border-accent/40 bg-accent/10">
               <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm">

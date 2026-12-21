@@ -279,6 +279,13 @@ export function getJob(episodeId: string): JobView | undefined {
   return job && toCliJobView(job);
 }
 
+/** Çalışan işlerin özeti (sayfa yenilense de görünür kalan "etkin işler" listesi için). */
+export function listRunningJobs(): { episodeId: string; label: string; startedAt: string; lastLog?: string }[] {
+  return [...init().jobs.values()]
+    .filter((job) => job.status === "running")
+    .map((job) => ({ episodeId: job.episodeId, label: job.label, startedAt: job.startedAt, ...(job.log.length ? { lastLog: job.log[job.log.length - 1] } : {}) }));
+}
+
 export function hasRunningJobs(): boolean {
   return [...init().jobs.values()].some((job) => job.status === "running");
 }

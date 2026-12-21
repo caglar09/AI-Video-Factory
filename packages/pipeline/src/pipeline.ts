@@ -420,7 +420,8 @@ export class EpisodePipeline {
       openaiProviders: this.openaiProviders,
       fallbacks: this.fallbacks,
       ...this.deps.agentDeps,
-      models: { ...this.deps.agentDeps?.models, ...this.models },
+      // Çağıranın açıkça verdiği (iş başına) modeller depodaki ayar ve yönlendirmeyi ezer.
+      models: { ...this.models, ...this.deps.agentDeps?.models },
     };
   }
 
@@ -560,6 +561,7 @@ export class EpisodePipeline {
     referenceIdentity?: string;
     referenceImages?: AgentImage[];
   }): Promise<LibraryCharacter> {
+    await this.loadAgentSettingsNow();
     const state = virtualState(CHARACTER_BANK_ID, o.pack, o.name, o.lineStyle);
     const ref = await this.designAsset(state, "concept", { kind: "character", name: o.name, description: o.description, reference: o.reference, referenceIdentity: o.referenceIdentity, referenceImages: o.referenceImages });
     const meta = VectorAssetMeta.parse(await getJson(this.deps.store, `${ref.key}.json`));
@@ -573,6 +575,7 @@ export class EpisodePipeline {
    * Kapıdan geçemeyen örnek atlanır, öteki paketler sürer; her paketten sonra dizin kaydedilir.
    */
   async drawStyleSamples(packIds: string[] = []): Promise<StyleSamples> {
+    await this.loadAgentSettingsNow();
     const packs = packIds.length ? packIds : STYLE_PACKS.map((p) => p.id);
     for (const id of packs) if (!stylePackOf(id)) throw new LocalizedError(msg("err.bank.badPack", { pack: id }));
     const all = await loadStyleSamples(this.deps.store);
@@ -701,9 +704,14 @@ export class EpisodePipeline {
     await this.save(state);
   }
 
+  /** Kayıtlı ajan modelleri, görev yönlendirmesi, ACP ve OpenAI uyumlu sağlayıcıları okur (bölüm dışı işler de aynı ayarı kullanır). */
+  private async loadAgentSettingsNow(): Promise<void> {
+    ({ models: this.models, acp: this.acp, openaiProviders: this.openaiProviders, fallbacks: this.fallbacks } = await loadAgentSettings(this.deps.store));
+  }
+
   private async runLocked(id: string, opts: RunEpisodeOptions): Promise<EpisodeState> {
     const state = await this.load(id);
-    ({ models: this.models, acp: this.acp, openaiProviders: this.openaiProviders, fallbacks: this.fallbacks } = await loadAgentSettings(this.deps.store));
+    await this.loadAgentSettingsNow();
     const overrides = this.agentOverridesFor(state);
     const firstStage = opts.only ?? STAGES.find((stage) => !state.done[stage]) ?? "clips";
     this.currentStage = firstStage;
