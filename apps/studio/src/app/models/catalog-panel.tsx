@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { CAPABILITY_TERMS } from "@ys/core/model-tasks";
 import type { MessageKey } from "../../lib/i18n";
 import { useI18n } from "../locale-provider";
-import { useCatalog } from "./providers-panel";
+import { authHint, useCatalog } from "./providers-panel";
 
 const CAPS = ["llm", "vision", "t2i", "i2i_multiref", "tts_timestamps", "tts", "stt", "i2v"] as const;
 
@@ -19,6 +19,7 @@ export function CatalogPanel({ initial, onGoProviders }: { initial?: ModelCatalo
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState<string>();
+  const [failed, setFailed] = useState<Record<string, string>>({});
 
   const rows = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -31,7 +32,8 @@ export function CatalogPanel({ initial, onGoProviders }: { initial?: ModelCatalo
     setBusy(providerId);
     try {
       const res = await fetch("/api/settings/openai-providers/probe", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instanceId }) });
-      const body = (await res.json().catch(() => ({}))) as { models?: unknown[] };
+      const body = (await res.json().catch(() => ({}))) as { models?: unknown[]; error?: string };
+      setFailed((cur) => ({ ...cur, [providerId]: res.ok ? "" : authHint(body.error ?? String(res.status), t("prov.keyHint")) }));
       setFound((cur) => ({ ...cur, [providerId]: (body.models ?? []).filter((m): m is string => typeof m === "string") }));
     } finally {
       setBusy(undefined);
@@ -99,7 +101,8 @@ export function CatalogPanel({ initial, onGoProviders }: { initial?: ModelCatalo
                     {t(busy === p.id ? "config.action.testing" : "prov.discover")}
                   </button>
                 </div>
-                {list && (
+                {failed[p.id] && <p role="alert" className="text-xs text-bad">{failed[p.id]}</p>}
+                {list && !failed[p.id] && (
                   <ul className="flex flex-wrap gap-1 text-xs">
                     {list.length === 0 && <li className="text-muted">{t("cat.discover.none")}</li>}
                     {list.map((id) => (
