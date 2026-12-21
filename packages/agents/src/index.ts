@@ -12,6 +12,7 @@ export * from "./set-dresser.ts";
 export * from "./style-analyst.ts";
 export * from "./footage.ts";
 export * from "./acp.ts";
+export * from "./claude-models.ts";
 export * from "./youtube.ts";
 export * from "./motion-film.ts";
 export * from "./photo.ts";

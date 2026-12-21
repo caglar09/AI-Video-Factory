@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AGENT_ROLES, DEFAULT_TIER_MODEL, MODEL_CHOICES, parseAcpChoice, parseOpenAiChoice, type AgentRole, type ModelSettings } from "./models.ts";
+import { AGENT_ROLES, DEFAULT_TIER_MODEL, isClaudeModel, parseAcpChoice, parseOpenAiChoice, type AgentRole, type ModelSettings } from "./models.ts";
 import type { OpenAiProviderConfig } from "./openai-providers.ts";
 import type { Capability } from "./schemas.ts";
 
@@ -116,7 +116,7 @@ export interface RoutingKnown {
 }
 
 function llmModelKnown(model: string, known: RoutingKnown): boolean {
-  if ((MODEL_CHOICES as readonly string[]).includes(model)) return true;
+  if (isClaudeModel(model)) return true;
   const acp = parseAcpChoice(model);
   if (acp) return !known.acp || known.acp.some((b) => b.id === acp.backend && b.models.some((m) => m.id === acp.model));
   const openai = parseOpenAiChoice(model);

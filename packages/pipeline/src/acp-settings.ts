@@ -46,6 +46,6 @@ export async function discoverAcpBackend(store: AssetStore, id: unknown, spawn?:
     .filter((m) => AcpModel.safeParse(m).success);
   const base = listed.slice(0, 300 - backend.custom.length);
   const models = [...base, ...backend.custom.filter((c) => !base.some((m) => m.id === c.id))];
-  const acp = await saveAcpSettings(store, { backends: settings.backends.map((b) => (b.id === backend.id ? { ...b, ...found, models } : b)) });
+  const acp = await saveAcpSettings(store, { backends: settings.backends.map((b) => (b.id === backend.id ? { ...b, ...found, models, refreshedAt: new Date().toISOString(), refreshError: undefined } : b)) });
   return { acp, models: await loadModelSettings(store) };
 }
