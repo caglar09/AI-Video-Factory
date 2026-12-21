@@ -15,6 +15,7 @@ import {
   OpenAiCompatTtsAdapter,
   type OpenAiCompatOptions,
 } from "./providers/openai-compat.ts";
+import { OpenAiCompatVideoAdapter } from "./providers/openai-compat-video.ts";
 import {
   formatText,
   msg,
@@ -89,6 +90,9 @@ export function buildOpenAiCompatProviders(
     if (!instance.enabled) continue;
     if (instance.capabilities.t2i && instance.models.t2i) {
       providers.push(new OpenAiCompatImageAdapter(instance, instance.models.t2i, options?.adapterOptions));
+    }
+    if (instance.capabilities.video && instance.models.video) {
+      providers.push(new OpenAiCompatVideoAdapter(instance, instance.models.video, options?.adapterOptions));
     }
     if (instance.capabilities.tts) {
       if (instance.models.tts && instance.models.ttsVoice) {

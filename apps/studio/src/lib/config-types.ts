@@ -12,8 +12,8 @@ export interface OpenAiProviderView {
   label: string;
   baseUrl: string;
   enabled: boolean;
-  capabilities: { chat?: boolean; t2i?: boolean; tts?: boolean };
-  models: { chat?: string[]; t2i?: string; tts?: string; ttsVoice?: string };
+  capabilities: { chat?: boolean; t2i?: boolean; tts?: boolean; video?: boolean };
+  models: { chat?: string[]; t2i?: string; tts?: string; ttsVoice?: string; video?: string };
   billing: OpenAiProviderBilling;
   qualityPrior: number;
   secretConfigured: boolean;

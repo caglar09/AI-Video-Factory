@@ -15,15 +15,18 @@ export interface OpenAiDraft {
   chat: boolean;
   t2i: boolean;
   tts: boolean;
+  video: boolean;
   chatModelsText: string;
   t2iModel: string;
   ttsModel: string;
   ttsVoice: string;
+  videoModel: string;
   billingKind: "free" | "paid";
   chatInputUsd: string;
   chatOutputUsd: string;
   t2iUsd: string;
   ttsUsd: string;
+  videoUsd: string;
   qualityPrior: string;
   secretConfigured: boolean;
   secretSource: ConfigSource;
@@ -37,17 +40,18 @@ export interface OpenAiTemplate {
   chat: boolean;
   t2i: boolean;
   tts: boolean;
+  video: boolean;
   billingKind: "free" | "paid";
 }
 
 export const OPENAI_TEMPLATES: readonly OpenAiTemplate[] = [
-  { key: "ollama", id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", chat: true, t2i: false, tts: false, billingKind: "free" },
-  { key: "lm-studio", id: "lm-studio", label: "LM Studio", baseUrl: "http://localhost:1234", chat: true, t2i: false, tts: false, billingKind: "free" },
-  { key: "omniroute", id: "omniroute", label: "OmniRoute", baseUrl: "http://localhost:20128", chat: true, t2i: true, tts: false, billingKind: "free" },
-  { key: "openai", id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com", chat: true, t2i: true, tts: true, billingKind: "paid" },
-  { key: "openrouter", id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", chat: true, t2i: false, tts: false, billingKind: "paid" },
-  { key: "groq", id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai", chat: true, t2i: false, tts: false, billingKind: "paid" },
-  { key: "together", id: "together", label: "Together", baseUrl: "https://api.together.xyz", chat: true, t2i: true, tts: false, billingKind: "paid" },
+  { key: "ollama", id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", chat: true, t2i: false, tts: false, video: false, billingKind: "free" },
+  { key: "lm-studio", id: "lm-studio", label: "LM Studio", baseUrl: "http://localhost:1234", chat: true, t2i: false, tts: false, video: false, billingKind: "free" },
+  { key: "omniroute", id: "omniroute", label: "OmniRoute", baseUrl: "http://localhost:20128", chat: true, t2i: true, tts: true, video: true, billingKind: "free" },
+  { key: "openai", id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com", chat: true, t2i: true, tts: true, video: false, billingKind: "paid" },
+  { key: "openrouter", id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", chat: true, t2i: false, tts: false, video: false, billingKind: "paid" },
+  { key: "groq", id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai", chat: true, t2i: false, tts: false, video: false, billingKind: "paid" },
+  { key: "together", id: "together", label: "Together", baseUrl: "https://api.together.xyz", chat: true, t2i: true, tts: false, video: false, billingKind: "paid" },
 ];
 
 const microsToUsdInput = (micros: number | undefined): string =>
@@ -72,15 +76,18 @@ function toDraft(item: OpenAiProviderView, index: number): OpenAiDraft {
     chat: Boolean(item.capabilities.chat),
     t2i: Boolean(item.capabilities.t2i),
     tts: Boolean(item.capabilities.tts),
+    video: Boolean(item.capabilities.video),
     chatModelsText: (item.models.chat ?? []).join(", "),
     t2iModel: item.models.t2i ?? "",
     ttsModel: item.models.tts ?? "",
     ttsVoice: item.models.ttsVoice ?? "",
+    videoModel: item.models.video ?? "",
     billingKind: paid ? "paid" : "free",
     chatInputUsd: microsToUsdInput(paid?.chatInputPer1M),
     chatOutputUsd: microsToUsdInput(paid?.chatOutputPer1M),
     t2iUsd: microsToUsdInput(paid?.t2iPerImage),
     ttsUsd: microsToUsdInput(paid?.ttsPer1kChars),
+    videoUsd: microsToUsdInput(paid?.videoPerSec),
     qualityPrior: String(item.qualityPrior ?? 0.8),
     secretConfigured: item.secretConfigured,
     secretSource: item.secretSource,
@@ -104,7 +111,8 @@ export function buildProviderPayload(draft: OpenAiDraft, badPriceMessage: string
     const chatOutputPer1M = draft.chat ? toUsdMicros(draft.chatOutputUsd) : undefined;
     const t2iPerImage = draft.t2i ? toUsdMicros(draft.t2iUsd) : undefined;
     const ttsPer1kChars = draft.tts ? toUsdMicros(draft.ttsUsd) : undefined;
-    if ([chatInputPer1M, chatOutputPer1M, t2iPerImage, ttsPer1kChars].some((v) => Number.isNaN(v))) {
+    const videoPerSec = draft.video ? toUsdMicros(draft.videoUsd) : undefined;
+    if ([chatInputPer1M, chatOutputPer1M, t2iPerImage, ttsPer1kChars, videoPerSec].some((v) => Number.isNaN(v))) {
       throw new Error(badPriceMessage);
     }
     billing = {
@@ -113,6 +121,7 @@ export function buildProviderPayload(draft: OpenAiDraft, badPriceMessage: string
       ...(chatOutputPer1M !== undefined ? { chatOutputPer1M } : {}),
       ...(t2iPerImage !== undefined ? { t2iPerImage } : {}),
       ...(ttsPer1kChars !== undefined ? { ttsPer1kChars } : {}),
+      ...(videoPerSec !== undefined ? { videoPerSec } : {}),
     };
   }
   return {
@@ -120,12 +129,13 @@ export function buildProviderPayload(draft: OpenAiDraft, badPriceMessage: string
     label: draft.label.trim(),
     baseUrl: draft.baseUrl.trim(),
     enabled: draft.enabled,
-    capabilities: { chat: draft.chat, t2i: draft.t2i, tts: draft.tts },
+    capabilities: { chat: draft.chat, t2i: draft.t2i, tts: draft.tts, video: draft.video },
     models: {
       ...(chat.length > 0 ? { chat } : {}),
       ...(draft.t2iModel.trim() ? { t2i: draft.t2iModel.trim() } : {}),
       ...(draft.ttsModel.trim() ? { tts: draft.ttsModel.trim() } : {}),
       ...(draft.ttsVoice.trim() ? { ttsVoice: draft.ttsVoice.trim() } : {}),
+      ...(draft.videoModel.trim() ? { video: draft.videoModel.trim() } : {}),
     },
     billing,
     qualityPrior: qualityNum,
@@ -175,15 +185,18 @@ export function OpenAiProvidersSection({
         chat: tpl.chat,
         t2i: tpl.t2i,
         tts: tpl.tts,
+        video: tpl.video,
         chatModelsText: "",
         t2iModel: "",
         ttsModel: "",
         ttsVoice: "",
+        videoModel: "",
         billingKind: tpl.billingKind,
         chatInputUsd: "",
         chatOutputUsd: "",
         t2iUsd: "",
         ttsUsd: "",
+        videoUsd: "",
         qualityPrior: "0.8",
         secretConfigured: false,
         secretSource: "none",
@@ -201,6 +214,7 @@ export function OpenAiProvidersSection({
       chat: true,
       t2i: false,
       tts: false,
+      video: false,
       billingKind: "free",
     });
   };
@@ -454,7 +468,7 @@ export function OpenAiProvidersSection({
 
                 <div className="flex flex-wrap items-center gap-4">
                   <span className="text-muted">{t("config.openai.capabilities")}:</span>
-                  {(["chat", "t2i", "tts"] as const).map((cap) => (
+                  {(["chat", "t2i", "tts", "video"] as const).map((cap) => (
                     <label key={cap} className="flex items-center gap-1.5">
                       <input
                         type="checkbox"
@@ -497,7 +511,7 @@ export function OpenAiProvidersSection({
                   </div>
                 )}
 
-                {(draft.t2i || draft.tts) && (
+                {(draft.t2i || draft.tts || draft.video) && (
                   <div className="grid gap-2 sm:grid-cols-3">
                     {draft.t2i && (
                       <label className="grid gap-1">
@@ -508,6 +522,18 @@ export function OpenAiProvidersSection({
                           value={draft.t2iModel}
                           disabled={!!busy || shellLocked}
                           onChange={(e) => updateDraft(draft.uid, { t2iModel: e.target.value })}
+                        />
+                      </label>
+                    )}
+                    {draft.video && (
+                      <label className="grid gap-1">
+                        <span className="text-muted">{t("config.openai.videoModel")}</span>
+                        <input
+                          className="field py-1 font-mono text-xs"
+                          list={fetchedList.length > 0 ? `oa-models-${draft.uid}` : undefined}
+                          value={draft.videoModel}
+                          disabled={!!busy || shellLocked}
+                          onChange={(e) => updateDraft(draft.uid, { videoModel: e.target.value })}
                         />
                       </label>
                     )}
@@ -604,6 +630,17 @@ export function OpenAiProvidersSection({
                           value={draft.t2iUsd}
                           disabled={!!busy || shellLocked}
                           onChange={(e) => updateDraft(draft.uid, { t2iUsd: e.target.value })}
+                        />
+                      </label>
+                    )}
+                    {draft.video && (
+                      <label className="grid gap-1">
+                        <span className="text-muted">{t("config.openai.priceVideo")}</span>
+                        <input
+                          className="field py-1 text-xs"
+                          value={draft.videoUsd}
+                          disabled={!!busy || shellLocked}
+                          onChange={(e) => updateDraft(draft.uid, { videoUsd: e.target.value })}
                         />
                       </label>
                     )}

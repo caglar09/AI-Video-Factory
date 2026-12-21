@@ -32,6 +32,8 @@ export interface OpenAiProviderCapabilities {
   chat?: boolean;
   t2i?: boolean;
   tts?: boolean;
+  /** Metinden/görselden video: `POST /v1/videos/generations` (OmniRoute ve uyumlu yönlendiriciler). */
+  video?: boolean;
 }
 
 export interface OpenAiProviderModels {
@@ -39,6 +41,7 @@ export interface OpenAiProviderModels {
   t2i?: string;
   tts?: string;
   ttsVoice?: string;
+  video?: string;
 }
 
 export type OpenAiProviderBilling =
@@ -49,6 +52,7 @@ export type OpenAiProviderBilling =
       chatOutputPer1M?: Micros;
       t2iPerImage?: Micros;
       ttsPer1kChars?: Micros;
+      videoPerSec?: Micros;
     };
 
 export interface OpenAiProviderConfig {
@@ -422,6 +426,7 @@ const RawOpenAiCapabilities = z.object({
   chat: z.boolean().optional(),
   t2i: z.boolean().optional(),
   tts: z.boolean().optional(),
+  video: z.boolean().optional(),
 });
 
 const RawOpenAiModels = z.object({
@@ -429,6 +434,7 @@ const RawOpenAiModels = z.object({
   t2i: z.string().optional(),
   tts: z.string().optional(),
   ttsVoice: z.string().optional(),
+  video: z.string().optional(),
 });
 
 const RawOpenAiProvider = z.object({
@@ -464,12 +470,14 @@ function normalizeBilling(raw: unknown, id: string): OpenAiProviderBilling {
   const chatOutputPer1M = parseMicroField(obj.chatOutputPer1M, id);
   const t2iPerImage = parseMicroField(obj.t2iPerImage, id);
   const ttsPer1kChars = parseMicroField(obj.ttsPer1kChars, id);
+  const videoPerSec = parseMicroField(obj.videoPerSec, id);
   return {
     kind: "paid",
     ...(chatInputPer1M !== undefined ? { chatInputPer1M } : {}),
     ...(chatOutputPer1M !== undefined ? { chatOutputPer1M } : {}),
     ...(t2iPerImage !== undefined ? { t2iPerImage } : {}),
     ...(ttsPer1kChars !== undefined ? { ttsPer1kChars } : {}),
+    ...(videoPerSec !== undefined ? { videoPerSec } : {}),
   };
 }
 
@@ -527,11 +535,13 @@ export function normalizeOpenAiProvider(raw: unknown, options: OpenAiUrlValidati
   const t2i = normalizeOptionalModel(data.models?.t2i, OPENAI_MODEL_ID_RE);
   const tts = normalizeOptionalModel(data.models?.tts, OPENAI_MODEL_ID_RE);
   const ttsVoice = normalizeOptionalModel(data.models?.ttsVoice, OPENAI_VOICE_RE);
+  const video = normalizeOptionalModel(data.models?.video, OPENAI_MODEL_ID_RE);
 
   const capabilities: OpenAiProviderCapabilities = {
     chat: Boolean(data.capabilities?.chat),
     t2i: Boolean(data.capabilities?.t2i),
     tts: Boolean(data.capabilities?.tts),
+    video: Boolean(data.capabilities?.video),
   };
   const billing = normalizeBilling(data.billing, id);
 
@@ -556,11 +566,19 @@ export function normalizeOpenAiProvider(raw: unknown, options: OpenAiUrlValidati
     }
   }
 
+  if (capabilities.video) {
+    if (video === undefined) throw new LocalizedError(msg("api.config.openaiMissingVideoModel", { id }));
+    if (billing.kind === "paid" && billing.videoPerSec === undefined) {
+      throw new LocalizedError(msg("api.config.openaiMissingPaidPrice", { id }));
+    }
+  }
+
   const models: OpenAiProviderModels = {
     ...(chatSet.size > 0 ? { chat: [...chatSet] } : {}),
     ...(t2i !== undefined ? { t2i } : {}),
     ...(tts !== undefined ? { tts } : {}),
     ...(ttsVoice !== undefined ? { ttsVoice } : {}),
+    ...(video !== undefined ? { video } : {}),
   };
 
   return {
