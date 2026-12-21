@@ -427,6 +427,9 @@ describe("OpenAI-compatible pipeline config, secrets, redaction and unified reso
     await saveAcpSettings(store, { backends: [] }, { rootDir: dir });
     expect(await loadAgentSettings(store, { rootDir: dir })).toEqual({
       models: { "asset-gate": "openai:groq:llama-3.3-70b" },
+      roleModels: { "asset-gate": "openai:groq:llama-3.3-70b" },
+      routing: { tasks: {} },
+      fallbacks: {},
       acp: [],
       openaiProviders: [
         expect.objectContaining({
