@@ -49,6 +49,7 @@ describe("ProvidersPanel", () => {
     renderIn(<ProvidersPanel initial={catalog as never}><p>form</p></ProvidersPanel>);
     fireEvent.click(screen.getAllByText("Bağlantıyı test et")[0]!);
     expect(await screen.findByText("kapalı")).toBeTruthy();
+    expect(screen.queryByText(/anahtar kayıtlı olmayabilir/)).toBeNull();
     cleanup();
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
     renderIn(<ProvidersPanel><p>form</p></ProvidersPanel>);
@@ -73,6 +74,13 @@ describe("CatalogPanel", () => {
     fireEvent.click(screen.getByText("Modelleri keşfet"));
     expect(await screen.findByText("new-one")).toBeTruthy();
     expect(screen.getByText("flux ✓")).toBeTruthy();
+  });
+
+  it("explains a 401 from discovery with the missing-key hint", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/catalog") ? json(catalog) : json({ error: "HTTP 401 (omni): Authentication required" }, 400))));
+    renderIn(<CatalogPanel onGoProviders={() => {}} />);
+    fireEvent.click(await screen.findByText("Modelleri keşfet"));
+    expect(await screen.findByText(/Authentication required.*anahtar kayıtlı olmayabilir/)).toBeTruthy();
   });
 
   it("reports an empty discovery, an empty catalog and a load failure", async () => {

@@ -8,6 +8,9 @@ import { useI18n } from "../locale-provider";
 
 type Probe = { ok: boolean; text: string };
 
+/** 401/403 geldiyse en olası neden: anahtar girilmemiş. Hatanın yanına ne yapılacağı eklenir. */
+export const authHint = (error: string, hint: string): string => (/\b(401|403)\b|authentication|unauthorized/i.test(error) ? `${error} ${hint}` : error);
+
 /** Katalog yükleyici: Sağlayıcılar ve Model kataloğu sekmeleri aynı veriyi gösterir. */
 export function useCatalog(initial?: ModelCatalog) {
   const [catalog, setCatalog] = useState<ModelCatalog | undefined>(initial);
@@ -47,7 +50,7 @@ export function ProvidersPanel({ initial, children }: { initial?: ModelCatalog; 
         body: JSON.stringify(p.probe.type === "target" ? { target: p.probe.target } : { instanceId: p.probe.instanceId }),
       });
       const body = (await res.json().catch(() => ({}))) as { ok?: boolean; status?: string; detail?: string; models?: unknown[]; error?: string };
-      if (!res.ok) setProbes((cur) => ({ ...cur, [p.id]: { ok: false, text: body.error ?? String(res.status) } }));
+      if (!res.ok) setProbes((cur) => ({ ...cur, [p.id]: { ok: false, text: authHint(body.error ?? String(res.status), t("prov.keyHint")) } }));
       else if (p.probe.type === "target") setProbes((cur) => ({ ...cur, [p.id]: { ok: body.status === "ok", text: body.detail ?? "" } }));
       else setProbes((cur) => ({ ...cur, [p.id]: { ok: true, text: t("prov.discovered", { n: String(body.models?.length ?? 0) }) } }));
     } finally {
