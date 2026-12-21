@@ -170,6 +170,8 @@ describe("routingView", () => {
     });
     expect(routed.find((t) => t.id === "story")).toMatchObject({ model: "claude-sonnet-5-5", source: "task", fallbacks: ["claude-haiku-5-5"] });
     expect(routed.find((t) => t.id === "image")).toMatchObject({ model: "a", source: "task", fallbacks: ["b"], billing: "free" });
+    const unknown = routingView({ routing: { tasks: { image: { models: ["a", "ghost"], allowPaidFallback: false } } }, roleModels: {}, providers });
+    expect(unknown.find((t) => t.id === "image")).toMatchObject({ model: "a", fallbacks: [] });
     const mixed = routingView({ routing: { tasks: {} }, roleModels: { "scene-critic": "claude-opus-5-5" }, providers });
     expect(mixed.find((t) => t.id === "frame-review")).toMatchObject({ mixed: true, model: null });
   });

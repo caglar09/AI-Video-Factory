@@ -4,6 +4,10 @@ Releases are cut with `pnpm release`. The Studio shows an update banner when a n
 
 ## Unreleased
 
+- New **Task routing** tab in Settings → Models: every step of every tool is shown with a plain-language name and explanation (and a glossary for terms such as `t2i` or `i2i_multiref`), and you pick one main model plus up to two ordered fallbacks per task. Text/agent tasks fall back along that list when a call fails; media tasks (image, image-from-examples, speech, transcription, clip) use it as the provider order. Paid fallbacks are off by default and need a per-task switch. A model picked for a single agent still wins over its task; the old agent list moved to a "Connections and agent details" tab. Stored in `settings/routing.json`; `GET/PUT /api/settings/routing`.
+- Every tool's creation form (video, photo, character, game asset, 3D model, footage, YouTube, motion film) now lists its steps with the model each one will use, where it comes from (this job, agent choice, task, default) and whether it is free, subscription or paid; steps done by local code say so.
+- OpenAI-compatible connections can offer image-from-examples (`i2i`, `POST /v1/images/edits`), so OmniRoute no longer needs its own legacy settings. When a connection covers the same server, the legacy `OMNIROUTE_*` adapters are skipped instead of registering the same model twice, and the Configuration center offers a one-click move to a single connection.
+
 - OpenAI-compatible providers (including OmniRoute) can now generate video (`POST /v1/videos/generations`, text-to-video and image-to-video, instant or polled jobs) next to images and speech; the OmniRoute template enables all of them.
 
 ## v0.7.8 (2026-11-29)

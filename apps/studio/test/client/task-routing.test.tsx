@@ -26,9 +26,9 @@ describe("TaskRouting", () => {
     renderIn(<TaskRouting />);
     expect((await screen.findAllByText(/Yazıdan resim \(t2i\)/)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Örnekten resim \(i2i_multiref\)/).length).toBeGreaterThan(0);
-    const primary = screen.getAllByLabelText("Birincil model").find((el) => el.tagName === "SELECT") as HTMLSelectElement;
+    const primary = document.querySelector("select#slot-image-0") as HTMLSelectElement;
     fireEvent.change(primary, { target: { value: "local:img" } });
-    const fallback = screen.getAllByLabelText("Yedek 1").find((el) => el.tagName === "SELECT") as HTMLSelectElement;
+    const fallback = document.querySelector("select#slot-image-1") as HTMLSelectElement;
     fireEvent.change(fallback, { target: { value: "fal:img" } });
     expect(screen.getByText("Bu yedek ücretli ve izin kapalı: kullanılmaz.")).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Yedekler ücretliyse de denensin/));
@@ -39,6 +39,17 @@ describe("TaskRouting", () => {
     expect(await screen.findByText("Kaydedildi: bir sonraki çalıştırmada geçerli olur.")).toBeTruthy();
     fireEvent.change(primary, { target: { value: "" } });
     fireEvent.change(fallback, { target: { value: "" } });
+  });
+
+  it("picks a text model from the searchable list", async () => {
+    const put = vi.fn(async (_url: string, init?: RequestInit) => json({ ...summary, routing: JSON.parse(String(init?.body)) }));
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => (init?.method === "PUT" ? put(url, init) : json(summary))));
+    renderIn(<TaskRouting />);
+    fireEvent.click(await screen.findByLabelText("Birincil model", { selector: "#slot-story-0" }));
+    fireEvent.mouseDown(screen.getByRole("option", { name: "claude-haiku-5-5" }));
+    fireEvent.click(screen.getByText("Yönlendirmeyi kaydet"));
+    await waitFor(() => expect(put).toHaveBeenCalled());
+    expect(JSON.parse(String(put.mock.calls[0]![1]!.body)).tasks.story.models).toEqual(["claude-haiku-5-5"]);
   });
 
   it("shows the effective model, mixed tasks and survives a failed load", async () => {

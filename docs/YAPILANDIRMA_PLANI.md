@@ -325,3 +325,7 @@ Kullanıcı planı aşağıdaki kesin kararlarla onaylamıştır:
 
 5. **ACP Komut Güvenliği (Onaylandı):**
    - `YS_ACP_COMMANDS` panelden düzenlenemez; sunucudan gelen izinli komutlar salt-okunur listelenir ve tek tıkla "Ajan olarak ekle" sunulur.
+
+---
+
+Görev bazlı yönlendirme (hangi adımda hangi model, sıralı yedekler, terim sözlüğü) için bkz. `docs/MODEL_YAPILANDIRMA_PLANI.md` ve `docs/ARAC_AKIS_HARITASI.md`.

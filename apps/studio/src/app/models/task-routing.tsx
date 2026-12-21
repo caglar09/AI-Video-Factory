@@ -136,16 +136,17 @@ export function TaskRouting({ initial }: { initial?: RoutingSummary }) {
                 const value = models[slot] ?? "";
                 return (
                   <div key={slot}>
-                    <span className="label">{label}</span>
+                    <label className="label" htmlFor={`slot-${id}-${slot}`}>{label}</label>
                     {task.kind === "llm" ? (
                       <ModelPicker
+                        id={`slot-${id}-${slot}`}
                         value={value}
                         options={data.llmOptions}
                         defaultLabel={slot === 0 ? t("route.auto") : t("route.none")}
                         onChange={(v) => setSlot(id, slot, v)}
                       />
                     ) : (
-                      <select className="field" value={value} aria-label={label} onChange={(e) => setSlot(id, slot, e.target.value)}>
+                      <select id={`slot-${id}-${slot}`} className="field" value={value} onChange={(e) => setSlot(id, slot, e.target.value)}>
                         <option value="">{slot === 0 ? t("route.auto") : t("route.none")}</option>
                         {(data.mediaOptions[id] ?? []).map((o) => (
                           <option key={o.id} value={o.id}>
