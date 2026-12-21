@@ -2,12 +2,13 @@ import {
   acpChoice,
   AGENT_ROLES,
   Capability,
-  DEFAULT_TIER_MODEL,
   formatText,
   MODEL_CHOICES,
   modelFor,
   msg,
   openaiChoice,
+  resolveBareChatModel,
+  tierModel,
   type AgentRole,
 } from "@ys/core";
 import { buildModelCatalog, modelsFor } from "@ys/core/model-catalog";
@@ -48,7 +49,7 @@ export async function GET(req: Request) {
     const effectiveDefaults = Object.fromEntries(
       (Object.keys(AGENT_ROLES) as AgentRole[]).map((role) => [
         role,
-        modelFor(role, DEFAULT_TIER_MODEL[AGENT_ROLES[role]], agentSettings.models),
+        resolveBareChatModel(modelFor(role, tierModel(AGENT_ROLES[role]), agentSettings.models), agentSettings.openaiProviders),
       ]),
     );
 

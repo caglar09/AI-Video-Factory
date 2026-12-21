@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { acpAllowed, acpChoice, acpCommandLine, AGY_BACKEND, AgentModelOverrides, CODEX_BACKEND, OPENCODE_BACKEND, cleanAcpSettings, cleanModelSettings, modelFor, openaiChoice, parseAcpChoice, parseOpenAiChoice } from "../src/models.ts";
+import { resetRuntimeEnv, setRuntimeEnv } from "../src/runtime-env.ts";
+import { acpAllowed, acpChoice, acpCommandLine, AGY_BACKEND, AgentModelOverrides, CODEX_BACKEND, OPENCODE_BACKEND, cleanAcpSettings, cleanModelSettings, modelFor, openaiChoice, resolveBareChatModel, tierModel, parseAcpChoice, parseOpenAiChoice } from "../src/models.ts";
 
 describe("ajan model seçimi", () => {
   it("iş girdisindeki ajan seçimlerini yalnız rol ve model kataloğuyla kabul eder", () => {
@@ -118,5 +119,27 @@ describe("ajan model seçimi", () => {
     expect(cleanModelSettings(raw, undefined, providers)).toEqual({
       director: "openai:local:qwen2.5:7b",
     });
+  });
+});
+
+describe("sınıf modeli ve yalın model adı", () => {
+  const inst = (id: string, chat: string[], enabled = true) => ({ id, label: id, baseUrl: "http://x", enabled, capabilities: { chat: true }, models: { chat }, billing: { kind: "free" }, qualityPrior: 0.8 }) as never;
+  it("tierModel env değişkenini okur, yoksa varsayılanı verir", () => {
+    resetRuntimeEnv();
+    expect(tierModel("fast")).toBe("claude-sonnet-5-5");
+    setRuntimeEnv({ YS_MODEL_FAST: "cx/gpt-6.1-terra" });
+    expect(tierModel("fast")).toBe("cx/gpt-6.1-terra");
+    resetRuntimeEnv();
+  });
+  it("yalın adı yalnız tek bir etkin örnek sunuyorsa openai seçimine çevirir", () => {
+    const list = [inst("omni", ["cx/a"]), inst("off", ["cx/b"], false), inst("o2", ["cx/c"]), inst("o3", ["cx/c"])];
+    expect(resolveBareChatModel("cx/a", list)).toBe("openai:omni:cx/a");
+    expect(resolveBareChatModel("cx/b", list)).toBe("cx/b");
+    expect(resolveBareChatModel("cx/c", list)).toBe("cx/c");
+    expect(resolveBareChatModel("cx/a")).toBe("cx/a");
+    expect(resolveBareChatModel("claude-opus-5-5", list)).toBe("claude-opus-5-5");
+    expect(resolveBareChatModel("claude-next", [inst("n", ["claude-next"])])).toBe("claude-next");
+    expect(resolveBareChatModel("openai:omni:cx/a", list)).toBe("openai:omni:cx/a");
+    expect(resolveBareChatModel("acp:agy:m", list)).toBe("acp:agy:m");
   });
 });
