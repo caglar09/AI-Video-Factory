@@ -1,0 +1,231 @@
+import { z } from "zod";
+import { AGENT_ROLES, DEFAULT_TIER_MODEL, MODEL_CHOICES, parseAcpChoice, parseOpenAiChoice, type AgentRole, type ModelSettings } from "./models.ts";
+import type { OpenAiProviderConfig } from "./openai-providers.ts";
+import type { Capability } from "./schemas.ts";
+
+/**
+ * Görev tablosu: model seçimini iç ajan adlarıyla değil "bu adımda ne oluyor" diye anlatır (docs: ARAC-AKIS-HARITASI).
+ * Her ajan rolü tam bir göreve bağlıdır (test denetler); medya görevleri üretim yeteneğine bağlanır.
+ * Görünen adlar ve açıklamalar Stüdyo sözlüğünde (`task.<id>.name|what`, `cap.<yetenek>.name|what`).
+ */
+export const TOOL_IDS = ["video", "photo", "character", "game-asset", "model3d", "footage", "youtube", "motion"] as const;
+export type ToolId = (typeof TOOL_IDS)[number];
+
+export type ModelTask =
+  | { id: string; kind: "llm"; roles: readonly AgentRole[]; tools: readonly ToolId[]; vision?: boolean }
+  | { id: string; kind: "media"; capabilities: readonly Capability[]; tools: readonly ToolId[] };
+
+export const MODEL_TASKS = [
+  { id: "style", kind: "llm", roles: ["style-picker", "style-analyst", "art-director"], tools: ["video", "photo"] },
+  { id: "story", kind: "llm", roles: ["story-architect"], tools: ["video"] },
+  { id: "script", kind: "llm", roles: ["screenwriter", "script-doctor"], tools: ["video"] },
+  { id: "cast", kind: "llm", roles: ["casting-director", "likeness-analyst"], tools: ["video"], vision: true },
+  { id: "pronounce", kind: "llm", roles: ["pronouncer"], tools: ["video"] },
+  {
+    id: "drawing",
+    kind: "llm",
+    roles: ["vector-designer:character", "vector-designer:background", "vector-designer:prop", "vector-designer:redraw", "asset-planner", "figure-designer", "prop-physics", "set-dresser"],
+    tools: ["video"],
+    vision: true,
+  },
+  { id: "asset-check", kind: "llm", roles: ["asset-guess", "asset-gate"], tools: ["video", "character"], vision: true },
+  { id: "shot-plan", kind: "llm", roles: ["director", "vector-director"], tools: ["video"], vision: true },
+  { id: "frame-review", kind: "llm", roles: ["scene-critic", "frame-inspector", "film-critic", "footage-inspector", "lesson-curator"], tools: ["video", "footage", "motion"], vision: true },
+  { id: "package", kind: "llm", roles: ["packager"], tools: ["video"] },
+  { id: "footage-edit", kind: "llm", roles: ["footage-editor"], tools: ["footage"], vision: true },
+  { id: "youtube-analysis", kind: "llm", roles: ["youtube-analyst", "youtube-curator"], tools: ["youtube"], vision: true },
+  { id: "motion-film", kind: "llm", roles: ["motion-director"], tools: ["motion"] },
+  { id: "model3d", kind: "llm", roles: ["model3d-designer"], tools: ["model3d"] },
+  { id: "image", kind: "media", capabilities: ["t2i"], tools: ["video", "photo", "character", "game-asset"] },
+  { id: "image-ref", kind: "media", capabilities: ["i2i_multiref"], tools: ["video", "photo", "character", "game-asset"] },
+  { id: "speech", kind: "media", capabilities: ["tts_timestamps", "tts"], tools: ["video", "footage", "motion"] },
+  { id: "transcribe", kind: "media", capabilities: ["stt"], tools: ["footage", "youtube"] },
+  { id: "clip", kind: "media", capabilities: ["i2v"], tools: ["video"] },
+] as const satisfies readonly ModelTask[];
+
+export type ModelTaskId = (typeof MODEL_TASKS)[number]["id"];
+export const MODEL_TASK_IDS = MODEL_TASKS.map((t) => t.id) as ModelTaskId[];
+
+export const taskById = (id: string): ModelTask | undefined => (MODEL_TASKS as readonly ModelTask[]).find((t) => t.id === id);
+
+/** Ajan rolünün görevi (her rol tam bir göreve bağlıdır). */
+export function taskOfRole(role: AgentRole): ModelTask {
+  return (MODEL_TASKS as readonly ModelTask[]).find((t) => t.kind === "llm" && t.roles.includes(role))!;
+}
+
+/** Üretim yeteneğinin medya görevi (kullanılmayan yetenekler için undefined). */
+export const taskOfCapability = (capability: Capability): ModelTask | undefined =>
+  (MODEL_TASKS as readonly ModelTask[]).find((t) => t.kind === "media" && t.capabilities.includes(capability));
+
+/** Terim sözlüğü: Stüdyo'da `cap.<id>.name|what` anahtarlarıyla sade dille açıklanır. */
+export const CAPABILITY_TERMS = ["llm", "vision", "t2i", "i2i_multiref", "i2v", "tts", "tts_timestamps", "stt"] as const;
+
+/** Bir adımın modeli: göreve bağlı (`task`) ya da yerel kod (`task` yok, model gerekmez). */
+export interface FlowStep {
+  key: string;
+  task?: ModelTaskId;
+  /** Yalnız bazı ayarlarda çalışan adım. */
+  optional?: boolean;
+}
+
+/** Araç akışları (sade adlar `flow.<araç>.<adım>.name|what`). */
+export const TOOL_FLOWS: Record<ToolId, readonly FlowStep[]> = {
+  video: [
+    { key: "style", task: "style" },
+    { key: "story", task: "story" },
+    { key: "script", task: "script" },
+    { key: "cast", task: "cast" },
+    { key: "concept", task: "drawing" },
+    { key: "check", task: "asset-check" },
+    { key: "voice", task: "speech" },
+    { key: "shots", task: "shot-plan" },
+    { key: "keyframes", task: "image", optional: true },
+    { key: "clips", task: "clip", optional: true },
+    { key: "review", task: "frame-review" },
+    { key: "package", task: "package" },
+    { key: "render" },
+  ],
+  photo: [{ key: "prompt", task: "style", optional: true }, { key: "image", task: "image" }, { key: "reference", task: "image-ref", optional: true }],
+  character: [{ key: "image", task: "image" }, { key: "reference", task: "image-ref", optional: true }, { key: "check", task: "asset-check" }],
+  "game-asset": [{ key: "image", task: "image" }, { key: "reference", task: "image-ref", optional: true }, { key: "transparency" }, { key: "atlas" }],
+  model3d: [{ key: "design", task: "model3d" }, { key: "glb" }],
+  footage: [{ key: "transcribe", task: "transcribe", optional: true }, { key: "edit", task: "footage-edit" }, { key: "cut" }, { key: "check", task: "frame-review" }, { key: "voice", task: "speech", optional: true }],
+  youtube: [{ key: "download" }, { key: "transcribe", task: "transcribe", optional: true }, { key: "analyze", task: "youtube-analysis" }],
+  motion: [{ key: "direct", task: "motion-film" }, { key: "check", task: "frame-review" }, { key: "voice", task: "speech", optional: true }, { key: "render" }],
+};
+
+// ---------- Yönlendirme ayarları ----------
+
+export const TaskRoute = z.object({
+  /** Sıralı model listesi: ilki birincil, gerisi yedek. LLM'de `claude-*`, `acp:*`, `openai:*`; medyada sağlayıcı kimliği. */
+  models: z.array(z.string().min(1).max(200)).max(5),
+  /** Yedek modeller ücretliyse de denensin mi (varsayılan kapalı; birincil her zaman kullanılır). */
+  allowPaidFallback: z.boolean().default(false),
+});
+export type TaskRoute = z.infer<typeof TaskRoute>;
+export type RoutingSettings = { tasks: Partial<Record<ModelTaskId, TaskRoute>> };
+
+export const EMPTY_ROUTING: RoutingSettings = { tasks: {} };
+
+export interface RoutingKnown {
+  /** Verilirse LLM seçimleri bu listelerde olmalı. */
+  acp?: readonly { id: string; models: readonly { id: string }[] }[];
+  openaiProviders?: readonly OpenAiProviderConfig[];
+  /** Verilirse medya seçimleri bu sağlayıcı kimliklerinden olmalı. */
+  providerIds?: readonly string[];
+}
+
+function llmModelKnown(model: string, known: RoutingKnown): boolean {
+  if ((MODEL_CHOICES as readonly string[]).includes(model)) return true;
+  const acp = parseAcpChoice(model);
+  if (acp) return !known.acp || known.acp.some((b) => b.id === acp.backend && b.models.some((m) => m.id === acp.model));
+  const openai = parseOpenAiChoice(model);
+  if (openai) {
+    return !known.openaiProviders || known.openaiProviders.some((p) => p.id === openai.instanceId && p.enabled && Boolean(p.capabilities.chat) && Boolean(p.models.chat?.includes(openai.model)));
+  }
+  return false;
+}
+
+/** Bilinmeyen görev, geçersiz ya da yinelenen model sessizce atılır (eski/bozuk dosya çalışmayı bozmaz). */
+export function cleanRouting(raw: unknown, known: RoutingKnown = {}): RoutingSettings {
+  const tasks = raw && typeof raw === "object" ? (raw as { tasks?: unknown }).tasks : undefined;
+  const out: RoutingSettings = { tasks: {} };
+  if (!tasks || typeof tasks !== "object") return out;
+  for (const [id, value] of Object.entries(tasks as Record<string, unknown>)) {
+    const task = taskById(id);
+    const parsed = TaskRoute.safeParse(value);
+    if (!task || !parsed.success) continue;
+    const models: string[] = [];
+    for (const model of parsed.data.models) {
+      const ok = task.kind === "llm" ? llmModelKnown(model, known) : !known.providerIds || known.providerIds.includes(model);
+      if (ok && !models.includes(model)) models.push(model);
+    }
+    if (models.length) out.tasks[id as ModelTaskId] = { models, allowPaidFallback: parsed.data.allowPaidFallback };
+  }
+  return out;
+}
+
+export type Billing = "free" | "subscription" | "paid";
+
+/** LLM seçiminin ücret türü: Claude ve ACP abonelik sayılır; OpenAI uyumlu örnek kendi faturalamasına göre. */
+export function llmBilling(model: string, openaiProviders: readonly OpenAiProviderConfig[] = []): Billing {
+  const openai = parseOpenAiChoice(model);
+  if (!openai) return "subscription";
+  const provider = openaiProviders.find((p) => p.id === openai.instanceId);
+  return provider?.billing.kind === "free" ? "free" : "paid";
+}
+
+/** Görevlerin birincil modeli ajan rollerine dağıtılır; ajan başına açık seçim (models.json) görevi ezer. */
+export function routedModels(routing: RoutingSettings, roleModels: ModelSettings): ModelSettings {
+  const out: ModelSettings = {};
+  for (const task of MODEL_TASKS) {
+    const primary = task.kind === "llm" ? routing.tasks[task.id]?.models[0] : undefined;
+    if (!primary || task.kind !== "llm") continue;
+    for (const role of task.roles) out[role] = primary as ModelSettings[AgentRole];
+  }
+  return { ...out, ...roleModels };
+}
+
+/**
+ * Ajan rolünün yedek zinciri (birincilden sonra). Ücretli yedekler `allowPaidFallback` kapalıyken çıkar;
+ * ajan başına açık seçim varsa görev zinciri uygulanmaz.
+ */
+export function llmFallbacks(
+  routing: RoutingSettings,
+  roleModels: ModelSettings,
+  openaiProviders: readonly OpenAiProviderConfig[] = [],
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const task of MODEL_TASKS) {
+    if (task.kind !== "llm") continue;
+    const route = routing.tasks[task.id];
+    if (!route) continue;
+    const chain = route.models.slice(1).filter((m) => route.allowPaidFallback || llmBilling(m, openaiProviders) !== "paid");
+    if (!chain.length) continue;
+    for (const role of task.roles) if (!Object.hasOwn(roleModels, role)) out[role] = chain;
+  }
+  return out;
+}
+
+export interface MediaRouteOrder {
+  /** Sağlayıcı kimlikleri; ilki birincil, gerisi yedek. */
+  order: string[];
+}
+
+/** Medya görevinin sağlayıcı sırası (ücretli yedekler süzülmüş); yönlendirme yoksa undefined: otomatik seçim. */
+export function mediaOrder(
+  routing: RoutingSettings,
+  capability: Capability,
+  billingOf: (providerId: string) => Billing,
+): string[] | undefined {
+  const task = taskOfCapability(capability);
+  const route = task ? routing.tasks[task.id] : undefined;
+  if (!route?.models.length) return undefined;
+  return route.models.filter((id, i) => i === 0 || route.allowPaidFallback || billingOf(id) !== "paid");
+}
+
+// ---------- Çözümleme (arayüz ve üretim aynı fonksiyonu kullanır) ----------
+
+export type ModelSource = "job" | "role" | "task" | "default";
+
+export interface ResolvedRole {
+  role: AgentRole;
+  model: string;
+  source: ModelSource;
+  fallbacks: string[];
+}
+
+/** Ajan rolünün kullanılacak modeli: bu iş → ajan özel → görev → varsayılan seviye. */
+export function resolveRole(
+  role: AgentRole,
+  input: { jobModels?: ModelSettings; roleModels: ModelSettings; routing: RoutingSettings; openaiProviders?: readonly OpenAiProviderConfig[] },
+): ResolvedRole {
+  const job = Object.hasOwn(input.jobModels ?? {}, role) ? input.jobModels![role] : undefined;
+  if (job) return { role, model: job, source: "job", fallbacks: [] };
+  if (Object.hasOwn(input.roleModels, role)) return { role, model: input.roleModels[role]!, source: "role", fallbacks: [] };
+  const routed = routedModels(input.routing, {});
+  if (Object.hasOwn(routed, role)) {
+    return { role, model: routed[role]!, source: "task", fallbacks: llmFallbacks(input.routing, input.roleModels, input.openaiProviders)[role] ?? [] };
+  }
+  return { role, model: DEFAULT_TIER_MODEL[AGENT_ROLES[role]], source: "default", fallbacks: [] };
+}

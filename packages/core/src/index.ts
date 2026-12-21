@@ -20,6 +20,7 @@ export * from "./motion-film.ts";
 export * from "./figure.ts";
 export * from "./layout.ts";
 export * from "./models.ts";
+export * from "./model-tasks.ts";
 export * from "./version.ts";
 export * from "./styles.ts";
 export * from "./style-craft.ts";
