@@ -33,12 +33,15 @@ export async function discoverAcpBackend(store: AssetStore, id: unknown, spawn?:
   } catch (e) {
     throw new LocalizedError(msg("err.acp.discover", { label: backend.label, detail: (e as Error).message.slice(0, 300) }));
   }
-  // Codex: köprünün oturumda bildirdiği modeller kullanılır; köprü hiç model bildirmezse hesabın önbelleğine düşülür
-  // ve bu modeller doğrulanmamış (`unverified`) sayılır, böylece çalışma anında önceden reddedilmez.
-  const fallback = backend.id === "codex" && found.models.length === 0
-    ? (await codexCacheModels(readCache)).map((m) => ({ ...m, unverified: true as const }))
-    : [];
-  const rawModels = found.models.length > 0 ? found.models : fallback;
+  // Codex: köprü kendi (hesaptan bağımsız) model listesini bildirir ve hesabın kullanamadığı modeller de gelir (ör. ChatGPT
+  // hesabında "model_not_found" veren gpt-6.1-terra). Codex'in kendi önbelleği (`models_cache.json`) hesabın gerçekten
+  // gördüğü listedir: varsa o esas alınır ve köprünün fazlası atılır. Önbellek yoksa ya da boşsa köprünün listesi kalır;
+  // köprü de hiç model bildirmezse önbellek doğrulanmamış (`unverified`) sayılır.
+  const cached = backend.id === "codex" ? await codexCacheModels(readCache) : [];
+  const bridgeIds = new Set(found.models.map((m) => m.id));
+  const rawModels = cached.length > 0
+    ? cached.map((m) => ({ ...m, ...(bridgeIds.has(m.id) ? {} : { unverified: true as const }) }))
+    : found.models;
   // OpenCode gibi çok sağlayıcılı ajanlar yüzlerce model sunar: geçersiz kimlik ve uzun ad ayıklanır, liste şemanın sınırına
   // (300, elle eklenenler dahil) kırpılır; yoksa kayıt bütünüyle geçersiz sayılıp ajan silinirdi.
   const listed = rawModels

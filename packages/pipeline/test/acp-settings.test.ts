@@ -65,8 +65,18 @@ describe("ACP ayarları", () => {
     const store = tempStore();
     await saveAcpSettings(store, { backends: [{ ...CODEX_BACKEND, custom: [{ id: "elle", name: "elle" }] }] });
     const out = await discoverAcpBackend(store, "codex", fakeAcp({ config: true }).spawn, async () => cache);
-    // Köprü kendi modellerini bildiriyorsa bunlar kullanılır (önbellek üzerine yazmaz); elle eklenen kalır.
-    expect(out.acp.backends[0]!.models).toEqual([{ id: "m1", name: "M1" }, { id: "m2", name: "M2" }, { id: "elle", name: "elle" }]);
+    // Hesabın önbelleği esastır: köprünün bildirdiği ama önbellekte olmayan model (m2: hesabın kullanamadığı) atılır; köprüde de
+    // bulunan model (m1) doğrulanmış kalır, yalnız önbellekte olanlar doğrulanmamış işaretlenir; elle eklenen kalır.
+    expect(out.acp.backends[0]!.models).toEqual([
+      { id: "gpt-6.2-sol", name: "GPT-6.2-Sol", unverified: true },
+      { id: "m1", name: "dup" },
+      { id: "gpt-6.2-astra", name: "gpt-6.2-astra", unverified: true },
+      { id: "elle", name: "elle" },
+    ]);
+    // Önbellek yoksa köprünün listesi olduğu gibi kullanılır.
+    const bridgeOnly = await discoverAcpBackend(store, "codex", fakeAcp({ config: true }).spawn, async () => Promise.reject(new Error("yok")));
+    expect(bridgeOnly.acp.backends[0]!.models.map((m) => m.id)).toEqual(["m1", "m2", "elle"]);
+    await discoverAcpBackend(store, "codex", fakeAcp({ config: true }).spawn, async () => cache);
     expect(out.acp.backends[0]!.custom.map((m) => m.id)).toEqual(["elle"]);
     // Köprü hiç model bildirmezse önbelleğe düşülür ve bu modeller doğrulanmamış (`unverified: true`) işaretlenir.
     const fallback = await discoverAcpBackend(store, "codex", fakeAcp({ config: true, models: [] }).spawn, async () => cache);
