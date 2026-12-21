@@ -42,7 +42,8 @@ export async function GET(req: Request) {
 
     return Response.json({
       providers: providers
-        .filter((provider) => capabilities.every((value) => provider.capabilities.includes(value)))
+        // Virgüllü liste "herhangi biri" demektir: yalnız t2i sunan (OpenAI uyumlu vb.) sağlayıcı da görünür.
+        .filter((provider) => capabilities.some((value) => provider.capabilities.includes(value)))
         .map((provider) => ({
           id: provider.id,
           local: provider.local,

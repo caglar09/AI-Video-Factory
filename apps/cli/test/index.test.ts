@@ -737,3 +737,13 @@ describe("çıkış", () => {
     expect(r.fail).toBe("düz metin hata");
   });
 });
+
+describe("bank --models", () => {
+  it("ajan modeli seçimini bu çizim için ajan bağımlılıklarına verir; bozuk veya bilinmeyen rol hata", async () => {
+    mkdirSync(join(dir, ".data"), { recursive: true });
+    await cli("bank", "--models", JSON.stringify({ "asset-gate": "claude-haiku-5-5" }));
+    expect((fake.state.pipelines.at(-1) as { agentDeps: { models?: unknown } }).agentDeps.models).toEqual({ "asset-gate": "claude-haiku-5-5" });
+    expect((await cli("bank", "--models", "{bozuk")).code).not.toBe(0);
+    expect((await cli("bank", "--models", JSON.stringify({ yok: "x" }))).code).not.toBe(0);
+  });
+});

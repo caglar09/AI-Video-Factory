@@ -46,6 +46,8 @@ describe("GET /api/model-options", () => {
     expect(body.unavailable[0]).toContain("FAL_KEY");
     const turkish = await GET(new Request("http://localhost/api/model-options?capability=t2i&locale=tr"));
     expect((await turkish.json()).unavailable[0]).toContain("FAL_KEY");
+    const either = await GET(new Request("http://localhost/api/model-options?capability=t2i,i2v"));
+    expect((await either.json()).providers.map((p: { id: string }) => p.id)).toEqual(["fal:test", "legacy:test", "other:test"]);
     const local = await GET(new Request("http://localhost/api/model-options?capability=i2v"));
     expect((await local.json()).providers).toMatchObject([{ id: "other:test", billing: "free", verified: false }]);
   });

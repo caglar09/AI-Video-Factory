@@ -2,7 +2,9 @@
 
 import { STYLE_PACKS, stylePackOf } from "@ys/core/styles";
 import type { LibraryCharacter } from "@ys/pipeline/light";
+import type { AgentRole, ModelChoice } from "@ys/core";
 import { useEffect, useState } from "react";
+import { ModelPicker } from "../../ui/model-picker";
 import { useI18n } from "../locale-provider";
 
 /** Bankanın iş durumu (API'nin JobView'ının istemcinin kullandığı kısmı). */
@@ -19,6 +21,7 @@ export function CharacterBank({ initial, series, initialJob, hideList = false }:
   const [job, setJob] = useState<BankJob | null>(initialJob);
   const [error, setError] = useState<string>();
   const [filter, setFilter] = useState("");
+  const [agentModels, setAgentModels] = useState<Partial<Record<AgentRole, ModelChoice>>>({});
   const running = job?.status === "running";
 
   const reload = async () => {
@@ -55,6 +58,7 @@ export function CharacterBank({ initial, series, initialJob, hideList = false }:
       pack: f.get("pack"),
       lineStyle: f.get("lineStyle") || undefined,
       reference: f.get("reference"),
+      ...(Object.keys(agentModels).length ? { agentModels } : {}),
     });
     if (ok) await reload();
   };
@@ -112,6 +116,7 @@ export function CharacterBank({ initial, series, initialJob, hideList = false }:
             <input id="bank-reference" name="reference" maxLength={200} className="field" />
           </div>
         </div>
+        <ModelPicker roles={["asset-planner", "vector-designer:character", "asset-guess", "asset-gate"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => (model ? { ...current, [role]: model as ModelChoice } : Object.fromEntries(Object.entries(current).filter(([key]) => key !== role))))} />
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" className="btn" disabled={running}>
             {t("bank.add.submit")}

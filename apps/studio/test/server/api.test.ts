@@ -1311,6 +1311,14 @@ describe("/api/characters", () => {
     expect(busy.status).toBe(409);
   });
 
+  it("banka çizimi ajan modeli seçimini --models olarak iletir, geçersizi 400 yapar", async () => {
+    const bad = await characters.POST(post({ name: "A", description: "d", pack: "flat-explainer", agentModels: { yok: "x" } }));
+    expect(bad.status).toBe(400);
+    const empty = await characters.POST(post({ name: "Z", description: "d", pack: "flat-explainer", agentModels: {} }));
+    expect(empty.status).toBe(200);
+    expect(lastChild().args).not.toContain("--models");
+  });
+
   it("maskot ekler ve çıkarır; bilinmeyen karakter 400", async () => {
     await bankCharacter(HOST, "Ada");
     expect((await mascot.POST(post({ id: HOST, series: "Bilim" }))).status).toBe(200);
