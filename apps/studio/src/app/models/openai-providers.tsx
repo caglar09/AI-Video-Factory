@@ -16,6 +16,7 @@ export interface OpenAiDraft {
   t2i: boolean;
   tts: boolean;
   video: boolean;
+  i2i: boolean;
   chatModelsText: string;
   t2iModel: string;
   ttsModel: string;
@@ -77,6 +78,7 @@ function toDraft(item: OpenAiProviderView, index: number): OpenAiDraft {
     t2i: Boolean(item.capabilities.t2i),
     tts: Boolean(item.capabilities.tts),
     video: Boolean(item.capabilities.video),
+    i2i: Boolean(item.capabilities.i2i),
     chatModelsText: (item.models.chat ?? []).join(", "),
     t2iModel: item.models.t2i ?? "",
     ttsModel: item.models.tts ?? "",
@@ -129,7 +131,7 @@ export function buildProviderPayload(draft: OpenAiDraft, badPriceMessage: string
     label: draft.label.trim(),
     baseUrl: draft.baseUrl.trim(),
     enabled: draft.enabled,
-    capabilities: { chat: draft.chat, t2i: draft.t2i, tts: draft.tts, video: draft.video },
+    capabilities: { chat: draft.chat, t2i: draft.t2i, tts: draft.tts, video: draft.video, ...(draft.t2i && draft.i2i ? { i2i: true } : {}) },
     models: {
       ...(chat.length > 0 ? { chat } : {}),
       ...(draft.t2iModel.trim() ? { t2i: draft.t2iModel.trim() } : {}),
@@ -186,6 +188,7 @@ export function OpenAiProvidersSection({
         t2i: tpl.t2i,
         tts: tpl.tts,
         video: tpl.video,
+        i2i: false,
         chatModelsText: "",
         t2iModel: "",
         ttsModel: "",
@@ -479,7 +482,19 @@ export function OpenAiProvidersSection({
                       <span>{t(`config.openai.cap.${cap}` as MessageKey)}</span>
                     </label>
                   ))}
+                  {draft.t2i && (
+                    <label className="flex items-center gap-1.5" title={t("config.openai.i2i.hint")}>
+                      <input
+                        type="checkbox"
+                        checked={draft.i2i}
+                        disabled={!!busy || shellLocked}
+                        onChange={(e) => updateDraft(draft.uid, { i2i: e.target.checked })}
+                      />
+                      <span>{t("config.openai.cap.i2i")}</span>
+                    </label>
+                  )}
                 </div>
+                {draft.t2i && draft.i2i && <p className="text-xs text-muted">{t("config.openai.i2i.hint")}</p>}
 
                 {draft.chat && (
                   <div className="grid gap-1.5">
@@ -725,5 +740,73 @@ export function OpenAiProvidersSection({
         </div>
       )}
     </section>
+  );
+}
+
+const sameRoot = (a: string, b: string): boolean => a.trim().replace(/\/+$/, "").replace(/\/v1$/i, "").toLowerCase() === b.trim().replace(/\/+$/, "").replace(/\/v1$/i, "").toLowerCase();
+
+/** Eski OMNIROUTE_* ortam değişkenleriyle tanımlı OmniRoute'u tek bir OpenAI uyumlu bağlantıya taşıma önerisi (yoksa null). */
+export function omnirouteMigration(config: StudioConfigSnapshot): OpenAiProviderConfig | null {
+  const url = config.effectiveValues.OMNIROUTE_URL?.trim();
+  const model = config.effectiveValues.OMNIROUTE_IMAGE_MODEL?.trim();
+  if (!url || !model) return null;
+  if (config.openaiProviders.items.some((p) => p.enabled && Boolean(p.capabilities.t2i) && sameRoot(p.baseUrl, url))) return null;
+  const taken = new Set(config.openaiProviders.items.map((p) => p.id));
+  let id = "omniroute";
+  for (let n = 2; taken.has(id); n++) id = `omniroute-${n}`;
+  const i2i = config.effectiveValues.OMNIROUTE_I2I_ENABLED === "1";
+  return {
+    id,
+    label: "OmniRoute",
+    baseUrl: url,
+    enabled: true,
+    capabilities: { t2i: true, ...(i2i ? { i2i: true } : {}) },
+    models: { t2i: model },
+    billing: { kind: "free" },
+    qualityPrior: 0.85,
+  };
+}
+
+/** Eski OmniRoute kartının üstünde çıkan "tek bağlantıya taşı" uyarısı. */
+export function OmniRouteMigration({ config, onSaved }: { config: StudioConfigSnapshot; onSaved: (next: StudioConfigSnapshot) => void }) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const proposal = omnirouteMigration(config);
+  if (!proposal && !message) return null;
+  const migrate = async () => {
+    if (!proposal) return;
+    setBusy(true);
+    try {
+      const existing = config.openaiProviders.items.map((item, i) => buildProviderPayload(toDraft(item, i), ""));
+      const res = await fetch("/api/settings/openai-providers", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ providers: [...existing, proposal] }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { config?: StudioConfigSnapshot; error?: string };
+      if (!res.ok || !body.config) {
+        setMessage(body.error ?? String(res.status));
+        return;
+      }
+      setMessage(t("omni.migrate.done"));
+      onSaved(body.config);
+    } catch (e) {
+      setMessage((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm" role="status">
+      {proposal && (
+        <>
+          <p className="font-medium">{t("omni.migrate.title")}</p>
+          <p className="mt-1 text-xs text-muted">{t("omni.migrate.body")}</p>
+          <button type="button" className="btn-ghost mt-2 py-1 text-xs" disabled={busy} onClick={migrate}>{t("omni.migrate.button")}</button>
+        </>
+      )}
+      {message && <p className="mt-1 text-xs">{message}</p>}
+    </div>
   );
 }

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { VOICES } from "../lib/voices";
 import { useI18n } from "./locale-provider";
+import { ToolFlow } from "../ui/tool-flow";
 
 const LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"];
 /** Sunucunun kabul ettiği uzantılar (api/footage, @ys/pipeline FOOTAGE_TYPES). */
@@ -231,6 +232,7 @@ export function FootageForm({ projectId }: { projectId?: string }) {
           <p className="text-xs">{t("footage.flow")}</p>
         </div>
         {error && <p className="text-sm text-bad">{error}</p>}
+        <ToolFlow tool="footage" />
         <button className="btn-primary justify-center py-3 text-base" disabled={busy || uploading || !ready.length}>
           <Clapperboard size={16} /> {busy ? t("form.submitting") : uploading ? t("footage.waitUploads") : t("footage.submit")}
         </button>

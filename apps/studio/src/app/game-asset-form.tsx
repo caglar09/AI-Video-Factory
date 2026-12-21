@@ -12,6 +12,7 @@ import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
 import { EmptyState, ToolForm } from "../ui/work-shell";
 import { StatusChip } from "../ui/status-chip";
 import { ModelPicker } from "../ui/model-picker";
+import { ToolFlow } from "../ui/tool-flow";
 import { WorkFailureSummary } from "../ui/work-failure-summary";
 import { WorkRunningSummary } from "../ui/work-running-summary";
 
@@ -173,6 +174,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
   return <div className={`grid gap-6 ${initialWork ? "" : "lg:grid-cols-[minmax(0,1fr)_380px]"}`}>
     {!initialWork && <ToolForm onSubmit={(event) => void submit(event)}>
       <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
+      <ToolFlow tool="game-asset" />
       <ModelPicker capability={selectedCharacterIds.length ? "i2i_multiref" : "t2i"} providerId={providerId} onProviderChange={setProviderId} />
       <div><label className="label" htmlFor="assetType">{t("gameAsset.type")}</label><select id="assetType" name="assetType" className="field" defaultValue={typeof initialInput?.assetType === "string" ? initialInput.assetType : "icon"}>{(["icon", "item", "tile", "ui"] as const).map((type) => <option key={type} value={type}>{t(`gameAsset.type.${type}`)}</option>)}</select></div>
       <div className="grid gap-4 sm:grid-cols-2"><div><label className="label" htmlFor="assetCount">{t("gameAsset.count")}</label><input id="assetCount" name="count" type="number" min="1" max="30" defaultValue={typeof initialInput?.count === "number" ? initialInput.count : 1} required className="field" /></div><div><label className="label" htmlFor="maxCostUsd">{t("gameAsset.maxCost")}</label><input id="maxCostUsd" name="maxCostUsd" type="number" min="0.01" step="0.01" required defaultValue={typeof initialInput?.maxCostMicroUsd === "number" ? initialInput.maxCostMicroUsd / 1_000_000 : ""} className="field" /><p className="mt-1 text-xs text-muted">{t("gameAsset.llmNote")}</p></div></div>

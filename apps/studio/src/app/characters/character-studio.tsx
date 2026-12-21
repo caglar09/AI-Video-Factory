@@ -5,6 +5,7 @@ import { useI18n } from "../locale-provider";
 import { ProjectPicker, type ProjectOption } from "../../ui/project-picker";
 import { EmptyState, OutputCard, ToolForm } from "../../ui/work-shell";
 import { ModelPicker } from "../../ui/model-picker";
+import { ToolFlow } from "../../ui/tool-flow";
 import type { AgentRole, ModelChoice } from "@ys/core";
 
 interface IdentityCard { id: string; status: "draft" | "ready"; views: { front?: string; side?: string; back?: string }; expressions: { id: string; label: string; itemId: string }[]; poses: { id: string; label: string; itemId: string }[] }
@@ -112,6 +113,7 @@ export function CharacterStudio({ hideList = false, initialInput, initialProject
       <ProjectPicker projects={projects} value={projectId} onChange={setProjectId} onCreated={(project) => setProjects((current) => [project, ...current])} disabled={busy} />
       <div><label className="label" htmlFor="character-budget">{t("character.budget")}</label><input id="character-budget" type="number" min="0.01" step="0.01" required value={budget} onChange={(event) => setBudget(event.target.value)} className="field" /></div>
       <p className="self-end text-xs text-muted">{t("character.budgetHint")}</p>
+      <ToolFlow tool="character" />
       <ModelPicker capability="t2i,i2i_multiref" providerId={providerId} onProviderChange={setProviderId} roles={["asset-guess", "asset-gate"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => ({ ...current, [role]: model }))} />
     </div>
     {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}

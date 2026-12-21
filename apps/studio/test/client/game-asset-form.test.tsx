@@ -174,6 +174,7 @@ describe("game asset form", () => {
     const created = { ...baseWork, items: [] };
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Game" }] });
+      if (url === "/api/settings/routing") return json({ tasks: [] });
       if (url === "/api/characters/studio") return json({ characters: [] });
       if (init?.method === "POST") return json({ work: created, job: { status: "running" } }, 201);
       polls++;

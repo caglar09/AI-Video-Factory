@@ -4,6 +4,7 @@ import { Film } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useI18n } from "./locale-provider";
+import { ToolFlow } from "../ui/tool-flow";
 
 const LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"];
 
@@ -125,6 +126,7 @@ export function YoutubeForm({ projectId }: { projectId?: string }) {
           <span>{t("youtube.rights")}</span>
         </label>
         {error && <p className="text-sm text-bad">{error}</p>}
+        <ToolFlow tool="youtube" />
         <button className="btn-primary flex items-center justify-center gap-2" disabled={busy}>
           <Film size={16} /> {t(busy ? "youtube.starting" : "youtube.start")}
         </button>

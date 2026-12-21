@@ -6,6 +6,7 @@ import { useState } from "react";
 import { VOICES } from "../lib/voices";
 import { uploadFile } from "./footage-form";
 import { useI18n } from "./locale-provider";
+import { ToolFlow } from "../ui/tool-flow";
 
 const LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"];
 /** Filmde kullanılabilen görseller (@ys/pipeline MOTION_IMAGE_EXTS). */
@@ -211,6 +212,7 @@ export function MotionForm({ projectId }: { projectId?: string }) {
           <p className="text-xs">{t("film.flow")}</p>
         </div>
         {error && <p className="text-sm text-bad">{error}</p>}
+        <ToolFlow tool="motion" />
         <button className="btn-primary justify-center py-3 text-base" disabled={busy || uploading}>
           <Sparkles size={16} /> {busy ? t("form.submitting") : uploading ? t("footage.waitUploads") : t("film.submit")}
         </button>

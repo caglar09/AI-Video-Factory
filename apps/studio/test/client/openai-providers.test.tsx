@@ -360,6 +360,7 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
     const customPayload = buildProviderPayload(
       {
         uid: "u",
+        i2i: false,
         id: "t",
         label: "T",
         baseUrl: "http://localhost:1",

@@ -161,9 +161,11 @@ export const routingTr = {
   "flow.change": "Değiştir",
   "flow.loading": "Modeller yükleniyor…",
   "omni.migrate.title": "OmniRoute eski ayarla tanımlı",
-  "omni.migrate.body": "OmniRoute adresi eski ortam değişkenleriyle tanımlı. Tek bir OpenAI uyumlu bağlantıya taşıyınca yazı, resim ve örnekten resim aynı yerden yönetilir; çiftlenme biter.",
+  "omni.migrate.body": "OmniRoute adresi eski ortam değişkenleriyle tanımlı. Tek bir OpenAI uyumlu bağlantıya taşıyınca yazı, resim ve örnekten resim aynı yerden yönetilir; çiftlenme biter. Anahtarı (key) yeni bağlantıya bir kez daha girmeniz gerekir.",
   "omni.migrate.button": "Tek bağlantıya taşı",
   "omni.migrate.done": "Taşındı: Bağlantılar sekmesinde 'omniroute' olarak görünür.",
+  "config.openai.cap.i2i": "Örnekten resim (i2i)",
+  "config.openai.i2i.hint": "Bu sunucu, verdiğiniz örnek resimlere bakarak yeni resim üretebiliyorsa işaretleyin (aynı karakteri korumak için). Emin değilseniz boş bırakın.",
 } as const;
 
 export const routingEn: Record<keyof typeof routingTr, string> = {
@@ -328,7 +330,9 @@ export const routingEn: Record<keyof typeof routingTr, string> = {
   "flow.change": "Change",
   "flow.loading": "Loading models…",
   "omni.migrate.title": "OmniRoute is set up the old way",
-  "omni.migrate.body": "The OmniRoute address is set with the old environment variables. Moving it to one OpenAI-compatible connection manages text, images and image-from-examples in one place and ends the duplication.",
+  "omni.migrate.body": "The OmniRoute address is set with the old environment variables. Moving it to one OpenAI-compatible connection manages text, images and image-from-examples in one place and ends the duplication. You will need to enter the key once more on the new connection.",
   "omni.migrate.button": "Move to one connection",
   "omni.migrate.done": "Moved: shown as 'omniroute' in the Connections tab.",
+  "config.openai.cap.i2i": "Image from examples (i2i)",
+  "config.openai.i2i.hint": "Tick this if the server can make a new picture by looking at example images you give it (to keep the same character). Leave empty if unsure.",
 };

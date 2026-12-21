@@ -1,0 +1,58 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildProviderPayload, OmniRouteMigration, omnirouteMigration } from "../../src/app/models/openai-providers.tsx";
+import { json, renderIn } from "./fixtures.tsx";
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const instance = (over: Record<string, unknown> = {}) => ({
+  id: "omniroute", label: "OmniRoute", baseUrl: "http://localhost:20128/v1", enabled: true,
+  capabilities: { t2i: true }, models: { t2i: "m" }, billing: { kind: "free" }, qualityPrior: 0.8,
+  secretConfigured: false, secretSource: "none", ...over,
+});
+const config = (values: Record<string, string>, items: unknown[] = []) =>
+  ({ effectiveValues: values, openaiProviders: { items, source: "default", warnings: [], allowedRemoteHosts: [] } }) as never;
+
+describe("OmniRoute migration", () => {
+  it("proposes one connection from the legacy variables unless a connection already covers the server", () => {
+    expect(omnirouteMigration(config({}))).toBeNull();
+    expect(omnirouteMigration(config({ OMNIROUTE_URL: "http://localhost:20128" }))).toBeNull();
+    const values = { OMNIROUTE_URL: "http://localhost:20128", OMNIROUTE_IMAGE_MODEL: "ag/img", OMNIROUTE_I2I_ENABLED: "1" };
+    expect(omnirouteMigration(config(values))).toMatchObject({ id: "omniroute", capabilities: { t2i: true, i2i: true }, models: { t2i: "ag/img" }, billing: { kind: "free" } });
+    expect(omnirouteMigration(config({ ...values, OMNIROUTE_I2I_ENABLED: "0" }))!.capabilities).toEqual({ t2i: true });
+    expect(omnirouteMigration(config(values, [instance()]))).toBeNull();
+    expect(omnirouteMigration(config(values, [instance({ baseUrl: "http://other:1", id: "omniroute" })]))!.id).toBe("omniroute-2");
+  });
+
+  it("saves the merged list, reports success and shows errors", async () => {
+    const values = { OMNIROUTE_URL: "http://localhost:20128", OMNIROUTE_IMAGE_MODEL: "ag/img" };
+    const put = vi.fn(async (_u: string, _i?: RequestInit) => json({ config: config({}, [instance()]) }));
+    vi.stubGlobal("fetch", put);
+    const saved = vi.fn();
+    renderIn(<OmniRouteMigration config={config(values)} onSaved={saved} />);
+    fireEvent.click(screen.getByText("Tek bağlantıya taşı"));
+    await waitFor(() => expect(saved).toHaveBeenCalled());
+    expect(JSON.parse(String(put.mock.calls[0]![1]!.body)).providers).toHaveLength(1);
+    expect(screen.getByText(/Taşındı/)).toBeTruthy();
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async () => json({ error: "reddedildi" }, 400)));
+    renderIn(<OmniRouteMigration config={config(values)} onSaved={saved} />);
+    fireEvent.click(screen.getByText("Tek bağlantıya taşı"));
+    expect(await screen.findByText("reddedildi")).toBeTruthy();
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    renderIn(<OmniRouteMigration config={config(values)} onSaved={saved} />);
+    fireEvent.click(screen.getByText("Tek bağlantıya taşı"));
+    expect(await screen.findByText("offline")).toBeTruthy();
+    cleanup();
+    const { container } = renderIn(<OmniRouteMigration config={config({})} onSaved={saved} />);
+    expect(container.textContent).toBe("");
+  });
+
+  it("writes the i2i capability only for image servers that opted in", () => {
+    const draft = { uid: "u", i2i: true, id: "o", label: "O", baseUrl: "http://x:1", enabled: true, chat: false, t2i: true, tts: false, video: false, chatModelsText: "", t2iModel: "m", ttsModel: "", ttsVoice: "", videoModel: "", billingKind: "free" as const, chatInputUsd: "", chatOutputUsd: "", t2iUsd: "", ttsUsd: "", videoUsd: "", qualityPrior: "", secretConfigured: false, secretSource: "none" as const };
+    expect(buildProviderPayload(draft, "bad").capabilities.i2i).toBe(true);
+    expect(buildProviderPayload({ ...draft, t2i: false }, "bad").capabilities.i2i).toBeUndefined();
+  });
+});
