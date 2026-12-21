@@ -378,6 +378,20 @@ export const STYLE_PACKS: readonly StylePack[] = [
   // 3D görünüm (kullanıcı isteği, 3 Kas: gerçekçi olmayan ama özel 3D karakterler). Vektör modunda hacim SVG
   // degradeleriyle sahte 3D; görsel/video modlarında promptPrefix gerçek 3D render ister.
   {
+    id: "photoreal-cinematic",
+    name: { tr: "Gerçekçi sinematik", en: "Photoreal cinematic" },
+    suits: "realistic character videos, drama, lifestyle, documentary-style stories with identity-card characters",
+    artStyle: "photorealistic cinematic photography",
+    palette: ["#1b1d22", "#3b4252", "#8c7a6b", "#c9b8a3", "#e8dccb", "#5f7a8a"],
+    lighting: "natural motivated light, soft key with gentle falloff, realistic skin tones",
+    lensLanguage: "35mm and 50mm lens look, eye-level framing, shallow depth of field, natural handheld stability",
+    promptPrefix: "photorealistic cinematic still, natural skin texture, realistic lighting, 35mm lens, shallow depth of field,",
+    negativeRules: [...NO_TEXT, "cartoon", "illustration", "plastic skin", "watermark", "AI generated label"],
+    lineStyle: "flat",
+    texture: "none",
+    designNotes: "Photographic look for raster videos; vector drawing is not meant for this pack, keep shapes simple and natural if it is used there.",
+  },
+  {
     id: "soft-3d",
     name: { tr: "Yumuşak 3D", en: "Soft 3D" },
     suits: "psychology, self-help, emotions, relationships, everyday life lessons, motivation",

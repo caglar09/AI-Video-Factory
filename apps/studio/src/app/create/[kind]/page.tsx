@@ -77,6 +77,11 @@ export default async function CreateKindPage({
           identityCardStatus: (await characters.getIdentityCard(character.id))?.status,
         })),
     );
+    const cardOptions = (
+      await Promise.all(shared.map(async (character) => ({ id: character.id, name: character.name, ready: (await characters.getIdentityCard(character.id))?.status === "ready" })))
+    )
+      .filter((c) => c.ready)
+      .map(({ id, name }) => ({ id, name }));
     const footage = query.kind === "footage";
     const youtube = query.kind === "youtube";
     const motion = query.kind === "motion";
@@ -129,6 +134,7 @@ export default async function CreateKindPage({
             initialVideoInput={sourceVideoInput?.success ? sourceVideoInput.data : undefined}
             bank={bank}
             drawingNeeded={drawingNeeded}
+            cardOptions={cardOptions}
             samples={samples}
           />
         )}

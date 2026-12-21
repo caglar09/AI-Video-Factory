@@ -63,6 +63,7 @@ export function NewEpisodeForm({
   initialVideoInput,
   bank = [],
   drawingNeeded = [],
+  cardOptions = [],
   samples = {},
 }: {
   video?: boolean;
@@ -77,6 +78,8 @@ export function NewEpisodeForm({
   /** Karakter bankası: yalnız bugünkü bir stil paketiyle çizilmiş (stili kurulabilen, seçilebilir) karakterler. */
   bank?: VideoCharacter[];
   drawingNeeded?: DrawingNeededCharacter[];
+  /** Gerçekçi (raster) modda seçilebilen, kimlik kartı hazır karakterler. */
+  cardOptions?: { id: string; name: string }[];
 }) {
   const router = useRouter();
   const { t, fmt, locale } = useI18n();
@@ -94,6 +97,7 @@ export function NewEpisodeForm({
   const [agentModels, setAgentModels] = useState<Partial<Record<AgentRole, ModelChoice>>>(initialVideoInput?.agentModels ?? {});
   const [presenter, setPresenter] = useState(initialPresenter ?? initialVideoInput?.characterIds?.[0] ?? "");
   const [bankCast, setBankCast] = useState<string[]>(initialVideoInput?.characterIds?.slice(1) ?? []);
+  const [cardIds, setCardIds] = useState<string[]>([]);
   const [budget, setBudget] = useState(20);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const findSeries = (name: string) => series.find((s) => s.name.trim().toLocaleLowerCase("tr") === name.trim().toLocaleLowerCase("tr"));
@@ -186,6 +190,7 @@ export function NewEpisodeForm({
           ...(pack === STYLE_CUSTOM && customStyleId ? { customStyleId } : {}),
           ...(mode === "vector" && presenter ? { presenter } : {}),
           ...(mode === "vector" && bankCast.length ? { bankCast } : {}),
+          ...(mode !== "vector" && cardIds.length ? { cardCharacters: cardIds } : {}),
         }),
       });
       const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
@@ -315,6 +320,28 @@ export function NewEpisodeForm({
           <CustomStyleEditor active={pack === STYLE_CUSTOM} selected={customStyleId} onSelect={(id) => { setCustomStyleId(id); if (id) { setPresenter(""); setBankCast([]); } }} onDirty={setCustomStyleDirty} />
           {mode === "vector" && (
             <CharacterBankPicker bank={bank} drawingNeeded={drawingNeeded} presenter={presenter} setPresenter={setPresenter} cast={bankCast} setCast={setBankCast} disabled={busy} />
+          )}
+          {mode !== "vector" && cardOptions.length > 0 && (
+            <fieldset className="grid gap-2" data-testid="card-picker">
+              <legend className="label">{t("form.cards.title")}</legend>
+              <p className="text-xs text-muted">{t("form.cards.hint", { n: 4 })}</p>
+              <div className="flex flex-wrap gap-2">
+                {cardOptions.map((c) => {
+                  const on = cardIds.includes(c.id);
+                  return (
+                    <label key={c.id} className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs ${on ? "border-accent/40 bg-accent/10 text-accent" : "border-line"}`}>
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        disabled={busy || (!on && cardIds.length >= 4)}
+                        onChange={() => setCardIds(on ? cardIds.filter((id) => id !== c.id) : [...cardIds, c.id])}
+                      />
+                      {c.name}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
           )}
           <StyleGallery samples={samples} pack={pack} onPick={setPack} />
         </Section>

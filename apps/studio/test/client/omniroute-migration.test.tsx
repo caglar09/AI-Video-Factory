@@ -63,6 +63,8 @@ describe("OmniRoute migration", () => {
     const multi = buildProviderPayload({ ...draft, t2iModel: "a, b", ttsModel: "t1, t2", videoModel: "v1, v2" }, "bad").models;
     expect(multi).toMatchObject({ t2i: "a", t2iMore: ["b"], tts: "t1", ttsMore: ["t2"], video: "v1", videoMore: ["v2"] });
     expect(buildProviderPayload({ ...draft, t2i: false }, "bad").capabilities.i2i).toBeUndefined();
+    expect(buildProviderPayload({ ...draft, i2iMaxRefs: "1" }, "bad").capabilities.i2iMaxRefs).toBe(1);
+    for (const bad of ["", "0", "11", "2.5", "x"]) expect(buildProviderPayload({ ...draft, i2iMaxRefs: bad }, "bad").capabilities.i2iMaxRefs).toBeUndefined();
   });
 
   it("hides the legacy card once a connection covers the same server", () => {

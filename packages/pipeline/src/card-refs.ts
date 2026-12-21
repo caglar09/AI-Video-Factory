@@ -24,6 +24,8 @@ export interface CardCharacter {
   description: string;
   distinctive: string[];
   images: CardImage[];
+  /** Karakterin kayıtlı görsel stili (varsa bölümün stili yerine kare isteminde kullanılır: "stili karttan kilitle"). */
+  artStyle?: string;
 }
 
 /** Sağlayıcıya giden referansın uzun kenarı: büyük PNG'ler bazı sağlayıcılarda boyut sınırına takılır. */
@@ -212,7 +214,7 @@ export async function loadCardCharacter(store: AssetStore, characterId: string):
     if (!item || !bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id: slot.itemId }));
     images.push({ slot: slot.slot, label: slot.label, kind: slot.kind, key: item.key, mimeType: item.mimeType, bytes });
   }
-  return { id: character.id, name: character.name, description: character.description, distinctive: character.distinctive, images };
+  return { id: character.id, name: character.name, description: character.description, distinctive: character.distinctive, images, ...(character.artStyle?.trim() ? { artStyle: character.artStyle.trim() } : {}) };
 }
 
 /** Kartın yuvaları kullanım sırasıyla: ön, yan, arka, ifadeler, pozlar. */

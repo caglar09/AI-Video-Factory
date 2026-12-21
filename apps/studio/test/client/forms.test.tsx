@@ -82,6 +82,31 @@ describe("NewEpisodeForm", () => {
     expect(api.creates[0]).toMatchObject({ videoPreset: "tiktok", projectId: "project-1", motionMode: "vector", vertical: true, captions: true, short: false, providerId: "fake:video", agentModels: { director: "claude-haiku-5-5" } });
   });
 
+  it("gerçekçi modda kimlik kartı hazır karakterleri seçtirir (en çok 4) ve cardCharacters olarak yollar; vektörde gizlenir", async () => {
+    const api = mockApi();
+    const cards = ["a", "b", "c", "d", "e"].map((id) => ({ id, name: `Kişi ${id}` }));
+    renderIn(<NewEpisodeForm cardOptions={cards} />);
+    expect(screen.getByTestId("card-picker")).toBeTruthy();
+    for (const id of ["a", "b", "c", "d"]) fireEvent.click(screen.getByLabelText(`Kişi ${id}`));
+    expect((screen.getByLabelText("Kişi e") as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText("Kişi d"));
+    expect((screen.getByLabelText("Kişi e") as HTMLInputElement).disabled).toBe(false);
+    fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Kişiler" } });
+    await submit();
+    expect(api.creates[0]).toMatchObject({ cardCharacters: ["a", "b", "c"] });
+    pickMode("vector");
+    expect(screen.queryByTestId("card-picker")).toBeNull();
+  });
+
+  it("kimlik kartı seçeneği yoksa seçici görünmez ve cardCharacters yollanmaz", async () => {
+    const api = mockApi();
+    renderIn(<NewEpisodeForm />);
+    expect(screen.queryByTestId("card-picker")).toBeNull();
+    fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Konu" } });
+    await submit();
+    expect(api.creates[0]).not.toHaveProperty("cardCharacters");
+  });
+
   it("prefills a video work's preset, cast, project and selected models for another attempt", async () => {
     const api = mockApi();
     const presenterId = "a".repeat(32), castId = "b".repeat(32);

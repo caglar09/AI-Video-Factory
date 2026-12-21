@@ -972,6 +972,18 @@ function ShotDetail({
                 <span className="text-muted"> · {t("prod.effect", { name: shot.ambience })}</span>
               )}
             </dd>
+            {state.refPlans?.[shot.id] && (
+              <>
+                <dt className="text-muted">{t("shots.refs")}</dt>
+                <dd data-testid="ref-plan">{t(`shots.refs.${state.refPlans[shot.id]!.mode}`, { sent: state.refPlans[shot.id]!.sent, limit: state.refPlans[shot.id]!.limit })} · {state.refPlans[shot.id]!.items.join(", ")}</dd>
+              </>
+            )}
+            {qa?.identity && qa.identity.length > 0 && (
+              <>
+                <dt className="text-muted">{t("shots.identity")}</dt>
+                <dd data-testid="identity-scores">{qa.identity.filter((i) => i.present).map((i) => `${i.name} ${i.score}/10`).join(" · ") || "—"}</dd>
+              </>
+            )}
             {(qa || rv) && (
               <>
                 <dt className="text-muted">{t("shots.score")}</dt>

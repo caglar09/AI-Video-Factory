@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalizedError, msg } from "@ys/core";
@@ -99,4 +99,19 @@ export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (it
   await Promise.all(workers);
   if (failure) throw failure.error;
   return results;
+}
+
+/** Klibin sonuna yakın bir kareyi JPEG olarak çıkarır (ffmpeg; kimlik denetimi için). */
+export async function clipLastFrame(bytes: Uint8Array, ext: string, durationSec: number): Promise<Uint8Array> {
+  const dir = await mkdtemp(join(tmpdir(), "ys-clipframe-"));
+  try {
+    const file = join(dir, `clip.${ext}`);
+    const out = join(dir, "last.jpg");
+    await writeFile(file, bytes);
+    const at = Math.max(0, durationSec - 0.3).toFixed(2);
+    await runMediaTool("ffmpeg", ["-y", "-v", "error", "-ss", at, "-i", file, "-frames:v", "1", "-q:v", "3", out]);
+    return new Uint8Array(await readFile(out));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 }

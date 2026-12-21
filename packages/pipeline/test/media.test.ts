@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Gerçek ffmpeg/ffprobe çalıştırılmaz: execFile sahte, son çağrının argümanları saklanır.
-const proc = vi.hoisted(() => ({ calls: [] as { cmd: string; args: string[] }[], stdout: "", stderr: "", fileSeen: false }));
+const proc = vi.hoisted(() => ({ calls: [] as { cmd: string; args: string[] }[], stdout: "", stderr: "", fileSeen: false, writeOut: false }));
 vi.mock("node:child_process", async () => {
   const fs = await import("node:fs");
   return {
@@ -10,13 +10,14 @@ vi.mock("node:child_process", async () => {
       proc.calls.push({ cmd, args });
       // ffprobe çağrıldığında geçici dosya yazılmış olmalı.
       if (cmd === "ffprobe") proc.fileSeen = fs.existsSync(args.at(-1)!);
+      if (proc.writeOut && cmd === "ffmpeg") fs.writeFileSync(args.at(-1)!, Buffer.from([7, 8, 9]));
       if (proc.stdout === "çök") cb(new Error("ffprobe yok"));
       else cb(null, { stdout: proc.stdout, stderr: proc.stderr });
     },
   };
 });
 
-const { detectSilences, mapLimit, normalizeClip, probeDurationMs } = await import("../src/media.ts");
+const { clipLastFrame, detectSilences, mapLimit, normalizeClip, probeDurationMs } = await import("../src/media.ts");
 
 beforeEach(() => {
   proc.calls = [];
@@ -24,6 +25,16 @@ beforeEach(() => {
 });
 
 describe("medya araçları", () => {
+  it("klibin sonuna yakın kareyi çıkarır; kısa klipte başa sıkışır, geçici klasör silinir", async () => {
+    proc.writeOut = true;
+    expect([...(await clipLastFrame(new Uint8Array([1]), "mp4", 5))]).toEqual([7, 8, 9]);
+    expect(proc.calls[0]!.args[proc.calls[0]!.args.indexOf("-ss") + 1]).toBe("4.70");
+    await clipLastFrame(new Uint8Array([1]), "webm", 0.1);
+    expect(proc.calls[1]!.args[proc.calls[1]!.args.indexOf("-ss") + 1]).toBe("0.00");
+    expect(existsSync(proc.calls[0]!.args.at(-1)!)).toBe(false);
+    proc.writeOut = false;
+  });
+
   it("ffprobe süresini milisaniyeye çevirir ve geçici klasörü siler", async () => {
     proc.stdout = "12.3456\n";
     expect(await probeDurationMs(new Uint8Array([1, 2]), "mp3")).toBe(12346);

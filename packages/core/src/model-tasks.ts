@@ -81,6 +81,7 @@ export const TOOL_FLOWS: Record<ToolId, readonly FlowStep[]> = {
     { key: "shots", task: "shot-plan" },
     { key: "keyframes", task: "image", optional: true },
     { key: "clips", task: "clip", optional: true },
+    { key: "identity", task: "frame-review", optional: true },
     { key: "review", task: "frame-review" },
     { key: "package", task: "package" },
     { key: "render" },

@@ -300,4 +300,61 @@ describe("kimlik denetimi", () => {
     const sheets = callsOf("identityChecker").map((c) => (c.args[0] as { characters: { sheet: unknown }[] }).characters[0]!.sheet);
     expect(sheets[0]).toBe(sheets[1]);
   });
+
+  describe("klip kimlik denetimi", () => {
+    async function clipState(h: Harness, input: object = {}, extra: Partial<EpisodeState> = {}) {
+      h.store.map.set("assets/kf.png", await png("#444"));
+      return ready(h, { shots: [shot("a", { kind: "ai_clip", characterIds: ["c2"], locationId: "l1" })], keyframes: { a: { key: "assets/kf.png", mimeType: "image/png" } } as never, ...extra }, input);
+    }
+    const frame = async () => new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 3, background: "#fff" } }).jpeg().toBuffer());
+
+    it("son kare kimliği tutarsa klip korunur; tutmazsa atılır ve çekim resim kalır", async () => {
+      const calls: number[] = [];
+      const h = harness({ clipFrame: async (_b, ext, sec) => (calls.push(sec), ext, frame()) });
+      onAgent("identityChecker", () => verdict(9, true, []));
+      let state = await h.pipeline.run(await clipState(h), { only: "clips" });
+      expect(state.clips!.a).toBeTruthy();
+      expect(calls).toHaveLength(1);
+      const h2 = harness({ clipFrame: async () => frame() });
+      onAgent("identityChecker", () => verdict(3));
+      state = await h2.pipeline.run(await clipState(h2), { only: "clips" });
+      expect(state.clips!.a).toBeUndefined();
+      expect(h2.logs.some((l) => l.includes("klip atıldı"))).toBe(true);
+    });
+
+    it("denetim çalışmazsa klip korunur; kartsız çekimde ve qa kapalıyken denetim yok", async () => {
+      const h = harness({ clipFrame: async () => { throw new Error("ffmpeg yok"); } });
+      onAgent("identityChecker", () => verdict(1));
+      let state = await h.pipeline.run(await clipState(h), { only: "clips" });
+      expect(state.clips!.a).toBeTruthy();
+      expect(h.logs.some((l) => l.includes("kimlik denetimi yapılamadı (ffmpeg yok)"))).toBe(true);
+      const h2 = harness({ clipFrame: async () => frame() });
+      state = await h2.pipeline.run(await clipState(h2, { qa: false }), { only: "clips" });
+      expect(state.clips!.a).toBeTruthy();
+      const h3 = harness({ clipFrame: async () => frame() });
+      state = await h3.pipeline.run(await clipState(h3, {}, { cardCast: {} }), { only: "clips" });
+      expect(state.clips!.a).toBeTruthy();
+      expect(callsOf("identityChecker")).toHaveLength(0);
+    });
+
+    it("varsayılan kare çıkarıcı webm uzantısını da seçer (ffmpeg olmadan hata günlüğe düşer, klip kalır)", async () => {
+      const h = harness();
+      onAgent("identityChecker", () => verdict(1));
+      const state = await h.pipeline.run(await clipState(h), { only: "clips" });
+      expect(state.clips!.a).toBeTruthy();
+    });
+  });
+
+  it("stili karttan kilitle: karakterin kayıtlı stili bölüm stilinin ön ekinin yerine geçer", async () => {
+    const h = harness();
+    inspector();
+    onAgent("identityChecker", () => verdict(9, true, []));
+    const id = await ready(h);
+    const { CharacterRepository } = await import("../src/characters.ts");
+    const repo = new CharacterRepository(h.store);
+    const c = (await repo.list())[0]!;
+    await repo.update(c.id, { artStyle: "  photoreal film still  " });
+    await h.pipeline.run(id, { only: "keyframes" });
+    expect(h.gateway.requests.find((r) => r.run.refId === "a")!.req.prompt).toMatch(/^photoreal film still\./);
+  });
 });

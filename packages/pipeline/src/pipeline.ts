@@ -143,7 +143,7 @@ import { EpisodeRepo } from "./actions.ts";
 import { loadLessons, mergeLessons, saveLessons, topLessons, type LessonBook } from "./lessons.ts";
 import { invalidateFrom, missingSelections, newEpisodeState } from "./actions.ts";
 import { alignWords } from "./align.ts";
-import { detectSilences, mapLimit, normalizeClip, probeDurationMs } from "./media.ts";
+import { clipLastFrame, detectSilences, mapLimit, normalizeClip, probeDurationMs } from "./media.ts";
 import { anonymizeNames, castAliases } from "./names.ts";
 import { CharacterRepository } from "./characters.ts";
 import { DEFAULT_REF_LIMIT, joinSheet, loadCardCharacter, planShotRefs, rankCardImages, type CardCharacter } from "./card-refs.ts";
@@ -372,6 +372,8 @@ export interface PipelineDeps {
   analyzeRender?: typeof auditRenderedVideo;
   /** Konuşma denetiminde yalnız medya çözümleme sınırı değiştirilebilir. */
   analyzeVoice?: VoiceMeasure;
+  /** Klibin son karesini çıkarır (kimlik denetimi); testlerde ffmpeg yerine sahte verilir. */
+  clipFrame?: typeof clipLastFrame;
 }
 
 export interface RunEpisodeOptions {
@@ -1047,6 +1049,25 @@ export class EpisodePipeline {
     } catch (e) {
       this.log(msg("log.identity.checkFailed", { shot: shot.id, error: errorText(e) }));
       return qa;
+    }
+  }
+
+  /**
+   * Kimlik kartlı karakter içeren çekimde klibin son karesi kimlik denetiminden geçmezse klip atılır, çekim hareketlendirilmiş
+   * resim (still) olarak kalır. Denetim çalışmazsa klip korunur.
+   */
+  private async clipKeepsIdentity(state: EpisodeState, shot: PlannedShotState, file: AssetRef, sec: number): Promise<boolean> {
+    if (state.input.qa === false || !(shot.characterIds ?? []).some((id) => state.cardCast?.[id])) return true;
+    try {
+      const ext = file.key.split(".").pop()!;
+      const frame = await (this.deps.clipFrame ?? clipLastFrame)(await this.bytes(file.key), ext, sec);
+      const qa = await this.withIdentity(state, shot, { ...file, mimeType: "image/jpeg" }, frame, { score: 10, passed: true, issues: [], attempts: 1 });
+      if (qa.passed) return true;
+      this.log(msg("log.identity.clipDropped", { shot: shot.id }));
+      return false;
+    } catch (e) {
+      this.log(msg("log.identity.checkFailed", { shot: shot.id, error: errorText(e) }));
+      return true;
     }
   }
 
@@ -2946,11 +2967,22 @@ export class EpisodePipeline {
     const style = state.style;
     if (!style) throw new LocalizedError(msg("err.missing", { what: "style" }));
     const { refs, text } = await this.shotReferences(state, stage, prompt, characterIds, locationId, refId as string, signal);
+    // Stili karttan kilitle: kartlı karakterin kayıtlı stili varsa bölüm stilinin ön ekinin yerine geçer.
+    const cards = state.cardCast ?? {};
+    let prefix = style.promptPrefix;
+    for (const id of characterIds ?? []) {
+      if (!cards[id]) continue;
+      const lock = (await this.cardOf(cards[id]!)).artStyle;
+      if (lock) {
+        prefix = lock;
+        break;
+      }
+    }
     return this.deps.gateway.generate(
       {
         capability: refs.length ? "i2i_multiref" : "t2i",
         quality: state.input.tier === "premium" ? "hero" : "standard",
-        prompt: [style.promptPrefix, anonymizeNames(prompt, state.cast?.characters ?? []), text, FRAME_RULES].filter(Boolean).join(". "),
+        prompt: [prefix, anonymizeNames(prompt, state.cast?.characters ?? []), text, FRAME_RULES].filter(Boolean).join(". "),
         negativePrompt: [...style.negativeRules, FRAME_NEGATIVE].join(", "),
         aspectRatio: this.aspect(state),
         refs,
@@ -3518,7 +3550,9 @@ export class EpisodePipeline {
               ...this.runOptions(state, "clips", opts.signal, shot.id),
             },
           );
-          clips[shot.id] = { key: res.files[0]!.key, mimeType: res.files[0]!.mimeType, durationSec: clipSec, providerId: res.providerId };
+          const file = res.files[0]!;
+          if (!(await this.clipKeepsIdentity(state, shot, file, clipSec))) return;
+          clips[shot.id] = { key: file.key, mimeType: file.mimeType, durationSec: clipSec, providerId: res.providerId };
           await this.save(state);
           this.log(msg("log.clip.done", { shot: shot.id, provider: res.providerId }));
         } catch (e) {
