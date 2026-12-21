@@ -1,5 +1,5 @@
-import { llmBilling, MODEL_TASKS, routingView, type RoutingProviderInfo } from "@ys/core/model-tasks";
-import { acpChoice, MODEL_CHOICES, openaiChoice } from "@ys/core/models";
+import { buildModelCatalog, modelsFor } from "@ys/core/model-catalog";
+import { MODEL_TASKS, routingView, type RoutingProviderInfo } from "@ys/core/model-tasks";
 import { loadAgentSettings, saveRoutingSettings } from "@ys/pipeline/light";
 import { errorResponse, readJson } from "../../../../lib/api";
 import { catalog, store } from "../../../../lib/server";
@@ -17,25 +17,21 @@ function providerInfos(): RoutingProviderInfo[] {
 async function summary() {
   const settings = await loadAgentSettings(store());
   const providers = providerInfos();
-  const llmOptions = [
-    ...MODEL_CHOICES.map((m) => ({ value: m as string, label: m as string, group: "Claude", billing: "subscription" as const })),
-    ...settings.acp.flatMap((b) => b.models.map((m) => ({ value: acpChoice(b.id, m.id), label: m.name, group: b.label, billing: "subscription" as const }))),
-    ...settings.openaiProviders
-      .filter((p) => p.enabled && Boolean(p.capabilities.chat))
-      .flatMap((p) => p.models.chat!.map((m) => ({ value: openaiChoice(p.id, m), label: m, group: p.label, billing: llmBilling(openaiChoice(p.id, m), settings.openaiProviders) }))),
-  ];
+  const catalog_ = buildModelCatalog({ acp: settings.acp, openaiProviders: settings.openaiProviders, media: providers });
+  const llmOptions = modelsFor(catalog_, "llm").map((m) => ({ value: m.id, label: m.name, group: m.providerLabel, billing: m.billing }));
   const mediaOptions = Object.fromEntries(
     MODEL_TASKS.filter((t) => t.kind === "media").map((t) => [
       t.id,
-      providers
-        .filter((p) => (t as { capabilities: readonly string[] }).capabilities.some((c) => (p.capabilities as readonly string[]).includes(c)))
-        .map((p) => ({ id: p.id, billing: p.billing, local: p.local })),
+      catalog_.models
+        .filter((m) => m.providerId !== "claude" && (t as { capabilities: readonly string[] }).capabilities.some((c) => m.capabilities.includes(c)))
+        .map((m) => ({ id: m.id, label: m.name, group: m.providerLabel, billing: m.billing, local: providers.find((p) => p.id === m.id)?.local ?? false })),
     ]),
   );
   return {
     routing: settings.routing,
     llmOptions,
     mediaOptions,
+    catalog: catalog_,
     tasks: routingView({ routing: settings.routing, roleModels: settings.roleModels, openaiProviders: settings.openaiProviders, providers }),
   };
 }

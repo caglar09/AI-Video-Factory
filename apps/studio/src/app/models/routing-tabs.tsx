@@ -2,15 +2,20 @@
 
 import { useState, type ReactNode } from "react";
 import { useI18n } from "../locale-provider";
+import { CatalogPanel } from "./catalog-panel";
+import { ProvidersPanel } from "./providers-panel";
 import { TaskRouting } from "./task-routing";
 
-/** Ayarlar → Modeller: "Görev yönlendirme" (varsayılan) ve eski "Bağlantılar ve ajan ayrıntıları" sekmeleri. */
+type TabId = "providers" | "catalog" | "routing";
+
+/** Ayarlar → Modeller: 1 Sağlayıcılar → 2 Model kataloğu → 3 Görev yönlendirme. */
 export function RoutingTabs({ children }: { children: ReactNode }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<"routing" | "connections">("routing");
+  const [tab, setTab] = useState<TabId>("providers");
   const tabs = [
-    { id: "routing", label: t("route.tab") },
-    { id: "connections", label: t("route.tab.connections") },
+    { id: "providers", label: `1. ${t("route.tab.providers")}` },
+    { id: "catalog", label: `2. ${t("route.tab.catalog")}` },
+    { id: "routing", label: `3. ${t("route.tab")}` },
   ] as const;
   return (
     <div className="grid gap-4">
@@ -28,8 +33,10 @@ export function RoutingTabs({ children }: { children: ReactNode }) {
           </button>
         ))}
       </div>
-      <div hidden={tab !== "routing"}>{tab === "routing" && <TaskRouting />}</div>
-      <div hidden={tab !== "connections"}>{children}</div>
+      {/* Gelişmiş ayar kartları sekme değişince durumunu kaybetmesin: gizlenir, kaldırılmaz. */}
+      <div hidden={tab !== "providers"}><ProvidersPanel>{children}</ProvidersPanel></div>
+      {tab === "catalog" && <CatalogPanel onGoProviders={() => setTab("providers")} />}
+      {tab === "routing" && <TaskRouting onGoProviders={() => setTab("providers")} />}
     </div>
   );
 }

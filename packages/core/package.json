@@ -8,6 +8,7 @@
     "./rules": "./src/rules.ts",
     "./models": "./src/models.ts",
     "./model-tasks": "./src/model-tasks.ts",
+    "./model-catalog": "./src/model-catalog.ts",
     "./config": "./src/config.ts",
     "./openai-providers": "./src/openai-providers.ts",
     "./openai-network": "./src/openai-network.ts",
