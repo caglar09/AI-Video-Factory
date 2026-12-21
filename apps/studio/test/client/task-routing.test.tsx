@@ -26,10 +26,10 @@ describe("TaskRouting", () => {
     renderIn(<TaskRouting />);
     expect((await screen.findAllByText(/Yazıdan resim \(t2i\)/)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/Örnekten resim \(i2i_multiref\)/).length).toBeGreaterThan(0);
-    fireEvent.click(document.querySelector("#slot-image-0")!);
-    fireEvent.mouseDown(screen.getByRole("option", { name: "img · ücretsiz" }));
-    fireEvent.click(document.querySelector("#slot-image-1")!);
-    fireEvent.mouseDown(screen.getByRole("option", { name: "img · ücretli" }));
+    fireEvent.change(document.querySelector("#slot-image-0-provider")!, { target: { value: "Yerel" } });
+    fireEvent.change(document.querySelector("#slot-image-0")!, { target: { value: "local:img" } });
+    fireEvent.change(document.querySelector("#slot-image-1-provider")!, { target: { value: "fal.ai" } });
+    fireEvent.change(document.querySelector("#slot-image-1")!, { target: { value: "fal:img" } });
     expect(screen.getByText("Bu yedek ücretli ve izin kapalı: kullanılmaz.")).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Yedekler ücretliyse de denensin/));
     expect(screen.queryByText("Bu yedek ücretli ve izin kapalı: kullanılmaz.")).toBeNull();
@@ -43,8 +43,9 @@ describe("TaskRouting", () => {
     const put = vi.fn(async (_url: string, init?: RequestInit) => json({ ...summary, routing: JSON.parse(String(init?.body)) }));
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => (init?.method === "PUT" ? put(url, init) : json(summary))));
     renderIn(<TaskRouting />);
-    fireEvent.click(await screen.findByLabelText("Birincil model", { selector: "#slot-story-0" }));
-    fireEvent.mouseDown(screen.getByRole("option", { name: "claude-haiku-5-5" }));
+    await screen.findAllByText(/Yazıdan resim \(t2i\)/);
+    fireEvent.change(document.querySelector("#slot-story-0-provider")!, { target: { value: "Claude" } });
+    fireEvent.change(document.querySelector("#slot-story-0")!, { target: { value: "claude-haiku-5-5" } });
     fireEvent.click(screen.getByText("Yönlendirmeyi kaydet"));
     await waitFor(() => expect(put).toHaveBeenCalled());
     expect(JSON.parse(String(put.mock.calls[0]![1]!.body)).tasks.story.models).toEqual(["claude-haiku-5-5"]);
@@ -68,6 +69,15 @@ describe("TaskRouting", () => {
     expect(await screen.findByText("Bu yedek ücretli ve izin kapalı: kullanılmaz.")).toBeTruthy();
     fireEvent.click(screen.getByText("Yönlendirmeyi kaydet"));
     await waitFor(() => expect(screen.queryByText("Kaydedildi: bir sonraki çalıştırmada geçerli olur.")).toBeNull());
+  });
+
+  it("clears a slot when its provider is changed and keeps the provider of a saved model", async () => {
+    const saved = { ...summary, routing: { tasks: { story: { models: ["claude-haiku-5-5"], allowPaidFallback: false } } } };
+    renderIn(<TaskRouting initial={saved as never} />);
+    const provider = document.querySelector("#slot-story-0-provider") as HTMLSelectElement;
+    expect(provider.value).toBe("Claude");
+    fireEvent.change(provider, { target: { value: "" } });
+    expect(document.querySelector("#slot-story-0")).toBeNull();
   });
 
   it("shows an API error message when saving fails and picks LLM models", async () => {
