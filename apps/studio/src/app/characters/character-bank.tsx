@@ -15,6 +15,9 @@ export interface BankJob {
 
 const LINES = ["outline", "flat", "sketch", "ink"] as const;
 
+/** Banka çizim işinin kimliği (`CHARACTER_BANK_ID` ile aynı). */
+const BANK_JOB_ID = "character-bank";
+
 export function CharacterBank({ initial, series, initialJob, hideList = false }: { initial: LibraryCharacter[]; series: string[]; initialJob: BankJob | null; hideList?: boolean }) {
   const { t, locale } = useI18n();
   const [characters, setCharacters] = useState(initial);
@@ -46,6 +49,13 @@ export function CharacterBank({ initial, series, initialJob, hideList = false }:
       return false;
     }
     return true;
+  };
+
+  const cancel = async () => {
+    setError(undefined);
+    const res = await fetch("/api/jobs/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ episodeId: BANK_JOB_ID }) });
+    if (!res.ok) setError(await res.text());
+    await reload();
   };
 
   const add = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -121,12 +131,14 @@ export function CharacterBank({ initial, series, initialJob, hideList = false }:
           <button type="submit" className="btn" disabled={running}>
             {t("bank.add.submit")}
           </button>
+          {running && <button type="button" className="btn-ghost" onClick={() => void cancel()}>{t("bank.job.cancel")}</button>}
           <span className="text-xs text-muted">{t("bank.add.cost")}</span>
         </div>
         {job && (
           <div className={`text-sm ${job.status === "error" ? "text-bad" : job.status === "done" ? "text-ok" : "text-muted"}`} role="status">
             {t(job.status === "running" ? "bank.job.running" : job.status === "done" ? "bank.job.done" : "bank.job.error")}
-            {job.status !== "done" && job.log.length > 0 && <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-xs">{job.log.slice(-6).join("\n")}</pre>}
+            {job.log.length > 0 && <p className="mt-1 text-xs">{t("bank.job.lastStep")}: <code>{job.log[job.log.length - 1]}</code></p>}
+            {job.status !== "done" && job.log.length > 0 && <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap text-xs">{job.log.slice(-12).join("\n")}</pre>}
           </div>
         )}
         {error && <p className="text-sm text-bad" role="alert">{error}</p>}

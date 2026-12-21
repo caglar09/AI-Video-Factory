@@ -108,9 +108,37 @@ export function spawnCliJob(options: SpawnCliJobOptions): CliJob {
 /** Çalışan bir CLI işini sonlandırır. */
 export function cancelCliJob(job: CliJob | undefined): void {
   if (job?.status === "running") {
-    job.child?.kill();
+    killTree(job.child);
     job.log.push("İptal edildi.");
   }
+}
+
+/**
+ * Alt süreci ve torunlarını (tsx → node → Claude Code) sonlandırır: iş `detached` olduğundan kendi süreç grubunun lideridir,
+ * yalnız `child.kill()` torunları ve yeniden deneme döngüsünü ayakta bırakabiliyordu. Kapanmazsa 3 sn sonra SIGKILL.
+ */
+export function killTree(child: ChildProcess | undefined, platform = process.platform): void {
+  if (!child) return;
+  const pid = child.pid;
+  if (platform === "win32") {
+    if (pid) {
+      try { spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }).on("error", () => child.kill()); return; } catch { /* aşağıda tek süreç kapatılır */ }
+    }
+    child.kill();
+    return;
+  }
+  const signalGroup = (signal: NodeJS.Signals) => {
+    try {
+      if (pid) process.kill(-pid, signal);
+      else child.kill(signal);
+    } catch {
+      child.kill(signal);
+    }
+  };
+  signalGroup("SIGTERM");
+  const timer = setTimeout(() => signalGroup("SIGKILL"), 3000);
+  timer.unref?.();
+  child.once("exit", () => clearTimeout(timer));
 }
 
 /** Dışarıya `child` referansı ve değiştirilebilir log dizisi sızdırmayan görünüm üretir. */
