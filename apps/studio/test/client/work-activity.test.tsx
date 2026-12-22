@@ -351,6 +351,33 @@ describe("work failure explanation and summary", () => {
   });
 });
 
+describe("elle durdurulan iş", () => {
+  it.each(["photo", "character"] as const)("%s: hata sayılmaz, 'Durdu' yazar ve 'Yeniden dene' ile sürdürülür", async (kind) => {
+    const api = vi.fn(async (_url: string, _init?: RequestInit) => json({ job: { status: "running" } }));
+    vi.stubGlobal("fetch", api);
+    renderIn(
+      <WorkLivePanel
+        initialWork={baseWork({ kind, stoppedAt: "2026-12-04T10:01:00.000Z" })}
+        initialJob={null}
+        initialStatus={{ status: "draft", stage: "generate" }}
+        title="Red bicycle"
+        subtitle="Photo"
+      />,
+    );
+    expect(screen.getByText(tr("job-failure.hub.cardStopped"))).toBeTruthy();
+    expect(screen.queryByText(tr("work.status.draft"))).toBeNull();
+    expect(screen.getByRole("region", { name: tr("job-failure.stopped.title", { step: tr("work.stage.generate") }) }).textContent).toContain(tr("job-failure.stopped.next"));
+    fireEvent.click(screen.getByRole("button", { name: kind === "photo" ? tr("projects.detail.retryPhoto") : tr("work.fail.retry") }));
+    await waitFor(() => expect(router.refresh).toHaveBeenCalled());
+    expect(JSON.parse(String(api.mock.calls[0]![1]!.body))).toMatchObject({ workId: "w1" });
+  });
+
+  it("yeniden çalışırken ya da durdurulmamış taslakta kutu çıkmaz", () => {
+    expect(describeWorkFailure(baseWork({ stoppedAt: "t" }), { status: "running", stage: "generate" }, "tr")).toBeNull();
+    expect(describeWorkFailure(baseWork(), { status: "draft", stage: "generate" }, "tr")).toBeNull();
+  });
+});
+
 describe("WorkLivePanel polling", () => {
   it("polls after settlement, handles transient fetch error, stops on completion, and aborts on unmount", async () => {
     vi.useFakeTimers();

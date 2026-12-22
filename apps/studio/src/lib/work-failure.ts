@@ -85,8 +85,20 @@ function pickNextStepKey(error: WorkError | undefined, work: WorkState): { key: 
 
 /** Hatalı veya takılmış iş için üst özet bilgilerini (ne başarısız oldu, neden, sonraki adım) üretir. */
 export function describeWorkFailure(work: WorkState, status: WorkStatusInfo, locale: Locale): WorkFailureExplanation | null {
-  if (status.status !== "error" && status.status !== "stalled") return null;
+  const stopped = Boolean(work.stoppedAt) && status.status !== "running";
+  if (!stopped && status.status !== "error" && status.status !== "stalled") return null;
   const t = translator(locale);
+  // Elle durdurulan iş hata değildir ama sürdürülebilmelidir: aynı kutu, kendi sözü ve "Yeniden dene" ile çıkar.
+  if (stopped) {
+    return {
+      stalled: true,
+      stage: status.stage,
+      title: t("job-failure.stopped.title", { step: resolveStageLabel(t, status.stage) }),
+      reason: t("job-failure.stopped.reason"),
+      nextStep: t("job-failure.stopped.next"),
+      tryAnotherModelHref: tryAnotherModelHref(work),
+    };
+  }
   const stage = status.status === "stalled" ? (status.stage ?? work.activeStage ?? work.lastError?.stage) : (work.lastError?.stage ?? status.stage);
   const stageLabel = resolveStageLabel(t, stage);
   const lastErrorEntry = [...(work.activity ?? [])].reverse().find((entry) => entry.level === "error");

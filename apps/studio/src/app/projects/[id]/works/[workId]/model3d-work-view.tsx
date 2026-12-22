@@ -138,7 +138,7 @@ export function Model3dWorkView({
             <h1 className="break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1>
             <p className="mt-1 break-words text-sm text-muted [overflow-wrap:anywhere]">{recipe?.summary ?? String(work.input.prompt ?? "")}</p>
           </div>
-          <StatusChip status={effectiveStatus.status} />
+          <StatusChip status={effectiveStatus.status} stopped={Boolean(work.stoppedAt)} />
         </div>
         {running && <p role="status" aria-live="polite" className="text-sm text-accent">{t("model3d.working")}</p>}
         {work.waitingFor === "preview" && !running && <p role="status" aria-live="polite" className="text-sm text-muted">{t("model3d.waitingNotice")}</p>}

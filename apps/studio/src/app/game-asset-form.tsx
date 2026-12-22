@@ -23,7 +23,7 @@ import { spentText } from "../lib/limit.ts";
 
 interface Character { id: string; name: string; identityCard?: CharacterIdentityCard | null }
 interface Item { index: number; status: "pending" | "submitted" | "unknown" | "done" | "failed" | "review"; outputKey?: string; priceKnown?: false; providerId?: string; transparencyKey?: string; transparencyStatus?: string; transparencyIssues?: string[]; paidImageCostMicroUsd: number }
-interface Work { id: string; projectId: string; kind?: WorkState["kind"]; createdAt?: string; done: Record<string, string>; approved: Record<string, string>; waitingFor?: string; costRequest?: CostRequest; activeStage?: string; heartbeatAt?: string; input: Record<string, unknown>; items?: Item[]; lastError?: { stage?: string; message: string; at?: string; text?: Msg; provider?: string; model?: string }; activity?: WorkActivityEntry[] }
+interface Work { id: string; projectId: string; kind?: WorkState["kind"]; createdAt?: string; done: Record<string, string>; approved: Record<string, string>; waitingFor?: string; costRequest?: CostRequest; activeStage?: string; heartbeatAt?: string; stoppedAt?: string; input: Record<string, unknown>; items?: Item[]; lastError?: { stage?: string; message: string; at?: string; text?: Msg; provider?: string; model?: string }; activity?: WorkActivityEntry[] }
 interface WorkResponse { work?: Work; job?: JobView | null; status?: WorkStatusInfo; error?: string }
 
 const assetUrl = (key: string) => `/api/assets/${key.split("/").map(encodeURIComponent).join("/")}`;
@@ -217,7 +217,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
     <aside className="card h-fit space-y-4">
       <div className="sr-only" role="status" aria-live="polite">{busy ? t("gameAsset.working") : work?.waitingFor === "review" ? t("gameAsset.approvalHint") : ""}</div>
       {work ? <>
-        <div className="flex min-w-0 items-start justify-between gap-3"><h2 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]" title={work.id}>{workTitle}</h2><span className="shrink-0"><StatusChip status={effectiveStatus.status} /></span></div><p className="text-sm text-muted">{t("gameAsset.cost")}: {costText}</p>
+        <div className="flex min-w-0 items-start justify-between gap-3"><h2 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]" title={work.id}>{workTitle}</h2><span className="shrink-0"><StatusChip status={effectiveStatus.status} stopped={Boolean(work.stoppedAt)} /></span></div><p className="text-sm text-muted">{t("gameAsset.cost")}: {costText}</p>
         {workState && <>
           <WorkRunningSummary work={workState} job={job} status={effectiveStatus} />
           <WorkFailureSummary work={workState} status={effectiveStatus} onStarted={() => setBusy(true)} hideAnotherModel running={job?.status === "running"} />

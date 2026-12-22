@@ -1202,6 +1202,9 @@ describe("Projeler sayfaları", () => {
     const photoErr = await repo.createWork(rich.id, "photo", { prompt: "Kedi", budgetUsd: 1 });
     photoErr.lastError = { stage: "generate", message: "Sağlayıcı hatası", at: "t" };
     await repo.saveWork(photoErr);
+    const photoStopped = await repo.createWork(rich.id, "photo", { prompt: "Durdurulan kedi", budgetUsd: 1 });
+    photoStopped.stoppedAt = "2026-12-22T10:00:00.000Z";
+    await repo.saveWork(photoStopped);
     const modelWait = await repo.createWork(rich.id, "model3d", { prompt: "Masa" });
     modelWait.waitingFor = "preview";
     await repo.saveWork(modelWait);
@@ -1225,6 +1228,11 @@ describe("Projeler sayfaları", () => {
     // İçine başka iş konmuş eski otomatik proje sıradan projedir.
     expect(richHtml).toContain('data-auto="false"');
     expect(richHtml).toContain(`data-photo-retry="${photoErr.id}"`);
+    // Durdurulan iş hata değildir ama listeden de sürdürülebilir.
+    expect(richHtml).toContain(`data-photo-retry="${photoStopped.id}"`);
+    expect(richHtml).toMatch(/Durdurulan kedi<\/span><span[^>]*>Durdu</);
+    const { default: StoppedTab } = await import("../../src/app/projects/[id]/[tab]/page.tsx");
+    expect(await html(StoppedTab({ params: Promise.resolve({ id: rich.id, tab: "photos" }) }))).toContain(`data-photo-retry="${photoStopped.id}"`);
     expect(text(richHtml)).not.toContain("Otomatik video");
     expect(text(richHtml)).toContain("Onay bekleyenler");
     expect(text(richHtml)).toContain("Hatalı veya durmuş üretimler");

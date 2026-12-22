@@ -157,7 +157,7 @@ export function JobsBoard() {
         {shown.map((item) => <li key={keyOf(item)} className="flex items-start gap-2">
           {deletable(item) ? <input type="checkbox" className="mt-4" aria-label={t("jobs.hub.delete.select", { title: item.title })} checked={checked.has(keyOf(item))} onChange={() => toggle(item)} /> : <span className="w-[13px] shrink-0" aria-hidden />}
           <button type="button" aria-pressed={selected.id === item.id} onClick={() => { setSelectedId(item.id); setPinned(item); }} className={`card grid min-w-0 flex-1 gap-1 p-3 text-left transition hover:border-accent ${selected.id === item.id ? "border-accent" : ""}`}>
-            <span className="flex flex-wrap items-center gap-2"><HubStatus item={item} t={t} /><span className="text-xs text-muted">{t(`work.kind.${item.kind}.title` as MessageKey)}{item.projectName ? ` · ${item.projectName}` : ""}</span></span>
+            <span className="flex flex-wrap items-center gap-2"><StatusChip status={item.status} stopped={item.cardState === "stopped"} /><span className="text-xs text-muted">{t(`work.kind.${item.kind}.title` as MessageKey)}{item.projectName ? ` · ${item.projectName}` : ""}</span></span>
             <span className="break-words font-medium [overflow-wrap:anywhere]">{item.title}</span>
             <span className="text-xs text-muted">{summaryLine(item, t)}</span>
           </button>
@@ -198,7 +198,7 @@ function JobDetail({ item, outside, busy, onDelete }: { item: HubItem; outside: 
       : action === "other-model" && item.projectId && item.kind !== "video"
         ? tryAnotherModelHref({ ...item, projectId: item.projectId }) : item.href;
   return <section className="card grid content-start gap-3" aria-label={item.title}>
-    <div className="flex flex-wrap items-center gap-2"><HubStatus item={item} t={t} /><h2 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]">{item.title}</h2></div>
+    <div className="flex flex-wrap items-center gap-2"><StatusChip status={item.status} stopped={item.cardState === "stopped"} /><h2 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]">{item.title}</h2></div>
     {outside && <p className="text-xs text-muted">{t("jobs.hub.notInFilter")}</p>}
     <p className="text-sm">{summaryLine(item, t)}</p>
     {item.status === "stalled" && <p className="text-sm text-muted">{t("jobs.hub.stalledHelp")}</p>}
@@ -212,10 +212,4 @@ function JobDetail({ item, outside, busy, onDelete }: { item: HubItem; outside: 
       {item.activity.length ? <ul className="mt-1 divide-y divide-line/40">{item.activity.map((entry, i) => <ActivityLine key={`${entry.at}-${i}`} entry={entry} />)}</ul> : <p className="mt-1 text-sm text-muted">{t(item.kind === "video" ? "jobs.hub.noLogVideo" : "jobs.hub.noEvents")}</p>}
     </div>
   </section>;
-}
-
-function HubStatus({ item, t }: { item: HubItem; t: T }) {
-  return item.cardState === "stopped"
-    ? <span className="rounded-full border border-line px-2 py-0.5 text-xs text-muted">{t("job-failure.hub.cardStopped")}</span>
-    : <StatusChip status={item.status} />;
 }
