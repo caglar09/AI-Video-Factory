@@ -192,6 +192,8 @@ pnpm ys episode new --topic "Osmanlı'da kahvehane yasakları" --lang tr --minut
 
 | Seçenek | Değerler |
 | --- | --- |
+| `--look` | `animation`, `drawing` ya da `realistic`: hareket modunu, stili ve kare denetimini seçer. `--motion` verilirse o kazanır. |
+| `--motion-brief` | Hangi çekimler nasıl hareket etsin, en çok 300 karakter (`vector` dışında). `--budget` yoksa ücretli klipler, çekimler belli olunca ayrıca sorulur. |
 | `--motion` | `vector`, `still`, `mixed` ya da `animated`. Verilmezse mod `still`, `--clips` 0'dan büyükse `mixed` olur. |
 | `--clips` | AI klip oranı, 0–1. |
 | `--tier` | Varsayılan `economy`. |
@@ -402,7 +404,7 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `episode_show`: bölüm özetini, bekleyen onay kapılarını, `draftBelow` sahnelerini, yayın paketini ve maliyetleri gösterir (`timeline` içermez).
   - `episode_status`: canlı `runStatusOf`, `progressOf`, etkin `run.lock.json` kilidi ve bu MCP sunucusunun başlattığı işlerin redakte edilmiş son günlük satırlarını döner.
   - `episode_estimate`: Stüdyo `POST /api/estimate` ile aynı ücretsiz maliyet ve süre tahminini hesaplar.
-  - `episode_create`: Stüdyo doğrulamasıyla normal konudan bölüm oluşturur (`startRun` varsayılanı `false`; `run --until script` başlatmak için `startRun: true` verin; isteğe bağlı `wait` saniyesi).
+  - `episode_create`: Stüdyo doğrulamasıyla normal konudan bölüm oluşturur (`look`, `motionMode`, `motionBrief`, `aspect`; `startRun` varsayılanı `false`; `run --until script` başlatmak için `startRun: true` verin; isteğe bağlı `wait` saniyesi).
   - `episode_create_footage`: `YS_MCP_ALLOWED_DIRS` içindeki yerel video/resim dosyalarından dikey footage Short oluşturur (`targetSec`, `overlays`, `narration`, `transcribe`, `startRun`, `wait`).
   - `episode_create_motion`: hareketli grafik filmi bölümü oluşturur (`topic`/`brief`, `sec`, `vertical`, `colors`, `YS_MCP_ALLOWED_DIRS` içinden isteğe bağlı `assets`, `narration`, `startRun`, `wait`).
   - `episode_create_youtube`: YouTube analizi bölümü oluşturur (`url`, zorunlu `rightsConfirmed: true`, `count`, `minSec`, `maxSec`, `transcribe`, `startRun`, `wait`).
@@ -433,7 +435,7 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `work_approve`: Stüdyo kapılarıyla aynı onay/yeniden kurma işlemlerini yürütür (`model3d`: `approve`/`rebuild` veya `gate: "preview"`; `game-asset`: `approve: "review"` veya `gate: "review"`).
   - `work_cancel`: bu MCP sunucusunun başlattığı çalışan Media Studio işi CLI sürecini iptal eder.
   - `work_outputs`: işin çıktılarını ve galeri öğelerini döner; onaylı `game-asset` atlas dosyalarını (`manifest.json`, `sheet.png`, `preview.png`) yalnızca `YS_MCP_ALLOWED_DIRS` içindeki bir klasöre dışa aktarabilir (`overwrite: true` verilmedikçe mevcut dosyaların üzerine yazmayı reddeder).
-  - `styles_list`: tüm yerleşik stilleri kimlik, yerelleştirilmiş ad, palet/çizgi/doku bilgisi ve kayıtlı örnek görsel anahtarlarıyla listeler (ücretsiz).
+  - `styles_list`: tüm yerleşik stilleri kimlik, yerelleştirilmiş ad, grup, gerçekçi işareti, palet/çizgi/doku bilgisi ve kayıtlı örnek görsel anahtarlarıyla listeler (ücretsiz).
 - **Ayarlar (Faz 4):**
   - `settings_models_get` / `settings_models_set`: Stüdyo `/api/settings/models` ile aynı doğrulamayı kullanarak ajan başına model seçimlerini (`settings/models.json`) okur ve günceller.
   - `settings_providers_get`: OpenAI uyumlu sağlayıcıları (gizli anahtar değeri olmadan, yalnız `hasKey: boolean`), salt okunur ACP arka uçlarını (`id`, `label`, model listesi ve `allowed` bayrağı; `command`/`args` olmadan) ve medya sağlayıcılarını döner.

@@ -365,6 +365,24 @@ describe("apps/mcp server and jobs", () => {
     }
   });
 
+  it("episode_create and episode_estimate take the look, the motion note and the frame format", async () => {
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const made = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Voyage", look: "realistic", motionBrief: "only the journey scenes", aspect: "1:1" } });
+      expect(made, JSON.stringify(made)).not.toHaveProperty("isError", true);
+      const { input } = await repo.load((made.structuredContent as { episodeId: string }).episodeId);
+      expect(input).toMatchObject({ look: "realistic", motionMode: "animated", motionBrief: "only the journey scenes", stylePack: "photoreal-cinematic", qa: true, width: 1080, height: 1080 });
+      const clash = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Voyage", look: "realistic", stylePack: "flat-explainer" } });
+      expect(clash.isError).toBe(true);
+      const estimate = await conn.client.callTool({ name: "episode_estimate", arguments: { minutes: 1, look: "animation", motionBrief: "slow", aspect: "9:16" } });
+      expect(estimate, JSON.stringify(estimate)).not.toHaveProperty("isError", true);
+      const styles = await conn.client.callTool({ name: "styles_list", arguments: {} });
+      expect((styles.structuredContent as { styles: { id: string; group: string; realistic: boolean }[] }).styles.filter((s) => s.realistic)).toEqual([expect.objectContaining({ id: "photoreal-cinematic", group: "realistic" })]);
+    } finally {
+      await conn.close();
+    }
+  });
+
   it("episode_estimate returns localized episode and photo estimates and validates agentModels", async () => {
     const connEn = await connectTestClient(createDeps("en"));
     const connTr = await connectTestClient(createDeps("tr"));

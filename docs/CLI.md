@@ -47,6 +47,12 @@ intend to regenerate that stage and its downstream results; generation can incur
 Useful options for `episode new`:
 
 - `--motion animated|mixed|still|vector`
+- `--look animation|drawing|realistic`: fills the motion mode, style and frame check for you. `animation` moves the key
+  moments (`mixed`), `drawing` is the vector mode, `realistic` moves every shot, starts from the photoreal style and
+  keeps the frame check on. An explicit `--motion` wins; `realistic` refuses a style pack that is not photoreal.
+- `--motion-brief "only the journey scenes move"`: up to 300 characters, not for vector, film, footage or YouTube
+  episodes. The director picks the moving shots from it; `--motion still` keeps every shot still whatever it says.
+  Without `--budget` the clips are asked separately, after the shots are known and before the first paid clip.
 - `--style-pack auto|custom|<pack>` (list: `pnpm ys styles`)
 - `--line outline|flat|sketch|ink` (default: the pack's line style)
 - `--manual`: stop at the approval gates. Without it the gates are approved automatically, except the render gate while a scene is below the draft review's 8 bar (`pnpm ys episode show <id>` lists those scenes; `pnpm ys episode approve <id> preview` renders anyway).
