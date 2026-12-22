@@ -83,7 +83,7 @@ export async function saveEpisodeSnapshot(store: AssetStore, state: EpisodeState
   await store.compareAndSwap(summaryKey(state.id), pending, encode(envelope(summary, sourceVersion)), "application/json");
 }
 
-/** Eski/bozuk/kesilmiş indeks kaynağı değiştirmeden onarılır; yarışta başka yazarı ezmeyiz. */
+/** Eski/bozuk/kesilmiş indeks (hatalı ama `lastError` alanı olmayan eski özet de kaynaktan yenilenir) kaynağı değiştirmeden onarılır; yarışta başka yazarı ezmeyiz. */
 export async function readEpisodeSummary(store: AssetStore, id: string, force = false): Promise<{ summary: EpisodeSummary; pending: boolean }> {
   for (let attempt = 0; attempt < 4; attempt++) {
     const before = await store.version?.(sourceKey(id));
@@ -91,7 +91,7 @@ export async function readEpisodeSummary(store: AssetStore, id: string, force = 
     const raw = await store.get(summaryKey(id));
     let head: Partial<Envelope & Pending> | undefined;
     try { head = raw ? JSON.parse(new TextDecoder().decode(raw)) as typeof head : undefined; } catch { /* Kaynaktan yeniden kurulur. */ }
-    if (!force && before !== undefined && head?.version === 1 && head.sourceVersion === before && head.summary?.id === id && head.summary.version === 1 && /^[a-f0-9]{64}$/.test(head.summary.revision) && head.checksum === digest(head.summary)) return { summary: head.summary, pending: false };
+    if (!force && before !== undefined && head?.version === 1 && head.sourceVersion === before && head.summary?.id === id && head.summary.version === 1 && /^[a-f0-9]{64}$/.test(head.summary.revision) && head.checksum === digest(head.summary) && !(head.summary.status.status === "error" && !head.summary.lastError)) return { summary: head.summary, pending: false };
     const bytes = await store.get(sourceKey(id));
     if (!bytes) throw new LocalizedError(msg("err.episode.notFound", { id }));
     const after = await store.version?.(sourceKey(id));

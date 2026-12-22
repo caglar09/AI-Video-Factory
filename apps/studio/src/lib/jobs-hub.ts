@@ -74,8 +74,9 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
   }
   // Karakter bankasına çizim işi iş kaydı olmadan çalışan bir Studio işidir; listede ve sayaçta görünmeli.
   const bank = getJob(CHARACTER_BANK_ID);
-  if (bank?.status === "running") {
-    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: "running", title: translator(locale)(bank.label as never), at: new Date(now).toISOString(), href: "/characters", logHref: "/characters", activity: [] });
+  if (bank && (bank.status === "running" || bank.status === "error")) {
+    const failed = bank.status === "error";
+    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", title: translator(locale)(bank.label as never), at: bank.endedAt ?? new Date(now).toISOString(), href: "/characters", ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: [] });
   }
   items.sort((a, b) => rank(a.status) - rank(b.status) || b.at.localeCompare(a.at));
   const count = (...ids: WorkStatusId[]) => items.filter((item) => ids.includes(item.status)).length;
@@ -86,20 +87,29 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
 }
 
 /** Süzgeç sayılar hesaplandıktan sonra uygulanır, kesme (HUB_LIMIT) süzgeçten sonra yapılır. */
-function applyFilter(all: { items: HubItem[]; counts: HubData["counts"] }, filter: HubFilter): HubData {
+function applyFilter(all: { items: HubItem[]; counts: HubData["counts"] }, filter: HubFilter, limit = HUB_LIMIT): HubData {
   const matching = filter === "all" ? all.items : all.items.filter((item) => HUB_GROUPS[filter].includes(item.status));
-  return { items: matching.slice(0, HUB_LIMIT), truncated: matching.length > HUB_LIMIT, counts: all.counts };
+  return { items: matching.slice(0, limit), truncated: matching.length > limit, counts: all.counts };
 }
 
-export async function loadJobsHub(locale: Locale, filter: HubFilter = "all", now = Date.now()): Promise<HubData> {
-  return applyFilter(await collectHub(locale, now), filter);
+export async function loadJobsHub(locale: Locale, filter: HubFilter = "all", now = Date.now(), limit = HUB_LIMIT): Promise<HubData> {
+  return applyFilter(await collectHub(locale, now), filter, limit);
 }
 
-let cache: { locale: Locale; until: number; all: Awaited<ReturnType<typeof collectHub>> } | undefined;
-/** Sayaç ve işler sayfası aynı anda sorduğunda tarama tekrarlanmasın diye tam listeyi 2 sn bellekte tutar. */
-export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all"): Promise<HubData> {
-  if (!cache || cache.locale !== locale || cache.until < Date.now()) cache = { locale, until: Date.now() + 2000, all: await collectHub(locale, Date.now()) };
-  return applyFilter(cache.all, filter);
+type Scan = ReturnType<typeof collectHub>;
+let cache: { locale: Locale; until: number; scan: Scan } | undefined;
+/**
+ * Sayaç ve işler sayfası aynı anda sorduğunda tarama tekrarlanmasın diye tam listeyi 2 sn bellekte tutar.
+ * Süren tarama da paylaşılır; 2 sn tarama bittiğinde başlar (yavaş taramada hep eski kalmasın).
+ */
+export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all", limit = HUB_LIMIT): Promise<HubData> {
+  if (!cache || cache.locale !== locale || cache.until < Date.now()) {
+    const entry = { locale, until: Number.POSITIVE_INFINITY, scan: collectHub(locale, Date.now()) };
+    cache = entry;
+    // Tarama biter bitmez süre başlar; hata olursa bellek atılır, bir sonraki istek yeniden dener.
+    entry.scan.then(() => { entry.until = Date.now() + 2000; }, () => { cache = undefined; });
+  }
+  return applyFilter(await cache.scan, filter, limit);
 }
 
 /** Yalnız testler için: bellekteki listeyi atar. */
