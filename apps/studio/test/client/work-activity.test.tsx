@@ -154,7 +154,7 @@ describe("work failure explanation and summary", () => {
     const cases: Array<{ err: WorkState["lastError"]; expectedNext: RegExp; agentLink?: boolean }> = [
       { err: { stage: "generate", message: "no provider", text: msg("gw.noProvider", { capability: "t2i", quality: "standard", tier: "economy" }), at: "t" }, expectedNext: /Settings → Pricing/ },
       { err: { stage: "generate", message: "budget cap", text: msg("gw.budget", { episode: "w1" }), at: "t" }, expectedNext: /budget cap/ },
-      { err: { stage: "plan", message: "agent error", text: msg("agent.apiError", { agent: "model3d-designer", status: " 500", result: "Bearer tok123" }), at: "t", model: "sonnet" }, expectedNext: /Agents & models/, agentLink: true },
+      { err: { stage: "plan", message: "agent error", text: msg("agent.apiError", { agent: "model3d-designer", status: " 500", result: "Bearer tok123" }), at: "t", model: "sonnet" }, expectedNext: /Models and providers/, agentLink: true },
       { err: { stage: "generate", message: "gate failed", text: msg("err.photo.qualityGate", { index: 1 }), at: "t" }, expectedNext: /Try another image model/ },
       { err: { stage: "generate", message: "unknown item", text: msg("err.gameAsset.unknown", { index: 1 }), at: "t" }, expectedNext: /unknown or failed items/ },
       { err: { stage: "generate", message: "timeout Bearer secret_999", at: "t" }, expectedNext: /connection or quota/ },

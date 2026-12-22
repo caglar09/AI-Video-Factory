@@ -112,6 +112,11 @@ const EXTENSIONS: Record<string, string> = {
 };
 
 /** İsteğin içerik hash'i; referans görseller kendi hash'leriyle temsil edilir. */
+/** Önbellek girdisinin anahtarı: sağlayıcı kimliği, varsa çıktıyı etkileyen ayarla birlikte. */
+export function cacheEntryKey(adapter: { id: string; cacheSalt?: string }): string {
+  return adapter.cacheSalt ? `${adapter.id}#${adapter.cacheSalt}` : adapter.id;
+}
+
 export function hashRequest(req: GenerationRequest): string {
   const canonical = {
     ...req,
@@ -221,7 +226,7 @@ export class MediaGateway {
       // Önbellekteki sonuç ancak bu politikanın seçebileceği bir sağlayıcıdan geliyorsa kullanılır
       // (ör. --provider ile başka model istendiyse veya premium bölümde ucuz model sonucu varsa kullanılmaz).
       // Sağlık durumu dikkate alınmaz: soğumadaki sağlayıcının eski sonucu hâlâ geçerlidir.
-      const acceptable = rankProviders(this.opts.providers, req, policy).map((r) => r.adapter.id);
+      const acceptable = rankProviders(this.opts.providers, req, policy).map((r) => cacheEntryKey(r.adapter));
       const cachedId = acceptable.find((id) => manifest.entries[id]);
       const cached = cachedId ? manifest.entries[cachedId] : undefined;
       if (cached) {
@@ -434,7 +439,7 @@ export class MediaGateway {
           files.push({ key, uri: await store.put(key, file.bytes, file.mimeType), mimeType: file.mimeType });
         }
         const entry: CacheEntry = { providerId: adapter.id, files, words: result.words };
-        manifest.entries[adapter.id] = entry;
+        manifest.entries[cacheEntryKey(adapter)] = entry;
         await putJson(store, manifestKey, manifest);
         emit({ type: "success", providerId: adapter.id, capability: req.capability, costMicros: estimateMicros, durationMs, stage: run.stage, refId: run.refId });
         return { requestHash, ...entry, costMicros: estimateMicros, cacheHit: false };

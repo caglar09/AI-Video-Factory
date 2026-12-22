@@ -550,6 +550,7 @@ export function OpenAiProvidersSection({
                       models={fetchedList}
                       selected={draft[field].split(",").map((x) => x.trim()).filter(Boolean)}
                       disabled={!!busy || shellLocked}
+                      showDefault={cap !== "chat"}
                       onChange={(next) => updateDraft(draft.uid, { [field]: next.join(", ") })}
                       onPendingChange={(text) => setPendingFor(`${draft.uid}|${cap}`, text)}
                     />

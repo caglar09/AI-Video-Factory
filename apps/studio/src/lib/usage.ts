@@ -10,6 +10,9 @@ export interface WorkUsage {
   kind: string;
   /** İşin birleşik durumu (iş kaydı, çalışan iş ve canlı kilitten türetilir). */
   status?: string;
+  /** İşin projesi ve kimliği (iş sayfasına gitmeden silmek için). */
+  projectId?: string;
+  workId?: string;
 }
 
 /** İşin ne ürettiğini anlatan kısa konu: istem, ad ya da konu; yoksa boş. */
@@ -41,7 +44,7 @@ export async function scanWorkUsage(store: AssetStore, matches: (work: { id: str
         const jobStatus = getJob(work.id)?.status;
         status = workStatus(work as unknown as WorkState, { ...(jobStatus === "running" ? { jobStatus } : {}), locked: Boolean(locked) }).status;
       }
-      uses.push({ key: `${work.projectId}-${work.id}`, href: `/projects/${work.projectId}/works/${work.id}`, title: `${names.get(work.projectId) ?? work.projectId}${name ? ` · ${name}` : ` · ${work.id.slice(0, 8)}`}`, kind: work.kind, ...(status ? { status } : {}) });
+      uses.push({ key: `${work.projectId}-${work.id}`, href: `/projects/${work.projectId}/works/${work.id}`, title: `${names.get(work.projectId) ?? work.projectId}${name ? ` · ${name}` : ` · ${work.id.slice(0, 8)}`}`, kind: work.kind, projectId: work.projectId, workId: work.id, ...(status ? { status } : {}) });
     }
   }
   return { uses, truncated: keys.length > selected.length };
