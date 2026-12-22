@@ -182,6 +182,8 @@ describe("character identity work", () => {
     const character = await characters.create({ name: "Mina", description: "Blue jacket" });
     const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
     const module = CharacterWorkModule({ store: s, gateway: { generate: vi.fn() } as unknown as Pick<MediaGateway, "generate"> });
+    // Kart hiç yazılmamışken inceleme aynı hatayı verir.
+    await expect(module.stages.review!(work, {})).rejects.toThrow("Gerçekçi görünüm eksik");
     await runWork(s, work, module, { until: "references" });
     await expect(runWork(s, work, module, { only: "review" })).rejects.toThrow("Gerçekçi görünüm eksik");
     await characters.update(character.id, { referenceItemIds: ["missing-item"] });

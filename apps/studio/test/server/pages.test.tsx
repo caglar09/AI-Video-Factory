@@ -685,10 +685,14 @@ describe("Karakterler sayfası", () => {
     const withCard = await repository.create({ name: "Kartlı", description: "x" });
     await repository.saveIdentityCard(withCard.id, { id: "c1", characterId: withCard.id, views: { front: front.id }, expressions: [], poses: [], status: "draft", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     await repository.create({ name: "Fotoğraflı", description: "x", referenceItemIds: [photo.id] });
+    const side = await addGalleryItem(fake.store, new Uint8Array([73]), { ...seed, title: "Side" });
+    const sideOnly = await repository.create({ name: "Yandan", description: "x" });
+    await repository.saveIdentityCard(sideOnly.id, { id: "c2", characterId: sideOnly.id, views: { side: side.id }, expressions: [], poses: [], status: "draft", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     await repository.create({ name: "Boş", description: "x" });
     const h = await html(CharactersPage({ searchParams: Promise.resolve({}) }));
     expect(h).toContain(front.key);
     expect(h).toContain(photo.key);
+    expect(h).toContain(side.key);
   });
 
   it("galeri okunamazsa karakter sayfası resimsiz de açılır", async () => {

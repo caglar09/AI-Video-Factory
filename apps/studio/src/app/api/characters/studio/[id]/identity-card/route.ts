@@ -1,4 +1,4 @@
-import { CharacterIdentityCard, isLocalizedError, msg } from "@ys/core";
+import { approveCard, cardSlotsOf, isCardUsable, isLocalizedError, missingSlots, msg } from "@ys/core";
 import { CharacterRepository, ProjectRepo } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../../../../lib/api";
 import { getJob, store } from "../../../../../../lib/server";
@@ -10,7 +10,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const repository = new CharacterRepository(store());
     const card = await repository.getIdentityCard(id);
     if (!card) return apiError(req, msg("err.character.notFound", { id }), 404);
-    const ids = [card.views.front, card.views.side, card.views.back, ...card.expressions.map((item) => item.itemId), ...card.poses.map((item) => item.itemId)].filter((value): value is string => !!value);
+    const ids = cardSlotsOf(card).map((slot) => slot.itemId);
     const gallery = await listGallery(store(), { characterId: id });
     return Response.json({ card, items: gallery.filter((item) => ids.includes(item.id)) });
   } catch (error) {
@@ -32,8 +32,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       const running = (await projects.listWorks(project.id)).some((work) => work.kind === "character" && work.input.characterId === id && getJob(work.id)?.status === "running");
       if (running) return apiError(req, msg("api.busy"), 409);
     }
-    const ready = CharacterIdentityCard.parse({ ...card, status: "ready", updatedAt: new Date().toISOString() });
-    return Response.json({ card: await repository.saveIdentityCard(id, ready) });
+    // Set eksik olabilir; önden görünüm şarttır. Eksik listesi cevapta döner.
+    if (!isCardUsable(card)) return apiError(req, msg("err.card.notReady", { name: (await repository.get(id))?.name ?? id }), 400);
+    const saved = await repository.saveIdentityCard(id, approveCard(card, new Date().toISOString()));
+    return Response.json({ card: saved, missing: missingSlots(saved, "full") });
   } catch (error) {
     const notFound = isLocalizedError(error) && error.text.key === "err.character.invalidId";
     return errorResponse(req, error, notFound ? 404 : 400);

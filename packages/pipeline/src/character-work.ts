@@ -31,8 +31,8 @@ const allSlots = [
   { id: "front", kind: "view", label: "front", prompt: "front view, neutral expression" },
   { id: "side", kind: "view", label: "side", prompt: "side profile view, neutral expression" },
   { id: "back", kind: "view", label: "back", prompt: "rear view, neutral expression" },
-  ...EXPRESSIONS.map((label, i) => ({ id: `expression-${i + 1}`, kind: "expression", label, prompt: `${label} facial expression, front view` })),
-  ...POSES.map((label, i) => ({ id: `pose-${i + 1}`, kind: "pose", label, prompt: `${label} full-body pose, front three-quarter view` })),
+  ...EXPRESSIONS.map((label, i) => ({ id: `expression-${i + 1}`, kind: "expression" as const, label, prompt: `${label} facial expression, front view` })),
+  ...POSES.map((label, i) => ({ id: `pose-${i + 1}`, kind: "pose" as const, label, prompt: `${label} full-body pose, front three-quarter view` })),
 ] as const;
 
 export interface CharacterWorkDependencies {

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CharacterIdentityCard, STYLE_CUSTOM, STYLE_PACK_IDS, Timeline } from "@ys/core";
+import { CharacterIdentityCard, STYLE_CUSTOM, STYLE_PACK_IDS, Timeline, withCardSlots } from "@ys/core";
 import { LocalizedError, msg } from "@ys/core/messages";
 import { JsonlLedger } from "@ys/media-gateway";
 import { addGalleryItem, CharacterRepository, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
@@ -382,6 +382,37 @@ describe("photo work API", () => {
     expect((await works.POST(post({ workId: invalidKind.id }), params({ id: project.id }))).status).toBe(400);
   });
 
+  it("approves an incomplete identity card, returns the missing list and keeps flawed views out of the drawing references", async () => {
+    const project = await new ProjectRepo(server.store()).create("Front only");
+    const repository = new CharacterRepository(server.store());
+    const character = await repository.create({ name: "Evliya", description: "Old traveller", stylePack: "flat-explainer" });
+    const source = await new ProjectRepo(server.store()).createWork(project.id, "character", {});
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const item = await addGalleryItem(server.store(), new Uint8Array([i + 90]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: source.id, stage: "generate" }, characterIds: [character.id], tags: [] });
+      ids.push(item.id);
+    }
+    const now = new Date().toISOString();
+    const blank = CharacterIdentityCard.parse({ id: "evliya-card", characterId: character.id, views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+    await repository.saveIdentityCard(character.id, withCardSlots(blank, [
+      { slotId: "front", group: "direction", label: "front", itemId: ids[0]! },
+      { slotId: "right", group: "direction", label: "right", itemId: ids[1]!, issues: [{ code: "wrong_person", text: msg("err.character.cardMismatch") }] },
+    ], now));
+    expect((await (await identityCard.GET(new Request("http://localhost"), params({ id: character.id }))).json()).items).toHaveLength(2);
+    const response = await identityCard.POST(post({ status: "ready" }), params({ id: character.id }));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.card).toMatchObject({ status: "draft", approvedAt: expect.any(String) });
+    expect(body.missing).toHaveLength(11);
+    expect(body.missing.slice(0, 3)).toEqual(["right", "left", "back"]);
+
+    const drawing = await vectorDrawing.POST(post({ confirmed: true }), params({ id: character.id }));
+    expect(drawing.status).toBe(202);
+    const args = spawn.mock.calls.at(-1)![1] as string[];
+    expect(JSON.parse(args[args.indexOf("--reference-images") + 1]!)).toHaveLength(1);
+    lastChild().emit("exit", 0);
+  });
+
   it("rejects identity-card approval while its character work is running", async () => {
     const project = await new ProjectRepo(server.store()).create("Busy identity card");
     const character = await new CharacterRepository(server.store()).create({ name: "Mina", description: "Short hair" });
@@ -399,6 +430,23 @@ describe("photo work API", () => {
     const approval = await identityCard.POST(post({ status: "ready" }), params({ id: character.id }));
     expect(approval.status).toBe(409);
     expect(await approval.json()).toEqual({ error: "Önce çalışan iş bitmeli" });
+  });
+
+  it("names a card without a character record by its id and reports a failed approval write", async () => {
+    const repository = new CharacterRepository(server.store());
+    const now = new Date().toISOString();
+    const card = CharacterIdentityCard.parse({ id: "orphan-card", characterId: "orphan", views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+    const read = vi.spyOn(CharacterRepository.prototype, "getIdentityCard").mockResolvedValueOnce(card);
+    const refused = await identityCard.POST(post({ status: "ready" }), params({ id: "orphan" }));
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error).toContain("orphan");
+
+    const character = await repository.create({ name: "Evliya", description: "Old traveller" });
+    read.mockResolvedValueOnce(withCardSlots(card, [{ slotId: "front", group: "direction", label: "front", itemId: "item-1" }], now));
+    const write = vi.spyOn(CharacterRepository.prototype, "saveIdentityCard").mockRejectedValueOnce(new Error("disk full"));
+    expect((await identityCard.POST(post({ status: "ready" }), params({ id: character.id }))).status).toBe(400);
+    write.mockRestore();
+    read.mockRestore();
   });
 
   it("maps shared character API store and validation failures", async () => {

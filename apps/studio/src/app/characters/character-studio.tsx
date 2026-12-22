@@ -6,17 +6,14 @@ import { ProjectPicker, type ProjectOption } from "../../ui/project-picker";
 import { EmptyState, OutputCard, ToolForm } from "../../ui/work-shell";
 import { ModelPicker, withRoleModel } from "../../ui/model-picker";
 import { ToolFlow } from "../../ui/tool-flow";
-import type { AgentRole, ModelChoice } from "@ys/core";
+import { cardSlotsOf, isCardApproved, isCardUsable, missingSlots, type AgentRole, type CharacterIdentityCard, type ModelChoice } from "@ys/core";
 import type { WorkActivityEntry } from "@ys/pipeline/light";
 import { workErrorSummaryText } from "../../lib/work-failure";
 import { ActivityLog } from "../../ui/activity-log";
 
-interface IdentityCard { id: string; status: "draft" | "ready"; views: { front?: string; side?: string; back?: string }; expressions: { id: string; label: string; itemId: string }[]; poses: { id: string; label: string; itemId: string }[] }
 interface GalleryItem { id: string; key: string; title?: string }
-interface Character { id: string; name: string; description: string; distinctive: string[]; identityCard: IdentityCard | null; identityItems: GalleryItem[] }
+interface Character { id: string; name: string; description: string; distinctive: string[]; identityCard: CharacterIdentityCard | null; identityItems: GalleryItem[] }
 interface ActiveWork { projectId: string; workId: string }
-
-const labels = ["front", "side", "back"] as const;
 
 /**
  * hideList: kayıt listesini gizler. hideCreate: yeni kayıt formunu gizler (tek karakterin sayfasında).
@@ -167,14 +164,18 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
     {!hideList && (visibleCharacters.length ? <div className="grid gap-4 md:grid-cols-2">{visibleCharacters.map((character) => {
       const items = new Map(character.identityItems.map((item) => [item.id, item]));
       const card = character.identityCard;
-      const ids = card ? [...labels.map((key) => card.views[key]), ...card.expressions.map((x) => x.itemId), ...card.poses.map((x) => x.itemId)].filter((id): id is string => !!id) : [];
+      const ids = card ? cardSlotsOf(card).map((slot) => slot.itemId) : [];
+      const approved = isCardApproved(card);
+      const approvable = !approved && isCardUsable(card);
+      // Soldan görünümü bu iş çizmez; eksik uyarısında sayılmaz.
+      const missing = approvable ? missingSlots(card!, "full").filter((id) => id !== "left").length : 0;
       return <OutputCard key={character.id} className="grid content-start gap-3">
-        <div className="flex items-start justify-between gap-3">{compact ? <span /> : <div><h3 className="font-semibold">{character.name}</h3><p className="text-sm text-muted">{character.description}</p><p className="mt-1 text-xs text-muted">{character.distinctive.join(" · ")}</p></div>}<span className="rounded bg-panel-2 px-2 py-1 text-xs">{t(card?.status === "ready" ? "character.ready" : card ? "character.draft" : "character.noCard")}</span></div>
+        <div className="flex items-start justify-between gap-3">{compact ? <span /> : <div><h3 className="font-semibold">{character.name}</h3><p className="text-sm text-muted">{character.description}</p><p className="mt-1 text-xs text-muted">{character.distinctive.join(" · ")}</p></div>}<span className="rounded bg-panel-2 px-2 py-1 text-xs">{t(approved ? "character.ready" : card ? "character.draft" : "character.noCard")}</span></div>
         {!compact && <div className="flex flex-wrap gap-2">{ids.map((id) => { const item = items.get(id); return item ? <img key={id} src={`/api/assets/${item.key}`} alt={item.title ?? character.name} className="h-20 w-20 rounded border border-line object-cover" /> : null; })}</div>}
         <div className="flex flex-wrap gap-2"><button type="button" className="btn-primary px-3 py-2" disabled={busy || !projectId || !budget || Boolean(active)} onClick={() => void generate(character.id)}>{active ? t("character.working") : t("character.generate")}</button>
           {!active && whyDisabled && <p className="self-center text-xs text-muted">{whyDisabled}</p>}
-          {card?.status === "draft" && ids.length === 11 && <button type="button" className="btn px-3 py-2" disabled={busy} onClick={() => void approve(character.id)}>{t("character.approve")}</button>}</div>
-        {card?.status === "draft" && ids.length === 11 && <p role="status" className="text-xs text-muted">{t("character.approveOptional")}</p>}
+          {approvable && <button type="button" className="btn px-3 py-2" disabled={busy} onClick={() => void approve(character.id)}>{t("character.approve")}</button>}</div>
+        {approvable && <p role="status" className="text-xs text-muted">{missing > 0 ? t("character.approveIncomplete", { count: String(missing) }) : t("character.approveOptional")}</p>}
       </OutputCard>;
     })}</div> : <EmptyState>{characters.length || error ? t("character.empty") : t("character.loading")}</EmptyState>)}
     {logWork && <section className="card grid gap-3" aria-label={t("act.title")}>

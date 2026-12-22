@@ -132,6 +132,10 @@ describe("şema", () => {
     expect(parse([{ slotId: "hat", group: "custom", label: "hat", itemId: "a" }])).toBe(false);
     for (const group of ["expression", "pose"]) expect(parse([1, 2, 3, 4, 5].map((n) => ({ slotId: `${group}-${n}`, group, label: "x", itemId: "a" })))).toBe(false);
   });
+  it("eski eksik set `ready` yazılamaz", () => {
+    const short = CharacterIdentityCard.safeParse({ ...blank(), views: { front: "f", side: "s", back: "b" }, status: "ready" });
+    expect(short.error?.issues.map((i) => i.path.join("."))).toEqual(["expressions", "poses"]);
+  });
   it("bilinmeyen kusur kodu ve bilinmeyen mesaj reddedilir", () => {
     expect(parse([view("front", "a", { issues: [{ code: "blurry" as never, text: msg("err.character.cardMismatch") }] })])).toBe(false);
     expect(parse([view("front", "a", { issues: [{ code: "cut_off", text: { key: "yok" } as never }] })])).toBe(false);

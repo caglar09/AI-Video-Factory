@@ -186,7 +186,7 @@ function recordingGateway(store: AssetStore) {
   const generate = vi.fn(async (request: GenerationRequest) => {
     calls.push(request);
     const key = `assets/fake/${n++}.png`;
-    await store.put(key, new Uint8Array([n]));
+    await store.put(key, new Uint8Array([n]), "image/png");
     return { providerId: "fake:image", costMicros: 0, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
   });
   return { gateway: { generate } as unknown as Pick<MediaGateway, "generate">, calls };

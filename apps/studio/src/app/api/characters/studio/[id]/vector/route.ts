@@ -1,4 +1,4 @@
-import { isLocalizedError, msg, stylePackOf } from "@ys/core";
+import { isLocalizedError, msg, stylePackOf, usableSlotsOf } from "@ys/core";
 import { CHARACTER_BANK_ID, CharacterRepository, listGallery } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../../../../lib/api";
 import { startJob, store } from "../../../../../../lib/server";
@@ -16,7 +16,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (!card) return apiError(req, msg("err.character.cardIncomplete"), 409);
     const pack = typeof body.pack === "string" ? body.pack : character.stylePack;
     if (!pack || !stylePackOf(pack)) return apiError(req, msg("err.character.badPack", { pack: String(pack ?? "") }), 400);
-    const ids = [card.views.front, card.views.side, card.views.back, ...card.expressions.map((item) => item.itemId), ...card.poses.map((item) => item.itemId)].filter((item): item is string => Boolean(item));
+    const ids = usableSlotsOf(card).map((slot) => slot.itemId);
     const gallery = await listGallery(store(), { characterId: id });
     const referenceImages = gallery.filter((item) => ids.includes(item.id)).map(({ key, mimeType }) => ({ key, mimeType }));
     if (!referenceImages.length) return apiError(req, msg("err.character.cardIncomplete"), 409);

@@ -36,7 +36,7 @@ export const isSlotUsable = (slot: CharacterCardSlot): boolean => !slot.issues?.
 export const usableSlotsOf = (card: CharacterIdentityCard): CharacterCardSlot[] => cardSlotsOf(card).filter(isSlotUsable);
 
 /** Onaylı mı: `approvedAt`, o yoksa eski `status: "ready"`. */
-export const isCardApproved = (card: CharacterIdentityCard | null | undefined): boolean =>
+export const isCardApproved = (card: Pick<CharacterIdentityCard, "status" | "approvedAt"> | null | undefined): boolean =>
   Boolean(card && (card.approvedAt || card.status === "ready"));
 
 /** Üretimde kullanılabilir mi: önden görünüm şarttır, onay şart değildir. */
