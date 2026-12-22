@@ -1251,10 +1251,10 @@ describe("/api/characters", () => {
       // Karakterin kendi üretim işleri "kullanıldığı yer" sayılmaz; log için ayrı listelenir.
       expect(first.uses.map(({ href }) => href)).toContain(`/videos/episode-usage`);
       expect(first.uses.every(({ href }) => !href.includes(characterWork.id))).toBe(true);
-      expect(first.jobs.map(({ href }) => href)).toEqual(expect.arrayContaining([`/projects/${project.id}/works/${characterWork.id}`, `/projects/${project.id}/works/${namedWork.id}`, "/projects/orphan/works/orphan-work"]));
-      expect(first.jobs.find(({ href }) => href === `/projects/${project.id}/works/${characterWork.id}`)?.title).toContain(`Usage project · ${characterWork.id.slice(0, 8)}`);
-      expect(first.jobs.find(({ href }) => href === `/projects/${project.id}/works/${namedWork.id}`)?.title).toContain("Mira portrait");
-      expect(first.jobs.find(({ href }) => href === "/projects/orphan/works/orphan-work")?.title).toContain("orphan · orphan-w");
+      expect(first.jobs.map(({ href }) => href)).toEqual(expect.arrayContaining([`/projects/${project.id}/works/${characterWork.id}?detail=1`, `/projects/${project.id}/works/${namedWork.id}?detail=1`, "/projects/orphan/works/orphan-work?detail=1"]));
+      expect(first.jobs.find(({ href }) => href === `/projects/${project.id}/works/${characterWork.id}?detail=1`)?.title).toContain(`Usage project · ${characterWork.id.slice(0, 8)}`);
+      expect(first.jobs.find(({ href }) => href === `/projects/${project.id}/works/${namedWork.id}?detail=1`)?.title).toContain("Mira portrait");
+      expect(first.jobs.find(({ href }) => href === "/projects/orphan/works/orphan-work?detail=1")?.title).toContain("orphan · orphan-w");
       expect(first.truncated).toBe(false);
 
       const projectList = vi.spyOn(ProjectRepo.prototype, "list");

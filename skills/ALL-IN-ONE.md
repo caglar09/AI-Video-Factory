@@ -52,7 +52,7 @@ Every episode also yields: `.srt` subtitles, a 1280×720 thumbnail, a YouTube pa
 
 ## The core model
 
-- **Episode** = one video production, stored under `episodes/<id>`; rendered files under `.data/episodes/<id>/`. IDs are printed by `episode new`, shown in the Studio URL `/episodes/<id>` and on cards.
+- **Episode** = one video production, stored under `episodes/<id>`; rendered files under `.data/episodes/<id>/`. IDs are printed by `episode new`, shown in the Studio URL `/videos/<id>` and on cards.
 - **Work** = a Media Studio production record (photo, character, game-asset, model3d, video link) inside a **Project**. A video "work" just links an episode to a project.
 - **Stages** of a video, in order: style → story → script → (approval) → cast → concept → (approval) → voice → shots → keyframes → clips → timeline → (preview approval) → render → package → short → review. Each stage is idempotent and saves after every sub-step, so rerunning resumes where it stopped.
 - **Approval gates**: *script* (before cast), *concept* (before voice), *preview* (before render). Studio always waits at them. CLI waits only with `--manual`, except the preview gate always waits while any scene scores below 8/10 on the draft review. **Never approve a gate on the user's behalf unless they told you to.** Approving moves to the next, often paid, step.
@@ -248,7 +248,7 @@ Options: `--tier`, `--clips`, `--style`, `--style-pack`, `--line`, `--voice`, `-
 
 # Review, fix and publish an episode
 
-Open `/episodes/<id>`. The **next-action panel** above the stage rail says what is waiting. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity.
+Open `/videos/<id>`. The **next-action panel** above the stage rail says what is waiting. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity.
 
 ## Script tab
 - Edit each scene's narration (editor per scene; *undo narration edit* exists). Toggle research sources; *Rewrite with sources* re-writes the script from collected claims (Claude usage, reopens approvals).
@@ -363,7 +363,7 @@ Writing a good brief: say what the film claims, give exact figures with units, n
 
 # Media Studio (projects, photo, character, game assets, 3D)
 
-A **project** (`/projects`) groups productions, but none is required: without one a work goes to **No project** ("Projesiz üretimler", system record `projesiz`; Studio forms offer it, API `/api/projects/projesiz/works`, MCP `work_create` with `projectId: "projesiz"` or none, CLI `<kind> new projesiz`). Creating from `/create/<kind>?project=<id>` preselects a project. A **work** has stages, a lock (one run at a time), a USD cap for paid media, and outputs saved to the **shared gallery** (`/library`, filters all/photo/character/game-asset/model3d; API `/api/gallery?kind=`). Failed or stalled works are never restarted automatically; use *Retry*/*Resume* (asks for a budget cap again). Work pages show live stage, model/provider, elapsed time, heartbeat; stalled after 15 min without heartbeat.
+A **project** (`/projects`) groups productions, but none is required: without one a work goes to **No project** ("Projesiz üretimler", system record `projesiz`; Studio forms offer it, API `/api/projects/projesiz/works`, MCP `work_create` with `projectId: "projesiz"` or none, CLI `<kind> new projesiz`). Creating from `/create/<kind>?project=<id>` preselects a project. A **work** has stages, a lock (one run at a time), a USD cap for paid media, and outputs saved to the **shared gallery** (`/library`, filters all/photo/character/game-asset/model3d; API `/api/gallery?kind=`). Failed or stalled works are never restarted automatically; use *Retry*/*Resume* (asks for a budget cap again). Work details (`/projects/<id>/works/<workId>?detail=1`) show live stage, model/provider, elapsed time, heartbeat; stalled after 15 min without heartbeat.
 
 Budget rule: only paid image generation counts toward a work's cap; LLM agent costs are shown separately. Estimates show "~$ (capability) · provider" before running; no provider → "No suitable image provider found".
 

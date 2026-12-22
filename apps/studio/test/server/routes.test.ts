@@ -19,3 +19,47 @@ describe("Studio routes", () => {
     expect(jobHref({ job: "a/b", group: "failed", tab: "logs" })).toBe("/jobs?job=a%2Fb&group=failed&tab=logs");
   });
 });
+
+it("keeps every configured legacy redirect temporary and single-step", async () => {
+  const { default: config } = await import("../../next.config");
+  const redirects = await config.redirects!();
+  const destinations = new Map(redirects.filter((rule) => !rule.has && !rule.missing).map((rule) => [rule.source, rule.destination]));
+  expect(Object.fromEntries(destinations)).toEqual({
+    "/tools": "/create",
+    "/tools/model3d/:projectId/:workId": "/projects/:projectId/works/:workId?detail=1",
+    "/tools/:kind": "/create/:kind",
+    "/episodes/new": "/?tool=video",
+    "/projects/:id/videos": "/projects/:id?kind=video",
+    "/projects/:id/photos": "/projects/:id?kind=photo",
+    "/projects/:id/characters": "/projects/:id?kind=character",
+    "/projects/:id/game-assets": "/projects/:id?kind=game-asset",
+    "/projects/:id/models": "/projects/:id?kind=model3d",
+    "/projects/:id/library": "/projects/:id?view=library",
+    "/gallery": "/library",
+    "/models": "/settings/models",
+    "/pricing": "/settings/pricing",
+    "/prices": "/settings/pricing",
+    "/rules": "/settings/rules",
+    "/lessons": "/settings/lessons",
+    "/costs": "/settings/costs",
+    "/dev-tools": "/settings/dev-tools",
+    "/settings/agents": "/settings/connections",
+    "/settings": "/settings/connections",
+  });
+  expect(redirects.filter((rule) => rule.source === "/").flatMap((rule) => rule.has?.map(({ key }) => key))).toEqual(["series", "q", "queue", "page"]);
+  expect(redirects.filter((rule) => rule.source === "/").every((rule) => rule.destination === "/library?kind=video&view=productions")).toBe(true);
+  for (const rule of redirects) {
+    expect(rule.permanent).toBe(false);
+    expect(destinations.has(rule.destination.split("?")[0]!)).toBe(false);
+  }
+});
+
+it("centralizes old tool addresses and keeps direct episode links out of Studio source", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const src = join(import.meta.dirname, "../../src");
+  const handwritten = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((name) => /\.tsx?$/.test(name) && name !== "lib/routes.ts")
+    .filter((name) => /^(?!\s*(?:\/\/|\/\*|\*)).*["`']\/(?:episodes|create)\//m.test(readFileSync(join(src, name), "utf8")));
+  expect(handwritten).toEqual([]);
+});

@@ -1,3 +1,4 @@
+import { PROJECT_TABS, projectHref, workDetailHref } from "../../../lib/routes";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { WORK_KINDS, type WorkKindId } from "@ys/core";
@@ -9,6 +10,7 @@ import { workErrorSummaryText } from "../../../lib/work-failure";
 import { AutoRefresh } from "../../auto-refresh";
 import { ProjectActions } from "../project-actions";
 import { PhotoRetryButton } from "./photo-retry-button";
+import ProjectTabPage from "./[tab]/page";
 import { ProjectDefaults } from "./project-defaults";
 
 export const dynamic = "force-dynamic";
@@ -22,8 +24,13 @@ const STATUS_TONE: Record<WorkStatusId, string> = {
   draft: "border-line bg-panel-2 text-muted",
 };
 
-export default async function ProjectDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default async function ProjectDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<Record<string, string | undefined>> }) {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  const kind = query?.view === "library" ? "library" : query?.kind;
+  if (kind && Object.hasOwn(PROJECT_TABS, kind)) {
+    const tab = PROJECT_TABS[kind as keyof typeof PROJECT_TABS];
+    return ProjectTabPage({ params: Promise.resolve({ id, tab }), searchParams });
+  }
   const [detail, { t, fmt, locale }] = await Promise.all([
     loadProjectDetail(id).catch(() => null),
     getI18n(),
@@ -70,7 +77,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                 : t("projects.noOutputYet")}
             </p>
           </div>
-          <Link href={`/projects/${project.id}/library`} className="btn-ghost text-xs">
+          <Link href={projectHref(project.id, "library")} className="btn-ghost text-xs">
             {t("projects.detail.openGallery")} →
           </Link>
         </div>
@@ -116,7 +123,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
           ["game-assets", t("projects.tabs.gameAssets"), summary.byKind["game-asset"].works],
           ["models", t("projects.tabs.models"), summary.byKind.model3d.works],
           ["library", t("projects.tabs.library"), detail.gallery.length],
-        ].map(([tab, label, count]) => <Link key={String(tab)} className="btn-ghost px-3 py-1.5 text-xs" href={tab === "overview" ? `/projects/${project.id}` : `/projects/${project.id}/${tab}`}>{String(label)}{count !== undefined && ` (${count})`}</Link>)}
+        ].map(([tab, label, count]) => <Link key={String(tab)} className="btn-ghost px-3 py-1.5 text-xs" href={tab === "overview" ? `/projects/${project.id}` : projectHref(project.id, String(tab))}>{String(label)}{count !== undefined && ` (${count})`}</Link>)}
       </nav>
 
       {!inbox && <ProjectDefaults projectId={project.id} stylePackId={project.defaultStylePackId} characterIds={project.defaultCharacterIds} characters={detail.characters} />}
@@ -163,7 +170,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                       <PhotoRetryButton projectId={item.work.projectId} workId={item.work.id} initialBudgetUsd={budget} />
                     )}
                     {item.work.kind === "photo" ? (
-                      <Link href={`/projects/${item.work.projectId}/works/${item.work.id}`} className="text-xs font-medium text-accent hover:underline">
+                      <Link href={workDetailHref(item.work.projectId, item.work.id)} className="text-xs font-medium text-accent hover:underline">
                         {t("projects.detail.openWork")} →
                       </Link>
                     ) : item.href && (
@@ -183,7 +190,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
         <section className="card space-y-3">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-base font-semibold">{t("projects.detail.outputsSection")}</h2>
-            <Link href={`/projects/${project.id}/library`} className="text-xs text-accent hover:underline">
+            <Link href={projectHref(project.id, "library")} className="text-xs text-accent hover:underline">
               {t("projects.detail.openGallery")} →
             </Link>
           </div>
@@ -193,7 +200,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                 {item.media === "model3d" ? (
                   /* İşi silinmiş çıktının "kaynak iş" bağlantısı olmaz (sayfa bulunamaz). */
                   works.some((w) => w.work.id === item.source.workId) ? <Link
-                    href={`/projects/${item.source.projectId}/works/${item.source.workId}`}
+                    href={workDetailHref(item.source.projectId, item.source.workId)}
                     className="flex aspect-square items-center justify-center text-xs font-medium text-accent hover:bg-panel"
                   >
                     3D · GLB
@@ -246,8 +253,8 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                     {item.episodeDeleted ? (
                       <span className="text-xs text-muted">{t("projects.detail.episodeDeleted")}</span>
                     ) : (
-                      (item.work.kind === "photo" ? `/projects/${item.work.projectId}/works/${item.work.id}` : item.href) && (
-                        <Link href={item.work.kind === "photo" ? `/projects/${item.work.projectId}/works/${item.work.id}` : item.href!} className="text-xs font-medium text-accent hover:underline">
+                      (item.work.kind === "photo" ? workDetailHref(item.work.projectId, item.work.id) : item.href) && (
+                        <Link href={item.work.kind === "photo" ? workDetailHref(item.work.projectId, item.work.id) : item.href!} className="text-xs font-medium text-accent hover:underline">
                           {t(item.work.kind === "video" ? "projects.detail.openEpisode" : "projects.detail.openWork")} →
                         </Link>
                       )

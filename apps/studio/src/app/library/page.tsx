@@ -4,11 +4,16 @@ import { getI18n } from "../../lib/locale";
 import { store } from "../../lib/server";
 import { LibraryGrid, type LibraryFilters } from "../../ui/library-grid";
 
+import { VideosScreen } from "../videos/videos-screen";
+
 export const dynamic = "force-dynamic";
 const KINDS = ["photo", "character", "game-asset", "model3d", "video"] as const;
 
 export default async function LibraryPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const [query, { t, fmt }] = await Promise.all([searchParams, getI18n()]);
+  if (query.kind === "video" && query.view === "productions") {
+    return VideosScreen({ searchParams: Promise.resolve({ ...query, q: query.find ?? query.q, style: query.style ?? query.stylePack }), inLibrary: true });
+  }
   const offset = Math.max(0, Number.parseInt(query.offset ?? "0", 10) || 0);
   const filters: LibraryFilters = {
     kind: KINDS.includes(query.kind as (typeof KINDS)[number]) ? query.kind : undefined,

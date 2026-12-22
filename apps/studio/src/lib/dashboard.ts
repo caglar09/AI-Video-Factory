@@ -1,4 +1,4 @@
-import { videoHref } from "./routes";
+import { videoHref, workDetailHref } from "./routes";
 import "server-only";
 import type { GalleryItem, Msg, WorkKindId } from "@ys/core";
 import {
@@ -96,9 +96,9 @@ function workTitle(work: WorkState, episodesById: Map<string, EpisodeSummary>, c
 
 function workHref(work: WorkState, episodeExists: boolean): string {
   if (work.kind === "video") {
-    return episodeExists ? videoHref(String(work.input.episodeId)) : `/projects/${work.projectId}/works/${work.id}`;
+    return episodeExists ? videoHref(String(work.input.episodeId)) : workDetailHref(work.projectId, work.id);
   }
-  return `/projects/${work.projectId}/works/${work.id}`;
+  return workDetailHref(work.projectId, work.id);
 }
 
 /**
@@ -171,7 +171,7 @@ export async function loadDashboardData(now = new Date()): Promise<DashboardData
         waitingItems.push(item);
       } else if (st.status === "error" || st.status === "stalled") {
         error++;
-        errorItems.push({ ...item, href: `/projects/${work.projectId}/works/${work.id}` });
+        errorItems.push({ ...item, href: workDetailHref(work.projectId, work.id) });
       } else if (st.status === "running") {
         running++;
         runningItems.push(item);

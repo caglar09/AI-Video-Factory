@@ -32,3 +32,20 @@ export function jobHref(query: { job?: string; group?: string; tab?: "logs" } = 
 
 export const CONNECTIONS_HREF = "/settings/connections";
 export const MODELS_HREF = "/settings/models";
+
+export const PROJECT_TABS = {
+  video: "videos", photo: "photos", character: "characters", "game-asset": "game-assets", model3d: "models", library: "library",
+} as const;
+
+export function projectHref(id: string, tab?: string): string {
+  const kind = Object.entries(PROJECT_TABS).find(([, value]) => value === tab)?.[0];
+  return withQuery(`/projects/${encodeURIComponent(id)}`, { kind });
+}
+
+export function workDetailHref(projectId: string, workId: string): string {
+  return `/projects/${encodeURIComponent(projectId)}/works/${encodeURIComponent(workId)}?detail=1`;
+}
+
+export function characterHref(id: string): string {
+  return `/characters/${encodeURIComponent(id)}`;
+}

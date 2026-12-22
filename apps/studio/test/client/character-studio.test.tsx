@@ -115,7 +115,7 @@ describe("shared character studio", () => {
     expect(await screen.findByRole("button", { name: "Gerçekçi görünüm üretiliyor…" })).toBeTruthy();
     expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
     // Günlük iş bitince de yanda kalır ve iş sayfasına bağlanır.
-    expect(screen.getByRole("link", { name: "Logu aç" }).getAttribute("href")).toBe("/projects/p1/works/w1");
+    expect(screen.getByRole("link", { name: "Logu aç" }).getAttribute("href")).toBe("/projects/p1/works/w1?detail=1");
     expect(screen.getByText("Resim üretildi")).toBeTruthy();
   });
 

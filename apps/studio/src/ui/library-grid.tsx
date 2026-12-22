@@ -20,7 +20,7 @@ export interface LibraryFilters {
   offset?: number;
 }
 
-export function LibraryGrid({ items, total, filters, projects, characterOptions, styleOptions, t, fmt, basePath, projectLocked = false, homes }: {
+export function LibraryGrid({ items, total, filters, projects, characterOptions, styleOptions, t, fmt, basePath, projectLocked = false, homes, fixedQuery = {} }: {
   items: GalleryItem[];
   total: number;
   filters: LibraryFilters;
@@ -31,16 +31,18 @@ export function LibraryGrid({ items, total, filters, projects, characterOptions,
   fmt: StudioI18n["fmt"];
   basePath: string;
   projectLocked?: boolean;
+  fixedQuery?: Record<string, string>;
   /** Proje süzgeci yokken her çıktının yeni üretim projesi (`itemHomes`). */
   homes?: ReadonlyMap<string, string>;
 }) {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams(fixedQuery);
   for (const [key, value] of Object.entries(filters)) if (value && key !== "offset") params.set(key, String(value));
   const offset = filters.offset ?? 0;
   const next = offset + 24;
   const previous = Math.max(0, offset - 24);
   return <>
     <form action={basePath} method="get" className="grid gap-3 sm:flex sm:flex-wrap sm:items-end">
+      {Object.entries(fixedQuery).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
       {projectLocked && filters.projectId && <input type="hidden" name="projectId" value={filters.projectId} />}
       <div><label className="label" htmlFor="libraryKind">{t("gallery.kind")}</label><select id="libraryKind" name="kind" defaultValue={filters.kind ?? "all"} className="field"><option value="all">{t("gallery.kind.all")}</option>{(["photo", "character", "game-asset", "model3d", "video"] as WorkKindId[]).map((kind) => <option key={kind} value={kind}>{t(`work.kind.${kind}.title`)}</option>)}</select></div>
       {!projectLocked && <div><label className="label" htmlFor="libraryProject">{t("gallery.project")}</label><select id="libraryProject" name="projectId" defaultValue={filters.projectId ?? ""} className="field"><option value="">{t("gallery.project.all")}</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></div>}

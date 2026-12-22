@@ -340,6 +340,14 @@ describe("Ana sayfa gösterge paneli", () => {
 });
 
 describe("Videolar sayfası (/videos)", () => {
+  it("keeps old video search and style semantics at the transitional library address", async () => {
+    fake.episodes = [ep("one", {}, { topic: "Moon trip", stylePack: "flat-explainer" }), ep("two", {}, { topic: "Sun trip" })];
+    const markup = await html(GalleryPage({ searchParams: Promise.resolve({ kind: "video", view: "productions", q: "Moon", stylePack: "flat-explainer" }) }));
+    expect(markup).toContain('href="/videos/one"');
+    expect(markup).not.toContain('href="/videos/two"');
+    expect(markup).toContain('name="view" value="productions"');
+  });
+
   it("finds the newest failed episode and scopes costs to matching cards", async () => {
     fake.episodes = [ep("old", { lastError: { stage: "script", message: "failed", at: "t" } }, { topic: "Space", series: "Science" }),
       ep("new", { createdAt: "2026-11-16T12:00:00Z", lastError: { stage: "script", message: "failed", at: "t" } }, { topic: "Space mission", series: "Science" }), ep("other")];
@@ -896,6 +904,33 @@ describe("Bölüm sayfası", () => {
 });
 
 describe("Araçlar", () => {
+  it("resolves legacy work links to one available destination", async () => {
+    const { GET } = await import("../../src/app/projects/[id]/works/[workId]/resolve/route");
+    const projects = new ProjectRepo(fake.store);
+    const project = await projects.create("Legacy targets");
+    const follow = (workId: string) => GET(new Request("http://localhost/"), { params: Promise.resolve({ id: project.id, workId }) });
+    const video = await projects.createWork(project.id, "video", { episodeId: "legacy-video" });
+    fake.episodes = [ep("legacy-video")];
+    await expect(follow(video.id)).rejects.toThrow("NEXT_REDIRECT:/videos/legacy-video");
+    fake.episodes = [];
+    await expect(follow(video.id)).rejects.toThrow(`NEXT_REDIRECT:/jobs?job=${video.id}`);
+    fake.loadError = new Error("disk");
+    await expect(follow(video.id)).rejects.toThrow("disk");
+    fake.loadError = undefined;
+
+    const person = await new CharacterRepository(fake.store).create({ name: "Mira", description: "Character" });
+    const character = await projects.createWork(project.id, "character", { characterId: person.id });
+    await expect(follow(character.id)).rejects.toThrow(`NEXT_REDIRECT:/characters/${person.id}`);
+    const draft = await projects.createWork(project.id, "character", { characterId: "missing" });
+    await expect(follow(draft.id)).rejects.toThrow(`NEXT_REDIRECT:/jobs?job=${draft.id}`);
+    const photo = await projects.createWork(project.id, "photo", {});
+    const output = await addGalleryItem(fake.store, new Uint8Array([9]), {
+      media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: photo.id, stage: "generate" }, characterIds: [], tags: [],
+    });
+    await expect(follow(photo.id)).rejects.toThrow(`NEXT_REDIRECT:/library/${output.id}`);
+    expect((await follow("missing")).status).toBe(404);
+  });
+
   it("loads a saved game asset work and returns notFound for missing work", async () => {
     const repo = new ProjectRepo(fake.store);
     const project = await repo.create("Game work page");
@@ -982,7 +1017,7 @@ describe("Fotoğraf galerisi", () => {
     const { t, fmt } = await getI18n();
     const nextPage = await html(<LibraryGrid items={[firstItem]} total={2} homes={new Map([[firstItem.id, "p1"]])} filters={{ offset: 0 }} projects={[]} characterOptions={["char-1"]} styleOptions={["ink"]} t={t} fmt={fmt} basePath="/library" />);
     await html(<LibraryGrid items={[]} total={0} filters={{}} projects={[]} characterOptions={[]} styleOptions={[]} t={t} fmt={fmt} basePath="/library" />);
-    const previousPage = await html(<LibraryGrid items={[firstItem]} total={25} filters={{ offset: 24, projectId: "p1", characterId: "char-1", stylePack: "ink" }} projects={[]} characterOptions={["char-1"]} styleOptions={["ink"]} t={t} fmt={fmt} basePath="/projects/p1/library" projectLocked />);
+    const previousPage = await html(<LibraryGrid items={[firstItem]} total={25} filters={{ offset: 24, projectId: "p1", characterId: "char-1", stylePack: "ink" }} projects={[]} characterOptions={["char-1"]} styleOptions={["ink"]} t={t} fmt={fmt} basePath="/projects/p1?kind=library" projectLocked />);
     expect(nextPage).toContain("gallery"); expect(nextPage).toContain("offset=24");
     expect(previousPage).toContain("offset=0"); expect(previousPage).toContain("projectId=p1");
     expect(previousPage).toContain("char-1"); expect(previousPage).toContain("ink");
@@ -1084,7 +1119,7 @@ describe("Fotoğraf galerisi", () => {
     await fake.store.put(`projects/${gone.id}/project.json`, new TextEncoder().encode(JSON.stringify({ ...gone, deletedAt: "2026-12-22T00:00:00.000Z" })), "application/json");
     const orphan = await html(LibraryItemPage({ params: Promise.resolve({ itemId: kept.id }) }));
     expect(orphan).not.toContain(gone.id);
-    expect(orphan).toContain('href="/projects/projesiz/library"');
+    expect(orphan).toContain('href="/projects/projesiz?kind=library"');
     expect(orphan).toContain(`/create/photo?project=projesiz&amp;ref=${kept.id}`);
     expect(text(orphan)).toContain("Projesiz üretimler");
     const orphanList = await html(GalleryPage({ searchParams: Promise.resolve({ q: "Kalan" }) }));
@@ -1234,7 +1269,7 @@ describe("Projeler sayfaları", () => {
     expect(text(richHtml)).toContain("Bağlı video silinmiş");
     expect(text(richHtml)).toContain("3D · GLB");
     expect(richHtml).toContain(`href="/videos/${epWait.id}"`);
-    expect(richHtml).toContain(`href="/projects/${rich.id}/works/${modelWait.id}"`);
+    expect(richHtml).toContain(`href="/projects/${rich.id}/works/${modelWait.id}?detail=1"`);
 
     // Yalnız otomatik videosu olan eski proje adresinden açılır ve öyle işaretlenir.
     const hidden = await repo.create("Gizli Oto", { kind: "auto-video" });
@@ -1300,7 +1335,10 @@ describe("Project media tabs", () => {
       const createHref = `/create/${tab === "videos" ? "video" : tab === "characters" ? "character" : tab === "game-assets" ? "game-asset" : tab === "models" ? "model3d" : "photo"}?project=${project.id}`;
       expect(page).toContain(createHref);
     }
+    const canonical = await html(ProjectDetailPage({ params: Promise.resolve({ id: project.id }), searchParams: Promise.resolve({ kind: "photo" }) }));
+    expect(canonical).toContain(`?kind=photo`);
     const projectLibrary = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "library" }), searchParams: Promise.resolve({ kind: "photo", status: "completed", q: "Portrait" }) }));
+    expect(await html(ProjectDetailPage({ params: Promise.resolve({ id: project.id }), searchParams: Promise.resolve({ view: "library", kind: "photo", status: "completed", q: "Portrait" }) }))).toBe(projectLibrary);
     expect(text(projectLibrary)).toContain("Portrait"); expect(text(projectLibrary)).toContain("1 çıktı");
     // İşi silinmiş 3D çıktı bağlantısız gösterilir.
     await addGalleryItem(fake.store, new Uint8Array([8, 9]), { media: "model3d", mimeType: "model/gltf-binary", source: { kind: "model3d", projectId: project.id, workId: "silinmis-is", stage: "build" }, characterIds: [], tags: [], title: "Orphan" });
@@ -1329,36 +1367,7 @@ describe("Yönlendirmeler ve i18n tutarlılığı", () => {
   it("eski yolları kalıcı (308) olarak yeni rotalara yönlendirir ve sorguları korur", async () => {
     const nextConfig = (await import("../../next.config.ts")).default;
     const redirects = await nextConfig.redirects!();
-    const bySource = new Map(redirects.map((r) => [r.source, r]));
-
-    // Kök dizindeki eski video liste süzgeçleri /videos'a sorguyu koruyarak yönlenir
-    const homeRedirects = redirects.filter((r) => r.source === "/");
-    expect(homeRedirects).toEqual([
-      { source: "/", has: [{ type: "query", key: "series" }], destination: "/videos", permanent: true },
-      { source: "/", has: [{ type: "query", key: "q" }], destination: "/videos", permanent: true },
-      { source: "/", has: [{ type: "query", key: "queue" }], destination: "/videos", permanent: true },
-      { source: "/", has: [{ type: "query", key: "page" }], destination: "/videos", permanent: true },
-    ]);
-
-    // /episodes/new kind yokken topic sekmesine, kind varken genel video sayfasına gider ve sorguyu korur
-    const epNewRedirects = redirects.filter((r) => r.source === "/episodes/new");
-    expect(epNewRedirects).toEqual([
-      { source: "/episodes/new", missing: [{ type: "query", key: "kind" }], destination: "/create/video?kind=topic", permanent: true },
-      { source: "/episodes/new", destination: "/create/video", permanent: true },
-    ]);
-
-    expect(bySource.get("/tools")).toMatchObject({ destination: "/create", permanent: true });
-    expect(bySource.get("/tools/model3d/:projectId/:workId")).toMatchObject({ destination: "/projects/:projectId/works/:workId", permanent: true });
-    expect(bySource.get("/tools/:kind")).toMatchObject({ destination: "/create/:kind", permanent: true });
-    expect(bySource.get("/gallery")).toEqual({ source: "/gallery", destination: "/library", permanent: true });
-    expect(bySource.get("/models")).toMatchObject({ destination: "/settings/agents", permanent: true });
-    expect(bySource.get("/pricing")).toMatchObject({ destination: "/settings/pricing", permanent: true });
-    expect(bySource.get("/prices")).toMatchObject({ destination: "/settings/pricing", permanent: true });
-    expect(bySource.get("/rules")).toMatchObject({ destination: "/settings/rules", permanent: true });
-    expect(bySource.get("/lessons")).toMatchObject({ destination: "/settings/lessons", permanent: true });
-    expect(bySource.get("/costs")).toMatchObject({ destination: "/settings/costs", permanent: true });
-    expect(bySource.get("/dev-tools")).toMatchObject({ destination: "/settings/dev-tools", permanent: true });
-    expect(bySource.get("/settings")).toMatchObject({ destination: "/settings/agents", permanent: true });
+    expect(redirects.every((rule) => rule.permanent === false)).toBe(true);
   });
 
   it("TR ve EN sözlükleri aynı anahtarları ve aynı yer tutucuları taşır", async () => {

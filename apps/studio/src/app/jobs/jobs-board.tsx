@@ -48,12 +48,14 @@ export function JobsBoard({ initialFilter = "all", initialJob }: { initialFilter
     abort.current = controller;
     try {
       // Yanıt gelmezse istek zaman aşımına uğrar; liste "yüklenemedi" gösterir ve sonraki yoklama yeniden dener.
-      const res = await fetch(`/api/jobs/hub?filter=${filter}&limit=${limit}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_MS)]) });
+      const query = new URLSearchParams({ filter, limit: String(limit) });
+      if (initialJob) query.set("job", initialJob);
+      const res = await fetch(`/api/jobs/hub?${query}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_MS)]) });
       if (!res.ok) throw new Error("hub");
       const body = (await res.json()) as HubData;
       if (!controller.signal.aborted) { setHub(body); setCounts(body.counts); setFailed(false); }
     } catch { if (!controller.signal.aborted) setFailed(true); } finally { if (abort.current === controller) inFlight.current = false; }
-  }, [filter, limit]);
+  }, [filter, limit, initialJob]);
   // Silme sonrası yenileme, o anki süzgeçle çalışsın diye son `load` burada tutulur.
   const loadRef = useRef(load);
   useEffect(() => { loadRef.current = load; }, [load]);

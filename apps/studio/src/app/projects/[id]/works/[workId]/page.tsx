@@ -1,4 +1,4 @@
-import { videoHref } from "../../../../../lib/routes";
+import { characterHref, videoHref } from "../../../../../lib/routes";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { VideoWorkInput } from "@ys/core/video-presets";
@@ -23,9 +23,9 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
   const storage = store();
   const projectRepo = new ProjectRepo(storage);
   const work = await projectRepo.getWork(id, workId).catch(() => null);
+  if (!work) notFound();
   const project = await projectRepo.get(id).catch(() => null);
   const { t, locale } = await getI18n();
-  if (!work) notFound();
   const job = getJob(workId) ?? null;
   const locked = Boolean(await liveLockForKey(storage, `${id}/${workId}`, `projects/${id}/works/${workId}/lock`).catch(() => Boolean(work.activeStage)));
   let status: WorkStatusInfo = workStatus(work, { jobStatus: job?.status === "running" ? "running" : undefined, locked });
@@ -39,7 +39,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
   // Sistem projesindeki, projesi silinmiş ya da eski otomatik projedeki iş "Projesiz üretimler"e aittir.
   const projectless = project ? !isShownProject(project, await projectRepo.listWorks(id)) : false;
   const home = projectless ? "/projects/projesiz" : `/projects/${id}`;
-  const characterHref = typeof work.input.characterId === "string" ? `/characters/${encodeURIComponent(work.input.characterId)}` : "/characters";
+  const characterPage = typeof work.input.characterId === "string" ? characterHref(work.input.characterId) : "/characters";
   const breadcrumb = <nav aria-label={t("projects.breadcrumb")} className="min-w-0 break-words text-sm text-muted [overflow-wrap:anywhere]"><Link className="text-accent" href="/projects">{t("projects.title")}</Link> › <Link className="text-accent" href={home}>{projectless ? t("projects.inbox") : project?.name ?? id}</Link> › <span aria-current="page">{title}</span></nav>;
 
   const del = (running: boolean) => <div className="w-fit"><DeleteWorkButton projectId={id} workId={workId} title={title} running={running} kind={work.kind} redirectTo={home} /></div>;
@@ -85,7 +85,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
       <WorkLivePanel initialWork={work} initialJob={job} initialStatus={status} title={title} subtitle={t(`work.kind.${work.kind}.title`)}>
         {work.waitingFor && <p className="card border-accent/40 text-sm text-accent">{t("projects.work.waiting", { gate: work.waitingFor })}</p>}
         <WorkAlternateModelLink work={work} />
-        {work.kind === "character" && <Link className="text-sm text-accent underline" href={characterHref}>{t("projects.tabs.characters")}</Link>}
+        {work.kind === "character" && <Link className="text-sm text-accent underline" href={characterPage}>{t("projects.tabs.characters")}</Link>}
         <section className="space-y-3">
           <h2 className="text-lg font-semibold">{t("projects.detail.outputsSection")}</h2>
           {outputs.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{outputs.map((item) => (

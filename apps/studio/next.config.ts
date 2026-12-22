@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { CONNECTIONS_HREF, MODELS_HREF, PROJECT_TABS } from "./src/lib/routes";
 
 /**
  * Footage yüklemesi (api/footage) gövdeyi dosyanın kendisi olarak gönderir. Proxy çalışan her isteğin gövdesi Next
@@ -12,26 +13,46 @@ const config: NextConfig = {
   transpilePackages: ["@ys/core", "@ys/db", "@ys/media-gateway", "@ys/pipeline", "@ys/storage", "@ys/video"],
   serverExternalPackages: ["@aws-sdk/client-s3", "postgres"],
   experimental: { proxyClientMaxBodySize: (footageMb + 1) * 1024 * 1024 },
+  async rewrites() {
+    return {
+      beforeFiles: [{
+        source: "/projects/:id/works/:workId",
+        missing: [{ type: "query", key: "detail", value: "1" }],
+        destination: "/projects/:id/works/:workId/resolve",
+      }],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
   async redirects() {
+    const temporary = (source: string, destination: string) => ({ source, destination, permanent: false });
     return [
-      { source: "/", has: [{ type: "query", key: "series" }], destination: "/videos", permanent: true },
-      { source: "/", has: [{ type: "query", key: "q" }], destination: "/videos", permanent: true },
-      { source: "/", has: [{ type: "query", key: "queue" }], destination: "/videos", permanent: true },
-      { source: "/", has: [{ type: "query", key: "page" }], destination: "/videos", permanent: true },
-      { source: "/tools", destination: "/create", permanent: true },
-      { source: "/tools/model3d/:projectId/:workId", destination: "/projects/:projectId/works/:workId", permanent: true },
-      { source: "/tools/:kind", destination: "/create/:kind", permanent: true },
-      { source: "/episodes/new", missing: [{ type: "query", key: "kind" }], destination: "/create/video?kind=topic", permanent: true },
-      { source: "/episodes/new", destination: "/create/video", permanent: true },
-      { source: "/gallery", destination: "/library", permanent: true },
-      { source: "/models", destination: "/settings/agents", permanent: true },
-      { source: "/pricing", destination: "/settings/pricing", permanent: true },
-      { source: "/prices", destination: "/settings/pricing", permanent: true },
-      { source: "/rules", destination: "/settings/rules", permanent: true },
-      { source: "/lessons", destination: "/settings/lessons", permanent: true },
-      { source: "/costs", destination: "/settings/costs", permanent: true },
-      { source: "/dev-tools", destination: "/settings/dev-tools", permanent: true },
-      { source: "/settings", destination: "/settings/agents", permanent: true },
+      ...["series", "q", "queue", "page"].map((key) => ({
+        ...temporary("/", "/library?kind=video&view=productions"),
+        has: [{ type: "query" as const, key }],
+      })),
+      temporary("/tools", "/create"),
+      temporary("/tools/model3d/:projectId/:workId", "/projects/:projectId/works/:workId?detail=1"),
+      temporary("/tools/:kind", "/create/:kind"),
+      {
+        ...temporary("/episodes/new", "/?tool=video&source=topic"),
+        missing: [{ type: "query", key: "kind" }],
+      },
+      temporary("/episodes/new", "/?tool=video"),
+      ...Object.entries(PROJECT_TABS).map(([kind, tab]) => temporary(
+        `/projects/:id/${tab}`,
+        kind === "library" ? "/projects/:id?view=library" : `/projects/:id?kind=${kind}`,
+      )),
+      temporary("/gallery", "/library"),
+      temporary("/models", MODELS_HREF),
+      temporary("/pricing", "/settings/pricing"),
+      temporary("/prices", "/settings/pricing"),
+      temporary("/rules", "/settings/rules"),
+      temporary("/lessons", "/settings/lessons"),
+      temporary("/costs", "/settings/costs"),
+      temporary("/dev-tools", "/settings/dev-tools"),
+      temporary("/settings/agents", CONNECTIONS_HREF),
+      temporary("/settings", CONNECTIONS_HREF),
     ];
   },
 };

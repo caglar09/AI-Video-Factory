@@ -115,7 +115,7 @@ describe("game asset form", () => {
     await act(async () => fireEvent.submit(document.querySelector("form")!));
     const sent = api.mock.calls.find(([url, init]) => url === "/api/projects/projesiz/works" && init?.method === "POST");
     expect(JSON.parse(String(sent?.[1]?.body)).input.projectId).toBe("projesiz");
-    expect(router.push).toHaveBeenCalledWith("/projects/projesiz/works/w1");
+    expect(router.push).toHaveBeenCalledWith("/projects/projesiz/works/w1?detail=1");
   });
 
   it("does not update state after its pending project request is unmounted", async () => {

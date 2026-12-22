@@ -405,3 +405,13 @@ describe("jobs board delete bodies", () => {
     expect(bodies).toEqual([{ items: [{ id: "p1job", projectId: "proj-1" }, { id: "nojob" }] }]);
   });
 });
+
+it("opens the requested job with the filter from the address", async () => {
+  const chosen = item("chosen", { status: "error" });
+  const fetcher = vi.fn(async (_url: string) => json({ items: [item("before", { status: "error" }), chosen], counts: { error: 2, total: 2 } }));
+  vi.stubGlobal("fetch", fetcher);
+  renderIn(<JobsBoard initialFilter="error" initialJob="chosen" />);
+  expect((await screen.findByRole("button", { name: /Job chosen/ })).getAttribute("aria-pressed")).toBe("true");
+  expect(fetcher.mock.calls[0]?.[0]).toContain("filter=error");
+  expect(fetcher.mock.calls[0]?.[0]).toContain("job=chosen");
+});

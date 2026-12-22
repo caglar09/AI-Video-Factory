@@ -1,5 +1,6 @@
 "use client";
 
+import { workDetailHref } from "../lib/routes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -145,7 +146,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
         characterId: selectedCharacterIds[0], characterIds: selectedCharacterIds, backgroundColor: form.get("backgroundColor"), maxCostMicroUsd: Math.round(capUsd * 1_000_000),
         ...(providerId ? { providerId } : {}),
       } });
-      router.push(`/projects/${target}/works/${created.id}`);
+      router.push(workDetailHref(target, created.id));
     } catch (e) { setError(e instanceof Error ? e.message : t("gameAsset.jobFailed")); setBusy(false); submitting.current = false; }
   }
 

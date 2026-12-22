@@ -40,8 +40,8 @@ export function filterLibrary(episodes: EpisodeSummary[], filters: LibraryFilter
     .sort((a, b) => (filters.sort === "oldest" ? 1 : -1) * (a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)));
 }
 
-export function libraryHref(filters: LibraryFilters, changes: Partial<LibraryFilters> & { page?: number } = {}, basePath = "/"): string {
-  const values = { ...filters, ...changes }, query = new URLSearchParams();
+export function libraryHref(filters: LibraryFilters, changes: Partial<LibraryFilters> & { page?: number } = {}, basePath = "/", fixed: Record<string, string> = {}): string {
+  const values = { ...filters, ...changes }, query = new URLSearchParams(fixed);
   for (const [key, value] of Object.entries(values)) if (value !== undefined) query.set(key, String(value));
   return query.size ? `${basePath}?${query}` : basePath;
 }
