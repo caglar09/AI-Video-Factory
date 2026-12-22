@@ -33,6 +33,6 @@ Start from the **Jobs** page (`/jobs`): it lists every job with its status and r
 
 ## Recovery rules
 - Rerun first, regenerate second. `--from <stage>` discards downstream results and may spend.
-- Never delete `.data/` pieces by hand; use Studio delete (keeps library/ledger) or the delete tool.
+- To clear failed, stopped or abandoned jobs, use **Jobs** → tick them → *Delete selected* (only on explicit request). Never delete `.data/` pieces by hand; use Studio delete (keeps library/ledger) or the delete tool.
 - Asset library entries are content-addressed and shared: one episode's rejection creates a new derived key; it never edits shared drawings.
 - When reporting a failure to the user, give: episode id, stage, the exact error line from Activity, what you already retried.
