@@ -1,4 +1,4 @@
-import { Likeness } from "@ys/core";
+import { Likeness, LocalizedError, likenessDescription, msg } from "@ys/core";
 import { models, runStructured, type AgentDeps, type AgentImage, type AgentResult } from "./runner.ts";
 
 /**
@@ -44,9 +44,33 @@ export function likenessAnalyst(input: LikenessInput, deps?: AgentDeps): Promise
       effort: "low",
       schema: LikenessOut,
       system: SYSTEM,
-      prompt: `Subject description (use it only to pick the subject when several people are visible): ${input.description}\nAnalyse the ${input.references.length} attached image(s) and fill in the observation.`,
+      prompt: `${input.description.trim()
+        ? `Subject description (use it only to pick the subject when several people are visible): ${input.description}`
+        : "No subject description is given: if more than one person is visible, reject with multiple_people_ambiguous."}\nAnalyse the ${input.references.length} attached image(s) and fill in the observation.`,
       images: input.references,
     },
     deps,
   );
+}
+
+/**
+ * Fotoğraftaki kişiden karakter (§7.15): "Nasıl biri?" boşsa görünüşü benzerlik ajanı yazar. Ajanın kuralları aynıdır
+ * (ad yok, reşit olmayabilecek kişi reddedilir). Ret düz hatadır: birden çok kişi varsa kullanıcı tarife hangisi
+ * olduğunu yazar ("soldaki kadın"), öteki retlerde tarifi kendisi yazar.
+ */
+export async function describeFromPhotos(
+  input: { references: AgentImage[]; subject?: string },
+  deps?: AgentDeps,
+  /** Ret de ücretli bir çağrıdır: harcama, hata yükselmeden önce bildirilir. */
+  onResult?: (result: AgentResult<Likeness>) => Promise<void> | void,
+): Promise<{ description: string; distinctive: string[] }> {
+  const result = await likenessAnalyst({ references: input.references, description: input.subject ?? "" }, deps);
+  await onResult?.(result);
+  const likeness = Likeness.parse(result.data);
+  if (likeness.status !== "ok") {
+    throw new LocalizedError(msg(likeness.rejection === "multiple_people_ambiguous" ? "err.character.photoMultiple" : "err.character.photoRejected"));
+  }
+  const described = likenessDescription(likeness);
+  if (!described.description && !described.distinctive.length) throw new LocalizedError(msg("err.character.photoRejected"));
+  return described;
 }

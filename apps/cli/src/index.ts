@@ -39,7 +39,7 @@ import {
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
 import { approveWorkCost, EpisodeRepo, episodeSpendLimits, withCliCancellation } from "@ys/pipeline/service";
-import { acquireLockForKey, characterWorkRunning, CharacterRepository, CharacterWorkModule, createMediaRouting, GameAssetWorkModule, jobLog, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork, shakyCardWarning } from "@ys/pipeline/light";
+import { acquireLockForKey, applyCharacterWorkAction, characterWorkRunning, CharacterRepository, CharacterWorkModule, type CharacterWorkAction, createMediaRouting, GameAssetWorkModule, jobLog, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork, shakyCardWarning } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { isLocalizedError, LocalizedError, msg } from "@ys/core/messages";
 import { bankCommand } from "./bank.ts";
@@ -79,7 +79,15 @@ Komutlar:
   plan   --cap <yetenek> [--ref yol]...  Para harcamadan router sıralamasını gösterir
   image  --prompt "..." [--ref yol]...
   photo new <proje> --prompt "..." [--budget <USD>] [--dry-run] [--mode variations|batch] [--count 3] [--batch-prompt "..."]... [--character id] [--ref itemId]...
-  character list | create --name "..." --desc "..." | new <proje> --character <id> [--budget <USD>] | run <proje> <iş>
+  character list | create --name "..." --desc "..." | new <proje> --character <id> [--budget <USD>] [--slot id]... | run <proje> <iş>
+                                    --slot verilirse adım adım: iki ana resim adayı, sonra yalnız seçilen kutular, sonra onay
+  character select <proje> <iş> --item <aday>       Ana resmi seçer (önden görünüm)
+  character views <proje> <iş> --slot right --slot back...  Yalnız seçilen kutuları çizer
+  character redraw <proje> <iş> [--slot id]... [--note "..."]  Kutuyu yeniden çizer (eski resim galeride kalır);
+                                    --slot yoksa iki yeni ana resim adayı çizer
+  character add-view <proje> <iş> --label "at üstünde" [--desc "profilden"]  Özel görünüm ekler ve çizer
+  character accept <proje> <iş> --slot id           Kusurlu görünümü olduğu gibi kabul eder
+  character approve <proje> <iş>                    Kartı onaylar (eksik setle de; önden görünüm şart)
   photo run <proje> <iş>              Stüdyo işi veya önceden oluşturulan fotoğraf işini sürdürür
   model3d new <proje> --prompt "..." [--style-pack <id>] [--approve]
   model3d run|approve <proje> <iş>    3D model işini sürdürür veya önizleme kapısını onaylar
@@ -239,6 +247,9 @@ async function main(): Promise<void> {
       card: { type: "string" },
       name: { type: "string" },
       desc: { type: "string" },
+      slot: { type: "string", multiple: true },
+      note: { type: "string" },
+      label: { type: "string" },
       character: { type: "string" },
       distinctive: { type: "string", multiple: true },
       pack: { type: "string" },
@@ -781,7 +792,7 @@ async function main(): Promise<void> {
     const runCharacter = async (projectId: string, workId?: string) => {
       const state = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && (!state || state.kind !== "character")) throw new Error(`Karakter işi bulunamadı: ${workId}`);
-      const input = state ? CharacterWorkInput.parse(state.input) : CharacterWorkInput.parse({ characterId: values.character, budgetUsd: values.budget ? positive("--budget", values.budget) : undefined, tier: values.tier, providerId: values.provider });
+      const input = state ? CharacterWorkInput.parse(state.input) : CharacterWorkInput.parse({ characterId: values.character, budgetUsd: values.budget ? positive("--budget", values.budget) : undefined, tier: values.tier, providerId: values.provider, ...(values.slot ? { slots: values.slot } : {}) });
       // Denetim ile iş kilidi ayrı adımlardı: aynı anda verilen iki komut ikisi de denetimi geçebiliyordu. Karakter başına
       // bir çalıştırma kilidi önce alınır, iş bitince (hata olsa da) bırakılır. Stüdyo/MCP'nin `job-start.lock` dosyası kullanılmaz.
       const characterId = input.characterId;
@@ -802,13 +813,64 @@ async function main(): Promise<void> {
         await release();
       }
     };
+    /**
+     * Karakter eylemleri: iş kilidi altında sırayla uygulanır, iş bir kez kaydedilir (biri hata verirse hiçbiri
+     * yazılmaz); çizim gereken eylemde iş bu süreçte sürdürülür.
+     */
+    const characterAction = async (projectId: string, workId: string, body: CharacterWorkAction, then?: (first: Awaited<ReturnType<typeof applyCharacterWorkAction>>) => CharacterWorkAction) => {
+      const state = await repo.getWork(projectId, workId);
+      if (!state || state.kind !== "character") throw new Error(`Karakter işi bulunamadı: ${workId}`);
+      if (await characterWorkRunning(store, String(state.input.characterId), { exceptWorkId: state.id })) throw new Error("Bu karakter için başka bir iş sürüyor; bitmesini bekleyin.");
+      const release = await acquireLockForKey(store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`).catch((error: unknown) => {
+        // Depo okuma hatası gibi LocalizedError olmayan durumlar testte üretilemez; olduğu gibi yükselir.
+        /* v8 ignore next */
+        const key = isLocalizedError(error) ? error.text.key : undefined;
+        throw key === "err.lock.busy" || key === "err.lock.contended" ? new Error("Bu iş şu an çalışıyor; bitmesini bekleyin.") : error;
+      });
+      let applied: Awaited<ReturnType<typeof applyCharacterWorkAction>>;
+      try {
+        const latest = (await repo.getWork(projectId, workId))!;
+        applied = await applyCharacterWorkAction(store, latest, body);
+        if (then) applied = await applyCharacterWorkAction(store, applied.work, then(applied));
+        await repo.saveWork(applied.work);
+      } finally {
+        await release();
+      }
+      return applied;
+    };
+    const ids = () => {
+      const [, sub, projectId, workId] = positionals;
+      if (!projectId || !workId) throw new Error(`Kullanım: character ${sub} <proje> <iş>`);
+      return { projectId, workId };
+    };
+    const sub = positionals[1];
+    if (sub === "select" || sub === "views" || sub === "redraw" || sub === "add-view" || sub === "accept" || sub === "approve") {
+      const { projectId, workId } = ids();
+      const slots = values.slot ?? [];
+      if (sub === "add-view") {
+        // Eklenen kutu çizim isteğiyle birlikte yazılır: çizim isteği reddedilirse (ör. ana resim yok) kutu da kalmaz.
+        await characterAction(projectId, workId, { action: "add-slot", label: values.label, description: values.desc }, (added) => ({ action: "generate-slots", slots: [added.slotId] }));
+        await runCharacter(projectId, workId);
+        return;
+      }
+      const body: CharacterWorkAction =
+        sub === "select" ? { action: "select-main", itemId: values.item?.[0] }
+        : sub === "views" ? { action: "generate-slots", slots }
+        : sub === "redraw" ? (slots.length ? { action: "redraw-slots", slots, note: values.note } : { action: "redraw-main", note: values.note })
+        : sub === "accept" ? { action: "accept-slot", slotId: slots[0] }
+        : { action: "approve" };
+      const applied = await characterAction(projectId, workId, body);
+      if (applied.run) await runCharacter(projectId, workId);
+      else console.log(JSON.stringify({ projectId, workId, done: applied.work.done, waitingFor: applied.work.waitingFor, identityCard: markUnpriced(await characters.getIdentityCard(String(applied.work.input.characterId))) }, null, 2));
+      return;
+    }
     if (positionals[1] === "run") {
       if (!positionals[2] || !positionals[3]) throw new Error("Kullanım: character run <proje> <iş>");
       await runCharacter(positionals[2], positionals[3]);
     } else if (positionals[1] === "new") {
       if (!positionals[2] || !values.character) throw new Error("Kullanım: character new <proje> --character <id> [--budget <USD>]");
       await runCharacter(positionals[2]);
-    } else throw new Error("Kullanım: character list | create --name ... --desc ... | new <proje> --character <id> [--budget <USD>] | run <proje> <iş> | approve-cost <proje> <iş>");
+    } else throw new Error("Kullanım: character list | create --name ... --desc ... | new <proje> --character <id> [--budget <USD>] [--slot id]... | run <proje> <iş> | select|views|redraw|add-view|accept|approve <proje> <iş> | approve-cost <proje> <iş>");
     return;
   }
   const run: RunOptions = {

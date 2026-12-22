@@ -459,7 +459,10 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     };
 
     const work = await repo.createWork(project.id, "character", { characterId: char.id, budgetUsd: 1 });
+    // Kutusuz işte ön görünüm geçmezse iş eskisi gibi durur: üç denemeden sonra kimliksiz resim çizilmez.
+    const generate = vi.spyOn(gateway, "generate");
     await expect(runWork(store, work, CharacterWorkModule({ store, gateway, agentDeps }))).rejects.toThrow();
+    expect(generate).toHaveBeenCalledTimes(3);
     expect(work.activity?.some((e) => e.level === "warn" && e.text?.key === "log.work.qcFail")).toBe(true);
     expect(work.lastError?.text?.key).toBe("err.character.qualityGate");
   });

@@ -1,5 +1,5 @@
 import { approveCard, cardSlotsOf, isCardUsable, isLocalizedError, LocalizedError, missingSlots, msg } from "@ys/core";
-import { CharacterRepository, characterWorkRunning } from "@ys/pipeline/light";
+import { CharacterRepository, characterWorkRunning, settleCharacterReviews } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../../../../lib/api";
 import { getJob, store } from "../../../../../../lib/server";
 import { listGallery } from "@ys/pipeline/light";
@@ -36,6 +36,8 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       return approveCard(card, new Date().toISOString());
     });
     if (!saved) return apiError(req, msg("err.character.cardChanged"), 409);
+    // Onay durağında bekleyen karakter işi burada biter.
+    await settleCharacterReviews(store(), id);
     return Response.json({ card: saved, missing: missingSlots(saved, "full") });
   } catch (error) {
     const notFound = isLocalizedError(error) && error.text.key === "err.character.invalidId";

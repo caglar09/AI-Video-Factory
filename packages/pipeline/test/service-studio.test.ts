@@ -8,6 +8,7 @@ import {
   acquireLock,
   acquireLockForKey,
   addGalleryItem,
+  CharacterRepository,
   EpisodeRepo,
   newEpisodeState,
   ProjectRepo,
@@ -35,9 +36,11 @@ import {
   resolveBankCharacter,
   startBankCharacterAdd,
   updateModelSettingsForService,
+  validateWorkCreateInput,
   writeAllowedOutputFile,
 } from "@ys/pipeline/service";
 import { FsAssetStore, putJson } from "@ys/storage";
+import { CharacterIdentityCard } from "@ys/core";
 
 function validPngBytes(): Uint8Array {
   return new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]);
@@ -888,3 +891,95 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     });
   });
 });
+
+describe("karakter işi eylemleri (F6): kilit, iş başlatma ve 409", () => {
+  const setup = async () => {
+    const root = mkdtempSync(join(tmpdir(), "ys-char-actions-"));
+    const store = new FsAssetStore(root);
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Character actions");
+    const characters = new CharacterRepository(store);
+    const character = await characters.create({ name: "Mina", description: "Blue jacket" });
+    const work = await repo.createWork(project.id, "character", { characterId: character.id, slots: [] });
+    const candidates = [] as string[];
+    for (const n of [1, 2]) {
+      candidates.push((await addGalleryItem(store, new Uint8Array([n]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: work.id, stage: "generate" }, characterIds: [character.id], tags: ["identity:main"] })).id);
+    }
+    const now = new Date().toISOString();
+    await characters.saveIdentityCard(character.id, CharacterIdentityCard.parse({ id: "card", characterId: character.id, views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now }));
+    work.input = { ...work.input, mainCandidates: candidates, mainTarget: 2 };
+    work.waitingFor = "main";
+    await repo.saveWork(work);
+    return { store, repo, project, character, work, candidates, characters };
+  };
+
+  it("seçimi kilit altında yazar ve işi başlatır; çizim istemeyen eylem iş başlatmaz", async () => {
+    const t = await setup();
+    const startJob = vi.fn(async (_id: string, label: string, args: string[]) => ({ label, args }));
+    const selected = await handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob }, t.project.id, t.work.id, { action: "select-main", itemId: t.candidates[1] });
+    expect(selected.job).toEqual({ label: "job.character", args: ["character", "run", t.project.id, t.work.id] });
+    expect((await t.characters.getIdentityCard(t.character.id))!.views.front).toBe(t.candidates[1]);
+    expect((await t.repo.getWork(t.project.id, t.work.id))!).toMatchObject({ input: { mainItemId: t.candidates[1] } });
+    const added = await handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob }, t.project.id, t.work.id, { action: "add-slot", label: "kneeling" });
+    expect(added).toMatchObject({ slotId: "custom-1" });
+    expect(added.job).toBeUndefined();
+    const accepted = await handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob }, t.project.id, t.work.id, { action: "accept-slot", slotId: "front" });
+    expect(accepted).not.toHaveProperty("slotId");
+    expect(startJob).toHaveBeenCalledTimes(1);
+    // Kilitler bırakıldı.
+    await (await acquireLockForKey(t.store, "x", `characters/${t.character.id}/job-start.lock`))();
+  });
+
+  it("aynı anda gelen ikinci istek ve çalışan iş 409 alır; başlatma hatası 409 olur, eylem kayıtlı kalır", async () => {
+    const t = await setup();
+    let release!: () => void;
+    const startJob = vi.fn(() => new Promise<unknown>((resolve) => { release = () => resolve({ ok: true }); }));
+    const deps = { store: t.store, getJob: () => undefined, startJob };
+    const first = handleProjectWorkAction(deps, t.project.id, t.work.id, { action: "select-main", itemId: t.candidates[0] });
+    await vi.waitFor(() => expect(startJob).toHaveBeenCalled());
+    await expect(handleProjectWorkAction(deps, t.project.id, t.work.id, { action: "redraw-main" })).rejects.toMatchObject({ ysHttpStatus: 409 });
+    release();
+    await first;
+    const running = { store: t.store, getJob: () => ({ jobId: "j", episodeId: t.work.id, label: "x", status: "running" as const, startedAt: "t", log: [] }), startJob };
+    await expect(handleProjectWorkAction(running, t.project.id, t.work.id, { action: "redraw-main" })).rejects.toMatchObject({ ysHttpStatus: 409 });
+    // Aynı karakterin başka işi kilitliyse.
+    const other = await t.repo.createWork(t.project.id, "character", { characterId: t.character.id });
+    const otherLock = await acquireLockForKey(t.store, `${t.project.id}/${other.id}`, `projects/${t.project.id}/works/${other.id}/lock`);
+    await expect(handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob }, t.project.id, t.work.id, { action: "redraw-main" })).rejects.toMatchObject({ ysHttpStatus: 409 });
+    await otherLock();
+    // Bu işin kilidi tutuluyorsa (iş çalışıyor).
+    const ownLock = await acquireLockForKey(t.store, `${t.project.id}/${t.work.id}`, `projects/${t.project.id}/works/${t.work.id}/lock`);
+    await expect(handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob }, t.project.id, t.work.id, { action: "redraw-main" })).rejects.toMatchObject({ ysHttpStatus: 409 });
+    await ownLock();
+    const failing = vi.fn(async () => { throw new Error("spawn failed"); });
+    await expect(handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob: failing }, t.project.id, t.work.id, { action: "redraw-main", note: "older" })).rejects.toMatchObject({ message: "spawn failed", ysHttpStatus: 409 });
+    expect((await t.repo.getWork(t.project.id, t.work.id))!.input).toMatchObject({ mainNote: "older", mainTarget: 4 });
+    const odd = vi.fn(async () => { throw "odd"; });
+    await expect(handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob: odd }, t.project.id, t.work.id, { action: "redraw-main" })).rejects.toBe("odd");
+  });
+
+  it("bozuk kilit dosyası ve arada silinen iş açık hata verir; bilinmeyen eylem eskisi gibi reddedilir", async () => {
+    const t = await setup();
+    const startJob = vi.fn(async () => ({}));
+    const deps = { store: t.store, getJob: () => undefined, startJob };
+    await t.store.put(`characters/${t.character.id}/job-start.lock`, new TextEncoder().encode("{bozuk"));
+    await expect(handleProjectWorkAction(deps, t.project.id, t.work.id, { action: "redraw-main" })).rejects.toMatchObject({ text: { key: "err.lock.invalid" } });
+    await t.store.delete(`characters/${t.character.id}/job-start.lock`);
+    await t.store.put(`projects/${t.project.id}/works/${t.work.id}/lock`, new TextEncoder().encode("{bozuk"));
+    await expect(handleProjectWorkAction(deps, t.project.id, t.work.id, { action: "redraw-main" })).rejects.toMatchObject({ text: { key: "err.lock.invalid" } });
+    await t.store.delete(`projects/${t.project.id}/works/${t.work.id}/lock`);
+    const getWork = vi.spyOn(ProjectRepo.prototype, "getWork");
+    getWork.mockImplementationOnce(async () => t.work).mockImplementationOnce(async () => null);
+    await expect(handleProjectWorkAction(deps, t.project.id, t.work.id, { action: "redraw-main" })).rejects.toMatchObject({ ysHttpStatus: 404 });
+    getWork.mockRestore();
+    await expect(handleProjectWorkAction(deps, t.project.id, t.work.id, { action: "rebuild" })).rejects.toMatchObject({ ysHttpStatus: 400 });
+    expect(startJob).not.toHaveBeenCalled();
+  });
+
+  it("açılışta işin kendi yazdığı alanlar alınmaz", () => {
+    const input = validateWorkCreateInput("character", "p", { characterId: "mina", slots: ["right"], mainItemId: "m", mainCandidates: ["a"], mainTarget: 9, redraw: { right: {} }, slotRounds: { right: 3 }, describe: "pending", costApproval: { usd: 1, at: "t" } }, []);
+    expect(input).toEqual({ characterId: "mina", slots: ["right"], mainItemId: "m", tier: "economy" });
+    expect(() => validateWorkCreateInput("character", "p", { characterId: "mina", slots: ["nose"] }, [])).toThrow();
+  });
+});
+

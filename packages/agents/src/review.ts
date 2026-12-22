@@ -1,4 +1,4 @@
-import { DRAFT_REVIEW, styleCraftBlock, customStyleBlock } from "@ys/core";
+import { VIEW_ISSUE_CODES, DRAFT_REVIEW, styleCraftBlock, customStyleBlock } from "@ys/core";
 import { z } from "zod";
 import { MOTION_REVIEW_POLICY } from "./motion-design.ts";
 import { models, runStructured, type AgentDeps, type AgentImage, type AgentResult } from "./runner.ts";
@@ -314,6 +314,16 @@ export const AssetGateOut = z.object({
 });
 export type AssetGateOut = z.infer<typeof AssetGateOut>;
 
+/** Karakter kartının tek görünümü denetlenirken ek olarak kusur kodları istenir (§7.4). */
+export const ViewGateOut = AssetGateOut.extend({
+  issues: z
+    .array(z.enum(VIEW_ISSUE_CODES))
+    .max(4)
+    .default([])
+    .describe("Problems with this view, empty when none: no_face (the face should be visible but is not; never for a rear view), wrong_person (a different person than the reference card), cut_off (the frame cuts off the head or the body parts the view should show), wrong_view (the camera angle or facing direction differs from the intended view; directions are relative to the image frame)"),
+});
+export type ViewGateOut = z.infer<typeof ViewGateOut>;
+
 /**
  * Kalite kapısı: çizim amaçlanan özne olarak tanınıyor mu, anatomisi/yapısı sağlam mı, referans varsa gerçeğe sadık
  * mı. Karar kodda (QUALITY_GATE); bu ajan yalnız puanlar ve kusurları listeler.
@@ -330,11 +340,14 @@ export function assetGate(
     signal?: AbortSignal;
     /** Kanalın sanat stili ve paleti: paletin dayattığı renk ve stilin basamaklı/eskiz çizgisi kusur sayılmasın. */
     style?: { artStyle: string; palette: string[] };
+    /** Karakter kartının görünümü (yalnız fotoğraf karakterinde): verilirse cevap kusur kodlarını da taşır. */
+    view?: string;
   },
   deps?: AgentDeps,
-): Promise<AgentResult<AssetGateOut>> {
+): Promise<AgentResult<AssetGateOut & { issues?: ViewGateOut["issues"] }>> {
   const refs = input.references ?? [];
   const isPhoto = input.media === "photo";
+  const view = isPhoto && input.kind === "character" && input.view ? input.view : undefined;
   const what =
     input.kind === "character"
       ? "a person (puppet character); check a believable human figure: one head, two arms, two legs, hands at the ends of arms, face features in place, nothing floating or detached. Its arms, forearms, hands and legs are rotated at the shoulders, elbows, wrists, hips and knees in every gesture, so judge them strictly (limbs): what looks acceptable in a still pose looks broken when it moves"
@@ -346,7 +359,7 @@ export function assetGate(
       name: "asset-gate",
       model: models().cheap,
       effort: "low",
-      schema: AssetGateOut,
+      schema: view ? ViewGateOut : AssetGateOut,
       system: isPhoto
         ? `You are a strict quality gate for photographic character images. Compare the same character's facial identity and distinctive features against the reference card. Judge face shape, hair, skin tone, clothing and proportions consistently across camera views, expressions and poses. A changed expression or camera angle is expected; a different identity or changed distinguishing feature is a defect. Do not demand vector or animation-ready styling. Score limbs only when visible; otherwise return null.
 The image is ${refs.length ? `the candidate photo after ${refs.length} reference card image(s)` : "a candidate character photo without a reference image"}.
@@ -356,7 +369,7 @@ Judge recognisability at the level a general viewer can: a niche identity (a spe
 References come from a web search and can be wrong: ignore any reference that does not show the subject (a book page, an unrelated scene). If none of them shows the subject, or the subject is a generic kind rather than one specific real thing, fidelity is null.
 The asset is ${what}.${refs.length ? ` The first ${refs.length} image(s) are real reference photos/paintings of the subject; the LAST image is the drawing.` : " The image is the drawing."}`,
       prompt: `Intended subject: ${input.name}
-Description: ${input.description}
+Description: ${input.description}${view ? `\nIntended view: ${view}. List every problem of this view in issues; an empty list means the view is right.` : ""}
 A viewer who was NOT told the name looked at the drawing and said: "${input.guess.guess}" (confidence ${input.guess.confidence}/10). If that does not match the intended subject, recognizable must be low. If the drawing is a different KIND of thing than the original request (what a magazine cover shows instead of the magazine, a desk instead of a chair), recognizable is ≤3 however well it is drawn.${
         input.style
           ? `\nChannel art style: ${input.style.artStyle}. Palette: ${input.style.palette.join(", ")}. Colours forced by this palette (e.g. an all-blue blueprint look) and the style's own rendering (pixel stepping, sketchy or ink lines, flat fills) are NOT defects; when the palette cannot show the real colours, judge fidelity on shape, parts and proportions instead.`

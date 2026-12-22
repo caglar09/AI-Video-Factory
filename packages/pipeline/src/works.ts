@@ -1105,6 +1105,18 @@ export interface WorkModule {
   /** Kalan ücretli çağrı sayısı (duran çağrı dahil): harcama onayında sorulacak tutar bununla çarpılır. */
   paidCalls?: (state: WorkState) => number;
 }
+/**
+ * Aşamanın içinden kullanıcıyı bekleme (ör. karakter işinin `main`, `views`, `review` durakları). Aşama bitmiş sayılmaz;
+ * iş `waitingFor` ile durur, eylem ya da "Devam et" aynı aşamayı yeniden açar. Ürün tanımındaki kapılardan ayrıdır:
+ * yalnız o işin bu kez beklediğini söyler.
+ */
+export class WorkGateWait extends Error {
+  constructor(readonly gate: string) {
+    super(`waiting: ${gate}`);
+    this.name = "WorkGateWait";
+  }
+}
+
 export interface RunWorkOptions { until?: string; only?: string; from?: string; signal?: AbortSignal }
 
 export async function runWork(store: AssetStore, state: WorkState, module: WorkModule, opts: RunWorkOptions = {}): Promise<WorkState> {
@@ -1269,6 +1281,13 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
           await attempts.settle();
           await putJson(store, workKey(state.projectId, state.id), state);
           throw error;
+        }
+        if (error instanceof WorkGateWait) {
+          state.waitingFor = error.gate;
+          state.heartbeatAt = failedAt;
+          appendWorkActivity(state, { at: failedAt, stage, level: "info", text: msg("log.work.waitingGate", { gate: gateMsg(error.gate) }) });
+          await putJson(store, workKey(state.projectId, state.id), state);
+          return state;
         }
         if (error instanceof CostApprovalRequiredError) {
           const calls = Math.max(1, module.paidCalls?.(state) ?? 1);
