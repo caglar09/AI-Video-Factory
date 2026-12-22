@@ -82,6 +82,7 @@ import {
 } from "./state.ts";
 import { episodeRevision } from "./summaries.ts";
 import { exportIdentity } from "./quality.ts";
+import { loadCardCharacter } from "./card-refs.ts";
 import { getOrCreateGeneralProject, ProjectRepo } from "./works.ts";
 import { youtubeInput } from "./youtube.ts";
 import { createYoutubeShorts } from "./youtube-shorts.ts";
@@ -146,6 +147,7 @@ export interface CreateEpisodeBody {
   short?: unknown;
   presenter?: unknown;
   bankCast?: unknown;
+  cardCharacters?: unknown;
   lineStyle?: unknown;
   stylePack?: unknown;
   series?: unknown;
@@ -411,6 +413,15 @@ export async function createNormalEpisode(
       throw new LocalizedError(msg("api.style.bank"));
     }
   }
+  const cardCharacters = Array.isArray(body.cardCharacters)
+    ? [...new Set(body.cardCharacters.filter((id): id is string => typeof id === "string" && Boolean(id)))]
+    : [];
+  if (cardCharacters.length) {
+    if (motionMode === "vector") throw new LocalizedError(msg("api.cards.vector"));
+    if (cardCharacters.length > 4) throw new LocalizedError(msg("api.cards.max"));
+    // Kart hazır değilse bölüm hiç açılmaz (kare aşamasında para harcandıktan sonra değil, şimdi bilinsin).
+    for (const id of cardCharacters) await loadCardCharacter(deps.store, id);
+  }
   let input: EpisodeInput = {
     topic: body.topic.trim(),
     lang,
@@ -442,6 +453,7 @@ export async function createNormalEpisode(
     height: vertical ? 1920 : 1080,
     fps: 30,
     presenter: typeof body.presenter === "string" && body.presenter ? body.presenter : undefined,
+    ...(cardCharacters.length ? { cardCharacters } : {}),
     bankCast: Array.isArray(body.bankCast) ? body.bankCast.filter((id): id is string => typeof id === "string" && Boolean(id)).slice(0, 5) : undefined,
   };
   input = await withBankChoice(deps.store, input);

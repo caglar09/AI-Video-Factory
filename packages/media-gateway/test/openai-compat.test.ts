@@ -481,6 +481,15 @@ describe("probeOpenAiModels, key rotation, router ranking and registry wiring", 
   });
 });
 
+describe("OpenAiCompatI2IAdapter referans sınırı", () => {
+  it("örnekteki i2iMaxRefs sınırı belirler, yoksa 3", () => {
+    const one = new OpenAiCompatI2IAdapter(localInstance({ capabilities: { chat: true, t2i: true, i2i: true, tts: true, i2iMaxRefs: 1 } }), "flux-dev");
+    expect(one.limits.maxRefs).toBe(1);
+    expect(one.limits.aspectRatios).toEqual(["16:9", "9:16", "1:1"]);
+    expect(new OpenAiCompatI2IAdapter(localInstance({ capabilities: { chat: true, t2i: true, i2i: true, tts: true } }), "flux-dev").limits.maxRefs).toBe(3);
+  });
+});
+
 describe("OpenAiCompatI2IAdapter (i2i_multiref)", () => {
   it("referansları /v1/images/edits'e çok parçalı gönderir; referanssız isteği reddeder", async () => {
     const b64 = Buffer.from([9, 8, 7]).toString("base64");

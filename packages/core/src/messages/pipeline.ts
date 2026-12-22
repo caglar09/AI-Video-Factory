@@ -483,6 +483,9 @@ export const PIPELINE_MESSAGES = {
     tr: "Karakter bankası yalnız vektör modunda kullanılabilir",
     en: "The character bank is only available in vector mode",
   },
+  "err.card.notReady": { tr: "{name} karakterinin kimlik kartı hazır değil; önce Karakter sayfasında kartı tamamlayıp onaylayın", en: "The identity card of {name} is not ready; finish and approve the card on the Character page first" },
+  "log.card.added": { tr: "Kimlik kartından kadroya: {names}", en: "From identity cards into the cast: {names}" },
+  "log.card.refs": { tr: "Kare {shot}: {mode}, {sent}/{limit} referans ({items})", en: "Frame {shot}: {mode}, {sent}/{limit} references ({items})" },
   "log.bank.added": { tr: "Karakter bankasından kadroya: {names}", en: "From the character bank into the cast: {names}" },
   "log.bank.styleMismatch": {
     tr: "  {name}: bu bölümün stilinde değil, kadroya eklenmedi",

@@ -143,6 +143,8 @@ import { invalidateFrom, missingSelections, newEpisodeState } from "./actions.ts
 import { alignWords } from "./align.ts";
 import { detectSilences, mapLimit, normalizeClip, probeDurationMs } from "./media.ts";
 import { anonymizeNames, castAliases } from "./names.ts";
+import { CharacterRepository } from "./characters.ts";
+import { DEFAULT_REF_LIMIT, loadCardCharacter, planShotRefs, type CardCharacter } from "./card-refs.ts";
 import { generateFlag, generateMap } from "./geo.ts";
 import { logWorkModelChoices, workGatewayWithActivity } from "./work-activity.ts";
 import { HISTORY, historyCredits, loadHistory, type Polity } from "./history.ts";
@@ -885,6 +887,76 @@ export class EpisodePipeline {
     return { refs, text };
   }
 
+  /** Kimlik kartlı karakterin kartı (bölüm boyunca bir kez yüklenir). */
+  private cardCache = new Map<string, Promise<CardCharacter>>();
+  private cardOf(characterId: string): Promise<CardCharacter> {
+    let card = this.cardCache.get(characterId);
+    if (!card) {
+      card = loadCardCharacter(this.deps.store, characterId);
+      this.cardCache.set(characterId, card);
+      card.catch(() => this.cardCache.delete(characterId));
+    }
+    return card;
+  }
+
+  /** Görsel modelinin (yönlendirmedeki ilk sağlayıcının) referans sınırı; öğrenilemezse varsayılan. */
+  private async refLimit(state: EpisodeState, stage: Stage, refId: string, signal?: AbortSignal): Promise<number> {
+    const gateway = this.deps.gateway;
+    if (typeof gateway.refLimit !== "function") return DEFAULT_REF_LIMIT;
+    const run = this.runOptions(state, stage, signal, refId);
+    const providerId = state.input.providerId;
+    const limit = await gateway.refLimit(
+      { capability: "i2i_multiref", quality: state.input.tier === "premium" ? "hero" : "standard", prompt: "", aspectRatio: this.aspect(state), ...(providerId ? { providerId } : {}) },
+      run.policy,
+    );
+    return limit ?? DEFAULT_REF_LIMIT;
+  }
+
+  /**
+   * Çekimin referansları. Kadroda kimlik kartlı karakter yoksa eski davranış (seçili konsept görselleri); varsa kartın
+   * görselleri çekime ve sağlayıcı sınırına göre seçilir (card-refs.ts).
+   */
+  private async shotReferences(
+    state: EpisodeState,
+    stage: Stage,
+    prompt: string,
+    characterIds: string[] | undefined,
+    locationId: string | undefined,
+    refId: string,
+    signal?: AbortSignal,
+  ): Promise<{ refs: RefInput[]; text: string }> {
+    const cards = state.cardCast ?? {};
+    const ids = (characterIds ?? []).slice(0, 3);
+    if (!ids.some((id) => cards[id])) return this.references(state, characterIds, locationId);
+    const aliases = castAliases(state.cast?.characters ?? []);
+    const selected = state.concept?.selected ?? {};
+    const characters: { alias: string; card: CardCharacter }[] = [];
+    for (const id of ids) {
+      const c = state.cast?.characters.find((x) => x.id === id);
+      if (!c) continue;
+      const alias = aliases.get(id) ?? c.name;
+      if (cards[id]) {
+        characters.push({ alias, card: await this.cardOf(cards[id]!) });
+        continue;
+      }
+      // Karma kadro: kartsız karakter seçili konsept görseliyle girer.
+      const ref = selected[id];
+      if (!ref) continue;
+      characters.push({ alias, card: { id, name: c.name, description: c.visualDescription, distinctive: [], images: [{ slot: "concept", label: "concept", kind: "view", key: ref.key, mimeType: ref.mimeType, bytes: await this.bytes(ref.key) }] } });
+    }
+    const loc = locationId ? state.cast?.locations.find((x) => x.id === locationId) : undefined;
+    const locRef = locationId ? selected[locationId] : undefined;
+    const plan = await planShotRefs({
+      characters,
+      ...(loc && locRef ? { location: { name: loc.name, bytes: await this.bytes(locRef.key), mimeType: locRef.mimeType } } : {}),
+      hint: prompt,
+      limit: await this.refLimit(state, stage, refId, signal),
+    });
+    (state.refPlans ??= {})[refId] = plan.summary;
+    this.log(msg("log.card.refs", { shot: refId, mode: plan.summary.mode, sent: plan.summary.sent, limit: plan.summary.limit, items: plan.summary.items.join(", ") }));
+    return { refs: plan.refs, text: plan.text };
+  }
+
   /**
    * Kareyi görsel modelle denetler. Denetim yapılamazsa (ajan hatası, büyük dosya) sonuç atlandı olarak kalır;
    * üretim sürer ama kare denetlenmiş adayın önüne geçmez ve sırf bunun için yeniden çizilmez.
@@ -1491,6 +1563,47 @@ export class EpisodePipeline {
       else out.push(c);
     }
     return out;
+  }
+
+  /** Seçilen kimlik kartlı karakterlerin kayıtları (kart hazır olmalı; görseller kare aşamasında yüklenir). */
+  private async cardCastFor(state: EpisodeState): Promise<{ id: string; name: string; description: string; distinctive: string[] }[]> {
+    const ids = [...new Set(state.input.cardCharacters ?? [])];
+    if (!ids.length) return [];
+    const out: { id: string; name: string; description: string; distinctive: string[] }[] = [];
+    for (const id of ids) {
+      const card = await this.cardOf(id);
+      out.push({ id: card.id, name: card.name, description: card.description, distinctive: card.distinctive });
+    }
+    return out;
+  }
+
+  /** Kimlik kartlı karakterleri kadroya yeniden çizilmeden ekler; bütün sahnelerde kullanılabilirler. */
+  private addCardCast(state: EpisodeState, cards: { id: string; name: string; description: string; distinctive: string[] }[]): void {
+    const cast = state.cast!;
+    const map: Record<string, string> = {};
+    const added: string[] = [];
+    for (const c of cards) {
+      // Casting aynı kişiyi kendi eklediyse yeni giriş açılmaz; kart onun üzerine bağlanır.
+      const same = cast.characters.find((x) => x.name.trim().toLowerCase() === c.name.trim().toLowerCase());
+      if (same) {
+        map[same.id] = c.id;
+        continue;
+      }
+      let n = cast.characters.length + 1;
+      while (cast.characters.some((x) => x.id === `c${n}`)) n++;
+      cast.characters.push({
+        id: `c${n}`,
+        name: c.name,
+        kind: "person",
+        role: "recurring character",
+        visualDescription: [c.description, ...c.distinctive].filter(Boolean).join(". "),
+        scenes: state.script!.scenes.map((s) => s.id),
+      });
+      map[`c${n}`] = c.id;
+      added.push(c.name);
+    }
+    state.cardCast = map;
+    if (added.length) this.log(msg("log.card.added", { names: added.join(", ") }));
   }
 
   private bankRole(state: EpisodeState, c: LibraryCharacter): string {
@@ -2780,7 +2893,7 @@ export class EpisodePipeline {
   ) {
     const style = state.style;
     if (!style) throw new LocalizedError(msg("err.missing", { what: "style" }));
-    const { refs, text } = await this.references(state, characterIds, locationId);
+    const { refs, text } = await this.shotReferences(state, stage, prompt, characterIds, locationId, refId as string, signal);
     return this.deps.gateway.generate(
       {
         capability: refs.length ? "i2i_multiref" : "t2i",
@@ -2988,6 +3101,8 @@ export class EpisodePipeline {
       const library = vector ? (await this.libraryFor(state)).slice(0, 40) : [];
       // Karakter bankasından seçilenler ve serinin maskotları: casting aynı rol için yeni karakter uydurmasın.
       const bank = vector ? await this.bankCastFor(state) : [];
+      // Gerçekçi modda kimlik kartlı karakterler: casting onlar için yeni karakter uydurmasın.
+      const cards = vector ? [] : await this.cardCastFor(state);
       state.cast = await this.agent(
         state,
         "cast",
@@ -2996,7 +3111,7 @@ export class EpisodePipeline {
           state.style,
           this.agentDepsFor(state),
           library.map(({ id, name, description }) => ({ id, name, description })),
-          bank.map((c) => ({ name: c.name, role: this.bankRole(state, c) })),
+          [...bank.map((c) => ({ name: c.name, role: this.bankRole(state, c) })), ...cards.map((c) => ({ name: c.name, role: "recurring character with a fixed identity card" }))],
         ),
       );
       // Vektör kişisi insan iskeletli kukladır: kişi diye işaretlenmiş cihaz robot olarak çiziliyordu (cast-kind.ts).
@@ -3058,6 +3173,7 @@ export class EpisodePipeline {
         if (others.length) this.log(msg("log.cast.nonHuman", { n: others.length, names: others.map((c) => c.name).join(", ") }));
         this.addBankCast(state, bank);
       }
+      if (!vector) this.addCardCast(state, cards);
       this.log(msg("log.cast.done", { characters: state.cast.characters.length, locations: state.cast.locations.length }));
     },
 
@@ -3079,8 +3195,16 @@ export class EpisodePipeline {
         for (const [id, list] of Object.entries(previous?.candidates ?? {})) concept.candidates[id] = [...list];
       }
 
+      // Kimlik kartlı karakterler çizilmez: seçim kartın ön görünüşüdür (ücretsiz, bölümler arası aynı yüz).
+      const cardCast = state.cardCast ?? {};
+      for (const [castId, characterId] of Object.entries(cardCast)) {
+        const front = (await this.cardOf(characterId)).images[0]!;
+        const ref = { key: front.key, mimeType: front.mimeType };
+        concept.candidates[castId] = [ref];
+        concept.selected[castId] = ref;
+      }
       const jobs = [
-        ...cast.characters.flatMap((c) =>
+        ...cast.characters.filter((c) => !cardCast[c.id]).flatMap((c) =>
           [1, 2, 3].map((n) => ({
             id: c.id,
             seed: round * 10 + n,

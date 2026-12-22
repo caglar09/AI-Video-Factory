@@ -47,6 +47,8 @@ export interface EpisodeArgs {
   /** Karakter bankasından sunucu ve kadroya eklenecekler (virgüllü). */
   presenter?: string;
   with?: string;
+  /** Kimlik kartı hazır karakterler (virgüllü karakter kimlikleri; gerçekçi modlar). */
+  card?: string;
   stylePack?: string;
   series?: string;
   line?: string;
@@ -223,6 +225,7 @@ export async function episodeCommand(
         captions: !args.noCaptions,
         presenter: args.presenter?.trim() || undefined,
         bankCast: args.with ? args.with.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
+        cardCharacters: args.card ? args.card.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
         lineStyle: args.line ? LineStyle.parse(args.line) : undefined,
         stylePack: parseStylePack(args.stylePack),
         series: args.series?.trim() || undefined,

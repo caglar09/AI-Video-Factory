@@ -610,6 +610,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         short: z.boolean().optional(),
         presenter: z.string().optional(),
         bankCast: z.array(z.string()).optional(),
+        cardCharacters: z.array(z.string()).optional(),
         lineStyle: z.string().optional(),
         stylePack: z.string().optional(),
         series: z.string().optional(),

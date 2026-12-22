@@ -93,6 +93,7 @@ Komutlar:
               new için: [--motion animated|mixed|still|vector] [--manual: onaylarda dur] [--no-qa: kare kontrolü kapalı] [--no-realism: gerçeklik denetimi kapalı] [--side-views: yürüyen karakterlere yan görünüş] [--world: 3D sahne, vektör modunda; karakterler 3D figür, kamera hareketli] [--no-reverse-views: odalara ters açı çizilmez] [--no-set-dressing: odalara set eşyası konmaz] [--no-captions: altyazı videoya gömülmez, yalnız .srt] [--line outline|flat|sketch|ink]
               [--series "Seri adı"] [--style-pack auto|custom|<paket>]  (paketler: pnpm ys styles)
               [--presenter <banka kimliği>] [--with <kimlik,kimlik>]  bankadan sunucu/karakter (vektör; bölüm onların stiline geçer)
+              [--card <karakter,karakter>]      kimlik kartı hazır karakterler (gerçekçi modlar: still|mixed|animated; her karede kart görselleri referans)
   render-demo                       API'siz yerel Remotion testi (FFmpeg görselleri)
   lessons [--curate]                Orkestratörün ders defteri; --curate benzer kuralları birleştirir (Claude çağırır, ~$0.01)
 
@@ -176,6 +177,7 @@ async function main(): Promise<void> {
       "no-set-dressing": { type: "boolean", default: false },
       presenter: { type: "string" },
       with: { type: "string" },
+      card: { type: "string" },
       name: { type: "string" },
       desc: { type: "string" },
       character: { type: "string" },

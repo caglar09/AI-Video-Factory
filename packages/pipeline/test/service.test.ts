@@ -19,6 +19,7 @@ import {
   storeFootageUpload,
 } from "@ys/pipeline/service";
 import { FsAssetStore } from "@ys/storage";
+import { putReadyCard } from "./card-fixtures.ts";
 
 function makeState(id: string, over: Partial<EpisodeState> = {}, inputOver: Partial<EpisodeState["input"]> = {}): EpisodeState {
   return {
@@ -86,6 +87,19 @@ describe("@ys/pipeline/service edge cases", () => {
         "ep-nonerr",
       ),
     ).rejects.toBe("non-error load failure");
+  });
+
+  it("kimlik kartlı karakterler: yalnız gerçekçi modlarda, en çok 4, kart hazırken; girdiye yazılır", async () => {
+    const deps = { store, repo, providers: [], startJob: async () => undefined };
+    await expect(createNormalEpisode(deps, { topic: "K", motionMode: "vector", cardCharacters: ["x"] })).rejects.toThrow(/gerçekçi|realistic/);
+    await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: ["a", "b", "c", "d", "e"] })).rejects.toThrow(/4/);
+    const draft = await putReadyCard(store, "Taslak", { status: "draft" });
+    await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: [draft.id] })).rejects.toThrow(/kimlik kartı hazır değil/);
+    const ready = await putReadyCard(store, "Elif");
+    const created = await createNormalEpisode(deps, { topic: "K", motionMode: "mixed", cardCharacters: [ready.id, ready.id, 5, ""] });
+    expect((await repo.load(created.id)).input.cardCharacters).toEqual([ready.id]);
+    const plain = await createNormalEpisode(deps, { topic: "K2", motionMode: "still", cardCharacters: "yok" });
+    expect((await repo.load(plain.id)).input.cardCharacters).toBeUndefined();
   });
 
   it("validates providerId against static providers array and supports hero quality in photo estimate", async () => {
