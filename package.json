@@ -35,6 +35,8 @@
     "test:coverage": "vitest run --coverage",
     "test:integration": "vitest run --mode integration packages/db",
     "ys": "tsx apps/cli/src/index.ts",
+    "skills:install": "node scripts/install-skills.mjs",
+    "skills:build": "node scripts/build-skills-bundle.mjs",
     "db:generate": "drizzle-kit generate --config packages/db/drizzle.config.ts",
     "db:migrate": "drizzle-kit migrate --config packages/db/drizzle.config.ts",
     "infra:up": "docker compose up -d",
