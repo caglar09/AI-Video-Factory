@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { formatText } from "@ys/core/messages";
 import type { EpisodeEstimate, LibraryCharacter, MotionMode, SeriesSummary } from "@ys/pipeline/light";
 import { Sparkles } from "lucide-react";
@@ -79,7 +80,7 @@ export function NewEpisodeForm({
   bank?: VideoCharacter[];
   drawingNeeded?: DrawingNeededCharacter[];
   /** Gerçekçi (raster) modda seçilebilen, kimlik kartı hazır karakterler. */
-  cardOptions?: { id: string; name: string }[];
+  cardOptions?: { id: string; name: string; draft?: boolean }[];
 }) {
   const router = useRouter();
   const { t, fmt, locale } = useI18n();
@@ -91,13 +92,17 @@ export function NewEpisodeForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [estimates, setEstimates] = useState<Estimates>();
-  const [mode, setMode] = useState<MotionMode>(video ? "vector" : "animated");
+  const [mode, setMode] = useState<MotionMode>("vector");
   const [videoPreset, setVideoPreset] = useState<VideoPresetId>(initialVideoInput?.preset ?? "youtube");
   const [providerId, setProviderId] = useState(initialVideoInput?.providerId ?? "");
   const [agentModels, setAgentModels] = useState<Partial<Record<AgentRole, ModelChoice>>>(initialVideoInput?.agentModels ?? {});
   const [presenter, setPresenter] = useState(initialPresenter ?? initialVideoInput?.characterIds?.[0] ?? "");
   const [bankCast, setBankCast] = useState<string[]>(initialVideoInput?.characterIds?.slice(1) ?? []);
   const [cardIds, setCardIds] = useState<string[]>([]);
+  const [step, setStep] = useState(0);
+  const [summary, setSummary] = useState<{ topic: string; lang: string; minutes: string }>();
+  // Karakter yolu: otomatik (ajan seçer), hazır karakterler ya da yeni karakter (Karakter sayfası).
+  const [path, setPath] = useState<"auto" | "ready" | "new">(initialPresenter || initialVideoInput?.characterIds?.length ? "ready" : "auto");
   const [budget, setBudget] = useState(20);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const findSeries = (name: string) => series.find((s) => s.name.trim().toLocaleLowerCase("tr") === name.trim().toLocaleLowerCase("tr"));
@@ -155,6 +160,20 @@ export function NewEpisodeForm({
     return () => clearTimeout(timer.current);
   }, []);
 
+  const STEPS = ["topic", "look", "characters", "voice", "summary"] as const;
+  /** Adım değiştirir; ileri giderken konu girilmemişse tarayıcının uyarısı gösterilir, özet adımında seçimler okunur. */
+  function goTo(next: number) {
+    const f = formRef.current;
+    if (next > step && f && !(f.elements.namedItem("topic") as HTMLTextAreaElement).reportValidity()) { setStep(0); return; }
+    if (next === STEPS.length - 1 && f) {
+      const data = new FormData(f);
+      setSummary({ topic: String(data.get("topic")), lang: String(data.get("lang")), minutes: String(data.get("minutes")) });
+    }
+    setStep(next);
+  }
+  const shown = (n: number) => (step === n ? "grid content-start gap-6" : "hidden");
+  const draftNames = cardOptions.filter((c) => c.draft && cardIds.includes(c.id)).map((c) => c.name).join(", ");
+
   async function submit(form: FormData) {
     if (pack === STYLE_CUSTOM && customStyleDirty) { setError(t("custom.unsaved")); return; }
     setBusy(true);
@@ -188,9 +207,9 @@ export function NewEpisodeForm({
           lineStyle: form.get("lineStyle") || undefined,
           stylePack: form.get("stylePack"),
           ...(pack === STYLE_CUSTOM && customStyleId ? { customStyleId } : {}),
-          ...(mode === "vector" && presenter ? { presenter } : {}),
-          ...(mode === "vector" && bankCast.length ? { bankCast } : {}),
-          ...(mode !== "vector" && cardIds.length ? { cardCharacters: cardIds } : {}),
+          ...(path === "ready" && mode === "vector" && presenter ? { presenter } : {}),
+          ...(path === "ready" && mode === "vector" && bankCast.length ? { bankCast } : {}),
+          ...(path === "ready" && mode !== "vector" && cardIds.length ? { cardCharacters: cardIds } : {}),
         }),
       });
       const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
@@ -213,7 +232,22 @@ export function NewEpisodeForm({
   return (
     <form ref={formRef} action={submit} onChange={scheduleEstimate} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="grid content-start gap-6">
+        <nav aria-label={t("form.step.nav")} className="flex flex-wrap items-center gap-2 text-sm">
+          {STEPS.map((id, n) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={step === n ? "step" : undefined}
+              onClick={() => goTo(n)}
+              className={`rounded-full border px-3 py-1 ${step === n ? "border-accent bg-accent/10 text-accent" : "border-line text-muted hover:text-white"}`}
+            >
+              {n + 1}. {t(`form.step.${id}` as MessageKey)}
+            </button>
+          ))}
+          <span className="ml-auto text-xs text-muted">{t("form.step.of", { n: step + 1, total: STEPS.length })}</span>
+        </nav>
         <p className="text-sm text-muted">{t("form.briefHint")}</p>
+        <div className={shown(0)} data-step="topic">
         {video && <Section title={t("video.preset")}>
           <label className="label" htmlFor="videoPreset">{t("video.preset")}</label>
           <select id="videoPreset" className="field" value={videoPreset} onChange={(event) => {
@@ -230,8 +264,6 @@ export function NewEpisodeForm({
           </select>
           <input type="hidden" name="providerId" value={providerId} />
           <input type="hidden" name="agentModels" value={JSON.stringify(agentModels)} />
-          <ToolFlow tool="video" />
-      <ModelPicker capability="i2v" providerId={providerId} onProviderChange={(id) => { setProviderId(id); scheduleEstimate(); }} roles={["director", "vector-director"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => ({ ...current, [role]: model }))} />
         </Section>}
         <Section title={t("form.section.topic")}>
           <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
@@ -262,7 +294,10 @@ export function NewEpisodeForm({
           {series.length > 0 && <div className="grid gap-2"><h3 className="text-xs text-muted">{t("form.presets")}</h3><div className="flex flex-wrap gap-2">{series.slice(0, 6).map(s => <button key={s.name} type="button" className="chip max-w-full break-words text-left" onClick={() => applySeries(s.name)} title={t("form.presetHint", { lang: s.defaults.lang.toUpperCase(), minutes: s.defaults.minutes, mode: t(`motion.${s.defaults.motionMode ?? "animated"}`), usd: fmt.usd(s.defaults.budgetUsd) })}>{t("form.preset", { name: s.name })}</button>)}</div></div>}
         </Section>
 
-        <Section title={t("form.section.look")} disclosure={t("form.advancedLook")}>
+        </div>
+
+        <div className={shown(1)} data-step="look">
+        <Section title={t("form.section.look")}>
           <div role="radiogroup" aria-label={t("form.motion")} className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             {MODES.map((m) => (
               <label
@@ -278,7 +313,9 @@ export function NewEpisodeForm({
               </label>
             ))}
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
+          <details className="grid gap-4">
+          <summary className="cursor-pointer text-sm font-semibold">{t("form.advancedLook")}</summary>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
             <div>
               <label className="label" htmlFor="stylePack">{t("form.stylePack")}</label>
               <div className="flex items-center gap-2">
@@ -318,6 +355,25 @@ export function NewEpisodeForm({
             )}
           </div>
           <CustomStyleEditor active={pack === STYLE_CUSTOM} selected={customStyleId} onSelect={(id) => { setCustomStyleId(id); if (id) { setPresenter(""); setBankCast([]); } }} onDirty={setCustomStyleDirty} />
+          </details>
+          <StyleGallery samples={samples} pack={pack} onPick={setPack} />
+        </Section>
+        </div>
+
+        <div className={shown(2)} data-step="characters">
+        <Section title={t("form.chars.title")}>
+          <p className="text-sm text-muted">{t("form.chars.intro")}</p>
+          <div role="radiogroup" aria-label={t("form.chars.title")} className="grid gap-2 sm:grid-cols-3">
+            {(["auto", "ready", "new"] as const).map((id) => (
+              <label key={id} className={`cursor-pointer rounded-xl border p-3 transition ${path === id ? "border-accent bg-accent/10" : "border-line bg-panel-2 hover:border-muted"}`}>
+                <input type="radio" name="charPath" value={id} checked={path === id} onChange={() => setPath(id)} className="sr-only" />
+                <span className={`block text-sm font-medium ${path === id ? "text-accent" : ""}`}>{t(`form.chars.${id}` as MessageKey)}</span>
+                <span className="mt-1 block text-xs text-muted">{t(`form.chars.${id}.hint` as MessageKey)}</span>
+              </label>
+            ))}
+          </div>
+          {path === "new" && <Link href="/characters?new=1" className="btn w-fit">{t("form.chars.newLink")}</Link>}
+          <div className={path === "ready" ? "grid gap-4" : "hidden"}>
           {mode === "vector" && (
             <CharacterBankPicker bank={bank} drawingNeeded={drawingNeeded} presenter={presenter} setPresenter={setPresenter} cast={bankCast} setCast={setBankCast} disabled={busy} />
           )}
@@ -336,16 +392,19 @@ export function NewEpisodeForm({
                         disabled={busy || (!on && cardIds.length >= 4)}
                         onChange={() => setCardIds(on ? cardIds.filter((id) => id !== c.id) : [...cardIds, c.id])}
                       />
-                      {c.name}
+                      {c.name}{c.draft && <span className="text-muted"> · {t("form.cards.draftTag")}</span>}
                     </label>
                   );
                 })}
               </div>
             </fieldset>
           )}
-          <StyleGallery samples={samples} pack={pack} onPick={setPack} />
+          {mode !== "vector" && draftNames && <p role="status" className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-xs">{t("form.cards.draftWarning", { names: draftNames })}</p>}
+          </div>
         </Section>
+        </div>
 
+        <div className={shown(3)} data-step="voice">
         <Section title={t("form.section.voice")}>
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <div>
@@ -378,6 +437,27 @@ export function NewEpisodeForm({
             </div>
           </div>
         </Section>
+        </div>
+
+        <div className={shown(4)} data-step="summary">
+        <Section title={t("form.summary.title")}>
+          <p className="text-sm text-muted">{t("form.summary.intro")}</p>
+          <dl className="grid gap-2 text-sm sm:grid-cols-[10rem_minmax(0,1fr)]" data-testid="summary">
+            <dt className="text-muted">{t("form.summary.topic")}</dt><dd className="break-words">{summary?.topic}</dd>
+            <dt className="text-muted">{t("form.summary.look")}</dt><dd>{t(`motion.${mode}` as MessageKey)} · {stylePackOf(pack)?.name[locale] ?? t(pack === STYLE_CUSTOM ? "form.stylePack.custom" : "form.stylePack.auto")}</dd>
+            <dt className="text-muted">{t("form.summary.characters")}</dt><dd>{path !== "ready" ? t("form.chars.summary.auto") : t("form.chars.summary.count", { n: mode === "vector" ? (presenter ? 1 : 0) + bankCast.length : cardIds.length })}</dd>
+            <dt className="text-muted">{t("form.summary.voice")}</dt><dd>{summary?.lang} · {t("form.summary.minutes", { n: summary?.minutes ?? "" })}</dd>
+          </dl>
+          {video && (
+            <details className="card min-w-0">
+              <summary className="cursor-pointer text-sm font-semibold">{t("form.advancedModels")}</summary>
+              <div className="mt-4 grid gap-4">
+          <ToolFlow tool="video" />
+      <ModelPicker capability="i2v" providerId={providerId} onProviderChange={(id) => { setProviderId(id); scheduleEstimate(); }} roles={["director", "vector-director"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => ({ ...current, [role]: model }))} />
+              </div>
+            </details>
+          )}
+        </Section>
 
         <Section title={t("form.section.checks")} disclosure={t("form.advancedChecks")}>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -402,6 +482,12 @@ export function NewEpisodeForm({
             <Toggle name="short" defaultChecked={initialVideoInput ? VIDEO_PRESETS[videoPreset].short : true} label={t("form.short")} hint={t("form.short.hint")} />
           </div>
         </Section>
+        </div>
+
+        <div className="flex justify-between gap-2">
+          <button type="button" className="btn" onClick={() => goTo(step - 1)} disabled={step === 0}>{t("form.step.back")}</button>
+          {step < STEPS.length - 1 && <button type="button" className="btn-primary" onClick={() => goTo(step + 1)}>{t("form.step.next")}</button>}
+        </div>
       </div>
 
       <aside className="grid content-start gap-4 lg:sticky lg:top-6 lg:self-start">
@@ -440,7 +526,7 @@ export function NewEpisodeForm({
           <div className="card text-sm text-muted">{t("form.estPending")}</div>
         )}
         {error && <p className="text-sm text-bad">{error}</p>}
-        <SubmitButton busy={busy} blocked={pack === STYLE_CUSTOM && customStyleDirty} />
+        <div className={step === STEPS.length - 1 ? "grid" : "hidden"}><SubmitButton busy={busy} blocked={pack === STYLE_CUSTOM && customStyleDirty} /></div>
       </aside>
     </form>
   );

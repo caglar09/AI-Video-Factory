@@ -78,10 +78,15 @@ export default async function CreateKindPage({
         })),
     );
     const cardOptions = (
-      await Promise.all(shared.map(async (character) => ({ id: character.id, name: character.name, ready: (await characters.getIdentityCard(character.id))?.status === "ready" })))
+      await Promise.all(
+        shared.map(async (character) => {
+          const card = await characters.getIdentityCard(character.id);
+          return { id: character.id, name: character.name, usable: Boolean(card?.views.front), draft: card?.status !== "ready" };
+        }),
+      )
     )
-      .filter((c) => c.ready)
-      .map(({ id, name }) => ({ id, name }));
+      .filter((c) => c.usable)
+      .map(({ id, name, draft }) => ({ id, name, ...(draft ? { draft: true } : {}) }));
     const footage = query.kind === "footage";
     const youtube = query.kind === "youtube";
     const motion = query.kind === "motion";

@@ -198,13 +198,14 @@ export async function planShotRefs(input: ShotRefInput): Promise<ShotRefPlan> {
   return { refs, text, summary: { mode, limit, sent: refs.length, items, locationDropped } };
 }
 
-/** Karakterin kimlik kartındaki görselleri (görünüşler, ifadeler, pozlar) galeriden yükler; kart hazır değilse yerelleştirilmiş hata. */
+/** Karakterin gerçekçi görünümündeki görselleri (görünüşler, ifadeler, pozlar) galeriden yükler; kart yoksa ya da ön görünüşü yoksa yerelleştirilmiş hata. */
 export async function loadCardCharacter(store: AssetStore, characterId: string): Promise<CardCharacter> {
   const repo = new CharacterRepository(store);
   const character = await repo.get(characterId);
   if (!character) throw new LocalizedError(msg("err.character.notFound", { id: characterId }));
   const card = await repo.getIdentityCard(characterId);
-  if (!card || card.status !== "ready") throw new LocalizedError(msg("err.card.notReady", { name: character.name }));
+  // Taslak görünüm de kullanılabilir (onay zorunlu değil); ama en az ön görünüşü olmalı.
+  if (!card?.views.front) throw new LocalizedError(msg("err.card.notReady", { name: character.name }));
   const slots = cardSlots(card);
   const gallery = new Map((await listGallery(store)).map((item) => [item.id, item]));
   const images: CardImage[] = [];

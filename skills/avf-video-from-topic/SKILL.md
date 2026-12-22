@@ -20,7 +20,7 @@ Default to **vector** unless the user wants photoreal pictures. Vector-only feat
 
 ## Studio form (Create → Video → *Video from a topic*, `/create/video`)
 
-Sections: **Topic and series**, **Look**, **Language, length and voice**, **Budget and checks**. *Appearance and style options* and *Budget and advanced production options* are collapsed; expanding keeps every value. A cost panel on the right updates live (per mode and per stage). Previewing an estimate starts nothing.
+The form is a five-step wizard with *Back* and *Next* (step buttons at the top also work; every value is kept across steps): **1 Topic** (topic is required, series, platform preset), **2 Look** (the four motion modes, opening on *Vector drawing*; style pack, style hint and line style sit under the collapsed *Appearance and style options*), **3 Characters** (three paths: *Choose automatically* (default), *Pick from my characters*, *Create a new character* (opens `/characters?new=1`)), **4 Voice and length** (language, minutes, narrator voice, quality tier), **5 Summary** (topic, look, characters, language and length; collapsed *Model settings (advanced)* and *Budget and checks*; the *Write the script* button only appears here). Characters you do not pick on step 3 are not sent. A cost panel on the right updates live (per mode and per stage). Previewing an estimate starts nothing.
 
 | Field | Notes |
 |---|---|
@@ -31,7 +31,7 @@ Sections: **Topic and series**, **Look**, **Language, length and voice**, **Budg
 | Style hint | Optional free text, e.g. "Ghibli-style watercolor" |
 | Line style | outline, flat, sketch, ink (vector only; default = the pack's) |
 | Bank characters | One presenter + up to 5 cast (vector). They are not redrawn and force their style pack. Series mascots join automatically |
-| Identity-card characters | Raster modes only, up to 4: cards join the cast and become references in every frame |
+| Realistic-look characters (identity card) | Raster modes only, up to 4: they join the cast and become references in every frame. A character whose realistic look is only a draft (not approved) can be used if it has at least a front view; the form shows a warning because the character may vary between frames. Approval is optional |
 | Language | tr, en, es, pt-BR, de, fr, ar, hi, ja, id. Narration follows it |
 | Length | 1–20 min (default 3) |
 | Narrator voice | ElevenLabs voices (George, Brian, Daniel, Alice, Matilda) or Gemini TTS (cheapest, timings estimated then aligned to the audio). Local macOS `say` if `YS_TTS_LOCAL=say` |
