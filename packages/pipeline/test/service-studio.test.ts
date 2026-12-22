@@ -510,6 +510,37 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     await expect(createOrResumeProjectWork(deps, project.id, { kind: "character", input: { characterId: "char-bad-lock", budgetUsd: 1 } })).rejects.toMatchObject({ text: { key: "err.lock.invalid" } });
   });
 
+  it("PR 64 incelemesi: kilit yolu sürdürme, genel proje ve bırakma hatasında da çalışır", async () => {
+    const providers = [fakeProvider({ id: "fake:t2i", capabilities: ["t2i", "i2i_multiref"] })];
+    const startJob = vi.fn(async (id: string) => ({ jobId: id, status: "running" }));
+    const deps = { store, providers, startJob };
+    const project = await projectRepo.create("Kilit yolları");
+    const first = await createOrResumeProjectWork(deps, project.id, { kind: "character", input: { characterId: "char-lock-paths", budgetUsd: 1 } });
+    // Var olan karakter işini sürdürmek de karakter kilidinden geçer.
+    const resumed = await createOrResumeProjectWork(deps, project.id, { workId: first.work.id });
+    expect(resumed.work.id).toBe(first.work.id);
+    // Karakter olmayan bir iş ya da var olmayan iş kilitsiz yoldan gider (kendi hatasını verir).
+    await expect(createOrResumeProjectWork(deps, project.id, { workId: "yok" })).rejects.toBeDefined();
+    // Genel proje (projectId boş): iş yine karakter kilidiyle açılır.
+    const auto = await createOrResumeProjectWork(deps, "", { kind: "character", input: { characterId: "char-auto", budgetUsd: 1 } }, { autoProject: true });
+    expect(auto.status).toBe(201);
+    const resumedAuto = await createOrResumeProjectWork(deps, "", { workId: auto.work.id }, { autoProject: true });
+    expect(resumedAuto.work.id).toBe(auto.work.id);
+    // Girdisi olmayan karakter isteği kilitsiz yoldan kendi doğrulama hatasını verir.
+    await expect(createOrResumeProjectWork(deps, project.id, { kind: "character" })).rejects.toBeDefined();
+    // Kilit alınırken depo düz bir hata verirse olduğu gibi yükselir.
+    const broken = Object.create(store) as typeof store;
+    broken.get = async () => { throw new Error("depo okunamadı"); };
+    await expect(createOrResumeProjectWork({ ...deps, store: broken }, project.id, { kind: "character", input: { characterId: "char-broken", budgetUsd: 1 } })).rejects.toThrow("depo okunamadı");
+    // Kilit bırakılırken depo hata verirse iş sonucu yine de döner.
+    let swaps = 0;
+    const flaky = Object.create(store) as typeof store;
+    flaky.compareAndSwap = async (...args: Parameters<NonNullable<typeof store.compareAndSwap>>) => { swaps += 1; if (swaps === 2) throw new Error("bırakılamadı"); return store.compareAndSwap!(...args); };
+    const result = await createOrResumeProjectWork({ ...deps, store: flaky }, project.id, { kind: "character", input: { characterId: "char-flaky", budgetUsd: 1 } });
+    expect(result.status).toBe(201);
+    expect(swaps).toBeGreaterThanOrEqual(2);
+  });
+
   it("PR 59 incelemesi: aynı karakterin önceki işinin kilidi okunamıyorsa engel sayılmaz", async () => {
     const providers = [fakeProvider({ id: "fake:t2i", capabilities: ["t2i", "i2i_multiref"] })];
     const startJob = vi.fn(async (id: string) => ({ jobId: id, status: "running" }));

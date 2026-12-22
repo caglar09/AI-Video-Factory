@@ -375,6 +375,7 @@ CLI: `pnpm ys photo new <project> --prompt "…" --budget 1 [--mode variations|b
 
 ## Character (`/characters`, `/create/character`)
 Shared character record: name, appearance/identity, distinctive features (comma separated), example photos, style. The **realistic look** (older name: identity card) = front/side/back views + 4 expressions + 4 poses. It stays **draft until a person approves it in Studio** (*Approve realistic look*); photo and game-asset work refuse a character whose look is not approved, while realistic video (`--card`) also accepts a draft look that has at least a front view (the form warns that the character may vary between frames). Characters also have a **drawn look** (older name: video drawing, a vector SVG): *Create drawn look from realistic look*. The Characters page shows both and the character bank (presenter/mascot).
+Only one job per character runs at a time (Studio, MCP `work_create`/`work_run` and the CLI all refuse a second one with a "busy" error; wait or cancel the first). An image whose draw allowance is used up is not drawn again by *Continue*: start a new job.
 CLI: `character list`, `character create --name "Mina" --desc "short dark hair, blue jacket"`, `character new <project> --character <id> --budget 2`, `character run <project> <work>`; bank: `bank list`, `bank add --name --desc --pack <pack> [--line --role --reference]` (Claude ≈ $0.15–0.35, gate-checked), `bank mascot <id> --series "S" [--remove]`, `library [--backfill]`.
 
 ## Game assets (`/create/game-asset`)
