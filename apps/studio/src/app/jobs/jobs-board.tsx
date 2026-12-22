@@ -59,6 +59,8 @@ export function JobsBoard() {
   // Süzgeç ya da yenileme sonrası ekranda olmayan işler seçimden düşer; silinecek şey her zaman görünendir.
   const marked = removable.filter((item) => checked.has(keyOf(item)));
   const toggle = (item: HubItem) => setChecked((prev) => { const next = new Set(prev); if (!next.delete(keyOf(item))) next.add(keyOf(item)); return next; });
+  const videoCount = marked.filter((item) => item.kind === "video").length;
+  const askText = videoCount ? t("jobs.hub.delete.askVideos", { n: marked.length, v: videoCount }) : t("jobs.hub.delete.ask", { n: marked.length });
   const allMarked = removable.length > 0 && marked.length === removable.length;
   const removeItems = async (items: HubItem[]) => {
     setDeleting(true);
@@ -86,8 +88,8 @@ export function JobsBoard() {
     {removable.length > 0 && <div className="card flex flex-wrap items-center gap-3 p-3 text-sm">
       <label className="flex cursor-pointer items-center gap-2"><input type="checkbox" checked={allMarked} onChange={() => setChecked(allMarked ? new Set() : new Set(removable.map(keyOf)))} /> {t("jobs.hub.delete.selectAll", { n: removable.length })}</label>
       {marked.length > 0 && !asking && <button type="button" className="btn-ghost inline-flex items-center gap-1.5 px-3 py-1.5 text-xs hover:text-bad" onClick={() => setAsking(true)}><Trash2 size={14} /> {t("jobs.hub.delete.selected", { n: marked.length })}</button>}
-      {asking && <span role="alertdialog" aria-label={t("jobs.hub.delete.ask", { n: marked.length })} className="flex flex-wrap items-center gap-2 rounded-lg border border-bad/50 px-3 py-1.5">
-        <span>{t("jobs.hub.delete.ask", { n: marked.length })}</span>
+      {asking && <span role="alertdialog" aria-label={askText} className="flex flex-wrap items-center gap-2 rounded-lg border border-bad/50 px-3 py-1.5">
+        <span>{askText}</span>
         <button type="button" className="btn-ghost px-3 py-1" disabled={deleting} onClick={() => setAsking(false)}>{t("home.delete.no")}</button>
         <button type="button" className="btn bg-bad px-3 py-1 text-white hover:brightness-110" disabled={deleting} autoFocus onClick={() => void removeItems(marked)}><Trash2 size={14} /> {t("home.delete.yes")}</button>
       </span>}
@@ -109,7 +111,7 @@ export function JobsBoard() {
         </li>)}
       </ul>
       {/* Dar ekranda ayrıntı listenin üstünde, geniş ekranda uzun listede kaydırırken sağda yapışık kalır. */}
-      <div className="max-lg:order-first lg:sticky lg:top-4 lg:self-start"><JobDetail item={selected} outside={!shown.some((item) => item.id === selected.id)} busy={deleting} onDelete={deletable(selected) ? () => removeItems([selected]) : undefined} /></div>
+      <div className="max-lg:order-first lg:sticky lg:top-4 lg:self-start"><JobDetail key={keyOf(selected)} item={selected} outside={!shown.some((item) => item.id === selected.id)} busy={deleting} onDelete={deletable(selected) ? () => removeItems([selected]) : undefined} /></div>
     </div>}
   </section>;
 }
@@ -144,7 +146,7 @@ function JobDetail({ item, outside, busy, onDelete }: { item: HubItem; outside: 
     {item.status === "waiting" && <p className="text-sm text-muted">{t("jobs.hub.waitingHelp")}</p>}
     <div className="flex flex-wrap gap-3 text-sm"><Link className="btn-primary px-3 py-1.5" href={item.href}>{t("jobs.hub.open")}</Link><Link className="text-accent underline" href={item.logHref}>{t("jobs.hub.openLog")}</Link></div>
     {onDelete && (confirm
-      ? <div role="alertdialog" aria-label={t("work.delete")} className="grid gap-2 rounded-xl border border-bad/50 p-3 text-sm"><p>{t("work.delete.ask", { title: item.title })}</p><div className="flex justify-end gap-2"><button type="button" className="btn-ghost px-3 py-1" disabled={busy} onClick={() => setConfirm(false)}>{t("home.delete.no")}</button><button type="button" className="btn bg-bad px-3 py-1 text-white hover:brightness-110" disabled={busy} autoFocus onClick={() => void onDelete()}><Trash2 size={14} /> {t("home.delete.yes")}</button></div></div>
+      ? <div role="alertdialog" aria-label={t("work.delete")} className="grid gap-2 rounded-xl border border-bad/50 p-3 text-sm"><p>{t("work.delete.ask", { title: item.title })}</p><div className="flex justify-end gap-2"><button type="button" className="btn-ghost px-3 py-1" disabled={busy} onClick={() => setConfirm(false)}>{t("home.delete.no")}</button><button type="button" className="btn bg-bad px-3 py-1 text-white hover:brightness-110" disabled={busy} autoFocus onClick={() => void onDelete().then(() => setConfirm(false))}><Trash2 size={14} /> {t("home.delete.yes")}</button></div></div>
       : <button type="button" className="btn-ghost inline-flex w-fit items-center gap-1.5 px-3 py-1.5 text-xs hover:text-bad" onClick={() => setConfirm(true)}><Trash2 size={14} /> {t("work.delete")}</button>)}
     <div>
       <h3 className="text-sm font-medium">{t("jobs.hub.recent")}</h3>

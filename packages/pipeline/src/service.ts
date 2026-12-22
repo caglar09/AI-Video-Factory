@@ -84,7 +84,7 @@ import { episodeRevision } from "./summaries.ts";
 import { exportIdentity } from "./quality.ts";
 import { loadCardCharacter } from "./card-refs.ts";
 import { liveLockForKey } from "./lock.ts";
-import { getOrCreateGeneralProject, ProjectRepo } from "./works.ts";
+import { getOrCreateGeneralProject, listGallery, ProjectRepo } from "./works.ts";
 import { youtubeInput } from "./youtube.ts";
 import { createYoutubeShorts } from "./youtube-shorts.ts";
 import type { CliJobView } from "./cli-jobs.ts";
@@ -731,7 +731,14 @@ export async function deleteVideoWorksForEpisode(store: AssetStore, id: string):
   for (const project of await projects.list()) {
     const linked = (await projects.listWorks(project.id)).filter((work) => work.kind === "video" && work.input.episodeId === id);
     for (const work of linked) await projects.deleteWork(project.id, work.id);
-    if (linked.some((work) => work.input.projectCreatedForEpisode === true) && (await projects.listWorks(project.id)).length === 0) {
+    // Otomatik proje yalnız bu videoyla açıldıysa, hâlâ otomatikse (kullanıcı normal projeye çevirmediyse), başka işi
+    // kalmadıysa ve galeride çıktısı yoksa silinir; yoksa foto gibi başka işlerin çıktıları da giderdi.
+    if (
+      linked.some((work) => work.input.projectCreatedForEpisode === true) &&
+      project.kind !== "standard" &&
+      (await projects.listWorks(project.id)).length === 0 &&
+      (await listGallery(store, { projectId: project.id })).length === 0
+    ) {
       await projects.delete(project.id);
     }
   }

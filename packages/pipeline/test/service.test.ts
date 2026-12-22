@@ -2,6 +2,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { addGalleryItem, listGallery } from "../src/works.ts";
 import { acquireLockForKey, EpisodeRepo, ProjectRepo, type EpisodeState } from "@ys/pipeline/light";
 import {
   approveEpisodeGate,
@@ -125,6 +126,47 @@ describe("@ys/pipeline/service edge cases", () => {
     await expect(deleteWorkById(deps, project.id, busy.id)).rejects.toThrow();
     await release();
     expect(await projects.getWork(project.id, busy.id)).not.toBeNull();
+  });
+
+  it("deleteWorkById: otomatik proje yalnız hâlâ otomatikse, boşsa ve galeride çıktısı yoksa silinir", async () => {
+    const projects = new ProjectRepo(store);
+    const deps = { store, repo, workDirOf: (id: string) => join(rootDir, id), forgetJob: () => undefined, isBusy: async () => false, getJob: () => undefined };
+    const output = (projectId: string) => addGalleryItem(store, new Uint8Array([1, 2, 3]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId, workId: "w", stage: "generate" }, characterIds: [], tags: [] });
+    const videoIn = async (projectId: string, episodeId: string) => {
+      await repo.save(makeState(episodeId));
+      return projects.createWork(projectId, "video", { episodeId, preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
+    };
+
+    // Normal projeye çevrilmiş otomatik proje: foto işi + galeri çıktısı varken önce foto, sonra video silinir; proje ve çıktı kalır.
+    const promoted = await projects.create("Tasindi");
+    await projects.update(promoted.id, { kind: "standard" });
+    const photo = await projects.createWork(promoted.id, "photo", { prompt: "x", budgetUsd: 1 });
+    const kept = await output(promoted.id);
+    const video = await videoIn(promoted.id, "ep-auto1");
+    await deleteWorkById(deps, promoted.id, photo.id);
+    await deleteWorkById(deps, promoted.id, video.id);
+    expect(await projects.get(promoted.id)).not.toBeNull();
+    expect((await listGallery(store, { projectId: promoted.id })).map((i) => i.id)).toEqual([kept.id]);
+
+    // Hâlâ otomatik olsa bile galeride çıktısı varsa proje kalır.
+    const auto = await projects.create("Oto");
+    await projects.update(auto.id, { kind: "auto-video" });
+    await output(auto.id);
+    await deleteWorkById(deps, auto.id, (await videoIn(auto.id, "ep-auto2")).id);
+    expect(await projects.get(auto.id)).not.toBeNull();
+
+    // Boş otomatik proje video silinince gider.
+    const empty = await projects.create("Bos");
+    await projects.update(empty.id, { kind: "auto-video" });
+    await deleteWorkById(deps, empty.id, (await videoIn(empty.id, "ep-auto3")).id);
+    expect(await projects.get(empty.id)).toBeNull();
+
+    // Bölüm üzerinden silme (tekli/toplu yolu) aynı kuralı izler.
+    const viaEpisode = await projects.create("Bolum");
+    await projects.update(viaEpisode.id, { kind: "standard" });
+    await videoIn(viaEpisode.id, "ep-auto4");
+    await deleteEpisodeById(deps, "ep-auto4");
+    expect(await projects.get(viaEpisode.id)).not.toBeNull();
   });
 
   it("kimlik kartlı karakterler: yalnız gerçekçi modlarda, en çok 4, kart hazırken; girdiye yazılır", async () => {
