@@ -101,4 +101,102 @@ describe("ChatModelPicker", () => {
     fireEvent.focus(screen.getByRole("combobox"));
     expect(screen.getByText(/^20 /)).toBeTruthy();
   });
+
+  it("navigates with arrow keys, selects with Enter and exposes aria state", () => {
+    renderIn(<Host />);
+    const box = screen.getByRole("combobox") as HTMLInputElement;
+    expect(box.getAttribute("aria-controls")).toBeTruthy();
+    expect(box.getAttribute("aria-activedescendant")).toBeNull();
+    // Aşağı ok kapalı listeyi açar ve ilk satırı işaretler.
+    fireEvent.keyDown(box, { key: "Escape" });
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    const first = box.getAttribute("aria-activedescendant")!;
+    expect(first).toBeTruthy();
+    expect(document.getElementById(first)!.getAttribute("aria-selected")).toBe("true");
+    expect(box.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    const third = box.getAttribute("aria-activedescendant")!;
+    expect(third).not.toBe(first);
+    fireEvent.keyDown(box, { key: "ArrowUp" });
+    fireEvent.keyDown(box, { key: "ArrowUp" });
+    fireEvent.keyDown(box, { key: "ArrowUp" });
+    expect(box.getAttribute("aria-activedescendant")).toBe(first);
+    const name = document.getElementById(first)!.textContent!;
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getAllByText(name).length).toBeGreaterThan(0);
+    // Sondan öteye gitmez.
+    for (let n = 0; n < 12; n++) fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(box.getAttribute("aria-activedescendant")).toBeTruthy();
+    // Escape kapatır; tıklama ve aşağı ok yeniden açar.
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect(box.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(box);
+    expect(box.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(box, { key: "Escape" });
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(box.getAttribute("aria-expanded")).toBe("true");
+    // Yazınca etkin satır sıfırlanır; "adını ekle" satırı da klavyeyle seçilir.
+    fireEvent.change(box, { target: { value: "brand-new" } });
+    expect(box.getAttribute("aria-activedescendant")).toBeNull();
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getByText("brand-new")).toBeTruthy();
+  });
+
+  it("add row and options ignore mouse-down focus loss and add on click", () => {
+    renderIn(<Host />);
+    const box = screen.getByRole("combobox");
+    fireEvent.change(box, { target: { value: "cc/" } });
+    const add = screen.getByRole("option", { name: /Add .cc\/.|“cc\/” adını ekle/ });
+    expect(fireEvent.mouseDown(add)).toBe(false);
+    const opt = screen.getByRole("option", { name: "cc/sonnet" });
+    expect(fireEvent.mouseDown(opt)).toBe(false);
+    fireEvent.click(add);
+    expect(screen.getByText("cc/")).toBeTruthy();
+    fireEvent.change(box, { target: { value: "cc/s" } });
+    fireEvent.click(screen.getByRole("option", { name: "cc/sonnet" }));
+    expect(screen.getByText("cc/sonnet")).toBeTruthy();
+  });
+
+  it("marks the default and lets another model become the default", () => {
+    const seen: string[][] = [];
+    function H({ showDefault }: { showDefault?: boolean }) {
+      const [sel, setSel] = useState<string[]>(["a", "b", "c"]);
+      seen.push(sel);
+      return <ChatModelPicker label="Model" models={[]} selected={sel} showDefault={showDefault} onChange={setSel} />;
+    }
+    const r = renderIn(<H />);
+    expect(screen.getAllByText("varsayılan")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "varsayılan yap c" }));
+    expect(seen.at(-1)).toEqual(["c", "a", "b"]);
+    r.unmount();
+    // Sohbet gibi sıranın anlamı olmayan kutuda ne etiket ne düğme var.
+    renderIn(<H showDefault={false} />);
+    expect(screen.queryByText("varsayılan")).toBeNull();
+    expect(screen.queryByText("varsayılan yap")).toBeNull();
+  });
+
+  it("held Backspace removes only one model", () => {
+    const seen: string[][] = [];
+    function H() {
+      const [sel, setSel] = useState<string[]>(["a", "b", "c"]);
+      seen.push(sel);
+      return <ChatModelPicker label="Model" models={[]} selected={sel} onChange={setSel} />;
+    }
+    renderIn(<H />);
+    const box = screen.getByRole("combobox");
+    fireEvent.keyDown(box, { key: "Backspace" });
+    fireEvent.keyDown(box, { key: "Backspace", repeat: true });
+    fireEvent.keyDown(box, { key: "Backspace", repeat: true });
+    expect(seen.at(-1)).toEqual(["a", "b"]);
+  });
+
+  it("skips groups that are fully beyond the 80 row limit", () => {
+    const models = [...Array.from({ length: 80 }, (_, i) => `big/${i}`), "small/x"];
+    renderIn(<ChatModelPicker label="X" models={models} selected={[]} onChange={() => {}} />);
+    fireEvent.focus(screen.getByRole("combobox"));
+    expect(screen.queryByRole("option", { name: "small/x" })).toBeNull();
+    expect(screen.getByText(/^1 /)).toBeTruthy();
+  });
 });

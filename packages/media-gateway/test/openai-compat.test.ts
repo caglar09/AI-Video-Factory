@@ -271,6 +271,11 @@ describe("OpenAiCompatTtsAdapter (tts)", () => {
     expect(paidNoPriceTts.price).toEqual({ unit: "per_1k_chars", usd: 0 });
   });
 
+  it("exposes the voice as cache salt only when set", () => {
+    expect(new OpenAiCompatTtsAdapter(localInstance(), "kokoro").cacheSalt).toBe("alloy");
+    expect(new OpenAiCompatTtsAdapter(localInstance({ models: { tts: "kokoro" } }), "kokoro").cacheSalt).toBeUndefined();
+  });
+
   it("keeps the real error and adds a voice hint on 400/422 when the voice is empty", async () => {
     const noVoice = new OpenAiCompatTtsAdapter(localInstance({ models: { tts: "kokoro" } }), "kokoro");
     const withVoice = new OpenAiCompatTtsAdapter(localInstance(), "kokoro");
