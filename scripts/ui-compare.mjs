@@ -111,7 +111,8 @@ async function openChrome() {
 
 async function launch(chrome) {
   const profile = mkdtempSync(join(tmpdir(), "ys-ui-compare-"));
-  const child = spawn(chrome, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--force-color-profile=srgb", "--disable-extensions", "about:blank"], { stdio: "ignore" });
+  // --disable-gpu: ekran kartıyla çizilen resimler çekimden çekime birkaç renk tonu oynuyor, yazılımla çizilenler hep aynı.
+  const child = spawn(chrome, ["--headless=new", "--disable-gpu", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--force-color-profile=srgb", "--disable-extensions", "about:blank"], { stdio: "ignore" });
   const exited = new Promise((done) => child.once("exit", done));
   let failed;
   child.once("error", (error) => { failed = error; });
