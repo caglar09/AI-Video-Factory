@@ -90,7 +90,6 @@ export const isGatedCharacterWork = (input: Record<string, unknown>): boolean =>
 
 /** Kutunun çizim tarifi; bilinmeyen ya da tanımlanmamış özel kutuda undefined. */
 function specOf(slotId: string, customs: readonly CustomSlotSpec[]): SlotSpec | undefined {
-  if (slotId === "front") return DIRECTIONS.front;
   const ready = PICKABLE.find((spec) => spec.slotId === slotId);
   if (ready) return ready;
   const custom = customs.find((spec) => spec.slotId === slotId);
@@ -234,7 +233,7 @@ const slotProgressOf = (state: WorkState): SlotProgressMap => {
 /** Seçmeli akışta çizilecek kutular: istenenler ve yeniden çizilecekler, kartta henüz olmayanlar, sabit sırayla. */
 function gatedQueue(input: CharacterWorkInput, card: IdentityCard): SlotSpec[] {
   const redraw = input.redraw ?? {};
-  const ids = [...new Set([...(input.slots ?? []), ...Object.keys(redraw)])].filter((id) => id !== "front").sort((a, b) => slotOrder(a) - slotOrder(b));
+  const ids = [...new Set([...input.slots!, ...Object.keys(redraw)])].filter((id) => id !== "front").sort((a, b) => slotOrder(a) - slotOrder(b));
   return ids
     .filter((id) => redraw[id] || !hasSlot(card, id))
     .map((id) => specOf(id, input.customSlots ?? []))
@@ -702,7 +701,7 @@ export async function applyCharacterWorkAction(store: AssetStore, work: WorkStat
     }
     case "approve": {
       if (work.waitingFor && work.waitingFor !== "views" && work.waitingFor !== "review") throw conflict(msg("err.character.notApprovable"));
-      if (!card || !isCardUsable(card)) throw badRequest(msg("err.card.notReady", { name: (await characters.get(input.characterId))?.name ?? input.characterId }));
+      if (!card || !isCardUsable(card)) throw badRequest(msg("err.character.mainFirst"));
       await updateCard(characters, input.characterId, (current) => (isCardApproved(current) ? current : approveCard(current, now)));
       // Bekleyen iş burada biter; yarım kalmış (çizim süren, hata veren) iş ise kendi sırasıyla sürer.
       if (work.waitingFor || work.done.generate) {

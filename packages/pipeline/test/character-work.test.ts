@@ -2,19 +2,23 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CharacterWorkInput, msg, withCardSlots } from "@ys/core";
-import { InMemoryLedger, MediaGateway, NoProviderError, type ProviderAdapter } from "@ys/media-gateway";
+import { approveCard, CharacterWorkInput, isCardApproved, LocalizedError, msg, withCardSlots } from "@ys/core";
+import { CostApprovalRequiredError, InMemoryLedger, MediaGateway, NoProviderError, type ProviderAdapter } from "@ys/media-gateway";
 import { FsAssetStore } from "@ys/storage";
-import { CharacterWorkModule } from "../src/character-work.ts";
+import { applyCharacterWorkAction, CHARACTER_CARD_IMAGES, characterDrawCount, CharacterWorkModule, isCharacterWorkAction, MAIN_CANDIDATES, settleCharacterReviews, type CharacterWorkAction } from "../src/character-work.ts";
 import { CharacterRepository } from "../src/characters.ts";
 import { updateLinks } from "../src/members.ts";
-import { addGalleryItem, listGallery, ProjectRepo, runWork } from "../src/works.ts";
+import { addGalleryItem, listGallery, ProjectRepo, runWork, type WorkState } from "../src/works.ts";
 import { putSlotCard } from "./card-fixtures.ts";
 
 const guessAgent = vi.hoisted(() => vi.fn(async () => ({ data: { guess: "Mina portrait", confidence: 9 }, name: "asset-guess", model: "fake", costUsd: 0.01, durationMs: 1 })));
 const gateAgent = vi.hoisted(() => vi.fn(async (input?: { references?: unknown[] }) => ({ data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: null as number | null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 })));
 const FakeAgentError = vi.hoisted(() => class FakeAgentError extends Error { costUsd = 0.02; model = "fake"; agent = "asset-guess"; });
-vi.mock("@ys/agents", () => ({ AgentError: FakeAgentError, assetGuess: guessAgent, assetGate: gateAgent }));
+const describeAgent = vi.hoisted(() => vi.fn(async (_input: { references: unknown[]; subject?: string }, _deps?: unknown, onResult?: (r: unknown) => unknown) => {
+  await onResult?.({ name: "likeness-analyst", model: "fake", costUsd: 0.01, durationMs: 1 });
+  return { description: "Face: oval.", distinctive: ["round glasses"] };
+}));
+vi.mock("@ys/agents", () => ({ AgentError: FakeAgentError, assetGuess: guessAgent, assetGate: gateAgent, describeFromPhotos: describeAgent }));
 
 const store = () => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-character-work-")));
 
@@ -683,5 +687,442 @@ describe("karakter işi ve slots[] kartı", () => {
     ));
     const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
     await expect(runWork(s, work, CharacterWorkModule({ store: s, gateway: { generate: fakeGenerate(s) } as unknown as Pick<MediaGateway, "generate"> }))).rejects.toThrow("aynı anda değişti");
+  });
+});
+
+// ---------------- seçmeli akış (F6) ----------------
+
+type Req = { capability: string; prompt: string; refs?: unknown[] };
+type Run = { noCache?: boolean; refId?: string };
+
+function counting(s: FsAssetStore) {
+  let n = 0;
+  return vi.fn(async (_request: Req, _run: Run) => {
+    const key = `assets/steps/${n++}.png`;
+    await s.put(key, new Uint8Array([10 + n]));
+    return { providerId: "fake:image", costMicros: 0, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+  });
+}
+
+const okGate = () => gateAgent.mockImplementation(async (input?: { references?: unknown[] }) => ({ data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+
+async function stepped(input: Record<string, unknown> = {}, description = "Short dark hair") {
+  const s = store();
+  const repo = new ProjectRepo(s);
+  const project = await repo.create("Steps");
+  const character = await new CharacterRepository(s).create({ name: "Mina", description });
+  const generate = counting(s);
+  const work = await repo.createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, slots: [], ...input }));
+  const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
+  const act = async (body: CharacterWorkAction) => {
+    const applied = await applyCharacterWorkAction(s, (await repo.getWork(project.id, work.id))!, body);
+    await repo.saveWork(applied.work);
+    const next = applied.run ? await runWork(s, applied.work, module) : applied.work;
+    for (const key of Object.keys(work)) delete (work as unknown as Record<string, unknown>)[key];
+    Object.assign(work, next);
+    return applied;
+  };
+  const card = async () => (await new CharacterRepository(s).getIdentityCard(character.id))!;
+  return { s, repo, project, character, generate, work, module, act, card };
+}
+
+describe("karakter işi: seçmeli akış ve eylemler (F6)", () => {
+  it("iki aday çizer ve main'de bekler; seçimden sonra views'ta bekler; dört kutu seçilince tam dört istek; onayla biter", async () => {
+    okGate();
+    const t = await stepped();
+    await runWork(t.s, t.work, t.module);
+    expect(t.work.waitingFor).toBe("main");
+    expect(t.generate).toHaveBeenCalledTimes(MAIN_CANDIDATES);
+    expect(t.generate.mock.calls.map(([, run]) => run.noCache)).toEqual([false, true]);
+    expect(t.generate.mock.calls[0]![0].capability).toBe("t2i");
+    const candidates = t.work.input.mainCandidates as string[];
+    expect(candidates).toHaveLength(2);
+    expect(t.module.paidCalls!(t.work)).toBe(0);
+    expect(t.work.activity?.some((entry) => typeof entry.text !== "string" && entry.text.key === "log.work.waitingGate")).toBe(true);
+
+    await t.act({ action: "select-main", itemId: candidates[1] });
+    expect(t.work.waitingFor).toBe("views");
+    expect(t.generate).toHaveBeenCalledTimes(2);
+    expect((await t.card()).slots).toEqual([expect.objectContaining({ slotId: "front", itemId: candidates[1] })]);
+
+    await t.act({ action: "generate-slots", slots: ["back", "right", "left", "expression-1"] });
+    expect(t.generate).toHaveBeenCalledTimes(6);
+    const prompts = t.generate.mock.calls.slice(2).map(([request]) => request.prompt);
+    expect(prompts[0]).toContain("RIGHT edge");
+    expect(prompts[1]).toContain("LEFT edge");
+    expect(prompts[2]).toContain("rear view");
+    expect(prompts.join(" ")).not.toContain("own right");
+    expect(gateAgent.mock.calls.at(-1)![0]).toMatchObject({ view: expect.stringContaining("happy") });
+    expect(t.work.waitingFor).toBe("review");
+    expect((await t.card()).slots!.map((slot) => slot.slotId)).toEqual(["front", "right", "left", "back", "expression-1"]);
+    expect(t.work.input.pendingDraws).toBe(0);
+
+    await t.act({ action: "approve" });
+    expect(isCardApproved(await t.card())).toBe(true);
+    expect(t.work.done.review).toBeTruthy();
+    expect(t.work.waitingFor).toBeUndefined();
+    expect(t.generate).toHaveBeenCalledTimes(6);
+  });
+
+  it("tek görünüm yeniden çizilince yalnız bir istek; öbürleri ve eski resim duruyor, not isteme gidiyor", async () => {
+    okGate();
+    const t = await stepped();
+    await runWork(t.s, t.work, t.module);
+    await t.act({ action: "select-main", itemId: (t.work.input.mainCandidates as string[])[0] });
+    await t.act({ action: "generate-slots", slots: ["right", "left", "back"] });
+    await t.act({ action: "approve" });
+    const before = await t.card();
+    const oldLeft = before.slots!.find((slot) => slot.slotId === "left")!.itemId;
+    const calls = t.generate.mock.calls.length;
+
+    await t.act({ action: "redraw-slots", slots: ["left"], note: "  hold the hat  " });
+    expect(t.generate).toHaveBeenCalledTimes(calls + 1);
+    const [request, run] = t.generate.mock.calls.at(-1)!;
+    expect(request.prompt).toContain("Note from the user: hold the hat.");
+    expect(run).toMatchObject({ noCache: true, refId: "identity-left-r1-1" });
+    const after = await t.card();
+    const newLeft = after.slots!.find((slot) => slot.slotId === "left")!.itemId;
+    expect(newLeft).not.toBe(oldLeft);
+    for (const id of ["front", "right", "back"]) expect(after.slots!.find((slot) => slot.slotId === id)!.itemId).toBe(before.slots!.find((slot) => slot.slotId === id)!.itemId);
+    const gallery = await listGallery(t.s, { characterId: t.character.id });
+    expect(gallery.map((item) => item.id)).toContain(oldLeft);
+    expect(gallery.find((item) => item.id === newLeft)?.tags).toContain("attempt:1.1");
+    // Kendi eski resmi örnek olarak gitmez.
+    expect(request.refs).toHaveLength(3);
+    expect(isCardApproved(after)).toBe(false);
+    expect(t.work.waitingFor).toBe("review");
+    expect(t.work.input.redraw).toEqual({});
+  });
+
+  it("başka aday iki yeni aday çizer, eskiler kalır; not isteme gider", async () => {
+    okGate();
+    const t = await stepped();
+    await runWork(t.s, t.work, t.module);
+    const first = [...(t.work.input.mainCandidates as string[])];
+    await t.act({ action: "select-main", itemId: first[0] });
+    await t.act({ action: "redraw-main", note: "older" });
+    expect(t.generate).toHaveBeenCalledTimes(4);
+    expect(t.generate.mock.calls.at(-1)![0].prompt).toContain("Note from the user: older.");
+    expect(t.work.input.mainCandidates).toEqual([...first, expect.any(String), expect.any(String)]);
+    expect(t.work.waitingFor).toBe("main");
+    await t.act({ action: "redraw-main" });
+    expect(t.work.input.mainNote).toBeUndefined();
+    expect(t.generate).toHaveBeenCalledTimes(6);
+  });
+
+  it("özel görünüm eklenir, çizilir ve sınırları denetlenir", async () => {
+    okGate();
+    const t = await stepped();
+    await runWork(t.s, t.work, t.module);
+    await t.act({ action: "select-main", itemId: (t.work.input.mainCandidates as string[])[0] });
+    const added = await t.act({ action: "add-slot", label: " on horseback ", description: "in profile" });
+    expect(added).toMatchObject({ run: false, slotId: "custom-1" });
+    expect(t.work.input.customSlots).toEqual([{ slotId: "custom-1", label: "on horseback", description: "in profile" }]);
+    await t.act({ action: "generate-slots", slots: ["custom-1"] });
+    expect(t.generate).toHaveBeenCalledTimes(3);
+    expect(t.generate.mock.calls.at(-1)![0].prompt).toContain("on horseback: in profile");
+    expect((await t.card()).slots!.find((slot) => slot.slotId === "custom-1")).toMatchObject({ group: "custom", label: "on horseback", description: "in profile" });
+    for (let i = 0; i < 5; i++) await t.act({ action: "add-slot", label: `view ${i}` });
+    await expect(t.act({ action: "add-slot", label: "seventh" })).rejects.toMatchObject({ text: msg("err.character.customLimit", { max: 6 }), ysHttpStatus: 400 });
+    await expect(t.act({ action: "add-slot", label: "x".repeat(41) })).rejects.toMatchObject({ ysHttpStatus: 400 });
+    await expect(t.act({ action: "add-slot", label: "ok", description: "y".repeat(201) })).rejects.toMatchObject({ ysHttpStatus: 400 });
+    await expect(t.act({ action: "add-slot", label: "   " })).rejects.toMatchObject({ ysHttpStatus: 400 });
+    await expect(t.act({ action: "generate-slots", slots: ["custom-9"] })).rejects.toMatchObject({ text: msg("err.character.badSlot", { slot: "custom-9" }) });
+  });
+
+  it("bir kusurlu poz kalan pozları engellemez; yanlış yön bir kez kendiliğinden yeniden çizilir; kusur kabul edilebilir", async () => {
+    const t = await stepped();
+    let rightTries = 0;
+    gateAgent.mockImplementation(async (input?: { references?: unknown[]; view?: string }) => {
+      const view = input?.view ?? "";
+      const issues = view.includes("RIGHT") && rightTries++ === 0 ? ["wrong_view"] : view.includes("walking") ? ["cut_off"] : [];
+      return { data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: null, defects: [], issues }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 };
+    });
+    await runWork(t.s, t.work, t.module);
+    await t.act({ action: "select-main", itemId: (t.work.input.mainCandidates as string[])[0] });
+    await t.act({ action: "generate-slots", slots: ["right", "pose-1", "pose-2", "pose-3", "pose-4"] });
+    // 2 aday + sağ iki kez + pose-2 üç kez + öbür üç poz birer kez.
+    expect(t.generate).toHaveBeenCalledTimes(2 + 2 + 3 + 3);
+    const card = await t.card();
+    expect(card.slots!.find((slot) => slot.slotId === "right")?.issues).toBeUndefined();
+    expect(card.slots!.find((slot) => slot.slotId === "pose-2")?.issues).toEqual([{ code: "cut_off", text: msg("character.issue.cut_off") }]);
+    expect(card.poses.map((pose) => pose.id)).toEqual(["pose-1", "pose-3", "pose-4"]);
+    expect(t.work.activity?.some((entry) => typeof entry.text !== "string" && entry.text.key === "log.character.slotFlagged")).toBe(true);
+    await t.act({ action: "approve" });
+    await t.act({ action: "accept-slot", slotId: "pose-2" });
+    const accepted = await t.card();
+    expect(accepted.slots!.find((slot) => slot.slotId === "pose-2")?.acceptedAt).toBeTruthy();
+    expect(accepted.poses).toHaveLength(4);
+    expect(isCardApproved(accepted)).toBe(true);
+    await t.act({ action: "accept-slot", slotId: "pose-1" });
+    okGate();
+  });
+
+  it("kapısız eski iş aynı sayıda istekle durmadan biter", async () => {
+    okGate();
+    const s = store();
+    const project = await new ProjectRepo(s).create("Legacy");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket" });
+    const generate = counting(s);
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
+    await runWork(s, work, CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> }));
+    expect(generate).toHaveBeenCalledTimes(CHARACTER_CARD_IMAGES);
+    expect(work.waitingFor).toBeUndefined();
+    expect(work.done.review).toBeTruthy();
+    expect(work.input.slots).toBeUndefined();
+    expect(generate.mock.calls.map(([, run]) => run.refId)).toEqual(["identity-front-1", "identity-side-1", "identity-back-1", ...[1, 2, 3, 4].map((n) => `identity-expression-${n}-1`), ...[1, 2, 3, 4].map((n) => `identity-pose-${n}-1`)]);
+  });
+
+  it("açılışta verilen ana resim aday çizdirmez; kartta önden görünüm varsa da çizilmez", async () => {
+    okGate();
+    const t = await stepped();
+    const main = await addGalleryItem(t.s, new Uint8Array([7]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: t.project.id, workId: "p1", stage: "generate" }, characterIds: [], tags: [] });
+    t.work.input.mainItemId = main.id;
+    await t.repo.saveWork(t.work);
+    await runWork(t.s, t.work, t.module);
+    expect(t.generate).not.toHaveBeenCalled();
+    expect(t.work.waitingFor).toBe("views");
+    expect((await t.card()).slots![0]).toMatchObject({ slotId: "front", itemId: main.id });
+
+    // Var olan kartla açılan seçmeli iş.
+    const second = await t.repo.createWork(t.project.id, "character", CharacterWorkInput.parse({ characterId: t.character.id, slots: ["back"] }));
+    await runWork(t.s, second, t.module);
+    expect(second.input.mainItemId).toBe(main.id);
+    expect(t.generate).toHaveBeenCalledTimes(1);
+    expect(second.waitingFor).toBe("review");
+
+    const missing = await t.repo.createWork(t.project.id, "character", CharacterWorkInput.parse({ characterId: t.character.id, slots: [], mainItemId: "nope" }));
+    await expect(runWork(t.s, missing, t.module)).rejects.toThrow("nope");
+  });
+
+  it("eylem hataları açık: aday değil, ana resim yok, ön kutu, bilinmeyen kutu, kartta olmayan, onaylanamaz, başka tür", async () => {
+    okGate();
+    const t = await stepped();
+    await expect(t.act({ action: "generate-slots", slots: ["right"] })).rejects.toMatchObject({ text: msg("err.character.mainFirst"), ysHttpStatus: 409 });
+    await expect(t.act({ action: "approve" })).rejects.toMatchObject({ ysHttpStatus: 400 });
+    await expect(t.act({ action: "accept-slot", slotId: "right" })).rejects.toMatchObject({ text: msg("err.character.slotMissing", { slot: "right" }) });
+    await runWork(t.s, t.work, t.module);
+    await expect(t.act({ action: "select-main", itemId: "other" })).rejects.toMatchObject({ text: msg("err.character.notCandidate", { id: "other" }), ysHttpStatus: 400 });
+    await expect(t.act({ action: "select-main" })).rejects.toMatchObject({ text: msg("err.character.notCandidate", { id: "-" }) });
+    await expect(t.act({ action: "accept-slot" })).rejects.toMatchObject({ text: msg("err.character.slotMissing", { slot: "-" }) });
+    await t.act({ action: "select-main", itemId: (t.work.input.mainCandidates as string[])[0] });
+    await expect(t.act({ action: "generate-slots", slots: ["front"] })).rejects.toMatchObject({ text: msg("err.character.frontRedraw") });
+    await expect(t.act({ action: "generate-slots", slots: ["nose"] })).rejects.toMatchObject({ text: msg("err.character.badSlot", { slot: "nose" }) });
+    await expect(t.act({ action: "generate-slots", slots: [] })).rejects.toMatchObject({ text: msg("api.badJson") });
+    await expect(t.act({ action: "generate-slots", slots: "right" })).rejects.toMatchObject({ text: msg("api.badJson") });
+    await expect(t.act({ action: "redraw-slots", slots: ["back"] })).rejects.toMatchObject({ text: msg("err.character.slotMissing", { slot: "back" }) });
+    await expect(t.act({ action: "redraw-slots", slots: ["front"] })).rejects.toMatchObject({ text: msg("err.character.frontRedraw") });
+    await expect(t.act({ action: "redraw-main", note: 5 })).rejects.toMatchObject({ text: msg("api.badJson") });
+    t.work.waitingFor = "cost";
+    await t.repo.saveWork(t.work);
+    await expect(t.act({ action: "approve" })).rejects.toMatchObject({ text: msg("err.character.notApprovable"), ysHttpStatus: 409 });
+    const photo = await t.repo.createWork(t.project.id, "photo", { prompt: "x" });
+    await expect(applyCharacterWorkAction(t.s, photo, { action: "approve" })).rejects.toMatchObject({ ysHttpStatus: 400 });
+    expect(isCharacterWorkAction("select-main")).toBe(true);
+    expect(isCharacterWorkAction("rebuild")).toBe(false);
+  });
+
+  it("eski bitmiş işte eylem seçmeli akışa geçirir; onay bitmiş işi kapatır, yarım işi bırakır", async () => {
+    okGate();
+    const s = store();
+    const repo = new ProjectRepo(s);
+    const project = await repo.create("Old");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket" });
+    const generate = counting(s);
+    const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
+    const work = await repo.createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
+    await runWork(s, work, module);
+    const applied = await applyCharacterWorkAction(s, work, { action: "generate-slots", slots: ["left"] });
+    expect(applied.work.input.slots).toEqual(["left"]);
+    expect(applied.work.done.generate).toBeUndefined();
+    await repo.saveWork(applied.work);
+    await runWork(s, applied.work, module);
+    expect(generate).toHaveBeenCalledTimes(CHARACTER_CARD_IMAGES + 1);
+    expect(applied.work.waitingFor).toBe("review");
+    // Yarım (hiç çalışmamış) işte onay kartı onaylar, işin aşamalarına dokunmaz.
+    const fresh = await repo.createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
+    const approved = await applyCharacterWorkAction(s, fresh, { action: "approve" });
+    expect(approved.work.done.review).toBeUndefined();
+    // Onaylı kartta yeniden onay aynı kartı bırakır.
+    await applyCharacterWorkAction(s, applied.work, { action: "approve" });
+    const card = (await new CharacterRepository(s).getIdentityCard(character.id))!;
+    expect((await applyCharacterWorkAction(s, applied.work, { action: "approve" })).work.done.review).toBeTruthy();
+    expect((await new CharacterRepository(s).getIdentityCard(character.id))!.approvedAt).toBe(card.approvedAt);
+  });
+
+  it("onay ucundan onaylanan kartın review'da bekleyen işi biter, öbürleri kalır", async () => {
+    okGate();
+    const t = await stepped({ slots: ["back"] });
+    await runWork(t.s, t.work, t.module);
+    await t.act({ action: "select-main", itemId: (t.work.input.mainCandidates as string[])[0] });
+    expect(t.work.waitingFor).toBe("review");
+    const other = await t.repo.createWork(t.project.id, "character", CharacterWorkInput.parse({ characterId: t.character.id, slots: [] }));
+    other.waitingFor = "views";
+    await t.repo.saveWork(other);
+    await t.repo.createWork(t.project.id, "photo", { prompt: "x", characterId: t.character.id });
+    expect(await settleCharacterReviews(t.s, t.character.id)).toBe(1);
+    expect((await t.repo.getWork(t.project.id, t.work.id))!).toMatchObject({ done: { review: expect.any(String) }, approved: { review: expect.any(String) } });
+    expect((await t.repo.getWork(t.project.id, other.id))!.waitingFor).toBe("views");
+  });
+
+  it("harcama sorusunda kalan istek sayısı adaylar ve kutularla hesaplanır; tahmin sayısı kutulara göre", async () => {
+    okGate();
+    const t = await stepped({ slots: ["right", "back"] });
+    expect(t.module.paidCalls!(t.work)).toBe(4);
+    t.generate.mockImplementationOnce(async () => { throw new CostApprovalRequiredError("fal:img", "t2i", 10_000 as never, 0 as never); });
+    await runWork(t.s, t.work, t.module);
+    expect(t.work.waitingFor).toBe("cost");
+    expect(t.work.costRequest?.usd).toBeCloseTo(0.04);
+    expect(characterDrawCount({})).toBe(11);
+    expect(characterDrawCount({ slots: ["front", "right", "right"] })).toBe(3);
+    expect(characterDrawCount({ slots: ["back"], mainItemId: "x" })).toBe(1);
+    const legacy: WorkState = { ...t.work, input: { characterId: "x", generatedCount: 4 } };
+    expect(t.module.paidCalls!(legacy)).toBe(7);
+    expect(t.module.paidCalls!({ ...t.work, input: { slots: [], mainItemId: "m", pendingDraws: 2 } })).toBe(2);
+  });
+
+  it("iptal edilen aday çizimi kaldığı yerden sürer: çizilmiş aday yeniden istenmez", async () => {
+    okGate();
+    const t = await stepped();
+    const controller = new AbortController();
+    t.generate.mockImplementationOnce(async () => {
+      const key = "assets/steps/cancel.png";
+      await t.s.put(key, new Uint8Array([1]));
+      controller.abort();
+      return { providerId: "fake:image", costMicros: 0, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+    await expect(runWork(t.s, t.work, t.module, { signal: controller.signal })).rejects.toThrow();
+    const stopped = (await t.repo.getWork(t.project.id, t.work.id))!;
+    expect(stopped.stoppedAt).toBeTruthy();
+    expect(stopped.input.mainCandidates).toHaveLength(1);
+    await runWork(t.s, stopped, t.module);
+    expect(t.generate).toHaveBeenCalledTimes(2);
+    expect(stopped.input.mainCandidates).toHaveLength(2);
+    expect(stopped.waitingFor).toBe("main");
+    // Kayıtlı ama galeriye yazılmamış aday yeniden çizilmez.
+    stopped.input.mainTarget = 3;
+    stopped.input.mainPending = { attempt: 3, fileKey: "assets/steps/cancel.png", mimeType: "image/png", prompt: "p", providerId: "fake:image", costMicros: 0, priceKnown: false };
+    await t.repo.saveWork(stopped);
+    await runWork(t.s, stopped, t.module);
+    expect(t.generate).toHaveBeenCalledTimes(2);
+    expect(stopped.input.mainCandidates).toHaveLength(3);
+    stopped.input.mainTarget = 4;
+    stopped.input.mainPending = { attempt: 4, fileKey: "assets/steps/gone.png", mimeType: "image/png", prompt: "p", providerId: "fake:image", costMicros: 0 };
+    await t.repo.saveWork(stopped);
+    await expect(runWork(t.s, stopped, t.module)).rejects.toThrow(LocalizedError);
+    t.generate.mockImplementationOnce(async () => ({ providerId: "fake:image", costMicros: 0, cacheHit: false, files: [] }));
+    delete stopped.input.mainPending;
+    await t.repo.saveWork(stopped);
+    await expect(runWork(t.s, stopped, t.module)).rejects.toThrow();
+  });
+
+  it("fotoğraf verilip tarif boşsa görünüşü benzerlik ajanı yazar; birden çok kişide tarif seçme ipucu olur", async () => {
+    okGate();
+    const t = await stepped({}, "");
+    const photo = await addGalleryItem(t.s, new Uint8Array([5]), { media: "image", mimeType: "image/jpeg", source: { kind: "photo", projectId: t.project.id, workId: "u", stage: "generate" }, characterIds: [], tags: [] });
+    const characters = new CharacterRepository(t.s);
+    await characters.update(t.character.id, { referenceItemIds: [photo.id] });
+    const onAgentResult = vi.fn();
+    const onAgentFailure = vi.fn();
+    const module = CharacterWorkModule({ store: t.s, gateway: { generate: t.generate } as unknown as Pick<MediaGateway, "generate">, onAgentResult, onAgentFailure });
+    describeAgent.mockImplementationOnce(async (_input, _deps, onResult) => {
+      await onResult?.({ name: "likeness-analyst", model: "fake", costUsd: 0.01, durationMs: 1 });
+      throw new LocalizedError(msg("err.character.photoMultiple"));
+    });
+    await expect(runWork(t.s, t.work, module)).rejects.toThrow("birden çok kişi");
+    expect(onAgentResult).toHaveBeenCalledTimes(1);
+    expect((await t.repo.getWork(t.project.id, t.work.id))!.input.describe).toBe("pending");
+    await characters.update(t.character.id, { description: "the woman on the left" });
+    await runWork(t.s, t.work, module, { until: "brief" });
+    expect(describeAgent.mock.calls.at(-1)![0]).toMatchObject({ subject: "the woman on the left" });
+    expect(await characters.get(t.character.id)).toMatchObject({ description: "Face: oval.", distinctive: ["round glasses"] });
+    expect(t.work.input.describe).toBeUndefined();
+    expect(t.work.activity?.some((entry) => typeof entry.text !== "string" && entry.text.key === "log.character.described")).toBe(true);
+    await runWork(t.s, t.work, module);
+    expect(t.generate.mock.calls[0]![0].capability).toBe("i2i_multiref");
+
+    // Ajan hatası faturalanır; reddedilen fotoğraf düz hata, iş girdisi değişmez.
+    const t2 = await stepped({}, "");
+    await new CharacterRepository(t2.s).update(t2.character.id, { referenceItemIds: [(await addGalleryItem(t2.s, new Uint8Array([6]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: t2.project.id, workId: "u", stage: "generate" }, characterIds: [], tags: [] })).id], distinctive: ["scar"] });
+    const failures = vi.fn();
+    const module2 = CharacterWorkModule({ store: t2.s, gateway: { generate: t2.generate } as unknown as Pick<MediaGateway, "generate">, onAgentFailure: failures });
+    describeAgent.mockImplementationOnce(async () => { throw new FakeAgentError("agent down"); });
+    await expect(runWork(t2.s, t2.work, module2)).rejects.toThrow("agent down");
+    expect(failures).toHaveBeenCalledTimes(1);
+    describeAgent.mockImplementationOnce(async () => { throw new LocalizedError(msg("err.character.photoRejected")); });
+    await expect(runWork(t2.s, t2.work, module2)).rejects.toThrow("Tarifini kendin");
+    expect(t2.work.input.describe).toBeUndefined();
+    await runWork(t2.s, t2.work, module2, { until: "brief" });
+    expect((await new CharacterRepository(t2.s).get(t2.character.id))!.distinctive).toEqual(["scar"]);
+    describeAgent.mockClear();
+    // Tarif yazılıysa ajan çağrılmaz.
+    const t3 = await stepped();
+    await runWork(t3.s, t3.work, t3.module, { until: "brief" });
+    expect(describeAgent).not.toHaveBeenCalled();
+    void onAgentFailure;
+    void approveCard;
+  });
+
+  it("kenar durumlar: kartsız ve adaysız eylemler, notsuz yeniden çizim, tarifsiz özel görünüm, eski işte ekleme, görünüm durağından onay", async () => {
+    okGate();
+    const t = await stepped({ agentModels: { "asset-gate": "claude-haiku-5-5" } });
+    // Henüz kart ve aday yokken.
+    await expect(t.act({ action: "select-main", itemId: "x" })).rejects.toMatchObject({ text: msg("err.character.notCandidate", { id: "x" }) });
+    await expect(t.act({ action: "redraw-slots", slots: ["back"] })).rejects.toMatchObject({ text: msg("err.character.slotMissing", { slot: "back" }) });
+    expect((await t.act({ action: "add-slot", label: "kneeling" })).slotId).toBe("custom-1");
+    t.generate.mockImplementationOnce(async () => {
+      const key = "assets/steps/unpriced.png";
+      await t.s.put(key, new Uint8Array([3]));
+      return { providerId: "fake:image", costMicros: 0, priceKnown: false as const, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] } as never;
+    });
+    expect((await t.act({ action: "redraw-main" })).work.input.mainTarget).toBe(MAIN_CANDIDATES);
+    // `redraw-main` işi çalıştırdı: iki aday çizildi, ilki fiyat bildirmeyen servisten.
+    expect(t.work.waitingFor).toBe("main");
+    const first = (await listGallery(t.s, { characterId: t.character.id })).find((item) => item.id === (t.work.input.mainCandidates as string[])[0]);
+    expect(first?.priceKnown).toBe(false);
+    await t.act({ action: "select-main", itemId: (t.work.input.mainCandidates as string[])[0] });
+    expect(t.work.waitingFor).toBe("views");
+    // Görünüm durağından onay: yalnız önden görünümle de olur.
+    await t.act({ action: "approve" });
+    expect(t.work.done).toMatchObject({ generate: expect.any(String), review: expect.any(String) });
+    await t.act({ action: "generate-slots", slots: ["custom-1", "back"] });
+    expect(t.generate.mock.calls.slice(-2).map(([request]) => request.prompt.includes("kneeling"))).toEqual([false, true]);
+    await t.act({ action: "redraw-slots", slots: ["back"] });
+    expect(t.work.input.redraw).toEqual({});
+    expect(t.generate.mock.calls.at(-1)![0].prompt).not.toContain("Note from the user");
+
+    // Eski bitmiş iş: ekleme ve yeniden çizim seçmeli akışa geçirir.
+    const s = store();
+    const repo = new ProjectRepo(s);
+    const project = await repo.create("Legacy edits");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket" });
+    const generate = counting(s);
+    const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
+    const legacy = await repo.createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
+    await runWork(s, legacy, module);
+    const added = await applyCharacterWorkAction(s, structuredClone(legacy), { action: "add-slot", label: "waving", description: "both hands" });
+    expect(added.work.input.slots).toEqual([]);
+    const again = await applyCharacterWorkAction(s, legacy, { action: "redraw-slots", slots: ["pose-1"] });
+    expect(again.work.input.slots).toEqual(["pose-1"]);
+    await repo.saveWork(again.work);
+    await runWork(s, again.work, module);
+    expect(generate).toHaveBeenCalledTimes(CHARACTER_CARD_IMAGES + 1);
+    expect(module.paidCalls!({ ...legacy, input: { characterId: character.id } })).toBe(CHARACTER_CARD_IMAGES);
+  });
+
+  it("seçmeli işte kart onaylıysa inceleme beklemez; önden görünümü kusurlu kart ana resim sayılmaz", async () => {
+    okGate();
+    const t = await stepped({ slots: ["back"] });
+    await runWork(t.s, t.work, t.module);
+    await t.act({ action: "select-main", itemId: (t.work.input.mainCandidates as string[])[0] });
+    await new CharacterRepository(t.s).updateIdentityCard(t.character.id, (card) => approveCard(card, new Date().toISOString()));
+    const next = await t.repo.createWork(t.project.id, "character", CharacterWorkInput.parse({ characterId: t.character.id, slots: ["back"] }));
+    await runWork(t.s, next, t.module);
+    expect(next.done.review).toBeTruthy();
+    expect(next.waitingFor).toBeUndefined();
+    // Önden görünümü kusurlu kart: inceleme açık hata verir.
+    await new CharacterRepository(t.s).updateIdentityCard(t.character.id, (card) => withCardSlots(card, card.slots!.map((slot) => (slot.slotId === "front" ? { ...slot, issues: [{ code: "no_face" as const, text: msg("character.issue.no_face") }] } : slot)), new Date().toISOString()));
+    const flawed = await t.repo.createWork(t.project.id, "character", CharacterWorkInput.parse({ characterId: t.character.id, slots: ["back"] }));
+    await expect(runWork(t.s, flawed, t.module)).rejects.toThrow("ana resmi");
   });
 });
