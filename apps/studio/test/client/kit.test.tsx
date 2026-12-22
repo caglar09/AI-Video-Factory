@@ -2,6 +2,7 @@
 // Yeni arayüzün ortak bileşenleri: klavye, ekran okuyucu adı ve durumları.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import { OnayKarti } from "../../src/ui/kit/approve-card.tsx";
@@ -821,6 +822,10 @@ describe("Bildirim", () => {
     expect(home()).toBeUndefined();
     act(() => vi.advanceTimersByTime(8000));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+  it("canlı bölge sunucunun gönderdiği sayfada da vardır", () => {
+    const html = renderToString(<LocaleProvider locale="tr"><Bildirim text="Kaydedildi" onClose={() => {}} /></LocaleProvider>);
+    expect(html).toMatch(/^<div role="status" aria-live="polite"[^>]*><\/div>$/);
   });
   it("eylemsiz bildirim", () => {
     renderIn(<Bildirim text="Kaydedildi" onClose={() => {}} />);
