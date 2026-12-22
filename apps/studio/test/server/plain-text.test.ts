@@ -3,11 +3,13 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parseAst } from "vitest/node";
 import { DICTIONARIES } from "../../src/lib/i18n.ts";
 
 const SRC = join(import.meta.dirname, "../../src");
 const DICT_DIR = join(SRC, "lib/i18n");
-const KIT_DIR = join(SRC, "ui/kit");
+/** Gömülü metin aranan klasörler. Yeni ekran klasörünü yazan faz buraya ekler. */
+const SCANNED = ["ui/kit"];
 
 /** Ekranda görünmeyecek iç adlar (§10.3). Sözcük başında aranır; ekli hâlleri de ("providers", "workflow'u") yakalanır. */
 const FORBIDDEN = [
@@ -83,21 +85,78 @@ describe("yasak sözcük denetimi", () => {
   });
 });
 
-/** JSX içinde etiketler arasında ya da okunan özniteliklerde düz yazı. Tek harf dışı her harf dizisi metin sayılır. */
+/** Ekranda ya da ekran okuyucuda metin olan öznitelik ve alan adları; kendi bileşenlerimizin metin alan özellikleri de sayılır. */
+const TEXT_PROPS = new Set(["aria-label", "aria-description", "aria-valuetext", "aria-roledescription", "title", "placeholder", "alt", "label", "hint", "sub", "note", "text", "submitLabel", "impact", "sentence"]);
+/** Sözlük anahtarı metin değildir: "common.stops.video". */
+const DICT_KEY = /^[a-z][\w-]*(\.[\w-]+)+$/;
+
+interface Node { type: string; [field: string]: unknown }
+const isNode = (value: unknown): value is Node => typeof (value as Node | null)?.type === "string";
+const nodesIn = (node: Node): Node[] => Object.values(node).flat().filter(isNode);
+
+/** İfadenin ekrana verebileceği düz yazılar. Koşulun kendisi, karşılaştırmalar ve çağrılar (t("…")) metin değildir. */
+function textsOf(node: Node): string[] {
+  const at = (...fields: string[]) => fields.flatMap((field) => textsOf(node[field] as Node));
+  switch (node.type) {
+    case "Literal": return typeof node.value === "string" ? [node.value] : [];
+    case "TemplateLiteral": return [(node.quasis as { value: { cooked: string } }[]).map((part) => part.value.cooked).join("…"), ...(node.expressions as Node[]).flatMap(textsOf)];
+    case "ConditionalExpression": return at("consequent", "alternate");
+    case "LogicalExpression": return node.operator === "&&" ? at("right") : at("left", "right");
+    case "BinaryExpression": return node.operator === "+" ? at("left", "right") : [];
+    case "ArrayExpression": return (node.elements as Node[]).filter(isNode).flatMap(textsOf);
+    case "JSXExpressionContainer": case "ParenthesizedExpression": case "TSAsExpression": case "TSSatisfiesExpression": case "TSNonNullExpression": return at("expression");
+    default: return [];
+  }
+}
+
+/** Bileşende sözlükten gelmeyen metinler: etiketler arasındaki yazı, okunan öznitelikler, onlarla aynı adlı alan ve varsayılan değerler. */
 function rawTexts(source: string): string[] {
-  const code = source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  const between = [...code.matchAll(/<\/?[A-Za-z][^<>]*(?:=>[^<>]*)*>([^<>{}]*\p{L}{2}[^<>{}]*)(?=<\/?[A-Za-z]|\{)/gu)].map((m) => m[1]!.trim());
-  const attributes = [...code.matchAll(/\b(?:aria-label|title|placeholder|alt|label)="([^"]*\p{L}[^"]*)"/gu)].map((m) => m[1]!);
-  return [...between.filter((text) => !/[;=()]/.test(text)), ...attributes];
+  const found: string[] = [];
+  const nameOf = (node: Node) => String(node.name ?? node.value);
+  const visit = (node: Node) => {
+    if (node.type === "JSXText") found.push(String(node.value).replace(/&#?\w+;/g, " "));
+    if (node.type === "JSXElement" || node.type === "JSXFragment") found.push(...(node.children as Node[]).filter((child) => child.type === "JSXExpressionContainer").flatMap(textsOf));
+    const [name, value] = node.type === "JSXAttribute" ? [node.name, node.value] : node.type === "Property" ? [node.key, node.value] : node.type === "AssignmentPattern" ? [node.left, node.right] : node.type === "VariableDeclarator" ? [node.id, node.init] : [];
+    if (isNode(name) && isNode(value) && TEXT_PROPS.has(nameOf(name))) found.push(...textsOf(value));
+    nodesIn(node).forEach(visit);
+  };
+  visit(parseAst(source, { lang: "tsx" }) as unknown as Node);
+  return found.map((text) => text.trim()).filter((text) => /\p{L}/u.test(text) && !DICT_KEY.test(text));
 }
 
 describe("bileşenler", () => {
-  it("denetim düz yazıyı bulur", () => {
-    expect(rawTexts(`return <p className="a">Merhaba dünya</p>;`)).toEqual(["Merhaba dünya"]);
-    expect(rawTexts(`<button onClick={() => x()} aria-label="Kapat">{t("a")}</button>`)).toEqual(["Kapat"]);
+  it.each([
+    ["<p className=\"a\">Merhaba dünya</p>", ["Merhaba dünya"]],
+    ["<button onClick={() => x()} aria-label=\"Kapat\">{t(\"a\")}</button>", ["Kapat"]],
+    ["<p>{busy ? \"Kaydediliyor\" : \"Kaydet\"}</p>", ["Kaydediliyor", "Kaydet"]],
+    ["<p>{busy ? \"x\" : \"y\"}</p>", ["x", "y"]],
+    ["<p>{\"Merhaba\"}</p>", ["Merhaba"]],
+    ["<p>{open && \"Kaydedildi\"}{name ?? \"Adsız\"}</p>", ["Kaydedildi", "Adsız"]],
+    ["<button aria-label={`Sil ${name}`} />", ["Sil …"]],
+    ["<button aria-label={\"Kapat\"} title={on ? `Aç` : t(\"b\")} />", ["Kapat", "Aç"]],
+    ["<p>Ses (isteğe bağlı)</p>", ["Ses (isteğe bağlı)"]],
+    ["<p>{n} iş</p>", ["iş"]],
+    ["<p>{n + \" iş bekliyor\"}</p>", ["iş bekliyor"]],
+    ["<>Fragment <b>içi</b></>", ["Fragment", "içi"]],
+    ["<ul>{list.map((x) => <li key={x}>Satır; a = b</li>)}</ul>", ["Satır; a = b"]],
+    ["<Kutu action={{ label: \"Geri al\" }} hint=\"İpucu\" />", ["Geri al", "İpucu"]],
+    ["({ label = \"Kaydet\" }) => <p>{label}</p>", ["Kaydet"]],
+  ])("denetim düz yazıyı bulur: %s", (jsx, texts) => {
+    expect(rawTexts(`const a = ${jsx};`)).toEqual(texts);
   });
-  it.each(readdirSync(KIT_DIR).filter((file) => file.endsWith(".tsx")))("%s: sözlük dışı metin yok", (file) => {
-    expect(rawTexts(readFileSync(join(KIT_DIR, file), "utf8"))).toEqual([]);
+  it.each([
+    "<p className={on ? \"text-white\" : \"text-kit-soft\"} data-part=\"kart\" role=\"radio\">{t(\"common.save\")}</p>",
+    "<p>{kind === \"video\" ? t(\"a\") : list[\"b\"]} · {n}/{total}&nbsp;{\" \"}</p>",
+    "<p>{t(on ? \"common.cancel\" : \"common.save\", { name: \"x\" })}{/* Not: açıklama */}</p>",
+    "<button aria-label={t(\"common.close\")} title={title} onClick={() => { if (a < b && c > d) go(\"Enter\"); }}>⋯</button>",
+    "{ label: \"common.stops.video\", line: \"basis-6 max-w-14\" }",
+    "<img alt=\"\" src={`/api/assets/${key}`} />",
+    "(a as Map<string, number>).get(\"Merhaba\")",
+  ])("denetim boşuna uyarmaz: %s", (code) => {
+    expect(rawTexts(`const a = ${code};`)).toEqual([]);
+  });
+  it.each(SCANNED.flatMap((folder) => readdirSync(join(SRC, folder)).filter((file) => file.endsWith(".tsx")).map((file) => join(folder, file))))("%s: sözlük dışı metin yok", (file) => {
+    expect(rawTexts(readFileSync(join(SRC, file), "utf8"))).toEqual([]);
   });
 });
 
