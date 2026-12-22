@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addGalleryItem, listGallery } from "../src/works.ts";
+import { checkEpisodeBusy } from "../src/cli-jobs.ts";
 import { acquireLockForKey, EpisodeRepo, ProjectRepo, type EpisodeState } from "@ys/pipeline/light";
 import {
   approveEpisodeGate,
@@ -126,6 +127,25 @@ describe("@ys/pipeline/service edge cases", () => {
     await expect(deleteWorkById(deps, project.id, busy.id)).rejects.toThrow();
     await release();
     expect(await projects.getWork(project.id, busy.id)).not.toBeNull();
+  });
+
+  it("PR 64 incelemesi: gerçek checkEpisodeBusy ile bozuk kilitte karar 15 dakika kuralına kalır; başka kilit hatası yükselir", async () => {
+    const deps = { store, repo, workDirOf: (id: string) => join(rootDir, id), forgetJob: vi.fn(), isBusy: (id: string, state: EpisodeState, fileStatus: string) => checkEpisodeBusy({ store, episodeId: id, state, fileStatus }) };
+    const started = (minutesAgo: number) => {
+      const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
+      return { stats: { style: { startedAt: at } } as EpisodeState["stats"], heartbeatAt: at };
+    };
+    await repo.save(makeState("ep-old", started(20)));
+    await store.put("episodes/ep-old/run.lock.json", Buffer.from("{"));
+    await deleteEpisodeById(deps, "ep-old");
+    expect(await store.list("episodes/ep-old/")).toEqual([]);
+    await repo.save(makeState("ep-new", started(1)));
+    await store.put("episodes/ep-new/run.lock.json", Buffer.from("{"));
+    await expect(deleteEpisodeById(deps, "ep-new")).rejects.toMatchObject({ text: { key: "api.busy" } });
+    await repo.save(makeState("ep-io"));
+    const get = vi.spyOn(store, "get").mockRejectedValueOnce(new Error("lock io"));
+    await expect(deleteEpisodeById(deps, "ep-io")).rejects.toThrow("lock io");
+    get.mockRestore();
   });
 
   it("PR 58 incelemesi: bölüm silinirken kilit tutulur; canlı kilit api.busy; bozuk kilit çalışıyorsa busy, boştaysa silinir; okuma hatası işe dokunmaz", async () => {

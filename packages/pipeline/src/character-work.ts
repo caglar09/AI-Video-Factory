@@ -244,7 +244,9 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
                   // Elle seçilen model bu yuvanın yeteneğini (yalnız yazıdan resim ya da referanslı) taşımıyorsa o yuva otomatik seçimle üretilir.
                   if (!(error instanceof NoProviderError) || !input.providerId || signal?.aborted) throw error;
                   log?.({ stage: "generate", level: "warn", text: msg("log.character.providerFallback", { provider: input.providerId, capability: request.capability }) });
-                  generated = await gateway.generate(request, { ...run, policy: { ...run.policy, allow: undefined } });
+                  // Yedek çağrıda hem sağlayıcı sabitlemesi hem izin listesi kalkar; yoksa yönlendirici yine yalnız o sağlayıcıya bakar.
+                  const { providerId: _pinned, ...open } = request;
+                  generated = await gateway.generate(open, { ...run, policy: { ...run.policy, allow: undefined } });
                 }
               } catch (error) {
                 // İlk model çok referansı kabul ederken yedeklerin sınırı düşükse, yedekler bu istekte elenir; tek referansla bir kez daha denenir.

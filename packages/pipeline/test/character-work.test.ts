@@ -118,6 +118,25 @@ describe("character identity work", () => {
     expect(calls).toBe(12);
   });
 
+  it("PR 64 incelemesi: yalnız t2i yapan sağlayıcı seçilince referanslı yuvalar gerçek MediaGateway ile otomatik seçime düşer ve 11 görsel tamamlanır", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Fallback");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket" });
+    gateAgent.mockImplementation(async (input) => ({ data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+    const used: Record<string, number> = { "fake:t2i-only": 0, "fake:i2i-only": 0 };
+    const make = (id: string, capabilities: ProviderAdapter["capabilities"]): ProviderAdapter => ({
+      id, local: true, capabilities, limits: {}, qualityPrior: 0.9, price: { unit: "free" },
+      async generate() { used[id]!++; return { files: [{ bytes: new Uint8Array([1, 2, 3, used[id]!]), mimeType: "image/png" }] }; },
+    });
+    const gateway = new MediaGateway({ providers: [make("fake:t2i-only", ["t2i"]), make("fake:i2i-only", ["i2i_multiref"])], store: s, ledger: new InMemoryLedger() });
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 2, providerId: "fake:t2i-only" }));
+    const module = CharacterWorkModule({ store: s, gateway });
+    await runWork(s, work, module, { until: "references" });
+    await runWork(s, work, module, { only: "generate" });
+    expect(used["fake:t2i-only"]! + used["fake:i2i-only"]!).toBe(11);
+    expect(used["fake:i2i-only"]).toBeGreaterThan(0);
+  });
+
   it("records a billed agent failure and keeps the incomplete identity card in draft", async () => {
     const s = store();
     const project = await new ProjectRepo(s).create("Agent failure");

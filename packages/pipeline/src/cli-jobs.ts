@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { redactSecrets } from "@ys/core";
+import { isLocalizedError, redactSecrets } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { deadLock, liveLock } from "./lock.ts";
 
@@ -159,7 +159,12 @@ export async function checkEpisodeBusy(params: {
   job?: CliJob;
 }): Promise<boolean> {
   const { store, episodeId, state, fileStatus, job } = params;
-  const locked = Boolean(await liveLock(store, episodeId));
+  // Bozuk kilit dosyası kilit yok sayılır; karar durum dosyasındaki 15 dakikalık canlılık kuralına (fileStatus) kalır.
+  let invalidLock = false;
+  const locked = Boolean(await liveLock(store, episodeId).catch((error) => {
+    if (isLocalizedError(error) && error.text.key === "err.lock.invalid") { invalidLock = true; return undefined; }
+    throw error;
+  }));
   if (job?.status === "running") {
     if (locked || fileStatus === "running") return true;
     const heartbeat = state.heartbeatAt ? Date.parse(state.heartbeatAt) : NaN;
@@ -174,6 +179,6 @@ export async function checkEpisodeBusy(params: {
   }
   if (locked) return true;
   if (fileStatus !== "running") return false;
-  if (await deadLock(store, episodeId)) return false;
+  if (!invalidLock && await deadLock(store, episodeId)) return false;
   return !(job?.endedAt && job.endedAt >= (state.heartbeatAt ?? ""));
 }
