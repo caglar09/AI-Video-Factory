@@ -14,6 +14,7 @@ import type { LineStyle } from "./vector.ts";
 export interface StylePack {
   id: string;
   craft?: StyleCraft;
+  realistic?: boolean;
   name: { tr: string; en: string };
   /** Konuya göre seçen ajan için: hangi içeriklere yakışır (İngilizce). */
   suits: string;
@@ -379,6 +380,7 @@ export const STYLE_PACKS: readonly StylePack[] = [
   // degradeleriyle sahte 3D; görsel/video modlarında promptPrefix gerçek 3D render ister.
   {
     id: "photoreal-cinematic",
+    realistic: true,
     name: { tr: "Gerçekçi sinematik", en: "Photoreal cinematic" },
     suits: "realistic character videos, drama, lifestyle, documentary-style stories with identity-card characters",
     artStyle: "photorealistic cinematic photography",

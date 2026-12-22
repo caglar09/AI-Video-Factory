@@ -1,3 +1,4 @@
+import { VideoLook } from "./look.ts";
 import { Texture } from "./texture.ts";
 import { LineStyle, VectorAsset, VectorMood, VectorShot } from "./vector.ts";
 import { z } from "zod";
@@ -240,6 +241,6 @@ export const VideoProjectDefaultsPatch = z.strictObject({
   lang: nullableDefault(z.enum(VIDEO_PROJECT_LANGS)),
   voiceId: nullableDefault(z.string()),
   aspect: nullableDefault(z.enum(["16:9", "9:16", "1:1"])),
-  look: nullableDefault(z.enum(["animation", "drawing", "realistic"])),
+  look: nullableDefault(VideoLook),
 });
 export type VideoProjectDefaults = z.output<typeof VideoProjectDefaultsPatch>;
