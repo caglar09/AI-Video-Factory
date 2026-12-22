@@ -1,5 +1,6 @@
 "use client";
 
+import { videoHref } from "../../../lib/routes";
 import type { YoutubeCandidate, YoutubeState } from "@ys/pipeline/light";
 import { Check, ExternalLink, Scissors, Sparkles } from "lucide-react";
 import Link from "next/link";
@@ -184,7 +185,7 @@ function CandidateCard({ c, url, frame, episodeId, picked, onToggle }: { c: Yout
         ))}
       </div>
       {episodeId ? (
-        <Link href={`/episodes/${episodeId}`} className="text-sm text-accent hover:underline">
+        <Link href={videoHref(episodeId)} className="text-sm text-accent hover:underline">
           {t("youtube.open")}
         </Link>
       ) : (

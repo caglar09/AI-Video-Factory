@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { JobsBoard, stageText, summaryLine } from "../../src/app/jobs/jobs-board.tsx";
-import { JobsIndicator } from "../../src/app/jobs-indicator.tsx";
 import type { HubData, HubItem } from "../../src/lib/jobs-hub-types.ts";
 import { json, renderIn, tr } from "./fixtures.tsx";
 
@@ -407,43 +406,12 @@ describe("jobs board delete bodies", () => {
   });
 });
 
-describe("jobs indicator", () => {
-  it("stays hidden when nothing needs attention and links to the jobs page otherwise", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({ counts: { running: 0, waiting: 0, error: 0 } })));
-    const { container } = renderIn(<JobsIndicator />);
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    expect(container.querySelector("a")).toBeNull();
-    cleanup();
-    vi.stubGlobal("fetch", vi.fn(async () => json({ counts: { running: 2, waiting: 1, error: 3 } })));
-    renderIn(<JobsIndicator />);
-    const link = await screen.findByRole("link", { name: tr("jobs.indicator.label", { running: 2, waiting: 1, error: 3 }) });
-    expect(link.getAttribute("href")).toBe("/jobs");
-    expect(link.textContent).toContain("2");
-    expect(link.textContent).toContain(tr("jobs.indicator.text"));
-    expect(link.getAttribute("title")).toBe(tr("jobs.indicator.label", { running: 2, waiting: 1, error: 3 }));
-    cleanup();
-    vi.stubGlobal("fetch", vi.fn(async () => json({ counts: { running: 0, waiting: 1, error: 0 } })));
-    renderIn(<JobsIndicator />);
-    expect((await screen.findByRole("link")).textContent).not.toContain("●");
-  });
-
-  it("does not start a new poll while the previous one is still running", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const fetchMock = vi.fn(() => new Promise<Response>(() => undefined));
-    vi.stubGlobal("fetch", fetchMock);
-    renderIn(<JobsIndicator />);
-    await act(async () => { await vi.advanceTimersByTimeAsync(16000); });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("ignores failed or offline polls", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
-    const { container } = renderIn(<JobsIndicator />);
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    cleanup();
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
-    renderIn(<JobsIndicator />);
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    expect(container.querySelector("a")).toBeNull();
-  });
+it("opens the requested job with the filter from the address", async () => {
+  const chosen = item("chosen", { status: "error" });
+  const fetcher = vi.fn(async (_url: string) => json({ items: [item("before", { status: "error" }), chosen], counts: { error: 2, total: 2 } }));
+  vi.stubGlobal("fetch", fetcher);
+  renderIn(<JobsBoard initialFilter="error" initialJob="chosen" />);
+  expect((await screen.findByRole("button", { name: /Job chosen/ })).getAttribute("aria-pressed")).toBe("true");
+  expect(fetcher.mock.calls[0]?.[0]).toContain("filter=error");
+  expect(fetcher.mock.calls[0]?.[0]).toContain("job=chosen");
 });

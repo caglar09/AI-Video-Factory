@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +24,16 @@ import {
 } from "@ys/pipeline/service";
 import { FsAssetStore } from "@ys/storage";
 import { putReadyCard } from "./card-fixtures.ts";
+
+// İzin hatası dosya iznine bağlı kalmasın: root kullanıcı 0o000 dosyayı da açabilir.
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof import("node:fs/promises")>();
+  const open: typeof real.open = async (path, ...rest) => {
+    if (String(path).endsWith("unreadable.png")) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    return await real.open(path, ...rest);
+  };
+  return { ...real, open };
+});
 
 function makeState(id: string, over: Partial<EpisodeState> = {}, inputOver: Partial<EpisodeState["input"]> = {}): EpisodeState {
   return {
@@ -526,6 +536,17 @@ describe("@ys/pipeline/service edge cases", () => {
     expect(() => resolveAllowedFilePath(brokenSymlink, [dir])).toThrow(/outside allowed directories|izin verilen klasörlerin dışında/i);
     expect(() => resolveAllowedFilePath(join(dir, "missing-inside.png"), [dir])).toThrow(/not found|bulunamadı/i);
 
+    // İzinli klasörün üstündeki bağ (macOS'ta /var -> /private/var gibi) kabul edilir; klasöre dışarıdan giren bağ edilmez
+    const realRoot = realpathSync(rootDir);
+    const bridge = join(outside, "bridge");
+    const sideDoor = join(outside, "side-door");
+    symlinkSync(realRoot, bridge);
+    symlinkSync(join(realRoot, "local"), sideDoor);
+    mkdirSync(join(dir, "nested"));
+    writeFileSync(join(dir, "nested", "deep.png"), png);
+    expect(resolveAllowedFilePath(join(bridge, "local", "ok.png"), [dir])).toBe(join(realRoot, "local", "ok.png"));
+    expect(() => resolveAllowedFilePath(join(sideDoor, "nested", "deep.png"), [dir])).toThrow(/outside allowed directories|izin verilen klasörlerin dışında/i);
+
     // storeFootageUpload default maxMb + size limit + empty name
     process.env.YS_FOOTAGE_MAX_MB = "0.000001";
     await expect(storeFootageUpload(store, { name: "ok.png", bytes: png })).rejects.toThrow(/ok\.png/);
@@ -544,12 +565,7 @@ describe("@ys/pipeline/service edge cases", () => {
     // open(O_RDONLY | O_NOFOLLOW) başarısız olduğunda (ör. izin yok) mcp.files.notFound döner
     const unreadable = join(dir, "unreadable.png");
     writeFileSync(unreadable, png);
-    chmodSync(unreadable, 0o000);
-    try {
-      await expect(importLocalFootageFiles(store, [unreadable], [dir])).rejects.toThrow(/not found|bulunamadı/i);
-    } finally {
-      chmodSync(unreadable, 0o644);
-    }
+    await expect(importLocalFootageFiles(store, [unreadable], [dir])).rejects.toThrow(/not found|bulunamadı/i);
 
     // makeYoutubeShorts busy & maxBudgetUsd guards
     await repo.save(makeState("ep-yt-busy", {}, { budgetUsd: 15 }));

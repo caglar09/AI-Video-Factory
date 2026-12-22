@@ -90,7 +90,7 @@ describe("analiz raporu", () => {
     expect(c1.querySelector("a")!.getAttribute("href")).toBe(`${URL}&t=30s`);
     expect(screen.getByTestId("candidate-c2").textContent).toContain(tr("youtube.length", { sec: 40, parts: 2 }));
     expect(screen.getByTestId("candidate-c2").textContent).toContain("1:00:00–1:00:20");
-    expect(screen.getByRole("link", { name: tr("youtube.open") }).getAttribute("href")).toBe("/episodes/short-3");
+    expect(screen.getByRole("link", { name: tr("youtube.open") }).getAttribute("href")).toBe("/videos/short-3");
 
     fireEvent.click(c1.querySelector('input[type="checkbox"]')!);
     fireEvent.click(screen.getByTestId("candidate-c2").querySelector('input[type="checkbox"]')!);
@@ -160,7 +160,7 @@ describe("YouTube formu", () => {
       sfx: true,
       youtube: { url: "https://youtu.be/dQw4w9WgXcQ", count: 4, minSec: 20, maxSec: 60, transcribe: false, rights: true },
     });
-    expect(router.push).toHaveBeenCalledWith("/episodes/analiz");
+    expect(router.push).toHaveBeenCalledWith("/videos/analiz");
   });
 
   it("PR 63 incelemesi: art arda iki gönderim tek bölüm açar", async () => {

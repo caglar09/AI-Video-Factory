@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   work: { id: "w1", projectId: "p1", kind: "game-asset", input: {} } as { id: string; projectId: string; kind: string; input: Record<string, unknown>; lastError?: { message: string; at: string } } | null,
   project: null as { id: string; name: string } | null,
   loadError: false,
+  projectReadError: false,
   episodeClips: {} as Record<string, { providerId?: string }>,
   outputs: [] as { id: string; key: string; media: string; mimeType: string; providerId?: string }[],
   lockReject: false,
@@ -15,7 +16,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@ys/pipeline/light", () => ({
   ACTIVITY_LIMIT: 400,
-  ProjectRepo: class { async getWork() { return state.work; } async get() { return state.project; } async listWorks() { return []; } },
+  ProjectRepo: class { async getWork() { return state.work; } async get() { if (state.projectReadError) throw new Error("project read failed"); return state.project; } async listWorks() { return []; } },
   isShownProject: () => true,
   listGallery: async () => state.outputs,
   workStatus: (work: { lastError?: { stage?: string } }, options?: { jobStatus?: string }) => options?.jobStatus === "running" ? { status: "running" } : work.lastError ? { status: "error", stage: work.lastError.stage } : { status: "draft" },
@@ -36,6 +37,7 @@ beforeEach(() => {
   state.work = { id: "w1", projectId: "p1", kind: "game-asset", input: {} };
   state.project = null;
   state.loadError = false;
+  state.projectReadError = false;
   state.outputs = [];
   state.episodeClips = {};
   state.lockReject = false;
@@ -54,6 +56,13 @@ describe("shared work shells", () => {
     const form = children[3] as React.ReactElement<{ initialWork: { id: string } }>;
     expect(form.props.initialWork.id).toBe("w1");
     expect(renderToStaticMarkup(page)).toContain("/create/game-asset?project=p1&amp;fromWork=w1");
+  });
+
+  it("keeps a readable work available if the project metadata cannot be read", async () => {
+    state.projectReadError = true;
+    const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
+    const page = await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) });
+    expect(renderToStaticMarkup(page)).toContain("data-game-asset-form");
   });
 
   it("uses the saved project and work names when present", async () => {

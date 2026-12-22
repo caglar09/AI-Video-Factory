@@ -1,3 +1,4 @@
+import { projectHref, resultHref, workDetailHref } from "../../../lib/routes";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { GalleryItem, GALLERY_ITEM_ID } from "@ys/core";
@@ -28,7 +29,7 @@ export default async function LibraryItemPage({ params }: { params: Promise<{ it
   // İşi silinmiş çıktının "kaynak iş" bağlantısı olmaz (sayfa bulunamaz).
   const sourceWork = await projects.getWork(item.source.projectId, item.source.workId).catch(() => null);
   return <WorkShell>
-    <nav className="text-sm text-muted"><Link className="text-accent" href={item.source.kind === "video" ? "/library" : `/projects/${home}/library`}>{t("gallery.back")}</Link></nav>
+    <nav className="text-sm text-muted"><Link className="text-accent" href={item.source.kind === "video" ? "/library" : projectHref(home, "library")}>{t("gallery.back")}</Link></nav>
     <header><h1 className="text-2xl font-semibold">{item.title ?? t("gallery.untitled")}</h1><p className="mt-2 text-sm text-muted">{t(`work.kind.${item.source.kind}.title`)} · {fmt.date(item.createdAt)}</p></header>
     <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
       <section className="space-y-4">
@@ -46,8 +47,8 @@ export default async function LibraryItemPage({ params }: { params: Promise<{ it
         {item.prompt && <p className="whitespace-pre-wrap text-sm text-muted">{item.prompt}</p>}
         <div className="flex flex-wrap gap-3 text-sm">
           <a className="btn-secondary px-4 py-2" href={`/api/assets/${item.key}`} download>{t("gallery.download")}</a>
-          {sourceWork && <Link className="btn-ghost px-4 py-2" href={`/projects/${item.source.projectId}/works/${item.source.workId}`}>{t("gallery.sourceWork")}</Link>}
-          {item.parentId && <Link className="btn-ghost px-4 py-2" href={`/library/${encodeURIComponent(item.parentId)}`}>{t("gallery.parentOutput")}</Link>}
+          {sourceWork && <Link className="btn-ghost px-4 py-2" href={workDetailHref(item.source.projectId, item.source.workId)}>{t("gallery.sourceWork")}</Link>}
+          {item.parentId && <Link className="btn-ghost px-4 py-2" href={resultHref(item.parentId)}>{t("gallery.parentOutput")}</Link>}
         </div>
         <MediaReuseActions item={item} project={home} />
       </section>

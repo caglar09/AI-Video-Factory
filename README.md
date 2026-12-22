@@ -20,7 +20,7 @@ Turn a topic into a narrated, animated YouTube video. Claude agents write the st
 - **Shorts from your own footage:** upload videos and photos, pick a length (15–180 s), and AI edits a 9:16 Short with narration or the original speech, captions, on-screen texts, music and sound effects.
 - **Motion-graphics films:** from a brief, brand colours and a logo, a film of kinetic type, charts, diagrams, card montages, particle fields and 3D objects cut on the beat to a synthesized score; no people, no drawings, narration optional, 16:9 or 9:16.
 - **Shorts from a YouTube video:** a long video of yours is analysed scene by scene into a scene log, cuts and ranked Short candidates; the ones you pick become vertical Shorts.
-- **Any model through ACP:** besides Claude, each agent can run on an Agent Client Protocol agent such as Antigravity (`agy`), with its Gemini, Claude or GPT-OSS models, picked per agent on the **Settings → Models and providers** page (`/settings/agents`). A motion-graphics film without narration whose agents all run this way costs nothing.
+- **Any model through ACP:** besides Claude, each agent can run on an Agent Client Protocol agent such as Antigravity (`agy`), with its Gemini, Claude or GPT-OSS models, picked per agent on the **Settings → Models and providers** page (`/settings/connections`). A motion-graphics film without narration whose agents all run this way costs nothing.
 - **Review throughout production:** script and concept approvals, shot previews and drawing checks. Before the render every frame is checked against a checklist and must score 8/10; scenes below the bar are replanned, and while any stays below, the render waits for your approval. Re-create selected shots with a note, and play an episode in the browser without rendering it.
 - **Resumable, cost-aware production:** saved stage progress, generation caching, provider fallback and estimates before paid calls.
 
@@ -70,7 +70,7 @@ Assets, the cost ledger and episodes are stored under `.data` by default. The St
 
 ## Models and providers settings
 
-After starting Studio, open **Settings → Models and providers** (`/settings/agents`) to manage providers, API keys, subscription/local tools, ComfyUI workflows, ACP agents, and agent model defaults without editing `.env` by hand. Changes refresh the Studio catalog immediately and are picked up by new CLI and worker runs:
+After starting Studio, open **Settings → Models and providers** (`/settings/connections`) to manage providers, API keys, subscription/local tools, ComfyUI workflows, ACP agents, and agent model defaults without editing `.env` by hand. Changes refresh the Studio catalog immediately and are picked up by new CLI and worker runs:
 
 - **Precedence:** `shell env > Studio panel > .env > code defaults`, with per-field reset back to `.env`/default.
 - **Write-only local secrets:** Keys entered in the panel are stored only on disk in `.data/secrets.json` (`0o600`, atomic write), never uploaded to `AssetStore`/S3, never returned by `GET /api/settings/config`, and redacted verbatim from logs and errors. Set `YS_STUDIO_ALLOW_SECRETS=0` to disable panel secret edits.
@@ -80,7 +80,7 @@ After starting Studio, open **Settings → Models and providers** (`/settings/ag
 
 ### OpenAI-compatible providers
 
-OpenAI-compatible endpoints (such as Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, or Together) can be configured on the **Models and providers** page (`/settings/agents`) or via the `YS_OPENAI_PROVIDERS` environment variable (resolved in `shell > panel > .env > defaults` order):
+OpenAI-compatible endpoints (such as Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, or Together) can be configured on the **Models and providers** page (`/settings/connections`) or via the `YS_OPENAI_PROVIDERS` environment variable (resolved in `shell > panel > .env > defaults` order):
 
 - **Capabilities & models:** Each instance enables any combination of `chat` (`POST /v1/chat/completions`, selectable per agent role as `openai:<id>:<model>`), `t2i` (`POST /v1/images/generations`), `tts` (`POST /v1/audio/speech` with optional `ttsVoice`; left empty, no voice is sent and the server picks the model's default), and `video` (`POST /v1/videos/generations`, text-to-video and first/last-frame image-to-video; unverified: the reply may carry a URL, base64, or a job id that is polled at `<endpoint>/<id>`; price per second). The OmniRoute template turns on chat, image, speech and video. The **Fetch models** button calls free `GET /v1/models` through connect-time SSRF-checked fetch and never infers capabilities.
 - **Pricing & keys:** Instances use `free` (local/subscription), `paid` billing with explicit USD unit prices stored as integer micro-dollars (required for image, speech and video; a record without them stays off until you add the price or choose "price not reported"), or `unknown` when you do not know the price (shown as "price not reported", never as $0, and no limit stops it). API keys live in `.data/secrets.json` (or env) under `OPENAI_COMPAT_KEY__<INSTANCE_ID>` (uppercase with `-` replaced by `_`), are write-only in Studio, and can be disabled via `YS_STUDIO_ALLOW_SECRETS=0`.
@@ -88,7 +88,7 @@ OpenAI-compatible endpoints (such as Ollama, LM Studio, OmniRoute, OpenAI, OpenR
 
 ## Photo tool
 
-The **+ Create → Photo** (`/create/photo`) screen creates one image, seeded variations, or a batch of prompts. Choose an aspect ratio, style lock, and optional ready realistic looks or gallery reference images (`i2i_multiref`); prompt improvement uses the existing art-director agent. The USD budget cap of a photo work is optional: without it you are asked once before a priced image service is called. Only paid image generation counts, while LLM costs are shown separately. Provider size mappings are unverified, so output currently uses the medium preset. Generated images are saved to the shared library (`/library`) and shown on the project work page (`/projects/<id>/works/<work-id>`). The CLI supports `pnpm ys photo new <project-id> --prompt "..." --budget 1`, `pnpm ys photo new <project-id> --prompt "..." [--ref item-id] --dry-run`, and `pnpm ys photo run <project-id> <work-id>`.
+The **+ Create → Photo** (`/create/photo`) screen creates one image, seeded variations, or a batch of prompts. Choose an aspect ratio, style lock, and optional ready realistic looks or gallery reference images (`i2i_multiref`); prompt improvement uses the existing art-director agent. The USD budget cap of a photo work is optional: without it you are asked once before a priced image service is called. Only paid image generation counts, while LLM costs are shown separately. Provider size mappings are unverified, so output currently uses the medium preset. Generated images are saved to the shared library (`/library`) and shown on the project work page (`/projects/<id>/works/<work-id>?detail=1`). The CLI supports `pnpm ys photo new <project-id> --prompt "..." --budget 1`, `pnpm ys photo new <project-id> --prompt "..." [--ref item-id] --dry-run`, and `pnpm ys photo run <project-id> <work-id>`.
 
 ## Video tool
 
@@ -391,7 +391,7 @@ pnpm ys episode run <id>
 
 ### Models and providers
 
-Every agent above can run on Claude or on an ACP agent, chosen per agent on the Studio's **Settings → Models and providers** page (`/settings/agents`). The [CLI guide](docs/CLI.md) covers approvals, retries, `--until`/`--from`/`--only` stage runs and character reuse.
+Every agent above can run on Claude or on an ACP agent, chosen per agent on the Studio's **Settings → Models and providers** page (`/settings/connections`). The [CLI guide](docs/CLI.md) covers approvals, retries, `--until`/`--from`/`--only` stage runs and character reuse.
 
 ## MCP server
 

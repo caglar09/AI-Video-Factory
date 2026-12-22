@@ -933,7 +933,7 @@ describe("HataSatiri", () => {
     expect(onAction).toHaveBeenCalledWith("retry");
     const show = (action: "connections" | "wait") => rerender(<LocaleProvider locale="tr"><HataSatiri failure={{ sentence: "Olmadı", action }} onAction={onAction} /></LocaleProvider>);
     show("connections");
-    expect(screen.getByRole("link", { name: "Bağlantılarda düzelt" }).getAttribute("href")).toBe("/settings/agents");
+    expect(screen.getByRole("link", { name: "Bağlantılarda düzelt" }).getAttribute("href")).toBe("/settings/connections");
     show("wait");
     expect(screen.getByRole("alert").textContent).toBe("Olmadı");
   });

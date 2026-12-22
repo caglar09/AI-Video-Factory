@@ -178,6 +178,18 @@ describe("EpisodeView: sekmeler", () => {
     expect(screen.getByRole("tab", { name: tr("tab.script") }).getAttribute("aria-selected")).toBe("true");
   });
 
+  it("normalizes a legacy hash URL and keeps the previous query and tab", async () => {
+    const start = window.location.href;
+    window.history.replaceState(null, "", `/episodes/${ID}?return=%2F#script`);
+    try {
+      await show(makeData(makeState()));
+      expect(window.location.pathname + window.location.search + window.location.hash).toBe(`/videos/${ID}/script?return=%2F`);
+      expect(screen.getByRole("tab", { name: tr("tab.script") }).getAttribute("aria-selected")).toBe("true");
+    } finally {
+      window.history.replaceState(null, "", start);
+    }
+  });
+
   it("footage bölümünde konsept sekmesi yok; adresteki konsept sekmesi genel bakışa düşer", async () => {
     window.location.hash = "#concept";
     await show(makeData(makeState({}, { footage: { sources: [], narration: true, transcribe: true, texts: [] } })));
@@ -481,6 +493,24 @@ describe("EpisodeView: yenileme aralıkları", () => {
     await act(async () => { release(json({ ...makeData(makeState({ story: { title: "obsolete" } as EpisodeState["story"] })), panel: "overview", revision: "old" })); });
     expect(screen.queryByRole("heading", { name: "obsolete" })).toBeNull();
     expect(screen.getByRole("heading", { name: "v2" })).toBeTruthy();
+  });
+
+  it.each([
+    ["topic video", "youtube", {}, "overview"],
+    ["film", "concept", { motion: {} }, "overview"],
+    ["YouTube analysis", "script", { youtube: { url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", videoId: "dQw4w9WgXcQ", count: 6, minSec: 20, maxSec: 60 } }, "youtube"],
+  ] as const)("opens the default panel when a %s stop asks for a tab it does not have (%s)", async (_name, initialTab, input, opened) => {
+    vi.useRealTimers(); vi.useFakeTimers();
+    const request = vi.fn(async (_url: string, init?: RequestInit) => {
+      const headers = init?.headers as Record<string, string>, panel = headers["x-ys-panel"] === "auto" ? opened : headers["x-ys-panel"];
+      if (headers["x-ys-status"]) return json({ revision: panel, status: { status: "idle" }, progress: null });
+      return json({ ...makeData(makeState({ youtube: {} } as Partial<EpisodeState>, input as Partial<EpisodeState["input"]>)), panel, revision: panel });
+    });
+    vi.stubGlobal("fetch", request);
+    renderIn(<EpisodeView id={ID} initialTab={initialTab} />); await act(async () => {});
+    expect(screen.queryByText(tr("common.loading"))).toBeNull();
+    expect(screen.getByRole("tab", { name: tr(`tab.${opened}`) }).getAttribute("aria-selected")).toBe("true");
+    expect(request.mock.calls.at(-1)![1]!.headers).toEqual({ "x-ys-panel": "auto" });
   });
 
   it("does not render empty placeholder controls while a requested panel is loading", async () => {

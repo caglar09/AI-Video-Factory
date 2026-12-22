@@ -7,6 +7,7 @@ import type { IssueRequest } from "./review-workspace";
 import { ArrowLeft, Mic, Pencil, Play, RefreshCw, Square } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { legacyVideoStopHref } from "../../../lib/routes";
 import { errorKey } from "../../../lib/errors";
 import type { MessageKey } from "../../../lib/i18n";
 import { kindLabel } from "../../../lib/episode-kind";
@@ -21,7 +22,7 @@ import { ConceptTab, ScriptTab, ShotsTab } from "./steps";
 import { YoutubeTab } from "./youtube-report";
 import { spentText, unpricedOf } from "../../../lib/limit.ts";
 
-export function EpisodeView({ id }: { id: string }) {
+export function EpisodeView({ id, initialTab }: { id: string; initialTab?: Tab }) {
   const { t } = useI18n();
   const [data, setData] = useState<EpisodeResponse>();
   const [shotsData, setShotsData] = useState<EpisodeResponse>();
@@ -32,7 +33,7 @@ export function EpisodeView({ id }: { id: string }) {
   const [refreshing, setRefreshing] = useState(false);
   const [retry, setRetry] = useState(0);
   const [pending, setPending] = useState(false);
-  const [tab, setTabState] = useState<Tab>();
+  const [tab, setTabState] = useState<Tab | undefined>(initialTab);
   const [logStage, setLogStage] = useState<Stage>();
   const [, tick] = useState(0);
   const requestId = useRef(0);
@@ -108,11 +109,13 @@ export function EpisodeView({ id }: { id: string }) {
     const fromHash = () => {
       const h = window.location.hash.slice(1) as Tab;
       if (TABS.includes(h)) setTabState(h);
+      const destination = legacyVideoStopHref(window.location, id);
+      if (destination) history.replaceState(history.state, "", destination);
     };
     fromHash();
     window.addEventListener("hashchange", fromHash);
     return () => window.removeEventListener("hashchange", fromHash);
-  }, []);
+  }, [id]);
   const setTab = (next: Tab) => {
     setTabState(next);
     history.replaceState(null, "", `#${next}`);
@@ -159,7 +162,10 @@ export function EpisodeView({ id }: { id: string }) {
   const { state, status } = data;
   const busy = pending || status.status === "running" || data.job?.status === "running";
   const tabs = tabsOf(state);
-  // Sekme seçilmediyse (ya da bu bölümde yoksa: footage'da konsept) bölümün durumuna göre en anlamlı olanı aç.
+  // Durak adresi ya da karma bu türde olmayan bir sekme isteyebilir (footage'da konsept, konulu videoda analiz).
+  // Seçim silinir ki panel isteği de "auto" olsun; yoksa sunucu açılmayan sekmenin verisini yollar, ekran yüklenirken kalır.
+  if (tab && !tabs.includes(tab)) setTabState(undefined);
+  // Sekme seçilmediyse bölümün durumuna göre en anlamlı olanı aç.
   const active: Tab =
     (tab && tabs.includes(tab) ? tab : undefined) ??
     (status.status === "waiting"

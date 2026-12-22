@@ -66,7 +66,7 @@ describe("kendi görüntünden Short formu", () => {
       sfx: true,
       footage: { uploads: [{ key: "uploads/footage/k.mp4", name: "yol.mp4" }, { key: "uploads/footage/k.mp4", name: "eski.mkv" }], sec: 45, narration: false, transcribe: true, texts: ["Bir", "İki"] },
     });
-    expect(router.push).toHaveBeenCalledWith("/episodes/yeni");
+    expect(router.push).toHaveBeenCalledWith("/videos/yeni");
   });
 
   it("loads a project photo from the gallery through the existing footage upload route", async () => {
@@ -89,7 +89,7 @@ describe("kendi görüntünden Short formu", () => {
     await waitFor(() => expect(screen.getAllByText(tr("footage.uploaded"))).toHaveLength(2));
     expect(calls).toContain("/api/assets/gallery/blobs/bbcc.png");
     await submit();
-    expect(router.push).toHaveBeenCalledWith("/episodes/episode-1");
+    expect(router.push).toHaveBeenCalledWith("/videos/episode-1");
   });
 
   it("adds the preselected gallery photo only once even when the effect runs again", async () => {

@@ -160,6 +160,19 @@ describe("server-side executable candidate detection", () => {
       listDir: () => [],
     });
     expect(linuxFound.YS_BROWSER_EXECUTABLE.map((c) => c.path)).toEqual(["/usr/bin/chromium"]);
+
+    const macChrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+    const macFound = detectExecCandidates({
+      rootDir: dir,
+      homeDir: dir,
+      platform: "darwin",
+      env: {},
+      isFile: () => false,
+      isExec: (p) => p === macChrome,
+      isDir: () => false,
+      listDir: () => [],
+    });
+    expect(macFound.YS_BROWSER_EXECUTABLE.map((c) => c.path)).toEqual([macChrome]);
   });
 });
 

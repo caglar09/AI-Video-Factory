@@ -1,5 +1,6 @@
 "use client";
 
+import { workDetailHref } from "../lib/routes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -101,7 +102,7 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
       });
       const result = (await response.json()) as { work?: WorkState; error?: string };
       if (!response.ok || !result.work) throw new Error(result.error ?? t("model3d.jobFailed"));
-      router.push(`/projects/${selected}/works/${result.work.id}`);
+      router.push(workDetailHref(selected, result.work.id));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("model3d.jobFailed"));
       setBusy(false);
@@ -157,7 +158,7 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
               const title = (work.input.model3dRecipe as { title?: string } | undefined)?.title ?? String(work.input.prompt ?? work.id);
               return (
                 <li key={work.id}>
-                  <Link href={`/projects/${work.projectId}/works/${work.id}`} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 transition hover:border-accent">
+                  <Link href={workDetailHref(work.projectId, work.id)} className="flex items-center justify-between gap-2 rounded-lg border border-line px-3 py-2 transition hover:border-accent">
                     <span className="truncate">{title}{typeof work.input.actualAgentModel === "string" ? ` · ${t("modelPicker.used", { model: work.input.actualAgentModel })}` : ""}</span>
                     <StatusChip status={work.done.review ? "done" : work.waitingFor === "preview" ? "waiting" : "draft"} />
                   </Link>

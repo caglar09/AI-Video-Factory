@@ -1,5 +1,6 @@
 "use client";
 
+import { toolHref } from "../../../lib/routes";
 import { useEffect, useMemo, useState } from "react";
 import { DeleteWorkButton } from "../../../ui/delete-work-button";
 import { isCardApproved, isCardUsable, missingSlots, type SharedCharacter, type CharacterIdentityCard } from "@ys/core";
@@ -85,7 +86,7 @@ export function CharacterDetail({ character, videoId, card, identityItems, refer
       <div className="grid content-start gap-3"><p className="text-sm text-muted">{character.description}</p>{character.distinctive.length > 0 && <p className="text-sm">{character.distinctive.join(" · ")}</p>}
         <p className="text-sm">{t(linked ? "characters.video.ready" : "characters.video.missing")} · {t(cardStatus)}</p>
         {!isCardUsable(card) && <p className="text-sm text-warn">{t("characters.animationNotReady")}</p>}
-        <div className="flex flex-wrap gap-2">{videoId ? <a className="btn-primary px-3 py-2" href={`/create/video?characterId=${encodeURIComponent(videoId)}`}>{t("characters.startVideo")}</a> : <span className="btn cursor-not-allowed px-3 py-2 opacity-50" aria-disabled="true">{t("characters.startVideo")}</span>}<a className="btn px-3 py-2" href={`/create/photo?characterId=${encodeURIComponent(character.id)}`}>{t("characters.makePhoto")}</a><a className="btn px-3 py-2" href={`/create/game-asset?characterId=${encodeURIComponent(character.id)}`}>{t("characters.makeGameAsset")}</a><a className="btn px-3 py-2" href={`/create/model3d?characterId=${encodeURIComponent(character.id)}`}>{t("characters.makeModel3d")}</a></div>
+        <div className="flex flex-wrap gap-2">{videoId ? <a className="btn-primary px-3 py-2" href={toolHref("video", { characterId: videoId })}>{t("characters.startVideo")}</a> : <span className="btn cursor-not-allowed px-3 py-2 opacity-50" aria-disabled="true">{t("characters.startVideo")}</span>}<a className="btn px-3 py-2" href={toolHref("photo", { characterId: character.id })}>{t("characters.makePhoto")}</a><a className="btn px-3 py-2" href={toolHref("game-asset", { characterId: character.id })}>{t("characters.makeGameAsset")}</a><a className="btn px-3 py-2" href={toolHref("model3d", { characterId: character.id })}>{t("characters.makeModel3d")}</a></div>
       </div>
     </div>
     {card && <div className="card grid gap-3"><h2 className="font-semibold">{t("characters.identityCard")}</h2><p className="text-sm text-muted" role={approved ? undefined : "status"}>{t(cardStatus)}{approved ? "" : ` · ${t("characters.draftWarning")}`}</p>{onlyLeftMissing && <p className="text-sm text-muted">{t("characters.noLeftView")}</p>}<div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{identityItems.map((item) => <img key={item.id} src={`/api/assets/${item.key}`} alt={item.title ?? character.name} className="aspect-square w-full rounded bg-panel-2 object-cover" />)}</div></div>}

@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { getI18n } from "../lib/locale";
 import { updateInfo } from "../lib/update";
 import { ActiveJobs } from "./active-jobs";
-import { JobsIndicator } from "./jobs-indicator";
-import { LanguageSwitch, LocaleProvider } from "./locale-provider";
+import { LocaleProvider } from "./locale-provider";
 import { NavMenu } from "./nav-menu";
 import "./globals.css";
 
@@ -26,20 +24,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           >
             {t("nav.skipToContent")}
           </a>
-          <header className="border-b border-line">
-            <div className="mx-auto flex max-w-screen-2xl items-center justify-between gap-3 px-4 py-3">
-              <Link href="/" className="flex min-w-0 items-center gap-2 font-semibold">
-                <span className="inline-block h-3 w-3 shrink-0 rounded-full bg-accent" aria-hidden="true" />
-                <span className="truncate">AI Video Factory</span>
-                <span className="shrink-0 text-xs font-normal text-muted">v{update.current}</span>
-              </Link>
-              <div className="flex shrink-0 items-center justify-end gap-2 md:gap-3">
-                <JobsIndicator />
-                <NavMenu />
-                <LanguageSwitch />
-              </div>
-            </div>
-          </header>
+          <NavMenu />
           <ActiveJobs />
           {update.available && update.latest && (
             <div className="border-b border-accent/40 bg-accent/10">
