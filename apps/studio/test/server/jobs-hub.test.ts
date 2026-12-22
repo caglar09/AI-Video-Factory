@@ -486,3 +486,269 @@ it("shows a stopped job and a stopped video as stopped after Studio restarts, an
   const res = await hubRoute.GET(new Request(`http://127.0.0.1:3203/api/jobs/hub?project=${project.id}`, { headers: TR }));
   expect((await res.json()).items.map(({ id }: { id: string }) => id)).toEqual([stopped.id]);
 });
+
+const feedLib = await import("../../src/lib/studio-feed.ts");
+const dataLib = await import("../../src/lib/studio-data.ts");
+const galleryRoute = await import("../../src/app/api/gallery/[itemId]/route.ts");
+const { acquireLockForKey, addGalleryItem, listGallery, updateLinks } = await import("@ys/pipeline/light");
+const { CharacterIdentityCard, withCardSlots, WORK_KINDS_BY_ID } = await import("@ys/core");
+
+describe("Stüdyo akışı (F10)", () => {
+  const png = (n: number) => new Uint8Array([137, 80, 78, 71, n]);
+  const finish = (kind: "photo" | "character" | "model3d") => Object.fromEntries(WORK_KINDS_BY_ID[kind].stages.map((stage) => [stage, "2026-12-22T09:00:00.000Z"]));
+  const feed = (query: Record<string, string> = {}) => hubRoute.GET(new Request(`http://localhost:3100/api/jobs/hub?${new URLSearchParams({ feed: "1", ...query })}`, { headers: TR }));
+
+  beforeEach(() => { resetStudio(); hubLib.resetJobsHubCache(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it("proje süzgeci: projenin işleri (bağlananlar dahil), projesiz işler, hepsi; durum süzgeci ve en yeni önce", async () => {
+    const projects = new ProjectRepo(server.store());
+    const a = await projects.create("Akış A");
+    const b = await projects.create("Akış B");
+    const inbox = await getInboxProject(server.store());
+    const first = await projects.createWork(a.id, "photo", { prompt: "Bir", budgetUsd: 1 });
+    first.createdAt = "2026-12-20T10:00:00.000Z";
+    first.done = finish("photo");
+    await projects.saveWork(first);
+    const second = await projects.createWork(a.id, "photo", { prompt: "İki", budgetUsd: 1 });
+    second.createdAt = "2026-12-21T10:00:00.000Z";
+    second.waitingFor = "preview";
+    await projects.saveWork(second);
+    const other = await projects.createWork(b.id, "photo", { prompt: "Öteki", budgetUsd: 1 });
+    await updateLinks(server.store(), { targets: [{ type: "work", id: other.id }], add: [a.id] });
+    const loose = await projects.createWork(inbox.id, "photo", { prompt: "Serbest", budgetUsd: 1 });
+    await server.repo().save({ id: "ep-feed-free", createdAt: "2026-12-22T08:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState);
+
+    const ids = async (query: Record<string, string>) => ((await (await feed(query)).json()) as { items: { id: string }[] }).items.map(({ id }) => id);
+    expect(await ids({ project: a.id })).toEqual([other.id, second.id, first.id]);
+    expect(await ids({ project: a.id, filter: "done" })).toEqual([first.id]);
+    expect(await ids({ project: a.id, filter: "waiting" })).toEqual([second.id]);
+    expect(await ids({ project: a.id, filter: "garip" })).toEqual([other.id, second.id, first.id]);
+    expect(await ids({ project: b.id })).toEqual([other.id]);
+    const unlinked = await ids({ project: "projesiz" });
+    expect(unlinked).toEqual(expect.arrayContaining([loose.id, "ep-feed-free"]));
+    expect(unlinked).not.toContain(first.id);
+    // Proje verilmezse her projenin işi gelir (dosyadaki öteki testlerin kayıtları da var: yalnız en yenisine bakılır).
+    expect((await ids({})).length).toBeGreaterThan(5);
+    const empty = (await (await feed({ project: "yok-boyle-proje" })).json()) as { items: unknown[]; empty: boolean; running: boolean; truncated: boolean };
+    expect(empty).toEqual({ items: [], empty: true, running: false, truncated: false });
+    vi.spyOn(hubLib, "scanJobsCached").mockRejectedValueOnce(new Error("disk"));
+    hubLib.resetJobsHubCache();
+    vi.spyOn(ProjectRepo.prototype, "list").mockRejectedValueOnce(new Error("disk"));
+    expect((await feed()).status).toBe(500);
+  });
+
+  it("akış en yeni 60 kartı tutar; cevap boyu sınırlı kalır", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Kalabalık");
+    for (let i = 0; i < 65; i++) {
+      const work = await projects.createWork(project.id, "photo", { prompt: `Tarif ${i} ${"x".repeat(200)}`, budgetUsd: 1 });
+      work.createdAt = new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString();
+      await projects.saveWork(work);
+    }
+    const res = await feed({ project: project.id });
+    const text = await res.text();
+    const body = JSON.parse(text) as { items: { title: string }[]; truncated: boolean };
+    expect(body.items).toHaveLength(60);
+    expect(body.truncated).toBe(true);
+    expect(body.items[0]!.title).toMatch(/^Tarif 64/);
+    // 60 kart ve uzun başlıklarla bile cevap 64 KB'ı geçmez (yoklama her 2,5 saniyede bir gelir).
+    expect(new TextEncoder().encode(text).byteLength).toBeLessThan(64 * 1024);
+  });
+
+  it("kartın görseli ve bilgisi: çıktılar, süren işin ilerlemesi, tutar sorusu, karakter görünümleri, senaryo ve video resmi", async () => {
+    const store = server.store();
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Zengin");
+    const elsewhere = await projects.create("Başka");
+    const done = await projects.createWork(project.id, "photo", { prompt: "Demlik tarifi", budgetUsd: 1 });
+    done.done = finish("photo");
+    await projects.saveWork(done);
+    vi.setSystemTime(Date.parse("2026-12-22T09:01:00.000Z"));
+    const later = await addGalleryItem(store, png(2), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: done.id, stage: "generate" }, characterIds: [], tags: [] });
+    vi.setSystemTime(Date.parse("2026-12-22T09:00:00.000Z"));
+    const firstOut = await addGalleryItem(store, png(1), { media: "image", mimeType: "image/png", title: "Kırmızı demlik", source: { kind: "photo", projectId: project.id, workId: done.id, stage: "generate" }, characterIds: [], tags: [] });
+    vi.setSystemTime(NOW);
+    await addGalleryItem(store, png(3), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: elsewhere.id, workId: done.id, stage: "generate" }, characterIds: [], tags: [] });
+    const running = await projects.createWork(project.id, "photo", { prompt: "Süren", budgetUsd: 1 });
+    running.done = { prompt: "2026-12-22T09:00:00.000Z" };
+    running.heartbeatAt = "2026-12-22T09:59:00.000Z";
+    await projects.saveWork(running);
+    server.startJob(running.id, "job.script", []);
+    const costly = await projects.createWork(project.id, "photo", { prompt: "Tutarlı", budgetUsd: 1 });
+    costly.waitingFor = "cost";
+    costly.costRequest = { usd: 0.4, at: "2026-12-22T09:00:00.000Z", spentUsd: 0, providerId: "fal:flux", ceilingUsd: 0.5, unknownProviders: [] };
+    await projects.saveWork(costly);
+    const characters = new CharacterRepository(store);
+    const mira = await characters.create({ name: "Mira", description: "A" });
+    const front = await addGalleryItem(store, png(4), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: "char-src", stage: "generate" }, characterIds: [], tags: [] });
+    const now = new Date().toISOString();
+    const blank = CharacterIdentityCard.parse({ id: "mira-card", characterId: mira.id, views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+    await characters.saveIdentityCard(mira.id, withCardSlots(blank, [{ slotId: "front", group: "direction", label: "Ön", itemId: front.id }, { slotId: "pose-1", group: "pose", label: "Poz", itemId: "kayip-resim" }], now));
+    const views = await projects.createWork(project.id, "character", { characterId: mira.id, budgetUsd: 1, slots: [] });
+    views.waitingFor = "views";
+    await projects.saveWork(views);
+    const nocard = await projects.createWork(project.id, "character", { characterId: "kartsiz", budgetUsd: 1 });
+    nocard.waitingFor = "views";
+    await projects.saveWork(nocard);
+    await server.repo().save({ id: "ep-feed-script", createdAt: "2026-12-22T07:00:00.000Z", input: BASE_INPUT, done: { style: "t", story: "t", script: "t" }, waitingFor: "script", script: { scenes: [{ id: "s1", narration: "Gökyüzü mavidir. Neden? Çünkü ışık saçılır! Dördüncü cümle." }] }, concept: { selected: { c1: { key: "assets/ep-thumb.png" } } }, agentCostUsd: 0 } as unknown as EpisodeState);
+    await server.repo().save({ id: "ep-feed-blank", createdAt: "2026-12-22T06:00:00.000Z", input: BASE_INPUT, done: { style: "t", story: "t", script: "t" }, waitingFor: "script", script: { scenes: [{ id: "s1", narration: " " }] }, agentCostUsd: 0 } as unknown as EpisodeState);
+    // Kilidi tutulan (Stüdyo dışında süren) işler: başlangıç canlılık anından, o da yoksa kayıttan.
+    const beat = await projects.createWork(project.id, "photo", { prompt: "Kilitli", budgetUsd: 1 });
+    beat.heartbeatAt = "2026-12-22T09:59:50.000Z";
+    await projects.saveWork(beat);
+    const bare1 = await projects.createWork(project.id, "photo", { prompt: "Kilitli 2", budgetUsd: 1 });
+    const releases = await Promise.all([beat, bare1].map((w) => acquireLockForKey(store, `${project.id}/${w.id}`, `projects/${project.id}/works/${w.id}/lock`)));
+    const linkedVideo = await projects.createWork(project.id, "video", { episodeId: "ep-feed-linked", preset: "youtube", characterIds: [] });
+    await server.repo().save({ id: "ep-feed-linked", createdAt: "2026-12-22T04:00:00.000Z", input: BASE_INPUT, done: { style: "t" }, agentCostUsd: 0 } as EpisodeState);
+    await server.repo().save({ id: "ep-feed-run", createdAt: "2026-12-22T05:00:00.000Z", input: BASE_INPUT, done: { style: "t" }, heartbeatAt: new Date(NOW).toISOString(), stats: { story: { startedAt: "2026-12-22T09:58:00.000Z" } }, agentCostUsd: 0 } as unknown as EpisodeState);
+
+    const data = await feedLib.loadStudioFeed("tr", { project: project.id });
+    const find = (id: string) => data.items.find((item) => item.id === id)!;
+    // Çıktılar en eskiden; kartın adı ilk çıktının adıdır, başka projeye yazılmış çıktı karta girmez.
+    expect(find(done.id)).toMatchObject({ card: "done", title: "Kırmızı demlik", outputs: [{ id: firstOut.id, title: "Kırmızı demlik" }, { id: later.id, media: "image" }] });
+    expect(find(done.id).outputs).toHaveLength(2);
+    expect(find(running.id)).toMatchObject({ card: "running", progress: { done: 1, total: WORK_KINDS_BY_ID.photo.stages.length } });
+    expect(find(running.id).startedAt).toEqual(expect.any(String));
+    expect(find(costly.id)).toMatchObject({ card: "waiting", gate: "cost", costRequest: { usd: 0.4 } });
+    expect(find(views.id).slots).toEqual([front.key, ...Array.from({ length: 11 }, () => null)]);
+    expect(find(nocard.id)).not.toHaveProperty("slots");
+    expect(data.running).toBe(true);
+    const all = await feedLib.loadStudioFeed("tr", { project: "projesiz" });
+    const episode = (id: string) => all.items.find((item) => item.id === id)!;
+    expect(episode("ep-feed-script")).toMatchObject({ kind: "video", episodeId: "ep-feed-script", card: "waiting", gate: "script", preview: ["Gökyüzü mavidir.", "Neden?", "Çünkü ışık saçılır!"], thumbnail: "assets/ep-thumb.png" });
+    expect(episode("ep-feed-blank")).not.toHaveProperty("preview");
+    expect(episode("ep-feed-run")).toMatchObject({ card: "running", startedAt: "2026-12-22T09:58:00.000Z", progress: { done: 1, total: STAGES.length } });
+    // Yalnız projesiz videolar süren süzgeçte: galeri okunmaz.
+    const runningOnly = await feedLib.loadStudioFeed("tr", { project: "projesiz", filter: "running" });
+    expect(runningOnly.items.every((item) => !item.projectId)).toBe(true);
+    expect(find(beat.id)).toMatchObject({ card: "running", startedAt: "2026-12-22T09:59:50.000Z" });
+    expect(find(bare1.id)).toMatchObject({ card: "running", startedAt: bare1.createdAt });
+    for (const release of releases) await release();
+    // Bağlı video işinin çıktısı galeriden okunmaz; karakter bankası çizimi de akışta görünür.
+    expect(find(linkedVideo.id)).toMatchObject({ kind: "video", episodeId: "ep-feed-linked", outputs: [] });
+    server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
+    hubLib.resetJobsHubCache();
+    const withBank = await feedLib.loadStudioFeed("tr", { filter: "running" });
+    expect(withBank.items.find((item) => item.id === CHARACTER_BANK_ID)).toMatchObject({ kind: "character", projectIds: [], progress: { done: 0 } });
+    // Galeri okunamazsa kartlar çıktısız gelir; senaryo okunamazsa önizlemesiz.
+    hubLib.resetJobsHubCache();
+    const get = store.get.bind(store);
+    vi.spyOn(store, "get").mockImplementation(async (key: string) => {
+      if (key.startsWith("gallery/")) throw new Error("offline");
+      return get(key);
+    });
+    vi.spyOn(server.repo(), "load").mockRejectedValue(new Error("okunamadı"));
+    vi.spyOn(CharacterRepository.prototype, "getIdentityCard").mockRejectedValue(new Error("disk"));
+    const bare = await feedLib.loadStudioFeed("tr", { project: project.id });
+    expect(bare.items.find((item) => item.id === done.id)!.outputs).toEqual([]);
+    expect(bare.items.find((item) => item.id === views.id)).not.toHaveProperty("slots");
+    const loose = await feedLib.loadStudioFeed("tr", { project: "projesiz", filter: "waiting" });
+    expect(loose.items.find((item) => item.id === "ep-feed-script")).toBeDefined();
+    expect(loose.items.find((item) => item.id === "ep-feed-script")).not.toHaveProperty("preview");
+  });
+
+  it("Stüdyo kartının Sil'i biten işi de siler; İşler'in toplu silmesi silmez", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Sil biten");
+    const done = await projects.createWork(project.id, "photo", { prompt: "Bitti", budgetUsd: 1 });
+    done.done = finish("photo");
+    await projects.saveWork(done);
+    const del = (body: unknown) => hubRoute.DELETE(req("DELETE", body, TR, "http://localhost:3100/api/jobs/hub"));
+    const refused = (await (await del({ items: [{ id: done.id, projectId: project.id }] })).json()) as { results: { ok: boolean }[] };
+    expect(refused.results[0]!.ok).toBe(false);
+    expect(await projects.getWork(project.id, done.id)).not.toBeNull();
+    const removed = (await (await del({ items: [{ id: done.id, projectId: project.id }], done: true })).json()) as { results: { ok: boolean }[] };
+    expect(removed.results[0]!.ok).toBe(true);
+    expect(await projects.getWork(project.id, done.id)).toBeNull();
+  });
+
+  it("galeri kaydının adı değişir: kırpılır, boş ad 400, olmayan kayıt 404, beklenmeyen hata 500", async () => {
+    const store = server.store();
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Ad");
+    const item = await addGalleryItem(store, png(9), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: "w-ad", stage: "generate" }, characterIds: [], tags: [] });
+    const patch = (id: string, body: unknown) => galleryRoute.PATCH(req("PATCH", body, TR, `http://localhost:3100/api/gallery/${id}`), { params: Promise.resolve({ itemId: id }) });
+    const ok = await patch(item.id, { title: `  ${"Uzun ".repeat(40)} ` });
+    expect(ok.status).toBe(200);
+    expect((await listGallery(store)).find((entry) => entry.id === item.id)!.title).toHaveLength(120);
+    expect((await patch(item.id, { title: "  " })).status).toBe(400);
+    expect((await patch(item.id, {})).status).toBe(400);
+    expect((await patch("00000000-0000-4000-8000-00000000dead", { title: "x" })).status).toBe(404);
+    expect((await patch("../kotu", { title: "x" })).status).toBe(404);
+    expect((await patch(item.id, "bozuk")).status).toBe(400);
+    vi.spyOn(store, "put").mockRejectedValueOnce(new Error("disk"));
+    expect((await patch(item.id, { title: "Yeni" })).status).toBe(500);
+  });
+
+  it("Stüdyo verisi: karakter kutusunun durumu ve resmi, projelerin varsayılanları, galeri resmi dolgusu", async () => {
+    const store = server.store();
+    const projects = new ProjectRepo(store);
+    const characters = new CharacterRepository(store);
+    const card = (id: string, slots: Parameters<typeof withCardSlots>[1], approve = false) => {
+      const now = new Date().toISOString();
+      const base = withCardSlots(CharacterIdentityCard.parse({ id: `${id}-card`, characterId: id, views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now }), slots, now);
+      return characters.saveIdentityCard(id, approve ? { ...base, approvedAt: now } : base);
+    };
+    const host = await projects.create("Veri");
+    const img = async (n: number, title?: string) => addGalleryItem(store, png(n), { media: "image", mimeType: "image/png", ...(title ? { title } : {}), source: { kind: "photo", projectId: host.id, workId: "w-veri", stage: "generate" }, characterIds: [], tags: [] });
+    const [f1, r1, b1, f2, ref] = [await img(11), await img(12), await img(13), await img(14), await img(15, "Örnek ".repeat(30))];
+    const dir = (slotId: string, itemId: string) => ({ slotId, group: "direction" as const, label: slotId, itemId });
+    vi.setSystemTime(Date.parse("2026-12-22T09:00:00.000Z"));
+    const ready = await characters.create({ name: "Hazır", description: "A" });
+    vi.setSystemTime(Date.parse("2026-12-22T09:10:00.000Z"));
+    const half = await characters.create({ name: "Yarım", description: "A" });
+    const making = await characters.create({ name: "Çiziliyor", description: "A", referenceItemIds: [ref.id] });
+    const broken = await characters.create({ name: "Bozuk", description: "A" });
+    vi.setSystemTime(NOW);
+    await card(ready.id, [dir("front", f1.id), dir("right", r1.id), dir("back", b1.id)], true);
+    await card(half.id, [dir("front", f2.id)]);
+    const run = await projects.createWork(host.id, "character", { characterId: making.id, budgetUsd: 1 });
+    server.startJob(run.id, "job.script", []);
+    const failed = await projects.createWork(host.id, "character", { characterId: broken.id, budgetUsd: 1 });
+    failed.lastError = { stage: "generate", message: "boom", at: "2026-12-22T09:00:00.000Z" };
+    await projects.saveWork(failed);
+    await projects.update(host.id, { defaultStylePackId: "flat-explainer", defaultCharacterIds: [half.id, ready.id], defaults: { aspect: "9:16" } as never });
+    const plain = await projects.create("Düz");
+    await projects.createWork(host.id, "character", { budgetUsd: 1 });
+    const { putJson } = await import("@ys/storage");
+    const dateless = await characters.create({ name: "Tarihsiz", description: "A" });
+    const { createdAt: _c, updatedAt: _u, ...rest } = dateless;
+    await putJson(store, `library/characters/${dateless.id}/character.json`, rest);
+    const created = await characters.create({ name: "Yalnız oluşturma", description: "A" });
+    const { updatedAt: _u2, ...createdOnly } = created;
+    await putJson(store, `library/characters/${created.id}/character.json`, createdOnly);
+
+    const data = await dataLib.loadStudioData("tr");
+    const box = (id: string) => data.characters.find((c) => c.id === id)!;
+    expect(box(ready.id)).toMatchObject({ name: "Hazır", state: "ready", usable: true, image: `/api/assets/${f1.key}` });
+    expect(box(half.id)).toMatchObject({ state: "incomplete", usable: true, image: `/api/assets/${f2.key}` });
+    expect(box(making.id)).toMatchObject({ state: "preparing", usable: false, image: `/api/assets/${ref.key}` });
+    expect(box(broken.id)).toMatchObject({ state: "failed", usable: false });
+    expect(box(broken.id)).not.toHaveProperty("image");
+    expect(box(dateless.id)).toMatchObject({ name: "Tarihsiz", state: "failed" });
+    expect(new Set(data.characters.map((c) => c.order)).size).toBe(data.characters.length);
+    expect(data.projects.find((p) => p.id === host.id)).toEqual({ id: host.id, name: "Veri", image: `/api/assets/${f2.key}`, defaultStylePackId: "flat-explainer", defaultCharacterIds: [half.id, ready.id], aspect: "9:16" });
+    expect(data.projects.find((p) => p.id === plain.id)).toEqual({ id: plain.id, name: "Düz" });
+    expect(data.projects.some((p) => p.id === "projesiz")).toBe(false);
+    expect(data.refOf(ref.id)).toEqual({ id: ref.id, image: `/api/assets/${ref.key}`, title: ref.title!.slice(0, 120) });
+    expect(data.refOf(f1.id)).toEqual({ id: f1.id, image: `/api/assets/${f1.key}` });
+    expect(data.refOf("yok")).toBeUndefined();
+    // Okunamayan karakter listesi, galeri ve stil örnekleri Stüdyo'yu düşürmez.
+    hubLib.resetJobsHubCache();
+    vi.spyOn(CharacterRepository.prototype, "list").mockRejectedValue(new Error("disk"));
+    const get = store.get.bind(store);
+    vi.spyOn(store, "get").mockImplementation(async (key: string) => {
+      if (key.startsWith("gallery/") || key.includes("style-samples")) throw new Error("offline");
+      return get(key);
+    });
+    const bare = await dataLib.loadStudioData("tr");
+    expect(bare.characters).toEqual([]);
+    expect(bare.refOf(ref.id)).toBeUndefined();
+    vi.restoreAllMocks();
+    hubLib.resetJobsHubCache();
+    vi.spyOn(CharacterRepository.prototype, "getIdentityCard").mockRejectedValue(new Error("disk"));
+    const cardless = await dataLib.loadStudioData("tr");
+    expect(cardless.characters.find((c) => c.id === ready.id)).toMatchObject({ state: "failed", usable: false });
+  });
+});

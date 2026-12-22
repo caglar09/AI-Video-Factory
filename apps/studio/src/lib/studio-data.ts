@@ -25,11 +25,13 @@ export async function loadStudioData(locale: Locale): Promise<{ projects: Studio
   const keyOf = new Map(gallery.map((item) => [item.id, item.key]));
   // Karakter işinin en yeni kartı: süren iş "Hazırlanıyor", hata veren iş "Hata" demektir.
   const works = new Map<string, string>();
-  for (const item of [...scan.items].sort((a, b) => (a.createdAt ?? a.at).localeCompare(b.createdAt ?? b.at))) {
+  for (const item of [...scan.items].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     const work = scan.sources.get(`${item.projectId ?? ""}/${item.id}`)?.work;
-    if (item.kind === "character" && typeof work?.input.characterId === "string") works.set(work.input.characterId, item.cardState ?? "stopped");
+    if (item.kind === "character" && typeof work?.input.characterId === "string") works.set(work.input.characterId, item.cardState);
   }
-  const sorted = [...list].sort((a, b) => (b.updatedAt ?? b.createdAt ?? "").localeCompare(a.updatedAt ?? a.createdAt ?? ""));
+  // Son değişen önce; eski kayıtlarda tarih olmayabilir.
+  const changed = (character: (typeof list)[number]) => character.updatedAt ?? character.createdAt ?? "";
+  const sorted = [...list].sort((a, b) => changed(b).localeCompare(changed(a)));
   const characters = await Promise.all(sorted.map(async (character, order): Promise<StudioCharacter> => {
     const card = await characterRepo.getIdentityCard(character.id).catch(() => null);
     const front = card ? cardSlotsOf(card).find((slot) => slot.slotId === "front")?.itemId : undefined;

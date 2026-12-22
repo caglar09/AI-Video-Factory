@@ -2,8 +2,7 @@ import "server-only";
 import { cardSlotsOf, WORK_KINDS_BY_ID, type GalleryItem } from "@ys/core";
 import { CharacterRepository, INBOX_PROJECT_ID, listGallery, STAGES } from "@ys/pipeline/light";
 import type { Locale } from "./i18n";
-import { scanJobsCached, type HubSource } from "./jobs-hub";
-import type { HubItem } from "./jobs-hub-types";
+import { scanJobsCached, type HubSource, type ScanItem } from "./jobs-hub";
 import { getJob, repo, store } from "./server";
 import { FEED_LIMIT, type FeedData, type FeedFilter, type FeedItem, type FeedOutput } from "./studio-feed-types";
 
@@ -21,7 +20,7 @@ interface FeedQuery {
   limit?: number;
 }
 
-const inScope = (item: HubItem, project: string | undefined) =>
+const inScope = (item: ScanItem, project: string | undefined) =>
   !project || (project === INBOX_PROJECT_ID ? !item.projectIds?.length : Boolean(item.projectIds?.includes(project)));
 
 /**
@@ -33,7 +32,7 @@ export async function loadStudioFeed(locale: Locale, { project, filter = "all", 
   const scoped = scan.items.filter((item) => inScope(item, project));
   const matching = scoped
     .filter((item) => filter === "all" || item.cardState === filter)
-    .sort((a, b) => (b.createdAt ?? b.at).localeCompare(a.createdAt ?? a.at));
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const shown = matching.slice(0, limit);
   const gallery = shown.some((item) => item.projectId) ? await listGallery(store()).catch(() => [] as GalleryItem[]) : [];
   const byWork = Map.groupBy(gallery, (entry) => entry.source.workId);
@@ -42,8 +41,8 @@ export async function loadStudioFeed(locale: Locale, { project, filter = "all", 
   return { items, truncated: matching.length > limit, empty: scoped.length === 0, running: scoped.some((item) => item.cardState === "running") };
 }
 
-async function feedItem(item: HubItem, { work, episode }: HubSource, byWork: Map<string, GalleryItem[]>, keyOf: Map<string, string>): Promise<FeedItem> {
-  const card = item.cardState ?? "stopped";
+async function feedItem(item: ScanItem, { work, episode }: HubSource, byWork: Map<string, GalleryItem[]>, keyOf: Map<string, string>): Promise<FeedItem> {
+  const card = item.cardState;
   const outputs: FeedOutput[] = work && item.kind !== "video"
     ? (byWork.get(work.id) ?? []).filter((entry) => entry.source.projectId === work.projectId)
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -58,7 +57,7 @@ async function feedItem(item: HubItem, { work, episode }: HubSource, byWork: Map
     ...(item.projectId ? { projectId: item.projectId } : {}),
     projectIds: item.projectIds ?? [],
     ...(item.episodeId ? { episodeId: item.episodeId } : {}),
-    createdAt: item.createdAt ?? item.at,
+    createdAt: item.createdAt,
     at: item.at,
     ...(item.stage ? { stage: item.stage } : {}),
     ...(item.gate ? { gate: item.gate } : {}),
@@ -77,8 +76,10 @@ async function feedItem(item: HubItem, { work, episode }: HubSource, byWork: Map
   }
   if (work?.costRequest && work.waitingFor === "cost") base.costRequest = work.costRequest;
   if (episode?.thumbnail) base.thumbnail = episode.thumbnail;
-  if (card === "waiting" && item.gate === "script" && item.episodeId) base.preview = await scriptPreview(item.episodeId);
-  if (item.kind === "character" && work && typeof work.input.characterId === "string") base.slots = await characterSlots(work.input.characterId, keyOf);
+  const preview = card === "waiting" && item.gate === "script" && item.episodeId ? await scriptPreview(item.episodeId) : undefined;
+  if (preview) base.preview = preview;
+  const slots = item.kind === "character" && work && typeof work.input.characterId === "string" ? await characterSlots(work.input.characterId, keyOf) : undefined;
+  if (slots) base.slots = slots;
   return base;
 }
 

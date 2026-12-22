@@ -14,6 +14,9 @@ import { explainStoredFailure } from "./work-failure";
 
 const ACTIVITY_TAIL = 12;
 
+/** Taramadaki kart: oluşturulma anı her kartta vardır (Stüdyo akışı onunla sıralar). */
+export type ScanItem = HubItem & { createdAt: string; cardState: NonNullable<HubItem["cardState"]> };
+
 /** Listedeki bir kartın kaynağı: iş kaydı, bağlı ya da tek başına video özeti. */
 export interface HubSource { work?: WorkState; episode?: EpisodeSummary }
 
@@ -33,7 +36,7 @@ async function collectHub(locale: Locale, now: number) {
 
   const visibleProjects = projects.filter((project, index) => isShownProject(project, worksByProject[index]!));
   const memberships = await Promise.all(visibleProjects.map(async (project) => ({ project, members: await readMembers(storage, project.id) })));
-  const items: HubItem[] = [];
+  const items: ScanItem[] = [];
   // Stüdyo akışı kartı zenginleştirirken kaydın kendisine bakar (çıktı, ilerleme, tutar sorusu); liste cevabına girmez.
   const sources = new Map<string, HubSource>();
   const linked = new Set<string>();
