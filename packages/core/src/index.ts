@@ -3,6 +3,7 @@ export * from "./gallery.ts";
 export * from "./work-kinds.ts";
 export * from "./video-presets.ts";
 export * from "./characters.ts";
+export * from "./character-card.ts";
 export * from "./photo.ts";
 export * from "./model3d.ts";
 export * from "./benchmark-review.ts";
