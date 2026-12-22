@@ -59,9 +59,9 @@ function readStringField(record: Record<string, unknown>, key: string): string |
 
 /**
  * Sağlayıcı/ajan hata gövdelerinden yalnızca bilinen güvenli neden alanlarını (`error.message`, `detail`, `message`, `reason`)
- * çıkarır ve redakte eder. Ham yanıt gövdesini, HTML sayfalarını ve prompt yankılarını asla geçirmez.
+ * çıkarır ve redakte eder (`loose`: `{"error": "metin"}` ve tek satırlık düz metin gövdesini de kabul eder; yalnız doğrudan sağlayıcı yanıtları için). Ham yanıt gövdesini, HTML sayfalarını ve prompt yankılarını asla geçirmez.
  */
-export function extractSafeErrorReason(raw: string, maxLen = 160): string | undefined {
+export function extractSafeErrorReason(raw: string, maxLen = 160, loose = false): string | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   try {
@@ -72,7 +72,7 @@ export function extractSafeErrorReason(raw: string, maxLen = 160): string | unde
     const detailArr = Array.isArray(obj.detail) ? obj.detail[0] : undefined;
     const firstDetail = detailArr && typeof detailArr === "object" ? detailArr as Record<string, unknown> : undefined;
     const candidates = [
-      readStringField(obj, "error"),
+      loose ? readStringField(obj, "error") : undefined,
       nestedError ? readStringField(nestedError, "message") : undefined,
       nestedError ? readStringField(nestedError, "detail") : undefined,
       readStringField(obj, "detail"),
@@ -88,7 +88,7 @@ export function extractSafeErrorReason(raw: string, maxLen = 160): string | unde
     }
     return undefined;
   } catch {
-    return plainReason(trimmed, maxLen);
+    return loose ? plainReason(trimmed, maxLen) : undefined;
   }
 }
 
