@@ -571,6 +571,16 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     expect(res.activity?.some((e) => e.msg === "explicit log line" && e.stage === "prompt" && e.level === "warn")).toBe(true);
   });
 
+  it("records a cache hit with its provider and capability", async () => {
+    const logged: { level?: string; provider?: string; text: unknown }[] = [];
+    const gateway = workGatewayWithActivity({ generate: async (_req: unknown, run: { onEvent?: (event: GatewayEvent) => void }) => {
+      run.onEvent?.({ type: "cache_hit", providerId: "fal:x", capability: "t2i" } as GatewayEvent);
+      return {} as never;
+    } } as never, (entry) => logged.push(entry), "generate");
+    await gateway.generate({ prompt: "p" } as never, { policy: { tier: "standard" } } as never);
+    expect(logged).toEqual([expect.objectContaining({ level: "info", provider: "fal:x", text: msg("log.work.gwCache", { provider: "fal:x", capability: "t2i" }) })]);
+  });
+
   it("persists emitted activity with 2s throttling, immediate error/gate flush, fresh heartbeatAt, and serialized locking", async () => {
     vi.useFakeTimers();
     try {

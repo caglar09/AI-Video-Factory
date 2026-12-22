@@ -59,8 +59,9 @@ export async function GET(req: Request) {
         .filter((provider) => capabilities.length > 0 && capabilities.some((value) => provider.capabilities.includes(value)))
         .map((provider) => ({
           id: provider.id,
-          name: providerLabels[provider.id]?.name ?? provider.id,
-          group: providerLabels[provider.id]?.group ?? provider.id,
+          // Katalog her medya sağlayıcısı için bir model üretir: kayıt her zaman vardır.
+          name: providerLabels[provider.id]!.name,
+          group: providerLabels[provider.id]!.group,
           local: provider.local,
           billing: provider.billing ?? (provider.local ? "free" : "paid"),
           price: provider.price,

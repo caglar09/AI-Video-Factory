@@ -218,6 +218,27 @@ describe("shared character studio", () => {
     await act(async () => resolvePoll(json({ work: {}, job: { status: "done" } })));
   });
 
+  it("stops following a job when unmounted while the poll body is still being read", async () => {
+    let resolveBody!: (body: unknown) => void;
+    let reading = false;
+    let studioLoads = 0;
+    const pending = new Promise<unknown>((resolve) => { resolveBody = resolve; });
+    const changed = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (url === "/api/characters/studio") { studioLoads++; return json({ characters: [cardCharacter()] }); }
+      if (url !== "/api/projects/p1/works/w1") return json({});
+      return { ok: true, status: 200, json: () => { reading = true; return pending; } } as unknown as Response;
+    }));
+    const view = renderIn(<CharacterStudio runningJob={{ projectId: "p1", workId: "w1" }} onChanged={changed} />);
+    await waitFor(() => expect(reading).toBe(true), { timeout: 4000 });
+    view.unmount();
+    const before = studioLoads;
+    await act(async () => resolveBody({ work: {}, job: { status: "done" } }));
+    expect(changed).not.toHaveBeenCalled();
+    expect(studioLoads).toBe(before);
+  });
+
   it("does not set state when an unmounted poll rejects", async () => {
     let rejectPoll!: (error: unknown) => void;
     let pollStarted = false;

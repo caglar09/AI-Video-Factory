@@ -116,6 +116,8 @@ const doctorMod = vi.hoisted(() => ({ doctorCommand: vi.fn(async (_options: unkn
 vi.mock("../src/doctor.ts", () => doctorMod);
 const skillsMod = vi.hoisted(() => ({ skillsCommand: vi.fn(async (_sub?: string, _ids?: string[]) => 0) }));
 vi.mock("../src/skills.ts", () => skillsMod);
+const avfMod = vi.hoisted(() => ({ avfSkillsCommand: vi.fn(async (_sub?: string, _opts?: unknown) => 0) }));
+vi.mock("../src/avf-skills.ts", () => avfMod);
 
 const cwd = process.cwd();
 let dir = "";
@@ -202,6 +204,12 @@ describe("yardım, sürüm ve listeler", () => {
     expect((await cli("skills")).code).toBe(0);
     expect(skillsMod.skillsCommand).toHaveBeenLastCalledWith(undefined, []);
     expect(fake.state.gateways).toEqual([]); expect(fake.state.pipelines).toEqual([]);
+  });
+  it("skills avf alt komutu kendi kurucusuna gider", async () => {
+    avfMod.avfSkillsCommand.mockResolvedValueOnce(1);
+    expect((await cli("skills", "avf", "install", "--agent", "codex", "--project", "--dir", "hedef")).code).toBe(1);
+    expect(avfMod.avfSkillsCommand).toHaveBeenCalledWith("install", { agent: "codex", project: true, dir: "hedef" });
+    expect(skillsMod.skillsCommand).not.toHaveBeenCalled();
   });
   it("komutsuz ya da --help yardım basar ve 0 ile çıkar", async () => {
     for (const args of [[], ["--help"], ["providers", "-h"]]) {

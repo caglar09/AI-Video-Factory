@@ -344,6 +344,26 @@ describe("OpenAI-compatible providers Studio API routes", () => {
     }
   });
 
+  it("keeps a typed key over the legacy one, and leaves the legacy key alone when no connections are sent", async () => {
+    process.env.OMNIROUTE_KEY = "legacy-secret-key";
+    resetRuntimeEnv();
+    const put = (body: unknown) => oaRoute.PUT(req("/api/settings/openai-providers", { method: "PUT", body: JSON.stringify(body) }));
+    const provider = { id: "typed", label: "Typed", baseUrl: "http://localhost:20128", enabled: true, capabilities: { chat: true }, models: { chat: ["a/b"] }, billing: { kind: "free" } };
+    const secrets = () => { try { return readFileSync(secretsFilePath(root), "utf8"); } catch { return ""; } };
+    try {
+      const before = secrets();
+      expect((await put({ migrateLegacyKeyTo: "typed" })).status).toBe(200);
+      expect(secrets()).toBe(before);
+      expect((await put({ providers: [provider], migrateLegacyKeyTo: "typed", secrets: { OPENAI_COMPAT_KEY__TYPED: "typed-by-user" } })).status).toBe(200);
+      // Kullanıcının yazdığı anahtar kalır, eski anahtar bu bağlantıya kopyalanmaz.
+      expect(secrets()).toContain("typed-by-user");
+      expect(secrets()).not.toContain("legacy-secret-key");
+    } finally {
+      delete process.env.OMNIROUTE_KEY;
+      delete process.env.OPENAI_COMPAT_KEY__TYPED;
+    }
+  });
+
   it("migrates the legacy OMNIROUTE_KEY to the new instance on the server and never returns it", async () => {
     process.env.OMNIROUTE_KEY = "legacy-secret-key";
     resetRuntimeEnv();

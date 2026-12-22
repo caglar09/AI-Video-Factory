@@ -40,19 +40,18 @@ export function ProvidersPanel({ initial, children }: { initial?: ModelCatalog; 
   const [busy, setBusy] = useState<string>();
   const [editOpen, setEditOpen] = useState(false);
 
-  const test = async (p: CatalogProvider) => {
-    if (!p.probe) return;
-    setBusy(p.id);
+  const test = async (id: string, probe: NonNullable<CatalogProvider["probe"]>) => {
+    setBusy(id);
     try {
-      const res = await fetch(p.probe.type === "target" ? "/api/settings/test" : "/api/settings/openai-providers/probe", {
+      const res = await fetch(probe.type === "target" ? "/api/settings/test" : "/api/settings/openai-providers/probe", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(p.probe.type === "target" ? { target: p.probe.target } : { instanceId: p.probe.instanceId }),
+        body: JSON.stringify(probe.type === "target" ? { target: probe.target } : { instanceId: probe.instanceId }),
       });
       const body = (await res.json().catch(() => ({}))) as { ok?: boolean; status?: string; detail?: string; models?: unknown[]; error?: string };
-      if (!res.ok) setProbes((cur) => ({ ...cur, [p.id]: { ok: false, text: authHint(body.error ?? String(res.status), t("prov.keyHint")) } }));
-      else if (p.probe.type === "target") setProbes((cur) => ({ ...cur, [p.id]: { ok: body.status === "ok", text: body.detail ?? "" } }));
-      else setProbes((cur) => ({ ...cur, [p.id]: { ok: true, text: t("prov.discovered", { n: String(body.models?.length ?? 0) }) } }));
+      if (!res.ok) setProbes((cur) => ({ ...cur, [id]: { ok: false, text: authHint(body.error ?? String(res.status), t("prov.keyHint")) } }));
+      else if (probe.type === "target") setProbes((cur) => ({ ...cur, [id]: { ok: body.status === "ok", text: body.detail ?? "" } }));
+      else setProbes((cur) => ({ ...cur, [id]: { ok: true, text: t("prov.discovered", { n: String(body.models?.length ?? 0) }) } }));
     } finally {
       setBusy(undefined);
       void reload();
@@ -83,7 +82,7 @@ export function ProvidersPanel({ initial, children }: { initial?: ModelCatalog; 
               {probe && <p role="status" className={`text-xs ${probe.ok ? "text-ok" : "text-bad"}`}>{probe.text}</p>}
               <div className="flex gap-2">
                 {p.probe && (
-                  <button type="button" className="btn-ghost py-1 text-xs" disabled={busy === p.id} onClick={() => void test(p)}>
+                  <button type="button" className="btn-ghost py-1 text-xs" disabled={busy === p.id} onClick={() => void test(p.id, p.probe!)}>
                     {t(busy === p.id ? "config.action.testing" : p.probe.type === "openai" ? "prov.discover" : "config.action.test")}
                   </button>
                 )}

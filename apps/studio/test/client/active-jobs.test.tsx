@@ -22,6 +22,16 @@ describe("ActiveJobs", () => {
     expect(calls.some((c) => c.startsWith("POST /api/jobs/cancel") && c.includes("ep1"))).toBe(true);
     expect(screen.queryByText("ep1")).toBeNull();
   });
+  it("polls every four seconds and keeps the last list when the server answers with an error", async () => {
+    vi.useFakeTimers();
+    let polls = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => (++polls === 1 ? json({ jobs: [{ episodeId: "ep7", label: "job.render", startedAt: "2026-01-01T00:00:00Z" }] }) : json({ error: "x" }, 500))));
+    renderIn(<ActiveJobs />);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(4000)));
+    expect(polls).toBe(2);
+    expect(screen.getByText("ep7")).toBeTruthy();
+  });
   it("survives a failing poll", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("down"); }));
     const { container } = renderIn(<ActiveJobs />);

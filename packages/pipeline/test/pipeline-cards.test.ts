@@ -59,6 +59,16 @@ describe("kadro", () => {
     expect(h.logs.some((l) => l.startsWith("Kimlik kartından kadroya"))).toBe(false);
   });
 
+  it("kartlı karakter, castingin kullandığı kimliği atlayıp ilk boş kimliği alır", async () => {
+    const h = harness();
+    const { elif } = await twoCards(h);
+    const cast = { ...CAST, characters: [{ id: "c2", name: "Rider", kind: "person", role: "r", visualDescription: "young rider", scenes: ["s1"] }] } as CastOut;
+    onAgent("castingDirector", () => cast);
+    const state = await h.pipeline.run(await h.seed(beforeCast({ cardCharacters: [elif.id] })), { only: "cast" });
+    expect(state.cast!.characters.map((c) => [c.id, c.name])).toEqual([["c2", "Rider"], ["c3", "Elif"]]);
+    expect(state.cardCast).toEqual({ c3: elif.id });
+  });
+
   it("kart seçilmediyse kadro eskisi gibi, cardCast boş kalır", async () => {
     const h = harness();
     onAgent("castingDirector", () => CAST);
@@ -184,6 +194,21 @@ describe("kareler", () => {
     expect(done.refPlans!.a!.items.every((x) => !x.endsWith(":concept") && !x.startsWith("location"))).toBe(true);
   });
 
+  it("konsept ya da kadro kaydı olmayan bölümde de kareler üretilir; referans uydurulmaz", async () => {
+    for (const missing of ["concept", "cast"] as const) {
+      const h = harness();
+      withLimit(h, 3);
+      const { id } = await ready(h, {}, { shots: [shot("a", { characterIds: ["c2", "c1"], locationId: "l1" })] });
+      const state = await h.load(id);
+      delete state[missing];
+      await h.pipeline.save(state);
+      const done = await h.pipeline.run(id, { only: "keyframes" });
+      const items = done.refPlans!.a!.items;
+      expect(items.every((x) => !x.endsWith(":concept") && !x.startsWith("location"))).toBe(true);
+      expect(items.length > 0).toBe(missing === "concept");
+    }
+  });
+
   it("kartlı karakter yoksa eski davranış: seçili konsept görselleri, plan yazılmaz", async () => {
     const h = harness();
     const { id } = await ready(h, {}, { cardCast: {}, shots: [shot("a", { characterIds: ["c1"], locationId: "l1" })] });
@@ -299,6 +324,18 @@ describe("kimlik denetimi", () => {
     await h.pipeline.run(id, { only: "keyframes" });
     const sheets = callsOf("identityChecker").map((c) => (c.args[0] as { characters: { sheet: unknown }[] }).characters[0]!.sheet);
     expect(sheets[0]).toBe(sheets[1]);
+  });
+
+  it("sayfa kurulamayan karakter önbellekte kalmaz: kart hazır olunca kurulur", async () => {
+    const h = harness();
+    const elif = await putReadyCard(h.store, "Elif");
+    const sheet = (id: string) => (h.pipeline as unknown as { identitySheet(id: string): Promise<{ mimeType: string }> }).identitySheet(id);
+    const realGet = h.store.get.bind(h.store);
+    const get = vi.spyOn(h.store, "get").mockRejectedValue(new Error("disk"));
+    await expect(sheet(elif.id)).rejects.toThrow();
+    get.mockImplementation(realGet);
+    expect((await sheet(elif.id)).mimeType).toBe("image/jpeg");
+    get.mockRestore();
   });
 
   describe("klip kimlik denetimi", () => {
