@@ -14,6 +14,7 @@ export function MediaReuseActions({ item }: { item: { id: string; media: string;
       <Link className="text-accent underline" href={`/create/video?kind=footage&project=${project}&ref=${ref}`}>{t("gallery.useInVideo")}</Link>
       <Link className="text-accent underline" href={`/create/model3d?project=${project}&ref=${ref}`}>{t("gallery.useInModel3d")}</Link>
     </>}
+    {item.media === "image" && item.source.kind === "photo" && <Link className="text-accent underline" href={`/characters?new=1&photo=${ref}`}>{t("gallery.makeCharacter")}</Link>}
     {item.media === "image" && item.source.kind === "character" && item.tags.includes("identity-card") && characters && <Link className="text-accent underline" href={`/create/game-asset?project=${project}&${characters}`}>{t("gallery.useInGameAsset")}</Link>}
   </div>;
 }

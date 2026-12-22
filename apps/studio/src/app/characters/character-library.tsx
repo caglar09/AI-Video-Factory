@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import type { SharedCharacter } from "@ys/core";
 import { useI18n } from "../locale-provider";
 
-type Entry = SharedCharacter & { identityCard: { status: "draft" | "ready" } | null; previewKey?: string };
+type Entry = SharedCharacter & { identityCard: { status: "draft" | "ready" } | null; cardKey?: string; photoKey?: string };
 
 export function CharacterLibrary({ characters }: { characters: Entry[] }) {
   const { t } = useI18n();
@@ -26,7 +26,7 @@ export function CharacterLibrary({ characters }: { characters: Entry[] }) {
     {!shown.length ? <p className="card text-sm text-muted">{t("characters.empty")}</p> : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{shown.map((character) => {
       const image = character.vector?.bankKey ?? (character.source.type === "bank" ? character.source.key : undefined);
       const hasVector = Boolean(image);
-      const shownImage = image ?? character.previewKey;
+      const shownImage = character.cardKey ?? image ?? character.photoKey;
       return <Link key={character.id} href={`/characters/${character.id}`} className="card grid gap-3 p-3 transition hover:border-accent">
         {shownImage ? <img src={`/api/assets/${shownImage}`} alt={character.name} className="h-44 w-full rounded bg-panel-2 object-contain" /> : <div className="grid h-44 place-items-center rounded bg-panel-2 text-sm text-muted">{t("characters.noDrawing")}</div>}
         <div><h2 className="font-semibold">{character.name}</h2><p className="line-clamp-2 text-sm text-muted">{character.description}</p></div>
