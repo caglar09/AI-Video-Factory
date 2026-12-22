@@ -101,3 +101,7 @@ export const okAct = () => vi.fn(async (_action: Record<string, unknown>) => tru
 /** Basit JSON yanıtı. */
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+/** Karakter kimlik kartı (sunucunun gönderdiği biçimde); "ready" varsayılanı ön, yan ve arka görünüşlüdür. */
+export const identityCard = (status: "draft" | "ready", views: { front?: string; side?: string; back?: string } = status === "ready" ? { front: "f", side: "s", back: "b" } : {}) =>
+  ({ id: "card", characterId: "c", views, expressions: [], poses: [], status, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z" });

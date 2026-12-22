@@ -2,12 +2,14 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CharacterWorkInput, msg } from "@ys/core";
+import { CharacterWorkInput, msg, withCardSlots } from "@ys/core";
 import { InMemoryLedger, MediaGateway, NoProviderError, type ProviderAdapter } from "@ys/media-gateway";
 import { FsAssetStore } from "@ys/storage";
 import { CharacterWorkModule } from "../src/character-work.ts";
 import { CharacterRepository } from "../src/characters.ts";
+import { updateLinks } from "../src/members.ts";
 import { addGalleryItem, listGallery, ProjectRepo, runWork } from "../src/works.ts";
+import { putSlotCard } from "./card-fixtures.ts";
 
 const guessAgent = vi.hoisted(() => vi.fn(async () => ({ data: { guess: "Mina portrait", confidence: 9 }, name: "asset-guess", model: "fake", costUsd: 0.01, durationMs: 1 })));
 const gateAgent = vi.hoisted(() => vi.fn(async (input?: { references?: unknown[] }) => ({ data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: null as number | null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 })));
@@ -182,6 +184,8 @@ describe("character identity work", () => {
     const character = await characters.create({ name: "Mina", description: "Blue jacket" });
     const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
     const module = CharacterWorkModule({ store: s, gateway: { generate: vi.fn() } as unknown as Pick<MediaGateway, "generate"> });
+    // Kart hiç yazılmamışken inceleme aynı hatayı verir.
+    await expect(module.stages.review!(work, {})).rejects.toThrow("Gerçekçi görünüm eksik");
     await runWork(s, work, module, { until: "references" });
     await expect(runWork(s, work, module, { only: "review" })).rejects.toThrow("Gerçekçi görünüm eksik");
     await characters.update(character.id, { referenceItemIds: ["missing-item"] });
@@ -272,7 +276,7 @@ describe("character identity work", () => {
     const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
     const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
     await runWork(s, work, module, { until: "references" });
-    const saveCard = vi.spyOn(CharacterRepository.prototype, "saveIdentityCard").mockRejectedValueOnce(new Error("simulated crash"));
+    const saveCard = vi.spyOn(CharacterRepository.prototype, "updateIdentityCard").mockRejectedValueOnce(new Error("simulated crash"));
 
     await expect(runWork(s, work, module, { only: "generate" })).rejects.toThrow("simulated crash");
     expect(generate).toHaveBeenCalledTimes(1);
@@ -536,5 +540,133 @@ describe("character identity work", () => {
     const other = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: (await new CharacterRepository(s).create({ name: "Zed", description: "x", referenceItemIds: refs })).id, budgetUsd: 2 }));
     await runWork(s, other, failing, { until: "references" });
     await expect(failing.stages.generate!(other, { signal: aborted.signal })).rejects.toThrow();
+  });
+});
+
+describe("karakter işi ve slots[] kartı", () => {
+  const fakeGenerate = (s: FsAssetStore, during?: () => Promise<void>) => {
+    let n = 0;
+    return vi.fn(async (_request: unknown) => {
+      await during?.();
+      const key = `assets/identity/${n++}.png`;
+      await s.put(key, new Uint8Array([150 + n]));
+      return { providerId: "fake:image", costMicros: 0, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+  };
+
+  // Proje üyeliğinden çıkarılan görsel kayıp sayılmaz: sayılsaydı yeniden üretilir ya da ikinci kez eklenirdi.
+  it("projeden çıkarılan kendi görselini yeniden üretmez ve çoğaltmaz", async () => {
+    const s = store();
+    const repo = new ProjectRepo(s);
+    const project = await repo.create("Unlinked outputs");
+    const characters = new CharacterRepository(s);
+    const character = await characters.create({ name: "Mina", description: "Blue jacket" });
+    const generate = fakeGenerate(s);
+    const work = await repo.createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
+    const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
+    await runWork(s, work, module);
+    const card = await characters.getIdentityCard(character.id);
+    const all = await listGallery(s, { kind: "character", sourceProjectId: project.id });
+    await updateLinks(s, { targets: all.map((item) => ({ type: "item" as const, id: item.id })), remove: [project.id] });
+    expect(await listGallery(s, { kind: "character", projectId: project.id })).toHaveLength(0);
+
+    await module.stages.generate!(work, { signal: undefined });
+    expect(generate).toHaveBeenCalledTimes(11);
+    expect(await characters.getIdentityCard(character.id)).toEqual(card);
+
+    // Çizim galeriye eklendi ama karta yazılamadan durdu: görsel yine kendi kaynağından bulunur.
+    const front = card!.views.front!;
+    const { views: { front: _front, ...views }, slots, ...rest } = card!;
+    await characters.saveIdentityCard(character.id, { ...rest, views, slots: slots!.filter((slot) => slot.slotId !== "front") });
+    const fileKey = (all.find((item) => item.id === front))!.key;
+    work.input.identityProgress = { front: { attempts: 1, pending: { attempt: 1, fileKey, mimeType: "image/png", prompt: "front", providerId: "fake:image", costMicros: 0, scores: { recognizable: 8 } } } };
+    await module.stages.generate!(work, { signal: undefined });
+    expect(generate).toHaveBeenCalledTimes(11);
+    expect((await characters.getIdentityCard(character.id))!.views.front).toBe(front);
+    expect(await listGallery(s, { kind: "character", sourceProjectId: project.id })).toHaveLength(11);
+  });
+
+  it("kusurlu görünüm referans olmaz, yeni yan görsel Sağdan kutusuna yazılır ve Soldan eksikken inceleme geçer", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Slots");
+    const moods = ["happy", "sad", "angry", "surprised"];
+    const poses = ["standing", "walking", "sitting", "gesturing"];
+    const { id, ids } = await putSlotCard(s, "Mina", [
+      { id: "front", color: "#c33" }, { id: "back", color: "#33c", flawed: true },
+      ...moods.map((label, i) => ({ id: `expression-${i + 1}`, color: "#cc3", group: "expression" as const, label })),
+      ...poses.map((label, i) => ({ id: `pose-${i + 1}`, color: "#3cc", group: "pose" as const, label })),
+    ]);
+    let n = 0;
+    const generate = vi.fn(async (_request: { refs: { bytes: Uint8Array }[] }) => {
+      const key = `assets/identity/${n++}.png`;
+      await s.put(key, new Uint8Array([200 + n]));
+      return { providerId: "fake:image", costMicros: 0, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: id, budgetUsd: 1 }));
+    await runWork(s, work, CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> }));
+    expect(generate).toHaveBeenCalledTimes(1);
+    const gallery = new Map((await listGallery(s)).map((item) => [item.id, item]));
+    const back = [...(await s.get(gallery.get(ids.back!)!.key))!];
+    expect(generate.mock.calls[0]![0].refs.map((r) => [...r.bytes])).not.toContainEqual(back);
+    const card = (await new CharacterRepository(s).getIdentityCard(id))!;
+    expect(card.slots!.find((slot) => slot.slotId === "right")).toMatchObject({ group: "direction", label: "side" });
+    expect(card.views).toMatchObject({ front: ids.front, side: expect.any(String) });
+    expect(card.views.back).toBeUndefined();
+    expect(work.input.generatedCount).toBe(11);
+  });
+
+  it("okunamayan kartın üstüne boş kart yazmaz, hiçbir şey çizdirmez", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Broken card");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket" });
+    const key = `library/characters/${character.id}/identity-card.json`;
+    const broken = JSON.stringify({ id: "x", characterId: character.id, views: { front: "a" }, slots: [{ slotId: "front", group: "direction", label: "front", itemId: "a", issues: [{ code: "future_code", text: "?" }] }] });
+    await s.put(key, new TextEncoder().encode(broken));
+    const generate = fakeGenerate(s);
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
+    const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
+    await expect(runWork(s, work, module)).rejects.toThrow("okunamadı");
+    await expect(runWork(s, work, module, { only: "generate" })).rejects.toThrow("okunamadı");
+    expect(generate).not.toHaveBeenCalled();
+    expect(new TextDecoder().decode((await s.get(key))!)).toBe(broken);
+  });
+
+  it("çizim sürerken karta yazılanı eski kopyayla ezmez; yazma çakışırsa yeniden dener", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Concurrent");
+    const repo = new CharacterRepository(s);
+    const character = await repo.create({ name: "Mina", description: "Blue jacket" });
+    let added = false;
+    const generate = fakeGenerate(s, async () => {
+      if (added) return;
+      added = true;
+      const hat = await addGalleryItem(s, new Uint8Array([99]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: "elle", stage: "generate" }, characterIds: [character.id], tags: [] });
+      const card = (await repo.getIdentityCard(character.id))!;
+      await repo.saveIdentityCard(character.id, withCardSlots(card, [{ slotId: "custom-1", group: "custom", label: "red hat", itemId: hat.id }], new Date().toISOString()));
+    });
+    const swap = s.compareAndSwap.bind(s);
+    let refused = false;
+    vi.spyOn(s, "compareAndSwap").mockImplementation(async (key, expected, bytes, ...rest) => {
+      if (key.endsWith("identity-card.json") && !refused) { refused = true; return false; }
+      return (swap as (...args: unknown[]) => Promise<boolean>)(key, expected, bytes, ...rest);
+    });
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
+    await runWork(s, work, CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> }));
+    expect(refused).toBe(true);
+    const card = (await repo.getIdentityCard(character.id))!;
+    expect(card.slots!.map((slot) => slot.slotId)).toContain("custom-1");
+    expect(card.views.front).toEqual(expect.any(String));
+  });
+
+  it("kart hep çakışıyorsa sonsuz denemez", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Contended");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket" });
+    const swap = s.compareAndSwap.bind(s);
+    vi.spyOn(s, "compareAndSwap").mockImplementation(async (key, expected, bytes, ...rest) => (
+      key.endsWith("identity-card.json") ? false : (swap as (...args: unknown[]) => Promise<boolean>)(key, expected, bytes, ...rest)
+    ));
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
+    await expect(runWork(s, work, CharacterWorkModule({ store: s, gateway: { generate: fakeGenerate(s) } as unknown as Pick<MediaGateway, "generate"> }))).rejects.toThrow("aynı anda değişti");
   });
 });

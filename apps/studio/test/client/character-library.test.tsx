@@ -26,14 +26,15 @@ describe("unified character library", () => {
 
   it("filters by representation and searches names/descriptions", () => {
     const characters = [studio("mina", { identityCard: { status: "draft" } }), studio("ready", { vector: { bankKey: `library/vector/character/${"a".repeat(32)}.svg` } }), { ...studio("bank"), source: { type: "bank" as const, key: `library/vector/character/${"b".repeat(32)}.svg` } }];
-    renderIn(<CharacterLibrary characters={characters} />);
-    expect(screen.getAllByRole("link")).toHaveLength(3);
+    renderIn(<CharacterLibrary characters={[...characters, studio("approved", { identityCard: { status: "ready" } })]} />);
+    expect(screen.getAllByRole("link")).toHaveLength(4);
+    expect(screen.getByText(tr("characters.card.ready"))).toBeTruthy();
     fireEvent.change(screen.getByLabelText(tr("characters.filter")), { target: { value: "card" } });
-    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getAllByRole("link")).toHaveLength(2);
     fireEvent.change(screen.getByLabelText(tr("characters.filter")), { target: { value: "video" } });
     expect(screen.getAllByRole("link")).toHaveLength(2);
     fireEvent.change(screen.getByLabelText(tr("characters.filter")), { target: { value: "drawing" } });
-    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getAllByRole("link")).toHaveLength(2);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "absent" } });
     expect(screen.getByText(tr("characters.empty"))).toBeTruthy();
   });
@@ -345,5 +346,26 @@ describe("unified character library", () => {
     expect(router.push).toHaveBeenCalledWith("/characters/mina%201?referenceFailed=1");
     fireEvent.click(screen.getByRole("button", { name: tr("characters.create.video") }));
     expect(screen.getByText(tr("characters.photoNeedsRealistic"))).toBeTruthy();
+  });
+});
+
+describe("character page of an approved card", () => {
+  const legacy = { ...draft, views: { front: "f", side: "s", back: "b" } };
+  const show = (card: CharacterIdentityCard) => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({})));
+    renderIn(<CharacterDetail character={studio("mina")} card={card} identityItems={[]} usedIn={[]} packs={[]} />);
+  };
+
+  it("says only that the left view is missing on an old approved card", () => {
+    show({ ...legacy, status: "ready" });
+    expect(screen.getByText(tr("characters.noLeftView"))).toBeTruthy();
+    expect(screen.queryByText(new RegExp(tr("characters.draftWarning")))).toBeNull();
+    expect(screen.getAllByText(new RegExp(tr("characters.card.ready"))).length).toBeGreaterThan(0);
+  });
+
+  it("treats approvedAt as approval and stays quiet about the left view when other angles are missing too", () => {
+    show({ ...draft, views: { front: "f" }, approvedAt: "2026-12-22T00:00:00.000Z" });
+    expect(screen.queryByText(tr("characters.noLeftView"))).toBeNull();
+    expect(screen.getAllByText(new RegExp(tr("characters.card.ready"))).length).toBeGreaterThan(0);
   });
 });

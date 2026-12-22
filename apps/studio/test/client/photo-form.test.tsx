@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PhotoForm } from "../../src/app/photo-form.tsx";
-import { json, renderIn, agentLabel, tr } from "./fixtures.tsx";
+import { json, renderIn, agentLabel, tr, identityCard } from "./fixtures.tsx";
 
 const router = { push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -14,15 +14,15 @@ const submit = () => act(async () => { const budget = document.getElementById("b
 
 describe("photo studio form", () => {
   it("prefills a single prompt when the original input has one character reference", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : url === "/api/characters/studio" ? json({ characters: [{ id: "mira", name: "Mira", identityCard: { status: "ready" } }] }) : json({ items: [] })));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : url === "/api/characters/studio" ? json({ characters: [{ id: "mira", name: "Mira", identityCard: identityCard("ready") }] }) : json({ items: [] })));
     renderIn(<PhotoForm initialProjectId="p1" initialInput={{ mode: "single", prompt: "A red bicycle", count: 1, aspectRatio: "1:1", characterId: "mira", sizePreset: "medium" }} />);
     expect((await screen.findByLabelText("Görsel istemi") as HTMLTextAreaElement).value).toBe("A red bicycle");
     await waitFor(() => expect((screen.getByLabelText("Mira") as HTMLInputElement).checked).toBe(true));
   });
 
-  it("lists a character whose identity card is not approved as unavailable and never selects it", async () => {
+  it("lists a character without a front view as unavailable and never selects it", async () => {
     window.history.replaceState(null, "", "/create/photo?characterId=evliya");
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : url === "/api/characters/studio" ? json({ characters: [{ id: "evliya", name: "Evliya", identityCard: { status: "draft" } }, { id: "mira", name: "Mira", identityCard: { status: "ready" } }] }) : json({ items: [] })));
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : url === "/api/characters/studio" ? json({ characters: [{ id: "evliya", name: "Evliya", identityCard: identityCard("draft") }, { id: "mira", name: "Mira", identityCard: identityCard("ready") }] }) : json({ items: [] })));
     renderIn(<PhotoForm initialProjectId="p1" />);
     const box = await screen.findByLabelText(/Evliya/) as HTMLInputElement;
     expect(box.disabled).toBe(true);
@@ -34,7 +34,7 @@ describe("photo studio form", () => {
   it("prefills the original prompt and project with the model picker ready for another attempt", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects"
       ? json({ projects: [{ id: "p1", name: "Photos" }] })
-      : url === "/api/characters/studio" ? json({ characters: [{ id: "mira", name: "Mira", identityCard: { status: "ready" } }] }) : json({ items: [{ id: "ref-1", media: "image", mimeType: "image/png" }] })));
+      : url === "/api/characters/studio" ? json({ characters: [{ id: "mira", name: "Mira", identityCard: identityCard("ready") }] }) : json({ items: [{ id: "ref-1", media: "image", mimeType: "image/png" }] })));
     renderIn(<PhotoForm initialProjectId="p1" initialInput={{ mode: "batch", prompt: "A red bicycle", batchPrompts: ["A red bicycle", "A blue bicycle"], count: 2, aspectRatio: "16:9", sizePreset: "large", budgetUsd: 1, stylePackId: "flat-explainer", styleLock: true, improvePrompt: true, characterIds: ["mira"], referenceItemIds: ["ref-1"] }} />);
     expect((await screen.findByLabelText("Toplu istemler") as HTMLTextAreaElement).value).toBe("A red bicycle\nA blue bicycle");
     expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1");
@@ -89,7 +89,7 @@ describe("photo studio form", () => {
   it("prefills style and character defaults when switching projects", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects"
       ? json({ projects: [{ id: "p1", name: "One", defaultStylePackId: "flat-explainer", defaultCharacterIds: ["mira"] }, { id: "p2", name: "Two", defaultStylePackId: "warm-documentary", defaultCharacterIds: ["lena"] }] })
-      : json({ characters: [{ id: "mira", name: "Mira", identityCard: { status: "ready" } }, { id: "lena", name: "Lena", identityCard: { status: "ready" } }] })));
+      : json({ characters: [{ id: "mira", name: "Mira", identityCard: identityCard("ready") }, { id: "lena", name: "Lena", identityCard: identityCard("ready") }] })));
     renderIn(<PhotoForm />);
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
     fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
@@ -121,7 +121,7 @@ describe("photo studio form", () => {
   it("sends the selected ready character and required per-work cap", async () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
-      if (url === "/api/characters/studio") return json({ characters: [{ id: "mina", name: "Mina", identityCard: { status: "ready" } }] });
+      if (url === "/api/characters/studio") return json({ characters: [{ id: "mina", name: "Mina", identityCard: identityCard("ready") }] });
       if (url === "/api/projects/p1/works") return json({ work }, 201);
       return json({ work: { ...work, done: { review: "now" } }, job: { status: "done" } });
     });
@@ -137,7 +137,7 @@ describe("photo studio form", () => {
   it("preselects a gallery photo reference", async () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
-      if (url === "/api/characters/studio") return json({ characters: [{ id: "mina", name: "Mina", identityCard: { status: "ready" } }, { id: "ari", name: "Ari", identityCard: { status: "ready" } }, { id: "ali", name: "Ali", identityCard: { status: "ready" } }] });
+      if (url === "/api/characters/studio") return json({ characters: [{ id: "mina", name: "Mina", identityCard: identityCard("ready") }, { id: "ari", name: "Ari", identityCard: identityCard("ready") }, { id: "ali", name: "Ali", identityCard: identityCard("ready") }] });
       if (url === "/api/gallery?kind=photo&limit=100&projectId=p1") return json({ items: [{ id: "reference-1", key: "gallery/blobs/old.png", title: "Old photo", media: "image", mimeType: "image/png" }, { id: "reference-2", media: "image", mimeType: "image/png" }] });
       if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work }, 201);
       return json({ work: { ...work, done: { review: "now" } }, job: { status: "done" } });
@@ -524,7 +524,7 @@ describe("photo studio form", () => {
   it("updates live estimate as i2i_multiref when a reference image is selected and handles missing providers", async () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
-      if (url === "/api/characters/studio") return json({ characters: [{ id: "mina", name: "Mina", identityCard: { status: "ready" } }] });
+      if (url === "/api/characters/studio") return json({ characters: [{ id: "mina", name: "Mina", identityCard: identityCard("ready") }] });
       if (url === "/api/gallery?kind=photo&limit=100&projectId=p1") return json({ items: [{ id: "ref-1", title: "Ref 1", media: "image", mimeType: "image/png" }] });
       if (url === "/api/estimate" && init?.method === "POST") {
         const body = JSON.parse(String(init.body)) as { referenceItemIds?: string[]; characterIds?: string[]; mode?: string; count?: number };
@@ -544,5 +544,25 @@ describe("photo studio form", () => {
     fireEvent.change(screen.getByLabelText("Görsel sayısı"), { target: { value: "4" } });
     fireEvent.change(screen.getByLabelText("En-boy oranı"), { target: { value: "16:9" } });
     await waitFor(() => expect(screen.getByText("Bu seçim için uygun görsel sağlayıcı bulunamadı.")).toBeTruthy());
+  });
+});
+
+describe("photo form with an incomplete or unapproved identity card", () => {
+  it("allows a front-only draft character and warns once, inline, without a confirm dialog", async () => {
+    const confirm = vi.fn(); vi.stubGlobal("confirm", confirm);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : url === "/api/characters/studio" ? json({ characters: [
+      { id: "evliya", name: "Evliya", identityCard: identityCard("draft", { front: "f" }) }, { id: "mira", name: "Mira", identityCard: identityCard("ready") }, { id: "lena", name: "Lena", identityCard: identityCard("ready", { front: "f" }) },
+    ] }) : json({ items: [] })));
+    renderIn(<PhotoForm initialProjectId="p1" />);
+    const evliya = await screen.findByLabelText("Evliya") as HTMLInputElement;
+    expect(evliya.disabled).toBe(false);
+    const warning = (names: string) => tr("characters.card.shaky", { names });
+    expect(screen.queryByText(warning("Evliya"))).toBeNull();
+    fireEvent.click(screen.getByLabelText("Mira"));
+    expect(screen.queryByText(warning("Mira"))).toBeNull();
+    fireEvent.click(evliya);
+    fireEvent.click(screen.getByLabelText("Lena"));
+    expect(screen.getByText(warning("Evliya, Lena"))).toBeTruthy();
+    expect(confirm).not.toHaveBeenCalled();
   });
 });
