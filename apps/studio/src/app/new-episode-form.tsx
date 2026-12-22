@@ -21,6 +21,7 @@ import { ModelPicker, withRoleModel } from "../ui/model-picker";
 import { ToolFlow } from "../ui/tool-flow";
 import { limitOf } from "../lib/limit";
 import { LimitNote } from "../ui/limit-note";
+import { spentText, unpricedRows } from "../lib/limit.ts";
 
 const LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"];
 
@@ -375,7 +376,7 @@ export function NewEpisodeForm({
   const est = estimates?.[mode];
   const overBudget = est && budget !== undefined && est.totalUsd > budget;
   // Fiyat bildirmeyen servisle toplam sıfır görünüyorsa "$0" yazılmaz.
-  const amount = (e: Estimates[MotionMode]) => (e.priceKnown === false && !e.totalUsd ? t("limit.unpriced") : fmt.usd(e.totalUsd));
+  const amount = (e: Estimates[MotionMode]) => spentText(t, fmt.usd, e.totalUsd, unpricedRows(e.rows));
 
   return (
     <form

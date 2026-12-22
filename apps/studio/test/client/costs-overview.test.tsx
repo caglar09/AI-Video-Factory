@@ -27,7 +27,8 @@ describe("CostsTab", () => {
     const data = makeData(state, { estimates: { ...makeData(state).estimates, vector: est } });
     renderIn(<CostsTab data={data} />);
     // Aday kalmayan adım "fiyat bildirmiyor" demez.
-    expect(screen.getByText(tr("limit.unpriced"))).toBeTruthy();
+    // Tahmin özeti ile satır aynı yazıyı taşır.
+    expect(screen.getAllByText(tr("limit.unpriced")).length).toBeGreaterThan(0);
     expect(document.body.textContent).toContain(tr("limit.none"));
   });
 
@@ -400,7 +401,7 @@ describe("parts", () => {
 
   it("costOf yalnız verilen aşamaları toplar", () => {
     const est = makeEstimate("still");
-    expect(costOf(est, ["cast", "concept"], fmtEn)).toBe(`~${fmtEn.usd(0.5)} · ~${fmtEn.duration(90)}`);
+    expect(costOf(est, ["cast", "concept"], fmtEn, en)).toBe(`~${fmtEn.usd(0.5)} · ~${fmtEn.duration(90)}`);
   });
 
   it("StatusIcon her durum için kendi rengini, Bar değeri sınırlar, Stat alt satırı isteğe bağlı", () => {

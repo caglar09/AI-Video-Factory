@@ -11,6 +11,7 @@ import { AutoRefresh } from "../../auto-refresh";
 import { ProjectActions } from "../project-actions";
 import { PhotoRetryButton } from "./photo-retry-button";
 import { ProjectDefaults } from "./project-defaults";
+import { spentText } from "../../../lib/limit.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -96,9 +97,9 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
         })}
         <div className="card p-4">
           <div className="text-xs text-muted">{t("projects.cost.total")}</div>
-          <div className="mt-1 text-xl font-semibold">{fmt.usd(summary.cost.totalMicros / 1_000_000)}</div>
+          <div className="mt-1 text-xl font-semibold">{spentText(t, fmt.usd, summary.cost.totalMicros / 1_000_000, summary.cost.unpriced)}</div>
           <div className="mt-1 text-xs text-muted">
-            {t("projects.cost.paid")}: {fmt.usd(summary.cost.mediaMicros / 1_000_000)}
+            {t("projects.cost.paid")}: {spentText(t, fmt.usd, summary.cost.mediaMicros / 1_000_000, summary.cost.unpriced)}
             {" · "}
             {t("projects.cost.agent")}: {fmt.usd(summary.cost.agentMicros / 1_000_000)}
           </div>
@@ -232,7 +233,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                       </span>
                     </div>
                     <div className="text-xs text-muted">
-                      {fmt.date(item.work.createdAt)} · {fmt.usd(item.costMicros / 1_000_000)}
+                      {fmt.date(item.work.createdAt)} · {spentText(t, fmt.usd, item.costMicros / 1_000_000, item.unpriced)}
                       {item.outputs.length > 0 && ` · ${t("projects.counts.outputs", { n: item.outputs.length })}`}
                     </div>
                     {item.work.lastError && <p className="break-words text-xs text-bad [overflow-wrap:anywhere]">{workErrorSummaryText(item.work.lastError, locale)}</p>}

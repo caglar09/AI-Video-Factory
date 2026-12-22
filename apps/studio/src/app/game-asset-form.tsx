@@ -19,9 +19,10 @@ import { StepsStrip } from "../ui/steps-strip";
 import { WorkFailureSummary } from "../ui/work-failure-summary";
 import { WorkRunningSummary } from "../ui/work-running-summary";
 import { limitOf } from "../lib/limit";
+import { spentText } from "../lib/limit.ts";
 
 interface Character { id: string; name: string; identityCard?: { status: string } | null }
-interface Item { index: number; status: "pending" | "submitted" | "unknown" | "done" | "failed" | "review"; outputKey?: string; providerId?: string; transparencyKey?: string; transparencyStatus?: string; transparencyIssues?: string[]; paidImageCostMicroUsd: number }
+interface Item { index: number; status: "pending" | "submitted" | "unknown" | "done" | "failed" | "review"; outputKey?: string; priceKnown?: false; providerId?: string; transparencyKey?: string; transparencyStatus?: string; transparencyIssues?: string[]; paidImageCostMicroUsd: number }
 interface Work { id: string; projectId: string; kind?: WorkState["kind"]; createdAt?: string; done: Record<string, string>; approved: Record<string, string>; waitingFor?: string; costRequest?: CostRequest; activeStage?: string; heartbeatAt?: string; input: Record<string, unknown>; items?: Item[]; lastError?: { stage?: string; message: string; at?: string; text?: Msg; provider?: string; model?: string }; activity?: WorkActivityEntry[] }
 interface WorkResponse { work?: Work; job?: JobView | null; status?: WorkStatusInfo; error?: string }
 
@@ -229,7 +230,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
         {(work.items ?? []).map((item) => <div key={item.index} className="space-y-2 border-t border-line pt-3">
           <div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{t("gameAsset.item", { index: item.index + 1 })}</h3><span className="rounded-full border border-line px-2 py-0.5 text-xs">{t(`gameAsset.status.${item.status}`)}</span></div>
           <p className="break-words text-xs text-muted [overflow-wrap:anywhere]">{[
-            `$${(item.paidImageCostMicroUsd / 1_000_000).toFixed(4)}`,
+            spentText(t, (n) => `$${n.toFixed(4)}`, item.paidImageCostMicroUsd / 1_000_000, item.priceKnown === false ? 1 : 0),
             item.providerId ? t("modelPicker.used", { model: item.providerId }) : "",
             item.transparencyIssues?.length ? `${t("gameAsset.qc")}: ${item.transparencyIssues.join(", ")}` : "",
           ].filter(Boolean).join(" · ")}</p>

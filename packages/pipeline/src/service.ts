@@ -97,6 +97,7 @@ export * from "./cli-jobs.ts";
 export * from "./service-paths.ts";
 export * from "./service-studio.ts";
 export { EpisodeRepo } from "./actions.ts";
+export { spendLimits } from "./cost-approval.ts";
 
 export const EPISODE_ID_RE = /^[a-z0-9][a-z0-9-]{0,120}$/;
 export const MOTION_MODES: readonly MotionMode[] = ["animated", "mixed", "still", "vector"];

@@ -16,7 +16,9 @@ pnpm ys version
 ```
 `--budget` is optional. Without it a paid step stops with `waitingFor: "cost"` before a priced service is called; approve once with
 `pnpm ys episode approve-cost <id>` (works: `pnpm ys photo|character|game-asset approve-cost <project> <work>`), then run again. The
-approved ceiling is 1.25× the estimate; you are asked again before going over it. Services that do not report prices are never stopped.
+approved ceiling is 1.25× the estimate; you are asked again before going over it. Services that do not report prices are never stopped;
+their calls are listed as "price not reported" (`null` amount with `priceKnown: false` in JSON output), never as $0.
+`ys image`, `ys video` and `ys tts` have nobody to ask: pass `--budget <USD>`, or `--episode <id>` to use that episode's limit or approval.
 
 
 Replace `<id>` with the ID printed by `episode new`. The creation command saves the episode settings;

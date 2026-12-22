@@ -154,7 +154,8 @@ export class OpenAiCompatVideoAdapter implements ProviderAdapter {
     if (instance.billing.kind === "paid") {
       this.billing = "paid";
       // Kullanıcının girdiği saniye fiyatı
-      this.price = { unit: "per_second", usd: toDollars(instance.billing.videoPerSec ?? 0) };
+      const usd = instance.billing.videoPerSec;
+      this.price = usd === undefined ? { unit: "unknown" } : { unit: "per_second", usd: toDollars(usd) };
     } else {
       this.billing = instance.billing.kind;
       this.price = { unit: instance.billing.kind };

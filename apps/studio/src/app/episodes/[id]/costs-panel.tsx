@@ -7,6 +7,7 @@ import { providerText, quantityText } from "../../../lib/text";
 import type { EpisodeResponse } from "../../../lib/types";
 import { useI18n } from "../../locale-provider";
 import { Stat, StatusIcon, stageKey, modeOf } from "./parts";
+import { spentText, unpricedOf, unpricedRows } from "../../../lib/limit.ts";
 
 export function CostsTab({ data }: { data: EpisodeResponse }) {
   const { t, fmt, locale } = useI18n();
@@ -15,6 +16,8 @@ export function CostsTab({ data }: { data: EpisodeResponse }) {
   const est = data.estimates[modeOf(state.input)];
   const actual = new Map<string, CostGroup>(data.actual.byStage.map((g) => [g.key, g]));
   const actualUsd = data.actual.byStage.reduce((n, g) => n + g.micros, 0) / 1_000_000;
+  const unpriced = unpricedOf(data.actual.byStage);
+  const estUnpriced = unpricedRows(est.rows);
   const actualSec = Object.values(state.stats ?? {}).reduce((n, s) => n + (s?.durationMs ?? 0), 0) / 1000;
   // Aynı aşamanın birden çok tahmin satırı olabilir (ör. vektör kareler + taslak denetimi); gerçek değer ilk satırda.
   const seen = new Set<string>();
@@ -22,10 +25,10 @@ export function CostsTab({ data }: { data: EpisodeResponse }) {
   return (
     <div className="grid gap-5">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label={t("ct.col.estUsd")} value={usd(est.totalUsd)} sub={`~${duration(est.totalSeconds)}`} />
-        <Stat label={t("ct.col.actUsd")} value={usd(actualUsd)} sub={actualSec > 0 ? duration(actualSec) : "—"} />
-        <Stat label={t("ct.remaining")} value={`~${usd(est.remainingUsd)}`} sub={`~${duration(est.remainingSeconds)}`} />
-        <Stat label={t("ep.spentCap")} value={`${usd(data.spentUsd)} / ${state.input.budgetUsd === undefined ? t("limit.none") : usd(state.input.budgetUsd)}`} sub={t("ep.claude", { usd: usd(data.claudeUsd) })} />
+        <Stat label={t("ct.col.estUsd")} value={spentText(t, usd, est.totalUsd, estUnpriced)} sub={`~${duration(est.totalSeconds)}`} />
+        <Stat label={t("ct.col.actUsd")} value={spentText(t, usd, actualUsd, unpriced)} sub={actualSec > 0 ? duration(actualSec) : "—"} />
+        <Stat label={t("ct.remaining")} value={`~${spentText(t, usd, est.remainingUsd, unpricedRows(est.rows.filter((r) => !r.done)))}`} sub={`~${duration(est.remainingSeconds)}`} />
+        <Stat label={t("ep.spentCap")} value={`${spentText(t, usd, data.spentUsd, unpriced)} / ${state.input.budgetUsd === undefined ? t("limit.none") : usd(state.input.budgetUsd)}`} sub={t("ep.claude", { usd: usd(data.claudeUsd) })} />
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-line">
@@ -49,7 +52,7 @@ export function CostsTab({ data }: { data: EpisodeResponse }) {
               const a = first ? actual.get(r.stage) : undefined;
               const stat = first ? state.stats?.[r.stage] : undefined;
               const running = stat && !stat.endedAt;
-              const over = a && a.micros / 1_000_000 > r.costUsd * 1.5 && a.micros > 10_000;
+              const over = a && r.priceKnown !== false && a.micros / 1_000_000 > r.costUsd * 1.5 && a.micros > 10_000;
               return (
                 <tr key={`${r.stage}-${r.providerId ?? ""}-${i}`} className="hover:bg-panel-2/40">
                   <td className="px-3 py-2">
@@ -78,7 +81,7 @@ export function CostsTab({ data }: { data: EpisodeResponse }) {
                     {a ? (
                       <span className="inline-flex items-center gap-1">
                         {over && <AlertTriangle size={12} />}
-                        {usd(a.micros / 1_000_000)}
+                        {spentText(t, usd, a.micros / 1_000_000, a.unpriced)}
                         {a.failures > 0 && <span className="text-bad">{t("ct.failures", { n: a.failures })}</span>}
                       </span>
                     ) : (
@@ -115,7 +118,7 @@ export function CostsTab({ data }: { data: EpisodeResponse }) {
           <div className="flex flex-wrap gap-2 text-xs">
             {data.actual.byProvider.map((g) => (
               <span key={g.key} className="rounded-lg border border-line bg-panel-2 px-2.5 py-1.5 text-muted">
-                {g.key}: <span className="font-medium text-white">{usd(g.micros / 1_000_000)}</span> · {t("ct.callCount", { n: g.calls })}
+                {g.key}: <span className="font-medium text-white">{spentText(t, usd, g.micros / 1_000_000, g.unpriced)}</span> · {t("ct.callCount", { n: g.calls })}
                 {g.calls > 0 &&
                   g.durationMs > 0 &&
                   t("ct.avg", {

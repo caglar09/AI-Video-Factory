@@ -16,6 +16,7 @@ interface PhotoOutput {
   mimeType: string;
   providerId: string;
   costMicros: number;
+  priceKnown?: false;
   cacheHit: boolean;
   draws?: number;
   galleryItemId?: string;
@@ -76,6 +77,7 @@ async function persistGalleryItem(deps: PhotoWorkDependencies, state: WorkState,
     tags: ["photo", input.mode, `photo-index:${output.index}`, "size:medium", ...(input.characterId || input.characterIds.length ? [`quality:${output.passed ? "passed" : "rejected"}`] : [])],
     providerId: output.providerId,
     costMicros: output.costMicros,
+    ...(output.priceKnown === false ? { priceKnown: false as const } : {}),
     ...(parent ? { parentId: parent } : {}),
   });
   output.galleryItemId = item.id;
@@ -264,7 +266,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             const file = result.files[0];
             if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
             draws = attempt;
-            const candidate: PhotoOutput = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, cacheHit: result.cacheHit, attempts: attempt, draws };
+            const candidate: PhotoOutput = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, ...(result.priceKnown === false ? { priceKnown: false as const } : {}), cacheHit: result.cacheHit, attempts: attempt, draws };
             const oldIndex = outputs.findIndex((output) => output.index === index);
             if (oldIndex < 0) outputs.push(candidate); else outputs[oldIndex] = candidate;
             state.input.photoOutputs = outputs;
@@ -291,7 +293,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
             });
             const file = result.files[0];
             if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
-            best = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, cacheHit: result.cacheHit };
+            best = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, ...(result.priceKnown === false ? { priceKnown: false as const } : {}), cacheHit: result.cacheHit };
             outputs.push(best);
             state.input.photoOutputs = outputs;
             await repo.saveWork(state);

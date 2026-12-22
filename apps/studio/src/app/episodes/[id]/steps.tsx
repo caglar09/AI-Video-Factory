@@ -20,6 +20,7 @@ import type { EpisodeResponse, QuotaView } from "../../../lib/types";
 import { VOICES } from "../../../lib/voices";
 import { useI18n } from "../../locale-provider";
 import { AFTER_CONCEPT, AFTER_SCRIPT, approved as isApproved, asset, costOf, draftBelow, type Act, modeOf } from "./parts";
+import { spentText, unpricedRows } from "../../../lib/limit.ts";
 
 const MODES = ["animated", "mixed", "still", "vector"] as const;
 
@@ -93,7 +94,7 @@ export function ScriptTab({ data, busy, act, focusScene }: { data: EpisodeRespon
         </span>
         {!approved && (
           <button className="btn-primary" disabled={busy || unsaved} onClick={() => act({ type: "approve-script" })}>
-            <Check size={16} /> {footage ? t("footage.plan.approve") : film ? t("film.approve") : t("script.approve")} {plain && <span className="font-normal opacity-70">({costOf(est, AFTER_SCRIPT, fmt)})</span>}
+            <Check size={16} /> {footage ? t("footage.plan.approve") : film ? t("film.approve") : t("script.approve")} {plain && <span className="font-normal opacity-70">({costOf(est, AFTER_SCRIPT, fmt, t)})</span>}
           </button>
         )}
         {approved && state.approvals?.script && !state.approvals?.concept && !state.input.autoApprove && (
@@ -350,7 +351,7 @@ export function ConceptTab({ data, busy, act }: { data: EpisodeResponse; busy: b
             onClick={() => act({ type: "approve-concept" })}
           >
             <Clapperboard size={16} /> {t("concept.approve")}{" "}
-            <span className="font-normal opacity-70">({costOf(est, AFTER_CONCEPT, fmt)})</span>
+            <span className="font-normal opacity-70">({costOf(est, AFTER_CONCEPT, fmt, t)})</span>
           </button>
         </div>
       )}
@@ -603,6 +604,7 @@ export function ShotsTab({ data, busy, act, workspace = false, active = true, is
   const failedQa = shots.filter((s) => !state.archives?.[s.id] && state.qa?.[s.id] && !state.qa[s.id]!.passed).map((s) => s.id);
   const kfRow = data.estimates[modeOf(state.input)].rows.find((r) => r.stage === "keyframes");
   const perFrame = kfRow && kfRow.quantity ? kfRow.costUsd / kfRow.quantity : 0;
+  const frameUnpriced = unpricedRows(kfRow ? [kfRow] : []);
   if (!shots.length && !workspace) return <Empty>{t("shots.empty")}</Empty>;
 
   // Shift ile tıklama: son seçilen çekimden buna kadar aralık seçilir (sahne aralığını yeniden oluşturmak için).
@@ -634,6 +636,7 @@ export function ShotsTab({ data, busy, act, workspace = false, active = true, is
   const findings = [...picked].some((id) => reviewOf(id)?.issues.length);
   const shotsRow = data.estimates[modeOf(state.input)].rows.find((r) => r.stage === "shots");
   const perScene = shotsRow && shotsRow.quantity ? shotsRow.costUsd / shotsRow.quantity : 0;
+  const sceneUnpriced = unpricedRows(shotsRow ? [shotsRow] : []);
   const inspector = current && <ShotDetail state={state} shot={current} index={shots.indexOf(current)} total={shots.length} inline={workspace} onPlay={playFrom && (() => playFrom(current.id))} onClose={() => setOpen(undefined)} onMove={d => setOpen(shots[(shots.indexOf(current) + d + shots.length) % shots.length]!.id)} />;
 
   return (
@@ -707,7 +710,7 @@ export function ShotsTab({ data, busy, act, workspace = false, active = true, is
                   <RefreshCw size={14} />{" "}
                   {t("prod.redraw", {
                     n: picked.size,
-                    usd: usd(perFrame * picked.size),
+                    usd: spentText(t, usd, perFrame * picked.size, frameUnpriced),
                   })}
                 </button>
               </>
@@ -752,7 +755,7 @@ export function ShotsTab({ data, busy, act, workspace = false, active = true, is
                     setNote("");
                   }}
                 >
-                  <Wand2 size={14} /> {t("prod.replan", { n: scenesPicked, usd: usd(perScene * scenesPicked) })}
+                  <Wand2 size={14} /> {t("prod.replan", { n: scenesPicked, usd: spentText(t, usd, perScene * scenesPicked, sceneUnpriced) })}
                 </button>
               </div>
             </>

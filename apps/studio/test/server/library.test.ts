@@ -56,9 +56,10 @@ describe("library discovery and recorded-state queues", () => {
       { episodeId: "a", capability: "llm" as const, estimateMicros: 500_000 },
       { episodeId: "a", capability: "llm" as const, estimateMicros: 8_000_000, cacheHit: true },
       { episodeId: "other", capability: "t2i" as const, estimateMicros: 9_000_000 },
+      { episodeId: "a", capability: "t2i" as const, estimateMicros: 0, priceKnown: false as const },
     ].map(e => ({ at: "t", providerId: "provider", requestHash: "hash", cacheHit: false, ...e }));
     const costs = libraryCosts([episode("a"), episode("b")], entries);
-    expect(costs.byId.get("a")).toEqual({ media: 2_000_000, agents: 500_000, total: 2_500_000 });
+    expect(costs.byId.get("a")).toEqual({ unpriced: 1, media: 2_000_000, agents: 500_000, total: 2_500_000 });
     expect(costs.byId.get("b")?.total).toBe(0);
     expect([costs.media, costs.agents, costs.total, costs.budget]).toEqual([2_000_000, 500_000, 2_500_000, 10]);
     expect(libraryCosts([], entries).total).toBe(0);

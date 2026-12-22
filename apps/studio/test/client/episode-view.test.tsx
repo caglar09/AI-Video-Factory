@@ -235,7 +235,7 @@ describe("EpisodeView: durum panelleri", () => {
         status: { status: "running", stage: "keyframes" },
         progress: { stage: "keyframes", label: "kare", done: 3, total: 12, etaSec: 90 },
         job: { label: "job.produce", status: "running", log: [], startedAt: "t" },
-        actual: { byStage: [{ key: "style", calls: 1, cacheHits: 0, failures: 0, micros: 120_000, durationMs: 0, units: 1 }], byProvider: [] },
+        actual: { byStage: [{ key: "style", calls: 1, cacheHits: 0, failures: 0, micros: 120_000, durationMs: 0, units: 1 }, { key: "cast", calls: 1, cacheHits: 0, failures: 0, micros: 0, unpriced: 1, durationMs: 0, units: 1 }], byProvider: [] },
       }),
     );
     // Çalışan bölümde varsayılan sekme günlük.

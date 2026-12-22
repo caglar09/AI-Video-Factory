@@ -19,6 +19,7 @@ import { OverviewTab } from "./overview";
 import { Badge, Bar, gateTab, modeOf, nextWork, STAGE_GROUPS, STATUS_TONE, StatusIcon, stageKey, TABS, tabsOf, type Act, type Tab } from "./parts";
 import { ConceptTab, ScriptTab, ShotsTab } from "./steps";
 import { YoutubeTab } from "./youtube-report";
+import { spentText, unpricedOf } from "../../../lib/limit.ts";
 
 export function EpisodeView({ id }: { id: string }) {
   const { t } = useI18n();
@@ -270,6 +271,7 @@ function Header({ data, act }: { data: EpisodeResponse; act: Act }) {
   const { t, fmt } = useI18n();
   const { state, spentUsd, claudeUsd, status } = data;
   const limit = state.input.budgetUsd;
+  const unpriced = unpricedOf(data.actual.byStage);
   const pct = limit === undefined ? undefined : Math.min(100, (spentUsd / limit) * 100);
   return (
     <div className="grid gap-3">
@@ -291,12 +293,12 @@ function Header({ data, act }: { data: EpisodeResponse; act: Act }) {
         <div className="w-full text-sm sm:w-60 sm:text-right">
           <div className="text-xs text-muted">{t("ep.spentCap")}</div>
           <div className="font-semibold tabular-nums">
-            {fmt.usd(spentUsd)} <span className="font-normal text-muted">/ {limit === undefined ? t("limit.none") : fmt.usd(limit)}</span>
+            {spentText(t, fmt.usd, spentUsd, unpriced)} <span className="font-normal text-muted">/ {limit === undefined ? t("limit.none") : fmt.usd(limit)}</span>
           </div>
           <div className="text-[11px] text-muted" title={t("ep.claudeHint")}>
             {t("ep.claude", { usd: fmt.usd(claudeUsd) })}
           </div>
-          <div className="text-xs font-medium">{t("next.total", { usd: fmt.usd(spentUsd + claudeUsd) })}</div>
+          <div className="text-xs font-medium">{t("next.total", { usd: spentText(t, fmt.usd, spentUsd + claudeUsd, unpriced) })}</div>
           {pct !== undefined && <Bar value={pct} tone={pct > 90 ? "bg-bad" : "bg-accent"} className="mt-1.5" />}
         </div>
       </div>
@@ -310,7 +312,7 @@ function PipelineRail({ data, onStage }: { data: EpisodeResponse; onStage: (s: S
   const { t, fmt } = useI18n();
   const { state, status, progress } = data;
   const est = data.estimates[modeOf(state.input)];
-  const actual = new Map(data.actual.byStage.map((g) => [g.key, g.micros / 1_000_000]));
+  const actual = new Map(data.actual.byStage.map((g) => [g.key, g]));
   const estOf = (s: Stage) => est.rows.filter((r) => r.stage === s).reduce((n, r) => n + r.seconds, 0);
 
   const stageStatus = (s: Stage) => {
@@ -359,7 +361,7 @@ function PipelineRail({ data, onStage }: { data: EpisodeResponse; onStage: (s: S
                             ? fmt.duration(stat.durationMs / 1000)
                             : t("pipe.est", { v: fmt.duration(estOf(s)) })}
                       </div>
-                      <div className="truncate text-[10px] text-muted tabular-nums">{cost ? fmt.usd(cost) : " "}</div>
+                      <div className="truncate text-[10px] text-muted tabular-nums">{cost && (cost.micros || cost.unpriced) ? spentText(t, fmt.usd, cost.micros / 1_000_000, cost.unpriced) : " "}</div>
                       {p && (
                         <span className="absolute inset-x-0 bottom-0 h-0.5 bg-run/20">
                           <span
@@ -533,6 +535,6 @@ function WorkPreview({ data }: { data: EpisodeResponse }) {
   return <div className="grid gap-1 text-xs text-muted" aria-label={t("next.work", { stages: work.stages.map(s => t(stageKey(s))).join(", ") })}>
     {data.status.status === "waiting" && <p>{t("next.reviewOnly")}</p>}
     {data.status.status === "idle" && !data.state.script && <p>{t("next.scriptHint")}</p>}
-    {work.stages.length ? <><p>{t("next.work", { stages: work.stages.map(s => t(stageKey(s))).join(", ") })}</p><p>{t("next.estimate", { usd: fmt.usd(work.usd), time: fmt.duration(work.seconds) })}</p><p>{t(work.local ? "next.local" : "next.paid")}</p></> : <p>{t("next.gate")}</p>}
+    {work.stages.length ? <><p>{t("next.work", { stages: work.stages.map(s => t(stageKey(s))).join(", ") })}</p><p>{t("next.estimate", { usd: spentText(t, fmt.usd, work.usd, work.unpriced), time: fmt.duration(work.seconds) })}</p><p>{t(work.local ? "next.local" : "next.paid")}</p></> : <p>{t("next.gate")}</p>}
   </div>;
 }

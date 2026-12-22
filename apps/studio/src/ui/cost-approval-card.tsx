@@ -36,6 +36,8 @@ export function CostApprovalCard({ request, onApprove, disabled }: { request: Co
       cost={{ usd: request.ceilingUsd, priceKnown: true, unknownProviders: [], ceiling: true }}
       note={t("cost.approve.note")}
     >
+      {/* Daha önce harcama varsa "en çok" tutarı yalnız yeni harcamadır: toplamı ayrıca söyle. */}
+      {request.spentUsd > 0 && <p>{t("cost.spentSoFar", { usd: money(request.spentUsd, locale), total: money(request.spentUsd + request.ceilingUsd, locale) })}</p>}
       <LimitNote services={request.unknownProviders} />
       {error && <p role="alert" className="text-bad">{error}</p>}
     </OnayKarti>

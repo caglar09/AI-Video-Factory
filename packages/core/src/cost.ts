@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { formatUsd, type Micros } from "./money.ts";
 
 /*
  * Harcama onayı (plan §7.10, seçim C): sınır yazılmamışsa fiyatı bilinen ücretli çağrıdan önce tutar bir kez sorulur.
@@ -39,3 +40,29 @@ export const approvalCeilingUsd = (amount: number): number => centsUp(amount * A
 
 /** Onaylı bir işin toplam harcama tavanı. */
 export const approvalCapUsd = (approval: CostApproval): number => (approval.spentUsd ?? 0) + approvalCeilingUsd(approval.usd);
+
+export const UNPRICED_LABEL = { tr: "fiyat bildirmiyor", en: "price not reported" } as const;
+
+/** Harcama yazısı: fiyatı bilinmeyen harcama varsa $0 yazılmaz, bilinen tutar ayrı durur (plan §7.10). */
+export function spendLabel(micros: Micros, unpriced: number | boolean | undefined, label: string = UNPRICED_LABEL.tr): string {
+  if (!unpriced) return formatUsd(micros);
+  return micros > 0 ? `${formatUsd(micros)} + ${label}` : label;
+}
+
+const AMOUNT_KEYS = ["costMicros", "paidImageCostMicroUsd", "micros", "estimateMicros"];
+
+/**
+ * CLI ve MCP'nin ham kayıt çıktıları için: `priceKnown: false` (ya da `unpriced` sayılı) kayıtta sıfır tutar `null` olur
+ * ve yanına "fiyat bildirmiyor" yazılır.
+ */
+export function markUnpriced<T>(value: T, label: string = UNPRICED_LABEL.tr): T {
+  if (Array.isArray(value)) return value.map((item) => markUnpriced(item, label)) as T;
+  if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) out[key] = markUnpriced(item, label);
+  if (out.priceKnown === false || (typeof out.unpriced === "number" && out.unpriced > 0)) {
+    for (const key of AMOUNT_KEYS) if (out[key] === 0) out[key] = null;
+    out.price = label;
+  }
+  return out as T;
+}

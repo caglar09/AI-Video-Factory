@@ -22,6 +22,8 @@ const fake = vi.hoisted(() => {
     imageBytes: undefined as Uint8Array | undefined,
     /** Ağ geçidi bu dolu olduğunda üretim yerine onu fırlatır. */
     generateError: undefined as Error | undefined,
+    /** Üretim sonucuna eklenir (fiyatı bilinmeyen sonuç gibi). */
+    generateExtra: {} as Record<string, unknown>,
     pipelines: [] as Record<string, unknown>[],
     dbUrls: [] as string[],
     dbRecords: [] as unknown[],
@@ -42,7 +44,7 @@ const fake = vi.hoisted(() => {
       this.generated.push([req, run]);
       if (state.generateError) throw state.generateError;
       await this.opts.store?.put("assets/x.png", state.imageBytes ?? new Uint8Array([1, 2, 3]), "image/png");
-      return { providerId: "fake:p", costMicros: 1_250_000, cacheHit: false, files: [{ key: "assets/x.png", uri: "assets/x.png", mimeType: "image/png" }], words: req.capability === "tts" ? [{}, {}] : undefined };
+      return { providerId: "fake:p", costMicros: 1_250_000, cacheHit: false, files: [{ key: "assets/x.png", uri: "assets/x.png", mimeType: "image/png" }], words: req.capability === "tts" ? [{}, {}] : undefined, ...state.generateExtra };
     }
   }
   class FakePipeline {
@@ -61,6 +63,9 @@ const fake = vi.hoisted(() => {
     }
     async spent() {
       return 3_500_000;
+    }
+    async list() {
+      return [];
     }
     async record(e: unknown) {
       state.dbRecords.push(e);
@@ -133,7 +138,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "ys-cli-"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "4.5.6" }));
   process.chdir(dir);
-  Object.assign(fake.state, { providers: [], skipped: [], gateways: [], planResult: [], imageBytes: undefined, generateError: undefined, pipelines: [], dbUrls: [], dbRecords: [], curateCalls: 0 });
+  Object.assign(fake.state, { providers: [], skipped: [], gateways: [], planResult: [], imageBytes: undefined, generateError: undefined, generateExtra: {}, pipelines: [], dbUrls: [], dbRecords: [], curateCalls: 0 });
   episodeMod.episodeCommand.mockReset();
   episodeMod.renderDemo.mockReset();
   doctorMod.doctorCommand.mockClear();
@@ -836,5 +841,46 @@ describe("bank --models", () => {
     expect((fake.state.pipelines.at(-1) as { agentDeps: { models?: unknown } }).agentDeps.models).toEqual({ "asset-gate": "claude-haiku-5-5" });
     expect((await cli("bank", "--models", "{bozuk")).code).not.toBe(0);
     expect((await cli("bank", "--models", JSON.stringify({ yok: "x" }))).code).not.toBe(0);
+  });
+});
+
+describe("fiyatı bilinmeyen harcama ve bölüm sınırı", () => {
+  it("cost fiyat bildirmeyen çağrıyı tutar diye yazmaz", async () => {
+    mkdirSync(join(dir, ".data"));
+    writeFileSync(join(dir, ".data", "ledger.jsonl"), JSON.stringify({ at: "t", providerId: "omni:x", capability: "t2i", estimateMicros: 0, cacheHit: false, requestHash: "h", priceKnown: false }) + "\n");
+    const r = await cli("cost");
+    expect(r.out).toMatch(/omni:x.*fiyat bildirmiyor/);
+    expect(r.out).not.toContain("$0.00");
+  });
+
+  it("--episode verilip --budget verilmeyince bölümün sınırı kullanılır; bölüm okunamazsa sınır yok", async () => {
+    const { EpisodeRepo } = await import("@ys/pipeline");
+    await new EpisodeRepo(new FsAssetStore(join(dir, ".data", "assets"))).save({ id: "lim", createdAt: "t", input: { topic: "x", lang: "tr", targetSec: 60, width: 1920, height: 1080, fps: 30, tier: "economy", aiClipRatio: 0, budgetUsd: 2 }, done: {}, approvals: {}, agentCostUsd: 0 } as never);
+    expect((await cli("image", "--prompt", "x", "--episode", "lim")).code).toBe(0);
+    expect(lastGateway().generated[0]![1].budgetCapMicros).toBe(2_000_000);
+    expect((await cli("image", "--prompt", "x", "--episode", "yok")).code).toBe(0);
+    expect(lastGateway().generated[0]![1].budgetCapMicros).toBeUndefined();
+  });
+
+  it("onay gerektiren tek çağrı --budget yolunu söyler", async () => {
+    const { CostApprovalRequiredError } = await import("@ys/media-gateway");
+    fake.state.generateError = new CostApprovalRequiredError("fake:p", "t2i", 200_000, 0, undefined, []);
+    const r = await cli("image", "--prompt", "x");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("--budget <USD>");
+  });
+
+  it("dry-run ve sonuç fiyatı bilinmeyen serviste sayı yazmaz", async () => {
+    const project = await new ProjectRepo(new FsAssetStore(join(dir, ".data", "assets"))).create("Unpriced");
+    fake.state.planResult = [{ adapter: { id: "omni:x", price: { unit: "unknown" } } as { id: string }, estimateMicros: 0, score: 1 }];
+    for (const args of [["photo", "new", project.id, "--prompt", "A chair", "--dry-run"], ["game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--dry-run"]]) {
+      const r = await cli(...args);
+      expect(r.code, r.fail).toBe(0);
+      expect(JSON.parse(r.out)).toMatchObject({ estimateMicroUsd: null, priceKnown: false, providers: [{ perItemMicroUsd: null }] });
+    }
+    fake.state.imageBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAE0lEQVQImWP4z8DAAMIQguH/fwAo6QT8hsFn7wAAAABJRU5ErkJggg==", "base64");
+    fake.state.generateExtra = { costMicros: 0, priceKnown: false };
+    const made = await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--max-cost-usd", "5");
+    expect(JSON.parse(made.out).paidImageCostMicroUsd).toBeNull();
   });
 });

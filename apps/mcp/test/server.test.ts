@@ -336,6 +336,12 @@ describe("apps/mcp server and jobs", () => {
       expect(body.lastError).toMatchObject({ stage: "render", message: "No video" });
       expect(body.costs).toMatchObject({ budgetUsd: 20, spentUsd: 1.5, claudeUsd: 0.4, agentCostUsd: 0.12 });
 
+      // Yalnız fiyatı bilinmeyen harcama: tutar 0 yazılmaz.
+      await repo.save(makeState("ep-unpriced"));
+      entries.push({ at: "2026-11-10T10:04:00.000Z", episodeId: "ep-unpriced", providerId: "omni:x", capability: "t2i", estimateMicros: 0, cacheHit: false, requestHash: "h4", priceKnown: false });
+      const unpriced = await conn.client.callTool({ name: "episode_show", arguments: { episodeId: "ep-unpriced" } });
+      expect((unpriced.structuredContent as { costs: unknown }).costs).toMatchObject({ spentUsd: null, unpriced: 1, price: "price not reported" });
+
       // Düz metin lastError (text alanı olmadan) ve çalışan job ile episode_show
       await repo.save(makeState("ep-plain-err", { lastError: { stage: "style", message: "Raw failure", at: "t" } }));
       const plain = await conn.client.callTool({ name: "episode_show", arguments: { episodeId: "ep-plain-err" } });

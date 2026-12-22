@@ -184,9 +184,12 @@ export function rankProviders(
   return ranked.filter((r) => r.adapter.id === primary || billingOfAdapter(r.adapter) !== "paid");
 }
 
-/** Sağlayıcının ücret türü: fiyat bildirmiyorsa bilinmiyor; açıkça belirtilmediyse yerel ücretsiz, diğerleri ücretli sayılır. */
+/**
+ * Sağlayıcının ücret türü: açıkça belirtilen geçerlidir (fiyatsız "ücretli" servis ücretli kalır); belirtilmemişse fiyat
+ * bildirmeyen bilinmiyor, yerel ücretsiz, diğerleri ücretli sayılır.
+ */
 export const billingOfAdapter = (a: Pick<ProviderAdapter, "billing" | "local"> & { price?: ProviderAdapter["price"] }): Billing =>
-  a.price?.unit === "unknown" ? "unknown" : a.billing ?? (a.local ? "free" : "paid");
+  a.billing ?? (a.price?.unit === "unknown" ? "unknown" : a.local ? "free" : "paid");
 
 /**
  * Görev yönlendirmesinden yetenek → sağlayıcı sırası üretir (`GatewayOptions.routing`). Sıra elle yazılmışsa yalnız

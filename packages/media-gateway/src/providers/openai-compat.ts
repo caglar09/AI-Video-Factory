@@ -123,7 +123,8 @@ export class OpenAiCompatImageAdapter implements ProviderAdapter {
     if (instance.billing.kind === "paid") {
       this.billing = "paid";
       // user-entered price
-      this.price = { unit: "per_output", usd: toDollars(instance.billing.t2iPerImage ?? 0) };
+      const usd = instance.billing.t2iPerImage;
+      this.price = usd === undefined ? { unit: "unknown" } : { unit: "per_output", usd: toDollars(usd) };
     } else {
       this.billing = instance.billing.kind;
       this.price = { unit: instance.billing.kind };
@@ -250,7 +251,8 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
     if (instance.billing.kind === "paid") {
       this.billing = "paid";
       // user-entered price
-      this.price = { unit: "per_1k_chars", usd: toDollars(instance.billing.ttsPer1kChars ?? 0) };
+      const usd = instance.billing.ttsPer1kChars;
+      this.price = usd === undefined ? { unit: "unknown" } : { unit: "per_1k_chars", usd: toDollars(usd) };
     } else {
       this.billing = instance.billing.kind;
       this.price = { unit: instance.billing.kind };

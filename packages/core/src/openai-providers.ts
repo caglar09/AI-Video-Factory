@@ -508,7 +508,12 @@ function normalizeOptionalModel(raw: string | undefined, pattern: RegExp): strin
 }
 
 /** Tek bir OpenAI uyumlu sağlayıcı tanımını doğrular ve normalleştirir (etkin yetenekler model/ses/ücret gerektirir). */
-export function normalizeOpenAiProvider(raw: unknown, options: OpenAiUrlValidationOptions = {}): OpenAiProviderConfig {
+export function normalizeOpenAiProvider(
+  raw: unknown,
+  options: OpenAiUrlValidationOptions = {},
+  /** Yalnız kayıtlı listeyi okurken: eski, fiyatsız "ücretli" resim/ses/video servisi açılır (fiyatı bilinmiyor sayılır). */
+  allowUnpricedMedia = false,
+): OpenAiProviderConfig {
   const parsed = RawOpenAiProvider.safeParse(raw);
   if (!parsed.success) {
     const rawId = raw && typeof raw === "object" && typeof (raw as { id?: unknown }).id === "string"
@@ -587,21 +592,21 @@ export function normalizeOpenAiProvider(raw: unknown, options: OpenAiUrlValidati
   }
   if (capabilities.t2i) {
     if (t2i === undefined) throw new LocalizedError(msg("api.config.openaiMissingT2iModel", { id }));
-    if (billing.kind === "paid" && billing.t2iPerImage === undefined) {
+    if (!allowUnpricedMedia && billing.kind === "paid" && billing.t2iPerImage === undefined) {
       throw new LocalizedError(msg("api.config.openaiMissingPaidPrice", { id }));
     }
   }
   if (capabilities.i2i && !capabilities.t2i) throw new LocalizedError(msg("api.config.openaiI2iNeedsT2i", { id }));
   if (capabilities.tts) {
     if (tts === undefined) throw new LocalizedError(msg("api.config.openaiMissingTtsModel", { id }));
-    if (billing.kind === "paid" && billing.ttsPer1kChars === undefined) {
+    if (!allowUnpricedMedia && billing.kind === "paid" && billing.ttsPer1kChars === undefined) {
       throw new LocalizedError(msg("api.config.openaiMissingPaidPrice", { id }));
     }
   }
 
   if (capabilities.video) {
     if (video === undefined) throw new LocalizedError(msg("api.config.openaiMissingVideoModel", { id }));
-    if (billing.kind === "paid" && billing.videoPerSec === undefined) {
+    if (!allowUnpricedMedia && billing.kind === "paid" && billing.videoPerSec === undefined) {
       throw new LocalizedError(msg("api.config.openaiMissingPaidPrice", { id }));
     }
   }
@@ -674,7 +679,7 @@ export function cleanOpenAiProvidersWithWarnings(
       ? (item as { id: string }).id.trim() || undefined
       : undefined;
     try {
-      const clean = normalizeOpenAiProvider(item, options);
+      const clean = normalizeOpenAiProvider(item, options, true);
       if (seen.has(clean.id)) {
         warnings.push({ id: clean.id, reason: msg("api.config.openaiDuplicateId", { id: clean.id }) });
         continue;

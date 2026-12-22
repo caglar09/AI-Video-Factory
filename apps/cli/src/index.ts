@@ -1,7 +1,29 @@
+import type { AssetStore } from "@ys/storage";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { type CostApproval, AgentModelOverrides, BudgetTier, Capability, CharacterWorkInput, GameAssetInput as GameAssetInputSchema, Model3dWorkInput, NewCharacter, parseGameAssetProductionInput, parsePhotoWorkInput, PhotoWorkInput, Quality, setRuntimeEnv, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
+import {
+  type CostApproval,
+  AgentModelOverrides,
+  BudgetTier,
+  Capability,
+  CharacterWorkInput,
+  GameAssetInput as GameAssetInputSchema,
+  Model3dWorkInput,
+  NewCharacter,
+  parseGameAssetProductionInput,
+  parsePhotoWorkInput,
+  PhotoWorkInput,
+  Quality,
+  setRuntimeEnv,
+  STYLE_PACKS,
+  formatUsd,
+  trText,
+  usd,
+  markUnpriced,
+  spendLabel,
+  UNPRICED_LABEL,
+} from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
   createProvidersFromEnv,
@@ -12,9 +34,11 @@ import {
   type GenerationRequest,
   type RefInput,
   type RunOptions,
+  unpricedCalls,
+  CostApprovalRequiredError,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
-import { approveWorkCost } from "@ys/pipeline/service";
+import { approveWorkCost, EpisodeRepo, spendLimits } from "@ys/pipeline/service";
 import { acquireLockForKey, characterWorkRunning, CharacterRepository, CharacterWorkModule, createMediaRouting, GameAssetWorkModule, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { isLocalizedError, LocalizedError, msg } from "@ys/core/messages";
@@ -131,6 +155,13 @@ async function ensurePreviewApproved(repo: ProjectRepo, work: { projectId: strin
   if (!approve) return;
   work.approved.preview ??= new Date().toISOString();
   await repo.saveWork(work);
+}
+
+/** `--episode` ile verilen bölümün sınırı ya da onayı; bölüm okunamazsa boş (ücretli çağrı yapılmaz). */
+async function episodeLimits(store: AssetStore, episodeId: string | undefined): Promise<ReturnType<typeof spendLimits>> {
+  if (!episodeId) return {};
+  const state = await new EpisodeRepo(store).load(episodeId).catch(() => undefined);
+  return state ? spendLimits(state.input.budgetUsd, state.costApproval) : {};
 }
 
 /** Sınır yazılmamış ücretli iş durduysa nasıl onaylanacağını söyler (JSON çıktısını bozmamak için stderr). */
@@ -334,24 +365,29 @@ async function main(): Promise<void> {
 
   if (command === "cost") {
     if (!(ledger instanceof JsonlLedger)) {
-      console.log(values.episode ? formatUsd(await ledger.spent(values.episode)) : "--episode gerekli (LEDGER=db)");
+      console.log(values.episode ? spendLabel(await ledger.spent(values.episode), unpricedCalls(await ledger.list(values.episode), values.episode)) : "--episode gerekli (LEDGER=db)");
       return;
     }
     const entries = (await ledger.all()).filter((e) => !values.episode || e.episodeId === values.episode);
-    const byProvider = new Map<string, { n: number; micros: number; hits: number }>();
+    const byProvider = new Map<string, { n: number; micros: number; hits: number; unpriced: number }>();
     for (const e of entries) {
-      const row = byProvider.get(e.providerId) ?? { n: 0, micros: 0, hits: 0 };
+      const row = byProvider.get(e.providerId) ?? { n: 0, micros: 0, hits: 0, unpriced: 0 };
       row.n++;
       if (e.cacheHit) row.hits++;
-      else row.micros += e.estimateMicros;
+      else {
+        row.micros += e.estimateMicros;
+        if (e.priceKnown === false) row.unpriced++;
+      }
       byProvider.set(e.providerId, row);
     }
     let total = 0;
+    let unpriced = 0;
     for (const [id, r] of byProvider) {
       total += r.micros;
-      console.log(`  ${id.padEnd(28)} ${String(r.n).padStart(4)} çağrı  ${String(r.hits).padStart(4)} önbellek  ${formatUsd(r.micros)}`);
+      unpriced += r.unpriced;
+      console.log(`  ${id.padEnd(28)} ${String(r.n).padStart(4)} çağrı  ${String(r.hits).padStart(4)} önbellek  ${spendLabel(r.micros, r.unpriced)}`);
     }
-    console.log(`  ${"TOPLAM".padEnd(28)} ${formatUsd(total)}`);
+    console.log(`  ${"TOPLAM".padEnd(28)} ${spendLabel(total, unpriced)}`);
     return;
   }
 
@@ -582,7 +618,7 @@ async function main(): Promise<void> {
           },
           { tier: input.tier, useLocal: !values["no-local"], allow: input.providerId ? [input.providerId] : undefined },
         );
-        console.log(JSON.stringify({ projectId, count, capability: hasRefs ? "i2i_multiref" : "t2i", estimateMicroUsd: plan[0] ? plan[0].estimateMicros * count : null, providers: plan.map(({ adapter, estimateMicros }) => ({ id: adapter.id, perItemMicroUsd: estimateMicros })) }, null, 2));
+        console.log(JSON.stringify({ projectId, count, capability: hasRefs ? "i2i_multiref" : "t2i", estimateMicroUsd: plan[0] && plan[0].adapter.price?.unit !== "unknown" ? plan[0].estimateMicros * count : null, ...(plan[0]?.adapter.price?.unit === "unknown" ? { priceKnown: false, price: UNPRICED_LABEL.tr } : {}), providers: plan.map(({ adapter, estimateMicros }) => ({ id: adapter.id, perItemMicroUsd: adapter.price?.unit === "unknown" ? null : estimateMicros })) }, null, 2));
         return;
       }
       const work = state ?? await repo.createWork(projectId, "photo", input);
@@ -595,7 +631,7 @@ async function main(): Promise<void> {
         onQualityResult: qualityDeps.onAgentResult,
         onQualityFailure: qualityDeps.onAgentFailure,
       }), { from: values.from });
-      console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: completed.costRequest, outputs: completed.input.photoOutputs }, null, 2));
+      console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: completed.costRequest, outputs: markUnpriced(completed.input.photoOutputs) }, null, 2));
       printCostWait("photo", completed);
     };
     if (positionals[1] === "run") {
@@ -639,7 +675,7 @@ async function main(): Promise<void> {
       if (!existing && values["dry-run"]) {
         const hasRefs = Boolean(input.characterId || input.characterIds.length);
         const plan = gateway.plan({ capability: hasRefs ? "i2i_multiref" : "t2i", quality: "standard", ...(input.providerId ? { providerId: input.providerId } : {}), prompt: input.description }, { tier: "economy", useLocal: true, allow: input.providerId ? [input.providerId] : undefined });
-        console.log(JSON.stringify({ projectId, count: input.count, assetType: input.assetType, styleLockId: input.styleLockId, styleDescription: input.styleDescription, maxCostMicroUsd: input.maxCostMicroUsd, estimateMicroUsd: plan[0] ? plan[0].estimateMicros * input.count : null, providers: plan.map(({ adapter, estimateMicros }) => ({ id: adapter.id, perItemMicroUsd: estimateMicros })) }, null, 2));
+        console.log(JSON.stringify({ projectId, count: input.count, assetType: input.assetType, styleLockId: input.styleLockId, styleDescription: input.styleDescription, maxCostMicroUsd: input.maxCostMicroUsd, estimateMicroUsd: plan[0] && plan[0].adapter.price?.unit !== "unknown" ? plan[0].estimateMicros * input.count : null, ...(plan[0]?.adapter.price?.unit === "unknown" ? { priceKnown: false, price: UNPRICED_LABEL.tr } : {}), providers: plan.map(({ adapter, estimateMicros }) => ({ id: adapter.id, perItemMicroUsd: adapter.price?.unit === "unknown" ? null : estimateMicros })) }, null, 2));
         return;
       }
       const state = existing ?? await repo.createWork(projectId, "game-asset", input);
@@ -650,7 +686,7 @@ async function main(): Promise<void> {
         return parsed;
       });
       const completed = await runWork(store, state, GameAssetWorkModule({ store, gateway, retryItems }), only ? { only } : { from: values.from });
-      if (!quiet) console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: completed.costRequest, items: completed.items, paidImageCostMicroUsd: completed.paidImageCostMicroUsd }, null, 2));
+      if (!quiet) console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: completed.costRequest, items: markUnpriced(completed.items), paidImageCostMicroUsd: completed.items?.some((item) => item.priceKnown === false) && !completed.paidImageCostMicroUsd ? null : completed.paidImageCostMicroUsd }, null, 2));
       printCostWait("game-asset", completed);
       return completed;
     };
@@ -712,7 +748,7 @@ async function main(): Promise<void> {
         const work = state ?? await repo.createWork(projectId, "character", input);
         const agentDeps = await characterAgentDependencies(store, ledger, work.id, console.error);
         const completed = await runWork(store, work, CharacterWorkModule({ store, gateway, ...agentDeps }), { from: values.from, only: values.only });
-        console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: completed.costRequest, identityCard: await characters.getIdentityCard(characterId) }, null, 2));
+        console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: completed.costRequest, identityCard: markUnpriced(await characters.getIdentityCard(characterId)) }, null, 2));
         printCostWait("character", completed);
       } finally {
         await release();
@@ -735,8 +771,11 @@ async function main(): Promise<void> {
     },
     episodeId: values.episode,
     stage: `cli:${command}`,
-    // Bölüm verilmişse sınır bölümün defterine, verilmemişse bu tek çağrının tutarına uygulanır.
-    budgetCapMicros: values.budget ? usd(positive("--budget", values.budget)) : undefined,
+    // Bölüm verilmişse sınır bölümün defterine, verilmemişse bu tek çağrının tutarına uygulanır. --budget yoksa
+    // bölümün kendi sınırı ya da onayı geçerlidir.
+    ...(values.budget
+      ? { budgetCapMicros: usd(positive("--budget", values.budget)) }
+      : await episodeLimits(store, values.episode)),
     noCache: values["no-cache"],
   };
 
@@ -744,7 +783,7 @@ async function main(): Promise<void> {
     const ranked = gateway.plan(req, run.policy);
     if (ranked.length === 0) console.log("Uygun sağlayıcı yok.");
     ranked.forEach((r, i) =>
-      console.log(`${i + 1}. ${r.adapter.id.padEnd(28)} ~${formatUsd(r.estimateMicros).padEnd(10)} skor=${r.score.toFixed(2)}`),
+      console.log(`${i + 1}. ${r.adapter.id.padEnd(28)} ~${spendLabel(r.estimateMicros, r.adapter.price?.unit === "unknown").padEnd(10)} skor=${r.score.toFixed(2)}`),
     );
     return;
   }
@@ -754,7 +793,7 @@ async function main(): Promise<void> {
     JSON.stringify(
       {
         provider: result.providerId,
-        cost: formatUsd(result.costMicros),
+        cost: spendLabel(result.costMicros, result.priceKnown === false),
         cacheHit: result.cacheHit,
         files: result.files.map((f) => f.uri),
         words: result.words?.length,
@@ -780,5 +819,8 @@ main()
   .then(() => exit(Number(process.exitCode ?? 0)))
   .catch(async (e: unknown) => {
     console.error(e instanceof Error ? e.message : e);
+    if (e instanceof CostApprovalRequiredError) {
+      console.error("Onay vermek için komuta --budget <USD> ekleyin (ya da sınırı/onayı olan bölümü --episode ile verin).");
+    }
     await exit(1);
   });

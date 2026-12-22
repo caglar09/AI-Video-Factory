@@ -114,7 +114,7 @@ interface SlotProgress {
   bestItemId?: string;
   scores?: GateScores;
   passed?: boolean;
-  pending?: { attempt: number; fileKey: string; mimeType: string; prompt: string; providerId: string; costMicros: number; scores?: GateScores };
+  pending?: { attempt: number; fileKey: string; mimeType: string; prompt: string; providerId: string; costMicros: number; priceKnown?: false; scores?: GateScores };
 }
 
 type SlotProgressMap = Record<string, SlotProgress>;
@@ -269,7 +269,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
               const file = generated.files[0];
               if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
               draws = attempt;
-              pending = { attempt, fileKey: file.key, mimeType: file.mimeType, prompt: basePrompt, providerId: generated.providerId, costMicros: generated.costMicros };
+              pending = { attempt, fileKey: file.key, mimeType: file.mimeType, prompt: basePrompt, providerId: generated.providerId, costMicros: generated.costMicros, ...(generated.priceKnown === false ? { priceKnown: false as const } : {}) };
               progress = { attempts: draws, bestItemId, scores: bestScores, passed: bestPassed, pending };
               await saveProgress();
             }
@@ -292,7 +292,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
                 source: { kind: "character", projectId: state.projectId, workId: state.id, stage: "generate" },
                 title: `${character.name} · ${slot.label}`, prompt: pending.prompt, characterIds: [character.id],
                 tags: ["identity-card", `identity:${slot.id}`, `quality:${passed ? "passed" : "rejected"}`, identityAttempt],
-                providerId: pending.providerId, costMicros: pending.costMicros,
+                providerId: pending.providerId, costMicros: pending.costMicros, ...(pending.priceKnown === false ? { priceKnown: false as const } : {}),
               });
               if (bestItemId && bestItemId !== item.id) await deleteGalleryItem(deps.store, bestItemId);
               bestItemId = item.id;

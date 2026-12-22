@@ -10,6 +10,8 @@ import {
   redactSecrets,
   setRuntimeEnv,
   type MessageLocale,
+  markUnpriced,
+  UNPRICED_LABEL,
 } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
@@ -22,6 +24,7 @@ import {
   type CostEntry,
   type CostLedger,
   type ProviderAdapter,
+  unpricedCalls,
 } from "@ys/media-gateway";
 import {
   draftBelow,
@@ -257,6 +260,7 @@ async function buildEpisodeShowPayload(deps: McpServerDeps, episodeId: string, l
   });
   const below = draftBelow(state);
   const spentUsd = mediaSpentMicros(entries, episodeId) / 1_000_000;
+  const unpriced = unpricedCalls(entries, episodeId);
   const claudeUsd =
     entries.filter((e) => e.capability === "llm" && !e.cacheHit).reduce((n, e) => n + e.estimateMicros, 0) /
     1_000_000;
@@ -275,7 +279,9 @@ async function buildEpisodeShowPayload(deps: McpServerDeps, episodeId: string, l
     lastError: formatLastError(state, locale),
     costs: {
       budgetUsd: state.input.budgetUsd,
-      spentUsd,
+      // Fiyatı bilinmeyen harcama varsa 0 yazılmaz; bilinen tutar ayrı kalır.
+      spentUsd: unpriced && !spentUsd ? null : spentUsd,
+      ...(unpriced ? { unpriced, price: UNPRICED_LABEL[locale] } : {}),
       claudeUsd,
       agentCostUsd: state.agentCostUsd,
       byStage: groupCosts(entries, (e) => e.stage ?? "—"),
@@ -472,7 +478,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
       try {
         /* v8 ignore next */
         const rawId = (Array.isArray(variables.id) ? variables.id[0] : variables.id) ?? "";
-        const payload = redactValue(await buildEpisodeShowPayload(deps, rawId, locale));
+        const payload = redactValue(markUnpriced(await buildEpisodeShowPayload(deps, rawId, locale), UNPRICED_LABEL[locale]));
         return {
           contents: [
             {

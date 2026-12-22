@@ -47,6 +47,7 @@ export async function runGameAssetItems(state: WorkState, deps: {
       throw error;
     }
     item.paidImageCostMicroUsd += result.costMicros;
+    if (result.priceKnown === false) item.priceKnown = false;
     state.paidImageCostMicroUsd = (state.paidImageCostMicroUsd ?? 0) + result.costMicros;
     const outputKey = result.files[0]?.key;
     if (item.outputKey !== outputKey) {

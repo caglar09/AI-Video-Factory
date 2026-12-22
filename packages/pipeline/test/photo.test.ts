@@ -56,7 +56,7 @@ function fakeGateway(s: FsAssetStore) {
   const generate = vi.fn(async () => {
     const key = `assets/fake/${output++}.png`;
     await s.put(key, new Uint8Array([output]));
-    return { providerId: "fake:image", costMicros: 10, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    return { providerId: "fake:image", costMicros: 0, priceKnown: false as const, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
   });
   return { generate } as unknown as Pick<MediaGateway, "generate"> & { generate: ReturnType<typeof vi.fn> };
 }

@@ -49,6 +49,7 @@ export class DbCostLedger implements CostLedger {
       units: r.units ?? undefined,
       unitLabel: r.unitLabel ?? undefined,
       error: r.error ?? undefined,
+      ...(r.priceKnown === false ? { priceKnown: false as const } : {}),
     }));
   }
 }

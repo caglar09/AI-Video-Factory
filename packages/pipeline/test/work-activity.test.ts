@@ -369,6 +369,18 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     warning.mockRestore();
   });
 
+  it("fiyatı bilinmeyen çağrıda günlüğe tutar yazmaz", async () => {
+    const entries: { costMicros?: number; text?: { key: string } }[] = [];
+    const gateway = workGatewayWithActivity({ generate: async (_req: unknown, run: { onEvent?: (event: GatewayEvent) => void }) => {
+      run.onEvent?.({ type: "attempt", providerId: "omni:x", capability: "t2i", estimateMicros: 0, priceKnown: false, attempt: 1, total: 1 });
+      run.onEvent?.({ type: "success", providerId: "omni:x", capability: "t2i", costMicros: 0, priceKnown: false, durationMs: 5 } as GatewayEvent);
+      return {};
+    } } as never, (entry) => void entries.push(entry as never), "generate");
+    await gateway.generate({ capability: "t2i" } as never, { policy: { tier: "economy" } } as never);
+    expect(entries.map((e) => e.text?.key)).toContain("log.work.gwSuccessUnpriced");
+    expect(entries.every((e) => e.costMicros === undefined)).toBe(true);
+  });
+
   it("logs gate waits, transparency QC, and approval for GameAssetWorkModule and Model3dWorkModule", async () => {
     const store = createStore();
     const repo = new ProjectRepo(store);

@@ -51,7 +51,7 @@ export interface OpenAiTemplate {
 export const OPENAI_TEMPLATES: readonly OpenAiTemplate[] = [
   { key: "ollama", id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", chat: true, t2i: false, tts: false, video: false, billingKind: "free" },
   { key: "lm-studio", id: "lm-studio", label: "LM Studio", baseUrl: "http://localhost:1234", chat: true, t2i: false, tts: false, video: false, billingKind: "free" },
-  { key: "omniroute", id: "omniroute", label: "OmniRoute", baseUrl: "http://localhost:20128", chat: true, t2i: true, tts: true, video: true, billingKind: "free" },
+  { key: "omniroute", id: "omniroute", label: "OmniRoute", baseUrl: "http://localhost:20128", chat: true, t2i: true, tts: true, video: true, billingKind: "unknown" },
   { key: "openai", id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com", chat: true, t2i: true, tts: true, video: false, billingKind: "paid" },
   { key: "openrouter", id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", chat: true, t2i: false, tts: false, video: false, billingKind: "paid" },
   { key: "groq", id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai", chat: true, t2i: false, tts: false, video: false, billingKind: "paid" },
@@ -129,7 +129,9 @@ export function buildProviderPayload(draft: OpenAiDraft, badPriceMessage: string
     const t2iPerImage = draft.t2i ? toUsdMicros(draft.t2iUsd) : undefined;
     const ttsPer1kChars = draft.tts ? toUsdMicros(draft.ttsUsd) : undefined;
     const videoPerSec = draft.video ? toUsdMicros(draft.videoUsd) : undefined;
-    if ([chatInputPer1M, chatOutputPer1M, t2iPerImage, ttsPer1kChars, videoPerSec].some((v) => Number.isNaN(v))) {
+    // Ücretli seçilen resim, ses ve video için fiyat zorunlu; bilmeyen "bildirmiyor"u seçer.
+    const missing = (draft.t2i && t2iPerImage === undefined) || (draft.tts && ttsPer1kChars === undefined) || (draft.video && videoPerSec === undefined);
+    if (missing || [chatInputPer1M, chatOutputPer1M, t2iPerImage, ttsPer1kChars, videoPerSec].some((v) => Number.isNaN(v))) {
       throw new Error(badPriceMessage);
     }
     billing = {

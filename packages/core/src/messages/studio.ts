@@ -142,8 +142,8 @@ export const STUDIO_MESSAGES = {
     en: "A model name is required when tts capability is enabled: {id}",
   },
   "api.config.openaiMissingPaidPrice": {
-    tr: "Ücretli (paid) modda etkin her yetenek için tam sayı mikro-dolar birim fiyatı girilmelidir: {id}",
-    en: "Paid billing requires an integer micro-dollar unit price for every enabled capability: {id}",
+    tr: "Ücretli (paid) modda etkin her yetenek için tam sayı mikro-dolar birim fiyatı girilmelidir (fiyatı bilmiyorsanız “Fiyat bildirmiyor” seçin): {id}",
+    en: "Paid billing requires an integer micro-dollar unit price for every enabled capability (choose “Price not reported” if you do not know it): {id}",
   },
   "api.config.openaiInvalidBilling": {
     tr: "Geçersiz ücretlendirme veya mikro-dolar fiyat değeri: {id}",

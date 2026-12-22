@@ -88,3 +88,11 @@ describe("harcama onayı kartı", () => {
     expect(screen.queryByRole("button", { name: tr("cost.approve.action") })).toBeNull();
   });
 });
+
+describe("harcama onayı kartında önceki harcama", () => {
+  it("daha önce harcama varsa birikimli toplamı ayrıca yazar", () => {
+    renderIn(<CostApprovalCard request={{ ...request, spentUsd: 0.3 }} onApprove={async () => {}} />);
+    expect(document.body.textContent).toContain("0,30");
+    expect(document.body.textContent).toContain("0,80");
+  });
+});

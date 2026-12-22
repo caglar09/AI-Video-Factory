@@ -22,6 +22,8 @@ export interface GameAssetItemState {
   idempotencyKey: string;
   status: GameAssetItemStatus;
   paidImageCostMicroUsd: number;
+  /** Görsel fiyat bildirmeyen servisle üretildi: tutar bilinmiyor. */
+  priceKnown?: false;
   outputKey?: string;
   outputMimeType?: string;
   providerId?: string;

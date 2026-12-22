@@ -55,6 +55,12 @@ describe("game asset form", () => {
     expect(screen.getByText(/\$0\.0000 · Kullanılan: fake:image/)).toBeTruthy();
   });
 
+  it("fiyatı bilinmeyen öğede tutar yazmaz", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [], characters: [] })));
+    renderIn(<GameAssetForm initialWork={{ ...baseWork, items: [{ index: 0, status: "done", providerId: "omni:x", paidImageCostMicroUsd: 0, priceKnown: false }] }} />);
+    expect(screen.getByText(new RegExp(`${tr("limit.unpriced")} · Kullanılan: omni:x`))).toBeTruthy();
+  });
+
   it("shows localized load failures and handles empty project and character lists", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ error: "offline" }, 500) : json({ characters: [] })));
     renderIn(<GameAssetForm />);

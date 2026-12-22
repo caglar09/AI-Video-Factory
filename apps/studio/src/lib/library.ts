@@ -47,14 +47,15 @@ export function libraryHref(filters: LibraryFilters, changes: Partial<LibraryFil
 }
 
 export function libraryCosts(episodes: EpisodeSummary[], entries: CostEntry[]) {
-  const byId = new Map(episodes.map(e => [e.id, { media: 0, agents: 0, total: 0 }]));
+  const byId = new Map(episodes.map(e => [e.id, { media: 0, agents: 0, total: 0, unpriced: 0 }]));
   for (const entry of entries) {
     const cost = byId.get(entry.episodeId!);
     if (!cost || entry.cacheHit) continue;
     if (entry.capability === "llm") cost.agents += entry.estimateMicros;
     else cost.media += entry.estimateMicros;
     cost.total += entry.estimateMicros;
+    if (entry.priceKnown === false) cost.unpriced++;
   }
-  const totals = [...byId.values()].reduce((a, c) => ({ media: a.media + c.media, agents: a.agents + c.agents, total: a.total + c.total }), { media: 0, agents: 0, total: 0 });
+  const totals = [...byId.values()].reduce((a, c) => ({ media: a.media + c.media, agents: a.agents + c.agents, total: a.total + c.total, unpriced: a.unpriced + c.unpriced }), { media: 0, agents: 0, total: 0, unpriced: 0 });
   return { byId, ...totals, budget: episodes.reduce((n, e) => n + (e.input.budgetUsd ?? 0), 0) };
 }

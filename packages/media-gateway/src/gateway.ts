@@ -1,5 +1,16 @@
 import { createHash, randomBytes } from "node:crypto";
-import { errorText, formatUsd, LocalizedError, msg, type Capability, type Micros, type Msg, type Text, type WordTiming } from "@ys/core";
+import {
+  errorText,
+  formatUsd,
+  spendLabel,
+  LocalizedError,
+  msg,
+  type Capability,
+  type Micros,
+  type Msg,
+  type Text,
+  type WordTiming,
+} from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import type { CostLedger } from "./ledger.ts";
 import { billing, priceKnown } from "./pricing.ts";
@@ -60,12 +71,14 @@ export interface GeneratedAsset {
   words?: WordTiming[];
   costMicros: Micros;
   cacheHit: boolean;
+  /** Servis fiyat bildirmiyor: `costMicros` 0'dır ama "ücretsiz" demek değildir. */
+  priceKnown?: false;
 }
 
 export type GatewayEvent =
   | { type: "cache_hit"; providerId: string; capability: Capability; stage?: string; refId?: string }
-  | { type: "attempt"; providerId: string; capability: Capability; estimateMicros: Micros; stage?: string; refId?: string; attempt: number; total: number }
-  | { type: "success"; providerId: string; capability: Capability; costMicros: Micros; durationMs: number; stage?: string; refId?: string }
+  | { type: "attempt"; providerId: string; capability: Capability; estimateMicros: Micros; stage?: string; refId?: string; attempt: number; total: number; priceKnown?: false }
+  | { type: "success"; providerId: string; capability: Capability; costMicros: Micros; durationMs: number; stage?: string; refId?: string; priceKnown?: false }
   | { type: "failure"; providerId: string; capability: Capability; durationMs: number; error: Text; billed: boolean; fallback: boolean; stage?: string; refId?: string }
   | { type: "budget_skip"; providerId: string; capability: Capability; estimateMicros: Micros; stage?: string; refId?: string };
 
@@ -338,7 +351,7 @@ export class MediaGateway {
       const startedAt = Date.now();
       let result: Awaited<ReturnType<typeof adapter.generate>>;
       try {
-        this.log(`üretiliyor: ${adapter.id} ~${formatUsd(estimateMicros)}`);
+        this.log(`üretiliyor: ${adapter.id} ~${spendLabel(estimateMicros, unpriced.priceKnown === false)}`);
         emit({
           type: "attempt",
           providerId: adapter.id,
@@ -348,6 +361,7 @@ export class MediaGateway {
           refId: run.refId,
           attempt: index + 1,
           total: candidates.length,
+          ...unpriced,
         });
         result = await adapter.generate(req, {
           fetch: this.fetchFn,
@@ -495,8 +509,8 @@ export class MediaGateway {
         const entry: CacheEntry = { providerId: adapter.id, files, words: result.words };
         manifest.entries[cacheEntryKey(adapter)] = entry;
         await putJson(store, manifestKey, manifest);
-        emit({ type: "success", providerId: adapter.id, capability: req.capability, costMicros: estimateMicros, durationMs, stage: run.stage, refId: run.refId });
-        return { requestHash, ...entry, costMicros: estimateMicros, cacheHit: false };
+        emit({ type: "success", providerId: adapter.id, capability: req.capability, costMicros: estimateMicros, durationMs, stage: run.stage, refId: run.refId, ...unpriced });
+        return { requestHash, ...entry, costMicros: estimateMicros, cacheHit: false, ...unpriced };
       } finally {
         release();
       }

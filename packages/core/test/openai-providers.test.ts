@@ -739,3 +739,17 @@ describe("i2i yeteneği", () => {
     expect(() => normalizeOpenAiProvider({ ...base, capabilities: { t2i: true, i2i: true, i2iMaxRefs: 0 } })).toThrow();
   });
 });
+
+describe("fiyatsız ücretli servis", () => {
+  const raw = (capability: "t2i" | "tts" | "video") => ({
+    id: "eski", label: "Eski", baseUrl: "http://localhost:20128", capabilities: { [capability]: true },
+    models: { [capability]: "m", ...(capability === "tts" ? { ttsVoice: "v" } : {}) }, billing: { kind: "paid" },
+  });
+
+  it.each(["t2i", "tts", "video"] as const)("%s: kayıt fiyat ister, önceden kaydedilmişi açılır", (capability) => {
+    expect(() => validateOpenAiProviders([raw(capability)])).toThrow();
+    const { providers, warnings } = cleanOpenAiProvidersWithWarnings([raw(capability)]);
+    expect(warnings).toEqual([]);
+    expect(providers[0]!.billing).toEqual({ kind: "paid" });
+  });
+});

@@ -9,6 +9,8 @@ import {
   usd,
   WORK_KINDS_BY_ID,
   type MessageLocale,
+  markUnpriced,
+  UNPRICED_LABEL,
 } from "@ys/core";
 import {
   CHARACTER_BANK_ID,
@@ -219,7 +221,7 @@ export function registerPhase3ToolsAndResources(
     },
     async (uri) => {
       const page = await queryStudioGallery(deps.store, { kind: "all", limit: 100 });
-      const payload = redactValue(page);
+      const payload = redactValue(markUnpriced(page, UNPRICED_LABEL[locale]));
       return {
         contents: [
           {
@@ -261,7 +263,7 @@ export function registerPhase3ToolsAndResources(
           getProjectWorkDetail({ store: deps.store, episodeRepo: deps.repo, getJob: deps.jobs.get }, found.projectId, found.id),
           getWorkOutputs({ store: deps.store }, { workId: found.id, projectId: found.projectId }),
         ]);
-        const payload = redactValue({ ...detail, outputs });
+        const payload = redactValue(markUnpriced({ ...detail, outputs }, UNPRICED_LABEL[locale]));
         return {
           contents: [
             {

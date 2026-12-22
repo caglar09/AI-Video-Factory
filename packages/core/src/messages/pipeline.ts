@@ -594,6 +594,7 @@ export const PIPELINE_MESSAGES = {
   "log.work.gwCache": { tr: "  önbellekten kullanıldı: {provider} ({capability})", en: "  used cache: {provider} ({capability})" },
   "log.work.gwAttempt": { tr: "  sağlayıcı deneniyor ({attempt}/{total}): {provider} ({capability})", en: "  trying provider ({attempt}/{total}): {provider} ({capability})" },
   "log.work.gwSuccess": { tr: "  sağlayıcı başarılı: {provider} · ${cost} · {sec} sn", en: "  provider succeeded: {provider} · ${cost} · {sec} s" },
+  "log.work.gwSuccessUnpriced": { tr: "  sağlayıcı başarılı: {provider} · fiyat bildirmiyor · {sec} sn", en: "  provider succeeded: {provider} · price not reported · {sec} s" },
   "log.work.gwFallback": { tr: "  sağlayıcı başarısız (yedek deneniyor): {provider}: {error}", en: "  provider failed (trying fallback): {provider}: {error}" },
   "log.work.gwFailed": { tr: "  sağlayıcı başarısız: {provider}: {error}", en: "  provider failed: {provider}: {error}" },
   "log.work.gwBudgetSkip": { tr: "  bütçe tavanı nedeniyle atlandı: {provider}", en: "  skipped for budget cap: {provider}" },

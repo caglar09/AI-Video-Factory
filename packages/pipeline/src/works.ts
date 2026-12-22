@@ -615,7 +615,8 @@ export interface ProjectSummary {
   byKind: Record<WorkKindId, ProjectKindCounts>;
   lastOutputAt?: string;
   lastActivityAt: string;
-  cost: { mediaMicros: number; agentMicros: number; totalMicros: number };
+  /** `unpriced`: fiyatı bilinmeyen çağrı sayısı; tutarlar onları kapsamaz. */
+  cost: { mediaMicros: number; agentMicros: number; totalMicros: number; unpriced?: number };
 }
 
 export interface CostEntryLike {
@@ -625,6 +626,7 @@ export interface CostEntryLike {
   capability: Capability;
   estimateMicros: Micros;
   cacheHit: boolean;
+  priceKnown?: false;
 }
 
 export interface ProjectSummariesOptions {
@@ -692,6 +694,7 @@ export function summarizeProject(
 
   let mediaMicros = 0;
   let agentMicros = 0;
+  let unpriced = 0;
   for (const entry of costs) {
     if (entry.cacheHit) continue;
     const matches =
@@ -701,6 +704,7 @@ export function summarizeProject(
     if (!matches) continue;
     if (entry.capability === "llm") agentMicros += entry.estimateMicros;
     else mediaMicros += entry.estimateMicros;
+    if (entry.priceKnown === false) unpriced++;
   }
 
   const dates = [project.createdAt, ...(lastOutputAt ? [lastOutputAt] : []), ...works.map((work) => work.createdAt)];
@@ -718,7 +722,7 @@ export function summarizeProject(
     byKind,
     ...(lastOutputAt ? { lastOutputAt } : {}),
     lastActivityAt,
-    cost: { mediaMicros, agentMicros, totalMicros: mediaMicros + agentMicros },
+    cost: { mediaMicros, agentMicros, totalMicros: mediaMicros + agentMicros, ...(unpriced ? { unpriced } : {}) },
   };
 }
 
