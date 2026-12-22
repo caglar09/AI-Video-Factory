@@ -1,5 +1,6 @@
 "use client";
 
+import { videoHref } from "../lib/routes";
 import { StepsStrip } from "../ui/steps-strip";
 import { Clapperboard, Trash2, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -140,7 +141,7 @@ export function FootageForm({ projectId }: { projectId?: string }) {
         setBusy(false);
         return;
       }
-      router.push(`/episodes/${body.id}`);
+      router.push(videoHref(body.id));
     } catch {
       setError(t("form.failed"));
       submitting.current = false;

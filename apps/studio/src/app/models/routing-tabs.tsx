@@ -9,9 +9,9 @@ import { TaskRouting } from "./task-routing";
 type TabId = "providers" | "catalog" | "routing";
 
 /** Ayarlar → Modeller: 1 Sağlayıcılar → 2 Model kataloğu → 3 Görev yönlendirme. */
-export function RoutingTabs({ children }: { children: ReactNode }) {
+export function RoutingTabs({ children, initialTab = "providers" }: { children: ReactNode; initialTab?: TabId }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<TabId>("providers");
+  const [tab, setTab] = useState<TabId>(initialTab);
   const tabs = [
     { id: "providers", label: `1. ${t("route.tab.providers")}` },
     { id: "catalog", label: `2. ${t("route.tab.catalog")}` },

@@ -1,3 +1,4 @@
+import { videoHref, workDetailHref } from "./routes";
 import "server-only";
 import { CHARACTER_BANK_ID, CharacterRepository, isShownProject, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
 import { errorText, formatText } from "@ys/core/messages";
@@ -33,7 +34,7 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
       if (episodeId) linked.add(episodeId);
       const episode = episodeId ? episodesById.get(episodeId) : undefined;
       const info = workStatus(work, { jobStatus: runningWorkIds.has(work.id) ? "running" : undefined, locked: lockedWorkIds.has(work.id), episode, now });
-      const workPage = `/projects/${work.projectId}/works/${work.id}`;
+      const workPage = workDetailHref(work.projectId, work.id);
       const failure = episode?.lastError ?? work.lastError;
       const draftReason: DraftReason | undefined = info.status !== "draft" ? undefined
         : episodeId && !episode ? "videoMissing"
@@ -51,8 +52,8 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
         ...(draftReason ? { draftReason } : {}),
         ...(failure && (info.status === "error" || info.status === "stalled") ? { error: workErrorSummaryText(failure, locale) } : {}),
         at: work.heartbeatAt ?? work.lastError?.at ?? work.createdAt,
-        href: episode ? `/episodes/${episodeId}` : workPage,
-        logHref: episode ? `/episodes/${episodeId}#activity` : workPage,
+        href: episode ? videoHref(episode.id) : workPage,
+        logHref: episode ? videoHref(episode.id, "activity") : workPage,
         activity: (work.activity ?? []).slice(-ACTIVITY_TAIL),
       });
     }
@@ -71,8 +72,8 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
       ...(status === "draft" ? { draftReason: Object.keys(episode.done).length ? "abandoned" as const : "notStarted" as const } : {}),
       ...(episode.lastError && (status === "error" || status === "stalled") ? { error: workErrorSummaryText(episode.lastError, locale) } : {}),
       at: episode.heartbeatAt ?? episode.createdAt,
-      href: `/episodes/${episode.id}`,
-      logHref: `/episodes/${episode.id}#activity`,
+      href: videoHref(episode.id),
+      logHref: videoHref(episode.id, "activity"),
       activity: [],
     });
   }
@@ -92,9 +93,14 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
 }
 
 /** Süzgeç sayılar hesaplandıktan sonra uygulanır, kesme (HUB_LIMIT) süzgeçten sonra yapılır. */
-function applyFilter(all: { items: HubItem[]; counts: HubData["counts"] }, filter: HubFilter, limit = HUB_LIMIT): HubData {
+function applyFilter(all: { items: HubItem[]; counts: HubData["counts"] }, filter: HubFilter, limit = HUB_LIMIT, job?: string): HubData {
   const matching = filter === "all" ? all.items : all.items.filter((item) => HUB_GROUPS[filter].includes(item.status));
-  return { items: matching.slice(0, limit), truncated: matching.length > limit, counts: all.counts };
+  const items = matching.slice(0, limit);
+  if (job && !items.some((item) => item.id === job)) {
+    const wanted = matching.find((item) => item.id === job);
+    if (wanted) items.splice(limit - 1, 1, wanted);
+  }
+  return { items, truncated: matching.length > limit, counts: all.counts };
 }
 
 export async function loadJobsHub(locale: Locale, filter: HubFilter = "all", now = Date.now(), limit = HUB_LIMIT): Promise<HubData> {
@@ -114,7 +120,7 @@ const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> => new Prom
  * Sayaç ve işler sayfası aynı anda sorduğunda tarama tekrarlanmasın diye tam listeyi 2 sn bellekte tutar.
  * Süren tarama da paylaşılır; 2 sn tarama bittiğinde başlar (yavaş taramada hep eski kalmasın).
  */
-export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all", limit = HUB_LIMIT): Promise<HubData> {
+export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all", limit = HUB_LIMIT, job?: string): Promise<HubData> {
   let entry = cache.get(locale);
   if (!entry || entry.until < Date.now()) {
     const fresh = { until: Number.POSITIVE_INFINITY, scan: collectHub(locale, Date.now()) };
@@ -123,7 +129,7 @@ export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all
     // Tarama biter bitmez süre başlar; hata olursa bellek atılır, bir sonraki istek yeniden dener.
     fresh.scan.then(() => { fresh.until = Date.now() + 2000; }, () => { cache.delete(locale); });
   }
-  return applyFilter(await withTimeout(entry.scan, HUB_SCAN_MS), filter, limit);
+  return applyFilter(await withTimeout(entry.scan, HUB_SCAN_MS), filter, limit, job);
 }
 
 /** Yalnız testler için: bellekteki listeyi atar. */

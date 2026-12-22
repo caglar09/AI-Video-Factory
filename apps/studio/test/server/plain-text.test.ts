@@ -2,6 +2,7 @@
 // bileşenlerde sözlük dışı metin olmaması ve yazıların okunur karşıtlığı.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseAst } from "vitest/node";
 import { DICTIONARIES } from "../../src/lib/i18n.ts";
@@ -28,7 +29,7 @@ const camel = (file: string) => file.replace(/-(\w)/g, (_m, c: string) => c.toUp
 const screens = await Promise.all(
   readdirSync(DICT_DIR).map(async (file) => {
     const name = file.replace(/\.ts$/, "");
-    const module = (await import(`../../src/lib/i18n/${name}.ts`)) as Record<string, Record<string, string>>;
+    const module = (await import(/* @vite-ignore */ pathToFileURL(join(DICT_DIR, file)).href)) as Record<string, Record<string, string>>;
     return { name, tr: module[`${camel(name)}Tr`]!, en: module[`${camel(name)}En`]! };
   }),
 );

@@ -20,7 +20,7 @@ Bir konudan seslendirilmiş, animasyonlu YouTube videosu üretin. Claude ajanlar
 - **Kendi görüntünüzden Short:** video ve fotoğraflarınızı yükleyin, süreyi seçin (15–180 sn); AI anlatımla ya da orijinal konuşmayla, altyazı, ekran yazıları, müzik ve efektle 9:16 bir Short kurgular.
 - **Hareketli grafik filmi:** bir brif, marka renkleri ve logodan, sentezlenen müziğin vuruşuna kesilen kinetik yazı, grafik, diyagram, kart montajı, parçacık alanı ve 3D nesneden bir film; insan ve çizim yok, anlatım isteğe bağlı, 16:9 ya da 9:16.
 - **YouTube videosundan Short:** uzun bir videonuz sahne sahne incelenip sahne günlüğü, kesilecek yerler ve sıralı Short adaylarına dönüşür; seçtikleriniz dikey Short olur.
-- **ACP ile istediğiniz model:** Claude'un yanında her ajan, Antigravity (`agy`) gibi bir Agent Client Protocol ajanında ve onun Gemini, Claude ya da GPT-OSS modelleriyle çalışabilir; seçim **Ayarlar → Model ve sağlayıcı ayarları** (`/settings/agents`) sayfasında ajan başına yapılır. Bütün ajanları böyle çalışan anlatımsız bir hareketli grafik filmi hiçbir ücret doğurmaz.
+- **ACP ile istediğiniz model:** Claude'un yanında her ajan, Antigravity (`agy`) gibi bir Agent Client Protocol ajanında ve onun Gemini, Claude ya da GPT-OSS modelleriyle çalışabilir; seçim **Ayarlar → Model ve sağlayıcı ayarları** (`/settings/connections`) sayfasında ajan başına yapılır. Bütün ajanları böyle çalışan anlatımsız bir hareketli grafik filmi hiçbir ücret doğurmaz.
 - **Üretim boyunca inceleme:** senaryo ve konsept onayları, çekim önizlemeleri ve çizim denetimleri. Render'dan önce her kare bir kontrol listesiyle denetlenir ve 8/10 almalıdır; barajın altındaki sahneler yeniden planlanır, altında kalan sahne varken render onayınızı bekler. Seçili çekimleri bir notla yeniden yaptırabilir, bölümü render etmeden tarayıcıda oynatabilirsiniz.
 - **Kaldığı yerden süren, maliyeti izlenen üretim:** aşama kaydı, üretim önbelleği, yedek sağlayıcı ve ücretli çağrılardan önce tahmin.
 
@@ -70,7 +70,7 @@ Varlıklar, maliyet defteri ve bölümler varsayılan olarak `.data` altında tu
 
 ## Model ve sağlayıcı ayarları
 
-Stüdyo'yu başlattıktan sonra `.env` dosyasını elle düzenlemeden sağlayıcıları, API anahtarlarını, abonelik/yerel CLI'ları, ComfyUI workflow şablonlarını, ACP ajanlarını ve ajan model varsayılanlarını yönetmek için **Yapılandırma** (`/settings/agents`) sayfasını açın. Yapılan değişiklikler Stüdyo kataloğunu yeniden başlatma gerekmeden yeniler ve yeni CLI ile worker işleri tarafından otomatik okunur:
+Stüdyo'yu başlattıktan sonra `.env` dosyasını elle düzenlemeden sağlayıcıları, API anahtarlarını, abonelik/yerel CLI'ları, ComfyUI workflow şablonlarını, ACP ajanlarını ve ajan model varsayılanlarını yönetmek için **Yapılandırma** (`/settings/connections`) sayfasını açın. Yapılan değişiklikler Stüdyo kataloğunu yeniden başlatma gerekmeden yeniler ve yeni CLI ile worker işleri tarafından otomatik okunur:
 
 - **Öncelik sırası:** `kabuk ortamı > Stüdyo paneli > .env > kod varsayılanları`. Her alan tek tıkla `.env`/varsayılana sıfırlanabilir.
 - **Salt-yazılır yerel sırlar:** Panelden girilen API anahtarları yalnızca yerel diskte `.data/secrets.json` (`0o600`, atomik yazım) dosyasında saklanır; `AssetStore`/S3'e asla yüklenmez, `GET /api/settings/config` yanıtında geri dönmez ve günlüklerle hata mesajlarından tam değer olarak redakte edilir. Panel sırlarını kapatmak için sunucuda `YS_STUDIO_ALLOW_SECRETS=0` ayarlayın.
@@ -80,7 +80,7 @@ Stüdyo'yu başlattıktan sonra `.env` dosyasını elle düzenlemeden sağlayıc
 
 ### OpenAI uyumlu sağlayıcılar
 
-Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq veya Together gibi OpenAI uyumlu uç noktalar **Model ve sağlayıcı ayarları** sayfasından (`/settings/agents`) ya da `YS_OPENAI_PROVIDERS` ortam değişkeniyle (`kabuk > panel > .env > varsayılanlar` önceliğiyle) tanımlanabilir:
+Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq veya Together gibi OpenAI uyumlu uç noktalar **Model ve sağlayıcı ayarları** sayfasından (`/settings/connections`) ya da `YS_OPENAI_PROVIDERS` ortam değişkeniyle (`kabuk > panel > .env > varsayılanlar` önceliğiyle) tanımlanabilir:
 
 - **Yetenekler ve modeller:** Her örnek `chat` (`POST /v1/chat/completions`, ajan rolü başına `openai:<id>:<model>` olarak seçilir), `t2i` (`POST /v1/images/generations`), `tts` (`POST /v1/audio/speech` ve isteğe bağlı `ttsVoice`; boşsa ses gönderilmez, sunucu modelin varsayılan sesini seçer) ve `video` (`POST /v1/videos/generations`; metinden ve ilk/son kareden video; doğrulanmamış: yanıt URL, base64 ya da `<uç>/<id>` adresinden sorgulanan iş kimliği olabilir; saniye başına fiyat) yeteneklerini ayrı ayrı açabilir. OmniRoute şablonu sohbet, görsel, ses ve videoyu birlikte açar. **Modelleri getir** düğmesi bağlantı anı SSRF korumalı ücretsiz `GET /v1/models` uç noktasını kullanır ve yetenek çıkarımı yapmaz.
 - **Ücretlendirme ve anahtarlar:** Örnekler `free` (yerel/abonelik) ya da `paid` (yetenek başına tam sayı mikro-dolar olarak saklanan USD birim fiyatları) olabilir. Fiyatı bilmiyorsanız `unknown` seçin ("fiyat bildirmiyor" yazılır, $0 gösterilmez, sınır onu durdurmaz); `paid` seçilirse resim, ses ve video için birim fiyat zorunludur; fiyatsız kayıt, fiyatını yazana ya da "fiyat bildirmiyor" seçene kadar kapalı kalır. API anahtarları `OPENAI_COMPAT_KEY__<ÖRNEK_ID>` (büyük harf, `-` yerine `_`) adıyla yalnızca yerel `.data/secrets.json` (veya ortam) içinde saklanır, panelden salt-yazılır yönetilir ve `YS_STUDIO_ALLOW_SECRETS=0` ile kapatılabilir.
@@ -88,7 +88,7 @@ Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq veya Together gibi OpenAI
 
 ## Fotoğraf aracı
 
-**+ Oluştur → Fotoğraf** (`/create/photo`) ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı, stil kilidi ve hazır gerçekçi görünümler ya da galeri referans görselleri (`i2i_multiref`) seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Fotoğraf işinde USD bütçe tavanı isteğe bağlıdır: yazılmazsa fiyatı bilinen görsel servisi çağrılmadan önce bir kez sorulur. Yalnız ücretli görsel üretimleri sayılır, LLM giderleri ayrı gösterilir. Sağlayıcı boyut eşlemeleri doğrulanmadığından çıktı şimdilik medium boyutu kullanır. Üretilen görseller ortak kütüphaneye (`/library`) kaydedilir ve projenin iş sayfasında (`/projects/<id>/works/<work-id>`) açılır. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..." --budget 1`, `pnpm ys photo new <proje-kimliği> --prompt "..." [--ref öğe-kimliği] --dry-run` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
+**+ Oluştur → Fotoğraf** (`/create/photo`) ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı, stil kilidi ve hazır gerçekçi görünümler ya da galeri referans görselleri (`i2i_multiref`) seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Fotoğraf işinde USD bütçe tavanı isteğe bağlıdır: yazılmazsa fiyatı bilinen görsel servisi çağrılmadan önce bir kez sorulur. Yalnız ücretli görsel üretimleri sayılır, LLM giderleri ayrı gösterilir. Sağlayıcı boyut eşlemeleri doğrulanmadığından çıktı şimdilik medium boyutu kullanır. Üretilen görseller ortak kütüphaneye (`/library`) kaydedilir ve projenin iş sayfasında (`/projects/<id>/works/<work-id>?detail=1`) açılır. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..." --budget 1`, `pnpm ys photo new <proje-kimliği> --prompt "..." [--ref öğe-kimliği] --dry-run` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
 
 ## Video aracı
 
@@ -389,7 +389,7 @@ pnpm ys episode run <kimlik>
 
 ### Model ve sağlayıcı ayarları
 
-Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim Stüdyo'nun **Ayarlar → Model ve sağlayıcı ayarları** (`/settings/agents`) sayfasında ajan başına yapılır. Onaylar, yeniden deneme, `--until`/`--from`/`--only` ile aşama çalıştırma ve karakter kullanımı [CLI rehberinde](docs/CLI.md) açıklanır.
+Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim Stüdyo'nun **Ayarlar → Model ve sağlayıcı ayarları** (`/settings/connections`) sayfasında ajan başına yapılır. Onaylar, yeniden deneme, `--until`/`--from`/`--only` ile aşama çalıştırma ve karakter kullanımı [CLI rehberinde](docs/CLI.md) açıklanır.
 
 ## MCP sunucusu
 

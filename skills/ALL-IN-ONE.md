@@ -52,7 +52,7 @@ Every episode also yields: `.srt` subtitles, a 1280×720 thumbnail, a YouTube pa
 
 ## The core model
 
-- **Episode** = one video production, stored under `episodes/<id>`; rendered files under `.data/episodes/<id>/`. IDs are printed by `episode new`, shown in the Studio URL `/episodes/<id>` and on cards.
+- **Episode** = one video production, stored under `episodes/<id>`; rendered files under `.data/episodes/<id>/`. IDs are printed by `episode new`, shown in the Studio URL `/videos/<id>` and on cards.
 - **Work** = a Media Studio production record (photo, character, game-asset, model3d, video link) inside a **Project**. A video "work" just links an episode to a project.
 - **Stages** of a video, in order: style → story → script → (approval) → cast → concept → (approval) → voice → shots → keyframes → clips → timeline → (preview approval) → render → package → short → review. Each stage is idempotent and saves after every sub-step, so rerunning resumes where it stopped.
 - **Approval gates**: *script* (before cast), *concept* (before voice), *preview* (before render). Studio always waits at them. CLI waits only with `--manual`, except the preview gate always waits while any scene scores below 8/10 on the draft review. **Never approve a gate on the user's behalf unless they told you to.** Approving moves to the next, often paid, step.
@@ -98,7 +98,7 @@ The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). La
 | `/create/video` | Video tabs: Video, Video from a topic, Short from your footage, From YouTube, Motion-graphics film (`?kind=footage`, `?kind=youtube`, `?kind=motion`) |
 | `/create/photo`, `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project) |
 | `/projects`, `/projects/<id>`, `/projects/<id>/<tab>` | Projects; tabs Overview, Videos, Photos, Characters, Game assets, 3D models, Gallery |
-| `/projects/<id>/works/<workId>` | One work: stages, live status, previews, approve/retry |
+| `/projects/<id>/works/<workId>?detail=1` | One work: stages, live status, previews, approve/retry. Keep `?detail=1`: without it the address opens what the work made (its video, character or first output), or the job in `/jobs` when there is no output yet |
 | `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Waiting for approval, Error or stalled, Draft, Completed (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Activity** tab. Lists over 200 jobs show the first 200 of the chosen filter. Failed, stopped and draft jobs have a checkbox: tick some (or *Select everything that can be deleted*) and *Delete selected* removes them in one go; a job's detail also has *Delete job*. Running, awaiting-approval and done jobs cannot be bulk-deleted |
 | `/library` | Shared gallery; filter all, photo, character, game-asset, model3d |
 | `/characters`, `/characters/<id>` | Character library. Each character has a **realistic look** (11 images; used by photos, animation and game assets; code name: identity card) and a **drawn look** (animated SVG for drawn videos; code name: video drawing), plus **example photos** it is built from. `/characters` is the library only: the **New character** button opens the create form (`/characters?new=1`); after saving, the character's own page opens, where the **Realistic look** section has *Generate* (the project and the budget cap are optional) and the optional *Approve realistic look* (also possible with missing views; video, photos and game assets accept any look with a front view and warn when it is not approved or a right or back view is missing). A gallery photo has *Make a character from this* (`/characters?new=1&photo=<itemId>`), which adds it as the example photo |
@@ -248,7 +248,7 @@ Options: `--tier`, `--clips`, `--style`, `--style-pack`, `--line`, `--voice`, `-
 
 # Review, fix and publish an episode
 
-Open `/episodes/<id>`. The **next-action panel** above the stage rail says what is waiting. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity.
+Open `/videos/<id>`. The **next-action panel** above the stage rail says what is waiting. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity.
 
 ## Script tab
 - Edit each scene's narration (editor per scene; *undo narration edit* exists). Toggle research sources; *Rewrite with sources* re-writes the script from collected claims (Claude usage, reopens approvals).
@@ -363,7 +363,7 @@ Writing a good brief: say what the film claims, give exact figures with units, n
 
 # Media Studio (projects, photo, character, game assets, 3D)
 
-A **project** (`/projects`) groups productions, but none is required: without one a work goes to **No project** ("Projesiz üretimler", system record `projesiz`; Studio forms offer it, API `/api/projects/projesiz/works`, MCP `work_create` with `projectId: "projesiz"` or none, CLI `<kind> new projesiz`). Creating from `/create/<kind>?project=<id>` preselects a project. A **work** has stages, a lock (one run at a time), an optional USD cap for paid media (without it, a priced call waits for one *Spending approval* card on the work page), and outputs saved to the **shared gallery** (`/library`, filters all/photo/character/game-asset/model3d; API `/api/gallery?kind=`). Failed or stalled works are never restarted automatically; use *Retry*/*Resume*. Work pages show live stage, model/provider, elapsed time, heartbeat; stalled after 15 min without heartbeat.
+A **project** (`/projects`) groups productions, but none is required: without one a work goes to **No project** ("Projesiz üretimler", system record `projesiz`; Studio forms offer it, API `/api/projects/projesiz/works`, MCP `work_create` with `projectId: "projesiz"` or none, CLI `<kind> new projesiz`). Creating from `/create/<kind>?project=<id>` preselects a project. A **work** has stages, a lock (one run at a time), an optional USD cap for paid media (without it, a priced call waits for one *Spending approval* card on the work page), and outputs saved to the **shared gallery** (`/library`, filters all/photo/character/game-asset/model3d; API `/api/gallery?kind=`). Failed or stalled works are never restarted automatically; use *Retry*/*Resume*. Work details (`/projects/<id>/works/<workId>?detail=1`) show live stage, model/provider, elapsed time, heartbeat; stalled after 15 min without heartbeat.
 
 Budget rule: only paid image generation counts toward a work's cap; LLM agent costs are shown separately. Estimates show "~$ (capability) · provider" before running; no provider → "No suitable image provider found".
 
@@ -413,7 +413,7 @@ Precedence for every setting: **shell env > Studio panel > `.env` > code default
 ## Pages
 | Page | Purpose |
 |---|---|
-| `/settings/agents` (Models and providers) | 1 Providers → 2 Model catalog → 3 Task routing; Connections tab (per-agent models); ACP agents; ComfyUI workflows; CLI model refresh |
+| `/settings/connections` (Models and providers; `/settings/models` opens the same screen on Task routing) | 1 Providers → 2 Model catalog → 3 Task routing; Connections tab (per-agent models); ACP agents; ComfyUI workflows; CLI model refresh |
 | `/settings/pricing` | Provider prices (integer micro-dollars internally) |
 | `/settings/costs` | Spend ledger (paid media vs agent usage; orphan entries listed) |
 | `/settings/rules` | Quality constants read from the code (gate thresholds, review bar, limits) |

@@ -1,3 +1,4 @@
+import { resultHref, toolHref, toolsHref } from "../lib/routes";
 import { WORK_KINDS, type WorkKindId } from "@ys/core";
 import { AlertTriangle, CheckCircle2, Clock, Film, FolderKanban, Plus } from "lucide-react";
 import Link from "next/link";
@@ -7,12 +8,20 @@ import { getI18n } from "../lib/locale";
 import { EmptyState, OutputCard } from "../ui/work-shell";
 import { DashboardAttentionList } from "../ui/dashboard-attention-list";
 import { DashboardAttentionPanels } from "../ui/dashboard-attention-panels";
+import CreateKindPage from "./create/[kind]/page";
 import { AutoRefresh } from "./auto-refresh";
 import { spentText } from "../lib/limit.ts";
 
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams?: Promise<Record<string, string | undefined>> } = {}) {
+  const query = await searchParams;
+  if (query?.tool && WORK_KINDS.some((kind) => kind === query.tool)) {
+    return CreateKindPage({
+      params: Promise.resolve({ kind: query.tool }),
+      searchParams: Promise.resolve({ ...query, kind: query.source ?? query.kind }),
+    });
+  }
   const [data, { t, fmt, locale }] = await Promise.all([loadDashboardData(), getI18n()]);
 
   return (
@@ -35,7 +44,7 @@ export default async function Home() {
           <Link href="/videos" className="btn-ghost text-sm">
             <Film size={15} /> {t("dashboard.allVideos")}
           </Link>
-          <Link href="/create" className="btn-primary text-sm">
+          <Link href={toolsHref()} className="btn-primary text-sm">
             <Plus size={15} /> {t("nav.create")}
           </Link>
         </div>
@@ -84,7 +93,7 @@ export default async function Home() {
             {WORK_KINDS.map((kind) => (
               <Link
                 key={kind}
-                href={`/create/${kind}`}
+                href={toolHref(kind)}
                 className="rounded-lg border border-line bg-panel-2 px-2.5 py-1 text-xs transition hover:border-accent hover:text-white"
               >
                 {t(`work.kind.${kind}.title` as MessageKey)}
@@ -113,7 +122,7 @@ export default async function Home() {
         {data.recentOutputs.length === 0 ? (
           <EmptyState
             action={
-              <Link href="/create" className="btn-primary inline-flex px-3 py-1.5 text-sm">
+              <Link href={toolsHref()} className="btn-primary inline-flex px-3 py-1.5 text-sm">
                 <Plus size={14} /> {t("nav.create")}
               </Link>
             }
@@ -124,7 +133,7 @@ export default async function Home() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
             {data.recentOutputs.map((item) => (
               <OutputCard key={item.id} className="overflow-hidden p-0">
-                <Link href={`/library/${encodeURIComponent(item.id)}`} className="block hover:text-accent">
+                <Link href={resultHref(item.id)} className="block hover:text-accent">
                   {item.media === "model3d" ? (
                     <span className="flex aspect-square w-full items-center justify-center bg-panel-2 text-xs font-medium text-accent">
                       3D · GLB

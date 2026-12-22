@@ -3,6 +3,7 @@
 import type { CostRequest } from "@ys/core";
 import { approveWorkCostRequest, CostApprovalCard } from "../../ui/cost-approval-card";
 import { limitOf } from "../../lib/limit";
+import { workDetailHref } from "../../lib/routes";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../locale-provider";
 import { ProjectPicker, type ProjectOption } from "../../ui/project-picker";
@@ -203,7 +204,7 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
       </OutputCard>;
     })}</div> : <EmptyState>{characters.length || error ? t("character.empty") : t("character.loading")}</EmptyState>)}
     {logWork && <section className="card grid gap-3" aria-label={t("act.title")}>
-      <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">{t("act.title")}</h3><a className="text-sm text-accent hover:underline" href={`/projects/${logWork.projectId}/works/${logWork.workId}`}>{t("character.openLog")}</a></div>
+      <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">{t("act.title")}</h3><a className="text-sm text-accent hover:underline" href={workDetailHref(logWork.projectId, logWork.workId)}>{t("character.openLog")}</a></div>
       <ActivityLog activity={activity} live={Boolean(active)} emptyMessage={t("act.work.empty")} />
     </section>}
   </section>;

@@ -1,3 +1,4 @@
+import { videoHref } from "../../../lib/routes";
 import type { MessageLocale } from "@ys/core/messages";
 import { groupCosts, unitText, type CostGroup } from "@ys/media-gateway";
 import Link from "next/link";
@@ -81,7 +82,7 @@ export default async function SettingsCostsPage() {
                 return (
                   <tr key={e.id} className="border-b border-line/50">
                     <td className="py-2 pr-3">
-                      <Link href={`/episodes/${e.id}`} className="hover:text-accent">
+                      <Link href={videoHref(e.id)} className="hover:text-accent">
                         {e.title ?? e.input.topic}
                       </Link>
                       {e.render && <span className="ml-2 text-xs text-ok">{t("costs.videoReady")}</span>}
