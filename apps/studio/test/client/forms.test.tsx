@@ -68,7 +68,8 @@ describe("NewEpisodeForm", () => {
   it("video modunda vektör karakter bankasını açar ve platform ön ayarını episode girdisine yollar", async () => {
     const api = mockApi();
     renderIn(<NewEpisodeForm video projectId="project-1" />);
-    expect(mode()).toBe("vector");
+    expect(mode()).toBe("animated");
+    pickMode("vector");
     fireEvent.change(field<HTMLSelectElement>("videoPreset"), { target: { value: "tiktok" } });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     fireEvent.change(screen.getByLabelText("Medya sağlayıcısı / modeli"), { target: { value: "fake:video" } });
@@ -87,6 +88,7 @@ describe("NewEpisodeForm", () => {
     const cards = ["a", "b", "c", "d", "e"].map((id) => ({ id, name: `Kişi ${id}` }));
     renderIn(<NewEpisodeForm cardOptions={cards} />);
     expect(screen.getByTestId("card-picker")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: new RegExp(tr("form.chars.ready")) }));
     for (const id of ["a", "b", "c", "d"]) fireEvent.click(screen.getByLabelText(`Kişi ${id}`));
     expect((screen.getByLabelText("Kişi e") as HTMLInputElement).disabled).toBe(true);
     fireEvent.click(screen.getByLabelText("Kişi d"));
@@ -96,6 +98,84 @@ describe("NewEpisodeForm", () => {
     expect(api.creates[0]).toMatchObject({ cardCharacters: ["a", "b", "c"] });
     pickMode("vector");
     expect(screen.queryByTestId("card-picker")).toBeNull();
+  });
+
+  it("beş adımlı akış: konu boşken ilerlemez, özet seçimleri gösterir, gönder düğmesi yalnız son adımda görünür", async () => {
+    mockApi();
+    renderIn(<NewEpisodeForm />);
+    const step = (id: string) => document.querySelector(`[data-step="${id}"]`)!;
+    const next = () => fireEvent.click(screen.getByRole("button", { name: tr("form.step.next") }));
+    expect(step("topic").className).not.toContain("hidden");
+    expect(step("look").className).toContain("hidden");
+    expect((screen.getByRole("button", { name: tr("form.step.back") }) as HTMLButtonElement).disabled).toBe(true);
+    // Konu yazılmadan ilerlenmez (tarayıcı doğrulaması).
+    next();
+    expect(step("topic").className).not.toContain("hidden");
+    fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Lale Devri" } });
+    next(); next(); next();
+    expect(step("voice").className).not.toContain("hidden");
+    expect(screen.getByText(tr("form.step.of", { n: 4, total: 5 }))).toBeTruthy();
+    next();
+    expect(step("summary").className).not.toContain("hidden");
+    const summary = screen.getByTestId("summary");
+    expect(summary.textContent).toContain("Lale Devri");
+    expect(summary.textContent).toContain(tr("form.chars.summary.auto"));
+    expect(summary.textContent).toContain(tr("form.summary.minutes", { n: "3" }));
+    expect(screen.queryByRole("button", { name: tr("form.step.next") })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: tr("form.step.back") }));
+    expect(step("voice").className).not.toContain("hidden");
+    // Üstteki adım düğmesi geri döner; ileri sıçrayınca da konu denetlenir.
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(tr("form.step.topic")) }));
+    expect(step("topic").className).not.toContain("hidden");
+    fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(tr("form.step.summary")) }));
+    expect(step("topic").className).not.toContain("hidden");
+  });
+
+  it("karakter yolları: yeni karakter bağlantısı, taslak görünüm uyarısı, otomatik yolda seçim gönderilmez", async () => {
+    const api = mockApi();
+    const cards = [{ id: "a", name: "Ada" }, { id: "b", name: "Bora", draft: true }];
+    renderIn(<NewEpisodeForm cardOptions={cards} />);
+    pickMode("animated");
+    const radio = (id: string) => screen.getByRole("radio", { name: new RegExp(tr(`form.chars.${id}` as never)) });
+    expect(screen.queryByText(tr("form.chars.newLink"))).toBeNull();
+    fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Yarım kalan" } });
+    fireEvent.click(radio("new"));
+    expect(screen.getByText(tr("form.chars.newLink")).getAttribute("href")).toBe("/characters?new=1");
+    fireEvent.click(screen.getByText(tr("form.chars.newLink")));
+    expect(JSON.parse(sessionStorage.getItem("avf.videoDraft")!)).toMatchObject({ topic: "Yarım kalan", motionMode: "animated" });
+    fireEvent.click(radio("ready"));
+    expect(screen.getByText(/taslak/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/Bora/));
+    expect(screen.getByRole("status").textContent).toContain("Bora");
+    // Otomatik yola dönünce seçili kart gönderilmez.
+    fireEvent.click(radio("auto"));
+    fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Konu" } });
+    await submit();
+    expect(api.creates[0]).not.toHaveProperty("cardCharacters");
+  });
+
+  it("karakter sayfasından dönünce saklanan taslak forma geri yazılır (tek seferlik)", async () => {
+    mockApi();
+    sessionStorage.setItem("avf.videoDraft", JSON.stringify({ topic: "Geri geldi", lang: "en", motionMode: "still", stylePack: "custom" }));
+    renderIn(<NewEpisodeForm />);
+    expect(field<HTMLTextAreaElement>("topic").value).toBe("Geri geldi");
+    expect(field<HTMLSelectElement>("lang").value).toBe("en");
+    expect((field("motionMode-still") as HTMLInputElement).checked).toBe(true);
+    expect(sessionStorage.getItem("avf.videoDraft")).toBeNull();
+  });
+
+  it("özet adımı seçilen karakter sayısını ve özel stil adını gösterir; sunucudan gelen karakter yolu 'hazır' açılır", async () => {
+    mockApi();
+    const bank = [{ id: "v1", key: "library/vector/character/v1.svg", name: "Ada", description: "Ada look", pack: "flat-explainer", artStyle: "a", lineStyle: "outline", episodes: [], mascotOf: [] }];
+    renderIn(<NewEpisodeForm initialPresenter="v1" bank={bank} />);
+    expect(mode()).toBe("vector");
+    expect((screen.getByRole("radio", { name: new RegExp(tr("form.chars.ready")) }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Konu" } });
+    fireEvent.change(field("stylePack"), { target: { value: "custom" } });
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(tr("form.step.summary")) }));
+    expect(screen.getByTestId("summary").textContent).toContain(tr("form.chars.summary.count", { n: 1 }));
+    expect(screen.getByTestId("summary").textContent).toContain(tr("form.stylePack.custom"));
   });
 
   it("kimlik kartı seçeneği yoksa seçici görünmez ve cardCharacters yollanmaz", async () => {
@@ -167,6 +247,7 @@ describe("NewEpisodeForm", () => {
     });
     const api = mockApi({ estimate: () => json(estimates) });
     renderIn(<NewEpisodeForm />);
+    pickMode("animated");
     expect(screen.getByText(tr("series.hint"))).toBeTruthy();
     expect(screen.getByText(tr("form.stylePack.autoHint", { n: STYLE_PACKS.length }))).toBeTruthy();
     await tick(399);
@@ -196,6 +277,7 @@ describe("NewEpisodeForm", () => {
   it("form değişince tahmin yenilenir: vektör modunda çizgi stili, bütçe aşımı uyarısı", async () => {
     const api = mockApi();
     renderIn(<NewEpisodeForm />);
+    pickMode("animated");
     await tick(400);
     expect(field("lineStyle")).toBeNull();
     pickMode("vector");
@@ -325,6 +407,7 @@ describe("NewEpisodeForm", () => {
   it("gönderince bölüm oluşturulur ve sayfasına gidilir", async () => {
     const api = mockApi();
     renderIn(<NewEpisodeForm />);
+    pickMode("animated");
     fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Lale Devri" } });
     fireEvent.change(field("styleHint"), { target: { value: "minyatür" } });
     fireEvent.change(field("series"), { target: { value: "Seri A" } });

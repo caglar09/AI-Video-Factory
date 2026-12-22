@@ -58,8 +58,10 @@ describe("yeni bölüm formu: karakter bankası", () => {
     vi.useFakeTimers();
     const creates = api();
     renderIn(<NewEpisodeForm bank={[ADA, CAN, INK]} />);
+    await mode("still");
     expect(screen.queryByRole("group", { name: tr("form.bank.title") })).toBeNull();
     await mode("vector");
+    fireEvent.click(screen.getByRole("radio", { name: new RegExp(tr("form.chars.ready")) }));
     fireEvent.change(document.getElementById("topic")!, { target: { value: "Konu" } });
     fireEvent.click(screen.getByRole("button", { name: tr("form.bank.asPresenter", { name: "Ada" }) }));
     // Sunucu aynı anda ek kadro üyesi olamaz.

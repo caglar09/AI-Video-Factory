@@ -67,14 +67,14 @@ describe("kadro", () => {
     expect(callsOf("castingDirector")[0]!.args[4]).toEqual([]);
   });
 
-  it("kart hazır değilse aşama yerelleştirilmiş hatayla durur", async () => {
+  it("kart yoksa aşama yerelleştirilmiş hatayla durur", async () => {
     const h = harness();
-    const draft = await putReadyCard(h.store, "Taslak", { status: "draft" });
+    const draft = await new (await import("../src/characters.ts")).CharacterRepository(h.store).create({ name: "Taslak", description: "kart yok" });
     onAgent("castingDirector", () => CAST);
     const id = await h.seed(beforeCast({ cardCharacters: [draft.id] }));
-    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/gerçekçi görünümü hazır değil/);
+    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/gerçekçi görünümünde henüz görsel yok/);
     // Hata önbellekte kalmaz: kart onaylanınca aynı bölümde yeniden denenir.
-    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/gerçekçi görünümü hazır değil/);
+    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/gerçekçi görünümünde henüz görsel yok/);
   });
 });
 

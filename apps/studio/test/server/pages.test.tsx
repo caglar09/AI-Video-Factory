@@ -85,9 +85,10 @@ vi.mock("../../src/app/game-asset-form", () => ({ GameAssetForm: () => <div data
 vi.mock("../../src/app/youtube-form", () => ({ YoutubeForm: () => <div data-youtube-form="" /> }));
 vi.mock("../../src/app/motion-form", () => ({ MotionForm: () => <div data-motion-form="" /> }));
 vi.mock("../../src/app/new-episode-form", () => ({
-  NewEpisodeForm: ({ series, initialSeries, initialPresenter, bank, drawingNeeded, samples, video }: { series: { name: string }[]; initialSeries?: string; initialPresenter?: string; bank: { name: string }[]; drawingNeeded: { name: string }[]; samples: object; video?: boolean }) => (
+  NewEpisodeForm: ({ series, initialSeries, initialPresenter, bank, drawingNeeded, samples, video, cardOptions }: { cardOptions?: object[]; series: { name: string }[]; initialSeries?: string; initialPresenter?: string; bank: { name: string }[]; drawingNeeded: { name: string }[]; samples: object; video?: boolean }) => (
     <div
       data-video={video ? "true" : ""}
+      data-cards={JSON.stringify(cardOptions ?? [])}
       data-form={series.map((s) => s.name).join("|")}
       data-initial={initialSeries ?? ""}
       data-presenter={initialPresenter ?? ""}
@@ -785,6 +786,24 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
     expect(await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ series: "", kind: "topic" }) }))).toContain('data-initial=""');
     expect(await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ ref: "gallery-item-1" }) }))).toContain('data-presenter=""');
     expect(await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ characterId: "mina", ref: "gallery-item-1" }) }))).toContain('data-presenter="mina"');
+  });
+
+  it("video formuna gerçekçi görünümü olan karakterleri verir; onaysız taslak 'draft' işaretlenir, ön görünüşsüz olanlar çıkar", async () => {
+    const repository = new CharacterRepository(fake.store);
+    const seed = { media: "image" as const, mimeType: "image/png", source: { kind: "character" as const, projectId: "p", workId: "w", stage: "generate" }, characterIds: [], tags: [] };
+    const front = await addGalleryItem(fake.store, new Uint8Array([81]), { ...seed, title: "Front" });
+    const draft = await repository.create({ name: "Taslak", description: "x" });
+    await repository.saveIdentityCard(draft.id, { id: "d1", characterId: draft.id, views: { front: front.id }, expressions: [], poses: [], status: "draft", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    const ready = await repository.create({ name: "Hazır-Kart", description: "x" });
+    const side = await addGalleryItem(fake.store, new Uint8Array([82]), { ...seed, title: "Side" });
+    const item = (id: string, label: string) => ({ id, label, itemId: front.id });
+    await repository.saveIdentityCard(ready.id, { id: "r1", characterId: ready.id, views: { front: front.id, side: side.id, back: front.id }, expressions: ["a", "b", "c", "d"].map((x) => item(`e${x}`, x)), poses: ["a", "b", "c", "d"].map((x) => item(`p${x}`, x)), status: "ready", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    await repository.create({ name: "Yalnızca-Adı-Var", description: "x" });
+    const h = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({}) }));
+    const cards = JSON.parse(/data-cards="([^"]*)"/.exec(h)![1]!.replaceAll("&quot;", '"')) as { name: string; draft?: boolean }[];
+    expect(cards.filter((c) => c.name === "Taslak")).toEqual([expect.objectContaining({ draft: true })]);
+    expect(cards.find((c) => c.name === "Hazır-Kart")).not.toHaveProperty("draft");
+    expect(cards.some((c) => c.name === "Yalnızca-Adı-Var")).toBe(false);
   });
 
   it("video sekmelerini ve proje geri bağlantısını destekler", async () => {

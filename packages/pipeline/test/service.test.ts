@@ -214,8 +214,10 @@ describe("@ys/pipeline/service edge cases", () => {
     const deps = { store, repo, providers: [], startJob: async () => undefined };
     await expect(createNormalEpisode(deps, { topic: "K", motionMode: "vector", cardCharacters: ["x"] })).rejects.toThrow(/gerçekçi|realistic/);
     await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: ["a", "b", "c", "d", "e"] })).rejects.toThrow(/4/);
+    const bare = await new (await import("../src/characters.ts")).CharacterRepository(store).create({ name: "Boş", description: "kart yok" });
+    await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: [bare.id] })).rejects.toThrow(/gerçekçi görünümünde henüz görsel yok/);
     const draft = await putReadyCard(store, "Taslak", { status: "draft" });
-    await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: [draft.id] })).rejects.toThrow(/gerçekçi görünümü hazır değil/);
+    await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: [draft.id] })).resolves.toBeDefined();
     const ready = await putReadyCard(store, "Elif");
     const created = await createNormalEpisode(deps, { topic: "K", motionMode: "mixed", cardCharacters: [ready.id, ready.id, 5, ""] });
     expect((await repo.load(created.id)).input.cardCharacters).toEqual([ready.id]);
