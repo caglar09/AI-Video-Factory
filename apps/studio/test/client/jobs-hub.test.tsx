@@ -264,6 +264,24 @@ describe("jobs board deletion", () => {
     expect((await screen.findAllByText(tr("jobs.hub.maxReached", { n: 2000 }))).length).toBeGreaterThan(0);
   });
 
+  it("PR 57 incelemesi: yanıt gelmezse istek zaman aşımına uğrar ve 'yüklenemedi' görünür; yoklama listeyi yeniden sıralasa da panel işe atlamaz", async () => {
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => { if (init?.signal?.aborted) throw new Error("aborted"); return json({}); }));
+    renderIn(<JobsBoard />);
+    expect(await screen.findByText(tr("jobs.hub.loadFailed"))).toBeTruthy();
+    cleanup();
+    vi.restoreAllMocks();
+    let order = ["a", "b"];
+    vi.stubGlobal("fetch", vi.fn(async () => json({ ...hub(order.map((id) => item(id, { status: "error", projectId: "p" }))), items: order.map((id) => item(id, { status: "error", projectId: "p" })) })));
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    renderIn(<JobsBoard />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(screen.getByRole("button", { name: /Job a/ }).getAttribute("aria-pressed")).toBe("true");
+    order = ["b", "a"];
+    await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
+    expect(screen.getByRole("button", { name: /Job a/ }).getAttribute("aria-pressed")).toBe("true");
+  });
+
   it("closes the single-delete question when another job is picked or after a deletion", async () => {
     const list = [item("bad", { status: "error", projectId: "p" }), item("new", { projectId: "p" })];
     const reader = serve(list);

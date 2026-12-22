@@ -11,6 +11,7 @@ import { StatusChip } from "../../ui/status-chip";
 import { useI18n } from "../locale-provider";
 
 const POLL_MS = 4000;
+const REQUEST_MS = 20_000;
 const keyOf = (item: Pick<HubItem, "id" | "projectId">) => `${item.projectId ?? ""}/${item.id}`;
 const deletable = (item: HubItem) => HUB_DELETABLE.includes(item.status);
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
@@ -44,7 +45,8 @@ export function JobsBoard() {
     const controller = new AbortController();
     abort.current = controller;
     try {
-      const res = await fetch(`/api/jobs/hub?filter=${filter}&limit=${limit}`, { signal: controller.signal });
+      // Yanıt gelmezse istek zaman aşımına uğrar; liste "yüklenemedi" gösterir ve sonraki yoklama yeniden dener.
+      const res = await fetch(`/api/jobs/hub?filter=${filter}&limit=${limit}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_MS)]) });
       if (!res.ok) throw new Error("hub");
       const body = (await res.json()) as HubData;
       if (!controller.signal.aborted) { setHub(body); setFailed(false); }

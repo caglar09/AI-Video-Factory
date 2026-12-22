@@ -17,6 +17,8 @@ export interface CliJob {
   startedAt: string;
   endedAt?: string;
   log: string[];
+  /** Kullanıcı iptal etti: süreç hata koduyla bitse de başarısızlık sayılmaz. */
+  cancelled?: boolean;
   child?: ChildProcess;
 }
 
@@ -108,6 +110,7 @@ export function spawnCliJob(options: SpawnCliJobOptions): CliJob {
 /** Çalışan bir CLI işini sonlandırır. */
 export function cancelCliJob(job: CliJob | undefined): void {
   if (job?.status === "running") {
+    job.cancelled = true;
     killTree(job.child);
     job.log.push("İptal edildi.");
   }
