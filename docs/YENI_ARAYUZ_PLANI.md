@@ -1,6 +1,6 @@
 # Yeni Arayüz Planı
 
-Durum: onay bekleyen plan, 22 Aralık 2026. Kod yazılmadı. Bu belge [`yeni-arayuz/OKU-VE-UYGULA.md`](yeni-arayuz/OKU-VE-UYGULA.md) yönergesini, 18 hedef ekranı ve kullanıcının Q1–Q7 kararlarını faz faz uygulanacak işe çevirir. Fazlar `feat/yeni-arayuz` dalında toplanır; `main`'e hepsi bitince girer.
+Durum: onay bekleyen plan, 22 Aralık 2026. Kod yazılmadı. Bu belge [`yeni-arayuz/OKU-VE-UYGULA.md`](yeni-arayuz/OKU-VE-UYGULA.md) yönergesini, 18 hedef ekranı ve kullanıcının Q1–Q7, K1–K4 ve K13 kararlarını faz faz uygulanacak işe çevirir. Fazlar `feat/yeni-arayuz` dalında toplanır; `main`'e hepsi bitince girer.
 
 ## 0. Bu belge nasıl okunur
 
@@ -32,6 +32,7 @@ Stüdyo bugün ayrı ayrı formlardan ve uzun teknik ekranlardan oluşuyor. Hede
 
 - Ayrı mobil tasarım. Dar ekranda sade uyarlama yapılır (Q6, §8.4).
 - Maliyet takibinin yeniden tasarımı. Yönerge bunu ayrı iş sayıyor. Maliyetler sayfası yalnız yeni kabuğa taşınır.
+- Yeni hazır gerçekçi stil. "Belgesel gerçekçi" ve "Eski film" paketleri bu iş bittikten sonra ayrı iş olarak yapılır (K3). F7 zemini öyle kurar ki bu paketler yalnız tanım eklenerek gelir (§7.7).
 - Yeni üretim yeteneği: 3D modelin kendisini video sahnesine koymak, fotoğraftan gerçek 3D çıkarmak, videoya sonradan dublaj eklemek.
 - Kullanıcı hesabı ve uzaktan erişim. Stüdyo yerel kalır.
 
@@ -61,6 +62,11 @@ Bunlar kullanıcının kesin kararlarıdır; fazlarda yeniden tartışılmaz.
 | Q4 | "Animasyon" varsayılan olarak karışıktır (`mixed`). Gerçekçi video birinci sınıf ve görünür özelliktir, Gelişmiş altına gizlenmez. `still` ve `world` Gelişmiş'te kalabilir | F7, F12, F20, F23; tanımı §7.6 |
 | Q5 | Karakter eksik setle, uyarıyla kullanılır ve onaylanır; yalnız önden görünüm zorunludur. Uyarıda "Görünümleri tamamla" yolu vardır. Kullanıcı gider, tamamlar, bıraktığı yere döner. Panelde girdiği hiçbir bilgi kaybolmaz ve güncel karakter seçili gelir. Aynı düzen "Yeni karakter" ve "Bundan karakter kur" için de geçerlidir. Eski 11 resimlik kartlar geçerlidir, yeni tam set 12 resimdir | F5, F6, F9, F10, F12, F13, F15; akış §7.8 |
 | Q6 | 1440 px masaüstü tasarımla birebir. Dar ekranda sade uyarlama: araçlar altta, panel tam ekran | F1, F9 ve bütün ekran fazları; F28 denetler |
+| K1 | Yedek sırasını kullanıcı belirler: Ayarlar > Görev modelleri'ndeki Yedek 1, Yedek 2. O sırada OmniRoute varsa yeniden sorulmadan denenir. Sıra elle ayarlıysa sırada olmayan servis kendiliğinden eklenmez. Fiyatı bilinen ücretli yedek, ayar açık değilse denenmez | F4, F27; ayrıntısı §7.10 |
+| K2 | Proje silerken sessiz varsayılan yok. Pencere her seferinde sorar: "Üretimleri projesize taşı" ya da "Üretimleriyle birlikte sil". İki seçeneğin sayısı da yazılıdır, "Vazgeç" vardır. API'de `mode` zorunludur. Başka projeye de bağlı üretim iki seçenekte de silinmez, pencere bunu söyler | F2, F22, F23; ayrıntısı §7.2 |
+| K3 | Bu işte yeni hazır gerçekçi stil eklenmez. "Gerçekçi" grubu ve işareti, sonradan yalnız paket tanımı eklenerek büyüyecek biçimde kurulur | F7; ayrıntısı §7.7, sonraki iş §1.3 |
+| K4 | Gerçekçi videoda varsayılan "Hepsi"dir: her çekim hareketli (`animated`). "Önemli anlar" ikinci seçenektir. Kullanıcının sözü: "hepsi. kullanıcı belki istediğini söyleyebilir buna göre kurgu yapılabilir." Bu yüzden isteğe bağlı bir yazı alanı vardır: "Nasıl hareket etsin?" Çekim planı bu nota uyar. Tutar üretimden önce görünür. Animasyon'un varsayılanı değişmez (`mixed`) | F4, F7, F12, F18, F19; ayrıntısı §7.18 |
+| K13 | Onaylanan tutarın tavanı tahminin 1,25 katıdır; aşılacaksa yeniden sorulur. Fiyat bilinmiyorsa tavan uygulanamaz ve ekran sayı uydurmaz | F4, F10, F12; ayrıntısı §7.10 |
 | Q7 | Planı farklı ajanlar uygular. Plan bir modele bağlanmaz. Her faz tek oturumluktur, tek başına anlaşılır ve bir devir notu bırakır. Dal `feat/yeni-arayuz`, `main`'e hepsi bitince | Bütün fazlar; çalışma düzeni §11.1 |
 
 ### 2.2 Geçersiz kalan ya da değişen eski kararlar
@@ -77,7 +83,7 @@ Kaynak: [`STUDYO_ARAYUZ_PLANI.md`](STUDYO_ARAYUZ_PLANI.md) §10. O belge tarih k
 | D6: menü adı "Ajanlar ve modeller" | **Geçersiz.** "Bağlantılar" ve "Görev modelleri" |
 | D7: proje içinde ayrı galeri sekmesi | **Değişti.** Proje sayfasında tür sekmeleri var, ayrı galeri sayfası yok |
 | D8: projeler arası taşıma yok | **Geçersiz.** Bir çıktı birden çok projede görünür |
-| D9: proje silinince galeri kayıtları gider | **Geçersiz.** Varsayılan: proje gider, dosyalar kalır |
+| D9: proje silinince galeri kayıtları gider | **Geçersiz.** Silerken her seferinde sorulur: üretimler projesize taşınır ya da birlikte silinir (K2) |
 | D10: defterde proje ve iş kimliği | Geçerli |
 | D11: 3D için yalnız renk ve stil referansı | Geçerli |
 | D12: `/episodes/[id]` kalıcı adres | **Değişti.** Yeni adres `/videos/[id]/[durak]`; eskisi kalıcı yönlenir (§9) |
@@ -87,7 +93,7 @@ Kaynak: [`STUDYO_ARAYUZ_PLANI.md`](STUDYO_ARAYUZ_PLANI.md) §10. O belge tarih k
 | D16–D18: iş başına model seçimi, katalog, `acpAllowed` | Geçerli; yeri "Gelişmiş" |
 | D19: son 400 günlük satırı | Geçerli. Deneme kayıtları ayrı dosyada, kendi sınırıyla tutulur (§7.9) |
 | D20: kullanıcıya redakte kısa neden | **Genişledi.** Kartta kısa neden, teknik logda redakte edilmiş ham mesaj |
-| D21: takılan iş kendiliğinden başlatılmaz | Geçerli. Ücretsiz ve abonelikli yedek kendiliğinden denenir; bu yeniden başlatma değildir |
+| D21: takılan iş kendiliğinden başlatılmaz | Geçerli. Seçilen yedek sırası kendiliğinden denenir (K1); bu yeniden başlatma değildir |
 
 ### 2.3 Tasarımda ve yönergede bulunan çelişkiler
 
@@ -345,6 +351,8 @@ Bu ekranın diğer türleri (video, 3D, oyun varlığı, karakter resmi) için h
 | Konu alanı | Serbest metin, en az 3 karakter | `topic` | Var | F12 |
 | 1, 3, 5, 10 dk | Süre | `minutes` | Var | F12 |
 | Animasyon, Çizgi, **Gerçekçi** | Görünüm (§7.6). Üçüncü kutu tasarımda yok, Q4 kararıyla eklenir | `look` | Yeni | F7, F12 |
+| "Hareketli çekim" | Hepsi, Önemli anlar, Hiçbiri (§6.11). Gerçekçi "Hepsi", Animasyon "Önemli anlar" ile açılır; Çizgi'de satır yok | `motionMode`: `animated`, `mixed`, `still` | Var | F7, F12 |
+| "Nasıl hareket etsin?" | İsteğe bağlı not. Çekim planı nota uyar (§7.18). Gerçekçi'de açık durur, Animasyon'da "Hareketli çekim" satırına basınca çıkar | `motionBrief` | Yeni | F7, F12 |
 | Karakter kutuları | Kadro; Animasyon ve Gerçekçi'de en çok dört kimlik kartı, Çizgi'de çizgi çizimi olan karakterler | `cardCharacters`, `presenter`, `bankCast` | Var; eksik kart Genişler | F5, F12 |
 | "Senaryo seçsin" | Karakter zorunlu değil, kadroyu senaryo belirler | boş seçim | Var | F12 |
 | "Yeni" | Karakter akışı, dönüşte seçili | §7.8 | Yeni | F9, F12 |
@@ -357,7 +365,7 @@ Bu ekranın diğer türleri (video, 3D, oyun varlığı, karakter resmi) için h
 | Öğe | Ne yapar | Bağlantı | Durum | Faz |
 | --- | --- | --- | --- | --- |
 | "Resmi çizen model" | Model listesi, "Otomatik" önde | `providerId` | Var | F10 |
-| "Olmazsa denenecek" | Bu üretimin yedeği. "Otomatik" = görev modellerindeki sıra | `fallbackProviderIds` | Yeni (iş girdisine isteğe bağlı alan; `RoutePolicy.order`'a yazılır, `packages/media-gateway/src/router.ts:16`) | F4, F10 |
+| "Olmazsa denenecek" | Bu üretimin yedeği. "Otomatik" = görev modellerindeki Yedek 1, Yedek 2 sırası; başka servis eklenmez (§7.10) | `fallbackProviderIds` | Yeni (iş girdisine isteğe bağlı alan; `RoutePolicy.order`'a yazılır, `packages/media-gateway/src/router.ts:16`) | F4, F10 |
 | "Tarifi iyileştiren model" | Yazı modeli | `agentModels["art-director"]` | Var | F10 |
 | 1, 2, 3, 4 | Kaç farklı sonuç (8'e kadar olan sayı §6.12'de) | `count`, `mode: "variations"` | Var | F10 |
 | "Tarifi önce iyileştir" | Anahtar | `improvePrompt` | Var | F10 |
@@ -454,7 +462,7 @@ Bu ekranın diğer türleri (video, 3D, oyun varlığı, karakter resmi) için h
 | "Notla yeniden çiz" | Not alanı kart içinde açılır | `redraw-cast` {castId, note}; çizgi çizimde `reject-asset` {note} | Genişler | F18 |
 | "Yeniden çiz" (sorunlu kart) | Notsuz yeniden çizer | aynı | Genişler | F18 |
 | "Yine de kullan" | Sorunu kabul eder, sarı işaret "Sen kabul ettin" olur | `accept-asset`; raster adayda `select` | Var | F18 |
-| "Kadro tamam, videoyu üret" | Onaylar, önizlemeye kadar üretir. Bilinen ücretli tutar varsa önce bir kez sorar | `approve-concept` | Var; tutar onayı F4 | F18 |
+| "Kadro tamam, videoyu üret" | Onaylar, önizlemeye kadar üretir. Bilinen ücretli tutar varsa önce bir kez sorar. Hareket notu yazıldıysa kliplerin tutarı çekim listesi çıkınca sorulur (§7.18) | `approve-concept` | Var; tutar onayı F4 | F18 |
 | "Eksik bir şey ekle" | Pencere: kişi, yer ya da eşya; ad ve tarif; ya da kayıtlı karakter | `add-cast` | Yeni | F18 |
 
 ### 4.10 Ekran 10: Önizleme
@@ -464,7 +472,8 @@ Bu ekranın diğer türleri (video, 3D, oyun varlığı, karakter resmi) için h
 | Oynat, zaman çubuğu | Render olmadan oynatır | `apps/studio/src/app/episodes/[id]/timeline-player.tsx:19` | Var | F19 |
 | Çekim 1–8 | O çekime atlar ve seçer; zayıf çekim kırmızı çerçeveli | `GET /api/episodes/<id>/timeline` | Var | F19 |
 | Zayıf çekim satırları | Çekimi seçer, nedeni yazar | §6.5 listesi | Genişler | F19 |
-| Not + "Bu çekimi yeniden çiz" | Notla o çekimi yeniden kurar. Notsuz basılırsa bulgularla yeniden kurar; ikisi de yoksa kareyi yeniden çizer | `replan` ya da `redraw` | Var | F19 |
+| Not + "Bu çekimi yeniden çiz" | Notla o çekimi yeniden kurar. Notsuz basılırsa bulgularla yeniden kurar; ikisi de yoksa kareyi yeniden çizer. `replan` bugün yalnız Çizgi'de çalışır (`packages/pipeline/src/actions.ts:308`); Animasyon ve Gerçekçi'de `redraw` isteğe bağlı `note` alır | `replan` (Çizgi), `redraw` {note} | Çizgi'de Var, ötekilerde Genişler | F19 |
+| Çekimdeki "Hareketli" ya da "Sabit" işareti | Animasyon ve Gerçekçi'de seçili çekimi, ya da seçilen çekimleri değiştirir. Hareketliye çevirmenin tutarı basmadan önce yazılıdır; sabite çevirmek ücretsizdir (§7.18) | `set-shot-motion` {shotIds, moving} | Yeni | F19 |
 | "Bu haliyle tamam, videoyu çıkar" | Onaylar ve videoyu çıkarır. Zayıf çekim varsa düğmenin üstünde sayısı yazılı | `approve-preview` | Var | F19 |
 | "2 zayıf çekimi birden düzelt" | Bütün zayıfları bulgularıyla yeniden kurar | `replan` (not boş) | Var | F19 |
 
@@ -488,7 +497,8 @@ Bu ekranın diğer türleri (video, 3D, oyun varlığı, karakter resmi) için h
 | --- | --- | --- | --- | --- |
 | "Proje ara" | Ada göre süzer | istemci | Var | F22 |
 | "Yeni proje" | Ad sorar, oluşturur, proje sayfasını açar | `POST /api/projects` | Var | F22 |
-| "⋯" (kart) | Adını değiştir, Kapak resmini değiştir, Sil | `PATCH`, `DELETE /api/projects/<id>` | Ad ve silme Genişler, kapak **Yeni** | F2, F22 |
+| "⋯" (kart) | Adını değiştir, Kapak resmini değiştir, Sil. "Sil" pencereyi açar | `PATCH` | Ad Genişler, kapak **Yeni** | F2, F22 |
+| Silme penceresi | "Üretimleri projesize taşı", "Üretimleriyle birlikte sil", "Vazgeç". Hiçbiri önceden seçili değildir; iki seçeneğin sayısı da yazar (§7.2) | `GET /api/projects/<id>?impact=1`, `DELETE /api/projects/<id>?mode=` (zorunlu) | Genişler | F2, F22 |
 | "Oku" | Bekleyen senaryo | `/videos/<id>/script` | İstemci | F22 |
 | "Düzelt" | Hatalı iş | `/jobs?job=` | İstemci | F22 |
 | "Projeye bak" | Proje sayfası | `/projects/<id>` | Var | F22 |
@@ -500,7 +510,7 @@ Bu ekranın diğer türleri (video, 3D, oyun varlığı, karakter resmi) için h
 | Öğe | Ne yapar | Bağlantı | Durum | Faz |
 | --- | --- | --- | --- | --- |
 | "Adını değiştir" | Başlık yerinde düzenlenir; Enter kaydeder, Esc vazgeçer | `PATCH` | Var | F23 |
-| "⋯" | Kapak resmi, Kütüphanede aç, Harcamayı gör, Sil | `DELETE` | Genişler | F23 |
+| "⋯" | Kapak resmi, Kütüphanede aç, Harcamayı gör, Sil. "Sil" 4.12'deki pencereyi açar | `DELETE …?mode=` | Genişler | F22, F23 |
 | "Senaryoyu oku", "Devam et" | Bekleyen ve duran işler | bağlantı, `iş eylemi` | Var | F23 |
 | Altı tür sekmesi | Izgarayı süzer; sayı 0 olan sekme de basılır ve boş hâlinde üretim önerir | `GET /api/gallery?project=&kind=` | Genişler (üyelik) | F2, F23 |
 | Çıktı kartları | Sonuç, video ya da karakter sayfası | bağlantı | Var | F23 |
@@ -564,9 +574,9 @@ Bu ekranın diğer türleri (video, 3D, oyun varlığı, karakter resmi) için h
 
 | Öğe | Ne yapar | Bağlantı | Durum | Faz |
 | --- | --- | --- | --- | --- |
-| "Ücretli yedeklere de geç" | Tek anahtar. Açık: her görevde ücretli yedek serbest; kapalı: hiçbirinde değil. Görev başına farklı kayıt varsa anahtar "Karışık" yazar | `PUT /api/settings/routing` (`allowPaidFallback`, `packages/core/src/model-tasks.ts:104`) | Genişler (toplu yazma) | F27 |
+| "Ücretli yedeklere de geç" | Tek anahtar. Açık: her görevde ücretli yedek serbest; kapalı: hiçbirinde değil. Fiyat bildirmeyen servis ücretli sayılmaz. Görev başına farklı kayıt varsa anahtar "Karışık" yazar | `PUT /api/settings/routing` (`allowPaidFallback`, `packages/core/src/model-tasks.ts:104`) | Genişler (toplu yazma) | F27 |
 | "Hepsine aynı modeli ver" (üç grup) | Gruptaki uygun görevlere tek model; uygun olmayanı söyler | `PUT /api/settings/routing` | Genişler | F27 |
-| "Değiştir" | Satır açılır: asıl model, yedekler sırayla, rol ayrıntısı (§6.16) | aynı uç | Var | F27 |
+| "Değiştir" | Satır açılır: asıl model, yedekler sırayla, rol ayrıntısı (§6.16). Yazılan sıra belirleyicidir: OmniRoute sıradaysa sorulmadan denenir, sırada olmayan servis denenmez (§7.10) | aynı uç | Genişler | F4, F27 |
 
 ### 4.19 Yapılamayan ya da çok pahalı olanlar
 
@@ -579,6 +589,7 @@ Hiçbir düğme boş bırakılmadı. Aşağıdakiler ekrandaki sözün bir kısm
 | "Notla yeniden çiz" (tek çekim) | Yalnız bir çekimi değiştirmek | Çizgi videoda yönetmen sahneyi bütün planlıyor (`packages/pipeline/src/actions.ts:307`); komşu çekimler de değişebilir | Düğmenin altında "Bu sahnedeki 3 çekim birlikte yenilenir" yazar |
 | "Anlatan ses" (video bittikten sonra) | Sesi anında değiştirmek | Ses değişince zamanlama, çekimler ve video yeniden çıkar; kod bugün hata veriyor (`packages/pipeline/src/actions.ts:337`) | Satır görünür kalır; "Videoyu yeni sesle kopyala" önerir: yeni video aynı senaryoyla açılır |
 | "Durdur" | O an sağlayıcıda süren tek çağrıyı geri almak | Sağlayıcı isteği iptal etmiyor, tutar yazılabilir | İş hemen durur; kartta "Son istek sürüyordu, tutarı yazılabilir" notu yalnız ücretli serviste çıkar |
+| "Nasıl hareket etsin?" (sabit çekimde kamera hızı) | "Yavaş yaklaşsın" sözündeki hız | Sabit çekimde kamera beş hazır hareketten biridir, hızı çekim süresinden çıkar (`packages/pipeline/src/timing.ts:91`) | Hız yalnız hareketli çekimde uygulanır; sabitte yön uygulanır |
 | "Buna benzer üret" | Aynı kompozisyonu birebir korumak | Resim modelleri aynı tarife farklı sonuç verir | Aynı tarif ve referanslarla yeni sonuç |
 
 ## 5. Kaybolmayan özellikler
@@ -594,7 +605,7 @@ Bugünkü her özellik ve form alanı burada. "Yeni yeri" bir ekranla ve fazla b
 | Seri | `apps/studio/src/app/new-episode-form.tsx:437` | §6.9 | F12, F20 |
 | Dil, dakika | `apps/studio/src/app/new-episode-form.tsx:586` | Dakika önde; dil Gelişmiş'in ikinci satırı, projeden dolar | F12 |
 | Kademe (ekonomi, standart, premium) | `apps/studio/src/app/new-episode-form.tsx:598` | Gelişmiş, "Kalite: Ekonomik, Dengeli, En iyi" | F12 |
-| Hareket modu (animated, mixed, still, vector) | `apps/studio/src/app/new-episode-form.tsx:467` | Görünüm kutuları (§7.6); "Hareketli çekim oranı" ve "Yalnız resim" Gelişmiş'te (§6.11) | F12 |
+| Hareket modu (animated, mixed, still, vector) | `apps/studio/src/app/new-episode-form.tsx:467` | Görünüm kutuları (§7.6). Altında "Hareketli çekim": Hepsi, Önemli anlar, Hiçbiri (= yalnız resim) ve hareket notu (§6.11). Oran sayısı Gelişmiş'te | F7, F12 |
 | Ses | `apps/studio/src/app/new-episode-form.tsx:590` | Panelde Gelişmiş, projeden dolar; Senaryo durağında önde | F12, F16 |
 | Bütçe | `apps/studio/src/app/new-episode-form.tsx:633` | Gelişmiş, "Harcama sınırı", isteğe bağlı (§7.10) | F4, F12 |
 | Dikey | `apps/studio/src/app/new-episode-form.tsx:637` | Gelişmiş'in ilk satırı "Biçim: Yatay, Dikey" | F12 |
@@ -665,10 +676,10 @@ Bugünkü her özellik ve form alanı burada. "Yeni yeri" bir ekranla ve fazla b
 | Kadro adayları, yeniden üretme, önizleme | `apps/studio/src/app/episodes/[id]/steps.tsx:234` | Kadro, "Değiştir" | F18 |
 | Çizim kararı, puanlar, plan, kaynak resimler | `apps/studio/src/app/episodes/[id]/steps.tsx:431` | §6.6 | F18 |
 | Kütüphaneden al | `apps/studio/src/app/episodes/[id]/steps.tsx:375` | Kadro, "Değiştir" | F18 |
-| Hareket modunu ve klip oranını sonradan değiştirme | `apps/studio/src/app/episodes/[id]/steps.tsx:320` | Kadro durağında onay kartının altında "Görünüm: Animasyon" satırı | F18 |
+| Hareket modunu ve klip oranını sonradan değiştirme | `apps/studio/src/app/episodes/[id]/steps.tsx:320` | Kadro durağında onay kartının altında "Görünüm" ve "Hareketli çekim" satırları, hareket notuyla. Kadro onayından sonra Önizleme'de çekim çekim (§7.18) | F18, F19 |
 | Hareket modu deneme klibi (`preview`) | `apps/studio/src/app/episodes/[id]/steps.tsx:286` | Kadro, "Nasıl hareket edeceğini dene" (§6.8) | F18 |
 | Ses kotası | `apps/studio/src/app/episodes/[id]/steps.tsx:145` | Ses satırının altında tek cümle; yetmiyorsa kırmızı | F16 |
-| Çekim ızgarası, zayıfları seç, toplu yeniden kur | `apps/studio/src/app/episodes/[id]/steps.tsx:726` | Önizleme | F19 |
+| Çekim ızgarası, zayıfları seç, toplu yeniden kur | `apps/studio/src/app/episodes/[id]/steps.tsx:726` | Önizleme; her çekimde "Hareketli" ya da "Sabit" işareti | F19 |
 | Çekim ayrıntısı: puan, kontrol listesi, kimlik puanı, referanslar, kamera, efekt | `apps/studio/src/app/episodes/[id]/steps.tsx:1033` | Önizleme'de çekim seçilince "Neden?" açılırı; teknik alanlar Ayrıntı'da | F19 |
 | Çekim niyeti | `apps/studio/src/app/episodes/[id]/shot-intent.tsx:13` | "Neden?" açılırında tek cümle: "Bu çekim şunu göstermeli: …" | F19 |
 | Kalite panosu | `apps/studio/src/app/episodes/[id]/quality-issue-board.tsx:51` | §6.5 | F19 |
@@ -860,19 +871,20 @@ Yan kolon, "Anlatan ses" kartının altında
 
 - **Bugün:** `set-realism` kalite kartının üstünde (`apps/studio/src/app/episodes/[id]/steps.tsx:410`); hareket modu ve deneme klibi Konsept sekmesinin altında (`apps/studio/src/app/episodes/[id]/steps.tsx:286`); `set-world` genel bakışta (`apps/studio/src/app/episodes/[id]/overview.tsx:99`). Üçü de nedenini söylemiyor.
 - **Ne zaman gerekir:** Gerçekçilik: hayalî bir dünya çizilecekse. Deneme: ücretli klip harcamadan önce. 3D sahne: çizgi video fazla düz görünüyorsa.
-- **Yeni yeri:** Kadro durağının yan kolonunda, onay kartının altında üç satır. Bitti'de "Küçük değişiklik" kartında yalnız 3D sahne.
+- **Yeni yeri:** Kadro durağının yan kolonunda, onay kartının altında dört satır. "Hareketli çekim" satırına basınca hareket notu da açılır. Bitti'de "Küçük değişiklik" kartında yalnız 3D sahne.
 - **Akış:** "Nasıl hareket edeceğini dene" → tutar yazar ("Bir klip, yaklaşık $0,20") → "Dene" → klip satırın içinde oynar.
 
 ```
-┌ Görünüm        Animasyon ▾ ┐
+┌ Görünüm        Gerçekçi ▾ ──────────┐
+│ Hareketli çekim      Hepsi ▾        │
 │ Hareketi dene  1 klip ≈$0,20 [Dene] │
 │ Gerçeğe bakarak çiz        (●) │
 └────────────────────────────────┘
 ```
 
 - **Metin:** "Gerçeğe bakarak çiz" / "Draw from real references"; alt satır "Kapatırsan kişi ve eşyalar hayalî çizilebilir" / "When off, people and objects can be imagined".
-- **API:** **Var** (`set-motion`, `preview`, `set-realism`, `set-world`).
-- **Faz ve kabul:** F18, F20. Deneme basılmadan önce tutar yazılı; fiyat bilinmiyorsa "… fiyat bildirmiyor".
+- **API:** **Var** (`preview`, `set-realism`, `set-world`); `set-motion` **Genişler**: `motionBrief` alır.
+- **Faz ve kabul:** F18, F20. Kadro onayından önce not ve seçim değişince tahmin yenilenir. Deneme basılmadan önce tutar yazılı; fiyat bilinmiyorsa "… fiyat bildirmiyor".
 
 ### 6.9 Seri: bir önceki bölümün devamı
 
@@ -913,21 +925,42 @@ Yan kolon, "Anlatan ses" kartının altında
 - **API:** **Var** (`/api/styles/custom`, `/analyze`, `/measure`). Fotoğraf ve oyun varlığında kullanılabilmesi **Genişler**: tarifin `promptPrefix`'i foto istemine eklenir, `customStyleId` iş girdisine isteğe bağlı alan olur.
 - **Faz ve kabul:** F23. Resimden kayıtlı stile en çok beş tık; ölçüm ücretsiz; kaydedilen stil dört araçta seçilebilir.
 
-### 6.11 Tutar ve süre tahmini, hareket miktarı
+### 6.11 Tutar ve süre tahmini, hareket seçimi ve notu
 
 - **Bugün:** formda bütçe ve tahmin kutusu (`apps/studio/src/app/new-episode-form.tsx:686`), karar tahmini servis tarafında (`packages/pipeline/src/service.ts:571`). Uzun ayrıntı listesi açık duruyor.
-- **Ne zaman gerekir:** Ana düğmeye basmadan hemen önce.
-- **Yeni yeri:** ana düğmenin hemen altında tek satır: "Yaklaşık 12 dakika · $0,90 tutar" ya da "OmniRoute fiyat bildirmiyor". Ücretsizse yalnız süre. Satıra basınca döküm açılır. Animasyon ve Gerçekçi seçiliyken görünüm kutularının altında bir satır daha: "Hareketli çekim: Önemli anlar ▾" (Hiçbiri, Önemli anlar, Hepsi).
+- **Ne zaman gerekir:** Ana düğmeye basmadan hemen önce. Not, kullanıcının aklında belli bir hareket varsa.
+- **Yeni yeri:** ana düğmenin hemen altında tek satır: "Yaklaşık 12 dakika · $0,90 tutar" ya da "OmniRoute fiyat bildirmiyor". Ücretsizse yalnız süre. Satıra basınca döküm açılır. Animasyon ve Gerçekçi seçiliyken görünüm kutularının altında bir satır daha: "Hareketli çekim" (Hepsi, Önemli anlar, Hiçbiri). Gerçekçi "Hepsi" ile, Animasyon "Önemli anlar" ile açılır. Gerçekçi'de satırın altında not alanı açık durur. Animasyon'da satıra basınca çıkar; böylece 04 ekranının varsayılan hâli tasarımla aynı kalır.
+- **Akış:** Gerçekçi → istersen "yalnız yolculuk sahneleri hareketli olsun" yaz → tutar satırı "en çok" olur → "Senaryoyu yaz". Çekim planı çıkınca kaç çekimin hareketli olduğu ve kesin tutar yazılır. Kurallar §7.18'de.
 
 ```
+ Hareketli çekim                 Hepsi ▾
+ Nasıl hareket etsin?       isteğe bağlı
+┌───────────────────────────────────────┐
+│ Örnek: yalnız yolculuk sahneleri      │
+│ hareketli olsun, kamera yavaş yaklaşsın│
+└───────────────────────────────────────┘
+ Boş bırakırsan her çekim hareketli olur.
+
 [        Senaryoyu yaz        ]
- Yaklaşık 12 dakika · en çok $1,34
+ Yaklaşık 25 dakika · en çok $4,20
  Senaryo ücretsiz; tutar kadro onayından sonra harcanır
 ```
 
-- **Metin:** "Yaklaşık {dk} dakika" / "About {min} minutes"; "{servis} fiyat bildirmiyor" / "{service} does not report prices"; "Hareketli çekim" / "Moving shots".
-- **API:** `POST /api/estimate` **Genişler**: foto, karakter ve oyun varlığı için de cevap; `priceKnown: false` alanı (§7.10).
-- **Faz ve kabul:** F4, F10, F12. Fiyatı bilinmeyen servis varken ekranda "$0" geçmez.
+- **Metin:** "Yaklaşık {dk} dakika" / "About {min} minutes"; "{servis} fiyat bildirmiyor" / "{service} does not report prices"; "Hareketli çekim" / "Moving shots"; "Hepsi" / "All"; "Önemli anlar" / "Key moments"; "Hiçbiri" / "None".
+
+| Yer | TR | EN |
+| --- | --- | --- |
+| Alan adı | Nasıl hareket etsin? | How should it move? |
+| Yanındaki söz | isteğe bağlı | optional |
+| Örnek | Örnek: yalnız yolculuk sahneleri hareketli olsun, kamera yavaş yaklaşsın | Example: only the travel scenes move, the camera closes in slowly |
+| Alt satır, Hepsi | Boş bırakırsan her çekim hareketli olur. | Leave it empty and every shot moves. |
+| Alt satır, Önemli anlar | Boş bırakırsan önemli anlar kendiliğinden seçilir. | Leave it empty and the key moments are picked for you. |
+| Alt satır, Hiçbiri | Hareketli çekim kapalı. Notun yalnız kamerayı yönlendirir. | Moving shots are off. Your note only guides the camera. |
+| Not yazılıyken tutar | En çok {tutar}. Kesin tutar çekimler belli olunca yazılır. | Up to {amount}. The exact amount appears once the shots are planned. |
+| Plan çıkınca | {toplam} çekim, {n} hareketli, yaklaşık {tutar}. Devam edeyim mi? | {n} of {total} shots move, about {amount}. Go ahead? |
+| Plan çıkınca, fiyat yok | {toplam} çekim, {n} hareketli. {servis} fiyat bildirmiyor. | {n} of {total} shots move. {service} does not report prices. |
+- **API:** `POST /api/estimate` **Genişler**: foto, karakter ve oyun varlığı için de cevap; `priceKnown: false` alanı (§7.10). `motionBrief` girdisi **Yeni** (§7.18).
+- **Faz ve kabul:** F4, F7, F10, F12. Gerçekçi seçilince "Hepsi" seçili ve tutarı düğmeye basmadan görünür. Not yazılınca tutar "en çok" olur. Fiyatı bilinmeyen servis varken ekranda "$0" geçmez.
 
 ### 6.12 Toplu fotoğraf ve 4'ten fazla sonuç
 
@@ -1010,6 +1043,7 @@ Short'ları seç                                    [3 Short yap]
 Resim çizme        seedream-5.5     codex, fal      [Değiştir]
  └ Asıl   [ seedream-5.5 · OmniRoute · fiyat bildirmiyor ▾ ]
    Yedek  1 codex ✕   2 fal ($0,03) ✕ ⚠ ücretli, kapalı   + Yedek ekle
+   Yalnız bu sıra denenir. Listede olmayan servis kullanılmaz.
    Uzman: alt işleri ayrı seç ▾
 ```
 
@@ -1024,7 +1058,8 @@ Grupların bölünmesi:
 Öndeki sekiz görev ve sırası `html/18-gorev-modelleri.html` ile aynıdır.
 
 - **Metin:** görev adları `task.*` anahtarlarından sadeleşir: "(t2i)", "(tts)" gibi ekler kalkar, Gelişmiş'te ipucu olur.
-- **API:** **Var** (`/api/settings/routing`, `/catalog`, `/models`). Rol seçimi `models.json`'da kalır.
+- **Sıra ayarlanmamış görev:** "Otomatik" yazar; altında "Sıra seçmedin. Servisler kalite ve fiyata göre denenir." İlk seçimle sıra belirleyici olur (§7.10).
+- **API:** `/api/settings/routing` **Genişler** (F4), `/catalog` ve `/models` **Var**. Rol seçimi `models.json`'da kalır; görevin yedekleri o role de uygulanır.
 - **Faz ve kabul:** F27. 19 görevin hepsi sayfada; rol seçimi olan görevde "1 alt iş ayrı seçili" yazar; `i18n-routing` testi yeni metinlerle geçer.
 
 ### 6.17 Sonuç sayfasının öteki türleri
@@ -1144,7 +1179,31 @@ Genel kural: eski kayıt okunur, yerinde değiştirilmez. Yeni alanlar isteğe b
 
 **API.** `POST /api/links` `{targets: [{type, id}], add: [proje], remove: [proje]}` → `{ok, projects}`. Var olmayan proje ya da öğe 404; çalışan iş engel değildir, çünkü iş kaydına dokunulmaz. `queryGallery` ve proje özetleri üyelikten süzer. MCP `links_set`, `gallery_list`'e `project: "none"`; CLI `ys project link|unlink`.
 
-**Proje silme.** Varsayılan: `deletedAt` yazılır, proje listelerden kalkar, dosyalar kalır, üretimler projesiz olur. İkinci seçenek "Üretimleriyle birlikte sil": yalnız başka projeye bağlı olmayan işler, çıktılar ve videolar silinir; bugünkü etki özeti (`packages/pipeline/src/works.ts:744`) sayıları gösterir. Projeden çıkarmak hiçbir dosyayı silmez.
+**Proje silme (K2).** Sessiz varsayılan yoktur; seçim her seferinde sorulur.
+
+| Seçenek | `mode` | Ne olur |
+| --- | --- | --- |
+| Üretimleri projesize taşı | `keep` | Proje kaydına `deletedAt` yazılır, proje listelerden kalkar. Dosyalar yerinde kalır, üretimler "Projesiz üretimler"de görünür. Başka projeye bağlı olan orada da durur |
+| Üretimleriyle birlikte sil | `with-works` | Yalnız başka projeye bağlı olmayan işler, çıktılar ve videolar silinir. Başka projeye de bağlı olan kalır. Kalan varsa proje klasörü ve `deletedAt`'li kayıt da durur, çünkü o dosyalar oradadır |
+
+```
+┌ "Osmanlı" projesi silinsin mi? ─────────────────────┐
+│ [ Üretimleri projesize taşı ]                       │
+│   12 üretim silinmez, Projesiz üretimler'e geçer    │
+│ [ Üretimleriyle birlikte sil ]                      │
+│   9 üretim kalıcı olarak silinir                    │
+│   3 üretim başka projede de olduğu için kalır       │
+│                                        [ Vazgeç ]   │
+└─────────────────────────────────────────────────────┘
+```
+
+- **Pencere:** iki seçenek de önceden seçili değildir; odak "Vazgeç"te açılır, Esc de vazgeçer. Birlikte silme kırmızıdır. Üretimi olmayan projede de aynı pencere çıkar, sayılar 0'dır. Metin: "Üretimleri projesize taşı" / "Move them to No project"; "Üretimleriyle birlikte sil" / "Delete them too"; "{n} üretim başka projede de olduğu için kalır" / "{n} stay because another project uses them".
+- **Bugün:** `DELETE` gövdesiz ve seçeneksizdir. `packages/pipeline/src/works.ts:302` projenin klasörünü ve galeri kayıtlarını siler, bağlı videolar kalır; çalışan iş varsa 409 döner (`apps/studio/src/app/api/projects/[id]/route.ts:66`). Yeni hâlde 409 iki seçenekte de sürer.
+- **API:** `GET /api/projects/<id>?impact=1` → `{keep: {moved}, withWorks: {deleted, shared}, hasRunningWork}`. `DELETE /api/projects/<id>?mode=keep` ya da `mode=with-works`. `mode` yoksa ya da tanınmıyorsa 400 ve "Üretimlere ne olacağını seç"; hiçbir şey silinmez. Etki özeti bugünkü işlevi genişletir (`packages/pipeline/src/works.ts:744`).
+- **Kod içi çağrılar:** `deleteProject(store, id, mode)` üçüncü değeri zorunlu ister. Yarım kalan oluşturmayı geri alan ve boş otomatik projeyi temizleyen iki çağrı (`packages/pipeline/src/service.ts:229`, `packages/pipeline/src/service.ts:743`) onu açıkça yazar.
+- **CLI ve MCP:** ikisinde de bugün proje silme yok. CLI `ys project delete <id> --mode keep|with-works`; `--mode` yoksa hiçbir şey silmez, iki seçeneği ve sayılarını yazıp hata koduyla çıkar. MCP `project_delete` {projectId, mode}; `mode` şemada zorunludur, cevap taşınan, silinen ve kalan sayıyı verir.
+
+Projeden çıkarmak hiçbir dosyayı silmez.
 
 ### 7.3 Galeri indeksi
 
@@ -1223,7 +1282,9 @@ Girdiye isteğe bağlı `look: "animation" | "drawing" | "realistic"` yazılır.
 | --- | --- | --- | --- |
 | Alt metin | "Hareketli resim, seçtiğin stilde" | "Çizilmiş karakterler" | "Fotoğraf gibi, gerçek kamera hissi" |
 | EN | "Moving pictures in your style" | "Drawn characters" | "Like a photo, real camera feel" |
-| `motionMode` | `mixed`, klip oranı 0,2 | `vector` | `mixed`; "Hepsi" seçilirse `animated` |
+| Hareketli çekim (varsayılan) | "Önemli anlar": `mixed`, klip oranı 0,2 | satır yok: `vector` | "Hepsi": `animated`, her çekim hareketli |
+| Öteki seçenekler | "Hepsi": `animated`; "Hiçbiri": `still` | yok | "Önemli anlar": `mixed`; "Hiçbiri": `still` |
+| Hareket notu | Satıra basınca | yok | Açık durur (§7.18) |
 | Stil | Kullanıcının stili | Kullanıcının stili | Yalnız "Gerçekçi" grubu ve kendi stilin; varsayılan `photoreal-cinematic` (`packages/core/src/styles.ts:381`) |
 | Karakter | En çok 4 kimlik kartı | Çizgi çizimi olanlar | En çok 4 kimlik kartı |
 | Kare denetimi | Karakter varsa açık | Bugünkü gibi | Her zaman açık; kapatılamaz, nedeni yazar |
@@ -1235,9 +1296,9 @@ Girdiye isteğe bağlı `look: "animation" | "drawing" | "realistic"` yazılır.
 
 **Kod işi.** Kimlik kartlı karakterin kayıtlı çizim tarzı bugün paketin istem önekini eziyor (`packages/pipeline/src/pipeline.ts:1086`). `look: "realistic"` iken paketin öneki kullanılır; yoksa gerçekçi videoda çizgi karakter çıkar.
 
-**Maliyet gösterimi.** Klip fiyatları koddadır (`packages/media-gateway/src/providers/fal.ts`); saniyesi $0,04 ile $0,112 arası. Örnek hesap, 60 saniyelik video: "Önemli anlar" yaklaşık 12 saniye klip, $0,48–1,34; "Hepsi" $2,4–6,7; resim tutarı ayrıca. Panel bu aralığı değil, `/api/estimate`'in canlı sonucunu yazar. Klip servisi yoksa: "Hareketli çekim servisi bağlı değil. Video, hareket ettirilen resimlerle yapılır." Klip başarısız olursa çekim resim olarak kalır (`packages/core/src/messages/pipeline.ts:344`); Bitti'de "4 çekim hareketli çıkmadı" ve "Yeniden dene" yazar.
+**Maliyet gösterimi.** Klip fiyatları koddadır (`packages/media-gateway/src/providers/fal.ts`); saniyesi $0,04 ile $0,112 arası. Örnek hesap, 60 saniyelik video: "Hepsi" (Gerçekçi'nin varsayılanı) $2,4–6,7; "Önemli anlar" yaklaşık 12 saniye klip, $0,48–1,34; resim tutarı ayrıca. Klip servisi 5 ya da 10 saniyelik adımla faturalarsa tutar biraz artar. Beş katlık bu fark kutunun hemen altında görünür: Gerçekçi seçilince tutar satırı yenilenir ve "Önemli anlar"ın tutarı seçenek listesinde yanında yazar. Panel bu aralığı değil, `/api/estimate`'in canlı sonucunu yazar. Klip servisi yoksa: "Hareketli çekim servisi bağlı değil. Video, hareket ettirilen resimlerle yapılır." Klip başarısız olursa çekim resim olarak kalır (`packages/core/src/messages/pipeline.ts:344`); Bitti'de "4 çekim hareketli çıkmadı" ve "Yeniden dene" yazar.
 
-`still` ("Yalnız resim") ve `world` ("3D sahne") Gelişmiş'tedir.
+`still`, "Hareketli çekim" satırındaki "Hiçbiri"dir. `world` ("3D sahne") ve klip oranı sayısı Gelişmiş'tedir.
 
 ### 7.7 Stil grupları
 
@@ -1253,7 +1314,14 @@ Girdiye isteğe bağlı `look: "animation" | "drawing" | "realistic"` yazılır.
 | 3D ve malzeme (12) | paper-cutout, soft-3d, clay, vinyl-toy, low-poly, isometric, frosted-glass, felt-applique, embroidery, paper-quilling, origami, wood-inlay |
 | Gelecek (4) | synthwave, space-sci-fi, pixel, cyberpunk |
 
-"Gerçekçi" grubunda bugün yalnız bir hazır stil var: `nature-doc`'un tarifi gerçekte düz çizimdir (`packages/core/src/styles.ts:311`). Süzgeçte onun yanında kullanıcının gerçekçi işaretlediği kendi stilleri de çıkar. Yeni hazır gerçekçi stil eklenip eklenmeyeceği §12 K3'tedir. Gerçekçi görünümün izin verdiği stiller `StylePack.realistic: true` işaretiyle belirlenir; kendi stilin için aynı işaret kayıtta tutulur.
+"Gerçekçi" grubunda bugün yalnız bir hazır stil var: `nature-doc`'un tarifi gerçekte düz çizimdir (`packages/core/src/styles.ts:311`). Süzgeçte onun yanında kullanıcının gerçekçi işaretlediği kendi stilleri de çıkar. Bu işte yeni hazır gerçekçi stil eklenmez (K3). Gerçekçi görünümün izin verdiği stiller `StylePack.realistic: true` işaretiyle belirlenir; kendi stilin için aynı işaret kayıtta tutulur.
+
+**Sonradan büyüme.** "Belgesel gerçekçi" ve "Eski film" ayrı işte gelecek (§1.3). O gün yalnız `packages/core/src/styles.ts:39` listesine tanım eklenmesi yetsin diye:
+
+- Stil penceresi, süzgeç, görünümün izin listesi ve "Otomatik" stil seçimi paket kimliği saymaz, `group` ve `realistic` alanlarını okur.
+- `photoreal-cinematic` adı tek yerde geçer: Gerçekçi'nin varsayılanını tutan sabit (`look.ts`).
+- `realistic: true` ile "Gerçekçi" grubu aynı paketlerdir; bir test ikisinin ayrışmasını yakalar.
+- Bir test, listeye sahte bir gerçekçi paket verip pencerede, süzgeçte ve izin listesinde kendiliğinden çıktığını gösterir.
 
 ### 7.8 Git, tamamla, dön (Q5)
 
@@ -1325,7 +1393,27 @@ Kullanıcının durdurduğu iş bugün yalnız bellekte işaretli (`packages/pip
 
 - `PriceRule`'a `{ unit: "unknown" }` eklenir (`packages/media-gateway/src/types.ts:66`). OmniRoute adaptörleri `free` yerine bunu kullanır (`packages/media-gateway/src/providers/omniroute.ts:46`). OpenAI uyumlu servislerde `billing` üçüncü değer alır: "bildirmiyor".
 - Tahminler `{ usd: number | null, priceKnown: boolean, unknownProviders: string[] }` döner. Ekran bilinmeyen tutar için sayı göstermez, "OmniRoute fiyat bildirmiyor" yazar.
-- Yönlendirme sırası değişmez: `unknown`, puanlamada bugünkü `free` gibi işlem görür. Bu, bugünkü davranışı korur; değişip değişmeyeceği §12 K1'dedir.
+- Otomatik seçimde `unknown`, puanlamada bugünkü `free` gibi işlem görür.
+
+**Yedek sırası (K1).** Kural: kullanıcının Görev modelleri'nde yazdığı sıra belirleyicidir. Asıl model, Yedek 1, Yedek 2 sırayla denenir; liste bitince iş hata verir, başka servis denenmez.
+
+| Durum | Bugünkü kod | Hedef | İş |
+| --- | --- | --- | --- |
+| Sıra ayarlı, listedeki servisler bağlı | Yalnız listedekiler aday olur, liste sırasıyla (`packages/media-gateway/src/router.ts:99`). Liste bitince hata; başka servise geçmez | Aynı | yok |
+| Sırada OmniRoute yedek | Kartı ücret türü taşımadığı için "ücretli" sayılır (`packages/media-gateway/src/router.ts:112`) ve "Ücretli yedeklere de geç" kapalıyken **sıradan sessizce çıkar** (`packages/core/src/model-tasks.ts:205`) | Sıradaysa yeniden sorulmadan denenir | F4 |
+| Sıra ayarlı ama listedekilerin hiçbiri bağlı değil | Sıra boşalınca **otomatik seçime düşer**, listede olmayan servis denenir (`packages/media-gateway/src/router.ts:126`, `packages/media-gateway/src/gateway.ts:211`) | Açık hata: "Seçtiğin servislerin hiçbiri bağlı değil", düğme "Bağlantılarda düzelt" | F4 |
+| Ayar dosyası okunamıyor | **Otomatik seçime düşer** (`packages/pipeline/src/settings.ts:140`) | Açık hata; hiçbir servis denenmez | F4 |
+| Sıra ayarlı değil (Otomatik) | Destekleyen bütün bağlı servisler kalite ve fiyat puanıyla sıralanır; biri düşünce sıradaki denenir. **Ücretli olup olmadığına bakılmaz** (`packages/media-gateway/src/router.ts:105`) | Puan sırası sürer. İlk servisten sonrakiler yedektir: fiyatı bilinen ücretli yedek, ayar açık değilse denenmez | F4 |
+| Yazı modelleri, sıra ayarlı | Yedekler sırayla; ücretli olan ayar kapalıyken çıkar (`packages/core/src/model-tasks.ts:174`) | Aynı | yok |
+| Yazı modelleri, listedekilerin hepsi silinmiş | Görev kaydı düşer, varsayılan Claude modeli kullanılır (`packages/core/src/model-tasks.ts:131`) | Açık hata, listede olmayan model denenmez | F4 |
+| Bir alt işe ayrı model seçilmiş | O alt işe görevin **yedekleri uygulanmaz** (`packages/core/src/model-tasks.ts:186`) | Ayrı seçim yalnız asıl modeli değiştirir, Yedek 1 ve 2 aynen denenir | F4 |
+| Sıra kaydedilirken bir servis o an bağlı değil | Listeden **sessizce silinir** (`apps/studio/src/app/api/settings/routing/route.ts:51`) | Sırada kalır, "bağlı değil" yazar, atlanır | F27 |
+
+- **Ücret türü.** `Billing` dördüncü değeri alır: `unknown` (`packages/core/src/model-tasks.ts:149`). OmniRoute ve "bildirmiyor" seçilen servisler bunu taşır. Süzgeç yalnız `paid`'i eler.
+- **Boş sıra ile sırasızlık ayrılır.** `undefined` "Otomatik", boş liste "sıra var ama aday yok" demektir. Tahmin aynı işlevi kullanır (`packages/pipeline/src/estimate.ts:142`), böylece ekranda yazan servis ile denenen servis ayrışmaz.
+- **Otomatik görevde ücretli yedek ayarı.** Bugün ayar yalnız modeli seçilmiş görevde saklanabiliyor. Yönlendirme kaydına isteğe bağlı `autoPaidFallback` eklenir; yoksa kapalı sayılır. Eski kayıt aynen okunur.
+- **Arka arkaya hata.** Üç kez düşen servis on dakika atlanır, sıradaki yedek denenir (`packages/media-gateway/src/router.ts:60`). Bu sırayı bozmaz.
+- **Bir üretime özel seçim.** "Olmazsa denenecek" doluysa o üretimde bu sıra geçerlidir; "Otomatik" ise görevin sırası.
 
 **Harcama sınırı.**
 
@@ -1335,11 +1423,19 @@ Kullanıcının durdurduğu iş bugün yalnız bellekte işaretli (`packages/pip
 | B. Sınır tamamen kalksın | Basit | Sürpriz fatura riski |
 | **C. İsteğe bağlı; bilinen ücretli tutar varsa bir kez onay, onaylanan tutar tavan olur** | Yönergedeki "tutarı göster ve bir kez sor" kuralı | Onay kaydı gerekir |
 
-**Seçim C.** İş girdisine ve video durumuna `costApproval: {usd, at}` yazılır. Ücretli sağlayıcı sıraya gelir, sınır ya da onay yoksa çağrılmaz; iş `waitingFor: "cost"` ile durur, kart "Bu adım yaklaşık $0,40 tutar. Devam edeyim mi?" der. Onaylanan tutar tavan olur (tahminin 1,25 katı, yukarı yuvarlanır); aşılacaksa yeniden sorar. Kullanıcı panelde sınır yazdıysa o sınır onaydır. Eski işlerin sınırı aynen geçerlidir. Tavan yalnız ücretli medya içindir; ajan çağrıları bugünkü gibi sayılmaz. MCP'nin `YS_MCP_MAX_BUDGET_USD` tavanı ve sınır zorunluluğu değişmez: ajan arayüzünde kimseye sorulamaz.
+**Seçim C.** İş girdisine ve video durumuna `costApproval: {usd, at}` yazılır. Ücretli sağlayıcı sıraya gelir, sınır ya da onay yoksa çağrılmaz; iş `waitingFor: "cost"` ile durur, kart "Bu adım yaklaşık $0,40 tutar. Devam edeyim mi?" der. Onaylanan tahminin 1,25 katı, yukarı yuvarlanarak tavan olur (K13); aşılacaksa yeniden sorar. Kullanıcı panelde sınır yazdıysa o sınır onaydır. Eski işlerin sınırı aynen geçerlidir. Tavan yalnız ücretli medya içindir; ajan çağrıları bugünkü gibi sayılmaz. MCP'nin `YS_MCP_MAX_BUDGET_USD` tavanı ve sınır zorunluluğu değişmez: ajan arayüzünde kimseye sorulamaz.
 
 `waitingFor: "cost"` üretim hattına yeni bir onay noktası değildir: üç kapı (`GATES`) aynen kalır; bu, yalnız ücretli çağrıdan önceki izindir ve ücretsiz işte hiç çıkmaz.
 
-**Ücretli yedek.** Ayar kapalıysa denenmez (bugünkü `allowPaidFallback`). Açıksa ve tutar biliniyorsa yine onay ister. Fiyatı bilinen ücretsiz ve abonelikli yedekler kendiliğinden denenir.
+**Ücretli yedek.** Fiyatı bilinen ücretli yedek, ayar kapalıysa denenmez (bugünkü `allowPaidFallback`). Açıksa yine harcama onayı ister. Ücretsiz, abonelikli ve sıradaki fiyat bildirmeyen yedekler sorulmadan denenir.
+
+**Tavanın sınırı: fiyat bilinmiyorsa tavan yoktur.** Bu gizlenmez, ekranda yazar.
+
+- Fiyat bildirmeyen servisin çağrısı tutara eklenemez, bu yüzden 1,25 katlık tavan ve kullanıcının yazdığı "Harcama sınırı" onu durdurmaz. Servis kendi tarafında ücret yazıyorsa uygulama bunu göremez.
+- Ekran sayı uydurmaz: "OmniRoute fiyat bildirmiyor". Karışık işte bilinen kısım ayrı yazılır: "Klipler yaklaşık $1,10 · resimler: OmniRoute fiyat bildirmiyor".
+- "Harcama sınırı" doluysa ve sırada böyle bir servis varsa altında yazar: "Bu sınır OmniRoute'u durdurmaz, fiyatını bildirmiyor." / "This limit cannot stop OmniRoute, it does not report prices."
+- Kaç istek gideceği bilinir ve dökümde yazar ("36 resim"). Bu tutar değildir.
+- Bu servisin ücretli olduğunu bilen kullanıcı, Bağlantılar'da fiyatını yazar. O andan sonra fiyatı bilinen ücretli servis sayılır: onay, tavan ve ücretli yedek ayarı ona da uygulanır.
 
 ### 7.11 Resmi videoda sahne yapmak
 
@@ -1393,7 +1489,7 @@ Fotoğraf `referenceItemIds` olur. "Nasıl biri?" boşsa var olan benzerlik ajan
 | Uç | Durum | Faz |
 | --- | --- | --- |
 | `POST /api/links` | Yeni | F2 |
-| `GET /api/projects` (`inbox`), `DELETE /api/projects/<id>?mode=keep` ya da `with-works` | Genişler | F2 |
+| `GET /api/projects` (`inbox`), `GET /api/projects/<id>?impact=1` (iki seçeneğin sayıları), `DELETE /api/projects/<id>?mode=keep` ya da `mode=with-works` (**zorunlu**, yoksa 400) | Genişler | F2 |
 | `GET /api/gallery` (`work`, `project=none`, `sort`, video, karakter) | Genişler | F2, F24 |
 | `GET /api/jobs/logs`, `GET /api/jobs/hub` (`cardState`, `project`, onay sayısı) | Yeni, Genişler | F3 |
 | `POST /api/estimate` (bütün türler, `priceKnown`), `approve-cost` eylemi | Genişler | F4 |
@@ -1404,7 +1500,10 @@ Fotoğraf `referenceItemIds` olur. "Nasıl biri?" boşsa var olan benzerlik ajan
 | `rewrite-script` {note}, `set-lang` | Genişler, Yeni | F16 |
 | `pronunciations` `listen`, `research` `add-link` | Yeni | F17 |
 | `redraw-cast`, `add-cast` | Yeni | F18 |
-| `GET /api/episodes/<id>/fixes`, `accept-weak`, `use-image` | Yeni | F19 (`use-image` verisi F12) |
+| `set-motion` {motionMode, motionBrief} | Genişler | F7, F18 |
+| `GET /api/episodes/<id>/fixes`, `accept-weak`, `use-image`, `set-shot-motion` {shotIds, moving} | Yeni | F19 (`use-image` verisi F12) |
+| `redraw` {shotIds, note} | Genişler | F19 |
+| `GET/PUT /api/settings/routing` (`autoPaidFallback`, "bağlı değil" işareti) | Genişler | F4, F27 |
 | `GET /api/episodes/<id>/video?package` | Genişler | F20 |
 | `GET /api/gallery/zip?ids=` (sıkıştırmasız ZIP, bağımlılık yok, en çok 200 dosya ya da 2 GB) | Yeni | F24 |
 | `resume` {providerId, agentModels} | Genişler | F25 |
@@ -1413,12 +1512,65 @@ Fotoğraf `referenceItemIds` olur. "Nasıl biri?" boşsa var olan benzerlik ajan
 
 | Yer | Değişiklik | Faz |
 | --- | --- | --- |
-| MCP `work_create`, `episode_create` | Proje verilmezse projesiz; `look`, `sceneImages`, `slots` | F2, F6, F7, F12 |
+| MCP `work_create`, `episode_create` | Proje verilmezse projesiz; `look`, `motionBrief`, `sceneImages`, `slots` | F2, F6, F7, F12 |
+| MCP `episode_redraw` | İsteğe bağlı `note` ve `moving` | F19 |
 | MCP `work_approve` | Karakter kapıları, `approve-items` | F6, F13 |
-| MCP yeni araçlar | `links_set`, `work_logs`; araç sayısı 36'dan 38'e çıkar | F2, F3 |
+| MCP yeni araçlar | `links_set`, `project_delete` (`mode` zorunlu), `work_logs`; araç sayısı 36'dan 39'a çıkar | F2, F3 |
 | MCP `settings_providers_get` | `priceKnown` | F4 |
-| CLI | `ys backup`, `ys project link` ve `unlink`, `ys log`, `ys character redraw`, `ys episode rewrite-script --note`, `ys episode new --look` | F2, F3, F6, F7, F16 |
+| CLI | `ys backup`, `ys project link` ve `unlink`, `ys project delete --mode`, `ys log`, `ys character redraw`, `ys episode rewrite-script --note`, `ys episode new --look --motion-brief`, yeni komut `ys episode redraw --shots --note --moving` (değeri `on` ya da `off`; bugün CLI'de çekim yenileme yok) | F2, F3, F6, F7, F16, F19 |
 | `skills/*/SKILL.md` | Her veri fazı kendi davranışını yazar ve `pnpm skills:build` çalıştırır; `scripts/skills.test.ts` araç ve komut listesini denetler. Ekran anlatımı (tarayıcı kullanan ajanlar için `avf-browser-operator`) F28'de toplu yenilenir | veri fazları, F28 |
+
+### 7.18 Hareketli çekimler ve hareket notu (K4)
+
+**Bugünkü kod.**
+
+| Soru | Cevap |
+| --- | --- |
+| Seçim nerede? | `EpisodeInput.motionMode` ve `aiClipRatio` (`packages/pipeline/src/state.ts:64`). Sonradan `set-motion` ile değişir, kadro onayından sonra kapanır (`packages/pipeline/src/actions.ts:254`) |
+| Hangi çekimin hareketli olacağını kim seçer? | Yönetmen ajanı her çekime `kind`, `camera` ve `motionPrompt` yazar (`packages/agents/src/schemas.ts:90`, `packages/agents/src/agents.ts:244`). `mixed` dışında kod bu seçimi ezer: `animated` hepsini hareketli, `still` hepsini sabit yapar (`packages/pipeline/src/pipeline.ts:3459`) |
+| Çekim başına seçim nerede durur? | `state.shots[].kind`: `ai_clip` ya da `still_motion` (`packages/pipeline/src/state.ts:183`). Klip aşaması yalnız `ai_clip` olanları üretir (`packages/pipeline/src/pipeline.ts:3535`) |
+| Zaman çizelgesi neye bakar? | `kind`'a değil, klibin var olup olmadığına (`packages/pipeline/src/timing.ts:178`) |
+| Tahmin nasıl hesaplanır? | Çekim planı yokken `animated`'da tahmini çekim sayısının tamamı, `mixed`'de oranı kadarı. Plan çıkınca gerçek süreler; ama `animated`'da `kind`'a bakmadan hepsi sayılır (`packages/pipeline/src/estimate.ts:410`) |
+| Klip ne zaman üretilir? | Önizleme onayından **önce**. Yani Önizleme'de sabite çevirmek harcanan parayı geri getirmez |
+| Önizleme'de değiştirilebilir mi? | Hayır. Çekim başına eylem yok; notla yeniden kurma yalnız Çizgi'de var |
+
+**Girdi.** `EpisodeInput.motionBrief?: string`, kırpılmış, en çok 300 karakter. Adı `motionNote` değildir, çünkü o ad grafik filmin yeniden yazma notunda kullanılıyor (`packages/pipeline/src/state.ts:361`). Yalnız Animasyon ve Gerçekçi'de geçerlidir; Çizgi'de gelirse açık hata döner. Seri ve "Aynı karakterle yeni video" notu devralmaz, çünkü not o videonun sahnelerini anlatır; hareket seçimini devralır.
+
+**Ajan.** Not, çekim planını yazan yönetmene gider (`packages/agents/src/agents.ts:253`). Sistem metnine değil kullanıcı istemine yazılır, çünkü videodan videoya değişir. Kurallar:
+
+- Not hangi sahnelerin hareketli olacağını söylüyorsa yalnız onlar `ai_clip` olur. Sahne eşlemesini yönetmen, senaryonun sahne metinlerinden yapar.
+- Kamera ve hareket biçimi hareketli çekimde `motionPrompt`'a, sabit çekimde `camera`'ya yazılır.
+- Sabit seçilen çekime de kullanılabilir bir `motionPrompt` yazılır; Önizleme'de hareketliye çevirince yeni ajan çağrısı gerekmesin.
+- Cevaba isteğe bağlı iki alan eklenir: `motionScope: "all" | "chosen"` (not çekim seçiyor mu) ve `motionReason` (nasıl anladığı, tek cümle, video dilinde). İkisi `state.shotPlan` içinde saklanır; eski planlarda yoktur.
+
+**Çelişki kuralı.** Kod son sözü bu tabloyla söyler (yeni `packages/pipeline/src/shot-motion.ts`, saf işlev):
+
+| Seçim | Not yok | Not çekim seçiyor (`chosen`) | Not yalnız hareketi tarif ediyor (`all`) |
+| --- | --- | --- | --- |
+| Hepsi | Her çekim hareketli | **Not kazanır:** yalnız nottaki çekimler hareketli | Her çekim hareketli, nota göre |
+| Önemli anlar | Oran kadar çekim | **Not kazanır:** oran uygulanmaz | Oran kadar çekim, nota göre |
+| Hiçbiri | Hepsi sabit | **Seçim kazanır:** hepsi sabit, not yalnız kamerayı etkiler | Hepsi sabit, kamera nota göre |
+
+Neden: not, listeden daha belirli bir istektir. "Hiçbiri" ise para harcamama kararıdır ve bir cümleyle aşılmaz. Not "Önemli anlar"ı genişletirse tutar da büyür; bu yüzden tahmin not varken hep üst sınırı gösterir ve klipler onaysız başlamaz. Yönetmen notu hiçbir çekime uygulayamazsa çekimler sabit kalır ve ekran söyler: "Notuna uyan çekim bulunamadı, hepsi sabit kaldı."
+
+**Tahmin ve onay.**
+
+1. Panelde not boşsa seçimin tutarı yazar ("yaklaşık"). Not doluysa "Hepsi"nin tutarı "en çok" diye yazar, çünkü hangi çekimlerin hareketli olacağı ancak plan çıkınca bilinir. "Hiçbiri" seçiliyken not olsa da klip tutarı yoktur. Tahmin ucu `clipUpperUsd` döner.
+2. Not boşsa bilinen ücretli tutar Kadro onayında bir kez sorulur; resim, ses ve klipler bu onayın içindedir.
+3. Not doluysa Kadro onayında resim ve ses sorulur, klip tutarı "en çok" diye görünür. Çekim planı ve kareler çıkınca kesin klip tutarı bir kez sorulur: "12 çekim, 5 hareketli, yaklaşık $1,10. Devam edeyim mi?" (`waitingFor: "cost"`). Yanındaki "Çekimlere bak" Önizleme'yi açar; kullanıcı işaretleri parasını ödemeden düzeltir (§12 K17).
+4. Tavan her onay için K13'teki gibidir (1,25 kat). Panelde "Harcama sınırı" yazılıysa o sınır onaydır, ayrıca sorulmaz. Klip servisi ücretsiz, abonelikli ya da fiyat bildirmiyorsa durulmaz.
+5. Çekim listesi varken tahmin, hangi seçim olursa olsun `kind === "ai_clip"` olan çekimleri sayar. Bu, `estimate.ts`'te bugünkü `animated` ayrımını kaldırır; notsuz "Hepsi"de sonuç aynı kalır.
+
+**Önizleme'de değiştirme.** Her çekimin altında "Hareketli" ya da "Sabit" yazar; `motionReason` şeridin üstünde tek satırdır. Yeni eylem `set-shot-motion` {shotIds, moving}:
+
+| Yön | Ne olur | Tutar |
+| --- | --- | --- |
+| Sabitten hareketliye | `kind: "ai_clip"`; `clips` ve sonrası açılır; klip var olan kareden çizilir | Düğmede yazar. Onaylı tavana sığıyorsa sormaz, aşıyorsa yeniden sorar |
+| Hareketliden sabite | `kind: "still_motion"`, klip kaydı kaldırılır; `timeline` ve sonrası açılır | Ücretsiz; harcanan geri gelmez. Yeniden hareketliye çevrilirse aynı klip önbellekten gelir |
+
+- İkisi de önizleme onayını geri alır (`packages/pipeline/src/actions.ts:164`). Arşiv görseli olan çekimde işaret kapalıdır ve nedeni yazar. Çizgi, kendi çekimlerin, grafik film ve YouTube'da eylem reddedilir.
+- Not Önizleme'de değiştirilmez: yeni not bütün planı, kareleri ve klipleri baştan kurardı. Tek çekim için not `redraw` {note} ile verilir; not o çekimin kare ve hareket tarifine eklenir.
+- Ses, dil ya da senaryo değişirse çekim planı yeniden yazılır. Not yine uygulanır, çekim çekim yapılan değişiklikler gider; düğme bunu önceden söyler.
 
 ## 8. Ortak bileşenler
 
@@ -1443,7 +1595,7 @@ Sönük metin `#8b8b94`, `#18181a` üstünde yaklaşık 5,2:1 karşıtlık verir
 
 ### 8.2 Bileşenler
 
-Hepsi yeni dosyadır ve `apps/studio/src/ui/kit/` altındadır. **Yazan faz:** `attempts.tsx` F3; `look-cards.tsx` F7; `tool-panel.tsx`, `style-picker.tsx`, `reference-drop.tsx`, `advanced.tsx` F9; `job-card.tsx` F10; `own-style.tsx` ve `frame-grab.ts` kendi ekranlarında (F23, F20); kalan hepsi F1. Sonraki fazlar bileşeni genişletebilir, ikincisini yazamaz.
+Hepsi yeni dosyadır ve `apps/studio/src/ui/kit/` altındadır. **Yazan faz:** `attempts.tsx` F3; `look-cards.tsx` ve `motion-choice.tsx` F7; `tool-panel.tsx`, `style-picker.tsx`, `reference-drop.tsx`, `advanced.tsx` F9; `job-card.tsx` F10; `own-style.tsx` ve `frame-grab.ts` kendi ekranlarında (F23, F20); kalan hepsi F1. Sonraki fazlar bileşeni genişletebilir, ikincisini yazamaz.
 
 | Bileşen (dosya) | Sorumluluk | Props taslağı | Ölçü | Ekranlar |
 | --- | --- | --- | --- | --- |
@@ -1452,6 +1604,7 @@ Hepsi yeni dosyadır ve `apps/studio/src/ui/kit/` altındadır. **Yazan faz:** `
 | `AracPaneli` (`tool-panel.tsx`) | Başlık, kayan gövde, altta sabit düğme, taslak | `title, submitLabel, note, onSubmit, busy, children` | 368 (en az 300), boşluk 20, aralık 22; düğme 48, radius 12 | 02, 04 |
 | `Secenek` (`choice-group.tsx`) | Tek seçimli düğme grubu, ok tuşları | `options, value, onChange, columns` | en az 44 px yükseklik | 02, 04, 06 |
 | `GorunumKutusu` (`look-cards.tsx`) | Animasyon, Çizgi, Gerçekçi | `value, onChange, onStyleSuggest` | üç kolon, aralık 8 | 04, 13 |
+| `HareketSecici` (`motion-choice.tsx`) | Hepsi, Önemli anlar, Hiçbiri; hareket notu | `look, value, brief, estimate, onChange` | satır 44; not alanı en az 72 yükseklik, 300 karakter | 04, 09 |
 | `KarakterKutulari` (`character-boxes.tsx`) | Seçim, durum, eksik uyarısı, "Yeni" | `characters, value, max, use, onNew, onComplete` | 76 px kutu, 64×64 resim, radius 16, 20 px tik | 02, 04, 13 |
 | `ReferansAlani` (`reference-drop.tsx`) | Sürükle, seç, yükle | `value, max, accept, onChange` | kesikli kenar `#55555e` | 02, 04 |
 | `StilSatiri`, `StilPenceresi` (`style-picker.tsx`) | Seçili stil, 1000 px pencere | `value, lang, groups, allowNone, noneLabel, onPick` | satır 56×48; pencere radius 22, 4 kolon | 02, 04, 13, 14 |
@@ -1549,6 +1702,9 @@ Yönlendirme, hedef ekran hazır olunca açılır: `/create/*` araç panelleri b
 | Sağlayıcı | servis | service | provider |
 | Ajan | model | model | agent, rol |
 | Harcama tavanı | Harcama sınırı | Spending limit | budget cap |
+| Hareket seçimi | Hareketli çekim: Hepsi, Önemli anlar, Hiçbiri | Moving shots: All, Key moments, None | mixed, animated, still |
+| Hareket notu | Nasıl hareket etsin? | How should it move? | motion brief |
+| Çekimin hareketi | Hareketli, Sabit | Moving, Still | ai_clip, still_motion |
 | Projesiz | Projesiz | No project | inbox |
 | Render | videoyu çıkarmak | make the video | render |
 | Kare incelemesi | kareleri denetle | check the frames | qa |
@@ -1573,6 +1729,8 @@ Yönlendirme, hedef ekran hazır olunca açılır: `/create/*` araç panelleri b
 | Boş ya da bozuk cevap | {servis} eksik cevap verdi | {service} sent an incomplete answer | Tekrar dene |
 | Denetim geçmedi | Sonuç yeterince iyi çıkmadı: {neden} | The result was not good enough: {reason} | Yeniden çiz |
 | Harcama sınırı | Bu adım sınırını aşıyor: {tutar} | This step goes over your limit: {amount} | Sınırı değiştir |
+| Sıradaki servisler bağlı değil | Seçtiğin servislerin hiçbiri bağlı değil | None of the services you picked is connected | Bağlantılarda düzelt |
+| Sıra bitti | Sıradaki servislerin hiçbiri yapamadı: {neden} | None of your services could do it: {reason} | Görev modellerini aç |
 | Ücretli yedek kapalı | Ücretsiz seçenekler bitti. Ücretli yedek kapalı | Free options ran out. Paid backup is off | Görev modellerini aç |
 | Disk ya da ffmpeg | Bu bilgisayarda {araç} çalışmadı | {tool} failed on this computer | Nedenini gör |
 | Bilinmeyen | {adım} yarıda kaldı | {step} stopped halfway | Tekrar dene |
@@ -1595,7 +1753,7 @@ Yönlendirme, hedef ekran hazır olunca açılır: `/create/*` araç panelleri b
 
 - Bilinen tutar: "yaklaşık $0,40". Tavan: "en çok $1,34".
 - Abonelik: "aboneliğinden gider". Yerel: "bu bilgisayarda, ücretsiz".
-- Bilinmeyen: "OmniRoute fiyat bildirmiyor". "$0" ve "ücretsiz" yazılmaz.
+- Bilinmeyen: "OmniRoute fiyat bildirmiyor". "$0", "ücretsiz" ve "en çok" yazılmaz: fiyat yoksa tavan da yoktur (§7.10).
 - Kota: "kotandan yaklaşık 900 karakter".
 
 ## 11. Fazlar
@@ -1662,6 +1820,7 @@ Aşağıdaki çizim ana bağları gösterir. Bağlayıcı olan, her fazın "Bağ
 flowchart LR
   F1 --> F2 & F4 & F5 & F8
   F2 --> F3 & F6 & F7
+  F4 --> F7
   F5 --> F6
   F7 --> F9
   F8 --> F9 --> F10
@@ -1733,7 +1892,7 @@ flowchart LR
 
 ### F2. Proje bağları ve projesiz üretim
 
-**Amaç.** Her iş projesiz başlayabilsin; bir çıktı birden çok projede görünsün; projeden çıkarmak ya da projeyi silmek dosyayı silmesin.
+**Amaç.** Her iş projesiz başlayabilsin; bir çıktı birden çok projede görünsün; projeden çıkarmak dosyayı silmesin; proje silinirken üretimlere ne olacağı her seferinde açıkça seçilsin.
 
 **Bağımlılık:** F1 (yalnız sözlük düzeni). **Zorluk:** Yüksek. **Büyüklük:** Büyük.
 
@@ -1746,6 +1905,7 @@ flowchart LR
 - `apps/studio/src/app/api/projects/[id]/route.ts`
 - `apps/studio/src/app/api/gallery/route.ts`
 - `apps/studio/src/lib/projects.ts`
+- `apps/studio/src/app/projects/project-actions.tsx`
 - `apps/mcp/src/tools-phase3.ts`
 - `apps/mcp/src/tools-phase4.ts`
 - `apps/cli/src/index.ts`
@@ -1757,16 +1917,17 @@ flowchart LR
 2. §7.2: `members.ts`; üyelik kuralını saf işlev olarak yaz, CAS ile sakla.
 3. §7.3: galeri indeksini 2. sürüme çıkar, `workId`, `media`, `name` ekle; yeni süzgeçler.
 4. `POST /api/links`; projeler listesinde `inbox` ve otomatik projelerin ayrılması.
-5. Silme: `mode=keep` varsayılan, `with-works` ikinci seçenek; etki özeti iki sayıyı da versin.
-6. `migrateEpisodes` hedefini projesiz eve çevir (§6.19); geri alma aynen çalışsın.
-7. `ys backup`, `ys project link|unlink`; MCP `links_set`, `gallery_list` için `project: none`.
-8. Bugünkü formlarda proje zorunluluğunu kaldır (`projects.required` hatası); böylece yeni ekranlar gelmeden de projesiz çalışır.
-9. `skills/avf-media-studio-tools` ve `skills/avf-cli-and-mcp`'yi güncelle, paketi yeniden kur.
+5. Silme (§7.2, K2): `mode` zorunlu, `keep` ya da `with-works`; yoksa 400 ve hiçbir şey silinmez. `deleteProject` üçüncü değeri zorunlu ister, iki iç çağrı açıkça yazar. Etki özeti taşınan, silinecek ve başka projede olduğu için kalacak sayıyı versin.
+6. Bugünkü silme penceresine (`project-actions.tsx`) iki seçeneği en sade hâliyle koy; F22 yeni görünümünü yazana kadar eski pencere yeni uçla çalışsın.
+7. `migrateEpisodes` hedefini projesiz eve çevir (§6.19); geri alma aynen çalışsın.
+8. `ys backup`, `ys project link|unlink`, `ys project delete --mode`; MCP `links_set`, `project_delete`, `gallery_list` için `project: none`.
+9. Bugünkü formlarda proje zorunluluğunu kaldır (`projects.required` hatası); böylece yeni ekranlar gelmeden de projesiz çalışır.
+10. `skills/avf-media-studio-tools` ve `skills/avf-cli-and-mcp`'yi güncelle, paketi yeniden kur.
 
 **Testler**
 
 - yeni `packages/pipeline/test/members.test.ts`: üyelik kuralının bütün dalları, eşzamanlı iki yazma
-- `packages/pipeline/test/works.test.ts`: projesiz ev, eski otomatik proje, silmenin iki kipi
+- `packages/pipeline/test/works.test.ts`: projesiz ev, eski otomatik proje, silmenin iki kipi, kipsiz çağrının reddi, başka projeye bağlı üretimin iki kipte de kalması
 - yeni `packages/pipeline/test/compat.test.ts`: §7.12 eski kayıt örnekleri
 - `apps/studio/test/server/projects.test.ts`, `apps/mcp/test/phase3-4.test.ts`, `apps/cli/test/index.test.ts`
 
@@ -1777,6 +1938,8 @@ flowchart LR
 - [ ] Çalışan işe bağ ekleyip iş bitince bağ hâlâ var
 - [ ] Eski biçimli örneklerin hepsi okunuyor, hiçbir eski dosyanın baytı değişmiyor
 - [ ] `ys backup` arşivinde `secrets.json` yok
+- [ ] `mode` verilmeyen silme API'de, CLI'de ve MCP'de reddediliyor; proje ve dosyalar aynen duruyor
+- [ ] `with-works` sonrası başka projeye bağlı çıktı açılıyor
 
 **1440 px karşılaştırması.** Ekran yok.
 
@@ -1787,7 +1950,7 @@ flowchart LR
 
 **Görev metni**
 
-> Plan §7.1, §7.2, §7.3, §7.12, §7.17 ve F2'yi uygula. Üyelikler proje başına `members.json`'da; iş ve galeri kayıtlarına alan ekleme. Projesiz işler `projesiz` kimlikli sistem projesinde durur. Eski dosyaları değiştirme, gerçek `.data`'ya dokunma, testlerde geçici kök kullan. Ortak kurallar: §11.1.
+> Plan §7.1, §7.2, §7.3, §7.12, §7.17 ve F2'yi uygula. Üyelikler proje başına `members.json`'da; iş ve galeri kayıtlarına alan ekleme. Projesiz işler `projesiz` kimlikli sistem projesinde durur. Proje silmede varsayılan kip yok: `mode` verilmezse reddet. Eski dosyaları değiştirme, gerçek `.data`'ya dokunma, testlerde geçici kök kullan. Ortak kurallar: §11.1.
 
 **Devir notu:** `docs/yeni-arayuz/devir/F02.md`. Ortak başlıklara ek olarak: Üyelik işlevlerinin adları, `inbox` cevabının biçimi, indeks alanları, silme kipleri, eski otomatik projelerin nasıl göründüğü.
 
@@ -1856,11 +2019,13 @@ flowchart LR
 
 **Devir notu:** `docs/yeni-arayuz/devir/F03.md`. Ortak başlıklara ek olarak: `AttemptRecord` son hâli, log ucunun sorguları, `cardState` ve hata nesnesinin biçimi, kapsanamayan sağlayıcılar.
 
-### F4. Fiyat bilgisi ve harcama onayı
+### F4. Fiyat bilgisi, harcama onayı ve yedek sırası
 
-**Amaç.** Bilinmeyen fiyat için sayı gösterilmesin; harcama sınırı isteğe bağlı olsun; bilinen ücretli tutar bir kez sorulsun.
+**Amaç.** Bilinmeyen fiyat için sayı gösterilmesin; harcama sınırı isteğe bağlı olsun; bilinen ücretli tutar bir kez sorulsun; kullanıcının yazdığı yedek sırası belirleyici olsun.
 
-**Bağımlılık:** F1. **Zorluk:** Yüksek. **Büyüklük:** Orta.
+**Bağımlılık:** F1. **Zorluk:** Yüksek. **Büyüklük:** Büyük.
+
+**Bölme noktası.** Fiyat ve onay bitince durulabilir; yedek sırası ikinci oturum olabilir.
 
 **Dokunulacak dosyalar**
 
@@ -1871,6 +2036,8 @@ flowchart LR
 - `packages/media-gateway/src/providers/omniroute.ts`
 - `packages/media-gateway/src/providers/openai-compat.ts`
 - `packages/core/src/openai-providers.ts`
+- `packages/core/src/model-tasks.ts`
+- `packages/pipeline/src/settings.ts`
 - `packages/core/src/photo.ts`
 - `packages/core/src/characters.ts`
 - `packages/core/src/work-kinds.ts`
@@ -1887,13 +2054,17 @@ flowchart LR
 3. Dört iş türünde ve videoda sınırı isteğe bağlı yap; eski kayıtlar aynen.
 4. `costApproval` ve `waitingFor: "cost"`; `approve-cost` eylemi hem işte hem videoda.
 5. Ücretli sağlayıcı, sınır ya da onay yoksa çağrılmasın: denetim ağ geçidinin içinde.
-6. Tahmin ucu bütün türler için; `fallbackProviderIds` girdisi ve sıraya yazılması.
-7. MCP'de sınır zorunlu kalsın; `settings_providers_get`'e `priceKnown`.
-8. `skills/avf-settings-and-models`.
+6. Tavan (K13): onaylanan tahminin 1,25 katı, yukarı yuvarlanır; aşacak çağrıdan önce yeniden sor. Fiyatı bilinmeyen servis tavana girmez; cevapta `unknownProviders` ile söylenir (§7.10 "Tavanın sınırı").
+7. Yedek sırası (K1), §7.10 tablosundaki F4 satırları: `Billing`'e `unknown`; OmniRoute sırada ücretli sayılmasın; sıra ayarlıyken aday kalmazsa ya da ayar okunamazsa otomatik seçime düşme, açık hata ver; otomatik seçimde ilk servisten sonraki ücretli yedekleri `autoPaidFallback` kapalıyken ele; ayrı model seçilen alt işe de görevin yedeklerini uygula.
+8. Tahmin, ağ geçidiyle aynı sıra işlevini kullansın; aday yoksa sayı değil neden dönsün.
+9. Tahmin ucu bütün türler için; `fallbackProviderIds` girdisi ve sıraya yazılması.
+10. MCP'de sınır zorunlu kalsın; `settings_providers_get`'e `priceKnown`.
+11. `skills/avf-settings-and-models`.
 
 **Testler**
 
-- `packages/media-gateway/test/omniroute.test.ts`, `routing.test.ts`: bilinmeyen fiyat, sıra değişmiyor
+- `packages/media-gateway/test/omniroute.test.ts`, `routing.test.ts`: bilinmeyen fiyat; §7.10 yedek sırası tablosunun her satırı (sırada OmniRoute, boş kalan sıra, okunamayan ayar, otomatikte ücretli yedek)
+- `packages/core/test/model-tasks.test.ts`: `unknown` süzülmüyor, alt iş seçimi yedekleri düşürmüyor, eski kayıt okunuyor
 - yeni `packages/pipeline/test/cost-approval.test.ts`: onaysız ücretli çağrı yok, tavan aşımı yeniden sorar, eski sınır geçerli
 - `packages/pipeline/test/estimate.test.ts`, `apps/studio/test/server/routing-route.test.ts`
 
@@ -1903,19 +2074,23 @@ flowchart LR
 - [ ] Sınırsız ve onaysız işte ücretli sahte sağlayıcı 0 kez çağrılıyor
 - [ ] Onaydan sonra bir kez çağrılıyor, ikinci kez sormuyor
 - [ ] Ücretsiz işte onay hiç çıkmıyor
+- [ ] Sıra "codex, OmniRoute" ve ücretli yedek kapalıyken codex düşünce OmniRoute sorulmadan deneniyor
+- [ ] Elle ayarlı sırada listede olmayan sahte servis hiçbir durumda çağrılmıyor
+- [ ] Tavanı aşacak çağrı yapılmadan iş duruyor; fiyatı bilinmeyen serviste durmuyor ve cevap bunu söylüyor
 
 **1440 px karşılaştırması.** Ekran yok. Fiyatlar sayfası bugünkü düzeninde "fiyat bildirmiyor" yazar.
 
 **Riskler**
 
-- Bilinmeyen fiyatlı servis aslında ücretli olabilir. Önlem: kullanıcı servis ayarında "ücretli" işaretleyebilir; §12 K1
+- Bilinmeyen fiyatlı servis aslında ücretli olabilir. Önlem: kullanıcı servis ayarında fiyat yazabilir; ekran tavanın o servise uygulanmadığını söyler (§7.10)
+- Bugün sessizce otomatik seçime düşen kurulum artık hata verir. Önlem: cümle nedeni ve "Bağlantılarda düzelt"i gösterir; `ys doctor` aynı durumu yazar
 - `waitingFor` yeni değeri eski ekranları şaşırtabilir. Önlem: eski iş sayfasında "Harcama onayı" metni ve düğmesi
 
 **Görev metni**
 
-> Plan §7.10, §10.6 ve F4'ü uygula. `unknown` fiyat birimini ekle, sınırı isteğe bağlı yap, bilinen ücretli tutarı bir kez soran `costApproval` akışını ağ geçidinin önüne koy. Sıralama bugünkü gibi kalsın. MCP'de sınır zorunluluğunu kaldırma. Ortak kurallar: §11.1.
+> Plan §7.10, §10.6 ve F4'ü uygula. `unknown` fiyat birimini ekle, sınırı isteğe bağlı yap, bilinen ücretli tutarı bir kez soran `costApproval` akışını ağ geçidinin önüne koy. Yedek sırasını §7.10'daki tabloya göre düzelt: elle ayarlı sırada listede olmayan servis denenmez, sıradaki OmniRoute sorulmadan denenir. Otomatik seçimin puanlaması bugünkü gibi kalsın. MCP'de sınır zorunluluğunu kaldırma. Ortak kurallar: §11.1.
 
-**Devir notu:** `docs/yeni-arayuz/devir/F04.md`. Ortak başlıklara ek olarak: Onay nesnesinin biçimi, tahmin cevabı, sınır verilmeyen işlerin davranışı, fiyatı bilinmeyen sağlayıcıların listesi.
+**Devir notu:** `docs/yeni-arayuz/devir/F04.md`. Ortak başlıklara ek olarak: Onay nesnesinin biçimi, tahmin cevabı, sınır verilmeyen işlerin davranışı, fiyatı bilinmeyen sağlayıcıların listesi, sıra ile otomatik seçimin nasıl ayrıldığı, yeni hata anahtarları.
 
 ### F5. Karakter kartı v2: 12 görünüm ve eksik kart kullanımı
 
@@ -2026,11 +2201,13 @@ flowchart LR
 
 **Devir notu:** `docs/yeni-arayuz/devir/F06.md`. Ortak başlıklara ek olarak: Eylem gövdeleri, durma değerleri, kusur kodları, örnek iş durumu (JSON).
 
-### F7. Proje varsayılanları, görünüm ve stil grupları
+### F7. Proje varsayılanları, görünüm, hareket notu ve stil grupları
 
-**Amaç.** Projede dil, ses, biçim ve görünüm saklansın; Animasyon, Çizgi, Gerçekçi tek yerden doğru üretim ayarına çevrilsin; stiller gruplansın.
+**Amaç.** Projede dil, ses, biçim ve görünüm saklansın; Animasyon, Çizgi, Gerçekçi tek yerden doğru üretim ayarına çevrilsin; kullanıcının hareket notuna çekim planı uysun; stiller gruplansın.
 
-**Bağımlılık:** F2. **Zorluk:** Orta. **Büyüklük:** Orta.
+**Bağımlılık:** F2, F4. **Zorluk:** Yüksek. **Büyüklük:** Büyük.
+
+**Bölme noktası.** Varsayılanlar, görünüm ve stil grupları bitince durulabilir; hareket notu ikinci oturum olabilir.
 
 **Dokunulacak dosyalar**
 
@@ -2040,24 +2217,34 @@ flowchart LR
 - `packages/core/src/styles.ts`
 - `packages/core/src/custom-style.ts`
 - `apps/studio/src/app/api/projects/[id]/route.ts`
+- `packages/pipeline/src/actions.ts`
+- `packages/pipeline/src/estimate.ts`
+- `packages/pipeline/src/state.ts`
+- `packages/agents/src/agents.ts`
+- `packages/agents/src/schemas.ts`
 - `apps/cli/src/episode.ts`
 - `apps/mcp/src/server.ts`
-- yeni: `packages/core/src/look.ts`, `apps/studio/src/ui/kit/look-cards.tsx`
+- yeni: `packages/core/src/look.ts`, `packages/pipeline/src/shot-motion.ts`, `apps/studio/src/ui/kit/look-cards.tsx`, `apps/studio/src/ui/kit/motion-choice.tsx`
 
 **Adımlar**
 
 1. §7.14 `defaults` ve doğrulaması.
-2. `look.ts`: `lookOf(input)`, `inputForLook(look, …)`; §7.6 tablosunun tek kaynağı.
+2. `look.ts`: `lookOf(input)`, `inputForLook(look, …)`; §7.6 tablosunun tek kaynağı. Gerçekçi varsayılanı `animated`, Animasyon varsayılanı `mixed` (K4).
 3. `createNormalEpisode` `look` alanını kabul etsin; `motionMode` ayrıca verildiyse o kazansın (MCP ve CLI uyumu).
 4. Gerçekçi görünümde kart karakterinin kayıtlı çizim tarzı paketin önekini ezmesin.
-5. `StylePack.group` ve `realistic`; dağılım §7.7.
-6. `look-cards.tsx`: üç görünüm kutusu, stil önerisi. F12 ve F23 bunu kullanır.
-7. CLI `--look`, MCP `look`; skill metinleri.
+5. §7.18 arka tarafı: `motionBrief` girdisi ve doğrulaması, yönetmenin istemi, `motionScope` ile `motionReason`, çelişki tablosu (`shot-motion.ts`), `set-motion`'ın notu alması.
+6. §7.18 tahmini: plan yokken not varsa `clipUpperUsd`; plan varken yalnız `ai_clip` çekimler. Not varsa ve klip servisi ücretliyse klipten önce `waitingFor: "cost"` (F4'ün akışı).
+7. `StylePack.group` ve `realistic`; dağılım ve sonradan büyüme kuralı §7.7. Yeni paket ekleme (K3).
+8. `look-cards.tsx`: üç görünüm kutusu, stil önerisi. `motion-choice.tsx`: seçim ve not. F12, F18 ve F23 kullanır.
+9. CLI `--look`, `--motion-brief`; MCP `look`, `motionBrief`; skill metinleri.
 
 **Testler**
 
-- yeni `packages/core/test/look.test.ts`: üç görünüm, eski kayıtlar, `still` ve `animated`
-- `packages/core/test/styles.test.ts`: her paket tek grupta
+- yeni `packages/core/test/look.test.ts`: üç görünüm, eski kayıtlar, Gerçekçi'de `animated` varsayılanı
+- yeni `packages/pipeline/test/shot-motion.test.ts`: §7.18 çelişki tablosunun dokuz hücresi, nota uyan çekim yok, eski plan
+- `packages/pipeline/test/estimate.test.ts`: notlu üst sınır, plan sonrası gerçek sayı, notsuz "Hepsi" eskisiyle aynı
+- `packages/agents/test/agents.test.ts`: not kullanıcı isteminde, sistem metninde değil
+- `packages/core/test/styles.test.ts`: her paket tek grupta; `realistic` ile grup aynı; listeye eklenen sahte gerçekçi paket kendiliğinden izinli
 - `packages/pipeline/test/pipeline-cards.test.ts`: gerçekçi istemde paketin öneki
 - `packages/pipeline/test/service.test.ts`
 
@@ -2065,7 +2252,11 @@ flowchart LR
 
 - [ ] Aynı ayarlarla `look` verilmeden açılan video, önceki sürümle aynı girdiyi üretiyor
 - [ ] Gerçekçi: istem `photoreal-cinematic` öneki ile başlıyor, kare denetimi açık
-- [ ] 65 paketin 65'i gruplu
+- [ ] Gerçekçi, hareket seçimi verilmeden: bütün çekimler hareketli. Animasyon: bugünkü gibi `mixed`
+- [ ] Sahte yönetmen "yalnız yolculuk sahneleri" notunda iki çekimi seçince yalnız iki klip isteği gidiyor; not yokken hepsi
+- [ ] "Hiçbiri" seçiliyken not klip açtıramıyor
+- [ ] Notlu ve ücretli klipli işte onaydan önce klip servisi 0 kez çağrılıyor
+- [ ] 65 paketin 65'i gruplu, paket sayısı artmadı
 - [ ] Proje varsayılanı bozuk değerde açık hata, eski değer duruyor
 
 **1440 px karşılaştırması.** Ekran yok.
@@ -2073,12 +2264,14 @@ flowchart LR
 **Riskler**
 
 - Önek değişikliği eski bölümlerin yeniden çiziminde görünüm kaydırabilir. Önlem: yalnız `look: "realistic"` yazılı videolarda
+- Yönetmen notu olduğundan geniş yorumlar. Önlem: `motionScope` ve `motionReason` not varken istemde açıkça istenir, gelmezse `all` sayılır; ücretli klipten önce liste onayı
+- Şema değişikliği eski `shotPlan` kaydını okunmaz yapar. Önlem: iki alan isteğe bağlı
 
 **Görev metni**
 
-> Plan §7.6, §7.7, §7.14 ve F7'yi uygula. Görünüm eşlemesini `packages/core/src/look.ts`'te tek yerde tut. Eski videoların davranışını değiştirme. Stil gruplarını plandaki tabloya göre yaz. Ortak kurallar: §11.1.
+> Plan §7.6, §7.7, §7.14, §7.18 ve F7'yi uygula. Gerçekçi'de varsayılan her çekimin hareketli olmasıdır; hareket notu §7.18'deki tabloya göre bu seçimi daraltır. Yeni stil paketi ekleme. Görünüm eşlemesini `packages/core/src/look.ts`'te tek yerde tut. Eski videoların davranışını değiştirme. Stil gruplarını plandaki tabloya göre yaz. Ortak kurallar: §11.1.
 
-**Devir notu:** `docs/yeni-arayuz/devir/F07.md`. Ortak başlıklara ek olarak: `inputForLook` imzası, proje varsayılanlarının biçimi, grup kimlikleri.
+**Devir notu:** `docs/yeni-arayuz/devir/F07.md`. Ortak başlıklara ek olarak: `inputForLook` imzası, proje varsayılanlarının biçimi, grup kimlikleri, `shot-motion.ts` imzası, tahmin cevabındaki yeni alanlar.
 
 ### F8. Kabuk, üst menü ve rotalar
 
@@ -2305,8 +2498,8 @@ flowchart LR
 
 1. A bölümü, arka taraf: `sceneImages`, yönetmene verilmesi, `state.shotImages`, kullanılmayanın yerleştirilmesi, `use-image` eylemi (§7.11). MCP ve CLI alanı, skill metni.
 2. B bölümü, panel: kaynak düğmeleri, konu, süre, görünüm, karakter, stil, Gelişmiş; §5.1 ve §5.2'nin her satırı.
-3. Görünüm kutuları §7.6: üç kolon, stil önerisi, klip servisi yoksa uyarı, "Hareketli çekim" satırı.
-4. Tutar satırı canlı tahminden; Gerçekçi ve Animasyon'da klip tutarı ayrı yazılır.
+3. Görünüm kutuları §7.6: üç kolon, stil önerisi, klip servisi yoksa uyarı. "Hareketli çekim" ve "Nasıl hareket etsin?" §6.11 ve §7.18'e göre: Gerçekçi "Hepsi" ve açık not alanı, Animasyon "Önemli anlar" ve kapalı not.
+4. Tutar satırı canlı tahminden; Gerçekçi ve Animasyon'da klip tutarı ayrı yazılır, öteki seçeneğin tutarı listede yanında durur. Not varsa "en çok"; fiyat bilinmiyorsa sayı yok, sınırın o servisi durdurmadığı yazılır (§7.10).
 5. `from` ile dolu açma: karakter, stil, dil, ses, seri, görünüm.
 6. Footage, YouTube, grafik film alanları; yükleme bugünkü ucu kullanır.
 7. 01'deki örnekleri ve 03'teki iki seçeneği yeni panele bağla; `/create/video` yönlendirmesini aç.
@@ -2315,16 +2508,19 @@ flowchart LR
 
 - `packages/pipeline/test/pipeline-run.test.ts`: `sceneImages` planlanan, planlanmayan, çizgi ve raster; Önizleme'den değiştirme
 - yeni `apps/studio/test/client/video-panel.test.tsx`: `forms.test.tsx`, `footage-form.test.tsx`, `youtube.test.tsx`, `motion-form.test.tsx` davranışları taşındı
+- yeni `apps/studio/test/client/video-panel-motion.test.tsx`: varsayılanlar, görünüm değişince seçim ve notun korunması, notlu ve fiyatsız tutar cümleleri
 - gönderim gövdesinin eski formla aynı olduğunu gösteren karşılaştırma testi (dört kaynak)
 
 **Kabul ölçütleri**
 
 - [ ] Aynı seçimlerle yeni panel ve eski form aynı istek gövdesini üretiyor (yeni alanlar dışında)
 - [ ] Gerçekçi üç görünür kutudan biri; Gelişmiş'e inmeden seçiliyor
+- [ ] Gerçekçi seçilince "Hepsi" seçili, tutarı düğmeye basmadan görünüyor; "Önemli anlar" tek basışta seçiliyor
+- [ ] Not istek gövdesinde `motionBrief` olarak gidiyor; Çizgi'de gitmiyor
 - [ ] Klip servisi yokken uyarı başlatmadan önce görünüyor
 - [ ] Bir resim seçilip video başlatılınca en az bir çekim o resmi kullanıyor
 
-**1440 px karşılaştırması.** 04 video paneli. Beklenen fark: üçüncü görünüm kutusu ve tutar satırı.
+**1440 px karşılaştırması.** 04 video paneli. Beklenen fark: üçüncü görünüm kutusu, "Hareketli çekim" satırı ve tutar satırı. Not alanı Animasyon seçiliyken kapalıdır.
 
 **Riskler**
 
@@ -2333,7 +2529,7 @@ flowchart LR
 
 **Görev metni**
 
-> Plan §4.4 Video, §5.1, §5.2, §7.6, §7.11 ve F12'yi uygula. Önce A bölümünü (sahne resimleri) sahte ajanlarla bitirip commit et, sonra paneli yaz. Eski formların ürettiği istek gövdesini karşılaştırma testiyle koru. Eski form dosyalarını silme. Ortak kurallar: §11.1.
+> Plan §4.4 Video, §5.1, §5.2, §6.11, §7.6, §7.11, §7.18 ve F12'yi uygula. Önce A bölümünü (sahne resimleri) sahte ajanlarla bitirip commit et, sonra paneli yaz. Eski formların ürettiği istek gövdesini karşılaştırma testiyle koru. Eski form dosyalarını silme. Ortak kurallar: §11.1.
 
 **Devir notu:** `docs/yeni-arayuz/devir/F12.md`. Ortak başlıklara ek olarak: §5.1 ve §5.2 işaret listesi, `sceneImages` biçimi, panelin sorgu alanları.
 
@@ -2604,19 +2800,20 @@ flowchart LR
 2. "Değiştir" penceresi: adaylar, kütüphane; raster ve çizgi için doğru liste.
 3. `redraw-cast` {castId, note}: yalnız o kişiyi yeniden üretir, öbür seçimler durur; çizgide bugünkü `reject-asset` yolu.
 4. `add-cast`: kişi, yer, eşya ya da kayıtlı karakter; senaryoda adı geçmiyorsa "Senaryoda geçmiyor, yine de ekleyeyim mi?".
-5. Yan kolon: onay, tutar, görünüm, hareket denemesi, gerçekçilik (§6.8), "Senaryoya dön".
+5. Yan kolon: onay, tutar, görünüm, "Hareketli çekim" ve hareket notu (§7.18; onaydan sonra kapanır), hareket denemesi, gerçekçilik (§6.8), "Senaryoya dön".
 6. Uyarılı karakterde "Görünümleri tamamla" ve dönüş.
 
 **Testler**
 
 - `packages/pipeline/test/concept-flow.test.ts`: tek kişiyi notla çizme, kişi ekleme, kayıtlı karakter ekleme
 - `packages/pipeline/test/actions.test.ts`: başka kişinin seçimi korunuyor
-- yeni `apps/studio/test/client/cast-stop.test.tsx`: `steps.test.tsx` konsept davranışları
+- yeni `apps/studio/test/client/cast-stop.test.tsx`: `steps.test.tsx` konsept davranışları; not değişince tahminin yenilenmesi
 
 **Kabul ölçütleri**
 
 - [ ] Tek kart yenilenince yalnız onun çağrıları gidiyor
 - [ ] Kütüphanedeki eski çizim yerinde değişmiyor
+- [ ] Hareket notu varken onay kartı klip tutarını "en çok" diye yazıyor ve kesin tutarın sonra sorulacağını söylüyor
 - [ ] Uyarıyla onay mümkün; eksik aday varken onay kapalı ve nedeni yazılı
 
 **1440 px karşılaştırması.** 09.
@@ -2627,15 +2824,15 @@ flowchart LR
 
 **Görev metni**
 
-> Plan §3.9, §4.9, §6.6, §6.8 ve F18'i uygula. 09'u hedef al. `redraw-cast` ve `add-cast` eylemlerini sahte ajanlarla test ederek ekle. Ortak kütüphaneyi yerinde değiştirme. Ortak kurallar: §11.1.
+> Plan §3.9, §4.9, §6.6, §6.8, §7.18 ve F18'i uygula. 09'u hedef al. `redraw-cast` ve `add-cast` eylemlerini sahte ajanlarla test ederek ekle. Ortak kütüphaneyi yerinde değiştirme. Ortak kurallar: §11.1.
 
 **Devir notu:** `docs/yeni-arayuz/devir/F18.md`. Ortak başlıklara ek olarak: Yeni eylem gövdeleri, neden cümlesi kuralları.
 
 ### F19. Önizleme 10 ve düzeltme listesi
 
-**Amaç.** Videoyu çıkarmadan izle, zayıf çekimleri tek listede gör, notla düzelt, başka görsel koy.
+**Amaç.** Videoyu çıkarmadan izle, zayıf çekimleri tek listede gör, notla düzelt, başka görsel koy, hangi çekimin hareketli olacağını değiştir.
 
-**Bağımlılık:** F12 (A bölümü), F16. **Zorluk:** Yüksek. **Büyüklük:** Büyük.
+**Bağımlılık:** F12 (A bölümü), F16. **Zorluk:** Yüksek. **Büyüklük:** Çok büyük.
 
 **Bölme noktası.** Oynatıcı, şerit ve not bitince durulabilir; birleşik liste ve görsel penceresi ikinci oturum olabilir.
 
@@ -2647,6 +2844,10 @@ flowchart LR
 - `packages/pipeline/src/quality.ts`
 - `packages/pipeline/src/state.ts`
 - `packages/pipeline/src/actions.ts`
+- `packages/pipeline/src/pipeline.ts`
+- `packages/pipeline/src/service.ts`
+- `apps/mcp/src/server.ts`
+- `apps/cli/src/index.ts`
 - `packages/agents/src/review.ts` (yalnız okunur)
 - yeni: `packages/pipeline/src/fixes.ts`, `apps/studio/src/app/api/episodes/[id]/fixes/route.ts`, `apps/studio/src/app/videos/[id]/preview-stop.tsx`, `apps/studio/src/lib/i18n/checks.ts`
 
@@ -2654,15 +2855,18 @@ flowchart LR
 
 1. Oynatıcı 520 px düzeninde; şerit; seçili çekim; kaydırınca eşleşme.
 2. §6.5 `fixes.ts`: kalite, ses denetimi, hareket denetimi ve barajı birleştir; §10.5 cümleleri.
-3. Not, yeniden çiz, hepsini düzelt; komşu çekimlerin yenileneceği bilgisi.
-4. §6.4 görsel penceresi: arşiv, kütüphane, yükle.
-5. "Neden?" açılırı: puan, kimlik puanı, kontrol listesi, çekim niyeti; teknik alanlar Ayrıntı'ya.
-6. Onay kartı: tutar yok, süre var, zayıf sayısı.
+3. Not, yeniden çiz, hepsini düzelt; komşu çekimlerin yenileneceği bilgisi. Animasyon ve Gerçekçi'de `redraw` {note}: not, o çekimin kare ve hareket tarifine eklenir.
+4. §7.18 Önizleme: "Hareketli" ve "Sabit" işareti, `set-shot-motion`, basmadan önce tutar, tavan aşılırsa yeniden sorma. Klip onayı beklerken (`waitingFor: "cost"`) oynatıcı yerine kareler ve işaretler görünür.
+5. MCP `episode_redraw`'a `note` ve `moving`. CLI'de çekim yenileme bugün yok: yeni komut `ys episode redraw <id> --shots <liste> [--note] [--moving on|off]` aynı servis işlevini çağırır. Skill metinleri.
+6. §6.4 görsel penceresi: arşiv, kütüphane, yükle.
+7. "Neden?" açılırı: puan, kimlik puanı, kontrol listesi, çekim niyeti; teknik alanlar Ayrıntı'ya.
+8. Onay kartı: tutar yok, süre var, zayıf sayısı.
 
 **Testler**
 
 - yeni `packages/pipeline/test/fixes.test.ts`: aynı çekim bir kez, sıralama, `accept-weak` barajı değiştirmiyor
 - yeni `apps/studio/test/client/preview-stop.test.tsx`: `quality`, `review-workspace`, `archive-picker`, `voice-audit`, `shot-intent` testlerinin davranışları
+- `packages/pipeline/test/actions.test.ts`: iki yön, arşivli çekim, Çizgi ve footage reddi, önizleme onayının geri alınması; `pipeline-run.test.ts`: tek çekim hareketlenince tek klip isteği, geri çevirince önbellek
 - `apps/studio/test/server/quality.test.ts` aynen geçiyor
 
 **Kabul ölçütleri**
@@ -2670,6 +2874,8 @@ flowchart LR
 - [ ] `draftBelow`'daki her çekim listede
 - [ ] 15'ten fazla bulgulu videoda liste kısa kalıyor, "Hepsi" açılıyor
 - [ ] Kütüphaneden seçilen resim o çekimde oynuyor
+- [ ] Bir çekim hareketliye çevrilince yalnız o klip çiziliyor, tutarı önceden yazılı; sabite çevirmek hiç çağrı yapmıyor
+- [ ] Gerçekçi videoda notla yeniden çizim çalışıyor, bugünkü hata çıkmıyor
 - [ ] Oynatıcı bitmiş videoyla aynı süreyi gösteriyor
 
 **1440 px karşılaştırması.** 10.
@@ -2680,9 +2886,9 @@ flowchart LR
 
 **Görev metni**
 
-> Plan §3.10, §4.10, §6.4, §6.5, §10.5 ve F19'u uygula. 10'u hedef al. Dört denetim kaynağını `fixes.ts`'te birleştir; eski uçları bozma. Kalite eşiklerine dokunma. Ortak kurallar: §11.1.
+> Plan §3.10, §4.10, §6.4, §6.5, §7.18, §10.5 ve F19'u uygula. 10'u hedef al. Dört denetim kaynağını `fixes.ts`'te birleştir; eski uçları bozma. Kalite eşiklerine dokunma. Ortak kurallar: §11.1.
 
-**Devir notu:** `docs/yeni-arayuz/devir/F19.md`. Ortak başlıklara ek olarak: `fixes` cevabı, bulgu cümlelerinin tam listesi, eski panellerin eşlemesi.
+**Devir notu:** `docs/yeni-arayuz/devir/F19.md`. Ortak başlıklara ek olarak: `set-shot-motion` ve `redraw` gövdeleri, `fixes` cevabı, bulgu cümlelerinin tam listesi, eski panellerin eşlemesi.
 
 ### F20. Bitti 11 ve son kontrol
 
@@ -2801,18 +3007,19 @@ flowchart LR
 1. Özet: son dört görsel, bekleyenler, sayılar; en son çalışılan proje.
 2. Kolaj, bekleyen satırları ("Oku", "Düzelt"), "Projeye bak".
 3. Kapak: `cover` alanı ve seçme penceresi; boşsa kolaj.
-4. Silme penceresi iki seçenekle.
+4. Silme penceresi §7.2'deki gibi: "Üretimleri projesize taşı", "Üretimleriyle birlikte sil", "Vazgeç"; önceden seçili seçenek yok, odak "Vazgeç"te, taşınan, silinen ve kalan sayılar yazılı. F23 aynı pencereyi kullanır.
 5. Projesiz üretimler kartı, eski videolar cümlesi (§6.19).
 
 **Testler**
 
-- `apps/studio/test/client/projects.test.tsx`: kart, menü, silme kipleri, projesiz
+- `apps/studio/test/client/projects.test.tsx`: kart, menü, projesiz; silme penceresi: iki kip, vazgeçme, Enter'ın hiçbir şey silmemesi, üretimsiz proje, başka projede kalanlar
 - `apps/studio/test/server/projects.test.ts`: özet, kapak doğrulama
 
 **Kabul ölçütleri**
 
 - [ ] Hiç proje yokken tek öneri görünüyor
-- [ ] Silmenin iki seçeneği sayılarla açıklanıyor
+- [ ] Silme her seferinde soruyor; iki seçeneğin sayısı ve başka projede kalan üretim sayısı yazılı
+- [ ] Seçim yapılmadan hiçbir silme isteği gitmiyor
 - [ ] Eski otomatik projeler listede yok, videoları projesizde
 
 **1440 px karşılaştırması.** 12.
@@ -2849,10 +3056,11 @@ flowchart LR
 **Adımlar**
 
 1. 13'ün gövdesi: başlıkta düzenleme, bekleyenler, sekmeler, ızgara, §7.13 sıradaki adım.
-2. Yan panel: her değişiklik hemen kaydolur, hata olursa eski değer geri gelir ve söyler.
-3. 14 ile son karşılaştırma.
-4. §6.10 kendi stilin; çizgi ve stil notu; dört araçta kullanım.
-5. `/projects/<p>/<sekme>` yönlendirmesini aç.
+2. Başlıktaki "⋯" menüsünde "Sil", F22'nin silme penceresini açar.
+3. Yan panel: her değişiklik hemen kaydolur, hata olursa eski değer geri gelir ve söyler.
+4. 14 ile son karşılaştırma.
+5. §6.10 kendi stilin; çizgi ve stil notu; dört araçta kullanım.
+6. `/projects/<p>/<sekme>` yönlendirmesini aç.
 
 **Testler**
 
@@ -3003,9 +3211,10 @@ flowchart LR
 1. Sol menü ve altı sayfanın yeni çatıya alınması; içerikleri aynı.
 2. `connections.ts`: ayar kartları, OpenAI uyumlu servisler, ACP ve ComfyUI'yi tek satır biçimine çevirir; ad, durum, ücret türü, ne işe yarar.
 3. Düzenle ve ekle penceresi (§6.20); var olan alan bileşenlerini parçala.
-4. Uyarı kuralları: referans sınırı, anahtar reddi, bağlanamama, OmniRoute taşıma; her biri bir düğme.
-5. "Bu bilgisayar" açılırı: araçlar, render, altyapı, ortam değişkeninden gelen değerler.
-6. Sürüm bildirimi.
+4. Fiyat bildirmeyen serviste fiyat yazma alanı: yazılınca servis ücretli sayılır, onay ve tavan uygulanır (§7.10).
+5. Uyarı kuralları: referans sınırı, anahtar reddi, bağlanamama, OmniRoute taşıma; her biri bir düğme.
+6. "Bu bilgisayar" açılırı: araçlar, render, altyapı, ortam değişkeninden gelen değerler.
+7. Sürüm bildirimi.
 
 **Testler**
 
@@ -3036,7 +3245,7 @@ flowchart LR
 
 **Amaç.** Üç grup, tek ücretli yedek anahtarı, yerinde değiştirme, uzman ayrıntısı.
 
-**Bağımlılık:** F26. **Zorluk:** Orta. **Büyüklük:** Orta.
+**Bağımlılık:** F4, F26. **Zorluk:** Orta. **Büyüklük:** Orta.
 
 **Dokunulacak dosyalar**
 
@@ -3052,23 +3261,26 @@ flowchart LR
 **Adımlar**
 
 1. Görev grupları (§6.16) `model-tasks.ts`'e `group` ve `front` olarak.
-2. Tablo, yerinde açılan satır, yedek sırası, ücretli işareti.
-3. Tek anahtar: bütün görevlere yazar, karışık durumu gösterir.
-4. Gruba model verme: uygun olmayanları listeler.
-5. Uzman rol seçimi, katalog penceresi, listeyi yenile.
-6. Görev adlarından teknik ekleri çıkar.
+2. Tablo, yerinde açılan satır, yedek sırası, ücretli işareti. Satırda "Yalnız bu sıra denenir" yazar; sıra yoksa "Otomatik" ve nasıl seçildiği (§6.16).
+3. Fiyat bildirmeyen servis "ücretli" diye işaretlenmez, "fiyat bildirmiyor" yazar.
+4. Sıra kaydedilirken o an bağlı olmayan servis silinmez; "bağlı değil" işaretiyle yerinde kalır (§7.10).
+5. Tek anahtar: bütün görevlere ve sırası ayarlanmamış görevler için `autoPaidFallback`'e yazar, karışık durumu gösterir.
+6. Gruba model verme: uygun olmayanları listeler.
+7. Uzman rol seçimi, katalog penceresi, listeyi yenile.
+8. Görev adlarından teknik ekleri çıkar.
 
 **Testler**
 
 - `apps/studio/test/client/task-routing.test.tsx`: grup, anahtarın üç hâli, toplu seçim
-- `packages/core/test/model-tasks.test.ts`: her görev tek grupta
+- `packages/core/test/model-tasks.test.ts`: her görev tek grupta; bağlı olmayan servis kayıtta kalıyor
 - `apps/studio/test/server/routing-i18n.test.ts`
 
 **Kabul ölçütleri**
 
 - [ ] 19 görevin 19'u sayfada
 - [ ] Eski rol seçimleri kaybolmuyor ve görünüyor
-- [ ] Anahtar kapalıyken ücretli yedek "kapalı" işaretli
+- [ ] Anahtar kapalıyken ücretli yedek "kapalı" işaretli; aynı anda sıradaki OmniRoute açık görünüyor
+- [ ] Ekrandaki sıra ile ağ geçidinin denediği sıra aynı (sahte servislerle)
 
 **1440 px karşılaştırması.** 18.
 
@@ -3078,7 +3290,7 @@ flowchart LR
 
 **Görev metni**
 
-> Plan §3.18, §4.18, §6.16 ve F27'yi uygula. 18'i hedef al. Yönlendirme kaydının biçimini değiştirme. Ortak kurallar: §11.1.
+> Plan §3.18, §4.18, §6.16 ve F27'yi uygula. 18'i hedef al. Yedek sırası belirleyicidir (§7.10, K1). Yönlendirme kaydının biçimini bozma; yalnız F4'ün eklediği isteğe bağlı alanı kullan. Ortak kurallar: §11.1.
 
 **Devir notu:** `docs/yeni-arayuz/devir/F27.md`. Ortak başlıklara ek olarak: Grup kimlikleri, taşınan rol ayarları.
 
@@ -3143,14 +3355,10 @@ flowchart LR
 
 ## 12. Onay bekleyen kararlar
 
-Q1–Q7 burada yoktur; onlar kesindir. Aşağıdakiler plan yazılırken çıkan yeni konulardır. Cevap, konunun fazı başlamadan gerekir; o zamana kadar cevap yoksa öneri uygulanır ve devir notuna yazılır.
+Q1–Q7 ile K1, K2, K3, K4 ve K13 burada yoktur; onlar kesindir (§2.1). K5–K12 ve K14–K16 kullanıcıya soruldu, itiraz gelmedi: **öneri uygulanır**. K17 yeni çıktı. Fazı başlayana kadar başka cevap gelmezse onda da öneri uygulanır ve devir notuna yazılır.
 
 | No | Karar | Öneri ve nedeni | Etkilediği faz |
 | --- | --- | --- | --- |
-| K1 | Fiyat bildirmeyen servis (OmniRoute) kendiliğinden yedek sayılsın mı? | **Evet.** Bugün de böyle çalışıyor ve çoğu kurulumda abonelikten gidiyor. Kartta "fiyat bildirmiyor" yazar. İsteyen, servisi "ücretli" işaretleyip onaya bağlar | F4 |
-| K2 | Projeyi silmenin varsayılanı | **Proje gider, üretimler projesizde kalır.** Yönergedeki "Projeden çıkarmak dosyayı silmez" kuralına uyar. "Üretimleriyle birlikte sil" ikinci seçenek | F2, F22 |
-| K3 | Gerçekçi video için hazır stil sayısı | Bugün yalnız "Gerçekçi sinematik" var. **Bu işte yeni stil eklenmesin**; kendi stilin gerçekçi işaretlenebilsin. İstenirse sonra "Belgesel gerçekçi", "Eski film" gibi iki üç paket ayrı iş olur | F7 |
-| K4 | Gerçekçi seçilince her çekim mi hareketli olsun? | **Önemli anlar** varsayılan (tutar daha düşük), "Hepsi" tek tıkla seçilir | F7, F12 |
 | K5 | Kaldırılması önerilen: karakter sayfasındaki dört süzgeç | Yerini arama ve kart durum satırları alıyor. **Kaldırılsın.** Kabul edilmezse aramanın yanına tek "Süz" menüsü konur | F14 |
 | K6 | Kaldırılması önerilen: ana sayfadaki "bu ay" harcama özeti ve proje maliyet kutusu | Ana sayfa kalkıyor; bilgi Maliyetler'de ve proje "⋯" menüsünde duruyor. **Kutu kalksın, bilgi kalsın** | F10, F23 |
 | K7 | Kaldırılması önerilen: videoda ekonomi, standart, premium adları | Gelişmiş'te "Kalite: Ekonomik, Dengeli, En iyi" olarak kalsın; **yalnız adları değişsin** | F12 |
@@ -3159,10 +3367,10 @@ Q1–Q7 burada yoktur; onlar kesindir. Aşağıdakiler plan yazılırken çıkan
 | K10 | Sesi video bittikten sonra değiştirmek | Aynı videoda değil, **"yeni sesle kopya"** olarak. Eski video durur | F20 |
 | K11 | Fotoğraftan 3D | Bu işte **yapılmasın**; fotoğraf yalnız renk ve tarz verir. Gerçek dönüşüm yeni bir ücretli servis ister | F13 |
 | K12 | Yedek dosyaları nerede dursun? | `.data/backups`. **Son üç yedek tutulsun**, eskisi silinmeden önce sorulsun | F2 |
-| K13 | Harcama onayında tavan | Onaylanan **tahminin 1,25 katı**, yukarı yuvarlanır; aşılacaksa yeniden sorar. Kullanıcı isterse tam tahmin kullanılır, o zaman soru sayısı artar | F4 |
 | K14 | Eskiden videoların gizlice açtığı projeler | **"Projesiz üretimler"de görünsün**, proje listesinde çıkmasın. İçinde başka iş olan proje olarak kalır | F2, F22 |
 | K15 | Videoya eklenen fotoğrafın yeri | **Yeri yönetmen seçsin**, kullanıcı Önizleme'de değiştirebilsin. Başta "hangi sahnede" diye sorulmaz | F12, F19 |
 | K16 | Tasarıma eklenen iki yerleşim | Video panelinde üç görünüm kutusu (Q4'ün sonucu) ve Bitti'de 44 px'lik "Son kontrol" satırı. **İkisi de uygulansın** | F12, F20 |
+| K17 | Hareket notu yazıldıysa klipler çizilmeden önce bir kez durulsun mu? (yeni) | **Evet, yalnız klip servisi ücretliyse.** Kaç çekimin hareketli olacağı ancak plan çıkınca belli olur ve klipler Önizleme'den önce çizilir. Durulmazsa yanlış anlaşılan notun parası da ödenir. Karşılığı: notlu videoda ikinci bir tutar sorusu | F7, F12, F19 |
 
 ## 13. Riskler
 
@@ -3173,6 +3381,11 @@ Q1–Q7 burada yoktur; onlar kesindir. Aşağıdakiler plan yazılırken çıkan
 | Dal uzun yaşar, `main` ilerler | Zor birleştirme | Her dalga başında `main` alınır; eski ekranlar F28'e kadar durur | hepsi |
 | Paralel fazlar aynı dosyada çakışır | Kayıp değişiklik | Ekran başına sözlük; §11.2 birleştirme sırası | dalga 1, 2, 5 |
 | Habersiz ücret | Fatura | Onaysız ücretli çağrı ağ geçidinde engellenir | F4 |
+| Fiyat bildirmeyen servis aslında ücretli | Tavan ve sınır onu durduramaz | Ekranda açık söz, istek sayısı, Bağlantılar'da fiyat yazma yolu (§7.10) | F4, F12, F26 |
+| Gerçekçi'de "Hepsi" varsayılanı | "Önemli anlar"ın yaklaşık beş katı tutar, daha uzun üretim | Tutar ve süre düğmeden önce, "Önemli anlar"ın tutarı yanında; onay ve tavan | F7, F12 |
+| Hareket notu yanlış anlaşılır | Yanlış çekim hareketlenir, para gider | Ücretli klipten önce liste ve onay (K17); Önizleme'de çekim çekim değiştirme | F12, F19 |
+| Elle yazılan yedek sırası dar kalır | İş, başka servis varken hata verir | Bu, kararın sonucudur (K1). Hata cümlesi sırayı ve düğmeyi gösterir | F4, F27 |
+| Proje yanlışlıkla üretimleriyle silinir | Kalıcı kayıp | Önceden seçili seçenek yok, sayılar yazılı, odak "Vazgeç"te, API'de `mode` zorunlu | F2, F22 |
 | Gizli bilgi loga düşer | Güvenlik | Tek redaksiyon yolu, testle | F3, F25 |
 | Yeni yükleme ucu | Güvenlik | İmza, boyut, köken; footage ucuyla aynı denetim | F9 |
 | Eksik kartla karakter kayar | Kötü görüntü | Uyarı, kimlik denetimi, "Görünümleri tamamla" | F5, F12 |
@@ -3220,10 +3433,10 @@ Kaynak: `docs/yeni-arayuz/OKU-VE-UYGULA.md`. F28 her satırı yeniden denetler.
 | Y32 | Beş kart durumu | §7.9 | F3, F10 |
 | Y33 | Kartta tek düz cümle, tek düğme | §10.4 | F3, F10 |
 | Y34 | Her deneme: adım, model, servis, HTTP kodu, ham mesaj, süre; kopyala, indir | §7.9 | F3, F25 |
-| Y35 | Ücretsiz ve abonelikli yedek kendiliğinden; ücretli yalnız ayar açıksa | §7.10 | F4, F27 |
+| Y35 | Ücretsiz ve abonelikli yedek kendiliğinden; ücretli yalnız ayar açıksa | §7.10 (yedek sırası, K1) | F4, F27 |
 | Y36 | "Ayrıntı yok" yazma; kodu ve metni kaydet, gizliyi çıkar | §7.9 | F3 |
-| Y37 | Bilinmeyen fiyatta sayı yok, "$0" yok | §7.10, §10.6 | F4 |
-| Y38 | Bilinen ücretli tutarı göster, bir kez sor | §7.10 | F4, F10 |
+| Y37 | Bilinmeyen fiyatta sayı yok, "$0" yok | §7.10 (tavanın sınırı, K13), §10.6 | F4 |
+| Y38 | Bilinen ücretli tutarı göster, bir kez sor | §7.10; hareket notu varsa klip tutarı ayrı ve bir kez, §7.18 | F4, F10, F12 |
 | Y39 | Maliyet takibi ayrı iş | §1.3 | kapsam dışı |
 | Y40 | Kısa, düz Türkçe; iç adlar gizli | §10.1–§10.3 | F1, hepsi |
 | Y41 | İngilizce çeviri | §10 | hepsi |
@@ -3233,16 +3446,23 @@ Kaynak: `docs/yeni-arayuz/OKU-VE-UYGULA.md`. F28 her satırı yeniden denetler.
 | Q1 | §5, §6, F28 denetimi |
 | Q2 | §4, §4.19 |
 | Q3 | §7.5, F16, F21 |
-| Q4 | §7.6, F7, F12 |
+| Q4 | §7.6, §7.18, F7, F12 |
 | Q5 | §7.4, §7.8, F5, F6, F9, F15 |
 | Q6 | §8.4, F28 |
 | Q7 | §11.1 |
+| K1 | §7.10, §6.16, §10.4, F4, F27 |
+| K2 | §7.2, §4.12, §4.13, §7.16, §7.17, F2, F22, F23 |
+| K3 | §1.3, §7.7, F7 |
+| K4 | §7.18, §7.6, §6.8, §6.11, §4.4, §4.10, F4, F7, F12, F18, F19 |
+| K13 | §7.10, §10.6, F4, F10, F12 |
 
 ## 15. Doğrulanamayanlar
 
 - **Klip fiyatları** koddaki kayıtlardan alındı; sağlayıcının bugünkü fiyat sayfası açılmadı. F12 panelde canlı tahmin kullanır, sayı gömmez.
 - **ElevenLabs hazır ses örneği.** Sağlayıcının ses listesinde örnek adresi olduğu biliniyor ama bu depoda denenmedi. Bu yüzden Senaryo'da "Dinle" yalnız var olan kayıtla çalışır.
 - **OmniRoute'un sağ ve sol yönü tutarlı çizip çizmeyeceği** denenmedi; canlı çağrı yasaktı. F6 yanlış yönü yakalayan denetim koyar.
+- **Yönetmenin hareket notunu doğru sahnelere uygulayıp uygulamadığı** ancak gerçek ajanla görülür. F7 davranışı sahte ajanla denetler. Bu yüzden ücretli klipten önce liste gösterilir (K17).
+- **OmniRoute'un gerçek ücreti** bilinmiyor; kodda "abonelik ya da kota tarafında" diye varsayılıyor (`packages/media-gateway/src/providers/omniroute.ts:37`).
 - **Yönetmenin `sceneImages`'i iyi yerleştirip yerleştirmediği** ancak gerçek ajanla görülür. F12 sahte ajanla davranışı, kullanıcı ilk gerçek videoda sonucu görür.
 - **Fazların tek oturuma sığması** tahmindir. Sığmayacağı bilinenlere bölme noktası yazıldı.
 - **Tarayıcıdaki eski kalıcı yönlendirmeler** kullanıcının makinesinde önbellekte olabilir; F8 sorgu adlarını buna göre seçti ama gerçek tarayıcı profili denenmedi.
