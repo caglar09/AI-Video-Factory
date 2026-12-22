@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDeleteImpact, ProjectSummary } from "@ys/pipeline/light";
 import { json, renderIn } from "./fixtures.tsx";
@@ -121,15 +121,24 @@ describe("ProjectDefaults", () => {
     const api = vi.fn(async () => json({ project: { id: "p1" } }));
     vi.stubGlobal("fetch", api);
     renderIn(<ProjectDefaults projectId="p1" stylePackId="flat-explainer" characterIds={["mira"]} characters={[{ id: "mira", name: "Mira" }]} />);
-    fireEvent.change(screen.getByLabelText("Varsayılan stil"), { target: { value: "" } });
+    const styleRow = within(screen.getByRole("group", { name: "Varsayılan stil" }));
+    expect(styleRow.getByText("Düz anlatım (explainer)")).toBeTruthy();
+    // Stil penceresinden "Stilsiz devam et": varsayılan stil kalkar.
+    fireEvent.click(styleRow.getByRole("button", { name: "Değiştir" }));
+    expect(screen.getByRole("dialog", { name: "Projenin stilini seç" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stilsiz devam et" }));
+    expect(styleRow.getByText("Stil yok")).toBeTruthy();
     const characterSet = screen.getByLabelText("Varsayılan karakter seti") as HTMLSelectElement;
     characterSet.options[0]!.selected = true;
     fireEvent.change(characterSet);
-    fireEvent.change(screen.getByLabelText("Varsayılan stil"), { target: { value: "flat-explainer" } });
+    fireEvent.click(styleRow.getByRole("button", { name: "Değiştir" }));
+    fireEvent.click(screen.getByRole("button", { name: "Düz anlatım (explainer)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bu stili kullan" }));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
     expect(api).toHaveBeenCalledWith("/api/projects/p1", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ defaultStylePackId: "flat-explainer", defaultCharacterIds: ["mira"] }) }));
     expect(screen.getByRole("status").textContent).toBe("Proje varsayılanları kaydedildi.");
-    fireEvent.change(screen.getByLabelText("Varsayılan stil"), { target: { value: "" } });
+    fireEvent.click(styleRow.getByRole("button", { name: "Değiştir" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stilsiz devam et" }));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
     expect(api).toHaveBeenLastCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify({ defaultStylePackId: null, defaultCharacterIds: ["mira"] }) }));
 

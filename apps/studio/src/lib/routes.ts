@@ -22,6 +22,11 @@ export function toolHref(kind: string, query: Query = {}): string {
   return withQuery(`/create/${encodeURIComponent(kind)}`, query);
 }
 
+// Stüdyo'nun kendisi, sorguyla (`/?tool=…&project=…`): araçtan gidip dönen akışın dönüş adresi (§7.8).
+export function studioHref(query: Query = {}): string {
+  return withQuery("/", query);
+}
+
 // Araç seçim ekranı; araçlar Stüdyo'ya taşınınca (F13) yalnız burası değişir.
 export function toolsHref(query: Query = {}): string {
   return withQuery("/create", query);
@@ -46,6 +51,11 @@ export function projectHref(id: string, tab?: string): string {
   const kind = Object.entries(PROJECT_TABS).find(([, value]) => value === tab)?.[0];
   // Galeri bir üretim türü değildir: eski adresin yönlendirmesi de `view` kullanır, `kind` galeri süzgecine kalır.
   return withQuery(`/projects/${encodeURIComponent(id)}`, kind === "library" ? { view: kind } : { kind });
+}
+
+// Videonun bir durağı, sorguyla (`/videos/<id>/cast?characterId=…`).
+export function videoStopHref(id: string, stop: keyof typeof VIDEO_STOP_TABS, query: Query = {}): string {
+  return withQuery(`${videoHref(id)}/${stop}`, query);
 }
 
 export function workDetailHref(projectId: string, workId: string): string {
