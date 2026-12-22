@@ -103,8 +103,8 @@ describe("game asset form", () => {
     expect(sent.input.providerId).toBe("fake:image");
   });
 
-  it("starts a game asset work without a project", async () => {
-    window.history.replaceState(null, "", "/?project=projesiz");
+  it.each(["projesiz", "silinmis-1"])("starts a game asset work without a project when the address says %s", async (wanted) => {
+    window.history.replaceState(null, "", `/?project=${wanted}`);
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects/projesiz/works" && init?.method === "POST") return json({ work: { ...baseWork, projectId: "projesiz" }, job: { status: "done" } }, 201);
       return json({ projects: [{ id: "p1", name: "Icons" }], characters: [] });

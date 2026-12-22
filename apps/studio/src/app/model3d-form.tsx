@@ -42,7 +42,7 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
       setProjects(rows);
       const preferred = new URLSearchParams(window.location.search).get("project");
       const wanted = preferred ?? initialProjectId;
-      const selected = wanted === "projesiz" ? undefined : rows.find((row) => row.id === wanted) ?? rows[0];
+      const selected = wanted ? rows.find((row) => row.id === wanted) : rows[0];
       setProjectId(selected?.id ?? "");
       setDefaultStylePackId(selected?.defaultStylePackId ?? "");
       const params = new URLSearchParams(window.location.search);

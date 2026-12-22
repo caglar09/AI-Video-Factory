@@ -54,7 +54,8 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
         setProjects(projectRows);
         const preferred = new URLSearchParams(window.location.search).get("project");
         const wanted = preferred ?? initialProjectId;
-        const selected = wanted === "projesiz" ? undefined : projectRows.find((row) => row.id === wanted) ?? projectRows[0];
+        // Adresteki proje listede yoksa (silinmiş ya da "projesiz") başka proje seçilmez.
+        const selected = wanted ? projectRows.find((row) => row.id === wanted) : projectRows[0];
         setProjectId(selected?.id ?? "");
         const params = new URLSearchParams(window.location.search);
         const preferredCharacters = params.getAll("characterId");

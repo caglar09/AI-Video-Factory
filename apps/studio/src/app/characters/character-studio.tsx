@@ -30,7 +30,7 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
   const { t, locale } = useI18n();
   const [characters, setCharacters] = useState<Character[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
-  const [projectId, setProjectId] = useState(initialProjectId === "projesiz" ? "" : initialProjectId ?? "");
+  const [projectId, setProjectId] = useState("");
   const [budget, setBudget] = useState(typeof initialInput?.budgetUsd === "number" ? String(initialInput.budgetUsd) : "");
   const [active, setActive] = useState<ActiveWork>();
   // Son işin günlüğü: iş bitse de yanda görünür kalır (Logu aç).
@@ -59,7 +59,8 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
       defaulted.current = true;
       const wanted = preferred ?? initialProjectId;
       // Yükleme sürerken yapılmış bir seçim korunur.
-      setProjectId((current) => current || (wanted === "projesiz" ? "" : projectBody.projects.find((project) => project.id === wanted)?.id ?? projectBody.projects[0]?.id ?? ""));
+      // Adresteki proje listede yoksa (silinmiş ya da "projesiz") başka proje seçilmez.
+      setProjectId((current) => current || ((wanted ? projectBody.projects.find((project) => project.id === wanted) : projectBody.projects[0])?.id ?? ""));
     }
   }
 

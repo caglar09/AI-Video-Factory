@@ -826,13 +826,16 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
   });
 
   it("video sekmelerini ve proje geri bağlantısını destekler", async () => {
-    const video = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ project: "p1" }) }));
+    const { id } = await new ProjectRepo(fake.store).create("Ana Proje");
+    const video = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ project: id }) }));
     expect(video).toContain('data-video="true"');
-    expect(video).toContain('href="/projects/p1"');
-    expect(video).toContain('href="/create/video?kind=footage&amp;project=p1"');
-    expect(video).toContain('href="/create/video?kind=youtube&amp;project=p1"');
-    expect(video).toContain('href="/create/video?kind=motion&amp;project=p1"');
-    expect(video).toContain('href="/create/video?kind=topic&amp;project=p1"');
+    expect(video).toContain(`href="/projects/${id}"`);
+    expect(video).toContain(`href="/create/video?kind=footage&amp;project=${id}"`);
+    expect(video).toContain(`href="/create/video?kind=youtube&amp;project=${id}"`);
+    expect(video).toContain(`href="/create/video?kind=motion&amp;project=${id}"`);
+    expect(video).toContain(`href="/create/video?kind=topic&amp;project=${id}"`);
+    const inbox = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ project: "projesiz" }) }));
+    expect(inbox).toContain('href="/create/video?kind=footage&amp;project=projesiz"');
 
     const footage = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ kind: "footage" }) }));
     expect(footage).toContain("data-footage-form");
@@ -843,6 +846,20 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
     const motion = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ kind: "motion" }) }));
     expect(motion).toContain("data-motion-form");
     expect(text(motion)).toContain("Hareketli grafik filmi");
+  });
+
+  it("silinmiş ya da olmayan proje adresi projesiz açılır", async () => {
+    const repository = new ProjectRepo(fake.store);
+    const gone = await repository.create("Silinen");
+    await repository.delete(gone.id, "keep");
+    for (const project of [gone.id, "yok-boyle-proje", "../x"]) {
+      const video = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ project }) }));
+      expect(video).toContain('href="/create"');
+      expect(video).toContain('href="/create/video?kind=footage"');
+      expect(video).not.toContain("project=");
+      const photo = await html(CreateKindPage({ params: Promise.resolve({ kind: "photo" }), searchParams: Promise.resolve({ project }) }));
+      expect(photo).not.toContain("/projects/");
+    }
   });
 
   it("foto, karakter, oyun varlığı, 3D model ve geçersiz türleri işler", async () => {

@@ -477,8 +477,8 @@ describe("shared character studio", () => {
     expect(screen.getByText(tr("character.loading"))).toBeTruthy();
   });
 
-  it("starts an identity card without a project, keeping the projectless choice from the address", async () => {
-    window.history.replaceState(null, "", "/?project=projesiz");
+  it.each(["projesiz", "silinmis-1"])("starts an identity card without a project when the address says %s", async (wanted) => {
+    window.history.replaceState(null, "", `/?project=${wanted}`);
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
       if (url === "/api/characters/studio") return json({ characters: [cardCharacter()] });
@@ -486,7 +486,7 @@ describe("shared character studio", () => {
       return json({});
     });
     vi.stubGlobal("fetch", api);
-    renderIn(<CharacterStudio initialProjectId="projesiz" />);
+    renderIn(<CharacterStudio initialProjectId={wanted} />);
     await screen.findByRole("button", { name: "Gerçekçi görünüm üret" });
     await screen.findByRole("option", { name: "Projesiz" });
     expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("");

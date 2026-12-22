@@ -250,8 +250,8 @@ describe("photo studio form", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf bilgileri yüklenemedi."));
   });
 
-  it("starts a photo without a project and offers every photo as a reference", async () => {
-    window.history.replaceState(null, "", "/?project=projesiz");
+  it.each(["projesiz", "silinmis-1"])("starts a photo without a project and offers every photo when the address says %s", async (wanted) => {
+    window.history.replaceState(null, "", `/?project=${wanted}`);
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
       if (url === "/api/projects/projesiz/works" && init?.method === "POST") return json({ work: { ...work, projectId: "projesiz", done: { review: "now" } } }, 201);

@@ -236,8 +236,8 @@ describe("Model3dForm", () => {
     await act(async () => { resolveWorks(json({ works: [] })); });
   });
 
-  it("starts a model without a project", async () => {
-    window.history.replaceState(null, "", "/?project=projesiz");
+  it.each(["projesiz", "silinmis-1"])("starts a model without a project when the address says %s", async (wanted) => {
+    window.history.replaceState(null, "", `/?project=${wanted}`);
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects/projesiz/works" && init?.method === "POST") return json({ work: { id: "w9", projectId: "projesiz", kind: "model3d", createdAt: "2026-12-22T00:00:00.000Z", done: {}, approved: {}, stats: {}, input: {} } }, 201);
       return json({ projects: [{ id: "p1", name: "Models" }] });
