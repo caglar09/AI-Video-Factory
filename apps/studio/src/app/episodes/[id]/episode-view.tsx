@@ -7,6 +7,7 @@ import type { IssueRequest } from "./review-workspace";
 import { ArrowLeft, Mic, Pencil, Play, RefreshCw, Square } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { legacyVideoStopHref } from "../../../lib/routes";
 import { errorKey } from "../../../lib/errors";
 import type { MessageKey } from "../../../lib/i18n";
 import { kindLabel } from "../../../lib/episode-kind";
@@ -19,7 +20,7 @@ import { Badge, Bar, gateTab, modeOf, nextWork, STAGE_GROUPS, STATUS_TONE, Statu
 import { ConceptTab, ScriptTab, ShotsTab } from "./steps";
 import { YoutubeTab } from "./youtube-report";
 
-export function EpisodeView({ id }: { id: string }) {
+export function EpisodeView({ id, initialTab }: { id: string; initialTab?: Tab }) {
   const { t } = useI18n();
   const [data, setData] = useState<EpisodeResponse>();
   const [shotsData, setShotsData] = useState<EpisodeResponse>();
@@ -30,7 +31,7 @@ export function EpisodeView({ id }: { id: string }) {
   const [refreshing, setRefreshing] = useState(false);
   const [retry, setRetry] = useState(0);
   const [pending, setPending] = useState(false);
-  const [tab, setTabState] = useState<Tab>();
+  const [tab, setTabState] = useState<Tab | undefined>(initialTab);
   const [logStage, setLogStage] = useState<Stage>();
   const [, tick] = useState(0);
   const requestId = useRef(0);
@@ -106,11 +107,13 @@ export function EpisodeView({ id }: { id: string }) {
     const fromHash = () => {
       const h = window.location.hash.slice(1) as Tab;
       if (TABS.includes(h)) setTabState(h);
+      const destination = legacyVideoStopHref(window.location, id);
+      if (destination) history.replaceState(history.state, "", destination);
     };
     fromHash();
     window.addEventListener("hashchange", fromHash);
     return () => window.removeEventListener("hashchange", fromHash);
-  }, []);
+  }, [id]);
   const setTab = (next: Tab) => {
     setTabState(next);
     history.replaceState(null, "", `#${next}`);

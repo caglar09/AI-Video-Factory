@@ -106,7 +106,7 @@ vi.mock("../../src/app/delete-episode", () => ({
 vi.mock("../../src/app/episodes/[id]/parts", () => ({
   Badge: ({ status, children }: { status: string; children: ReactNode }) => <b data-status={status}>{children}</b>,
 }));
-vi.mock("../../src/app/episodes/[id]/episode-view", () => ({ EpisodeView: ({ id }: { id: string }) => <div data-episode={id} /> }));
+vi.mock("../../src/app/episodes/[id]/episode-view", () => ({ EpisodeView: ({ id, initialTab }: { id: string; initialTab?: string }) => <div data-episode={id} data-tab={initialTab} /> }));
 vi.mock("../../src/app/characters/character-bank", () => ({
   CharacterBank: ({ initial, series, initialJob }: { initial: { name: string }[]; series: string[]; initialJob: unknown }) => (
     <div data-bank={initial.map((c) => c.name).join("|")} data-series={series.join("|")} data-job={JSON.stringify(initialJob)} />
@@ -896,6 +896,13 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
 });
 
 describe("Bölüm sayfası", () => {
+  it("opens a mapped tab on a direct video stop and rejects unknown stops", async () => {
+    const { default: VideoStopPage } = await import("../../src/app/videos/[id]/[stop]/page");
+    fake.episodes = [ep("e1")];
+    expect(await html(VideoStopPage({ params: Promise.resolve({ id: "e1", stop: "cast" }) }))).toContain('data-tab="concept"');
+    await expect(VideoStopPage({ params: Promise.resolve({ id: "e1", stop: "constructor" }) })).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
   it("var olan bölüm görünümü açar; olmayan notFound", async () => {
     fake.episodes = [ep("e1")];
     expect(text(await html(EpisodePage({ params: Promise.resolve({ id: "e1" }) })))).toContain("Kullanıldığı yerler");

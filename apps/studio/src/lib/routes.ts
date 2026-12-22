@@ -49,3 +49,21 @@ export function workDetailHref(projectId: string, workId: string): string {
 export function characterHref(id: string): string {
   return `/characters/${encodeURIComponent(id)}`;
 }
+
+export const VIDEO_STOP_TABS = {
+  script: "script", cast: "concept", preview: "shots", done: "overview",
+  edit: "shots", analysis: "youtube", shorts: "youtube", details: "activity",
+} as const;
+
+const LEGACY_VIDEO_STOPS = new Map([
+  ["#script", "script"], ["#concept", "cast"], ["#shots", "preview"], ["#overview", "done"],
+]);
+
+export function legacyVideoStopHref(location: Pick<Location, "pathname" | "hash" | "search">, id: string): string | undefined {
+  const stop = LEGACY_VIDEO_STOPS.get(location.hash);
+  const video = videoHref(id);
+  // Doğrudan durak adresinde eski ekranın diğer sekmeleri karmayla çalışmaya devam eder.
+  if (stop && (location.pathname === video || location.pathname === `/episodes/${encodeURIComponent(id)}`)) {
+    return `${video}/${stop}${location.search}`;
+  }
+}

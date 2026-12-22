@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { jobHref, resultHref, toolHref, videoHref } from "../../src/lib/routes";
+import { jobHref, legacyVideoStopHref, resultHref, toolHref, videoHref } from "../../src/lib/routes";
 
 describe("Studio routes", () => {
   it("encodes path segments and keeps a video tab", () => {
@@ -62,4 +62,18 @@ it("centralizes old tool addresses and keeps direct episode links out of Studio 
     .filter((name) => /\.tsx?$/.test(name) && name !== "lib/routes.ts")
     .filter((name) => /^(?!\s*(?:\/\/|\/\*|\*)).*["`']\/(?:episodes|create)\//m.test(readFileSync(join(src, name), "utf8")));
   expect(handwritten).toEqual([]);
+});
+
+it.each([["script", "script"], ["concept", "cast"], ["shots", "preview"], ["overview", "done"]])(
+  "maps #%s to the %s stop from either video address",
+  (hash, stop) => {
+    for (const pathname of ["/episodes/a", "/videos/a"]) {
+      expect(legacyVideoStopHref({ pathname, hash: `#${hash}`, search: "?return=%2F" }, "a")).toBe(`/videos/a/${stop}?return=%2F`);
+    }
+  },
+);
+
+it("preserves unsupported hashes and local tabs already on a stop", () => {
+  expect(legacyVideoStopHref({ pathname: "/videos/a", hash: "#activity", search: "" }, "a")).toBeUndefined();
+  expect(legacyVideoStopHref({ pathname: "/videos/a/cast", hash: "#script", search: "" }, "a")).toBeUndefined();
 });
