@@ -229,6 +229,32 @@ describe("run düzeni", () => {
     const ac = new AbortController();
     ac.abort(new Error("iptal"));
     await expect(h.pipeline.run(id, { signal: ac.signal })).rejects.toThrow("iptal");
+    expect(await h.load(id)).toMatchObject({ stoppedAt: expect.any(String), done: {} });
+  });
+
+  it("aşama sırasında iptal edilen bölüm hata değil 'durdu' kaydı alır, deneme kaydı düşer; devam edince işaret silinir", async () => {
+    const h = harness();
+    const ac = new AbortController();
+    onAgent("storyArchitect", () => { ac.abort(new Error("iptal")); return story; });
+    const id = await h.seed(makeState({ stylePack: "flat-explainer" }));
+    // Deneme dosyası yazılamasa da durdurma kaydedilir.
+    h.store.failPut = (key) => key.endsWith("attempts.json");
+    await expect(h.pipeline.run(id, { until: "story", signal: ac.signal })).rejects.toThrow("iptal");
+    let saved = await h.load(id);
+    expect(saved).toMatchObject({ stoppedAt: expect.any(String), stats: { story: { endedAt: expect.any(String) } } });
+    expect(saved.lastError).toBeUndefined();
+    expect(saved.done.story).toBeUndefined();
+
+    h.store.failPut = undefined;
+    const again = new AbortController();
+    onAgent("storyArchitect", () => { again.abort(new Error("iptal")); return story; });
+    await expect(h.pipeline.run(id, { until: "story", signal: again.signal })).rejects.toThrow("iptal");
+    expect(h.store.json(`episodes/${id}/attempts.json`).at(-1)).toMatchObject({ stage: "story", outcome: "stopped" });
+
+    onAgent("storyArchitect", () => story);
+    saved = await h.pipeline.run(id, { until: "story" });
+    expect(saved.stoppedAt).toBeUndefined();
+    expect(saved.done.story).toBeDefined();
   });
 
   it("aşama hatası durumda kalır (Error ve düz değer), kilit bırakılır", async () => {
@@ -242,6 +268,11 @@ describe("run düzeni", () => {
     expect(saved.lastError).toMatchObject({ stage: "story", message: "model çöktü" });
     expect(saved.stats?.story?.endedAt).toBeDefined();
     expect(saved.activity?.at(-1)).toMatchObject({ level: "error", stage: "story", msg: "model çöktü" });
+
+    // Hata metnindeki anahtar bölüm kaydına (API'nin döndürdüğü alan) girmez.
+    onAgent("storyArchitect", () => { throw new Error("reddedildi https://x/v1?key=fake-key Bearer fake-token"); });
+    await expect(h.pipeline.run(id)).rejects.toThrow();
+    expect((await h.load(id)).lastError?.message).toBe("reddedildi https://x/v1 Bearer [gizli]");
 
     onAgent("storyArchitect", () => {
       throw "düz hata";

@@ -5,7 +5,7 @@ import { AlertTriangle, CircleAlert, RotateCcw } from "lucide-react";
 import type { WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { useI18n } from "../app/locale-provider";
 import { PhotoRetryButton } from "../app/projects/[id]/photo-retry-button";
-import { explainWorkFailure } from "../lib/work-failure";
+import { describeWorkFailure } from "../lib/work-failure";
 import { WorkRetryButton } from "./work-retry-button";
 
 /** Hatalı veya takılmış işin üstünde neyin neden başarısız olduğunu ve sonraki adımları gösterir. */
@@ -32,7 +32,7 @@ export function WorkFailureSummary({
 }) {
   const { t, locale } = useI18n();
   const retryRunning = status.status === "running" || running;
-  const info = explainWorkFailure(work, status, locale);
+  const info = describeWorkFailure(work, status, locale);
   if (!info) return null;
 
   const failedIndices = work.kind === "game-asset"

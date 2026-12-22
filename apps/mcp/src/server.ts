@@ -28,6 +28,8 @@ import {
   unpricedCalls,
 } from "@ys/media-gateway";
 import {
+  attemptSummary,
+  jobLog,
   draftBelow,
   EpisodeRepo,
   liveLock,
@@ -525,7 +527,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
   server.registerTool(
     "episode_status",
     {
-      description: "Read live run status, progress, active run lock, and recent redacted logs of jobs started by this server.",
+      description: "Read live run status, progress, active run lock, a redacted attempt summary, and recent job logs.",
       inputSchema: {
         episodeId: z.string(),
         logLines: z.number().optional(),
@@ -556,7 +558,9 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
           progress,
           liveLock: lock ?? null,
           job: job ? { jobId: job.jobId, label: job.label, status: job.status, startedAt: job.startedAt, endedAt: job.endedAt } : null,
+          stoppedAt: state.stoppedAt,
           logs: deps.jobs.recentLogs(episodeId, args.logLines),
+          attempts: attemptSummary((await jobLog(deps.store, episodeId))?.attempts),
         };
       }),
   );

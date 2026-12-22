@@ -1,6 +1,6 @@
 import { videoHref, workDetailHref } from "./routes";
 import "server-only";
-import { CHARACTER_BANK_ID, CharacterRepository, isShownProject, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
+import { attemptsKey, isWorkMember, readMembers, readAttempts, safeLogActivity, CHARACTER_BANK_ID, CharacterRepository, INBOX_PROJECT_ID, isShownProject, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
 import { errorText, formatText } from "@ys/core/messages";
 import { deleteEpisodeById, deleteWorkById } from "@ys/pipeline/service";
 import { HUB_DELETABLE, HUB_GROUPS, HUB_LIMIT, type HubDeleteResult, type HubDeleteTarget, type DraftReason, type HubData, type HubFilter, type HubItem } from "./jobs-hub-types";
@@ -8,14 +8,15 @@ import { translator, type Locale } from "./i18n";
 import { collectRunningAndLocked, workTitle } from "./projects";
 import { bankJobHref } from "./bank-job-link";
 import { episodeBusy, forgetJob, getJob, repo, store, workDirOf } from "./server";
-import { workErrorSummaryText } from "./work-failure";
+import { cardState } from "./card-state";
+import { explainStoredFailure } from "./work-failure";
 
 const ACTIVITY_TAIL = 12;
 
 const rank = (status: WorkStatusId): number => ({ running: 0, error: 1, stalled: 1, waiting: 2, draft: 3, done: 4 })[status];
 
 /** Bütün projelerin işlerini (ve projeye bağlanmamış videoları) tek listede, durumlarıyla toplar. Süzgeç sayılar çıkarıldıktan sonra uygulanır. */
-async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem[]; counts: HubData["counts"] }> {
+async function collectHub(locale: Locale, now: number) {
   const storage = store();
   const projectRepo = new ProjectRepo(storage);
   const characterRepo = new CharacterRepository(storage);
@@ -26,6 +27,8 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
   const worksByProject = await Promise.all(projects.map((project) => projectRepo.listWorks(project.id)));
   const { runningWorkIds, lockedWorkIds } = await collectRunningAndLocked(worksByProject.flat());
 
+  const visibleProjects = projects.filter((project, index) => isShownProject(project, worksByProject[index]!));
+  const memberships = await Promise.all(visibleProjects.map(async (project) => ({ project, members: await readMembers(storage, project.id) })));
   const items: HubItem[] = [];
   const linked = new Set<string>();
   for (const [index, project] of projects.entries()) {
@@ -36,13 +39,18 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
       const info = workStatus(work, { jobStatus: runningWorkIds.has(work.id) ? "running" : undefined, locked: lockedWorkIds.has(work.id), episode, now });
       const workPage = workDetailHref(work.projectId, work.id);
       const failure = episode?.lastError ?? work.lastError;
-      const draftReason: DraftReason | undefined = info.status !== "draft" ? undefined
+      const card = cardState(episode ?? work, info.status);
+      const failureView = card === "error" && failure ? await failureOf(storage, episode ?? work, failure, locale) : undefined;
+      const projectIds = memberships.filter(({ project, members }) => isWorkMember(project, members, work)).map(({ project }) => project.id);
+      const draftReason: DraftReason | undefined = (episode ?? work).stoppedAt ? "abandoned" : info.status !== "draft" ? undefined
         : episodeId && !episode ? "videoMissing"
           : Object.keys(episode?.done ?? work.done).length ? "abandoned" : "notStarted";
       items.push({
         id: work.id,
         kind: work.kind,
-        status: info.status,
+        status: (episode ?? work).stoppedAt ? "draft" : info.status,
+        cardState: card,
+        projectIds,
         title: workTitle(work, episodesById, charactersById),
         projectId: project.id,
         // Projesiz işte proje adı gösterilmez.
@@ -50,27 +58,31 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
         ...(info.stage ? { stage: info.stage } : {}),
         ...(info.gate ? { gate: info.gate } : {}),
         ...(draftReason ? { draftReason } : {}),
-        ...(failure && (info.status === "error" || info.status === "stalled") ? { error: workErrorSummaryText(failure, locale) } : {}),
+        ...(failureView ?? {}),
         at: work.heartbeatAt ?? work.lastError?.at ?? work.createdAt,
         href: episode ? videoHref(episode.id) : workPage,
         logHref: episode ? videoHref(episode.id, "activity") : workPage,
-        activity: (work.activity ?? []).slice(-ACTIVITY_TAIL),
+        activity: safeLogActivity((work.activity ?? []).slice(-ACTIVITY_TAIL)),
       });
     }
   }
   for (const episode of episodes) {
     if (linked.has(episode.id)) continue;
     const info = summaryStatus(episode, now);
-    const status: WorkStatusId = info.status === "idle" ? "draft" : info.status;
+    const status: WorkStatusId = episode.stoppedAt || info.status === "idle" ? "draft" : info.status;
+    const card = cardState(episode, status);
+    const failureView = card === "error" && episode.lastError ? await failureOf(storage, episode, episode.lastError, locale) : undefined;
     items.push({
       id: episode.id,
       kind: "video",
       status,
+      cardState: card,
+      projectIds: [],
       title: episode.title || episode.input.topic,
       ...(info.stage ? { stage: info.stage } : {}),
       ...(episode.waitingFor ? { gate: episode.waitingFor } : {}),
       ...(status === "draft" ? { draftReason: Object.keys(episode.done).length ? "abandoned" as const : "notStarted" as const } : {}),
-      ...(episode.lastError && (status === "error" || status === "stalled") ? { error: workErrorSummaryText(episode.lastError, locale) } : {}),
+      ...(failureView ?? {}),
       at: episode.heartbeatAt ?? episode.createdAt,
       href: videoHref(episode.id),
       logHref: videoHref(episode.id, "activity"),
@@ -82,29 +94,37 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
   // Kullanıcının kendi iptal ettiği çizim hata sayılmaz.
   if (bank && !bank.cancelled && (bank.status === "running" || bank.status === "error")) {
     const failed = bank.status === "error";
-    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", title: translator(locale)((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at: bank.endedAt ?? new Date(now).toISOString(), href: failed ? bankJobHref(bank.bankForm) : "/characters?new=1&kind=video", ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: [] });
+    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", cardState: failed ? "error" : "running", title: translator(locale)((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at: bank.endedAt ?? new Date(now).toISOString(), href: failed ? bankJobHref(bank.bankForm) : "/characters?new=1&kind=video", ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: [] });
   }
   items.sort((a, b) => rank(a.status) - rank(b.status) || b.at.localeCompare(a.at));
-  const count = (...ids: WorkStatusId[]) => items.filter((item) => ids.includes(item.status)).length;
-  return {
-    items,
-    counts: { running: count("running"), waiting: count("waiting"), error: count("error", "stalled"), draft: count("draft"), done: count("done"), total: items.length },
-  };
+  return { items, projects: visibleProjects.map(({ id, name }) => ({ id, name })) };
+}
+
+interface HubQuery {
+  /** Proje kimliği; `projesiz` hiçbir projede olmayan işler. */
+  project?: string;
+  /** Bağlantıyla gelinen iş: ilk sayfada olmasa da listeye girer. */
+  job?: string;
 }
 
 /** Süzgeç sayılar hesaplandıktan sonra uygulanır, kesme (HUB_LIMIT) süzgeçten sonra yapılır. */
-function applyFilter(all: { items: HubItem[]; counts: HubData["counts"] }, filter: HubFilter, limit = HUB_LIMIT, job?: string): HubData {
-  const matching = filter === "all" ? all.items : all.items.filter((item) => HUB_GROUPS[filter].includes(item.status));
+function applyFilter(all: Awaited<Scan>, filter: HubFilter, limit = HUB_LIMIT, { project, job }: HubQuery = {}): HubData {
+  const inProject = !project ? all.items : all.items.filter((item) => project === INBOX_PROJECT_ID
+    ? !item.projectIds?.length : item.projectIds?.includes(project));
+  const matching = filter === "all" ? inProject : inProject.filter((item) => HUB_GROUPS[filter].includes(item.status));
   const items = matching.slice(0, limit);
   if (job && !items.some((item) => item.id === job)) {
     const wanted = matching.find((item) => item.id === job);
     if (wanted) items.splice(limit - 1, 1, wanted);
   }
-  return { items, truncated: matching.length > limit, counts: all.counts };
+  const count = (...ids: WorkStatusId[]) => inProject.filter((item) => ids.includes(item.status)).length;
+  const approvalCount = inProject.filter((item) => item.cardState === "waiting").length;
+  return { items, truncated: matching.length > limit, projects: all.projects, approvalCount,
+    counts: { running: count("running"), waiting: count("waiting"), error: count("error", "stalled"), draft: count("draft"), done: count("done"), total: inProject.length } };
 }
 
-export async function loadJobsHub(locale: Locale, filter: HubFilter = "all", now = Date.now(), limit = HUB_LIMIT): Promise<HubData> {
-  return applyFilter(await collectHub(locale, now), filter, limit);
+export async function loadJobsHub(locale: Locale, filter: HubFilter = "all", now = Date.now(), limit = HUB_LIMIT, query?: HubQuery): Promise<HubData> {
+  return applyFilter(await collectHub(locale, now), filter, limit, query);
 }
 
 type Scan = ReturnType<typeof collectHub>;
@@ -120,7 +140,7 @@ const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> => new Prom
  * Sayaç ve işler sayfası aynı anda sorduğunda tarama tekrarlanmasın diye tam listeyi 2 sn bellekte tutar.
  * Süren tarama da paylaşılır; 2 sn tarama bittiğinde başlar (yavaş taramada hep eski kalmasın).
  */
-export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all", limit = HUB_LIMIT, job?: string): Promise<HubData> {
+export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all", limit = HUB_LIMIT, query?: HubQuery): Promise<HubData> {
   let entry = cache.get(locale);
   if (!entry || entry.until < Date.now()) {
     const fresh = { until: Number.POSITIVE_INFINITY, scan: collectHub(locale, Date.now()) };
@@ -129,7 +149,7 @@ export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all
     // Tarama biter bitmez süre başlar; hata olursa bellek atılır, bir sonraki istek yeniden dener.
     fresh.scan.then(() => { fresh.until = Date.now() + 2000; }, () => { cache.delete(locale); });
   }
-  return applyFilter(await withTimeout(entry.scan, HUB_SCAN_MS), filter, limit, job);
+  return applyFilter(await withTimeout(entry.scan, HUB_SCAN_MS), filter, limit, query);
 }
 
 /** Yalnız testler için: bellekteki listeyi atar. */
@@ -163,4 +183,16 @@ export async function deleteHubItems(locale: Locale, targets: readonly HubDelete
   }
   cache.clear();
   return results;
+}
+
+async function failureOf(
+  storage: ReturnType<typeof store>,
+  record: { id: string; projectId?: string },
+  failure: Parameters<typeof explainStoredFailure>[0],
+  locale: Locale,
+) {
+  // Okunamayan tek deneme dosyası bütün listeyi düşürmez: cümle yalnız kayıtlı hatadan kurulur.
+  const attempts = await readAttempts(storage, attemptsKey(record)).catch(() => null);
+  const { sentence, action, button } = explainStoredFailure(failure, attempts, locale);
+  return { error: sentence, failureAction: action, failureButton: button };
 }

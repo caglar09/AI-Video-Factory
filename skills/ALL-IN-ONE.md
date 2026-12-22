@@ -404,7 +404,7 @@ Deleting a project always needs a choice, there is no default: **keep** (product
 Gallery items carry tags (`game-asset`, `atlas:<id>`, kind, QC); processed PNGs are separate items with a parent link to the source. Use gallery items as photo references by selecting them in the form.
 
 ## MCP twins
-`work_create` (kind + fields, `startRun`), `work_run`, `work_approve`, `work_cancel`, `work_outputs` (can export atlas into an allowed dir), `work_list/show`, `gallery_list` (`project: "none"` = in no project), `links_set`, `project_delete`, `gallery_get_image`, `bank_list/show/add`, `styles_list`. See `avf-cli-and-mcp`.
+`work_create` (kind + fields, `startRun`), `work_run`, `work_approve`, `work_cancel`, `work_outputs` (can export atlas into an allowed dir), `work_list/show`, `work_logs`, `gallery_list` (`project: "none"` = in no project), `links_set`, `project_delete`, `gallery_get_image`, `bank_list/show/add`, `styles_list`. See `avf-cli-and-mcp`.
 
 
 ---
@@ -461,7 +461,7 @@ Every agent has a default tier. The list is grouped (Story and script, Vector dr
 
 ---
 
-<!-- skill: avf-cli-and-mcp · Drive AI Video Factory without the browser: every `pnpm ys` command and the 38 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply. -->
+<!-- skill: avf-cli-and-mcp · Drive AI Video Factory without the browser: every `pnpm ys` command and the 39 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply. -->
 
 # CLI and MCP reference
 
@@ -525,6 +525,8 @@ pnpm ys skills avf [list|install] --agent claude,codex,opencode,antigravity|all 
 ```
 Common options: `--tier ultra|economy|standard|premium`, `--quality draft|standard|hero`, `--aspect 16:9|9:16|1:1`, `--episode`, `--budget`, `--no-cache`, `--no-local`, `--provider`.
 
+`pnpm ys log <id> [--errors]` reads redacted attempts and activity as JSON.
+
 ## MCP server
 Start: `pnpm mcp` (stdio default). Optional Streamable HTTP: `--http` or `YS_MCP_HTTP=1`, bound to `127.0.0.1:${YS_MCP_HTTP_PORT:-8765}` with Host/Origin allow-list (`YS_MCP_HOSTS`) and bearer token `YS_MCP_HTTP_TOKEN`. Register in Claude Code: `claude mcp add ai-video-factory -- pnpm --dir <repo> mcp`.
 
@@ -535,7 +537,7 @@ Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank refere
 | Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aspect`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script`, `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
 | Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list` (`project: "none"`, `work`, `sort`), `gallery_get_image` |
 | Projects | `links_set` (add/remove productions to projects), `project_delete` (`mode: keep|with-works` required; ask the user) |
-| Works | `work_list`, `work_show`, `work_create` (`startRun` false by default), `work_run`, `work_approve`, `work_cancel`, `work_outputs` |
+| Works | `work_list`, `work_show`, `work_logs`, `work_create` (`startRun` false by default), `work_run`, `work_approve`, `work_cancel`, `work_outputs` |
 | Settings | `styles_list`, `settings_models_get`, `settings_models_set` (`merge`), `settings_providers_get` |
 | Resources | `ys://episodes`, `ys://episodes/{id}`, `ys://bank`, `ys://gallery`, `ys://works/{id}` |
 
@@ -555,7 +557,7 @@ Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank refere
 
 # Troubleshooting
 
-Start from the **Jobs** page (`/jobs`): it lists every job with its status and recent events (video jobs have no event list there; open the video's Activity tab; a process that died shows as Stopped at once). Then: `pnpm ys doctor` (free), then `pnpm ys episode show <id>`, then the episode's **Activity** tab (warnings and errors filter; raw process output at the bottom).
+Start from the **Jobs** page (`/jobs`): it lists every job with its status and recent events (video jobs have no event list there; open the video's Activity tab; a process that died shows as Stopped at once). Read the redacted technical record with `pnpm ys log <id> --errors` or MCP `work_logs`. Pass `workId` (and optionally `projectId`) or `episodeId`, plus `errors: true` to filter. Attempts include the stage, service, model, HTTP or connection code, duration and fallback. A legacy record has `attempts: null` and shows its activity. Run `pnpm ys doctor` (free) to check the local setup.
 
 | Symptom | Cause and action |
 |---|---|
@@ -585,5 +587,5 @@ Start from the **Jobs** page (`/jobs`): it lists every job with its status and r
 - Rerun first, regenerate second. `--from <stage>` discards downstream results and may spend.
 - To clear failed, stopped or abandoned jobs, use **Jobs** → tick them → *Delete selected* (only on explicit request). Never delete `.data/` pieces by hand; use Studio delete (keeps library/ledger) or the delete tool.
 - Asset library entries are content-addressed and shared: one episode's rejection creates a new derived key; it never edits shared drawings.
-- When reporting a failure to the user, give: episode id, stage, the exact error line from Activity, what you already retried.
+- When reporting a failure to the user, give: job or episode id, stage, the HTTP or connection code, and what you already retried. Use the redacted technical record when sharing logs.
 

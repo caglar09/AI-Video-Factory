@@ -57,7 +57,11 @@ export const GATEWAY_MESSAGES = {
   "gw.fal.contentRejected": { tr: "fal içerik reddi: {body}", en: "fal content rejection: {body}" },
   "gw.reason": { tr: "{text}", en: "{text}" },
   "gw.rawOutput": { tr: "ayrıntı gizlendi; ham çıktı için işin süreç günlüğüne bakın", en: "details hidden; see the job's raw process output" },
-  "gw.noDetails": { tr: "ayrıntı yok", en: "no details" },
+  // Önceki sürümlerin kayıtlarında bulunan ileti anahtarı.
+  "gw.noDetails": { tr: "Servis okunabilir bir cevap vermedi", en: "The service returned no readable answer" },
+  "gw.unreadableResponse": { tr: "Servis okunabilir bir cevap vermedi", en: "The service returned no readable answer" },
+  "gw.emptyHttp": { tr: "Servis boş cevap verdi, HTTP {status}", en: "The service returned an empty answer, HTTP {status}" },
+  "gw.connectionCode": { tr: "Bağlantı kurulamadı, {code}", en: "Could not connect, {code}" },
   "gw.noReason": { tr: "neden yok", en: "no reason" },
   "gw.unknown": { tr: "bilinmiyor", en: "unknown" },
   "gw.gemini.blocked": { tr: "Gemini engelledi: {reason}", en: "Gemini blocked: {reason}" },

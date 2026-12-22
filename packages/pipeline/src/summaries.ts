@@ -15,6 +15,7 @@ export interface EpisodeSummary {
   style?: { pack?: string };
   done: EpisodeState["done"];
   heartbeatAt?: string;
+  stoppedAt?: string;
   status: { status: RunStatus; stage?: Stage };
   progress?: Progress;
   progressStartedAt?: string;
@@ -51,7 +52,7 @@ export function summarizeEpisode(state: EpisodeState): EpisodeSummary {
     title: trim(state.story?.title, 300), style: state.style ? { pack: trim(state.style.pack, 160) } : undefined,
     done: Object.fromEntries(Object.entries(state.done).filter(([k]) => STAGES.includes(k as Stage))) as EpisodeState["done"],
     heartbeatAt: state.heartbeatAt ?? (status.stage ? state.stats?.[status.stage]?.startedAt : undefined), status, progress,
-    progressStartedAt: progress ? state.stats![progress.stage]!.startedAt : undefined, waitingFor: state.waitingFor,
+    progressStartedAt: progress ? state.stats![progress.stage]!.startedAt : undefined, waitingFor: state.waitingFor, stoppedAt: state.stoppedAt,
     lastError: state.lastError ? { stage: state.lastError.stage, message: trim(state.lastError.message, 600)!, text: state.lastError.text, at: state.lastError.at } : undefined,
     thumbnail: trim((first && (state.keyframes?.[first] ?? state.stills?.[first])?.key) || Object.values(state.concept?.selected ?? {})[0]?.key, 1000),
     render: state.render ? { at: state.render.at, exportId: state.render.exportId } : undefined,

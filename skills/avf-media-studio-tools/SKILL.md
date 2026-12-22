@@ -44,4 +44,4 @@ Deleting a project always needs a choice, there is no default: **keep** (product
 Gallery items carry tags (`game-asset`, `atlas:<id>`, kind, QC); processed PNGs are separate items with a parent link to the source. Use gallery items as photo references by selecting them in the form.
 
 ## MCP twins
-`work_create` (kind + fields, `startRun`), `work_run`, `work_approve`, `work_cancel`, `work_outputs` (can export atlas into an allowed dir), `work_list/show`, `gallery_list` (`project: "none"` = in no project), `links_set`, `project_delete`, `gallery_get_image`, `bank_list/show/add`, `styles_list`. See `avf-cli-and-mcp`.
+`work_create` (kind + fields, `startRun`), `work_run`, `work_approve`, `work_cancel`, `work_outputs` (can export atlas into an allowed dir), `work_list/show`, `work_logs`, `gallery_list` (`project: "none"` = in no project), `links_set`, `project_delete`, `gallery_get_image`, `bank_list/show/add`, `styles_list`. See `avf-cli-and-mcp`.

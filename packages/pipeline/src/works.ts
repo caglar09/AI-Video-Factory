@@ -1,3 +1,5 @@
+import { attemptsKey, openAttempts } from "./attempts.ts";
+import { observeAttempts } from "./attempt-events.ts";
 import { costRequestOf } from "./cost-approval.ts";
 import { CostApprovalRequiredError } from "@ys/media-gateway";
 import { formatUsd, GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, stylePackOf, trText, usd, VideoProjectDefaultsPatch, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type CostRequest, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId, type VideoProjectDefaults } from "@ys/core";
@@ -105,6 +107,7 @@ export interface WorkState {
   activeStage?: string;
   /** İşin son canlılık kaydı (takılma eşiği kontrolü). */
   heartbeatAt?: string;
+  stoppedAt?: string;
   lastError?: WorkError;
   /** Son günlük satırları (en yeni sonda, en çok 400). */
   activity?: WorkActivityEntry[];
@@ -1126,6 +1129,11 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       for (const key of Object.keys(current)) delete current[key];
       Object.assign(state, latest);
     }
+    const attempts = await openAttempts(store, attemptsKey(state));
+    if (state.stoppedAt) {
+      delete state.stoppedAt;
+      await putJson(store, workKey(state.projectId, state.id), state);
+    }
     if (opts.from) {
       delete state.activeStage;
       for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
@@ -1143,7 +1151,11 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         if (opts.until === stage) break;
         continue;
       }
-      if (opts.signal?.aborted) throw opts.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
+      if (opts.signal?.aborted) {
+        state.stoppedAt = new Date().toISOString();
+        await putJson(store, workKey(state.projectId, state.id), state);
+        throw opts.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
+      }
       const gate = Object.entries(kind.gates).find(([, target]) => Array.isArray(target) ? target.includes(stage) : target === stage)?.[0];
       if (gate && !state.approved[gate]) {
         const wasWaiting = state.waitingFor === gate;
@@ -1223,7 +1235,10 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       };
 
       try {
-        await run(state, { signal: opts.signal, log: emit, touch });
+        await observeAttempts(attempts, stage, () => run(state, { signal: opts.signal, log: emit, touch }));
+        // İptal edilen aşama sessizce dönse de bitmiş sayılmaz: ara sonuçlar kayıtlıdır, devam edince tamamlanır.
+        opts.signal?.throwIfAborted();
+        await attempts.settle();
         await drainPersist();
         const ended = Date.now();
         const endedAt = new Date(ended).toISOString();
@@ -1242,11 +1257,19 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         });
         await putJson(store, workKey(state.projectId, state.id), state);
       } catch (error) {
+        await attempts.settle();
         await drainPersist();
         const failed = Date.now();
         const failedAt = new Date(failed).toISOString();
         const durationMs = failed - started;
         delete state.activeStage;
+        if (opts.signal?.aborted) {
+          state.stoppedAt = failedAt;
+          attempts.add({ stage, durationMs, outcome: "stopped" });
+          await attempts.settle();
+          await putJson(store, workKey(state.projectId, state.id), state);
+          throw error;
+        }
         if (error instanceof CostApprovalRequiredError) {
           const calls = Math.max(1, module.paidCalls?.(state) ?? 1);
           state.costRequest = costRequestOf(error, { usd: (error.estimateMicros * calls) / 1_000_000, unknownProviders: [] });

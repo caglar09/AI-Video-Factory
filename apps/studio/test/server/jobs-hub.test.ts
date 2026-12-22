@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHARACTER_BANK_ID, CharacterRepository, getInboxProject, ProjectRepo, STAGES, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { lastChild, resetStudio } from "./fakes.ts";
 
 vi.mock("server-only", () => ({}));
@@ -95,8 +97,8 @@ describe("jobs hub", () => {
     photo.done = { prompt: "t" } as typeof photo.done;
     await projects.saveWork(photo);
     const hub = await hubLib.loadJobsHub("tr", "all", NOW);
-    expect(hub.items.find((item) => item.id === failedWork.id)).toMatchObject({ status: "error", error: expect.stringContaining("Hikâye yazılamadı") });
-    expect(hub.items.find((item) => item.id === "ep-loose")).toMatchObject({ status: "error", error: expect.stringContaining("Boşta hata") });
+    expect(hub.items.find((item) => item.id === failedWork.id)).toMatchObject({ status: "error", error: "Hikâye yarıda kaldı" });
+    expect(hub.items.find((item) => item.id === "ep-loose")).toMatchObject({ status: "error", error: "Hikâye yarıda kaldı" });
     expect(hub.items.find((item) => item.id === half.id)).toMatchObject({ status: "draft", draftReason: "abandoned" });
     expect(hub.items.find((item) => item.id === gone.id)).toMatchObject({ status: "draft", draftReason: "videoMissing" });
     expect(hub.items.find((item) => item.id === photo.id)).toMatchObject({ status: "draft", draftReason: "abandoned" });
@@ -236,7 +238,7 @@ describe("jobs hub", () => {
     const full = await hubLib.loadJobsHubCached("tr");
     const last = full.items.at(-1)!;
     for (const [job, expected] of [[last.id, last.id], ["missing", full.items[0]!.id], [full.items[0]!.id, full.items[0]!.id]]) {
-      const pinned = await hubLib.loadJobsHubCached("tr", "all", 1, job);
+      const pinned = await hubLib.loadJobsHubCached("tr", "all", 1, { job });
       expect(pinned.items.map((item) => item.id)).toEqual([expected]);
       expect(pinned.counts).toEqual(full.counts);
     }
@@ -278,9 +280,9 @@ describe("jobs hub", () => {
   it("serves the hub, a filter and a counts-only summary, caches the scan briefly and maps failures to 500", async () => {
     const get = (query = "") => hubRoute.GET(new Request(`http://localhost:3100/api/jobs/hub${query}`, { headers: TR }));
     const res = await get();
-    expect(Object.keys(await res.json())).toEqual(["items", "truncated", "counts"]);
+    expect(Object.keys(await res.json())).toEqual(["items", "truncated", "projects", "approvalCount", "counts"]);
     const summary = await (await get("?summary=1")).json();
-    expect(Object.keys(summary)).toEqual(["counts"]);
+    expect(Object.keys(summary)).toEqual(["counts", "approvalCount"]);
     const projectsList = vi.spyOn(ProjectRepo.prototype, "list");
     await get("?filter=done");
     expect((await (await get("?limit=1")).json()).items.length).toBeLessThanOrEqual(1);
@@ -416,4 +418,71 @@ describe("jobs hub", () => {
     vi.spyOn(ProjectRepo.prototype, "getWork").mockRejectedValueOnce(new Error("disk"));
     expect((await call(project.id, work.id)).status).toBe(500);
   });
+});
+
+it("serves redacted logs and downloads, keeps legacy activity, and applies a project filter", async () => {
+  const { putJson } = await import("@ys/storage");
+  const { GET } = await import("../../src/app/api/jobs/logs/route.ts");
+  const storage = server.store();
+  const projects = new ProjectRepo(storage);
+  const project = await projects.create("F3 logs");
+  const legacy = await projects.createWork(project.id, "photo", { prompt: "fixture" });
+  legacy.activity = [{ at: "t", stage: "generate", level: "error", msg: "old error Bearer legacy-token" }];
+  await projects.saveWork(legacy);
+  const failed = await projects.createWork(project.id, "photo", { prompt: "fixture" });
+  failed.lastError = { stage: "generate", message: "failed", text: { key: "gw.http", params: { status: 401, url: "https://x", body: "no" } }, at: "2026-12-22T09:00:00.000Z" };
+  await projects.saveWork(failed);
+  await putJson(storage, `projects/${project.id}/works/${failed.id}/attempts.json`, [
+    { id: "a", at: failed.lastError.at, stage: "generate", durationMs: 20, outcome: "failed", httpStatus: 401, providerId: "Demo", raw: "Bearer hidden-token https://x/v1?key=hidden-key prompt: private-prompt" },
+    { id: "b", at: failed.lastError.at, stage: "generate", durationMs: 1, outcome: "cached" },
+  ]);
+  const get = (query: string) => GET(req("GET", undefined, TR, `http://127.0.0.1:3203/api/jobs/logs?${query}`));
+  const body = await (await get(`job=${failed.id}&errors=1`)).json();
+  expect(body.attempts).toHaveLength(1);
+  expect(JSON.stringify(body)).not.toMatch(/hidden-token|hidden-key|private-prompt/);
+  expect(body.attempts[0].raw).toContain("[gizli]");
+  const download = await get(`job=${failed.id}&download=1`);
+  expect(download.headers.get("content-disposition")).toBe('attachment; filename="job-logs.json"');
+  expect(await download.text()).not.toMatch(/hidden-token|hidden-key|private-prompt/);
+  const older = await (await get(`job=${legacy.id}`)).json();
+  expect(older).toMatchObject({ attempts: null, activity: [{ msg: "old error Bearer [gizli]" }] });
+  expect((await get("job=missing")).status).toBe(404);
+  const first = await (await get("limit=1")).json();
+  const next = await (await get(`limit=1&cursor=${encodeURIComponent(first.nextCursor)}`)).json();
+  expect(first.items[0].id).not.toBe(next.items[0].id);
+  const hub = await hubLib.loadJobsHub("en", "all", NOW, HUB_LIMIT, { project: project.id });
+  expect(hub.items.map(({ id }) => id).sort()).toEqual([failed.id, legacy.id].sort());
+  expect(hub.items.find(({ id }) => id === failed.id)).toMatchObject({ cardState: "error", error: "Demo rejected the key", failureAction: "connections", failureButton: "Fix in Connections" });
+});
+
+it("shows a stopped job and a stopped video as stopped after Studio restarts, and groups works outside projects", async () => {
+  resetStudio(); hubLib.resetJobsHubCache();
+  const projects = new ProjectRepo(server.store());
+  const project = await projects.create("Durdurulan");
+  const stopped = await projects.createWork(project.id, "photo", { prompt: "fixture" });
+  Object.assign(stopped, { stoppedAt: "2026-12-22T09:30:00.000Z", lastError: { stage: "generate", message: "SIGTERM", at: "2026-12-22T09:30:00.000Z" } });
+  await projects.saveWork(stopped);
+  const loose = await projects.createWork((await getInboxProject(server.store())).id, "photo", { prompt: "serbest" });
+  const episode = (id: string, over: object) => server.repo().save({ id, createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: { style: "t" }, agentCostUsd: 0, ...over } as EpisodeState);
+  await episode("ep-stopped", { stoppedAt: "2026-12-22T09:30:00.000Z" });
+  await episode("ep-broken", { lastError: { stage: "story", message: "boom", at: "2026-12-22T09:30:00.000Z" } });
+  // Deneme dosyası okunamayan iş (aynı adda klasör) listeyi düşürmez.
+  await mkdir(join(root, ".data/assets/episodes/ep-broken/attempts.json"), { recursive: true });
+
+  const hub = await hubLib.loadJobsHub("tr", "all", NOW, 5000);
+  const find = (id: string) => hub.items.find((item) => item.id === id)!;
+  expect(find(stopped.id)).toMatchObject({ status: "draft", cardState: "stopped", draftReason: "abandoned" });
+  expect(find(stopped.id)).not.toHaveProperty("error");
+  expect(find("ep-stopped")).toMatchObject({ status: "draft", cardState: "stopped", draftReason: "abandoned" });
+  expect(find("ep-broken")).toMatchObject({ cardState: "error", error: "Hikâye yarıda kaldı", failureAction: "retry", failureButton: "Tekrar dene" });
+
+  const inbox = await hubLib.loadJobsHub("tr", "all", NOW, 5000, { project: "projesiz" });
+  expect(inbox.items.map(({ id }) => id)).toEqual(expect.arrayContaining([loose.id, "ep-stopped"]));
+  expect(inbox.items.some(({ id }) => id === stopped.id)).toBe(false);
+  // İstenen iş yalnız seçili projedeyse listeye girer.
+  const pick = async (job: string) => (await hubLib.loadJobsHub("tr", "all", NOW, 1, { project: "projesiz", job })).items.map(({ id }) => id);
+  expect(await pick(inbox.items.at(-1)!.id)).toEqual([inbox.items.at(-1)!.id]);
+  expect(await pick(stopped.id)).toEqual([inbox.items[0]!.id]);
+  const res = await hubRoute.GET(new Request(`http://127.0.0.1:3203/api/jobs/hub?project=${project.id}`, { headers: TR }));
+  expect((await res.json()).items.map(({ id }: { id: string }) => id)).toEqual([stopped.id]);
 });

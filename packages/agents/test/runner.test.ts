@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { AGY_BACKEND } from "@ys/core";
+import { agentAttemptObserver } from "../src/attempt-events.ts";
 import { AgentError, indexWords, runStructured, wordsPerMinute, type QueryFn } from "../src/index.ts";
 
 /** Agent SDK'nın query() akışını taklit eder: önce ara mesajlar, sonra result. */
@@ -18,6 +19,13 @@ const Schema = z.object({ title: z.string(), n: z.number().int() });
 const call = { name: "test", model: "m", system: "s", prompt: "p", schema: Schema };
 
 describe("runStructured", () => {
+  it("deneme kaydı yazılamasa da biten çağrıyı bir kez yapar ve sonucunu döndürür", async () => {
+    const queryFn = vi.fn(fakeQuery({ subtype: "success", structured_output: { title: "x", n: 3 } }));
+    const res = await agentAttemptObserver.run(() => { throw new Error("observer"); }, () => runStructured(call, { queryFn }));
+    expect(res.data).toEqual({ title: "x", n: 3 });
+    expect(queryFn).toHaveBeenCalledTimes(1);
+  });
+
   it("structured_output'u şemayla doğrular, maliyeti döndürür ve araçları kapatır", async () => {
     const seen: { options?: unknown } = {};
     const res = await runStructured(call, {

@@ -434,6 +434,7 @@ Every agent above can run on Claude or on an ACP agent, chosen per agent on the 
   - `work_run`: start or resume a detached CLI job for an existing Media Studio work (honours `YS_MCP_MAX_BUDGET_USD`, supports `from`, `retryItems`, and `wait` with `notifications/progress`).
   - `work_approve`: approve or rebuild waiting gates matching Studio (`model3d`: `approve`/`rebuild` or `gate: "preview"`; `game-asset`: `approve: "review"` or `gate: "review"`).
   - `work_cancel`: cancel a running Media Studio work CLI job started by this MCP server.
+  - `work_logs`: read redacted attempts by work or episode. Use `pnpm ys log <id> --errors` for the same data from the CLI.
   - `work_outputs`: return work outputs and gallery items; optionally export approved `game-asset` atlas files (`manifest.json`, `sheet.png`, `preview.png`) only to a directory inside `YS_MCP_ALLOWED_DIRS` (refuses to overwrite existing files unless `overwrite: true`).
   - `styles_list`: list all built-in styles with ids, localized names, group, photoreal mark, palette/line/texture metadata, and stored sample image keys (free).
 - **Settings (Phase 4):**

@@ -11,6 +11,7 @@
     "./model-catalog": "./src/model-catalog.ts",
     "./config": "./src/config.ts",
     "./openai-providers": "./src/openai-providers.ts",
+    "./failure-context": "./src/failure-context.ts",
     "./openai-network": "./src/openai-network.ts",
     "./styles": "./src/styles.ts",
     "./look": "./src/look.ts",

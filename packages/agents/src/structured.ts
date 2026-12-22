@@ -1,4 +1,5 @@
-import { LocalizedError, msg, readRuntimeEnv, type AcpBackend, type ModelSettings, type OpenAiProviderConfig, type Text } from "@ys/core";
+import { safeFailureMessage, safeFailureRaw } from "@ys/core/failure-context";
+import { type FailureDiagnostic, LocalizedError, msg, readRuntimeEnv, type AcpBackend, type ModelSettings, type OpenAiProviderConfig, type Text } from "@ys/core";
 import type { OpenAiCompatOptions } from "@ys/core/openai-network";
 import type { query } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
@@ -39,9 +40,9 @@ export interface AgentResult<T> {
 
 export type AgentEvent =
   | { type: "start"; agent: string; model: string; attempt: number }
-  | { type: "retry"; agent: string; model: string; attempt: number; delayMs: number; error: Text }
+  | ({ type: "retry"; agent: string; model: string; attempt: number; delayMs: number; error: Text; durationMs?: number; costUsd?: number; fallbackTo?: string } & FailureDiagnostic)
   | { type: "done"; agent: string; model: string; costUsd: number; durationMs: number }
-  | { type: "failed"; agent: string; model: string; costUsd: number; durationMs: number; error: Text };
+  | ({ type: "failed"; agent: string; model: string; costUsd: number; durationMs: number; error: Text; fallbackTo?: string; stopped?: boolean } & FailureDiagnostic);
 
 export interface AgentDeps {
   queryFn?: QueryFn;
@@ -77,8 +78,10 @@ export class AgentError extends LocalizedError {
     readonly agent?: string,
     /** Geçici (aşırı yük, oran sınırı, 5xx, zaman aşımı, sonuçsuz bitiş): yeniden denemek güvenli. */
     readonly transient = false,
+    readonly diagnostic?: FailureDiagnostic,
   ) {
-    super(typeof message === "string" ? msg("gw.text", { text: message }) : message);
+    const text = typeof message === "string" ? msg("gw.text", { text: message }) : message;
+    super(safeFailureMessage(text));
   }
 }
 
@@ -142,7 +145,7 @@ export async function runStructuredJsonLoop<T, R>(params: {
     }
     if (fix >= maxFixes) {
       const costUsd = params.onExhaustedCost ? params.onExhaustedCost(allMeta) : 0;
-      throw new AgentError(msg("agent.schema", { agent: params.agentName, detail: detail.slice(0, 600) }), costUsd, params.model, params.agentName);
+      throw new AgentError(msg("agent.schema", { agent: params.agentName, detail: safeFailureRaw(detail).slice(0, 600) }), costUsd, params.model, params.agentName);
     }
     feedback = correctionPrompt(detail);
   }

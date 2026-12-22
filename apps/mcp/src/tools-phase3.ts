@@ -13,6 +13,8 @@ import {
   UNPRICED_LABEL,
 } from "@ys/core";
 import {
+  attemptSummary,
+  jobLog,
   CHARACTER_BANK_ID,
   CharacterRepository,
   getInboxProject,
@@ -479,7 +481,7 @@ export function registerPhase3ToolsAndResources(
   server.registerTool(
     "work_show",
     {
-      description: "Show full details, live status, and gallery outputs for a Media Studio work.",
+      description: "Show work details, live status, gallery outputs, and a redacted attempt summary.",
       inputSchema: {
         workId: z.string(),
         projectId: z.string().optional(),
@@ -488,15 +490,38 @@ export function registerPhase3ToolsAndResources(
     (args) =>
       runTool(locale, async () => {
         const found = await findWorkById(deps.store, args.workId, args.projectId);
-        const [detail, outputs] = await Promise.all([
+        const [detail, outputs, log] = await Promise.all([
           getProjectWorkDetail({ store: deps.store, episodeRepo: deps.repo, getJob: deps.jobs.get }, found.projectId, found.id),
           getWorkOutputs({ store: deps.store }, { workId: found.id, projectId: found.projectId }),
+          jobLog(deps.store, found.id, found.projectId),
         ]);
         return {
           ...detail,
           outputs,
+          attempts: attemptSummary(log?.attempts),
         };
       }),
+  );
+
+  server.registerTool(
+    "work_logs",
+    {
+      description: "Read redacted provider and agent attempts for a work or episode. Older records include activity instead.",
+      inputSchema: {
+        workId: z.string().optional(),
+        projectId: z.string().optional(),
+        episodeId: z.string().optional(),
+        errors: z.boolean().optional(),
+        limit: z.number().int().min(1).max(500).optional(),
+      },
+    },
+    ({ workId, projectId, episodeId, errors, limit = 50 }) => runTool(locale, async () => {
+      if (workId ? episodeId : !episodeId || projectId) throw new LocalizedError(msg("api.badJson"));
+      const found = workId ? await findWorkById(deps.store, workId, projectId) : undefined;
+      const log = await jobLog(deps.store, found?.id ?? episodeId!, found?.projectId, errors);
+      if (!log) throw new LocalizedError(msg("err.work.recordMissing"));
+      return { ...log, attempts: log.attempts?.slice(-limit) ?? null, activity: log.activity.slice(-limit) };
+    }),
   );
 
   server.registerTool(

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { msg } from "@ys/core";
 import type { WorkState, WorkStatusInfo } from "@ys/pipeline/light";
-import { explainWorkFailure, resolveStageLabel, tryAnotherModelHref, workErrorDetailText, workErrorSummaryText } from "../../src/lib/work-failure.ts";
+import { describeWorkFailure, resolveStageLabel, tryAnotherModelHref, workErrorDetailText, workErrorSummaryText } from "../../src/lib/work-failure.ts";
 import { ActivityLine, ActivityLog } from "../../src/ui/activity-log.tsx";
 import { WorkLivePanel } from "../../src/ui/work-activity-panel.tsx";
 import { WorkFailureSummary } from "../../src/ui/work-failure-summary.tsx";
@@ -120,12 +120,12 @@ describe("ActivityLog", () => {
 
 describe("work failure explanation and summary", () => {
   it("explains error categories, redacts secrets, and builds tryAnotherModel hooks", () => {
-    expect(explainWorkFailure(baseWork(), { status: "done" }, "en")).toBeNull();
+    expect(describeWorkFailure(baseWork(), { status: "done" }, "en")).toBeNull();
     expect(resolveStageLabel((k) => k, undefined)).toBe("work.fail.genericStage");
     expect(resolveStageLabel((k) => k, "custom_stage")).toBe("custom_stage");
     expect(resolveStageLabel((k) => (k === "stage.script" ? "Script" : k), "script")).toBe("Script");
 
-    const stalledFallback = explainWorkFailure(
+    const stalledFallback = describeWorkFailure(
       baseWork({
         activeStage: undefined,
         lastError: { stage: "prompt", message: "prev", at: "t" },
@@ -138,17 +138,17 @@ describe("work failure explanation and summary", () => {
     expect(stalledFallback.provider).toBe("fal:log");
     expect(stalledFallback.model).toBe("claude-x");
 
-    const errorNoLastErr = explainWorkFailure(baseWork({ lastError: undefined }), { status: "error" }, "en")!;
+    const errorNoLastErr = describeWorkFailure(baseWork({ lastError: undefined }), { status: "error" }, "en")!;
     expect(errorNoLastErr.reason).toBeTruthy();
 
-    const emptyParamFallback = explainWorkFailure(
+    const emptyParamFallback = describeWorkFailure(
       baseWork({ lastError: { stage: "generate", message: "", text: msg("gw.text", { text: "" }), at: "t" } }),
       { status: "error", stage: "generate" },
       "tr",
     )!;
     expect(emptyParamFallback.reason).toBe(tr("dashboard.errorFallback"));
 
-    const errorEmptyMsg = explainWorkFailure(baseWork({ lastError: { stage: "generate", message: "   ", at: "t" } }), { status: "error" }, "en")!;
+    const errorEmptyMsg = describeWorkFailure(baseWork({ lastError: { stage: "generate", message: "   ", at: "t" } }), { status: "error" }, "en")!;
     expect(errorEmptyMsg.reason).toBeTruthy();
 
     const cases: Array<{ err: WorkState["lastError"]; expectedNext: RegExp; agentLink?: boolean }> = [
@@ -162,7 +162,7 @@ describe("work failure explanation and summary", () => {
 
     for (const c of cases) {
       const work = baseWork({ lastError: c.err });
-      const exp = explainWorkFailure(work, { status: "error", stage: c.err!.stage }, "en")!;
+      const exp = describeWorkFailure(work, { status: "error", stage: c.err!.stage }, "en")!;
       expect(exp.nextStep).toMatch(c.expectedNext);
       expect(exp.reason).not.toContain("tok123");
       expect(exp.reason).not.toContain("secret_999");
@@ -348,6 +348,33 @@ describe("work failure explanation and summary", () => {
       fireEvent.click(screen.getByRole("button", { name: tr("work.fail.retry") }));
     });
     expect(screen.getByRole("alert").textContent).toBe(tr("work.fail.retryFailed"));
+  });
+});
+
+describe("elle durdurulan iş", () => {
+  it.each(["photo", "character"] as const)("%s: hata sayılmaz, 'Durdu' yazar ve 'Yeniden dene' ile sürdürülür", async (kind) => {
+    const api = vi.fn(async (_url: string, _init?: RequestInit) => json({ job: { status: "running" } }));
+    vi.stubGlobal("fetch", api);
+    renderIn(
+      <WorkLivePanel
+        initialWork={baseWork({ kind, stoppedAt: "2026-12-04T10:01:00.000Z" })}
+        initialJob={null}
+        initialStatus={{ status: "draft", stage: "generate" }}
+        title="Red bicycle"
+        subtitle="Photo"
+      />,
+    );
+    expect(screen.getByText(tr("job-failure.hub.cardStopped"))).toBeTruthy();
+    expect(screen.queryByText(tr("work.status.draft"))).toBeNull();
+    expect(screen.getByRole("region", { name: tr("job-failure.stopped.title", { step: tr("work.stage.generate") }) }).textContent).toContain(tr("job-failure.stopped.next"));
+    fireEvent.click(screen.getByRole("button", { name: kind === "photo" ? tr("projects.detail.retryPhoto") : tr("work.fail.retry") }));
+    await waitFor(() => expect(router.refresh).toHaveBeenCalled());
+    expect(JSON.parse(String(api.mock.calls[0]![1]!.body))).toMatchObject({ workId: "w1" });
+  });
+
+  it("yeniden çalışırken ya da durdurulmamış taslakta kutu çıkmaz", () => {
+    expect(describeWorkFailure(baseWork({ stoppedAt: "t" }), { status: "running", stage: "generate" }, "tr")).toBeNull();
+    expect(describeWorkFailure(baseWork(), { status: "draft", stage: "generate" }, "tr")).toBeNull();
   });
 });
 

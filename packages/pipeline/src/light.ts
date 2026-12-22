@@ -38,3 +38,5 @@ export * from "./photo.ts";
 export * from "./game-asset-work.ts";
 export * from "./game-asset.ts";
 export * from "./model3d.ts";
+export * from "./attempts.ts";
+export * from "./job-logs.ts";

@@ -931,10 +931,17 @@ describe("HataSatiri", () => {
     expect(screen.getByRole("alert").textContent).toBe("OmniRoute zamanında cevap vermediTekrar dene");
     fireEvent.click(button("Tekrar dene"));
     expect(onAction).toHaveBeenCalledWith("retry");
-    const show = (action: "connections" | "wait") => rerender(<LocaleProvider locale="tr"><HataSatiri failure={{ sentence: "Olmadı", action }} onAction={onAction} /></LocaleProvider>);
+    const show = (action: "connections" | "models" | "wait", text?: string) => rerender(<LocaleProvider locale="tr"><HataSatiri failure={{ sentence: "Olmadı", action, button: text }} onAction={onAction} /></LocaleProvider>);
     show("connections");
     expect(screen.getByRole("link", { name: "Bağlantılarda düzelt" }).getAttribute("href")).toBe("/settings/connections");
+    show("models");
+    expect(screen.getByRole("link", { name: "Görev modellerini aç" }).getAttribute("href")).toBe("/settings/models");
+    // Cümleye özel düğme sözü, eylemin genel sözünün yerine yazılır.
+    show("connections", "Sınırı düzelt");
+    expect(screen.getByRole("link", { name: "Sınırı düzelt" })).toBeTruthy();
     show("wait");
     expect(screen.getByRole("alert").textContent).toBe("Olmadı");
+    rerender(<LocaleProvider locale="tr"><HataSatiri failure={{ sentence: "Olmadı", action: "retry", button: "Yeniden çiz" }} onAction={onAction} /></LocaleProvider>);
+    expect(button("Yeniden çiz")).toBeTruthy();
   });
 });

@@ -1,3 +1,4 @@
+import { safeFailureRaw } from "./failure-context.ts";
 import { lookup } from "node:dns/promises";
 import type { LookupAddress } from "node:dns";
 import type { LookupFunction } from "node:net";
@@ -238,12 +239,13 @@ export class OpenAiHttpError extends LocalizedError {
     readonly status: number,
     readonly host: string,
     readonly reason: string | undefined,
+    readonly raw?: string,
   ) {
     super(
       msg("gw.openai.httpError", {
         status,
         host,
-        reason: reason ?? msg("gw.noDetails"),
+        reason: reason ?? msg("gw.emptyHttp", { status: status }),
       }),
     );
   }
@@ -260,7 +262,8 @@ export async function openAiRequest(
     // Sağlayıcı hata gövdesi prompt yankısı içerebileceğinden yalnızca status ve temizlenmiş kısa neden aktarılır.
     const rawBody = await res.text();
     const reason = extractSafeErrorReason(rawBody, 160, true);
-    throw new OpenAiHttpError(res.status, safeUrlHost(url), reason);
+    const raw = safeFailureRaw(rawBody);
+    throw new OpenAiHttpError(res.status, safeUrlHost(url), reason && safeFailureRaw(reason), raw || undefined);
   }
   return res;
 }

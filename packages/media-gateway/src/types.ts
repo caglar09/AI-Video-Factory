@@ -164,8 +164,11 @@ export class SubmittedJobError extends LocalizedError {
   constructor(
     message: Text,
     readonly jobId?: string,
+    /** Asıl hata: durum ve bağlantı kodu deneme kaydına buradan geçer. */
+    cause?: unknown,
   ) {
     super(asMsg(message));
+    this.cause = cause;
   }
 }
 
@@ -175,6 +178,6 @@ export async function afterSubmit<T>(jobId: string | undefined, fn: () => Promis
     return await fn();
   } catch (e) {
     if (e instanceof ContentRejectedError || e instanceof SubmittedJobError) throw e;
-    throw new SubmittedJobError(msg("gw.submitted", { job: jobId ?? "?", error: errorText(e) }), jobId);
+    throw new SubmittedJobError(msg("gw.submitted", { job: jobId ?? "?", error: errorText(e) }), jobId, e);
   }
 }

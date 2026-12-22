@@ -1,3 +1,5 @@
+import { maskHome, maskSecrets, redactFailureRaw } from "../src/redact.ts";
+
 import {
   extractSafeErrorReason,
   LocalizedError,
@@ -51,7 +53,7 @@ describe("secret redaction helpers", () => {
     const rawBodyLoc = new LocalizedError(msg("gw.http", { status: 401, url: "https://x?key=secret99", body: "Bearer mytok prompt: hidden" }));
     expect(safeErrorText(rawBodyLoc)).toEqual({
       key: "gw.http",
-      params: { status: 401, url: "https://x", body: { key: "gw.noDetails" } },
+      params: { status: 401, url: "https://x", body: { key: "gw.emptyHttp", params: { status: 401 } } },
     });
 
     // JSON içindeki güvenli alanlar çıkarılır, prompt/negativePrompt ve anahtarlar atılır.
@@ -101,16 +103,16 @@ describe("secret redaction helpers", () => {
     expect(safeErrorText(new Error("agy exited with code 1\nstderr: boom"))).toBe("agy exited with code 1");
     expect(safeErrorText(new Error("Codex ACP backend exited with code 1\nstderr: boom"))).toBe("Codex ACP backend exited with code 1");
     expect(safeErrorText(new Error("HTTP 429\nprovider response body"))).toBe("HTTP 429");
-    expect(safeErrorText(new Error("provider failed\nprompt: echoed user prompt"))).toEqual({ key: "gw.noDetails" });
+    expect(safeErrorText(new Error("provider failed\nprompt: echoed user prompt"))).toEqual({ key: "gw.unreadableResponse" });
     expect(safeErrorText('{"error":{"message":"Quota exceeded"}}')).toBe("Quota exceeded");
-    expect(safeErrorText('{"prompt":"leaked"}')).toEqual({ key: "gw.noDetails" });
-    expect(safeErrorText(new Error("<html>bad gateway</html>"))).toEqual({ key: "gw.noDetails" });
+    expect(safeErrorText('{"prompt":"leaked"}')).toEqual({ key: "gw.unreadableResponse" });
+    expect(safeErrorText(new Error("<html>bad gateway</html>"))).toEqual({ key: "gw.unreadableResponse" });
     expect(safeErrorText(new Error("HTTP 500\n<html>err</html>"))).toBe("HTTP 500");
     expect(safeErrorText("token=topsecret")).toBe("token=[gizli]");
-    expect(sanitizeWorkText("prompt: secret stuff")).toEqual({ key: "gw.noDetails" });
+    expect(sanitizeWorkText("prompt: secret stuff")).toEqual({ key: "gw.unreadableResponse" });
     expect(redactMsg(msg("gw.failure", { provider: "fal", error: "prompt: leaked" }))).toEqual({
       key: "gw.failure",
-      params: { provider: "fal", error: { key: "gw.noDetails" } },
+      params: { provider: "fal", error: { key: "gw.unreadableResponse" } },
     });
     expect(sanitizeWorkText(msg("err.unknown"))).toEqual({ key: "err.unknown" });
   });
@@ -130,8 +132,8 @@ describe("secret redaction helpers", () => {
 
   it("keeps the reason of an ACP session/prompt failure and does not mistake the method name for a prompt echo", () => {
     expect(safeErrorText(new Error("ACP request session/prompt: Internal error: quota exhausted"))).toBe("ACP request session/prompt: Internal error: quota exhausted");
-    expect(safeErrorText("prompt: echoed")).toEqual({ key: "gw.noDetails" });
-    expect(safeErrorText("x_prompt: echoed")).not.toEqual({ key: "gw.noDetails" });
+    expect(safeErrorText("prompt: echoed")).toEqual({ key: "gw.unreadableResponse" });
+    expect(safeErrorText("x_prompt: echoed")).not.toEqual({ key: "gw.unreadableResponse" });
   });
 
   it("extracts agent API results: JSON after the status, known plain texts, hides the rest", () => {
@@ -152,4 +154,67 @@ describe("secret redaction helpers", () => {
     expect(redactMsg(redactMsg(msg("agent.apiError", { agent: "w", status: "", result: "unknown stuff" })))).toEqual(redactMsg(msg("agent.apiError", { agent: "w", status: "", result: "unknown stuff" })));
   });
 
+});
+
+it("keeps only HTML titles, masks credential addresses and removes known prompt echoes before truncation", () => {
+  const prompt = "draw the private customer scene";
+  expect(redactFailureRaw(`<html><title>Gateway error</title><body>${prompt} private-body</body></html>`, [prompt])).toBe("Gateway error");
+  expect(redactFailureRaw("<html><body>private-body</body></html>")).toBe("");
+  expect(redactFailureRaw(`Bearer plain-bearer sk-fake https://user:pass@localhost/v1?key=query-key rejected ${prompt}`, [prompt]))
+    .toBe("Bearer [gizli] [gizli] https://localhost/v1 rejected [gizli]");
+  expect(redactFailureRaw('config {"prompt":"private-echo","reason":"bad"}')).toBe('config {');
+  expect(Buffer.byteLength(redactFailureRaw("ç".repeat(3000)))).toBe(4096);
+});
+
+it("names only network codes as a connection failure and keeps the status when the text is not safe", () => {
+  expect(safeErrorText(Object.assign(new Error("getaddrinfo"), { code: "EAI_AGAIN" }))).toEqual({ key: "gw.connectionCode", params: { code: "EAI_AGAIN" } });
+  expect(safeErrorText(Object.assign(new Error("spawn ffmpeg ENOENT"), { code: "ENOENT" }))).toBe("spawn ffmpeg ENOENT");
+  expect(safeErrorText(Object.assign(new Error("prompt: private"), { status: 502 }))).toEqual({ key: "gw.emptyHttp", params: { status: 502 } });
+  expect(redactMsg(msg("gw.comfy.error", { detail: "prompt: private" }))).toEqual({ key: "gw.comfy.error", params: { detail: { key: "gw.unreadableResponse" } } });
+});
+
+it("maskSecrets masks keys at any depth and leaves lines, numbers and other words as they are", () => {
+  expect(maskSecrets("first\nprompt: a cat https://x/v1?key=fake token=fake2")).toBe("first\nprompt: a cat https://x/v1 token=[gizli]");
+  expect(maskSecrets(msg("err.unknown"))).toEqual({ key: "err.unknown" });
+  expect(maskSecrets(msg("gw.http", { status: 401, url: "https://x?key=fake", body: msg("gw.text", { text: "Bearer fake" }) })))
+    .toEqual({ key: "gw.http", params: { status: 401, url: "https://x", body: { key: "gw.text", params: { text: "Bearer [gizli]" } } } });
+});
+
+it.each([
+  ["Authorization: Basic dXNlcjpwYXNz rejected", "Authorization: [gizli] rejected"],
+  ["Authorization: Bearer fake.token-1 rejected", "Authorization: [gizli] rejected"],
+  ["Authorization: Key fake-id:fake-secret rejected", "Authorization: [gizli] rejected"],
+  ["Authorization: Token fake-token-1, retry", "Authorization: [gizli], retry"],
+  ["Authorization: ApiKey fake-1; next", "Authorization: [gizli]; next"],
+  ["authorization:basic dXNlcjpwYXNz\nnext line", "authorization:[gizli]\nnext line"],
+  ["PROXY-AUTHORIZATION: BASIC dXNlcjpwYXNz", "PROXY-AUTHORIZATION: [gizli]"],
+  ["authorization=key fake-id:fake-secret end", "authorization=[gizli] end"],
+  ["Authorization: fake-bare-value rejected", "Authorization: [gizli] rejected"],
+  ['Authorization: Digest username="u", response="fake"\nnext line', "Authorization: [gizli]\nnext line"],
+  ['{"Authorization":"Basic dXNlcjpwYXNz","status":401}', '{"Authorization":"[gizli]","status":401}'],
+  ['{"authorization": "Key fake-id:fake-secret"}', '{"authorization": "[gizli]"}'],
+  ['{"headers":{"authorization":["Token fake-token-1"]}}', '{"headers":{"authorization":["[gizli]"]}}'],
+  ["{ authorization: 'Bearer fake-token-1' }", "{ authorization: '[gizli]' }"],
+  ["{ 'x-api-key': 'fake-key-1' }", "{ 'x-api-key': '[gizli]' }"],
+  [String.raw`{\"authorization\":\"Basic dXNlcjpwYXNz\",\"a\":1}`, String.raw`{\"authorization\":\"[gizli]\",\"a\":1}`],
+  [String.raw`{"authorization":"Digest a=\"fake-1\", b=\"fake-2\"","a":1}`, '{"authorization":"[gizli]","a":1}'],
+  ['{"authorization":"Basic dXNlcjpw', '{"authorization":"[gizli]"'],
+])("masks the scheme and the value of the header in %j", (raw, clean) => {
+  expect(redactSecrets(raw)).toBe(clean);
+  // Kayıtlar okunurken yeniden süzülür: ikinci geçiş metni değiştirmez.
+  expect(redactSecrets(clean)).toBe(clean);
+});
+
+it("masks well-known key shapes that were never saved as a key, and leaves ordinary words", () => {
+  const keys = [`ghp_${"a1".repeat(18)}`, `github_pat_${"b2".repeat(20)}`, `hf_${"c3".repeat(17)}`, `r8_${"d4".repeat(18)}`, `AKIA${"E5".repeat(8)}`, `AIza${"f6-".repeat(12)}`];
+  expect(redactSecrets(`rejected ${keys.join(" ")} end`)).toBe(`rejected ${keys.map(() => "[gizli]").join(" ")} end`);
+  expect(redactSecrets("hf_transfer_enabled r8_model AKIA ghp_short")).toBe("hf_transfer_enabled r8_model AKIA ghp_short");
+});
+
+it("hides the name in a home folder path in the technical log only", () => {
+  const raw = String.raw`open /Users/fakeuser/app/a.png /home/fakeuser/b C:\Users\Fake User\c D:/Users/fakeuser/d https://x.test/Users/fakeuser/e`;
+  expect(redactFailureRaw(raw)).toBe(String.raw`open ~/app/a.png ~/b ~\c ~/d https://x.test/Users/fakeuser/e`);
+  expect(redactSecrets("/Users/fakeuser/a.png")).toBe("/Users/fakeuser/a.png");
+  expect(maskHome(msg("gw.failure", { provider: "p", n: 2, error: msg("gw.text", { text: "/home/fakeuser/a" }) })))
+    .toEqual({ key: "gw.failure", params: { provider: "p", n: 2, error: { key: "gw.text", params: { text: "~/a" } } } });
 });

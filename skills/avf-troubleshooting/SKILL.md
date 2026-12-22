@@ -5,7 +5,7 @@ description: Diagnose AI Video Factory problems: stuck or stalled runs, locks, r
 
 # Troubleshooting
 
-Start from the **Jobs** page (`/jobs`): it lists every job with its status and recent events (video jobs have no event list there; open the video's Activity tab; a process that died shows as Stopped at once). Then: `pnpm ys doctor` (free), then `pnpm ys episode show <id>`, then the episode's **Activity** tab (warnings and errors filter; raw process output at the bottom).
+Start from the **Jobs** page (`/jobs`): it lists every job with its status and recent events (video jobs have no event list there; open the video's Activity tab; a process that died shows as Stopped at once). Read the redacted technical record with `pnpm ys log <id> --errors` or MCP `work_logs`. Pass `workId` (and optionally `projectId`) or `episodeId`, plus `errors: true` to filter. Attempts include the stage, service, model, HTTP or connection code, duration and fallback. A legacy record has `attempts: null` and shows its activity. Run `pnpm ys doctor` (free) to check the local setup.
 
 | Symptom | Cause and action |
 |---|---|
@@ -35,4 +35,4 @@ Start from the **Jobs** page (`/jobs`): it lists every job with its status and r
 - Rerun first, regenerate second. `--from <stage>` discards downstream results and may spend.
 - To clear failed, stopped or abandoned jobs, use **Jobs** → tick them → *Delete selected* (only on explicit request). Never delete `.data/` pieces by hand; use Studio delete (keeps library/ledger) or the delete tool.
 - Asset library entries are content-addressed and shared: one episode's rejection creates a new derived key; it never edits shared drawings.
-- When reporting a failure to the user, give: episode id, stage, the exact error line from Activity, what you already retried.
+- When reporting a failure to the user, give: job or episode id, stage, the HTTP or connection code, and what you already retried. Use the redacted technical record when sharing logs.

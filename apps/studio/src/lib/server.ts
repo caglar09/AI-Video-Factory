@@ -242,6 +242,7 @@ export async function startJob(episodeId: string, label: string, args: string[])
 
   const job = spawnCliJob({
     rootDir: ROOT,
+    store: init().store,
     episodeId,
     label,
     args,

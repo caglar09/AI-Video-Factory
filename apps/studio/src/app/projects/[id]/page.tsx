@@ -229,7 +229,8 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
           <ul className="grid gap-2">
             {works.map((item) => {
               const budget = typeof item.work.input.budgetUsd === "number" ? item.work.input.budgetUsd : undefined;
-              const isPhotoFailed = item.work.kind === "photo" && item.status.status === "error";
+              const stopped = Boolean(item.work.stoppedAt) && item.status.status !== "running";
+              const isPhotoFailed = item.work.kind === "photo" && (stopped || item.status.status === "error");
               return (
                 <li key={item.work.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-line bg-panel-2 px-3 py-2.5 text-sm">
                   <div className="min-w-0 space-y-1">
@@ -239,7 +240,7 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
                       </span>
                       <span className="min-w-0 break-words font-medium [overflow-wrap:anywhere]">{item.title}</span>
                       <span className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs ${STATUS_TONE[item.status.status]}`}>
-                        {t(`work.status.${item.status.status}` as MessageKey)}
+                        {t(stopped ? "job-failure.hub.cardStopped" : `work.status.${item.status.status}` as MessageKey)}
                       </span>
                     </div>
                     <div className="text-xs text-muted">

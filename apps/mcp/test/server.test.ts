@@ -13,7 +13,7 @@ import {
   EpisodeRepo,
   type SpawnFn,
 } from "@ys/pipeline/service";
-import { FsAssetStore, putJson } from "@ys/storage";
+import { FsAssetStore, getJson, putJson } from "@ys/storage";
 
 /** Sahte alt süreç: stdout/stderr yayıcıları ve kill mock'u. */
 class FakeChild extends EventEmitter {
@@ -160,7 +160,7 @@ describe("apps/mcp server and jobs", () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it("lists all 38 Phase 1–4 tools with required episodeId schemas and reads version from root package.json", async () => {
+  it("lists all 39 tools with required episodeId schemas and reads version from root package.json", async () => {
     writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version: "9.8.7" }));
     const conn = await connectTestClient(createDeps("en"));
     try {
@@ -202,6 +202,7 @@ describe("apps/mcp server and jobs", () => {
         "work_cancel",
         "work_create",
         "work_list",
+        "work_logs",
         "work_outputs",
         "work_run",
         "work_show",
@@ -1174,7 +1175,13 @@ describe("apps/mcp server and jobs", () => {
       const cancelled = await conn.client.callTool({ name: "episode_cancel", arguments: { episodeId: "ep-edit" } });
       expect(cancelled.isError).toBeUndefined();
       expect(cancelled.structuredContent).toMatchObject({ ok: true, cancelled: true });
+      await repo.save({ ...await repo.load("ep-edit"), lastError: { stage: "keyframes", message: "SIGTERM", at: "2026-01-01T00:00:00.000Z" } });
       children.at(-1)!.emit("exit", 1, null);
+      // Durdurma kalıcıdır: Stüdyo yeniden açılınca da iş hata değil, "durdu" görünür.
+      await vi.waitFor(async () => {
+        expect((await repo.load("ep-edit")).stoppedAt).toEqual(expect.any(String));
+        expect(await getJson(store, "episodes/ep-edit/run.lock.json")).toBeNull();
+      });
 
       // Boşta cancel
       // Boşta ve job kaydı olmadan cancel

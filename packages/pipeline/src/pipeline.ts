@@ -1,3 +1,5 @@
+import { attemptsKey, openAttempts } from "./attempts.ts";
+import { observeAttempts } from "./attempt-events.ts";
 import { existsSync } from "node:fs";
 import { collectWriterClaims, freezeResearch, loadResearch, researchContext, researchCredits } from "./research.ts";
 import { collectVoiceAudit, type VoiceMeasure } from "./voice-audit.ts";
@@ -96,6 +98,7 @@ import {
   scenesBelow,
   shotPasses,
   errorText,
+  maskSecrets,
   LocalizedError,
   msg,
   QUALITY_GATE,
@@ -650,7 +653,7 @@ export class EpisodePipeline {
   }
 
   /** Kullanıcının açık yeniden yazma isteği: yalnız senaryo; sonraki onaylar ve aşamalar yeniden açılır. */
-  async rewriteScript(id: string): Promise<EpisodeState> {
+  async rewriteScript(id: string, signal?: AbortSignal): Promise<EpisodeState> {
     const release = await acquireLock(this.deps.store, id);
     try {
       const state = await this.load(id);
@@ -660,7 +663,7 @@ export class EpisodePipeline {
       delete state.scriptDraft;
       invalidateFrom(state, "script");
       await this.save(state);
-      return await this.runLocked(id, { only: "script" });
+      return await this.runLocked(id, { only: "script", signal });
     } finally { await release(); }
   }
 
@@ -723,6 +726,7 @@ export class EpisodePipeline {
 
   private async runLocked(id: string, opts: RunEpisodeOptions): Promise<EpisodeState> {
     const state = await this.load(id);
+    delete state.stoppedAt;
     await this.loadAgentSettingsNow();
     const overrides = this.agentOverridesFor(state);
     const firstStage = opts.only ?? STAGES.find((stage) => !state.done[stage]) ?? "clips";
@@ -746,7 +750,11 @@ export class EpisodePipeline {
 
     for (const stage of STAGES.slice(0, last + 1)) {
       if (state.done[stage]) continue;
-      opts.signal?.throwIfAborted();
+      if (opts.signal?.aborted) {
+        state.stoppedAt = new Date().toISOString();
+        await this.save(state);
+        throw opts.signal.reason;
+      }
       const gate = gateBefore(stage);
       if (gate && !isApproved(state, gate)) {
         state.waitingFor = gate;
@@ -771,6 +779,7 @@ export class EpisodePipeline {
 
   /** Aşamayı çalıştırır; süresini ve (varsa) hatasını kalıcı olarak bölüm durumuna yazar. */
   private async runStage(state: EpisodeState, stage: Stage, opts: RunEpisodeOptions): Promise<boolean> {
+    const attempts = await openAttempts(this.deps.store, attemptsKey(state));
     const started = Date.now();
     this.currentStage = stage;
     state.stats = { ...state.stats, [stage]: { startedAt: new Date(started).toISOString() } };
@@ -785,18 +794,29 @@ export class EpisodePipeline {
       state.stats![stage] = { ...state.stats![stage]!, endedAt: new Date().toISOString(), durationMs: Date.now() - started };
     };
     try {
-      await (state.input.youtube ? this.youtube[stage] : ((state.input.footage ? this.footage[stage] : state.input.motion ? this.motion[stage] : undefined) ?? this.stages[stage]))(state, opts);
+      const run = state.input.youtube ? this.youtube[stage] : ((state.input.footage ? this.footage[stage] : state.input.motion ? this.motion[stage] : undefined) ?? this.stages[stage]);
+      await observeAttempts(attempts, stage, () => run(state, opts));
+      opts.signal?.throwIfAborted();
+      await attempts.settle();
       // Newly planned shot ids can describe different content; prior explicit image choices need a new review.
       if (stage === "shots") delete state.archives;
     } catch (e) {
+      await attempts.settle();
       finish();
+      if (opts.signal?.aborted) {
+        state.stoppedAt = new Date().toISOString();
+        attempts.add({ stage, durationMs: Date.now() - started, outcome: "stopped" });
+        await attempts.settle();
+        await this.save(state);
+        throw e;
+      }
       if (e instanceof CostApprovalRequiredError) {
         // Tek aşama istendiyse (ör. konsepti yeniden üret) onaydan sonra yine o aşama çalışır.
         await this.askCost(state, stage, e, opts.only ? ["episode", "run", state.id, "--only", stage] : undefined);
         this.currentStage = undefined;
         return false;
       }
-      const text = errorText(e);
+      const text = maskSecrets(errorText(e));
       state.lastError = { stage, message: trText(text), ...(typeof text === "string" ? {} : { text }), at: new Date().toISOString() };
       this.pending.push({ at: state.lastError.at, stage, level: "error", msg: state.lastError.message, ...(state.lastError.text ? { text: state.lastError.text } : {}) });
       await this.save(state);

@@ -7,6 +7,7 @@ import { shellTr, shellEn } from "./i18n/shell";
 import { routingEn, routingTr } from "./i18n-routing.ts";
 // Ekran sözlükleri: lib/i18n/<ekran>.ts. Yeni dosya buraya ve aşağıdaki iki "...Tr" / "...En" satırına eklenir.
 import { commonEn, commonTr } from "./i18n/common.ts";
+import { jobFailureEn, jobFailureTr } from "./i18n/job-failure.ts";
 import { lookEn, lookTr } from "./i18n/look.ts";
 
 export const LOCALES = ["tr", "en"] as const;
@@ -16,6 +17,7 @@ export const LOCALE_COOKIE = "ys-lang";
 const tr = {
   ...routingTr,
   ...commonTr,
+  ...jobFailureTr,
   ...lookTr,
   ...shellTr,
   "form.bank.packFilter": "Stile göre filtrele", "form.bank.lineFilter": "Çizgi biçimine göre filtrele (gelişmiş)",
@@ -1601,6 +1603,7 @@ export type MessageKey = keyof typeof tr;
 const en: Record<MessageKey, string> = {
   ...routingEn,
   ...commonEn,
+  ...jobFailureEn,
   ...lookEn,
   ...shellEn,
   "modelPicker.title": "Model settings",

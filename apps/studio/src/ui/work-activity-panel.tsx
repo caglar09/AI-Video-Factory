@@ -65,7 +65,7 @@ export function WorkLivePanel({
           <h1 className="break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1>
           <p className="mt-1 text-sm text-muted">{subtitle}</p>
         </div>
-        <StatusChip status={status.status} />
+        <StatusChip status={status.status} stopped={Boolean(work.stoppedAt)} />
       </header>
 
       {loadFailed && (

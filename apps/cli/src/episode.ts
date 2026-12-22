@@ -1,3 +1,4 @@
+import { withCliCancellation } from "@ys/pipeline/service";
 import { clashesWithRealistic, inputForLook, LineStyle, LocalizedError, msg, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS, VideoLook } from "@ys/core";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -108,7 +109,7 @@ export async function episodeCommand(
     }
     case "rewrite-script": {
       if (!id) throw new Error("bölüm kimliği gerekli");
-      printSummary(await pipeline.rewriteScript(id));
+      printSummary(await withCliCancellation((signal) => pipeline.rewriteScript(id, signal)));
       return;
     }
     case "compare-style": {
@@ -131,7 +132,7 @@ export async function episodeCommand(
       const created = await pipeline.createYoutubeShorts(id, picks, { review: args.review === true, music: !args.noMusic });
       for (const s of created) console.log(s.id);
       // İncelemesiz Short'lar hemen üretilir (sırayla: kesim ve render makineyi paylaşır).
-      if (!args.review) for (const s of created) printSummary(await pipeline.run(s.id));
+      if (!args.review) for (const s of created) printSummary(await withCliCancellation((signal) => pipeline.run(s.id, { signal })));
       return;
     }
     case "new": {
@@ -278,11 +279,12 @@ export async function episodeCommand(
     }
     case "run": {
       if (!id) throw new Error("bölüm kimliği gerekli");
-      const state = await pipeline.run(id, {
+      const state = await withCliCancellation((signal) => pipeline.run(id, {
+        signal,
         until: parseStage(args.until),
         from: parseStage(args.from),
         only: parseStage(args.only),
-      });
+      }));
       printSummary(state);
       return;
     }

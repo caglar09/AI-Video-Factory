@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { usd } from "@ys/core";
+import { safeErrorText, trText, usd } from "@ys/core";
 import { FsAssetStore, getJson, putJson, type AssetStore } from "@ys/storage";
 import {
   AllProvidersFailedError,
@@ -17,6 +17,9 @@ import {
   type GenerationResult,
   type ProviderAdapter,
 } from "../src/index.ts";
+
+import { HttpError } from "../src/http.ts";
+import type { GatewayEvent } from "../src/gateway.ts";
 
 const img: GenerationRequest = { capability: "t2i", quality: "standard", prompt: "kedi" };
 
@@ -416,4 +419,77 @@ describe("MediaGateway.generate kenar durumları", () => {
     expect(a).toBe(b);
     expect(hashRequest({ ...img, params: { b: [{ x: 1, y: 2 }, 1], a: null } })).not.toBe(a);
   });
+});
+
+it.each([401, 429, 502])("carries safe HTTP %s diagnostics on provider failure", async (status) => {
+  const { gateway, logs } = setup([provider("a", {
+    generate: async () => { throw new HttpError(status, "https://x/api?key=secret-query", "Bearer secret-bearer"); },
+  })]);
+  const events: GatewayEvent[] = [];
+  await expect(gateway.generate(img, { policy: { tier: "standard" }, budgetCapMicros: usd(1), onEvent: (event) => events.push(event) })).rejects.toThrow();
+  expect(events.at(-1)).toMatchObject({ type: "failure", httpStatus: status, raw: "Bearer [gizli]" });
+  expect(JSON.stringify([events, logs])).not.toMatch(/secret-query|secret-bearer/);
+});
+
+it("carries a nested connection error code", async () => {
+  const { gateway } = setup([provider("a", {
+    generate: async () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error(), { code: "ECONNREFUSED" }) }); },
+  })]);
+  const events: GatewayEvent[] = [];
+  await expect(gateway.generate(img, { policy: { tier: "standard" }, budgetCapMicros: usd(1), onEvent: (event) => events.push(event) })).rejects.toThrow();
+  expect(events.at(-1)).toMatchObject({ type: "failure", code: "ECONNREFUSED" });
+});
+
+it("reports an empty HTTP reply and a network code without generic details", () => {
+  expect(new HttpError(502, "https://x/api", "").message).toBe("Servis boş cevap verdi, HTTP 502");
+  expect(trText(safeErrorText(Object.assign(new Error(), { code: "ECONNREFUSED" })))).toBe("Bağlantı kurulamadı, ECONNREFUSED");
+});
+
+it("removes provider prompt echoes and HTML bodies before logging or throwing", async () => {
+  const prompt = "private prompt content";
+  const { gateway, logs, ledger } = setup([provider("a", {
+    generate: async () => {
+      throw new HttpError(502, "https://name:password@x/v1?key=query-key",
+        `<html><title>Bad gateway: ${prompt} Bearer fake-bearer</title><body>private HTML body</body></html>`);
+    },
+  })]);
+  const events: GatewayEvent[] = [];
+  const error = await gateway.generate({ ...img, prompt }, {
+    episodeId: "episode", policy: { tier: "standard" }, budgetCapMicros: usd(1), onEvent: (event) => events.push(event),
+  }).catch((error: unknown) => error);
+  expect(events.at(-1)).toMatchObject({ raw: "Bad gateway: [gizli] Bearer [gizli]" });
+  const serialized = JSON.stringify([error, events, logs, await ledger.list()]);
+  expect(serialized).not.toMatch(/private prompt content|private HTML body|query-key|fake-bearer|name:password/);
+});
+
+it("names content rejections, reads the model of the adapter and keeps a readable line when only the prompt came back", async () => {
+  const { gatewayAttemptObserver } = await import("../src/gateway.ts");
+  const { ContentRejectedError } = await import("../src/types.ts");
+  const { LocalizedError, msg } = await import("@ys/core");
+  const seen: GatewayEvent[] = [];
+  const { gateway, logs } = setup([
+    Object.assign(provider("a", { generate: async () => { throw new ContentRejectedError("refused"); } }), { model: "image-2" }),
+    provider("svc:b", { generate: async () => { throw new LocalizedError(msg("gw.text", { text: "prompt: kedi" })); } }),
+  ]);
+  await gatewayAttemptObserver.run((event) => void seen.push(event), async () => {
+    await expect(gateway.generate(img, { policy: { tier: "standard", order: ["a", "svc:b"] }, budgetCapMicros: usd(1) })).rejects.toThrow();
+  });
+  const failures = seen.filter((event) => event.type === "failure");
+  expect(failures).toMatchObject([{ code: "content_rejected", model: "image-2", fallbackTo: "svc:b" }, { model: "b" }]);
+  expect(failures[1]).not.toHaveProperty("fallbackTo", expect.any(String));
+  expect(logs.join("\n")).toContain("svc:b: Servis okunabilir bir cevap vermedi");
+});
+
+it("keeps the status of a job that failed after it was accepted", async () => {
+  const { afterSubmit } = await import("../src/types.ts");
+  const { gateway } = setup([provider("a", { generate: () => afterSubmit("job-1", async () => { throw new HttpError(404, "https://x/result", "gone"); }) })]);
+  const events: GatewayEvent[] = [];
+  await expect(gateway.generate(img, { policy: { tier: "standard" }, budgetCapMicros: usd(1), onEvent: (event) => events.push(event) })).rejects.toThrow("job-1");
+  expect(events.at(-1)).toMatchObject({ type: "failure", billed: true, httpStatus: 404, code: "result_missing" });
+});
+
+it("keeps generating when the attempt observer throws", async () => {
+  const { gatewayAttemptObserver } = await import("../src/gateway.ts");
+  const { gateway } = setup([provider("a")]);
+  await expect(gatewayAttemptObserver.run(() => { throw new Error("observer"); }, () => gateway.generate(img, { policy: { tier: "standard" }, budgetCapMicros: usd(1) }))).resolves.toMatchObject({ providerId: "a" });
 });
