@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CharacterStudio } from "../../src/app/characters/character-studio.tsx";
+import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import { json, renderIn, agentLabel, tr } from "./fixtures.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -368,6 +369,23 @@ describe("shared character studio", () => {
     }));
     renderIn(<CharacterStudio compact initialInput={{ characterId: "mina" }} hideCreate runningJob={{ projectId: "p1", workId: "w9" }} />);
     expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain("Sağlayıcı reddetti");
+  });
+
+  it("PR 64 incelemesi: sayfada silinen iş günlük bölümünde açıksa o bölüm kapanır", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (url === "/api/characters/studio") return json({ characters: [cardCharacter()] });
+      if (url === "/api/projects/p1/works/w9") return json({ job: { status: "running" }, work: { activity: [], activeStage: "generate" } });
+      return json({});
+    }));
+    const job = { projectId: "p1", workId: "w9" };
+    const view = (deleted?: string) => <LocaleProvider locale="tr"><CharacterStudio compact initialInput={{ characterId: "mina" }} hideCreate runningJob={job} {...(deleted ? { deletedWorkId: deleted } : {})} /></LocaleProvider>;
+    const rendered = render(view());
+    await screen.findByLabelText(tr("act.title"));
+    rendered.rerender(view("baska"));
+    expect(screen.queryByLabelText(tr("act.title"))).toBeTruthy();
+    rendered.rerender(view("w9"));
+    await waitFor(() => expect(screen.queryByLabelText(tr("act.title"))).toBeNull());
   });
 
   it("PR 59 incelemesi: sürmekte olan iş yenilemeden sonra izlenir, bitince onChanged çağrılır", async () => {
