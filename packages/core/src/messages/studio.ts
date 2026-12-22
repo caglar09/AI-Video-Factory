@@ -7,8 +7,8 @@ export const STUDIO_MESSAGES = {
   "api.style.reference": { tr: "Geçerli bir PNG, JPEG veya WebP görseli seç (en çok 4 MB).", en: "Choose a valid PNG, JPEG or WebP image (up to 4 MB)." },
   "api.style.recipe": { tr: "Stil alanlarını ve en az üç #RRGGBB rengini kontrol et.", en: "Check the style fields and at least three #RRGGBB colours." },
   "api.style.missing": { tr: "Kaydedilmiş stil bulunamadı.", en: "Saved style not found." },
-  "api.cards.vector": { tr: "Kimlik kartlı karakterler yalnız gerçekçi (görsel) modlarda kullanılır; vektör modunda karakter bankasını seçin.", en: "Identity-card characters work only in the realistic (image) modes; pick characters from the bank in vector mode." },
-  "api.cards.max": { tr: "En çok 4 kimlik kartlı karakter seçilebilir.", en: "At most 4 identity-card characters can be selected." },
+  "api.cards.vector": { tr: "Gerçekçi görünümlü karakterler yalnız gerçekçi (görsel) modlarda kullanılır; vektör modunda karakter bankasını seçin.", en: "Characters with a realistic look work only in the realistic (image) modes; pick characters from the bank in vector mode." },
+  "api.cards.max": { tr: "En çok 4 gerçekçi görünümlü karakter seçilebilir.", en: "At most 4 characters with a realistic look can be selected." },
   "api.style.bank": { tr: "Özel stil ile hazır stilin karakter bankası birlikte seçilemez.", en: "A custom style cannot be combined with characters from a ready-made style." },
   "api.youtube.rights": { tr: "Videonun sahibi olduğunu ya da kullanma hakkın olduğunu onayla", en: "Confirm that you own the video or have the right to use it" },
   "api.youtube.candidates": { tr: "En az bir Short adayı seç", en: "Pick at least one Short candidate" },
@@ -22,7 +22,7 @@ export const STUDIO_MESSAGES = {
   "api.topic": { tr: "Konu gerekli", en: "A topic is required" },
   "api.video.preset": { tr: "Geçerli bir video platformu ön ayarı seç", en: "Choose a valid video platform preset" },
   "api.bank.fields": { tr: "Ad ve tarif gerekli (çizgi stili geçerli olmalı)", en: "A name and a description are required (and a valid line style)" },
-  "api.character.confirmRequired": { tr: "Video çizimi üretmek için açık onay gerekli", en: "Explicit approval is required to create a video drawing" },
+  "api.character.confirmRequired": { tr: "Çizgi görünümü üretmek için açık onay gerekli", en: "Explicit approval is required to create a drawn look" },
   "api.minutes": { tr: "Süre 0,5–30 dk olmalı", en: "Length must be 0.5–30 min" },
   "api.budget": { tr: "Bütçe pozitif olmalı", en: "Budget must be positive" },
   "api.budget.exceedsMax": {
@@ -132,10 +132,6 @@ export const STUDIO_MESSAGES = {
   "api.config.openaiMissingTtsModel": {
     tr: "Seslendirme (tts) yeteneği açıkken bir model adı belirtilmelidir: {id}",
     en: "A model name is required when tts capability is enabled: {id}",
-  },
-  "api.config.openaiMissingTtsVoice": {
-    tr: "Seslendirme (tts) yeteneği açıkken bir ses adı (ttsVoice) belirtilmelidir: {id}",
-    en: "A voice name (ttsVoice) is required when tts capability is enabled: {id}",
   },
   "api.config.openaiMissingPaidPrice": {
     tr: "Ücretli (paid) modda etkin her yetenek için tam sayı mikro-dolar birim fiyatı girilmelidir: {id}",

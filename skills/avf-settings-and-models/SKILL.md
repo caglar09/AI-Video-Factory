@@ -1,6 +1,6 @@
 ---
 name: avf-settings-and-models
-description: Configure AI Video Factory: the Configuration center (providers, OpenAI-compatible/OmniRoute, ACP agents, model catalog, task routing, per-agent models), keys and env, pricing, costs, rules, lessons. Use before the first run and when a model or provider is missing.
+description: Configure AI Video Factory: the Models and providers page (providers, OpenAI-compatible/OmniRoute, ACP agents, model catalog, task routing, per-agent models), keys and env, pricing, costs, rules, lessons. Use before the first run and when a model or provider is missing.
 ---
 
 # Settings and model configuration
@@ -10,7 +10,7 @@ Precedence for every setting: **shell env > Studio panel > `.env` > code default
 ## Pages
 | Page | Purpose |
 |---|---|
-| `/settings/agents` (Configuration) | 1 Providers → 2 Model catalog → 3 Task routing; Connections tab (per-agent models); ACP agents; ComfyUI workflows; CLI model refresh |
+| `/settings/agents` (Models and providers) | 1 Providers → 2 Model catalog → 3 Task routing; Connections tab (per-agent models); ACP agents; ComfyUI workflows; CLI model refresh |
 | `/settings/pricing` | Provider prices (integer micro-dollars internally) |
 | `/settings/costs` | Spend ledger (paid media vs agent usage; orphan entries listed) |
 | `/settings/rules` | Quality constants read from the code (gate thresholds, review bar, limits) |
@@ -23,7 +23,7 @@ Precedence for every setting: **shell env > Studio panel > `.env` > code default
 - Agents write prompts and plans; providers generate media. Claude is text-only for raster work.
 
 ## Providers tab
-- **OpenAI-compatible instance** (Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, Together): id, base URL, billing `free` (local/subscription) or `paid` with explicit unit prices, capabilities chat / t2i / i2i / tts (needs `ttsVoice`) / video, **Max references** (`i2iMaxRefs`, default 3; use 1 for servers that take one image so the character sheet merges into one image). *Fetch models* calls free `GET /v1/models`; it never guesses capabilities. Keys: `OPENAI_COMPAT_KEY__<ID>`.
+- **OpenAI-compatible instance** (Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, Together): id, base URL, billing `free` (local/subscription) or `paid` with explicit unit prices, capabilities chat / t2i / i2i / tts (`ttsVoice` optional; empty = the server picks the model's default voice) / video, **Max references** (`i2iMaxRefs`, default 3; use 1 for servers that take one image so the character sheet merges into one image). *Fetch models* calls free `GET /v1/models`; it never guesses capabilities. Keys: `OPENAI_COMPAT_KEY__<ID>`.
 - Network safety: loopback accepts http/https; remote needs HTTPS on 443 and an allow-listed host or `YS_ALLOWED_REMOTE_HOSTS` / `YS_ALLOW_REMOTE_URLS=1`. `OMNIROUTE_URL` and `COMFYUI_URL` must be loopback unless `YS_ALLOW_REMOTE_URLS=1`.
 - Legacy `OMNIROUTE_URL/KEY/IMAGE_MODEL/I2I_ENABLED` still work; the panel offers a one-click move to an OpenAI-compatible instance that carries the key.
 - **Test** buttons make no paid generation calls (versions, loopback/metadata only). Same check from terminal: `pnpm ys doctor`, `pnpm ys providers`.

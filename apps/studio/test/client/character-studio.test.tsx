@@ -70,8 +70,8 @@ describe("shared character studio", () => {
     const sent = JSON.parse(String(api.mock.calls.find(([url, init]) => url === "/api/projects/p1/works" && init?.method === "POST")?.[1]?.body));
     expect(sent.input).toMatchObject({ providerId: "fake:image", agentModels: { "asset-guess": "claude-haiku-5-5" } });
     await waitFor(() => expect(api.mock.calls.some(([url]) => url.endsWith("/works/w1"))).toBe(true), { timeout: 4000 });
-    expect(await screen.findByRole("button", { name: "Kartı onayla" }, { timeout: 4000 })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
+    expect(await screen.findByRole("button", { name: "Gerçekçi görünümü onayla" }, { timeout: 4000 })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünümü onayla" }));
     await waitFor(() => expect(api.mock.calls.some(([url, init]) => url === "/api/characters/studio/mina/identity-card" && init?.method === "POST")).toBe(true));
   });
 
@@ -128,9 +128,9 @@ describe("shared character studio", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<CharacterStudio />);
-    expect(await screen.findByRole("button", { name: "Kartı onayla" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Gerçekçi görünümü onayla" })).toBeTruthy();
     expect(screen.queryAllByRole("img")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünümü onayla" }));
     expect((await screen.findByRole("alert")).textContent).toContain("card incomplete");
   });
 
@@ -265,7 +265,7 @@ describe("shared character studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
     await waitFor(() => expect(api.mock.calls.some(([url]) => url === "/api/projects/p1/works")).toBe(true));
     expect((screen.getByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
-    fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünümü onayla" }));
     await waitFor(() => expect(api.mock.calls.some(([url, init]) => url.endsWith("identity-card") && init?.method === "POST")).toBe(true));
     expect((screen.getByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
   });
@@ -299,7 +299,7 @@ describe("shared character studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
     await waitFor(() => expect(api.mock.calls.some(([url]) => url === "/api/projects/p1/works")).toBe(true));
     expect((screen.getByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
-    fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünümü onayla" }));
     await waitFor(() => expect(api.mock.calls.some(([url, init]) => url.endsWith("identity-card") && init?.method === "POST")).toBe(true));
     expect((screen.getByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
   });

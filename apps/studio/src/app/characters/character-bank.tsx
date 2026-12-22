@@ -4,8 +4,9 @@ import { STYLE_PACKS, stylePackOf } from "@ys/core/styles";
 import type { LibraryCharacter } from "@ys/pipeline/light";
 import type { AgentRole, ModelChoice } from "@ys/core";
 import { useEffect, useState } from "react";
-import { ModelPicker } from "../../ui/model-picker";
+import { ModelPicker, withRoleModel } from "../../ui/model-picker";
 import { useI18n } from "../locale-provider";
+import type { MessageKey } from "../../lib/i18n";
 
 /** Bankanın iş durumu (API'nin JobView'ının istemcinin kullandığı kısmı). */
 export interface BankJob {
@@ -116,7 +117,7 @@ export function CharacterBank({ initial, series, initialJob, hideList = false }:
               <option value="">{t("bank.add.line.pack")}</option>
               {LINES.map((l) => (
                 <option key={l} value={l}>
-                  {l}
+                  {t(`line.${l}` as MessageKey)}
                 </option>
               ))}
             </select>
@@ -126,7 +127,7 @@ export function CharacterBank({ initial, series, initialJob, hideList = false }:
             <input id="bank-reference" name="reference" maxLength={200} className="field" />
           </div>
         </div>
-        <ModelPicker roles={["asset-planner", "vector-designer:character", "asset-guess", "asset-gate"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => (model ? { ...current, [role]: model as ModelChoice } : Object.fromEntries(Object.entries(current).filter(([key]) => key !== role))))} />
+        <ModelPicker roles={["asset-planner", "vector-designer:character", "asset-guess", "asset-gate"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => withRoleModel(current, role, model))} />
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" className="btn" disabled={running}>
             {t("bank.add.submit")}
@@ -190,7 +191,7 @@ function CharacterCard({
       </div>
       {c.role && <div className="text-xs text-accent">{c.role}</div>}
       <div className="text-xs text-muted">
-        {packName} · {c.lineStyle}
+        {packName} · {LINES.includes(c.lineStyle as (typeof LINES)[number]) ? t(`line.${c.lineStyle}` as MessageKey) : c.lineStyle}
         {c.bank && <span className="ml-1 rounded bg-panel-2 px-1">{t("bank.badge.bank")}</span>}
         <span className="ml-1 font-mono">{c.id.slice(0, 8)}</span>
       </div>

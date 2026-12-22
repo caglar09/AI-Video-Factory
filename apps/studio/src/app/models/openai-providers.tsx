@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import type { OpenAiProviderView, StudioConfigSnapshot } from "../../lib/config-types";
 import type { MessageKey } from "../../lib/i18n";
 import { useI18n } from "../locale-provider";
-import { ChatModelPicker } from "./chat-model-picker";
+import { ModelMultiSelect } from "./chat-model-picker";
 
 export interface OpenAiDraft {
   uid: string;
@@ -68,6 +68,13 @@ function toUsdMicros(raw: string): number | undefined {
   if (!Number.isFinite(num) || num < 0) return Number.NaN;
   return Math.round(num * 1_000_000);
 }
+
+const MODEL_FIELDS = [
+  ["chat", "chatModelsText", "config.openai.chatModels"],
+  ["t2i", "t2iModel", "config.openai.t2iModel"],
+  ["video", "videoModel", "config.openai.videoModel"],
+  ["tts", "ttsModel", "config.openai.ttsModel"],
+] as const;
 
 function toDraft(item: OpenAiProviderView, index: number): OpenAiDraft {
   const paid = item.billing.kind === "paid" ? item.billing : undefined;
@@ -174,6 +181,16 @@ export function OpenAiProvidersSection({
   const [fetched, setFetched] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
+  // Model kutularında yazılıp eklenmemiş metinler (anahtar: "kartUid|yetenek").
+  const [pending, setPending] = useState<Record<string, string>>({});
+  const setPendingFor = (key: string, text: string) =>
+    setPending((prev) => {
+      if ((prev[key] ?? "") === text) return prev;
+      const next = { ...prev };
+      if (text) next[key] = text;
+      else delete next[key];
+      return next;
+    });
 
   useEffect(() => {
     setDrafts(state.items.map(toDraft));
@@ -234,6 +251,16 @@ export function OpenAiProvidersSection({
   };
 
   const saveList = async (nextDrafts: OpenAiDraft[], extraSecrets?: Record<string, string | null>, clearUid?: string) => {
+    // Enter'a basılmamış model adı sessizce kaybolmasın: kaydetmeden önce adıyla uyar.
+    for (const d of nextDrafts) {
+      for (const [cap, , label] of MODEL_FIELDS) {
+        const text = d[cap] ? pending[`${d.uid}|${cap}`] : undefined;
+        if (text) {
+          setError(t("config.openai.pendingModel", { name: text, field: t(label), card: d.label || d.id }));
+          return;
+        }
+      }
+    }
     setBusy("save-list");
     setError(undefined);
     try {
@@ -387,7 +414,6 @@ export function OpenAiProvidersSection({
         <div className="grid gap-3">
           {drafts.map((draft) => {
             const fetchedList = fetched[draft.uid] ?? [];
-            const selectedChat = new Set(draft.chatModelsText.split(",").map((s) => s.trim()).filter(Boolean));
             const keyVal = keyDrafts[draft.uid] ?? "";
             const keyLocked = !allowSecrets || draft.secretSource === "shell";
             const savedMatch = state.items.some((i) => i.id === draft.id.trim());
@@ -516,104 +542,31 @@ export function OpenAiProvidersSection({
                   </label>
                 )}
 
-                {draft.chat && (
-                  <div className="grid gap-1.5">
-                    <label className="grid gap-1">
-                      <span className="text-muted">{t("config.openai.chatModels")}</span>
-                      <input
-                        className="field py-1 font-mono text-xs"
-                        placeholder={t("config.openai.chatModelsPlaceholder")}
-                        value={draft.chatModelsText}
-                        disabled={!!busy || shellLocked}
-                        onChange={(e) => updateDraft(draft.uid, { chatModelsText: e.target.value })}
-                      />
-                    </label>
-                    {fetchedList.length > 0 && !shellLocked && (
-                      <ChatModelPicker
-                        models={fetchedList}
-                        selected={[...selectedChat]}
-                        disabled={!!busy}
-                        onChange={(next) => updateDraft(draft.uid, { chatModelsText: next.join(", ") })}
-                      />
-                    )}
-                  </div>
+                {MODEL_FIELDS.map(([cap, field, label]) =>
+                  draft[cap] ? (
+                    <ModelMultiSelect
+                      key={cap}
+                      label={t(label)}
+                      models={fetchedList}
+                      selected={draft[field].split(",").map((x) => x.trim()).filter(Boolean)}
+                      disabled={!!busy || shellLocked}
+                      onChange={(next) => updateDraft(draft.uid, { [field]: next.join(", ") })}
+                      onPendingChange={(text) => setPendingFor(`${draft.uid}|${cap}`, text)}
+                    />
+                  ) : null,
                 )}
-
-                {(draft.t2i || draft.tts || draft.video) && (
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    {draft.t2i && (
-                      <label className="grid gap-1">
-                        <span className="text-muted">{t("config.openai.t2iModel")}</span>
-                        <input
-                          className="field py-1 font-mono text-xs"
-                          list={fetchedList.length > 0 ? `oa-models-${draft.uid}` : undefined}
-                          value={draft.t2iModel}
-                          disabled={!!busy || shellLocked}
-                          onChange={(e) => updateDraft(draft.uid, { t2iModel: e.target.value })}
-                        />
-                      </label>
-                    )}
-                    {draft.video && (
-                      <label className="grid gap-1">
-                        <span className="text-muted">{t("config.openai.videoModel")}</span>
-                        <input
-                          className="field py-1 font-mono text-xs"
-                          list={fetchedList.length > 0 ? `oa-models-${draft.uid}` : undefined}
-                          value={draft.videoModel}
-                          disabled={!!busy || shellLocked}
-                          onChange={(e) => updateDraft(draft.uid, { videoModel: e.target.value })}
-                        />
-                      </label>
-                    )}
-                    {draft.tts && (
-                      <>
-                        <label className="grid gap-1">
-                          <span className="text-muted">{t("config.openai.ttsModel")}</span>
-                          <input
-                            className="field py-1 font-mono text-xs"
-                            list={fetchedList.length > 0 ? `oa-models-${draft.uid}` : undefined}
-                            value={draft.ttsModel}
-                            disabled={!!busy || shellLocked}
-                            onChange={(e) => updateDraft(draft.uid, { ttsModel: e.target.value })}
-                          />
-                        </label>
-                        <label className="grid gap-1">
-                          <span className="text-muted">{t("config.openai.ttsVoice")}</span>
-                          <input
-                            className="field py-1 font-mono text-xs"
-                            value={draft.ttsVoice}
-                            disabled={!!busy || shellLocked}
-                            onChange={(e) => updateDraft(draft.uid, { ttsVoice: e.target.value })}
-                          />
-                        </label>
-                      </>
-                    )}
-                    {fetchedList.length > 0 && (
-                      <datalist id={`oa-models-${draft.uid}`}>
-                        {fetchedList.map((mId) => (
-                          <option key={mId} value={mId} />
-                        ))}
-                      </datalist>
-                    )}
-                  </div>
+                {draft.tts && (
+                  <label className="grid gap-1">
+                    <span className="text-muted">{t("config.openai.ttsVoice")}</span>
+                    <input
+                      className="field py-1 font-mono text-xs"
+                      value={draft.ttsVoice}
+                      disabled={!!busy || shellLocked}
+                      onChange={(e) => updateDraft(draft.uid, { ttsVoice: e.target.value })}
+                    />
+                  </label>
                 )}
-                {fetchedList.length > 0 && !shellLocked && (draft.t2i || draft.video || draft.tts) && (
-                  <div className="grid gap-1.5">
-                    <p className="text-[11px] text-muted">{t("config.openai.multiHint")}</p>
-                    {([["t2i", "t2iModel", "config.openai.t2iModel"], ["video", "videoModel", "config.openai.videoModel"], ["tts", "ttsModel", "config.openai.ttsModel"]] as const).map(([cap, field, label]) =>
-                      draft[cap] ? (
-                        <ChatModelPicker
-                          key={cap}
-                          title={t(label)}
-                          models={fetchedList}
-                          selected={draft[field].split(",").map((x) => x.trim()).filter(Boolean)}
-                          disabled={!!busy}
-                          onChange={(next) => updateDraft(draft.uid, { [field]: next.join(", ") })}
-                        />
-                      ) : null,
-                    )}
-                  </div>
-                )}
+                {(draft.t2i || draft.video || draft.tts) && <p className="text-[11px] text-muted">{t("config.openai.multiHint")}</p>}
 
                 <div className="grid gap-2 sm:grid-cols-2">
                   <label className="grid gap-1">

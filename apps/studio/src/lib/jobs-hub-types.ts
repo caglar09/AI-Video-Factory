@@ -9,6 +9,8 @@ export const HUB_GROUPS: Record<HubFilter, WorkStatusId[]> = {
 };
 /** Tek yanıtta en çok kaç iş döner; süzgeç uygulandıktan sonra kesilir. */
 export const HUB_LIMIT = 200;
+/** "Daha fazla göster" ile çıkılabilecek en büyük liste uzunluğu. */
+export const HUB_LIMIT_MAX = 2000;
 
 /** Taslağın nedeni: hiç başlamamış, yarıda bırakılmış ya da bağlı video silinmiş. */
 export type DraftReason = "notStarted" | "abandoned" | "videoMissing";
@@ -30,7 +32,8 @@ export interface HubItem {
   /** İşin kendi sayfası (video için bölüm, diğerleri için iş sayfası). */
   href: string;
   /** Günlüğün tamamının olduğu sayfa. */
-  logHref: string;
+  /** Günlüğün açıldığı yer; günlüğü olmayan işte yoktur. */
+  logHref?: string;
   /** Son günlük satırları (video bölümlerinin günlüğü bölüm sayfasındadır). */
   activity: WorkActivityEntry[];
 }

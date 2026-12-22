@@ -83,13 +83,57 @@ describe("jobs board", () => {
     }));
     renderIn(<JobsBoard />);
     fireEvent.click(await screen.findByRole("tab", { name: new RegExp(tr("jobs.hub.filter.draft")) }));
-    await waitFor(() => expect(screen.getByText(tr("jobs.hub.truncated", { n: 200 }))).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(tr("jobs.hub.truncated", { n: 2 }))).toBeTruthy());
     expect(screen.getAllByText(tr("jobs.hub.draft.abandoned")).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: /Job v/ }));
     expect(screen.getAllByText(tr("jobs.hub.draft.videoMissing")).length).toBeGreaterThan(0);
     expect(screen.getByText(tr("jobs.hub.noLogVideo"))).toBeTruthy();
     expect(screen.getByRole("link", { name: tr("jobs.hub.openLog") }).getAttribute("href")).toBe("/episodes/v#activity");
     expect((vi.mocked(fetch).mock.calls.at(-1)![0] as string)).toContain("filter=draft");
+  });
+
+  it("shows more jobs on request and keeps the panel on the first job of the new filter until one is picked", async () => {
+    const all = [item("r1", { status: "running", title: "Koşan" }), item("d1", { title: "Taslak iş" })];
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      calls.push(url);
+      const u = new URL(url, "http://x");
+      const filter = u.searchParams.get("filter") ?? "all";
+      const items = filter === "all" ? all : all.filter((i) => (filter === "draft" ? i.status === "draft" : i.status === "running"));
+      return json({ ...hub(all), items, truncated: u.searchParams.get("limit") === "200" });
+    }));
+    renderIn(<JobsBoard />);
+    fireEvent.click(await screen.findByRole("button", { name: tr("jobs.hub.showMore") }));
+    await waitFor(() => expect(calls.some((url) => url.includes("limit=400"))).toBe(true));
+    fireEvent.click(screen.getByRole("tab", { name: new RegExp(tr("jobs.hub.filter.draft")) }));
+    await waitFor(() => expect(calls.at(-1)).toContain("filter=draft&limit=200"));
+    expect((await screen.findAllByText("Taslak iş")).length).toBeGreaterThan(1);
+  });
+
+  it("drops the answer of a request sent for an old filter", async () => {
+    let calls = 0;
+    let releaseOld!: () => void;
+    vi.stubGlobal("fetch", vi.fn((url: string, init?: RequestInit) => {
+      calls += 1;
+      // 1. istek iptal edilse de sonradan yanıt verir; 2. istek iptalde hata verir; 3. istek normal döner.
+      if (calls === 1) return new Promise<Response>((resolve) => { releaseOld = () => resolve(json(hub([item("old", { title: "Eski liste" })]))); });
+      if (calls === 2) return new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+      return Promise.resolve(json(hub([item("new", { title: "Yeni liste" })])));
+    }));
+    renderIn(<JobsBoard />);
+    fireEvent.click(await screen.findByRole("tab", { name: new RegExp(tr("jobs.hub.filter.done")) }));
+    fireEvent.click(screen.getByRole("tab", { name: new RegExp(tr("jobs.hub.filter.waiting")) }));
+    expect((await screen.findAllByText("Yeni liste")).length).toBeGreaterThan(0);
+    await act(async () => { releaseOld(); });
+    expect(screen.queryByText("Eski liste")).toBeNull();
+    expect(screen.queryByText(tr("jobs.hub.loadFailed"))).toBeNull();
+  });
+
+  it("shows no log link for a job without a log", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(hub([item("bank", { kind: "character", status: "error", error: "x", logHref: undefined })]))));
+    renderIn(<JobsBoard />);
+    await screen.findAllByText("Job bank");
+    expect(screen.queryByRole("link", { name: tr("jobs.hub.openLog") })).toBeNull();
   });
 
   it("offers to create a job when there are none at all, and does not overlap polls", async () => {
@@ -216,6 +260,25 @@ describe("jobs board deletion", () => {
     fireEvent.click(screen.getByRole("button", { name: /Job g/ }));
     fireEvent.click(screen.getByRole("button", { name: tr("work.delete") }));
     expect(screen.getByRole("alertdialog").textContent).toContain(tr("work.delete.askAtlas", { title: "Job g" }));
+  });
+
+  it("splits a selection of more than 200 jobs into several requests and reports what was left", async () => {
+    const many = Array.from({ length: 201 }, (_, i) => item(`m${i}`, { status: "error", projectId: "p" }));
+    let calls = 0;
+    const reader = serve(many);
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method !== "DELETE") return reader(url);
+      calls++;
+      const body = JSON.parse(init.body as string) as { items: { id: string }[] };
+      return calls === 1 ? json({ results: body.items.map((i) => ({ id: i.id, ok: true })) }) : json({ error: "kilit" }, 409);
+    }));
+    renderIn(<JobsBoard />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: tr("jobs.hub.delete.selectAll", { n: 201 }) }));
+    fireEvent.click(screen.getByRole("button", { name: tr("jobs.hub.delete.selected", { n: 201 }) }));
+    await confirmAsk();
+    expect(deletes()).toHaveLength(2);
+    expect(JSON.parse((deletes()[0]![1] as RequestInit).body as string).items).toHaveLength(200);
+    expect(await screen.findByText(tr("jobs.hub.delete.partial", { ok: 200, failed: 1, reason: "kilit" }))).toBeTruthy();
   });
 
   it("names the videos in the bulk question, since their files are deleted too", async () => {

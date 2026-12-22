@@ -9,7 +9,7 @@ import { useI18n } from "./locale-provider";
 import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
 import { EmptyState, OutputCard, ToolForm } from "../ui/work-shell";
 import { StatusChip } from "../ui/status-chip";
-import { ModelPicker } from "../ui/model-picker";
+import { ModelPicker, withRoleModel } from "../ui/model-picker";
 import { ToolFlow } from "../ui/tool-flow";
 import type { AgentRole, ModelChoice } from "@ys/core";
 
@@ -111,7 +111,7 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
         </div>
         <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
         <ToolFlow tool="model3d" />
-      <ModelPicker roles={["model3d-designer"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => ({ ...current, [role]: model }))} />
+      <ModelPicker roles={["model3d-designer"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => withRoleModel(current, role, model))} />
         <div>
           <label className="label" htmlFor="prompt">{t("model3d.prompt")}</label>
           <textarea id="prompt" name="prompt" rows={4} required defaultValue={typeof initialInput?.prompt === "string" ? initialInput.prompt : ""} className="field" placeholder={t("model3d.promptPlaceholder")} />

@@ -202,7 +202,7 @@ describe("@ys/pipeline/service edge cases", () => {
     await expect(createNormalEpisode(deps, { topic: "K", motionMode: "vector", cardCharacters: ["x"] })).rejects.toThrow(/gerçekçi|realistic/);
     await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: ["a", "b", "c", "d", "e"] })).rejects.toThrow(/4/);
     const draft = await putReadyCard(store, "Taslak", { status: "draft" });
-    await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: [draft.id] })).rejects.toThrow(/kimlik kartı hazır değil/);
+    await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: [draft.id] })).rejects.toThrow(/gerçekçi görünümü hazır değil/);
     const ready = await putReadyCard(store, "Elif");
     const created = await createNormalEpisode(deps, { topic: "K", motionMode: "mixed", cardCharacters: [ready.id, ready.id, 5, ""] });
     expect((await repo.load(created.id)).input.cardCharacters).toEqual([ready.id]);

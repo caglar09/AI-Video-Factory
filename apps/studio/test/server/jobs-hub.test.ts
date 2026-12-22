@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHARACTER_BANK_ID, CharacterRepository, ProjectRepo, STAGES, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
-import { resetStudio } from "./fakes.ts";
+import { lastChild, resetStudio } from "./fakes.ts";
 
 vi.mock("server-only", () => ({}));
 vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ locale: "tr" }) }));
@@ -149,10 +149,12 @@ describe("jobs hub", () => {
     expect(hub.counts.running).toBeGreaterThan(0);
   });
 
-  it("keeps listing when one lock file cannot be read", async () => {
+  it("keeps listing when one lock file cannot be read and does not call that job stopped", async () => {
     const projects = new ProjectRepo(server.store());
     const project = await projects.create("Locks");
     const work = await projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 });
+    work.activeStage = "generate";
+    await projects.saveWork(work);
     const ok = await projects.createWork(project.id, "photo", { prompt: "y", budgetUsd: 1 });
     await projects.createWork(project.id, "video", { episodeId: "ep-lock", preset: "youtube", characterIds: [] });
     const original = server.store().get.bind(server.store());
@@ -163,6 +165,42 @@ describe("jobs hub", () => {
     });
     const hub = await hubLib.loadJobsHub("tr", "all", NOW);
     expect(hub.items.map((item) => item.id)).toEqual(expect.arrayContaining([work.id, ok.id]));
+    expect(hub.items.find((item) => item.id === work.id)?.status).toBe("running");
+  });
+
+  it("lists a failed character bank drawing job as an error without a log link", async () => {
+    server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
+    lastChild().emit("close", 1);
+    const hub = await hubLib.loadJobsHub("tr", "all", NOW);
+    const failed = hub.items.find((item) => item.id === CHARACTER_BANK_ID);
+    expect(failed).toMatchObject({ status: "error", error: expect.stringContaining("Karakter çizimi") });
+    expect(failed?.logHref).toBeUndefined();
+  });
+
+  it("deletes a failed character bank drawing job by dropping it from the list", async () => {
+    server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
+    lastChild().emit("close", 1);
+    const res = await hubRoute.DELETE(req("DELETE", { items: [{ id: CHARACTER_BANK_ID }] }, TR, "http://localhost:3100/api/jobs/hub"));
+    expect((await res.json()).results).toEqual([{ id: CHARACTER_BANK_ID, ok: true }]);
+    hubLib.resetJobsHubCache();
+    expect((await hubLib.loadJobsHub("tr", "all", NOW)).items.some((item) => item.id === CHARACTER_BANK_ID)).toBe(false);
+  });
+
+  it("shares a running scan and starts the cache time when it ends", async () => {
+    const list = vi.spyOn(ProjectRepo.prototype, "list");
+    const [a, b] = await Promise.all([hubLib.loadJobsHubCached("tr"), hubLib.loadJobsHubCached("tr", "done")]);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(a.counts).toEqual(b.counts);
+    list.mockRejectedValueOnce(new Error("store down"));
+    vi.setSystemTime(NOW + 3000);
+    await expect(hubLib.loadJobsHubCached("tr")).rejects.toThrow("store down");
+    await expect(hubLib.loadJobsHubCached("tr")).resolves.toBeTruthy();
+  });
+
+  it("returns more jobs when a larger limit is asked", async () => {
+    const hub = await hubLib.loadJobsHub("tr", "all", NOW, 1);
+    expect(hub.items).toHaveLength(1);
+    expect(hub.truncated).toBe(hub.counts.total > 1);
   });
 
   it.each([300, 1000])("cuts to the limit only after filtering and says so when truncated (%i works)", async (total) => {
@@ -200,6 +238,9 @@ describe("jobs hub", () => {
     expect(Object.keys(summary)).toEqual(["counts"]);
     const projectsList = vi.spyOn(ProjectRepo.prototype, "list");
     await get("?filter=done");
+    expect((await (await get("?limit=1")).json()).items.length).toBeLessThanOrEqual(1);
+    await get("?limit=abc");
+    await get("?limit=999999");
     await get("?filter=nonsense");
     expect(projectsList).not.toHaveBeenCalled();
     hubLib.resetJobsHubCache();

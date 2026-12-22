@@ -54,7 +54,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               </div>
             </div>
           )}
-          <main id="main" tabIndex={-1} className="mx-auto max-w-screen-2xl px-4 py-8 pb-24 md:pb-8 focus:outline-none">{children}</main>
+          <main id="main" tabIndex={-1} className="mx-auto max-w-screen-2xl px-4 py-8 pb-24 xl:pb-8 focus:outline-none">{children}</main>
         </LocaleProvider>
       </body>
     </html>

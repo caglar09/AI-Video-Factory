@@ -12,6 +12,7 @@ import {
   buildNetworkOptions,
   openAiAuthHeaders,
   openAiBaseRoot,
+  OpenAiHttpError,
   openAiRequest,
   openAiRequestJson,
   resolveInstanceKey,
@@ -258,10 +259,8 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
       throw new LocalizedError(msg("gw.openai.missingText"));
     }
     // Bölüm girdisindeki req.voiceId ElevenLabs/Gemini ses kimliği taşır; her zaman örneğin kendi ttsVoice ayarı kullanılır.
+    // Boşsa `voice` alanı hiç gönderilmez: sunucu (ör. OmniRoute) modelin varsayılan sesini seçer.
     const voice = this.instance.models.ttsVoice;
-    if (!voice) {
-      throw new LocalizedError(msg("gw.openai.missingVoice"));
-    }
 
     const networkOpts = buildNetworkOptions(ctx.fetch, this.opts, {
       timeoutMs: OPENAI_TTS_TIMEOUT_MS,
@@ -277,13 +276,21 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
         body: JSON.stringify({
           model: this.model,
           input: req.text,
-          voice,
+          ...(voice ? { voice } : {}),
           response_format: "wav",
         }),
         signal: ctx.signal,
       },
       networkOpts,
-    );
+    ).catch((err: unknown) => {
+      // Ses kimliği boşken sunucu 400/422 dönerse asıl hata korunur, yanına ne yapılacağı eklenir.
+      if (!voice && err instanceof OpenAiHttpError && (err.status === 400 || err.status === 422)) {
+        throw new LocalizedError(
+          msg("gw.openai.ttsVoiceHint", { status: err.status, host: err.host, reason: err.reason ?? msg("gw.noDetails") }),
+        );
+      }
+      throw err;
+    });
 
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (bytes.byteLength === 0) {
