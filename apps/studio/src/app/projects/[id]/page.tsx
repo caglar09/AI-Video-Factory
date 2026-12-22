@@ -188,12 +188,13 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
             {recentOutputs.map((item) => (
               <div key={item.id} className="min-w-0 overflow-hidden rounded-xl border border-line bg-panel-2">
                 {item.media === "model3d" ? (
-                  <Link
+                  /* İşi silinmiş çıktının "kaynak iş" bağlantısı olmaz (sayfa bulunamaz). */
+                  works.some((w) => w.work.id === item.source.workId) ? <Link
                     href={`/projects/${item.source.projectId}/works/${item.source.workId}`}
                     className="flex aspect-square items-center justify-center text-xs font-medium text-accent hover:bg-panel"
                   >
                     3D · GLB
-                  </Link>
+                  </Link> : <span className="flex aspect-square items-center justify-center text-xs font-medium text-muted">3D · GLB</span>
                 ) : item.source.kind === "game-asset" ? (
                   <div className="flex aspect-square w-full items-center justify-center bg-panel p-2">
                     <img src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} className="h-full w-full object-contain" />

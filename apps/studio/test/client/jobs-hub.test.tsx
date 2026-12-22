@@ -177,6 +177,134 @@ describe("jobs board", () => {
   });
 });
 
+describe("jobs board deletion", () => {
+  const all = [
+    item("run", { status: "running", title: "Evliya" }),
+    item("ok", { status: "done" }),
+    item("bad", { status: "error", projectId: "p" }),
+    item("new", { projectId: "p" }),
+  ];
+  const deletes = () => vi.mocked(fetch).mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "DELETE");
+  const setup = (answer: (body: { items: { id: string; projectId?: string }[] }) => Response | Promise<Response>) => {
+    const reader = serve(all);
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => init?.method === "DELETE" ? answer(JSON.parse(init.body as string)) : reader(url)));
+  };
+  const confirmAsk = async () => { await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("home.delete.yes") }))); };
+
+  it("selects every deletable job, deletes them in one request and keeps running and finished jobs out of it", async () => {
+    setup((body) => json({ results: body.items.map((i) => ({ id: i.id, ok: true })) }));
+    renderIn(<JobsBoard />);
+    const selectAll = await screen.findByRole("checkbox", { name: tr("jobs.hub.delete.selectAll", { n: 2 }) });
+    expect(screen.queryByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Evliya" }) })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job ok" }) })).toBeNull();
+    fireEvent.click(selectAll);
+    fireEvent.click(selectAll);
+    expect(screen.queryByRole("button", { name: tr("jobs.hub.delete.selected", { n: 2 }) })).toBeNull();
+    fireEvent.click(selectAll);
+    fireEvent.click(screen.getByRole("button", { name: tr("jobs.hub.delete.selected", { n: 2 }) }));
+    fireEvent.click(screen.getByRole("button", { name: tr("home.delete.no") }));
+    expect(deletes()).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: tr("jobs.hub.delete.selected", { n: 2 }) }));
+    await confirmAsk();
+    expect(JSON.parse((deletes()[0]![1] as RequestInit).body as string)).toEqual({ items: [{ id: "bad", projectId: "p" }, { id: "new", projectId: "p" }] });
+    expect(await screen.findByText(tr("jobs.hub.delete.done", { n: 2 }))).toBeTruthy();
+  });
+
+  it("deletes one job from its detail and keeps the failed ones marked after a partial result", async () => {
+    setup((body) => json({ results: body.items.map((i, n) => (n === 0 && body.items.length === 2 ? { id: i.id, ok: false, title: "Job bad", error: "kilitli" } : { id: i.id, ok: true })) }));
+    renderIn(<JobsBoard />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job bad" }) }));
+    fireEvent.click(screen.getByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job new" }) }));
+    fireEvent.click(screen.getByRole("button", { name: tr("jobs.hub.delete.selected", { n: 2 }) }));
+    await confirmAsk();
+    expect(await screen.findByText(tr("jobs.hub.delete.partial", { ok: 1, failed: 1, reason: "Job bad: kilitli" }))).toBeTruthy();
+    expect((screen.getByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job bad" }) }) as HTMLInputElement).checked).toBe(true);
+    // Tek iş: ayrıntıdan.
+    fireEvent.click(screen.getByRole("button", { name: /Job new/ }));
+    fireEvent.click(screen.getByRole("button", { name: tr("work.delete") }));
+    fireEvent.click(screen.getByRole("button", { name: tr("home.delete.no") }));
+    fireEvent.click(screen.getByRole("button", { name: tr("work.delete") }));
+    await confirmAsk();
+    expect(JSON.parse((deletes().at(-1)![1] as RequestInit).body as string)).toEqual({ items: [{ id: "new", projectId: "p" }] });
+  });
+
+  it("closes the single-delete question when another job is picked or after a deletion", async () => {
+    const list = [item("bad", { status: "error", projectId: "p" }), item("new", { projectId: "p" })];
+    const reader = serve(list);
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => init?.method === "DELETE" ? json({ results: [{ id: "bad", ok: true }] }) : reader(url)));
+    renderIn(<JobsBoard />);
+    fireEvent.click(await screen.findByRole("button", { name: /Job bad/ }));
+    fireEvent.click(screen.getByRole("button", { name: tr("work.delete") }));
+    expect(screen.getByRole("alertdialog", { name: tr("work.delete") })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Job new/ }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: tr("work.delete") }));
+    fireEvent.click(screen.getByRole("button", { name: /Job bad/ }));
+    fireEvent.click(screen.getByRole("button", { name: tr("work.delete") }));
+    await confirmAsk();
+    // Silmeden sonra seçim sıradaki işe geçer; onun sorusu kapalı kalır (ikinci tıklama onu silmez).
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(deletes()).toHaveLength(1);
+  });
+
+  it("names game-asset atlases in the bulk question and closes the question when nothing is marked", async () => {
+    const list = [item("g", { kind: "game-asset", status: "error", projectId: "p" }), item("q", { status: "error", projectId: "p" })];
+    vi.stubGlobal("fetch", serve(list));
+    renderIn(<JobsBoard />);
+    const box = await screen.findByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job g" }) });
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: tr("jobs.hub.delete.selected", { n: 1 }) }));
+    expect(screen.getByRole("alertdialog").textContent).toContain(tr("jobs.hub.delete.atlasNote"));
+    fireEvent.click(box);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Job g/ }));
+    fireEvent.click(screen.getByRole("button", { name: tr("work.delete") }));
+    expect(screen.getByRole("alertdialog").textContent).toContain(tr("work.delete.askAtlas", { title: "Job g" }));
+  });
+
+  it("splits a selection of more than 200 jobs into several requests and reports what was left", async () => {
+    const many = Array.from({ length: 201 }, (_, i) => item(`m${i}`, { status: "error", projectId: "p" }));
+    let calls = 0;
+    const reader = serve(many);
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method !== "DELETE") return reader(url);
+      calls++;
+      const body = JSON.parse(init.body as string) as { items: { id: string }[] };
+      return calls === 1 ? json({ results: body.items.map((i) => ({ id: i.id, ok: true })) }) : json({ error: "kilit" }, 409);
+    }));
+    renderIn(<JobsBoard />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: tr("jobs.hub.delete.selectAll", { n: 201 }) }));
+    fireEvent.click(screen.getByRole("button", { name: tr("jobs.hub.delete.selected", { n: 201 }) }));
+    await confirmAsk();
+    expect(deletes()).toHaveLength(2);
+    expect(JSON.parse((deletes()[0]![1] as RequestInit).body as string).items).toHaveLength(200);
+    expect(await screen.findByText(tr("jobs.hub.delete.partial", { ok: 200, failed: 1, reason: "kilit" }))).toBeTruthy();
+  });
+
+  it("names the videos in the bulk question, since their files are deleted too", async () => {
+    const list = [item("v", { kind: "video", status: "error", href: "/episodes/v" }), item("p", { status: "error", projectId: "p" })];
+    vi.stubGlobal("fetch", serve(list));
+    renderIn(<JobsBoard />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: tr("jobs.hub.delete.selectAll", { n: 2 }) }));
+    fireEvent.click(screen.getByRole("button", { name: tr("jobs.hub.delete.selected", { n: 2 }) }));
+    expect(screen.getByRole("alertdialog").textContent).toContain(tr("jobs.hub.delete.askVideos", { n: 2, v: 1 }));
+  });
+
+  it("shows the server's error, a generic one for odd answers and for network failures", async () => {
+    let mode = 0;
+    setup(() => (mode === 0 ? json({ error: "Önce çalışan iş bitmeli" }, 409) : mode === 1 ? json({}, 200) : Promise.reject(new Error("net"))));
+    renderIn(<JobsBoard />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job bad" }) }));
+    for (const expected of ["Önce çalışan iş bitmeli", tr("common.actionFailed"), tr("common.actionFailed")]) {
+      fireEvent.click(screen.getByRole("button", { name: tr("jobs.hub.delete.selected", { n: 1 }) }));
+      await confirmAsk();
+      await waitFor(() => expect(screen.getByRole("status").textContent).toBe(expected));
+      mode++;
+      if (mode < 3) await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("home.delete.no") })));
+    }
+  });
+});
+
 describe("jobs indicator", () => {
   it("stays hidden when nothing needs attention and links to the jobs page otherwise", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ counts: { running: 0, waiting: 0, error: 0 } })));

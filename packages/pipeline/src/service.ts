@@ -49,6 +49,7 @@ import {
   estimateEpisode,
   progressOf,
   runStatusOf,
+  STALL_AFTER_MS,
   type EpisodeEstimate,
   type EstimateContext,
   withRouting,
@@ -83,7 +84,8 @@ import {
 import { episodeRevision } from "./summaries.ts";
 import { exportIdentity } from "./quality.ts";
 import { loadCardCharacter } from "./card-refs.ts";
-import { getOrCreateGeneralProject, ProjectRepo } from "./works.ts";
+import { acquireLockForKey } from "./lock.ts";
+import { getOrCreateGeneralProject, listGallery, ProjectRepo } from "./works.ts";
 import { youtubeInput } from "./youtube.ts";
 import { createYoutubeShorts } from "./youtube-shorts.ts";
 import type { CliJobView } from "./cli-jobs.ts";
@@ -730,7 +732,14 @@ export async function deleteVideoWorksForEpisode(store: AssetStore, id: string):
   for (const project of await projects.list()) {
     const linked = (await projects.listWorks(project.id)).filter((work) => work.kind === "video" && work.input.episodeId === id);
     for (const work of linked) await projects.deleteWork(project.id, work.id);
-    if (linked.some((work) => work.input.projectCreatedForEpisode === true) && (await projects.listWorks(project.id)).length === 0) {
+    // Otomatik proje yalnız bu videoyla açıldıysa, hâlâ otomatikse (kullanıcı normal projeye çevirmediyse), başka işi
+    // kalmadıysa ve galeride çıktısı yoksa silinir; yoksa foto gibi başka işlerin çıktıları da giderdi.
+    if (
+      linked.some((work) => work.input.projectCreatedForEpisode === true) &&
+      project.kind !== "standard" &&
+      (await projects.listWorks(project.id)).length === 0 &&
+      (await listGallery(store, { projectId: project.id })).length === 0
+    ) {
       await projects.delete(project.id);
     }
   }
@@ -762,6 +771,58 @@ export async function deleteEpisodeById(deps: DeleteEpisodeDeps, id: string): Pr
   await rm(deps.workDirOf(id), { recursive: true, force: true });
   await deleteEpisode(deps.store, id);
   await deleteVideoWorksForEpisode(deps.store, id);
+}
+
+export interface DeleteWorkDeps extends DeleteEpisodeDeps {
+  getJob: (id: string) => { status: string } | undefined;
+}
+
+/**
+ * Bir iş kaydını siler. Video işinde bağlı bölüm de gider (`deleteEpisodeById`); diğer işlerde yalnız iş klasörü
+ * silinir, galerideki çıktılar kalır. Çalışan iş (Studio işi ya da canlı kilit) silinmez: `api.busy`.
+ * Kayıt yoksa `ysHttpStatus: 404` taşıyan hata fırlatır.
+ */
+export async function deleteWorkById(deps: DeleteWorkDeps, projectId: string, workId: string): Promise<void> {
+  const projects = new ProjectRepo(deps.store);
+  const work = await projects.getWork(projectId, workId);
+  if (!work) throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
+  if (deps.getJob(workId)?.status === "running") throw new LocalizedError(msg("api.busy"));
+  // İş kilidi silme boyunca tutulur: araya giren bir çalıştırma yarım silinmiş işe yazmasın. Kilit dosyası okunamıyorsa
+  // (bozuk kayıt) iş yine silinebilir; bozuk kilit silmenin önünde durmaz. Video işinin bölümü kendi çalışma denetimini yapar.
+  const lockKey = `projects/${projectId}/works/${workId}/lock`;
+  let release: () => Promise<void> = async () => undefined;
+  try {
+    release = await acquireLockForKey(deps.store, `${projectId}/${workId}`, lockKey);
+  } catch (e) {
+    const key = isLocalizedError(e) ? e.text.key : undefined;
+    if (key === "err.lock.busy" || key === "err.lock.contended") throw new LocalizedError(msg("api.busy"));
+    if (key !== "err.lock.invalid") throw e;
+    // Bozuk kilit dosyası silmeyi tek başına engellemez, ama iş yakın zamanda canlılık gösterdiyse (aşama başlamış ve
+    // son kalp atışı yeni) çalışıyor olabilir: silme geri alınamaz, bu yüzden reddedilir.
+    const beat = work.heartbeatAt ? Date.parse(work.heartbeatAt) : NaN;
+    if (work.activeStage && Number.isFinite(beat) && Date.now() - beat <= STALL_AFTER_MS) throw new LocalizedError(msg("api.busy"));
+  }
+  const episodeId = work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
+  const stateKey = `projects/${projectId}/works/${workId}/state.json`;
+  try {
+    if (episodeId) {
+      try {
+        await deleteEpisodeById(deps, episodeId);
+      } catch (e) {
+        // Bölüm zaten silinmişse yalnız iş kaydı kalmıştır; onu aşağıda temizleriz.
+        if ((e as { ysHttpStatus?: unknown })?.ysHttpStatus !== 404) throw e;
+      }
+    }
+    deps.forgetJob(workId);
+    // Durum dosyası ve kilit en sona kalır: silme yarıda kesilirse iş listede görünür ve yeniden denenebilir.
+    for (const key of await deps.store.list(`projects/${projectId}/works/${workId}/`)) {
+      if (key !== stateKey && key !== lockKey) await deps.store.delete(key);
+    }
+  } finally {
+    await release().catch(() => undefined);
+  }
+  await deps.store.delete(lockKey);
+  await projects.deleteWork(projectId, workId);
 }
 
 export type EpisodeAction =
