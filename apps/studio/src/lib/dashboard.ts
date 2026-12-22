@@ -3,8 +3,6 @@ import type { GalleryItem, Msg, WorkKindId } from "@ys/core";
 import {
   CharacterRepository,
   isAutoVideoProject,
-  liveLock,
-  liveLockForKey,
   ProjectRepo,
   queryGallery,
   summaryStatus,
@@ -14,7 +12,8 @@ import {
   type WorkState,
   type WorkStatusId,
 } from "@ys/pipeline/light";
-import { getJob, ledgerEntries, repo, store } from "./server";
+import { collectRunningAndLocked } from "./projects";
+import { ledgerEntries, repo, store } from "./server";
 
 const DASHBOARD_LIMIT = 8;
 const OUTPUT_LIMIT = 6;
@@ -123,21 +122,7 @@ export async function loadDashboardData(now = new Date()): Promise<DashboardData
   }
 
   const allWorks = worksByProject.flat();
-  const runningWorkIds = new Set<string>();
-  const lockedWorkIds = new Set<string>();
-  await Promise.all(
-    allWorks.map(async (work) => {
-      if (getJob(work.id)?.status === "running") runningWorkIds.add(work.id);
-      if (await liveLockForKey(storage, `${work.projectId}/${work.id}`, `projects/${work.projectId}/works/${work.id}/lock`)) {
-        lockedWorkIds.add(work.id);
-      }
-      if (work.kind === "video") {
-        const episodeId = String(work.input.episodeId);
-        if (getJob(episodeId)?.status === "running") runningWorkIds.add(work.id);
-        if (await liveLock(storage, episodeId)) lockedWorkIds.add(work.id);
-      }
-    }),
-  );
+  const { runningWorkIds, lockedWorkIds } = await collectRunningAndLocked(allWorks);
 
   const waitingItems: DashboardAttentionItem[] = [];
   const errorItems: DashboardAttentionItem[] = [];

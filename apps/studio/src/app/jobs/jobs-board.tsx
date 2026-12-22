@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { HUB_FILTERS, HUB_LIMIT, type HubData, type HubFilter, type HubItem } from "../../lib/jobs-hub-types";
+import { HUB_FILTERS, HUB_LIMIT, HUB_LIMIT_MAX, type HubData, type HubFilter, type HubItem } from "../../lib/jobs-hub-types";
 import type { MessageKey } from "../../lib/i18n";
 import { resolveStageLabel } from "../../lib/work-failure";
 import { ActivityLine } from "../../ui/activity-log";
@@ -18,45 +18,49 @@ export function JobsBoard() {
   const [hub, setHub] = useState<HubData>();
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<HubFilter>("all");
+  const [limit, setLimit] = useState(HUB_LIMIT);
+  // Yalnız kullanıcının kendi seçtiği iş sabitlenir; seçmediyse panel her zaman listenin ilk işini gösterir.
   const [selectedId, setSelectedId] = useState<string>();
   // Seçili iş süzgeçten çıksa da ayrıntısı açık kalır: son görülen hâli burada tutulur.
   const [pinned, setPinned] = useState<HubItem>();
   const inFlight = useRef(false);
 
+  const abort = useRef<AbortController>(undefined);
+
   const load = useCallback(async () => {
     // Önceki istek bitmeden yenisi gönderilmez (yavaş taramada istekler üst üste binmesin).
     if (inFlight.current) return;
     inFlight.current = true;
+    const controller = new AbortController();
+    abort.current = controller;
     try {
-      const res = await fetch(`/api/jobs/hub?filter=${filter}`);
+      const res = await fetch(`/api/jobs/hub?filter=${filter}&limit=${limit}`, { signal: controller.signal });
       if (!res.ok) throw new Error("hub");
-      setHub((await res.json()) as HubData);
-      setFailed(false);
-    } catch { setFailed(true); } finally { inFlight.current = false; }
-  }, [filter]);
+      const body = (await res.json()) as HubData;
+      if (!controller.signal.aborted) { setHub(body); setFailed(false); }
+    } catch { if (!controller.signal.aborted) setFailed(true); } finally { if (abort.current === controller) inFlight.current = false; }
+  }, [filter, limit]);
   useEffect(() => {
     void load();
     const timer = setInterval(() => void load(), POLL_MS);
-    return () => clearInterval(timer);
+    // Süzgeç değişince süren eski istek iptal edilir; eski liste yeni süzgecin yerine yazılmaz.
+    return () => { clearInterval(timer); abort.current?.abort(); inFlight.current = false; };
   }, [load]);
 
   const shown = hub?.items ?? [];
   const fresh = shown.find((item) => item.id === selectedId);
   useEffect(() => { if (fresh) setPinned(fresh); }, [fresh]);
-  // Kullanıcı seçmediyse ilk iş seçilmiş sayılır; süzgeç değişince ayrıntı başka işe kaymaz.
-  const first = shown[0];
-  useEffect(() => { if (!selectedId && first) { setSelectedId(first.id); setPinned(first); } }, [selectedId, first]);
   const selected = fresh ?? (selectedId ? pinned : undefined) ?? shown[0];
   const countOf = (f: HubFilter) => !hub ? 0 : f === "all" ? hub.counts.total : hub.counts[f];
 
   return <section className="grid gap-4">
     <div role="tablist" aria-label={t("jobs.hub.title")} className="flex flex-wrap gap-2">
-      {HUB_FILTERS.map((f) => <button key={f} type="button" role="tab" aria-selected={filter === f} className={`${filter === f ? "btn-primary" : "btn-ghost"} px-3 py-1.5 text-xs`} onClick={() => setFilter(f)}>{t(`jobs.hub.filter.${f}` as MessageKey)} ({countOf(f)})</button>)}
+      {HUB_FILTERS.map((f) => <button key={f} type="button" role="tab" aria-selected={filter === f} className={`${filter === f ? "btn-primary" : "btn-ghost"} px-3 py-1.5 text-xs`} onClick={() => { setFilter(f); setLimit(HUB_LIMIT); }}>{t(`jobs.hub.filter.${f}` as MessageKey)} ({countOf(f)})</button>)}
     </div>
     {failed && <p role="alert" className="text-sm text-bad">{t("jobs.hub.loadFailed")}</p>}
     {!hub && !failed && <p role="status" className="text-sm text-muted">{t("jobs.hub.loading")}</p>}
     {hub && !shown.length && <div className="card grid gap-2 text-sm text-muted"><p>{t(hub.counts.total ? "jobs.hub.empty" : "jobs.hub.emptyAll")}</p><Link className="btn-primary w-fit px-3 py-1.5" href="/create">{t("jobs.hub.create")}</Link></div>}
-    {hub?.truncated && <p className="text-xs text-muted">{t("jobs.hub.truncated", { n: HUB_LIMIT })}</p>}
+    {hub?.truncated && <p className="flex flex-wrap items-center gap-3 text-xs text-muted">{t("jobs.hub.truncated", { n: shown.length })}{limit < HUB_LIMIT_MAX && <button type="button" className="btn-ghost px-3 py-1" onClick={() => setLimit((current) => Math.min(current + HUB_LIMIT, HUB_LIMIT_MAX))}>{t("jobs.hub.showMore")}</button>}</p>}
     {selected && <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <ul className="grid content-start gap-2" aria-label={t("jobs.hub.list")}>
         {shown.map((item) => <li key={item.id}>
@@ -100,7 +104,7 @@ function JobDetail({ item, outside }: { item: HubItem; outside: boolean }) {
     <p className="text-sm">{summaryLine(item, t)}</p>
     {item.status === "stalled" && <p className="text-sm text-muted">{t("jobs.hub.stalledHelp")}</p>}
     {item.status === "waiting" && <p className="text-sm text-muted">{t("jobs.hub.waitingHelp")}</p>}
-    <div className="flex flex-wrap gap-3 text-sm"><Link className="btn-primary px-3 py-1.5" href={item.href}>{t("jobs.hub.open")}</Link><Link className="text-accent underline" href={item.logHref}>{t("jobs.hub.openLog")}</Link></div>
+    <div className="flex flex-wrap gap-3 text-sm"><Link className="btn-primary px-3 py-1.5" href={item.href}>{t("jobs.hub.open")}</Link>{item.logHref && <Link className="text-accent underline" href={item.logHref}>{t("jobs.hub.openLog")}</Link>}</div>
     <div>
       <h3 className="text-sm font-medium">{t("jobs.hub.recent")}</h3>
       {item.activity.length ? <ul className="mt-1 divide-y divide-line/40">{item.activity.map((entry, i) => <ActivityLine key={`${entry.at}-${i}`} entry={entry} />)}</ul> : <p className="mt-1 text-sm text-muted">{t(item.kind === "video" ? "jobs.hub.noLogVideo" : "jobs.hub.noEvents")}</p>}
