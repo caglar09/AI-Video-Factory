@@ -522,6 +522,21 @@ export async function updateGalleryItem(store: AssetStore, value: GalleryItem): 
   await mutateGalleryIndex(store, (index) => upsertGalleryIndexItem(index, galleryIndexItem(item)));
 }
 
+/** Çıktının adını değiştirir (Stüdyo kartının "Adını değiştir" seçeneği). Boş ad reddedilir, ad en çok 120 karakter. */
+export async function renameGalleryItem(store: AssetStore, id: string, title: string): Promise<GalleryItem> {
+  if (!GALLERY_ITEM_ID.test(id)) throw new LocalizedError(msg("err.gallery.notFound", { id }));
+  const name = title.trim().slice(0, GALLERY_TITLE_MAX);
+  if (!name) throw new LocalizedError(msg("err.gallery.titleEmpty"));
+  const parsed = GalleryItem.safeParse(await getJson<unknown>(store, `gallery/items/${id}.json`).catch(() => null));
+  if (!parsed.success) throw new LocalizedError(msg("err.gallery.notFound", { id }));
+  const item = { ...parsed.data, title: name };
+  await updateGalleryItem(store, item);
+  return item;
+}
+
+/** Çıktı adının üst sınırı. */
+export const GALLERY_TITLE_MAX = 120;
+
 export async function addGalleryItem(store: AssetStore, bytes: Uint8Array, meta: GalleryInput): Promise<GalleryItem> {
   validateId(meta.source.projectId);
   validateId(meta.source.workId);
