@@ -278,9 +278,10 @@ describe("OpenAiCompatTtsAdapter (tts)", () => {
     await expect(tts.generate({ capability: "tts", quality: "draft", text: "  " }, { fetch: mockFetch(() => new Response()).fetch })).rejects.toMatchObject({
       text: { key: "gw.openai.missingText" },
     });
-    await expect(noVoice.generate({ capability: "tts", quality: "draft", text: "hi" }, { fetch: mockFetch(() => new Response()).fetch })).rejects.toMatchObject({
-      text: { key: "gw.openai.missingVoice" },
-    });
+    // Ses kimliği boşsa istekte `voice` alanı hiç yer almaz (sunucu modelin varsayılan sesini seçer).
+    const mNoVoice = mockFetch(() => new Response(new Uint8Array([1, 2, 3, 4]), { headers: { "content-type": "audio/wav" } }));
+    await noVoice.generate({ capability: "tts", quality: "draft", text: "hi" }, { fetch: mNoVoice.fetch });
+    expect(JSON.parse(String(mNoVoice.calls[0]!.init.body))).toEqual({ model: "kokoro", input: "hi", response_format: "wav" });
     await expect(
       tts.generate({ capability: "tts", quality: "draft", text: "hi" }, { fetch: mockFetch(() => new Response(new Uint8Array([]))).fetch }),
     ).rejects.toMatchObject({ text: { key: "gw.openai.noAudio" } });
@@ -466,7 +467,7 @@ describe("probeOpenAiModels, key rotation, router ranking and registry wiring", 
       ),
     ).rejects.toMatchObject({ text: { key: "api.config.openaiResponseTooLarge" } });
 
-    // tts etkin ama ttsVoice eksikse adaptör kurulmaz ve skipped içinde "ttsVoice missing" yer alır.
+    // tts etkin ve ttsVoice boşsa adaptör yine kurulur; model adı yoksa kurulmaz.
     const missingVoiceBuilt = buildOpenAiCompatProviders(
       {},
       {
@@ -476,8 +477,8 @@ describe("probeOpenAiModels, key rotation, router ranking and registry wiring", 
         ],
       },
     );
-    expect(missingVoiceBuilt.providers).toEqual([]);
-    expect(missingVoiceBuilt.skipped.map((s) => formatText("en", s))).toEqual(["openai:no-voice:tts (ttsVoice missing)"]);
+    expect(missingVoiceBuilt.providers).toHaveLength(1);
+    expect(missingVoiceBuilt.skipped).toEqual([]);
   });
 });
 

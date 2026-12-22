@@ -90,12 +90,10 @@ export const GATEWAY_MESSAGES = {
   "gw.openai.noImage": { tr: "OpenAI uyumlu sağlayıcı görsel döndürmedi ({reason})", en: "OpenAI-compatible provider returned no image ({reason})" },
   "gw.openai.badImage": { tr: "OpenAI uyumlu görsel indirme geçersiz içerik döndürdü ({mimeType})", en: "OpenAI-compatible image download returned invalid content ({mimeType})" },
   "gw.openai.missingText": { tr: "OpenAI uyumlu TTS için metin gerekli", en: "OpenAI-compatible TTS requires text" },
-  "gw.openai.missingVoice": { tr: "OpenAI uyumlu TTS için ses kimliği gerekli", en: "OpenAI-compatible TTS requires a voice identifier" },
   "gw.openai.noAudio": { tr: "OpenAI uyumlu TTS ses döndürmedi", en: "OpenAI-compatible TTS returned no audio" },
   "gw.openai.noVideo": { tr: "OpenAI uyumlu sağlayıcı video döndürmedi ({reason})", en: "OpenAI-compatible provider returned no video ({reason})" },
   "gw.openai.badVideo": { tr: "OpenAI uyumlu video indirme geçersiz içerik döndürdü ({mimeType})", en: "OpenAI-compatible video download returned invalid content ({mimeType})" },
   "gw.openai.videoFailed": { tr: "OpenAI uyumlu video işi başarısız oldu ({reason})", en: "OpenAI-compatible video job failed ({reason})" },
-  "gw.skip.openaiTtsVoice": { tr: "openai:{id}:tts (ttsVoice missing)", en: "openai:{id}:tts (ttsVoice missing)" },
   "gw.skip.omniroute": {
     tr: "omniroute:* (OMNIROUTE_IMAGE_MODEL yok)",
     en: "omniroute:* (no OMNIROUTE_IMAGE_MODEL)",

@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
-import { ChatModelPicker, groupModels, modelGroupOf } from "../../src/app/models/chat-model-picker.tsx";
+import { ModelMultiSelect as ChatModelPicker, groupModels, modelGroupOf } from "../../src/app/models/chat-model-picker.tsx";
 import { renderIn } from "./fixtures.tsx";
 
 afterEach(cleanup);
@@ -11,7 +11,7 @@ const MODELS = ["auto/fast", "auto/best", "cc/sonnet", "claude/opus", "plain"];
 
 function Host({ disabled }: { disabled?: boolean }) {
   const [sel, setSel] = useState<string[]>(["plain"]);
-  return <ChatModelPicker models={MODELS} selected={sel} disabled={disabled} onChange={setSel} />;
+  return <ChatModelPicker label="Model" models={MODELS} selected={sel} disabled={disabled} onChange={setSel} />;
 }
 
 describe("ChatModelPicker", () => {
@@ -25,30 +25,34 @@ describe("ChatModelPicker", () => {
     expect(groupModels(["a/x", "z"], "ZZ")).toEqual([]);
   });
 
-  it("collapses groups, searches, selects and clears", () => {
+  it("picks from the dropdown, adds custom names, removes and sets default", () => {
     renderIn(<Host />);
-    expect(screen.queryByLabelText("auto/fast")).toBeNull();
-    fireEvent.click(screen.getByText(/^▸ auto/));
-    fireEvent.click(screen.getByLabelText("auto/fast"));
-    expect(screen.getAllByText("auto/fast").length).toBeGreaterThan(1);
-    fireEvent.click(screen.getByLabelText("auto/fast"));
-    fireEvent.click(screen.getByText(/^▾ auto/));
-    expect(screen.queryByLabelText("auto/fast")).toBeNull();
-
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "opus" } });
-    expect(screen.getByLabelText("claude/opus")).toBeTruthy();
-    expect(screen.queryByLabelText("cc/sonnet")).toBeNull();
-    fireEvent.click(screen.getByText("Görünenleri seç"));
-    expect((screen.getByLabelText("claude/opus") as HTMLInputElement).checked).toBe(true);
-    fireEvent.click(screen.getByText("Görünenleri temizle"));
-    expect((screen.getByLabelText("claude/opus") as HTMLInputElement).checked).toBe(false);
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "zzz" } });
-    expect(screen.getByText("Aramaya uyan model yok.")).toBeTruthy();
+    const box = screen.getByRole("combobox");
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "opus" } });
+    fireEvent.click(screen.getByRole("option", { name: "claude/opus" }));
+    expect(screen.getByText("varsayılan")).toBeTruthy();
+    fireEvent.change(box, { target: { value: "zzz" } });
+    expect(screen.getByRole("option", { name: /zzz/ })).toBeTruthy();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getByText("zzz")).toBeTruthy();
+    fireEvent.change(box, { target: { value: "auto/f" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getByText("auto/fast")).toBeTruthy();
+    fireEvent.change(box, { target: { value: "cc/sonnet" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getByText("cc/sonnet")).toBeTruthy();
+    fireEvent.keyDown(box, { key: "Escape" });
+    fireEvent.keyDown(box, { key: "Backspace" });
+    expect(screen.queryByText("cc/sonnet")).toBeNull();
+    fireEvent.click(screen.getAllByTitle("Kaldır")[0]!);
+    fireEvent.blur(box);
   });
 
-  it("removes a pinned selection and shows the empty state", () => {
-    renderIn(<Host />);
-    fireEvent.click(screen.getByTitle("Kaldır"));
-    expect(screen.getByText("Henüz seçili model yok.")).toBeTruthy();
+  it("truncates huge lists and works with disabled", () => {
+    const many = Array.from({ length: 100 }, (_, i) => `m/${i}`);
+    renderIn(<ChatModelPicker label="X" models={many} selected={[]} onChange={() => {}} />);
+    fireEvent.focus(screen.getByRole("combobox"));
+    expect(screen.getByText(/^20 /)).toBeTruthy();
   });
 });

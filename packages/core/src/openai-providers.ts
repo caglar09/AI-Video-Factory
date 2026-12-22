@@ -591,7 +591,6 @@ export function normalizeOpenAiProvider(raw: unknown, options: OpenAiUrlValidati
   if (capabilities.i2i && !capabilities.t2i) throw new LocalizedError(msg("api.config.openaiI2iNeedsT2i", { id }));
   if (capabilities.tts) {
     if (tts === undefined) throw new LocalizedError(msg("api.config.openaiMissingTtsModel", { id }));
-    if (ttsVoice === undefined) throw new LocalizedError(msg("api.config.openaiMissingTtsVoice", { id }));
     if (billing.kind === "paid" && billing.ttsPer1kChars === undefined) {
       throw new LocalizedError(msg("api.config.openaiMissingPaidPrice", { id }));
     }

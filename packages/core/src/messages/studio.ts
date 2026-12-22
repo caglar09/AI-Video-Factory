@@ -133,10 +133,6 @@ export const STUDIO_MESSAGES = {
     tr: "Seslendirme (tts) yeteneği açıkken bir model adı belirtilmelidir: {id}",
     en: "A model name is required when tts capability is enabled: {id}",
   },
-  "api.config.openaiMissingTtsVoice": {
-    tr: "Seslendirme (tts) yeteneği açıkken bir ses adı (ttsVoice) belirtilmelidir: {id}",
-    en: "A voice name (ttsVoice) is required when tts capability is enabled: {id}",
-  },
   "api.config.openaiMissingPaidPrice": {
     tr: "Ücretli (paid) modda etkin her yetenek için tam sayı mikro-dolar birim fiyatı girilmelidir: {id}",
     en: "Paid billing requires an integer micro-dollar unit price for every enabled capability: {id}",
