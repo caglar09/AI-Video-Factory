@@ -10,6 +10,8 @@ Everything lives in a **Project** (`/projects`). Creating from `/create/<kind>?p
 Budget rule: only paid image generation counts toward a work's cap; LLM agent costs are shown separately. Estimates show "~$ (capability) · provider" before running; no provider → "No suitable image provider found".
 
 ## Photo (`/create/photo`)
+
+Every creation form (photo, game asset, 3D model, footage Short) shows a step strip at the top: photo = What should it show? → Add a character (optional) → Look like this (optional) → Generate; game asset = List and style → Generate → Approve → Atlas; 3D = Describe the object → Rotate and inspect → Approve → GLB; footage = Upload files → Approve the edit → Approve the preview → Short. The model choice sits after the fields, right before the button. Photo reference choices show thumbnails.
 Stages brief → prompt → generate → review. Fields: mode (single, variations, batch), image prompt, batch prompts (one per line), count, aspect ratio (16:9, 9:16, 1:1), size preset (currently Medium is used), style + *Lock the selected style's look*, *Improve the prompt before generation* (art-director agent), up to 4 characters with a ready realistic look, up to 4 gallery reference photos (`i2i_multiref`), budget cap. Button *Create*.
 CLI: `pnpm ys photo new <project> --prompt "…" --budget 1 [--mode variations|batch --count 3 --batch-prompt "…"] [--character id] [--ref itemId] [--dry-run]`, `photo run <project> <work>`.
 

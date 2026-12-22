@@ -11,6 +11,7 @@ import { EmptyState, OutputCard, ToolForm } from "../ui/work-shell";
 import { StatusChip } from "../ui/status-chip";
 import { ModelPicker, withRoleModel } from "../ui/model-picker";
 import { ToolFlow } from "../ui/tool-flow";
+import { StepsStrip } from "../ui/steps-strip";
 import type { AgentRole, ModelChoice } from "@ys/core";
 
 interface StyleCharacter { id: string; name: string; stylePack?: string }
@@ -109,9 +110,9 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
           <h1 className="text-2xl font-semibold">{t("model3d.title")}</h1>
           <p className="mt-2 text-sm text-muted">{t("model3d.intro")}</p>
         </div>
+        <StepsStrip steps={["steps.model3d.describe", "steps.model3d.inspect", "steps.model3d.approve", "steps.model3d.glb"]} />
         <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
         <ToolFlow tool="model3d" />
-      <ModelPicker roles={["model3d-designer"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => withRoleModel(current, role, model))} />
         <div>
           <label className="label" htmlFor="prompt">{t("model3d.prompt")}</label>
           <textarea id="prompt" name="prompt" rows={4} required defaultValue={typeof initialInput?.prompt === "string" ? initialInput.prompt : ""} className="field" placeholder={t("model3d.promptPlaceholder")} />
@@ -137,6 +138,7 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
             {photos.map((photo) => <option key={photo.id} value={photo.id}>{photo.title ?? photo.id}</option>)}
           </select>
         </div>
+      <ModelPicker roles={["model3d-designer"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => withRoleModel(current, role, model))} />
         {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
         <button type="submit" disabled={busy} className="btn-primary justify-center px-4 py-2">
           {busy ? t("model3d.working") : t("model3d.generate")}

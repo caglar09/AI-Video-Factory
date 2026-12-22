@@ -183,11 +183,11 @@ describe("kendi görüntünden Short formu", () => {
     expect(screen.getByText("ağ yok")).toBeTruthy();
     expect(button().disabled).toBe(true);
     for (const b of screen.getAllByLabelText(tr("footage.remove"))) fireEvent.click(b);
-    expect(document.querySelectorAll("li")).toHaveLength(0);
+    expect(document.querySelectorAll("ul li")).toHaveLength(0);
     // Boş seçim bir şey eklemez.
     await pick();
     await act(async () => void fireEvent.change(screen.getByTestId("footage-input"), { target: { files: null } }));
-    expect(document.querySelectorAll("li")).toHaveLength(0);
+    expect(document.querySelectorAll("ul li")).toHaveLength(0);
   });
 
   it("yükleme sürerken düğme bekler; düz hata metni olarak atılan değer de gösterilir", async () => {
