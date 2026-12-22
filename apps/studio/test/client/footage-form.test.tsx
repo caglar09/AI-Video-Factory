@@ -61,7 +61,6 @@ describe("kendi görüntünden Short formu", () => {
     expect(api.creates[0]).toMatchObject({
       projectId: "project-1",
       lang: "tr",
-      budgetUsd: 5,
       captions: true,
       music: true,
       sfx: true,

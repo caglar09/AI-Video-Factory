@@ -352,6 +352,15 @@ describe("Projects API and detail loader", () => {
       at: "2026-12-02T00:00:00.000Z", episodeId: model.id, providerId: "claude", capability: "llm", estimateMicros: 50_000, cacheHit: true, requestHash: "h3",
     });
 
+    await new JsonlLedger(`${root}/.data/ledger.jsonl`).record({
+      at: new Date().toISOString(), episodeId: photoErr.id, providerId: "omni:img", capability: "t2i", estimateMicros: 0, cacheHit: false, requestHash: "h4", priceKnown: false,
+    });
+    const { loadDashboardData } = await import("../../src/lib/dashboard.ts");
+    expect((await loadDashboardData()).monthUnpriced).toBe(1);
+    const priced = await projectsLib.loadProjectDetail(auto.id);
+    expect(priced?.works.find((item) => item.work.id === photoErr.id)?.unpriced).toBe(1);
+    expect(priced?.summary.cost.unpriced).toBe(1);
+
     // Geçersiz ve eksik GET istekleri
     expect((await projectRoute.GET(req("GET"), params({ id: "missing" }))).status).toBe(404);
     expect((await projectRoute.GET(req("GET"), params({ id: "../bad" }))).status).toBe(404);
@@ -376,7 +385,7 @@ describe("Projects API and detail loader", () => {
     expect(detailBody.summary.totalOutputs).toBe(3); // 2 galeri + 1 render edilmiş video
     expect(detailBody.summary.error).toBe(1);
     expect(detailBody.summary.waiting).toBe(1);
-    expect(detailBody.summary.cost).toEqual({ mediaMicros: 25_000, agentMicros: 10_000, totalMicros: 35_000 });
+    expect(detailBody.summary.cost).toEqual({ mediaMicros: 25_000, agentMicros: 10_000, totalMicros: 35_000, unpriced: 1 });
     const byWork = new Map(detailBody.works.map((w) => [w.work.id, w]));
     expect(byWork.get(photoErr.id)).toMatchObject({ title: "Sokak", costMicros: 25_000 });
     expect(byWork.get(photoErr.id)?.href).toBeUndefined();

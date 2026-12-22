@@ -83,7 +83,6 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
       {breadcrumb}
       {del(status.status === "running")}
       <WorkLivePanel initialWork={work} initialJob={job} initialStatus={status} title={title} subtitle={t(`work.kind.${work.kind}.title`)}>
-        {work.waitingFor && <p className="card border-accent/40 text-sm text-accent">{t("projects.work.waiting", { gate: work.waitingFor })}</p>}
         <WorkAlternateModelLink work={work} />
         {work.kind === "character" && <Link className="text-sm text-accent underline" href={characterPage}>{t("projects.tabs.characters")}</Link>}
         <section className="space-y-3">

@@ -61,8 +61,12 @@ export function makeEstimate(mode: MotionMode, over: Partial<EpisodeEstimate> = 
     totalSeconds: rows.reduce((n, r) => n + r.seconds, 0),
     remainingUsd: 1.5,
     remainingSeconds: 200,
+    priceKnown: true,
+    unknownProviders: [],
+    remainingMediaUsd: 0,
     warnings: [],
     ...over,
+    usd: over.usd !== undefined ? over.usd : (over.totalUsd ?? rows.reduce((n, r) => n + r.costUsd, 0)),
   };
 }
 

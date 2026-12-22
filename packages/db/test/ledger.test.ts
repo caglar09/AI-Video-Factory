@@ -78,6 +78,7 @@ describe("DbCostLedger", () => {
         units: null,
         unit_label: null,
         error: null,
+        price_known: null,
         ...over,
       };
       return columns.map((c) => full[c]);
@@ -92,6 +93,7 @@ describe("DbCostLedger", () => {
         ref_id: "s1",
         estimate_micros: 3000,
         cache_hit: false,
+        price_known: false,
         duration_ms: 4200,
         units: 812,
         unit_label: "karakter",
@@ -130,6 +132,7 @@ describe("DbCostLedger", () => {
         units: 812,
         unitLabel: "karakter",
         error: "kota doldu",
+        priceKnown: false,
       },
     ]);
     // Bölümsüz listede where yok, zamana göre sıralı.

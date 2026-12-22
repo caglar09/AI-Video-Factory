@@ -65,6 +65,15 @@ afterEach(() => {
 });
 
 describe("EpisodeView: yükleme ve üst bilgi", () => {
+  it("sınırsız bölümde harcama onayı bekleyince tutarı sorar ve onayı görülen tutarla gönderir", async () => {
+    const costRequest = { usd: 0.4, at: "x", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [] };
+    const state = makeState({ waitingFor: "cost", costRequest }, { budgetUsd: undefined });
+    const { actions } = await show(makeData(state, { status: { status: "waiting", stage: "voice", cost: true } }));
+    expect(document.body.textContent).toContain(`/ ${tr("limit.none")}`);
+    await click(screen.getByRole("button", { name: tr("cost.approve.action") }));
+    expect(actions).toEqual([{ type: "approve-cost", usd: 0.4 }]);
+  });
+
   it("veri gelene kadar yükleniyor; sonra başlık, rozet, dil, süre, mod, kalite ve harcama", async () => {
     mockApi(makeData(makeState({ story: { title: "Kahve Yasağı", logline: "", premise: "", hook: "", beats: [] } }), { spentUsd: 19 }));
     renderIn(<EpisodeView id={ID} />);
@@ -238,7 +247,7 @@ describe("EpisodeView: durum panelleri", () => {
         status: { status: "running", stage: "keyframes" },
         progress: { stage: "keyframes", label: "kare", done: 3, total: 12, etaSec: 90 },
         job: { label: "job.produce", status: "running", log: [], startedAt: "t" },
-        actual: { byStage: [{ key: "style", calls: 1, cacheHits: 0, failures: 0, micros: 120_000, durationMs: 0, units: 1 }], byProvider: [] },
+        actual: { byStage: [{ key: "style", calls: 1, cacheHits: 0, failures: 0, micros: 120_000, durationMs: 0, units: 1 }, { key: "cast", calls: 1, cacheHits: 0, failures: 0, micros: 0, unpriced: 1, durationMs: 0, units: 1 }], byProvider: [] },
       }),
     );
     // Çalışan bölümde varsayılan sekme günlük.

@@ -61,7 +61,6 @@ describe("hareketli grafik filmi formu", () => {
       projectId: "project-1",
       topic: "Render önbelleği 27 dakikadan 3 dakikaya",
       lang: "tr",
-      budgetUsd: 5,
       captions: true,
       music: true,
       sfx: true,

@@ -1,4 +1,6 @@
-import { GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, trText, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId } from "@ys/core";
+import { costRequestOf } from "./cost-approval.ts";
+import { CostApprovalRequiredError } from "@ys/media-gateway";
+import { formatUsd, GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, trText, usd, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type CostRequest, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { deleteEpisode } from "./actions.ts";
 import { STALL_AFTER_MS } from "./estimate.ts";
@@ -76,7 +78,10 @@ export interface WorkState {
   input: Record<string, unknown>;
   done: Record<string, string>;
   approved: Record<string, string>;
+  /** Onay kapısı ya da "cost" (harcama onayı; yeni bir kapı değildir). */
   waitingFor?: string;
+  /** Sorulan ve henüz onaylanmamış tutar; onay `input.costApproval` olarak yazılır. */
+  costRequest?: CostRequest;
   /** Çalışmakta olan aşama (çökmüş/takılmış işi tanımak için; bitince veya durunca temizlenir). */
   activeStage?: string;
   /** İşin son canlılık kaydı (takılma eşiği kontrolü). */
@@ -87,6 +92,8 @@ export interface WorkState {
   stats: Record<string, number>;
   items?: GameAssetItemState[];
   paidImageCostMicroUsd?: number;
+  /** Toplamda fiyatı bilinmeyen harcama var: tutar "$0" diye gösterilmez. */
+  priceKnown?: false;
 }
 
 export const projectPrefixes = (id: string): string[] => {
@@ -642,7 +649,8 @@ export interface ProjectSummary {
   byKind: Record<WorkKindId, ProjectKindCounts>;
   lastOutputAt?: string;
   lastActivityAt: string;
-  cost: { mediaMicros: number; agentMicros: number; totalMicros: number };
+  /** `unpriced`: fiyatı bilinmeyen çağrı sayısı; tutarlar onları kapsamaz. */
+  cost: { mediaMicros: number; agentMicros: number; totalMicros: number; unpriced?: number };
 }
 
 export interface CostEntryLike {
@@ -652,6 +660,7 @@ export interface CostEntryLike {
   capability: Capability;
   estimateMicros: Micros;
   cacheHit: boolean;
+  priceKnown?: false;
 }
 
 export interface ProjectSummariesOptions {
@@ -721,6 +730,7 @@ export function summarizeProject(
 
   let mediaMicros = 0;
   let agentMicros = 0;
+  let unpriced = 0;
   for (const entry of costs) {
     if (entry.cacheHit) continue;
     const matches =
@@ -730,6 +740,7 @@ export function summarizeProject(
     if (!matches) continue;
     if (entry.capability === "llm") agentMicros += entry.estimateMicros;
     else mediaMicros += entry.estimateMicros;
+    if (entry.priceKnown === false) unpriced++;
   }
 
   const dates = [project.createdAt, ...(lastOutputAt ? [lastOutputAt] : []), ...works.map((work) => work.createdAt)];
@@ -747,7 +758,7 @@ export function summarizeProject(
     byKind,
     ...(lastOutputAt ? { lastOutputAt } : {}),
     lastActivityAt,
-    cost: { mediaMicros, agentMicros, totalMicros: mediaMicros + agentMicros },
+    cost: { mediaMicros, agentMicros, totalMicros: mediaMicros + agentMicros, ...(unpriced ? { unpriced } : {}) },
   };
 }
 
@@ -1065,7 +1076,12 @@ export interface WorkStageOptions {
   touch?: () => Promise<void>;
 }
 export type WorkStageFn = (state: WorkState, opts: WorkStageOptions) => Promise<void>;
-export interface WorkModule { kind: WorkKindId; stages: Record<string, WorkStageFn> }
+export interface WorkModule {
+  kind: WorkKindId;
+  stages: Record<string, WorkStageFn>;
+  /** Kalan ücretli çağrı sayısı (duran çağrı dahil): harcama onayında sorulacak tutar bununla çarpılır. */
+  paidCalls?: (state: WorkState) => number;
+}
 export interface RunWorkOptions { until?: string; only?: string; from?: string; signal?: AbortSignal }
 
 export async function runWork(store: AssetStore, state: WorkState, module: WorkModule, opts: RunWorkOptions = {}): Promise<WorkState> {
@@ -1128,6 +1144,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       state.activeStage = stage;
       delete state.lastError;
       delete state.waitingFor;
+      delete state.costRequest;
       appendWorkActivity(state, { at: startedAt, stage, level: "stage", text: msg("log.work.stageStart", { stage: stageMsg(stage) }) });
       await putJson(store, workKey(state.projectId, state.id), state);
 
@@ -1210,6 +1227,19 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         const failedAt = new Date(failed).toISOString();
         const durationMs = failed - started;
         delete state.activeStage;
+        if (error instanceof CostApprovalRequiredError) {
+          const calls = Math.max(1, module.paidCalls?.(state) ?? 1);
+          state.costRequest = costRequestOf(error, { usd: (error.estimateMicros * calls) / 1_000_000, unknownProviders: [] });
+          state.waitingFor = "cost";
+          appendWorkActivity(state, {
+            at: failedAt,
+            stage,
+            level: "info",
+            text: msg("log.cost.waiting", { usd: formatUsd(usd(state.costRequest.usd)), provider: state.costRequest.providerId }),
+          });
+          await putJson(store, workKey(state.projectId, state.id), state);
+          return state;
+        }
         const safe = safeErrorText(error, 160);
         const message = trText(safe);
         // appendWorkActivity aşama başlangıcında state.activity dizisini oluşturmuş olur.

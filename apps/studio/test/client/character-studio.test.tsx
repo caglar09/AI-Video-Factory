@@ -96,6 +96,30 @@ describe("shared character studio", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("budget rejected");
   });
 
+  it("sınır yazılmadan başlayan iş harcama sorarsa kart çıkar; onaylayınca iş yeniden izlenir", async () => {
+    const costRequest = { usd: 0.4, at: "x", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [] };
+    let approved = false;
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (url === "/api/characters/studio") return json({ characters: [cardCharacter()] });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work: { id: "w1" } }, 201);
+      if (url === "/api/projects/p1/works/w1" && init?.method === "POST") { approved = true; return json({ work: {} }); }
+      if (url === "/api/projects/p1/works/w1") return json({ work: approved ? {} : { waitingFor: "cost", costRequest }, job: { status: "done" } });
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<CharacterStudio />);
+    await screen.findByRole("button", { name: "Gerçekçi görünüm üret" });
+    await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
+    const approve = await screen.findByRole("button", { name: tr("cost.approve.action") }, { timeout: 4000 });
+    await act(async () => void fireEvent.click(approve));
+    expect(approved).toBe(true);
+    const start = api.mock.calls.find(([url, init]) => url === "/api/projects/p1/works" && init?.method === "POST")!;
+    expect(JSON.parse(String(start[1]!.body)).input).not.toHaveProperty("budgetUsd");
+    await waitFor(() => expect(screen.queryByRole("button", { name: tr("cost.approve.action") })).toBeNull());
+  });
+
   it("keeps polling a running identity job and reports its failure", async () => {
     let polls = 0;
     const api = vi.fn(async (url: string, init?: RequestInit) => {
@@ -459,13 +483,14 @@ describe("shared character studio", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [] }) : json({ characters: [cardCharacter()] })));
     renderIn(<CharacterStudio />);
     await screen.findByText("Mina");
-    // Proje seçmeden de üretilebilir; yalnız bütçe eksik kalır.
-    await waitFor(() => expect(screen.getByText(tr("character.needBudget"))).toBeTruthy());
+    // Proje ve bütçe tavanı olmadan da üretilebilir (ücretli tutar varsa ağ geçidi sorar).
+    await waitFor(() => expect((screen.getByRole("button", { name: tr("character.generate") }) as HTMLButtonElement).disabled).toBe(false));
     cleanup();
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "S" }] }) : json({ characters: [cardCharacter()] })));
     renderIn(<CharacterStudio />);
     await screen.findByText("Mina");
-    await waitFor(() => expect(screen.getByText(tr("character.needBudget"))).toBeTruthy());
+    // Sınır isteğe bağlı: proje varsa Üret açıktır (ücretli tutar varsa ağ geçidi sorar).
+    await waitFor(() => expect((screen.getByRole("button", { name: tr("character.generate") }) as HTMLButtonElement).disabled).toBe(false));
     cleanup();
     vi.stubGlobal("fetch", vi.fn(async () => json({ characters: [], projects: [] })));
     renderIn(<CharacterStudio hideList />);

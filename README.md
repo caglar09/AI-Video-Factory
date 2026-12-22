@@ -24,7 +24,7 @@ Turn a topic into a narrated, animated YouTube video. Claude agents write the st
 - **Review throughout production:** script and concept approvals, shot previews and drawing checks. Before the render every frame is checked against a checklist and must score 8/10; scenes below the bar are replanned, and while any stays below, the render waits for your approval. Re-create selected shots with a note, and play an episode in the browser without rendering it.
 - **Resumable, cost-aware production:** saved stage progress, generation caching, provider fallback and estimates before paid calls.
 
-What each kind asks for, the steps it goes through and what it delivers are under [Episode types](#episode-types). The episode budget caps paid image, voice and video APIs. Claude agent usage is tracked separately and can exceed that cap. See [Production features](docs/FEATURES.md) for the details.
+What each kind asks for, the steps it goes through and what it delivers are under [Episode types](#episode-types). A spending limit is optional: without one, a paid step stops and asks once before calling a priced service, and the approved amount (1.25× the estimate) becomes the ceiling. A written budget caps paid image, voice and video APIs. Services that do not report prices are not stopped by either. Claude agent usage is tracked separately and can exceed that cap. See [Production features](docs/FEATURES.md) for the details.
 
 ## Media Studio
 
@@ -53,7 +53,7 @@ pnpm studio
 
 Open **<http://localhost:3100>**, create an episode and review its script and concept before production. For smooth in-browser episode playback, use `pnpm studio:build` followed by `pnpm studio:start`.
 
-To make your first photo, open **+ Create → Photo** (`/create/photo`), enter a prompt and budget cap (a project is optional), then start the work. For CLI use, use a project ID from `pnpm ys project list` (or `projesiz` for no project) and run `pnpm ys photo new <project-id> --prompt "A red bicycle leaning against a sunlit brick wall" --budget 1`. Photo generation needs an available image provider and may use paid provider quota; `pnpm doctor:setup` itself never generates media.
+To make your first photo, open **+ Create → Photo** (`/create/photo`), enter a prompt (a project and a budget cap are optional), then start the work. For CLI use, use a project ID from `pnpm ys project list` (or `projesiz` for no project) and run `pnpm ys photo new <project-id> --prompt "A red bicycle leaning against a sunlit brick wall" --budget 1`. Photo generation needs an available image provider and may use paid provider quota; `pnpm doctor:setup` itself never generates media.
 
 To inspect your setup or try a local render without paid API calls:
 
@@ -83,12 +83,12 @@ After starting Studio, open **Settings → Models and providers** (`/settings/co
 OpenAI-compatible endpoints (such as Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, or Together) can be configured on the **Models and providers** page (`/settings/connections`) or via the `YS_OPENAI_PROVIDERS` environment variable (resolved in `shell > panel > .env > defaults` order):
 
 - **Capabilities & models:** Each instance enables any combination of `chat` (`POST /v1/chat/completions`, selectable per agent role as `openai:<id>:<model>`), `t2i` (`POST /v1/images/generations`), `tts` (`POST /v1/audio/speech` with optional `ttsVoice`; left empty, no voice is sent and the server picks the model's default), and `video` (`POST /v1/videos/generations`, text-to-video and first/last-frame image-to-video; unverified: the reply may carry a URL, base64, or a job id that is polled at `<endpoint>/<id>`; price per second). The OmniRoute template turns on chat, image, speech and video. The **Fetch models** button calls free `GET /v1/models` through connect-time SSRF-checked fetch and never infers capabilities.
-- **Pricing & keys:** Instances use `free` (local/subscription) or `paid` billing with explicit USD unit prices stored as integer micro-dollars. API keys live in `.data/secrets.json` (or env) under `OPENAI_COMPAT_KEY__<INSTANCE_ID>` (uppercase with `-` replaced by `_`), are write-only in Studio, and can be disabled via `YS_STUDIO_ALLOW_SECRETS=0`.
+- **Pricing & keys:** Instances use `free` (local/subscription), `paid` billing with explicit USD unit prices stored as integer micro-dollars (required for image, speech and video; a record without them stays off until you add the price or choose "price not reported"), or `unknown` when you do not know the price (shown as "price not reported", never as $0, and no limit stops it). API keys live in `.data/secrets.json` (or env) under `OPENAI_COMPAT_KEY__<INSTANCE_ID>` (uppercase with `-` replaced by `_`), are write-only in Studio, and can be disabled via `YS_STUDIO_ALLOW_SECRETS=0`.
 - **Network safety:** Local loopback addresses (`localhost`, `127.0.0.1`, `[::1]`) accept HTTP/HTTPS. Remote endpoints require HTTPS on port 443 (or default), block private/reserved/metadata IPs at connect time (redirects blocked), and require the host to be in the built-in allowlist (`api.openai.com`, `openrouter.ai`, `api.groq.com`, `api.together.xyz`) or `YS_ALLOWED_REMOTE_HOSTS` (or `YS_ALLOW_REMOTE_URLS=1` on trusted hosts). Run `pnpm ys doctor` to verify configured instances without printing secrets.
 
 ## Photo tool
 
-The **+ Create → Photo** (`/create/photo`) screen creates one image, seeded variations, or a batch of prompts. Choose an aspect ratio, style lock, and optional ready realistic looks or gallery reference images (`i2i_multiref`); prompt improvement uses the existing art-director agent. Each photo work requires a USD budget cap: only paid image generation counts, while LLM costs are shown separately. Provider size mappings are unverified, so output currently uses the medium preset. Generated images are saved to the shared library (`/library`) and shown on the project work page (`/projects/<id>/works/<work-id>?detail=1`). The CLI supports `pnpm ys photo new <project-id> --prompt "..." --budget 1`, `pnpm ys photo new <project-id> --prompt "..." [--ref item-id] --dry-run`, and `pnpm ys photo run <project-id> <work-id>`.
+The **+ Create → Photo** (`/create/photo`) screen creates one image, seeded variations, or a batch of prompts. Choose an aspect ratio, style lock, and optional ready realistic looks or gallery reference images (`i2i_multiref`); prompt improvement uses the existing art-director agent. The USD budget cap of a photo work is optional: without it you are asked once before a priced image service is called. Only paid image generation counts, while LLM costs are shown separately. Provider size mappings are unverified, so output currently uses the medium preset. Generated images are saved to the shared library (`/library`) and shown on the project work page (`/projects/<id>/works/<work-id>?detail=1`). The CLI supports `pnpm ys photo new <project-id> --prompt "..." --budget 1`, `pnpm ys photo new <project-id> --prompt "..." [--ref item-id] --dry-run`, and `pnpm ys photo run <project-id> <work-id>`.
 
 ## Video tool
 
@@ -139,7 +139,7 @@ A narrated, illustrated video on any subject, 16:9 or 9:16.
 - **Length:** 1–20 minutes in the form, 3 by default.
 - **Cost:**
   - **Quality tier:** economy, standard or premium.
-  - **Budget cap:** in dollars, for paid image, voice and video APIs.
+  - **Budget cap:** optional, in dollars, for paid image, voice and video APIs. Left empty, you are asked once before a priced call.
 - **Switches:**
   - Vertical 9:16.
   - Burned-in subtitles.
@@ -195,7 +195,7 @@ pnpm ys episode new --topic "Ottoman coffeehouse bans" --lang en --minutes 3 --m
 | `--motion` | `vector`, `still`, `mixed` or `animated`. Without it the mode is `still`, or `mixed` when `--clips` is above 0. |
 | `--clips` | The share of AI clips, 0–1. |
 | `--tier` | Default `economy`. |
-| `--budget` | Default 10. |
+| `--budget` | Optional. Without it, a paid step waits for `pnpm ys episode approve-cost <id>`. |
 | `--lang` | Default `tr`. |
 | `--minutes` | Default 3. |
 | `--voice` | The narrator voice. |
@@ -269,7 +269,7 @@ pnpm ys episode new --footage trip.mp4 --footage sunrise.jpg --sec 30 --overlay 
 - Repeat `--footage` for every file and `--overlay` for every text.
 - `--topic` is the brief.
 - `--no-narration`, `--no-transcribe`, `--no-captions` and `--no-qa` turn the matching switch off.
-- `--budget` defaults to 5.
+- `--budget` is optional.
 
 ### From YouTube
 
@@ -385,7 +385,7 @@ pnpm ys episode run <id>
 - Repeat `--color` and `--asset` as needed.
 - `--narration` turns on narration; `--voice` picks the voice.
 - `--no-captions` and `--no-qa` turn the matching switch off.
-- `--budget` defaults to 5.
+- `--budget` is optional.
 
 ### Models and providers
 
@@ -488,7 +488,7 @@ YS_MCP_HTTP_TOKEN="your-long-random-token" pnpm mcp -- --http
 
 ### Budget, locale, and security notes
 
-- **Budget warning:** The caller sets each episode's `budgetUsd` and each paid Media Studio work's USD cap (`budgetUsd` for `photo`/`character`, `maxCostMicroUsd`/`maxCostUsd` for `game-asset`). `episode_run` / `work_run` (and creation/approval/edit tools that start a run) execute real pipeline stages that make paid API calls under that cap, and `episode_run` / `work_run` with `from` or `only` re-runs (and re-bills) the selected stages; Claude agent usage is tracked separately. Use `episode_estimate` first for a free cost preview. Optionally set `YS_MCP_MAX_BUDGET_USD` in the MCP process shell environment to enforce a **per-episode / per-work** maximum USD ceiling (not a cumulative server spend limit) on episode creation, `episode_make_shorts`, `work_create`, and `work_run`.
+- **Budget warning:** Over MCP there is nobody to ask, so limits stay required: each paid Media Studio work needs a USD cap from the caller (`budgetUsd` for `photo`/`character`, `maxCostMicroUsd`/`maxCostUsd` for `game-asset`), and `episode_create*` applies a default (`episode_create` 20, footage/motion at least 5, YouTube 5) when `budgetUsd` is omitted. MCP cannot approve a cost: a run that needs one (an episode created in Studio without a limit) stops with `waitingFor: "cost"` and a `costRequest`; approve it in Studio or with `pnpm ys … approve-cost`. `episode_run` / `work_run` (and creation/approval/edit tools that start a run) execute real pipeline stages that make paid API calls under that cap, and `episode_run` / `work_run` with `from` or `only` re-runs (and re-bills) the selected stages; Claude agent usage is tracked separately. Use `episode_estimate` first for a free cost preview. Optionally set `YS_MCP_MAX_BUDGET_USD` in the MCP process shell environment to enforce a **per-episode / per-work** maximum USD ceiling (not a cumulative server spend limit) on episode creation, `episode_make_shorts`, `work_create`, and `work_run`.
 - **Allowed local folders (`YS_MCP_ALLOWED_DIRS`):** set `YS_MCP_ALLOWED_DIRS` (path-delimiter separated absolute paths) in the MCP shell environment to allow `episode_create_footage`, `episode_create_motion` (`assets`), `bank_add` (`referenceImages`), and `work_outputs` (`exportDir` for approved `game-asset` atlases) to read/write local paths. When unset, local file inputs and exports are refused. All paths are lexically and `realpath`-checked against symlinks, read/written with `O_NOFOLLOW`, verified by extension + magic bytes (`sniffFootage`), and size-limited by `YS_FOOTAGE_MAX_MB`.
 - **HTTP transport security:** Streamable HTTP refuses to start without `YS_MCP_HTTP_TOKEN`, binds strictly to `127.0.0.1` (default port `8765` via `YS_MCP_HTTP_PORT`), validates `Authorization: Bearer` in constant time, enforces a `Host` allow-list (`localhost`, `127.0.0.1`, `[::1]`, plus `YS_MCP_HOSTS`), checks `Origin` / `Sec-Fetch-Site`, caps concurrent sessions (`YS_MCP_HTTP_MAX_SESSIONS`, default `16`), and closes idle sessions after 30 minutes (`YS_MCP_HTTP_IDLE_TIMEOUT_MS`).
 - **Locale (`YS_MCP_LOCALE`):** tool messages and errors are English by default; set `YS_MCP_LOCALE=tr` for Turkish.

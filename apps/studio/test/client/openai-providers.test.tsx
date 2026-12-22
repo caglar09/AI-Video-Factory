@@ -434,3 +434,22 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   });
 });
+
+describe("fiyatsız ücretli kayıt", () => {
+  const unpriced = { ...ollamaView, id: "elle", capabilities: { chat: false, t2i: true, tts: false }, models: { t2i: "m" }, billing: { kind: "paid" as const } };
+
+  it("kapalı ve uyarılı görünür; kapalı olarak kaydedilebilir, fiyatsız açılamaz", async () => {
+    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => json({ config: baseSnapshot() }));
+    vi.stubGlobal("fetch", fetch);
+    renderIn(<OpenAiProvidersSection state={{ items: [unpriced], source: "panel", warnings: [], allowedRemoteHosts: [] }} allowSecrets onSaved={() => {}} />);
+    expect(screen.getByText(tr("config.openai.needsPrice"))).toBeTruthy();
+    const box = screen.getByRole("checkbox", { name: tr("config.openai.enabled") }) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(screen.getByText(tr("config.openai.saveList")));
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(JSON.parse(String(fetch.mock.calls[0]![1]!.body)).providers[0]).toMatchObject({ id: "elle", enabled: false, billing: { kind: "paid" } });
+    fireEvent.click(box);
+    fireEvent.click(screen.getByText(tr("config.openai.saveList")));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(tr("config.openai.badPrice")));
+  });
+});

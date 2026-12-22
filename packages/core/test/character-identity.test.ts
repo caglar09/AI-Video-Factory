@@ -14,9 +14,9 @@ describe("character identity work", () => {
     expect(WORK_KINDS_BY_ID.character).toMatchObject({ status: "ready", stages: ["brief", "identity", "references", "generate", "review"] });
   });
 
-  it("requires a per-work USD cap and validates the character identifier", () => {
+  it("takes an optional USD cap and validates the character identifier", () => {
     expect(CharacterWorkInput.parse({ characterId: "mina", budgetUsd: 1 })).toMatchObject({ characterId: "mina", budgetUsd: 1, tier: "economy" });
-    expect(CharacterWorkInput.safeParse({ characterId: "mina" }).success).toBe(false);
+    expect(CharacterWorkInput.parse({ characterId: "mina" })).not.toHaveProperty("budgetUsd");
     expect(CharacterWorkInput.safeParse({ characterId: "../mina", budgetUsd: 1 }).success).toBe(false);
     expect(CharacterWorkInput.safeParse({ characterId: "mina", budgetUsd: 0 }).success).toBe(false);
   });

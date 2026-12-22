@@ -53,6 +53,7 @@ export interface DashboardData {
   projectCount: number;
   totalWorks: number;
   monthMicros: number;
+  monthUnpriced?: number;
   waitingCount: number;
   runningCount: number;
   errorCount: number;
@@ -123,8 +124,11 @@ export async function loadDashboardData(now = new Date()): Promise<DashboardData
 
   const monthPrefix = now.toISOString().slice(0, 7);
   let monthMicros = 0;
+  let monthUnpriced = 0;
   for (const entry of entries) {
-    if (!entry.cacheHit && entry.at.startsWith(monthPrefix)) monthMicros += entry.estimateMicros;
+    if (entry.cacheHit || !entry.at.startsWith(monthPrefix)) continue;
+    monthMicros += entry.estimateMicros;
+    if (entry.priceKnown === false) monthUnpriced++;
   }
 
   const allWorks = worksByProject.flat();
@@ -228,6 +232,7 @@ export async function loadDashboardData(now = new Date()): Promise<DashboardData
     projectCount: listed.length,
     totalWorks: allWorks.length + unlinkedWorks,
     monthMicros,
+    ...(monthUnpriced ? { monthUnpriced } : {}),
     waitingCount: waitingItems.length,
     runningCount: runningItems.length,
     errorCount: errorItems.length,

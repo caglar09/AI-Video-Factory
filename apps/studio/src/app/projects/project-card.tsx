@@ -6,6 +6,7 @@ import type { ProjectSummary } from "@ys/pipeline/light";
 import type { MessageKey } from "../../lib/i18n";
 import { useI18n } from "../locale-provider";
 import { ProjectActions } from "./project-actions";
+import { spentText } from "../../lib/limit.ts";
 
 /** Tek proje kartı: tür sayaçları, bekleyen/hatalı durum işaretleri, maliyet ve proje eylemleri. */
 export function ProjectCard({ summary }: { summary: ProjectSummary }) {
@@ -31,7 +32,7 @@ export function ProjectCard({ summary }: { summary: ProjectSummary }) {
           </p>
         </div>
         <div className="text-right">
-          <div className="text-base font-semibold">{fmt.usd(totalUsd)}</div>
+          <div className="text-base font-semibold">{spentText(t, fmt.usd, totalUsd, summary.cost.unpriced)}</div>
           <div className="text-xs text-muted">{t("projects.counts.works", { n: summary.totalWorks })}</div>
         </div>
       </div>

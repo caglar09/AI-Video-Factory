@@ -1,3 +1,4 @@
+import { billingOfAdapter } from "@ys/media-gateway";
 import { buildModelCatalog, modelsFor } from "@ys/core/model-catalog";
 import { MODEL_TASKS, routingView, type RoutingProviderInfo } from "@ys/core/model-tasks";
 import { loadAgentSettings, saveRoutingSettings } from "@ys/pipeline/light";
@@ -9,7 +10,7 @@ function providerInfos(): RoutingProviderInfo[] {
   return catalog().providers.map((p) => ({
     id: p.id,
     capabilities: p.capabilities,
-    billing: p.billing ?? (p.local ? "free" : "paid"),
+    billing: billingOfAdapter(p),
     local: p.local,
   }));
 }

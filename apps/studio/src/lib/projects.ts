@@ -30,6 +30,8 @@ export interface ProjectWorkItem {
   href?: string;
   episodeDeleted: boolean;
   costMicros: number;
+  /** Fiyatı bilinmeyen çağrı sayısı. */
+  unpriced?: number;
   outputs: GalleryItem[];
 }
 
@@ -185,6 +187,7 @@ export async function loadProjectDetail(id: string): Promise<ProjectDetail | nul
     });
     const outputs = galleryByWork.get(work.id) ?? [];
     let costMicros = 0;
+    let unpriced = 0;
     for (const entry of entries as readonly CostEntryLike[]) {
       if (entry.cacheHit) continue;
       if (
@@ -193,6 +196,7 @@ export async function loadProjectDetail(id: string): Promise<ProjectDetail | nul
         (episodeId !== undefined && entry.episodeId === episodeId)
       ) {
         costMicros += entry.estimateMicros;
+        if (entry.priceKnown === false) unpriced++;
       }
     }
     return {
@@ -202,6 +206,7 @@ export async function loadProjectDetail(id: string): Promise<ProjectDetail | nul
       href: workHref(work, Boolean(episode), outputs.length > 0),
       episodeDeleted: work.kind === "video" && !episode,
       costMicros,
+      ...(unpriced ? { unpriced } : {}),
       outputs,
     };
   });

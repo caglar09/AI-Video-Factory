@@ -1,5 +1,5 @@
 import { query, type Options, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { acpAllowed, cleanModelSettings, errorText, getRuntimeEnv, LocalizedError, modelFor, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
+import { acpAllowed, cleanModelSettings, errorText, getRuntimeEnv, LocalizedError, modelFor, MISSING_MODEL_PREFIX, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { z } from "zod";
 import { AcpRpcError, AcpSession, AcpToolError, type AcpBlock } from "./acp.ts";
 import { runOpenAi } from "./openai.ts";
@@ -172,6 +172,7 @@ async function runOnce<T>(call: AgentCall<T>, deps: AgentDeps, attempt: number):
   if (call.signal?.aborted) throw call.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
   // İş girdisindeki ajan rolü seçimi, çağrı başına doğrulanan override olur; açık çağrı override'ı daha önceliklidir.
   const modelOverride = call.modelOverride ?? deps.models?.[call.name as keyof ModelSettings];
+  if (modelOverride?.startsWith(MISSING_MODEL_PREFIX)) throw new LocalizedError(msg("agent.routingMissing", { agent: call.name }));
   const acpOverride = modelOverride ? parseAcpChoice(modelOverride) : undefined;
   if (acpOverride && !deps.acp?.some((backend) => backend.id === acpOverride.backend && acpAllowed(backend) && backend.models.some((model) => model.id === acpOverride.model))) {
     throw new LocalizedError(msg("agent.modelOverrideInvalid", { agent: call.name }));

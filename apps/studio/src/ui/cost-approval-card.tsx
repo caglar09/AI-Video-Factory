@@ -1,0 +1,57 @@
+"use client";
+
+import type { CostRequest } from "@ys/core";
+import { useState } from "react";
+import { useI18n } from "../app/locale-provider";
+import { OnayKarti } from "./kit/approve-card";
+import { money } from "./kit/cost-line";
+import { LimitNote } from "./limit-note";
+
+/**
+ * Ücretli adımdan önce bir kez sorulan tutar (§7.10). `onApprove` başarısız olursa hata kartta yazar.
+ * Onaylanan tavan `ceilingUsd`; aşılacaksa iş yeniden durur ve yeniden sorar.
+ */
+export function CostApprovalCard({ request, onApprove, disabled }: { request: CostRequest; onApprove: () => Promise<void>; disabled?: boolean }) {
+  const { t, locale } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function approve() {
+    setBusy(true);
+    setError("");
+    try {
+      await onApprove();
+    } catch (e) {
+      setError((e instanceof Error && e.message) || t("cost.approve.failed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <OnayKarti
+      part="cost-approval"
+      title={t("cost.approve.title", { amount: money(request.usd, locale) })}
+      action={{ label: t("cost.approve.action"), busy, disabled, onClick: () => void approve() }}
+      cost={{ usd: request.ceilingUsd, priceKnown: true, unknownProviders: [], ceiling: true }}
+      note={t("cost.approve.note")}
+    >
+      {/* Daha önce harcama varsa "en çok" tutarı yalnız yeni harcamadır: toplamı ayrıca söyle. */}
+      {request.spentUsd > 0 && <p>{t("cost.spentSoFar", { usd: money(request.spentUsd, locale), total: money(request.spentUsd + request.ceilingUsd, locale) })}</p>}
+      <LimitNote services={request.unknownProviders} />
+      {error && <p role="alert" className="text-bad">{error}</p>}
+    </OnayKarti>
+  );
+}
+
+/** İş sayfalarındaki onay: isteği gönderir; sunucu işi yeniden başlatır. */
+export async function approveWorkCostRequest(projectId: string, workId: string, request: CostRequest): Promise<void> {
+  const res = await fetch(`/api/projects/${projectId}/works/${workId}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "approve-cost", usd: request.usd }),
+  });
+  if (res.ok) return;
+  const body = (await res.json().catch(() => ({}))) as { error?: string };
+  throw new Error(body.error);
+}

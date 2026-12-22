@@ -23,6 +23,8 @@ export const GalleryItem = z.object({
   tags: z.array(z.string()),
   providerId: z.string().optional(),
   costMicros: z.number().int().nonnegative().optional(),
+  /** Servis fiyat bildirmiyor: `costMicros` 0 "ücretsiz" demek değildir. */
+  priceKnown: z.literal(false).optional(),
   parentId: z.string().optional(),
   createdAt: z.string().datetime(),
 });

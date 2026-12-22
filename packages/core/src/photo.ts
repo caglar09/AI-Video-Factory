@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CostApproval } from "./cost.ts";
 import { BudgetTier, Quality } from "./schemas.ts";
 import { AgentModelOverrides } from "./models.ts";
 import { LocalizedError, msg, type MessageId } from "./messages/index.ts";
@@ -23,8 +24,12 @@ export const PhotoWorkInput = z.object({
   characterId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
   characterIds: z.array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/)).max(4).default([]),
   referenceItemIds: z.array(z.string().min(1)).max(4).default([]),
-  // Eski fotoğraf işleri tavan alanı eklenmeden kaydedilmiş olabilir; üretim öncesi tavanı ayrıca doğrula.
+  /** Kullanıcının yazdığı sınır; yoksa fiyatı bilinen ücretli çağrıdan önce tutar sorulur. */
   budgetUsd: z.number().finite().positive().optional(),
+  /** Sınır yazılmadıysa kullanıcının verdiği harcama onayı. */
+  costApproval: CostApproval.optional(),
+  /** "Olmazsa denenecek": doluysa görevin sırası yerine geçer. */
+  fallbackProviderIds: z.array(z.string().min(1)).max(8).optional(),
 }).superRefine((input, ctx) => {
   if (input.mode === "batch" ? input.batchPrompts.length === 0 : !input.prompt) {
     ctx.addIssue({ code: "custom", path: [input.mode === "batch" ? "batchPrompts" : "prompt"], message: "err.photo.promptRequired" });

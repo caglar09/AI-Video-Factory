@@ -3,6 +3,7 @@ import type { ArchiveImage } from "@ys/core";
 import { deletePrefix, getJson, putJson, type AssetStore } from "@ys/storage";
 import { libraryIdOf, noteCharacterUse } from "./library.ts";
 import { cleanSeries } from "./series.ts";
+import { approvalFor } from "./cost-approval.ts";
 import { acquireLock } from "./lock.ts";
 import { readEpisodeSummary, saveEpisodeSnapshot, type SummaryList } from "./summaries.ts";
 import { GATES, motionModeOf, STAGES, type EpisodeInput, type EpisodeState, type Gate, type MotionMode } from "./state.ts";
@@ -145,6 +146,15 @@ export function setArchiveShot(state: EpisodeState, shotId: string, image?: Arch
   delete state.lastError;
   reviewAgain(state);
   invalidateFrom(state, "timeline");
+}
+
+/** Bekleyen harcama sorusunu onaylar; işi sürdürecek komutu döndürür. */
+export function approveCost(state: EpisodeState, seenUsd?: number): string[] {
+  state.costApproval = approvalFor(state.waitingFor, state.costRequest, seenUsd);
+  const retry = state.costRequest!.retry ?? ["episode", "run", state.id];
+  delete state.costRequest;
+  delete state.waitingFor;
+  return retry;
 }
 
 export function approve(state: EpisodeState, gate: Gate): void {

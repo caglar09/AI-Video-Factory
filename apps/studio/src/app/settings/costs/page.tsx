@@ -7,6 +7,7 @@ import type { Formatters, MessageKey, Translate } from "../../../lib/i18n";
 import { getI18n } from "../../../lib/locale";
 import { ledgerEntries, repo } from "../../../lib/server";
 import { quantityText } from "../../../lib/text";
+import { spentText, unpricedOf } from "../../../lib/limit.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -31,25 +32,26 @@ export default async function SettingsCostsPage() {
     .filter((e) => e.render && e.input.topic !== "render demo")
     .map((e) => {
       const sec = e.voiceSec;
-      return { sec, usd: (byEpisode.get(e.id)?.micros ?? 0) / 1_000_000 };
+      return { sec, usd: (byEpisode.get(e.id)?.micros ?? 0) / 1_000_000, unpriced: byEpisode.get(e.id)?.unpriced ?? 0 };
     })
     .filter((f) => f.sec > 0);
   const finishedSec = finished.reduce((n, f) => n + f.sec, 0);
   const finishedUsd = finished.reduce((n, f) => n + f.usd, 0);
+  const finishedUnpriced = unpricedOf(finished);
 
   return (
     <div className="grid gap-6">
       <h1 className="text-2xl font-semibold">{t("costs.title")}</h1>
 
       <div className="grid gap-3 sm:grid-cols-4">
-        <Tile label={t("costs.total")} value={usd(total ? dollars(total) : 0)} />
+        <Tile label={t("costs.total")} value={spentText(t, usd, total ? dollars(total) : 0, total?.unpriced)} />
         <Tile
           label={t("costs.paidCalls")}
           value={number(total?.calls ?? 0)}
           sub={t("costs.cacheFail", { cache: number(total?.cacheHits ?? 0), fail: number(total?.failures ?? 0) })}
         />
         <Tile label={t("costs.finished")} value={duration(finishedSec)} sub={t("costs.episodes", { n: finished.length })} />
-        <Tile label={t("costs.perMinute")} value={finishedSec > 0 ? usd(finishedUsd / (finishedSec / 60)) : "—"} />
+        <Tile label={t("costs.perMinute")} value={finishedSec > 0 ? spentText(t, usd, finishedUsd / (finishedSec / 60), finishedUnpriced) : "—"} />
       </div>
 
       <Section title={t("costs.byProvider")}>
@@ -87,8 +89,8 @@ export default async function SettingsCostsPage() {
                     </td>
                     <td className="py-2 pr-3 text-right text-muted">{g.calls}</td>
                     <td className="py-2 pr-3 text-right text-muted">{sec > 0 ? duration(sec) : "—"}</td>
-                    <td className="py-2 pr-3 text-right">{usd(dollars(g))}</td>
-                    <td className="py-2 text-right">{e.render && sec > 0 ? usd(dollars(g) / (sec / 60)) : "—"}</td>
+                    <td className="py-2 pr-3 text-right">{spentText(t, usd, dollars(g), g.unpriced)}</td>
+                    <td className="py-2 text-right">{e.render && sec > 0 ? spentText(t, usd, dollars(g) / (sec / 60), g.unpriced) : "—"}</td>
                   </tr>
                 );
               })}
@@ -165,7 +167,7 @@ function GroupTable({
               <td className={`py-2 pr-3 text-right ${g.failures ? "text-bad" : "text-muted"}`}>{g.failures || "—"}</td>
               {units && <td className="py-2 pr-3 text-right text-muted">{g.units ? quantityText(locale, g.units, unitText(g.unitLabel ?? ""), number) : "—"}</td>}
               <td className="py-2 pr-3 text-right text-muted">{g.calls > 0 && g.durationMs > 0 ? duration(g.durationMs / g.calls / 1000) : "—"}</td>
-              <td className="py-2 pr-3 text-right">{usd(dollars(g))}</td>
+              <td className="py-2 pr-3 text-right">{spentText(t, usd, dollars(g), g.unpriced)}</td>
               <td className="py-2">
                 <div className="h-1.5 overflow-hidden rounded-full bg-panel-2">
                   <div className="h-full bg-accent" style={{ width: `${(g.micros / max) * 100}%` }} />

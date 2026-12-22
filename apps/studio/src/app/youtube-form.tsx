@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
 import { useI18n } from "./locale-provider";
 import { ToolFlow } from "../ui/tool-flow";
+import { limitOf } from "../lib/limit";
 
 const LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"];
 
@@ -36,7 +37,7 @@ export function YoutubeForm({ projectId }: { projectId?: string }) {
           ...(projectId ? { projectId } : {}),
           topic: form.get("topic"),
           lang: form.get("lang"),
-          budgetUsd: Number(form.get("budgetUsd")),
+          budgetUsd: limitOf(form.get("budgetUsd")),
           captions: form.get("captions") === "on",
           music: form.get("music") === "on",
           sfx: form.get("sfx") === "on",
@@ -100,7 +101,8 @@ export function YoutubeForm({ projectId }: { projectId?: string }) {
             </div>
             <div>
               <label className="label" htmlFor="budgetUsd">{t("form.budget")}</label>
-              <input id="budgetUsd" name="budgetUsd" type="number" min={1} defaultValue={5} className="field" />
+              <input id="budgetUsd" name="budgetUsd" type="number" min={1} placeholder={t("limit.none")} className="field" />
+              <p className="mt-1 text-xs text-muted">{t("limit.hint")}</p>
             </div>
           </div>
         </section>

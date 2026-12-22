@@ -135,7 +135,7 @@ const looksLikeVideo = (mime: string): boolean => mime.startsWith("video/") || m
 export class OpenAiCompatVideoAdapter implements ProviderAdapter {
   readonly id: string;
   readonly verified = false;
-  readonly billing: "free" | "paid";
+  readonly billing: "free" | "paid" | "unknown";
   readonly local: boolean;
   readonly capabilities: readonly Capability[] = ["t2v", "i2v"];
   readonly limits: ProviderLimits = { maxRefs: 2, minDurationSec: 2, maxDurationSec: 10, aspectRatios: ["16:9", "9:16", "1:1"] };
@@ -154,10 +154,11 @@ export class OpenAiCompatVideoAdapter implements ProviderAdapter {
     if (instance.billing.kind === "paid") {
       this.billing = "paid";
       // Kullanıcının girdiği saniye fiyatı
-      this.price = { unit: "per_second", usd: toDollars(instance.billing.videoPerSec ?? 0) };
+      const usd = instance.billing.videoPerSec;
+      this.price = usd === undefined ? { unit: "unknown" } : { unit: "per_second", usd: toDollars(usd) };
     } else {
-      this.billing = "free";
-      this.price = { unit: "free" };
+      this.billing = instance.billing.kind;
+      this.price = { unit: instance.billing.kind };
     }
   }
 
