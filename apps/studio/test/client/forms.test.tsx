@@ -89,6 +89,18 @@ describe("NewEpisodeForm", () => {
     expect(api.creates[0]).toMatchObject({ videoPreset: "tiktok", projectId: "project-1", motionMode: "vector", vertical: true, captions: true, short: false, providerId: "fake:video", agentModels: { director: "claude-haiku-5-5" } });
   });
 
+  it("PR 61 incelemesi: video formunda modeli seçip Otomatik'e dönünce istekte agentModels olmaz", async () => {
+    const api = mockApi();
+    renderIn(<NewEpisodeForm video projectId="project-1" />);
+    pickMode("vector");
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    fireEvent.change(screen.getByLabelText(agentLabel("director", true)), { target: { value: "claude-haiku-5-5" } });
+    fireEvent.change(screen.getByLabelText(agentLabel("director", true)), { target: { value: "" } });
+    await tick(400);
+    await submit();
+    expect(api.creates[0]).not.toHaveProperty("agentModels");
+  });
+
   it("gerçekçi modda kimlik kartı hazır karakterleri seçtirir (en çok 4) ve cardCharacters olarak yollar; vektörde gizlenir", async () => {
     const api = mockApi();
     const cards = ["a", "b", "c", "d", "e"].map((id) => ({ id, name: `Kişi ${id}` }));
