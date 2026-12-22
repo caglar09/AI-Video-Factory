@@ -130,7 +130,7 @@ describe("@ys/pipeline/service edge cases", () => {
   });
 
   it("PR 64 incelemesi: gerçek checkEpisodeBusy ile bozuk kilitte karar 15 dakika kuralına kalır; başka kilit hatası yükselir", async () => {
-    const deps = { store, repo, workDirOf: (id: string) => join(rootDir, id), forgetJob: vi.fn(), isBusy: (id: string, state: EpisodeState, fileStatus: string) => checkEpisodeBusy({ store, episodeId: id, state, fileStatus }) };
+    const deps = { store, repo, workDirOf: (id: string) => join(rootDir, id), forgetJob: vi.fn(), isBusy: (id: string, state: { heartbeatAt?: string }, fileStatus: string) => checkEpisodeBusy({ store, episodeId: id, state, fileStatus }) };
     const started = (minutesAgo: number) => {
       const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
       return { stats: { style: { startedAt: at } } as EpisodeState["stats"], heartbeatAt: at };
