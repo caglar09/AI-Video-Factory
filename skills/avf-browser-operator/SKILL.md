@@ -1,0 +1,74 @@
+---
+name: avf-browser-operator
+description: How to operate the AI Video Factory Studio web UI through browser automation or a browser extension: URLs, navigation, the exact labels of buttons and tabs, how to wait for jobs, and where the app stops for human approval.
+---
+
+# Operating Studio from a browser agent
+
+Studio is a local Next.js app. Default address `http://localhost:3100` (start: `pnpm studio`, smoother playback with `pnpm studio:build && pnpm studio:start`). It has no login and answers only `localhost`, `127.0.0.1`, `[::1]` or hosts in `YS_STUDIO_HOSTS`. If the page does not load, the app is not running; ask the user to start it. Do not try other hosts.
+
+## Language
+
+The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). Labels below are the **English** ones, with Turkish where it matters. Prefer matching by role, URL and position rather than only by text, and switch to EN if a label does not match.
+
+## URL map
+
+| URL | What it is |
+|---|---|
+| `/` | Dashboard: running, waiting-for-approval, failed items, monthly spend |
+| `/videos` | **Videos** list: search, status, series, style, sort, work queue, 20 per page |
+| `/episodes/<id>` | One video. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity (a YouTube analysis episode has *Analysis*) |
+| `/create` | All creation types |
+| `/create/video` | Video tabs: Video, Video from a topic, Short from your footage, From YouTube, Motion-graphics film (`?kind=footage`, `?kind=youtube`, `?kind=motion`) |
+| `/create/photo`, `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project) |
+| `/projects`, `/projects/<id>`, `/projects/<id>/<tab>` | Projects; tabs Overview, Videos, Photos, Characters, Game assets, 3D models, Gallery |
+| `/projects/<id>/works/<workId>` | One work: stages, live status, previews, approve/retry |
+| `/library` | Shared gallery; filter all, photo, character, game-asset, model3d |
+| `/characters`, `/characters/<id>` | Character library: identity cards and video drawings |
+| `/settings/agents` | **Configuration** center: providers, model catalog, task routing, ACP agents, per-agent models |
+| `/settings/pricing`, `/settings/costs`, `/settings/rules`, `/settings/lessons`, `/settings/dev-tools` | Prices, spend ledger, quality constants, learned rules, coding-session tools |
+
+Top menu: Home, Projects, Library, Characters, Create (menu of types), Settings.
+
+## Safe working loop
+
+1. Navigate to the page and read it (text or accessibility tree) before acting.
+2. Fill the form fully, **read the estimated cost shown on the right or below**, then submit. Submitting the episode form starts the script stage, which spends agent usage (not media budget).
+3. After any click that starts a job, poll the same page every 10–30 s. Studio also auto-refreshes while something runs. A status chip says Running, Awaiting approval, Error, Stalled (no heartbeat for 15 min), Complete or Idle.
+4. Stop and tell the user whenever you reach a gate button (see below) unless they pre-approved it.
+5. Never click Delete (trash on a card, project delete, episode delete) unless explicitly asked. Delete is refused while a job runs.
+6. Do not open `.data`, `.env` or secrets. API keys in the settings page are write-only; never ask the user to paste a key into chat.
+
+## Gate buttons (human decision points)
+
+| Where | Button (EN) | What it triggers |
+|---|---|---|
+| Script tab | *Script OK → Go to concept* | Approves the script; casting and drawing start |
+| Cast & concept tab | *Concept OK → Produce the video* | Approves drawings; voice-over, shots, frames, timeline run |
+| Shots tab | *Approve and render* (or *Approve anyway and render* when scenes are below the 8 bar) | Starts the render |
+| Shots tab | *Re-create* (selected shots, optional note) | Re-plans those scenes; revokes preview approval |
+| Concept cards | *Use anyway*, *Reject and redraw*, *Redraw with a note* | Overrides the quality gate for one drawing |
+| Model/game work page | *Approve model*, game-asset review approval | Closes the review gate |
+
+## Reading status
+
+- Episode header chip + the **next-action panel** above the stage rail: it names the waiting approval or the resume action. Opening an approval does not approve it.
+- **Activity** tab: every agent call with model, cost, duration; warnings/errors filter.
+- **Cost & time** tab: spend by stage; the Costs page has the whole ledger.
+- Work pages show the current stage, model/provider, elapsed time and last heartbeat.
+
+## Downloads and outputs
+
+Overview tab (after render): video player, *Download MP4*, subtitles `.srt`, Thumbnail download, Short player/download, YouTube package with copy buttons (title, description, tags). Files also exist on disk in `.data/episodes/<id>/`.
+
+## Playing without rendering
+
+Shots tab → *Play without rendering* plays the full episode in the browser (free, no file made). Per shot: play button on a card or *Play from this shot*. A paused frame matches the render; audio lacks the final loudness pass.
+
+## Uploads
+
+Footage forms upload each file as the raw body to `/api/footage` as you pick it (limit 1 GB per file, `YS_FOOTAGE_MAX_MB`). Browser automation needs a file chooser; if you cannot attach files, ask the user to upload them and continue after.
+
+## When the UI is not enough
+
+Everything has a CLI/MCP twin. If an element is missing or the page errors, read `avf-cli-and-mcp` and `avf-troubleshooting`.
