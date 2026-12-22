@@ -9,6 +9,7 @@ import {
   castingDirector,
   director,
   frameInspector,
+  identityChecker,
   lessonCurator,
   LINE_STYLE_RULES,
   models,
@@ -194,6 +195,15 @@ describe("görsel denetçiler", () => {
     expect(a.prompt).toBe("Shot description: d\nImage prompt used: ip\nExpected characters: Billy\nImage 2: reference for Billy");
     const b = await capture((d) => frameInspector({ frame: img(1), refs: [], description: "d", imagePrompt: "ip", characters: [] }, d));
     expect(b.prompt).toContain("Expected characters: none specified");
+  });
+
+  it("kimlik denetçisi kareyi ve karakter sayfalarını sırayla gönderir, her karakteri adıyla listeler", async () => {
+    const a = await capture((d) =>
+      identityChecker({ frame: img(1), characters: [{ name: "Elif", description: "auburn hair", sheet: img(2) }, { name: "Kaan", description: "beard", sheet: img(3) }], description: "two at a table" }, d),
+    );
+    expect(a.images).toEqual(["AQ==", "Ag==", "Aw=="]);
+    expect(a.system).toContain("never guess who someone is");
+    expect(a.prompt).toBe("Shot description: two at a table\nCharacters to check, in order:\nImage 2: reference sheet of Elif (auburn hair)\nImage 3: reference sheet of Kaan (beard)");
   });
 
   it("sahne eleştirmeni bilinen dersleri atlatır; ders yoksa '(none yet)'", async () => {

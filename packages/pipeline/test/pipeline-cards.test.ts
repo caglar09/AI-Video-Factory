@@ -205,3 +205,99 @@ describe("kareler", () => {
     expect(state.refPlans!.s1).toMatchObject({ mode: "single", sent: 3, locationDropped: true });
   });
 });
+
+describe("kimlik denetimi", () => {
+  async function ready(h: Harness, extra: Partial<EpisodeState> = {}, input: object = {}) {
+    const elif = await putReadyCard(h.store, "Elif");
+    h.store.map.set("assets/l1.png", await png("#888", 1600, 900));
+    h.store.map.set("assets/c1.png", await png("#a63"));
+    const cast = {
+      characters: [
+        { id: "c1", name: "Rider", kind: "person", role: "r", visualDescription: "young rider", scenes: ["s1"] },
+        { id: "c2", name: "Elif", kind: "person", role: "r", visualDescription: "auburn hair, green eyes", scenes: ["s1"] },
+      ],
+      locations: CAST.locations,
+    } as CastOut;
+    const selected = { c1: { key: "assets/c1.png", mimeType: "image/png" }, l1: { key: "assets/l1.png", mimeType: "image/png" } };
+    return h.seed(makeState({ motionMode: "still", cardCharacters: [elif.id], ...input }, { style: STYLE, cast, cardCast: { c2: elif.id }, concept: { candidates: {}, selected }, shots: [shot("a", { characterIds: ["c2"], locationId: "l1", description: "Elif at the window" })], ...extra }));
+  }
+  const inspector = () => onAgent("frameInspector", () => ({ score: 9, issues: [], fix: "" }));
+  const verdict = (score: number, present = true, differences: string[] = ["hair is black, reference is auburn"]) => ({ characters: [{ name: "Elif", present, score, differences }], fix: "keep Elif's auburn hair" });
+
+  it("kimlik tutmayan kare, denetçinin önerisiyle yeniden çizilir; geçen deneme tutulur ve puanlar kaydedilir", async () => {
+    const h = harness();
+    inspector();
+    let n = 0;
+    onAgent("identityChecker", () => (n++ === 0 ? verdict(4) : verdict(9, true, [])));
+    const state = await h.pipeline.run(await ready(h), { only: "keyframes" });
+    expect(state.qa!.a).toMatchObject({ passed: true, attempts: 2, score: 9, identity: [{ name: "Elif", present: true, score: 9 }] });
+    const prompts = h.gateway.requests.filter((r) => r.run.refId === "a").map((r) => r.req.prompt!);
+    expect(prompts).toHaveLength(2);
+    // Çizim modeline gerçek ad gitmez: denetçinin notundaki ad da takma adla değişir.
+    expect(prompts[1]).toContain("keep Character B's auburn hair");
+    expect(prompts[1]).toContain("Avoid: Character B: hair is black, reference is auburn");
+    const call = callsOf("identityChecker")[0]!.args[0] as { characters: { name: string; description: string; sheet: { mimeType: string } }[]; description: string };
+    expect(call.characters).toEqual([expect.objectContaining({ name: "Elif", description: "auburn hair, green eyes" })]);
+    expect(call.characters[0]!.sheet.mimeType).toBe("image/jpeg");
+    expect(call.description).toBe("Elif at the window");
+  });
+
+  it("kare denetimi 1 hak verse de kimlik için en çok 2 yeniden çizim (3 deneme); hak bitince en iyisi tutulur ve zayıf kimlik günlüğe yazılır", async () => {
+    const h = harness();
+    inspector();
+    const scores = [3, 5, 6];
+    onAgent("identityChecker", () => verdict(scores.shift()!));
+    const state = await h.pipeline.run(await ready(h), { only: "keyframes" });
+    expect(h.gateway.requests.filter((r) => r.run.refId === "a")).toHaveLength(3);
+    expect(state.qa!.a).toMatchObject({ passed: false, attempts: 3, score: 6 });
+    expect(state.keyframes!.a!.key).toMatch(/a-2\.png$/);
+    expect(h.logs.some((l) => l.includes("Kare a: kimlik zayıf (Elif 6/10)"))).toBe(true);
+  });
+
+  it("karede olmayan karakter cezalanmaz; boş fark listesinde genel not konur", async () => {
+    const h = harness();
+    inspector();
+    onAgent("identityChecker", () => verdict(0, false));
+    const state = await h.pipeline.run(await ready(h), { only: "keyframes" });
+    expect(state.qa!.a).toMatchObject({ passed: true, attempts: 1, identity: [{ name: "Elif", present: false, score: 10 }] });
+    const h2 = harness();
+    inspector();
+    onAgent("identityChecker", () => verdict(2, true, []));
+    const state2 = await h2.pipeline.run(await ready(h2), { only: "keyframes" });
+    expect(state2.qa!.a!.issues.map((i) => i.detail)).toContain("Elif: does not match the reference sheet");
+  });
+
+  it("kimlik denetçisi çökerse günlüğe yazılır, kare denetimi geçerli kalır", async () => {
+    const h = harness();
+    inspector();
+    onAgent("identityChecker", () => {
+      throw new Error("ajan kapalı");
+    });
+    const state = await h.pipeline.run(await ready(h), { only: "keyframes" });
+    expect(state.qa!.a).toMatchObject({ passed: true, attempts: 1 });
+    expect(state.qa!.a!.identity).toBeUndefined();
+    expect(h.logs.some((l) => l.includes("kimlik denetimi yapılamadı (ajan kapalı)"))).toBe(true);
+  });
+
+  it("kartlı karakter olmayan çekimde kimlik ajanı çağrılmaz; denetim kapalıysa hiç", async () => {
+    const h = harness();
+    inspector();
+    onAgent("identityChecker", () => verdict(9));
+    await h.pipeline.run(await ready(h, { shots: [shot("b", { characterIds: ["c1"], locationId: "l1" })] }), { only: "keyframes" });
+    expect(callsOf("identityChecker")).toHaveLength(0);
+    const h2 = harness();
+    onAgent("identityChecker", () => verdict(9));
+    await h2.pipeline.run(await ready(h2, {}, { qa: false }), { only: "keyframes" });
+    expect(callsOf("identityChecker")).toHaveLength(0);
+  });
+
+  it("kart sayfası bölüm boyunca bir kez kurulur; kurulamazsa sonraki çekim yeniden dener", async () => {
+    const h = harness();
+    inspector();
+    onAgent("identityChecker", () => verdict(9, true, []));
+    const id = await ready(h, { shots: [shot("a", { characterIds: ["c2"], locationId: "l1" }), shot("b", { characterIds: ["c2"], locationId: "l1" })] });
+    await h.pipeline.run(id, { only: "keyframes" });
+    const sheets = callsOf("identityChecker").map((c) => (c.args[0] as { characters: { sheet: unknown }[] }).characters[0]!.sheet);
+    expect(sheets[0]).toBe(sheets[1]);
+  });
+});

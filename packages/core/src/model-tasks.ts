@@ -30,7 +30,7 @@ export const MODEL_TASKS = [
   },
   { id: "asset-check", kind: "llm", roles: ["asset-guess", "asset-gate"], tools: ["video", "character"], vision: true },
   { id: "shot-plan", kind: "llm", roles: ["director", "vector-director"], tools: ["video"], vision: true },
-  { id: "frame-review", kind: "llm", roles: ["scene-critic", "frame-inspector", "film-critic", "footage-inspector", "lesson-curator"], tools: ["video", "footage", "motion"], vision: true },
+  { id: "frame-review", kind: "llm", roles: ["scene-critic", "frame-inspector", "identity-checker", "film-critic", "footage-inspector", "lesson-curator"], tools: ["video", "footage", "motion"], vision: true },
   { id: "package", kind: "llm", roles: ["packager"], tools: ["video"] },
   { id: "footage-edit", kind: "llm", roles: ["footage-editor"], tools: ["footage"], vision: true },
   { id: "youtube-analysis", kind: "llm", roles: ["youtube-analyst", "youtube-curator"], tools: ["youtube"], vision: true },

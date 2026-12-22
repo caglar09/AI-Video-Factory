@@ -25,7 +25,7 @@ const GROUPS: { title: MessageKey; roles: AgentRole[] }[] = [
     title: "models.group.vector",
     roles: ["vector-director", "asset-planner", "likeness-analyst", "vector-designer:character", "vector-designer:background", "vector-designer:prop", "vector-designer:redraw", "prop-physics", "figure-designer", "set-dresser"],
   },
-  { title: "models.group.check", roles: ["asset-guess", "asset-gate", "scene-critic", "frame-inspector", "lesson-curator"] },
+  { title: "models.group.check", roles: ["asset-guess", "asset-gate", "scene-critic", "frame-inspector", "identity-checker", "lesson-curator"] },
   { title: "models.group.publish", roles: ["packager"] },
   { title: "models.group.footage", roles: ["footage-editor", "footage-inspector"] },
   { title: "models.group.youtube", roles: ["youtube-analyst", "youtube-curator"] },

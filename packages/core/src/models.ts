@@ -45,6 +45,7 @@ export const AGENT_ROLES = {
   "casting-director": "fast",
   director: "fast",
   "frame-inspector": "cheap",
+  "identity-checker": "cheap",
   "vector-director": "fast",
   "asset-planner": "fast",
   "likeness-analyst": "fast",

@@ -128,6 +128,19 @@ export const FrameReviewOut = z.object({
 });
 export type FrameReviewOut = z.infer<typeof FrameReviewOut>;
 
+export const IdentityCheckOut = z.object({
+  characters: z.array(
+    z.object({
+      name: z.string().describe("The character's name exactly as given"),
+      present: z.boolean().describe("Is this character visibly in image 1 (face or body clearly shown)?"),
+      score: z.number().int().min(0).max(10).describe("How certainly image 1 shows the SAME person as the reference sheet (face, hair colour/style, age, build, clothing); 10 = clearly the same person. 0 when not present."),
+      differences: z.array(z.string()).describe("Short English notes on what visibly differs from the reference (empty when none)"),
+    }),
+  ),
+  fix: z.string().describe("English instruction to add to the image prompt so the redraw matches the reference better, or empty string"),
+});
+export type IdentityCheckOut = z.infer<typeof IdentityCheckOut>;
+
 export const ScriptDoctorOut = z.object({
   notes: z.array(z.string()).describe("Most important problems fixed, one line each"),
   script: ScriptOut,

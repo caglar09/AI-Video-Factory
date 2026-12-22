@@ -32,6 +32,7 @@ import {
   castingDirector,
   director,
   frameInspector,
+  identityChecker,
   screenwriter,
   sceneCritic,
   checklistIssues,
@@ -89,6 +90,7 @@ import {
   uniqueCharacters,
   ANIMATION_LINT,
   DRAFT_REVIEW,
+  IDENTITY_CHECK,
   REVIEW_RUBRIC,
   scenesBelow,
   shotPasses,
@@ -144,7 +146,7 @@ import { alignWords } from "./align.ts";
 import { detectSilences, mapLimit, normalizeClip, probeDurationMs } from "./media.ts";
 import { anonymizeNames, castAliases } from "./names.ts";
 import { CharacterRepository } from "./characters.ts";
-import { DEFAULT_REF_LIMIT, loadCardCharacter, planShotRefs, type CardCharacter } from "./card-refs.ts";
+import { DEFAULT_REF_LIMIT, joinSheet, loadCardCharacter, planShotRefs, rankCardImages, type CardCharacter } from "./card-refs.ts";
 import { generateFlag, generateMap } from "./geo.ts";
 import { logWorkModelChoices, workGatewayWithActivity } from "./work-activity.ts";
 import { HISTORY, historyCredits, loadHistory, type Polity } from "./history.ts";
@@ -991,10 +993,60 @@ export class EpisodePipeline {
           this.agentDepsFor(state),
         ),
       );
-      return judgeFrame(out, attempt);
+      return await this.withIdentity(state, shot, frame, bytes, judgeFrame(out, attempt));
     } catch (e) {
       this.log(msg("log.frame.checkFailed", { shot: shot.id, error: errorText(e) }));
       return { score: 0, issues: [], attempts: attempt, passed: false, skipped: "denetim hatası" };
+    }
+  }
+
+  /** Kimlik kartlı karakterin denetçiye giden sayfası (en uygun iki görünüş yan yana); bölüm boyunca bir kez kurulur. */
+  private sheetCache = new Map<string, Promise<AgentImage>>();
+  private identitySheet(characterId: string): Promise<AgentImage> {
+    let sheet = this.sheetCache.get(characterId);
+    if (!sheet) {
+      sheet = this.cardOf(characterId).then(async (card) => {
+        const views = rankCardImages(card.images, "").slice(0, IDENTITY_CHECK.views);
+        const joined = await joinSheet(views.map((v) => v.bytes));
+        return { data: joined.bytes, mimeType: joined.mimeType };
+      });
+      this.sheetCache.set(characterId, sheet);
+      sheet.catch(() => this.sheetCache.delete(characterId));
+    }
+    return sheet;
+  }
+
+  /**
+   * Kimlik kartlı karakter karedeyse kare puanına kimlik denetimini katar: karakter başına puan; eşiğin altındaki varsa kare
+   * geçmez (wrong_character), puan en düşük kimlik puanıyla sınırlanır, düzeltme önerisi birleştirilir. Denetim başarısız
+   * olursa kare denetimi olduğu gibi kalır.
+   */
+  private async withIdentity(state: EpisodeState, shot: PlannedShotState, frame: AssetRef, bytes: Uint8Array, qa: FrameQa): Promise<FrameQa> {
+    const cards = state.cardCast ?? {};
+    const present = (shot.characterIds ?? []).filter((id) => cards[id]);
+    if (!present.length) return qa;
+    try {
+      const characters = await Promise.all(
+        present.map(async (id) => {
+          const c = state.cast!.characters.find((x) => x.id === id)!;
+          return { name: c.name, description: c.visualDescription.slice(0, 200), sheet: await this.identitySheet(cards[id]!) };
+        }),
+      );
+      const out = await this.agent(state, "keyframes", identityChecker({ frame: { data: bytes, mimeType: frame.mimeType }, characters, description: shot.description }, this.agentDepsFor(state)));
+      const identity = out.characters.map((c) => ({ name: c.name, present: c.present, score: c.present ? c.score : 10 }));
+      const weak = out.characters.filter((c) => c.present && c.score < IDENTITY_CHECK.passAtLeast);
+      const lowest = Math.min(qa.score, ...identity.filter((i) => i.present).map((i) => i.score));
+      return {
+        ...qa,
+        score: lowest,
+        identity,
+        passed: qa.passed && weak.length === 0,
+        issues: [...qa.issues, ...weak.map((c) => ({ type: "wrong_character", detail: `${c.name}: ${c.differences.join("; ") || "does not match the reference sheet"}` }))],
+        fix: [qa.fix, weak.length ? out.fix : ""].filter(Boolean).join(". ") || undefined,
+      };
+    } catch (e) {
+      this.log(msg("log.identity.checkFailed", { shot: shot.id, error: errorText(e) }));
+      return qa;
     }
   }
 
@@ -3393,7 +3445,10 @@ export class EpisodePipeline {
         let prompt = shot.imagePrompt;
         let best: { ref: AssetRef; qa?: FrameQa } | undefined;
         let attempts = 0;
-        for (let attempt = 1; attempt <= 1 + (qaOn ? redraws : 0); attempt++) {
+        // Kimlik kartlı karakter karedeyse kimlik tutmayan kareye daha çok yeniden çizim hakkı verilir.
+        const hasCard = (shot.characterIds ?? []).some((id) => state.cardCast?.[id]);
+        const draws = 1 + (qaOn ? Math.max(redraws, hasCard ? IDENTITY_CHECK.redraws : 0) : 0);
+        for (let attempt = 1; attempt <= draws; attempt++) {
           let res: Awaited<ReturnType<typeof this.keyframe>>;
           try {
             res = await this.keyframe(state, "keyframes", prompt, shot.characterIds, shot.locationId, opts.signal, shot.id);
@@ -3425,6 +3480,8 @@ export class EpisodePipeline {
         if (!best) return;
         keyframes[shot.id] = best.ref;
         if (best.qa) qa[shot.id] = { ...best.qa, attempts };
+        const weak = best.qa?.identity?.filter((i) => i.present && i.score < IDENTITY_CHECK.passAtLeast);
+        if (weak?.length) this.log(msg("log.identity.weak", { shot: shot.id, who: weak.map((i) => `${i.name} ${i.score}/10`).join(", ") }));
         await this.save(state);
       });
       if (failed.length) {
