@@ -11,6 +11,7 @@ import { StatusChip } from "../../ui/status-chip";
 import { useI18n } from "../locale-provider";
 
 const POLL_MS = 4000;
+const REQUEST_MS = 20_000;
 const keyOf = (item: Pick<HubItem, "id" | "projectId">) => `${item.projectId ?? ""}/${item.id}`;
 const deletable = (item: HubItem) => HUB_DELETABLE.includes(item.status);
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
@@ -34,6 +35,8 @@ export function JobsBoard() {
   const [deleteNote, setDeleteNote] = useState<string>();
 
   const abort = useRef<AbortController>(undefined);
+  // İlk açılışta panelde gösterilen iş: yoklama listeyi yeniden sıralasa da panel kendiliğinden başka işe atlamaz.
+  const [autoId, setAutoId] = useState<string>();
 
   const load = useCallback(async () => {
     // Önceki istek bitmeden yenisi gönderilmez (yavaş taramada istekler üst üste binmesin).
@@ -42,12 +45,16 @@ export function JobsBoard() {
     const controller = new AbortController();
     abort.current = controller;
     try {
-      const res = await fetch(`/api/jobs/hub?filter=${filter}&limit=${limit}`, { signal: controller.signal });
+      // Yanıt gelmezse istek zaman aşımına uğrar; liste "yüklenemedi" gösterir ve sonraki yoklama yeniden dener.
+      const res = await fetch(`/api/jobs/hub?filter=${filter}&limit=${limit}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_MS)]) });
       if (!res.ok) throw new Error("hub");
       const body = (await res.json()) as HubData;
       if (!controller.signal.aborted) { setHub(body); setFailed(false); }
     } catch { if (!controller.signal.aborted) setFailed(true); } finally { if (abort.current === controller) inFlight.current = false; }
   }, [filter, limit]);
+  // Silme sonrası yenileme, o anki süzgeçle çalışsın diye son `load` burada tutulur.
+  const loadRef = useRef(load);
+  useEffect(() => { loadRef.current = load; }, [load]);
   useEffect(() => {
     void load();
     const timer = setInterval(() => void load(), POLL_MS);
@@ -58,11 +65,14 @@ export function JobsBoard() {
   const shown = hub?.items ?? [];
   const fresh = shown.find((item) => item.id === selectedId);
   useEffect(() => { if (fresh) setPinned(fresh); }, [fresh]);
-  const selected = fresh ?? (selectedId ? pinned : undefined) ?? shown[0];
+  useEffect(() => { if (!autoId && shown[0]) setAutoId(shown[0].id); }, [autoId, shown]);
+  const selected = fresh ?? (selectedId ? pinned : undefined) ?? shown.find((item) => item.id === autoId) ?? shown[0];
   const removable = shown.filter(deletable);
   // Süzgeç ya da yenileme sonrası ekranda olmayan işler seçimden düşer; silinecek şey her zaman görünendir.
   const marked = removable.filter((item) => checked.has(keyOf(item)));
   const toggle = (item: HubItem) => setChecked((prev) => { const next = new Set(prev); if (!next.delete(keyOf(item))) next.add(keyOf(item)); return next; });
+  // İşaretli iş kalmadıysa (silindi, süzgeçten çıktı) açık onay sorusu da kapanır.
+  useEffect(() => { if (!marked.length) setAsking(false); }, [marked.length]);
   const videoCount = marked.filter((item) => item.kind === "video").length;
   const atlasCount = marked.filter((item) => item.kind === "game-asset").length;
   const askText = (videoCount ? t("jobs.hub.delete.askVideos", { n: marked.length, v: videoCount }) : t("jobs.hub.delete.ask", { n: marked.length })) + (atlasCount ? ` ${t("jobs.hub.delete.atlasNote")}` : "");
@@ -75,10 +85,16 @@ export function JobsBoard() {
       const results: HubDeleteResult[] = [];
       let stopped: string | undefined;
       for (let from = 0; from < items.length; from += HUB_DELETE_MAX) {
-        const res = await fetch("/api/jobs/hub", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ items: items.slice(from, from + HUB_DELETE_MAX).map((item) => ({ id: item.id, ...(item.projectId ? { projectId: item.projectId } : {}) })) }) });
-        const body = (await res.json().catch(() => ({}))) as { results?: HubDeleteResult[]; error?: string };
-        if (!res.ok || !body.results) { stopped = body.error ?? t("common.actionFailed"); break; }
-        results.push(...body.results);
+        try {
+          const res = await fetch("/api/jobs/hub", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ items: items.slice(from, from + HUB_DELETE_MAX).map((item) => ({ id: item.id, ...(item.projectId ? { projectId: item.projectId } : {}) })) }) });
+          const body = (await res.json().catch(() => ({}))) as { results?: HubDeleteResult[]; error?: string };
+          if (!res.ok || !body.results) { stopped = body.error ?? t("common.actionFailed"); break; }
+          results.push(...body.results);
+        } catch {
+          // Ağ koptuysa o ana kadar silinenler sayılır; kalanlar "durduruldu" olarak bildirilir.
+          stopped = t("common.actionFailed");
+          break;
+        }
       }
       if (!results.length) { setDeleteNote(stopped); return; }
       const failed = results.filter((r) => !r.ok);
@@ -87,18 +103,25 @@ export function JobsBoard() {
       const unprocessed = items.length - results.length;
       const reason = (failed.map((r) => `${r.title ?? r.id}: ${r.error ?? ""}`).join("; ") + (stopped ? ` ${stopped}` : "")).trim();
       setDeleteNote(failed.length || stopped ? t("jobs.hub.delete.partial", { ok: okCount, failed: failed.length + unprocessed, reason }) : t("jobs.hub.delete.done", { n: okCount }));
-      setChecked(new Set(items.filter((item) => !okIds.has(item.id)).map(keyOf)));
+      // Yalnız silinenler işaretten düşer; silinemeyenler ve başka işaretler kalır.
+      setChecked((prev) => { const next = new Set(prev); for (const item of items) if (okIds.has(item.id)) next.delete(keyOf(item)); return next; });
       setAsking(false);
       setSelectedId(undefined);
       setPinned(undefined);
-      await load();
+      setAutoId(undefined);
+      // Süren eski yoklama varsa bırakılır; liste o anki süzgeçle hemen yenilenir.
+      abort.current?.abort();
+      inFlight.current = false;
+      await loadRef.current();
     } catch { setDeleteNote(t("common.actionFailed")); } finally { setDeleting(false); }
   };
+  // "Daha fazla göster" listenin hem üstünde hem altında olur; sınıra varılınca nedeni söylenir.
+  const moreBar = hub?.truncated ? <p className="flex flex-wrap items-center gap-3 text-xs text-muted">{t("jobs.hub.truncated", { n: shown.length })}{limit < HUB_LIMIT_MAX ? <button type="button" className="btn-ghost px-3 py-1" onClick={() => setLimit((current) => Math.min(current + HUB_LIMIT, HUB_LIMIT_MAX))}>{t("jobs.hub.showMore")}</button> : <span>{t("jobs.hub.maxReached", { n: HUB_LIMIT_MAX })}</span>}</p> : null;
   const countOf = (f: HubFilter) => !hub ? 0 : f === "all" ? hub.counts.total : hub.counts[f];
 
   return <section className="grid gap-4">
     <div role="tablist" aria-label={t("jobs.hub.title")} className="flex flex-wrap gap-2">
-      {HUB_FILTERS.map((f) => <button key={f} type="button" role="tab" aria-selected={filter === f} className={`${filter === f ? "btn-primary" : "btn-ghost"} px-3 py-1.5 text-xs`} onClick={() => { setFilter(f); setLimit(HUB_LIMIT); }}>{t(`jobs.hub.filter.${f}` as MessageKey)} ({countOf(f)})</button>)}
+      {HUB_FILTERS.map((f) => <button key={f} type="button" role="tab" aria-selected={filter === f} className={`${filter === f ? "btn-primary" : "btn-ghost"} px-3 py-1.5 text-xs`} onClick={() => { setFilter(f); setLimit(HUB_LIMIT); setHub(undefined); setAutoId(undefined); }}>{t(`jobs.hub.filter.${f}` as MessageKey)} ({countOf(f)})</button>)}
     </div>
     {removable.length > 0 && <div className="card flex flex-wrap items-center gap-3 p-3 text-sm">
       <label className="flex cursor-pointer items-center gap-2"><input type="checkbox" checked={allMarked} onChange={() => setChecked(allMarked ? new Set() : new Set(removable.map(keyOf)))} /> {t("jobs.hub.delete.selectAll", { n: removable.length })}</label>
@@ -113,9 +136,9 @@ export function JobsBoard() {
     {failed && <p role="alert" className="text-sm text-bad">{t("jobs.hub.loadFailed")}</p>}
     {!hub && !failed && <p role="status" className="text-sm text-muted">{t("jobs.hub.loading")}</p>}
     {hub && !shown.length && <div className="card grid gap-2 text-sm text-muted"><p>{t(hub.counts.total ? "jobs.hub.empty" : "jobs.hub.emptyAll")}</p><Link className="btn-primary w-fit px-3 py-1.5" href="/create">{t("jobs.hub.create")}</Link></div>}
-    {hub?.truncated && <p className="flex flex-wrap items-center gap-3 text-xs text-muted">{t("jobs.hub.truncated", { n: shown.length })}{limit < HUB_LIMIT_MAX && <button type="button" className="btn-ghost px-3 py-1" onClick={() => setLimit((current) => Math.min(current + HUB_LIMIT, HUB_LIMIT_MAX))}>{t("jobs.hub.showMore")}</button>}</p>}
+    {moreBar}
     {selected && <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-      <ul className="grid content-start gap-2" aria-label={t("jobs.hub.list")}>
+      <div className="grid content-start gap-2"><ul className="grid content-start gap-2" aria-label={t("jobs.hub.list")}>
         {shown.map((item) => <li key={keyOf(item)} className="flex items-start gap-2">
           {deletable(item) ? <input type="checkbox" className="mt-4" aria-label={t("jobs.hub.delete.select", { title: item.title })} checked={checked.has(keyOf(item))} onChange={() => toggle(item)} /> : <span className="w-[13px] shrink-0" aria-hidden />}
           <button type="button" aria-pressed={selected.id === item.id} onClick={() => { setSelectedId(item.id); setPinned(item); }} className={`card grid min-w-0 flex-1 gap-1 p-3 text-left transition hover:border-accent ${selected.id === item.id ? "border-accent" : ""}`}>
@@ -124,7 +147,7 @@ export function JobsBoard() {
             <span className="text-xs text-muted">{summaryLine(item, t)}</span>
           </button>
         </li>)}
-      </ul>
+      </ul>{shown.length > 10 && moreBar}</div>
       {/* Dar ekranda ayrıntı listenin üstünde, geniş ekranda uzun listede kaydırırken sağda yapışık kalır. */}
       <div className="max-lg:order-first lg:sticky lg:top-4 lg:self-start"><JobDetail key={keyOf(selected)} item={selected} outside={!shown.some((item) => item.id === selected.id)} busy={deleting} onDelete={deletable(selected) ? () => removeItems([selected]) : undefined} /></div>
     </div>}

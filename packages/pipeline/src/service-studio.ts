@@ -20,6 +20,7 @@ import {
   openaiSecretKey,
   parseGameAssetProductionInput,
   PhotoWorkInput,
+  parsePhotoWorkInput,
   sanitizeSvg,
   STYLE_PACKS,
   stylePackOf,
@@ -465,8 +466,9 @@ export async function listWorksWithStatus(
     works.map(async (work) => {
       const job = deps.getJob(work.id) ?? null;
       const locked = Boolean(
+        // Kilit dosyası okunamazsa yalnız bir aşaması açık iş "çalışıyor" sayılır (bitmiş ya da hatalı iş değil).
         await liveLockForKey(deps.store, `${work.projectId}/${work.id}`, `projects/${work.projectId}/works/${work.id}/lock`).catch(
-          () => false,
+          () => Boolean(work.activeStage),
         ),
       );
       const status = workStatus(work, { jobStatus: job?.status === "running" ? "running" : undefined, locked });
@@ -511,7 +513,7 @@ export async function getProjectWorkDetail(
   if (!work) return null;
   const job = deps.getJob(workId) ?? null;
   const locked = Boolean(
-    await liveLockForKey(deps.store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`).catch(() => false),
+    await liveLockForKey(deps.store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`).catch(() => Boolean(work.activeStage)),
   );
   if (work.kind === "video") {
     const parsed = VideoWorkInput.safeParse(work.input);
@@ -524,7 +526,8 @@ export async function getProjectWorkDetail(
         if (!(isLocalizedError(err) && err.text.key === "err.episode.notFound")) throw err;
       }
       const episodeJob = deps.getJob(episodeId) ?? job;
-      const episodeLocked = Boolean(await liveLock(deps.store, episodeId).catch(() => false));
+      // Bozuk kilit dosyası: bölüm son 15 dakikada canlılık gösterdiyse çalışıyor sayılır (silme kuralıyla aynı).
+      const episodeLocked = Boolean(await liveLock(deps.store, episodeId).catch(() => (episode ? runStatusOf(episode).status === "running" : false)));
       const status = workStatus(work, {
         jobStatus: episodeJob?.status === "running" ? "running" : undefined,
         locked: locked || episodeLocked,
@@ -569,9 +572,11 @@ function validateProviderForWork(
   providers: readonly ProviderAdapter[],
   providerId: string | undefined,
   capabilities: readonly Capability[],
+  anyCapability = false,
 ): void {
   if (!providerId) return;
-  if (!providers.some((p) => p.id === providerId && capabilities.every((c) => p.capabilities.includes(c)))) {
+  const supports = (p: ProviderAdapter) => (anyCapability ? capabilities.some((c) => p.capabilities.includes(c)) : capabilities.every((c) => p.capabilities.includes(c)));
+  if (!providers.some((p) => p.id === providerId && supports(p))) {
     throw new LocalizedError(msg("api.provider.unavailable", { provider: providerId }));
   }
 }
@@ -596,7 +601,8 @@ export function validateWorkCreateInput(
   if (kind === "character") {
     const input = CharacterWorkInput.parse(rawBodyInput);
     enforceMaxBudget(input.budgetUsd, maxBudgetUsd);
-    validateProviderForWork(providers, input.providerId, ["t2i", "i2i_multiref"]);
+    // Karakter işi hem yazıdan resim hem referanslı çizer; OpenAI uyumlu sunucularda bu iki yetenek ayrı kimliktedir, biri yeter (öteki adım otomatik seçilir).
+    validateProviderForWork(providers, input.providerId, ["t2i", "i2i_multiref"], true);
     return input as Record<string, unknown>;
   }
   if (kind === "game-asset") {
@@ -612,12 +618,25 @@ export function validateWorkCreateInput(
     if (input.stylePackId && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.model3d.stylePack"));
     return input as Record<string, unknown>;
   }
-  const input = PhotoWorkInput.parse(rawBodyInput);
+  const input = parsePhotoWorkInput(rawBodyInput);
   if (input.budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
   enforceMaxBudget(input.budgetUsd, maxBudgetUsd);
   const needI2i = input.characterIds.length || input.characterId || input.referenceItemIds.length;
   validateProviderForWork(providers, input.providerId, [needI2i ? "i2i_multiref" : "t2i"]);
   return input as Record<string, unknown>;
+}
+
+/** Aynı karakter için (hangi projede olursa olsun) başka bir karakter işi çalışıyor mu? İki iş aynı karta yazıp birbirini bozar. */
+async function characterJobRunning(deps: CreateOrResumeWorkDeps, characterId: string, exceptWorkId?: string): Promise<boolean> {
+  const repo = new ProjectRepo(deps.store);
+  for (const project of await repo.list()) {
+    for (const other of await repo.listWorks(project.id)) {
+      if (other.id === exceptWorkId || other.kind !== "character" || other.input.characterId !== characterId) continue;
+      if (deps.isBusy && await deps.isBusy(other.id, other)) return true;
+      if (await liveLockForKey(deps.store, `${project.id}/${other.id}`, `projects/${project.id}/works/${other.id}/lock`).catch(() => undefined)) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -647,6 +666,9 @@ export async function createOrResumeProjectWork(
 
   if (!resumeId) {
     const input = validateWorkCreateInput(kind, resolvedProjectId, body.input, availableProviders, options.maxBudgetUsd);
+    if (kind === "character" && options.startRun !== false && await characterJobRunning(deps, String(input.characterId))) {
+      throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+    }
     work = await repo.createWork(resolvedProjectId, kind, input);
   }
 
@@ -703,6 +725,10 @@ export async function createOrResumeProjectWork(
   }
 
   if (deps.isBusy && await deps.isBusy(work.id, work)) {
+    throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  }
+  // Yeniden deneme yolu da: aynı karakter için başka bir iş sürüyorsa bu iş başlamaz.
+  if (work.kind === "character" && resumeId && await characterJobRunning(deps, String(work.input.characterId), work.id)) {
     throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
   }
   const locked = await liveLockForKey(

@@ -10,7 +10,7 @@ import { json, renderIn, tr } from "./fixtures.tsx";
 const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("../../src/app/characters/character-bank", () => ({ CharacterBank: () => <div data-testid="create-form" data-create-form="video" /> }));
-vi.mock("../../src/app/characters/character-studio", () => ({ CharacterStudio: (props: { hideList?: boolean; photoId?: string; onCreated?: (id: string) => void }) => <div data-testid="create-form" data-create-form="identity" data-hide-list={String(Boolean(props.hideList))} data-photo={props.photoId ?? ""}><button type="button" onClick={() => props.onCreated?.("mina 1")}>created</button></div> }));
+vi.mock("../../src/app/characters/character-studio", () => ({ CharacterStudio: (props: { hideList?: boolean; photoId?: string; onCreated?: (id: string, referenceFailed?: boolean) => void; onChanged?: () => void; runningJob?: { workId: string } }) => <div data-testid="create-form" data-create-form="identity" data-hide-list={String(Boolean(props.hideList))} data-photo={props.photoId ?? ""} data-running={props.runningJob?.workId ?? ""}><button type="button" onClick={() => props.onCreated?.("mina 1")}>created</button><button type="button" onClick={() => props.onCreated?.("mina 1", true)}>created-failed</button><button type="button" onClick={() => props.onChanged?.()}>changed</button></div> }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); router.refresh.mockClear(); router.push.mockClear(); });
 type LibraryChar = SharedCharacter & { identityCard: { status: "draft" | "ready" } | null; cardKey?: string; photoKey?: string };
@@ -64,10 +64,10 @@ describe("unified character library", () => {
     expect(router.push).toHaveBeenCalled();
   });
 
-  it("does not move away from the create page when it is not the library page", () => {
+  it("kayıttan sonra her zaman karakterin kendi sayfasına geçer", () => {
     renderIn(<CharacterCreate initial={[]} series={[]} initialJob={null} />);
     fireEvent.click(screen.getByRole("button", { name: "created" }));
-    expect(router.push).not.toHaveBeenCalled();
+    expect(router.push).toHaveBeenCalledWith("/characters/mina%201");
   });
 
   it("shows identity artwork, warns on drafts and asks before starting an agent drawing", async () => {
@@ -326,5 +326,24 @@ describe("unified character library", () => {
     renderIn(<CharacterDetail character={studio("empty")} card={null} identityItems={[]} usedIn={[]} packs={[]} />);
     expect(screen.getByText(tr("characters.noDrawing"))).toBeTruthy();
     expect(screen.getByText(/Gerçekçi görünüm yok/)).toBeTruthy();
+  });
+
+  it("PR 59 incelemesi: iş değişince sayfa tazelenir, sürmekte olan iş stüdyoya verilir, örnek fotoğraf uyarısı gösterilir", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => { calls.push(url); return json({ uses: [], jobs: [{ key: "j", href: "/x", title: "İş", kind: "character", status: "running", projectId: "p1", workId: "w1" }] }); }));
+    renderIn(<CharacterDetail character={studio("mina")} card={null} identityItems={[]} usedIn={[]} usageUrl="/api/characters/studio/mina/usage" packs={[]} notice="referenceFailed" />);
+    await waitFor(() => expect(screen.getByTestId("create-form").getAttribute("data-running")).toBe("w1"));
+    expect(screen.getAllByRole("alert").some((node) => node.textContent?.includes(tr("characters.referenceFailed")))).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "changed" }));
+    expect(router.refresh).toHaveBeenCalled();
+    await waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(2));
+  });
+
+  it("PR 59 incelemesi: örnek fotoğraf eklenemezse karakter sayfası uyarıyla açılır; çizgi görünümünde fotoğraf notu çıkar", () => {
+    renderIn(<CharacterCreate photoId="img-1" initial={[]} series={[]} initialJob={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "created-failed" }));
+    expect(router.push).toHaveBeenCalledWith("/characters/mina%201?referenceFailed=1");
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.create.video") }));
+    expect(screen.getByText(tr("characters.photoNeedsRealistic"))).toBeTruthy();
   });
 });

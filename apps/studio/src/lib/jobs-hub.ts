@@ -76,9 +76,10 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
   }
   // Karakter bankasına çizim işi iş kaydı olmadan çalışan bir Studio işidir; listede ve sayaçta görünmeli.
   const bank = getJob(CHARACTER_BANK_ID);
-  if (bank && (bank.status === "running" || bank.status === "error")) {
+  // Kullanıcının kendi iptal ettiği çizim hata sayılmaz.
+  if (bank && !bank.cancelled && (bank.status === "running" || bank.status === "error")) {
     const failed = bank.status === "error";
-    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", title: translator(locale)((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at: bank.endedAt ?? new Date(now).toISOString(), href: "/characters", ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: [] });
+    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", title: translator(locale)((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at: bank.endedAt ?? new Date(now).toISOString(), href: "/characters?new=1&kind=video", ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: [] });
   }
   items.sort((a, b) => rank(a.status) - rank(b.status) || b.at.localeCompare(a.at));
   const count = (...ids: WorkStatusId[]) => items.filter((item) => ids.includes(item.status)).length;
@@ -99,24 +100,33 @@ export async function loadJobsHub(locale: Locale, filter: HubFilter = "all", now
 }
 
 type Scan = ReturnType<typeof collectHub>;
-let cache: { locale: Locale; until: number; scan: Scan } | undefined;
+// Dil başına ayrı bellek: iki dilde açık sekme birbirinin listesini sürekli düşürmesin.
+const cache = new Map<Locale, { until: number; scan: Scan }>();
+/** Tarama bu süreyi aşarsa istek hata verir (tarama arka planda sürer, sonraki istek biten sonucu kullanır). */
+export const HUB_SCAN_MS = 30_000;
+const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> => new Promise<T>((resolve, reject) => {
+  const timer = setTimeout(() => reject(new Error("jobs hub scan timed out")), ms);
+  promise.then((value) => { clearTimeout(timer); resolve(value); }, (error) => { clearTimeout(timer); reject(error); });
+});
 /**
  * Sayaç ve işler sayfası aynı anda sorduğunda tarama tekrarlanmasın diye tam listeyi 2 sn bellekte tutar.
  * Süren tarama da paylaşılır; 2 sn tarama bittiğinde başlar (yavaş taramada hep eski kalmasın).
  */
 export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all", limit = HUB_LIMIT): Promise<HubData> {
-  if (!cache || cache.locale !== locale || cache.until < Date.now()) {
-    const entry = { locale, until: Number.POSITIVE_INFINITY, scan: collectHub(locale, Date.now()) };
-    cache = entry;
+  let entry = cache.get(locale);
+  if (!entry || entry.until < Date.now()) {
+    const fresh = { until: Number.POSITIVE_INFINITY, scan: collectHub(locale, Date.now()) };
+    entry = fresh;
+    cache.set(locale, fresh);
     // Tarama biter bitmez süre başlar; hata olursa bellek atılır, bir sonraki istek yeniden dener.
-    entry.scan.then(() => { entry.until = Date.now() + 2000; }, () => { cache = undefined; });
+    fresh.scan.then(() => { fresh.until = Date.now() + 2000; }, () => { cache.delete(locale); });
   }
-  return applyFilter(await cache.scan, filter, limit);
+  return applyFilter(await withTimeout(entry.scan, HUB_SCAN_MS), filter, limit);
 }
 
 /** Yalnız testler için: bellekteki listeyi atar. */
 export function resetJobsHubCache(): void {
-  cache = undefined;
+  cache.clear();
 }
 
 /**
@@ -143,6 +153,6 @@ export async function deleteHubItems(locale: Locale, targets: readonly HubDelete
       results.push({ id: target.id, ok: false, title: item.title, error: formatText(locale, errorText(error)) });
     }
   }
-  cache = undefined;
+  cache.clear();
   return results;
 }

@@ -228,4 +228,12 @@ describe("kendi görüntünden Short formu", () => {
     expect(router.push).not.toHaveBeenCalled();
     expect(button().disabled).toBe(false);
   });
+
+  it("PR 63 incelemesi: art arda iki gönderim tek bölüm açar", async () => {
+    const api = mockApi();
+    renderIn(<FootageForm />);
+    await pick(new File([new Uint8Array([1])], "yol.mp4", { type: "video/mp4" }));
+    await act(async () => { fireEvent.submit(document.querySelector("form")!); fireEvent.submit(document.querySelector("form")!); });
+    expect(api.creates).toHaveLength(1);
+  });
 });

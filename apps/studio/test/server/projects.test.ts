@@ -58,7 +58,7 @@ describe("Projects API and detail loader", () => {
     expect(i2iPhoto.status).toBe(201);
     const character = await worksRoute.POST(req("POST", { kind: "character", input: { characterId: "mina", budgetUsd: 1, providerId: "fake:image" } }, TR, path), params({ id: project.id }));
     expect(character.status).toBe(201);
-    const characterI2i = await worksRoute.POST(req("POST", { kind: "character", input: { characterId: "mina", budgetUsd: 1, providerId: "fake:i2i" } }, TR, path), params({ id: project.id }));
+    const characterI2i = await worksRoute.POST(req("POST", { kind: "character", input: { characterId: "mina-i2i", budgetUsd: 1, providerId: "fake:i2i" } }, TR, path), params({ id: project.id }));
     expect(characterI2i.status).toBe(201);
     const missingCharacterProvider = await worksRoute.POST(req("POST", { kind: "character", input: { characterId: "mina", budgetUsd: 1, providerId: "missing:image" } }, TR, path), params({ id: project.id }));
     expect(missingCharacterProvider.status).toBe(400);

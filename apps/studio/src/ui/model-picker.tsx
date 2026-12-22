@@ -40,8 +40,8 @@ function groupBy<T>(items: T[], key: (item: T) => string): [string, T[]][] {
   return [...map];
 }
 
-export function ModelPicker({ capability, providerId, onProviderChange, roles = [], agentModels = {}, onAgentModelChange }:
-  { capability?: string; providerId?: string; onProviderChange?: (id: string) => void; roles?: AgentRole[]; agentModels?: Partial<Record<AgentRole, string>>; onAgentModelChange?: (role: AgentRole, model: string) => void }) {
+export function ModelPicker({ note, capability, providerId, onProviderChange, roles = [], agentModels = {}, onAgentModelChange }:
+  { note?: string; capability?: string; providerId?: string; onProviderChange?: (id: string) => void; roles?: AgentRole[]; agentModels?: Partial<Record<AgentRole, string>>; onAgentModelChange?: (role: AgentRole, model: string) => void }) {
   const { t, locale } = useI18n();
   const [options, setOptions] = useState<Options>();
   useEffect(() => {
@@ -61,12 +61,13 @@ export function ModelPicker({ capability, providerId, onProviderChange, roles = 
   // Model ve yapay zekâ seçimi ilk bakışta gerekmez: kapalı gelir, "Otomatik" önerilen seçimdir.
   return <details className="rounded-lg border border-line p-3"><summary className="label cursor-pointer">{t("modelPicker.title")} · {chosen > 0 ? t("modelPicker.selected", { n: chosen }) : t("modelPicker.advanced")}</summary><fieldset className="mt-3 grid gap-3"><legend className="sr-only">{t("modelPicker.title")}</legend>
     {capability && onProviderChange && <div><label className="label" htmlFor={`provider-${capability}`}>{t("modelPicker.provider")}</label><select id={`provider-${capability}`} className="field" value={providerId ?? ""} onChange={(event) => onProviderChange(event.target.value)}>
-      <option value="">{t("modelPicker.auto")}</option>{groupBy(options?.providers ?? [], (p) => p.group ?? p.id).map(([group, list]) => <optgroup key={group} label={group}>{list.map((provider) => <option key={provider.id} value={provider.id}>{provider.name ?? provider.id} · {price(provider)} · {provider.verified ? t("modelPicker.verified") : t("modelPicker.unverified")} · {t(`modelPicker.${provider.billing}`)}</option>)}</optgroup>)}
+      <option value="">{t("modelPicker.auto")}</option>{providerId && options && !options.providers.some((p) => p.id === providerId) && <option value={providerId} disabled>{providerId} · {t("modelPicker.notAvailable")}</option>}{groupBy(options?.providers ?? [], (p) => p.group ?? p.id).map(([group, list]) => <optgroup key={group} label={group}>{list.map((provider) => <option key={provider.id} value={provider.id}>{provider.name ?? provider.id} · {price(provider)} · {provider.verified ? t("modelPicker.verified") : t("modelPicker.unverified")} · {t(`modelPicker.${provider.billing}`)}</option>)}</optgroup>)}
     </select>{providerId && options?.providers.find((provider) => provider.id === providerId)?.priceSource?.url && <a className="text-xs text-accent underline" href={options.providers.find((provider) => provider.id === providerId)?.priceSource?.url} target="_blank" rel="noreferrer">{t("modelPicker.priceSource")}</a>}
     {options?.unavailable.length ? <details className="mt-1 text-xs text-muted"><summary>{t("modelPicker.unavailable")}</summary><ul>{options.unavailable.map((reason, index) => <li key={index}>{reason}</li>)}</ul></details> : null}</div>}
     {roles.map((role) => {
       const def = options?.effectiveDefaults?.[role];
       return <div key={role}><label className="label" htmlFor={`agent-${role}`}>{t("modelPicker.agent", { role: roleName(role, roles, t) })}</label><select id={`agent-${role}`} className="field" value={agentModels[role] ?? ""} onChange={(event) => onAgentModelChange?.(role, event.target.value)}><option value="">{def ? `${t("modelPicker.auto")} (${def})` : t("modelPicker.auto")}</option>{groupedModels.map(([group, list]) => <optgroup key={group} label={group}>{list.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</optgroup>)}</select></div>;
     })}
+    {note && <p className="text-xs text-muted">{note}</p>}
   </fieldset></details>;
 }

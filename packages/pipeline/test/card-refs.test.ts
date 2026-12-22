@@ -163,7 +163,18 @@ describe("loadCardCharacter ve cardSlots", () => {
     const store = new MemStore();
     const { id } = await putReadyCard(store, "Elif");
     for (const key of [...store.map.keys()].filter((k) => k.startsWith("gallery/blobs/"))) store.map.delete(key);
-    await expect(loadCardCharacter(store, id)).rejects.toThrow();
+    await expect(loadCardCharacter(store, id)).rejects.toThrow(/Elif karakterinin gerçekçi görünümünde henüz görsel yok/);
+  });
+  it("yalnız yan görünüşün dosyası silinmişse o görsel atlanır, karakter kullanılır; ön görünüş silinirse karakterin adıyla hata verir", async () => {
+    const store = new MemStore();
+    const { id } = await putReadyCard(store, "Elif");
+    const full = await loadCardCharacter(store, id);
+    store.map.delete(full.images.find((i) => i.slot === "side")!.key);
+    const loaded = await loadCardCharacter(store, id);
+    expect(loaded.images.map((i) => i.slot)).not.toContain("side");
+    expect(loaded.images.length).toBe(full.images.length - 1);
+    store.map.delete(full.images.find((i) => i.slot === "front")!.key);
+    await expect(loadCardCharacter(store, id)).rejects.toThrow(/Elif/);
   });
   it("kartta yan görünüş yoksa atlanır", () => {
     const now = new Date().toISOString();

@@ -581,6 +581,7 @@ describe("runWork", () => {
     const seen: string[] = [];
     const module = { kind: "video" as const, stages: Object.fromEntries(WORK_KINDS_BY_ID.video.stages.map((stage) => [stage, async () => { seen.push(stage); }])) };
     const work = state();
+    await new ProjectRepo(s).saveWork(work);
     await runWork(s, work, module, { until: "story" });
     expect(seen).toEqual(["style", "story"]);
     await runWork(s, work, module, { only: "review" });
@@ -615,6 +616,7 @@ describe("runWork", () => {
     let calls = 0;
     const module = { kind: "video" as const, stages: { style: async () => { if (++calls === 1) { started(); await running; } } } };
     const work = state();
+    await new ProjectRepo(s).saveWork(work);
     const first = runWork(s, work, module, { only: "style" });
     await entered;
     const second = runWork(s, work, module, { only: "style" }).then(() => undefined, (error: unknown) => error);
@@ -642,6 +644,7 @@ describe("runWork", () => {
   it("skips stages already completed on resume, while from explicitly reopens them", async () => {
     const s = store();
     const work = state();
+    await new ProjectRepo(s).saveWork(work);
     const seen: string[] = [];
     const module = { kind: "video" as const, stages: { style: async () => { seen.push("style"); }, story: async () => { seen.push("story"); } } };
     await runWork(s, work, module, { until: "story" });
@@ -661,6 +664,7 @@ describe("runWork", () => {
   it("waits at a video approval gate and validates modules, stages, cancellation and failures", async () => {
     const s = store();
     const work = { ...state(), kind: "video" as const };
+    await new ProjectRepo(s).saveWork(work);
     const video = { kind: "video" as const, stages: Object.fromEntries(STAGES.map((stage) => [stage, async () => undefined])) };
     const waiting = await runWork(s, work, video, { until: "cast" });
     expect(waiting.waitingFor).toBe("script");
@@ -674,11 +678,15 @@ describe("runWork", () => {
     await expect(runWork(s, { ...state(), kind: "invalid" as never }, { kind: "video", stages: {} }, {})).rejects.toSatisfy(isLocalizedError);
     await expect(runWork(s, state(), { kind: "video", stages: {} }, { only: "nope" })).rejects.toSatisfy(isLocalizedError);
     await expect(runWork(s, state("missing-stage"), { kind: "video", stages: {} }, { only: "style" })).rejects.toSatisfy(isLocalizedError);
+    const saved = async (id: string) => { const w = state(id); await new ProjectRepo(s).saveWork(w); return w; };
+    // Kaydı olmayan (silinmiş) iş kilit alınınca yeniden yazılmaz.
+    await expect(runWork(s, state("never-saved"), { kind: "video", stages: { style: async () => undefined } }, { only: "style" })).rejects.toSatisfy(isLocalizedError);
+    expect(await new ProjectRepo(s).getWork("p", "never-saved")).toBeNull();
     const controller = new AbortController(); controller.abort(new Error("stop"));
-    await expect(runWork(s, state("cancel-stage"), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: controller.signal })).rejects.toThrow("stop");
-    await expect(runWork(s, state("pre-abort-stage"), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: { aborted: true } as AbortSignal })).rejects.toSatisfy(isLocalizedError);
-    await expect(runWork(s, state("string-failure"), { kind: "video", stages: { style: async () => { throw "bad"; } } }, { only: "style" })).rejects.toBe("bad");
-    await expect(runWork(s, state("error-failure"), { kind: "video", stages: { style: async () => { throw new Error("failed"); } } }, { only: "style" })).rejects.toThrow("failed");
+    await expect(runWork(s, await saved("cancel-stage"), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: controller.signal })).rejects.toThrow("stop");
+    await expect(runWork(s, await saved("pre-abort-stage"), { kind: "video", stages: { style: async () => undefined } }, { only: "style", signal: { aborted: true } as AbortSignal })).rejects.toSatisfy(isLocalizedError);
+    await expect(runWork(s, await saved("string-failure"), { kind: "video", stages: { style: async () => { throw "bad"; } } }, { only: "style" })).rejects.toBe("bad");
+    await expect(runWork(s, await saved("error-failure"), { kind: "video", stages: { style: async () => { throw new Error("failed"); } } }, { only: "style" })).rejects.toThrow("failed");
   });
 });
 

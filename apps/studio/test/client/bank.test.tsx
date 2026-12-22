@@ -52,7 +52,13 @@ describe("yeni bölüm formu: karakter bankası", () => {
     fireEvent.click(document.getElementById(`motionMode-${m}`)!);
     await act(async () => void (await vi.advanceTimersByTimeAsync(400)));
   };
-  const submit = () => act(async () => void fireEvent.submit(document.querySelector("form")!));
+  /** Özet adımına gelip (konu yoksa yazarak) formu gönderir: görülmeyen özetle video başlamaz. */
+  const submit = async () => {
+    const topic = document.getElementById("topic") as HTMLTextAreaElement;
+    if (!topic.value) topic.value = "Konu";
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: /5\. / })));
+    await act(async () => void fireEvent.submit(document.querySelector("form")!));
+  };
 
   it("yalnız vektör modunda görünür; sunucu ve kadro seçimi gönderilir, stil notu çıkar", async () => {
     vi.useFakeTimers();
@@ -89,6 +95,10 @@ describe("yeni bölüm formu: karakter bankası", () => {
     await submit();
     expect(creates[0]).not.toHaveProperty("presenter");
     expect(creates[0]).not.toHaveProperty("bankCast");
+    // Gönderim başarılı olunca (sayfa değişir) form kilitli kalır: ikinci deneme için yeni form açılır.
+    cleanup();
+    renderIn(<NewEpisodeForm bank={[ADA, CAN, INK]} />);
+    await mode("vector");
     fireEvent.click(screen.getByRole("checkbox", { name: tr("form.bank.asCast", { name: "Can" }) }));
     await mode("animated");
     await submit();

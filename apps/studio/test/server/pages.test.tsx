@@ -145,8 +145,8 @@ vi.mock("../../src/app/locale-provider", () => ({
   useI18n: () => ({ t: translator("tr"), locale: "tr" }),
 }));
 vi.mock("../../src/app/characters/character-create", () => ({
-  CharacterCreate: ({ initial, series, initialJob, defaultOpen, photoId, collapsible }: { initial: { name: string }[]; series: string[]; initialJob: unknown; defaultOpen?: boolean; photoId?: string; collapsible?: boolean }) => (
-    <div data-bank={initial.map((character) => character.name).join("|")} data-series={series.join("|")} data-job={JSON.stringify(initialJob)} data-open={String(Boolean(defaultOpen))} data-photo={photoId ?? ""} data-collapsible={String(Boolean(collapsible))} />
+  CharacterCreate: ({ initial, series, initialJob, defaultOpen, photoId, collapsible, initialKind }: { initial: { name: string }[]; series: string[]; initialJob: unknown; defaultOpen?: boolean; photoId?: string; collapsible?: boolean; initialKind?: string }) => (
+    <div data-bank={initial.map((character) => character.name).join("|")} data-series={series.join("|")} data-job={JSON.stringify(initialJob)} data-open={String(Boolean(defaultOpen))} data-photo={photoId ?? ""} data-collapsible={String(Boolean(collapsible))} data-kind={initialKind} />
   ),
 }));
 
@@ -664,6 +664,8 @@ describe("Karakterler sayfası", () => {
   });
 
   it("karakter sayfası yalnız kütüphanedir; yeni karakter formu kapalı gelir, fotoğraftan ya da ?new=1 ile açılır", async () => {
+    expect(await html(CharactersPage({ searchParams: Promise.resolve({ new: "1", kind: "video" }) }))).toContain('data-kind="video"');
+    expect(await html(CharactersPage({ searchParams: Promise.resolve({}) }))).toContain('data-kind="identity"');
     const closed = await html(CharactersPage({ searchParams: Promise.resolve({}) }));
     expect(closed).toContain('data-collapsible="true"');
     expect(closed).toContain('data-open="false"');
@@ -733,6 +735,7 @@ describe("Karakter detayı", () => {
     expect(text(result)).toContain("Çizgi görünümü hazır");
     const studio = await new CharacterRepository(fake.store).create({ name: "Taslak", description: "henüz çizilmedi" });
     expect(await html(CharacterDetailPage({ params: Promise.resolve({ id: studio.id }) }))).toContain("Çizgi görünümü yok");
+    expect(await html(CharacterDetailPage({ params: Promise.resolve({ id: studio.id }), searchParams: Promise.resolve({ referenceFailed: "1" }) }))).toContain("Taslak");
     await expect(CharacterDetailPage({ params: Promise.resolve({ id: "missing-character" }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });

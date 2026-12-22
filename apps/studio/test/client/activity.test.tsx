@@ -95,4 +95,11 @@ describe("ActivityTab", () => {
     rerender(<ActivityTab activity={[]} job={{ ...job, log: [] }} onStage={() => {}} />);
     expect(screen.queryByText(new RegExp(tr("act.raw").replace(/[()]/g, "\\$&")))).toBeNull();
   });
+
+  it("PR 55 incelemesi: ajan satırlarında iç rol kimliği yerine kısa ad görünür; bilinmeyen kimlik olduğu gibi kalır", () => {
+    const line = (agent: string): ActivityEntry => ({ at, level: "info", msg: "x", text: { key: "log.work.agentStart", params: { agent, model: "m1" } } });
+    renderIn(<ul><ActivityLine entry={line("art-director")} /><ActivityLine entry={line("bilinmeyen-ajan")} /></ul>, "en");
+    expect(screen.queryByText(/art-director/)).toBeNull();
+    expect(screen.getByText(/bilinmeyen-ajan/)).toBeTruthy();
+  });
 });

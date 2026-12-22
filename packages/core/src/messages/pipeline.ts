@@ -8,6 +8,15 @@ const STYLE_PACK_NAMES = Object.fromEntries(STYLE_PACKS.map((p) => [`style.pack.
 >;
 
 export const PIPELINE_MESSAGES = {
+  "err.work.recordMissing": { tr: "İş kaydı bulunamadı; silinmiş olabilir.", en: "The work record was not found; it may have been deleted." },
+  "err.photo.promptRequired": { tr: "En az bir istem yazın.", en: "Write at least one prompt." },
+  "err.photo.batchOnly": { tr: "İstem listesi yalnızca toplu üretim kipinde kullanılır.", en: "A prompt list only works in batch mode." },
+  "err.photo.singleOne": { tr: "Tek görsel kipi bir görsel üretir.", en: "Single mode creates one image." },
+  "err.photo.variationMin": { tr: "Varyasyon kipi en az iki görsel ister.", en: "Variation mode needs at least two images." },
+  "err.photo.styleLockNeedsStyle": { tr: "Görünümü kilitlemek için önce bir stil seçin.", en: "Pick a style first to lock the look." },
+  "err.photo.characterRefsUnique": { tr: "Aynı karakter bir kereden fazla seçilemez.", en: "The same character cannot be picked twice." },
+  "err.photo.imageRefsUnique": { tr: "Aynı fotoğraf bir kereden fazla seçilemez.", en: "The same photo cannot be picked twice." },
+  "err.photo.maxRefs": { tr: "Karakter ve fotoğraf referansları toplamda en fazla dört olabilir.", en: "At most four characters and photos can be used as references in total." },
   "err.photo.outputInvalid": { tr: "Fotoğraf işinin çıktı kaydı geçersiz.", en: "Photo work output record is invalid." },
   "err.photo.stylePack": { tr: "Seçilen stil bulunamadı.", en: "Selected style was not found." },
   "err.photo.improveUnavailable": { tr: "İstem iyileştirme ajanı kullanılamıyor.", en: "Prompt improvement agent is unavailable." },
@@ -315,6 +324,7 @@ export const PIPELINE_MESSAGES = {
     en: "  {n} non-human cast members will be drawn as props: {names}",
   },
   "log.cast.done": { tr: "  {characters} karakter, {locations} mekân", en: "  {characters} characters, {locations} locations" },
+  "log.voice.settingChanged": { tr: "Uyarı: {provider} sağlayıcısının ses ayarı bu bölüm seslendirilirken değişti; önceki sahneler eski sesle, yenileri yeni sesle okunacak. Tek ses için sesi geri alın ya da bölümün sesini yeniden üretin.", en: "Warning: the voice setting of {provider} changed while this episode was being voiced; earlier scenes keep the old voice and new ones use the new one. Restore the voice, or regenerate the episode's voice, to get a single voice." },
   "log.voice.scene": { tr: "  {scene}: {sec} sn ({provider})", en: "  {scene}: {sec} s ({provider})" },
   "log.voice.pronounce": { tr: "  okunuş: {terms}", en: "  pronunciation: {terms}" },
   "log.voice.pronounceFailed": {
@@ -538,6 +548,7 @@ export const PIPELINE_MESSAGES = {
   "err.character.referencePayload": { tr: "Karakterin gerçekçi görünüm görselleri geçersiz", en: "Character realistic look image references are invalid" },
   "err.character.referenceImageMissing": { tr: "Gerçekçi görünüm görseli bulunamadı: {id}", en: "Realistic look image not found: {id}" },
   "log.character.refsTrimmed": { tr: "Referans görseller {used}/{total} ile sınırlandı: yönlendirmedeki ilk model bu kadarını kabul ediyor. Sınırı daha düşük yedek modeller bu istekte atlanır.", en: "Reference images limited to {used} of {total}: the first routed model accepts that many. Fallback models with a lower limit are skipped for this request." },
+  "log.character.providerFallback": { tr: "Seçtiğiniz {provider} bu adımın yeteneğini ({capability}) desteklemiyor; bu adım otomatik seçimle üretiliyor.", en: "The model you picked, {provider}, does not support this step ({capability}); this step is generated with automatic selection." },
   "log.character.refsRetry": { tr: "{count} referansla üretilemedi (düşük sınırlı yedek modeller elenmiş olabilir); tek referansla yeniden deneniyor.", en: "Generation with {count} references failed (fallback models with a lower limit may have been skipped); retrying with a single reference." },
   "err.character.gateUnscored": { tr: "Referanslı görsel için sadakat puanı üretilemedi", en: "Could not score fidelity for a referenced image" },
   "err.character.qualityGate": { tr: "Gerçekçi görünüm görseli kapıyı geçemedi: {slot}", en: "Realistic look image did not pass the gate: {slot}" },

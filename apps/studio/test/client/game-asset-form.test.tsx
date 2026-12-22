@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GameAssetForm } from "../../src/app/game-asset-form.tsx";
-import { json, renderIn } from "./fixtures.tsx";
+import { json, renderIn, tr } from "./fixtures.tsx";
 
 const router = { push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -157,6 +157,31 @@ describe("game asset form", () => {
     renderIn(<GameAssetForm initialWork={saved} />);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Onayla" })));
     await waitFor(() => expect(screen.getByText("approval rejected")).toBeTruthy());
+  });
+
+  it("PR 63 incelemesi: iş başlığı tek adı olduğu gibi, hiç ad yoksa varsayılan başlığı gösterir", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [], characters: [] })));
+    const one = renderIn(<GameAssetForm initialWork={{ ...baseWork, id: "w-one", input: { names: ["Tek"] } }} />);
+    expect(screen.getByRole("heading", { name: "Tek" })).toBeTruthy();
+    one.unmount();
+    renderIn(<GameAssetForm initialWork={{ ...baseWork, id: "w-none", input: { names: [] } }} />);
+    expect(screen.getByRole("heading", { name: tr("gameAsset.workTitle") })).toBeTruthy();
+  });
+
+  it("onay kaydedilince kırmızı hata değil durum notu gösterir; onay düğmesi öğelerin üstünde; başlıkta ham kimlik yok", async () => {
+    const items = Array.from({ length: 3 }, (_, index) => ({ index, status: "review" as const, paidImageCostMicroUsd: 0 }));
+    const saved = { ...baseWork, id: "w-raw-id-123", waitingFor: "review", items, input: { names: ["Kılıç", "Kalkan"] } };
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => init?.method === "POST" ? json({ work: saved }) : json({ projects: [], characters: [] })));
+    renderIn(<GameAssetForm initialWork={saved} />);
+    expect(screen.getByRole("heading", { name: "Kılıç +1" }).getAttribute("title")).toBe("w-raw-id-123");
+    expect(screen.queryByText("w-raw-id-123")).toBeNull();
+    const approve = screen.getByRole("button", { name: "Onayla" });
+    const firstItem = screen.getAllByRole("heading", { level: 3 })[0]!;
+    expect(approve.compareDocumentPosition(firstItem) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => fireEvent.click(approve));
+    const note = await screen.findByText("Onay kaydedildi; iş sürdürülüyor.");
+    expect(note.getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("uses the localized approval fallback for non-Error failures", async () => {
@@ -451,5 +476,17 @@ describe("game asset form", () => {
     expect(screen.getAllByText(/takılmış olabilir/).length).toBeGreaterThan(0);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Yeniden dene" })); });
     await waitFor(() => expect(api.mock.calls.some(([u, init]) => String(u).endsWith("/works") && init?.method === "POST")).toBe(true));
+  });
+
+  it("PR 59 incelemesi: onaysız karakter listede nedeniyle durur, seçili kalmaz; proje değişince varsayılanlardan da elenir", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Sprites", defaultCharacterIds: ["draft"] }, { id: "p2", name: "Other", defaultCharacterIds: ["draft", "mira"] }] }) : json({ characters: [{ id: "draft", name: "Taslak", identityCard: { status: "draft" } }, { id: "mira", name: "Mira", identityCard: { status: "ready" } }] })));
+    renderIn(<GameAssetForm initialProjectId="p1" />);
+    await screen.findByRole("option", { name: "Other" });
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /Taslak/ })).toBeTruthy());
+    expect((screen.getByRole("checkbox", { name: /Taslak/ }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("checkbox", { name: /Taslak/ }) as HTMLInputElement).checked).toBe(false);
+    fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
+    expect((screen.getByLabelText("Mira") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("checkbox", { name: /Taslak/ }) as HTMLInputElement).checked).toBe(false);
   });
 });

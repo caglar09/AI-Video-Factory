@@ -123,7 +123,12 @@ export class SayTtsAdapter implements ProviderAdapter {
     note: msg("price.note.localSay"),
   };
 
-  constructor(private readonly opts: SayTtsOptions = {}) {}
+  /** YS_SAY_VOICE / YS_SAY_RATE değişince eski sesli çıktı önbellekten gelmesin; ikisi de yoksa yalın kimlik kalır. */
+  readonly cacheSalt: string | undefined;
+
+  constructor(private readonly opts: SayTtsOptions = {}) {
+    this.cacheSalt = opts.voice || opts.rate ? `v=${opts.voice ?? ""};r=${opts.rate ?? ""}` : undefined;
+  }
 
   async generate(req: GenerationRequest, ctx: GenerateContext): Promise<GenerationResult> {
     const platform = this.opts.platform ?? process.platform;

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { improvePhotoPrompt, type AgentDeps, type AgentError, type AgentResult, type PhotoPromptResult } from "@ys/agents";
-import { betterGate, gatePasses, LocalizedError, msg, PhotoWorkInput, QUALITY_GATE, stylePackOf, usd, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
+import { betterGate, gatePasses, LocalizedError, msg, parsePhotoWorkInput, PhotoWorkInput, QUALITY_GATE, stylePackOf, usd, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
 import { CharacterRepository } from "./characters.ts";
 import { scoreCharacterImage, type CharacterWorkDependencies } from "./character-work.ts";
 import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkStageLogInput, type WorkState } from "./works.ts";
@@ -34,7 +34,7 @@ export interface PhotoWorkDependencies {
   onQualityFailure?: CharacterWorkDependencies["onAgentFailure"];
 }
 
-const parsedInput = (state: WorkState): PhotoInput => PhotoWorkInput.parse(state.input);
+const parsedInput = (state: WorkState): PhotoInput => parsePhotoWorkInput(state.input);
 
 function outputsOf(state: WorkState): PhotoOutput[] {
   const outputs = state.input.photoOutputs ?? [];

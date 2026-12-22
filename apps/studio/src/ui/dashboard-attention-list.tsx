@@ -16,7 +16,7 @@ export function DashboardAttentionList({ items, t, locale = "tr" }: {
           ? t(`${item.kind === "video" ? "stage" : "work.stage"}.${item.stage}` as MessageKey)
           : undefined;
         const meta = [item.projectName, item.gate ?? stageLabel].filter(Boolean).join(" · ");
-        const error = item.error || item.errorText
+        const error = item.errorKey ? t(item.errorKey as MessageKey) : item.error || item.errorText
           ? workErrorSummaryText({ message: item.error ?? "", text: item.errorText }, locale)
           : "";
         return (
@@ -26,11 +26,11 @@ export function DashboardAttentionList({ items, t, locale = "tr" }: {
                 <span className="shrink-0 whitespace-nowrap rounded border border-line px-1.5 py-0.5 text-xs text-muted">
                   {t(`work.kind.${item.kind}.title` as MessageKey)}
                 </span>
-                <span className="min-w-0 flex-[1_0_8ch] truncate font-medium" title={item.title}>{item.title}</span>
+                <span className="min-w-0 flex-[1_0_8ch] truncate font-medium" title={item.titleKey ? t(item.titleKey as MessageKey) : item.title}>{item.titleKey ? t(item.titleKey as MessageKey) : item.title}</span>
                 <span className="shrink-0"><StatusChip status={item.status} /></span>
               </div>
               {meta && <div className="min-w-0 break-words text-xs text-muted [overflow-wrap:anywhere]">{meta}</div>}
-              {(item.error || item.errorText) && <p className="line-clamp-3 min-w-0 break-words text-xs text-bad [overflow-wrap:anywhere]" title={error || undefined}>{error || t("dashboard.errorFallback")}</p>}
+              {(item.error || item.errorText || item.errorKey) && <p className="line-clamp-3 min-w-0 break-words text-xs text-bad [overflow-wrap:anywhere]" title={error || undefined}>{error || t("dashboard.errorFallback")}</p>}
             </div>
             <Link href={item.href} className="shrink-0 whitespace-nowrap text-xs font-medium text-accent hover:underline">
               {t("dashboard.open")} →

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { STYLE_PACKS } from "@ys/core";
 import type { AgentRole, ModelChoice } from "@ys/core";
 import type { WorkActivityEntry, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
@@ -53,7 +53,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
 
   useEffect(() => {
     if (!projectId) { setGalleryPhotos([]); return; }
-    void fetch("/api/gallery?kind=photo&projectId=" + encodeURIComponent(projectId)).then(async (response) => {
+    void fetch("/api/gallery?kind=photo&limit=100&projectId=" + encodeURIComponent(projectId)).then(async (response) => {
       if (!response.ok) throw new Error(t("photo.loadFailed"));
       const body = await response.json() as { items?: GalleryPhoto[] };
       const params = new URLSearchParams(window.location.search);
@@ -119,7 +119,12 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
     return () => window.clearTimeout(timer);
   }, [work, retryReady, router, t]);
 
+  const submitting = useRef(false);
+
   async function submit(form: FormData) {
+    // Çift tıklama ikinci bir iş açmasın: durum güncellenmeden gelen ikinci gönderim burada durur.
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true); setError("");
     setRetryReady(false);
     try {
@@ -145,6 +150,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
       if (!response.ok || !result.work) throw new Error(result.error ?? t("photo.jobFailed"));
       setWork(result.work);
     } catch (e) { setError(e instanceof Error ? e.message : t("photo.jobFailed")); setBusy(false); }
+    finally { submitting.current = false; }
   }
 
   async function retryWork(currentWork: Work, form: HTMLFormElement) {
@@ -182,7 +188,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
         <fieldset><legend className="label">{t("photo.character")}</legend><div className="grid max-h-32 gap-2 overflow-y-auto rounded-lg border border-line p-3">{characters.length ? characters.map((character) => { const ready = character.identityCard?.status === "ready"; return <label key={character.id} className="flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" name="characterIds" value={character.id} checked={selectedCharacterIds.includes(character.id)} disabled={!ready || (!selectedCharacterIds.includes(character.id) && selectedCharacterIds.length + referenceItemIds.length >= 4)} onChange={(event) => setSelectedCharacterIds((ids) => event.target.checked ? [...ids, character.id] : ids.filter((id) => id !== character.id))} />{character.name}{!ready && <span className="text-xs text-muted">· {t("photo.characterNotReady")} <a className="text-accent underline" href={`/characters/${encodeURIComponent(character.id)}`}>{t("photo.characterNotReadyOpen")}</a></span>}</label>; }) : <p className="text-sm text-muted">{t("photo.noCharacter")}</p>}</div></fieldset>
         <div><label className="label" htmlFor="budgetUsd">{t("photo.budget")}</label><input id="budgetUsd" name="budgetUsd" type="number" min="0.01" step="0.01" required defaultValue={typeof initialInput?.budgetUsd === "number" ? initialInput.budgetUsd : ""} className="field" /><p className="mt-1 text-xs text-muted">{t("photo.budgetHint")}</p></div>
       </div>
-      <fieldset><legend className="label">{t("photo.references")}</legend><div className="grid max-h-32 gap-2 overflow-y-auto rounded-lg border border-line p-3">{galleryPhotos.filter((item) => item.media === "image" && item.mimeType.startsWith("image/")).map((item) => <label key={item.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="referenceItemIds" value={item.id} checked={referenceItemIds.includes(item.id)} disabled={!referenceItemIds.includes(item.id) && selectedCharacterIds.length + referenceItemIds.length >= 4} onChange={(event) => setReferenceItemIds((ids) => event.target.checked ? [...ids, item.id] : ids.filter((id) => id !== item.id))} />{item.key && <img src={`/api/assets/${item.key}`} alt="" className="h-10 w-10 shrink-0 rounded object-cover" />}<span className="min-w-0 break-words">{item.title ?? item.id}</span></label>)}</div></fieldset>
+      <fieldset><legend className="label">{t("photo.references")}</legend><div className="grid max-h-64 gap-2 overflow-y-auto rounded-lg border border-line p-3">{galleryPhotos.filter((item) => item.media === "image" && item.mimeType.startsWith("image/")).map((item) => <label key={item.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="referenceItemIds" value={item.id} checked={referenceItemIds.includes(item.id)} disabled={!referenceItemIds.includes(item.id) && selectedCharacterIds.length + referenceItemIds.length >= 4} onChange={(event) => setReferenceItemIds((ids) => event.target.checked ? [...ids, item.id] : ids.filter((id) => id !== item.id))} />{item.key && <img src={`/api/assets/${item.key}`} alt="" loading="lazy" className="h-10 w-10 shrink-0 rounded object-cover" />}<span className="min-w-0 break-words">{item.title ?? item.id}</span></label>)}{referenceItemIds.filter((id) => !galleryPhotos.some((item) => item.id === id)).map((id) => <label key={id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="referenceItemIds" value={id} checked onChange={() => setReferenceItemIds((ids) => ids.filter((x) => x !== id))} /><span className="min-w-0 break-words">{id}</span></label>)}</div></fieldset>
       <div><label className="label" htmlFor="stylePackId">{t("photo.style")}</label><select id="stylePackId" name="stylePackId" className="field" value={defaultStylePackId} onChange={(event) => setDefaultStylePackId(event.target.value)}><option value="">{t("photo.noStyle")}</option>{STYLE_PACKS.map((pack) => <option key={pack.id} value={pack.id}>{pack.name[locale]}</option>)}</select></div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="styleLock" defaultChecked={initialInput?.styleLock === true} />{t("photo.styleLock")}</label>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="improvePrompt" defaultChecked={initialInput?.improvePrompt === true} />{t("photo.improve")}</label>
@@ -195,9 +201,10 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
         </p>
       )}
       <div className="sr-only" role="status" aria-live="polite">{busy ? t("photo.working") : ""}</div>
-      <ModelPicker capability={selectedCharacterIds.length || referenceItemIds.length ? "i2i_multiref" : "t2i"} providerId={providerId} onProviderChange={setProviderId} roles={["art-director"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => withRoleModel(current, role, model))} />
+      <ModelPicker note={t("photo.modelNote")} capability={selectedCharacterIds.length || referenceItemIds.length ? "i2i_multiref" : "t2i"} providerId={providerId} onProviderChange={setProviderId} roles={["art-director"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => withRoleModel(current, role, model))} />
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
-      {retryReady && work && <button type="button" onClick={(event) => void retryWork(work, event.currentTarget.form!)} disabled={busy} className="btn-primary justify-center px-4 py-2">{t("photo.retry")}</button>}
+      {retryReady && work && <p role="status" className="text-xs text-muted">{t("photo.retryNote")}</p>}
+      {retryReady && work && <div className="flex flex-wrap gap-2"><button type="button" onClick={(event) => void retryWork(work, event.currentTarget.form!)} disabled={busy} className="btn-primary justify-center px-4 py-2">{t("photo.retry")}</button><button type="button" onClick={() => { setRetryReady(false); setWork(undefined); setServerStatus(undefined); setError(""); }} disabled={busy} className="btn justify-center px-4 py-2">{t("photo.startNew")}</button></div>}
       <button type="submit" disabled={busy || retryReady} className="btn-primary justify-center px-4 py-2">{busy ? t("photo.working") : t("photo.generate")}</button>
     </ToolForm>
     <div className="grid content-start gap-4">

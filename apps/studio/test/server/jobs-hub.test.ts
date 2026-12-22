@@ -145,7 +145,7 @@ describe("jobs hub", () => {
   it("lists the character bank drawing job and counts it as running", async () => {
     server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
     const hub = await hubLib.loadJobsHub("tr", "all", NOW);
-    expect(hub.items.find((item) => item.id === CHARACTER_BANK_ID)).toMatchObject({ status: "running", kind: "character", href: "/characters" });
+    expect(hub.items.find((item) => item.id === CHARACTER_BANK_ID)).toMatchObject({ status: "running", kind: "character", href: "/characters?new=1&kind=video" });
     expect(hub.counts.running).toBeGreaterThan(0);
   });
 
@@ -187,6 +187,14 @@ describe("jobs hub", () => {
     const failed = hub.items.find((item) => item.id === CHARACTER_BANK_ID);
     expect(failed).toMatchObject({ status: "error", title: "Karakter çizimi (çizgi görünümü)", error: expect.stringContaining("Karakter çizimi") });
     expect(failed?.logHref).toBeUndefined();
+  });
+
+  it("PR 57 incelemesi: kullanıcının iptal ettiği karakter çizimi hata olarak listelenmez", async () => {
+    server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
+    server.cancelJob(CHARACTER_BANK_ID);
+    lastChild().emit("close", null, "SIGTERM");
+    const hub = await hubLib.loadJobsHub("tr", "all", NOW);
+    expect(hub.items.some((item) => item.id === CHARACTER_BANK_ID)).toBe(false);
   });
 
   it("deletes a failed character bank drawing job by dropping it from the list", async () => {
@@ -272,6 +280,27 @@ describe("jobs hub", () => {
     vi.setSystemTime(NOW + 3000);
     await hubLib.loadJobsHubCached("en");
     expect(list).toHaveBeenCalledTimes(3);
+  });
+
+  it("PR 57 incelemesi: önbellek dil başınadır; iki dil birbirini düşürmez", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    const list = vi.spyOn(ProjectRepo.prototype, "list");
+    await hubLib.loadJobsHubCached("tr");
+    await hubLib.loadJobsHubCached("en");
+    await hubLib.loadJobsHubCached("tr");
+    await hubLib.loadJobsHubCached("en");
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it("PR 57 incelemesi: takılan tarama zaman aşımıyla hata verir", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(NOW);
+    vi.spyOn(ProjectRepo.prototype, "list").mockImplementationOnce(() => new Promise(() => undefined));
+    const pending = hubLib.loadJobsHubCached("tr");
+    const assertion = expect(pending).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(hubLib.HUB_SCAN_MS + 1);
+    await assertion;
   });
 
   it("deletes only failed, stopped and draft jobs in bulk and reports each result", async () => {

@@ -81,6 +81,14 @@ describe("SayTtsAdapter yardımcıları", () => {
   });
 });
 
+describe("SayTtsAdapter önbellek ayarı", () => {
+  it("ses veya hız verilince cacheSalt oluşur, yoksa tanımsız kalır", () => {
+    expect(new SayTtsAdapter().cacheSalt).toBeUndefined();
+    expect(new SayTtsAdapter({ voice: "Yelda" }).cacheSalt).toBe("v=Yelda;r=");
+    expect(new SayTtsAdapter({ rate: "180" }).cacheSalt).toBe("v=;r=180");
+  });
+});
+
 describe("SayTtsAdapter", () => {
   it("metni geçici dosyaya yazar, say + ffmpeg çalıştırır, WAV döndürür ve geçici klasörü siler", async () => {
     let capturedArgs: string[] = [];

@@ -370,4 +370,13 @@ describe("EpisodeRepo", () => {
     await expect(repo.load("e1")).rejects.toThrow();
     expect(await deleteEpisode(store, "e1")).toBe(0);
   });
+
+  it("kilit bırakılamazsa bölüm yine silinir (PR 58)", async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-repo-")));
+    const repo = new EpisodeRepo(store);
+    await repo.save({ ...baseState(), id: "e5" });
+    await store.put("episodes/e5/run.lock.json", new Uint8Array([1]));
+    await deleteEpisode(store, "e5", async () => { throw new Error("release io"); });
+    expect(await store.list("episodes/e5/")).toEqual([]);
+  });
 });

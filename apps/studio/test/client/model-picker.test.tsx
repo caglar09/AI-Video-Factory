@@ -27,6 +27,14 @@ describe("ModelPicker", () => {
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining("capability=t2i"));
   });
 
+  it("seçili ama uygun olmayan sağlayıcıyı kapalı satır olarak gösterir, not yazar", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ providers: [{ id: "ok", local: true, billing: "free", price: { unit: "free" }, verified: true }], unavailable: [] })));
+    renderIn(<ModelPicker note="Küçük not" capability="t2i" providerId="gone" onProviderChange={() => {}} />);
+    const select = await screen.findByLabelText("Medya sağlayıcısı / modeli") as HTMLSelectElement;
+    await waitFor(() => expect([...select.options].some((o) => o.value === "gone" && o.disabled && /kullanılamıyor/.test(o.text))).toBe(true));
+    expect(screen.getByText("Küçük not")).toBeTruthy();
+  });
+
   it("keeps the automatic picker usable if options cannot be loaded", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
     renderIn(<ModelPicker capability="i2v" onProviderChange={() => {}} />);

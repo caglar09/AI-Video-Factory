@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PhotoWorkInput } from "../src/photo.ts";
+import { isLocalizedError } from "../src/messages/index.ts";
+import { parsePhotoWorkInput, PhotoWorkInput } from "../src/photo.ts";
 
 describe("PhotoWorkInput", () => {
   it("defaults a single image to square medium economical output", () => {
@@ -40,5 +41,19 @@ describe("PhotoWorkInput", () => {
     expect(PhotoWorkInput.safeParse({ prompt: "A scene", budgetUsd: 1, characterIds: ["mira", "mira"] }).success).toBe(false);
     expect(PhotoWorkInput.safeParse({ prompt: "A scene", budgetUsd: 1, referenceItemIds: ["photo-1", "photo-1"] }).success).toBe(false);
     expect(PhotoWorkInput.safeParse({ prompt: "A scene", budgetUsd: 1, characterIds: ["a", "b", "c", "d"], referenceItemIds: ["photo-1"] }).success).toBe(false);
+  });
+
+  it("kural hataları çevrilebilir hata olarak fırlar; şema hataları Zod hatası kalır", () => {
+    const keyOf = (raw: unknown) => { try { parsePhotoWorkInput(raw); } catch (error) { return isLocalizedError(error) ? error.text.key : "zod"; } return "ok"; };
+    expect(keyOf({ mode: "single", prompt: "", budgetUsd: 1 })).toBe("err.photo.promptRequired");
+    expect(keyOf({ mode: "single", prompt: "a", styleLock: true })).toBe("err.photo.styleLockNeedsStyle");
+    expect(keyOf({ mode: "single", prompt: "a", count: 3 })).toBe("err.photo.singleOne");
+    expect(keyOf({ mode: "variations", prompt: "a", count: 1 })).toBe("err.photo.variationMin");
+    expect(keyOf({ mode: "single", prompt: "a", batchPrompts: ["b"] })).toBe("err.photo.batchOnly");
+    expect(keyOf({ mode: "single", prompt: "a", characterIds: ["x", "x"] })).toBe("err.photo.characterRefsUnique");
+    expect(keyOf({ mode: "single", prompt: "a", referenceItemIds: ["x", "x"] })).toBe("err.photo.imageRefsUnique");
+    expect(keyOf({ mode: "single", prompt: "a", characterIds: ["a", "b", "c"], referenceItemIds: ["x", "y"] })).toBe("err.photo.maxRefs");
+    expect(keyOf({ mode: "nonsense", prompt: "a" })).toBe("zod");
+    expect(keyOf({ mode: "single", prompt: "a", budgetUsd: 1 })).toBe("ok");
   });
 });

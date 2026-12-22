@@ -49,7 +49,7 @@ export async function collectRunningAndLocked(works: readonly WorkState[]) {
       if (work.kind === "video" && typeof work.input.episodeId === "string") {
         const episodeId = work.input.episodeId;
         if (getJob(episodeId)?.status === "running") runningWorkIds.add(work.id);
-        if (await liveLock(storage, episodeId).catch(() => false)) lockedWorkIds.add(work.id);
+        if (await liveLock(storage, episodeId).catch(() => Boolean(work.activeStage))) lockedWorkIds.add(work.id);
       }
     }),
   );

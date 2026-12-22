@@ -55,6 +55,26 @@ describe("Model3dForm", () => {
     expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ kind: "model3d", input: { prompt: "A wooden chest", stylePackId: "flat-explainer", agentModels: { "model3d-designer": "claude-haiku-5-5" } } });
   });
 
+  it("modeli seçip Otomatik'e dönünce istekte agentModels olmaz", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p2", name: "Props" }] });
+      if (url === "/api/projects/p2/works" && !init?.method) return json({ works: [] });
+      if (url === "/api/projects/p2/works" && init?.method === "POST") return json({ work: { id: "w-new", projectId: "p2" } }, 201);
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<Model3dForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A chest";
+    fireEvent.change(screen.getByLabelText(agentLabel("model3d-designer")), { target: { value: "claude-haiku-5-5" } });
+    fireEvent.change(screen.getByLabelText(agentLabel("model3d-designer")), { target: { value: "" } });
+    await submit();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p2/works/w-new"));
+    const post = api.mock.calls.find(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST");
+    expect(JSON.parse(String(post?.[1]?.body)).input).not.toHaveProperty("agentModels");
+  });
+
   it("preselects and submits a character style plus photo palette reference", async () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Props" }] });
@@ -218,5 +238,35 @@ describe("Model3dForm", () => {
     await screen.findByLabelText("Proje adı");
     await submit();
     expect((await screen.findByRole("alert")).textContent).toBe("Devam etmek için bir proje seçin veya oluşturun.");
+  });
+
+  it("PR 63 incelemesi: reddedilen (400) ve ağda düşen istekte yazılan istem korunur; art arda iki gönderim tek iş açar", async () => {
+    let mode: "bad" | "offline" | "ok" = "bad";
+    let posts = 0;
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Props" }] });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") {
+        posts += 1;
+        if (mode === "bad") return json({ error: "Geçersiz istem" }, 400);
+        if (mode === "offline") throw new Error("ağ yok");
+        return json({ work: { id: "w1", projectId: "p1" } }, 201);
+      }
+      return json({ works: [], characters: [], items: [] });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<Model3dForm initialProjectId="p1" />);
+    await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
+    fireEvent.change(screen.getByLabelText("Nesne istemi"), { target: { value: "Pirinç pusula" } });
+    await submit();
+    expect((await screen.findByRole("alert")).textContent).toContain("Geçersiz istem");
+    expect((screen.getByLabelText("Nesne istemi") as HTMLTextAreaElement).value).toBe("Pirinç pusula");
+    mode = "offline";
+    await submit();
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("ağ yok"));
+    expect((screen.getByLabelText("Nesne istemi") as HTMLTextAreaElement).value).toBe("Pirinç pusula");
+    mode = "ok";
+    posts = 0;
+    await act(async () => { fireEvent.submit(document.querySelector("form")!); fireEvent.submit(document.querySelector("form")!); });
+    expect(posts).toBe(1);
   });
 });

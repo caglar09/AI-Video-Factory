@@ -75,9 +75,12 @@ export function ModelMultiSelect({
   const groups = useMemo(() => groupModels(models.filter((m) => !picked.has(m)), query), [models, selected, query]);
   const flat = groups.flatMap((g) => g.models);
   const shownIds = flat.slice(0, MAX_SHOWN);
-  const canAdd = q !== "" && !picked.has(q) && !models.includes(q);
-  // Listede gezilen satırlar, görünen sırayla: önce (varsa) "adını ekle", sonra gruplar.
-  const rows: string[] = [...(canAdd ? [q] : []), ...groups.flatMap((g) => g.models.filter((m) => shownIds.includes(m)))];
+  // Büyük/küçük harf farkıyla eşleşen bir model varsa "adını ekle" satırı çıkmaz: Enter o modeli ekler.
+  const canAdd = q !== "" && !picked.has(q) && !models.some((m) => m.toLowerCase() === q.toLowerCase());
+  // Listede gezilen satırlar, görünen sırayla: önce gruplar, en sonda (varsa) "adını ekle".
+  const rows: string[] = [...groups.flatMap((g) => g.models.filter((m) => shownIds.includes(m))), ...(canAdd ? [q] : [])];
+  const addIndex = canAdd ? rows.length - 1 : -1;
+  const inputRef = useRef<HTMLInputElement>(null);
   const optionId = (i: number) => `${uid}-opt-${i}`;
   useEffect(() => {
     if (open && active >= 0) document.getElementById(`${uid}-opt-${active}`)?.scrollIntoView({ block: "nearest" });
@@ -87,8 +90,15 @@ export function ModelMultiSelect({
     setQuery("");
     setActive(-1);
   };
-  const remove = (id: string) => onChange(selected.filter((m) => m !== id));
-  const makeDefault = (id: string) => onChange([id, ...selected.filter((m) => m !== id)]);
+  const remove = (id: string) => {
+    onChange(selected.filter((m) => m !== id));
+    setActive(-1);
+  };
+  const makeDefault = (id: string) => {
+    onChange([id, ...selected.filter((m) => m !== id)]);
+    // Basılan düğme kalkacağı için odak kutuya dönsün.
+    inputRef.current?.focus();
+  };
   const enterText = () => {
     if (q === "") return;
     // Tam eşleşme, sonra yalnız büyük/küçük harf farkıyla eşleşen; yoksa yazılan ad olduğu gibi eklenir.
@@ -104,7 +114,7 @@ export function ModelMultiSelect({
       setActive((i) => Math.min(rows.length - 1, i + 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setActive((i) => Math.max(0, i - 1));
+      if (open) setActive((i) => Math.max(0, i - 1));
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (open && active >= 0 && rows[active] !== undefined) add(rows[active]!);
@@ -137,6 +147,7 @@ export function ModelMultiSelect({
           </span>
         ))}
         <input
+          ref={inputRef}
           role="combobox"
           aria-expanded={showList}
           aria-controls={listId}
@@ -149,7 +160,10 @@ export function ModelMultiSelect({
           disabled={disabled}
           onFocus={() => setOpen(true)}
           onClick={() => setOpen(true)}
-          onBlur={() => setOpen(false)}
+          onBlur={() => {
+            setOpen(false);
+            setActive(-1);
+          }}
           onChange={(e) => {
             setQuery(e.target.value);
             setActive(-1);
@@ -164,19 +178,6 @@ export function ModelMultiSelect({
         aria-label={label}
         className={`absolute left-0 right-0 top-full z-20 mt-1 max-h-64 gap-0.5 overflow-y-auto rounded border border-line bg-panel p-1 shadow-lg ${showList ? "grid" : "hidden"}`}
       >
-        {showList && canAdd && (
-          <button
-            id={optionId(0)}
-            type="button"
-            role="option"
-            aria-selected={active === 0}
-            className={`rounded px-2 py-1 text-left text-xs hover:bg-line/40 ${active === 0 ? "bg-line/40" : ""}`}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => add(q)}
-          >
-            {t("chatpick.add", { name: q })}
-          </button>
-        )}
         {showList &&
           groups.map((g) => {
             const list = g.models.filter((m) => shownIds.includes(m));
@@ -204,6 +205,19 @@ export function ModelMultiSelect({
               </div>
             );
           })}
+        {showList && canAdd && (
+          <button
+            id={optionId(addIndex)}
+            type="button"
+            role="option"
+            aria-selected={active === addIndex}
+            className={`rounded px-2 py-1 text-left text-xs hover:bg-line/40 ${active === addIndex ? "bg-line/40" : ""}`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => add(q)}
+          >
+            {t("chatpick.add", { name: q })}
+          </button>
+        )}
         {showList && flat.length > MAX_SHOWN && <span className="px-2 py-1 text-[11px] text-muted">{t("chatpick.truncated", { n: flat.length - MAX_SHOWN })}</span>}
       </div>
     </div>

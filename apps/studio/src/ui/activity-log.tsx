@@ -1,6 +1,6 @@
 "use client";
 
-import { redactMsg } from "@ys/core";
+import { AGENT_ROLES, redactMsg, type AgentRole, type Msg } from "@ys/core";
 import { formatText } from "@ys/core/messages";
 import type { WorkActivityEntry } from "@ys/pipeline/light";
 import { AlertTriangle, ChevronRight, CircleAlert, Play } from "lucide-react";
@@ -10,6 +10,7 @@ import { dashboardErrorDetails } from "../lib/dashboard-error";
 import { formatters, type Locale, type MessageKey, type Translate } from "../lib/i18n";
 import type { JobView } from "../lib/types";
 import { resolveStageLabel } from "../lib/work-failure";
+import { plainRoleName } from "./model-picker";
 
 const LEVEL_STYLE: Record<WorkActivityEntry["level"], string> = {
   stage: "text-white font-medium",
@@ -25,6 +26,13 @@ function LevelIcon({ level }: { level: WorkActivityEntry["level"] }) {
   return <ChevronRight size={11} className="mt-1 shrink-0 text-line" />;
 }
 
+/** Ajan satırlarında iç rol kimliği ("art-director") yerine arayüzdeki kısa ad gösterilir; bilinmeyen kimlik olduğu gibi kalır. */
+function plainAgentName(text: Msg, t: Translate): Msg {
+  const agent = text.params?.agent;
+  if (!text.key.startsWith("log.work.agent") || typeof agent !== "string" || !(agent in AGENT_ROLES)) return text;
+  return { ...text, params: { ...text.params, agent: plainRoleName(agent as AgentRole, t as never) } };
+}
+
 /** Pipeline'ın eski makine dilindeki aşama satırlarını ("▶ script", "✓ story (29 sn)") ve yeni çevrilebilir satırları arayüz diline çevirir. */
 function readable(
   entry: WorkActivityEntry,
@@ -33,7 +41,7 @@ function readable(
   locale: Locale,
   stageText: (stage: string) => string,
 ): string {
-  if (entry.text) return formatText(locale, redactMsg(entry.text, 160));
+  if (entry.text) return formatText(locale, redactMsg(plainAgentName(entry.text, t), 160));
   const start = /^▶ (\w+)/.exec(entry.msg);
   if (start) return t("act.started", { stage: stageText(start[1]!) });
   const done = /^✓ (\w+)(?: \((\d+) sn\))?/.exec(entry.msg);

@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DeleteWorkButton } from "../../../ui/delete-work-button";
 import type { SharedCharacter, CharacterIdentityCard } from "@ys/core";
 import { useRouter } from "next/navigation";
 import { useI18n } from "../../locale-provider";
 import { CharacterStudio } from "../character-studio";
 
-export function CharacterDetail({ character, videoId, card, identityItems, referenceItems = [], usedIn, usageUrl, packs }: { character: SharedCharacter; videoId?: string; card: CharacterIdentityCard | null; identityItems: { id: string; key: string; title?: string }[]; referenceItems?: { id: string; title?: string }[]; usedIn: { key: string; href: string; title: string; kind: string; status?: string; projectId?: string; workId?: string }[]; usageUrl?: string; packs: { id: string; name: string }[] }) {
+export function CharacterDetail({ character, videoId, card, identityItems, referenceItems = [], usedIn, usageUrl, packs, notice }: { character: SharedCharacter; videoId?: string; card: CharacterIdentityCard | null; identityItems: { id: string; key: string; title?: string }[]; referenceItems?: { id: string; title?: string }[]; usedIn: { key: string; href: string; title: string; kind: string; status?: string; projectId?: string; workId?: string }[]; usageUrl?: string; packs: { id: string; name: string }[]; notice?: "referenceFailed" }) {
   const router = useRouter();
   const { t } = useI18n();
   const [pack, setPack] = useState(character.stylePack ?? packs[0]?.id ?? "");
@@ -21,8 +21,10 @@ export function CharacterDetail({ character, videoId, card, identityItems, refer
   const [usageLoading, setUsageLoading] = useState(Boolean(usageUrl));
   const [usageError, setUsageError] = useState(false);
   const [usageTruncated, setUsageTruncated] = useState(false);
+  const [usageNonce, setUsageNonce] = useState(0);
   const [references, setReferences] = useState(character.referenceItemIds);
   const [referenceItemId, setReferenceItemId] = useState("");
+  const runningJob = useMemo(() => { const job = jobs.find((item) => item.status === "running" && item.projectId && item.workId); return job?.projectId && job.workId ? { projectId: job.projectId, workId: job.workId } : undefined; }, [jobs]);
   const linked = character.source.type === "bank" || Boolean(character.vector);
   const bankKey = character.vector?.bankKey ?? (character.source.type === "bank" ? character.source.key : undefined);
 
@@ -35,7 +37,7 @@ export function CharacterDetail({ character, videoId, card, identityItems, refer
       if (!cancelled) { setUses(body.uses ?? []); setJobs(body.jobs ?? []); setUsageTruncated(Boolean(body.truncated)); }
     }).catch(() => { if (!cancelled) setUsageError(true); }).finally(() => { if (!cancelled) setUsageLoading(false); });
     return () => { cancelled = true; };
-  }, [usageUrl]);
+  }, [usageUrl, usageNonce]);
 
   useEffect(() => {
     if (!polling) return;
@@ -84,7 +86,8 @@ export function CharacterDetail({ character, videoId, card, identityItems, refer
     {card && <div className="card grid gap-3"><h2 className="font-semibold">{t("characters.identityCard")}</h2><p className="text-sm text-muted" role={card.status === "draft" ? "status" : undefined}>{t(`characters.card.${card.status}`)}{card.status === "draft" ? ` · ${t("characters.draftWarning")}` : ""}</p><div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{identityItems.map((item) => <img key={item.id} src={`/api/assets/${item.key}`} alt={item.title ?? character.name} className="aspect-square w-full rounded bg-panel-2 object-cover" />)}</div></div>}
     <section className="card grid gap-3" aria-label={t("characters.realisticLook")}>
       <h2 className="font-semibold">{t("characters.realisticLook")}</h2>
-      <CharacterStudio hideCreate compact initialInput={{ characterId: character.id }} />
+      {notice === "referenceFailed" && <p role="alert" className="text-sm text-bad">{t("characters.referenceFailed")}</p>}
+      <CharacterStudio hideCreate compact initialInput={{ characterId: character.id }} onChanged={() => { router.refresh(); setUsageNonce((n) => n + 1); }} runningJob={runningJob} />
     </section>
     {!linked && card && <div className="card grid gap-3"><h2 className="font-semibold">{t("characters.generateDrawing")}</h2><p className="text-sm text-muted">{t("characters.drawingEstimate")}</p><p className="text-xs text-muted">{t("bank.add.cost")}</p><label className="max-w-sm text-xs text-muted">{t("bank.add.pack")}<select className="field mt-1" value={pack} onChange={(event) => setPack(event.target.value)}>{packs.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><button type="button" className="btn-primary w-fit px-3 py-2" disabled={busy || !pack || started} onClick={() => void generateDrawing()}>{t("characters.generateDrawing")}</button>{started && <p role="status" className="text-sm text-ok">{t(drawingDone ? "characters.drawingDone" : "characters.drawingStarted")}</p>}</div>}
     {error && <p role="alert" className="text-sm text-bad">{error}</p>}

@@ -3366,6 +3366,12 @@ export class EpisodePipeline {
       const provider =
         state.voiceProviderId ?? gateway.plan(sample, this.runOptions(state, "voice").policy)[0]?.adapter.id;
       if (!provider) throw new LocalizedError(msg("err.voice.noProvider"));
+      // Sağlayıcı sabit ama kartındaki ses değiştiyse, önceki sahneler eski sesle kalır: uyar, sesi bu bölümde sakla.
+      const salt = gateway.plan(sample, this.runOptions(state, "voice").policy).find((r) => r.adapter.id === provider)?.adapter.cacheSalt;
+      if (state.voiceSalt !== undefined && salt !== undefined && salt !== state.voiceSalt && Object.keys(voice).length > 0) {
+        this.log(msg("log.voice.settingChanged", { provider }));
+      }
+      if (salt !== undefined) state.voiceSalt = salt;
 
       // Kota ön kontrolü: para harcamadan, yarıda kalmadan önce.
       const chars = todo.reduce((n, s) => n + s.narration.length, 0);

@@ -84,7 +84,7 @@ async function waitForWorkRun(
     const job = deps.jobs.get(workId);
     const locked = Boolean(
       await liveLockForKey(deps.store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`).catch(
-        () => false,
+        () => Boolean(work.activeStage),
       ),
     );
     const status = workStatus(work, { jobStatus: job?.status === "running" ? "running" : undefined, locked });

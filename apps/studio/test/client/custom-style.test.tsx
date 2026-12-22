@@ -161,6 +161,7 @@ describe("reference style editor", () => {
   await screen.findByRole("option", { name: RECIPE.name });
   fireEvent.change(screen.getByLabelText(tr("custom.saved")), { target: { value: saved.id } });
   fireEvent.change(document.getElementById("topic")!, { target: { value: "Messages" } });
+  await act(async () => void fireEvent.click(screen.getByRole("button", { name: /5\. / })));
   await act(async () => fireEvent.submit(document.querySelector("form")!));
   expect(body.customStyleId).toBe(saved.id);
   fireEvent.change(screen.getByLabelText(tr("custom.field.name")), { target: { value: "Unsaved" } });

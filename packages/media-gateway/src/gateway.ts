@@ -111,12 +111,13 @@ const EXTENSIONS: Record<string, string> = {
   "audio/ogg": "ogg",
 };
 
-/** İsteğin içerik hash'i; referans görseller kendi hash'leriyle temsil edilir. */
-/** Önbellek girdisinin anahtarı: sağlayıcı kimliği, varsa çıktıyı etkileyen ayarla birlikte. */
+/** Önbellek girdisinin anahtarı: sağlayıcı kimliği, varsa çıktıyı etkileyen ayarla birlikte.
+ * Boş dize de bir ayardır (ses boş bırakıldı); yalın kimlik yalnız ayarı olmayan sağlayıcıya aittir. */
 export function cacheEntryKey(adapter: { id: string; cacheSalt?: string }): string {
-  return adapter.cacheSalt ? `${adapter.id}#${adapter.cacheSalt}` : adapter.id;
+  return adapter.cacheSalt === undefined ? adapter.id : `${adapter.id}#${adapter.cacheSalt}`;
 }
 
+/** İsteğin içerik hash'i; referans görseller kendi hash'leriyle temsil edilir. */
 export function hashRequest(req: GenerationRequest): string {
   const canonical = {
     ...req,

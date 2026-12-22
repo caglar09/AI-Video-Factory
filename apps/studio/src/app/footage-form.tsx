@@ -47,6 +47,7 @@ export function FootageForm({ projectId }: { projectId?: string }) {
   const { t } = useI18n();
   const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState<string>();
   const [next, setNext] = useState(1);
   const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhoto[]>([]);
@@ -101,7 +102,12 @@ export function FootageForm({ projectId }: { projectId?: string }) {
   const ready = items.filter((i) => i.status === "done");
   const uploading = items.some((i) => i.status === "uploading");
 
-  async function submit(form: FormData) {
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    // Çift tıklama ikinci bir bölüm açmasın: durum güncellenmeden gelen ikinci gönderim burada durur.
+    if (submitting.current) return;
+    submitting.current = true;
+    const form = new FormData(event.currentTarget);
     setBusy(true);
     setError(undefined);
     try {
@@ -129,18 +135,20 @@ export function FootageForm({ projectId }: { projectId?: string }) {
       const body = (await res.json().catch(() => ({}))) as { id?: string; error?: string };
       if (!res.ok || !body.id) {
         setError(body.error ?? t("form.failed"));
+        submitting.current = false;
         setBusy(false);
         return;
       }
       router.push(`/episodes/${body.id}`);
     } catch {
       setError(t("form.failed"));
+      submitting.current = false;
       setBusy(false);
     }
   }
 
   return (
-    <form action={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <form onSubmit={(event) => void submit(event)} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="grid content-start gap-6">
         <StepsStrip steps={["steps.footage.upload", "steps.footage.edit", "steps.footage.preview", "steps.footage.short"]} />
         <section className="card grid gap-4">

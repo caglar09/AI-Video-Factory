@@ -332,8 +332,104 @@ describe("shared character studio", () => {
     fireEvent.change(screen.getByLabelText("Görünüş ve kimlik"), { target: { value: "Kısa saç" } });
     expect(screen.getByText(tr("characters.fromPhoto"))).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: tr("character.save") }));
-    await waitFor(() => expect(created).toHaveBeenCalledWith("mina"));
+    await waitFor(() => expect(created).toHaveBeenCalledWith("mina", true));
     expect(calls).toContain("POST /api/characters/studio/mina/references");
     expect(screen.getByRole("alert").textContent).toContain(tr("characters.referenceFailed"));
+  });
+
+  it("PR 59 incelemesi: fotoğraf eklenirse hata yok; yanıtta karakter yoksa sayfaya haber verilmez; liste yenilenemezse hata yine gösterilir", async () => {
+    const created = vi.fn();
+    let noCharacter = false;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [] });
+      if (url === "/api/characters/studio" && init?.method === "POST") return noCharacter ? json({}, 201) : json({ character: { id: "mina" } }, 201);
+      if (url === "/api/characters/studio/mina/references") return json({}, 201);
+      return json({ characters: [] });
+    }));
+    renderIn(<CharacterStudio photoId="img-1" onCreated={created} />);
+    fireEvent.change(await screen.findByLabelText("Ad"), { target: { value: "Mina" } });
+    fireEvent.change(screen.getByLabelText("Görünüş ve kimlik"), { target: { value: "Kısa saç" } });
+    fireEvent.click(screen.getByRole("button", { name: tr("character.save") }));
+    await waitFor(() => expect(created).toHaveBeenCalledWith("mina", false));
+    expect(screen.queryByRole("alert")).toBeNull();
+    noCharacter = true;
+    fireEvent.change(screen.getByLabelText("Ad"), { target: { value: "Ada" } });
+    fireEvent.change(screen.getByLabelText("Görünüş ve kimlik"), { target: { value: "Uzun saç" } });
+    fireEvent.click(screen.getByRole("button", { name: tr("character.save") }));
+    await waitFor(() => expect((screen.getByLabelText("Ad") as HTMLInputElement).value).toBe(""));
+    expect(created).toHaveBeenCalledTimes(1);
+    cleanup();
+    let calls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (url === "/api/characters/studio") { if (calls > 0) throw new Error("liste yok"); return json({ characters: [cardCharacter()] }); }
+      if (url === "/api/projects/p1/works/w9") { calls += 1; return json({ job: { status: "error" }, work: { activity: [], lastError: { stage: "generate", message: "Sağlayıcı reddetti", at: "2026-01-01T00:00:00Z" } } }); }
+      return json({});
+    }));
+    renderIn(<CharacterStudio compact initialInput={{ characterId: "mina" }} hideCreate runningJob={{ projectId: "p1", workId: "w9" }} />);
+    expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain("Sağlayıcı reddetti");
+  });
+
+  it("PR 59 incelemesi: sürmekte olan iş yenilemeden sonra izlenir, bitince onChanged çağrılır", async () => {
+    const changed = vi.fn();
+    let polls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (url === "/api/characters/studio") return json({ characters: [cardCharacter()] });
+      if (url === "/api/projects/p1/works/w9") { polls += 1; return json({ job: polls < 2 ? { status: "running" } : { status: "done" }, work: { activity: [] } }); }
+      return json({});
+    }));
+    renderIn(<CharacterStudio compact initialInput={{ characterId: "mina" }} hideCreate runningJob={{ projectId: "p1", workId: "w9" }} onChanged={changed} />);
+    await waitFor(() => expect(changed).toHaveBeenCalled(), { timeout: 4000 });
+    expect(polls).toBeGreaterThanOrEqual(2);
+  });
+
+  it("PR 59 incelemesi: iş kaydı yokken çalışan aşama beklenir; hata varsa gerçek hata gösterilir; silinmiş iş günlüğü kaldırır", async () => {
+    let mode: "waiting" | "failed" | "gone" = "waiting";
+    let calls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (url === "/api/characters/studio") return json({ characters: [cardCharacter()] });
+      if (url === "/api/projects/p1/works/w9") {
+        calls += 1;
+        if (mode === "gone") return json({}, 404);
+        if (mode === "failed") return json({ job: { status: "error" }, work: { activity: [], lastError: { stage: "generate", message: "Sağlayıcı reddetti", at: "2026-01-01T00:00:00Z" } } });
+        return json({ job: null, work: { activity: [], activeStage: "generate" } });
+      }
+      return json({});
+    }));
+    const first = renderIn(<CharacterStudio compact initialInput={{ characterId: "mina" }} hideCreate runningJob={{ projectId: "p1", workId: "w9" }} />);
+    await waitFor(() => expect(calls).toBeGreaterThanOrEqual(2), { timeout: 4000 });
+    expect(screen.queryByRole("alert")).toBeNull();
+    first.unmount();
+    mode = "failed";
+    renderIn(<CharacterStudio compact initialInput={{ characterId: "mina" }} hideCreate runningJob={{ projectId: "p1", workId: "w9" }} />);
+    expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain("Sağlayıcı reddetti");
+    cleanup();
+    mode = "gone";
+    renderIn(<CharacterStudio compact initialInput={{ characterId: "mina" }} hideCreate runningJob={{ projectId: "p1", workId: "w9" }} />);
+    expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain(tr("character.jobGone"));
+    expect(screen.queryByText(tr("character.openLog"))).toBeNull();
+  });
+
+  it("PR 59 incelemesi: Üret kapalıyken nedeni söylenir, yalnız-oluştur formunda proje ve bütçe alanları yok, liste yüklenirken yükleniyor yazar", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [] }) : json({ characters: [cardCharacter()] })));
+    renderIn(<CharacterStudio />);
+    await screen.findByText("Mina");
+    expect(screen.getByText(tr("character.needProject"))).toBeTruthy();
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "S" }] }) : json({ characters: [cardCharacter()] })));
+    renderIn(<CharacterStudio />);
+    await screen.findByText("Mina");
+    await waitFor(() => expect(screen.getByText(tr("character.needBudget"))).toBeTruthy());
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(async () => json({ characters: [], projects: [] })));
+    renderIn(<CharacterStudio hideList />);
+    await screen.findByLabelText("Ad");
+    expect(screen.queryByLabelText("İş bütçe tavanı ($)")).toBeNull();
+    cleanup();
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
+    renderIn(<CharacterStudio />);
+    expect(screen.getByText(tr("character.loading"))).toBeTruthy();
   });
 });

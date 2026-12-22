@@ -1,6 +1,7 @@
 import "server-only";
 import type { GalleryItem, Msg, WorkKindId } from "@ys/core";
 import {
+  CHARACTER_BANK_ID,
   CharacterRepository,
   isAutoVideoProject,
   ProjectRepo,
@@ -13,7 +14,7 @@ import {
   type WorkStatusId,
 } from "@ys/pipeline/light";
 import { collectRunningAndLocked } from "./projects";
-import { ledgerEntries, repo, store } from "./server";
+import { getJob, ledgerEntries, repo, store } from "./server";
 
 const DASHBOARD_LIMIT = 8;
 const OUTPUT_LIMIT = 6;
@@ -24,6 +25,10 @@ export interface DashboardAttentionItem {
   kind: WorkKindId;
   status: WorkStatusId;
   title: string;
+  /** Dil sözlüğündeki başlık (verilmişse title yerine bunu göster). */
+  titleKey?: string;
+  /** Dil sözlüğündeki hata metni anahtarı. */
+  errorKey?: string;
   href: string;
   projectName?: string;
   gate?: string;
@@ -202,6 +207,12 @@ export async function loadDashboardData(now = new Date()): Promise<DashboardData
     if (st.status === "waiting") waitingItems.push(item);
     else if (st.status === "error" || st.status === "stalled") errorItems.push(item);
     else if (st.status === "running") runningItems.push(item);
+  }
+
+  // Karakter bankasına çizim işi iş kaydı olmadan çalışır; hata verdiyse (kullanıcı iptal etmediyse) hata sayısına girer.
+  const bank = getJob(CHARACTER_BANK_ID);
+  if (bank && !bank.cancelled && bank.status === "error") {
+    errorItems.push({ id: CHARACTER_BANK_ID, kind: "character", status: "error", title: "", titleKey: "jobs.hub.bankFailedTitle", errorKey: "jobs.hub.bankFailed", href: "/characters?new=1&kind=video", at: bank.endedAt ?? now.toISOString() });
   }
 
   const byNewest = (a: DashboardAttentionItem, b: DashboardAttentionItem) => b.at.localeCompare(a.at);

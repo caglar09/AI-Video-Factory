@@ -9,7 +9,6 @@ import { STYLE_AUTO, STYLE_CUSTOM, STYLE_PACKS, stylePackOf } from "@ys/core/sty
 import { VIDEO_PRESETS, type VideoPresetId, type VideoWorkInput } from "@ys/core/video-presets";
 import type { AgentRole, ModelChoice } from "@ys/core";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useFormStatus } from "react-dom";
 import type { MessageKey } from "../lib/i18n";
 import { VOICES } from "../lib/voices";
 import { errorKey } from "../lib/errors";
@@ -56,6 +55,36 @@ function estimateInput(form: HTMLFormElement) {
  */
 /** Form taslağının sessionStorage anahtarı. */
 const DRAFT_KEY = "avf.videoDraft";
+/** Taslak bu süreden eskiyse (ms) ya da başka bir sayfaya aitse geri yüklenmez. */
+const DRAFT_TTL_MS = 30 * 60 * 1000;
+const DRAFT_TEXT = ["topic", "series", "lang", "minutes", "voiceId", "tier", "styleHint", "budgetUsd"] as const;
+const DRAFT_CHECKS = ["vertical", "captions", "qa", "realism", "sideViews", "music", "short"] as const;
+
+interface Draft {
+  at: number;
+  path: string;
+  step: number;
+  mode: string;
+  pack: string;
+  preset?: string;
+  lineStyle?: string;
+  text: Record<string, string>;
+  checks: Record<string, boolean>;
+}
+
+/** Saklanan taslağı okur; bozuk ya da eski/başka sayfaya aitse yok sayılır. */
+function readDraft(): Draft | undefined {
+  try {
+    const raw = sessionStorage.getItem(DRAFT_KEY);
+    if (!raw) return undefined;
+    sessionStorage.removeItem(DRAFT_KEY);
+    const d = JSON.parse(raw) as Draft;
+    if (typeof d.at !== "number" || Date.now() - d.at > DRAFT_TTL_MS || d.path !== window.location.pathname || typeof d.text !== "object" || d.text === null) return undefined;
+    return d;
+  } catch {
+    return undefined;
+  }
+}
 
 export function NewEpisodeForm({
   video = false,
@@ -65,6 +94,7 @@ export function NewEpisodeForm({
   initialPresenter,
   initialTopic,
   initialVideoInput,
+  initialMotionMode,
   bank = [],
   drawingNeeded = [],
   cardOptions = [],
@@ -77,6 +107,8 @@ export function NewEpisodeForm({
   initialPresenter?: string;
   initialTopic?: string;
   initialVideoInput?: VideoWorkInput;
+  /** Eski bir işten açılırken o videonun hareket modu (karaktersiz çizgi video "Tamamen animasyon"a dönmesin). */
+  initialMotionMode?: MotionMode;
   /** Stil örnekleri (paket → karakter/mekân anahtarı): galeride önizleme. */
   samples?: SampleKeys;
   /** Karakter bankası: yalnız bugünkü bir stil paketiyle çizilmiş (stili kurulabilen, seçilebilir) karakterler. */
@@ -95,7 +127,7 @@ export function NewEpisodeForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [estimates, setEstimates] = useState<Estimates>();
-  const [mode, setMode] = useState<MotionMode>(initialPresenter || initialVideoInput?.characterIds?.length ? "vector" : "animated");
+  const [mode, setMode] = useState<MotionMode>(initialPresenter || initialVideoInput?.characterIds?.length ? "vector" : initialMotionMode ?? "animated");
   const [videoPreset, setVideoPreset] = useState<VideoPresetId>(initialVideoInput?.preset ?? "youtube");
   const [providerId, setProviderId] = useState(initialVideoInput?.providerId ?? "");
   const [agentModels, setAgentModels] = useState<Partial<Record<AgentRole, ModelChoice>>>(initialVideoInput?.agentModels ?? {});
@@ -103,7 +135,12 @@ export function NewEpisodeForm({
   const [bankCast, setBankCast] = useState<string[]>(initialVideoInput?.characterIds?.slice(1) ?? []);
   const [cardIds, setCardIds] = useState<string[]>([]);
   const [step, setStep] = useState(0);
-  const [summary, setSummary] = useState<{ topic: string; lang: string; minutes: string }>();
+  const [summary, setSummary] = useState<{ topic: string; lang: string; minutes: string; series: string; voiceId: string; budget: string }>();
+  const [restored, setRestored] = useState(false);
+  const [estimateFailed, setEstimateFailed] = useState(false);
+  const submitting = useRef(false);
+  const pendingInvalid = useRef<HTMLInputElement>(undefined);
+  const firstStep = useRef(true);
   // Karakter yolu: otomatik (ajan seçer), hazır karakterler ya da yeni karakter (Karakter sayfası).
   const [path, setPath] = useState<"auto" | "ready" | "new">(initialPresenter || initialVideoInput?.characterIds?.length ? "ready" : "auto");
   const [budget, setBudget] = useState(20);
@@ -147,27 +184,41 @@ export function NewEpisodeForm({
       const input = estimateInput(formRef.current);
       setMode(input.motionMode as MotionMode);
       setBudget(input.budgetUsd);
-      const res = await fetch("/api/estimate", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(input),
-      });
-      if (res.ok) setEstimates((await res.json()) as Estimates);
+      try {
+        const res = await fetch("/api/estimate", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(input),
+        });
+        if (res.ok) {
+          setEstimates((await res.json()) as Estimates);
+          setEstimateFailed(false);
+        } else setEstimateFailed(true);
+      } catch {
+        setEstimateFailed(true);
+      }
     }, 400);
   }
 
   useEffect(() => {
-    // Karakter sayfasına gidip dönenin yazdıkları geri gelir (tek seferlik).
-    const saved = !initialVideoInput && typeof sessionStorage !== "undefined" ? sessionStorage.getItem(DRAFT_KEY) : null;
-    if (saved && formRef.current) {
-      sessionStorage.removeItem(DRAFT_KEY);
-      const d = JSON.parse(saved) as Record<string, string>;
-      for (const [name, value] of Object.entries(d)) {
-        const el = formRef.current.elements.namedItem(name) as HTMLInputElement | null;
-        if (el && name !== "motionMode" && name !== "stylePack") el.value = value;
-      }
-      setMode(d.motionMode as MotionMode);
-      setPack(d.stylePack!);
+    // Karakter sayfasına gidip dönenin yazdıkları geri gelir (tek seferlik, aynı sayfa, kısa süre içinde).
+    const d = initialVideoInput ? undefined : readDraft();
+    const f = formRef.current;
+    if (d && f) {
+      const set = (name: string, apply: (el: HTMLInputElement) => void) => { const el = f.elements.namedItem(name) as HTMLInputElement | null; if (el) apply(el); };
+      for (const [name, value] of Object.entries(d.text)) set(name, (el) => { el.value = value; });
+      for (const [name, value] of Object.entries(d.checks ?? {})) set(name, (el) => { el.checked = value; });
+      // Karakterle (?characterId) gelindiyse çizgi modu o karakter içindir: taslağın modu onu bozmasın.
+      if (!initialPresenter && MODES.includes(d.mode as MotionMode)) setMode(d.mode as MotionMode);
+      if (d.pack) setPack(d.pack);
+      if (d.lineStyle) setLineStyle(d.lineStyle);
+      if (video && d.preset && d.preset in VIDEO_PRESETS) setVideoPreset(d.preset as VideoPresetId);
+      setPath("ready");
+      setSummary(readSummary());
+      setStep(Math.min(Math.max(0, Math.floor(d.step) || 0), 3));
+      setRestored(true);
+      // Karakter sayfasında yeni karakter eklenmiş olabilir: sunucu verisini tazele.
+      router.refresh();
     }
     // Seri sayfasından açıldıysa ayarlar o serinin son bölümünden doldurulur.
     if (initialSeries && !initialVideoInput) applySeries(initialSeries);
@@ -176,27 +227,68 @@ export function NewEpisodeForm({
   }, []);
 
   const STEPS = ["topic", "look", "characters", "voice", "summary"] as const;
-  /** Karakter sayfasına gitmeden önce formdaki yazılanları saklar (dönünce geri gelir). */
-  function keepDraft() {
+  /** Özet adımında gösterilen değerleri formdan okur. */
+  function readSummary() {
     const data = new FormData(formRef.current!);
-    const keep = ["topic", "series", "lang", "minutes", "voiceId", "tier", "motionMode", "stylePack", "styleHint"];
-    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(Object.fromEntries(keep.map((k) => [k, String(data.get(k))]))));
+    const text = (name: string) => data.getAll(name).join("");
+    return { topic: text("topic"), lang: text("lang"), minutes: text("minutes"), series: text("series"), voiceId: text("voiceId"), budget: text("budgetUsd") };
   }
-  /** Adım değiştirir; ileri giderken konu girilmemişse tarayıcının uyarısı gösterilir, özet adımında seçimler okunur. */
-  function goTo(next: number) {
+  /** Karakter sayfasına gitmeden önce formdaki yazılanları saklar (aynı sayfaya kısa süre içinde dönünce geri gelir). */
+  function keepDraft() {
+    const f = formRef.current!;
+    const data = new FormData(f);
+    const draft: Draft = {
+      at: Date.now(),
+      path: window.location.pathname,
+      step,
+      mode,
+      pack,
+      lineStyle,
+      ...(video ? { preset: videoPreset } : {}),
+      text: Object.fromEntries(DRAFT_TEXT.map((k) => [k, data.getAll(k).join("")])),
+      checks: Object.fromEntries(DRAFT_CHECKS.map((k) => [k, data.get(k) === "on"])),
+    };
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  }
+  /** Şu adıma kadarki adımlarda ilk geçersiz alanı bulur (gizli adımlar da denetlenir). */
+  function firstInvalid(upTo: number) {
     const f = formRef.current;
-    if (next > step && f && !(f.elements.namedItem("topic") as HTMLTextAreaElement).reportValidity()) { setStep(0); return; }
-    if (next === STEPS.length - 1 && f) {
-      const data = new FormData(f);
-      setSummary({ topic: String(data.get("topic")), lang: String(data.get("lang")), minutes: String(data.get("minutes")) });
+    for (let n = 0; f && n < upTo; n++) {
+      for (const el of f.querySelectorAll<HTMLInputElement>(`[data-step="${STEPS[n]}"] input, [data-step="${STEPS[n]}"] select, [data-step="${STEPS[n]}"] textarea`)) {
+        if (!el.checkValidity()) return { step: n, el };
+      }
     }
+    return undefined;
+  }
+  /** Adım değiştirir; ileri giderken aradaki adımların alanları denetlenir, ilk geçersiz alanın adımı açılır. */
+  function goTo(next: number) {
+    if (next > step) {
+      const bad = firstInvalid(next);
+      if (bad) {
+        if (bad.step === step) bad.el.reportValidity();
+        else { pendingInvalid.current = bad.el; setStep(bad.step); }
+        return;
+      }
+    }
+    if (next === STEPS.length - 1) setSummary(readSummary());
     setStep(next);
   }
+  // Yeni adım açılınca (özellikle telefonda) sayfa adımın başına kayar, odak başlığa gelir; bekleyen geçersiz alan uyarılır.
+  useEffect(() => {
+    if (firstStep.current) { firstStep.current = false; return; }
+    const box = formRef.current?.querySelector(`[data-step="${STEPS[step]}"]`);
+    box?.scrollIntoView?.({ block: "start" });
+    (box?.querySelector("h2") as HTMLElement | null)?.focus();
+    pendingInvalid.current?.reportValidity();
+    pendingInvalid.current = undefined;
+  }, [step]);
   const shown = (n: number) => (step === n ? "grid content-start gap-6" : "hidden");
   const draftNames = cardOptions.filter((c) => c.draft && cardIds.includes(c.id)).map((c) => c.name).join(", ");
 
   async function submit(form: FormData) {
     if (pack === STYLE_CUSTOM && customStyleDirty) { setError(t("custom.unsaved")); return; }
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError(undefined);
     try {
@@ -237,12 +329,14 @@ export function NewEpisodeForm({
       if (!res.ok || !body.id) {
         const known = body.error ? errorKey(body.error) : undefined;
         setError(known ? t(known.key, known.vars) : (body.error ?? t("form.failed")));
+        submitting.current = false;
         setBusy(false);
         return;
       }
       router.push(`/episodes/${body.id}`);
     } catch {
       setError(t("form.failed"));
+      submitting.current = false;
       setBusy(false);
     }
   }
@@ -251,7 +345,24 @@ export function NewEpisodeForm({
   const overBudget = est && est.totalUsd > budget;
 
   return (
-    <form ref={formRef} action={submit} onChange={scheduleEstimate} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <form
+      ref={formRef}
+      onSubmit={(event) => {
+        event.preventDefault();
+        // Enter ile son adıma varmadan gönderilmesin: özet görülmeden video başlamaz.
+        if (step < STEPS.length - 1) { goTo(step + 1); return; }
+        void submit(new FormData(event.currentTarget));
+      }}
+      onInvalidCapture={(event) => {
+        // Kapalı bir bölümün ya da gizli bir adımın içindeki geçersiz alan tarayıcıda odaklanamaz: önce aç.
+        const el = event.target as HTMLElement;
+        for (let d = el.closest("details"); d; d = d.parentElement?.closest("details") ?? null) d.open = true;
+        const n = STEPS.findIndex((id) => id === el.closest("[data-step]")?.getAttribute("data-step"));
+        if (n >= 0 && n !== step) setStep(n);
+      }}
+      onChange={scheduleEstimate}
+      className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]"
+    >
       <div className="grid content-start gap-6">
         <nav aria-label={t("form.step.nav")} className="flex flex-wrap items-center gap-2 text-sm">
           {STEPS.map((id, n) => (
@@ -268,6 +379,7 @@ export function NewEpisodeForm({
           <span className="ml-auto text-xs text-muted">{t("form.step.of", { n: step + 1, total: STEPS.length })}</span>
         </nav>
         <p className="text-sm text-muted">{t("form.briefHint")}</p>
+        {restored && <p role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-panel-2 p-3 text-xs">{t("form.draft.restored")} <button type="button" className="underline" onClick={() => window.location.reload()}>{t("form.draft.startOver")}</button></p>}
         <div className={shown(0)} data-step="topic">
         {video && <Section title={t("video.preset")}>
           <label className="label" htmlFor="videoPreset">{t("video.preset")}</label>
@@ -395,6 +507,7 @@ export function NewEpisodeForm({
           </div>
           {path === "new" && <div className="grid gap-1"><Link href="/characters?new=1" className="btn w-fit" onClick={keepDraft}>{t("form.chars.newLink")}</Link><p className="text-xs text-muted">{t("form.chars.newKept")}</p></div>}
           <div className={path === "ready" ? "grid gap-4" : "hidden"}>
+          {(mode === "vector" ? bank.length === 0 : cardOptions.length === 0) && <p className="text-sm text-muted">{t("form.chars.none")}</p>}
           {mode === "vector" && (
             <CharacterBankPicker bank={bank} drawingNeeded={drawingNeeded} presenter={presenter} setPresenter={setPresenter} cast={bankCast} setCast={setBankCast} disabled={busy} />
           )}
@@ -438,7 +551,7 @@ export function NewEpisodeForm({
             </div>
             <div>
               <label className="label" htmlFor="minutes">{t("form.minutes")}</label>
-              <input id="minutes" name="minutes" type="number" min={1} max={20} step={0.5} defaultValue={3} className="field" />
+              <input id="minutes" name="minutes" type="number" min={1} max={20} step={0.5} defaultValue={2} className="field" />
             </div>
             <div>
               <label className="label" htmlFor="voiceId">{t("form.voice")}</label>
@@ -467,16 +580,17 @@ export function NewEpisodeForm({
             <dt className="text-muted">{t("form.summary.topic")}</dt><dd className="break-words">{summary?.topic}</dd>
             <dt className="text-muted">{t("form.summary.look")}</dt><dd>{t(`motion.${mode}` as MessageKey)} · {stylePackOf(pack)?.name[locale] ?? t(pack === STYLE_CUSTOM ? "form.stylePack.custom" : "form.stylePack.auto")}</dd>
             <dt className="text-muted">{t("form.summary.characters")}</dt><dd>{path !== "ready" ? t("form.chars.summary.auto") : t("form.chars.summary.count", { n: mode === "vector" ? (presenter ? 1 : 0) + bankCast.length : cardIds.length })}</dd>
-            <dt className="text-muted">{t("form.summary.voice")}</dt><dd>{summary?.lang} · {t("form.summary.minutes", { n: summary?.minutes ?? "" })}</dd>
+            {video && <><dt className="text-muted">{t("form.summary.platform")}</dt><dd>{t(`video.preset.${videoPreset}` as MessageKey)}</dd></>}
+            {summary?.series && <><dt className="text-muted">{t("form.summary.series")}</dt><dd className="break-words">{summary.series}</dd></>}
+            <dt className="text-muted">{t("form.summary.voice")}</dt><dd>{languageName(summary?.lang, locale)} · {t("form.summary.minutes", { n: summary?.minutes ?? "" })}</dd>
+            <dt className="text-muted">{t("form.summary.voiceName")}</dt><dd>{voiceLabel(summary?.voiceId, t)}</dd>
+            <dt className="text-muted">{t("form.summary.budget")}</dt><dd>{fmt.usd(Number(summary?.budget) || 0)}</dd>
           </dl>
           {video && (
-            <details className="card min-w-0">
-              <summary className="cursor-pointer text-sm font-semibold">{t("form.advancedModels")}</summary>
-              <div className="mt-4 grid gap-4">
-          <ToolFlow tool="video" />
-      <ModelPicker capability="i2v" providerId={providerId} onProviderChange={(id) => { setProviderId(id); scheduleEstimate(); }} roles={["director", "vector-director"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => withRoleModel(current, role, model))} />
-              </div>
-            </details>
+            <div className="grid gap-4">
+              <ToolFlow tool="video" />
+              <ModelPicker capability="i2v" providerId={providerId} onProviderChange={(id) => { setProviderId(id); scheduleEstimate(); }} roles={["director", "vector-director"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => withRoleModel(current, role, model))} />
+            </div>
           )}
         </Section>
 
@@ -544,7 +658,7 @@ export function NewEpisodeForm({
               ))}
           </div>
         ) : (
-          <div className="card text-sm text-muted">{t("form.estPending")}</div>
+          <div className="card text-sm text-muted">{estimateFailed ? t("form.estFailed") : t("form.estPending")}</div>
         )}
         {error && <p className="text-sm text-bad">{error}</p>}
         <div className={step === STEPS.length - 1 ? "grid" : "hidden"}><SubmitButton busy={busy} blocked={pack === STYLE_CUSTOM && customStyleDirty} /></div>
@@ -558,7 +672,7 @@ function Section({ title, children, disclosure }: { title: string; children: Rea
   if (disclosure) return <details className="card min-w-0"><summary className="cursor-pointer text-sm font-semibold">{disclosure}</summary><div className="mt-4 grid gap-4">{children}</div></details>;
   return (
     <section className="card grid gap-4">
-      <h2 className="text-sm font-semibold tracking-wide text-muted uppercase">{title}</h2>
+      <h2 tabIndex={-1} className="text-sm font-semibold tracking-wide text-muted uppercase outline-none">{title}</h2>
       {children}
     </section>
   );
@@ -577,17 +691,29 @@ function Toggle({ name, label, hint, defaultChecked }: { name: string; label: st
   );
 }
 
-/**
- * Gönder düğmesi. Form eylemi bir geçiş (transition) içinde çalışır: eylemin içindeki setBusy(true) eylem bitene dek
- * ekrana yansımaz. Gönderim sürerken düğmeyi kilitlemek için formun kendi durumu (useFormStatus) da okunur.
- */
+/** Gönder düğmesi; gönderim sürerken (busy) kilitlenir, çift tık ikinci bir video açmaz. */
 function SubmitButton({ busy, blocked = false }: { busy: boolean; blocked?: boolean }) {
   const { t } = useI18n();
-  const { pending } = useFormStatus();
-  const locked = busy || pending || blocked;
+  const locked = busy || blocked;
   return (
-    <button className="btn-primary justify-center py-3 text-base" disabled={locked}>
+    <button type="submit" className="btn-primary justify-center py-3 text-base" disabled={locked}>
       <Sparkles size={16} /> {blocked ? t("custom.unsavedShort") : locked ? t("form.submitting") : t("form.submit")}
     </button>
   );
+}
+
+/** Dil kodunun okunur adı ("tr" → "Türkçe"); desteklenmiyorsa kodun kendisi. */
+function languageName(code: string | undefined, locale: string): string {
+  if (!code) return "";
+  try {
+    return String(new Intl.DisplayNames([locale], { type: "language" }).of(code));
+  } catch {
+    return code;
+  }
+}
+
+/** Ses kimliğinin okunur adı. */
+function voiceLabel(id: string | undefined, t: (key: MessageKey) => string): string {
+  const voice = VOICES.find((v) => v.id === id);
+  return voice ? t(voice.label) : id ?? "";
 }

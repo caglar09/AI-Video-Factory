@@ -137,6 +137,7 @@ export default async function CreateKindPage({
             initialPresenter={query.characterId || (sourceVideoInput?.success ? sourceVideoInput.data.characterIds?.[0] : undefined)}
             initialTopic={sourceEpisode?.input.topic}
             initialVideoInput={sourceVideoInput?.success ? sourceVideoInput.data : undefined}
+            initialMotionMode={sourceEpisode?.input.motionMode}
             bank={bank}
             drawingNeeded={drawingNeeded}
             cardOptions={cardOptions}

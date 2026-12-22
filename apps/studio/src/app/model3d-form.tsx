@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { STYLE_PACKS } from "@ys/core";
 import type { WorkState } from "@ys/pipeline/light";
 import { useI18n } from "./locale-provider";
@@ -73,7 +73,12 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
     void fetch("/api/gallery?kind=photo&projectId=" + encodeURIComponent(projectId)).then(async (res) => { const body = await res.json() as { items?: PalettePhoto[] }; setPhotos((body.items ?? []).filter((item) => item.media === "image" && item.mimeType.startsWith("image/"))); }).catch(() => {});
   }, [projectId]);
 
+  const submitting = useRef(false);
+
   async function submit(form: FormData) {
+    // Çift tıklama ikinci bir iş açmasın.
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true);
     setError("");
     try {
@@ -100,7 +105,7 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("model3d.jobFailed"));
       setBusy(false);
-    }
+    } finally { submitting.current = false; }
   }
 
   return (
@@ -110,7 +115,7 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
           <h1 className="text-2xl font-semibold">{t("model3d.title")}</h1>
           <p className="mt-2 text-sm text-muted">{t("model3d.intro")}</p>
         </div>
-        <StepsStrip steps={["steps.model3d.describe", "steps.model3d.inspect", "steps.model3d.approve", "steps.model3d.glb"]} />
+        <StepsStrip steps={["steps.model3d.describe", "steps.model3d.generate", "steps.model3d.inspect", "steps.model3d.approve"]} />
         <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
         <ToolFlow tool="model3d" />
         <div>

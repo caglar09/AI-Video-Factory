@@ -52,6 +52,23 @@ describe("DeleteWorkButton", () => {
     expect(router.push).toHaveBeenCalledWith("/projects");
   });
 
+  it("PR 58 incelemesi: proje de silindiyse yönlendirme olmasa da projeler sayfasına gider; üst bileşen kendi işini yapıyorsa gitmez", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true, projectGone: true }));
+    renderIn(<DeleteWorkButton projectId="p" workId="w" title="Bardak" running={false} />);
+    ask();
+    await yes();
+    expect(router.push).toHaveBeenCalledWith("/projects");
+    cleanup(); router.push.mockReset(); router.refresh.mockReset();
+    const onDeleted = vi.fn();
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true, projectGone: true }));
+    renderIn(<DeleteWorkButton projectId="p" workId="w" title="Bardak" running={false} onDeleted={onDeleted} />);
+    ask();
+    await yes();
+    expect(onDeleted).toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
   it("shows the server's reason, a generic one for unreadable bodies and for network errors", async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ error: "Önce çalışan iş bitmeli" }, { status: 409 }));
     renderIn(<DeleteWorkButton projectId="p" workId="w" title="Bardak" running={false} />);

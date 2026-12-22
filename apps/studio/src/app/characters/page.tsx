@@ -30,7 +30,7 @@ export default async function CharactersPage({ searchParams }: { searchParams: P
         <p className="mt-1 max-w-3xl text-sm text-muted">{t("characters.intro")}</p>
       </div>
       <CharacterLibrary characters={unified} />
-      <CharacterCreate collapsible defaultOpen={query.new === "1" || Boolean(photo)} photoId={photo} initial={characters} series={summarizeSeries(list.episodes).map((s) => s.name)} initialJob={getJob(CHARACTER_BANK_ID) ?? null} />
+      <CharacterCreate collapsible defaultOpen={query.new === "1" || Boolean(photo)} initialKind={query.kind === "video" ? "video" : "identity"} photoId={photo} initial={characters} series={summarizeSeries(list.episodes).map((s) => s.name)} initialJob={getJob(CHARACTER_BANK_ID) ?? null} />
     </div>
   );
 }

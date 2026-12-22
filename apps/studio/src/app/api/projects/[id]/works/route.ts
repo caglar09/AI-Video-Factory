@@ -1,7 +1,7 @@
 import { isLocalizedError } from "@ys/core";
 import { createOrResumeProjectWork, listProjectWorks } from "@ys/pipeline/service";
 import { errorResponse, readJson } from "../../../../../lib/api";
-import { catalog, startJob, store } from "../../../../../lib/server";
+import { catalog, getJob, startJob, store } from "../../../../../lib/server";
 
 export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -27,6 +27,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
         store: store(),
         providers: () => catalog().providers,
         startJob,
+        isBusy: async (workId) => getJob(workId)?.status === "running",
       },
       id,
       body,

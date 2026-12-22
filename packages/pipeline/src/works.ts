@@ -801,7 +801,9 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
   const release = await acquireLockForKey(store, `${state.projectId}/${state.id}`, `projects/${state.projectId}/works/${state.id}/lock`);
   try {
     const latest = await getJson<WorkState>(store, workKey(state.projectId, state.id));
-    if (latest) {
+    // Kilit alındığında kayıt yoksa iş silinmiştir (ya da hiç kaydedilmemiştir): sessizce yeniden yazılmaz.
+    if (!latest) throw new LocalizedError(msg("err.work.recordMissing"));
+    {
       if (latest.projectId !== state.projectId || latest.id !== state.id || latest.kind !== state.kind) {
         throw new LocalizedError(msg("err.work.stateMismatch"));
       }

@@ -88,6 +88,20 @@ describe("GET /api/projects/[id]/works/[workId] status", () => {
     expect(dashboard.errorItems[0]?.errorText?.key).toBe("gw.noProvider");
   });
 
+  it("PR 57 incelemesi: hata veren karakter çizimi ana sayfanın hata sayısına girer; kullanıcı iptali girmez", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ys-dashboard-bank-"));
+    dirs.push(dir);
+    fake.store = new FsAssetStore(dir);
+    fake.jobs.set("character-bank", { status: "error", endedAt: "2026-12-22T10:00:00.000Z" } as never);
+    const failed = await loadDashboardData();
+    expect(failed.errorCount).toBe(1);
+    expect(failed.errorItems[0]).toMatchObject({ kind: "character", titleKey: "jobs.hub.bankFailedTitle", href: "/characters?new=1&kind=video" });
+    fake.jobs.set("character-bank", { status: "error", cancelled: true } as never);
+    expect((await loadDashboardData()).errorCount).toBe(0);
+    fake.jobs.set("character-bank", { status: "error" } as never);
+    expect((await loadDashboardData()).errorItems[0]?.at).toBeTruthy();
+  });
+
   it("keeps the dashboard working when the character list cannot be read", async () => {
     const dir = mkdtempSync(join(tmpdir(), "ys-dashboard-chars-"));
     dirs.push(dir);

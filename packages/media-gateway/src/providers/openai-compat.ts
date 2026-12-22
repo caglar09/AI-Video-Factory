@@ -235,7 +235,7 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
   readonly limits: ProviderLimits = {};
   readonly qualityPrior: number;
   /** Sağlayıcı kartındaki ses değişince önbellekteki eski sesli çıktı kullanılmasın. */
-  readonly cacheSalt: string | undefined;
+  readonly cacheSalt: string;
   readonly price: PriceRule;
 
   constructor(
@@ -244,7 +244,7 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
     private readonly opts: OpenAiCompatOptions = {},
   ) {
     this.id = `openai:${instance.id}:${model}`;
-    this.cacheSalt = instance.models.ttsVoice || undefined;
+    this.cacheSalt = instance.models.ttsVoice ?? "";
     this.local = isLoopbackBaseUrl(instance.baseUrl);
     this.qualityPrior = instance.qualityPrior ?? DEFAULT_OPENAI_QUALITY_PRIOR;
     if (instance.billing.kind === "paid") {
