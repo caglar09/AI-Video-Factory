@@ -43,7 +43,7 @@ The skills live in the source repository (`skills/`) and change with the code, s
 | Shorts found inside a YouTube video (analysis, then Shorts) | Create → Video → *From YouTube* | `episode new --youtube` |
 | Motion-graphics film (no people, no drawings; kinetic type, charts, diagrams, 3D object) | Create → Video → *Motion-graphics film* | `episode new --film` |
 | Photo (single, variations, batch) | Create → Photo | `photo new` |
-| Character identity card (front/side/back, 4 expressions, 4 poses) | Create → Character or Characters page | `character create/new` |
+| Character realistic look (identity card: front/side/back, 4 expressions, 4 poses) | Create → Character or Characters page | `character create/new` |
 | Game assets (1–30 icons/items/tiles/UI, transparent PNG, atlas) | Create → Game asset | `game-asset new` |
 | 3D model (primitive recipe to GLB, rotatable preview) | Create → 3D model | `model3d new` |
 | Character bank (reusable drawn presenters/mascots for vector video) | Characters page | `bank add` |
@@ -442,7 +442,7 @@ Every agent has a default tier. The list is grouped (Story and script, Vector dr
 ## Typical setups
 1. **No paid media**: Claude login (or ACP agy) for agents, vector mode, Gemini TTS or macOS `say` or local OmniRoute `tts`, no keys.
 2. **OmniRoute everywhere**: instance with chat, t2i, i2i (Max references 1 if needed), tts; route tasks to it; keep paid fallbacks off.
-3. **Photoreal**: image provider key + still/mixed mode + identity cards.
+3. **Photoreal**: image provider key + still/mixed mode + realistic looks (identity cards).
 4. **Render browser**: if Remotion's Chromium hangs at start, set `YS_BROWSER_EXECUTABLE` to a Chrome/Chrome-for-Testing/Chromium-based binary (macOS 26.5 issue).
 
 

@@ -44,12 +44,12 @@ export async function collectRunningAndLocked(works: readonly WorkState[]) {
   await Promise.all(
     works.map(async (work) => {
       if (getJob(work.id)?.status === "running") runningWorkIds.add(work.id);
-      // Tek bir kilit dosyası okunamazsa yalnız o iş etkilenir, liste düşmez; okunamayan kilit "çalışıyor olabilir" sayılır, iş "Durdu" gösterilmez.
-      if (await liveLockForKey(storage, `${work.projectId}/${work.id}`, `projects/${work.projectId}/works/${work.id}/lock`).catch(() => true)) lockedWorkIds.add(work.id);
+      // Tek bir kilit dosyası okunamazsa yalnız o iş etkilenir, liste düşmez; okunamayan iş kilidi yalnız bir aşaması açıksa "çalışıyor" sayılır (bitmiş, hatalı ve taslak iş "Çalışıyor" ya da "Durdu" görünmez).
+      if (await liveLockForKey(storage, `${work.projectId}/${work.id}`, `projects/${work.projectId}/works/${work.id}/lock`).catch(() => Boolean(work.activeStage))) lockedWorkIds.add(work.id);
       if (work.kind === "video" && typeof work.input.episodeId === "string") {
         const episodeId = work.input.episodeId;
         if (getJob(episodeId)?.status === "running") runningWorkIds.add(work.id);
-        if (await liveLock(storage, episodeId).catch(() => true)) lockedWorkIds.add(work.id);
+        if (await liveLock(storage, episodeId).catch(() => false)) lockedWorkIds.add(work.id);
       }
     }),
   );
