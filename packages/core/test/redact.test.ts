@@ -1,4 +1,4 @@
-import { redactFailureRaw } from "../src/redact.ts";
+import { maskSecrets, redactFailureRaw } from "../src/redact.ts";
 
 import {
   extractSafeErrorReason,
@@ -171,4 +171,11 @@ it("names only network codes as a connection failure and keeps the status when t
   expect(safeErrorText(Object.assign(new Error("spawn ffmpeg ENOENT"), { code: "ENOENT" }))).toBe("spawn ffmpeg ENOENT");
   expect(safeErrorText(Object.assign(new Error("prompt: private"), { status: 502 }))).toEqual({ key: "gw.emptyHttp", params: { status: 502 } });
   expect(redactMsg(msg("gw.comfy.error", { detail: "prompt: private" }))).toEqual({ key: "gw.comfy.error", params: { detail: { key: "gw.unreadableResponse" } } });
+});
+
+it("maskSecrets masks keys at any depth and leaves lines, numbers and other words as they are", () => {
+  expect(maskSecrets("first\nprompt: a cat https://x/v1?key=fake token=fake2")).toBe("first\nprompt: a cat https://x/v1 token=[gizli]");
+  expect(maskSecrets(msg("err.unknown"))).toEqual({ key: "err.unknown" });
+  expect(maskSecrets(msg("gw.http", { status: 401, url: "https://x?key=fake", body: msg("gw.text", { text: "Bearer fake" }) })))
+    .toEqual({ key: "gw.http", params: { status: 401, url: "https://x", body: { key: "gw.text", params: { text: "Bearer [gizli]" } } } });
 });

@@ -49,6 +49,13 @@ export function redactSecrets(text: string): string {
   return out;
 }
 
+/** Metnin biçimini (satırlar, parametreler) bozmadan yalnız gizli değerleri maskeler: bölümün son hatası için. */
+export function maskSecrets(text: Text): Text {
+  if (typeof text === "string") return redactSecrets(stripUrlQuery(text));
+  if (!text.params) return text;
+  return { key: text.key, params: Object.fromEntries(Object.entries(text.params).map(([key, value]) => [key, typeof value === "number" ? value : maskSecrets(value)])) };
+}
+
 function cleanReasonFragment(value: string, maxLen: number): string | undefined {
   const cleaned = redactSecrets(stripUrlQuery(value)).replace(/\s+/g, " ").trim();
   if (!cleaned || PROMPT_ECHO_RE.test(cleaned) || HTML_BODY_RE.test(cleaned)) return undefined;

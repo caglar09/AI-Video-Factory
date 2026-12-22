@@ -1157,6 +1157,7 @@ describe("apps/mcp server and jobs", () => {
       const cancelled = await conn.client.callTool({ name: "episode_cancel", arguments: { episodeId: "ep-edit" } });
       expect(cancelled.isError).toBeUndefined();
       expect(cancelled.structuredContent).toMatchObject({ ok: true, cancelled: true });
+      await repo.save({ ...await repo.load("ep-edit"), lastError: { stage: "keyframes", message: "SIGTERM", at: "2026-01-01T00:00:00.000Z" } });
       children.at(-1)!.emit("exit", 1, null);
       // Durdurma kalıcıdır: Stüdyo yeniden açılınca da iş hata değil, "durdu" görünür.
       await vi.waitFor(async () => {

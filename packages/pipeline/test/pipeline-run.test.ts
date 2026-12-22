@@ -269,6 +269,11 @@ describe("run düzeni", () => {
     expect(saved.stats?.story?.endedAt).toBeDefined();
     expect(saved.activity?.at(-1)).toMatchObject({ level: "error", stage: "story", msg: "model çöktü" });
 
+    // Hata metnindeki anahtar bölüm kaydına (API'nin döndürdüğü alan) girmez.
+    onAgent("storyArchitect", () => { throw new Error("reddedildi https://x/v1?key=fake-key Bearer fake-token"); });
+    await expect(h.pipeline.run(id)).rejects.toThrow();
+    expect((await h.load(id)).lastError?.message).toBe("reddedildi https://x/v1 Bearer [gizli]");
+
     onAgent("storyArchitect", () => {
       throw "düz hata";
     });

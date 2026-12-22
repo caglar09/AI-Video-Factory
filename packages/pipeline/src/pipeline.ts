@@ -97,6 +97,7 @@ import {
   scenesBelow,
   shotPasses,
   errorText,
+  maskSecrets,
   LocalizedError,
   msg,
   QUALITY_GATE,
@@ -813,7 +814,7 @@ export class EpisodePipeline {
         this.currentStage = undefined;
         return false;
       }
-      const text = errorText(e);
+      const text = maskSecrets(errorText(e));
       state.lastError = { stage, message: trText(text), ...(typeof text === "string" ? {} : { text }), at: new Date().toISOString() };
       this.pending.push({ at: state.lastError.at, stage, level: "error", msg: state.lastError.message, ...(state.lastError.text ? { text: state.lastError.text } : {}) });
       await this.save(state);
