@@ -1761,7 +1761,7 @@ Yönlendirme, hedef ekran hazır olunca açılır: `/create/*` araç panelleri b
 
 ### 11.1 Çalışma düzeni
 
-**Dal.** Bütün fazlar `feat/yeni-arayuz` dalında toplanır. Faz kendi dalında yapılır (`feat/yeni-arayuz-f<no>`), bitince bu dala birleşir. `main`'e hepsi bitince ve kullanıcı onaylayınca girer. `main`'de olan değişiklikler her dalga başında bu dala alınır.
+**Dal.** Bütün fazlar `feat/yeni-arayuz` dalında toplanır. Faz kendi dalında yapılır (`feat/yeni-arayuz-f<no>`, `origin/feat/yeni-arayuz`'den açılır). Bitince `caglar09/AI-Video-Factory` içinde `feat/yeni-arayuz` hedefli PR açılır (`gh pr create -R caglar09/AI-Video-Factory --base feat/yeni-arayuz`). Ayrı bir ajan PR'ı inceler, bulgular düzeltilir, sonra koordinatör birleştirir; fazı yapan ajan kendi PR'ını birleştirmez. `main`'e hepsi bitince ve kullanıcı onaylayınca girer. `main`'de olan değişiklikler her dalga başında bu dala alınır.
 
 **Her fazın sırası**
 
@@ -1771,18 +1771,24 @@ Yönlendirme, hedef ekran hazır olunca açılır: `/create/*` araç panelleri b
 4. `pnpm typecheck && pnpm test`, sonra `pnpm test:coverage` (%100).
 5. Ekran fazıysa: `pnpm studio:build && YS_ROOT=<örnek veri kökü> pnpm studio:start`, ardından `node scripts/ui-compare.mjs <ekran>`. Fark varsa düzelt; beklenen farkı devir notuna yaz.
 6. Kabul ölçütlerini tek tek işaretle; işaretleyemediğini açıkça yaz.
-7. Devir notunu yaz, commit et.
+7. Tarayıcıda dene, kanıtları topla.
+8. Devir notunu yaz, commit et, push et ve `feat/yeni-arayuz` hedefli PR aç.
 
 **Değişmez kurallar**
 
 - Node 24 kullanılır (`engines`). Sürümler tam yazılır, yeni bağımlılık ancak plan söylüyorsa eklenir; plan hiçbir yerde istemiyor.
-- Ücretli ya da canlı servis çağrısı yok. Testler sahte ağ geçidi, sahte ajan ve üretilmiş PNG kullanır.
+- Resim, ses, video, müzik ve konuşmayı yazıya çevirme servislerine canlı çağrı yok; ücretsiz ya da abonelikli olsa da yok (Codex ile resim, OmniRoute, ElevenLabs, fal dâhil). Otomatik testler sahte ağ geçidi, sahte ajan ve üretilmiş PNG kullanır.
+- Yalnız elle denemede, fazın gerektirdiği kadar, **yazı üretimi** CLI üzerinden canlı denenebilir (abonelikli Claude ya da ACP; ücretli API anahtarıyla değil). Deneme örnek veri kökünde yapılır, köke `.env` ve `secrets.json` konmaz ve komut senaryoda durdurulur; ses, kadro ve sonrası çalıştırılmaz. Kullanılan komut kanıt klasörüne yazılır.
 - Gerçek `.data`, `secrets.json` ve `.env` açılmaz.
 - Metin TR ve EN olarak sözlükte; bileşende gömülü metin yok. Kod açıklamaları Türkçe.
 - Bir form alanı, komut ya da MCP aracı değişince ilgili `skills/*/SKILL.md` güncellenir, `pnpm skills:build` çalışır.
 - README değişirse iki dil birden.
 - Başka fazın alanına taşan sorun düzeltilmez, devir notuna yazılır. Kendi fazını engelliyorsa en küçük düzeltme yapılır ve not edilir.
 - Boş düğme bırakılmaz. Hedefi henüz hazır değilse bugünkü ekrana bağlanır ve devir notuna yazılır.
+
+**Tarayıcıda deneme.** Ekrana dokunan her faz, uygulamayı örnek veri kökünde ayağa kaldırıp gerçek tarayıcıda dener: ana akış, boş, hata ve yükleniyor hâlleri, klavye, TR ve EN, 1440 px ve dar ekran, konsol hataları. T3 önizleme araçları (`preview_*`) varsa onlar, yoksa kurulu Chrome kullanılır; yeni bağımlılık eklenmez. Paralel fazlar çakışmasın diye kapı 3200 + faz numarasıdır (F7 için 3207), adres yalnız `127.0.0.1`. İş bitince açılan sunucu ve sekme kapatılır. Üretim düğmesi canlı medya servisine gidiyorsa basılmaz; sahte servisle denenir.
+
+**Kanıtlar.** `/Users/caglar/Desktop/Frontend/AI-Video-Factory/.temp_files/yeni-arayuz-kanit/F<iki haneli no>/` altında toplanır; bu klasör git'e girmez. İçinde: `OZET.md` (ne denendi, sonuç, denenemeyen; her kabul ölçütü için kanıt dosyası), ekran görüntüleri ve tasarımla yan yana karşılaştırmalar, test ve kapsam çıktısının son bölümü. İnceleme sonucu aynı klasöre `INCELEME.md` olarak yazılır. Anahtar ve kişisel bilgi konmaz.
 
 **Devir notu biçimi** (`docs/yeni-arayuz/devir/F<no>.md`, en çok bir sayfa)
 
