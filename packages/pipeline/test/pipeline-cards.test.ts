@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_REALISTIC_STYLE_ID, styleFromPack, stylePackOf } from "@ys/core";
 import type { CastOut } from "@ys/agents";
 import type { EpisodeState } from "../src/index.ts";
 import { callsOf, onAgent, refs, resetFakes } from "./pipeline-fakes.ts";
@@ -394,4 +395,16 @@ describe("kimlik denetimi", () => {
     await h.pipeline.run(id, { only: "keyframes" });
     expect(h.gateway.requests.find((r) => r.run.refId === "a")!.req.prompt).toMatch(/^photoreal film still\./);
   });
+  it("uses the realistic pack prefix even when a card has a drawing style", async () => {
+    const h = harness();
+    inspector();
+    onAgent("identityChecker", () => verdict(9, true, []));
+    const style = styleFromPack(stylePackOf(DEFAULT_REALISTIC_STYLE_ID)!);
+    const id = await ready(h, { style }, { look: "realistic" });
+    const repo = new (await import("../src/characters.ts")).CharacterRepository(h.store);
+    for (const character of await repo.list()) await repo.update(character.id, { artStyle: "flat cartoon" });
+    await h.pipeline.run(id, { only: "keyframes" });
+    expect(h.gateway.requests.find((r) => r.run.refId === "a")!.req.prompt?.startsWith(style.promptPrefix)).toBe(true);
+  });
+
 });

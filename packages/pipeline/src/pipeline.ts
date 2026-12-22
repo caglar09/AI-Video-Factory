@@ -2992,7 +2992,7 @@ export class EpisodePipeline {
     // Stili karttan kilitle: kartlı karakterin kayıtlı stili varsa bölüm stilinin ön ekinin yerine geçer.
     const cards = state.cardCast ?? {};
     let prefix = style.promptPrefix;
-    for (const id of characterIds ?? []) {
+    for (const id of (state.input.look === "realistic" ? [] : characterIds ?? [])) {
       if (!cards[id]) continue;
       const lock = (await this.cardOf(cards[id]!)).artStyle;
       if (lock) {
