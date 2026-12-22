@@ -1,10 +1,10 @@
-import { existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { acquireLockForKey, ProjectRepo, queryGallery, workStatus } from "../packages/pipeline/src/light.ts";
 import { FsAssetStore } from "../packages/storage/src/index.ts";
-import { buildFixture, FIXTURE, FIXTURE_MARKER, fixtureRoot, holdRunning, jpegSize, LINKED } from "./ui-fixture.ts";
+import { buildFixture, FIXTURE, FIXTURE_MARKER, fixtureArgs, fixtureRoot, holdRunning, jpegSize, LINKED } from "./ui-fixture.ts";
 
 let dir: string;
 beforeAll(() => { dir = realpathSync(mkdtempSync(join(tmpdir(), "ys-ornek-"))); });
@@ -30,6 +30,39 @@ describe("fixtureRoot", () => {
     symlinkSync(join(dir, ".data"), join(linked, ".data"));
     expect(() => fixtureRoot(linked)).toThrow(".data bir bağ");
     expect(fixtureRoot(join(dir, "yeni"))).toBe(join(dir, "yeni"));
+  });
+  it("henüz olmayan hedefte de üst klasörün gerçek yerine ve harf büyüklüğüne bakar", async () => {
+    const real = join(dir, "gercek", ".data");
+    mkdirSync(real, { recursive: true });
+    symlinkSync(real, join(dir, "masum"));
+    for (const target of [join(dir, "masum", "ornek"), join(dir, "masum", "a", "b"), join(dir, "gercek", ".DATA"), join(dir, "gercek", ".Data", "ornek")]) {
+      expect(() => fixtureRoot(target), target).toThrow("gerçek veri");
+      await expect(buildFixture(target), target).rejects.toThrow("gerçek veri");
+    }
+    expect(readdirSync(real)).toEqual([]);
+    // Hedefi olmayan bağın nereye gittiği bilinmez.
+    symlinkSync(join(dir, "yok", ".data"), join(dir, "kopuk"));
+    expect(() => fixtureRoot(join(dir, "kopuk", "ornek"))).toThrow("kopuk bağ");
+    // Zararsız bağ gerçek yerine çözülür.
+    mkdirSync(join(dir, "hedef"));
+    symlinkSync(join(dir, "hedef"), join(dir, "kisayol"));
+    expect(fixtureRoot(join(dir, "kisayol", "yeni"))).toBe(join(dir, "hedef", "yeni"));
+  });
+});
+
+describe("fixtureArgs", () => {
+  const now = new Date("2026-12-22T09:00:00Z");
+  it("tarihi eşittirle ve boşlukla okur, klasörle karıştırmaz", () => {
+    expect(fixtureArgs(["kok", "--now=2026-12-22T09:00:00Z"])).toEqual({ path: "kok", now, hold: false });
+    expect(fixtureArgs(["--now", "2026-12-22T09:00:00Z", "kok", "--hold"])).toEqual({ path: "kok", now, hold: true });
+    expect(fixtureArgs(["kok"])).toMatchObject({ path: "kok", now: expect.any(Date) });
+  });
+  it("eksik, bozuk ya da fazla değerde durur", () => {
+    expect(() => fixtureArgs(["kok", "--now"])).toThrow("--now bir tarih ister");
+    expect(() => fixtureArgs(["kok", "--now", "--hold"])).toThrow("--now bir tarih ister");
+    expect(() => fixtureArgs(["--now", "kok"])).toThrow("Tarih okunamadı: kok");
+    expect(() => fixtureArgs(["--tut", "kok"])).toThrow("Bilinmeyen seçenek: --tut");
+    expect(() => fixtureArgs(["a", "b"])).toThrow("Tek klasör yaz");
   });
 });
 

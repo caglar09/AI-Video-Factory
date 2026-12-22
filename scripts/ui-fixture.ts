@@ -9,7 +9,7 @@ import { acquireLockForKey, newEpisodeState, ProjectRepo, queryGallery, saveEpis
 import { FsAssetStore, putJson, type AssetStore } from "../packages/storage/src/index.ts";
 
 /**
- * Yeni arayüzün denendiği örnek kök: `node_modules/.bin/tsx scripts/ui-fixture.ts <klasör> [--hold] [--now=<ISO tarih>]`.
+ * Yeni arayüzün denendiği örnek kök: `node_modules/.bin/tsx scripts/ui-fixture.ts <klasör> [--hold] [--now <ISO tarih>]`.
  * Kayıtlar tasarımdaki adları taşır, kimlikleri sabittir (`FIXTURE`). Yapay zekâ ya da medya servisi çağrılmaz.
  * Yalnız boş ya da daha önce bu betiğin kurduğu klasöre yazar; gerçek `.data`ya dokunmaz.
  */
@@ -41,12 +41,21 @@ export const FIXTURE = {
   },
 } as const;
 
+/** Yolun gerçek yeri. Hedef henüz yoksa var olan en yakın üst klasör çözülür, kalanı eklenir; bağın arkasındaki gerçek veri böyle görünür. */
+function realPath(path: string): string {
+  const entry = lstatSync(path, { throwIfNoEntry: false });
+  if (!entry) return join(realPath(dirname(path)), basename(path));
+  if (entry.isSymbolicLink() && !existsSync(path)) throw new Error(`Hedefi olmayan kopuk bağ, yazılmadı: ${path}`);
+  return realpathSync.native(path);
+}
+
 /** Yazılabilir kökü döndürür; gerçek veri olabilecek her yerde açık bir cümleyle durur. */
 export function fixtureRoot(path: string | undefined): string {
   if (!path) throw new Error("Örnek kök klasörünü yaz: tsx scripts/ui-fixture.ts <boş klasör>");
   const wanted = resolve(path);
-  const root = existsSync(wanted) ? realpathSync(wanted) : wanted;
-  if ([wanted, root].some((p) => p.split(sep).includes(".data"))) throw new Error(`Bu gerçek veri klasörü olabilir, yazılmadı: ${root}`);
+  const root = realPath(wanted);
+  // macOS diskinde ".DATA" ile ".data" aynı klasördür.
+  if ([wanted, root].some((p) => p.toLowerCase().split(sep).includes(".data"))) throw new Error(`Bu gerçek veri klasörü olabilir, yazılmadı: ${root}`);
   if (existsSync(root)) {
     if (!lstatSync(root).isDirectory()) throw new Error(`Klasör değil: ${root}`);
     if (readdirSync(root).length && !existsSync(join(root, FIXTURE_MARKER))) throw new Error(`Klasör boş değil ve örnek kök olarak kurulmamış, yazılmadı: ${root}`);
@@ -266,18 +275,35 @@ export async function holdRunning(root: string, beatMs = 60_000): Promise<() => 
   };
 }
 
+/** Komut satırı: klasör, `--hold` ve `--now <ISO tarih>` (`--now=…` de olur; önce/sonra görüntülerinde tarihler aynı kalsın diye). */
+export function fixtureArgs(args: readonly string[]): { path?: string; now: Date; hold: boolean } {
+  const paths: string[] = [];
+  let now = new Date();
+  let hold = false;
+  const rest = args.flatMap((arg) => (arg.startsWith("--now=") ? ["--now", arg.slice("--now=".length)] : [arg]));
+  while (rest.length) {
+    const arg = rest.shift()!;
+    if (arg === "--hold") hold = true;
+    else if (arg === "--now") {
+      const at = rest.shift();
+      if (!at || at.startsWith("--")) throw new Error("--now bir tarih ister: --now 2026-12-22T09:00:00Z");
+      now = new Date(at);
+      if (Number.isNaN(now.getTime())) throw new Error(`Tarih okunamadı: ${at}`);
+    } else if (arg.startsWith("--")) throw new Error(`Bilinmeyen seçenek: ${arg}`);
+    else paths.push(arg);
+  }
+  if (paths.length > 1) throw new Error(`Tek klasör yaz: ${paths.join(", ")}`);
+  return { path: paths[0], now, hold };
+}
+
 if (process.argv[1] && basename(process.argv[1]) === "ui-fixture.ts") {
   try {
-    const args = process.argv.slice(2);
-    // --now=<ISO tarih>: önce/sonra görüntülerinde tarihler aynı kalsın.
-    const at = args.find((arg) => arg.startsWith("--now="))?.slice("--now=".length);
-    const now = at ? new Date(at) : new Date();
-    if (Number.isNaN(now.getTime())) throw new Error(`Tarih okunamadı: ${at}`);
-    const root = await buildFixture(args.find((arg) => !arg.startsWith("--")), now);
+    const { path, now, hold } = fixtureArgs(process.argv.slice(2));
+    const root = await buildFixture(path, now);
     console.log(`Örnek kök hazır: ${root}`);
     // env -i: kabuktaki servis anahtarları örnek Stüdyo'ya geçmesin.
     console.log(`Stüdyo: cd apps/studio && env -i HOME="$HOME" PATH="$PATH" YS_UPDATE_CHECK=0 YS_ROOT="${root}" node node_modules/next/dist/bin/next start -p 3201 -H 127.0.0.1`);
-    if (args.includes("--hold")) {
+    if (hold) {
       const release = await holdRunning(root);
       console.log("Süren iş tutuluyor; bırakmak için Ctrl+C.");
       process.once("SIGINT", () => void release().then(() => process.exit(0)));
