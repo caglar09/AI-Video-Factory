@@ -135,12 +135,15 @@ const BODY_PARAM_KEYS: Record<string, string[]> = {
 function agentResultReason(value: string, maxLen: number): MsgParam {
   const trimmed = value.trim();
   if (!trimmed) return "";
+  // Süzülmüş neden `gw.reason` iletisine sarılır: ikinci kez süzülürken (günlük, hata ekranı) iletinin parametresi
+  // genel kurallardan geçer ve görünür kalır; ham metin ise her seferinde yeniden denetlenir.
+  const safe = (text: string): MsgParam => msg("gw.reason", { text });
   if (trimmed.includes("{")) {
     const reason = sanitizeStringError(trimmed, maxLen);
-    if (reason) return reason;
+    if (reason) return safe(reason);
   }
   if (KNOWN_AGENT_TEXT_RE.test(trimmed) && !HTML_BODY_RE.test(trimmed) && !PROMPT_ECHO_RE.test(trimmed)) {
-    return cleanReasonFragment(trimmed.split(/\r?\n/, 1)[0]!, maxLen) ?? msg("gw.rawOutput");
+    return safe(redactSecrets(stripUrlQuery(trimmed.split(/\r?\n/, 1)[0]!)).replace(/\s+/g, " ").trim().slice(0, maxLen));
   }
   return msg("gw.rawOutput");
 }

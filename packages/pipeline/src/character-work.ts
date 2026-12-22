@@ -68,8 +68,14 @@ export async function scoreCharacterImage(
   };
 }
 
-/** Kimlik kartı görselleri önce gelir: referans sayısı sınırlandığında (en çok 3) kullanıcı fotoğrafları kartı dışarı itmesin. */
-const refIdsOf = (referenceItemIds: string[], card: IdentityCard) => [...new Set([...cardItemIds(card), ...referenceItemIds])];
+/**
+ * Referans önceliği: kartın ön yüzü, kullanıcının ilk fotoğrafı, sonra kalan kart görselleri, en son kalan fotoğraflar.
+ * Sınır (en çok 3 ya da sağlayıcının sınırı) bu sırayla uygulanır: kimlik sabit kalır, kaynak fotoğraf da hiç düşmez.
+ */
+const refIdsOf = (referenceItemIds: string[], card: IdentityCard) => {
+  const [firstPhoto, ...photos] = referenceItemIds;
+  return [...new Set([card.views.front, firstPhoto, ...cardItemIds(card), ...photos].filter((id): id is string => !!id))];
+};
 
 async function imagesFor(store: AssetStore, ids: string[]): Promise<{ items: GalleryItem[]; images: AgentImage[] }> {
   const all = await listGallery(store);
@@ -198,7 +204,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
             if (!pending) {
               const attempt = draws + 1;
               // Yönlendirmedeki ilk sağlayıcı daha az referans kabul ediyorsa (ör. tek referans) fazlası gönderilmez; yoksa o sağlayıcı
-              // sessizce elenir ya da istek reddedilir. Sınırlıyken kimlik kartı görselleri kullanıcı fotoğraflarından önce gelir.
+              // sessizce elenir ya da istek reddedilir. Sıra `refIdsOf` ile belirlenir: ön yüz, ilk fotoğraf, kalanlar.
               let sendItems = refs.items;
               let sendImages = refs.images;
               if (refs.images.length > 1 && typeof deps.gateway.refLimit === "function") {
@@ -207,10 +213,8 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
                   { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined },
                 ).catch(() => undefined);
                 if (limit !== undefined && limit >= 1 && limit < refs.images.length) {
-                  const cardIds = new Set(cardItemIds(card));
-                  const order = refs.items.map((item, i) => i).sort((a, b) => Number(cardIds.has(refs.items[b]!.id)) - Number(cardIds.has(refs.items[a]!.id))).slice(0, limit);
-                  sendItems = order.map((i) => refs.items[i]!);
-                  sendImages = order.map((i) => refs.images[i]!);
+                  sendItems = refs.items.slice(0, limit);
+                  sendImages = refs.images.slice(0, limit);
                   log?.({ stage: "generate", level: "info", text: msg("log.character.refsTrimmed", { used: String(limit), total: String(refs.images.length) }) });
                 }
               }
@@ -222,14 +226,23 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
                 aspectRatio: "1:1" as const,
                 refs: sendItems.map((item, i) => ({ role: "character" as const, bytes: sendImages[i]!.data, mimeType: item.mimeType })),
               };
-              const generated = await gateway.generate(request, {
+              const run = {
                 policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined },
                 episodeId: state.id,
                 stage: "generate",
                 refId: `identity-${slot.id}-${attempt}`,
                 budgetCapMicros: usd(input.budgetUsd),
                 signal,
-              });
+              };
+              let generated;
+              try {
+                generated = await gateway.generate(request, run);
+              } catch (error) {
+                // İlk model çok referansı kabul ederken yedeklerin sınırı düşükse, yedekler bu istekte elenir; tek referansla bir kez daha denenir.
+                if (signal?.aborted || request.refs.length < 2) throw error;
+                log?.({ stage: "generate", level: "warn", text: msg("log.character.refsRetry", { count: String(request.refs.length) }) });
+                generated = await gateway.generate({ ...request, refs: request.refs.slice(0, 1) }, run);
+              }
               const file = generated.files[0];
               if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
               draws = attempt;

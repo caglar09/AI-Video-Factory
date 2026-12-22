@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalizedError, msg } from "@ys/core";
-import { ACTIVITY_LIMIT, ProjectRepo, STALL_AFTER_MS } from "@ys/pipeline/light";
+import { ACTIVITY_LIMIT, CharacterRepository, ProjectRepo, STALL_AFTER_MS } from "@ys/pipeline/light";
 import { FsAssetStore } from "@ys/storage";
 
 const fake = vi.hoisted(() => ({
@@ -86,6 +86,15 @@ describe("GET /api/projects/[id]/works/[workId] status", () => {
     await repo.saveWork(work);
     const dashboard = await loadDashboardData();
     expect(dashboard.errorItems[0]?.errorText?.key).toBe("gw.noProvider");
+  });
+
+  it("keeps the dashboard working when the character list cannot be read", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ys-dashboard-chars-"));
+    dirs.push(dir);
+    fake.store = new FsAssetStore(dir);
+    const spy = vi.spyOn(CharacterRepository.prototype, "list").mockRejectedValueOnce(new Error("unreadable"));
+    await expect(loadDashboardData()).resolves.toBeTruthy();
+    spy.mockRestore();
   });
 
   it("returns bounded read-only episode activity and status for video works", async () => {
