@@ -1,3 +1,5 @@
+import type { CardState } from "./card-state";
+import type { FailureAction } from "./work-failure";
 import type { WorkKindId } from "@ys/core";
 import type { WorkActivityEntry, WorkStatusId } from "@ys/pipeline/light";
 
@@ -20,6 +22,9 @@ export interface HubItem {
   id: string;
   kind: WorkKindId;
   status: WorkStatusId;
+  cardState?: CardState;
+  failureAction?: FailureAction;
+  projectIds?: string[];
   title: string;
   projectId?: string;
   projectName?: string;
@@ -40,6 +45,8 @@ export interface HubItem {
 
 export interface HubData {
   items: HubItem[];
+  approvalCount?: number;
+  projects?: { id: string; name: string }[];
   /** Süzgece uyan iş sayısı limiti aştıysa true: ekranda "ilk N iş" denir. */
   truncated: boolean;
   counts: { running: number; waiting: number; error: number; draft: number; done: number; total: number };

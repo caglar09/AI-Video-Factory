@@ -1,4 +1,13 @@
 export const jobFailureTr = {
+  "jobs.hub.projectFilter": "Proje",
+  "jobs.hub.projectsAll": "Tüm projeler",
+  "jobs.hub.projectless": "Projesiz",
+  "jobs.hub.cardStopped": "Durdu",
+  "jobs.hub.action.retry": "Tekrar dene",
+  "jobs.hub.action.other-model": "Başka modelle dene",
+  "jobs.hub.action.connections": "Bağlantılarda düzelt",
+  "jobs.hub.action.approve-cost": "Sınırı değiştir",
+  "jobs.hub.action.wait": "Nedenini gör",
   "jobFailure.service": "Servis",
   "jobFailure.connection": "{service} servisine bağlanılamadı",
   "jobFailure.timeout": "{service} zamanında cevap vermedi",
@@ -24,6 +33,15 @@ export const jobFailureTr = {
 };
 
 export const jobFailureEn: Record<keyof typeof jobFailureTr, string> = {
+  "jobs.hub.projectFilter": "Project",
+  "jobs.hub.projectsAll": "All projects",
+  "jobs.hub.projectless": "No project",
+  "jobs.hub.cardStopped": "Stopped",
+  "jobs.hub.action.retry": "Try again",
+  "jobs.hub.action.other-model": "Try another model",
+  "jobs.hub.action.connections": "Fix in Connections",
+  "jobs.hub.action.approve-cost": "Change the limit",
+  "jobs.hub.action.wait": "See why",
   "jobFailure.service": "The service",
   "jobFailure.connection": "Could not reach {service}",
   "jobFailure.timeout": "{service} took too long",

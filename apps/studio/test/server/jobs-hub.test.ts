@@ -268,9 +268,9 @@ describe("jobs hub", () => {
   it("serves the hub, a filter and a counts-only summary, caches the scan briefly and maps failures to 500", async () => {
     const get = (query = "") => hubRoute.GET(new Request(`http://localhost:3100/api/jobs/hub${query}`, { headers: TR }));
     const res = await get();
-    expect(Object.keys(await res.json())).toEqual(["items", "truncated", "counts"]);
+    expect(Object.keys(await res.json())).toEqual(["items", "truncated", "projects", "approvalCount", "counts"]);
     const summary = await (await get("?summary=1")).json();
-    expect(Object.keys(summary)).toEqual(["counts"]);
+    expect(Object.keys(summary)).toEqual(["counts", "approvalCount"]);
     const projectsList = vi.spyOn(ProjectRepo.prototype, "list");
     await get("?filter=done");
     expect((await (await get("?limit=1")).json()).items.length).toBeLessThanOrEqual(1);
@@ -406,4 +406,39 @@ describe("jobs hub", () => {
     vi.spyOn(ProjectRepo.prototype, "getWork").mockRejectedValueOnce(new Error("disk"));
     expect((await call(project.id, work.id)).status).toBe(500);
   });
+});
+
+it("serves redacted logs and downloads, keeps legacy activity, and applies a project filter", async () => {
+  const { putJson } = await import("@ys/storage");
+  const { GET } = await import("../../src/app/api/jobs/logs/route.ts");
+  const storage = server.store();
+  const projects = new ProjectRepo(storage);
+  const project = await projects.create("F3 logs");
+  const legacy = await projects.createWork(project.id, "photo", { prompt: "fixture" });
+  legacy.activity = [{ at: "t", stage: "generate", level: "error", msg: "old error Bearer legacy-token" }];
+  await projects.saveWork(legacy);
+  const failed = await projects.createWork(project.id, "photo", { prompt: "fixture" });
+  failed.lastError = { stage: "generate", message: "failed", at: "2026-12-22T09:00:00.000Z" };
+  await projects.saveWork(failed);
+  await putJson(storage, `projects/${project.id}/works/${failed.id}/attempts.json`, [
+    { id: "a", at: failed.lastError.at, stage: "generate", durationMs: 20, outcome: "failed", httpStatus: 401, providerId: "Demo", raw: "Bearer hidden-token https://x/v1?key=hidden-key prompt: private-prompt" },
+    { id: "b", at: failed.lastError.at, stage: "generate", durationMs: 1, outcome: "cached" },
+  ]);
+  const get = (query: string) => GET(req("GET", undefined, TR, `http://127.0.0.1:3203/api/jobs/logs?${query}`));
+  const body = await (await get(`job=${failed.id}&errors=1`)).json();
+  expect(body.attempts).toHaveLength(1);
+  expect(JSON.stringify(body)).not.toMatch(/hidden-token|hidden-key|private-prompt/);
+  expect(body.attempts[0].raw).toContain("[gizli]");
+  const download = await get(`job=${failed.id}&download=1`);
+  expect(download.headers.get("content-disposition")).toBe('attachment; filename="job-logs.json"');
+  expect(await download.text()).not.toMatch(/hidden-token|hidden-key|private-prompt/);
+  const older = await (await get(`job=${legacy.id}`)).json();
+  expect(older).toMatchObject({ attempts: null, activity: [{ msg: "old error Bearer [gizli]" }] });
+  expect((await get("job=missing")).status).toBe(404);
+  const first = await (await get("limit=1")).json();
+  const next = await (await get(`limit=1&cursor=${encodeURIComponent(first.nextCursor)}`)).json();
+  expect(first.items[0].id).not.toBe(next.items[0].id);
+  const hub = await hubLib.loadJobsHub("en", "all", NOW, HUB_LIMIT, project.id);
+  expect(hub.items.map(({ id }) => id).sort()).toEqual([failed.id, legacy.id].sort());
+  expect(hub.items.find(({ id }) => id === failed.id)).toMatchObject({ cardState: "error", error: "Demo rejected the key", failureAction: "connections" });
 });
