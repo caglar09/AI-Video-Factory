@@ -15,6 +15,41 @@
   --color-bad: #f06d5a;
   --color-run: #5aa9ff;
   --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+
+  /* Yeni arayüz (docs/YENI_ARAYUZ_PLANI.md §8.1). Yalnız src/ui/kit ve yeni ekranlar kullanır; üstteki adlar eski ekranlarındır. */
+  --color-kit-ground: #0e0e10;
+  --color-kit-card: #18181a;
+  --color-kit-field: #1f1f23;
+  --color-kit-line: #2c2c31;
+  --color-kit-line-strong: #45454d;
+  --color-kit-dashed: #55555e;
+  --color-kit-text: #ececf0;
+  --color-kit-soft: #a1a1aa;
+  --color-kit-dim: #8b8b94;
+  --color-kit-accent: #f2b33d;
+  --color-kit-on-accent: #1a1405;
+  --color-kit-blue: #8fbcff;
+  --color-kit-green: #6fd296;
+  --color-kit-red: #f58b7b;
+  --color-kit-log: #c9c9d1;
+  --color-kit-selected: rgba(242, 179, 61, 0.1);
+  --color-kit-selected-look: rgba(242, 179, 61, 0.07);
+  --color-kit-selected-row: rgba(242, 179, 61, 0.08);
+  --color-kit-badge-blue: rgba(110, 168, 254, 0.16);
+  --color-kit-badge-yellow: rgba(242, 179, 61, 0.16);
+  --color-kit-badge-red: rgba(240, 109, 90, 0.16);
+  --text-kit: 14px;
+  --text-kit--line-height: 20px;
+  --text-kit-small: 13px;
+  --text-kit-small--line-height: 18px;
+  --text-kit-tiny: 12px;
+  --text-kit-tiny--line-height: 16px;
+  --text-kit-title: 28px;
+  --text-kit-title--line-height: 41px;
+  --text-kit-panel: 20px;
+  --text-kit-panel--line-height: 28px;
+  --text-kit-log: 12.5px;
+  --text-kit-log--line-height: 21px;
 }
 
 html,
@@ -66,4 +101,12 @@ body {
 
 @utility label {
   @apply mb-1 block text-xs font-medium tracking-wide text-muted uppercase;
+}
+
+/* Yeni arayüzün odak halkası: aralık 2 px. Üstteki genel kural katmansız olduğu için !important gerekir. */
+@utility kit-focus {
+  &:focus-visible {
+    outline: 2px solid var(--color-kit-accent) !important;
+    outline-offset: 2px !important;
+  }
 }
