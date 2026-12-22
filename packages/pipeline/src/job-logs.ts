@@ -79,3 +79,18 @@ export async function jobLogs(store: AssetStore, options: { cursor?: string; lim
   const items = await Promise.all(page.map((entry) => readLog(store, entry, options.errors)));
   return { items: items.filter((item) => item !== null), nextCursor: sources.length > page.length ? page.at(-1)?.key : undefined };
 }
+
+/** Ayrıntı uçları tam logu, durum çağrıları yalnız son denemenin kısa özetini taşır. */
+export function attemptSummary(attempts: AttemptRecord[] | null | undefined) {
+  if (!attempts) return null;
+  const last = attempts.at(-1);
+  return {
+    count: attempts.length,
+    errors: attempts.filter(errorAttempt).length,
+    latest: last ? {
+      at: last.at, stage: last.stage, providerId: last.providerId, model: last.model,
+      outcome: last.outcome, httpStatus: last.httpStatus, code: last.code,
+      durationMs: last.durationMs, fallbackTo: last.fallbackTo,
+    } : null,
+  };
+}

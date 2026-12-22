@@ -15,7 +15,7 @@ import {
   type RunOptions,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
-import { acquireLockForKey, characterWorkRunning, CharacterRepository, CharacterWorkModule, createMediaRouting, GameAssetWorkModule, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork } from "@ys/pipeline/light";
+import { acquireLockForKey, characterWorkRunning, CharacterRepository, CharacterWorkModule, createMediaRouting, GameAssetWorkModule, jobLog, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { isLocalizedError, LocalizedError, msg } from "@ys/core/messages";
 import { bankCommand } from "./bank.ts";
@@ -40,6 +40,7 @@ Kullanım: pnpm ys <komut> [seçenekler]
 
 Komutlar:
   providers                         Etkin ve atlanan sağlayıcıları listeler
+  log <id> [--errors]                İşin veya videonun redakte deneme kaydı (JSON)
   doctor [--json] [--check-local]    Yerel araçları ve ayarları inceler; üretim yapmaz
   backup                            Kayıtları .data/backups altına tar.gz yedekler (secrets.json, .env ve medya alınmaz)
   project list                      Projeler
@@ -249,6 +250,7 @@ async function main(): Promise<void> {
       // "--version" seçenek olarak tanımlı değilse parseArgs "Unknown option" ile düşüyordu.
       version: { type: "boolean", default: false },
       json: { type: "boolean", default: false },
+      errors: { type: "boolean", default: false },
       "check-local": { type: "boolean", default: false },
       approve: { type: "boolean", default: false },
     },
@@ -279,6 +281,14 @@ async function main(): Promise<void> {
       positionals[1] === "avf"
         ? await avfSkillsCommand(positionals[2], { agent: values.agent, project: values.project, dir: values.dir })
         : await skillsCommand(positionals[1], positionals.slice(2));
+    return;
+  }
+
+  if (command === "log") {
+    const id = positionals[1];
+    const result = id && await jobLog(createStoreFromEnv(process.env), id, undefined, values.errors);
+    if (!result) throw new LocalizedError(msg("err.work.recordMissing"));
+    console.log(JSON.stringify(result, null, 2));
     return;
   }
 

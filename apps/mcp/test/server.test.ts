@@ -160,7 +160,7 @@ describe("apps/mcp server and jobs", () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it("lists all 38 Phase 1–4 tools with required episodeId schemas and reads version from root package.json", async () => {
+  it("lists all 39 tools with required episodeId schemas and reads version from root package.json", async () => {
     writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version: "9.8.7" }));
     const conn = await connectTestClient(createDeps("en"));
     try {
@@ -202,6 +202,7 @@ describe("apps/mcp server and jobs", () => {
         "work_cancel",
         "work_create",
         "work_list",
+        "work_logs",
         "work_outputs",
         "work_run",
         "work_show",

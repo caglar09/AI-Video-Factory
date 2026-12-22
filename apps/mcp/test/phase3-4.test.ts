@@ -781,4 +781,30 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       await conn.close();
     }
   });
+
+  it("work_logs reads old activity and redacted episode attempts without starting jobs", async () => {
+    const deps = createDeps("en");
+    const conn = await connectTestClient(deps);
+    try {
+      const projects = new ProjectRepo(deps.store);
+      const project = await projects.create("Logs");
+      const work = await projects.createWork(project.id, "photo", { prompt: "fixture" });
+      const old = await conn.client.callTool({ name: "work_logs", arguments: { workId: work.id, projectId: project.id } });
+      expect(old.structuredContent).toMatchObject({ id: work.id, attempts: null, activity: [] });
+      await putJson(deps.store, "episodes/ep-logs/state.json", { id: "ep-logs", input: {}, activity: [] });
+      await putJson(deps.store, "episodes/ep-logs/attempts.json", [
+        { id: "1", at: "t", stage: "script", durationMs: 1, outcome: "ok" },
+        { id: "2", at: "t", stage: "script", durationMs: 2, outcome: "failed", raw: "Bearer hide-token prompt: hide-prompt" },
+      ]);
+      const errors = await conn.client.callTool({ name: "work_logs", arguments: { episodeId: "ep-logs", errors: true, limit: 1 } });
+      expect(errors.structuredContent).toMatchObject({ id: "ep-logs", attempts: [{ id: "2", raw: "Bearer [gizli]" }] });
+      expect(JSON.stringify(errors)).not.toMatch(/hide-token|hide-prompt/);
+      const invalid = await conn.client.callTool({ name: "work_logs", arguments: {} });
+      expect(invalid.isError).toBe(true);
+      const absent = await conn.client.callTool({ name: "work_logs", arguments: { episodeId: "absent" } });
+      expect(absent.isError).toBe(true);
+    } finally {
+      await conn.close();
+    }
+  });
 });

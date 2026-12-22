@@ -432,6 +432,7 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `work_run`: mevcut bir Media Studio işi için ayrık CLI işi başlatır/sürdürür (`YS_MCP_MAX_BUDGET_USD` tavanını uygular, `from`, `retryItems` ve `notifications/progress` destekli `wait` kabul eder).
   - `work_approve`: Stüdyo kapılarıyla aynı onay/yeniden kurma işlemlerini yürütür (`model3d`: `approve`/`rebuild` veya `gate: "preview"`; `game-asset`: `approve: "review"` veya `gate: "review"`).
   - `work_cancel`: bu MCP sunucusunun başlattığı çalışan Media Studio işi CLI sürecini iptal eder.
+  - `work_logs`: işin veya videonun redakte denemelerini okur. Aynı veriyi CLI üzerinden `pnpm ys log <id> --errors` ile alabilirsiniz.
   - `work_outputs`: işin çıktılarını ve galeri öğelerini döner; onaylı `game-asset` atlas dosyalarını (`manifest.json`, `sheet.png`, `preview.png`) yalnızca `YS_MCP_ALLOWED_DIRS` içindeki bir klasöre dışa aktarabilir (`overwrite: true` verilmedikçe mevcut dosyaların üzerine yazmayı reddeder).
   - `styles_list`: tüm yerleşik stilleri kimlik, yerelleştirilmiş ad, palet/çizgi/doku bilgisi ve kayıtlı örnek görsel anahtarlarıyla listeler (ücretsiz).
 - **Ayarlar (Faz 4):**

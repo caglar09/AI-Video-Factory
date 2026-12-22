@@ -879,3 +879,20 @@ describe("project ve backup", () => {
     expect(fake.state.gateways).toEqual([]);
   });
 });
+
+it("log reads redacted attempts without constructing a gateway and preserves legacy jobs", async () => {
+  const store = new FsAssetStore(join(dir, ".data", "assets"));
+  await putJson(store, "episodes/old/state.json", { id: "old", activity: [{ at: "t", level: "info", msg: "old run" }] });
+  expect(JSON.parse((await cli("log", "old")).out)).toMatchObject({ attempts: null, activity: [{ msg: "old run" }] });
+  await putJson(store, "episodes/old/attempts.json", [
+    { id: "x", stage: "script", outcome: "failed", raw: "Bearer hidden-log-token prompt: hidden-log-prompt" },
+    { id: "y", stage: "script", outcome: "ok" },
+  ]);
+  const filtered = await cli("log", "old", "--errors");
+  expect(filtered.code).toBe(0);
+  expect(JSON.parse(filtered.out).attempts).toMatchObject([{ id: "x", raw: "Bearer [gizli]" }]);
+  expect(filtered.out).not.toMatch(/hidden-log-token|hidden-log-prompt/);
+  expect((await cli("log", "missing")).code).toBe(1);
+  expect((await cli("log")).code).toBe(1);
+  expect(fake.state.gateways).toHaveLength(0);
+});
