@@ -98,7 +98,7 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
   };
 
   return (
-    <div className="flex min-h-[calc(100dvh-61px)] items-stretch max-[1100px]:pb-24">
+    <div className="flex min-h-[calc(100dvh-61px)] items-stretch text-kit text-kit-text max-[1100px]:pb-24">
       <AracRayi active={tool} onPick={pick} />
       {tool === "photo" && (
         <div className="sticky top-0 flex h-[calc(100dvh-61px)] min-w-[300px] flex-[0_1_368px] max-[1100px]:contents">

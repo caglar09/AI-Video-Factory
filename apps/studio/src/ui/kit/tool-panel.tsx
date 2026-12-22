@@ -85,7 +85,7 @@ export function AracPaneli({ title, submitLabel, onSubmit, busy: busyProp = fals
     >
       <div data-part="panel-alanlari" className="flex min-h-0 flex-1 flex-col gap-[22px] overflow-y-auto overscroll-contain p-5">
         <div className="flex items-center justify-between gap-3">
-          <h2 data-part="panel-basligi" className="text-kit-panel font-semibold">{title}</h2>
+          <h2 data-part="panel-basligi" className="min-w-0 flex-1 text-kit-panel font-semibold">{title}</h2>
           {closable && (
             <button type="button" aria-label={t("tools.panel.close")} onClick={onClose} className="kit-focus -my-2 flex size-11 flex-none cursor-pointer items-center justify-center rounded-xl text-kit-soft hover:text-kit-text min-[1101px]:hidden">
               <KapatSimgesi />

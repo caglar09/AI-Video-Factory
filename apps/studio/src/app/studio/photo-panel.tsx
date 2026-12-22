@@ -236,7 +236,7 @@ export function PhotoPanel({ project, projects, characters, samples, prefill, on
     >
       <div className="flex flex-col gap-2">
         <label htmlFor="tarif" className="font-medium">{t("studio.photo.prompt")}</label>
-        <div className="relative" data-part="tarif">
+        <div data-part="tarif">
           <textarea
             id="tarif"
             rows={4}
@@ -245,13 +245,8 @@ export function PhotoPanel({ project, projects, characters, samples, prefill, on
             placeholder={t("studio.photo.placeholder")}
             onPaste={onPaste}
             onChange={(event) => setPrompts([event.target.value, ...prompts.slice(1)])}
-            className="kit-focus w-full resize-y rounded-xl border border-kit-line bg-kit-field p-3 pb-7 text-kit/[21px] text-kit-text placeholder:text-kit-dim"
+            className="kit-focus block w-full resize-y rounded-xl border border-kit-line bg-kit-field p-3 text-kit/[21px] text-kit-text placeholder:text-kit-dim"
           />
-          {prompts.length < PHOTO_MAX_PROMPTS && (
-            <button type="button" onClick={() => setPrompts([...prompts, ""])} className="kit-focus absolute right-2 bottom-2.5 cursor-pointer rounded px-1 text-kit-small text-kit-soft hover:text-kit-text">
-              {t("studio.photo.addPrompt")}
-            </button>
-          )}
         </div>
         {prompts.slice(1).map((prompt, index) => {
           const n = index + 2;
@@ -271,6 +266,11 @@ export function PhotoPanel({ project, projects, characters, samples, prefill, on
             </div>
           );
         })}
+        {prompts.length < PHOTO_MAX_PROMPTS && (
+          <button type="button" onClick={() => setPrompts([...prompts, ""])} className="kit-focus -mt-1 cursor-pointer self-start rounded text-kit-small text-kit-accent hover:underline">
+            {t("studio.photo.addPrompt")}
+          </button>
+        )}
         {split && (
           <div role="status" className="flex flex-col items-start gap-2 rounded-xl border border-kit-line bg-kit-field p-3 text-kit-small">
             <p>{t("studio.photo.splitAsk", { n: split.length })}</p>

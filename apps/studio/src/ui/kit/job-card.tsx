@@ -52,7 +52,7 @@ export function IsKarti({ card, onAction, busy, part }: { card: CardView; onActi
       <Visual visual={card.visual} />
       <div className="flex flex-1 flex-col gap-2.5 px-4 pt-3.5 pb-4">
         <div className="min-w-0">
-          <div className="line-clamp-2 font-semibold break-words">{card.title}</div>
+          <div title={card.title} className="truncate font-semibold">{card.title}</div>
           <div className={`text-kit-small ${SUB_TONE[card.state]}`}>{card.sub}</div>
         </div>
         {card.extra}
