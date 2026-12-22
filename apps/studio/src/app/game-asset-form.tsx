@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { stylePackOf, type Msg } from "@ys/core";
 import type { WorkActivityEntry, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { useI18n } from "./locale-provider";
@@ -123,8 +123,13 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
     return result.work;
   }
 
+  // Çift tıklama ikinci bir iş açmasın: durum güncellenmeden gelen ikinci gönderim burada durur.
+  const submitting = useRef(false);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true); setError("");
     try {
       if (!projectId) throw new Error(t("projects.required"));
@@ -139,7 +144,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
         ...(providerId ? { providerId } : {}),
       } });
       router.push(`/projects/${projectId}/works/${created.id}`);
-    } catch (e) { setError(e instanceof Error ? e.message : t("gameAsset.jobFailed")); setBusy(false); }
+    } catch (e) { setError(e instanceof Error ? e.message : t("gameAsset.jobFailed")); setBusy(false); submitting.current = false; }
   }
 
   async function approve(currentWork: Work) {

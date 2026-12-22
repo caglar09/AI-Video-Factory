@@ -189,6 +189,19 @@ describe("jobs hub", () => {
     expect(failed?.logHref).toBeUndefined();
   });
 
+  it("PR 64 incelemesi: hata veren çizimin bağlantısı karakterin sayfasına ya da alanları dolu forma gider", async () => {
+    server.startJob(CHARACTER_BANK_ID, "job.bankAdd", ["bank", "add", "--name", "Mina", "--desc", "Mavi ceket", "--pack", "flat-explainer", "--line", "flat", "--role", "sunucu", "--reference", "Mina", "--models", "{}", "--character-id", "c-1"]);
+    lastChild().emit("close", 1);
+    const own = (await hubLib.loadJobsHub("tr", "all", NOW)).items.find((item) => item.id === CHARACTER_BANK_ID);
+    expect(own?.href).toBe("/characters/c-1");
+    server.startJob(CHARACTER_BANK_ID, "job.bankAdd", ["bank", "add", "--name", "Mina", "--desc", "Mavi ceket", "--pack", "flat-explainer", "--line", "flat", "--role", "sunucu", "--reference", "Mina"]);
+    lastChild().emit("close", 1);
+    const form = (await hubLib.loadJobsHub("tr", "all", NOW)).items.find((item) => item.id === CHARACTER_BANK_ID);
+    const url = new URL(form!.href, "http://x");
+    expect(url.pathname).toBe("/characters");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ new: "1", kind: "video", name: "Mina", description: "Mavi ceket", role: "sunucu", pack: "flat-explainer", lineStyle: "flat", reference: "Mina" });
+  });
+
   it("PR 57 incelemesi: kullanıcının iptal ettiği karakter çizimi hata olarak listelenmez", async () => {
     server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
     server.cancelJob(CHARACTER_BANK_ID);

@@ -136,6 +136,16 @@ describe("CharacterBank", () => {
     return calls;
   }
 
+  it("PR 64 incelemesi: başarısız denemenin alanları forma dolu gelir", () => {
+    renderIn(<CharacterBank initial={[]} series={[]} initialJob={null} hideList draft={{ name: "Mina", description: "Mavi ceket", role: "sunucu", pack: "flat-explainer", lineStyle: "flat", reference: "Mina ref" }} />);
+    expect((document.getElementById("bank-name") as HTMLInputElement).value).toBe("Mina");
+    expect((document.getElementById("bank-description") as HTMLTextAreaElement).value).toBe("Mavi ceket");
+    expect((document.getElementById("bank-role") as HTMLInputElement).value).toBe("sunucu");
+    expect((document.getElementById("bank-pack") as HTMLSelectElement).value).toBe("flat-explainer");
+    expect((document.getElementById("bank-line") as HTMLSelectElement).value).toBe("flat");
+    expect((document.getElementById("bank-reference") as HTMLInputElement).value).toBe("Mina ref");
+  });
+
   it("kartlar: resim, rol, paket, bölüm sayısı, banka işareti; özel stilde maskot denetimi yok; stile göre süzülür", () => {
     bankApi({ characters: [], job: null });
     const custom = char("cus", "Özel", { pack: undefined });

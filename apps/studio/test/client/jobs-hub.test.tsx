@@ -264,6 +264,21 @@ describe("jobs board deletion", () => {
     expect((await screen.findAllByText(tr("jobs.hub.maxReached", { n: 2000 }))).length).toBeGreaterThan(0);
   });
 
+  it("PR 64 incelemesi: süzgeç yüklenirken sekme sayıları sıfırlanmaz, son sayılar kalır", async () => {
+    const all = [item("a", { status: "error" }), item("b", { status: "error" }), item("c")];
+    let hold = false;
+    vi.stubGlobal("fetch", vi.fn((url: string) => hold ? new Promise<Response>(() => undefined) : serve(all)(url)));
+    renderIn(<JobsBoard />);
+    await screen.findAllByText("Job a");
+    const tab = (name: string) => screen.getByRole("tab", { name: new RegExp(tr(name as never)) }).textContent;
+    expect(tab("jobs.hub.filter.all")).toContain("3");
+    hold = true;
+    await act(async () => void fireEvent.click(screen.getByRole("tab", { name: new RegExp(tr("jobs.hub.filter.error" as never)) })));
+    expect(screen.queryAllByText("Job a")).toHaveLength(0);
+    expect(tab("jobs.hub.filter.all")).toContain("3");
+    expect(tab("jobs.hub.filter.error")).toContain("2");
+  });
+
   it("PR 57 incelemesi: yanıt gelmezse istek zaman aşımına uğrar ve 'yüklenemedi' görünür; yoklama listeyi yeniden sıralasa da panel işe atlamaz", async () => {
     vi.spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort());
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => { if (init?.signal?.aborted) throw new Error("aborted"); return json({}); }));

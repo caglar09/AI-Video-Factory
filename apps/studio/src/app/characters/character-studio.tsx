@@ -26,7 +26,7 @@ const labels = ["front", "side", "back"] as const;
  * runningJob: sayfa yenilenince sürmekte olan iş; izleme kaldığı yerden devam eder.
  * photoId: yeni karakterin örnek fotoğrafı olarak eklenecek galeri öğesi ("Bundan karakter yap").
  */
-export function CharacterStudio({ hideList = false, hideCreate = false, compact = false, initialInput, initialProjectId, onCreated, onChanged, runningJob, photoId }: { hideList?: boolean; hideCreate?: boolean; compact?: boolean; initialInput?: Record<string, unknown>; initialProjectId?: string; onCreated?: (characterId: string, referenceFailed?: boolean) => void; onChanged?: () => void; runningJob?: ActiveWork; photoId?: string }) {
+export function CharacterStudio({ hideList = false, hideCreate = false, compact = false, initialInput, initialProjectId, onCreated, onChanged, runningJob, deletedWorkId, photoId }: { hideList?: boolean; hideCreate?: boolean; compact?: boolean; initialInput?: Record<string, unknown>; initialProjectId?: string; onCreated?: (characterId: string, referenceFailed?: boolean) => void; onChanged?: () => void; deletedWorkId?: string; runningJob?: ActiveWork; photoId?: string }) {
   const { t, locale } = useI18n();
   const [characters, setCharacters] = useState<Character[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
@@ -35,6 +35,8 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
   const [active, setActive] = useState<ActiveWork>();
   // Son işin günlüğü: iş bitse de yanda görünür kalır (Logu aç).
   const [logWork, setLogWork] = useState<ActiveWork>();
+  // Sayfada silinen iş günlük bölümünde açıksa o bölüm de kapanır.
+  useEffect(() => { if (deletedWorkId) setLogWork((current) => (current?.workId === deletedWorkId ? undefined : current)); }, [deletedWorkId]);
   const [activity, setActivity] = useState<WorkActivityEntry[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

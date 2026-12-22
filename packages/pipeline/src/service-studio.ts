@@ -47,6 +47,7 @@ import { resolveEffectiveEnv } from "./config.ts";
 import { runStatusOf } from "./estimate.ts";
 import { FOOTAGE_TYPES, sniffFootage } from "./footage.ts";
 import { CHARACTER_BANK_ID, listLibraryCharacters, type LibraryCharacter } from "./library.ts";
+import { characterWorkRunning } from "./character-jobs.ts";
 import { acquireLockForKey, liveLock, liveLockForKey } from "./lock.ts";
 import { Model3dWorkModule } from "./model3d.ts";
 import { rasterizeSvg } from "./reference.ts";
@@ -628,15 +629,7 @@ export function validateWorkCreateInput(
 
 /** Aynı karakter için (hangi projede olursa olsun) başka bir karakter işi çalışıyor mu? İki iş aynı karta yazıp birbirini bozar. */
 async function characterJobRunning(deps: CreateOrResumeWorkDeps, characterId: string, exceptWorkId?: string): Promise<boolean> {
-  const repo = new ProjectRepo(deps.store);
-  for (const project of await repo.list()) {
-    for (const other of await repo.listWorks(project.id)) {
-      if (other.id === exceptWorkId || other.kind !== "character" || other.input.characterId !== characterId) continue;
-      if (deps.isBusy && await deps.isBusy(other.id, other)) return true;
-      if (await liveLockForKey(deps.store, `${project.id}/${other.id}`, `projects/${project.id}/works/${other.id}/lock`).catch(() => undefined)) return true;
-    }
-  }
-  return false;
+  return characterWorkRunning(deps.store, characterId, { ...(exceptWorkId ? { exceptWorkId } : {}), ...(deps.isBusy ? { isBusy: deps.isBusy } : {}) });
 }
 
 /**
@@ -644,6 +637,41 @@ async function characterJobRunning(deps: CreateOrResumeWorkDeps, characterId: st
  * Varsayılan olarak `startRun: true` (Stüdyo davranışı); MCP oluştururken `startRun: false` geçebilir.
  */
 export async function createOrResumeProjectWork(
+  deps: CreateOrResumeWorkDeps,
+  projectId: string,
+  body: CreateOrResumeWorkBody,
+  options: { startRun?: boolean; maxBudgetUsd?: number; autoProject?: boolean } = {},
+): Promise<{ work: WorkState; job: unknown; status: 200 | 201 }> {
+  // Karakter işlerinde "başka iş var mı" denetimi ile iş kaydı/başlatma tek adımda olmalı: aynı anda gelen iki istek ikisi de
+  // denetimi geçip iki iş açmasın (denemede 11 yerine 22 görsel çizildi). Karakter başına kısa bir kilit tutulur; Stüdyo,
+  // MCP `work_create` ve `work_run` hep bu yoldan geçer.
+  let characterId: string | undefined;
+  if (options.startRun !== false && (body.kind === "character" || typeof body.workId === "string")) {
+    if (typeof body.workId === "string") {
+      const existing = await new ProjectRepo(deps.store).getWork(options.autoProject && !projectId ? (await getOrCreateGeneralProject(deps.store)).id : projectId, body.workId);
+      if (existing?.kind === "character") characterId = String(existing.input.characterId);
+    } else {
+      const requested = (body.input ?? {}) as Record<string, unknown>;
+      if (typeof requested.characterId === "string") characterId = requested.characterId;
+    }
+  }
+  if (!characterId) return createOrResumeProjectWorkUnlocked(deps, projectId, body, options);
+  let release: (() => Promise<void>) | undefined;
+  try {
+    release = await acquireLockForKey(deps.store, `character-${characterId}`, `characters/${characterId}/job-start.lock`);
+  } catch (error) {
+    const key = isLocalizedError(error) ? error.text.key : undefined;
+    if (key === "err.lock.busy" || key === "err.lock.contended") throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+    throw error;
+  }
+  try {
+    return await createOrResumeProjectWorkUnlocked(deps, projectId, body, options);
+  } finally {
+    await release().catch(() => undefined);
+  }
+}
+
+async function createOrResumeProjectWorkUnlocked(
   deps: CreateOrResumeWorkDeps,
   projectId: string,
   body: CreateOrResumeWorkBody,

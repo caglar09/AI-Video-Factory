@@ -5,6 +5,7 @@ import { deleteEpisodeById, deleteWorkById } from "@ys/pipeline/service";
 import { HUB_DELETABLE, HUB_GROUPS, HUB_LIMIT, type HubDeleteResult, type HubDeleteTarget, type DraftReason, type HubData, type HubFilter, type HubItem } from "./jobs-hub-types";
 import { translator, type Locale } from "./i18n";
 import { collectRunningAndLocked, workTitle } from "./projects";
+import { bankJobHref } from "./bank-job-link";
 import { episodeBusy, forgetJob, getJob, repo, store, workDirOf } from "./server";
 import { workErrorSummaryText } from "./work-failure";
 
@@ -79,7 +80,7 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
   // Kullanıcının kendi iptal ettiği çizim hata sayılmaz.
   if (bank && !bank.cancelled && (bank.status === "running" || bank.status === "error")) {
     const failed = bank.status === "error";
-    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", title: translator(locale)((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at: bank.endedAt ?? new Date(now).toISOString(), href: "/characters?new=1&kind=video", ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: [] });
+    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", title: translator(locale)((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at: bank.endedAt ?? new Date(now).toISOString(), href: failed ? bankJobHref(bank.bankForm) : "/characters?new=1&kind=video", ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: [] });
   }
   items.sort((a, b) => rank(a.status) - rank(b.status) || b.at.localeCompare(a.at));
   const count = (...ids: WorkStatusId[]) => items.filter((item) => ids.includes(item.status)).length;

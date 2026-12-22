@@ -19,7 +19,32 @@ export interface CliJob {
   log: string[];
   /** Kullanıcı iptal etti: süreç hata koduyla bitse de başarısızlık sayılmaz. */
   cancelled?: boolean;
+  /** Karakter bankası çizim işinin formu (yalnız alanlar; model ve resim anahtarları yok): başarısız deneme formu yeniden doldurur. */
+  bankForm?: BankJobForm;
   child?: ChildProcess;
+}
+
+export interface BankJobForm {
+  characterId?: string;
+  name?: string;
+  description?: string;
+  role?: string;
+  pack?: string;
+  lineStyle?: string;
+  reference?: string;
+}
+
+const BANK_FLAGS: Record<string, keyof BankJobForm> = { "--character-id": "characterId", "--name": "name", "--desc": "description", "--role": "role", "--pack": "pack", "--line": "lineStyle", "--reference": "reference" };
+
+/** `bank add` bağımsız değişkenlerinden form alanlarını okur; başka bir komutsa undefined. */
+export function bankFormOf(args: string[]): BankJobForm | undefined {
+  if (args[0] !== "bank" || args[1] !== "add") return undefined;
+  const form: BankJobForm = {};
+  for (let i = 2; i < args.length - 1; i += 1) {
+    const key = BANK_FLAGS[args[i]!];
+    if (key) { form[key] = args[i + 1]!; i += 1; }
+  }
+  return form;
 }
 
 export type CliJobView = Omit<CliJob, "child">;
@@ -67,6 +92,7 @@ export function spawnCliJob(options: SpawnCliJobOptions): CliJob {
     detached: true,
   });
 
+  const bankForm = bankFormOf(options.args);
   const job: CliJob = {
     jobId: `${options.episodeId}-${randomUUID().slice(0, 8)}`,
     episodeId: options.episodeId,
@@ -74,6 +100,7 @@ export function spawnCliJob(options: SpawnCliJobOptions): CliJob {
     status: "running",
     startedAt: new Date().toISOString(),
     log: [],
+    ...(bankForm ? { bankForm } : {}),
     child,
   };
 

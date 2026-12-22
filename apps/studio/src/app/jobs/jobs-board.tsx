@@ -20,6 +20,8 @@ type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 export function JobsBoard() {
   const { t } = useI18n();
   const [hub, setHub] = useState<HubData>();
+  // Süzgeç yüklenirken sekme sayıları sıfırlanmasın: son gelen sayılar kalır (liste temizlense de).
+  const [counts, setCounts] = useState<HubData["counts"]>();
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<HubFilter>("all");
   const [limit, setLimit] = useState(HUB_LIMIT);
@@ -49,7 +51,7 @@ export function JobsBoard() {
       const res = await fetch(`/api/jobs/hub?filter=${filter}&limit=${limit}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_MS)]) });
       if (!res.ok) throw new Error("hub");
       const body = (await res.json()) as HubData;
-      if (!controller.signal.aborted) { setHub(body); setFailed(false); }
+      if (!controller.signal.aborted) { setHub(body); setCounts(body.counts); setFailed(false); }
     } catch { if (!controller.signal.aborted) setFailed(true); } finally { if (abort.current === controller) inFlight.current = false; }
   }, [filter, limit]);
   // Silme sonrası yenileme, o anki süzgeçle çalışsın diye son `load` burada tutulur.
@@ -117,7 +119,7 @@ export function JobsBoard() {
   };
   // "Daha fazla göster" listenin hem üstünde hem altında olur; sınıra varılınca nedeni söylenir.
   const moreBar = hub?.truncated ? <p className="flex flex-wrap items-center gap-3 text-xs text-muted">{t("jobs.hub.truncated", { n: shown.length })}{limit < HUB_LIMIT_MAX ? <button type="button" className="btn-ghost px-3 py-1" onClick={() => setLimit((current) => Math.min(current + HUB_LIMIT, HUB_LIMIT_MAX))}>{t("jobs.hub.showMore")}</button> : <span>{t("jobs.hub.maxReached", { n: HUB_LIMIT_MAX })}</span>}</p> : null;
-  const countOf = (f: HubFilter) => !hub ? 0 : f === "all" ? hub.counts.total : hub.counts[f];
+  const countOf = (f: HubFilter) => !counts ? 0 : f === "all" ? counts.total : counts[f];
 
   return <section className="grid gap-4">
     <div role="tablist" aria-label={t("jobs.hub.title")} className="flex flex-wrap gap-2">

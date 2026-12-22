@@ -307,6 +307,28 @@ describe("game asset form", () => {
     await act(async () => { rejectPoll(new Error("offline")); await Promise.resolve(); });
   });
 
+  it("PR 64 incelemesi: çift tık tek iş açar; hata olursa form yeniden gönderilebilir", async () => {
+    let posts = 0;
+    let fail = true;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Game" }] });
+      if (url === "/api/characters/studio") return json({ characters: [] });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") { posts += 1; return fail ? json({ error: "kapalı" }, 500) : new Promise<Response>(() => undefined); }
+      return json({});
+    }));
+    renderIn(<GameAssetForm />);
+    await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
+    fireEvent.change(screen.getByLabelText("Varlık adları (satır başına bir tane)"), { target: { value: "Potion" } });
+    fireEvent.change(screen.getByLabelText("Stil tarifi"), { target: { value: "pixel" } });
+    (screen.getByLabelText("Ücretli görsel tavanı (USD)") as HTMLInputElement).value = "1";
+    await act(async () => fireEvent.submit(document.querySelector("form")!));
+    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+    fail = false;
+    const form = document.querySelector("form")!;
+    await act(async () => { fireEvent.submit(form); fireEvent.submit(form); });
+    expect(posts).toBe(2);
+  });
+
   it("submits style-locked assets and asks for human approval after transparency review", async () => {
     const waiting = { ...baseWork, projectId: "p2", waitingFor: "review", items: [{ index: 0, status: "review", outputKey: "gallery/blobs/source.png", transparencyKey: "gallery/blobs/clean.png", transparencyIssues: ["halo"], paidImageCostMicroUsd: 2000 }] };
     const calls: [string, RequestInit?][] = [];

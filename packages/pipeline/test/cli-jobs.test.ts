@@ -27,4 +27,11 @@ describe("killTree", () => {
     kill.mockRestore();
     vi.useRealTimers();
   });
+
+  it("bankFormOf yalnız `bank add` komutundan form alanlarını okur; model ve resim anahtarlarını almaz", async () => {
+    const { bankFormOf } = await import("../src/cli-jobs.ts");
+    expect(bankFormOf(["episode", "run"])).toBeUndefined();
+    expect(bankFormOf(["bank", "list"])).toBeUndefined();
+    expect(bankFormOf(["bank", "add", "--name", "Mina", "--desc", "x", "--models", "{\"a\":1}", "--reference-images", "[]", "--pack", "p", "--line"])).toEqual({ name: "Mina", description: "x", pack: "p" });
+  });
 });
