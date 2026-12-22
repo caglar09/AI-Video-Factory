@@ -58,7 +58,7 @@ const DRAFT_KEY = "avf.videoDraft";
 /** Taslak bu süreden eskiyse (ms) ya da başka bir sayfaya aitse geri yüklenmez. */
 const DRAFT_TTL_MS = 30 * 60 * 1000;
 const DRAFT_TEXT = ["topic", "series", "lang", "minutes", "voiceId", "tier", "styleHint", "budgetUsd"] as const;
-const DRAFT_CHECKS = ["vertical", "captions", "qa", "realism", "sideViews", "music", "short"] as const;
+const DRAFT_CHECKS = ["vertical", "captions", "qa", "realism", "sideViews", "music", "short", "sfx", "reverseViews", "setDressing", "world"] as const;
 
 interface Draft {
   at: number;
@@ -68,6 +68,12 @@ interface Draft {
   pack: string;
   preset?: string;
   lineStyle?: string;
+  providerId?: string;
+  agentModels?: Partial<Record<AgentRole, ModelChoice>>;
+  customStyleId?: string;
+  presenter?: string;
+  bankCast?: string[];
+  cardIds?: string[];
   text: Record<string, string>;
   checks: Record<string, boolean>;
 }
@@ -200,6 +206,13 @@ export function NewEpisodeForm({
     }, 400);
   }
 
+  const draftChecks = useRef<Record<string, boolean>>({});
+  useEffect(() => {
+    for (const [name, value] of Object.entries(draftChecks.current)) {
+      const el = formRef.current?.elements.namedItem(name) as HTMLInputElement | null;
+      if (el && "checked" in el) { el.checked = value; delete draftChecks.current[name]; }
+    }
+  }, [mode, restored]);
   useEffect(() => {
     // Karakter sayfasına gidip dönenin yazdıkları geri gelir (tek seferlik, aynı sayfa, kısa süre içinde).
     const d = initialVideoInput ? undefined : readDraft();
@@ -208,11 +221,20 @@ export function NewEpisodeForm({
       const set = (name: string, apply: (el: HTMLInputElement) => void) => { const el = f.elements.namedItem(name) as HTMLInputElement | null; if (el) apply(el); };
       for (const [name, value] of Object.entries(d.text)) set(name, (el) => { el.value = value; });
       for (const [name, value] of Object.entries(d.checks ?? {})) set(name, (el) => { el.checked = value; });
+      // Yalnız çizgi modunda görünen anahtarlar mod değişince oluşur; o zaman da uygulanır (aşağıdaki etki).
+      draftChecks.current = d.checks ?? {};
       // Karakterle (?characterId) gelindiyse çizgi modu o karakter içindir: taslağın modu onu bozmasın.
       if (!initialPresenter && MODES.includes(d.mode as MotionMode)) setMode(d.mode as MotionMode);
       if (d.pack) setPack(d.pack);
       if (d.lineStyle) setLineStyle(d.lineStyle);
       if (video && d.preset && d.preset in VIDEO_PRESETS) setVideoPreset(d.preset as VideoPresetId);
+      if (typeof d.providerId === "string") setProviderId(d.providerId);
+      if (d.agentModels && typeof d.agentModels === "object") setAgentModels(d.agentModels);
+      if (typeof d.customStyleId === "string") setCustomStyleId(d.customStyleId);
+      if (!initialPresenter && typeof d.presenter === "string") setPresenter(d.presenter);
+      if (Array.isArray(d.bankCast)) setBankCast(d.bankCast.filter((id) => typeof id === "string"));
+      // Artık hazır olmayan ya da silinmiş kartlar geri gelmez; en çok 4.
+      if (Array.isArray(d.cardIds)) setCardIds(d.cardIds.filter((id) => cardOptions.some((c) => c.id === id)).slice(0, 4));
       setPath("ready");
       setSummary(readSummary());
       setStep(Math.min(Math.max(0, Math.floor(d.step) || 0), 3));
@@ -244,9 +266,16 @@ export function NewEpisodeForm({
       mode,
       pack,
       lineStyle,
+      providerId,
+      agentModels,
+      ...(customStyleId ? { customStyleId } : {}),
+      presenter,
+      bankCast,
+      cardIds,
       ...(video ? { preset: videoPreset } : {}),
       text: Object.fromEntries(DRAFT_TEXT.map((k) => [k, data.getAll(k).join("")])),
-      checks: Object.fromEntries(DRAFT_CHECKS.map((k) => [k, data.get(k) === "on"])),
+      // Ekranda olmayan anahtar (ör. çizgi dışı modda sfx) kaydedilmez; yoksa varsayılanı "kapalı" olarak ezerdi.
+      checks: Object.fromEntries(DRAFT_CHECKS.filter((k) => f.elements.namedItem(k)).map((k) => [k, data.get(k) === "on"])),
     };
     sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
   }

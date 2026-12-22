@@ -183,6 +183,31 @@ describe("NewEpisodeForm", () => {
     expect(sessionStorage.getItem("avf.videoDraft")).toBeNull();
   });
 
+  it("PR 64 incelemesi: taslak çizgi modu anahtarlarını, model seçimlerini ve seçili kartları da saklar ve geri getirir", async () => {
+    const api = mockApi();
+    const cards = [{ id: "a", name: "Ada" }, { id: "b", name: "Bora" }];
+    sessionStorage.setItem("avf.videoDraft", JSON.stringify({ at: Date.now(), path: window.location.pathname, step: 0, mode: "vector", pack: "auto", providerId: "fake:video", agentModels: { director: "claude-haiku-5-5" }, cardIds: ["a", "yok"], text: { topic: "Geri" }, checks: { sfx: false, reverseViews: false, setDressing: false, world: true } }));
+    renderIn(<NewEpisodeForm video projectId="project-1" cardOptions={cards} />);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    const checked = (name: string) => (document.querySelector(`input[name="${name}"]`) as HTMLInputElement).checked;
+    expect([checked("sfx"), checked("reverseViews"), checked("setDressing"), checked("world")]).toEqual([false, false, false, true]);
+    await tick(400);
+    await submit();
+    expect(api.creates[0]).toMatchObject({ providerId: "fake:video", agentModels: { director: "claude-haiku-5-5" }, sfx: false, world: true });
+    cleanup();
+    // Gerçekçi modda seçili kart (silinmiş olan atlanır) geri gelir ve karakter bağlantısı yeniden kaydeder.
+    mockApi();
+    sessionStorage.setItem("avf.videoDraft", JSON.stringify({ at: Date.now(), path: window.location.pathname, step: 0, mode: "animated", pack: "auto", cardIds: ["b", "yok"], presenter: "mira", bankCast: ["x"], customStyleId: "cs1", text: { topic: "Kartlı" }, checks: {} }));
+    renderIn(<NewEpisodeForm cardOptions={cards} />);
+    expect((screen.getByLabelText(/Bora/) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText(/Ada/) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(screen.getByRole("radio", { name: new RegExp(tr("form.chars.new" as never)) }));
+    fireEvent.click(screen.getByText(tr("form.chars.newLink")));
+    expect(JSON.parse(sessionStorage.getItem("avf.videoDraft")!)).toMatchObject({ cardIds: ["b"], presenter: "mira", bankCast: ["x"], customStyleId: "cs1" });
+    // Çizgi dışı modda ekranda olmayan anahtarlar taslağa yazılmaz (varsayılanı ezmesin).
+    expect(JSON.parse(sessionStorage.getItem("avf.videoDraft")!).checks).not.toHaveProperty("sfx");
+  });
+
   it("PR 60 incelemesi: video formunda yeni karakter bağlantısı ön ayarı da taslağa yazar; eksik alanlı taslak yine geri yüklenir", async () => {
     mockApi();
     renderIn(<NewEpisodeForm video projectId="project-1" cardOptions={[{ id: "a", name: "Ada" }]} />);
