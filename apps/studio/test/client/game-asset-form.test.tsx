@@ -326,7 +326,7 @@ describe("game asset form", () => {
     window.history.replaceState(null, "", "/?project=p1&characterId=mina&characterId=ari&characterId=ali&characterId=eda");
     vi.stubGlobal("fetch", api);
     renderIn(<GameAssetForm />);
-    expect(screen.getByText("Onaylı karakter kimlik kartları (en çok 4)")).toBeTruthy();
+    expect(screen.getByText("Karakterler (gerçekçi görünümü onaylı olanlar, en çok 4)")).toBeTruthy();
     await waitFor(() => expect(screen.getByLabelText("Mina")).toBeTruthy());
     const mina = screen.getByLabelText("Mina") as HTMLInputElement;
     const sena = screen.getByLabelText("Sena") as HTMLInputElement;

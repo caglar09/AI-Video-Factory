@@ -71,6 +71,7 @@ describe("NavMenu", () => {
     expect(screen.getByRole("link", { name: "Projeler" }).getAttribute("href")).toBe("/projects");
     expect(screen.getByRole("link", { name: "Kütüphane" }).getAttribute("href")).toBe("/library");
     expect(screen.getByRole("link", { name: "Karakterler" }).getAttribute("href")).toBe("/characters");
+    expect(screen.getByRole("link", { name: "Videolar" }).getAttribute("href")).toBe("/videos");
     expect(screen.getByRole("button", { name: "Oluştur" }).getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByRole("button", { name: "Oluştur" }).getAttribute("aria-controls")).toBeNull();
     expect(screen.getByRole("button", { name: "Ayarlar" }).getAttribute("aria-expanded")).toBe("false");
@@ -84,10 +85,12 @@ describe("NavMenu", () => {
     fireEvent.click(settingsBtn);
     expect(settingsBtn.getAttribute("aria-expanded")).toBe("true");
     expect(settingsBtn.getAttribute("aria-controls")).toBe("nav-menu-settings");
-    const agentsItem = screen.getByRole("menuitem", { name: "Yapılandırma" });
+    const agentsItem = screen.getByRole("menuitem", { name: "Model ve sağlayıcı ayarları" });
     expect(agentsItem.getAttribute("href")).toBe("/settings/agents");
     expect(agentsItem.getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("menuitem", { name: "Fiyatlar" }).getAttribute("href")).toBe("/settings/pricing");
+    // Uzmanlara yönelik ayarlar "Gelişmiş" başlığının altında toplanır.
+    expect(screen.getByText("Gelişmiş")).toBeTruthy();
     expect(screen.getByRole("menuitem", { name: "Kurallar" }).getAttribute("href")).toBe("/settings/rules");
     expect(screen.getByRole("menuitem", { name: "Dersler" }).getAttribute("href")).toBe("/settings/lessons");
     expect(screen.getByRole("menuitem", { name: "Maliyetler" }).getAttribute("href")).toBe("/settings/costs");
@@ -215,6 +218,8 @@ describe("NavMenu", () => {
     expect(drawer.querySelector('a[href="/projects"][aria-current="page"]')).toBeTruthy();
     expect(drawer.querySelector('a[href="/create/photo?project=proj-9"]')).toBeTruthy();
     expect(drawer.querySelector('a[href="/settings/agents"]')).toBeTruthy();
+    expect(drawer.textContent).toContain("Gelişmiş");
+    expect(drawer.querySelector('a[href="/videos"]')).toBeTruthy();
 
     // Diğer Escape tuşu dışı tuşlar kapatmaz, Escape kapatır
     fireEvent.keyDown(document, { key: "Enter" });

@@ -24,11 +24,11 @@ The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). La
 | `/projects`, `/projects/<id>`, `/projects/<id>/<tab>` | Projects; tabs Overview, Videos, Photos, Characters, Game assets, 3D models, Gallery |
 | `/projects/<id>/works/<workId>` | One work: stages, live status, previews, approve/retry |
 | `/library` | Shared gallery; filter all, photo, character, game-asset, model3d |
-| `/characters`, `/characters/<id>` | Character library: identity cards and video drawings |
+| `/characters`, `/characters/<id>` | Character library. Each character has a **realistic look** (11 images; used by photos, animation and game assets; code name: identity card) and a **drawn look** (animated SVG for drawn videos; code name: video drawing), plus **example photos** it is built from |
 | `/settings/agents` | **Configuration** center: providers, model catalog, task routing, ACP agents, per-agent models |
 | `/settings/pricing`, `/settings/costs`, `/settings/rules`, `/settings/lessons`, `/settings/dev-tools` | Prices, spend ledger, quality constants, learned rules, coding-session tools |
 
-Top menu: Home, Projects, Library, Characters, Create (menu of types), Settings.
+Top menu: Home, Projects, Videos, Characters, Library, Create (menu of types), Settings (rules, lessons and developer tools sit under *Advanced*).
 
 ## Safe working loop
 

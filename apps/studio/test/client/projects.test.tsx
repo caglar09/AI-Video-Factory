@@ -112,15 +112,15 @@ describe("ProjectDefaults", () => {
     const api = vi.fn(async () => json({ project: { id: "p1" } }));
     vi.stubGlobal("fetch", api);
     renderIn(<ProjectDefaults projectId="p1" stylePackId="flat-explainer" characterIds={["mira"]} characters={[{ id: "mira", name: "Mira" }]} />);
-    fireEvent.change(screen.getByLabelText("Varsayılan stil paketi"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Varsayılan stil"), { target: { value: "" } });
     const characterSet = screen.getByLabelText("Varsayılan karakter seti") as HTMLSelectElement;
     characterSet.options[0]!.selected = true;
     fireEvent.change(characterSet);
-    fireEvent.change(screen.getByLabelText("Varsayılan stil paketi"), { target: { value: "flat-explainer" } });
+    fireEvent.change(screen.getByLabelText("Varsayılan stil"), { target: { value: "flat-explainer" } });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
     expect(api).toHaveBeenCalledWith("/api/projects/p1", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ defaultStylePackId: "flat-explainer", defaultCharacterIds: ["mira"] }) }));
     expect(screen.getByRole("status").textContent).toBe("Proje varsayılanları kaydedildi.");
-    fireEvent.change(screen.getByLabelText("Varsayılan stil paketi"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Varsayılan stil"), { target: { value: "" } });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
     expect(api).toHaveBeenLastCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify({ defaultStylePackId: null, defaultCharacterIds: ["mira"] }) }));
 

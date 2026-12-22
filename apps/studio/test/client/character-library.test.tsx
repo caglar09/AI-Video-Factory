@@ -74,12 +74,12 @@ describe("unified character library", () => {
     const emptyBody = vi.fn(async () => json({}, 500)); vi.stubGlobal("fetch", emptyBody);
     renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
     fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Kimlik kartı işi tamamlanamadı.");
+    expect((await screen.findByRole("alert")).textContent).toBe("Gerçekçi görünüm işi tamamlanamadı.");
     cleanup();
     vi.stubGlobal("fetch", vi.fn(async () => { throw "offline"; }));
     renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
     fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
-    expect((await screen.findByRole("alert")).textContent).toBe("Kimlik kartı işi tamamlanamadı.");
+    expect((await screen.findByRole("alert")).textContent).toBe("Gerçekçi görünüm işi tamamlanamadı.");
   });
 
   it("adds a gallery photo to a character reference list and localizes a failed save", async () => {
@@ -267,6 +267,6 @@ describe("unified character library", () => {
     cleanup();
     renderIn(<CharacterDetail character={studio("empty")} card={null} identityItems={[]} usedIn={[]} packs={[]} />);
     expect(screen.getByText(tr("characters.noDrawing"))).toBeTruthy();
-    expect(screen.getByText(/Kimlik kartı yok/)).toBeTruthy();
+    expect(screen.getByText(/Gerçekçi görünüm yok/)).toBeTruthy();
   });
 });

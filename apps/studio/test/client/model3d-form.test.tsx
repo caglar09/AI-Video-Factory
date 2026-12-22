@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Model3dForm } from "../../src/app/model3d-form.tsx";
-import { json, renderIn } from "./fixtures.tsx";
+import { json, renderIn, agentLabel } from "./fixtures.tsx";
 
 const router = { push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -17,7 +17,7 @@ describe("Model3dForm", () => {
     renderIn(<Model3dForm initialProjectId="p1" initialInput={{ prompt: "A brass compass", stylePackId: "flat-explainer", characterId: "mira", referenceItemId: "ref-1" }} />);
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
     expect((screen.getByLabelText("Nesne istemi") as HTMLTextAreaElement).value).toBe("A brass compass");
-    expect(screen.getByLabelText("model3d-designer ajan modeli")).toBeTruthy();
+    expect(screen.getByLabelText(agentLabel("model3d-designer"))).toBeTruthy();
   });
 
   it("projeleri ve son 3D işlerini yükler, stil paketiyle yeni iş başlatır ve iş sayfasına yönlendirir", async () => {
@@ -47,8 +47,8 @@ describe("Model3dForm", () => {
 
     fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A wooden chest";
-    fireEvent.change(screen.getByLabelText("Stil paketi veya karakter stili (isteğe bağlı)"), { target: { value: "flat-explainer" } });
-    fireEvent.change(screen.getByLabelText("model3d-designer ajan modeli"), { target: { value: "claude-haiku-5-5" } });
+    fireEvent.change(screen.getByLabelText("Stil ya da karakterin stili (isteğe bağlı)"), { target: { value: "flat-explainer" } });
+    fireEvent.change(screen.getByLabelText(agentLabel("model3d-designer")), { target: { value: "claude-haiku-5-5" } });
     await submit();
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p2/works/w-new"));
     const postCall = api.mock.calls.find(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST");
