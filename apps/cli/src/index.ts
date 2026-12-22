@@ -23,6 +23,7 @@ import { episodeCommand, positive, renderDemo } from "./episode.ts";
 import { surviveBrokenPipe } from "./pipes.ts";
 import { doctorCommand } from "./doctor.ts";
 import { skillsCommand } from "./skills.ts";
+import { avfSkillsCommand } from "./avf-skills.ts";
 import { photoAgentDependencies } from "./photo-agent.ts";
 import { characterAgentDependencies } from "./character-agent.ts";
 import { model3dAgentDependencies } from "./model3d-agent.ts";
@@ -39,6 +40,8 @@ Komutlar:
   doctor [--json] [--check-local]    Yerel araçları ve ayarları inceler; üretim yapmaz
   skills [list]                     Kodlama oturumları için 3D skill'leri ve MCP sunucusunun durumu
   skills install [araç...]          Eksikleri ~/.claude'a kurar (tüm projeler; Claude Code, ücretsiz). Ayrıntı: docs/3D_REFERENCES.md
+  skills avf [list|install] [--agent claude,codex,opencode,antigravity|all] [--project] [--dir yol]
+                                    Bu uygulamanın kendi skills/ klasörünü seçilen ajanların skill dizinine kurar (ücretsiz)
   plan   --cap <yetenek> [--ref yol]...  Para harcamadan router sıralamasını gösterir
   image  --prompt "..." [--ref yol]...
   photo new <proje> --prompt "..." [--budget <USD> | --dry-run] [--mode variations|batch] [--count 3] [--batch-prompt "..."]... [--character id] [--ref itemId]...
@@ -212,6 +215,9 @@ async function main(): Promise<void> {
       padding: { type: "string" },
       extrude: { type: "string" },
       "output-dir": { type: "string" },
+      agent: { type: "string" },
+      project: { type: "boolean", default: false },
+      dir: { type: "string" },
       "style-lock-id": { type: "string" },
       "background-color": { type: "string" },
       "max-cost-usd": { type: "string" },
@@ -258,7 +264,10 @@ async function main(): Promise<void> {
   }
 
   if (command === "skills") {
-    process.exitCode = await skillsCommand(positionals[1], positionals.slice(2));
+    process.exitCode =
+      positionals[1] === "avf"
+        ? await avfSkillsCommand(positionals[2], { agent: values.agent, project: values.project, dir: values.dir })
+        : await skillsCommand(positionals[1], positionals.slice(2));
     return;
   }
 

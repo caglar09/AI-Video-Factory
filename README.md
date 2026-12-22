@@ -490,6 +490,10 @@ YS_MCP_HTTP_TOKEN="your-long-random-token" pnpm mcp -- --http
 - **Locale (`YS_MCP_LOCALE`):** tool messages and errors are English by default; set `YS_MCP_LOCALE=tr` for Turkish.
 - **Secrets:** No secret-writing or ACP-writing tools are exposed. `settings_providers_get` reports `hasKey: boolean` only. The server loads `.env` and panel secrets into memory for runtime provider resolution (just like Studio), never exposes or returns `.env`, `.data/secrets.json`, or `OPENAI_COMPAT_KEY__*` values, and passes logs, errors, resources, and outputs through `redactSecrets()`.
 
+## Skills for AI agents
+
+The [`skills/`](skills/README.md) folder holds nine skills that teach an AI agent (Claude, Codex, a browser-use agent or a browser extension) to operate everything above: the Studio forms and approval gates, the CLI, the MCP tools, models and costs. `skills/ALL-IN-ONE.md` is the same content in one file for a single-prompt agent (`node scripts/build-skills-bundle.mjs` rebuilds it).
+
 ## Documentation
 
 | I want to… | Guide |

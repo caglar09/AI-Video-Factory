@@ -1,0 +1,563 @@
+# AI Video Factory: all skills in one file
+
+Rules for the agent: read `ai-video-factory` first; never approve a gate, delete anything or start paid work without the user's word; state the cost estimate first.
+
+<!-- skill: ai-video-factory · Single entry point and installer for the AI Video Factory skill set. Start here for anything about AI Video Factory (Studio, `pnpm ys` CLI, MCP). A map of what the app can make, how work flows through approval gates, what costs money, and which other avf-* skill to open next. -->
+
+# AI Video Factory: overview, router and installer
+
+## Install the whole skill set from this one file
+
+The skills live in the source repository (`skills/`) and change with the code, so always install from the repository, never from a copy in chat. Raw base: `https://raw.githubusercontent.com/caglar09/AI-Video-Factory/main/skills` (a local Studio serves the same files at `http://localhost:3100/skills/`, matching the installed version; a local checkout has them in `skills/`).
+
+**If the user says "install the AI Video Factory skills" (or pastes the default prompt from `skills/README.md`), do this:**
+
+1. Detect where skills go: Claude Code uses `~/.claude/skills/<name>/SKILL.md` (use `./.claude/skills/` instead if the user asked for this project only). Other agents: use their own skills folder; ask once if unknown.
+2. With a checkout of the repo: run `pnpm ys skills avf install --agent <list>` where the list is any of `claude`, `codex`, `opencode`, `antigravity` (comma separated) or `all`; ask the user which tools they use. `--project` installs into the project folder, `--dir <path>` into another folder. `pnpm ys skills avf list` shows what is installed where. Done.
+3. Without a checkout: download each file into its own folder, keeping the name. The list is the bullets below. Example: `mkdir -p ~/.claude/skills/avf-cli-and-mcp && curl -fsSL "$BASE/avf-cli-and-mcp/SKILL.md" -o ~/.claude/skills/avf-cli-and-mcp/SKILL.md`.
+   - `ai-video-factory` (this file), `avf-browser-operator`, `avf-video-from-topic`, `avf-video-review-and-fix`, `avf-footage-youtube-film`, `avf-media-studio-tools`, `avf-settings-and-models`, `avf-cli-and-mcp`, `avf-troubleshooting`
+4. Check that every folder has a `SKILL.md` starting with `---` and a `name:` equal to the folder, then tell the user the skills are installed and to start a new session so they load.
+5. To update later, run the same steps again (files are overwritten, nothing else is touched).
+
+**If the agent cannot write files** (a browser extension, a chat with no shell): do not pretend to install. Read `ALL-IN-ONE.md` from the same base (`.../skills/ALL-IN-ONE.md`) and keep it as working instructions for this conversation, and say so.
+
+## Pick the skill for the job
+
+| The user wants… | Open |
+|---|---|
+| To drive the Studio web UI with browser automation | `avf-browser-operator` |
+| A narrated, illustrated video from a topic | `avf-video-from-topic` |
+| To review, approve, repair, re-render or publish a video | `avf-video-review-and-fix` |
+| A Short from their own clips, Shorts from a YouTube video, or a motion-graphics film | `avf-footage-youtube-film` |
+| Photos, characters, game assets, 3D models, galleries, projects | `avf-media-studio-tools` |
+| Models, providers, OmniRoute, ACP agents, routing, keys, costs | `avf-settings-and-models` |
+| Terminal commands or MCP tools instead of the browser | `avf-cli-and-mcp` |
+| Something failed, is stuck, or looks wrong | `avf-troubleshooting` |
+
+## What AVF can make
+
+| Product | Entry point in Studio | CLI start |
+|---|---|---|
+| Episode from a topic (vector, still, mixed, animated; 16:9 or 9:16) | Create → Video → *Video from a topic* | `episode new --topic` |
+| Short from the user's own videos and images (1080×1920, 15–180 s) | Create → Video → *Short from your footage* | `episode new --footage` |
+| Shorts found inside a YouTube video (analysis, then Shorts) | Create → Video → *From YouTube* | `episode new --youtube` |
+| Motion-graphics film (no people, no drawings; kinetic type, charts, diagrams, 3D object) | Create → Video → *Motion-graphics film* | `episode new --film` |
+| Photo (single, variations, batch) | Create → Photo | `photo new` |
+| Character identity card (front/side/back, 4 expressions, 4 poses) | Create → Character or Characters page | `character create/new` |
+| Game assets (1–30 icons/items/tiles/UI, transparent PNG, atlas) | Create → Game asset | `game-asset new` |
+| 3D model (primitive recipe to GLB, rotatable preview) | Create → 3D model | `model3d new` |
+| Character bank (reusable drawn presenters/mascots for vector video) | Characters page | `bank add` |
+
+Every episode also yields: `.srt` subtitles, a 1280×720 thumbnail, a YouTube package text file (title, description with chapters, tags), and, from a horizontal video, a 9:16 Short.
+
+## The core model
+
+- **Episode** = one video production, stored under `episodes/<id>`; rendered files under `.data/episodes/<id>/`. IDs are printed by `episode new`, shown in the Studio URL `/episodes/<id>` and on cards.
+- **Work** = a Media Studio production record (photo, character, game-asset, model3d, video link) inside a **Project**. A video "work" just links an episode to a project.
+- **Stages** of a video, in order: style → story → script → (approval) → cast → concept → (approval) → voice → shots → keyframes → clips → timeline → (preview approval) → render → package → short → review. Each stage is idempotent and saves after every sub-step, so rerunning resumes where it stopped.
+- **Approval gates**: *script* (before cast), *concept* (before voice), *preview* (before render). Studio always waits at them. CLI waits only with `--manual`, except the preview gate always waits while any scene scores below 8/10 on the draft review. **Never approve a gate on the user's behalf unless they told you to.** Approving moves to the next, often paid, step.
+- **Budget cap** counts only paid image/voice/video APIs. Claude/agent (LLM) cost is tracked separately and does not stop a run.
+
+## Cost rules to respect
+
+- Vector mode uses no image or video API: only agents plus TTS. It is the cheapest mode.
+- Still, mixed and animated modes pay for images (and clips). Check the estimate first.
+- Free actions: estimates, `plan`, `doctor`, playing the timeline in the browser, re-rendering with changed captions/sfx/music, Short render, thumbnail.
+- Never run commands that spend money (generation, `episode run`, `photo new` without `--dry-run`) unless the user asked for that run. Use estimates and `--dry-run` first.
+- Always state the estimate and the budget cap to the user before starting paid work.
+
+## Working rules
+
+1. Ask which surface the user wants (browser, CLI, MCP) if unclear; default to what they said they use. Browser automation is described in `avf-browser-operator`.
+2. Read before writing: open the episode or work and read its status before you press anything.
+3. Do exactly one state-changing action at a time, then re-read the page; jobs run in a separate process and the UI updates by polling.
+4. Narration/script language follows the episode language; the Studio UI language (TR or EN) is separate. Agent instructions inside the app are English.
+5. Report outcomes truthfully: failed, skipped and waiting states are results too.
+
+
+---
+
+<!-- skill: avf-browser-operator · How to operate the AI Video Factory Studio web UI through browser automation or a browser extension: URLs, navigation, the exact labels of buttons and tabs, how to wait for jobs, and where the app stops for human approval. -->
+
+# Operating Studio from a browser agent
+
+Studio is a local Next.js app. Default address `http://localhost:3100` (start: `pnpm studio`, smoother playback with `pnpm studio:build && pnpm studio:start`). It has no login and answers only `localhost`, `127.0.0.1`, `[::1]` or hosts in `YS_STUDIO_HOSTS`. If the page does not load, the app is not running; ask the user to start it. Do not try other hosts.
+
+## Language
+
+The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). Labels below are the **English** ones, with Turkish where it matters. Prefer matching by role, URL and position rather than only by text, and switch to EN if a label does not match.
+
+## URL map
+
+| URL | What it is |
+|---|---|
+| `/` | Dashboard: running, waiting-for-approval, failed items, monthly spend |
+| `/videos` | **Videos** list: search, status, series, style, sort, work queue, 20 per page |
+| `/episodes/<id>` | One video. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity (a YouTube analysis episode has *Analysis*) |
+| `/create` | All creation types |
+| `/create/video` | Video tabs: Video, Video from a topic, Short from your footage, From YouTube, Motion-graphics film (`?kind=footage`, `?kind=youtube`, `?kind=motion`) |
+| `/create/photo`, `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project) |
+| `/projects`, `/projects/<id>`, `/projects/<id>/<tab>` | Projects; tabs Overview, Videos, Photos, Characters, Game assets, 3D models, Gallery |
+| `/projects/<id>/works/<workId>` | One work: stages, live status, previews, approve/retry |
+| `/library` | Shared gallery; filter all, photo, character, game-asset, model3d |
+| `/characters`, `/characters/<id>` | Character library: identity cards and video drawings |
+| `/settings/agents` | **Configuration** center: providers, model catalog, task routing, ACP agents, per-agent models |
+| `/settings/pricing`, `/settings/costs`, `/settings/rules`, `/settings/lessons`, `/settings/dev-tools` | Prices, spend ledger, quality constants, learned rules, coding-session tools |
+
+Top menu: Home, Projects, Library, Characters, Create (menu of types), Settings.
+
+## Safe working loop
+
+1. Navigate to the page and read it (text or accessibility tree) before acting.
+2. Fill the form fully, **read the estimated cost shown on the right or below**, then submit. Submitting the episode form starts the script stage, which spends agent usage (not media budget).
+3. After any click that starts a job, poll the same page every 10–30 s. Studio also auto-refreshes while something runs. A status chip says Running, Awaiting approval, Error, Stalled (no heartbeat for 15 min), Complete or Idle.
+4. Stop and tell the user whenever you reach a gate button (see below) unless they pre-approved it.
+5. Never click Delete (trash on a card, project delete, episode delete) unless explicitly asked. Delete is refused while a job runs.
+6. Do not open `.data`, `.env` or secrets. API keys in the settings page are write-only; never ask the user to paste a key into chat.
+
+## Gate buttons (human decision points)
+
+| Where | Button (EN) | What it triggers |
+|---|---|---|
+| Script tab | *Script OK → Go to concept* | Approves the script; casting and drawing start |
+| Cast & concept tab | *Concept OK → Produce the video* | Approves drawings; voice-over, shots, frames, timeline run |
+| Shots tab | *Approve and render* (or *Approve anyway and render* when scenes are below the 8 bar) | Starts the render |
+| Shots tab | *Re-create* (selected shots, optional note) | Re-plans those scenes; revokes preview approval |
+| Concept cards | *Use anyway*, *Reject and redraw*, *Redraw with a note* | Overrides the quality gate for one drawing |
+| Model/game work page | *Approve model*, game-asset review approval | Closes the review gate |
+
+## Reading status
+
+- Episode header chip + the **next-action panel** above the stage rail: it names the waiting approval or the resume action. Opening an approval does not approve it.
+- **Activity** tab: every agent call with model, cost, duration; warnings/errors filter.
+- **Cost & time** tab: spend by stage; the Costs page has the whole ledger.
+- Work pages show the current stage, model/provider, elapsed time and last heartbeat.
+
+## Downloads and outputs
+
+Overview tab (after render): video player, *Download MP4*, subtitles `.srt`, Thumbnail download, Short player/download, YouTube package with copy buttons (title, description, tags). Files also exist on disk in `.data/episodes/<id>/`.
+
+## Playing without rendering
+
+Shots tab → *Play without rendering* plays the full episode in the browser (free, no file made). Per shot: play button on a card or *Play from this shot*. A paused frame matches the render; audio lacks the final loudness pass.
+
+## Uploads
+
+Footage forms upload each file as the raw body to `/api/footage` as you pick it (limit 1 GB per file, `YS_FOOTAGE_MAX_MB`). Browser automation needs a file chooser; if you cannot attach files, ask the user to upload them and continue after.
+
+## When the UI is not enough
+
+Everything has a CLI/MCP twin. If an element is missing or the page errors, read `avf-cli-and-mcp` and `avf-troubleshooting`.
+
+
+---
+
+<!-- skill: avf-video-from-topic · Make a narrated, illustrated video from a topic with AI Video Factory (Studio form or CLI). Every field and switch, the four motion modes, style packs, characters, costs, the 14 stages, and what each stage produces. -->
+
+# Episode from a topic
+
+The main product: a narrated video on any subject, 16:9 or 9:16, with script, voice-over, drawn or generated pictures, music, effects, subtitles, a thumbnail, a YouTube package and a vertical Short.
+
+## Choose the motion mode first (it drives cost and look)
+
+| Mode | `--motion` | How it looks | Paid APIs |
+|---|---|---|---|
+| **Vector drawing (agent only)** | `vector` | A Claude agent draws characters, places and props as SVG; code rigs and animates them (gestures, lip sync, camera, transitions). Most controllable, cheapest | none for pictures; TTS only |
+| **Living stills + effects** | `still` (default if `--clips` is 0) | Generated images with Ken Burns motion and ambience layers (rain, fog, dust, light) | image API |
+| **Mixed** | `mixed` (`--clips 0.2` = 20 % clips) | Stills plus AI video clips on key moments | image + video API |
+| **Fully animated** | `animated` | An AI clip for every shot | image + video API |
+
+Default to **vector** unless the user wants photoreal pictures. Vector-only features: line style, side views, reverse angles, set dressing, 3D scene, bank characters. Raster-only: identity-card characters (`--card`).
+
+## Studio form (Create → Video → *Video from a topic*, `/create/video`)
+
+Sections: **Topic and series**, **Look**, **Language, length and voice**, **Budget and checks**. *Appearance and style options* and *Budget and advanced production options* are collapsed; expanding keeps every value. A cost panel on the right updates live (per mode and per stage). Previewing an estimate starts nothing.
+
+| Field | Notes |
+|---|---|
+| Topic (required) | Be concrete: subject, angle, audience. Real people, places and objects are drawn from online references |
+| Series | Picking an existing series copies the previous episode's settings and offers the series' characters first. Recent-series buttons apply settings only |
+| Platform preset (when created through the video work flow) | YouTube 16:9; YouTube Shorts / Instagram Reels / TikTok 9:16 (vertical, captions on, extra Short off) |
+| Style pack | *Automatic* (cheap agent picks from 64 packs by topic), a pack from the gallery, or *Custom* (art director designs from the style hint). Pack fixes palette, drawing rules, line style and a texture (paper, halftone, grain…). Same-pack episodes can reuse each other's characters |
+| Style hint | Optional free text, e.g. "Ghibli-style watercolor" |
+| Line style | outline, flat, sketch, ink (vector only; default = the pack's) |
+| Bank characters | One presenter + up to 5 cast (vector). They are not redrawn and force their style pack. Series mascots join automatically |
+| Identity-card characters | Raster modes only, up to 4: cards join the cast and become references in every frame |
+| Language | tr, en, es, pt-BR, de, fr, ar, hi, ja, id. Narration follows it |
+| Length | 1–20 min (default 3) |
+| Narrator voice | ElevenLabs voices (George, Brian, Daniel, Alice, Matilda) or Gemini TTS (cheapest, timings estimated then aligned to the audio). Local macOS `say` if `YS_TTS_LOCAL=say` |
+| Quality tier | ultra (cheapest), economy (default), standard, premium; ranks media providers |
+| Budget cap ($) | Paid image/voice/video only. Production stops at the cap |
+| Vertical (9:16) | 1080×1920 canvas |
+| Burn subtitles | Off still writes `<id>.srt` |
+| Frame check (QA) | Draft and final review; also the identity check |
+| Reality check | Keep drawings faithful to online references; off = only recognisability is required (stylised stories) |
+| Music / Sound effects / Vertical Short | Free, synthesized in code. SFX are vector-only |
+| Vector extras | Side view when walking (~$0.15–0.35 per character), reverse angle of rooms used ≥6 times (~$0.11 per room, max 3), set dressing (≤2 big period pieces per place, ~$0.05 each), 3D scene (experimental) |
+
+Submit button: **Write the script**. It starts only the story and script stages.
+
+## Stages and what they do
+
+1. **style**: pack picked (agent) or custom art direction.
+2. **story**: research and story skeleton (with online sources where it helps).
+3. **script**: screenwriter + script doctor write narration per scene. Numbers/names rules: digits in the language's convention, foreign names kept original; the voice stage respells for pronunciation (e.g. Turkish "C++" → "si pılas pılas") while captions keep the written form.
+4. ✋ **Script approval.** Edit narration per scene first (Script tab); *Rewrite with sources* is available; approval can be revoked.
+5. **cast**: casting agent picks people/places/objects. Reuses approved library characters in the same style. Devices are objects; acting robots/mascots with limbs are people.
+6. **concept**: every character, place and prop is drawn then goes through the **quality gate**: planner studies references → blind reviewer says what it sees → gate scores recognisability, fidelity (and `limbs` for characters). Failures are redrawn with the defect list; key props get one simpler retry; a still-failing object is dropped and its scenes are replanned. For real people a likeness sheet (face shape, brows, hair, build, hex colours) is measured once from photos.
+7. ✋ **Concept approval.** The Cast & concept tab shows each drawing with scores, references, defects, drawing plan; actions: *Use anyway*, *Reject and redraw*, *Redraw with a note*, *Generate new candidates*, *Use from library*, *Generate test frames with selections*.
+8. **voice**: TTS per scene, word timings (provider timestamps or aligned from audio silences), pronunciation respelling.
+9. **shots**: director splits scenes into shots (who stands where, gesture, expression, camera, on-screen text, optional screen content, speech bubbles, map/flag/formula recipes). Code then fixes staging (physics of gestures, framing, name tags on first appearance, shot-size variety).
+10. **keyframes**: vector: draw props/backgrounds not yet drawn, then animation lint → replans scenes with defects; draft frame review. Raster: generate images.
+11. **clips** (mixed/animated): AI video per shot. Clip identity check for card characters.
+12. **timeline**: assemble visuals, voice, captions, music, sfx, transitions. 
+13. ✋ **Preview approval** (Shots tab). Draft review scores every frame against a checklist: score = 10 − 3 per major failure − 1 per minor; a scene passes at **8**. Below-bar scenes are replanned up to 3 rounds; remaining below-bar scenes block the render until you approve anyway.
+14. **render**: Remotion in headless Chrome with chunk cache (resumes after crash), loudnorm to −14 LUFS. One render per machine at a time.
+15. **package**: YouTube title, description with chapters (first at 0:00, ≥10 s apart, ≥3), tags, thumbnail text, 1280×720 thumbnail.
+16. **short**: best 20–60 s as 9:16 (skipped for vertical episodes).
+17. **review**: final frame review → lessons ledger (rules later episodes follow).
+
+## CLI
+
+```sh
+pnpm ys episode new --topic "Ottoman coffeehouse bans" --lang en --minutes 3 --motion vector --budget 5 --manual
+pnpm ys episode run <id> --until script      # script only, no media spend
+pnpm ys episode show <id>
+pnpm ys episode approve <id> script          # then: pnpm ys episode run <id>
+pnpm ys episode approve <id> concept
+pnpm ys episode approve <id> preview
+pnpm ys episode run <id>                     # resumes; --from <stage> regenerates downstream (can cost)
+```
+
+Options: `--tier`, `--clips`, `--style`, `--style-pack`, `--line`, `--voice`, `--vertical`, `--series`, `--presenter <bankId>`, `--with <ids>`, `--card <charIds>`, `--side-views`, `--world`, `--no-captions`, `--no-qa`, `--no-realism`, `--no-reverse-views`, `--no-set-dressing`, `--manual`. Stage names: style story script voice shots keyframes clips timeline render. Without `--manual` the CLI auto-approves script and concept; the preview gate still waits if any scene is below 8.
+
+## Good practice
+
+- Start with `--manual` (or Studio) and `run --until script`: reading the script is free of media cost.
+- Keep the topic specific; add a style hint rather than a pack when unsure; check the style gallery for samples.
+- For a series, reuse the same pack, presenter and voice.
+- Raise budget only for raster modes; vector spend is mostly agent usage.
+- Leave Reality check on for real people and objects.
+- After approvals, long runs (3–30 min of render for a 3-min episode; hours for 14 min) should be monitored through the Activity tab, not restarted.
+
+
+---
+
+<!-- skill: avf-video-review-and-fix · Inspect, approve, repair, re-render and publish an AI Video Factory episode: the gates, the Shots review workspace, re-creating shots with a note, redrawing, switching captions/sfx/music/3D, replaying, outputs, deleting. -->
+
+# Review, fix and publish an episode
+
+Open `/episodes/<id>`. The **next-action panel** above the stage rail says what is waiting. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity.
+
+## Script tab
+- Edit each scene's narration (editor per scene; *undo narration edit* exists). Toggle research sources; *Rewrite with sources* re-writes the script from collected claims (Claude usage, reopens approvals).
+- *Generate script* if none; *Script OK → Go to concept* approves; *Revoke approval* reopens.
+- Footage and film episodes show their own edit/treatment here (see `avf-footage-youtube-film`).
+
+## Cast & concept tab
+- Shows chosen candidate per character/place, quality-gate panel (recognisable x/10, fidelity x/10, limbs x/10, attempts, what a blind viewer saw, references, plan, defects).
+- Per drawing: *Use anyway* (accept a rejected one), *Reject and redraw* (optionally with a note for the illustrator, e.g. "horse on four legs, side view"), *Reuse character from library*. A human rejection draws a new derived key; the shared library is never overwritten.
+- Toggle *Reality check*; episode-level voice and motion can be changed here before approval.
+- *Generate new candidates*, *Generate test frames with selections* (raster).
+- *Concept OK → Produce the video* approves.
+
+## Shots tab (the review workspace)
+- Shot cards with preview frames, scores, issues. Vector frames appear as soon as a shot's props are drawn.
+- **Viewing source**: Code preview (current timeline, no loudness pass), Main video, Short. Findings seek their own export; Short times are not mapped to the full episode.
+- Quality issue board: Open / Needs a fix / Reviewed / Accepted; previous/next unresolved; *Inspect issue*; *Select shot for correction* only prepares a selection and a note, nothing is queued.
+- Shot details: checklist with evidence (failures first), refs sent (`References`, one image per character vs character sheet), identity score, description, camera.
+- **Waiting banner**: "Waiting for your render approval". If scenes are below the 8 bar it lists them with worst frame score or unreviewed count; options: re-create them, or *Approve anyway and render*.
+- *Select weak shots* then *Re-create*: fixes in bulk with no note (the review findings go along automatically). Shift-click selects a range.
+- **Re-create with a note** (vector only; before or after render): write the change ("the map should show 1453 with Ottoman and Byzantine states highlighted"), press *Re-create*. The director re-plans only those scenes, sees the current frames, new props are drawn, re-planned scenes are reviewed once, only changed scenes re-render. A changed look needs a new prop id (the app handles it). Revokes preview approval.
+- *Redraw* (new seed) for selected frames in raster modes.
+- *Play without rendering*: browser playback of the whole timeline, free.
+- *Approve and render* starts the render job.
+
+## Overview tab
+- Facts, player, *Download MP4*, subtitles, thumbnail, vertical Short, YouTube package (copy buttons), quality review (average score, weak frames, most common issues, lessons), script-doctor notes.
+- Switches on a rendered episode: **Subtitles in the video** (`set-captions`), **Sound effects** (`set-sfx`), **Music** (`set-music`), **3D scene** (`set-world`), vertical Short (`set-short`), *Render again*. Captions/sfx/music/Short re-render without new approval and cost nothing; the 3D switch reopens the timeline, render, Short and review, removes preview approval and needs a fresh approval.
+- Audit buttons: audit render, audit voice, compare style (free).
+
+## Typical repair recipes
+
+| Problem | Fix |
+|---|---|
+| A drawing looks wrong or off-model | Cast & concept → Reject and redraw with a note, then re-run; for a rendered video use Shots re-create |
+| A shot is boring, empty or cut off | Shots → select shot → Re-create with a note about staging |
+| Narration wording or facts | Script tab edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
+| Wrong pronunciation | Pronunciation panel (pronunciation dictionary) then re-run voice |
+| Subtitles/music/sfx wrong | Overview switches; free re-render |
+| Render died midway | `episode run <id>` again: finished chunks resume |
+| Need another style | Create a new episode in the same series; do not mutate a rendered one |
+
+## Delete
+Trash on an episode card or `episode_delete`: asks first, removes state, video, Short, thumbnail, srt, render cache, stills, sfx, music. Library drawings, shared asset cache and cost ledger stay. Refused while a job runs.
+
+## Outputs on disk
+`.data/episodes/<id>/` has `<id>.mp4`, `<id>.short.mp4`, `<id>.jpg`, `<id>.srt`, `<id>.youtube.txt`.
+
+
+---
+
+<!-- skill: avf-footage-youtube-film · The three non-topic video kinds in AI Video Factory: a vertical Short edited from the user's own clips/photos, Shorts mined from a YouTube video (yt-dlp analysis), and a motion-graphics film from a brief. Inputs, steps, gates, editing UI and CLI. -->
+
+# Footage Short, YouTube analysis, motion-graphics film
+
+All three are episodes created from `/create/video` tabs (or `?kind=footage|youtube|motion`). They reuse voice, timeline, render, package and Short stages. Redrawing and shot re-create are off for them.
+
+## 1. Short from your footage (`kind=footage`)
+
+Always 1080×1920. Inputs: up to 20 videos/images (mp4, mov, webm, mkv, m4v, jpg, jpeg, png, webp; ≤1 GB each), optional brief, up to 8 on-screen texts (60 chars each, used verbatim; the editor adds hook and CTA itself), length 15–180 s (default 30), language, voice, budget; switches: AI narration, transcribe speech, burned-in subtitles, music, sfx.
+
+Steps: **scan** (2–12 frames per video, ≤40 in total; word-timed transcript via local whisper.cpp if `YS_WHISPER`+`YS_WHISPER_MODEL`, else ElevenLabs Scribe ≈ $0.40/h) → **edit** (`footage-editor` agent sees frames + transcript: beats of 1–4 parts with source range, crop focus, `cover`/`contain` framing, sound original/ambient/mute; narration; texts) → ✋ **script gate** → voice → timing (fits target; never cuts through kept speech; narration beats duck original speech to ambient) → **cut** (FFmpeg, 9:16; a cheap vision agent checks each new part's crop and re-cuts if the subject is cut, one round) → timeline → ✋ **preview gate** → render + package (cover = a frame from the Short itself).
+
+Script tab = edit UI before approval: reorder/remove/add beats and parts, in/out points, image length, crop focus, framing, sound (silent sources locked), mood, narration, overlay text/kind/place/beat. Edits are local until *Save the edit*; unsaved edits lock approval. Approving runs straight to the preview gate.
+
+```sh
+pnpm ys episode new --footage trip.mp4 --footage sunrise.jpg --sec 30 --topic "brief" --overlay "Best morning ever" --lang en --manual
+```
+Flags: `--no-narration --no-transcribe --no-captions --no-qa --voice --budget(5)`.
+
+## 2. Shorts from a YouTube video (`kind=youtube`)
+
+For videos the user owns or has rights to (the form requires a rights checkbox). Needs `yt-dlp` (`YS_YTDLP`) and FFmpeg; ≤90 min (`YS_YOUTUBE_MAX_MIN`), no live streams. Inputs: URL, note, candidates 1–12 (6), min/max Short length (20/60, within 15–180), language of report, transcribe switch, captions/music/sfx for Shorts.
+
+Run: download once (kept in library) → captions (hand-written first, never machine translations) or STT → scene cuts, frames, silences → `youtube-analyst` per ~6 min window (contact sheets + words + replay-graph heatmap + chapters) → `youtube-curator` ranks → edges snapped to word boundaries. No gates and no render. Interrupted runs resume from finished windows.
+
+Result is the **Analysis** tab: ranked candidates (hook, score, YouTube time links), scene log (energy/quality), cut suggestions. Tick candidates → **Make Shorts from the picked**: each becomes a footage Short episode (original speech as captions, hook as text, own approval before render; with `--review` it stops at the script gate for editing).
+
+```sh
+pnpm ys episode new --youtube https://youtu.be/<id> --count 6 --min 20 --max 60 --lang en
+pnpm ys episode run <id>
+pnpm ys episode show <id>
+pnpm ys episode shorts <id> --candidates c1,c3 [--review] [--no-music]
+```
+Models for analyst/curator are set per agent on the Configuration page; an ACP agent (e.g. `agy`) makes them free.
+
+## 3. Motion-graphics film (`kind=motion`)
+
+No people, no drawings. Inputs: **brief** (the only source of figures; any number not in the brief gets an "illustrative data" badge), length 10–180 s (30), 16:9 or 9:16, language, up to 6 brand colours (accent is one of them), up to 12 logo/screenshots (jpg/png/webp), narration off by default (then no voice and no paid API), music, sfx.
+
+The `motion-director` agent writes the whole film as JSON in one call (bpm 88–140; rhythm sheet hook/build/stop/peak/resolve; scenes in beats, each a single language: kinetic type, data, diagram, grid/montage, field, object; transitions cut/flash/flip/flood/iris/whip/push; camera still/push/pull/drift/punch). Code never runs model code. Code normalizes (readable text, fit, palette contrast 4.5:1) and lints rhythm; findings go back to the director once. ✋ Script gate shows the rhythm sheet, scenes and findings; **Remake with a note** sends a note to the director. Then timing, timeline, score and sfx, per-scene preview frames scored by `film-critic` (pass at 8; below-bar scenes revised once if narration is off), ✋ preview gate, render, package, Short from a 16:9 film.
+
+```sh
+pnpm ys episode new --film --topic "brief with real numbers" --sec 30 --color "#2563eb" --asset logo.png [--vertical] [--narration --voice <id>]
+pnpm ys episode run <id>
+```
+Writing a good brief: say what the film claims, give exact figures with units, name sections (problem, solution, proof, call to action), list brand colours. Fixture without agents: `pnpm motion:film`.
+
+## Which one to pick
+
+| User has… | Use |
+|---|---|
+| Raw clips/photos and wants a vertical edit | Footage Short |
+| A long YouTube video | YouTube analysis, then make Shorts |
+| Only a message and some numbers/logo | Motion-graphics film |
+| A subject to explain with illustration and voice | `avf-video-from-topic` |
+
+
+---
+
+<!-- skill: avf-media-studio-tools · AI Video Factory's Media Studio: projects, photos, character identity cards, game assets with atlas export, 3D models (GLB), the shared gallery and the character bank. Forms, stages, gates, budgets, CLI and MCP. -->
+
+# Media Studio (projects, photo, character, game assets, 3D)
+
+Everything lives in a **Project** (`/projects`). Creating from `/create/<kind>?project=<id>` preselects it. A **work** has stages, a lock (one run at a time), a USD cap for paid media, and outputs saved to the **shared gallery** (`/library`, filters all/photo/character/game-asset/model3d; API `/api/gallery?kind=`). Failed or stalled works are never restarted automatically; use *Retry*/*Resume* (asks for a budget cap again). Work pages show live stage, model/provider, elapsed time, heartbeat; stalled after 15 min without heartbeat.
+
+Budget rule: only paid image generation counts toward a work's cap; LLM agent costs are shown separately. Estimates show "~$ (capability) · provider" before running; no provider → "No suitable image provider found".
+
+## Photo (`/create/photo`)
+Stages brief → prompt → generate → review. Fields: mode (single, variations, batch), image prompt, batch prompts (one per line), count, aspect ratio (16:9, 9:16, 1:1), size preset (currently Medium is used), style pack + *Lock the selected pack's style*, *Improve the prompt before generation* (art-director agent), up to 4 ready character cards, up to 4 gallery reference photos (`i2i_multiref`), budget cap. Button *Create*.
+CLI: `pnpm ys photo new <project> --prompt "…" --budget 1 [--mode variations|batch --count 3 --batch-prompt "…"] [--character id] [--ref itemId] [--dry-run]`, `photo run <project> <work>`.
+
+## Character (`/characters`, `/create/character`)
+Shared character record: name, appearance/identity, distinctive features (comma separated), reference text, style pack/art style. A **card** = front/side/back views + 4 expressions + 4 poses. It stays **draft until a person approves it in Studio**; only approved cards are used as references by photo, game-asset and realistic video (`--card`). Characters also have a *video drawing* (vector SVG): *Create video drawing from card*. The Characters page shows both and the character bank (presenter/mascot).
+CLI: `character list`, `character create --name "Mina" --desc "short dark hair, blue jacket"`, `character new <project> --character <id> --budget 2`, `character run <project> <work>`; bank: `bank list`, `bank add --name --desc --pack <pack> [--line --role --reference]` (Claude ≈ $0.15–0.35, gate-checked), `bank mascot <id> --series "S" [--remove]`, `library [--backfill]`.
+
+## Game assets (`/create/game-asset`)
+Stages brief → prompt → generate → transparency → review → atlas → export. Fields: asset names (one per line, 1–30), set description, type (icon, item, tile, ui), item count, **style source** (a style description OR a style lock; required, no default), optional approved character card, chroma-key colour (magenta default), padding (2 px), atlas size (default 2048, max 4096 single page), budget cap.
+Flow: generation → code removes background (transparent PNGs) with QC flags → ✋ **review approval** in Studio (accepting also accepts QC-flagged items, recorded `userAccepted`; failed/unknown items without usable PNG block export by name) → deterministic MaxRects BSSF atlas → files `manifest.json` (TexturePacker/Phaser compatible), `sheet.png`, `preview.png`.
+Unknown results stay blocked until explicitly retried by item index.
+CLI: `game-asset new <project> --asset-name "Potion" --style "pixel art" --max-cost-usd 2 --count 30 [--dry-run]` (dry-run creates nothing and calls nothing), `game-asset run <project> <work> [--retry-item 0]`, `game-asset export <project> <work> --output-dir dir` (no paid calls, approved atlas only).
+
+## 3D model (`/create/model3d`)
+Stages plan → build → review. One prompt for one simple object, optional style pack/character style/palette from a photo. `model3d-designer` agent returns a bounded JSON recipe (≤64 parts, ≤16 groups; box, cylinder, sphere, cone, torus; colour, roughness, metalness). Model code never runs; code builds the three.js scene and exports binary **GLB** in Node. No paid media call. Work waits at the **preview gate**: rotatable preview (drag, scroll, *Reset camera*), *Download GLB*, *Rebuild*, *Approve model*. Aim is shape/colour/proportion for simple objects, not photorealism.
+CLI: `model3d new <project> --prompt "wooden treasure chest with brass bands" [--style-pack id] [--approve]`, `model3d run|approve <project> <work>`.
+
+## Video from the same projects
+`/create/video` with a platform preset creates a `video` work linked to the episode and an `auto-video` project; the selected approved characters carry their style into the cast. Projects → *Move to projects* promotes auto projects; *Place existing videos in projects* migration has preview/apply/undo.
+
+## Gallery and character bank use
+Gallery items carry tags (`game-asset`, `atlas:<id>`, kind, QC); processed PNGs are separate items with a parent link to the source. Use gallery items as photo references by selecting them in the form.
+
+## MCP twins
+`work_create` (kind + fields, `startRun`), `work_run`, `work_approve`, `work_cancel`, `work_outputs` (can export atlas into an allowed dir), `work_list/show`, `gallery_list`, `gallery_get_image`, `bank_list/show/add`, `styles_list`. See `avf-cli-and-mcp`.
+
+
+---
+
+<!-- skill: avf-settings-and-models · Configure AI Video Factory: the Configuration center (providers, OpenAI-compatible/OmniRoute, ACP agents, model catalog, task routing, per-agent models), keys and env, pricing, costs, rules, lessons. Use before the first run and when a model or provider is missing. -->
+
+# Settings and model configuration
+
+Precedence for every setting: **shell env > Studio panel > `.env` > code defaults** (per-field reset back). Keys entered in the panel go to `.data/secrets.json` (0600), are write-only, never shown again, and can be disabled with `YS_STUDIO_ALLOW_SECRETS=0`. **Never ask the user to paste a secret into chat or write one into a repo file.**
+
+## Pages
+| Page | Purpose |
+|---|---|
+| `/settings/agents` (Configuration) | 1 Providers → 2 Model catalog → 3 Task routing; Connections tab (per-agent models); ACP agents; ComfyUI workflows; CLI model refresh |
+| `/settings/pricing` | Provider prices (integer micro-dollars internally) |
+| `/settings/costs` | Spend ledger (paid media vs agent usage; orphan entries listed) |
+| `/settings/rules` | Quality constants read from the code (gate thresholds, review bar, limits) |
+| `/settings/lessons` | The learned rule book the agents follow |
+| `/settings/dev-tools` | Installs optional 3D skills/MCP for coding sessions (not used by video production) |
+
+## Agents vs providers
+- **Agents** (LLM roles: screenwriter, director, vector-designer, asset-gate, scene-critic, packager…) run on Claude (Agent SDK, uses Claude Code login or `ANTHROPIC_API_KEY`), on an **ACP agent** (`acp:<backend>:<model>`: Antigravity `agy acp`, Codex `codex-acp`, OpenCode, claude-code-acp), or on an OpenAI-compatible chat model (`openai:<instance>:<model>`). Tiers: `YS_MODEL_CREATIVE/FAST/CHEAP`.
+- **Media providers** produce pixels/audio: fal (FLUX, Kontext, Seedream, Kling, MiniMax, Seedance…), Gemini (image, TTS), ElevenLabs (voice, sfx, music, Scribe STT), local ComfyUI, Codex CLI image (`YS_IMAGE_CLI=codex`, subscription quota, up to 4 refs), local macOS `say` TTS (`YS_TTS_LOCAL=say`), local whisper.cpp STT, OpenAI-compatible instances (t2i, i2i `/v1/images/edits`, tts, video). A provider without a key is disabled.
+- Agents write prompts and plans; providers generate media. Claude is text-only for raster work.
+
+## Providers tab
+- **OpenAI-compatible instance** (Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, Together): id, base URL, billing `free` (local/subscription) or `paid` with explicit unit prices, capabilities chat / t2i / i2i / tts (needs `ttsVoice`) / video, **Max references** (`i2iMaxRefs`, default 3; use 1 for servers that take one image so the character sheet merges into one image). *Fetch models* calls free `GET /v1/models`; it never guesses capabilities. Keys: `OPENAI_COMPAT_KEY__<ID>`.
+- Network safety: loopback accepts http/https; remote needs HTTPS on 443 and an allow-listed host or `YS_ALLOWED_REMOTE_HOSTS` / `YS_ALLOW_REMOTE_URLS=1`. `OMNIROUTE_URL` and `COMFYUI_URL` must be loopback unless `YS_ALLOW_REMOTE_URLS=1`.
+- Legacy `OMNIROUTE_URL/KEY/IMAGE_MODEL/I2I_ENABLED` still work; the panel offers a one-click move to an OpenAI-compatible instance that carries the key.
+- **Test** buttons make no paid generation calls (versions, loopback/metadata only). Same check from terminal: `pnpm ys doctor`, `pnpm ys providers`.
+
+## ACP agents
+Add Antigravity (agy), Codex, OpenCode, or any command. A non-preset command runs only if its full command line is in `YS_ACP_COMMANDS` (semicolon separated) in the environment that starts Studio/CLI; permission-bypass flags (`--yolo`, `--dangerously-skip-permissions`, `--auto-approve`) are always refused. *Find models* reads models, thinking levels and image support from the agent itself (no prompt). Runs happen in an empty temp folder, tool permission requests are refused, any tool call ends the call. Cost recorded as 0 (uses the agent's own quota). Image-reading roles need an agent that "takes images".
+
+## Task routing (step 3)
+Every step is a plain-language *task* (style, story, script, cast, pronounce, drawing, asset-check, shot-plan, frame-review, package, footage-edit, youtube-analysis, motion-film, model3d; media: image t2i, image-ref i2i_multiref, speech tts, transcribe stt, clip i2v). Pick a **main model** + up to two **fallbacks** from the catalog. LLM tasks try fallbacks in order on failure; media tasks use the list as provider order. **Paid fallbacks are skipped unless the task's "also try paid fallbacks" switch is on (default off)**; the main model is always allowed. Precedence: the job's own choice > one agent's model (Connections tab) > task routing > tier default. Tasks marked *needs image reading* must use a vision-capable model. Terms explained in the UI: t2i = text to image, i2i_multiref = image from reference images, tts = text to speech, stt = speech to text, i2v = image to video. Saved in `settings/routing.json`.
+
+## Per-agent models (Connections / Models list)
+Every agent has a default tier. The list is grouped (Story and script, Vector drawing, Checks and learning, Image mode, Publishing, Footage, YouTube, Motion film, 3D model). Header pickers apply to a group; *Apply one model to everything*; *Reset all to defaults*. Changes save immediately and apply from the next run. *Refresh all models* refetches CLI model lists (no quota); selections removed from a CLI fall back to defaults.
+
+## Budget thinking
+- Free: vector video agents on ACP, motion film without narration on ACP, game-asset/photo only through subscription or local providers priced 0, music/sfx/Short/thumbnail/render.
+- Paid: ElevenLabs voice, fal/Gemini images and clips, STT via Scribe.
+- `pnpm ys plan --cap t2i|i2i_multiref|i2v|tts|stt --duration 5` shows router ranking without spending.
+- Costs are integer micro-dollars; the budget cap blocks only paid media; agent usage never stops a call.
+
+## Typical setups
+1. **No paid media**: Claude login (or ACP agy) for agents, vector mode, Gemini TTS or macOS `say` or local OmniRoute `tts`, no keys.
+2. **OmniRoute everywhere**: instance with chat, t2i, i2i (Max references 1 if needed), tts; route tasks to it; keep paid fallbacks off.
+3. **Photoreal**: image provider key + still/mixed mode + identity cards.
+4. **Render browser**: if Remotion's Chromium hangs at start, set `YS_BROWSER_EXECUTABLE` to a Chrome/Chrome-for-Testing/Chromium-based binary (macOS 26.5 issue).
+
+
+---
+
+<!-- skill: avf-cli-and-mcp · Drive AI Video Factory without the browser: every `pnpm ys` command and the 36 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply. -->
+
+# CLI and MCP reference
+
+Run from the repo root. `pnpm ys --help` prints everything (Turkish). The CLI prints Turkish; Studio can show either language. Jobs started by the Studio run as detached CLI children and survive Studio restarts; CLI runs show up live in Studio.
+
+## Setup and checks (free)
+```sh
+pnpm install; cp .env.example .env
+pnpm ys doctor [--json] [--check-local]   # tools and effective settings, no secrets, no spend
+pnpm ys providers                          # active/skipped providers
+pnpm ys plan --cap t2i --duration 5        # router ranking, no spend
+pnpm ys styles                             # 64 packs; styles samples [pack…] draws missing samples (paid, ~$0.2–0.3/pack)
+pnpm ys cost [--episode id]
+pnpm ys version
+pnpm ys render-demo                        # local Remotion test, no API
+pnpm studio                                # UI on :3100
+```
+
+## Episodes
+```sh
+pnpm ys episode new --topic "…" [--lang tr --minutes 3 --motion vector|still|mixed|animated --tier economy --budget 10 --clips 0.2 --style "…" --style-pack auto --line flat --voice <id> --vertical --series "S" --presenter <bankId> --with a,b --card c1,c2 --manual --no-qa --no-realism --side-views --world --no-reverse-views --no-set-dressing --no-captions]
+pnpm ys episode new --footage a.mp4 --footage b.jpg [--sec 30 --topic … --overlay "…" --no-narration --no-transcribe]
+pnpm ys episode new --youtube <url> [--count 6 --min 20 --max 60 --no-transcribe]
+pnpm ys episode new --film --topic "…" [--sec 30 --vertical --color "#hex" --asset logo.png --narration --voice id]
+pnpm ys episode run <id> [--until <stage>] [--from <stage>] [--only <stage>]   # stages: style story script voice shots keyframes clips timeline render
+pnpm ys episode show <id>                  # status, gates, scenes below the 8 bar
+pnpm ys episode approve <id> script|concept|preview
+pnpm ys episode select <id> c1=2           # pick concept candidate
+pnpm ys episode preview <id>               # test frames from the selected references
+pnpm ys episode rewrite-script <id>        # script with sources (Claude)
+pnpm ys episode shorts <id> --candidates c1,c2 [--review] [--no-music]
+pnpm ys episode audit|audit-voice|compare-style <id>   # free audits of existing output
+pnpm ys lessons [--curate]
+```
+Resume = run again. `--from` regenerates a stage and everything after it (may cost). `--only render` renders alone. A run lock allows one run per episode; a stale lock is taken over only if its owner is provably dead.
+
+## Media Studio
+```sh
+pnpm ys photo new <project> --prompt "…" [--budget 1 --dry-run --mode variations|batch --count 3 --batch-prompt "…" --character id --ref itemId]
+pnpm ys photo run <project> <work>
+pnpm ys character list|create --name --desc|new <project> --character <id> --budget 2|run <project> <work>
+pnpm ys game-asset new <project> --asset-name "…" --style "…" --max-cost-usd 2 [--count 30 --dry-run]
+pnpm ys game-asset run <project> <work> [--retry-item 0]; pnpm ys game-asset export <project> <work> --output-dir dir
+pnpm ys model3d new <project> --prompt "…" [--style-pack id --approve]; model3d run|approve <project> <work>
+pnpm ys bank [list]; bank add --name --desc --pack [--line --role --reference]; bank mascot <id> --series "S" [--remove]
+pnpm ys library [--backfill]
+pnpm ys image|video|tts|sfx|music …        # raw gateway calls (paid unless provider is free); use --provider to pin
+pnpm ys skills [list|install]              # optional 3D skills for coding sessions
+pnpm ys skills avf [list|install] --agent claude,codex,opencode,antigravity|all [--project] [--dir path]   # installs THESE skills (skills/) into the chosen agent tools
+```
+Common options: `--tier ultra|economy|standard|premium`, `--quality draft|standard|hero`, `--aspect 16:9|9:16|1:1`, `--episode`, `--budget`, `--no-cache`, `--no-local`, `--provider`.
+
+## MCP server
+Start: `pnpm mcp` (stdio default). Optional Streamable HTTP: `--http` or `YS_MCP_HTTP=1`, bound to `127.0.0.1:${YS_MCP_HTTP_PORT:-8765}` with Host/Origin allow-list (`YS_MCP_HOSTS`) and bearer token `YS_MCP_HTTP_TOKEN`. Register in Claude Code: `claude mcp add ai-video-factory -- pnpm --dir <repo> mcp`.
+
+Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank reference images, atlas exportDir), `YS_FOOTAGE_MAX_MB`, `YS_MCP_MAX_BUDGET_USD` (cap across episodes and paid works), `YS_MCP_LOCALE` (en|tr). Secrets are never returned (`hasKey` booleans only). Tools take an optional `wait` (seconds) with progress notifications; detached runs use a cleaned env.
+
+| Area | Tools |
+|---|---|
+| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free), `episode_create`, `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script`, `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
+| Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list`, `gallery_get_image` |
+| Works | `work_list`, `work_show`, `work_create` (`startRun` false by default), `work_run`, `work_approve`, `work_cancel`, `work_outputs` |
+| Settings | `styles_list`, `settings_models_get`, `settings_models_set` (`merge`), `settings_providers_get` |
+| Resources | `ys://episodes`, `ys://episodes/{id}`, `ys://bank`, `ys://gallery`, `ys://works/{id}` |
+
+`episode_create` does not start production unless `startRun: true` (then runs `--until script`). Prefer: estimate → create → run until script → show → (user approves) → approve → run.
+
+## Agent playbook (same on every surface)
+1. `doctor` and `providers` once per session.
+2. Estimate and state cost; confirm the cap.
+3. Create with manual gates; run to script; show the script to the user.
+4. Approve a gate only on the user's word; run; poll status (`episode show` / `episode_status`).
+5. Fix with re-create or switches; fetch outputs and report absolute paths.
+
+
+---
+
+<!-- skill: avf-troubleshooting · Diagnose AI Video Factory problems: stuck or stalled runs, locks, render crashes, browser/Chrome errors, missing ffmpeg/yt-dlp/Manim, provider and quota errors, scenes below the review bar, Studio not loading, and what to check first. -->
+
+# Troubleshooting
+
+First: `pnpm ys doctor` (free), then `pnpm ys episode show <id>`, then the episode's **Activity** tab (warnings and errors filter; raw process output at the bottom).
+
+| Symptom | Cause and action |
+|---|---|
+| Studio page won't load / "Host not allowed" | Studio binds 127.0.0.1 and accepts only localhost, 127.0.0.1, [::1] or `YS_STUDIO_HOSTS`. Start with `pnpm studio` |
+| Status "Stalled" | No heartbeat for 15 min: process died or PC slept. Nothing restarts automatically. Check the lock is gone, then run again (`episode run <id>` or *Resume*); finished work is kept |
+| "A run is already active" / lock error | A live run holds the per-episode lock. Wait, cancel the job (Studio job cancel / `episode_cancel`), or if the owner is dead it is taken over; an unreadable lock file refuses runs (`err.lock.invalid`) |
+| Action refused with busy | Every state change is refused while a job runs; wait for it to end |
+| Render dies at X % | Chrome crash or memory: render retries once (half concurrency, or software GL); just run again and finished chunks resume. Stall of 5 min without progress is cancelled and retried |
+| `browser has disconnected`, `Target closed`, Chromium never renders | Set `YS_BROWSER_EXECUTABLE` to a working Chrome/Chrome for Testing/Chromium-based browser; error `err.render.browser` names the variable |
+| 3D figures or 3D scene fail, WebGL error | Needs GPU GL (`YS_RENDER_GL=angle`, default); retried once with `swangle`. Playing in Studio falls back to flat |
+| Two renders at once crash | Only one Remotion job per machine; wait |
+| `spawn ffprobe ENOENT` | ffmpeg not on PATH; install FFmpeg (the Remotion copy lacks the fps filter, clip normalization fails clearly) |
+| YouTube: yt-dlp missing, HTTP 403 | Install yt-dlp or set `YS_YTDLP`; 403 is retried once; live or >90 min videos are refused |
+| Manim boards missing | Optional: Manim + LaTeX not installed (`YS_MANIM`, `YS_LATEX_BIN`); shots just have no board |
+| Provider disabled / "No suitable image provider" | Key missing or capability not enabled. Settings → Configuration; `pnpm ys providers`; for OmniRoute enable the capability on the instance |
+| i2i fails or references ignored | Provider takes fewer references: set instance **Max references** (1 merges the character sheet into one image) |
+| 429 / 5-hour usage limit | Agent quota exhausted. A review where every batch failed is "unreviewed" (`err.review.unreviewed`): wait for quota and rerun; the stage stays open |
+| Render waits though preview looks fine | Scenes below the 8 bar or unreviewed frames: list under *shots.below*; re-create them or *Approve anyway* |
+| Final review "incomplete" | Missed frames get one more pass; rerun the review stage |
+| Script in the wrong language / names mispronounced | Episode language is fixed at creation; use the pronunciation dictionary and rerun voice |
+| Words on screen cut by subtitle band | Intended zones: top-left info card, name tags near heads, captions bottom (vertical safe zone 250/420 px) |
+| Drawing keeps failing the gate | Reject with a note, or turn Reality check off for stylised subjects (accepts fidelity-only failures) |
+| Budget stops media | Cap reached; raise the cap or switch to vector. Agent calls never stop for budget |
+| Episode missing in list | Index warning "records could not be read": refresh; broken JSON episodes are skipped |
+
+## Recovery rules
+- Rerun first, regenerate second. `--from <stage>` discards downstream results and may spend.
+- Never delete `.data/` pieces by hand; use Studio delete (keeps library/ledger) or the delete tool.
+- Asset library entries are content-addressed and shared: one episode's rejection creates a new derived key; it never edits shared drawings.
+- When reporting a failure to the user, give: episode id, stage, the exact error line from Activity, what you already retried.
+

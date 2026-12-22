@@ -490,6 +490,10 @@ YS_MCP_HTTP_TOKEN="uzun-rastgele-belirtec" pnpm mcp -- --http
 - **Dil (`YS_MCP_LOCALE`):** araç mesajları ve hataları varsayılan olarak İngilizcedir; Türkçe için `YS_MCP_LOCALE=tr` ayarlayın.
 - **Gizli bilgiler:** Gizli anahtar veya ACP ayarı yazma aracı sunulmaz. `settings_providers_get` yalnızca `hasKey: boolean` bildirir. Sunucu, Stüdyo gibi çalışma anı sağlayıcı çözümlemesi için `.env` ve panel sırlarını belleğe yükler ancak `.env`, `.data/secrets.json` veya `OPENAI_COMPAT_KEY__*` değerlerini asla dışa açmaz veya döndürmez; tüm günlük, hata, kaynak ve çıktıları `redactSecrets()` süzgecinden geçirir.
 
+## Yapay zekâ ajanları için skill'ler
+
+[`skills/`](skills/README.md) klasörü, bir yapay zekâ ajanına (Claude, Codex, browser-use ajanı veya tarayıcı eklentisi) yukarıdaki her şeyi kullanmayı öğreten dokuz skill içerir: Studio formları ve onay kapıları, CLI, MCP araçları, modeller ve maliyetler. `skills/ALL-IN-ONE.md` aynı içeriğin tek dosyalık halidir (`node scripts/build-skills-bundle.mjs` yeniden üretir).
+
 ## Dokümanlar
 
 Ayrıntılı rehberler İngilizce tutulur; proje planı Türkçedir.
