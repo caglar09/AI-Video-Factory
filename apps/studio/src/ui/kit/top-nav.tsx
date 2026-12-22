@@ -36,12 +36,12 @@ export function UstMenu({ active, counts }: { active?: NavId; counts?: JobCounts
   };
   const badges = BADGES.filter(({ group }) => (counts?.[group] ?? 0) > 0);
   return (
-    <header data-part="ust-menu" className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-kit-line bg-kit-ground px-5 py-2.5 text-kit text-kit-text">
-      <Link href="/" className="kit-focus flex items-center gap-2 rounded text-base/5 font-semibold">
+    <header data-part="ust-menu" className="flex items-center gap-6 overflow-x-auto whitespace-nowrap border-b border-kit-line bg-kit-ground px-5 py-2.5 text-kit text-kit-text">
+      <Link href="/" className="kit-focus flex shrink-0 items-center gap-2 rounded text-base/5 font-semibold">
         <span aria-hidden="true" className="size-3 rounded-full bg-kit-accent" />
         {t("common.brand")}
       </Link>
-      <nav aria-label={t("common.nav")} data-part="ana-gezinme" className="flex flex-auto flex-wrap gap-1">
+      <nav aria-label={t("common.nav")} data-part="ana-gezinme" className="flex min-w-max flex-auto gap-1">
         {LINKS.map(({ id, href }) => {
           const current = active === id ? ("page" as const) : undefined;
           if (id !== "jobs" || badges.length === 0) {
@@ -62,8 +62,8 @@ export function UstMenu({ active, counts }: { active?: NavId; counts?: JobCounts
           );
         })}
       </nav>
-      <Link href={CONNECTIONS_HREF} aria-current={active === "settings" ? "page" : undefined} className={`kit-focus rounded-lg px-3 py-[9px] ${active === "settings" ? "text-white" : "text-kit-soft hover:text-kit-text"}`}>{t("common.nav.settings")}</Link>
-      <div role="group" aria-label={t("common.nav.language")} className="flex rounded-lg border border-kit-line text-kit-tiny">
+      <Link href={CONNECTIONS_HREF} aria-current={active === "settings" ? "page" : undefined} className={`kit-focus shrink-0 rounded-lg px-3 py-[9px] ${active === "settings" ? "text-white" : "text-kit-soft hover:text-kit-text"}`}>{t("common.nav.settings")}</Link>
+      <div role="group" aria-label={t("common.nav.language")} className="flex shrink-0 rounded-lg border border-kit-line text-kit-tiny">
         {LOCALES.map((l) => (
           <button key={l} type="button" lang={l} aria-pressed={l === locale} onClick={() => choose(l)} className={`kit-focus cursor-pointer px-2.5 py-2 uppercase first:rounded-l-[7px] last:rounded-r-[7px] ${l === locale ? "bg-kit-field text-white" : "text-kit-soft hover:text-kit-text"}`}>
             {l}
