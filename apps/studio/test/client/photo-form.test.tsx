@@ -112,9 +112,9 @@ describe("photo studio form", () => {
     expect(screen.getByLabelText("Proje")).toBeTruthy();
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A red bicycle";
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p1/works/w1"), { timeout: 4000 });
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p1/works/w1?detail=1"), { timeout: 4000 });
     expect(calls).toEqual(expect.arrayContaining(["/api/projects", "/api/characters/studio", "/api/gallery?kind=photo&limit=100&projectId=p1", "/api/projects/p1/works", "/api/projects/p1/works/w1"]));
-    expect(screen.getByRole("link", { name: /Galeriyi aç/ }).getAttribute("href")).toBe("/projects/p1/library");
+    expect(screen.getByRole("link", { name: /Galeriyi aç/ }).getAttribute("href")).toBe("/projects/p1?view=library");
     expect(JSON.parse(String(api.mock.calls.find(([url]) => url === "/api/projects/p1/works")?.[1]?.body))).toMatchObject({ input: { mode: "single", prompt: "A red bicycle", count: 1, tier: "economy", budgetUsd: 1 } });
   });
 
@@ -209,7 +209,7 @@ describe("photo studio form", () => {
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p1/works/w1"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p1/works/w1?detail=1"));
   });
 
   it("creates a project when none exists and reports work and project API errors", async () => {
@@ -263,7 +263,7 @@ describe("photo studio form", () => {
     await waitFor(() => expect(api.mock.calls.some(([url]) => url === "/api/gallery?kind=photo&limit=100")).toBe(true));
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/projesiz/works/w1"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/projesiz/works/w1?detail=1"));
   });
 
   it("ignores a gallery failure that arrives after unmount", async () => {
@@ -493,7 +493,7 @@ describe("photo studio form", () => {
     await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p1/works/w1"), { timeout: 4000 });
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p1/works/w1?detail=1"), { timeout: 4000 });
     expect(polls).toBe(2);
   });
 

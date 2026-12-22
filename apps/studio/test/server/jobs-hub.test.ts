@@ -66,14 +66,14 @@ describe("jobs hub", () => {
     await server.repo().save({ id: "ep-linked", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState);
 
     const hub = await hubLib.loadJobsHub("tr", "all", NOW);
-    expect(hub.items.find((item) => item.id === stalled.id)).toMatchObject({ title: "Evliya", status: "stalled", projectName: "Hub", href: `/projects/${project.id}/works/${stalled.id}`, logHref: `/projects/${project.id}/works/${stalled.id}` });
+    expect(hub.items.find((item) => item.id === stalled.id)).toMatchObject({ title: "Evliya", status: "stalled", projectName: "Hub", href: `/projects/${project.id}/works/${stalled.id}?detail=1`, logHref: `/projects/${project.id}/works/${stalled.id}?detail=1` });
     expect(hub.items.find((item) => item.id === stalled.id)!.activity).toHaveLength(12);
     expect(hub.items.find((item) => item.id === failed.id)).toMatchObject({ status: "error", error: expect.any(String) });
     expect(hub.items.find((item) => item.id === loose.id)).not.toHaveProperty("projectName");
-    expect(hub.items.find((item) => item.id === "ep-free")).toMatchObject({ kind: "video", status: "waiting", gate: "script", href: "/episodes/ep-free", logHref: "/episodes/ep-free#activity", activity: [] });
+    expect(hub.items.find((item) => item.id === "ep-free")).toMatchObject({ kind: "video", status: "waiting", gate: "script", href: "/videos/ep-free", logHref: "/videos/ep-free#activity", activity: [] });
     expect(hub.items.find((item) => item.id === "ep-new")).toMatchObject({ status: "draft", draftReason: "notStarted" });
     expect(hub.items.some((item) => item.id === "ep-idle")).toBe(false);
-    expect(hub.items.find((item) => item.id === linked.id)).toMatchObject({ href: "/episodes/ep-linked", logHref: "/episodes/ep-linked#activity", draftReason: "notStarted" });
+    expect(hub.items.find((item) => item.id === linked.id)).toMatchObject({ href: "/videos/ep-linked", logHref: "/videos/ep-linked#activity", draftReason: "notStarted" });
     expect(hub.items.some((item) => item.id === "ep-linked")).toBe(false);
     // Hata ve durdu aynı sırada sayılır.
     const ranks = hub.items.map((item) => RANK[item.status]!);
@@ -230,6 +230,16 @@ describe("jobs hub", () => {
     vi.setSystemTime(NOW + 3000);
     await expect(hubLib.loadJobsHubCached("tr")).rejects.toThrow("store down");
     await expect(hubLib.loadJobsHubCached("tr")).resolves.toBeTruthy();
+  });
+
+  it("includes a requested job outside the first page without changing the count", async () => {
+    const full = await hubLib.loadJobsHubCached("tr");
+    const last = full.items.at(-1)!;
+    for (const [job, expected] of [[last.id, last.id], ["missing", full.items[0]!.id], [full.items[0]!.id, full.items[0]!.id]]) {
+      const pinned = await hubLib.loadJobsHubCached("tr", "all", 1, { job });
+      expect(pinned.items.map((item) => item.id)).toEqual([expected]);
+      expect(pinned.counts).toEqual(full.counts);
+    }
   });
 
   it("returns more jobs when a larger limit is asked", async () => {
@@ -438,7 +448,7 @@ it("serves redacted logs and downloads, keeps legacy activity, and applies a pro
   const first = await (await get("limit=1")).json();
   const next = await (await get(`limit=1&cursor=${encodeURIComponent(first.nextCursor)}`)).json();
   expect(first.items[0].id).not.toBe(next.items[0].id);
-  const hub = await hubLib.loadJobsHub("en", "all", NOW, HUB_LIMIT, project.id);
+  const hub = await hubLib.loadJobsHub("en", "all", NOW, HUB_LIMIT, { project: project.id });
   expect(hub.items.map(({ id }) => id).sort()).toEqual([failed.id, legacy.id].sort());
   expect(hub.items.find(({ id }) => id === failed.id)).toMatchObject({ cardState: "error", error: "Demo rejected the key", failureAction: "connections", failureButton: "Fix in Connections" });
 });
@@ -462,9 +472,13 @@ it("shows a stopped job and a stopped video as stopped after Studio restarts, an
   expect(find("ep-stopped")).toMatchObject({ status: "draft", cardState: "stopped", draftReason: "abandoned" });
   expect(find("ep-broken")).toMatchObject({ cardState: "error", error: "boom", failureAction: "retry", failureButton: "Tekrar dene" });
 
-  const inbox = await hubLib.loadJobsHub("tr", "all", NOW, 5000, "projesiz");
+  const inbox = await hubLib.loadJobsHub("tr", "all", NOW, 5000, { project: "projesiz" });
   expect(inbox.items.map(({ id }) => id)).toEqual(expect.arrayContaining([loose.id, "ep-stopped"]));
   expect(inbox.items.some(({ id }) => id === stopped.id)).toBe(false);
+  // İstenen iş yalnız seçili projedeyse listeye girer.
+  const pick = async (job: string) => (await hubLib.loadJobsHub("tr", "all", NOW, 1, { project: "projesiz", job })).items.map(({ id }) => id);
+  expect(await pick(inbox.items.at(-1)!.id)).toEqual([inbox.items.at(-1)!.id]);
+  expect(await pick(stopped.id)).toEqual([inbox.items[0]!.id]);
   const res = await hubRoute.GET(new Request(`http://127.0.0.1:3203/api/jobs/hub?project=${project.id}`, { headers: TR }));
   expect((await res.json()).items.map(({ id }: { id: string }) => id)).toEqual([stopped.id]);
 });

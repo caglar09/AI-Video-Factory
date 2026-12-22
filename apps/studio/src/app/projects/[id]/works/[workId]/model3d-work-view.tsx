@@ -1,5 +1,6 @@
 "use client";
 
+import { toolHref } from "../../../../../lib/routes";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -119,7 +120,7 @@ export function Model3dWorkView({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href="/create/model3d" className="text-sm text-accent">← {t("model3d.back")}</Link>
+        <Link href={toolHref("model3d")} className="text-sm text-accent">← {t("model3d.back")}</Link>
         <div className="flex flex-wrap gap-2">
           {STAGES.map((stage) => {
             const label = work.done[stage] ? t("model3d.stageDone") : work.waitingFor === "preview" && stage === "review" ? t("model3d.stageWaiting") : t("model3d.stagePending");

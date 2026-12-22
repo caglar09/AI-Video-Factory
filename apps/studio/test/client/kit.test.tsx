@@ -842,9 +842,9 @@ describe("HataSatiri", () => {
     expect(onAction).toHaveBeenCalledWith("retry");
     const show = (action: "connections" | "models" | "wait", text?: string) => rerender(<LocaleProvider locale="tr"><HataSatiri failure={{ sentence: "Olmadı", action, button: text }} onAction={onAction} /></LocaleProvider>);
     show("connections");
-    expect(screen.getByRole("link", { name: "Bağlantılarda düzelt" }).getAttribute("href")).toBe("/settings/agents");
+    expect(screen.getByRole("link", { name: "Bağlantılarda düzelt" }).getAttribute("href")).toBe("/settings/connections");
     show("models");
-    expect(screen.getByRole("link", { name: "Görev modellerini aç" }).getAttribute("href")).toBe("/settings/agents");
+    expect(screen.getByRole("link", { name: "Görev modellerini aç" }).getAttribute("href")).toBe("/settings/models");
     // Cümleye özel düğme sözü, eylemin genel sözünün yerine yazılır.
     show("connections", "Sınırı düzelt");
     expect(screen.getByRole("link", { name: "Sınırı düzelt" })).toBeTruthy();

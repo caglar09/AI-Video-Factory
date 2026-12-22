@@ -1,3 +1,4 @@
+import { projectHref, toolHref, toolsHref } from "../../../lib/routes";
 import { WORK_KINDS_BY_ID, type WorkKindId, isCardApproved, isCardShaky, isCardUsable, type CharacterIdentityCard } from "@ys/core";
 import { stylePackOf } from "@ys/core/styles";
 import { VideoWorkInput } from "@ys/core/video-presets";
@@ -25,7 +26,7 @@ function videoTabHref(kind: string | undefined, project: string | undefined): st
   const query = new URLSearchParams();
   if (kind) query.set("kind", kind);
   if (project) query.set("project", project);
-  return query.size ? `/create/video?${query}` : "/create/video";
+  return toolHref("video", query);
 }
 
 export default async function CreateKindPage({
@@ -48,7 +49,7 @@ export default async function CreateKindPage({
   const sourceInput = sourceWork?.kind === kind ? sourceWork.input : undefined;
   const sourceVideoInput = kind === "video" ? VideoWorkInput.safeParse(sourceInput) : undefined;
   const sourceEpisode = sourceVideoInput?.success ? await repo().load(sourceVideoInput.data.episodeId).catch(() => null) : null;
-  const backHref = project ? `/projects/${encodeURIComponent(project)}` : "/create";
+  const backHref = project ? projectHref(project) : toolsHref();
   const backLabel = project ? t("projects.open") : t("create.back");
 
   if (kind === "video") {

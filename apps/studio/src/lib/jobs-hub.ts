@@ -1,3 +1,4 @@
+import { videoHref, workDetailHref } from "./routes";
 import "server-only";
 import { attemptsKey, isWorkMember, readMembers, readAttempts, safeLogActivity, CHARACTER_BANK_ID, CharacterRepository, INBOX_PROJECT_ID, isShownProject, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
 import { errorText, formatText } from "@ys/core/messages";
@@ -36,7 +37,7 @@ async function collectHub(locale: Locale, now: number) {
       if (episodeId) linked.add(episodeId);
       const episode = episodeId ? episodesById.get(episodeId) : undefined;
       const info = workStatus(work, { jobStatus: runningWorkIds.has(work.id) ? "running" : undefined, locked: lockedWorkIds.has(work.id), episode, now });
-      const workPage = `/projects/${work.projectId}/works/${work.id}`;
+      const workPage = workDetailHref(work.projectId, work.id);
       const failure = episode?.lastError ?? work.lastError;
       const card = cardState(episode ?? work, info.status);
       const failureView = card === "error" && failure ? await failureOf(storage, episode ?? work, failure, locale) : undefined;
@@ -59,8 +60,8 @@ async function collectHub(locale: Locale, now: number) {
         ...(draftReason ? { draftReason } : {}),
         ...(failureView ?? {}),
         at: work.heartbeatAt ?? work.lastError?.at ?? work.createdAt,
-        href: episode ? `/episodes/${episodeId}` : workPage,
-        logHref: episode ? `/episodes/${episodeId}#activity` : workPage,
+        href: episode ? videoHref(episode.id) : workPage,
+        logHref: episode ? videoHref(episode.id, "activity") : workPage,
         activity: safeLogActivity((work.activity ?? []).slice(-ACTIVITY_TAIL)),
       });
     }
@@ -83,8 +84,8 @@ async function collectHub(locale: Locale, now: number) {
       ...(status === "draft" ? { draftReason: Object.keys(episode.done).length ? "abandoned" as const : "notStarted" as const } : {}),
       ...(failureView ?? {}),
       at: episode.heartbeatAt ?? episode.createdAt,
-      href: `/episodes/${episode.id}`,
-      logHref: `/episodes/${episode.id}#activity`,
+      href: videoHref(episode.id),
+      logHref: videoHref(episode.id, "activity"),
       activity: [],
     });
   }
@@ -99,19 +100,31 @@ async function collectHub(locale: Locale, now: number) {
   return { items, projects: visibleProjects.map(({ id, name }) => ({ id, name })) };
 }
 
-/** Süzgeç sayılar hesaplandıktan sonra uygulanır, kesme (HUB_LIMIT) süzgeçten sonra yapılır. */
-function applyFilter(all: Awaited<Scan>, filter: HubFilter, limit = HUB_LIMIT, project?: string): HubData {
-  const items = !project ? all.items : all.items.filter((item) => project === INBOX_PROJECT_ID
-    ? !item.projectIds?.length : item.projectIds?.includes(project));
-  const matching = filter === "all" ? items : items.filter((item) => HUB_GROUPS[filter].includes(item.status));
-  const count = (...ids: WorkStatusId[]) => items.filter((item) => ids.includes(item.status)).length;
-  const approvalCount = items.filter((item) => item.cardState === "waiting").length;
-  return { items: matching.slice(0, limit), truncated: matching.length > limit, projects: all.projects, approvalCount,
-    counts: { running: count("running"), waiting: count("waiting"), error: count("error", "stalled"), draft: count("draft"), done: count("done"), total: items.length } };
+interface HubQuery {
+  /** Proje kimliği; `projesiz` hiçbir projede olmayan işler. */
+  project?: string;
+  /** Bağlantıyla gelinen iş: ilk sayfada olmasa da listeye girer. */
+  job?: string;
 }
 
-export async function loadJobsHub(locale: Locale, filter: HubFilter = "all", now = Date.now(), limit = HUB_LIMIT, project?: string): Promise<HubData> {
-  return applyFilter(await collectHub(locale, now), filter, limit, project);
+/** Süzgeç sayılar hesaplandıktan sonra uygulanır, kesme (HUB_LIMIT) süzgeçten sonra yapılır. */
+function applyFilter(all: Awaited<Scan>, filter: HubFilter, limit = HUB_LIMIT, { project, job }: HubQuery = {}): HubData {
+  const inProject = !project ? all.items : all.items.filter((item) => project === INBOX_PROJECT_ID
+    ? !item.projectIds?.length : item.projectIds?.includes(project));
+  const matching = filter === "all" ? inProject : inProject.filter((item) => HUB_GROUPS[filter].includes(item.status));
+  const items = matching.slice(0, limit);
+  if (job && !items.some((item) => item.id === job)) {
+    const wanted = matching.find((item) => item.id === job);
+    if (wanted) items.splice(limit - 1, 1, wanted);
+  }
+  const count = (...ids: WorkStatusId[]) => inProject.filter((item) => ids.includes(item.status)).length;
+  const approvalCount = inProject.filter((item) => item.cardState === "waiting").length;
+  return { items, truncated: matching.length > limit, projects: all.projects, approvalCount,
+    counts: { running: count("running"), waiting: count("waiting"), error: count("error", "stalled"), draft: count("draft"), done: count("done"), total: inProject.length } };
+}
+
+export async function loadJobsHub(locale: Locale, filter: HubFilter = "all", now = Date.now(), limit = HUB_LIMIT, query?: HubQuery): Promise<HubData> {
+  return applyFilter(await collectHub(locale, now), filter, limit, query);
 }
 
 type Scan = ReturnType<typeof collectHub>;
@@ -127,7 +140,7 @@ const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> => new Prom
  * Sayaç ve işler sayfası aynı anda sorduğunda tarama tekrarlanmasın diye tam listeyi 2 sn bellekte tutar.
  * Süren tarama da paylaşılır; 2 sn tarama bittiğinde başlar (yavaş taramada hep eski kalmasın).
  */
-export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all", limit = HUB_LIMIT, project?: string): Promise<HubData> {
+export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all", limit = HUB_LIMIT, query?: HubQuery): Promise<HubData> {
   let entry = cache.get(locale);
   if (!entry || entry.until < Date.now()) {
     const fresh = { until: Number.POSITIVE_INFINITY, scan: collectHub(locale, Date.now()) };
@@ -136,7 +149,7 @@ export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all
     // Tarama biter bitmez süre başlar; hata olursa bellek atılır, bir sonraki istek yeniden dener.
     fresh.scan.then(() => { fresh.until = Date.now() + 2000; }, () => { cache.delete(locale); });
   }
-  return applyFilter(await withTimeout(entry.scan, HUB_SCAN_MS), filter, limit, project);
+  return applyFilter(await withTimeout(entry.scan, HUB_SCAN_MS), filter, limit, query);
 }
 
 /** Yalnız testler için: bellekteki listeyi atar. */

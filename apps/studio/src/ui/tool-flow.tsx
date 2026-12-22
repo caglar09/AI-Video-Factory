@@ -1,5 +1,6 @@
 "use client";
 
+import { MODELS_HREF } from "../lib/routes";
 import { TOOL_FLOWS, taskById, type Billing, type ModelTaskId, type TaskView, type ToolId } from "@ys/core/model-tasks";
 import { useEffect, useState } from "react";
 import { useI18n } from "../app/locale-provider";
@@ -60,7 +61,7 @@ export function ToolFlow({ tool }: { tool: ToolId }) {
           );
         })}
       </div>
-      <a className="mt-2 inline-block text-xs text-accent underline" href="/settings/agents">{t("flow.change")}</a>
+      <a className="mt-2 inline-block text-xs text-accent underline" href={MODELS_HREF}>{t("flow.change")}</a>
     </details>
   );
 }

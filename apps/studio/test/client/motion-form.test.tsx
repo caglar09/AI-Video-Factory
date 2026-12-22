@@ -67,7 +67,7 @@ describe("hareketli grafik filmi formu", () => {
       motion: { uploads: [], sec: 30, vertical: false, colors: ["#2563eb"], narration: false },
     });
     expect(api.creates[0]!.voiceId).toBeNull();
-    expect(router.push).toHaveBeenCalledWith("/episodes/film");
+    expect(router.push).toHaveBeenCalledWith("/videos/film");
   });
 
   it("görseller yüklenir, anlatım açılınca ses seçilir, dikey gönderilir; yüklenemeyen kaldırılabilir", async () => {
@@ -134,7 +134,7 @@ describe("hareketli grafik filmi formu", () => {
     mockApi();
     renderIn(<MotionForm />);
     await submit();
-    expect(router.push).toHaveBeenCalledWith("/episodes/film");
+    expect(router.push).toHaveBeenCalledWith("/videos/film");
     expect(button().textContent).toContain(tr("form.submitting"));
     expect(button().disabled).toBe(true);
   });

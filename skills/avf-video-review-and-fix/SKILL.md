@@ -5,7 +5,7 @@ description: Inspect, approve, repair, re-render and publish an AI Video Factory
 
 # Review, fix and publish an episode
 
-Open `/episodes/<id>`. The **next-action panel** above the stage rail says what is waiting. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity.
+Open `/videos/<id>`. The **next-action panel** above the stage rail says what is waiting. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity.
 
 ## Script tab
 - Edit each scene's narration (editor per scene; *undo narration edit* exists). Toggle research sources; *Rewrite with sources* re-writes the script from collected claims (Claude usage, reopens approvals).

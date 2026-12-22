@@ -2,6 +2,7 @@
 
 import { Trash2 } from "lucide-react";
 import Link from "next/link";
+import { toolsHref } from "../../lib/routes";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HUB_DELETABLE, HUB_DELETE_MAX, HUB_FILTERS, HUB_LIMIT, HUB_LIMIT_MAX, type HubData, type HubDeleteResult, type HubFilter, type HubItem } from "../../lib/jobs-hub-types";
 import type { MessageKey } from "../../lib/i18n";
@@ -18,18 +19,18 @@ const deletable = (item: HubItem) => HUB_DELETABLE.includes(item.status);
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
 /** Sol: bütün işler ve durumları. Sağ: seçili işin ne yaptığı, nerede takıldığı ve son günlük satırları. */
-export function JobsBoard() {
+export function JobsBoard({ initialFilter = "all", initialJob }: { initialFilter?: HubFilter; initialJob?: string }) {
   const { t } = useI18n();
   const [hub, setHub] = useState<HubData>();
   // Süzgeç yüklenirken sekme sayıları sıfırlanmasın: son gelen sayılar kalır (liste temizlense de).
   const [counts, setCounts] = useState<HubData["counts"]>();
   const [failed, setFailed] = useState(false);
-  const [filter, setFilter] = useState<HubFilter>("all");
+  const [filter, setFilter] = useState<HubFilter>(initialFilter);
   const [project, setProject] = useState("");
   const [projects, setProjects] = useState<HubData["projects"]>();
   const [limit, setLimit] = useState(HUB_LIMIT);
   // Yalnız kullanıcının kendi seçtiği iş sabitlenir; seçmediyse panel her zaman listenin ilk işini gösterir.
-  const [selectedId, setSelectedId] = useState<string>();
+  const [selectedId, setSelectedId] = useState(initialJob);
   // Seçili iş süzgeçten çıksa da ayrıntısı açık kalır: son görülen hâli burada tutulur.
   const [pinned, setPinned] = useState<HubItem>();
   const inFlight = useRef(false);
@@ -51,13 +52,15 @@ export function JobsBoard() {
     abort.current = controller;
     try {
       // Yanıt gelmezse istek zaman aşımına uğrar; liste "yüklenemedi" gösterir ve sonraki yoklama yeniden dener.
-      const query = `filter=${filter}&limit=${limit}${project ? `&project=${encodeURIComponent(project)}` : ""}`;
+      const query = new URLSearchParams({ filter, limit: String(limit) });
+      if (initialJob) query.set("job", initialJob);
+      if (project) query.set("project", project);
       const res = await fetch(`/api/jobs/hub?${query}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(REQUEST_MS)]) });
       if (!res.ok) throw new Error("hub");
       const body = (await res.json()) as HubData;
       if (!controller.signal.aborted) { setHub(body); setCounts(body.counts); setProjects(body.projects); setFailed(false); }
     } catch { if (!controller.signal.aborted) setFailed(true); } finally { if (abort.current === controller) inFlight.current = false; }
-  }, [filter, limit, project]);
+  }, [filter, limit, initialJob, project]);
   // Silme sonrası yenileme, o anki süzgeçle çalışsın diye son `load` burada tutulur.
   const loadRef = useRef(load);
   useEffect(() => { loadRef.current = load; }, [load]);
@@ -150,7 +153,7 @@ export function JobsBoard() {
     {deleteNote && <p role="status" className="text-sm text-muted">{deleteNote}</p>}
     {failed && <p role="alert" className="text-sm text-bad">{t("jobs.hub.loadFailed")}</p>}
     {!hub && !failed && <p role="status" className="text-sm text-muted">{t("jobs.hub.loading")}</p>}
-    {hub && !shown.length && <div className="card grid gap-2 text-sm text-muted"><p>{t(hub.counts.total ? "jobs.hub.empty" : "jobs.hub.emptyAll")}</p><Link className="btn-primary w-fit px-3 py-1.5" href="/create">{t("jobs.hub.create")}</Link></div>}
+    {hub && !shown.length && <div className="card grid gap-2 text-sm text-muted"><p>{t(hub.counts.total ? "jobs.hub.empty" : "jobs.hub.emptyAll")}</p><Link className="btn-primary w-fit px-3 py-1.5" href={toolsHref()}>{t("jobs.hub.create")}</Link></div>}
     {moreBar}
     {selected && <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <div className="grid content-start gap-2"><ul className="grid content-start gap-2" aria-label={t("jobs.hub.list")}>

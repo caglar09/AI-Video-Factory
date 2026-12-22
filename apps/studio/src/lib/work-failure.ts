@@ -1,3 +1,4 @@
+import { MODELS_HREF, toolHref } from "./routes";
 import { failureCode, isMsg, redactFailureRaw, msg, redactMsg, sanitizeWorkText, type Msg, type Text } from "@ys/core";
 import { formatText } from "@ys/core/messages";
 import type { AttemptRecord, WorkError, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
@@ -48,7 +49,7 @@ export function tryAnotherModelHref(
 ): string {
   const params = new URLSearchParams({ project: work.projectId });
   if (options.fromWork ?? SUPPORTS_FROM_WORK) params.set("fromWork", work.id);
-  return `/create/${work.kind}?${params.toString()}`;
+  return toolHref(work.kind, params);
 }
 
 /** Hem episode (`stage.*`) hem work (`work.stage.*`) aşamaları için güvenli çeviri anahtarı seçer. */
@@ -129,7 +130,7 @@ export function describeWorkFailure(work: WorkState, status: WorkStatusInfo, loc
     provider,
     model,
     tryAnotherModelHref: tryAnotherModelHref(work),
-    ...(next.agentRelated ? { agentSettingsHref: "/settings/agents" } : {}),
+    ...(next.agentRelated ? { agentSettingsHref: MODELS_HREF } : {}),
   };
 }
 

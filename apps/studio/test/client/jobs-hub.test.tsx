@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { JobsBoard, stageText, summaryLine } from "../../src/app/jobs/jobs-board.tsx";
-import { JobsIndicator } from "../../src/app/jobs-indicator.tsx";
 import type { HubData, HubItem } from "../../src/lib/jobs-hub-types.ts";
 import { json, renderIn, tr } from "./fixtures.tsx";
 
@@ -407,45 +406,14 @@ describe("jobs board delete bodies", () => {
   });
 });
 
-describe("jobs indicator", () => {
-  it("stays hidden when nothing needs attention and links to the jobs page otherwise", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({ counts: { running: 0, waiting: 0, error: 0 } })));
-    const { container } = renderIn(<JobsIndicator />);
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    expect(container.querySelector("a")).toBeNull();
-    cleanup();
-    vi.stubGlobal("fetch", vi.fn(async () => json({ counts: { running: 2, waiting: 1, error: 3 } })));
-    renderIn(<JobsIndicator />);
-    const link = await screen.findByRole("link", { name: tr("jobs.indicator.label", { running: 2, waiting: 1, error: 3 }) });
-    expect(link.getAttribute("href")).toBe("/jobs");
-    expect(link.textContent).toContain("2");
-    expect(link.textContent).toContain(tr("jobs.indicator.text"));
-    expect(link.getAttribute("title")).toBe(tr("jobs.indicator.label", { running: 2, waiting: 1, error: 3 }));
-    cleanup();
-    vi.stubGlobal("fetch", vi.fn(async () => json({ counts: { running: 0, waiting: 1, error: 0 } })));
-    renderIn(<JobsIndicator />);
-    expect((await screen.findByRole("link")).textContent).not.toContain("●");
-  });
-
-  it("does not start a new poll while the previous one is still running", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const fetchMock = vi.fn(() => new Promise<Response>(() => undefined));
-    vi.stubGlobal("fetch", fetchMock);
-    renderIn(<JobsIndicator />);
-    await act(async () => { await vi.advanceTimersByTimeAsync(16000); });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("ignores failed or offline polls", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
-    const { container } = renderIn(<JobsIndicator />);
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    cleanup();
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
-    renderIn(<JobsIndicator />);
-    await waitFor(() => expect(fetch).toHaveBeenCalled());
-    expect(container.querySelector("a")).toBeNull();
-  });
+it("opens the requested job with the filter from the address", async () => {
+  const chosen = item("chosen", { status: "error" });
+  const fetcher = vi.fn(async (_url: string) => json({ items: [item("before", { status: "error" }), chosen], counts: { error: 2, total: 2 } }));
+  vi.stubGlobal("fetch", fetcher);
+  renderIn(<JobsBoard initialFilter="error" initialJob="chosen" />);
+  expect((await screen.findByRole("button", { name: /Job chosen/ })).getAttribute("aria-pressed")).toBe("true");
+  expect(fetcher.mock.calls[0]?.[0]).toContain("filter=error");
+  expect(fetcher.mock.calls[0]?.[0]).toContain("job=chosen");
 });
 
 it("filters by project and gives each failure its own button and target", async () => {
@@ -462,20 +430,21 @@ it("filters by project and gives each failure its own button and target", async 
   ];
   const fetch = vi.fn(async (_url: string) => json({ ...hub(items), projects: [{ id: "p 1", name: "Mavi" }] }));
   vi.stubGlobal("fetch", fetch);
-  renderIn(<JobsBoard />);
+  renderIn(<JobsBoard initialJob="bare" />);
   const target = async (id: string, name: string) => {
     fireEvent.click(await screen.findByRole("button", { name: new RegExp(`Job ${id}`) }));
     return screen.getByRole("link", { name }).getAttribute("href");
   };
   expect(await target("model", "Başka modelle dene")).toBe("/create/photo?project=p&fromWork=model");
   expect(await target("video", "Tarifi değiştir")).toBe("/episodes/video");
-  expect(await target("key", "Bağlantılarda düzelt")).toBe("/settings/agents");
-  expect(await target("chain", "Görev modellerini aç")).toBe("/settings/agents");
+  expect(await target("key", "Bağlantılarda düzelt")).toBe("/settings/connections");
+  expect(await target("chain", "Görev modellerini aç")).toBe("/settings/models");
   expect(await target("disk", "Nedenini gör")).toBe("/log#activity");
   expect(await target("bare", "Nedenini gör")).toBe("/projects/p/works/bare");
   expect(await target("retry", "Tekrar dene")).toBe("/projects/p/works/retry");
   expect(await target("halt", tr("jobs.hub.open"))).toBe("/projects/p/works/halt");
   expect(screen.getAllByText("Durdu").length).toBeGreaterThan(0);
   fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p 1" } });
-  await waitFor(() => expect(fetch.mock.calls.at(-1)![0]).toContain("project=p%201"));
+  // Bağlantıyla gelinen iş ve proje süzgeci aynı istekte gider.
+  await waitFor(() => expect(Object.fromEntries(new URL(fetch.mock.calls.at(-1)![0], "http://x").searchParams)).toMatchObject({ project: "p 1", job: "bare" }));
 });

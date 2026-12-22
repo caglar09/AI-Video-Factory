@@ -1,3 +1,4 @@
+import { workDetailHref } from "./routes";
 import "server-only";
 import { isShownProject, liveLockForKey, ProjectRepo, workStatus, type WorkState } from "@ys/pipeline/light";
 import { getJson, type AssetStore } from "@ys/storage";
@@ -52,7 +53,7 @@ export async function scanWorkUsage(store: AssetStore, matches: (work: { id: str
         const jobStatus = getJob(work.id)?.status;
         status = workStatus(work as unknown as WorkState, { ...(jobStatus === "running" ? { jobStatus } : {}), locked: Boolean(locked) }).status;
       }
-      uses.push({ key: `${work.projectId}-${work.id}`, href: `/projects/${work.projectId}/works/${work.id}`, title: [await nameOf(work.projectId), name || work.id.slice(0, 8)].filter(Boolean).join(" · "), kind: work.kind, projectId: work.projectId, workId: work.id, ...(status ? { status } : {}) });
+      uses.push({ key: `${work.projectId}-${work.id}`, href: workDetailHref(work.projectId, work.id), title: [await nameOf(work.projectId), name || work.id.slice(0, 8)].filter(Boolean).join(" · "), kind: work.kind, projectId: work.projectId, workId: work.id, ...(status ? { status } : {}) });
     }
   }
   return { uses, truncated: keys.length > selected.length };

@@ -1,3 +1,4 @@
+import { toolHref } from "../../lib/routes";
 import Link from "next/link";
 import { WORK_KINDS_REGISTRY } from "@ys/core";
 import type { MessageKey } from "../../lib/i18n";
@@ -6,7 +7,6 @@ import { getI18n } from "../../lib/locale";
 export default async function CreatePage({ searchParams }: { searchParams: Promise<{ project?: string }> }) {
   const [{ t }, params] = await Promise.all([getI18n(), searchParams]);
   const project = params.project?.trim();
-  const suffix = project ? `?project=${encodeURIComponent(project)}` : "";
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -18,7 +18,7 @@ export default async function CreatePage({ searchParams }: { searchParams: Promi
         {WORK_KINDS_REGISTRY.map((kind) => (
           <Link
             key={kind.id}
-            href={`/create/${kind.id}${suffix}`}
+            href={toolHref(kind.id, { project })}
             className="rounded-xl border border-line bg-panel p-5 transition hover:border-accent"
           >
             <h2 className="font-semibold">{t(`work.kind.${kind.id}.title` as MessageKey)}</h2>

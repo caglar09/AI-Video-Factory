@@ -50,7 +50,7 @@ describe("Model3dForm", () => {
     fireEvent.change(screen.getByLabelText("Stil ya da karakterin stili (isteğe bağlı)"), { target: { value: "flat-explainer" } });
     fireEvent.change(screen.getByLabelText(agentLabel("model3d-designer")), { target: { value: "claude-haiku-5-5" } });
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p2/works/w-new"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p2/works/w-new?detail=1"));
     const postCall = api.mock.calls.find(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST");
     expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ kind: "model3d", input: { prompt: "A wooden chest", stylePackId: "flat-explainer", agentModels: { "model3d-designer": "claude-haiku-5-5" } } });
   });
@@ -70,7 +70,7 @@ describe("Model3dForm", () => {
     fireEvent.change(screen.getByLabelText(agentLabel("model3d-designer")), { target: { value: "claude-haiku-5-5" } });
     fireEvent.change(screen.getByLabelText(agentLabel("model3d-designer")), { target: { value: "" } });
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p2/works/w-new"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p2/works/w-new?detail=1"));
     const post = api.mock.calls.find(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST");
     expect(JSON.parse(String(post?.[1]?.body)).input).not.toHaveProperty("agentModels");
   });
@@ -138,7 +138,7 @@ describe("Model3dForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
     await screen.findByLabelText("Proje");
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p-created/works/w9"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p-created/works/w9?detail=1"));
     const postCall = api.mock.calls.find(([url, init]) => url === "/api/projects/p-created/works" && init?.method === "POST");
     expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ kind: "model3d", input: { prompt: "Simple chair" } });
     cleanup();
@@ -247,7 +247,7 @@ describe("Model3dForm", () => {
     await screen.findByRole("option", { name: "Models" });
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "Simple chair";
     await submit();
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/projesiz/works/w9"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/projesiz/works/w9?detail=1"));
   });
 
   it("PR 63 incelemesi: reddedilen (400) ve ağda düşen istekte yazılan istem korunur; art arda iki gönderim tek iş açar", async () => {

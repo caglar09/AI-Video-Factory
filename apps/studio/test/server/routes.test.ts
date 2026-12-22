@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { jobHref, legacyVideoStopHref, projectHref, resultHref, toolHref, toolsHref, videoHref } from "../../src/lib/routes";
+
+describe("Studio routes", () => {
+  it("encodes path segments and keeps a video tab", () => {
+    expect(videoHref("a/b")).toBe("/videos/a%2Fb");
+    expect(videoHref("a", "activity")).toBe("/videos/a#activity");
+    expect(resultHref("a/b")).toBe("/library/a%2Fb");
+  });
+
+  it("preserves tool context and repeated character IDs", () => {
+    expect(toolHref("video")).toBe("/create/video");
+    expect(toolHref("video", { project: undefined, kind: "footage", ref: "a+b" })).toBe("/create/video?kind=footage&ref=a%2Bb");
+    expect(toolHref("game-asset", new URLSearchParams("characterId=a&characterId=b"))).toBe("/create/game-asset?characterId=a&characterId=b");
+  });
+
+  it("opens the tool picker with or without a project", () => {
+    expect(toolsHref()).toBe("/create");
+    expect(toolsHref({ project: "a/b" })).toBe("/create?project=a%2Fb");
+  });
+
+  it("uses the same project gallery address as the legacy redirect", () => {
+    expect(projectHref("a")).toBe("/projects/a");
+    expect(projectHref("a", "photos")).toBe("/projects/a?kind=photo");
+    expect(projectHref("a", "library")).toBe("/projects/a?view=library");
+  });
+
+  it("opens the jobs list or the requested group and work", () => {
+    expect(jobHref()).toBe("/jobs");
+    expect(jobHref({ job: "a/b", group: "failed", tab: "logs" })).toBe("/jobs?job=a%2Fb&group=failed&tab=logs");
+  });
+});
+
+it("keeps every configured legacy redirect temporary and single-step", async () => {
+  const { default: config } = await import("../../next.config");
+  const redirects = await config.redirects!();
+  const destinations = new Map(redirects.filter((rule) => !rule.has && !rule.missing).map((rule) => [rule.source, rule.destination]));
+  expect(Object.fromEntries(destinations)).toEqual({
+    "/tools": "/create",
+    "/tools/model3d/:projectId/:workId": "/projects/:projectId/works/:workId?detail=1",
+    "/tools/:kind": "/create/:kind",
+    "/episodes/new": "/?tool=video",
+    "/projects/:id/videos": "/projects/:id?kind=video",
+    "/projects/:id/photos": "/projects/:id?kind=photo",
+    "/projects/:id/characters": "/projects/:id?kind=character",
+    "/projects/:id/game-assets": "/projects/:id?kind=game-asset",
+    "/projects/:id/models": "/projects/:id?kind=model3d",
+    "/projects/:id/library": "/projects/:id?view=library",
+    "/gallery": "/library",
+    "/models": "/settings/models",
+    "/pricing": "/settings/pricing",
+    "/prices": "/settings/pricing",
+    "/rules": "/settings/rules",
+    "/lessons": "/settings/lessons",
+    "/costs": "/settings/costs",
+    "/dev-tools": "/settings/dev-tools",
+    "/settings/agents": "/settings/connections",
+    "/settings": "/settings/connections",
+  });
+  expect(redirects.filter((rule) => rule.source === "/").flatMap((rule) => rule.has?.map(({ key }) => key))).toEqual(["series", "q", "queue", "page"]);
+  expect(redirects.filter((rule) => rule.source === "/").every((rule) => rule.destination === "/library?kind=video&view=productions")).toBe(true);
+  expect(redirects.filter((rule) => rule.source === "/episodes/new" && rule.has)
+    .map((rule) => rule.destination)).toEqual(Array.from({ length: 4 }, () => ["/create/video?kind=topic", "/create/video"]).flat());
+  const rewrites = await config.rewrites!();
+  expect(rewrites).toMatchObject({ beforeFiles: [{ destination: "/projects/:id/works/:workId/resolve", missing: [{ key: "detail", value: "1" }] }] });
+  for (const rule of redirects) {
+    expect(rule.permanent).toBe(false);
+    expect(destinations.has(rule.destination.split("?")[0]!)).toBe(false);
+  }
+});
+
+it("centralizes old tool addresses and keeps direct episode links out of Studio source", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const src = join(import.meta.dirname, "../../src");
+  const handwritten = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((name) => /\.tsx?$/.test(name) && name !== "lib/routes.ts")
+    .filter((name) => /^(?!\s*(?:\/\/|\/\*|\*)).*["`']\/(?:episodes|create)(?:[/?]|["`'])/m.test(readFileSync(join(src, name), "utf8")));
+  expect(handwritten).toEqual([]);
+});
+
+it.each([["script", "script"], ["concept", "cast"], ["shots", "preview"], ["overview", "done"]])(
+  "maps #%s to the %s stop from either video address",
+  (hash, stop) => {
+    for (const pathname of ["/episodes/a", "/videos/a"]) {
+      expect(legacyVideoStopHref({ pathname, hash: `#${hash}`, search: "?return=%2F" }, "a")).toBe(`/videos/a/${stop}?return=%2F`);
+    }
+  },
+);
+
+it("preserves unsupported hashes and local tabs already on a stop", () => {
+  expect(legacyVideoStopHref({ pathname: "/videos/a", hash: "#activity", search: "" }, "a")).toBeUndefined();
+  expect(legacyVideoStopHref({ pathname: "/videos/a/cast", hash: "#script", search: "" }, "a")).toBeUndefined();
+});
