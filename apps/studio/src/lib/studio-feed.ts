@@ -1,0 +1,101 @@
+import "server-only";
+import { cardSlotsOf, WORK_KINDS_BY_ID, type GalleryItem } from "@ys/core";
+import { CharacterRepository, INBOX_PROJECT_ID, listGallery, STAGES } from "@ys/pipeline/light";
+import type { Locale } from "./i18n";
+import { scanJobsCached, type HubSource } from "./jobs-hub";
+import type { HubItem } from "./jobs-hub-types";
+import { getJob, repo, store } from "./server";
+import { FEED_LIMIT, type FeedData, type FeedFilter, type FeedItem, type FeedOutput } from "./studio-feed-types";
+
+/** Karakter kartının on iki görünümü, kartta görünen sırayla. */
+const CARD_ORDER = ["front", "right", "left", "back", "expression-1", "expression-2", "expression-3", "expression-4", "pose-1", "pose-2", "pose-3", "pose-4"];
+/** Senaryo kartında gösterilen cümle sayısı (02'deki kartın üç satırı). */
+const PREVIEW_LINES = 3;
+/** Kartta tutulan çıktı sayısı (ilk resim ve menüdeki indirme için yeter). */
+const OUTPUTS = 4;
+
+interface FeedQuery {
+  /** Proje kimliği; `projesiz` hiçbir projede olmayan işler. Verilmezse bütün işler. */
+  project?: string;
+  filter?: FeedFilter;
+  limit?: number;
+}
+
+const inScope = (item: HubItem, project: string | undefined) =>
+  !project || (project === INBOX_PROJECT_ID ? !item.projectIds?.length : Boolean(item.projectIds?.includes(project)));
+
+/**
+ * Stüdyo akışı (02): kartlar en yeni önce, en çok `FEED_LIMIT` tane. İşler taramasını paylaşır (aynı 2 saniyelik bellek);
+ * yalnız gösterilecek kartlar için galeri, karakter kartı ve senaryo okunur.
+ */
+export async function loadStudioFeed(locale: Locale, { project, filter = "all", limit = FEED_LIMIT }: FeedQuery = {}): Promise<FeedData> {
+  const scan = await scanJobsCached(locale);
+  const scoped = scan.items.filter((item) => inScope(item, project));
+  const matching = scoped
+    .filter((item) => filter === "all" || item.cardState === filter)
+    .sort((a, b) => (b.createdAt ?? b.at).localeCompare(a.createdAt ?? a.at));
+  const shown = matching.slice(0, limit);
+  const gallery = shown.some((item) => item.projectId) ? await listGallery(store()).catch(() => [] as GalleryItem[]) : [];
+  const byWork = Map.groupBy(gallery, (entry) => entry.source.workId);
+  const keyOf = new Map(gallery.map((entry) => [entry.id, entry.key]));
+  const items = await Promise.all(shown.map((item) => feedItem(item, scan.sources.get(`${item.projectId ?? ""}/${item.id}`) ?? {}, byWork, keyOf)));
+  return { items, truncated: matching.length > limit, empty: scoped.length === 0, running: scoped.some((item) => item.cardState === "running") };
+}
+
+async function feedItem(item: HubItem, { work, episode }: HubSource, byWork: Map<string, GalleryItem[]>, keyOf: Map<string, string>): Promise<FeedItem> {
+  const card = item.cardState ?? "stopped";
+  const outputs: FeedOutput[] = work && item.kind !== "video"
+    ? (byWork.get(work.id) ?? []).filter((entry) => entry.source.projectId === work.projectId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      .slice(0, OUTPUTS)
+      .map((entry) => ({ id: entry.id, key: entry.key, media: entry.media, ...(entry.title ? { title: entry.title } : {}) }))
+    : [];
+  const base: FeedItem = {
+    id: item.id,
+    kind: item.kind,
+    card,
+    title: outputs[0]?.title && card === "done" ? outputs[0].title : item.title,
+    ...(item.projectId ? { projectId: item.projectId } : {}),
+    projectIds: item.projectIds ?? [],
+    ...(item.episodeId ? { episodeId: item.episodeId } : {}),
+    createdAt: item.createdAt ?? item.at,
+    at: item.at,
+    ...(item.stage ? { stage: item.stage } : {}),
+    ...(item.gate ? { gate: item.gate } : {}),
+    ...(item.error ? { error: item.error } : {}),
+    ...(item.failureAction ? { failureAction: item.failureAction } : {}),
+    ...(item.failureButton ? { failureButton: item.failureButton } : {}),
+    outputs,
+    href: item.href,
+  };
+  if (card === "running") {
+    const stages = episode ? STAGES : WORK_KINDS_BY_ID[item.kind].stages;
+    const done = episode?.done ?? work?.done ?? {};
+    const job = getJob(item.episodeId ?? item.id);
+    base.progress = { done: stages.filter((stage) => done[stage as keyof typeof done]).length, total: stages.length };
+    base.startedAt = job?.startedAt ?? episode?.progressStartedAt ?? work?.heartbeatAt ?? base.createdAt;
+  }
+  if (work?.costRequest && work.waitingFor === "cost") base.costRequest = work.costRequest;
+  if (episode?.thumbnail) base.thumbnail = episode.thumbnail;
+  if (card === "waiting" && item.gate === "script" && item.episodeId) base.preview = await scriptPreview(item.episodeId);
+  if (item.kind === "character" && work && typeof work.input.characterId === "string") base.slots = await characterSlots(work.input.characterId, keyOf);
+  return base;
+}
+
+/** Senaryonun ilk cümleleri; okunamayan bölümde kart önizlemesiz kalır. */
+async function scriptPreview(id: string): Promise<string[] | undefined> {
+  const state = await repo().load(id).catch(() => null);
+  const lines = state?.script?.scenes.flatMap((scene) => scene.narration.split(/(?<=[.!?…])\s+/)).map((line) => line.trim()).filter(Boolean);
+  return lines?.length ? lines.slice(0, PREVIEW_LINES) : undefined;
+}
+
+/** Karakter kartının on iki kutusu: çizilmiş görünümün dosyası, boş kutuda null. */
+async function characterSlots(characterId: string, keyOf: Map<string, string>): Promise<(string | null)[] | undefined> {
+  const card = await new CharacterRepository(store()).getIdentityCard(characterId).catch(() => null);
+  if (!card) return undefined;
+  const slots = new Map(cardSlotsOf(card).map((slot) => [slot.slotId, slot.itemId]));
+  return CARD_ORDER.map((slotId) => {
+    const id = slots.get(slotId);
+    return (id && keyOf.get(id)) ?? null;
+  });
+}
