@@ -611,7 +611,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         lang: z.string().optional(),
         minutes: z.number().optional(),
         tier: z.string().optional(),
-        look: VideoLook.optional().describe("animation (key moments move), drawing (vector) or realistic (every shot moves); fills motionMode, style and frame check. An explicit motionMode wins"),
+        look: VideoLook.optional().describe("animation (key moments move), drawing (vector) or realistic (every shot moves); fills motionMode, style and frame check. An explicit motionMode wins; animation with a photoreal stylePack becomes realistic"),
         motionMode: z.string().optional(),
         motionBrief: z.string().optional().describe("Which shots move and how, up to 300 characters; not for vector videos"),
         voiceId: z.string().optional(),

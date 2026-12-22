@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addGalleryItem, listGallery } from "../src/works.ts";
+import { addGalleryItem, listGallery, projectDefaults } from "../src/works.ts";
 import { checkEpisodeBusy } from "../src/cli-jobs.ts";
 import { acquireLockForKey, EpisodeRepo, ProjectRepo, type EpisodeState } from "@ys/pipeline/light";
 import {
@@ -99,6 +99,28 @@ describe("@ys/pipeline/service edge cases", () => {
     expect((await repo.load(explicit.id)).input.motionMode).toBe("still");
     await expect(createNormalEpisode(deps, { topic: "Invalid", look: "unknown" })).rejects.toThrow(/görünüm|look/i);
     await expect(createNormalEpisode(deps, { topic: "Invalid", aspect: "4:3" })).rejects.toThrow(/biçim|ratio/i);
+  });
+
+  it("a broken saved project default is skipped on its own; the sound ones still apply", async () => {
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Bozuk");
+    const deps = { store, repo, providers: [], startJob: vi.fn() };
+    const make = async (record: object) => {
+      await store.put(`projects/${project.id}/project.json`, new TextEncoder().encode(JSON.stringify({ ...project, ...record })));
+      return (await repo.load((await createNormalEpisode(deps, { topic: "B", projectId: project.id }, { startRun: false })).id)).input;
+    };
+    const plain = await make({});
+    expect(await make({ defaults: { lang: "klingon!", voiceId: 42, aspect: "4:3", look: "foto" }, defaultStylePackId: 7, defaultCharacterIds: "x" })).toEqual(plain);
+    expect(await make({ defaults: null })).toEqual(plain);
+    expect(await make({ defaults: { lang: "en", voiceId: 42, aspect: "9:16", look: "foto" } })).toMatchObject({ lang: "en", width: 1080, height: 1920, motionMode: "animated" });
+    expect(projectDefaults({ ...project, defaults: { voiceId: "ses" }, defaultStylePackId: "manga-screentone", defaultCharacterIds: ["ada", "../x", 3] as never }))
+      .toEqual({ voiceId: "ses", stylePack: "manga-screentone", characterIds: ["ada"] });
+  });
+
+  it("asking for Animation with a photoreal style makes a realistic video", async () => {
+    const deps = { store, repo, providers: [], startJob: vi.fn() };
+    const { id } = await createNormalEpisode(deps, { topic: "G", look: "animation", stylePack: "photoreal-cinematic", qa: false }, { startRun: false });
+    expect((await repo.load(id)).input).toMatchObject({ look: "realistic", motionMode: "animated", stylePack: "photoreal-cinematic", qa: true });
   });
 
   it("a series wins over its project, but only in fields the project sets", async () => {

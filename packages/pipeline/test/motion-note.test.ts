@@ -288,4 +288,12 @@ describe("tek tek çekimler", () => {
     redrawShots(plain, ["b"]);
     expect(plain.shots![1]!.imagePrompt).toBe("resim b");
   });
+
+  it("ikinci yeniden çizim notu öncekinin yerine geçer; notsuz yeniden çizim son notu korur", () => {
+    const s = ready();
+    redrawShots(s, ["b"], "daha karanlık\nve sisli");
+    redrawShots(s, ["b"], "daha aydınlık");
+    redrawShots(s, ["b"]);
+    expect(s.shots![1]).toMatchObject({ imagePrompt: "resim b\nShot direction: daha aydınlık", motionPrompt: "hareket b\nShot direction: daha aydınlık" });
+  });
 });

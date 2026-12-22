@@ -1,6 +1,6 @@
 import { costRequestOf } from "./cost-approval.ts";
 import { CostApprovalRequiredError } from "@ys/media-gateway";
-import { formatUsd, GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, trText, usd, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type CostRequest, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId, type VideoProjectDefaults } from "@ys/core";
+import { formatUsd, GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, stylePackOf, trText, usd, VideoProjectDefaultsPatch, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type CostRequest, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId, type VideoProjectDefaults } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { deleteEpisode } from "./actions.ts";
 import { STALL_AFTER_MS } from "./estimate.ts";
@@ -38,8 +38,22 @@ export interface Project {
   deletedAt?: string;
 }
 
+/**
+ * Projenin varsayılanları, alan alan denetlenmiş: elle düzenlenmiş ya da yedekten dönmüş kayıttaki bozuk alan yok
+ * sayılır, ötekiler geçerli kalır. Yazarken bozuk değer zaten reddedilir (`PATCH /api/projects/<id>`).
+ */
 export function projectDefaults(project: Project | null | undefined) {
-  return { ...project?.defaults, stylePack: project?.defaultStylePackId, characterIds: project?.defaultCharacterIds };
+  const saved = (project?.defaults ?? {}) as Record<string, unknown>;
+  const { lang, voiceId, aspect, look } = VideoProjectDefaultsPatch.shape;
+  const characterIds: unknown = project?.defaultCharacterIds;
+  return {
+    lang: lang.safeParse(saved.lang).data,
+    voiceId: voiceId.safeParse(saved.voiceId).data,
+    aspect: aspect.safeParse(saved.aspect).data,
+    look: look.safeParse(saved.look).data,
+    stylePack: stylePackOf(project?.defaultStylePackId)?.id,
+    characterIds: Array.isArray(characterIds) ? characterIds.filter((id): id is string => typeof id === "string" && ID_PATTERN.test(id)) : undefined,
+  };
 }
 
 /** Kullanıcıya gösterilen proje: sistem projesi ve silinmişler listelenmez. */

@@ -38,7 +38,7 @@ import {
   CostApprovalRequiredError,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
-import { approveWorkCost, EpisodeRepo, spendLimits } from "@ys/pipeline/service";
+import { approveWorkCost, EpisodeRepo, episodeSpendLimits } from "@ys/pipeline/service";
 import { acquireLockForKey, characterWorkRunning, CharacterRepository, CharacterWorkModule, createMediaRouting, GameAssetWorkModule, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork, shakyCardWarning } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { isLocalizedError, LocalizedError, msg } from "@ys/core/messages";
@@ -167,11 +167,14 @@ async function ensurePreviewApproved(repo: ProjectRepo, work: { projectId: strin
   await repo.saveWork(work);
 }
 
-/** `--episode` ile verilen bölümün sınırı ya da onayı; bölüm okunamazsa boş (ücretli çağrı yapılmaz). */
-async function episodeLimits(store: AssetStore, episodeId: string | undefined): Promise<ReturnType<typeof spendLimits>> {
+/**
+ * `--episode` ile verilen bölümün sınırı ya da onayı; bölüm okunamazsa boş (ücretli çağrı yapılmaz). `clips`: klip
+ * çağrısı; hareket notlu bölümde klipler ayrıca onaylanmadıysa o da boştur.
+ */
+async function episodeLimits(store: AssetStore, episodeId: string | undefined, clips: boolean): Promise<ReturnType<typeof episodeSpendLimits>> {
   if (!episodeId) return {};
   const state = await new EpisodeRepo(store).load(episodeId).catch(() => undefined);
-  return state ? spendLimits(state.input.budgetUsd, state.costApproval) : {};
+  return state ? episodeSpendLimits(state, clips) : {};
 }
 
 /** Sınır yazılmamış ücretli iş durduysa nasıl onaylanacağını söyler (JSON çıktısını bozmamak için stderr). */
@@ -810,7 +813,7 @@ async function main(): Promise<void> {
     // bölümün kendi sınırı ya da onayı geçerlidir.
     ...(values.budget
       ? { budgetCapMicros: usd(positive("--budget", values.budget)) }
-      : await episodeLimits(store, values.episode)),
+      : await episodeLimits(store, values.episode, command === "video")),
     noCache: values["no-cache"],
   };
 

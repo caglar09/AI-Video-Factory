@@ -18,7 +18,7 @@ pnpm ys version
 `pnpm ys episode approve-cost <id>` (works: `pnpm ys photo|character|game-asset approve-cost <project> <work>`), then run again. The
 approved ceiling is 1.25× the estimate; you are asked again before going over it. Services that do not report prices are never stopped;
 their calls are listed as "price not reported" (`null` amount with `priceKnown: false` in JSON output), never as $0.
-`ys image`, `ys video` and `ys tts` have nobody to ask: pass `--budget <USD>`, or `--episode <id>` to use that episode's limit or approval.
+`ys image`, `ys video` and `ys tts` have nobody to ask: pass `--budget <USD>`, or `--episode <id>` to use that episode's limit or approval. An episode with a motion note asks for its clips on their own, so `ys video --episode <id>` needs that clip approval or `--budget`.
 
 
 Replace `<id>` with the ID printed by `episode new`. The creation command saves the episode settings;
@@ -49,7 +49,8 @@ Useful options for `episode new`:
 - `--motion animated|mixed|still|vector`
 - `--look animation|drawing|realistic`: fills the motion mode, style and frame check for you. `animation` moves the key
   moments (`mixed`), `drawing` is the vector mode, `realistic` moves every shot, starts from the photoreal style and
-  keeps the frame check on. An explicit `--motion` wins; `realistic` refuses a style pack that is not photoreal.
+  keeps the frame check on. An explicit `--motion` wins; `realistic` refuses a style pack that is not photoreal, and
+  `animation` with a photoreal pack becomes `realistic`.
 - `--motion-brief "only the journey scenes move"`: up to 300 characters, not for vector, film, footage or YouTube
   episodes. The director picks the moving shots from it; `--motion still` keeps every shot still whatever it says.
   Without `--budget` the clips are asked separately, after the shots are known and before the first paid clip.

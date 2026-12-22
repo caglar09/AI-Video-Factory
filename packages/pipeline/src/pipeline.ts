@@ -196,7 +196,7 @@ import { nameTags } from "./name-tags.ts";
 import { addsNoDefect, withNarratedActions, withNarratedMoods } from "./narrated-action.ts";
 import { looksLikeFigure, looksLikeObject } from "./cast-kind.ts";
 import type { EpisodeReview } from "./state.ts";
-import { clipsNeedOwnApproval, costRequestOf, spendLimits } from "./cost-approval.ts";
+import { costRequestOf, episodeSpendLimits } from "./cost-approval.ts";
 import { applyShotMotion } from "./shot-motion.ts";
 import { remainingPaid } from "./estimate.ts";
 
@@ -865,13 +865,12 @@ export class EpisodePipeline {
 
   private runOptions(state: EpisodeState, stage: Stage, signal?: AbortSignal, refId?: string): RunOptions {
     // Hareket notlu videoda resim ve ses onayının artanı klibe harcanmaz: ağ geçidi ücretli klipten önce yeniden sordurur.
-    const approval = stage === "clips" && clipsNeedOwnApproval(state) ? undefined : state.costApproval;
     return {
       policy: { tier: state.input.tier },
       episodeId: state.id,
       stage,
       refId,
-      ...spendLimits(state.input.budgetUsd, approval),
+      ...episodeSpendLimits(state, stage === "clips"),
       signal,
     };
   }

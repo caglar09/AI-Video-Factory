@@ -43,6 +43,14 @@ export function clipsNeedOwnApproval(state: { input: { motionBrief?: string; bud
 }
 
 /**
+ * Bölümün bir ücretli çağrısına verilecek sınır. Klip çağrısı, klipler ayrıca onaylanmadıysa ilk onayın artanını
+ * harcayamaz: sınır boş kalır, ağ geçidi çağrıdan önce durur.
+ */
+export function episodeSpendLimits(state: { input: { motionBrief?: string; budgetUsd?: number }; costApproval?: CostApproval }, clips: boolean): ReturnType<typeof spendLimits> {
+  return spendLimits(state.input.budgetUsd, clips && clipsNeedOwnApproval(state) ? undefined : state.costApproval);
+}
+
+/**
  * Bekleyen soruyu onaya çevirir. `seenUsd` kullanıcının ekranda gördüğü tutardır: arada tutar değiştiyse onay
  * yazılmaz.
  */

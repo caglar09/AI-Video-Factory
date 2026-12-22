@@ -51,11 +51,13 @@ export function styleForLook(look: VideoLook, stylePack: string, before: string 
 
 /**
  * Görünümü üretim girdisine çevirir. Ayrıca verilen hareket seçimi görünümden önce gelir (MCP ve CLI uyumu).
- * Gerçekçi: gerçekçi olmayan paket yerine varsayılanı alır (kendi stilin kalır), kare denetimi hep açıktır.
+ * Animasyon'dayken gerçekçi bir paket seçilirse görünüm Gerçekçi'ye geçer (plan §7.6). Gerçekçi: gerçekçi olmayan paket yerine varsayılanı alır (kendi stilin kalır), kare denetimi hep açıktır.
  */
 export function inputForLook(look: VideoLook, options: { motionMode?: LookMotion; aiClipRatio?: number; stylePack?: string; qa?: boolean } = {}) {
-  const { motionMode = LOOK_MODES[look], aiClipRatio = KEY_MOMENTS_RATIO, stylePack = STYLE_AUTO, qa = true } = options;
-  const shown = lookForMotion(look, motionMode, stylePack);
+  const { aiClipRatio = KEY_MOMENTS_RATIO, stylePack = STYLE_AUTO, qa = true } = options;
+  const wanted = look === "animation" && stylePackOf(stylePack)?.realistic ? "realistic" : look;
+  const { motionMode = LOOK_MODES[wanted] } = options;
+  const shown = lookForMotion(wanted, motionMode, stylePack);
   const realistic = shown === "realistic";
   return {
     look: shown,

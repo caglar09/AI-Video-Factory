@@ -19,6 +19,12 @@ describe("video looks", () => {
     expect(inputForLook("animation", { stylePack: "flat-explainer" }).stylePack).toBe("flat-explainer");
   });
 
+  it("a photoreal pack turns Animation into Realistic with its defaults; Drawing and an explicit motion choice stay", () => {
+    expect(inputForLook("animation", { stylePack: DEFAULT_REALISTIC_STYLE_ID, qa: false })).toEqual({ look: "realistic", motionMode: "animated", aiClipRatio: 0.2, qa: true, stylePack: DEFAULT_REALISTIC_STYLE_ID });
+    expect(inputForLook("animation", { stylePack: DEFAULT_REALISTIC_STYLE_ID, motionMode: "mixed" })).toMatchObject({ look: "realistic", motionMode: "mixed" });
+    expect(inputForLook("drawing", { stylePack: DEFAULT_REALISTIC_STYLE_ID })).toMatchObject({ look: "drawing", motionMode: "vector", stylePack: DEFAULT_REALISTIC_STYLE_ID });
+  });
+
   it("keeps the look and the motion choice in step: drawing is vector and vector is drawing", () => {
     expect(lookForMotion("realistic", "vector")).toBe("drawing");
     expect(lookForMotion("drawing", "vector")).toBe("drawing");

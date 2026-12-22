@@ -318,10 +318,14 @@ export function setShotMotion(state: EpisodeState, shotIds: unknown, moving: unk
   invalidateFrom(state, moving ? "clips" : "timeline");
 }
 
+const SHOT_DIRECTION = "\nShot direction: ";
+/** Tarifin sonundaki eski yönlendirmenin yerine yenisi: çelişen iki not birlikte gitmesin. */
+const directed = (prompt: string, direction: string) => `${prompt.split(SHOT_DIRECTION)[0]}${SHOT_DIRECTION}${direction}`;
+
 /**
  * Seçilen çekimlerin karelerini (ve varsa kliplerini) siler; sonraki çalıştırmada yeniden çizilir.
  * Her yeniden çizim yeni bir seed alır, yoksa aynı istek önbellekten aynı kareyi döndürürdü. Not, yalnız bu çekimlerin
- * kare ve hareket tarifine eklenir (çizgide yok: orada notla yeniden kurma `replanShots`).
+ * kare ve hareket tarifine eklenir, öncekinin yerine geçer (çizgide yok: orada notla yeniden kurma `replanShots`).
  */
 export function redrawShots(state: EpisodeState, shotIds: string[], note?: unknown): void {
   // Footage çekimleri kullanıcının görüntüsüdür: yeniden çizilecek kare yok (kurgu, senaryo onayı geri alınarak değişir).
@@ -334,8 +338,8 @@ export function redrawShots(state: EpisodeState, shotIds: string[], note?: unkno
   if (ids.length === 0) throw new LocalizedError(msg("err.action.noShots"));
   for (const shot of direction ? state.shots! : []) {
     if (!ids.includes(shot.id)) continue;
-    shot.imagePrompt += `\nShot direction: ${direction}`;
-    shot.motionPrompt += `\nShot direction: ${direction}`;
+    shot.imagePrompt = directed(shot.imagePrompt, direction!);
+    shot.motionPrompt = directed(shot.motionPrompt, direction!);
   }
   state.redraws ??= {};
   for (const id of ids) {
