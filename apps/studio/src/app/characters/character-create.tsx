@@ -24,7 +24,7 @@ export function CharacterCreate({ initial, series, initialJob, initialInput, ini
       <button type="button" className={kind === "video" ? "btn-primary px-3 py-2" : "btn px-3 py-2"} aria-pressed={kind === "video"} onClick={() => setKind("video")}>{t("characters.create.video")}</button>
     </div>
     {kind === "identity"
-      ? <CharacterStudio hideList={!initialInput?.characterId} initialInput={initialInput} initialProjectId={initialProjectId} photoId={photoId} onCreated={collapsible ? (id) => router.push(`/characters/${encodeURIComponent(id)}`) : undefined} />
-      : <CharacterBank initial={initial} series={series} initialJob={initialJob} hideList />}
+      ? <CharacterStudio hideList={!initialInput?.characterId} initialInput={initialInput} initialProjectId={initialProjectId} photoId={photoId} onCreated={(id, referenceFailed) => router.push(`/characters/${encodeURIComponent(id)}${referenceFailed ? "?referenceFailed=1" : ""}`)} />
+      : <>{photoId && <p role="status" className="text-xs text-muted">{t("characters.photoNeedsRealistic")}</p>}<CharacterBank initial={initial} series={series} initialJob={initialJob} hideList /></>}
   </section>;
 }

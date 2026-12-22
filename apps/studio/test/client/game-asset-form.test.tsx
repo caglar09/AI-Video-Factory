@@ -468,4 +468,16 @@ describe("game asset form", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Yeniden dene" })); });
     await waitFor(() => expect(api.mock.calls.some(([u, init]) => String(u).endsWith("/works") && init?.method === "POST")).toBe(true));
   });
+
+  it("PR 59 incelemesi: onaysız karakter listede nedeniyle durur, seçili kalmaz; proje değişince varsayılanlardan da elenir", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Sprites", defaultCharacterIds: ["draft"] }, { id: "p2", name: "Other", defaultCharacterIds: ["draft", "mira"] }] }) : json({ characters: [{ id: "draft", name: "Taslak", identityCard: { status: "draft" } }, { id: "mira", name: "Mira", identityCard: { status: "ready" } }] })));
+    renderIn(<GameAssetForm initialProjectId="p1" />);
+    await screen.findByRole("option", { name: "Other" });
+    await waitFor(() => expect(screen.getByLabelText("Taslak")).toBeTruthy());
+    expect((screen.getByLabelText("Taslak") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText("Taslak") as HTMLInputElement).checked).toBe(false);
+    fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
+    expect((screen.getByLabelText("Mira") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Taslak") as HTMLInputElement).checked).toBe(false);
+  });
 });
