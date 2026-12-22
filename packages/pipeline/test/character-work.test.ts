@@ -49,6 +49,30 @@ describe("character identity work", () => {
     expect(generate).toHaveBeenCalledTimes(11);
   });
 
+  it.each([
+    ["a single-reference provider", async () => 1, 1],
+    ["an unlimited provider", async () => undefined, 3],
+    ["an unknown limit", async () => { throw new Error("routing failed"); }, 3],
+  ])("trims identity refs to the first provider's reference limit (%s)", async (_name, refLimit, expectedMax) => {
+    const s = store();
+    const projectRepo = new ProjectRepo(s);
+    const project = await projectRepo.create("Identity limit");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Short dark hair", distinctive: ["silver earrings"] });
+    let sequence = 0;
+    const sent: number[] = [];
+    const generate = vi.fn(async (request: { refs?: unknown[] }) => {
+      sent.push(request.refs?.length ?? 0);
+      const key = `assets/identity/${sequence++}.png`;
+      await s.put(key, new Uint8Array([sequence]));
+      return { providerId: "fake:image", costMicros: 10, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+    const work = await projectRepo.createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 2 }));
+    await runWork(s, work, CharacterWorkModule({ store: s, gateway: { generate, refLimit } as unknown as Pick<MediaGateway, "generate">, onAgentResult: vi.fn() }));
+    expect(Math.max(...sent)).toBeLessThanOrEqual(expectedMax);
+    if (expectedMax === 1) expect(sent.slice(1).every((count) => count === 1)).toBe(true);
+    else expect(Math.max(...sent)).toBe(3);
+  });
+
   it("retries a low identity score only up to QUALITY_GATE.maxDraws", async () => {
     const s = store();
     const project = await new ProjectRepo(s).create("Retry");

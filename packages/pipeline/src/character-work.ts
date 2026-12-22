@@ -31,7 +31,7 @@ const allSlots = [
 
 export interface CharacterWorkDependencies {
   store: AssetStore;
-  gateway: Pick<MediaGateway, "generate">;
+  gateway: Pick<MediaGateway, "generate"> & Partial<Pick<MediaGateway, "refLimit">>;
   agentDeps?: AgentDeps;
   onAgentResult?: (result: { name: string; model: string; costUsd: number; durationMs: number }) => Promise<void> | void;
   onAgentFailure?: (error: { message: string; costUsd: number; model?: string; name?: string; agent?: string }) => Promise<void> | void;
@@ -194,13 +194,29 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
             let pending = progress.pending;
             if (!pending) {
               const attempt = draws + 1;
+              // Yönlendirmedeki ilk sağlayıcı daha az referans kabul ediyorsa (ör. tek referans) fazlası gönderilmez; yoksa o sağlayıcı
+              // sessizce elenir ya da istek reddedilir. Sınırlıyken kimlik kartı görselleri kullanıcı fotoğraflarından önce gelir.
+              let sendItems = refs.items;
+              let sendImages = refs.images;
+              if (refs.images.length > 1 && typeof deps.gateway.refLimit === "function") {
+                const limit = await deps.gateway.refLimit(
+                  { capability: "i2i_multiref", quality: "standard", prompt: "", aspectRatio: "1:1", ...(input.providerId ? { providerId: input.providerId } : {}) },
+                  { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined },
+                ).catch(() => undefined);
+                if (limit !== undefined && limit >= 1 && limit < refs.images.length) {
+                  const cardIds = new Set(cardItemIds(card));
+                  const order = refs.items.map((item, i) => i).sort((a, b) => Number(cardIds.has(refs.items[b]!.id)) - Number(cardIds.has(refs.items[a]!.id))).slice(0, limit);
+                  sendItems = order.map((i) => refs.items[i]!);
+                  sendImages = order.map((i) => refs.images[i]!);
+                }
+              }
               const request = {
-                capability: refs.images.length ? "i2i_multiref" as const : "t2i" as const,
+                capability: sendImages.length ? "i2i_multiref" as const : "t2i" as const,
                 quality: "standard" as const,
                 ...(input.providerId ? { providerId: input.providerId } : {}),
                 prompt: basePrompt,
                 aspectRatio: "1:1" as const,
-                refs: refs.items.map((item, i) => ({ role: "character" as const, bytes: refs.images[i]!.data, mimeType: item.mimeType })),
+                refs: sendItems.map((item, i) => ({ role: "character" as const, bytes: sendImages[i]!.data, mimeType: item.mimeType })),
               };
               const generated = await gateway.generate(request, {
                 policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined },

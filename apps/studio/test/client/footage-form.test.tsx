@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const router = { refresh: vi.fn(), push: vi.fn() };
@@ -90,6 +91,25 @@ describe("kendi görüntünden Short formu", () => {
     expect(calls).toContain("/api/assets/gallery/blobs/bbcc.png");
     await submit();
     expect(router.push).toHaveBeenCalledWith("/episodes/episode-1");
+  });
+
+  it("adds the preselected gallery photo only once even when the effect runs again", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.startsWith("/api/gallery?")) return json({ items: [{ id: "photo-1", key: "gallery/blobs/aabb.png", title: "Photo 1", media: "image", mimeType: "image/png" }] });
+      if (url.startsWith("/api/assets/")) return new Response(new Blob(["png"], { type: "image/png" }));
+      return json({ key: "uploads/footage/cafe.png" });
+    }));
+    window.history.replaceState(null, "", "/?ref=photo-1");
+    const view = renderIn(<FootageForm projectId="project-1" />);
+    await screen.findByText(tr("footage.uploaded"));
+    view.rerender(<LocaleProvider locale="tr"><FootageForm projectId="project-1" /></LocaleProvider>);
+    view.rerender(<LocaleProvider locale="tr"><FootageForm projectId="project-1b" /></LocaleProvider>);
+    await waitFor(() => expect(calls.filter((url) => url.startsWith("/api/gallery?")).length).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(calls.filter((url) => url === "/api/footage")).toHaveLength(1);
+    expect(screen.getAllByText(tr("footage.uploaded"))).toHaveLength(1);
   });
 
   it("shows gallery fetch, image fetch, and missing image errors without uploading", async () => {

@@ -1243,11 +1243,14 @@ describe("/api/characters", () => {
     vi.setSystemTime(new Date("2026-12-04T13:00:00Z"));
     try {
       const getUsage = () => usageRoute.GET(new Request("http://localhost/api/characters/usage"), params({ id: character.id }));
-      const first = await (await getUsage()).json() as { uses: { key: string; title: string; href: string }[]; truncated: boolean };
-      expect(first.uses.map(({ href }) => href)).toEqual(expect.arrayContaining([`/projects/${project.id}/works/${characterWork.id}`, `/episodes/episode-usage`]));
-      expect(first.uses.find(({ href }) => href === `/projects/${project.id}/works/${characterWork.id}`)?.title).toContain(`Usage project · ${characterWork.id.slice(0, 8)}`);
-      expect(first.uses.find(({ href }) => href === `/projects/${project.id}/works/${namedWork.id}`)?.title).toContain("Mira portrait");
-      expect(first.uses.find(({ href }) => href === "/projects/orphan/works/orphan-work")?.title).toContain("orphan · orphan-w");
+      const first = await (await getUsage()).json() as { uses: { key: string; title: string; href: string; status?: string }[]; jobs: { key: string; title: string; href: string; status?: string }[]; truncated: boolean };
+      // Karakterin kendi üretim işleri "kullanıldığı yer" sayılmaz; log için ayrı listelenir.
+      expect(first.uses.map(({ href }) => href)).toContain(`/episodes/episode-usage`);
+      expect(first.uses.every(({ href }) => !href.includes(characterWork.id))).toBe(true);
+      expect(first.jobs.map(({ href }) => href)).toEqual(expect.arrayContaining([`/projects/${project.id}/works/${characterWork.id}`, `/projects/${project.id}/works/${namedWork.id}`, "/projects/orphan/works/orphan-work"]));
+      expect(first.jobs.find(({ href }) => href === `/projects/${project.id}/works/${characterWork.id}`)?.title).toContain(`Usage project · ${characterWork.id.slice(0, 8)}`);
+      expect(first.jobs.find(({ href }) => href === `/projects/${project.id}/works/${namedWork.id}`)?.title).toContain("Mira portrait");
+      expect(first.jobs.find(({ href }) => href === "/projects/orphan/works/orphan-work")?.title).toContain("orphan · orphan-w");
       expect(first.truncated).toBe(false);
 
       const projectList = vi.spyOn(ProjectRepo.prototype, "list");
@@ -1272,7 +1275,7 @@ describe("/api/characters", () => {
     const workKeys = Array.from({ length: 501 }, (_, index) => `projects/p1/works/w${index}/state.json`);
     const listSpy = vi.spyOn(storage, "list").mockImplementation(async (prefix) => prefix === "projects/" ? workKeys : originalList(prefix));
     const getUsage = (id: string) => usageRoute.GET(new Request("http://localhost/api/characters/usage"), params({ id }));
-    expect(await (await getUsage(character.id)).json()).toEqual({ uses: [], truncated: true });
+    expect(await (await getUsage(character.id)).json()).toEqual({ uses: [], jobs: [], truncated: true });
     expect((await getUsage("missing-usage-character")).status).toBe(404);
     expect((await getUsage("../unsafe")).status).toBe(404);
     listSpy.mockRestore();
@@ -1282,7 +1285,7 @@ describe("/api/characters", () => {
     const bankId = "f".repeat(32);
     await bankCharacter(bankId, "Legacy host");
     const bankResult = await usageRoute.GET(new Request("http://localhost/api/characters/usage"), params({ id: bankId }));
-    expect(await bankResult.json()).toEqual({ uses: [], truncated: false });
+    expect(await bankResult.json()).toEqual({ uses: [], jobs: [], truncated: false });
     const studio = await new CharacterRepository(server.store()).create({ name: "Read error", description: "A" });
     const listSpy = vi.spyOn(server.store(), "list").mockImplementation(async (prefix) => {
       if (prefix === "projects/") throw new Error("storage unavailable");

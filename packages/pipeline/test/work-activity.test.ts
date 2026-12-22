@@ -475,7 +475,9 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     expect(workStatus(staleLocked, { locked: true, now: baseTime })).toEqual({ status: "stalled", stage: "generate" });
     expect(workStatus(staleLocked, { now: baseTime })).toEqual({ status: "stalled", stage: "generate" });
     expect(workStatus({ ...staleLocked, heartbeatAt: undefined, createdAt: new Date(baseTime - STALL_AFTER_MS - 1000).toISOString() }, { now: baseTime })).toEqual({ status: "stalled", stage: "generate" });
-    expect(workStatus({ ...fresh, heartbeatAt: undefined, createdAt: new Date(baseTime - 60_000).toISOString() }, { now: baseTime })).toEqual({ status: "draft", stage: "generate" });
+    // Etkin aşama var ama iş de kilit de yoksa süreç ölmüştür: zaman aşımı beklenmeden "durdu".
+    expect(workStatus({ ...fresh, heartbeatAt: undefined, createdAt: new Date(baseTime - 60_000).toISOString() }, { now: baseTime })).toEqual({ status: "stalled", stage: "generate" });
+    expect(workStatus({ ...fresh, activeStage: undefined }, { now: baseTime })).toEqual({ status: "draft", stage: "generate" });
   });
 
   it("handles unknown stage/gate names, undefined wrapper logs, budget skips, agent retries, touch(), and invalid gallery index entries", async () => {

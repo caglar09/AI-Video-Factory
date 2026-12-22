@@ -20,6 +20,17 @@ describe("photo studio form", () => {
     await waitFor(() => expect((screen.getByLabelText("Mira") as HTMLInputElement).checked).toBe(true));
   });
 
+  it("lists a character whose identity card is not approved as unavailable and never selects it", async () => {
+    window.history.replaceState(null, "", "/create/photo?characterId=evliya");
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : url === "/api/characters/studio" ? json({ characters: [{ id: "evliya", name: "Evliya", identityCard: { status: "draft" } }, { id: "mira", name: "Mira", identityCard: { status: "ready" } }] }) : json({ items: [] })));
+    renderIn(<PhotoForm initialProjectId="p1" />);
+    const box = await screen.findByLabelText(/Evliya/) as HTMLInputElement;
+    expect(box.disabled).toBe(true);
+    expect(box.checked).toBe(false);
+    expect(screen.getByRole("link", { name: /Karakteri aç/ }).getAttribute("href")).toBe("/characters/evliya");
+    expect((screen.getByLabelText("Mira") as HTMLInputElement).disabled).toBe(false);
+  });
+
   it("prefills the original prompt and project with the model picker ready for another attempt", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects"
       ? json({ projects: [{ id: "p1", name: "Photos" }] })

@@ -1,6 +1,7 @@
 import "server-only";
 import type { GalleryItem, Msg, WorkKindId } from "@ys/core";
 import {
+  CharacterRepository,
   isAutoVideoProject,
   liveLock,
   liveLockForKey,
@@ -58,7 +59,7 @@ export interface DashboardData {
   indexNotices: number;
 }
 
-function workTitle(work: WorkState, episodesById: Map<string, EpisodeSummary>): string {
+function workTitle(work: WorkState, episodesById: Map<string, EpisodeSummary>, charactersById: Map<string, { name: string }>): string {
   if (work.kind === "video") {
     const episodeId = String(work.input.episodeId);
     const ep = episodesById.get(episodeId);
@@ -84,15 +85,13 @@ function workTitle(work: WorkState, episodesById: Map<string, EpisodeSummary>): 
     if (typeof work.input.description === "string" && work.input.description.trim()) return work.input.description;
     return work.id;
   }
-  return typeof work.input.characterId === "string" && work.input.characterId.trim() ? work.input.characterId : work.id;
+  const characterId = typeof work.input.characterId === "string" && work.input.characterId.trim() ? work.input.characterId : undefined;
+  return (characterId && charactersById.get(characterId)?.name) || characterId || work.id;
 }
 
 function workHref(work: WorkState, episodeExists: boolean): string {
   if (work.kind === "video") {
     return episodeExists ? `/episodes/${String(work.input.episodeId)}` : `/projects/${work.projectId}/works/${work.id}`;
-  }
-  if (work.kind === "character") {
-    return typeof work.input.characterId === "string" ? `/characters/${encodeURIComponent(work.input.characterId)}` : "/characters";
   }
   return `/projects/${work.projectId}/works/${work.id}`;
 }
@@ -104,12 +103,14 @@ function workHref(work: WorkState, episodeExists: boolean): string {
 export async function loadDashboardData(now = new Date()): Promise<DashboardData> {
   const storage = store();
   const projectRepo = new ProjectRepo(storage);
-  const [summaryList, entries, projects, galleryPage] = await Promise.all([
+  const [summaryList, entries, projects, galleryPage, characters] = await Promise.all([
     repo().summaries(),
     ledgerEntries(),
     projectRepo.list(),
     queryGallery(storage, { limit: OUTPUT_LIMIT }).catch(() => ({ items: [] as GalleryItem[] })),
+    new CharacterRepository(storage).list().catch(() => []),
   ]);
+  const charactersById = new Map(characters.map((character) => [character.id, character]));
 
   const episodes = summaryList.episodes.filter((e) => e.input.topic !== "render demo");
   const episodesById = new Map(episodes.map((e) => [e.id, e]));
@@ -165,7 +166,7 @@ export async function loadDashboardData(now = new Date()): Promise<DashboardData
         id: work.id,
         kind: work.kind,
         status: st.status,
-        title: workTitle(work, episodesById),
+        title: workTitle(work, episodesById, charactersById),
         href: workHref(work, Boolean(episode)),
         projectName: project.name,
         gate: st.gate,

@@ -2,7 +2,7 @@
 
 import { Clapperboard, Trash2, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { VOICES } from "../lib/voices";
 import { useI18n } from "./locale-provider";
 import { ToolFlow } from "../ui/tool-flow";
@@ -48,6 +48,8 @@ export function FootageForm({ projectId }: { projectId?: string }) {
   const [next, setNext] = useState(1);
   const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhoto[]>([]);
   const [selectedGalleryId, setSelectedGalleryId] = useState("");
+  // Aynı galeri resmi iki kez eklenmesin (geliştirme modunda efekt iki kez çalışır; proje değişince de yeniden tarar).
+  const addedGallery = useRef(new Set<string>());
 
   useEffect(() => {
     if (!projectId) return;
@@ -58,7 +60,7 @@ export function FootageForm({ projectId }: { projectId?: string }) {
       const params = new URLSearchParams(window.location.search);
       const preselected = params.get("ref") ?? params.get("galleryItemId");
       const item = photos.find((photo) => photo.id === preselected);
-      if (item) void addGallery(item);
+      if (item && !addedGallery.current.has(item.id)) { addedGallery.current.add(item.id); void addGallery(item); }
     }).catch(() => setGalleryPhotos([]));
   }, [projectId]);
 

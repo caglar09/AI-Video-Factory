@@ -1,5 +1,5 @@
 import "server-only";
-import { ProjectRepo } from "@ys/pipeline/light";
+import { ProjectRepo, workStatus, type WorkState } from "@ys/pipeline/light";
 import { getJson, type AssetStore } from "@ys/storage";
 
 export interface WorkUsage {
@@ -7,6 +7,17 @@ export interface WorkUsage {
   href: string;
   title: string;
   kind: string;
+  /** İşin birleşik durumu (yalnızca iş kayıtlarından türetilir; canlı kilit bilinmez). */
+  status?: string;
+}
+
+/** İşin ne ürettiğini anlatan kısa konu: istem, ad ya da konu; yoksa boş. */
+export function workSubject(input: Record<string, unknown>): string | undefined {
+  const text = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
+  const names = Array.isArray(input.names) ? input.names.filter((n): n is string => typeof n === "string" && Boolean(n.trim())).join(", ") : "";
+  const recipe = input.model3dRecipe as { title?: unknown } | undefined;
+  const subject = text(input.prompt) ?? text(input.topic) ?? text(input.name) ?? text(recipe?.title) ?? (names || undefined) ?? text(input.description);
+  return subject && subject.length > 80 ? `${subject.slice(0, 79)}…` : subject;
 }
 
 export async function scanWorkUsage(store: AssetStore, matches: (work: { id: string; projectId: string; kind: string; input: Record<string, unknown> }) => boolean, limit = 500) {
@@ -21,8 +32,9 @@ export async function scanWorkUsage(store: AssetStore, matches: (work: { id: str
     for (const work of rows) {
       if (!work || !matches(work)) continue;
       const input = work.input;
-      const name = typeof input.name === "string" ? input.name : typeof input.topic === "string" ? input.topic : undefined;
-      uses.push({ key: `${work.projectId}-${work.id}`, href: `/projects/${work.projectId}/works/${work.id}`, title: `${names.get(work.projectId) ?? work.projectId}${name ? ` · ${name}` : ""} · ${work.id.slice(0, 8)}`, kind: work.kind });
+      const name = workSubject(input);
+      const status = work.kind === "video" || typeof (work as { done?: unknown }).done !== "object" ? undefined : workStatus(work as unknown as WorkState).status;
+      uses.push({ key: `${work.projectId}-${work.id}`, href: `/projects/${work.projectId}/works/${work.id}`, title: `${names.get(work.projectId) ?? work.projectId}${name ? ` · ${name}` : ` · ${work.id.slice(0, 8)}`}`, kind: work.kind, ...(status ? { status } : {}) });
     }
   }
   return { uses, truncated: keys.length > selected.length };
