@@ -5,7 +5,7 @@ description: AI Video Factory's Media Studio: projects, photos, character looks 
 
 # Media Studio (projects, photo, character, game assets, 3D)
 
-Everything lives in a **Project** (`/projects`). Creating from `/create/<kind>?project=<id>` preselects it. A **work** has stages, a lock (one run at a time), a USD cap for paid media, and outputs saved to the **shared gallery** (`/library`, filters all/photo/character/game-asset/model3d; API `/api/gallery?kind=`). Failed or stalled works are never restarted automatically; use *Retry*/*Resume* (asks for a budget cap again). Work pages show live stage, model/provider, elapsed time, heartbeat; stalled after 15 min without heartbeat.
+A **project** (`/projects`) groups productions, but none is required: without one a work goes to **No project** ("Projesiz üretimler", system record `projesiz`; Studio forms offer it, API `/api/projects/projesiz/works`, MCP `work_create` with `projectId: "projesiz"` or none, CLI `<kind> new projesiz`). Creating from `/create/<kind>?project=<id>` preselects a project. A **work** has stages, a lock (one run at a time), a USD cap for paid media, and outputs saved to the **shared gallery** (`/library`, filters all/photo/character/game-asset/model3d; API `/api/gallery?kind=`). Failed or stalled works are never restarted automatically; use *Retry*/*Resume* (asks for a budget cap again). Work pages show live stage, model/provider, elapsed time, heartbeat; stalled after 15 min without heartbeat.
 
 Budget rule: only paid image generation counts toward a work's cap; LLM agent costs are shown separately. Estimates show "~$ (capability) · provider" before running; no provider → "No suitable image provider found".
 
@@ -31,10 +31,14 @@ Stages plan → build → review. One prompt for one simple object, optional sty
 CLI: `model3d new <project> --prompt "wooden treasure chest with brass bands" [--style-pack id] [--approve]`, `model3d run|approve <project> <work>`.
 
 ## Video from the same projects
-`/create/video` with a platform preset creates a `video` work linked to the episode and an `auto-video` project; the selected approved characters carry their style into the cast. Projects → *Move to projects* promotes auto projects; *Place existing videos in projects* migration has preview/apply/undo.
+`/create/video` with a platform preset creates a `video` work linked to the episode, in the chosen project or in No project (no project is created automatically); the selected approved characters carry their style into the cast. Old auto-created video projects stay on disk, are hidden from the lists and their videos count as No project. *Place existing videos in projects* migration (target: No project) has preview/apply/undo.
+
+## One production in several projects, and deleting a project
+A work, a gallery output or a character can be in several projects; adding or removing changes membership only, no file is copied or deleted (CLI `project link|unlink`, MCP `links_set`, API `POST /api/links` `{targets, add, remove}`).
+Deleting a project always needs a choice, there is no default: **keep** (productions move to No project; those also in another project stay there) or **with-works** (works, outputs and videos that no other project uses are deleted for good; the rest stay, and images a character uses are always kept). Running work blocks both. CLI `project delete <id> --mode keep|with-works` (without `--mode` it prints both options with counts and deletes nothing), MCP `project_delete {projectId, mode}`, API `DELETE /api/projects/<id>?mode=` with counts from `?impact=1`. **Ask the user which mode before deleting.**
 
 ## Gallery and character bank use
 Gallery items carry tags (`game-asset`, `atlas:<id>`, kind, QC); processed PNGs are separate items with a parent link to the source. Use gallery items as photo references by selecting them in the form.
 
 ## MCP twins
-`work_create` (kind + fields, `startRun`), `work_run`, `work_approve`, `work_cancel`, `work_outputs` (can export atlas into an allowed dir), `work_list/show`, `gallery_list`, `gallery_get_image`, `bank_list/show/add`, `styles_list`. See `avf-cli-and-mcp`.
+`work_create` (kind + fields, `startRun`), `work_run`, `work_approve`, `work_cancel`, `work_outputs` (can export atlas into an allowed dir), `work_list/show`, `gallery_list` (`project: "none"` = in no project), `links_set`, `project_delete`, `gallery_get_image`, `bank_list/show/add`, `styles_list`. See `avf-cli-and-mcp`.

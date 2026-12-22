@@ -1,6 +1,6 @@
 ---
 name: avf-cli-and-mcp
-description: Drive AI Video Factory without the browser: every `pnpm ys` command and the 36 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply.
+description: Drive AI Video Factory without the browser: every `pnpm ys` command and the 38 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply.
 ---
 
 # CLI and MCP reference
@@ -15,6 +15,7 @@ pnpm ys providers                          # active/skipped providers
 pnpm ys plan --cap t2i --duration 5        # router ranking, no spend
 pnpm ys styles                             # 64 packs; styles samples [pack…] draws missing samples (paid, ~$0.2–0.3/pack)
 pnpm ys cost [--episode id]
+pnpm ys backup                             # .data/backups/<date>.tar.gz of records; no secrets.json/.env, no image/audio/video/3D files
 pnpm ys version
 pnpm ys render-demo                        # local Remotion test, no API
 pnpm studio                                # UI on :3100
@@ -37,6 +38,14 @@ pnpm ys episode audit|audit-voice|compare-style <id>   # free audits of existing
 pnpm ys lessons [--curate]
 ```
 Resume = run again. `--from` regenerates a stage and everything after it (may cost). `--only render` renders alone. A run lock allows one run per episode; a stale lock is taken over only if its owner is provably dead.
+
+## Projects
+A project is optional: use `projesiz` (No project) as `<project>` in the commands below.
+```sh
+pnpm ys project list
+pnpm ys project link|unlink <project> [--work id]... [--item id]... [--character id]   # membership only, no file is deleted
+pnpm ys project delete <project> --mode keep|with-works   # mode required: ask the user; without it nothing is deleted
+```
 
 ## Media Studio
 ```sh
@@ -62,7 +71,8 @@ Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank refere
 | Area | Tools |
 |---|---|
 | Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free), `episode_create`, `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script`, `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
-| Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list`, `gallery_get_image` |
+| Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list` (`project: "none"`, `work`, `sort`), `gallery_get_image` |
+| Projects | `links_set` (add/remove productions to projects), `project_delete` (`mode: keep|with-works` required; ask the user) |
 | Works | `work_list`, `work_show`, `work_create` (`startRun` false by default), `work_run`, `work_approve`, `work_cancel`, `work_outputs` |
 | Settings | `styles_list`, `settings_models_get`, `settings_models_set` (`merge`), `settings_providers_get` |
 | Resources | `ys://episodes`, `ys://episodes/{id}`, `ys://bank`, `ys://gallery`, `ys://works/{id}` |
