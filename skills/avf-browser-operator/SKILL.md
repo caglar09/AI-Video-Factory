@@ -23,12 +23,13 @@ The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). La
 | `/create/photo`, `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project) |
 | `/projects`, `/projects/<id>`, `/projects/<id>/<tab>` | Projects; tabs Overview, Videos, Photos, Characters, Game assets, 3D models, Gallery |
 | `/projects/<id>/works/<workId>` | One work: stages, live status, previews, approve/retry |
+| `/jobs` | **Jobs**: every job in one list with plain status (Running, Waiting for you, Stuck or failed, Done); pick one to see what it did and open its log |
 | `/library` | Shared gallery; filter all, photo, character, game-asset, model3d |
 | `/characters`, `/characters/<id>` | Character library: identity cards and video drawings |
 | `/settings/agents` | **Configuration** center: providers, model catalog, task routing, ACP agents, per-agent models |
 | `/settings/pricing`, `/settings/costs`, `/settings/rules`, `/settings/lessons`, `/settings/dev-tools` | Prices, spend ledger, quality constants, learned rules, coding-session tools |
 
-Top menu: Home, Projects, Library, Characters, Create (menu of types), Settings.
+Top menu: Home, Projects, Library, Jobs, Characters, Create (menu of types), Settings. A small counter in the header (running, waiting for you, stuck) appears whenever a job needs attention and opens Jobs.
 
 ## Safe working loop
 

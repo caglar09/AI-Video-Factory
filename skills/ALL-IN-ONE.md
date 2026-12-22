@@ -99,12 +99,13 @@ The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). La
 | `/create/photo`, `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project) |
 | `/projects`, `/projects/<id>`, `/projects/<id>/<tab>` | Projects; tabs Overview, Videos, Photos, Characters, Game assets, 3D models, Gallery |
 | `/projects/<id>/works/<workId>` | One work: stages, live status, previews, approve/retry |
+| `/jobs` | **Jobs**: every job in one list with plain status (Running, Waiting for you, Stuck or failed, Done); pick one to see what it did and open its log |
 | `/library` | Shared gallery; filter all, photo, character, game-asset, model3d |
 | `/characters`, `/characters/<id>` | Character library: identity cards and video drawings |
 | `/settings/agents` | **Configuration** center: providers, model catalog, task routing, ACP agents, per-agent models |
 | `/settings/pricing`, `/settings/costs`, `/settings/rules`, `/settings/lessons`, `/settings/dev-tools` | Prices, spend ledger, quality constants, learned rules, coding-session tools |
 
-Top menu: Home, Projects, Library, Characters, Create (menu of types), Settings.
+Top menu: Home, Projects, Library, Jobs, Characters, Create (menu of types), Settings. A small counter in the header (running, waiting for you, stuck) appears whenever a job needs attention and opens Jobs.
 
 ## Safe working loop
 
@@ -529,12 +530,12 @@ Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank refere
 
 # Troubleshooting
 
-First: `pnpm ys doctor` (free), then `pnpm ys episode show <id>`, then the episode's **Activity** tab (warnings and errors filter; raw process output at the bottom).
+Start from the **Jobs** page (`/jobs`): it lists every job with its status and recent events. Then: `pnpm ys doctor` (free), then `pnpm ys episode show <id>`, then the episode's **Activity** tab (warnings and errors filter; raw process output at the bottom).
 
 | Symptom | Cause and action |
 |---|---|
 | Studio page won't load / "Host not allowed" | Studio binds 127.0.0.1 and accepts only localhost, 127.0.0.1, [::1] or `YS_STUDIO_HOSTS`. Start with `pnpm studio` |
-| Status "Stalled" | No heartbeat for 15 min: process died or PC slept. Nothing restarts automatically. Check the lock is gone, then run again (`episode run <id>` or *Resume*); finished work is kept |
+| Status "Stalled" | A Media Studio work whose process died shows Stalled at once; an episode shows it after no heartbeat for 15 min: process died or PC slept. Nothing restarts automatically. Check the lock is gone, then run again (`episode run <id>` or *Resume*); finished work is kept |
 | "A run is already active" / lock error | A live run holds the per-episode lock. Wait, cancel the job (Studio job cancel / `episode_cancel`), or if the owner is dead it is taken over; an unreadable lock file refuses runs (`err.lock.invalid`) |
 | Action refused with busy | Every state change is refused while a job runs; wait for it to end |
 | Render dies at X % | Chrome crash or memory: render retries once (half concurrency, or software GL); just run again and finished chunks resume. Stall of 5 min without progress is cancelled and retried |

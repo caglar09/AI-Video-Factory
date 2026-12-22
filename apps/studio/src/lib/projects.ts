@@ -37,7 +37,7 @@ export interface ProjectDetail {
   characters: { id: string; name: string }[];
 }
 
-async function collectRunningAndLocked(works: readonly WorkState[]) {
+export async function collectRunningAndLocked(works: readonly WorkState[]) {
   const storage = store();
   const runningWorkIds = new Set<string>();
   const lockedWorkIds = new Set<string>();
@@ -55,7 +55,7 @@ async function collectRunningAndLocked(works: readonly WorkState[]) {
   return { runningWorkIds, lockedWorkIds };
 }
 
-function workTitle(
+export function workTitle(
   work: WorkState,
   episodesById: Map<string, EpisodeSummary>,
   charactersById: Map<string, { name: string }>,
