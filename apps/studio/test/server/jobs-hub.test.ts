@@ -370,6 +370,17 @@ describe("jobs hub", () => {
     expect((await del({ items: [{ id: "x" }] })).status).toBe(500);
   });
 
+  it("tells the client the project is gone when it can no longer be read after the deletion", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Okunamaz");
+    const work = await projects.createWork(project.id, "photo", { prompt: "a", budgetUsd: 1 });
+    const get = vi.spyOn(ProjectRepo.prototype, "get").mockRejectedValue(new Error("offline"));
+    const res = await workRoute.DELETE(req("DELETE", {}, TR, "http://localhost:3100/x"), { params: Promise.resolve({ id: project.id, workId: work.id }) });
+    get.mockRestore();
+    expect(await res.json()).toEqual({ ok: true, projectGone: true });
+    expect(await projects.getWork(project.id, work.id)).toBeNull();
+  });
+
   it("deletes a single work through its own route: 404 when missing, 409 while running, 400 for a bad id", async () => {
     const projects = new ProjectRepo(server.store());
     const project = await projects.create("Tek");

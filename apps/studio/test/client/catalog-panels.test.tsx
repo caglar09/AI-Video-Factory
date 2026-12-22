@@ -57,6 +57,27 @@ describe("ProvidersPanel", () => {
   });
 });
 
+describe("ProvidersPanel test replies", () => {
+  it("shows a load error for a failing catalog and fills in missing reply fields", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
+    renderIn(<ProvidersPanel><p>form</p></ProvidersPanel>);
+    expect(await screen.findByText("Sağlayıcı listesi yüklenemedi.")).toBeTruthy();
+    cleanup();
+    let reply = () => new Response("<html>", { status: 503 });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/catalog") ? json(catalog) : reply())));
+    renderIn(<ProvidersPanel initial={catalog as never}><p>form</p></ProvidersPanel>);
+    fireEvent.click(screen.getByText("Bağlantıyı test et"));
+    expect(await screen.findByText("503")).toBeTruthy();
+    reply = () => json({ status: "error" });
+    fireEvent.click(await screen.findByText("Bağlantıyı test et"));
+    await waitFor(() => expect(screen.queryByText("503")).toBeNull());
+    expect(screen.getByRole("status").textContent).toBe("");
+    expect(screen.getByRole("status").className).toContain("text-bad");
+    fireEvent.click(screen.getByText("Modelleri keşfet"));
+    expect(await screen.findByText("0 model bulundu.")).toBeTruthy();
+  });
+});
+
 describe("CatalogPanel", () => {
   it("filters models and discovers server models", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/catalog") ? json(catalog) : json({ models: ["flux", "new-one", 7] }))));
@@ -81,6 +102,21 @@ describe("CatalogPanel", () => {
     renderIn(<CatalogPanel onGoProviders={() => {}} />);
     fireEvent.click(await screen.findByText("Modelleri keşfet"));
     expect(await screen.findByText(/Authentication required.*anahtar kayıtlı olmayabilir/)).toBeTruthy();
+  });
+
+  it("shows an unknown capability by its raw name, and the HTTP status or an empty result for unreadable discovery replies", async () => {
+    let reply = () => new Response("<html>", { status: 502 });
+    const odd = { ...catalog, models: [...catalog.models, { id: "openai:omni:x", name: "x-model", providerId: "openai:omni", providerLabel: "OmniRoute", capabilities: ["weird"], billing: "free" }] };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/catalog") ? json(odd) : reply())));
+    renderIn(<CatalogPanel onGoProviders={() => {}} />);
+    const row = (await screen.findByText("x-model")).closest("tr")!;
+    expect(row.textContent).toContain("weird");
+    fireEvent.click(screen.getByText("Modelleri keşfet"));
+    expect(await screen.findByText("502")).toBeTruthy();
+    reply = () => new Response("not json");
+    fireEvent.click(screen.getByText("Modelleri keşfet"));
+    expect(await screen.findByText("Model bulunamadı.")).toBeTruthy();
+    expect(screen.queryByText("502")).toBeNull();
   });
 
   it("reports an empty discovery, an empty catalog and a load failure", async () => {

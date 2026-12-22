@@ -61,6 +61,14 @@ describe("ModelPicker", () => {
     expect(onAgentModelChange).toHaveBeenCalledWith("art-director", "acp:agy:gemini-4-neon");
   });
 
+  it("groups agent models by provider when the server lists them with labels", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ providers: [], unavailable: [], agentChoices: ["claude-sonnet-5-5"], agentOptions: [{ value: "openai:o:m", label: "m-model", group: "OmniRoute" }] })));
+    renderIn(<ModelPicker capability="t2i" roles={["art-director"]} onAgentModelChange={vi.fn()} />);
+    const option = await screen.findByRole("option", { name: "m-model" });
+    expect((option.closest("optgroup") as HTMLOptGroupElement).label).toBe("OmniRoute");
+    expect(screen.queryByRole("option", { name: "claude-sonnet-5-5" })).toBeNull();
+  });
+
   it("yetenek verilmese de roller varsa ajan modelleri (OpenAI uyumlu dahil) getirilir; ikisi de yoksa istek yapılmaz", async () => {
     const fetchMock = vi.fn(async () => json({ providers: [], unavailable: [], agentChoices: ["openai:omniroute:gpt-x"] }));
     vi.stubGlobal("fetch", fetchMock);

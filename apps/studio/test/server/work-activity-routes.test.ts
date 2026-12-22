@@ -111,6 +111,22 @@ describe("GET /api/projects/[id]/works/[workId] status", () => {
     spy.mockRestore();
   });
 
+  it("links a waiting job's character by name on the dashboard data", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ys-dashboard-names-"));
+    dirs.push(dir);
+    fake.store = new FsAssetStore(dir);
+    await new CharacterRepository(fake.store).create({ name: "Mira", description: "kısa saç" });
+    const projects = new ProjectRepo(fake.store);
+    const project = await projects.create("Adlar");
+    const work = await projects.createWork(project.id, "character", {});
+    const mira = (await new CharacterRepository(fake.store).list())[0]!;
+    work.input = { characterId: mira.id };
+    work.lastError = { stage: "generate", message: "x", at: "2026-12-22T10:00:00.000Z" };
+    await projects.saveWork(work);
+    const dashboard = await loadDashboardData();
+    expect(JSON.stringify(dashboard.errorItems[0])).toContain("Mira");
+  });
+
   it("returns bounded read-only episode activity and status for video works", async () => {
     const dir = mkdtempSync(join(tmpdir(), "ys-video-api-"));
     dirs.push(dir);

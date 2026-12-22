@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskRouting } from "../../src/app/models/task-routing.tsx";
 import { RoutingTabs } from "../../src/app/models/routing-tabs.tsx";
 import { ToolFlow } from "../../src/ui/tool-flow.tsx";
-import { json, renderIn } from "./fixtures.tsx";
+import { json, renderIn, tr } from "./fixtures.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -66,6 +66,24 @@ describe("TaskRouting", () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
     renderIn(<TaskRouting />);
     expect(await screen.findByText("Modeller yükleniyor…")).toBeTruthy();
+  });
+
+  it("stays in the loading state for a reply without tasks", async () => {
+    const get = vi.fn(async () => json({ error: "yetkisiz" }, 403));
+    vi.stubGlobal("fetch", get);
+    renderIn(<TaskRouting />);
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.getByText("Modeller yükleniyor…")).toBeTruthy();
+  });
+
+  it("labels a media task's details as media", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json(summary)));
+    renderIn(<TaskRouting initial={summary as never} />);
+    fireEvent.click(document.querySelector("#slot-image-0-provider")!.closest("tr")!.querySelector("button")!);
+    const details = document.querySelector("tr#more-image")!;
+    expect(details.textContent).toContain(tr("route.kind.media"));
+    expect(details.textContent).not.toContain(tr("route.kind.llm"));
   });
 
   it("treats a saved model that is no longer offered as paid and reports bare save failures", async () => {

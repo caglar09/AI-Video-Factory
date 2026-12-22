@@ -12,6 +12,7 @@ vi.mock("../../src/lib/server", () => ({
     return {
       providers: [
         { id: "fal:img", local: false, capabilities: ["t2i"], price: { unit: "free" } },
+        { id: "comfy:local", local: true, capabilities: ["t2i"], price: { unit: "free" } },
         { id: "local:say", local: true, billing: "free", capabilities: ["tts"], price: { unit: "free" } },
       ],
       skipped: [],
@@ -37,6 +38,8 @@ describe("GET /api/settings/catalog", () => {
     const body = await (await GET(new Request("http://localhost/api/settings/catalog"))).json();
     expect(body.providers.map((p: { id: string }) => p.id)).toEqual(expect.arrayContaining(["claude", "fal", "local"]));
     expect(body.providers.find((p: { id: string }) => p.id === "fal").billing).toBe("paid");
+    // Ücretlendirmesini bildirmeyen yerel sağlayıcı ücretsiz sayılır.
+    expect(body.models.find((m: { id: string }) => m.id === "comfy:local")).toMatchObject({ billing: "free" });
     expect(body.models.find((m: { id: string }) => m.id === "local:say")).toMatchObject({ providerLabel: "Yerel (macOS say)", billing: "free" });
   });
 

@@ -188,6 +188,24 @@ describe("arka plan işleri", () => {
     expect(done.log).not.toContain("Süreç çıkış kodu: 1 (0x1)");
   });
 
+  it("listRunningJobs yalnız süren işleri, son günlük satırıyla verir", async () => {
+    await server.startJob("run-a", "job.script", []);
+    const first = lastChild();
+    await server.startJob("run-b", "job.concept", []);
+    const second = lastChild();
+    await server.startJob("run-c", "job.render", []);
+    const third = lastChild();
+    first.stdout.emit("data", Buffer.from("bir\niki\n"));
+    third.emit("exit", 0, null);
+    const running = server.listRunningJobs().filter((job) => job.episodeId.startsWith("run-"));
+    expect(running).toEqual([
+      { episodeId: "run-a", label: "job.script", startedAt: expect.any(String), lastLog: "iki" },
+      { episodeId: "run-b", label: "job.concept", startedAt: expect.any(String) },
+    ]);
+    first.emit("exit", 0, null);
+    second.emit("exit", 0, null);
+  });
+
   it("başlatılamayan süreç Stüdyo'yu düşürmez: iş hatayla kapanır, nedeni kayda geçer", async () => {
     await server.startJob("e1", "job.script", []);
     const child = lastChild();

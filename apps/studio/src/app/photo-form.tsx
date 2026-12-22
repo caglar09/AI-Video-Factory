@@ -227,7 +227,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
               activity: work.activity,
               stats: {},
             }}
-            status={serverStatus ?? (busy ? { status: "running", stage: work.activeStage } : (retryReady || error || work.lastError) ? { status: "error", stage: work.lastError?.stage } : { status: "draft" })}
+            status={serverStatus ?? (busy ? { status: "running", stage: work.activeStage } : { status: "error", stage: work.lastError?.stage })}
             hideRetry
           />
           <OutputCard className="space-y-3">

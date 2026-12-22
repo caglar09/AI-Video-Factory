@@ -249,6 +249,21 @@ describe("jobs board deletion", () => {
     expect(await screen.findByText(tr("jobs.hub.delete.done", { n: 2 }))).toBeTruthy();
   });
 
+  it("names a failed job by id when the server sends no title or reason, and reports an unreadable result", async () => {
+    let answerNo = 0;
+    setup((body) => (++answerNo === 1 ? json({ results: body.items.map((i) => ({ id: i.id, ok: false })) }) : json({ results: [null] })));
+    renderIn(<JobsBoard />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job bad" }) }));
+    fireEvent.click(screen.getByRole("button", { name: tr("jobs.hub.delete.selected", { n: 1 }) }));
+    await confirmAsk();
+    expect(await screen.findByText(tr("jobs.hub.delete.partial", { ok: 0, failed: 1, reason: "bad:" }))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: tr("jobs.hub.delete.selected", { n: 1 }) }));
+    await confirmAsk();
+    expect(await screen.findByText(tr("common.actionFailed"))).toBeTruthy();
+    // Silme kilidi açık kalmaz: onay sorusu durur ve yeniden denenebilir.
+    expect((screen.getByRole("button", { name: tr("home.delete.yes") }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it("PR 57 incelemesi: süzgeç değişince eski liste temizlenir, 'daha fazla göster' listenin altında da durur ve sınıra varılınca not çıkar", async () => {
     const many = Array.from({ length: 12 }, (_, n) => item(`j${n}`));
     vi.stubGlobal("fetch", vi.fn(async () => json({ ...hub(many, true), items: many })));

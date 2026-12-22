@@ -197,6 +197,24 @@ describe("CharacterBank", () => {
     expect(screen.getByAltText("Ada")).toBeTruthy();
   });
 
+  it("süren iş iptal edilir; sunucu reddederse nedeni gösterilir", async () => {
+    let reply = () => new Response("iptal edilemedi", { status: 409 });
+    const cancels: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/jobs/cancel") { cancels.push(JSON.parse(String(init?.body))); return reply(); }
+      return json({ characters: [], job: { status: "running", log: [] } });
+    }));
+    renderIn(<CharacterBank initial={[]} series={[]} initialJob={{ status: "running", log: [] }} />);
+    const cancel = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("bank.job.cancel") })));
+    await cancel();
+    expect(cancels).toEqual([{ episodeId: "character-bank" }]);
+    expect(screen.getByRole("alert").textContent).toBe("iptal edilemedi");
+    reply = () => json({ ok: true });
+    await cancel();
+    expect(cancels).toHaveLength(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("ajan modeli seçimi isteğe eklenir, otomatiğe dönünce çıkar", async () => {
     const calls = bankApi({ characters: [], job: null });
     const posts = () => calls.filter((c) => c.url === "/api/characters" && c.body);

@@ -274,6 +274,29 @@ describe("@ys/pipeline/service edge cases", () => {
     await expect(deleteWorkById({ ...deps, store: bare }, project.id, noCas.id)).rejects.toThrow();
   });
 
+  it("deleteWorkById: kilit okuma hatası silmeyi durdurur; kilit bırakma hatası silmeyi bozmaz", async () => {
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Kilit");
+    const deps = { store, repo, workDirOf: (id: string) => join(rootDir, id), forgetJob: () => undefined, isBusy: async () => false, getJob: () => undefined };
+
+    const unreadable = await projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 });
+    const realGet = store.get.bind(store);
+    vi.spyOn(store, "get").mockImplementation(async (key: string) => { if (key.endsWith("/lock")) throw new Error("disk okunamadı"); return realGet(key); });
+    await expect(deleteWorkById(deps, project.id, unreadable.id)).rejects.toThrow("disk okunamadı");
+    vi.restoreAllMocks();
+    expect(await projects.getWork(project.id, unreadable.id)).not.toBeNull();
+
+    const work = await projects.createWork(project.id, "photo", { prompt: "y", budgetUsd: 1 });
+    const realCas = store.compareAndSwap!.bind(store);
+    let calls = 0;
+    vi.spyOn(store, "compareAndSwap").mockImplementation(async (...args: Parameters<NonNullable<typeof store.compareAndSwap>>) => { if (++calls > 1) throw new Error("bırakılamadı"); return realCas(...args); });
+    await deleteWorkById(deps, project.id, work.id);
+    vi.restoreAllMocks();
+    expect(calls).toBeGreaterThan(1);
+    expect(await projects.getWork(project.id, work.id)).toBeNull();
+    expect(await store.list(`projects/${project.id}/works/${work.id}/`)).toEqual([]);
+  });
+
   it("kimlik kartlı karakterler: yalnız gerçekçi modlarda, en çok 4, kart hazırken; girdiye yazılır", async () => {
     const deps = { store, repo, providers: [], startJob: async () => undefined };
     await expect(createNormalEpisode(deps, { topic: "K", motionMode: "vector", cardCharacters: ["x"] })).rejects.toThrow(/gerçekçi|realistic/);
