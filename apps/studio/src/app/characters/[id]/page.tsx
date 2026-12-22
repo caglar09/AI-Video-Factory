@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { cardSlotsOf } from "@ys/core";
 import Link from "next/link";
 import { CharacterRepository, libraryIdOf, listGallery } from "@ys/pipeline/light";
 import { characterStylePackOptions } from "../../../lib/character-style-packs";
@@ -18,7 +19,7 @@ export default async function CharacterPage({ params, searchParams }: { params: 
   const identityCard = await repository.getIdentityCard(id);
   const gallery = await listGallery(store(), { characterId: id });
   const referenceItems = (await listGallery(store(), { kind: "photo" })).map(({ id: itemId, title }) => ({ id: itemId, title }));
-  const identityIds = new Set(identityCard ? [identityCard.views.front, identityCard.views.side, identityCard.views.back, ...identityCard.expressions.map((item) => item.itemId), ...identityCard.poses.map((item) => item.itemId)].filter((item): item is string => Boolean(item)) : []);
+  const identityIds = new Set(identityCard ? cardSlotsOf(identityCard).map((slot) => slot.itemId) : []);
   const identityItems = gallery.filter((item) => identityIds.has(item.id));
   const videoId = character.source.type === "bank" ? character.id : character.vector ? libraryIdOf(character.vector.bankKey) : undefined;
   return <div className="mx-auto grid max-w-5xl gap-5">

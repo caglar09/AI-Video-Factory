@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { DeleteWorkButton } from "../../../ui/delete-work-button";
-import type { SharedCharacter, CharacterIdentityCard } from "@ys/core";
+import { isCardApproved, isCardUsable, missingSlots, type SharedCharacter, type CharacterIdentityCard } from "@ys/core";
 import { useRouter } from "next/navigation";
 import { useI18n } from "../../locale-provider";
 import { CharacterStudio } from "../character-studio";
@@ -27,6 +27,10 @@ export function CharacterDetail({ character, videoId, card, identityItems, refer
   const [referenceItemId, setReferenceItemId] = useState("");
   const runningJob = useMemo(() => { const job = jobs.find((item) => item.status === "running" && item.projectId && item.workId); return job?.projectId && job.workId ? { projectId: job.projectId, workId: job.workId } : undefined; }, [jobs]);
   const linked = character.source.type === "bank" || Boolean(character.vector);
+  const approved = isCardApproved(card);
+  const cardStatus = approved ? "characters.card.ready" : card ? "characters.card.draft" : "characters.card.none";
+  // Eski tam kartta tek eksik Soldan'dır; yalnız bilgi olarak yazılır.
+  const onlyLeftMissing = isCardUsable(card) && missingSlots(card!, "angles").join() === "left";
   const bankKey = character.vector?.bankKey ?? (character.source.type === "bank" ? character.source.key : undefined);
 
   useEffect(() => {
@@ -79,12 +83,12 @@ export function CharacterDetail({ character, videoId, card, identityItems, refer
     <div className="card grid gap-3 sm:grid-cols-[minmax(0,1fr)_2fr]">
       {bankKey ? <img src={`/api/assets/${bankKey}`} alt={character.name} className="h-64 w-full rounded bg-panel-2 object-contain" /> : <div className="grid h-64 place-items-center rounded bg-panel-2 text-sm text-muted">{t("characters.noDrawing")}</div>}
       <div className="grid content-start gap-3"><p className="text-sm text-muted">{character.description}</p>{character.distinctive.length > 0 && <p className="text-sm">{character.distinctive.join(" · ")}</p>}
-        <p className="text-sm">{t(linked ? "characters.video.ready" : "characters.video.missing")} · {t(card ? `characters.card.${card.status}` : "characters.card.none")}</p>
-        {!card?.views.front && <p className="text-sm text-warn">{t("characters.animationNotReady")}</p>}
+        <p className="text-sm">{t(linked ? "characters.video.ready" : "characters.video.missing")} · {t(cardStatus)}</p>
+        {!isCardUsable(card) && <p className="text-sm text-warn">{t("characters.animationNotReady")}</p>}
         <div className="flex flex-wrap gap-2">{videoId ? <a className="btn-primary px-3 py-2" href={`/create/video?characterId=${encodeURIComponent(videoId)}`}>{t("characters.startVideo")}</a> : <span className="btn cursor-not-allowed px-3 py-2 opacity-50" aria-disabled="true">{t("characters.startVideo")}</span>}<a className="btn px-3 py-2" href={`/create/photo?characterId=${encodeURIComponent(character.id)}`}>{t("characters.makePhoto")}</a><a className="btn px-3 py-2" href={`/create/game-asset?characterId=${encodeURIComponent(character.id)}`}>{t("characters.makeGameAsset")}</a><a className="btn px-3 py-2" href={`/create/model3d?characterId=${encodeURIComponent(character.id)}`}>{t("characters.makeModel3d")}</a></div>
       </div>
     </div>
-    {card && <div className="card grid gap-3"><h2 className="font-semibold">{t("characters.identityCard")}</h2><p className="text-sm text-muted" role={card.status === "draft" ? "status" : undefined}>{t(`characters.card.${card.status}`)}{card.status === "draft" ? ` · ${t("characters.draftWarning")}` : ""}</p><div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{identityItems.map((item) => <img key={item.id} src={`/api/assets/${item.key}`} alt={item.title ?? character.name} className="aspect-square w-full rounded bg-panel-2 object-cover" />)}</div></div>}
+    {card && <div className="card grid gap-3"><h2 className="font-semibold">{t("characters.identityCard")}</h2><p className="text-sm text-muted" role={approved ? undefined : "status"}>{t(cardStatus)}{approved ? "" : ` · ${t("characters.draftWarning")}`}</p>{onlyLeftMissing && <p className="text-sm text-muted">{t("characters.noLeftView")}</p>}<div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{identityItems.map((item) => <img key={item.id} src={`/api/assets/${item.key}`} alt={item.title ?? character.name} className="aspect-square w-full rounded bg-panel-2 object-cover" />)}</div></div>}
     <section className="card grid gap-3" aria-label={t("characters.realisticLook")}>
       <h2 className="font-semibold">{t("characters.realisticLook")}</h2>
       {notice === "referenceFailed" && <p role="alert" className="text-sm text-bad">{t("characters.referenceFailed")}</p>}

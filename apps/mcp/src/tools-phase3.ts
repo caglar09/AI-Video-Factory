@@ -24,6 +24,7 @@ import {
   updateLinks,
   workStatus,
   type WorkState,
+  shakyCardWarning,
 } from "@ys/pipeline/light";
 import {
   createOrResumeProjectWork,
@@ -62,6 +63,13 @@ function formatWorkLastError(work: WorkState, locale: MessageLocale) {
     at: work.lastError.at,
     message: work.lastError.text ? formatText(locale, work.lastError.text) : work.lastError.message,
   };
+}
+
+/** Fotoğraf ve oyun varlığında kullanılan onaysız ya da eksik kartlar cevapta `warnings` olarak söylenir. */
+async function cardWarnings(store: McpServerDeps["store"], work: WorkState, locale: MessageLocale) {
+  if (work.kind !== "photo" && work.kind !== "game-asset") return {};
+  const warning = await shakyCardWarning(store, work.input as { characterId?: string; characterIds?: string[] });
+  return warning ? { warnings: [formatText(locale, warning)] } : {};
 }
 
 /**
@@ -625,6 +633,7 @@ export function registerPhase3ToolsAndResources(
           workId: result.work.id,
           work: result.work,
           job: result.job,
+          ...(await cardWarnings(deps.store, result.work, locale)),
           ...(waitResult ?? {}),
         };
       }),
@@ -672,6 +681,7 @@ export function registerPhase3ToolsAndResources(
           workId: found.id,
           work: result.work,
           job: result.job,
+          ...(await cardWarnings(deps.store, result.work, locale)),
           ...(waitResult ?? {}),
         };
       }),

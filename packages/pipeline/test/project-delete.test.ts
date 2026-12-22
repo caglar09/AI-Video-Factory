@@ -2,8 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CharacterIdentityCard, msg, withCardSlots } from "@ys/core";
 import { FsAssetStore, putJson } from "@ys/storage";
 import { EpisodeRepo } from "../src/actions.ts";
+import { CharacterRepository } from "../src/characters.ts";
 import { acquireLock, acquireLockForKey, liveLock, liveLockForKey } from "../src/lock.ts";
 import { readMembers, updateLinks } from "../src/members.ts";
 import { deleteProjectById, getProjectDeleteImpact, type ProjectDeleteDeps } from "../src/service.ts";
@@ -87,6 +89,32 @@ describe("deleteProjectById", () => {
     await deleteProject(store, project.id, "with-works");
     for (const item of [left, custom, flawed, later]) expect(await hasItem(item.id)).toBe(true);
     expect(await hasItem(unused.id)).toBe(false);
+  });
+
+  it("gerçek slots[] kartının yalnız yuvada duran görsellerini de korur", async () => {
+    const project = await repo.create("Kartlı");
+    const work = await repo.createWork(project.id, "character", { characterId: "x" });
+    const [front, left, custom, flawed, unused] = [
+      await output(project.id, work.id, "on"), await output(project.id, work.id, "sol"), await output(project.id, work.id, "ozel"),
+      await output(project.id, work.id, "kusurlu"), await output(project.id, work.id, "bos"),
+    ];
+    const characters = new CharacterRepository(store);
+    const mina = await characters.create({ name: "Mina", description: "x" });
+    const now = "2026-12-22T00:00:00.000Z";
+    const empty = CharacterIdentityCard.parse({ id: "kart", characterId: mina.id, views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+    await characters.saveIdentityCard(mina.id, withCardSlots(empty, [
+      { slotId: "front", group: "direction", label: "front", itemId: front.id },
+      { slotId: "left", group: "direction", label: "left", itemId: left.id },
+      { slotId: "custom-1", group: "custom", label: "şapka", itemId: custom.id },
+      { slotId: "back", group: "direction", label: "back", itemId: flawed.id, issues: [{ code: "cut_off", text: msg("err.character.cardMismatch") }] },
+    ], now));
+    const card = await characters.getIdentityCard(mina.id);
+    // Sol, özel ve kusurlu görünüm eski alanlarda yoktur: koruma yalnız `slots[]` sayesinde.
+    expect(card!.views).toEqual({ front: front.id });
+    await deleteProject(store, project.id, "with-works");
+    for (const item of [front, left, custom, flawed]) expect(await hasItem(item.id)).toBe(true);
+    expect(await hasItem(unused.id)).toBe(false);
+    expect(await characters.getIdentityCard(mina.id)).toEqual(card);
   });
 
   it("silme sürerken istenen bağ beklenir ve silinen üretim için reddedilir", async () => {

@@ -39,7 +39,7 @@ import {
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
 import { approveWorkCost, EpisodeRepo, spendLimits, withCliCancellation } from "@ys/pipeline/service";
-import { acquireLockForKey, characterWorkRunning, CharacterRepository, CharacterWorkModule, createMediaRouting, GameAssetWorkModule, jobLog, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork } from "@ys/pipeline/light";
+import { acquireLockForKey, characterWorkRunning, CharacterRepository, CharacterWorkModule, createMediaRouting, GameAssetWorkModule, jobLog, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork, shakyCardWarning } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { isLocalizedError, LocalizedError, msg } from "@ys/core/messages";
 import { bankCommand } from "./bank.ts";
@@ -507,7 +507,7 @@ async function main(): Promise<void> {
       pick: positionals[3],
       minutes: values.minutes,
       lang: values.lang,
-    });
+    }, store);
   }
 
   if (command === "model3d") {
@@ -639,6 +639,8 @@ async function main(): Promise<void> {
         referenceItemIds: values.ref ?? [],
         budgetUsd: values.budget ? positive("--budget", values.budget) : undefined,
       });
+      const warning = await shakyCardWarning(store, input);
+      if (warning) console.error(trText(warning));
       if (!state && values["dry-run"]) {
         const hasRefs = Boolean(input.characterId || input.characterIds.length || input.referenceItemIds.length);
         const count = input.mode === "batch" ? input.batchPrompts.length : input.mode === "variations" ? input.count : 1;
@@ -706,6 +708,9 @@ async function main(): Promise<void> {
       const existing = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && (!existing || existing.kind !== "game-asset")) throw new Error(`Oyun varlığı işi bulunamadı: ${workId}`);
       const input = existing ? parseGameAssetProductionInput(existing.input) : makeInput(projectId);
+      // Atlas ve dışa aktarma görsel üretmez: uyarı yalnız üretimde.
+      const warning = only ? undefined : await shakyCardWarning(store, input);
+      if (warning) console.error(trText(warning));
       const gateway = new MediaGateway({ providers, store, ledger, routing: createMediaRouting(store, providers), log: (m) => console.error(`· ${m}`) });
       if (!existing && values["dry-run"]) {
         const hasRefs = Boolean(input.characterId || input.characterIds.length);

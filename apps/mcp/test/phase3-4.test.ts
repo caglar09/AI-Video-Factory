@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AGY_BACKEND, msg, resetRuntimeEnv, setRedactedSecrets, type MessageLocale, type OpenAiProviderConfig } from "@ys/core";
+import { AGY_BACKEND, CharacterIdentityCard, msg, resetRuntimeEnv, setRedactedSecrets, type MessageLocale, type OpenAiProviderConfig } from "@ys/core";
 import type { CostEntry, ProviderAdapter } from "@ys/media-gateway";
 import {
   addGalleryItem,
@@ -730,6 +730,41 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       const runningWork = await projectRepo.createWork(project.id, "photo", { prompt: "River", budgetUsd: 1 });
       const rStatus = await conn.client.callTool({ name: "work_run", arguments: { workId: runningWork.id, wait: 0.5 } });
       expect(rStatus.structuredContent).toMatchObject({ waited: true, completed: true });
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("work_create, work_run and episode_create say when a used identity card is unapproved or incomplete", async () => {
+    const characters = new CharacterRepository(store);
+    const now = "2026-12-22T00:00:00.000Z";
+    const project = await projectRepo.create("Warnings");
+    const mira = await characters.create({ name: "Mira", description: "x" });
+    const front = await addGalleryItem(store, validPngBytes(), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: "w", stage: "generate" }, title: "Mira", characterIds: [mira.id], tags: [] });
+    await characters.saveIdentityCard(mira.id, CharacterIdentityCard.parse({ id: "mira-card", characterId: mira.id, views: { front: front.id }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now }));
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const warning = [expect.stringContaining("Mira: the identity card is unapproved or incomplete")];
+      const photo = await conn.client.callTool({ name: "work_create", arguments: { kind: "photo", projectId: project.id, prompt: "Sea", budgetUsd: 1, characterId: mira.id } });
+      expect(photo.structuredContent).toMatchObject({ warnings: warning });
+      const asset = await conn.client.callTool({
+        name: "work_create",
+        arguments: { kind: "game-asset", projectId: project.id, input: { projectId: project.id, assetType: "icon", names: ["Shield"], styleDescription: "pixel", characterId: mira.id, maxCostMicroUsd: 1_500_000 } },
+      });
+      expect(asset.structuredContent).toMatchObject({ warnings: warning });
+      const run = await conn.client.callTool({ name: "work_run", arguments: { workId: (photo.structuredContent as { workId: string }).workId } });
+      expect(run.structuredContent).toMatchObject({ warnings: warning });
+
+      const plain = await conn.client.callTool({ name: "work_create", arguments: { kind: "photo", projectId: project.id, prompt: "Sea", budgetUsd: 1 } });
+      expect(plain.structuredContent).not.toHaveProperty("warnings");
+      // Karakter işi kartın kendisini üretir: uyarılmaz.
+      const build = await conn.client.callTool({ name: "work_create", arguments: { kind: "character", projectId: project.id, characterId: mira.id, budgetUsd: 1 } });
+      expect(build.structuredContent).not.toHaveProperty("warnings");
+
+      const episode = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Harbour", motionMode: "still", budgetUsd: 1, cardCharacters: [mira.id] } });
+      expect(episode.structuredContent).toMatchObject({ warnings: warning });
+      const bare = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Harbour", motionMode: "still", budgetUsd: 1 } });
+      expect(bare.structuredContent).not.toHaveProperty("warnings");
     } finally {
       await conn.close();
     }
