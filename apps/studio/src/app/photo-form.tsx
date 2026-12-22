@@ -11,7 +11,7 @@ import type { JobView } from "../lib/types";
 import { ActivityLog } from "../ui/activity-log";
 import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
 import { EmptyState, OutputCard, ToolForm } from "../ui/work-shell";
-import { ModelPicker } from "../ui/model-picker";
+import { ModelPicker, plainRoleName, withRoleModel } from "../ui/model-picker";
 import { ToolFlow } from "../ui/tool-flow";
 import { WorkFailureSummary } from "../ui/work-failure-summary";
 
@@ -168,7 +168,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
       <div><h1 className="text-2xl font-semibold">{t("photo.title")}</h1><p className="mt-2 text-sm text-muted">{t("photo.intro")}</p></div>
       <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
       <ToolFlow tool="photo" />
-      <ModelPicker capability={selectedCharacterIds.length || referenceItemIds.length ? "i2i_multiref" : "t2i"} providerId={providerId} onProviderChange={setProviderId} roles={["art-director"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => ({ ...current, [role]: model }))} />
+      <ModelPicker capability={selectedCharacterIds.length || referenceItemIds.length ? "i2i_multiref" : "t2i"} providerId={providerId} onProviderChange={setProviderId} roles={["art-director"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => withRoleModel(current, role, model))} />
       <div><label className="label" htmlFor="mode">{t("photo.mode")}</label><select id="mode" name="mode" className="field" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}><option value="single">{t("photo.single")}</option><option value="variations">{t("photo.variations")}</option><option value="batch">{t("photo.batch")}</option></select></div>
       {mode === "batch" ? <div><label className="label" htmlFor="batchPrompts">{t("photo.batchPrompts")}</label><textarea id="batchPrompts" name="batchPrompts" rows={5} className="field" defaultValue={Array.isArray(initialInput?.batchPrompts) ? initialInput.batchPrompts.filter((value): value is string => typeof value === "string").join("\n") : ""} placeholder={t("photo.batchHint")} /></div> : <div><label className="label" htmlFor="prompt">{t("photo.prompt")}</label><textarea id="prompt" name="prompt" rows={5} className="field" defaultValue={typeof initialInput?.prompt === "string" ? initialInput.prompt : ""} placeholder={t("photo.promptPlaceholder")} /></div>}
       <div className={`grid gap-4 ${mode === "variations" ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
@@ -189,7 +189,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
           {estimate.totalUsd !== null && estimate.providerId
             ? t("photo.estimate", { usd: fmt.usd(estimate.totalUsd), capability: estimate.capability, provider: estimate.providerId })
             : t("photo.estimateNone")}
-          {estimate.agentModels && Object.keys(estimate.agentModels).length > 0 && ` · ${t("photo.estimateAgents", { models: Object.entries(estimate.agentModels).map(([role, model]) => `${role}: ${model}`).join(", ") })}`}
+          {estimate.agentModels && Object.keys(estimate.agentModels).length > 0 && ` · ${t("photo.estimateAgents", { models: Object.entries(estimate.agentModels).map(([role, model]) => `${plainRoleName(role as AgentRole, t)}: ${model}`).join(", ") })}`}
         </p>
       )}
       <div className="sr-only" role="status" aria-live="polite">{busy ? t("photo.working") : ""}</div>

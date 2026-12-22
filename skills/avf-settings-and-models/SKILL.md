@@ -1,6 +1,6 @@
 ---
 name: avf-settings-and-models
-description: Configure AI Video Factory: the Configuration center (providers, OpenAI-compatible/OmniRoute, ACP agents, model catalog, task routing, per-agent models), keys and env, pricing, costs, rules, lessons. Use before the first run and when a model or provider is missing.
+description: Configure AI Video Factory: the Models and providers page (providers, OpenAI-compatible/OmniRoute, ACP agents, model catalog, task routing, per-agent models), keys and env, pricing, costs, rules, lessons. Use before the first run and when a model or provider is missing.
 ---
 
 # Settings and model configuration
@@ -10,7 +10,7 @@ Precedence for every setting: **shell env > Studio panel > `.env` > code default
 ## Pages
 | Page | Purpose |
 |---|---|
-| `/settings/agents` (Configuration) | 1 Providers → 2 Model catalog → 3 Task routing; Connections tab (per-agent models); ACP agents; ComfyUI workflows; CLI model refresh |
+| `/settings/agents` (Models and providers) | 1 Providers → 2 Model catalog → 3 Task routing; Connections tab (per-agent models); ACP agents; ComfyUI workflows; CLI model refresh |
 | `/settings/pricing` | Provider prices (integer micro-dollars internally) |
 | `/settings/costs` | Spend ledger (paid media vs agent usage; orphan entries listed) |
 | `/settings/rules` | Quality constants read from the code (gate thresholds, review bar, limits) |

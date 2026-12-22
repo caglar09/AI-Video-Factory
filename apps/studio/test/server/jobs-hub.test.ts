@@ -184,7 +184,7 @@ describe("jobs hub", () => {
     lastChild().emit("close", 1);
     const hub = await hubLib.loadJobsHub("tr", "all", NOW);
     const failed = hub.items.find((item) => item.id === CHARACTER_BANK_ID);
-    expect(failed).toMatchObject({ status: "error", error: expect.stringContaining("Karakter çizimi") });
+    expect(failed).toMatchObject({ status: "error", title: "Karakter çizimi (çizgi görünümü)", error: expect.stringContaining("Karakter çizimi") });
     expect(failed?.logHref).toBeUndefined();
   });
 

@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import type { WorkActivityEntry, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { useI18n } from "../app/locale-provider";
 import { resolveStageLabel } from "../lib/work-failure";
+import { plainRoleName } from "./model-picker";
+import type { AgentRole } from "@ys/core";
 
 type RunningJob = { status: string; startedAt?: string } | null;
 
@@ -27,9 +29,9 @@ export function WorkRunningSummary({ work, job, status, activity }: { work: Work
   const models = work.input.agentModels;
   const agent = typeof latest?.text?.params?.agent === "string" ? latest.text.params.agent : undefined;
   const model = latest?.model
-    ? `${agent ? `${agent} → ` : ""}${latest.model}`
+    ? `${agent ? `${plainRoleName(agent as AgentRole, t)} → ` : ""}${latest.model}`
     : models && typeof models === "object"
-      ? Object.entries(models).filter((entry): entry is [string, string] => typeof entry[1] === "string").map(([role, name]) => `${role} → ${name}`).join(", ")
+      ? Object.entries(models).filter((entry): entry is [string, string] => typeof entry[1] === "string").map(([role, name]) => `${plainRoleName(role as AgentRole, t)} → ${name}`).join(", ")
       : undefined;
   const since = job?.startedAt ?? latest?.at;
   const elapsed = since ? Math.max(0, Math.floor((now - Date.parse(since)) / 1000)) : undefined;
