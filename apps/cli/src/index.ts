@@ -14,9 +14,9 @@ import {
   type RunOptions,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
-import { characterWorkRunning, CharacterRepository, CharacterWorkModule, createMediaRouting, GameAssetWorkModule, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork } from "@ys/pipeline/light";
+import { acquireLockForKey, characterWorkRunning, CharacterRepository, CharacterWorkModule, createMediaRouting, GameAssetWorkModule, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
-import { LocalizedError, msg } from "@ys/core/messages";
+import { isLocalizedError, LocalizedError, msg } from "@ys/core/messages";
 import { bankCommand } from "./bank.ts";
 import { samplesCommand } from "./styles.ts";
 import { episodeCommand, positive, renderDemo } from "./episode.ts";
@@ -681,12 +681,24 @@ async function main(): Promise<void> {
       const state = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && (!state || state.kind !== "character")) throw new Error(`Karakter işi bulunamadı: ${workId}`);
       const input = state ? CharacterWorkInput.parse(state.input) : CharacterWorkInput.parse({ characterId: values.character, budgetUsd: positive("--budget", values.budget!), tier: values.tier, providerId: values.provider });
-      // Aynı karakter için başka bir iş sürüyorsa yenisi başlamaz (Stüdyo ve MCP ile aynı denetim).
-      if (await characterWorkRunning(store, input.characterId, state ? { exceptWorkId: state.id } : {})) throw new Error("Bu karakter için başka bir iş sürüyor; bitmesini bekleyin.");
-      const work = state ?? await repo.createWork(projectId, "character", input);
-      const agentDeps = await characterAgentDependencies(store, ledger, work.id, console.error);
-      const completed = await runWork(store, work, CharacterWorkModule({ store, gateway, ...agentDeps }), { from: values.from, only: values.only });
-      console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, identityCard: await characters.getIdentityCard(input.characterId) }, null, 2));
+      // Denetim ile iş kilidi ayrı adımlardı: aynı anda verilen iki komut ikisi de denetimi geçebiliyordu. Karakter başına
+      // bir çalıştırma kilidi önce alınır, iş bitince (hata olsa da) bırakılır. Stüdyo/MCP'nin `job-start.lock` dosyası kullanılmaz.
+      const characterId = input.characterId;
+      const release = await acquireLockForKey(store, `character-${characterId}`, `characters/${characterId}/run.lock`).catch((error: unknown) => {
+        // Depo okuma hatası gibi LocalizedError olmayan durumlar testte üretilemez; olduğu gibi yükselir.
+        /* v8 ignore next */
+        const key = isLocalizedError(error) ? error.text.key : undefined;
+        throw key === "err.lock.busy" || key === "err.lock.contended" ? new Error("Bu karakter için başka bir iş sürüyor; bitmesini bekleyin.") : error;
+      });
+      try {
+        if (await characterWorkRunning(store, characterId, state ? { exceptWorkId: state.id } : {})) throw new Error("Bu karakter için başka bir iş sürüyor; bitmesini bekleyin.");
+        const work = state ?? await repo.createWork(projectId, "character", input);
+        const agentDeps = await characterAgentDependencies(store, ledger, work.id, console.error);
+        const completed = await runWork(store, work, CharacterWorkModule({ store, gateway, ...agentDeps }), { from: values.from, only: values.only });
+        console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, identityCard: await characters.getIdentityCard(characterId) }, null, 2));
+      } finally {
+        await release();
+      }
     };
     if (positionals[1] === "run") {
       if (!positionals[2] || !positionals[3]) throw new Error("Kullanım: character run <proje> <iş>");

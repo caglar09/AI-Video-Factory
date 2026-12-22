@@ -239,6 +239,8 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
                 signal,
               };
               let generated;
+              // Yedek çağrıya geçilirse tekrar da onu kullanır: sabitlenmiş sağlayıcıya geri dönmez.
+              let sent: { request: typeof request; run: typeof run } = { request, run };
               try {
                 try {
                   generated = await gateway.generate(request, run);
@@ -248,13 +250,14 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
                   log?.({ stage: "generate", level: "warn", text: msg("log.character.providerFallback", { provider: input.providerId, capability: request.capability }) });
                   // Yedek çağrıda hem sağlayıcı sabitlemesi hem izin listesi kalkar; yoksa yönlendirici yine yalnız o sağlayıcıya bakar.
                   const { providerId: _pinned, ...open } = request;
-                  generated = await gateway.generate(open, { ...run, policy: { ...run.policy, allow: undefined } });
+                  sent = { request: open as typeof request, run: { ...run, policy: { ...run.policy, allow: undefined } } };
+                  generated = await gateway.generate(sent.request, sent.run);
                 }
               } catch (error) {
                 // İlk model çok referansı kabul ederken yedeklerin sınırı düşükse, yedekler bu istekte elenir; tek referansla bir kez daha denenir.
                 if (signal?.aborted || request.refs.length < 2) throw error;
                 log?.({ stage: "generate", level: "warn", text: msg("log.character.refsRetry", { count: String(request.refs.length) }) });
-                generated = await gateway.generate({ ...request, refs: request.refs.slice(0, 1) }, run);
+                generated = await gateway.generate({ ...sent.request, refs: request.refs.slice(0, 1) }, sent.run);
               }
               const file = generated.files[0];
               if (!file) throw new LocalizedError(msg("err.photo.noOutput"));

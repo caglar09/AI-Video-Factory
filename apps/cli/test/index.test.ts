@@ -554,6 +554,25 @@ describe("üretim komutları", () => {
     await release();
   });
 
+  it("PR 65 incelemesi: character komutu karakter çalıştırma kilidini tutar ve bırakır", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Çalıştırma kilidi");
+    const character = await new CharacterRepository(store).create({ name: "Mina", description: "Blue jacket" });
+    const key = `characters/${character.id}/run.lock`;
+    // Canlı çalıştırma kilidi (aynı anda verilen ikinci komut) iş açmadan reddedilir.
+    const release = await acquireLockForKey(store, `character-${character.id}`, key);
+    expect((await cli("character", "new", project.id, "--character", character.id, "--budget", "1")).fail).toContain("başka bir iş sürüyor");
+    expect(await repo.listWorks(project.id)).toHaveLength(0);
+    await release();
+    // Kilit bırakılınca komut çalışır, bitince kilidi yine bırakır (ikinci komut da geçer).
+    expect((await cli("character", "new", project.id, "--character", character.id, "--budget", "1")).code).toBe(0);
+    expect((await cli("character", "new", project.id, "--character", character.id, "--budget", "1")).code).toBe(0);
+    // Bozuk kilit dosyası "meşgul" diye gizlenmez, olduğu gibi bildirilir.
+    await store.put(key, new TextEncoder().encode("{"));
+    expect((await cli("character", "new", project.id, "--character", character.id, "--budget", "1")).code).toBe(1);
+  });
+
   it("rejects incomplete character commands and work of another kind", async () => {
     const store = new FsAssetStore(join(dir, ".data", "assets"));
     const repo = new ProjectRepo(store);
