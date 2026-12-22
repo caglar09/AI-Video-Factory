@@ -1,3 +1,4 @@
+import { videoHref } from "./routes";
 import "server-only";
 import type { GalleryItem } from "@ys/core";
 import {
@@ -97,7 +98,7 @@ export function workTitle(
 function workHref(work: WorkState, episodeExists: boolean, hasOutputs: boolean): string | undefined {
   if (work.kind === "video") {
     const epId = typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
-    return episodeExists && epId ? `/episodes/${epId}` : `/projects/${work.projectId}/works/${work.id}`;
+    return episodeExists && epId ? videoHref(epId) : `/projects/${work.projectId}/works/${work.id}`;
   }
   if (work.kind === "model3d") return `/projects/${work.projectId}/works/${work.id}`;
   if (work.kind === "game-asset") return `/projects/${work.projectId}/works/${work.id}`;

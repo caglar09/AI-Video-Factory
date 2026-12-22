@@ -1,3 +1,4 @@
+import { toolHref } from "../../../lib/routes";
 import { WORK_KINDS_BY_ID, type WorkKindId } from "@ys/core";
 import { stylePackOf } from "@ys/core/styles";
 import { VideoWorkInput } from "@ys/core/video-presets";
@@ -23,7 +24,7 @@ function videoTabHref(kind: string | undefined, project: string | undefined): st
   const query = new URLSearchParams();
   if (kind) query.set("kind", kind);
   if (project) query.set("project", project);
-  return query.size ? `/create/video?${query}` : "/create/video";
+  return toolHref("video", query);
 }
 
 export default async function CreateKindPage({

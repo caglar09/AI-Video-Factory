@@ -1,5 +1,6 @@
 "use client";
 
+import { toolHref } from "../lib/routes";
 import { WORK_KINDS } from "@ys/core";
 import { ChevronDown, Menu, Plus, Settings, X } from "lucide-react";
 import Link from "next/link";
@@ -217,7 +218,7 @@ export function NavMenu() {
 
   const createItems = [
     ...WORK_KINDS.map((kind) => ({
-      href: createHref(`/create/${kind}`, projectId),
+      href: createHref(toolHref(kind), projectId),
       label: t(`work.kind.${kind}.title` as MessageKey),
     })),
     { href: createHref("/create", projectId), label: t("nav.createAll"), dividerBefore: true },

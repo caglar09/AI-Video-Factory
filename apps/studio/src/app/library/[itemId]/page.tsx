@@ -1,3 +1,4 @@
+import { resultHref } from "../../../lib/routes";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { GalleryItem, GALLERY_ITEM_ID } from "@ys/core";
@@ -47,7 +48,7 @@ export default async function LibraryItemPage({ params }: { params: Promise<{ it
         <div className="flex flex-wrap gap-3 text-sm">
           <a className="btn-secondary px-4 py-2" href={`/api/assets/${item.key}`} download>{t("gallery.download")}</a>
           {sourceWork && <Link className="btn-ghost px-4 py-2" href={`/projects/${item.source.projectId}/works/${item.source.workId}`}>{t("gallery.sourceWork")}</Link>}
-          {item.parentId && <Link className="btn-ghost px-4 py-2" href={`/library/${encodeURIComponent(item.parentId)}`}>{t("gallery.parentOutput")}</Link>}
+          {item.parentId && <Link className="btn-ghost px-4 py-2" href={resultHref(item.parentId)}>{t("gallery.parentOutput")}</Link>}
         </div>
         <MediaReuseActions item={item} project={home} />
       </section>

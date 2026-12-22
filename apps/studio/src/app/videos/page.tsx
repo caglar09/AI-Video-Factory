@@ -1,3 +1,4 @@
+import { toolHref, videoHref } from "../../lib/routes";
 import Link from "next/link";
 import { statusLabel } from "../../lib/status";
 import { sameSeries, seriesOf, STAGES, summarizeSeries, summaryStatus, type EpisodeSummary, type RunStatus } from "@ys/pipeline/light";
@@ -56,7 +57,7 @@ export default async function VideosPage({ searchParams }: { searchParams: Promi
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h1 className="text-2xl font-semibold tracking-tight">{filter && filter !== NO_SERIES ? t("series.label", { name: filter }) : t("videos.title")}</h1>
           {/* Seri sayfasındaysa yeni video o serinin ayarlarıyla açılır. */}
-          <Link href={filter && filter !== NO_SERIES ? `/create/video?series=${encodeURIComponent(filter)}` : "/create/video"} className="btn-primary">
+          <Link href={filter && filter !== NO_SERIES ? toolHref("video", { series: filter }) : toolHref("video")} className="btn-primary">
             <Plus size={16} /> {t("nav.new")}
           </Link>
         </div>
@@ -117,7 +118,7 @@ export default async function VideosPage({ searchParams }: { searchParams: Promi
             const queue = libraryQueue(e);
             return (
               <li key={e.id} className="relative min-w-0">
-                <Link href={`/episodes/${e.id}`} className="card flex gap-4 p-3 transition hover:border-muted">
+                <Link href={videoHref(e.id)} className="card flex gap-4 p-3 transition hover:border-muted">
                   <div className="relative hidden aspect-video w-44 shrink-0 overflow-hidden rounded-lg bg-panel-2 sm:block">
                     {thumb ? (
                       // eslint-disable-next-line @next/next/no-img-element

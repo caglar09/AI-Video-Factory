@@ -1,3 +1,4 @@
+import { videoHref } from "./routes";
 import "server-only";
 import { CHARACTER_BANK_ID, CharacterRepository, isShownProject, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
 import { errorText, formatText } from "@ys/core/messages";
@@ -51,8 +52,8 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
         ...(draftReason ? { draftReason } : {}),
         ...(failure && (info.status === "error" || info.status === "stalled") ? { error: workErrorSummaryText(failure, locale) } : {}),
         at: work.heartbeatAt ?? work.lastError?.at ?? work.createdAt,
-        href: episode ? `/episodes/${episodeId}` : workPage,
-        logHref: episode ? `/episodes/${episodeId}#activity` : workPage,
+        href: episode ? videoHref(episode.id) : workPage,
+        logHref: episode ? videoHref(episode.id, "activity") : workPage,
         activity: (work.activity ?? []).slice(-ACTIVITY_TAIL),
       });
     }
@@ -71,8 +72,8 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
       ...(status === "draft" ? { draftReason: Object.keys(episode.done).length ? "abandoned" as const : "notStarted" as const } : {}),
       ...(episode.lastError && (status === "error" || status === "stalled") ? { error: workErrorSummaryText(episode.lastError, locale) } : {}),
       at: episode.heartbeatAt ?? episode.createdAt,
-      href: `/episodes/${episode.id}`,
-      logHref: `/episodes/${episode.id}#activity`,
+      href: videoHref(episode.id),
+      logHref: videoHref(episode.id, "activity"),
       activity: [],
     });
   }

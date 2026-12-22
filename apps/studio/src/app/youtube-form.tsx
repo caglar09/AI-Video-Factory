@@ -1,5 +1,6 @@
 "use client";
 
+import { videoHref } from "../lib/routes";
 import { Film } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
@@ -56,7 +57,7 @@ export function YoutubeForm({ projectId }: { projectId?: string }) {
         setBusy(false);
         return;
       }
-      router.push(`/episodes/${body.id}`);
+      router.push(videoHref(body.id));
     } catch {
       setError(t("form.failed"));
       submitting.current = false;

@@ -1,3 +1,4 @@
+import { toolHref } from "../../../../lib/routes";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { WorkKindId } from "@ys/core";
@@ -40,7 +41,7 @@ export default async function ProjectTabPage({ params, searchParams }: { params:
     const page = await queryGallery(store(), { projectId: id, kind: filters.kind as WorkKindId | undefined, characterId: filters.characterId, stylePack: filters.stylePack, status: filters.status as "completed" | undefined, from: filters.from, to: filters.to, q: filters.q, offset, limit: 24 }).catch(() => ({ items: [], total: 0, offset, limit: 24, characterIds: [], styles: [] }));
     return <WorkShell>
       <nav aria-label={t("projects.tabs.label")} className="text-sm text-muted"><Link href="/projects" className="text-accent">{t("projects.title")}</Link> › <Link href={`/projects/${id}`} className="text-accent">{project.name}</Link> › <span aria-current="page">{t("projects.tabs.library")}</span></nav>
-      <header className="flex items-end justify-between gap-3"><div><h1 className="text-2xl font-semibold">{t("projects.tabs.library")}</h1><p className="mt-1 text-sm text-muted">{t("gallery.outputCount", { n: page.total })}</p></div><Link className="btn-primary px-4 py-2 text-sm" href={inbox ? "/create/photo" : `/create/photo?project=${id}`}>{t("projects.tabs.new", { kind: t("work.kind.photo.title") })}</Link></header>
+      <header className="flex items-end justify-between gap-3"><div><h1 className="text-2xl font-semibold">{t("projects.tabs.library")}</h1><p className="mt-1 text-sm text-muted">{t("gallery.outputCount", { n: page.total })}</p></div><Link className="btn-primary px-4 py-2 text-sm" href={inbox ? toolHref("photo") : toolHref("photo", { project: id })}>{t("projects.tabs.new", { kind: t("work.kind.photo.title") })}</Link></header>
       <nav aria-label={t("projects.tabs.label")} className="flex flex-wrap gap-2 border-b border-line pb-3">{Object.keys(TABS).map((key) => <Link key={key} href={`/projects/${id}/${key}`} className={`btn-ghost px-3 py-1.5 text-xs ${key === tab ? "border-accent text-accent" : ""}`}>{t(key === "game-assets" ? "projects.tabs.gameAssets" : key === "models" ? "projects.tabs.models" : key === "library" ? "projects.tabs.library" : `projects.tabs.${key}` as MessageKey)}</Link>)}</nav>
       <LibraryGrid items={page.items} total={page.total} filters={filters} projects={[project]} characterOptions={page.characterIds} styleOptions={page.styles} t={t} fmt={fmt} basePath={`/projects/${id}/library`} projectLocked />
     </WorkShell>;
@@ -53,7 +54,7 @@ export default async function ProjectTabPage({ params, searchParams }: { params:
   const outputs = detail.gallery.filter((item) => item.source.kind === kind).slice(0, 12);
   const title = t(tab === "game-assets" ? "projects.tabs.gameAssets" : tab === "models" ? "projects.tabs.models" : `projects.tabs.${tab}` as MessageKey);
   const count = t("projects.detail.worksCount", { n: works.length });
-  const createHref = id === INBOX_PROJECT_ID ? `/create/${config.create}` : `/create/${config.create}?project=${project.id}`;
+  const createHref = toolHref(config.create, { project: id === INBOX_PROJECT_ID ? undefined : project.id });
 
   return <WorkShell>
     <nav aria-label={t("projects.tabs.label")} className="text-sm text-muted"><Link href="/projects" className="text-accent">{t("projects.title")}</Link> › <Link href={`/projects/${id}`} className="text-accent">{project.name}</Link> › <span aria-current="page">{title}</span></nav>

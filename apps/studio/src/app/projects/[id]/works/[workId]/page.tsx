@@ -1,3 +1,4 @@
+import { videoHref } from "../../../../../lib/routes";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { VideoWorkInput } from "@ys/core/video-presets";
@@ -68,7 +69,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
         <WorkAlternateModelLink work={work} />
         {providers.length > 0 && <p className="text-sm text-muted">{t("modelPicker.used", { model: providers.join(", ") })}</p>}
         <VideoWorkActivity initialWork={work} initialJob={episodeJob} initialStatus={status} initialActivity={episodeActivity} episodeId={input.data.episodeId} title={title} />
-        <Link className="text-sm text-accent" href={`/episodes/${input.data.episodeId}`}>{t("video.openEpisode")}</Link>
+        <Link className="text-sm text-accent" href={videoHref(input.data.episodeId)}>{t("video.openEpisode")}</Link>
       </WorkShell>
     );
   }

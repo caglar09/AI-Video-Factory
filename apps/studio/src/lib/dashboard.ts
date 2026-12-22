@@ -1,3 +1,4 @@
+import { videoHref } from "./routes";
 import "server-only";
 import type { GalleryItem, Msg, WorkKindId } from "@ys/core";
 import {
@@ -95,7 +96,7 @@ function workTitle(work: WorkState, episodesById: Map<string, EpisodeSummary>, c
 
 function workHref(work: WorkState, episodeExists: boolean): string {
   if (work.kind === "video") {
-    return episodeExists ? `/episodes/${String(work.input.episodeId)}` : `/projects/${work.projectId}/works/${work.id}`;
+    return episodeExists ? videoHref(String(work.input.episodeId)) : `/projects/${work.projectId}/works/${work.id}`;
   }
   return `/projects/${work.projectId}/works/${work.id}`;
 }
@@ -198,7 +199,7 @@ export async function loadDashboardData(now = new Date()): Promise<DashboardData
       kind: "video",
       status: st.status === "idle" ? "draft" : st.status,
       title: ep.title || ep.input.topic,
-      href: `/episodes/${ep.id}`,
+      href: videoHref(ep.id),
       gate: ep.waitingFor,
       stage: st.stage,
       at: ep.heartbeatAt ?? ep.createdAt,

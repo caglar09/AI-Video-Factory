@@ -1,5 +1,6 @@
 "use client";
 
+import { videoHref } from "../lib/routes";
 import Link from "next/link";
 import { formatText } from "@ys/core/messages";
 import type { EpisodeEstimate, LibraryCharacter, MotionMode, SeriesSummary } from "@ys/pipeline/light";
@@ -362,7 +363,7 @@ export function NewEpisodeForm({
         setBusy(false);
         return;
       }
-      router.push(`/episodes/${body.id}`);
+      router.push(videoHref(body.id));
     } catch {
       setError(t("form.failed"));
       submitting.current = false;

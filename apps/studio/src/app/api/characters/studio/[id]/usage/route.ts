@@ -1,3 +1,4 @@
+import { videoHref } from "../../../../../../lib/routes";
 import { isLocalizedError, msg } from "@ys/core";
 import { CharacterRepository, libraryIdOf } from "@ys/pipeline/light";
 import { apiError, errorResponse } from "../../../../../../lib/api";
@@ -31,7 +32,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const uses: Usage[] = scanned.uses.filter((use) => use.kind !== "character");
     const episodes = await repo().list({ includeTimeline: false });
     uses.push(...episodes.filter((episode) => Boolean(videoId && (episode.input.presenter === videoId || episode.input.bankCast?.includes(videoId))) || (episode.input.cardCharacters ?? []).includes(id)).map((episode) => ({
-      key: `episode-${episode.id}`, href: `/episodes/${episode.id}`, title: episode.story?.title ?? episode.input.topic, kind: "video",
+      key: `episode-${episode.id}`, href: videoHref(episode.id), title: episode.story?.title ?? episode.input.topic, kind: "video",
     })));
     const result = { uses, jobs, truncated: scanned.truncated };
     cached = { id, until: Date.now() + CACHE_TTL_MS, result };

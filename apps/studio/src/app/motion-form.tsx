@@ -1,5 +1,6 @@
 "use client";
 
+import { videoHref } from "../lib/routes";
 import { Sparkles, Trash2, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useRef } from "react";
@@ -89,7 +90,7 @@ export function MotionForm({ projectId }: { projectId?: string }) {
         setBusy(false);
         return;
       }
-      router.push(`/episodes/${body.id}`);
+      router.push(videoHref(body.id));
     } catch {
       setError(t("form.failed"));
       submitting.current = false;
