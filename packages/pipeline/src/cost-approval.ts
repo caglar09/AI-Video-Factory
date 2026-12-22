@@ -18,7 +18,7 @@ export function spendLimits(budgetUsd: number | undefined, approval: CostApprova
 /** Ağ geçidinin durdurduğu çağrıdan sorulacak soru; tutar en az o çağrınınki kadardır (onay sonrası yeniden takılmasın). */
 export function costRequestOf(
   error: CostApprovalRequiredError,
-  remaining: { usd: number; unknownProviders: readonly string[] },
+  remaining: { usd: number; unknownProviders: readonly string[] } & Pick<CostRequest, "clips" | "clipUpperUsd">,
   now = new Date(),
 ): CostRequest {
   const amount = centsUp(Math.max(remaining.usd, error.estimateMicros / 1_000_000));
@@ -29,7 +29,17 @@ export function costRequestOf(
     providerId: error.providerId,
     ceilingUsd: approvalCeilingUsd(amount),
     unknownProviders: [...new Set([...remaining.unknownProviders, ...error.unknownProviders])],
+    ...(remaining.clips ? { clips: remaining.clips } : {}),
+    ...(remaining.clipUpperUsd ? { clipUpperUsd: centsUp(remaining.clipUpperUsd) } : {}),
   };
+}
+
+/**
+ * Hareket notlu videoda hangi çekimlerin hareketli olacağı plan çıkınca belli olur: klipler ilk onayın içinde değildir,
+ * çekim listesiyle birlikte ayrıca sorulur (plan §7.18, K17). Yazılan sınır onaydır, ayrıca sorulmaz.
+ */
+export function clipsNeedOwnApproval(state: { input: { motionBrief?: string; budgetUsd?: number }; costApproval?: CostApproval }): boolean {
+  return Boolean(state.input.motionBrief) && state.input.budgetUsd === undefined && !state.costApproval?.clips;
 }
 
 /**
@@ -39,5 +49,5 @@ export function costRequestOf(
 export function approvalFor(waitingFor: string | undefined, request: CostRequest | undefined, seenUsd?: number, now = new Date()): CostApproval {
   if (waitingFor !== "cost" || !request) throw new LocalizedError(msg("err.cost.notWaiting"));
   if (seenUsd !== undefined && seenUsd !== request.usd) throw new LocalizedError(msg("err.cost.changed"));
-  return { usd: request.usd, at: now.toISOString(), spentUsd: request.spentUsd };
+  return { usd: request.usd, at: now.toISOString(), spentUsd: request.spentUsd, ...(request.clips ? { clips: true } : {}) };
 }

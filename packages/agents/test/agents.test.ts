@@ -177,6 +177,15 @@ describe("yönetmen", () => {
     expect(prompt).toContain("motionScope");
     expect(prompt).toContain("motionReason");
     expect(system).not.toContain(motionBrief);
+    expect(prompt).toContain('in the language "tr"');
+    expect(prompt).toContain("3–5 seconds");
+  });
+
+  it("without a note the prompt has no note section; in still mode the note may only guide the camera", async () => {
+    expect((await capture((d) => director(script, style, {}, { aiClipRatio: 0.2 }, d))).prompt).not.toContain("Motion note");
+    const { prompt } = await capture((d) => director(script, style, {}, { aiClipRatio: 0, motionMode: "still", motionBrief: "slow pan" }, d));
+    expect(prompt).toContain("Moving shots are off for this video");
+    expect(prompt).not.toContain("in the language");
   });
 
   it("kadroyu listeler ve hareket kipine göre kural yazar", async () => {

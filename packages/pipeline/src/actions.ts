@@ -1,8 +1,8 @@
-import { LocalizedError, msg, reverseAssetId, sideAssetId, VectorAssetMeta } from "@ys/core";
+import { LocalizedError, lookForMotion, msg, reverseAssetId, sideAssetId, VectorAssetMeta } from "@ys/core";
 import type { ArchiveImage } from "@ys/core";
 import { deletePrefix, getJson, putJson, type AssetStore } from "@ys/storage";
 import { libraryIdOf, noteCharacterUse } from "./library.ts";
-import { readMotionBrief } from "./shot-motion.ts";
+import { readMotionBrief, readShotNote } from "./shot-motion.ts";
 import { cleanSeries } from "./series.ts";
 import { approvalFor } from "./cost-approval.ts";
 import { acquireLock } from "./lock.ts";
@@ -151,7 +151,9 @@ export function setArchiveShot(state: EpisodeState, shotId: string, image?: Arch
 
 /** Bekleyen harcama sorusunu onaylar; işi sürdürecek komutu döndürür. */
 export function approveCost(state: EpisodeState, seenUsd?: number): string[] {
-  state.costApproval = approvalFor(state.waitingFor, state.costRequest, seenUsd);
+  // Hareketli çekim listesi bir kez onaylandıysa sonraki tutar soruları (ör. yeniden çizilen kare) onu düşürmez.
+  const clips = state.costApproval?.clips;
+  state.costApproval = { ...(clips ? { clips } : {}), ...approvalFor(state.waitingFor, state.costRequest, seenUsd) };
   const retry = state.costRequest!.retry ?? ["episode", "run", state.id];
   delete state.costRequest;
   delete state.waitingFor;
@@ -262,14 +264,27 @@ export function remakeFilm(state: EpisodeState, note: string): void {
   invalidateFrom(state, "script");
 }
 
+/** Konusundan yazılan video: kendi çekimlerin, grafik film ve YouTube analizinde çekim planı yoktur. */
+const plansShots = (input: EpisodeInput) => !input.footage && !input.motion && !input.youtube;
+
+/** Bekleyen tutar sorusunu siler (sorunun dayandığı seçim değişti); iş yeniden çalışınca güncel tutarla sorulur. */
+function dropCostQuestion(state: EpisodeState): void {
+  delete state.costRequest;
+  if (state.waitingFor === "cost") delete state.waitingFor;
+}
+
+/** Hareket seçimi ve notu, kadro onayına kadar. Not verilmezse eskisi kalır, boş yazı siler; çizgiye geçince not da gider. */
 export function setMotion(state: EpisodeState, motionMode: MotionMode, aiClipRatio?: number, rawBrief?: unknown): void {
   if (state.approvals?.concept) throw new LocalizedError(msg("err.action.conceptApproved"));
-  const supported = motionMode !== "vector" && state.input.look !== "drawing" && !state.input.footage && !state.input.motion && !state.input.youtube;
+  const supported = motionMode !== "vector" && plansShots(state.input);
   const brief = readMotionBrief(rawBrief, supported);
   if (rawBrief !== undefined || !supported) {
     if (brief) state.input.motionBrief = brief;
     else delete state.input.motionBrief;
   }
+  // Ekranda seçili görünüm kutusu üretimle aynı şeyi söylesin.
+  if (state.input.look) state.input.look = lookForMotion(state.input.look, motionMode, state.style?.pack ?? state.input.stylePack);
+  dropCostQuestion(state);
   // Görsel ve vektör modlarının konsept varlıkları farklıdır (PNG/JPEG ↔ SVG); geçişte konsept yeniden üretilir.
   const wasVector = state.input.motionMode === "vector";
   if (wasVector !== (motionMode === "vector") && state.concept) {
@@ -280,44 +295,47 @@ export function setMotion(state: EpisodeState, motionMode: MotionMode, aiClipRat
   if (aiClipRatio !== undefined) state.input.aiClipRatio = aiClipRatio;
 }
 
+/**
+ * Çekimleri hareketliye ya da sabite çevirir (plan §7.18). Hareketli: klip var olan kareden üretilir; daha önce üretilmişse
+ * önbellekten gelir. Sabit: klip kaydı kalkar, harcanan geri gelmez. İkisinde de önizleme yeniden onaylanır. Karesi henüz
+ * çizilmemiş ya da arşiv görseli olan çekim değişmez. Hareketli olup klibi üretilememiş çekim yeniden denenir.
+ */
 export function setShotMotion(state: EpisodeState, shotIds: unknown, moving: unknown): void {
-  if (state.input.footage || state.input.motion || state.input.youtube || motionModeOf(state.input) === "vector" || state.input.look === "drawing" ||
-      !Array.isArray(shotIds) || !shotIds.length || typeof moving !== "boolean") {
-    throw new LocalizedError(msg("err.action.shotMotion"));
-  }
-  const shots = shotIds.map((id) => state.shots?.find((shot) => shot.id === id && state.keyframes?.[shot.id] && !state.archives?.[shot.id]));
-  if (shots.some((shot) => !shot)) throw new LocalizedError(msg("err.action.shotMotion"));
-  const kind = moving ? "ai_clip" : "still_motion";
-  for (const shot of shots) {
-    shot!.kind = kind;
+  const shots = Array.isArray(shotIds) && typeof moving === "boolean" && plansShots(state.input) && motionModeOf(state.input) !== "vector"
+    ? [...new Set(shotIds)].map((id) => state.shots?.find((shot) => shot.id === id && state.keyframes?.[shot.id] && !state.archives?.[shot.id]))
+    : [];
+  if (!shots.length || shots.some((shot) => !shot)) throw new LocalizedError(msg("err.action.shotMotion"));
+  const changed = shots.filter((shot) => (shot!.kind === "ai_clip") !== moving || Boolean(state.clips?.[shot!.id]) !== moving);
+  if (!changed.length) return;
+  for (const shot of changed) {
+    shot!.kind = moving ? "ai_clip" : "still_motion";
     if (!moving) delete state.clips?.[shot!.id];
   }
   delete state.timeline;
   delete state.lastError;
-  if (state.waitingFor === "cost") delete state.waitingFor;
-  delete state.costRequest;
+  dropCostQuestion(state);
   reviewAgain(state);
   invalidateFrom(state, moving ? "clips" : "timeline");
 }
 
 /**
  * Seçilen çekimlerin karelerini (ve varsa kliplerini) siler; sonraki çalıştırmada yeniden çizilir.
- * Her yeniden çizim yeni bir seed alır, yoksa aynı istek önbellekten aynı kareyi döndürürdü.
+ * Her yeniden çizim yeni bir seed alır, yoksa aynı istek önbellekten aynı kareyi döndürürdü. Not, yalnız bu çekimlerin
+ * kare ve hareket tarifine eklenir (çizgide yok: orada notla yeniden kurma `replanShots`).
  */
 export function redrawShots(state: EpisodeState, shotIds: string[], note?: unknown): void {
   // Footage çekimleri kullanıcının görüntüsüdür: yeniden çizilecek kare yok (kurgu, senaryo onayı geri alınarak değişir).
   if (state.input.footage) throw new LocalizedError(msg("err.action.footage"));
   if (state.input.motion) throw new LocalizedError(msg("err.action.film"));
-  const brief = readMotionBrief(note, motionModeOf(state.input) !== "vector" && !state.input.youtube);
+  const direction = readShotNote(note);
+  if (direction && motionModeOf(state.input) === "vector") throw new LocalizedError(msg("err.action.redrawNote"));
   const known = new Set(state.shots?.map((s) => s.id));
   const ids = shotIds.filter((id) => known.has(id));
   if (ids.length === 0) throw new LocalizedError(msg("err.action.noShots"));
-  if (brief) for (const shot of state.shots ?? []) {
+  for (const shot of direction ? state.shots! : []) {
     if (!ids.includes(shot.id)) continue;
-    shot.imagePrompt += `
-Shot direction: ${brief}`;
-    shot.motionPrompt += `
-Shot direction: ${brief}`;
+    shot.imagePrompt += `\nShot direction: ${direction}`;
+    shot.motionPrompt += `\nShot direction: ${direction}`;
   }
   state.redraws ??= {};
   for (const id of ids) {
