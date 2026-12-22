@@ -105,10 +105,8 @@ export function buildOpenAiCompatProviders(
       for (const model of [m.video, ...(m.videoMore ?? [])]) providers.push(new OpenAiCompatVideoAdapter(instance, model, options?.adapterOptions));
     }
     if (instance.capabilities.tts) {
-      if (m.tts && m.ttsVoice) {
+      if (m.tts) {
         for (const model of [m.tts, ...(m.ttsMore ?? [])]) providers.push(new OpenAiCompatTtsAdapter(instance, model, options?.adapterOptions));
-      } else if (!m.ttsVoice) {
-        skipped.push(msg("gw.skip.openaiTtsVoice", { id: instance.id }));
       }
     }
   }
