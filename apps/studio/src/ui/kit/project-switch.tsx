@@ -6,6 +6,7 @@ import { Dugme } from "./button";
 import { OkSimgesi, TikSimgesi } from "./icons";
 import { nextIndex } from "./list-keys";
 import { useOutsidePress } from "./use-outside-press";
+import { usePopup } from "./use-popup";
 
 export interface ProjectChoice { id: string; name: string; image?: string }
 
@@ -21,12 +22,15 @@ export function ProjeSecici({ projects, value, onChange }: { projects: readonly 
   const [added, setAdded] = useState<ProjectChoice[]>([]);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
 
   const close = useCallback(() => { setOpen(false); setCreating(false); setError(""); }, []);
   useOutsidePress(root, open, close);
+  // Kaydırınca kapanmaz: telefonda ad yazmaya başlamak da sayfayı kaydırır.
+  usePopup(open, button, popup, "left");
   useEffect(() => {
-    if (open) list.current!.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+    if (open) list.current!.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
   }, [open]);
 
   const all = [...projects, ...added.filter((project) => !projects.some((known) => known.id === project.id))];
@@ -36,7 +40,8 @@ export function ProjeSecici({ projects, value, onChange }: { projects: readonly 
   const pick = (id: string | undefined) => {
     close();
     button.current!.focus();
-    if (id !== current?.id) onChange(id);
+    // Seçili proje listede olmayabilir (silinmiş); o zaman "Projesiz" de bir değişikliktir.
+    if (id !== value) onChange(id);
   };
   const onListKey = (event: KeyboardEvent<HTMLUListElement>) => {
     const items = [...event.currentTarget.children] as HTMLElement[];
@@ -69,7 +74,7 @@ export function ProjeSecici({ projects, value, onChange }: { projects: readonly 
   };
 
   return (
-    <div ref={root} className="relative inline-block max-w-full text-kit text-kit-text" onKeyDown={(event) => { if (open && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); button.current!.focus(); } }}>
+    <div ref={root} className="inline-block max-w-full text-kit text-kit-text" onBlur={(event) => { if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close(); }} onKeyDown={(event) => { if (open && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); button.current!.focus(); } }}>
       <button
         ref={button}
         type="button"
@@ -94,8 +99,8 @@ export function ProjeSecici({ projects, value, onChange }: { projects: readonly 
         <span className="text-kit-soft"><OkSimgesi /></span>
       </button>
       {open && (
-        <div className="absolute top-full left-0 z-40 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-[14px] border border-kit-line-strong bg-kit-card p-1.5 shadow-xl">
-          <ul ref={list} role="listbox" aria-label={t("common.project.list")} onKeyDown={onListKey} className="max-h-72 overflow-y-auto">
+        <div ref={popup} className="fixed z-50 flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto rounded-[14px] border border-kit-line-strong bg-kit-card p-1.5 shadow-xl">
+          <ul ref={list} role="listbox" aria-label={t("common.project.list")} onKeyDown={onListKey} className="max-h-72 min-h-11 overflow-y-auto">
             {rows.map((row) => {
               const on = row.id === current?.id;
               return (
@@ -106,7 +111,7 @@ export function ProjeSecici({ projects, value, onChange }: { projects: readonly 
               );
             })}
           </ul>
-          <div className="mt-1.5 border-t border-kit-line pt-1.5">
+          <div className="mt-1.5 flex-none border-t border-kit-line pt-1.5">
             {creating ? (
               <form className="flex flex-col gap-2 p-1.5" onSubmit={(event) => { event.preventDefault(); void create(); }}>
                 <input autoFocus value={name} maxLength={100} aria-label={t("common.project.name")} placeholder={t("common.project.name")} onChange={(event) => setName(event.target.value)} className="kit-focus min-h-11 rounded-xl border border-kit-line bg-kit-field px-3 placeholder:text-kit-dim" />

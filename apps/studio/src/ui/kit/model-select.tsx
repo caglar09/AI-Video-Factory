@@ -5,8 +5,8 @@ import { useEffect, useState } from "react";
 import { useI18n } from "../../app/locale-provider";
 import { SecimKutusu } from "./select-box";
 
-/** Boş metin "Otomatik" demektir: model için servis kendisi seçer, yedek için görevin sırası geçerlidir. */
-export interface ModelValue { model: string; backup: string }
+/** Boş model "Otomatik" demektir: servis kendisi seçer. backups denenecek sıradadır; boşsa görevin kendi sırası geçerlidir. */
+export interface ModelValue { model: string; backups: string[] }
 
 interface Choice { value: string; label: string; group: string }
 interface Answer {
@@ -29,7 +29,7 @@ function Options({ choices }: { choices: Choice[] }) {
   ));
 }
 
-/** Bir işin modeli ve olmazsa denenecek yedeği. capability (resim, ses, klip) ya da role (yazı işi) verilir. */
+/** Bir işin modeli ve olmazsa denenecek ilk yedeği; sıranın kalanı değişmeden taşınır. capability (resim, ses, klip) ya da role (yazı işi) verilir. */
 export function ModelSecici({ capability, role, value, onChange, label, part }: Target & { value: ModelValue; onChange: (value: ModelValue) => void; label?: string; part?: string }) {
   const { t, locale } = useI18n();
   const [loaded, setLoaded] = useState<{ choices: Choice[]; auto?: string }>();
@@ -53,19 +53,20 @@ export function ModelSecici({ capability, role, value, onChange, label, part }: 
   }, [capability, role, locale]);
 
   const choices = loaded?.choices ?? [];
+  const [backup = "", ...rest] = value.backups;
   // Kayıtlı seçim listede yoksa sessizce silinmez; "bağlı değil" diye görünür.
   const missing = (id: string) => id && !choices.some((choice) => choice.value === id) && <option value={id} disabled>{loaded ? t("common.model.notConnected", { name: id }) : id}</option>;
   return (
     <div data-part={part} className="flex flex-col gap-2">
-      <SecimKutusu label={label ?? t("common.model.pick")} value={value.model} onChange={(model) => onChange({ model, backup: model && model !== value.backup ? value.backup : "" })}>
+      <SecimKutusu label={label ?? t("common.model.pick")} value={value.model} onChange={(model) => onChange({ model, backups: model ? value.backups.filter((id) => id !== model) : [] })}>
         <option value="">{loaded?.auto ? t("common.autoNow", { name: loaded.auto }) : t("common.auto")}</option>
         {missing(value.model)}
         <Options choices={choices} />
       </SecimKutusu>
       {/* Model otomatikken yedek sırası görevin kendi sırasıdır; ayrıca seçilmez. */}
-      <SecimKutusu label={t("common.model.backup")} value={value.backup} disabled={!value.model} onChange={(backup) => onChange({ ...value, backup })}>
+      <SecimKutusu label={t("common.model.backup")} value={backup} disabled={!value.model} onChange={(next) => onChange({ ...value, backups: next ? [next, ...rest.filter((id) => id !== next)] : [] })}>
         <option value="">{t("common.auto")}</option>
-        {missing(value.backup)}
+        {missing(backup)}
         <Options choices={choices.filter((choice) => choice.value !== value.model)} />
       </SecimKutusu>
       {failed && <p role="status" className="text-kit-small text-kit-red">{t("common.model.loadFailed")}</p>}

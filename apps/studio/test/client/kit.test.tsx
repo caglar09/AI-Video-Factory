@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Yeni arayüzün ortak bileşenleri: klavye, ekran okuyucu adı ve durumları.
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocaleProvider } from "../../src/app/locale-provider.tsx";
@@ -217,7 +217,7 @@ describe("ModelSecici", () => {
     effectiveDefaults: { "art-director": "opus", screenwriter: "yerel-model" },
   };
   const texts = (name: string) => within(screen.getByRole("combobox", { name })).getAllByRole("option").map((o) => o.textContent);
-  function Deneme({ first = { model: "", backup: "" }, seen }: { first?: ModelValue; seen?: (v: ModelValue) => void }) {
+  function Deneme({ first = { model: "", backups: [] }, seen }: { first?: ModelValue; seen?: (v: ModelValue) => void }) {
     const [value, setValue] = useState(first);
     return <ModelSecici capability="t2i" value={value} onChange={(next) => { seen?.(next); setValue(next); }} label="Resmi çizen model" />;
   }
@@ -236,27 +236,39 @@ describe("ModelSecici", () => {
     fireEvent.change(backup, { target: { value: "codex" } });
     fireEvent.change(model, { target: { value: "codex" } });
     fireEvent.change(model, { target: { value: "" } });
-    expect(seen.mock.calls.map(([v]) => v)).toEqual([{ model: "omni:x", backup: "" }, { model: "omni:x", backup: "codex" }, { model: "codex", backup: "" }, { model: "", backup: "" }]);
+    expect(seen.mock.calls.map(([v]) => v)).toEqual([{ model: "omni:x", backups: [] }, { model: "omni:x", backups: ["codex"] }, { model: "codex", backups: [] }, { model: "", backups: [] }]);
   });
   it("model değişince farklı yedek durur; kayıtlı ama bağlı olmayan seçim görünür kalır", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(answer)));
     const seen = vi.fn();
-    renderIn(<Deneme first={{ model: "eski", backup: "codex" }} seen={seen} />);
+    renderIn(<Deneme first={{ model: "eski", backups: ["codex"] }} seen={seen} />);
     expect(texts("Resmi çizen model")).toContain("eski");
     await waitFor(() => expect(texts("Resmi çizen model")).toContain("eski, bağlı değil"));
     fireEvent.change(screen.getByRole("combobox", { name: "Resmi çizen model" }), { target: { value: "omni:x" } });
-    expect(seen).toHaveBeenCalledWith({ model: "omni:x", backup: "codex" });
+    expect(seen).toHaveBeenCalledWith({ model: "omni:x", backups: ["codex"] });
+  });
+  it("tek yedek görünür; sıranın kalanı korunur, Otomatik hepsini siler", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ providers: ["a", "b", "c", "d"].map((id) => ({ id })) })));
+    const seen = vi.fn();
+    renderIn(<Deneme first={{ model: "a", backups: ["b", "c", "d"] }} seen={seen} />);
+    await waitFor(() => expect(texts("Olmazsa denenecek")).toEqual(["Otomatik", "b", "c", "d"]));
+    const pick = (name: string, value: string) => fireEvent.change(screen.getByRole("combobox", { name }), { target: { value } });
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Olmazsa denenecek" }).value).toBe("b");
+    pick("Olmazsa denenecek", "c");
+    pick("Resmi çizen model", "d");
+    pick("Olmazsa denenecek", "");
+    expect(seen.mock.calls.map(([v]) => v)).toEqual([{ model: "a", backups: ["c", "d"] }, { model: "d", backups: ["c"] }, { model: "d", backups: [] }]);
   });
   it("yazı işinde modelleri ve otomatik seçimin adını gösterir", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(answer)));
-    const { rerender } = renderIn(<ModelSecici role="art-director" value={{ model: "", backup: "" }} onChange={() => {}} />);
+    const { rerender } = renderIn(<ModelSecici role="art-director" value={{ model: "", backups: [] }} onChange={() => {}} />);
     await waitFor(() => expect(texts("Model")).toEqual(["Otomatik, Opus", "Opus", "GPT"]));
-    rerender(<LocaleProvider locale="tr"><ModelSecici role="screenwriter" value={{ model: "", backup: "" }} onChange={() => {}} /></LocaleProvider>);
+    rerender(<LocaleProvider locale="tr"><ModelSecici role="screenwriter" value={{ model: "", backups: [] }} onChange={() => {}} /></LocaleProvider>);
     await waitFor(() => expect(texts("Model")[0]).toBe("Otomatik, yerel-model"));
   });
   it("cevap boşsa Claude modelleri, servis yoksa yalnız Otomatik kalır", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({})));
-    renderIn(<><ModelSecici role="art-director" value={{ model: "", backup: "" }} onChange={() => {}} label="Yazı" /><ModelSecici capability="tts" value={{ model: "", backup: "" }} onChange={() => {}} label="Ses" /></>);
+    renderIn(<><ModelSecici role="art-director" value={{ model: "", backups: [] }} onChange={() => {}} label="Yazı" /><ModelSecici capability="tts" value={{ model: "", backups: [] }} onChange={() => {}} label="Ses" /></>);
     await waitFor(() => expect(texts("Yazı").length).toBeGreaterThan(1));
     expect(texts("Ses")).toEqual(["Otomatik"]);
   });
@@ -327,6 +339,41 @@ describe("ProjeSecici", () => {
     fireEvent.click(trigger());
     fireEvent.click(screen.getByRole("option", { name: "Projesiz" }));
     expect(seen).toHaveBeenLastCalledWith(undefined);
+  });
+  it("seçili proje listede yokken Projesiz seçimi haber verir", () => {
+    const seen = vi.fn();
+    renderIn(<Deneme first="silinmis" seen={seen} />);
+    fireEvent.click(trigger());
+    fireEvent.click(screen.getByRole("option", { name: "Projesiz" }));
+    expect(seen.mock.calls).toEqual([[undefined]]);
+  });
+  it("liste ekrana sabitlenir: sığmazsa yukarı açılır, kaydırınca düğmeyi izler", () => {
+    let at = { top: 100, bottom: 152, left: 900, right: 1100 };
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return (this === trigger() ? at : { height: 340, width: 288 }) as unknown as DOMRect;
+    });
+    vi.stubGlobal("innerHeight", 768);
+    vi.stubGlobal("innerWidth", 1100);
+    renderIn(<Deneme />);
+    fireEvent.click(trigger());
+    const popup = screen.getByRole("listbox").parentElement!;
+    expect(popup.className).toMatch(/(^| )fixed /);
+    expect(popup.style).toMatchObject({ top: "158px", bottom: "auto", left: "806px", maxHeight: "604px" });
+    at = { top: 600, bottom: 652, left: 40, right: 240 };
+    fireEvent.scroll(window);
+    expect(popup.style).toMatchObject({ top: "auto", bottom: "174px", left: "40px", maxHeight: "588px" });
+    fireEvent.scroll(screen.getByRole("listbox"));
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    rect.mockRestore();
+  });
+  it("odak dışarı gidince kapanır, içeride gezinince açık kalır", () => {
+    renderIn(<><Deneme /><button type="button">sonraki</button></>);
+    fireEvent.click(trigger());
+    act(() => button("Yeni proje").focus());
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    act(() => button("sonraki").focus());
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(focused()).toBe(button("sonraki"));
   });
   it("yeni proje açar, hatayı söyler ve yeni projeyi seçer", async () => {
     const answers = [json({ error: "Ad gerekli" }, 400), json({}, 500), json({ project: { id: "y", name: "Yeni iş" } }, 201)];
@@ -420,7 +467,7 @@ describe("Menu", () => {
     vi.stubGlobal("innerHeight", 768);
     renderIn(<Menu items={[{ label: "Kapalı", onSelect: () => {}, disabled: true }]} />);
     fireEvent.click(button("Diğer işlemler"));
-    expect(screen.getByRole("menu").style).toMatchObject({ top: "494px", left: "150px" });
+    expect(screen.getByRole("menu").style).toMatchObject({ bottom: "74px", left: "150px" });
     rect.mockRestore();
   });
 });
@@ -451,6 +498,21 @@ describe("Pencere", () => {
     key("Tab", { shiftKey: true });
     key("a");
     expect(focused()).toBe(button("Son"));
+  });
+  it("Tab odaklanamayan ve görünmeyen öğeleri saymaz", () => {
+    renderIn(
+      <Deneme>
+        <Secenek label="Tür" value="a" onChange={() => {}} options={[{ value: "a", label: "Bir" }, { value: "b", label: "İki" }]} />
+        <div style={{ display: "none" }}><button type="button">Gizli</button></div>
+      </Deneme>,
+    );
+    openIt();
+    const chosen = screen.getByRole("radio", { name: "Bir" });
+    chosen.focus();
+    key("Tab");
+    expect(focused()).toBe(button("Kapat"));
+    key("Tab", { shiftKey: true });
+    expect(focused()).toBe(chosen);
   });
   it("Esc ve dışarı basma kapatır; içeri basma ve içerideki iptal kapatmaz", () => {
     const onClose = vi.fn();
@@ -573,6 +635,15 @@ describe("NotAlani", () => {
     await waitFor(() => expect(box.value).toBe(""));
     expect(onSubmit).toHaveBeenCalledWith("Kısalt");
   });
+  it("allowEmpty boş notla göndermeye izin verir", async () => {
+    const onSubmit = vi.fn();
+    const at = (disabled: boolean) => <LocaleProvider locale="tr"><NotAlani allowEmpty disabled={disabled} submitLabel="Yeniden çiz" onSubmit={onSubmit} /></LocaleProvider>;
+    const { rerender } = render(at(true));
+    expect(button("Yeniden çiz").disabled).toBe(true);
+    rerender(at(false));
+    await act(async () => fireEvent.click(button("Yeniden çiz")));
+    expect(onSubmit.mock.calls).toEqual([[""]]);
+  });
   it("hata olursa yazı durur", async () => {
     const errors = [new Error("Servis kapalı"), new Error()];
     renderIn(<NotAlani label="Not" submitLabel="Gönder" onSubmit={() => { throw errors.shift(); }} />);
@@ -635,6 +706,25 @@ describe("YerindeMetin", () => {
     fireEvent.click(button("Kaydet ve yenile"));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(tr("common.failed")));
   });
+  it("kaydedilmemiş değişikliği bildirir; kaydedince, vazgeçince ve kapanınca kalkar", async () => {
+    const seen: boolean[] = [];
+    const at = (value: string) => <LocaleProvider locale="tr"><YerindeMetin label="Sahne 1" value={value} onSave={() => {}} onDirtyChange={(dirty) => seen.push(dirty)} /></LocaleProvider>;
+    const { rerender, unmount } = render(at("a"));
+    expect(seen).toEqual([]);
+    type("b");
+    type("bc");
+    expect(seen).toEqual([true]);
+    fireEvent.click(button("Vazgeç"));
+    expect(seen).toEqual([true, false]);
+    type("d");
+    await act(async () => fireEvent.click(button("Kaydet")));
+    expect(seen).toEqual([true, false, true]);
+    rerender(at("d"));
+    expect(seen).toEqual([true, false, true, false]);
+    type("e");
+    unmount();
+    expect(seen).toEqual([true, false, true, false, true, false]);
+  });
   it("kayıt sırasında ekrandan kalkarsa sorun çıkmaz", async () => {
     let release = () => {};
     const { unmount } = renderIn(<Deneme save={() => new Promise<void>((resolve) => { release = resolve; })} />);
@@ -679,6 +769,58 @@ describe("Bildirim", () => {
     rerender(<LocaleProvider locale="tr">{at(2)}</LocaleProvider>);
     act(() => vi.advanceTimersByTime(3000));
     expect(closed.mock.calls).toEqual([[2]]);
+  });
+  it("aynı metin yeniden gösterilince (id değişince) süre baştan başlar", () => {
+    vi.useFakeTimers();
+    const onClose = vi.fn();
+    const at = (id: number) => <LocaleProvider locale="tr"><Bildirim id={id} text="Kaydedildi" onClose={onClose} /></LocaleProvider>;
+    const { rerender } = render(at(1));
+    const first = screen.getByText("Kaydedildi");
+    act(() => vi.advanceTimersByTime(6000));
+    rerender(at(2));
+    // Ekran okuyucu aynı cümleyi ancak yeni öğe gelince yeniden okur.
+    expect(screen.getByText("Kaydedildi")).not.toBe(first);
+    act(() => vi.advanceTimersByTime(6000));
+    expect(onClose).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(2000));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+  it("pencere açıkken onun içinde görünür; pencere açılıp kapanınca yer değiştirir ve süresi dolar", () => {
+    vi.useFakeTimers();
+    const onClose = vi.fn(), undo = vi.fn(), shut = vi.fn();
+    const at = (outer: boolean, inner: boolean) => (
+      <LocaleProvider locale="tr">
+        <Pencere open={outer} title="Dış" onClose={shut}><button type="button">Son</button></Pencere>
+        <Pencere open={inner} title="İç" onClose={shut}>iç</Pencere>
+        <Bildirim text="Kaydedildi" action={{ label: "Geri al", onClick: undo }} onClose={onClose} />
+      </LocaleProvider>
+    );
+    const { rerender } = render(at(false, false));
+    const home = () => screen.getByText("Kaydedildi").closest("dialog")?.querySelector("h2")!.textContent;
+    expect(home()).toBeUndefined();
+    rerender(at(true, false));
+    expect(home()).toBe("Dış");
+    expect(screen.getByText("Kaydedildi").closest('[role="status"]')).toBeTruthy();
+    // Penceredeki Tab döngüsü "Geri al"ı da kapsar.
+    button("Geri al").focus();
+    key("Tab");
+    expect(focused().getAttribute("aria-label")).toBe("Kapat");
+    key("Tab", { shiftKey: true });
+    expect(focused()).toBe(button("Geri al"));
+    fireEvent.pointerDown(focused());
+    fireEvent.click(focused());
+    expect(undo).toHaveBeenCalledOnce();
+    expect(shut).not.toHaveBeenCalled();
+    rerender(at(true, true));
+    expect(home()).toBe("İç");
+    rerender(at(true, false));
+    expect(home()).toBe("Dış");
+    // Üstünde durulurken pencere kapanırsa "üstünden çekildi" olayı gelmez; bildirim takılı kalmamalı.
+    fireEvent.pointerEnter(screen.getByText("Kaydedildi").parentElement!);
+    rerender(at(false, false));
+    expect(home()).toBeUndefined();
+    act(() => vi.advanceTimersByTime(8000));
+    expect(onClose).toHaveBeenCalledOnce();
   });
   it("eylemsiz bildirim", () => {
     renderIn(<Bildirim text="Kaydedildi" onClose={() => {}} />);

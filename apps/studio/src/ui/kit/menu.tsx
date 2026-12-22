@@ -1,14 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useI18n } from "../../app/locale-provider";
 import { nextIndex } from "./list-keys";
 import { useOutsidePress } from "./use-outside-press";
+import { usePopup } from "./use-popup";
 
 export type MenuItem = { label: string; danger?: boolean; disabled?: boolean } & ({ onSelect: () => void; href?: never } | { href: string; onSelect?: never });
-
-const GAP = 6;
 
 /** "⋯" düğmesi ve menüsü. Menü ekrana sabitlenir; taşanı kesen kartların içinde de tam görünür. */
 export function Menu({ items, label }: { items: readonly MenuItem[]; label?: string }) {
@@ -23,24 +22,10 @@ export function Menu({ items, label }: { items: readonly MenuItem[]; label?: str
 
   const close = useCallback(() => setOpen(false), []);
   useOutsidePress(root, open, close);
-  // Sayfa kayınca sabit duran menü düğmesinden kopar; kapanır.
-  useEffect(() => {
-    if (!open) return;
-    const onScroll = (event: Event) => { if (!menu.current!.contains(event.target as Node)) close(); };
-    window.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", close);
-    return () => {
-      window.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [open, close]);
+  // Sayfa kayınca menü kapanır.
+  usePopup(open, button, menu, "right", close);
   useLayoutEffect(() => {
     if (!open) return;
-    const at = button.current!.getBoundingClientRect();
-    const own = menu.current!.getBoundingClientRect();
-    const below = at.bottom + GAP + own.height <= window.innerHeight;
-    menu.current!.style.top = `${below ? at.bottom + GAP : Math.max(GAP, at.top - GAP - own.height)}px`;
-    menu.current!.style.left = `${Math.max(GAP, at.right - own.width)}px`;
     const list = rows();
     list[start.current === "first" ? 0 : list.length - 1]?.focus({ preventScroll: true });
   }, [open]);
@@ -77,7 +62,7 @@ export function Menu({ items, label }: { items: readonly MenuItem[]; label?: str
         ⋯
       </button>
       {open && (
-        <div ref={menu} id={id} role="menu" aria-label={name} onKeyDown={onKeyDown} className="fixed z-50 max-h-[calc(100dvh-12px)] min-w-48 overflow-y-auto rounded-[14px] border border-kit-line-strong bg-kit-card p-1.5 text-kit shadow-xl">
+        <div ref={menu} id={id} role="menu" aria-label={name} onKeyDown={onKeyDown} className="fixed z-50 min-w-48 overflow-y-auto rounded-[14px] border border-kit-line-strong bg-kit-card p-1.5 text-kit shadow-xl">
           {items.map((item) => {
             const className = `flex min-h-11 w-full items-center rounded-[10px] px-3 text-left -outline-offset-2 hover:bg-kit-field focus:bg-kit-field aria-disabled:cursor-not-allowed aria-disabled:opacity-40 ${item.danger ? "text-kit-red" : "text-kit-text"}`;
             if (item.href && !item.disabled) return <Link key={item.label} href={item.href} role="menuitem" tabIndex={-1} onClick={back} className={className}>{item.label}</Link>;

@@ -7,8 +7,9 @@ import { Dugme } from "./button";
 /**
  * Yerinde düzenlenen metin. Yazı değişince altında "Kaydet" ve "Vazgeç" çıkar; Esc vazgeçer. impact, kaydın neyi yenileyeceğini
  * tek cümleyle söyler ve düğmeyi "Kaydet ve yenile" yapar. onUndo verildiği sürece son kayıt için "Geri al" görünür.
+ * onDirtyChange kaydedilmemiş değişiklik oluşunca true, kaydedilince, vazgeçilince ya da metin ekrandan kalkınca false söyler.
  */
-export function YerindeMetin({ label, value, onSave, impact, onUndo, disabled, part }: { label: string; value: string; onSave: (text: string) => void | Promise<void>; impact?: string; onUndo?: () => void; disabled?: boolean; part?: string }) {
+export function YerindeMetin({ label, value, onSave, impact, onUndo, onDirtyChange, disabled, part }: { label: string; value: string; onSave: (text: string) => void | Promise<void>; impact?: string; onUndo?: () => void; onDirtyChange?: (dirty: boolean) => void; disabled?: boolean; part?: string }) {
   const { t } = useI18n();
   const [text, setText] = useState(value);
   const [busy, setBusy] = useState(false);
@@ -17,6 +18,13 @@ export function YerindeMetin({ label, value, onSave, impact, onUndo, disabled, p
   // Dışarıdan yeni metin gelince (kayıt, geri alma, yenileme) kutu ona döner.
   useEffect(() => { setText(value); setError(""); }, [value]);
   const dirty = text.trim() !== value.trim();
+  const report = useRef(onDirtyChange);
+  useEffect(() => { report.current = onDirtyChange; });
+  useEffect(() => {
+    if (!dirty) return;
+    report.current?.(true);
+    return () => report.current?.(false);
+  }, [dirty]);
   // Düğmeler kaybolunca odak boşa düşmesin, metne dönsün.
   const cancel = () => { setText(value); setError(""); box.current!.focus(); };
   const save = async () => {

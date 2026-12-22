@@ -1,11 +1,23 @@
 "use client";
 
-import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { useI18n } from "../../app/locale-provider";
 import { KapatSimgesi } from "./icons";
+import { addToastPlace } from "./open-dialogs";
+import { BildirimYeri } from "./toast";
 
 const SIZES = { small: "w-[460px]", large: "w-[1000px]" } as const;
-const FOCUSABLE = 'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = "a[href], summary, button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]";
+
+/** Tab ilk ve son durakta pencerenin içinde döner. Seçenek grubunun seçili olmayan düğmeleri (tabindex -1) ve görünmeyenler durak değildir. */
+function trap(event: KeyboardEvent) {
+  if (event.key !== "Tab" || event.defaultPrevented) return;
+  const stops = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tabIndex >= 0 && el.checkVisibility({ visibilityProperty: true }));
+  const [from, to] = event.shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]];
+  if (document.activeElement !== from) return;
+  event.preventDefault();
+  to!.focus();
+}
 
 interface PencereProps { title: string; onClose: () => void; size?: keyof typeof SIZES; children: ReactNode; part?: string }
 
@@ -21,24 +33,21 @@ function Acik({ title, onClose, size = "small", children, part }: PencereProps) 
   const { t } = useI18n();
   const id = useId();
   const ref = useRef<HTMLDialogElement>(null);
+  const place = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
     const opener = document.activeElement as HTMLElement | null;
     dialog.showModal();
+    const removePlace = addToastPlace(place.current!);
+    // Tarayıcı olayı: içeri taşınan bildirim React ağacında pencerenin altında değildir.
+    dialog.addEventListener("keydown", trap);
     dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
     return () => {
+      removePlace();
       dialog.close();
       opener?.focus();
     };
   }, []);
-  const trap = (event: KeyboardEvent<HTMLDialogElement>) => {
-    if (event.key !== "Tab") return;
-    const stops = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)];
-    const [from, to] = event.shiftKey ? [stops[0], stops.at(-1)] : [stops.at(-1), stops[0]];
-    if (document.activeElement !== from) return;
-    event.preventDefault();
-    to!.focus();
-  };
   return (
     <dialog
       ref={ref}
@@ -51,7 +60,6 @@ function Acik({ title, onClose, size = "small", children, part }: PencereProps) 
       }}
       // Tarayıcı ikinci Esc'te pencereyi sormadan kapatabilir; ekran durumu geride kalmasın.
       onClose={(event) => { if (event.target === event.currentTarget && !event.currentTarget.open) onClose(); }}
-      onKeyDown={trap}
       onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
       className={`${SIZES[size]} m-auto max-h-[calc(100dvh-32px)] max-w-[calc(100vw-32px)] overflow-y-auto overscroll-contain rounded-[22px] border border-kit-line-strong bg-kit-card p-0 text-kit text-kit-text backdrop:bg-black/60`}
     >
@@ -63,6 +71,7 @@ function Acik({ title, onClose, size = "small", children, part }: PencereProps) 
         </div>
         {children}
       </div>
+      <BildirimYeri ref={place} />
     </dialog>
   );
 }

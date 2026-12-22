@@ -5,8 +5,8 @@ import { useI18n } from "../../app/locale-provider";
 import { Dugme } from "./button";
 import { Kart } from "./card";
 
-/** Not kutusu ve düğmesi. Gönderilince boşalır; onSubmit hata atarsa yazı durur ve hatanın cümlesi görünür. */
-export function NotAlani({ label, placeholder, submitLabel, onSubmit, disabled, part }: { label?: string; placeholder?: string; submitLabel: string; onSubmit: (note: string) => void | Promise<void>; disabled?: boolean; part?: string }) {
+/** Not kutusu ve düğmesi. Gönderilince boşalır; onSubmit hata atarsa yazı durur ve hatanın cümlesi görünür. allowEmpty notsuz göndermeye de izin verir. */
+export function NotAlani({ label, placeholder, submitLabel, onSubmit, allowEmpty, disabled, part }: { label?: string; placeholder?: string; submitLabel: string; onSubmit: (note: string) => void | Promise<void>; allowEmpty?: boolean; disabled?: boolean; part?: string }) {
   const { t } = useI18n();
   const id = useId();
   const [note, setNote] = useState("");
@@ -31,7 +31,7 @@ export function NotAlani({ label, placeholder, submitLabel, onSubmit, disabled, 
         <textarea id={id} rows={3} value={note} placeholder={placeholder} disabled={disabled} onChange={(event) => setNote(event.target.value)} className="kit-focus resize-y rounded-xl border border-kit-line bg-kit-field p-3 leading-[21px] placeholder:text-kit-dim disabled:opacity-40" />
         {error && <p role="alert" className="text-kit-small text-kit-red">{error}</p>}
       </div>
-      <Dugme size={48} full busy={busy} disabled={disabled || !note.trim()} onClick={() => void send()}>{submitLabel}</Dugme>
+      <Dugme size={48} full busy={busy} disabled={disabled || !(allowEmpty || note.trim())} onClick={() => void send()}>{submitLabel}</Dugme>
     </Kart>
   );
 }
