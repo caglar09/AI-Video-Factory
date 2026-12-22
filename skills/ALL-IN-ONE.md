@@ -230,7 +230,9 @@ pnpm ys episode approve <id> preview
 pnpm ys episode run <id>                     # resumes; --from <stage> regenerates downstream (can cost)
 ```
 
-Options: `--tier`, `--clips`, `--style`, `--style-pack`, `--line`, `--voice`, `--vertical`, `--series`, `--presenter <bankId>`, `--with <ids>`, `--card <charIds>`, `--side-views`, `--world`, `--no-captions`, `--no-qa`, `--no-realism`, `--no-reverse-views`, `--no-set-dressing`, `--manual`. Stage names: style story script voice shots keyframes clips timeline render. Without `--manual` the CLI auto-approves script and concept; the preview gate still waits if any scene is below 8.
+`--look animation|drawing|realistic` fills motion, style and frame check in one step (animation = `mixed`, drawing = `vector`, realistic = `animated` with the photoreal style and the frame check on); an explicit `--motion` wins, realistic refuses a style pack that is not photoreal, and animation with a photoreal pack becomes realistic (every shot moves unless `--motion` says otherwise). `--motion-brief "only the journey scenes move, slow"` (up to 300 characters, not for `vector`) lets the director choose the moving shots; it cannot turn motion on in `still`. With a note and no `--budget`, the run stops once more before the first paid clip, with the real number of moving shots (`episode show` prints it, `approve-cost` continues).
+
+Options: `--look`, `--motion-brief`, `--tier`, `--clips`, `--style`, `--style-pack`, `--line`, `--voice`, `--vertical`, `--series`, `--presenter <bankId>`, `--with <ids>`, `--card <charIds>`, `--side-views`, `--world`, `--no-captions`, `--no-qa`, `--no-realism`, `--no-reverse-views`, `--no-set-dressing`, `--manual`. Stage names: style story script voice shots keyframes clips timeline render. Without `--manual` the CLI auto-approves script and concept; the preview gate still waits if any scene is below 8.
 
 ## Good practice
 
@@ -391,6 +393,9 @@ CLI: `model3d new <project> --prompt "wooden treasure chest with brass bands" [-
 ## Video from the same projects
 `/create/video` with a platform preset creates a `video` work linked to the episode, in the chosen project or in No project (no project is created automatically); the selected approved characters carry their style into the cast. Old auto-created video projects stay on disk, are hidden from the lists and their videos count as No project. *Place existing videos in projects* migration (target: No project) has preview/apply/undo.
 
+## Project defaults for videos
+A project can hold video defaults: `PATCH /api/projects/<id>` `{defaults: {lang, voiceId, aspect, look}, defaultStylePackId, defaultCharacterIds}`; only the given fields change, `null` clears one, and a wrong value is refused as a whole with the old ones kept. A video created in that project takes every field its request leaves out (request > series' last episode > project > app default), the project's default style included: `episode_create` without `stylePack` uses it instead of `auto`. A broken field in a hand-edited project record is skipped, the others apply; characters are a suggestion for the form, not added by the server.
+
 ## One production in several projects, and deleting a project
 A work, a gallery output or a character can be in several projects; adding or removing changes membership only, no file is copied or deleted (CLI `project link|unlink`, MCP `links_set`, API `POST /api/links` `{targets, add, remove}`).
 Deleting a project always needs a choice, there is no default: **keep** (productions move to No project; those also in another project stay there) or **with-works** (works, outputs and videos that no other project uses are deleted for good; the rest stay, and images named in a character record or card are always kept; if one of those files cannot be read, `with-works` deletes nothing and names it). Running work blocks both, and every video is locked before the first one is deleted. A link requested while a deletion runs waits for it (or answers "try again"). CLI `project delete <id> --mode keep|with-works` (without `--mode` it prints both options with counts and deletes nothing), MCP `project_delete {projectId, mode}`, API `DELETE /api/projects/<id>?mode=` with counts from `?impact=1`. **Ask the user which mode before deleting.**
@@ -478,14 +483,14 @@ pnpm studio                                # UI on :3100
 
 ## Episodes
 ```sh
-pnpm ys episode new --topic "…" [--lang tr --minutes 3 --motion vector|still|mixed|animated --tier economy [--budget 10] --clips 0.2 --style "…" --style-pack auto --line flat --voice <id> --vertical --series "S" --presenter <bankId> --with a,b --card c1,c2 --manual --no-qa --no-realism --side-views --world --no-reverse-views --no-set-dressing --no-captions]
+pnpm ys episode new --topic "…" [--lang tr --minutes 3 --look animation|drawing|realistic --motion vector|still|mixed|animated --motion-brief "which shots move" --tier economy [--budget 10] --clips 0.2 --style "…" --style-pack auto --line flat --voice <id> --vertical --series "S" --presenter <bankId> --with a,b --card c1,c2 --manual --no-qa --no-realism --side-views --world --no-reverse-views --no-set-dressing --no-captions]
 pnpm ys episode new --footage a.mp4 --footage b.jpg [--sec 30 --topic … --overlay "…" --no-narration --no-transcribe]
 pnpm ys episode new --youtube <url> [--count 6 --min 20 --max 60 --no-transcribe]
 pnpm ys episode new --film --topic "…" [--sec 30 --vertical --color "#hex" --asset logo.png --narration --voice id]
 pnpm ys episode run <id> [--until <stage>] [--from <stage>] [--only <stage>]   # stages: style story script voice shots keyframes clips timeline render
 pnpm ys episode show <id>                  # status, gates, scenes below the 8 bar
 pnpm ys episode approve <id> script|concept|preview
-pnpm ys episode approve-cost <id>          # approve the asked paid amount once (episode without --budget)
+pnpm ys episode approve-cost <id>          # approve the asked paid amount once (episode without --budget; with a motion note the clips are asked again when the shots are known)
 pnpm ys photo|character|game-asset approve-cost <project> <work>
 pnpm ys episode select <id> c1=2           # pick concept candidate
 pnpm ys episode preview <id>               # test frames from the selected references
@@ -514,7 +519,7 @@ pnpm ys game-asset run <project> <work> [--retry-item 0]; pnpm ys game-asset exp
 pnpm ys model3d new <project> --prompt "…" [--style-pack id --approve]; model3d run|approve <project> <work>
 pnpm ys bank [list]; bank add --name --desc --pack [--line --role --reference]; bank mascot <id> --series "S" [--remove]
 pnpm ys library [--backfill]
-pnpm ys image|video|tts|sfx|music …        # raw gateway calls (paid unless provider is free); use --provider to pin
+pnpm ys image|video|tts|sfx|music …        # raw gateway calls (paid unless provider is free); use --provider to pin. video --episode of a motion-note episode needs its clip approval or --budget
 pnpm ys skills [list|install]              # optional 3D skills for coding sessions
 pnpm ys skills avf [list|install] --agent claude,codex,opencode,antigravity|all [--project] [--dir path]   # installs THESE skills (skills/) into the chosen agent tools
 ```
@@ -529,7 +534,7 @@ Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank refere
 
 | Area | Tools |
 |---|---|
-| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free), `episode_create`, `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script`, `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
+| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aspect`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script`, `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
 | Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list` (`project: "none"`, `work`, `sort`), `gallery_get_image` |
 | Projects | `links_set` (add/remove productions to projects), `project_delete` (`mode: keep|with-works` required; ask the user) |
 | Works | `work_list`, `work_show`, `work_logs`, `work_create` (`startRun` false by default), `work_run`, `work_approve`, `work_cancel`, `work_outputs` |

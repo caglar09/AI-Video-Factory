@@ -1,5 +1,5 @@
 import { withCliCancellation } from "@ys/pipeline/service";
-import { LineStyle, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS } from "@ys/core";
+import { clashesWithRealistic, inputForLook, LineStyle, LocalizedError, msg, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS, VideoLook } from "@ys/core";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,6 +13,7 @@ import {
   draftBelow,
   EpisodePipeline,
   estimateWordTimings,
+  readMotionBrief,
   selectCandidate,
   STAGES,
   youtubeInput,
@@ -38,6 +39,10 @@ export interface EpisodeArgs {
   from?: string;
   only?: string;
   motion?: string;
+  /** Görünüm: hareket, stil ve kare denetiminin varsayılanını seçer; `--motion` verilirse o kazanır. */
+  look?: string;
+  /** Hareket notu: hangi çekimler hareketli olsun, nasıl hareket etsin (Çizgi dışında). */
+  motionBrief?: string;
   manual?: boolean;
   noQa?: boolean;
   noRealism?: boolean;
@@ -131,6 +136,8 @@ export async function episodeCommand(
       return;
     }
     case "new": {
+      // Hareket notu çekim planına gider; bu üç türde plan yoktur.
+      if (args.youtube || args.film || args.footage?.length) readMotionBrief(args.motionBrief, false);
       if (args.youtube) {
         const state = await pipeline.createYoutube({
           topic: args.topic?.trim() || "YouTube",
@@ -208,21 +215,21 @@ export async function episodeCommand(
       const minutes = positive("--minutes", args.minutes ?? 3);
       const clips = Number(args.clips ?? 0);
       if (!Number.isFinite(clips) || clips < 0 || clips > 1) throw new Error("--clips 0 ile 1 arasında olmalı");
+      const { motionMode, ...look } = lookInput(args, clips);
       const state = await pipeline.create({
         topic: args.topic,
         lang: args.lang ?? "tr",
         targetSec: Math.round(minutes * 60),
         tier: BudgetTier.parse(args.tier ?? "economy"),
         ...limit(args.budget),
-        aiClipRatio: clips,
-        motionMode: parseMotion(args.motion),
+        ...look,
+        motionMode,
         styleHint: args.style,
         voiceId: args.voice,
         autoApprove: !args.manual,
-        qa: !args.noQa,
         realism: !args.noRealism,
         sideViews: args.sideViews === true,
-        ...(args.world === true && parseMotion(args.motion) === "vector" ? { world: true } : {}),
+        ...(args.world === true && motionMode === "vector" ? { world: true } : {}),
         reverseViews: !args.noReverseViews,
         setDressing: !args.noSetDressing,
         captions: !args.noCaptions,
@@ -230,7 +237,6 @@ export async function episodeCommand(
         bankCast: args.with ? args.with.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
         cardCharacters: args.card ? args.card.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
         lineStyle: args.line ? LineStyle.parse(args.line) : undefined,
-        stylePack: parseStylePack(args.stylePack),
         series: args.series?.trim() || undefined,
         width: args.vertical ? 1080 : 1920,
         height: args.vertical ? 1920 : 1080,
@@ -295,6 +301,20 @@ export async function episodeCommand(
 /** `--budget` isteğe bağlıdır: verilmezse ücretli adımdan önce bir kez onay istenir. */
 const limit = (raw: string | undefined) => (raw === undefined ? {} : { budgetUsd: positive("--budget", raw) });
 
+/** `--look`, `--motion`, `--clips`, `--style-pack` ve `--motion-brief`i üretim girdisine çevirir; `--look` yoksa bugünkü ayarlar. */
+function lookInput(args: EpisodeArgs, clips: number) {
+  const motionMode = parseMotion(args.motion);
+  const stylePack = parseStylePack(args.stylePack);
+  const look = args.look === undefined ? undefined : VideoLook.options.find((l) => l === args.look);
+  if (args.look !== undefined && !look) throw new Error(`--look ${VideoLook.options.join("|")}`);
+  if (look === "realistic" && clashesWithRealistic(stylePack)) throw new LocalizedError(msg("api.video.lookStyle"));
+  const input = look
+    ? inputForLook(look, { motionMode, aiClipRatio: args.clips === undefined ? undefined : clips, stylePack, qa: !args.noQa })
+    : { motionMode, aiClipRatio: clips, stylePack, qa: !args.noQa };
+  const motionBrief = readMotionBrief(args.motionBrief, input.motionMode !== "vector");
+  return { ...input, ...(motionBrief ? { motionBrief } : {}) };
+}
+
 function parseMotion(m: string | undefined): MotionMode | undefined {
   if (m === undefined) return undefined;
   if (m !== "animated" && m !== "mixed" && m !== "still" && m !== "vector") throw new Error("--motion animated|mixed|still|vector");
@@ -315,7 +335,11 @@ function printSummary(s: EpisodeState): void {
   console.log(`Konu:    ${s.input.topic} (${s.input.lang}, ${s.input.targetSec} sn, ${s.input.tier}, ${s.input.motionMode ?? "mixed"})`);
   if (s.story) console.log(`Başlık:  ${s.story.title}`);
   console.log(`Aşamalar: ${STAGES.map((st) => (s.done[st] ? `✓${st}` : `·${st}`)).join(" ")}`);
-  if (s.waitingFor === "cost" && s.costRequest) console.log(`⏸ Harcama onayı bekleniyor: yaklaşık ${formatUsd(usd(s.costRequest.usd))}  →  pnpm ys episode approve-cost ${s.id}`);
+  if (s.waitingFor === "cost" && s.costRequest) {
+    const { clips, clipUpperUsd } = s.costRequest;
+    console.log(`⏸ Harcama onayı bekleniyor: ${clips ? `${clips.shots} çekim, ${clips.moving} hareketli, ` : ""}yaklaşık ${formatUsd(usd(s.costRequest.usd))}  →  pnpm ys episode approve-cost ${s.id}`);
+    if (clipUpperUsd !== undefined) console.log(`  Hareketli çekimler bu tutarda yok, çekimler belli olunca ayrıca sorulur: en çok ${formatUsd(usd(clipUpperUsd))}`);
+  }
   else if (s.waitingFor) console.log(`⏸ Onay bekleniyor: ${s.waitingFor}  →  pnpm ys episode approve ${s.id} ${s.waitingFor}`);
   // Otomatik onaylı bölüm de barajı geçemeyen sahne varken render'da durur: hangi sahnelerin tuttuğu yazılır.
   const below = s.waitingFor === "preview" ? draftBelow(s) : [];
@@ -331,6 +355,7 @@ function printSummary(s: EpisodeState): void {
       console.log(`  ${e.id} ${e.name}: ${n} aday${idx >= 0 ? `, seçili #${idx}` : ""}`);
     }
   }
+  if (s.input.motionBrief) console.log(`Hareket notu: ${s.input.motionBrief}${s.shotPlan?.motionReason ? `  →  ${s.shotPlan.motionReason}` : ""}`);
   if (s.shots) console.log(`Çekim:   ${s.shots.length} (${Object.keys(s.keyframes ?? {}).length} keyframe, ${Object.keys(s.clips ?? {}).length} klip)`);
   const report = s.youtube?.report;
   if (report) {

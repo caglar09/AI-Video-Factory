@@ -1,5 +1,5 @@
 import type { LintIssue } from "@ys/video/lint";
-import type { ShotIntent } from "@ys/core";
+import type { ShotIntent, VideoLook } from "@ys/core";
 import type { ResearchSnapshotSummary } from "./research.ts";
 import type { VoiceAuditSummary } from "./voice-audit.ts";
 import type { RenderAuditSummary } from "./render-audit.ts";
@@ -62,6 +62,8 @@ export interface EpisodeInput {
   customStyleId?: string;
   /** animated: her çekim AI video · mixed: aiClipRatio kadarı · still: sadece hareketlendirilmiş resim. */
   motionMode?: MotionMode;
+  look?: VideoLook;
+  motionBrief?: string;
   /** mixed modda AI video oranı. */
   aiClipRatio: number;
   /**

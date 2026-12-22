@@ -104,6 +104,9 @@ export const SceneShots = z.object({
 
 export const ShotPlanOut = z.object({
   scenes: z.array(SceneShots),
+  // Hareket notu varken istenir; eski planlarda ve notsuz videoda yoktur.
+  motionScope: z.enum(["all", "chosen"]).optional().describe('Only when a motion note is given: "chosen" if the note picks which shots move, "all" if it only describes how they move'),
+  motionReason: z.string().optional().describe("Only when a motion note is given: one short sentence in the episode language on how you understood it"),
 });
 export type ShotPlanOut = z.infer<typeof ShotPlanOut>;
 

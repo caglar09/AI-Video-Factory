@@ -192,6 +192,8 @@ pnpm ys episode new --topic "Ottoman coffeehouse bans" --lang en --minutes 3 --m
 
 | Option | Values |
 | --- | --- |
+| `--look` | `animation`, `drawing` or `realistic`: fills the motion mode, style and frame check. An explicit `--motion` wins. |
+| `--motion-brief` | Which shots move and how, up to 300 characters (not for `vector`). Without `--budget`, paid clips are asked separately once the shots are known. |
 | `--motion` | `vector`, `still`, `mixed` or `animated`. Without it the mode is `still`, or `mixed` when `--clips` is above 0. |
 | `--clips` | The share of AI clips, 0–1. |
 | `--tier` | Default `economy`. |
@@ -402,7 +404,7 @@ Every agent above can run on Claude or on an ACP agent, chosen per agent on the 
   - `episode_show`: inspect episode summary, waiting gates, `draftBelow` scenes, publishing package, and costs (omits `timeline`).
   - `episode_status`: check live `runStatusOf`, `progressOf`, active `run.lock.json`, and recent redacted logs of jobs started by this MCP server.
   - `episode_estimate`: run the same free cost/duration estimate as Studio `POST /api/estimate`.
-  - `episode_create`: create a normal topic episode with Studio validation (`startRun` defaults to `false`; pass `startRun: true` to start `run --until script`; optional `wait` seconds).
+  - `episode_create`: create a normal topic episode with Studio validation (`look`, `motionMode`, `motionBrief`, `aspect`; `startRun` defaults to `false`; pass `startRun: true` to start `run --until script`; optional `wait` seconds).
   - `episode_create_footage`: create a vertical footage Short from local video/image files inside `YS_MCP_ALLOWED_DIRS` (`targetSec`, `overlays`, `narration`, `transcribe`, `startRun`, `wait`).
   - `episode_create_motion`: create a motion-graphics film episode (`topic`/`brief`, `sec`, `vertical`, `colors`, optional local image `assets` inside `YS_MCP_ALLOWED_DIRS`, `narration`, `startRun`, `wait`).
   - `episode_create_youtube`: create a YouTube analysis episode (`url`, required `rightsConfirmed: true`, `count`, `minSec`, `maxSec`, `transcribe`, `startRun`, `wait`).
@@ -434,7 +436,7 @@ Every agent above can run on Claude or on an ACP agent, chosen per agent on the 
   - `work_cancel`: cancel a running Media Studio work CLI job started by this MCP server.
   - `work_logs`: read redacted attempts by work or episode. Use `pnpm ys log <id> --errors` for the same data from the CLI.
   - `work_outputs`: return work outputs and gallery items; optionally export approved `game-asset` atlas files (`manifest.json`, `sheet.png`, `preview.png`) only to a directory inside `YS_MCP_ALLOWED_DIRS` (refuses to overwrite existing files unless `overwrite: true`).
-  - `styles_list`: list all built-in styles with ids, localized names, palette/line/texture metadata, and stored sample image keys (free).
+  - `styles_list`: list all built-in styles with ids, localized names, group, photoreal mark, palette/line/texture metadata, and stored sample image keys (free).
 - **Settings (Phase 4):**
   - `settings_models_get` / `settings_models_set`: inspect and update per-agent model choices (`settings/models.json`) using the exact same validation as Studio `/api/settings/models`.
   - `settings_providers_get`: inspect OpenAI-compatible provider instances (`hasKey: boolean` only, never secret values), read-only ACP backends (`id`, `label`, `models`, `allowed`, without `command`/`args`), and media providers.

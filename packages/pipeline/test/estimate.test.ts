@@ -92,6 +92,35 @@ describe("estimateEpisode", () => {
     expect(e.rows.find((r) => r.stage === "clips")).toMatchObject({ quantity: 15, costUsd: 0.75 });
   });
 
+  it("hareket notu varken, çekimler belli değilse bütün çekimlerin tutarı üst sınırdır", () => {
+    const noted = (motionMode: "animated" | "mixed" | "still") => estimateEpisode(state({ input: { ...state().input, motionMode, motionBrief: "yalnız yolculuk" } }), { providers, latency: {} });
+    const plain = (motionMode: "animated" | "mixed" | "still") => estimateEpisode(state({ input: { ...state().input, motionMode } }), { providers, latency: {} });
+    const clips = (e: ReturnType<typeof estimateEpisode>) => e.rows.find((r) => r.stage === "clips")!;
+    // 60 sn / 4,5 sn = 13 çekim, her biri 5 sn'lik klip.
+    expect(noted("mixed").clipUpperUsd).toBeCloseTo(13 * 0.25);
+    expect(clips(noted("mixed")).basis).toMatch(/en çok 13 klip/);
+    expect(noted("animated").clipUpperUsd).toBeCloseTo(13 * 0.25);
+    // "Hiçbiri"de not klip açtırmaz; notsuz videoda alan hiç yok.
+    expect(noted("still")).not.toHaveProperty("clipUpperUsd");
+    expect(clips(noted("still")).costUsd).toBe(0);
+    for (const mode of ["animated", "mixed", "still"] as const) expect(plain(mode)).not.toHaveProperty("clipUpperUsd");
+    expect(clips(plain("animated")).costUsd).toBeCloseTo(13 * 0.25);
+    expect(clips(plain("mixed")).costUsd).toBeLessThan(13 * 0.25);
+    // Fiyat bildirmeyen klip servisi için üst sınır da yazılmaz.
+    const unpriced = [providers[0]!, adapter("open", { capabilities: ["i2v"], price: { unit: "unknown" } }), providers[2]!];
+    expect(estimateEpisode(state({ input: { ...state().input, motionBrief: "yavaş" } }), { providers: unpriced, latency: {} })).not.toHaveProperty("clipUpperUsd");
+  });
+
+  it("çekimler belli olunca yalnız hareketliler sayılır; üretilmiş klip kalan tutarda yoktur", () => {
+    const shot = (id: string, kind: "ai_clip" | "still_motion") => ({
+      id, sceneId: "s1", kind, startMs: 0, endMs: 4000, description: "", imagePrompt: "", motionPrompt: "", camera: "static" as const,
+    });
+    const shots = [shot("a", "ai_clip"), shot("b", "still_motion"), shot("c", "ai_clip"), shot("d", "still_motion")];
+    const e = estimateEpisode(state({ shots, clips: { a: { key: "k", mimeType: "video/mp4", durationSec: 5, providerId: "kling" } }, input: { ...state().input, motionBrief: "yalnız yolculuk" } }), { providers, latency: {} });
+    expect(e.rows.find((r) => r.stage === "clips")).toMatchObject({ quantity: 10, costUsd: 0.5, mediaUsd: 0.25 });
+    expect(e).not.toHaveProperty("clipUpperUsd");
+  });
+
   it("hareketli resim modunda animasyon maliyeti sıfır; biten aşamalar kalandan düşer", () => {
     const e = estimateEpisode(state({ done: { style: "x", story: "x" } }), { providers, latency: {} }, "still");
     expect(e.rows.find((r) => r.stage === "clips")!.costUsd).toBe(0);

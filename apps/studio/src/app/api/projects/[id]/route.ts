@@ -1,6 +1,7 @@
-import { isLocalizedError, msg, stylePackOf } from "@ys/core";
+import { isLocalizedError, msg, stylePackOf, VideoProjectDefaultsPatch } from "@ys/core";
 import { ProjectRepo } from "@ys/pipeline/light";
 import { deleteProjectById } from "@ys/pipeline/service";
+import { VOICES } from "../../../../lib/voices";
 import { apiError, errorResponse, readJson } from "../../../../lib/api";
 import { loadProjectDeleteImpact, loadProjectDetail } from "../../../../lib/projects";
 import { episodeBusy, forgetJob, getJob, repo, store, workDirOf } from "../../../../lib/server";
@@ -33,11 +34,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   try {
-    const body = await readJson<{ name?: unknown; promote?: unknown; defaultStylePackId?: unknown; defaultCharacterIds?: unknown }>(req);
+    const body = await readJson<{ name?: unknown; promote?: unknown; defaultStylePackId?: unknown; defaultCharacterIds?: unknown; defaults?: unknown }>(req);
     const hasName = body.name !== undefined;
     const promote = body.promote === true;
-    const hasDefaults = body.defaultStylePackId !== undefined || body.defaultCharacterIds !== undefined;
+    const hasDefaults = body.defaultStylePackId !== undefined || body.defaultCharacterIds !== undefined || body.defaults !== undefined;
     if (!hasName && !promote && !hasDefaults) return apiError(req, msg("api.badJson"));
+    const defaults = VideoProjectDefaultsPatch.optional().safeParse(body.defaults);
+    if (!defaults.success || (defaults.data?.voiceId !== undefined && !VOICES.some((voice) => voice.id === defaults.data?.voiceId))) return apiError(req, msg("api.project.defaults"));
     const stylePack = body.defaultStylePackId;
     const characterIds = body.defaultCharacterIds;
     if ((stylePack !== undefined && stylePack !== null && (typeof stylePack !== "string" || !stylePack.trim() || !stylePackOf(stylePack))) ||
@@ -52,6 +55,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
       ...(name !== undefined ? { name } : {}),
       ...(promote ? { kind: "standard" } : {}),
       ...(stylePack !== undefined ? { defaultStylePackId: stylePack as string | null } : {}),
+      ...(defaults.data !== undefined ? { defaults: defaults.data } : {}),
       ...(characterIds !== undefined ? { defaultCharacterIds: characterIds as string[] } : {}),
     });
     if (!updated) return apiError(req, msg("err.work.projectMissing", { id }), 404);

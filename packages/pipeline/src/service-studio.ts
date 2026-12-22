@@ -1069,6 +1069,9 @@ export interface StylePackSummaryItem {
   id: string;
   name: string;
   names: { tr: string; en: string };
+  group: string;
+  /** Gerçekçi görünümde seçilebilir. */
+  realistic: boolean;
   artStyle: string;
   lineStyle: string;
   texture: string;
@@ -1095,6 +1098,8 @@ export async function listStylePacksWithSamples(
       id: pack.id,
       name: pack.name[locale],
       names: pack.name,
+      group: pack.group,
+      realistic: pack.realistic === true,
       artStyle: pack.artStyle,
       lineStyle: pack.lineStyle,
       texture: pack.texture,

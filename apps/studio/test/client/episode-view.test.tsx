@@ -74,6 +74,13 @@ describe("EpisodeView: yükleme ve üst bilgi", () => {
     expect(actions).toEqual([{ type: "approve-cost", usd: 0.4 }]);
   });
 
+  it("hareketli çekim sorusundan Çekimler sekmesine geçilir", async () => {
+    const costRequest = { usd: 1, at: "x", spentUsd: 0, providerId: "fal:x", ceilingUsd: 1.25, unknownProviders: [], clips: { shots: 4, moving: 2 } };
+    await show(makeData(makeState({ waitingFor: "cost", costRequest }), { status: { status: "waiting", stage: "clips", cost: true } }));
+    await click(screen.getByRole("button", { name: tr("cost.approve.seeShots") }));
+    expect(screen.getByRole("tab", { name: new RegExp(tr("tab.shots")) }).getAttribute("aria-selected")).toBe("true");
+  });
+
   it("veri gelene kadar yükleniyor; sonra başlık, rozet, dil, süre, mod, kalite ve harcama", async () => {
     mockApi(makeData(makeState({ story: { title: "Kahve Yasağı", logline: "", premise: "", hook: "", beats: [] } }), { spentUsd: 19 }));
     renderIn(<EpisodeView id={ID} />);

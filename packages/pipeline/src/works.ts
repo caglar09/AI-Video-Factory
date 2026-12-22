@@ -2,7 +2,7 @@ import { attemptsKey, openAttempts } from "./attempts.ts";
 import { observeAttempts } from "./attempt-events.ts";
 import { costRequestOf } from "./cost-approval.ts";
 import { CostApprovalRequiredError } from "@ys/media-gateway";
-import { formatUsd, GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, trText, usd, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type CostRequest, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId } from "@ys/core";
+import { formatUsd, GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, stylePackOf, trText, usd, VideoProjectDefaultsPatch, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type CostRequest, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId, type VideoProjectDefaults } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { deleteEpisode } from "./actions.ts";
 import { STALL_AFTER_MS } from "./estimate.ts";
@@ -33,10 +33,29 @@ export interface Project {
   name: string;
   createdAt: string;
   kind?: ProjectKind;
+  defaults?: VideoProjectDefaults;
   defaultStylePackId?: string;
   defaultCharacterIds?: string[];
   /** Kip seçilerek silindi: listelerde görünmez, kalan dosyaları yerinde durur. */
   deletedAt?: string;
+}
+
+/**
+ * Projenin varsayılanları, alan alan denetlenmiş: elle düzenlenmiş ya da yedekten dönmüş kayıttaki bozuk alan yok
+ * sayılır, ötekiler geçerli kalır. Yazarken bozuk değer zaten reddedilir (`PATCH /api/projects/<id>`).
+ */
+export function projectDefaults(project: Project | null | undefined) {
+  const saved = (project?.defaults ?? {}) as Record<string, unknown>;
+  const { lang, voiceId, aspect, look } = VideoProjectDefaultsPatch.shape;
+  const characterIds: unknown = project?.defaultCharacterIds;
+  return {
+    lang: lang.safeParse(saved.lang).data,
+    voiceId: voiceId.safeParse(saved.voiceId).data,
+    aspect: aspect.safeParse(saved.aspect).data,
+    look: look.safeParse(saved.look).data,
+    stylePack: stylePackOf(project?.defaultStylePackId)?.id,
+    characterIds: Array.isArray(characterIds) ? characterIds.filter((id): id is string => typeof id === "string" && ID_PATTERN.test(id)) : undefined,
+  };
 }
 
 /** Kullanıcıya gösterilen proje: sistem projesi ve silinmişler listelenmez. */
@@ -122,7 +141,7 @@ export class ProjectRepo {
     return project;
   }
 
-  async update(id: string, patch: { name?: string; kind?: ProjectKind | null; defaultStylePackId?: string | null; defaultCharacterIds?: string[] }): Promise<Project | null> {
+  async update(id: string, patch: { name?: string; kind?: ProjectKind | null; defaultStylePackId?: string | null; defaultCharacterIds?: string[]; defaults?: VideoProjectDefaults }): Promise<Project | null> {
     validateId(id);
     const current = await this.get(id);
     if (!current) return null;
@@ -135,6 +154,7 @@ export class ProjectRepo {
       name,
       ...(patch.kind === null ? { kind: undefined } : kind ? { kind } : {}),
       ...(patch.defaultStylePackId !== undefined ? patch.defaultStylePackId ? { defaultStylePackId: patch.defaultStylePackId } : { defaultStylePackId: undefined } : {}),
+      ...(patch.defaults !== undefined ? { defaults: { ...current.defaults, ...patch.defaults } } : {}),
       ...(patch.defaultCharacterIds !== undefined ? { defaultCharacterIds: patch.defaultCharacterIds } : {}),
     };
     await putJson(this.store, projectKey(id), next);

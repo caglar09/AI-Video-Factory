@@ -46,7 +46,7 @@ export function summarizeEpisode(state: EpisodeState): EpisodeSummary {
   return {
     version: 1, revision: episodeRevision(state), id: state.id, createdAt: state.createdAt,
     input: { topic: trim(i.topic, 500)!, lang: trim(i.lang, 20)!, targetSec: i.targetSec, tier: i.tier, aiClipRatio: i.aiClipRatio,
-      budgetUsd: i.budgetUsd, width: i.width, height: i.height, fps: i.fps, motionMode: i.motionMode,
+      budgetUsd: i.budgetUsd, width: i.width, height: i.height, fps: i.fps, motionMode: i.motionMode, look: i.look,
       series: trim(i.series, 80), stylePack: trim(i.stylePack, 160), customStyleId: trim(i.customStyleId, 160),
       lineStyle: i.lineStyle, voiceId: trim(i.voiceId, 300) },
     title: trim(state.story?.title, 300), style: state.style ? { pack: trim(state.style.pack, 160) } : undefined,

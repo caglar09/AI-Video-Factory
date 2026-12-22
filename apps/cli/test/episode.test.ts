@@ -382,6 +382,23 @@ describe("episode new", () => {
     expect(calls.create.map((c) => c.motionMode)).toEqual(["vector", "still", "animated", "mixed"]);
   });
 
+  it("--look hareketi, stili ve denetimi seçer; --motion ve --clips verilirse onlar kazanır", async () => {
+    const { pipeline, calls } = fakePipeline();
+    const create = async (args: Record<string, unknown>) => {
+      await episodeCommand(pipeline, "new", undefined, { topic: "T", ...args });
+      return calls.create.at(-1)!;
+    };
+    expect(await create({ look: "realistic", noQa: true })).toMatchObject({ look: "realistic", motionMode: "animated", stylePack: "photoreal-cinematic", qa: true, aiClipRatio: 0.2 });
+    expect(await create({ look: "animation", noQa: true, stylePack: STYLE_PACK_IDS[0] })).toMatchObject({ look: "animation", motionMode: "mixed", stylePack: STYLE_PACK_IDS[0], qa: false });
+    expect(await create({ look: "animation", clips: "0.5", motion: "still", motionBrief: " yavaş " })).toMatchObject({ motionMode: "still", aiClipRatio: 0.5, motionBrief: "yavaş" });
+    expect(await create({ look: "drawing", world: true })).toMatchObject({ motionMode: "vector", world: true });
+    await expect(create({ look: "sulu boya" })).rejects.toThrow("--look animation|drawing|realistic");
+    await expect(create({ look: "realistic", stylePack: "flat-explainer" })).rejects.toThrow(/gerçekçi/i);
+    await expect(create({ look: "drawing", motionBrief: "yolculuk" })).rejects.toThrow();
+    for (const kind of [{ film: true }, { footage: ["a.mp4"] }, { youtube: "https://youtu.be/x" }]) await expect(create({ ...kind, motionBrief: "yolculuk" })).rejects.toThrow();
+    expect(calls.create).toHaveLength(4);
+  });
+
   it("geçersiz girdiler bölüm oluşturmadan reddedilir", async () => {
     const { pipeline, calls } = fakePipeline();
     const bad: [Record<string, unknown>, string | RegExp][] = [
@@ -493,6 +510,23 @@ describe("episode run, show, preview", () => {
     expect(out).toEqual(["Harcama onaylandı: $0.4000  →  pnpm ys episode run e1 --only voice"]);
     expect(calls.saved.at(-1)?.costApproval).toMatchObject({ usd: 0.4 });
     await expect(episodeCommand(pipeline, "approve-cost", undefined, {})).rejects.toThrow("Kullanım: episode approve-cost <id>");
+  });
+
+  it("hareket notlu bölüm: show notu ve anlaşılanı yazar; klip sorusu çekim sayısını, ilk soru kliplerin en çok tutarını söyler", async () => {
+    const costRequest = { usd: 1, at: "x", spentUsd: 0, providerId: "p", ceilingUsd: 1.25, unknownProviders: [] };
+    const input = { ...base().input, motionBrief: "yalnız yolculuk" };
+    const { pipeline } = fakePipeline([
+      base({ id: "e1", input, waitingFor: "cost", costRequest: { ...costRequest, clipUpperUsd: 3 } }),
+      base({ id: "e2", input, shotPlan: { scenes: [], motionReason: "Yolculuk sahneleri." } as never, waitingFor: "cost", costRequest: { ...costRequest, clips: { shots: 30, moving: 8 } } }),
+    ]);
+    await episodeCommand(pipeline, "show", "e1", {});
+    expect(out).toContain("Hareket notu: yalnız yolculuk");
+    expect(out).toContain("  Hareketli çekimler bu tutarda yok, çekimler belli olunca ayrıca sorulur: en çok $3.00");
+    out = [];
+    await episodeCommand(pipeline, "show", "e2", {});
+    expect(out).toContain("Hareket notu: yalnız yolculuk  →  Yolculuk sahneleri.");
+    expect(out).toContain("⏸ Harcama onayı bekleniyor: 30 çekim, 8 hareketli, yaklaşık $1.00  →  pnpm ys episode approve-cost e2");
+    expect(out.join("\n")).not.toContain("en çok");
   });
 
   it("bilinmeyen alt komut kullanımı gösterir", async () => {

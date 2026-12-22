@@ -5,13 +5,14 @@ import { nextIndex } from "./list-keys";
 
 export interface Option<V extends string> { value: V; label: string; hint?: string; icon?: ReactNode; disabled?: boolean }
 
-/** Tek seçimli düğme grubu: Tab gruba girer, ok tuşları seçer. İpucu ya da simge verilince kutu başlık + açıklama düzenine geçer. */
-export function Secenek<V extends string>({ label, options, value, onChange, columns = options.length, part }: {
+/** Tek seçimli düğme grubu: Tab gruba girer, ok tuşları seçer. İpucu ya da simge verilince kutu başlık + açıklama düzenine geçer; `stacked` simgeyi yazının üstüne alır. */
+export function Secenek<V extends string>({ label, options, value, onChange, columns = options.length, stacked, part }: {
   label: string;
   options: readonly Option<V>[];
   value: V | undefined;
   onChange: (value: V) => void;
   columns?: number;
+  stacked?: boolean;
   part?: string;
 }) {
   const group = useRef<HTMLDivElement>(null);
@@ -31,6 +32,8 @@ export function Secenek<V extends string>({ label, options, value, onChange, col
       {options.map((option) => {
         const on = option.value === value;
         const rich = Boolean(option.hint || option.icon);
+        const layout = stacked ? "flex-col gap-2 p-2.5 pt-3 text-left" : rich ? "items-start gap-3 px-4 py-3.5 text-left" : "items-center justify-center px-1 text-center";
+        const tone = !on ? "border-kit-line bg-kit-field text-kit-soft enabled:hover:text-kit-text" : `border-kit-accent text-kit-accent ${stacked ? "bg-kit-selected-look ring-1 ring-kit-accent" : "bg-kit-selected"}`;
         return (
           <button
             key={option.value}
@@ -41,12 +44,12 @@ export function Secenek<V extends string>({ label, options, value, onChange, col
             tabIndex={option.value === tabStop ? 0 : -1}
             onClick={() => onChange(option.value)}
             onKeyDown={(event) => onKeyDown(event, option.value)}
-            className={`kit-focus flex min-h-11 cursor-pointer rounded-xl border text-kit disabled:cursor-not-allowed disabled:opacity-40 ${rich ? "items-start gap-3 px-4 py-3.5 text-left" : "items-center justify-center px-1 text-center"} ${on ? "border-kit-accent bg-kit-selected text-kit-accent" : "border-kit-line bg-kit-field text-kit-soft enabled:hover:text-kit-text"}`}
+            className={`kit-focus flex min-h-11 cursor-pointer rounded-xl border text-kit disabled:cursor-not-allowed disabled:opacity-40 ${layout} ${tone}`}
           >
             {option.icon}
             <span className="min-w-0">
               <span className={rich ? `block font-medium ${on ? "" : "text-kit-text"}` : undefined}>{option.label}</span>
-              {option.hint && <span className="block text-kit-small text-kit-soft">{option.hint}</span>}
+              {option.hint && <span className={`block text-kit-soft ${stacked ? "text-kit-tiny" : "text-kit-small"}`}>{option.hint}</span>}
             </span>
           </button>
         );

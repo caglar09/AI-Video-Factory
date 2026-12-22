@@ -250,11 +250,32 @@ const MOTION_RULES: Record<MotionMode, (ratio: number) => string> = {
   vector: () => `- Every shot is "still_motion". Shots last 4–9 seconds.`,
 };
 
+/**
+ * Kullanıcının hareket notu: videodan videoya değiştiği için sistem metnine değil kullanıcı istemine yazılır. Hangi
+ * çekimin hareketli kalacağına kod karar verir (pipeline `shot-motion.ts`).
+ */
+function motionNote({ motionBrief, motionMode, lang }: { motionBrief?: string; motionMode?: MotionMode; lang?: string }): string {
+  if (!motionBrief) return "";
+  const kinds =
+    motionMode === "still"
+      ? `- Moving shots are off for this video: every shot stays "still_motion". Use the note only for the camera.`
+      : `- If the note says which scenes, moments or subjects should move, find them in the narration and visual intent: only those shots are "ai_clip", every other shot is "still_motion", and motionScope is "chosen". This replaces the ai_clip rule above. If nothing in the script matches, mark no shot as "ai_clip" and still answer "chosen".
+- If the note only describes how things move (camera, speed, mood), keep the ai_clip rule above and set motionScope to "all".
+- Keep "ai_clip" shots at 3–5 seconds: clips are billed in 5-second blocks.`;
+  return `
+
+## Motion note from the producer
+${JSON.stringify(motionBrief)}
+${kinds}
+- Write the requested movement into motionPrompt for "ai_clip" shots and into camera for "still_motion" shots. Give "still_motion" shots a usable motionPrompt too: the producer may turn them into clips later.
+- motionReason: one short sentence${lang ? ` in the language "${lang}"` : ""} telling the producer how you understood the note.`;
+}
+
 export function director(
   script: ScriptOut,
   style: StyleBibleOut,
   sceneDurationsSec: Record<string, number>,
-  opts: { aiClipRatio: number; motionMode?: MotionMode; cast?: CastOut },
+  opts: { aiClipRatio: number; motionMode?: MotionMode; cast?: CastOut; motionBrief?: string; lang?: string },
   deps?: AgentDeps,
 ): Promise<AgentResult<ShotPlanOut>> {
   const scenes = script.scenes
@@ -286,7 +307,7 @@ ${customStyleBlock(style)}
 - characterIds/locationId: tag every shot with the cast ids that appear in it, so reference images can be attached.
 - ambience: a subtle animated overlay that makes still_motion shots feel alive. It must match what is in the frame: "rain"/"snow" only outdoors in that weather, "fog" for night, mist or mystery, "dust" for old rooms, workshops, attics, "embers" near fire or forges, "flicker" for candle/lamp/screen light, "rays" for sunlight through windows or trees, "confetti" only for a celebration moment (a launch, a win, a record). Use "none" when nothing fits; keep the same ambience across shots of one location and moment.
 Visual style for reference: ${style.artStyle}.`,
-      prompt: cast + scenes,
+      prompt: cast + scenes + motionNote(opts),
     },
     deps,
   );

@@ -26,6 +26,7 @@ export * from "./model-tasks.ts";
 export * from "./model-catalog.ts";
 export * from "./version.ts";
 export * from "./styles.ts";
+export * from "./look.ts";
 export * from "./style-craft.ts";
 export * from "./custom-style.ts";
 export * from "./image-profile.ts";
