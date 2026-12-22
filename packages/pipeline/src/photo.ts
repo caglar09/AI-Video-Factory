@@ -143,7 +143,9 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
         const basePrompts = promptsFor(input);
         const resolved = Array.isArray(state.input.resolvedPrompts) ? state.input.resolvedPrompts.slice(0, basePrompts.length) as unknown[] : [];
         const repo = new ProjectRepo(deps.store);
-        const agentDeps = workAgentDepsWithActivity(deps.agentDeps, log, "prompt");
+        // Kullanıcının seçtiği model, ilk aşamada da (prompt iyileştirme) kullanılır.
+        const chosen = input.agentModels && deps.agentDeps ? { ...deps.agentDeps, models: { ...deps.agentDeps.models, ...input.agentModels } } : deps.agentDeps;
+        const agentDeps = workAgentDepsWithActivity(chosen, log, "prompt");
         for (const [index, prompt] of basePrompts.entries()) {
           if (typeof resolved[index] === "string") continue;
           let improved = prompt;

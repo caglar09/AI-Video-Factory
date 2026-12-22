@@ -134,6 +134,10 @@ describe("CharacterBank", () => {
     renderIn(<CharacterBank initial={[{ ...ADA, figurePreview: "library/ada.figure.png" }]} series={[]} initialJob={null} />);
     expect(screen.getByAltText("Ada").getAttribute("src")).toBe("/api/assets/library/ada.figure.png");
     cleanup();
+    // Bilinmeyen çizgi biçimi olduğu gibi gösterilir.
+    renderIn(<CharacterBank initial={[{ ...ADA, lineStyle: "kalın" }]} series={[]} initialJob={null} />);
+    expect(screen.getByText(/· kalın$/)).toBeTruthy();
+    cleanup();
     renderIn(<CharacterBank initial={[ADA, INK, custom]} series={["Bilim"]} initialJob={null} />);
     expect(screen.getByText("sunucu")).toBeTruthy();
     expect(screen.getByText(tr("bank.episodes", { n: 2 }))).toBeTruthy();

@@ -34,7 +34,7 @@ pnpm ys episode run <id>
 pnpm ys episode show <id>
 pnpm ys episode shorts <id> --candidates c1,c3 [--review] [--no-music]
 ```
-Models for analyst/curator are set per agent on the Configuration page; an ACP agent (e.g. `agy`) makes them free.
+Models for analyst/curator are set per agent on the Models and providers page; an ACP agent (e.g. `agy`) makes them free.
 
 ## 3. Motion-graphics film (`kind=motion`)
 

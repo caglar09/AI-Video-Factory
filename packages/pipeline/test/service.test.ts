@@ -2,13 +2,15 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EpisodeRepo, type EpisodeState } from "@ys/pipeline/light";
+import { addGalleryItem, listGallery } from "../src/works.ts";
+import { acquireLockForKey, EpisodeRepo, ProjectRepo, type EpisodeState } from "@ys/pipeline/light";
 import {
   approveEpisodeGate,
   createMotionEpisode,
   createNormalEpisode,
   createYoutubeEpisode,
   deleteEpisodeById,
+  deleteWorkById,
   estimateProduction,
   getEpisodeImage,
   getEpisodeOutputs,
@@ -89,12 +91,131 @@ describe("@ys/pipeline/service edge cases", () => {
     ).rejects.toBe("non-error load failure");
   });
 
+  it("deleteWorkById: iş kaydını siler; video işinde bölümü de, çalışan işi reddeder", async () => {
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Sil");
+    const deps = { store, repo, workDirOf: (id: string) => join(rootDir, id), forgetJob: vi.fn(), isBusy: async () => false, getJob: () => undefined as { status: string } | undefined };
+    await expect(deleteWorkById(deps, project.id, "yok-kayit")).rejects.toMatchObject({ ysHttpStatus: 404 });
+
+    const photo = await projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 });
+    await store.put(`projects/${project.id}/works/${photo.id}/extra.json`, Buffer.from("{}"));
+    await deleteWorkById(deps, project.id, photo.id);
+    expect(await projects.getWork(project.id, photo.id)).toBeNull();
+    expect(await store.list(`projects/${project.id}/works/${photo.id}/`)).toEqual([]);
+    expect(deps.forgetJob).toHaveBeenCalledWith(photo.id);
+
+    await repo.save(makeState("ep-w1"));
+    const video = await projects.createWork(project.id, "video", { episodeId: "ep-w1", preset: "youtube", characterIds: [] });
+    await deleteWorkById(deps, project.id, video.id);
+    expect(await projects.getWork(project.id, video.id)).toBeNull();
+    await expect(repo.load("ep-w1")).rejects.toThrow();
+
+    const orphan = await projects.createWork(project.id, "video", { episodeId: "ep-yok", preset: "youtube", characterIds: [] });
+    await deleteWorkById(deps, project.id, orphan.id);
+    expect(await projects.getWork(project.id, orphan.id)).toBeNull();
+
+    const brokenEpisode = await projects.createWork(project.id, "video", { episodeId: "ep-kotu", preset: "youtube", characterIds: [] });
+    brokenEpisode.input.episodeId = "../kotu";
+    await projects.saveWork(brokenEpisode);
+    await expect(deleteWorkById(deps, project.id, brokenEpisode.id)).rejects.toThrow();
+    expect(await projects.getWork(project.id, brokenEpisode.id)).not.toBeNull();
+
+    const busy = await projects.createWork(project.id, "photo", { prompt: "y", budgetUsd: 1 });
+    await expect(deleteWorkById({ ...deps, getJob: () => ({ status: "running" }) }, project.id, busy.id)).rejects.toThrow();
+    const release = await acquireLockForKey(store, `${project.id}/${busy.id}`, `projects/${project.id}/works/${busy.id}/lock`);
+    await expect(deleteWorkById(deps, project.id, busy.id)).rejects.toThrow();
+    await release();
+    expect(await projects.getWork(project.id, busy.id)).not.toBeNull();
+  });
+
+  it("deleteWorkById: otomatik proje yalnız hâlâ otomatikse, boşsa ve galeride çıktısı yoksa silinir", async () => {
+    const projects = new ProjectRepo(store);
+    const deps = { store, repo, workDirOf: (id: string) => join(rootDir, id), forgetJob: () => undefined, isBusy: async () => false, getJob: () => undefined };
+    const output = (projectId: string) => addGalleryItem(store, new Uint8Array([1, 2, 3]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId, workId: "w", stage: "generate" }, characterIds: [], tags: [] });
+    const videoIn = async (projectId: string, episodeId: string) => {
+      await repo.save(makeState(episodeId));
+      return projects.createWork(projectId, "video", { episodeId, preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
+    };
+
+    // Normal projeye çevrilmiş otomatik proje: foto işi + galeri çıktısı varken önce foto, sonra video silinir; proje ve çıktı kalır.
+    const promoted = await projects.create("Tasindi");
+    await projects.update(promoted.id, { kind: "standard" });
+    const photo = await projects.createWork(promoted.id, "photo", { prompt: "x", budgetUsd: 1 });
+    const kept = await output(promoted.id);
+    const video = await videoIn(promoted.id, "ep-auto1");
+    await deleteWorkById(deps, promoted.id, photo.id);
+    await deleteWorkById(deps, promoted.id, video.id);
+    expect(await projects.get(promoted.id)).not.toBeNull();
+    expect((await listGallery(store, { projectId: promoted.id })).map((i) => i.id)).toEqual([kept.id]);
+
+    // Hâlâ otomatik olsa bile galeride çıktısı varsa proje kalır.
+    const auto = await projects.create("Oto");
+    await projects.update(auto.id, { kind: "auto-video" });
+    await output(auto.id);
+    await deleteWorkById(deps, auto.id, (await videoIn(auto.id, "ep-auto2")).id);
+    expect(await projects.get(auto.id)).not.toBeNull();
+
+    // Boş otomatik proje video silinince gider.
+    const empty = await projects.create("Bos");
+    await projects.update(empty.id, { kind: "auto-video" });
+    await deleteWorkById(deps, empty.id, (await videoIn(empty.id, "ep-auto3")).id);
+    expect(await projects.get(empty.id)).toBeNull();
+
+    // Bölüm üzerinden silme (tekli/toplu yolu) aynı kuralı izler.
+    const viaEpisode = await projects.create("Bolum");
+    await projects.update(viaEpisode.id, { kind: "standard" });
+    await videoIn(viaEpisode.id, "ep-auto4");
+    await deleteEpisodeById(deps, "ep-auto4");
+    expect(await projects.get(viaEpisode.id)).not.toBeNull();
+  });
+
+  it("deleteWorkById: state.json ve kilit en son gider; bozuk kilit silmeyi engellemez; yarım kalırsa iş listede kalır", async () => {
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Sira");
+    const deps = { store, repo, workDirOf: (id: string) => join(rootDir, id), forgetJob: () => undefined, isBusy: async () => false, getJob: () => undefined };
+    const base = (id: string) => `projects/${project.id}/works/${id}/`;
+
+    const partial = await projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 });
+    await store.put(`${base(partial.id)}a.bin`, Buffer.from("1"));
+    await store.put(`${base(partial.id)}b.bin`, Buffer.from("2"));
+    const realDelete = store.delete.bind(store);
+    vi.spyOn(store, "delete").mockImplementation(async (key: string) => { if (key.endsWith("b.bin")) throw new Error("disk"); return realDelete(key); });
+    await expect(deleteWorkById(deps, project.id, partial.id)).rejects.toThrow("disk");
+    expect(await projects.getWork(project.id, partial.id)).not.toBeNull();
+    vi.restoreAllMocks();
+    await deleteWorkById(deps, project.id, partial.id);
+    expect(await store.list(base(partial.id))).toEqual([]);
+
+    const broken = await projects.createWork(project.id, "photo", { prompt: "y", budgetUsd: 1 });
+    await store.put(`${base(broken.id)}lock`, Buffer.from("{bozuk"));
+    await deleteWorkById(deps, project.id, broken.id);
+    expect(await projects.getWork(project.id, broken.id)).toBeNull();
+    expect(await store.list(base(broken.id))).toEqual([]);
+
+    // Bozuk kilit + yakın zamanda canlı iş: reddedilir; kalp atışı eskiyse silinir.
+    const alive = await projects.createWork(project.id, "photo", { prompt: "canli", budgetUsd: 1 });
+    await store.put(`${base(alive.id)}lock`, Buffer.from("{bozuk"));
+    alive.activeStage = "generate";
+    await projects.saveWork(alive);
+    await expect(deleteWorkById(deps, project.id, alive.id)).rejects.toThrow();
+    expect(await projects.getWork(project.id, alive.id)).not.toBeNull();
+    const stale = (await projects.getWork(project.id, alive.id))!;
+    stale.heartbeatAt = "2020-01-01T00:00:00.000Z";
+    await store.put(`projects/${project.id}/works/${alive.id}/state.json`, Buffer.from(JSON.stringify(stale)));
+    await deleteWorkById(deps, project.id, alive.id);
+    expect(await projects.getWork(project.id, alive.id)).toBeNull();
+
+    const noCas = await projects.createWork(project.id, "photo", { prompt: "z", budgetUsd: 1 });
+    const bare = Object.create(store, { compareAndSwap: { value: undefined } }) as typeof store;
+    await expect(deleteWorkById({ ...deps, store: bare }, project.id, noCas.id)).rejects.toThrow();
+  });
+
   it("kimlik kartlı karakterler: yalnız gerçekçi modlarda, en çok 4, kart hazırken; girdiye yazılır", async () => {
     const deps = { store, repo, providers: [], startJob: async () => undefined };
     await expect(createNormalEpisode(deps, { topic: "K", motionMode: "vector", cardCharacters: ["x"] })).rejects.toThrow(/gerçekçi|realistic/);
     await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: ["a", "b", "c", "d", "e"] })).rejects.toThrow(/4/);
     const draft = await putReadyCard(store, "Taslak", { status: "draft" });
-    await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: [draft.id] })).rejects.toThrow(/kimlik kartı hazır değil/);
+    await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: [draft.id] })).rejects.toThrow(/gerçekçi görünümü hazır değil/);
     const ready = await putReadyCard(store, "Elif");
     const created = await createNormalEpisode(deps, { topic: "K", motionMode: "mixed", cardCharacters: [ready.id, ready.id, 5, ""] });
     expect((await repo.load(created.id)).input.cardCharacters).toEqual([ready.id]);

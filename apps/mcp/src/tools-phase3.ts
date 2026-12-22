@@ -744,7 +744,7 @@ export function registerPhase3ToolsAndResources(
   server.registerTool(
     "styles_list",
     {
-      description: "List all built-in style packs with ids, localized names, properties, and any stored sample image keys (free).",
+      description: "List all built-in styles with ids, localized names, properties, and any stored sample image keys (free).",
       inputSchema: {
         locale: z.enum(["en", "tr"]).optional(),
         hasSamples: z.boolean().optional(),

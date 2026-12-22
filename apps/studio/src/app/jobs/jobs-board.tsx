@@ -1,8 +1,9 @@
 "use client";
 
+import { Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { HUB_FILTERS, HUB_LIMIT, HUB_LIMIT_MAX, type HubData, type HubFilter, type HubItem } from "../../lib/jobs-hub-types";
+import { HUB_DELETABLE, HUB_DELETE_MAX, HUB_FILTERS, HUB_LIMIT, HUB_LIMIT_MAX, type HubData, type HubDeleteResult, type HubFilter, type HubItem } from "../../lib/jobs-hub-types";
 import type { MessageKey } from "../../lib/i18n";
 import { resolveStageLabel } from "../../lib/work-failure";
 import { ActivityLine } from "../../ui/activity-log";
@@ -10,6 +11,8 @@ import { StatusChip } from "../../ui/status-chip";
 import { useI18n } from "../locale-provider";
 
 const POLL_MS = 4000;
+const keyOf = (item: Pick<HubItem, "id" | "projectId">) => `${item.projectId ?? ""}/${item.id}`;
+const deletable = (item: HubItem) => HUB_DELETABLE.includes(item.status);
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
 /** Sol: bütün işler ve durumları. Sağ: seçili işin ne yaptığı, nerede takıldığı ve son günlük satırları. */
@@ -24,6 +27,11 @@ export function JobsBoard() {
   // Seçili iş süzgeçten çıksa da ayrıntısı açık kalır: son görülen hâli burada tutulur.
   const [pinned, setPinned] = useState<HubItem>();
   const inFlight = useRef(false);
+  // Toplu silme: işaretli işler, onay sorusu, süren istek ve sonuç/hata iletisi.
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [asking, setAsking] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteNote, setDeleteNote] = useState<string>();
 
   const abort = useRef<AbortController>(undefined);
 
@@ -51,20 +59,66 @@ export function JobsBoard() {
   const fresh = shown.find((item) => item.id === selectedId);
   useEffect(() => { if (fresh) setPinned(fresh); }, [fresh]);
   const selected = fresh ?? (selectedId ? pinned : undefined) ?? shown[0];
+  const removable = shown.filter(deletable);
+  // Süzgeç ya da yenileme sonrası ekranda olmayan işler seçimden düşer; silinecek şey her zaman görünendir.
+  const marked = removable.filter((item) => checked.has(keyOf(item)));
+  const toggle = (item: HubItem) => setChecked((prev) => { const next = new Set(prev); if (!next.delete(keyOf(item))) next.add(keyOf(item)); return next; });
+  const videoCount = marked.filter((item) => item.kind === "video").length;
+  const atlasCount = marked.filter((item) => item.kind === "game-asset").length;
+  const askText = (videoCount ? t("jobs.hub.delete.askVideos", { n: marked.length, v: videoCount }) : t("jobs.hub.delete.ask", { n: marked.length })) + (atlasCount ? ` ${t("jobs.hub.delete.atlasNote")}` : "");
+  const allMarked = removable.length > 0 && marked.length === removable.length;
+  const removeItems = async (items: HubItem[]) => {
+    setDeleting(true);
+    setDeleteNote(undefined);
+    try {
+      // Sunucu tek istekte en çok HUB_DELETE_MAX iş siler; daha çok seçim parçalara bölünür. Bir parça başarısız olursa durulur.
+      const results: HubDeleteResult[] = [];
+      let stopped: string | undefined;
+      for (let from = 0; from < items.length; from += HUB_DELETE_MAX) {
+        const res = await fetch("/api/jobs/hub", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ items: items.slice(from, from + HUB_DELETE_MAX).map((item) => ({ id: item.id, ...(item.projectId ? { projectId: item.projectId } : {}) })) }) });
+        const body = (await res.json().catch(() => ({}))) as { results?: HubDeleteResult[]; error?: string };
+        if (!res.ok || !body.results) { stopped = body.error ?? t("common.actionFailed"); break; }
+        results.push(...body.results);
+      }
+      if (!results.length) { setDeleteNote(stopped); return; }
+      const failed = results.filter((r) => !r.ok);
+      const okIds = new Set(results.filter((r) => r.ok).map((r) => r.id));
+      const okCount = okIds.size;
+      const unprocessed = items.length - results.length;
+      const reason = (failed.map((r) => `${r.title ?? r.id}: ${r.error ?? ""}`).join("; ") + (stopped ? ` ${stopped}` : "")).trim();
+      setDeleteNote(failed.length || stopped ? t("jobs.hub.delete.partial", { ok: okCount, failed: failed.length + unprocessed, reason }) : t("jobs.hub.delete.done", { n: okCount }));
+      setChecked(new Set(items.filter((item) => !okIds.has(item.id)).map(keyOf)));
+      setAsking(false);
+      setSelectedId(undefined);
+      setPinned(undefined);
+      await load();
+    } catch { setDeleteNote(t("common.actionFailed")); } finally { setDeleting(false); }
+  };
   const countOf = (f: HubFilter) => !hub ? 0 : f === "all" ? hub.counts.total : hub.counts[f];
 
   return <section className="grid gap-4">
     <div role="tablist" aria-label={t("jobs.hub.title")} className="flex flex-wrap gap-2">
       {HUB_FILTERS.map((f) => <button key={f} type="button" role="tab" aria-selected={filter === f} className={`${filter === f ? "btn-primary" : "btn-ghost"} px-3 py-1.5 text-xs`} onClick={() => { setFilter(f); setLimit(HUB_LIMIT); }}>{t(`jobs.hub.filter.${f}` as MessageKey)} ({countOf(f)})</button>)}
     </div>
+    {removable.length > 0 && <div className="card flex flex-wrap items-center gap-3 p-3 text-sm">
+      <label className="flex cursor-pointer items-center gap-2"><input type="checkbox" checked={allMarked} onChange={() => setChecked(allMarked ? new Set() : new Set(removable.map(keyOf)))} /> {t("jobs.hub.delete.selectAll", { n: removable.length })}</label>
+      {marked.length > 0 && !asking && <button type="button" className="btn-ghost inline-flex items-center gap-1.5 px-3 py-1.5 text-xs hover:text-bad" onClick={() => setAsking(true)}><Trash2 size={14} /> {t("jobs.hub.delete.selected", { n: marked.length })}</button>}
+      {asking && marked.length > 0 && <span role="alertdialog" aria-label={askText} className="flex flex-wrap items-center gap-2 rounded-lg border border-bad/50 px-3 py-1.5">
+        <span>{askText}</span>
+        <button type="button" className="btn-ghost px-3 py-1" disabled={deleting} onClick={() => setAsking(false)}>{t("home.delete.no")}</button>
+        <button type="button" className="btn bg-bad px-3 py-1 text-white hover:brightness-110" disabled={deleting} autoFocus onClick={() => void removeItems(marked)}><Trash2 size={14} /> {t("home.delete.yes")}</button>
+      </span>}
+    </div>}
+    {deleteNote && <p role="status" className="text-sm text-muted">{deleteNote}</p>}
     {failed && <p role="alert" className="text-sm text-bad">{t("jobs.hub.loadFailed")}</p>}
     {!hub && !failed && <p role="status" className="text-sm text-muted">{t("jobs.hub.loading")}</p>}
     {hub && !shown.length && <div className="card grid gap-2 text-sm text-muted"><p>{t(hub.counts.total ? "jobs.hub.empty" : "jobs.hub.emptyAll")}</p><Link className="btn-primary w-fit px-3 py-1.5" href="/create">{t("jobs.hub.create")}</Link></div>}
     {hub?.truncated && <p className="flex flex-wrap items-center gap-3 text-xs text-muted">{t("jobs.hub.truncated", { n: shown.length })}{limit < HUB_LIMIT_MAX && <button type="button" className="btn-ghost px-3 py-1" onClick={() => setLimit((current) => Math.min(current + HUB_LIMIT, HUB_LIMIT_MAX))}>{t("jobs.hub.showMore")}</button>}</p>}
     {selected && <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
       <ul className="grid content-start gap-2" aria-label={t("jobs.hub.list")}>
-        {shown.map((item) => <li key={item.id}>
-          <button type="button" aria-pressed={selected.id === item.id} onClick={() => { setSelectedId(item.id); setPinned(item); }} className={`card grid w-full gap-1 p-3 text-left transition hover:border-accent ${selected.id === item.id ? "border-accent" : ""}`}>
+        {shown.map((item) => <li key={keyOf(item)} className="flex items-start gap-2">
+          {deletable(item) ? <input type="checkbox" className="mt-4" aria-label={t("jobs.hub.delete.select", { title: item.title })} checked={checked.has(keyOf(item))} onChange={() => toggle(item)} /> : <span className="w-[13px] shrink-0" aria-hidden />}
+          <button type="button" aria-pressed={selected.id === item.id} onClick={() => { setSelectedId(item.id); setPinned(item); }} className={`card grid min-w-0 flex-1 gap-1 p-3 text-left transition hover:border-accent ${selected.id === item.id ? "border-accent" : ""}`}>
             <span className="flex flex-wrap items-center gap-2"><StatusChip status={item.status} /><span className="text-xs text-muted">{t(`work.kind.${item.kind}.title` as MessageKey)}{item.projectName ? ` · ${item.projectName}` : ""}</span></span>
             <span className="break-words font-medium [overflow-wrap:anywhere]">{item.title}</span>
             <span className="text-xs text-muted">{summaryLine(item, t)}</span>
@@ -72,7 +126,7 @@ export function JobsBoard() {
         </li>)}
       </ul>
       {/* Dar ekranda ayrıntı listenin üstünde, geniş ekranda uzun listede kaydırırken sağda yapışık kalır. */}
-      <div className="max-lg:order-first lg:sticky lg:top-4 lg:self-start"><JobDetail item={selected} outside={!shown.some((item) => item.id === selected.id)} /></div>
+      <div className="max-lg:order-first lg:sticky lg:top-4 lg:self-start"><JobDetail key={keyOf(selected)} item={selected} outside={!shown.some((item) => item.id === selected.id)} busy={deleting} onDelete={deletable(selected) ? () => removeItems([selected]) : undefined} /></div>
     </div>}
   </section>;
 }
@@ -96,8 +150,9 @@ export function summaryLine(item: HubItem, t: T): string {
   return t(`jobs.hub.draft.${item.draftReason ?? "notStarted"}` as MessageKey);
 }
 
-function JobDetail({ item, outside }: { item: HubItem; outside: boolean }) {
+function JobDetail({ item, outside, busy, onDelete }: { item: HubItem; outside: boolean; busy: boolean; onDelete?: () => Promise<void> }) {
   const { t } = useI18n();
+  const [confirm, setConfirm] = useState(false);
   return <section className="card grid content-start gap-3" aria-label={item.title}>
     <div className="flex flex-wrap items-center gap-2"><StatusChip status={item.status} /><h2 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]">{item.title}</h2></div>
     {outside && <p className="text-xs text-muted">{t("jobs.hub.notInFilter")}</p>}
@@ -105,6 +160,9 @@ function JobDetail({ item, outside }: { item: HubItem; outside: boolean }) {
     {item.status === "stalled" && <p className="text-sm text-muted">{t("jobs.hub.stalledHelp")}</p>}
     {item.status === "waiting" && <p className="text-sm text-muted">{t("jobs.hub.waitingHelp")}</p>}
     <div className="flex flex-wrap gap-3 text-sm"><Link className="btn-primary px-3 py-1.5" href={item.href}>{t("jobs.hub.open")}</Link>{item.logHref && <Link className="text-accent underline" href={item.logHref}>{t("jobs.hub.openLog")}</Link>}</div>
+    {onDelete && (confirm
+      ? <div role="alertdialog" aria-label={t("work.delete")} className="grid gap-2 rounded-xl border border-bad/50 p-3 text-sm"><p>{t(item.kind === "game-asset" ? "work.delete.askAtlas" : "work.delete.ask", { title: item.title })}</p><div className="flex justify-end gap-2"><button type="button" className="btn-ghost px-3 py-1" disabled={busy} onClick={() => setConfirm(false)}>{t("home.delete.no")}</button><button type="button" className="btn bg-bad px-3 py-1 text-white hover:brightness-110" disabled={busy} autoFocus onClick={() => void onDelete().then(() => setConfirm(false))}><Trash2 size={14} /> {t("home.delete.yes")}</button></div></div>
+      : <button type="button" className="btn-ghost inline-flex w-fit items-center gap-1.5 px-3 py-1.5 text-xs hover:text-bad" onClick={() => setConfirm(true)}><Trash2 size={14} /> {t("work.delete")}</button>)}
     <div>
       <h3 className="text-sm font-medium">{t("jobs.hub.recent")}</h3>
       {item.activity.length ? <ul className="mt-1 divide-y divide-line/40">{item.activity.map((entry, i) => <ActivityLine key={`${entry.at}-${i}`} entry={entry} />)}</ul> : <p className="mt-1 text-sm text-muted">{t(item.kind === "video" ? "jobs.hub.noLogVideo" : "jobs.hub.noEvents")}</p>}

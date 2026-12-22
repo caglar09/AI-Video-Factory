@@ -6,7 +6,7 @@ import { scanWorkUsage } from "../../../../../../lib/usage";
 
 // Durum (çalışıyor/takıldı) değişken olduğundan önbellek kısa tutulur.
 const CACHE_TTL_MS = 3_000;
-type Usage = { key: string; href: string; title: string; kind: string; status?: string };
+type Usage = { key: string; href: string; title: string; kind: string; status?: string; projectId?: string; workId?: string };
 type UsageResult = { uses: Usage[]; jobs: Usage[]; truncated: boolean };
 let cached: { id: string; until: number; result: UsageResult } | undefined;
 

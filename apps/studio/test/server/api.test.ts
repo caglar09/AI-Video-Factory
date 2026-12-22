@@ -1182,7 +1182,7 @@ describe("/api/characters", () => {
     expect(combined.characters).toContainEqual(expect.objectContaining({ id: studio.id, identityCard: expect.objectContaining({ status: "draft" }) }));
     const unconfirmed = await vectorDrawing.POST(post({ confirmed: false, pack: "flat-explainer" }), params({ id: studio.id }));
     expect(unconfirmed.status).toBe(400);
-    expect(await unconfirmed.json()).toEqual({ error: "Video çizimi üretmek için açık onay gerekli" });
+    expect(await unconfirmed.json()).toEqual({ error: "Çizgi görünümü üretmek için açık onay gerekli" });
     const response = await vectorDrawing.POST(post({ confirmed: true }), params({ id: studio.id }));
     expect(response.status).toBe(202);
     expect(lastChild().args.slice(2)).toEqual(["bank", "add", "--name", "Mina", "--desc", "Mavi ceket", "--pack", "flat-explainer", "--character-id", studio.id, "--reference-images", JSON.stringify([{ key: image.key, mimeType: "image/png" }]), "--reference", "Mina search", "--line", "ink"]);
@@ -1331,10 +1331,10 @@ describe("/api/characters", () => {
 
   it("POST alanları doğrular, çizim işini CLI'ye verir; iş sürerken 409", async () => {
     for (const [body, error] of [
-      [{ name: "A" }, "Ad ve tarif gerekli (çizgi stili geçerli olmalı)"],
-      [{ name: 5, description: "d" }, "Ad ve tarif gerekli (çizgi stili geçerli olmalı)"],
-      [{ name: "A", description: "d", pack: "yok" }, "Bilinmeyen stil paketi: yok"],
-      [{ name: "A", description: "d", pack: "flat-explainer", lineStyle: "kalın" }, "Ad ve tarif gerekli (çizgi stili geçerli olmalı)"],
+      [{ name: "A" }, "Ad ve tarif gerekli (çizgi biçimi geçerli olmalı)"],
+      [{ name: 5, description: "d" }, "Ad ve tarif gerekli (çizgi biçimi geçerli olmalı)"],
+      [{ name: "A", description: "d", pack: "yok" }, "Bilinmeyen stil: yok"],
+      [{ name: "A", description: "d", pack: "flat-explainer", lineStyle: "kalın" }, "Ad ve tarif gerekli (çizgi biçimi geçerli olmalı)"],
     ] as const) {
       const res = await characters.POST(post(body));
       expect(res.status).toBe(400);

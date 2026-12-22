@@ -205,6 +205,21 @@ describe("unified character library", () => {
     expect(screen.getAllByRole("link", { name: new RegExp(tr("characters.jobLog")) })).toHaveLength(2);
   });
 
+  it("lets a character's own generation job be deleted from its page", async () => {
+    const jobs = [{ key: "j1", href: "/projects/p/works/w1", title: "Proje · bir", kind: "character", status: "error", projectId: "p", workId: "w1" }, { key: "j2", href: "/projects/p/works/w2", title: "Proje · iki", kind: "character", status: "running", projectId: "p", workId: "w2" }];
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => init?.method === "DELETE" ? json({ ok: true }) : json({ uses: [], jobs, truncated: false }));
+    vi.stubGlobal("fetch", fetcher);
+    renderIn(<CharacterDetail character={studio("mina")} card={null} identityItems={[]} usedIn={[]} usageUrl="/api/characters/studio/mina/usage" packs={[]} />);
+    expect(await screen.findByText(tr("characters.jobs"))).toBeTruthy();
+    const buttons = screen.getAllByRole("button", { name: tr("work.delete") }) as HTMLButtonElement[];
+    expect(buttons.map((b) => b.disabled)).toEqual([false, true]);
+    fireEvent.click(buttons[0]!);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("home.delete.yes") })));
+    expect(fetcher).toHaveBeenCalledWith("/api/projects/p/works/w1", expect.objectContaining({ method: "DELETE" }));
+    expect(screen.queryByRole("link", { name: /Proje · bir/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /Proje · iki/ })).toBeTruthy();
+  });
+
   it("loads usage on demand, displays truncated results and reports an API failure", async () => {
     const fetcher = vi.fn(async () => json({ uses: [{ key: "u1", href: "/episodes/e1", title: "A video", kind: "video" }], truncated: true }));
     vi.stubGlobal("fetch", fetcher);

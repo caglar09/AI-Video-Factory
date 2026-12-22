@@ -48,7 +48,7 @@ export function createHref(baseHref: string, projectId?: string): string {
 /** Menü öğesinin geçerli sayfayı temsil edip etmediğini belirler. */
 export function isActive(href: string, path: string): boolean {
   if (!path) return false;
-  if (href === "/") return path === "/" || path === "/videos" || (path.startsWith("/episodes/") && path !== "/episodes/new");
+  if (href === "/videos") return path === "/videos" || path.startsWith("/videos/") || (path.startsWith("/episodes/") && path !== "/episodes/new");
   if (href === "/create") return path === "/create" || path.startsWith("/create/") || path === "/episodes/new";
   return path === href || path.startsWith(`${href}/`);
 }
@@ -231,7 +231,7 @@ export function NavMenu() {
 
   return (
     <nav aria-label={t("nav.label")} className="flex items-center">
-      <div className="hidden flex-wrap items-center gap-1.5 text-sm md:flex">
+      <div className="hidden flex-wrap items-center gap-1.5 text-sm xl:flex">
         {PRIMARY_LINKS.map((item) => {
           const on = isActive(item.href, path);
           return (
@@ -279,7 +279,7 @@ export function NavMenu() {
         aria-controls="mobile-nav-drawer"
         aria-label={t(mobileOpen ? "nav.closeMenu" : "nav.menu")}
         onClick={() => setMobileOpen((open) => !open)}
-        className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border border-line bg-panel-2 text-white md:hidden"
+        className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border border-line bg-panel-2 text-white xl:hidden"
       >
         {mobileOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
       </button>
@@ -287,7 +287,7 @@ export function NavMenu() {
       {mobileOpen && (
         <div
           id="mobile-nav-drawer"
-          className="fixed inset-x-0 top-[69px] bottom-16 z-40 overflow-y-auto border-b border-line bg-panel p-4 shadow-2xl md:hidden"
+          className="fixed inset-x-0 top-[69px] bottom-16 z-40 overflow-y-auto border-b border-line bg-panel p-4 shadow-2xl xl:hidden"
         >
           <div className="grid gap-4 text-sm">
             <div className="grid gap-1">
@@ -340,7 +340,7 @@ export function NavMenu() {
         </div>
       )}
 
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel/95 px-4 py-2 backdrop-blur md:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-panel/95 px-4 py-2 backdrop-blur xl:hidden">
         <Link href={createHref("/create", projectId)} className="btn-primary flex min-h-11 w-full justify-center">
           <Plus size={16} aria-hidden="true" /> {t("nav.create")}
         </Link>

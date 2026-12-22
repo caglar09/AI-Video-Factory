@@ -154,7 +154,7 @@ describe("work failure explanation and summary", () => {
     const cases: Array<{ err: WorkState["lastError"]; expectedNext: RegExp; agentLink?: boolean }> = [
       { err: { stage: "generate", message: "no provider", text: msg("gw.noProvider", { capability: "t2i", quality: "standard", tier: "economy" }), at: "t" }, expectedNext: /Settings → Pricing/ },
       { err: { stage: "generate", message: "budget cap", text: msg("gw.budget", { episode: "w1" }), at: "t" }, expectedNext: /budget cap/ },
-      { err: { stage: "plan", message: "agent error", text: msg("agent.apiError", { agent: "model3d-designer", status: " 500", result: "Bearer tok123" }), at: "t", model: "sonnet" }, expectedNext: /Agents & models/, agentLink: true },
+      { err: { stage: "plan", message: "agent error", text: msg("agent.apiError", { agent: "model3d-designer", status: " 500", result: "Bearer tok123" }), at: "t", model: "sonnet" }, expectedNext: /Models and providers/, agentLink: true },
       { err: { stage: "generate", message: "gate failed", text: msg("err.photo.qualityGate", { index: 1 }), at: "t" }, expectedNext: /Try another image model/ },
       { err: { stage: "generate", message: "unknown item", text: msg("err.gameAsset.unknown", { index: 1 }), at: "t" }, expectedNext: /unknown or failed items/ },
       { err: { stage: "generate", message: "timeout Bearer secret_999", at: "t" }, expectedNext: /connection or quota/ },
@@ -317,13 +317,13 @@ describe("work failure explanation and summary", () => {
       activity: [{ at: "2026-12-04T10:00:00.000Z", stage: "prompt", level: "info", msg: "stage started" }],
     });
     renderIn(<WorkRunningSummary work={work} job={null} status={{ status: "running" }} />);
-    expect(screen.getByText(tr("work.live.model", { model: "fal:local · art-director → claude-haiku-5-5" }))).toBeTruthy();
+    expect(screen.getByText(tr("work.live.model", { model: "fal:local · Sanat yönetmeni → claude-haiku-5-5" }))).toBeTruthy();
     expect(screen.queryByText(/Şu an/)).toBeNull();
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(screen.queryByRole("button", { name: tr("work.live.title") })).toBeNull();
     cleanup();
     renderIn(<WorkRunningSummary work={baseWork({ activeStage: "prompt", activity: [{ at: "2026-12-04T10:00:00.000Z", stage: "prompt", level: "info", model: "claude-haiku-5-5", msg: "agent started", text: msg("log.work.agentStart", { agent: "art-director", model: "claude-haiku-5-5" }) }] })} job={null} status={{ status: "running", stage: "prompt" }} />);
-    expect(screen.getByText(tr("work.live.model", { model: "art-director → claude-haiku-5-5" }))).toBeTruthy();
+    expect(screen.getByText(tr("work.live.model", { model: "Sanat yönetmeni → claude-haiku-5-5" }))).toBeTruthy();
     cleanup();
     renderIn(<WorkRunningSummary work={work} job={{ status: "done" }} status={{ status: "done" }} />);
     expect(screen.queryByRole("status")).toBeNull();

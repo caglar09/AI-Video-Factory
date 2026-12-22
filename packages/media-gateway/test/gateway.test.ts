@@ -357,6 +357,32 @@ describe("MediaGateway", () => {
   });
 });
 
+describe("önbellek ve sağlayıcı ayarı", () => {
+  it("aynı kimlikli sağlayıcının sesi değişince eski sesli çıktı kullanılmaz", async () => {
+    const calls: string[] = [];
+    const withSalt = (salt?: string): ProviderAdapter => ({
+      ...fakeProvider("openai:x:tts", { quality: 0.9, price: { unit: "free" }, calls }),
+      ...(salt ? { cacheSalt: salt } : {}),
+    });
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-salt-")));
+    const run = (p: ProviderAdapter) =>
+      new MediaGateway({ providers: [p], store, ledger: new InMemoryLedger() }).generate(img, {
+        policy: { tier: "premium" },
+        episodeId: "salt",
+        budgetCapMicros: usd(10),
+      });
+    await run(withSalt("alloy"));
+    await run(withSalt("alloy"));
+    expect(calls).toEqual(["openai:x:tts"]);
+    await run(withSalt("nova"));
+    expect(calls).toHaveLength(2);
+    await run(withSalt());
+    expect(calls).toHaveLength(3);
+    await run(withSalt());
+    expect(calls).toHaveLength(3);
+  });
+});
+
 describe("gönderilmiş iş düşerse", () => {
   it("tahmin deftere yazılır ve başka sağlayıcıya ikinci kez ödetilmez", async () => {
     const { SubmittedJobError } = await import("../src/index.ts");
