@@ -1,5 +1,6 @@
 "use client";
 
+import { StepsStrip } from "../ui/steps-strip";
 import { Clapperboard, Trash2, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -141,6 +142,7 @@ export function FootageForm({ projectId }: { projectId?: string }) {
   return (
     <form action={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="grid content-start gap-6">
+        <StepsStrip steps={["steps.footage.upload", "steps.footage.edit", "steps.footage.preview", "steps.footage.short"]} />
         <section className="card grid gap-4">
           <h2 className="text-sm font-semibold tracking-wide text-muted uppercase">{t("footage.files")}</h2>
           <label className="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-panel-2 p-6 text-sm hover:border-muted">

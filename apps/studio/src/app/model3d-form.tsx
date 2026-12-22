@@ -11,6 +11,7 @@ import { EmptyState, OutputCard, ToolForm } from "../ui/work-shell";
 import { StatusChip } from "../ui/status-chip";
 import { ModelPicker } from "../ui/model-picker";
 import { ToolFlow } from "../ui/tool-flow";
+import { StepsStrip } from "../ui/steps-strip";
 import type { AgentRole, ModelChoice } from "@ys/core";
 
 interface StyleCharacter { id: string; name: string; stylePack?: string }
@@ -109,6 +110,7 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
           <h1 className="text-2xl font-semibold">{t("model3d.title")}</h1>
           <p className="mt-2 text-sm text-muted">{t("model3d.intro")}</p>
         </div>
+        <StepsStrip steps={["steps.model3d.describe", "steps.model3d.inspect", "steps.model3d.approve", "steps.model3d.glb"]} />
         <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
         <ToolFlow tool="model3d" />
         <div>

@@ -118,7 +118,7 @@ describe("photo studio form", () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
       if (url === "/api/characters/studio") return json({ characters: [{ id: "mina", name: "Mina", identityCard: { status: "ready" } }, { id: "ari", name: "Ari", identityCard: { status: "ready" } }, { id: "ali", name: "Ali", identityCard: { status: "ready" } }] });
-      if (url === "/api/gallery?kind=photo&projectId=p1") return json({ items: [{ id: "reference-1", title: "Old photo", media: "image", mimeType: "image/png" }, { id: "reference-2", media: "image", mimeType: "image/png" }] });
+      if (url === "/api/gallery?kind=photo&projectId=p1") return json({ items: [{ id: "reference-1", key: "gallery/blobs/old.png", title: "Old photo", media: "image", mimeType: "image/png" }, { id: "reference-2", media: "image", mimeType: "image/png" }] });
       if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work }, 201);
       return json({ work: { ...work, done: { review: "now" } }, job: { status: "done" } });
     });
@@ -128,6 +128,9 @@ describe("photo studio form", () => {
     expect(screen.getByText("Fotoğrafta kullanılacak karakterler (en çok 4)")).toBeTruthy();
     const mina = await screen.findByLabelText("Mina") as HTMLInputElement;
     await waitFor(() => expect(mina.checked).toBe(true));
+    // Referans fotoğrafı küçük resmiyle listelenir (resmi olmayanın yalnız adı).
+    expect(document.querySelector('img[src="/api/assets/gallery/blobs/old.png"]')).toBeTruthy();
+    expect(document.querySelectorAll('fieldset img')).toHaveLength(1);
     expect((screen.getByLabelText("Ari") as HTMLInputElement).checked).toBe(true);
     fireEvent.click(mina);
     expect(mina.checked).toBe(false);

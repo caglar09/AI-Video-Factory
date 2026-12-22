@@ -13,6 +13,7 @@ import { EmptyState, ToolForm } from "../ui/work-shell";
 import { StatusChip } from "../ui/status-chip";
 import { ModelPicker } from "../ui/model-picker";
 import { ToolFlow } from "../ui/tool-flow";
+import { StepsStrip } from "../ui/steps-strip";
 import { WorkFailureSummary } from "../ui/work-failure-summary";
 import { WorkRunningSummary } from "../ui/work-running-summary";
 
@@ -173,6 +174,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
 
   return <div className={`grid gap-6 ${initialWork ? "" : "lg:grid-cols-[minmax(0,1fr)_380px]"}`}>
     {!initialWork && <ToolForm onSubmit={(event) => void submit(event)}>
+      <StepsStrip steps={["steps.game.list", "steps.game.generate", "steps.game.approve", "steps.game.atlas"]} />
       <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
       <ToolFlow tool="game-asset" />
       <div><label className="label" htmlFor="assetType">{t("gameAsset.type")}</label><select id="assetType" name="assetType" className="field" defaultValue={typeof initialInput?.assetType === "string" ? initialInput.assetType : "icon"}>{(["icon", "item", "tile", "ui"] as const).map((type) => <option key={type} value={type}>{t(`gameAsset.type.${type}`)}</option>)}</select></div>
