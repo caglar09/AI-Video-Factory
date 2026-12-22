@@ -730,7 +730,7 @@ describe("Ayarlar sayfaları (/settings/*)", () => {
     await saveModelSettings(fake.store, { screenwriter: "claude-haiku-5-5" });
     const h = await html(ModelsPage());
     expect(h).toContain(`data-models="{&quot;screenwriter&quot;:&quot;claude-haiku-5-5&quot;}"`);
-    expect(text(h)).toContain("Yapılandırma merkezi");
+    expect(text(h)).toContain("Model ve sağlayıcı ayarları");
     expect(() => SettingsIndexPage()).toThrow("NEXT_REDIRECT:/settings/agents");
   });
 });

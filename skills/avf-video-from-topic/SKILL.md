@@ -1,6 +1,6 @@
 ---
 name: avf-video-from-topic
-description: Make a narrated, illustrated video from a topic with AI Video Factory (Studio form or CLI). Every field and switch, the four motion modes, style packs, characters, costs, the 14 stages, and what each stage produces.
+description: Make a narrated, illustrated video from a topic with AI Video Factory (Studio form or CLI). Every field and switch, the four motion modes, styles, characters, costs, the 14 stages, and what each stage produces.
 ---
 
 # Episode from a topic
@@ -16,22 +16,22 @@ The main product: a narrated video on any subject, 16:9 or 9:16, with script, vo
 | **Mixed** | `mixed` (`--clips 0.2` = 20 % clips) | Stills plus AI video clips on key moments | image + video API |
 | **Fully animated** | `animated` | An AI clip for every shot | image + video API |
 
-Default to **vector** unless the user wants photoreal pictures. Vector-only features: line style, side views, reverse angles, set dressing, 3D scene, bank characters. Raster-only: identity-card characters (`--card`).
+Default to **vector** unless the user wants photoreal pictures. Vector-only features: line shape, side views, reverse angles, set dressing, 3D scene, bank characters. Raster-only: characters with a realistic look (`--card`).
 
 ## Studio form (Create → Video → *Video from a topic*, `/create/video`)
 
-Sections: **Topic and series**, **Look**, **Language, length and voice**, **Budget and checks**. *Appearance and style options* and *Budget and advanced production options* are collapsed; expanding keeps every value. A cost panel on the right updates live (per mode and per stage). Previewing an estimate starts nothing.
+Sections: **Topic and series**, **Look**, **Language, length and voice**, **Budget and checks**. *Appearance and style options* and *Budget and advanced production options* are collapsed; expanding keeps every value. A cost panel on the right updates live (per mode and per stage). Previewing an estimate starts nothing. The closed section *Model settings · advanced* (provider and agent models; its title shows how many choices were made, e.g. "1 selected") can stay on *Automatic*; picking *Automatic* again clears that choice.
 
 | Field | Notes |
 |---|---|
 | Topic (required) | Be concrete: subject, angle, audience. Real people, places and objects are drawn from online references |
 | Series | Picking an existing series copies the previous episode's settings and offers the series' characters first. Recent-series buttons apply settings only |
 | Platform preset (when created through the video work flow) | YouTube 16:9; YouTube Shorts / Instagram Reels / TikTok 9:16 (vertical, captions on, extra Short off) |
-| Style pack | *Automatic* (cheap agent picks from 64 packs by topic), a pack from the gallery, or *Custom* (art director designs from the style hint). Pack fixes palette, drawing rules, line style and a texture (paper, halftone, grain…). Same-pack episodes can reuse each other's characters |
+| Style (CLI: style pack) | *Automatic* (cheap agent picks from 64 styles by topic), a style from the gallery, or *Custom* (art director designs from the style hint). The style fixes palette, drawing rules, line shape and a texture (paper, halftone, grain…). Same-style episodes can reuse each other's characters |
 | Style hint | Optional free text, e.g. "Ghibli-style watercolor" |
-| Line style | outline, flat, sketch, ink (vector only; default = the pack's) |
-| Bank characters | One presenter + up to 5 cast (vector). They are not redrawn and force their style pack. Series mascots join automatically |
-| Identity-card characters | Raster modes only, up to 4: cards join the cast and become references in every frame |
+| Line shape (advanced) | outline, flat, sketch, ink (vector only; default = the style's own) |
+| Bank characters | One presenter + up to 5 cast (vector). They are not redrawn and force their style. Series mascots join automatically |
+| Characters with a realistic look | Raster modes only, up to 4: they join the cast and their realistic look becomes the reference in every frame. A draft look is allowed with a warning |
 | Language | tr, en, es, pt-BR, de, fr, ar, hi, ja, id. Narration follows it |
 | Length | 1–20 min (default 3) |
 | Narrator voice | ElevenLabs voices (George, Brian, Daniel, Alice, Matilda) or Gemini TTS (cheapest, timings estimated then aligned to the audio). Local macOS `say` if `YS_TTS_LOCAL=say` |
@@ -58,7 +58,7 @@ Submit button: **Write the script**. It starts only the story and script stages.
 8. **voice**: TTS per scene, word timings (provider timestamps or aligned from audio silences), pronunciation respelling.
 9. **shots**: director splits scenes into shots (who stands where, gesture, expression, camera, on-screen text, optional screen content, speech bubbles, map/flag/formula recipes). Code then fixes staging (physics of gestures, framing, name tags on first appearance, shot-size variety).
 10. **keyframes**: vector: draw props/backgrounds not yet drawn, then animation lint → replans scenes with defects; draft frame review. Raster: generate images.
-11. **clips** (mixed/animated): AI video per shot. Clip identity check for card characters.
+11. **clips** (mixed/animated): AI video per shot. Clip identity check for characters with a realistic look.
 12. **timeline**: assemble visuals, voice, captions, music, sfx, transitions. 
 13. ✋ **Preview approval** (Shots tab). Draft review scores every frame against a checklist: score = 10 − 3 per major failure − 1 per minor; a scene passes at **8**. Below-bar scenes are replanned up to 3 rounds; remaining below-bar scenes block the render until you approve anyway.
 14. **render**: Remotion in headless Chrome with chunk cache (resumes after crash), loudnorm to −14 LUFS. One render per machine at a time.

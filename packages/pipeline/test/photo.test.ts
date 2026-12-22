@@ -150,6 +150,14 @@ describe("photo work module", () => {
     await expect(runWork(s, invalid, PhotoWorkModule({ store: s, gateway }), { from: "generate" })).rejects.toThrow("hazırlanmış istem bulunamadı");
   });
 
+  it("passes the model picked in the form to the prompt agent", async () => {
+    const s = store();
+    const work = await workFor(s, PhotoWorkInput.parse({ prompt: "A lamp", improvePrompt: true, budgetUsd: 1, agentModels: { "art-director": "claude-opus-5-6" } }));
+    const agentDeps: AgentDeps = { models: { "art-director": "claude-haiku-5-5" }, acp: [], log: vi.fn() };
+    await runWork(s, work, PhotoWorkModule({ store: s, gateway: fakeGateway(s), agentDeps }));
+    expect(improveAgent.mock.calls.at(-1)![1]).toMatchObject({ models: { "art-director": "claude-opus-5-6" } });
+  });
+
   it("uses a ready identity card for i2i and retries a failed photo gate within the media cap", async () => {
     const s = store();
     const project = await new ProjectRepo(s).create("Character photo");
@@ -249,7 +257,7 @@ describe("photo work module", () => {
     const noCardCharacter = await new CharacterRepository(s).create({ name: "Ari", description: "Green hat" });
     const noCard = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Ari", characterId: noCardCharacter.id, budgetUsd: 1 }));
     await runWork(s, noCard, module, { until: "prompt" });
-    await expect(runWork(s, noCard, module, { only: "generate" })).rejects.toThrow("hazır kimlik kartı yok");
+    await expect(runWork(s, noCard, module, { only: "generate" })).rejects.toThrow("hazır gerçekçi görünümü yok");
 
     const characters = new CharacterRepository(s);
     const card = await characters.getIdentityCard(character.id);
@@ -347,11 +355,11 @@ describe("photo work module", () => {
     const s = store();
     const gateway = fakeGateway(s);
     const invalidStyle = await workFor(s, { mode: "single", prompt: "A chair", styleLock: true, stylePackId: "not-a-pack", budgetUsd: 1 });
-    await expect(runWork(s, invalidStyle, PhotoWorkModule({ store: s, gateway }), {})).rejects.toThrow("stil paketi bulunamadı");
+    await expect(runWork(s, invalidStyle, PhotoWorkModule({ store: s, gateway }), {})).rejects.toThrow("stil bulunamadı");
     const module = PhotoWorkModule({ store: s, gateway });
     const invalidInput = await workFor(s, { mode: "single", prompt: "A chair", styleLock: true, stylePackId: "not-a-pack", budgetUsd: 1 });
-    await expect(module.stages.brief!(invalidInput, { signal: undefined })).rejects.toThrow("stil paketi bulunamadı");
-    await expect(module.stages.prompt!(invalidInput, { signal: undefined })).rejects.toThrow("stil paketi bulunamadı");
+    await expect(module.stages.brief!(invalidInput, { signal: undefined })).rejects.toThrow("stil bulunamadı");
+    await expect(module.stages.prompt!(invalidInput, { signal: undefined })).rejects.toThrow("stil bulunamadı");
     for (const resolvedPrompts of [null, [], [42]]) {
       const missingPrompt = await workFor(s, PhotoWorkInput.parse({ prompt: "A chair", budgetUsd: 1 }));
       missingPrompt.input.resolvedPrompts = resolvedPrompts;
