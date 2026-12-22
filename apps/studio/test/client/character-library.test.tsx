@@ -7,17 +7,23 @@ import { CharacterDetail } from "../../src/app/characters/[id]/character-detail.
 import { CharacterCreate } from "../../src/app/characters/character-create.tsx";
 import { json, renderIn, tr } from "./fixtures.tsx";
 
-const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("../../src/app/characters/character-bank", () => ({ CharacterBank: () => <div data-testid="create-form" data-create-form="video" /> }));
-vi.mock("../../src/app/characters/character-studio", () => ({ CharacterStudio: () => <div data-testid="create-form" data-create-form="identity" /> }));
+vi.mock("../../src/app/characters/character-studio", () => ({ CharacterStudio: (props: { hideList?: boolean; photoId?: string; onCreated?: (id: string) => void }) => <div data-testid="create-form" data-create-form="identity" data-hide-list={String(Boolean(props.hideList))} data-photo={props.photoId ?? ""}><button type="button" onClick={() => props.onCreated?.("mina 1")}>created</button></div> }));
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); router.refresh.mockClear(); });
-type LibraryChar = SharedCharacter & { identityCard: { status: "draft" | "ready" } | null; previewKey?: string };
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); router.refresh.mockClear(); router.push.mockClear(); });
+type LibraryChar = SharedCharacter & { identityCard: { status: "draft" | "ready" } | null; cardKey?: string; photoKey?: string };
 const studio = (id: string, extra: Partial<LibraryChar> = {}) => ({ id, name: id, description: `Appearance ${id}`, distinctive: [], source: { type: "studio" as const }, referenceItemIds: [], identityCard: null, ...extra });
 const draft = { id: "card", characterId: "mina", views: {}, expressions: [], poses: [], status: "draft" as const, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } satisfies CharacterIdentityCard;
 
 describe("unified character library", () => {
+  it("ön görünüşü olan karakterde animasyon uyarısı çıkmaz", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({})));
+    renderIn(<CharacterDetail character={studio("mina")} card={{ ...draft, views: { front: "front" } }} identityItems={[]} usedIn={[]} packs={[]} />);
+    expect(screen.queryByText(tr("characters.animationNotReady"))).toBeNull();
+  });
+
   it("filters by representation and searches names/descriptions", () => {
     const characters = [studio("mina", { identityCard: { status: "draft" } }), studio("ready", { vector: { bankKey: `library/vector/character/${"a".repeat(32)}.svg` } }), { ...studio("bank"), source: { type: "bank" as const, key: `library/vector/character/${"b".repeat(32)}.svg` } }];
     renderIn(<CharacterLibrary characters={characters} />);
@@ -41,6 +47,29 @@ describe("unified character library", () => {
     expect(screen.getByTestId("create-form").getAttribute("data-create-form")).toBe("identity");
   });
 
+  it("keeps the create form behind a New character button on the library page and opens the new character's page after creating", () => {
+    renderIn(<CharacterCreate collapsible initial={[]} series={[]} initialJob={null} />);
+    expect(screen.queryByTestId("create-form")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.new") }));
+    expect(screen.getByTestId("create-form").getAttribute("data-hide-list")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "created" }));
+    expect(router.push).toHaveBeenCalledWith("/characters/mina%201");
+  });
+
+  it("opens the form at once for a photo and keeps the retry list when a character is given", () => {
+    renderIn(<CharacterCreate collapsible defaultOpen photoId="img-1" initialInput={{ characterId: "mina" }} initial={[]} series={[]} initialJob={null} />);
+    expect(screen.getByTestId("create-form").getAttribute("data-photo")).toBe("img-1");
+    expect(screen.getByTestId("create-form").getAttribute("data-hide-list")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "created" }));
+    expect(router.push).toHaveBeenCalled();
+  });
+
+  it("does not move away from the create page when it is not the library page", () => {
+    renderIn(<CharacterCreate initial={[]} series={[]} initialJob={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "created" }));
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("shows identity artwork, warns on drafts and asks before starting an agent drawing", async () => {
     const confirm = vi.fn(() => false); Object.defineProperty(window, "confirm", { configurable: true, value: confirm });
     const fetcher = vi.fn(async () => json({})); vi.stubGlobal("fetch", fetcher);
@@ -62,6 +91,8 @@ describe("unified character library", () => {
     expect(screen.getByRole("link", { name: tr("characters.startVideo") }).getAttribute("href")).toContain("characterId=bank-id");
     expect(screen.getByRole("link", { name: tr("characters.makePhoto") })).toBeTruthy();
     expect(screen.getByRole("link", { name: tr("characters.makeGameAsset") })).toBeTruthy();
+    // Ön görünüşü olmayan karakter için "animasyon için hazır değil" uyarısı.
+    expect(screen.getByText(tr("characters.animationNotReady"))).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
     expect((await screen.findByRole("alert")).textContent).toBe("offline"); expect(fetcher).toHaveBeenCalledOnce();
     cleanup();
@@ -149,9 +180,21 @@ describe("unified character library", () => {
   });
 
   it("shows the identity-card front instead of an empty box when there is no video drawing", () => {
-    const { container } = renderIn(<CharacterLibrary characters={[studio("mina", { previewKey: "gallery/blobs/front.png" }), studio("empty")]} />);
+    const { container } = renderIn(<CharacterLibrary characters={[studio("mina", { cardKey: "gallery/blobs/front.png" }), studio("empty")]} />);
     expect(screen.getByAltText("mina").getAttribute("src")).toBe("/api/assets/gallery/blobs/front.png");
     expect(container.querySelectorAll("div.h-44")).toHaveLength(1);
+  });
+
+  it("picks the best image: realistic look, then drawn look, then a sample photo", () => {
+    const drawn = { vector: { bankKey: "library/vector/character/mina.svg" } } as Partial<LibraryChar>;
+    renderIn(<CharacterLibrary characters={[
+      studio("a", { ...drawn, cardKey: "gallery/blobs/a-front.png", photoKey: "gallery/blobs/a-photo.png" }),
+      studio("b", { ...drawn, photoKey: "gallery/blobs/b-photo.png" }),
+      studio("c", { photoKey: "gallery/blobs/c-photo.png" }),
+    ]} />);
+    expect(screen.getByAltText("a").getAttribute("src")).toBe("/api/assets/gallery/blobs/a-front.png");
+    expect(screen.getByAltText("b").getAttribute("src")).toBe("/api/assets/library/vector/character/mina.svg");
+    expect(screen.getByAltText("c").getAttribute("src")).toBe("/api/assets/gallery/blobs/c-photo.png");
   });
 
   it("lists the character's own generation jobs with status and a log link, apart from where it is used", async () => {
@@ -160,6 +203,21 @@ describe("unified character library", () => {
     expect(await screen.findByText(tr("characters.jobs"))).toBeTruthy();
     expect(screen.getByRole("link", { name: new RegExp(`Proje · 5dd10ebd · ${tr("work.status.stalled")}`) }).getAttribute("href")).toBe("/projects/p/works/w1");
     expect(screen.getAllByRole("link", { name: new RegExp(tr("characters.jobLog")) })).toHaveLength(2);
+  });
+
+  it("lets a character's own generation job be deleted from its page", async () => {
+    const jobs = [{ key: "j1", href: "/projects/p/works/w1", title: "Proje · bir", kind: "character", status: "error", projectId: "p", workId: "w1" }, { key: "j2", href: "/projects/p/works/w2", title: "Proje · iki", kind: "character", status: "running", projectId: "p", workId: "w2" }];
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => init?.method === "DELETE" ? json({ ok: true }) : json({ uses: [], jobs, truncated: false }));
+    vi.stubGlobal("fetch", fetcher);
+    renderIn(<CharacterDetail character={studio("mina")} card={null} identityItems={[]} usedIn={[]} usageUrl="/api/characters/studio/mina/usage" packs={[]} />);
+    expect(await screen.findByText(tr("characters.jobs"))).toBeTruthy();
+    const buttons = screen.getAllByRole("button", { name: tr("work.delete") }) as HTMLButtonElement[];
+    expect(buttons.map((b) => b.disabled)).toEqual([false, true]);
+    fireEvent.click(buttons[0]!);
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("home.delete.yes") })));
+    expect(fetcher).toHaveBeenCalledWith("/api/projects/p/works/w1", expect.objectContaining({ method: "DELETE" }));
+    expect(screen.queryByRole("link", { name: /Proje · bir/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /Proje · iki/ })).toBeTruthy();
   });
 
   it("loads usage on demand, displays truncated results and reports an API failure", async () => {
@@ -263,7 +321,7 @@ describe("unified character library", () => {
     expect(screen.getAllByRole("img", { name: "bank" })[0]!.getAttribute("src")).toBe(`/api/assets/${bankKey}`);
     expect(screen.getByRole("link", { name: /Portraits/ }).getAttribute("href")).toBe("/projects/p1/works/w1");
     expect(screen.getByRole("link", { name: tr("characters.startVideo") })).toBeTruthy();
-    expect(container.querySelector("button")).toBeNull();
+    expect([...container.querySelectorAll("button")].filter((button) => !button.closest("[data-testid=create-form]"))).toHaveLength(0);
     cleanup();
     renderIn(<CharacterDetail character={studio("empty")} card={null} identityItems={[]} usedIn={[]} packs={[]} />);
     expect(screen.getByText(tr("characters.noDrawing"))).toBeTruthy();

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { cardSlots, joinSheet, loadCardCharacter, planShotRefs, rankCardImages, REF_MAX_SIDE, shrinkRef, type CardCharacter, type CardImage } from "../src/card-refs.ts";
 import { MemStore } from "./pipeline-harness.ts";
 import { png, putReadyCard } from "./card-fixtures.ts";
+import { CharacterRepository } from "../src/characters.ts";
 
 const img = (slot: string, label: string, kind: CardImage["kind"], bytes = new Uint8Array([1])): CardImage => ({ slot, label, kind, key: `k/${slot}`, mimeType: "image/png", bytes });
 const IMAGES = [
@@ -150,11 +151,13 @@ describe("loadCardCharacter ve cardSlots", () => {
     expect(loaded.images.map((i) => i.slot)).toEqual(["front", "side", "back", "expression-1", "expression-2", "expression-3", "expression-4", "pose-1", "pose-2", "pose-3", "pose-4"]);
     expect(loaded.images[3]).toMatchObject({ label: "happy", kind: "expression", mimeType: "image/png" });
   });
-  it("kart yoksa, taslaksa ya da karakter yoksa yerelleştirilmiş hata verir", async () => {
+  it("karakter ya da kart yoksa yerelleştirilmiş hata verir; ön görünüşlü taslak kart kullanılabilir", async () => {
     const store = new MemStore();
     await expect(loadCardCharacter(store, "yok")).rejects.toMatchObject({ text: expect.anything() });
+    const bare = await new CharacterRepository(store).create({ name: "Boş", description: "kart yok" });
+    await expect(loadCardCharacter(store, bare.id)).rejects.toThrow(/gerçekçi görünümünde henüz görsel yok/);
     const draft = await putReadyCard(store, "Taslak", { status: "draft" });
-    await expect(loadCardCharacter(store, draft.id)).rejects.toThrow();
+    expect((await loadCardCharacter(store, draft.id)).images.length).toBeGreaterThan(0);
   });
   it("galeri görseli silinmişse hata verir", async () => {
     const store = new MemStore();

@@ -20,7 +20,7 @@ Start from the **Jobs** page (`/jobs`): it lists every job with its status and r
 | `spawn ffprobe ENOENT` | ffmpeg not on PATH; install FFmpeg (the Remotion copy lacks the fps filter, clip normalization fails clearly) |
 | YouTube: yt-dlp missing, HTTP 403 | Install yt-dlp or set `YS_YTDLP`; 403 is retried once; live or >90 min videos are refused |
 | Manim boards missing | Optional: Manim + LaTeX not installed (`YS_MANIM`, `YS_LATEX_BIN`); shots just have no board |
-| Provider disabled / "No suitable image provider" | Key missing or capability not enabled. Settings → Configuration; `pnpm ys providers`; for OmniRoute enable the capability on the instance |
+| Provider disabled / "No suitable image provider" | Key missing or capability not enabled. Settings → Models and providers; `pnpm ys providers`; for OmniRoute enable the capability on the instance |
 | i2i fails or references ignored | Provider takes fewer references: set instance **Max references** (1 merges the character sheet into one image) |
 | 429 / 5-hour usage limit | Agent quota exhausted. A review where every batch failed is "unreviewed" (`err.review.unreviewed`): wait for quota and rerun; the stage stays open |
 | Render waits though preview looks fine | Scenes below the 8 bar or unreviewed frames: list under *shots.below*; re-create them or *Approve anyway* |
@@ -33,6 +33,6 @@ Start from the **Jobs** page (`/jobs`): it lists every job with its status and r
 
 ## Recovery rules
 - Rerun first, regenerate second. `--from <stage>` discards downstream results and may spend.
-- Never delete `.data/` pieces by hand; use Studio delete (keeps library/ledger) or the delete tool.
+- To clear failed, stopped or abandoned jobs, use **Jobs** → tick them → *Delete selected* (only on explicit request). Never delete `.data/` pieces by hand; use Studio delete (keeps library/ledger) or the delete tool.
 - Asset library entries are content-addressed and shared: one episode's rejection creates a new derived key; it never edits shared drawings.
 - When reporting a failure to the user, give: episode id, stage, the exact error line from Activity, what you already retried.

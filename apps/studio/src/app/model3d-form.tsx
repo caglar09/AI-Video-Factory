@@ -9,7 +9,7 @@ import { useI18n } from "./locale-provider";
 import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
 import { EmptyState, OutputCard, ToolForm } from "../ui/work-shell";
 import { StatusChip } from "../ui/status-chip";
-import { ModelPicker } from "../ui/model-picker";
+import { ModelPicker, withRoleModel } from "../ui/model-picker";
 import { ToolFlow } from "../ui/tool-flow";
 import { StepsStrip } from "../ui/steps-strip";
 import type { AgentRole, ModelChoice } from "@ys/core";
@@ -105,7 +105,7 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <ToolForm action={submit}>
+      <ToolForm onSubmit={(event) => { event.preventDefault(); void submit(new FormData(event.currentTarget)); }}>
         <div>
           <h1 className="text-2xl font-semibold">{t("model3d.title")}</h1>
           <p className="mt-2 text-sm text-muted">{t("model3d.intro")}</p>
@@ -138,7 +138,7 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
             {photos.map((photo) => <option key={photo.id} value={photo.id}>{photo.title ?? photo.id}</option>)}
           </select>
         </div>
-      <ModelPicker roles={["model3d-designer"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => ({ ...current, [role]: model }))} />
+      <ModelPicker roles={["model3d-designer"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => withRoleModel(current, role, model))} />
         {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
         <button type="submit" disabled={busy} className="btn-primary justify-center px-4 py-2">
           {busy ? t("model3d.working") : t("model3d.generate")}

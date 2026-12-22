@@ -58,8 +58,10 @@ describe("yeni bölüm formu: karakter bankası", () => {
     vi.useFakeTimers();
     const creates = api();
     renderIn(<NewEpisodeForm bank={[ADA, CAN, INK]} />);
+    await mode("still");
     expect(screen.queryByRole("group", { name: tr("form.bank.title") })).toBeNull();
     await mode("vector");
+    fireEvent.click(screen.getByRole("radio", { name: new RegExp(tr("form.chars.ready")) }));
     fireEvent.change(document.getElementById("topic")!, { target: { value: "Konu" } });
     fireEvent.click(screen.getByRole("button", { name: tr("form.bank.asPresenter", { name: "Ada" }) }));
     // Sunucu aynı anda ek kadro üyesi olamaz.
@@ -133,6 +135,10 @@ describe("CharacterBank", () => {
     cleanup();
     renderIn(<CharacterBank initial={[{ ...ADA, figurePreview: "library/ada.figure.png" }]} series={[]} initialJob={null} />);
     expect(screen.getByAltText("Ada").getAttribute("src")).toBe("/api/assets/library/ada.figure.png");
+    cleanup();
+    // Bilinmeyen çizgi biçimi olduğu gibi gösterilir.
+    renderIn(<CharacterBank initial={[{ ...ADA, lineStyle: "kalın" }]} series={[]} initialJob={null} />);
+    expect(screen.getByText(/· kalın$/)).toBeTruthy();
     cleanup();
     renderIn(<CharacterBank initial={[ADA, INK, custom]} series={["Bilim"]} initialJob={null} />);
     expect(screen.getByText("sunucu")).toBeTruthy();

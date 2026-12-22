@@ -12,6 +12,7 @@ import { EmptyState, OutputCard, WorkShell } from "../../../../../ui/work-shell"
 import { VideoWorkActivity } from "./video-work-activity";
 import { WorkLivePanel } from "../../../../../ui/work-activity-panel";
 import { WorkErrorDetails } from "../../../../../ui/work-error-details";
+import { DeleteWorkButton } from "../../../../../ui/delete-work-button";
 import { WorkAlternateModelLink } from "../../../../../ui/work-alternate-model-link";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
   const { t, locale } = await getI18n();
   if (!work) notFound();
   const job = getJob(workId) ?? null;
-  const locked = Boolean(await liveLockForKey(storage, `${id}/${workId}`, `projects/${id}/works/${workId}/lock`).catch(() => false));
+  const locked = Boolean(await liveLockForKey(storage, `${id}/${workId}`, `projects/${id}/works/${workId}/lock`).catch(() => Boolean(work.activeStage)));
   let status: WorkStatusInfo = workStatus(work, { jobStatus: job?.status === "running" ? "running" : undefined, locked });
   const characterName = work.kind === "character" && typeof work.input.characterId === "string"
     ? (await new CharacterRepository(storage).get(work.input.characterId).catch(() => null))?.name
@@ -37,14 +38,16 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
   const characterHref = typeof work.input.characterId === "string" ? `/characters/${encodeURIComponent(work.input.characterId)}` : "/characters";
   const breadcrumb = <nav aria-label={t("projects.breadcrumb")} className="min-w-0 break-words text-sm text-muted [overflow-wrap:anywhere]"><Link className="text-accent" href="/projects">{t("projects.title")}</Link> › <Link className="text-accent" href={`/projects/${id}`}>{project?.name ?? id}</Link> › <span aria-current="page">{title}</span></nav>;
 
+  const del = (running: boolean) => <div className="w-fit"><DeleteWorkButton projectId={id} workId={workId} title={title} running={running} kind={work.kind} redirectTo={`/projects/${id}`} /></div>;
+
   if (work.kind === "video") {
     const input = VideoWorkInput.safeParse(work.input);
-    if (!input.success) return <WorkShell>{breadcrumb}{work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}<p role="status">{t("video.episodeDeleted")}</p></WorkShell>;
+    if (!input.success) return <WorkShell>{breadcrumb}{del(false)}{work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}<p role="status">{t("video.episodeDeleted")}</p></WorkShell>;
     let episode: EpisodeState;
     try { episode = await repo().load(input.data.episodeId); }
     catch (error) {
       if (!isMissingEpisode(error)) throw error;
-      return <WorkShell>{breadcrumb}{work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}<p role="status">{t("video.episodeDeleted")}</p></WorkShell>;
+      return <WorkShell>{breadcrumb}{del(false)}{work.lastError && <WorkErrorDetails error={workErrorDetailText(work.lastError, locale)} label={t("projects.work.details")} />}<p role="status">{t("video.episodeDeleted")}</p></WorkShell>;
     }
     const providers = [...new Set(Object.values(episode.clips ?? {}).map((clip) => clip.providerId).filter((provider): provider is string => Boolean(provider)))];
     const episodeJob = getJob(input.data.episodeId) ?? job;
@@ -58,6 +61,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
     return (
       <WorkShell>
         {breadcrumb}
+        {del(status.status === "running")}
         <WorkAlternateModelLink work={work} />
         {providers.length > 0 && <p className="text-sm text-muted">{t("modelPicker.used", { model: providers.join(", ") })}</p>}
         <VideoWorkActivity initialWork={work} initialJob={episodeJob} initialStatus={status} initialActivity={episodeActivity} episodeId={input.data.episodeId} title={title} />
@@ -66,13 +70,14 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
     );
   }
 
-  if (work.kind === "model3d") return <WorkShell>{breadcrumb}<WorkAlternateModelLink work={work} /><Model3dWorkView initialWork={work} initialJob={job} initialStatus={status} /></WorkShell>;
-  if (work.kind === "game-asset") return <WorkShell>{breadcrumb}<WorkAlternateModelLink work={work} /><GameAssetForm initialWork={work} initialJob={job} initialStatus={status} /></WorkShell>;
+  if (work.kind === "model3d") return <WorkShell>{breadcrumb}{del(status.status === "running")}<WorkAlternateModelLink work={work} /><Model3dWorkView initialWork={work} initialJob={job} initialStatus={status} /></WorkShell>;
+  if (work.kind === "game-asset") return <WorkShell>{breadcrumb}{del(status.status === "running")}<WorkAlternateModelLink work={work} /><GameAssetForm initialWork={work} initialJob={job} initialStatus={status} /></WorkShell>;
 
   const outputs = (await listGallery(storage, { projectId: id })).filter((item) => item.source.workId === work.id);
   return (
     <WorkShell>
       {breadcrumb}
+      {del(status.status === "running")}
       <WorkLivePanel initialWork={work} initialJob={job} initialStatus={status} title={title} subtitle={t(`work.kind.${work.kind}.title`)}>
         {work.waitingFor && <p className="card border-accent/40 text-sm text-accent">{t("projects.work.waiting", { gate: work.waitingFor })}</p>}
         <WorkAlternateModelLink work={work} />

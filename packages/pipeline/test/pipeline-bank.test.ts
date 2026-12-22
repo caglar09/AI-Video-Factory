@@ -153,7 +153,7 @@ describe("karakter bankası: yeni karakter", () => {
 
   it("bilinmeyen paket ve kapıdan geçemeyen çizim hata verir", async () => {
     const h = harness();
-    await expect(h.pipeline.createBankCharacter({ name: "A", description: "x", pack: "yok" })).rejects.toThrow("Bilinmeyen stil paketi: yok");
+    await expect(h.pipeline.createBankCharacter({ name: "A", description: "x", pack: "yok" })).rejects.toThrow("Bilinmeyen stil: yok");
     onAgent("assetPlanner", () => ({ subject: "x", moved: [], cues: [] }));
     onAgent("vectorDesigner", () => ({ svg: CHARACTER_SVG, realHeight: 1.7, grounded: true }));
     onAgent("assetGuess", () => ({ guess: "?", confidence: 2 }));

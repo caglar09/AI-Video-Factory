@@ -11,7 +11,7 @@ import type { JobView } from "../lib/types";
 import { ActivityLog } from "../ui/activity-log";
 import { ProjectPicker, type ProjectOption } from "../ui/project-picker";
 import { EmptyState, OutputCard, ToolForm } from "../ui/work-shell";
-import { ModelPicker } from "../ui/model-picker";
+import { ModelPicker, plainRoleName, withRoleModel } from "../ui/model-picker";
 import { ToolFlow } from "../ui/tool-flow";
 import { StepsStrip } from "../ui/steps-strip";
 import { WorkFailureSummary } from "../ui/work-failure-summary";
@@ -126,6 +126,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
       const selected = projectId;
       if (!selected) throw new Error(t("projects.required"));
       const mode = String(form.get("mode"));
+      if (form.get("styleLock") === "on" && !form.get("stylePackId")) throw new Error(t("photo.styleLockNeedsStyle"));
       const body = {
         mode, prompt: mode === "batch" ? "" : form.get("prompt"),
         batchPrompts: mode === "batch" ? String(form.get("batchPrompts")).split("\n").map((x) => x.trim()).filter(Boolean) : [],
@@ -165,7 +166,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
   }
 
   return <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-    <ToolForm action={submit} className="">
+    <ToolForm onSubmit={(event) => { event.preventDefault(); void submit(new FormData(event.currentTarget)); }} className="">
       <div><h1 className="text-2xl font-semibold">{t("photo.title")}</h1><p className="mt-2 text-sm text-muted">{t("photo.intro")}</p></div>
       <StepsStrip steps={["steps.photo.describe", "steps.photo.character", "steps.photo.reference", "steps.photo.generate"]} />
       <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
@@ -190,7 +191,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
           {estimate.totalUsd !== null && estimate.providerId
             ? t("photo.estimate", { usd: fmt.usd(estimate.totalUsd), capability: estimate.capability, provider: estimate.providerId })
             : t("photo.estimateNone")}
-          {estimate.agentModels && Object.keys(estimate.agentModels).length > 0 && ` · ${t("photo.estimateAgents", { models: Object.entries(estimate.agentModels).map(([role, model]) => `${role}: ${model}`).join(", ") })}`}
+          {estimate.agentModels && Object.keys(estimate.agentModels).length > 0 && ` · ${t("photo.estimateAgents", { models: Object.entries(estimate.agentModels).map(([role, model]) => `${plainRoleName(role as AgentRole, t)}: ${model}`).join(", ") })}`}
         </p>
       )}
       <div className="sr-only" role="status" aria-live="polite">{busy ? t("photo.working") : ""}</div>
