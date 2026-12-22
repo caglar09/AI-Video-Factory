@@ -613,6 +613,19 @@ describe("seslendirme aşaması", () => {
     expect(h.logs).toContain("  s1: 2.0 sn (tts:plain)");
   });
 
+  it("yarıda kalan bölümde karttaki ses değişirse uyarır ve yeni sesi saklar", async () => {
+    const h = harness();
+    let salt = "alloy";
+    h.gateway.plan.mockImplementation(() => [{ adapter: { id: "tts:pinned", cacheSalt: salt } }]);
+    pinned(h);
+    const script = { ...SCRIPT, scenes: [SCRIPT.scenes[0]!, SCRIPT.scenes[1]!] };
+    const id = await h.seed(voiced({ script, voiceProviderId: "tts:pinned", voiceSalt: "alloy", voice: { s1: { key: "k", mimeType: "audio/mpeg", durationMs: 1, words: [], estimatedTiming: true, text: script.scenes[0]!.narration } } }));
+    salt = "nova";
+    const state = await h.pipeline.run(id, { only: "voice" });
+    expect(h.logs.some((l) => l.includes("ses ayarı bu bölüm seslendirilirken değişti"))).toBe(true);
+    expect(state.voiceSalt).toBe("nova");
+  });
+
   it("sağlayıcı zamanlaması kullanılır; sabitlenmiş sağlayıcı tercih edilir", async () => {
     const h = harness();
     h.gateway.generate.mockImplementation(async (_req, run) => {

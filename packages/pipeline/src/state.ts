@@ -301,6 +301,8 @@ export interface EpisodeState {
   lastError?: EpisodeError;
   /** Bölümün anlatıcı sesini üreten sağlayıcı; sahneler arasında ses karışmasın diye sabitlenir. */
   voiceProviderId?: string;
+  /** Sağlayıcının çıktıyı etkileyen ayarı (örn. karttaki ses); yarıda kalan bölümde değişirse iki ses karışır, uyarılır. */
+  voiceSalt?: string;
   approvals?: Partial<Record<Gate, string>>;
   /** Pipeline bir onay kapısında durduysa hangisi. */
   waitingFor?: Gate;

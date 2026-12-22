@@ -381,6 +381,26 @@ describe("önbellek ve sağlayıcı ayarı", () => {
     await run(withSalt());
     expect(calls).toHaveLength(3);
   });
+
+  it("yalın kimlikli eski kayıt varken sesi boş sağlayıcı yeniden üretir", async () => {
+    const calls: string[] = [];
+    const withSalt = (salt?: string): ProviderAdapter => ({
+      ...fakeProvider("openai:x:tts", { quality: 0.9, price: { unit: "free" }, calls }),
+      ...(salt === undefined ? {} : { cacheSalt: salt }),
+    });
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-salt-old-")));
+    const run = (p: ProviderAdapter) =>
+      new MediaGateway({ providers: [p], store, ledger: new InMemoryLedger() }).generate(img, {
+        policy: { tier: "premium" },
+        episodeId: "salt-old",
+        budgetCapMicros: usd(10),
+      });
+    await run(withSalt()); // eski sürüm: ayar yok, yalın kimlik
+    await run(withSalt(""));
+    expect(calls).toHaveLength(2);
+    await run(withSalt(""));
+    expect(calls).toHaveLength(2);
+  });
 });
 
 describe("gönderilmiş iş düşerse", () => {

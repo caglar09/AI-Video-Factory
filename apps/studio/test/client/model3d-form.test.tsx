@@ -55,6 +55,26 @@ describe("Model3dForm", () => {
     expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ kind: "model3d", input: { prompt: "A wooden chest", stylePackId: "flat-explainer", agentModels: { "model3d-designer": "claude-haiku-5-5" } } });
   });
 
+  it("modeli seçip Otomatik'e dönünce istekte agentModels olmaz", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p2", name: "Props" }] });
+      if (url === "/api/projects/p2/works" && !init?.method) return json({ works: [] });
+      if (url === "/api/projects/p2/works" && init?.method === "POST") return json({ work: { id: "w-new", projectId: "p2" } }, 201);
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<Model3dForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A chest";
+    fireEvent.change(screen.getByLabelText(agentLabel("model3d-designer")), { target: { value: "claude-haiku-5-5" } });
+    fireEvent.change(screen.getByLabelText(agentLabel("model3d-designer")), { target: { value: "" } });
+    await submit();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p2/works/w-new"));
+    const post = api.mock.calls.find(([url, init]) => url === "/api/projects/p2/works" && init?.method === "POST");
+    expect(JSON.parse(String(post?.[1]?.body)).input).not.toHaveProperty("agentModels");
+  });
+
   it("preselects and submits a character style plus photo palette reference", async () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Props" }] });

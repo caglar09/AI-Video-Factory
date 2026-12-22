@@ -199,4 +199,52 @@ describe("ChatModelPicker", () => {
     expect(screen.queryByRole("option", { name: "small/x" })).toBeNull();
     expect(screen.getByText(/^1 /)).toBeTruthy();
   });
+
+  it("eşleşen model varken 'adını ekle' satırı en sonda; büyük/küçük harf eşleşirse hiç çıkmaz", () => {
+    renderIn(<Host />);
+    const box = screen.getByRole("combobox");
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: "opus" } });
+    // Eşleşen model var: "opus" adını ekleme satırı yok.
+    expect(screen.queryByRole("option", { name: /"opus"|opus ekle/i })).toBeNull();
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getByText("claude/opus")).toBeTruthy();
+    // Kısmi eşleşme + eşleşmeyen ad: gruplar önce, ekleme satırı en sonda.
+    fireEvent.change(box, { target: { value: "auto" } });
+    const rows = screen.getAllByRole("option").map((o) => o.textContent);
+    expect(rows.at(-1)).toMatch(/auto/);
+    fireEvent.change(box, { target: { value: "CC/SONNET" } });
+    // Süzgeç büyük/küçük harf duyarsız: yalnız cc/sonnet görünür, "adını ekle" yok.
+    expect(screen.getAllByRole("option")[0]!.textContent).toBe("cc/sonnet");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+  });
+
+  it("liste kapalıyken yukarı ok işareti değiştirmez; kutudan çıkınca ve silinince işaret sıfırlanır", () => {
+    renderIn(<Host />);
+    const box = screen.getByRole("combobox");
+    fireEvent.focus(box);
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(box.getAttribute("aria-activedescendant")).toBeTruthy();
+    fireEvent.blur(box);
+    fireEvent.focus(box);
+    expect(box.getAttribute("aria-activedescendant")).toBeNull();
+    fireEvent.keyDown(box, { key: "Escape" });
+    fireEvent.keyDown(box, { key: "ArrowUp" }); // kapalı: sessiz
+    fireEvent.keyDown(box, { key: "ArrowDown" });
+    expect(box.getAttribute("aria-activedescendant")).toBeTruthy();
+    fireEvent.click(screen.getAllByTitle("Kaldır")[0]!);
+    expect(box.getAttribute("aria-activedescendant")).toBeNull();
+  });
+
+  it("'varsayılan yap'a basınca odak kutuya döner", () => {
+    function H2() {
+      const [sel, setSel] = useState<string[]>(["a", "b"]);
+      return <ChatModelPicker label="Model" models={[]} selected={sel} onChange={setSel} />;
+    }
+    renderIn(<H2 />);
+    fireEvent.click(screen.getByLabelText(/varsayılan yap b/i));
+    expect(document.activeElement).toBe(screen.getByRole("combobox"));
+  });
 });

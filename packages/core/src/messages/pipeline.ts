@@ -315,6 +315,7 @@ export const PIPELINE_MESSAGES = {
     en: "  {n} non-human cast members will be drawn as props: {names}",
   },
   "log.cast.done": { tr: "  {characters} karakter, {locations} mekân", en: "  {characters} characters, {locations} locations" },
+  "log.voice.settingChanged": { tr: "Uyarı: {provider} sağlayıcısının ses ayarı bu bölüm seslendirilirken değişti; önceki sahneler eski sesle, yenileri yeni sesle okunacak. Tek ses için sesi geri alın ya da bölümün sesini yeniden üretin.", en: "Warning: the voice setting of {provider} changed while this episode was being voiced; earlier scenes keep the old voice and new ones use the new one. Restore the voice, or regenerate the episode's voice, to get a single voice." },
   "log.voice.scene": { tr: "  {scene}: {sec} sn ({provider})", en: "  {scene}: {sec} s ({provider})" },
   "log.voice.pronounce": { tr: "  okunuş: {terms}", en: "  pronunciation: {terms}" },
   "log.voice.pronounceFailed": {

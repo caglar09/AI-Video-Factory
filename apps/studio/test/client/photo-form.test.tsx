@@ -66,6 +66,26 @@ describe("photo studio form", () => {
     expect(sent.input).toMatchObject({ providerId: "fal:test", agentModels: { "art-director": "claude-haiku-5-5" } });
   });
 
+  it("modeli seçip Otomatik'e dönünce istekte agentModels olmaz", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (url.startsWith("/api/model-options")) return json({ providers: [], unavailable: [] });
+      if (url === "/api/estimate") return json({ capability: "t2i", totalUsd: 0.02 });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work }, 201);
+      return json({ work: { ...work, done: { review: "now" } }, job: { status: "done" } });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await screen.findByLabelText("Medya sağlayıcısı / modeli");
+    fireEvent.change(screen.getByLabelText(agentLabel("art-director")), { target: { value: "claude-haiku-5-5" } });
+    fireEvent.change(screen.getByLabelText(agentLabel("art-director")), { target: { value: "" } });
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A red bicycle";
+    (document.getElementById("budgetUsd") as HTMLInputElement).value = "1";
+    await submit();
+    const body = JSON.parse(String(api.mock.calls.find(([url]) => url === "/api/projects/p1/works")?.[1]?.body));
+    expect(body.input).not.toHaveProperty("agentModels");
+  });
+
   it("prefills style and character defaults when switching projects", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects"
       ? json({ projects: [{ id: "p1", name: "One", defaultStylePackId: "flat-explainer", defaultCharacterIds: ["mira"] }, { id: "p2", name: "Two", defaultStylePackId: "warm-documentary", defaultCharacterIds: ["lena"] }] })

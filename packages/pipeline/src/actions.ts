@@ -322,6 +322,7 @@ export function changeVoice(state: EpisodeState, voiceId: string | undefined): v
   state.input.voiceId = voiceId || undefined;
   delete state.voice;
   delete state.voiceProviderId;
+  delete state.voiceSalt;
   delete state.lastError;
   invalidateFrom(state, "voice");
 }
