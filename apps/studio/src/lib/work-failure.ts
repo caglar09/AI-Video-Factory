@@ -1,4 +1,4 @@
-import { isMsg, msg, redactMsg, sanitizeWorkText, type Msg, type Text } from "@ys/core";
+import { isMsg, redactFailureRaw, msg, redactMsg, sanitizeWorkText, type Msg, type Text } from "@ys/core";
 import { formatText } from "@ys/core/messages";
 import type { WorkError, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { dashboardErrorDetails, dashboardErrorSummary } from "./dashboard-error";
@@ -82,7 +82,7 @@ function pickNextStepKey(error: WorkError | undefined, work: WorkState): { key: 
 }
 
 /** Hatalı veya takılmış iş için üst özet bilgilerini (ne başarısız oldu, neden, sonraki adım) üretir. */
-export function explainWorkFailure(work: WorkState, status: WorkStatusInfo, locale: Locale): WorkFailureExplanation | null {
+export function describeWorkFailure(work: WorkState, status: WorkStatusInfo, locale: Locale): WorkFailureExplanation | null {
   if (status.status !== "error" && status.status !== "stalled") return null;
   const t = translator(locale);
   const stage = status.status === "stalled" ? (status.stage ?? work.activeStage ?? work.lastError?.stage) : (work.lastError?.stage ?? status.stage);
@@ -117,4 +117,45 @@ export function explainWorkFailure(work: WorkState, status: WorkStatusInfo, loca
     tryAnotherModelHref: tryAnotherModelHref(work),
     ...(next.agentRelated ? { agentSettingsHref: "/settings/agents" } : {}),
   };
+}
+
+export type FailureAction = "retry" | "other-model" | "connections" | "approve-cost" | "wait";
+
+export interface FailureInput {
+  httpStatus?: number;
+  code?: string;
+  stage?: string;
+  service?: string;
+  reason?: string;
+  repeated?: boolean;
+  time?: string;
+  amount?: string;
+}
+
+/** Kart için teknik denemeyi bir cümleye ve bir eyleme dönüştürür. */
+export function explainWorkFailure(input: FailureInput, locale: Locale): { sentence: string; action: FailureAction } {
+  const t = translator(locale);
+  const { httpStatus: status = 0, code = "", repeated, time, amount } = input;
+  const service = input.service ? redactFailureRaw(input.service) : t("jobFailure.service");
+  const reason = input.reason ? redactFailureRaw(input.reason).replace(/\s+/g, " ").slice(0, 160) : "";
+  const result = (key: MessageKey, action: FailureAction, extra: Record<string, string> = {}) => ({
+    sentence: t(key, { service, reason, ...extra }), action,
+  });
+  if (/^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN)$/.test(code)) return result("jobFailure.connection", repeated ? "connections" : "retry");
+  if (status === 408 || /ETIMEDOUT|TIMEOUT/i.test(code) || /timed out|zaman aşımı/i.test(reason)) return result("jobFailure.timeout", "retry");
+  if (status === 401 || status === 403) return result("jobFailure.key", "connections");
+  if (status === 404) return result("jobFailure.model", "other-model");
+  if (status === 413 || code === "reference_limit") return result("jobFailure.reference", "connections");
+  if (status === 429 || code === "quota") return time ? result("jobFailure.quota", "other-model", { time }) : result("jobFailure.quotaUnknown", "other-model");
+  if (status >= 500 && status < 600) return result("jobFailure.down", "retry");
+  if (code === "content_rejected") return result("jobFailure.content", "retry");
+  if (/^(invalid_json|empty_response)$/.test(code)) return result("jobFailure.incomplete", "retry");
+  if (code === "quality_gate") return result(reason ? "jobFailure.quality" : "jobFailure.qualityUnknown", "retry");
+  if (code === "budget") return amount ? result("jobFailure.budget", "approve-cost", { amount }) : result("jobFailure.budgetUnknown", "approve-cost");
+  if (code === "no_provider") return result("jobFailure.noProvider", "connections");
+  if (code === "all_failed") return result(reason ? "jobFailure.allFailed" : "jobFailure.allFailedUnknown", "other-model");
+  if (code === "paid_fallback_off") return result("jobFailure.noPaidFallback", "other-model");
+  if (/ffmpeg/i.test(reason)) return result("jobFailure.local", "wait", { tool: "FFmpeg" });
+  if (/^(ENOSPC|EIO|EROFS)$/.test(code)) return result("jobFailure.local", "wait", { tool: t("jobFailure.disk") });
+  return result("jobFailure.unknown", "retry", { stage: resolveStageLabel(t, input.stage) });
 }

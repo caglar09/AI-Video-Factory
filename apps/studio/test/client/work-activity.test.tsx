@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { msg } from "@ys/core";
 import type { WorkState, WorkStatusInfo } from "@ys/pipeline/light";
-import { explainWorkFailure, resolveStageLabel, tryAnotherModelHref, workErrorDetailText, workErrorSummaryText } from "../../src/lib/work-failure.ts";
+import { describeWorkFailure, resolveStageLabel, tryAnotherModelHref, workErrorDetailText, workErrorSummaryText } from "../../src/lib/work-failure.ts";
 import { ActivityLine, ActivityLog } from "../../src/ui/activity-log.tsx";
 import { WorkLivePanel } from "../../src/ui/work-activity-panel.tsx";
 import { WorkFailureSummary } from "../../src/ui/work-failure-summary.tsx";
@@ -120,12 +120,12 @@ describe("ActivityLog", () => {
 
 describe("work failure explanation and summary", () => {
   it("explains error categories, redacts secrets, and builds tryAnotherModel hooks", () => {
-    expect(explainWorkFailure(baseWork(), { status: "done" }, "en")).toBeNull();
+    expect(describeWorkFailure(baseWork(), { status: "done" }, "en")).toBeNull();
     expect(resolveStageLabel((k) => k, undefined)).toBe("work.fail.genericStage");
     expect(resolveStageLabel((k) => k, "custom_stage")).toBe("custom_stage");
     expect(resolveStageLabel((k) => (k === "stage.script" ? "Script" : k), "script")).toBe("Script");
 
-    const stalledFallback = explainWorkFailure(
+    const stalledFallback = describeWorkFailure(
       baseWork({
         activeStage: undefined,
         lastError: { stage: "prompt", message: "prev", at: "t" },
@@ -138,17 +138,17 @@ describe("work failure explanation and summary", () => {
     expect(stalledFallback.provider).toBe("fal:log");
     expect(stalledFallback.model).toBe("claude-x");
 
-    const errorNoLastErr = explainWorkFailure(baseWork({ lastError: undefined }), { status: "error" }, "en")!;
+    const errorNoLastErr = describeWorkFailure(baseWork({ lastError: undefined }), { status: "error" }, "en")!;
     expect(errorNoLastErr.reason).toBeTruthy();
 
-    const emptyParamFallback = explainWorkFailure(
+    const emptyParamFallback = describeWorkFailure(
       baseWork({ lastError: { stage: "generate", message: "", text: msg("gw.text", { text: "" }), at: "t" } }),
       { status: "error", stage: "generate" },
       "tr",
     )!;
     expect(emptyParamFallback.reason).toBe(tr("dashboard.errorFallback"));
 
-    const errorEmptyMsg = explainWorkFailure(baseWork({ lastError: { stage: "generate", message: "   ", at: "t" } }), { status: "error" }, "en")!;
+    const errorEmptyMsg = describeWorkFailure(baseWork({ lastError: { stage: "generate", message: "   ", at: "t" } }), { status: "error" }, "en")!;
     expect(errorEmptyMsg.reason).toBeTruthy();
 
     const cases: Array<{ err: WorkState["lastError"]; expectedNext: RegExp; agentLink?: boolean }> = [
@@ -162,7 +162,7 @@ describe("work failure explanation and summary", () => {
 
     for (const c of cases) {
       const work = baseWork({ lastError: c.err });
-      const exp = explainWorkFailure(work, { status: "error", stage: c.err!.stage }, "en")!;
+      const exp = describeWorkFailure(work, { status: "error", stage: c.err!.stage }, "en")!;
       expect(exp.nextStep).toMatch(c.expectedNext);
       expect(exp.reason).not.toContain("tok123");
       expect(exp.reason).not.toContain("secret_999");
