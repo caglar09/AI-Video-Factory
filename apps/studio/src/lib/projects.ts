@@ -96,7 +96,8 @@ function workHref(work: WorkState, episodeExists: boolean, hasOutputs: boolean):
   }
   if (work.kind === "model3d") return `/projects/${work.projectId}/works/${work.id}`;
   if (work.kind === "game-asset") return `/projects/${work.projectId}/works/${work.id}`;
-  if (work.kind === "character") return typeof work.input.characterId === "string" ? `/characters/${work.input.characterId}` : "/characters";
+  // "İşi aç" log ve ilerleme için iş sayfasına gider; karakter sayfasında log yoktur.
+  if (work.kind === "character") return `/projects/${work.projectId}/works/${work.id}`;
   return hasOutputs ? `/library?projectId=${work.projectId}` : undefined;
 }
 

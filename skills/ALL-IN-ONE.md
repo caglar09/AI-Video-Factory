@@ -60,7 +60,7 @@ Every episode also yields: `.srt` subtitles, a 1280×720 thumbnail, a YouTube pa
 
 ## Cost rules to respect
 
-- Vector mode uses no image or video API: only agents plus TTS. It is the cheapest mode.
+- Vector mode uses no image or video API: only agents plus TTS. The estimate shows the real cost.
 - Still, mixed and animated modes pay for images (and clips). Check the estimate first.
 - Free actions: estimates, `plan`, `doctor`, playing the timeline in the browser, re-rendering with changed captions/sfx/music, Short render, thumbnail.
 - Never run commands that spend money (generation, `episode run`, `photo new` without `--dry-run`) unless the user asked for that run. Use estimates and `--dry-run` first.
@@ -163,7 +163,7 @@ The main product: a narrated video on any subject, 16:9 or 9:16, with script, vo
 
 | Mode | `--motion` | How it looks | Paid APIs |
 |---|---|---|---|
-| **Vector drawing (agent only)** | `vector` | A Claude agent draws characters, places and props as SVG; code rigs and animates them (gestures, lip sync, camera, transitions). Most controllable, cheapest | none for pictures; TTS only |
+| **Vector drawing (agent only)** | `vector` | A Claude agent draws characters, places and props as SVG; code rigs and animates them (gestures, lip sync, camera, transitions). Most controllable, no image or video API | none for pictures; TTS only |
 | **Living stills + effects** | `still` (default if `--clips` is 0) | Generated images with Ken Burns motion and ambience layers (rain, fog, dust, light) | image API |
 | **Mixed** | `mixed` (`--clips 0.2` = 20 % clips) | Stills plus AI video clips on key moments | image + video API |
 | **Fully animated** | `animated` | An AI clip for every shot | image + video API |

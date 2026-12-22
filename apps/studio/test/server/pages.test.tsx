@@ -662,6 +662,20 @@ describe("Karakterler sayfası", () => {
     expect(await html(CharactersPage())).toContain('data-job="null"');
   });
 
+  it("çizimi olmayan karakter kartında kimlik kartının ön yüzü, yoksa ilk örnek fotoğraf önizleme olur", async () => {
+    const repository = new CharacterRepository(fake.store);
+    const seed = { media: "image" as const, mimeType: "image/png", source: { kind: "character" as const, projectId: "p", workId: "w", stage: "generate" }, characterIds: [], tags: [] };
+    const front = await addGalleryItem(fake.store, new Uint8Array([71]), { ...seed, title: "Front" });
+    const photo = await addGalleryItem(fake.store, new Uint8Array([72]), { ...seed, title: "Photo" });
+    const withCard = await repository.create({ name: "Kartlı", description: "x" });
+    await repository.saveIdentityCard(withCard.id, { id: "c1", characterId: withCard.id, views: { front: front.id }, expressions: [], poses: [], status: "draft", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    await repository.create({ name: "Fotoğraflı", description: "x", referenceItemIds: [photo.id] });
+    await repository.create({ name: "Boş", description: "x" });
+    const h = await html(CharactersPage());
+    expect(h).toContain(front.key);
+    expect(h).toContain(photo.key);
+  });
+
   it("yeni video formuna yalnız paketli (seçilebilir) karakterler gider", async () => {
     const args = { params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({}) };
     expect(await html(CreateKindPage(args))).toContain('data-bank=""');
@@ -853,6 +867,8 @@ describe("Araçlar", () => {
     expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: outputPhoto.id }) }))).toContain("/api/assets/gallery/blobs/");
     const character = await repo.createWork(project.id, "character", { characterId: "mira", budgetUsd: 1 });
     expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: character.id }) }))).toContain('href="/characters/mira"');
+    const brokenCharacter = await repo.createWork(project.id, "character", { characterId: "../bad" });
+    expect(text(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: brokenCharacter.id }) })))).toContain("../bad");
     const unnamedCharacter = await repo.createWork(project.id, "character", {});
     expect(text(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: unnamedCharacter.id }) })))).toContain(unnamedCharacter.id);
     const model = await repo.createWork(project.id, "model3d", { prompt: "Model" });

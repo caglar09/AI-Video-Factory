@@ -2,7 +2,7 @@
 
 import { Clapperboard, Trash2, Upload } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { VOICES } from "../lib/voices";
 import { useI18n } from "./locale-provider";
 import { ToolFlow } from "../ui/tool-flow";
@@ -17,6 +17,8 @@ interface Item {
   status: "uploading" | "done" | "error";
   key?: string;
   error?: string;
+  /** Galeriden eklendiyse galeri öğesinin kimliği. */
+  gallery?: string;
 }
 interface GalleryPhoto { id: string; key: string; title?: string; mimeType: string; media: string }
 
@@ -48,6 +50,8 @@ export function FootageForm({ projectId }: { projectId?: string }) {
   const [next, setNext] = useState(1);
   const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhoto[]>([]);
   const [selectedGalleryId, setSelectedGalleryId] = useState("");
+  // Aynı galeri resmi iki kez eklenmesin (geliştirme modunda efekt iki kez çalışır; proje değişince de yeniden tarar).
+  const addedGallery = useRef(new Set<string>());
 
   useEffect(() => {
     if (!projectId) return;
@@ -62,27 +66,33 @@ export function FootageForm({ projectId }: { projectId?: string }) {
     }).catch(() => setGalleryPhotos([]));
   }, [projectId]);
 
-  async function add(files: File[]) {
-    const fresh = files.map((file, i) => ({ id: next + i, file, status: "uploading" as const }));
+  async function add(files: File[], gallery?: string) {
+    const fresh = files.map((file, i) => ({ id: next + i, file, status: "uploading" as const, ...(gallery ? { gallery } : {}) }));
     setNext(next + files.length);
     setItems((list) => [...list, ...fresh]);
     // Sırayla: büyük videolar aynı anda yüklenince sunucunun belleği şişmesin.
     for (const item of fresh) {
       const res = await uploadFile(item.file);
+      // Yüklenemeyen galeri fotoğrafı yeniden eklenebilsin.
+      if (!("key" in res) && gallery) addedGallery.current.delete(gallery);
       setItems((list) => list.map((x) => (x.id === item.id ? { ...x, ...("key" in res ? { status: "done", key: res.key } : { status: "error", error: res.error }) } : x)));
     }
   }
 
   async function addGallery(item: GalleryPhoto) {
     setSelectedGalleryId("");
+    // Aynı galeri resmi menüden ya da ?ref= ile iki kez eklenmesin; listeden silinen ya da yüklenemeyen yeniden eklenebilir.
+    if (addedGallery.current.has(item.id)) return;
+    addedGallery.current.add(item.id);
     try {
       const url = "/api/assets/" + item.key.split("/").map(encodeURIComponent).join("/");
       const response = await fetch(url);
       if (!response.ok) throw new Error(t("footage.galleryFailed"));
       const title = item.title?.replace(/\.[a-z\d]+$/i, "") ?? item.id;
       const file = new File([await response.blob()], title + "." + item.mimeType.split("/")[1], { type: item.mimeType });
-      await add([file]);
+      await add([file], item.id);
     } catch (cause) {
+      addedGallery.current.delete(item.id);
       setError(cause instanceof Error ? cause.message : t("footage.galleryFailed"));
     }
   }
@@ -158,7 +168,7 @@ export function FootageForm({ projectId }: { projectId?: string }) {
                   <span className={`shrink-0 text-xs ${i.status === "error" ? "text-bad" : "text-muted"}`}>
                     {i.status === "error" ? i.error : t(i.status === "done" ? "footage.uploaded" : "footage.uploading")}
                   </span>
-                  <button type="button" aria-label={t("footage.remove")} className="shrink-0 text-muted hover:text-bad" disabled={i.status === "uploading"} onClick={() => setItems((list) => list.filter((x) => x.id !== i.id))}>
+                  <button type="button" aria-label={t("footage.remove")} className="shrink-0 text-muted hover:text-bad" disabled={i.status === "uploading"} onClick={() => { if (i.gallery) addedGallery.current.delete(i.gallery); setItems((list) => list.filter((x) => x.id !== i.id)); }}>
                     <Trash2 size={14} />
                   </button>
                 </li>

@@ -1,4 +1,4 @@
-import { CHARACTER_BANK_ID, CharacterRepository, listLibraryCharacters, summarizeSeries } from "@ys/pipeline/light";
+import { CHARACTER_BANK_ID, CharacterRepository, listGallery, listLibraryCharacters, summarizeSeries } from "@ys/pipeline/light";
 import { getI18n } from "../../lib/locale";
 import { getJob, repo, store } from "../../lib/server";
 import { CharacterLibrary } from "./character-library";
@@ -10,7 +10,15 @@ export const dynamic = "force-dynamic";
 export default async function CharactersPage() {
   const characterRepo = new CharacterRepository(store());
   const [characters, list, { t }, shared] = await Promise.all([listLibraryCharacters(store()), repo().summaries(), getI18n(), characterRepo.list()]);
-  const unified = await Promise.all(shared.map(async (character) => ({ ...character, identityCard: await characterRepo.getIdentityCard(character.id) })));
+  const gallery = await listGallery(store()).catch(() => []);
+  const keyOf = new Map(gallery.map((item) => [item.id, item.key]));
+  // Kartta, çizim yoksa kimlik kartının ön yüzü ya da ilk örnek fotoğraf gösterilir (boş kutu yerine).
+  const unified = await Promise.all(shared.map(async (character) => {
+    const identityCard = await characterRepo.getIdentityCard(character.id);
+    const previewId = identityCard?.views.front ?? identityCard?.views.side ?? character.referenceItemIds[0];
+    const previewKey = previewId ? keyOf.get(previewId) : undefined;
+    return { ...character, identityCard, ...(previewKey ? { previewKey } : {}) };
+  }));
   return (
     <div className="grid gap-6">
       <div>

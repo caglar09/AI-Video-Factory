@@ -10,7 +10,7 @@ import { CharacterRepository } from "../src/characters.ts";
 import { addGalleryItem, listGallery, ProjectRepo, runWork } from "../src/works.ts";
 
 const guessAgent = vi.hoisted(() => vi.fn(async () => ({ data: { guess: "Mina portrait", confidence: 9 }, name: "asset-guess", model: "fake", costUsd: 0.01, durationMs: 1 })));
-const gateAgent = vi.hoisted(() => vi.fn(async (input?: { references?: unknown[] }) => ({ data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 })));
+const gateAgent = vi.hoisted(() => vi.fn(async (input?: { references?: unknown[] }) => ({ data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: null as number | null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 })));
 const FakeAgentError = vi.hoisted(() => class FakeAgentError extends Error { costUsd = 0.02; model = "fake"; agent = "asset-guess"; });
 vi.mock("@ys/agents", () => ({ AgentError: FakeAgentError, assetGuess: guessAgent, assetGate: gateAgent }));
 
@@ -47,6 +47,30 @@ describe("character identity work", () => {
     await module.stages.identity!(work, { signal: undefined });
     expect(onAgentResult).toHaveBeenCalledTimes(22);
     expect(generate).toHaveBeenCalledTimes(11);
+  });
+
+  it.each([
+    ["a single-reference provider", async () => 1, 1],
+    ["an unlimited provider", async () => undefined, 3],
+    ["an unknown limit", async () => { throw new Error("routing failed"); }, 3],
+  ])("trims identity refs to the first provider's reference limit (%s)", async (_name, refLimit, expectedMax) => {
+    const s = store();
+    const projectRepo = new ProjectRepo(s);
+    const project = await projectRepo.create("Identity limit");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Short dark hair", distinctive: ["silver earrings"] });
+    let sequence = 0;
+    const sent: number[] = [];
+    const generate = vi.fn(async (request: { refs?: unknown[] }) => {
+      sent.push(request.refs?.length ?? 0);
+      const key = `assets/identity/${sequence++}.png`;
+      await s.put(key, new Uint8Array([sequence]));
+      return { providerId: "fake:image", costMicros: 10, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+    const work = await projectRepo.createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 2 }));
+    await runWork(s, work, CharacterWorkModule({ store: s, gateway: { generate, refLimit } as unknown as Pick<MediaGateway, "generate">, onAgentResult: vi.fn() }));
+    expect(Math.max(...sent)).toBeLessThanOrEqual(expectedMax);
+    if (expectedMax === 1) expect(sent.slice(1).every((count) => count === 1)).toBe(true);
+    else expect(Math.max(...sent)).toBe(3);
   });
 
   it("retries a low identity score only up to QUALITY_GATE.maxDraws", async () => {
@@ -341,5 +365,90 @@ describe("character identity work", () => {
     const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
     await runWork(s, work, module, { until: "references" });
     await expect(runWork(s, work, module, { only: "generate" })).rejects.toThrow("sadakat puanı");
+  });
+
+  it("puts identity-card images before the user's photos when only three references fit, and logs a trimmed reference list", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Card first");
+    const seed = await new ProjectRepo(s).createWork(project.id, "character", {});
+    const refs = [];
+    for (const byte of [101, 102, 103, 104]) refs.push((await addGalleryItem(s, new Uint8Array([byte]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: seed.id, stage: "generate" }, characterIds: [], tags: [] })).id);
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket", referenceItemIds: refs });
+    gateAgent.mockImplementation(async (input) => ({ data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+    let sequence = 0;
+    const sent: number[][] = [];
+    const generate = vi.fn(async (request: { refs?: { bytes: Uint8Array }[] }) => {
+      sent.push((request.refs ?? []).map((ref) => ref.bytes[0]!));
+      const key = `assets/card-first/${sequence++}.png`;
+      await s.put(key, new Uint8Array([sequence]));
+      return { providerId: "fake:image", costMicros: 1, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 2 }));
+    const log = vi.fn();
+    const module = CharacterWorkModule({ store: s, gateway: { generate, refLimit: async () => 2 } as unknown as Pick<MediaGateway, "generate">, onAgentResult: vi.fn() });
+    await runWork(s, work, module, { until: "references" });
+    await module.stages.generate!(work, { signal: undefined, log });
+    // İlk kare yalnızca kullanıcı fotoğraflarıyla; sonrakilerde önce kart görseli gelir.
+    expect(sent[0]).toEqual([101, 102]);
+    expect(sent[1]![0]).toBe(1);
+    expect(sent.every((bytes) => bytes.length <= 2)).toBe(true);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ text: expect.objectContaining({ key: "log.character.refsTrimmed" }) }));
+  });
+
+  it.each([
+    ["three references", 3],
+    ["one reference", 1],
+  ])("orders references front, first photo, rest and applies the limit in that order (%s)", async (_name, limit) => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Order");
+    const seed = await new ProjectRepo(s).createWork(project.id, "character", {});
+    const refs = [];
+    for (const byte of [101, 102, 103, 104]) refs.push((await addGalleryItem(s, new Uint8Array([byte]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: seed.id, stage: "generate" }, characterIds: [], tags: [] })).id);
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket", referenceItemIds: refs });
+    gateAgent.mockImplementation(async (input) => ({ data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: 8, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+    let sequence = 0;
+    const sent: number[][] = [];
+    const generate = vi.fn(async (request: { refs?: { bytes: Uint8Array }[] }) => {
+      sent.push((request.refs ?? []).map((ref) => ref.bytes[0]!));
+      const key = `assets/order/${sequence++}.png`;
+      await s.put(key, new Uint8Array([sequence]));
+      return { providerId: "fake:image", costMicros: 1, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 2, providerId: "fake:image" }));
+    const module = CharacterWorkModule({ store: s, gateway: { generate, refLimit: async () => limit } as unknown as Pick<MediaGateway, "generate">, onAgentResult: vi.fn() });
+    await runWork(s, work, module);
+    // 4. görsel: ön yüz yüklü, fotoğraf düşmemeli (sınır 3); sınır 1 ise yalnızca ön yüz gider.
+    expect(sent[3]).toEqual(limit === 3 ? [1, 101, 2] : [1]);
+    expect(Math.max(...sent.map((bytes) => bytes.length))).toBeLessThanOrEqual(limit);
+  });
+
+  it("retries once with a single reference when the multi-reference request fails, and logs why", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Retry refs");
+    const seed = await new ProjectRepo(s).createWork(project.id, "character", {});
+    const refs = [];
+    for (const byte of [101, 102]) refs.push((await addGalleryItem(s, new Uint8Array([byte]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: seed.id, stage: "generate" }, characterIds: [], tags: [] })).id);
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket", referenceItemIds: refs });
+    gateAgent.mockImplementation(async (input) => ({ data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+    let calls = 0;
+    const generate = vi.fn(async (request: { refs?: unknown[] }) => {
+      calls += 1;
+      if ((request.refs?.length ?? 0) > 1) throw new Error("no provider supports 2 refs");
+      const key = `assets/retry-refs/${calls}.png`;
+      await s.put(key, new Uint8Array([calls]));
+      return { providerId: "fake:image", costMicros: 1, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 2 }));
+    const log = vi.fn();
+    const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate">, onAgentResult: vi.fn() });
+    await runWork(s, work, module, { until: "references" });
+    await module.stages.generate!(work, { signal: undefined, log });
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ text: expect.objectContaining({ key: "log.character.refsRetry" }) }));
+    // İptal edilmiş işte yeniden denenmez.
+    const aborted = new AbortController();
+    const failing = CharacterWorkModule({ store: s, gateway: { generate: vi.fn(async () => { aborted.abort(); throw new Error("boom"); }) } as unknown as Pick<MediaGateway, "generate"> });
+    const other = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: (await new CharacterRepository(s).create({ name: "Zed", description: "x", referenceItemIds: refs })).id, budgetUsd: 2 }));
+    await runWork(s, other, failing, { until: "references" });
+    await expect(failing.stages.generate!(other, { signal: aborted.signal })).rejects.toThrow();
   });
 });

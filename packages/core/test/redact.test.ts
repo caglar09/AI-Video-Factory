@@ -87,7 +87,7 @@ describe("secret redaction helpers", () => {
     });
     expect(redactMsg(msg("agent.apiError", { agent: "writer", status: " 500", result: JSON.stringify({ message: "Overloaded", raw: "secret" }) }))).toEqual({
       key: "agent.apiError",
-      params: { agent: "writer", status: " 500", result: "Overloaded" },
+      params: { agent: "writer", status: " 500", result: { key: "gw.reason", params: { text: "Overloaded" } } },
     });
     expect(safeErrorText(new Error('HTTP 400 {"error":{"message":"Bad arg"},"prompt":"leaked"}'))).toBe("HTTP 400: Bad arg");
     expect(safeErrorText(new Error('HTTP 502 {"prompt":"leaked"}'))).toBe("HTTP 502");
@@ -120,4 +120,29 @@ describe("secret redaction helpers", () => {
     }
     expect(redactSecrets("fal_key_custom_123456")).toBe("fal_key_custom_123456");
   });
+
+  it("keeps the reason of an ACP session/prompt failure and does not mistake the method name for a prompt echo", () => {
+    expect(safeErrorText(new Error("ACP request session/prompt: Internal error: quota exhausted"))).toBe("ACP request session/prompt: Internal error: quota exhausted");
+    expect(safeErrorText("prompt: echoed")).toEqual({ key: "gw.noDetails" });
+    expect(safeErrorText("x_prompt: echoed")).not.toEqual({ key: "gw.noDetails" });
+  });
+
+  it("extracts agent API results: JSON after the status, known plain texts, hides the rest", () => {
+    const first = (value: string) => redactMsg(msg("agent.apiError", { agent: "writer", status: "", result: value }));
+    const result = (value: string) => (first(value).params as { result: unknown }).result;
+    const reason = (text: string) => ({ key: "gw.reason", params: { text } });
+    expect(result('API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 250000 tokens"}}')).toEqual(reason("API Error: 400: prompt is too long: 250000 tokens"));
+    expect(result("Not logged in · Please run /login")).toEqual(reason("Not logged in · Please run /login"));
+    expect(JSON.stringify(result("Claude usage limit reached. Your limit resets at 5pm"))).toContain("usage limit reached");
+    expect(result("Prompt is too long\nsecond line")).toEqual(reason("Prompt is too long"));
+    expect(result("some unknown model output with the user's secret story")).toEqual({ key: "gw.rawOutput" });
+    expect(result("usage limit <html>x</html>")).toEqual({ key: "gw.rawOutput" });
+    expect(result('{"prompt":"leaked"}')).toEqual({ key: "gw.rawOutput" });
+    expect(result("  ")).toBe("");
+    // İkinci süzgeçte (günlük, hata ekranı) aynı neden görünür kalır.
+    const once = first('API Error: 400 {"error":{"message":"Bad arg"}}');
+    expect(redactMsg(once)).toEqual(once);
+    expect(redactMsg(redactMsg(msg("agent.apiError", { agent: "w", status: "", result: "unknown stuff" })))).toEqual(redactMsg(msg("agent.apiError", { agent: "w", status: "", result: "unknown stuff" })));
+  });
+
 });

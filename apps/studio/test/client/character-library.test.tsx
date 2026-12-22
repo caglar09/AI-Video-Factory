@@ -13,7 +13,7 @@ vi.mock("../../src/app/characters/character-bank", () => ({ CharacterBank: () =>
 vi.mock("../../src/app/characters/character-studio", () => ({ CharacterStudio: () => <div data-testid="create-form" data-create-form="identity" /> }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); router.refresh.mockClear(); });
-type LibraryChar = SharedCharacter & { identityCard: { status: "draft" | "ready" } | null };
+type LibraryChar = SharedCharacter & { identityCard: { status: "draft" | "ready" } | null; previewKey?: string };
 const studio = (id: string, extra: Partial<LibraryChar> = {}) => ({ id, name: id, description: `Appearance ${id}`, distinctive: [], source: { type: "studio" as const }, referenceItemIds: [], identityCard: null, ...extra });
 const draft = { id: "card", characterId: "mina", views: {}, expressions: [], poses: [], status: "draft" as const, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } satisfies CharacterIdentityCard;
 
@@ -146,6 +146,20 @@ describe("unified character library", () => {
     renderIn(<CharacterDetail character={studio("mina")} card={draft} identityItems={[]} usedIn={[]} packs={[{ id: "flat-explainer", name: "Flat" }]} />);
     fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
     expect(await screen.findByText(tr("characters.drawingFailed"))).toBeTruthy();
+  });
+
+  it("shows the identity-card front instead of an empty box when there is no video drawing", () => {
+    const { container } = renderIn(<CharacterLibrary characters={[studio("mina", { previewKey: "gallery/blobs/front.png" }), studio("empty")]} />);
+    expect(screen.getByAltText("mina").getAttribute("src")).toBe("/api/assets/gallery/blobs/front.png");
+    expect(container.querySelectorAll("div.h-44")).toHaveLength(1);
+  });
+
+  it("lists the character's own generation jobs with status and a log link, apart from where it is used", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ uses: [], jobs: [{ key: "j1", href: "/projects/p/works/w1", title: "Proje · 5dd10ebd", kind: "character", status: "stalled" }, { key: "j2", href: "/projects/p/works/w2", title: "Proje · 7", kind: "character" }], truncated: false })));
+    renderIn(<CharacterDetail character={studio("mina")} card={null} identityItems={[]} usedIn={[]} usageUrl="/api/characters/studio/mina/usage" packs={[]} />);
+    expect(await screen.findByText(tr("characters.jobs"))).toBeTruthy();
+    expect(screen.getByRole("link", { name: new RegExp(`Proje · 5dd10ebd · ${tr("work.status.stalled")}`) }).getAttribute("href")).toBe("/projects/p/works/w1");
+    expect(screen.getAllByRole("link", { name: new RegExp(tr("characters.jobLog")) })).toHaveLength(2);
   });
 
   it("loads usage on demand, displays truncated results and reports an API failure", async () => {

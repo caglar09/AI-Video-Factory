@@ -332,7 +332,7 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     }), { only: "prompt" })).rejects.toThrow();
     expect(promptFailWork.lastError).toMatchObject({ stage: "prompt", model: "claude-haiku-5-5", text: { key: "agent.apiError" } });
     expect(promptFailWork.lastError?.message).toContain("503");
-    expect(promptFailWork.lastError?.message).toContain("ayrıntı yok");
+    expect(promptFailWork.lastError?.message).toContain("ayrıntı gizlendi");
     expect(JSON.stringify(promptFailWork.lastError)).not.toContain("opaque provider response");
     expect(promptFailWork.activity?.some((entry) => entry.level === "error" && entry.text?.key === "log.work.agentFailed")).toBe(true);
   });
@@ -475,7 +475,9 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     expect(workStatus(staleLocked, { locked: true, now: baseTime })).toEqual({ status: "stalled", stage: "generate" });
     expect(workStatus(staleLocked, { now: baseTime })).toEqual({ status: "stalled", stage: "generate" });
     expect(workStatus({ ...staleLocked, heartbeatAt: undefined, createdAt: new Date(baseTime - STALL_AFTER_MS - 1000).toISOString() }, { now: baseTime })).toEqual({ status: "stalled", stage: "generate" });
-    expect(workStatus({ ...fresh, heartbeatAt: undefined, createdAt: new Date(baseTime - 60_000).toISOString() }, { now: baseTime })).toEqual({ status: "draft", stage: "generate" });
+    // Etkin aşama var ama iş de kilit de yoksa süreç ölmüştür: zaman aşımı beklenmeden "durdu".
+    expect(workStatus({ ...fresh, heartbeatAt: undefined, createdAt: new Date(baseTime - 60_000).toISOString() }, { now: baseTime })).toEqual({ status: "stalled", stage: "generate" });
+    expect(workStatus({ ...fresh, activeStage: undefined }, { now: baseTime })).toEqual({ status: "draft", stage: "generate" });
   });
 
   it("handles unknown stage/gate names, undefined wrapper logs, budget skips, agent retries, touch(), and invalid gallery index entries", async () => {
