@@ -1,0 +1,106 @@
+import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listGallery, ProjectRepo } from "@ys/pipeline/light";
+import { resetStudio } from "./fakes.ts";
+
+// Resim yükleme ucu (F9): footage ucuyla aynı güvenlik denetimleri; imza, boy, köken ve proxy kuralı.
+vi.mock("server-only", () => ({}));
+
+await vi.hoisted(async () => {
+  const { tempRoot } = await import("./fakes.ts");
+  process.env.YS_ROOT = tempRoot();
+  delete process.env.STORE;
+  delete process.env.LEDGER;
+});
+
+const server = await import("../../src/lib/server.ts");
+const upload = await import("../../src/app/api/gallery/upload/route.ts");
+const { proxy } = await import("../../src/proxy.ts");
+
+const TR = { "accept-language": "tr-TR,tr;q=0.9" };
+const PNG = (() => {
+  const b = new Uint8Array(40);
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 8, 0, 0, 0, 4]);
+  return b;
+})();
+const send = (body: BodyInit | null, headers: Record<string, string>, query = "") =>
+  upload.POST(new Request(`http://localhost:3100/api/gallery/upload${query}`, { method: "POST", body, headers: { ...TR, ...headers } }));
+const errorOf = async (res: Response) => ((await res.json()) as { error: string }).error;
+
+beforeEach(() => resetStudio());
+afterEach(() => vi.restoreAllMocks());
+
+describe("resim yükleme ucu", () => {
+  it("imzası uyan PNG galeriye yazılır; cevap kayıttır, projesiz görünür", async () => {
+    const res = await send(PNG, { "content-type": "image/png", "x-file-name": encodeURIComponent("klasör/Gün doğumu.png") });
+    expect(res.status).toBe(200);
+    const { item } = (await res.json()) as { item: { id: string; key: string; title: string; width: number; height: number; source: { projectId: string; stage: string } } };
+    expect(item).toMatchObject({ title: "klasör_Gün doğumu", width: 8, height: 4, source: { projectId: "projesiz", stage: "upload" } });
+    expect(await server.store().get(item.key)).toEqual(PNG);
+    expect((await listGallery(server.store(), { projectless: true })).map((i) => i.id)).toContain(item.id);
+  });
+
+  it("?project= verilince o projeye, olmayan projede 404", async () => {
+    const project = await new ProjectRepo(server.store()).create("Yükleme projesi");
+    const ok = await send(PNG, { "content-type": "image/png", "x-file-name": "a.png" }, `?project=${project.id}`);
+    expect(((await ok.json()) as { item: { source: { projectId: string } } }).item.source.projectId).toBe(project.id);
+    const missing = await send(PNG, { "content-type": "image/png", "x-file-name": "a.png" }, "?project=yok-boyle");
+    expect(missing.status).toBe(404);
+    const bad = await send(PNG, { "content-type": "image/png", "x-file-name": "a.png" }, "?project=..%2Fx");
+    expect(bad.status).toBe(400);
+  });
+
+  it("yanlış imza (PNG uzantılı HTML), izinsiz uzantı, adsız, bozuk ad ve gövdesiz istek reddedilir", async () => {
+    const before = (await server.store().list("gallery/items/")).length;
+    const reject = async (body: BodyInit | null, name: string | undefined) => {
+      const res = await send(body, { "content-type": "image/png", ...(name === undefined ? {} : { "x-file-name": name }) });
+      expect(res.status).toBe(400);
+      return errorOf(res);
+    };
+    expect(await reject("<!doctype html><script>alert(1)</script>", "kedi.png")).toContain("Bu dosya resim değil ya da bozuk: kedi.png");
+    expect(await reject(PNG, "kedi.svg")).toContain("kedi.svg");
+    expect(await reject(PNG, "video.mp4")).toContain("video.mp4");
+    expect(await reject(PNG, undefined)).toContain(": ?");
+    expect(await reject(PNG, "%E0%A4%A")).toContain(": ?");
+    expect(await reject(null, "a.png")).toContain("a.png");
+    expect(await server.store().list("gallery/items/")).toHaveLength(before);
+  });
+
+  it("20 MB'tan büyük dosya: bildirilen boy ya da okunan gövde 413", async () => {
+    const declared = await send(PNG, { "content-type": "image/png", "x-file-name": "a.png", "content-length": String(20 * 1024 * 1024 + 1) });
+    expect(declared.status).toBe(413);
+    expect(await errorOf(declared)).toContain("Resim çok büyük: a.png (en çok 20 MB)");
+    const big = new Uint8Array(20 * 1024 * 1024 + 1);
+    big.set(PNG);
+    const before = (await server.store().list("gallery/items/")).length;
+    const streamed = await send(big, { "content-type": "image/png", "x-file-name": "a.png" });
+    expect(streamed.status).toBe(413);
+    expect(await server.store().list("gallery/items/")).toHaveLength(before);
+  });
+
+  it("bildirilen boydan kısa gövde saklanmaz; depo hatası 500", async () => {
+    const res = await send(PNG, { "content-type": "image/png", "x-file-name": "a.png", "content-length": "100" });
+    expect(res.status).toBe(400);
+    expect(await errorOf(res)).toContain(`Yükleme eksik geldi: a.png (${PNG.length}/100 bayt)`);
+    vi.spyOn(server.store(), "put").mockRejectedValueOnce(new Error("disk dolu"));
+    expect((await send(PNG, { "content-type": "image/png", "x-file-name": "a.png" })).status).toBe(500);
+  });
+
+  it("proxy: yalnız bu uçta ve yalnız resim türüne açar; çapraz köken ve yabancı ad reddedilir", () => {
+    const call = (path: string, type: string, extra: Record<string, string> = {}) =>
+      proxy(new NextRequest(`http://localhost:3100${path}`, { method: "POST", headers: { host: "localhost:3100", "content-type": type, ...extra } }));
+    const passed = (r: Response) => r.headers.get("x-middleware-next") === "1";
+    expect(passed(call("/api/gallery/upload", "image/png"))).toBe(true);
+    expect(passed(call("/api/gallery/upload", "IMAGE/WEBP; q=1"))).toBe(true);
+    expect(passed(call("/api/gallery/upload", "image/jpeg", { origin: "http://localhost:3100", "sec-fetch-site": "same-origin" }))).toBe(true);
+    for (const type of ["video/mp4", "application/octet-stream", "text/html", "image/svg+xml", "multipart/form-data"]) expect(call("/api/gallery/upload", type).status).toBe(415);
+    expect(call("/api/gallery/uploads", "image/png").status).toBe(415);
+    expect(call("/api/gallery", "image/png").status).toBe(415);
+    expect(call("/api/gallery/upload", "image/png", { origin: "http://evil.example", "sec-fetch-site": "cross-site" }).status).toBe(403);
+    expect(call("/api/gallery/upload", "image/png", { "sec-fetch-site": "same-site" }).status).toBe(403);
+    expect(proxy(new NextRequest("http://evil.example/api/gallery/upload", { method: "POST", headers: { host: "evil.example:3100", origin: "http://evil.example:3100", "content-type": "image/png" } })).status).toBe(403);
+    // Footage ucunun kuralı değişmedi.
+    expect(passed(call("/api/footage", "video/mp4"))).toBe(true);
+    expect(call("/api/footage", "text/plain").status).toBe(415);
+  });
+});

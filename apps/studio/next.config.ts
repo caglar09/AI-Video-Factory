@@ -4,9 +4,10 @@ import { CONNECTIONS_HREF, MODELS_HREF, PROJECT_TABS } from "./src/lib/routes";
 /**
  * Footage yüklemesi (api/footage) gövdeyi dosyanın kendisi olarak gönderir. Proxy çalışan her isteğin gövdesi Next
  * tarafından kopyalanır ve varsayılan 10 MB'ta sessizce kesilir (16.4.5, `proxyClientMaxBodySize`): büyük video kesik
- * kaydedilirdi. Sınır yükleme sınırının biraz üstünde; asıl sınırı ve 413'ü uç nokta verir.
+ * kaydedilirdi. Sınır yükleme sınırının biraz üstünde; asıl sınırı ve 413'ü uç nokta verir. Resim yüklemesi
+ * (api/gallery/upload, en çok 20 MB) footage sınırı daha küçük yazılsa da kesilmesin.
  */
-const footageMb = Number(process.env.YS_FOOTAGE_MAX_MB) || 1024;
+const footageMb = Math.max(Number(process.env.YS_FOOTAGE_MAX_MB) || 1024, 20);
 
 const config: NextConfig = {
   // Workspace paketleri derlenmemiş TypeScript kaynağı olarak gelir.
