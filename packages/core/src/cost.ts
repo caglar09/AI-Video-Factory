@@ -15,6 +15,8 @@ export const CostApproval = z.object({
   at: z.string(),
   /** Onay anında harcanmış olan; tavan bunun üstüne eklenir. */
   spentUsd: z.number().nonnegative().optional(),
+  /** Hareket notlu videoda hareketli çekim listesi de onaylandı (plan §7.18, K17). Yeni çekim planı bunu kaldırır. */
+  clips: z.boolean().optional(),
 });
 export type CostApproval = z.infer<typeof CostApproval>;
 
@@ -30,6 +32,10 @@ export const CostRequest = z.object({
   unknownProviders: z.array(z.string()),
   /** Onaydan sonra işi sürdürecek komut (bölümde yalnız tek aşama ya da deneme karesi çalıştırıldıysa farklıdır). */
   retry: z.array(z.string()).optional(),
+  /** Hareket notlu video: sorulan, hareketli çekimlerin kesin tutarıdır. */
+  clips: z.object({ shots: z.number().int().nonnegative(), moving: z.number().int().nonnegative() }).optional(),
+  /** Hareket notlu video, çekimlerden önceki soru: hareketli çekimler bu tutarda yoktur, ayrıca sorulur; en çok bu kadar. */
+  clipUpperUsd: z.number().nonnegative().optional(),
 });
 export type CostRequest = z.infer<typeof CostRequest>;
 

@@ -23,14 +23,14 @@ pnpm studio                                # UI on :3100
 
 ## Episodes
 ```sh
-pnpm ys episode new --topic "…" [--lang tr --minutes 3 --motion vector|still|mixed|animated --tier economy [--budget 10] --clips 0.2 --style "…" --style-pack auto --line flat --voice <id> --vertical --series "S" --presenter <bankId> --with a,b --card c1,c2 --manual --no-qa --no-realism --side-views --world --no-reverse-views --no-set-dressing --no-captions]
+pnpm ys episode new --topic "…" [--lang tr --minutes 3 --look animation|drawing|realistic --motion vector|still|mixed|animated --motion-brief "which shots move" --tier economy [--budget 10] --clips 0.2 --style "…" --style-pack auto --line flat --voice <id> --vertical --series "S" --presenter <bankId> --with a,b --card c1,c2 --manual --no-qa --no-realism --side-views --world --no-reverse-views --no-set-dressing --no-captions]
 pnpm ys episode new --footage a.mp4 --footage b.jpg [--sec 30 --topic … --overlay "…" --no-narration --no-transcribe]
 pnpm ys episode new --youtube <url> [--count 6 --min 20 --max 60 --no-transcribe]
 pnpm ys episode new --film --topic "…" [--sec 30 --vertical --color "#hex" --asset logo.png --narration --voice id]
 pnpm ys episode run <id> [--until <stage>] [--from <stage>] [--only <stage>]   # stages: style story script voice shots keyframes clips timeline render
 pnpm ys episode show <id>                  # status, gates, scenes below the 8 bar
 pnpm ys episode approve <id> script|concept|preview
-pnpm ys episode approve-cost <id>          # approve the asked paid amount once (episode without --budget)
+pnpm ys episode approve-cost <id>          # approve the asked paid amount once (episode without --budget; with a motion note the clips are asked again when the shots are known)
 pnpm ys photo|character|game-asset approve-cost <project> <work>
 pnpm ys episode select <id> c1=2           # pick concept candidate
 pnpm ys episode preview <id>               # test frames from the selected references
@@ -59,7 +59,7 @@ pnpm ys game-asset run <project> <work> [--retry-item 0]; pnpm ys game-asset exp
 pnpm ys model3d new <project> --prompt "…" [--style-pack id --approve]; model3d run|approve <project> <work>
 pnpm ys bank [list]; bank add --name --desc --pack [--line --role --reference]; bank mascot <id> --series "S" [--remove]
 pnpm ys library [--backfill]
-pnpm ys image|video|tts|sfx|music …        # raw gateway calls (paid unless provider is free); use --provider to pin
+pnpm ys image|video|tts|sfx|music …        # raw gateway calls (paid unless provider is free); use --provider to pin. video --episode of a motion-note episode needs its clip approval or --budget
 pnpm ys skills [list|install]              # optional 3D skills for coding sessions
 pnpm ys skills avf [list|install] --agent claude,codex,opencode,antigravity|all [--project] [--dir path]   # installs THESE skills (skills/) into the chosen agent tools
 ```
@@ -72,7 +72,7 @@ Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank refere
 
 | Area | Tools |
 |---|---|
-| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free), `episode_create`, `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script`, `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
+| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aspect`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script`, `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
 | Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list` (`project: "none"`, `work`, `sort`), `gallery_get_image` |
 | Projects | `links_set` (add/remove productions to projects), `project_delete` (`mode: keep|with-works` required; ask the user) |
 | Works | `work_list`, `work_show`, `work_create` (`startRun` false by default), `work_run`, `work_approve`, `work_cancel`, `work_outputs` |

@@ -63,9 +63,9 @@ const series: SeriesSummary[] = [
     episodes: 3,
     videos: 2,
     lastAt: "2026-10-30T00:00:00Z",
-    defaults: { lang: "en", minutes: 5, tier: "premium", motionMode: "vector", stylePack: "flat-explainer", voiceId: "", budgetUsd: 7 },
+    defaults: { lang: "en", minutes: 5, tier: "premium", look: "drawing", aspect: "16:9", motionMode: "vector", stylePack: "flat-explainer", voiceId: "", budgetUsd: 7 },
   },
-  { name: "Bilim Kısa", episodes: 1, videos: 0, lastAt: "2026-10-29T00:00:00Z", defaults: { lang: "de", minutes: 2, tier: "economy", budgetUsd: 4 } },
+  { name: "Bilim Kısa", episodes: 1, videos: 0, lastAt: "2026-10-29T00:00:00Z", defaults: { lang: "de", minutes: 2, tier: "economy", look: "animation", aspect: "16:9", budgetUsd: 4 } },
 ];
 
 describe("NewEpisodeForm", () => {

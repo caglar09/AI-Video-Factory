@@ -15,6 +15,17 @@ The pipeline runs these stages: style → story → script → *approval* → ca
 shots → keyframes → clips → timeline → render → package → short → review. Every stage is idempotent and saves
 after each sub-step, so a failed run resumes where it stopped.
 
+## Look, motion and the motion note
+
+A video starts from one of three looks: **animation** (key moments move), **drawing** (vector) and **realistic** (every
+shot moves, photoreal style, frame check on). The look only fills the motion mode, the style and the frame check; each
+can still be chosen by hand. A project can carry a default look, frame format, language, voice, style and characters; a series' last episode wins over its project.
+
+A **motion note** says which shots move and how ("only the journey scenes; slow, no camera shake"). The director reads it
+with the script and marks the shots; a note that matches nothing leaves the video still and says so in the log. It never
+turns motion on when *None* is chosen, and in *key moments* it never moves more shots than that mode allows. With a note
+and no spending limit, the clips get their own approval once the real number of moving shots is known.
+
 ## Four motion modes
 
 - `vector`: Claude-drawn SVG characters on a rig, animated in code. It needs no image or video API (agents plus speech only); the estimate shows the real cost.

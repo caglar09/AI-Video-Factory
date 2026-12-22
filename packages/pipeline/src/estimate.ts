@@ -1,6 +1,7 @@
-import { DRAFT_REVIEW, MISSING_MODEL_PREFIX, modelFor, msg, parseAcpChoice, SET_PIECES, type AgentRole, type Capability, type ModelSettings, type Msg, type Text } from "@ys/core";
+import { DRAFT_REVIEW, MISSING_MODEL_PREFIX, modelFor, msg, parseAcpChoice, SET_PIECES, type AgentRole, type Capability, type CostRequest, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { applyRoute, billing, noCandidateReason, priceKnown, rankProviders, withJobFallbacks, type GenerationRequest, type MediaGateway, type ProviderAdapter, type RouteChoice, type RoutePolicy } from "@ys/media-gateway";
 import { gateBefore, isApproved, motionModeOf, STAGES, type EpisodeState, type MotionMode, type Stage } from "./state.ts";
+import { clipsNeedOwnApproval } from "./cost-approval.ts";
 import { SHORT } from "./short.ts";
 import { clipSeconds } from "./timing.ts";
 import { REVERSE } from "./variety.ts";
@@ -96,6 +97,8 @@ const PACKAGE = { usd: 0.03, sec: 25 };
 
 /** Aynı anda kaç görsel/klip üretiliyor (pipeline concurrency). */
 const PARALLEL = 3;
+/** "Hepsi"nde ortalama çekim süresi: her klip 5 saniyelik fatura adımına sığsın (yönetmenin kuralı 3–5 sn). */
+const ANIMATED_SHOT_SEC = 4.5;
 const CHARS_PER_WORD = 6.5;
 const WPM_DEFAULT: Record<string, number> = { tr: 115, de: 125, fi: 110, en: 150, es: 155, pt: 150, fr: 150 };
 
@@ -138,6 +141,11 @@ export interface EpisodeEstimate {
   unknownProviders: string[];
   /** Kalan ücretli medya tutarı (bilinen kısım). */
   remainingMediaUsd: number;
+  /**
+   * Hareket notu var ve çekim planı henüz yok: hangi çekimlerin hareketli olacağı bilinmez, tutarlar "en çok"tur. Bu,
+   * bütün çekimler hareketli olursa kliplerin tutarıdır ("Hepsi" ile aynı sayı). Klip fiyatı bilinmiyorsa yoktur.
+   */
+  clipUpperUsd?: number;
   /** Uyarılar: sağlayıcı yok, bütçe yetmiyor… */
   warnings: Text[];
 }
@@ -228,7 +236,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   const voiceMs = state.voice ? Object.values(state.voice).reduce((n, v) => n + v.durationMs, 0) : 0;
   const videoSec = voiceMs > 0 ? voiceMs / 1000 : input.targetSec;
   const minutes = videoSec / 60;
-  const avgShotSec = mode === "animated" ? 4.5 : 5.5;
+  const avgShotSec = mode === "animated" ? ANIMATED_SHOT_SEC : 5.5;
   const shotList = state.shots;
   const shotCount = shotList?.length ?? Math.max(1, Math.round(videoSec / avgShotSec));
 
@@ -463,27 +471,28 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   });
 
   // --- animasyon: çekim süresine göre 5/10 sn klip, sağlayıcının fatura adımıyla
-  const clipShots =
-    mode === "animated"
-      ? (shotList ?? []).map((s) => (s.endMs - s.startMs) / 1000)
-      : (shotList ?? []).filter((s) => s.kind === "ai_clip").map((s) => (s.endMs - s.startMs) / 1000);
-  const clipCount = shotList
-    ? clipShots.length
-    : mode === "animated"
-      ? shotCount
-      : mode === "mixed"
-        ? Math.round(shotCount * input.aiClipRatio)
-        : 0;
-  const durations = shotList ? clipShots : Array.from({ length: clipCount }, () => avgShotSec);
+  // Plan varken seçim ne olursa olsun yalnız hareketli çekimler sayılır (`applyShotMotion` sonucu).
+  const upper = !shotList && Boolean(input.motionBrief) && (mode === "animated" || mode === "mixed");
+  const allCount = Math.max(1, Math.round(videoSec / ANIMATED_SHOT_SEC));
+  const guess = upper
+    ? { n: allCount, sec: ANIMATED_SHOT_SEC }
+    : { n: mode === "animated" ? shotCount : mode === "mixed" ? Math.round(shotCount * input.aiClipRatio) : 0, sec: avgShotSec };
+  const clips = shotList
+    ? shotList.filter((s) => s.kind === "ai_clip").map((s) => ({ sec: (s.endMs - s.startMs) / 1000, made: Boolean(state.clips?.[s.id] || state.archives?.[s.id]) }))
+    : Array.from({ length: guess.n }, () => ({ sec: guess.sec, made: false }));
+  const clipCount = clips.length;
   let clipUsd = 0;
+  /** Henüz üretilmemiş kliplerin payı: onayda sorulan. */
+  let clipDueUsd = 0;
   let clipMs = 0;
   let billedSec = 0;
   let clipProvider: string | undefined;
   let clipBasis: Text = "—";
   let clipOpen: { priceKnown?: false; reason?: Text } = {};
-  for (const sec of durations) {
+  for (const { sec, made } of clips) {
     const c = price({ capability: "i2v", quality: "standard", aspectRatio, durationSec: clipSeconds(sec) });
     clipUsd += c.usd;
+    if (!made) clipDueUsd += c.usd;
     clipMs = c.ms;
     billedSec += c.units;
     clipProvider = c.providerId;
@@ -496,10 +505,10 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     quantity: billedSec,
     unit: msg("unit.billedSec"),
     costUsd: clipUsd,
-    mediaUsd: clipUsd,
+    mediaUsd: clipDueUsd,
     ...clipOpen,
     seconds: (Math.ceil(clipCount / PARALLEL) * clipMs) / 1000,
-    basis: clipCount === 0 ? msg("cost.basis.noClips") : joinText(clipBasis, msg("cost.basis.clips", { n: clipCount })),
+    basis: clipCount === 0 ? msg("cost.basis.noClips") : joinText(clipBasis, msg(upper ? "cost.basis.clipsUpTo" : "cost.basis.clips", { n: clipCount })),
   });
 
   // --- kurgu ve render (yerel, ücretsiz): 29 Eki ölçümü 4 dk video ≈ 258 sn render + ses normalizasyonu
@@ -570,22 +579,33 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     priceKnown: known,
     unknownProviders: [...unknownProviders],
     remainingMediaUsd: sum(remaining, (r) => r.mediaUsd ?? 0),
+    ...(upper && clipOpen.priceKnown !== false ? { clipUpperUsd: clipUsd } : {}),
     warnings,
   };
 }
 
-/** Bölümde kalan, fiyatı bilinen ücretli medyanın tahmini: harcama onayında sorulan tutar. Sağlayıcı çağrılmaz. */
+/**
+ * Bölümde kalan, fiyatı bilinen ücretli medyanın tahmini: `stage` durduğunda harcama onayında sorulan tutar. Sağlayıcı
+ * çağrılmaz. Hareket notlu videoda klipler ayrı sorulur (K17): önceki aşamalarda dışarıda kalır ve "en çok" yazılır, klip
+ * aşamasında yalnız onlar sorulur.
+ */
 export async function remainingPaid(
   state: EpisodeState,
   gateway: Pick<MediaGateway, "providers" | "routeOf">,
-): Promise<{ usd: number; unknownProviders: string[] }> {
+  stage?: Stage,
+): Promise<{ usd: number; unknownProviders: string[] } & Pick<CostRequest, "clips" | "clipUpperUsd">> {
   const capabilities = ["t2i", "i2i_multiref", "i2v", "tts_timestamps", "tts", "stt"] as const;
   const routes = new Map(await Promise.all(capabilities.map(async (c) => [c, await gateway.routeOf(c)] as const)));
   const ctx: EstimateContext = { providers: gateway.providers, latency: {}, routing: (c) => routes.get(c as (typeof capabilities)[number]) };
   const input = state.input;
   if (!input.youtube && !input.footage && !input.motion) {
     const estimate = estimateEpisode(state, ctx);
-    return { usd: estimate.remainingMediaUsd, unknownProviders: estimate.unknownProviders };
+    const { unknownProviders } = estimate;
+    if (!input.motionBrief) return { usd: estimate.remainingMediaUsd, unknownProviders };
+    const clips = state.done.clips ? 0 : estimate.rows.find((r) => r.stage === "clips")!.mediaUsd!;
+    if (stage === "clips") return { usd: clips, unknownProviders, clips: { shots: state.shots!.length, moving: state.shots!.filter((s) => s.kind === "ai_clip").length } };
+    if (!clipsNeedOwnApproval(state)) return { usd: estimate.remainingMediaUsd, unknownProviders };
+    return { usd: estimate.remainingMediaUsd - clips, unknownProviders, clipUpperUsd: clips };
   }
 
   // Footage, motion ve YouTube bölümlerinde ücretli iş yalnız döküm ve anlatım sesidir.

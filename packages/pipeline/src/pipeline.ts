@@ -82,6 +82,7 @@ import {
   likenessBlock,
   STYLE_CUSTOM,
   STYLE_PACKS,
+  stylePacksFor,
   styleFromPack,
   styleCraftOf,
   stylePackOf,
@@ -195,7 +196,8 @@ import { nameTags } from "./name-tags.ts";
 import { addsNoDefect, withNarratedActions, withNarratedMoods } from "./narrated-action.ts";
 import { looksLikeFigure, looksLikeObject } from "./cast-kind.ts";
 import type { EpisodeReview } from "./state.ts";
-import { costRequestOf, spendLimits } from "./cost-approval.ts";
+import { costRequestOf, episodeSpendLimits } from "./cost-approval.ts";
+import { applyShotMotion } from "./shot-motion.ts";
 import { remainingPaid } from "./estimate.ts";
 
 /** Günlük satırının önemi: aşama başlangıcı, uyarı (atlanan/başarısız alt adım) ya da bilgi. */
@@ -760,8 +762,8 @@ export class EpisodePipeline {
   }
 
   /** Harcama onayı yok ya da tavan aşılacak: tutarı yazıp işi bekletir. Onaylanınca aşama kaldığı yerden sürer. */
-  private async askCost(state: EpisodeState, error: CostApprovalRequiredError, retry?: string[]): Promise<void> {
-    state.costRequest = { ...costRequestOf(error, await remainingPaid(state, this.deps.gateway)), ...(retry ? { retry } : {}) };
+  private async askCost(state: EpisodeState, stage: Stage, error: CostApprovalRequiredError, retry?: string[]): Promise<void> {
+    state.costRequest = { ...costRequestOf(error, await remainingPaid(state, this.deps.gateway, stage)), ...(retry ? { retry } : {}) };
     state.waitingFor = "cost";
     this.log(msg("log.cost.waiting", { usd: formatUsd(usd(state.costRequest.usd)), provider: state.costRequest.providerId }));
     await this.save(state);
@@ -790,7 +792,7 @@ export class EpisodePipeline {
       finish();
       if (e instanceof CostApprovalRequiredError) {
         // Tek aşama istendiyse (ör. konsepti yeniden üret) onaydan sonra yine o aşama çalışır.
-        await this.askCost(state, e, opts.only ? ["episode", "run", state.id, "--only", stage] : undefined);
+        await this.askCost(state, stage, e, opts.only ? ["episode", "run", state.id, "--only", stage] : undefined);
         this.currentStage = undefined;
         return false;
       }
@@ -862,12 +864,13 @@ export class EpisodePipeline {
   }
 
   private runOptions(state: EpisodeState, stage: Stage, signal?: AbortSignal, refId?: string): RunOptions {
+    // Hareket notlu videoda resim ve ses onayının artanı klibe harcanmaz: ağ geçidi ücretli klipten önce yeniden sordurur.
     return {
       policy: { tier: state.input.tier },
       episodeId: state.id,
       stage,
       refId,
-      ...spendLimits(state.input.budgetUsd, state.costApproval),
+      ...episodeSpendLimits(state, stage === "clips"),
       signal,
     };
   }
@@ -2989,10 +2992,11 @@ export class EpisodePipeline {
     const style = state.style;
     if (!style) throw new LocalizedError(msg("err.missing", { what: "style" }));
     const { refs, text } = await this.shotReferences(state, stage, prompt, characterIds, locationId, refId as string, signal);
-    // Stili karttan kilitle: kartlı karakterin kayıtlı stili varsa bölüm stilinin ön ekinin yerine geçer.
+    // Stili karttan kilitle: kartlı karakterin kayıtlı stili varsa bölüm stilinin ön ekinin yerine geçer. Gerçekçi görünümde
+    // geçmez: çizgi karakterin kartı gerçekçi videoyu çizgiye çevirmesin.
     const cards = state.cardCast ?? {};
     let prefix = style.promptPrefix;
-    for (const id of characterIds ?? []) {
+    for (const id of state.input.look === "realistic" ? [] : characterIds ?? []) {
       if (!cards[id]) continue;
       const lock = (await this.cardOf(cards[id]!)).artStyle;
       if (lock) {
@@ -3044,7 +3048,7 @@ export class EpisodePipeline {
       concept.previews = await trials;
     } catch (e) {
       if (!(e instanceof CostApprovalRequiredError)) throw e;
-      await this.askCost(state, e, ["episode", "preview", state.id]);
+      await this.askCost(state, "concept", e, ["episode", "preview", state.id]);
       return state;
     }
     await this.save(state);
@@ -3156,8 +3160,9 @@ export class EpisodePipeline {
         this.log(msg("log.style.series", { series: String(seriesOf(state)), pack: packName(pack.id) }));
       } else {
         // "auto" (varsayılan): hazır paketlerden konuya uyanı ucuz bir ajan seçer.
-        const pick = await this.agent(state, "style", stylePicker(this.brief(state), STYLE_PACKS, this.agentDepsFor(state)));
-        pack = stylePackOf(pick.packId) ?? STYLE_PACKS[0]!;
+        const packs = stylePacksFor(state.input.look);
+        const pick = await this.agent(state, "style", stylePicker(this.brief(state), packs, this.agentDepsFor(state)));
+        pack = packs.find((p) => p.id === pick.packId) ?? packs[0]!;
         this.log(msg("log.style.auto", { pack: packName(pack.id), reason: pick.reason }));
       }
       state.style = styleFromPack(pack);
@@ -3478,19 +3483,16 @@ export class EpisodePipeline {
           script,
           style,
           durations,
-          { aiClipRatio: state.input.aiClipRatio, motionMode, cast: state.cast },
+          { aiClipRatio: state.input.aiClipRatio, motionMode, cast: state.cast, ...(state.input.motionBrief ? { motionBrief: state.input.motionBrief, lang: state.input.lang } : {}) },
           this.agentDepsFor(state),
         ),
       );
-      state.shots = resolveShotTimes(
-        state.shotPlan,
-        script.scenes.map((s) => s.id),
-        voice,
-      );
-      // Tek tip hareket: ajan karıştırsa bile mod kesin uygulanır (stil/animasyon karışması göze batıyor).
-      if (motionMode !== "mixed") {
-        for (const s of state.shots) s.kind = motionMode === "animated" ? "ai_clip" : "still_motion";
-      }
+      const { aiClipRatio, motionBrief } = state.input;
+      const { motionScope } = state.shotPlan;
+      state.shots = applyShotMotion(resolveShotTimes(state.shotPlan, script.scenes.map((s) => s.id), voice), { motionMode, aiClipRatio, motionBrief, motionScope });
+      if (motionBrief && motionScope === "chosen" && motionMode !== "still" && !state.shots.some((shot) => shot.kind === "ai_clip")) this.log(msg("log.motionBrief.noMatch"));
+      // Yeni plan yeni bir hareketli çekim listesidir: önceki listenin onayı bunu kapsamaz.
+      delete state.costApproval?.clips;
       state.keyframes = {};
       state.qa = {};
       state.clips = {};

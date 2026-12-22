@@ -17,6 +17,8 @@ import { HataSatiri } from "../../src/ui/kit/failure-line.tsx";
 import { YerindeMetin } from "../../src/ui/kit/inline-text.tsx";
 import { nextIndex } from "../../src/ui/kit/list-keys.ts";
 import { Menu } from "../../src/ui/kit/menu.tsx";
+import { GorunumKutusu } from "../../src/ui/kit/look-cards.tsx";
+import { HareketSecici, type MotionChoice } from "../../src/ui/kit/motion-choice.tsx";
 import { ModelSecici, type ModelValue } from "../../src/ui/kit/model-select.tsx";
 import { NotAlani } from "../../src/ui/kit/note-box.tsx";
 import { CiktiKarti } from "../../src/ui/kit/output-card.tsx";
@@ -147,6 +149,95 @@ describe("Secenek", () => {
     expect(screen.getByRole("radio", { name: "Bir" }).tabIndex).toBe(0);
     expect(screen.getByTestId("simge")).toBeTruthy();
     expect(within(screen.getByRole("radiogroup", { name: "Boş" })).queryAllByRole("radio")).toEqual([]);
+  });
+});
+
+describe("GorunumKutusu", () => {
+  it("üç görünüm; Gerçekçi'ye geçince gerçekçi stili, dönünce önceki stili önerir", () => {
+    const looks: string[] = [];
+    function Deneme({ first }: { first: string }) {
+      const [look, setLook] = useState<"animation" | "drawing" | "realistic">("animation");
+      const [style, setStyle] = useState(first);
+      return <><GorunumKutusu part="gorunum" value={look} style={style} onChange={(next) => { looks.push(next); setLook(next); }} onStyleSuggest={setStyle} /><output>{style}</output></>;
+    }
+    renderIn(<Deneme first="manga-screentone" />);
+    const box = (name: string) => screen.getByRole("radio", { name: new RegExp(`^${name}`) });
+    const style = () => screen.getByRole("status").textContent;
+    expect(screen.getByRole("radiogroup", { name: tr("look.title") }).dataset.part).toBe("gorunum");
+    expect(screen.getAllByRole("radio").map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    fireEvent.click(box("Animasyon"));
+    expect(looks).toEqual([]);
+    fireEvent.click(box("Çizgi"));
+    expect(style()).toBe("manga-screentone");
+    fireEvent.click(box("Gerçekçi"));
+    expect(style()).toBe("photoreal-cinematic");
+    fireEvent.click(box("Çizgi"));
+    expect(style()).toBe("manga-screentone");
+    expect(looks).toEqual(["drawing", "realistic", "drawing"]);
+  });
+  it("stil verilmezse ya da öneri dinlenmiyorsa yalnız görünümü bildirir; İngilizce adlar", () => {
+    const onChange = vi.fn();
+    renderIn(<><GorunumKutusu value="drawing" onChange={onChange} /><GorunumKutusu value="drawing" style="auto" onChange={onChange} /></>, "en");
+    for (const box of screen.getAllByRole("radio", { name: /^Realistic/ })) fireEvent.click(box);
+    expect(onChange.mock.calls).toEqual([["realistic"], ["realistic"]]);
+    expect(en("look.title")).toBe("How should it look?");
+  });
+});
+
+describe("HareketSecici", () => {
+  const usd = (amount: number): Estimate => ({ usd: amount, priceKnown: true, unknownProviders: [] });
+  function Deneme({ look = "realistic", first = "animated", note = "", ...rest }: { look?: "animation" | "drawing" | "realistic"; first?: MotionChoice; note?: string; estimates?: Partial<Record<MotionChoice, Estimate>>; noService?: boolean }) {
+    const [state, setState] = useState({ value: first, brief: note });
+    return <HareketSecici part="hareket" look={look} {...state} onChange={setState} {...rest} />;
+  }
+  const row = () => screen.getByRole("button", { name: new RegExp(tr("look.motion")) });
+  const field = () => screen.queryByRole("textbox", { name: tr("look.motion.brief") });
+  const hint = () => document.getElementById(field()!.getAttribute("aria-describedby")!)!.textContent;
+
+  it("satır kapalı açılır; seçim tutarıyla değişir, not doluyken tutar en çoktur", () => {
+    renderIn(<Deneme estimates={{ animated: usd(6), mixed: usd(2) }} />);
+    expect(row().getAttribute("aria-expanded")).toBe("false");
+    expect(hint()).toBe(tr("look.motion.empty.animated"));
+    fireEvent.click(row());
+    expect(row().getAttribute("aria-expanded")).toBe("true");
+    const group = screen.getByRole("radiogroup", { name: tr("look.motion") });
+    expect(within(group).getAllByRole("radio").map((r) => r.textContent)).toEqual([expect.stringContaining("6,00"), expect.stringContaining("2,00"), tr("look.motion.still")]);
+    fireEvent.click(within(group).getByRole("radio", { name: new RegExp(`^${tr("look.motion.mixed")}`) }));
+    expect(row().textContent).toContain(tr("look.motion.mixed"));
+    expect(hint()).toBe(tr("look.motion.empty.mixed"));
+    fireEvent.change(field()!, { target: { value: "yalnız yolculuk" } });
+    expect(hint()).toBe(tr("look.motion.upTo", { amount: money(2, "tr") }));
+    fireEvent.click(within(group).getByRole("radio", { name: tr("look.motion.still") }));
+    expect(hint()).toBe(tr("look.motion.off"));
+    expect((field() as HTMLTextAreaElement).value).toBe("yalnız yolculuk");
+  });
+
+  it("tutar bilinmiyorsa uydurulmaz: listenin sonra çıkacağı yazar", () => {
+    for (const estimates of [undefined, { animated: usd(0) }, { animated: { ...usd(3), priceKnown: false } }]) {
+      renderIn(<Deneme note="yavaş" estimates={estimates} />);
+      expect(hint()).toBe(tr("look.motion.later"));
+      cleanup();
+    }
+  });
+
+  it("Animasyon'da not alanı satırla açılır, yazılmış not hep görünür; Çizgi'de hiçbiri yok", () => {
+    renderIn(<Deneme look="animation" first="mixed" />);
+    expect(field()).toBeNull();
+    fireEvent.click(row());
+    expect(field()).not.toBeNull();
+    cleanup();
+    renderIn(<Deneme look="animation" note="yavaş" />);
+    expect(field()).not.toBeNull();
+    cleanup();
+    expect(renderIn(<Deneme look="drawing" note="yavaş" />).container.textContent).toBe("");
+  });
+
+  it("servis bağlı değilse söyler; Hiçbiri seçiliyken gerek yoktur", () => {
+    renderIn(<Deneme noService />);
+    expect(screen.getByText(tr("look.motion.noService"))).toBeTruthy();
+    cleanup();
+    renderIn(<Deneme noService first="still" />);
+    expect(screen.queryByText(tr("look.motion.noService"))).toBeNull();
   });
 });
 

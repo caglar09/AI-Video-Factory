@@ -1,4 +1,5 @@
 export * from "./actions.ts";
+export * from "./shot-motion.ts";
 export * from "./estimate.ts";
 export * from "./media.ts";
 export * from "./pipeline.ts";

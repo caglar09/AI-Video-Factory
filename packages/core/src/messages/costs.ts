@@ -151,6 +151,7 @@ export const COSTS_MESSAGES = {
   },
   "cost.basis.noClips": { tr: "hareket modu: animasyon yok", en: "motion mode: no animation" },
   "cost.basis.clips": { tr: "{n} klip", en: "{n} clip(s)" },
+  "cost.basis.clipsUpTo": { tr: "en çok {n} klip; kesin sayı çekimler belli olunca yazılır", en: "up to {n} clip(s); the exact number appears once the shots are planned" },
   "cost.basis.local": { tr: "yerel", en: "local" },
   "cost.basis.renderVector": {
     tr: "tahmin: ~{x}× video süresi (vektör sahneler)",

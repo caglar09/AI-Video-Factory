@@ -892,6 +892,27 @@ describe("fiyatı bilinmeyen harcama ve bölüm sınırı", () => {
     expect(options.approvalCapMicros).toBe(3_500_000);
   });
 
+  it("hareket notlu bölümde tek klip komutu ilk onayla ücretli klip çağıramaz; klip onayı ya da sınır varsa çağırır", async () => {
+    const { EpisodeRepo } = await import("@ys/pipeline");
+    const repo = new EpisodeRepo(new FsAssetStore(join(dir, ".data", "assets")));
+    const save = (id: string, costApproval: object, input: object = {}) => repo.save({ id, createdAt: "t", input: { topic: "x", lang: "tr", targetSec: 60, width: 1920, height: 1080, fps: 30, tier: "economy", aiClipRatio: 0.2, motionBrief: "yalnız yolculuk", ...input }, done: {}, approvals: {}, agentCostUsd: 0, costApproval } as never);
+    const first = { at: "t", usd: 2, spentUsd: 1 };
+    await save("not", first);
+    await save("klip", { ...first, clips: true });
+    await save("sinir", first, { budgetUsd: 4 });
+    writeFileSync(join(dir, "kare.png"), "x");
+    const limits = async (command: string, id: string, ...more: string[]) => {
+      expect((await cli(command, "--prompt", "x", "--image", "kare.png", "--episode", id, ...more)).code).toBe(0);
+      const { budgetCapMicros, approvalCapMicros } = lastGateway().generated[0]![1];
+      return { budgetCapMicros, approvalCapMicros };
+    };
+    expect(await limits("video", "not")).toEqual({});
+    expect(await limits("image", "not")).toEqual({ approvalCapMicros: 3_500_000 });
+    expect(await limits("video", "klip")).toEqual({ approvalCapMicros: 3_500_000 });
+    expect(await limits("video", "sinir")).toEqual({ budgetCapMicros: 4_000_000 });
+    expect(await limits("video", "not", "--budget", "1")).toEqual({ budgetCapMicros: 1_000_000 });
+  });
+
   it("onay gerektiren tek çağrı --budget yolunu söyler", async () => {
     const { CostApprovalRequiredError } = await import("@ys/media-gateway");
     fake.state.generateError = new CostApprovalRequiredError("fake:p", "t2i", 200_000, 0, undefined, []);

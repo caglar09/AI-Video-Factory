@@ -7,6 +7,7 @@ import { shellTr, shellEn } from "./i18n/shell";
 import { routingEn, routingTr } from "./i18n-routing.ts";
 // Ekran sözlükleri: lib/i18n/<ekran>.ts. Yeni dosya buraya ve aşağıdaki iki "...Tr" / "...En" satırına eklenir.
 import { commonEn, commonTr } from "./i18n/common.ts";
+import { lookEn, lookTr } from "./i18n/look.ts";
 
 export const LOCALES = ["tr", "en"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -15,6 +16,7 @@ export const LOCALE_COOKIE = "ys-lang";
 const tr = {
   ...routingTr,
   ...commonTr,
+  ...lookTr,
   ...shellTr,
   "form.bank.packFilter": "Stile göre filtrele", "form.bank.lineFilter": "Çizgi biçimine göre filtrele (gelişmiş)",
   "form.bank.limit": "Bir sunucu ve en fazla {n} ek karakter seçebilirsiniz. Seçimler arama ve sayfa değişince korunur.", "form.bank.manage": "Karakter kütüphanesini aç", "form.bank.selected": "Seçilen karakterler ({n})", "form.bank.noneSelected": "Galeriden bir sunucu veya kadro karakteri seçin.", "form.bank.clear": "Seçimleri temizle", "form.bank.removeSelected": "{name} seçimini kaldır", "form.bank.draftWarning": "Gerçekçi görünüm onaysız; bu karakter videoda seçilebilir ama tutarlılık garanti edilmez.", "form.bank.drawingMissing": "Çizgi görünümü gereken karakterler", "form.bank.createDrawing": "Gerçekçi görünümden çizgi görünümü üret",
@@ -1529,7 +1531,8 @@ const tr = {
   "projects.detail.worksCount": "{n} üretim",
   "projects.detail.outputsEmpty": "Bu alanda henüz çıktı yok.",
   "projects.work.waiting": "Onay bekliyor: {gate}",
-  "cost.approve.label": "Harcama onayı", "cost.approve.title": "Bu adım yaklaşık {amount} tutar. Devam edeyim mi?", "cost.approve.action": "Onayla ve devam et", "cost.approve.note": "Onayladığın tutarın üstüne çıkılacaksa yeniden sorulur.", "cost.approve.failed": "Onay kaydedilemedi.",
+  "cost.approve.label": "Harcama onayı", "cost.approve.title": "Bu adım yaklaşık {amount} tutar. Devam edeyim mi?", "cost.approve.action": "Onayla ve devam et", "cost.approve.note": "Onayladığın tutarın üstüne çıkılacaksa yeniden sorulur.",
+  "cost.approve.clips": "{total} çekim, {n} hareketli, yaklaşık {amount}. Devam edeyim mi?", "cost.approve.clipsLater": "Hareketli çekimler bu tutarda yok. Hangileri olduğu belli olunca ayrıca sorulur, en çok {amount}.", "cost.approve.seeShots": "Çekimlere bak", "cost.approve.failed": "Onay kaydedilemedi.",
   "projects.output3d": "3D model · GLB",
   "projects.defaults.title": "Proje varsayılanları",
   "projects.defaults.style": "Varsayılan stil",
@@ -1598,6 +1601,7 @@ export type MessageKey = keyof typeof tr;
 const en: Record<MessageKey, string> = {
   ...routingEn,
   ...commonEn,
+  ...lookEn,
   ...shellEn,
   "modelPicker.title": "Model settings",
   "modelPicker.provider": "Media provider / model",
@@ -3111,7 +3115,8 @@ const en: Record<MessageKey, string> = {
   "projects.detail.worksCount": "{n} works",
   "projects.detail.outputsEmpty": "There are no outputs here yet.",
   "projects.work.waiting": "Waiting for approval: {gate}",
-  "cost.approve.label": "Spending approval", "cost.approve.title": "This step costs about {amount}. Shall I continue?", "cost.approve.action": "Approve and continue", "cost.approve.note": "You will be asked again before going over the approved amount.", "cost.approve.failed": "Could not save the approval.",
+  "cost.approve.label": "Spending approval", "cost.approve.title": "This step costs about {amount}. Shall I continue?", "cost.approve.action": "Approve and continue", "cost.approve.note": "You will be asked again before going over the approved amount.",
+  "cost.approve.clips": "{n} of {total} shots move, about {amount}. Go ahead?", "cost.approve.clipsLater": "Moving shots are not in this amount. You are asked about them separately once they are planned, up to {amount}.", "cost.approve.seeShots": "See the shots", "cost.approve.failed": "Could not save the approval.",
   "projects.output3d": "3D model · GLB",
   "projects.defaults.title": "Project defaults",
   "projects.defaults.style": "Default style",

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CostRequest } from "@ys/core";
 import type { WorkState } from "@ys/pipeline/light";
 import { approveWorkCostRequest, CostApprovalCard } from "../../src/ui/cost-approval-card.tsx";
+import { money } from "../../src/ui/kit/cost-line.tsx";
 import { LimitNote } from "../../src/ui/limit-note.tsx";
 import { WorkLivePanel } from "../../src/ui/work-activity-panel.tsx";
 import { limitOf } from "../../src/lib/limit.ts";
@@ -59,6 +60,22 @@ describe("harcama onayı kartı", () => {
     await click();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(approve).toHaveBeenCalledTimes(3);
+  });
+
+  it("hareket notlu video: ilk soru kliplerin sonra sorulacağını, ikincisi çekim sayısını yazar ve çekimleri açar", async () => {
+    renderIn(<CostApprovalCard request={{ ...request, clipUpperUsd: 3 }} onApprove={async () => {}} onSeeShots={() => {}} />);
+    expect(screen.getByText(tr("cost.approve.clipsLater", { amount: money(3, "tr") }))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: tr("cost.approve.seeShots") })).toBeNull();
+    cleanup();
+    const seeShots = vi.fn();
+    const clips = { ...request, clips: { shots: 30, moving: 8 } };
+    renderIn(<CostApprovalCard request={clips} onApprove={async () => {}} onSeeShots={seeShots} />);
+    expect(screen.getByText(tr("cost.approve.clips", { total: 30, n: 8, amount: money(0.4, "tr") }))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: tr("cost.approve.seeShots") }));
+    expect(seeShots).toHaveBeenCalledOnce();
+    cleanup();
+    renderIn(<CostApprovalCard request={clips} onApprove={async () => {}} />);
+    expect(screen.queryByRole("button", { name: tr("cost.approve.seeShots") })).toBeNull();
   });
 
   it("onay isteği görülen tutarı gönderir; sunucu hatasını taşır", async () => {

@@ -1,4 +1,5 @@
 // Tasarım HTML'lerindeki simgeler. Hepsi süstür (aria-hidden); anlamı yanındaki yazı ya da aria-label taşır.
+import type { VideoLook } from "@ys/core/look";
 import type { ReactNode } from "react";
 
 export type ToolId = "video" | "photo" | "character" | "game-asset" | "model3d";
@@ -24,6 +25,16 @@ function Svg({ size, stroke, children }: { size: number; stroke: number; childre
 
 export function AracSimgesi({ tool, size = 22 }: { tool: ToolId; size?: number }) {
   return <Svg size={size} stroke={1.6}>{TOOL_SHAPES[tool]}</Svg>;
+}
+
+const LOOK_SHAPES: Record<VideoLook, ReactNode> = {
+  animation: <><rect x="3" y="5" width="18" height="14" rx="2.5" /><path d="M10 9l5 3-5 3z" /></>,
+  drawing: <><path d="M5 19l1-4.5L16.5 4a2.1 2.1 0 0 1 3 3L9 17.5z" /><path d="M14.5 6l3 3M13 20h7" /></>,
+  realistic: <><path d="M4 8h3.5L9 5.5h6L16.5 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" /><circle cx="12" cy="13" r="3.5" /></>,
+};
+
+export function GorunumSimgesi({ look }: { look: VideoLook }) {
+  return <Svg size={40} stroke={1.4}>{LOOK_SHAPES[look]}</Svg>;
 }
 
 export function OkSimgesi() {

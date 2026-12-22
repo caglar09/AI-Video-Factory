@@ -38,7 +38,7 @@ import {
   CostApprovalRequiredError,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
-import { approveWorkCost, EpisodeRepo, spendLimits } from "@ys/pipeline/service";
+import { approveWorkCost, EpisodeRepo, episodeSpendLimits } from "@ys/pipeline/service";
 import { acquireLockForKey, characterWorkRunning, CharacterRepository, CharacterWorkModule, createMediaRouting, GameAssetWorkModule, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork, shakyCardWarning } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { isLocalizedError, LocalizedError, msg } from "@ys/core/messages";
@@ -130,6 +130,8 @@ Komutlar:
   episode compare-style <id>        mevcut videoyu kaydedilmiş referansla karşılaştır
               new için: [--motion animated|mixed|still|vector] [--manual: onaylarda dur] [--no-qa: kare kontrolü kapalı] [--no-realism: gerçeklik denetimi kapalı] [--side-views: yürüyen karakterlere yan görünüş] [--world: 3D sahne, vektör modunda; karakterler 3D figür, kamera hareketli] [--no-reverse-views: odalara ters açı çizilmez] [--no-set-dressing: odalara set eşyası konmaz] [--no-captions: altyazı videoya gömülmez, yalnız .srt] [--line outline|flat|sketch|ink]
               [--series "Seri adı"] [--style-pack auto|custom|<stil>]  (stiller: pnpm ys styles)
+              [--look animation|drawing|realistic]  hareket, stil ve kare denetiminin varsayılanı (Animasyon: önemli anlar, Çizgi: vektör, Gerçekçi: her çekim hareketli); --motion verilirse o kazanır
+              [--motion-brief "yalnız yolculuk sahneleri hareketli olsun"]  en çok 300 karakter, vektörde yok; ücretli klipten önce tutar ayrıca sorulur
               [--presenter <banka kimliği>] [--with <kimlik,kimlik>]  bankadan sunucu/karakter (vektör; bölüm onların stiline geçer)
               [--card <karakter,karakter>]      gerçekçi görünümü hazır ya da en az ön görünüşü olan taslak karakterler (gerçekçi modlar: still|mixed|animated; her karede kart görselleri referans)
   render-demo                       API'siz yerel Remotion testi (FFmpeg görselleri)
@@ -165,11 +167,14 @@ async function ensurePreviewApproved(repo: ProjectRepo, work: { projectId: strin
   await repo.saveWork(work);
 }
 
-/** `--episode` ile verilen bölümün sınırı ya da onayı; bölüm okunamazsa boş (ücretli çağrı yapılmaz). */
-async function episodeLimits(store: AssetStore, episodeId: string | undefined): Promise<ReturnType<typeof spendLimits>> {
+/**
+ * `--episode` ile verilen bölümün sınırı ya da onayı; bölüm okunamazsa boş (ücretli çağrı yapılmaz). `clips`: klip
+ * çağrısı; hareket notlu bölümde klipler ayrıca onaylanmadıysa o da boştur.
+ */
+async function episodeLimits(store: AssetStore, episodeId: string | undefined, clips: boolean): Promise<ReturnType<typeof episodeSpendLimits>> {
   if (!episodeId) return {};
   const state = await new EpisodeRepo(store).load(episodeId).catch(() => undefined);
-  return state ? spendLimits(state.input.budgetUsd, state.costApproval) : {};
+  return state ? episodeSpendLimits(state, clips) : {};
 }
 
 /** Sınır yazılmamış ücretli iş durduysa nasıl onaylanacağını söyler (JSON çıktısını bozmamak için stderr). */
@@ -218,6 +223,8 @@ async function main(): Promise<void> {
       from: { type: "string" },
       only: { type: "string" },
       motion: { type: "string" },
+      look: { type: "string" },
+      "motion-brief": { type: "string" },
       manual: { type: "boolean", default: false },
       "no-qa": { type: "boolean", default: false },
       "no-realism": { type: "boolean", default: false },
@@ -493,6 +500,7 @@ async function main(): Promise<void> {
       noTranscribe: values["no-transcribe"],
       noMusic: values["no-music"],
       stylePack: values["style-pack"],
+      motionBrief: values["motion-brief"],
       gate: positionals[3],
       pick: positionals[3],
       minutes: values.minutes,
@@ -805,7 +813,7 @@ async function main(): Promise<void> {
     // bölümün kendi sınırı ya da onayı geçerlidir.
     ...(values.budget
       ? { budgetCapMicros: usd(positive("--budget", values.budget)) }
-      : await episodeLimits(store, values.episode)),
+      : await episodeLimits(store, values.episode, command === "video")),
     noCache: values["no-cache"],
   };
 

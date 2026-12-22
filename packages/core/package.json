@@ -13,6 +13,7 @@
     "./openai-providers": "./src/openai-providers.ts",
     "./openai-network": "./src/openai-network.ts",
     "./styles": "./src/styles.ts",
+    "./look": "./src/look.ts",
     "./video-presets": "./src/video-presets.ts",
     "./typography": "./src/typography.ts",
     "./intent": "./src/intent.ts",
