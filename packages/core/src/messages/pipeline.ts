@@ -27,6 +27,7 @@ export const PIPELINE_MESSAGES = {
   "err.photo.referenceMissing": { tr: "Seçili fotoğraf referansı bulunamadı: {id}", en: "Selected photo reference was not found: {id}" },
   "err.photo.budgetRequired": { tr: "Ücretli görsel üretimine devam etmek için iş bütçe tavanı girin.", en: "Enter a per-work budget cap before continuing paid image generation." },
   "err.photo.qualityGate": { tr: "Fotoğraf {index} gerçekçi görünüm kalite kapısını geçemedi", en: "Photo {index} did not pass the realistic look quality gate" },
+  "api.project.defaults": { tr: "Proje için geçerli bir dil, ses, biçim ve görünüm seç.", en: "Choose a valid language, voice, aspect ratio and look for the project." },
   "api.project.name": { tr: "Proje adı gerekli.", en: "Project name is required." },
   "api.project.id": { tr: "Proje kimliği geçersiz.", en: "Invalid project ID." },
   "api.projectMigration.action": { tr: "Migrasyon eylemi geçersiz.", en: "Invalid migration action." },

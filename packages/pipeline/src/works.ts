@@ -1,6 +1,6 @@
 import { costRequestOf } from "./cost-approval.ts";
 import { CostApprovalRequiredError } from "@ys/media-gateway";
-import { formatUsd, GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, trText, usd, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type CostRequest, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId } from "@ys/core";
+import { formatUsd, GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, trText, usd, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type CostRequest, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId, type VideoProjectDefaults } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { deleteEpisode } from "./actions.ts";
 import { STALL_AFTER_MS } from "./estimate.ts";
@@ -31,10 +31,15 @@ export interface Project {
   name: string;
   createdAt: string;
   kind?: ProjectKind;
+  defaults?: VideoProjectDefaults;
   defaultStylePackId?: string;
   defaultCharacterIds?: string[];
   /** Kip seçilerek silindi: listelerde görünmez, kalan dosyaları yerinde durur. */
   deletedAt?: string;
+}
+
+export function projectDefaults(project: Project | null | undefined) {
+  return { ...project?.defaults, stylePack: project?.defaultStylePackId, characterIds: project?.defaultCharacterIds };
 }
 
 /** Kullanıcıya gösterilen proje: sistem projesi ve silinmişler listelenmez. */
@@ -119,7 +124,7 @@ export class ProjectRepo {
     return project;
   }
 
-  async update(id: string, patch: { name?: string; kind?: ProjectKind | null; defaultStylePackId?: string | null; defaultCharacterIds?: string[] }): Promise<Project | null> {
+  async update(id: string, patch: { name?: string; kind?: ProjectKind | null; defaultStylePackId?: string | null; defaultCharacterIds?: string[]; defaults?: VideoProjectDefaults }): Promise<Project | null> {
     validateId(id);
     const current = await this.get(id);
     if (!current) return null;
@@ -132,6 +137,7 @@ export class ProjectRepo {
       name,
       ...(patch.kind === null ? { kind: undefined } : kind ? { kind } : {}),
       ...(patch.defaultStylePackId !== undefined ? patch.defaultStylePackId ? { defaultStylePackId: patch.defaultStylePackId } : { defaultStylePackId: undefined } : {}),
+      ...(patch.defaults !== undefined ? { defaults: { ...current.defaults, ...patch.defaults } } : {}),
       ...(patch.defaultCharacterIds !== undefined ? { defaultCharacterIds: patch.defaultCharacterIds } : {}),
     };
     await putJson(this.store, projectKey(id), next);

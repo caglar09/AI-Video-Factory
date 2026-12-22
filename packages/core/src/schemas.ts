@@ -233,3 +233,13 @@ export const Timeline = z.object({
   vertical: z.boolean().optional(),
 });
 export type Timeline = z.infer<typeof Timeline>;
+
+const nullableDefault = <T extends z.ZodType>(schema: T) => schema.nullable().transform((value) => value ?? undefined).optional();
+export const VIDEO_PROJECT_LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"] as const;
+export const VideoProjectDefaultsPatch = z.strictObject({
+  lang: nullableDefault(z.enum(VIDEO_PROJECT_LANGS)),
+  voiceId: nullableDefault(z.string()),
+  aspect: nullableDefault(z.enum(["16:9", "9:16", "1:1"])),
+  look: nullableDefault(z.enum(["animation", "drawing", "realistic"])),
+});
+export type VideoProjectDefaults = z.output<typeof VideoProjectDefaultsPatch>;

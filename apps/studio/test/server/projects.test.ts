@@ -418,6 +418,17 @@ describe("Projects API and detail loader", () => {
 
     const defaults = await projectRoute.PATCH(req("PATCH", { defaultStylePackId: "flat-explainer", defaultCharacterIds: [character.id] }), params({ id: auto.id }));
     expect(await defaults.json()).toMatchObject({ project: { defaultStylePackId: "flat-explainer", defaultCharacterIds: [character.id] } });
+    const videoDefaults = { lang: "en", voiceId: "JBFqnCBsd6RMkjVDRZzb", aspect: "1:1", look: "realistic" };
+    const updatedDefaults = await projectRoute.PATCH(req("PATCH", { defaults: videoDefaults }), params({ id: auto.id }));
+    expect(await updatedDefaults.json()).toMatchObject({ project: { defaults: videoDefaults } });
+    for (const invalid of [{ lang: "zz" }, { voiceId: "unknown" }, { aspect: "4:3" }, { look: "other" }, null]) {
+      const response = await projectRoute.PATCH(req("PATCH", { defaults: invalid }), params({ id: auto.id }));
+      expect(response.status).toBe(400);
+      expect((await repo.get(auto.id))?.defaults).toEqual(videoDefaults);
+    }
+    const partial = await projectRoute.PATCH(req("PATCH", { defaults: { voiceId: null, lang: "tr" } }), params({ id: auto.id }));
+    expect(await partial.json()).toMatchObject({ project: { defaults: { lang: "tr", aspect: "1:1", look: "realistic" } } });
+    expect((await repo.get(auto.id))?.defaults).not.toHaveProperty("voiceId");
     const clearedDefaults = await projectRoute.PATCH(req("PATCH", { defaultStylePackId: null, defaultCharacterIds: [] }), params({ id: auto.id }));
     expect(await clearedDefaults.json()).toMatchObject({ project: { defaultCharacterIds: [] } });
 
