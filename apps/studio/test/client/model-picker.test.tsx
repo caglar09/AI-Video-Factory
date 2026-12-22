@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModelPicker } from "../../src/ui/model-picker.tsx";
-import { json, renderIn } from "./fixtures.tsx";
+import { json, renderIn, agentLabel } from "./fixtures.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -22,7 +22,7 @@ describe("ModelPicker", () => {
     fireEvent.change(provider, { target: { value: "subscription" } });
     expect(screen.getByRole("link", { name: "Fiyat kaynağı" }).getAttribute("href")).toBe("https://example.test/price");
     fireEvent.change(provider, { target: { value: "free" } });
-    fireEvent.change(screen.getByLabelText("art-director ajan modeli"), { target: { value: "claude-haiku-5-5" } });
+    fireEvent.change(screen.getByLabelText(agentLabel("art-director")), { target: { value: "claude-haiku-5-5" } });
     expect(onAgentModelChange).toHaveBeenCalledWith("art-director", "claude-haiku-5-5");
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining("capability=t2i"));
   });
@@ -49,7 +49,7 @@ describe("ModelPicker", () => {
     const onAgentModelChange = vi.fn();
     renderIn(<ModelPicker capability="t2i" roles={["art-director"]} onAgentModelChange={onAgentModelChange} />);
     await screen.findByText("Otomatik (önerilen) (acp:agy:gemini-4-neon)");
-    fireEvent.change(screen.getByLabelText("art-director ajan modeli"), { target: { value: "acp:agy:gemini-4-neon" } });
+    fireEvent.change(screen.getByLabelText(agentLabel("art-director")), { target: { value: "acp:agy:gemini-4-neon" } });
     expect(onAgentModelChange).toHaveBeenCalledWith("art-director", "acp:agy:gemini-4-neon");
   });
 

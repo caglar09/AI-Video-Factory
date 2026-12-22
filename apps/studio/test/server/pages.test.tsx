@@ -718,9 +718,9 @@ describe("Karakter detayı", () => {
     const id = "e".repeat(32);
     await libraryCharacter(id, "Ada", "flat-explainer");
     const result = await html(CharacterDetailPage({ params: Promise.resolve({ id }) }));
-    expect(text(result)).toContain("Video çizimi hazır");
+    expect(text(result)).toContain("Çizgi görünümü hazır");
     const studio = await new CharacterRepository(fake.store).create({ name: "Taslak", description: "henüz çizilmedi" });
-    expect(await html(CharacterDetailPage({ params: Promise.resolve({ id: studio.id }) }))).toContain("Video çizimi yok");
+    expect(await html(CharacterDetailPage({ params: Promise.resolve({ id: studio.id }) }))).toContain("Çizgi görünümü yok");
     await expect(CharacterDetailPage({ params: Promise.resolve({ id: "missing-character" }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });

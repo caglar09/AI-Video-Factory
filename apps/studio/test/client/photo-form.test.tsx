@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PhotoForm } from "../../src/app/photo-form.tsx";
-import { json, renderIn } from "./fixtures.tsx";
+import { json, renderIn, agentLabel } from "./fixtures.tsx";
 
 const router = { push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -56,7 +56,7 @@ describe("photo studio form", () => {
     renderIn(<PhotoForm />);
     await screen.findByLabelText("Medya sağlayıcısı / modeli");
     fireEvent.change(screen.getByLabelText("Medya sağlayıcısı / modeli"), { target: { value: "fal:test" } });
-    fireEvent.change(screen.getByLabelText("art-director ajan modeli"), { target: { value: "claude-haiku-5-5" } });
+    fireEvent.change(screen.getByLabelText(agentLabel("art-director")), { target: { value: "claude-haiku-5-5" } });
     await waitFor(() => expect(api.mock.calls.some(([url, init]) => url === "/api/estimate" && JSON.parse(String(init?.body)).agentModels?.["art-director"] === "claude-haiku-5-5")).toBe(true));
     expect(screen.getByText(/Ajan tahmini seçilen modellerle hesaplandı/)).toBeTruthy();
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A red bicycle";
@@ -73,9 +73,9 @@ describe("photo studio form", () => {
     renderIn(<PhotoForm />);
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
     fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
-    expect((screen.getByLabelText("Stil paketi") as HTMLSelectElement).value).toBe("warm-documentary");
+    expect((screen.getByLabelText("Stil") as HTMLSelectElement).value).toBe("warm-documentary");
     expect((screen.getByLabelText("Lena") as HTMLInputElement).checked).toBe(true);
-    fireEvent.change(screen.getByLabelText("Stil paketi"), { target: { value: "flat-explainer" } });
+    fireEvent.change(screen.getByLabelText("Stil"), { target: { value: "flat-explainer" } });
   });
 
   it("loads projects, submits a single image, and navigates after a completed job", async () => {
@@ -125,7 +125,7 @@ describe("photo studio form", () => {
     window.history.replaceState(null, "", "/?project=p1&characterId=mina&characterId=ari&characterId=ali&referenceItemId=reference-1");
     vi.stubGlobal("fetch", api);
     renderIn(<PhotoForm />);
-    expect(screen.getByText("Karakter kimlik kartları (en çok 4)")).toBeTruthy();
+    expect(screen.getByText("Fotoğrafta kullanılacak karakterler (en çok 4)")).toBeTruthy();
     const mina = await screen.findByLabelText("Mina") as HTMLInputElement;
     await waitFor(() => expect(mina.checked).toBe(true));
     expect((screen.getByLabelText("Ari") as HTMLInputElement).checked).toBe(true);

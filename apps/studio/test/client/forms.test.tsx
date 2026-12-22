@@ -12,7 +12,7 @@ import { ModelsForm } from "../../src/app/models/models-form.tsx";
 import { STYLE_PACKS } from "@ys/core/styles";
 import { NewEpisodeForm } from "../../src/app/new-episode-form.tsx";
 import { VOICES } from "../../src/lib/voices.ts";
-import { en, fmtTr, json, makeEstimate, makeEstimates, renderIn, row, tr } from "./fixtures.tsx";
+import { en, fmtTr, json, makeEstimate, makeEstimates, renderIn, row, tr, agentLabel } from "./fixtures.tsx";
 
 afterEach(() => {
   cleanup();
@@ -72,7 +72,7 @@ describe("NewEpisodeForm", () => {
     fireEvent.change(field<HTMLSelectElement>("videoPreset"), { target: { value: "tiktok" } });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     fireEvent.change(screen.getByLabelText("Medya sağlayıcısı / modeli"), { target: { value: "fake:video" } });
-    fireEvent.change(screen.getByLabelText("director ajan modeli"), { target: { value: "claude-haiku-5-5" } });
+    fireEvent.change(screen.getByLabelText(agentLabel("director", true)), { target: { value: "claude-haiku-5-5" } });
     await tick(400);
     expect(api.estimates.at(-1)?.agentModels).toMatchObject({ director: "claude-haiku-5-5" });
     expect((document.querySelector('input[name="vertical"]') as HTMLInputElement).checked).toBe(true);
@@ -126,7 +126,7 @@ describe("NewEpisodeForm", () => {
     await tick(400);
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect((screen.getByLabelText("Medya sağlayıcısı / modeli") as HTMLSelectElement).value).toBe("fake:video");
-    expect((screen.getByLabelText("director ajan modeli") as HTMLSelectElement).value).toBe("claude-haiku-5-5");
+    expect((screen.getByLabelText(agentLabel("director", true)) as HTMLSelectElement).value).toBe("claude-haiku-5-5");
     expect(screen.getByText(/Presenter ·/)).toBeTruthy();
     await submit();
     expect(api.creates[0]).toMatchObject({ topic: "A paper city", videoPreset: "tiktok", projectId: "project-1", providerId: "fake:video", agentModels: { director: "claude-haiku-5-5" }, presenter: presenterId, bankCast: [castId] });

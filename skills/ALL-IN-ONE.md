@@ -101,11 +101,11 @@ The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). La
 | `/projects/<id>/works/<workId>` | One work: stages, live status, previews, approve/retry |
 | `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Awaiting approval, Failed or stopped, Draft, Done (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Activity** tab. Lists over 200 jobs show the first 200 of the chosen filter |
 | `/library` | Shared gallery; filter all, photo, character, game-asset, model3d |
-| `/characters`, `/characters/<id>` | Character library: identity cards and video drawings |
+| `/characters`, `/characters/<id>` | Character library. Each character has a **realistic look** (11 images; used by photos, animation and game assets; code name: identity card) and a **drawn look** (animated SVG for drawn videos; code name: video drawing), plus **example photos** it is built from |
 | `/settings/agents` | **Configuration** center: providers, model catalog, task routing, ACP agents, per-agent models |
 | `/settings/pricing`, `/settings/costs`, `/settings/rules`, `/settings/lessons`, `/settings/dev-tools` | Prices, spend ledger, quality constants, learned rules, coding-session tools |
 
-Top menu: Home, Projects, Library, Jobs, Characters, Create (menu of types), Settings. A small counter in the header (running, waiting for you, stuck) appears whenever a job needs attention and opens Jobs.
+Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of types), Settings (rules, lessons and developer tools sit under *Advanced*). A small counter in the header (running, waiting for you, stuck) appears whenever a job needs attention and opens Jobs.
 
 ## Safe working loop
 

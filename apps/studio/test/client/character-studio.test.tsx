@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CharacterStudio } from "../../src/app/characters/character-studio.tsx";
-import { json, renderIn } from "./fixtures.tsx";
+import { json, renderIn, agentLabel } from "./fixtures.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -59,14 +59,14 @@ describe("shared character studio", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<CharacterStudio />);
-    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    await screen.findByRole("button", { name: "Gerçekçi görünüm üret" });
     fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
     await screen.findByLabelText("Medya sağlayıcısı / modeli");
     fireEvent.change(screen.getByLabelText("Medya sağlayıcısı / modeli"), { target: { value: "fake:image" } });
-    fireEvent.change(screen.getByLabelText("asset-guess ajan modeli"), { target: { value: "claude-haiku-5-5" } });
+    fireEvent.change(screen.getByLabelText(agentLabel("asset-guess", true)), { target: { value: "claude-haiku-5-5" } });
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
-    expect((screen.getByRole("button", { name: "Kimlik kartı üret" }) as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    expect((screen.getByRole("button", { name: "Gerçekçi görünüm üret" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
     const sent = JSON.parse(String(api.mock.calls.find(([url, init]) => url === "/api/projects/p1/works" && init?.method === "POST")?.[1]?.body));
     expect(sent.input).toMatchObject({ providerId: "fake:image", agentModels: { "asset-guess": "claude-haiku-5-5" } });
     await waitFor(() => expect(api.mock.calls.some(([url]) => url.endsWith("/works/w1"))).toBe(true), { timeout: 4000 });
@@ -88,9 +88,9 @@ describe("shared character studio", () => {
     await screen.findByLabelText("Proje adı");
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "Identity" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
-    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    await screen.findByRole("button", { name: "Gerçekçi görünüm üret" });
     fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
     expect((await screen.findByRole("alert")).textContent).toContain("budget rejected");
   });
 
@@ -105,13 +105,13 @@ describe("shared character studio", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<CharacterStudio />);
-    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    await screen.findByRole("button", { name: "Gerçekçi görünüm üret" });
     fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
-    expect((screen.getByRole("button", { name: "Kimlik kartı üret" }) as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
-    expect(await screen.findByRole("button", { name: "Kimlik kartı üretiliyor…" })).toBeTruthy();
-    expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    expect((screen.getByRole("button", { name: "Gerçekçi görünüm üret" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
+    expect(await screen.findByRole("button", { name: "Gerçekçi görünüm üretiliyor…" })).toBeTruthy();
+    expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
   });
 
   it("reports initial load and approval errors and tolerates missing card thumbnails", async () => {
@@ -152,7 +152,7 @@ describe("shared character studio", () => {
     fireEvent.change(screen.getByLabelText("Görünüş ve kimlik"), { target: { value: "Blue jacket" } });
     await act(async () => fireEvent.submit(screen.getByRole("button", { name: "Karakteri kaydet" }).closest("form")!));
     await waitFor(() => expect(api.mock.calls.some(([url, init]) => url === "/api/characters/studio" && init?.method === "POST")).toBe(true));
-    expect(screen.getByText("Kimlik kartı işi tamamlanamadı.")).toBeTruthy();
+    expect(screen.getByText("Gerçekçi görünüm işi tamamlanamadı.")).toBeTruthy();
     expect(screen.getByText("Hazır")).toBeTruthy();
   });
 
@@ -185,12 +185,12 @@ describe("shared character studio", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<CharacterStudio />);
-    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    await screen.findByRole("button", { name: "Gerçekçi görünüm üret" });
     fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
     await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
-    expect((screen.getByRole("button", { name: "Kimlik kartı üret" }) as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
-    expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    expect((screen.getByRole("button", { name: "Gerçekçi görünüm üret" }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
+    expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
   });
 
   it("ignores a late successful poll after unmount", async () => {
@@ -206,9 +206,9 @@ describe("shared character studio", () => {
     });
     vi.stubGlobal("fetch", api);
     const view = renderIn(<CharacterStudio />);
-    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    await screen.findByRole("button", { name: "Gerçekçi görünüm üret" });
     fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
     await waitFor(() => expect(pollStarted).toBe(true), { timeout: 4000 });
     view.unmount();
     await act(async () => resolvePoll(json({ work: {}, job: { status: "done" } })));
@@ -227,9 +227,9 @@ describe("shared character studio", () => {
     });
     vi.stubGlobal("fetch", api);
     const view = renderIn(<CharacterStudio />);
-    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    await screen.findByRole("button", { name: "Gerçekçi görünüm üret" });
     fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
     await waitFor(() => expect(pollStarted).toBe(true), { timeout: 4000 });
     view.unmount();
     await act(async () => rejectPoll("offline"));
@@ -255,19 +255,19 @@ describe("shared character studio", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<CharacterStudio />);
-    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    await screen.findByRole("button", { name: "Gerçekçi görünüm üret" });
     fireEvent.change(screen.getByLabelText("Ad"), { target: { value: "Mina" } });
     fireEvent.change(screen.getByLabelText("Görünüş ve kimlik"), { target: { value: "Blue jacket" } });
     screen.getByLabelText("Ayırt edici özellikler").remove();
     fireEvent.submit(screen.getByRole("button", { name: "Karakteri kaydet" }).closest("form")!);
-    expect((await screen.findByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    expect((await screen.findByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
     fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
     await waitFor(() => expect(api.mock.calls.some(([url]) => url === "/api/projects/p1/works")).toBe(true));
-    expect((screen.getByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    expect((screen.getByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
     fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
     await waitFor(() => expect(api.mock.calls.some(([url, init]) => url.endsWith("identity-card") && init?.method === "POST")).toBe(true));
-    expect((screen.getByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    expect((screen.getByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
   });
 
   it("reports a successful project response without a project payload", async () => {
@@ -289,18 +289,18 @@ describe("shared character studio", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<CharacterStudio />);
-    await screen.findByRole("button", { name: "Kimlik kartı üret" });
+    await screen.findByRole("button", { name: "Gerçekçi görünüm üret" });
     fireEvent.change(screen.getByLabelText("Ad"), { target: { value: "Ari" } });
     fireEvent.change(screen.getByLabelText("Görünüş ve kimlik"), { target: { value: "Green hat" } });
     await act(async () => fireEvent.submit(screen.getByRole("button", { name: "Karakteri kaydet" }).closest("form")!));
     await waitFor(() => expect(api.mock.calls.some(([url, init]) => url === "/api/characters/studio" && init?.method === "POST")).toBe(true));
-    expect((await screen.findByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    expect((await screen.findByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
     fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Kimlik kartı üret" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
     await waitFor(() => expect(api.mock.calls.some(([url]) => url === "/api/projects/p1/works")).toBe(true));
-    expect((screen.getByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    expect((screen.getByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
     fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
     await waitFor(() => expect(api.mock.calls.some(([url, init]) => url.endsWith("identity-card") && init?.method === "POST")).toBe(true));
-    expect((screen.getByRole("alert")).textContent).toContain("Kimlik kartı işi tamamlanamadı.");
+    expect((screen.getByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
   });
 });

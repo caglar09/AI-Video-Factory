@@ -11,17 +11,19 @@ import { useI18n } from "./locale-provider";
 const PRIMARY_LINKS: { href: string; label: MessageKey }[] = [
   { href: "/", label: "nav.home" },
   { href: "/projects", label: "nav.projects" },
-  { href: "/library", label: "nav.library" },
+  { href: "/videos", label: "nav.episodes" },
   { href: "/jobs", label: "nav.jobs" },
   { href: "/characters", label: "nav.characters" },
+  { href: "/library", label: "nav.library" },
 ];
 
-const SETTINGS_ITEMS: { href: string; label: MessageKey }[] = [
+const SETTINGS_ITEMS: { href: string; label: MessageKey; group?: MessageKey }[] = [
   { href: "/settings/agents", label: "nav.models" },
   { href: "/settings/pricing", label: "nav.pricing" },
-  { href: "/settings/rules", label: "nav.rules" },
-  { href: "/settings/lessons", label: "nav.lessons" },
   { href: "/settings/costs", label: "nav.costs" },
+  // "Gelişmiş": üretimi yönetmek için gerekmeyen, uzmanlara yönelik ayarlar.
+  { href: "/settings/rules", label: "nav.rules", group: "nav.advanced" },
+  { href: "/settings/lessons", label: "nav.lessons" },
   { href: "/settings/dev-tools", label: "nav.devTools" },
 ];
 
@@ -77,7 +79,7 @@ function NavDropdown({
   open: boolean;
   onOpen: (id: MenuId) => void;
   onClose: () => void;
-  items: { href: string; label: string; dividerBefore?: boolean }[];
+  items: { href: string; label: string; dividerBefore?: boolean; groupLabel?: string }[];
   path: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -168,6 +170,7 @@ function NavDropdown({
             return (
               <div key={item.href}>
                 {item.dividerBefore && <div className="my-1 border-t border-line" role="separator" />}
+                {item.groupLabel && <div className="px-3 pt-1 text-xs font-medium tracking-wide text-muted uppercase">{item.groupLabel}</div>}
                 <Link
                   href={item.href}
                   role="menuitem"
@@ -223,6 +226,7 @@ export function NavMenu() {
   const settingsItems = SETTINGS_ITEMS.map((item) => ({
     href: item.href,
     label: t(item.label),
+    ...(item.group ? { dividerBefore: true, groupLabel: t(item.group) } : {}),
   }));
 
   return (
@@ -320,14 +324,16 @@ export function NavMenu() {
             <div className="grid gap-1 border-t border-line pt-3">
               <div className="px-3 text-xs font-medium tracking-wide text-muted uppercase">{t("nav.settings")}</div>
               {settingsItems.map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileOpen(false)}
-                  className="flex min-h-11 items-center rounded-lg px-3 py-2 text-muted hover:bg-panel-2 hover:text-white"
-                >
-                  {item.label}
-                </Link>
+                <div key={item.href} className="grid gap-1">
+                  {item.groupLabel && <div className="px-3 pt-2 text-xs font-medium tracking-wide text-muted uppercase">{item.groupLabel}</div>}
+                  <Link
+                    href={item.href}
+                    onClick={() => setMobileOpen(false)}
+                    className="flex min-h-11 items-center rounded-lg px-3 py-2 text-muted hover:bg-panel-2 hover:text-white"
+                  >
+                    {item.label}
+                  </Link>
+                </div>
               ))}
             </div>
           </div>

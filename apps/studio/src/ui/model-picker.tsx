@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MODEL_CHOICES, type AgentRole } from "@ys/core";
+import { MODEL_CHOICES, taskOfRole, type AgentRole } from "@ys/core";
+import type { MessageKey } from "../lib/i18n";
 import { useI18n } from "../app/locale-provider";
 
 interface ProviderOption { id: string; name?: string; group?: string; local: boolean; billing: "free" | "subscription" | "paid"; price: { unit: string; usd?: number }; verified: boolean; priceSource?: { url: string } }
@@ -11,6 +12,13 @@ interface Options {
   agentChoices?: string[];
   agentOptions?: { value: string; label: string; group: string }[];
   effectiveDefaults?: Record<string, string>;
+}
+
+/** Rolün düz dildeki adı (görevin adı); aynı görevde birden çok rol varsa ayırt etmek için rol adı parantez içinde eklenir. */
+export function roleName(role: AgentRole, all: readonly AgentRole[], t: (key: MessageKey) => string): string {
+  const task = taskOfRole(role);
+  const name = t(`task.${task.id}.name` as MessageKey);
+  return all.filter((other) => taskOfRole(other).id === task.id).length > 1 ? `${name} (${role})` : name;
 }
 
 function groupBy<T>(items: T[], key: (item: T) => string): [string, T[]][] {
@@ -35,14 +43,15 @@ export function ModelPicker({ capability, providerId, onProviderChange, roles = 
   const modelList = options?.agentChoices?.length ? options.agentChoices : MODEL_CHOICES;
   const flat = options?.agentOptions?.length ? options.agentOptions : modelList.map((m) => ({ value: m as string, label: m as string, group: "Claude" }));
   const groupedModels = groupBy(flat, (o) => o.group);
-  return <fieldset className="grid gap-3 rounded-lg border border-line p-3"><legend className="label">{t("modelPicker.title")}</legend>
+  // Model ve yapay zekâ seçimi ilk bakışta gerekmez: kapalı gelir, "Otomatik" önerilen seçimdir.
+  return <details className="rounded-lg border border-line p-3"><summary className="label cursor-pointer">{t("modelPicker.title")} · {t("modelPicker.advanced")}</summary><fieldset className="mt-3 grid gap-3"><legend className="sr-only">{t("modelPicker.title")}</legend>
     {capability && onProviderChange && <div><label className="label" htmlFor={`provider-${capability}`}>{t("modelPicker.provider")}</label><select id={`provider-${capability}`} className="field" value={providerId ?? ""} onChange={(event) => onProviderChange(event.target.value)}>
       <option value="">{t("modelPicker.auto")}</option>{groupBy(options?.providers ?? [], (p) => p.group ?? p.id).map(([group, list]) => <optgroup key={group} label={group}>{list.map((provider) => <option key={provider.id} value={provider.id}>{provider.name ?? provider.id} · {price(provider)} · {provider.verified ? t("modelPicker.verified") : t("modelPicker.unverified")} · {t(`modelPicker.${provider.billing}`)}</option>)}</optgroup>)}
     </select>{providerId && options?.providers.find((provider) => provider.id === providerId)?.priceSource?.url && <a className="text-xs text-accent underline" href={options.providers.find((provider) => provider.id === providerId)?.priceSource?.url} target="_blank" rel="noreferrer">{t("modelPicker.priceSource")}</a>}
     {options?.unavailable.length ? <details className="mt-1 text-xs text-muted"><summary>{t("modelPicker.unavailable")}</summary><ul>{options.unavailable.map((reason, index) => <li key={index}>{reason}</li>)}</ul></details> : null}</div>}
     {roles.map((role) => {
       const def = options?.effectiveDefaults?.[role];
-      return <div key={role}><label className="label" htmlFor={`agent-${role}`}>{t("modelPicker.agent", { role })}</label><select id={`agent-${role}`} className="field" value={agentModels[role] ?? ""} onChange={(event) => onAgentModelChange?.(role, event.target.value)}><option value="">{def ? `${t("modelPicker.auto")} (${def})` : t("modelPicker.auto")}</option>{groupedModels.map(([group, list]) => <optgroup key={group} label={group}>{list.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</optgroup>)}</select></div>;
+      return <div key={role}><label className="label" htmlFor={`agent-${role}`}>{t("modelPicker.agent", { role: roleName(role, roles, t) })}</label><select id={`agent-${role}`} className="field" value={agentModels[role] ?? ""} onChange={(event) => onAgentModelChange?.(role, event.target.value)}><option value="">{def ? `${t("modelPicker.auto")} (${def})` : t("modelPicker.auto")}</option>{groupedModels.map(([group, list]) => <optgroup key={group} label={group}>{list.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</optgroup>)}</select></div>;
     })}
-  </fieldset>;
+  </fieldset></details>;
 }
