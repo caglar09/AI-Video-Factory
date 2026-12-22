@@ -1,10 +1,9 @@
 import { GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, trText, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { deleteEpisode } from "./actions.ts";
-import { CharacterRepository } from "./characters.ts";
 import { STALL_AFTER_MS } from "./estimate.ts";
 import { acquireLock, acquireLockForKey, liveLock } from "./lock.ts";
-import { grantsMembership, INBOX_PROJECT_ID, isAutoVideoProject, isShownProject, isItemMember, isWorkMember, membershipIndex, readMembers, readProjectRecords, type Members } from "./members.ts";
+import { grantsMembership, INBOX_PROJECT_ID, isAutoVideoProject, isShownProject, isItemMember, isWorkMember, membershipIndex, readMembers, readProjectRecords, withMembershipLock, type Members } from "./members.ts";
 import type { WorkActivityEntry } from "./state.ts";
 import { summaryStatus, type EpisodeSummary } from "./summaries.ts";
 import { appendWorkActivity, gateMsg, stageMsg } from "./work-activity.ts";
@@ -809,9 +808,18 @@ export type ProjectDeleteMode = "keep" | "with-works";
 export const PROJECT_DELETE_MODES: readonly ProjectDeleteMode[] = ["keep", "with-works"];
 export const isProjectDeleteMode = (value: unknown): value is ProjectDeleteMode => PROJECT_DELETE_MODES.includes(value as ProjectDeleteMode);
 
+/** Kilidi alınmış bölüm: `remove` siler, silmeye geçilmediyse `release` kilidi bırakır. */
+export interface EpisodeClaim {
+  remove(): Promise<void>;
+  release(): Promise<void>;
+}
+
 export interface DeleteProjectOptions {
-  /** Bölümü siler; Stüdyo, CLI ve MCP render klasörünü de temizleyen kendi yolunu verir. */
-  deleteEpisode?: (episodeId: string) => Promise<void>;
+  /**
+   * Silinecek bölümün kilidini alır; Stüdyo, CLI ve MCP render klasörünü de temizleyen kendi yolunu verir. Bütün
+   * bölümler alınmadan hiçbiri silinmez.
+   */
+  claimEpisode?: (episodeId: string) => Promise<EpisodeClaim>;
 }
 
 export interface ProjectDeleteResult {
@@ -832,6 +840,8 @@ interface ProjectDeletePlan {
   works: WorkState[];
   items: GalleryItem[];
   episodeIds: string[];
+  /** Okunamayan karakter dosyaları; hangi görselleri kullandıkları bilinmez. */
+  unreadable: string[];
   /** Üretim = bir iş ve çıktıları (işi silinmiş çıktılar da bir üretim sayılır). */
   total: number;
   kept: number;
@@ -840,21 +850,26 @@ interface ProjectDeletePlan {
 const episodeOf = (work: WorkState): string | undefined =>
   work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
 
+const GALLERY_IDS = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
 /**
- * Karakter kayıtlarının kullandığı galeri görselleri. Karakter projelerden bağımsız, ortak bir kayıttır ve proje
- * silinince silinmez; görselleri gidince kartı bozulurdu. Bu yüzden hiçbir kipte silinmez.
+ * Karakter dosyalarında adı geçen galeri görselleri. Karakter ortak bir kayıttır ve proje silinince silinmez;
+ * görselleri gidince kartı bozulurdu, bu yüzden hiçbir kipte silinmez. Alan adlarına bakılmaz: kart yeni alan
+ * kazanınca ya da kayıt şemaya uymayınca da kullanılan görsel korunur.
  */
-async function characterItemIds(store: AssetStore): Promise<Set<string>> {
-  const repo = new CharacterRepository(store);
+async function characterImages(store: AssetStore): Promise<{ used: Set<string>; unreadable: string[] }> {
   const used = new Set<string>();
-  const ids = (await store.list("library/characters/")).flatMap((key) => /^library\/characters\/([a-z0-9][a-z0-9-]*)\/character\.json$/.exec(key)?.[1] ?? []);
-  for (const id of ids) {
-    const [character, card] = await Promise.all([repo.get(id), repo.getIdentityCard(id)]);
-    for (const itemId of character?.referenceItemIds ?? []) used.add(itemId);
-    for (const itemId of Object.values(card?.views ?? {})) used.add(itemId as string);
-    for (const entry of [...(card?.expressions ?? []), ...(card?.poses ?? [])]) used.add(entry.itemId);
+  const unreadable: string[] = [];
+  const prefix = "library/characters/";
+  for (const key of (await store.list(prefix)).filter((candidate) => candidate.endsWith(".json"))) {
+    try {
+      const value: unknown = JSON.parse(new TextDecoder().decode((await store.get(key))!));
+      for (const [id] of JSON.stringify(value).matchAll(GALLERY_IDS)) used.add(id);
+    } catch {
+      unreadable.push(key.slice(prefix.length));
+    }
   }
-  return used;
+  return { used, unreadable: unreadable.sort() };
 }
 
 async function planProjectDelete(store: AssetStore, project: Project): Promise<ProjectDeletePlan> {
@@ -866,11 +881,11 @@ async function planProjectDelete(store: AssetStore, project: Project): Promise<P
     Promise.all(records.filter((other) => other.id !== project.id && grantsMembership(other))
       .map(async (other) => ({ project: other, members: await readMembers(store, other.id) }))),
   ]);
-  const protectedIds = await characterItemIds(store);
+  const characters = await characterImages(store);
   const memberWorks = works.filter((work) => isWorkMember(project, own, work));
   const memberItems = gallery.filter((item) => isItemMember(project, own, item));
   const doomedWorks = memberWorks.filter((work) => !others.some((other) => isWorkMember(other.project, other.members, work)));
-  const doomedItems = memberItems.filter((item) => !protectedIds.has(item.id) && !others.some((other) => isItemMember(other.project, other.members, item)));
+  const doomedItems = memberItems.filter((item) => !characters.used.has(item.id) && !others.some((other) => isItemMember(other.project, other.members, item)));
   const doomed = new Set(doomedWorks);
   const doomedItemSet = new Set(doomedItems);
   const liveEpisodes = new Set(works.filter((work) => !doomed.has(work)).flatMap((work) => episodeOf(work) ?? []));
@@ -889,27 +904,58 @@ async function planProjectDelete(store: AssetStore, project: Project): Promise<P
     works: doomedWorks,
     items: doomedItems,
     episodeIds: [...new Set(doomedWorks.flatMap((work) => episodeOf(work) ?? []))].filter((id) => !liveEpisodes.has(id)),
+    unreadable: characters.unreadable,
     total: all.size,
     kept: surviving.size,
   };
+}
+
+/** Kilit hatası: çalışan iş varsa `api.busy`, bozuk kilit dosyası silmeyi engellemez. */
+function assertNotBusy(error: unknown): void {
+  const key = isLocalizedError(error) ? error.text.key : undefined;
+  if (key === "err.lock.busy" || key === "err.lock.contended") throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  if (key !== "err.lock.invalid") throw error;
+}
+
+async function claimStoredEpisode(store: AssetStore, id: string): Promise<EpisodeClaim> {
+  let release: (() => Promise<void>) | undefined;
+  try {
+    release = await acquireLock(store, id);
+  } catch (error) {
+    assertNotBusy(error);
+  }
+  return {
+    remove: async () => void await deleteEpisode(store, id, release),
+    release: async () => release?.(),
+  };
+}
+
+/** İçinde kayıt kalmamış projenin klasörünü kaldırır; proje kaydı en son silinir. */
+export async function removeEmptyProject(store: AssetStore, id: string): Promise<void> {
+  for (const key of await store.list(projectPrefixes(id)[0]!)) if (key !== projectKey(id)) await store.delete(key);
+  await store.delete(projectKey(id));
 }
 
 async function deleteWorksAndOutputs(store: AssetStore, plan: ProjectDeletePlan, opts: DeleteProjectOptions): Promise<void> {
   const releases: (() => Promise<void>)[] = [];
   const workPrefix = (work: WorkState) => `projects/${work.projectId}/works/${work.id}/`;
   try {
-    // Önce bütün kilitler: biri çalışıyorsa hiçbir şey silinmeden durulur.
+    // Önce bütün iş ve bölüm kilitleri: biri çalışıyorsa hiçbir şey silinmeden durulur.
     for (const work of plan.works) {
       try {
         releases.push(await acquireLockForKey(store, `${work.projectId}/${work.id}`, `${workPrefix(work)}lock`));
       } catch (error) {
-        const key = isLocalizedError(error) ? error.text.key : undefined;
-        if (key === "err.lock.busy" || key === "err.lock.contended") throw new LocalizedError(msg("api.busy"));
-        if (key !== "err.lock.invalid") throw error;
+        assertNotBusy(error);
       }
     }
-    const removeEpisode = opts.deleteEpisode ?? (async (id: string) => void await deleteEpisode(store, id));
-    for (const id of plan.episodeIds) await removeEpisode(id);
+    const claim = opts.claimEpisode ?? ((id: string) => claimStoredEpisode(store, id));
+    const episodes: EpisodeClaim[] = [];
+    for (const id of plan.episodeIds) {
+      const claimed = await claim(id);
+      episodes.push(claimed);
+      releases.push(() => claimed.release());
+    }
+    for (const episode of episodes) await episode.remove();
     for (const item of plan.items) await deleteGalleryItem(store, item.id);
     for (const work of plan.works) {
       const stateKey = workKey(work.projectId, work.id);
@@ -927,10 +973,15 @@ async function deleteWorksAndOutputs(store: AssetStore, plan: ProjectDeletePlan,
 /**
  * Projeyi siler; kip zorunludur ve varsayılanı yoktur. `keep` yalnız kayda `deletedAt` yazar. `with-works` başka
  * projede kullanılmayan işleri, çıktıları ve videoları siler; klasörde bir şey kalırsa kayıt `deletedAt` ile durur.
+ * Silme boyunca bağ kilidi tutulur.
  */
 export async function deleteProject(store: AssetStore, id: string, mode: ProjectDeleteMode, opts: DeleteProjectOptions = {}): Promise<ProjectDeleteResult> {
   if (!isProjectDeleteMode(mode)) throw Object.assign(new LocalizedError(msg("err.project.deleteMode")), { ysHttpStatus: 400 });
   validateId(id);
+  return withMembershipLock(store, () => deleteLockedProject(store, id, mode, opts));
+}
+
+async function deleteLockedProject(store: AssetStore, id: string, mode: ProjectDeleteMode, opts: DeleteProjectOptions): Promise<ProjectDeleteResult> {
   const project = await new ProjectRepo(store).get(id);
   if (!project || project.deletedAt) throw Object.assign(new LocalizedError(msg("err.work.projectMissing", { id })), { ysHttpStatus: 404 });
   if (project.kind === "inbox") throw Object.assign(new LocalizedError(msg("err.project.inbox")), { ysHttpStatus: 400 });
@@ -939,6 +990,9 @@ export async function deleteProject(store: AssetStore, id: string, mode: Project
   if (mode === "keep") {
     await markDeleted();
     return { mode, moved: plan.total, deleted: 0, kept: 0 };
+  }
+  if (plan.unreadable.length) {
+    throw Object.assign(new LocalizedError(msg("err.project.characterUnreadable", { files: plan.unreadable.join(", ") })), { ysHttpStatus: 409 });
   }
   await deleteWorksAndOutputs(store, plan, opts);
   // Kaydı zaten kaybolmuş indeks satırları da temizlenir.
@@ -949,10 +1003,7 @@ export async function deleteProject(store: AssetStore, id: string, mode: Project
   const remaining = (await store.list(`${prefix}works/`)).some((key) => key.endsWith("/state.json")) ||
     (await listGallery(store, { sourceProjectId: id })).length > 0;
   if (remaining) await markDeleted();
-  else {
-    for (const key of await store.list(prefix)) if (key !== projectKey(id)) await store.delete(key);
-    await store.delete(projectKey(id));
-  }
+  else await removeEmptyProject(store, id);
   return { mode, moved: 0, deleted: plan.total - plan.kept, kept: plan.kept };
 }
 

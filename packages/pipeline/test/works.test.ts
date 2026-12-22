@@ -966,7 +966,8 @@ describe("sistem projesi, üyelik süzgeci ve silme kipleri", () => {
     await updateLinks(s, { targets: [{ type: "item", id: shared.id }], add: [b.id] });
     const sharedRecord = s.files.get(`gallery/items/${shared.id}.json`);
     const removed: string[] = [];
-    expect(await deleteProject(s, a.id, "with-works", { deleteEpisode: async (id) => void removed.push(id) })).toEqual({ mode: "with-works", moved: 0, deleted: 1, kept: 1 });
+    const claim = async (id: string) => ({ remove: async () => void removed.push(id), release: async () => undefined });
+    expect(await deleteProject(s, a.id, "with-works", { claimEpisode: claim })).toEqual({ mode: "with-works", moved: 0, deleted: 1, kept: 1 });
     expect(removed).toEqual(["2026-bir"]);
     expect(await repo.getWork(a.id, photo.id)).toBeNull();
     expect(await repo.getWork(a.id, video.id)).toBeNull();
@@ -986,7 +987,8 @@ describe("sistem projesi, üyelik süzgeci ve silme kipleri", () => {
     const copy = await repo.createWork(c.id, "video", { episodeId: "2026-iki", preset: "youtube", characterIds: [] });
     const twin = await repo.createWork(a.id, "video", { episodeId: "2026-iki", preset: "youtube", characterIds: [] });
     const removed: string[] = [];
-    expect(await deleteProject(s, a.id, "with-works", { deleteEpisode: async (id) => void removed.push(id) })).toMatchObject({ deleted: 2, kept: 1 });
+    const claim = async (id: string) => ({ remove: async () => void removed.push(id), release: async () => undefined });
+    expect(await deleteProject(s, a.id, "with-works", { claimEpisode: claim })).toMatchObject({ deleted: 2, kept: 1 });
     expect(removed).toEqual([]);
     expect(await repo.getWork(a.id, video.id)).not.toBeNull();
     expect(await repo.getWork(a.id, photo.id)).toBeNull();
@@ -1013,7 +1015,7 @@ describe("sistem projesi, üyelik süzgeci ve silme kipleri", () => {
     expect((await repo.get(a.id))?.deletedAt).toBeDefined();
   });
 
-  it("with-works: karakter kaydının kullandığı görseller kalır; silinmiş karakterin kartı korumaz", async () => {
+  it("with-works: karakter kayıt ve kartlarında adı geçen görseller kalır", async () => {
     const { s, a, shared, own } = await scene();
     const third = await addGalleryItem(s, new Uint8Array([3]), output(a.id, "w9"));
     const orphan = await addGalleryItem(s, new Uint8Array([4]), output(a.id, "w9"));
@@ -1026,15 +1028,14 @@ describe("sistem projesi, üyelik süzgeci ve silme kipleri", () => {
     await record("evliya", {});
     await card("evliya", { front: shared.id }, [{ id: "e", label: "e", itemId: own.id }]);
     await record("kalfa", { referenceItemIds: [third.id] });
-    // Kaydı silinmiş karakterden geriye kalan kart.
+    // Kaydı olmayan kart da korur: eski banka karakterinde gölge kayıt silinse de kart okunmaya devam eder.
     await card("giden", { front: orphan.id }, []);
-    // Okunamayan karakter kaydı hata vermez.
+    // Şemaya uymayan ama okunan kayıt hata vermez.
     await putJson(s, "library/characters/bozuk/character.json", {});
     // Sayım üretim (iş) başınadır: üçüncü ve sahipsiz görsel aynı işin çıktısıdır.
     expect(await projectDeleteImpact(s, a.id)).toMatchObject({ withWorks: { shared: 2 } });
     await deleteProject(s, a.id, "with-works");
-    expect((await listGallery(s)).map((item) => item.id).sort()).toEqual([shared.id, own.id, third.id].sort());
-    expect(s.files.has(`gallery/items/${orphan.id}.json`)).toBe(false);
+    expect((await listGallery(s)).map((item) => item.id).sort()).toEqual([shared.id, own.id, third.id, orphan.id].sort());
   });
 
   it("with-works: kilitli iş varken hiçbir şey silinmez; bozuk kilit engel değildir", async () => {

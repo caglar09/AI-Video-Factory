@@ -31,7 +31,7 @@ describe("backupStore", () => {
     const prefixed = `projects/${"a".repeat(60)}/${"b".repeat(60)}/state.json`;
     const kept = ["episodes/e1/state.json", "gallery/index.json", "library/characters/mina/character.json", long, prefixed, "projects/p1/project.json", "settings/routing.json"].sort();
     for (const key of kept) await store.put(key, bytes(`içerik ${key}`));
-    for (const key of ["settings/secrets.json", "settings/.env", "settings/.env.local", "projects/p1/works/w1/model.glb", "gallery/items/g1.PNG", "projects/p1/lock", "settings/a.json.part", "settings/b.tmp", "assets/disarida.json"]) {
+    for (const key of ["settings/secrets.json", "settings/.env", "settings/.env.local", "projects/p1/works/w1/model.glb", "gallery/items/g1.PNG", "projects/p1/lock", "episodes/e1/run.lock.json", "projects/.migrations/phase7.lock", "projects/.links.lock", "settings/a.json.part", "settings/b.tmp", "assets/disarida.json"]) {
       await store.put(key, bytes("x"));
     }
     const result = await backupStore(store, join(dir, "backups"), new Date("2026-12-22T10:20:30.456Z"));

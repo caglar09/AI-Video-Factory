@@ -14,7 +14,7 @@ export const BACKUP_PREFIXES = ["projects/", "episodes/", "library/characters/",
 const MEDIA = /\.(png|jpe?g|webp|gif|avif|bmp|tiff?|mp4|mov|webm|mkv|m4v|avi|wav|mp3|m4a|aac|ogg|flac|glb|gltf)$/i;
 const SECRET = /(^|\/)(secrets\.json|\.env(\.[^/]*)?)$/i;
 /** Kilit ve yarım dosyalar geri yüklenince yanlış "çalışıyor" gösterir. */
-const TEMPORARY = /(^|\/)lock$|\.part$|\.tmp$/;
+const TEMPORARY = /(^|[\/.])lock(\.json)?$|\.part$|\.tmp$/;
 
 export interface BackupResult {
   file: string;

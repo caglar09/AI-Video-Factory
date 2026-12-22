@@ -2,9 +2,10 @@
  * Proje üyeliği (plan §7.2). İş ve galeri kayıtları değişmez; hangi projede göründükleri proje başına
  * `projects/<id>/members.json` dosyasında tutulur. Bu modül `works.ts`'in altında durur (onu yalnız tip olarak içe alır).
  */
-import { GALLERY_ITEM_ID, GalleryItem, LocalizedError, msg, type Msg } from "@ys/core";
+import { GALLERY_ITEM_ID, GalleryItem, isLocalizedError, LocalizedError, msg, type Msg } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { CharacterRepository } from "./characters.ts";
+import { acquireLockForKey } from "./lock.ts";
 import type { Project, WorkState } from "./works.ts";
 
 /** "Projesiz" sistem projesi: projesiz üretimler bu klasörde durur, üyelik vermez. */
@@ -32,6 +33,9 @@ export type MemberTarget = ({ type: "work" } & MemberWork) | ({ type: "item" } &
 const PROJECT_ID = /^[a-z0-9][a-z0-9-]*$/;
 const PROJECT_RECORD = /^projects\/([a-z0-9][a-z0-9-]*)\/project\.json$/;
 const MEMBER_RETRIES = 25;
+const LINKS_LOCK_KEY = "projects/.links.lock";
+const LINKS_LOCK_WAIT_MS = 10_000;
+const LINKS_LOCK_POLL_MS = 50;
 const TYPES: readonly string[] = ["item", "work", "character"];
 const decode = (bytes: Uint8Array): unknown => JSON.parse(new TextDecoder().decode(bytes));
 const encode = (value: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
@@ -234,6 +238,30 @@ export interface LinkResult {
   projects: string[];
 }
 
+/**
+ * Bağ değişikliği ve proje silme sırayla çalışır. Silme üyelikleri bir kez okur; o sırada eklenen bağ plana girmez
+ * ve bağlanan üretim silinirdi. Kilit meşgulse `waitMs` kadar beklenir.
+ */
+export async function withMembershipLock<T>(store: AssetStore, run: () => Promise<T>, waitMs = LINKS_LOCK_WAIT_MS): Promise<T> {
+  const deadline = Date.now() + waitMs;
+  let release: (() => Promise<void>) | undefined;
+  while (!release) {
+    try {
+      release = await acquireLockForKey(store, "links", LINKS_LOCK_KEY);
+    } catch (error) {
+      const key = isLocalizedError(error) ? error.text.key : undefined;
+      if (key !== "err.lock.busy" && key !== "err.lock.contended") throw error;
+      if (Date.now() >= deadline) throw failed(msg("err.members.busy"), 409);
+      await new Promise((resolve) => setTimeout(resolve, LINKS_LOCK_POLL_MS));
+    }
+  }
+  try {
+    return await run();
+  } finally {
+    await release().catch(() => undefined);
+  }
+}
+
 /** Dışarıdan gelen isteği denetler (API, MCP ve CLI aynı yoldan geçer). */
 function readLinkRequest(raw: unknown): Required<LinkRequest> {
   const invalid = () => failed(msg("err.links.invalid"), 400);
@@ -254,8 +282,12 @@ function readLinkRequest(raw: unknown): Required<LinkRequest> {
 }
 
 /** `POST /api/links`, MCP `links_set` ve `ys project link|unlink`. Dosya silinmez, iş ve çıktı kayıtlarına dokunulmaz. */
-export async function updateLinks(store: AssetStore, raw: LinkRequest): Promise<LinkResult[]> {
+export async function updateLinks(store: AssetStore, raw: LinkRequest, opts: { waitMs?: number } = {}): Promise<LinkResult[]> {
   const request = readLinkRequest(raw);
+  return withMembershipLock(store, () => writeLinks(store, request), opts.waitMs);
+}
+
+async function writeLinks(store: AssetStore, request: Required<LinkRequest>): Promise<LinkResult[]> {
   // Hiçbir şey yazmadan önce tüm projeler ve hedefler doğrulanır.
   const records = new Map((await readProjectRecords(store)).map((project) => [project.id, project]));
   const resolve = (id: string): Project => {

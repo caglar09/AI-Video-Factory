@@ -517,6 +517,7 @@ export const PIPELINE_MESSAGES = {
   "err.work.projectMissing": { tr: "Proje bulunamadı: {id}", en: "Project not found: {id}" },
   "err.project.inbox": { tr: "“Projesiz üretimler” sistem kaydıdır; adı değiştirilemez ve silinemez", en: "“No project” is a system record; it cannot be renamed or deleted" },
   "err.project.deleteMode": { tr: "Üretimlere ne olacağını seç", en: "Choose what happens to the productions" },
+  "err.project.characterUnreadable": { tr: "Karakter dosyası okunamadı ({files}); hangi görselleri kullandığı bilinmediği için hiçbir şey silinmedi. Dosyayı onarın ya da projeyi üretimleri koruyarak silin.", en: "Could not read a character file ({files}); nothing was deleted because the images it uses are unknown. Repair the file or delete the project and keep its works." },
   "err.members.invalid": { tr: "Proje kaydı okunamadı: {id}", en: "Could not read the project record: {id}" },
   "err.members.unavailable": { tr: "Proje bağları için atomik yazma bu depoda kullanılamıyor", en: "Atomic writes are unavailable for project links in this store" },
   "err.members.busy": { tr: "Proje bağları güncellenemedi; yeniden deneyin", en: "Could not update the project links; try again" },

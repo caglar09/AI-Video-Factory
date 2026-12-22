@@ -86,7 +86,7 @@ import { exportIdentity } from "./quality.ts";
 import { loadCardCharacter } from "./card-refs.ts";
 import { acquireLockForKey, liveLock, liveLockForKey } from "./lock.ts";
 import { INBOX_PROJECT_ID, readMembers } from "./members.ts";
-import { deleteProject, getInboxProject, isListedProject, isProjectDeleteMode, listGallery, projectDeleteImpact, ProjectRepo, type ProjectDeleteImpact, type ProjectDeleteResult } from "./works.ts";
+import { deleteProject, getInboxProject, isListedProject, isProjectDeleteMode, listGallery, projectDeleteImpact, ProjectRepo, removeEmptyProject, type EpisodeClaim, type ProjectDeleteImpact, type ProjectDeleteResult } from "./works.ts";
 import { youtubeInput } from "./youtube.ts";
 import { createYoutubeShorts } from "./youtube-shorts.ts";
 import type { CliJobView } from "./cli-jobs.ts";
@@ -738,7 +738,8 @@ export async function deleteVideoWorksForEpisode(store: AssetStore, id: string):
       (await listGallery(store, { sourceProjectId: project.id })).length === 0 &&
       (await readMembers(store, project.id)).added.length === 0
     ) {
-      await projects.delete(project.id, "with-works");
+      // Boş proje doğrudan kaldırılır: proje silme yolu buradan yeniden çağrılmaz (bağ kilidi onda).
+      await removeEmptyProject(store, project.id);
     }
   }
 }
@@ -751,44 +752,57 @@ export interface DeleteEpisodeDeps {
   isBusy: (id: string, state: { heartbeatAt?: string }, fileStatus: string) => Promise<boolean>;
 }
 
-/** Bölümü, render klasörünü ve bağlı video işlerini temizler; çalışan iş varsa reddeder. */
-export async function deleteEpisodeById(deps: DeleteEpisodeDeps, id: string): Promise<void> {
-  assertValidEpisodeId(id);
-  let state: EpisodeState;
-  try {
-    state = await deps.repo.load(id);
-  } catch (e) {
-    // Yalnız "bölüm yok" bölümün zaten silindiği anlamına gelir; başka okuma hataları (bozuk dosya, G/Ç) iş kaydına ve projeye dokunmaz.
-    if (isLocalizedError(e) && e.text.key === "err.episode.notFound") {
-      await deleteVideoWorksForEpisode(deps.store, id).catch(() => undefined);
-      Object.assign(e, { ysHttpStatus: 404 });
-    }
-    throw e;
-  }
+/** Bölümün kilidini alır; çalışan iş varsa `api.busy`. Dönen `remove` render klasörünü, bölümü ve bağlı işleri siler. */
+async function claimEpisodeForDelete(deps: DeleteEpisodeDeps, id: string): Promise<EpisodeClaim> {
+  const state = await deps.repo.load(id);
+  const busy = () => Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
   const fileStatus = runStatusOf(state).status;
-  if (await deps.isBusy(id, state, fileStatus)) {
-    throw new LocalizedError(msg("api.busy"));
-  }
+  if (await deps.isBusy(id, state, fileStatus)) throw busy();
   // Silme boyunca bölüm kilidi tutulur: araya giren bir çalıştırma yarım silinmiş bölüme yazmasın.
   let release: (() => Promise<void>) | undefined;
   try {
     release = await acquireLock(deps.store, id);
   } catch (e) {
     const key = isLocalizedError(e) ? e.text.key : undefined;
-    if (key === "err.lock.busy" || key === "err.lock.contended") throw new LocalizedError(msg("api.busy"));
+    if (key === "err.lock.busy" || key === "err.lock.contended") throw busy();
     if (key !== "err.lock.invalid") throw e;
     // Bozuk kilit dosyası tek başına silmeyi engellemez; ama bölüm son 15 dakikada canlılık gösterdiyse çalışıyor olabilir.
-    if (fileStatus === "running") throw new LocalizedError(msg("api.busy"));
+    if (fileStatus === "running") throw busy();
   }
-  deps.forgetJob(id);
+  const unlock = async () => { await release?.().catch(() => undefined); };
+  return {
+    release: unlock,
+    remove: async () => {
+      deps.forgetJob(id);
+      try {
+        await rm(deps.workDirOf(id), { recursive: true, force: true });
+        await deleteEpisode(deps.store, id, release);
+      } catch (e) {
+        await unlock();
+        throw e;
+      }
+      await deleteVideoWorksForEpisode(deps.store, id);
+    },
+  };
+}
+
+const isMissingEpisode = (e: unknown): boolean => isLocalizedError(e) && e.text.key === "err.episode.notFound";
+
+/** Bölümü, render klasörünü ve bağlı video işlerini temizler; çalışan iş varsa reddeder. */
+export async function deleteEpisodeById(deps: DeleteEpisodeDeps, id: string): Promise<void> {
+  assertValidEpisodeId(id);
+  let claim: EpisodeClaim;
   try {
-    await rm(deps.workDirOf(id), { recursive: true, force: true });
-    await deleteEpisode(deps.store, id, release);
+    claim = await claimEpisodeForDelete(deps, id);
   } catch (e) {
-    await release?.().catch(() => undefined);
+    // Yalnız "bölüm yok" bölümün zaten silindiği anlamına gelir; başka okuma hataları (bozuk dosya, G/Ç) iş kaydına ve projeye dokunmaz.
+    if (isMissingEpisode(e)) {
+      await deleteVideoWorksForEpisode(deps.store, id).catch(() => undefined);
+      Object.assign(e as object, { ysHttpStatus: 404 });
+    }
     throw e;
   }
-  await deleteVideoWorksForEpisode(deps.store, id);
+  await claim.remove();
 }
 
 export interface DeleteWorkDeps extends DeleteEpisodeDeps {
@@ -875,12 +889,13 @@ export async function deleteProjectById(deps: ProjectDeleteDeps, id: string, mod
   if (!isProjectDeleteMode(mode)) throw Object.assign(new LocalizedError(msg("err.project.deleteMode")), { ysHttpStatus: 400 });
   if ((await getProjectDeleteImpact(deps, id))?.hasRunningWork) throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
   return deleteProject(deps.store, id, mode, {
-    deleteEpisode: async (episodeId) => {
+    claimEpisode: async (episodeId) => {
       try {
-        await deleteEpisodeById(deps, episodeId);
+        return await claimEpisodeForDelete(deps, episodeId);
       } catch (e) {
-        // Bölüm zaten silinmişse yapacak bir şey yoktur.
-        if ((e as { ysHttpStatus?: unknown })?.ysHttpStatus !== 404) throw e;
+        if (!isMissingEpisode(e)) throw e;
+        // Bölüm zaten silinmiş: geriye yalnız iş kaydı kalır, onu da proje silme kaldırır.
+        return { remove: async () => undefined, release: async () => undefined };
       }
     },
   });
