@@ -738,7 +738,7 @@ describe("karakter işi: seçmeli akış ve eylemler (F6)", () => {
     const candidates = t.work.input.mainCandidates as string[];
     expect(candidates).toHaveLength(2);
     expect(t.module.paidCalls!(t.work)).toBe(0);
-    expect(t.work.activity?.some((entry) => typeof entry.text !== "string" && entry.text.key === "log.work.waitingGate")).toBe(true);
+    expect(t.work.activity?.some((entry) => typeof entry.text !== "string" && entry.text?.key === "log.work.waitingGate")).toBe(true);
 
     await t.act({ action: "select-main", itemId: candidates[1] });
     expect(t.work.waitingFor).toBe("views");
@@ -847,7 +847,7 @@ describe("karakter işi: seçmeli akış ve eylemler (F6)", () => {
     expect(card.slots!.find((slot) => slot.slotId === "right")?.issues).toBeUndefined();
     expect(card.slots!.find((slot) => slot.slotId === "pose-2")?.issues).toEqual([{ code: "cut_off", text: msg("character.issue.cut_off") }]);
     expect(card.poses.map((pose) => pose.id)).toEqual(["pose-1", "pose-3", "pose-4"]);
-    expect(t.work.activity?.some((entry) => typeof entry.text !== "string" && entry.text.key === "log.character.slotFlagged")).toBe(true);
+    expect(t.work.activity?.some((entry) => typeof entry.text !== "string" && entry.text?.key === "log.character.slotFlagged")).toBe(true);
     await t.act({ action: "approve" });
     await t.act({ action: "accept-slot", slotId: "pose-2" });
     const accepted = await t.card();
@@ -1037,7 +1037,7 @@ describe("karakter işi: seçmeli akış ve eylemler (F6)", () => {
     expect(describeAgent.mock.calls.at(-1)![0]).toMatchObject({ subject: "the woman on the left" });
     expect(await characters.get(t.character.id)).toMatchObject({ description: "Face: oval.", distinctive: ["round glasses"] });
     expect(t.work.input.describe).toBeUndefined();
-    expect(t.work.activity?.some((entry) => typeof entry.text !== "string" && entry.text.key === "log.character.described")).toBe(true);
+    expect(t.work.activity?.some((entry) => typeof entry.text !== "string" && entry.text?.key === "log.character.described")).toBe(true);
     await runWork(t.s, t.work, module);
     expect(t.generate.mock.calls[0]![0].capability).toBe("i2i_multiref");
 

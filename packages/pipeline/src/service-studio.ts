@@ -832,7 +832,7 @@ export async function handleProjectWorkAction(
   },
   projectId: string,
   workId: string,
-  body: { approve?: unknown; action?: unknown; usd?: unknown },
+  body: { approve?: unknown; action?: unknown; usd?: unknown; [field: string]: unknown },
 ): Promise<{ work: WorkState; job?: unknown }> {
   const repo = new ProjectRepo(deps.store);
   const current = await repo.getWork(projectId, workId);

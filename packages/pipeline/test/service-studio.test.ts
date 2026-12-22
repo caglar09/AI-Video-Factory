@@ -920,10 +920,10 @@ describe("karakter işi eylemleri (F6): kilit, iş başlatma ve 409", () => {
     expect(selected.job).toEqual({ label: "job.character", args: ["character", "run", t.project.id, t.work.id] });
     expect((await t.characters.getIdentityCard(t.character.id))!.views.front).toBe(t.candidates[1]);
     expect((await t.repo.getWork(t.project.id, t.work.id))!).toMatchObject({ input: { mainItemId: t.candidates[1] } });
-    const added = await handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob }, t.project.id, t.work.id, { action: "add-slot", label: "kneeling" } as never);
+    const added = await handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob }, t.project.id, t.work.id, { action: "add-slot", label: "kneeling" });
     expect(added).toMatchObject({ slotId: "custom-1" });
     expect(added.job).toBeUndefined();
-    const accepted = await handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob }, t.project.id, t.work.id, { action: "accept-slot", slotId: "front" } as never);
+    const accepted = await handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob }, t.project.id, t.work.id, { action: "accept-slot", slotId: "front" });
     expect(accepted).not.toHaveProperty("slotId");
     expect(startJob).toHaveBeenCalledTimes(1);
     // Kilitler bırakıldı.
@@ -952,7 +952,7 @@ describe("karakter işi eylemleri (F6): kilit, iş başlatma ve 409", () => {
     await expect(handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob }, t.project.id, t.work.id, { action: "redraw-main" })).rejects.toMatchObject({ ysHttpStatus: 409 });
     await ownLock();
     const failing = vi.fn(async () => { throw new Error("spawn failed"); });
-    await expect(handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob: failing }, t.project.id, t.work.id, { action: "redraw-main", note: "older" } as never)).rejects.toMatchObject({ message: "spawn failed", ysHttpStatus: 409 });
+    await expect(handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob: failing }, t.project.id, t.work.id, { action: "redraw-main", note: "older" })).rejects.toMatchObject({ message: "spawn failed", ysHttpStatus: 409 });
     expect((await t.repo.getWork(t.project.id, t.work.id))!.input).toMatchObject({ mainNote: "older", mainTarget: 4 });
     const odd = vi.fn(async () => { throw "odd"; });
     await expect(handleProjectWorkAction({ store: t.store, getJob: () => undefined, startJob: odd }, t.project.id, t.work.id, { action: "redraw-main" })).rejects.toBe("odd");
