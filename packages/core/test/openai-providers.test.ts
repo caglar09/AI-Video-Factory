@@ -14,6 +14,8 @@ import {
   isPrivateOrReservedIp,
   MAX_OPENAI_PROVIDERS,
   normalizeOpenAiProvider,
+  openaiNeedsPrice,
+  openaiUsable,
   openaiInstanceIdFromSecretKey,
   openaiSecretKey,
   parseAllowedRemoteHosts,
@@ -746,10 +748,20 @@ describe("fiyatsız ücretli servis", () => {
     models: { [capability]: "m", ...(capability === "tts" ? { ttsVoice: "v" } : {}) }, billing: { kind: "paid" },
   });
 
-  it.each(["t2i", "tts", "video"] as const)("%s: kayıt fiyat ister, önceden kaydedilmişi açılır", (capability) => {
+  it.each(["t2i", "tts", "video"] as const)("%s: kayıt fiyat ister; eskisi silinmeden kapalı kalır", (capability) => {
     expect(() => validateOpenAiProviders([raw(capability)])).toThrow();
     const { providers, warnings } = cleanOpenAiProvidersWithWarnings([raw(capability)]);
-    expect(warnings).toEqual([]);
+    expect(warnings).toMatchObject([{ id: "eski", reason: { key: "api.config.openaiNeedsPrice" } }]);
     expect(providers[0]!.billing).toEqual({ kind: "paid" });
+    expect(openaiNeedsPrice(providers[0]!)).toBe(true);
+    expect(openaiUsable(providers[0]!)).toBe(false);
+  });
+
+  it("kapalı kayıt fiyatsız saklanır; açık 'bildirmiyor' seçimi çağrılabilir", () => {
+    const [off] = validateOpenAiProviders([{ ...raw("t2i"), enabled: false }]);
+    expect(openaiNeedsPrice(off!)).toBe(true);
+    expect(cleanOpenAiProvidersWithWarnings([off]).warnings).toEqual([]);
+    const [unknown] = validateOpenAiProviders([{ ...raw("t2i"), billing: { kind: "unknown" } }]);
+    expect(openaiUsable(unknown!)).toBe(true);
   });
 });

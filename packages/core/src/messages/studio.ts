@@ -145,6 +145,10 @@ export const STUDIO_MESSAGES = {
     tr: "Ücretli (paid) modda etkin her yetenek için tam sayı mikro-dolar birim fiyatı girilmelidir (fiyatı bilmiyorsanız “Fiyat bildirmiyor” seçin): {id}",
     en: "Paid billing requires an integer micro-dollar unit price for every enabled capability (choose “Price not reported” if you do not know it): {id}",
   },
+  "api.config.openaiNeedsPrice": {
+    tr: "Kapalı: “ücretli” seçili ama fiyat yazılmamış. Bağlantılar ekranında fiyatını yaz ya da “Fiyat bildirmiyor” seç: {id}",
+    en: "Off: billing is “paid” but no price is set. Enter the price or choose “Price not reported” on the Connections screen: {id}",
+  },
   "api.config.openaiInvalidBilling": {
     tr: "Geçersiz ücretlendirme veya mikro-dolar fiyat değeri: {id}",
     en: "Invalid billing configuration or micro-dollar price: {id}",

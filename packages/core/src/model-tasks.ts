@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AGENT_ROLES, DEFAULT_TIER_MODEL, isClaudeModel, parseAcpChoice, parseOpenAiChoice, type AgentRole, type ModelSettings } from "./models.ts";
-import type { OpenAiProviderConfig } from "./openai-providers.ts";
+import { openaiUsable, type OpenAiProviderConfig } from "./openai-providers.ts";
 import type { Capability } from "./schemas.ts";
 
 /**
@@ -124,7 +124,7 @@ function llmModelKnown(model: string, known: RoutingKnown): boolean {
   if (acp) return !known.acp || known.acp.some((b) => b.id === acp.backend && b.models.some((m) => m.id === acp.model));
   const openai = parseOpenAiChoice(model);
   if (openai) {
-    return !known.openaiProviders || known.openaiProviders.some((p) => p.id === openai.instanceId && p.enabled && Boolean(p.capabilities.chat) && Boolean(p.models.chat?.includes(openai.model)));
+    return !known.openaiProviders || known.openaiProviders.some((p) => p.id === openai.instanceId && openaiUsable(p) && Boolean(p.capabilities.chat) && Boolean(p.models.chat?.includes(openai.model)));
   }
   return false;
 }

@@ -11,6 +11,7 @@ import {
   approvalCeilingUsd,
   CharacterWorkInput,
   DEFAULT_TIER_MODEL,
+  formatText,
   formatUsd,
   GALLERY_ITEM_ID,
   isLocalizedError,
@@ -32,6 +33,8 @@ import {
   WORK_KINDS,
   WORK_KINDS_BY_ID,
   acpChoice,
+  openaiNeedsPrice,
+  openaiUsable,
   type AgentRole,
   type Capability,
   type GalleryItem,
@@ -1110,7 +1113,7 @@ export async function getModelSettingsSummary(store: AssetStore): Promise<ModelS
     ...(await claudeCatalogModels(store)).map((m) => m.id),
     ...agentSettings.acp.flatMap((b) => b.models.map((m) => acpChoice(b.id, m.id))),
     ...agentSettings.openaiProviders
-      .filter((p) => p.enabled && Boolean(p.capabilities.chat))
+      .filter((p) => openaiUsable(p) && Boolean(p.capabilities.chat))
       .flatMap((p) => p.models.chat!.map((m) => openaiChoice(p.id, m))),
   ];
   return {
@@ -1148,6 +1151,9 @@ export interface SafeOpenAiProviderSummary {
   billing: OpenAiProviderBilling;
   qualityPrior: number;
   hasKey: boolean;
+  /** Yalnız fiyatsız "ücretli" kayıtta: kapalıdır ve ne yapılacağını söyler. */
+  needsPrice?: true;
+  warning?: string;
 }
 
 export interface SafeAcpBackendSummary {
@@ -1203,7 +1209,8 @@ export async function getProvidersSettingsSummary(deps: {
       id: p.id,
       label: p.label,
       baseUrl: p.baseUrl,
-      enabled: p.enabled,
+      enabled: openaiUsable(p),
+      ...(openaiNeedsPrice(p) ? { needsPrice: true as const, warning: formatText("en", msg("api.config.openaiNeedsPrice", { id: p.id })) } : {}),
       capabilities: p.capabilities,
       models: p.models,
       billing: p.billing,

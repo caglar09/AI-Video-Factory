@@ -1,6 +1,6 @@
 import type { AcpBackend } from "./models.ts";
 import { acpChoice, MODEL_CHOICES, openaiChoice } from "./models.ts";
-import type { OpenAiProviderConfig } from "./openai-providers.ts";
+import { openaiUsable, type OpenAiProviderConfig } from "./openai-providers.ts";
 import type { Capability } from "./schemas.ts";
 import { llmBilling, type Billing } from "./model-tasks.ts";
 
@@ -110,11 +110,11 @@ export function buildModelCatalog(input: {
     const llm = p.models.chat ?? [];
     providers.set(id, {
       id, label: p.label, kind: "openai", billing: p.billing.kind, local: /^https?:\/\/(localhost|127\.|\[::1\])/.test(p.baseUrl),
-      ready: p.enabled, enabled: p.enabled,
+      ready: openaiUsable(p), enabled: openaiUsable(p),
       capabilities: caps.map((c) => (c === "chat" ? "llm" : c === "i2i" ? "i2i_multiref" : c === "video" ? "i2v" : c)),
       modelCount: 0, probe: { type: "openai", instanceId: p.id },
     });
-    if (p.enabled && p.capabilities.chat) {
+    if (openaiUsable(p) && p.capabilities.chat) {
       for (const m of llm) {
         models.push({ id: openaiChoice(p.id, m), name: m, providerId: id, providerLabel: p.label, capabilities: ["llm"], billing: llmBilling(openaiChoice(p.id, m), input.openaiProviders) });
       }

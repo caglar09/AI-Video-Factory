@@ -168,7 +168,12 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
 
   const firstNames = Array.isArray(work?.input.names) ? work.input.names.filter((value): value is string => typeof value === "string" && value.trim() !== "") : [];
   const workTitle = firstNames.length ? `${firstNames[0]}${firstNames.length > 1 ? ` +${firstNames.length - 1}` : ""}` : t("gameAsset.workTitle");
-  const costUsd = ((work?.items ?? []).reduce((sum, item) => sum + item.paidImageCostMicroUsd, 0) / 1_000_000).toFixed(4);
+  const costText = spentText(
+    t,
+    (n) => `$${n.toFixed(4)}`,
+    (work?.items ?? []).reduce((sum, item) => sum + item.paidImageCostMicroUsd, 0) / 1_000_000,
+    (work?.items ?? []).filter((item) => item.priceKnown === false).length,
+  );
   const workState = work ? {
     ...work,
     kind: work.kind ?? "game-asset",
@@ -208,7 +213,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
     <aside className="card h-fit space-y-4">
       <div className="sr-only" role="status" aria-live="polite">{busy ? t("gameAsset.working") : work?.waitingFor === "review" ? t("gameAsset.approvalHint") : ""}</div>
       {work ? <>
-        <div className="flex min-w-0 items-start justify-between gap-3"><h2 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]" title={work.id}>{workTitle}</h2><span className="shrink-0"><StatusChip status={effectiveStatus.status} /></span></div><p className="text-sm text-muted">{t("gameAsset.cost")}: ${costUsd}</p>
+        <div className="flex min-w-0 items-start justify-between gap-3"><h2 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]" title={work.id}>{workTitle}</h2><span className="shrink-0"><StatusChip status={effectiveStatus.status} /></span></div><p className="text-sm text-muted">{t("gameAsset.cost")}: {costText}</p>
         {workState && <>
           <WorkRunningSummary work={workState} job={job} status={effectiveStatus} />
           <WorkFailureSummary work={workState} status={effectiveStatus} onStarted={() => setBusy(true)} hideAnotherModel running={job?.status === "running"} />

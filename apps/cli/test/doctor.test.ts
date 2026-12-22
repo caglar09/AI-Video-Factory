@@ -206,6 +206,15 @@ it("lists configured OpenAI-compatible instances without exposing secrets", asyn
         models: { chat: ["qwen:7b"] },
       },
       {
+        id: "unpriced",
+        label: "Unpriced",
+        baseUrl: "http://localhost:20128",
+        enabled: true,
+        capabilities: { t2i: true },
+        models: { t2i: "m" },
+        billing: { kind: "paid" },
+      },
+      {
         id: "idle",
         label: "Idle",
         baseUrl: "http://127.0.0.1:8080",
@@ -221,5 +230,6 @@ it("lists configured OpenAI-compatible instances without exposing secrets", asyn
   expect(provCheck.detail.params?.configured).toBe("openai:ollama");
   expect(formatText("en", oaCheck.detail)).toContain("ollama (on, chat, localhost)");
   expect(formatText("en", oaCheck.detail)).toContain("idle (off, none, 127.0.0.1)");
+  expect(formatText("en", oaCheck.detail)).toMatch(/unpriced \(off — .*Fiyat bildirmiyor.*, t2i, localhost\)/);
   expect(JSON.stringify(withInstances)).not.toContain("super-secret-ollama-token");
 });

@@ -862,6 +862,15 @@ describe("fiyatı bilinmeyen harcama ve bölüm sınırı", () => {
     expect(lastGateway().generated[0]![1].budgetCapMicros).toBeUndefined();
   });
 
+  it("--episode ile bölümün harcama onayı kullanılır: tavan onayın tavanıdır", async () => {
+    const { EpisodeRepo } = await import("@ys/pipeline");
+    await new EpisodeRepo(new FsAssetStore(join(dir, ".data", "assets"))).save({ id: "ok", createdAt: "t", input: { topic: "x", lang: "tr", targetSec: 60, width: 1920, height: 1080, fps: 30, tier: "economy", aiClipRatio: 0 }, done: {}, approvals: {}, agentCostUsd: 0, costApproval: { at: "t", usd: 2, spentUsd: 1 } } as never);
+    expect((await cli("image", "--prompt", "x", "--episode", "ok")).code).toBe(0);
+    const options = lastGateway().generated[0]![1];
+    expect(options.budgetCapMicros).toBeUndefined();
+    expect(options.approvalCapMicros).toBe(3_500_000);
+  });
+
   it("onay gerektiren tek çağrı --budget yolunu söyler", async () => {
     const { CostApprovalRequiredError } = await import("@ys/media-gateway");
     fake.state.generateError = new CostApprovalRequiredError("fake:p", "t2i", 200_000, 0, undefined, []);

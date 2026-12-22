@@ -82,6 +82,8 @@ export interface WorkState {
   stats: Record<string, number>;
   items?: GameAssetItemState[];
   paidImageCostMicroUsd?: number;
+  /** Toplamda fiyatı bilinmeyen harcama var: tutar "$0" diye gösterilmez. */
+  priceKnown?: false;
 }
 
 export const projectPrefixes = (id: string): string[] => {

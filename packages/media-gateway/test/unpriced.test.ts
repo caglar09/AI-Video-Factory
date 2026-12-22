@@ -3,6 +3,7 @@ import { approvalCapUsd, formatUsd, markUnpriced, spendLabel, UNPRICED_LABEL, us
 import { MemStore } from "../../pipeline/test/pipeline-harness.ts";
 import { AllProvidersFailedError, MediaGateway, type GatewayEvent } from "../src/gateway.ts";
 import { groupCosts, InMemoryLedger, unpricedCalls } from "../src/ledger.ts";
+import { buildOpenAiCompatProviders } from "../src/registry.ts";
 import { billingOfAdapter, routingFromSettings } from "../src/router.ts";
 import type { GenerationRequest, PriceRule, ProviderAdapter } from "../src/types.ts";
 
@@ -81,5 +82,18 @@ describe("fiyatı bilinmeyen harcama", () => {
       at,
       n: null,
     });
+  });
+});
+
+describe("fiyatsız yazılmış ücretli servis", () => {
+  const env = (billing: unknown) => ({
+    YS_OPENAI_PROVIDERS: JSON.stringify([{ id: "elle", label: "Elle", baseUrl: "http://localhost:20128", capabilities: { t2i: true, i2i: true }, models: { t2i: "m" }, billing }]),
+  });
+
+  it("hiç bağdaştırıcı kurulmaz; 'bildirmiyor' seçilince kurulur", () => {
+    const off = buildOpenAiCompatProviders(env({ kind: "paid" }));
+    expect(off.providers).toEqual([]);
+    expect(off.skipped).toMatchObject([{ key: "api.config.openaiNeedsPrice" }]);
+    expect(buildOpenAiCompatProviders(env({ kind: "unknown" })).providers).toHaveLength(2);
   });
 });

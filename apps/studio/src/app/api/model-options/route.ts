@@ -8,6 +8,7 @@ import {
   modelFor,
   msg,
   openaiChoice,
+  openaiUsable,
   resolveBareChatModel,
   tierModel,
   type AgentRole,
@@ -36,7 +37,7 @@ export async function GET(req: Request) {
       ...claude.map((m) => m.id),
       ...agentSettings.acp.flatMap((b) => b.models.map((m) => acpChoice(b.id, m.id))),
       ...agentSettings.openaiProviders
-        .filter((p) => p.enabled && Boolean(p.capabilities.chat))
+        .filter((p) => openaiUsable(p) && Boolean(p.capabilities.chat))
         .flatMap((p) => p.models.chat!.map((m) => openaiChoice(p.id, m))),
     ];
     const catalogView = buildModelCatalog({

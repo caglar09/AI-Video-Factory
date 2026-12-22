@@ -511,7 +511,7 @@ function normalizeOptionalModel(raw: string | undefined, pattern: RegExp): strin
 export function normalizeOpenAiProvider(
   raw: unknown,
   options: OpenAiUrlValidationOptions = {},
-  /** Yalnız kayıtlı listeyi okurken: eski, fiyatsız "ücretli" resim/ses/video servisi açılır (fiyatı bilinmiyor sayılır). */
+  /** Kayıtlı listeyi okurken: fiyatsız "ücretli" resim/ses/video kaydı düşürülmez (kapalıdır, bkz. `openaiNeedsPrice`). */
   allowUnpricedMedia = false,
 ): OpenAiProviderConfig {
   const parsed = RawOpenAiProvider.safeParse(raw);
@@ -583,6 +583,8 @@ export function normalizeOpenAiProvider(
   };
   const billing = normalizeBilling(data.billing, id);
 
+  // Kapalı bırakılan kayıt fiyatsız saklanabilir: açılana dek zaten çağrılmaz.
+  const priceRequired = !allowUnpricedMedia && (data.enabled ?? true);
   // Etkinleştirilen her yetenek için ilgili model (ve TTS sesi) + ücretli modda tam sayı mikro-dolar fiyat zorunludur.
   if (capabilities.chat) {
     if (chatSet.size === 0) throw new LocalizedError(msg("api.config.openaiMissingChatModels", { id }));
@@ -592,21 +594,21 @@ export function normalizeOpenAiProvider(
   }
   if (capabilities.t2i) {
     if (t2i === undefined) throw new LocalizedError(msg("api.config.openaiMissingT2iModel", { id }));
-    if (!allowUnpricedMedia && billing.kind === "paid" && billing.t2iPerImage === undefined) {
+    if (priceRequired && billing.kind === "paid" && billing.t2iPerImage === undefined) {
       throw new LocalizedError(msg("api.config.openaiMissingPaidPrice", { id }));
     }
   }
   if (capabilities.i2i && !capabilities.t2i) throw new LocalizedError(msg("api.config.openaiI2iNeedsT2i", { id }));
   if (capabilities.tts) {
     if (tts === undefined) throw new LocalizedError(msg("api.config.openaiMissingTtsModel", { id }));
-    if (!allowUnpricedMedia && billing.kind === "paid" && billing.ttsPer1kChars === undefined) {
+    if (priceRequired && billing.kind === "paid" && billing.ttsPer1kChars === undefined) {
       throw new LocalizedError(msg("api.config.openaiMissingPaidPrice", { id }));
     }
   }
 
   if (capabilities.video) {
     if (video === undefined) throw new LocalizedError(msg("api.config.openaiMissingVideoModel", { id }));
-    if (!allowUnpricedMedia && billing.kind === "paid" && billing.videoPerSec === undefined) {
+    if (priceRequired && billing.kind === "paid" && billing.videoPerSec === undefined) {
       throw new LocalizedError(msg("api.config.openaiMissingPaidPrice", { id }));
     }
   }
@@ -632,6 +634,22 @@ export function normalizeOpenAiProvider(
     billing,
     qualityPrior,
   };
+}
+
+/** "Ücretli" seçili ama açık bir resim, ses ya da video yeteneğinin fiyatı yazılmamış: çağrılmaz (ne 0 ne "bilinmiyor" sayılır). */
+export function openaiNeedsPrice(p: OpenAiProviderConfig): boolean {
+  const { billing, capabilities } = p;
+  if (billing.kind !== "paid") return false;
+  return Boolean(
+    (capabilities.t2i && billing.t2iPerImage === undefined) ||
+      (capabilities.tts && billing.ttsPer1kChars === undefined) ||
+      (capabilities.video && billing.videoPerSec === undefined),
+  );
+}
+
+/** Örnek çağrılabilir mi: etkin ve fiyat bildirimi tam. Çağrıya giden her yol `enabled` yerine bunu sorar. */
+export function openaiUsable(p: OpenAiProviderConfig): boolean {
+  return p.enabled && !openaiNeedsPrice(p);
 }
 
 /** Sağlayıcı listesini panel kaydı için katı biçimde doğrular; yinelenen kimliklerde hata fırlatır. */
@@ -686,6 +704,7 @@ export function cleanOpenAiProvidersWithWarnings(
       }
       seen.add(clean.id);
       providers.push(clean);
+      if (clean.enabled && openaiNeedsPrice(clean)) warnings.push({ id: clean.id, reason: msg("api.config.openaiNeedsPrice", { id: clean.id }) });
     } catch (error) {
       warnings.push({
         ...(rawId ? { id: rawId } : {}),

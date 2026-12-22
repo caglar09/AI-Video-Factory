@@ -59,6 +59,9 @@ describe("game asset form", () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [], characters: [] })));
     renderIn(<GameAssetForm initialWork={{ ...baseWork, items: [{ index: 0, status: "done", providerId: "omni:x", paidImageCostMicroUsd: 0, priceKnown: false }] }} />);
     expect(screen.getByText(new RegExp(`${tr("limit.unpriced")} · Kullanılan: omni:x`))).toBeTruthy();
+    // Başlıktaki toplam da tutar yazmaz.
+    expect(screen.getByText(`${tr("gameAsset.cost")}: ${tr("limit.unpriced")}`)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("$0");
   });
 
   it("shows localized load failures and handles empty project and character lists", async () => {

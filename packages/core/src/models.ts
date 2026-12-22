@@ -3,6 +3,7 @@ import { readRuntimeEnv } from "./runtime-env.ts";
 import {
   OPENAI_INSTANCE_ID_RE,
   OPENAI_MODEL_ID_RE,
+  openaiUsable,
   type OpenAiProviderConfig,
 } from "./openai-providers.ts";
 
@@ -201,7 +202,7 @@ export function parseOpenAiChoice(model: string): { instanceId: string; model: s
 export function resolveBareChatModel(model: string, providers: readonly OpenAiProviderConfig[] = []): string {
   if ((MODEL_CHOICES as readonly string[]).includes(model) || parseAcpChoice(model) || parseOpenAiChoice(model)) return model;
   if (/^claude-/.test(model)) return model;
-  const hits = providers.filter((p) => p.enabled && p.capabilities.chat && p.models.chat?.includes(model));
+  const hits = providers.filter((p) => openaiUsable(p) && p.capabilities.chat && p.models.chat?.includes(model));
   return hits.length === 1 ? openaiChoice(hits[0]!.id, model) : model;
 }
 
@@ -211,7 +212,7 @@ export function isOpenAiModelAllowed(
   providers: readonly OpenAiProviderConfig[],
 ): boolean {
   return providers.some(
-    (p) => p.id === choice.instanceId && p.enabled && Boolean(p.capabilities.chat) && Boolean(p.models.chat?.includes(choice.model)),
+    (p) => p.id === choice.instanceId && openaiUsable(p) && Boolean(p.capabilities.chat) && Boolean(p.models.chat?.includes(choice.model)),
   );
 }
 

@@ -19,6 +19,8 @@ it("persists completed items and never submits them twice", async () => {
   await runGameAssetItems(state, deps);
   expect(generate).toHaveBeenCalledTimes(1);
   expect((await repo.getWork(project.id, state.id))?.items?.[0]).toMatchObject({ status: "done", outputKey: "blob", paidImageCostMicroUsd: 10, priceKnown: false });
+  // İş düzeyindeki toplam da işaretlenir: MCP ve CLI çıktısı "$0" göstermez.
+  expect((await repo.getWork(project.id, state.id))?.priceKnown).toBe(false);
 });
 
 it("keeps transparency data when an explicit retry returns the same output key", async () => {

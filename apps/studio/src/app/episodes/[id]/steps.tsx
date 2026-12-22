@@ -331,7 +331,7 @@ export function ConceptTab({ data, busy, act }: { data: EpisodeResponse; busy: b
                 >
                   <div className="flex items-center justify-between font-medium">
                     {t(`motion.${m}`)}
-                    <span className="text-sm text-muted tabular-nums">~{usd(e.totalUsd)}</span>
+                    <span className="text-sm text-muted tabular-nums">~{spentText(t, usd, e.totalUsd, unpricedRows(e.rows))}</span>
                   </div>
                   <div className="mt-1 text-xs text-muted">{t(`motion.${m}.hint`)}</div>
                   <div className="mt-2 text-xs text-muted">{t("concept.prodTime", { time: duration(e.totalSeconds) })}</div>
