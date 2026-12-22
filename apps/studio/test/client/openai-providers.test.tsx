@@ -400,6 +400,16 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
     expect(customPayload.billing).toEqual({ kind: "paid" });
   });
 
+  it("names an unlabelled connection by its id in the pending-model warning", async () => {
+    const fetchMock = vi.fn(async () => json({}));
+    vi.stubGlobal("fetch", fetchMock);
+    renderIn(<OpenAiProvidersSection state={{ ...baseSnapshot().openaiProviders, items: [{ ...ollamaView, label: "" }] }} allowSecrets={true} onSaved={vi.fn()} />);
+    fireEvent.change(screen.getByRole("combobox", { name: tr("config.openai.chatModels") }), { target: { value: "bekleyen" } });
+    fireEvent.click(screen.getByText(tr("config.openai.saveList")));
+    expect((await screen.findByRole("alert")).textContent).toContain(tr("config.openai.pendingModel", { name: "bekleyen", field: tr("config.openai.chatModels"), card: "ollama" }));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("refuses to save while a typed model name is pending, and forgets it when the capability is turned off", async () => {
     const fetchMock = vi.fn(async () => json({ config: baseSnapshot(), models: {} }));
     vi.stubGlobal("fetch", fetchMock);

@@ -938,7 +938,7 @@ export class EpisodePipeline {
     for (const id of ids) {
       const c = state.cast?.characters.find((x) => x.id === id);
       if (!c) continue;
-      const alias = aliases.get(id) ?? c.name;
+      const alias = aliases.get(id)!;
       if (cards[id]) {
         characters.push({ alias, card: await this.cardOf(cards[id]!) });
         continue;

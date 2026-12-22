@@ -43,3 +43,28 @@ describe("CLI model yenileme paneli", () => {
     expect(screen.getByRole("status").textContent).toContain("acp:agy:eski");
   });
 });
+
+describe("CLI model yenileme paneli: eksik yanıtlar", () => {
+  const click = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: en("models.refresh.button") })));
+
+  it("zamanı olmayan canlı listeyi gösterir; gövdesiz hatada durum kodunu yazar", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 502 })));
+    const onRefreshed = vi.fn();
+    renderIn(<ModelRefresh claude={{ models: [{ id: "c", name: "c" }] }} backends={[]} onRefreshed={onRefreshed} />, "en");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(en("models.refresh.builtin"))).toBeNull();
+    await click();
+    expect(screen.getByRole("alert").textContent).toContain("502");
+    expect(onRefreshed).not.toHaveBeenCalled();
+  });
+
+  it("raporu olmayan yanıt da uygulanır ve kaldırılan seçim uyarısı çıkmaz", async () => {
+    const { report: _report, ...bare } = result;
+    vi.stubGlobal("fetch", vi.fn(async () => json(bare)));
+    const onRefreshed = vi.fn();
+    renderIn(<ModelRefresh claude={{ models: [] }} backends={[]} onRefreshed={onRefreshed} />, "en");
+    await click();
+    expect(onRefreshed).toHaveBeenCalledWith(bare);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});

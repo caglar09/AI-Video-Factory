@@ -57,6 +57,21 @@ describe("OmniRoute migration", () => {
     expect(container.textContent).toBe("");
   });
 
+  it("keeps the other connections when migrating, and shows the status for an unreadable reply", async () => {
+    const values = { OMNIROUTE_URL: "http://localhost:20128", OMNIROUTE_IMAGE_MODEL: "ag/img" };
+    const other = instance({ id: "other", label: "Other", baseUrl: "http://other:1", capabilities: { i2i: true, t2i: true, i2iMaxRefs: 4 } });
+    const put = vi.fn(async (_u: string, _i?: RequestInit) => new Response("<html>", { status: 502 }));
+    vi.stubGlobal("fetch", put);
+    const saved = vi.fn();
+    renderIn(<OmniRouteMigration config={config(values, [other])} onSaved={saved} />);
+    fireEvent.click(screen.getByText("Tek bağlantıya taşı"));
+    expect(await screen.findByText("502")).toBeTruthy();
+    const sent = JSON.parse(String(put.mock.calls[0]![1]!.body));
+    expect(sent.providers.map((p: { id: string }) => p.id)).toEqual(["other", "omniroute"]);
+    expect(sent.providers[0].capabilities.i2iMaxRefs).toBe(4);
+    expect(saved).not.toHaveBeenCalled();
+  });
+
   it("writes the i2i capability only for image servers that opted in", () => {
     const draft = { uid: "u", i2i: true, id: "o", label: "O", baseUrl: "http://x:1", enabled: true, chat: false, t2i: true, tts: false, video: false, chatModelsText: "", t2iModel: "m", ttsModel: "", ttsVoice: "", videoModel: "", billingKind: "free" as const, chatInputUsd: "", chatOutputUsd: "", t2iUsd: "", ttsUsd: "", videoUsd: "", qualityPrior: "", secretConfigured: false, secretSource: "none" as const };
     expect(buildProviderPayload(draft, "bad").capabilities.i2i).toBe(true);

@@ -595,6 +595,15 @@ describe("runWork", () => {
     expect(await s.get(`projects/p/works/w/state.json`)).not.toBeNull();
   });
 
+  it("stops with a localized error when the module lacks a stage", async () => {
+    const s = store();
+    const work = state();
+    await new ProjectRepo(s).saveWork(work);
+    const error = await runWork(s, work, { kind: "video", stages: {} }, { only: "story" }).catch((e: unknown) => e);
+    expect(isLocalizedError(error) && error.text).toMatchObject({ key: "err.work.missingStage" });
+    expect(work.done.story).toBeUndefined();
+  });
+
   it("rejects planned kinds before invoking their module", async () => {
     const stage = vi.fn(async () => undefined);
     const kind = WORK_KINDS_BY_ID.model3d as { status: "ready" | "planned" };

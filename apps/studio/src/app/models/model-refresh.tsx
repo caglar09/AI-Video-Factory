@@ -17,7 +17,7 @@ export interface RefreshResult {
   claude: ClaudeStatus;
 }
 
-const when = (iso?: string) => (iso ? new Date(iso).toLocaleString() : undefined);
+const when = (iso: string) => new Date(iso).toLocaleString();
 
 /**
  * CLI model listeleri: Stüdyo açılırken bir kez çekilir; burada her CLI'ın durumu görünür ve elle yenilenir. Çekilemeyen
@@ -65,7 +65,7 @@ export function ModelRefresh({ claude, backends, onRefreshed }: { claude: Claude
         {rows.map((r) => (
           <li key={r.id} className="flex flex-wrap items-baseline gap-x-2">
             <span className="font-medium">{r.label}</span>
-            {r.builtin && !r.err ? <span className="text-muted">{t("models.refresh.builtin")}</span> : r.at && !r.err ? <span className="text-ok">{t("models.refresh.live", { at: when(r.at)! })}</span> : null}
+            {r.builtin && !r.err ? <span className="text-muted">{t("models.refresh.builtin")}</span> : r.at && !r.err ? <span className="text-ok">{t("models.refresh.live", { at: when(r.at) })}</span> : null}
             {r.err && <span role="alert" className="text-bad">{t(r.builtin ? "models.refresh.failedBuiltin" : "models.refresh.failedCache", { error: r.err })}</span>}
           </li>
         ))}

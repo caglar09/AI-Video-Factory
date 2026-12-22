@@ -24,7 +24,7 @@ async function summary() {
       t.id,
       catalog_.models
         .filter((m) => m.providerId !== "claude" && (t as { capabilities: readonly string[] }).capabilities.some((c) => m.capabilities.includes(c)))
-        .map((m) => ({ id: m.id, label: m.name, group: m.providerLabel, billing: m.billing, local: providers.find((p) => p.id === m.id)?.local ?? false })),
+        .map((m) => ({ id: m.id, label: m.name, group: m.providerLabel, billing: m.billing, local: providers.find((p) => p.id === m.id)!.local })),
     ]),
   );
   return {

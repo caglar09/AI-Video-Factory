@@ -70,7 +70,7 @@ export async function refreshAllModels(store: AssetStore, deps: RefreshDeps = {}
 /** Ajan başına ve görev yönlendirmesindeki kayıtlı LLM seçimleri (listede olmayanlar okunurken zaten süzülür). */
 async function selectedModels(store: AssetStore): Promise<string[]> {
   const [models, routing] = await Promise.all([loadModelSettings(store), loadRoutingSettings(store)]);
-  return [...new Set([...Object.values(models), ...Object.values(routing.tasks).flatMap((t) => t?.models ?? [])])];
+  return [...new Set([...Object.values(models), ...Object.values(routing.tasks).flatMap((t) => t!.models)])];
 }
 
 async function refreshLists(store: AssetStore, deps: RefreshDeps): Promise<RefreshReportItem[]> {

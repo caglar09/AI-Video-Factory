@@ -230,6 +230,19 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     }
   });
 
+  it("bank add: ajan modeli seçimleri CLI'a geçer; boş seçim geçmez, bilinmeyen rol reddedilir", async () => {
+    const startJob = vi.fn(async (..._args: unknown[]) => ({}));
+    const deps = { store, allowedDirs: [], startJob };
+    const body = { name: "Ada", description: "Host", pack: "flat-explainer" };
+    await startBankCharacterAdd(deps, { ...body, agentModels: { packager: "claude-opus-5-6" } });
+    const args = startJob.mock.calls[0]![2] as string[];
+    expect(JSON.parse(args[args.indexOf("--models") + 1]!)).toEqual({ packager: "claude-opus-5-6" });
+    await startBankCharacterAdd(deps, { ...body, agentModels: {} });
+    expect(startJob.mock.calls[1]![2]).not.toContain("--models");
+    await expect(startBankCharacterAdd(deps, { ...body, agentModels: { packager: 5 } })).rejects.toMatchObject({ ysHttpStatus: 400 });
+    expect(startJob).toHaveBeenCalledTimes(2);
+  });
+
   it("enforces gallery image security rules including extension check before reading", async () => {
     const project = await projectRepo.create("Gallery Sec");
     const work = await projectRepo.createWork(project.id, "model3d", {});

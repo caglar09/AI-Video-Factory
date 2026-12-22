@@ -691,6 +691,21 @@ describe("Karakterler sayfası", () => {
     expect(h).toContain(photo.key);
   });
 
+  it("galeri okunamazsa karakter sayfası resimsiz de açılır", async () => {
+    const repository = new CharacterRepository(fake.store);
+    await repository.create({ name: "Galerisiz", description: "x" });
+    const realGet = fake.store.get.bind(fake.store);
+    const realList = fake.store.list.bind(fake.store);
+    fake.store.get = async (key) => { if (key.startsWith("gallery/")) throw new Error("offline"); return realGet(key); };
+    fake.store.list = async (prefix) => { if (prefix.startsWith("gallery")) throw new Error("offline"); return realList(prefix); };
+    try {
+      expect(await html(CharactersPage({ searchParams: Promise.resolve({}) }))).toContain("Galerisiz");
+    } finally {
+      fake.store.get = realGet;
+      fake.store.list = realList;
+    }
+  });
+
   it("yeni video formuna yalnız paketli (seçilebilir) karakterler gider", async () => {
     const args = { params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({}) };
     expect(await html(CreateKindPage(args))).toContain('data-bank=""');
@@ -989,6 +1004,10 @@ describe("Fotoğraf galerisi", () => {
     });
     expect(await html(LibraryItemPage({ params: Promise.resolve({ itemId: liveItem.id }) }))).toContain(`/projects/${galleryProject.id}/works/${liveWork.id}`);
     expect(text(detail)).toContain("Gallery Filter"); expect(text(detail)).not.toContain(`<dd>${galleryProject.id}</dd>`);
+    const failedWorkLookup = vi.spyOn(ProjectRepo.prototype, "getWork").mockRejectedValueOnce(new Error("offline"));
+    const noWork = await html(LibraryItemPage({ params: Promise.resolve({ itemId: liveItem.id }) }));
+    failedWorkLookup.mockRestore();
+    expect(noWork).not.toContain(`/projects/${galleryProject.id}/works/${liveWork.id}`);
     const failedProjectLookup = vi.spyOn(ProjectRepo.prototype, "get").mockRejectedValueOnce(new Error("offline"));
     const fallbackProjectDetail = await html(LibraryItemPage({ params: Promise.resolve({ itemId: item.id }) }));
     failedProjectLookup.mockRestore();
@@ -1202,6 +1221,11 @@ describe("Project media tabs", () => {
     }
     const projectLibrary = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "library" }), searchParams: Promise.resolve({ kind: "photo", status: "completed", q: "Portrait" }) }));
     expect(text(projectLibrary)).toContain("Portrait"); expect(text(projectLibrary)).toContain("1 çıktı");
+    // İşi silinmiş 3D çıktı bağlantısız gösterilir.
+    await addGalleryItem(fake.store, new Uint8Array([8, 9]), { media: "model3d", mimeType: "model/gltf-binary", source: { kind: "model3d", projectId: project.id, workId: "silinmis-is", stage: "build" }, characterIds: [], tags: [], title: "Orphan" });
+    const withOrphan = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "library" }) }));
+    expect(withOrphan).not.toContain("/works/silinmis-is");
+    expect(await html(ProjectDetailPage({ params: Promise.resolve({ id: project.id }) }))).toMatch(/<span[^>]*>3D · GLB<\/span>/);
     const originalGet = fake.store.get.bind(fake.store);
     fake.store.get = async (key) => { if (key === "gallery/index.json") throw new Error("offline"); return originalGet(key); };
     const emptyProjectLibrary = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "library" }) }));

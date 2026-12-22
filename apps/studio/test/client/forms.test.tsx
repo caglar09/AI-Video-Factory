@@ -208,6 +208,16 @@ describe("NewEpisodeForm", () => {
     expect(JSON.parse(sessionStorage.getItem("avf.videoDraft")!).checks).not.toHaveProperty("sfx");
   });
 
+  it("taslaktaki çizgi modu anahtarı, mod henüz çizgi değilken bekler ve moda geçince uygulanır", async () => {
+    mockApi();
+    sessionStorage.setItem("avf.videoDraft", JSON.stringify({ at: Date.now(), path: window.location.pathname, step: 0, mode: "still", pack: "auto", text: { topic: "Bekler" }, checks: { sfx: false } }));
+    renderIn(<NewEpisodeForm />);
+    expect(document.querySelector('input[name="sfx"]')).toBeNull();
+    pickMode("vector");
+    await act(async () => { await Promise.resolve(); });
+    expect((document.querySelector('input[name="sfx"]') as HTMLInputElement).checked).toBe(false);
+  });
+
   it("PR 60 incelemesi: video formunda yeni karakter bağlantısı ön ayarı da taslağa yazar; eksik alanlı taslak yine geri yüklenir", async () => {
     mockApi();
     renderIn(<NewEpisodeForm video projectId="project-1" cardOptions={[{ id: "a", name: "Ada" }]} />);
@@ -604,6 +614,19 @@ describe("ModelsForm", () => {
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("models.reset") })));
     expect(bodies.at(-1)).toEqual({});
     expect(screen.queryByRole("button", { name: tr("models.reset") })).toBeNull();
+  });
+
+  it("canlı çekilen Claude listesini sunar; yenileyince yeni listeye ve ayarlara geçer", async () => {
+    const refreshed = { report: [], acp: { backends: [] }, models: { screenwriter: "claude-new-2" }, claude: { models: [{ id: "claude-new-2", name: "claude-new-2" }], refreshedAt: "2026-12-22T10:00:00Z" } };
+    vi.stubGlobal("fetch", vi.fn(async () => json(refreshed)));
+    renderIn(<ModelsForm initial={{}} claude={{ models: [{ id: "claude-live-1", name: "claude-live-1" }] }} />);
+    fireEvent.click(boxOf("screenwriter"));
+    expect(screen.getByRole("option", { name: /claude-live-1/ })).toBeTruthy();
+    fireEvent.click(boxOf("screenwriter"));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("models.refresh.button") })));
+    expect(boxOf("screenwriter").textContent).toContain("claude-new-2");
+    fireEvent.click(boxOf("screenwriter"));
+    expect(screen.queryByRole("option", { name: /claude-live-1/ })).toBeNull();
   });
 
   it("arama tüm sağlayıcılarda süzer, klavye ile seçilir, dışarı tıklayınca kapanır", async () => {
