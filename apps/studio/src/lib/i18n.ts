@@ -4,6 +4,8 @@
  */
 
 import { routingEn, routingTr } from "./i18n-routing.ts";
+// Ekran sözlükleri: lib/i18n/<ekran>.ts. Yeni dosya buraya ve aşağıdaki iki "...Tr" / "...En" satırına eklenir.
+import { commonEn, commonTr } from "./i18n/common.ts";
 
 export const LOCALES = ["tr", "en"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -11,6 +13,7 @@ export const LOCALE_COOKIE = "ys-lang";
 
 const tr = {
   ...routingTr,
+  ...commonTr,
   "form.bank.packFilter": "Stile göre filtrele", "form.bank.lineFilter": "Çizgi biçimine göre filtrele (gelişmiş)",
   "form.bank.limit": "Bir sunucu ve en fazla {n} ek karakter seçebilirsiniz. Seçimler arama ve sayfa değişince korunur.", "form.bank.manage": "Karakter kütüphanesini aç", "form.bank.selected": "Seçilen karakterler ({n})", "form.bank.noneSelected": "Galeriden bir sunucu veya kadro karakteri seçin.", "form.bank.clear": "Seçimleri temizle", "form.bank.removeSelected": "{name} seçimini kaldır", "form.bank.draftWarning": "Gerçekçi görünüm onaysız; bu karakter videoda seçilebilir ama tutarlılık garanti edilmez.", "form.bank.drawingMissing": "Çizgi görünümü gereken karakterler", "form.bank.createDrawing": "Gerçekçi görünümden çizgi görünümü üret",
   "form.bank.presenterBadge": "Sunucu", "form.bank.castBadge": "Kadro", "form.bank.presenterAction": "Sunucu yap", "form.bank.asPresenter": "{name} karakterini sunucu yap", "form.bank.removePresenter": "{name} sunuculuğunu kaldır", "form.bank.asCast": "{name} karakterini kadroya ekle",
@@ -1584,6 +1587,7 @@ export type MessageKey = keyof typeof tr;
 
 const en: Record<MessageKey, string> = {
   ...routingEn,
+  ...commonEn,
   "modelPicker.title": "Model settings",
   "modelPicker.provider": "Media provider / model",
   "modelPicker.notAvailable": "not available with this selection",
