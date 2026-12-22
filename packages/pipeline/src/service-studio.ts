@@ -955,26 +955,22 @@ async function runCharacterWorkAction(
   current: WorkState,
   body: CharacterWorkAction,
 ): Promise<{ work: WorkState; job?: unknown; slotId?: string }> {
-  const busy = () => Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
   const characterId = String(current.input.characterId);
-  let releaseStart: (() => Promise<void>) | undefined;
+  const releaseStart = await lockOr409(deps.store, `character-${characterId}`, `characters/${characterId}/job-start.lock`);
   try {
-    releaseStart = await acquireLockForKey(deps.store, `character-${characterId}`, `characters/${characterId}/job-start.lock`);
-  } catch (error) {
-    const key = isLocalizedError(error) ? error.text.key : undefined;
-    if (key === "err.lock.busy" || key === "err.lock.contended") throw busy();
-    throw error;
-  }
-  try {
-    if (deps.getJob(current.id)?.status === "running") throw busy();
-    if (await characterWorkRunning(deps.store, characterId, { isBusy: async (workId) => deps.getJob(workId)?.status === "running" })) throw busy();
-    const result = await withWorkLock(deps.store, current.projectId, current.id, async () => {
+    if (deps.getJob(current.id)?.status === "running") throw busyError();
+    if (await characterWorkRunning(deps.store, characterId, { exceptWorkId: current.id, isBusy: async (workId) => deps.getJob(workId)?.status === "running" })) throw busyError();
+    // Bu işin kilidi tutuluyorsa iş çalışıyordur: eylem 409 alır.
+    const releaseWork = await lockOr409(deps.store, `${current.projectId}/${current.id}`, `projects/${current.projectId}/works/${current.id}/lock`);
+    let result: Awaited<ReturnType<typeof applyCharacterWorkAction>>;
+    try {
       const work = await new ProjectRepo(deps.store).getWork(current.projectId, current.id);
       if (!work) throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
-      const applied = await applyCharacterWorkAction(deps.store, work, body);
-      await new ProjectRepo(deps.store).saveWork(applied.work);
-      return applied;
-    });
+      result = await applyCharacterWorkAction(deps.store, work, body);
+      await new ProjectRepo(deps.store).saveWork(result.work);
+    } finally {
+      await releaseWork();
+    }
     if (!result.run) return { work: result.work, ...(result.slotId ? { slotId: result.slotId } : {}) };
     try {
       const job = await deps.startJob(result.work.id, WORK_JOB_LABELS.character, ["character", "run", result.work.projectId, result.work.id]);
@@ -985,24 +981,19 @@ async function runCharacterWorkAction(
       throw error;
     }
   } finally {
-    await releaseStart().catch(() => undefined);
+    await releaseStart();
   }
 }
 
-/** İş kilidini alır; kilit tutuluyorsa (iş çalışıyor ya da başka bir eylem) 409. */
-async function withWorkLock<T>(store: AssetStore, projectId: string, workId: string, run: () => Promise<T>): Promise<T> {
-  let release: () => Promise<void>;
+const busyError = () => Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+
+/** Kilidi alır; tutuluyorsa 409. Okunamayan kilit dosyası olduğu gibi yükselir. */
+async function lockOr409(store: AssetStore, owner: string, key: string): Promise<() => Promise<void>> {
   try {
-    release = await acquireLockForKey(store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`);
+    return await acquireLockForKey(store, owner, key);
   } catch (error) {
-    const key = isLocalizedError(error) ? error.text.key : undefined;
-    if (key === "err.lock.busy" || key === "err.lock.contended") throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+    if (isLocalizedError(error) && (error.text.key === "err.lock.busy" || error.text.key === "err.lock.contended")) throw busyError();
     throw error;
-  }
-  try {
-    return await run();
-  } finally {
-    await release();
   }
 }
 

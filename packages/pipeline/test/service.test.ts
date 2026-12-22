@@ -455,6 +455,11 @@ describe("@ys/pipeline/service edge cases", () => {
       { providers: [], latency: {}, models: {} },
     );
     expect(est).toMatchObject({ capability: "t2i", count: 1, providerId: null });
+    // Karakter: kutusuz iş on bir görsel; seçmeli iş iki aday ve seçilen kutular, hazır ana resimde aday yok.
+    const ctx = { providers: [], latency: {}, models: {} };
+    expect(estimateProduction({ kind: "character" }, ctx)).toMatchObject({ count: 11 });
+    expect(estimateProduction({ kind: "character", slots: ["right", "back", "left", "pose-1"] }, ctx)).toMatchObject({ count: 6 });
+    expect(estimateProduction({ kind: "character", slots: ["right"], mainItemId: "main" }, ctx)).toMatchObject({ count: 1 });
   });
 
   it("approveEpisodeGate supports candidate-only selection, footage script approval, and concept startRun", async () => {
