@@ -99,7 +99,7 @@ The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). La
 | `/create/photo`, `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project) |
 | `/projects`, `/projects/<id>`, `/projects/<id>/<tab>` | Projects; tabs Overview, Videos, Photos, Characters, Game assets, 3D models, Gallery |
 | `/projects/<id>/works/<workId>` | One work: stages, live status, previews, approve/retry |
-| `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Awaiting approval, Failed or stopped, Draft, Done (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Activity** tab. Lists over 200 jobs show the first 200 of the chosen filter |
+| `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Waiting for approval, Error or stalled, Draft, Completed (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Activity** tab. Lists over 200 jobs show the first 200 of the chosen filter |
 | `/library` | Shared gallery; filter all, photo, character, game-asset, model3d |
 | `/characters`, `/characters/<id>` | Character library. Each character has a **realistic look** (11 images; used by photos, animation and game assets; code name: identity card) and a **drawn look** (animated SVG for drawn videos; code name: video drawing), plus **example photos** it is built from. `/characters` is the library only: the **New character** button opens the create form (`/characters?new=1`); after saving, the character's own page opens, where the **Realistic look** section has *Generate* (needs a project and a budget cap) and the optional *Approve realistic look* (a draft look can be used with a warning). A gallery photo has *Make a character from this* (`/characters?new=1&photo=<itemId>`), which adds it as the example photo |
 | `/settings/agents` | **Configuration** center: providers, model catalog, task routing, ACP agents, per-agent models |
@@ -111,7 +111,7 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 
 1. Navigate to the page and read it (text or accessibility tree) before acting.
 2. Fill the form fully, **read the estimated cost shown on the right or below**, then submit. Submitting the episode form starts the script stage, which spends agent usage (not media budget).
-3. After any click that starts a job, poll the same page every 10–30 s. Studio also auto-refreshes while something runs. A status chip says Running, Awaiting approval, Error, Stalled (no heartbeat for 15 min), Complete or Idle.
+3. After any click that starts a job, poll the same page every 10–30 s. Studio also auto-refreshes while something runs. A status chip says Running, Waiting for approval, Error, Stalled (no heartbeat for 15 min), Complete or Idle.
 4. Stop and tell the user whenever you reach a gate button (see below) unless they pre-approved it.
 5. Never click Delete (trash on a card, project delete, episode delete) unless explicitly asked. Delete is refused while a job runs.
 6. Do not open `.data`, `.env` or secrets. API keys in the settings page are write-only; never ask the user to paste a key into chat.
@@ -419,7 +419,7 @@ Precedence for every setting: **shell env > Studio panel > `.env` > code default
 - Agents write prompts and plans; providers generate media. Claude is text-only for raster work.
 
 ## Providers tab
-- **OpenAI-compatible instance** (Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, Together): id, base URL, billing `free` (local/subscription) or `paid` with explicit unit prices, capabilities chat / t2i / i2i / tts (needs `ttsVoice`) / video, **Max references** (`i2iMaxRefs`, default 3; use 1 for servers that take one image so the character sheet merges into one image). *Fetch models* calls free `GET /v1/models`; it never guesses capabilities. Keys: `OPENAI_COMPAT_KEY__<ID>`.
+- **OpenAI-compatible instance** (Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, Together): id, base URL, billing `free` (local/subscription) or `paid` with explicit unit prices, capabilities chat / t2i / i2i / tts (`ttsVoice` optional; empty = the server picks the model's default voice) / video, **Max references** (`i2iMaxRefs`, default 3; use 1 for servers that take one image so the character sheet merges into one image). *Fetch models* calls free `GET /v1/models`; it never guesses capabilities. Keys: `OPENAI_COMPAT_KEY__<ID>`.
 - Network safety: loopback accepts http/https; remote needs HTTPS on 443 and an allow-listed host or `YS_ALLOWED_REMOTE_HOSTS` / `YS_ALLOW_REMOTE_URLS=1`. `OMNIROUTE_URL` and `COMFYUI_URL` must be loopback unless `YS_ALLOW_REMOTE_URLS=1`.
 - Legacy `OMNIROUTE_URL/KEY/IMAGE_MODEL/I2I_ENABLED` still work; the panel offers a one-click move to an OpenAI-compatible instance that carries the key.
 - **Test** buttons make no paid generation calls (versions, loopback/metadata only). Same check from terminal: `pnpm ys doctor`, `pnpm ys providers`.

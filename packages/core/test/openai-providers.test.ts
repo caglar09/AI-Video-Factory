@@ -150,9 +150,7 @@ describe("OpenAI-compatible provider schemas and secret keys", () => {
     expect(errKey(() => normalizeOpenAiProvider({ ...base, capabilities: { tts: true } }))).toBe(
       "api.config.openaiMissingTtsModel",
     );
-    expect(
-      errKey(() => normalizeOpenAiProvider({ ...base, capabilities: { tts: true }, models: { tts: "tts-1" } })),
-    ).toBe("api.config.openaiMissingTtsVoice");
+    expect(normalizeOpenAiProvider({ ...base, capabilities: { tts: true }, models: { tts: "tts-1" } }).models.ttsVoice).toBeUndefined();
     expect(errKey(() => normalizeOpenAiProvider({ ...base, capabilities: { video: true } }))).toBe(
       "api.config.openaiMissingVideoModel",
     );
