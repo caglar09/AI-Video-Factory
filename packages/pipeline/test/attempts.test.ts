@@ -1,0 +1,76 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { FsAssetStore } from "@ys/storage";
+import { afterEach, expect, it, vi } from "vitest";
+import { attemptsKey, openAttempts, readAttempts } from "../src/attempts.ts";
+
+let dir: string;
+afterEach(async () => {
+  vi.useRealTimers();
+  await rm(dir, { recursive: true, force: true });
+});
+
+async function setup() {
+  dir = await mkdtemp(join(tmpdir(), "ys-attempts-"));
+  return new FsAssetStore(dir);
+}
+
+it("keeps the latest 500 attempts in sequence and reads old jobs without a file", async () => {
+  const store = await setup();
+  const key = attemptsKey({ id: "work", projectId: "project" });
+  expect(key).toBe("projects/project/works/work/attempts.json");
+  expect(await readAttempts(store, key)).toBeNull();
+  const writer = await openAttempts(store, key);
+  for (let i = 0; i < 501; i++) writer.add({ stage: "generate", outcome: "ok", durationMs: i });
+  await writer.flush();
+  const entries = await readAttempts(store, key);
+  expect(entries?.map((entry) => entry.durationMs)).toEqual(Array.from({ length: 500 }, (_, i) => i + 1));
+  expect(new Set(entries?.map((entry) => entry.id)).size).toBe(500);
+});
+
+it("batches 200 attempts into one write after two seconds and flushes at a stage boundary", async () => {
+  const store = await setup();
+  vi.useFakeTimers();
+  const put = vi.spyOn(store, "put").mockResolvedValue("");
+  const writer = await openAttempts(store, attemptsKey({ id: "episode" }));
+  for (let i = 0; i < 200; i++) writer.add({ stage: "voice", outcome: "ok", durationMs: i });
+  await vi.advanceTimersByTimeAsync(1999);
+  expect(put).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  await writer.flush();
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(Buffer.from(put.mock.calls[0]![1]).toString())).toHaveLength(200);
+  writer.add({ stage: "voice", outcome: "ok", durationMs: 1 });
+  await writer.flush();
+  expect(put).toHaveBeenCalledTimes(2);
+});
+
+it("keeps the previous snapshot on an interrupted write and retries buffered records", async () => {
+  const store = await setup();
+  const key = attemptsKey({ id: "episode" });
+  expect(key).toBe("episodes/episode/attempts.json");
+  const first = await openAttempts(store, key);
+  first.add({ stage: "script", outcome: "ok", durationMs: 1 });
+  await first.flush();
+  const next = await openAttempts(store, key);
+  next.add({ stage: "voice", outcome: "failed", durationMs: 2 });
+  const put = vi.spyOn(store, "put").mockRejectedValueOnce(new Error("interrupted"));
+  await expect(next.flush()).rejects.toThrow("interrupted");
+  expect((await readAttempts(store, key))?.map(({ stage }) => stage)).toEqual(["script"]);
+  await next.flush();
+  expect((await readAttempts(store, key))?.map(({ stage }) => stage)).toEqual(["script", "voice"]);
+  expect(put).toHaveBeenCalledTimes(2);
+});
+
+it("handles a background write failure and preserves records for the next flush", async () => {
+  const store = await setup();
+  vi.useFakeTimers();
+  const key = attemptsKey({ id: "episode" });
+  const put = vi.spyOn(store, "put").mockRejectedValueOnce(new Error("interrupted")).mockResolvedValue("");
+  const writer = await openAttempts(store, key);
+  writer.add({ stage: "script", outcome: "ok", durationMs: 1 });
+  await vi.advanceTimersByTimeAsync(2000);
+  await writer.flush();
+  expect(put).toHaveBeenCalledTimes(2);
+});
