@@ -18,6 +18,12 @@ const studio = (id: string, extra: Partial<LibraryChar> = {}) => ({ id, name: id
 const draft = { id: "card", characterId: "mina", views: {}, expressions: [], poses: [], status: "draft" as const, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } satisfies CharacterIdentityCard;
 
 describe("unified character library", () => {
+  it("ön görünüşü olan karakterde animasyon uyarısı çıkmaz", () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({})));
+    renderIn(<CharacterDetail character={studio("mina")} card={{ ...draft, views: { front: "front" } }} identityItems={[]} usedIn={[]} packs={[]} />);
+    expect(screen.queryByText(tr("characters.animationNotReady"))).toBeNull();
+  });
+
   it("filters by representation and searches names/descriptions", () => {
     const characters = [studio("mina", { identityCard: { status: "draft" } }), studio("ready", { vector: { bankKey: `library/vector/character/${"a".repeat(32)}.svg` } }), { ...studio("bank"), source: { type: "bank" as const, key: `library/vector/character/${"b".repeat(32)}.svg` } }];
     renderIn(<CharacterLibrary characters={characters} />);
@@ -85,6 +91,8 @@ describe("unified character library", () => {
     expect(screen.getByRole("link", { name: tr("characters.startVideo") }).getAttribute("href")).toContain("characterId=bank-id");
     expect(screen.getByRole("link", { name: tr("characters.makePhoto") })).toBeTruthy();
     expect(screen.getByRole("link", { name: tr("characters.makeGameAsset") })).toBeTruthy();
+    // Ön görünüşü olmayan karakter için "animasyon için hazır değil" uyarısı.
+    expect(screen.getByText(tr("characters.animationNotReady"))).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: tr("characters.generateDrawing") }));
     expect((await screen.findByRole("alert")).textContent).toBe("offline"); expect(fetcher).toHaveBeenCalledOnce();
     cleanup();

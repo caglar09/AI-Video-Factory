@@ -100,7 +100,7 @@ describe("shared character studio", () => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
       if (url === "/api/characters/studio") return json({ characters: [cardCharacter()] });
       if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work: { id: "w1" } }, 201);
-      if (url === "/api/projects/p1/works/w1") return json({ work: {}, job: { status: ++polls === 1 ? "running" : "error" } });
+      if (url === "/api/projects/p1/works/w1") return json({ work: polls === 0 ? {} : { activity: [{ at: "2026-12-22T09:33:00.000Z", level: "info", stage: "generate", msg: "Resim üretildi" }] }, job: { status: ++polls === 1 ? "running" : "error" } });
       return json({});
     });
     vi.stubGlobal("fetch", api);
@@ -112,6 +112,9 @@ describe("shared character studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
     expect(await screen.findByRole("button", { name: "Gerçekçi görünüm üretiliyor…" })).toBeTruthy();
     expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
+    // Günlük iş bitince de yanda kalır ve iş sayfasına bağlanır.
+    expect(screen.getByRole("link", { name: "Logu aç" }).getAttribute("href")).toBe("/projects/p1/works/w1");
+    expect(screen.getByText("Resim üretildi")).toBeTruthy();
   });
 
   it("reports initial load and approval errors and tolerates missing card thumbnails", async () => {

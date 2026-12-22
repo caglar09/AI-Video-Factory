@@ -7,6 +7,8 @@ import { EmptyState, OutputCard, ToolForm } from "../../ui/work-shell";
 import { ModelPicker } from "../../ui/model-picker";
 import { ToolFlow } from "../../ui/tool-flow";
 import type { AgentRole, ModelChoice } from "@ys/core";
+import type { WorkActivityEntry } from "@ys/pipeline/light";
+import { ActivityLog } from "../../ui/activity-log";
 
 interface IdentityCard { id: string; status: "draft" | "ready"; views: { front?: string; side?: string; back?: string }; expressions: { id: string; label: string; itemId: string }[]; poses: { id: string; label: string; itemId: string }[] }
 interface GalleryItem { id: string; key: string; title?: string }
@@ -28,6 +30,9 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
   const [projectId, setProjectId] = useState(initialProjectId ?? "");
   const [budget, setBudget] = useState(typeof initialInput?.budgetUsd === "number" ? String(initialInput.budgetUsd) : "");
   const [active, setActive] = useState<ActiveWork>();
+  // Son işin günlüğü: iş bitse de yanda görünür kalır (Logu aç).
+  const [logWork, setLogWork] = useState<ActiveWork>();
+  const [activity, setActivity] = useState<WorkActivityEntry[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [providerId, setProviderId] = useState("");
@@ -53,9 +58,10 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
     const poll = async () => {
       try {
         const response = await fetch(`/api/projects/${active.projectId}/works/${active.workId}`);
-        const body = await response.json() as { job?: { status: string }; work?: unknown };
+        const body = await response.json() as { job?: { status: string }; work?: { activity?: WorkActivityEntry[] } };
         if (cancelled) return;
         if (!response.ok || !body.work) throw new Error(t("character.loadFailed"));
+        setActivity(body.work.activity ?? []);
         if (body.job?.status === "running") timer = window.setTimeout(() => void poll(), 1200);
         else {
           if (body.job?.status === "error") setError(t("character.jobFailed"));
@@ -98,6 +104,8 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
       const body = await response.json() as { work?: { id: string }; error?: string };
       if (!response.ok || !body.work) throw new Error(body.error ?? t("character.jobFailed"));
       setActive({ projectId, workId: body.work.id });
+      setLogWork({ projectId, workId: body.work.id });
+      setActivity([]);
     } catch (cause) { setError(cause instanceof Error ? cause.message : t("character.jobFailed")); }
     finally { setBusy(false); }
   }
@@ -143,5 +151,9 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
         {card?.status === "draft" && ids.length === 11 && <p role="status" className="text-xs text-muted">{t("character.approveOptional")}</p>}
       </OutputCard>;
     })}</div> : <EmptyState>{t("character.empty")}</EmptyState>)}
+    {logWork && <section className="card grid gap-3" aria-label={t("act.title")}>
+      <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">{t("act.title")}</h3><a className="text-sm text-accent hover:underline" href={`/projects/${logWork.projectId}/works/${logWork.workId}`}>{t("character.openLog")}</a></div>
+      <ActivityLog activity={activity} live={Boolean(active)} emptyMessage={t("act.work.empty")} />
+    </section>}
   </section>;
 }
