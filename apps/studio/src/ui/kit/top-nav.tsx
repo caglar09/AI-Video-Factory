@@ -63,7 +63,7 @@ export function UstMenu({ active, counts }: { active?: NavId; counts?: JobCounts
         })}
       </nav>
       <Link href={CONNECTIONS_HREF} aria-current={active === "settings" ? "page" : undefined} className={`kit-focus shrink-0 rounded-lg px-3 py-[9px] ${active === "settings" ? "text-white" : "text-kit-soft hover:text-kit-text"}`}>{t("common.nav.settings")}</Link>
-      <div role="group" aria-label={t("common.nav.language")} className="flex shrink-0 rounded-lg border border-kit-line text-kit-tiny">
+      <div role="group" aria-label={t("common.nav.language")} className="flex shrink-0 rounded-lg border border-kit-line text-kit-tiny leading-5">
         {LOCALES.map((l) => (
           <button key={l} type="button" lang={l} aria-pressed={l === locale} onClick={() => choose(l)} className={`kit-focus cursor-pointer px-2.5 py-2 uppercase first:rounded-l-[7px] last:rounded-r-[7px] ${l === locale ? "bg-kit-field text-white" : "text-kit-soft hover:text-kit-text"}`}>
             {l}

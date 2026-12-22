@@ -346,6 +346,8 @@ describe("Videolar sayfası (/videos)", () => {
     expect(markup).toContain('href="/videos/one"');
     expect(markup).not.toContain('href="/videos/two"');
     expect(markup).toContain('name="view" value="productions"');
+    const modern = await html(GalleryPage({ searchParams: Promise.resolve({ kind: "video", view: "productions", find: "Sun", style: "auto" }) }));
+    expect(modern).toContain('href="/videos/two"');
   });
 
   it("finds the newest failed episode and scopes costs to matching cards", async () => {
@@ -659,6 +661,7 @@ describe("Karakterler sayfası", () => {
     const h = text(await html(JobsPage({ searchParams: Promise.resolve({}) })));
     expect(h).toContain(translator("tr")("jobs.hub.title"));
     expect(h).toContain(translator("tr")("jobs.hub.intro"));
+    expect(await html(JobsPage({ searchParams: Promise.resolve({ group: "failed", job: "one" }) }))).toContain(translator("tr")("jobs.hub.title"));
   });
 
   it("bankadaki karakterleri, serileri ve banka işini bileşene verir", async () => {
@@ -759,6 +762,8 @@ describe("Karakter detayı", () => {
     const id = "e".repeat(32);
     await libraryCharacter(id, "Ada", "flat-explainer");
     const result = await html(CharacterDetailPage({ params: Promise.resolve({ id }) }));
+    const { default: CharacterBuildPage } = await import("../../src/app/characters/[id]/build/page");
+    expect(await html(CharacterBuildPage({ params: Promise.resolve({ id }) }))).toBe(result);
     expect(text(result)).toContain("Çizgi görünümü hazır");
     const studio = await new CharacterRepository(fake.store).create({ name: "Taslak", description: "henüz çizilmedi" });
     expect(await html(CharacterDetailPage({ params: Promise.resolve({ id: studio.id }) }))).toContain("Çizgi görünümü yok");
@@ -800,6 +805,7 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
     expect(await html(Home({ searchParams: Promise.resolve(query) }))).toBe(
       await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ kind: "footage" }) })),
     );
+    expect(await html(Home({ searchParams: Promise.resolve({ tool: "video", kind: "footage" }) }))).toContain("data-footage-form");
     expect(await html(Home({ searchParams: Promise.resolve({ tool: "toString" }) }))).toBe(await html(Home()));
   });
   it("tüm türleri listeler ve proje bağlamını bağlantılara ekler", async () => {

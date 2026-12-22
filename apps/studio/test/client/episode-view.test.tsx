@@ -162,6 +162,18 @@ describe("EpisodeView: sekmeler", () => {
     expect(screen.getByRole("tab", { name: tr("tab.script") }).getAttribute("aria-selected")).toBe("true");
   });
 
+  it("normalizes a legacy hash URL and keeps the previous query and tab", async () => {
+    const start = window.location.href;
+    window.history.replaceState(null, "", `/episodes/${ID}?return=%2F#script`);
+    try {
+      await show(makeData(makeState()));
+      expect(window.location.pathname + window.location.search + window.location.hash).toBe(`/videos/${ID}/script?return=%2F`);
+      expect(screen.getByRole("tab", { name: tr("tab.script") }).getAttribute("aria-selected")).toBe("true");
+    } finally {
+      window.history.replaceState(null, "", start);
+    }
+  });
+
   it("footage bölümünde konsept sekmesi yok; adresteki konsept sekmesi genel bakışa düşer", async () => {
     window.location.hash = "#concept";
     await show(makeData(makeState({}, { footage: { sources: [], narration: true, transcribe: true, texts: [] } })));

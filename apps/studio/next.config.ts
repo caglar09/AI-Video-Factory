@@ -26,14 +26,27 @@ const config: NextConfig = {
   },
   async redirects() {
     const temporary = (source: string, destination: string) => ({ source, destination, permanent: false });
+    const legacyListKeys = ["series", "q", "queue", "page"];
     return [
-      ...["series", "q", "queue", "page"].map((key) => ({
+      ...legacyListKeys.map((key) => ({
         ...temporary("/", "/library?kind=video&view=productions"),
         has: [{ type: "query" as const, key }],
       })),
       temporary("/tools", "/create"),
       temporary("/tools/model3d/:projectId/:workId", "/projects/:projectId/works/:workId?detail=1"),
       temporary("/tools/:kind", "/create/:kind"),
+      // Önbellekteki kök liste yönlendirmeleri, eski video formunun sorgularına karışmamalı.
+      ...legacyListKeys.flatMap((key) => [
+        {
+          ...temporary("/episodes/new", "/create/video?kind=topic"),
+          has: [{ type: "query" as const, key }],
+          missing: [{ type: "query" as const, key: "kind" }],
+        },
+        {
+          ...temporary("/episodes/new", "/create/video"),
+          has: [{ type: "query" as const, key }],
+        },
+      ]),
       {
         ...temporary("/episodes/new", "/?tool=video&source=topic"),
         missing: [{ type: "query", key: "kind" }],

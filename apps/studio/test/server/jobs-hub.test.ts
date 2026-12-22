@@ -232,6 +232,16 @@ describe("jobs hub", () => {
     await expect(hubLib.loadJobsHubCached("tr")).resolves.toBeTruthy();
   });
 
+  it("includes a requested job outside the first page without changing the count", async () => {
+    const full = await hubLib.loadJobsHubCached("tr");
+    const last = full.items.at(-1)!;
+    for (const [job, expected] of [[last.id, last.id], ["missing", full.items[0]!.id], [full.items[0]!.id, full.items[0]!.id]]) {
+      const pinned = await hubLib.loadJobsHubCached("tr", "all", 1, job);
+      expect(pinned.items.map((item) => item.id)).toEqual([expected]);
+      expect(pinned.counts).toEqual(full.counts);
+    }
+  });
+
   it("returns more jobs when a larger limit is asked", async () => {
     const hub = await hubLib.loadJobsHub("tr", "all", NOW, 1);
     expect(hub.items).toHaveLength(1);

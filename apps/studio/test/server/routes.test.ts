@@ -48,6 +48,10 @@ it("keeps every configured legacy redirect temporary and single-step", async () 
   });
   expect(redirects.filter((rule) => rule.source === "/").flatMap((rule) => rule.has?.map(({ key }) => key))).toEqual(["series", "q", "queue", "page"]);
   expect(redirects.filter((rule) => rule.source === "/").every((rule) => rule.destination === "/library?kind=video&view=productions")).toBe(true);
+  expect(redirects.filter((rule) => rule.source === "/episodes/new" && rule.has)
+    .map((rule) => rule.destination)).toEqual(Array.from({ length: 4 }, () => ["/create/video?kind=topic", "/create/video"]).flat());
+  const rewrites = await config.rewrites!();
+  expect(rewrites).toMatchObject({ beforeFiles: [{ destination: "/projects/:id/works/:workId/resolve", missing: [{ key: "detail", value: "1" }] }] });
   for (const rule of redirects) {
     expect(rule.permanent).toBe(false);
     expect(destinations.has(rule.destination.split("?")[0]!)).toBe(false);

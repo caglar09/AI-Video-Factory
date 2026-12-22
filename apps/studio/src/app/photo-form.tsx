@@ -211,7 +211,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
       <button type="submit" disabled={busy || retryReady} className="btn-primary justify-center px-4 py-2">{busy ? t("photo.working") : t("photo.generate")}</button>
     </ToolForm>
     <div className="grid content-start gap-4">
-      <OutputCard className="h-fit space-y-3"><h2 className="font-semibold">{t("photo.gallery")}</h2><EmptyState>{t("photo.galleryHint")}</EmptyState><Link className="text-sm text-accent underline" href={projectId ? projectHref(encodeURIComponent(projectId), "library") : "/library"}>{t("photo.openGallery")} →</Link></OutputCard>
+      <OutputCard className="h-fit space-y-3"><h2 className="font-semibold">{t("photo.gallery")}</h2><EmptyState>{t("photo.galleryHint")}</EmptyState><Link className="text-sm text-accent underline" href={projectId ? projectHref(projectId, "library") : "/library"}>{t("photo.openGallery")} →</Link></OutputCard>
       {work && (
         <div className="space-y-4">
           <WorkFailureSummary
