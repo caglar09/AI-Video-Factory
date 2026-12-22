@@ -461,3 +461,29 @@ it("removes provider prompt echoes and HTML bodies before logging or throwing", 
   const serialized = JSON.stringify([error, events, logs, await ledger.list()]);
   expect(serialized).not.toMatch(/private prompt content|private HTML body|query-key|fake-bearer|name:password/);
 });
+
+it("names content rejections, reads the model of the adapter and keeps a readable line when only the prompt came back", async () => {
+  const { gatewayAttemptObserver } = await import("../src/gateway.ts");
+  const { ContentRejectedError } = await import("../src/types.ts");
+  const { LocalizedError, msg } = await import("@ys/core");
+  const seen: GatewayEvent[] = [];
+  const { gateway, logs } = setup([
+    Object.assign(provider("a", { generate: async () => { throw new ContentRejectedError("refused"); } }), { model: "image-2" }),
+    provider("svc:b", { generate: async () => { throw new LocalizedError(msg("gw.text", { text: "prompt: kedi" })); } }),
+  ]);
+  await gatewayAttemptObserver.run((event) => void seen.push(event), async () => {
+    await expect(gateway.generate(img, { policy: { tier: "standard", order: ["a", "svc:b"] }, budgetCapMicros: usd(1) })).rejects.toThrow();
+  });
+  const failures = seen.filter((event) => event.type === "failure");
+  expect(failures).toMatchObject([{ code: "content_rejected", model: "image-2", fallbackTo: "svc:b" }, { model: "b" }]);
+  expect(failures[1]).not.toHaveProperty("fallbackTo", expect.any(String));
+  expect(logs.join("\n")).toContain("svc:b: Servis okunabilir bir cevap vermedi");
+});
+
+it("keeps the status of a job that failed after it was accepted", async () => {
+  const { afterSubmit } = await import("../src/types.ts");
+  const { gateway } = setup([provider("a", { generate: () => afterSubmit("job-1", async () => { throw new HttpError(404, "https://x/result", "gone"); }) })]);
+  const events: GatewayEvent[] = [];
+  await expect(gateway.generate(img, { policy: { tier: "standard" }, budgetCapMicros: usd(1), onEvent: (event) => events.push(event) })).rejects.toThrow("job-1");
+  expect(events.at(-1)).toMatchObject({ type: "failure", billed: true, httpStatus: 404 });
+});

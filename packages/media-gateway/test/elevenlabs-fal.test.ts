@@ -493,3 +493,10 @@ describe("FAL_MODELS girdileri", () => {
     expect(m.outputUrls({ video: { url: "s" } })).toEqual(["s"]);
   });
 });
+
+it("fal: içerik reddi, gövdede istem yankısından sonra gelse de tanınır ve gövdeye istem sızmaz", async () => {
+  const { HttpError } = await import("../src/http.ts");
+  const error = new HttpError(422, "https://x", '{"detail":[{"input":{"prompt":"private scene"},"type":"content_policy_violation"}]}');
+  expect(error.mentions(/content_policy/)).toBe(true);
+  expect(JSON.stringify(error) + error.message + error.body).not.toMatch(/private scene/);
+});

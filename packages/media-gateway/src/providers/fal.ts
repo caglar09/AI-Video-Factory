@@ -51,7 +51,7 @@ interface QueueStatus {
 const CONTENT_ERROR = /content_policy|nsfw|safety/i;
 
 /** Kuyruktan dönen hata gövdesi içerik reddi mi? (ör. 422 {"detail":[{"type":"content_policy_violation"}]}) */
-const isContentHttpError = (e: unknown): boolean => e instanceof HttpError && e.status === 422 && CONTENT_ERROR.test(e.body);
+const isContentHttpError = (e: unknown): boolean => e instanceof HttpError && e.status === 422 && e.mentions(CONTENT_ERROR);
 
 const QUEUE_BASE = "https://queue.fal.run";
 

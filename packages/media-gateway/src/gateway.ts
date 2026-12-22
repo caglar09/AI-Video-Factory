@@ -87,7 +87,6 @@ type AttemptMetadata = {
   billing?: "free" | "subscription" | "paid" | "unknown";
   fallbackTo?: string;
   priceKnown?: boolean;
-  stopped?: boolean;
   costMicros?: Micros;
 };
 
@@ -286,12 +285,13 @@ export class MediaGateway {
     const emit = (event: GatewayEvent) => {
       const observer = gatewayAttemptObserver.getStore();
       if (observer) {
-        const adapter = this.opts.providers.find((candidate) => candidate.id === event.providerId);
-        const model = (adapter as { model?: unknown } | undefined)?.model;
+        // Olaylar yalnız bu listedeki sağlayıcılardan gelir (önbellek de listeyle süzülür).
+        const adapter = this.opts.providers.find((candidate) => candidate.id === event.providerId)!;
+        const model = (adapter as { model?: unknown }).model;
         observer({ ...event,
-          model: typeof model === "string" ? model : adapter?.id.split(":").at(-1),
-          billing: adapter && billingOfAdapter(adapter),
-          priceKnown: adapter && priceKnown(adapter.price),
+          model: typeof model === "string" ? model : adapter.id.split(":").at(-1),
+          billing: billingOfAdapter(adapter),
+          priceKnown: priceKnown(adapter.price),
         });
       }
       try { run.onEvent?.(event); } catch { /* Gözlemci hatası sağlayıcı denemesini bozmaz */ }
@@ -411,7 +411,8 @@ export class MediaGateway {
         const safe = typeof original === "string" ? sanitizeWorkText(safeFailureRaw(original), 300) : safeFailureMessage(original);
         const message = safeFailureRaw(trText(safe)) || trText(msg("gw.unreadableResponse"));
         const diagnostic = failureDiagnostic(error);
-        const raw = diagnostic.raw && safeFailureRaw(diagnostic.raw) || undefined;
+        if (error instanceof ContentRejectedError) diagnostic.code ??= "content_rejected";
+        const raw = diagnostic.raw && safeFailureRaw(diagnostic.raw);
         // İş kabul edildikten sonra düştü: sağlayıcı büyük olasılıkla ücretlendirdi. Tahmin deftere yazılır (tavan doğru
         // kalsın) ve başka sağlayıcıya geçilmez (aynı varlık ikinci kez ödenmesin); hata yukarı çıkar. Rezervasyon
         // ancak defter kaydından sonra bırakılır.

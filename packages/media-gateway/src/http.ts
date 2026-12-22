@@ -5,6 +5,8 @@ export class HttpError extends LocalizedError {
   readonly url: string;
   readonly body: string;
   readonly raw: string;
+  /** Süzülmemiş gövde yalnız hata türünü ayırmak içindir: dışarı verilmez, kayda ve iletiye girmez. */
+  readonly #unfiltered: string;
   constructor(
     readonly status: number,
     url: string,
@@ -16,6 +18,12 @@ export class HttpError extends LocalizedError {
     super(raw ? msg("gw.http", { status, url: safeUrl, body: reason ? msg("gw.reason", { text: safeFailureRaw(reason) }) : raw.slice(0, 500) }) : msg("gw.emptyHttp", { status }));
     this.url = safeUrl;
     this.raw = this.body = raw;
+    this.#unfiltered = body;
+  }
+
+  /** Sağlayıcının gövdesinde aranan söz geçiyor mu (süzgeç, istem yankısından sonrasını keser). */
+  mentions(pattern: RegExp): boolean {
+    return pattern.test(this.#unfiltered);
   }
 }
 

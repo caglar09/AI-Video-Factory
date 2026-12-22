@@ -165,3 +165,10 @@ it("keeps only HTML titles, masks credential addresses and removes known prompt 
   expect(redactFailureRaw('config {"prompt":"private-echo","reason":"bad"}')).toBe('config {');
   expect(Buffer.byteLength(redactFailureRaw("ç".repeat(3000)))).toBe(4096);
 });
+
+it("names only network codes as a connection failure and keeps the status when the text is not safe", () => {
+  expect(safeErrorText(Object.assign(new Error("getaddrinfo"), { code: "EAI_AGAIN" }))).toEqual({ key: "gw.connectionCode", params: { code: "EAI_AGAIN" } });
+  expect(safeErrorText(Object.assign(new Error("spawn ffmpeg ENOENT"), { code: "ENOENT" }))).toBe("spawn ffmpeg ENOENT");
+  expect(safeErrorText(Object.assign(new Error("prompt: private"), { status: 502 }))).toEqual({ key: "gw.emptyHttp", params: { status: 502 } });
+  expect(redactMsg(msg("gw.comfy.error", { detail: "prompt: private" }))).toEqual({ key: "gw.comfy.error", params: { detail: { key: "gw.unreadableResponse" } } });
+});

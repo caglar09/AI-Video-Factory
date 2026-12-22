@@ -1,3 +1,4 @@
+import { failureCode } from "./failure-code.ts";
 import { isLocalizedError, isMsg, msg, type Msg, type MsgParam, type Text } from "./messages/index.ts";
 
 const URL_QUERY_RE = /(https?:\/\/[^\s"'<>?#]+)\?[^\s"'<>#)]*/gi;
@@ -6,6 +7,8 @@ const PROMPT_ECHO_RE = /(?<![\w/])["']?(?:prompt|negative[_ -]?prompt)\b["']?\s*
 // Ajan CLI'larının bilinen, kullanıcıya yol gösteren düz metin sonuçları (istem ya da yanıt gövdesi içermez).
 const KNOWN_AGENT_TEXT_RE = /not logged in|please run \/login|\/login\b|usage limit|limit reached|prompt is too long|credit balance|rate limit|overloaded|invalid api key|session expired/i;
 const HTML_BODY_RE = /<!doctype\b|<html\b/i;
+// Dosya ve süreç hataları (ENOENT, ENOSPC…) da "E" ile başlar; onlar bağlantı hatası değildir.
+const NETWORK_CODE = /^(?:ECONN[A-Z]+|EAI_[A-Z]+|ENOTFOUND|ETIMEDOUT|EPIPE|EPROTO|EHOST[A-Z]+|ENET[A-Z]+|UND_ERR_[A-Z_]+)$/;
 const HTTP_PREFIX_RE = /^HTTP\s+(\d{3})\b/i;
 
 /** URL adreslerindeki sorgu dizelerini (?token=..., ?key=...) temizler. */
@@ -197,7 +200,7 @@ export function safeErrorText(error: unknown, maxLen = 160): Text {
   if (isLocalizedError(error)) return redactMsg(error.text, maxLen);
   const raw = error instanceof Error ? error.message : String(error);
   const { httpStatus, code } = failureDiagnostic(error);
-  if (code && /^(?:E[A-Z]+|UND_ERR_[A-Z_]+)$/.test(code)) return msg("gw.connectionCode", { code });
+  if (code && NETWORK_CODE.test(code)) return msg("gw.connectionCode", { code });
   return sanitizeStringError(raw, maxLen) ?? (httpStatus ? msg("gw.emptyHttp", { status: httpStatus }) : msg("gw.unreadableResponse"));
 }
 
@@ -228,9 +231,9 @@ export interface FailureDiagnostic {
 
 /** Hata olayı için güvenli ağ tanısı. fetch, bağlantı kodunu cause içinde taşır. */
 export function failureDiagnostic(error: unknown): FailureDiagnostic {
-  const source = error as (FailureDiagnostic & { status?: unknown; cause?: FailureDiagnostic }) | null | undefined;
-  const status = source?.httpStatus ?? source?.status;
-  const code = source?.code ?? source?.cause?.code;
+  const source = error as (FailureDiagnostic & { status?: unknown; text?: Text; cause?: FailureDiagnostic & { status?: unknown } }) | null | undefined;
+  const status = source?.httpStatus ?? source?.status ?? source?.cause?.httpStatus ?? source?.cause?.status;
+  const code = source?.code ?? source?.cause?.code ?? failureCode(source?.text);
   const text = source?.raw ?? (error instanceof Error ? error.message : String(error));
   return {
     httpStatus: typeof status === "number" ? status : undefined,

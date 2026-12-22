@@ -164,7 +164,7 @@ async function runStructuredWithRetries<T>(call: AgentCall<T>, deps: AgentDeps, 
     } catch (e) {
       const delay = RETRY_DELAYS_MS[attempt];
       const diagnostic = e instanceof AgentError && e.diagnostic ? e.diagnostic : failureDiagnostic(e);
-      const raw = diagnostic.raw && safeFailureRaw(diagnostic.raw) || undefined;
+      const raw = diagnostic.raw && safeFailureRaw(diagnostic.raw);
       const model = (e instanceof AgentError && e.model) || modelFor(call.name, call.model, deps.models);
       if (call.signal?.aborted || delay === undefined || !isTransientAgentFailure(e)) {
         const totalCost = failedCost + (e instanceof AgentError ? e.costUsd : 0);
