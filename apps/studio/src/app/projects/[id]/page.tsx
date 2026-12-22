@@ -14,6 +14,8 @@ import { PhotoRetryButton } from "./photo-retry-button";
 import ProjectTabPage from "./[tab]/page";
 import { ProjectDefaults } from "./project-defaults";
 import { spentText } from "../../../lib/limit.ts";
+import { loadStyleSamples } from "@ys/pipeline/light";
+import { store } from "../../../lib/server";
 
 export const dynamic = "force-dynamic";
 
@@ -33,9 +35,10 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
     const tab = PROJECT_TABS[kind as keyof typeof PROJECT_TABS];
     return ProjectTabPage({ params: Promise.resolve({ id, tab }), searchParams });
   }
-  const [detail, { t, fmt, locale }] = await Promise.all([
+  const [detail, { t, fmt, locale }, samples] = await Promise.all([
     loadProjectDetail(id).catch(() => null),
     getI18n(),
+    loadStyleSamples(store()),
   ]);
   if (!detail) notFound();
 
@@ -128,7 +131,7 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
         ].map(([tab, label, count]) => <Link key={String(tab)} className="btn-ghost px-3 py-1.5 text-xs" href={tab === "overview" ? `/projects/${project.id}` : projectHref(project.id, String(tab))}>{String(label)}{count !== undefined && ` (${count})`}</Link>)}
       </nav>
 
-      {!inbox && <ProjectDefaults projectId={project.id} stylePackId={project.defaultStylePackId} characterIds={project.defaultCharacterIds} characters={detail.characters} />}
+      {!inbox && <ProjectDefaults projectId={project.id} stylePackId={project.defaultStylePackId} characterIds={project.defaultCharacterIds} characters={detail.characters} samples={samples} />}
 
       {waitingWorks.length > 0 && (
         <section className="card space-y-3 border-accent/40">

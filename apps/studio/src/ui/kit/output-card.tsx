@@ -5,24 +5,27 @@ import { useI18n } from "../../app/locale-provider";
 import { Kart } from "./card";
 import { TikSimgesi } from "./icons";
 import { Menu, type MenuItem } from "./menu";
+import { setGalleryDrag, type RefItem } from "./reference-drop";
 
 export interface OutputItem { id: string; title: string; sub: string; href: string; image?: string }
 
 /** Bitmiş bir çıktı. Resim sonucu açar; seçim kutusu Boşluk ile de çalışır, Shift basılıysa aralık seçimi için extend gelir. */
-export function CiktiKarti({ item, selectable = false, selected = false, onSelect, menu, part }: {
+export function CiktiKarti({ item, selectable = false, selected = false, onSelect, menu, part, drag }: {
   item: OutputItem;
   selectable?: boolean;
   selected?: boolean;
   onSelect?: (id: string, extend: boolean) => void;
   menu?: readonly MenuItem[];
   part?: string;
+  /** Verilirse resim panelin örnek resim alanına sürüklenebilir (F9, ReferansAlani). */
+  drag?: RefItem;
 }) {
   const { t } = useI18n();
   return (
     <Kart radius={16} tone={selected ? "attention" : "plain"} part={part}>
       {/* Seçili kartın kenarı 2 px görünür ama yerleşimi oynatmaz. */}
       {selected && <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 rounded-[15px] border border-kit-accent" />}
-      <Link href={item.href} aria-label={t("common.output.open", { name: item.title })} className="kit-focus block h-[200px] overflow-hidden rounded-t-[15px] bg-kit-field -outline-offset-2!">
+      <Link href={item.href} aria-label={t("common.output.open", { name: item.title })} onDragStart={drag ? (event) => setGalleryDrag(event, drag) : undefined} className="kit-focus block h-[200px] overflow-hidden rounded-t-[15px] bg-kit-field -outline-offset-2!">
         {item.image && <img src={item.image} alt="" loading="lazy" className="size-full object-cover" />}
       </Link>
       {selectable && (
