@@ -133,7 +133,7 @@ describe("shared studio UI", () => {
       [CreateError, "/create"],
       [VideosError, "/videos"],
       [EpisodesError, "/videos"],
-      [SettingsError, "/settings/agents"],
+      [SettingsError, "/settings/connections"],
     ];
     for (const [Boundary, expectedBack] of errorRoutes) {
       const spy = vi.fn();

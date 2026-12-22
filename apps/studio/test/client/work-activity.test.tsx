@@ -167,7 +167,7 @@ describe("work failure explanation and summary", () => {
       expect(exp.reason).not.toContain("tok123");
       expect(exp.reason).not.toContain("secret_999");
       expect(exp.tryAnotherModelHref).toBe("/create/photo?project=p1&fromWork=w1");
-      if (c.agentLink) expect(exp.agentSettingsHref).toBe("/settings/agents");
+      if (c.agentLink) expect(exp.agentSettingsHref).toBe("/settings/models");
     }
     expect(tryAnotherModelHref(baseWork(), { fromWork: true })).toBe("/create/photo?project=p1&fromWork=w1");
     expect(tryAnotherModelHref(baseWork(), { fromWork: false })).toBe("/create/photo?project=p1");

@@ -13,7 +13,7 @@ function withQuery(path: string, query: Query): string {
 }
 
 export function videoHref(id: string, tab?: string): string {
-  const path = `/episodes/${encodeURIComponent(id)}`;
+  const path = `/videos/${encodeURIComponent(id)}`;
   return tab ? `${path}#${tab}` : path;
 }
 
@@ -29,3 +29,6 @@ export function resultHref(id: string): string {
 export function jobHref(query: { job?: string; group?: string; tab?: "logs" } = {}): string {
   return withQuery("/jobs", query);
 }
+
+export const CONNECTIONS_HREF = "/settings/connections";
+export const MODELS_HREF = "/settings/models";

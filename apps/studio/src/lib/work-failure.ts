@@ -1,4 +1,4 @@
-import { toolHref } from "./routes";
+import { MODELS_HREF, toolHref } from "./routes";
 import { isMsg, msg, redactMsg, sanitizeWorkText, type Msg, type Text } from "@ys/core";
 import { formatText } from "@ys/core/messages";
 import type { WorkError, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
@@ -116,6 +116,6 @@ export function explainWorkFailure(work: WorkState, status: WorkStatusInfo, loca
     provider,
     model,
     tryAnotherModelHref: tryAnotherModelHref(work),
-    ...(next.agentRelated ? { agentSettingsHref: "/settings/agents" } : {}),
+    ...(next.agentRelated ? { agentSettingsHref: MODELS_HREF } : {}),
   };
 }

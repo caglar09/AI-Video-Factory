@@ -508,7 +508,7 @@ describe("NewEpisodeForm", () => {
         stylePack: "auto",
       },
     ]);
-    expect(router.push).toHaveBeenCalledWith("/episodes/yeni-bolum");
+    expect(router.push).toHaveBeenCalledWith("/videos/yeni-bolum");
   });
 
   it("vektör modunda seçilen çizgi stili gönderilir; gönderim sürerken düğme kilitli", async () => {
@@ -536,7 +536,7 @@ describe("NewEpisodeForm", () => {
     expect(button.disabled).toBe(true);
     expect(api.creates[0]).toMatchObject({ motionMode: "vector", lineStyle: "ink", qa: false, captions: true, sfx: false, reverseViews: false, setDressing: false, world: true, music: false, short: false });
     await act(async () => finish(json({ id: "v1" })));
-    expect(router.push).toHaveBeenCalledWith("/episodes/v1");
+    expect(router.push).toHaveBeenCalledWith("/videos/v1");
   });
 
   it("sunucu hataları: bilinen çevrilir, bilinmeyen aynen, gövdesiz/kimliksiz genel mesaj, ağ hatası", async () => {

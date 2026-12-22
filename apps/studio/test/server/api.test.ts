@@ -1249,7 +1249,7 @@ describe("/api/characters", () => {
       const getUsage = () => usageRoute.GET(new Request("http://localhost/api/characters/usage"), params({ id: character.id }));
       const first = await (await getUsage()).json() as { uses: { key: string; title: string; href: string; status?: string }[]; jobs: { key: string; title: string; href: string; status?: string }[]; truncated: boolean };
       // Karakterin kendi üretim işleri "kullanıldığı yer" sayılmaz; log için ayrı listelenir.
-      expect(first.uses.map(({ href }) => href)).toContain(`/episodes/episode-usage`);
+      expect(first.uses.map(({ href }) => href)).toContain(`/videos/episode-usage`);
       expect(first.uses.every(({ href }) => !href.includes(characterWork.id))).toBe(true);
       expect(first.jobs.map(({ href }) => href)).toEqual(expect.arrayContaining([`/projects/${project.id}/works/${characterWork.id}`, `/projects/${project.id}/works/${namedWork.id}`, "/projects/orphan/works/orphan-work"]));
       expect(first.jobs.find(({ href }) => href === `/projects/${project.id}/works/${characterWork.id}`)?.title).toContain(`Usage project · ${characterWork.id.slice(0, 8)}`);
@@ -1290,7 +1290,7 @@ describe("/api/characters", () => {
     await saveEpisode("episode-other", {}, {});
     const body = await (await usageRoute.GET(new Request("http://localhost/api/characters/usage"), params({ id: character.id }))).json() as { uses: { href: string; kind: string }[]; jobs: { status?: string }[] };
     expect(body.jobs[0]?.status).toBe("running");
-    expect(body.uses.map(({ href }) => href).sort()).toEqual(["/episodes/episode-card", expect.stringMatching(/\/works\//)].sort());
+    expect(body.uses.map(({ href }) => href).sort()).toEqual([expect.stringMatching(/\/works\//), "/videos/episode-card"]);
   });
 
   it("treats a character job with a running Studio job as running even without a lock file", async () => {

@@ -8,11 +8,19 @@ import { getI18n } from "../lib/locale";
 import { EmptyState, OutputCard } from "../ui/work-shell";
 import { DashboardAttentionList } from "../ui/dashboard-attention-list";
 import { DashboardAttentionPanels } from "../ui/dashboard-attention-panels";
+import CreateKindPage from "./create/[kind]/page";
 import { AutoRefresh } from "./auto-refresh";
 
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams?: Promise<Record<string, string | undefined>> } = {}) {
+  const query = await searchParams;
+  if (query?.tool && WORK_KINDS.some((kind) => kind === query.tool)) {
+    return CreateKindPage({
+      params: Promise.resolve({ kind: query.tool }),
+      searchParams: Promise.resolve({ ...query, kind: query.source ?? query.kind }),
+    });
+  }
   const [data, { t, fmt, locale }] = await Promise.all([loadDashboardData(), getI18n()]);
 
   return (

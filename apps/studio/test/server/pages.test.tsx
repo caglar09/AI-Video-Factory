@@ -156,6 +156,9 @@ const CostsPage = (await import("../../src/app/settings/costs/page.tsx")).defaul
 const PricingPage = (await import("../../src/app/settings/pricing/page.tsx")).default;
 const LessonsPage = (await import("../../src/app/settings/lessons/page.tsx")).default;
 const RulesPage = (await import("../../src/app/settings/rules/page.tsx")).default;
+const ConnectionsPage = (await import("../../src/app/settings/connections/page.tsx")).default;
+const TaskModelsPage = (await import("../../src/app/settings/models/page.tsx")).default;
+const SettingsLayout = (await import("../../src/app/settings/layout.tsx")).default;
 const ModelsPage = (await import("../../src/app/settings/agents/page.tsx")).default;
 const SettingsIndexPage = (await import("../../src/app/settings/page.tsx")).default;
 const CharactersPage = (await import("../../src/app/characters/page.tsx")).default;
@@ -342,9 +345,9 @@ describe("Videolar sayfası (/videos)", () => {
       ep("new", { createdAt: "2026-11-16T12:00:00Z", lastError: { stage: "script", message: "failed", at: "t" } }, { topic: "Space mission", series: "Science" }), ep("other")];
     fake.entries = [entry({ episodeId: "new" }), entry({ episodeId: "new", capability: "llm", estimateMicros: 500_000 }), entry({ episodeId: "other", estimateMicros: 9_000_000 })];
     const h = await html(VideosPage({ searchParams: Promise.resolve({ q: "mission", queue: "failed", series: "Science" }) }));
-    expect(h).toContain('href="/episodes/new"');
-    expect(h).not.toContain('href="/episodes/old"');
-    expect(h).not.toContain('href="/episodes/other"');
+    expect(h).toContain('href="/videos/new"');
+    expect(h).not.toContain('href="/videos/old"');
+    expect(h).not.toContain('href="/videos/other"');
     expect(text(h)).toContain("$1.50");
     expect(text(h)).not.toContain("$10.50");
     expect(h).toContain('name="q"');
@@ -353,14 +356,14 @@ describe("Videolar sayfası (/videos)", () => {
     fake.episodes = Array.from({ length: 23 }, (_, i) => ep(`e-combined-${String(i).padStart(2, "0")}`, { lastError: { stage: "script", message: "error", at: "t" } }, { topic: "Space", series: "Science", stylePack: "flat-explainer" }));
     const filters = { q: "Space", series: "Science", style: "flat-explainer", queue: "failed", status: "error", sort: "oldest" };
     const h = await html(VideosPage({ searchParams: Promise.resolve(filters) }));
-    expect(h.match(/href="\/episodes\/e-combined-/g)).toHaveLength(20);
+    expect(h.match(/href="\/videos\/e-combined-/g)).toHaveLength(20);
     expect(h).toContain('q=Space&amp;series=Science&amp;style=flat-explainer&amp;status=error&amp;queue=failed&amp;sort=oldest&amp;page=1');
     expect(h).toContain('name="queue" value="failed"');
-    expect(h.indexOf('/episodes/e-combined-00')).toBeLessThan(h.indexOf('/episodes/e-combined-01'));
+    expect(h.indexOf('/videos/e-combined-00')).toBeLessThan(h.indexOf('/videos/e-combined-01'));
     const empty = await html(VideosPage({ searchParams: Promise.resolve({ ...filters, q: "Absent" }) }));
     expect(text(empty)).toContain("Bu filtrelere uygun video yok");
     const duplicate = await html(VideosPage({ searchParams: Promise.resolve({ q: ["a", "b"], page: ["1", "2"] }) }));
-    expect(duplicate.match(/href="\/episodes\/e-combined-/g)).toHaveLength(20);
+    expect(duplicate.match(/href="\/videos\/e-combined-/g)).toHaveLength(20);
     fake.cookie = "en";
     const english = await html(VideosPage({ searchParams: Promise.resolve({ style: "custom" }) }));
     expect(text(english)).toContain("No videos match");
@@ -371,15 +374,15 @@ describe("Videolar sayfası (/videos)", () => {
     fake.episodes = Array.from({ length: 23 }, (_, i) => ep(`e-page-${String(i).padStart(2, "0")}`, {}, { series: "Series" }));
     fake.notices = [{ id: "bad", reason: "unreadable" }];
     const first = await html(VideosPage({ searchParams: Promise.resolve({ series: "Series", page: "0" }) }));
-    expect(first.match(/href="\/episodes\/e-page-/g)).toHaveLength(20);
+    expect(first.match(/href="\/videos\/e-page-/g)).toHaveLength(20);
     expect(text(first)).toContain("1 / 2"); expect(text(first)).toContain("1 video kaydı");
     expect(first).toContain("series=Series&amp;page=1");
     const last = await html(VideosPage({ searchParams: Promise.resolve({ series: "Series", page: "999" }) }));
-    expect(last.match(/href="\/episodes\/e-page-/g)).toHaveLength(3);
+    expect(last.match(/href="\/videos\/e-page-/g)).toHaveLength(3);
     expect(last).toContain("series=Series&amp;page=0");
     for (const page of ["NaN", "-1", "1.5"]) {
       const invalid = await html(VideosPage({ searchParams: Promise.resolve({ page }) }));
-      expect(invalid.match(/href="\/episodes\/e-page-/g)).toHaveLength(20);
+      expect(invalid.match(/href="\/videos\/e-page-/g)).toHaveLength(20);
     }
   });
   const all = () => [
@@ -417,7 +420,7 @@ describe("Videolar sayfası (/videos)", () => {
     expect(t).toContain("Çalışıyor · Stil");
     expect(t).toContain("Vektör");
     expect(t).toContain("2/14 · $3.00");
-    expect(h).toContain('href="/episodes/e-video"');
+    expect(h).toContain('href="/videos/e-video"');
     // Her kartta silme düğmesi (bağlantının dışında); çalışan videoda kapalı.
     expect(h).toContain('data-delete="e-video" data-title="Bitmiş Başlık" data-running="false"');
     expect(h).toContain('data-delete="e-bos" data-title="Konu" data-running="false"');
@@ -433,14 +436,14 @@ describe("Videolar sayfası (/videos)", () => {
     fake.episodes = all();
     const series = await html(VideosPage({ searchParams: Promise.resolve({ series: "OSMANLI" }) }));
     expect(text(series)).toContain("Seri: OSMANLI");
-    expect(series).toContain('href="/episodes/e-calisan"');
-    expect(series).not.toContain('href="/episodes/e-bos"');
+    expect(series).toContain('href="/videos/e-calisan"');
+    expect(series).not.toContain('href="/videos/e-bos"');
     expect(series).toContain('href="/create/video?series=OSMANLI"');
 
     const none = await html(VideosPage({ searchParams: Promise.resolve({ series: "-" }) }));
     expect(text(none)).toContain("Videolar");
-    expect(none).toContain('href="/episodes/e-bos"');
-    expect(none).not.toContain('href="/episodes/e-video"');
+    expect(none).toContain('href="/videos/e-bos"');
+    expect(none).not.toContain('href="/videos/e-video"');
     expect(none).toContain('href="/create/video"');
     expect(none).toContain('data-refresh="30000"');
   });
@@ -495,7 +498,7 @@ describe("Maliyetler sayfası", () => {
     // "cli:" aşamaları ve aşamasız kayıt çevrilmeden gösterilir.
     expect(t).toContain("cli:image 0 1 — — $0");
     expect(t).toContain("— 1 — 1 — $0");
-    expect(h).toContain('href="/episodes/e-bitmis"');
+    expect(h).toContain('href="/videos/e-bitmis"');
     expect(t).toContain("Bitmiş video hazır 2 2 dk $4.00 $2.00");
     expect(t).toContain("Konu 0 30 sn $0 —");
     expect(t).toContain("Konu video hazır 0 — $0 —");
@@ -762,7 +765,10 @@ describe("Ayarlar sayfaları (/settings/*)", () => {
     const h = await html(ModelsPage());
     expect(h).toContain(`data-models="{&quot;screenwriter&quot;:&quot;claude-haiku-5-5&quot;}"`);
     expect(text(h)).toContain("Model ve sağlayıcı ayarları");
-    expect(() => SettingsIndexPage()).toThrow("NEXT_REDIRECT:/settings/agents");
+    expect(await html(ConnectionsPage())).toBe(h);
+    expect(await html(TaskModelsPage())).toContain("Model ve sağlayıcı ayarları");
+    expect(await html(SettingsLayout({ children: null }))).toContain('href="/settings/models"');
+    expect(() => SettingsIndexPage()).toThrow("NEXT_REDIRECT:/settings/connections");
   });
 });
 
@@ -781,6 +787,13 @@ describe("Geliştirici araçları sayfası", () => {
 });
 
 describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
+  it("opens the existing tool from the Studio query and ignores unknown tools", async () => {
+    const query = { tool: "video", source: "footage" };
+    expect(await html(Home({ searchParams: Promise.resolve(query) }))).toBe(
+      await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ kind: "footage" }) })),
+    );
+    expect(await html(Home({ searchParams: Promise.resolve({ tool: "toString" }) }))).toBe(await html(Home()));
+  });
   it("tüm türleri listeler ve proje bağlamını bağlantılara ekler", async () => {
     const plain = await html(CreatePage({ searchParams: Promise.resolve({}) }));
     expect(text(plain)).toContain("Oluştur");
@@ -901,9 +914,9 @@ describe("Araçlar", () => {
     const migrated = await repo.createWork(project.id, "video", { episodeId: "e-migrated-work-page", migration: "phase7", projectCreatedForEpisode: false });
     const presetless = await repo.createWork(project.id, "video", { episodeId: "e-presetless-work-page", projectCreatedForEpisode: false });
     fake.episodes = [ep(episodeId), ep("e-migrated-work-page"), ep("e-presetless-work-page")];
-    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: work.id }) }))).toContain(`href="/episodes/${episodeId}"`);
-    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: migrated.id }) }))).toContain('href="/episodes/e-migrated-work-page"');
-    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: presetless.id }) }))).toContain('href="/episodes/e-presetless-work-page"');
+    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: work.id }) }))).toContain(`href="/videos/${episodeId}"`);
+    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: migrated.id }) }))).toContain('href="/videos/e-migrated-work-page"');
+    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: presetless.id }) }))).toContain('href="/videos/e-presetless-work-page"');
     fake.episodes = [];
     expect(text(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: work.id }) })))).toContain(translator("tr")("video.episodeDeleted"));
     await fake.store.put(`projects/${project.id}/works/bad/state.json`, new TextEncoder().encode(JSON.stringify({ ...work, id: "bad", input: {} })), "application/json");
@@ -1220,7 +1233,7 @@ describe("Projeler sayfaları", () => {
     expect(text(richHtml)).toContain("Son çıktılar");
     expect(text(richHtml)).toContain("Bağlı video silinmiş");
     expect(text(richHtml)).toContain("3D · GLB");
-    expect(richHtml).toContain(`href="/episodes/${epWait.id}"`);
+    expect(richHtml).toContain(`href="/videos/${epWait.id}"`);
     expect(richHtml).toContain(`href="/projects/${rich.id}/works/${modelWait.id}"`);
 
     // Yalnız otomatik videosu olan eski proje adresinden açılır ve öyle işaretlenir.
@@ -1369,7 +1382,7 @@ describe("Yönlendirmeler ve i18n tutarlılığı", () => {
       [CreateNotFound, "/create", "Oluşturmaya dön", "Back to create"],
       [VideosNotFound, "/videos", "Videolara dön", "Back to videos"],
       [EpisodesNotFound, "/videos", "Videolara dön", "Back to videos"],
-      [SettingsNotFound, "/settings/agents", "Ayarlara dön", "Back to settings"],
+      [SettingsNotFound, "/settings/connections", "Ayarlara dön", "Back to settings"],
     ];
     for (const [Page, href, trLabel, enLabel] of routes) {
       fake.cookie = "tr";

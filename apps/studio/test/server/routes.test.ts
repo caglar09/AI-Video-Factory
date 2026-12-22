@@ -3,8 +3,8 @@ import { jobHref, resultHref, toolHref, videoHref } from "../../src/lib/routes";
 
 describe("Studio routes", () => {
   it("encodes path segments and keeps a video tab", () => {
-    expect(videoHref("a/b")).toBe("/episodes/a%2Fb");
-    expect(videoHref("a", "activity")).toBe("/episodes/a#activity");
+    expect(videoHref("a/b")).toBe("/videos/a%2Fb");
+    expect(videoHref("a", "activity")).toBe("/videos/a#activity");
     expect(resultHref("a/b")).toBe("/library/a%2Fb");
   });
 

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { CONNECTIONS_HREF, MODELS_HREF } from "../../lib/routes";
 import { getI18n } from "../../lib/locale";
 
 const items = [
-  ["/settings/agents", "nav.models"],
+  [CONNECTIONS_HREF, "shell.settings.connections"], [MODELS_HREF, "shell.settings.models"],
   ["/settings/pricing", "nav.pricing"], ["/settings/costs", "nav.costs"],
   ["/settings/rules", "nav.rules"], ["/settings/lessons", "nav.lessons"],
   ["/settings/dev-tools", "nav.devTools"],
