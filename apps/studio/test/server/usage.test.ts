@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { FsAssetStore } from "@ys/storage";
-import { ProjectRepo } from "@ys/pipeline/light";
+import { getInboxProject, ProjectRepo } from "@ys/pipeline/light";
 
 vi.mock("server-only", () => ({}));
 
@@ -26,6 +26,12 @@ describe("bounded usage scan", () => {
     expect(full.uses.map(({ kind }) => kind).join("|")).toContain("game-asset");
     expect(full.truncated).toBe(false);
     expect((await scanWorkUsage(store, matches, 1)).truncated).toBe(true);
+    // Projesiz işin başlığına sistem projesinin adı eklenmez.
+    const inbox = await getInboxProject(store);
+    const loose = await projects.createWork(inbox.id, "photo", { referenceItemId: "asset-1", prompt: "Serbest" });
+    const hidden = (await scanWorkUsage(store, matches)).uses.find((use) => use.workId === loose.id)!;
+    expect(hidden.title).toContain("Serbest");
+    expect(hidden.title).not.toContain("Projesiz");
   });
 
   it("describes a work by its subject: prompt, names, 3D recipe title, long text shortened", async () => {

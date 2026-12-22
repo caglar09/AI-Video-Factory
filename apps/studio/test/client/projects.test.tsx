@@ -81,29 +81,38 @@ describe("ProjectsBoard & ProjectCard", () => {
     expect(screen.getByRole("alert").textContent).toBe("İşlem başarısız");
   });
 
-  it("renders regular counts, collapsed auto-video group, and filters by search", () => {
+  it("renders project counts and filters by search", () => {
     const byKind = emptyByKind();
     byKind.photo = { works: 3, outputs: 2, running: 1, waiting: 1, error: 1, done: 0 };
     const regular = makeSummary({
       id: "p1", name: "Portre", totalWorks: 3, totalOutputs: 2, running: 1, waiting: 1, error: 1, byKind,
       lastOutputAt: "2026-12-04T09:00:00.000Z", cost: { mediaMicros: 40_000, agentMicros: 10_000, totalMicros: 50_000 },
     });
-    const auto = makeSummary({ id: "p-auto", name: "Oto Video", autoVideo: true, totalWorks: 1 });
-    const view = renderIn(<ProjectsBoard initialProjects={[regular, auto]} />);
+    renderIn(<ProjectsBoard initialProjects={[regular]} />);
 
     expect(screen.getByRole("link", { name: "Portre" }).getAttribute("href")).toBe("/projects/p1");
     expect(screen.getByText("1 çalışıyor", { exact: false })).toBeTruthy();
     expect(screen.getByText("1 onay bekliyor", { exact: false })).toBeTruthy();
     expect(screen.getByText("1 hata", { exact: false })).toBeTruthy();
-    expect(screen.getByText("Videolar (otomatik) (1)")).toBeTruthy();
-    expect(view.container.querySelector("details")?.open).toBe(false);
 
     fireEvent.change(document.getElementById("search-projects")!, { target: { value: "bulunmayan" } });
     expect(screen.getByRole("status").textContent).toBe("Aramayla eşleşen proje bulunamadı.");
 
-    cleanup();
-    renderIn(<ProjectsBoard initialProjects={[auto]} />);
-    expect(screen.getByText("Şu anda yalnızca video ön ayarlarının otomatik açtığı projeler var.")).toBeTruthy();
+  });
+});
+
+describe("Projesiz üretimler kartı", () => {
+  it("yalnız üretim varken ve arama yokken görünür; yeniden adlandırma ve silme sunmaz", () => {
+    const summary = makeSummary({ id: "projesiz", name: "Projesiz", totalWorks: 1, running: 1 });
+    const inbox = { ...summary, project: { ...summary.project, kind: "inbox" as const } };
+    const view = renderIn(<ProjectsBoard initialProjects={[makeSummary({ id: "p1", name: "Portre" })]} inbox={inbox} />);
+    expect(screen.getByRole("link", { name: "Projesiz üretimler" }).getAttribute("href")).toBe("/projects/projesiz");
+    expect(screen.getAllByRole("button", { name: "Yeniden adlandır" })).toHaveLength(1);
+    fireEvent.change(document.getElementById("search-projects")!, { target: { value: "Portre" } });
+    expect(screen.queryByRole("link", { name: "Projesiz üretimler" })).toBeNull();
+    view.unmount();
+    renderIn(<ProjectsBoard initialProjects={[]} inbox={{ ...inbox, totalWorks: 0 }} />);
+    expect(screen.queryByRole("link", { name: "Projesiz üretimler" })).toBeNull();
   });
 });
 
@@ -190,7 +199,7 @@ describe("ProjectMigration", () => {
     vi.stubGlobal("fetch", api);
     renderIn(<ProjectMigration />);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Değişiklikleri önizle" })));
-    expect(screen.getByRole("status").textContent).toContain("Genel projesi zaten var");
+    expect(screen.getByRole("status").textContent).toContain("Videolar \"Projesiz üretimler\"e bağlanacak");
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Migrasyonu uygula" })));
     expect(screen.queryByRole("button", { name: "Migrasyonu geri al" })).toBeNull();
     vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
@@ -200,7 +209,7 @@ describe("ProjectMigration", () => {
 });
 
 describe("ProjectActions", () => {
-  it("renames, promotes, and cancels rename", async () => {
+  it("renames and cancels rename; an old auto project is promoted by renaming", async () => {
     const api = vi.fn(async () => json({ project: { id: "p1", name: "Yeni Ad" } }));
     vi.stubGlobal("fetch", api);
     renderIn(<ProjectActions projectId="p1" projectName="Eski Ad" autoVideo running={false} />);
@@ -218,11 +227,7 @@ describe("ProjectActions", () => {
     fireEvent.click(screen.getByRole("button", { name: "İptal" }));
     expect(screen.queryByLabelText("Yeni proje adı")).toBeNull();
 
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Normal projeye taşı" })));
-    expect(api).toHaveBeenCalledWith("/api/projects/p1", expect.objectContaining({
-      method: "PATCH",
-      body: JSON.stringify({ promote: true }),
-    }));
+    expect(screen.queryByRole("button", { name: "Normal projeye taşı" })).toBeNull();
     cleanup();
 
     // autoVideo=false iken yeniden adlandırma promote içermez
@@ -236,7 +241,7 @@ describe("ProjectActions", () => {
     }));
   });
 
-  it("handles rename and promote errors", async () => {
+  it("handles rename errors", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ error: "Ad geçersiz" }, 400)));
     renderIn(<ProjectActions projectId="p1" projectName="Ad" autoVideo running={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Yeniden adlandır" }));
@@ -251,20 +256,9 @@ describe("ProjectActions", () => {
     await act(async () => fireEvent.submit(document.querySelector("form")!));
     expect(screen.getByRole("alert").textContent).toBe("İşlem başarısız");
 
-    vi.stubGlobal("fetch", vi.fn(async () => json({ error: "Taşıma reddedildi" }, 400)));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Normal projeye taşı" })));
-    expect(screen.getByRole("alert").textContent).toBe("Taşıma reddedildi");
-
-    vi.stubGlobal("fetch", vi.fn(async () => json({}, 400)));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Normal projeye taşı" })));
-    expect(screen.getByRole("alert").textContent).toBe("İşlem başarısız");
-
-    vi.stubGlobal("fetch", vi.fn(async () => { throw "offline"; }));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Normal projeye taşı" })));
-    expect(screen.getByRole("alert").textContent).toBe("İşlem başarısız");
   });
 
-  it("loads impact summary on delete, confirms, redirects when requested, and handles errors", async () => {
+  it("asks what happens to the productions, with cancel focused and neither mode preselected", async () => {
     const impact: ProjectDeleteImpact = {
       project: { id: "p1", name: "P1", createdAt: "2026-12-01T00:00:00.000Z" },
       worksCount: 4,
@@ -272,58 +266,78 @@ describe("ProjectActions", () => {
       videoWorksCount: 1,
       episodeIds: ["e1"],
       hasRunningWork: false,
+      keep: { moved: 4 },
+      withWorks: { deleted: 3, shared: 1 },
     };
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects/p1?impact=1") return json({ impact });
-      if (url === "/api/projects/p1" && init?.method === "DELETE") return json({ ok: true });
+      if (url.startsWith("/api/projects/p1?mode=") && init?.method === "DELETE") return json({ ok: true });
       return json({});
     });
     vi.stubGlobal("fetch", api);
+    const open = () => screen.getByRole("button", { name: "Sil" });
+    const keep = () => screen.getByRole("button", { name: /Üretimleri projesize taşı/ });
+    const withWorks = () => screen.getByRole("button", { name: /Üretimleriyle birlikte sil/ });
 
     renderIn(<ProjectActions projectId="p1" projectName="P1" autoVideo={false} running={false} />);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Sil" })));
-    await waitFor(() => expect(screen.getByText("4 üretim kaydı silinecek.")).toBeTruthy());
-    expect(screen.getByText("7 galeri kaydı kaldırılacak.")).toBeTruthy();
-    expect(screen.getByText(/Uyarı: Bu projede 1 video üretimi var/)).toBeTruthy();
+    await act(async () => fireEvent.click(open()));
+    expect(screen.getByText('"P1" projesi silinsin mi?')).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Vazgeç" }));
+    await waitFor(() => expect(screen.getByText("4 üretim silinmez, Projesiz üretimler'e geçer")).toBeTruthy());
+    expect(screen.getByText("3 üretim kalıcı olarak silinir")).toBeTruthy();
+    expect(screen.getByText("1 üretim başka projede ya da bir karakterde kullanıldığı için kalır")).toBeTruthy();
+    // Başka tuş pencereyi kapatmaz; Esc kapatır ve odak "Sil"e döner.
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "a" });
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(document.activeElement).toBe(open());
 
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Evet, projeyi sil" })));
+    fireEvent.click(open());
+    await act(async () => fireEvent.click(keep()));
+    expect(api).toHaveBeenCalledWith("/api/projects/p1?mode=keep", expect.objectContaining({ method: "DELETE" }));
     expect(router.refresh).toHaveBeenCalledTimes(1);
     cleanup();
 
     // initialImpact ile direkt açılma ve silince redirect
-    renderIn(<ProjectActions projectId="p1" projectName="P1" autoVideo={false} running={false} initialImpact={{ ...impact, videoWorksCount: 0, episodeIds: [] }} redirectAfterDelete="/projects" />);
-    fireEvent.click(screen.getByRole("button", { name: "Sil" }));
-    expect(screen.getByText("Bağlı videolar silinmez.")).toBeTruthy();
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Evet, projeyi sil" })));
+    renderIn(<ProjectActions projectId="p1" projectName="P1" autoVideo={false} running={false} initialImpact={impact} redirectAfterDelete="/projects" />);
+    fireEvent.click(open());
+    await act(async () => fireEvent.click(withWorks()));
+    expect(api).toHaveBeenCalledWith("/api/projects/p1?mode=with-works", expect.objectContaining({ method: "DELETE" }));
     expect(router.push).toHaveBeenCalledWith("/projects");
     cleanup();
 
-    // Silme iptal ve çalışan işte devre dışı
+    // Silme çalışan işte devre dışı; pencere açıldıktan sonra başlayan iş iki seçeneği de kapatır.
     renderIn(<ProjectActions projectId="p1" projectName="P1" autoVideo={false} running />);
-    expect((screen.getByRole("button", { name: "Sil" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((open() as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    renderIn(<ProjectActions projectId="p1" projectName="P1" autoVideo={false} running={false} initialImpact={{ ...impact, hasRunningWork: true }} />);
+    fireEvent.click(open());
+    expect((keep() as HTMLButtonElement).disabled).toBe(true);
+    expect((withWorks() as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Çalışan iş varken silinemez")).toBeTruthy();
     cleanup();
 
     // Impact hatası ve silme hatası
     vi.stubGlobal("fetch", vi.fn(async () => json({ error: "Etki alınamadı" }, 500)));
     renderIn(<ProjectActions projectId="p1" projectName="P1" autoVideo={false} running={false} />);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Sil" })));
+    await act(async () => fireEvent.click(open()));
     expect(screen.getByRole("alert").textContent).toBe("Etki alınamadı");
-    fireEvent.click(screen.getByRole("button", { name: "İptal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Vazgeç" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     cleanup();
 
     vi.stubGlobal("fetch", vi.fn(async () => json({ error: "Silinemedi" }, 409)));
-    renderIn(<ProjectActions projectId="p1" projectName="P1" autoVideo={false} running={false} initialImpact={{ ...impact, videoWorksCount: 0 }} />);
-    fireEvent.click(screen.getByRole("button", { name: "Sil" }));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Evet, projeyi sil" })));
+    renderIn(<ProjectActions projectId="p1" projectName="P1" autoVideo={false} running={false} initialImpact={impact} />);
+    fireEvent.click(open());
+    await act(async () => fireEvent.click(keep()));
     expect(screen.getByRole("alert").textContent).toBe("Silinemedi");
 
     vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Evet, projeyi sil" })));
+    await act(async () => fireEvent.click(keep()));
     expect(screen.getByRole("alert").textContent).toBe("İşlem başarısız");
 
     vi.stubGlobal("fetch", vi.fn(async () => { throw "offline"; }));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Evet, projeyi sil" })));
+    await act(async () => fireEvent.click(keep()));
     expect(screen.getByRole("alert").textContent).toBe("İşlem başarısız");
     cleanup();
 

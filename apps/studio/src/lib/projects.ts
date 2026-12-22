@@ -5,18 +5,21 @@ import {
   listGallery,
   liveLock,
   liveLockForKey,
-  projectDeleteImpact,
+  INBOX_PROJECT_ID,
+  projectMemberWorks,
+  projectOverview,
   ProjectRepo,
-  projectSummaries,
   summarizeProject,
   workStatus,
   type CostEntryLike,
   type EpisodeSummary,
   type ProjectDeleteImpact,
+  type ProjectOverview,
   type ProjectSummary,
   type WorkState,
   type WorkStatusInfo,
 } from "@ys/pipeline/light";
+import { getProjectDeleteImpact } from "@ys/pipeline/service";
 import { getJob, ledgerEntries, repo, store } from "./server";
 
 export interface ProjectWorkItem {
@@ -33,7 +36,8 @@ export interface ProjectWorkItem {
 
 export interface ProjectDetail {
   summary: ProjectSummary;
-  impact: ProjectDeleteImpact;
+  /** Sistem projesi silinemez; onun etki özeti yoktur. */
+  impact?: ProjectDeleteImpact;
   works: ProjectWorkItem[];
   gallery: GalleryItem[];
   characters: { id: string; name: string }[];
@@ -104,14 +108,14 @@ function workHref(work: WorkState, episodeExists: boolean, hasOutputs: boolean):
   return hasOutputs ? `/library?projectId=${work.projectId}` : undefined;
 }
 
-/** Tüm projelerin özetlerini (tür sayaçları, durumlar, maliyet ve otomatik video işareti) toplar. */
-export async function loadProjectSummaries(): Promise<ProjectSummary[]> {
+/** Proje özetleri ve "Projesiz üretimler" (tür sayaçları, durumlar, maliyet ve otomatik video işareti). */
+export async function loadProjectOverview(): Promise<ProjectOverview> {
   const storage = store();
   const projectRepo = new ProjectRepo(storage);
   const [list, entries, projects] = await Promise.all([repo().summaries(), ledgerEntries(), projectRepo.list()]);
   const allWorks = (await Promise.all(projects.map((project) => projectRepo.listWorks(project.id)))).flat();
   const { runningWorkIds, lockedWorkIds } = await collectRunningAndLocked(allWorks);
-  return projectSummaries(storage, {
+  return projectOverview(storage, {
     episodes: list.episodes,
     costs: entries,
     runningWorkIds,
@@ -119,34 +123,39 @@ export async function loadProjectSummaries(): Promise<ProjectSummary[]> {
   });
 }
 
-/** Silme onay penceresi ve DELETE denetimi için etki özetini hesaplar. */
+/** Silme onay penceresinin sayıları; proje yoksa ya da silinemiyorsa `null`. */
 export async function loadProjectDeleteImpact(id: string): Promise<ProjectDeleteImpact | null> {
+  return getProjectDeleteImpact({ store: store(), repo: repo(), getJob }, id);
+}
+
+/** Sistem projesi: kaydı ilk projesiz işte açılır, açılmadan önce de sayfası boş görünür. */
+async function detailScope(id: string) {
   const storage = store();
   const projectRepo = new ProjectRepo(storage);
+  if (id === INBOX_PROJECT_ID) {
+    const overview = await loadProjectOverview();
+    const project = overview.inbox?.project ?? { id, name: "Projesiz", createdAt: new Date(0).toISOString(), kind: "inbox" as const };
+    return { project, works: overview.loose.works, gallery: overview.loose.items };
+  }
   const project = await projectRepo.get(id);
-  if (!project) return null;
-  const [works, list] = await Promise.all([projectRepo.listWorks(id), repo().summaries()]);
-  const { runningWorkIds, lockedWorkIds } = await collectRunningAndLocked(works);
-  return projectDeleteImpact(storage, id, {
-    episodes: list.episodes,
-    runningWorkIds,
-    lockedWorkIds,
-  });
+  if (!project || project.deletedAt) return null;
+  const [works, gallery] = await Promise.all([projectMemberWorks(storage, project), listGallery(storage, { projectId: id })]);
+  return { project, works, gallery };
 }
 
 /** Tek projenin detay görünümü için özet, işler, çıktılar, maliyetler ve etki özetini tek seferde toplar. */
 export async function loadProjectDetail(id: string): Promise<ProjectDetail | null> {
   const storage = store();
-  const projectRepo = new ProjectRepo(storage);
-  const project = await projectRepo.get(id);
-  if (!project) return null;
+  const scope = await detailScope(id);
+  if (!scope) return null;
+  const { project, works, gallery } = scope;
 
-  const [works, gallery, list, entries, characters] = await Promise.all([
-    projectRepo.listWorks(id),
-    listGallery(storage, { projectId: id }),
+  const [list, entries, characters, homeWorks, impact] = await Promise.all([
     repo().summaries(),
     ledgerEntries(),
     new CharacterRepository(storage).list().catch(() => []),
+    new ProjectRepo(storage).listWorks(id),
+    loadProjectDeleteImpact(id),
   ]);
   const { runningWorkIds, lockedWorkIds } = await collectRunningAndLocked(works);
   const episodesById = new Map(list.episodes.map((episode) => [episode.id, episode]));
@@ -164,12 +173,11 @@ export async function loadProjectDetail(id: string): Promise<ProjectDetail | nul
     costs: entries,
     runningWorkIds,
     lockedWorkIds,
+    homeWorks,
   });
 
-  const episodeIds = new Set<string>();
   const workItems: ProjectWorkItem[] = works.map((work) => {
     const episodeId = work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
-    if (episodeId) episodeIds.add(episodeId);
     const episode = episodeId ? episodesById.get(episodeId) : undefined;
     const status = workStatus(work, {
       jobStatus: runningWorkIds.has(work.id) ? "running" : undefined,
@@ -202,14 +210,5 @@ export async function loadProjectDetail(id: string): Promise<ProjectDetail | nul
     };
   });
 
-  const impact: ProjectDeleteImpact = {
-    project,
-    worksCount: works.length,
-    galleryItemsCount: gallery.length,
-    videoWorksCount: works.filter((w) => w.kind === "video").length,
-    episodeIds: [...episodeIds],
-    hasRunningWork: summary.running > 0,
-  };
-
-  return { summary, impact, works: workItems, gallery, characters: characters.map(({ id, name }) => ({ id, name })) };
+  return { summary, ...(impact ? { impact } : {}), works: workItems, gallery, characters: characters.map(({ id, name }) => ({ id, name })) };
 }

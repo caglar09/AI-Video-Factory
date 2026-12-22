@@ -51,19 +51,22 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
     if (!projectsRes.ok) throw new Error(t("photo.loadFailed"));
     const projectBody = await projectsRes.json() as { projects?: ProjectOption[] };
     const characterBody = charactersRes?.ok ? await charactersRes.json() as { characters?: Character[] } : {};
-    const rows = projectBody.projects ?? []; const params = new URLSearchParams(window.location.search); const selected = rows.find((p) => p.id === (params.get("project") ?? initialProjectId)) ?? rows[0]; const preferredCharacters = params.getAll("characterId"); const inputCharacters = Array.isArray(initialInput?.characterIds) ? initialInput.characterIds.filter((id): id is string => typeof id === "string") : typeof initialInput?.characterId === "string" ? [initialInput.characterId] : []; const defaults = inputCharacters.length ? inputCharacters : preferredCharacters.length ? preferredCharacters : selected?.defaultCharacterIds ?? []; setProjects(rows); setProjectId(selected?.id ?? ""); setDefaultStylePackId(typeof initialInput?.stylePackId === "string" ? initialInput.stylePackId : selected?.defaultStylePackId ?? ""); const allCharacters = characterBody.characters ?? []; const readyIds = new Set(allCharacters.filter((c) => c.identityCard?.status === "ready").map((c) => c.id)); setSelectedCharacterIds(defaults.filter((id) => readyIds.has(id))); setCharacters(allCharacters);
+    const rows = projectBody.projects ?? []; const params = new URLSearchParams(window.location.search); const wanted = params.get("project") ?? initialProjectId; const selected = wanted ? rows.find((p) => p.id === wanted) : rows[0]; const preferredCharacters = params.getAll("characterId"); const inputCharacters = Array.isArray(initialInput?.characterIds) ? initialInput.characterIds.filter((id): id is string => typeof id === "string") : typeof initialInput?.characterId === "string" ? [initialInput.characterId] : []; const defaults = inputCharacters.length ? inputCharacters : preferredCharacters.length ? preferredCharacters : selected?.defaultCharacterIds ?? []; setProjects(rows); setProjectId(selected?.id ?? ""); setDefaultStylePackId(typeof initialInput?.stylePackId === "string" ? initialInput.stylePackId : selected?.defaultStylePackId ?? ""); const allCharacters = characterBody.characters ?? []; const readyIds = new Set(allCharacters.filter((c) => c.identityCard?.status === "ready").map((c) => c.id)); setSelectedCharacterIds(defaults.filter((id) => readyIds.has(id))); setCharacters(allCharacters);
   }).catch(() => setError(t("photo.loadFailed"))); }, [t]);
 
   useEffect(() => {
-    if (!projectId) { setGalleryPhotos([]); return; }
-    void fetch("/api/gallery?kind=photo&limit=100&projectId=" + encodeURIComponent(projectId)).then(async (response) => {
+    // Projesiz iş bütün galeriden referans seçebilir.
+    let active = true;
+    void fetch("/api/gallery?kind=photo&limit=100" + (projectId ? "&projectId=" + encodeURIComponent(projectId) : "")).then(async (response) => {
       if (!response.ok) throw new Error(t("photo.loadFailed"));
       const body = await response.json() as { items?: GalleryPhoto[] };
       const params = new URLSearchParams(window.location.search);
       const selected = params.get("ref") ?? params.get("referenceItemId");
+      if (!active) return;
       setGalleryPhotos(body.items ?? []);
       if (selected && (body.items ?? []).some((item) => item.id === selected)) setReferenceItemIds([selected]);
-    }).catch(() => setGalleryPhotos([]));
+    }).catch(() => { if (active) setGalleryPhotos([]); });
+    return () => { active = false; };
   }, [projectId, t]);
 
   useEffect(() => {
@@ -131,8 +134,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
     setBusy(true); setError("");
     setRetryReady(false);
     try {
-      const selected = projectId;
-      if (!selected) throw new Error(t("projects.required"));
+      const selected = projectId || "projesiz";
       const mode = String(form.get("mode"));
       if (form.get("styleLock") === "on" && !form.get("stylePackId")) throw new Error(t("photo.styleLockNeedsStyle"));
       const body = {

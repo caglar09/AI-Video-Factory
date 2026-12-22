@@ -8,7 +8,7 @@ import { useI18n } from "../locale-provider";
 import { ProjectCard } from "./project-card";
 
 /** Projeler listesi: yeni proje oluşturma, arama, boş durum ve otomatik video projeleri grubu. */
-export function ProjectsBoard({ initialProjects }: { initialProjects: ProjectSummary[] }) {
+export function ProjectsBoard({ initialProjects, inbox }: { initialProjects: ProjectSummary[]; inbox?: ProjectSummary | null }) {
   const { t } = useI18n();
   const router = useRouter();
   const [name, setName] = useState("");
@@ -48,10 +48,8 @@ export function ProjectsBoard({ initialProjects }: { initialProjects: ProjectSum
 
   const term = search.trim().toLocaleLowerCase("tr");
   const matches = (item: ProjectSummary) => !term || item.project.name.toLocaleLowerCase("tr").includes(term);
-  const regular = initialProjects.filter((item) => !item.autoVideo && matches(item));
-  const auto = initialProjects.filter((item) => item.autoVideo && matches(item));
-  const hasAnyRegular = initialProjects.some((item) => !item.autoVideo);
-  const hasAnyAuto = initialProjects.some((item) => item.autoVideo);
+  const matched = initialProjects.filter(matches);
+  const hasAny = initialProjects.length > 0;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -104,13 +102,11 @@ export function ProjectsBoard({ initialProjects }: { initialProjects: ProjectSum
         </p>
       )}
 
-      {!hasAnyRegular && (
+      {!hasAny && (
         <div className="card grid justify-items-center gap-3 py-10 text-center">
           <FolderPlus size={28} className="text-muted" />
           <h2 className="text-lg font-semibold">{t("projects.empty")}</h2>
-          <p className="max-w-lg text-sm text-muted">
-            {hasAnyAuto ? t("projects.onlyAutoHint") : t("projects.emptyHint")}
-          </p>
+          <p className="max-w-lg text-sm text-muted">{t("projects.emptyHint")}</p>
           <button
             type="button"
             className="btn-primary"
@@ -122,32 +118,22 @@ export function ProjectsBoard({ initialProjects }: { initialProjects: ProjectSum
         </div>
       )}
 
-      {hasAnyRegular && regular.length === 0 && auto.length === 0 && (
+      {hasAny && matched.length === 0 && (
         <p role="status" className="card text-center text-sm text-muted">
           {t("projects.noMatches")}
         </p>
       )}
 
-      {regular.length > 0 && (
+      {matched.length > 0 && (
         <section className="grid gap-4">
-          {regular.map((summary) => (
+          {matched.map((summary) => (
             <ProjectCard key={summary.project.id} summary={summary} />
           ))}
         </section>
       )}
 
-      {auto.length > 0 && (
-        <details className="card">
-          <summary className="cursor-pointer select-none text-sm font-medium text-muted hover:text-white">
-            {t("projects.autoGroup", { n: auto.length })}
-          </summary>
-          <div className="mt-4 grid gap-4">
-            {auto.map((summary) => (
-              <ProjectCard key={summary.project.id} summary={summary} />
-            ))}
-          </div>
-        </details>
-      )}
+      {/* Hiçbir projede olmayan üretimler; yalnız bir şey varsa görünür. */}
+      {inbox && !term && inbox.totalWorks + inbox.totalOutputs > 0 && <ProjectCard summary={inbox} />}
     </div>
   );
 }

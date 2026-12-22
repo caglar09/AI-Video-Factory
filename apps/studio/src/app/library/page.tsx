@@ -1,5 +1,5 @@
 import type { WorkKindId } from "@ys/core";
-import { queryGallery, ProjectRepo } from "@ys/pipeline/light";
+import { isListedProject, itemHomes, queryGallery, ProjectRepo } from "@ys/pipeline/light";
 import { getI18n } from "../../lib/locale";
 import { store } from "../../lib/server";
 import { LibraryGrid, type LibraryFilters } from "../../ui/library-grid";
@@ -37,8 +37,9 @@ export default async function LibraryPage({ searchParams }: { searchParams: Prom
     }).catch(() => ({ items: [], total: 0, offset, limit: 24, characterIds: [], styles: [] })),
     new ProjectRepo(storage).list(),
   ]);
+  const homes = await itemHomes(storage, page.items);
   return <div className="mx-auto max-w-6xl space-y-6">
     <header><h1 className="text-2xl font-semibold">{t("gallery.libraryTitle")}</h1><p className="mt-2 text-sm text-muted">{t("gallery.outputCount", { n: page.total })}</p></header>
-    <LibraryGrid items={page.items} total={page.total} filters={filters} projects={projects} characterOptions={page.characterIds} styleOptions={page.styles} t={t} fmt={fmt} basePath="/library" />
+    <LibraryGrid items={page.items} total={page.total} filters={filters} projects={projects.filter(isListedProject)} characterOptions={page.characterIds} styleOptions={page.styles} t={t} fmt={fmt} basePath="/library" homes={homes} />
   </div>;
 }

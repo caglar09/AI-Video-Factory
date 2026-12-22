@@ -34,6 +34,9 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
 
   const { summary, impact, works, gallery } = detail;
   const { project } = summary;
+  // Sistem projesi: adı sabittir, silinmez, varsayılanı yoktur; üretimleri projesizdir.
+  const inbox = project.kind === "inbox";
+  const name = inbox ? t("projects.inbox") : project.name;
   const waitingWorks = works.filter((item) => item.status.status === "waiting");
   const errorWorks = works.filter((item) => item.status.status === "error" || item.status.status === "stalled");
   const recentOutputs = gallery.slice(0, 6);
@@ -47,23 +50,23 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
           {t("projects.detail.breadcrumb")}
         </Link>
         <span>›</span>
-        <span className="min-w-0 break-words text-white [overflow-wrap:anywhere]">{project.name}</span>
+        <span className="min-w-0 break-words text-white [overflow-wrap:anywhere]">{name}</span>
       </nav>
 
       <header className="card grid gap-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="min-w-0 break-words text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{project.name}</h1>
+              <h1 className="min-w-0 break-words text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{name}</h1>
               {summary.autoVideo && (
                 <span className="rounded-full border border-line bg-panel-2 px-2.5 py-0.5 text-xs text-muted">
                   {t("projects.autoBadge")}
                 </span>
               )}
             </div>
+            {inbox && <p className="text-sm text-muted">{t("projects.inboxHint")}</p>}
             <p className="text-xs text-muted">
-              {t("projects.createdAt", { date: fmt.date(project.createdAt) })}
-              {" · "}
+              {!inbox && <>{t("projects.createdAt", { date: fmt.date(project.createdAt) })}{" · "}</>}
               {summary.lastOutputAt
                 ? t("projects.lastOutput", { date: fmt.date(summary.lastOutputAt) })
                 : t("projects.noOutputYet")}
@@ -74,14 +77,14 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
           </Link>
         </div>
 
-        <ProjectActions
+        {!inbox && <ProjectActions
           projectId={project.id}
           projectName={project.name}
           autoVideo={summary.autoVideo}
           running={summary.running > 0}
           initialImpact={impact}
           redirectAfterDelete="/projects"
-        />
+        />}
       </header>
 
       <section className="grid gap-3 md:grid-cols-6">
@@ -118,7 +121,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
         ].map(([tab, label, count]) => <Link key={String(tab)} className="btn-ghost px-3 py-1.5 text-xs" href={tab === "overview" ? `/projects/${project.id}` : `/projects/${project.id}/${tab}`}>{String(label)}{count !== undefined && ` (${count})`}</Link>)}
       </nav>
 
-      <ProjectDefaults projectId={project.id} stylePackId={project.defaultStylePackId} characterIds={project.defaultCharacterIds} characters={detail.characters} />
+      {!inbox && <ProjectDefaults projectId={project.id} stylePackId={project.defaultStylePackId} characterIds={project.defaultCharacterIds} characters={detail.characters} />}
 
       {waitingWorks.length > 0 && (
         <section className="card space-y-3 border-accent/40">
@@ -159,10 +162,10 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {item.work.kind === "photo" && (
-                      <PhotoRetryButton projectId={project.id} workId={item.work.id} initialBudgetUsd={budget} />
+                      <PhotoRetryButton projectId={item.work.projectId} workId={item.work.id} initialBudgetUsd={budget} />
                     )}
                     {item.work.kind === "photo" ? (
-                      <Link href={`/projects/${project.id}/works/${item.work.id}`} className="text-xs font-medium text-accent hover:underline">
+                      <Link href={`/projects/${item.work.projectId}/works/${item.work.id}`} className="text-xs font-medium text-accent hover:underline">
                         {t("projects.detail.openWork")} →
                       </Link>
                     ) : item.href && (
@@ -240,13 +243,13 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {isPhotoFailed && (
-                      <PhotoRetryButton projectId={project.id} workId={item.work.id} initialBudgetUsd={budget} />
+                      <PhotoRetryButton projectId={item.work.projectId} workId={item.work.id} initialBudgetUsd={budget} />
                     )}
                     {item.episodeDeleted ? (
                       <span className="text-xs text-muted">{t("projects.detail.episodeDeleted")}</span>
                     ) : (
-                      (item.work.kind === "photo" ? `/projects/${project.id}/works/${item.work.id}` : item.href) && (
-                        <Link href={item.work.kind === "photo" ? `/projects/${project.id}/works/${item.work.id}` : item.href!} className="text-xs font-medium text-accent hover:underline">
+                      (item.work.kind === "photo" ? `/projects/${item.work.projectId}/works/${item.work.id}` : item.href) && (
+                        <Link href={item.work.kind === "photo" ? `/projects/${item.work.projectId}/works/${item.work.id}` : item.href!} className="text-xs font-medium text-accent hover:underline">
                           {t(item.work.kind === "video" ? "projects.detail.openEpisode" : "projects.detail.openWork")} →
                         </Link>
                       )

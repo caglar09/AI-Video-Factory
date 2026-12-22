@@ -734,4 +734,64 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       await conn.close();
     }
   });
+
+  it("links_set üyeliği değiştirir, gallery_list projesizi süzer, project_delete kip ister", async () => {
+    const a = await projectRepo.create("Bir");
+    const b = await projectRepo.create("İki");
+    const conn = await connectTestClient(createDeps("en"));
+    const call = async (name: string, args: Record<string, unknown>) => conn.client.callTool({ name, arguments: args });
+    const data = <T,>(result: unknown) => (result as { structuredContent: T }).structuredContent;
+    try {
+      // Projesiz üretim sistem projesine yazılır; kayıt ilk işte açılır.
+      const created = await call("work_create", { kind: "photo", prompt: "Lake", budgetUsd: 1 });
+      expect(created.isError).not.toBe(true);
+      const workId = data<{ work: { id: string; projectId: string } }>(created).work;
+      expect(workId.projectId).toBe("projesiz");
+      // Projesiz üretimde de MCP sınır ister: sorulacak kimse yok.
+      for (const projectId of [undefined, "projesiz"]) {
+        const unlimited = await call("work_create", { kind: "photo", ...(projectId ? { projectId } : {}), prompt: "Sky", startRun: true });
+        expect(unlimited.structuredContent).toMatchObject({ code: "api.budget.limitRequired" });
+      }
+      const explicit = await call("work_create", { kind: "photo", projectId: "projesiz", prompt: "Hill", budgetUsd: 1 });
+      expect(data<{ work: { projectId: string } }>(explicit).work.projectId).toBe("projesiz");
+      const item = await addGalleryItem(store, validPngBytes(), {
+        media: "image",
+        mimeType: "image/png",
+        source: { kind: "photo", projectId: "projesiz", workId: workId.id, stage: "generate" },
+        title: "Lake shot",
+        characterIds: [],
+        tags: [],
+      });
+      const list = async (args: Record<string, unknown>) => data<{ total: number }>(await call("gallery_list", args)).total;
+      expect(await list({ project: "none", sort: "name" })).toBe(1);
+
+      const linked = await call("links_set", { targets: [{ type: "item", id: item.id }], add: [a.id, b.id] });
+      expect(data<{ projects: { projects: string[] }[] }>(linked).projects[0]!.projects.sort()).toEqual([a.id, b.id].sort());
+      expect(await list({ project: "none" })).toBe(0);
+      expect(await list({ project: a.id, work: workId.id })).toBe(1);
+      await call("links_set", { targets: [{ type: "item", id: item.id }], remove: [a.id] });
+      expect(await list({ project: a.id })).toBe(0);
+      expect(await list({ project: b.id })).toBe(1);
+      expect((await call("links_set", { targets: [] })).isError).toBe(true);
+      expect((await call("links_set", { targets: [{ type: "item", id: "yok" }], add: [a.id] })).isError).toBe(true);
+
+      const photo = await projectRepo.createWork(a.id, "photo", { prompt: "Cafe", budgetUsd: 1 });
+      for (const args of [{ projectId: a.id }, { projectId: a.id, mode: "all" }]) {
+        expect((await call("project_delete", args)).isError).toBe(true);
+      }
+      expect((await projectRepo.get(a.id))?.deletedAt).toBeUndefined();
+      expect(await projectRepo.getWork(a.id, photo.id)).not.toBeNull();
+      expect((await call("project_delete", { projectId: "projesiz", mode: "keep" })).isError).toBe(true);
+      expect((await call("project_delete", { projectId: "yok", mode: "keep" })).isError).toBe(true);
+      const removed = await call("project_delete", { projectId: a.id, mode: "with-works" });
+      expect(data(removed)).toMatchObject({ ok: true, projectId: a.id, mode: "with-works", deleted: 1 });
+      expect(await projectRepo.get(a.id)).toBeNull();
+      const kept = await call("project_delete", { projectId: b.id, mode: "keep" });
+      expect(data(kept)).toMatchObject({ ok: true, mode: "keep", moved: 1 });
+      expect((await projectRepo.get(b.id))?.deletedAt).toBeDefined();
+      expect(await list({ project: "none" })).toBe(1);
+    } finally {
+      await conn.close();
+    }
+  });
 });

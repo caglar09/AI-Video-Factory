@@ -7,7 +7,7 @@ import { CharacterWorkModule } from "../src/character-work.ts";
 import { GameAssetWorkModule } from "../src/game-asset-work.ts";
 import { enforceMaxBudget } from "../src/service-paths.ts";
 import { approvalFor, costRequestOf, spendLimits } from "../src/cost-approval.ts";
-import { ProjectRepo, runWork } from "../src/works.ts";
+import { getInboxProject, ProjectRepo, runWork } from "../src/works.ts";
 import { PhotoWorkModule } from "../src/photo.ts";
 import { approveWorkCost, handleProjectWorkAction, validateWorkCreateInput } from "../src/service-studio.ts";
 import { resetFakes } from "./pipeline-fakes.ts";
@@ -239,6 +239,22 @@ describe("medya işi (fotoğraf): sınır yazılmamış", () => {
     expect(calls).toEqual(["p:paid"]);
     expect(now.waitingFor).not.toBe("cost");
     expect(now.input.costApproval).toMatchObject({ usd: 0.2 });
+  });
+
+  it("projesiz üretim de onaysız ve sınırsız ücretli sağlayıcıyı çağırmaz", async () => {
+    const store = new MemStore();
+    const gateway = new MediaGateway({ providers: [provider("p:paid", PAID, { capabilities: ["t2i"] })], store, ledger: new InMemoryLedger() });
+    const repo = new ProjectRepo(store);
+    const inbox = await getInboxProject(store);
+    const work = await repo.createWork(inbox.id, "photo", PhotoWorkInput.parse({ prompt: "Bir sandalye" }));
+    const run = async () => runWork(store, (await repo.getWork(inbox.id, work.id))!, PhotoWorkModule({ store, gateway }));
+    await run();
+    await run();
+    expect(calls).toEqual([]);
+    expect((await repo.getWork(inbox.id, work.id))!.waitingFor).toBe("cost");
+    await approveWorkCost(store, inbox.id, work.id, 0.2);
+    await run();
+    expect(calls).toEqual(["p:paid"]);
   });
 
   it("bekleyen soru yokken onay reddedilir; olmayan iş bulunamaz", async () => {

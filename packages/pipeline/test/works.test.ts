@@ -1,12 +1,13 @@
 import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { formatText, isLocalizedError, WORK_KINDS_BY_ID } from "@ys/core";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 import { GATES, STAGES, type EpisodeState } from "../src/state.ts";
 import { summarizeEpisode } from "../src/summaries.ts";
-import { addGalleryItem, deleteGalleryItem, deleteProject, getOrCreateGeneralProject, isAutoVideoProject, listGallery, migrateEpisodes, projectDeleteImpact, ProjectRepo, projectPrefixes, projectSummaries, queryGallery, runWork, updateGalleryItem, workStatus, type WorkState } from "../src/works.ts";
+import { addGalleryItem, deleteGalleryItem, deleteProject, getInboxProject, isAutoVideoProject, listGallery, migrateEpisodes, projectDeleteImpact, projectOverview, ProjectRepo, projectPrefixes, projectSummaries, queryGallery, referenceGallery, runWork, updateGalleryItem, workStatus, type WorkState } from "../src/works.ts";
+import { updateLinks } from "../src/members.ts";
 
 class FakeStore {
   files = new Map<string, Uint8Array>();
@@ -137,7 +138,8 @@ describe("ProjectRepo", () => {
     const tempWork = await repo.createWork(project.id, "photo");
     await repo.deleteWork(project.id, tempWork.id);
     expect(await repo.getWork(project.id, tempWork.id)).toBeNull();
-    expect(await repo.delete(project.id)).toBe(1);
+    expect(await repo.delete(project.id, "with-works")).toEqual({ mode: "with-works", moved: 0, deleted: 0, kept: 0 });
+    expect(await repo.get(project.id)).toBeNull();
   });
 });
 
@@ -172,11 +174,13 @@ describe("migrateEpisodes", () => {
     expect(await new ProjectRepo(s).list()).toEqual([]);
   });
 
-  it("returns the same General project for concurrent video creation", async () => {
+  it("returns the same inbox project for concurrent projectless productions", async () => {
     const s = new FakeStore();
-    const projects = await Promise.allSettled([getOrCreateGeneralProject(s), getOrCreateGeneralProject(s)]);
-    expect(projects.some((project) => project.status === "fulfilled")).toBe(true);
-    expect(await new ProjectRepo(s).list()).toHaveLength(1);
+    const [first, second] = await Promise.all([getInboxProject(s), getInboxProject(s)]);
+    expect(first).toMatchObject({ id: "projesiz", name: "Projesiz", kind: "inbox" });
+    expect(second).toEqual(first);
+    expect(await getInboxProject(s)).toEqual(first);
+    expect(await new ProjectRepo(s).list()).toEqual([first]);
   });
 
   it("keeps a recorded migration-created General ID during later apply", async () => {
@@ -186,8 +190,20 @@ describe("migrateEpisodes", () => {
     await putJson(s, "projects/.migrations/phase7.json", {
       addedWorks: [], markedProjects: [], createdDefaultIntent: true, createdDefaultProjectId: general.id,
     });
-    expect(await migrateEpisodes(s)).toMatchObject({ createdDefault: false, linkedEpisodes: 0 });
+    expect(await migrateEpisodes(s)).toMatchObject({ createdDefault: true, linkedEpisodes: 0 });
     expect(await repo.get(general.id)).toEqual(general);
+    // Kayıt önceki uygulamanın açtığı "Genel"de kalır; geri alma onu siler.
+    expect(await migrateEpisodes(s, { rollback: true })).toMatchObject({ removedDefault: true });
+    expect(await repo.get(general.id)).toBeNull();
+  });
+
+  it("finds the old General project when an interrupted run recorded only its intent", async () => {
+    const s = new FakeStore();
+    const repo = new ProjectRepo(s);
+    const general = await repo.create("Genel");
+    await putJson(s, "projects/.migrations/phase7.json", { addedWorks: [], markedProjects: [], createdDefaultIntent: true });
+    expect(await migrateEpisodes(s, { rollback: true })).toMatchObject({ removedDefault: true });
+    expect(await repo.get(general.id)).toBeNull();
   });
 
   it("skips invalid episode locks and reports the affected episode", async () => {
@@ -211,12 +227,15 @@ describe("migrateEpisodes", () => {
     await expect(migrateEpisodes(s, { dryRun: true })).rejects.toThrow("lock read failed");
   });
 
-  it("undoes an empty General project left after creation but before its manifest ID is written", async () => {
+  it("undoes an empty inbox project left after creation by an interrupted run", async () => {
     class CrashWindowStore extends FakeStore {
       manifestWrites = 0;
       projectWritten = false;
+      override async compareAndSwap(key: string, expected: Uint8Array | null, bytes: Uint8Array): Promise<boolean> {
+        if (key === "projects/projesiz/project.json") this.projectWritten = true;
+        return super.compareAndSwap(key, expected, bytes);
+      }
       override async put(key: string, bytes: Uint8Array): Promise<string> {
-        if (key.startsWith("projects/") && key.endsWith("/project.json") && JSON.parse(new TextDecoder().decode(bytes)).name === "Genel") this.projectWritten = true;
         if (key === "projects/.migrations/phase7.json" && ++this.manifestWrites === 2 && this.projectWritten) throw new Error("simulated crash window");
         return super.put(key, bytes);
       }
@@ -227,7 +246,7 @@ describe("migrateEpisodes", () => {
     const s = new CrashWindowStore();
     await putJson(s, "episodes/2026-crash/state.json", { id: "2026-crash", createdAt: "2026-01-02T00:00:00.000Z", input: {} });
     await expect(migrateEpisodes(s)).rejects.toThrow("simulated crash window");
-    expect((await new ProjectRepo(s).list()).map((project) => project.name)).toContain("Genel");
+    expect((await new ProjectRepo(s).list()).map((project) => project.name)).toContain("Projesiz");
     expect(await migrateEpisodes(s, { rollback: true })).toMatchObject({ removedDefault: true });
     expect(await new ProjectRepo(s).list()).toEqual([]);
     expect(await s.get("episodes/2026-crash/state.json")).not.toBeNull();
@@ -238,7 +257,7 @@ describe("migrateEpisodes", () => {
     const repo = new ProjectRepo(s);
     const auto = await repo.create("Old automatic video");
     await repo.createWork(auto.id, "video", { episodeId: "2026-old-preset", preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
-    const general = await repo.create("Genel");
+    const general = { id: "projesiz" };
     await putJson(s, "episodes/2026-old-preset/state.json", { id: "2026-old-preset", createdAt: "2026-01-01T00:00:00.000Z", input: { topic: "preset" } });
     await putJson(s, "episodes/2026-legacy/state.json", { id: "2026-legacy", createdAt: "2026-01-02T00:00:00.000Z", input: { topic: "legacy" } });
     const before = await s.get("episodes/2026-legacy/state.json");
@@ -331,7 +350,7 @@ describe("migrateEpisodes", () => {
     await putJson(s, "episodes/2026-unlinked/state.json", { id: "2026-unlinked", createdAt: "2026-01-03T00:00:00.000Z", input: {} });
     await migrateEpisodes(s);
     await repo.update(auto.id, { kind: "standard" });
-    const general = (await repo.list()).find((project) => project.name === "Genel")!;
+    const general = (await repo.list()).find((project) => project.kind === "inbox")!;
     const migrated = (await repo.listWorks(general.id))[0]!;
     await repo.deleteWork(general.id, migrated.id);
     expect(await migrateEpisodes(s, { rollback: true })).toMatchObject({ removedWorks: 0, restoredProjects: 0 });
@@ -393,8 +412,8 @@ describe("gallery helpers", () => {
     await addGalleryItem(s, new Uint8Array([4]), { ...meta("p1"), title: "Fourth", stylePack: "velvet", characterIds: ["c4"] });
     const raw = await s.get("gallery/index.json");
     const indexed = JSON.parse(new TextDecoder().decode(raw!)) as { version: number; items: Record<string, unknown>[] };
-    expect(indexed).toMatchObject({ version: 1 });
-    expect(indexed.items.find((row) => row.id === first.id)).toMatchObject({ kind: "photo", projectId: "p1", characterIds: ["c1"], style: "ink", status: "completed", title: "First" });
+    expect(indexed).toMatchObject({ version: 2 });
+    expect(indexed.items.find((row) => row.id === first.id)).toMatchObject({ kind: "photo", projectId: "p1", workId: first.source.workId, media: "image", name: "First", characterIds: ["c1"], style: "ink", status: "completed", title: "First" });
 
     s.itemLists = 0;
     s.itemReads = 0;
@@ -438,6 +457,10 @@ describe("gallery helpers", () => {
     expect((await queryGallery(s)).total).toBe(3);
     expect(s.itemLists).toBe(1);
     await s.put("gallery/index.json", new TextEncoder().encode(JSON.stringify({ version: 1, items: [null] })));
+    s.itemLists = 0;
+    expect((await queryGallery(s)).total).toBe(3);
+    expect(s.itemLists).toBe(1);
+    await s.put("gallery/index.json", new TextEncoder().encode(JSON.stringify({ version: 2, items: [null] })));
     s.itemLists = 0;
     expect((await queryGallery(s)).total).toBe(3);
     expect(s.itemLists).toBe(1);
@@ -525,7 +548,7 @@ describe("deleteProject", () => {
     const project = await new ProjectRepo(s).create("Missing output metadata");
     const item = await addGalleryItem(s, new Uint8Array([1]), meta(project.id));
     await s.delete(`gallery/items/${item.id}.json`);
-    expect(await deleteProject(s, project.id)).toBe(1);
+    expect(await deleteProject(s, project.id, "with-works")).toMatchObject({ deleted: 0 });
     expect((await queryGallery(s)).total).toBe(0);
   });
 
@@ -534,14 +557,13 @@ describe("deleteProject", () => {
     await new ProjectRepo(s).create("A").then(async (p) => addGalleryItem(s, new Uint8Array([7]), meta(p.id)));
     const other = await addGalleryItem(s, new Uint8Array([8]), meta("other"));
     await s.put("gallery/items/no-source.json", new TextEncoder().encode(JSON.stringify({ id: "no-source" })));
-    expect(await deleteProject(s, "missing")).toBe(0);
-    await expect(deleteProject(s, "")).rejects.toSatisfy(isLocalizedError);
+    await expect(deleteProject(s, "missing", "with-works")).rejects.toSatisfy(isLocalizedError);
+    await expect(deleteProject(s, "", "with-works")).rejects.toSatisfy(isLocalizedError);
     expect(await new ProjectRepo(s).list()).toHaveLength(1);
     const projects = await new ProjectRepo(s).list();
     const target = projects[0]!;
     await s.put("gallery/items/bad.json", new TextEncoder().encode("{"));
-    const removed = await deleteProject(s, target.id);
-    expect(removed).toBe(2);
+    expect(await deleteProject(s, target.id, "with-works")).toMatchObject({ deleted: 1, kept: 0 });
     expect(await s.get(`projects/${target.id}/project.json`)).toBeNull();
     expect((await listGallery(s)).map((item) => item.id)).toEqual([other.id]);
     expect(await s.get(other.key)).not.toBeNull();
@@ -563,12 +585,12 @@ describe("deleteProject", () => {
     const project = await repo.create("Retry");
     const work = await repo.createWork(project.id, "photo");
     const galleryItem = await addGalleryItem(s, new Uint8Array([3]), { ...meta(project.id), source: { ...meta(project.id).source, workId: work.id } });
-    await expect(repo.delete(project.id)).rejects.toThrow("retry");
+    await expect(repo.delete(project.id, "with-works")).rejects.toThrow("retry");
     expect(await s.get(`projects/${project.id}/project.json`)).not.toBeNull();
     expect(await s.get(`projects/${project.id}/works/${work.id}/state.json`)).toBeNull();
     expect(await s.get(`gallery/items/${galleryItem.id}.json`)).toBeNull();
     expect(await s.get(galleryItem.key)).not.toBeNull();
-    expect(await repo.delete(project.id)).toBe(1);
+    expect(await repo.delete(project.id, "with-works")).toMatchObject({ deleted: 0 });
     expect(await s.get(`projects/${project.id}/project.json`)).toBeNull();
   });
 });
@@ -816,7 +838,7 @@ describe("Project updates, status, summaries and delete impact", () => {
     expect(emptySummaries.length).toBeGreaterThan(0);
     expect(await projectDeleteImpact(s, rich.id)).toMatchObject({ worksCount: 5 });
 
-    const summaries = await projectSummaries(s, {
+    const summaryOptions: Parameters<typeof projectSummaries>[1] = {
       episodes: [stalledEp, doneEp],
       runningWorkIds: new Set([charRun.id]),
       costs: [
@@ -828,7 +850,8 @@ describe("Project updates, status, summaries and delete impact", () => {
         { projectId: rich.id, capability: "t2i", estimateMicros: 0, cacheHit: false, priceKnown: false },
         { episodeId: "ep-done", capability: "tts", estimateMicros: 15_000, cacheHit: false },
       ],
-    });
+    };
+    const summaries = await projectSummaries(s, summaryOptions);
     const byId = new Map(summaries.map((item) => [item.project.id, item]));
     expect(byId.get(empty.id)).toMatchObject({
       autoVideo: false, totalWorks: 0, totalOutputs: 0, running: 0, waiting: 0, error: 0, done: 0,
@@ -846,8 +869,9 @@ describe("Project updates, status, summaries and delete impact", () => {
     });
     expect(byId.get(rich.id)!.lastOutputAt).toBe(g1.createdAt);
     expect(byId.get(future.id)!.lastActivityAt).toBe("2099-01-01T00:00:00.000Z");
-    expect(byId.get(auto.id)).toMatchObject({
-      autoVideo: true,
+    // Eski gizli otomatik proje listede yoktur; videosu ve ücreti "Projesiz üretimler"de sayılır.
+    expect(byId.has(auto.id)).toBe(false);
+    expect((await projectOverview(s, summaryOptions)).inbox).toMatchObject({
       totalWorks: 1,
       totalOutputs: 1,
       done: 1,
@@ -870,5 +894,234 @@ describe("Project updates, status, summaries and delete impact", () => {
     const autoImpact = await projectDeleteImpact(s, auto.id, { episodes: [doneEp] });
     expect(autoImpact?.hasRunningWork).toBe(false);
     expect(videoStalled.kind).toBe("video");
+  });
+});
+
+describe("sistem projesi, üyelik süzgeci ve silme kipleri", () => {
+  const output = (projectId: string, workId: string, title?: string) => ({
+    media: "image" as const,
+    mimeType: "image/png",
+    characterIds: [],
+    tags: [],
+    ...(title ? { title } : {}),
+    source: { projectId, workId, kind: "photo" as const, stage: "generate" },
+  });
+  const key = async (run: () => Promise<unknown>) => run().then(() => undefined, (error: unknown) => (isLocalizedError(error) ? error.text.key : String(error)));
+
+  /** Ada: kendi işi (iki çıktı), bir video işi; Bulut: boş. */
+  async function scene() {
+    const s = new FakeStore();
+    const repo = new ProjectRepo(s);
+    const a = await repo.create("Ada");
+    const b = await repo.create("Bulut");
+    const photo = await repo.createWork(a.id, "photo", { prompt: "x" });
+    const shared = await addGalleryItem(s, new Uint8Array([1]), output(a.id, photo.id, "Zeytin"));
+    const own = await addGalleryItem(s, new Uint8Array([2]), output(a.id, photo.id, "Ada vapuru"));
+    const video = await repo.createWork(a.id, "video", { episodeId: "2026-bir", preset: "youtube", characterIds: [] });
+    await putJson(s, "episodes/2026-bir/state.json", { id: "2026-bir" });
+    return { s, repo, a, b, photo, video, shared, own };
+  }
+
+  it("sistem projesinin adı ve türü değişmez, silinemez; silinmiş projeye iş açılmaz", async () => {
+    const { s, repo, a } = await scene();
+    const inbox = await getInboxProject(s);
+    expect(await key(() => repo.update(inbox.id, { name: "Başka" }))).toBe("err.project.inbox");
+    expect(await key(() => repo.update(inbox.id, { kind: "standard" }))).toBe("err.project.inbox");
+    expect((await repo.update(inbox.id, { defaultStylePackId: "ink" }))?.name).toBe("Projesiz");
+    expect(await key(() => deleteProject(s, inbox.id, "keep"))).toBe("err.project.inbox");
+    expect(await projectDeleteImpact(s, inbox.id)).toBeNull();
+    await repo.delete(a.id, "keep");
+    expect(await key(() => repo.createWork(a.id, "photo"))).toBe("err.work.projectMissing");
+    expect(await key(() => deleteProject(s, a.id, "keep"))).toBe("err.work.projectMissing");
+    expect(await projectDeleteImpact(s, a.id)).toBeNull();
+    const plain = { put: s.put.bind(s), get: async () => null, list: s.list.bind(s), delete: s.delete.bind(s) };
+    expect(await key(() => getInboxProject(plain))).toBe("err.lock.unsupported");
+  });
+
+  it("kipsiz silme reddedilir ve hiçbir şey değişmez", async () => {
+    const { s, repo, a } = await scene();
+    const before = new Map(s.files);
+    for (const mode of [undefined, "", "force"]) expect(await key(() => deleteProject(s, a.id, mode as never))).toBe("err.project.deleteMode");
+    expect(await key(() => repo.delete(a.id, undefined as never))).toBe("err.project.deleteMode");
+    expect(s.files).toEqual(before);
+  });
+
+  it("keep: yalnız kayda deletedAt yazılır; üretimler projesize geçer", async () => {
+    const { s, repo, a, b, shared } = await scene();
+    await updateLinks(s, { targets: [{ type: "item", id: shared.id }], add: [b.id] });
+    const before = new Map(s.files);
+    expect(await projectDeleteImpact(s, a.id)).toMatchObject({ keep: { moved: 2 }, withWorks: { deleted: 1, shared: 1 } });
+    expect(await deleteProject(s, a.id, "keep")).toEqual({ mode: "keep", moved: 2, deleted: 0, kept: 0 });
+    expect((await repo.get(a.id))?.deletedAt).toBeDefined();
+    for (const [name, bytes] of before) if (name !== `projects/${a.id}/project.json`) expect(s.files.get(name)).toEqual(bytes);
+    expect((await queryGallery(s, { projectId: a.id })).total).toBe(0);
+    expect((await queryGallery(s, { projectId: b.id })).items.map((item) => item.id)).toEqual([shared.id]);
+    expect((await queryGallery(s, { projectless: true })).total).toBe(1);
+    const overview = await projectOverview(s);
+    expect(overview.projects.map((row) => row.project.id)).toEqual([b.id]);
+    expect(overview.inbox).toMatchObject({ project: { id: "projesiz" }, totalWorks: 2, totalOutputs: 1 });
+  });
+
+  it("with-works: başka projede kullanılmayanlar silinir, bağlı çıktı kalır ve açılır", async () => {
+    const { s, repo, a, b, photo, video, shared, own } = await scene();
+    await updateLinks(s, { targets: [{ type: "item", id: shared.id }], add: [b.id] });
+    const sharedRecord = s.files.get(`gallery/items/${shared.id}.json`);
+    const removed: string[] = [];
+    const claim = async (id: string) => ({ remove: async () => void removed.push(id), release: async () => undefined });
+    expect(await deleteProject(s, a.id, "with-works", { claimEpisode: claim })).toEqual({ mode: "with-works", moved: 0, deleted: 1, kept: 1 });
+    expect(removed).toEqual(["2026-bir"]);
+    expect(await repo.getWork(a.id, photo.id)).toBeNull();
+    expect(await repo.getWork(a.id, video.id)).toBeNull();
+    expect(s.files.has(`gallery/items/${own.id}.json`)).toBe(false);
+    expect(s.files.get(`gallery/items/${shared.id}.json`)).toEqual(sharedRecord);
+    expect(s.files.has(shared.key)).toBe(true);
+    // Klasörde kayıt kalmasa da bağlı çıktının kaynağı bu proje olduğu için kayıt `deletedAt` ile durur.
+    expect((await repo.get(a.id))?.deletedAt).toBeDefined();
+    expect((await listGallery(s, { projectId: b.id })).map((item) => item.id)).toEqual([shared.id]);
+    expect([...s.files.keys()].filter((name) => name.endsWith("/lock") && name.startsWith(`projects/${a.id}/`))).toEqual([]);
+  });
+
+  it("with-works: bağlı iş ve bölümü kalır; aynı bölümü gösteren başka iş varsa bölüm silinmez", async () => {
+    const { s, repo, a, b, video, photo } = await scene();
+    await updateLinks(s, { targets: [{ type: "work", id: video.id }], add: [b.id] });
+    const c = await repo.create("Can");
+    const copy = await repo.createWork(c.id, "video", { episodeId: "2026-iki", preset: "youtube", characterIds: [] });
+    const twin = await repo.createWork(a.id, "video", { episodeId: "2026-iki", preset: "youtube", characterIds: [] });
+    const removed: string[] = [];
+    const claim = async (id: string) => ({ remove: async () => void removed.push(id), release: async () => undefined });
+    expect(await deleteProject(s, a.id, "with-works", { claimEpisode: claim })).toMatchObject({ deleted: 2, kept: 1 });
+    expect(removed).toEqual([]);
+    expect(await repo.getWork(a.id, video.id)).not.toBeNull();
+    expect(await repo.getWork(a.id, photo.id)).toBeNull();
+    expect(await repo.getWork(a.id, twin.id)).toBeNull();
+    expect(await repo.getWork(c.id, copy.id)).not.toBeNull();
+    expect((await repo.get(a.id))?.deletedAt).toBeDefined();
+  });
+
+  it("with-works: bölümü varsayılan olarak depodan siler; bir şey kalmazsa klasör de gider", async () => {
+    const { s, repo, a } = await scene();
+    await s.put(`projects/${a.id}/members.json`, new TextEncoder().encode(JSON.stringify({ version: 1, added: [], removed: [] })));
+    expect(await deleteProject(s, a.id, "with-works")).toMatchObject({ deleted: 2, kept: 0 });
+    expect(await s.list(`projects/${a.id}/`)).toEqual([]);
+    expect(await s.list("episodes/2026-bir/")).toEqual([]);
+    expect(await repo.get(a.id)).toBeNull();
+  });
+
+  it("with-works: projeden çıkarılmış kayıtlar silinmez", async () => {
+    const { s, repo, a, photo, shared, own } = await scene();
+    await updateLinks(s, { targets: [{ type: "work", id: photo.id }], remove: [a.id] });
+    expect(await deleteProject(s, a.id, "with-works")).toMatchObject({ deleted: 1, kept: 0 });
+    expect(await repo.getWork(a.id, photo.id)).not.toBeNull();
+    expect((await queryGallery(s, { projectless: true })).items.map((item) => item.id).sort()).toEqual([shared.id, own.id].sort());
+    expect((await repo.get(a.id))?.deletedAt).toBeDefined();
+  });
+
+  it("with-works: karakter kayıt ve kartlarında adı geçen görseller kalır", async () => {
+    const { s, a, shared, own } = await scene();
+    const third = await addGalleryItem(s, new Uint8Array([3]), output(a.id, "w9"));
+    const orphan = await addGalleryItem(s, new Uint8Array([4]), output(a.id, "w9"));
+    const record = (id: string, patch: object) => putJson(s, `library/characters/${id}/character.json`, { id, name: id, description: "", source: { type: "studio" }, ...patch });
+    const card = (id: string, views: object, expressions: object[]) => putJson(s, `library/characters/${id}/identity-card.json`, {
+      id: "kart", characterId: id, views, expressions, poses: [],
+      status: "draft", createdAt: "2026-12-22T00:00:00.000Z", updatedAt: "2026-12-22T00:00:00.000Z",
+    });
+    // Hiçbir projeye bağlı olmayan karakter de korunur.
+    await record("evliya", {});
+    await card("evliya", { front: shared.id }, [{ id: "e", label: "e", itemId: own.id }]);
+    await record("kalfa", { referenceItemIds: [third.id] });
+    // Kaydı olmayan kart da korur: eski banka karakterinde gölge kayıt silinse de kart okunmaya devam eder.
+    await card("giden", { front: orphan.id }, []);
+    // Şemaya uymayan ama okunan kayıt hata vermez.
+    await putJson(s, "library/characters/bozuk/character.json", {});
+    // Sayım üretim (iş) başınadır: üçüncü ve sahipsiz görsel aynı işin çıktısıdır.
+    expect(await projectDeleteImpact(s, a.id)).toMatchObject({ withWorks: { shared: 2 } });
+    await deleteProject(s, a.id, "with-works");
+    expect((await listGallery(s)).map((item) => item.id).sort()).toEqual([shared.id, own.id, third.id, orphan.id].sort());
+  });
+
+  it("with-works: kilitli iş varken hiçbir şey silinmez; bozuk kilit engel değildir", async () => {
+    const { s, a, photo } = await scene();
+    const lock = `projects/${a.id}/works/${photo.id}/lock`;
+    await putJson(s, lock, { pid: process.pid, host: hostname(), startedAt: "2026-12-22T00:00:00.000Z", token: "t" });
+    const before = new Set(s.files.keys());
+    expect(await key(() => deleteProject(s, a.id, "with-works"))).toBe("api.busy");
+    for (const name of before) if (name !== lock) expect(s.files.has(name)).toBe(true);
+    await s.put(lock, new TextEncoder().encode("{"));
+    expect(await deleteProject(s, a.id, "with-works")).toMatchObject({ deleted: 2 });
+  });
+
+  it("with-works: kilit bırakılamasa da silme tamamlanır", async () => {
+    const { s, repo, a } = await scene();
+    const swap = s.compareAndSwap.bind(s);
+    let released = 0;
+    s.compareAndSwap = async (name: string, expected: Uint8Array | null, next: Uint8Array) => {
+      if (name.endsWith("/lock") && new TextDecoder().decode(next) === "null") {
+        released++;
+        throw new Error("bırakılamadı");
+      }
+      return swap(name, expected, next);
+    };
+    await deleteProject(s, a.id, "with-works");
+    expect(released).toBeGreaterThan(0);
+    expect(await repo.get(a.id)).toBeNull();
+    expect(await s.list(`projects/${a.id}/`)).toEqual([]);
+  });
+
+  it("with-works: kilit okunamazsa hata yukarı çıkar", async () => {
+    const { s, a, photo } = await scene();
+    const lock = `projects/${a.id}/works/${photo.id}/lock`;
+    const get = s.get.bind(s);
+    s.get = async (name) => {
+      if (name === lock) throw new Error("okunamadı");
+      return get(name);
+    };
+    await expect(deleteProject(s, a.id, "with-works")).rejects.toThrow("okunamadı");
+  });
+
+  it("silme etkisi çalışan bağlı işi de görür", async () => {
+    const { s, repo, a, b } = await scene();
+    const linked = await repo.createWork(b.id, "photo", { prompt: "y" });
+    await updateLinks(s, { targets: [{ type: "work", id: linked.id }], add: [a.id] });
+    expect(await projectDeleteImpact(s, a.id)).toMatchObject({ worksCount: 3, hasRunningWork: false });
+    expect(await projectDeleteImpact(s, a.id, { runningWorkIds: new Set([linked.id]) })).toMatchObject({ hasRunningWork: true });
+  });
+
+  it("galeri süzgeçleri üyeliğe, klasöre, işe ve sıraya göre çalışır", async () => {
+    const { s, a, b, photo, shared, own } = await scene();
+    const loose = await addGalleryItem(s, new Uint8Array([9]), output((await getInboxProject(s)).id, "w9"));
+    await updateLinks(s, { targets: [{ type: "item", id: shared.id }], add: [b.id], remove: [a.id] });
+    const ids = async (filter: Parameters<typeof queryGallery>[1]) => (await queryGallery(s, filter)).items.map((item) => item.id);
+    expect(await ids({ projectId: a.id })).toEqual([own.id]);
+    expect(await ids({ projectId: b.id })).toEqual([shared.id]);
+    // Klasöre göre arama projeden çıkarmaktan etkilenmez.
+    expect((await ids({ sourceProjectId: a.id })).sort()).toEqual([shared.id, own.id].sort());
+    expect((await ids({ sourceProjectId: a.id, workId: photo.id })).length).toBe(2);
+    expect(await ids({ projectless: true })).toEqual([loose.id]);
+    expect(await ids({ projectId: "projesiz" })).toEqual([loose.id]);
+    expect(await ids({ sort: "name" })).toEqual([loose.id, own.id, shared.id]);
+    const dates = async (sort: "new" | "old") => (await queryGallery(s, { sort })).items.map((item) => item.createdAt);
+    expect(await dates("old")).toEqual([...await dates("new")].reverse());
+    await expect(queryGallery(s, { workId: "../x" })).rejects.toSatisfy(isLocalizedError);
+    expect((await referenceGallery(s, "projesiz")).length).toBe(3);
+    expect((await referenceGallery(s, b.id)).map((item) => item.id)).toEqual([shared.id]);
+    expect((await referenceGallery(s, a.id)).map((item) => item.id)).toContain(shared.id);
+    // Kaydı olmayan projede klasör üyeliği geçerlidir.
+    const orphan = await addGalleryItem(s, new Uint8Array([10]), output("kayitsiz", "w1"));
+    expect(await ids({ projectId: "kayitsiz" })).toEqual([orphan.id]);
+  });
+
+  it("özetler üyeliğe göredir; gizli otomatik projenin videosu projesizde sayılır", async () => {
+    const s = new FakeStore();
+    const repo = new ProjectRepo(s);
+    expect(await projectOverview(s)).toEqual({ projects: [], inbox: null, loose: { works: [], items: [] } });
+    const auto = await repo.create("Otomatik", { kind: "auto-video" });
+    await repo.createWork(auto.id, "video", { episodeId: "2026-oto", preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
+    const real = await repo.create("Ada");
+    const overview = await projectOverview(s);
+    expect(overview.inbox).toMatchObject({ project: { id: "projesiz", kind: "inbox" }, totalWorks: 1 });
+    expect(overview.projects.map((row) => [row.project.id, row.autoVideo])).toEqual([[real.id, false]]);
+    await getInboxProject(s);
+    expect((await projectOverview(s)).inbox).toMatchObject({ totalWorks: 1 });
+    expect(await projectSummaries(s)).toHaveLength(1);
   });
 });

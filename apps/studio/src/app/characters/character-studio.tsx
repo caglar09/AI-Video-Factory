@@ -3,7 +3,7 @@
 import type { CostRequest } from "@ys/core";
 import { approveWorkCostRequest, CostApprovalCard } from "../../ui/cost-approval-card";
 import { limitOf } from "../../lib/limit";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../locale-provider";
 import { ProjectPicker, type ProjectOption } from "../../ui/project-picker";
 import { EmptyState, OutputCard, ToolForm } from "../../ui/work-shell";
@@ -33,7 +33,7 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
   const { t, locale } = useI18n();
   const [characters, setCharacters] = useState<Character[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
-  const [projectId, setProjectId] = useState(initialProjectId ?? "");
+  const [projectId, setProjectId] = useState("");
   const [budget, setBudget] = useState(typeof initialInput?.budgetUsd === "number" ? String(initialInput.budgetUsd) : "");
   const [active, setActive] = useState<ActiveWork>();
   // Son işin günlüğü: iş bitse de yanda görünür kalır (Logu aç).
@@ -49,6 +49,9 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
   const [agentModels, setAgentModels] = useState<Partial<Record<AgentRole, ModelChoice>>>({});
   const visibleCharacters = typeof initialInput?.characterId === "string" ? characters.filter((character) => character.id === initialInput.characterId) : characters;
 
+  // İlk yüklemede bir kez varsayılan proje seçilir; sonraki yenilemeler "Projesiz" seçimini ezmez.
+  const defaulted = useRef(false);
+
   async function reload() {
     const [charactersRes, projectsRes] = await Promise.all([fetch("/api/characters/studio"), fetch("/api/projects")]);
     if (!charactersRes.ok || !projectsRes.ok) throw new Error(t("character.loadFailed"));
@@ -57,7 +60,13 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
     setCharacters(characterBody.characters);
     setProjects(projectBody.projects);
     const preferred = new URLSearchParams(window.location.search).get("project");
-    setProjectId((current) => current || projectBody.projects.find((project) => project.id === (preferred ?? initialProjectId))?.id || projectBody.projects[0]?.id || "");
+    if (!defaulted.current) {
+      defaulted.current = true;
+      const wanted = preferred ?? initialProjectId;
+      // Yükleme sürerken yapılmış bir seçim korunur.
+      // Adresteki proje listede yoksa (silinmiş ya da "projesiz") başka proje seçilmez.
+      setProjectId((current) => current || ((wanted ? projectBody.projects.find((project) => project.id === wanted) : projectBody.projects[0])?.id ?? ""));
+    }
   }
 
   useEffect(() => { void reload().catch(() => setError(t("character.loadFailed"))); }, [t]);
@@ -128,13 +137,14 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
 
   async function generate(characterId: string) {
     setBusy(true); setError("");
+    const target = projectId || "projesiz";
     try {
-      const response = await fetch(`/api/projects/${projectId}/works`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "character", input: { characterId, budgetUsd: limitOf(budget), ...(providerId ? { providerId } : {}), ...(Object.keys(agentModels).length ? { agentModels } : {}) } }) });
+      const response = await fetch(`/api/projects/${target}/works`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind: "character", input: { characterId, budgetUsd: limitOf(budget), ...(providerId ? { providerId } : {}), ...(Object.keys(agentModels).length ? { agentModels } : {}) } }) });
       const body = await response.json() as { work?: { id: string }; error?: string };
       if (!response.ok || !body.work) throw new Error(body.error ?? t("character.jobFailed"));
       setCostWait(undefined);
-      setActive({ projectId, workId: body.work.id });
-      setLogWork({ projectId, workId: body.work.id });
+      setActive({ projectId: target, workId: body.work.id });
+      setLogWork({ projectId: target, workId: body.work.id });
       setActivity([]);
       onChanged?.();
     } catch (cause) { setError(cause instanceof Error ? cause.message : t("character.jobFailed")); }
@@ -154,7 +164,6 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
   }
 
   const createOnly = hideList && !initialInput?.characterId;
-  const whyDisabled = !projectId ? t("character.needProject") : "";
 
   return <section className="grid gap-4">
     {!compact && <header><h2 className="text-xl font-semibold">{t("character.studio")}</h2><p className="mt-1 text-sm text-muted">{t("character.studioHint")}</p></header>}
@@ -187,8 +196,7 @@ export function CharacterStudio({ hideList = false, hideCreate = false, compact 
       return <OutputCard key={character.id} className="grid content-start gap-3">
         <div className="flex items-start justify-between gap-3">{compact ? <span /> : <div><h3 className="font-semibold">{character.name}</h3><p className="text-sm text-muted">{character.description}</p><p className="mt-1 text-xs text-muted">{character.distinctive.join(" · ")}</p></div>}<span className="rounded bg-panel-2 px-2 py-1 text-xs">{t(card?.status === "ready" ? "character.ready" : card ? "character.draft" : "character.noCard")}</span></div>
         {!compact && <div className="flex flex-wrap gap-2">{ids.map((id) => { const item = items.get(id); return item ? <img key={id} src={`/api/assets/${item.key}`} alt={item.title ?? character.name} className="h-20 w-20 rounded border border-line object-cover" /> : null; })}</div>}
-        <div className="flex flex-wrap gap-2"><button type="button" className="btn-primary px-3 py-2" disabled={busy || !projectId || Boolean(active)} onClick={() => void generate(character.id)}>{active ? t("character.working") : t("character.generate")}</button>
-          {!active && whyDisabled && <p className="self-center text-xs text-muted">{whyDisabled}</p>}
+        <div className="flex flex-wrap gap-2"><button type="button" className="btn-primary px-3 py-2" disabled={busy || Boolean(active)} onClick={() => void generate(character.id)}>{active ? t("character.working") : t("character.generate")}</button>
           {card?.status === "draft" && ids.length === 11 && <button type="button" className="btn px-3 py-2" disabled={busy} onClick={() => void approve(character.id)}>{t("character.approve")}</button>}</div>
         {card?.status === "draft" && ids.length === 11 && <p role="status" className="text-xs text-muted">{t("character.approveOptional")}</p>}
       </OutputCard>;

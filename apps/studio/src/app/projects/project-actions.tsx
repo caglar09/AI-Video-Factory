@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowUpRight, Pencil, Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
-import type { ProjectDeleteImpact } from "@ys/pipeline/light";
+import { useRef, useState, type FormEvent } from "react";
+import type { ProjectDeleteImpact, ProjectDeleteMode } from "@ys/pipeline/light";
 import { useI18n } from "../locale-provider";
 
 export interface ProjectActionsProps {
@@ -23,7 +23,7 @@ async function readBody<T>(res: Response): Promise<Partial<T>> {
   }
 }
 
-/** Proje için satır içi yeniden adlandırma, normal projeye taşıma ve etki özetli silme onayı. */
+/** Proje için satır içi yeniden adlandırma ve üretimlerin kaderini soran silme onayı. */
 export function ProjectActions({
   projectId,
   projectName,
@@ -41,6 +41,13 @@ export function ProjectActions({
   const [loadingImpact, setLoadingImpact] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const deleteButton = useRef<HTMLButtonElement>(null);
+
+  function closeDelete() {
+    setAskingDelete(false);
+    setError("");
+    deleteButton.current!.focus();
+  }
 
   async function submitRename(event: FormEvent) {
     event.preventDefault();
@@ -55,25 +62,6 @@ export function ProjectActions({
       const body = await readBody<{ error?: string }>(res);
       if (!res.ok) throw new Error(body.error ?? t("common.actionFailed"));
       setRenaming(false);
-      router.refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("common.actionFailed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function promoteOnly() {
-    setBusy(true);
-    setError("");
-    try {
-      const res = await fetch(`/api/projects/${projectId}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ promote: true }),
-      });
-      const body = await readBody<{ error?: string }>(res);
-      if (!res.ok) throw new Error(body.error ?? t("common.actionFailed"));
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : t("common.actionFailed"));
@@ -100,11 +88,11 @@ export function ProjectActions({
     }
   }
 
-  async function confirmDelete() {
+  async function confirmDelete(mode: ProjectDeleteMode) {
     setBusy(true);
     setError("");
     try {
-      const res = await fetch(`/api/projects/${projectId}`, {
+      const res = await fetch(`/api/projects/${projectId}?mode=${mode}`, {
         method: "DELETE",
         headers: { "content-type": "application/json" },
         body: "{}",
@@ -137,12 +125,8 @@ export function ProjectActions({
         >
           <Pencil size={13} /> {t("projects.rename")}
         </button>
-        {autoVideo && (
-          <button type="button" className="btn-ghost px-3 py-1.5 text-xs" disabled={busy} onClick={() => void promoteOnly()}>
-            <ArrowUpRight size={13} /> {t("projects.promote")}
-          </button>
-        )}
         <button
+          ref={deleteButton}
           type="button"
           className="btn-ghost px-3 py-1.5 text-xs text-bad hover:border-bad"
           disabled={busy || running}
@@ -174,40 +158,47 @@ export function ProjectActions({
       )}
 
       {askingDelete && (
-        <div role="alertdialog" aria-label={t("projects.delete")} className="grid gap-2 rounded-xl border border-bad/50 bg-panel-2 p-3 text-xs">
+        <div
+          role="alertdialog"
+          aria-label={t("projects.delete")}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !busy) closeDelete();
+          }}
+          className="grid gap-2 rounded-xl border border-bad/50 bg-panel-2 p-3 text-xs"
+        >
           <p className="font-medium text-white">{t("projects.deleteAsk", { name: projectName })}</p>
           {loadingImpact && <p className="text-muted">{t("projects.deleteLoadingImpact")}</p>}
+          {/* İki kipin hiçbiri hazır seçili değildir; odak "Vazgeç"te açılır. */}
           {impact && (
-            <ul className="grid gap-1 text-muted">
-              <li>{t("projects.deleteImpactWorks", { n: impact.worksCount })}</li>
-              <li>{t("projects.deleteImpactGallery", { n: impact.galleryItemsCount })}</li>
-              <li>{t("projects.deleteImpactBlobs")}</li>
-              <li>
-                {impact.videoWorksCount > 0
-                  ? t("projects.deleteImpactVideoWarn", { n: impact.videoWorksCount })
-                  : t("projects.deleteImpactEpisodes")}
-              </li>
-            </ul>
+            <div className="grid gap-2">
+              <button
+                type="button"
+                className="btn-ghost grid justify-items-start gap-1 px-3 py-2 text-left text-xs"
+                disabled={busy || impact.hasRunningWork}
+                onClick={() => void confirmDelete("keep")}
+              >
+                <span className="font-semibold text-white">{t("projects.deleteKeep")}</span>
+                <span className="text-muted">{t("projects.deleteKeepHint", { n: impact.keep.moved })}</span>
+              </button>
+              <button
+                type="button"
+                className="btn grid justify-items-start gap-1 bg-bad px-3 py-2 text-left text-xs text-white hover:brightness-110"
+                disabled={busy || impact.hasRunningWork}
+                onClick={() => void confirmDelete("with-works")}
+              >
+                <span className="flex items-center gap-1.5 font-semibold">
+                  <Trash2 size={13} /> {t("projects.deleteWithWorks")}
+                </span>
+                <span>{t("projects.deleteWithWorksHint", { n: impact.withWorks.deleted })}</span>
+                <span>{t("projects.deleteShared", { n: impact.withWorks.shared })}</span>
+              </button>
+              <p className="text-muted">{t("projects.deleteImpactBlobs")}</p>
+              {impact.hasRunningWork && <p className="text-bad">{t("projects.deleteBusy")}</p>}
+            </div>
           )}
-          <div className="flex flex-wrap justify-end gap-2 pt-1">
-            <button
-              type="button"
-              className="btn-ghost px-3 py-1 text-xs"
-              disabled={busy}
-              onClick={() => {
-                setAskingDelete(false);
-                setError("");
-              }}
-            >
-              {t("projects.cancel")}
-            </button>
-            <button
-              type="button"
-              className="btn bg-bad px-3 py-1 text-xs text-white hover:brightness-110"
-              disabled={busy || loadingImpact || Boolean(impact?.hasRunningWork)}
-              onClick={() => void confirmDelete()}
-            >
-              <Trash2 size={13} /> {t("projects.deleteConfirm")}
+          <div className="flex justify-end pt-1">
+            <button type="button" autoFocus className="btn-ghost px-3 py-1 text-xs" disabled={busy} onClick={closeDelete}>
+              {t("projects.deleteCancel")}
             </button>
           </div>
         </div>

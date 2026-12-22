@@ -303,6 +303,7 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     const paged = await queryStudioGallery(store, { limit: 1, offset: 0 });
     expect(paged.nextOffset).toBe(1);
     await expect(queryStudioGallery(store, { kind: "nope" })).rejects.toThrow();
+    await expect(queryStudioGallery(store, { sort: "size" })).rejects.toThrow();
     await expect(queryStudioGallery(store, { projectId: "missing" })).rejects.toThrow();
   });
 

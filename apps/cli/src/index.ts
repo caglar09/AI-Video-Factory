@@ -52,9 +52,11 @@ import { avfSkillsCommand } from "./avf-skills.ts";
 import { photoAgentDependencies } from "./photo-agent.ts";
 import { characterAgentDependencies } from "./character-agent.ts";
 import { model3dAgentDependencies } from "./model3d-agent.ts";
+import { backupCommand, projectCommand } from "./project.ts";
 
 const LEDGER_FILE = ".data/ledger.jsonl";
 const WORK_DIR = ".data/episodes";
+const BACKUP_DIR = ".data/backups";
 
 const HELP = `AI Video Factory CLI
 
@@ -63,6 +65,12 @@ Kullanım: pnpm ys <komut> [seçenekler]
 Komutlar:
   providers                         Etkin ve atlanan sağlayıcıları listeler
   doctor [--json] [--check-local]    Yerel araçları ve ayarları inceler; üretim yapmaz
+  backup                            Kayıtları .data/backups altına tar.gz yedekler (secrets.json, .env ve medya alınmaz)
+  project list                      Projeler
+  project link|unlink <proje> [--work id]... [--item id]... [--character id]
+                                    İşi, çıktıyı ya da karakteri projeye ekler/çıkarır; dosya silinmez
+  project delete <proje> --mode keep|with-works
+                                    keep: üretimler projesize geçer; with-works: başka projede ve karakterde olmayanlar kalıcı silinir
   skills [list]                     Kodlama oturumları için 3D skill'leri ve MCP sunucusunun durumu
   skills install [araç...]          Eksikleri ~/.claude'a kurar (tüm projeler; Claude Code, ücretsiz). Ayrıntı: docs/3D_REFERENCES.md
   skills avf [list|install] [--agent claude,codex,opencode,antigravity|all] [--project] [--dir yol]
@@ -247,6 +255,8 @@ async function main(): Promise<void> {
       youtube: { type: "string" },
       count: { type: "string" },
       mode: { type: "string" },
+      work: { type: "string", multiple: true },
+      item: { type: "string", multiple: true },
       size: { type: "string" },
       "batch-prompt": { type: "string", multiple: true },
       "asset-name": { type: "string", multiple: true },
@@ -308,6 +318,21 @@ async function main(): Promise<void> {
       positionals[1] === "avf"
         ? await avfSkillsCommand(positionals[2], { agent: values.agent, project: values.project, dir: values.dir })
         : await skillsCommand(positionals[1], positionals.slice(2));
+    return;
+  }
+
+  // Yedek ve proje komutları sağlayıcıları ve ayar çözümünü gerektirmez.
+  if (command === "backup") {
+    await backupCommand(createStoreFromEnv(process.env), BACKUP_DIR, (line) => console.log(line));
+    return;
+  }
+  if (command === "project") {
+    await projectCommand({ store: createStoreFromEnv(process.env), workDir: WORK_DIR, print: (line) => console.log(line) }, positionals[1], positionals[2], {
+      mode: values.mode,
+      work: values.work,
+      item: values.item,
+      character: values.character,
+    });
     return;
   }
 
