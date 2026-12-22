@@ -67,3 +67,39 @@ describe("checkEpisodeBusy", () => {
     await expect(checkEpisodeBusy({ store: store as never, episodeId: "e1", state: {}, fileStatus: "idle" })).rejects.toThrow("disk okunamadı");
   });
 });
+
+it("bridges SIGINT and SIGTERM to the same graceful cancellation", async () => {
+  const { withCliCancellation } = await import("../src/cli-jobs.ts");
+  for (const name of ["SIGINT", "SIGTERM"] as const) {
+    const before = process.listenerCount(name);
+    await expect(withCliCancellation(async (signal) => {
+      process.emit(name);
+      signal.throwIfAborted();
+    })).rejects.toThrow();
+    expect(process.listenerCount(name)).toBe(before);
+  }
+});
+
+it("records Studio's cancellation after a killed child exits", async () => {
+  const { spawnCliJob, cancelCliJob } = await import("../src/cli-jobs.ts");
+  const { FsAssetStore, putJson, getJson } = await import("@ys/storage");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "ys-stop-"));
+  try {
+    const store = new FsAssetStore(dir);
+    const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
+    spawnMock.mockReturnValueOnce(child);
+    const key = "projects/proj/works/work/state.json";
+    await putJson(store, key, { id: "work", projectId: "proj", activeStage: "generate", lastError: { message: "failed" } });
+    const job = spawnCliJob({ rootDir: dir, episodeId: "work", label: "photo", args: ["photo", "run", "proj", "work"], store });
+    cancelCliJob(job);
+    child.emit("exit", null, "SIGTERM");
+    await vi.waitFor(async () => expect(await getJson(store, key)).toEqual({
+      id: "work", projectId: "proj", stoppedAt: expect.any(String),
+    }));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

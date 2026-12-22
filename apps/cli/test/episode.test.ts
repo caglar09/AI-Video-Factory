@@ -115,7 +115,7 @@ it("starts a script-only rewrite only on the explicit subcommand", async () => {
   const rewriteScript = vi.fn(async () => base());
   const pipeline = { rewriteScript } as unknown as Pipeline;
   await episodeCommand(pipeline, "rewrite-script", "e1", {});
-  expect(rewriteScript).toHaveBeenCalledWith("e1");
+  expect(rewriteScript).toHaveBeenCalledWith("e1", expect.any(AbortSignal));
   await expect(episodeCommand(pipeline, "rewrite-script", undefined, {})).rejects.toThrow("bölüm kimliği");
 });
 
@@ -409,9 +409,9 @@ describe("episode run, show, preview", () => {
   it("run aşama bayraklarını doğrular ve iletir", async () => {
     const { pipeline, calls } = fakePipeline([base()]);
     await episodeCommand(pipeline, "run", "e1", { until: "script", from: "style", only: undefined });
-    expect(calls.run[0]).toEqual(["e1", { until: "script", from: "style", only: undefined }]);
+    expect(calls.run[0]).toEqual(["e1", { until: "script", from: "style", only: undefined, signal: expect.any(AbortSignal) }]);
     await episodeCommand(pipeline, "run", "e1", { only: "concept" });
-    expect(calls.run[1]).toEqual(["e1", { until: undefined, from: undefined, only: "concept" }]);
+    expect(calls.run[1]).toEqual(["e1", { until: undefined, from: undefined, only: "concept", signal: expect.any(AbortSignal) }]);
     await expect(episodeCommand(pipeline, "run", "e1", { until: "bitiş" })).rejects.toThrow(/^Geçersiz aşama: bitiş \(style, story/);
     await expect(episodeCommand(pipeline, "run", undefined, {})).rejects.toThrow("bölüm kimliği gerekli");
   });

@@ -83,6 +83,7 @@ export interface WorkState {
   activeStage?: string;
   /** İşin son canlılık kaydı (takılma eşiği kontrolü). */
   heartbeatAt?: string;
+  stoppedAt?: string;
   lastError?: WorkError;
   /** Son günlük satırları (en yeni sonda, en çok 400). */
   activity?: WorkActivityEntry[];
@@ -1093,6 +1094,10 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       Object.assign(state, latest);
     }
     const attempts = await openAttempts(store, attemptsKey(state));
+    if (state.stoppedAt) {
+      delete state.stoppedAt;
+      await putJson(store, workKey(state.projectId, state.id), state);
+    }
     if (opts.from) {
       delete state.activeStage;
       for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
@@ -1190,6 +1195,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
 
       try {
         await observeAttempts(attempts, stage, () => run(state, { signal: opts.signal, log: emit, touch }));
+        opts.signal?.throwIfAborted();
         await attempts.flush();
         await drainPersist();
         const ended = Date.now();
@@ -1215,6 +1221,13 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         const failedAt = new Date(failed).toISOString();
         const durationMs = failed - started;
         delete state.activeStage;
+        if (opts.signal?.aborted) {
+          state.stoppedAt = failedAt;
+          attempts.add({ stage, durationMs, outcome: "stopped" });
+          await attempts.flush();
+          await putJson(store, workKey(state.projectId, state.id), state);
+          throw error;
+        }
         const safe = safeErrorText(error, 160);
         const message = trText(safe);
         // appendWorkActivity aşama başlangıcında state.activity dizisini oluşturmuş olur.

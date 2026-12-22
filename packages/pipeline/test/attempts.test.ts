@@ -1,3 +1,5 @@
+import { ProjectRepo, runWork } from "../src/works.ts";
+
 import { HttpError, InMemoryLedger, MediaGateway } from "@ys/media-gateway";
 import { observeAttempts } from "../src/attempt-events.ts";
 
@@ -99,4 +101,20 @@ it("records two providers on fallback without copying the prompt into technical 
     { outcome: "ok", providerId: "b", stage: "generate" },
   ]);
   expect(JSON.stringify(entries)).not.toMatch(/fake-token|private scene|key=fake/);
+});
+
+it("persists a stopped work across reads and clears the marker when it resumes", async () => {
+  const store = await setup();
+  const projects = new ProjectRepo(store);
+  const project = await projects.create("Example");
+  const work = await projects.createWork(project.id, "photo", { prompt: "example" });
+  const controller = new AbortController();
+  const cancel = { kind: "photo", stages: { brief: async () => controller.abort(new Error("cancelled")) } } as const;
+  await expect(runWork(store, work, cancel, { only: "brief", signal: controller.signal })).rejects.toThrow("cancelled");
+  const reloaded = await new ProjectRepo(new FsAssetStore(dir)).getWork(project.id, work.id);
+  expect(reloaded).toMatchObject({ stoppedAt: expect.any(String) });
+  expect(reloaded?.lastError).toBeUndefined();
+  expect((await readAttempts(store, attemptsKey(work)))?.at(-1)).toMatchObject({ outcome: "stopped" });
+  await runWork(store, work, { kind: "photo", stages: { brief: async () => {} } }, { only: "brief" });
+  expect((await projects.getWork(project.id, work.id))?.stoppedAt).toBeUndefined();
 });

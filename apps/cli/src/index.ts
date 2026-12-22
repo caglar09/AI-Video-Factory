@@ -1,3 +1,4 @@
+import { withCliCancellation } from "@ys/pipeline/service";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -466,7 +467,7 @@ async function main(): Promise<void> {
       const work = state ?? await repo.createWork(projectId, "model3d", input);
       await ensurePreviewApproved(repo, work as Parameters<typeof ensurePreviewApproved>[1], approveFlag);
       const agentDeps = await model3dAgentDependencies(store, ledger, work.id, console.error);
-      const completed = await runWork(store, work, Model3dWorkModule({ store, ...agentDeps, log: console.error }), { from: values.from });
+      const completed = await withCliCancellation((signal) => runWork(store, work, Model3dWorkModule({ store, ...agentDeps, log: console.error }), { from: values.from, signal }));
       console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, output: completed.input.model3dOutput }, null, 2));
     };
     const sub = positionals[1];
@@ -597,13 +598,13 @@ async function main(): Promise<void> {
       const work = state ?? await repo.createWork(projectId, "photo", input);
       const agentDeps = await photoAgentDependencies(store, ledger, work.id, console.error);
       const qualityDeps = await characterAgentDependencies(store, ledger, work.id, console.error);
-      const completed = await runWork(store, work, PhotoWorkModule({
+      const completed = await withCliCancellation((signal) => runWork(store, work, PhotoWorkModule({
         store,
         gateway,
         ...agentDeps,
         onQualityResult: qualityDeps.onAgentResult,
         onQualityFailure: qualityDeps.onAgentFailure,
-      }), { from: values.from });
+      }), { from: values.from, signal }));
       console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, outputs: completed.input.photoOutputs }, null, 2));
     };
     if (positionals[1] === "run") {
@@ -658,7 +659,7 @@ async function main(): Promise<void> {
         if (parsed >= input.count) throw new LocalizedError(msg("err.gameAsset.retryItems"));
         return parsed;
       });
-      const completed = await runWork(store, state, GameAssetWorkModule({ store, gateway, retryItems }), only ? { only } : { from: values.from });
+      const completed = await withCliCancellation((signal) => runWork(store, state, GameAssetWorkModule({ store, gateway, retryItems }), { only, from: only ? undefined : values.from, signal }));
       if (!quiet) console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, items: completed.items, paidImageCostMicroUsd: completed.paidImageCostMicroUsd }, null, 2));
       return completed;
     };
@@ -719,7 +720,7 @@ async function main(): Promise<void> {
         if (await characterWorkRunning(store, characterId, state ? { exceptWorkId: state.id } : {})) throw new Error("Bu karakter için başka bir iş sürüyor; bitmesini bekleyin.");
         const work = state ?? await repo.createWork(projectId, "character", input);
         const agentDeps = await characterAgentDependencies(store, ledger, work.id, console.error);
-        const completed = await runWork(store, work, CharacterWorkModule({ store, gateway, ...agentDeps }), { from: values.from, only: values.only });
+        const completed = await withCliCancellation((signal) => runWork(store, work, CharacterWorkModule({ store, gateway, ...agentDeps }), { from: values.from, only: values.only, signal }));
         console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, identityCard: await characters.getIdentityCard(characterId) }, null, 2));
       } finally {
         await release();

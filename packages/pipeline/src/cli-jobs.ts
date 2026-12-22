@@ -1,9 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { isLocalizedError, redactSecrets } from "@ys/core";
-import type { AssetStore } from "@ys/storage";
-import { deadLock, liveLock } from "./lock.ts";
+import { isLocalizedError, LocalizedError, msg, redactFailureRaw } from "@ys/core";
+import { getJson, putJson, type AssetStore } from "@ys/storage";
+import { saveEpisodeSnapshot } from "./summaries.ts";
+import type { EpisodeState } from "./state.ts";
+import type { WorkState } from "./works.ts";
+import { acquireLockForKey, deadLock, liveLock } from "./lock.ts";
 
 /** Alt süreç belleğinde tutulacak en fazla günlük satırı. */
 export const MAX_JOB_LOG = 400;
@@ -59,6 +62,7 @@ export interface SpawnCliJobOptions {
   dotenvLoadedKeys?: ReadonlySet<string>;
   baseEnv?: Readonly<Record<string, string | undefined>>;
   spawnImpl?: SpawnFn;
+  store?: AssetStore;
 }
 
 /**
@@ -106,7 +110,7 @@ export function spawnCliJob(options: SpawnCliJobOptions): CliJob {
 
   const push = (chunk: Buffer) => {
     for (const line of chunk.toString("utf8").split(/\r?\n/)) {
-      const clean = redactSecrets(line);
+      const clean = redactFailureRaw(line);
       if (!clean.trim()) continue;
       job.log.push(clean);
       if (job.log.length > MAX_JOB_LOG) job.log.splice(0, job.log.length - MAX_JOB_LOG);
@@ -126,11 +130,16 @@ export function spawnCliJob(options: SpawnCliJobOptions): CliJob {
     }
     job.endedAt = new Date().toISOString();
     delete job.child;
+    if (job.cancelled && options.store) {
+      void persistCliStop(options.store, options.args, job).catch((error) => {
+        job.log.push(redactFailureRaw(String(error)));
+      });
+    }
   };
 
   child.on("exit", finish);
   child.on("close", finish);
-  child.on("error", (e: Error) => finish(null, null, `Süreç başlatılamadı: ${redactSecrets(e.message)}`));
+  child.on("error", (e: Error) => finish(null, null, `Süreç başlatılamadı: ${redactFailureRaw(e.message)}`));
   return job;
 }
 
@@ -208,4 +217,46 @@ export async function checkEpisodeBusy(params: {
   if (fileStatus !== "running") return false;
   if (!invalidLock && await deadLock(store, episodeId)) return false;
   return !(job?.endedAt && job.endedAt >= (state.heartbeatAt ?? ""));
+}
+
+/** Ctrl+C ve Studio'nun SIGTERM'i artık aynı iptal yolunu kullanır. */
+export async function withCliCancellation<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const stop = () => controller.abort(new LocalizedError(msg("err.work.cancelled")));
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  try {
+    return await run(controller.signal);
+  } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+  }
+}
+
+/** Zorla kapatılan çocuk aşamayı tamamlayamadıysa durdurmayı kendi kilidi altında saklar. */
+export async function persistCliStop(store: AssetStore, args: string[], job: Pick<CliJob, "episodeId" | "endedAt" | "startedAt">): Promise<void> {
+  const [command, action, project] = args;
+  const id = job.episodeId;
+  const episode = command === "episode";
+  const work = ["photo", "character", "model3d", "game-asset"].includes(command ?? "") && action === "run";
+  const valid = (value: string | undefined) => /^[a-zA-Z0-9_-]+$/.test(value ?? "");
+  if (!valid(id) || (!episode && !(work && valid(project)))) return;
+  const prefix = episode ? `episodes/${id}` : `projects/${project}/works/${id}`;
+  const release = await acquireLockForKey(store, id, `${prefix}/${episode ? "run.lock.json" : "lock"}`);
+  try {
+    const state = await getJson<EpisodeState | WorkState>(store, `${prefix}/state.json`);
+    const at = job.endedAt!;
+    if (!state || state.stoppedAt || (state.heartbeatAt ?? "") > at) return;
+    state.stoppedAt = at;
+    delete state.lastError;
+    if ("projectId" in state) {
+      delete state.activeStage;
+      await putJson(store, `${prefix}/state.json`, state);
+    } else {
+      for (const stat of Object.values(state.stats ?? {})) stat.endedAt ??= at;
+      await saveEpisodeSnapshot(store, state);
+    }
+  } finally {
+    await release();
+  }
 }

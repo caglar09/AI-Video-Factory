@@ -293,6 +293,7 @@ export interface EpisodeState {
   stats?: Partial<Record<Stage, StageStat>>;
   /** Pipeline'ın son kaydı; çalışan bir aşama uzun süre güncellenmezse süreç düşmüş demektir. */
   heartbeatAt?: string;
+  stoppedAt?: string;
   /** Son günlük satırları (en yeni sonda). */
   activity?: ActivityEntry[];
   /** Render ilerlemesi (0–100); sadece render sürerken anlamlı. */
