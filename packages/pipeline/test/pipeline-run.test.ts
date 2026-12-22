@@ -191,7 +191,7 @@ describe("run düzeni", () => {
     expect((callsOf("screenwriter")[0]!.args[2] as { models: object }).models).toEqual({ screenwriter: "claude-haiku-5-5" });
     expect(h.logs).toContain("  model seçimi: screenwriter → claude-haiku-5-5");
     expect(h.logs).toContain("⏸ onay bekleniyor: script");
-    expect(h.logs.some((l) => l.includes("stil paketi: "))).toBe(true);
+    expect(h.logs.some((l) => l.includes("stil: "))).toBe(true);
     expect(h.ledger.entries.map((e) => e.providerId)).toEqual(["claude:claude-test", "claude:claude-test", "claude:claude-test"]);
     expect(h.ledger.entries[0]).toMatchObject({ capability: "llm", stage: "story", durationMs: 1500, cacheHit: false });
     const saved = await h.load(id);
@@ -307,14 +307,14 @@ describe("stil aşaması", () => {
     const id = await h.seed(makeState({ series: " posta  tarihi " }));
     let state = await h.pipeline.run(id, { until: "style" });
     expect(state.style?.pack).toBe("ottoman-miniature");
-    expect(h.logs.some((l) => l.includes('stil paketi (seri "posta  tarihi")'))).toBe(true);
+    expect(h.logs.some((l) => l.includes('stil (seri "posta  tarihi")'))).toBe(true);
     expect(callsOf("stylePicker")).toHaveLength(0);
 
     onAgent("stylePicker", () => ({ packId: "yok-boyle-paket", reason: "konuya uygun" }));
     const solo = await h.seed(makeState());
     state = await h.pipeline.run(solo, { until: "style" });
     expect(state.style?.pack).toBe(STYLE_PACKS[0]!.id);
-    expect(h.logs.some((l) => l.includes("stil paketi (otomatik)") && l.endsWith(": konuya uygun"))).toBe(true);
+    expect(h.logs.some((l) => l.includes("stil (otomatik)") && l.endsWith(": konuya uygun"))).toBe(true);
 
     onAgent("stylePicker", () => ({ packId: "vintage-engraving", reason: "eski" }));
     const fresh = await h.seed(makeState({ series: "Yeni Seri" }));

@@ -1,6 +1,6 @@
 ---
 name: avf-media-studio-tools
-description: AI Video Factory's Media Studio: projects, photos, character identity cards, game assets with atlas export, 3D models (GLB), the shared gallery and the character bank. Forms, stages, gates, budgets, CLI and MCP.
+description: AI Video Factory's Media Studio: projects, photos, character looks (realistic look and drawn look), game assets with atlas export, 3D models (GLB), the shared gallery and the character bank. Forms, stages, gates, budgets, CLI and MCP.
 ---
 
 # Media Studio (projects, photo, character, game assets, 3D)
@@ -10,21 +10,21 @@ Everything lives in a **Project** (`/projects`). Creating from `/create/<kind>?p
 Budget rule: only paid image generation counts toward a work's cap; LLM agent costs are shown separately. Estimates show "~$ (capability) · provider" before running; no provider → "No suitable image provider found".
 
 ## Photo (`/create/photo`)
-Stages brief → prompt → generate → review. Fields: mode (single, variations, batch), image prompt, batch prompts (one per line), count, aspect ratio (16:9, 9:16, 1:1), size preset (currently Medium is used), style pack + *Lock the selected pack's style*, *Improve the prompt before generation* (art-director agent), up to 4 ready character cards, up to 4 gallery reference photos (`i2i_multiref`), budget cap. Button *Create*.
+Stages brief → prompt → generate → review. Fields: mode (single, variations, batch), image prompt, batch prompts (one per line), count, aspect ratio (16:9, 9:16, 1:1), size preset (currently Medium is used), style + *Lock the selected style's look*, *Improve the prompt before generation* (art-director agent), up to 4 characters with a ready realistic look, up to 4 gallery reference photos (`i2i_multiref`), budget cap. Button *Create*.
 CLI: `pnpm ys photo new <project> --prompt "…" --budget 1 [--mode variations|batch --count 3 --batch-prompt "…"] [--character id] [--ref itemId] [--dry-run]`, `photo run <project> <work>`.
 
 ## Character (`/characters`, `/create/character`)
-Shared character record: name, appearance/identity, distinctive features (comma separated), reference text, style pack/art style. A **card** = front/side/back views + 4 expressions + 4 poses. It stays **draft until a person approves it in Studio**; only approved cards are used as references by photo, game-asset and realistic video (`--card`). Characters also have a *video drawing* (vector SVG): *Create video drawing from card*. The Characters page shows both and the character bank (presenter/mascot).
+Shared character record: name, appearance/identity, distinctive features (comma separated), example photos, style. The **realistic look** (older name: identity card) = front/side/back views + 4 expressions + 4 poses. It stays **draft until a person approves it in Studio** (*Approve realistic look*); only approved looks are used as references by photo, game-asset and realistic video (`--card`); a draft one can still be used with a warning. Characters also have a **drawn look** (older name: video drawing, a vector SVG): *Create drawn look from realistic look*. The Characters page shows both and the character bank (presenter/mascot).
 CLI: `character list`, `character create --name "Mina" --desc "short dark hair, blue jacket"`, `character new <project> --character <id> --budget 2`, `character run <project> <work>`; bank: `bank list`, `bank add --name --desc --pack <pack> [--line --role --reference]` (Claude ≈ $0.15–0.35, gate-checked), `bank mascot <id> --series "S" [--remove]`, `library [--backfill]`.
 
 ## Game assets (`/create/game-asset`)
-Stages brief → prompt → generate → transparency → review → atlas → export. Fields: asset names (one per line, 1–30), set description, type (icon, item, tile, ui), item count, **style source** (a style description OR a style lock; required, no default), optional approved character card, chroma-key colour (magenta default), padding (2 px), atlas size (default 2048, max 4096 single page), budget cap.
+Stages brief → prompt → generate → transparency → review → atlas → export. Fields: asset names (one per line, 1–30), set description, type (icon, item, tile, ui), item count, **style source** (a style description OR a style lock; required, no default), optional approved character (realistic look), chroma-key colour (magenta default), padding (2 px), atlas size (default 2048, max 4096 single page), budget cap.
 Flow: generation → code removes background (transparent PNGs) with QC flags → ✋ **review approval** in Studio (accepting also accepts QC-flagged items, recorded `userAccepted`; failed/unknown items without usable PNG block export by name) → deterministic MaxRects BSSF atlas → files `manifest.json` (TexturePacker/Phaser compatible), `sheet.png`, `preview.png`.
 Unknown results stay blocked until explicitly retried by item index.
 CLI: `game-asset new <project> --asset-name "Potion" --style "pixel art" --max-cost-usd 2 --count 30 [--dry-run]` (dry-run creates nothing and calls nothing), `game-asset run <project> <work> [--retry-item 0]`, `game-asset export <project> <work> --output-dir dir` (no paid calls, approved atlas only).
 
 ## 3D model (`/create/model3d`)
-Stages plan → build → review. One prompt for one simple object, optional style pack/character style/palette from a photo. `model3d-designer` agent returns a bounded JSON recipe (≤64 parts, ≤16 groups; box, cylinder, sphere, cone, torus; colour, roughness, metalness). Model code never runs; code builds the three.js scene and exports binary **GLB** in Node. No paid media call. Work waits at the **preview gate**: rotatable preview (drag, scroll, *Reset camera*), *Download GLB*, *Rebuild*, *Approve model*. Aim is shape/colour/proportion for simple objects, not photorealism.
+Stages plan → build → review. One prompt for one simple object, optional style/character style/palette from a photo. `model3d-designer` agent returns a bounded JSON recipe (≤64 parts, ≤16 groups; box, cylinder, sphere, cone, torus; colour, roughness, metalness). Model code never runs; code builds the three.js scene and exports binary **GLB** in Node. No paid media call. Work waits at the **preview gate**: rotatable preview (drag, scroll, *Reset camera*), *Download GLB*, *Rebuild*, *Approve model*. Aim is shape/colour/proportion for simple objects, not photorealism.
 CLI: `model3d new <project> --prompt "wooden treasure chest with brass bands" [--style-pack id] [--approve]`, `model3d run|approve <project> <work>`.
 
 ## Video from the same projects

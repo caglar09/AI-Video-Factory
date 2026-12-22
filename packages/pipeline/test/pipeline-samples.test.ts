@@ -117,7 +117,7 @@ describe("stil örnekleri", () => {
 
   it("yarım örnek tamamlanır; kapıdan geçemeyen atlanır, hiçbiri yoksa kaydedilmez; bilinmeyen paket hata", async () => {
     const h = harness();
-    await expect(h.pipeline.drawStyleSamples(["yok"])).rejects.toThrow("Bilinmeyen stil paketi: yok");
+    await expect(h.pipeline.drawStyleSamples(["yok"])).rejects.toThrow("Bilinmeyen stil: yok");
     h.store.putJsonSync(STYLE_SAMPLES_KEY, { noir: { character: `${CHAR}${"3".repeat(32)}.svg`, source: "library", at: "t" } });
     onAgent("assetPlanner", () => ({ subject: "x", moved: [], cues: [] }));
     onAgent("vectorDesigner", () => ({ svg: ROOM_SVG, realHeight: 3, grounded: true, floorY: 700 }));

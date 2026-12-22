@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ModelPicker } from "../../src/ui/model-picker.tsx";
+import { ModelPicker, plainRoleName, withRoleModel } from "../../src/ui/model-picker.tsx";
 import { json, renderIn, agentLabel } from "./fixtures.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -17,8 +17,8 @@ describe("ModelPicker", () => {
     const onAgentModelChange = vi.fn();
     renderIn(<ModelPicker capability="t2i" providerId="subscription" onProviderChange={() => {}} roles={["art-director"]} onAgentModelChange={onAgentModelChange} />);
     const provider = await screen.findByLabelText("Medya sağlayıcısı / modeli");
-    expect(screen.getByText("Kullanılamayan sağlayıcılar ve nedenleri")).toBeTruthy();
-    expect(screen.getByText("FAL_KEY is missing")).toBeTruthy();
+    expect(await screen.findByText("Kullanılamayan sağlayıcılar ve nedenleri")).toBeTruthy();
+    expect(await screen.findByText("FAL_KEY is missing")).toBeTruthy();
     fireEvent.change(provider, { target: { value: "subscription" } });
     expect(screen.getByRole("link", { name: "Fiyat kaynağı" }).getAttribute("href")).toBe("https://example.test/price");
     fireEvent.change(provider, { target: { value: "free" } });
@@ -63,5 +63,17 @@ describe("ModelPicker", () => {
     fetchMock.mockClear();
     renderIn(<ModelPicker />);
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("drops a role when Otomatik is picked and keeps the others", () => {
+    expect(withRoleModel({ director: "a", "art-director": "b" }, "director", "")).toEqual({ "art-director": "b" });
+    expect(withRoleModel({}, "director", "claude-haiku-5-5")).toEqual({ director: "claude-haiku-5-5" });
+  });
+
+  it("names a role by the part of its description before the colon and counts choices in the closed title", () => {
+    expect(plainRoleName("art-director", (key) => ({ "models.role.art-director": "Sanat yönetmeni: görsel stil" } as Record<string, string>)[key]!)).toBe("Sanat yönetmeni");
+    vi.stubGlobal("fetch", vi.fn(async () => json({ providers: [], unavailable: [] })));
+    renderIn(<ModelPicker capability="t2i" providerId="p" onProviderChange={() => {}} roles={["art-director"]} agentModels={{ "art-director": "claude-haiku-5-5" }} />);
+    expect(screen.getByText(/Model ayarları · 2 seçim/)).toBeTruthy();
   });
 });
