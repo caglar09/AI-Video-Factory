@@ -569,9 +569,11 @@ function validateProviderForWork(
   providers: readonly ProviderAdapter[],
   providerId: string | undefined,
   capabilities: readonly Capability[],
+  anyCapability = false,
 ): void {
   if (!providerId) return;
-  if (!providers.some((p) => p.id === providerId && capabilities.every((c) => p.capabilities.includes(c)))) {
+  const supports = (p: ProviderAdapter) => (anyCapability ? capabilities.some((c) => p.capabilities.includes(c)) : capabilities.every((c) => p.capabilities.includes(c)));
+  if (!providers.some((p) => p.id === providerId && supports(p))) {
     throw new LocalizedError(msg("api.provider.unavailable", { provider: providerId }));
   }
 }
@@ -596,7 +598,8 @@ export function validateWorkCreateInput(
   if (kind === "character") {
     const input = CharacterWorkInput.parse(rawBodyInput);
     enforceMaxBudget(input.budgetUsd, maxBudgetUsd);
-    validateProviderForWork(providers, input.providerId, ["t2i", "i2i_multiref"]);
+    // Karakter işi hem yazıdan resim hem referanslı çizer; OpenAI uyumlu sunucularda bu iki yetenek ayrı kimliktedir, biri yeter (öteki adım otomatik seçilir).
+    validateProviderForWork(providers, input.providerId, ["t2i", "i2i_multiref"], true);
     return input as Record<string, unknown>;
   }
   if (kind === "game-asset") {
@@ -618,6 +621,19 @@ export function validateWorkCreateInput(
   const needI2i = input.characterIds.length || input.characterId || input.referenceItemIds.length;
   validateProviderForWork(providers, input.providerId, [needI2i ? "i2i_multiref" : "t2i"]);
   return input as Record<string, unknown>;
+}
+
+/** Aynı karakter için (hangi projede olursa olsun) başka bir karakter işi çalışıyor mu? İki iş aynı karta yazıp birbirini bozar. */
+async function characterJobRunning(deps: CreateOrResumeWorkDeps, characterId: string, exceptWorkId?: string): Promise<boolean> {
+  const repo = new ProjectRepo(deps.store);
+  for (const project of await repo.list()) {
+    for (const other of await repo.listWorks(project.id)) {
+      if (other.id === exceptWorkId || other.kind !== "character" || other.input.characterId !== characterId) continue;
+      if (deps.isBusy && await deps.isBusy(other.id, other)) return true;
+      if (await liveLockForKey(deps.store, `${project.id}/${other.id}`, `projects/${project.id}/works/${other.id}/lock`).catch(() => undefined)) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -647,6 +663,9 @@ export async function createOrResumeProjectWork(
 
   if (!resumeId) {
     const input = validateWorkCreateInput(kind, resolvedProjectId, body.input, availableProviders, options.maxBudgetUsd);
+    if (kind === "character" && options.startRun !== false && await characterJobRunning(deps, String(input.characterId))) {
+      throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+    }
     work = await repo.createWork(resolvedProjectId, kind, input);
   }
 
@@ -703,6 +722,10 @@ export async function createOrResumeProjectWork(
   }
 
   if (deps.isBusy && await deps.isBusy(work.id, work)) {
+    throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  }
+  // Yeniden deneme yolu da: aynı karakter için başka bir iş sürüyorsa bu iş başlamaz.
+  if (work.kind === "character" && resumeId && await characterJobRunning(deps, String(work.input.characterId), work.id)) {
     throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
   }
   const locked = await liveLockForKey(

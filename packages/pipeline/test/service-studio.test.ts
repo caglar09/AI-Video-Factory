@@ -429,6 +429,35 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     expect(overwritten.exported?.files).toHaveLength(3);
   });
 
+  it("aynı karakter için ikinci karakter işi (başka projede de) reddedilir; başka karakter ve biten iş engel olmaz; retry yolu da kapsanır", async () => {
+    const providers = [fakeProvider({ id: "fake:t2i", capabilities: ["t2i", "i2i_multiref"] })];
+    const startJob = vi.fn(async (id: string) => ({ jobId: id, status: "running" }));
+    const running = new Set<string>();
+    const deps = { store, providers, startJob, isBusy: async (workId: string) => running.has(workId) };
+    const a = await projectRepo.create("A");
+    const b = await projectRepo.create("B");
+    const first = await createOrResumeProjectWork(deps, a.id, { kind: "character", input: { characterId: "char-1", budgetUsd: 1 } });
+    // İş bitmiş sayılır (çalışmıyor): ikinci iş açılabilir.
+    const second = await createOrResumeProjectWork(deps, b.id, { kind: "character", input: { characterId: "char-1", budgetUsd: 1 } });
+    expect(second.status).toBe(201);
+    running.add(first.work.id);
+    await expect(createOrResumeProjectWork(deps, b.id, { kind: "character", input: { characterId: "char-1", budgetUsd: 1 } })).rejects.toMatchObject({ ysHttpStatus: 409 });
+    // Başka karakter engellenmez.
+    expect((await createOrResumeProjectWork(deps, b.id, { kind: "character", input: { characterId: "char-2", budgetUsd: 1 } })).status).toBe(201);
+    // Yeniden deneme yolu: second çalışmıyor ama first çalışıyor.
+    await expect(createOrResumeProjectWork(deps, b.id, { workId: second.work.id })).rejects.toMatchObject({ ysHttpStatus: 409 });
+    running.clear();
+    expect((await createOrResumeProjectWork(deps, b.id, { workId: second.work.id })).status).toBe(200);
+  });
+
+  it("karakter işi, yalnız bir yeteneği (yalnız t2i) olan elle seçilmiş sağlayıcıyı kabul eder; ikisi de yoksa reddeder", async () => {
+    const startJob = vi.fn(async (id: string) => ({ jobId: id, status: "running" }));
+    const project = await projectRepo.create("Cap");
+    const t2iOnly = [fakeProvider({ id: "oa:t2i", capabilities: ["t2i"] }), fakeProvider({ id: "oa:chat", capabilities: [] })];
+    await expect(createOrResumeProjectWork({ store, providers: t2iOnly, startJob }, project.id, { kind: "character", input: { characterId: "c9", budgetUsd: 1, providerId: "oa:t2i" } }, { startRun: false })).resolves.toMatchObject({ status: 201 });
+    await expect(createOrResumeProjectWork({ store, providers: t2iOnly, startJob }, project.id, { kind: "character", input: { characterId: "c9", budgetUsd: 1, providerId: "oa:chat" } }, { startRun: false })).rejects.toThrow();
+  });
+
   it("handles handleProjectWorkAction error branches, style packs, and Phase 4 settings summaries", async () => {
     const project = await projectRepo.create("Actions and Settings");
     const startJob = vi.fn(async () => ({ jobId: "j2", status: "running" }));

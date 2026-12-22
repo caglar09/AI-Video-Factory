@@ -12,7 +12,7 @@ import {
   type GateScores,
 } from "@ys/core";
 import { AgentError, assetGate, assetGuess, type AgentDeps, type AgentImage } from "@ys/agents";
-import type { MediaGateway } from "@ys/media-gateway";
+import { NoProviderError, type MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 import { addGalleryItem, deleteGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
 import { logQualityGate, logWorkModelChoices, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
@@ -232,11 +232,20 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
                 stage: "generate",
                 refId: `identity-${slot.id}-${attempt}`,
                 budgetCapMicros: usd(input.budgetUsd),
+                // Reddedilen resim önbellekten aynen geri gelmesin: yeniden çekimde sağlayıcı yeniden çağrılır.
+                noCache: attempt > 1,
                 signal,
               };
               let generated;
               try {
-                generated = await gateway.generate(request, run);
+                try {
+                  generated = await gateway.generate(request, run);
+                } catch (error) {
+                  // Elle seçilen model bu yuvanın yeteneğini (yalnız yazıdan resim ya da referanslı) taşımıyorsa o yuva otomatik seçimle üretilir.
+                  if (!(error instanceof NoProviderError) || !input.providerId || signal?.aborted) throw error;
+                  log?.({ stage: "generate", level: "warn", text: msg("log.character.providerFallback", { provider: input.providerId, capability: request.capability }) });
+                  generated = await gateway.generate(request, { ...run, policy: { ...run.policy, allow: undefined } });
+                }
               } catch (error) {
                 // İlk model çok referansı kabul ederken yedeklerin sınırı düşükse, yedekler bu istekte elenir; tek referansla bir kez daha denenir.
                 if (signal?.aborted || request.refs.length < 2) throw error;

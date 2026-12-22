@@ -2,8 +2,8 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { CharacterWorkInput } from "@ys/core";
-import type { MediaGateway } from "@ys/media-gateway";
+import { CharacterWorkInput, msg } from "@ys/core";
+import { InMemoryLedger, MediaGateway, NoProviderError, type ProviderAdapter } from "@ys/media-gateway";
 import { FsAssetStore } from "@ys/storage";
 import { CharacterWorkModule } from "../src/character-work.ts";
 import { CharacterRepository } from "../src/characters.ts";
@@ -91,6 +91,31 @@ describe("character identity work", () => {
     await runWork(s, work, module, { only: "generate" });
     expect(generate).toHaveBeenCalledTimes(12);
     expect((await new CharacterRepository(s).getIdentityCard(character.id))?.views.front).toBeTruthy();
+  });
+
+  it("reddedilen resim önbellekten geri gelmez: yeniden çekimde gerçek MediaGateway sağlayıcıyı yeniden çağırır", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("NoCache");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket" });
+    const scores = [4, 8];
+    gateAgent.mockImplementation(async (input) => ({ data: { recognizable: scores.shift() ?? 8, fidelity: input?.references?.length ? 8 : null, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+    let calls = 0;
+    const provider: ProviderAdapter = {
+      id: "fake:t2i",
+      local: true,
+      capabilities: ["t2i", "i2i_multiref"],
+      limits: {},
+      qualityPrior: 0.9,
+      price: { unit: "free" },
+      async generate() { calls++; return { files: [{ bytes: new Uint8Array([1, 2, 3]), mimeType: "image/png" }] }; },
+    };
+    const gateway = new MediaGateway({ providers: [provider], store: s, ledger: new InMemoryLedger() });
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 2 }));
+    const module = CharacterWorkModule({ store: s, gateway });
+    await runWork(s, work, module, { until: "references" });
+    await runWork(s, work, module, { only: "generate" });
+    // 11 yuva + 1 reddedilen çekimin yeniden çizilmesi: önbellek kullanılsaydı 11 olurdu.
+    expect(calls).toBe(12);
   });
 
   it("records a billed agent failure and keeps the incomplete identity card in draft", async () => {
@@ -420,6 +445,28 @@ describe("character identity work", () => {
     // 4. görsel: ön yüz yüklü, fotoğraf düşmemeli (sınır 3); sınır 1 ise yalnızca ön yüz gider.
     expect(sent[3]).toEqual(limit === 3 ? [1, 101, 2] : [1]);
     expect(Math.max(...sent.map((bytes) => bytes.length))).toBeLessThanOrEqual(limit);
+  });
+
+  it("elle seçilen sağlayıcı yuvanın yeteneğini taşımıyorsa o yuva otomatik seçimle üretilir ve uyarı yazılır", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Pinned");
+    const character = await new CharacterRepository(s).create({ name: "Pin", description: "Red coat", referenceItemIds: [] });
+    gateAgent.mockImplementation(async (input) => ({ data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+    let n = 0;
+    const generate = vi.fn(async (_request: unknown, run: { policy: { allow?: string[] } }) => {
+      if (run.policy.allow) throw new NoProviderError(msg("gw.noProvider", { capability: "t2i", detail: "x" }) as never);
+      n += 1;
+      const key = `assets/pinned/${n}.png`;
+      await s.put(key, new Uint8Array([n]));
+      return { providerId: "fake:auto", costMicros: 1, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 2, providerId: "oa:only-i2i" }));
+    const log = vi.fn();
+    const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate">, onAgentResult: vi.fn() });
+    await runWork(s, work, module, { until: "references" });
+    await module.stages.generate!(work, { signal: undefined, log });
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ level: "warn", text: expect.objectContaining({ key: "log.character.providerFallback" }) }));
+    expect(n).toBeGreaterThan(0);
   });
 
   it("retries once with a single reference when the multi-reference request fails, and logs why", async () => {

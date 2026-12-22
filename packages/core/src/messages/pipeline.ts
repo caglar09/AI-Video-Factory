@@ -539,6 +539,7 @@ export const PIPELINE_MESSAGES = {
   "err.character.referencePayload": { tr: "Karakterin gerçekçi görünüm görselleri geçersiz", en: "Character realistic look image references are invalid" },
   "err.character.referenceImageMissing": { tr: "Gerçekçi görünüm görseli bulunamadı: {id}", en: "Realistic look image not found: {id}" },
   "log.character.refsTrimmed": { tr: "Referans görseller {used}/{total} ile sınırlandı: yönlendirmedeki ilk model bu kadarını kabul ediyor. Sınırı daha düşük yedek modeller bu istekte atlanır.", en: "Reference images limited to {used} of {total}: the first routed model accepts that many. Fallback models with a lower limit are skipped for this request." },
+  "log.character.providerFallback": { tr: "Seçtiğiniz {provider} bu adımın yeteneğini ({capability}) desteklemiyor; bu adım otomatik seçimle üretiliyor.", en: "The model you picked, {provider}, does not support this step ({capability}); this step is generated with automatic selection." },
   "log.character.refsRetry": { tr: "{count} referansla üretilemedi (düşük sınırlı yedek modeller elenmiş olabilir); tek referansla yeniden deneniyor.", en: "Generation with {count} references failed (fallback models with a lower limit may have been skipped); retrying with a single reference." },
   "err.character.gateUnscored": { tr: "Referanslı görsel için sadakat puanı üretilemedi", en: "Could not score fidelity for a referenced image" },
   "err.character.qualityGate": { tr: "Gerçekçi görünüm görseli kapıyı geçemedi: {slot}", en: "Realistic look image did not pass the gate: {slot}" },
