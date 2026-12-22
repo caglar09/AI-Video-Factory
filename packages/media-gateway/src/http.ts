@@ -1,12 +1,19 @@
-import { LocalizedError, msg } from "@ys/core";
+import { LocalizedError, msg, summarizeError } from "@ys/core";
 
 export class HttpError extends LocalizedError {
+  readonly url: string;
+  readonly body: string;
+  readonly raw: string;
   constructor(
     readonly status: number,
-    readonly url: string,
-    readonly body: string,
+    url: string,
+    body: string,
   ) {
-    super(msg("gw.http", { status, url, body: body.slice(0, 500) }));
+    const safeUrl = summarizeError(url, 500);
+    const raw = summarizeError(body, 4096);
+    super(msg("gw.http", { status, url: safeUrl, body: raw.slice(0, 500) }));
+    this.url = safeUrl;
+    this.raw = this.body = raw;
   }
 }
 

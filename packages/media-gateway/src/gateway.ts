@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { errorText, formatUsd, LocalizedError, msg, type Capability, type Micros, type Msg, type Text, type WordTiming } from "@ys/core";
+import { errorText, failureDiagnostic, safeErrorText, trText, type FailureDiagnostic, formatUsd, LocalizedError, msg, type Capability, type Micros, type Msg, type Text, type WordTiming } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import type { CostLedger } from "./ledger.ts";
 import { billing } from "./pricing.ts";
@@ -42,7 +42,7 @@ export type GatewayEvent =
   | { type: "cache_hit"; providerId: string; capability: Capability; stage?: string; refId?: string }
   | { type: "attempt"; providerId: string; capability: Capability; estimateMicros: Micros; stage?: string; refId?: string; attempt: number; total: number }
   | { type: "success"; providerId: string; capability: Capability; costMicros: Micros; durationMs: number; stage?: string; refId?: string }
-  | { type: "failure"; providerId: string; capability: Capability; durationMs: number; error: Text; billed: boolean; fallback: boolean; stage?: string; refId?: string }
+  | ({ type: "failure"; providerId: string; capability: Capability; durationMs: number; error: Text; billed: boolean; fallback: boolean; stage?: string; refId?: string } & FailureDiagnostic)
   | { type: "budget_skip"; providerId: string; capability: Capability; estimateMicros: Micros; stage?: string; refId?: string };
 
 export interface RunOptions {
@@ -184,7 +184,7 @@ export class MediaGateway {
     try {
       return await adapter.quota({ fetch: this.fetchFn });
     } catch (e) {
-      this.log(`kota sorgulanamadı: ${providerId}: ${e instanceof Error ? e.message : String(e)}`);
+      this.log(`kota sorgulanamadı: ${providerId}: ${trText(safeErrorText(e))}`);
       return undefined;
     }
   }
@@ -317,14 +317,15 @@ export class MediaGateway {
         if (error instanceof SubmittedJobError || (run.noFallback && !(error instanceof ContentRejectedError))) {
           this.health.recordFailure(adapter.id);
           const durationMs = Date.now() - startedAt;
-          const message = error instanceof Error ? error.message : String(error);
+          const message = trText(safeErrorText(error, 300));
           this.log(`hata (ücretlendirilmiş olabilir): ${adapter.id}: ${message}`);
           emit({
             type: "failure",
             providerId: adapter.id,
             capability: req.capability,
             durationMs,
-            error: errorText(error),
+            error: safeErrorText(error),
+          ...failureDiagnostic(error),
             billed: error instanceof SubmittedJobError,
             fallback: false,
             stage: run.stage,
@@ -363,20 +364,21 @@ export class MediaGateway {
         // İçerik reddi sağlayıcı arızası değildir; sayılırsa birkaç ret tüm sağlayıcıyı kapatır (30 Eki).
         if (!(error instanceof ContentRejectedError)) this.health.recordFailure(adapter.id);
         const durationMs = Date.now() - startedAt;
-        const message = error instanceof Error ? error.message : String(error);
+        const message = trText(safeErrorText(error, 300));
         this.log(`hata${billed ? " (ücretlendi)" : ""}: ${adapter.id}: ${message}`);
         emit({
           type: "failure",
           providerId: adapter.id,
           capability: req.capability,
           durationMs,
-          error: errorText(error),
+          error: safeErrorText(error),
+          ...failureDiagnostic(error),
           billed,
           fallback: !run.noFallback && index < candidates.length - 1,
           stage: run.stage,
           refId: run.refId,
         });
-        failures.push({ providerId: adapter.id, error });
+        failures.push({ providerId: adapter.id, error: new LocalizedError(msg("gw.text", { text: safeErrorText(error) })) });
         // Başarısız deneme de kayda geçer: hangi sağlayıcı ne kadar süre sonra neden düştü görünsün.
         const record = () =>
           ledger.record({

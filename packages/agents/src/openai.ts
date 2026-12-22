@@ -1,4 +1,4 @@
-import {
+import { failureDiagnostic,
   isOpenAiModelAllowed,
   LocalizedError,
   msg,
@@ -216,7 +216,7 @@ export async function runOpenAi<T>(
     }
     if (e instanceof AgentError) throw e;
     if (e instanceof OpenAiHttpError) {
-      throw new AgentError(e.text, totalCost, model, call.name, e.status === 408 || e.status === 429 || e.status >= 500);
+      throw new AgentError(e.text, totalCost, model, call.name, e.status === 408 || e.status === 429 || e.status >= 500, failureDiagnostic(e));
     }
     if (e instanceof LocalizedError) {
       const transient = e.text.key === "api.config.openaiRequestTimeout";
@@ -230,6 +230,7 @@ export async function runOpenAi<T>(
       model,
       call.name,
       transient,
+      failureDiagnostic(e),
     );
   } finally {
     clearTimeout(timer);

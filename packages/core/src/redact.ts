@@ -197,3 +197,22 @@ export function safeErrorText(error: unknown, maxLen = 160): Text {
   const raw = error instanceof Error ? error.message : String(error);
   return sanitizeStringError(raw, maxLen) ?? msg("gw.noDetails");
 }
+
+export interface FailureDiagnostic {
+  httpStatus?: number;
+  code?: string;
+  raw?: string;
+}
+
+/** Hata olayı için güvenli ağ tanısı. fetch, bağlantı kodunu cause içinde taşır. */
+export function failureDiagnostic(error: unknown): FailureDiagnostic {
+  const source = error as (FailureDiagnostic & { status?: unknown; cause?: FailureDiagnostic }) | null | undefined;
+  const status = source?.httpStatus ?? source?.status;
+  const code = source?.code ?? source?.cause?.code;
+  const text = source?.raw ?? (error instanceof Error ? error.message : String(error));
+  return {
+    httpStatus: typeof status === "number" ? status : undefined,
+    code: typeof code === "string" && /^[a-zA-Z0-9_-]{1,60}$/.test(code) ? code : undefined,
+    raw: summarizeError(text, 4096) || undefined,
+  };
+}

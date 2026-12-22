@@ -1,5 +1,5 @@
 import { query, type Options, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { acpAllowed, cleanModelSettings, errorText, getRuntimeEnv, LocalizedError, modelFor, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
+import { acpAllowed, cleanModelSettings, failureDiagnostic, safeErrorText, trText, getRuntimeEnv, LocalizedError, modelFor, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { z } from "zod";
 import { AcpRpcError, AcpSession, AcpToolError, type AcpBlock } from "./acp.ts";
 import { runOpenAi } from "./openai.ts";
@@ -123,14 +123,14 @@ const RETRY_DELAYS_MS = [2000, 5000];
 export async function runStructured<T>(call: AgentCall<T>, deps: AgentDeps = {}): Promise<AgentResult<T>> {
   const chain = call.modelOverride ? [] : (deps.fallbacks?.[call.name] ?? deps.fallbacks?.[call.name.split(":")[0]!] ?? []);
   try {
-    return await runStructuredWithRetries(call, deps);
+    return await runStructuredWithRetries(call, deps, chain[0]);
   } catch (first) {
     if (call.signal?.aborted) throw first;
     let last = first;
-    for (const model of chain) {
+    for (const [index, model] of chain.entries()) {
       deps.log?.(`ajan: ${call.name} birincil model başarısız, yedek deneniyor (${model})`);
       try {
-        return await runStructuredWithRetries({ ...call, modelOverride: model }, deps);
+        return await runStructuredWithRetries({ ...call, modelOverride: model }, deps, chain[index + 1]);
       } catch (e) {
         if (call.signal?.aborted) throw e;
         last = e;
@@ -140,29 +140,30 @@ export async function runStructured<T>(call: AgentCall<T>, deps: AgentDeps = {})
   }
 }
 
-async function runStructuredWithRetries<T>(call: AgentCall<T>, deps: AgentDeps): Promise<AgentResult<T>> {
+async function runStructuredWithRetries<T>(call: AgentCall<T>, deps: AgentDeps, fallbackTo?: string): Promise<AgentResult<T>> {
   // Düşen denemelerin harcadığı para kaybolmasın: başarılı sonuca (ya da son hataya) eklenir.
   let failedCost = 0;
-  const startedAt = Date.now();
   for (let attempt = 0; ; attempt++) {
+    const startedAt = Date.now();
     try {
       const res = await slot(() => runOnce(call, deps, attempt + 1));
       const finalRes = failedCost ? { ...res, costUsd: res.costUsd + failedCost } : res;
-      deps.onEvent?.({ type: "done", agent: finalRes.name, model: finalRes.model, costUsd: finalRes.costUsd, durationMs: finalRes.durationMs });
+      deps.onEvent?.({ type: "done", agent: finalRes.name, model: finalRes.model, costUsd: res.costUsd, durationMs: finalRes.durationMs });
       return finalRes;
     } catch (e) {
       const delay = RETRY_DELAYS_MS[attempt];
+      const diagnostic = e instanceof AgentError && e.diagnostic ? e.diagnostic : failureDiagnostic(e);
       const model = (e instanceof AgentError && e.model) || modelFor(call.name, call.model, deps.models);
-      if (delay === undefined || !isTransientAgentFailure(e)) {
+      if (call.signal?.aborted || delay === undefined || !isTransientAgentFailure(e)) {
         const totalCost = failedCost + (e instanceof AgentError ? e.costUsd : 0);
-        deps.onEvent?.({ type: "failed", agent: call.name, model, costUsd: totalCost, durationMs: Date.now() - startedAt, error: errorText(e) });
-        if (failedCost && e instanceof AgentError) throw new AgentError(e.text, e.costUsd + failedCost, e.model, e.agent, e.transient);
+        deps.onEvent?.({ type: "failed", agent: call.name, model, costUsd: totalCost - failedCost, durationMs: Date.now() - startedAt, error: safeErrorText(e), ...diagnostic, fallbackTo: call.signal?.aborted ? undefined : fallbackTo, stopped: call.signal?.aborted });
+        if (failedCost && e instanceof AgentError) throw new AgentError(e.text, e.costUsd + failedCost, e.model, e.agent, e.transient, diagnostic);
         throw e;
       }
       if (e instanceof AgentError) failedCost += e.costUsd;
-      const reason = (e as Error).message.split("\n")[0];
+      const reason = trText(safeErrorText(e));
       deps.log?.(`ajan: ${call.name} alt süreci düştü (${reason}), ${delay / 1000} sn sonra yeniden deneniyor`);
-      deps.onEvent?.({ type: "retry", agent: call.name, model, attempt: attempt + 1, delayMs: delay, error: errorText(e) });
+      deps.onEvent?.({ type: "retry", agent: call.name, model, attempt: attempt + 1, delayMs: delay, durationMs: Date.now() - startedAt, costUsd: e instanceof AgentError ? e.costUsd : 0, error: safeErrorText(e), ...diagnostic, fallbackTo: model });
       await new Promise((r) => setTimeout(r, delay));
     }
   }
@@ -252,6 +253,7 @@ function finish<T>(call: AgentCall<T>, model: string, message: SDKResultMessage,
       model,
       call.name,
       status === 429 || (typeof status === "number" && status >= 500) || (status == null && NETWORK_ERROR.test(message.result)),
+      { ...failureDiagnostic({ raw: message.result }), httpStatus: status ?? undefined },
     );
   }
   const parsed = call.schema.safeParse(message.structured_output);
@@ -321,6 +323,7 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
         model,
         call.name,
         acpTransient(e.message),
+        { ...failureDiagnostic(e), code: String(e.code) },
       );
     }
     if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new AgentError(msg("agent.acpSpawn", { agent: call.name, command: backend.command }), 0, model, call.name);

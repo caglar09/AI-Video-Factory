@@ -18,6 +18,9 @@ import {
   type ProviderAdapter,
 } from "../src/index.ts";
 
+import { HttpError } from "../src/http.ts";
+import type { GatewayEvent } from "../src/gateway.ts";
+
 const img: GenerationRequest = { capability: "t2i", quality: "standard", prompt: "kedi" };
 
 function provider(id: string, over: Partial<ProviderAdapter> & { usd?: number } = {}): ProviderAdapter {
@@ -410,4 +413,23 @@ describe("MediaGateway.generate kenar durumları", () => {
     expect(a).toBe(b);
     expect(hashRequest({ ...img, params: { b: [{ x: 1, y: 2 }, 1], a: null } })).not.toBe(a);
   });
+});
+
+it.each([401, 429, 502])("carries safe HTTP %s diagnostics on provider failure", async (status) => {
+  const { gateway, logs } = setup([provider("a", {
+    generate: async () => { throw new HttpError(status, "https://x/api?key=secret-query", "Bearer secret-bearer"); },
+  })]);
+  const events: GatewayEvent[] = [];
+  await expect(gateway.generate(img, { policy: { tier: "standard" }, onEvent: (event) => events.push(event) })).rejects.toThrow();
+  expect(events.at(-1)).toMatchObject({ type: "failure", httpStatus: status, raw: "Bearer [gizli]" });
+  expect(JSON.stringify([events, logs])).not.toMatch(/secret-query|secret-bearer/);
+});
+
+it("carries a nested connection error code", async () => {
+  const { gateway } = setup([provider("a", {
+    generate: async () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error(), { code: "ECONNREFUSED" }) }); },
+  })]);
+  const events: GatewayEvent[] = [];
+  await expect(gateway.generate(img, { policy: { tier: "standard" }, onEvent: (event) => events.push(event) })).rejects.toThrow();
+  expect(events.at(-1)).toMatchObject({ type: "failure", code: "ECONNREFUSED" });
 });
