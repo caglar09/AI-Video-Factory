@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AGENT_ROLES, DEFAULT_TIER_MODEL, isClaudeModel, parseAcpChoice, parseOpenAiChoice, type AgentRole, type ModelSettings } from "./models.ts";
-import type { OpenAiProviderConfig } from "./openai-providers.ts";
+import { openaiUsable, type OpenAiProviderConfig } from "./openai-providers.ts";
 import type { Capability } from "./schemas.ts";
 
 /**
@@ -102,6 +102,8 @@ export const TaskRoute = z.object({
   models: z.array(z.string().min(1).max(200)).max(5),
   /** Yedek modeller ücretliyse de denensin mi (varsayılan kapalı; birincil her zaman kullanılır). */
   allowPaidFallback: z.boolean().default(false),
+  /** Sıra yazılmamış (otomatik) medya görevinde fiyatı bilinen ücretli yedekler de denensin mi; yoksa kapalı. */
+  autoPaidFallback: z.boolean().optional(),
 });
 export type TaskRoute = z.infer<typeof TaskRoute>;
 export type RoutingSettings = { tasks: Partial<Record<ModelTaskId, TaskRoute>> };
@@ -122,7 +124,7 @@ function llmModelKnown(model: string, known: RoutingKnown): boolean {
   if (acp) return !known.acp || known.acp.some((b) => b.id === acp.backend && b.models.some((m) => m.id === acp.model));
   const openai = parseOpenAiChoice(model);
   if (openai) {
-    return !known.openaiProviders || known.openaiProviders.some((p) => p.id === openai.instanceId && p.enabled && Boolean(p.capabilities.chat) && Boolean(p.models.chat?.includes(openai.model)));
+    return !known.openaiProviders || known.openaiProviders.some((p) => p.id === openai.instanceId && openaiUsable(p) && Boolean(p.capabilities.chat) && Boolean(p.models.chat?.includes(openai.model)));
   }
   return false;
 }
@@ -141,19 +143,37 @@ export function cleanRouting(raw: unknown, known: RoutingKnown = {}): RoutingSet
       const ok = task.kind === "llm" ? llmModelKnown(model, known) : !known.providerIds || known.providerIds.includes(model);
       if (ok && !models.includes(model)) models.push(model);
     }
-    if (models.length) out.tasks[id as ModelTaskId] = { models, allowPaidFallback: parsed.data.allowPaidFallback };
+    const auto = task.kind === "media" && !parsed.data.models.length && parsed.data.autoPaidFallback === true;
+    if (models.length || auto) {
+      out.tasks[id as ModelTaskId] = { models, allowPaidFallback: parsed.data.allowPaidFallback, ...(auto ? { autoPaidFallback: true } : {}) };
+    }
   }
   return out;
 }
 
-export type Billing = "free" | "subscription" | "paid";
+/** Listedeki bütün modelleri kaybolmuş bir yazı görevinin modeli; ajan çağrısı bununla açık hata verir. */
+export const MISSING_MODEL_PREFIX = "missing:";
+
+/** Sırası yazılmış ama hiçbir modeli kalmamış yazı görevleri: varsayılan modele düşülmez. */
+export function missingLlmTasks(raw: unknown, clean: RoutingSettings): ModelTaskId[] {
+  const tasks = raw && typeof raw === "object" ? (raw as { tasks?: unknown }).tasks : undefined;
+  if (!tasks || typeof tasks !== "object") return [];
+  return Object.entries(tasks as Record<string, unknown>).flatMap(([id, value]) => {
+    const parsed = TaskRoute.safeParse(value);
+    const task = taskById(id);
+    return task?.kind === "llm" && parsed.success && parsed.data.models.length && !clean.tasks[id as ModelTaskId] ? [id as ModelTaskId] : [];
+  });
+}
+
+/** `unknown`: servis fiyat bildirmiyor; yedek süzgeci yalnız `paid` olanı eler. */
+export type Billing = "free" | "subscription" | "paid" | "unknown";
 
 /** LLM seçiminin ücret türü: Claude ve ACP abonelik sayılır; OpenAI uyumlu örnek kendi faturalamasına göre. */
 export function llmBilling(model: string, openaiProviders: readonly OpenAiProviderConfig[] = []): Billing {
   const openai = parseOpenAiChoice(model);
   if (!openai) return "subscription";
   const provider = openaiProviders.find((p) => p.id === openai.instanceId);
-  return provider?.billing.kind === "free" ? "free" : "paid";
+  return provider?.billing.kind ?? "paid";
 }
 
 /** Görevlerin birincil modeli ajan rollerine dağıtılır; ajan başına açık seçim (models.json) görevi ezer. */
@@ -168,12 +188,11 @@ export function routedModels(routing: RoutingSettings, roleModels: ModelSettings
 }
 
 /**
- * Ajan rolünün yedek zinciri (birincilden sonra). Ücretli yedekler `allowPaidFallback` kapalıyken çıkar;
- * ajan başına açık seçim varsa görev zinciri uygulanmaz.
+ * Ajan rolünün yedek zinciri (birincilden sonra). Ücretli yedekler `allowPaidFallback` kapalıyken çıkar.
+ * Ajan başına açık seçim yalnız asıl modeli değiştirir; görevin yedekleri aynen denenir.
  */
 export function llmFallbacks(
   routing: RoutingSettings,
-  roleModels: ModelSettings,
   openaiProviders: readonly OpenAiProviderConfig[] = [],
 ): Record<string, string[]> {
   const out: Record<string, string[]> = {};
@@ -183,7 +202,7 @@ export function llmFallbacks(
     if (!route) continue;
     const chain = route.models.slice(1).filter((m) => route.allowPaidFallback || llmBilling(m, openaiProviders) !== "paid");
     if (!chain.length) continue;
-    for (const role of task.roles) if (!Object.hasOwn(roleModels, role)) out[role] = chain;
+    for (const role of task.roles) out[role] = chain;
   }
   return out;
 }
@@ -193,14 +212,19 @@ export interface MediaRouteOrder {
   order: string[];
 }
 
+/** Yeteneğin ait olduğu görevin kayıtlı yönlendirmesi. */
+export function routeOfCapability(routing: RoutingSettings, capability: Capability): TaskRoute | undefined {
+  const task = taskOfCapability(capability);
+  return task ? routing.tasks[task.id as ModelTaskId] : undefined;
+}
+
 /** Medya görevinin sağlayıcı sırası (ücretli yedekler süzülmüş); yönlendirme yoksa undefined: otomatik seçim. */
 export function mediaOrder(
   routing: RoutingSettings,
   capability: Capability,
   billingOf: (providerId: string) => Billing,
 ): string[] | undefined {
-  const task = taskOfCapability(capability);
-  const route = task ? routing.tasks[task.id as ModelTaskId] : undefined;
+  const route = routeOfCapability(routing, capability);
   if (!route?.models.length) return undefined;
   return route.models.filter((id, i) => i === 0 || route.allowPaidFallback || billingOf(id) !== "paid");
 }
@@ -221,14 +245,13 @@ export function resolveRole(
   role: AgentRole,
   input: { jobModels?: ModelSettings; roleModels: ModelSettings; routing: RoutingSettings; openaiProviders?: readonly OpenAiProviderConfig[] },
 ): ResolvedRole {
+  const fallbacks = llmFallbacks(input.routing, input.openaiProviders)[role] ?? [];
   const job = Object.hasOwn(input.jobModels ?? {}, role) ? input.jobModels![role] : undefined;
-  if (job) return { role, model: job, source: "job", fallbacks: [] };
-  if (Object.hasOwn(input.roleModels, role)) return { role, model: input.roleModels[role]!, source: "role", fallbacks: [] };
+  if (job) return { role, model: job, source: "job", fallbacks };
+  if (Object.hasOwn(input.roleModels, role)) return { role, model: input.roleModels[role]!, source: "role", fallbacks };
   const routed = routedModels(input.routing, {});
-  if (Object.hasOwn(routed, role)) {
-    return { role, model: routed[role]!, source: "task", fallbacks: llmFallbacks(input.routing, input.roleModels, input.openaiProviders)[role] ?? [] };
-  }
-  return { role, model: DEFAULT_TIER_MODEL[AGENT_ROLES[role]], source: "default", fallbacks: [] };
+  if (Object.hasOwn(routed, role)) return { role, model: routed[role]!, source: "task", fallbacks };
+  return { role, model: DEFAULT_TIER_MODEL[AGENT_ROLES[role]], source: "default", fallbacks };
 }
 
 // ---------- Arayüz özeti (Stüdyo "Görev yönlendirme" ve araç adım şeridi) ----------

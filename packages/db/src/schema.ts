@@ -78,6 +78,8 @@ export const costEntries = pgTable(
     units: real("units"),
     unitLabel: text("unit_label"),
     error: text("error"),
+    /** false: servis fiyat bildirmiyor; eski satırlarda boştur (fiyatı biliniyor sayılır). */
+    priceKnown: boolean("price_known"),
   },
   (t) => [index("cost_episode_idx").on(t.episodeId)],
 );

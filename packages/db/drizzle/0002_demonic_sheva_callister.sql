@@ -1,0 +1,1 @@
+ALTER TABLE "cost_entries" ADD COLUMN "price_known" boolean;

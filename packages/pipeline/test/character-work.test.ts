@@ -27,7 +27,7 @@ describe("character identity work", () => {
       void request; void run;
       const key = `assets/identity/${sequence++}.png`;
       await s.put(key, new Uint8Array([sequence]));
-      return { providerId: "fake:image", costMicros: 10, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+      return { providerId: "fake:image", costMicros: 0, priceKnown: false as const, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
     });
     const work = await projectRepo.createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 2, providerId: "fake:image" }));
     const onAgentResult = vi.fn();
@@ -37,6 +37,7 @@ describe("character identity work", () => {
     expect(card).toMatchObject({ status: "draft", views: { front: expect.any(String), side: expect.any(String), back: expect.any(String) } });
     expect(card?.expressions).toHaveLength(4);
     expect(card?.poses).toHaveLength(4);
+    expect((await listGallery(s, { kind: "character", projectId: project.id }))[0]!.priceKnown).toBe(false);
     expect(generate).toHaveBeenCalledTimes(11);
     expect(generate.mock.calls[0]![0].capability).toBe("t2i");
     expect(generate.mock.calls[0]![1].budgetCapMicros).toBe(2_000_000);

@@ -11,6 +11,7 @@ import { ledgerEntries, repo } from "../../lib/server";
 import { Badge } from "../episodes/[id]/parts";
 import { AutoRefresh } from "../auto-refresh";
 import { DeleteEpisode } from "../delete-episode";
+import { spentText } from "../../lib/limit.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -102,9 +103,9 @@ export default async function VideosPage({ searchParams }: { searchParams: Promi
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
           <Kpi label={t("home.kpi.episodes")} value={fmt.number(episodes.length)} />
           <Kpi label={t("home.kpi.videos")} value={fmt.number(episodes.filter((e) => e.render).length)} />
-          <Kpi label={t("library.media")} value={fmt.usd(costs.media / 1_000_000)} />
+          <Kpi label={t("library.media")} value={spentText(t, fmt.usd, costs.media / 1_000_000, costs.unpriced)} />
           <Kpi label={t("library.agents")} value={fmt.usd(costs.agents / 1_000_000)} />
-          <Kpi label={t("home.kpi.spent")} value={fmt.usd(costs.total / 1_000_000)} />
+          <Kpi label={t("home.kpi.spent")} value={spentText(t, fmt.usd, costs.total / 1_000_000, costs.unpriced)} />
           <Kpi label={t("home.kpi.running")} value={fmt.number(running)} tone={running ? "text-run" : undefined} />
         </div>
         {episodes.length === 0 && <p role="status" className="text-muted">{t(everything.length ? "library.empty" : "videos.empty")}</p>}
@@ -150,7 +151,7 @@ export default async function VideosPage({ searchParams }: { searchParams: Promi
                         ))}
                       </ol>
                       <span className="shrink-0 text-xs text-muted tabular-nums">
-                        {Object.keys(e.done).length}/{STAGES.length} · {fmt.usd(usd)}
+                        {Object.keys(e.done).length}/{STAGES.length} · {spentText(t, fmt.usd, usd, costs.byId.get(e.id)!.unpriced)}
                       </span>
                     </div>
                   </div>

@@ -2,16 +2,23 @@ import {
   cleanAcpSettings,
   cleanModelSettings,
   cleanRouting,
+  LocalizedError,
+  msg,
   type Capability,
   llmFallbacks,
+  missingLlmTasks,
+  MISSING_MODEL_PREFIX,
   routedModels,
+  taskById,
+  type ModelTask,
+  type AgentRole,
   type AcpBackend,
   type AcpSettings,
   type ModelSettings,
   type OpenAiProviderConfig,
   type RoutingSettings,
 } from "@ys/core";
-import { routingFromSettings, type ProviderAdapter } from "@ys/media-gateway";
+import { routingFromSettings, type ProviderAdapter, type RouteChoice } from "@ys/media-gateway";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import { resolveEffectiveOpenAiProviders, type ResolveOpenAiProvidersInput } from "./config.ts";
 
@@ -62,13 +69,29 @@ export interface AgentSettings {
   fallbacks: Record<string, string[]>;
 }
 
-/** Görev yönlendirmesi; dosya yoksa ya da bozuksa boş: her görev otomatik. */
+/** Görev yönlendirmesi; dosya yoksa boş: her görev otomatik. Bozuk kayıtlar tek tek atılır. */
 export async function loadRoutingSettings(store: AssetStore, options?: AgentSettingsResolveOptions): Promise<RoutingSettings> {
   const [{ backends }, { providers }] = await Promise.all([
     loadAcpSettings(store),
     resolveEffectiveOpenAiProviders({ store, ...options }),
   ]);
-  return cleanRouting(await getJson(store, ROUTING_KEY), { acp: backends, openaiProviders: providers });
+  return cleanRouting(await readRouting(store), { acp: backends, openaiProviders: providers });
+}
+
+/**
+ * Kayıtlı yönlendirme dosyası; yoksa null. Okunamıyorsa (bozuk JSON, yanlış biçim) açık hata: elle yazılmış sıra
+ * bilinmeden hiçbir servis denenmez (plan §7.10).
+ */
+async function readRouting(store: AssetStore): Promise<unknown> {
+  let stored: unknown;
+  try {
+    stored = await getJson<unknown>(store, ROUTING_KEY);
+  } catch {
+    throw new LocalizedError(msg("err.routing.unreadable"));
+  }
+  const tasks = (stored as { tasks?: unknown } | null | undefined)?.tasks;
+  if (stored !== null && (typeof tasks !== "object" || tasks === null)) throw new LocalizedError(msg("err.routing.unreadable"));
+  return stored;
 }
 
 /** Yalnız geçerli seçimler yazılır; medya sağlayıcı kimlikleri çağıranın bildiği listeyle (`providerIds`) doğrulanır. */
@@ -99,14 +122,21 @@ export async function loadAgentSettings(
     resolveEffectiveOpenAiProviders({ store, ...options }),
   ]);
   const roleModels = cleanModelSettings(await getJson(store, MODELS_KEY), backends, providers);
-  const routing = cleanRouting(await getJson(store, ROUTING_KEY), { acp: backends, openaiProviders: providers });
+  const stored = await readRouting(store);
+  const routing = cleanRouting(stored, { acp: backends, openaiProviders: providers });
+  const models: Partial<Record<AgentRole, string>> = { ...routedModels(routing, roleModels) };
+  // Görevin yazılı modellerinin hepsi silinmişse varsayılan modele düşülmez: o ajan çağrısı açık hata verir.
+  for (const id of missingLlmTasks(stored, routing)) {
+    // Liste yalnız LLM görevlerinden oluşur.
+    for (const role of (taskById(id) as Extract<ModelTask, { kind: "llm" }>).roles) if (!Object.hasOwn(roleModels, role)) models[role] = `${MISSING_MODEL_PREFIX}${id}`;
+  }
   return {
-    models: routedModels(routing, roleModels),
+    models: models as ModelSettings,
     roleModels,
     acp: backends,
     openaiProviders: providers,
     routing,
-    fallbacks: llmFallbacks(routing, roleModels, providers),
+    fallbacks: llmFallbacks(routing, providers),
   };
 }
 
@@ -135,18 +165,12 @@ export async function saveModelSettings(
 
 /**
  * `MediaGateway` için görev yönlendirmesi kancası: her çağrıda ayar dosyası okunur (Stüdyo'da değişiklik sonraki
- * üretimde geçerli olur, yeniden başlatma gerekmez). Okunamazsa otomatik seçim.
+ * üretimde geçerli olur, yeniden başlatma gerekmez). Ayar okunamazsa hata yukarı çıkar (otomatik seçime düşülmez).
  */
 export function createMediaRouting(
   store: AssetStore,
-  providers: readonly Pick<ProviderAdapter, "id" | "billing" | "local">[],
+  providers: readonly (Pick<ProviderAdapter, "id" | "billing" | "local"> & { price?: ProviderAdapter["price"] })[],
   options?: AgentSettingsResolveOptions,
-): (capability: Capability) => Promise<string[] | undefined> {
-  return async (capability) => {
-    try {
-      return routingFromSettings(await loadRoutingSettings(store, options), providers)(capability);
-    } catch {
-      return undefined;
-    }
-  };
+): (capability: Capability) => Promise<RouteChoice | undefined> {
+  return async (capability) => routingFromSettings(await loadRoutingSettings(store, options), providers)(capability);
 }

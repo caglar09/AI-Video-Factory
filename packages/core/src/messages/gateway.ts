@@ -26,6 +26,23 @@ export const GATEWAY_MESSAGES = {
     tr: "Bölüm {episode} bütçe tavanını aşacak; onay gerekli (başarısız: {list})",
     en: "Episode {episode} would exceed its budget cap; approval needed (failed: {list})",
   },
+  "gw.allFailed.paidOff": {
+    tr: "Ücretsiz seçenekler bitti. Ücretli yedek kapalı ({list})",
+    en: "Free options are used up. Paid fallback is off ({list})",
+  },
+  "gw.paidFallbackOff": { tr: "Ücretsiz seçenekler bitti. Ücretli yedek kapalı", en: "Free options are used up. Paid fallback is off" },
+  "gw.noSelected": {
+    tr: "Seçtiğin servislerin hiçbiri bağlı değil. Bağlantılarda düzelt.",
+    en: "None of the services you chose is connected. Fix it in Connections.",
+  },
+  "gw.costApproval": {
+    tr: "{provider} ücretli (yaklaşık {usd}). Harcama onayı ya da sınırı olmadan çağrılmaz.",
+    en: "{provider} is paid (about {usd}). It is not called without a spending approval or limit.",
+  },
+  "gw.costCeiling": {
+    tr: "Onaylanan tavan {cap} aşılacak ({provider}, yaklaşık {usd}). Yeniden onay gerekiyor.",
+    en: "The approved ceiling {cap} would be exceeded ({provider}, about {usd}). A new approval is needed.",
+  },
   "gw.noFiles": { tr: "Sağlayıcı dosya döndürmedi", en: "Provider returned no files" },
   "gw.http": { tr: "HTTP {status} {url}: {body}", en: "HTTP {status} {url}: {body}" },
   "gw.timeout.request": { tr: "İstek zaman aşımı ({ms} ms): {url}", en: "Request timed out ({ms} ms): {url}" },
@@ -145,6 +162,10 @@ export const GATEWAY_MESSAGES = {
   "agent.acpMissing": { tr: "{agent}: ACP ajanı \"{backend}\" tanımlı değil (Modeller sayfası)", en: "{agent}: ACP agent \"{backend}\" is not set up (Models page)" },
   "agent.openaiMissing": { tr: "{agent}: OpenAI uyumlu sağlayıcı \"{instance}\" veya modeli \"{model}\" tanımlı/etkin değil", en: "{agent}: OpenAI-compatible provider \"{instance}\" or model \"{model}\" is not configured or enabled" },
   "agent.acpNoImages": { tr: "{agent}: {backend} görsel kabul etmiyor; bu ajan için görsel alan bir model seçin", en: "{agent}: {backend} does not accept images; pick a model that does for this agent" },
+  "agent.routingMissing": {
+    tr: "{agent}: görev modelleri listesindeki modellerin hiçbiri bağlı değil. Bağlantılarda düzelt.",
+    en: "{agent}: none of the models listed for this task is connected. Fix it in Connections.",
+  },
   "agent.modelOverrideInvalid": { tr: "{agent}: seçilen ajan modeli katalogda izinli değil", en: "{agent}: selected agent model is not allowed by the catalog" },
   "agent.acpStop": { tr: "{agent}: ACP turu bitmeden durdu ({reason})", en: "{agent}: the ACP turn stopped early ({reason})" },
   "agent.acpError": { tr: "{agent} ({backend}/{model}): ACP hatası: {detail}", en: "{agent} ({backend}/{model}): ACP error: {detail}" },

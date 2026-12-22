@@ -14,6 +14,12 @@ pnpm ys cost --episode <id>
 pnpm ys plan --cap i2v --duration 5         # provider ranking without spending money
 pnpm ys version
 ```
+`--budget` is optional. Without it a paid step stops with `waitingFor: "cost"` before a priced service is called; approve once with
+`pnpm ys episode approve-cost <id>` (works: `pnpm ys photo|character|game-asset approve-cost <project> <work>`), then run again. The
+approved ceiling is 1.25× the estimate; you are asked again before going over it. Services that do not report prices are never stopped;
+their calls are listed as "price not reported" (`null` amount with `priceKnown: false` in JSON output), never as $0.
+`ys image`, `ys video` and `ys tts` have nobody to ask: pass `--budget <USD>`, or `--episode <id>` to use that episode's limit or approval.
+
 
 Replace `<id>` with the ID printed by `episode new`. The creation command saves the episode settings;
 `episode run` starts production and uses your configured Claude account and media providers.
@@ -67,7 +73,7 @@ pnpm ys episode new --footage trip.mp4 --footage beach.mov --footage sunrise.jpg
 - `--overlay "text"` (repeatable): your on-screen texts, used verbatim; the editor adds a hook and a call to action itself.
 - `--no-narration`: no AI voice-over; the footage, its own sound and the texts carry the Short.
 - `--no-transcribe`: do not transcribe the speech in your videos; without it the editor only sees frames and kept speech gets no captions. Transcription uses a local whisper.cpp when `YS_WHISPER` (the `whisper-cli` path) and `YS_WHISPER_MODEL` (a ggml model) are set, free, otherwise ElevenLabs Scribe (about $0.40 per hour of audio, needs `ELEVENLABS_API_KEY`).
-- `--no-captions`, `--voice`, `--lang`, `--budget` (default 5) and `--manual` work as for other episodes.
+- `--no-captions`, `--voice`, `--lang`, `--budget` (optional) and `--manual` work as for other episodes.
 
 The stages are: scan (frames and transcript), edit (the `footage-editor` agent picks the parts, the crop and whether
 each part's own sound plays, writes the narration and on-screen texts; the script gate stops here with `--manual`),

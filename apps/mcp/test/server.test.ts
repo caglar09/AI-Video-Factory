@@ -276,6 +276,21 @@ describe("apps/mcp server and jobs", () => {
     }
   });
 
+  it("a spending question is shown but never offered as a gate; an estimate without a provider says why", async () => {
+    const request = { usd: 0.4, at: "t", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [] };
+    await repo.save(makeState("ep-cost", { waitingFor: "cost", costRequest: request }));
+    providers = [];
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const shown = await conn.client.callTool({ name: "episode_show", arguments: { episodeId: "ep-cost" } });
+      expect(shown.structuredContent).toMatchObject({ waitingFor: "cost", waitingGates: [], costRequest: { usd: 0.4 } });
+      const photo = await conn.client.callTool({ name: "episode_estimate", arguments: { kind: "photo", mode: "single", aspectRatio: "16:9" } });
+      expect(typeof (photo.structuredContent as { reason: unknown }).reason).toBe("string");
+    } finally {
+      await conn.close();
+    }
+  });
+
   it("episode_show returns summary, waiting gates, draftBelow, package, costs, and omits timeline", async () => {
     setRedactedSecrets(["SecretToken1234"]);
     entries = [
@@ -323,6 +338,12 @@ describe("apps/mcp server and jobs", () => {
       expect(body.package).toMatchObject({ title: "Video [gizli]" });
       expect(body.lastError).toMatchObject({ stage: "render", message: "No video" });
       expect(body.costs).toMatchObject({ budgetUsd: 20, spentUsd: 1.5, claudeUsd: 0.4, agentCostUsd: 0.12 });
+
+      // Yalnız fiyatı bilinmeyen harcama: tutar 0 yazılmaz.
+      await repo.save(makeState("ep-unpriced"));
+      entries.push({ at: "2026-11-10T10:04:00.000Z", episodeId: "ep-unpriced", providerId: "omni:x", capability: "t2i", estimateMicros: 0, cacheHit: false, requestHash: "h4", priceKnown: false });
+      const unpriced = await conn.client.callTool({ name: "episode_show", arguments: { episodeId: "ep-unpriced" } });
+      expect((unpriced.structuredContent as { costs: unknown }).costs).toMatchObject({ spentUsd: null, unpriced: 1, price: "price not reported" });
 
       // Düz metin lastError (text alanı olmadan) ve çalışan job ile episode_show
       await repo.save(makeState("ep-plain-err", { lastError: { stage: "style", message: "Raw failure", at: "t" } }));

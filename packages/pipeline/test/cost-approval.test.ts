@@ -1,0 +1,388 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AGENT_ROLES, approvalCapUsd, PhotoWorkInput, usd, type Capability } from "@ys/core";
+import { CostApprovalRequiredError, InMemoryLedger, MediaGateway, type PriceRule, type ProviderAdapter, type RouteChoice } from "@ys/media-gateway";
+import { approveCost } from "../src/actions.ts";
+import { estimateEpisode, quoteRequest, remainingPaid } from "../src/estimate.ts";
+import { CharacterWorkModule } from "../src/character-work.ts";
+import { GameAssetWorkModule } from "../src/game-asset-work.ts";
+import { enforceMaxBudget } from "../src/service-paths.ts";
+import { approvalFor, costRequestOf, spendLimits } from "../src/cost-approval.ts";
+import { getInboxProject, ProjectRepo, runWork } from "../src/works.ts";
+import { PhotoWorkModule } from "../src/photo.ts";
+import { approveWorkCost, handleProjectWorkAction, validateWorkCreateInput } from "../src/service-studio.ts";
+import { resetFakes } from "./pipeline-fakes.ts";
+import { harness, makeState, MemStore, scene, SCRIPT, STYLE, type Harness } from "./pipeline-harness.ts";
+
+vi.mock("@ys/agents", async (orig) => (await import("./pipeline-fakes.ts")).mockAgents(await orig()));
+vi.mock("@ys/video/render", async () => (await import("./pipeline-fakes.ts")).renderModule());
+vi.mock("../src/media.ts", async (orig) => {
+  const f = await import("./pipeline-fakes.ts");
+  return {
+    ...(await orig<object>()),
+    probeDurationMs: (...a: any[]) => f.media.probe(...a),
+    normalizeClip: (...a: any[]) => f.media.normalize(...a),
+    detectSilences: (...a: any[]) => f.media.silences(...a),
+  };
+});
+
+/*
+ * Harcama onayı (plan §7.10): sınır ya da onay olmadan fiyatı bilinen ücretli bir sağlayıcı hiç çağrılmaz. Burada
+ * ağ geçidi gerçektir, yalnız sağlayıcılar sahtedir; her çağrı sayılır. Para harcanmaz, ağa çıkılmaz.
+ */
+
+const calls: string[] = [];
+beforeEach(() => {
+  resetFakes();
+  calls.length = 0;
+});
+
+function provider(id: string, price: PriceRule, o: { capabilities?: Capability[]; fail?: boolean; quality?: number; local?: boolean } = {}): ProviderAdapter {
+  return {
+    id,
+    local: o.local ?? false,
+    capabilities: o.capabilities ?? ["tts"],
+    limits: { maxRefs: 4 },
+    qualityPrior: o.quality ?? 0.8,
+    price,
+    async generate() {
+      calls.push(id);
+      if (o.fail) throw new Error(`${id} çöktü`);
+      return { files: [{ bytes: new TextEncoder().encode(`${id}-${calls.length}`), mimeType: o.capabilities ? "image/png" : "audio/mpeg" }] };
+    },
+  };
+}
+
+const PAID: PriceRule = { unit: "per_output", usd: 0.2 };
+// Seslendirme karakter başına fiyatlanır: iki sahne 10 + 13 karakter = 1,00 + 1,30 $.
+const paid = () => provider("p:paid", { unit: "per_1k_chars", usd: 100 });
+const free = () => provider("p:free", { unit: "free" });
+const unknown = () => provider("p:unknown", { unit: "unknown" });
+
+/** Seslendirme aşamasına hazır bölüm; gerçek ağ geçidiyle. Varsayılan: sınır yok, onay yok. */
+function episode(providers: ProviderAdapter[], o: { budgetUsd?: number; routing?: (c: Capability) => RouteChoice | undefined } = {}) {
+  const store = new MemStore();
+  const ledger = new InMemoryLedger();
+  const gateway = new MediaGateway({ providers, store, ledger, ...(o.routing ? { routing: o.routing } : {}) });
+  const h = harness({ store, ledger, gateway });
+  const state = makeState(
+    { budgetUsd: o.budgetUsd },
+    // Sahne metinleri farklı: aynı metin önbellekten gelir, ikinci çağrı sayılmazdı.
+    { style: STYLE, script: { ...SCRIPT, scenes: [scene("s1", "bir iki üç"), scene("s2", "dört beş altı")] }, done: { style: "t", story: "t", script: "t", cast: "t", concept: "t" }, approvals: { script: "approved", concept: "approved", preview: "approved" } },
+  );
+  return { h, ledger, store, state, voice: async (id: string) => h.pipeline.run(id, { only: "voice" }) };
+}
+
+const approve = async (h: Harness, id: string) => {
+  const state = await h.load(id);
+  approveCost(state, state.costRequest!.usd);
+  await h.pipeline.save(state);
+};
+
+describe("harcama onayının hesabı", () => {
+  it("sınır yazılmışsa o geçerlidir; yoksa onayın tavanı; ikisi de yoksa hiçbiri", () => {
+    expect(spendLimits(3, { usd: 1, at: "x" })).toEqual({ budgetCapMicros: usd(3) });
+    expect(spendLimits(undefined, { usd: 0.4, at: "x", spentUsd: 1 })).toEqual({ approvalCapMicros: usd(1.5) });
+    expect(spendLimits(undefined, undefined)).toEqual({});
+  });
+
+  it("tavan 1,25 kat, sente yukarı; soru en az durdurulan çağrı kadar", () => {
+    const request = costRequestOf(new CostApprovalRequiredError("p:paid", "tts", usd(0.333), usd(0.1), undefined, ["p:unknown"]), { usd: 0.01, unknownProviders: ["p:unknown", "q"] });
+    expect(request).toMatchObject({ usd: 0.34, spentUsd: 0.1, ceilingUsd: 0.43, providerId: "p:paid", unknownProviders: ["p:unknown", "q"] });
+    expect(approvalCapUsd({ usd: request.usd, at: "x", spentUsd: request.spentUsd })).toBeCloseTo(0.53);
+  });
+
+  it("bekleyen soru yoksa ya da tutar değiştiyse onay yazılmaz", () => {
+    const request = { usd: 0.4, at: "x", spentUsd: 0, providerId: "p", ceilingUsd: 0.5, unknownProviders: [] };
+    expect(() => approvalFor(undefined, request)).toThrow();
+    expect(() => approvalFor("cost", undefined)).toThrow();
+    expect(() => approvalFor("cost", request, 0.39)).toThrow();
+    expect(approvalFor("cost", request, 0.4)).toMatchObject({ usd: 0.4, spentUsd: 0 });
+    expect(approvalFor("cost", request)).toMatchObject({ usd: 0.4 });
+  });
+});
+
+describe("bölüm: sınır yazılmamış", () => {
+  it("ücretli sağlayıcı onaysız hiç çağrılmaz; devam ettirmek ve baştan almak da çağırmaz; onaydan sonra bir kez sorulmuş olur", async () => {
+    const { h, state, voice, ledger } = episode([paid()]);
+    const id = await h.seed(state);
+
+    await voice(id);
+    let now = await h.load(id);
+    expect(calls).toEqual([]);
+    expect(ledger.entries.filter((e) => e.capability !== "llm")).toEqual([]);
+    expect(now.waitingFor).toBe("cost");
+    expect(now.costRequest).toMatchObject({ providerId: "p:paid", spentUsd: 0, retry: ["episode", "run", id, "--only", "voice"] });
+    expect(now.costRequest!.usd).toBeCloseTo(2.3);
+
+    // Aynı işi yeniden çalıştırmak (devam ettirme) ve aşamayı baştan almak onay yerine geçmez.
+    await h.pipeline.run(id, { only: "voice" });
+    await h.pipeline.run(id, { from: "voice", until: "voice" });
+    expect(calls).toEqual([]);
+
+    await approve(h, id);
+    await voice(id);
+    now = await h.load(id);
+    expect(calls).toEqual(["p:paid", "p:paid"]); // sahne başına bir çağrı, yeni soru yok
+    expect(now.waitingFor).toBeUndefined();
+    expect(now.done.voice).toBeTruthy();
+    expect(now.costApproval!.usd).toBeCloseTo(2.3);
+  });
+
+  it("onaylanan tavanı aşacak çağrı yapılmaz, yeniden sorulur", async () => {
+    const { h, state, voice } = episode([paid()]);
+    state.costApproval = { usd: 1, at: "x" };
+    const id = await h.seed(state);
+    await voice(id);
+    const now = await h.load(id);
+    expect(calls).toEqual(["p:paid"]); // ikinci sahne tavanı (1,25) aşardı
+    expect(now.waitingFor).toBe("cost");
+    expect(now.costRequest!.spentUsd).toBeCloseTo(1);
+  });
+
+  it("onay sorulurken bayat tutar onaylanamaz", async () => {
+    const { h, state, voice } = episode([paid()]);
+    const id = await h.seed(state);
+    await voice(id);
+    const now = await h.load(id);
+    expect(() => approveCost(now, now.costRequest!.usd + 0.01)).toThrow();
+    expect(now.costApproval).toBeUndefined();
+  });
+
+  it("ücretsiz ve fiyat bildirmeyen iş hiç sormaz", async () => {
+    for (const make of [free, unknown]) {
+      calls.length = 0;
+      const { h, state, voice } = episode([make()]);
+      const id = await h.seed(state);
+      await voice(id);
+      expect(calls).toHaveLength(2);
+      expect((await h.load(id)).waitingFor).toBeUndefined();
+    }
+  });
+
+  it("eski işin yazılı sınırı onaydır: sorulmaz, sınırı aşan çağrı yapılmaz", async () => {
+    const ok = episode([paid()], { budgetUsd: 5 });
+    const id = await ok.h.seed(ok.state);
+    await ok.voice(id);
+    expect(calls).toHaveLength(2);
+    expect((await ok.h.load(id)).waitingFor).toBeUndefined();
+
+    calls.length = 0;
+    const tight = episode([paid()], { budgetUsd: 0.5 });
+    const second = await tight.h.seed(tight.state);
+    await expect(tight.voice(second)).rejects.toThrow();
+    expect(calls).toEqual([]);
+  });
+
+  it("yedeğe geçiş de onaysız ücretli çağrı yapmaz", async () => {
+    const gateway = new MediaGateway({
+      providers: [provider("p:free", { unit: "free" }, { fail: true }), paid()],
+      store: new MemStore(),
+      ledger: new InMemoryLedger(),
+      routing: () => ({ order: ["p:free", "p:paid"] }),
+    });
+    await expect(
+      gateway.generate({ capability: "tts", quality: "standard", text: "a" } as never, { policy: { tier: "economy" }, episodeId: "e" }),
+    ).rejects.toBeInstanceOf(CostApprovalRequiredError);
+    expect(calls).toEqual(["p:free"]);
+  });
+
+  it("seslendirme sağlayıcısı görev sırasından seçilir; sırada olmayan hiç denenmez", async () => {
+    const { h, state, voice } = episode([provider("p:other", { unit: "free" }, { quality: 0.99 }), provider("p:listed", { unit: "free" }, { quality: 0.1 })], {
+      routing: () => ({ order: ["p:listed"] }),
+    });
+    const id = await h.seed(state);
+    await voice(id);
+    expect(calls).toEqual(["p:listed", "p:listed"]);
+  });
+
+  it("'Olmazsa denenecek' listesindeki ücretli servis de onaysız çağrılmaz", async () => {
+    const store = new MemStore();
+    const gateway = new MediaGateway({
+      providers: [provider("p:free", { unit: "free" }, { fail: true }), paid()],
+      store,
+      ledger: new InMemoryLedger(),
+    });
+    await expect(
+      gateway.generate({ capability: "tts", quality: "standard", text: "a" } as never, { policy: { tier: "economy" }, fallbackProviderIds: ["p:paid"], episodeId: "e" }),
+    ).rejects.toBeInstanceOf(CostApprovalRequiredError);
+    expect(calls).not.toContain("p:paid");
+  });
+});
+
+describe("medya işi (fotoğraf): sınır yazılmamış", () => {
+  async function photo() {
+    const store = new MemStore();
+    const ledger = new InMemoryLedger();
+    const gateway = new MediaGateway({ providers: [provider("p:paid", PAID, { capabilities: ["t2i"] })], store, ledger });
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Onaysız");
+    const work = await repo.createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Bir sandalye" }));
+    const run = async () => runWork(store, (await repo.getWork(project.id, work.id))!, PhotoWorkModule({ store, gateway }));
+    return { store, repo, project, work, run, load: async () => (await repo.getWork(project.id, work.id))! };
+  }
+
+  it("durur ve sorar; devam ettirmek ücretli çağrı yapmaz; onaydan sonra bir kez çağırır ve sormaz", async () => {
+    const p = await photo();
+    await p.run();
+    let now = await p.load();
+    expect(calls).toEqual([]);
+    expect(now.waitingFor).toBe("cost");
+    expect(now.costRequest).toMatchObject({ providerId: "p:paid", usd: 0.2, ceilingUsd: 0.25 });
+
+    await p.run();
+    expect(calls).toEqual([]);
+
+    await expect(approveWorkCost(p.store, p.project.id, p.work.id, 0.19)).rejects.toThrow();
+    await approveWorkCost(p.store, p.project.id, p.work.id, 0.2);
+    await p.run();
+    now = await p.load();
+    expect(calls).toEqual(["p:paid"]);
+    expect(now.waitingFor).not.toBe("cost");
+    expect(now.input.costApproval).toMatchObject({ usd: 0.2 });
+  });
+
+  it("projesiz üretim de onaysız ve sınırsız ücretli sağlayıcıyı çağırmaz", async () => {
+    const store = new MemStore();
+    const gateway = new MediaGateway({ providers: [provider("p:paid", PAID, { capabilities: ["t2i"] })], store, ledger: new InMemoryLedger() });
+    const repo = new ProjectRepo(store);
+    const inbox = await getInboxProject(store);
+    const work = await repo.createWork(inbox.id, "photo", PhotoWorkInput.parse({ prompt: "Bir sandalye" }));
+    const run = async () => runWork(store, (await repo.getWork(inbox.id, work.id))!, PhotoWorkModule({ store, gateway }));
+    await run();
+    await run();
+    expect(calls).toEqual([]);
+    expect((await repo.getWork(inbox.id, work.id))!.waitingFor).toBe("cost");
+    await approveWorkCost(store, inbox.id, work.id, 0.2);
+    await run();
+    expect(calls).toEqual(["p:paid"]);
+  });
+
+  it("bekleyen soru yokken onay reddedilir; olmayan iş bulunamaz", async () => {
+    const p = await photo();
+    await expect(approveWorkCost(p.store, p.project.id, p.work.id)).rejects.toThrow();
+    await expect(approveWorkCost(p.store, p.project.id, "yok")).rejects.toMatchObject({ ysHttpStatus: 404 });
+    expect(calls).toEqual([]);
+  });
+
+  it("onaydan sonra iş başlatılamazsa onay kalır ve hata olduğu gibi yükselir", async () => {
+    const p = await photo();
+    await p.run();
+    const deps = { store: p.store, getJob: () => undefined, startJob: async () => { throw "başlatılamadı"; } };
+    await expect(handleProjectWorkAction(deps, p.project.id, p.work.id, { action: "approve-cost" })).rejects.toBe("başlatılamadı");
+    expect((await p.load()).input.costApproval).toMatchObject({ usd: 0.2 });
+  });
+
+  it("kalan çağrı sayısını bilmeyen iş türünde durdurulan çağrının tutarı sorulur", async () => {
+    const p = await photo();
+    const { paidCalls: _count, ...module } = PhotoWorkModule({ store: p.store, gateway: new MediaGateway({ providers: [provider("p:paid", PAID, { capabilities: ["t2i"] })], store: p.store, ledger: new InMemoryLedger() }) });
+    await runWork(p.store, await p.load(), module);
+    expect((await p.load()).costRequest).toMatchObject({ usd: 0.2 });
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("sınır zorunluluğu (MCP)", () => {
+  const providers = [provider("p:paid", PAID, { capabilities: ["t2i", "i2i_multiref"] })];
+
+  it("sınır yazılmamış işi reddeder; Stüdyo yolunda kabul eder", () => {
+    const photo = { prompt: "Bir sandalye" };
+    expect(() => validateWorkCreateInput("photo", "p1", photo, providers, 5, true)).toThrow();
+    expect(validateWorkCreateInput("photo", "p1", photo, providers, 5)).toMatchObject(photo);
+    const asset = { projectId: "p1", assetType: "item", names: ["kılıç"], count: 1, styleDescription: "piksel" };
+    expect(() => validateWorkCreateInput("game-asset", "p1", asset, providers, 5, true)).toThrow(/sınır|limit/i);
+    expect(validateWorkCreateInput("game-asset", "p1", { ...asset, costApproval: { usd: 9, at: "x" } }, providers)).not.toHaveProperty("costApproval");
+  });
+});
+
+describe("kalan ücretli medya: döküm ve anlatım sesi", () => {
+  const gateway = (...providers: ProviderAdapter[]) => ({ providers, routeOf: async () => undefined });
+  const stt = () => provider("p:stt", { unit: "per_second", usd: 0.01 }, { capabilities: ["stt"] });
+  const speech = (capability: "tts" | "tts_timestamps", price: PriceRule = { unit: "per_1k_chars", usd: 1 }) => provider(`p:${capability}`, price, { capabilities: [capability] });
+  const stateOf = (input: object, extra: object = {}) => makeState(input as never, extra as never);
+
+  it("YouTube: döküm istendiyse ve yapılmadıysa sorulur", async () => {
+    const video = { youtube: { video: { audio: true, durationMs: 100_000 } } };
+    expect((await remainingPaid(stateOf({ youtube: { url: "u" } }, video), gateway(stt()))).usd).toBeCloseTo(1);
+    expect((await remainingPaid(stateOf({ youtube: { url: "u", transcribe: false } }, video), gateway(stt()))).usd).toBe(0);
+    expect((await remainingPaid(stateOf({ youtube: { url: "u" } }, {}), gateway(stt()))).usd).toBe(0);
+  });
+
+  it("kendi görüntüsü: taranmamış sesli kaynağın dökümü ve anlatım; fiyat bildirmeyen servis adıyla döner", async () => {
+    const footage = {
+      transcribe: true,
+      narration: true,
+      sources: [
+        { id: "f1", audio: true, durationMs: 10_000 },
+        { id: "f2", audio: false, durationMs: 10_000 },
+        { id: "f3", audio: true, durationMs: 10_000 },
+      ],
+    };
+    const state = stateOf({ footage, lang: "xx-YY", targetSec: 60 }, { footageScan: { f3: {} } });
+    // Zaman damgalı ses sağlayıcısı yoksa düz seslendirmeyle tahmin edilir: 60 sn x 140 kelime.
+    const plain = await remainingPaid(state, gateway(stt(), speech("tts")));
+    expect(plain.usd).toBeGreaterThan(0.1);
+    const unpriced = await remainingPaid(state, gateway(stt(), speech("tts", { unit: "unknown" })));
+    expect(unpriced).toEqual({ usd: expect.closeTo(0.1), unknownProviders: ["p:tts"] });
+    expect(await remainingPaid(stateOf({ footage: { sources: [] } }), gateway(stt()))).toEqual({ usd: 0, unknownProviders: [] });
+    // Seslendirme sağlayıcısı hiç yoksa tahmine bir şey eklenmez.
+    expect((await remainingPaid(state, gateway(stt()))).usd).toBeCloseTo(0.1);
+  });
+
+  it("hareketli grafik: anlatım metninden hesaplanır; sesi biten sorulmaz", async () => {
+    const input = { motion: { narration: true } };
+    const script = { ...SCRIPT, scenes: [scene("s1", "x".repeat(1000))] };
+    expect((await remainingPaid(stateOf(input, { script }), gateway(speech("tts_timestamps")))).usd).toBeCloseTo(1);
+    expect((await remainingPaid(stateOf(input, { script, done: { voice: "t" } }), gateway(speech("tts_timestamps")))).usd).toBe(0);
+  });
+});
+
+describe("tahmin: aday yoksa nedeni, bilinen tutar yoksa boş", () => {
+  const request = { capability: "tts", quality: "standard", text: "a" } as never;
+
+  it("sıradaki servisler bağlı değilse bunu söyler", () => {
+    const quote = quoteRequest({ providers: [paid()], routing: () => ({ order: [] }) }, request, { tier: "economy" });
+    expect(quote.top).toBeUndefined();
+    expect(JSON.stringify(quote.reason)).toContain("gw.noSelected");
+  });
+
+  it("yalnız fiyat bildirmeyen servis varsa toplam $0 yazılmaz", () => {
+    const models = Object.fromEntries(Object.keys(AGENT_ROLES).map((role) => [role, "acp:agy:x"]));
+    const providers = [provider("p:unknown", { unit: "unknown" }, { capabilities: ["t2i", "i2i_multiref", "tts", "tts_timestamps", "i2v"] })];
+    const estimate = estimateEpisode(makeState(), { providers, latency: {}, models });
+    expect(estimate).toMatchObject({ usd: null, totalUsd: 0, priceKnown: false, unknownProviders: ["p:unknown"] });
+  });
+});
+
+describe("iş türlerinin kalan ücretli çağrı sayısı", () => {
+  const work = (input: object, extra: object = {}) => ({ input, ...extra }) as never;
+
+  it("karakter: üretilmemiş görünüm kadar", () => {
+    const module = CharacterWorkModule({} as never);
+    const all = module.paidCalls!(work({}));
+    expect(all).toBeGreaterThan(1);
+    expect(module.paidCalls!(work({ generatedCount: 2 }))).toBe(all - 2);
+  });
+
+  it("oyun görseli: bitmemiş öğe kadar", () => {
+    const module = GameAssetWorkModule({} as never);
+    expect(module.paidCalls!(work({ count: 4 }))).toBe(4);
+    expect(module.paidCalls!(work({ count: 4 }, { items: [{ status: "done" }, { status: "review" }, { status: "failed" }] }))).toBe(2);
+  });
+
+  it("fotoğraf: çözülen istem eksi geçen çıktı", () => {
+    const module = PhotoWorkModule({} as never);
+    expect(module.paidCalls!(work({}))).toBe(1);
+    expect(module.paidCalls!(work({ resolvedPrompts: ["a", "b", "c"] }))).toBe(3);
+    const output = { index: 0, prompt: "a", fileKey: "k", mimeType: "image/png", providerId: "p", costMicros: 0, cacheHit: false };
+    expect(module.paidCalls!(work({ resolvedPrompts: ["a", "b", "c"], photoOutputs: [output, { ...output, index: 1, passed: false }] }))).toBe(2);
+  });
+});
+
+describe("azami sınır (MCP)", () => {
+  it("azami tanımlıysa sınırsız iş reddedilir", () => {
+    expect(() => enforceMaxBudget(undefined, 5)).toThrow();
+    expect(() => enforceMaxBudget(6, 5)).toThrow();
+    expect(() => enforceMaxBudget(5, 5)).not.toThrow();
+    expect(() => enforceMaxBudget(undefined, undefined)).not.toThrow();
+  });
+});

@@ -3,6 +3,7 @@
 import { RotateCcw } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { limitOf } from "../../../lib/limit";
 import { useI18n } from "../../locale-provider";
 
 /** Hatalı veya yarıda kalmış fotoğraf işi için proje detayında satır içi yeniden deneme düğmesi. */
@@ -29,11 +30,7 @@ export function PhotoRetryButton({
   const [error, setError] = useState("");
 
   async function retry() {
-    const budgetUsd = needsBudget ? Number(budget) : initialBudgetUsd!;
-    if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) {
-      setError(t("photo.budgetRequired"));
-      return;
-    }
+    const budgetUsd = needsBudget ? limitOf(budget) : initialBudgetUsd!;
     setBusy(true);
     setError("");
     try {
@@ -69,7 +66,7 @@ export function PhotoRetryButton({
             step="0.01"
             value={budget}
             onChange={(e) => setBudget(e.target.value)}
-            placeholder="1.00"
+            placeholder={t("limit.none")}
             className="field w-28 py-1 text-xs"
           />
         )}

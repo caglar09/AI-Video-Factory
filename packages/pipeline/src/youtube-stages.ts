@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { CostApprovalRequiredError } from "@ys/media-gateway";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -115,7 +116,7 @@ export function youtubeStages(ctx: FootageContext): Record<Stage, StageFn> {
           words = res.words ?? [];
           if (words.length) source = "stt";
         } catch (e) {
-          if (opts.signal?.aborted) throw e;
+          if (opts.signal?.aborted || e instanceof CostApprovalRequiredError) throw e;
           ctx.log(msg("log.youtube.sttSkipped", { error: errorText(e) }));
         }
       }

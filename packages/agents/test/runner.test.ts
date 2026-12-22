@@ -36,6 +36,12 @@ describe("runStructured", () => {
     expect(schema).toMatchObject({ type: "object", required: ["title", "n"] });
   });
 
+  it("görevin yazılı modelleri silinmişse varsayılan modele düşmeden açık hata verir", async () => {
+    const queryFn = vi.fn();
+    await expect(runStructured(call, { queryFn: queryFn as never, models: { test: "missing:script" } as never })).rejects.toMatchObject({ text: { key: "agent.routingMissing" } });
+    expect(queryFn).not.toHaveBeenCalled();
+  });
+
   it("rol için katalogdaki çağrı başına model seçimini uygular", async () => {
     const seen: { options?: unknown } = {};
     const result = await runStructured({ ...call, name: "art-director", modelOverride: "claude-haiku-5-5" }, {

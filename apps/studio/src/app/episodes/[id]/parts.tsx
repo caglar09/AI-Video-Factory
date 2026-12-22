@@ -4,8 +4,9 @@ import type { EpisodeEstimate, EpisodeState, Gate, RunStatus, Stage } from "@ys/
 import { scenesBelow } from "@ys/core/rules";
 import { AlertTriangle, Check, CircleDashed, Hourglass, Loader2, PauseCircle } from "lucide-react";
 import type { ReactNode } from "react";
-import type { Formatters, MessageKey } from "../../../lib/i18n";
+import type { Formatters, MessageKey, Translate } from "../../../lib/i18n";
 import type { EpisodeResponse } from "../../../lib/types";
+import { spentText, unpricedRows } from "../../../lib/limit.ts";
 
 export const asset = (key: string) => `/api/assets/${key}`;
 export const stageKey = (s: string) => `stage.${s}` as MessageKey;
@@ -64,16 +65,16 @@ export function nextWork(data: EpisodeResponse) {
     affected.push(stage);
   }
   const rows = data.estimates[modeOf(state.input)].rows.filter(r => affected.includes(r.stage));
-  return { stages: affected, usd: rows.reduce((n, r) => n + r.costUsd, 0), seconds: rows.reduce((n, r) => n + r.seconds, 0),
+  return { stages: affected, usd: rows.reduce((n, r) => n + r.costUsd, 0), unpriced: unpricedRows(rows), seconds: rows.reduce((n, r) => n + r.seconds, 0),
     local: affected.length > 0 && affected.every(s => ["timeline", "render", "short"].includes(s)) };
 }
 
 /** Verilen aşamaların tahmini toplamı: "~$1.20 · ~4 dk". */
-export function costOf(est: EpisodeEstimate, stages: Stage[], { usd, duration }: Formatters): string {
+export function costOf(est: EpisodeEstimate, stages: Stage[], { usd, duration }: Formatters, t: Translate): string {
   const rows = est.rows.filter((r) => stages.includes(r.stage));
   const cost = rows.reduce((n, r) => n + r.costUsd, 0);
   const sec = rows.reduce((n, r) => n + r.seconds, 0);
-  return `~${usd(cost)} · ~${duration(sec)}`;
+  return `~${spentText(t, usd, cost, unpricedRows(rows))} · ~${duration(sec)}`;
 }
 
 /** Aşama ya da bölüm durumunun rengi ve simgesi; her yerde aynı dil. */

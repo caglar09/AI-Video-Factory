@@ -59,6 +59,8 @@ export interface FakeGateway {
   generate: Mock<(req: GenerationRequest, run: RunOptions) => Promise<any>>;
   plan: Mock<(req: GenerationRequest, policy?: unknown) => any[]>;
   quota: Mock<(providerId: string) => Promise<any>>;
+  routeOf: Mock<(capability: string) => Promise<any>>;
+  providers: unknown[];
   requests: { req: GenerationRequest; run: RunOptions }[];
 }
 
@@ -79,6 +81,8 @@ export function fakeGateway(store: MemStore): FakeGateway {
     }),
     plan: vi.fn((_req: GenerationRequest, _policy?: unknown): any[] => [{ adapter: { id: "tts:fake" } }]),
     quota: vi.fn(async (_id: string): Promise<any> => undefined),
+    routeOf: vi.fn(async (_capability: string): Promise<any> => undefined),
+    providers: [],
   };
   return gw;
 }

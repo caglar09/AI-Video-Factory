@@ -20,6 +20,10 @@ const fake = vi.hoisted(() => {
     gateways: [] as { opts: Record<string, unknown>; generated: [GenerationRequest, RunOptions][]; planned: [GenerationRequest, unknown][] }[],
     planResult: [] as { adapter: { id: string }; estimateMicros: number; score: number }[],
     imageBytes: undefined as Uint8Array | undefined,
+    /** Ağ geçidi bu dolu olduğunda üretim yerine onu fırlatır. */
+    generateError: undefined as Error | undefined,
+    /** Üretim sonucuna eklenir (fiyatı bilinmeyen sonuç gibi). */
+    generateExtra: {} as Record<string, unknown>,
     pipelines: [] as Record<string, unknown>[],
     dbUrls: [] as string[],
     dbRecords: [] as unknown[],
@@ -38,8 +42,9 @@ const fake = vi.hoisted(() => {
     }
     async generate(req: GenerationRequest, run: RunOptions) {
       this.generated.push([req, run]);
+      if (state.generateError) throw state.generateError;
       await this.opts.store?.put("assets/x.png", state.imageBytes ?? new Uint8Array([1, 2, 3]), "image/png");
-      return { providerId: "fake:p", costMicros: 1_250_000, cacheHit: false, files: [{ key: "assets/x.png", uri: "assets/x.png", mimeType: "image/png" }], words: req.capability === "tts" ? [{}, {}] : undefined };
+      return { providerId: "fake:p", costMicros: 1_250_000, cacheHit: false, files: [{ key: "assets/x.png", uri: "assets/x.png", mimeType: "image/png" }], words: req.capability === "tts" ? [{}, {}] : undefined, ...state.generateExtra };
     }
   }
   class FakePipeline {
@@ -58,6 +63,9 @@ const fake = vi.hoisted(() => {
     }
     async spent() {
       return 3_500_000;
+    }
+    async list() {
+      return [];
     }
     async record(e: unknown) {
       state.dbRecords.push(e);
@@ -132,7 +140,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "ys-cli-"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "4.5.6" }));
   process.chdir(dir);
-  Object.assign(fake.state, { providers: [], skipped: [], gateways: [], planResult: [], imageBytes: undefined, pipelines: [], dbUrls: [], dbRecords: [], curateCalls: 0 });
+  Object.assign(fake.state, { providers: [], skipped: [], gateways: [], planResult: [], imageBytes: undefined, generateError: undefined, generateExtra: {}, pipelines: [], dbUrls: [], dbRecords: [], curateCalls: 0 });
   episodeMod.episodeCommand.mockReset();
   episodeMod.renderDemo.mockReset();
   doctorMod.doctorCommand.mockClear();
@@ -240,6 +248,47 @@ describe("yardım, sürüm ve listeler", () => {
     expect(r.out.split("\n")).toHaveLength(STYLE_PACKS.length);
     expect(r.out).toContain(`${"noir".padEnd(18)} karakter  -  çizildi`);
     expect(r.err).toContain("pipeline günlüğü");
+  });
+
+  it("sınır yazılmamış iş onay beklerken nasıl onaylanacağını söyler; approve-cost onayı yazar", async () => {
+    const { CostApprovalRequiredError } = await import("@ys/media-gateway");
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Onay CLI");
+    fake.state.generateError = new CostApprovalRequiredError("fake:p", "t2i", 200_000, 0, undefined, []);
+    const asked = await cli("photo", "new", project.id, "--prompt", "A chair");
+    expect(asked.code, asked.fail).toBe(0);
+    const work = (await repo.listWorks(project.id))[0]!;
+    expect(work.waitingFor).toBe("cost");
+    expect(JSON.parse(asked.out).waitingFor).toBe("cost");
+    expect(asked.err).toContain(`⏸ Harcama onayı bekleniyor: yaklaşık $0.2000  →  pnpm ys photo approve-cost ${project.id} ${work.id}`);
+
+    expect((await cli("photo", "approve-cost", project.id)).fail).toBe("Kullanım: photo approve-cost <proje> <iş>");
+    const approved = await cli("photo", "approve-cost", project.id, work.id);
+    expect(approved.code, approved.fail).toBe(0);
+    expect(approved.out).toContain(`Harcama onaylandı: $0.2000  →  pnpm ys photo run ${project.id} ${work.id}`);
+    expect((await repo.getWork(project.id, work.id))?.input.costApproval).toMatchObject({ usd: 0.2 });
+    // Onaydan sonraki koşu tavanı ağ geçidine verir.
+    fake.state.generateError = undefined;
+    await cli("photo", "run", project.id, work.id);
+    expect(lastGateway().generated[0]![1].approvalCapMicros).toBe(250_000);
+    // Bekleyen soru kalmayınca onay reddedilir.
+    expect((await cli("photo", "approve-cost", project.id, work.id)).code).toBe(1);
+  });
+
+  it("approve-cost karakter ve oyun görseli işlerinde de aynı kullanımı ve denetimi uygular", async () => {
+    for (const command of ["character", "game-asset"]) {
+      expect((await cli(command, "approve-cost", "p")).fail).toBe(`Kullanım: ${command} approve-cost <proje> <iş>`);
+      expect((await cli(command, "approve-cost", "p", "w")).code).toBe(1);
+    }
+    expect((await cli("character", "new", "p")).fail).toContain("--character <id>");
+  });
+
+  it("providers fiyat bildirmeyen servisi sayı göstermeden yazar", async () => {
+    fake.state.providers = [provider({ id: "omni:flux", price: { unit: "unknown" } })];
+    const r = await cli("providers");
+    expect(r.out).toMatch(/omni:flux\s+q=0\.75 {2}fiyat bildirmiyor/);
+    expect(r.out).not.toContain("$0");
   });
 
   it("providers fiyatı, kaliteyi ve atlananları gösterir", async () => {
@@ -408,7 +457,11 @@ describe("üretim komutları", () => {
     const repo = new ProjectRepo(store);
     const project = await repo.create("Bad game input");
     expect((await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--max-cost-usd", "1")).code).toBe(1);
-    expect((await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art")).fail).toContain("iş başı ücretli görsel tavanı");
+    // Sınır isteğe bağlı: yazılmazsa iş açılır ve sağlayıcı çağrısına tavan verilmez (ağ geçidi ücretliyi sorar).
+    await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art");
+    const uncapped = (await repo.listWorks(project.id)).find((w) => w.kind === "game-asset" && w.input.maxCostMicroUsd === undefined);
+    expect(uncapped).toBeDefined();
+    expect(lastGateway().generated[0]![1].budgetCapMicros).toBeUndefined();
     const photo = await repo.createWork(project.id, "photo", {});
     expect((await cli("game-asset", "run", project.id, photo.id)).fail).toBe(`Oyun varlığı işi bulunamadı: ${photo.id}`);
     expect((await cli("game-asset", "run", project.id, "missing")).fail).toBe("Oyun varlığı işi bulunamadı: missing");
@@ -485,17 +538,18 @@ describe("üretim komutları", () => {
   it("photo validates a new work input before it is stored", async () => {
     const repo = new ProjectRepo(new FsAssetStore(join(dir, ".data", "assets")));
     const project = await repo.create("Invalid input");
-    const missingCap = await cli("photo", "new", project.id, "--prompt", "A chair");
-    expect(missingCap.code).toBe(1);
-    expect(missingCap.fail).toContain("bütçe tavanı girin");
-    expect(await repo.listWorks(project.id)).toEqual([]);
     const result = await cli("photo", "new", project.id, "--mode", "batch");
     expect(result.code).toBe(1);
     expect(await repo.listWorks(project.id)).toEqual([]);
     expect(lastGateway().generated).toHaveLength(0);
+    // Sınırsız iş açılır; tavan verilmediği için ücretli çağrıyı ağ geçidi onaya çevirir.
+    const uncapped = await cli("photo", "new", project.id, "--prompt", "A chair");
+    expect(uncapped.code, uncapped.fail).toBe(0);
+    expect((await repo.listWorks(project.id))[0]?.input).not.toHaveProperty("budgetUsd");
+    expect(lastGateway().generated[0]![1].budgetCapMicros).toBeUndefined();
   });
 
-  it("resumes legacy uncapped photo work without a Zod error or provider call", async () => {
+  it("resumes legacy uncapped photo work without a Zod error and without inventing a cap", async () => {
     const store = new FsAssetStore(join(dir, ".data", "assets"));
     const repo = new ProjectRepo(store);
     const project = await repo.create("Legacy uncapped");
@@ -503,10 +557,9 @@ describe("üretim komutları", () => {
 
     const result = await cli("photo", "run", project.id, work.id);
 
-    expect(result.code).toBe(1);
-    expect(result.fail).toContain("bütçe tavanı girin");
+    expect(result.code, result.fail).toBe(0);
     expect(result.fail).not.toContain("ZodError");
-    expect(fake.state.gateways.at(-1)?.generated).toHaveLength(0);
+    expect(lastGateway().generated[0]![1].budgetCapMicros).toBeUndefined();
   });
 
   it("photo refuses to run a different work kind", async () => {
@@ -542,6 +595,11 @@ describe("üretim komutları", () => {
     expect(result.code, result.fail).toBe(0);
     const work = JSON.parse(result.out) as { workId: string; done: Record<string, string> };
     expect(work.done).toMatchObject({ review: expect.any(String) });
+    // Sınır verilmezse iş sınırsız kaydedilir; ücretli çağrı onay sorar.
+    const unlimited = await cli("character", "new", project.id, "--character", character.id, "--only", "review");
+    expect(unlimited.code, unlimited.fail).toBe(0);
+    const unlimitedId = (JSON.parse(unlimited.out) as { workId: string }).workId;
+    expect((await new ProjectRepo(store).getWork(project.id, unlimitedId))?.input.budgetUsd).toBeUndefined();
     const completed = await new ProjectRepo(store).createWork(project.id, "character", { characterId: character.id, budgetUsd: 2 });
     completed.done = Object.fromEntries(["brief", "identity", "references", "generate", "review"].map((stage) => [stage, now]));
     await new ProjectRepo(store).saveWork(completed);
@@ -588,7 +646,6 @@ describe("üretim komutları", () => {
     const repo = new ProjectRepo(store);
     const project = await repo.create("Invalid character CLI");
     const character = await new CharacterRepository(store).create({ name: "Mina", description: "Blue jacket" });
-    expect((await cli("character", "new", project.id, "--character", character.id)).code).toBe(1);
     expect((await cli("character", "run", project.id)).code).toBe(1);
     expect((await cli("character", "unknown")).code).toBe(1);
     const photo = await repo.createWork(project.id, "photo", { mode: "single", prompt: "x", budgetUsd: 1 });
@@ -746,11 +803,10 @@ describe("üretim komutları", () => {
     expect(lastGateway().generated[0]![0]).toMatchObject({ capability: "music" });
   });
 
-  it("bölümsüz --budget ve geçersiz bütçe reddedilir", async () => {
-    const noEp = await cli("sfx", "--budget", "3");
-    expect(noEp.code).toBe(1);
-    expect(noEp.fail).toBe("--budget için --episode <id> de gerekli");
-    expect(fake.state.gateways.at(-1)?.generated ?? []).toHaveLength(0);
+  it("bölümsüz --budget çağrı sınırıdır; geçersiz bütçe reddedilir", async () => {
+    const noEp = await cli("sfx", "--prompt", "kapı", "--budget", "3");
+    expect(noEp.code, noEp.fail).toBe(0);
+    expect(lastGateway().generated[0]![1].budgetCapMicros).toBe(3_000_000);
     expect((await cli("sfx", "--budget", "$5", "--episode", "e1")).fail).toBe("--budget pozitif bir sayı olmalı (ör. 2.5)");
   });
 
@@ -787,6 +843,56 @@ describe("bank --models", () => {
     expect((fake.state.pipelines.at(-1) as { agentDeps: { models?: unknown } }).agentDeps.models).toEqual({ "asset-gate": "claude-haiku-5-5" });
     expect((await cli("bank", "--models", "{bozuk")).code).not.toBe(0);
     expect((await cli("bank", "--models", JSON.stringify({ yok: "x" }))).code).not.toBe(0);
+  });
+});
+
+describe("fiyatı bilinmeyen harcama ve bölüm sınırı", () => {
+  it("cost fiyat bildirmeyen çağrıyı tutar diye yazmaz", async () => {
+    mkdirSync(join(dir, ".data"));
+    writeFileSync(join(dir, ".data", "ledger.jsonl"), JSON.stringify({ at: "t", providerId: "omni:x", capability: "t2i", estimateMicros: 0, cacheHit: false, requestHash: "h", priceKnown: false }) + "\n");
+    const r = await cli("cost");
+    expect(r.out).toMatch(/omni:x.*fiyat bildirmiyor/);
+    expect(r.out).not.toContain("$0.00");
+  });
+
+  it("--episode verilip --budget verilmeyince bölümün sınırı kullanılır; bölüm okunamazsa sınır yok", async () => {
+    const { EpisodeRepo } = await import("@ys/pipeline");
+    await new EpisodeRepo(new FsAssetStore(join(dir, ".data", "assets"))).save({ id: "lim", createdAt: "t", input: { topic: "x", lang: "tr", targetSec: 60, width: 1920, height: 1080, fps: 30, tier: "economy", aiClipRatio: 0, budgetUsd: 2 }, done: {}, approvals: {}, agentCostUsd: 0 } as never);
+    expect((await cli("image", "--prompt", "x", "--episode", "lim")).code).toBe(0);
+    expect(lastGateway().generated[0]![1].budgetCapMicros).toBe(2_000_000);
+    expect((await cli("image", "--prompt", "x", "--episode", "yok")).code).toBe(0);
+    expect(lastGateway().generated[0]![1].budgetCapMicros).toBeUndefined();
+  });
+
+  it("--episode ile bölümün harcama onayı kullanılır: tavan onayın tavanıdır", async () => {
+    const { EpisodeRepo } = await import("@ys/pipeline");
+    await new EpisodeRepo(new FsAssetStore(join(dir, ".data", "assets"))).save({ id: "ok", createdAt: "t", input: { topic: "x", lang: "tr", targetSec: 60, width: 1920, height: 1080, fps: 30, tier: "economy", aiClipRatio: 0 }, done: {}, approvals: {}, agentCostUsd: 0, costApproval: { at: "t", usd: 2, spentUsd: 1 } } as never);
+    expect((await cli("image", "--prompt", "x", "--episode", "ok")).code).toBe(0);
+    const options = lastGateway().generated[0]![1];
+    expect(options.budgetCapMicros).toBeUndefined();
+    expect(options.approvalCapMicros).toBe(3_500_000);
+  });
+
+  it("onay gerektiren tek çağrı --budget yolunu söyler", async () => {
+    const { CostApprovalRequiredError } = await import("@ys/media-gateway");
+    fake.state.generateError = new CostApprovalRequiredError("fake:p", "t2i", 200_000, 0, undefined, []);
+    const r = await cli("image", "--prompt", "x");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("--budget <USD>");
+  });
+
+  it("dry-run ve sonuç fiyatı bilinmeyen serviste sayı yazmaz", async () => {
+    const project = await new ProjectRepo(new FsAssetStore(join(dir, ".data", "assets"))).create("Unpriced");
+    fake.state.planResult = [{ adapter: { id: "omni:x", price: { unit: "unknown" } } as { id: string }, estimateMicros: 0, score: 1 }];
+    for (const args of [["photo", "new", project.id, "--prompt", "A chair", "--dry-run"], ["game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--dry-run"]]) {
+      const r = await cli(...args);
+      expect(r.code, r.fail).toBe(0);
+      expect(JSON.parse(r.out)).toMatchObject({ estimateMicroUsd: null, priceKnown: false, providers: [{ perItemMicroUsd: null }] });
+    }
+    fake.state.imageBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAE0lEQVQImWP4z8DAAMIQguH/fwAo6QT8hsFn7wAAAABJRU5ErkJggg==", "base64");
+    fake.state.generateExtra = { costMicros: 0, priceKnown: false };
+    const made = await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--max-cost-usd", "5");
+    expect(JSON.parse(made.out).paidImageCostMicroUsd).toBeNull();
   });
 });
 

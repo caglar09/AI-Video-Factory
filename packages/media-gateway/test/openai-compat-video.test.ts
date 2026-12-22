@@ -97,7 +97,8 @@ describe("OpenAiCompatVideoAdapter", () => {
     expect(paid.price).toEqual({ unit: "per_second", usd: 0.1 });
     const bad = new OpenAiCompatVideoAdapter(instance({ baseUrl: "nonsense", billing: { kind: "paid" } }), "m");
     expect(bad.local).toBe(false);
-    expect(bad.price).toEqual({ unit: "per_second", usd: 0 });
+    expect(bad.price).toEqual({ unit: "unknown" });
+    expect(bad.billing).toBe("paid");
   });
 
   it("senkron: base64 video", async () => {

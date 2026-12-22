@@ -9,6 +9,8 @@ import {
   usd,
   WORK_KINDS_BY_ID,
   type MessageLocale,
+  markUnpriced,
+  UNPRICED_LABEL,
 } from "@ys/core";
 import {
   attemptSummary,
@@ -138,6 +140,7 @@ async function waitForWorkRun(
         timedOut,
         status,
         waitingFor: work.waitingFor ?? null,
+        ...(work.costRequest ? { costRequest: work.costRequest } : {}),
         lastError: formatWorkLastError(work, locale),
         logs: deps.jobs.recentLogs(workId),
       };
@@ -223,7 +226,7 @@ export function registerPhase3ToolsAndResources(
     },
     async (uri) => {
       const page = await queryStudioGallery(deps.store, { kind: "all", limit: 100 });
-      const payload = redactValue(page);
+      const payload = redactValue(markUnpriced(page, UNPRICED_LABEL[locale]));
       return {
         contents: [
           {
@@ -265,7 +268,7 @@ export function registerPhase3ToolsAndResources(
           getProjectWorkDetail({ store: deps.store, episodeRepo: deps.repo, getJob: deps.jobs.get }, found.projectId, found.id),
           getWorkOutputs({ store: deps.store }, { workId: found.id, projectId: found.projectId }),
         ]);
-        const payload = redactValue({ ...detail, outputs });
+        const payload = redactValue(markUnpriced({ ...detail, outputs }, UNPRICED_LABEL[locale]));
         return {
           contents: [
             {
@@ -592,7 +595,7 @@ export function registerPhase3ToolsAndResources(
 
         // Tüm bütçe (YS_MCP_MAX_BUDGET_USD dahil), şema ve sağlayıcı doğrulamalarını General projesi
         // veya yeni karakter diske yazılmadan önce tamamla.
-        validateWorkCreateInput(args.kind, checkProjectId, candidateForCheck, deps.providers, deps.maxBudgetUsd);
+        validateWorkCreateInput(args.kind, checkProjectId, candidateForCheck, deps.providers, deps.maxBudgetUsd, true);
 
         const projectId = existingProject?.id ?? (await getInboxProject(deps.store)).id;
         const mergedInput = buildWorkCreateInput(args as unknown as Record<string, unknown>, projectId);
@@ -609,7 +612,7 @@ export function registerPhase3ToolsAndResources(
           },
           projectId,
           { kind: args.kind, input: mergedInput },
-          { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd },
+          { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd, requireLimit: true },
         );
 
         const waitResult =
@@ -658,7 +661,7 @@ export function registerPhase3ToolsAndResources(
             retryItems: args.retryItems,
             from: args.from,
           },
-          { startRun: true, maxBudgetUsd: deps.maxBudgetUsd },
+          { startRun: true, maxBudgetUsd: deps.maxBudgetUsd, requireLimit: true },
         );
         const waitResult =
           result.job !== null

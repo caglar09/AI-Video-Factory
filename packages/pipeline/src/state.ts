@@ -6,7 +6,7 @@ import type { RenderAuditSummary } from "./render-audit.ts";
 import type { StyleComparison, StyleReference, styleSamples } from "./style-comparison.ts";
 import type { ArchiveImage, ArchiveCandidate } from "@ys/core";
 import type { CastOut, LessonTarget, MotionMode, ScriptOut, ShotPlanOut, StoryOut, StyleBibleOut } from "@ys/agents";
-import type { AgentModelOverrides, Ambience, AssetCheck, BudgetTier, FlagSpec, LineStyle, MapSpec, MotionFilm, Msg, SceneBelow, ShotReviewRecord, Timeline, VectorShot, WordTiming } from "@ys/core";
+import type { AgentModelOverrides, CostApproval, CostRequest, Ambience, AssetCheck, BudgetTier, FlagSpec, LineStyle, MapSpec, MotionFilm, Msg, SceneBelow, ShotReviewRecord, Timeline, VectorShot, WordTiming } from "@ys/core";
 import { scenesBelow, stylePackOf } from "@ys/core";
 import type { FootageAssets, FootageCut, FootageInput, FootagePlan, FootageScan } from "./footage.ts";
 import type { YoutubeInput, YoutubeState } from "./youtube.ts";
@@ -64,10 +64,15 @@ export interface EpisodeInput {
   motionMode?: MotionMode;
   /** mixed modda AI video oranı. */
   aiClipRatio: number;
-  /** Bölüm harcama tavanı (USD). */
-  budgetUsd: number;
+  /**
+   * Kullanıcının yazdığı harcama sınırı (USD); onay sayılır. Yoksa ilk fiyatı bilinen ücretli çağrıdan önce tutar
+   * sorulur (`EpisodeState.costApproval`).
+   */
+  budgetUsd?: number;
   /** Video preset işinde isteğe bağlı sabit i2v sağlayıcısı. */
   providerId?: string;
+  /** "Olmazsa denenecek": bu bölümün klip yedekleri; doluysa görevin sırası yerine geçer. */
+  fallbackProviderIds?: string[];
   agentModels?: AgentModelOverrides;
   /** TTS ses kimliği (sağlayıcıya özgü). */
   voiceId?: string;
@@ -305,8 +310,12 @@ export interface EpisodeState {
   /** Sağlayıcının çıktıyı etkileyen ayarı (örn. karttaki ses); yarıda kalan bölümde değişirse iki ses karışır, uyarılır. */
   voiceSalt?: string;
   approvals?: Partial<Record<Gate, string>>;
-  /** Pipeline bir onay kapısında durduysa hangisi. */
-  waitingFor?: Gate;
+  /** Pipeline bir onay kapısında durduysa hangisi; "cost": harcama onayı bekleniyor (yeni bir kapı değildir). */
+  waitingFor?: Gate | "cost";
+  /** Sorulan ve henüz onaylanmamış tutar. */
+  costRequest?: CostRequest;
+  /** Verilen harcama onayı; tavanı `approvalCapMicros` hesaplar. */
+  costApproval?: CostApproval;
   agentCostUsd: number;
   style?: StyleBibleOut;
   story?: StoryOut;
