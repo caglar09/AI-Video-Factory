@@ -7,6 +7,7 @@ import sharp from "sharp";
 import { FsAssetStore } from "@ys/storage";
 import { addGalleryItem, ProjectRepo, listGallery, runWork } from "../src/works.ts";
 import { GameAssetWorkModule } from "../src/game-asset-work.ts";
+import { putSlotCard } from "./card-fixtures.ts";
 
 it("creates an item through the shared executor and persists it in the gallery", async () => {
   const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
@@ -306,4 +307,26 @@ it("keeps a clean real-alpha image ready for human review and tags an approved c
   await module.stages.transparency!(state, {});
   expect(state.items[0]).toMatchObject({ status: "review", transparencyStatus: "ready", transparencyIssues: [] });
   expect((await listGallery(store, { kind: "game-asset", projectId: project.id }))[0]?.tags).toEqual(expect.arrayContaining(["transparency:alpha", "qc:pass"]));
+});
+
+it("yalnız önden görünümlü kartla iş başlar; kusurlu görünüm referans olmaz", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-front-")));
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const { id, ids } = await putSlotCard(store, "Hero", [{ id: "front", color: "#c33" }, { id: "right", color: "#3c3", flawed: true }]);
+  const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["hero"], count: 1, styleDescription: "pixel art", characterIds: [id], maxCostMicroUsd: 100 });
+  const generate = vi.fn(async (_request: import("@ys/media-gateway").GenerationRequest) => { await store.put("generated/hero.png", new Uint8Array([9])); return { files: [{ key: "generated/hero.png", uri: "generated/hero.png", mimeType: "image/png" }], providerId: "fake", requestHash: "hash", costMicros: 0, cacheHit: false }; });
+  const module = GameAssetWorkModule({ store, gateway: { generate } });
+  await module.stages.brief!(state, {});
+  await module.stages.prompt!(state, {});
+  await module.stages.generate!(state, {});
+  const front = (await listGallery(store)).find((item) => item.id === ids.front)!;
+  expect(generate.mock.calls[0]![0].refs!.map((r) => [...r.bytes])).toEqual([[...(await store.get(front.key))!]]);
+
+  const unusable = await putSlotCard(store, "Villain", [{ id: "back", color: "#33c" }]);
+  const other = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["v"], count: 1, styleDescription: "pixel art", characterIds: [unusable.id], maxCostMicroUsd: 100 });
+  await expect(module.stages.brief!(other, {})).rejects.toThrow("Villain karakterinin gerçekçi görünümünde henüz görsel yok");
+  state.input.resolvedPrompts = ["x"];
+  await expect(module.stages.generate!({ ...state, input: { ...state.input, characterIds: [unusable.id] } }, {})).rejects.toThrow("Villain karakterinin");
+  await expect(module.stages.brief!({ ...state, input: { ...state.input, characterIds: ["yok"] } }, {})).rejects.toThrow("hazır gerçekçi görünümü yok");
 });

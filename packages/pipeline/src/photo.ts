@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { improvePhotoPrompt, type AgentDeps, type AgentError, type AgentResult, type PhotoPromptResult } from "@ys/agents";
-import { betterGate, gatePasses, LocalizedError, msg, parsePhotoWorkInput, PhotoWorkInput, QUALITY_GATE, stylePackOf, usd, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
+import { betterGate, gatePasses, LocalizedError, directionRefs, isCardUsable, msg, parsePhotoWorkInput, PhotoWorkInput, QUALITY_GATE, stylePackOf, usd, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
 import { CharacterRepository } from "./characters.ts";
 import { scoreCharacterImage, type CharacterWorkDependencies } from "./character-work.ts";
 import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkStageLogInput, type WorkState } from "./works.ts";
@@ -184,15 +184,16 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           for (const id of characterIds) {
             const found = await characters.get(id);
             const card = await characters.getIdentityCard(id);
-            if (!found || !card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
+            if (!found) throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
+            if (!isCardUsable(card)) throw new LocalizedError(msg("err.card.notReady", { name: found.name }));
             const qualityRefs: { data: Uint8Array; mimeType: string }[] = [];
-            const viewIds = [card.views.front, card.views.side, card.views.back].filter((value): value is string => Boolean(value));
-            for (const view of viewIds) {
+            const viewIds = directionRefs(card!).map((slot) => slot.itemId);
+            for (const [position, view] of viewIds.entries()) {
               const item = gallery.find((candidate) => candidate.id === view);
               const bytes = item && await deps.store.get(item.key);
               if (!item || !bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id: view }));
               qualityRefs.push({ data: bytes, mimeType: item.mimeType });
-              if ((characterIds.length === 1 && input.referenceItemIds.length === 0) || view === card.views.front) {
+              if ((characterIds.length === 1 && input.referenceItemIds.length === 0) || position === 0) {
                 generationRefs.push({ role: "character", bytes, mimeType: item.mimeType });
               }
             }

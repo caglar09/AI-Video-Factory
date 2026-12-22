@@ -5,6 +5,9 @@ import {
   LocalizedError,
   QUALITY_GATE,
   betterGate,
+  cardSlotsOf,
+  usableSlotsOf,
+  withCardSlots,
   gatePasses,
   msg,
   usd,
@@ -20,7 +23,10 @@ import { CharacterRepository } from "./characters.ts";
 
 const EXPRESSIONS = ["happy", "sad", "angry", "surprised"] as const;
 const POSES = ["standing", "walking", "sitting", "gesturing"] as const;
-const cardItemIds = (card: IdentityCard) => [card.views.front, card.views.side, card.views.back, ...card.expressions.map((x) => x.itemId), ...card.poses.map((x) => x.itemId)].filter((id): id is string => !!id);
+/** Referans olabilen kart görselleri, yuva sırasıyla. */
+const cardItemIds = (card: IdentityCard) => usableSlotsOf(card).map((slot) => slot.itemId);
+/** Üretim sırasındaki yan görünüş kartta Sağdan kutusuna yazılır. */
+const slotIdOf = (slot: { id: string }) => (slot.id === "side" ? "right" : slot.id);
 const allSlots = [
   { id: "front", kind: "view", label: "front", prompt: "front view, neutral expression" },
   { id: "side", kind: "view", label: "side", prompt: "side profile view, neutral expression" },
@@ -74,7 +80,8 @@ export async function scoreCharacterImage(
  */
 const refIdsOf = (referenceItemIds: string[], card: IdentityCard) => {
   const [firstPhoto, ...photos] = referenceItemIds;
-  return [...new Set([card.views.front, firstPhoto, ...cardItemIds(card), ...photos].filter((id): id is string => !!id))];
+  const front = usableSlotsOf(card).find((slot) => slot.slotId === "front")?.itemId;
+  return [...new Set([front, firstPhoto, ...cardItemIds(card), ...photos].filter((id): id is string => !!id))];
 };
 
 async function imagesFor(store: AssetStore, ids: string[]): Promise<{ items: GalleryItem[]; images: AgentImage[] }> {
@@ -93,16 +100,14 @@ async function imagesFor(store: AssetStore, ids: string[]): Promise<{ items: Gal
 }
 
 function assignItem(card: IdentityCard, slot: (typeof allSlots)[number], itemId: string): IdentityCard {
-  const updated = { ...card, views: { ...card.views }, expressions: [...card.expressions], poses: [...card.poses], updatedAt: new Date().toISOString() };
-  if (slot.kind === "view") updated.views[slot.id as "front" | "side" | "back"] = itemId;
-  else if (slot.kind === "expression") updated.expressions.push({ id: slot.id, label: slot.label, itemId });
-  else updated.poses.push({ id: slot.id, label: slot.label, itemId });
-  return CharacterIdentityCard.parse(updated);
+  const slotId = slotIdOf(slot);
+  const added = { slotId, group: slot.kind === "view" ? "direction" as const : slot.kind, label: slot.label, itemId };
+  return CharacterIdentityCard.parse(withCardSlots(card, [...cardSlotsOf(card).filter((s) => s.slotId !== slotId), added], new Date().toISOString()));
 }
 
+/** Kusurlu görsel de yuvayı doldurur: yeniden çizim bu aşamanın işi değil. */
 function hasSlot(card: IdentityCard, slot: (typeof allSlots)[number]): boolean {
-  if (slot.kind === "view") return Boolean(card.views[slot.id as "front" | "side" | "back"]);
-  return (slot.kind === "expression" ? card.expressions : card.poses).some((entry) => entry.id === slot.id);
+  return cardSlotsOf(card).some((entry) => entry.slotId === slotIdOf(slot));
 }
 
 interface SlotProgress {
@@ -190,7 +195,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
             card = assignItem(card, slot, bestItemId);
             await characters.saveIdentityCard(character.id, card);
             state.input.identityCardId = card.id;
-            state.input.generatedCount = cardItemIds(card).length;
+            state.input.generatedCount = cardSlotsOf(card).length;
             allProgress = { ...slotProgressOf(state) };
             delete allProgress[slot.id];
             state.input.identityProgress = allProgress;
@@ -298,7 +303,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
               card = assignItem(card, slot, bestItemId);
               await characters.saveIdentityCard(character.id, card);
               state.input.identityCardId = card.id;
-              state.input.generatedCount = cardItemIds(card).length;
+              state.input.generatedCount = cardSlotsOf(card).length;
               allProgress = { ...slotProgressOf(state) };
               delete allProgress[slot.id];
               state.input.identityProgress = allProgress;
@@ -311,7 +316,10 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
       review: async (state) => {
         const input = CharacterWorkInput.parse(state.input);
         const card = await new CharacterRepository(deps.store).getIdentityCard(input.characterId);
-        if (!card || card.expressions.length !== 4 || card.poses.length !== 4 || !card.views.front || !card.views.side || !card.views.back) {
+        // Soldan görünümü bu iş henüz çizmez; eski on bir yuva dolu olmalı.
+        const slots = card ? cardSlotsOf(card) : [];
+        const groupSize = (group: "expression" | "pose") => slots.filter((s) => s.group === group).length;
+        if (["front", "right", "back"].some((id) => !slots.some((s) => s.slotId === id)) || groupSize("expression") !== 4 || groupSize("pose") !== 4) {
           throw new LocalizedError(msg("err.character.cardIncomplete"));
         }
         // Hazır durumu, Stüdyo'daki açık insan onayı verir.

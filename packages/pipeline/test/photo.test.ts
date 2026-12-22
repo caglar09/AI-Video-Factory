@@ -9,6 +9,7 @@ import { FsAssetStore } from "@ys/storage";
 import { PhotoWorkModule } from "../src/photo.ts";
 import { addGalleryItem, listGallery, ProjectRepo, runWork, type WorkState } from "../src/works.ts";
 import { CharacterRepository } from "../src/characters.ts";
+import { putSlotCard } from "./card-fixtures.ts";
 
 const improveAgent = vi.hoisted(() => vi.fn(async (prompt: string, _deps?: unknown, hooks?: { signal?: AbortSignal; onResult?: (result: unknown) => void | Promise<void> }) => {
   await hooks?.onResult?.({ data: { prompt: `AI: ${prompt}` }, name: "art-director", model: "fake:cheap", costUsd: 0.02, durationMs: 5 });
@@ -248,7 +249,7 @@ describe("photo work module", () => {
     gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
   });
 
-  it("requires a ready card, resolves each referenced gallery item, skips passed persisted outputs and honors abort", async () => {
+  it("requires a front view, resolves each referenced gallery item, skips passed persisted outputs and honors abort", async () => {
     const s = store();
     const project = await new ProjectRepo(s).create("Card requirements");
     const character = await readyCharacter(s, project.id);
@@ -257,7 +258,7 @@ describe("photo work module", () => {
     const noCardCharacter = await new CharacterRepository(s).create({ name: "Ari", description: "Green hat" });
     const noCard = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Ari", characterId: noCardCharacter.id, budgetUsd: 1 }));
     await runWork(s, noCard, module, { until: "prompt" });
-    await expect(runWork(s, noCard, module, { only: "generate" })).rejects.toThrow("hazır gerçekçi görünümü yok");
+    await expect(runWork(s, noCard, module, { only: "generate" })).rejects.toThrow("Ari karakterinin gerçekçi görünümünde henüz görsel yok");
 
     const characters = new CharacterRepository(s);
     const card = await characters.getIdentityCard(character.id);
@@ -433,5 +434,28 @@ describe("photo work module", () => {
     expect(gateCalls).toBeGreaterThanOrEqual(4);
     await expect(PhotoWorkModule({ store: s, gateway }).stages.review!(work, { signal: undefined })).rejects.toThrow("kalite kapısını geçemedi");
     gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
+  });
+});
+
+describe("eksik ve kusurlu kartla fotoğraf", () => {
+  const sent = async (specs: Parameters<typeof putSlotCard>[2]) => {
+    const s = store();
+    const { id, ids } = await putSlotCard(s, "Mina", specs);
+    const work = await workFor(s, PhotoWorkInput.parse({ prompt: "Mina", characterIds: [id], budgetUsd: 1 }));
+    const gateway = fakeGateway(s);
+    await runWork(s, work, PhotoWorkModule({ store: s, gateway }), {});
+    const bytes = async (key: string) => [...(await s.get(key))!];
+    const gallery = new Map((await listGallery(s)).map((item) => [item.id, item]));
+    const expected = async (...slots: string[]) => Promise.all(slots.map((slot) => bytes(gallery.get(ids[slot]!)!.key)));
+    const refs = (gateway.generate.mock.calls as unknown as [{ refs: { bytes: Uint8Array }[] }][])[0]![0].refs.map((r) => [...r.bytes]);
+    return { refs, expected };
+  };
+  it("yalnız önden görünümlü, onaysız kartla iş çalışır ve yalnız ön görünüş gider", async () => {
+    const { refs, expected } = await sent([{ id: "front", color: "#c33" }]);
+    expect(refs).toEqual(await expected("front"));
+  });
+  it("kusurlu görünüm referans olmaz; sağ yoksa sol gider", async () => {
+    const { refs, expected } = await sent([{ id: "front", color: "#c33" }, { id: "right", color: "#3c3", flawed: true }, { id: "left", color: "#33c" }, { id: "back", color: "#cc3", flawed: true }]);
+    expect(refs).toEqual(await expected("front", "left"));
   });
 });

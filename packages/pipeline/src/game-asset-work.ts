@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { LocalizedError, msg, parseGameAssetProductionInput, stylePackOf } from "@ys/core";
+import { directionRefs, isCardUsable, LocalizedError, msg, parseGameAssetProductionInput, stylePackOf } from "@ys/core";
 import type { GenerationRequest, MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 import { CharacterRepository } from "./characters.ts";
@@ -27,7 +27,8 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
         for (const id of new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])])) {
           const character = await characters.get(id);
           const card = await characters.getIdentityCard(id);
-          if (!character || !card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
+          if (!character) throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
+          if (!isCardUsable(card)) throw new LocalizedError(msg("err.card.notReady", { name: character.name }));
         }
       },
       prompt: async (state) => {
@@ -49,10 +50,10 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
           const gallery = await listGallery(deps.store);
           for (const id of characterIds) {
             const card = await characters.getIdentityCard(id);
-            if (!card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
+            if (!isCardUsable(card)) throw new LocalizedError(msg("err.card.notReady", { name: (await characters.get(id))?.name ?? id }));
             // Tek karakterde üç görünüm (ön, yan, arka); çoklu karakterde yalnızca ön görünüm gönderilir.
-            const viewIds = (characterIds.length === 1 ? [card.views.front, card.views.side, card.views.back] : [card.views.front])
-              .filter((value): value is string => Boolean(value));
+            const views = directionRefs(card!).map((slot) => slot.itemId);
+            const viewIds = characterIds.length === 1 ? views : views.slice(0, 1);
             for (const referenceId of viewIds) {
               const item = gallery.find((candidate) => candidate.id === referenceId);
               const bytes = item && await deps.store.get(item.key);
