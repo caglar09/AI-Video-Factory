@@ -1331,10 +1331,10 @@ describe("/api/characters", () => {
 
   it("POST alanları doğrular, çizim işini CLI'ye verir; iş sürerken 409", async () => {
     for (const [body, error] of [
-      [{ name: "A" }, "Ad ve tarif gerekli (çizgi stili geçerli olmalı)"],
-      [{ name: 5, description: "d" }, "Ad ve tarif gerekli (çizgi stili geçerli olmalı)"],
+      [{ name: "A" }, "Ad ve tarif gerekli (çizgi biçimi geçerli olmalı)"],
+      [{ name: 5, description: "d" }, "Ad ve tarif gerekli (çizgi biçimi geçerli olmalı)"],
       [{ name: "A", description: "d", pack: "yok" }, "Bilinmeyen stil: yok"],
-      [{ name: "A", description: "d", pack: "flat-explainer", lineStyle: "kalın" }, "Ad ve tarif gerekli (çizgi stili geçerli olmalı)"],
+      [{ name: "A", description: "d", pack: "flat-explainer", lineStyle: "kalın" }, "Ad ve tarif gerekli (çizgi biçimi geçerli olmalı)"],
     ] as const) {
       const res = await characters.POST(post(body));
       expect(res.status).toBe(400);
