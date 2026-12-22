@@ -473,11 +473,11 @@ describe("game asset form", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Sprites", defaultCharacterIds: ["draft"] }, { id: "p2", name: "Other", defaultCharacterIds: ["draft", "mira"] }] }) : json({ characters: [{ id: "draft", name: "Taslak", identityCard: { status: "draft" } }, { id: "mira", name: "Mira", identityCard: { status: "ready" } }] })));
     renderIn(<GameAssetForm initialProjectId="p1" />);
     await screen.findByRole("option", { name: "Other" });
-    await waitFor(() => expect(screen.getByLabelText("Taslak")).toBeTruthy());
-    expect((screen.getByLabelText("Taslak") as HTMLInputElement).disabled).toBe(true);
-    expect((screen.getByLabelText("Taslak") as HTMLInputElement).checked).toBe(false);
+    await waitFor(() => expect(screen.getByRole("checkbox", { name: /Taslak/ })).toBeTruthy());
+    expect((screen.getByRole("checkbox", { name: /Taslak/ }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("checkbox", { name: /Taslak/ }) as HTMLInputElement).checked).toBe(false);
     fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
     expect((screen.getByLabelText("Mira") as HTMLInputElement).checked).toBe(true);
-    expect((screen.getByLabelText("Taslak") as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole("checkbox", { name: /Taslak/ }) as HTMLInputElement).checked).toBe(false);
   });
 });
