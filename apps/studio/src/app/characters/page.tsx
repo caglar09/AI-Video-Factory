@@ -14,12 +14,14 @@ export default async function CharactersPage({ searchParams }: { searchParams: P
   const [characters, list, { t }, shared] = await Promise.all([listLibraryCharacters(store()), repo().summaries(), getI18n(), characterRepo.list()]);
   const gallery = await listGallery(store()).catch(() => []);
   const keyOf = new Map(gallery.map((item) => [item.id, item.key]));
-  // Kartta, çizim yoksa kimlik kartının ön yüzü ya da ilk örnek fotoğraf gösterilir (boş kutu yerine).
+  // Kartta en iyi resim gösterilir: önce gerçekçi görünüm (ön yüz), sonra çizgi görünümü, sonra ilk örnek fotoğraf.
   const unified = await Promise.all(shared.map(async (character) => {
     const identityCard = await characterRepo.getIdentityCard(character.id);
-    const previewId = identityCard?.views.front ?? identityCard?.views.side ?? character.referenceItemIds[0];
-    const previewKey = previewId ? keyOf.get(previewId) : undefined;
-    return { ...character, identityCard, ...(previewKey ? { previewKey } : {}) };
+    const cardId = identityCard?.views.front ?? identityCard?.views.side;
+    const cardKey = cardId ? keyOf.get(cardId) : undefined;
+    const photoId = character.referenceItemIds[0];
+    const photoKey = photoId ? keyOf.get(photoId) : undefined;
+    return { ...character, identityCard, ...(cardKey ? { cardKey } : {}), ...(photoKey ? { photoKey } : {}) };
   }));
   return (
     <div className="grid gap-6">

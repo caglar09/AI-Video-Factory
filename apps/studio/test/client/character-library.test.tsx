@@ -13,7 +13,7 @@ vi.mock("../../src/app/characters/character-bank", () => ({ CharacterBank: () =>
 vi.mock("../../src/app/characters/character-studio", () => ({ CharacterStudio: (props: { hideList?: boolean; photoId?: string; onCreated?: (id: string) => void }) => <div data-testid="create-form" data-create-form="identity" data-hide-list={String(Boolean(props.hideList))} data-photo={props.photoId ?? ""}><button type="button" onClick={() => props.onCreated?.("mina 1")}>created</button></div> }));
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); router.refresh.mockClear(); router.push.mockClear(); });
-type LibraryChar = SharedCharacter & { identityCard: { status: "draft" | "ready" } | null; previewKey?: string };
+type LibraryChar = SharedCharacter & { identityCard: { status: "draft" | "ready" } | null; cardKey?: string; photoKey?: string };
 const studio = (id: string, extra: Partial<LibraryChar> = {}) => ({ id, name: id, description: `Appearance ${id}`, distinctive: [], source: { type: "studio" as const }, referenceItemIds: [], identityCard: null, ...extra });
 const draft = { id: "card", characterId: "mina", views: {}, expressions: [], poses: [], status: "draft" as const, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } satisfies CharacterIdentityCard;
 
@@ -180,9 +180,21 @@ describe("unified character library", () => {
   });
 
   it("shows the identity-card front instead of an empty box when there is no video drawing", () => {
-    const { container } = renderIn(<CharacterLibrary characters={[studio("mina", { previewKey: "gallery/blobs/front.png" }), studio("empty")]} />);
+    const { container } = renderIn(<CharacterLibrary characters={[studio("mina", { cardKey: "gallery/blobs/front.png" }), studio("empty")]} />);
     expect(screen.getByAltText("mina").getAttribute("src")).toBe("/api/assets/gallery/blobs/front.png");
     expect(container.querySelectorAll("div.h-44")).toHaveLength(1);
+  });
+
+  it("picks the best image: realistic look, then drawn look, then a sample photo", () => {
+    const drawn = { vector: { bankKey: "library/vector/character/mina.svg" } } as Partial<LibraryChar>;
+    renderIn(<CharacterLibrary characters={[
+      studio("a", { ...drawn, cardKey: "gallery/blobs/a-front.png", photoKey: "gallery/blobs/a-photo.png" }),
+      studio("b", { ...drawn, photoKey: "gallery/blobs/b-photo.png" }),
+      studio("c", { photoKey: "gallery/blobs/c-photo.png" }),
+    ]} />);
+    expect(screen.getByAltText("a").getAttribute("src")).toBe("/api/assets/gallery/blobs/a-front.png");
+    expect(screen.getByAltText("b").getAttribute("src")).toBe("/api/assets/library/vector/character/mina.svg");
+    expect(screen.getByAltText("c").getAttribute("src")).toBe("/api/assets/gallery/blobs/c-photo.png");
   });
 
   it("lists the character's own generation jobs with status and a log link, apart from where it is used", async () => {
