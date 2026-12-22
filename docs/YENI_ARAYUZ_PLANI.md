@@ -1781,7 +1781,7 @@ Yönlendirme, hedef ekran hazır olunca açılır: `/create/*` araç panelleri b
 - Yalnız elle denemede, fazın gerektirdiği kadar, **yazı üretimi** CLI üzerinden canlı denenebilir (abonelikli Claude ya da ACP; ücretli API anahtarıyla değil). Deneme örnek veri kökünde yapılır, köke `.env` ve `secrets.json` konmaz ve komut senaryoda durdurulur; ses, kadro ve sonrası çalıştırılmaz. Kullanılan komut kanıt klasörüne yazılır.
 - Gerçek `.data`, `secrets.json` ve `.env` açılmaz.
 - Metin TR ve EN olarak sözlükte; bileşende gömülü metin yok. Kod açıklamaları Türkçe.
-- Bir form alanı, komut ya da MCP aracı değişince ilgili `skills/*/SKILL.md` güncellenir, `pnpm skills:build` çalışır.
+- **MCP, CLI ve skill uyumu (kullanıcı isteği).** Her faz kendi değişikliğinin bunlara etkisini arar ve düzeltmeyi aynı PR'a koyar; F28'e bırakmaz. Etki sayılanlar: form alanı, durak ya da onay kapısı, eylem, durum adı, API ucu, adres, komut, araç, kaynak, şema, varsayılan değer. MCP aracı ya da şeması değişince `apps/mcp` testleri, komut değişince CLI testleri, davranış değişince ilgili `skills/*/SKILL.md` güncellenir ve `pnpm skills:build` çalışır. Var olan araç ve komutlar eski girdilerle çalışmaya devam eder; bozulacaksa durup sorulur. Devir notuna "MCP/CLI/skill etkisi" satırı yazılır, etki yoksa "yok" ve nedeni. PR incelemesi bu satırı koddan doğrular. Yalnız ekran anlatımı (`avf-browser-operator`) F28'de toplu yenilenir.
 - README değişirse iki dil birden.
 - Başka fazın alanına taşan sorun düzeltilmez, devir notuna yazılır. Kendi fazını engelliyorsa en küçük düzeltme yapılır ve not edilir.
 - Boş düğme bırakılmaz. Hedefi henüz hazır değilse bugünkü ekrana bağlanır ve devir notuna yazılır.
@@ -1801,6 +1801,7 @@ Beklenen görsel farklar: …
 Geçici bağlantılar: … → hangi faz değiştirecek
 Plandan sapmalar ve nedeni: …
 Bilinen sorunlar: …
+MCP/CLI/skill etkisi: … (yoksa "yok" ve nedeni)
 ```
 
 **Büyüklük ölçüsü.** Küçük: birkaç dosya. Orta: tek ekran ya da tek veri konusu. Büyük: bir oturumu doldurur. Çok büyük: bölme noktasından ikiye ayrılması beklenir. Zorluk, yanlış yapılırsa veri ya da var olan davranış bozulur mu sorusuna göredir.
@@ -3333,7 +3334,8 @@ flowchart LR
 5. Dar ekran turu: 360, 768, 1100 px. Erişilebilirlik turu: yalnız klavye, ekran okuyucu adları, karşıtlık, azaltılmış hareket.
 6. İki dilde 18 ekranın karşılaştırması; sonuçlar `docs/yeni-arayuz/sonuc/`.
 7. Kullanıcının verisinin KOPYASIYLA tam tur: `ys backup`, kopya kök, bütün ekranlar. Kopyayı kullanıcı verir ya da izin verir.
-8. `pnpm typecheck`, `pnpm test:coverage`, `pnpm studio:build`; `main` ile son birleştirme denemesi.
+8. MCP, CLI ve skill son denetimi: bütün MCP araçlarını, kaynaklarını ve CLI komutlarını servis katmanı ve `skills/*/SKILL.md` ile satır satır karşılaştır. MCP sunucusunu örnek veri kökünde gerçekten başlat, araçları listele, okuma araçlarını ve üretim başlatmayan yazma araçlarını çağır. Skill'lerde anlatılan her ekran, düğme, adres, araç ve komut bugünkü hâliyle var mı bak. Sonuç kanıt klasörüne.
+9. `pnpm typecheck`, `pnpm test:coverage`, `pnpm studio:build`; `main` ile son birleştirme denemesi.
 
 **Testler**
 
@@ -3347,6 +3349,7 @@ flowchart LR
 - [ ] §3'teki kaldırılacak dosyaların hiçbiri yok
 - [ ] 360 px'te hiçbir sayfa yatay kaymıyor
 - [ ] Üretim derlemesinde 18 ekranın konsolunda hata yok
+- [ ] MCP sunucusu örnek veri kökünde çalışıyor; araç, komut ve skill metinleri yeni davranışla aynı
 
 **1440 px karşılaştırması.** 18 ekranın hepsi, iki dilde.
 
