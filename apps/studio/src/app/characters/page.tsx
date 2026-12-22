@@ -10,6 +10,9 @@ export const dynamic = "force-dynamic";
 export default async function CharactersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const query = await searchParams;
   const photo = typeof query.photo === "string" ? query.photo : undefined;
+  // Başarısız çizim denemesinin bağlantısı formu aynı alanlarla açar.
+  const field = (key: string) => (typeof query[key] === "string" ? (query[key] as string) : undefined);
+  const bankDraft = query.kind === "video" ? { name: field("name"), description: field("description"), role: field("role"), pack: field("pack"), lineStyle: field("lineStyle"), reference: field("reference") } : undefined;
   const characterRepo = new CharacterRepository(store());
   const [characters, list, { t }, shared] = await Promise.all([listLibraryCharacters(store()), repo().summaries(), getI18n(), characterRepo.list()]);
   const gallery = await listGallery(store()).catch(() => []);
@@ -30,7 +33,7 @@ export default async function CharactersPage({ searchParams }: { searchParams: P
         <p className="mt-1 max-w-3xl text-sm text-muted">{t("characters.intro")}</p>
       </div>
       <CharacterLibrary characters={unified} />
-      <CharacterCreate collapsible defaultOpen={query.new === "1" || Boolean(photo)} initialKind={query.kind === "video" ? "video" : "identity"} photoId={photo} initial={characters} series={summarizeSeries(list.episodes).map((s) => s.name)} initialJob={getJob(CHARACTER_BANK_ID) ?? null} />
+      <CharacterCreate collapsible defaultOpen={query.new === "1" || Boolean(photo)} initialKind={query.kind === "video" ? "video" : "identity"} bankDraft={bankDraft} photoId={photo} initial={characters} series={summarizeSeries(list.episodes).map((s) => s.name)} initialJob={getJob(CHARACTER_BANK_ID) ?? null} />
     </div>
   );
 }

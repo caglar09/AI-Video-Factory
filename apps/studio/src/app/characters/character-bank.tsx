@@ -19,7 +19,10 @@ const LINES = ["outline", "flat", "sketch", "ink"] as const;
 /** Banka çizim işinin kimliği (`CHARACTER_BANK_ID` ile aynı). */
 const BANK_JOB_ID = "character-bank";
 
-export function CharacterBank({ initial, series, initialJob, hideList = false }: { initial: LibraryCharacter[]; series: string[]; initialJob: BankJob | null; hideList?: boolean }) {
+/** Başarısız bir çizim denemesinin form alanları (Jobs / ana sayfa bağlantısından gelir). */
+export interface BankDraft { name?: string | undefined; description?: string | undefined; role?: string | undefined; pack?: string | undefined; lineStyle?: string | undefined; reference?: string | undefined }
+
+export function CharacterBank({ initial, series, initialJob, hideList = false, draft }: { initial: LibraryCharacter[]; series: string[]; initialJob: BankJob | null; hideList?: boolean; draft?: BankDraft }) {
   const { t, locale } = useI18n();
   const [characters, setCharacters] = useState(initial);
   const [job, setJob] = useState<BankJob | null>(initialJob);
@@ -88,22 +91,22 @@ export function CharacterBank({ initial, series, initialJob, hideList = false }:
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className="label" htmlFor="bank-name">{t("bank.add.name")}</label>
-            <input id="bank-name" name="name" required maxLength={80} className="field" />
+            <input id="bank-name" name="name" required maxLength={80} defaultValue={draft?.name} className="field" />
           </div>
           <div>
             <label className="label" htmlFor="bank-role">{t("bank.add.role")}</label>
-            <input id="bank-role" name="role" maxLength={80} placeholder={t("bank.add.role.hint")} className="field" />
+            <input id="bank-role" name="role" maxLength={80} defaultValue={draft?.role} placeholder={t("bank.add.role.hint")} className="field" />
           </div>
         </div>
         <div>
           <label className="label" htmlFor="bank-description">{t("bank.add.desc")}</label>
-          <textarea id="bank-description" name="description" required maxLength={800} rows={3} className="field" />
+          <textarea id="bank-description" name="description" required maxLength={800} rows={3} defaultValue={draft?.description} className="field" />
           <p className="mt-1 text-xs text-muted">{t("bank.add.desc.hint")}</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-3">
           <div>
             <label className="label" htmlFor="bank-pack">{t("bank.add.pack")}</label>
-            <select id="bank-pack" name="pack" className="field">
+            <select id="bank-pack" name="pack" defaultValue={draft?.pack} className="field">
               {STYLE_PACKS.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name[locale]}
@@ -113,7 +116,7 @@ export function CharacterBank({ initial, series, initialJob, hideList = false }:
           </div>
           <div>
             <label className="label" htmlFor="bank-line">{t("bank.add.line")}</label>
-            <select id="bank-line" name="lineStyle" className="field">
+            <select id="bank-line" name="lineStyle" defaultValue={draft?.lineStyle} className="field">
               <option value="">{t("bank.add.line.pack")}</option>
               {LINES.map((l) => (
                 <option key={l} value={l}>
@@ -124,7 +127,7 @@ export function CharacterBank({ initial, series, initialJob, hideList = false }:
           </div>
           <div>
             <label className="label" htmlFor="bank-reference">{t("bank.add.reference")}</label>
-            <input id="bank-reference" name="reference" maxLength={200} className="field" />
+            <input id="bank-reference" name="reference" maxLength={200} defaultValue={draft?.reference} className="field" />
           </div>
         </div>
         <ModelPicker roles={["asset-planner", "vector-designer:character", "asset-guess", "asset-gate"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => withRoleModel(current, role, model))} />

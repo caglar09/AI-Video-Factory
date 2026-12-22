@@ -13,6 +13,7 @@ import {
   type WorkState,
   type WorkStatusId,
 } from "@ys/pipeline/light";
+import { bankJobHref } from "./bank-job-link";
 import { collectRunningAndLocked } from "./projects";
 import { getJob, ledgerEntries, repo, store } from "./server";
 
@@ -212,7 +213,7 @@ export async function loadDashboardData(now = new Date()): Promise<DashboardData
   // Karakter bankasına çizim işi iş kaydı olmadan çalışır; hata verdiyse (kullanıcı iptal etmediyse) hata sayısına girer.
   const bank = getJob(CHARACTER_BANK_ID);
   if (bank && !bank.cancelled && bank.status === "error") {
-    errorItems.push({ id: CHARACTER_BANK_ID, kind: "character", status: "error", title: "", titleKey: "jobs.hub.bankFailedTitle", errorKey: "jobs.hub.bankFailed", href: "/characters?new=1&kind=video", at: bank.endedAt ?? now.toISOString() });
+    errorItems.push({ id: CHARACTER_BANK_ID, kind: "character", status: "error", title: "", titleKey: "jobs.hub.bankFailedTitle", errorKey: "jobs.hub.bankFailed", href: bankJobHref(bank.bankForm), at: bank.endedAt ?? now.toISOString() });
   }
 
   const byNewest = (a: DashboardAttentionItem, b: DashboardAttentionItem) => b.at.localeCompare(a.at);

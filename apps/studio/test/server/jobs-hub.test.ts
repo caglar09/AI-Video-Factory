@@ -145,7 +145,7 @@ describe("jobs hub", () => {
   it("lists the character bank drawing job and counts it as running", async () => {
     server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
     const hub = await hubLib.loadJobsHub("tr", "all", NOW);
-    expect(hub.items.find((item) => item.id === CHARACTER_BANK_ID)).toMatchObject({ status: "running", kind: "character", href: "/characters?new=1&kind=video" });
+    expect(hub.items.find((item) => item.id === CHARACTER_BANK_ID)).toMatchObject({ status: "running", kind: "character", href: "/characters" });
     expect(hub.counts.running).toBeGreaterThan(0);
   });
 
@@ -187,6 +187,19 @@ describe("jobs hub", () => {
     const failed = hub.items.find((item) => item.id === CHARACTER_BANK_ID);
     expect(failed).toMatchObject({ status: "error", title: "Karakter çizimi (çizgi görünümü)", error: expect.stringContaining("Karakter çizimi") });
     expect(failed?.logHref).toBeUndefined();
+  });
+
+  it("PR 64 incelemesi: hata veren çizimin bağlantısı karakterin sayfasına ya da alanları dolu forma gider", async () => {
+    server.startJob(CHARACTER_BANK_ID, "job.bankAdd", ["bank", "add", "--name", "Mina", "--desc", "Mavi ceket", "--pack", "flat-explainer", "--line", "flat", "--role", "sunucu", "--reference", "Mina", "--models", "{}", "--character-id", "c-1"]);
+    lastChild().emit("close", 1);
+    const own = (await hubLib.loadJobsHub("tr", "all", NOW)).items.find((item) => item.id === CHARACTER_BANK_ID);
+    expect(own?.href).toBe("/characters/c-1");
+    server.startJob(CHARACTER_BANK_ID, "job.bankAdd", ["bank", "add", "--name", "Mina", "--desc", "Mavi ceket", "--pack", "flat-explainer", "--line", "flat", "--role", "sunucu", "--reference", "Mina"]);
+    lastChild().emit("close", 1);
+    const form = (await hubLib.loadJobsHub("tr", "all", NOW)).items.find((item) => item.id === CHARACTER_BANK_ID);
+    const url = new URL(form!.href, "http://x");
+    expect(url.pathname).toBe("/characters");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ new: "1", kind: "video", name: "Mina", description: "Mavi ceket", role: "sunucu", pack: "flat-explainer", lineStyle: "flat", reference: "Mina" });
   });
 
   it("PR 57 incelemesi: kullanıcının iptal ettiği karakter çizimi hata olarak listelenmez", async () => {
