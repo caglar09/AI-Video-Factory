@@ -49,7 +49,13 @@ const field = <T extends HTMLElement = HTMLInputElement>(id: string) => document
 /** Seçili hareket modu (kartlar radyo düğmesi). */
 const mode = () => (document.querySelector('input[name="motionMode"]:checked') as HTMLInputElement).value;
 const pickMode = (m: string) => fireEvent.click(field(`motionMode-${m}`));
-const submit = () => act(async () => void fireEvent.submit(document.querySelector("form")!));
+/** Özet adımına gelip (konu yoksa yazarak) formu gönderir: görülmeyen özetle video başlamaz. */
+const submit = async () => {
+  const topic = document.getElementById("topic") as HTMLTextAreaElement;
+  if (!topic.value) topic.value = "Konu";
+  await act(async () => void fireEvent.click(screen.getByRole("button", { name: /5\. / })));
+  await act(async () => void fireEvent.submit(document.querySelector("form")!));
+};
 
 const series: SeriesSummary[] = [
   {
@@ -120,7 +126,7 @@ describe("NewEpisodeForm", () => {
     const summary = screen.getByTestId("summary");
     expect(summary.textContent).toContain("Lale Devri");
     expect(summary.textContent).toContain(tr("form.chars.summary.auto"));
-    expect(summary.textContent).toContain(tr("form.summary.minutes", { n: "3" }));
+    expect(summary.textContent).toContain(tr("form.summary.minutes", { n: "2" }));
     expect(screen.queryByRole("button", { name: tr("form.step.next") })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: tr("form.step.back") }));
     expect(step("voice").className).not.toContain("hidden");
@@ -143,7 +149,7 @@ describe("NewEpisodeForm", () => {
     fireEvent.click(radio("new"));
     expect(screen.getByText(tr("form.chars.newLink")).getAttribute("href")).toBe("/characters?new=1");
     fireEvent.click(screen.getByText(tr("form.chars.newLink")));
-    expect(JSON.parse(sessionStorage.getItem("avf.videoDraft")!)).toMatchObject({ topic: "Yarım kalan", motionMode: "animated" });
+    expect(JSON.parse(sessionStorage.getItem("avf.videoDraft")!)).toMatchObject({ mode: "animated", step: 0, text: { topic: "Yarım kalan" }, checks: { qa: true, short: true, vertical: false, captions: false } });
     fireEvent.click(radio("ready"));
     expect(screen.getByText(/taslak/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Bora/));
@@ -157,7 +163,7 @@ describe("NewEpisodeForm", () => {
 
   it("karakter sayfasından dönünce saklanan taslak forma geri yazılır (tek seferlik)", async () => {
     mockApi();
-    sessionStorage.setItem("avf.videoDraft", JSON.stringify({ topic: "Geri geldi", lang: "en", motionMode: "still", stylePack: "custom" }));
+    sessionStorage.setItem("avf.videoDraft", JSON.stringify({ at: Date.now(), path: window.location.pathname, step: 2, mode: "still", pack: "custom", text: { topic: "Geri geldi", lang: "en" }, checks: {} }));
     renderIn(<NewEpisodeForm />);
     expect(field<HTMLTextAreaElement>("topic").value).toBe("Geri geldi");
     expect(field<HTMLSelectElement>("lang").value).toBe("en");
@@ -254,7 +260,7 @@ describe("NewEpisodeForm", () => {
     expect(api.estimates).toHaveLength(0);
     await tick(1);
     expect(api.estimates).toEqual([
-      { lang: "tr", minutes: 3, tier: "standard", motionMode: "animated", voiceId: VOICES[0]!.id, budgetUsd: 20, vertical: false, qa: true, realism: true, sideViews: false, reverseViews: true, setDressing: true },
+      { lang: "tr", minutes: 2, tier: "standard", motionMode: "animated", voiceId: VOICES[0]!.id, budgetUsd: 20, vertical: false, qa: true, realism: true, sideViews: false, reverseViews: true, setDressing: true },
     ]);
     expect(screen.getAllByText(fmtTr.usd(9))).toHaveLength(2); // özet + seçili kart
     expect(screen.getByText(`~${fmtTr.duration(estimates.animated.totalSeconds)}`)).toBeTruthy();
@@ -297,7 +303,15 @@ describe("NewEpisodeForm", () => {
     expect(screen.getByText(tr("form.estPending"))).toBeTruthy();
     await tick(400);
     expect(screen.queryByText(tr("form.estCost"))).toBeNull();
-    expect(screen.getByText(tr("form.estPending"))).toBeTruthy();
+    // Tahmin gelmezse sonsuza dek "hesaplanıyor" yazmaz: nedenini söyler.
+    expect(screen.getByText(tr("form.estFailed"))).toBeTruthy();
+  });
+
+  it("ağ hatasında da tahmin yapılamadı yazar", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
+    renderIn(<NewEpisodeForm />);
+    await tick(400);
+    expect(screen.getByText(tr("form.estFailed"))).toBeTruthy();
   });
 
   it("stil paketi: hazır paket paleti ve çizgi stili, özel paket ipucu (İngilizce)", async () => {
@@ -416,7 +430,7 @@ describe("NewEpisodeForm", () => {
       {
         topic: "Lale Devri",
         lang: "tr",
-        minutes: 3,
+        minutes: 2,
         tier: "standard",
         motionMode: "animated",
         voiceId: VOICES[0]!.id,
@@ -621,5 +635,149 @@ describe("ModelsForm", () => {
     reply = () => Promise.reject(new Error("ağ yok"));
     await choose(boxOf("director"), "claude-haiku-5-5");
     expect(screen.getByText(tr("models.error"))).toBeTruthy();
+  });
+
+  describe("PR 60 incelemesi", () => {
+    const goSummary = async () => {
+      await act(async () => void fireEvent.click(screen.getByRole("button", { name: /5\. / })));
+    };
+
+    it("sunucu isteği reddedince formdaki değerler korunur, ikinci basış yeniden gönderir; çift tık tek istek atar", async () => {
+      let attempt = 0;
+      const api = mockApi({ create: () => (++attempt === 1 ? json({ error: "reddedildi" }, 400) : json({ id: "ep-1" })) });
+      renderIn(<NewEpisodeForm />);
+      fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Korunan konu" } });
+      await goSummary();
+      await act(async () => void fireEvent.submit(document.querySelector("form")!));
+      expect(screen.getByText("reddedildi")).toBeTruthy();
+      expect(field<HTMLTextAreaElement>("topic").value).toBe("Korunan konu");
+      expect(screen.getByTestId("summary").textContent).toContain("Korunan konu");
+      await act(async () => { fireEvent.submit(document.querySelector("form")!); fireEvent.submit(document.querySelector("form")!); });
+      expect(api.creates).toHaveLength(2);
+    });
+
+    it("Enter ile son adımdan önce gönderilmez, bir sonraki adıma geçer", async () => {
+      const api = mockApi();
+      renderIn(<NewEpisodeForm />);
+      fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Konu" } });
+      await act(async () => void fireEvent.submit(document.querySelector("form")!));
+      expect(api.creates).toHaveLength(0);
+      expect(document.querySelector('[data-step="look"]')!.className).not.toContain("hidden");
+    });
+
+    it("geçersiz süre ilk geçersiz alanın adımını açar ve uyarır; Özet'e geçmez", async () => {
+      mockApi();
+      renderIn(<NewEpisodeForm />);
+      fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Konu" } });
+      fireEvent.change(field("minutes"), { target: { value: "25" } });
+      const report = vi.spyOn(field("minutes"), "reportValidity");
+      await goSummary();
+      expect(document.querySelector('[data-step="voice"]')!.className).not.toContain("hidden");
+      expect(report).toHaveBeenCalled();
+      expect(document.querySelector('[data-step="summary"]')!.className).toContain("hidden");
+      // Bulunulan adımdaki geçersiz alan doğrudan uyarılır.
+      fireEvent.click(screen.getByRole("button", { name: tr("form.step.next") }));
+      expect(report.mock.calls.length).toBeGreaterThan(1);
+    });
+
+    it("kapalı Bütçe bölümündeki geçersiz alan bölümü ve adımı açar", async () => {
+      mockApi();
+      renderIn(<NewEpisodeForm />);
+      const budget = field<HTMLInputElement>("budgetUsd");
+      const details = budget.closest("details")!;
+      expect(details.open).toBe(false);
+      fireEvent.change(budget, { target: { value: "0" } });
+      await act(async () => void budget.dispatchEvent(new Event("invalid", { bubbles: false, cancelable: true })));
+      expect(details.open).toBe(true);
+      expect(document.querySelector('[data-step="summary"]')!.className).not.toContain("hidden");
+    });
+
+    it("özet platform, seri, dilin adı, anlatıcı sesi ve bütçeyi gösterir", async () => {
+      mockApi();
+      renderIn(<NewEpisodeForm video series={series} initialSeries="Osmanlı Sırları" />);
+      fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Konu" } });
+      await goSummary();
+      const text = screen.getByTestId("summary").textContent!;
+      expect(text).toContain(tr("form.summary.platform"));
+      expect(text).toContain("Osmanlı Sırları");
+      expect(text).toMatch(/Türkçe|İngilizce/);
+      expect(text).toContain(tr("form.summary.voiceName"));
+      expect(text).toContain("$");
+      expect(text).not.toMatch(/\btr\b ·/);
+    });
+
+    it("bilinmeyen dil kodu ve ses kimliği özette olduğu gibi yazılır", async () => {
+      mockApi();
+      renderIn(<NewEpisodeForm />);
+      fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Konu" } });
+      const lang = field<HTMLSelectElement>("lang");
+      const bad = document.createElement("option"); bad.value = bad.text = "xx-invalid-code-"; lang.add(bad);
+      fireEvent.change(lang, { target: { value: "xx-invalid-code-" } });
+      const voice = field<HTMLSelectElement>("voiceId");
+      const custom = document.createElement("option"); custom.value = "custom-voice"; custom.text = "özel"; voice.add(custom);
+      fireEvent.change(voice, { target: { value: "custom-voice" } });
+      await goSummary();
+      const text = screen.getByTestId("summary").textContent!;
+      expect(text).toContain("xx-invalid-code-");
+      expect(text).toContain("custom-voice");
+    });
+
+    it("?characterId ile gelinirse taslağın modu çizgi modunu bozmaz; taslaktaki öteki seçimler geri gelir", async () => {
+      mockApi();
+      const bank = [{ id: "v1", key: "library/vector/character/v1.svg", name: "Ada", description: "Ada look", pack: "flat-explainer", artStyle: "a", lineStyle: "outline", episodes: [], mascotOf: [] }];
+      sessionStorage.setItem("avf.videoDraft", JSON.stringify({ at: Date.now(), path: window.location.pathname, step: 3, mode: "still", pack: "flat-explainer", lineStyle: "flat", preset: "tiktok", text: { topic: "Taslak", minutes: "7", budgetUsd: "8" }, checks: { vertical: true, short: false, qa: false } }));
+      renderIn(<NewEpisodeForm video initialPresenter="v1" bank={bank} />);
+      expect(mode()).toBe("vector");
+      expect(field<HTMLSelectElement>("videoPreset").value).toBe("tiktok");
+      expect(field("minutes").value).toBe("7");
+      expect(field("budgetUsd").value).toBe("8");
+      expect((document.querySelector('input[name="short"]') as HTMLInputElement).checked).toBe(false);
+      expect((document.querySelector('input[name="vertical"]') as HTMLInputElement).checked).toBe(true);
+      expect(document.querySelector('[data-step="voice"]')!.className).not.toContain("hidden");
+      expect(screen.getByRole("status").textContent).toContain(tr("form.draft.restored"));
+    });
+
+    it("eski, bozuk ya da başka sayfaya ait taslak geri yüklenmez", async () => {
+      mockApi();
+      for (const raw of ["{bozuk", JSON.stringify({ at: Date.now() - 31 * 60 * 1000, path: window.location.pathname, text: { topic: "Eski" } }), JSON.stringify({ at: Date.now(), path: "/baska", text: { topic: "Başka" } }), JSON.stringify({ at: Date.now(), path: window.location.pathname, text: null })]) {
+        sessionStorage.setItem("avf.videoDraft", raw);
+        const view = renderIn(<NewEpisodeForm />);
+        expect(field<HTMLTextAreaElement>("topic").value).toBe("");
+        expect(sessionStorage.getItem("avf.videoDraft")).toBeNull();
+        view.unmount();
+      }
+    });
+
+    it("geri yüklenen taslakta 'Baştan başla' sayfayı yeniler ve yenileme istenir", async () => {
+      mockApi();
+      const reload = vi.fn();
+      vi.stubGlobal("location", { ...window.location, pathname: window.location.pathname, reload });
+      sessionStorage.setItem("avf.videoDraft", JSON.stringify({ at: Date.now(), path: window.location.pathname, step: 2, mode: "still", pack: "auto", text: { topic: "Geri" }, checks: {} }));
+      renderIn(<NewEpisodeForm />);
+      fireEvent.click(screen.getByRole("button", { name: tr("form.draft.startOver") }));
+      expect(reload).toHaveBeenCalled();
+      vi.unstubAllGlobals();
+    });
+
+    it("hazır karakter yolu seçilip karakter yoksa boş durum metni görünür", async () => {
+      mockApi();
+      renderIn(<NewEpisodeForm />);
+      fireEvent.click(screen.getByRole("radio", { name: new RegExp(tr("form.chars.ready")) }));
+      expect(screen.getByText(tr("form.chars.none"))).toBeTruthy();
+    });
+
+    it("yeni adım açılınca başlığa odaklanır", async () => {
+      mockApi();
+      renderIn(<NewEpisodeForm />);
+      fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Konu" } });
+      fireEvent.click(screen.getByRole("button", { name: tr("form.step.next") }));
+      expect(document.activeElement).toBe(document.querySelector('[data-step="look"] h2'));
+    });
+
+    it("eski karaktersiz çizgi video yeniden açılırken kendi modunu korur", async () => {
+      mockApi();
+      renderIn(<NewEpisodeForm video initialMotionMode="vector" />);
+      expect(mode()).toBe("vector");
+    });
   });
 });

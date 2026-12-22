@@ -212,7 +212,11 @@ export async function loadCardCharacter(store: AssetStore, characterId: string):
   for (const slot of slots) {
     const item = gallery.get(slot.itemId);
     const bytes = item && (await store.get(item.key));
-    if (!item || !bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id: slot.itemId }));
+    if (!item || !bytes) {
+      // Ön görünüş yoksa karakter kullanılamaz (hata karakterin adını söyler); eksik yan/arka/ifade/poz görseli atlanır.
+      if (slot.slot === "front") throw new LocalizedError(msg("err.card.notReady", { name: character.name }));
+      continue;
+    }
     images.push({ slot: slot.slot, label: slot.label, kind: slot.kind, key: item.key, mimeType: item.mimeType, bytes });
   }
   return { id: character.id, name: character.name, description: character.description, distinctive: character.distinctive, images, ...(character.artStyle?.trim() ? { artStyle: character.artStyle.trim() } : {}) };

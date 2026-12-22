@@ -160,7 +160,7 @@ describe("game asset form", () => {
   });
 
   it("onay kaydedilince kırmızı hata değil durum notu gösterir; onay düğmesi öğelerin üstünde; başlıkta ham kimlik yok", async () => {
-    const items = Array.from({ length: 3 }, (_, index) => ({ index, status: "review", paidImageCostMicroUsd: 0 }));
+    const items = Array.from({ length: 3 }, (_, index) => ({ index, status: "review" as const, paidImageCostMicroUsd: 0 }));
     const saved = { ...baseWork, id: "w-raw-id-123", waitingFor: "review", items, input: { names: ["Kılıç", "Kalkan"] } };
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => init?.method === "POST" ? json({ work: saved }) : json({ projects: [], characters: [] })));
     renderIn(<GameAssetForm initialWork={saved} />);
