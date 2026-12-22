@@ -162,7 +162,10 @@ export function EpisodeView({ id, initialTab }: { id: string; initialTab?: Tab }
   const { state, status } = data;
   const busy = pending || status.status === "running" || data.job?.status === "running";
   const tabs = tabsOf(state);
-  // Sekme seçilmediyse (ya da bu bölümde yoksa: footage'da konsept) bölümün durumuna göre en anlamlı olanı aç.
+  // Durak adresi ya da karma bu türde olmayan bir sekme isteyebilir (footage'da konsept, konulu videoda analiz).
+  // Seçim silinir ki panel isteği de "auto" olsun; yoksa sunucu açılmayan sekmenin verisini yollar, ekran yüklenirken kalır.
+  if (tab && !tabs.includes(tab)) setTabState(undefined);
+  // Sekme seçilmediyse bölümün durumuna göre en anlamlı olanı aç.
   const active: Tab =
     (tab && tabs.includes(tab) ? tab : undefined) ??
     (status.status === "waiting"

@@ -22,6 +22,11 @@ export function toolHref(kind: string, query: Query = {}): string {
   return withQuery(`/create/${encodeURIComponent(kind)}`, query);
 }
 
+// Araç seçim ekranı; araçlar Stüdyo'ya taşınınca (F13) yalnız burası değişir.
+export function toolsHref(query: Query = {}): string {
+  return withQuery("/create", query);
+}
+
 export function resultHref(id: string): string {
   return `/library/${encodeURIComponent(id)}`;
 }
@@ -39,7 +44,8 @@ export const PROJECT_TABS = {
 
 export function projectHref(id: string, tab?: string): string {
   const kind = Object.entries(PROJECT_TABS).find(([, value]) => value === tab)?.[0];
-  return withQuery(`/projects/${encodeURIComponent(id)}`, { kind });
+  // Galeri bir üretim türü değildir: eski adresin yönlendirmesi de `view` kullanır, `kind` galeri süzgecine kalır.
+  return withQuery(`/projects/${encodeURIComponent(id)}`, kind === "library" ? { view: kind } : { kind });
 }
 
 export function workDetailHref(projectId: string, workId: string): string {

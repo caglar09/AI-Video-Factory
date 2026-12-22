@@ -2,7 +2,7 @@
 
 import type { CostRequest } from "@ys/core";
 import { approveWorkCostRequest, CostApprovalCard } from "../ui/cost-approval-card";
-import { workDetailHref } from "../lib/routes";
+import { toolsHref, workDetailHref } from "../lib/routes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -212,7 +212,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
       <ModelPicker capability={selectedCharacterIds.length ? "i2i_multiref" : "t2i"} providerId={providerId} onProviderChange={setProviderId} />
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
       <button type="submit" disabled={busy} className="btn-primary justify-center px-4 py-2">{busy ? t("gameAsset.working") : t("gameAsset.generate")}</button>
-      <Link href={projectId ? `/create?project=${encodeURIComponent(projectId)}` : "/create"} className="text-sm text-accent underline">← {t("create.back")}</Link>
+      <Link href={toolsHref({ project: projectId || undefined })} className="text-sm text-accent underline">← {t("create.back")}</Link>
     </ToolForm>}
 
     <aside className="card h-fit space-y-4">

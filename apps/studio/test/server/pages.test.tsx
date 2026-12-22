@@ -1150,7 +1150,7 @@ describe("Fotoğraf galerisi", () => {
     await fake.store.put(`projects/${gone.id}/project.json`, new TextEncoder().encode(JSON.stringify({ ...gone, deletedAt: "2026-12-22T00:00:00.000Z" })), "application/json");
     const orphan = await html(LibraryItemPage({ params: Promise.resolve({ itemId: kept.id }) }));
     expect(orphan).not.toContain(gone.id);
-    expect(orphan).toContain('href="/projects/projesiz?kind=library"');
+    expect(orphan).toContain('href="/projects/projesiz?view=library"');
     expect(orphan).toContain(`/create/photo?project=projesiz&amp;ref=${kept.id}`);
     expect(text(orphan)).toContain("Projesiz üretimler");
     const orphanList = await html(GalleryPage({ searchParams: Promise.resolve({ q: "Kalan" }) }));

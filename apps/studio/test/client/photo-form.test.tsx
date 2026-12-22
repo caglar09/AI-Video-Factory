@@ -114,7 +114,7 @@ describe("photo studio form", () => {
     await submit();
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p1/works/w1?detail=1"), { timeout: 4000 });
     expect(calls).toEqual(expect.arrayContaining(["/api/projects", "/api/characters/studio", "/api/gallery?kind=photo&limit=100&projectId=p1", "/api/projects/p1/works", "/api/projects/p1/works/w1"]));
-    expect(screen.getByRole("link", { name: /Galeriyi aç/ }).getAttribute("href")).toBe("/projects/p1?kind=library");
+    expect(screen.getByRole("link", { name: /Galeriyi aç/ }).getAttribute("href")).toBe("/projects/p1?view=library");
     expect(JSON.parse(String(api.mock.calls.find(([url]) => url === "/api/projects/p1/works")?.[1]?.body))).toMatchObject({ input: { mode: "single", prompt: "A red bicycle", count: 1, tier: "economy", budgetUsd: 1 } });
   });
 

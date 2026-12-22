@@ -1,4 +1,4 @@
-import { resultHref, toolHref } from "../lib/routes";
+import { resultHref, toolHref, toolsHref } from "../lib/routes";
 import { WORK_KINDS, type WorkKindId } from "@ys/core";
 import { AlertTriangle, CheckCircle2, Clock, Film, FolderKanban, Plus } from "lucide-react";
 import Link from "next/link";
@@ -44,7 +44,7 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Re
           <Link href="/videos" className="btn-ghost text-sm">
             <Film size={15} /> {t("dashboard.allVideos")}
           </Link>
-          <Link href="/create" className="btn-primary text-sm">
+          <Link href={toolsHref()} className="btn-primary text-sm">
             <Plus size={15} /> {t("nav.create")}
           </Link>
         </div>
@@ -122,7 +122,7 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Re
         {data.recentOutputs.length === 0 ? (
           <EmptyState
             action={
-              <Link href="/create" className="btn-primary inline-flex px-3 py-1.5 text-sm">
+              <Link href={toolsHref()} className="btn-primary inline-flex px-3 py-1.5 text-sm">
                 <Plus size={14} /> {t("nav.create")}
               </Link>
             }

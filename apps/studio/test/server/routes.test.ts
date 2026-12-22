@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { jobHref, legacyVideoStopHref, resultHref, toolHref, videoHref } from "../../src/lib/routes";
+import { jobHref, legacyVideoStopHref, projectHref, resultHref, toolHref, toolsHref, videoHref } from "../../src/lib/routes";
 
 describe("Studio routes", () => {
   it("encodes path segments and keeps a video tab", () => {
@@ -12,6 +12,17 @@ describe("Studio routes", () => {
     expect(toolHref("video")).toBe("/create/video");
     expect(toolHref("video", { project: undefined, kind: "footage", ref: "a+b" })).toBe("/create/video?kind=footage&ref=a%2Bb");
     expect(toolHref("game-asset", new URLSearchParams("characterId=a&characterId=b"))).toBe("/create/game-asset?characterId=a&characterId=b");
+  });
+
+  it("opens the tool picker with or without a project", () => {
+    expect(toolsHref()).toBe("/create");
+    expect(toolsHref({ project: "a/b" })).toBe("/create?project=a%2Fb");
+  });
+
+  it("uses the same project gallery address as the legacy redirect", () => {
+    expect(projectHref("a")).toBe("/projects/a");
+    expect(projectHref("a", "photos")).toBe("/projects/a?kind=photo");
+    expect(projectHref("a", "library")).toBe("/projects/a?view=library");
   });
 
   it("opens the jobs list or the requested group and work", () => {
@@ -64,7 +75,7 @@ it("centralizes old tool addresses and keeps direct episode links out of Studio 
   const src = join(import.meta.dirname, "../../src");
   const handwritten = readdirSync(src, { recursive: true, encoding: "utf8" })
     .filter((name) => /\.tsx?$/.test(name) && name !== "lib/routes.ts")
-    .filter((name) => /^(?!\s*(?:\/\/|\/\*|\*)).*["`']\/(?:episodes|create)\//m.test(readFileSync(join(src, name), "utf8")));
+    .filter((name) => /^(?!\s*(?:\/\/|\/\*|\*)).*["`']\/(?:episodes|create)(?:[/?]|["`'])/m.test(readFileSync(join(src, name), "utf8")));
   expect(handwritten).toEqual([]);
 });
 
