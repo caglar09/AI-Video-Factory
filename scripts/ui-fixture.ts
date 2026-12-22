@@ -275,7 +275,8 @@ if (process.argv[1] && basename(process.argv[1]) === "ui-fixture.ts") {
     if (Number.isNaN(now.getTime())) throw new Error(`Tarih okunamadı: ${at}`);
     const root = await buildFixture(args.find((arg) => !arg.startsWith("--")), now);
     console.log(`Örnek kök hazır: ${root}`);
-    console.log(`Stüdyo: YS_ROOT="${root}" pnpm --filter @ys/studio exec next start -p 3201 -H 127.0.0.1`);
+    // env -i: kabuktaki servis anahtarları örnek Stüdyo'ya geçmesin.
+    console.log(`Stüdyo: cd apps/studio && env -i HOME="$HOME" PATH="$PATH" YS_UPDATE_CHECK=0 YS_ROOT="${root}" node node_modules/next/dist/bin/next start -p 3201 -H 127.0.0.1`);
     if (args.includes("--hold")) {
       const release = await holdRunning(root);
       console.log("Süren iş tutuluyor; bırakmak için Ctrl+C.");
