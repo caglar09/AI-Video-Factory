@@ -62,6 +62,34 @@ describe("@ys/pipeline/service edge cases", () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
+  it("preserves the complete legacy video input when look is omitted", async () => {
+    const created = await createNormalEpisode({ store, repo, providers: [], startJob: vi.fn() },
+      { topic: " Legacy ", lang: "en", qa: false, vertical: true, budgetUsd: 3 }, { startRun: false });
+    expect(JSON.parse(JSON.stringify((await repo.load(created.id)).input))).toStrictEqual({
+      topic: "Legacy", lang: "en", targetSec: 180, tier: "standard", motionMode: "animated",
+      aiClipRatio: 0.2, budgetUsd: 3, autoApprove: false, qa: false, realism: true, sideViews: false,
+      reverseViews: true, setDressing: true, captions: true, sfx: true, music: true, short: true,
+      stylePack: "auto", width: 1080, height: 1920, fps: 30,
+    });
+  });
+
+  it("copies project video defaults and lets explicit fields win", async () => {
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("F7");
+    const deps = { store, repo, providers: [], startJob: vi.fn() };
+    await projects.update(project.id, { defaults: { lang: "en", voiceId: "voice", look: "realistic", aspect: "1:1" } });
+    const fallback = await createNormalEpisode(deps, { topic: "Default", projectId: project.id, qa: false }, { startRun: false });
+    const override = await createNormalEpisode(deps, { topic: "Override", projectId: project.id, look: "animation", lang: "tr", voiceId: "", aspect: "9:16", qa: false }, { startRun: false });
+    const explicit = await createNormalEpisode(deps, { topic: "Explicit", projectId: project.id, look: "realistic", motionMode: "still" }, { startRun: false });
+    await projects.update(project.id, { defaults: { lang: "de" } });
+    expect((await repo.load(fallback.id)).input).toMatchObject({ lang: "en", voiceId: "voice", look: "realistic", qa: true, motionMode: "animated", width: 1080, height: 1080, stylePack: "photoreal-cinematic" });
+    expect((await repo.load(override.id)).input).toMatchObject({ lang: "tr", look: "animation", qa: false, motionMode: "mixed", width: 1080, height: 1920 });
+    expect((await repo.load(override.id)).input.voiceId).toBeUndefined();
+    expect((await repo.load(explicit.id)).input.motionMode).toBe("still");
+    await expect(createNormalEpisode(deps, { topic: "Invalid", look: "unknown" })).rejects.toThrow(/görünüm|look/i);
+    await expect(createNormalEpisode(deps, { topic: "Invalid", aspect: "4:3" })).rejects.toThrow(/biçim|ratio/i);
+  });
+
   it("handles non-Error failures during create rollback and delete load", async () => {
     await expect(
       createNormalEpisode(

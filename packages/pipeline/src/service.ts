@@ -4,6 +4,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import {
   AgentModelOverrides,
   BudgetTier,
+  inputForLook,
   isLocalizedError,
   LineStyle,
   LocalizedError,
@@ -12,6 +13,7 @@ import {
   STYLE_AUTO,
   STYLE_CUSTOM,
   stylePackOf,
+  VideoLook,
   type Text,
   type AgentModelOverrides as AgentModelSelection,
 } from "@ys/core";
@@ -89,7 +91,7 @@ import { exportIdentity } from "./quality.ts";
 import { loadCardCharacter } from "./card-refs.ts";
 import { acquireLockForKey, liveLock, liveLockForKey } from "./lock.ts";
 import { INBOX_PROJECT_ID, readMembers } from "./members.ts";
-import { deleteProject, getInboxProject, isListedProject, isProjectDeleteMode, listGallery, projectDeleteImpact, ProjectRepo, removeEmptyProject, type EpisodeClaim, type ProjectDeleteImpact, type ProjectDeleteResult } from "./works.ts";
+import { deleteProject, getInboxProject, isListedProject, isProjectDeleteMode, listGallery, projectDeleteImpact, projectDefaults, ProjectRepo, removeEmptyProject, type EpisodeClaim, type ProjectDeleteImpact, type ProjectDeleteResult } from "./works.ts";
 import { youtubeInput } from "./youtube.ts";
 import { createYoutubeShorts } from "./youtube-shorts.ts";
 import type { CliJobView } from "./cli-jobs.ts";
@@ -137,6 +139,8 @@ export interface CreateEpisodeBody {
   minutes?: unknown;
   tier?: unknown;
   motionMode?: unknown;
+  look?: unknown;
+  aspect?: unknown;
   voiceId?: unknown;
   styleHint?: unknown;
   customStyleId?: unknown;
@@ -391,6 +395,10 @@ export async function createNormalEpisode(
   options: { startRun?: boolean; maxBudgetUsd?: number } = {},
 ): Promise<CreateEpisodeResult> {
   const projectId = await resolveProjectId(deps.store, body.projectId);
+  const defaults = projectDefaults(projectId ? await new ProjectRepo(deps.store).get(projectId) : undefined);
+  const selectedLook = VideoLook.optional().safeParse(body.look);
+  if (!selectedLook.success) throw new LocalizedError(msg("api.video.look"));
+  const look = selectedLook.data ?? defaults.look;
   const preset = body.videoPreset === undefined ? undefined : videoPresetOf(body.videoPreset);
   if (body.videoPreset !== undefined && !preset) throw new LocalizedError(msg("api.video.preset"));
   const providerId = typeof body.providerId === "string" && body.providerId ? body.providerId : undefined;
@@ -410,7 +418,8 @@ export async function createNormalEpisode(
   }
   const agentModels = Object.keys(parsedAgentModels.data).length ? parsedAgentModels.data : undefined;
   const presetSettings = preset ? VIDEO_PRESETS[preset] : undefined;
-  const vertical = body.vertical !== undefined ? Boolean(body.vertical) : presetSettings?.vertical ?? false;
+  const aspect = body.aspect ?? (body.vertical !== undefined ? (body.vertical ? "9:16" : "16:9") : presetSettings?.aspectRatio ?? defaults.aspect ?? "16:9");
+  if (aspect !== "16:9" && aspect !== "9:16" && aspect !== "1:1") throw new LocalizedError(msg("api.video.aspect"));
   const captions = body.captions !== undefined ? body.captions !== false : presetSettings?.captions ?? true;
   const short = body.short !== undefined ? body.short !== false : presetSettings?.short ?? true;
   if (typeof body.topic !== "string" || !body.topic.trim()) throw new LocalizedError(msg("api.topic"));
@@ -418,8 +427,13 @@ export async function createNormalEpisode(
   const budget = optionalBudget(body.budgetUsd);
   if (!Number.isFinite(minutes) || minutes < 0.5 || minutes > 30) throw new LocalizedError(msg("api.minutes"));
   enforceMaxBudget(budget, options.maxBudgetUsd);
-  const motionMode = NORMAL_MODES.find((m) => m === body.motionMode) ?? "animated";
-  const lang = typeof body.lang === "string" && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(body.lang) ? body.lang : "tr";
+  const explicitMode = NORMAL_MODES.find((m) => m === body.motionMode);
+  const stylePack = body.stylePack ?? defaults.stylePack;
+  const selectedStyle = body.customStyleId || stylePack === STYLE_CUSTOM ? STYLE_CUSTOM
+    : stylePackOf(typeof stylePack === "string" ? stylePack : undefined)?.id ?? STYLE_AUTO;
+  const lookInput = look ? inputForLook(look, { motionMode: explicitMode, stylePack: selectedStyle, qa: body.qa !== false }) : undefined;
+  const motionMode = lookInput?.motionMode ?? explicitMode ?? "animated";
+  const lang = typeof body.lang === "string" && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(body.lang) ? body.lang : defaults.lang ?? "tr";
   if (body.customStyleId !== undefined) {
     if (typeof body.customStyleId !== "string" || !await loadCustomStyle(deps.store, body.customStyleId)) {
       throw new LocalizedError(msg("api.style.missing"));
@@ -443,16 +457,17 @@ export async function createNormalEpisode(
     targetSec: Math.round(minutes * 60),
     tier: BudgetTier.catch("standard").parse(body.tier),
     motionMode,
-    aiClipRatio: 0.2,
+    aiClipRatio: lookInput?.aiClipRatio ?? 0.2,
+    ...(lookInput ? { look: lookInput.look } : {}),
     ...(budget !== undefined ? { budgetUsd: budget } : {}),
     ...(providerId ? { providerId } : {}),
     ...(fallbackProviderIds.length ? { fallbackProviderIds } : {}),
     ...(agentModels ? { agentModels } : {}),
-    voiceId: typeof body.voiceId === "string" && body.voiceId ? body.voiceId : undefined,
+    voiceId: typeof body.voiceId === "string" ? body.voiceId || undefined : defaults.voiceId || undefined,
     customStyleId: typeof body.customStyleId === "string" ? body.customStyleId : undefined,
     styleHint: typeof body.styleHint === "string" ? body.styleHint.trim().slice(0, 300) || undefined : undefined,
     autoApprove: false,
-    qa: body.qa !== false,
+    qa: lookInput?.qa ?? body.qa !== false,
     realism: body.realism !== false,
     sideViews: body.sideViews === true,
     ...(body.world === true && motionMode === "vector" ? { world: true } : {}),
@@ -464,9 +479,9 @@ export async function createNormalEpisode(
     short,
     lineStyle: body.lineStyle ? LineStyle.optional().catch(undefined).parse(body.lineStyle) : undefined,
     series: typeof body.series === "string" ? cleanSeries(body.series) : undefined,
-    stylePack: body.customStyleId ? STYLE_CUSTOM : (body.stylePack === STYLE_CUSTOM || stylePackOf(typeof body.stylePack === "string" ? body.stylePack : undefined) ? String(body.stylePack) : STYLE_AUTO),
-    width: vertical ? 1080 : 1920,
-    height: vertical ? 1920 : 1080,
+    stylePack: lookInput?.stylePack ?? selectedStyle,
+    width: aspect === "16:9" ? 1920 : 1080,
+    height: aspect === "9:16" ? 1920 : 1080,
     fps: 30,
     presenter: typeof body.presenter === "string" && body.presenter ? body.presenter : undefined,
     ...(cardCharacters.length ? { cardCharacters } : {}),
