@@ -68,7 +68,8 @@ describe("NewEpisodeForm", () => {
   it("video modunda vektör karakter bankasını açar ve platform ön ayarını episode girdisine yollar", async () => {
     const api = mockApi();
     renderIn(<NewEpisodeForm video projectId="project-1" />);
-    expect(mode()).toBe("vector");
+    expect(mode()).toBe("animated");
+    pickMode("vector");
     fireEvent.change(field<HTMLSelectElement>("videoPreset"), { target: { value: "tiktok" } });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     fireEvent.change(screen.getByLabelText("Medya sağlayıcısı / modeli"), { target: { value: "fake:video" } });
@@ -86,8 +87,6 @@ describe("NewEpisodeForm", () => {
     const api = mockApi();
     const cards = ["a", "b", "c", "d", "e"].map((id) => ({ id, name: `Kişi ${id}` }));
     renderIn(<NewEpisodeForm cardOptions={cards} />);
-    expect(screen.queryByTestId("card-picker")).toBeNull();
-    pickMode("animated");
     expect(screen.getByTestId("card-picker")).toBeTruthy();
     fireEvent.click(screen.getByRole("radio", { name: new RegExp(tr("form.chars.ready")) }));
     for (const id of ["a", "b", "c", "d"]) fireEvent.click(screen.getByLabelText(`Kişi ${id}`));
@@ -140,8 +139,11 @@ describe("NewEpisodeForm", () => {
     pickMode("animated");
     const radio = (id: string) => screen.getByRole("radio", { name: new RegExp(tr(`form.chars.${id}` as never)) });
     expect(screen.queryByText(tr("form.chars.newLink"))).toBeNull();
+    fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Yarım kalan" } });
     fireEvent.click(radio("new"));
     expect(screen.getByText(tr("form.chars.newLink")).getAttribute("href")).toBe("/characters?new=1");
+    fireEvent.click(screen.getByText(tr("form.chars.newLink")));
+    expect(JSON.parse(sessionStorage.getItem("avf.videoDraft")!)).toMatchObject({ topic: "Yarım kalan", motionMode: "animated" });
     fireEvent.click(radio("ready"));
     expect(screen.getByText(/taslak/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/Bora/));
@@ -153,10 +155,21 @@ describe("NewEpisodeForm", () => {
     expect(api.creates[0]).not.toHaveProperty("cardCharacters");
   });
 
+  it("karakter sayfasından dönünce saklanan taslak forma geri yazılır (tek seferlik)", async () => {
+    mockApi();
+    sessionStorage.setItem("avf.videoDraft", JSON.stringify({ topic: "Geri geldi", lang: "en", motionMode: "still", stylePack: "custom" }));
+    renderIn(<NewEpisodeForm />);
+    expect(field<HTMLTextAreaElement>("topic").value).toBe("Geri geldi");
+    expect(field<HTMLSelectElement>("lang").value).toBe("en");
+    expect((field("motionMode-still") as HTMLInputElement).checked).toBe(true);
+    expect(sessionStorage.getItem("avf.videoDraft")).toBeNull();
+  });
+
   it("özet adımı seçilen karakter sayısını ve özel stil adını gösterir; sunucudan gelen karakter yolu 'hazır' açılır", async () => {
     mockApi();
     const bank = [{ id: "v1", key: "library/vector/character/v1.svg", name: "Ada", description: "Ada look", pack: "flat-explainer", artStyle: "a", lineStyle: "outline", episodes: [], mascotOf: [] }];
     renderIn(<NewEpisodeForm initialPresenter="v1" bank={bank} />);
+    expect(mode()).toBe("vector");
     expect((screen.getByRole("radio", { name: new RegExp(tr("form.chars.ready")) }) as HTMLInputElement).checked).toBe(true);
     fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Konu" } });
     fireEvent.change(field("stylePack"), { target: { value: "custom" } });

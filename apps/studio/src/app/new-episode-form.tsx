@@ -54,6 +54,9 @@ function estimateInput(form: HTMLFormElement) {
  * Yeni bölüm formu (kendi sayfasında, tam genişlik): solda başlıklı ayar bölümleri, sağda kayarken yerinde duran
  * maliyet tahmini ve gönder düğmesi. Hareket modu, her modun tahmini fiyatını gösteren kartlarla seçilir.
  */
+/** Form taslağının sessionStorage anahtarı. */
+const DRAFT_KEY = "avf.videoDraft";
+
 export function NewEpisodeForm({
   video = false,
   projectId,
@@ -92,7 +95,7 @@ export function NewEpisodeForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [estimates, setEstimates] = useState<Estimates>();
-  const [mode, setMode] = useState<MotionMode>("vector");
+  const [mode, setMode] = useState<MotionMode>(initialPresenter || initialVideoInput?.characterIds?.length ? "vector" : "animated");
   const [videoPreset, setVideoPreset] = useState<VideoPresetId>(initialVideoInput?.preset ?? "youtube");
   const [providerId, setProviderId] = useState(initialVideoInput?.providerId ?? "");
   const [agentModels, setAgentModels] = useState<Partial<Record<AgentRole, ModelChoice>>>(initialVideoInput?.agentModels ?? {});
@@ -154,6 +157,18 @@ export function NewEpisodeForm({
   }
 
   useEffect(() => {
+    // Karakter sayfasına gidip dönenin yazdıkları geri gelir (tek seferlik).
+    const saved = !initialVideoInput && typeof sessionStorage !== "undefined" ? sessionStorage.getItem(DRAFT_KEY) : null;
+    if (saved && formRef.current) {
+      sessionStorage.removeItem(DRAFT_KEY);
+      const d = JSON.parse(saved) as Record<string, string>;
+      for (const [name, value] of Object.entries(d)) {
+        const el = formRef.current.elements.namedItem(name) as HTMLInputElement | null;
+        if (el && name !== "motionMode" && name !== "stylePack") el.value = value;
+      }
+      setMode(d.motionMode as MotionMode);
+      setPack(d.stylePack!);
+    }
     // Seri sayfasından açıldıysa ayarlar o serinin son bölümünden doldurulur.
     if (initialSeries && !initialVideoInput) applySeries(initialSeries);
     scheduleEstimate();
@@ -161,6 +176,12 @@ export function NewEpisodeForm({
   }, []);
 
   const STEPS = ["topic", "look", "characters", "voice", "summary"] as const;
+  /** Karakter sayfasına gitmeden önce formdaki yazılanları saklar (dönünce geri gelir). */
+  function keepDraft() {
+    const data = new FormData(formRef.current!);
+    const keep = ["topic", "series", "lang", "minutes", "voiceId", "tier", "motionMode", "stylePack", "styleHint"];
+    sessionStorage.setItem(DRAFT_KEY, JSON.stringify(Object.fromEntries(keep.map((k) => [k, String(data.get(k))]))));
+  }
   /** Adım değiştirir; ileri giderken konu girilmemişse tarayıcının uyarısı gösterilir, özet adımında seçimler okunur. */
   function goTo(next: number) {
     const f = formRef.current;
@@ -372,7 +393,7 @@ export function NewEpisodeForm({
               </label>
             ))}
           </div>
-          {path === "new" && <Link href="/characters?new=1" className="btn w-fit">{t("form.chars.newLink")}</Link>}
+          {path === "new" && <div className="grid gap-1"><Link href="/characters?new=1" className="btn w-fit" onClick={keepDraft}>{t("form.chars.newLink")}</Link><p className="text-xs text-muted">{t("form.chars.newKept")}</p></div>}
           <div className={path === "ready" ? "grid gap-4" : "hidden"}>
           {mode === "vector" && (
             <CharacterBankPicker bank={bank} drawingNeeded={drawingNeeded} presenter={presenter} setPresenter={setPresenter} cast={bankCast} setCast={setBankCast} disabled={busy} />
