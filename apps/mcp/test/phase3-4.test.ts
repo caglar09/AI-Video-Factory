@@ -406,6 +406,40 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       });
       expect(gameApproved.isError).not.toBe(true);
 
+      // F6: karakter işinin adım eylemleri work_approve ile.
+      const characters = new CharacterRepository(store);
+      const mina = await characters.create({ name: "Mina", description: "Blue jacket" });
+      const charWork = await projectRepo.createWork(project.id, "character", { characterId: mina.id, slots: [] });
+      const candidate = await addGalleryItem(store, validPngBytes(), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: charWork.id, stage: "generate" }, characterIds: [mina.id], tags: ["identity:main"] });
+      const cardNow = new Date().toISOString();
+      await characters.saveIdentityCard(mina.id, CharacterIdentityCard.parse({ id: "mina-card", characterId: mina.id, views: {}, expressions: [], poses: [], status: "draft", createdAt: cardNow, updatedAt: cardNow }));
+      charWork.input = { ...charWork.input, mainCandidates: [candidate.id], mainTarget: 1 };
+      charWork.waitingFor = "main";
+      await projectRepo.saveWork(charWork);
+      const badCandidate = await conn.client.callTool({ name: "work_approve", arguments: { workId: charWork.id, action: "select-main", itemId: "nope" } });
+      expect(badCandidate.structuredContent).toMatchObject({ code: "err.character.notCandidate" });
+      const unknownGate = await conn.client.callTool({ name: "work_approve", arguments: { workId: charWork.id, gate: "main" } });
+      expect(unknownGate.structuredContent).toMatchObject({ code: "err.work.unsupportedActionKind" });
+      const addSlot = await conn.client.callTool({ name: "work_approve", arguments: { workId: charWork.id, action: "add-slot", label: "on horseback" } });
+      expect(addSlot.structuredContent).toMatchObject({ ok: true, slotId: "custom-1" });
+      autoExit = true;
+      const pick = await conn.client.callTool({ name: "work_approve", arguments: { workId: charWork.id, action: "select-main", itemId: candidate.id, wait: 1 } });
+      expect(pick.isError).not.toBe(true);
+      expect((await characters.getIdentityCard(mina.id))!.views.front).toBe(candidate.id);
+      const stored = (await projectRepo.getWork(project.id, charWork.id))!;
+      stored.waitingFor = "cost";
+      await projectRepo.saveWork(stored);
+      const notNow = await conn.client.callTool({ name: "work_approve", arguments: { workId: charWork.id, gate: "review" } });
+      expect(notNow.structuredContent).toMatchObject({ code: "err.character.notApprovable" });
+      stored.waitingFor = "review";
+      await projectRepo.saveWork(stored);
+      const charApproved = await conn.client.callTool({ name: "work_approve", arguments: { workId: charWork.id, approve: "review", wait: 1 } });
+      expect(charApproved.isError, JSON.stringify(charApproved.structuredContent)).not.toBe(true);
+      expect((await characters.getIdentityCard(mina.id))!.approvedAt).toBeTruthy();
+      const redrawCharMain = await conn.client.callTool({ name: "work_approve", arguments: { workId: charWork.id, action: "redraw-main", wait: 1 } });
+      expect(redrawCharMain.structuredContent).toMatchObject({ waited: true });
+      autoExit = false;
+
       const atlasId = "atlas-mcp";
       const manifestKey = `projects/${gameProjId}/works/${gameWorkId}/atlas/${atlasId}/manifest.json`;
       const sheetKey = `projects/${gameProjId}/works/${gameWorkId}/atlas/${atlasId}/sheet.png`;
