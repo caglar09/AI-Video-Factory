@@ -11,11 +11,11 @@ import { CharacterStudio } from "./character-studio";
  * Yeni karakter oluşturma. `collapsible`: Karakterler sayfasında form "Yeni karakter" düğmesinin arkasındadır
  * (sayfa yalnız kütüphane olur). Gerçekçi görünüm kaydı oluşunca karakterin kendi sayfası açılır; üretim ve onay orada.
  */
-export function CharacterCreate({ initial, series, initialJob, initialInput, initialProjectId, collapsible = false, defaultOpen = false, photoId }: { initial: LibraryCharacter[]; series: string[]; initialJob: BankJob | null; initialInput?: Record<string, unknown>; initialProjectId?: string; collapsible?: boolean; defaultOpen?: boolean; photoId?: string }) {
+export function CharacterCreate({ initial, series, initialJob, initialInput, initialProjectId, collapsible = false, defaultOpen = false, photoId, initialKind = "identity" }: { initial: LibraryCharacter[]; series: string[]; initialJob: BankJob | null; initialInput?: Record<string, unknown>; initialProjectId?: string; collapsible?: boolean; defaultOpen?: boolean; photoId?: string; initialKind?: "identity" | "video" }) {
   const { t } = useI18n();
   const router = useRouter();
   const [open, setOpen] = useState(!collapsible || defaultOpen);
-  const [kind, setKind] = useState<"identity" | "video">("identity");
+  const [kind, setKind] = useState<"identity" | "video">(initialKind);
   if (!open) return <div><button type="button" className="btn-primary px-4 py-2" onClick={() => setOpen(true)}>{t("characters.new")}</button></div>;
   return <section className="grid gap-4">
     <div><h2 className="text-xl font-semibold">{t("characters.create")}</h2><p className="mt-1 text-sm text-muted">{t("characters.createHint")}</p></div>

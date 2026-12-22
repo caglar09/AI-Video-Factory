@@ -77,6 +77,12 @@ describe("dashboard overflow and summaries", () => {
     expect(error.className).toContain("break-words");
   });
 
+  it("PR 57 incelemesi: sözlük anahtarlı başlık ve hata metni (karakter çizimi) seçili dilde görünür", () => {
+    render(<DashboardAttentionList items={[{ id: "character-bank", kind: "character", status: "error", href: "/characters?new=1&kind=video", title: "", titleKey: "jobs.hub.bankFailedTitle", errorKey: "jobs.hub.bankFailed", at: "2026-01-01" }]} t={tr} />);
+    expect(screen.getByText(tr("jobs.hub.bankFailedTitle"))).toBeTruthy();
+    expect(screen.getByText(tr("jobs.hub.bankFailed"))).toBeTruthy();
+  });
+
   it("keeps attention panels top-aligned and renders compact empty states", () => {
     render(<DashboardAttentionPanels waitingItems={[]} errorItems={[]} t={tr} />);
     const panels = screen.getByRole("region", { name: tr("dashboard.attentionTitle") });

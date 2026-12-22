@@ -145,7 +145,7 @@ describe("jobs hub", () => {
   it("lists the character bank drawing job and counts it as running", async () => {
     server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
     const hub = await hubLib.loadJobsHub("tr", "all", NOW);
-    expect(hub.items.find((item) => item.id === CHARACTER_BANK_ID)).toMatchObject({ status: "running", kind: "character", href: "/characters" });
+    expect(hub.items.find((item) => item.id === CHARACTER_BANK_ID)).toMatchObject({ status: "running", kind: "character", href: "/characters?new=1&kind=video" });
     expect(hub.counts.running).toBeGreaterThan(0);
   });
 
