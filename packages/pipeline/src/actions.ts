@@ -108,9 +108,26 @@ export const episodePrefixes = (id: string): string[] => [`assets/stills/${id}/`
  * içerik adresli üretim önbelleği başka bölümlerin de olduğu için kalır; harcama defteri geçmiş kaydı olarak kalır.
  * Render klasörü (yerel disk) çağıranın işidir.
  */
-export async function deleteEpisode(store: AssetStore, id: string): Promise<number> {
+export async function deleteEpisode(store: AssetStore, id: string, release?: () => Promise<void>): Promise<number> {
   let n = 0;
-  for (const prefix of episodePrefixes(id)) n += await deletePrefix(store, prefix);
+  const own = `episodes/${id}/`;
+  for (const prefix of episodePrefixes(id)) {
+    // Çalışma kilidi tutuluyorsa bölüm klasörü sırayla silinir (aşağıda): önce dosyalar, sonra durum, kilit en son.
+    if (release && prefix === own) continue;
+    n += await deletePrefix(store, prefix);
+  }
+  if (release) {
+    const lockFile = `${own}run.lock.json`;
+    for (const key of await store.list(own)) {
+      if (key === stateKey(id) || key === lockFile) continue;
+      await store.delete(key);
+      n += 1;
+    }
+    await store.delete(stateKey(id));
+    n += 1;
+    await release().catch(() => undefined);
+    await store.delete(lockFile);
+  }
   return n;
 }
 

@@ -8,6 +8,7 @@ const STYLE_PACK_NAMES = Object.fromEntries(STYLE_PACKS.map((p) => [`style.pack.
 >;
 
 export const PIPELINE_MESSAGES = {
+  "err.work.recordMissing": { tr: "İş kaydı bulunamadı; silinmiş olabilir.", en: "The work record was not found; it may have been deleted." },
   "err.photo.promptRequired": { tr: "En az bir istem yazın.", en: "Write at least one prompt." },
   "err.photo.batchOnly": { tr: "İstem listesi yalnızca toplu üretim kipinde kullanılır.", en: "A prompt list only works in batch mode." },
   "err.photo.singleOne": { tr: "Tek görsel kipi bir görsel üretir.", en: "Single mode creates one image." },

@@ -526,7 +526,8 @@ export async function getProjectWorkDetail(
         if (!(isLocalizedError(err) && err.text.key === "err.episode.notFound")) throw err;
       }
       const episodeJob = deps.getJob(episodeId) ?? job;
-      const episodeLocked = Boolean(await liveLock(deps.store, episodeId).catch(() => false));
+      // Bozuk kilit dosyası: bölüm son 15 dakikada canlılık gösterdiyse çalışıyor sayılır (silme kuralıyla aynı).
+      const episodeLocked = Boolean(await liveLock(deps.store, episodeId).catch(() => (episode ? runStatusOf(episode).status === "running" : false)));
       const status = workStatus(work, {
         jobStatus: episodeJob?.status === "running" ? "running" : undefined,
         locked: locked || episodeLocked,

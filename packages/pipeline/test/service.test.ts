@@ -128,6 +128,36 @@ describe("@ys/pipeline/service edge cases", () => {
     expect(await projects.getWork(project.id, busy.id)).not.toBeNull();
   });
 
+  it("PR 58 incelemesi: bölüm silinirken kilit tutulur; canlı kilit api.busy; bozuk kilit çalışıyorsa busy, boştaysa silinir; okuma hatası işe dokunmaz", async () => {
+    const deps = { store, repo, workDirOf: (id: string) => join(rootDir, id), forgetJob: vi.fn(), isBusy: async () => false };
+    // Canlı kilit.
+    await repo.save(makeState("ep-lock"));
+    const release = await acquireLockForKey(store, "ep-lock", "episodes/ep-lock/run.lock.json");
+    await expect(deleteEpisodeById(deps, "ep-lock")).rejects.toMatchObject({ text: { key: "api.busy" } });
+    await release();
+    await store.put("episodes/ep-lock/ek.json", Buffer.from("{}"));
+    await deleteEpisodeById(deps, "ep-lock");
+    expect(await store.list("episodes/ep-lock/")).toEqual([]);
+    // Bozuk kilit + yakın zamanda canlı bölüm: reddedilir; boştaysa silinir.
+    const live = makeState("ep-bad");
+    live.stats = { style: { startedAt: new Date().toISOString() } } as EpisodeState["stats"];
+    live.heartbeatAt = new Date().toISOString();
+    await repo.save(live);
+    await store.put("episodes/ep-bad/run.lock.json", Buffer.from("{"));
+    await expect(deleteEpisodeById(deps, "ep-bad")).rejects.toMatchObject({ text: { key: "api.busy" } });
+    await repo.save(makeState("ep-bad2"));
+    await store.put("episodes/ep-bad2/run.lock.json", Buffer.from("{"));
+    await deleteEpisodeById(deps, "ep-bad2");
+    expect(await store.list("episodes/ep-bad2/")).toEqual([]);
+    // Başka okuma hatası: 404 değil, iş kaydı ve proje korunur.
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Okuma hatası");
+    const work = await projects.createWork(project.id, "video", { episodeId: "ep-read", preset: "youtube", characterIds: [] });
+    vi.spyOn(repo, "load").mockRejectedValueOnce(new Error("io"));
+    await expect(deleteEpisodeById(deps, "ep-read")).rejects.toThrow("io");
+    expect(await projects.getWork(project.id, work.id)).not.toBeNull();
+  });
+
   it("deleteWorkById: otomatik proje yalnız hâlâ otomatikse, boşsa ve galeride çıktısı yoksa silinir", async () => {
     const projects = new ProjectRepo(store);
     const deps = { store, repo, workDirOf: (id: string) => join(rootDir, id), forgetJob: () => undefined, isBusy: async () => false, getJob: () => undefined };

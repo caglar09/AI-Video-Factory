@@ -1664,15 +1664,17 @@ describe("DELETE /api/episodes/[id]", () => {
     expect(body.error).toBe("Bölüm bulunamadı: yok");
   });
 
-  it("bölüm okunamazsa 404 döner ve bağlı work temizliği hatasını yutar", async () => {
+  it("bölüm yoksa 404 döner ve bağlı work temizliği hatasını yutar; başka okuma hatası 500 olur ve işe dokunmaz", async () => {
     const projects = new ProjectRepo(server.store());
     const project = await projects.create("Missing video episode");
     await projects.createWork(project.id, "video", { episodeId: "missing-video-episode", preset: "youtube", characterIds: [] });
     vi.spyOn(ProjectRepo.prototype, "list").mockRejectedValueOnce(new Error("project list failed"));
     expect((await del("missing-video-episode")).res.status).toBe(404);
 
+    const keep = await projects.createWork(project.id, "video", { episodeId: "unreadable-episode", preset: "youtube", characterIds: [] });
     vi.spyOn(server.repo(), "load").mockRejectedValueOnce(new Error("episode read failed"));
-    expect((await del("unreadable-episode")).res.status).toBe(404);
+    expect((await del("unreadable-episode")).res.status).toBe(500);
+    expect(await projects.getWork(project.id, keep.id)).not.toBeNull();
   });
 
   it("bitmiş ya da yarım bölüm silinir: render klasörü, durum, kareler, efekt ve müzik; kütüphane ve öteki bölüm kalır", async () => {

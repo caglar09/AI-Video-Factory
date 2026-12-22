@@ -760,16 +760,36 @@ export async function deleteEpisodeById(deps: DeleteEpisodeDeps, id: string): Pr
   try {
     state = await deps.repo.load(id);
   } catch (e) {
-    await deleteVideoWorksForEpisode(deps.store, id).catch(() => undefined);
-    if (e instanceof Error) Object.assign(e, { ysHttpStatus: 404 });
+    // Yalnız "bölüm yok" bölümün zaten silindiği anlamına gelir; başka okuma hataları (bozuk dosya, G/Ç) iş kaydına ve projeye dokunmaz.
+    if (isLocalizedError(e) && e.text.key === "err.episode.notFound") {
+      await deleteVideoWorksForEpisode(deps.store, id).catch(() => undefined);
+      Object.assign(e, { ysHttpStatus: 404 });
+    }
     throw e;
   }
-  if (await deps.isBusy(id, state, runStatusOf(state).status)) {
+  const fileStatus = runStatusOf(state).status;
+  if (await deps.isBusy(id, state, fileStatus)) {
     throw new LocalizedError(msg("api.busy"));
   }
+  // Silme boyunca bölüm kilidi tutulur: araya giren bir çalıştırma yarım silinmiş bölüme yazmasın.
+  let release: (() => Promise<void>) | undefined;
+  try {
+    release = await acquireLock(deps.store, id);
+  } catch (e) {
+    const key = isLocalizedError(e) ? e.text.key : undefined;
+    if (key === "err.lock.busy" || key === "err.lock.contended") throw new LocalizedError(msg("api.busy"));
+    if (key !== "err.lock.invalid") throw e;
+    // Bozuk kilit dosyası tek başına silmeyi engellemez; ama bölüm son 15 dakikada canlılık gösterdiyse çalışıyor olabilir.
+    if (fileStatus === "running") throw new LocalizedError(msg("api.busy"));
+  }
   deps.forgetJob(id);
-  await rm(deps.workDirOf(id), { recursive: true, force: true });
-  await deleteEpisode(deps.store, id);
+  try {
+    await rm(deps.workDirOf(id), { recursive: true, force: true });
+    await deleteEpisode(deps.store, id, release);
+  } catch (e) {
+    await release?.().catch(() => undefined);
+    throw e;
+  }
   await deleteVideoWorksForEpisode(deps.store, id);
 }
 
@@ -818,11 +838,12 @@ export async function deleteWorkById(deps: DeleteWorkDeps, projectId: string, wo
     for (const key of await deps.store.list(`projects/${projectId}/works/${workId}/`)) {
       if (key !== stateKey && key !== lockKey) await deps.store.delete(key);
     }
+    // Kayıt kilit hâlâ tutulurken silinir: bekleyen bir çalıştırma kilidi alınca kaydı yok bulur ve yeniden yazmaz.
+    await projects.deleteWork(projectId, workId);
   } finally {
     await release().catch(() => undefined);
   }
   await deps.store.delete(lockKey);
-  await projects.deleteWork(projectId, workId);
 }
 
 export type EpisodeAction =
