@@ -220,6 +220,7 @@ describe("photo studio form", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<PhotoForm />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeni proje" }));
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New" } });
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
@@ -249,12 +250,31 @@ describe("photo studio form", () => {
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf bilgileri yüklenemedi."));
   });
 
-  it("rejects submission until a project is selected or created", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [] }) : json({ characters: [] })));
+  it("starts a photo without a project and offers every photo as a reference", async () => {
+    window.history.replaceState(null, "", "/?project=projesiz");
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (url === "/api/projects/projesiz/works" && init?.method === "POST") return json({ work: { ...work, projectId: "projesiz", done: { review: "now" } } }, 201);
+      return json({ characters: [] });
+    });
+    vi.stubGlobal("fetch", api);
     renderIn(<PhotoForm />);
-    await screen.findByLabelText("Proje adı");
+    await screen.findByRole("option", { name: "Projesiz" });
+    await waitFor(() => expect(api.mock.calls.some(([url]) => url === "/api/gallery?kind=photo&limit=100")).toBe(true));
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
     await submit();
-    expect((await screen.findByRole("alert")).textContent).toBe("Devam etmek için bir proje seçin veya oluşturun.");
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/projesiz/works/w1"));
+  });
+
+  it("ignores a gallery failure that arrives after unmount", async () => {
+    let fail: (error: Error) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn((url: string) => url.startsWith("/api/gallery") ? new Promise<Response>((_resolve, reject) => { fail = reject; }) : Promise.resolve(json({ projects: [], characters: [] }))));
+    const view = renderIn(<PhotoForm />);
+    await screen.findByRole("option", { name: "Projesiz" });
+    view.unmount();
+    fail(new Error("offline"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(document.querySelector("form")).toBeNull();
   });
 
   it("localizes a non-Error photo submission failure", async () => {
@@ -288,6 +308,7 @@ describe("photo studio form", () => {
 
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => url === "/api/projects" && init?.method === "POST" ? json({ error: "Project rejected" }, 400) : json({ projects: [] })));
     renderIn(<PhotoForm />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeni proje" }));
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
@@ -296,6 +317,7 @@ describe("photo studio form", () => {
 
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => url === "/api/projects" && init?.method === "POST" ? json({}) : json({ projects: [] })));
     renderIn(<PhotoForm />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeni proje" }));
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
@@ -308,6 +330,7 @@ describe("photo studio form", () => {
       return json({});
     }));
     renderIn(<PhotoForm />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeni proje" }));
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));

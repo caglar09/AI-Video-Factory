@@ -31,6 +31,7 @@ describe("shared studio UI", () => {
     const onCreated = vi.fn();
     vi.stubGlobal("fetch", vi.fn(async () => json({ project: { id: "p2", name: "New" } }, 201)));
     renderIn(<ToolForm onSubmit={submit}><ProjectPicker projects={[]} value="" onChange={vi.fn()} onCreated={onCreated} /></ToolForm>);
+    fireEvent.click(screen.getByRole("button", { name: "Yeni proje" }));
     const input = screen.getByLabelText("Proje adı");
     expect((document.querySelector('label[for="project-picker"]') as HTMLLabelElement | null)?.htmlFor).toBe(input.id);
     fireEvent.change(input, { target: { value: "New" } });
@@ -60,17 +61,20 @@ describe("shared studio UI", () => {
     view.unmount();
   });
 
-  it("starts with inline creation when empty and reports API and network errors", async () => {
+  it("offers no project when empty and reports inline creation API and network errors", async () => {
     const onChange = vi.fn();
     const onCreated = vi.fn();
     vi.stubGlobal("fetch", vi.fn(async () => json({ error: "rejected" }, 400)));
     renderIn(<ProjectPicker projects={[]} value="" onChange={onChange} onCreated={onCreated} />);
+    expect(screen.getByRole("option", { name: "Projesiz" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Yeni proje" }));
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "No" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
     expect((await screen.findByRole("alert")).textContent).toContain("rejected");
     vi.stubGlobal("fetch", vi.fn(async () => { throw "offline"; }));
     cleanup();
     renderIn(<ProjectPicker projects={[]} value="" onChange={onChange} onCreated={onCreated} />);
+    fireEvent.click(screen.getByRole("button", { name: "Yeni proje" }));
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "No" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Proje oluşturulamadı.");
@@ -79,6 +83,7 @@ describe("shared studio UI", () => {
   it("uses the localized fallback when the create response has no project", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({}, 201)));
     renderIn(<ProjectPicker projects={[]} value="" onChange={vi.fn()} onCreated={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Yeni proje" }));
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "No" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
     expect((await screen.findByRole("alert")).textContent).toContain("Proje oluşturulamadı.");

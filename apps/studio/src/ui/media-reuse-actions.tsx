@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useI18n } from "../app/locale-provider";
 
-export function MediaReuseActions({ item }: { item: { id: string; media: string; source: { kind: string; projectId: string }; characterIds: string[]; tags: string[] } }) {
+/** `project`: yeni üretimin açılacağı proje; çıktının kaynak projesi silinmiş olabilir. */
+export function MediaReuseActions({ item, project: home }: { item: { id: string; media: string; source: { kind: string; projectId: string }; characterIds: string[]; tags: string[] }; project: string }) {
   const { t } = useI18n();
-  const project = encodeURIComponent(item.source.projectId);
+  const project = encodeURIComponent(home);
   const ref = encodeURIComponent(item.id);
   const characters = item.characterIds.map((id) => `characterId=${encodeURIComponent(id)}`).join("&");
   return <div className="flex flex-wrap gap-3 text-xs">

@@ -1,5 +1,5 @@
 import "server-only";
-import { liveLockForKey, ProjectRepo, workStatus, type WorkState } from "@ys/pipeline/light";
+import { isShownProject, liveLockForKey, ProjectRepo, workStatus, type WorkState } from "@ys/pipeline/light";
 import { getJson, type AssetStore } from "@ys/storage";
 import { getJob } from "./server";
 
@@ -26,7 +26,15 @@ export function workSubject(input: Record<string, unknown>): string | undefined 
 
 export async function scanWorkUsage(store: AssetStore, matches: (work: { id: string; projectId: string; kind: string; input: Record<string, unknown> }) => boolean, limit = 500) {
   const projects = await new ProjectRepo(store).list();
-  const names = new Map(projects.map((project) => [project.id, project.name]));
+  const repo = new ProjectRepo(store);
+  // Projesiz işin başlığında proje adı yoktur; her proje için bir kez bakılır.
+  const names = new Map<string, Promise<string | undefined>>();
+  const nameOf = (id: string): Promise<string | undefined> => {
+    const project = projects.find((entry) => entry.id === id);
+    if (!project) return Promise.resolve(id);
+    if (!names.has(id)) names.set(id, repo.listWorks(id).then((works) => (isShownProject(project, works) ? project.name : undefined)));
+    return names.get(id)!;
+  };
   const keys = (await store.list("projects/")).filter((key) => /^projects\/[^/]+\/works\/[^/]+\/state\.json$/.test(key));
   const selected = keys.slice(0, limit);
   const uses: WorkUsage[] = [];
@@ -44,7 +52,7 @@ export async function scanWorkUsage(store: AssetStore, matches: (work: { id: str
         const jobStatus = getJob(work.id)?.status;
         status = workStatus(work as unknown as WorkState, { ...(jobStatus === "running" ? { jobStatus } : {}), locked: Boolean(locked) }).status;
       }
-      uses.push({ key: `${work.projectId}-${work.id}`, href: `/projects/${work.projectId}/works/${work.id}`, title: `${names.get(work.projectId) ?? work.projectId}${name ? ` · ${name}` : ` · ${work.id.slice(0, 8)}`}`, kind: work.kind, projectId: work.projectId, workId: work.id, ...(status ? { status } : {}) });
+      uses.push({ key: `${work.projectId}-${work.id}`, href: `/projects/${work.projectId}/works/${work.id}`, title: [await nameOf(work.projectId), name || work.id.slice(0, 8)].filter(Boolean).join(" · "), kind: work.kind, projectId: work.projectId, workId: work.id, ...(status ? { status } : {}) });
     }
   }
   return { uses, truncated: keys.length > selected.length };

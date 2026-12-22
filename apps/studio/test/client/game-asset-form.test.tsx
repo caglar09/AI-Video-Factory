@@ -68,7 +68,8 @@ describe("game asset form", () => {
 
     vi.stubGlobal("fetch", vi.fn(async () => json({})));
     renderIn(<GameAssetForm />);
-    await waitFor(() => expect((screen.getByRole("button", { name: "Oluştur" }) as HTMLButtonElement).disabled).toBe(true));
+    await screen.findByRole("option", { name: "Projesiz" });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Oluştur" }) as HTMLButtonElement).disabled).toBe(false));
     expect(screen.queryByRole("alert")).toBeNull();
     cleanup();
 
@@ -89,6 +90,7 @@ describe("game asset form", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<GameAssetForm />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeni proje" }));
     await screen.findByLabelText("Proje adı");
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New project" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
@@ -101,12 +103,19 @@ describe("game asset form", () => {
     expect(sent.input.providerId).toBe("fake:image");
   });
 
-  it("requires a project before starting a game asset work", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [], characters: [] })));
+  it("starts a game asset work without a project", async () => {
+    window.history.replaceState(null, "", "/?project=projesiz");
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects/projesiz/works" && init?.method === "POST") return json({ work: { ...baseWork, projectId: "projesiz" }, job: { status: "done" } }, 201);
+      return json({ projects: [{ id: "p1", name: "Icons" }], characters: [] });
+    });
+    vi.stubGlobal("fetch", api);
     renderIn(<GameAssetForm />);
-    await screen.findByLabelText("Proje adı");
+    await screen.findByRole("option", { name: "Icons" });
     await act(async () => fireEvent.submit(document.querySelector("form")!));
-    expect((await screen.findByRole("alert")).textContent).toBe("Devam etmek için bir proje seçin veya oluşturun.");
+    const sent = api.mock.calls.find(([url, init]) => url === "/api/projects/projesiz/works" && init?.method === "POST");
+    expect(JSON.parse(String(sent?.[1]?.body)).input.projectId).toBe("projesiz");
+    expect(router.push).toHaveBeenCalledWith("/projects/projesiz/works/w1");
   });
 
   it("does not update state after its pending project request is unmounted", async () => {

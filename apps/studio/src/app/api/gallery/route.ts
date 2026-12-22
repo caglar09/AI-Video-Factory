@@ -8,6 +8,9 @@ export async function GET(req: Request) {
   try {
     const page = await queryStudioGallery(store(), {
       projectId: query.get("projectId") || undefined,
+      project: query.get("project") || undefined,
+      work: query.get("work") || undefined,
+      sort: query.get("sort") || undefined,
       kind: query.get("kind") || "all",
       characterId: query.get("characterId") || undefined,
       stylePack: query.get("stylePack") || undefined,

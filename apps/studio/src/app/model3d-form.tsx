@@ -41,7 +41,8 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
       const rows = body.projects ?? [];
       setProjects(rows);
       const preferred = new URLSearchParams(window.location.search).get("project");
-      const selected = rows.find((row) => row.id === (preferred ?? initialProjectId)) ?? rows[0];
+      const wanted = preferred ?? initialProjectId;
+      const selected = wanted === "projesiz" ? undefined : rows.find((row) => row.id === wanted) ?? rows[0];
       setProjectId(selected?.id ?? "");
       setDefaultStylePackId(selected?.defaultStylePackId ?? "");
       const params = new URLSearchParams(window.location.search);
@@ -58,9 +59,8 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
   }
 
   useEffect(() => {
-    if (!projectId) { setWorks([]); return; }
     let cancelled = false;
-    void fetch(`/api/projects/${projectId}/works`).then(async (res) => {
+    void fetch(`/api/projects/${projectId || "projesiz"}/works`).then(async (res) => {
       if (!res.ok) return;
       const body = (await res.json()) as { works?: WorkState[] };
       if (!cancelled) setWorks((body.works ?? []).filter((work) => work.kind === "model3d"));
@@ -69,8 +69,9 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
   }, [projectId]);
 
   useEffect(() => {
-    if (!projectId) { setPhotos([]); return; }
-    void fetch("/api/gallery?kind=photo&projectId=" + encodeURIComponent(projectId)).then(async (res) => { const body = await res.json() as { items?: PalettePhoto[] }; setPhotos((body.items ?? []).filter((item) => item.media === "image" && item.mimeType.startsWith("image/"))); }).catch(() => {});
+    let active = true;
+    void fetch("/api/gallery?kind=photo" + (projectId ? "&projectId=" + encodeURIComponent(projectId) : "")).then(async (res) => { const body = await res.json() as { items?: PalettePhoto[] }; if (active) setPhotos((body.items ?? []).filter((item) => item.media === "image" && item.mimeType.startsWith("image/"))); }).catch(() => {});
+    return () => { active = false; };
   }, [projectId]);
 
   const submitting = useRef(false);
@@ -82,8 +83,7 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
     setBusy(true);
     setError("");
     try {
-      const selected = projectId;
-      if (!selected) throw new Error(t("projects.required"));
+      const selected = projectId || "projesiz";
       const stylePackId = String(form.get("stylePackId")).trim();
       const response = await fetch(`/api/projects/${selected}/works`, {
         method: "POST",

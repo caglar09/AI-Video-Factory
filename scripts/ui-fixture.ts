@@ -26,7 +26,7 @@ const hex32 = (name: string) => createHash("sha256").update(name).digest("hex").
 
 /** Örnek kayıtların sabit kimlikleri: testler ve ekran denemeleri bunlarla adres kurar. */
 export const FIXTURE = {
-  projects: { evliya: "ornek-evliya", sky: "ornek-gokyuzu", portrait: "ornek-portre", general: "ornek-genel" },
+  projects: { evliya: "ornek-evliya", sky: "ornek-gokyuzu", portrait: "ornek-portre", general: "ornek-genel", inbox: "projesiz" },
   episodes: { dream: "ornek-evliyanin-ruyasi", sky: "ornek-gokyuzu-neden-mor-degil" },
   characters: { evliya: "ornek-karakter-evliya", mira: "ornek-karakter-mira", john: hex32("ornek-john") },
   works: {
@@ -119,8 +119,11 @@ export async function buildFixture(path: string | undefined, now = new Date()): 
     { id: p.sky, name: "Gökyüzü neden mavi?", createdAt: ago(60 * 72), kind: "standard" },
     { id: p.portrait, name: "Portre", createdAt: ago(60 * 96), kind: "standard" },
     { id: p.general, name: "Genel", createdAt: ago(60 * 120), kind: "standard" },
+    { id: p.inbox, name: "Projesiz", createdAt: ago(60 * 120), kind: "inbox" },
   ];
   for (const project of projects) await putJson(store, `projects/${project.id}/project.json`, project);
+  // Aynı çıktı iki projede: avlu fotoğrafı "Genel"e de bağlıdır.
+  await putJson(store, `projects/${p.general}/members.json`, { version: 1, added: [{ type: "item", id: i.courtyard, at: ago(80) }], removed: [] });
 
   // ---- karakterler: biri yarım, biri hazır, biri yalnız çizgi çizimli ----
   const person = (id: string, name: string, description: string) => SharedCharacter.parse({ id, name, description, distinctive: [], source: { type: "studio" }, referenceItemIds: [], identityCardId: `${id}-kart`, createdAt: ago(60 * 47), updatedAt: ago(60) });
@@ -151,8 +154,8 @@ export async function buildFixture(path: string | undefined, now = new Date()): 
   await mira(i.miraViews, "y", ["front", "side", "back"]);
   await mira(i.miraFaces, "i", faces);
   await mira(i.miraPoses, "p", poses);
-  await putPhoto(store, { id: i.teapot, kind: "photo", projectId: p.general, workId: w.teapot, title: "Kırmızı demlik", at: ago(60 * 26) }, "demlik");
-  await putPhoto(store, { id: i.cup, kind: "photo", projectId: p.general, workId: w.cup, title: "Mavi kupa", at: ago(60 * 27) }, "kupa");
+  await putPhoto(store, { id: i.teapot, kind: "photo", projectId: p.inbox, workId: w.teapot, title: "Kırmızı demlik", at: ago(60 * 26) }, "demlik");
+  await putPhoto(store, { id: i.cup, kind: "photo", projectId: p.inbox, workId: w.cup, title: "Mavi kupa", at: ago(60 * 27) }, "kupa");
   const icons = [[i.gold, "Altın", "altin"], [i.key, "Demir anahtar", "anahtar"], [i.potion, "Can iksiri", "iksir"]] as const;
   const iconItems = [];
   for (const [n, [id, title, file]] of icons.entries()) iconItems.push(await putPhoto(store, { id, kind: "game-asset", projectId: p.sky, workId: w.icons, title, at: ago(60 * 40 + n), tags: [`index:${n}`, "type:icon", "qc:pass"] }, file));
@@ -192,8 +195,8 @@ export async function buildFixture(path: string | undefined, now = new Date()): 
   await work(w.stool, p.portrait, "model3d", ago(60 * 24 * 6), {
     prompt: recipe.title, model3dRecipe: recipe, model3dOutput: { fileKey: stool.key, mimeType: "model/gltf-binary", bytes: glb.byteLength, partsCount: recipe.parts.length, groups: [], galleryItemId: stool.id },
   }, { done: done(["plan", "build", "review"], ago(60 * 24 * 6)), approved: { preview: ago(60 * 24 * 6) } });
-  await work(w.teapot, p.general, "photo", ago(60 * 26), photo("Kırmızı demlik"), photoDone(ago(60 * 26)));
-  await work(w.cup, p.general, "photo", ago(60 * 27), photo("Mavi kupa"), photoDone(ago(60 * 27)));
+  await work(w.teapot, p.inbox, "photo", ago(60 * 26), photo("Kırmızı demlik"), photoDone(ago(60 * 26)));
+  await work(w.cup, p.inbox, "photo", ago(60 * 27), photo("Mavi kupa"), photoDone(ago(60 * 27)));
 
   // ---- videolar: biri senaryo onayında, biri bitmiş (video dosyası yoktur, yalnız kaydı) ----
   for (const state of await episodes(store, ago)) await saveEpisodeSnapshot(store, state);
