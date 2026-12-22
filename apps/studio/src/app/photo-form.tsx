@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { STYLE_PACKS } from "@ys/core";
 import type { AgentRole, ModelChoice } from "@ys/core";
 import type { WorkActivityEntry, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
@@ -119,7 +119,12 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
     return () => window.clearTimeout(timer);
   }, [work, retryReady, router, t]);
 
+  const submitting = useRef(false);
+
   async function submit(form: FormData) {
+    // Çift tıklama ikinci bir iş açmasın: durum güncellenmeden gelen ikinci gönderim burada durur.
+    if (submitting.current) return;
+    submitting.current = true;
     setBusy(true); setError("");
     setRetryReady(false);
     try {
@@ -145,6 +150,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
       if (!response.ok || !result.work) throw new Error(result.error ?? t("photo.jobFailed"));
       setWork(result.work);
     } catch (e) { setError(e instanceof Error ? e.message : t("photo.jobFailed")); setBusy(false); }
+    finally { submitting.current = false; }
   }
 
   async function retryWork(currentWork: Work, form: HTMLFormElement) {
@@ -197,7 +203,8 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
       <div className="sr-only" role="status" aria-live="polite">{busy ? t("photo.working") : ""}</div>
       <ModelPicker note={t("photo.modelNote")} capability={selectedCharacterIds.length || referenceItemIds.length ? "i2i_multiref" : "t2i"} providerId={providerId} onProviderChange={setProviderId} roles={["art-director"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => withRoleModel(current, role, model))} />
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
-      {retryReady && work && <button type="button" onClick={(event) => void retryWork(work, event.currentTarget.form!)} disabled={busy} className="btn-primary justify-center px-4 py-2">{t("photo.retry")}</button>}
+      {retryReady && work && <p role="status" className="text-xs text-muted">{t("photo.retryNote")}</p>}
+      {retryReady && work && <div className="flex flex-wrap gap-2"><button type="button" onClick={(event) => void retryWork(work, event.currentTarget.form!)} disabled={busy} className="btn-primary justify-center px-4 py-2">{t("photo.retry")}</button><button type="button" onClick={() => { setRetryReady(false); setWork(undefined); setServerStatus(undefined); setError(""); }} disabled={busy} className="btn justify-center px-4 py-2">{t("photo.startNew")}</button></div>}
       <button type="submit" disabled={busy || retryReady} className="btn-primary justify-center px-4 py-2">{busy ? t("photo.working") : t("photo.generate")}</button>
     </ToolForm>
     <div className="grid content-start gap-4">

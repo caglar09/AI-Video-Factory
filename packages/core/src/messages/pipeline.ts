@@ -8,6 +8,14 @@ const STYLE_PACK_NAMES = Object.fromEntries(STYLE_PACKS.map((p) => [`style.pack.
 >;
 
 export const PIPELINE_MESSAGES = {
+  "err.photo.promptRequired": { tr: "En az bir istem yazın.", en: "Write at least one prompt." },
+  "err.photo.batchOnly": { tr: "İstem listesi yalnızca toplu üretim kipinde kullanılır.", en: "A prompt list only works in batch mode." },
+  "err.photo.singleOne": { tr: "Tek görsel kipi bir görsel üretir.", en: "Single mode creates one image." },
+  "err.photo.variationMin": { tr: "Varyasyon kipi en az iki görsel ister.", en: "Variation mode needs at least two images." },
+  "err.photo.styleLockNeedsStyle": { tr: "Görünümü kilitlemek için önce bir stil seçin.", en: "Pick a style first to lock the look." },
+  "err.photo.characterRefsUnique": { tr: "Aynı karakter bir kereden fazla seçilemez.", en: "The same character cannot be picked twice." },
+  "err.photo.imageRefsUnique": { tr: "Aynı fotoğraf bir kereden fazla seçilemez.", en: "The same photo cannot be picked twice." },
+  "err.photo.maxRefs": { tr: "Karakter ve fotoğraf referansları toplamda en fazla dört olabilir.", en: "At most four characters and photos can be used as references in total." },
   "err.photo.outputInvalid": { tr: "Fotoğraf işinin çıktı kaydı geçersiz.", en: "Photo work output record is invalid." },
   "err.photo.stylePack": { tr: "Seçilen stil bulunamadı.", en: "Selected style was not found." },
   "err.photo.improveUnavailable": { tr: "İstem iyileştirme ajanı kullanılamıyor.", en: "Prompt improvement agent is unavailable." },

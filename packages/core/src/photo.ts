@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BudgetTier, Quality } from "./schemas.ts";
 import { AgentModelOverrides } from "./models.ts";
+import { LocalizedError, msg, type MessageId } from "./messages/index.ts";
 
 export const ImageSizePreset = z.enum(["small", "medium", "large"]);
 export type ImageSizePreset = z.infer<typeof ImageSizePreset>;
@@ -26,23 +27,32 @@ export const PhotoWorkInput = z.object({
   budgetUsd: z.number().finite().positive().optional(),
 }).superRefine((input, ctx) => {
   if (input.mode === "batch" ? input.batchPrompts.length === 0 : !input.prompt) {
-    ctx.addIssue({ code: "custom", path: [input.mode === "batch" ? "batchPrompts" : "prompt"], message: "At least one prompt is required" });
+    ctx.addIssue({ code: "custom", path: [input.mode === "batch" ? "batchPrompts" : "prompt"], message: "err.photo.promptRequired" });
   }
   if (input.mode !== "batch" && input.batchPrompts.length > 0) {
-    ctx.addIssue({ code: "custom", path: ["batchPrompts"], message: "Batch prompts require batch mode" });
+    ctx.addIssue({ code: "custom", path: ["batchPrompts"], message: "err.photo.batchOnly" });
   }
   if (input.mode === "single" && input.count !== 1) {
-    ctx.addIssue({ code: "custom", path: ["count"], message: "Single mode creates one image" });
+    ctx.addIssue({ code: "custom", path: ["count"], message: "err.photo.singleOne" });
   }
   if (input.mode === "variations" && input.count < 2) {
-    ctx.addIssue({ code: "custom", path: ["count"], message: "Variation mode requires at least two images" });
+    ctx.addIssue({ code: "custom", path: ["count"], message: "err.photo.variationMin" });
   }
   if (input.styleLock && !input.stylePackId) {
-    ctx.addIssue({ code: "custom", path: ["stylePackId"], message: "A style pack is required when style lock is enabled" });
+    ctx.addIssue({ code: "custom", path: ["stylePackId"], message: "err.photo.styleLockNeedsStyle" });
   }
-  if (new Set(input.characterIds).size !== input.characterIds.length) ctx.addIssue({ code: "custom", path: ["characterIds"], message: "Character references must be unique" });
-  if (new Set(input.referenceItemIds).size !== input.referenceItemIds.length) ctx.addIssue({ code: "custom", path: ["referenceItemIds"], message: "Image references must be unique" });
-  if (new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])]).size + input.referenceItemIds.length > 4) ctx.addIssue({ code: "custom", path: ["referenceItemIds"], message: "At most four total image references are allowed" });
+  if (new Set(input.characterIds).size !== input.characterIds.length) ctx.addIssue({ code: "custom", path: ["characterIds"], message: "err.photo.characterRefsUnique" });
+  if (new Set(input.referenceItemIds).size !== input.referenceItemIds.length) ctx.addIssue({ code: "custom", path: ["referenceItemIds"], message: "err.photo.imageRefsUnique" });
+  if (new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])]).size + input.referenceItemIds.length > 4) ctx.addIssue({ code: "custom", path: ["referenceItemIds"], message: "err.photo.maxRefs" });
 });
 export type PhotoWorkInput = z.infer<typeof PhotoWorkInput>;
+
+/** Girdiyi doğrular; kuralların hataları (`err.photo.*` anahtarı) seçili dilde çevrilebilir hata olarak fırlar, öbürleri Zod hatası kalır. */
+export function parsePhotoWorkInput(raw: unknown): PhotoWorkInput {
+  const result = PhotoWorkInput.safeParse(raw);
+  if (result.success) return result.data;
+  const own = result.error.issues.find((issue) => issue.message.startsWith("err.photo."));
+  if (own) throw new LocalizedError(msg(own.message as MessageId));
+  throw result.error;
+}
 export type PhotoWorkInputDraft = z.input<typeof PhotoWorkInput>;

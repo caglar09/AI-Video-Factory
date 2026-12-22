@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PhotoForm } from "../../src/app/photo-form.tsx";
-import { json, renderIn, agentLabel } from "./fixtures.tsx";
+import { json, renderIn, agentLabel, tr } from "./fixtures.tsx";
 
 const router = { push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -383,6 +383,47 @@ describe("photo studio form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Devam et" }));
     await waitFor(() => expect(api.mock.calls.filter(([url, init]) => url.includes("/works") && init?.method === "POST")).toHaveLength(4));
     expect(JSON.parse(String(api.mock.calls.filter(([url]) => url.includes("/works")).at(-1)?.[1]?.body))).toEqual({ workId: "w1", budgetUsd: 1 });
+  });
+
+  it("PR 63 incelemesi: Devam et yalnız bütçeyi günceller; değişiklik için 'Yeni iş olarak başlat' yeni iş açar", async () => {
+    const work = { id: "w1", projectId: "p1", done: {}, input: { prompt: "A lamp", budgetUsd: 1 } };
+    const posts: { workId?: string; input?: { prompt?: string } }[] = [];
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (init?.method === "POST") { posts.push(JSON.parse(String(init.body))); return json({ work, job: { status: "running" } }, 201); }
+      return json({ work, job: { status: "error" } });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
+    await submit();
+    await screen.findByRole("button", { name: "Devam et" }, { timeout: 4000 });
+    expect(screen.getByText(tr("photo.retryNote"))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: tr("photo.startNew") }));
+    expect(screen.queryByRole("button", { name: "Devam et" })).toBeNull();
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A red lamp";
+    await submit();
+    const jobPosts = posts.filter((body) => body.input);
+    expect(jobPosts).toHaveLength(2);
+    expect(jobPosts[1]!.workId).toBeUndefined();
+    expect(jobPosts[1]!.input?.prompt).toBe("A red lamp");
+  });
+
+  it("PR 63 incelemesi: art arda iki gönderim tek iş açar", async () => {
+    const posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (init?.method === "POST") { posts.push(init.body); return json({ work: { id: "w1", projectId: "p1", done: {}, input: {} }, job: { status: "running" } }, 201); }
+      return json({ work: { id: "w1", projectId: "p1", done: {} }, job: { status: "running" } });
+    }));
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
+    await act(async () => { fireEvent.submit(document.querySelector("form")!); fireEvent.submit(document.querySelector("form")!); });
+    expect(posts.filter((body) => String(body).includes('"input"'))).toHaveLength(1);
   });
 
   it("stil kilidi stil seçilmeden işaretliyse çevrilmiş bir mesaj gösterir ve istek atmaz", async () => {

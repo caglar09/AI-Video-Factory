@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AgentModelOverrides, BudgetTier, Capability, CharacterWorkInput, GameAssetInput as GameAssetInputSchema, Model3dWorkInput, NewCharacter, parseGameAssetProductionInput, PhotoWorkInput, Quality, setRuntimeEnv, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
+import { AgentModelOverrides, BudgetTier, Capability, CharacterWorkInput, GameAssetInput as GameAssetInputSchema, Model3dWorkInput, NewCharacter, parseGameAssetProductionInput, parsePhotoWorkInput, PhotoWorkInput, Quality, setRuntimeEnv, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
   createProvidersFromEnv,
@@ -59,11 +59,11 @@ Komutlar:
   cost   [--episode id]             Maliyet defteri özeti
   version                           Çalışan sürüm
   styles                            Hazır stiller
-  styles samples [paket...]         Yeni bölüm formunun stil önizlemeleri: bölümlerden alınır, eksikler çizilir
-                                    (Claude + kapı, paket başına ~$0.2–0.3; tamamlanmış paket atlanır)
-  library [--backfill]              Kütüphanedeki karakterler; --backfill eski bölümlerden kimlik yazar (ücretsiz)
-  bank [list]                       Karakter bankası (bölümlerde ve bankada çizilen onaylı karakterler)
-  bank add --name "..." --desc "..." --pack <paket> [--line ...] [--role "sunucu"] [--reference "..."]
+  styles samples [stil...]         Yeni video formunun stil önizlemeleri: videolardan alınır, eksikler çizilir
+                                    (Claude + kapı, stil başına ~$0.2–0.3; tamamlanmış stil atlanır)
+  library [--backfill]              Kütüphanedeki karakterler; --backfill eski videolardan kimlik yazar (ücretsiz)
+  bank [list]                       Çizgi görünümü olan karakterler (videolarda ve bankada çizilen onaylı karakterler)
+  bank add --name "..." --desc "..." --pack <stil> [--line ...] [--role "sunucu"] [--reference "..."]
                                     Konudan bağımsız karakter çizer ve kapıdan geçirir (Claude, ~$0.15–0.35)
   bank mascot <kimlik> --series "Seri" [--remove]   Serinin maskotu: serinin her bölümüne kendiliğinden girer
 
@@ -534,7 +534,7 @@ async function main(): Promise<void> {
       const state = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && !state) throw new Error(`Fotoğraf işi bulunamadı: ${workId}`);
       if (state && state.kind !== "photo") throw new Error("Bu iş fotoğraf işi değil");
-      const input = PhotoWorkInput.parse(state?.input ?? {
+      const input = parsePhotoWorkInput(state?.input ?? {
         mode,
         prompt: values.prompt,
         batchPrompts: values["batch-prompt"] ?? [],

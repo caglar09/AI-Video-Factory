@@ -139,4 +139,11 @@ describe("hareketli grafik filmi formu", () => {
     expect(button().textContent).toContain(tr("form.submitting"));
     expect(button().disabled).toBe(true);
   });
+
+  it("PR 63 incelemesi: art arda iki gönderim tek bölüm açar", async () => {
+    const { creates } = mockApi();
+    renderIn(<MotionForm />);
+    await act(async () => { fireEvent.submit(document.querySelector("form")!); fireEvent.submit(document.querySelector("form")!); });
+    expect(creates).toHaveLength(1);
+  });
 });

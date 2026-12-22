@@ -20,6 +20,7 @@ import {
   openaiSecretKey,
   parseGameAssetProductionInput,
   PhotoWorkInput,
+  parsePhotoWorkInput,
   sanitizeSvg,
   STYLE_PACKS,
   stylePackOf,
@@ -465,8 +466,9 @@ export async function listWorksWithStatus(
     works.map(async (work) => {
       const job = deps.getJob(work.id) ?? null;
       const locked = Boolean(
+        // Kilit dosyası okunamazsa yalnız bir aşaması açık iş "çalışıyor" sayılır (bitmiş ya da hatalı iş değil).
         await liveLockForKey(deps.store, `${work.projectId}/${work.id}`, `projects/${work.projectId}/works/${work.id}/lock`).catch(
-          () => false,
+          () => Boolean(work.activeStage),
         ),
       );
       const status = workStatus(work, { jobStatus: job?.status === "running" ? "running" : undefined, locked });
@@ -511,7 +513,7 @@ export async function getProjectWorkDetail(
   if (!work) return null;
   const job = deps.getJob(workId) ?? null;
   const locked = Boolean(
-    await liveLockForKey(deps.store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`).catch(() => false),
+    await liveLockForKey(deps.store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`).catch(() => Boolean(work.activeStage)),
   );
   if (work.kind === "video") {
     const parsed = VideoWorkInput.safeParse(work.input);
@@ -615,7 +617,7 @@ export function validateWorkCreateInput(
     if (input.stylePackId && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.model3d.stylePack"));
     return input as Record<string, unknown>;
   }
-  const input = PhotoWorkInput.parse(rawBodyInput);
+  const input = parsePhotoWorkInput(rawBodyInput);
   if (input.budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
   enforceMaxBudget(input.budgetUsd, maxBudgetUsd);
   const needI2i = input.characterIds.length || input.characterId || input.referenceItemIds.length;

@@ -14,7 +14,7 @@ Turn a topic into a narrated, animated YouTube video. Claude agents write the st
 
 - **Four visual modes:** rigged vector animation, moving stills, a mix of stills and AI clips, or fully generated clips.
 - **3D scenes (experimental):** a vector episode can be drawn in 3D with three.js: the room is projected onto a floor and a wall, people and objects stand at their depths as the episode's own drawings, and the camera moves through them in every shot. In a 3D-style pack people become 3D figures and desks, seats and laptops are built in 3D.
-- **64 style packs:** consistent palettes, drawing rules and textures, with reusable characters, presenters and series settings.
+- **64 styles:** consistent palettes, drawing rules and textures, with reusable characters, presenters and series settings.
 - **Narrated videos in multiple languages:** synchronized captions, lip sync, music and sound effects. The Studio supports English and Turkish.
 - **A publishing package:** video, `.srt` subtitles, title, description, chapters, tags, thumbnail and a vertical Short from horizontal episodes.
 - **Shorts from your own footage:** upload videos and photos, pick a length (15–180 s), and AI edits a 9:16 Short with narration or the original speech, captions, on-screen texts, music and sound effects.
@@ -66,9 +66,9 @@ The demo pauses for preview approval; follow the [demo steps](docs/CLI.md#local-
 
 Assets, the cost ledger and episodes are stored under `.data` by default. The Studio has no login and binds to `127.0.0.1`; keep network access limited to people you trust. See [Getting started](docs/GETTING_STARTED.md) for configuration and [Studio access](docs/STUDIO.md#start-and-access) for network setup.
 
-## Studio configuration center
+## Models and providers settings
 
-After starting Studio, open **Configuration** (`/settings/agents`) to manage providers, API keys, subscription/local tools, ComfyUI workflows, ACP agents, and agent model defaults without editing `.env` by hand. Changes refresh the Studio catalog immediately and are picked up by new CLI and worker runs:
+After starting Studio, open **Settings → Models and providers** (`/settings/agents`) to manage providers, API keys, subscription/local tools, ComfyUI workflows, ACP agents, and agent model defaults without editing `.env` by hand. Changes refresh the Studio catalog immediately and are picked up by new CLI and worker runs:
 
 - **Precedence:** `shell env > Studio panel > .env > code defaults`, with per-field reset back to `.env`/default.
 - **Write-only local secrets:** Keys entered in the panel are stored only on disk in `.data/secrets.json` (`0o600`, atomic write), never uploaded to `AssetStore`/S3, never returned by `GET /api/settings/config`, and redacted verbatim from logs and errors. Set `YS_STUDIO_ALLOW_SECRETS=0` to disable panel secret edits.
@@ -78,7 +78,7 @@ After starting Studio, open **Configuration** (`/settings/agents`) to manage pro
 
 ### OpenAI-compatible providers
 
-OpenAI-compatible endpoints (such as Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, or Together) can be configured in the **Configuration** center (`/settings/agents`) or via the `YS_OPENAI_PROVIDERS` environment variable (resolved in `shell > panel > .env > defaults` order):
+OpenAI-compatible endpoints (such as Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, or Together) can be configured on the **Models and providers** page (`/settings/agents`) or via the `YS_OPENAI_PROVIDERS` environment variable (resolved in `shell > panel > .env > defaults` order):
 
 - **Capabilities & models:** Each instance enables any combination of `chat` (`POST /v1/chat/completions`, selectable per agent role as `openai:<id>:<model>`), `t2i` (`POST /v1/images/generations`), `tts` (`POST /v1/audio/speech` with optional `ttsVoice`; left empty, no voice is sent and the server picks the model's default), and `video` (`POST /v1/videos/generations`, text-to-video and first/last-frame image-to-video; unverified: the reply may carry a URL, base64, or a job id that is polled at `<endpoint>/<id>`; price per second). The OmniRoute template turns on chat, image, speech and video. The **Fetch models** button calls free `GET /v1/models` through connect-time SSRF-checked fetch and never infers capabilities.
 - **Pricing & keys:** Instances use `free` (local/subscription) or `paid` billing with explicit USD unit prices stored as integer micro-dollars. API keys live in `.data/secrets.json` (or env) under `OPENAI_COMPAT_KEY__<INSTANCE_ID>` (uppercase with `-` replaced by `_`), are write-only in Studio, and can be disabled via `YS_STUDIO_ALLOW_SECRETS=0`.
@@ -90,7 +90,7 @@ The **+ Create → Photo** (`/create/photo`) screen creates one image, seeded va
 
 ## Video tool
 
-The **+ Create → Video** entry opens the existing episode pipeline with YouTube 16:9 or YouTube Shorts, Instagram Reels, and TikTok 9:16 presets. The selected approved shared character keeps its style pack and line style through the character bank. Each new video creates an `auto-video` project and a `video` work record linked to the episode id; episode state and rendering continue through the existing pipeline.
+The **+ Create → Video** entry opens the existing episode pipeline with YouTube 16:9 or YouTube Shorts, Instagram Reels, and TikTok 9:16 presets. The selected approved shared character keeps its style and line style through the character bank. Each new video creates an `auto-video` project and a `video` work record linked to the episode id; episode state and rendering continue through the existing pipeline.
 
 ## Game asset tool
 
@@ -104,11 +104,11 @@ When OmniRoute i2i is enabled, trying its subscription/free provider ahead of pa
 
 ### Task routing (which model runs each step)
 
-**Settings → Models** is a three-step flow: **1. Providers** (add, test and edit every source of models), **2. Model catalog** (one table of all their models, by capability and price) and **3. Task routing**, whose pickers, like the per-job pickers in the tool forms, choose only from the catalog (`GET /api/settings/catalog`). Task routing lists every step of the tools in plain language (with short explanations of terms such as `t2i`, `i2i_multiref`, `tts`, `stt`). For each task choose a main model and up to two fallbacks; text/agent tasks try the fallbacks in order when a call fails, media tasks use the list as the provider order. Fallbacks that cost money are skipped unless that task's "also try paid fallbacks" switch is on (default off; the main model is always allowed). Precedence: the job's own choice > a model picked for a single agent (Connections tab) > the task's routing > the default tier. Each tool's creation form shows its steps and the model each will use. Saved in `settings/routing.json` (`GET/PUT /api/settings/routing`). OpenAI-compatible connections can also enable `i2i` (`POST /v1/images/edits`); a connection that covers the same server replaces the legacy `OMNIROUTE_*` image adapters, and the Configuration center offers a one-click move that also carries the saved key and then hides the old card. Connections can list several image, video and speech models (each its own catalog model). Discovered models are listed in a searchable, grouped, collapsible picker. See `docs/MODEL_YAPILANDIRMA_PLANI.md` and `docs/ARAC_AKIS_HARITASI.md` (Turkish).
+**Settings → Models and providers** is a three-step flow: **1. Providers** (add, test and edit every source of models), **2. Model catalog** (one table of all their models, by capability and price) and **3. Task routing**, whose pickers, like the per-job pickers in the tool forms, choose only from the catalog (`GET /api/settings/catalog`). Task routing lists every step of the tools in plain language (with short explanations of terms such as `t2i`, `i2i_multiref`, `tts`, `stt`). For each task choose a main model and up to two fallbacks; text/agent tasks try the fallbacks in order when a call fails, media tasks use the list as the provider order. Fallbacks that cost money are skipped unless that task's "also try paid fallbacks" switch is on (default off; the main model is always allowed). Precedence: the job's own choice > a model picked for a single agent (Connections tab) > the task's routing > the default tier. Each tool's creation form shows its steps and the model each will use. Saved in `settings/routing.json` (`GET/PUT /api/settings/routing`). OpenAI-compatible connections can also enable `i2i` (`POST /v1/images/edits`); a connection that covers the same server replaces the legacy `OMNIROUTE_*` image adapters, and the Configuration center offers a one-click move that also carries the saved key and then hides the old card. Connections can list several image, video and speech models (each its own catalog model). Discovered models are listed in a searchable, grouped, collapsible picker. See `docs/MODEL_YAPILANDIRMA_PLANI.md` and `docs/ARAC_AKIS_HARITASI.md` (Turkish).
 
 ### 3D model tool (prototype)
 
-The **+ Create → 3D model** (`/create/model3d`) screen turns a single object prompt and optional style pack into a binary `.glb` file. The `model3d-designer` agent outputs a Zod-validated JSON recipe of primitives (`box`, `cylinder`, `sphere`, `cone`, `torus` with bounded parts, groups, transforms, and PBR colour/roughness/metalness); model-written code is never executed. Code builds the `three.js` scene and exports `.glb` in Node, saves it to the shared gallery (`media: "model3d"`), and pauses at the `preview` gate. On the work page you can inspect the object in a rotatable `GLTFLoader` + `OrbitControls` browser preview, download the `.glb` file, rebuild, or approve it. The CLI supports `pnpm ys model3d new <project-id> --prompt "..." [--style-pack <id>] [--approve]`, `pnpm ys model3d run <project-id> <work-id>`, and `pnpm ys model3d approve <project-id> <work-id>`.
+The **+ Create → 3D model** (`/create/model3d`) screen turns a single object prompt and optional style into a binary `.glb` file. The `model3d-designer` agent outputs a Zod-validated JSON recipe of primitives (`box`, `cylinder`, `sphere`, `cone`, `torus` with bounded parts, groups, transforms, and PBR colour/roughness/metalness); model-written code is never executed. Code builds the `three.js` scene and exports `.glb` in Node, saves it to the shared gallery (`media: "model3d"`), and pauses at the `preview` gate. On the work page you can inspect the object in a rotatable `GLTFLoader` + `OrbitControls` browser preview, download the `.glb` file, rebuild, or approve it. The CLI supports `pnpm ys model3d new <project-id> --prompt "..." [--style-pack <id>] [--approve]`, `pnpm ys model3d run <project-id> <work-id>`, and `pnpm ys model3d approve <project-id> <work-id>`.
 
 ## Video types
 
@@ -127,7 +127,7 @@ A narrated, illustrated video on any subject, 16:9 or 9:16.
   - *Mixed:* stills plus a share of AI video clips.
   - *Fully animated:* an AI clip for every shot.
 - **Style:**
-  - **Style pack:** *Automatic*, one of the 64 packs, or *Custom*.
+  - **Style:** *Automatic*, one of the 64 styles, or *Custom*.
   - **Style hint:** optional free text.
   - **Line style:** bold outline, flat with no outline, hand-drawn or ink. Vector mode only.
   - **Characters from the character bank:** a presenter and up to five cast members. Vector mode only.
@@ -429,7 +429,7 @@ Every agent above can run on Claude or on an ACP agent, chosen per agent on the 
   - `work_approve`: approve or rebuild waiting gates matching Studio (`model3d`: `approve`/`rebuild` or `gate: "preview"`; `game-asset`: `approve: "review"` or `gate: "review"`).
   - `work_cancel`: cancel a running Media Studio work CLI job started by this MCP server.
   - `work_outputs`: return work outputs and gallery items; optionally export approved `game-asset` atlas files (`manifest.json`, `sheet.png`, `preview.png`) only to a directory inside `YS_MCP_ALLOWED_DIRS` (refuses to overwrite existing files unless `overwrite: true`).
-  - `styles_list`: list all built-in style packs with ids, localized names, palette/line/texture metadata, and stored sample image keys (free).
+  - `styles_list`: list all built-in styles with ids, localized names, palette/line/texture metadata, and stored sample image keys (free).
 - **Settings (Phase 4):**
   - `settings_models_get` / `settings_models_set`: inspect and update per-agent model choices (`settings/models.json`) using the exact same validation as Studio `/api/settings/models`.
   - `settings_providers_get`: inspect OpenAI-compatible provider instances (`hasKey: boolean` only, never secret values), read-only ACP backends (`id`, `label`, `models`, `allowed`, without `command`/`args`), and media providers.

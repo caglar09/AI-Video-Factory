@@ -164,6 +164,13 @@ describe("YouTube formu", () => {
     expect(router.push).toHaveBeenCalledWith("/episodes/analiz");
   });
 
+  it("PR 63 incelemesi: art arda iki gönderim tek bölüm açar", async () => {
+    const bodies = mockApi();
+    renderIn(<YoutubeForm />);
+    await act(async () => { fireEvent.submit(document.querySelector("form")!); fireEvent.submit(document.querySelector("form")!); });
+    expect(bodies).toHaveLength(1);
+  });
+
   it("sunucu hatası gösterilir; ağ düşerse genel hata", async () => {
     let reply: () => Response | Promise<Response> = () => json({ error: "Geçerli bir YouTube video adresi değil: x" }, 400);
     mockApi(() => reply());

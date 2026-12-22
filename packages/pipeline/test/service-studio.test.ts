@@ -458,6 +458,20 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     await expect(createOrResumeProjectWork({ store, providers: t2iOnly, startJob }, project.id, { kind: "character", input: { characterId: "c9", budgetUsd: 1, providerId: "oa:chat" } }, { startRun: false })).rejects.toThrow();
   });
 
+  it("PR 63 incelemesi: kilit dosyası bozuksa yalnız bir aşaması açık iş çalışıyor sayılır (liste ve ayrıntı)", async () => {
+    const project = await projectRepo.create("Bozuk kilit");
+    const active = await projectRepo.createWork(project.id, "photo", { prompt: "a", budgetUsd: 1 });
+    active.activeStage = "generate";
+    await projectRepo.saveWork(active);
+    const idle = await projectRepo.createWork(project.id, "photo", { prompt: "b", budgetUsd: 1 });
+    for (const w of [active, idle]) await store.put(`projects/${project.id}/works/${w.id}/lock`, new TextEncoder().encode("{"));
+    const rows = await listWorksWithStatus({ store, getJob: () => undefined }, { projectId: project.id });
+    expect(rows.find((r) => r.work.id === active.id)?.status.status).toBe("running");
+    expect(rows.find((r) => r.work.id === idle.id)?.status.status).not.toBe("running");
+    const detail = await getProjectWorkDetail({ store, getJob: () => undefined, episodeRepo: { load: async () => null } } as never, project.id, active.id);
+    expect(detail?.status.status).toBe("running");
+  });
+
   it("handles handleProjectWorkAction error branches, style packs, and Phase 4 settings summaries", async () => {
     const project = await projectRepo.create("Actions and Settings");
     const startJob = vi.fn(async () => ({ jobId: "j2", status: "running" }));
