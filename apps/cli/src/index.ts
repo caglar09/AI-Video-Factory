@@ -14,7 +14,7 @@ import {
   type RunOptions,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
-import { CharacterRepository, CharacterWorkModule, createMediaRouting, GameAssetWorkModule, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork } from "@ys/pipeline/light";
+import { characterWorkRunning, CharacterRepository, CharacterWorkModule, createMediaRouting, GameAssetWorkModule, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { LocalizedError, msg } from "@ys/core/messages";
 import { bankCommand } from "./bank.ts";
@@ -681,6 +681,8 @@ async function main(): Promise<void> {
       const state = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && (!state || state.kind !== "character")) throw new Error(`Karakter işi bulunamadı: ${workId}`);
       const input = state ? CharacterWorkInput.parse(state.input) : CharacterWorkInput.parse({ characterId: values.character, budgetUsd: positive("--budget", values.budget!), tier: values.tier, providerId: values.provider });
+      // Aynı karakter için başka bir iş sürüyorsa yenisi başlamaz (Stüdyo ve MCP ile aynı denetim).
+      if (await characterWorkRunning(store, input.characterId, state ? { exceptWorkId: state.id } : {})) throw new Error("Bu karakter için başka bir iş sürüyor; bitmesini bekleyin.");
       const work = state ?? await repo.createWork(projectId, "character", input);
       const agentDeps = await characterAgentDependencies(store, ledger, work.id, console.error);
       const completed = await runWork(store, work, CharacterWorkModule({ store, gateway, ...agentDeps }), { from: values.from, only: values.only });

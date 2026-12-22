@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CharacterIdentityCard, resetRuntimeEnv, setRedactedSecrets, STYLE_PACKS } from "@ys/core";
 import type { CostEntry, GenerationRequest, ProviderAdapter, RunOptions } from "@ys/media-gateway";
-import { CharacterRepository, listGallery, loadLessons, patchLocalSecrets, ProjectRepo, saveConfigSettings, saveLessons } from "@ys/pipeline/light";
+import { acquireLockForKey, CharacterRepository, listGallery, loadLessons, patchLocalSecrets, ProjectRepo, saveConfigSettings, saveLessons } from "@ys/pipeline/light";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 
 /**
@@ -539,6 +539,19 @@ describe("üretim komutları", () => {
     expect(resumed.code).toBe(0);
     expect(fake.state.gateways.at(-1)?.generated).toHaveLength(0);
     expect((await new ProjectRepo(store).getWork(project.id, completed.id))?.input.budgetUsd).toBe(2);
+  });
+
+  it("PR 64 incelemesi: aynı karakter için başka bir iş sürerken character new / run başlamaz", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Çakışma");
+    const character = await new CharacterRepository(store).create({ name: "Mina", description: "Blue jacket" });
+    const running = await repo.createWork(project.id, "character", { characterId: character.id, budgetUsd: 1 });
+    const release = await acquireLockForKey(store, `${project.id}/${running.id}`, `projects/${project.id}/works/${running.id}/lock`);
+    expect((await cli("character", "new", project.id, "--character", character.id, "--budget", "1")).fail).toContain("başka bir iş sürüyor");
+    const second = await repo.createWork(project.id, "character", { characterId: character.id, budgetUsd: 1 });
+    expect((await cli("character", "run", project.id, second.id)).fail).toContain("başka bir iş sürüyor");
+    await release();
   });
 
   it("rejects incomplete character commands and work of another kind", async () => {

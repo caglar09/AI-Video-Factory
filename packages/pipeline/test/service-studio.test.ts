@@ -490,6 +490,26 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     expect(b?.status.status).not.toBe("running");
   });
 
+  it("PR 64 incelemesi: aynı anda gelen iki karakter isteğinden yalnız biri iş açar", async () => {
+    const providers = [fakeProvider({ id: "fake:t2i", capabilities: ["t2i", "i2i_multiref"] })];
+    const startJob = vi.fn(async (id: string) => { await new Promise((resolve) => setTimeout(resolve, 20)); return { jobId: id, status: "running" }; });
+    const running = new Set<string>();
+    const deps = { store, providers, startJob: async (id: string) => { running.add(id); return startJob(id); }, isBusy: async (workId: string) => running.has(workId) };
+    const project = await projectRepo.create("Yarış");
+    const body = { kind: "character", input: { characterId: "char-race", budgetUsd: 1 } };
+    const results = await Promise.allSettled([createOrResumeProjectWork(deps, project.id, body), createOrResumeProjectWork(deps, project.id, body)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((r) => r.status === "rejected")).toMatchObject({ reason: { ysHttpStatus: 409 } });
+    expect(startJob).toHaveBeenCalledTimes(1);
+    expect((await projectRepo.listWorks(project.id)).filter((w) => w.kind === "character")).toHaveLength(1);
+    // Kilit bırakıldı: iş bitince yeni iş açılabilir.
+    running.clear();
+    expect((await createOrResumeProjectWork(deps, project.id, body)).status).toBe(201);
+    // Bozuk başlatma kilidi başka bir hata olarak yükselir.
+    await store.put("characters/char-bad-lock/job-start.lock", new TextEncoder().encode("{"));
+    await expect(createOrResumeProjectWork(deps, project.id, { kind: "character", input: { characterId: "char-bad-lock", budgetUsd: 1 } })).rejects.toMatchObject({ text: { key: "err.lock.invalid" } });
+  });
+
   it("PR 59 incelemesi: aynı karakterin önceki işinin kilidi okunamıyorsa engel sayılmaz", async () => {
     const providers = [fakeProvider({ id: "fake:t2i", capabilities: ["t2i", "i2i_multiref"] })];
     const startJob = vi.fn(async (id: string) => ({ jobId: id, status: "running" }));

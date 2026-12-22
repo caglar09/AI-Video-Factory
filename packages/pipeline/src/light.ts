@@ -15,6 +15,7 @@ export * from "./series.ts";
 export { acquireLock, acquireLockForKey, deadLock, liveLock, liveLockForKey } from "./lock.ts";
 export type { RunLock } from "./lock.ts";
 export type { BankJobForm } from "./cli-jobs.ts";
+export { characterWorkRunning } from "./character-jobs.ts";
 export * from "./quality.ts";
 export * from "./research.ts";
 export * from "./editing.ts";
