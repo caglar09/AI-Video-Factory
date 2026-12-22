@@ -44,7 +44,7 @@ describe("kadro", () => {
     expect(state.cast!.characters.map((c) => [c.id, c.name, c.kind])).toEqual([["c1", "Rider", "person"], ["c2", "Elif", "person"], ["c3", "Kaan", "person"]]);
     expect(state.cast!.characters[1]).toMatchObject({ visualDescription: "Elif look. mole on left cheek", scenes: ["s1", "s2"] });
     expect(state.cardCast).toEqual({ c2: elif.id, c3: kaan.id });
-    expect(h.logs).toContain("Kimlik kartından kadroya: Elif, Kaan");
+    expect(h.logs).toContain("Gerçekçi görünümden kadroya: Elif, Kaan");
   });
 
   it("casting aynı adlı karakteri kendi eklediyse yeni giriş açılmaz, kart onun üzerine bağlanır", async () => {
@@ -72,9 +72,9 @@ describe("kadro", () => {
     const draft = await putReadyCard(h.store, "Taslak", { status: "draft" });
     onAgent("castingDirector", () => CAST);
     const id = await h.seed(beforeCast({ cardCharacters: [draft.id] }));
-    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/kimlik kartı hazır değil/);
+    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/gerçekçi görünümü hazır değil/);
     // Hata önbellekte kalmaz: kart onaylanınca aynı bölümde yeniden denenir.
-    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/kimlik kartı hazır değil/);
+    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/gerçekçi görünümü hazır değil/);
   });
 });
 

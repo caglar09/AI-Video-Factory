@@ -99,10 +99,10 @@ The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). La
 | `/create/photo`, `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project) |
 | `/projects`, `/projects/<id>`, `/projects/<id>/<tab>` | Projects; tabs Overview, Videos, Photos, Characters, Game assets, 3D models, Gallery |
 | `/projects/<id>/works/<workId>` | One work: stages, live status, previews, approve/retry |
-| `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Awaiting approval, Failed or stopped, Draft, Done (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Activity** tab. Lists over 200 jobs show the first 200 of the chosen filter |
+| `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Waiting for approval, Error or stalled, Draft, Completed (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Activity** tab. Lists over 200 jobs show the first 200 of the chosen filter |
 | `/library` | Shared gallery; filter all, photo, character, game-asset, model3d |
 | `/characters`, `/characters/<id>` | Character library. Each character has a **realistic look** (11 images; used by photos, animation and game assets; code name: identity card) and a **drawn look** (animated SVG for drawn videos; code name: video drawing), plus **example photos** it is built from |
-| `/settings/agents` | **Configuration** center: providers, model catalog, task routing, ACP agents, per-agent models |
+| `/settings/agents` | **Models and providers** page: providers, model catalog, task routing, ACP agents, per-agent models |
 | `/settings/pricing`, `/settings/costs`, `/settings/rules`, `/settings/lessons`, `/settings/dev-tools` | Prices, spend ledger, quality constants, learned rules, coding-session tools |
 
 Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of types), Settings (rules, lessons and developer tools sit under *Advanced*). A small counter in the header (running, waiting for you, stuck) appears whenever a job needs attention and opens Jobs.
@@ -111,7 +111,7 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 
 1. Navigate to the page and read it (text or accessibility tree) before acting.
 2. Fill the form fully, **read the estimated cost shown on the right or below**, then submit. Submitting the episode form starts the script stage, which spends agent usage (not media budget).
-3. After any click that starts a job, poll the same page every 10–30 s. Studio also auto-refreshes while something runs. A status chip says Running, Awaiting approval, Error, Stalled (no heartbeat for 15 min), Complete or Idle.
+3. After any click that starts a job, poll the same page every 10–30 s. Studio also auto-refreshes while something runs. A status chip says Running, Waiting for approval, Error, Stalled (no heartbeat for 15 min), Complete or Idle.
 4. Stop and tell the user whenever you reach a gate button (see below) unless they pre-approved it.
 5. Never click Delete (trash on a card, project delete, episode delete) unless explicitly asked. Delete is refused while a job runs.
 6. Do not open `.data`, `.env` or secrets. API keys in the settings page are write-only; never ask the user to paste a key into chat.
@@ -153,7 +153,7 @@ Everything has a CLI/MCP twin. If an element is missing or the page errors, read
 
 ---
 
-<!-- skill: avf-video-from-topic · Make a narrated, illustrated video from a topic with AI Video Factory (Studio form or CLI). Every field and switch, the four motion modes, style packs, characters, costs, the 14 stages, and what each stage produces. -->
+<!-- skill: avf-video-from-topic · Make a narrated, illustrated video from a topic with AI Video Factory (Studio form or CLI). Every field and switch, the four motion modes, styles, characters, costs, the 14 stages, and what each stage produces. -->
 
 # Episode from a topic
 
@@ -168,22 +168,22 @@ The main product: a narrated video on any subject, 16:9 or 9:16, with script, vo
 | **Mixed** | `mixed` (`--clips 0.2` = 20 % clips) | Stills plus AI video clips on key moments | image + video API |
 | **Fully animated** | `animated` | An AI clip for every shot | image + video API |
 
-Default to **vector** unless the user wants photoreal pictures. Vector-only features: line style, side views, reverse angles, set dressing, 3D scene, bank characters. Raster-only: identity-card characters (`--card`).
+Default to **vector** unless the user wants photoreal pictures. Vector-only features: line shape, side views, reverse angles, set dressing, 3D scene, bank characters. Raster-only: characters with a realistic look (`--card`).
 
 ## Studio form (Create → Video → *Video from a topic*, `/create/video`)
 
-Sections: **Topic and series**, **Look**, **Language, length and voice**, **Budget and checks**. *Appearance and style options* and *Budget and advanced production options* are collapsed; expanding keeps every value. A cost panel on the right updates live (per mode and per stage). Previewing an estimate starts nothing.
+Sections: **Topic and series**, **Look**, **Language, length and voice**, **Budget and checks**. *Appearance and style options* and *Budget and advanced production options* are collapsed; expanding keeps every value. A cost panel on the right updates live (per mode and per stage). Previewing an estimate starts nothing. The closed section *Model settings · advanced* (provider and agent models; its title shows how many choices were made, e.g. "1 selected") can stay on *Automatic*; picking *Automatic* again clears that choice.
 
 | Field | Notes |
 |---|---|
 | Topic (required) | Be concrete: subject, angle, audience. Real people, places and objects are drawn from online references |
 | Series | Picking an existing series copies the previous episode's settings and offers the series' characters first. Recent-series buttons apply settings only |
 | Platform preset (when created through the video work flow) | YouTube 16:9; YouTube Shorts / Instagram Reels / TikTok 9:16 (vertical, captions on, extra Short off) |
-| Style pack | *Automatic* (cheap agent picks from 64 packs by topic), a pack from the gallery, or *Custom* (art director designs from the style hint). Pack fixes palette, drawing rules, line style and a texture (paper, halftone, grain…). Same-pack episodes can reuse each other's characters |
+| Style (CLI: style pack) | *Automatic* (cheap agent picks from 64 styles by topic), a style from the gallery, or *Custom* (art director designs from the style hint). The style fixes palette, drawing rules, line shape and a texture (paper, halftone, grain…). Same-style episodes can reuse each other's characters |
 | Style hint | Optional free text, e.g. "Ghibli-style watercolor" |
-| Line style | outline, flat, sketch, ink (vector only; default = the pack's) |
-| Bank characters | One presenter + up to 5 cast (vector). They are not redrawn and force their style pack. Series mascots join automatically |
-| Identity-card characters | Raster modes only, up to 4: cards join the cast and become references in every frame |
+| Line shape (advanced) | outline, flat, sketch, ink (vector only; default = the style's own) |
+| Bank characters | One presenter + up to 5 cast (vector). They are not redrawn and force their style. Series mascots join automatically |
+| Characters with a realistic look | Raster modes only, up to 4: they join the cast and their realistic look becomes the reference in every frame. A draft look is allowed with a warning |
 | Language | tr, en, es, pt-BR, de, fr, ar, hi, ja, id. Narration follows it |
 | Length | 1–20 min (default 3) |
 | Narrator voice | ElevenLabs voices (George, Brian, Daniel, Alice, Matilda) or Gemini TTS (cheapest, timings estimated then aligned to the audio). Local macOS `say` if `YS_TTS_LOCAL=say` |
@@ -210,7 +210,7 @@ Submit button: **Write the script**. It starts only the story and script stages.
 8. **voice**: TTS per scene, word timings (provider timestamps or aligned from audio silences), pronunciation respelling.
 9. **shots**: director splits scenes into shots (who stands where, gesture, expression, camera, on-screen text, optional screen content, speech bubbles, map/flag/formula recipes). Code then fixes staging (physics of gestures, framing, name tags on first appearance, shot-size variety).
 10. **keyframes**: vector: draw props/backgrounds not yet drawn, then animation lint → replans scenes with defects; draft frame review. Raster: generate images.
-11. **clips** (mixed/animated): AI video per shot. Clip identity check for card characters.
+11. **clips** (mixed/animated): AI video per shot. Clip identity check for characters with a realistic look.
 12. **timeline**: assemble visuals, voice, captions, music, sfx, transitions. 
 13. ✋ **Preview approval** (Shots tab). Draft review scores every frame against a checklist: score = 10 − 3 per major failure − 1 per minor; a scene passes at **8**. Below-bar scenes are replanned up to 3 rounds; remaining below-bar scenes block the render until you approve anyway.
 14. **render**: Remotion in headless Chrome with chunk cache (resumes after crash), loudnorm to −14 LUFS. One render per machine at a time.
@@ -333,7 +333,7 @@ pnpm ys episode run <id>
 pnpm ys episode show <id>
 pnpm ys episode shorts <id> --candidates c1,c3 [--review] [--no-music]
 ```
-Models for analyst/curator are set per agent on the Configuration page; an ACP agent (e.g. `agy`) makes them free.
+Models for analyst/curator are set per agent on the Models and providers page; an ACP agent (e.g. `agy`) makes them free.
 
 ## 3. Motion-graphics film (`kind=motion`)
 
@@ -359,7 +359,7 @@ Writing a good brief: say what the film claims, give exact figures with units, n
 
 ---
 
-<!-- skill: avf-media-studio-tools · AI Video Factory's Media Studio: projects, photos, character identity cards, game assets with atlas export, 3D models (GLB), the shared gallery and the character bank. Forms, stages, gates, budgets, CLI and MCP. -->
+<!-- skill: avf-media-studio-tools · AI Video Factory's Media Studio: projects, photos, character looks (realistic look and drawn look), game assets with atlas export, 3D models (GLB), the shared gallery and the character bank. Forms, stages, gates, budgets, CLI and MCP. -->
 
 # Media Studio (projects, photo, character, game assets, 3D)
 
@@ -368,21 +368,21 @@ Everything lives in a **Project** (`/projects`). Creating from `/create/<kind>?p
 Budget rule: only paid image generation counts toward a work's cap; LLM agent costs are shown separately. Estimates show "~$ (capability) · provider" before running; no provider → "No suitable image provider found".
 
 ## Photo (`/create/photo`)
-Stages brief → prompt → generate → review. Fields: mode (single, variations, batch), image prompt, batch prompts (one per line), count, aspect ratio (16:9, 9:16, 1:1), size preset (currently Medium is used), style pack + *Lock the selected pack's style*, *Improve the prompt before generation* (art-director agent), up to 4 ready character cards, up to 4 gallery reference photos (`i2i_multiref`), budget cap. Button *Create*.
+Stages brief → prompt → generate → review. Fields: mode (single, variations, batch), image prompt, batch prompts (one per line), count, aspect ratio (16:9, 9:16, 1:1), size preset (currently Medium is used), style + *Lock the selected style's look*, *Improve the prompt before generation* (art-director agent), up to 4 characters with a ready realistic look, up to 4 gallery reference photos (`i2i_multiref`), budget cap. Button *Create*.
 CLI: `pnpm ys photo new <project> --prompt "…" --budget 1 [--mode variations|batch --count 3 --batch-prompt "…"] [--character id] [--ref itemId] [--dry-run]`, `photo run <project> <work>`.
 
 ## Character (`/characters`, `/create/character`)
-Shared character record: name, appearance/identity, distinctive features (comma separated), reference text, style pack/art style. A **card** = front/side/back views + 4 expressions + 4 poses. It stays **draft until a person approves it in Studio**; only approved cards are used as references by photo, game-asset and realistic video (`--card`). Characters also have a *video drawing* (vector SVG): *Create video drawing from card*. The Characters page shows both and the character bank (presenter/mascot).
+Shared character record: name, appearance/identity, distinctive features (comma separated), example photos, style. The **realistic look** (older name: identity card) = front/side/back views + 4 expressions + 4 poses. It stays **draft until a person approves it in Studio** (*Approve realistic look*); only approved looks are used as references by photo, game-asset and realistic video (`--card`); a draft one can still be used with a warning. Characters also have a **drawn look** (older name: video drawing, a vector SVG): *Create drawn look from realistic look*. The Characters page shows both and the character bank (presenter/mascot).
 CLI: `character list`, `character create --name "Mina" --desc "short dark hair, blue jacket"`, `character new <project> --character <id> --budget 2`, `character run <project> <work>`; bank: `bank list`, `bank add --name --desc --pack <pack> [--line --role --reference]` (Claude ≈ $0.15–0.35, gate-checked), `bank mascot <id> --series "S" [--remove]`, `library [--backfill]`.
 
 ## Game assets (`/create/game-asset`)
-Stages brief → prompt → generate → transparency → review → atlas → export. Fields: asset names (one per line, 1–30), set description, type (icon, item, tile, ui), item count, **style source** (a style description OR a style lock; required, no default), optional approved character card, chroma-key colour (magenta default), padding (2 px), atlas size (default 2048, max 4096 single page), budget cap.
+Stages brief → prompt → generate → transparency → review → atlas → export. Fields: asset names (one per line, 1–30), set description, type (icon, item, tile, ui), item count, **style source** (a style description OR a style lock; required, no default), optional approved character (realistic look), chroma-key colour (magenta default), padding (2 px), atlas size (default 2048, max 4096 single page), budget cap.
 Flow: generation → code removes background (transparent PNGs) with QC flags → ✋ **review approval** in Studio (accepting also accepts QC-flagged items, recorded `userAccepted`; failed/unknown items without usable PNG block export by name) → deterministic MaxRects BSSF atlas → files `manifest.json` (TexturePacker/Phaser compatible), `sheet.png`, `preview.png`.
 Unknown results stay blocked until explicitly retried by item index.
 CLI: `game-asset new <project> --asset-name "Potion" --style "pixel art" --max-cost-usd 2 --count 30 [--dry-run]` (dry-run creates nothing and calls nothing), `game-asset run <project> <work> [--retry-item 0]`, `game-asset export <project> <work> --output-dir dir` (no paid calls, approved atlas only).
 
 ## 3D model (`/create/model3d`)
-Stages plan → build → review. One prompt for one simple object, optional style pack/character style/palette from a photo. `model3d-designer` agent returns a bounded JSON recipe (≤64 parts, ≤16 groups; box, cylinder, sphere, cone, torus; colour, roughness, metalness). Model code never runs; code builds the three.js scene and exports binary **GLB** in Node. No paid media call. Work waits at the **preview gate**: rotatable preview (drag, scroll, *Reset camera*), *Download GLB*, *Rebuild*, *Approve model*. Aim is shape/colour/proportion for simple objects, not photorealism.
+Stages plan → build → review. One prompt for one simple object, optional style/character style/palette from a photo. `model3d-designer` agent returns a bounded JSON recipe (≤64 parts, ≤16 groups; box, cylinder, sphere, cone, torus; colour, roughness, metalness). Model code never runs; code builds the three.js scene and exports binary **GLB** in Node. No paid media call. Work waits at the **preview gate**: rotatable preview (drag, scroll, *Reset camera*), *Download GLB*, *Rebuild*, *Approve model*. Aim is shape/colour/proportion for simple objects, not photorealism.
 CLI: `model3d new <project> --prompt "wooden treasure chest with brass bands" [--style-pack id] [--approve]`, `model3d run|approve <project> <work>`.
 
 ## Video from the same projects
@@ -397,7 +397,7 @@ Gallery items carry tags (`game-asset`, `atlas:<id>`, kind, QC); processed PNGs 
 
 ---
 
-<!-- skill: avf-settings-and-models · Configure AI Video Factory: the Configuration center (providers, OpenAI-compatible/OmniRoute, ACP agents, model catalog, task routing, per-agent models), keys and env, pricing, costs, rules, lessons. Use before the first run and when a model or provider is missing. -->
+<!-- skill: avf-settings-and-models · Configure AI Video Factory: the Models and providers page (providers, OpenAI-compatible/OmniRoute, ACP agents, model catalog, task routing, per-agent models), keys and env, pricing, costs, rules, lessons. Use before the first run and when a model or provider is missing. -->
 
 # Settings and model configuration
 
@@ -406,7 +406,7 @@ Precedence for every setting: **shell env > Studio panel > `.env` > code default
 ## Pages
 | Page | Purpose |
 |---|---|
-| `/settings/agents` (Configuration) | 1 Providers → 2 Model catalog → 3 Task routing; Connections tab (per-agent models); ACP agents; ComfyUI workflows; CLI model refresh |
+| `/settings/agents` (Models and providers) | 1 Providers → 2 Model catalog → 3 Task routing; Connections tab (per-agent models); ACP agents; ComfyUI workflows; CLI model refresh |
 | `/settings/pricing` | Provider prices (integer micro-dollars internally) |
 | `/settings/costs` | Spend ledger (paid media vs agent usage; orphan entries listed) |
 | `/settings/rules` | Quality constants read from the code (gate thresholds, review bar, limits) |
@@ -545,7 +545,7 @@ Start from the **Jobs** page (`/jobs`): it lists every job with its status and r
 | `spawn ffprobe ENOENT` | ffmpeg not on PATH; install FFmpeg (the Remotion copy lacks the fps filter, clip normalization fails clearly) |
 | YouTube: yt-dlp missing, HTTP 403 | Install yt-dlp or set `YS_YTDLP`; 403 is retried once; live or >90 min videos are refused |
 | Manim boards missing | Optional: Manim + LaTeX not installed (`YS_MANIM`, `YS_LATEX_BIN`); shots just have no board |
-| Provider disabled / "No suitable image provider" | Key missing or capability not enabled. Settings → Configuration; `pnpm ys providers`; for OmniRoute enable the capability on the instance |
+| Provider disabled / "No suitable image provider" | Key missing or capability not enabled. Settings → Models and providers; `pnpm ys providers`; for OmniRoute enable the capability on the instance |
 | i2i fails or references ignored | Provider takes fewer references: set instance **Max references** (1 merges the character sheet into one image) |
 | 429 / 5-hour usage limit | Agent quota exhausted. A review where every batch failed is "unreviewed" (`err.review.unreviewed`): wait for quota and rerun; the stage stays open |
 | Render waits though preview looks fine | Scenes below the 8 bar or unreviewed frames: list under *shots.below*; re-create them or *Approve anyway* |
