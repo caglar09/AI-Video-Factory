@@ -43,7 +43,6 @@ export const studioTr = {
   "studio.card.waiting.cost": "{kind}, tutar onayını bekliyor",
   "studio.card.waiting.other": "{kind}, seni bekliyor",
   "studio.card.stopped": "{kind}, durdu",
-  "studio.card.progress": "{done} / {total} adım bitti",
   "studio.card.views": "{name} görünümleri",
   "studio.action.stop": "Durdur",
   "studio.action.log": "Logu aç",
@@ -145,7 +144,6 @@ export const studioTr = {
   "studio.photo.dropped": "{names} artık yok, seçimden çıkarıldı.",
   "studio.photo.noService": "Resim çizebilen bağlı servis yok.",
   "studio.photo.failed": "Fotoğraf başlatılamadı.",
-  "studio.photo.loadFailed": "Karakterler alınamadı; karaktersiz devam edebilirsin.",
   "studio.photo.modelAuto": "Model otomatik",
   "studio.photo.modelPicked": "Model: {name}",
 } as const;
@@ -194,7 +192,6 @@ export const studioEn: Record<keyof typeof studioTr, string> = {
   "studio.card.waiting.cost": "{kind}, waiting for you to approve the amount",
   "studio.card.waiting.other": "{kind}, waiting for you",
   "studio.card.stopped": "{kind}, stopped",
-  "studio.card.progress": "{done} of {total} steps done",
   "studio.card.views": "{name} looks",
   "studio.action.stop": "Stop",
   "studio.action.log": "Open the log",
@@ -296,7 +293,6 @@ export const studioEn: Record<keyof typeof studioTr, string> = {
   "studio.photo.dropped": "{names} no longer exist and were removed.",
   "studio.photo.noService": "No connected service can draw pictures.",
   "studio.photo.failed": "Could not start the photo.",
-  "studio.photo.loadFailed": "Could not load the characters; you can go on without them.",
   "studio.photo.modelAuto": "Model on auto",
   "studio.photo.modelPicked": "Model: {name}",
 };

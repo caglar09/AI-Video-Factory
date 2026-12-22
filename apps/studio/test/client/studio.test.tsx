@@ -489,9 +489,24 @@ describe("StudioView", () => {
     expect(calls("/api/jobs/hub?")).toHaveLength(1);
     Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
     await act(async () => { vi.advanceTimersByTime(2500); });
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
     expect(calls("/api/jobs/hub?")).toHaveLength(1);
     Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
     await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(calls("/api/jobs/hub?")).toHaveLength(2);
+  });
+
+  it("bitmemiş okuma varken yeni yoklama başlamaz", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let open!: (value: Response) => void;
+    replies["/api/jobs/hub?"] = () => new Promise<Response>((resolve) => { open = resolve; });
+    feed = feedData([item({ card: "running", title: "Süren" })]);
+    view();
+    await act(async () => { vi.advanceTimersByTime(2500); });
+    await act(async () => { vi.advanceTimersByTime(2500); });
+    expect(calls("/api/jobs/hub?")).toHaveLength(1);
+    await act(async () => { open(json(feed)); });
+    await act(async () => { vi.advanceTimersByTime(2500); });
     expect(calls("/api/jobs/hub?")).toHaveLength(2);
   });
 

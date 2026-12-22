@@ -76,6 +76,7 @@ vi.mock("../../src/lib/update", () => ({ updateInfo: async () => fake.update }))
 vi.mock("../../src/lib/config-api", () => ({ getStudioConfigSnapshot: () => ({ catalog: { providers: [], skipped: [] }, openaiProviders: { items: [], source: "none", warnings: [], allowedRemoteHosts: [] }, values: {}, effectiveValues: {}, sources: {}, secrets: {}, bootstrap: [], flags: { allowSecrets: true, allowExecPaths: false, allowRemoteUrls: false, studioHostsConfigured: false, platform: "darwin" }, execCandidates: {}, allowedAcpCommands: [], comfyWorkflows: [] }) }));
 vi.mock("../../src/app/footage-form", () => ({ FootageForm: () => <div data-footage-form="" /> }));
 vi.mock("../../src/app/photo-form", () => ({ PhotoForm: () => <div data-photo-form="" /> }));
+vi.mock("../../src/app/studio/studio-view", () => ({ StudioView: (props: object) => <pre data-studio="">{JSON.stringify(props)}</pre> }));
 vi.mock("../../src/app/model3d-form", () => ({ Model3dForm: () => <div data-model3d-form="" /> }));
 vi.mock("../../src/app/projects/[id]/works/[workId]/model3d-work-view", () => ({
   Model3dWorkView: ({ initialWork, initialJob }: { initialWork: { id: string }; initialJob: unknown }) => (
@@ -337,6 +338,50 @@ describe("Ana sayfa gösterge paneli", () => {
     expect(text(h)).toContain("Kilitli Foto");
     expect(text(h)).toContain("Kilitli Video");
     expect(h).toContain('data-refresh="4000"');
+  });
+});
+
+describe("Stüdyo (/)", () => {
+  const studio = async (query: Record<string, string | string[]> = {}) => {
+    const markup = await html(Home({ searchParams: Promise.resolve(query) }));
+    const raw = /<pre data-studio="">([\s\S]*)<\/pre>/.exec(markup)![1]!;
+    return JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">")) as {
+      tool?: string; project?: string; projects: { id: string }[]; characters: { id: string }[]; feed: { items: unknown[]; empty: boolean }; prefill?: { values?: Record<string, unknown>; picks?: string[] };
+    };
+  };
+
+  it("işsiz Stüdyo araçsız ve projesiz açılır; silinmiş ya da sistem projesi adresten alınmaz", async () => {
+    const view = await studio();
+    expect(view).toMatchObject({ projects: [], characters: [], feed: { items: [], empty: true } });
+    expect(view).not.toHaveProperty("tool");
+    expect(view).not.toHaveProperty("project");
+    expect(view).not.toHaveProperty("prefill");
+    expect(await studio({ project: "projesiz" })).not.toHaveProperty("project");
+    expect(await studio({ project: "yok", tool: "photo" })).toMatchObject({ tool: "photo" });
+  });
+
+  it("örnek, örnek resim, dönüş karakteri ve önceki iş paneli doldurur; dolgu fotoğraf panelini açar", async () => {
+    const projects = new ProjectRepo(fake.store);
+    const project = await projects.create("Stüdyo Projesi");
+    const item = await addGalleryItem(fake.store, new Uint8Array([7]), { media: "image", mimeType: "image/png", title: "Masa", source: { kind: "photo", projectId: project.id, workId: "w0", stage: "generate" }, characterIds: [], tags: [] });
+    const earlier = await projects.createWork(project.id, "photo", { mode: "single", prompt: "Kırmızı demlik", aspectRatio: "16:9", referenceItemIds: [item.id], count: 1 });
+    const video = await projects.createWork(project.id, "video", { episodeId: "ep-x", preset: "youtube", characterIds: [] });
+    (await import("../../src/lib/jobs-hub.ts")).resetJobsHubCache();
+
+    expect(await studio({ example: "1" })).toMatchObject({ tool: "photo", prefill: { values: { prompts: ["Ahşap bir masada kırmızı bir demlik, yumuşak gün ışığı"] } } });
+    expect(await studio({ project: project.id, ref: item.id })).toMatchObject({ tool: "photo", project: project.id, prefill: { values: { refs: [{ id: item.id, title: "Masa" }] } } });
+    expect(await studio({ referenceItemId: item.id })).toMatchObject({ prefill: { values: { refs: [{ id: item.id }] } } });
+    expect(await studio({ ref: "yok" })).not.toHaveProperty("prefill");
+    expect(await studio({ characterId: ["mira", "evliya"], pick: "kara" })).toMatchObject({ tool: "photo", prefill: { picks: ["mira", "evliya", "kara"] } });
+    const again = await studio({ project: project.id, fromWork: earlier.id, ref: item.id });
+    expect(again.prefill!.values).toMatchObject({ prompts: ["Kırmızı demlik"], aspect: "16:9", refs: [{ id: item.id }] });
+    expect((again.prefill!.values!.refs as unknown[])).toHaveLength(1);
+    expect(await studio({ project: project.id, again: earlier.id })).toMatchObject({ prefill: { values: { prompts: ["Kırmızı demlik"] } } });
+    // Fotoğraf olmayan ya da okunamayan iş dolgu vermez; projesiz önceki iş için adresteki proje gerekir.
+    expect(await studio({ project: project.id, fromWork: video.id })).not.toHaveProperty("prefill");
+    expect(await studio({ project: project.id, fromWork: "../kotu" })).not.toHaveProperty("prefill");
+    expect(await studio({ fromWork: earlier.id })).not.toHaveProperty("prefill");
+    expect(await studio({ tool: [" photo "] as never, project: [project.id] })).toMatchObject({ tool: "photo", project: project.id });
   });
 });
 
