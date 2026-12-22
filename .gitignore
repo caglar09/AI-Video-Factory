@@ -21,3 +21,9 @@ coverage/
 
 # GPU sürücüsünün render sırasında çalışma klasörüne bıraktığı günlük klasörü.
 NVIDIA Corporation/
+
+# İşletim sistemi ve yerel ajan araçlarının geçici dosyaları.
+.DS_Store
+.swarm/
+ruvector.db
+agentdb.rvf.lock
