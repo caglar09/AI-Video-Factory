@@ -144,8 +144,8 @@ vi.mock("../../src/app/locale-provider", () => ({
   useI18n: () => ({ t: translator("tr"), locale: "tr" }),
 }));
 vi.mock("../../src/app/characters/character-create", () => ({
-  CharacterCreate: ({ initial, series, initialJob }: { initial: { name: string }[]; series: string[]; initialJob: unknown }) => (
-    <div data-bank={initial.map((character) => character.name).join("|")} data-series={series.join("|")} data-job={JSON.stringify(initialJob)} />
+  CharacterCreate: ({ initial, series, initialJob, defaultOpen, photoId, collapsible }: { initial: { name: string }[]; series: string[]; initialJob: unknown; defaultOpen?: boolean; photoId?: string; collapsible?: boolean }) => (
+    <div data-bank={initial.map((character) => character.name).join("|")} data-series={series.join("|")} data-job={JSON.stringify(initialJob)} data-open={String(Boolean(defaultOpen))} data-photo={photoId ?? ""} data-collapsible={String(Boolean(collapsible))} />
   ),
 }));
 
@@ -653,13 +653,24 @@ describe("Karakterler sayfası", () => {
     await libraryCharacter("a", "Ada", "flat-explainer");
     fake.episodes = [ep("e1", {}, { series: "Bilim" })];
     fake.job = { status: "running", log: [] };
-    const h = await html(CharactersPage());
+    const h = await html(CharactersPage({ searchParams: Promise.resolve({}) }));
     expect(h).toContain('data-bank="Ada"');
     expect(h).toContain('data-series="Bilim"');
     expect(h).toContain("&quot;running&quot;");
     expect(text(h)).toContain(translator("tr")("characters.title"));
     fake.job = undefined;
-    expect(await html(CharactersPage())).toContain('data-job="null"');
+    expect(await html(CharactersPage({ searchParams: Promise.resolve({}) }))).toContain('data-job="null"');
+  });
+
+  it("karakter sayfası yalnız kütüphanedir; yeni karakter formu kapalı gelir, fotoğraftan ya da ?new=1 ile açılır", async () => {
+    const closed = await html(CharactersPage({ searchParams: Promise.resolve({}) }));
+    expect(closed).toContain('data-collapsible="true"');
+    expect(closed).toContain('data-open="false"');
+    const withNew = await html(CharactersPage({ searchParams: Promise.resolve({ new: "1" }) }));
+    expect(withNew).toContain('data-open="true"');
+    const withPhoto = await html(CharactersPage({ searchParams: Promise.resolve({ photo: "item-9" }) }));
+    expect(withPhoto).toContain('data-photo="item-9"');
+    expect(withPhoto).toContain('data-open="true"');
   });
 
   it("çizimi olmayan karakter kartında kimlik kartının ön yüzü, yoksa ilk örnek fotoğraf önizleme olur", async () => {
@@ -671,7 +682,7 @@ describe("Karakterler sayfası", () => {
     await repository.saveIdentityCard(withCard.id, { id: "c1", characterId: withCard.id, views: { front: front.id }, expressions: [], poses: [], status: "draft", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     await repository.create({ name: "Fotoğraflı", description: "x", referenceItemIds: [photo.id] });
     await repository.create({ name: "Boş", description: "x" });
-    const h = await html(CharactersPage());
+    const h = await html(CharactersPage({ searchParams: Promise.resolve({}) }));
     expect(h).toContain(front.key);
     expect(h).toContain(photo.key);
   });

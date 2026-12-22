@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CharacterStudio } from "../../src/app/characters/character-studio.tsx";
-import { json, renderIn, agentLabel } from "./fixtures.tsx";
+import { json, renderIn, agentLabel, tr } from "./fixtures.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -302,5 +302,35 @@ describe("shared character studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
     await waitFor(() => expect(api.mock.calls.some(([url, init]) => url.endsWith("identity-card") && init?.method === "POST")).toBe(true));
     expect((screen.getByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
+  });
+
+  it("shows only status and buttons for one character when compact, with the optional-approval note and no create form", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Studio" }] }) : json({ characters: [cardCharacter()] })));
+    renderIn(<CharacterStudio hideCreate compact initialProjectId="p1" initialInput={{ characterId: "mina" }} />);
+    await screen.findByRole("button", { name: tr("character.approve") });
+    expect(screen.queryByLabelText("Ad")).toBeNull();
+    expect(screen.queryByText("Mina")).toBeNull();
+    expect(screen.queryAllByRole("img")).toHaveLength(0);
+    expect(screen.getByText(tr("character.approveOptional"))).toBeTruthy();
+  });
+
+  it("adds the chosen photo to a new character and tells the page", async () => {
+    const calls: string[] = [];
+    const created = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url === "/api/projects") return json({ projects: [] });
+      if (url === "/api/characters/studio" && init?.method === "POST") return json({ character: { id: "mina" } }, 201);
+      if (url === "/api/characters/studio/mina/references") return json({}, 400);
+      return json({ characters: [] });
+    }));
+    renderIn(<CharacterStudio photoId="img-1" onCreated={created} />);
+    fireEvent.change(await screen.findByLabelText("Ad"), { target: { value: "Mina" } });
+    fireEvent.change(screen.getByLabelText("Görünüş ve kimlik"), { target: { value: "Kısa saç" } });
+    expect(screen.getByText(tr("characters.fromPhoto"))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: tr("character.save") }));
+    await waitFor(() => expect(created).toHaveBeenCalledWith("mina"));
+    expect(calls).toContain("POST /api/characters/studio/mina/references");
+    expect(screen.getByRole("alert").textContent).toContain(tr("characters.referenceFailed"));
   });
 });

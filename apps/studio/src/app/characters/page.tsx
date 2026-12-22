@@ -7,7 +7,9 @@ import { CharacterCreate } from "./character-create";
 export const dynamic = "force-dynamic";
 
 // İki eski kaynağı tek kütüphane listesinde birleştir.
-export default async function CharactersPage() {
+export default async function CharactersPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const query = await searchParams;
+  const photo = typeof query.photo === "string" ? query.photo : undefined;
   const characterRepo = new CharacterRepository(store());
   const [characters, list, { t }, shared] = await Promise.all([listLibraryCharacters(store()), repo().summaries(), getI18n(), characterRepo.list()]);
   const gallery = await listGallery(store()).catch(() => []);
@@ -26,7 +28,7 @@ export default async function CharactersPage() {
         <p className="mt-1 max-w-3xl text-sm text-muted">{t("characters.intro")}</p>
       </div>
       <CharacterLibrary characters={unified} />
-      <CharacterCreate initial={characters} series={summarizeSeries(list.episodes).map((s) => s.name)} initialJob={getJob(CHARACTER_BANK_ID) ?? null} />
+      <CharacterCreate collapsible defaultOpen={query.new === "1" || Boolean(photo)} photoId={photo} initial={characters} series={summarizeSeries(list.episodes).map((s) => s.name)} initialJob={getJob(CHARACTER_BANK_ID) ?? null} />
     </div>
   );
 }

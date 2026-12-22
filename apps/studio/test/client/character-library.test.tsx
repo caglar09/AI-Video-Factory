@@ -7,12 +7,12 @@ import { CharacterDetail } from "../../src/app/characters/[id]/character-detail.
 import { CharacterCreate } from "../../src/app/characters/character-create.tsx";
 import { json, renderIn, tr } from "./fixtures.tsx";
 
-const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("../../src/app/characters/character-bank", () => ({ CharacterBank: () => <div data-testid="create-form" data-create-form="video" /> }));
-vi.mock("../../src/app/characters/character-studio", () => ({ CharacterStudio: () => <div data-testid="create-form" data-create-form="identity" /> }));
+vi.mock("../../src/app/characters/character-studio", () => ({ CharacterStudio: (props: { hideList?: boolean; photoId?: string; onCreated?: (id: string) => void }) => <div data-testid="create-form" data-create-form="identity" data-hide-list={String(Boolean(props.hideList))} data-photo={props.photoId ?? ""}><button type="button" onClick={() => props.onCreated?.("mina 1")}>created</button></div> }));
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); router.refresh.mockClear(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); router.refresh.mockClear(); router.push.mockClear(); });
 type LibraryChar = SharedCharacter & { identityCard: { status: "draft" | "ready" } | null; previewKey?: string };
 const studio = (id: string, extra: Partial<LibraryChar> = {}) => ({ id, name: id, description: `Appearance ${id}`, distinctive: [], source: { type: "studio" as const }, referenceItemIds: [], identityCard: null, ...extra });
 const draft = { id: "card", characterId: "mina", views: {}, expressions: [], poses: [], status: "draft" as const, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } satisfies CharacterIdentityCard;
@@ -39,6 +39,29 @@ describe("unified character library", () => {
     expect(screen.getByTestId("create-form").getAttribute("data-create-form")).toBe("video");
     fireEvent.click(screen.getByRole("button", { name: tr("characters.create.identity") }));
     expect(screen.getByTestId("create-form").getAttribute("data-create-form")).toBe("identity");
+  });
+
+  it("keeps the create form behind a New character button on the library page and opens the new character's page after creating", () => {
+    renderIn(<CharacterCreate collapsible initial={[]} series={[]} initialJob={null} />);
+    expect(screen.queryByTestId("create-form")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: tr("characters.new") }));
+    expect(screen.getByTestId("create-form").getAttribute("data-hide-list")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "created" }));
+    expect(router.push).toHaveBeenCalledWith("/characters/mina%201");
+  });
+
+  it("opens the form at once for a photo and keeps the retry list when a character is given", () => {
+    renderIn(<CharacterCreate collapsible defaultOpen photoId="img-1" initialInput={{ characterId: "mina" }} initial={[]} series={[]} initialJob={null} />);
+    expect(screen.getByTestId("create-form").getAttribute("data-photo")).toBe("img-1");
+    expect(screen.getByTestId("create-form").getAttribute("data-hide-list")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "created" }));
+    expect(router.push).toHaveBeenCalled();
+  });
+
+  it("does not move away from the create page when it is not the library page", () => {
+    renderIn(<CharacterCreate initial={[]} series={[]} initialJob={null} />);
+    fireEvent.click(screen.getByRole("button", { name: "created" }));
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("shows identity artwork, warns on drafts and asks before starting an agent drawing", async () => {
@@ -263,7 +286,7 @@ describe("unified character library", () => {
     expect(screen.getAllByRole("img", { name: "bank" })[0]!.getAttribute("src")).toBe(`/api/assets/${bankKey}`);
     expect(screen.getByRole("link", { name: /Portraits/ }).getAttribute("href")).toBe("/projects/p1/works/w1");
     expect(screen.getByRole("link", { name: tr("characters.startVideo") })).toBeTruthy();
-    expect(container.querySelector("button")).toBeNull();
+    expect([...container.querySelectorAll("button")].filter((button) => !button.closest("[data-testid=create-form]"))).toHaveLength(0);
     cleanup();
     renderIn(<CharacterDetail character={studio("empty")} card={null} identityItems={[]} usedIn={[]} packs={[]} />);
     expect(screen.getByText(tr("characters.noDrawing"))).toBeTruthy();
