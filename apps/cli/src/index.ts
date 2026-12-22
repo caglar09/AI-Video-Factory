@@ -58,7 +58,7 @@ Komutlar:
   music  --prompt "..." [--duration 60]
   cost   [--episode id]             Maliyet defteri özeti
   version                           Çalışan sürüm
-  styles                            Hazır stil paketleri
+  styles                            Hazır stiller
   styles samples [paket...]         Yeni bölüm formunun stil önizlemeleri: bölümlerden alınır, eksikler çizilir
                                     (Claude + kapı, paket başına ~$0.2–0.3; tamamlanmış paket atlanır)
   library [--backfill]              Kütüphanedeki karakterler; --backfill eski bölümlerden kimlik yazar (ücretsiz)
@@ -94,7 +94,7 @@ Komutlar:
     episode audit-voice <id>          mevcut konuşma kayıtlarını müzikten bağımsız denetle
   episode compare-style <id>        mevcut videoyu kaydedilmiş referansla karşılaştır
               new için: [--motion animated|mixed|still|vector] [--manual: onaylarda dur] [--no-qa: kare kontrolü kapalı] [--no-realism: gerçeklik denetimi kapalı] [--side-views: yürüyen karakterlere yan görünüş] [--world: 3D sahne, vektör modunda; karakterler 3D figür, kamera hareketli] [--no-reverse-views: odalara ters açı çizilmez] [--no-set-dressing: odalara set eşyası konmaz] [--no-captions: altyazı videoya gömülmez, yalnız .srt] [--line outline|flat|sketch|ink]
-              [--series "Seri adı"] [--style-pack auto|custom|<paket>]  (paketler: pnpm ys styles)
+              [--series "Seri adı"] [--style-pack auto|custom|<stil>]  (stiller: pnpm ys styles)
               [--presenter <banka kimliği>] [--with <kimlik,kimlik>]  bankadan sunucu/karakter (vektör; bölüm onların stiline geçer)
               [--card <karakter,karakter>]      gerçekçi görünümü hazır karakterler (gerçekçi modlar: still|mixed|animated; her karede kart görselleri referans)
   render-demo                       API'siz yerel Remotion testi (FFmpeg görselleri)

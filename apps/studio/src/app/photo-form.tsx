@@ -125,6 +125,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
       const selected = projectId;
       if (!selected) throw new Error(t("projects.required"));
       const mode = String(form.get("mode"));
+      if (form.get("styleLock") === "on" && !form.get("stylePackId")) throw new Error(t("photo.styleLockNeedsStyle"));
       const body = {
         mode, prompt: mode === "batch" ? "" : form.get("prompt"),
         batchPrompts: mode === "batch" ? String(form.get("batchPrompts")).split("\n").map((x) => x.trim()).filter(Boolean) : [],
@@ -164,7 +165,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
   }
 
   return <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-    <ToolForm action={submit} className="">
+    <ToolForm onSubmit={(event) => { event.preventDefault(); void submit(new FormData(event.currentTarget)); }} className="">
       <div><h1 className="text-2xl font-semibold">{t("photo.title")}</h1><p className="mt-2 text-sm text-muted">{t("photo.intro")}</p></div>
       <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
       <ToolFlow tool="photo" />

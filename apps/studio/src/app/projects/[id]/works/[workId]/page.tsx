@@ -26,7 +26,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
   const { t, locale } = await getI18n();
   if (!work) notFound();
   const job = getJob(workId) ?? null;
-  const locked = Boolean(await liveLockForKey(storage, `${id}/${workId}`, `projects/${id}/works/${workId}/lock`).catch(() => false));
+  const locked = Boolean(await liveLockForKey(storage, `${id}/${workId}`, `projects/${id}/works/${workId}/lock`).catch(() => Boolean(work.activeStage)));
   let status: WorkStatusInfo = workStatus(work, { jobStatus: job?.status === "running" ? "running" : undefined, locked });
   const characterName = work.kind === "character" && typeof work.input.characterId === "string"
     ? (await new CharacterRepository(storage).get(work.input.characterId).catch(() => null))?.name

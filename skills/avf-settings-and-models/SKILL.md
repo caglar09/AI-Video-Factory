@@ -46,5 +46,5 @@ Every agent has a default tier. The list is grouped (Story and script, Vector dr
 ## Typical setups
 1. **No paid media**: Claude login (or ACP agy) for agents, vector mode, Gemini TTS or macOS `say` or local OmniRoute `tts`, no keys.
 2. **OmniRoute everywhere**: instance with chat, t2i, i2i (Max references 1 if needed), tts; route tasks to it; keep paid fallbacks off.
-3. **Photoreal**: image provider key + still/mixed mode + identity cards.
+3. **Photoreal**: image provider key + still/mixed mode + realistic looks (identity cards).
 4. **Render browser**: if Remotion's Chromium hangs at start, set `YS_BROWSER_EXECUTABLE` to a Chrome/Chrome-for-Testing/Chromium-based binary (macOS 26.5 issue).

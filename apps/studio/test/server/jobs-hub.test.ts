@@ -156,16 +156,28 @@ describe("jobs hub", () => {
     work.activeStage = "generate";
     await projects.saveWork(work);
     const ok = await projects.createWork(project.id, "photo", { prompt: "y", budgetUsd: 1 });
-    await projects.createWork(project.id, "video", { episodeId: "ep-lock", preset: "youtube", characterIds: [] });
+    const video = await projects.createWork(project.id, "video", { episodeId: "ep-lock", preset: "youtube", characterIds: [] });
+    // Bitmiş, hatalı ve taslak işler de okunamayan kilitte "çalışıyor" ya da "durdu" görünmemeli.
+    const finished = await projects.createWork(project.id, "photo", { prompt: "z", budgetUsd: 1 });
+    finished.done = { ...finished.done, review: "now" };
+    finished.waitingFor = undefined;
+    await projects.saveWork(finished);
+    const failed = await projects.createWork(project.id, "photo", { prompt: "f", budgetUsd: 1 });
+    failed.lastError = { stage: "generate", message: "boom" } as never;
+    await projects.saveWork(failed);
     const original = server.store().get.bind(server.store());
     vi.spyOn(server.store(), "get").mockImplementation(async (key: string) => {
-      if (key.includes(work.id) && key.endsWith("lock")) throw new Error("lock unreadable");
-      if (key.includes("ep-lock") && key.endsWith("lock")) throw new Error("episode lock unreadable");
+      // İş kilidi works/<id>/lock, bölüm kilidi run.lock.json olarak saklanır.
+      if (key.includes("/works/") && key.endsWith("lock")) throw new Error("lock unreadable");
+      if (key.includes("run.lock")) throw new Error("episode lock unreadable");
       return original(key);
     });
     const hub = await hubLib.loadJobsHub("tr", "all", NOW);
-    expect(hub.items.map((item) => item.id)).toEqual(expect.arrayContaining([work.id, ok.id]));
-    expect(hub.items.find((item) => item.id === work.id)?.status).toBe("running");
+    expect(hub.items.map((item) => item.id)).toEqual(expect.arrayContaining([work.id, ok.id, video.id, finished.id, failed.id]));
+    const status = (id: string) => hub.items.find((item) => item.id === id)?.status;
+    expect(status(work.id)).toBe("running");
+    for (const id of [ok.id, video.id, finished.id, failed.id]) expect(["running", "stalled"]).not.toContain(status(id));
+    expect(status(failed.id)).toBe("error");
   });
 
   it("lists a failed character bank drawing job as an error without a log link", async () => {
@@ -173,7 +185,7 @@ describe("jobs hub", () => {
     lastChild().emit("close", 1);
     const hub = await hubLib.loadJobsHub("tr", "all", NOW);
     const failed = hub.items.find((item) => item.id === CHARACTER_BANK_ID);
-    expect(failed).toMatchObject({ status: "error", error: expect.stringContaining("Karakter çizimi") });
+    expect(failed).toMatchObject({ status: "error", title: "Karakter çizimi (çizgi görünümü)", error: expect.stringContaining("Karakter çizimi") });
     expect(failed?.logHref).toBeUndefined();
   });
 

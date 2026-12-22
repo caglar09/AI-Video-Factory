@@ -42,7 +42,7 @@ The skills live in the source repository (`skills/`) and change with the code, s
 | Shorts found inside a YouTube video (analysis, then Shorts) | Create → Video → *From YouTube* | `episode new --youtube` |
 | Motion-graphics film (no people, no drawings; kinetic type, charts, diagrams, 3D object) | Create → Video → *Motion-graphics film* | `episode new --film` |
 | Photo (single, variations, batch) | Create → Photo | `photo new` |
-| Character identity card (front/side/back, 4 expressions, 4 poses) | Create → Character or Characters page | `character create/new` |
+| Character realistic look (identity card: front/side/back, 4 expressions, 4 poses) | Create → Character or Characters page | `character create/new` |
 | Game assets (1–30 icons/items/tiles/UI, transparent PNG, atlas) | Create → Game asset | `game-asset new` |
 | 3D model (primitive recipe to GLB, rotatable preview) | Create → 3D model | `model3d new` |
 | Character bank (reusable drawn presenters/mascots for vector video) | Characters page | `bank add` |

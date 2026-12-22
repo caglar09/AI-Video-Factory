@@ -471,8 +471,8 @@ export const PIPELINE_MESSAGES = {
   "err.action.notApproved": { tr: "Kütüphanede onaylı karakter değil", en: "Not an approved character in the library" },
   "err.bank.notFound": { tr: "Karakter bankasında yok: {id}", en: "Not in the character bank: {id}" },
   "err.bank.noPack": {
-    tr: "{name} bir stille çizilmedi (özel stil); stili yeniden kurulamadığı için bankadan seçilemez",
-    en: "{name} was not drawn with a style (custom style); its style cannot be rebuilt, so it cannot be picked from the bank",
+    tr: "{name} hazır bir stille çizilmedi (özel stil); stili yeniden kurulamadığı için bankadan seçilemez",
+    en: "{name} was not drawn with a ready-made style (custom style); its style cannot be rebuilt, so it cannot be picked from the bank",
   },
   "err.bank.mixedStyles": {
     tr: "Seçilen karakterler farklı stillerde çizilmiş: {names}. Bölüm tek stilde olur; aynı stildekileri seç",
