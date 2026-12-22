@@ -116,14 +116,15 @@ describe("LLM yönlendirme", () => {
   });
 
   it("yedek zincirinde ücretli yedek varsayılan olarak çıkar", () => {
-    const chains = llmFallbacks(routing, { screenwriter: "claude-haiku-5-5" }, providers);
+    // Ajana ayrı model seçmek yedekleri kaldırmaz: zincir görevindir.
+    const chains = llmFallbacks(routing, providers);
     expect(chains["script-doctor"]).toEqual(["acp:agy:g1", "openai:free:m1"]);
-    expect(chains.screenwriter).toBeUndefined();
-    const allowed = llmFallbacks({ tasks: { script: { ...routing.tasks.script!, allowPaidFallback: true } } }, {}, providers);
+    expect(chains.screenwriter).toEqual(["acp:agy:g1", "openai:free:m1"]);
+    const allowed = llmFallbacks({ tasks: { script: { ...routing.tasks.script!, allowPaidFallback: true } } }, providers);
     expect(allowed.screenwriter).toEqual(["openai:paid:m1", "acp:agy:g1", "openai:free:m1"]);
-    expect(llmFallbacks({ tasks: { script: { models: ["claude-opus-5-5"], allowPaidFallback: false } } }, {}, providers)).toEqual({});
+    expect(llmFallbacks({ tasks: { script: { models: ["claude-opus-5-5"], allowPaidFallback: false } } }, providers)).toEqual({});
     // Medya görevi LLM zincirine karışmaz.
-    expect(llmFallbacks({ tasks: { image: { models: ["a", "b"], allowPaidFallback: true } } }, {})).toEqual({});
+    expect(llmFallbacks({ tasks: { image: { models: ["a", "b"], allowPaidFallback: true } } })).toEqual({});
   });
 
   it("çözümleme önceliği: bu iş > ajan > görev > varsayılan", () => {
@@ -145,6 +146,14 @@ describe("medya yönlendirme", () => {
   it("birincil ücretli olsa da kalır, ücretli yedekler süzülür", () => {
     expect(mediaOrder(routing, "t2i", billingOf)).toEqual(["paid:a", "free:c"]);
     expect(mediaOrder({ tasks: { image: { ...routing.tasks.image!, allowPaidFallback: true } } }, "t2i", billingOf)).toEqual(["paid:a", "paid:b", "free:c"]);
+  });
+
+  it("sırasız (Otomatik) görevde 'ücretli yedeklere geç' seçimi saklanır; sıra yazılınca ya da kapalıyken saklanmaz", () => {
+    const clean = (image: object) => cleanRouting({ tasks: { image } }).tasks.image;
+    expect(clean({ models: [], allowPaidFallback: false, autoPaidFallback: true })).toEqual({ models: [], allowPaidFallback: false, autoPaidFallback: true });
+    expect(clean({ models: [], allowPaidFallback: false, autoPaidFallback: false })).toBeUndefined();
+    expect(clean({ models: [], allowPaidFallback: false })).toBeUndefined();
+    expect(clean({ models: ["fal:a"], allowPaidFallback: false, autoPaidFallback: true })).toEqual({ models: ["fal:a"], allowPaidFallback: false });
   });
 
   it("yönlendirme yoksa otomatik seçim (undefined)", () => {

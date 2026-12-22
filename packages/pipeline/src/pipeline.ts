@@ -106,6 +106,7 @@ import {
   stripBackdrop,
   svgSize,
   trText,
+  formatUsd,
   usd,
   VectorAssetMeta,
   type AssetCheck,
@@ -121,6 +122,8 @@ import {
 } from "@ys/core";
 import {
   BudgetExceededError,
+  CostApprovalRequiredError,
+  applyRoute,
   type AspectRatio,
   type CostLedger,
   type GenerationRequest,
@@ -192,6 +195,8 @@ import { nameTags } from "./name-tags.ts";
 import { addsNoDefect, withNarratedActions, withNarratedMoods } from "./narrated-action.ts";
 import { looksLikeFigure, looksLikeObject } from "./cast-kind.ts";
 import type { EpisodeReview } from "./state.ts";
+import { costRequestOf, spendLimits } from "./cost-approval.ts";
+import { remainingPaid } from "./estimate.ts";
 
 /** Günlük satırının önemi: aşama başlangıcı, uyarı (atlanan/başarısız alt adım) ya da bilgi. */
 const WARN = /atlandı|başarısız|çizilemedi|geçersiz|yapılamadı|kullanılamadı|hata/i;
@@ -274,7 +279,6 @@ function virtualState(id: string, packId: string, topic: string, lineStyle?: Lin
       targetSec: 60,
       tier: "standard",
       aiClipRatio: 0,
-      budgetUsd: 1,
       motionMode: "vector",
       lineStyle,
       width: 1920,
@@ -750,18 +754,29 @@ export class EpisodePipeline {
       }
       this.currentStage = stage;
       this.log(`▶ ${stage}`);
-      await this.runStage(state, stage, opts);
+      if (!(await this.runStage(state, stage, opts))) return state;
     }
     return state;
   }
 
+  /** Harcama onayı yok ya da tavan aşılacak: tutarı yazıp işi bekletir. Onaylanınca aşama kaldığı yerden sürer. */
+  private async askCost(state: EpisodeState, error: CostApprovalRequiredError, retry?: string[]): Promise<void> {
+    state.costRequest = { ...costRequestOf(error, await remainingPaid(state, this.deps.gateway)), ...(retry ? { retry } : {}) };
+    state.waitingFor = "cost";
+    this.log(msg("log.cost.waiting", { usd: formatUsd(usd(state.costRequest.usd)), provider: state.costRequest.providerId }));
+    await this.save(state);
+  }
+
   /** Aşamayı çalıştırır; süresini ve (varsa) hatasını kalıcı olarak bölüm durumuna yazar. */
-  private async runStage(state: EpisodeState, stage: Stage, opts: RunEpisodeOptions): Promise<void> {
+  private async runStage(state: EpisodeState, stage: Stage, opts: RunEpisodeOptions): Promise<boolean> {
     const started = Date.now();
     this.currentStage = stage;
     state.stats = { ...state.stats, [stage]: { startedAt: new Date(started).toISOString() } };
     delete state.lastError;
     delete state.renderPct;
+    // Eski soru: aşama yeniden deneniyor; hâlâ onay gerekiyorsa güncel tutarla yeniden sorulur.
+    delete state.costRequest;
+    if (state.waitingFor === "cost") delete state.waitingFor;
     if (stage === "render" && state.render) delete state.render.audit;
     await this.save(state);
     const finish = () => {
@@ -773,6 +788,12 @@ export class EpisodePipeline {
       if (stage === "shots") delete state.archives;
     } catch (e) {
       finish();
+      if (e instanceof CostApprovalRequiredError) {
+        // Tek aşama istendiyse (ör. konsepti yeniden üret) onaydan sonra yine o aşama çalışır.
+        await this.askCost(state, e, opts.only ? ["episode", "run", state.id, "--only", stage] : undefined);
+        this.currentStage = undefined;
+        return false;
+      }
       const text = errorText(e);
       state.lastError = { stage, message: trText(text), ...(typeof text === "string" ? {} : { text }), at: new Date().toISOString() };
       this.pending.push({ at: state.lastError.at, stage, level: "error", msg: state.lastError.message, ...(state.lastError.text ? { text: state.lastError.text } : {}) });
@@ -784,6 +805,7 @@ export class EpisodePipeline {
     this.pending.push({ at: state.done[stage]!, stage, level: "stage", msg: `✓ ${stage} (${((Date.now() - started) / 1000).toFixed(0)} sn)` });
     await this.save(state);
     this.currentStage = undefined;
+    return true;
   }
 
   // ---------------- yardımcılar ----------------
@@ -845,7 +867,7 @@ export class EpisodePipeline {
       episodeId: state.id,
       stage,
       refId,
-      budgetCapMicros: usd(state.input.budgetUsd),
+      ...spendLimits(state.input.budgetUsd, state.costApproval),
       signal,
     };
   }
@@ -3006,7 +3028,9 @@ export class EpisodePipeline {
     if (missing.length) throw new LocalizedError(msg("err.selection.missing", { ids: missing.join(", ") }));
 
     const scenes = script.scenes.slice(0, count);
-    const previews = await mapLimit(scenes, this.deps.concurrency ?? 3, async (scene) => {
+    delete state.costRequest;
+    if (state.waitingFor === "cost") delete state.waitingFor;
+    const trials = mapLimit(scenes, this.deps.concurrency ?? 3, async (scene) => {
       const characterIds = cast.characters.filter((c) => c.scenes.includes(scene.id)).map((c) => c.id);
       const locationId = cast.locations.find((l) => l.scenes.includes(scene.id))?.id;
       // visualIntent sahnenin tüm anlarını anlatır; olduğu gibi verilince model kolaj/panel çiziyordu
@@ -3016,7 +3040,13 @@ export class EpisodePipeline {
       this.log(msg("log.preview.trial", { scene: scene.id, provider: res.providerId }));
       return { key: res.files[0]!.key, mimeType: res.files[0]!.mimeType, caption: scene.narration.slice(0, 120) };
     });
-    concept.previews = previews;
+    try {
+      concept.previews = await trials;
+    } catch (e) {
+      if (!(e instanceof CostApprovalRequiredError)) throw e;
+      await this.askCost(state, e, ["episode", "preview", state.id]);
+      return state;
+    }
     await this.save(state);
     return state;
   }
@@ -3347,6 +3377,9 @@ export class EpisodePipeline {
       });
       if (todo.length === 0) { delete state.pronunciationPlan; return; }
 
+      // Görev sırası ayarlıysa sağlayıcı o sıradan seçilir; ekranda ve ağ geçidinde görülen sırayla aynıdır.
+      const routes = new Map(await Promise.all((["tts_timestamps", "tts"] as const).map(async (c) => [c, await gateway.routeOf(c)] as const)));
+      const planned = (req: GenerationRequest) => gateway.plan(req, applyRoute(req, this.runOptions(state, "voice").policy, routes.get(req.capability as "tts")));
       const requestFor = (text: string): GenerationRequest => {
         const base: GenerationRequest = {
           capability: "tts_timestamps",
@@ -3356,18 +3389,17 @@ export class EpisodePipeline {
           language: state.input.lang,
         };
         // Zamanlamalı TTS (ElevenLabs) seçilemiyorsa düz TTS + tahmini zamanlama.
-        const policy = this.runOptions(state, "voice").policy;
-        return gateway.plan(base, policy).length > 0 ? base : { ...base, capability: "tts" };
+        return planned(base).length > 0 ? base : { ...base, capability: "tts" };
       };
 
       // Bölüm tek bir sesle anlatılır: ilk sahneyi üreten sağlayıcıya sabitlenir.
       // Ortada başka sağlayıcıya düşmek anlatıcının sesini değiştirirdi.
       const sample = requestFor(todo[0]!.narration);
       const provider =
-        state.voiceProviderId ?? gateway.plan(sample, this.runOptions(state, "voice").policy)[0]?.adapter.id;
+        state.voiceProviderId ?? planned(sample)[0]?.adapter.id;
       if (!provider) throw new LocalizedError(msg("err.voice.noProvider"));
       // Sağlayıcı sabit ama kartındaki ses değiştiyse, önceki sahneler eski sesle kalır: uyar, sesi bu bölümde sakla.
-      const salt = gateway.plan(sample, this.runOptions(state, "voice").policy).find((r) => r.adapter.id === provider)?.adapter.cacheSalt;
+      const salt = planned(sample).find((r) => r.adapter.id === provider)?.adapter.cacheSalt;
       if (state.voiceSalt !== undefined && salt !== undefined && salt !== state.voiceSalt && Object.keys(voice).length > 0) {
         this.log(msg("log.voice.settingChanged", { provider }));
       }
@@ -3491,7 +3523,7 @@ export class EpisodePipeline {
           try {
             res = await this.keyframe(state, "keyframes", prompt, shot.characterIds, shot.locationId, opts.signal, shot.id);
           } catch (e) {
-            if (opts.signal?.aborted) throw e;
+            if (opts.signal?.aborted || e instanceof CostApprovalRequiredError) throw e;
             const error = errorText(e);
             // Yeniden çizim başarısızsa eldeki kare kullanılır; ilk çizim başarısızsa diğer çekimler sürer.
             this.log(msg(best ? "log.keyframe.redrawFailed" : "log.keyframe.failed", { shot: shot.id, error }));
@@ -3554,6 +3586,7 @@ export class EpisodePipeline {
             },
             {
               ...this.runOptions(state, "clips", opts.signal, shot.id),
+              ...(state.input.fallbackProviderIds?.length ? { fallbackProviderIds: state.input.fallbackProviderIds } : {}),
             },
           );
           const file = res.files[0]!;
@@ -3562,6 +3595,8 @@ export class EpisodePipeline {
           await this.save(state);
           this.log(msg("log.clip.done", { shot: shot.id, provider: res.providerId }));
         } catch (e) {
+          // Onay sorusu "klip atlandı" diye yutulmaz: iş bekler.
+          if (e instanceof CostApprovalRequiredError) throw e;
           if (state.input.providerId) {
             if (!(e instanceof BudgetExceededError)) {
               this.log(msg("log.work.pinnedProviderFailed", { provider: sanitizeWorkText(state.input.providerId, 120), error: sanitizeWorkText(errorText(e), 160) }));

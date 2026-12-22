@@ -86,7 +86,8 @@ describe("hareketli grafik filmi oluşturma", () => {
     const { id } = (await (await create({ topic: "Brif", lang: "bozuk dil", motion: { vertical: true } })).json()) as { id: string };
     const state = await server.repo().load(id);
     expect(state.input.voiceId).toBeUndefined();
-    expect(state.input).toMatchObject({ topic: "Brif", lang: "tr", targetSec: 30, tier: "standard", budgetUsd: 5, captions: true, music: true, sfx: true, width: 1080, height: 1920 });
+    expect(state.input).toMatchObject({ topic: "Brif", lang: "tr", targetSec: 30, tier: "standard", captions: true, music: true, sfx: true, width: 1080, height: 1920 });
+    expect(state.input.budgetUsd).toBeUndefined();
     expect(state.input.motion).toEqual({ colors: [], images: [], narration: false });
   });
 

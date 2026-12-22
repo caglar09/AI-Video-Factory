@@ -86,7 +86,7 @@ describe("voice audit persistence and integration", () => {
   it("invalidates metadata changes, rejects corrupted reports and preserves prior export evidence", async () => {
     const store = new MemStore(), s = state(); await store.put(voice().key, new Uint8Array([1]));
     s.voiceAudit = await collectVoiceAudit(s, store, async () => measurement()); const fp = voiceInputFingerprint(s);
-    s.input.budgetUsd++; expect(voiceInputFingerprint(s)).toBe(fp);
+    s.input.budgetUsd! += 1; expect(voiceInputFingerprint(s)).toBe(fp);
     s.script!.scenes[0]!.narration += " Changed."; expect((await readVoiceAudit(store, s))?.current).toBe(false);
     const record = store.json(s.voiceAudit.reportKey!); record.scenes[0].forms.script = "Tampered"; store.putJsonSync(s.voiceAudit.reportKey!, record);
     await expect(readVoiceAudit(store, s)).rejects.toThrow("changed");

@@ -73,3 +73,12 @@ it("binds response revisions to source, costs, job, panel and bounded quota refr
   vi.setSystemTime(180000); expect(responseRevision("source", "costs", null, "script", true)).not.toBe(revision);
   expect(responseRevision("source", "costs", null, "script", false)).toBe(complete);
 });
+
+it("keeps the pending spending question in every panel: the approval card reads it", () => {
+  const original = data();
+  const costRequest = { usd: 0.4, at: "x", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [] };
+  Object.assign(original.state, { waitingFor: "cost", costRequest });
+  for (const panel of ["overview", "script", "concept", "shots", "costs", "activity", "youtube"] as const) {
+    expect(panelPayload(original, panel).state.costRequest, panel).toEqual(costRequest);
+  }
+});

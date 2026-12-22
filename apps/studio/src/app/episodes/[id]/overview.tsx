@@ -16,6 +16,7 @@ import { VOICES } from "../../../lib/voices";
 import { useI18n } from "../../locale-provider";
 import { kindLabel } from "../../../lib/episode-kind";
 import { asset, Bar, Stat, modeOf, type Act } from "./parts";
+import { spentText, unpricedOf } from "../../../lib/limit.ts";
 
 export function OverviewTab({ data, busy = false, act, onInspectIssue, onScene }: { data: EpisodeResponse; busy?: boolean; act?: Act; onInspectIssue?: (issue: QualityIssue) => void; onScene?: (id: string) => void }) {
   const { t, fmt } = useI18n();
@@ -29,6 +30,7 @@ export function OverviewTab({ data, busy = false, act, onInspectIssue, onScene }
   };
   const videoSec = Object.values(state.voice ?? {}).reduce((n, v) => n + v.durationMs, 0) / 1000;
   const totalUsd = data.actual.byStage.reduce((n, g) => n + g.micros, 0) / 1_000_000;
+  const unpriced = unpricedOf(data.actual.byStage);
   const prodSec = Object.values(state.stats ?? {}).reduce((n, s) => n + (s?.durationMs ?? 0), 0) / 1000;
   const firstShot = state.shots?.[0]?.id;
   const poster = firstShot && (state.keyframes?.[firstShot] ?? state.stills?.[firstShot])?.key;
@@ -56,8 +58,8 @@ export function OverviewTab({ data, busy = false, act, onInspectIssue, onScene }
         )}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Stat label={t("video.length")} value={videoSec ? duration(videoSec) : "—"} />
-          <Stat label={t("video.total")} value={usd(totalUsd)} />
-          <Stat label={t("video.perMin")} value={videoSec > 0 ? usd(totalUsd / (videoSec / 60)) : "—"} />
+          <Stat label={t("video.total")} value={spentText(t, usd, totalUsd, unpriced)} />
+          <Stat label={t("video.perMin")} value={videoSec > 0 ? spentText(t, usd, totalUsd / (videoSec / 60), unpriced) : "—"} />
           <Stat label={t("video.prodTime")} value={prodSec ? duration(prodSec) : "—"} />
         </div>
         {src && (

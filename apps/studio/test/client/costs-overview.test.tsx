@@ -21,6 +21,17 @@ const group = (over: Partial<CostGroup> & Pick<CostGroup, "key">): CostGroup => 
 });
 
 describe("CostsTab", () => {
+  it("sınırsız bölümde sınır yerine bunu, fiyatı bilinmeyen satırda tutar yerine bunu yazar", () => {
+    const state = makeState({}, { motionMode: "vector", budgetUsd: undefined });
+    const est = makeEstimate("vector", { rows: [row({ stage: "voice", providerId: "omni:tts", costUsd: 0, priceKnown: false }), row({ stage: "clips", providerId: undefined, costUsd: 0, priceKnown: false, reason: "Sağlayıcı yok" })] });
+    const data = makeData(state, { estimates: { ...makeData(state).estimates, vector: est } });
+    renderIn(<CostsTab data={data} />);
+    // Aday kalmayan adım "fiyat bildirmiyor" demez.
+    // Tahmin özeti ile satır aynı yazıyı taşır.
+    expect(screen.getAllByText(tr("limit.unpriced")).length).toBeGreaterThan(0);
+    expect(document.body.textContent).toContain(tr("limit.none"));
+  });
+
   it("tahmin ve gerçekleşeni aşama satırlarında yan yana gösterir", () => {
     const state = makeState(
       {
@@ -390,7 +401,7 @@ describe("parts", () => {
 
   it("costOf yalnız verilen aşamaları toplar", () => {
     const est = makeEstimate("still");
-    expect(costOf(est, ["cast", "concept"], fmtEn)).toBe(`~${fmtEn.usd(0.5)} · ~${fmtEn.duration(90)}`);
+    expect(costOf(est, ["cast", "concept"], fmtEn, en)).toBe(`~${fmtEn.usd(0.5)} · ~${fmtEn.duration(90)}`);
   });
 
   it("StatusIcon her durum için kendi rengini, Bar değeri sınırlar, Stat alt satırı isteğe bağlı", () => {

@@ -847,6 +847,7 @@ describe("Project updates, status, summaries and delete impact", () => {
         { workId: modelWait.id, capability: "llm", estimateMicros: 12_000, cacheHit: false },
         { workId: "other-work", episodeId: "other-ep", capability: "t2i", estimateMicros: 77_000, cacheHit: false },
         { projectId: rich.id, capability: "i2i_multiref", estimateMicros: 5_000, cacheHit: false },
+        { projectId: rich.id, capability: "t2i", estimateMicros: 0, cacheHit: false, priceKnown: false },
         { episodeId: "ep-done", capability: "tts", estimateMicros: 15_000, cacheHit: false },
       ],
     };
@@ -864,7 +865,7 @@ describe("Project updates, status, summaries and delete impact", () => {
       waiting: 1,
       error: 2,
       done: 1,
-      cost: { mediaMicros: 45_000, agentMicros: 12_000, totalMicros: 57_000 },
+      cost: { mediaMicros: 45_000, agentMicros: 12_000, totalMicros: 57_000, unpriced: 1 },
     });
     expect(byId.get(rich.id)!.lastOutputAt).toBe(g1.createdAt);
     expect(byId.get(future.id)!.lastActivityAt).toBe("2099-01-01T00:00:00.000Z");

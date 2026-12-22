@@ -22,6 +22,8 @@ export interface CostEntry {
   unitLabel?: string;
   /** Başarısız deneme; ücretlenmişse tahmini maliyet korunur, aksi halde 0 kaydedilir. */
   error?: string;
+  /** Servis fiyat bildirmiyor: `estimateMicros` 0'dır ama "ücretsiz" demek değildir. */
+  priceKnown?: false;
 }
 
 export interface CostLedger {
@@ -120,6 +122,11 @@ export function mediaSpentMicros(entries: readonly CostEntry[], episodeId: strin
     .reduce((sum, e) => sum + e.estimateMicros, 0);
 }
 
+/** Fiyatı bilinmeyen ücretli medya çağrısı sayısı (bölüm verilmezse tümü). */
+export function unpricedCalls(entries: readonly CostEntry[], episodeId?: string): number {
+  return entries.filter((e) => e.priceKnown === false && !e.cacheHit && (!episodeId || e.episodeId === episodeId)).length;
+}
+
 // ---------------- özetler ----------------
 
 export interface CostGroup {
@@ -132,6 +139,8 @@ export interface CostGroup {
   durationMs: number;
   units: number;
   unitLabel?: string;
+  /** Fiyatı bilinmeyen çağrı sayısı: `micros` onları kapsamaz. */
+  unpriced?: number;
 }
 
 /** Kayıtları bir anahtara göre (aşama, sağlayıcı, bölüm…) toplar. */
@@ -140,6 +149,7 @@ export function groupCosts(entries: readonly CostEntry[], keyOf: (e: CostEntry) 
   for (const e of entries) {
     const key = keyOf(e);
     const g = groups.get(key) ?? { key, calls: 0, cacheHits: 0, failures: 0, micros: 0, durationMs: 0, units: 0 };
+    if (e.priceKnown === false && !e.cacheHit) g.unpriced = (g.unpriced ?? 0) + 1;
     if (e.error) {
       g.failures++;
       // Başarısız üretim de ücretlenmiş olabilir; süre/birimler yalnız başarılı çağrıların istatistiğidir.

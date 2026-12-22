@@ -13,12 +13,14 @@ it("persists completed items and never submits them twice", async () => {
   const repo = new ProjectRepo(store);
   const project = await repo.create("Game");
   const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["asset"], count: 1, maxCostMicroUsd: 100, styleDescription: "pixel" });
-  const generate = vi.fn(async () => ({ files: [{ key: "blob", uri: "blob", mimeType: "image/png" }], requestHash: "hash", providerId: "fake", costMicros: 10, cacheHit: false }));
+  const generate = vi.fn(async () => ({ files: [{ key: "blob", uri: "blob", mimeType: "image/png" }], requestHash: "hash", providerId: "fake", costMicros: 10, priceKnown: false as const, cacheHit: false }));
   const deps = { store, gateway: { generate }, requests: [{ capability: "t2i" as const, quality: "standard" as const, prompt: "icon" }] };
   await runGameAssetItems(state, deps);
   await runGameAssetItems(state, deps);
   expect(generate).toHaveBeenCalledTimes(1);
-  expect((await repo.getWork(project.id, state.id))?.items?.[0]).toMatchObject({ status: "done", outputKey: "blob", paidImageCostMicroUsd: 10 });
+  expect((await repo.getWork(project.id, state.id))?.items?.[0]).toMatchObject({ status: "done", outputKey: "blob", paidImageCostMicroUsd: 10, priceKnown: false });
+  // İş düzeyindeki toplam da işaretlenir: MCP ve CLI çıktısı "$0" göstermez.
+  expect((await repo.getWork(project.id, state.id))?.priceKnown).toBe(false);
 });
 
 it("keeps transparency data when an explicit retry returns the same output key", async () => {

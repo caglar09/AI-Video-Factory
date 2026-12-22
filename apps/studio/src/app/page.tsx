@@ -8,6 +8,7 @@ import { EmptyState, OutputCard } from "../ui/work-shell";
 import { DashboardAttentionList } from "../ui/dashboard-attention-list";
 import { DashboardAttentionPanels } from "../ui/dashboard-attention-panels";
 import { AutoRefresh } from "./auto-refresh";
+import { spentText } from "../lib/limit.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export default async function Home() {
               projects: fmt.number(data.projectCount),
               works: fmt.number(data.totalWorks),
               running: fmt.number(data.runningCount),
-              spent: fmt.usd(data.monthMicros / 1_000_000),
+              spent: spentText(t, fmt.usd, data.monthMicros / 1_000_000, data.monthUnpriced),
             })}
           </p>
         </div>

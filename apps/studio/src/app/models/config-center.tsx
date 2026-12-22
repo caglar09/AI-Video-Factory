@@ -1,6 +1,7 @@
 "use client";
 
 import { RENDER_GL_VALUES, type ConfigFieldKey, type ConfigSource, type ExecPathKey, type SecretKey } from "@ys/core/config";
+import type { Billing } from "@ys/core/model-tasks";
 import type { ModelSettings } from "@ys/core/models";
 import { useState, type ReactNode } from "react";
 import type { ConfigUpdateBody, ProbeResponse, StudioConfigSnapshot } from "../../lib/config-types";
@@ -12,10 +13,11 @@ type TabId = "image" | "video" | "audio" | "agents" | "tools" | "infra";
 
 const TABS: TabId[] = ["image", "video", "audio", "agents", "tools", "infra"];
 
-const BILLING_LABEL: Record<"free" | "subscription" | "paid", MessageKey> = {
+const BILLING_LABEL: Record<Billing, MessageKey> = {
   free: "config.badge.free",
   subscription: "config.badge.subscription",
   paid: "config.badge.paid",
+  unknown: "config.badge.unknown",
 };
 
 function SourceBadge({ source }: { source: ConfigSource }) {
@@ -39,7 +41,7 @@ function ProviderCard({
 }: {
   title: string;
   desc: string;
-  billing: "free" | "subscription" | "paid";
+  billing: Billing;
   ready: boolean;
   enabled?: boolean;
   toggleBusy?: boolean;
@@ -501,7 +503,7 @@ export function ConfigCenter({
           <ProviderCard
             title={t("config.provider.omniroute.title")}
             desc={t("config.provider.omniroute.desc")}
-            billing="subscription"
+            billing="unknown"
             ready={hasProvider("omniroute")}
             probeTarget="omniroute"
             probeBusy={busy === "probe-omniroute"}

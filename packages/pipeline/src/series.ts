@@ -28,7 +28,7 @@ export interface SeriesDefaults {
   customStyleId?: string;
   lineStyle?: LineStyle;
   voiceId?: string;
-  budgetUsd: number;
+  budgetUsd?: number;
 }
 
 export interface SeriesSummary {

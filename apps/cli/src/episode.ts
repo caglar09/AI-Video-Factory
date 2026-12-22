@@ -4,9 +4,10 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { BudgetTier, DRAFT_REVIEW } from "@ys/core";
+import { BudgetTier, DRAFT_REVIEW, formatUsd, usd } from "@ys/core";
 import {
   approve,
+  approveCost,
   describeScene,
   draftBelow,
   EpisodePipeline,
@@ -133,7 +134,7 @@ export async function episodeCommand(
           lang: args.lang ?? "tr",
           targetSec: 60,
           tier: BudgetTier.parse(args.tier ?? "economy"),
-          budgetUsd: positive("--budget", args.budget ?? 5),
+          ...limit(args.budget),
           aiClipRatio: 0,
           autoApprove: !args.manual,
           captions: !args.noCaptions,
@@ -160,7 +161,7 @@ export async function episodeCommand(
             lang: args.lang ?? "tr",
             targetSec: Math.round(positive("--sec", args.sec ?? 30)),
             tier: BudgetTier.parse(args.tier ?? "economy"),
-            budgetUsd: positive("--budget", args.budget ?? 5),
+            ...limit(args.budget),
             aiClipRatio: 0,
             voiceId: args.voice,
             autoApprove: !args.manual,
@@ -184,7 +185,7 @@ export async function episodeCommand(
             lang: args.lang ?? "tr",
             targetSec: Math.round(sec),
             tier: BudgetTier.parse(args.tier ?? "economy"),
-            budgetUsd: positive("--budget", args.budget ?? 5),
+            ...limit(args.budget),
             aiClipRatio: 0,
             voiceId: args.voice,
             autoApprove: !args.manual,
@@ -202,7 +203,6 @@ export async function episodeCommand(
       }
       if (!args.topic) throw new Error("--topic gerekli");
       const minutes = positive("--minutes", args.minutes ?? 3);
-      const budget = positive("--budget", args.budget ?? 10);
       const clips = Number(args.clips ?? 0);
       if (!Number.isFinite(clips) || clips < 0 || clips > 1) throw new Error("--clips 0 ile 1 arasında olmalı");
       const state = await pipeline.create({
@@ -210,7 +210,7 @@ export async function episodeCommand(
         lang: args.lang ?? "tr",
         targetSec: Math.round(minutes * 60),
         tier: BudgetTier.parse(args.tier ?? "economy"),
-        budgetUsd: budget,
+        ...limit(args.budget),
         aiClipRatio: clips,
         motionMode: parseMotion(args.motion),
         styleHint: args.style,
@@ -249,6 +249,14 @@ export async function episodeCommand(
       printSummary(state);
       return;
     }
+    case "approve-cost": {
+      if (!id) throw new Error("Kullanım: episode approve-cost <id>");
+      const state = await pipeline.load(id);
+      const retry = approveCost(state);
+      await pipeline.save(state);
+      console.log(`Harcama onaylandı: ${formatUsd(usd(state.costApproval!.usd))}  →  pnpm ys ${retry.join(" ")}`);
+      return;
+    }
     case "select": {
       const [entityId, index] = (args.pick ?? "").split("=");
       if (!id || !entityId || index === undefined) throw new Error("Kullanım: episode select <id> <varlık>=<sıra>  (örn. c1=2)");
@@ -274,9 +282,12 @@ export async function episodeCommand(
       return;
     }
     default:
-      throw new Error("Kullanım: episode new|run|show|preview|approve|select|audit|shorts");
+      throw new Error("Kullanım: episode new|run|show|preview|approve|approve-cost|select|audit|shorts");
   }
 }
+
+/** `--budget` isteğe bağlıdır: verilmezse ücretli adımdan önce bir kez onay istenir. */
+const limit = (raw: string | undefined) => (raw === undefined ? {} : { budgetUsd: positive("--budget", raw) });
 
 function parseMotion(m: string | undefined): MotionMode | undefined {
   if (m === undefined) return undefined;
@@ -298,7 +309,8 @@ function printSummary(s: EpisodeState): void {
   console.log(`Konu:    ${s.input.topic} (${s.input.lang}, ${s.input.targetSec} sn, ${s.input.tier}, ${s.input.motionMode ?? "mixed"})`);
   if (s.story) console.log(`Başlık:  ${s.story.title}`);
   console.log(`Aşamalar: ${STAGES.map((st) => (s.done[st] ? `✓${st}` : `·${st}`)).join(" ")}`);
-  if (s.waitingFor) console.log(`⏸ Onay bekleniyor: ${s.waitingFor}  →  pnpm ys episode approve ${s.id} ${s.waitingFor}`);
+  if (s.waitingFor === "cost" && s.costRequest) console.log(`⏸ Harcama onayı bekleniyor: yaklaşık ${formatUsd(usd(s.costRequest.usd))}  →  pnpm ys episode approve-cost ${s.id}`);
+  else if (s.waitingFor) console.log(`⏸ Onay bekleniyor: ${s.waitingFor}  →  pnpm ys episode approve ${s.id} ${s.waitingFor}`);
   // Otomatik onaylı bölüm de barajı geçemeyen sahne varken render'da durur: hangi sahnelerin tuttuğu yazılır.
   const below = s.waitingFor === "preview" ? draftBelow(s) : [];
   if (below.length) {
