@@ -28,7 +28,9 @@ export function DeleteWorkButton({ projectId, workId, title, running, redirectTo
       setAsking(false);
       onDeleted?.();
       const body = (await res.json().catch(() => ({}))) as { projectGone?: boolean };
+      // Proje de silindiyse bu sayfa artık yok: liste yenilemek yerine projeler sayfasına gidilir (üst bileşen kendi işini yapıyorsa o karar verir).
       if (redirectTo) router.push(body.projectGone ? "/projects" : redirectTo);
+      else if (body.projectGone && !onDeleted) router.push("/projects");
       else router.refresh();
     } catch {
       setError(t("common.actionFailed"));

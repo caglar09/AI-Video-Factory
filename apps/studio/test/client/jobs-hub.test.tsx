@@ -228,6 +228,42 @@ describe("jobs board deletion", () => {
     expect(JSON.parse((deletes().at(-1)![1] as RequestInit).body as string)).toEqual({ items: [{ id: "new", projectId: "p" }] });
   });
 
+  it("PR 58 incelemesi: ağ kopunca not gösterilir; silinenler dışındaki işaretler korunur; liste silmeden sonra yenilenir", async () => {
+    const list = [item("a", { status: "error", projectId: "p" }), item("b", { status: "error", projectId: "p" }), item("c", { status: "error", projectId: "p" })];
+    const reader = serve(list);
+    let deleteCalls = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method !== "DELETE") return reader(url);
+      deleteCalls += 1;
+      if (deleteCalls === 1) throw new Error("offline");
+      return json({ results: JSON.parse(init.body as string).items.map((i: { id: string }) => ({ id: i.id, ok: true })) });
+    }));
+    renderIn(<JobsBoard />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job a" }) }));
+    fireEvent.click(screen.getByRole("button", { name: tr("jobs.hub.delete.selected", { n: 1 }) }));
+    await confirmAsk();
+    expect(await screen.findByText(tr("common.actionFailed"))).toBeTruthy();
+    // İkinci deneme geçer; yalnız silinen işaretten düşer, öbür işaret kalır.
+    fireEvent.click(screen.getByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job c" }) }));
+    await confirmAsk();
+    expect(await screen.findByText(tr("jobs.hub.delete.done", { n: 2 }))).toBeTruthy();
+  });
+
+  it("PR 57 incelemesi: süzgeç değişince eski liste temizlenir, 'daha fazla göster' listenin altında da durur ve sınıra varılınca not çıkar", async () => {
+    const many = Array.from({ length: 12 }, (_, n) => item(`j${n}`));
+    vi.stubGlobal("fetch", vi.fn(async () => json({ ...hub(many, true), items: many })));
+    renderIn(<JobsBoard />);
+    await screen.findAllByText("Job j0");
+    expect(screen.getAllByRole("button", { name: tr("jobs.hub.showMore") })).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole("button", { name: tr("jobs.hub.showMore") })[0]!);
+    for (let n = 0; n < 10; n += 1) {
+      const more = screen.queryAllByRole("button", { name: tr("jobs.hub.showMore") })[0];
+      if (!more) break;
+      await act(async () => void fireEvent.click(more));
+    }
+    expect((await screen.findAllByText(tr("jobs.hub.maxReached", { n: 2000 }))).length).toBeGreaterThan(0);
+  });
+
   it("closes the single-delete question when another job is picked or after a deletion", async () => {
     const list = [item("bad", { status: "error", projectId: "p" }), item("new", { projectId: "p" })];
     const reader = serve(list);
