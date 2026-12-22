@@ -212,6 +212,9 @@ export function useDraft<V extends DraftValues>(tool: string, project: string | 
 
   // Yazılacak anahtar her zaman şimdiki projeninki: proje değişip okuma efekti henüz çalışmadıysa o projenin taslağı
   // önce okunur, değişiklik onun üstüne yazılır (eski projenin taslağına gitmez).
+  // `unsaved` güncelleyicinin içinde ayarlanmaz (React güncelleyiciyi iki kez çağırabilir; yazma aynı değeri yazar, zararsız):
+  // sonuç ref'e yazılır, durum değişince efekt onu gösterir.
+  const failed = useRef(false);
   const set = useCallback((patch: Partial<V>, refs?: readonly string[]) => {
     setState((current) => {
       const at = keyRef.current;
@@ -219,14 +222,19 @@ export function useDraft<V extends DraftValues>(tool: string, project: string | 
       const next = { ...base, saved: { ...base.saved, ...patch }, refs: refs ? [...refs] : base.refs };
       const raw = writeDraft(draftStorage(), at, next.saved, next.refs);
       lastWritten.current = raw ?? null;
-      setUnsaved(raw === undefined);
+      failed.current = raw === undefined;
       return next;
     });
   }, []);
 
+  useEffect(() => {
+    if (unsaved !== failed.current) setUnsaved(failed.current);
+  }, [state, unsaved]);
+
   const clear = useCallback(() => {
     removeDraft(draftStorage(), key);
     lastWritten.current = null;
+    failed.current = false;
     setState({ key, saved: {}, refs: [], ready: true });
     setStale(false);
   }, [key]);

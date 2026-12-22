@@ -30,7 +30,16 @@ function Options({ choices }: { choices: Choice[] }) {
 }
 
 /** Bir işin modeli ve olmazsa denenecek ilk yedeği; sıranın kalanı değişmeden taşınır. capability (resim, ses, klip) ya da role (yazı işi) verilir. */
-export function ModelSecici({ capability, role, value, onChange, label, part }: Target & { value: ModelValue; onChange: (value: ModelValue) => void; label?: string; part?: string }) {
+export function ModelSecici({ capability, role, value, onChange, label, part, backups = true, hint }: Target & {
+  value: ModelValue;
+  onChange: (value: ModelValue) => void;
+  label?: string;
+  part?: string;
+  /** false: yalnız model seçilir (bir işe yedek sırası verilemeyen yazı modelleri). */
+  backups?: boolean;
+  /** Yedek seçiminin altındaki açıklama (ör. ücretli yedek izni kapalıyken de denenir). */
+  hint?: string;
+}) {
   const { t, locale } = useI18n();
   const [loaded, setLoaded] = useState<{ choices: Choice[]; auto?: string }>();
   const [failed, setFailed] = useState(false);
@@ -64,11 +73,12 @@ export function ModelSecici({ capability, role, value, onChange, label, part }: 
         <Options choices={choices} />
       </SecimKutusu>
       {/* Model otomatikken yedek sırası görevin kendi sırasıdır; ayrıca seçilmez. */}
-      <SecimKutusu label={t("common.model.backup")} value={backup} disabled={!value.model} onChange={(next) => onChange({ ...value, backups: next ? [next, ...rest.filter((id) => id !== next)] : [] })}>
+      {backups && <SecimKutusu label={t("common.model.backup")} value={backup} disabled={!value.model} onChange={(next) => onChange({ ...value, backups: next ? [next, ...rest.filter((id) => id !== next)] : [] })}>
         <option value="">{t("common.auto")}</option>
         {missing(backup)}
         <Options choices={choices.filter((choice) => choice.value !== value.model)} />
-      </SecimKutusu>
+      </SecimKutusu>}
+      {backups && hint && value.model && <p className="text-kit-tiny text-kit-soft">{hint}</p>}
       {failed && <p role="status" className="text-kit-small text-kit-red">{t("common.model.loadFailed")}</p>}
     </div>
   );

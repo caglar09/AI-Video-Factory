@@ -166,11 +166,11 @@ describe("work failure explanation and summary", () => {
       expect(exp.nextStep).toMatch(c.expectedNext);
       expect(exp.reason).not.toContain("tok123");
       expect(exp.reason).not.toContain("secret_999");
-      expect(exp.tryAnotherModelHref).toBe("/create/photo?project=p1&fromWork=w1");
+      expect(exp.tryAnotherModelHref).toBe("/?tool=photo&project=p1&fromWork=w1");
       if (c.agentLink) expect(exp.agentSettingsHref).toBe("/settings/models");
     }
-    expect(tryAnotherModelHref(baseWork(), { fromWork: true })).toBe("/create/photo?project=p1&fromWork=w1");
-    expect(tryAnotherModelHref(baseWork(), { fromWork: false })).toBe("/create/photo?project=p1");
+    expect(tryAnotherModelHref(baseWork(), { fromWork: true })).toBe("/?tool=photo&project=p1&fromWork=w1");
+    expect(tryAnotherModelHref(baseWork(), { fromWork: false })).toBe("/?tool=photo&project=p1");
     expect(tryAnotherModelHref(baseWork({ kind: "video" }), { fromWork: true })).toBe("/create/video?project=p1&fromWork=w1");
 
     const leakedBody = JSON.stringify({
@@ -209,7 +209,7 @@ describe("work failure explanation and summary", () => {
     const stalled = baseWork({ activeStage: "generate", heartbeatAt: "2020-01-01T00:00:00.000Z" });
     renderIn(<WorkFailureSummary work={stalled} status={{ status: "stalled", stage: "generate" }} />);
     expect(screen.getByText(/takılmış olabilir/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: tr("work.fail.tryAnotherModel") }).getAttribute("href")).toBe("/create/photo?project=p1&fromWork=w1");
+    expect(screen.getByRole("link", { name: tr("work.fail.tryAnotherModel") }).getAttribute("href")).toBe("/?tool=photo&project=p1&fromWork=w1");
     cleanup();
 
     const api = vi.fn(async () => json({ work: baseWork({ kind: "character" }) }, 200));

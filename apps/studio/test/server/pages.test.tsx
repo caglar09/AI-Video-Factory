@@ -45,6 +45,7 @@ vi.mock("next/link", () => ({
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
+  usePathname: () => "/projects",
   redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); },
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
@@ -150,6 +151,7 @@ vi.mock("../../src/app/characters/character-create", () => ({
 }));
 
 const Home = (await import("../../src/app/page.tsx")).default;
+const { LegacyDashboard } = await import("../../src/app/legacy-dashboard.tsx");
 const VideosPage = (await import("../../src/app/videos/page.tsx")).default;
 const CostsPage = (await import("../../src/app/settings/costs/page.tsx")).default;
 const PricingPage = (await import("../../src/app/settings/pricing/page.tsx")).default;
@@ -220,7 +222,7 @@ beforeEach(() => {
 
 describe("Ana sayfa gösterge paneli", () => {
   it("boş durumda onay, hata, çıktı ve projeler için boş durumları gösterir", async () => {
-    const h = await html(Home());
+    const h = await html(LegacyDashboard());
     const t = text(h);
     expect(t).toContain("Ana sayfa");
     expect(t).toContain("0 proje · 0 üretim · 0 çalışıyor · Bu ay $0");
@@ -278,7 +280,7 @@ describe("Ana sayfa gösterge paneli", () => {
     await addGalleryItem(fake.store, new Uint8Array([4]), { media: "audio", mimeType: "audio/wav", source: { kind: "video", projectId: auto.id, workId: runVideo.id, stage: "voice" }, title: "Ses", characterIds: [], tags: [] });
     await addGalleryItem(fake.store, new Uint8Array([6]), { media: "atlas", mimeType: "image/png", source: { kind: "game-asset", projectId: std.id, workId: "game-output", stage: "atlas" }, characterIds: [], tags: [] });
 
-    const h = await html(Home());
+    const h = await html(LegacyDashboard());
     const t = text(h);
     expect(h).toContain('data-refresh="4000"');
     expect(t).toContain("2 proje");
@@ -312,7 +314,7 @@ describe("Ana sayfa gösterge paneli", () => {
       if (key === "gallery/index.json") throw new Error("offline");
       return origGet(key);
     };
-    const h = await html(Home());
+    const h = await html(LegacyDashboard());
     fake.store.get = origGet;
     expect(text(h)).not.toContain("Yalnız Oto");
     expect(text(h)).toContain("Henüz proje yok.");
@@ -328,7 +330,7 @@ describe("Ana sayfa gösterge paneli", () => {
     const releasePhotoLock = await acquireLockForKey(fake.store, `${p.id}/${lockedPhoto.id}`, `projects/${p.id}/works/${lockedPhoto.id}/lock`);
     const releaseEpLock = await acquireLock(fake.store, "ep-locked-vid");
     fake.job = { status: "running", log: [] };
-    const h = await html(Home());
+    const h = await html(LegacyDashboard());
     await releasePhotoLock();
     await releaseEpLock();
     fake.job = undefined;
@@ -805,8 +807,9 @@ describe("Geliştirici araçları sayfası", () => {
 describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
   it("opens the existing tool from the Studio query and ignores unknown tools", async () => {
     const query = { tool: "video", source: "footage" };
+    // Paneli Stüdyo'da olmayan araç eski formunu eski sayfa boşluğuyla açar.
     expect(await html(Home({ searchParams: Promise.resolve(query) }))).toBe(
-      await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ kind: "footage" }) })),
+      `<div class="mx-auto max-w-screen-2xl px-4 py-8 pb-24 xl:pb-8">${await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ kind: "footage" }) }))}</div>`,
     );
     expect(await html(Home({ searchParams: Promise.resolve({ tool: "video", kind: "footage" }) }))).toContain("data-footage-form");
     expect(await html(Home({ searchParams: Promise.resolve({ tool: "toString" }) }))).toBe(await html(Home()));
@@ -815,13 +818,13 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
     const plain = await html(CreatePage({ searchParams: Promise.resolve({}) }));
     expect(text(plain)).toContain("Oluştur");
     expect(plain).toContain('href="/create/video"');
-    expect(plain).toContain('href="/create/photo"');
+    expect(plain).toContain('href="/?tool=photo"');
     expect(plain).toContain('href="/create/character"');
     expect(plain).toContain('href="/create/game-asset"');
     expect(plain).toContain('href="/create/model3d"');
 
     const withProject = await html(CreatePage({ searchParams: Promise.resolve({ project: "proj-1" }) }));
-    expect(withProject).toContain('href="/create/photo?project=proj-1"');
+    expect(withProject).toContain('href="/?tool=photo&amp;project=proj-1"');
   });
 
   it("başlık, geri bağlantısı, seriler (demo hariç) ve adresteki seri", async () => {
@@ -1151,10 +1154,10 @@ describe("Fotoğraf galerisi", () => {
     const orphan = await html(LibraryItemPage({ params: Promise.resolve({ itemId: kept.id }) }));
     expect(orphan).not.toContain(gone.id);
     expect(orphan).toContain('href="/projects/projesiz?view=library"');
-    expect(orphan).toContain(`/create/photo?project=projesiz&amp;ref=${kept.id}`);
+    expect(orphan).toContain(`/?tool=photo&amp;project=projesiz&amp;ref=${kept.id}`);
     expect(text(orphan)).toContain("Projesiz üretimler");
     const orphanList = await html(GalleryPage({ searchParams: Promise.resolve({ q: "Kalan" }) }));
-    expect(orphanList).toContain(`/create/photo?project=projesiz&amp;ref=${kept.id}`);
+    expect(orphanList).toContain(`/?tool=photo&amp;project=projesiz&amp;ref=${kept.id}`);
     expect(orphanList).not.toContain(`project=${gone.id}`);
   });
 
@@ -1340,10 +1343,10 @@ describe("Projesiz üretimler sayfaları", () => {
     const detail = text(await html(ProjectDetailPage({ params })));
     expect(detail).toContain("Projesiz üretimler");
     const photos = await html(ProjectTabPage({ params: Promise.resolve({ id: "projesiz", tab: "photos" }) }));
-    expect(photos).toContain('href="/create/photo"');
+    expect(photos).toContain('href="/?tool=photo"');
     expect(text(photos)).toContain("Projesiz üretimler");
     const library = await html(ProjectTabPage({ params: Promise.resolve({ id: "projesiz", tab: "library" }) }));
-    expect(library).toContain('href="/create/photo"');
+    expect(library).toContain('href="/?tool=photo"');
     expect(text(library)).toContain("Serbest foto");
   });
 });
@@ -1371,7 +1374,8 @@ describe("Project media tabs", () => {
     const tabs = ["videos", "photos", "characters", "game-assets", "models", "library"];
     for (const tab of tabs) {
       const page = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab }) }));
-      const createHref = `/create/${tab === "videos" ? "video" : tab === "characters" ? "character" : tab === "game-assets" ? "game-asset" : tab === "models" ? "model3d" : "photo"}?project=${project.id}`;
+      const kind = tab === "videos" ? "video" : tab === "characters" ? "character" : tab === "game-assets" ? "game-asset" : tab === "models" ? "model3d" : "photo";
+      const createHref = kind === "photo" ? `/?tool=photo&amp;project=${project.id}` : `/create/${kind}?project=${project.id}`;
       expect(page).toContain(createHref);
     }
     const canonical = await html(ProjectDetailPage({ params: Promise.resolve({ id: project.id }), searchParams: Promise.resolve({ kind: "photo" }) }));

@@ -5,7 +5,7 @@ import { nextIndex } from "./list-keys";
 
 export interface Option<V extends string> { value: V; label: string; hint?: string; icon?: ReactNode; disabled?: boolean }
 
-/** Tek seçimli düğme grubu: Tab gruba girer, ok tuşları seçer. İpucu ya da simge verilince kutu başlık + açıklama düzenine geçer; `stacked` simgeyi yazının üstüne alır. */
+/** Tek seçimli düğme grubu: Tab gruba girer, ok tuşları seçer. İpucu verilince kutu başlık + açıklama düzenine geçer (simge solda); yalnız simge yazının solunda ortalanır; `stacked` simgeyi yazının üstüne alır. */
 export function Secenek<V extends string>({ label, options, value, onChange, columns = options.length, stacked, part }: {
   label: string;
   options: readonly Option<V>[];
@@ -31,8 +31,9 @@ export function Secenek<V extends string>({ label, options, value, onChange, col
     <div ref={group} role="radiogroup" aria-label={label} data-part={part} className="grid gap-2" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
       {options.map((option) => {
         const on = option.value === value;
-        const rich = Boolean(option.hint || option.icon);
-        const layout = stacked ? "flex-col gap-2 p-2.5 pt-3 text-left" : rich ? "items-start gap-3 px-4 py-3.5 text-left" : "items-center justify-center px-1 text-center";
+        // Yalnız simgeli kısa seçenek (Yatay, Dikey, Kare) ortada, simge yazının solunda durur; ipuçlu olan başlık + açıklamadır.
+        const rich = Boolean(option.hint);
+        const layout = stacked ? "flex-col gap-2 p-2.5 pt-3 text-left" : rich ? "items-start gap-3 px-4 py-3.5 text-left" : "items-center justify-center gap-2 px-1 text-center";
         const tone = !on ? "border-kit-line bg-kit-field text-kit-soft enabled:hover:text-kit-text" : `border-kit-accent text-kit-accent ${stacked ? "bg-kit-selected-look ring-1 ring-kit-accent" : "bg-kit-selected"}`;
         return (
           <button

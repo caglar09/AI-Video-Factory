@@ -4,6 +4,7 @@ import { getI18n } from "../lib/locale";
 import { updateInfo } from "../lib/update";
 import { ActiveJobs } from "./active-jobs";
 import { LocaleProvider } from "./locale-provider";
+import { MainFrame } from "./main-frame";
 import { NavMenu } from "./nav-menu";
 import "./globals.css";
 
@@ -39,7 +40,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
               </div>
             </div>
           )}
-          <main id="main" tabIndex={-1} className="mx-auto max-w-screen-2xl px-4 py-8 pb-24 xl:pb-8 focus:outline-none">{children}</main>
+          <MainFrame>{children}</MainFrame>
         </LocaleProvider>
       </body>
     </html>

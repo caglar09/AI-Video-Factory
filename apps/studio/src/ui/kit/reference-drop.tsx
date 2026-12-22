@@ -75,6 +75,8 @@ export function ReferansAlani({ value: given, max, onChange, project, accept = R
   };
 
   async function upload(files: File[]) {
+    // Yeni bırakma eski hataları siler; aynı anda süren iki yüklemenin hataları birbirini silmez, birleşir.
+    setErrors([]);
     const problems: string[] = [];
     const ok = files.filter((file) => {
       const fits = accept.includes(typeOf(file));
@@ -97,7 +99,7 @@ export function ReferansAlani({ value: given, max, onChange, project, accept = R
       }
     }
     setUploading(undefined);
-    setErrors(problems);
+    if (problems.length) setErrors((shown) => [...new Set([...shown, ...problems])]);
     if (!added.length) return;
     onChange([...latest.current, ...added].slice(0, max));
   }

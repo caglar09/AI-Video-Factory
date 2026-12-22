@@ -13,10 +13,11 @@ export interface AracPaneliProps {
   /** Ana düğme: "Fotoğrafı üret". */
   submitLabel: string;
   /**
-   * Ana düğme. Promise dönerse panel o bitene kadar kendini kilitler; arada gelen tıklar (çift tıklama) yok sayılır, iki
-   * iş başlamaz. Promise reddedilirse kilit kalkar (hata satırını çağıran `failure` ile verir).
+   * Ana düğme. Promise döner; panel o bitene kadar kendini kilitler, arada gelen tıklar (çift tıklama) yok sayılır, iki
+   * iş başlamaz. Promise reddedilirse kilit kalkar (hata satırını çağıran `failure` ile verir). Tür zorunludur:
+   * `() => void submit()` verilemez, verilse kilit tutmazdı.
    */
-  onSubmit: () => void | Promise<unknown>;
+  onSubmit: () => Promise<unknown>;
   /** Gönderim sürüyor: alanlar ve düğme kilitli. */
   busy?: boolean;
   /** Ana düğme kapalı (ör. eksik alan); nedeni `blocked` satırında yazılır. */
@@ -58,7 +59,6 @@ export function AracPaneli({ title, submitLabel, onSubmit, busy: busyProp = fals
     // Düğme kilitliyken tık gelmez; aynı karede gelen ikinci tık (çift tıklama) burada durur.
     if (sending.current) return;
     const result = onSubmit();
-    if (!(result instanceof Promise)) return;
     sending.current = true;
     setLocked(true);
     const release = () => {

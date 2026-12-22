@@ -7,7 +7,8 @@ import { nextIndex } from "./list-keys";
 import { useOutsidePress } from "./use-outside-press";
 import { usePopup } from "./use-popup";
 
-export type MenuItem = { label: string; danger?: boolean; disabled?: boolean } & ({ onSelect: () => void; href?: never } | { href: string; onSelect?: never });
+/** `download` verilen bağlantı dosyayı indirir (değer önerilen dosya adı); Next bağlantısı yerine düz `<a>` çizilir. */
+export type MenuItem = { label: string; danger?: boolean; disabled?: boolean } & ({ onSelect: () => void; href?: never; download?: never } | { href: string; download?: string; onSelect?: never });
 
 /** "⋯" düğmesi ve menüsü. Menü ekrana sabitlenir; taşanı kesen kartların içinde de tam görünür. */
 export function Menu({ items, label }: { items: readonly MenuItem[]; label?: string }) {
@@ -65,6 +66,7 @@ export function Menu({ items, label }: { items: readonly MenuItem[]; label?: str
         <div ref={menu} id={id} role="menu" aria-label={name} onKeyDown={onKeyDown} className="fixed z-50 min-w-48 overflow-y-auto rounded-[14px] border border-kit-line-strong bg-kit-card p-1.5 text-kit shadow-xl">
           {items.map((item) => {
             const className = `flex min-h-11 w-full items-center rounded-[10px] px-3 text-left -outline-offset-2 hover:bg-kit-field focus:bg-kit-field aria-disabled:cursor-not-allowed aria-disabled:opacity-40 ${item.danger ? "text-kit-red" : "text-kit-text"}`;
+            if (item.href && item.download !== undefined && !item.disabled) return <a key={item.label} href={item.href} download={item.download} role="menuitem" tabIndex={-1} onClick={back} className={className}>{item.label}</a>;
             if (item.href && !item.disabled) return <Link key={item.label} href={item.href} role="menuitem" tabIndex={-1} onClick={back} className={className}>{item.label}</Link>;
             // Odak önce düğmeye döner; açılacak pencere kapanınca oraya geri verir.
             return <button key={item.label} type="button" role="menuitem" tabIndex={-1} aria-disabled={item.disabled || undefined} onClick={() => { if (item.disabled) return; back(); item.onSelect!(); }} className={`cursor-pointer ${className}`}>{item.label}</button>;
