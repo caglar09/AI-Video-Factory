@@ -12,6 +12,7 @@ import {
   buildNetworkOptions,
   openAiAuthHeaders,
   openAiBaseRoot,
+  OpenAiHttpError,
   openAiRequest,
   openAiRequestJson,
   resolveInstanceKey,
@@ -281,7 +282,15 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
         signal: ctx.signal,
       },
       networkOpts,
-    );
+    ).catch((err: unknown) => {
+      // Ses kimliği boşken sunucu 400/422 dönerse asıl hata korunur, yanına ne yapılacağı eklenir.
+      if (!voice && err instanceof OpenAiHttpError && (err.status === 400 || err.status === 422)) {
+        throw new LocalizedError(
+          msg("gw.openai.ttsVoiceHint", { status: err.status, host: err.host, reason: err.reason ?? msg("gw.noDetails") }),
+        );
+      }
+      throw err;
+    });
 
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (bytes.byteLength === 0) {

@@ -72,6 +72,7 @@ export function extractSafeErrorReason(raw: string, maxLen = 160): string | unde
     const detailArr = Array.isArray(obj.detail) ? obj.detail[0] : undefined;
     const firstDetail = detailArr && typeof detailArr === "object" ? detailArr as Record<string, unknown> : undefined;
     const candidates = [
+      readStringField(obj, "error"),
       nestedError ? readStringField(nestedError, "message") : undefined,
       nestedError ? readStringField(nestedError, "detail") : undefined,
       readStringField(obj, "detail"),
@@ -87,8 +88,14 @@ export function extractSafeErrorReason(raw: string, maxLen = 160): string | unde
     }
     return undefined;
   } catch {
-    return undefined;
+    return plainReason(trimmed, maxLen);
   }
+}
+
+/** JSON olmayan, tek satırlık kısa düz metin gövdesi ("voice is required"); HTML ve prompt yankısı cleanReasonFragment'te elenir. */
+function plainReason(trimmed: string, maxLen: number): string | undefined {
+  if (trimmed.includes("\n") || trimmed.startsWith("{") || trimmed.startsWith("[")) return undefined;
+  return cleanReasonFragment(trimmed, maxLen);
 }
 
 function sanitizeStringError(raw: string, maxLen: number): string | undefined {

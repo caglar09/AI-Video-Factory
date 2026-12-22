@@ -69,6 +69,13 @@ function toUsdMicros(raw: string): number | undefined {
   return Math.round(num * 1_000_000);
 }
 
+const MODEL_FIELDS = [
+  ["chat", "chatModelsText", "config.openai.chatModels"],
+  ["t2i", "t2iModel", "config.openai.t2iModel"],
+  ["video", "videoModel", "config.openai.videoModel"],
+  ["tts", "ttsModel", "config.openai.ttsModel"],
+] as const;
+
 function toDraft(item: OpenAiProviderView, index: number): OpenAiDraft {
   const paid = item.billing.kind === "paid" ? item.billing : undefined;
   return {
@@ -174,6 +181,16 @@ export function OpenAiProvidersSection({
   const [fetched, setFetched] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
+  // Model kutularında yazılıp eklenmemiş metinler (anahtar: "kartUid|yetenek").
+  const [pending, setPending] = useState<Record<string, string>>({});
+  const setPendingFor = (key: string, text: string) =>
+    setPending((prev) => {
+      if ((prev[key] ?? "") === text) return prev;
+      const next = { ...prev };
+      if (text) next[key] = text;
+      else delete next[key];
+      return next;
+    });
 
   useEffect(() => {
     setDrafts(state.items.map(toDraft));
@@ -234,6 +251,16 @@ export function OpenAiProvidersSection({
   };
 
   const saveList = async (nextDrafts: OpenAiDraft[], extraSecrets?: Record<string, string | null>, clearUid?: string) => {
+    // Enter'a basılmamış model adı sessizce kaybolmasın: kaydetmeden önce adıyla uyar.
+    for (const d of nextDrafts) {
+      for (const [cap, , label] of MODEL_FIELDS) {
+        const text = d[cap] ? pending[`${d.uid}|${cap}`] : undefined;
+        if (text) {
+          setError(t("config.openai.pendingModel", { name: text, field: t(label), card: d.label || d.id }));
+          return;
+        }
+      }
+    }
     setBusy("save-list");
     setError(undefined);
     try {
@@ -515,7 +542,7 @@ export function OpenAiProvidersSection({
                   </label>
                 )}
 
-                {([["chat", "chatModelsText", "config.openai.chatModels"], ["t2i", "t2iModel", "config.openai.t2iModel"], ["video", "videoModel", "config.openai.videoModel"], ["tts", "ttsModel", "config.openai.ttsModel"]] as const).map(([cap, field, label]) =>
+                {MODEL_FIELDS.map(([cap, field, label]) =>
                   draft[cap] ? (
                     <ModelMultiSelect
                       key={cap}
@@ -524,6 +551,7 @@ export function OpenAiProvidersSection({
                       selected={draft[field].split(",").map((x) => x.trim()).filter(Boolean)}
                       disabled={!!busy || shellLocked}
                       onChange={(next) => updateDraft(draft.uid, { [field]: next.join(", ") })}
+                      onPendingChange={(text) => setPendingFor(`${draft.uid}|${cap}`, text)}
                     />
                   ) : null,
                 )}

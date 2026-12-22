@@ -79,6 +79,11 @@ describe("secret redaction helpers", () => {
     expect(extractSafeErrorReason(JSON.stringify({ error: { message: "prompt: echoed" }, prompt: "a" }))).toBeUndefined();
     expect(extractSafeErrorReason(JSON.stringify("plain json string"))).toBeUndefined();
     expect(extractSafeErrorReason("   ")).toBeUndefined();
+    expect(extractSafeErrorReason(JSON.stringify({ error: "voice is required" }))).toBe("voice is required");
+    expect(extractSafeErrorReason("voice is required")).toBe("voice is required");
+    expect(extractSafeErrorReason("line one\nline two")).toBeUndefined();
+    expect(extractSafeErrorReason("{broken json")).toBeUndefined();
+    expect(extractSafeErrorReason("<html><body>Bad</body></html>")).toBeUndefined();
 
     // Timeout URL query, agent API hatası ve düz string/HTML hata sanitizasyonu.
     expect(redactMsg(msg("gw.timeout.request", { ms: 5000, url: "https://api.x/run?token=s1" }))).toEqual({

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../locale-provider";
 
 /** Model kimliğinin ilk "/" öncesi parçası grup adıdır ("auto/x" → "auto"); yoksa boş döner. */
@@ -43,15 +43,25 @@ export function ModelMultiSelect({
   selected,
   disabled,
   onChange,
+  onPendingChange,
 }: {
   label: string;
   models: readonly string[];
   selected: readonly string[];
   disabled?: boolean;
   onChange: (next: string[]) => void;
+  /** Kutuda eklenmemiş yazı kaldığında (boş değilse) üst bileşene bildirir; kaydetme bunu uyarıya çevirir. */
+  onPendingChange?: (text: string) => void;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
+  const pendingRef = useRef(onPendingChange);
+  pendingRef.current = onPendingChange;
+  useEffect(() => {
+    pendingRef.current?.(query.trim());
+  }, [query]);
+  // Yetenek kapatılınca ya da kart silinince bileşen kalkar; bekleyen yazı da silinir.
+  useEffect(() => () => pendingRef.current?.(""), []);
   const [open, setOpen] = useState(false);
   const picked = new Set(selected);
   const q = query.trim();
@@ -94,9 +104,12 @@ export function ModelMultiSelect({
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
-              const first = flat[0];
-              if (canAdd && (!first || first.toLowerCase() !== q.toLowerCase())) add(q);
-              else if (first) add(first);
+              if (q === "") return;
+              // Tam eşleşme, sonra yalnız büyük/küçük harf farkıyla eşleşen; yoksa yazılan ad olduğu gibi eklenir.
+              const lower = q.toLowerCase();
+              const resolved = models.find((m) => m === q) ?? models.find((m) => m.toLowerCase() === lower) ?? q;
+              if (picked.has(q) || picked.has(resolved)) setQuery("");
+              else add(resolved);
             } else if (e.key === "Escape") setOpen(false);
             else if (e.key === "Backspace" && query === "" && selected.length > 0) remove(selected[selected.length - 1]!);
           }}

@@ -399,4 +399,28 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
     expect(customPayload.qualityPrior).toBe(0.8);
     expect(customPayload.billing).toEqual({ kind: "paid" });
   });
+
+  it("refuses to save while a typed model name is pending, and forgets it when the capability is turned off", async () => {
+    const fetchMock = vi.fn(async () => json({ config: baseSnapshot(), models: {} }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderIn(<OpenAiProvidersSection state={{ ...baseSnapshot().openaiProviders, items: [ollamaView] }} allowSecrets={true} onSaved={vi.fn()} />);
+    const box = screen.getByRole("combobox", { name: tr("config.openai.chatModels") });
+    fireEvent.change(box, { target: { value: "forgotten-model" } });
+    fireEvent.click(screen.getByText(tr("config.openai.saveList")));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("forgotten-model");
+    expect(alert.textContent).toContain(tr("config.openai.chatModels"));
+    expect(fetchMock).not.toHaveBeenCalled();
+    // Kapatılan yeteneğin bekleyen yazısı kaydı engellemez.
+    fireEvent.click(screen.getByLabelText(tr("config.openai.cap.chat")));
+    fireEvent.click(screen.getByText(tr("config.openai.saveList")));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    // Kutuyu temizlemek de kaydı açar.
+    fireEvent.click(screen.getByLabelText(tr("config.openai.cap.chat")));
+    const box2 = screen.getByRole("combobox", { name: tr("config.openai.chatModels") });
+    fireEvent.change(box2, { target: { value: "x" } });
+    fireEvent.change(box2, { target: { value: "" } });
+    fireEvent.click(screen.getByText(tr("config.openai.saveList")));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
 });

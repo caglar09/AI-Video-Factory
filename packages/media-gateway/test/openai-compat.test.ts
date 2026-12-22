@@ -271,6 +271,34 @@ describe("OpenAiCompatTtsAdapter (tts)", () => {
     expect(paidNoPriceTts.price).toEqual({ unit: "per_1k_chars", usd: 0 });
   });
 
+  it("keeps the real error and adds a voice hint on 400/422 when the voice is empty", async () => {
+    const noVoice = new OpenAiCompatTtsAdapter(localInstance({ models: { tts: "kokoro" } }), "kokoro");
+    const withVoice = new OpenAiCompatTtsAdapter(localInstance(), "kokoro");
+    const req = { capability: "tts", quality: "draft", text: "hi" } as const;
+    const bodies: Array<[number, string, BodyInit, string]> = [
+      [400, "json", JSON.stringify({ error: "voice is required" }), "voice is required"],
+      [400, "text", "voice is required", "voice is required"],
+      [422, "fastapi", JSON.stringify({ detail: [{ type: "missing", loc: ["body", "voice"], msg: "Field required" }] }), "Field required"],
+    ];
+    for (const [status, , body, expected] of bodies) {
+      const err = await noVoice.generate(req, { fetch: mockFetch(() => new Response(body, { status })).fetch }).catch((e: unknown) => e);
+      const text = formatText("en", (err as { text: never }).text);
+      expect(text).toContain(`HTTP ${status}`);
+      expect(text).toContain(expected);
+      expect(text).toContain("The voice is empty");
+      expect(formatText("tr", (err as { text: never }).text)).toContain("Ses kimliği boş");
+      // Ses kimliği doluysa ipucu eklenmez.
+      const plain = await withVoice.generate(req, { fetch: mockFetch(() => new Response(body, { status })).fetch }).catch((e: unknown) => e);
+      expect(formatText("en", (plain as { text: never }).text)).not.toContain("The voice is empty");
+    }
+    // 400/422 dışındaki hatalar değişmez.
+    const err500 = await noVoice.generate(req, { fetch: mockFetch(() => new Response("boom", { status: 500 })).fetch }).catch((e: unknown) => e);
+    expect(formatText("en", (err500 as { text: never }).text)).not.toContain("The voice is empty");
+    // Gövdesiz 400 için "ayrıntı yok" ifadesi korunur.
+    const empty = await noVoice.generate(req, { fetch: mockFetch(() => new Response("", { status: 400 })).fetch }).catch((e: unknown) => e);
+    expect(formatText("en", (empty as { text: never }).text)).toContain("The voice is empty");
+  });
+
   it("validates TTS text/voice and rejects empty, non-audio, 4xx/5xx and oversize responses", async () => {
     const tts = new OpenAiCompatTtsAdapter(localInstance(), "kokoro", { maxResponseBytes: 64 });
     const noVoice = new OpenAiCompatTtsAdapter(localInstance({ models: { tts: "kokoro" } }), "kokoro");

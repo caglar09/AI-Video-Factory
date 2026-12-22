@@ -85,6 +85,10 @@ export const GATEWAY_MESSAGES = {
     en: "{id} (unverified; enable with FAL_ENABLE_UNVERIFIED=1)",
   },
   "gw.omniroute.noImage": { tr: "OmniRoute görsel döndürmedi ({reason})", en: "OmniRoute returned no image ({reason})" },
+  "gw.openai.ttsVoiceHint": {
+    tr: "HTTP {status} ({host}): {reason}. Ses kimliği boş; sunucu istiyorsa sağlayıcı kartındaki Ses kimliği alanına bir ses adı yazın.",
+    en: "HTTP {status} ({host}): {reason}. The voice is empty; if the server needs one, enter a voice name in the Voice field of the provider card.",
+  },
   "gw.openai.httpError": { tr: "HTTP {status} ({host}): {reason}", en: "HTTP {status} ({host}): {reason}" },
   "gw.openai.badJson": { tr: "Sağlayıcı geçersiz JSON yanıtı döndürdü ({host})", en: "Provider returned invalid JSON ({host})" },
   "gw.openai.noImage": { tr: "OpenAI uyumlu sağlayıcı görsel döndürmedi ({reason})", en: "OpenAI-compatible provider returned no image ({reason})" },
