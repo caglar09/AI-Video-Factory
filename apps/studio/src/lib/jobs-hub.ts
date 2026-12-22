@@ -29,12 +29,7 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
       const episodeId = work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
       if (episodeId) linked.add(episodeId);
       const episode = episodeId ? episodesById.get(episodeId) : undefined;
-      let info = workStatus(work, { jobStatus: runningWorkIds.has(work.id) ? "running" : undefined, locked: lockedWorkIds.has(work.id), episode, now });
-      // Kimlik kartı bitti ama onaylanmadı: kullanıcıdan onay beklenir (kart onaysız kullanılırsa uyarı çıkar).
-      if (work.kind === "character" && info.status === "done" && typeof work.input.characterId === "string") {
-        const card = await characterRepo.getIdentityCard(work.input.characterId).catch(() => null);
-        if (card && card.status !== "ready") info = { status: "waiting", gate: "identityCard" };
-      }
+      const info = workStatus(work, { jobStatus: runningWorkIds.has(work.id) ? "running" : undefined, locked: lockedWorkIds.has(work.id), episode, now });
       const workPage = `/projects/${work.projectId}/works/${work.id}`;
       const failure = episode?.lastError ?? work.lastError;
       const draftReason: DraftReason | undefined = info.status !== "draft" ? undefined

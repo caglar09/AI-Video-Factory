@@ -38,7 +38,8 @@ const NOW = Date.parse("2026-12-22T10:00:00.000Z");
 const RANK: Record<string, number> = { running: 0, error: 1, stalled: 1, waiting: 2, draft: 3, done: 4 };
 
 describe("jobs hub", () => {
-  beforeEach(() => { resetStudio(); hubLib.resetJobsHubCache(); });
+  // Tüm dosya sabit saatle çalışır: durum ve sıralama gerçek saate bağlı olmasın.
+  beforeEach(() => { resetStudio(); hubLib.resetJobsHubCache(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
   it("lists every work with plain status, ranks problems first and counts groups", async () => {
@@ -98,30 +99,6 @@ describe("jobs hub", () => {
     expect(hub.items.find((item) => item.id === photo.id)).toMatchObject({ status: "draft", draftReason: "abandoned" });
   });
 
-  it("asks for approval of a finished character job whose identity card is not approved", async () => {
-    const projects = new ProjectRepo(server.store());
-    const characters = new CharacterRepository(server.store());
-    const project = await projects.create("Cards");
-    const draftChar = await characters.create({ name: "Taslak", description: "A" });
-    const readyChar = await characters.create({ name: "Hazır", description: "A" });
-    const now = new Date().toISOString();
-    await characters.saveIdentityCard(draftChar.id, { id: "c1", characterId: draftChar.id, views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
-    const item = (n: number) => ({ id: `i${n}`, label: `l${n}`, itemId: `item-${n}` });
-    await characters.saveIdentityCard(readyChar.id, { id: "c2", characterId: readyChar.id, views: { front: "a", side: "b", back: "c" }, expressions: [1, 2, 3, 4].map(item), poses: [5, 6, 7, 8].map(item), status: "ready", createdAt: now, updatedAt: now });
-    const stages = ["brief", "identity", "references", "generate", "review"] as const;
-    const done = async (characterId: string) => {
-      const work = await projects.createWork(project.id, "character", { characterId, budgetUsd: 1 });
-      work.done = Object.fromEntries(stages.map((stage) => [stage, now])) as typeof work.done;
-      await projects.saveWork(work);
-      return work;
-    };
-    const waiting = await done(draftChar.id);
-    const finished = await done(readyChar.id);
-    const hub = await hubLib.loadJobsHub("tr", "all", NOW);
-    expect(hub.items.find((item) => item.id === waiting.id)).toMatchObject({ status: "waiting", gate: "identityCard" });
-    expect(hub.items.find((item) => item.id === finished.id)?.status).toBe("done");
-  });
-
   it("marks a work with a running Studio job as running and keeps stale errors off non-failed jobs", async () => {
     const projects = new ProjectRepo(server.store());
     const project = await projects.create("Running");
@@ -141,7 +118,17 @@ describe("jobs hub", () => {
     expect(hub.items.find((item) => item.id === "ep-running")?.error).toBeUndefined();
   });
 
-  it("still lists works when the character list or an identity card cannot be read", async () => {
+  it("keeps the gate of a work that waits for approval", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Gate");
+    const work = await projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 });
+    work.waitingFor = "preview";
+    await projects.saveWork(work);
+    const hub = await hubLib.loadJobsHub("tr", "all", NOW);
+    expect(hub.items.find((item) => item.id === work.id)).toMatchObject({ status: "waiting", gate: "preview" });
+  });
+
+  it("still lists works when the character list cannot be read", async () => {
     const projects = new ProjectRepo(server.store());
     const characters = new CharacterRepository(server.store());
     const project = await projects.create("Unreadable");
@@ -150,7 +137,6 @@ describe("jobs hub", () => {
     work.done = Object.fromEntries(["brief", "identity", "references", "generate", "review"].map((stage) => [stage, "t"])) as typeof work.done;
     await projects.saveWork(work);
     vi.spyOn(CharacterRepository.prototype, "list").mockRejectedValue(new Error("list down"));
-    vi.spyOn(CharacterRepository.prototype, "getIdentityCard").mockRejectedValue(new Error("card down"));
     const hub = await hubLib.loadJobsHub("tr", "all", NOW);
     expect(hub.items.find((item) => item.id === work.id)).toMatchObject({ status: "done" });
   });

@@ -85,7 +85,7 @@ export function stageText(t: T, stage?: string): string {
 export function summaryLine(item: HubItem, t: T): string {
   const stage = stageText(t, item.stage);
   if (item.status === "running") return stage ? t("jobs.hub.now", { stage }) : t("jobs.hub.nowPlain");
-  if (item.status === "waiting") return t(item.gate === "identityCard" ? "jobs.hub.waitingIdentity" : "jobs.hub.waitingYou");
+  if (item.status === "waiting") return t("jobs.hub.waitingYou");
   if (item.status === "error") return item.error ?? t("jobs.hub.failed");
   if (item.status === "stalled") return t("jobs.hub.stalled", { stage: stage || "—" });
   if (item.status === "done") return t("jobs.hub.finished");

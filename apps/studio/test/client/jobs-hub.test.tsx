@@ -67,7 +67,6 @@ describe("jobs board", () => {
     expect(summaryLine(item("d"), tr)).toBe(tr("jobs.hub.draft.notStarted"));
     expect(summaryLine(item("e", { draftReason: "abandoned" }), tr)).toBe(tr("jobs.hub.draft.abandoned"));
     expect(summaryLine(item("f", { draftReason: "videoMissing" }), tr)).toBe(tr("jobs.hub.draft.videoMissing"));
-    expect(summaryLine(item("g", { status: "waiting", gate: "identityCard" }), tr)).toBe(tr("jobs.hub.waitingIdentity"));
     expect(summaryLine(item("h", { status: "waiting", gate: "script" }), tr)).toBe(tr("jobs.hub.waitingYou"));
     expect(stageText(tr, "atlas")).toBe(tr("jobs.hub.stage.atlas"));
     expect(stageText(tr, "review")).toBe(tr("work.stage.review"));
