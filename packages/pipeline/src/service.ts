@@ -49,6 +49,7 @@ import {
   estimateEpisode,
   progressOf,
   runStatusOf,
+  STALL_AFTER_MS,
   type EpisodeEstimate,
   type EstimateContext,
   withRouting,
@@ -796,6 +797,10 @@ export async function deleteWorkById(deps: DeleteWorkDeps, projectId: string, wo
     const key = isLocalizedError(e) ? e.text.key : undefined;
     if (key === "err.lock.busy" || key === "err.lock.contended") throw new LocalizedError(msg("api.busy"));
     if (key !== "err.lock.invalid") throw e;
+    // Bozuk kilit dosyası silmeyi tek başına engellemez, ama iş yakın zamanda canlılık gösterdiyse (aşama başlamış ve
+    // son kalp atışı yeni) çalışıyor olabilir: silme geri alınamaz, bu yüzden reddedilir.
+    const beat = work.heartbeatAt ? Date.parse(work.heartbeatAt) : NaN;
+    if (work.activeStage && Number.isFinite(beat) && Date.now() - beat <= STALL_AFTER_MS) throw new LocalizedError(msg("api.busy"));
   }
   const episodeId = work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
   const stateKey = `projects/${projectId}/works/${workId}/state.json`;

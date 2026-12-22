@@ -192,6 +192,19 @@ describe("@ys/pipeline/service edge cases", () => {
     expect(await projects.getWork(project.id, broken.id)).toBeNull();
     expect(await store.list(base(broken.id))).toEqual([]);
 
+    // Bozuk kilit + yakın zamanda canlı iş: reddedilir; kalp atışı eskiyse silinir.
+    const alive = await projects.createWork(project.id, "photo", { prompt: "canli", budgetUsd: 1 });
+    await store.put(`${base(alive.id)}lock`, Buffer.from("{bozuk"));
+    alive.activeStage = "generate";
+    await projects.saveWork(alive);
+    await expect(deleteWorkById(deps, project.id, alive.id)).rejects.toThrow();
+    expect(await projects.getWork(project.id, alive.id)).not.toBeNull();
+    const stale = (await projects.getWork(project.id, alive.id))!;
+    stale.heartbeatAt = "2020-01-01T00:00:00.000Z";
+    await store.put(`projects/${project.id}/works/${alive.id}/state.json`, Buffer.from(JSON.stringify(stale)));
+    await deleteWorkById(deps, project.id, alive.id);
+    expect(await projects.getWork(project.id, alive.id)).toBeNull();
+
     const noCas = await projects.createWork(project.id, "photo", { prompt: "z", budgetUsd: 1 });
     const bare = Object.create(store, { compareAndSwap: { value: undefined } }) as typeof store;
     await expect(deleteWorkById({ ...deps, store: bare }, project.id, noCas.id)).rejects.toThrow();

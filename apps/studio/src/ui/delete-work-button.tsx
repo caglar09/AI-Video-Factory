@@ -9,7 +9,7 @@ import { useI18n } from "../app/locale-provider";
  * İş kaydını silen düğme (iş listesi satırı ve iş sayfası): önce yerinde sorar, onaylanınca siler.
  * `redirectTo` verilirse (iş sayfası) silinince oraya gider, yoksa listeyi yeniler. Çalışan iş silinmez; sunucu da reddeder.
  */
-export function DeleteWorkButton({ projectId, workId, title, running, redirectTo, kind }: { projectId: string; workId: string; title: string; running: boolean; redirectTo?: string; kind?: string }) {
+export function DeleteWorkButton({ projectId, workId, title, running, redirectTo, kind, onDeleted }: { projectId: string; workId: string; title: string; running: boolean; redirectTo?: string; kind?: string; onDeleted?: () => void }) {
   const { t } = useI18n();
   const router = useRouter();
   const [asking, setAsking] = useState(false);
@@ -26,6 +26,7 @@ export function DeleteWorkButton({ projectId, workId, title, running, redirectTo
         return;
       }
       setAsking(false);
+      onDeleted?.();
       const body = (await res.json().catch(() => ({}))) as { projectGone?: boolean };
       if (redirectTo) router.push(body.projectGone ? "/projects" : redirectTo);
       else router.refresh();

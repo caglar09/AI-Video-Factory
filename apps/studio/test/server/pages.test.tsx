@@ -945,7 +945,15 @@ describe("Fotoğraf galerisi", () => {
       title: "Detail output", characterIds: [], tags: [],
     });
     const detail = await html(LibraryItemPage({ params: Promise.resolve({ itemId: item.id }) }));
-    expect(text(detail)).toContain("Detail output"); expect(text(detail)).toContain("Kullanıldığı yerler"); expect(detail).toContain(`/projects/${galleryProject.id}/works/w-detail`);
+    expect(text(detail)).toContain("Detail output"); expect(text(detail)).toContain("Kullanıldığı yerler");
+    // İşi olmayan (silinmiş) çıktının kaynak iş bağlantısı yoktur; işi varsa vardır.
+    expect(detail).not.toContain(`/projects/${galleryProject.id}/works/w-detail`);
+    const liveWork = await new ProjectRepo(fake.store).createWork(galleryProject.id, "photo", { prompt: "x", budgetUsd: 1 });
+    const liveItem = await addGalleryItem(fake.store, new Uint8Array([10]), {
+      media: "image", mimeType: "image/png", source: { kind: "photo", projectId: galleryProject.id, workId: liveWork.id, stage: "generate" },
+      characterIds: [], tags: [],
+    });
+    expect(await html(LibraryItemPage({ params: Promise.resolve({ itemId: liveItem.id }) }))).toContain(`/projects/${galleryProject.id}/works/${liveWork.id}`);
     expect(text(detail)).toContain("Gallery Filter"); expect(text(detail)).not.toContain(`<dd>${galleryProject.id}</dd>`);
     const failedProjectLookup = vi.spyOn(ProjectRepo.prototype, "get").mockRejectedValueOnce(new Error("offline"));
     const fallbackProjectDetail = await html(LibraryItemPage({ params: Promise.resolve({ itemId: item.id }) }));
@@ -982,7 +990,7 @@ describe("Fotoğraf galerisi", () => {
     await expect(LibraryItemPage({ params: Promise.resolve({ itemId: "00000000-0000-4000-8000-000000000001" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     fake.cookie = "en";
     const english = await html(GalleryPage({ searchParams: Promise.resolve({}) }));
-    expect(text(english)).toContain("11 outputs"); expect(text(english)).toContain("Asset kind");
+    expect(text(english)).toContain("12 outputs"); expect(text(english)).toContain("Asset kind");
     fake.cookie = "tr";
   });
 
