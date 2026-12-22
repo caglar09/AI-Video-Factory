@@ -5,12 +5,12 @@ description: Diagnose AI Video Factory problems: stuck or stalled runs, locks, r
 
 # Troubleshooting
 
-First: `pnpm ys doctor` (free), then `pnpm ys episode show <id>`, then the episode's **Activity** tab (warnings and errors filter; raw process output at the bottom).
+Start from the **Jobs** page (`/jobs`): it lists every job with its status and recent events (video jobs have no event list there; open the video's Activity tab; a process that died shows as Stopped at once). Then: `pnpm ys doctor` (free), then `pnpm ys episode show <id>`, then the episode's **Activity** tab (warnings and errors filter; raw process output at the bottom).
 
 | Symptom | Cause and action |
 |---|---|
 | Studio page won't load / "Host not allowed" | Studio binds 127.0.0.1 and accepts only localhost, 127.0.0.1, [::1] or `YS_STUDIO_HOSTS`. Start with `pnpm studio` |
-| Status "Stalled" | No heartbeat for 15 min: process died or PC slept. Nothing restarts automatically. Check the lock is gone, then run again (`episode run <id>` or *Resume*); finished work is kept |
+| Status "Stalled" | A Media Studio work whose process died shows Stalled at once; an episode shows it after no heartbeat for 15 min: process died or PC slept. Nothing restarts automatically. Check the lock is gone, then run again (`episode run <id>` or *Resume*); finished work is kept |
 | "A run is already active" / lock error | A live run holds the per-episode lock. Wait, cancel the job (Studio job cancel / `episode_cancel`), or if the owner is dead it is taken over; an unreadable lock file refuses runs (`err.lock.invalid`) |
 | Action refused with busy | Every state change is refused while a job runs; wait for it to end |
 | Render dies at X % | Chrome crash or memory: render retries once (half concurrency, or software GL); just run again and finished chunks resume. Stall of 5 min without progress is cancelled and retried |

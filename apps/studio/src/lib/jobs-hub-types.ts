@@ -1,0 +1,43 @@
+import type { WorkKindId } from "@ys/core";
+import type { WorkActivityEntry, WorkStatusId } from "@ys/pipeline/light";
+
+/** İşler sayfasının süzgeçleri ve hangi durumları kapsadıkları (istemci ve sunucu ortak kullanır). */
+export type HubFilter = "all" | "running" | "waiting" | "error" | "draft" | "done";
+export const HUB_FILTERS: HubFilter[] = ["all", "running", "waiting", "error", "draft", "done"];
+export const HUB_GROUPS: Record<HubFilter, WorkStatusId[]> = {
+  all: [], running: ["running"], waiting: ["waiting"], error: ["error", "stalled"], draft: ["draft"], done: ["done"],
+};
+/** Tek yanıtta en çok kaç iş döner; süzgeç uygulandıktan sonra kesilir. */
+export const HUB_LIMIT = 200;
+
+/** Taslağın nedeni: hiç başlamamış, yarıda bırakılmış ya da bağlı video silinmiş. */
+export type DraftReason = "notStarted" | "abandoned" | "videoMissing";
+
+/** İşler sayfasındaki tek satır: her iş, türü ne olursa olsun aynı alanlarla anlatılır. */
+export interface HubItem {
+  id: string;
+  kind: WorkKindId;
+  status: WorkStatusId;
+  title: string;
+  projectId?: string;
+  projectName?: string;
+  stage?: string;
+  gate?: string;
+  draftReason?: DraftReason;
+  /** Hatanın kısa, seçili dildeki özeti. */
+  error?: string;
+  at: string;
+  /** İşin kendi sayfası (video için bölüm, diğerleri için iş sayfası). */
+  href: string;
+  /** Günlüğün tamamının olduğu sayfa. */
+  logHref: string;
+  /** Son günlük satırları (video bölümlerinin günlüğü bölüm sayfasındadır). */
+  activity: WorkActivityEntry[];
+}
+
+export interface HubData {
+  items: HubItem[];
+  /** Süzgece uyan iş sayısı limiti aştıysa true: ekranda "ilk N iş" denir. */
+  truncated: boolean;
+  counts: { running: number; waiting: number; error: number; draft: number; done: number; total: number };
+}

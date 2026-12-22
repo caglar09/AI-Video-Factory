@@ -1,0 +1,222 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHARACTER_BANK_ID, CharacterRepository, ProjectRepo, STAGES, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { resetStudio } from "./fakes.ts";
+
+vi.mock("server-only", () => ({}));
+vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ locale: "tr" }) }));
+vi.mock("node:child_process", async (orig) => ({ ...(await orig<object>()), spawn: (await import("./fakes.ts")).spawn }));
+vi.mock("@ys/media-gateway", async (orig) => ({
+  ...(await orig<object>()),
+  createProvidersFromEnv: (await import("./fakes.ts")).createProvidersFromEnv,
+}));
+
+const root = await vi.hoisted(async () => {
+  const { tempRoot } = await import("./fakes.ts");
+  const dir = tempRoot();
+  process.env.YS_ROOT = dir;
+  delete process.env.STORE;
+  delete process.env.LEDGER;
+  return dir;
+});
+
+const server = await import("../../src/lib/server.ts");
+const hubLib = await import("../../src/lib/jobs-hub.ts");
+const { HUB_LIMIT } = await import("../../src/lib/jobs-hub-types.ts");
+const hubRoute = await import("../../src/app/api/jobs/hub/route.ts");
+
+const req = (method: string, body?: unknown, headers: Record<string, string> = TR, url = "http://localhost:3100/api/projects") =>
+  new Request(url, {
+    method,
+    headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
+    ...(body !== undefined ? { body: typeof body === "string" ? body : JSON.stringify(body) } : {}),
+  });
+
+const TR = { "accept-language": "tr-TR,tr;q=0.9" };
+const BASE_INPUT: EpisodeInput = { topic: "Konu", lang: "tr", targetSec: 60, tier: "economy", aiClipRatio: 0.2, budgetUsd: 5, width: 1920, height: 1080, fps: 30 };
+const NOW = Date.parse("2026-12-22T10:00:00.000Z");
+
+const RANK: Record<string, number> = { running: 0, error: 1, stalled: 1, waiting: 2, draft: 3, done: 4 };
+
+describe("jobs hub", () => {
+  // Tüm dosya sabit saatle çalışır: durum ve sıralama gerçek saate bağlı olmasın.
+  beforeEach(() => { resetStudio(); hubLib.resetJobsHubCache(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it("lists every work with plain status, ranks problems first and counts groups", async () => {
+    // Kayıtlar gerçek saatle yazılır; durum ve sıralama sabit NOW'a göre hesaplandığından test saate bağlı değildir.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Hub");
+    const character = await new CharacterRepository(server.store()).create({ name: "Evliya", description: "A" });
+    const stalled = await projects.createWork(project.id, "character", { characterId: character.id, budgetUsd: 1 });
+    stalled.activeStage = "generate";
+    stalled.activity = Array.from({ length: 20 }, (_, i) => ({ at: `2026-12-22T09:${String(i).padStart(2, "0")}:00.000Z`, stage: "generate", level: "info" as const, msg: `line ${i}` }));
+    await projects.saveWork(stalled);
+    const failed = await projects.createWork(project.id, "photo", { prompt: "Bardak", budgetUsd: 1 });
+    failed.lastError = { stage: "generate", message: "boom", at: "2026-12-22T09:00:00.000Z" };
+    await projects.saveWork(failed);
+    await projects.createWork(project.id, "photo", { prompt: "Tabure", budgetUsd: 1 });
+    await server.repo().save({ id: "ep-free", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: { style: "t", story: "t", script: "t" }, waitingFor: "script", agentCostUsd: 0 } as EpisodeState);
+    await server.repo().save({ id: "ep-idle", createdAt: "2026-12-01T00:00:00.000Z", input: { ...BASE_INPUT, topic: "render demo" }, done: {}, agentCostUsd: 0 } as EpisodeState);
+    await server.repo().save({ id: "ep-new", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState);
+    const linked = await projects.createWork(project.id, "video", { episodeId: "ep-linked", preset: "youtube", characterIds: [] });
+    await server.repo().save({ id: "ep-linked", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState);
+
+    const hub = await hubLib.loadJobsHub("tr", "all", NOW);
+    expect(hub.items.find((item) => item.id === stalled.id)).toMatchObject({ title: "Evliya", status: "stalled", projectName: "Hub", href: `/projects/${project.id}/works/${stalled.id}`, logHref: `/projects/${project.id}/works/${stalled.id}` });
+    expect(hub.items.find((item) => item.id === stalled.id)!.activity).toHaveLength(12);
+    expect(hub.items.find((item) => item.id === failed.id)).toMatchObject({ status: "error", error: expect.any(String) });
+    expect(hub.items.find((item) => item.id === "ep-free")).toMatchObject({ kind: "video", status: "waiting", gate: "script", href: "/episodes/ep-free", logHref: "/episodes/ep-free#activity", activity: [] });
+    expect(hub.items.find((item) => item.id === "ep-new")).toMatchObject({ status: "draft", draftReason: "notStarted" });
+    expect(hub.items.some((item) => item.id === "ep-idle")).toBe(false);
+    expect(hub.items.find((item) => item.id === linked.id)).toMatchObject({ href: "/episodes/ep-linked", logHref: "/episodes/ep-linked#activity", draftReason: "notStarted" });
+    expect(hub.items.some((item) => item.id === "ep-linked")).toBe(false);
+    // Hata ve durdu aynı sırada sayılır.
+    const ranks = hub.items.map((item) => RANK[item.status]!);
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
+    expect(hub.counts).toMatchObject({ running: 0, waiting: 1, error: 2, draft: 3, done: 0, total: hub.items.length });
+    expect(hub.truncated).toBe(false);
+  });
+
+  it("takes a video's failure reason from the episode and tells orphaned, abandoned and unstarted drafts apart", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Videos");
+    const failedWork = await projects.createWork(project.id, "video", { episodeId: "ep-failed", preset: "youtube", characterIds: [] });
+    await server.repo().save({ id: "ep-failed", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: { style: "t" }, lastError: { stage: "story", message: "Hikâye yazılamadı", at: "2026-12-22T09:00:00.000Z" }, agentCostUsd: 0 } as EpisodeState);
+    await server.repo().save({ id: "ep-loose", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: { style: "t" }, lastError: { stage: "story", message: "Boşta hata", at: "2026-12-22T09:00:00.000Z" }, agentCostUsd: 0 } as EpisodeState);
+    await server.repo().save({ id: "ep-half", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: { style: "t" }, agentCostUsd: 0 } as EpisodeState);
+    const half = await projects.createWork(project.id, "video", { episodeId: "ep-half", preset: "youtube", characterIds: [] });
+    const gone = await projects.createWork(project.id, "video", { episodeId: "ep-deleted", preset: "youtube", characterIds: [] });
+    const photo = await projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 });
+    photo.done = { prompt: "t" } as typeof photo.done;
+    await projects.saveWork(photo);
+    const hub = await hubLib.loadJobsHub("tr", "all", NOW);
+    expect(hub.items.find((item) => item.id === failedWork.id)).toMatchObject({ status: "error", error: expect.stringContaining("Hikâye yazılamadı") });
+    expect(hub.items.find((item) => item.id === "ep-loose")).toMatchObject({ status: "error", error: expect.stringContaining("Boşta hata") });
+    expect(hub.items.find((item) => item.id === half.id)).toMatchObject({ status: "draft", draftReason: "abandoned" });
+    expect(hub.items.find((item) => item.id === gone.id)).toMatchObject({ status: "draft", draftReason: "videoMissing" });
+    expect(hub.items.find((item) => item.id === photo.id)).toMatchObject({ status: "draft", draftReason: "abandoned" });
+  });
+
+  it("marks a work with a running Studio job as running and keeps stale errors off non-failed jobs", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Running");
+    const work = await projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 });
+    work.lastError = { stage: "generate", message: "old failure", at: "2026-12-22T08:00:00.000Z" };
+    await projects.saveWork(work);
+    server.startJob(work.id, "job.script", []);
+    await server.repo().save({ id: "ep-half-alone", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: { style: "t" }, agentCostUsd: 0 } as EpisodeState);
+    await server.repo().save({ id: "ep-running", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: { style: "t" }, heartbeatAt: new Date(NOW).toISOString(), stats: { story: { startedAt: new Date(NOW).toISOString() } }, lastError: { stage: "story", message: "old", at: "2026-12-02T00:00:00.000Z" }, agentCostUsd: 0 } as unknown as EpisodeState);
+    await server.repo().save({ id: "ep-finished", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: Object.fromEntries(STAGES.map((stage) => [stage, "t"])), agentCostUsd: 0 } as unknown as EpisodeState);
+    const hub = await hubLib.loadJobsHub("tr", "all", NOW);
+    expect(hub.items.find((item) => item.id === "ep-finished")).toMatchObject({ status: "done" });
+    expect(hub.items.find((item) => item.id === work.id)).toMatchObject({ status: "running" });
+    expect(hub.items.find((item) => item.id === work.id)?.error).toBeUndefined();
+    expect(hub.items.find((item) => item.id === "ep-half-alone")).toMatchObject({ status: "draft", draftReason: "abandoned" });
+    expect(hub.items.find((item) => item.id === "ep-running")).toMatchObject({ status: "running", stage: "story" });
+    expect(hub.items.find((item) => item.id === "ep-running")?.error).toBeUndefined();
+  });
+
+  it("keeps the gate of a work that waits for approval", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Gate");
+    const work = await projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 });
+    work.waitingFor = "preview";
+    await projects.saveWork(work);
+    const hub = await hubLib.loadJobsHub("tr", "all", NOW);
+    expect(hub.items.find((item) => item.id === work.id)).toMatchObject({ status: "waiting", gate: "preview" });
+  });
+
+  it("still lists works when the character list cannot be read", async () => {
+    const projects = new ProjectRepo(server.store());
+    const characters = new CharacterRepository(server.store());
+    const project = await projects.create("Unreadable");
+    const character = await characters.create({ name: "Okunmaz", description: "A" });
+    const work = await projects.createWork(project.id, "character", { characterId: character.id, budgetUsd: 1 });
+    work.done = Object.fromEntries(["brief", "identity", "references", "generate", "review"].map((stage) => [stage, "t"])) as typeof work.done;
+    await projects.saveWork(work);
+    vi.spyOn(CharacterRepository.prototype, "list").mockRejectedValue(new Error("list down"));
+    const hub = await hubLib.loadJobsHub("tr", "all", NOW);
+    expect(hub.items.find((item) => item.id === work.id)).toMatchObject({ status: "done" });
+  });
+
+  it("lists the character bank drawing job and counts it as running", async () => {
+    server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
+    const hub = await hubLib.loadJobsHub("tr", "all", NOW);
+    expect(hub.items.find((item) => item.id === CHARACTER_BANK_ID)).toMatchObject({ status: "running", kind: "character", href: "/characters" });
+    expect(hub.counts.running).toBeGreaterThan(0);
+  });
+
+  it("keeps listing when one lock file cannot be read", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Locks");
+    const work = await projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 });
+    const ok = await projects.createWork(project.id, "photo", { prompt: "y", budgetUsd: 1 });
+    await projects.createWork(project.id, "video", { episodeId: "ep-lock", preset: "youtube", characterIds: [] });
+    const original = server.store().get.bind(server.store());
+    vi.spyOn(server.store(), "get").mockImplementation(async (key: string) => {
+      if (key.includes(work.id) && key.endsWith("lock")) throw new Error("lock unreadable");
+      if (key.includes("ep-lock") && key.endsWith("lock")) throw new Error("episode lock unreadable");
+      return original(key);
+    });
+    const hub = await hubLib.loadJobsHub("tr", "all", NOW);
+    expect(hub.items.map((item) => item.id)).toEqual(expect.arrayContaining([work.id, ok.id]));
+  });
+
+  it.each([300, 1000])("cuts to the limit only after filtering and says so when truncated (%i works)", async (total) => {
+    const projects = new ProjectRepo(server.store());
+    const before = (await hubLib.loadJobsHub("tr", "all", NOW)).counts.total;
+    const project = await projects.create("Many");
+    const ids: string[] = [];
+    for (let start = 0; start < total; start += 50) {
+      const batch = await Promise.all(Array.from({ length: Math.min(50, total - start) }, () => projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 })));
+      ids.push(...batch.map((work) => work.id));
+    }
+    // Birkaç iş "bitti": sıralamada en sonda oldukları için süzgeçsiz ilk 200'e girmezler.
+    for (const id of ids.slice(0, 5)) {
+      const work = (await projects.getWork(project.id, id))!;
+      work.done = Object.fromEntries(["prompt", "generate"].map((stage) => [stage, "t"])) as typeof work.done;
+      await projects.saveWork(work);
+    }
+    const all = await hubLib.loadJobsHub("tr", "all", NOW);
+    expect(all.items).toHaveLength(HUB_LIMIT);
+    expect(all.truncated).toBe(true);
+    expect(all.counts.total - before).toBe(total);
+    const done = await hubLib.loadJobsHub("tr", "done", NOW);
+    expect(done.items.length).toBe(done.counts.done);
+    expect(done.truncated).toBe(false);
+    const drafts = await hubLib.loadJobsHub("tr", "draft", NOW);
+    expect(drafts.items).toHaveLength(HUB_LIMIT);
+    expect(drafts.truncated).toBe(true);
+  }, 120_000);
+
+  it("serves the hub, a filter and a counts-only summary, caches the scan briefly and maps failures to 500", async () => {
+    const get = (query = "") => hubRoute.GET(new Request(`http://localhost:3100/api/jobs/hub${query}`, { headers: TR }));
+    const res = await get();
+    expect(Object.keys(await res.json())).toEqual(["items", "truncated", "counts"]);
+    const summary = await (await get("?summary=1")).json();
+    expect(Object.keys(summary)).toEqual(["counts"]);
+    const projectsList = vi.spyOn(ProjectRepo.prototype, "list");
+    await get("?filter=done");
+    await get("?filter=nonsense");
+    expect(projectsList).not.toHaveBeenCalled();
+    hubLib.resetJobsHubCache();
+    projectsList.mockRejectedValueOnce(new Error("store down"));
+    expect((await get()).status).toBe(500);
+  });
+
+  it("reloads the cached list after it expires or when the language changes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    const list = vi.spyOn(ProjectRepo.prototype, "list");
+    await hubLib.loadJobsHubCached("tr");
+    await hubLib.loadJobsHubCached("tr", "running");
+    expect(list).toHaveBeenCalledTimes(1);
+    await hubLib.loadJobsHubCached("en");
+    expect(list).toHaveBeenCalledTimes(2);
+    vi.setSystemTime(NOW + 3000);
+    await hubLib.loadJobsHubCached("en");
+    expect(list).toHaveBeenCalledTimes(3);
+  });
+});

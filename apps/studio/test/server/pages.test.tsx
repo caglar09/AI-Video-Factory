@@ -158,6 +158,7 @@ const RulesPage = (await import("../../src/app/settings/rules/page.tsx")).defaul
 const ModelsPage = (await import("../../src/app/settings/agents/page.tsx")).default;
 const SettingsIndexPage = (await import("../../src/app/settings/page.tsx")).default;
 const CharactersPage = (await import("../../src/app/characters/page.tsx")).default;
+const JobsPage = (await import("../../src/app/jobs/page.tsx")).default;
 const CharacterDetailPage = (await import("../../src/app/characters/[id]/page.tsx")).default;
 const DevToolsPage = (await import("../../src/app/settings/dev-tools/page.tsx")).default;
 const CreatePage = (await import("../../src/app/create/page.tsx")).default;
@@ -642,6 +643,12 @@ async function libraryCharacter(id: string, name: string, pack?: string) {
 }
 
 describe("Karakterler sayfası", () => {
+  it("renders the jobs page title and plain-language intro", async () => {
+    const h = text(await html(JobsPage()));
+    expect(h).toContain(translator("tr")("jobs.hub.title"));
+    expect(h).toContain(translator("tr")("jobs.hub.intro"));
+  });
+
   it("bankadaki karakterleri, serileri ve banka işini bileşene verir", async () => {
     await libraryCharacter("a", "Ada", "flat-explainer");
     fake.episodes = [ep("e1", {}, { series: "Bilim" })];

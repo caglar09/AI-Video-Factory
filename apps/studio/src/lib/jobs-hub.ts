@@ -1,0 +1,108 @@
+import "server-only";
+import { CHARACTER_BANK_ID, CharacterRepository, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
+import { HUB_GROUPS, HUB_LIMIT, type DraftReason, type HubData, type HubFilter, type HubItem } from "./jobs-hub-types";
+import { translator, type Locale } from "./i18n";
+import { collectRunningAndLocked, workTitle } from "./projects";
+import { getJob, repo, store } from "./server";
+import { workErrorSummaryText } from "./work-failure";
+
+const ACTIVITY_TAIL = 12;
+
+const rank = (status: WorkStatusId): number => ({ running: 0, error: 1, stalled: 1, waiting: 2, draft: 3, done: 4 })[status];
+
+/** Bütün projelerin işlerini (ve projeye bağlanmamış videoları) tek listede, durumlarıyla toplar. Süzgeç sayılar çıkarıldıktan sonra uygulanır. */
+async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem[]; counts: HubData["counts"] }> {
+  const storage = store();
+  const projectRepo = new ProjectRepo(storage);
+  const characterRepo = new CharacterRepository(storage);
+  const [list, projects, characters] = await Promise.all([repo().summaries(), projectRepo.list(), characterRepo.list().catch(() => [])]);
+  const episodes = list.episodes.filter((episode) => episode.input.topic !== "render demo");
+  const episodesById = new Map(episodes.map((episode) => [episode.id, episode]));
+  const charactersById = new Map(characters.map((character) => [character.id, character]));
+  const worksByProject = await Promise.all(projects.map((project) => projectRepo.listWorks(project.id)));
+  const { runningWorkIds, lockedWorkIds } = await collectRunningAndLocked(worksByProject.flat());
+
+  const items: HubItem[] = [];
+  const linked = new Set<string>();
+  for (const [index, project] of projects.entries()) {
+    for (const work of worksByProject[index]!) {
+      const episodeId = work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
+      if (episodeId) linked.add(episodeId);
+      const episode = episodeId ? episodesById.get(episodeId) : undefined;
+      const info = workStatus(work, { jobStatus: runningWorkIds.has(work.id) ? "running" : undefined, locked: lockedWorkIds.has(work.id), episode, now });
+      const workPage = `/projects/${work.projectId}/works/${work.id}`;
+      const failure = episode?.lastError ?? work.lastError;
+      const draftReason: DraftReason | undefined = info.status !== "draft" ? undefined
+        : episodeId && !episode ? "videoMissing"
+          : Object.keys(episode?.done ?? work.done).length ? "abandoned" : "notStarted";
+      items.push({
+        id: work.id,
+        kind: work.kind,
+        status: info.status,
+        title: workTitle(work, episodesById, charactersById),
+        projectId: project.id,
+        projectName: project.name,
+        ...(info.stage ? { stage: info.stage } : {}),
+        ...(info.gate ? { gate: info.gate } : {}),
+        ...(draftReason ? { draftReason } : {}),
+        ...(failure && (info.status === "error" || info.status === "stalled") ? { error: workErrorSummaryText(failure, locale) } : {}),
+        at: work.heartbeatAt ?? work.lastError?.at ?? work.createdAt,
+        href: episode ? `/episodes/${episodeId}` : workPage,
+        logHref: episode ? `/episodes/${episodeId}#activity` : workPage,
+        activity: (work.activity ?? []).slice(-ACTIVITY_TAIL),
+      });
+    }
+  }
+  for (const episode of episodes) {
+    if (linked.has(episode.id)) continue;
+    const info = summaryStatus(episode, now);
+    const status: WorkStatusId = info.status === "idle" ? "draft" : info.status;
+    items.push({
+      id: episode.id,
+      kind: "video",
+      status,
+      title: episode.title || episode.input.topic,
+      ...(info.stage ? { stage: info.stage } : {}),
+      ...(episode.waitingFor ? { gate: episode.waitingFor } : {}),
+      ...(status === "draft" ? { draftReason: Object.keys(episode.done).length ? "abandoned" as const : "notStarted" as const } : {}),
+      ...(episode.lastError && (status === "error" || status === "stalled") ? { error: workErrorSummaryText(episode.lastError, locale) } : {}),
+      at: episode.heartbeatAt ?? episode.createdAt,
+      href: `/episodes/${episode.id}`,
+      logHref: `/episodes/${episode.id}#activity`,
+      activity: [],
+    });
+  }
+  // Karakter bankasına çizim işi iş kaydı olmadan çalışan bir Studio işidir; listede ve sayaçta görünmeli.
+  const bank = getJob(CHARACTER_BANK_ID);
+  if (bank?.status === "running") {
+    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: "running", title: translator(locale)(bank.label as never), at: new Date(now).toISOString(), href: "/characters", logHref: "/characters", activity: [] });
+  }
+  items.sort((a, b) => rank(a.status) - rank(b.status) || b.at.localeCompare(a.at));
+  const count = (...ids: WorkStatusId[]) => items.filter((item) => ids.includes(item.status)).length;
+  return {
+    items,
+    counts: { running: count("running"), waiting: count("waiting"), error: count("error", "stalled"), draft: count("draft"), done: count("done"), total: items.length },
+  };
+}
+
+/** Süzgeç sayılar hesaplandıktan sonra uygulanır, kesme (HUB_LIMIT) süzgeçten sonra yapılır. */
+function applyFilter(all: { items: HubItem[]; counts: HubData["counts"] }, filter: HubFilter): HubData {
+  const matching = filter === "all" ? all.items : all.items.filter((item) => HUB_GROUPS[filter].includes(item.status));
+  return { items: matching.slice(0, HUB_LIMIT), truncated: matching.length > HUB_LIMIT, counts: all.counts };
+}
+
+export async function loadJobsHub(locale: Locale, filter: HubFilter = "all", now = Date.now()): Promise<HubData> {
+  return applyFilter(await collectHub(locale, now), filter);
+}
+
+let cache: { locale: Locale; until: number; all: Awaited<ReturnType<typeof collectHub>> } | undefined;
+/** Sayaç ve işler sayfası aynı anda sorduğunda tarama tekrarlanmasın diye tam listeyi 2 sn bellekte tutar. */
+export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all"): Promise<HubData> {
+  if (!cache || cache.locale !== locale || cache.until < Date.now()) cache = { locale, until: Date.now() + 2000, all: await collectHub(locale, Date.now()) };
+  return applyFilter(cache.all, filter);
+}
+
+/** Yalnız testler için: bellekteki listeyi atar. */
+export function resetJobsHubCache(): void {
+  cache = undefined;
+}
