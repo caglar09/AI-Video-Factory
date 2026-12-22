@@ -113,7 +113,7 @@ describe("photo studio form", () => {
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A red bicycle";
     await submit();
     await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/p1/works/w1"), { timeout: 4000 });
-    expect(calls).toEqual(expect.arrayContaining(["/api/projects", "/api/characters/studio", "/api/gallery?kind=photo&projectId=p1", "/api/projects/p1/works", "/api/projects/p1/works/w1"]));
+    expect(calls).toEqual(expect.arrayContaining(["/api/projects", "/api/characters/studio", "/api/gallery?kind=photo&limit=100&projectId=p1", "/api/projects/p1/works", "/api/projects/p1/works/w1"]));
     expect(screen.getByRole("link", { name: /Galeriyi aç/ }).getAttribute("href")).toBe("/projects/p1/library");
     expect(JSON.parse(String(api.mock.calls.find(([url]) => url === "/api/projects/p1/works")?.[1]?.body))).toMatchObject({ input: { mode: "single", prompt: "A red bicycle", count: 1, tier: "economy", budgetUsd: 1 } });
   });
@@ -138,7 +138,7 @@ describe("photo studio form", () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
       if (url === "/api/characters/studio") return json({ characters: [{ id: "mina", name: "Mina", identityCard: { status: "ready" } }, { id: "ari", name: "Ari", identityCard: { status: "ready" } }, { id: "ali", name: "Ali", identityCard: { status: "ready" } }] });
-      if (url === "/api/gallery?kind=photo&projectId=p1") return json({ items: [{ id: "reference-1", key: "gallery/blobs/old.png", title: "Old photo", media: "image", mimeType: "image/png" }, { id: "reference-2", media: "image", mimeType: "image/png" }] });
+      if (url === "/api/gallery?kind=photo&limit=100&projectId=p1") return json({ items: [{ id: "reference-1", key: "gallery/blobs/old.png", title: "Old photo", media: "image", mimeType: "image/png" }, { id: "reference-2", media: "image", mimeType: "image/png" }] });
       if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work }, 201);
       return json({ work: { ...work, done: { review: "now" } }, job: { status: "done" } });
     });
@@ -170,17 +170,36 @@ describe("photo studio form", () => {
     expect(api.mock.calls.some(([url, init]) => url === "/api/projects/p1/works" && init?.method === "POST")).toBe(false);
   });
 
+  it("galeride görünmeyen ama seçili referansı da listede gösterir ve gönderir; resimler tembel yüklenir; yapay zekâ modeli notu var", async () => {
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (url.startsWith("/api/gallery")) return json({ items: [{ id: "ref-1", media: "image", mimeType: "image/png", key: "a/b.png" }] });
+      if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work }, 201);
+      return json({ work: { ...work, done: { review: "now" } }, job: { status: "done" } });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm initialProjectId="p1" initialInput={{ prompt: "x", budgetUsd: 1, referenceItemIds: ["ref-1", "old-9"] }} />);
+    await waitFor(() => expect(document.querySelector('input[name="referenceItemIds"][value="ref-1"]')).toBeTruthy());
+    expect(api.mock.calls.some(([url]) => String(url).includes("limit=100"))).toBe(true);
+    expect(document.querySelector("img[loading='lazy']")).toBeTruthy();
+    const old = document.querySelector('input[name="referenceItemIds"][value="old-9"]') as HTMLInputElement;
+    expect(old.checked).toBe(true);
+    fireEvent.click(old);
+    expect(document.querySelector('input[name="referenceItemIds"][value="old-9"]')).toBeNull();
+    expect(screen.getByText(/yalnız .*iyileştir.* işaretliyse kullanılır/)).toBeTruthy();
+  });
+
   it("does not preselect an unknown gallery photo reference", async () => {
     window.history.replaceState(null, "", "/?project=p1&referenceItemId=missing");
     const api = vi.fn(async (url: string) => url === "/api/projects"
       ? json({ projects: [{ id: "p1", name: "Photos" }] })
-      : url === "/api/gallery?kind=photo&projectId=p1"
+      : url === "/api/gallery?kind=photo&limit=100&projectId=p1"
         ? json({})
         : json({ characters: [] }));
     vi.stubGlobal("fetch", api);
     renderIn(<PhotoForm />);
     await screen.findByLabelText("Proje");
-    await waitFor(() => expect(api.mock.calls.some(([url]) => url === "/api/gallery?kind=photo&projectId=p1")).toBe(true));
+    await waitFor(() => expect(api.mock.calls.some(([url]) => url === "/api/gallery?kind=photo&limit=100&projectId=p1")).toBe(true));
     expect(screen.queryByLabelText("Known photo")).toBeNull();
   });
 
@@ -430,7 +449,7 @@ describe("photo studio form", () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
       if (url === "/api/characters/studio") return json({ characters: [{ id: "mina", name: "Mina", identityCard: { status: "ready" } }] });
-      if (url === "/api/gallery?kind=photo&projectId=p1") return json({ items: [{ id: "ref-1", title: "Ref 1", media: "image", mimeType: "image/png" }] });
+      if (url === "/api/gallery?kind=photo&limit=100&projectId=p1") return json({ items: [{ id: "ref-1", title: "Ref 1", media: "image", mimeType: "image/png" }] });
       if (url === "/api/estimate" && init?.method === "POST") {
         const body = JSON.parse(String(init.body)) as { referenceItemIds?: string[]; characterIds?: string[]; mode?: string; count?: number };
         const hasRefs = Boolean(body.referenceItemIds?.length || body.characterIds?.length);

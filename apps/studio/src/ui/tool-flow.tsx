@@ -25,7 +25,7 @@ export function ToolFlow({ tool }: { tool: ToolId }) {
   }, []);
   const viewOf = (task?: ModelTaskId) => views?.find((v) => v.id === task);
   return (
-    <details className="rounded-lg border border-line p-3 text-sm" open>
+    <details className="rounded-lg border border-line p-3 text-sm">
       <summary className="cursor-pointer font-medium">{t("flow.title")}</summary>
       <div className="mt-2 grid gap-2">
         {TOOL_FLOWS[tool].map((step, i) => {

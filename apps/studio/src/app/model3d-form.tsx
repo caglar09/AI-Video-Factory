@@ -110,7 +110,7 @@ export function Model3dForm({ initialInput, initialProjectId }: { initialInput?:
           <h1 className="text-2xl font-semibold">{t("model3d.title")}</h1>
           <p className="mt-2 text-sm text-muted">{t("model3d.intro")}</p>
         </div>
-        <StepsStrip steps={["steps.model3d.describe", "steps.model3d.inspect", "steps.model3d.approve", "steps.model3d.glb"]} />
+        <StepsStrip steps={["steps.model3d.describe", "steps.model3d.generate", "steps.model3d.inspect", "steps.model3d.approve"]} />
         <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
         <ToolFlow tool="model3d" />
         <div>

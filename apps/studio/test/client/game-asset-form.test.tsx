@@ -159,6 +159,22 @@ describe("game asset form", () => {
     await waitFor(() => expect(screen.getByText("approval rejected")).toBeTruthy());
   });
 
+  it("onay kaydedilince kırmızı hata değil durum notu gösterir; onay düğmesi öğelerin üstünde; başlıkta ham kimlik yok", async () => {
+    const items = Array.from({ length: 3 }, (_, index) => ({ index, status: "review", paidImageCostMicroUsd: 0 }));
+    const saved = { ...baseWork, id: "w-raw-id-123", waitingFor: "review", items, input: { names: ["Kılıç", "Kalkan"] } };
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => init?.method === "POST" ? json({ work: saved }) : json({ projects: [], characters: [] })));
+    renderIn(<GameAssetForm initialWork={saved} />);
+    expect(screen.getByRole("heading", { name: "Kılıç +1" }).getAttribute("title")).toBe("w-raw-id-123");
+    expect(screen.queryByText("w-raw-id-123")).toBeNull();
+    const approve = screen.getByRole("button", { name: "Onayla" });
+    const firstItem = screen.getAllByRole("heading", { level: 3 })[0]!;
+    expect(approve.compareDocumentPosition(firstItem) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => fireEvent.click(approve));
+    const note = await screen.findByText("Onay kaydedildi; iş sürdürülüyor.");
+    expect(note.getAttribute("role")).toBe("status");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("uses the localized approval fallback for non-Error failures", async () => {
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.method === "POST") throw "offline";
