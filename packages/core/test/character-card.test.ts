@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { CharacterIdentityCard, type CharacterCardSlot, type CharacterIdentityCard as Card } from "../src/characters.ts";
 import { approveCard, cardSlotsOf, directionRefs, isCardApproved, isCardUsable, isSlotUsable, missingSlots, usableSlotsOf, withCardSlots } from "../src/character-card.ts";
 import { msg } from "../src/messages/index.ts";
@@ -134,5 +135,45 @@ describe("şema", () => {
   it("bilinmeyen kusur kodu ve bilinmeyen mesaj reddedilir", () => {
     expect(parse([view("front", "a", { issues: [{ code: "blurry" as never, text: msg("err.character.cardMismatch") }] })])).toBe(false);
     expect(parse([view("front", "a", { issues: [{ code: "cut_off", text: { key: "yok" } as never }] })])).toBe(false);
+  });
+});
+
+// F5 öncesi `CharacterIdentityCard` şemasının sabit kopyası: değiştirilmez. `main` bugün kartı bununla okur.
+const OldItem = z.object({ id: z.string().min(1), label: z.string().min(1), itemId: z.string().min(1) });
+const OldCard = z.object({
+  id: z.string().min(1),
+  characterId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  views: z.object({ front: z.string().min(1).optional(), side: z.string().min(1).optional(), back: z.string().min(1).optional() }),
+  expressions: z.array(OldItem).max(4),
+  poses: z.array(OldItem).max(4),
+  status: z.enum(["draft", "ready"]),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+}).superRefine((card, ctx) => {
+  if (card.status !== "ready") return;
+  for (const view of ["front", "side", "back"] as const) {
+    if (!card.views[view]) ctx.addIssue({ code: "custom", path: ["views", view], message: `Missing ${view} view` });
+  }
+  if (card.expressions.length !== 4) ctx.addIssue({ code: "custom", path: ["expressions"], message: "Ready cards require four expressions" });
+  if (card.poses.length !== 4) ctx.addIssue({ code: "custom", path: ["poses"], message: "Ready cards require four poses" });
+});
+
+describe("yeni kartı eski şema da okur", () => {
+  /** Diske yazılan biçim (yeni şemadan geçmiş JSON) eski şemayla okunur. */
+  const oldReads = (card: Card) => OldCard.parse(JSON.parse(JSON.stringify(CharacterIdentityCard.parse(card))));
+  const twelve: CharacterCardSlot[] = [
+    ...["front", "right", "left", "back"].map((id) => view(id, id)),
+    ...MOODS.map((label, i): CharacterCardSlot => ({ slotId: `expression-${i + 1}`, group: "expression", label, itemId: label })),
+    ...POSES.map((label, i): CharacterCardSlot => ({ slotId: `pose-${i + 1}`, group: "pose", label, itemId: label })),
+    { slotId: "custom-1", group: "custom", label: "red hat", itemId: "hat" },
+  ];
+  it("12'li, özel görünümlü onaylı kart: eski alanlar dolu, sağdan görünüş side alanında, status ready", () => {
+    const old = oldReads(approveCard(withCardSlots(blank(), twelve, NOW), NOW));
+    expect(old.status).toBe("ready");
+    expect(old.views).toEqual({ front: "front", side: "right", back: "back" });
+    expect([old.expressions.length, old.poses.length]).toEqual([4, 4]);
+  });
+  it("yalnız önden görünümle onaylanan kart eski kodda taslak görünür, hata vermez", () => {
+    expect(oldReads(approveCard(withCardSlots(blank(), [view("front", "f")], NOW), NOW))).toMatchObject({ status: "draft", views: { front: "f" } });
   });
 });
