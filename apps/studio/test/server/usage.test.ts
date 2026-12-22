@@ -27,4 +27,25 @@ describe("bounded usage scan", () => {
     expect(full.truncated).toBe(false);
     expect((await scanWorkUsage(store, matches, 1)).truncated).toBe(true);
   });
+
+  it("describes a work by its subject: prompt, names, 3D recipe title, long text shortened", async () => {
+    const { workSubject } = await import("../../src/lib/usage.ts");
+    expect(workSubject({ prompt: "  Bardak  " })).toBe("Bardak");
+    expect(workSubject({ names: ["Tabure", " ", "Masa"] })).toBe("Tabure, Masa");
+    expect(workSubject({ model3dRecipe: { title: "Ahşap tabure" } })).toBe("Ahşap tabure");
+    expect(workSubject({ description: "x".repeat(100) })).toBe(`${"x".repeat(79)}…`);
+    expect(workSubject({ names: [], topic: 3 })).toBeUndefined();
+  });
+
+  it("adds a status for generic works and skips it for videos or records without progress", async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-usage-status-")));
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Status");
+    const work = await projects.createWork(project.id, "photo", { prompt: "Bardak" });
+    const video = await projects.createWork(project.id, "video", { episodeId: "e" });
+    const { scanWorkUsage } = await import("../../src/lib/usage.ts");
+    const { uses } = await scanWorkUsage(store, () => true);
+    expect(uses.find(({ key }) => key.endsWith(work.id))?.status).toBe("draft");
+    expect(uses.find(({ key }) => key.endsWith(video.id))?.status).toBeUndefined();
+  });
 });

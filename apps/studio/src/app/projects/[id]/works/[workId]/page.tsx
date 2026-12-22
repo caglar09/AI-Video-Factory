@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { VideoWorkInput } from "@ys/core/video-presets";
-import { ACTIVITY_LIMIT, listGallery, liveLock, liveLockForKey, ProjectRepo, summarizeEpisode, workStatus, type EpisodeState, type WorkStatusInfo } from "@ys/pipeline/light";
+import { ACTIVITY_LIMIT, CharacterRepository, listGallery, liveLock, liveLockForKey, ProjectRepo, summarizeEpisode, workStatus, type EpisodeState, type WorkStatusInfo } from "@ys/pipeline/light";
 import { GameAssetForm } from "../../../../game-asset-form";
 import { isMissingEpisode } from "../../../../../lib/api";
 import { getI18n } from "../../../../../lib/locale";
@@ -27,8 +27,11 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
   const job = getJob(workId) ?? null;
   const locked = Boolean(await liveLockForKey(storage, `${id}/${workId}`, `projects/${id}/works/${workId}/lock`).catch(() => false));
   let status: WorkStatusInfo = workStatus(work, { jobStatus: job?.status === "running" ? "running" : undefined, locked });
+  const characterName = work.kind === "character" && typeof work.input.characterId === "string"
+    ? (await new CharacterRepository(storage).get(work.input.characterId).catch(() => null))?.name
+    : undefined;
   const title = work.kind === "photo" ? String(work.input.prompt ?? work.id)
-    : work.kind === "character" ? String(work.input.characterId ?? work.id)
+    : work.kind === "character" ? String(characterName ?? work.input.characterId ?? work.id)
       : work.kind === "model3d" ? String((work.input.model3dRecipe as { title?: string } | undefined)?.title ?? work.input.prompt ?? work.id)
         : work.kind === "game-asset" ? (Array.isArray(work.input.names) ? work.input.names.join(", ") : String(work.input.description ?? work.id)) : work.id;
   const characterHref = typeof work.input.characterId === "string" ? `/characters/${encodeURIComponent(work.input.characterId)}` : "/characters";

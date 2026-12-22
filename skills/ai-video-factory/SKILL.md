@@ -59,7 +59,7 @@ Every episode also yields: `.srt` subtitles, a 1280×720 thumbnail, a YouTube pa
 
 ## Cost rules to respect
 
-- Vector mode uses no image or video API: only agents plus TTS. It is the cheapest mode.
+- Vector mode uses no image or video API: only agents plus TTS. The estimate shows the real cost.
 - Still, mixed and animated modes pay for images (and clips). Check the estimate first.
 - Free actions: estimates, `plan`, `doctor`, playing the timeline in the browser, re-rendering with changed captions/sfx/music, Short render, thumbnail.
 - Never run commands that spend money (generation, `episode run`, `photo new` without `--dry-run`) unless the user asked for that run. Use estimates and `--dry-run` first.

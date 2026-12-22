@@ -575,10 +575,9 @@ export function workStatus(
   }
   if (work.lastError) return { status: "error", stage: work.lastError.stage };
   if (work.waitingFor) return { status: "waiting", gate: work.waitingFor };
-  if (work.activeStage) {
-    const last = Number.isFinite(heartbeat) ? heartbeat : Date.parse(work.createdAt);
-    if (now - last > STALL_AFTER_MS) return { status: "stalled", stage: work.activeStage };
-  }
+  // Aşama başladı ama ne bir Studio işi ne de canlı kilit var: işlem ölmüş (kapanan terminal, çöken süreç).
+  // Zaman aşımını beklemeden "durdu" gösterilir; yoksa iş 15 dakika "Taslak" görünür ve kaybolur.
+  if (work.activeStage) return { status: "stalled", stage: work.activeStage };
   const next = stages.find((s) => !work.done[s]);
   return next ? { status: "draft", stage: next } : { status: "done" };
 }

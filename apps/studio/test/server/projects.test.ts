@@ -365,7 +365,7 @@ describe("Projects API and detail loader", () => {
     expect(byWork.get(game.id)).toMatchObject({ title: "İksir, Kalkan", href: `/projects/${auto.id}/works/${game.id}` });
     expect(byWork.get(gameDesc.id)?.title).toBe("Piksel set");
     expect(byWork.get(gameEmpty.id)?.title).toBe(gameEmpty.id);
-    expect(byWork.get(charWork.id)).toMatchObject({ title: "Mira", href: `/characters/${character.id}` });
+    expect(byWork.get(charWork.id)).toMatchObject({ title: "Mira", href: `/projects/${charWork.projectId}/works/${charWork.id}` });
     expect(byWork.get(charMissing.id)?.title).toBe(charMissing.id);
     expect(detailBody.works.some((w) => w.episodeDeleted)).toBe(true);
 

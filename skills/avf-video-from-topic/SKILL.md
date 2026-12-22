@@ -11,7 +11,7 @@ The main product: a narrated video on any subject, 16:9 or 9:16, with script, vo
 
 | Mode | `--motion` | How it looks | Paid APIs |
 |---|---|---|---|
-| **Vector drawing (agent only)** | `vector` | A Claude agent draws characters, places and props as SVG; code rigs and animates them (gestures, lip sync, camera, transitions). Most controllable, cheapest | none for pictures; TTS only |
+| **Vector drawing (agent only)** | `vector` | A Claude agent draws characters, places and props as SVG; code rigs and animates them (gestures, lip sync, camera, transitions). Most controllable, no image or video API | none for pictures; TTS only |
 | **Living stills + effects** | `still` (default if `--clips` is 0) | Generated images with Ken Burns motion and ambience layers (rain, fog, dust, light) | image API |
 | **Mixed** | `mixed` (`--clips 0.2` = 20 % clips) | Stills plus AI video clips on key moments | image + video API |
 | **Fully animated** | `animated` | An AI clip for every shot | image + video API |
