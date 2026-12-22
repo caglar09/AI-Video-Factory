@@ -7,7 +7,7 @@ const nav = { path: "/" as string | null };
 vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => nav.path }));
 
 import { AutoRefresh } from "../../src/app/auto-refresh.tsx";
-import { LanguageSwitch, useI18n } from "../../src/app/locale-provider.tsx";
+import { useI18n } from "../../src/app/locale-provider.tsx";
 import { NavMenu } from "../../src/app/nav-menu.tsx";
 import { renderIn } from "./fixtures.tsx";
 
@@ -33,23 +33,7 @@ describe("AutoRefresh", () => {
   });
 });
 
-describe("LanguageSwitch / useI18n", () => {
-  it("geçerli dili basılı gösterir; başka dil seçilince çerez yazılır ve sayfa yenilenir", () => {
-    renderIn(<LanguageSwitch />, "tr");
-    const trBtn = screen.getByRole("button", { name: "tr" });
-    const enBtn = screen.getByRole("button", { name: "en" });
-    expect(trBtn.getAttribute("aria-pressed")).toBe("true");
-    expect(enBtn.getAttribute("aria-pressed")).toBe("false");
-    fireEvent.click(enBtn);
-    expect(document.cookie).toContain("ys-lang=en");
-    expect(router.refresh).toHaveBeenCalledTimes(1);
-  });
-
-  it("İngilizce sağlayıcıda EN basılıdır", () => {
-    renderIn(<LanguageSwitch />, "en");
-    expect(screen.getByRole("button", { name: "en" }).getAttribute("aria-pressed")).toBe("true");
-  });
-
+describe("useI18n", () => {
   it("sağlayıcı yoksa varsayılan dil Türkçe", () => {
     function Probe() {
       const { locale, t } = useI18n();

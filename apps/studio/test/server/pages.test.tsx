@@ -141,7 +141,6 @@ vi.mock("../../src/app/projects/[id]/photo-retry-button", () => ({
 }));
 vi.mock("../../src/app/locale-provider", () => ({
   LocaleProvider: ({ locale, children }: { locale: string; children: ReactNode }) => <div data-locale={locale}>{children}</div>,
-  LanguageSwitch: () => <span data-lang-switch="" />,
   useI18n: () => ({ t: translator("tr"), locale: "tr" }),
 }));
 vi.mock("../../src/app/characters/character-create", () => ({
@@ -951,7 +950,16 @@ describe("Araçlar", () => {
       media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: photo.id, stage: "generate" }, characterIds: [], tags: [],
     });
     await expect(follow(photo.id)).rejects.toThrow(`NEXT_REDIRECT:/library/${output.id}`);
-    expect((await follow("missing")).status).toBe(404);
+    // Sonradan eklenen çıktı eski adresin hedefini değiştirmez: ilk çıktı açılır.
+    vi.useFakeTimers({ now: Date.now() + 60_000, toFake: ["Date"] });
+    await addGalleryItem(fake.store, new Uint8Array([10]), {
+      media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: photo.id, stage: "generate" }, characterIds: [], tags: [],
+    });
+    vi.useRealTimers();
+    await expect(follow(photo.id)).rejects.toThrow(`NEXT_REDIRECT:/library/${output.id}`);
+    // Olmayan ve bozuk kimlikler boş sayfa değil, iş sayfasının "bulunamadı" ekranını açar.
+    await expect(follow("missing")).rejects.toThrow(`NEXT_REDIRECT:/projects/${project.id}/works/missing?detail=1`);
+    await expect(follow("../x")).rejects.toThrow(`NEXT_REDIRECT:/projects/${project.id}/works/..%2Fx?detail=1`);
   });
 
   it("loads a saved game asset work and returns notFound for missing work", async () => {

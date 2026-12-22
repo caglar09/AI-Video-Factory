@@ -413,7 +413,7 @@ Precedence for every setting: **shell env > Studio panel > `.env` > code default
 ## Pages
 | Page | Purpose |
 |---|---|
-| `/settings/agents` (Models and providers) | 1 Providers → 2 Model catalog → 3 Task routing; Connections tab (per-agent models); ACP agents; ComfyUI workflows; CLI model refresh |
+| `/settings/connections` (Models and providers; `/settings/models` opens the same screen on Task routing) | 1 Providers → 2 Model catalog → 3 Task routing; Connections tab (per-agent models); ACP agents; ComfyUI workflows; CLI model refresh |
 | `/settings/pricing` | Provider prices (integer micro-dollars internally) |
 | `/settings/costs` | Spend ledger (paid media vs agent usage; orphan entries listed) |
 | `/settings/rules` | Quality constants read from the code (gate thresholds, review bar, limits) |
