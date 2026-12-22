@@ -236,7 +236,7 @@ describe("character identity work", () => {
     expect(rejected.filter((item) => item.tags.includes("quality:rejected"))).toHaveLength(1);
     expect(work.input.identityProgress).toMatchObject({ front: { attempts: 3, bestItemId: expect.any(String), scores: expect.any(Object) } });
 
-    await expect(runWork(s, work, module, { only: "generate" })).rejects.toThrow("kapıyı geçemedi");
+    await expect(runWork(s, work, module, { only: "generate" })).rejects.toThrow("yeni bir iş başlatın");
     expect(generate).toHaveBeenCalledTimes(3);
   });
 

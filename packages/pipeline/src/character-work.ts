@@ -198,6 +198,8 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
             continue;
           }
 
+          // Hakkı önceki çalıştırmada dolmuş görselde "Devam et" sağlayıcıyı çağırmadan aynı hatayla bitmesin: nedenini ve çıkış yolunu söyle.
+          if (draws >= QUALITY_GATE.maxDraws && !bestPassed) throw new LocalizedError(msg("err.character.drawsExhausted", { slot: slot.label }));
           while (draws < QUALITY_GATE.maxDraws && !bestPassed) {
             if (signal?.aborted) throw signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
             let pending = progress.pending;

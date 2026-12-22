@@ -552,6 +552,7 @@ export const PIPELINE_MESSAGES = {
   "log.character.refsRetry": { tr: "{count} referansla üretilemedi (düşük sınırlı yedek modeller elenmiş olabilir); tek referansla yeniden deneniyor.", en: "Generation with {count} references failed (fallback models with a lower limit may have been skipped); retrying with a single reference." },
   "err.character.gateUnscored": { tr: "Referanslı görsel için sadakat puanı üretilemedi", en: "Could not score fidelity for a referenced image" },
   "err.character.qualityGate": { tr: "Gerçekçi görünüm görseli kapıyı geçemedi: {slot}", en: "Realistic look image did not pass the gate: {slot}" },
+  "err.character.drawsExhausted": { tr: "Gerçekçi görünüm görseli kapıyı geçemedi ve çizim hakkı doldu: {slot}. Bu iş aynı görseli yeniden çizmez; yeni bir iş başlatın.", en: "Realistic look image did not pass the gate and its draw allowance is used up: {slot}. This job will not draw it again; start a new job." },
   "err.character.cardIncomplete": { tr: "Gerçekçi görünüm eksik; tüm görünüş, ifade ve pozlar tamamlanmalı", en: "Realistic look is incomplete; all views, expressions and poses are required" },
   "err.model3d.stylePack": { tr: "Seçilen stil bulunamadı.", en: "Selected style was not found." },
   "err.model3d.recipeMissing": { tr: "3D model tarifi henüz hazırlanmadı.", en: "3D model recipe has not been planned yet." },
