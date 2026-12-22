@@ -65,6 +65,7 @@ export function createJobRunner(options: CreateJobRunnerOptions): McpJobRunner {
 
       const job = spawnCliJob({
         rootDir: options.rootDir,
+        store: options.store,
         episodeId,
         label,
         args,

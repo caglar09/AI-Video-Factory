@@ -20,6 +20,7 @@ export interface AttemptRecord {
   message?: string;
   raw?: string;
   fallbackTo?: string;
+  /** "budget" satırında yapılmayan çağrının tahminidir; harcama sayılmaz. */
   costMicros?: number;
   priceKnown?: boolean;
 }
@@ -28,7 +29,15 @@ export const attemptsKey = (record: { id: string; projectId?: string }) => recor
   ? `projects/${record.projectId}/works/${record.id}/attempts.json`
   : `episodes/${record.id}/attempts.json`;
 
-export const readAttempts = (store: AssetStore, key: string) => getJson<AttemptRecord[]>(store, key);
+/** Dosya yoksa null. Bozuk dosya da null sayılır: teknik kayıt ne işi ne de İşler ekranını durdurur. */
+export async function readAttempts(store: AssetStore, key: string): Promise<AttemptRecord[] | null> {
+  try {
+    return await getJson<AttemptRecord[]>(store, key);
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
 
 const LIMIT = 500;
 const FLUSH_MS = 2000;
@@ -65,5 +74,7 @@ export async function openAttempts(store: AssetStore, key: string) {
       timer ??= setTimeout(() => { void flush().catch(() => {}); }, FLUSH_MS);
     },
     flush,
+    /** Aşama sonu: yazılamayan kayıt bellekte kalır, sonraki yazmada yeniden denenir; biten iş bu yüzden hata vermez. */
+    settle: () => flush().catch(() => {}),
   };
 }

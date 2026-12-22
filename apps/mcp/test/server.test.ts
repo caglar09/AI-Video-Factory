@@ -13,7 +13,7 @@ import {
   EpisodeRepo,
   type SpawnFn,
 } from "@ys/pipeline/service";
-import { FsAssetStore, putJson } from "@ys/storage";
+import { FsAssetStore, getJson, putJson } from "@ys/storage";
 
 /** Sahte alt süreç: stdout/stderr yayıcıları ve kill mock'u. */
 class FakeChild extends EventEmitter {
@@ -1158,6 +1158,11 @@ describe("apps/mcp server and jobs", () => {
       expect(cancelled.isError).toBeUndefined();
       expect(cancelled.structuredContent).toMatchObject({ ok: true, cancelled: true });
       children.at(-1)!.emit("exit", 1, null);
+      // Durdurma kalıcıdır: Stüdyo yeniden açılınca da iş hata değil, "durdu" görünür.
+      await vi.waitFor(async () => {
+        expect((await repo.load("ep-edit")).stoppedAt).toEqual(expect.any(String));
+        expect(await getJson(store, "episodes/ep-edit/run.lock.json")).toBeNull();
+      });
 
       // Boşta cancel
       // Boşta ve job kaydı olmadan cancel

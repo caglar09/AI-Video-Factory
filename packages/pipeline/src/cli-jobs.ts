@@ -5,7 +5,8 @@ import { isLocalizedError, LocalizedError, msg, redactFailureRaw } from "@ys/cor
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import { saveEpisodeSnapshot } from "./summaries.ts";
 import type { EpisodeState } from "./state.ts";
-import type { WorkState } from "./works.ts";
+import { runStatusOf } from "./estimate.ts";
+import { workStatus, type WorkState } from "./works.ts";
 import { acquireLockForKey, deadLock, liveLock } from "./lock.ts";
 
 /** Alt süreç belleğinde tutulacak en fazla günlük satırı. */
@@ -247,6 +248,9 @@ export async function persistCliStop(store: AssetStore, args: string[], job: Pic
     const state = await getJson<EpisodeState | WorkState>(store, `${prefix}/state.json`);
     const at = job.endedAt!;
     if (!state || state.stoppedAt || (state.heartbeatAt ?? "") > at) return;
+    // Durdurma, iş biterken ya da onay kapısına varınca geldiyse kart "Bitti" ya da "Onay bekliyor" kalır.
+    const { status } = "projectId" in state ? workStatus(state) : runStatusOf(state);
+    if (status === "done" || status === "waiting") return;
     state.stoppedAt = at;
     delete state.lastError;
     if ("projectId" in state) {

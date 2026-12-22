@@ -18,13 +18,13 @@ export function observeAttempts<T>(writer: Awaited<ReturnType<typeof openAttempt
       billing: event.billing,
       priceKnown: event.priceKnown,
       durationMs: "durationMs" in event ? event.durationMs : 0,
-      outcome: failure?.stopped ? "stopped" : event.type === "failure" ? "failed" : event.type === "success" ? "ok" : event.type === "cache_hit" ? "cached" : "budget",
+      outcome: failure ? "failed" : event.type === "success" ? "ok" : event.type === "cache_hit" ? "cached" : "budget",
       httpStatus: failure?.httpStatus,
       code: failure?.code,
       message: failure && trText(sanitizeWorkText(failure.error, 300)).slice(0, 300),
       raw: failure?.raw && redactFailureRaw(failure.raw),
       fallbackTo: failure?.fallbackTo,
-      costMicros: event.costMicros,
+      costMicros: event.type === "budget_skip" ? event.estimateMicros : event.costMicros,
     });
   }, () => agentAttemptObserver.run((event) => {
     if (event.type === "start") return;

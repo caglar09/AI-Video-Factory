@@ -118,3 +118,77 @@ it("persists a stopped work across reads and clears the marker when it resumes",
   await runWork(store, work, { kind: "photo", stages: { brief: async () => {} } }, { only: "brief" });
   expect((await projects.getWork(project.id, work.id))?.stoppedAt).toBeUndefined();
 });
+
+it("does not fail finished work when its log cannot be written, and starts a new log over a damaged one", async () => {
+  const store = await setup();
+  const projects = new ProjectRepo(store);
+  const project = await projects.create("Example");
+  const work = await projects.createWork(project.id, "photo", { prompt: "example" });
+  await store.put(attemptsKey(work), new TextEncoder().encode("[{"));
+  const put = store.put.bind(store);
+  let blocked = true;
+  vi.spyOn(store, "put").mockImplementation(async (key, ...rest) => {
+    if (blocked && key.endsWith("attempts.json")) throw new Error("disk full");
+    return put(key, ...rest);
+  });
+  const gateway = new MediaGateway({ store, ledger: new InMemoryLedger(), providers: [
+    { id: "svc", local: true, price: { unit: "free" }, qualityPrior: 0.8, limits: {}, capabilities: ["t2i"], generate: async () => ({ files: [{ mimeType: "image/png", bytes: new Uint8Array([1]) }] }) },
+  ] });
+  const draw = async () => { await gateway.generate({ capability: "t2i", quality: "standard", prompt: "x" }, { policy: { tier: "standard" }, noCache: true }); };
+  await runWork(store, work, { kind: "photo", stages: { brief: draw, prompt: async () => { blocked = false; await draw(); } } }, { until: "prompt" });
+  expect((await projects.getWork(project.id, work.id))?.done).toMatchObject({ brief: expect.any(String), prompt: expect.any(String) });
+  expect((await readAttempts(store, attemptsKey(work)))?.map(({ stage }) => stage)).toEqual(["brief", "prompt"]);
+});
+
+it("marks the work stopped when the cancel arrives between two stages", async () => {
+  const store = await setup();
+  const projects = new ProjectRepo(store);
+  const project = await projects.create("Example");
+  const work = await projects.createWork(project.id, "photo", { prompt: "example" });
+  const controller = new AbortController();
+  const save = store.put.bind(store);
+  vi.spyOn(store, "put").mockImplementation(async (key, bytes) => {
+    if (key.endsWith("state.json") && JSON.parse(new TextDecoder().decode(bytes)).done?.brief) controller.abort(new Error("cancelled"));
+    return save(key, bytes);
+  });
+  const second = vi.fn(async () => {});
+  await expect(runWork(store, work, { kind: "photo", stages: { brief: async () => {}, prompt: second } }, { until: "prompt", signal: controller.signal })).rejects.toThrow("cancelled");
+  expect(second).not.toHaveBeenCalled();
+  expect(await projects.getWork(project.id, work.id)).toMatchObject({ done: { brief: expect.any(String) }, stoppedAt: expect.any(String) });
+});
+
+it("rethrows a store failure while reading attempts", async () => {
+  const store = await setup();
+  vi.spyOn(store, "get").mockRejectedValueOnce(new Error("offline"));
+  await expect(readAttempts(store, "episodes/e/attempts.json")).rejects.toThrow("offline");
+});
+
+it("records cached, over-budget and agent calls with their own outcome, engine and cost", async () => {
+  const store = await setup();
+  const { gatewayAttemptObserver } = await import("@ys/media-gateway");
+  const { agentAttemptObserver } = await import("@ys/agents/attempt-events");
+  const key = attemptsKey({ id: "episode" });
+  const writer = await openAttempts(store, key);
+  observeAttempts(writer, "voice", () => {
+    const gateway = gatewayAttemptObserver.getStore()!;
+    const agent = agentAttemptObserver.getStore()!;
+    const call = { providerId: "svc", capability: "t2i" } as const;
+    gateway({ type: "attempt", ...call, estimateMicros: 1, attempt: 1, total: 1 });
+    gateway({ type: "cache_hit", ...call });
+    gateway({ type: "budget_skip", ...call, estimateMicros: 400_000, stage: "keyframes" });
+    agent({ type: "start", agent: "screenwriter", model: "claude-x", attempt: 1 });
+    agent({ type: "done", agent: "screenwriter:s1", model: "claude-x", costUsd: 0.5, durationMs: 7 });
+    agent({ type: "retry", agent: "unknown-role", model: "openai:lab:gpt", attempt: 1, delayMs: 1, error: "HTTP 503", httpStatus: 503, fallbackTo: "openai:lab:gpt" });
+    agent({ type: "failed", agent: "screenwriter", model: "acp:agy:gemini", costUsd: 0, durationMs: 9, error: "cut", raw: "Bearer fake-agent", stopped: true });
+  });
+  await writer.flush();
+  const entries = await readAttempts(store, key);
+  expect(entries).toMatchObject([
+    { outcome: "cached", stage: "voice", durationMs: 0 },
+    { outcome: "budget", stage: "keyframes", costMicros: 400_000 },
+    { outcome: "ok", agent: "screenwriter", item: "s1", providerId: "claude", billing: "subscription", costMicros: 500_000, durationMs: 7, capability: "llm" },
+    { outcome: "failed", providerId: "openai:lab", billing: "unknown", httpStatus: 503, durationMs: 0, costMicros: 0 },
+    { outcome: "stopped", providerId: "acp:agy", raw: "Bearer [gizli]" },
+  ]);
+  expect(entries![3]).not.toHaveProperty("agent");
+});

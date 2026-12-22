@@ -747,7 +747,11 @@ export class EpisodePipeline {
 
     for (const stage of STAGES.slice(0, last + 1)) {
       if (state.done[stage]) continue;
-      opts.signal?.throwIfAborted();
+      if (opts.signal?.aborted) {
+        state.stoppedAt = new Date().toISOString();
+        await this.save(state);
+        throw opts.signal.reason;
+      }
       const gate = gateBefore(stage);
       if (gate && !isApproved(state, gate)) {
         state.waitingFor = gate;
@@ -790,16 +794,16 @@ export class EpisodePipeline {
       const run = state.input.youtube ? this.youtube[stage] : ((state.input.footage ? this.footage[stage] : state.input.motion ? this.motion[stage] : undefined) ?? this.stages[stage]);
       await observeAttempts(attempts, stage, () => run(state, opts));
       opts.signal?.throwIfAborted();
-      await attempts.flush();
+      await attempts.settle();
       // Newly planned shot ids can describe different content; prior explicit image choices need a new review.
       if (stage === "shots") delete state.archives;
     } catch (e) {
-      await attempts.flush().catch(() => {});
+      await attempts.settle();
       finish();
       if (opts.signal?.aborted) {
         state.stoppedAt = new Date().toISOString();
         attempts.add({ stage, durationMs: Date.now() - started, outcome: "stopped" });
-        await attempts.flush();
+        await attempts.settle();
         await this.save(state);
         throw e;
       }

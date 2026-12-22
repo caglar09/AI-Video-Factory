@@ -1131,7 +1131,11 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         if (opts.until === stage) break;
         continue;
       }
-      if (opts.signal?.aborted) throw opts.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
+      if (opts.signal?.aborted) {
+        state.stoppedAt = new Date().toISOString();
+        await putJson(store, workKey(state.projectId, state.id), state);
+        throw opts.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
+      }
       const gate = Object.entries(kind.gates).find(([, target]) => Array.isArray(target) ? target.includes(stage) : target === stage)?.[0];
       if (gate && !state.approved[gate]) {
         const wasWaiting = state.waitingFor === gate;
@@ -1212,8 +1216,9 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
 
       try {
         await observeAttempts(attempts, stage, () => run(state, { signal: opts.signal, log: emit, touch }));
+        // İptal edilen aşama sessizce dönse de bitmiş sayılmaz: ara sonuçlar kayıtlıdır, devam edince tamamlanır.
         opts.signal?.throwIfAborted();
-        await attempts.flush();
+        await attempts.settle();
         await drainPersist();
         const ended = Date.now();
         const endedAt = new Date(ended).toISOString();
@@ -1232,7 +1237,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         });
         await putJson(store, workKey(state.projectId, state.id), state);
       } catch (error) {
-        await attempts.flush().catch(() => {});
+        await attempts.settle();
         await drainPersist();
         const failed = Date.now();
         const failedAt = new Date(failed).toISOString();
@@ -1241,7 +1246,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         if (opts.signal?.aborted) {
           state.stoppedAt = failedAt;
           attempts.add({ stage, durationMs, outcome: "stopped" });
-          await attempts.flush();
+          await attempts.settle();
           await putJson(store, workKey(state.projectId, state.id), state);
           throw error;
         }
