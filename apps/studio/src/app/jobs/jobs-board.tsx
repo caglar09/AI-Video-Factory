@@ -17,16 +17,16 @@ const deletable = (item: HubItem) => HUB_DELETABLE.includes(item.status);
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 
 /** Sol: bütün işler ve durumları. Sağ: seçili işin ne yaptığı, nerede takıldığı ve son günlük satırları. */
-export function JobsBoard() {
+export function JobsBoard({ initialFilter = "all", initialJob }: { initialFilter?: HubFilter; initialJob?: string }) {
   const { t } = useI18n();
   const [hub, setHub] = useState<HubData>();
   // Süzgeç yüklenirken sekme sayıları sıfırlanmasın: son gelen sayılar kalır (liste temizlense de).
   const [counts, setCounts] = useState<HubData["counts"]>();
   const [failed, setFailed] = useState(false);
-  const [filter, setFilter] = useState<HubFilter>("all");
+  const [filter, setFilter] = useState<HubFilter>(initialFilter);
   const [limit, setLimit] = useState(HUB_LIMIT);
   // Yalnız kullanıcının kendi seçtiği iş sabitlenir; seçmediyse panel her zaman listenin ilk işini gösterir.
-  const [selectedId, setSelectedId] = useState<string>();
+  const [selectedId, setSelectedId] = useState(initialJob);
   // Seçili iş süzgeçten çıksa da ayrıntısı açık kalır: son görülen hâli burada tutulur.
   const [pinned, setPinned] = useState<HubItem>();
   const inFlight = useRef(false);

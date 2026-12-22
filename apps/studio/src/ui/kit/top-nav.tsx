@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useI18n } from "../../app/locale-provider";
 import { LOCALE_COOKIE, LOCALES, type Locale } from "../../lib/i18n";
+import { jobHref } from "../../lib/routes";
 import { CONNECTIONS_HREF } from "./links";
 
 export type NavId = "studio" | "projects" | "characters" | "library" | "jobs" | "settings";
@@ -54,7 +55,7 @@ export function UstMenu({ active, counts }: { active?: NavId; counts?: JobCounts
                   const n = counts![group];
                   const name = t(`common.jobs.${group}`, { n });
                   // Rozet küçüktür; basma alanı after ile satır boyuna genişler.
-                  return <Link key={group} href={`/jobs?group=${group}`} aria-label={name} title={name} className={`kit-focus relative rounded-full px-[7px] py-px after:absolute after:-inset-x-0.5 after:-inset-y-2.5 ${look}`}>{n}</Link>;
+                  return <Link key={group} href={jobHref({ group })} aria-label={name} title={name} className={`kit-focus relative rounded-full px-[7px] py-px after:absolute after:-inset-x-0.5 after:-inset-y-2.5 ${look}`}>{n}</Link>;
                 })}
               </span>
             </span>

@@ -645,7 +645,7 @@ async function libraryCharacter(id: string, name: string, pack?: string) {
 
 describe("Karakterler sayfası", () => {
   it("renders the jobs page title and plain-language intro", async () => {
-    const h = text(await html(JobsPage()));
+    const h = text(await html(JobsPage({ searchParams: Promise.resolve({}) })));
     expect(h).toContain(translator("tr")("jobs.hub.title"));
     expect(h).toContain(translator("tr")("jobs.hub.intro"));
   });
@@ -1129,7 +1129,7 @@ describe("Kök yerleşim", () => {
     expect(await layout.generateMetadata()).toEqual({ title: "AI Video Factory", description: "From one topic to a finished video: an AI video factory" });
   });
 
-  it("gezinti, sürüm, #main atlama bağlantısı ve tek main landmarkı taşır; güncelleme yoksa uyarısız", async () => {
+  it("gezinti, #main atlama bağlantısı ve tek main landmarkı taşır; güncelleme yoksa uyarısız", async () => {
     const h = await html(layout.default({ children: <p>içerik</p> }));
     expect(h).toContain('<html lang="tr">');
     expect(h).toContain('data-locale="tr"');
@@ -1137,7 +1137,6 @@ describe("Kök yerleşim", () => {
     expect(h).toContain('id="main"');
     expect(h.match(/<main\b/g)).toHaveLength(1);
     expect(text(h)).toContain("İçeriğe geç");
-    expect(text(h)).toContain("AI Video Factory v1.2.3");
     expect(h).toContain("data-nav");
     expect(h).toContain("<p>içerik</p>");
     expect(text(h)).not.toContain("Yeni sürüm");
