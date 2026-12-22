@@ -259,7 +259,7 @@ export async function openAiRequest(
   if (!res.ok) {
     // Sağlayıcı hata gövdesi prompt yankısı içerebileceğinden yalnızca status ve temizlenmiş kısa neden aktarılır.
     const rawBody = await res.text();
-    const reason = extractSafeErrorReason(rawBody, 160);
+    const reason = extractSafeErrorReason(rawBody, 160, true);
     throw new OpenAiHttpError(res.status, safeUrlHost(url), reason);
   }
   return res;

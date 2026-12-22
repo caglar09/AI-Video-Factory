@@ -136,23 +136,27 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
     fireEvent.click(screen.getByText(tr("config.openai.fetchModels")));
     await waitFor(() => expect(screen.getByText(tr("config.openai.fetchedCount", { n: 2 }))).toBeTruthy());
 
-    // Chat modeli checkbox ile seç/kaldır + elle input + capabilities + paid USD fiyatları
-    fireEvent.click(screen.getByText(new RegExp(tr("chatpick.other"))));
-    const qwenCheckbox = screen.getByLabelText("qwen:7b") as HTMLInputElement;
-    fireEvent.click(qwenCheckbox);
-    expect((screen.getByLabelText(tr("config.openai.chatModels")) as HTMLInputElement).value).toBe("qwen:7b");
-    fireEvent.click(qwenCheckbox);
-    expect((screen.getByLabelText(tr("config.openai.chatModels")) as HTMLInputElement).value).toBe("");
-    fireEvent.click(qwenCheckbox);
+    // Chat modeli açılır listeden seç/kaldır
+    const chatBox = screen.getByRole("combobox", { name: tr("config.openai.chatModels") });
+    fireEvent.focus(chatBox);
+    fireEvent.click(screen.getByRole("option", { name: "qwen:7b" }));
+    expect(screen.getByRole("button", { name: /qwen:7b/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /qwen:7b/ }));
+    expect(screen.queryByRole("button", { name: /qwen:7b/ })).toBeNull();
+    fireEvent.focus(chatBox);
+    fireEvent.click(screen.getByRole("option", { name: "qwen:7b" }));
 
     fireEvent.click(screen.getByLabelText(tr("config.openai.cap.t2i")));
     fireEvent.click(screen.getByLabelText(tr("config.openai.cap.tts")));
     fireEvent.click(screen.getByLabelText(tr("config.openai.cap.i2i")));
     fireEvent.change(screen.getByLabelText(new RegExp(tr("config.openai.i2iMaxRefs"))), { target: { value: "1" } });
     fireEvent.click(screen.getByLabelText(tr("config.openai.cap.video")));
-    fireEvent.change(screen.getByLabelText(tr("config.openai.videoModel")), { target: { value: "wan" } });
-    fireEvent.change(screen.getByLabelText(tr("config.openai.t2iModel")), { target: { value: "flux" } });
-    fireEvent.change(screen.getByLabelText(tr("config.openai.ttsModel")), { target: { value: "kokoro" } });
+    fireEvent.change(screen.getByRole("combobox", { name: tr("config.openai.videoModel") }), { target: { value: "wan" } });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: tr("config.openai.videoModel") }), { key: "Enter" });
+    fireEvent.change(screen.getByRole("combobox", { name: tr("config.openai.t2iModel") }), { target: { value: "flux" } });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: tr("config.openai.t2iModel") }), { key: "Enter" });
+    fireEvent.change(screen.getByRole("combobox", { name: tr("config.openai.ttsModel") }), { target: { value: "kokoro" } });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: tr("config.openai.ttsModel") }), { key: "Enter" });
     fireEvent.change(screen.getByLabelText(tr("config.openai.ttsVoice")), { target: { value: "alloy" } });
     fireEvent.change(screen.getByLabelText(tr("config.openai.billing")), { target: { value: "paid" } });
     fireEvent.change(screen.getByLabelText(tr("config.openai.priceChatInput")), { target: { value: "1.5" } });
@@ -164,8 +168,6 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
     fireEvent.change(screen.getByLabelText(tr("config.openai.label")), { target: { value: "My Ollama" } });
     fireEvent.change(screen.getByLabelText(tr("config.openai.id")), { target: { value: "ollama-new" } });
     fireEvent.change(screen.getByLabelText(tr("config.openai.id")), { target: { value: "ollama" } });
-    fireEvent.change(screen.getByLabelText(tr("config.openai.chatModels")), { target: { value: "qwen:7b, llama3.1:8b" } });
-    fireEvent.change(screen.getByLabelText(tr("config.openai.chatModels")), { target: { value: "qwen:7b" } });
     fireEvent.change(screen.getByLabelText(tr("config.openai.baseUrl")), { target: { value: "http://127.0.0.1:11434" } });
     fireEvent.click(screen.getByLabelText(tr("config.openai.enabled")));
     fireEvent.click(screen.getByLabelText(tr("config.openai.enabled")));
@@ -284,7 +286,7 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
     const bulkSection = screen.getByText(tr("models.bulk.title")).closest("section")!;
     const agentSelect = bulkSection.querySelector('[role="combobox"]')!;
     fireEvent.click(agentSelect);
-    expect(screen.getByText("qwen:7b")).toBeTruthy();
+    expect(screen.getAllByText("qwen:7b").length).toBeGreaterThan(0);
 
     // ModelsForm + ConfigCenter içinden PUT başarılı olunca hem config hem models güncellenir (ve models olmadan da çalışır)
     cleanup();
@@ -396,5 +398,29 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
     );
     expect(customPayload.qualityPrior).toBe(0.8);
     expect(customPayload.billing).toEqual({ kind: "paid" });
+  });
+
+  it("refuses to save while a typed model name is pending, and forgets it when the capability is turned off", async () => {
+    const fetchMock = vi.fn(async () => json({ config: baseSnapshot(), models: {} }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderIn(<OpenAiProvidersSection state={{ ...baseSnapshot().openaiProviders, items: [ollamaView] }} allowSecrets={true} onSaved={vi.fn()} />);
+    const box = screen.getByRole("combobox", { name: tr("config.openai.chatModels") });
+    fireEvent.change(box, { target: { value: "forgotten-model" } });
+    fireEvent.click(screen.getByText(tr("config.openai.saveList")));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("forgotten-model");
+    expect(alert.textContent).toContain(tr("config.openai.chatModels"));
+    expect(fetchMock).not.toHaveBeenCalled();
+    // Kapatılan yeteneğin bekleyen yazısı kaydı engellemez.
+    fireEvent.click(screen.getByLabelText(tr("config.openai.cap.chat")));
+    fireEvent.click(screen.getByText(tr("config.openai.saveList")));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    // Kutuyu temizlemek de kaydı açar.
+    fireEvent.click(screen.getByLabelText(tr("config.openai.cap.chat")));
+    const box2 = screen.getByRole("combobox", { name: tr("config.openai.chatModels") });
+    fireEvent.change(box2, { target: { value: "x" } });
+    fireEvent.change(box2, { target: { value: "" } });
+    fireEvent.click(screen.getByText(tr("config.openai.saveList")));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
   });
 });

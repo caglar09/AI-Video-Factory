@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -79,6 +80,19 @@ describe("rebuildable episode summaries", () => {
     expect((await repo.summaries(true)).notices).toEqual([{ id: "broken", reason: "unreadable" }]);
     expect(await repo.load("e1")).toEqual(old);
     expect((await readEpisodeSummary(store, "e1")).pending).toBe(false);
+  });
+
+  it("rebuilds an old failed summary that has no lastError from the source", async () => {
+    const failed = state("e1", { lastError: { stage: "story", message: "boom", at: "2026-11-16T12:05:00Z" } });
+    await repo.save(failed);
+    const envelopeOf = JSON.parse(new TextDecoder().decode((await store.get(summaryKey("e1")))!));
+    expect(envelopeOf.summary.status.status).toBe("error");
+    delete envelopeOf.summary.lastError;
+    envelopeOf.checksum = createHash("sha256").update(JSON.stringify(envelopeOf.summary)).digest("hex");
+    await putJson(store, summaryKey("e1"), envelopeOf);
+    const read = await readEpisodeSummary(store, "e1");
+    expect(read.summary.lastError).toMatchObject({ stage: "story", message: "boom" });
+    expect(JSON.parse(new TextDecoder().decode((await store.get(summaryKey("e1")))!)).summary.lastError).toBeTruthy();
   });
 
   it("recovers a crash after state publication but before summary publication", async () => {
