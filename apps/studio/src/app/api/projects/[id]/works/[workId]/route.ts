@@ -23,7 +23,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string; wor
 export async function POST(req: Request, ctx: { params: Promise<{ id: string; workId: string }> }) {
   const { id, workId } = await ctx.params;
   try {
-    const body = await readJson<{ approve?: unknown; action?: unknown }>(req);
+    const body = await readJson<{ approve?: unknown; action?: unknown; [field: string]: unknown }>(req);
     const result = await handleProjectWorkAction(
       { store: store(), getJob, startJob },
       id,

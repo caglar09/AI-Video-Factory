@@ -56,6 +56,7 @@ import { runStatusOf } from "./estimate.ts";
 import { FOOTAGE_TYPES, sniffFootage } from "./footage.ts";
 import { CHARACTER_BANK_ID, listLibraryCharacters, type LibraryCharacter } from "./library.ts";
 import { characterWorkRunning } from "./character-jobs.ts";
+import { applyCharacterWorkAction, isCharacterWorkAction, type CharacterWorkAction } from "./character-work.ts";
 import { approvalFor } from "./cost-approval.ts";
 import { appendWorkActivity } from "./work-activity.ts";
 import { acquireLockForKey, liveLock, liveLockForKey } from "./lock.ts";
@@ -639,7 +640,9 @@ export function validateWorkCreateInput(
   }
 
   if (kind === "character") {
-    const input = CharacterWorkInput.parse(body);
+    // İşin kendi yazdığı alanlar (adaylar, yeniden çizim sırası) açılışta verilemez.
+    const { mainCandidates: _c, mainTarget: _t, redraw: _r, slotRounds: _s, describe: _d, settledSlots: _x, ...own } = body;
+    const input = CharacterWorkInput.parse(own);
     checkWorkLimit(input.budgetUsd, maxBudgetUsd, requireLimit);
     // Karakter işi hem yazıdan resim hem referanslı çizer; OpenAI uyumlu sunucularda bu iki yetenek ayrı kimliktedir, biri yeter (öteki adım otomatik seçilir).
     validateProviderForWork(providers, input.providerId, ["t2i", "i2i_multiref"], true);
@@ -829,7 +832,7 @@ export async function handleProjectWorkAction(
   },
   projectId: string,
   workId: string,
-  body: { approve?: unknown; action?: unknown; usd?: unknown },
+  body: { approve?: unknown; action?: unknown; usd?: unknown; [field: string]: unknown },
 ): Promise<{ work: WorkState; job?: unknown }> {
   const repo = new ProjectRepo(deps.store);
   const current = await repo.getWork(projectId, workId);
@@ -853,6 +856,10 @@ export async function handleProjectWorkAction(
       if (error instanceof Error) Object.assign(error, { ysHttpStatus: 409 });
       throw error;
     }
+  }
+
+  if (current.kind === "character" && isCharacterWorkAction(body.action)) {
+    return runCharacterWorkAction(deps, current, body as CharacterWorkAction);
   }
 
   if (body.action !== undefined && current.kind !== "model3d") {
@@ -936,6 +943,57 @@ export async function handleProjectWorkAction(
     return { work };
   } finally {
     await release();
+  }
+}
+
+/**
+ * Karakter işi eylemi (§7.4): karakter başına başlatma kilidi, sonra iş kilidi altında uygulanır; çizim gereken eylemde iş
+ * süreci başlatılır. Aynı anda gelen ikinci istek 409 alır, çalışan iş değiştirilmez.
+ */
+async function runCharacterWorkAction(
+  deps: { store: AssetStore; getJob: (id: string) => CliJobView | undefined; startJob: (workId: string, label: string, args: string[]) => Promise<unknown> },
+  current: WorkState,
+  body: CharacterWorkAction,
+): Promise<{ work: WorkState; job?: unknown; slotId?: string }> {
+  const characterId = String(current.input.characterId);
+  const releaseStart = await lockOr409(deps.store, `character-${characterId}`, `characters/${characterId}/job-start.lock`);
+  try {
+    if (deps.getJob(current.id)?.status === "running") throw busyError();
+    if (await characterWorkRunning(deps.store, characterId, { exceptWorkId: current.id, isBusy: async (workId) => deps.getJob(workId)?.status === "running" })) throw busyError();
+    // Bu işin kilidi tutuluyorsa iş çalışıyordur: eylem 409 alır.
+    const releaseWork = await lockOr409(deps.store, `${current.projectId}/${current.id}`, `projects/${current.projectId}/works/${current.id}/lock`);
+    let result: Awaited<ReturnType<typeof applyCharacterWorkAction>>;
+    try {
+      const work = await new ProjectRepo(deps.store).getWork(current.projectId, current.id);
+      if (!work) throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
+      result = await applyCharacterWorkAction(deps.store, work, body);
+      await new ProjectRepo(deps.store).saveWork(result.work);
+    } finally {
+      await releaseWork();
+    }
+    if (!result.run) return { work: result.work, ...(result.slotId ? { slotId: result.slotId } : {}) };
+    try {
+      const job = await deps.startJob(result.work.id, WORK_JOB_LABELS.character, ["character", "run", result.work.projectId, result.work.id]);
+      return { work: result.work, job };
+    } catch (error) {
+      // Eylem kayıtlı kalır: "Devam et" aynı yerden sürdürür.
+      if (error instanceof Error) Object.assign(error, { ysHttpStatus: 409 });
+      throw error;
+    }
+  } finally {
+    await releaseStart();
+  }
+}
+
+const busyError = () => Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+
+/** Kilidi alır; tutuluyorsa 409. Okunamayan kilit dosyası olduğu gibi yükselir. */
+async function lockOr409(store: AssetStore, owner: string, key: string): Promise<() => Promise<void>> {
+  try {
+    return await acquireLockForKey(store, owner, key);
+  } catch (error) {
+    if (isLocalizedError(error) && (error.text.key === "err.lock.busy" || error.text.key === "err.lock.contended")) throw busyError();
+    throw error;
   }
 }
 

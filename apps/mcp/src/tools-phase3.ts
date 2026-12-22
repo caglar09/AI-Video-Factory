@@ -16,6 +16,7 @@ import {
   attemptSummary,
   jobLog,
   CHARACTER_BANK_ID,
+  CHARACTER_WORK_ACTIONS,
   CharacterRepository,
   getInboxProject,
   INBOX_PROJECT_ID,
@@ -691,13 +692,19 @@ export function registerPhase3ToolsAndResources(
     "work_approve",
     {
       description:
-        "Approve or rebuild a waiting Media Studio work gate matching Studio behaviour (`model3d`: action approve/rebuild or gate preview; `game-asset`: approve/gate review).",
+        "Approve or rebuild a waiting Media Studio work gate matching Studio behaviour (`model3d`: action approve/rebuild or gate preview; `game-asset`: approve/gate review; `character` stepped works: select-main {itemId}, redraw-main {note?}, generate-slots {slots}, redraw-slots {slots, note?}, add-slot {label, description?}, accept-slot {slotId}, approve).",
       inputSchema: {
         workId: z.string(),
         projectId: z.string().optional(),
         gate: z.string().optional(),
-        action: z.enum(["approve", "rebuild"]).optional(),
+        action: z.enum(["approve", "rebuild", ...CHARACTER_WORK_ACTIONS.filter((a) => a !== "approve")]).optional(),
         approve: z.string().optional(),
+        itemId: z.string().optional().describe("character select-main: one of the work's mainCandidates"),
+        slots: z.array(z.string()).optional().describe("character generate-slots / redraw-slots: right, left, back, expression-1..4, pose-1..4, custom-N"),
+        note: z.string().optional().describe("character redraw-main / redraw-slots: optional note for the image model"),
+        label: z.string().optional().describe("character add-slot: up to 40 characters"),
+        description: z.string().optional().describe("character add-slot: up to 200 characters"),
+        slotId: z.string().optional().describe("character accept-slot: the flagged view to accept as it is"),
         wait: z.number().optional(),
       },
     },
@@ -706,6 +713,19 @@ export function registerPhase3ToolsAndResources(
         const found = await findWorkById(deps.store, args.workId, args.projectId);
         if (args.action === undefined && args.approve === undefined && args.gate === undefined) {
           throw new LocalizedError(msg("mcp.work.approveMissing"));
+        }
+        if (found.kind === "character") {
+          const { workId: _w, projectId: _p, wait: _wait, gate, approve, ...rest } = args;
+          const result = await handleProjectWorkAction(
+            { store: deps.store, getJob: deps.jobs.get, startJob: (workId, label, cliArgs) => deps.jobs.start(workId, label, cliArgs) },
+            found.projectId,
+            found.id,
+            { ...rest, action: args.action ?? (gate === "review" || approve === "review" ? "approve" : gate) },
+          );
+          const waitResult = result.job !== undefined && result.job !== null
+            ? await waitForWorkRun(deps, found.projectId, found.id, args.wait, extra as ProgressExtra, locale)
+            : undefined;
+          return { ok: true, projectId: found.projectId, workId: found.id, ...result, ...(waitResult ?? {}) };
         }
         const action =
           found.kind === "model3d"

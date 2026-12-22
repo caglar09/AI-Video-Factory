@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AssetPlan, Likeness } from "@ys/core";
-import { AgentError, figureDesigner, gateDescription, likenessAnalyst, LikenessOut, models, toOutputSchema, vectorDesigner, type QueryFn } from "../src/index.ts";
+import { AssetPlan, Likeness, likenessDescription, msg } from "@ys/core";
+import { AgentError, describeFromPhotos, figureDesigner, gateDescription, likenessAnalyst, LikenessOut, models, toOutputSchema, vectorDesigner, type QueryFn } from "../src/index.ts";
 
 const IMG = { data: new Uint8Array([1, 2, 3]), mimeType: "image/jpeg" };
 const style = { artStyle: "flat", palette: ["#112233"], lighting: "soft", designNotes: "" } as never;
@@ -110,5 +110,26 @@ describe("benzerlik ajanı", () => {
   it("3D figür ajanı ölçülen benzerliği çizimin belirsiz kaldığı yer için alır", async () => {
     const c = await capture((d) => figureDesigner({ name: "Brunel", description: "engineer", drawing: IMG, likeness: "Likeness sheet: x" }, d));
     expect(c.text).toBe("Character: Brunel\nengineer\n\nLikeness sheet: x\nUse it only where the drawing is unclear; the drawing wins.");
+  });
+
+  it("fotoğraftan tarif: tarifsiz istemde birden çok kişi reddedilir; ret düz hata, kabulde görünüş yazılır", async () => {
+    const empty = await capture((d) => likenessAnalyst({ references: [IMG], description: "  " }, d));
+    expect(empty.text).toBe("No subject description is given: if more than one person is visible, reject with multiple_people_ambiguous.\nAnalyse the 1 attached image(s) and fill in the observation.");
+    const answer = (output: unknown) => ({
+      queryFn: (() => (async function* () {
+        yield { type: "result", subtype: "success", is_error: false, total_cost_usd: 0.001, duration_ms: 5, structured_output: output };
+      })()) as unknown as QueryFn,
+    });
+    const seen: unknown[] = [];
+    const described = await describeFromPhotos({ references: [IMG] }, answer(LIKENESS), (r) => { seen.push(r.name); });
+    expect(described).toEqual(likenessDescription(LIKENESS));
+    expect(described.description).toContain("Hair: short, wavy, receding hairline.");
+    expect(described.distinctive).toEqual(["high bare forehead", "full beard"]);
+    expect(seen).toEqual(["likeness-analyst"]);
+    await expect(describeFromPhotos({ references: [IMG], subject: "x" }, answer({ status: "rejected", rejection: "multiple_people_ambiguous", observation: null }))).rejects.toMatchObject({ text: msg("err.character.photoMultiple") });
+    await expect(describeFromPhotos({ references: [IMG] }, answer({ status: "rejected", rejection: "possible_minor", observation: null }))).rejects.toMatchObject({ text: msg("err.character.photoRejected") });
+    const blank = { ...LIKENESS.observation!, head: { ...LIKENESS.observation!.head, shape: { value: null, confidence: 0 }, foreheadHeight: { value: null, confidence: 0 } }, hair: { ...LIKENESS.observation!.hair, length: { value: null, confidence: 0 }, texture: { value: null, confidence: 0 }, hairline: { value: null, confidence: 0 } }, facialHair: { ...LIKENESS.observation!.facialHair, beard: { value: null, confidence: 0 } }, apparentAge: { value: null, confidence: 0 }, distinctive: [] };
+    await expect(describeFromPhotos({ references: [IMG] }, answer({ status: "ok", rejection: null, observation: blank }))).rejects.toMatchObject({ text: msg("err.character.photoRejected") });
+    expect(likenessDescription(undefined)).toEqual({ description: "", distinctive: [] });
   });
 });

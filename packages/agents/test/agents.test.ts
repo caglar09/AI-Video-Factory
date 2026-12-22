@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AssetPlan } from "@ys/core";
 import {
   AgentError,
+  ViewGateOut,
   artDirector,
   assetGate,
   assetGuess,
@@ -388,6 +389,15 @@ describe("görsel denetçiler", () => {
     expect(result.images).toEqual(["AQ==", "Ag==", "CQ=="]);
     const withoutRefs = await capture((d) => assetGate({ kind: "character", media: "photo", name: "Mina", description: "short dark hair", guess, drawing: img(9) }, d));
     expect(withoutRefs.system).toContain("a candidate character photo without a reference image");
+    // Kart görünümü verilince cevap kusur kodlarını da ister; fotoğraf işi (görünümsüz) eskisi gibi.
+    const view = await capture((d) => assetGate({ kind: "character", media: "photo", name: "Mina", description: "short dark hair", guess, drawing: img(9), view: "rear view" }, d));
+    expect(view.prompt).toContain("Intended view: rear view. List every problem of this view in issues");
+    expect(JSON.stringify(view.options.outputFormat)).toContain("wrong_view");
+    expect(JSON.stringify(withoutRefs.options.outputFormat)).not.toContain("wrong_view");
+    expect(withoutRefs.prompt).not.toContain("Intended view");
+    const vector = await capture((d) => assetGate({ kind: "character", name: "Billy", description: "rider", guess, drawing: img(2), view: "rear view" }, d));
+    expect(vector.prompt).not.toContain("Intended view");
+    expect(ViewGateOut.parse({ recognizable: 8, fidelity: null, limbs: null, defects: [] }).issues).toEqual([]);
   });
 
   it("prop fiziği ajanı adı ve tarifi gönderir", async () => {

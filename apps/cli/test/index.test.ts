@@ -628,6 +628,60 @@ describe("üretim komutları", () => {
     expect((await new ProjectRepo(store).getWork(project.id, completed.id))?.input.budgetUsd).toBe(2);
   });
 
+  it("F6: character new --slot adım adım çizer; select, views, redraw, add-view, accept ve approve eylemleri", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Adım adım");
+    const characters = new CharacterRepository(store);
+    const character = await characters.create({ name: "Mina", description: "Blue jacket" });
+    const started = await cli("character", "new", project.id, "--character", character.id, "--budget", "5", "--slot", "right");
+    expect(started.code, started.fail).toBe(0);
+    const { workId, waitingFor } = JSON.parse(started.out) as { workId: string; waitingFor: string };
+    expect(waitingFor).toBe("main");
+    expect(fake.state.gateways.at(-1)?.generated).toHaveLength(2);
+    const candidates = (await repo.getWork(project.id, workId))!.input.mainCandidates as string[];
+    expect((await cli("character", "select", project.id, workId, "--item", "yok")).fail).toContain("adaylarından");
+    // Ana resim yokken add-view reddedilir; eklenen kutu da kayda girmez.
+    const early = await cli("character", "add-view", project.id, workId, "--label", "early");
+    expect(early.code).toBe(1);
+    expect((await repo.getWork(project.id, workId))!.input.customSlots).toBeUndefined();
+    const selected = await cli("character", "select", project.id, workId, "--item", candidates[0]!);
+    expect(selected.code, selected.fail).toBe(0);
+    expect(JSON.parse(selected.out)).toMatchObject({ waitingFor: "review" });
+    expect(fake.state.gateways.at(-1)?.generated).toHaveLength(1);
+    const views = await cli("character", "views", project.id, workId, "--slot", "back");
+    expect(JSON.parse(views.out)).toMatchObject({ waitingFor: "review" });
+    const redraw = await cli("character", "redraw", project.id, workId, "--slot", "back", "--note", "arms down");
+    expect(redraw.code, redraw.fail).toBe(0);
+    expect(fake.state.gateways.at(-1)?.generated.map(([request]) => request.prompt)).toEqual([expect.stringContaining("Note from the user: arms down.")]);
+    const added = await cli("character", "add-view", project.id, workId, "--label", "on horseback", "--desc", "in profile");
+    expect(added.code, added.fail).toBe(0);
+    expect((await characters.getIdentityCard(character.id))!.slots!.map((slot) => slot.slotId)).toContain("custom-1");
+    const accepted = await cli("character", "accept", project.id, workId, "--slot", "back");
+    expect(JSON.parse(accepted.out)).toMatchObject({ workId, waitingFor: "review" });
+    const approved = await cli("character", "approve", project.id, workId);
+    expect(JSON.parse(approved.out)).toMatchObject({ done: { review: expect.any(String) } });
+    expect((await characters.getIdentityCard(character.id))!.approvedAt).toBeTruthy();
+    const main = await cli("character", "redraw", project.id, workId);
+    expect(JSON.parse(main.out)).toMatchObject({ waitingFor: "main" });
+    expect((await cli("character", "approve", project.id)).fail).toContain("character approve <proje> <iş>");
+    expect((await cli("character", "approve", project.id, "yok")).fail).toContain("Karakter işi bulunamadı");
+    const photo = await repo.createWork(project.id, "photo", { prompt: "x" });
+    expect((await cli("character", "approve", project.id, photo.id)).fail).toContain("Karakter işi bulunamadı");
+    // Bu işin kilidi tutuluyor: eylem uygulanmaz.
+    const lock = await acquireLockForKey(store, `${project.id}/${workId}`, `projects/${project.id}/works/${workId}/lock`);
+    expect((await cli("character", "approve", project.id, workId)).fail).toContain("şu an çalışıyor");
+    await lock();
+    // Aynı karakterin başka işi çalışıyor.
+    const other = await repo.createWork(project.id, "character", { characterId: character.id });
+    const otherLock = await acquireLockForKey(store, `${project.id}/${other.id}`, `projects/${project.id}/works/${other.id}/lock`);
+    expect((await cli("character", "approve", project.id, workId)).fail).toContain("başka bir iş sürüyor");
+    await otherLock();
+    // Bozuk iş kilidi gizlenmez.
+    await store.put(`projects/${project.id}/works/${workId}/lock`, new TextEncoder().encode("{"));
+    expect((await cli("character", "approve", project.id, workId)).code).toBe(1);
+  });
+
   it("PR 64 incelemesi: aynı karakter için başka bir iş sürerken character new / run başlamaz", async () => {
     const store = new FsAssetStore(join(dir, ".data", "assets"));
     const repo = new ProjectRepo(store);
