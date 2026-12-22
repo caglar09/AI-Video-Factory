@@ -26,10 +26,11 @@ export function Menu({ items, label }: { items: readonly MenuItem[]; label?: str
   // Sayfa kayınca sabit duran menü düğmesinden kopar; kapanır.
   useEffect(() => {
     if (!open) return;
-    window.addEventListener("scroll", close, true);
+    const onScroll = (event: Event) => { if (!menu.current!.contains(event.target as Node)) close(); };
+    window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", close);
     return () => {
-      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", close);
     };
   }, [open, close]);

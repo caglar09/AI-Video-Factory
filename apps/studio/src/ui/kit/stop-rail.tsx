@@ -9,9 +9,10 @@ import { TikSimgesi } from "./icons";
 /** done: bitmiş durak. href: verilirse durak açılabilir; sırası gelmemiş durağa verilmez. */
 export interface Stop { id: string; label: string; done?: boolean; href?: string }
 
+/** Tasarımda karakter adımları 26 px'tir; 44 px'lik basma alanını after verir, satırın boyu değişmez. */
 const KINDS = {
-  video: { label: "common.stops.video", line: "basis-6 max-w-[72px]", part: "durak-cizgisi" },
-  character: { label: "common.stops.character", line: "basis-5 max-w-14", part: "adim-cizgisi" },
+  video: { label: "common.stops.video", line: "basis-6 max-w-[72px]", stop: "min-h-11", part: "durak-cizgisi" },
+  character: { label: "common.stops.character", line: "basis-5 max-w-14", stop: "relative after:absolute after:inset-x-0 after:-inset-y-[9px]", part: "adim-cizgisi" },
 } as const;
 
 /** Başlık ve duraklar. 1100 px altında yalnız etkin durağın adı ve "2/4" kalır. */
@@ -24,7 +25,7 @@ export function DurakCizgisi({ title, sub, stops, active, kind = "video", detail
   detailsHref?: string;
 }) {
   const { t } = useI18n();
-  const { label, line, part } = KINDS[kind];
+  const { label, line, stop: size, part } = KINDS[kind];
   const at = stops.findIndex((stop) => stop.id === active);
   return (
     <div className="border-b border-kit-line bg-kit-ground text-kit text-kit-text">
@@ -38,7 +39,7 @@ export function DurakCizgisi({ title, sub, stops, active, kind = "video", detail
             const on = index === at;
             const tone = on ? "font-semibold text-kit-text" : stop.done ? "text-kit-text" : "text-kit-soft";
             const circle = on ? "border-kit-accent bg-kit-accent text-kit-ground" : stop.done ? "border-kit-green bg-kit-green text-kit-ground" : "border-kit-dashed text-kit-soft";
-            const className = `flex min-h-11 items-center gap-2.5 ${tone} ${on ? "" : "max-[1100px]:hidden"}`;
+            const className = `flex items-center gap-2.5 ${size} ${tone} ${on ? "" : "max-[1100px]:hidden"}`;
             const body = (
               <>
                 <span aria-hidden="true" className={`flex size-[26px] flex-none items-center justify-center rounded-full border text-[13px] font-semibold ${circle}`}>{stop.done && !on ? <TikSimgesi /> : index + 1}</span>

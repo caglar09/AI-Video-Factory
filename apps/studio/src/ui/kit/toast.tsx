@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { EylemDugmesi, type KitAction } from "./button";
 
 const SHOW_MS = 8000;
@@ -11,12 +11,15 @@ const SHOW_MS = 8000;
  */
 export function Bildirim({ text, action, onClose }: { text: string | undefined; action?: KitAction; onClose: () => void }) {
   const [held, setHeld] = useState(false);
+  // Ekran arada yeniden çizilse de (iş durumu yoklaması) süre baştan başlamaz.
+  const latest = useRef(onClose);
+  useEffect(() => { latest.current = onClose; });
   useEffect(() => {
     if (!text) { setHeld(false); return; }
     if (held) return;
-    const timer = setTimeout(onClose, SHOW_MS);
+    const timer = setTimeout(() => latest.current(), SHOW_MS);
     return () => clearTimeout(timer);
-  }, [text, held, onClose]);
+  }, [text, held]);
   return (
     <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-4 bottom-6 z-50 flex justify-center max-[1100px]:bottom-24">
       {text && (

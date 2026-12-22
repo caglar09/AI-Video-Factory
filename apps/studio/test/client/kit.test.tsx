@@ -405,6 +405,14 @@ describe("Menu", () => {
       expect(screen.queryByRole("menu")).toBeNull();
     }
   });
+  it("menünün kendi içinde kaydırmak onu kapatmaz", () => {
+    renderIn(<Menu items={[{ label: "Sil", onSelect: () => {} }]} />);
+    fireEvent.click(button("Diğer işlemler"));
+    fireEvent.scroll(screen.getByRole("menu"));
+    expect(screen.getByRole("menu")).toBeTruthy();
+    fireEvent.scroll(document);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
   it("aşağıda yer yoksa yukarı açılır; bütün öğeler kapalıyken de açılır", () => {
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       return (this.getAttribute("role") === "menu" ? { height: 200, width: 150 } : { top: 700, bottom: 740, right: 300 }) as unknown as DOMRect;
@@ -661,6 +669,16 @@ describe("Bildirim", () => {
     fireEvent.blur(button("Geri al"));
     act(() => vi.advanceTimersByTime(8000));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+  it("ekran arada yeniden çizilse de 8 saniyede kapanır", () => {
+    vi.useFakeTimers();
+    const closed = vi.fn();
+    const at = (n: number) => <Bildirim text="Kaydedildi" onClose={() => closed(n)} />;
+    const { rerender } = renderIn(at(1));
+    act(() => vi.advanceTimersByTime(5000));
+    rerender(<LocaleProvider locale="tr">{at(2)}</LocaleProvider>);
+    act(() => vi.advanceTimersByTime(3000));
+    expect(closed.mock.calls).toEqual([[2]]);
   });
   it("eylemsiz bildirim", () => {
     renderIn(<Bildirim text="Kaydedildi" onClose={() => {}} />);

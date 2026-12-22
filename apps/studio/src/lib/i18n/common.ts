@@ -110,7 +110,7 @@ export const commonEn: Record<keyof typeof commonTr, string> = {
   "common.characters.new": "New",
   "common.characters.max": "You can pick up to {n} characters",
   "common.characters.preparing": "Getting ready",
-  "common.characters.incomplete": "Looks missing",
+  "common.characters.incomplete": "Missing looks",
   "common.characters.failed": "Failed",
   "common.characters.failedNote": "{name} could not be prepared.",
   "common.characters.whyFailed": "See why",
