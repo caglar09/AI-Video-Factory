@@ -169,6 +169,34 @@ describe("@ys/pipeline/service edge cases", () => {
     expect(await projects.get(viaEpisode.id)).not.toBeNull();
   });
 
+  it("deleteWorkById: state.json ve kilit en son gider; bozuk kilit silmeyi engellemez; yarım kalırsa iş listede kalır", async () => {
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Sira");
+    const deps = { store, repo, workDirOf: (id: string) => join(rootDir, id), forgetJob: () => undefined, isBusy: async () => false, getJob: () => undefined };
+    const base = (id: string) => `projects/${project.id}/works/${id}/`;
+
+    const partial = await projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 });
+    await store.put(`${base(partial.id)}a.bin`, Buffer.from("1"));
+    await store.put(`${base(partial.id)}b.bin`, Buffer.from("2"));
+    const realDelete = store.delete.bind(store);
+    vi.spyOn(store, "delete").mockImplementation(async (key: string) => { if (key.endsWith("b.bin")) throw new Error("disk"); return realDelete(key); });
+    await expect(deleteWorkById(deps, project.id, partial.id)).rejects.toThrow("disk");
+    expect(await projects.getWork(project.id, partial.id)).not.toBeNull();
+    vi.restoreAllMocks();
+    await deleteWorkById(deps, project.id, partial.id);
+    expect(await store.list(base(partial.id))).toEqual([]);
+
+    const broken = await projects.createWork(project.id, "photo", { prompt: "y", budgetUsd: 1 });
+    await store.put(`${base(broken.id)}lock`, Buffer.from("{bozuk"));
+    await deleteWorkById(deps, project.id, broken.id);
+    expect(await projects.getWork(project.id, broken.id)).toBeNull();
+    expect(await store.list(base(broken.id))).toEqual([]);
+
+    const noCas = await projects.createWork(project.id, "photo", { prompt: "z", budgetUsd: 1 });
+    const bare = Object.create(store, { compareAndSwap: { value: undefined } }) as typeof store;
+    await expect(deleteWorkById({ ...deps, store: bare }, project.id, noCas.id)).rejects.toThrow();
+  });
+
   it("kimlik kartlı karakterler: yalnız gerçekçi modlarda, en çok 4, kart hazırken; girdiye yazılır", async () => {
     const deps = { store, repo, providers: [], startJob: async () => undefined };
     await expect(createNormalEpisode(deps, { topic: "K", motionMode: "vector", cardCharacters: ["x"] })).rejects.toThrow(/gerçekçi|realistic/);

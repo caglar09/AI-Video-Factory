@@ -111,7 +111,7 @@ export function resetJobsHubCache(): void {
 
 /**
  * Seçilen işleri siler. Durum her işte yeniden okunur (liste eskimiş olabilir): yalnız hata, durmuş ve taslak işler
- * silinir; çalışan, onay bekleyen ve biten iş reddedilir. Zaten silinmiş iş başarılı sayılır. Bir işin hatası
+ * silinir; çalışan, onay bekleyen ve biten iş reddedilir. Listede olmayan kimlik "bulunamadı" sayılır (silinmiş de olabilir). Bir işin hatası
  * diğerlerini durdurmaz; her iş için sonuç döner.
  */
 export async function deleteHubItems(locale: Locale, targets: readonly HubDeleteTarget[]): Promise<HubDeleteResult[]> {
@@ -121,14 +121,14 @@ export async function deleteHubItems(locale: Locale, targets: readonly HubDelete
   const results: HubDeleteResult[] = [];
   for (const target of targets) {
     const item = byKey.get(`${target.projectId ?? ""}/${target.id}`);
-    if (!item) { results.push({ id: target.id, ok: true }); continue; }
-    if (!HUB_DELETABLE.includes(item.status)) { results.push({ id: target.id, ok: false, error: translator(locale)("jobs.hub.delete.notAllowed") }); continue; }
+    if (!item) { results.push({ id: target.id, ok: false, title: target.id, error: translator(locale)("jobs.hub.delete.notFound") }); continue; }
+    if (!HUB_DELETABLE.includes(item.status)) { results.push({ id: target.id, ok: false, title: item.title, error: translator(locale)("jobs.hub.delete.notAllowed") }); continue; }
     try {
       if (target.projectId) await deleteWorkById(deps, target.projectId, target.id);
       else await deleteEpisodeById(deps, target.id);
       results.push({ id: target.id, ok: true });
     } catch (error) {
-      results.push({ id: target.id, ok: false, error: formatText(locale, errorText(error)) });
+      results.push({ id: target.id, ok: false, title: item.title, error: formatText(locale, errorText(error)) });
     }
   }
   cache = undefined;

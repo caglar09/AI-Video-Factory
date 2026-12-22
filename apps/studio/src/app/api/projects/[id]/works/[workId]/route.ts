@@ -1,4 +1,5 @@
 import { isLocalizedError, msg } from "@ys/core";
+import { ProjectRepo } from "@ys/pipeline/light";
 import { deleteWorkById, getProjectWorkDetail, handleProjectWorkAction } from "@ys/pipeline/service";
 import { errorResponse, readJson, textResponse } from "../../../../../../lib/api";
 import { episodeBusy, forgetJob, getJob, repo, startJob, store, workDirOf } from "../../../../../../lib/server";
@@ -45,7 +46,9 @@ export async function DELETE(req: Request, ctx: { params: Promise<{ id: string; 
   const { id, workId } = await ctx.params;
   try {
     await deleteWorkById({ store: store(), repo: repo(), workDirOf, forgetJob, isBusy: episodeBusy, getJob }, id, workId);
-    return Response.json({ ok: true });
+    // Otomatik proje son işiyle birlikte gitmiş olabilir; istemci proje sayfasına değil listeye gitsin.
+    const projectGone = !(await new ProjectRepo(store()).get(id).catch(() => null));
+    return Response.json({ ok: true, projectGone });
   } catch (e) {
     const busy = isLocalizedError(e) && e.text.key === "api.busy";
     const invalid = isLocalizedError(e) && (e.text.key === "err.work.invalidId" || e.text.key === "api.badEpisode");

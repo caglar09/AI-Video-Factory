@@ -244,7 +244,8 @@ describe("jobs hub", () => {
       { id: "../kotu" },
     ] });
     const { results } = (await res.json()) as { results: { id: string; ok: boolean; error?: string }[] };
-    expect(results.map((r) => r.ok)).toEqual([true, false, true, true, true, true]);
+    expect(results.map((r) => r.ok)).toEqual([true, false, true, true, false, false]);
+    expect(results[4]).toMatchObject({ title: "already-gone", error: expect.stringContaining("Bulunamadı") });
     expect(results[1]!.error).toContain("Yalnız hatalı");
     expect(await projects.getWork(project.id, failed.id)).toBeNull();
     expect(await projects.getWork(project.id, waiting.id)).not.toBeNull();
@@ -258,7 +259,7 @@ describe("jobs hub", () => {
     await projects.saveWork(stuck);
     vi.spyOn(ProjectRepo.prototype, "deleteWork").mockRejectedValueOnce(new Error("disk"));
     const partial = await (await del({ items: [{ id: stuck.id, projectId: project.id }] })).json() as { results: { ok: boolean; error?: string }[] };
-    expect(partial.results[0]).toMatchObject({ ok: false, error: "disk" });
+    expect(partial.results[0]).toMatchObject({ ok: false, error: "disk", title: expect.any(String) });
   });
 
   it("rejects malformed bulk-delete bodies with 400 and maps unexpected failures to 500", async () => {
@@ -284,8 +285,16 @@ describe("jobs hub", () => {
     server.startJob(work.id, "job.script", []);
     expect((await call(project.id, work.id)).status).toBe(409);
     server.forgetJob(work.id);
-    expect((await call(project.id, work.id)).status).toBe(200);
+    const done = await call(project.id, work.id);
+    expect(done.status).toBe(200);
+    expect(await done.json()).toEqual({ ok: true, projectGone: false });
     expect(await projects.getWork(project.id, work.id)).toBeNull();
+    // Otomatik proje son işiyle gider; yanıt bunu bildirir.
+    const auto = await projects.create("Oto");
+    await projects.update(auto.id, { kind: "auto-video" });
+    await server.repo().save({ id: "ep-auto-gone", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState);
+    const video = await projects.createWork(auto.id, "video", { episodeId: "ep-auto-gone", preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
+    expect(await (await call(auto.id, video.id)).json()).toEqual({ ok: true, projectGone: true });
     vi.spyOn(ProjectRepo.prototype, "getWork").mockRejectedValueOnce(new Error("disk"));
     expect((await call(project.id, work.id)).status).toBe(500);
   });

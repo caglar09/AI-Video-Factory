@@ -43,6 +43,15 @@ describe("DeleteWorkButton", () => {
     expect(router.push).toHaveBeenCalledWith("/projects/p");
   });
 
+  it("goes to the project list when the project vanished with its last job, and asks about atlas files for game assets", async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true, projectGone: true }));
+    renderIn(<DeleteWorkButton projectId="p" workId="w" title="Kılıç" running={false} redirectTo="/projects/p" kind="game-asset" />);
+    ask();
+    expect(screen.getByRole("alertdialog").textContent).toContain("manifest.json");
+    await yes();
+    expect(router.push).toHaveBeenCalledWith("/projects");
+  });
+
   it("shows the server's reason, a generic one for unreadable bodies and for network errors", async () => {
     fetchMock.mockResolvedValueOnce(Response.json({ error: "Önce çalışan iş bitmeli" }, { status: 409 }));
     renderIn(<DeleteWorkButton projectId="p" workId="w" title="Bardak" running={false} />);

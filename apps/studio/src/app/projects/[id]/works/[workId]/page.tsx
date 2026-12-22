@@ -38,7 +38,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
   const characterHref = typeof work.input.characterId === "string" ? `/characters/${encodeURIComponent(work.input.characterId)}` : "/characters";
   const breadcrumb = <nav aria-label={t("projects.breadcrumb")} className="min-w-0 break-words text-sm text-muted [overflow-wrap:anywhere]"><Link className="text-accent" href="/projects">{t("projects.title")}</Link> › <Link className="text-accent" href={`/projects/${id}`}>{project?.name ?? id}</Link> › <span aria-current="page">{title}</span></nav>;
 
-  const del = (running: boolean) => <div className="w-fit"><DeleteWorkButton projectId={id} workId={workId} title={title} running={running} redirectTo={`/projects/${id}`} /></div>;
+  const del = (running: boolean) => <div className="w-fit"><DeleteWorkButton projectId={id} workId={workId} title={title} running={running} kind={work.kind} redirectTo={`/projects/${id}`} /></div>;
 
   if (work.kind === "video") {
     const input = VideoWorkInput.safeParse(work.input);

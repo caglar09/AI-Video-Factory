@@ -167,13 +167,13 @@ describe("jobs board deletion", () => {
   });
 
   it("deletes one job from its detail and keeps the failed ones marked after a partial result", async () => {
-    setup((body) => json({ results: body.items.map((i, n) => (n === 0 && body.items.length === 2 ? { id: i.id, ok: false, error: "kilitli" } : { id: i.id, ok: true })) }));
+    setup((body) => json({ results: body.items.map((i, n) => (n === 0 && body.items.length === 2 ? { id: i.id, ok: false, title: "Job bad", error: "kilitli" } : { id: i.id, ok: true })) }));
     renderIn(<JobsBoard />);
     fireEvent.click(await screen.findByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job bad" }) }));
     fireEvent.click(screen.getByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job new" }) }));
     fireEvent.click(screen.getByRole("button", { name: tr("jobs.hub.delete.selected", { n: 2 }) }));
     await confirmAsk();
-    expect(await screen.findByText(tr("jobs.hub.delete.partial", { ok: 1, failed: 1, reason: "kilitli" }))).toBeTruthy();
+    expect(await screen.findByText(tr("jobs.hub.delete.partial", { ok: 1, failed: 1, reason: "Job bad: kilitli" }))).toBeTruthy();
     expect((screen.getByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job bad" }) }) as HTMLInputElement).checked).toBe(true);
     // Tek iş: ayrıntıdan.
     fireEvent.click(screen.getByRole("button", { name: /Job new/ }));
@@ -201,6 +201,21 @@ describe("jobs board deletion", () => {
     // Silmeden sonra seçim sıradaki işe geçer; onun sorusu kapalı kalır (ikinci tıklama onu silmez).
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(deletes()).toHaveLength(1);
+  });
+
+  it("names game-asset atlases in the bulk question and closes the question when nothing is marked", async () => {
+    const list = [item("g", { kind: "game-asset", status: "error", projectId: "p" }), item("q", { status: "error", projectId: "p" })];
+    vi.stubGlobal("fetch", serve(list));
+    renderIn(<JobsBoard />);
+    const box = await screen.findByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job g" }) });
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: tr("jobs.hub.delete.selected", { n: 1 }) }));
+    expect(screen.getByRole("alertdialog").textContent).toContain(tr("jobs.hub.delete.atlasNote"));
+    fireEvent.click(box);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Job g/ }));
+    fireEvent.click(screen.getByRole("button", { name: tr("work.delete") }));
+    expect(screen.getByRole("alertdialog").textContent).toContain(tr("work.delete.askAtlas", { title: "Job g" }));
   });
 
   it("names the videos in the bulk question, since their files are deleted too", async () => {

@@ -49,4 +49,4 @@ export const HUB_DELETE_MAX = 200;
 
 /** Silinecek işin adresi: iş kaydı için projectId + iş kimliği, projeye bağlanmamış video için yalnız bölüm kimliği. */
 export interface HubDeleteTarget { id: string; projectId?: string }
-export interface HubDeleteResult { id: string; ok: boolean; error?: string }
+export interface HubDeleteResult { id: string; ok: boolean; /** Silinemeyen işin adı (bulunamadıysa kimliği). */ title?: string; error?: string }

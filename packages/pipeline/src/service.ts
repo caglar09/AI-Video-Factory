@@ -83,7 +83,7 @@ import {
 import { episodeRevision } from "./summaries.ts";
 import { exportIdentity } from "./quality.ts";
 import { loadCardCharacter } from "./card-refs.ts";
-import { liveLockForKey } from "./lock.ts";
+import { acquireLockForKey } from "./lock.ts";
 import { getOrCreateGeneralProject, listGallery, ProjectRepo } from "./works.ts";
 import { youtubeInput } from "./youtube.ts";
 import { createYoutubeShorts } from "./youtube-shorts.ts";
@@ -785,20 +785,38 @@ export async function deleteWorkById(deps: DeleteWorkDeps, projectId: string, wo
   const projects = new ProjectRepo(deps.store);
   const work = await projects.getWork(projectId, workId);
   if (!work) throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
-  if (deps.getJob(workId)?.status === "running" || await liveLockForKey(deps.store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`).catch(() => undefined)) {
-    throw new LocalizedError(msg("api.busy"));
+  if (deps.getJob(workId)?.status === "running") throw new LocalizedError(msg("api.busy"));
+  // İş kilidi silme boyunca tutulur: araya giren bir çalıştırma yarım silinmiş işe yazmasın. Kilit dosyası okunamıyorsa
+  // (bozuk kayıt) iş yine silinebilir; bozuk kilit silmenin önünde durmaz. Video işinin bölümü kendi çalışma denetimini yapar.
+  const lockKey = `projects/${projectId}/works/${workId}/lock`;
+  let release: () => Promise<void> = async () => undefined;
+  try {
+    release = await acquireLockForKey(deps.store, `${projectId}/${workId}`, lockKey);
+  } catch (e) {
+    const key = isLocalizedError(e) ? e.text.key : undefined;
+    if (key === "err.lock.busy" || key === "err.lock.contended") throw new LocalizedError(msg("api.busy"));
+    if (key !== "err.lock.invalid") throw e;
   }
   const episodeId = work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
-  if (episodeId) {
-    try {
-      await deleteEpisodeById(deps, episodeId);
-    } catch (e) {
-      // Bölüm zaten silinmişse yalnız iş kaydı kalmıştır; onu aşağıda temizleriz.
-      if ((e as { ysHttpStatus?: unknown })?.ysHttpStatus !== 404) throw e;
+  const stateKey = `projects/${projectId}/works/${workId}/state.json`;
+  try {
+    if (episodeId) {
+      try {
+        await deleteEpisodeById(deps, episodeId);
+      } catch (e) {
+        // Bölüm zaten silinmişse yalnız iş kaydı kalmıştır; onu aşağıda temizleriz.
+        if ((e as { ysHttpStatus?: unknown })?.ysHttpStatus !== 404) throw e;
+      }
     }
+    deps.forgetJob(workId);
+    // Durum dosyası ve kilit en sona kalır: silme yarıda kesilirse iş listede görünür ve yeniden denenebilir.
+    for (const key of await deps.store.list(`projects/${projectId}/works/${workId}/`)) {
+      if (key !== stateKey && key !== lockKey) await deps.store.delete(key);
+    }
+  } finally {
+    await release().catch(() => undefined);
   }
-  deps.forgetJob(workId);
-  for (const key of await deps.store.list(`projects/${projectId}/works/${workId}/`)) await deps.store.delete(key);
+  await deps.store.delete(lockKey);
   await projects.deleteWork(projectId, workId);
 }
 

@@ -9,7 +9,7 @@ import { useI18n } from "../app/locale-provider";
  * İş kaydını silen düğme (iş listesi satırı ve iş sayfası): önce yerinde sorar, onaylanınca siler.
  * `redirectTo` verilirse (iş sayfası) silinince oraya gider, yoksa listeyi yeniler. Çalışan iş silinmez; sunucu da reddeder.
  */
-export function DeleteWorkButton({ projectId, workId, title, running, redirectTo }: { projectId: string; workId: string; title: string; running: boolean; redirectTo?: string }) {
+export function DeleteWorkButton({ projectId, workId, title, running, redirectTo, kind }: { projectId: string; workId: string; title: string; running: boolean; redirectTo?: string; kind?: string }) {
   const { t } = useI18n();
   const router = useRouter();
   const [asking, setAsking] = useState(false);
@@ -26,7 +26,8 @@ export function DeleteWorkButton({ projectId, workId, title, running, redirectTo
         return;
       }
       setAsking(false);
-      if (redirectTo) router.push(redirectTo);
+      const body = (await res.json().catch(() => ({}))) as { projectGone?: boolean };
+      if (redirectTo) router.push(body.projectGone ? "/projects" : redirectTo);
       else router.refresh();
     } catch {
       setError(t("common.actionFailed"));
@@ -39,7 +40,7 @@ export function DeleteWorkButton({ projectId, workId, title, running, redirectTo
     return <button type="button" onClick={() => setAsking(true)} disabled={running} title={running ? t("work.delete.running") : undefined} className="btn-ghost inline-flex items-center gap-1.5 px-3 py-1.5 text-xs hover:text-bad disabled:cursor-not-allowed disabled:opacity-40"><Trash2 size={14} /> {t("work.delete")}</button>;
   }
   return <div role="alertdialog" aria-label={t("work.delete")} className="grid gap-2 rounded-xl border border-bad/50 bg-panel p-3 text-sm">
-    <p>{t("work.delete.ask", { title })}</p>
+    <p>{t(kind === "game-asset" ? "work.delete.askAtlas" : "work.delete.ask", { title })}</p>
     {error && <p role="alert" className="text-xs text-bad">{error}</p>}
     <div className="flex justify-end gap-2">
       <button type="button" className="btn-ghost px-3 py-1" onClick={() => (setAsking(false), setError(undefined))} disabled={pending}>{t("home.delete.no")}</button>
