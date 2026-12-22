@@ -2,8 +2,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { approveCard, CharacterIdentityCard, formatText } from "@ys/core";
 import { getJson, putJson } from "@ys/storage";
-import { CharacterRepository, identityCardKey, libraryCharacterOf } from "../src/characters.ts";
+import { CharacterRepository, identityCardKey, libraryCharacterOf, shakyCardWarning } from "../src/characters.ts";
 import { listLibraryCharacters } from "../src/library.ts";
 import { FsAssetStore } from "@ys/storage";
 
@@ -144,5 +145,94 @@ describe("ortak karakter kaydı", () => {
     expect((await repo.list()).map((item) => item.id)).toEqual([character.id]);
     await expect(repo.linkVector(character.id, "../../bad.svg")).rejects.toThrow("Karakter çizimi bağlantısı geçersiz");
     await expect(repo.linkVector("missing", legacyKey)).rejects.toThrow("Karakter bulunamadı");
+  });
+});
+
+describe("kimlik kartını tek adımda değiştirme", () => {
+  const now = "2026-12-22T00:00:00.000Z";
+  const setup = async () => {
+    const s = store();
+    const repo = new CharacterRepository(s);
+    const character = await repo.create({ name: "Mina", description: "Mavi ceket" });
+    const card = CharacterIdentityCard.parse({ id: "mina-card", characterId: character.id, views: { front: "a" }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+    await repo.saveIdentityCard(character.id, card);
+    return { s, repo, id: character.id, card, key: identityCardKey(character.id) };
+  };
+
+  it("okuduğu kartın üstüne yazar", async () => {
+    const { repo, id } = await setup();
+    expect(await repo.updateIdentityCard(id, (card) => approveCard(card, now))).toMatchObject({ approvedAt: now });
+    expect((await repo.getIdentityCard(id))!.approvedAt).toBe(now);
+  });
+
+  it("karakter kaydı olmayan kartın üstüne yazmaz", async () => {
+    const { s, repo, id, key } = await setup();
+    await s.delete(`library/characters/${id}/character.json`);
+    const before = await s.get(key);
+    await expect(repo.updateIdentityCard(id, (card) => approveCard(card, now))).rejects.toMatchObject({ text: { key: "err.character.notFound" } });
+    expect(await s.get(key)).toEqual(before);
+  });
+
+  it("okuma ile yazma arasında kart değişmişse yazmaz ve null döner", async () => {
+    const { repo, id, card } = await setup();
+    const saved = await repo.updateIdentityCard(id, async (read) => {
+      await repo.saveIdentityCard(id, { ...card, views: { front: "b" } });
+      return approveCard(read, now);
+    });
+    expect(saved).toBeNull();
+    const stored = (await repo.getIdentityCard(id))!;
+    expect(stored.views.front).toBe("b");
+    expect(stored.approvedAt).toBeUndefined();
+  });
+
+  it("olmayan kartı ve okunamayan kartı yazmaz", async () => {
+    const { s, repo, id, key } = await setup();
+    expect(await repo.readIdentityCard(id)).toMatchObject({ id: "mina-card" });
+    for (const broken of ["{", "null", JSON.stringify({ id: "x" })]) {
+      await s.put(key, new TextEncoder().encode(broken));
+      await expect(repo.readIdentityCard(id)).rejects.toThrow("okunamadı");
+      await expect(repo.updateIdentityCard(id, (card) => card)).rejects.toThrow("okunamadı");
+      expect(new TextDecoder().decode((await s.get(key))!)).toBe(broken);
+    }
+    await s.delete(key);
+    expect(await repo.readIdentityCard(id)).toBeNull();
+    await expect(repo.updateIdentityCard(id, (card) => card)).rejects.toThrow("Karakter bulunamadı");
+  });
+
+  it("başka karakterin kartı okunamaz sayılır; kimlik değiştirilemez; CAS'sız depo yazmaz", async () => {
+    const { s, repo, id, card, key } = await setup();
+    await expect(repo.updateIdentityCard(id, (read) => ({ ...read, characterId: "other" }))).rejects.toThrow();
+    await putJson(s, key, { ...card, characterId: "other" });
+    await expect(repo.readIdentityCard(id)).rejects.toThrow("okunamadı");
+    await putJson(s, key, card);
+    const plain = new Proxy(s, { get: (target, name) => (name === "compareAndSwap" ? undefined : Reflect.get(target, name).bind(target)) });
+    await expect(new CharacterRepository(plain).updateIdentityCard(id, (read) => read)).rejects.toThrow();
+  });
+});
+
+describe("onaysız ya da eksik kart uyarısı (CLI ve MCP)", () => {
+  it("onaysız ya da sağ/arka görünüşü olmayan kartın karakterini adıyla söyler; tam onaylı, kullanılamayan ve kartsız olanı söylemez", async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-shaky-")));
+    const characters = new CharacterRepository(store);
+    const now = "2026-12-22T00:00:00.000Z";
+    const make = async (name: string, views: Record<string, string>, approved: boolean) => {
+      const { id } = await characters.create({ name, description: "x" });
+      await characters.saveIdentityCard(id, CharacterIdentityCard.parse({ id: `${id}-c`, characterId: id, views, expressions: [], poses: [], status: "draft", ...(approved ? { approvedAt: now } : {}), createdAt: now, updatedAt: now }));
+      return id;
+    };
+    const full = await make("Tam", { front: "a", side: "b", back: "c" }, true);
+    const partial = await make("Eksik", { front: "a" }, true);
+    const draft = await make("Onaysız", { front: "a", side: "b", back: "c" }, false);
+    const noFront = await make("Önsüz", { back: "c" }, false);
+    const bare = (await characters.create({ name: "Kartsız", description: "x" })).id;
+
+    expect(await shakyCardWarning(store, { characterIds: [full, noFront, bare, "../bozuk"] })).toBeUndefined();
+    expect(await shakyCardWarning(store, {})).toBeUndefined();
+    const warning = await shakyCardWarning(store, { characterIds: [partial, full], characterId: draft });
+    expect(formatText("tr", warning!)).toBe("Eksik, Onaysız: karakter kartı onaysız ya da eksik; yandan ve arkadan çekimlerde karakter kayabilir.");
+    expect(formatText("en", warning!)).toContain("Eksik, Onaysız: the identity card is unapproved or incomplete");
+    // Kartı kalmış, kaydı silinmiş karakter kimliğiyle anılır.
+    await store.delete(`library/characters/${partial}/character.json`);
+    expect(formatText("tr", (await shakyCardWarning(store, { characterId: partial }))!)).toContain(partial);
   });
 });

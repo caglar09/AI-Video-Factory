@@ -1,3 +1,4 @@
+import { translator } from "../../src/lib/i18n";
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -494,5 +495,14 @@ describe("approving an incomplete card", () => {
     await open(withViews({ front: "item-0" }, { approvedAt: "2026-12-22T00:00:00.000Z" }));
     expect(screen.queryByRole("button", { name: tr("character.approve") })).toBeNull();
     expect(screen.getByText(tr("character.ready"))).toBeTruthy();
+  });
+});
+
+describe("card warning texts", () => {
+  it("uses the informal form in Turkish and stays correct for a single missing view in English", () => {
+    const turkish = translator("tr");
+    expect(turkish("character.approveIncomplete", { count: "1" })).not.toMatch(/bilirsiniz/);
+    expect(turkish("form.cards.draftWarning", { names: "Ada" })).not.toMatch(/seçtiniz|bakın\./);
+    expect(translator("en")("character.approveIncomplete", { count: "1" })).not.toMatch(/\b1 views\b/);
   });
 });

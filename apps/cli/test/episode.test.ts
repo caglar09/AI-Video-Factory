@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS } from "@ys/core";
-import type { EpisodeInput, EpisodeState } from "@ys/pipeline/light";
+import { CharacterIdentityCard, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS } from "@ys/core";
+import { CharacterRepository, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore } from "@ys/storage";
 
 /** FFmpeg çalıştırılmaz: sahte execFile istenen çıktı dosyasını yazar. */
@@ -550,5 +550,24 @@ describe("renderDemo", () => {
     };
     await expect(renderDemo(pipeline, store)).rejects.toThrow("oluşturulamadı");
     expect(existsSync(dirname(ffmpeg.calls[0]!.at(-1)!))).toBe(false);
+  });
+});
+
+describe("episode new --card: kart uyarısı", () => {
+  it("onaysız ya da eksik kartlı karakteri stderr'de söyler; bölüm yine oluşur", async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-card-")));
+    const characters = new CharacterRepository(store);
+    const now = "2026-12-22T00:00:00.000Z";
+    const mira = await characters.create({ name: "Mira", description: "x" });
+    await characters.saveIdentityCard(mira.id, CharacterIdentityCard.parse({ id: "mira-card", characterId: mira.id, views: { front: "a" }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now }));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const h = fakePipeline();
+    await episodeCommand(h.pipeline, "new", undefined, { topic: "Kale", motion: "still", card: mira.id }, store);
+    expect(h.calls.create).toHaveLength(1);
+    expect(errors.mock.calls.join(" ")).toContain("Mira: karakter kartı onaysız ya da eksik");
+    errors.mockClear();
+    await episodeCommand(h.pipeline, "new", undefined, { topic: "Kale" }, store);
+    expect(errors).not.toHaveBeenCalled();
   });
 });

@@ -155,7 +155,7 @@ describe("loadCardCharacter ve cardSlots", () => {
     const store = new MemStore();
     await expect(loadCardCharacter(store, "yok")).rejects.toMatchObject({ text: expect.anything() });
     const bare = await new CharacterRepository(store).create({ name: "Boş", description: "kart yok" });
-    await expect(loadCardCharacter(store, bare.id)).rejects.toThrow(/gerçekçi görünümünde henüz görsel yok/);
+    await expect(loadCardCharacter(store, bare.id)).rejects.toThrow(/gerçekçi görünümünde kullanılabilir bir ön görünüş yok/);
     const draft = await putReadyCard(store, "Taslak", { status: "draft" });
     expect((await loadCardCharacter(store, draft.id)).images.length).toBeGreaterThan(0);
   });
@@ -163,7 +163,7 @@ describe("loadCardCharacter ve cardSlots", () => {
     const store = new MemStore();
     const { id } = await putReadyCard(store, "Elif");
     for (const key of [...store.map.keys()].filter((k) => k.startsWith("gallery/blobs/"))) store.map.delete(key);
-    await expect(loadCardCharacter(store, id)).rejects.toThrow(/Elif karakterinin gerçekçi görünümünde henüz görsel yok/);
+    await expect(loadCardCharacter(store, id)).rejects.toThrow(/Elif karakterinin gerçekçi görünümünde kullanılabilir bir ön görünüş yok/);
   });
   it("yalnız yan görünüşün dosyası silinmişse o görsel atlanır, karakter kullanılır; ön görünüş silinirse karakterin adıyla hata verir", async () => {
     const store = new MemStore();
@@ -195,6 +195,17 @@ describe("rankCardImages: sağ ve sol ayrı görünüşler", () => {
   it("tarifteki yön o görünüşü öne alır; genel profil çekiminde sağ önce gelir", () => {
     for (const hint of ["seen from the left", "filmed from his left", "she is facing left", "left profile", "left-side view", "soldan görünüyor", "sola bakıyor"]) expect(first(FOUR, hint)).toBe("left");
     for (const hint of ["seen from the right", "facing right", "right profile", "sağdan görünüyor", "sağa bakıyor", "she stands in profile", "yandan", "seen from the left, then seen from the right"]) expect(first(FOUR, hint)).toBe("right");
+  });
+  it("TR ve EN yön ifadeleri o yönün görünüşünü öne alır", () => {
+    for (const hint of ["sol profil", "sol profilden yakalanır", "Sol yandan", "sola dönük, yandan", "turned to the left", "she is turned to her left", "her left side in profile", "facing screen-left", "soldan çekim", "soldan bakınca", "soldan görünüyor"]) expect([hint, first(FOUR, hint)]).toEqual([hint, "left"]);
+    for (const hint of ["sağ profil", "sağ yandan", "sağa dönük", "turned to the right", "her right side in profile", "facing screen-right", "sağdan çekim"]) expect([hint, first(FOUR, hint)]).toEqual([hint, "right"]);
+  });
+  it("ışığın yönü, yer, kelime parçası ve emin olunamayan ifade yön seçmez", () => {
+    for (const hint of ["from his left a voice calls", "warm light from their left", "soldan içeri giriyor", "soldan vuran ışık, kameraya bakıyor", "soldan ikinci sandalyede", "güneş parasoldan süzülüyor", "soldan", "facing right into the camera", "facing right at the viewer", "sağdan gelen ses", "şemsiyesağa bakan", "masanın sol tarafında", "he turned to the left hand page"]) expect([hint, first(FOUR, hint)]).toEqual([hint, "front"]);
+  });
+  it("yandan çekimde ışığın yönü sol ya da sağ seçtirmez", () => {
+    expect(first([dir("front"), dir("right"), dir("left")], "sol yandan vuran ışık")).toBe("right");
+    expect(first([dir("front"), dir("right"), dir("left")], "sol yandan aydınlatılmış yüz")).toBe("right");
   });
   it("yer ya da hareket anlatan 'left/right/soldan sağa' görünüş yönü sayılmaz", () => {
     for (const hint of ["she stands on the left of the desk", "he walks from left to right", "soldan sağa yürüyor", "sağdan sola geçiyor", "the light comes from the left"]) expect(first(FOUR, hint)).toBe("front");
@@ -247,6 +258,6 @@ describe("yeni kartın yüklenmesi ve referans bütçesi", () => {
   it("önden görünümü kusurlu kart kullanılamaz", async () => {
     const store = new MemStore();
     const { id } = await putSlotCard(store, "Elif", [{ id: "front", color: "#c33", flawed: true }, { id: "right", color: "#3c3" }]);
-    await expect(loadCardCharacter(store, id)).rejects.toThrow(/Elif karakterinin gerçekçi görünümünde henüz görsel yok/);
+    await expect(loadCardCharacter(store, id)).rejects.toThrow(/Elif karakterinin gerçekçi görünümünde kullanılabilir bir ön görünüş yok/);
   });
 });

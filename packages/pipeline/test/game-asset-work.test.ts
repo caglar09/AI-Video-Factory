@@ -325,7 +325,7 @@ it("yalnız önden görünümlü kartla iş başlar; kusurlu görünüm referans
 
   const unusable = await putSlotCard(store, "Villain", [{ id: "back", color: "#33c" }]);
   const other = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["v"], count: 1, styleDescription: "pixel art", characterIds: [unusable.id], maxCostMicroUsd: 100 });
-  await expect(module.stages.brief!(other, {})).rejects.toThrow("Villain karakterinin gerçekçi görünümünde henüz görsel yok");
+  await expect(module.stages.brief!(other, {})).rejects.toThrow("Villain karakterinin gerçekçi görünümünde kullanılabilir bir ön görünüş yok");
   state.input.resolvedPrompts = ["x"];
   await expect(module.stages.generate!({ ...state, input: { ...state.input, characterIds: [unusable.id] } }, {})).rejects.toThrow("Villain karakterinin");
   await expect(module.stages.brief!({ ...state, input: { ...state.input, characterIds: ["yok"] } }, {})).rejects.toThrow("hazır gerçekçi görünümü yok");

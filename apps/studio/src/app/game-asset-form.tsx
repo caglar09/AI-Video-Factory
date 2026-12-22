@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { isCardUsable, stylePackOf, type CharacterIdentityCard, type Msg } from "@ys/core";
-import { shakyCard } from "../lib/card-warning";
+import { isCardShaky, isCardUsable, stylePackOf, type CharacterIdentityCard, type Msg } from "@ys/core";
 import type { WorkActivityEntry, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { useI18n } from "./locale-provider";
 import type { JobView } from "../lib/types";
@@ -184,7 +183,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
           : { status: "draft" });
 
   // Seçili karakterlerden seti eksik ya da onaysız olanlar: tek, satır içi uyarı.
-  const shakyNames = characters.filter((c) => selectedCharacterIds.includes(c.id) && c.identityCard && shakyCard(c.identityCard)).map((c) => c.name).join(", ");
+  const shakyNames = characters.filter((c) => selectedCharacterIds.includes(c.id) && c.identityCard && isCardShaky(c.identityCard)).map((c) => c.name).join(", ");
   return <div className={`grid gap-6 ${initialWork ? "" : "lg:grid-cols-[minmax(0,1fr)_380px]"}`}>
     {!initialWork && <ToolForm onSubmit={(event) => void submit(event)}>
       <StepsStrip steps={["steps.game.list", "steps.game.generate", "steps.game.approve", "steps.game.atlas"]} />

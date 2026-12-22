@@ -38,11 +38,30 @@ export const SHEET = { panelHeight: 768, maxWidth: 2048, quality: 88, perCharact
 export const DEFAULT_REF_LIMIT = 3;
 
 const SIDE = /\b(profile|side view|side-on|from the side|in profile|sideways)\b|yandan|profil/i;
-// Sağ/sol yalnız görünüşü anlatan kalıplardan okunur: "masanın solunda", "soldan sağa yürür" yön istemez.
-const towards = (side: "left" | "right", turkish: string, other: string) =>
-  new RegExp(`\\b(${side} profile|${side}[- ]side view|(seen|viewed|shot|filmed) from (the |his |her |their )?${side}|from (his|her|their) ${side}|facing ${side}|${side}[- ]facing)\\b|${turkish}dan(?!\\s+${other})|${turkish}a bak`, "i");
-const LEFT = towards("left", "sol", "sağa");
-const RIGHT = towards("right", "sağ", "sola");
+/**
+ * Sağ/sol yalnız görünüşü anlatan kalıplardan okunur: "masanın solunda", "soldan sağa yürür", "soldan vuran ışık" yön
+ * istemez. Emin olunamayan ifade (yalın "soldan", "from his left") yönsüz kalır: yanlış yön yüzü referanstan düşürebilir.
+ */
+const towards = (side: "left" | "right", turkish: string) => {
+  const english = [
+    `${side} profile`, `${side}[- ]side view`, `${side} side,? in profile`,
+    `(seen|viewed|shot|filmed) from (the |his |her |their )?${side}`,
+    // "facing right into the camera": buradaki "right" yön değil.
+    `(facing (screen[- ])?${side}|${side}[- ]facing)(?!\\s+(into|at|in front|towards?)\\b)`,
+    `turned to (the |his |her |their )?${side}(?!\\s+(hand|arm|leg|foot|eye|ear|shoulder|of)\\b)`,
+  ].map((pattern) => `${pattern}\\b`);
+  // Türkçe ekler sözcüğe bitişik: sonda sınır aranmaz.
+  const local = [
+    `${turkish} profil`,
+    `${turkish} yandan(?!\\s+(vuran|gelen|düşen|süzülen|aydınlat))`,
+    `${turkish}a (dönük|bak)`,
+    `${turkish}dan (görün|çekim|çekil|bakınca|bakış)`,
+  ];
+  // Baştaki sınır Türkçe harfleri de tanır ("parasoldan" sol sayılmaz).
+  return new RegExp(`(?<![\\p{L}\\p{N}])(${[...english, ...local].join("|")})`, "iu");
+};
+const LEFT = towards("left", "sol");
+const RIGHT = towards("right", "sağ");
 const BACK = /\b(from behind|seen from behind|back to (the )?camera|rear view|walking away|walks? away|turned away)\b|arkadan/i;
 const FRONT = /\b(close-?up|portrait|facing (the )?camera|looks? (at|into) the camera|front view|looking at the camera)\b|yakın plan/i;
 /** Kart ifadeleri (happy, sad, angry, surprised) ve yaygın eş anlamlıları. */

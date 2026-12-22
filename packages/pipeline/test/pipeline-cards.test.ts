@@ -82,9 +82,9 @@ describe("kadro", () => {
     const draft = await new (await import("../src/characters.ts")).CharacterRepository(h.store).create({ name: "Taslak", description: "kart yok" });
     onAgent("castingDirector", () => CAST);
     const id = await h.seed(beforeCast({ cardCharacters: [draft.id] }));
-    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/gerçekçi görünümünde henüz görsel yok/);
+    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/gerçekçi görünümünde kullanılabilir bir ön görünüş yok/);
     // Hata önbellekte kalmaz: kart onaylanınca aynı bölümde yeniden denenir.
-    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/gerçekçi görünümünde henüz görsel yok/);
+    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/gerçekçi görünümünde kullanılabilir bir ön görünüş yok/);
   });
 });
 

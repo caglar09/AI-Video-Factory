@@ -258,7 +258,7 @@ describe("photo work module", () => {
     const noCardCharacter = await new CharacterRepository(s).create({ name: "Ari", description: "Green hat" });
     const noCard = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Ari", characterId: noCardCharacter.id, budgetUsd: 1 }));
     await runWork(s, noCard, module, { until: "prompt" });
-    await expect(runWork(s, noCard, module, { only: "generate" })).rejects.toThrow("Ari karakterinin gerçekçi görünümünde henüz görsel yok");
+    await expect(runWork(s, noCard, module, { only: "generate" })).rejects.toThrow("Ari karakterinin gerçekçi görünümünde kullanılabilir bir ön görünüş yok");
 
     const ghost = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Ghost", characterId: "ghost", budgetUsd: 1 }));
     await runWork(s, ghost, module, { until: "prompt" });

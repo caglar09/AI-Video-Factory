@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { CharacterIdentityCard, type CharacterCardSlot, type CharacterIdentityCard as Card } from "../src/characters.ts";
-import { approveCard, cardSlotsOf, directionRefs, isCardApproved, isCardUsable, isSlotUsable, missingSlots, usableSlotsOf, withCardSlots } from "../src/character-card.ts";
+import { approveCard, cardSlotsOf, directionRefs, isCardApproved, isCardShaky, isCardUsable, isSlotUsable, missingSlots, usableSlotsOf, withCardSlots } from "../src/character-card.ts";
 import { msg } from "../src/messages/index.ts";
 
 const AT = "2026-12-01T00:00:00.000Z";
@@ -87,17 +87,34 @@ describe("yeni kart", () => {
   it("eski on bir görsel tamam ve onaylıysa status ready yazılır", () => {
     expect(approveCard(twelve(), NOW).status).toBe("ready");
   });
-  it("onay yazımdan sonra korunur; eksik tamamlanınca ready olur", () => {
+  it("onay aynı görsellerle yazılınca korunur; karta yeni görsel girince düşer, yeniden onaylanınca ready olur", () => {
     const front = approveCard(withCardSlots(blank(), [view("front", "f")], AT), AT);
+    expect(withCardSlots(front, [view("front", "f")], NOW).approvedAt).toBe(AT);
     const filled = withCardSlots(front, cardSlotsOf(twelve()), NOW);
-    expect(filled.approvedAt).toBe(AT);
-    expect(filled.status).toBe("ready");
+    expect(filled.approvedAt).toBeUndefined();
+    expect(filled.status).toBe("draft");
+    expect(approveCard(filled, NOW).status).toBe("ready");
   });
-  it("eski onaylı kart yazılırken onay zamanı updatedAt'ten taşınır", () => {
-    const card = withCardSlots(legacy(), [...cardSlotsOf(legacy()), view("left", "l")], NOW);
-    expect(card.approvedAt).toBe(AT);
-    expect(card.status).toBe("ready");
-    expect(card.views).toEqual({ front: "f", side: "s", back: "b" });
+  it("onaysız taslak aynı görsellerle yazılınca onaylı sayılmaz", () => {
+    const draft = withCardSlots(blank(), [view("front", "f")], AT);
+    expect(withCardSlots(draft, [view("front", "f")], NOW)).not.toHaveProperty("approvedAt");
+  });
+  it("eski onaylı kart yazılırken onay zamanı updatedAt'ten taşınır; yeni görsel eski onayı da düşürür", () => {
+    const same = withCardSlots(legacy(), cardSlotsOf(legacy()), NOW);
+    expect(same.approvedAt).toBe(AT);
+    expect(same.status).toBe("ready");
+    const added = withCardSlots(legacy(), [...cardSlotsOf(legacy()), view("left", "l")], NOW);
+    expect(added.approvedAt).toBeUndefined();
+    expect(added.status).toBe("draft");
+    expect(added.views).toEqual({ front: "f", side: "s", back: "b" });
+  });
+  it("uyarılacak kart: onaysız ya da sağ/arka görünüşü olmayan; soldan eksikliği sayılmaz", () => {
+    const approved = (...ids: string[]) => approveCard(withCardSlots(blank(), ids.map((id) => view(id, id)), AT), AT);
+    expect(isCardShaky(approved("front", "right", "back"))).toBe(false);
+    expect(isCardShaky(approved("front", "back"))).toBe(true);
+    expect(isCardShaky(approved("front"))).toBe(true);
+    expect(isCardShaky(withCardSlots(blank(), ["front", "right", "back"].map((id) => view(id, id)), AT))).toBe(true);
+    expect(isCardShaky(legacy())).toBe(false);
   });
   it("özel görünüm sonda durur ve eski alanlara yazılmaz", () => {
     const hat: CharacterCardSlot = { slotId: "custom-1", group: "custom", label: "red hat", description: "wearing a red hat", itemId: "h" };

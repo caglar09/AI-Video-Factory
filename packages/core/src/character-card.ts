@@ -61,6 +61,13 @@ export function missingSlots(card: CharacterIdentityCard, set: "angles" | "full"
   return [...directions, ...missing("expression", CARD_EXPRESSIONS), ...missing("pose", CARD_POSES)];
 }
 
+/**
+ * Yandan ve arkadan çekimlerin kayabileceği kart: onaysız ya da sağ/arka görünüşü yok. Soldan görünüm sayılmaz: eski
+ * tam kartlarda yoktur. Stüdyo formları, CLI ve MCP aynı kuralla uyarır.
+ */
+export const isCardShaky = (card: CharacterIdentityCard): boolean =>
+  !isCardApproved(card) || missingSlots(card, "angles").some((id) => id !== "left");
+
 /** Kimliği sabit kalsın diye gönderilen yön referansları: ön, sağ (yoksa sol), arka. */
 export function directionRefs(card: CharacterIdentityCard): CharacterCardSlot[] {
   const usable = new Map(usableSlotsOf(card).filter((s) => s.group === "direction").map((s) => [s.slotId, s]));
@@ -84,10 +91,13 @@ export function withCardSlots(card: CharacterIdentityCard, slots: readonly Chara
     expressions: items("expression"),
     poses: items("pose"),
   };
-  // Eski onaylı kartta onay zamanı yoktu: son yazılış onay anı sayılır.
-  const approvedAt = card.approvedAt ?? (card.status === "ready" ? card.updatedAt : undefined);
+  // Onay, kullanıcının gördüğü görselleri kapsar: karta yeni görsel girince düşer. Eski onaylı kartta onay zamanı
+  // yoktu: son yazılış onay anı sayılır.
+  const { approvedAt: before, ...rest } = card;
+  const seen = new Set(cardSlotsOf(card).map((s) => s.itemId));
+  const approvedAt = slots.every((s) => seen.has(s.itemId)) ? before ?? (card.status === "ready" ? card.updatedAt : undefined) : undefined;
   return {
-    ...card,
+    ...rest,
     ...legacy,
     slots: [...slots],
     ...(approvedAt ? { approvedAt } : {}),

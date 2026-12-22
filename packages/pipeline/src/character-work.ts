@@ -105,6 +105,15 @@ function assignItem(card: IdentityCard, slot: (typeof allSlots)[number], itemId:
   return CharacterIdentityCard.parse(withCardSlots(card, [...cardSlotsOf(card).filter((s) => s.slotId !== slotId), added], new Date().toISOString()));
 }
 
+/** Kartın son hâlinin üstüne yazar: çizim sürerken karta yazılan değişiklik (ör. onay) eski kopyayla ezilmez. */
+async function saveSlot(characters: CharacterRepository, id: string, slot: (typeof allSlots)[number], itemId: string): Promise<IdentityCard> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const saved = await characters.updateIdentityCard(id, (card) => assignItem(card, slot, itemId));
+    if (saved) return saved;
+  }
+  throw new LocalizedError(msg("err.character.cardChanged"));
+}
+
 /** Kusurlu görsel de yuvayı doldurur: yeniden çizim bu aşamanın işi değil. */
 function hasSlot(card: IdentityCard, slot: (typeof allSlots)[number]): boolean {
   return cardSlotsOf(card).some((entry) => entry.slotId === slotIdOf(slot));
@@ -138,7 +147,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
         const characters = new CharacterRepository(deps.store);
         const character = await characters.get(input.characterId);
         if (!character) throw new LocalizedError(msg("err.character.notFound", { id: input.characterId }));
-        let card = await characters.getIdentityCard(character.id);
+        let card = await characters.readIdentityCard(character.id);
         if (!card) {
           const now = new Date().toISOString();
           card = CharacterIdentityCard.parse({ id: character.identityCardId ?? `${character.id}-identity-card`, characterId: character.id, views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
@@ -150,7 +159,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
         const input = CharacterWorkInput.parse(state.input);
         const characters = new CharacterRepository(deps.store);
         const character = await characters.get(input.characterId);
-        const card = await characters.getIdentityCard(input.characterId);
+        const card = await characters.readIdentityCard(input.characterId);
         if (!character || !card) throw new LocalizedError(msg("err.character.notFound", { id: input.characterId }));
         const ids = refIdsOf(character.referenceItemIds, card);
         await imagesFor(deps.store, ids);
@@ -163,7 +172,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
         const agentDeps = workAgentDepsWithActivity(deps.agentDeps, log, "generate");
         const characters = new CharacterRepository(deps.store);
         const character = await characters.get(input.characterId);
-        let card = await characters.getIdentityCard(input.characterId);
+        let card = await characters.readIdentityCard(input.characterId);
         if (!character || !card) throw new LocalizedError(msg("err.character.notFound", { id: input.characterId }));
         const repo = new ProjectRepo(deps.store);
         for (const slot of allSlots) {
@@ -192,8 +201,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
           };
 
           if (bestPassed && bestItemId) {
-            card = assignItem(card, slot, bestItemId);
-            await characters.saveIdentityCard(character.id, card);
+            card = await saveSlot(characters, character.id, slot, bestItemId);
             state.input.identityCardId = card.id;
             state.input.generatedCount = cardSlotsOf(card).length;
             allProgress = { ...slotProgressOf(state) };
@@ -300,8 +308,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
             progress = { attempts: draws, bestItemId, scores: bestScores, passed: bestPassed };
             await saveProgress();
             if (bestPassed && bestItemId) {
-              card = assignItem(card, slot, bestItemId);
-              await characters.saveIdentityCard(character.id, card);
+              card = await saveSlot(characters, character.id, slot, bestItemId);
               state.input.identityCardId = card.id;
               state.input.generatedCount = cardSlotsOf(card).length;
               allProgress = { ...slotProgressOf(state) };
@@ -315,7 +322,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
       },
       review: async (state) => {
         const input = CharacterWorkInput.parse(state.input);
-        const card = await new CharacterRepository(deps.store).getIdentityCard(input.characterId);
+        const card = await new CharacterRepository(deps.store).readIdentityCard(input.characterId);
         // Soldan görünümü bu iş henüz çizmez; eski on bir yuva dolu olmalı.
         const slots = card ? cardSlotsOf(card) : [];
         const groupSize = (group: "expression" | "pose") => slots.filter((s) => s.group === group).length;

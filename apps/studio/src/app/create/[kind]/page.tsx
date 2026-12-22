@@ -1,4 +1,4 @@
-import { WORK_KINDS_BY_ID, type WorkKindId, isCardApproved, isCardUsable, type CharacterIdentityCard } from "@ys/core";
+import { WORK_KINDS_BY_ID, type WorkKindId, isCardApproved, isCardShaky, isCardUsable, type CharacterIdentityCard } from "@ys/core";
 import { stylePackOf } from "@ys/core/styles";
 import { VideoWorkInput } from "@ys/core/video-presets";
 import { CHARACTER_BANK_ID, CharacterRepository, ProjectRepo, listLibraryCharacters, loadStyleSamples, summarizeSeries } from "@ys/pipeline/light";
@@ -83,12 +83,13 @@ export default async function CreateKindPage({
       await Promise.all(
         shared.map(async (character) => {
           const card = await characters.getIdentityCard(character.id);
-          return { id: character.id, name: character.name, usable: isCardUsable(card), draft: !isCardApproved(card) };
+          const draft = !isCardApproved(card);
+          return { id: character.id, name: character.name, usable: isCardUsable(card), draft, partial: !draft && isCardShaky(card!) };
         }),
       )
     )
       .filter((c) => c.usable)
-      .map(({ id, name, draft }) => ({ id, name, ...(draft ? { draft: true } : {}) }));
+      .map(({ id, name, draft, partial }) => ({ id, name, ...(draft ? { draft: true } : {}), ...(partial ? { partial: true } : {}) }));
     const footage = query.kind === "footage";
     const youtube = query.kind === "youtube";
     const motion = query.kind === "motion";

@@ -822,10 +822,16 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
     const item = (id: string, label: string) => ({ id, label, itemId: front.id });
     await repository.saveIdentityCard(ready.id, { id: "r1", characterId: ready.id, views: { front: front.id, side: side.id, back: front.id }, expressions: ["a", "b", "c", "d"].map((x) => item(`e${x}`, x)), poses: ["a", "b", "c", "d"].map((x) => item(`p${x}`, x)), status: "ready", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     await repository.create({ name: "Yalnızca-Adı-Var", description: "x" });
+    const partial = await repository.create({ name: "Eksik-Kart", description: "x" });
+    await repository.saveIdentityCard(partial.id, { id: "p1", characterId: partial.id, views: { front: front.id }, expressions: [], poses: [], status: "draft", approvedAt: new Date().toISOString(), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     const h = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({}) }));
     const cards = JSON.parse(/data-cards="([^"]*)"/.exec(h)![1]!.replaceAll("&quot;", '"')) as { name: string; draft?: boolean }[];
     expect(cards.filter((c) => c.name === "Taslak")).toEqual([expect.objectContaining({ draft: true })]);
     expect(cards.find((c) => c.name === "Hazır-Kart")).not.toHaveProperty("draft");
+    expect(cards.find((c) => c.name === "Hazır-Kart")).not.toHaveProperty("partial");
+    // Eksik setle onaylanan kart da uyarılır (fotoğraf formuyla aynı kural).
+    expect(cards.find((c) => c.name === "Eksik-Kart")).toMatchObject({ partial: true });
+    expect(cards.find((c) => c.name === "Eksik-Kart")).not.toHaveProperty("draft");
     expect(cards.some((c) => c.name === "Yalnızca-Adı-Var")).toBe(false);
   });
 

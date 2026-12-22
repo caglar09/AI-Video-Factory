@@ -121,7 +121,7 @@ export function NewEpisodeForm({
   bank?: VideoCharacter[];
   drawingNeeded?: DrawingNeededCharacter[];
   /** Gerçekçi (raster) modda seçilebilen, kimlik kartı hazır karakterler. */
-  cardOptions?: { id: string; name: string; draft?: boolean }[];
+  cardOptions?: { id: string; name: string; draft?: boolean; partial?: boolean }[];
 }) {
   const router = useRouter();
   const { t, fmt, locale } = useI18n();
@@ -312,7 +312,7 @@ export function NewEpisodeForm({
     pendingInvalid.current = undefined;
   }, [step]);
   const shown = (n: number) => (step === n ? "grid content-start gap-6" : "hidden");
-  const draftNames = cardOptions.filter((c) => c.draft && cardIds.includes(c.id)).map((c) => c.name).join(", ");
+  const shakyNames = cardOptions.filter((c) => (c.draft || c.partial) && cardIds.includes(c.id)).map((c) => c.name).join(", ");
 
   async function submit(form: FormData) {
     if (pack === STYLE_CUSTOM && customStyleDirty) { setError(t("custom.unsaved")); return; }
@@ -559,14 +559,14 @@ export function NewEpisodeForm({
                         disabled={busy || (!on && cardIds.length >= 4)}
                         onChange={() => setCardIds(on ? cardIds.filter((id) => id !== c.id) : [...cardIds, c.id])}
                       />
-                      {c.name}{c.draft && <span className="text-muted"> · {t("form.cards.draftTag")}</span>}
+                      {c.name}{(c.draft || c.partial) && <span className="text-muted"> · {t(c.draft ? "form.cards.draftTag" : "form.cards.partialTag")}</span>}
                     </label>
                   );
                 })}
               </div>
             </fieldset>
           )}
-          {mode !== "vector" && draftNames && <p role="status" className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-xs">{t("form.cards.draftWarning", { names: draftNames })}</p>}
+          {mode !== "vector" && shakyNames && <p role="status" className="rounded-lg border border-warn/40 bg-warn/10 p-3 text-xs">{t("form.cards.draftWarning", { names: shakyNames })}</p>}
           </div>
         </Section>
         </div>

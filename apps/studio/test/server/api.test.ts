@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CharacterIdentityCard, STYLE_CUSTOM, STYLE_PACK_IDS, Timeline, withCardSlots } from "@ys/core";
 import { LocalizedError, msg } from "@ys/core/messages";
 import { JsonlLedger } from "@ys/media-gateway";
-import { addGalleryItem, CharacterRepository, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
-import { FsAssetStore, getJson, putJson } from "@ys/storage";
+import { acquireLockForKey, addGalleryItem, CharacterRepository, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { FsAssetStore, getJson, putJson, type AssetStore } from "@ys/storage";
 import { fakeProvider, lastChild, registry, resetStudio, spawn } from "./fakes.ts";
 
 vi.mock("server-only", () => ({}));
@@ -432,21 +432,80 @@ describe("photo work API", () => {
     expect(await approval.json()).toEqual({ error: "Önce çalışan iş bitmeli" });
   });
 
-  it("names a card without a character record by its id and reports a failed approval write", async () => {
+  const cardFor = (id: string, rest: object = {}) => CharacterIdentityCard.parse({ id: `${id}-card`, characterId: id, views: {}, expressions: [], poses: [], status: "draft", createdAt: "2026-12-22T00:00:00.000Z", updatedAt: "2026-12-22T00:00:00.000Z", ...rest });
+  const swapStore = () => server.store() as Required<AssetStore>;
+  const frontOnly = async (name = "Evliya") => {
     const repository = new CharacterRepository(server.store());
-    const now = new Date().toISOString();
-    const card = CharacterIdentityCard.parse({ id: "orphan-card", characterId: "orphan", views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
-    const read = vi.spyOn(CharacterRepository.prototype, "getIdentityCard").mockResolvedValueOnce(card);
+    const character = await repository.create({ name, description: "Old traveller", stylePack: "flat-explainer" });
+    await repository.saveIdentityCard(character.id, cardFor(character.id, { views: { front: "item-1" } }));
+    return { repository, id: character.id, key: `library/characters/${character.id}/identity-card.json` };
+  };
+
+  it("names a card without a character record by its id and reports a failed approval write", async () => {
+    await putJson(server.store(), "library/characters/orphan/identity-card.json", cardFor("orphan"));
     const refused = await identityCard.POST(post({ status: "ready" }), params({ id: "orphan" }));
     expect(refused.status).toBe(400);
     expect((await refused.json()).error).toContain("orphan");
 
-    const character = await repository.create({ name: "Evliya", description: "Old traveller" });
-    read.mockResolvedValueOnce(withCardSlots(card, [{ slotId: "front", group: "direction", label: "front", itemId: "item-1" }], now));
-    const write = vi.spyOn(CharacterRepository.prototype, "saveIdentityCard").mockRejectedValueOnce(new Error("disk full"));
-    expect((await identityCard.POST(post({ status: "ready" }), params({ id: character.id }))).status).toBe(400);
+    const { id } = await frontOnly();
+    const write = vi.spyOn(swapStore(), "compareAndSwap").mockRejectedValueOnce(new Error("disk full"));
+    expect((await identityCard.POST(post({ status: "ready" }), params({ id }))).status).toBe(400);
     write.mockRestore();
-    read.mockRestore();
+    expect((await identityCard.POST(post({ status: "ready" }), params({ id }))).status).toBe(200);
+  });
+
+  it("refuses approval while a character work started outside Studio (CLI, MCP) holds its lock", async () => {
+    const { repository, id } = await frontOnly();
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("CLI run");
+    const work = await projects.createWork(project.id, "character", { characterId: id, budgetUsd: 1 });
+    const release = await acquireLockForKey(server.store(), `${project.id}/${work.id}`, `projects/${project.id}/works/${work.id}/lock`);
+    const approval = await identityCard.POST(post({ status: "ready" }), params({ id }));
+    expect(approval.status).toBe(409);
+    expect((await repository.getIdentityCard(id))!.approvedAt).toBeUndefined();
+    await release();
+    expect((await identityCard.POST(post({ status: "ready" }), params({ id }))).status).toBe(200);
+  });
+
+  it("does not approve a card that changed between reading and writing", async () => {
+    const { repository, id } = await frontOnly();
+    const swap = swapStore().compareAndSwap.bind(swapStore());
+    const race = vi.spyOn(swapStore(), "compareAndSwap").mockImplementationOnce(async (...args) => {
+      await repository.saveIdentityCard(id, cardFor(id, { views: { front: "item-2" } }));
+      return swap(...args);
+    });
+    const approval = await identityCard.POST(post({ status: "ready" }), params({ id }));
+    race.mockRestore();
+    expect(approval.status).toBe(409);
+    expect((await approval.json()).error).toContain("değişti");
+    const card = (await repository.getIdentityCard(id))!;
+    expect(card.views.front).toBe("item-2");
+    expect(card.approvedAt).toBeUndefined();
+  });
+
+  it("reports an unreadable card instead of replacing it", async () => {
+    const { id, key } = await frontOnly();
+    await server.store().put(key, new TextEncoder().encode("{"), "application/json");
+    const approval = await identityCard.POST(post({ status: "ready" }), params({ id }));
+    expect(approval.status).toBe(400);
+    expect((await approval.json()).error).toContain("okunamadı");
+    expect(new TextDecoder().decode((await server.store().get(key))!)).toBe("{");
+  });
+
+  it("starts a drawn look only from a usable front view and says which one is missing", async () => {
+    const { repository, id } = await frontOnly();
+    const calls = spawn.mock.calls.length;
+    await repository.saveIdentityCard(id, cardFor(id, { views: { back: "item-3" } }));
+    const noFront = await vectorDrawing.POST(post({ confirmed: true }), params({ id }));
+    expect(noFront.status).toBe(409);
+    expect((await noFront.json()).error).toContain("ön görünüş");
+
+    // Ön görünüşün galeri öğesi silinmişse öteki görsellerle yetinilmez.
+    await repository.saveIdentityCard(id, cardFor(id, { views: { front: "gone" } }));
+    const gone = await vectorDrawing.POST(post({ confirmed: true }), params({ id }));
+    expect(gone.status).toBe(409);
+    expect((await gone.json()).error).toContain("gone");
+    expect(spawn.mock.calls.length).toBe(calls);
   });
 
   it("maps shared character API store and validation failures", async () => {
