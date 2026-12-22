@@ -217,7 +217,7 @@ function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, non
         role="group"
         aria-label={t("tools.style.list")}
         data-part="stil-kartlari"
-        className="-m-[3px] grid max-h-[min(506px,calc(100dvh-341px))] min-h-[180px] grid-cols-4 content-start gap-3 overflow-y-auto overscroll-contain p-[3px] max-[1100px]:grid-cols-2"
+        className="grid max-h-[min(506px,calc(100dvh-341px))] min-h-[180px] grid-cols-4 content-start gap-3 overflow-y-auto overscroll-contain max-[1100px]:grid-cols-2"
       >
         {shown.length === 0 && <p className="col-span-full py-10 text-center text-kit-soft">{t("tools.style.empty")}</p>}
         {shown.map((option, at) => {
@@ -236,7 +236,7 @@ function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, non
               onBlur={() => setPlaying(undefined)}
               onMouseEnter={() => !reducedMotion() && setPlaying(option.key)}
               onMouseLeave={() => setPlaying(undefined)}
-              className={`kit-focus relative cursor-pointer overflow-hidden rounded-[14px] bg-kit-field p-0 text-left ${on ? "border-[3px] border-kit-accent" : "border border-kit-line hover:border-kit-line-strong"}`}
+              className={`kit-focus relative cursor-pointer overflow-hidden rounded-[14px] bg-kit-field p-0 text-left -outline-offset-2! ${on ? "border-[3px] border-kit-accent" : "border border-kit-line hover:border-kit-line-strong"}`}
             >
               <Thumb option={option} samples={samples} playing={playing === option.key} />
               <span className="block truncate px-3 py-2.5 font-medium">{name}</span>
