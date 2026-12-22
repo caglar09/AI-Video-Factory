@@ -1,7 +1,7 @@
 import { isMsg, msg, type Msg } from "./messages/index.ts";
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { extractSafeErrorReason, redactFailureRaw } from "./redact.ts";
+import { extractSafeErrorReason, redactFailureRaw, redactSecrets } from "./redact.ts";
 
 export const failurePrompts = new AsyncLocalStorage<readonly (string | undefined)[]>();
 
@@ -18,6 +18,7 @@ export function safeFailureMessage(text: Msg): Msg {
 }
 
 function messageParam(key: string, value: string) {
+  if (key === "status" || key === "agent") return redactSecrets(value);
   if (key === "body") {
     const reason = extractSafeErrorReason(value, 300, true);
     if (reason) return msg("gw.reason", { text: safeFailureRaw(reason) });

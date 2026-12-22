@@ -125,12 +125,12 @@ export function JobsBoard() {
   const countOf = (f: HubFilter) => !counts ? 0 : f === "all" ? counts.total : counts[f];
 
   return <section className="grid gap-4">
-    {projects && <label className="flex w-fit max-w-full flex-wrap items-center gap-2 text-sm">{t("jobs.hub.projectFilter")}
+    {projects && <label className="flex w-fit max-w-full flex-wrap items-center gap-2 text-sm">{t("job-failure.hub.projectFilter")}
       <select className="max-w-full rounded border border-line bg-card px-2 py-1" value={project} onChange={(event) => {
         setProject(event.target.value); setHub(undefined); setLimit(HUB_LIMIT); setAutoId(undefined); setSelectedId(undefined); setPinned(undefined);
       }}>
-        <option value="">{t("jobs.hub.projectsAll")}</option>
-        <option value="projesiz">{t("jobs.hub.projectless")}</option>
+        <option value="">{t("job-failure.hub.projectsAll")}</option>
+        <option value="projesiz">{t("job-failure.hub.projectless")}</option>
         {projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
       </select>
     </label>}
@@ -201,7 +201,7 @@ function JobDetail({ item, outside, busy, onDelete }: { item: HubItem; outside: 
     <p className="text-sm">{summaryLine(item, t)}</p>
     {item.status === "stalled" && <p className="text-sm text-muted">{t("jobs.hub.stalledHelp")}</p>}
     {item.status === "waiting" && <p className="text-sm text-muted">{t("jobs.hub.waitingHelp")}</p>}
-    <div className="flex flex-wrap gap-3 text-sm"><Link className="btn-primary px-3 py-1.5" href={href}>{t(action ? `jobs.hub.action.${action}` : "jobs.hub.open")}</Link>{item.logHref && <Link className="text-accent underline" href={item.logHref}>{t("jobs.hub.openLog")}</Link>}</div>
+    <div className="flex flex-wrap gap-3 text-sm"><Link className="btn-primary px-3 py-1.5" href={href}>{t(action ? `job-failure.hub.action.${action}` : "jobs.hub.open")}</Link>{item.logHref && <Link className="text-accent underline" href={item.logHref}>{t("jobs.hub.openLog")}</Link>}</div>
     {onDelete && (confirm
       ? <div role="alertdialog" aria-label={t("work.delete")} className="grid gap-2 rounded-xl border border-bad/50 p-3 text-sm"><p>{t(item.kind === "game-asset" ? "work.delete.askAtlas" : "work.delete.ask", { title: item.title })}</p><div className="flex justify-end gap-2"><button type="button" className="btn-ghost px-3 py-1" disabled={busy} onClick={() => setConfirm(false)}>{t("home.delete.no")}</button><button type="button" className="btn bg-bad px-3 py-1 text-white hover:brightness-110" disabled={busy} autoFocus onClick={() => void onDelete().then(() => setConfirm(false))}><Trash2 size={14} /> {t("home.delete.yes")}</button></div></div>
       : <button type="button" className="btn-ghost inline-flex w-fit items-center gap-1.5 px-3 py-1.5 text-xs hover:text-bad" onClick={() => setConfirm(true)}><Trash2 size={14} /> {t("work.delete")}</button>)}
@@ -214,6 +214,6 @@ function JobDetail({ item, outside, busy, onDelete }: { item: HubItem; outside: 
 
 function HubStatus({ item, t }: { item: HubItem; t: T }) {
   return item.cardState === "stopped"
-    ? <span className="rounded-full border border-line px-2 py-0.5 text-xs text-muted">{t("jobs.hub.cardStopped")}</span>
+    ? <span className="rounded-full border border-line px-2 py-0.5 text-xs text-muted">{t("job-failure.hub.cardStopped")}</span>
     : <StatusChip status={item.status} />;
 }
