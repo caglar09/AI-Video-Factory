@@ -1,16 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { AGENT_ROLES, approvalCapUsd, PhotoWorkInput, usd, type Capability } from "@ys/core";
+import { AGENT_ROLES, approvalCapUsd, PhotoWorkInput, usd, type Capability, approveCard, CharacterWorkInput } from "@ys/core";
 import { CostApprovalRequiredError, InMemoryLedger, MediaGateway, type PriceRule, type ProviderAdapter, type RouteChoice } from "@ys/media-gateway";
 import { approveCost } from "../src/actions.ts";
 import { estimateEpisode, quoteRequest, remainingPaid } from "../src/estimate.ts";
+import { characterWorkRunning } from "../src/character-jobs.ts";
+import { CharacterRepository } from "../src/characters.ts";
 import { CharacterWorkModule } from "../src/character-work.ts";
 import { GameAssetWorkModule } from "../src/game-asset-work.ts";
 import { enforceMaxBudget } from "../src/service-paths.ts";
 import { approvalFor, costRequestOf, spendLimits } from "../src/cost-approval.ts";
 import { getInboxProject, ProjectRepo, runWork } from "../src/works.ts";
 import { PhotoWorkModule } from "../src/photo.ts";
+import { putSlotCard } from "./card-fixtures.ts";
 import { approveWorkCost, handleProjectWorkAction, validateWorkCreateInput } from "../src/service-studio.ts";
-import { resetFakes } from "./pipeline-fakes.ts";
+import { onAgent, resetFakes } from "./pipeline-fakes.ts";
 import { harness, makeState, MemStore, scene, SCRIPT, STYLE, type Harness } from "./pipeline-harness.ts";
 
 vi.mock("@ys/agents", async (orig) => (await import("./pipeline-fakes.ts")).mockAgents(await orig()));
@@ -375,6 +378,51 @@ describe("iş türlerinin kalan ücretli çağrı sayısı", () => {
     expect(module.paidCalls!(work({ resolvedPrompts: ["a", "b", "c"] }))).toBe(3);
     const output = { index: 0, prompt: "a", fileKey: "k", mimeType: "image/png", providerId: "p", costMicros: 0, cacheHit: false };
     expect(module.paidCalls!(work({ resolvedPrompts: ["a", "b", "c"], photoOutputs: [output, { ...output, index: 1, passed: false }] }))).toBe(2);
+  });
+});
+
+describe("karakter işi: onay beklerken kart ve kilit", () => {
+  it("beklerken kart ve onayı durur, kilit boştadır; onaydan sonra çizerken kilitli, yeni görsel kart onayını düşürür", async () => {
+    const store = new MemStore();
+    const characters = new CharacterRepository(store);
+    const { id, ids } = await putSlotCard(store, "Mina", [{ id: "front", color: "#c33" }]);
+    const approved = await characters.updateIdentityCard(id, (card) => approveCard(card, "2026-12-22T00:00:00.000Z"));
+    onAgent("assetGuess", () => ({ guess: "Mina", confidence: 9 }));
+    onAgent("assetGate", () => ({ recognizable: 9, fidelity: 9, limbs: null, defects: [] }));
+    const running: boolean[] = [];
+    const paidImage = provider("p:paid", PAID, { capabilities: ["t2i", "i2i_multiref"] });
+    const gateway = new MediaGateway({
+      providers: [{ ...paidImage, async generate(...args: Parameters<ProviderAdapter["generate"]>) {
+        running.push(await characterWorkRunning(store, id));
+        return paidImage.generate(...args);
+      } }],
+      store,
+      ledger: new InMemoryLedger(),
+    });
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Onaylı kart");
+    const work = await repo.createWork(project.id, "character", CharacterWorkInput.parse({ characterId: id }));
+    const load = async () => (await repo.getWork(project.id, work.id))!;
+    const run = async () => runWork(store, await load(), CharacterWorkModule({ store, gateway }));
+
+    await run();
+    const waiting = await load();
+    expect(calls).toEqual([]);
+    expect(waiting.waitingFor).toBe("cost");
+    expect(await characterWorkRunning(store, id)).toBe(false);
+    expect(await characters.getIdentityCard(id)).toEqual(approved);
+
+    await approveWorkCost(store, project.id, work.id, waiting.costRequest!.usd);
+    await run();
+    expect((await load()).waitingFor).not.toBe("cost");
+    expect(running.length).toBeGreaterThan(0);
+    expect(running.every(Boolean)).toBe(true);
+    expect(await characterWorkRunning(store, id)).toBe(false);
+    const card = (await characters.getIdentityCard(id))!;
+    expect(card.views.front).toBe(ids.front);
+    expect(card.slots!.length).toBeGreaterThan(1);
+    expect(card.approvedAt).toBeUndefined();
+    expect(card.status).toBe("draft");
   });
 });
 

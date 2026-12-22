@@ -91,6 +91,12 @@ describe("buildFixture", () => {
     expect(items.map((item) => item.id).sort()).toEqual(Object.values(FIXTURE.items).flat().sort());
     for (const item of items) expect(existsSync(join(root, ".data", "assets", item.key)), item.id).toBe(true);
 
+    // Mira'nın kartında "front" gerçekten önden, "back" arkadan görsel.
+    for (const [n, file] of ["y3", "y2", "y1"].entries()) {
+      const view = items.find((item) => item.id === FIXTURE.items.miraViews[n])!;
+      expect(readFileSync(join(root, ".data", "assets", view.key)).equals(readFileSync(join(process.cwd(), "docs", "yeni-arayuz", "html", "resimler", `mira-${file}.jpg`))), file).toBe(true);
+    }
+
     // Projesiz iki fotoğraf sistem projesinde; avlu fotoğrafı iki projede görünür.
     expect((await queryGallery(store, { projectless: true })).items.map((item) => item.id).sort()).toEqual([FIXTURE.items.teapot, FIXTURE.items.cup].sort());
     expect((await queryGallery(store, { projectId: FIXTURE.projects.general })).items.map((item) => item.id)).toEqual([FIXTURE.items.courtyard]);
