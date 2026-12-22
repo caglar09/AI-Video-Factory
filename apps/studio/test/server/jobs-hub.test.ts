@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHARACTER_BANK_ID, CharacterRepository, getInboxProject, ProjectRepo, STAGES, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 import { lastChild, resetStudio } from "./fakes.ts";
 
 vi.mock("server-only", () => ({}));
@@ -95,8 +97,8 @@ describe("jobs hub", () => {
     photo.done = { prompt: "t" } as typeof photo.done;
     await projects.saveWork(photo);
     const hub = await hubLib.loadJobsHub("tr", "all", NOW);
-    expect(hub.items.find((item) => item.id === failedWork.id)).toMatchObject({ status: "error", error: expect.stringContaining("Hikâye yazılamadı") });
-    expect(hub.items.find((item) => item.id === "ep-loose")).toMatchObject({ status: "error", error: expect.stringContaining("Boşta hata") });
+    expect(hub.items.find((item) => item.id === failedWork.id)).toMatchObject({ status: "error", error: "Hikâye yarıda kaldı" });
+    expect(hub.items.find((item) => item.id === "ep-loose")).toMatchObject({ status: "error", error: "Hikâye yarıda kaldı" });
     expect(hub.items.find((item) => item.id === half.id)).toMatchObject({ status: "draft", draftReason: "abandoned" });
     expect(hub.items.find((item) => item.id === gone.id)).toMatchObject({ status: "draft", draftReason: "videoMissing" });
     expect(hub.items.find((item) => item.id === photo.id)).toMatchObject({ status: "draft", draftReason: "abandoned" });
@@ -464,13 +466,15 @@ it("shows a stopped job and a stopped video as stopped after Studio restarts, an
   const episode = (id: string, over: object) => server.repo().save({ id, createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: { style: "t" }, agentCostUsd: 0, ...over } as EpisodeState);
   await episode("ep-stopped", { stoppedAt: "2026-12-22T09:30:00.000Z" });
   await episode("ep-broken", { lastError: { stage: "story", message: "boom", at: "2026-12-22T09:30:00.000Z" } });
+  // Deneme dosyası okunamayan iş (aynı adda klasör) listeyi düşürmez.
+  await mkdir(join(root, ".data/assets/episodes/ep-broken/attempts.json"), { recursive: true });
 
   const hub = await hubLib.loadJobsHub("tr", "all", NOW, 5000);
   const find = (id: string) => hub.items.find((item) => item.id === id)!;
   expect(find(stopped.id)).toMatchObject({ status: "draft", cardState: "stopped", draftReason: "abandoned" });
   expect(find(stopped.id)).not.toHaveProperty("error");
   expect(find("ep-stopped")).toMatchObject({ status: "draft", cardState: "stopped", draftReason: "abandoned" });
-  expect(find("ep-broken")).toMatchObject({ cardState: "error", error: "boom", failureAction: "retry", failureButton: "Tekrar dene" });
+  expect(find("ep-broken")).toMatchObject({ cardState: "error", error: "Hikâye yarıda kaldı", failureAction: "retry", failureButton: "Tekrar dene" });
 
   const inbox = await hubLib.loadJobsHub("tr", "all", NOW, 5000, { project: "projesiz" });
   expect(inbox.items.map(({ id }) => id)).toEqual(expect.arrayContaining([loose.id, "ep-stopped"]));

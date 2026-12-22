@@ -288,11 +288,13 @@ export class MediaGateway {
         // Olaylar yalnız bu listedeki sağlayıcılardan gelir (önbellek de listeyle süzülür).
         const adapter = this.opts.providers.find((candidate) => candidate.id === event.providerId)!;
         const model = (adapter as { model?: unknown }).model;
-        observer({ ...event,
-          model: typeof model === "string" ? model : adapter.id.split(":").at(-1),
-          billing: billingOfAdapter(adapter),
-          priceKnown: priceKnown(adapter.price),
-        });
+        try {
+          observer({ ...event,
+            model: typeof model === "string" ? model : adapter.id.split(":").at(-1),
+            billing: billingOfAdapter(adapter),
+            priceKnown: priceKnown(adapter.price),
+          });
+        } catch { /* Gözlemci hatası sağlayıcı denemesini bozmaz */ }
       }
       try { run.onEvent?.(event); } catch { /* Gözlemci hatası sağlayıcı denemesini bozmaz */ }
       try { this.opts.onEvent?.(event); } catch { /* Gözlemci hatası sağlayıcı denemesini bozmaz */ }
@@ -412,6 +414,8 @@ export class MediaGateway {
         const message = safeFailureRaw(trText(safe)) || trText(msg("gw.unreadableResponse"));
         const diagnostic = failureDiagnostic(error);
         if (error instanceof ContentRejectedError) diagnostic.code ??= "content_rejected";
+        // Kabul edilmiş işin sonucu bulunamadı: bu 404 "böyle bir model yok" demek değildir.
+        if (error instanceof SubmittedJobError && diagnostic.httpStatus === 404) diagnostic.code = "result_missing";
         const raw = diagnostic.raw && safeFailureRaw(diagnostic.raw);
         // İş kabul edildikten sonra düştü: sağlayıcı büyük olasılıkla ücretlendirdi. Tahmin deftere yazılır (tavan doğru
         // kalsın) ve başka sağlayıcıya geçilmez (aynı varlık ikinci kez ödenmesin); hata yukarı çıkar. Rezervasyon

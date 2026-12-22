@@ -192,3 +192,16 @@ it("records cached, over-budget and agent calls with their own outcome, engine a
   ]);
   expect(entries![3]).not.toHaveProperty("agent");
 });
+
+it("reads a file that is not a list as no record, and never overwrites a file it could not read", async () => {
+  const store = await setup();
+  const key = attemptsKey({ id: "episode" });
+  await store.put(key, Buffer.from('{"not":"a list"}'));
+  expect(await readAttempts(store, key)).toBeNull();
+  vi.spyOn(store, "get").mockRejectedValueOnce(new Error("EACCES"));
+  const put = vi.spyOn(store, "put");
+  const writer = await openAttempts(store, key);
+  writer.add({ stage: "voice", outcome: "ok", durationMs: 1 });
+  await writer.flush();
+  expect(put).not.toHaveBeenCalled();
+});

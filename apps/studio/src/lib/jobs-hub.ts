@@ -191,6 +191,8 @@ async function failureOf(
   failure: Parameters<typeof explainStoredFailure>[0],
   locale: Locale,
 ) {
-  const { sentence, action, button } = explainStoredFailure(failure, await readAttempts(storage, attemptsKey(record)), locale);
+  // Okunamayan tek deneme dosyası bütün listeyi düşürmez: cümle yalnız kayıtlı hatadan kurulur.
+  const attempts = await readAttempts(storage, attemptsKey(record)).catch(() => null);
+  const { sentence, action, button } = explainStoredFailure(failure, attempts, locale);
   return { error: sentence, failureAction: action, failureButton: button };
 }

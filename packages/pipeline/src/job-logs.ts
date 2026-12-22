@@ -1,4 +1,4 @@
-import { redactFailureRaw, redactMsg } from "@ys/core";
+import { maskHome, redactFailureRaw, redactMsg } from "@ys/core";
 import { getJson, type AssetStore } from "@ys/storage";
 import { attemptsKey, readAttempts, type AttemptRecord } from "./attempts.ts";
 import type { WorkActivityEntry } from "./state.ts";
@@ -22,7 +22,7 @@ export function safeLogActivity(activity: WorkActivityEntry[], errors = false): 
   return activity.filter((line) => !errors || line.level === "error").map((line) => ({
     ...line,
     msg: redactFailureRaw(line.msg),
-    text: line.text && redactMsg(line.text),
+    text: line.text && maskHome(redactMsg(line.text)),
     model: line.model && redactFailureRaw(line.model),
     provider: line.provider && redactFailureRaw(line.provider),
   }));
@@ -76,7 +76,9 @@ async function readLog(store: AssetStore, source: LogSource, errors: boolean): P
 export async function jobLogs(store: AssetStore, options: { cursor?: string; limit: number; errors: boolean }) {
   const sources = (await jobSources(store)).filter(({ key }) => key > (options.cursor ?? ""));
   const page = sources.slice(0, options.limit);
-  const items = await Promise.all(page.map((entry) => readLog(store, entry, options.errors)));
+  const items = await Promise.all(page.map((entry) =>
+    // Okunamayan tek iş bütün listeyi düşürmez; o iş tek başına istenince hata görünür.
+    readLog(store, entry, options.errors).catch((): JobLog => ({ id: entry.id, projectId: entry.projectId, attempts: null, activity: [] }))));
   return { items: items.filter((item) => item !== null), nextCursor: sources.length > page.length ? page.at(-1)?.key : undefined };
 }
 

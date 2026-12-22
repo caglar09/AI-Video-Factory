@@ -1,4 +1,4 @@
-import { maskSecrets, redactFailureRaw } from "../src/redact.ts";
+import { maskHome, maskSecrets, redactFailureRaw } from "../src/redact.ts";
 
 import {
   extractSafeErrorReason,
@@ -178,4 +178,43 @@ it("maskSecrets masks keys at any depth and leaves lines, numbers and other word
   expect(maskSecrets(msg("err.unknown"))).toEqual({ key: "err.unknown" });
   expect(maskSecrets(msg("gw.http", { status: 401, url: "https://x?key=fake", body: msg("gw.text", { text: "Bearer fake" }) })))
     .toEqual({ key: "gw.http", params: { status: 401, url: "https://x", body: { key: "gw.text", params: { text: "Bearer [gizli]" } } } });
+});
+
+it.each([
+  ["Authorization: Basic dXNlcjpwYXNz rejected", "Authorization: [gizli] rejected"],
+  ["Authorization: Bearer fake.token-1 rejected", "Authorization: [gizli] rejected"],
+  ["Authorization: Key fake-id:fake-secret rejected", "Authorization: [gizli] rejected"],
+  ["Authorization: Token fake-token-1, retry", "Authorization: [gizli], retry"],
+  ["Authorization: ApiKey fake-1; next", "Authorization: [gizli]; next"],
+  ["authorization:basic dXNlcjpwYXNz\nnext line", "authorization:[gizli]\nnext line"],
+  ["PROXY-AUTHORIZATION: BASIC dXNlcjpwYXNz", "PROXY-AUTHORIZATION: [gizli]"],
+  ["authorization=key fake-id:fake-secret end", "authorization=[gizli] end"],
+  ["Authorization: fake-bare-value rejected", "Authorization: [gizli] rejected"],
+  ['Authorization: Digest username="u", response="fake"\nnext line', "Authorization: [gizli]\nnext line"],
+  ['{"Authorization":"Basic dXNlcjpwYXNz","status":401}', '{"Authorization":"[gizli]","status":401}'],
+  ['{"authorization": "Key fake-id:fake-secret"}', '{"authorization": "[gizli]"}'],
+  ['{"headers":{"authorization":["Token fake-token-1"]}}', '{"headers":{"authorization":["[gizli]"]}}'],
+  ["{ authorization: 'Bearer fake-token-1' }", "{ authorization: '[gizli]' }"],
+  ["{ 'x-api-key': 'fake-key-1' }", "{ 'x-api-key': '[gizli]' }"],
+  [String.raw`{\"authorization\":\"Basic dXNlcjpwYXNz\",\"a\":1}`, String.raw`{\"authorization\":\"[gizli]\",\"a\":1}`],
+  [String.raw`{"authorization":"Digest a=\"fake-1\", b=\"fake-2\"","a":1}`, '{"authorization":"[gizli]","a":1}'],
+  ['{"authorization":"Basic dXNlcjpw', '{"authorization":"[gizli]"'],
+])("masks the scheme and the value of the header in %j", (raw, clean) => {
+  expect(redactSecrets(raw)).toBe(clean);
+  // Kayıtlar okunurken yeniden süzülür: ikinci geçiş metni değiştirmez.
+  expect(redactSecrets(clean)).toBe(clean);
+});
+
+it("masks well-known key shapes that were never saved as a key, and leaves ordinary words", () => {
+  const keys = [`ghp_${"a1".repeat(18)}`, `github_pat_${"b2".repeat(20)}`, `hf_${"c3".repeat(17)}`, `r8_${"d4".repeat(18)}`, `AKIA${"E5".repeat(8)}`, `AIza${"f6-".repeat(12)}`];
+  expect(redactSecrets(`rejected ${keys.join(" ")} end`)).toBe(`rejected ${keys.map(() => "[gizli]").join(" ")} end`);
+  expect(redactSecrets("hf_transfer_enabled r8_model AKIA ghp_short")).toBe("hf_transfer_enabled r8_model AKIA ghp_short");
+});
+
+it("hides the name in a home folder path in the technical log only", () => {
+  const raw = String.raw`open /Users/fakeuser/app/a.png /home/fakeuser/b C:\Users\Fake User\c D:/Users/fakeuser/d https://x.test/Users/fakeuser/e`;
+  expect(redactFailureRaw(raw)).toBe(String.raw`open ~/app/a.png ~/b ~\c ~/d https://x.test/Users/fakeuser/e`);
+  expect(redactSecrets("/Users/fakeuser/a.png")).toBe("/Users/fakeuser/a.png");
+  expect(maskHome(msg("gw.failure", { provider: "p", n: 2, error: msg("gw.text", { text: "/home/fakeuser/a" }) })))
+    .toEqual({ key: "gw.failure", params: { provider: "p", n: 2, error: { key: "gw.text", params: { text: "~/a" } } } });
 });

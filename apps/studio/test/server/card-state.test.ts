@@ -22,6 +22,7 @@ it.each([
   [{ httpStatus: 401 }, "Demo rejected the key", "connections", "Fix in Connections"],
   [{ httpStatus: 403 }, "Demo rejected the key", "connections", "Fix in Connections"],
   [{ httpStatus: 404 }, "Demo does not know this model", "other-model", "Try another model"],
+  [{ httpStatus: 404, code: "result_missing" }, "Demo sent an incomplete answer", "retry", "Try again"],
   [{ httpStatus: 413 }, "Demo takes fewer example pictures", "connections", "Fix the limit"],
   [{ httpStatus: 429, time: "15:00" }, "Demo is out of quota until 15:00", "other-model", "Try another model"],
   [{ httpStatus: 429 }, "Demo is out of quota", "other-model", "Try another model"],
@@ -46,6 +47,8 @@ it.each([
 
 it("sanitizes variable text and uses natural fallbacks when a report has no reason or quote", () => {
   expect(explainWorkFailure({ code: "all_failed" }, "en").sentence).toBe("None of your services could do it");
+  expect(explainWorkFailure({ code: "ECONNREFUSED" }, "tr")).toEqual({ sentence: "Servise bağlanılamadı", action: "retry", button: "Tekrar dene" });
+  expect(explainWorkFailure({ code: "ENOTFOUND", repeated: true }, "en")).toEqual({ sentence: "Could not reach the service", action: "connections", button: "Fix in Connections" });
   expect(explainWorkFailure({ code: "budget" }, "en").sentence).toBe("This step goes over your limit");
   expect(explainWorkFailure({ code: "quality_gate" }, "en").sentence).toBe("The result was not good enough");
   expect(explainWorkFailure({ httpStatus: 401, service: "Bearer my-fake-token" }, "en").sentence).not.toContain("my-fake-token");
@@ -83,11 +86,11 @@ it("keeps job-wide outcomes above the last attempt and quotes the refused estima
   expect(explainStoredFailure(stored(msg("gw.noSelected")), null, "en").action).toBe("connections");
 });
 
-it("does not blame an earlier provider failure for a local problem, and falls back to the stored reason", () => {
+it("does not blame an earlier provider failure for a local problem, and names the step when the reason is unknown", () => {
   const attempts = [tried({ providerId: "svc-a", httpStatus: 502 }), tried({ outcome: "ok" })];
   expect(explainStoredFailure(stored(undefined, "ffmpeg exited with code 1"), attempts, "en")).toEqual({ sentence: "FFmpeg failed on this computer", action: "wait", button: "See why" });
   expect(explainStoredFailure(stored(undefined, "ENOSPC: no space left"), attempts, "en").sentence).toBe("Disk failed on this computer");
-  expect(explainStoredFailure(stored(undefined, "boom"), attempts, "en")).toEqual({ sentence: "boom", action: "retry", button: "Try again" });
+  expect(explainStoredFailure(stored(undefined, "boom"), attempts, "en")).toEqual({ sentence: "Generate stopped halfway", action: "retry", button: "Try again" });
   // Yazısız hatada son kayıt da başarısızsa neden odur; hatadan sonraki ve başka adımdaki denemeler sayılmaz.
   expect(explainStoredFailure(stored(undefined, "boom"), [tried({ httpStatus: 401, providerId: "svc-a" }), tried({ at: "2026-12-22T11:00:00.000Z", outcome: "ok" }), tried({ stage: "prompt", outcome: "ok" })], "en").sentence).toBe("svc-a rejected the key");
 });

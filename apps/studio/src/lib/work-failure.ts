@@ -161,9 +161,13 @@ export function explainWorkFailure(input: FailureInput, locale: Locale): Require
   const result = (key: MessageKey, action: FailureAction, button: keyof typeof BUTTONS, extra: Record<string, string> = {}) => ({
     sentence: t(key, { service, reason, ...extra }), action, button: t(BUTTONS[button]),
   });
-  if (/^(ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN)$/.test(code)) return repeated ? result("job-failure.connection", "connections", "connections") : result("job-failure.connection", "retry", "retry");
+  if (/^(ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN)$/.test(code)) {
+    const key = input.service ? "job-failure.connection" : "job-failure.connectionUnknown";
+    return repeated ? result(key, "connections", "connections") : result(key, "retry", "retry");
+  }
   if (status === 408 || /ETIMEDOUT|TIMEOUT/i.test(code) || /timed out|zaman aşımı/i.test(reason)) return result("job-failure.timeout", "retry", "retry");
   if (status === 401 || status === 403) return result("job-failure.key", "connections", "connections");
+  if (code === "result_missing") return result("job-failure.incomplete", "retry", "retry");
   if (status === 404) return result("job-failure.model", "other-model", "model");
   if (status === 413 || code === "reference_limit") return result("job-failure.reference", "connections", "references");
   if (status === 429 || code === "quota") return time ? result("job-failure.quota", "other-model", "model", { time }) : result("job-failure.quotaUnknown", "other-model", "model");
@@ -188,7 +192,8 @@ const WHOLE_JOB = new Set(["no_provider", "paid_fallback_off", "budget", "qualit
 
 /**
  * Kaydedilmiş hatayı ve o adımın denemelerini tek cümle ve tek eyleme çevirir. Hata servis kaynaklı değilse
- * (ör. ffmpeg) önceki bir denemenin hatası suçlanmaz. Tanınmayan hatada kayıttaki kısa neden gösterilir.
+ * (ör. ffmpeg) önceki bir denemenin hatası suçlanmaz. Tanınmayan hatada
+ * yalnız yarıda kalan adım söylenir; kayıttaki neden iş sayfasında ve logda durur.
  */
 export function explainStoredFailure(failure: StoredFailure, attempts: readonly AttemptRecord[] | null, locale: Locale): Required<Failure> {
   const steps = (attempts ?? []).filter((entry) => entry.stage === failure.stage && entry.at <= failure.at);
@@ -196,7 +201,6 @@ export function explainStoredFailure(failure: StoredFailure, attempts: readonly 
   const fromService = /^(gw|agent)\./.test(failure.text?.key ?? "") || steps.at(-1)?.outcome === "failed";
   const last = fromService ? failed.at(-1) : undefined;
   const code = failureCode(failure.text);
-  const summary = workErrorSummaryText(failure, locale);
   const attempt = last && explainWorkFailure({
     httpStatus: last.httpStatus,
     code: last.code,
@@ -207,7 +211,7 @@ export function explainStoredFailure(failure: StoredFailure, attempts: readonly 
   }, locale);
   if (code && WHOLE_JOB.has(code)) {
     const asked = steps.findLast((entry) => entry.outcome === "budget")?.costMicros;
-    return explainWorkFailure({ code, reason: summary, amount: asked ? money(asked / 1_000_000, locale) : undefined }, locale);
+    return explainWorkFailure({ code, reason: workErrorSummaryText(failure, locale), amount: asked ? money(asked / 1_000_000, locale) : undefined }, locale);
   }
   // Tek servis denendiyse onun cümlesi yeter; birden çoğu düştüyse sıra bitmiştir ve neden, sonuncunun cümlesidir.
   const list = failure.text?.params?.list;
@@ -215,5 +219,5 @@ export function explainStoredFailure(failure: StoredFailure, attempts: readonly 
   if (attempt) return attempt;
   const local = /\b(?:ENOSPC|EIO|EROFS)\b/.exec(failure.message)?.[0];
   if (code || local || /ffmpeg/i.test(failure.message)) return explainWorkFailure({ code: code ?? local, stage: failure.stage, service: failure.provider, reason: failure.message }, locale);
-  return { sentence: summary, action: "retry", button: translator(locale)(BUTTONS.retry) };
+  return explainWorkFailure({ stage: failure.stage }, locale);
 }

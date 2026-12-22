@@ -485,5 +485,11 @@ it("keeps the status of a job that failed after it was accepted", async () => {
   const { gateway } = setup([provider("a", { generate: () => afterSubmit("job-1", async () => { throw new HttpError(404, "https://x/result", "gone"); }) })]);
   const events: GatewayEvent[] = [];
   await expect(gateway.generate(img, { policy: { tier: "standard" }, budgetCapMicros: usd(1), onEvent: (event) => events.push(event) })).rejects.toThrow("job-1");
-  expect(events.at(-1)).toMatchObject({ type: "failure", billed: true, httpStatus: 404 });
+  expect(events.at(-1)).toMatchObject({ type: "failure", billed: true, httpStatus: 404, code: "result_missing" });
+});
+
+it("keeps generating when the attempt observer throws", async () => {
+  const { gatewayAttemptObserver } = await import("../src/gateway.ts");
+  const { gateway } = setup([provider("a")]);
+  await expect(gatewayAttemptObserver.run(() => { throw new Error("observer"); }, () => gateway.generate(img, { policy: { tier: "standard" }, budgetCapMicros: usd(1) }))).resolves.toMatchObject({ providerId: "a" });
 });

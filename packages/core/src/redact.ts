@@ -16,6 +16,17 @@ export function stripUrlQuery(text: string): string {
   return text.replace(URL_QUERY_RE, "$1").replace(/(https?:\/\/)[^\s/"'<>@]+@/gi, "$1");
 }
 
+/** Anahtar taşıyan başlık adı ve ayracı: düz, `=`li, JSON, kaçışlı JSON, nesne dökümü ve dizi yazımları. */
+const KEY_HEADER = String.raw`\b((?:proxy-)?authorization|(?:x-|xi-)?api-key)((?:\\*["'])?\s*[:=]\s*(?:\[\s*(?=\\*["']))?)`;
+/** Tırnaklı değer bütünüyle gider; kesilmiş metinde kapanış tırnağı olmayabilir. */
+const QUOTED_HEADER_RE = new RegExp(String.raw`${KEY_HEADER}(\\*["'])(?:(?!\3)(?:\\.|[^\n]))*(?:\3)?`, "gi");
+/** Tırnaksız değerde şema sözü ve ardındaki değer birlikte gider; çok parçalı şemalarda satırın kalanı. */
+const PLAIN_HEADER_RE = new RegExp(String.raw`${KEY_HEADER}(?!\\*["']|\[gizli\]|\[\s*\\*["'])(?:(?:digest|hawk|aws4-[\w-]+)[ \t][^\n]*|(?:(?:basic|bearer|negotiate|ntlm|[\w-]*(?:key|token))[ \t]+)?[^\s,;"'}]+)`, "gi");
+/** Kayıtlı olmasa da biçiminden tanınan anahtarlar (GitHub, Hugging Face, Replicate, AWS, Google). */
+const KNOWN_KEY_RE = /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|(?:hf|r8)_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}\b|AIza[\w-]{30,})/g;
+/** Ev klasörü yolu kullanıcının adını taşır; adresin içindeki /Users/… sayılmaz. */
+const HOME_RE = /(?<![\w.~-])(?:\/(?:Users|home)\/[^\s\\/"'<>:]+|[A-Za-z]:[\\/]+Users[\\/]+[^\\/"'<>:\n]+)/g;
+
 const activeSecrets = new Set<string>();
 let sortedSecrets: string[] = [];
 
@@ -38,8 +49,10 @@ export function setRedactedSecrets(values: Iterable<string>): void {
  */
 export function redactSecrets(text: string): string {
   let out = text
+    .replace(QUOTED_HEADER_RE, "$1$2$3[gizli]$3")
+    .replace(PLAIN_HEADER_RE, "$1$2[gizli]")
     .replace(/\bBearer\s+\S+/gi, "Bearer [gizli]")
-    .replace(/\b(x-api-key|api-key|xi-api-key|authorization)\s*:\s*([^\s,;]+)/gi, "$1: [gizli]")
+    .replace(KNOWN_KEY_RE, "[gizli]")
     .replace(/\bsk[-_][A-Za-z0-9._-]+/g, "[gizli]")
     .replace(/("(?:[^"]*(?:token|key|secret|password|apikey|api_key)[^"]*)"\s*:\s*)"[^"]*(?:"|$)/gi, '$1"[gizli]"')
     .replace(/([A-Za-z0-9_.-]*(?:token|key|secret|password|apikey|api_key))\s*=\s*([^\s,;&]+)/gi, "$1=[gizli]");
@@ -49,12 +62,17 @@ export function redactSecrets(text: string): string {
   return out;
 }
 
-/** Metnin biçimini (satırlar, parametreler) bozmadan yalnız gizli değerleri maskeler: bölümün son hatası için. */
-export function maskSecrets(text: Text): Text {
-  if (typeof text === "string") return redactSecrets(stripUrlQuery(text));
+function mapText(text: Text, mask: (value: string) => string): Text {
+  if (typeof text === "string") return mask(text);
   if (!text.params) return text;
-  return { key: text.key, params: Object.fromEntries(Object.entries(text.params).map(([key, value]) => [key, typeof value === "number" ? value : maskSecrets(value)])) };
+  return { key: text.key, params: Object.fromEntries(Object.entries(text.params).map(([key, value]) => [key, typeof value === "number" ? value : mapText(value, mask)])) };
 }
+
+/** Metnin biçimini (satırlar, parametreler) bozmadan yalnız gizli değerleri maskeler: bölümün son hatası için. */
+export const maskSecrets = (text: Text): Text => mapText(text, (value) => redactSecrets(stripUrlQuery(value)));
+
+/** İndirilip paylaşılabilen teknik logda ev klasörünü "~" yapar. Araçların döndürdüğü gerçek yollar buradan geçmez. */
+export const maskHome = <T extends Text>(text: T): T => mapText(text, (value) => value.replace(HOME_RE, "~")) as T;
 
 function cleanReasonFragment(value: string, maxLen: number): string | undefined {
   const cleaned = redactSecrets(stripUrlQuery(value)).replace(/\s+/g, " ").trim();
@@ -226,7 +244,7 @@ export function redactFailureRaw(raw: string, echoes: readonly (string | undefin
   }
   const marker = PROMPT_ECHO_RE.exec(text);
   if (marker) text = text.slice(0, marker.index);
-  const safe = redactSecrets(stripUrlQuery(text)).trim();
+  const safe = maskHome(redactSecrets(stripUrlQuery(text))).trim();
   return new TextDecoder().decode(new TextEncoder().encode(safe).subarray(0, 4096)).replace(/\uFFFD$/, "");
 }
 

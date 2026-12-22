@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FsAssetStore, putJson } from "@ys/storage";
@@ -42,7 +42,7 @@ it("masks every free-text field again when reading", async () => {
   const log = await jobLog(store, "w", "p");
   expect(JSON.stringify(log)).not.toContain("fake-");
   expect(log?.attempts?.[1]).toMatchObject({ id: "2", outcome: "ok" });
-  const [line] = safeLogActivity([{ at: "t", stage: "s", level: "info", msg: "token=fake-g", text: msg("gw.text", { text: "Bearer fake-h" }), model: "sk-fake-i", provider: "sk-fake-j" }]);
+  const [line] = safeLogActivity([{ at: "t", stage: "s", level: "info", msg: "token=fake-g", text: msg("gw.text", { text: "Bearer fake-h /Users/fake-user/a" }), model: "sk-fake-i", provider: "sk-fake-j" }]);
   expect(JSON.stringify(line)).not.toContain("fake-");
 });
 
@@ -52,6 +52,15 @@ it("treats a damaged attempts file as missing and skips a record deleted while l
   expect((await jobLog(store, "w", "p"))?.attempts).toBeNull();
   await putJson(store, "episodes/ep/state.json", null);
   expect(await jobLogs(store, { limit: 10, errors: false })).toMatchObject({ items: [{ id: "w" }], nextCursor: undefined });
+});
+
+it("keeps listing when one job cannot be read, and reports the failure when that job is asked for", async () => {
+  await work("p", "bad", { activity: [{ at: "t", stage: "s", level: "info", msg: "started" }] });
+  await work("p", "good");
+  // Okunamayan dosya: aynı adda bir klasör her kullanıcıda okuma hatası verir.
+  await mkdir(join(dir, attemptsKey({ id: "bad", projectId: "p" })), { recursive: true });
+  expect(await jobLogs(store, { limit: 10, errors: false })).toMatchObject({ items: [{ id: "bad", attempts: null, activity: [] }, { id: "good" }] });
+  await expect(jobLog(store, "bad", "p")).rejects.toThrow();
 });
 
 it("summarizes attempts by count, errors and the latest call", () => {

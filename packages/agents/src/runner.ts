@@ -130,7 +130,10 @@ async function runStructuredScoped<T>(call: AgentCall<T>, deps: AgentDeps): Prom
   const observer = agentAttemptObserver.getStore();
   if (observer) {
     const previous = deps.onEvent;
-    deps = { ...deps, onEvent: (event) => { observer(event); previous?.(event); } };
+    deps = { ...deps, onEvent: (event) => {
+      try { observer(event); } catch { /* Kayıt hatası biten çağrıyı yeniden denetmez */ }
+      previous?.(event);
+    } };
   }
   const chain = call.modelOverride ? [] : (deps.fallbacks?.[call.name] ?? deps.fallbacks?.[call.name.split(":")[0]!] ?? []);
   try {

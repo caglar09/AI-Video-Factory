@@ -20,7 +20,7 @@ export interface AttemptRecord {
   message?: string;
   raw?: string;
   fallbackTo?: string;
-  /** "budget" satırında yapılmayan çağrının tahminidir; harcama sayılmaz. */
+  /** Deftere yazılan tutarla aynıdır; yalnız "budget" satırında yapılmayan çağrının tahminidir ve harcama sayılmaz. */
   costMicros?: number;
   priceKnown?: boolean;
 }
@@ -32,7 +32,8 @@ export const attemptsKey = (record: { id: string; projectId?: string }) => recor
 /** Dosya yoksa null. Bozuk dosya da null sayılır: teknik kayıt ne işi ne de İşler ekranını durdurur. */
 export async function readAttempts(store: AssetStore, key: string): Promise<AttemptRecord[] | null> {
   try {
-    return await getJson<AttemptRecord[]>(store, key);
+    const records = await getJson<AttemptRecord[]>(store, key);
+    return Array.isArray(records) ? records : null;
   } catch (error) {
     if (error instanceof SyntaxError) return null;
     throw error;
@@ -44,7 +45,9 @@ const FLUSH_MS = 2000;
 
 /** İş kilidinin sahibi yazar. Depo atomik yayınlar; kesilen yazma önceki dosyayı bozmaz. */
 export async function openAttempts(store: AssetStore, key: string) {
-  let records = await readAttempts(store, key) ?? [];
+  // Okunamayan (bozuk değil) dosyanın üstüne yazılmaz: eski kayıt kaybolmasın, iş de bu yüzden durmasın.
+  let writable = true;
+  let records = await readAttempts(store, key).catch(() => { writable = false; return null; }) ?? [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   let tail = Promise.resolve();
   let dirty = false;
@@ -53,7 +56,7 @@ export async function openAttempts(store: AssetStore, key: string) {
     clearTimeout(timer);
     timer = undefined;
     const writing = tail.then(async () => {
-      if (!dirty) return;
+      if (!dirty || !writable) return;
       dirty = false;
       try {
         await putJson(store, key, records);
