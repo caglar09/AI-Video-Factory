@@ -389,7 +389,11 @@ export function NewEpisodeForm({
         const n = STEPS.findIndex((id) => id === el.closest("[data-step]")?.getAttribute("data-step"));
         if (n >= 0 && n !== step) setStep(n);
       }}
-      onChange={scheduleEstimate}
+      onChange={() => {
+        scheduleEstimate();
+        // Özet adımında bütçe gibi bir değer değişince özet de güncellenir.
+        if (step === STEPS.length - 1) setSummary(readSummary());
+      }}
       className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]"
     >
       <div className="grid content-start gap-6">

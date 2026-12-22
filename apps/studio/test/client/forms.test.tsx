@@ -693,6 +693,17 @@ describe("ModelsForm", () => {
       await act(async () => void fireEvent.click(screen.getByRole("button", { name: /5\. / })));
     };
 
+    it("PR 64 incelemesi: özet adımında bütçe değişince özetteki bütçe de güncellenir", async () => {
+      mockApi();
+      renderIn(<NewEpisodeForm />);
+      fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Konu" } });
+      await goSummary();
+      expect(screen.getByTestId("summary").textContent).toContain("20");
+      fireEvent.change(field<HTMLInputElement>("budgetUsd"), { target: { value: "37" } });
+      expect(screen.getByTestId("summary").textContent).toContain("37");
+      expect(screen.getByTestId("summary").textContent).not.toContain("20.00");
+    });
+
     it("sunucu isteği reddedince formdaki değerler korunur, ikinci basış yeniden gönderir; çift tık tek istek atar", async () => {
       let attempt = 0;
       const api = mockApi({ create: () => (++attempt === 1 ? json({ error: "reddedildi" }, 400) : json({ id: "ep-1" })) });
