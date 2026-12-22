@@ -462,7 +462,25 @@ describe("photo work API", () => {
     expect(approval.status).toBe(409);
     expect((await repository.getIdentityCard(id))!.approvedAt).toBeUndefined();
     await release();
+    // Onay durağında bekleyen seçmeli iş, kart buradan onaylanınca biter.
+    work.waitingFor = "review";
+    await projects.saveWork(work);
     expect((await identityCard.POST(post({ status: "ready" }), params({ id }))).status).toBe(200);
+    expect((await projects.getWork(project.id, work.id))!).toMatchObject({ done: { review: expect.any(String) } });
+    expect((await projects.getWork(project.id, work.id))!.waitingFor).toBeUndefined();
+  });
+
+  it("F6: karakter işi eylemi iş ucundan çalışır; eksik ya da bozuk eylem açık hata verir", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Character actions API");
+    const { id } = await frontOnly("Mina");
+    const work = await projects.createWork(project.id, "character", { characterId: id, slots: [] });
+    const route = await import("../../src/app/api/projects/[id]/works/[workId]/route.ts");
+    const added = await route.POST(post({ action: "add-slot", label: "on horseback" }), params({ id: project.id, workId: work.id }));
+    expect(added.status).toBe(200);
+    expect(await added.json()).toMatchObject({ slotId: "custom-1" });
+    const bad = await route.POST(post({ action: "generate-slots", slots: ["nose"] }), params({ id: project.id, workId: work.id }));
+    expect(bad.status).toBe(400);
   });
 
   it("does not approve a card that changed between reading and writing", async () => {
