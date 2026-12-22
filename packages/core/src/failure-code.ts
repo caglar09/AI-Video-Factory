@@ -8,7 +8,7 @@ const CODES: Record<string, readonly string[]> = {
     "gw.noFiles", "gw.emptyHttp", "gw.gemini.noImage", "gw.gemini.noImageText", "gw.gemini.noAudio", "gw.veo.noVideo", "gw.omni.noVideo",
     "gw.omniroute.noImage", "gw.openai.noImage", "gw.openai.noAudio", "gw.openai.noVideo", "agent.noResult", "agent.acpStop", "err.photo.noOutput",
   ],
-  content_rejected: ["gw.fal.contentRejected", "gw.fal.nsfw", "gw.gemini.blocked"],
+  content_rejected: ["gw.fal.contentRejected", "gw.fal.nsfw", "gw.gemini.blocked", "err.character.photoRejected", "err.character.photoMultiple"],
   reference_limit: ["gw.codex.refs", "err.photo.maxRefs"],
   no_provider: ["gw.noProvider", "gw.noSelected", "agent.routingMissing", "agent.acpMissing", "agent.openaiMissing"],
   paid_fallback_off: ["gw.paidFallbackOff", "gw.allFailed.paidOff"],

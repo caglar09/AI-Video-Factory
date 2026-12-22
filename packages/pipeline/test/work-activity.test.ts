@@ -459,9 +459,11 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     };
 
     const work = await repo.createWork(project.id, "character", { characterId: char.id, budgetUsd: 1 });
-    await expect(runWork(store, work, CharacterWorkModule({ store, gateway, agentDeps }))).rejects.toThrow();
+    // Kusurlu görünüm işi durdurmaz: en iyi deneme işaretli olarak karta girer, iş biter.
+    await runWork(store, work, CharacterWorkModule({ store, gateway, agentDeps }));
     expect(work.activity?.some((e) => e.level === "warn" && e.text?.key === "log.work.qcFail")).toBe(true);
-    expect(work.lastError?.text?.key).toBe("err.character.qualityGate");
+    expect(work.activity?.some((e) => e.level === "warn" && e.text?.key === "log.character.slotFlagged")).toBe(true);
+    expect(work.lastError).toBeUndefined();
   });
 
   it("detects stalled works once heartbeat threshold passes without auto-restarting", () => {

@@ -105,8 +105,42 @@ export const CharacterIdentityCard = z.object({
 });
 export type CharacterIdentityCard = z.infer<typeof CharacterIdentityCard>;
 
+/** Karakter işinin seçmeli akışındaki sınırlar (§7.4). */
+export const CHARACTER_SLOT_LIMITS = { custom: 6, label: 40, description: 200, note: 300 } as const;
+/** Kartın çizilebilen kutuları: dört yön, dört ifade, dört poz ve en çok altı özel görünüm. */
+export const CHARACTER_SLOT_ID = /^(front|right|left|back|expression-[1-4]|pose-[1-4]|custom-[1-6])$/;
+const SlotId = z.string().regex(CHARACTER_SLOT_ID);
+const SlotNote = z.string().trim().max(CHARACTER_SLOT_LIMITS.note);
+
+/** Kullanıcının yazdığı özel görünüm (çizilmeden önce iş girdisinde durur). */
+export const CustomSlotSpec = z.object({
+  slotId: z.string().regex(/^custom-[1-6]$/),
+  label: z.string().trim().min(1).max(CHARACTER_SLOT_LIMITS.label),
+  description: z.string().trim().max(CHARACTER_SLOT_LIMITS.description).optional(),
+});
+export type CustomSlotSpec = z.infer<typeof CustomSlotSpec>;
+
 export const CharacterWorkInput = z.object({
   characterId: CharacterId,
+  /**
+   * Seçmeli akış: verilirse iş `main` (aday seç), `views` (kutuları seç) ve `review` (onayla) duraklarında bekler ve yalnız
+   * istenen kutuları çizer. Verilmezse (eski CLI, MCP, eski iş) bugünkü gibi durmadan on bir görselin tamamı çizilir.
+   */
+  slots: z.array(SlotId).max(18).optional(),
+  /** Ana resim adayları (galeri kimlikleri); iş yazar. */
+  mainCandidates: z.array(z.string().min(1)).optional(),
+  /** Ana resim (önden görünüm). Açılışta verilirse aday çizilmez: o görsel önden görünüm olur. */
+  mainItemId: z.string().min(1).optional(),
+  /** Kaç aday olmalı: `redraw-main` iki artırır; iş yazar. */
+  mainTarget: z.number().int().min(0).optional(),
+  mainNote: SlotNote.optional(),
+  customSlots: z.array(CustomSlotSpec).max(CHARACTER_SLOT_LIMITS.custom).optional(),
+  /** Yeniden çizilecek kutular ve notları; çizilince silinir. */
+  redraw: z.record(z.string(), z.object({ note: SlotNote.optional() })).optional(),
+  /** Kutunun kaçıncı yeniden çizimi (galeri etiketi ve önbellek için). */
+  slotRounds: z.record(z.string(), z.number().int().min(0)).optional(),
+  /** Fotoğrafta birden çok kişi çıktı: kullanıcının yazdığı tarif, kişiyi seçmek için benzerlik ajanına gider. */
+  describe: z.literal("pending").optional(),
   budgetUsd: z.number().finite().positive().optional(),
   tier: z.enum(["economy", "standard", "premium"]).default("economy"),
   providerId: z.string().optional(),

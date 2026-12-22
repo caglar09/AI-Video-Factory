@@ -51,7 +51,7 @@ import {
   type EpisodeRepo,
 } from "./actions.ts";
 import { importArchiveImage } from "./archive.ts";
-import { CHARACTER_CARD_IMAGES } from "./character-work.ts";
+import { characterDrawCount } from "./character-work.ts";
 import { loadCustomStyle } from "./custom-styles.ts";
 import { saveNarrationEdit, undoNarrationEdit } from "./editing.ts";
 import {
@@ -629,6 +629,9 @@ export interface EstimateRequestBody {
   providerId?: string;
   fallbackProviderIds?: unknown;
   agentModels?: unknown;
+  /** Karakter işi: seçilen kutular ve hazır ana resim (yoksa on bir görsel sayılır). */
+  slots?: unknown;
+  mainItemId?: unknown;
 }
 
 /** Görsel üreten işlerin (fotoğraf, karakter, oyun görseli, 3D) tahmini. Fiyat bilinmiyorsa tutar `null`dır, sıfır değil. */
@@ -652,7 +655,11 @@ const strings = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((x)
 function imageWorkShape(body: EstimateRequestBody): { count: number; refCount: number; tier: BudgetTier; quality: "draft" | "standard" | "hero" } {
   const tier = BudgetTier.catch("economy").parse(body.tier);
   const charIds = new Set([...strings(body.characterIds), ...strings([body.characterId])]);
-  if (body.kind === "character") return { count: CHARACTER_CARD_IMAGES, refCount: 1, tier, quality: "standard" };
+  if (body.kind === "character") {
+    const slots = Array.isArray(body.slots) ? strings(body.slots) : undefined;
+    const mainItemId = typeof body.mainItemId === "string" && body.mainItemId ? body.mainItemId : undefined;
+    return { count: characterDrawCount({ ...(slots ? { slots } : {}), ...(mainItemId ? { mainItemId } : {}) }), refCount: 1, tier, quality: "standard" };
+  }
   if (body.kind === "game-asset") {
     return { count: Math.max(1, Math.min(64, Math.trunc(Number(body.count)) || 1)), refCount: charIds.size, tier: "economy", quality: "standard" };
   }
