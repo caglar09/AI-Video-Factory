@@ -148,6 +148,7 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
     fireEvent.click(screen.getByLabelText(tr("config.openai.cap.t2i")));
     fireEvent.click(screen.getByLabelText(tr("config.openai.cap.tts")));
     fireEvent.click(screen.getByLabelText(tr("config.openai.cap.i2i")));
+    fireEvent.change(screen.getByLabelText(new RegExp(tr("config.openai.i2iMaxRefs"))), { target: { value: "1" } });
     fireEvent.click(screen.getByLabelText(tr("config.openai.cap.video")));
     fireEvent.change(screen.getByLabelText(tr("config.openai.videoModel")), { target: { value: "wan" } });
     fireEvent.change(screen.getByLabelText(tr("config.openai.t2iModel")), { target: { value: "flux" } });
@@ -186,6 +187,7 @@ describe("OpenAI-compatible providers in Studio UI and ModelPicker", () => {
       videoPerSec: 100_000,
     });
     expect(sent.providers[0]!.qualityPrior).toBe(0.85);
+    expect((sent.providers[0] as unknown as { capabilities: Record<string, unknown> }).capabilities).toMatchObject({ i2i: true, i2iMaxRefs: 1 });
     expect(sent.secrets).toEqual({ OPENAI_COMPAT_KEY__OLLAMA: "sk-draft" });
 
     // Kaydedilmiş kart render edilince: Save key / Unset key ve kayıtlı kart silme (t2i + tts fetchedList yokken list=undefined)

@@ -655,6 +655,24 @@ describe("ShotsTab", () => {
     expect((screen.getByRole("button", { name: `${tr("prod.pickFailed")} (1)` }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("çekim ayrıntısı: referans planı ve kimlik puanları (gerçekçi mod)", () => {
+    const state = shotsState({
+      refPlans: { sh1: { mode: "sheet", limit: 1, sent: 1, items: ["Elif: sheet"], locationDropped: true } },
+      qa: {
+        sh1: { score: 4, issues: [], attempts: 2, passed: false, identity: [{ name: "Elif", present: true, score: 4 }, { name: "Kaan", present: false, score: 10 }] },
+        sh2: { score: 9, issues: [], attempts: 1, passed: true, identity: [{ name: "Elif", present: false, score: 10 }] },
+      },
+    });
+    const { container } = renderIn(<ShotsTab data={makeData(state)} busy={false} act={okAct()} />);
+    fireEvent.click(container.querySelector('img[alt="sh1"]')!.closest("button")!);
+    expect(screen.getByTestId("ref-plan").textContent).toContain(tr("shots.refs.sheet", { sent: 1, limit: 1 }));
+    expect(screen.getByTestId("ref-plan").textContent).toContain("Elif: sheet");
+    expect(screen.getByTestId("identity-scores").textContent).toBe("Elif 4/10");
+    fireEvent.click(screen.getByRole("button", { name: "→" }));
+    expect(screen.queryByTestId("ref-plan")).toBeNull();
+    expect(screen.getByTestId("identity-scores").textContent).toBe("—");
+  });
+
   it("çekim ayrıntısı: açılır, oklarla gezilir, Esc ve arka planla kapanır", () => {
     const { container } = renderIn(<ShotsTab data={makeData(shotsState())} busy={false} act={okAct()} />);
     const open = (id: string) =>

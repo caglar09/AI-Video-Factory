@@ -18,6 +18,8 @@ export interface OpenAiDraft {
   tts: boolean;
   video: boolean;
   i2i: boolean;
+  /** i2i'de bir istekte en çok kaç referans resim (boş = varsayılan 3). */
+  i2iMaxRefs?: string;
   chatModelsText: string;
   t2iModel: string;
   ttsModel: string;
@@ -80,6 +82,7 @@ function toDraft(item: OpenAiProviderView, index: number): OpenAiDraft {
     tts: Boolean(item.capabilities.tts),
     video: Boolean(item.capabilities.video),
     i2i: Boolean(item.capabilities.i2i),
+    i2iMaxRefs: item.capabilities.i2iMaxRefs ? String(item.capabilities.i2iMaxRefs) : "",
     chatModelsText: (item.models.chat ?? []).join(", "),
     t2iModel: [item.models.t2i, ...(item.models.t2iMore ?? [])].filter(Boolean).join(", "),
     ttsModel: [item.models.tts, ...(item.models.ttsMore ?? [])].filter(Boolean).join(", "),
@@ -136,7 +139,7 @@ export function buildProviderPayload(draft: OpenAiDraft, badPriceMessage: string
     label: draft.label.trim(),
     baseUrl: draft.baseUrl.trim(),
     enabled: draft.enabled,
-    capabilities: { chat: draft.chat, t2i: draft.t2i, tts: draft.tts, video: draft.video, ...(draft.t2i && draft.i2i ? { i2i: true } : {}) },
+    capabilities: { chat: draft.chat, t2i: draft.t2i, tts: draft.tts, video: draft.video, ...(draft.t2i && draft.i2i ? { i2i: true, ...(Number.isInteger(Number(draft.i2iMaxRefs)) && Number(draft.i2iMaxRefs) >= 1 && Number(draft.i2iMaxRefs) <= 10 ? { i2iMaxRefs: Number(draft.i2iMaxRefs) } : {}) } : {}) },
     models: {
       ...(chat.length > 0 ? { chat } : {}),
       ...(t2iFirst ? { t2i: t2iFirst } : {}),
@@ -496,6 +499,22 @@ export function OpenAiProvidersSection({
                   )}
                 </div>
                 {draft.t2i && draft.i2i && <p className="text-xs text-muted">{t("config.openai.i2i.hint")}</p>}
+                {draft.t2i && draft.i2i && (
+                  <label className="flex items-center gap-1.5 text-xs">
+                    <span>{t("config.openai.i2iMaxRefs")}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10}
+                      className="w-16 rounded border border-line px-1 py-0.5"
+                      value={draft.i2iMaxRefs ?? ""}
+                      placeholder="3"
+                      disabled={!!busy || shellLocked}
+                      onChange={(e) => updateDraft(draft.uid, { i2iMaxRefs: e.target.value })}
+                    />
+                    <span className="text-muted">{t("config.openai.i2iMaxRefs.hint")}</span>
+                  </label>
+                )}
 
                 {draft.chat && (
                   <div className="grid gap-1.5">

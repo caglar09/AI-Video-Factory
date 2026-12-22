@@ -866,3 +866,7 @@ Sabit aylık en düşük senaryo: **~$0–25** (Claude Max mevcut, ElevenLabs ge
 Stüdyonun foto, karakter, oyun varlığı ve 3D araçlarıyla genişletilmesi için bkz. [MEDYA_STUDYOSU_PLANI.md](MEDYA_STUDYOSU_PLANI.md).
 
 Faz 0, mevcut video hattını değiştirmeden kalıcı proje/iş türü kayıtlarını, ortak galeri şemasını ve Studio Araçlar kataloğunu ekler. İş yürütme kaydı `work` adını kullanır; Studio `job` kavramı CLI alt süreci olarak kalır. Kilit desteği Faz 1'e ertelenmiştir; bu fazın `runWork` yürütücüsü kilitsizdir.
+
+## Gerçekçi karakterli videolar (kimlik kartı)
+
+Raster modlarda (`still`, `mixed`, `animated`) kimlik kartı hazır karakterler bölüme seçilir; kadroya yeniden çizilmeden girer ve her karenin referansları karttan gelir (`card-refs.ts`). Referans sayısı ilk yönlendirilen görsel modelin `maxRefs` sınırıdır (OpenAI uyumlu bağlantıda `capabilities.i2iMaxRefs`, varsayılan 3; 1 olan sunucuda karakter sayfası tek görselde birleştirilir). QA açıkken `identity-checker` kareyi ve klibin son karesini karta göre puanlar; zayıf kare en çok 2 kez yeniden çizilir, sapan klip atılıp çekim resim bırakılır. Karakterin kayıtlı sanat stili kare stilini kilitler; "Gerçekçi sinematik" stil paketi hazırdır. Model seçimi yine Görev yönlendirme'den yapılır; önerilen sıra yalnız varsayılandır.

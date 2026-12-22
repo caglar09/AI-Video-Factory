@@ -486,6 +486,7 @@ export const PIPELINE_MESSAGES = {
   "err.card.notReady": { tr: "{name} karakterinin kimlik kartı hazır değil; önce Karakter sayfasında kartı tamamlayıp onaylayın", en: "The identity card of {name} is not ready; finish and approve the card on the Character page first" },
   "log.identity.checkFailed": { tr: "Kare {shot}: kimlik denetimi yapılamadı ({error}); kare denetimiyle devam", en: "Frame {shot}: identity check failed ({error}); continuing with the frame check" },
   "log.identity.weak": { tr: "Kare {shot}: kimlik zayıf ({who}); yeniden çizim hakkı bitti, Stüdyo'da kontrol edin", en: "Frame {shot}: identity is weak ({who}); redraws used up, review it in Studio" },
+  "log.identity.clipDropped": { tr: "Kare {shot}: klibin karakteri karttan saptı; klip atıldı, çekim resim olarak kalacak", en: "Frame {shot}: the clip drifted from the character card; clip dropped, the shot stays a still" },
   "log.card.added": { tr: "Kimlik kartından kadroya: {names}", en: "From identity cards into the cast: {names}" },
   "log.card.refs": { tr: "Kare {shot}: {mode}, {sent}/{limit} referans ({items})", en: "Frame {shot}: {mode}, {sent}/{limit} references ({items})" },
   "log.bank.added": { tr: "Karakter bankasından kadroya: {names}", en: "From the character bank into the cast: {names}" },

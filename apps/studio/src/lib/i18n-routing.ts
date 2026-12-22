@@ -58,6 +58,8 @@ export const routingTr = {
   "flow.video.keyframes.what": "Yalnız fotoğraf tarzı çekimlerde resim üretilir; vektör videoda resim modeli kullanılmaz.",
   "flow.video.clips.name": "Video klipler",
   "flow.video.clips.what": "Yalnız yapay zekâ klipli çekimlerde resimden video üretilir.",
+  "flow.video.identity.name": "Kimlik denetimi",
+  "flow.video.identity.what": "Kimlik kartlı karakterlerin karelerde ve kliplerde aynı kişi olup olmadığı denetlenir.",
   "flow.video.review.name": "Kare incelemesi",
   "flow.video.review.what": "Kareler kontrol listesiyle denetlenir.",
   "flow.video.package.name": "Yayın paketi",
@@ -213,6 +215,8 @@ export const routingTr = {
   "chatpick.remove": "Kaldır",
   "chatpick.other": "diğer",
   "config.openai.cap.i2i": "Örnekten resim (i2i)",
+  "config.openai.i2iMaxRefs": "En çok referans",
+  "config.openai.i2iMaxRefs.hint": "Bir istekte kaç örnek resim kabul ediyor? Boşsa 3. Yalnız 1 kabul ediyorsa 1 yazın; karakter sayfası tek resimde birleştirilir.",
   "config.openai.i2i.hint": "Bu sunucu, verdiğiniz örnek resimlere bakarak yeni resim üretebiliyorsa işaretleyin (aynı karakteri korumak için). Emin değilseniz boş bırakın.",
 } as const;
 
@@ -275,6 +279,8 @@ export const routingEn: Record<keyof typeof routingTr, string> = {
   "flow.video.keyframes.what": "Only photo-style shots generate pictures; vector videos use no image model.",
   "flow.video.clips.name": "Video clips",
   "flow.video.clips.what": "Only AI-clip shots turn pictures into video.",
+  "flow.video.identity.name": "Identity check",
+  "flow.video.identity.what": "Checks that identity-card characters stay the same person in frames and clips.",
   "flow.video.review.name": "Frame review",
   "flow.video.review.what": "Frames are checked against a checklist.",
   "flow.video.package.name": "Publishing package",
@@ -430,5 +436,7 @@ export const routingEn: Record<keyof typeof routingTr, string> = {
   "chatpick.remove": "Remove",
   "chatpick.other": "other",
   "config.openai.cap.i2i": "Image from examples (i2i)",
+  "config.openai.i2iMaxRefs": "Max references",
+  "config.openai.i2iMaxRefs.hint": "How many example images does it accept per request? Empty means 3. Write 1 if it takes only one; the character sheet is then merged into a single image.",
   "config.openai.i2i.hint": "Tick this if the server can make a new picture by looking at example images you give it (to keep the same character). Leave empty if unsure.",
 };
