@@ -19,6 +19,8 @@ export const StyleRecipe = z.object({
   typographyRules: z.string().trim().min(1).max(800),
   reviewRules: z.array(z.string().trim().min(1).max(300)).min(1).max(8),
   craftPreset: z.enum(["paper-cutout", "risograph", "isometric", "paper-poster"]).optional(),
+  /** Kullanıcının "gerçekçi" işareti: stil, Gerçekçi grubunda da görünür (hazır paketlerdeki `realistic` gibi). */
+  realistic: z.boolean().optional(),
 });
 export type StyleRecipe = z.infer<typeof StyleRecipe>;
 export const CUSTOM_STYLE_ID = /^[a-f0-9]{32}$/;
