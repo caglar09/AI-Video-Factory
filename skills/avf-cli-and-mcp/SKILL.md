@@ -1,0 +1,77 @@
+---
+name: avf-cli-and-mcp
+description: Drive AI Video Factory without the browser: every `pnpm ys` command and the 36 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply.
+---
+
+# CLI and MCP reference
+
+Run from the repo root. `pnpm ys --help` prints everything (Turkish). The CLI prints Turkish; Studio can show either language. Jobs started by the Studio run as detached CLI children and survive Studio restarts; CLI runs show up live in Studio.
+
+## Setup and checks (free)
+```sh
+pnpm install; cp .env.example .env
+pnpm ys doctor [--json] [--check-local]   # tools and effective settings, no secrets, no spend
+pnpm ys providers                          # active/skipped providers
+pnpm ys plan --cap t2i --duration 5        # router ranking, no spend
+pnpm ys styles                             # 64 packs; styles samples [pack…] draws missing samples (paid, ~$0.2–0.3/pack)
+pnpm ys cost [--episode id]
+pnpm ys version
+pnpm ys render-demo                        # local Remotion test, no API
+pnpm studio                                # UI on :3100
+```
+
+## Episodes
+```sh
+pnpm ys episode new --topic "…" [--lang tr --minutes 3 --motion vector|still|mixed|animated --tier economy --budget 10 --clips 0.2 --style "…" --style-pack auto --line flat --voice <id> --vertical --series "S" --presenter <bankId> --with a,b --card c1,c2 --manual --no-qa --no-realism --side-views --world --no-reverse-views --no-set-dressing --no-captions]
+pnpm ys episode new --footage a.mp4 --footage b.jpg [--sec 30 --topic … --overlay "…" --no-narration --no-transcribe]
+pnpm ys episode new --youtube <url> [--count 6 --min 20 --max 60 --no-transcribe]
+pnpm ys episode new --film --topic "…" [--sec 30 --vertical --color "#hex" --asset logo.png --narration --voice id]
+pnpm ys episode run <id> [--until <stage>] [--from <stage>] [--only <stage>]   # stages: style story script voice shots keyframes clips timeline render
+pnpm ys episode show <id>                  # status, gates, scenes below the 8 bar
+pnpm ys episode approve <id> script|concept|preview
+pnpm ys episode select <id> c1=2           # pick concept candidate
+pnpm ys episode preview <id>               # test frames from the selected references
+pnpm ys episode rewrite-script <id>        # script with sources (Claude)
+pnpm ys episode shorts <id> --candidates c1,c2 [--review] [--no-music]
+pnpm ys episode audit|audit-voice|compare-style <id>   # free audits of existing output
+pnpm ys lessons [--curate]
+```
+Resume = run again. `--from` regenerates a stage and everything after it (may cost). `--only render` renders alone. A run lock allows one run per episode; a stale lock is taken over only if its owner is provably dead.
+
+## Media Studio
+```sh
+pnpm ys photo new <project> --prompt "…" [--budget 1 --dry-run --mode variations|batch --count 3 --batch-prompt "…" --character id --ref itemId]
+pnpm ys photo run <project> <work>
+pnpm ys character list|create --name --desc|new <project> --character <id> --budget 2|run <project> <work>
+pnpm ys game-asset new <project> --asset-name "…" --style "…" --max-cost-usd 2 [--count 30 --dry-run]
+pnpm ys game-asset run <project> <work> [--retry-item 0]; pnpm ys game-asset export <project> <work> --output-dir dir
+pnpm ys model3d new <project> --prompt "…" [--style-pack id --approve]; model3d run|approve <project> <work>
+pnpm ys bank [list]; bank add --name --desc --pack [--line --role --reference]; bank mascot <id> --series "S" [--remove]
+pnpm ys library [--backfill]
+pnpm ys image|video|tts|sfx|music …        # raw gateway calls (paid unless provider is free); use --provider to pin
+pnpm ys skills [list|install]              # optional 3D skills for coding sessions
+pnpm ys skills avf [list|install] --agent claude,codex,opencode,antigravity|all [--project] [--dir path]   # installs THESE skills (skills/) into the chosen agent tools
+```
+Common options: `--tier ultra|economy|standard|premium`, `--quality draft|standard|hero`, `--aspect 16:9|9:16|1:1`, `--episode`, `--budget`, `--no-cache`, `--no-local`, `--provider`.
+
+## MCP server
+Start: `pnpm mcp` (stdio default). Optional Streamable HTTP: `--http` or `YS_MCP_HTTP=1`, bound to `127.0.0.1:${YS_MCP_HTTP_PORT:-8765}` with Host/Origin allow-list (`YS_MCP_HOSTS`) and bearer token `YS_MCP_HTTP_TOKEN`. Register in Claude Code: `claude mcp add ai-video-factory -- pnpm --dir <repo> mcp`.
+
+Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank reference images, atlas exportDir), `YS_FOOTAGE_MAX_MB`, `YS_MCP_MAX_BUDGET_USD` (cap across episodes and paid works), `YS_MCP_LOCALE` (en|tr). Secrets are never returned (`hasKey` booleans only). Tools take an optional `wait` (seconds) with progress notifications; detached runs use a cleaned env.
+
+| Area | Tools |
+|---|---|
+| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free), `episode_create`, `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script`, `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
+| Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list`, `gallery_get_image` |
+| Works | `work_list`, `work_show`, `work_create` (`startRun` false by default), `work_run`, `work_approve`, `work_cancel`, `work_outputs` |
+| Settings | `styles_list`, `settings_models_get`, `settings_models_set` (`merge`), `settings_providers_get` |
+| Resources | `ys://episodes`, `ys://episodes/{id}`, `ys://bank`, `ys://gallery`, `ys://works/{id}` |
+
+`episode_create` does not start production unless `startRun: true` (then runs `--until script`). Prefer: estimate → create → run until script → show → (user approves) → approve → run.
+
+## Agent playbook (same on every surface)
+1. `doctor` and `providers` once per session.
+2. Estimate and state cost; confirm the cap.
+3. Create with manual gates; run to script; show the script to the user.
+4. Approve a gate only on the user's word; run; poll status (`episode show` / `episode_status`).
+5. Fix with re-create or switches; fetch outputs and report absolute paths.
