@@ -1,6 +1,7 @@
-import { errorResponse } from "../../../../lib/api";
-import { loadJobsHubCached } from "../../../../lib/jobs-hub";
-import { HUB_FILTERS, type HubFilter } from "../../../../lib/jobs-hub-types";
+import { apiError, errorResponse, readJson } from "../../../../lib/api";
+import { deleteHubItems, loadJobsHubCached } from "../../../../lib/jobs-hub";
+import { HUB_DELETE_MAX, HUB_FILTERS, type HubDeleteTarget, type HubFilter } from "../../../../lib/jobs-hub-types";
+import { isLocalizedError, msg } from "@ys/core/messages";
 import { getI18n } from "../../../../lib/locale";
 
 export const dynamic = "force-dynamic";
@@ -16,5 +17,26 @@ export async function GET(req: Request) {
     return Response.json(hub);
   } catch (error) {
     return errorResponse(req, error, 500);
+  }
+}
+
+/** Seçilen işleri toplu siler (`{ items: [{ id, projectId? }] }`). Yanıt her iş için sonucu verir. */
+export async function DELETE(req: Request) {
+  try {
+    const body = await readJson<{ items?: unknown }>(req);
+    const items = Array.isArray(body.items) ? body.items : [];
+    const targets: HubDeleteTarget[] = [];
+    for (const raw of items) {
+      const entry = raw as { id?: unknown; projectId?: unknown } | null;
+      if (!entry || typeof entry.id !== "string" || !entry.id || (entry.projectId !== undefined && typeof entry.projectId !== "string")) {
+        return apiError(req, msg("api.badJson"), 400);
+      }
+      targets.push({ id: entry.id, ...(entry.projectId ? { projectId: entry.projectId as string } : {}) });
+    }
+    if (!targets.length || targets.length > HUB_DELETE_MAX) return apiError(req, msg("api.badJson"), 400);
+    const { locale } = await getI18n();
+    return Response.json({ results: await deleteHubItems(locale, targets) });
+  } catch (error) {
+    return errorResponse(req, error, isLocalizedError(error) ? 400 : 500);
   }
 }

@@ -23,6 +23,7 @@ const server = await import("../../src/lib/server.ts");
 const hubLib = await import("../../src/lib/jobs-hub.ts");
 const { HUB_LIMIT } = await import("../../src/lib/jobs-hub-types.ts");
 const hubRoute = await import("../../src/app/api/jobs/hub/route.ts");
+const workRoute = await import("../../src/app/api/projects/[id]/works/[workId]/route.ts");
 
 const req = (method: string, body?: unknown, headers: Record<string, string> = TR, url = "http://localhost:3100/api/projects") =>
   new Request(url, {
@@ -218,5 +219,74 @@ describe("jobs hub", () => {
     vi.setSystemTime(NOW + 3000);
     await hubLib.loadJobsHubCached("en");
     expect(list).toHaveBeenCalledTimes(3);
+  });
+
+  it("deletes only failed, stopped and draft jobs in bulk and reports each result", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Sil");
+    const failed = await projects.createWork(project.id, "photo", { prompt: "a", budgetUsd: 1 });
+    failed.lastError = { stage: "generate", message: "boom", at: "2026-12-22T09:00:00.000Z" };
+    await projects.saveWork(failed);
+    const waiting = await projects.createWork(project.id, "photo", { prompt: "b", budgetUsd: 1 });
+    waiting.waitingFor = "preview";
+    await projects.saveWork(waiting);
+    const linked = await projects.createWork(project.id, "video", { episodeId: "ep-del-linked", preset: "youtube", characterIds: [] });
+    await server.repo().save({ id: "ep-del-linked", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: { style: "t" }, agentCostUsd: 0 } as EpisodeState);
+    await server.repo().save({ id: "ep-del-free", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState);
+    const del = (body: unknown, headers = TR) => hubRoute.DELETE(req("DELETE", body, headers, "http://localhost:3100/api/jobs/hub"));
+
+    const res = await del({ items: [
+      { id: failed.id, projectId: project.id },
+      { id: waiting.id, projectId: project.id },
+      { id: linked.id, projectId: project.id },
+      { id: "ep-del-free" },
+      { id: "already-gone" },
+      { id: "../kotu" },
+    ] });
+    const { results } = (await res.json()) as { results: { id: string; ok: boolean; error?: string }[] };
+    expect(results.map((r) => r.ok)).toEqual([true, false, true, true, true, true]);
+    expect(results[1]!.error).toContain("Yalnız hatalı");
+    expect(await projects.getWork(project.id, failed.id)).toBeNull();
+    expect(await projects.getWork(project.id, waiting.id)).not.toBeNull();
+    expect(await projects.getWork(project.id, linked.id)).toBeNull();
+    await expect(server.repo().load("ep-del-linked")).rejects.toThrow();
+    await expect(server.repo().load("ep-del-free")).rejects.toThrow();
+
+    // Silinebilir işte sunucu hatası (kilit vb.) yalnız o işi başarısız yapar.
+    const stuck = await projects.createWork(project.id, "photo", { prompt: "c", budgetUsd: 1 });
+    stuck.lastError = { stage: "generate", message: "boom", at: "2026-12-22T09:00:00.000Z" };
+    await projects.saveWork(stuck);
+    vi.spyOn(ProjectRepo.prototype, "deleteWork").mockRejectedValueOnce(new Error("disk"));
+    const partial = await (await del({ items: [{ id: stuck.id, projectId: project.id }] })).json() as { results: { ok: boolean; error?: string }[] };
+    expect(partial.results[0]).toMatchObject({ ok: false, error: "disk" });
+  });
+
+  it("rejects malformed bulk-delete bodies with 400 and maps unexpected failures to 500", async () => {
+    const del = (body: unknown) => hubRoute.DELETE(req("DELETE", body, TR, "http://localhost:3100/api/jobs/hub"));
+    expect((await del("nope")).status).toBe(400);
+    expect((await del({})).status).toBe(400);
+    expect((await del({ items: [] })).status).toBe(400);
+    expect((await del({ items: [null] })).status).toBe(400);
+    expect((await del({ items: [{ id: 5 }] })).status).toBe(400);
+    expect((await del({ items: [{ id: "x", projectId: 5 }] })).status).toBe(400);
+    expect((await del({ items: Array.from({ length: 201 }, (_, i) => ({ id: `e${i}` })) })).status).toBe(400);
+    vi.spyOn(ProjectRepo.prototype, "list").mockRejectedValueOnce(new Error("store down"));
+    expect((await del({ items: [{ id: "x" }] })).status).toBe(500);
+  });
+
+  it("deletes a single work through its own route: 404 when missing, 409 while running, 400 for a bad id", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Tek");
+    const work = await projects.createWork(project.id, "photo", { prompt: "a", budgetUsd: 1 });
+    const call = (id: string, workId: string) => workRoute.DELETE(req("DELETE", {}, TR, "http://localhost:3100/x"), { params: Promise.resolve({ id, workId }) });
+    expect((await call(project.id, "bulunmayan")).status).toBe(404);
+    expect((await call("../kotu", work.id)).status).toBe(400);
+    server.startJob(work.id, "job.script", []);
+    expect((await call(project.id, work.id)).status).toBe(409);
+    server.forgetJob(work.id);
+    expect((await call(project.id, work.id)).status).toBe(200);
+    expect(await projects.getWork(project.id, work.id)).toBeNull();
+    vi.spyOn(ProjectRepo.prototype, "getWork").mockRejectedValueOnce(new Error("disk"));
+    expect((await call(project.id, work.id)).status).toBe(500);
   });
 });

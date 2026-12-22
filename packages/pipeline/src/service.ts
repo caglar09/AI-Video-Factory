@@ -83,6 +83,7 @@ import {
 import { episodeRevision } from "./summaries.ts";
 import { exportIdentity } from "./quality.ts";
 import { loadCardCharacter } from "./card-refs.ts";
+import { liveLockForKey } from "./lock.ts";
 import { getOrCreateGeneralProject, ProjectRepo } from "./works.ts";
 import { youtubeInput } from "./youtube.ts";
 import { createYoutubeShorts } from "./youtube-shorts.ts";
@@ -762,6 +763,36 @@ export async function deleteEpisodeById(deps: DeleteEpisodeDeps, id: string): Pr
   await rm(deps.workDirOf(id), { recursive: true, force: true });
   await deleteEpisode(deps.store, id);
   await deleteVideoWorksForEpisode(deps.store, id);
+}
+
+export interface DeleteWorkDeps extends DeleteEpisodeDeps {
+  getJob: (id: string) => { status: string } | undefined;
+}
+
+/**
+ * Bir iş kaydını siler. Video işinde bağlı bölüm de gider (`deleteEpisodeById`); diğer işlerde yalnız iş klasörü
+ * silinir, galerideki çıktılar kalır. Çalışan iş (Studio işi ya da canlı kilit) silinmez: `api.busy`.
+ * Kayıt yoksa `ysHttpStatus: 404` taşıyan hata fırlatır.
+ */
+export async function deleteWorkById(deps: DeleteWorkDeps, projectId: string, workId: string): Promise<void> {
+  const projects = new ProjectRepo(deps.store);
+  const work = await projects.getWork(projectId, workId);
+  if (!work) throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
+  if (deps.getJob(workId)?.status === "running" || await liveLockForKey(deps.store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`).catch(() => undefined)) {
+    throw new LocalizedError(msg("api.busy"));
+  }
+  const episodeId = work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
+  if (episodeId) {
+    try {
+      await deleteEpisodeById(deps, episodeId);
+    } catch (e) {
+      // Bölüm zaten silinmişse yalnız iş kaydı kalmıştır; onu aşağıda temizleriz.
+      if ((e as { ysHttpStatus?: unknown })?.ysHttpStatus !== 404) throw e;
+    }
+  }
+  deps.forgetJob(workId);
+  for (const key of await deps.store.list(`projects/${projectId}/works/${workId}/`)) await deps.store.delete(key);
+  await projects.deleteWork(projectId, workId);
 }
 
 export type EpisodeAction =

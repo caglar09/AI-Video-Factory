@@ -2,13 +2,14 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EpisodeRepo, type EpisodeState } from "@ys/pipeline/light";
+import { acquireLockForKey, EpisodeRepo, ProjectRepo, type EpisodeState } from "@ys/pipeline/light";
 import {
   approveEpisodeGate,
   createMotionEpisode,
   createNormalEpisode,
   createYoutubeEpisode,
   deleteEpisodeById,
+  deleteWorkById,
   estimateProduction,
   getEpisodeImage,
   getEpisodeOutputs,
@@ -87,6 +88,43 @@ describe("@ys/pipeline/service edge cases", () => {
         "ep-nonerr",
       ),
     ).rejects.toBe("non-error load failure");
+  });
+
+  it("deleteWorkById: iş kaydını siler; video işinde bölümü de, çalışan işi reddeder", async () => {
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Sil");
+    const deps = { store, repo, workDirOf: (id: string) => join(rootDir, id), forgetJob: vi.fn(), isBusy: async () => false, getJob: () => undefined as { status: string } | undefined };
+    await expect(deleteWorkById(deps, project.id, "yok-kayit")).rejects.toMatchObject({ ysHttpStatus: 404 });
+
+    const photo = await projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 });
+    await store.put(`projects/${project.id}/works/${photo.id}/extra.json`, Buffer.from("{}"));
+    await deleteWorkById(deps, project.id, photo.id);
+    expect(await projects.getWork(project.id, photo.id)).toBeNull();
+    expect(await store.list(`projects/${project.id}/works/${photo.id}/`)).toEqual([]);
+    expect(deps.forgetJob).toHaveBeenCalledWith(photo.id);
+
+    await repo.save(makeState("ep-w1"));
+    const video = await projects.createWork(project.id, "video", { episodeId: "ep-w1", preset: "youtube", characterIds: [] });
+    await deleteWorkById(deps, project.id, video.id);
+    expect(await projects.getWork(project.id, video.id)).toBeNull();
+    await expect(repo.load("ep-w1")).rejects.toThrow();
+
+    const orphan = await projects.createWork(project.id, "video", { episodeId: "ep-yok", preset: "youtube", characterIds: [] });
+    await deleteWorkById(deps, project.id, orphan.id);
+    expect(await projects.getWork(project.id, orphan.id)).toBeNull();
+
+    const brokenEpisode = await projects.createWork(project.id, "video", { episodeId: "ep-kotu", preset: "youtube", characterIds: [] });
+    brokenEpisode.input.episodeId = "../kotu";
+    await projects.saveWork(brokenEpisode);
+    await expect(deleteWorkById(deps, project.id, brokenEpisode.id)).rejects.toThrow();
+    expect(await projects.getWork(project.id, brokenEpisode.id)).not.toBeNull();
+
+    const busy = await projects.createWork(project.id, "photo", { prompt: "y", budgetUsd: 1 });
+    await expect(deleteWorkById({ ...deps, getJob: () => ({ status: "running" }) }, project.id, busy.id)).rejects.toThrow();
+    const release = await acquireLockForKey(store, `${project.id}/${busy.id}`, `projects/${project.id}/works/${busy.id}/lock`);
+    await expect(deleteWorkById(deps, project.id, busy.id)).rejects.toThrow();
+    await release();
+    expect(await projects.getWork(project.id, busy.id)).not.toBeNull();
   });
 
   it("kimlik kartlı karakterler: yalnız gerçekçi modlarda, en çok 4, kart hazırken; girdiye yazılır", async () => {

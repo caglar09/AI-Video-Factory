@@ -23,7 +23,7 @@ The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). La
 | `/create/photo`, `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project) |
 | `/projects`, `/projects/<id>`, `/projects/<id>/<tab>` | Projects; tabs Overview, Videos, Photos, Characters, Game assets, 3D models, Gallery |
 | `/projects/<id>/works/<workId>` | One work: stages, live status, previews, approve/retry |
-| `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Awaiting approval, Failed or stopped, Draft, Done (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Activity** tab. Lists over 200 jobs show the first 200 of the chosen filter |
+| `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Awaiting approval, Failed or stopped, Draft, Done (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Activity** tab. Lists over 200 jobs show the first 200 of the chosen filter. Failed, stopped and draft jobs have a checkbox: tick some (or *Select everything that can be deleted*) and *Delete selected* removes them in one go; a job's detail also has *Delete job*. Running, awaiting-approval and done jobs cannot be bulk-deleted |
 | `/library` | Shared gallery; filter all, photo, character, game-asset, model3d |
 | `/characters`, `/characters/<id>` | Character library. Each character has a **realistic look** (11 images; used by photos, animation and game assets; code name: identity card) and a **drawn look** (animated SVG for drawn videos; code name: video drawing), plus **example photos** it is built from |
 | `/settings/agents` | **Configuration** center: providers, model catalog, task routing, ACP agents, per-agent models |
@@ -37,7 +37,7 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 2. Fill the form fully, **read the estimated cost shown on the right or below**, then submit. Submitting the episode form starts the script stage, which spends agent usage (not media budget).
 3. After any click that starts a job, poll the same page every 10–30 s. Studio also auto-refreshes while something runs. A status chip says Running, Awaiting approval, Error, Stalled (no heartbeat for 15 min), Complete or Idle.
 4. Stop and tell the user whenever you reach a gate button (see below) unless they pre-approved it.
-5. Never click Delete (trash on a card, project delete, episode delete) unless explicitly asked. Delete is refused while a job runs.
+5. Never click Delete (trash on a card, project delete, episode delete) unless explicitly asked. Delete is refused while a job runs. Job records have *Delete job* on their project list row and on the job page (it removes the record, and a video job's video; gallery and library outputs stay).
 6. Do not open `.data`, `.env` or secrets. API keys in the settings page are write-only; never ask the user to paste a key into chat.
 
 ## Gate buttons (human decision points)

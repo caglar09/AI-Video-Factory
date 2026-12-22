@@ -1,9 +1,11 @@
 import "server-only";
 import { CHARACTER_BANK_ID, CharacterRepository, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
-import { HUB_GROUPS, HUB_LIMIT, type DraftReason, type HubData, type HubFilter, type HubItem } from "./jobs-hub-types";
+import { errorText, formatText } from "@ys/core/messages";
+import { deleteEpisodeById, deleteWorkById } from "@ys/pipeline/service";
+import { HUB_DELETABLE, HUB_GROUPS, HUB_LIMIT, type HubDeleteResult, type HubDeleteTarget, type DraftReason, type HubData, type HubFilter, type HubItem } from "./jobs-hub-types";
 import { translator, type Locale } from "./i18n";
 import { collectRunningAndLocked, workTitle } from "./projects";
-import { getJob, repo, store } from "./server";
+import { episodeBusy, forgetJob, getJob, repo, store, workDirOf } from "./server";
 import { workErrorSummaryText } from "./work-failure";
 
 const ACTIVITY_TAIL = 12;
@@ -105,4 +107,30 @@ export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all
 /** Yalnız testler için: bellekteki listeyi atar. */
 export function resetJobsHubCache(): void {
   cache = undefined;
+}
+
+/**
+ * Seçilen işleri siler. Durum her işte yeniden okunur (liste eskimiş olabilir): yalnız hata, durmuş ve taslak işler
+ * silinir; çalışan, onay bekleyen ve biten iş reddedilir. Zaten silinmiş iş başarılı sayılır. Bir işin hatası
+ * diğerlerini durdurmaz; her iş için sonuç döner.
+ */
+export async function deleteHubItems(locale: Locale, targets: readonly HubDeleteTarget[]): Promise<HubDeleteResult[]> {
+  const { items } = await collectHub(locale, Date.now());
+  const byKey = new Map(items.map((item) => [`${item.projectId ?? ""}/${item.id}`, item]));
+  const deps = { store: store(), repo: repo(), workDirOf, forgetJob, isBusy: episodeBusy, getJob };
+  const results: HubDeleteResult[] = [];
+  for (const target of targets) {
+    const item = byKey.get(`${target.projectId ?? ""}/${target.id}`);
+    if (!item) { results.push({ id: target.id, ok: true }); continue; }
+    if (!HUB_DELETABLE.includes(item.status)) { results.push({ id: target.id, ok: false, error: translator(locale)("jobs.hub.delete.notAllowed") }); continue; }
+    try {
+      if (target.projectId) await deleteWorkById(deps, target.projectId, target.id);
+      else await deleteEpisodeById(deps, target.id);
+      results.push({ id: target.id, ok: true });
+    } catch (error) {
+      results.push({ id: target.id, ok: false, error: formatText(locale, errorText(error)) });
+    }
+  }
+  cache = undefined;
+  return results;
 }

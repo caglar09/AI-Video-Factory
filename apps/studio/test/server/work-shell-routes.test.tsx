@@ -50,7 +50,7 @@ describe("shared work shells", () => {
     const nav = children[0] as React.ReactElement<{ children: React.ReactNode[] }>;
     const breadcrumb = nav.props.children.at(-1) as React.ReactElement<{ "aria-current": string }>;
     expect(breadcrumb.props["aria-current"]).toBe("page");
-    const form = children[2] as React.ReactElement<{ initialWork: { id: string } }>;
+    const form = children[3] as React.ReactElement<{ initialWork: { id: string } }>;
     expect(form.props.initialWork.id).toBe("w1");
     expect(renderToStaticMarkup(page)).toContain("/create/game-asset?project=p1&amp;fromWork=w1");
   });
@@ -60,7 +60,7 @@ describe("shared work shells", () => {
     state.work = { id: "w1", projectId: "p1", kind: "game-asset", input: { names: ["Potion"] }, lastError: { message: "Bearer provider-secret", at: "2026-12-01" } };
     const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
     const page = await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) });
-    const form = (page as React.ReactElement<{ children: React.ReactNode[] }>).props.children[2] as React.ReactElement<{ initialWork: { lastError?: { message: string } } }>;
+    const form = (page as React.ReactElement<{ children: React.ReactNode[] }>).props.children[3] as React.ReactElement<{ initialWork: { lastError?: { message: string } } }>;
     expect(form.props.initialWork.lastError?.message).toBe("Bearer provider-secret");
   });
 
