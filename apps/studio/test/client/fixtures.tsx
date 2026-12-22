@@ -11,7 +11,7 @@ import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 
 export const tr = translator("tr");
 /** Model seçicinin ajan etiketi: ham rol adı yerine görevin düz adı. */
-export const agentLabel = (role: AgentRole, withRole = false) => tr("modelPicker.agent", { role: tr(`task.${taskOfRole(role).id}.name` as never) + (withRole ? ` (${role})` : "") });
+export const agentLabel = (role: AgentRole, withRole = false) => tr("modelPicker.agent", { role: withRole ? tr(`models.role.${role}` as never).split(":")[0]!.trim() : tr(`task.${taskOfRole(role).id}.name` as never) });
 export const en = translator("en");
 export const fmtTr = formatters("tr");
 export const fmtEn = formatters("en");

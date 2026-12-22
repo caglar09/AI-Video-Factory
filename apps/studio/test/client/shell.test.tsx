@@ -181,9 +181,12 @@ describe("NavMenu", () => {
   it("isActive, projectIdFromPath ve createHref yardımcılarını doğrular", () => {
     expect(isActive("/", "")).toBe(false);
     expect(isActive("/", "/")).toBe(true);
-    expect(isActive("/", "/videos")).toBe(true);
-    expect(isActive("/", "/episodes/e1")).toBe(true);
-    expect(isActive("/", "/episodes/new")).toBe(false);
+    expect(isActive("/", "/videos")).toBe(false);
+    expect(isActive("/", "/episodes/e1")).toBe(false);
+    expect(isActive("/videos", "/videos")).toBe(true);
+    expect(isActive("/videos", "/videos/x")).toBe(true);
+    expect(isActive("/videos", "/episodes/e1")).toBe(true);
+    expect(isActive("/videos", "/episodes/new")).toBe(false);
     expect(isActive("/projects", "/projects/p1")).toBe(true);
     expect(isActive("/library", "/library/item-1")).toBe(true);
     expect(isActive("/characters", "/characters/x")).toBe(true);

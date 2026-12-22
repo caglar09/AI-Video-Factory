@@ -10,6 +10,7 @@ describe("gallery reuse actions", () => {
   it("opens photo, video, and 3D tools with the project's photo preselected", () => {
     renderIn(<MediaReuseActions item={{ id: "img-1", media: "image", source: { kind: "photo", projectId: "portrait-1" }, characterIds: [], tags: [] }} />);
     expect(screen.getByRole("link", { name: tr("gallery.useInPhoto") }).getAttribute("href")).toBe("/create/photo?project=portrait-1&ref=img-1");
+    expect(screen.getByRole("link", { name: tr("gallery.makeCharacter") }).getAttribute("href")).toBe("/characters?new=1&photo=img-1");
     expect(screen.getByRole("link", { name: tr("gallery.useInVideo") }).getAttribute("href")).toBe("/create/video?kind=footage&project=portrait-1&ref=img-1");
     expect(screen.getByRole("link", { name: tr("gallery.useInModel3d") }).getAttribute("href")).toBe("/create/model3d?project=portrait-1&ref=img-1");
   });

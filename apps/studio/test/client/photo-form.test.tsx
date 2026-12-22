@@ -324,8 +324,12 @@ describe("photo studio form", () => {
     renderIn(<PhotoForm />);
     await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
     await submit();
     const retry = await screen.findByRole("button", { name: "Devam et" }, { timeout: 4000 });
+    // Gönderim bitince yazılanlar silinmez.
+    expect((document.getElementById("prompt") as HTMLTextAreaElement).value).toBe("A lamp");
+    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "" } });
     fireEvent.click(retry);
     expect((await screen.findByRole("alert")).textContent).toContain("bütçe tavanı girin");
     expect(api.mock.calls.filter(([url, init]) => url.includes("/works") && init?.method === "POST")).toHaveLength(1);
@@ -337,6 +341,19 @@ describe("photo studio form", () => {
     fireEvent.click(screen.getByRole("button", { name: "Devam et" }));
     await waitFor(() => expect(api.mock.calls.filter(([url, init]) => url.includes("/works") && init?.method === "POST")).toHaveLength(4));
     expect(JSON.parse(String(api.mock.calls.filter(([url]) => url.includes("/works")).at(-1)?.[1]?.body))).toEqual({ workId: "w1", budgetUsd: 1 });
+  });
+
+  it("stil kilidi stil seçilmeden işaretliyse çevrilmiş bir mesaj gösterir ve istek atmaz", async () => {
+    const api = vi.fn(async (url: string, _init?: RequestInit) => (url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : json({})));
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
+    fireEvent.click(document.querySelector('input[name="styleLock"]')!);
+    await submit();
+    expect((await screen.findByRole("alert")).textContent).toBe("Görünümü kilitlemek için önce bir stil seçin.");
+    expect((document.getElementById("prompt") as HTMLTextAreaElement).value).toBe("A lamp");
+    expect(api.mock.calls.filter(([url, init]) => url.includes("/works") && init?.method === "POST")).toHaveLength(0);
   });
 
   it("keeps an active photo job in the waiting state", async () => {

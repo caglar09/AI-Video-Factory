@@ -18,7 +18,7 @@ import { useI18n } from "./locale-provider";
 import { CustomStyleEditor } from "./custom-style-editor";
 import { StyleGallery, type SampleKeys } from "./style-gallery";
 import { CharacterBankPicker, type DrawingNeededCharacter, type VideoCharacter } from "./character-bank-picker";
-import { ModelPicker } from "../ui/model-picker";
+import { ModelPicker, withRoleModel } from "../ui/model-picker";
 import { ToolFlow } from "../ui/tool-flow";
 
 const LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"];
@@ -474,7 +474,7 @@ export function NewEpisodeForm({
               <summary className="cursor-pointer text-sm font-semibold">{t("form.advancedModels")}</summary>
               <div className="mt-4 grid gap-4">
           <ToolFlow tool="video" />
-      <ModelPicker capability="i2v" providerId={providerId} onProviderChange={(id) => { setProviderId(id); scheduleEstimate(); }} roles={["director", "vector-director"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => ({ ...current, [role]: model }))} />
+      <ModelPicker capability="i2v" providerId={providerId} onProviderChange={(id) => { setProviderId(id); scheduleEstimate(); }} roles={["director", "vector-director"]} agentModels={agentModels} onAgentModelChange={(role, model) => setAgentModels((current) => withRoleModel(current, role, model))} />
               </div>
             </details>
           )}

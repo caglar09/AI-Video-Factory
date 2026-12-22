@@ -42,7 +42,7 @@ describe("karakter bankası", () => {
     expect(await bankChoice(store, [])).toBeUndefined();
     expect(await bankChoice(store, [hash(1), hash(2), hash(1)])).toMatchObject({ pack: "flat-explainer", lineStyle: "outline", characters: [{ name: "Ada" }, { name: "Bora" }] });
     expect(await reason(bankChoice(store, [hash(1), hash(3)]))).toContain("farklı stillerde");
-    expect(await reason(bankChoice(store, [hash(4)]))).toContain("Custom bir stil paketiyle çizilmedi");
+    expect(await reason(bankChoice(store, [hash(4)]))).toContain("Custom hazır bir stille çizilmedi");
     expect(await reason(bankChoice(store, [hash(5)]))).toContain("Old pack");
     expect(await reason(bankChoice(store, ["yok"]))).toBe("Karakter bankasında yok: yok");
   });

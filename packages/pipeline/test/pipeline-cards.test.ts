@@ -44,7 +44,7 @@ describe("kadro", () => {
     expect(state.cast!.characters.map((c) => [c.id, c.name, c.kind])).toEqual([["c1", "Rider", "person"], ["c2", "Elif", "person"], ["c3", "Kaan", "person"]]);
     expect(state.cast!.characters[1]).toMatchObject({ visualDescription: "Elif look. mole on left cheek", scenes: ["s1", "s2"] });
     expect(state.cardCast).toEqual({ c2: elif.id, c3: kaan.id });
-    expect(h.logs).toContain("Kimlik kartından kadroya: Elif, Kaan");
+    expect(h.logs).toContain("Gerçekçi görünümden kadroya: Elif, Kaan");
   });
 
   it("casting aynı adlı karakteri kendi eklediyse yeni giriş açılmaz, kart onun üzerine bağlanır", async () => {

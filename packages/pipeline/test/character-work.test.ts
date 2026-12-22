@@ -119,7 +119,7 @@ describe("character identity work", () => {
     const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
     const module = CharacterWorkModule({ store: s, gateway: { generate: vi.fn() } as unknown as Pick<MediaGateway, "generate"> });
     await runWork(s, work, module, { until: "references" });
-    await expect(runWork(s, work, module, { only: "review" })).rejects.toThrow("Kimlik kartı eksik");
+    await expect(runWork(s, work, module, { only: "review" })).rejects.toThrow("Gerçekçi görünüm eksik");
     await characters.update(character.id, { referenceItemIds: ["missing-item"] });
     const retry = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 1 }));
     await expect(runWork(s, retry, module, { until: "references" })).rejects.toThrow("Karakter referansı galeride bulunamadı");

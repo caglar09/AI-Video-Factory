@@ -1,9 +1,11 @@
 import "server-only";
 import { CHARACTER_BANK_ID, CharacterRepository, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
-import { HUB_GROUPS, HUB_LIMIT, type DraftReason, type HubData, type HubFilter, type HubItem } from "./jobs-hub-types";
+import { errorText, formatText } from "@ys/core/messages";
+import { deleteEpisodeById, deleteWorkById } from "@ys/pipeline/service";
+import { HUB_DELETABLE, HUB_GROUPS, HUB_LIMIT, type HubDeleteResult, type HubDeleteTarget, type DraftReason, type HubData, type HubFilter, type HubItem } from "./jobs-hub-types";
 import { translator, type Locale } from "./i18n";
 import { collectRunningAndLocked, workTitle } from "./projects";
-import { getJob, repo, store } from "./server";
+import { episodeBusy, forgetJob, getJob, repo, store, workDirOf } from "./server";
 import { workErrorSummaryText } from "./work-failure";
 
 const ACTIVITY_TAIL = 12;
@@ -76,7 +78,7 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
   const bank = getJob(CHARACTER_BANK_ID);
   if (bank && (bank.status === "running" || bank.status === "error")) {
     const failed = bank.status === "error";
-    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", title: translator(locale)(bank.label as never), at: bank.endedAt ?? new Date(now).toISOString(), href: "/characters", ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: [] });
+    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", title: translator(locale)((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at: bank.endedAt ?? new Date(now).toISOString(), href: "/characters", ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: [] });
   }
   items.sort((a, b) => rank(a.status) - rank(b.status) || b.at.localeCompare(a.at));
   const count = (...ids: WorkStatusId[]) => items.filter((item) => ids.includes(item.status)).length;
@@ -115,4 +117,32 @@ export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all
 /** Yalnız testler için: bellekteki listeyi atar. */
 export function resetJobsHubCache(): void {
   cache = undefined;
+}
+
+/**
+ * Seçilen işleri siler. Durum her işte yeniden okunur (liste eskimiş olabilir): yalnız hata, durmuş ve taslak işler
+ * silinir; çalışan, onay bekleyen ve biten iş reddedilir. Listede olmayan kimlik "bulunamadı" sayılır (silinmiş de olabilir). Bir işin hatası
+ * diğerlerini durdurmaz; her iş için sonuç döner.
+ */
+export async function deleteHubItems(locale: Locale, targets: readonly HubDeleteTarget[]): Promise<HubDeleteResult[]> {
+  const { items } = await collectHub(locale, Date.now());
+  const byKey = new Map(items.map((item) => [`${item.projectId ?? ""}/${item.id}`, item]));
+  const deps = { store: store(), repo: repo(), workDirOf, forgetJob, isBusy: episodeBusy, getJob };
+  const results: HubDeleteResult[] = [];
+  for (const target of targets) {
+    const item = byKey.get(`${target.projectId ?? ""}/${target.id}`);
+    if (!item) { results.push({ id: target.id, ok: false, title: target.id, error: translator(locale)("jobs.hub.delete.notFound") }); continue; }
+    if (!HUB_DELETABLE.includes(item.status)) { results.push({ id: target.id, ok: false, title: item.title, error: translator(locale)("jobs.hub.delete.notAllowed") }); continue; }
+    try {
+      // Karakter bankası çizimi bir bölüm ya da iş kaydı değil, yalnız Studio işidir: silmek listeden düşürmektir.
+      if (!target.projectId && target.id === CHARACTER_BANK_ID) forgetJob(CHARACTER_BANK_ID);
+      else if (target.projectId) await deleteWorkById(deps, target.projectId, target.id);
+      else await deleteEpisodeById(deps, target.id);
+      results.push({ id: target.id, ok: true });
+    } catch (error) {
+      results.push({ id: target.id, ok: false, title: item.title, error: formatText(locale, errorText(error)) });
+    }
+  }
+  cache = undefined;
+  return results;
 }

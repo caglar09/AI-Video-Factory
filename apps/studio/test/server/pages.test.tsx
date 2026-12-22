@@ -145,8 +145,8 @@ vi.mock("../../src/app/locale-provider", () => ({
   useI18n: () => ({ t: translator("tr"), locale: "tr" }),
 }));
 vi.mock("../../src/app/characters/character-create", () => ({
-  CharacterCreate: ({ initial, series, initialJob }: { initial: { name: string }[]; series: string[]; initialJob: unknown }) => (
-    <div data-bank={initial.map((character) => character.name).join("|")} data-series={series.join("|")} data-job={JSON.stringify(initialJob)} />
+  CharacterCreate: ({ initial, series, initialJob, defaultOpen, photoId, collapsible }: { initial: { name: string }[]; series: string[]; initialJob: unknown; defaultOpen?: boolean; photoId?: string; collapsible?: boolean }) => (
+    <div data-bank={initial.map((character) => character.name).join("|")} data-series={series.join("|")} data-job={JSON.stringify(initialJob)} data-open={String(Boolean(defaultOpen))} data-photo={photoId ?? ""} data-collapsible={String(Boolean(collapsible))} />
   ),
 }));
 
@@ -654,13 +654,24 @@ describe("Karakterler sayfası", () => {
     await libraryCharacter("a", "Ada", "flat-explainer");
     fake.episodes = [ep("e1", {}, { series: "Bilim" })];
     fake.job = { status: "running", log: [] };
-    const h = await html(CharactersPage());
+    const h = await html(CharactersPage({ searchParams: Promise.resolve({}) }));
     expect(h).toContain('data-bank="Ada"');
     expect(h).toContain('data-series="Bilim"');
     expect(h).toContain("&quot;running&quot;");
     expect(text(h)).toContain(translator("tr")("characters.title"));
     fake.job = undefined;
-    expect(await html(CharactersPage())).toContain('data-job="null"');
+    expect(await html(CharactersPage({ searchParams: Promise.resolve({}) }))).toContain('data-job="null"');
+  });
+
+  it("karakter sayfası yalnız kütüphanedir; yeni karakter formu kapalı gelir, fotoğraftan ya da ?new=1 ile açılır", async () => {
+    const closed = await html(CharactersPage({ searchParams: Promise.resolve({}) }));
+    expect(closed).toContain('data-collapsible="true"');
+    expect(closed).toContain('data-open="false"');
+    const withNew = await html(CharactersPage({ searchParams: Promise.resolve({ new: "1" }) }));
+    expect(withNew).toContain('data-open="true"');
+    const withPhoto = await html(CharactersPage({ searchParams: Promise.resolve({ photo: "item-9" }) }));
+    expect(withPhoto).toContain('data-photo="item-9"');
+    expect(withPhoto).toContain('data-open="true"');
   });
 
   it("çizimi olmayan karakter kartında kimlik kartının ön yüzü, yoksa ilk örnek fotoğraf önizleme olur", async () => {
@@ -672,7 +683,7 @@ describe("Karakterler sayfası", () => {
     await repository.saveIdentityCard(withCard.id, { id: "c1", characterId: withCard.id, views: { front: front.id }, expressions: [], poses: [], status: "draft", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     await repository.create({ name: "Fotoğraflı", description: "x", referenceItemIds: [photo.id] });
     await repository.create({ name: "Boş", description: "x" });
-    const h = await html(CharactersPage());
+    const h = await html(CharactersPage({ searchParams: Promise.resolve({}) }));
     expect(h).toContain(front.key);
     expect(h).toContain(photo.key);
   });
@@ -731,7 +742,7 @@ describe("Ayarlar sayfaları (/settings/*)", () => {
     await saveModelSettings(fake.store, { screenwriter: "claude-haiku-5-5" });
     const h = await html(ModelsPage());
     expect(h).toContain(`data-models="{&quot;screenwriter&quot;:&quot;claude-haiku-5-5&quot;}"`);
-    expect(text(h)).toContain("Yapılandırma merkezi");
+    expect(text(h)).toContain("Model ve sağlayıcı ayarları");
     expect(() => SettingsIndexPage()).toThrow("NEXT_REDIRECT:/settings/agents");
   });
 });
@@ -964,7 +975,15 @@ describe("Fotoğraf galerisi", () => {
       title: "Detail output", characterIds: [], tags: [],
     });
     const detail = await html(LibraryItemPage({ params: Promise.resolve({ itemId: item.id }) }));
-    expect(text(detail)).toContain("Detail output"); expect(text(detail)).toContain("Kullanıldığı yerler"); expect(detail).toContain(`/projects/${galleryProject.id}/works/w-detail`);
+    expect(text(detail)).toContain("Detail output"); expect(text(detail)).toContain("Kullanıldığı yerler");
+    // İşi olmayan (silinmiş) çıktının kaynak iş bağlantısı yoktur; işi varsa vardır.
+    expect(detail).not.toContain(`/projects/${galleryProject.id}/works/w-detail`);
+    const liveWork = await new ProjectRepo(fake.store).createWork(galleryProject.id, "photo", { prompt: "x", budgetUsd: 1 });
+    const liveItem = await addGalleryItem(fake.store, new Uint8Array([10]), {
+      media: "image", mimeType: "image/png", source: { kind: "photo", projectId: galleryProject.id, workId: liveWork.id, stage: "generate" },
+      characterIds: [], tags: [],
+    });
+    expect(await html(LibraryItemPage({ params: Promise.resolve({ itemId: liveItem.id }) }))).toContain(`/projects/${galleryProject.id}/works/${liveWork.id}`);
     expect(text(detail)).toContain("Gallery Filter"); expect(text(detail)).not.toContain(`<dd>${galleryProject.id}</dd>`);
     const failedProjectLookup = vi.spyOn(ProjectRepo.prototype, "get").mockRejectedValueOnce(new Error("offline"));
     const fallbackProjectDetail = await html(LibraryItemPage({ params: Promise.resolve({ itemId: item.id }) }));
@@ -1001,7 +1020,7 @@ describe("Fotoğraf galerisi", () => {
     await expect(LibraryItemPage({ params: Promise.resolve({ itemId: "00000000-0000-4000-8000-000000000001" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     fake.cookie = "en";
     const english = await html(GalleryPage({ searchParams: Promise.resolve({}) }));
-    expect(text(english)).toContain("11 outputs"); expect(text(english)).toContain("Asset kind");
+    expect(text(english)).toContain("12 outputs"); expect(text(english)).toContain("Asset kind");
     fake.cookie = "tr";
   });
 

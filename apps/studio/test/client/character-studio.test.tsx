@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CharacterStudio } from "../../src/app/characters/character-studio.tsx";
-import { json, renderIn, agentLabel } from "./fixtures.tsx";
+import { json, renderIn, agentLabel, tr } from "./fixtures.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -70,8 +70,8 @@ describe("shared character studio", () => {
     const sent = JSON.parse(String(api.mock.calls.find(([url, init]) => url === "/api/projects/p1/works" && init?.method === "POST")?.[1]?.body));
     expect(sent.input).toMatchObject({ providerId: "fake:image", agentModels: { "asset-guess": "claude-haiku-5-5" } });
     await waitFor(() => expect(api.mock.calls.some(([url]) => url.endsWith("/works/w1"))).toBe(true), { timeout: 4000 });
-    expect(await screen.findByRole("button", { name: "Kartı onayla" }, { timeout: 4000 })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
+    expect(await screen.findByRole("button", { name: "Gerçekçi görünümü onayla" }, { timeout: 4000 })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünümü onayla" }));
     await waitFor(() => expect(api.mock.calls.some(([url, init]) => url === "/api/characters/studio/mina/identity-card" && init?.method === "POST")).toBe(true));
   });
 
@@ -100,7 +100,7 @@ describe("shared character studio", () => {
       if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
       if (url === "/api/characters/studio") return json({ characters: [cardCharacter()] });
       if (url === "/api/projects/p1/works" && init?.method === "POST") return json({ work: { id: "w1" } }, 201);
-      if (url === "/api/projects/p1/works/w1") return json({ work: {}, job: { status: ++polls === 1 ? "running" : "error" } });
+      if (url === "/api/projects/p1/works/w1") return json({ work: polls === 0 ? {} : { activity: [{ at: "2026-12-22T09:33:00.000Z", level: "info", stage: "generate", msg: "Resim üretildi" }] }, job: { status: ++polls === 1 ? "running" : "error" } });
       return json({});
     });
     vi.stubGlobal("fetch", api);
@@ -112,6 +112,9 @@ describe("shared character studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
     expect(await screen.findByRole("button", { name: "Gerçekçi görünüm üretiliyor…" })).toBeTruthy();
     expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
+    // Günlük iş bitince de yanda kalır ve iş sayfasına bağlanır.
+    expect(screen.getByRole("link", { name: "Logu aç" }).getAttribute("href")).toBe("/projects/p1/works/w1");
+    expect(screen.getByText("Resim üretildi")).toBeTruthy();
   });
 
   it("reports initial load and approval errors and tolerates missing card thumbnails", async () => {
@@ -128,9 +131,9 @@ describe("shared character studio", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<CharacterStudio />);
-    expect(await screen.findByRole("button", { name: "Kartı onayla" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Gerçekçi görünümü onayla" })).toBeTruthy();
     expect(screen.queryAllByRole("img")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünümü onayla" }));
     expect((await screen.findByRole("alert")).textContent).toContain("card incomplete");
   });
 
@@ -265,7 +268,7 @@ describe("shared character studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
     await waitFor(() => expect(api.mock.calls.some(([url]) => url === "/api/projects/p1/works")).toBe(true));
     expect((screen.getByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
-    fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünümü onayla" }));
     await waitFor(() => expect(api.mock.calls.some(([url, init]) => url.endsWith("identity-card") && init?.method === "POST")).toBe(true));
     expect((screen.getByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
   });
@@ -299,8 +302,38 @@ describe("shared character studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
     await waitFor(() => expect(api.mock.calls.some(([url]) => url === "/api/projects/p1/works")).toBe(true));
     expect((screen.getByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
-    fireEvent.click(screen.getByRole("button", { name: "Kartı onayla" }));
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünümü onayla" }));
     await waitFor(() => expect(api.mock.calls.some(([url, init]) => url.endsWith("identity-card") && init?.method === "POST")).toBe(true));
     expect((screen.getByRole("alert")).textContent).toContain("Gerçekçi görünüm işi tamamlanamadı.");
+  });
+
+  it("shows only status and buttons for one character when compact, with the optional-approval note and no create form", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Studio" }] }) : json({ characters: [cardCharacter()] })));
+    renderIn(<CharacterStudio hideCreate compact initialProjectId="p1" initialInput={{ characterId: "mina" }} />);
+    await screen.findByRole("button", { name: tr("character.approve") });
+    expect(screen.queryByLabelText("Ad")).toBeNull();
+    expect(screen.queryByText("Mina")).toBeNull();
+    expect(screen.queryAllByRole("img")).toHaveLength(0);
+    expect(screen.getByText(tr("character.approveOptional"))).toBeTruthy();
+  });
+
+  it("adds the chosen photo to a new character and tells the page", async () => {
+    const calls: string[] = [];
+    const created = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url === "/api/projects") return json({ projects: [] });
+      if (url === "/api/characters/studio" && init?.method === "POST") return json({ character: { id: "mina" } }, 201);
+      if (url === "/api/characters/studio/mina/references") return json({}, 400);
+      return json({ characters: [] });
+    }));
+    renderIn(<CharacterStudio photoId="img-1" onCreated={created} />);
+    fireEvent.change(await screen.findByLabelText("Ad"), { target: { value: "Mina" } });
+    fireEvent.change(screen.getByLabelText("Görünüş ve kimlik"), { target: { value: "Kısa saç" } });
+    expect(screen.getByText(tr("characters.fromPhoto"))).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: tr("character.save") }));
+    await waitFor(() => expect(created).toHaveBeenCalledWith("mina"));
+    expect(calls).toContain("POST /api/characters/studio/mina/references");
+    expect(screen.getByRole("alert").textContent).toContain(tr("characters.referenceFailed"));
   });
 });

@@ -14,11 +14,24 @@ interface Options {
   effectiveDefaults?: Record<string, string>;
 }
 
-/** Rolün düz dildeki adı (görevin adı); aynı görevde birden çok rol varsa ayırt etmek için rol adı parantez içinde eklenir. */
+/** Rolün kısa adı: "models.role.<rol>" metninin iki noktadan önceki kısmı. */
+export function plainRoleName(role: AgentRole, t: (key: MessageKey) => string): string {
+  return t(`models.role.${role}` as MessageKey).split(":")[0]!.trim();
+}
+
+/** Rolün düz dildeki adı: görevin adı; aynı görevde birden çok rol varsa rolün kendi kısa adı ("Yönetmen", iki noktadan önceki kısım). */
 export function roleName(role: AgentRole, all: readonly AgentRole[], t: (key: MessageKey) => string): string {
   const task = taskOfRole(role);
   const name = t(`task.${task.id}.name` as MessageKey);
-  return all.filter((other) => taskOfRole(other).id === task.id).length > 1 ? `${name} (${role})` : name;
+  if (all.filter((other) => taskOfRole(other).id === task.id).length <= 1) return name;
+  return plainRoleName(role, t);
+}
+
+/** Boş seçim ("Otomatik") rolü haritadan siler; sunucuya boş model gitmez. */
+export function withRoleModel<M extends string>(current: Partial<Record<AgentRole, M>>, role: AgentRole, model: string): Partial<Record<AgentRole, M>> {
+  if (model) return { ...current, [role]: model as M };
+  const { [role]: _removed, ...rest } = current;
+  return rest;
 }
 
 function groupBy<T>(items: T[], key: (item: T) => string): [string, T[]][] {
@@ -43,8 +56,10 @@ export function ModelPicker({ capability, providerId, onProviderChange, roles = 
   const modelList = options?.agentChoices?.length ? options.agentChoices : MODEL_CHOICES;
   const flat = options?.agentOptions?.length ? options.agentOptions : modelList.map((m) => ({ value: m as string, label: m as string, group: "Claude" }));
   const groupedModels = groupBy(flat, (o) => o.group);
+  // Kapalı bölümün başlığı, seçim yapıldıysa kaç seçim olduğunu söyler.
+  const chosen = (providerId ? 1 : 0) + roles.filter((role) => agentModels[role]).length;
   // Model ve yapay zekâ seçimi ilk bakışta gerekmez: kapalı gelir, "Otomatik" önerilen seçimdir.
-  return <details className="rounded-lg border border-line p-3"><summary className="label cursor-pointer">{t("modelPicker.title")} · {t("modelPicker.advanced")}</summary><fieldset className="mt-3 grid gap-3"><legend className="sr-only">{t("modelPicker.title")}</legend>
+  return <details className="rounded-lg border border-line p-3"><summary className="label cursor-pointer">{t("modelPicker.title")} · {chosen > 0 ? t("modelPicker.selected", { n: chosen }) : t("modelPicker.advanced")}</summary><fieldset className="mt-3 grid gap-3"><legend className="sr-only">{t("modelPicker.title")}</legend>
     {capability && onProviderChange && <div><label className="label" htmlFor={`provider-${capability}`}>{t("modelPicker.provider")}</label><select id={`provider-${capability}`} className="field" value={providerId ?? ""} onChange={(event) => onProviderChange(event.target.value)}>
       <option value="">{t("modelPicker.auto")}</option>{groupBy(options?.providers ?? [], (p) => p.group ?? p.id).map(([group, list]) => <optgroup key={group} label={group}>{list.map((provider) => <option key={provider.id} value={provider.id}>{provider.name ?? provider.id} · {price(provider)} · {provider.verified ? t("modelPicker.verified") : t("modelPicker.unverified")} · {t(`modelPicker.${provider.billing}`)}</option>)}</optgroup>)}
     </select>{providerId && options?.providers.find((provider) => provider.id === providerId)?.priceSource?.url && <a className="text-xs text-accent underline" href={options.providers.find((provider) => provider.id === providerId)?.priceSource?.url} target="_blank" rel="noreferrer">{t("modelPicker.priceSource")}</a>}

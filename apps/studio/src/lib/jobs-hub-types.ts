@@ -44,3 +44,12 @@ export interface HubData {
   truncated: boolean;
   counts: { running: number; waiting: number; error: number; draft: number; done: number; total: number };
 }
+
+/** Toplu silinebilen durumlar: hata verenler, yarıda durmuşlar ve taslaklar. Çalışan, onay bekleyen ve biten işler seçilemez. */
+export const HUB_DELETABLE: WorkStatusId[] = ["error", "stalled", "draft"];
+/** Tek istekte en çok kaç iş silinir. */
+export const HUB_DELETE_MAX = 200;
+
+/** Silinecek işin adresi: iş kaydı için projectId + iş kimliği, projeye bağlanmamış video için yalnız bölüm kimliği. */
+export interface HubDeleteTarget { id: string; projectId?: string }
+export interface HubDeleteResult { id: string; ok: boolean; /** Silinemeyen işin adı (bulunamadıysa kimliği). */ title?: string; error?: string }

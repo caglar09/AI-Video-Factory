@@ -115,6 +115,8 @@ export interface ProviderAdapter {
   readonly limits: ProviderLimits;
   /** 0–1 arası ön kalite tahmini; benchmark sonuçlarıyla zamanla güncellenecek. */
   readonly qualityPrior: number;
+  /** Aynı kimlikli sağlayıcının çıktısını etkileyen ayar (ör. TTS sesi); önbellek girdisi bununla ayrılır. */
+  readonly cacheSalt?: string;
   readonly price: PriceRule;
   readonly priceSource?: PriceSource;
   generate(req: GenerationRequest, ctx: GenerateContext): Promise<GenerationResult>;
