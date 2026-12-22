@@ -1,3 +1,4 @@
+import { safeFailureRaw } from "@ys/core/failure-context";
 import { failureDiagnostic,
   isOpenAiModelAllowed,
   LocalizedError,
@@ -225,7 +226,7 @@ export async function runOpenAi<T>(
     const detail = e instanceof Error ? e.message : String(e);
     const transient = e instanceof TypeError || NETWORK_ERROR.test(detail);
     throw new AgentError(
-      msg("agent.apiError", { agent: call.name, status: "", result: summarizeError(detail) }),
+      msg("agent.apiError", { agent: call.name, status: "", result: summarizeError(safeFailureRaw(detail)) }),
       totalCost,
       model,
       call.name,

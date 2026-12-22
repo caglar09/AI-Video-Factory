@@ -1,8 +1,9 @@
+import { safeFailureRaw } from "@ys/core/failure-context";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { redactSecrets, type AcpBackend, type AcpModel } from "@ys/core";
+import { type AcpBackend, type AcpModel } from "@ys/core";
 
 /**
  * ACP (Agent Client Protocol) istemcisi: ajan CLI'ı (agy acp, claude-code-acp…) alt süreç olarak açılır, stdio üzerinden
@@ -34,7 +35,7 @@ export class AcpRpcError extends Error {
     readonly code: number,
     message: string,
   ) {
-    super(`ACP ${method}: ${message}`);
+    super(`ACP ${method}: ${safeFailureRaw(message)}`);
   }
 }
 
@@ -67,12 +68,12 @@ const ACP_PART_CAP = 200;
 
 /** Hata ve stderr parçalarındaki gizli belirteç/anahtarları `[gizli]` ile değiştirir ve uzunluğu sınırlar. */
 function redactAcpText(text: string): string {
-  return redactSecrets(text).trim().slice(0, ACP_PART_CAP);
+  return safeFailureRaw(text).slice(0, ACP_PART_CAP);
 }
 
 /** JSON-RPC hata gövdesini ve varsa stderr çıktısını tek satırda birleştirir (yalnız "Internal error" kalmasın). */
 function formatRpcError(error: { message?: string; data?: unknown }, stderr: string): string {
-  const base = error.message ?? "error";
+  const base = redactAcpText(error.message ?? "error");
   const parts = [base];
   if (error.data != null) {
     const obj = typeof error.data === "object" ? (error.data as { message?: unknown; details?: unknown }) : undefined;
@@ -82,7 +83,7 @@ function formatRpcError(error: { message?: string; data?: unknown }, stderr: str
         ? obj.message
         : typeof obj?.details === "string"
           ? obj.details
-          : JSON.stringify(error.data).slice(0, ACP_PART_CAP * 2);
+          : JSON.stringify(error.data);
     const trimmed = redactAcpText(extra);
     if (trimmed && !base.includes(trimmed)) parts.push(trimmed);
   }

@@ -1,3 +1,6 @@
+import { HttpError, InMemoryLedger, MediaGateway } from "@ys/media-gateway";
+import { observeAttempts } from "../src/attempt-events.ts";
+
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -73,4 +76,27 @@ it("handles a background write failure and preserves records for the next flush"
   await vi.advanceTimersByTimeAsync(2000);
   await writer.flush();
   expect(put).toHaveBeenCalledTimes(2);
+});
+
+it("records two providers on fallback without copying the prompt into technical activity", async () => {
+  const store = await setup();
+  const key = attemptsKey({ id: "episode" });
+  const writer = await openAttempts(store, key);
+  const request = { capability: "t2i", quality: "standard", prompt: "private scene" } as const;
+  const base = { local: true, price: { unit: "free" }, qualityPrior: 0.8, limits: {}, capabilities: ["t2i"] } as const;
+  const gateway = new MediaGateway({
+    store, ledger: new InMemoryLedger(),
+    providers: [
+      { ...base, id: "a", generate: async () => { throw new HttpError(502, "https://x?key=fake", "Bearer fake-token private scene"); } },
+      { ...base, id: "b", generate: async () => ({ files: [{ mimeType: "image/png", bytes: new Uint8Array([1]) }] }) },
+    ],
+  });
+  await observeAttempts(writer, "generate", () => gateway.generate(request, { policy: { tier: "standard", order: ["a", "b"] } }));
+  await writer.flush();
+  const entries = await readAttempts(store, key);
+  expect(entries).toMatchObject([
+    { outcome: "failed", providerId: "a", httpStatus: 502, fallbackTo: "b", stage: "generate" },
+    { outcome: "ok", providerId: "b", stage: "generate" },
+  ]);
+  expect(JSON.stringify(entries)).not.toMatch(/fake-token|private scene|key=fake/);
 });

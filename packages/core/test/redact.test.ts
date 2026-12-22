@@ -1,3 +1,5 @@
+import { redactFailureRaw } from "../src/redact.ts";
+
 import {
   extractSafeErrorReason,
   LocalizedError,
@@ -152,4 +154,14 @@ describe("secret redaction helpers", () => {
     expect(redactMsg(redactMsg(msg("agent.apiError", { agent: "w", status: "", result: "unknown stuff" })))).toEqual(redactMsg(msg("agent.apiError", { agent: "w", status: "", result: "unknown stuff" })));
   });
 
+});
+
+it("keeps only HTML titles, masks credential addresses and removes known prompt echoes before truncation", () => {
+  const prompt = "draw the private customer scene";
+  expect(redactFailureRaw(`<html><title>Gateway error</title><body>${prompt} private-body</body></html>`, [prompt])).toBe("Gateway error");
+  expect(redactFailureRaw("<html><body>private-body</body></html>")).toBe("");
+  expect(redactFailureRaw(`Bearer plain-bearer sk-fake https://user:pass@localhost/v1?key=query-key rejected ${prompt}`, [prompt]))
+    .toBe("Bearer [gizli] [gizli] https://localhost/v1 rejected [gizli]");
+  expect(redactFailureRaw('config {"prompt":"private-echo","reason":"bad"}')).toBe('config {');
+  expect(Buffer.byteLength(redactFailureRaw("ç".repeat(3000)))).toBe(4096);
 });

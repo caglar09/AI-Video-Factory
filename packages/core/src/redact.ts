@@ -2,7 +2,7 @@ import { isLocalizedError, isMsg, msg, type Msg, type MsgParam, type Text } from
 
 const URL_QUERY_RE = /(https?:\/\/[^\s"'<>?#]+)\?[^\s"'<>#)]*/gi;
 // "session/prompt:" gibi yol/yöntem adları istem yankısı değildir; başında harf, rakam, "_" ya da "/" olmamalı.
-const PROMPT_ECHO_RE = /(?<![\w/])(?:prompt|negative[_ -]?prompt)\b\s*[:=]/i;
+const PROMPT_ECHO_RE = /(?<![\w/])["']?(?:prompt|negative[_ -]?prompt)\b["']?\s*[:=]/i;
 // Ajan CLI'larının bilinen, kullanıcıya yol gösteren düz metin sonuçları (istem ya da yanıt gövdesi içermez).
 const KNOWN_AGENT_TEXT_RE = /not logged in|please run \/login|\/login\b|usage limit|limit reached|prompt is too long|credit balance|rate limit|overloaded|invalid api key|session expired/i;
 const HTML_BODY_RE = /<!doctype\b|<html\b/i;
@@ -10,7 +10,7 @@ const HTTP_PREFIX_RE = /^HTTP\s+(\d{3})\b/i;
 
 /** URL adreslerindeki sorgu dizelerini (?token=..., ?key=...) temizler. */
 export function stripUrlQuery(text: string): string {
-  return text.replace(URL_QUERY_RE, "$1");
+  return text.replace(URL_QUERY_RE, "$1").replace(/(https?:\/\/)[^\s/"'<>@]+@/gi, "$1");
 }
 
 const activeSecrets = new Set<string>();
@@ -158,7 +158,7 @@ function agentResultReason(value: string, maxLen: number): MsgParam {
 function sanitizeParam(messageKey: string, paramKey: string, value: MsgParam, maxParamLen: number, paramsStatus?: MsgParam): MsgParam {
   if (isMsg(value)) return redactMsg(value, maxParamLen);
   if (typeof value !== "string") return value;
-  if (paramKey === "url") return stripUrlQuery(value).trim().slice(0, maxParamLen);
+  if (paramKey === "url") return redactSecrets(stripUrlQuery(value)).trim().slice(0, maxParamLen);
   if (paramKey === "status" && messageKey === "agent.apiError") return redactSecrets(value).slice(0, 24);
   const bodyParams = BODY_PARAM_KEYS[messageKey];
   if (messageKey === "agent.apiError" && paramKey === "result") return agentResultReason(value, maxParamLen);
@@ -201,6 +201,25 @@ export function safeErrorText(error: unknown, maxLen = 160): Text {
   return sanitizeStringError(raw, maxLen) ?? (httpStatus ? msg("gw.emptyHttp", { status: httpStatus }) : msg("gw.unreadableResponse"));
 }
 
+/** Teknik kayda girecek metni, kaydetmeden ve kısaltmadan önce süzer. */
+export function redactFailureRaw(raw: string, echoes: readonly (string | undefined)[] = []): string {
+  let text = HTML_BODY_RE.test(raw)
+    ? /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(raw)?.[1] ?? ""
+    : raw;
+  for (const echo of echoes) {
+    if (!echo) continue;
+    for (const value of new Set([echo, JSON.stringify(echo).slice(1, -1), new URLSearchParams({ q: echo }).toString().slice(2).replaceAll("+", "%20")])) {
+      text = value.length < 4
+        ? text.replace(new RegExp(`(?<![\\p{L}\\p{N}_])${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_])`, "gu"), "[gizli]")
+        : text.split(value).join("[gizli]");
+    }
+  }
+  const marker = PROMPT_ECHO_RE.exec(text);
+  if (marker) text = text.slice(0, marker.index);
+  const safe = redactSecrets(stripUrlQuery(text)).trim();
+  return new TextDecoder().decode(new TextEncoder().encode(safe).subarray(0, 4096)).replace(/\uFFFD$/, "");
+}
+
 export interface FailureDiagnostic {
   httpStatus?: number;
   code?: string;
@@ -216,6 +235,6 @@ export function failureDiagnostic(error: unknown): FailureDiagnostic {
   return {
     httpStatus: typeof status === "number" ? status : undefined,
     code: typeof code === "string" && /^[a-zA-Z0-9_-]{1,60}$/.test(code) ? code : undefined,
-    raw: summarizeError(text, 4096) || undefined,
+    raw: redactFailureRaw(text) || undefined,
   };
 }

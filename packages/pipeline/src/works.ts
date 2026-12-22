@@ -1,3 +1,5 @@
+import { attemptsKey, openAttempts } from "./attempts.ts";
+import { observeAttempts } from "./attempt-events.ts";
 import { GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, trText, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { deleteEpisode } from "./actions.ts";
@@ -1090,6 +1092,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       for (const key of Object.keys(current)) delete current[key];
       Object.assign(state, latest);
     }
+    const attempts = await openAttempts(store, attemptsKey(state));
     if (opts.from) {
       delete state.activeStage;
       for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
@@ -1186,7 +1189,8 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       };
 
       try {
-        await run(state, { signal: opts.signal, log: emit, touch });
+        await observeAttempts(attempts, stage, () => run(state, { signal: opts.signal, log: emit, touch }));
+        await attempts.flush();
         await drainPersist();
         const ended = Date.now();
         const endedAt = new Date(ended).toISOString();
@@ -1205,6 +1209,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         });
         await putJson(store, workKey(state.projectId, state.id), state);
       } catch (error) {
+        await attempts.flush().catch(() => {});
         await drainPersist();
         const failed = Date.now();
         const failedAt = new Date(failed).toISOString();

@@ -1,9 +1,11 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { failurePrompts, safeFailureMessage, safeFailureRaw } from "@ys/core/failure-context";
 import { createHash, randomBytes } from "node:crypto";
-import { errorText, failureDiagnostic, safeErrorText, trText, type FailureDiagnostic, formatUsd, LocalizedError, msg, type Capability, type Micros, type Msg, type Text, type WordTiming } from "@ys/core";
+import { errorText, sanitizeWorkText, failureDiagnostic, safeErrorText, trText, type FailureDiagnostic, formatUsd, LocalizedError, msg, type Capability, type Micros, type Msg, type Text, type WordTiming } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import type { CostLedger } from "./ledger.ts";
 import { billing } from "./pricing.ts";
-import { HealthTracker, rankProviders, type RankedProvider, type RoutePolicy } from "./router.ts";
+import { billingOfAdapter, HealthTracker, rankProviders, type RankedProvider, type RoutePolicy } from "./router.ts";
 import { ContentRejectedError, SubmittedJobError, type GenerationRequest, type ProviderAdapter, type Quota } from "./types.ts";
 
 export class NoProviderError extends LocalizedError {}
@@ -38,12 +40,23 @@ export interface GeneratedAsset {
   cacheHit: boolean;
 }
 
-export type GatewayEvent =
+type AttemptMetadata = {
+  model?: string;
+  billing?: "free" | "subscription" | "paid" | "unknown";
+  fallbackTo?: string;
+  priceKnown?: boolean;
+  stopped?: boolean;
+  costMicros?: Micros;
+};
+
+export const gatewayAttemptObserver = new AsyncLocalStorage<(event: GatewayEvent) => void>();
+
+export type GatewayEvent = AttemptMetadata & (
   | { type: "cache_hit"; providerId: string; capability: Capability; stage?: string; refId?: string }
   | { type: "attempt"; providerId: string; capability: Capability; estimateMicros: Micros; stage?: string; refId?: string; attempt: number; total: number }
   | { type: "success"; providerId: string; capability: Capability; costMicros: Micros; durationMs: number; stage?: string; refId?: string }
   | ({ type: "failure"; providerId: string; capability: Capability; durationMs: number; error: Text; billed: boolean; fallback: boolean; stage?: string; refId?: string } & FailureDiagnostic)
-  | { type: "budget_skip"; providerId: string; capability: Capability; estimateMicros: Micros; stage?: string; refId?: string };
+  | { type: "budget_skip"; providerId: string; capability: Capability; estimateMicros: Micros; stage?: string; refId?: string });
 
 export interface RunOptions {
   policy: RoutePolicy;
@@ -212,8 +225,20 @@ export class MediaGateway {
   }
 
   async generate(req: GenerationRequest, run: RunOptions): Promise<GeneratedAsset> {
+    return failurePrompts.run([req.prompt, req.negativePrompt, req.text], () => this.generateScoped(req, run));
+  }
+
+  private async generateScoped(req: GenerationRequest, run: RunOptions): Promise<GeneratedAsset> {
     const policy = await this.routedPolicy(req, run.policy);
     const emit = (event: GatewayEvent) => {
+      const adapter = this.opts.providers.find((candidate) => candidate.id === event.providerId);
+      if (adapter) {
+        event.model = typeof (adapter as { model?: unknown }).model === "string"
+          ? (adapter as unknown as { model: string }).model : adapter.id.split(":").at(-1);
+        event.billing = billingOfAdapter(adapter);
+        event.priceKnown = String(adapter.price.unit) !== "unknown";
+      }
+      gatewayAttemptObserver.getStore()?.(event);
       try { run.onEvent?.(event); } catch { /* Gözlemci hatası sağlayıcı denemesini bozmaz */ }
       try { this.opts.onEvent?.(event); } catch { /* Gözlemci hatası sağlayıcı denemesini bozmaz */ }
     };
@@ -302,7 +327,7 @@ export class MediaGateway {
         result = await adapter.generate(req, {
           fetch: this.fetchFn,
           signal: run.signal,
-          onProgress: (m) => this.log(`${adapter.id}: ${m}`),
+          onProgress: (m) => this.log(`${adapter.id}: ${safeFailureRaw(m)}`),
         });
         if (result.files.length === 0) throw new LocalizedError(msg("gw.noFiles"));
         this.health.recordSuccess(adapter.id);
@@ -311,23 +336,29 @@ export class MediaGateway {
           release();
           throw error;
         }
+        const original = errorText(error);
+        const safe = typeof original === "string" ? sanitizeWorkText(safeFailureRaw(original), 300) : safeFailureMessage(original);
+        const message = safeFailureRaw(trText(safe)) || trText(msg("gw.unreadableResponse"));
+        const diagnostic = failureDiagnostic(error);
+        const raw = diagnostic.raw && safeFailureRaw(diagnostic.raw) || undefined;
         // İş kabul edildikten sonra düştü: sağlayıcı büyük olasılıkla ücretlendirdi. Tahmin deftere yazılır (tavan doğru
         // kalsın) ve başka sağlayıcıya geçilmez (aynı varlık ikinci kez ödenmesin); hata yukarı çıkar. Rezervasyon
         // ancak defter kaydından sonra bırakılır.
         if (error instanceof SubmittedJobError || (run.noFallback && !(error instanceof ContentRejectedError))) {
           this.health.recordFailure(adapter.id);
           const durationMs = Date.now() - startedAt;
-          const message = trText(safeErrorText(error, 300));
           this.log(`hata (ücretlendirilmiş olabilir): ${adapter.id}: ${message}`);
           emit({
             type: "failure",
             providerId: adapter.id,
             capability: req.capability,
             durationMs,
-            error: safeErrorText(error),
-          ...failureDiagnostic(error),
+            error: safe,
+          ...diagnostic,
+          raw,
             billed: error instanceof SubmittedJobError,
             fallback: false,
+            costMicros: estimateMicros,
             stage: run.stage,
             refId: run.refId,
           });
@@ -364,21 +395,23 @@ export class MediaGateway {
         // İçerik reddi sağlayıcı arızası değildir; sayılırsa birkaç ret tüm sağlayıcıyı kapatır (30 Eki).
         if (!(error instanceof ContentRejectedError)) this.health.recordFailure(adapter.id);
         const durationMs = Date.now() - startedAt;
-        const message = trText(safeErrorText(error, 300));
         this.log(`hata${billed ? " (ücretlendi)" : ""}: ${adapter.id}: ${message}`);
         emit({
           type: "failure",
           providerId: adapter.id,
           capability: req.capability,
           durationMs,
-          error: safeErrorText(error),
-          ...failureDiagnostic(error),
+          error: safe,
+          ...diagnostic,
+          raw,
           billed,
           fallback: !run.noFallback && index < candidates.length - 1,
+          fallbackTo: !run.noFallback ? candidates[index + 1]?.adapter.id : undefined,
+          costMicros: billed ? estimateMicros : 0,
           stage: run.stage,
           refId: run.refId,
         });
-        failures.push({ providerId: adapter.id, error: new LocalizedError(msg("gw.text", { text: safeErrorText(error) })) });
+        failures.push({ providerId: adapter.id, error: new LocalizedError(typeof safe === "string" ? msg("gw.text", { text: safe }) : safe) });
         // Başarısız deneme de kayda geçer: hangi sağlayıcı ne kadar süre sonra neden düştü görünsün.
         const record = () =>
           ledger.record({

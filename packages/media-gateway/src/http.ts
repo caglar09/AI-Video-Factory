@@ -1,4 +1,5 @@
-import { LocalizedError, msg, summarizeError } from "@ys/core";
+import { safeFailureRaw } from "@ys/core/failure-context";
+import { extractSafeErrorReason, LocalizedError, msg, summarizeError } from "@ys/core";
 
 export class HttpError extends LocalizedError {
   readonly url: string;
@@ -10,8 +11,9 @@ export class HttpError extends LocalizedError {
     body: string,
   ) {
     const safeUrl = summarizeError(url, 500);
-    const raw = summarizeError(body, 4096);
-    super(raw ? msg("gw.http", { status, url: safeUrl, body: raw.slice(0, 500) }) : msg("gw.emptyHttp", { status }));
+    const raw = safeFailureRaw(body);
+    const reason = extractSafeErrorReason(body, 500, true);
+    super(raw ? msg("gw.http", { status, url: safeUrl, body: reason ? msg("gw.reason", { text: safeFailureRaw(reason) }) : raw.slice(0, 500) }) : msg("gw.emptyHttp", { status }));
     this.url = safeUrl;
     this.raw = this.body = raw;
   }
@@ -45,11 +47,15 @@ export type RequestOptions = RequestInit & { timeoutMs?: number };
 
 /** İstek, süre sınırı içinde tamamlanmadı (çağıranın iptali değil). */
 export class RequestTimeoutError extends LocalizedError {
+  readonly url: string;
+  readonly code = "ETIMEDOUT";
   constructor(
-    readonly url: string,
+    url: string,
     readonly timeoutMs: number,
   ) {
-    super(msg("gw.timeout.request", { ms: timeoutMs, url }));
+    const safeUrl = summarizeError(url, 500);
+    super(msg("gw.timeout.request", { ms: timeoutMs, url: safeUrl }));
+    this.url = safeUrl;
   }
 }
 

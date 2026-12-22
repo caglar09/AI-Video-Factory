@@ -1,3 +1,4 @@
+import { safeFailureMessage, safeFailureRaw } from "@ys/core/failure-context";
 import { type FailureDiagnostic, LocalizedError, msg, readRuntimeEnv, type AcpBackend, type ModelSettings, type OpenAiProviderConfig, type Text } from "@ys/core";
 import type { OpenAiCompatOptions } from "@ys/core/openai-network";
 import type { query } from "@anthropic-ai/claude-agent-sdk";
@@ -79,7 +80,8 @@ export class AgentError extends LocalizedError {
     readonly transient = false,
     readonly diagnostic?: FailureDiagnostic,
   ) {
-    super(typeof message === "string" ? msg("gw.text", { text: message }) : message);
+    const text = typeof message === "string" ? msg("gw.text", { text: message }) : message;
+    super(safeFailureMessage(text));
   }
 }
 
@@ -143,7 +145,7 @@ export async function runStructuredJsonLoop<T, R>(params: {
     }
     if (fix >= maxFixes) {
       const costUsd = params.onExhaustedCost ? params.onExhaustedCost(allMeta) : 0;
-      throw new AgentError(msg("agent.schema", { agent: params.agentName, detail: detail.slice(0, 600) }), costUsd, params.model, params.agentName);
+      throw new AgentError(msg("agent.schema", { agent: params.agentName, detail: safeFailureRaw(detail).slice(0, 600) }), costUsd, params.model, params.agentName);
     }
     feedback = correctionPrompt(detail);
   }

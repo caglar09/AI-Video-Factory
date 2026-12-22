@@ -1,3 +1,5 @@
+import { attemptsKey, openAttempts } from "./attempts.ts";
+import { observeAttempts } from "./attempt-events.ts";
 import { existsSync } from "node:fs";
 import { collectWriterClaims, freezeResearch, loadResearch, researchContext, researchCredits } from "./research.ts";
 import { collectVoiceAudit, type VoiceMeasure } from "./voice-audit.ts";
@@ -757,6 +759,7 @@ export class EpisodePipeline {
 
   /** Aşamayı çalıştırır; süresini ve (varsa) hatasını kalıcı olarak bölüm durumuna yazar. */
   private async runStage(state: EpisodeState, stage: Stage, opts: RunEpisodeOptions): Promise<void> {
+    const attempts = await openAttempts(this.deps.store, attemptsKey(state));
     const started = Date.now();
     this.currentStage = stage;
     state.stats = { ...state.stats, [stage]: { startedAt: new Date(started).toISOString() } };
@@ -768,10 +771,13 @@ export class EpisodePipeline {
       state.stats![stage] = { ...state.stats![stage]!, endedAt: new Date().toISOString(), durationMs: Date.now() - started };
     };
     try {
-      await (state.input.youtube ? this.youtube[stage] : ((state.input.footage ? this.footage[stage] : state.input.motion ? this.motion[stage] : undefined) ?? this.stages[stage]))(state, opts);
+      const run = state.input.youtube ? this.youtube[stage] : ((state.input.footage ? this.footage[stage] : state.input.motion ? this.motion[stage] : undefined) ?? this.stages[stage]);
+      await observeAttempts(attempts, stage, () => run(state, opts));
+      await attempts.flush();
       // Newly planned shot ids can describe different content; prior explicit image choices need a new review.
       if (stage === "shots") delete state.archives;
     } catch (e) {
+      await attempts.flush().catch(() => {});
       finish();
       const text = errorText(e);
       state.lastError = { stage, message: trText(text), ...(typeof text === "string" ? {} : { text }), at: new Date().toISOString() };

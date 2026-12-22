@@ -1,3 +1,5 @@
+import { agentAttemptObserver } from "./attempt-events.ts";
+import { failurePrompts, safeFailureRaw } from "@ys/core/failure-context";
 import { query, type Options, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { acpAllowed, cleanModelSettings, failureDiagnostic, safeErrorText, trText, getRuntimeEnv, LocalizedError, modelFor, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { z } from "zod";
@@ -121,6 +123,15 @@ const RETRY_DELAYS_MS = [2000, 5000];
  * Alt süreç çökerse (sonuç mesajı gelmeden) iki kez daha denenir; modelin kendi hataları (tur sınırı, şema) denenmez.
  */
 export async function runStructured<T>(call: AgentCall<T>, deps: AgentDeps = {}): Promise<AgentResult<T>> {
+  return failurePrompts.run([call.prompt, call.system], () => runStructuredScoped(call, deps));
+}
+
+async function runStructuredScoped<T>(call: AgentCall<T>, deps: AgentDeps): Promise<AgentResult<T>> {
+  const observer = agentAttemptObserver.getStore();
+  if (observer) {
+    const previous = deps.onEvent;
+    deps = { ...deps, onEvent: (event) => { observer(event); previous?.(event); } };
+  }
   const chain = call.modelOverride ? [] : (deps.fallbacks?.[call.name] ?? deps.fallbacks?.[call.name.split(":")[0]!] ?? []);
   try {
     return await runStructuredWithRetries(call, deps, chain[0]);
@@ -153,17 +164,18 @@ async function runStructuredWithRetries<T>(call: AgentCall<T>, deps: AgentDeps, 
     } catch (e) {
       const delay = RETRY_DELAYS_MS[attempt];
       const diagnostic = e instanceof AgentError && e.diagnostic ? e.diagnostic : failureDiagnostic(e);
+      const raw = diagnostic.raw && safeFailureRaw(diagnostic.raw) || undefined;
       const model = (e instanceof AgentError && e.model) || modelFor(call.name, call.model, deps.models);
       if (call.signal?.aborted || delay === undefined || !isTransientAgentFailure(e)) {
         const totalCost = failedCost + (e instanceof AgentError ? e.costUsd : 0);
-        deps.onEvent?.({ type: "failed", agent: call.name, model, costUsd: totalCost - failedCost, durationMs: Date.now() - startedAt, error: safeErrorText(e), ...diagnostic, fallbackTo: call.signal?.aborted ? undefined : fallbackTo, stopped: call.signal?.aborted });
+        deps.onEvent?.({ type: "failed", agent: call.name, model, costUsd: totalCost - failedCost, durationMs: Date.now() - startedAt, error: safeErrorText(e), ...diagnostic, raw, fallbackTo: call.signal?.aborted ? undefined : fallbackTo, stopped: call.signal?.aborted });
         if (failedCost && e instanceof AgentError) throw new AgentError(e.text, e.costUsd + failedCost, e.model, e.agent, e.transient, diagnostic);
         throw e;
       }
       if (e instanceof AgentError) failedCost += e.costUsd;
       const reason = trText(safeErrorText(e));
       deps.log?.(`ajan: ${call.name} alt süreci düştü (${reason}), ${delay / 1000} sn sonra yeniden deneniyor`);
-      deps.onEvent?.({ type: "retry", agent: call.name, model, attempt: attempt + 1, delayMs: delay, durationMs: Date.now() - startedAt, costUsd: e instanceof AgentError ? e.costUsd : 0, error: safeErrorText(e), ...diagnostic, fallbackTo: model });
+      deps.onEvent?.({ type: "retry", agent: call.name, model, attempt: attempt + 1, delayMs: delay, durationMs: Date.now() - startedAt, costUsd: e instanceof AgentError ? e.costUsd : 0, error: safeErrorText(e), ...diagnostic, raw, fallbackTo: model });
       await new Promise((r) => setTimeout(r, delay));
     }
   }
@@ -239,7 +251,7 @@ const NETWORK_ERROR = /ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|EAI_AGAIN|ENOTFOU
 function finish<T>(call: AgentCall<T>, model: string, message: SDKResultMessage, deps: AgentDeps): AgentResult<T> {
   const cost = message.total_cost_usd;
   if (message.subtype !== "success") {
-    const detail = message.errors?.length ? `: ${message.errors.join("; ").slice(0, 300)}` : "";
+    const detail = message.errors?.length ? `: ${safeFailureRaw(message.errors.join("; ")).slice(0, 300)}` : "";
     const failed: Msg = msg("agent.failed", { agent: call.name, subtype: message.subtype, detail, cost: cost.toFixed(4) });
     throw new AgentError(failed, cost, model, call.name);
   }
@@ -248,17 +260,17 @@ function finish<T>(call: AgentCall<T>, model: string, message: SDKResultMessage,
   if (message.is_error) {
     const status = message.api_error_status;
     throw new AgentError(
-      msg("agent.apiError", { agent: call.name, status: status ? ` ${status}` : "", result: message.result.slice(0, 200) }),
+      msg("agent.apiError", { agent: call.name, status: status ? ` ${status}` : "", result: safeFailureRaw(message.result).slice(0, 200) }),
       cost,
       model,
       call.name,
       status === 429 || (typeof status === "number" && status >= 500) || (status == null && NETWORK_ERROR.test(message.result)),
-      { ...failureDiagnostic({ raw: message.result }), httpStatus: status ?? undefined },
+      { ...failureDiagnostic({ raw: safeFailureRaw(message.result) }), httpStatus: status ?? undefined },
     );
   }
   const parsed = call.schema.safeParse(message.structured_output);
   if (!parsed.success) {
-    throw new AgentError(msg("agent.schema", { agent: call.name, detail: z.prettifyError(parsed.error) }), cost, model, call.name);
+    throw new AgentError(msg("agent.schema", { agent: call.name, detail: safeFailureRaw(z.prettifyError(parsed.error)) }), cost, model, call.name);
   }
   deps.log?.(`ajan: ${call.name} bitti, $${cost.toFixed(4)}`);
   return { data: parsed.data, name: call.name, costUsd: cost, model, durationMs: message.duration_ms };
@@ -318,7 +330,7 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
     if (e instanceof AcpToolError) throw new AgentError(msg("agent.acpTool", { agent: call.name, title: e.title }), 0, model, call.name);
     if (e instanceof AcpRpcError) {
       throw new AgentError(
-        msg("agent.acpError", { agent: call.name, backend: backend.label, model: choice.model, detail: e.message.slice(0, 600) }),
+        msg("agent.acpError", { agent: call.name, backend: backend.label, model: choice.model, detail: safeFailureRaw(e.message).slice(0, 600) }),
         0,
         model,
         call.name,

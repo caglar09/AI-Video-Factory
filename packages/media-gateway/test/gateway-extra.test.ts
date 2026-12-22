@@ -438,3 +438,20 @@ it("reports an empty HTTP reply and a network code without generic details", () 
   expect(new HttpError(502, "https://x/api", "").message).toBe("Servis boş cevap verdi, HTTP 502");
   expect(trText(safeErrorText(Object.assign(new Error(), { code: "ECONNREFUSED" })))).toBe("Bağlantı kurulamadı, ECONNREFUSED");
 });
+
+it("removes provider prompt echoes and HTML bodies before logging or throwing", async () => {
+  const prompt = "private prompt content";
+  const { gateway, logs, ledger } = setup([provider("a", {
+    generate: async () => {
+      throw new HttpError(502, "https://name:password@x/v1?key=query-key",
+        `<html><title>Bad gateway: ${prompt} Bearer fake-bearer</title><body>private HTML body</body></html>`);
+    },
+  })]);
+  const events: GatewayEvent[] = [];
+  const error = await gateway.generate({ ...img, prompt }, {
+    episodeId: "episode", policy: { tier: "standard" }, onEvent: (event) => events.push(event),
+  }).catch((error: unknown) => error);
+  expect(events.at(-1)).toMatchObject({ raw: "Bad gateway: [gizli] Bearer [gizli]" });
+  const serialized = JSON.stringify([error, events, logs, await ledger.list()]);
+  expect(serialized).not.toMatch(/private prompt content|private HTML body|query-key|fake-bearer|name:password/);
+});
