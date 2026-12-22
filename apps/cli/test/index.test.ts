@@ -641,6 +641,10 @@ describe("üretim komutları", () => {
     expect(fake.state.gateways.at(-1)?.generated).toHaveLength(2);
     const candidates = (await repo.getWork(project.id, workId))!.input.mainCandidates as string[];
     expect((await cli("character", "select", project.id, workId, "--item", "yok")).fail).toContain("adaylarından");
+    // Ana resim yokken add-view reddedilir; eklenen kutu da kayda girmez.
+    const early = await cli("character", "add-view", project.id, workId, "--label", "early");
+    expect(early.code).toBe(1);
+    expect((await repo.getWork(project.id, workId))!.input.customSlots).toBeUndefined();
     const selected = await cli("character", "select", project.id, workId, "--item", candidates[0]!);
     expect(selected.code, selected.fail).toBe(0);
     expect(JSON.parse(selected.out)).toMatchObject({ waitingFor: "review" });

@@ -641,7 +641,7 @@ export function validateWorkCreateInput(
 
   if (kind === "character") {
     // İşin kendi yazdığı alanlar (adaylar, yeniden çizim sırası) açılışta verilemez.
-    const { mainCandidates: _c, mainTarget: _t, redraw: _r, slotRounds: _s, describe: _d, ...own } = body;
+    const { mainCandidates: _c, mainTarget: _t, redraw: _r, slotRounds: _s, describe: _d, settledSlots: _x, ...own } = body;
     const input = CharacterWorkInput.parse(own);
     checkWorkLimit(input.budgetUsd, maxBudgetUsd, requireLimit);
     // Karakter işi hem yazıdan resim hem referanslı çizer; OpenAI uyumlu sunucularda bu iki yetenek ayrı kimliktedir, biri yeter (öteki adım otomatik seçilir).

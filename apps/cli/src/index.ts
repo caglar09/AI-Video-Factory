@@ -813,8 +813,11 @@ async function main(): Promise<void> {
         await release();
       }
     };
-    /** Karakter eylemi: iş kilidi altında uygulanır; çizim gereken eylemde iş bu süreçte sürdürülür. */
-    const characterAction = async (projectId: string, workId: string, body: CharacterWorkAction) => {
+    /**
+     * Karakter eylemleri: iş kilidi altında sırayla uygulanır, iş bir kez kaydedilir (biri hata verirse hiçbiri
+     * yazılmaz); çizim gereken eylemde iş bu süreçte sürdürülür.
+     */
+    const characterAction = async (projectId: string, workId: string, body: CharacterWorkAction, then?: (first: Awaited<ReturnType<typeof applyCharacterWorkAction>>) => CharacterWorkAction) => {
       const state = await repo.getWork(projectId, workId);
       if (!state || state.kind !== "character") throw new Error(`Karakter işi bulunamadı: ${workId}`);
       if (await characterWorkRunning(store, String(state.input.characterId), { exceptWorkId: state.id })) throw new Error("Bu karakter için başka bir iş sürüyor; bitmesini bekleyin.");
@@ -828,6 +831,7 @@ async function main(): Promise<void> {
       try {
         const latest = (await repo.getWork(projectId, workId))!;
         applied = await applyCharacterWorkAction(store, latest, body);
+        if (then) applied = await applyCharacterWorkAction(store, applied.work, then(applied));
         await repo.saveWork(applied.work);
       } finally {
         await release();
@@ -844,8 +848,8 @@ async function main(): Promise<void> {
       const { projectId, workId } = ids();
       const slots = values.slot ?? [];
       if (sub === "add-view") {
-        const added = await characterAction(projectId, workId, { action: "add-slot", label: values.label, description: values.desc });
-        await characterAction(projectId, workId, { action: "generate-slots", slots: [added.slotId] });
+        // Eklenen kutu çizim isteğiyle birlikte yazılır: çizim isteği reddedilirse (ör. ana resim yok) kutu da kalmaz.
+        await characterAction(projectId, workId, { action: "add-slot", label: values.label, description: values.desc }, (added) => ({ action: "generate-slots", slots: [added.slotId] }));
         await runCharacter(projectId, workId);
         return;
       }

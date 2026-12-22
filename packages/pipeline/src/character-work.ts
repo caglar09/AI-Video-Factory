@@ -100,6 +100,13 @@ function specOf(slotId: string, customs: readonly CustomSlotSpec[]): SlotSpec | 
   };
 }
 
+/** Özel kutu tarifleri: bu işte eklenenler ve kartta önceki işlerden kalanlar. */
+function customsOf(input: CharacterWorkInput, card: IdentityCard | null): CustomSlotSpec[] {
+  const own = input.customSlots ?? [];
+  const fromCard = card ? cardSlotsOf(card).filter((s) => s.group === "custom" && !own.some((o) => o.slotId === s.slotId)).map((s) => ({ slotId: s.slotId, label: s.label, ...(s.description ? { description: s.description } : {}) })) : [];
+  return [...own, ...fromCard];
+}
+
 /** Açılışta ya da eylemle verilen bir işin kaç çizim isteyeceği (tahmin için). */
 export function characterDrawCount(input: { slots?: readonly string[]; mainItemId?: string }): number {
   if (!input.slots) return CHARACTER_CARD_IMAGES;
@@ -213,6 +220,14 @@ function placeSlot(characters: CharacterRepository, id: string, spec: SlotSpec, 
 
 /** Kusurlu görsel de yuvayı doldurur: yeniden çizim kullanıcının eylemidir. */
 const hasSlot = (card: IdentityCard, slotId: string) => cardSlotsOf(card).some((entry) => entry.slotId === slotId);
+const usableSlot = (card: IdentityCard, slotId: string) => usableSlotsOf(card).some((entry) => entry.slotId === slotId);
+
+/**
+ * Kutusuz akışta çizilecek yuvalar: kartta kullanılabilir görseli olmayanlar. Önceki işin işaretli bıraktığı görünüm
+ * yeni işte yeniden çizilir; bu işin kendi işaretlediği (`settledSlots`) ise devamda yeniden ödenmez.
+ */
+const legacyQueue = (input: CharacterWorkInput, card: IdentityCard) =>
+  LEGACY_SLOTS.filter((spec) => !usableSlot(card, spec.slotId) && !(input.settledSlots ?? []).includes(spec.slotId));
 
 interface SlotProgress {
   attempts: number;
@@ -236,7 +251,7 @@ function gatedQueue(input: CharacterWorkInput, card: IdentityCard): SlotSpec[] {
   const ids = [...new Set([...input.slots!, ...Object.keys(redraw)])].filter((id) => id !== "front").sort((a, b) => slotOrder(a) - slotOrder(b));
   return ids
     .filter((id) => redraw[id] || !hasSlot(card, id))
-    .map((id) => specOf(id, input.customSlots ?? []))
+    .map((id) => specOf(id, customsOf(input, card)))
     .filter((spec): spec is SlotSpec => Boolean(spec));
 }
 
@@ -390,12 +405,14 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
         if (gated) {
           // Ana resim: açılışta verildiyse ya da kartta önden görünüm varsa aday çizilmez.
           let mainItemId = input.mainItemId;
-          if (mainItemId && !cardSlotsOf(card).some((s) => s.slotId === "front" && s.itemId === mainItemId)) {
+          // Kullanıcının seçtiği ana resim işaretli olsa da kusursuz yazılır: seçim kabul demektir.
+          if (mainItemId && !usableSlotsOf(card).some((s) => s.slotId === "front" && s.itemId === mainItemId)) {
             const item = (await listGallery(deps.store)).find((entry) => entry.id === mainItemId);
             if (!item || item.media !== "image") throw new LocalizedError(msg("err.character.referenceMissing", { id: mainItemId }));
             card = await placeSlot(characters, character.id, DIRECTIONS.front, mainItemId);
           }
-          const front = cardSlotsOf(card).find((s) => s.slotId === "front");
+          // Önceki işin işaretli bıraktığı ön görünüm ana resim sayılmaz: kimliksiz yan görünüm çizilmez, aday çizilir.
+          const front = usableSlotsOf(card).find((s) => s.slotId === "front");
           if (!mainItemId && front && input.mainTarget === undefined) {
             mainItemId = front.itemId;
             state.input.mainItemId = mainItemId;
@@ -439,11 +456,11 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
           }
         }
 
-        const queue = gated ? gatedQueue(CharacterWorkInput.parse(state.input), card) : LEGACY_SLOTS.filter((spec) => !hasSlot(card!, spec.slotId));
-        // Kutusuz akışta kartta zaten olan yuvaların kalmış ilerleme kaydı temizlenir.
+        const queue = gated ? gatedQueue(CharacterWorkInput.parse(state.input), card) : legacyQueue(CharacterWorkInput.parse(state.input), card);
+        // Kutusuz akışta kuyrukta olmayan (kartta kullanılabilir) yuvaların kalmış ilerleme kaydı temizlenir.
         for (const spec of LEGACY_SLOTS) {
           const key = progressKey(spec.slotId);
-          if (!gated && hasSlot(card, spec.slotId) && slotProgressOf(state)[key]) {
+          if (!gated && !queue.includes(spec) && slotProgressOf(state)[key]) {
             const allProgress = { ...slotProgressOf(state) };
             delete allProgress[key];
             state.input.identityProgress = allProgress;
@@ -486,11 +503,15 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
               state.input.redraw = redraw;
             }
             if (gated) state.input.pendingDraws = queue.length - index - 1;
+            else if (issues.length) state.input.settledSlots = [...new Set([...CharacterWorkInput.parse(state.input).settledSlots ?? [], spec.slotId])];
             await repo.saveWork(state);
           };
           const flagged = async () => {
+            // Kutusuz akışta ön görünüm geçmezse iş eskisi gibi durur: kimliği o taşır, kalan on resim ona dayanır.
+            // İlerleme kalır, devam sağlayıcıyı çağırmadan aynı hatayı verir; yeni iş ön görünümü yeniden dener.
+            if (!gated && spec.slotId === "front") throw new LocalizedError(msg("err.character.qualityGate", { slot: spec.label }));
             // Puanı düşük ama kodsuz deneme de işaretlenir: işaretsiz görsel referans olur, kalite barajı gevşemez.
-            const issues = bestIssues.length ? bestIssues : ["wrong_person" as const];
+            const issues = bestIssues.length ? bestIssues : ["low_score" as const];
             log?.({ stage: "generate", level: "warn", text: msg("log.character.slotFlagged", { slot: spec.label, issues: issues.join(", ") }) });
             await settle(issues);
           };
@@ -607,7 +628,7 @@ const optionalText = (value: unknown, max: number): string | undefined => {
 function slotList(value: unknown, input: CharacterWorkInput, card: IdentityCard | null): string[] {
   if (!Array.isArray(value) || !value.length || value.length > 18 || value.some((id) => typeof id !== "string")) throw badRequest(msg("api.badJson"));
   const ids = [...new Set(value as string[])];
-  const customs = [...(input.customSlots ?? []), ...(card ? cardSlotsOf(card).filter((s) => s.group === "custom").map((s) => ({ slotId: s.slotId, label: s.label, ...(s.description ? { description: s.description } : {}) })) : [])];
+  const customs = customsOf(input, card);
   for (const id of ids) {
     if (id === "front") throw badRequest(msg("err.character.frontRedraw"));
     if (!specOf(id, customs)) throw badRequest(msg("err.character.badSlot", { slot: id }));
@@ -625,6 +646,10 @@ export async function applyCharacterWorkAction(store: AssetStore, work: WorkStat
   const characters = new CharacterRepository(store);
   const card = await characters.readIdentityCard(input.characterId);
   const now = new Date().toISOString();
+  /** Harcama sorusunun tutarı: kuyrukta gerçekten çizilecek kutular (çizilmiş olanlar sayılmaz). */
+  const countDraws = () => {
+    work.input.pendingDraws = card ? gatedQueue(CharacterWorkInput.parse(work.input), card).length : new Set((work.input.slots as string[]).filter((id) => id !== "front")).size;
+  };
   const reopen = () => {
     // Eylem kullanan iş seçmeli akışa geçer; çizim aşaması yeniden açılır.
     if (!Array.isArray(work.input.slots)) work.input.slots = [];
@@ -638,10 +663,13 @@ export async function applyCharacterWorkAction(store: AssetStore, work: WorkStat
   switch (body.action) {
     case "select-main": {
       const itemId = typeof body.itemId === "string" ? body.itemId : "";
-      if (!(input.mainCandidates ?? []).includes(itemId)) throw badRequest(msg("err.character.notCandidate", { id: itemId || "-" }));
+      // Adaylar ya da karttaki ön görünüm: "Yeniden çiz"den sonra eski ana resme dönülebilir.
+      const current = card ? cardSlotsOf(card).find((s) => s.slotId === "front")?.itemId : undefined;
+      if (!itemId || ![...(input.mainCandidates ?? []), current].includes(itemId)) throw badRequest(msg("err.character.notCandidate", { id: itemId || "-" }));
       await placeSlot(characters, input.characterId, DIRECTIONS.front, itemId);
       reopen();
       work.input.mainItemId = itemId;
+      countDraws();
       return { work, run: true };
     }
     case "redraw-main": {
@@ -651,6 +679,7 @@ export async function applyCharacterWorkAction(store: AssetStore, work: WorkStat
       if (note) work.input.mainNote = note;
       else delete work.input.mainNote;
       delete work.input.mainItemId;
+      countDraws();
       return { work, run: true };
     }
     case "generate-slots": {
@@ -658,6 +687,7 @@ export async function applyCharacterWorkAction(store: AssetStore, work: WorkStat
       const slots = slotList(body.slots, input, card);
       reopen();
       work.input.slots = [...new Set([...(input.slots ?? []), ...slots])];
+      countDraws();
       return { work, run: true };
     }
     case "redraw-slots": {
@@ -679,6 +709,7 @@ export async function applyCharacterWorkAction(store: AssetStore, work: WorkStat
       work.input.redraw = redraw;
       work.input.identityProgress = progress;
       work.input.slots = [...new Set([...(input.slots ?? []), ...slots])];
+      countDraws();
       return { work, run: true };
     }
     case "add-slot": {
@@ -715,17 +746,17 @@ export async function applyCharacterWorkAction(store: AssetStore, work: WorkStat
 }
 
 /**
- * Kart Stüdyo'nun onay ucundan onaylanınca o karakterin `review` durağında bekleyen işleri biter: aksi hâlde iş
- * "onay bekliyor" kalır. Çalışan işe dokunulmaz (onay ucu zaten reddeder).
+ * Kart Stüdyo'nun onay ucundan onaylanınca o karakterin `views` ya da `review` durağında bekleyen işleri biter (eksik
+ * setle onay, `approve` eylemi gibi): aksi hâlde iş "bekliyor" kalır. Çalışan işe dokunulmaz (onay ucu zaten reddeder).
  */
 export async function settleCharacterReviews(store: AssetStore, characterId: string): Promise<number> {
   const repo = new ProjectRepo(store);
   let settled = 0;
   for (const project of await repo.list()) {
     for (const work of await repo.listWorks(project.id)) {
-      if (work.kind !== "character" || work.input.characterId !== characterId || work.waitingFor !== "review") continue;
+      if (work.kind !== "character" || work.input.characterId !== characterId || (work.waitingFor !== "review" && work.waitingFor !== "views")) continue;
       const now = new Date().toISOString();
-      work.done = { ...work.done, review: now };
+      work.done = { ...work.done, generate: work.done.generate ?? now, review: now };
       work.approved = { ...work.approved, review: now };
       delete work.waitingFor;
       await repo.saveWork(work);

@@ -56,8 +56,10 @@ const IdentityItem = z.object({ id: z.string().min(1), label: z.string().min(1),
 
 /** Kartın yön kutuları; eski `side` görünüşü `right` kutusunda durur. */
 export const CARD_DIRECTIONS = ["front", "right", "left", "back"] as const;
-/** Denetimin bir görünümde bulduğu kusur türleri. */
-export const CARD_ISSUE_CODES = ["no_face", "wrong_person", "cut_off", "wrong_view"] as const;
+/** Denetimin bir görünümde bulduğu kusur türleri (modelin döndürebildikleri). */
+export const VIEW_ISSUE_CODES = ["no_face", "wrong_person", "cut_off", "wrong_view"] as const;
+/** Karttaki kusur kodları: model kodu, ya da kodsuz düşük puan için `low_score` (kod yazar, model döndürmez). */
+export const CARD_ISSUE_CODES = [...VIEW_ISSUE_CODES, "low_score"] as const;
 const CUSTOM_SLOT = /^custom-\d+$/;
 
 const CardSlot = z.object({
@@ -139,6 +141,8 @@ export const CharacterWorkInput = z.object({
   redraw: z.record(z.string(), z.object({ note: SlotNote.optional() })).optional(),
   /** Kutunun kaçıncı yeniden çizimi (galeri etiketi ve önbellek için). */
   slotRounds: z.record(z.string(), z.number().int().min(0)).optional(),
+  /** Kutusuz işin kusurla kapattığı yuvalar: devamda yeniden çizilmez (yeni iş çizer). İş yazar. */
+  settledSlots: z.array(z.string()).optional(),
   /** Fotoğrafta birden çok kişi çıktı: kullanıcının yazdığı tarif, kişiyi seçmek için benzerlik ajanına gider. */
   describe: z.literal("pending").optional(),
   budgetUsd: z.number().finite().positive().optional(),

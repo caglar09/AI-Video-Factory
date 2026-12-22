@@ -1,4 +1,4 @@
-import { CARD_ISSUE_CODES, DRAFT_REVIEW, styleCraftBlock, customStyleBlock } from "@ys/core";
+import { VIEW_ISSUE_CODES, DRAFT_REVIEW, styleCraftBlock, customStyleBlock } from "@ys/core";
 import { z } from "zod";
 import { MOTION_REVIEW_POLICY } from "./motion-design.ts";
 import { models, runStructured, type AgentDeps, type AgentImage, type AgentResult } from "./runner.ts";
@@ -317,7 +317,7 @@ export type AssetGateOut = z.infer<typeof AssetGateOut>;
 /** Karakter kartının tek görünümü denetlenirken ek olarak kusur kodları istenir (§7.4). */
 export const ViewGateOut = AssetGateOut.extend({
   issues: z
-    .array(z.enum(CARD_ISSUE_CODES))
+    .array(z.enum(VIEW_ISSUE_CODES))
     .max(4)
     .default([])
     .describe("Problems with this view, empty when none: no_face (the face should be visible but is not; never for a rear view), wrong_person (a different person than the reference card), cut_off (the frame cuts off the head or the body parts the view should show), wrong_view (the camera angle or facing direction differs from the intended view; directions are relative to the image frame)"),

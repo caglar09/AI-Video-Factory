@@ -587,6 +587,7 @@ export const PIPELINE_MESSAGES = {
   "character.issue.wrong_person": { tr: "Başka biri gibi görünüyor", en: "Looks like someone else" },
   "character.issue.cut_off": { tr: "Kadrajda kesik", en: "Cut off by the frame" },
   "character.issue.wrong_view": { tr: "Yön yanlış", en: "Wrong direction" },
+  "character.issue.low_score": { tr: "Kalite denetimini geçmedi", en: "Did not pass the quality check" },
   "log.character.slotFlagged": { tr: "{slot}: çizim hakkı doldu, en iyi deneme işaretli olarak karta girdi ({issues}). Sıradaki görünüme geçiliyor.", en: "{slot}: draws used up, the best attempt went on the card marked ({issues}). Moving on to the next view." },
   "log.character.described": { tr: "Görünüş fotoğraftan yazıldı; karakter sayfasında değiştirebilirsin", en: "Appearance written from the photo; you can change it on the character page" },
   "err.character.badAction": { tr: "Bilinmeyen karakter eylemi: {action}", en: "Unknown character action: {action}" },
