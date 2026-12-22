@@ -510,6 +510,25 @@ describe("üretim komutları", () => {
     expect((await cli("game-asset", "export", project.id, work.id)).fail).toContain("manifesti bulunamadı");
   });
 
+  it("warns on stderr when a photo or game-asset work uses an unapproved or incomplete identity card", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const characters = new CharacterRepository(store);
+    const now = "2026-12-22T00:00:00.000Z";
+    const mira = await characters.create({ name: "Mira", description: "x" });
+    await characters.saveIdentityCard(mira.id, CharacterIdentityCard.parse({ id: "mira-card", characterId: mira.id, views: { front: "a" }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now }));
+    const project = await new ProjectRepo(store).create("Uyarı");
+    fake.state.planResult = [{ adapter: { id: "fake:image" }, estimateMicros: 25_000, score: 1 }];
+    const warning = "Mira: karakter kartı onaysız ya da eksik";
+    const photo = await cli("photo", "new", project.id, "--prompt", "A", "--character", mira.id, "--dry-run");
+    expect(photo.err).toContain(warning);
+    expect(JSON.parse(photo.out)).toMatchObject({ count: 1 });
+    const asset = await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--character", mira.id, "--max-cost-usd", "5", "--dry-run");
+    expect(asset.err).toContain(warning);
+    expect(JSON.parse(asset.out)).toMatchObject({ assetType: "icon" });
+    const none = await cli("photo", "new", project.id, "--prompt", "A", "--dry-run");
+    expect(none.err).not.toContain("karakter kartı");
+  });
+
   it("photo new project creates a gallery image through the shared gateway; photo run resumes a stored work", async () => {
     const store = new FsAssetStore(join(dir, ".data", "assets"));
     const repo = new ProjectRepo(store);

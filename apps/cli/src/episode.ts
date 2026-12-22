@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { BudgetTier, DRAFT_REVIEW, formatUsd, usd } from "@ys/core";
+import { BudgetTier, DRAFT_REVIEW, formatUsd, trText, usd } from "@ys/core";
 import {
   approve,
   approveCost,
@@ -19,6 +19,7 @@ import {
   type MotionMode,
   type Stage,
 } from "@ys/pipeline";
+import { shakyCardWarning } from "@ys/pipeline/light";
 import type { AssetStore } from "@ys/storage";
 
 const run = promisify(execFile);
@@ -89,6 +90,7 @@ export async function episodeCommand(
   sub: string | undefined,
   id: string | undefined,
   args: EpisodeArgs,
+  store?: AssetStore,
 ): Promise<void> {
   switch (sub) {
     case "audit-voice": {
@@ -233,6 +235,8 @@ export async function episodeCommand(
         height: args.vertical ? 1920 : 1080,
         fps: 30,
       });
+      const warning = store && await shakyCardWarning(store, { characterIds: state.input.cardCharacters });
+      if (warning) console.error(trText(warning));
       console.log(state.id);
       return;
     }

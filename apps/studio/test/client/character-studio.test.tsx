@@ -1,3 +1,4 @@
+import { translator } from "../../src/lib/i18n";
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -519,5 +520,38 @@ describe("shared character studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
     expect((await screen.findByRole("alert")).textContent).toContain("budget rejected");
     window.history.replaceState(null, "", "/");
+  });
+});
+
+describe("approving an incomplete card", () => {
+  const withViews = (views: { front?: string; side?: string; back?: string }, extra: Record<string, unknown> = {}) => ({ ...cardCharacter(), identityCard: { ...cardCharacter().identityCard, views, expressions: [], poses: [], ...extra } });
+  const open = (character: unknown) => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Studio" }] }) : json({ characters: [character] })));
+    renderIn(<CharacterStudio />);
+    return screen.findByText("Mina");
+  };
+
+  it("offers approval for a front-only card and says what is missing, inline", async () => {
+    await open(withViews({ front: "item-0" }));
+    expect(screen.getByRole("button", { name: tr("character.approve") })).toBeTruthy();
+    expect(screen.getByText(tr("character.approveIncomplete", { count: "10" }))).toBeTruthy();
+  });
+
+  it("offers no approval without a front view, and none once approved", async () => {
+    await open(withViews({ back: "item-2" }));
+    expect(screen.queryByRole("button", { name: tr("character.approve") })).toBeNull();
+    cleanup();
+    await open(withViews({ front: "item-0" }, { approvedAt: "2026-12-22T00:00:00.000Z" }));
+    expect(screen.queryByRole("button", { name: tr("character.approve") })).toBeNull();
+    expect(screen.getByText(tr("character.ready"))).toBeTruthy();
+  });
+});
+
+describe("card warning texts", () => {
+  it("uses the informal form in Turkish and stays correct for a single missing view in English", () => {
+    const turkish = translator("tr");
+    expect(turkish("character.approveIncomplete", { count: "1" })).not.toMatch(/bilirsiniz/);
+    expect(turkish("form.cards.draftWarning", { names: "Ada" })).not.toMatch(/seçtiniz|bakın\./);
+    expect(translator("en")("character.approveIncomplete", { count: "1" })).not.toMatch(/\b1 views\b/);
   });
 });

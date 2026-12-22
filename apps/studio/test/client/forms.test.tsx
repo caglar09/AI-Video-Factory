@@ -173,6 +173,19 @@ describe("NewEpisodeForm", () => {
     expect(api.creates[0]).not.toHaveProperty("cardCharacters");
   });
 
+  it("onaylı ama eksik kart etiketlenir ve seçilince uyarılır", async () => {
+    mockApi();
+    renderIn(<NewEpisodeForm cardOptions={[{ id: "a", name: "Ada" }, { id: "c", name: "Cem", partial: true }]} />);
+    pickMode("animated");
+    fireEvent.click(screen.getByRole("radio", { name: new RegExp(tr("form.chars.ready")) }));
+    expect(screen.getByLabelText(new RegExp(`Cem.*${tr("form.cards.partialTag")}`))).toBeTruthy();
+    expect(screen.queryByText(new RegExp(tr("form.cards.draftTag")))).toBeNull();
+    fireEvent.click(screen.getByLabelText("Ada"));
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(screen.getByLabelText(/Cem/));
+    expect(screen.getByRole("status").textContent).toBe(tr("form.cards.draftWarning", { names: "Cem" }));
+  });
+
   it("karakter sayfasından dönünce saklanan taslak forma geri yazılır (tek seferlik)", async () => {
     mockApi();
     sessionStorage.setItem("avf.videoDraft", JSON.stringify({ at: Date.now(), path: window.location.pathname, step: 2, mode: "still", pack: "custom", text: { topic: "Geri geldi", lang: "en" }, checks: {} }));

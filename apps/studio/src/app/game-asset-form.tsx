@@ -6,7 +6,7 @@ import { workDetailHref } from "../lib/routes";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { stylePackOf, type Msg } from "@ys/core";
+import { isCardShaky, isCardUsable, stylePackOf, type CharacterIdentityCard, type Msg } from "@ys/core";
 import type { WorkActivityEntry, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { useI18n } from "./locale-provider";
 import type { JobView } from "../lib/types";
@@ -22,7 +22,7 @@ import { WorkRunningSummary } from "../ui/work-running-summary";
 import { limitOf } from "../lib/limit";
 import { spentText } from "../lib/limit.ts";
 
-interface Character { id: string; name: string; identityCard?: { status: string } | null }
+interface Character { id: string; name: string; identityCard?: CharacterIdentityCard | null }
 interface Item { index: number; status: "pending" | "submitted" | "unknown" | "done" | "failed" | "review"; outputKey?: string; priceKnown?: false; providerId?: string; transparencyKey?: string; transparencyStatus?: string; transparencyIssues?: string[]; paidImageCostMicroUsd: number }
 interface Work { id: string; projectId: string; kind?: WorkState["kind"]; createdAt?: string; done: Record<string, string>; approved: Record<string, string>; waitingFor?: string; costRequest?: CostRequest; activeStage?: string; heartbeatAt?: string; input: Record<string, unknown>; items?: Item[]; lastError?: { stage?: string; message: string; at?: string; text?: Msg; provider?: string; model?: string }; activity?: WorkActivityEntry[] }
 interface WorkResponse { work?: Work; job?: JobView | null; status?: WorkStatusInfo; error?: string }
@@ -66,7 +66,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
         const preferredCharacters = params.getAll("characterId");
         if (!preferredCharacters.length && params.has("ref")) preferredCharacters.push(params.get("ref")!);
         const inputCharacters = Array.isArray(initialInput?.characterIds) ? initialInput.characterIds.filter((id): id is string => typeof id === "string") : typeof initialInput?.characterId === "string" ? [initialInput.characterId] : [];
-        const readyIds = new Set(characterRows.filter((row) => row.identityCard?.status === "ready").map((row) => row.id));
+        const readyIds = new Set(characterRows.filter((row) => isCardUsable(row.identityCard)).map((row) => row.id));
         // Onaylanmamış karakter seçili kalmaz (sunucu reddeder); listede nedeniyle gösterilir.
         setSelectedCharacterIds((inputCharacters.length ? inputCharacters : preferredCharacters.length ? preferredCharacters : selected?.defaultCharacterIds ?? []).filter((id) => readyIds.has(id)));
         setDefaultStylePackId(typeof initialInput?.styleLockId === "string" ? initialInput.styleLockId : selected?.defaultStylePackId ?? "");
@@ -80,7 +80,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
   function selectProject(id: string) {
     const selected = projects.find((project) => project.id === id);
     setProjectId(id);
-    setSelectedCharacterIds((selected?.defaultCharacterIds ?? []).filter((characterId) => characters.some((row) => row.id === characterId && row.identityCard?.status === "ready")));
+    setSelectedCharacterIds((selected?.defaultCharacterIds ?? []).filter((characterId) => characters.some((row) => row.id === characterId && isCardUsable(row.identityCard))));
     setDefaultStylePackId(selected?.defaultStylePackId ?? "");
     setDefaultStyleDescription(typeof initialInput?.styleDescription === "string" ? initialInput.styleDescription : stylePackOf(selected?.defaultStylePackId)?.promptPrefix ?? "");
   }
@@ -194,6 +194,8 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
           ? { status: "done" }
           : { status: "draft" });
 
+  // Seçili karakterlerden seti eksik ya da onaysız olanlar: tek, satır içi uyarı.
+  const shakyNames = characters.filter((c) => selectedCharacterIds.includes(c.id) && c.identityCard && isCardShaky(c.identityCard)).map((c) => c.name).join(", ");
   return <div className={`grid gap-6 ${initialWork ? "" : "lg:grid-cols-[minmax(0,1fr)_380px]"}`}>
     {!initialWork && <ToolForm onSubmit={(event) => void submit(event)}>
       <StepsStrip steps={["steps.game.list", "steps.game.generate", "steps.game.approve", "steps.game.atlas"]} />
@@ -206,7 +208,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
       <div><label className="label" htmlFor="assetDescription">{t("gameAsset.description")}</label><textarea id="assetDescription" name="description" rows={3} defaultValue={typeof initialInput?.description === "string" ? initialInput.description : ""} className="field" /></div>
       <div><label className="label" htmlFor="styleMode">{t("gameAsset.styleMode")}</label><select id="styleMode" className="field" value={styleMode} onChange={(event) => setStyleMode(event.target.value as typeof styleMode)}><option value="description">{t("gameAsset.style.description")}</option><option value="lock">{t("gameAsset.style.lock")}</option></select></div>
       {styleMode === "description" ? <div><label className="label" htmlFor="styleDescription">{t("gameAsset.styleDescription")}</label><textarea id="styleDescription" name="styleDescription" rows={3} required className="field" value={typeof initialInput?.styleDescription === "string" ? defaultStyleDescription || initialInput.styleDescription : defaultStyleDescription} onChange={(event) => setDefaultStyleDescription(event.target.value)} /></div> : <div><label className="label" htmlFor="styleLockId">{t("gameAsset.styleLockId")}</label><input id="styleLockId" name="styleLockId" required className="field" value={defaultStylePackId} onChange={(event) => setDefaultStylePackId(event.target.value)} placeholder="flat-explainer" /></div>}
-      <div className="grid gap-4 sm:grid-cols-2"><fieldset><legend className="label">{t("gameAsset.character")}</legend><div className="grid max-h-32 gap-2 overflow-y-auto rounded-lg border border-line p-3">{characters.length ? characters.map((character) => { const ready = character.identityCard?.status === "ready"; return <label key={character.id} className="flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" name="characterIds" value={character.id} checked={selectedCharacterIds.includes(character.id)} disabled={!ready || (!selectedCharacterIds.includes(character.id) && selectedCharacterIds.length >= 4)} onChange={(event) => setSelectedCharacterIds((ids) => event.target.checked ? [...ids, character.id] : ids.filter((id) => id !== character.id))} />{character.name}{!ready && <span className="text-xs text-muted">· {t("photo.characterNotReady")} <a className="text-accent underline" href={`/characters/${encodeURIComponent(character.id)}`}>{t("photo.characterNotReadyOpen")}</a></span>}</label>; }) : <p className="text-sm text-muted">{t("gameAsset.noCharacter")}</p>}</div></fieldset><div><label className="label" htmlFor="backgroundColor">{t("gameAsset.background")}</label><input id="backgroundColor" name="backgroundColor" type="color" defaultValue={typeof initialInput?.backgroundColor === "string" ? initialInput.backgroundColor : "#ff00ff"} className="field h-11 p-1" /></div></div>
+      <div className="grid gap-4 sm:grid-cols-2"><fieldset><legend className="label">{t("gameAsset.character")}</legend><div className="grid max-h-32 gap-2 overflow-y-auto rounded-lg border border-line p-3">{characters.length ? characters.map((character) => { const usable = isCardUsable(character.identityCard); return <label key={character.id} className="flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" name="characterIds" value={character.id} checked={selectedCharacterIds.includes(character.id)} disabled={!usable || (!selectedCharacterIds.includes(character.id) && selectedCharacterIds.length >= 4)} onChange={(event) => setSelectedCharacterIds((ids) => event.target.checked ? [...ids, character.id] : ids.filter((id) => id !== character.id))} />{character.name}{!usable && <span className="text-xs text-muted">· {t("photo.characterNotReady")} <a className="text-accent underline" href={`/characters/${encodeURIComponent(character.id)}`}>{t("photo.characterNotReadyOpen")}</a></span>}</label>; }) : <p className="text-sm text-muted">{t("gameAsset.noCharacter")}</p>}</div>{shakyNames && <p role="status" className="mt-2 text-xs text-warn">{t("characters.card.shaky", { names: shakyNames })}</p>}</fieldset><div><label className="label" htmlFor="backgroundColor">{t("gameAsset.background")}</label><input id="backgroundColor" name="backgroundColor" type="color" defaultValue={typeof initialInput?.backgroundColor === "string" ? initialInput.backgroundColor : "#ff00ff"} className="field h-11 p-1" /></div></div>
       <ModelPicker capability={selectedCharacterIds.length ? "i2i_multiref" : "t2i"} providerId={providerId} onProviderChange={setProviderId} />
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
       <button type="submit" disabled={busy} className="btn-primary justify-center px-4 py-2">{busy ? t("gameAsset.working") : t("gameAsset.generate")}</button>

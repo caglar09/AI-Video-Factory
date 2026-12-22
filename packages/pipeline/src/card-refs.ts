@@ -2,16 +2,18 @@ import sharp from "sharp";
 import type { RefInput } from "@ys/media-gateway";
 import { CharacterRepository } from "./characters.ts";
 import { listGallery } from "./works.ts";
-import { LocalizedError, msg, type CharacterIdentityCard } from "@ys/core";
+import { isCardUsable, LocalizedError, msg, usableSlotsOf, type CharacterIdentityCard } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 
 /** Kimlik kartından bir görsel: hangi yuvadan geldiği ve baytları. */
 export interface CardImage {
-  /** front | side | back | expression-N | pose-N */
+  /** front | side (eski yan) | right | left | back | expression-N | pose-N | custom-N */
   slot: string;
   /** Yuvanın okunur adı (ön, happy, walking…). */
   label: string;
-  kind: "view" | "expression" | "pose";
+  /** Özel görünümün kullanıcı tarifi. */
+  description?: string;
+  kind: "view" | "expression" | "pose" | "custom";
   key: string;
   mimeType: string;
   bytes: Uint8Array;
@@ -36,6 +38,30 @@ export const SHEET = { panelHeight: 768, maxWidth: 2048, quality: 88, perCharact
 export const DEFAULT_REF_LIMIT = 3;
 
 const SIDE = /\b(profile|side view|side-on|from the side|in profile|sideways)\b|yandan|profil/i;
+/**
+ * Sağ/sol yalnız görünüşü anlatan kalıplardan okunur: "masanın solunda", "soldan sağa yürür", "soldan vuran ışık" yön
+ * istemez. Emin olunamayan ifade (yalın "soldan", "from his left") yönsüz kalır: yanlış yön yüzü referanstan düşürebilir.
+ */
+const towards = (side: "left" | "right", turkish: string) => {
+  const english = [
+    `${side} profile`, `${side}[- ]side view`, `${side} side,? in profile`,
+    `(seen|viewed|shot|filmed) from (the |his |her |their )?${side}`,
+    // "facing right into the camera": buradaki "right" yön değil.
+    `(facing (screen[- ])?${side}|${side}[- ]facing)(?!\\s+(into|at|in front|towards?)\\b)`,
+    `turned to (the |his |her |their )?${side}(?!\\s+(hand|arm|leg|foot|eye|ear|shoulder|of)\\b)`,
+  ].map((pattern) => `${pattern}\\b`);
+  // Türkçe ekler sözcüğe bitişik: sonda sınır aranmaz.
+  const local = [
+    `${turkish} profil`,
+    `${turkish} yandan(?!\\s+(vuran|gelen|düşen|süzülen|aydınlat))`,
+    `${turkish}a (dönük|bak)`,
+    `${turkish}dan (görün|çekim|çekil|bakınca|bakış)`,
+  ];
+  // Baştaki sınır Türkçe harfleri de tanır ("parasoldan" sol sayılmaz).
+  return new RegExp(`(?<![\\p{L}\\p{N}])(${[...english, ...local].join("|")})`, "iu");
+};
+const LEFT = towards("left", "sol");
+const RIGHT = towards("right", "sağ");
 const BACK = /\b(from behind|seen from behind|back to (the )?camera|rear view|walking away|walks? away|turned away)\b|arkadan/i;
 const FRONT = /\b(close-?up|portrait|facing (the )?camera|looks? (at|into) the camera|front view|looking at the camera)\b|yakın plan/i;
 /** Kart ifadeleri (happy, sad, angry, surprised) ve yaygın eş anlamlıları. */
@@ -52,18 +78,43 @@ const POSE_WORDS: Record<string, RegExp> = {
   gesturing: /\b(gestur\w*|point\w*|explain\w*|wav\w*)\b/i,
 };
 
-/** Çekim açıklamasına göre kart görsellerinin sırası: en uygun ilk (görünüş, ifade, poz). Eşit puanda kart sırası korunur. */
+/** Özel görünüm tarifinde eşleşme sayılmayan sık sözcükler. */
+const COMMON_WORDS = new Set(["with", "from", "that", "this", "into", "over", "their", "view", "shot", "look", "character", "person", "wearing"]);
+const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** Özel görünüm: adının bütün sözcükleri ya da tarifinin iki anlamlı sözcüğü çekim açıklamasında geçiyor mu. */
+function customMatches(image: CardImage, hint: ReadonlySet<string>): boolean {
+  const name = wordsOf(image.label);
+  if (name.length && name.every((word) => hint.has(word))) return true;
+  const told = new Set(wordsOf(image.description ?? "").filter((word) => word.length >= 4 && !COMMON_WORDS.has(word)));
+  return [...told].filter((word) => hint.has(word)).length >= 2;
+}
+
+/** Çekim açıklamasına göre kart görsellerinin sırası: en uygun ilk (görünüş, ifade, poz, özel). Eşit puanda kart sırası korunur. */
 export function rankCardImages(images: readonly CardImage[], hint: string): CardImage[] {
   const text = hint ?? "";
-  const side = SIDE.test(text);
+  // Sağ/sol ayrımı yalnız yeni kartta: eski kartın sırası (yalnız "side") değişmez.
+  const slots = new Set(images.map((image) => image.slot));
+  const twoSided = slots.has("left") || slots.has("right");
+  const left = twoSided && LEFT.test(text);
+  const right = twoSided && RIGHT.test(text);
+  const side = SIDE.test(text) || left || right;
   const back = BACK.test(text);
   const front = FRONT.test(text);
+  const wanted = left && !right ? "left" : "right";
+  const hasWanted = wanted === "left" ? slots.has("left") : slots.has("right") || slots.has("side");
+  const words = new Set(wordsOf(text));
   const score = (image: CardImage): number => {
     if (image.kind === "view") {
-      if (image.slot === "side") return side ? 4 : 0.6;
+      if (image.slot === "side" || image.slot === "right" || image.slot === "left") {
+        if (!side) return image.slot === "left" ? 0.25 : 0.6;
+        // İstenen yön yoksa öteki yan görünüş kullanılır.
+        return !hasWanted || (image.slot === "left") === (wanted === "left") ? 4 : 0.25;
+      }
       if (image.slot === "back") return back ? 4 : 0.3;
       return side || back ? 1 : front ? 3 : 2;
     }
+    if (image.kind === "custom") return customMatches(image, words) ? 3.6 : 0.05;
     const table = image.kind === "expression" ? MOOD_WORDS : POSE_WORDS;
     const matched = table[image.label.toLowerCase()]?.test(text) ?? false;
     // Yan/arka çekimde ön ifade görseli yanıltır; yalnız ön ya da belirsiz çekimde öne geçer.
@@ -175,7 +226,7 @@ export async function planShotRefs(input: ShotRefInput): Promise<ShotRefPlan> {
     }
     for (const [index, c] of ranked.entries()) {
       for (const image of chosen[index]!) {
-        push("character", await shrinkRef(image.bytes), `${c.alias} (character: ${CHAR_RULE}; ${image.label} ${image.kind})`);
+        push("character", await shrinkRef(image.bytes), `${c.alias} (character: ${CHAR_RULE}; ${image.label} ${image.kind === "custom" ? "look" : image.kind})`);
         items.push(`${c.card.id}:${image.slot}`);
       }
     }
@@ -205,8 +256,8 @@ export async function loadCardCharacter(store: AssetStore, characterId: string):
   if (!character) throw new LocalizedError(msg("err.character.notFound", { id: characterId }));
   const card = await repo.getIdentityCard(characterId);
   // Taslak görünüm de kullanılabilir (onay zorunlu değil); ama en az ön görünüşü olmalı.
-  if (!card?.views.front) throw new LocalizedError(msg("err.card.notReady", { name: character.name }));
-  const slots = cardSlots(card);
+  if (!isCardUsable(card)) throw new LocalizedError(msg("err.card.notReady", { name: character.name }));
+  const slots = cardSlots(card!);
   const gallery = new Map((await listGallery(store)).map((item) => [item.id, item]));
   const images: CardImage[] = [];
   for (const slot of slots) {
@@ -217,17 +268,19 @@ export async function loadCardCharacter(store: AssetStore, characterId: string):
       if (slot.slot === "front") throw new LocalizedError(msg("err.card.notReady", { name: character.name }));
       continue;
     }
-    images.push({ slot: slot.slot, label: slot.label, kind: slot.kind, key: item.key, mimeType: item.mimeType, bytes });
+    images.push({ slot: slot.slot, label: slot.label, ...(slot.description ? { description: slot.description } : {}), kind: slot.kind, key: item.key, mimeType: item.mimeType, bytes });
   }
   return { id: character.id, name: character.name, description: character.description, distinctive: character.distinctive, images, ...(character.artStyle?.trim() ? { artStyle: character.artStyle.trim() } : {}) };
 }
 
-/** Kartın yuvaları kullanım sırasıyla: ön, yan, arka, ifadeler, pozlar. */
-export function cardSlots(card: CharacterIdentityCard): { slot: string; label: string; kind: CardImage["kind"]; itemId: string }[] {
-  const views = (["front", "side", "back"] as const).flatMap((slot) => (card.views[slot] ? [{ slot, label: slot, kind: "view" as const, itemId: card.views[slot]! }] : []));
-  return [
-    ...views,
-    ...card.expressions.map((x) => ({ slot: x.id, label: x.label, kind: "expression" as const, itemId: x.itemId })),
-    ...card.poses.map((x) => ({ slot: x.id, label: x.label, kind: "pose" as const, itemId: x.itemId })),
-  ];
+/** Kartın referans olabilen yuvaları kullanım sırasıyla: yönler, ifadeler, pozlar, özel görünümler. */
+export function cardSlots(card: CharacterIdentityCard): { slot: string; label: string; description?: string; kind: CardImage["kind"]; itemId: string }[] {
+  return usableSlotsOf(card).map((s) => ({
+    // Eski yan görünüş "side" adını korur: kayıtlı referans planları ve sıralama aynı kalır.
+    slot: s.slotId === "right" && s.label === "side" ? "side" : s.slotId,
+    label: s.label,
+    ...(s.description ? { description: s.description } : {}),
+    kind: s.group === "direction" ? "view" : s.group,
+    itemId: s.itemId,
+  }));
 }

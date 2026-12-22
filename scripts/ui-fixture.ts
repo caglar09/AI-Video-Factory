@@ -148,12 +148,13 @@ export async function buildFixture(path: string | undefined, now = new Date()): 
   await putPhoto(store, { id: i.courtyard, kind: "photo", workId: w.courtyard, title: "Avluda Evliya Çelebi", at: ago(90), ...evliyaItem }, "evliya-avlu");
   await putPhoto(store, { id: i.greyPortrait, kind: "photo", workId: w.greyPortrait, title: "Portre, gri fon", at: ago(60 * 20), ...evliyaItem }, "evliya-portre");
   await putPhoto(store, { id: i.evliyaFront, kind: "character", workId: w.evliyaLooks, title: "Evliya Çelebi, önden", at: ago(50), tags: ["front"], ...evliyaItem }, "evliya-portre");
-  const mira = async (ids: readonly string[], prefix: string, labels: readonly string[]) => {
-    for (const [n, id] of ids.entries()) await putPhoto(store, { id, kind: "character", projectId: p.portrait, workId: w.miraLooks, title: `Mira Test, ${labels[n]}`, at: ago(60 * 30 + n), characterIds: [c.mira], tags: [labels[n]!] }, `mira-${prefix}${n + 1}`);
+  const mira = async (ids: readonly string[], files: readonly string[], labels: readonly string[]) => {
+    for (const [n, id] of ids.entries()) await putPhoto(store, { id, kind: "character", projectId: p.portrait, workId: w.miraLooks, title: `Mira Test, ${labels[n]}`, at: ago(60 * 30 + n), characterIds: [c.mira], tags: [labels[n]!] }, `mira-${files[n]}`);
   };
-  await mira(i.miraViews, "y", ["front", "side", "back"]);
-  await mira(i.miraFaces, "i", faces);
-  await mira(i.miraPoses, "p", poses);
+  // Görsel dosyalarında sıra ters: y1 arkadan, y3 önden.
+  await mira(i.miraViews, ["y3", "y2", "y1"], ["front", "side", "back"]);
+  await mira(i.miraFaces, ["i1", "i2", "i3", "i4"], faces);
+  await mira(i.miraPoses, ["p1", "p2", "p3", "p4"], poses);
   await putPhoto(store, { id: i.teapot, kind: "photo", projectId: p.inbox, workId: w.teapot, title: "Kırmızı demlik", at: ago(60 * 26) }, "demlik");
   await putPhoto(store, { id: i.cup, kind: "photo", projectId: p.inbox, workId: w.cup, title: "Mavi kupa", at: ago(60 * 27) }, "kupa");
   const icons = [[i.gold, "Altın", "altin"], [i.key, "Demir anahtar", "anahtar"], [i.potion, "Can iksiri", "iksir"]] as const;

@@ -1,4 +1,4 @@
-import { CharacterIdentityCard, CharacterUpdate, LocalizedError, msg, NewCharacter, SharedCharacter, type CharacterIdentityCard as IdentityCard, type CharacterUpdate as CharacterPatch, type NewCharacter as NewCharacterInput, type SharedCharacter as SharedCharacterRecord } from "@ys/core";
+import { CharacterIdentityCard, CharacterUpdate, isCardShaky, isCardUsable, LocalizedError, msg, NewCharacter, SharedCharacter, type Msg, type CharacterIdentityCard as IdentityCard, type CharacterUpdate as CharacterPatch, type NewCharacter as NewCharacterInput, type SharedCharacter as SharedCharacterRecord } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import { libraryIdOf, listLibraryCharacters, type LibraryCharacter } from "./library.ts";
 
@@ -59,6 +59,40 @@ export class CharacterRepository {
     return parsed.success && parsed.data.characterId === id ? parsed.data : null;
   }
 
+  /** Diskteki kart ve baytları; dosya yoksa ikisi de null. Okunamayan kartta hata: yazacak olan üstüne boş kart koymasın. */
+  private async storedCard(id: string): Promise<{ card: IdentityCard | null; bytes: Uint8Array | null }> {
+    validateId(id);
+    const bytes = await this.store.get(identityCardKey(id));
+    if (!bytes) return { card: null, bytes: null };
+    let raw: unknown;
+    try {
+      raw = JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      raw = undefined;
+    }
+    const parsed = CharacterIdentityCard.safeParse(raw);
+    if (!parsed.success || parsed.data.characterId !== id) throw new LocalizedError(msg("err.character.cardUnreadable", { id }));
+    return { card: parsed.data, bytes };
+  }
+
+  /** `getIdentityCard`'ın yazanlar için hâli: okunamayan kart "yok" sayılmaz. */
+  async readIdentityCard(id: string): Promise<IdentityCard | null> {
+    return (await this.storedCard(id)).card;
+  }
+
+  /** Kartı okuduğu baytların üstüne yazar (CAS). Arada başka bir yazan kartı değiştirdiyse yazmaz ve null döner. */
+  async updateIdentityCard(id: string, change: (card: IdentityCard) => IdentityCard | Promise<IdentityCard>): Promise<IdentityCard | null> {
+    const { card, bytes } = await this.storedCard(id);
+    if (!card) throw new LocalizedError(msg("err.character.notFound", { id }));
+    const next = CharacterIdentityCard.parse(await change(card));
+    if (next.characterId !== id) throw new LocalizedError(msg("err.character.cardMismatch"));
+    if (!(await this.get(id))) throw new LocalizedError(msg("err.character.notFound", { id }));
+    if (!this.store.compareAndSwap) throw new LocalizedError(msg("err.lock.unsupported"));
+    if (!(await this.store.compareAndSwap(identityCardKey(id), bytes, new TextEncoder().encode(JSON.stringify(next)), "application/json"))) return null;
+    await this.update(id, { identityCardId: next.id });
+    return next;
+  }
+
   async saveIdentityCard(id: string, raw: IdentityCard): Promise<IdentityCard> {
     validateId(id);
     const card = CharacterIdentityCard.parse(raw);
@@ -115,4 +149,19 @@ export class CharacterRepository {
     if (!character) return false;
     throw new LocalizedError(msg("err.character.bankDelete", { name: character.name }));
   }
+}
+
+/**
+ * CLI ve MCP için Stüdyo formlarındaki uyarının karşılığı: onaysız ya da sağ/arka görünüşü olmayan kartların
+ * karakterleri. Kullanılamayan kart için uyarı yok, iş zaten hata verir; okunamayan kayıt işi burada durdurmaz.
+ */
+export async function shakyCardWarning(store: AssetStore, used: { characterId?: string; characterIds?: readonly string[] }): Promise<Msg | undefined> {
+  const repository = new CharacterRepository(store);
+  const names: string[] = [];
+  for (const id of new Set([...(used.characterIds ?? []), ...(used.characterId ? [used.characterId] : [])])) {
+    const card = await repository.getIdentityCard(id).catch(() => null);
+    if (!isCardUsable(card) || !isCardShaky(card!)) continue;
+    names.push((await repository.get(id))?.name ?? id);
+  }
+  return names.length ? msg("log.card.shaky", { names: names.join(", ") }) : undefined;
 }

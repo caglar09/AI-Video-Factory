@@ -1,3 +1,4 @@
+import { cardSlotsOf } from "@ys/core";
 import { CHARACTER_BANK_ID, CharacterRepository, listGallery, listLibraryCharacters, summarizeSeries } from "@ys/pipeline/light";
 import { getI18n } from "../../lib/locale";
 import { getJob, repo, store } from "../../lib/server";
@@ -20,7 +21,8 @@ export default async function CharactersPage({ searchParams }: { searchParams: P
   // Kartta en iyi resim gösterilir: önce gerçekçi görünüm (ön yüz), sonra çizgi görünümü, sonra ilk örnek fotoğraf.
   const unified = await Promise.all(shared.map(async (character) => {
     const identityCard = await characterRepo.getIdentityCard(character.id);
-    const cardId = identityCard?.views.front ?? identityCard?.views.side;
+    const slots = identityCard ? cardSlotsOf(identityCard) : [];
+    const cardId = (slots.find((s) => s.slotId === "front") ?? slots.find((s) => s.slotId === "right"))?.itemId;
     const cardKey = cardId ? keyOf.get(cardId) : undefined;
     const photoId = character.referenceItemIds[0];
     const photoKey = photoId ? keyOf.get(photoId) : undefined;

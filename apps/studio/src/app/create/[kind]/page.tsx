@@ -1,5 +1,5 @@
 import { toolHref } from "../../../lib/routes";
-import { WORK_KINDS_BY_ID, type WorkKindId } from "@ys/core";
+import { WORK_KINDS_BY_ID, type WorkKindId, isCardApproved, isCardShaky, isCardUsable, type CharacterIdentityCard } from "@ys/core";
 import { stylePackOf } from "@ys/core/styles";
 import { VideoWorkInput } from "@ys/core/video-presets";
 import { CHARACTER_BANK_ID, CharacterRepository, INBOX_PROJECT_ID, ProjectRepo, listLibraryCharacters, loadStyleSamples, summarizeSeries } from "@ys/pipeline/light";
@@ -19,6 +19,8 @@ import { PhotoForm } from "../../photo-form";
 import { YoutubeForm } from "../../youtube-form";
 
 export const dynamic = "force-dynamic";
+
+const statusOf = (card: CharacterIdentityCard | null | undefined) => (card ? (isCardApproved(card) ? "ready" as const : "draft" as const) : undefined);
 
 function videoTabHref(kind: string | undefined, project: string | undefined): string {
   const query = new URLSearchParams();
@@ -68,7 +70,7 @@ export default async function CreateKindPage({
             (item) => item.vector?.bankKey === character.key || (item.source.type === "bank" && item.source.key === character.key),
           );
           const card = record ? await characters.getIdentityCard(record.id) : null;
-          return { ...character, identityCardStatus: card?.status };
+          return { ...character, identityCardStatus: statusOf(card) };
         }),
     );
     const drawingNeeded = await Promise.all(
@@ -78,19 +80,20 @@ export default async function CreateKindPage({
           id: character.id,
           name: character.name,
           description: character.description,
-          identityCardStatus: (await characters.getIdentityCard(character.id))?.status,
+          identityCardStatus: statusOf(await characters.getIdentityCard(character.id)),
         })),
     );
     const cardOptions = (
       await Promise.all(
         shared.map(async (character) => {
           const card = await characters.getIdentityCard(character.id);
-          return { id: character.id, name: character.name, usable: Boolean(card?.views.front), draft: card?.status !== "ready" };
+          const draft = !isCardApproved(card);
+          return { id: character.id, name: character.name, usable: isCardUsable(card), draft, partial: !draft && isCardShaky(card!) };
         }),
       )
     )
       .filter((c) => c.usable)
-      .map(({ id, name, draft }) => ({ id, name, ...(draft ? { draft: true } : {}) }));
+      .map(({ id, name, draft, partial }) => ({ id, name, ...(draft ? { draft: true } : {}), ...(partial ? { partial: true } : {}) }));
     const footage = query.kind === "footage";
     const youtube = query.kind === "youtube";
     const motion = query.kind === "motion";
