@@ -737,3 +737,12 @@ describe("ShotsTab", () => {
     expect(dialog.textContent).not.toContain(en("shots.issues"));
   });
 });
+
+it("hareket kartı fiyat bildirmeyen serviste tutar yazmaz", () => {
+  const data = makeData(conceptState());
+  data.estimates.vector = makeEstimate("vector", { totalUsd: 0, rows: [row({ stage: "keyframes", costUsd: 0, priceKnown: false })] });
+  renderIn(<ConceptTab data={data} busy={false} act={okAct()} />);
+  const card = screen.getByText(tr("motion.vector")).closest("button")!;
+  expect(card.textContent).toContain(tr("limit.unpriced"));
+  expect(card.textContent).not.toContain("$0");
+});

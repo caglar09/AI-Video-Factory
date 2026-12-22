@@ -55,6 +55,15 @@ describe("game asset form", () => {
     expect(screen.getByText(/\$0\.0000 · Kullanılan: fake:image/)).toBeTruthy();
   });
 
+  it("fiyatı bilinmeyen öğede tutar yazmaz", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [], characters: [] })));
+    renderIn(<GameAssetForm initialWork={{ ...baseWork, items: [{ index: 0, status: "done", providerId: "omni:x", paidImageCostMicroUsd: 0, priceKnown: false }] }} />);
+    expect(screen.getByText(new RegExp(`${tr("limit.unpriced")} · Kullanılan: omni:x`))).toBeTruthy();
+    // Başlıktaki toplam da tutar yazmaz.
+    expect(screen.getByText(`${tr("gameAsset.cost")}: ${tr("limit.unpriced")}`)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("$0");
+  });
+
   it("shows localized load failures and handles empty project and character lists", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ error: "offline" }, 500) : json({ characters: [] })));
     renderIn(<GameAssetForm />);
@@ -68,7 +77,8 @@ describe("game asset form", () => {
 
     vi.stubGlobal("fetch", vi.fn(async () => json({})));
     renderIn(<GameAssetForm />);
-    await waitFor(() => expect((screen.getByRole("button", { name: "Oluştur" }) as HTMLButtonElement).disabled).toBe(true));
+    await screen.findByRole("option", { name: "Projesiz" });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Oluştur" }) as HTMLButtonElement).disabled).toBe(false));
     expect(screen.queryByRole("alert")).toBeNull();
     cleanup();
 
@@ -89,6 +99,7 @@ describe("game asset form", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<GameAssetForm />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeni proje" }));
     await screen.findByLabelText("Proje adı");
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New project" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
@@ -101,12 +112,19 @@ describe("game asset form", () => {
     expect(sent.input.providerId).toBe("fake:image");
   });
 
-  it("requires a project before starting a game asset work", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [], characters: [] })));
+  it.each(["projesiz", "silinmis-1"])("starts a game asset work without a project when the address says %s", async (wanted) => {
+    window.history.replaceState(null, "", `/?project=${wanted}`);
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects/projesiz/works" && init?.method === "POST") return json({ work: { ...baseWork, projectId: "projesiz" }, job: { status: "done" } }, 201);
+      return json({ projects: [{ id: "p1", name: "Icons" }], characters: [] });
+    });
+    vi.stubGlobal("fetch", api);
     renderIn(<GameAssetForm />);
-    await screen.findByLabelText("Proje adı");
+    await screen.findByRole("option", { name: "Icons" });
     await act(async () => fireEvent.submit(document.querySelector("form")!));
-    expect((await screen.findByRole("alert")).textContent).toBe("Devam etmek için bir proje seçin veya oluşturun.");
+    const sent = api.mock.calls.find(([url, init]) => url === "/api/projects/projesiz/works" && init?.method === "POST");
+    expect(JSON.parse(String(sent?.[1]?.body)).input.projectId).toBe("projesiz");
+    expect(router.push).toHaveBeenCalledWith("/projects/projesiz/works/w1");
   });
 
   it("does not update state after its pending project request is unmounted", async () => {
@@ -149,6 +167,19 @@ describe("game asset form", () => {
     await waitFor(() => expect(screen.getByText("retry rejected")).toBeTruthy());
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Seçilenleri açıkça yeniden dene" })));
     await waitFor(() => expect(screen.getByText("İş tamamlanamadı.")).toBeTruthy());
+  });
+
+  it("harcama onayı bekleyen iş tutarı sorar; onay görülen tutarla gider", async () => {
+    const costRequest = { usd: 0.4, at: "x", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [] };
+    const saved = { ...baseWork, waitingFor: "cost", costRequest };
+    const api = vi.fn(async (_url: string, init?: RequestInit) => init?.method === "POST" ? json({ work: saved }) : json({ projects: [], characters: [] }));
+    vi.stubGlobal("fetch", api);
+    renderIn(<GameAssetForm initialWork={saved} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: tr("cost.approve.action") })));
+    const sent = api.mock.calls.find(([, init]) => init?.method === "POST")!;
+    expect(sent[0]).toBe("/api/projects/p1/works/w1");
+    expect(JSON.parse(String(sent[1]!.body))).toEqual({ action: "approve-cost", usd: 0.4 });
+    expect(screen.queryByRole("button", { name: tr("cost.approve.action") })).toBeNull();
   });
 
   it("shows approval failures and saved work pages without item records", async () => {

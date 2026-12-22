@@ -57,7 +57,7 @@ function fakeGateway(s: FsAssetStore) {
   const generate = vi.fn(async () => {
     const key = `assets/fake/${output++}.png`;
     await s.put(key, new Uint8Array([output]));
-    return { providerId: "fake:image", costMicros: 10, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    return { providerId: "fake:image", costMicros: 0, priceKnown: false as const, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
   });
   return { generate } as unknown as Pick<MediaGateway, "generate"> & { generate: ReturnType<typeof vi.fn> };
 }
@@ -218,7 +218,7 @@ describe("photo work module", () => {
     gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
   });
 
-  it("accepts legacy photo jobs without a budget but refuses generation before any paid call", async () => {
+  it("passes no cap for legacy photo jobs without a budget, so the gateway asks before any paid call", async () => {
     const s = store();
     const gateway = fakeGateway(s);
     const work = await workFor(s, { prompt: "Legacy portrait" });
@@ -226,8 +226,10 @@ describe("photo work module", () => {
     work.input.resolvedPrompts = ["Legacy portrait"];
     await new ProjectRepo(s).saveWork(work);
 
-    await expect(runWork(s, work, PhotoWorkModule({ store: s, gateway }), { only: "generate" })).rejects.toThrow("bütçe tavanı girin");
-    expect(gateway.generate).not.toHaveBeenCalled();
+    await runWork(s, work, PhotoWorkModule({ store: s, gateway }), { only: "generate" });
+    const run = vi.mocked(gateway.generate).mock.calls[0]![1];
+    expect(run.budgetCapMicros).toBeUndefined();
+    expect(run.approvalCapMicros).toBeUndefined();
   });
 
   it("continues generation when scoring a persisted candidate does not pass", async () => {

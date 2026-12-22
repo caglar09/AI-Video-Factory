@@ -15,7 +15,7 @@ export function panelPayload(data: EpisodeResponse, panel: EpisodePanel): Episod
   const s = data.state;
   const base: EpisodeResponse["state"] = {
     id: s.id, createdAt: s.createdAt, input: s.input, done: s.done, stats: s.stats, heartbeatAt: s.heartbeatAt,
-    lastError: s.lastError, approvals: s.approvals, waitingFor: s.waitingFor, agentCostUsd: s.agentCostUsd,
+    lastError: s.lastError, approvals: s.approvals, waitingFor: s.waitingFor, costRequest: s.costRequest, agentCostUsd: s.agentCostUsd,
     renderPct: s.renderPct, story: s.story ? { ...s.story, beats: [] } : undefined,
     script: s.script ? { ...s.script, scenes: [] } : undefined, activity: s.activity?.slice(-6),
   };

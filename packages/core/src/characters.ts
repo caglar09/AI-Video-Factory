@@ -1,3 +1,4 @@
+import { CostApproval } from "./cost.ts";
 import { z } from "zod";
 import { isMsg, type Msg } from "./messages/index.ts";
 import { AgentModelOverrides } from "./models.ts";
@@ -106,9 +107,13 @@ export type CharacterIdentityCard = z.infer<typeof CharacterIdentityCard>;
 
 export const CharacterWorkInput = z.object({
   characterId: CharacterId,
-  budgetUsd: z.number().finite().positive(),
+  budgetUsd: z.number().finite().positive().optional(),
   tier: z.enum(["economy", "standard", "premium"]).default("economy"),
   providerId: z.string().optional(),
+  /** Sınır yazılmadıysa kullanıcının verdiği harcama onayı. */
+  costApproval: CostApproval.optional(),
+  /** "Olmazsa denenecek": doluysa görevin sırası yerine geçer. */
+  fallbackProviderIds: z.array(z.string().min(1)).max(8).optional(),
   agentModels: AgentModelOverrides.optional(),
 });
 export type CharacterWorkInput = z.infer<typeof CharacterWorkInput>;

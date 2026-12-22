@@ -29,6 +29,14 @@ export const STUDIO_MESSAGES = {
     tr: "Bütçe sınırı izin verilen tavanı aşıyor (en fazla ${max} USD)",
     en: "Budget exceeds the allowed ceiling (max ${max} USD)",
   },
+  "api.budget.required": {
+    tr: "Bu sunucuda her işe harcama sınırı yazmak gerekir (en fazla ${max} USD)",
+    en: "This server requires a spending limit on every job (max ${max} USD)",
+  },
+  "api.budget.limitRequired": {
+    tr: "Bu iş için harcama sınırı yazmak gerekir (bu arayüzde onay sorulamaz)",
+    en: "A spending limit is required for this job (nobody can be asked to approve here)",
+  },
   "api.jobRunning": { tr: "Zaten çalışan bir iş var: {label}", en: "A job is already running: {label}" },
   "api.noTimeline": { tr: "Zaman çizelgesi yok (önce çekimler ve sesler hazırlanmalı)", en: "No timeline yet (shots and audio must be prepared first)" },
   "api.noVideo": { tr: "Video yok", en: "No video" },
@@ -134,8 +142,12 @@ export const STUDIO_MESSAGES = {
     en: "A model name is required when tts capability is enabled: {id}",
   },
   "api.config.openaiMissingPaidPrice": {
-    tr: "Ücretli (paid) modda etkin her yetenek için tam sayı mikro-dolar birim fiyatı girilmelidir: {id}",
-    en: "Paid billing requires an integer micro-dollar unit price for every enabled capability: {id}",
+    tr: "Ücretli (paid) modda etkin her yetenek için tam sayı mikro-dolar birim fiyatı girilmelidir (fiyatı bilmiyorsanız “Fiyat bildirmiyor” seçin): {id}",
+    en: "Paid billing requires an integer micro-dollar unit price for every enabled capability (choose “Price not reported” if you do not know it): {id}",
+  },
+  "api.config.openaiNeedsPrice": {
+    tr: "Kapalı: “ücretli” seçili ama fiyat yazılmamış. Bağlantılar ekranında fiyatını yaz ya da “Fiyat bildirmiyor” seç: {id}",
+    en: "Off: billing is “paid” but no price is set. Enter the price or choose “Price not reported” on the Connections screen: {id}",
   },
   "api.config.openaiInvalidBilling": {
     tr: "Geçersiz ücretlendirme veya mikro-dolar fiyat değeri: {id}",

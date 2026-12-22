@@ -37,27 +37,45 @@ describe("görev yönlendirme ayarları", () => {
     expect(settings.models["script-doctor"]).toBe("claude-opus-5-5");
     expect(settings.roleModels).toEqual({ "script-doctor": "claude-opus-5-5" });
     expect(settings.fallbacks.screenwriter).toEqual(["claude-haiku-5-5"]);
-    expect(settings.fallbacks["script-doctor"]).toBeUndefined();
+    // Ajan başına seçim yalnız asıl modeli değiştirir; görevin yedekleri kalır.
+    expect(settings.fallbacks["script-doctor"]).toEqual(["claude-haiku-5-5"]);
     expect(await loadModelSettings(store)).toEqual({ "script-doctor": "claude-opus-5-5" });
   });
 
-  it("medya yönlendirme kancası sırayı okur, hata olursa otomatik seçim", async () => {
+  it("görevin yazılı modellerinin hepsi silinmişse rolleri 'eksik' işaretlenir; ajan özel seçimi kalır", async () => {
+    const store = tempStore();
+    await saveModelSettings(store, { "script-doctor": "claude-opus-5-5" });
+    await putJson(store, "settings/routing.json", { tasks: { script: { models: ["acp:yok:x"], allowPaidFallback: false }, image: { models: ["yok:y"], allowPaidFallback: false } } });
+    const settings = await loadAgentSettings(store);
+    expect(settings.models.screenwriter).toBe("missing:script");
+    expect(settings.models["script-doctor"]).toBe("claude-opus-5-5");
+  });
+
+  it("medya yönlendirme kancası sırayı okur; ayar okunamazsa açık hata verir", async () => {
     const store = tempStore();
     const providers = [{ id: "a", local: true }, { id: "b", local: true }] as ProviderAdapter[];
     const routing = createMediaRouting(store, providers);
     expect(await routing("t2i")).toBeUndefined();
     await saveRoutingSettings(store, { tasks: { image: { models: ["b", "a"] } } });
-    expect(await routing("t2i")).toEqual(["b", "a"]);
+    expect(await routing("t2i")).toEqual({ order: ["b", "a"] });
     await putJson(store, "settings/routing.json", { tasks: { image: { models: ["b"] } } });
-    const broken = createMediaRouting({ ...store, get: () => { throw new Error("x"); }, getJson: () => { throw new Error("x"); } } as unknown as AssetStore, providers);
-    expect(await broken("t2i")).toBeUndefined();
+    const get = store.get.bind(store);
+    const unreadable = Object.assign(Object.create(store), { get: (key: string) => (key === "settings/routing.json" ? Promise.reject(new Error("x")) : get(key)) }) as AssetStore;
+    const broken = createMediaRouting(unreadable, providers);
+    await expect(broken("t2i")).rejects.toThrow("okunamıyor");
+    // Bozuk biçim de okunamıyor sayılır: otomatik seçime düşülmez.
+    for (const bad of [{ tasks: 3 }, { tasks: null }, "metin"]) {
+      await putJson(store, "settings/routing.json", bad);
+      await expect(routing("t2i")).rejects.toThrow("okunamıyor");
+    }
   });
 
   it("tahmin politikası yönlendirme sırasını ekler, sabit sağlayıcıda dokunmaz", () => {
-    const ctx = { routing: (c: string) => (c === "t2i" ? ["x"] : undefined) };
+    const ctx = { routing: (c: string) => (c === "t2i" ? { order: ["x"] } : undefined) };
     expect(withRouting(ctx, { capability: "t2i" }, { tier: "economy" })).toEqual({ tier: "economy", order: ["x"] });
     expect(withRouting(ctx, { capability: "t2i", providerId: "p" }, { tier: "economy" })).toEqual({ tier: "economy" });
-    expect(withRouting(ctx, { capability: "tts" }, { tier: "economy" })).toEqual({ tier: "economy" });
-    expect(withRouting({}, { capability: "t2i" }, { tier: "economy" })).toEqual({ tier: "economy" });
+    // Sıra yoksa ücretli yedek ayarı (varsayılan kapalı) politikaya yazılır.
+    expect(withRouting(ctx, { capability: "tts" }, { tier: "economy" })).toEqual({ tier: "economy", paidFallback: false });
+    expect(withRouting({}, { capability: "t2i" }, { tier: "economy" })).toEqual({ tier: "economy", paidFallback: false });
   });
 });

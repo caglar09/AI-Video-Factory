@@ -155,7 +155,6 @@ describe("YouTube formu", () => {
       projectId: "project-1",
       topic: "Sohbet",
       lang: "tr",
-      budgetUsd: 5,
       captions: true,
       music: true,
       sfx: true,

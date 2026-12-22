@@ -131,6 +131,7 @@ describe("Model3dForm", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<Model3dForm />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeni proje" }));
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "New 3D" } });
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "Simple chair";
@@ -148,6 +149,7 @@ describe("Model3dForm", () => {
       return json({ projects: [] });
     }));
     renderIn(<Model3dForm />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeni proje" }));
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "Bad" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
@@ -192,6 +194,7 @@ describe("Model3dForm", () => {
       return json({ projects: [] });
     }));
     renderIn(<Model3dForm />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeni proje" }));
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "X" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
@@ -205,6 +208,7 @@ describe("Model3dForm", () => {
       return json({}, 400);
     }));
     renderIn(<Model3dForm />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeni proje" }));
     await waitFor(() => expect(screen.getByLabelText("Proje adı")).toBeTruthy());
     cleanup();
 
@@ -232,12 +236,18 @@ describe("Model3dForm", () => {
     await act(async () => { resolveWorks(json({ works: [] })); });
   });
 
-  it("requires a project before starting a model", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [] })));
+  it.each(["projesiz", "silinmis-1"])("starts a model without a project when the address says %s", async (wanted) => {
+    window.history.replaceState(null, "", `/?project=${wanted}`);
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects/projesiz/works" && init?.method === "POST") return json({ work: { id: "w9", projectId: "projesiz", kind: "model3d", createdAt: "2026-12-22T00:00:00.000Z", done: {}, approved: {}, stats: {}, input: {} } }, 201);
+      return json({ projects: [{ id: "p1", name: "Models" }] });
+    });
+    vi.stubGlobal("fetch", api);
     renderIn(<Model3dForm />);
-    await screen.findByLabelText("Proje adı");
+    await screen.findByRole("option", { name: "Models" });
+    (document.getElementById("prompt") as HTMLTextAreaElement).value = "Simple chair";
     await submit();
-    expect((await screen.findByRole("alert")).textContent).toBe("Devam etmek için bir proje seçin veya oluşturun.");
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/projects/projesiz/works/w9"));
   });
 
   it("PR 63 incelemesi: reddedilen (400) ve ağda düşen istekte yazılan istem korunur; art arda iki gönderim tek iş açar", async () => {

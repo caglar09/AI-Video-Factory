@@ -36,7 +36,7 @@ describe("reviewed narration revisions", () => {
     await expect(previewNarrationUndo(f.store, f.state, first.narrationEdit!.id)).rejects.toThrow("artık geri alınamaz");
   });
   it("rejects stale previews and undo after intervening production or a different edit", async () => {
-    const f = await fixture(); f.state.input.budgetUsd++; await f.repo.save(f.state);
+    const f = await fixture(); f.state.input.budgetUsd! += 1; await f.repo.save(f.state);
     await expect(f.save("Changed", "0".repeat(64))).rejects.toThrow("önizlemeden sonra");
     await f.save(); const next = await f.repo.load(f.state.id);
     next.agentCostUsd++; await f.repo.save(next);

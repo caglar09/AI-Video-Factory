@@ -1,9 +1,10 @@
+import { spendLimits } from "./cost-approval.ts";
 import { createHash } from "node:crypto";
 import { improvePhotoPrompt, type AgentDeps, type AgentError, type AgentResult, type PhotoPromptResult } from "@ys/agents";
 import { betterGate, gatePasses, LocalizedError, directionRefs, isCardUsable, msg, parsePhotoWorkInput, PhotoWorkInput, QUALITY_GATE, stylePackOf, usd, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
 import { CharacterRepository } from "./characters.ts";
 import { scoreCharacterImage, type CharacterWorkDependencies } from "./character-work.ts";
-import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkStageLogInput, type WorkState } from "./works.ts";
+import { addGalleryItem, listGallery, ProjectRepo, referenceGallery, type WorkModule, type WorkStageLogInput, type WorkState } from "./works.ts";
 import { logQualityGate, logWorkModelChoices, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
 import type { AssetStore } from "@ys/storage";
 import type { MediaGateway, RunOptions } from "@ys/media-gateway";
@@ -15,6 +16,7 @@ interface PhotoOutput {
   mimeType: string;
   providerId: string;
   costMicros: number;
+  priceKnown?: false;
   cacheHit: boolean;
   draws?: number;
   galleryItemId?: string;
@@ -55,7 +57,7 @@ function promptsFor(input: PhotoInput): string[] {
 }
 
 async function persistGalleryItem(deps: PhotoWorkDependencies, state: WorkState, input: PhotoInput, outputs: PhotoOutput[], output: PhotoOutput, repo: ProjectRepo): Promise<void> {
-  const current = (await listGallery(deps.store, { kind: "photo", projectId: state.projectId }))
+  const current = (await listGallery(deps.store, { kind: "photo", sourceProjectId: state.projectId }))
     .find((item) => item.source.workId === state.id && item.tags.includes(`photo-index:${output.index}`));
   if (current) {
     output.galleryItemId = current.id;
@@ -75,6 +77,7 @@ async function persistGalleryItem(deps: PhotoWorkDependencies, state: WorkState,
     tags: ["photo", input.mode, `photo-index:${output.index}`, "size:medium", ...(input.characterId || input.characterIds.length ? [`quality:${output.passed ? "passed" : "rejected"}`] : [])],
     providerId: output.providerId,
     costMicros: output.costMicros,
+    ...(output.priceKnown === false ? { priceKnown: false as const } : {}),
     ...(parent ? { parentId: parent } : {}),
   });
   output.galleryItemId = item.id;
@@ -130,6 +133,10 @@ const seedFor = (projectId: string, workId: string, index: number): number =>
 export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
   return {
     kind: "photo",
+    paidCalls: (state) => {
+      const total = Array.isArray(state.input.resolvedPrompts) ? state.input.resolvedPrompts.length : 1;
+      return total - outputsOf(state).filter((output) => output.passed !== false).length;
+    },
     stages: {
       brief: async (state) => {
         const input = parsedInput(state);
@@ -166,8 +173,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
         const input = parsedInput(state);
         logWorkModelChoices(log, "generate", input.providerId, input.agentModels);
         const gateway = workGatewayWithActivity(deps.gateway, log, "generate");
-        const budgetUsd = input.budgetUsd;
-        if (budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
+        const limits = spendLimits(input.budgetUsd, input.costApproval);
         const prompts = state.input.resolvedPrompts;
         if (!Array.isArray(prompts) || prompts.length !== promptsFor(input).length || prompts.some((prompt) => typeof prompt !== "string")) {
           throw new LocalizedError(msg("err.photo.promptMissing"));
@@ -201,7 +207,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           }
         }
         if (input.referenceItemIds.length) {
-          const gallery = await listGallery(deps.store, { projectId: state.projectId });
+          const gallery = await referenceGallery(deps.store, state.projectId);
           for (const id of input.referenceItemIds) {
             const item = gallery.find((candidate) => candidate.id === id);
             const bytes = item?.media === "image" && item.mimeType.startsWith("image/") && ALLOWED_REFERENCE_KINDS.has(item.source.kind)
@@ -254,13 +260,14 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
               episodeId: state.id,
               stage: "generate",
               refId: `photo-${index + 1}-attempt-${attempt}`,
-              budgetCapMicros: usd(budgetUsd),
+              ...limits,
+              fallbackProviderIds: input.fallbackProviderIds,
               signal,
             });
             const file = result.files[0];
             if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
             draws = attempt;
-            const candidate: PhotoOutput = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, cacheHit: result.cacheHit, attempts: attempt, draws };
+            const candidate: PhotoOutput = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, ...(result.priceKnown === false ? { priceKnown: false as const } : {}), cacheHit: result.cacheHit, attempts: attempt, draws };
             const oldIndex = outputs.findIndex((output) => output.index === index);
             if (oldIndex < 0) outputs.push(candidate); else outputs[oldIndex] = candidate;
             state.input.photoOutputs = outputs;
@@ -282,11 +289,12 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           if (hasCharacters && best) best.draws = draws;
           if (!hasCharacters) {
             const result = await gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, ...(input.providerId ? { providerId: input.providerId } : {}), prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
-              policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, budgetCapMicros: usd(budgetUsd), signal,
+              policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, ...limits,
+              fallbackProviderIds: input.fallbackProviderIds, signal,
             });
             const file = result.files[0];
             if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
-            best = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, cacheHit: result.cacheHit };
+            best = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, ...(result.priceKnown === false ? { priceKnown: false as const } : {}), cacheHit: result.cacheHit };
             outputs.push(best);
             state.input.photoOutputs = outputs;
             await repo.saveWork(state);

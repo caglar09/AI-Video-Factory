@@ -101,7 +101,7 @@ The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). La
 | `/projects/<id>/works/<workId>` | One work: stages, live status, previews, approve/retry |
 | `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Waiting for approval, Error or stalled, Draft, Completed (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Activity** tab. Lists over 200 jobs show the first 200 of the chosen filter. Failed, stopped and draft jobs have a checkbox: tick some (or *Select everything that can be deleted*) and *Delete selected* removes them in one go; a job's detail also has *Delete job*. Running, awaiting-approval and done jobs cannot be bulk-deleted |
 | `/library` | Shared gallery; filter all, photo, character, game-asset, model3d |
-| `/characters`, `/characters/<id>` | Character library. Each character has a **realistic look** (11 images; used by photos, animation and game assets; code name: identity card) and a **drawn look** (animated SVG for drawn videos; code name: video drawing), plus **example photos** it is built from. `/characters` is the library only: the **New character** button opens the create form (`/characters?new=1`); after saving, the character's own page opens, where the **Realistic look** section has *Generate* (needs a project and a budget cap) and the optional *Approve realistic look* (also possible with missing views; video, photos and game assets accept any look with a front view and warn when it is not approved or a right or back view is missing). A gallery photo has *Make a character from this* (`/characters?new=1&photo=<itemId>`), which adds it as the example photo |
+| `/characters`, `/characters/<id>` | Character library. Each character has a **realistic look** (11 images; used by photos, animation and game assets; code name: identity card) and a **drawn look** (animated SVG for drawn videos; code name: video drawing), plus **example photos** it is built from. `/characters` is the library only: the **New character** button opens the create form (`/characters?new=1`); after saving, the character's own page opens, where the **Realistic look** section has *Generate* (needs a project; the budget cap is optional) and the optional *Approve realistic look* (also possible with missing views; video, photos and game assets accept any look with a front view and warn when it is not approved or a right or back view is missing). A gallery photo has *Make a character from this* (`/characters?new=1&photo=<itemId>`), which adds it as the example photo |
 | `/settings/agents` | **Models and providers** page: providers, model catalog, task routing, ACP agents, per-agent models |
 | `/settings/pricing`, `/settings/costs`, `/settings/rules`, `/settings/lessons`, `/settings/dev-tools` | Prices, spend ledger, quality constants, learned rules, coding-session tools |
 
@@ -110,7 +110,7 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 ## Safe working loop
 
 1. Navigate to the page and read it (text or accessibility tree) before acting.
-2. Fill the form fully, **read the estimated cost shown on the right or below**, then submit. Submitting the episode form starts the script stage, which spends agent usage (not media budget).
+2. Fill the form fully, **read the estimated cost shown on the right or below**, then submit. If a *Spending approval* card appears later, ask the user before pressing *Approve and continue*. Submitting the episode form starts the script stage, which spends agent usage (not media budget).
 3. After any click that starts a job, poll the same page every 10–30 s. Studio also auto-refreshes while something runs. A status chip says Running, Waiting for approval, Error, Stalled (no heartbeat for 15 min), Complete or Idle.
 4. Stop and tell the user whenever you reach a gate button (see below) unless they pre-approved it.
 5. Never click Delete (trash on a card, project delete, episode delete) unless explicitly asked. Delete is refused while a job runs. Job records have *Delete job* on their project list row and on the job page (it removes the record, and a video job's video; gallery and library outputs stay).
@@ -363,7 +363,7 @@ Writing a good brief: say what the film claims, give exact figures with units, n
 
 # Media Studio (projects, photo, character, game assets, 3D)
 
-Everything lives in a **Project** (`/projects`). Creating from `/create/<kind>?project=<id>` preselects it. A **work** has stages, a lock (one run at a time), a USD cap for paid media, and outputs saved to the **shared gallery** (`/library`, filters all/photo/character/game-asset/model3d; API `/api/gallery?kind=`). Failed or stalled works are never restarted automatically; use *Retry*/*Resume* (asks for a budget cap again). Work pages show live stage, model/provider, elapsed time, heartbeat; stalled after 15 min without heartbeat.
+A **project** (`/projects`) groups productions, but none is required: without one a work goes to **No project** ("Projesiz üretimler", system record `projesiz`; Studio forms offer it, API `/api/projects/projesiz/works`, MCP `work_create` with `projectId: "projesiz"` or none, CLI `<kind> new projesiz`). Creating from `/create/<kind>?project=<id>` preselects a project. A **work** has stages, a lock (one run at a time), an optional USD cap for paid media (without it, a priced call waits for one *Spending approval* card on the work page), and outputs saved to the **shared gallery** (`/library`, filters all/photo/character/game-asset/model3d; API `/api/gallery?kind=`). Failed or stalled works are never restarted automatically; use *Retry*/*Resume*. Work pages show live stage, model/provider, elapsed time, heartbeat; stalled after 15 min without heartbeat.
 
 Budget rule: only paid image generation counts toward a work's cap; LLM agent costs are shown separately. Estimates show "~$ (capability) · provider" before running; no provider → "No suitable image provider found".
 
@@ -389,13 +389,17 @@ Stages plan → build → review. One prompt for one simple object, optional sty
 CLI: `model3d new <project> --prompt "wooden treasure chest with brass bands" [--style-pack id] [--approve]`, `model3d run|approve <project> <work>`.
 
 ## Video from the same projects
-`/create/video` with a platform preset creates a `video` work linked to the episode and an `auto-video` project; the selected approved characters carry their style into the cast. Projects → *Move to projects* promotes auto projects; *Place existing videos in projects* migration has preview/apply/undo.
+`/create/video` with a platform preset creates a `video` work linked to the episode, in the chosen project or in No project (no project is created automatically); the selected approved characters carry their style into the cast. Old auto-created video projects stay on disk, are hidden from the lists and their videos count as No project. *Place existing videos in projects* migration (target: No project) has preview/apply/undo.
+
+## One production in several projects, and deleting a project
+A work, a gallery output or a character can be in several projects; adding or removing changes membership only, no file is copied or deleted (CLI `project link|unlink`, MCP `links_set`, API `POST /api/links` `{targets, add, remove}`).
+Deleting a project always needs a choice, there is no default: **keep** (productions move to No project; those also in another project stay there) or **with-works** (works, outputs and videos that no other project uses are deleted for good; the rest stay, and images named in a character record or card are always kept; if one of those files cannot be read, `with-works` deletes nothing and names it). Running work blocks both, and every video is locked before the first one is deleted. A link requested while a deletion runs waits for it (or answers "try again"). CLI `project delete <id> --mode keep|with-works` (without `--mode` it prints both options with counts and deletes nothing), MCP `project_delete {projectId, mode}`, API `DELETE /api/projects/<id>?mode=` with counts from `?impact=1`. **Ask the user which mode before deleting.**
 
 ## Gallery and character bank use
 Gallery items carry tags (`game-asset`, `atlas:<id>`, kind, QC); processed PNGs are separate items with a parent link to the source. Use gallery items as photo references by selecting them in the form.
 
 ## MCP twins
-`work_create` (kind + fields, `startRun`), `work_run`, `work_approve`, `work_cancel`, `work_outputs` (can export atlas into an allowed dir), `work_list/show`, `gallery_list`, `gallery_get_image`, `bank_list/show/add`, `styles_list`. See `avf-cli-and-mcp`.
+`work_create` (kind + fields, `startRun`), `work_run`, `work_approve`, `work_cancel`, `work_outputs` (can export atlas into an allowed dir), `work_list/show`, `gallery_list` (`project: "none"` = in no project), `links_set`, `project_delete`, `gallery_get_image`, `bank_list/show/add`, `styles_list`. See `avf-cli-and-mcp`.
 
 
 ---
@@ -422,7 +426,7 @@ Precedence for every setting: **shell env > Studio panel > `.env` > code default
 - Agents write prompts and plans; providers generate media. Claude is text-only for raster work.
 
 ## Providers tab
-- **OpenAI-compatible instance** (Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, Together): id, base URL, billing `free` (local/subscription) or `paid` with explicit unit prices, capabilities chat / t2i / i2i / tts (`ttsVoice` optional; empty = the server picks the model's default voice) / video, **Max references** (`i2iMaxRefs`, default 3; use 1 for servers that take one image so the character sheet merges into one image). *Fetch models* calls free `GET /v1/models`; it never guesses capabilities. Keys: `OPENAI_COMPAT_KEY__<ID>`.
+- **OpenAI-compatible instance** (Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, Together): id, base URL, billing `free` (local/subscription), `paid` with explicit unit prices (required for image, speech and video; a record without them stays off and is never called until you add the price or choose `unknown`), or `unknown` (price not reported, the OmniRoute preset: pick it when you do not know the price; never shown as $0, not stopped by limits), capabilities chat / t2i / i2i / tts (`ttsVoice` optional; empty = the server picks the model's default voice) / video, **Max references** (`i2iMaxRefs`, default 3; use 1 for servers that take one image so the character sheet merges into one image). *Fetch models* calls free `GET /v1/models`; it never guesses capabilities. Keys: `OPENAI_COMPAT_KEY__<ID>`.
 - Network safety: loopback accepts http/https; remote needs HTTPS on 443 and an allow-listed host or `YS_ALLOWED_REMOTE_HOSTS` / `YS_ALLOW_REMOTE_URLS=1`. `OMNIROUTE_URL` and `COMFYUI_URL` must be loopback unless `YS_ALLOW_REMOTE_URLS=1`.
 - Legacy `OMNIROUTE_URL/KEY/IMAGE_MODEL/I2I_ENABLED` still work; the panel offers a one-click move to an OpenAI-compatible instance that carries the key.
 - **Test** buttons make no paid generation calls (versions, loopback/metadata only). Same check from terminal: `pnpm ys doctor`, `pnpm ys providers`.
@@ -431,7 +435,7 @@ Precedence for every setting: **shell env > Studio panel > `.env` > code default
 Add Antigravity (agy), Codex, OpenCode, or any command. A non-preset command runs only if its full command line is in `YS_ACP_COMMANDS` (semicolon separated) in the environment that starts Studio/CLI; permission-bypass flags (`--yolo`, `--dangerously-skip-permissions`, `--auto-approve`) are always refused. *Find models* reads models, thinking levels and image support from the agent itself (no prompt). Runs happen in an empty temp folder, tool permission requests are refused, any tool call ends the call. Cost recorded as 0 (uses the agent's own quota). Image-reading roles need an agent that "takes images".
 
 ## Task routing (step 3)
-Every step is a plain-language *task* (style, story, script, cast, pronounce, drawing, asset-check, shot-plan, frame-review, package, footage-edit, youtube-analysis, motion-film, model3d; media: image t2i, image-ref i2i_multiref, speech tts, transcribe stt, clip i2v). Pick a **main model** + up to two **fallbacks** from the catalog. LLM tasks try fallbacks in order on failure; media tasks use the list as provider order. **Paid fallbacks are skipped unless the task's "also try paid fallbacks" switch is on (default off)**; the main model is always allowed. Precedence: the job's own choice > one agent's model (Connections tab) > task routing > tier default. Tasks marked *needs image reading* must use a vision-capable model. Terms explained in the UI: t2i = text to image, i2i_multiref = image from reference images, tts = text to speech, stt = speech to text, i2v = image to video. Saved in `settings/routing.json`.
+Every step is a plain-language *task* (style, story, script, cast, pronounce, drawing, asset-check, shot-plan, frame-review, package, footage-edit, youtube-analysis, motion-film, model3d; media: image t2i, image-ref i2i_multiref, speech tts, transcribe stt, clip i2v). Pick a **main model** + up to two **fallbacks** from the catalog. LLM tasks try fallbacks in order on failure; media tasks use the list as provider order. **Paid fallbacks are skipped unless the task's "also try paid fallbacks" switch is on (default off)**; the main model and services with unknown price are always allowed. A manual order is final: an unlisted service is never tried, and an order with no connected service (or an unreadable `routing.json`) is an error, not a fall-back to automatic. Precedence: the job's own choice > one agent's model (Connections tab) > task routing > tier default. Tasks marked *needs image reading* must use a vision-capable model. Terms explained in the UI: t2i = text to image, i2i_multiref = image from reference images, tts = text to speech, stt = speech to text, i2v = image to video. Saved in `settings/routing.json`.
 
 ## Per-agent models (Connections / Models list)
 Every agent has a default tier. The list is grouped (Story and script, Vector drawing, Checks and learning, Image mode, Publishing, Footage, YouTube, Motion film, 3D model). Header pickers apply to a group; *Apply one model to everything*; *Reset all to defaults*. Changes save immediately and apply from the next run. *Refresh all models* refetches CLI model lists (no quota); selections removed from a CLI fall back to defaults.
@@ -441,6 +445,7 @@ Every agent has a default tier. The list is grouped (Story and script, Vector dr
 - Paid: ElevenLabs voice, fal/Gemini images and clips, STT via Scribe.
 - `pnpm ys plan --cap t2i|i2i_multiref|i2v|tts|stt --duration 5` shows router ranking without spending.
 - Costs are integer micro-dollars; the budget cap blocks only paid media; agent usage never stops a call.
+- A spending limit is optional. Without one, a priced media call is never made: the job stops with `waitingFor: "cost"` and asks once ("about $0.40, continue?"). Approval sets a ceiling of 1.25× the estimate (rounded up); going over it asks again. A written limit is itself the approval. Services that do not report prices (`priceKnown: false`, listed in `unknownProviders`) cannot be limited.
 
 ## Typical setups
 1. **No paid media**: Claude login (or ACP agy) for agents, vector mode, Gemini TTS or macOS `say` or local OmniRoute `tts`, no keys.
@@ -451,7 +456,7 @@ Every agent has a default tier. The list is grouped (Story and script, Vector dr
 
 ---
 
-<!-- skill: avf-cli-and-mcp · Drive AI Video Factory without the browser: every `pnpm ys` command and the 36 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply. -->
+<!-- skill: avf-cli-and-mcp · Drive AI Video Factory without the browser: every `pnpm ys` command and the 38 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply. -->
 
 # CLI and MCP reference
 
@@ -465,6 +470,7 @@ pnpm ys providers                          # active/skipped providers
 pnpm ys plan --cap t2i --duration 5        # router ranking, no spend
 pnpm ys styles                             # 64 packs; styles samples [pack…] draws missing samples (paid, ~$0.2–0.3/pack)
 pnpm ys cost [--episode id]
+pnpm ys backup                             # .data/backups/<date>.tar.gz of records; no secrets.json/.env, no image/audio/video/3D files
 pnpm ys version
 pnpm ys render-demo                        # local Remotion test, no API
 pnpm studio                                # UI on :3100
@@ -472,13 +478,15 @@ pnpm studio                                # UI on :3100
 
 ## Episodes
 ```sh
-pnpm ys episode new --topic "…" [--lang tr --minutes 3 --motion vector|still|mixed|animated --tier economy --budget 10 --clips 0.2 --style "…" --style-pack auto --line flat --voice <id> --vertical --series "S" --presenter <bankId> --with a,b --card c1,c2 --manual --no-qa --no-realism --side-views --world --no-reverse-views --no-set-dressing --no-captions]
+pnpm ys episode new --topic "…" [--lang tr --minutes 3 --motion vector|still|mixed|animated --tier economy [--budget 10] --clips 0.2 --style "…" --style-pack auto --line flat --voice <id> --vertical --series "S" --presenter <bankId> --with a,b --card c1,c2 --manual --no-qa --no-realism --side-views --world --no-reverse-views --no-set-dressing --no-captions]
 pnpm ys episode new --footage a.mp4 --footage b.jpg [--sec 30 --topic … --overlay "…" --no-narration --no-transcribe]
 pnpm ys episode new --youtube <url> [--count 6 --min 20 --max 60 --no-transcribe]
 pnpm ys episode new --film --topic "…" [--sec 30 --vertical --color "#hex" --asset logo.png --narration --voice id]
 pnpm ys episode run <id> [--until <stage>] [--from <stage>] [--only <stage>]   # stages: style story script voice shots keyframes clips timeline render
 pnpm ys episode show <id>                  # status, gates, scenes below the 8 bar
 pnpm ys episode approve <id> script|concept|preview
+pnpm ys episode approve-cost <id>          # approve the asked paid amount once (episode without --budget)
+pnpm ys photo|character|game-asset approve-cost <project> <work>
 pnpm ys episode select <id> c1=2           # pick concept candidate
 pnpm ys episode preview <id>               # test frames from the selected references
 pnpm ys episode rewrite-script <id>        # script with sources (Claude)
@@ -488,12 +496,20 @@ pnpm ys lessons [--curate]
 ```
 Resume = run again. `--from` regenerates a stage and everything after it (may cost). `--only render` renders alone. A run lock allows one run per episode; a stale lock is taken over only if its owner is provably dead.
 
+## Projects
+A project is optional: use `projesiz` (No project) as `<project>` in the commands below.
+```sh
+pnpm ys project list
+pnpm ys project link|unlink <project> [--work id]... [--item id]... [--character id]   # membership only, no file is deleted
+pnpm ys project delete <project> --mode keep|with-works   # mode required: ask the user; without it nothing is deleted
+```
+
 ## Media Studio
 ```sh
-pnpm ys photo new <project> --prompt "…" [--budget 1 --dry-run --mode variations|batch --count 3 --batch-prompt "…" --character id --ref itemId]
+pnpm ys photo new <project> --prompt "…" [--budget 1] [--dry-run --mode variations|batch --count 3 --batch-prompt "…" --character id --ref itemId]
 pnpm ys photo run <project> <work>
-pnpm ys character list|create --name --desc|new <project> --character <id> --budget 2|run <project> <work>
-pnpm ys game-asset new <project> --asset-name "…" --style "…" --max-cost-usd 2 [--count 30 --dry-run]
+pnpm ys character list|create --name --desc|new <project> --character <id> [--budget 2]|run <project> <work>
+pnpm ys game-asset new <project> --asset-name "…" --style "…" [--max-cost-usd 2] [--count 30 --dry-run]
 pnpm ys game-asset run <project> <work> [--retry-item 0]; pnpm ys game-asset export <project> <work> --output-dir dir
 pnpm ys model3d new <project> --prompt "…" [--style-pack id --approve]; model3d run|approve <project> <work>
 pnpm ys bank [list]; bank add --name --desc --pack [--line --role --reference]; bank mascot <id> --series "S" [--remove]
@@ -507,12 +523,13 @@ Common options: `--tier ultra|economy|standard|premium`, `--quality draft|standa
 ## MCP server
 Start: `pnpm mcp` (stdio default). Optional Streamable HTTP: `--http` or `YS_MCP_HTTP=1`, bound to `127.0.0.1:${YS_MCP_HTTP_PORT:-8765}` with Host/Origin allow-list (`YS_MCP_HOSTS`) and bearer token `YS_MCP_HTTP_TOKEN`. Register in Claude Code: `claude mcp add ai-video-factory -- pnpm --dir <repo> mcp`.
 
-Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank reference images, atlas exportDir), `YS_FOOTAGE_MAX_MB`, `YS_MCP_MAX_BUDGET_USD` (cap across episodes and paid works), `YS_MCP_LOCALE` (en|tr). Secrets are never returned (`hasKey` booleans only). Tools take an optional `wait` (seconds) with progress notifications; detached runs use a cleaned env.
+Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank reference images, atlas exportDir), `YS_FOOTAGE_MAX_MB`, `YS_MCP_MAX_BUDGET_USD` (cap across episodes and paid works; MCP keeps limits required and cannot approve a cost: a run stopped at `waitingFor: "cost"` needs Studio or `approve-cost`; `settings_providers_get` reports `priceKnown`), `YS_MCP_LOCALE` (en|tr). Secrets are never returned (`hasKey` booleans only). Tools take an optional `wait` (seconds) with progress notifications; detached runs use a cleaned env.
 
 | Area | Tools |
 |---|---|
 | Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free), `episode_create`, `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script`, `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
-| Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list`, `gallery_get_image` |
+| Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list` (`project: "none"`, `work`, `sort`), `gallery_get_image` |
+| Projects | `links_set` (add/remove productions to projects), `project_delete` (`mode: keep|with-works` required; ask the user) |
 | Works | `work_list`, `work_show`, `work_create` (`startRun` false by default), `work_run`, `work_approve`, `work_cancel`, `work_outputs` |
 | Settings | `styles_list`, `settings_models_get`, `settings_models_set` (`merge`), `settings_providers_get` |
 | Resources | `ys://episodes`, `ys://episodes/{id}`, `ys://bank`, `ys://gallery`, `ys://works/{id}` |

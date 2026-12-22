@@ -15,11 +15,13 @@ import { ModelPicker, plainRoleName, withRoleModel } from "../ui/model-picker";
 import { ToolFlow } from "../ui/tool-flow";
 import { StepsStrip } from "../ui/steps-strip";
 import { WorkFailureSummary } from "../ui/work-failure-summary";
+import { limitOf } from "../lib/limit";
+import { LimitNote } from "../ui/limit-note";
 
 interface Character { id: string; name: string; identityCard?: CharacterIdentityCard | null }
 interface Work { id: string; projectId: string; kind?: WorkState["kind"]; createdAt?: string; done: Record<string, string>; waitingFor?: string; activeStage?: string; heartbeatAt?: string; lastError?: WorkState["lastError"]; activity?: WorkActivityEntry[]; input?: Record<string, unknown> }
 interface GalleryPhoto { id: string; key?: string; title?: string; media: string; mimeType: string }
-interface PhotoEstimate { capability: string; totalUsd: number | null; providerId: string | null; agentModels?: Partial<Record<AgentRole, ModelChoice>> }
+interface PhotoEstimate { capability: string; totalUsd: number | null; providerId: string | null; priceKnown?: boolean; unknownProviders?: string[]; agentModels?: Partial<Record<AgentRole, ModelChoice>> }
 
 export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: Record<string, unknown>; initialProjectId?: string }) {
   const { t, fmt, locale } = useI18n();
@@ -39,6 +41,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
   const [mode, setMode] = useState<"single" | "variations" | "batch">(initialInput?.mode === "variations" || initialInput?.mode === "batch" ? initialInput.mode : "single");
   const [count, setCount] = useState(typeof initialInput?.count === "number" ? initialInput.count : 3);
   const [aspectRatio, setAspectRatio] = useState<"1:1" | "16:9" | "9:16">(initialInput?.aspectRatio === "16:9" || initialInput?.aspectRatio === "9:16" ? initialInput.aspectRatio : "1:1");
+  const [limitFilled, setLimitFilled] = useState(typeof initialInput?.budgetUsd === "number");
   const [estimate, setEstimate] = useState<PhotoEstimate>();
   const [retryReady, setRetryReady] = useState(false);
   const [providerId, setProviderId] = useState("");
@@ -48,19 +51,22 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
     if (!projectsRes.ok) throw new Error(t("photo.loadFailed"));
     const projectBody = await projectsRes.json() as { projects?: ProjectOption[] };
     const characterBody = charactersRes?.ok ? await charactersRes.json() as { characters?: Character[] } : {};
-    const rows = projectBody.projects ?? []; const params = new URLSearchParams(window.location.search); const selected = rows.find((p) => p.id === (params.get("project") ?? initialProjectId)) ?? rows[0]; const preferredCharacters = params.getAll("characterId"); const inputCharacters = Array.isArray(initialInput?.characterIds) ? initialInput.characterIds.filter((id): id is string => typeof id === "string") : typeof initialInput?.characterId === "string" ? [initialInput.characterId] : []; const defaults = inputCharacters.length ? inputCharacters : preferredCharacters.length ? preferredCharacters : selected?.defaultCharacterIds ?? []; setProjects(rows); setProjectId(selected?.id ?? ""); setDefaultStylePackId(typeof initialInput?.stylePackId === "string" ? initialInput.stylePackId : selected?.defaultStylePackId ?? ""); const allCharacters = characterBody.characters ?? []; const readyIds = new Set(allCharacters.filter((c) => isCardUsable(c.identityCard)).map((c) => c.id)); setSelectedCharacterIds(defaults.filter((id) => readyIds.has(id))); setCharacters(allCharacters);
+    const rows = projectBody.projects ?? []; const params = new URLSearchParams(window.location.search); const wanted = params.get("project") ?? initialProjectId; const selected = wanted ? rows.find((p) => p.id === wanted) : rows[0]; const preferredCharacters = params.getAll("characterId"); const inputCharacters = Array.isArray(initialInput?.characterIds) ? initialInput.characterIds.filter((id): id is string => typeof id === "string") : typeof initialInput?.characterId === "string" ? [initialInput.characterId] : []; const defaults = inputCharacters.length ? inputCharacters : preferredCharacters.length ? preferredCharacters : selected?.defaultCharacterIds ?? []; setProjects(rows); setProjectId(selected?.id ?? ""); setDefaultStylePackId(typeof initialInput?.stylePackId === "string" ? initialInput.stylePackId : selected?.defaultStylePackId ?? ""); const allCharacters = characterBody.characters ?? []; const readyIds = new Set(allCharacters.filter((c) => isCardUsable(c.identityCard)).map((c) => c.id)); setSelectedCharacterIds(defaults.filter((id) => readyIds.has(id))); setCharacters(allCharacters);
   }).catch(() => setError(t("photo.loadFailed"))); }, [t]);
 
   useEffect(() => {
-    if (!projectId) { setGalleryPhotos([]); return; }
-    void fetch("/api/gallery?kind=photo&limit=100&projectId=" + encodeURIComponent(projectId)).then(async (response) => {
+    // Projesiz iş bütün galeriden referans seçebilir.
+    let active = true;
+    void fetch("/api/gallery?kind=photo&limit=100" + (projectId ? "&projectId=" + encodeURIComponent(projectId) : "")).then(async (response) => {
       if (!response.ok) throw new Error(t("photo.loadFailed"));
       const body = await response.json() as { items?: GalleryPhoto[] };
       const params = new URLSearchParams(window.location.search);
       const selected = params.get("ref") ?? params.get("referenceItemId");
+      if (!active) return;
       setGalleryPhotos(body.items ?? []);
       if (selected && (body.items ?? []).some((item) => item.id === selected)) setReferenceItemIds([selected]);
-    }).catch(() => setGalleryPhotos([]));
+    }).catch(() => { if (active) setGalleryPhotos([]); });
+    return () => { active = false; };
   }, [projectId, t]);
 
   useEffect(() => {
@@ -81,7 +87,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
     }).then(async (response) => {
       if (!response.ok || !active) return;
       const body = await response.json() as Partial<PhotoEstimate>;
-      if (active && typeof body.capability === "string") setEstimate({ capability: body.capability, totalUsd: body.totalUsd ?? null, providerId: body.providerId ?? null, agentModels: body.agentModels });
+      if (active && typeof body.capability === "string") setEstimate({ capability: body.capability, totalUsd: body.totalUsd ?? null, providerId: body.providerId ?? null, priceKnown: body.priceKnown, unknownProviders: body.unknownProviders, agentModels: body.agentModels });
     }).catch(() => {});
     return () => { active = false; };
   }, [mode, count, aspectRatio, selectedCharacterIds, referenceItemIds, providerId, agentModels]);
@@ -128,8 +134,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
     setBusy(true); setError("");
     setRetryReady(false);
     try {
-      const selected = projectId;
-      if (!selected) throw new Error(t("projects.required"));
+      const selected = projectId || "projesiz";
       const mode = String(form.get("mode"));
       if (form.get("styleLock") === "on" && !form.get("stylePackId")) throw new Error(t("photo.styleLockNeedsStyle"));
       const body = {
@@ -138,7 +143,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
         count: mode === "variations" ? Number(form.get("count")) : 1, aspectRatio: form.get("aspectRatio"), sizePreset: form.get("sizePreset"),
         stylePackId: form.get("stylePackId") || undefined, styleLock: form.get("styleLock") === "on", improvePrompt: form.get("improvePrompt") === "on",
         tier: "economy",
-        budgetUsd: Number(form.get("budgetUsd")),
+        budgetUsd: limitOf(form.get("budgetUsd")),
         characterId: form.getAll("characterIds")[0] || undefined,
         characterIds: form.getAll("characterIds"),
         referenceItemIds: form.getAll("referenceItemIds"),
@@ -154,12 +159,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
   }
 
   async function retryWork(currentWork: Work, form: HTMLFormElement) {
-    const budgetUsd = Number(new FormData(form).get("budgetUsd"));
-    if (!Number.isFinite(budgetUsd) || budgetUsd <= 0) {
-      setError(t("photo.budgetRequired"));
-      setRetryReady(true);
-      return;
-    }
+    const budgetUsd = limitOf(new FormData(form).get("budgetUsd"));
     setBusy(true); setError(""); setRetryReady(false);
     try {
       const response = await fetch(`/api/projects/${currentWork.projectId}/works`, {
@@ -188,7 +188,7 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <fieldset><legend className="label">{t("photo.character")}</legend><div className="grid max-h-32 gap-2 overflow-y-auto rounded-lg border border-line p-3">{characters.length ? characters.map((character) => { const usable = isCardUsable(character.identityCard); return <label key={character.id} className="flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" name="characterIds" value={character.id} checked={selectedCharacterIds.includes(character.id)} disabled={!usable || (!selectedCharacterIds.includes(character.id) && selectedCharacterIds.length + referenceItemIds.length >= 4)} onChange={(event) => setSelectedCharacterIds((ids) => event.target.checked ? [...ids, character.id] : ids.filter((id) => id !== character.id))} />{character.name}{!usable && <span className="text-xs text-muted">· {t("photo.characterNotReady")} <a className="text-accent underline" href={`/characters/${encodeURIComponent(character.id)}`}>{t("photo.characterNotReadyOpen")}</a></span>}</label>; }) : <p className="text-sm text-muted">{t("photo.noCharacter")}</p>}</div>{shakyNames && <p role="status" className="mt-2 text-xs text-warn">{t("characters.card.shaky", { names: shakyNames })}</p>}</fieldset>
-        <div><label className="label" htmlFor="budgetUsd">{t("photo.budget")}</label><input id="budgetUsd" name="budgetUsd" type="number" min="0.01" step="0.01" required defaultValue={typeof initialInput?.budgetUsd === "number" ? initialInput.budgetUsd : ""} className="field" /><p className="mt-1 text-xs text-muted">{t("photo.budgetHint")}</p></div>
+        <div><label className="label" htmlFor="budgetUsd">{t("photo.budget")}</label><input id="budgetUsd" name="budgetUsd" type="number" min="0.01" step="0.01" placeholder={t("limit.none")} defaultValue={typeof initialInput?.budgetUsd === "number" ? initialInput.budgetUsd : ""} className="field" onChange={(event) => setLimitFilled(limitOf(event.target.value) !== undefined)} /><p className="mt-1 text-xs text-muted">{t("photo.budgetHint")} {t("limit.hint")}</p>{limitFilled && <LimitNote services={estimate?.unknownProviders ?? []} />}</div>
       </div>
       <fieldset><legend className="label">{t("photo.references")}</legend><div className="grid max-h-64 gap-2 overflow-y-auto rounded-lg border border-line p-3">{galleryPhotos.filter((item) => item.media === "image" && item.mimeType.startsWith("image/")).map((item) => <label key={item.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="referenceItemIds" value={item.id} checked={referenceItemIds.includes(item.id)} disabled={!referenceItemIds.includes(item.id) && selectedCharacterIds.length + referenceItemIds.length >= 4} onChange={(event) => setReferenceItemIds((ids) => event.target.checked ? [...ids, item.id] : ids.filter((id) => id !== item.id))} />{item.key && <img src={`/api/assets/${item.key}`} alt="" loading="lazy" className="h-10 w-10 shrink-0 rounded object-cover" />}<span className="min-w-0 break-words">{item.title ?? item.id}</span></label>)}{referenceItemIds.filter((id) => !galleryPhotos.some((item) => item.id === id)).map((id) => <label key={id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="referenceItemIds" value={id} checked onChange={() => setReferenceItemIds((ids) => ids.filter((x) => x !== id))} /><span className="min-w-0 break-words">{id}</span></label>)}</div></fieldset>
       <div><label className="label" htmlFor="stylePackId">{t("photo.style")}</label><select id="stylePackId" name="stylePackId" className="field" value={defaultStylePackId} onChange={(event) => setDefaultStylePackId(event.target.value)}><option value="">{t("photo.noStyle")}</option>{STYLE_PACKS.map((pack) => <option key={pack.id} value={pack.id}>{pack.name[locale]}</option>)}</select></div>
@@ -198,7 +198,9 @@ export function PhotoForm({ initialInput, initialProjectId }: { initialInput?: R
         <p role="status" aria-live="polite" className="rounded-lg border border-line bg-panel-2 px-3 py-2 text-xs text-muted">
           {estimate.totalUsd !== null && estimate.providerId
             ? t("photo.estimate", { usd: fmt.usd(estimate.totalUsd), capability: estimate.capability, provider: estimate.providerId })
-            : t("photo.estimateNone")}
+            : estimate.priceKnown === false && estimate.providerId
+              ? t("common.cost.unknown", { service: estimate.providerId })
+              : t("photo.estimateNone")}
           {estimate.agentModels && Object.keys(estimate.agentModels).length > 0 && ` · ${t("photo.estimateAgents", { models: Object.entries(estimate.agentModels).map(([role, model]) => `${plainRoleName(role as AgentRole, t)}: ${model}`).join(", ") })}`}
         </p>
       )}

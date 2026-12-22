@@ -1,3 +1,4 @@
+import { billingOfAdapter } from "@ys/media-gateway";
 import { buildModelCatalog } from "@ys/core/model-catalog";
 import { loadAgentSettings } from "@ys/pipeline/light";
 import { claudeCatalogModels } from "@ys/pipeline/refresh";
@@ -11,7 +12,7 @@ export async function GET(req: Request) {
     const media = catalog().providers.map((p) => ({
       id: p.id,
       capabilities: p.capabilities,
-      billing: p.billing ?? (p.local ? ("free" as const) : ("paid" as const)),
+      billing: billingOfAdapter(p),
       local: p.local,
     }));
     const claude = await claudeCatalogModels(store());

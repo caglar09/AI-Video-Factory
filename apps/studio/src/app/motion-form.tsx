@@ -7,6 +7,7 @@ import { VOICES } from "../lib/voices";
 import { uploadFile } from "./footage-form";
 import { useI18n } from "./locale-provider";
 import { ToolFlow } from "../ui/tool-flow";
+import { limitOf } from "../lib/limit";
 
 const LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"];
 /** Filmde kullanılabilen görseller (@ys/pipeline MOTION_IMAGE_EXTS). */
@@ -69,7 +70,7 @@ export function MotionForm({ projectId }: { projectId?: string }) {
           topic: form.get("topic"),
           lang: form.get("lang"),
           voiceId: form.get("voiceId"),
-          budgetUsd: Number(form.get("budgetUsd")),
+          budgetUsd: limitOf(form.get("budgetUsd")),
           captions: form.get("captions") === "on",
           music: form.get("music") === "on",
           sfx: form.get("sfx") === "on",
@@ -129,7 +130,8 @@ export function MotionForm({ projectId }: { projectId?: string }) {
             </div>
             <div>
               <label className="label" htmlFor="budgetUsd">{t("form.budget")}</label>
-              <input id="budgetUsd" name="budgetUsd" type="number" min={1} defaultValue={5} className="field" />
+              <input id="budgetUsd" name="budgetUsd" type="number" min={1} placeholder={t("limit.none")} className="field" />
+              <p className="mt-1 text-xs text-muted">{t("limit.hint")}</p>
             </div>
           </div>
         </section>

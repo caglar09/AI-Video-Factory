@@ -303,6 +303,7 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     const paged = await queryStudioGallery(store, { limit: 1, offset: 0 });
     expect(paged.nextOffset).toBe(1);
     await expect(queryStudioGallery(store, { kind: "nope" })).rejects.toThrow();
+    await expect(queryStudioGallery(store, { sort: "size" })).rejects.toThrow();
     await expect(queryStudioGallery(store, { projectId: "missing" })).rejects.toThrow();
   });
 
@@ -653,6 +654,13 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     });
     expect(providerSummary.openaiProviders[0]).toMatchObject({ id: "local-llm", hasKey: true });
     expect(JSON.stringify(providerSummary)).not.toContain("sk-super-secret-value-never-exposed");
+    const closed = await getProvidersSettingsSummary({
+      store,
+      rootDir,
+      baseEnv: { YS_OPENAI_PROVIDERS: JSON.stringify([{ id: "elle", label: "Elle", baseUrl: "http://localhost:20128", capabilities: { t2i: true }, models: { t2i: "m" }, billing: { kind: "paid" } }]) },
+      providers: [],
+    });
+    expect(closed.openaiProviders[0]).toMatchObject({ enabled: false, needsPrice: true, warning: expect.stringContaining("Price not reported") });
     expect(providerSummary.acpBackends[0]).toMatchObject({ id: "agy", allowed: true });
     expect(Object.keys(providerSummary.acpBackends[0]!).sort()).toEqual([
       "allowed",

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Locale, MessageKey } from "../lib/i18n";
 import type { DashboardAttentionItem } from "../lib/dashboard";
+import { gateLabel } from "../lib/status";
 import { workErrorSummaryText } from "../lib/work-failure";
 import { StatusChip } from "./status-chip";
 
@@ -15,7 +16,7 @@ export function DashboardAttentionList({ items, t, locale = "tr" }: {
         const stageLabel = item.stage
           ? t(`${item.kind === "video" ? "stage" : "work.stage"}.${item.stage}` as MessageKey)
           : undefined;
-        const meta = [item.projectName, item.gate ?? stageLabel].filter(Boolean).join(" · ");
+        const meta = [item.projectName, item.gate ? gateLabel(t, item.gate) : stageLabel].filter(Boolean).join(" · ");
         const error = item.errorKey ? t(item.errorKey as MessageKey) : item.error || item.errorText
           ? workErrorSummaryText({ message: item.error ?? "", text: item.errorText }, locale)
           : "";

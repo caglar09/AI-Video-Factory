@@ -3,6 +3,8 @@ import {
   isLocalizedError,
   redactSecrets,
   type MessageLocale,
+  markUnpriced,
+  UNPRICED_LABEL,
 } from "@ys/core";
 import type { CostEntry, ProviderAdapter } from "@ys/media-gateway";
 import type { EpisodeRepo, EstimateContext } from "@ys/pipeline/light";
@@ -92,7 +94,8 @@ export async function runTool<T extends Record<string, unknown>>(
   fn: () => Promise<T>,
 ) {
   try {
-    return formatToolResult(await fn());
+    // Fiyatı bilinmeyen harcama hiçbir araçta 0 görünmez.
+    return formatToolResult(markUnpriced(await fn(), UNPRICED_LABEL[locale]));
   } catch (e) {
     return formatToolError(e, locale);
   }

@@ -1,7 +1,29 @@
+import type { AssetStore } from "@ys/storage";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { AgentModelOverrides, BudgetTier, Capability, CharacterWorkInput, GameAssetInput as GameAssetInputSchema, Model3dWorkInput, NewCharacter, parseGameAssetProductionInput, parsePhotoWorkInput, PhotoWorkInput, Quality, setRuntimeEnv, STYLE_PACKS, formatUsd, trText, usd } from "@ys/core";
+import {
+  type CostApproval,
+  AgentModelOverrides,
+  BudgetTier,
+  Capability,
+  CharacterWorkInput,
+  GameAssetInput as GameAssetInputSchema,
+  Model3dWorkInput,
+  NewCharacter,
+  parseGameAssetProductionInput,
+  parsePhotoWorkInput,
+  PhotoWorkInput,
+  Quality,
+  setRuntimeEnv,
+  STYLE_PACKS,
+  formatUsd,
+  trText,
+  usd,
+  markUnpriced,
+  spendLabel,
+  UNPRICED_LABEL,
+} from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
   createProvidersFromEnv,
@@ -12,8 +34,11 @@ import {
   type GenerationRequest,
   type RefInput,
   type RunOptions,
+  unpricedCalls,
+  CostApprovalRequiredError,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
+import { approveWorkCost, EpisodeRepo, spendLimits } from "@ys/pipeline/service";
 import { acquireLockForKey, characterWorkRunning, CharacterRepository, CharacterWorkModule, createMediaRouting, GameAssetWorkModule, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork, shakyCardWarning } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { isLocalizedError, LocalizedError, msg } from "@ys/core/messages";
@@ -27,9 +52,11 @@ import { avfSkillsCommand } from "./avf-skills.ts";
 import { photoAgentDependencies } from "./photo-agent.ts";
 import { characterAgentDependencies } from "./character-agent.ts";
 import { model3dAgentDependencies } from "./model3d-agent.ts";
+import { backupCommand, projectCommand } from "./project.ts";
 
 const LEDGER_FILE = ".data/ledger.jsonl";
 const WORK_DIR = ".data/episodes";
+const BACKUP_DIR = ".data/backups";
 
 const HELP = `AI Video Factory CLI
 
@@ -38,18 +65,24 @@ Kullanım: pnpm ys <komut> [seçenekler]
 Komutlar:
   providers                         Etkin ve atlanan sağlayıcıları listeler
   doctor [--json] [--check-local]    Yerel araçları ve ayarları inceler; üretim yapmaz
+  backup                            Kayıtları .data/backups altına tar.gz yedekler (secrets.json, .env ve medya alınmaz)
+  project list                      Projeler
+  project link|unlink <proje> [--work id]... [--item id]... [--character id]
+                                    İşi, çıktıyı ya da karakteri projeye ekler/çıkarır; dosya silinmez
+  project delete <proje> --mode keep|with-works
+                                    keep: üretimler projesize geçer; with-works: başka projede ve karakterde olmayanlar kalıcı silinir
   skills [list]                     Kodlama oturumları için 3D skill'leri ve MCP sunucusunun durumu
   skills install [araç...]          Eksikleri ~/.claude'a kurar (tüm projeler; Claude Code, ücretsiz). Ayrıntı: docs/3D_REFERENCES.md
   skills avf [list|install] [--agent claude,codex,opencode,antigravity|all] [--project] [--dir yol]
                                     Bu uygulamanın kendi skills/ klasörünü seçilen ajanların skill dizinine kurar (ücretsiz)
   plan   --cap <yetenek> [--ref yol]...  Para harcamadan router sıralamasını gösterir
   image  --prompt "..." [--ref yol]...
-  photo new <proje> --prompt "..." [--budget <USD> | --dry-run] [--mode variations|batch] [--count 3] [--batch-prompt "..."]... [--character id] [--ref itemId]...
-  character list | create --name "..." --desc "..." | new <proje> --character <id> --budget <USD> | run <proje> <iş>
+  photo new <proje> --prompt "..." [--budget <USD>] [--dry-run] [--mode variations|batch] [--count 3] [--batch-prompt "..."]... [--character id] [--ref itemId]...
+  character list | create --name "..." --desc "..." | new <proje> --character <id> [--budget <USD>] | run <proje> <iş>
   photo run <proje> <iş>              Stüdyo işi veya önceden oluşturulan fotoğraf işini sürdürür
   model3d new <proje> --prompt "..." [--style-pack <id>] [--approve]
   model3d run|approve <proje> <iş>    3D model işini sürdürür veya önizleme kapısını onaylar
-  game-asset new <proje> --asset-name "iksir" --style "piksel sanat" --max-cost-usd 2 [--count 30] [--dry-run]
+  game-asset new <proje> --asset-name "iksir" --style "piksel sanat" [--max-cost-usd 2] [--count 30] [--dry-run]
   game-asset run <proje> <iş> [--retry-item 0]  Oyun varlığı işini sürdürür; belirsiz öğeler yalnız açık seçilince denenir
   game-asset export <proje> <iş> [--output-dir atlas-klasörü]  Onaylı atlas dosyalarını yerel diske indirir
   video  --image yol --prompt "..." [--last yol] [--duration 5]
@@ -88,6 +121,8 @@ Komutlar:
   episode show <id>
   episode rewrite-script <id>       kaynaklarla yalnız senaryoyu yeniden yaz (Claude kullanımı)
   episode approve <id> script|concept|preview
+  episode approve-cost <id>          sınırsız bölümde sorulan ücretli tutarı onaylar
+  photo|character|game-asset approve-cost <proje> <iş>
   episode select <id> <varlık>=<sıra>      örn. c1=2 (konsept adayı seç)
   episode preview <id>              seçilen referanslarla deneme kareleri
   episode audit <id>                mevcut videoyu ücretsiz denetle (yeniden render yok)
@@ -128,6 +163,19 @@ async function ensurePreviewApproved(repo: ProjectRepo, work: { projectId: strin
   if (!approve) return;
   work.approved.preview ??= new Date().toISOString();
   await repo.saveWork(work);
+}
+
+/** `--episode` ile verilen bölümün sınırı ya da onayı; bölüm okunamazsa boş (ücretli çağrı yapılmaz). */
+async function episodeLimits(store: AssetStore, episodeId: string | undefined): Promise<ReturnType<typeof spendLimits>> {
+  if (!episodeId) return {};
+  const state = await new EpisodeRepo(store).load(episodeId).catch(() => undefined);
+  return state ? spendLimits(state.input.budgetUsd, state.costApproval) : {};
+}
+
+/** Sınır yazılmamış ücretli iş durduysa nasıl onaylanacağını söyler (JSON çıktısını bozmamak için stderr). */
+function printCostWait(command: string, work: { projectId: string; id: string; waitingFor?: string; costRequest?: { usd: number } }): void {
+  if (work.waitingFor !== "cost" || !work.costRequest) return;
+  console.error(`⏸ Harcama onayı bekleniyor: yaklaşık ${formatUsd(usd(work.costRequest.usd))}  →  pnpm ys ${command} approve-cost ${work.projectId} ${work.id}`);
 }
 
 function createLedger(): CostLedger {
@@ -207,6 +255,8 @@ async function main(): Promise<void> {
       youtube: { type: "string" },
       count: { type: "string" },
       mode: { type: "string" },
+      work: { type: "string", multiple: true },
+      item: { type: "string", multiple: true },
       size: { type: "string" },
       "batch-prompt": { type: "string", multiple: true },
       "asset-name": { type: "string", multiple: true },
@@ -271,6 +321,21 @@ async function main(): Promise<void> {
     return;
   }
 
+  // Yedek ve proje komutları sağlayıcıları ve ayar çözümünü gerektirmez.
+  if (command === "backup") {
+    await backupCommand(createStoreFromEnv(process.env), BACKUP_DIR, (line) => console.log(line));
+    return;
+  }
+  if (command === "project") {
+    await projectCommand({ store: createStoreFromEnv(process.env), workDir: WORK_DIR, print: (line) => console.log(line) }, positionals[1], positionals[2], {
+      mode: values.mode,
+      work: values.work,
+      item: values.item,
+      character: values.character,
+    });
+    return;
+  }
+
   const store = createStoreFromEnv(process.env);
   const effective = await resolveEffectiveEnv({
     store,
@@ -315,7 +380,7 @@ async function main(): Promise<void> {
   if (command === "providers") {
     console.log("Etkin sağlayıcılar:");
     for (const p of providers) {
-      const price = p.price.unit === "free" ? "ücretsiz" : `$${p.price.usd} ${p.price.unit}`;
+      const price = p.price.unit === "free" ? "ücretsiz" : p.price.unit === "unknown" ? "fiyat bildirmiyor" : `$${p.price.usd} ${p.price.unit}`;
       console.log(`  ${p.id.padEnd(28)} q=${p.qualityPrior.toFixed(2)}  ${price.padEnd(26)} ${p.capabilities.join(", ")}`);
     }
     console.log("\nAtlananlar:");
@@ -325,24 +390,29 @@ async function main(): Promise<void> {
 
   if (command === "cost") {
     if (!(ledger instanceof JsonlLedger)) {
-      console.log(values.episode ? formatUsd(await ledger.spent(values.episode)) : "--episode gerekli (LEDGER=db)");
+      console.log(values.episode ? spendLabel(await ledger.spent(values.episode), unpricedCalls(await ledger.list(values.episode), values.episode)) : "--episode gerekli (LEDGER=db)");
       return;
     }
     const entries = (await ledger.all()).filter((e) => !values.episode || e.episodeId === values.episode);
-    const byProvider = new Map<string, { n: number; micros: number; hits: number }>();
+    const byProvider = new Map<string, { n: number; micros: number; hits: number; unpriced: number }>();
     for (const e of entries) {
-      const row = byProvider.get(e.providerId) ?? { n: 0, micros: 0, hits: 0 };
+      const row = byProvider.get(e.providerId) ?? { n: 0, micros: 0, hits: 0, unpriced: 0 };
       row.n++;
       if (e.cacheHit) row.hits++;
-      else row.micros += e.estimateMicros;
+      else {
+        row.micros += e.estimateMicros;
+        if (e.priceKnown === false) row.unpriced++;
+      }
       byProvider.set(e.providerId, row);
     }
     let total = 0;
+    let unpriced = 0;
     for (const [id, r] of byProvider) {
       total += r.micros;
-      console.log(`  ${id.padEnd(28)} ${String(r.n).padStart(4)} çağrı  ${String(r.hits).padStart(4)} önbellek  ${formatUsd(r.micros)}`);
+      unpriced += r.unpriced;
+      console.log(`  ${id.padEnd(28)} ${String(r.n).padStart(4)} çağrı  ${String(r.hits).padStart(4)} önbellek  ${spendLabel(r.micros, r.unpriced)}`);
     }
-    console.log(`  ${"TOPLAM".padEnd(28)} ${formatUsd(total)}`);
+    console.log(`  ${"TOPLAM".padEnd(28)} ${spendLabel(total, unpriced)}`);
     return;
   }
 
@@ -526,6 +596,14 @@ async function main(): Promise<void> {
     log: (m) => console.error(`· ${m}`),
   });
 
+  if (positionals[1] === "approve-cost" && (command === "photo" || command === "character" || command === "game-asset")) {
+    const [, , projectId, workId] = positionals;
+    if (!projectId || !workId) throw new Error(`Kullanım: ${command} approve-cost <proje> <iş>`);
+    const approved = await approveWorkCost(createStoreFromEnv(process.env), projectId, workId);
+    console.log(`Harcama onaylandı: ${formatUsd(usd((approved.input.costApproval as CostApproval).usd))}  →  pnpm ys ${command} run ${projectId} ${workId}`);
+    return;
+  }
+
   if (command === "photo") {
     const store = createStoreFromEnv(process.env);
     const repo = new ProjectRepo(store);
@@ -567,10 +645,9 @@ async function main(): Promise<void> {
           },
           { tier: input.tier, useLocal: !values["no-local"], allow: input.providerId ? [input.providerId] : undefined },
         );
-        console.log(JSON.stringify({ projectId, count, capability: hasRefs ? "i2i_multiref" : "t2i", estimateMicroUsd: plan[0] ? plan[0].estimateMicros * count : null, providers: plan.map(({ adapter, estimateMicros }) => ({ id: adapter.id, perItemMicroUsd: estimateMicros })) }, null, 2));
+        console.log(JSON.stringify({ projectId, count, capability: hasRefs ? "i2i_multiref" : "t2i", estimateMicroUsd: plan[0] && plan[0].adapter.price?.unit !== "unknown" ? plan[0].estimateMicros * count : null, ...(plan[0]?.adapter.price?.unit === "unknown" ? { priceKnown: false, price: UNPRICED_LABEL.tr } : {}), providers: plan.map(({ adapter, estimateMicros }) => ({ id: adapter.id, perItemMicroUsd: adapter.price?.unit === "unknown" ? null : estimateMicros })) }, null, 2));
         return;
       }
-      if (!state && input.budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
       const work = state ?? await repo.createWork(projectId, "photo", input);
       const agentDeps = await photoAgentDependencies(store, ledger, work.id, console.error);
       const qualityDeps = await characterAgentDependencies(store, ledger, work.id, console.error);
@@ -581,7 +658,8 @@ async function main(): Promise<void> {
         onQualityResult: qualityDeps.onAgentResult,
         onQualityFailure: qualityDeps.onAgentFailure,
       }), { from: values.from });
-      console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, outputs: completed.input.photoOutputs }, null, 2));
+      console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: completed.costRequest, outputs: markUnpriced(completed.input.photoOutputs) }, null, 2));
+      printCostWait("photo", completed);
     };
     if (positionals[1] === "run") {
       if (!positionals[2] || !positionals[3]) throw new Error("Kullanım: photo run <proje> <iş>");
@@ -597,7 +675,6 @@ async function main(): Promise<void> {
     const store = createStoreFromEnv(process.env);
     const repo = new ProjectRepo(store);
     const makeInput = (projectId: string) => {
-      if (!values["max-cost-usd"]) throw new LocalizedError(msg("err.gameAsset.capRequired"));
       return parseGameAssetProductionInput(GameAssetInputSchema.parse({
       projectId,
       assetType: values["asset-type"] ?? "icon",
@@ -614,7 +691,7 @@ async function main(): Promise<void> {
       atlasSize: values["atlas-size"] ? Number(values["atlas-size"]) : undefined,
       padding: values.padding ? Number(values.padding) : undefined,
       extrude: values.extrude ? Number(values.extrude) : undefined,
-      maxCostMicroUsd: usd(positive("--max-cost-usd", values["max-cost-usd"])),
+      maxCostMicroUsd: values["max-cost-usd"] ? usd(positive("--max-cost-usd", values["max-cost-usd"])) : undefined,
     }));
     };
     const run = async (projectId: string, workId?: string, only?: "atlas" | "export", quiet = false) => {
@@ -628,7 +705,7 @@ async function main(): Promise<void> {
       if (!existing && values["dry-run"]) {
         const hasRefs = Boolean(input.characterId || input.characterIds.length);
         const plan = gateway.plan({ capability: hasRefs ? "i2i_multiref" : "t2i", quality: "standard", ...(input.providerId ? { providerId: input.providerId } : {}), prompt: input.description }, { tier: "economy", useLocal: true, allow: input.providerId ? [input.providerId] : undefined });
-        console.log(JSON.stringify({ projectId, count: input.count, assetType: input.assetType, styleLockId: input.styleLockId, styleDescription: input.styleDescription, maxCostMicroUsd: input.maxCostMicroUsd, estimateMicroUsd: plan[0] ? plan[0].estimateMicros * input.count : null, providers: plan.map(({ adapter, estimateMicros }) => ({ id: adapter.id, perItemMicroUsd: estimateMicros })) }, null, 2));
+        console.log(JSON.stringify({ projectId, count: input.count, assetType: input.assetType, styleLockId: input.styleLockId, styleDescription: input.styleDescription, maxCostMicroUsd: input.maxCostMicroUsd, estimateMicroUsd: plan[0] && plan[0].adapter.price?.unit !== "unknown" ? plan[0].estimateMicros * input.count : null, ...(plan[0]?.adapter.price?.unit === "unknown" ? { priceKnown: false, price: UNPRICED_LABEL.tr } : {}), providers: plan.map(({ adapter, estimateMicros }) => ({ id: adapter.id, perItemMicroUsd: adapter.price?.unit === "unknown" ? null : estimateMicros })) }, null, 2));
         return;
       }
       const state = existing ?? await repo.createWork(projectId, "game-asset", input);
@@ -639,7 +716,8 @@ async function main(): Promise<void> {
         return parsed;
       });
       const completed = await runWork(store, state, GameAssetWorkModule({ store, gateway, retryItems }), only ? { only } : { from: values.from });
-      if (!quiet) console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, items: completed.items, paidImageCostMicroUsd: completed.paidImageCostMicroUsd }, null, 2));
+      if (!quiet) console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: completed.costRequest, items: markUnpriced(completed.items), paidImageCostMicroUsd: completed.items?.some((item) => item.priceKnown === false) && !completed.paidImageCostMicroUsd ? null : completed.paidImageCostMicroUsd }, null, 2));
+      printCostWait("game-asset", completed);
       return completed;
     };
     if (positionals[1] === "new" && positionals[2]) await run(positionals[2]);
@@ -665,7 +743,7 @@ async function main(): Promise<void> {
         case "run": break;
       }
     }
-    else throw new Error("Kullanım: game-asset new <proje> --asset-name ... --style ... --max-cost-usd ... [--dry-run] | game-asset run <proje> <iş> [--retry-item n] | game-asset export <proje> <iş> [--output-dir atlas-klasörü]");
+    else throw new Error("Kullanım: game-asset new <proje> --asset-name ... --style ... [--max-cost-usd ...] [--dry-run] | game-asset run <proje> <iş> [--retry-item n] | game-asset export <proje> <iş> [--output-dir atlas-klasörü]");
     return;
   }
 
@@ -685,7 +763,7 @@ async function main(): Promise<void> {
     const runCharacter = async (projectId: string, workId?: string) => {
       const state = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && (!state || state.kind !== "character")) throw new Error(`Karakter işi bulunamadı: ${workId}`);
-      const input = state ? CharacterWorkInput.parse(state.input) : CharacterWorkInput.parse({ characterId: values.character, budgetUsd: positive("--budget", values.budget!), tier: values.tier, providerId: values.provider });
+      const input = state ? CharacterWorkInput.parse(state.input) : CharacterWorkInput.parse({ characterId: values.character, budgetUsd: values.budget ? positive("--budget", values.budget) : undefined, tier: values.tier, providerId: values.provider });
       // Denetim ile iş kilidi ayrı adımlardı: aynı anda verilen iki komut ikisi de denetimi geçebiliyordu. Karakter başına
       // bir çalıştırma kilidi önce alınır, iş bitince (hata olsa da) bırakılır. Stüdyo/MCP'nin `job-start.lock` dosyası kullanılmaz.
       const characterId = input.characterId;
@@ -700,7 +778,8 @@ async function main(): Promise<void> {
         const work = state ?? await repo.createWork(projectId, "character", input);
         const agentDeps = await characterAgentDependencies(store, ledger, work.id, console.error);
         const completed = await runWork(store, work, CharacterWorkModule({ store, gateway, ...agentDeps }), { from: values.from, only: values.only });
-        console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, identityCard: await characters.getIdentityCard(characterId) }, null, 2));
+        console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: completed.costRequest, identityCard: markUnpriced(await characters.getIdentityCard(characterId)) }, null, 2));
+        printCostWait("character", completed);
       } finally {
         await release();
       }
@@ -709,9 +788,9 @@ async function main(): Promise<void> {
       if (!positionals[2] || !positionals[3]) throw new Error("Kullanım: character run <proje> <iş>");
       await runCharacter(positionals[2], positionals[3]);
     } else if (positionals[1] === "new") {
-      if (!positionals[2] || !values.character || !values.budget) throw new Error("Kullanım: character new <proje> --character <id> --budget <USD>");
+      if (!positionals[2] || !values.character) throw new Error("Kullanım: character new <proje> --character <id> [--budget <USD>]");
       await runCharacter(positionals[2]);
-    } else throw new Error("Kullanım: character list | create --name ... --desc ... | new <proje> --character <id> --budget <USD> | run <proje> <iş>");
+    } else throw new Error("Kullanım: character list | create --name ... --desc ... | new <proje> --character <id> [--budget <USD>] | run <proje> <iş> | approve-cost <proje> <iş>");
     return;
   }
   const run: RunOptions = {
@@ -722,18 +801,19 @@ async function main(): Promise<void> {
     },
     episodeId: values.episode,
     stage: `cli:${command}`,
-    budgetCapMicros: values.budget ? usd(positive("--budget", values.budget)) : undefined,
+    // Bölüm verilmişse sınır bölümün defterine, verilmemişse bu tek çağrının tutarına uygulanır. --budget yoksa
+    // bölümün kendi sınırı ya da onayı geçerlidir.
+    ...(values.budget
+      ? { budgetCapMicros: usd(positive("--budget", values.budget)) }
+      : await episodeLimits(store, values.episode)),
     noCache: values["no-cache"],
   };
-
-  // Tavan bölüm defterine göre uygulanır: bölümsüz --budget sessizce yok sayılıyordu.
-  if (values.budget && !values.episode && command !== "plan") throw new Error("--budget için --episode <id> de gerekli");
 
   if (command === "plan") {
     const ranked = gateway.plan(req, run.policy);
     if (ranked.length === 0) console.log("Uygun sağlayıcı yok.");
     ranked.forEach((r, i) =>
-      console.log(`${i + 1}. ${r.adapter.id.padEnd(28)} ~${formatUsd(r.estimateMicros).padEnd(10)} skor=${r.score.toFixed(2)}`),
+      console.log(`${i + 1}. ${r.adapter.id.padEnd(28)} ~${spendLabel(r.estimateMicros, r.adapter.price?.unit === "unknown").padEnd(10)} skor=${r.score.toFixed(2)}`),
     );
     return;
   }
@@ -743,7 +823,7 @@ async function main(): Promise<void> {
     JSON.stringify(
       {
         provider: result.providerId,
-        cost: formatUsd(result.costMicros),
+        cost: spendLabel(result.costMicros, result.priceKnown === false),
         cacheHit: result.cacheHit,
         files: result.files.map((f) => f.uri),
         words: result.words?.length,
@@ -769,5 +849,8 @@ main()
   .then(() => exit(Number(process.exitCode ?? 0)))
   .catch(async (e: unknown) => {
     console.error(e instanceof Error ? e.message : e);
+    if (e instanceof CostApprovalRequiredError) {
+      console.error("Onay vermek için komuta --budget <USD> ekleyin (ya da sınırı/onayı olan bölümü --episode ile verin).");
+    }
     await exit(1);
   });

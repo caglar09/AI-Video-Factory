@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { VideoWorkInput } from "@ys/core/video-presets";
-import { ACTIVITY_LIMIT, CharacterRepository, listGallery, liveLock, liveLockForKey, ProjectRepo, summarizeEpisode, workStatus, type EpisodeState, type WorkStatusInfo } from "@ys/pipeline/light";
+import { ACTIVITY_LIMIT, CharacterRepository, isShownProject, listGallery, liveLock, liveLockForKey, ProjectRepo, summarizeEpisode, workStatus, type EpisodeState, type WorkStatusInfo } from "@ys/pipeline/light";
 import { GameAssetForm } from "../../../../game-asset-form";
 import { isMissingEpisode } from "../../../../../lib/api";
 import { getI18n } from "../../../../../lib/locale";
@@ -35,10 +35,13 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
     : work.kind === "character" ? String(characterName ?? work.input.characterId ?? work.id)
       : work.kind === "model3d" ? String((work.input.model3dRecipe as { title?: string } | undefined)?.title ?? work.input.prompt ?? work.id)
         : work.kind === "game-asset" ? (Array.isArray(work.input.names) ? work.input.names.join(", ") : String(work.input.description ?? work.id)) : work.id;
+  // Sistem projesindeki, projesi silinmiş ya da eski otomatik projedeki iş "Projesiz üretimler"e aittir.
+  const projectless = project ? !isShownProject(project, await projectRepo.listWorks(id)) : false;
+  const home = projectless ? "/projects/projesiz" : `/projects/${id}`;
   const characterHref = typeof work.input.characterId === "string" ? `/characters/${encodeURIComponent(work.input.characterId)}` : "/characters";
-  const breadcrumb = <nav aria-label={t("projects.breadcrumb")} className="min-w-0 break-words text-sm text-muted [overflow-wrap:anywhere]"><Link className="text-accent" href="/projects">{t("projects.title")}</Link> › <Link className="text-accent" href={`/projects/${id}`}>{project?.name ?? id}</Link> › <span aria-current="page">{title}</span></nav>;
+  const breadcrumb = <nav aria-label={t("projects.breadcrumb")} className="min-w-0 break-words text-sm text-muted [overflow-wrap:anywhere]"><Link className="text-accent" href="/projects">{t("projects.title")}</Link> › <Link className="text-accent" href={home}>{projectless ? t("projects.inbox") : project?.name ?? id}</Link> › <span aria-current="page">{title}</span></nav>;
 
-  const del = (running: boolean) => <div className="w-fit"><DeleteWorkButton projectId={id} workId={workId} title={title} running={running} kind={work.kind} redirectTo={`/projects/${id}`} /></div>;
+  const del = (running: boolean) => <div className="w-fit"><DeleteWorkButton projectId={id} workId={workId} title={title} running={running} kind={work.kind} redirectTo={home} /></div>;
 
   if (work.kind === "video") {
     const input = VideoWorkInput.safeParse(work.input);
@@ -73,13 +76,12 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
   if (work.kind === "model3d") return <WorkShell>{breadcrumb}{del(status.status === "running")}<WorkAlternateModelLink work={work} /><Model3dWorkView initialWork={work} initialJob={job} initialStatus={status} /></WorkShell>;
   if (work.kind === "game-asset") return <WorkShell>{breadcrumb}{del(status.status === "running")}<WorkAlternateModelLink work={work} /><GameAssetForm initialWork={work} initialJob={job} initialStatus={status} /></WorkShell>;
 
-  const outputs = (await listGallery(storage, { projectId: id })).filter((item) => item.source.workId === work.id);
+  const outputs = (await listGallery(storage, { sourceProjectId: id })).filter((item) => item.source.workId === work.id);
   return (
     <WorkShell>
       {breadcrumb}
       {del(status.status === "running")}
       <WorkLivePanel initialWork={work} initialJob={job} initialStatus={status} title={title} subtitle={t(`work.kind.${work.kind}.title`)}>
-        {work.waitingFor && <p className="card border-accent/40 text-sm text-accent">{t("projects.work.waiting", { gate: work.waitingFor })}</p>}
         <WorkAlternateModelLink work={work} />
         {work.kind === "character" && <Link className="text-sm text-accent underline" href={characterHref}>{t("projects.tabs.characters")}</Link>}
         <section className="space-y-3">

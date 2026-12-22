@@ -1,6 +1,7 @@
 "use client";
 
 import type { ConfigSource, OpenAiProviderBilling, OpenAiProviderConfig } from "@ys/core";
+import { openaiUsable } from "@ys/core/openai-providers";
 import { useEffect, useState } from "react";
 import type { OpenAiProviderView, StudioConfigSnapshot } from "../../lib/config-types";
 import type { MessageKey } from "../../lib/i18n";
@@ -25,7 +26,7 @@ export interface OpenAiDraft {
   ttsModel: string;
   ttsVoice: string;
   videoModel: string;
-  billingKind: "free" | "paid";
+  billingKind: OpenAiProviderBilling["kind"];
   chatInputUsd: string;
   chatOutputUsd: string;
   t2iUsd: string;
@@ -45,13 +46,13 @@ export interface OpenAiTemplate {
   t2i: boolean;
   tts: boolean;
   video: boolean;
-  billingKind: "free" | "paid";
+  billingKind: OpenAiProviderBilling["kind"];
 }
 
 export const OPENAI_TEMPLATES: readonly OpenAiTemplate[] = [
   { key: "ollama", id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", chat: true, t2i: false, tts: false, video: false, billingKind: "free" },
   { key: "lm-studio", id: "lm-studio", label: "LM Studio", baseUrl: "http://localhost:1234", chat: true, t2i: false, tts: false, video: false, billingKind: "free" },
-  { key: "omniroute", id: "omniroute", label: "OmniRoute", baseUrl: "http://localhost:20128", chat: true, t2i: true, tts: true, video: true, billingKind: "free" },
+  { key: "omniroute", id: "omniroute", label: "OmniRoute", baseUrl: "http://localhost:20128", chat: true, t2i: true, tts: true, video: true, billingKind: "unknown" },
   { key: "openai", id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com", chat: true, t2i: true, tts: true, video: false, billingKind: "paid" },
   { key: "openrouter", id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", chat: true, t2i: false, tts: false, video: false, billingKind: "paid" },
   { key: "groq", id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai", chat: true, t2i: false, tts: false, video: false, billingKind: "paid" },
@@ -83,7 +84,8 @@ function toDraft(item: OpenAiProviderView, index: number): OpenAiDraft {
     id: item.id,
     label: item.label,
     baseUrl: item.baseUrl,
-    enabled: item.enabled,
+    // Fiyatsız "ücretli" kayıt kapalı görünür; kapalı kaydedilmesi diğer servislerin kaydını engellemez.
+    enabled: openaiUsable(item),
     chat: Boolean(item.capabilities.chat),
     t2i: Boolean(item.capabilities.t2i),
     tts: Boolean(item.capabilities.tts),
@@ -95,7 +97,7 @@ function toDraft(item: OpenAiProviderView, index: number): OpenAiDraft {
     ttsModel: [item.models.tts, ...(item.models.ttsMore ?? [])].filter(Boolean).join(", "),
     ttsVoice: item.models.ttsVoice ?? "",
     videoModel: [item.models.video, ...(item.models.videoMore ?? [])].filter(Boolean).join(", "),
-    billingKind: paid ? "paid" : "free",
+    billingKind: item.billing.kind,
     chatInputUsd: microsToUsdInput(paid?.chatInputPer1M),
     chatOutputUsd: microsToUsdInput(paid?.chatOutputPer1M),
     t2iUsd: microsToUsdInput(paid?.t2iPerImage),
@@ -105,6 +107,12 @@ function toDraft(item: OpenAiProviderView, index: number): OpenAiDraft {
     secretConfigured: item.secretConfigured,
     secretSource: item.secretSource,
   };
+}
+
+/** Kartta "ücretli" seçili ama açık bir resim, ses ya da video yeteneğinin fiyatı boş. */
+function draftNeedsPrice(draft: OpenAiDraft): boolean {
+  if (draft.billingKind !== "paid") return false;
+  return Boolean((draft.t2i && !draft.t2iUsd.trim()) || (draft.tts && !draft.ttsUsd.trim()) || (draft.video && !draft.videoUsd.trim()));
 }
 
 function uniqueId(base: string, list: readonly OpenAiDraft[]): string {
@@ -122,14 +130,16 @@ export function buildProviderPayload(draft: OpenAiDraft, badPriceMessage: string
   const [t2iFirst, ...t2iRest] = list(draft.t2iModel);
   const [ttsFirst, ...ttsRest] = list(draft.ttsModel);
   const [videoFirst, ...videoRest] = list(draft.videoModel);
-  let billing: OpenAiProviderBilling = { kind: "free" };
+  let billing: OpenAiProviderBilling = { kind: draft.billingKind === "unknown" ? "unknown" : "free" };
   if (draft.billingKind === "paid") {
     const chatInputPer1M = draft.chat ? toUsdMicros(draft.chatInputUsd) : undefined;
     const chatOutputPer1M = draft.chat ? toUsdMicros(draft.chatOutputUsd) : undefined;
     const t2iPerImage = draft.t2i ? toUsdMicros(draft.t2iUsd) : undefined;
     const ttsPer1kChars = draft.tts ? toUsdMicros(draft.ttsUsd) : undefined;
     const videoPerSec = draft.video ? toUsdMicros(draft.videoUsd) : undefined;
-    if ([chatInputPer1M, chatOutputPer1M, t2iPerImage, ttsPer1kChars, videoPerSec].some((v) => Number.isNaN(v))) {
+    // Ücretli seçilen resim, ses ve video için fiyat zorunlu; bilmeyen "bildirmiyor"u seçer.
+    const missing = draft.enabled && draftNeedsPrice(draft);
+    if (missing || [chatInputPer1M, chatOutputPer1M, t2iPerImage, ttsPer1kChars, videoPerSec].some((v) => Number.isNaN(v))) {
       throw new Error(badPriceMessage);
     }
     billing = {
@@ -440,6 +450,7 @@ export function OpenAiProvidersSection({
                       />
                       <span>{t("config.openai.enabled")}</span>
                     </label>
+                    {draftNeedsPrice(draft) && <p className="order-last basis-full text-warn" role="note">{t("config.openai.needsPrice")}</p>}
                     <button
                       type="button"
                       className="btn-ghost py-1 text-xs"
@@ -576,10 +587,11 @@ export function OpenAiProvidersSection({
                       className="field py-1 text-xs"
                       value={draft.billingKind}
                       disabled={!!busy || shellLocked}
-                      onChange={(e) => updateDraft(draft.uid, { billingKind: e.target.value as "free" | "paid" })}
+                      onChange={(e) => updateDraft(draft.uid, { billingKind: e.target.value as OpenAiProviderBilling["kind"] })}
                     >
                       <option value="free">{t("config.openai.billing.free")}</option>
                       <option value="paid">{t("config.openai.billing.paid")}</option>
+                      <option value="unknown">{t("config.openai.billing.unknown")}</option>
                     </select>
                   </label>
                   <label className="grid gap-1">
@@ -734,7 +746,7 @@ export function omnirouteMigration(config: StudioConfigSnapshot): OpenAiProvider
   const url = config.effectiveValues.OMNIROUTE_URL?.trim();
   const model = config.effectiveValues.OMNIROUTE_IMAGE_MODEL?.trim();
   if (!url || !model) return null;
-  if (config.openaiProviders.items.some((p) => p.enabled && Boolean(p.capabilities.t2i) && sameRoot(p.baseUrl, url))) return null;
+  if (config.openaiProviders.items.some((p) => openaiUsable(p) && Boolean(p.capabilities.t2i) && sameRoot(p.baseUrl, url))) return null;
   const taken = new Set(config.openaiProviders.items.map((p) => p.id));
   let id = "omniroute";
   for (let n = 2; taken.has(id); n++) id = `omniroute-${n}`;
@@ -755,7 +767,7 @@ export function omnirouteMigration(config: StudioConfigSnapshot): OpenAiProvider
 export function legacyOmniRouteCovered(config: StudioConfigSnapshot): boolean {
   const url = config.effectiveValues.OMNIROUTE_URL?.trim();
   if (!url) return false;
-  return config.openaiProviders.items.some((p) => p.enabled && sameRoot(p.baseUrl, url));
+  return config.openaiProviders.items.some((p) => openaiUsable(p) && sameRoot(p.baseUrl, url));
 }
 
 /** Eski OmniRoute kartının üstünde çıkan "tek bağlantıya taşı" uyarısı. */

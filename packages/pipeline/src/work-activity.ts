@@ -61,7 +61,7 @@ function logGatewayEvent(log: (entry: WorkStageLogInput) => void, stage: string,
       stage,
       level: "info",
       provider: event.providerId,
-      costMicros: event.estimateMicros,
+      ...(event.priceKnown === false ? {} : { costMicros: event.estimateMicros }),
       text: msg("log.work.gwAttempt", { provider: event.providerId, capability: event.capability, attempt: event.attempt, total: event.total }),
     });
   } else if (event.type === "success") {
@@ -70,8 +70,8 @@ function logGatewayEvent(log: (entry: WorkStageLogInput) => void, stage: string,
       level: "info",
       provider: event.providerId,
       durationMs: event.durationMs,
-      costMicros: event.costMicros,
-      text: msg("log.work.gwSuccess", {
+      ...(event.priceKnown === false ? {} : { costMicros: event.costMicros }),
+      text: msg(event.priceKnown === false ? "log.work.gwSuccessUnpriced" : "log.work.gwSuccess", {
         provider: event.providerId,
         cost: (event.costMicros / 1_000_000).toFixed(4),
         sec: Math.max(0, Math.round(event.durationMs / 1000)),

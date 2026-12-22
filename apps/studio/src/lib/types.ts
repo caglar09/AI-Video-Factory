@@ -45,6 +45,6 @@ export interface EpisodeResponse {
   actual: { byStage: CostGroup[]; byProvider: CostGroup[] };
   progress: Progress | null;
   /** Tek bakışta durum; Stüdyo'nun kendi işi sürüyorsa her zaman "running". */
-  status: { status: RunStatus; stage?: Stage };
+  status: { status: RunStatus; stage?: Stage; cost?: true };
   quota: QuotaView | null;
 }

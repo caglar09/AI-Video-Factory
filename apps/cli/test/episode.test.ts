@@ -166,7 +166,6 @@ describe("YouTube analizi ve Short'ları", () => {
       lang: "tr",
       targetSec: 60,
       tier: "economy",
-      budgetUsd: 5,
       aiClipRatio: 0,
       autoApprove: true,
       captions: true,
@@ -229,7 +228,6 @@ describe("episode new --film", () => {
         lang: "tr",
         targetSec: 30,
         tier: "economy",
-        budgetUsd: 5,
         aiClipRatio: 0,
         voiceId: undefined,
         autoApprove: true,
@@ -292,7 +290,6 @@ describe("episode new --footage", () => {
         lang: "tr",
         targetSec: 30,
         tier: "economy",
-        budgetUsd: 5,
         aiClipRatio: 0,
         voiceId: undefined,
         autoApprove: true,
@@ -328,7 +325,6 @@ describe("episode new", () => {
       lang: "tr",
       targetSec: 180,
       tier: "economy",
-      budgetUsd: 10,
       aiClipRatio: 0,
       motionMode: undefined,
       styleHint: undefined,
@@ -483,9 +479,25 @@ describe("episode run, show, preview", () => {
     expect(out.some((l) => l.includes("barajını"))).toBe(false);
   });
 
+  it("harcama onayı bekleyen bölüm: show söyler, approve-cost onayı yazar ve sürdürme komutunu basar", async () => {
+    const waiting = base({
+      id: "e1",
+      waitingFor: "cost",
+      costRequest: { usd: 0.4, at: "x", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [], retry: ["episode", "run", "e1", "--only", "voice"] },
+    });
+    const { pipeline, calls } = fakePipeline([waiting]);
+    await episodeCommand(pipeline, "show", "e1", {});
+    expect(out).toContain("⏸ Harcama onayı bekleniyor: yaklaşık $0.4000  →  pnpm ys episode approve-cost e1");
+    out = [];
+    await episodeCommand(pipeline, "approve-cost", "e1", {});
+    expect(out).toEqual(["Harcama onaylandı: $0.4000  →  pnpm ys episode run e1 --only voice"]);
+    expect(calls.saved.at(-1)?.costApproval).toMatchObject({ usd: 0.4 });
+    await expect(episodeCommand(pipeline, "approve-cost", undefined, {})).rejects.toThrow("Kullanım: episode approve-cost <id>");
+  });
+
   it("bilinmeyen alt komut kullanımı gösterir", async () => {
     const { pipeline } = fakePipeline();
-    await expect(episodeCommand(pipeline, undefined, undefined, {})).rejects.toThrow("Kullanım: episode new|run|show|preview|approve|select");
+    await expect(episodeCommand(pipeline, undefined, undefined, {})).rejects.toThrow("Kullanım: episode new|run|show|preview|approve|approve-cost|select");
   });
 });
 

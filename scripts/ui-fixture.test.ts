@@ -97,6 +97,10 @@ describe("buildFixture", () => {
       expect(readFileSync(join(root, ".data", "assets", view.key)).equals(readFileSync(join(process.cwd(), "docs", "yeni-arayuz", "html", "resimler", `mira-${file}.jpg`))), file).toBe(true);
     }
 
+    // Projesiz iki fotoğraf sistem projesinde; avlu fotoğrafı iki projede görünür.
+    expect((await queryGallery(store, { projectless: true })).items.map((item) => item.id).sort()).toEqual([FIXTURE.items.teapot, FIXTURE.items.cup].sort());
+    expect((await queryGallery(store, { projectId: FIXTURE.projects.general })).items.map((item) => item.id)).toEqual([FIXTURE.items.courtyard]);
+
     const galata = () => repo.getWork(FIXTURE.projects.evliya, FIXTURE.works.galata);
     expect(workStatus((await galata())!).status).toBe("stalled");
     // Tutulunca kilit başkasına verilmez ve canlılık kaydı tazelenir; bırakınca kilit açılır.

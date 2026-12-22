@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { GalleryItem, GALLERY_ITEM_ID } from "@ys/core";
-import { ProjectRepo } from "@ys/pipeline/light";
+import { INBOX_PROJECT_ID, itemHomes, ProjectRepo } from "@ys/pipeline/light";
 import { getJson } from "@ys/storage";
 import { getI18n } from "../../../lib/locale";
 import { store } from "../../../lib/server";
@@ -21,11 +21,14 @@ export default async function LibraryItemPage({ params }: { params: Promise<{ it
   const item = parsed.success && parsed.data.id === itemId ? parsed.data : null;
   if (!item) notFound();
   const projects = new ProjectRepo(storage);
-  const project = await projects.get(item.source.projectId).catch(() => null);
+  // Kaynak proje silinmiş olabilir: ad, geri bağlantısı ve yeniden kullanım çıktının durduğu projeyi gösterir.
+  const home = (await itemHomes(storage, [item])).get(item.id)!;
+  const inbox = home === INBOX_PROJECT_ID;
+  const project = inbox ? null : await projects.get(home).catch(() => null);
   // İşi silinmiş çıktının "kaynak iş" bağlantısı olmaz (sayfa bulunamaz).
   const sourceWork = await projects.getWork(item.source.projectId, item.source.workId).catch(() => null);
   return <WorkShell>
-    <nav className="text-sm text-muted"><Link className="text-accent" href={item.source.kind === "video" ? "/library" : `/projects/${item.source.projectId}/library`}>{t("gallery.back")}</Link></nav>
+    <nav className="text-sm text-muted"><Link className="text-accent" href={item.source.kind === "video" ? "/library" : `/projects/${home}/library`}>{t("gallery.back")}</Link></nav>
     <header><h1 className="text-2xl font-semibold">{item.title ?? t("gallery.untitled")}</h1><p className="mt-2 text-sm text-muted">{t(`work.kind.${item.source.kind}.title`)} · {fmt.date(item.createdAt)}</p></header>
     <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
       <section className="space-y-4">
@@ -46,9 +49,9 @@ export default async function LibraryItemPage({ params }: { params: Promise<{ it
           {sourceWork && <Link className="btn-ghost px-4 py-2" href={`/projects/${item.source.projectId}/works/${item.source.workId}`}>{t("gallery.sourceWork")}</Link>}
           {item.parentId && <Link className="btn-ghost px-4 py-2" href={`/library/${encodeURIComponent(item.parentId)}`}>{t("gallery.parentOutput")}</Link>}
         </div>
-        <MediaReuseActions item={item} />
+        <MediaReuseActions item={item} project={home} />
       </section>
-      <aside className="min-w-0 space-y-6"><dl className="card min-w-0 space-y-2 p-4 text-sm"><div><dt className="text-muted">{t("gallery.project")}</dt><dd className="break-words [overflow-wrap:anywhere]">{project?.name ?? item.source.projectId}</dd></div><div><dt className="text-muted">{t("gallery.kind")}</dt><dd>{t(`work.kind.${item.source.kind}.title`)}</dd></div><div><dt className="text-muted">{t("gallery.created")}</dt><dd>{fmt.date(item.createdAt)}</dd></div>{item.stylePack && <div><dt className="text-muted">{t("gallery.style")}</dt><dd>{item.stylePack}</dd></div>}</dl><UsagePanel itemId={item.id} /></aside>
+      <aside className="min-w-0 space-y-6"><dl className="card min-w-0 space-y-2 p-4 text-sm"><div><dt className="text-muted">{t("gallery.project")}</dt><dd className="break-words [overflow-wrap:anywhere]">{inbox ? t("projects.inbox") : project?.name ?? home}</dd></div><div><dt className="text-muted">{t("gallery.kind")}</dt><dd>{t(`work.kind.${item.source.kind}.title`)}</dd></div><div><dt className="text-muted">{t("gallery.created")}</dt><dd>{fmt.date(item.createdAt)}</dd></div>{item.stylePack && <div><dt className="text-muted">{t("gallery.style")}</dt><dd>{item.stylePack}</dd></div>}</dl><UsagePanel itemId={item.id} /></aside>
     </div>
   </WorkShell>;
 }

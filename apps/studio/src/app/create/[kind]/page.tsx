@@ -1,7 +1,7 @@
 import { WORK_KINDS_BY_ID, type WorkKindId, isCardApproved, isCardShaky, isCardUsable, type CharacterIdentityCard } from "@ys/core";
 import { stylePackOf } from "@ys/core/styles";
 import { VideoWorkInput } from "@ys/core/video-presets";
-import { CHARACTER_BANK_ID, CharacterRepository, ProjectRepo, listLibraryCharacters, loadStyleSamples, summarizeSeries } from "@ys/pipeline/light";
+import { CHARACTER_BANK_ID, CharacterRepository, INBOX_PROJECT_ID, ProjectRepo, listLibraryCharacters, loadStyleSamples, summarizeSeries } from "@ys/pipeline/light";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -39,9 +39,12 @@ export default async function CreateKindPage({
   if (!Object.hasOwn(WORK_KINDS_BY_ID, rawKind)) notFound();
   const kind = rawKind as WorkKindId;
   const [query, { t }] = await Promise.all([searchParams, getI18n()]);
-  const project = query.project?.trim() || undefined;
+  const wanted = query.project?.trim() || undefined;
   const fromWork = query.fromWork?.trim() || undefined;
-  const sourceWork = project && fromWork ? await new ProjectRepo(store()).getWork(project, fromWork).catch(() => null) : null;
+  const sourceWork = wanted && fromWork ? await new ProjectRepo(store()).getWork(wanted, fromWork).catch(() => null) : null;
+  // Silinmiş ya da olmayan proje formlara ve bağlantılara taşınmaz, ekran projesiz açılır; kaynak işin girdisi yine okunur.
+  const live = wanted === INBOX_PROJECT_ID || (wanted !== undefined && await new ProjectRepo(store()).get(wanted).then((record) => record !== null && !record.deletedAt, () => false));
+  const project = live ? wanted : undefined;
   const sourceInput = sourceWork?.kind === kind ? sourceWork.input : undefined;
   const sourceVideoInput = kind === "video" ? VideoWorkInput.safeParse(sourceInput) : undefined;
   const sourceEpisode = sourceVideoInput?.success ? await repo().load(sourceVideoInput.data.episodeId).catch(() => null) : null;
@@ -173,7 +176,7 @@ export default async function CreateKindPage({
           series={summarizeSeries(list.episodes).map((s) => s.name)}
           initialJob={getJob(CHARACTER_BANK_ID) ?? null}
           initialInput={sourceInput}
-          initialProjectId={sourceWork?.projectId ?? project}
+          initialProjectId={project}
         />
       </div>
     );
@@ -185,7 +188,7 @@ export default async function CreateKindPage({
         <Link href={backHref} className="flex w-fit items-center gap-1 text-sm text-muted hover:text-white">
           <ArrowLeft size={14} /> {backLabel}
         </Link>
-        <PhotoForm initialInput={sourceInput} initialProjectId={sourceWork?.projectId ?? project} />
+        <PhotoForm initialInput={sourceInput} initialProjectId={project} />
       </div>
     );
   }
@@ -196,7 +199,7 @@ export default async function CreateKindPage({
         <Link href={backHref} className="flex w-fit items-center gap-1 text-sm text-muted hover:text-white">
           <ArrowLeft size={14} /> {backLabel}
         </Link>
-        <Model3dForm initialInput={sourceInput} initialProjectId={sourceWork?.projectId ?? project} />
+        <Model3dForm initialInput={sourceInput} initialProjectId={project} />
       </div>
     );
   }
@@ -206,7 +209,7 @@ export default async function CreateKindPage({
       <Link href={backHref} className="flex w-fit items-center gap-1 text-sm text-muted hover:text-white">
         <ArrowLeft size={14} /> {backLabel}
       </Link>
-      <GameAssetForm initialInput={sourceInput} initialProjectId={sourceWork?.projectId ?? project} />
+      <GameAssetForm initialInput={sourceInput} initialProjectId={project} />
     </div>
   );
 }

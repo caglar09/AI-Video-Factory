@@ -9,19 +9,24 @@ import {
   usd,
   WORK_KINDS_BY_ID,
   type MessageLocale,
+  markUnpriced,
+  UNPRICED_LABEL,
 } from "@ys/core";
 import {
   CHARACTER_BANK_ID,
   CharacterRepository,
-  getOrCreateGeneralProject,
+  getInboxProject,
+  INBOX_PROJECT_ID,
   liveLockForKey,
   ProjectRepo,
+  updateLinks,
   workStatus,
   type WorkState,
   shakyCardWarning,
 } from "@ys/pipeline/light";
 import {
   createOrResumeProjectWork,
+  deleteProjectById,
   findWorkById,
   getBankCharacterDetail,
   getGalleryImage,
@@ -141,6 +146,7 @@ async function waitForWorkRun(
         timedOut,
         status,
         waitingFor: work.waitingFor ?? null,
+        ...(work.costRequest ? { costRequest: work.costRequest } : {}),
         lastError: formatWorkLastError(work, locale),
         logs: deps.jobs.recentLogs(workId),
       };
@@ -226,7 +232,7 @@ export function registerPhase3ToolsAndResources(
     },
     async (uri) => {
       const page = await queryStudioGallery(deps.store, { kind: "all", limit: 100 });
-      const payload = redactValue(page);
+      const payload = redactValue(markUnpriced(page, UNPRICED_LABEL[locale]));
       return {
         contents: [
           {
@@ -268,7 +274,7 @@ export function registerPhase3ToolsAndResources(
           getProjectWorkDetail({ store: deps.store, episodeRepo: deps.repo, getJob: deps.jobs.get }, found.projectId, found.id),
           getWorkOutputs({ store: deps.store }, { workId: found.id, projectId: found.projectId }),
         ]);
-        const payload = redactValue({ ...detail, outputs });
+        const payload = redactValue(markUnpriced({ ...detail, outputs }, UNPRICED_LABEL[locale]));
         return {
           contents: [
             {
@@ -391,10 +397,14 @@ export function registerPhase3ToolsAndResources(
   server.registerTool(
     "gallery_list",
     {
-      description: "Query shared gallery items by kind (all, photo, character, game-asset, model3d, video) and optional filters.",
+      description:
+        "Query shared gallery items by kind (all, photo, character, game-asset, model3d, video) and optional filters. `project` (or `projectId`) lists the items a project shows, including linked ones; `project: \"none\"` lists items that are in no project.",
       inputSchema: {
         kind: z.enum(["all", "photo", "character", "game-asset", "model3d", "video"]).optional(),
         projectId: z.string().optional(),
+        project: z.string().optional(),
+        work: z.string().optional(),
+        sort: z.enum(["new", "old", "name"]).optional(),
         characterId: z.string().optional(),
         stylePack: z.string().optional(),
         status: z.enum(["completed"]).optional(),
@@ -553,7 +563,8 @@ export function registerPhase3ToolsAndResources(
       runTool(locale, async () => {
         const projectRepo = new ProjectRepo(deps.store);
         const existingProject = args.projectId ? await projectRepo.get(args.projectId) : null;
-        if (args.projectId && !existingProject) {
+        // "projesiz" sistem projesidir; kaydı ilk projesiz işte açılır.
+        if (args.projectId && args.projectId !== INBOX_PROJECT_ID && !existingProject) {
           throw new LocalizedError(msg("err.work.projectMissing", { id: args.projectId }));
         }
         const checkProjectId = existingProject?.id ?? "general";
@@ -567,9 +578,9 @@ export function registerPhase3ToolsAndResources(
 
         // Tüm bütçe (YS_MCP_MAX_BUDGET_USD dahil), şema ve sağlayıcı doğrulamalarını General projesi
         // veya yeni karakter diske yazılmadan önce tamamla.
-        validateWorkCreateInput(args.kind, checkProjectId, candidateForCheck, deps.providers, deps.maxBudgetUsd);
+        validateWorkCreateInput(args.kind, checkProjectId, candidateForCheck, deps.providers, deps.maxBudgetUsd, true);
 
-        const projectId = existingProject?.id ?? (await getOrCreateGeneralProject(deps.store)).id;
+        const projectId = existingProject?.id ?? (await getInboxProject(deps.store)).id;
         const mergedInput = buildWorkCreateInput(args as unknown as Record<string, unknown>, projectId);
         if (parsedNewCharacter) {
           const createdChar = await new CharacterRepository(deps.store).create(parsedNewCharacter);
@@ -584,7 +595,7 @@ export function registerPhase3ToolsAndResources(
           },
           projectId,
           { kind: args.kind, input: mergedInput },
-          { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd },
+          { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd, requireLimit: true },
         );
 
         const waitResult =
@@ -634,7 +645,7 @@ export function registerPhase3ToolsAndResources(
             retryItems: args.retryItems,
             from: args.from,
           },
-          { startRun: true, maxBudgetUsd: deps.maxBudgetUsd },
+          { startRun: true, maxBudgetUsd: deps.maxBudgetUsd, requireLimit: true },
         );
         const waitResult =
           result.job !== null
@@ -745,6 +756,52 @@ export function registerPhase3ToolsAndResources(
         ...(await getWorkOutputs(
           { store: deps.store, allowedDirs: deps.allowedDirs },
           { workId: args.workId, projectId: args.projectId, exportDir: args.exportDir, overwrite: args.overwrite },
+        )),
+      })),
+  );
+
+  // ---------------- Proje Bağlantıları ----------------
+
+  server.registerTool(
+    "links_set",
+    {
+      description:
+        "Add works, gallery items or characters to projects, or remove them from projects. Membership only: no file is deleted or copied, and something in no project shows under \"No project\".",
+      inputSchema: {
+        targets: z.array(z.object({ type: z.enum(["item", "work", "character"]), id: z.string() })).min(1),
+        add: z.array(z.string()).optional(),
+        remove: z.array(z.string()).optional(),
+      },
+    },
+    (args) => runTool(locale, async () => ({ ok: true, projects: await updateLinks(deps.store, args) })),
+  );
+
+  server.registerTool(
+    "project_delete",
+    {
+      description:
+        "Delete a project. `mode` is required: `keep` moves its productions to No project and deletes nothing else; `with-works` permanently deletes the works, outputs and videos that no other project or character uses. Refuses while a work is running. Ask the user which mode before calling.",
+      inputSchema: {
+        projectId: z.string(),
+        mode: z.enum(["keep", "with-works"]),
+      },
+      annotations: { destructiveHint: true },
+    },
+    (args) =>
+      runTool(locale, async () => ({
+        ok: true,
+        projectId: args.projectId,
+        ...(await deleteProjectById(
+          {
+            store: deps.store,
+            repo: deps.repo,
+            workDirOf: deps.workDirOf,
+            forgetJob: deps.jobs.forget,
+            isBusy: deps.jobs.isBusy,
+            getJob: deps.jobs.get,
+          },
+          args.projectId,
+          args.mode,
         )),
       })),
   );

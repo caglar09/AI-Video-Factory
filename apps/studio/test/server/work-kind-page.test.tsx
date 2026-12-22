@@ -26,7 +26,7 @@ vi.mock("../../src/lib/server", () => ({
 }));
 vi.mock("@ys/pipeline/light", async (orig) => {
   const actual = await orig<typeof import("@ys/pipeline/light")>();
-  return { ...actual, listLibraryCharacters: async () => [], loadStyleSamples: async () => ({}), summarizeSeries: () => [{ name: "Science" }] as never, CharacterRepository: class { async list() { return []; } async getIdentityCard() { return null; } }, ProjectRepo: class { async getWork() { if (routeState.rejectGet) throw new Error("missing"); return routeState.sourceWork; } } };
+  return { ...actual, listLibraryCharacters: async () => [], loadStyleSamples: async () => ({}), summarizeSeries: () => [{ name: "Science" }] as never, CharacterRepository: class { async list() { return []; } async getIdentityCard() { return null; } }, ProjectRepo: class { async get(id: string) { return { id }; } async getWork() { if (routeState.rejectGet) throw new Error("missing"); return routeState.sourceWork; } } };
 });
 vi.mock("../../src/app/characters/character-create", () => ({
   CharacterCreate: ({ initialInput, initialProjectId }: { initialInput?: Record<string, unknown>; initialProjectId?: string }) => <div data-character-create="" data-project={initialProjectId} data-character={initialInput?.characterId} />,

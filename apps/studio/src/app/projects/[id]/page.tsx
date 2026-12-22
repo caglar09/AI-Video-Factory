@@ -4,12 +4,14 @@ import { WORK_KINDS, type WorkKindId } from "@ys/core";
 import type { WorkStatusId } from "@ys/pipeline/light";
 import type { MessageKey } from "../../../lib/i18n";
 import { getI18n } from "../../../lib/locale";
+import { gateLabel } from "../../../lib/status";
 import { loadProjectDetail } from "../../../lib/projects";
 import { workErrorSummaryText } from "../../../lib/work-failure";
 import { AutoRefresh } from "../../auto-refresh";
 import { ProjectActions } from "../project-actions";
 import { PhotoRetryButton } from "./photo-retry-button";
 import { ProjectDefaults } from "./project-defaults";
+import { spentText } from "../../../lib/limit.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +34,9 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
 
   const { summary, impact, works, gallery } = detail;
   const { project } = summary;
+  // Sistem projesi: adı sabittir, silinmez, varsayılanı yoktur; üretimleri projesizdir.
+  const inbox = project.kind === "inbox";
+  const name = inbox ? t("projects.inbox") : project.name;
   const waitingWorks = works.filter((item) => item.status.status === "waiting");
   const errorWorks = works.filter((item) => item.status.status === "error" || item.status.status === "stalled");
   const recentOutputs = gallery.slice(0, 6);
@@ -45,23 +50,23 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
           {t("projects.detail.breadcrumb")}
         </Link>
         <span>›</span>
-        <span className="min-w-0 break-words text-white [overflow-wrap:anywhere]">{project.name}</span>
+        <span className="min-w-0 break-words text-white [overflow-wrap:anywhere]">{name}</span>
       </nav>
 
       <header className="card grid gap-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="min-w-0 break-words text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{project.name}</h1>
+              <h1 className="min-w-0 break-words text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">{name}</h1>
               {summary.autoVideo && (
                 <span className="rounded-full border border-line bg-panel-2 px-2.5 py-0.5 text-xs text-muted">
                   {t("projects.autoBadge")}
                 </span>
               )}
             </div>
+            {inbox && <p className="text-sm text-muted">{t("projects.inboxHint")}</p>}
             <p className="text-xs text-muted">
-              {t("projects.createdAt", { date: fmt.date(project.createdAt) })}
-              {" · "}
+              {!inbox && <>{t("projects.createdAt", { date: fmt.date(project.createdAt) })}{" · "}</>}
               {summary.lastOutputAt
                 ? t("projects.lastOutput", { date: fmt.date(summary.lastOutputAt) })
                 : t("projects.noOutputYet")}
@@ -72,14 +77,14 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
           </Link>
         </div>
 
-        <ProjectActions
+        {!inbox && <ProjectActions
           projectId={project.id}
           projectName={project.name}
           autoVideo={summary.autoVideo}
           running={summary.running > 0}
           initialImpact={impact}
           redirectAfterDelete="/projects"
-        />
+        />}
       </header>
 
       <section className="grid gap-3 md:grid-cols-6">
@@ -95,9 +100,9 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
         })}
         <div className="card p-4">
           <div className="text-xs text-muted">{t("projects.cost.total")}</div>
-          <div className="mt-1 text-xl font-semibold">{fmt.usd(summary.cost.totalMicros / 1_000_000)}</div>
+          <div className="mt-1 text-xl font-semibold">{spentText(t, fmt.usd, summary.cost.totalMicros / 1_000_000, summary.cost.unpriced)}</div>
           <div className="mt-1 text-xs text-muted">
-            {t("projects.cost.paid")}: {fmt.usd(summary.cost.mediaMicros / 1_000_000)}
+            {t("projects.cost.paid")}: {spentText(t, fmt.usd, summary.cost.mediaMicros / 1_000_000, summary.cost.unpriced)}
             {" · "}
             {t("projects.cost.agent")}: {fmt.usd(summary.cost.agentMicros / 1_000_000)}
           </div>
@@ -116,7 +121,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
         ].map(([tab, label, count]) => <Link key={String(tab)} className="btn-ghost px-3 py-1.5 text-xs" href={tab === "overview" ? `/projects/${project.id}` : `/projects/${project.id}/${tab}`}>{String(label)}{count !== undefined && ` (${count})`}</Link>)}
       </nav>
 
-      <ProjectDefaults projectId={project.id} stylePackId={project.defaultStylePackId} characterIds={project.defaultCharacterIds} characters={detail.characters} />
+      {!inbox && <ProjectDefaults projectId={project.id} stylePackId={project.defaultStylePackId} characterIds={project.defaultCharacterIds} characters={detail.characters} />}
 
       {waitingWorks.length > 0 && (
         <section className="card space-y-3 border-accent/40">
@@ -127,7 +132,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                 <div className="min-w-0 break-words [overflow-wrap:anywhere]">
                   <span className="mr-2 text-xs text-muted">{t(`work.kind.${item.work.kind}.title` as MessageKey)}</span>
                   <span className="font-medium">{item.title}</span>
-                  {item.status.gate && <span className="ml-2 text-xs text-accent">· {item.status.gate}</span>}
+                  {item.status.gate && <span className="ml-2 text-xs text-accent">· {gateLabel(t, item.status.gate)}</span>}
                 </div>
                 {item.href && (
                     <Link href={item.href} className="shrink-0 whitespace-nowrap text-xs font-medium text-accent hover:underline">
@@ -157,10 +162,10 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {item.work.kind === "photo" && (
-                      <PhotoRetryButton projectId={project.id} workId={item.work.id} initialBudgetUsd={budget} />
+                      <PhotoRetryButton projectId={item.work.projectId} workId={item.work.id} initialBudgetUsd={budget} />
                     )}
                     {item.work.kind === "photo" ? (
-                      <Link href={`/projects/${project.id}/works/${item.work.id}`} className="text-xs font-medium text-accent hover:underline">
+                      <Link href={`/projects/${item.work.projectId}/works/${item.work.id}`} className="text-xs font-medium text-accent hover:underline">
                         {t("projects.detail.openWork")} →
                       </Link>
                     ) : item.href && (
@@ -231,20 +236,20 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                       </span>
                     </div>
                     <div className="text-xs text-muted">
-                      {fmt.date(item.work.createdAt)} · {fmt.usd(item.costMicros / 1_000_000)}
+                      {fmt.date(item.work.createdAt)} · {spentText(t, fmt.usd, item.costMicros / 1_000_000, item.unpriced)}
                       {item.outputs.length > 0 && ` · ${t("projects.counts.outputs", { n: item.outputs.length })}`}
                     </div>
                     {item.work.lastError && <p className="break-words text-xs text-bad [overflow-wrap:anywhere]">{workErrorSummaryText(item.work.lastError, locale)}</p>}
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center gap-2">
                     {isPhotoFailed && (
-                      <PhotoRetryButton projectId={project.id} workId={item.work.id} initialBudgetUsd={budget} />
+                      <PhotoRetryButton projectId={item.work.projectId} workId={item.work.id} initialBudgetUsd={budget} />
                     )}
                     {item.episodeDeleted ? (
                       <span className="text-xs text-muted">{t("projects.detail.episodeDeleted")}</span>
                     ) : (
-                      (item.work.kind === "photo" ? `/projects/${project.id}/works/${item.work.id}` : item.href) && (
-                        <Link href={item.work.kind === "photo" ? `/projects/${project.id}/works/${item.work.id}` : item.href!} className="text-xs font-medium text-accent hover:underline">
+                      (item.work.kind === "photo" ? `/projects/${item.work.projectId}/works/${item.work.id}` : item.href) && (
+                        <Link href={item.work.kind === "photo" ? `/projects/${item.work.projectId}/works/${item.work.id}` : item.href!} className="text-xs font-medium text-accent hover:underline">
                           {t(item.work.kind === "video" ? "projects.detail.openEpisode" : "projects.detail.openWork")} →
                         </Link>
                       )

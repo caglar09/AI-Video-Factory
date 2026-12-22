@@ -8,6 +8,7 @@ import { EmptyState, OutputCard } from "../ui/work-shell";
 import { DashboardAttentionList } from "../ui/dashboard-attention-list";
 import { DashboardAttentionPanels } from "../ui/dashboard-attention-panels";
 import { AutoRefresh } from "./auto-refresh";
+import { spentText } from "../lib/limit.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export default async function Home() {
               projects: fmt.number(data.projectCount),
               works: fmt.number(data.totalWorks),
               running: fmt.number(data.runningCount),
-              spent: fmt.usd(data.monthMicros / 1_000_000),
+              spent: spentText(t, fmt.usd, data.monthMicros / 1_000_000, data.monthUnpriced),
             })}
           </p>
         </div>
@@ -187,11 +188,6 @@ export default async function Home() {
                     <Link href={`/projects/${row.project.id}`} className="font-medium hover:text-accent">
                       {row.project.name}
                     </Link>
-                    {row.autoVideo && (
-                      <span className="rounded-full border border-line bg-panel-2 px-2 py-0.5 text-[11px] text-muted">
-                        {t("projects.autoBadge")}
-                      </span>
-                    )}
                   </div>
                   <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
                     {(Object.entries(row.counts) as [WorkKindId, number][])

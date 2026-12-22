@@ -1,8 +1,9 @@
 import { isLocalizedError, msg, stylePackOf } from "@ys/core";
 import { ProjectRepo } from "@ys/pipeline/light";
+import { deleteProjectById } from "@ys/pipeline/service";
 import { apiError, errorResponse, readJson } from "../../../../lib/api";
 import { loadProjectDeleteImpact, loadProjectDetail } from "../../../../lib/projects";
-import { store } from "../../../../lib/server";
+import { episodeBusy, forgetJob, getJob, repo, store, workDirOf } from "../../../../lib/server";
 
 const isNotFound = (e: unknown) => isLocalizedError(e) && e.text.key === "err.work.invalidId";
 
@@ -13,7 +14,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     if (query.get("impact") === "1") {
       const impact = await loadProjectDeleteImpact(id);
       if (!impact) return apiError(req, msg("err.work.projectMissing", { id }), 404);
-      return Response.json({ impact });
+      return Response.json({ impact, keep: impact.keep, withWorks: impact.withWorks, hasRunningWork: impact.hasRunningWork });
     }
     const detail = await loadProjectDetail(id);
     if (!detail) return apiError(req, msg("err.work.projectMissing", { id }), 404);
@@ -45,7 +46,9 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     }
     const name = hasName ? (typeof body.name === "string" ? body.name.trim().slice(0, 100) : "") : undefined;
     if (hasName && !name) return apiError(req, msg("api.project.name"));
-    const updated = await new ProjectRepo(store()).update(id, {
+    const projects = new ProjectRepo(store());
+    if ((await projects.get(id))?.deletedAt) return apiError(req, msg("err.work.projectMissing", { id }), 404);
+    const updated = await projects.update(id, {
       ...(name !== undefined ? { name } : {}),
       ...(promote ? { kind: "standard" } : {}),
       ...(stylePack !== undefined ? { defaultStylePackId: stylePack as string | null } : {}),
@@ -61,12 +64,11 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
 export async function DELETE(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   try {
-    const impact = await loadProjectDeleteImpact(id);
-    if (!impact) return apiError(req, msg("err.work.projectMissing", { id }), 404);
-    if (impact.hasRunningWork) return apiError(req, msg("api.busy"), 409);
-    const deleted = await new ProjectRepo(store()).delete(id);
-    return Response.json({ ok: true, deleted });
+    const mode = new URL(req.url).searchParams.get("mode");
+    const result = await deleteProjectById({ store: store(), repo: repo(), workDirOf, forgetJob, isBusy: episodeBusy, getJob }, id, mode);
+    return Response.json({ ok: true, ...result });
   } catch (e) {
-    return errorResponse(req, e, isNotFound(e) ? 404 : 500);
+    const status = (e as { ysHttpStatus?: unknown })?.ysHttpStatus;
+    return errorResponse(req, e, typeof status === "number" ? status : isNotFound(e) ? 404 : 500);
   }
 }

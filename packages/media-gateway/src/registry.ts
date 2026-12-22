@@ -21,6 +21,7 @@ import { OpenAiCompatVideoAdapter } from "./providers/openai-compat-video.ts";
 import {
   formatText,
   msg,
+  openaiUsable,
   parseAllowedRemoteHosts,
   readOpenAiProvidersFromEnvWithWarnings,
   type Capability,
@@ -93,7 +94,7 @@ export function buildOpenAiCompatProviders(
   const providers: ProviderAdapter[] = [];
   const skipped: Msg[] = resolved.warnings.map((w) => w.reason);
   for (const instance of resolved.providers) {
-    if (!instance.enabled) continue;
+    if (!openaiUsable(instance)) continue;
     const m = instance.models;
     if (instance.capabilities.t2i && m.t2i) {
       for (const model of [m.t2i, ...(m.t2iMore ?? [])]) providers.push(new OpenAiCompatImageAdapter(instance, model, options?.adapterOptions));

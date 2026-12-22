@@ -292,6 +292,19 @@ describe("NewEpisodeForm", () => {
     expect(api.creates[0]).toMatchObject({ topic: "A paper city", videoPreset: "tiktok", projectId: "project-1", providerId: "fake:video", agentModels: { director: "claude-haiku-5-5" }, presenter: presenterId, bankCast: [castId] });
   });
 
+  it("fiyat bildirmeyen serviste $0 yazılmaz; sınırsız seri ön ayarı sınırsız görünür", async () => {
+    const unpriced = makeEstimates();
+    for (const key of Object.keys(unpriced) as (keyof typeof unpriced)[]) unpriced[key] = makeEstimate(key, { totalUsd: 0, priceKnown: false, rows: [row({ stage: "voice", providerId: "omni:tts", costUsd: 0, seconds: 40, priceKnown: false }), row({ stage: "clips", providerId: undefined, costUsd: 0, seconds: 0, priceKnown: false, reason: "Sağlayıcı yok" })] });
+    mockApi({ estimate: () => json(unpriced) });
+    renderIn(<NewEpisodeForm series={[{ ...series[0]!, defaults: { ...series[0]!.defaults, budgetUsd: undefined } }]} />);
+    expect(screen.getByRole("button", { name: tr("form.preset", { name: series[0]!.name }) }).getAttribute("title")).toContain(tr("limit.none"));
+    await tick(400);
+    expect(screen.getAllByText(tr("limit.unpriced")).length).toBeGreaterThan(1);
+    expect(document.body.textContent).not.toContain("$0,00");
+    // Servisi olmayan adımda tutar yerine çizgi.
+    expect(screen.getByText("—")).toBeTruthy();
+  });
+
   it("keeps advanced options mounted and applies a series preset without creating an episode", async () => {
     const api = mockApi();
     renderIn(<NewEpisodeForm series={[{ ...series[0]!, defaults: { ...series[0]!.defaults, lineStyle: "ink" } }]} />);
@@ -334,7 +347,7 @@ describe("NewEpisodeForm", () => {
     expect(api.estimates).toHaveLength(0);
     await tick(1);
     expect(api.estimates).toEqual([
-      { lang: "tr", minutes: 2, tier: "standard", motionMode: "animated", voiceId: VOICES[0]!.id, budgetUsd: 20, vertical: false, qa: true, realism: true, sideViews: false, reverseViews: true, setDressing: true },
+      { lang: "tr", minutes: 2, tier: "standard", motionMode: "animated", voiceId: VOICES[0]!.id, vertical: false, qa: true, realism: true, sideViews: false, reverseViews: true, setDressing: true },
     ]);
     expect(screen.getAllByText(fmtTr.usd(9))).toHaveLength(2); // özet + seçili kart
     expect(screen.getByText(`~${fmtTr.duration(estimates.animated.totalSeconds)}`)).toBeTruthy();
@@ -378,6 +391,15 @@ describe("NewEpisodeForm", () => {
     await tick(400);
     expect(screen.queryByText(tr("form.estCost"))).toBeNull();
     // Tahmin gelmezse sonsuza dek "hesaplanıyor" yazmaz: nedenini söyler.
+    expect(screen.getByText(tr("form.estFailed"))).toBeTruthy();
+  });
+
+  it("tahmin yokken yazılan sınır için fiyatsız servis notu çıkmaz", async () => {
+    mockApi({ estimate: () => json({ error: "x" }, 500) });
+    renderIn(<NewEpisodeForm />);
+    fireEvent.change(field("budgetUsd"), { target: { value: "3" } });
+    await tick(400);
+    expect(document.body.textContent).not.toContain(tr("limit.unknown", { service: "" }).trim());
     expect(screen.getByText(tr("form.estFailed"))).toBeTruthy();
   });
 
@@ -510,7 +532,6 @@ describe("NewEpisodeForm", () => {
         voiceId: VOICES[0]!.id,
         styleHint: "minyatür",
         series: "Seri A",
-        budgetUsd: 20,
         vertical: false,
         qa: true,
         realism: true,
@@ -734,7 +755,7 @@ describe("ModelsForm", () => {
       renderIn(<NewEpisodeForm />);
       fireEvent.change(field<HTMLTextAreaElement>("topic"), { target: { value: "Konu" } });
       await goSummary();
-      expect(screen.getByTestId("summary").textContent).toContain("20");
+      expect(screen.getByTestId("summary").textContent).toContain(tr("limit.none"));
       fireEvent.change(field<HTMLInputElement>("budgetUsd"), { target: { value: "37" } });
       expect(screen.getByTestId("summary").textContent).toContain("37");
       expect(screen.getByTestId("summary").textContent).not.toContain("20.00");
