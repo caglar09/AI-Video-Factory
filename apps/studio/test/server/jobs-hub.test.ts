@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHARACTER_BANK_ID, CharacterRepository, ProjectRepo, STAGES, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { CHARACTER_BANK_ID, CharacterRepository, getInboxProject, ProjectRepo, STAGES, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { lastChild, resetStudio } from "./fakes.ts";
 
 vi.mock("server-only", () => ({}));
@@ -58,6 +58,7 @@ describe("jobs hub", () => {
     failed.lastError = { stage: "generate", message: "boom", at: "2026-12-22T09:00:00.000Z" };
     await projects.saveWork(failed);
     await projects.createWork(project.id, "photo", { prompt: "Tabure", budgetUsd: 1 });
+    const loose = await projects.createWork((await getInboxProject(server.store())).id, "photo", { prompt: "Serbest", budgetUsd: 1 });
     await server.repo().save({ id: "ep-free", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: { style: "t", story: "t", script: "t" }, waitingFor: "script", agentCostUsd: 0 } as EpisodeState);
     await server.repo().save({ id: "ep-idle", createdAt: "2026-12-01T00:00:00.000Z", input: { ...BASE_INPUT, topic: "render demo" }, done: {}, agentCostUsd: 0 } as EpisodeState);
     await server.repo().save({ id: "ep-new", createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: {}, agentCostUsd: 0 } as EpisodeState);
@@ -68,6 +69,7 @@ describe("jobs hub", () => {
     expect(hub.items.find((item) => item.id === stalled.id)).toMatchObject({ title: "Evliya", status: "stalled", projectName: "Hub", href: `/projects/${project.id}/works/${stalled.id}`, logHref: `/projects/${project.id}/works/${stalled.id}` });
     expect(hub.items.find((item) => item.id === stalled.id)!.activity).toHaveLength(12);
     expect(hub.items.find((item) => item.id === failed.id)).toMatchObject({ status: "error", error: expect.any(String) });
+    expect(hub.items.find((item) => item.id === loose.id)).not.toHaveProperty("projectName");
     expect(hub.items.find((item) => item.id === "ep-free")).toMatchObject({ kind: "video", status: "waiting", gate: "script", href: "/episodes/ep-free", logHref: "/episodes/ep-free#activity", activity: [] });
     expect(hub.items.find((item) => item.id === "ep-new")).toMatchObject({ status: "draft", draftReason: "notStarted" });
     expect(hub.items.some((item) => item.id === "ep-idle")).toBe(false);
@@ -76,7 +78,7 @@ describe("jobs hub", () => {
     // Hata ve durdu aynı sırada sayılır.
     const ranks = hub.items.map((item) => RANK[item.status]!);
     expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
-    expect(hub.counts).toMatchObject({ running: 0, waiting: 1, error: 2, draft: 3, done: 0, total: hub.items.length });
+    expect(hub.counts).toMatchObject({ running: 0, waiting: 1, error: 2, draft: 4, done: 0, total: hub.items.length });
     expect(hub.truncated).toBe(false);
   });
 

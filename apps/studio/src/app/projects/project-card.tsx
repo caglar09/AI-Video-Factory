@@ -12,6 +12,7 @@ export function ProjectCard({ summary }: { summary: ProjectSummary }) {
   const { t, fmt } = useI18n();
   const { project } = summary;
   const totalUsd = summary.cost.totalMicros / 1_000_000;
+  const inbox = project.kind === "inbox";
 
   return (
     <article className="card grid gap-4">
@@ -19,17 +20,11 @@ export function ProjectCard({ summary }: { summary: ProjectSummary }) {
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
             <Link href={`/projects/${project.id}`} className="text-lg font-semibold hover:text-accent">
-              {project.name}
+              {inbox ? t("projects.inbox") : project.name}
             </Link>
-            {summary.autoVideo && (
-              <span className="rounded-full border border-line bg-panel-2 px-2 py-0.5 text-xs text-muted">
-                {t("projects.autoBadge")}
-              </span>
-            )}
           </div>
           <p className="text-xs text-muted">
-            {t("projects.createdAt", { date: fmt.date(project.createdAt) })}
-            {" · "}
+            {!inbox && <>{t("projects.createdAt", { date: fmt.date(project.createdAt) })}{" · "}</>}
             {summary.lastOutputAt
               ? t("projects.lastOutput", { date: fmt.date(summary.lastOutputAt) })
               : t("projects.noOutputYet")}
@@ -62,12 +57,12 @@ export function ProjectCard({ summary }: { summary: ProjectSummary }) {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line/60 pt-3">
-        <ProjectActions
+        {inbox ? <span className="text-xs text-muted">{t("projects.inboxHint")}</span> : <ProjectActions
           projectId={project.id}
           projectName={project.name}
           autoVideo={summary.autoVideo}
           running={summary.running > 0}
-        />
+        />}
         <Link href={`/projects/${project.id}`} className="text-sm font-medium text-accent hover:underline">
           {t("projects.open")} →
         </Link>

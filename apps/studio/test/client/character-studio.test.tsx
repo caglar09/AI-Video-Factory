@@ -86,6 +86,7 @@ describe("shared character studio", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<CharacterStudio />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeni proje" }));
     await screen.findByLabelText("Proje adı");
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "Identity" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
@@ -148,6 +149,7 @@ describe("shared character studio", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<CharacterStudio />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeni proje" }));
     await screen.findByLabelText("Proje adı");
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "Offline" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
@@ -169,6 +171,7 @@ describe("shared character studio", () => {
     });
     vi.stubGlobal("fetch", api);
     renderIn(<CharacterStudio />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeni proje" }));
     await screen.findByLabelText("Proje adı");
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "Offline" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
@@ -299,6 +302,7 @@ describe("shared character studio", () => {
     const api = vi.fn(async (url: string, init?: RequestInit) => url === "/api/projects" && init?.method === "POST" ? json({}) : url === "/api/projects" ? json({ projects: [] }) : json({ characters: [] }));
     vi.stubGlobal("fetch", api);
     renderIn(<CharacterStudio />);
+    fireEvent.click(await screen.findByRole("button", { name: "Yeni proje" }));
     await screen.findByLabelText("Proje adı");
     fireEvent.change(screen.getByLabelText("Proje adı"), { target: { value: "No project payload" } });
     fireEvent.click(screen.getByRole("button", { name: "Proje oluştur" }));
@@ -455,7 +459,8 @@ describe("shared character studio", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [] }) : json({ characters: [cardCharacter()] })));
     renderIn(<CharacterStudio />);
     await screen.findByText("Mina");
-    expect(screen.getByText(tr("character.needProject"))).toBeTruthy();
+    // Proje seçmeden de üretilebilir; yalnız bütçe eksik kalır.
+    await waitFor(() => expect(screen.getByText(tr("character.needBudget"))).toBeTruthy());
     cleanup();
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "S" }] }) : json({ characters: [cardCharacter()] })));
     renderIn(<CharacterStudio />);
@@ -470,5 +475,24 @@ describe("shared character studio", () => {
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => undefined)));
     renderIn(<CharacterStudio />);
     expect(screen.getByText(tr("character.loading"))).toBeTruthy();
+  });
+
+  it.each(["projesiz", "silinmis-1"])("starts an identity card without a project when the address says %s", async (wanted) => {
+    window.history.replaceState(null, "", `/?project=${wanted}`);
+    const api = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Studio" }] });
+      if (url === "/api/characters/studio") return json({ characters: [cardCharacter()] });
+      if (url === "/api/projects/projesiz/works" && init?.method === "POST") return json({ error: "budget rejected" }, 400);
+      return json({});
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<CharacterStudio initialProjectId={wanted} />);
+    await screen.findByRole("button", { name: "Gerçekçi görünüm üret" });
+    await screen.findByRole("option", { name: "Projesiz" });
+    expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Gerçekçi görünüm üret" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("budget rejected");
+    window.history.replaceState(null, "", "/");
   });
 });

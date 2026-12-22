@@ -1,5 +1,5 @@
 import "server-only";
-import { CHARACTER_BANK_ID, CharacterRepository, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
+import { CHARACTER_BANK_ID, CharacterRepository, isShownProject, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
 import { errorText, formatText } from "@ys/core/messages";
 import { deleteEpisodeById, deleteWorkById } from "@ys/pipeline/service";
 import { HUB_DELETABLE, HUB_GROUPS, HUB_LIMIT, type HubDeleteResult, type HubDeleteTarget, type DraftReason, type HubData, type HubFilter, type HubItem } from "./jobs-hub-types";
@@ -44,7 +44,8 @@ async function collectHub(locale: Locale, now: number): Promise<{ items: HubItem
         status: info.status,
         title: workTitle(work, episodesById, charactersById),
         projectId: project.id,
-        projectName: project.name,
+        // Projesiz işte proje adı gösterilmez.
+        ...(isShownProject(project, worksByProject[index]!) ? { projectName: project.name } : {}),
         ...(info.stage ? { stage: info.stage } : {}),
         ...(info.gate ? { gate: info.gate } : {}),
         ...(draftReason ? { draftReason } : {}),

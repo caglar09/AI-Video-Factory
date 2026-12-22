@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CharacterIdentityCard, STYLE_CUSTOM, STYLE_PACK_IDS, Timeline } from "@ys/core";
 import { LocalizedError, msg } from "@ys/core/messages";
 import { JsonlLedger } from "@ys/media-gateway";
-import { addGalleryItem, CharacterRepository, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { addGalleryItem, CharacterRepository, getInboxProject, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore, getJson, putJson } from "@ys/storage";
 import { fakeProvider, lastChild, registry, resetStudio, spawn } from "./fakes.ts";
 
@@ -86,7 +86,7 @@ describe("game asset atlas downloads", () => {
   beforeEach(() => resetStudio());
   afterEach(async () => {
     const repo = new ProjectRepo(server.store());
-    for (const project of await repo.list()) if (project.name === "Atlas downloads") await repo.delete(project.id);
+    for (const project of await repo.list()) if (project.name === "Atlas downloads") await repo.delete(project.id, "with-works");
   });
 
   it("streams only the saved work atlas files with safe response headers", async () => {
@@ -196,7 +196,7 @@ describe("photo work API", () => {
     expect(resumed.status).toBe(200);
     expect(spawn).toHaveBeenLastCalledWith(expect.any(String), expect.arrayContaining(["game-asset", "run", project.id, state.id, "--retry-item", "0"]), expect.any(Object));
     lastChild().emit("exit", 0);
-    await repo.delete(project.id);
+    await repo.delete(project.id, "with-works");
   });
 
   it("records review approval only after the work has reached its gate", async () => {
@@ -216,7 +216,7 @@ describe("photo work API", () => {
     const racedRead = vi.spyOn(ProjectRepo.prototype, "getWork").mockResolvedValueOnce(stale).mockResolvedValueOnce(null);
     expect((await work.POST(post({ approve: "review" }), params({ id: project.id, workId: state.id }))).status).toBe(404);
     racedRead.mockRestore();
-    await repo.delete(project.id);
+    await repo.delete(project.id, "with-works");
   });
 
   it("creates projects, validates and starts photo work, returns status and shared gallery", async () => {
@@ -533,7 +533,7 @@ beforeEach(async () => {
   registry.providers = [];
   registry.skipped = [];
   const repo = new ProjectRepo(new FsAssetStore(join(root, ".data", "assets")));
-  for (const project of await repo.list()) if (project.name === "Game review") await repo.delete(project.id);
+  for (const project of await repo.list()) if (project.name === "Game review") await repo.delete(project.id, "with-works");
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -1050,7 +1050,9 @@ describe("/api/episodes", () => {
     expect(state.input).toMatchObject({ width: 1080, height: 1920, captions: false, short: false, presenter: id, stylePack: "flat-explainer", lineStyle: "ink" });
     expect(lastChild().args.slice(2)).toEqual(["episode", "run", episodeId, "--until", "script"]);
     const work = await new ProjectRepo(server.store()).getWork(projectId, workId);
-    expect(work).toMatchObject({ kind: "video", input: { episodeId, preset: "tiktok", characterIds: [id], stylePack: "flat-explainer", lineStyle: "ink", projectCreatedForEpisode: true } });
+    expect(work).toMatchObject({ kind: "video", input: { episodeId, preset: "tiktok", characterIds: [id], stylePack: "flat-explainer", lineStyle: "ink", projectCreatedForEpisode: false } });
+    // Projesiz istekler sistem projesine gider (§7.1).
+    expect(projectId).toBe("projesiz");
     const explicit = await episodes.POST(post({ topic: "Explicit TikTok", videoPreset: "tiktok", vertical: false, captions: false, short: true }));
     const explicitEpisode = await load(((await explicit.json()) as { id: string }).id);
     expect(explicitEpisode.input).toMatchObject({ width: 1920, height: 1080, captions: false, short: true });
@@ -1066,12 +1068,14 @@ describe("/api/episodes", () => {
       expect(await projectRepo.list()).toEqual(projects);
       expect(await server.repo().list()).toEqual(episodesBefore);
     };
+    // Sistem projesi kayıtları bir kez açılır; başarısız istekten geriye kalması yazma sayılmaz.
+    await getInboxProject(server.store());
     let projectsBefore = await projectRepo.list();
     let episodesBefore = await server.repo().list();
-    const createProject = vi.spyOn(ProjectRepo.prototype, "create").mockRejectedValueOnce(new Error("project failed"));
+    const readProject = vi.spyOn(ProjectRepo.prototype, "get").mockRejectedValueOnce(new Error("project failed"));
     expect((await episodes.POST(post({ topic: "Project fail", videoPreset: "youtube" }))).status).toBe(500);
     await expectNoWrites(projectsBefore, episodesBefore);
-    createProject.mockRestore();
+    readProject.mockRestore();
 
     projectsBefore = await projectRepo.list();
     episodesBefore = await server.repo().list();
@@ -1117,7 +1121,7 @@ describe("/api/episodes", () => {
     const response = await created.json() as { id: string; workId?: string; projectId?: string };
     expect(response).toMatchObject({ id: expect.any(String), workId: expect.any(String), projectId: expect.any(String) });
     const projects = new ProjectRepo(server.store());
-    expect((await projects.get(response.projectId!))?.name).toBe("Genel");
+    expect(response.projectId).toBe("projesiz");
     expect((await projects.getWork(response.projectId!, response.workId!))?.input).toMatchObject({ episodeId: response.id, projectCreatedForEpisode: false });
     expect((await load(response.id)).input).not.toHaveProperty("videoPreset");
     expect(lastChild().args.slice(2)).toEqual(["episode", "run", response.id, "--until", "script"]);

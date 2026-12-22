@@ -160,7 +160,7 @@ describe("apps/mcp server and jobs", () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it("lists all 36 Phase 1–4 tools with required episodeId schemas and reads version from root package.json", async () => {
+  it("lists all 38 Phase 1–4 tools with required episodeId schemas and reads version from root package.json", async () => {
     writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version: "9.8.7" }));
     const conn = await connectTestClient(createDeps("en"));
     try {
@@ -192,6 +192,8 @@ describe("apps/mcp server and jobs", () => {
         "episode_status",
         "gallery_get_image",
         "gallery_list",
+        "links_set",
+        "project_delete",
         "settings_models_get",
         "settings_models_set",
         "settings_providers_get",

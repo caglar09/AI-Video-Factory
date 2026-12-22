@@ -187,11 +187,6 @@ export default async function Home() {
                     <Link href={`/projects/${row.project.id}`} className="font-medium hover:text-accent">
                       {row.project.name}
                     </Link>
-                    {row.autoVideo && (
-                      <span className="rounded-full border border-line bg-panel-2 px-2 py-0.5 text-[11px] text-muted">
-                        {t("projects.autoBadge")}
-                      </span>
-                    )}
                   </div>
                   <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
                     {(Object.entries(row.counts) as [WorkKindId, number][])

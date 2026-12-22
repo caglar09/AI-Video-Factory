@@ -66,8 +66,9 @@ import {
   writeAllowedOutputFile,
 } from "./service-paths.ts";
 import { allowedAcpCommands, loadAcpSettings, loadAgentSettings, loadModelSettings, saveModelSettings } from "./settings.ts";
+import { INBOX_PROJECT_ID } from "./members.ts";
 import {
-  getOrCreateGeneralProject,
+  getInboxProject,
   listGallery,
   ProjectRepo,
   queryGallery,
@@ -301,6 +302,10 @@ export type GalleryQueryKind = (typeof GALLERY_QUERY_KINDS)[number];
 
 export interface QueryStudioGalleryParams {
   projectId?: string;
+  /** Proje kimliği ya da hiçbir projede olmayanlar için "none"; verilirse `projectId`'den önce gelir. */
+  project?: string;
+  work?: string;
+  sort?: string;
   kind?: string;
   characterId?: string;
   stylePack?: string;
@@ -323,13 +328,24 @@ export async function queryStudioGallery(
   }
   const limit = Math.min(100, Math.max(1, Number(params.limit) || 24));
   const offset = Math.max(0, Number(params.offset) || 0);
-  if (params.projectId && !(await new ProjectRepo(store).get(params.projectId))) {
-    throw Object.assign(new LocalizedError(msg("err.work.projectMissing", { id: params.projectId })), { ysHttpStatus: 404 });
+  const projectId = params.project && params.project !== "none" ? params.project : params.projectId || undefined;
+  const projectless = params.project === "none" || projectId === INBOX_PROJECT_ID;
+  if (!projectless && projectId) {
+    const project = await new ProjectRepo(store).get(projectId);
+    if (!project || project.deletedAt) {
+      throw Object.assign(new LocalizedError(msg("err.work.projectMissing", { id: projectId })), { ysHttpStatus: 404 });
+    }
+  }
+  const sort = params.sort || "new";
+  if (sort !== "new" && sort !== "old" && sort !== "name") {
+    throw Object.assign(new LocalizedError(msg("api.badJson")), { ysHttpStatus: 400 });
   }
   const page = await queryGallery(store, {
     kinds: kind === "all" ? ["photo", "character", "game-asset", "model3d", "video"] : undefined,
     kind: kind === "all" ? undefined : kind,
-    projectId: params.projectId || undefined,
+    ...(projectless ? { projectless } : { projectId }),
+    workId: params.work || undefined,
+    sort,
     characterId: params.characterId || undefined,
     stylePack: params.stylePack || undefined,
     status: params.status === "completed" ? "completed" : undefined,
@@ -432,7 +448,9 @@ export async function listProjectWorks(
   kind?: string | null,
 ): Promise<WorkState[]> {
   const repo = new ProjectRepo(store);
-  if (!(await repo.get(projectId))) {
+  const project = await repo.get(projectId);
+  // Sistem projesi ilk projesiz üretime kadar kayıtsızdır; boş listelenir.
+  if ((!project && projectId !== INBOX_PROJECT_ID) || project?.deletedAt) {
     throw Object.assign(new LocalizedError(msg("err.work.projectMissing", { id: projectId })), { ysHttpStatus: 404 });
   }
   if (kind && !WORK_KINDS.includes(kind as WorkKindId)) {
@@ -648,7 +666,7 @@ export async function createOrResumeProjectWork(
   let characterId: string | undefined;
   if (options.startRun !== false && (body.kind === "character" || typeof body.workId === "string")) {
     if (typeof body.workId === "string") {
-      const existing = await new ProjectRepo(deps.store).getWork(options.autoProject && !projectId ? (await getOrCreateGeneralProject(deps.store)).id : projectId, body.workId);
+      const existing = await new ProjectRepo(deps.store).getWork(options.autoProject && !projectId ? (await getInboxProject(deps.store)).id : projectId, body.workId);
       if (existing?.kind === "character") characterId = String(existing.input.characterId);
     } else {
       const requested = (body.input ?? {}) as Record<string, unknown>;
@@ -678,7 +696,7 @@ async function createOrResumeProjectWorkUnlocked(
   options: { startRun?: boolean; maxBudgetUsd?: number; autoProject?: boolean } = {},
 ): Promise<{ work: WorkState; job: unknown; status: 200 | 201 }> {
   const repo = new ProjectRepo(deps.store);
-  const resolvedProjectId = options.autoProject && !projectId ? (await getOrCreateGeneralProject(deps.store)).id : projectId;
+  const resolvedProjectId = options.autoProject && !projectId ? (await getInboxProject(deps.store)).id : projectId;
   const resumeId = typeof body.workId === "string" ? body.workId : undefined;
   const kind: SupportedMediaWorkKind =
     body.kind === "character"
@@ -913,7 +931,7 @@ export async function getWorkOutputs(
   params: { workId: string; projectId?: string; exportDir?: string; overwrite?: boolean },
 ): Promise<WorkOutputsResult> {
   const work = await findWorkById(deps.store, params.workId, params.projectId);
-  const galleryItems = (await listGallery(deps.store, { projectId: work.projectId, kind: work.kind })).filter(
+  const galleryItems = (await listGallery(deps.store, { sourceProjectId: work.projectId, kind: work.kind })).filter(
     (item) => item.source.workId === work.id,
   );
 

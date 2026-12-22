@@ -15,7 +15,8 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@ys/pipeline/light", () => ({
   ACTIVITY_LIMIT: 400,
-  ProjectRepo: class { async getWork() { return state.work; } async get() { return state.project; } },
+  ProjectRepo: class { async getWork() { return state.work; } async get() { return state.project; } async listWorks() { return []; } },
+  isShownProject: () => true,
   listGallery: async () => state.outputs,
   workStatus: (work: { lastError?: { stage?: string } }, options?: { jobStatus?: string }) => options?.jobStatus === "running" ? { status: "running" } : work.lastError ? { status: "error", stage: work.lastError.stage } : { status: "draft" },
   liveLock: async () => { if (state.lockReject) throw new Error("ep lock fail"); return false; },

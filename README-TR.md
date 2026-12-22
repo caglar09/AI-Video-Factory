@@ -28,7 +28,7 @@ Her türün ne istediği, hangi adımlardan geçtiği ve ne verdiği [Bölüm t�
 
 ## Medya Stüdyosu
 
-Depoda dört Medya Stüdyosu iş aracı var: **Fotoğraf**, tek görsel, varyasyon ve istem toplu üretimi; **Karakterler**, ortak karakter kaydı ve incelenebilir gerçekçi görünümler; **Oyun varlıkları**, ikon/eşya kümeleri, şeffaf PNG ve sprite atlasları; **3D modeller**, istemden basit GLB nesneleri üretir. **Video**, YouTube, Shorts, Instagram Reels ve TikTok ön ayarlarıyla mevcut bölüm hattını kullanır. **Projeler** (`/projects`) üretimleri, çıktı sayılarını, durumları ve maliyetleri proje altında toplar; video ön ayarlarının otomatik açtığı projeler `auto-video` ile işaretlenir, araç seçicilerinde gizlenir ve kapalı **Videolar (otomatik)** grubunda listelenir. Stüdyo **Ana sayfa** (`/`) panelinde bekleyen onayları, hataları ve son çıktıları öne çıkarır; tüm video listesini `/videos` altına taşır ve tüm üretim araçlarını **+ Oluştur** (`/create`) menüsü altında sunar; CLI fotoğraf, karakter, oyun varlığı ve model3d işlerini destekler. Örnek girdiler ve komutlar için [örneklere](examples/README.md) bakın.
+Depoda dört Medya Stüdyosu iş aracı var: **Fotoğraf**, tek görsel, varyasyon ve istem toplu üretimi; **Karakterler**, ortak karakter kaydı ve incelenebilir gerçekçi görünümler; **Oyun varlıkları**, ikon/eşya kümeleri, şeffaf PNG ve sprite atlasları; **3D modeller**, istemden basit GLB nesneleri üretir. **Video**, YouTube, Shorts, Instagram Reels ve TikTok ön ayarlarıyla mevcut bölüm hattını kullanır. **Projeler** (`/projects`) üretimleri, çıktı sayılarını, durumları ve maliyetleri proje altında toplar; Proje zorunlu değildir: projesiz üretimler **Projesiz üretimler** altında görünür, bir üretim birden çok projede olabilir ve proje silerken üretimlerin kalacağı mı silineceği mi sorulur. Stüdyo **Ana sayfa** (`/`) panelinde bekleyen onayları, hataları ve son çıktıları öne çıkarır; tüm video listesini `/videos` altına taşır ve tüm üretim araçlarını **+ Oluştur** (`/create`) menüsü altında sunar; CLI fotoğraf, karakter, oyun varlığı ve model3d işlerini destekler. Örnek girdiler ve komutlar için [örneklere](examples/README.md) bakın.
 
 ## Hızlı başlangıç
 
@@ -53,7 +53,7 @@ pnpm studio
 
 **<http://localhost:3100>** adresini açın, bir bölüm oluşturun ve üretimden önce senaryo ile konsepti inceleyin. Tarayıcıda akıcı bölüm oynatımı için `pnpm studio:build`, ardından `pnpm studio:start` kullanın.
 
-İlk fotoğraf için **+ Oluştur → Fotoğraf** (`/create/photo`) bölümünde proje oluşturun veya seçin; istem ve bütçe üst sınırını girip işi başlatın. CLI'da Stüdyo'dan proje kimliğini alıp `pnpm ys photo new <project-id> --prompt "Güneş alan tuğla duvara yaslanmış kırmızı bisiklet" --budget 1` çalıştırın. Fotoğraf için kullanılabilir görsel sağlayıcı gerekir ve ücretli kota kullanılabilir; `pnpm doctor:setup` medya üretmez.
+İlk fotoğraf için **+ Oluştur → Fotoğraf** (`/create/photo`) bölümünde istem ve bütçe üst sınırını girip işi başlatın (proje zorunlu değildir). CLI'da `pnpm ys project list` ile bir proje kimliği alıp (projesiz için `projesiz`) `pnpm ys photo new <project-id> --prompt "Güneş alan tuğla duvara yaslanmış kırmızı bisiklet" --budget 1` çalıştırın. Fotoğraf için kullanılabilir görsel sağlayıcı gerekir ve ücretli kota kullanılabilir; `pnpm doctor:setup` medya üretmez.
 
 Kurulumu incelemek veya ücretli API çağrısı yapmadan yerel render denemek için:
 
@@ -61,6 +61,8 @@ Kurulumu incelemek veya ücretli API çağrısı yapmadan yerel render denemek i
 pnpm ys doctor
 pnpm ys render-demo
 ```
+
+`pnpm ys backup`, kayıtların (projeler, bölümler, karakterler, galeri, ayarlar) sıkıştırılmış bir kopyasını `.data/backups/` altına yazar; `secrets.json`, `.env` ile görsel, ses, video ve 3D dosyaları alınmaz, onları ayrıca saklayın. Projeler `pnpm ys project list|link|unlink|delete` ile yönetilir; `delete` için `--mode keep` ya da `--mode with-works` zorunludur.
 
 Demo, önizleme onayında durur; render'ı tamamlamak için [demo adımlarını](docs/CLI.md#local-render-demo) izleyin.
 
@@ -90,7 +92,7 @@ Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq veya Together gibi OpenAI
 
 ## Video aracı
 
-**+ Oluştur → Video** girişi mevcut bölüm hattını YouTube 16:9 ya da YouTube Shorts, Instagram Reels ve TikTok 9:16 ön ayarlarıyla açar. Onaylı ortak karakter bankasından seçilen karakter stilini ve çizgi ayarlarını korur. Her yeni video için `auto-video` işaretli bir proje ve bölüm kimliğine bağlı `video` iş kaydı oluşturulur; bölüm durumu ve render mevcut pipeline'da kalır.
+**+ Oluştur → Video** girişi mevcut bölüm hattını YouTube 16:9 ya da YouTube Shorts, Instagram Reels ve TikTok 9:16 ön ayarlarıyla açar. Onaylı ortak karakter bankasından seçilen karakter stilini ve çizgi ayarlarını korur. Her yeni video, bölüm kimliğine bağlı bir `video` iş kaydı olarak seçilen projeye, proje seçilmediyse **Projesiz üretimler**e eklenir (kendiliğinden proje açılmaz; eski sürümlerin otomatik açtığı video projeleri diskte kalır, videoları Projesiz'de görünür); bölüm durumu ve render mevcut pipeline'da kalır.
 
 ## Oyun varlığı aracı
 
@@ -420,7 +422,9 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `bank_list`: paylaşılan karakter bankasındaki onaylı karakterleri isteğe bağlı `pack`, `lineStyle`, `series`, `bankOnly` ve `q` filtreleriyle listeler.
   - `bank_show`: tam kimlik veya benzersiz önek (`>=6` karakter) ile karakter bankası kaydını döner; isteğe bağlı `includeImage: true` ile PNG önizleme görseli üretir/döner.
   - `bank_add`: Stüdyo / `bank add` CLI ile aynı yoldan ayrık çizim işi başlatır (`name`, `description`, `pack`, `lineStyle`, `role`, `reference`; yerel `referenceImages` yalnızca `YS_MCP_ALLOWED_DIRS` içinden okunur).
-  - `gallery_list`: ortak galeriyi `kind` (`all`, `photo`, `character`, `game-asset`, `model3d`, `video`) ve isteğe bağlı proje/karakter/stil/tarih/arama filtreleriyle sorgular.
+  - `gallery_list`: ortak galeriyi `kind` (`all`, `photo`, `character`, `game-asset`, `model3d`, `video`), isteğe bağlı proje/iş/karakter/stil/tarih/arama filtreleri ve `sort` (`new`, `old`, `name`) ile sorgular; `project: "none"` hiçbir projede olmayan öğeleri listeler.
+  - `links_set`: işleri, galeri öğelerini ya da karakterleri projelere ekler veya çıkarır; yalnız üyelik değişir, dosya silinmez.
+  - `project_delete`: projeyi zorunlu `mode` ile siler: `keep` (üretimler Projesiz'e geçer) ya da `with-works` (başka projenin kullanmadığı işler, çıktılar ve videolar kalıcı silinir; bir karakterin kullandığı görseller her zaman kalır).
   - `gallery_get_image`: galeri öğesine ait PNG/JPEG/WebP görseli (`itemId` veya `key`) MCP image içeriği olarak döner; galeri üyeliğini, okumadan önce uzantıyı, sihirli baytları ve boyut sınırını denetler.
   - `work_list`: tüm projelerdeki veya belirli bir projedeki Media Studio işlerini (`photo`, `character`, `model3d`, `game-asset` veya `all`) listeler.
   - `work_show`: bir Media Studio işinin ayrıntılarını, canlı kilit/iş durumunu ve galeri çıktılarını döner.

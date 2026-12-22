@@ -28,7 +28,7 @@ What each kind asks for, the steps it goes through and what it delivers are unde
 
 ## Media Studio
 
-This repository includes four Media Studio work tools: **Photo** for single images, variations and prompt batches; **Characters** for shared character records and reviewable realistic looks; **Game assets** for icon and item sets, transparent PNGs and sprite atlases; and **3D models** for simple prompt-built GLB objects. **Video** uses the existing episode pipeline with YouTube, Shorts, Instagram Reels and TikTok presets. **Projects** (`/projects`) groups works, output counts, status and costs by project; auto-created video preset projects are marked `auto-video`, hidden in tool pickers, and grouped under a collapsed **Videos (auto)** section. The Studio shows pending approvals, errors and recent outputs on the **Home** dashboard (`/`), moves the full video list to `/videos`, and puts all creation tools under **+ Create** (`/create`); the CLI supports photo, character, game-asset and model3d work. See [examples](examples/README.md) for sample inputs and commands.
+This repository includes four Media Studio work tools: **Photo** for single images, variations and prompt batches; **Characters** for shared character records and reviewable realistic looks; **Game assets** for icon and item sets, transparent PNGs and sprite atlases; and **3D models** for simple prompt-built GLB objects. **Video** uses the existing episode pipeline with YouTube, Shorts, Instagram Reels and TikTok presets. **Projects** (`/projects`) groups works, output counts, status and costs by project. A project is optional: productions without one are listed under **No project**, one production can be in several projects, and deleting a project asks whether to keep its productions or delete them too. The Studio shows pending approvals, errors and recent outputs on the **Home** dashboard (`/`), moves the full video list to `/videos`, and puts all creation tools under **+ Create** (`/create`); the CLI supports photo, character, game-asset and model3d work. See [examples](examples/README.md) for sample inputs and commands.
 
 ## Quick start
 
@@ -53,7 +53,7 @@ pnpm studio
 
 Open **<http://localhost:3100>**, create an episode and review its script and concept before production. For smooth in-browser episode playback, use `pnpm studio:build` followed by `pnpm studio:start`.
 
-To make your first photo, create or select a project in **+ Create → Photo** (`/create/photo`), enter a prompt and budget cap, then start the work. For CLI use, copy the project ID from Studio and run `pnpm ys photo new <project-id> --prompt "A red bicycle leaning against a sunlit brick wall" --budget 1`. Photo generation needs an available image provider and may use paid provider quota; `pnpm doctor:setup` itself never generates media.
+To make your first photo, open **+ Create → Photo** (`/create/photo`), enter a prompt and budget cap (a project is optional), then start the work. For CLI use, use a project ID from `pnpm ys project list` (or `projesiz` for no project) and run `pnpm ys photo new <project-id> --prompt "A red bicycle leaning against a sunlit brick wall" --budget 1`. Photo generation needs an available image provider and may use paid provider quota; `pnpm doctor:setup` itself never generates media.
 
 To inspect your setup or try a local render without paid API calls:
 
@@ -61,6 +61,8 @@ To inspect your setup or try a local render without paid API calls:
 pnpm ys doctor
 pnpm ys render-demo
 ```
+
+`pnpm ys backup` writes a compressed copy of the records (projects, episodes, characters, gallery, settings) to `.data/backups/`; `secrets.json`, `.env` and image, audio, video and 3D files are not included, so keep those separately. Projects are managed with `pnpm ys project list|link|unlink|delete`; `delete` needs `--mode keep` or `--mode with-works`.
 
 The demo pauses for preview approval; follow the [demo steps](docs/CLI.md#local-render-demo) to finish rendering.
 
@@ -90,7 +92,7 @@ The **+ Create → Photo** (`/create/photo`) screen creates one image, seeded va
 
 ## Video tool
 
-The **+ Create → Video** entry opens the existing episode pipeline with YouTube 16:9 or YouTube Shorts, Instagram Reels, and TikTok 9:16 presets. The selected approved shared character keeps its style and line settings through the character bank. Each new video creates an `auto-video` project and a `video` work record linked to the episode id; episode state and rendering continue through the existing pipeline.
+The **+ Create → Video** entry opens the existing episode pipeline with YouTube 16:9 or YouTube Shorts, Instagram Reels, and TikTok 9:16 presets. The selected approved shared character keeps its style and line settings through the character bank. Each new video adds a `video` work record linked to the episode id to the chosen project, or to **No project** (no project is created automatically; video projects auto-created by earlier versions stay on disk and their videos show under No project); episode state and rendering continue through the existing pipeline.
 
 ## Game asset tool
 
@@ -420,7 +422,9 @@ Every agent above can run on Claude or on an ACP agent, chosen per agent on the 
   - `bank_list`: list approved characters in the shared character bank with optional `pack`, `lineStyle`, `series`, `bankOnly`, and `q` filters.
   - `bank_show`: inspect a character bank entry by full id or unique prefix (`>=6` chars), with optional `includeImage: true` PNG preview (rasterized from sanitized SVG when no `figurePreview` exists).
   - `bank_add`: start a detached `bank add` CLI drawing job matching Studio (`name`, `description`, `pack`, `lineStyle`, `role`, `reference`; optional local `referenceImages` strictly inside `YS_MCP_ALLOWED_DIRS`).
-  - `gallery_list`: query shared gallery items by `kind` (`all`, `photo`, `character`, `game-asset`, `model3d`, `video`) and optional project/character/style/date/search filters.
+  - `gallery_list`: query shared gallery items by `kind` (`all`, `photo`, `character`, `game-asset`, `model3d`, `video`) and optional project/work/character/style/date/search filters and `sort` (`new`, `old`, `name`); `project: "none"` lists items that are in no project.
+  - `links_set`: add works, gallery items or characters to projects or remove them; membership only, no file is deleted.
+  - `project_delete`: delete a project with a required `mode`: `keep` (productions move to No project) or `with-works` (works, outputs and videos no other project uses are permanently deleted; images a character uses are always kept).
   - `gallery_get_image`: return a gallery PNG/JPEG/WebP image as MCP image content (`itemId` or `key`), restricted to registered gallery items, checking the image extension before reading, magic bytes, and size cap.
   - `work_list`: list Media Studio works (`photo`, `character`, `model3d`, `game-asset`, or `all`) across all projects or a single `projectId`.
   - `work_show`: inspect a Media Studio work, its live lock/job status, and gallery outputs.

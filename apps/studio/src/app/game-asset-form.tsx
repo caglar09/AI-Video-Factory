@@ -53,7 +53,9 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
       if (active) {
         setProjects(projectRows);
         const preferred = new URLSearchParams(window.location.search).get("project");
-        const selected = projectRows.find((row) => row.id === (preferred ?? initialProjectId)) ?? projectRows[0];
+        const wanted = preferred ?? initialProjectId;
+        // Adresteki proje listede yoksa (silinmiş ya da "projesiz") başka proje seçilmez.
+        const selected = wanted ? projectRows.find((row) => row.id === wanted) : projectRows[0];
         setProjectId(selected?.id ?? "");
         const params = new URLSearchParams(window.location.search);
         const preferredCharacters = params.getAll("characterId");
@@ -132,18 +134,18 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
     submitting.current = true;
     setBusy(true); setError("");
     try {
-      if (!projectId) throw new Error(t("projects.required"));
+      const target = projectId || "projesiz";
       const form = new FormData(event.currentTarget);
       const names = String(form.get("names")).split(/\r?\n/).map((name) => name.trim()).filter(Boolean);
       const capUsd = Number(form.get("maxCostUsd"));
-      const created = await send(`/api/projects/${projectId}/works`, { kind: "game-asset", input: {
-        projectId, assetType: form.get("assetType"), names, description: form.get("description"), count: Number(form.get("count")),
+      const created = await send(`/api/projects/${target}/works`, { kind: "game-asset", input: {
+        projectId: target, assetType: form.get("assetType"), names, description: form.get("description"), count: Number(form.get("count")),
         atlasSize: Number(form.get("atlasSize")), padding: Number(form.get("padding")), extrude: Number(form.get("extrude")),
         ...(styleMode === "lock" ? { styleLockId: form.get("styleLockId") } : { styleDescription: form.get("styleDescription") }),
         characterId: selectedCharacterIds[0], characterIds: selectedCharacterIds, backgroundColor: form.get("backgroundColor"), maxCostMicroUsd: Math.round(capUsd * 1_000_000),
         ...(providerId ? { providerId } : {}),
       } });
-      router.push(`/projects/${projectId}/works/${created.id}`);
+      router.push(`/projects/${target}/works/${created.id}`);
     } catch (e) { setError(e instanceof Error ? e.message : t("gameAsset.jobFailed")); setBusy(false); submitting.current = false; }
   }
 
@@ -197,7 +199,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
       <div className="grid gap-4 sm:grid-cols-2"><fieldset><legend className="label">{t("gameAsset.character")}</legend><div className="grid max-h-32 gap-2 overflow-y-auto rounded-lg border border-line p-3">{characters.length ? characters.map((character) => { const ready = character.identityCard?.status === "ready"; return <label key={character.id} className="flex flex-wrap items-center gap-2 text-sm"><input type="checkbox" name="characterIds" value={character.id} checked={selectedCharacterIds.includes(character.id)} disabled={!ready || (!selectedCharacterIds.includes(character.id) && selectedCharacterIds.length >= 4)} onChange={(event) => setSelectedCharacterIds((ids) => event.target.checked ? [...ids, character.id] : ids.filter((id) => id !== character.id))} />{character.name}{!ready && <span className="text-xs text-muted">· {t("photo.characterNotReady")} <a className="text-accent underline" href={`/characters/${encodeURIComponent(character.id)}`}>{t("photo.characterNotReadyOpen")}</a></span>}</label>; }) : <p className="text-sm text-muted">{t("gameAsset.noCharacter")}</p>}</div></fieldset><div><label className="label" htmlFor="backgroundColor">{t("gameAsset.background")}</label><input id="backgroundColor" name="backgroundColor" type="color" defaultValue={typeof initialInput?.backgroundColor === "string" ? initialInput.backgroundColor : "#ff00ff"} className="field h-11 p-1" /></div></div>
       <ModelPicker capability={selectedCharacterIds.length ? "i2i_multiref" : "t2i"} providerId={providerId} onProviderChange={setProviderId} />
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
-      <button type="submit" disabled={busy || !projectId} className="btn-primary justify-center px-4 py-2">{busy ? t("gameAsset.working") : t("gameAsset.generate")}</button>
+      <button type="submit" disabled={busy} className="btn-primary justify-center px-4 py-2">{busy ? t("gameAsset.working") : t("gameAsset.generate")}</button>
       <Link href={projectId ? `/create?project=${encodeURIComponent(projectId)}` : "/create"} className="text-sm text-accent underline">← {t("create.back")}</Link>
     </ToolForm>}
 

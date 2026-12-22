@@ -3,7 +3,7 @@ import type { GalleryItem, Msg, WorkKindId } from "@ys/core";
 import {
   CHARACTER_BANK_ID,
   CharacterRepository,
-  isAutoVideoProject,
+  isShownProject,
   ProjectRepo,
   queryGallery,
   summaryStatus,
@@ -41,7 +41,6 @@ export interface DashboardAttentionItem {
 
 export interface DashboardProjectRow {
   project: Project;
-  autoVideo: boolean;
   totalWorks: number;
   counts: Record<WorkKindId, number>;
   waiting: number;
@@ -159,7 +158,7 @@ export async function loadDashboardData(now = new Date()): Promise<DashboardData
         status: st.status,
         title: workTitle(work, episodesById, charactersById),
         href: workHref(work, Boolean(episode)),
-        projectName: project.name,
+        ...(isShownProject(project, works) ? { projectName: project.name } : {}),
         gate: st.gate,
         stage: st.stage,
         error: work.lastError?.message,
@@ -180,7 +179,6 @@ export async function loadDashboardData(now = new Date()): Promise<DashboardData
 
     return {
       project,
-      autoVideo: isAutoVideoProject(project, works),
       totalWorks: works.length,
       counts,
       waiting,
@@ -221,11 +219,12 @@ export async function loadDashboardData(now = new Date()): Promise<DashboardData
   errorItems.sort(byNewest);
   runningItems.sort(byNewest);
 
-  const regularProjects = projectRows.filter((row) => !row.autoVideo);
-  const shownProjects = (regularProjects.length > 0 ? regularProjects : projectRows).slice(0, PROJECT_LIMIT);
+  // Sistem projesi, silinmiş ve eski otomatik projeler kart olarak görünmez; işleri yukarıdaki listelerde kalır.
+  const listed = projectRows.filter((_, index) => isShownProject(projects[index]!, worksByProject[index]!));
+  const shownProjects = listed.slice(0, PROJECT_LIMIT);
 
   return {
-    projectCount: projects.length,
+    projectCount: listed.length,
     totalWorks: allWorks.length + unlinkedWorks,
     monthMicros,
     waitingCount: waitingItems.length,

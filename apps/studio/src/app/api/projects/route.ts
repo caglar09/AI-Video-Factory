@@ -1,19 +1,23 @@
 import { msg } from "@ys/core";
-import { isAutoVideoProject, ProjectRepo } from "@ys/pipeline/light";
+import { INBOX_PROJECT_ID, isAutoVideoProject, isListedProject, ProjectRepo } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../lib/api";
-import { loadProjectSummaries } from "../../../lib/projects";
+import { loadProjectOverview } from "../../../lib/projects";
 import { store } from "../../../lib/server";
 
 export async function GET(req: Request) {
   try {
     const query = new URL(req.url).searchParams;
+    // Sistem projesi ("Projesiz") seçilebilir proje değildir; ayrı `inbox` alanında gelir.
     if (query.get("summary") === "1") {
-      return Response.json({ projects: await loadProjectSummaries() });
+      const { projects, inbox } = await loadProjectOverview();
+      return Response.json({ projects, inbox });
     }
     const repo = new ProjectRepo(store());
-    const all = await repo.list();
+    const records = await repo.list();
+    const inbox = records.find((project) => project.id === INBOX_PROJECT_ID) ?? null;
+    const all = records.filter(isListedProject);
     if (query.get("includeAuto") === "1") {
-      return Response.json({ projects: all });
+      return Response.json({ projects: all, inbox });
     }
     // D2: video ön ayarının otomatik açtığı projeler seçicilerde gizlenir.
     const visible = (
@@ -26,7 +30,7 @@ export async function GET(req: Request) {
         }),
       )
     ).filter((project): project is NonNullable<typeof project> => project !== null);
-    return Response.json({ projects: visible });
+    return Response.json({ projects: visible, inbox });
   } catch (e) {
     return errorResponse(req, e, 500);
   }
