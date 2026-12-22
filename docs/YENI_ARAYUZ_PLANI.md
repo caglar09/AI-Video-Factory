@@ -67,6 +67,7 @@ Bunlar kullanıcının kesin kararlarıdır; fazlarda yeniden tartışılmaz.
 | K3 | Bu işte yeni hazır gerçekçi stil eklenmez. "Gerçekçi" grubu ve işareti, sonradan yalnız paket tanımı eklenerek büyüyecek biçimde kurulur | F7; ayrıntısı §7.7, sonraki iş §1.3 |
 | K4 | Gerçekçi videoda varsayılan "Hepsi"dir: her çekim hareketli (`animated`). "Önemli anlar" ikinci seçenektir. Kullanıcının sözü: "hepsi. kullanıcı belki istediğini söyleyebilir buna göre kurgu yapılabilir." Bu yüzden isteğe bağlı bir yazı alanı vardır: "Nasıl hareket etsin?" Çekim planı bu nota uyar. Tutar üretimden önce görünür. Animasyon'un varsayılanı değişmez (`mixed`) | F4, F7, F12, F18, F19; ayrıntısı §7.18 |
 | K13 | Onaylanan tutarın tavanı tahminin 1,25 katıdır; aşılacaksa yeniden sorulur. Fiyat bilinmiyorsa tavan uygulanamaz ve ekran sayı uydurmaz | F4, F10, F12; ayrıntısı §7.10 |
+| K17 | Hareket notu yazıldıysa ve klip servisi ücretliyse, klipler çizilmeden önce bir kez durulur ve kesin tutar sorulur: "12 çekim, 5 hareketli, yaklaşık $1,10. Devam edeyim mi?" Böylece yanlış anlaşılan not, parası ödenmeden düzeltilir | F7, F12, F19; ayrıntısı §7.18 |
 | Q7 | Planı farklı ajanlar uygular. Plan bir modele bağlanmaz. Her faz tek oturumluktur, tek başına anlaşılır ve bir devir notu bırakır. Dal `feat/yeni-arayuz`, `main`'e hepsi bitince | Bütün fazlar; çalışma düzeni §11.1 |
 
 ### 2.2 Geçersiz kalan ya da değişen eski kararlar
@@ -1557,7 +1558,7 @@ Neden: not, listeden daha belirli bir istektir. "Hiçbiri" ise para harcamama ka
 
 1. Panelde not boşsa seçimin tutarı yazar ("yaklaşık"). Not doluysa "Hepsi"nin tutarı "en çok" diye yazar, çünkü hangi çekimlerin hareketli olacağı ancak plan çıkınca bilinir. "Hiçbiri" seçiliyken not olsa da klip tutarı yoktur. Tahmin ucu `clipUpperUsd` döner.
 2. Not boşsa bilinen ücretli tutar Kadro onayında bir kez sorulur; resim, ses ve klipler bu onayın içindedir.
-3. Not doluysa Kadro onayında resim ve ses sorulur, klip tutarı "en çok" diye görünür. Çekim planı ve kareler çıkınca kesin klip tutarı bir kez sorulur: "12 çekim, 5 hareketli, yaklaşık $1,10. Devam edeyim mi?" (`waitingFor: "cost"`). Yanındaki "Çekimlere bak" Önizleme'yi açar; kullanıcı işaretleri parasını ödemeden düzeltir (§12 K17).
+3. Not doluysa Kadro onayında resim ve ses sorulur, klip tutarı "en çok" diye görünür. Çekim planı ve kareler çıkınca kesin klip tutarı bir kez sorulur: "12 çekim, 5 hareketli, yaklaşık $1,10. Devam edeyim mi?" (`waitingFor: "cost"`). Yanındaki "Çekimlere bak" Önizleme'yi açar; kullanıcı işaretleri parasını ödemeden düzeltir (§2.1 K17).
 4. Tavan her onay için K13'teki gibidir (1,25 kat). Panelde "Harcama sınırı" yazılıysa o sınır onaydır, ayrıca sorulmaz. Klip servisi ücretsiz, abonelikli ya da fiyat bildirmiyorsa durulmaz.
 5. Çekim listesi varken tahmin, hangi seçim olursa olsun `kind === "ai_clip"` olan çekimleri sayar. Bu, `estimate.ts`'te bugünkü `animated` ayrımını kaldırır; notsuz "Hepsi"de sonuç aynı kalır.
 
@@ -3355,7 +3356,7 @@ flowchart LR
 
 ## 12. Onay bekleyen kararlar
 
-Q1–Q7 ile K1, K2, K3, K4 ve K13 burada yoktur; onlar kesindir (§2.1). K5–K12 ve K14–K16 kullanıcıya soruldu, itiraz gelmedi: **öneri uygulanır**. K17 yeni çıktı. Fazı başlayana kadar başka cevap gelmezse onda da öneri uygulanır ve devir notuna yazılır.
+Q1–Q7 ile K1, K2, K3, K4, K13 ve K17 burada yoktur; onlar kesindir (§2.1). K5–K12 ve K14–K16 kullanıcıya soruldu, itiraz gelmedi: **öneri uygulanır**.
 
 | No | Karar | Öneri ve nedeni | Etkilediği faz |
 | --- | --- | --- | --- |
@@ -3370,7 +3371,6 @@ Q1–Q7 ile K1, K2, K3, K4 ve K13 burada yoktur; onlar kesindir (§2.1). K5–K1
 | K14 | Eskiden videoların gizlice açtığı projeler | **"Projesiz üretimler"de görünsün**, proje listesinde çıkmasın. İçinde başka iş olan proje olarak kalır | F2, F22 |
 | K15 | Videoya eklenen fotoğrafın yeri | **Yeri yönetmen seçsin**, kullanıcı Önizleme'de değiştirebilsin. Başta "hangi sahnede" diye sorulmaz | F12, F19 |
 | K16 | Tasarıma eklenen iki yerleşim | Video panelinde üç görünüm kutusu (Q4'ün sonucu) ve Bitti'de 44 px'lik "Son kontrol" satırı. **İkisi de uygulansın** | F12, F20 |
-| K17 | Hareket notu yazıldıysa klipler çizilmeden önce bir kez durulsun mu? (yeni) | **Evet, yalnız klip servisi ücretliyse.** Kaç çekimin hareketli olacağı ancak plan çıkınca belli olur ve klipler Önizleme'den önce çizilir. Durulmazsa yanlış anlaşılan notun parası da ödenir. Karşılığı: notlu videoda ikinci bir tutar sorusu | F7, F12, F19 |
 
 ## 13. Riskler
 
@@ -3455,6 +3455,7 @@ Kaynak: `docs/yeni-arayuz/OKU-VE-UYGULA.md`. F28 her satırı yeniden denetler.
 | K3 | §1.3, §7.7, F7 |
 | K4 | §7.18, §7.6, §6.8, §6.11, §4.4, §4.10, F4, F7, F12, F18, F19 |
 | K13 | §7.10, §10.6, F4, F10, F12 |
+| K17 | §7.18, F7, F12, F19 |
 
 ## 15. Doğrulanamayanlar
 
