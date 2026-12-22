@@ -9,7 +9,9 @@ A **project** (`/projects`) groups productions, but none is required: without on
 
 Budget rule: only paid image generation counts toward a work's cap; LLM agent costs are shown separately. Estimates show "~$ (capability) · provider" before running; no provider → "No suitable image provider found".
 
-## Photo (`/create/photo`)
+## Photo (Studio `/?tool=photo`; old `/create/photo` redirects there)
+
+The photo panel sits beside Studio's job feed: What should it show? (*Add another* adds one more prompt, two or more make a batch; pasting several lines offers to split them), Who? (characters; one without a front view cannot be picked and shows *Complete the views*), Like this (gallery references), Format (16:9, 9:16, 1:1), style, *Advanced* (models with a backup, count, *Improve the prompt first*, *Lock the style*, budget cap). The button names the count ("Make 3 photos") and the cost line under it says when a price is not reported instead of showing $0. One click starts one job.
 
 Every creation form (photo, game asset, 3D model, footage Short) shows a step strip at the top: photo = What should it show? → Add a character (optional) → Look like this (optional) → Generate; game asset = List and style → Generate → Approve → Atlas; 3D = Describe the object → Rotate and inspect → Approve → GLB; footage = Upload files → Approve the edit → Approve the preview → Short. The model choice sits after the fields, right before the button. Photo reference choices show thumbnails.
 Stages brief → prompt → generate → review. Fields: mode (single, variations, batch), image prompt, batch prompts (one per line), count, aspect ratio (16:9, 9:16, 1:1), size preset (currently Medium is used), style + *Lock the selected style's look*, *Improve the prompt before generation* (art-director agent), up to 4 characters whose realistic look has a front view (an unapproved or incomplete look works, the form warns), up to 4 gallery reference photos (`i2i_multiref`), budget cap. Button *Create*.

@@ -32,7 +32,7 @@ function startedItem(work: StartedWork, project: string | undefined, title: stri
  * Stüdyo (01, 02): araç rayı, açık araç paneli ve ortada canlı iş kartları. Hiç iş yoksa ilk açılış (01) görünür. Üretim
  * başlayınca sayfa değişmez, akışa kart eklenir; araç ve proje adreste durur (`/?tool=photo&project=…`).
  */
-export function StudioView({ tool: firstTool, project: firstProject, projects, characters, samples, prefill: firstPrefill, feed: firstFeed }: StudioViewProps & { feed: FeedData }) {
+export function StudioView({ tool: firstTool, project: firstProject, projects, characters, samples, prefill: firstPrefill, feed: firstFeed, now }: StudioViewProps & { feed: FeedData; now?: number }) {
   const { t } = useI18n();
   const router = useRouter();
   const [tool, setTool] = useState(firstTool);
@@ -124,7 +124,7 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
         {failed && <p role="alert" className="text-kit-small text-kit-red">{t("studio.feed.loadFailed")}</p>}
         {welcome
           ? <Welcome project={project} onPhotoExample={() => { setTool("photo"); setPrefill((old) => ({ key: old.key + 1, value: { values: { prompts: [t("studio.example.photo.prompt")] } } })); }} />
-          : <Feed items={items} filter={filter} project={project} projects={projects} truncated={feed.truncated} onChanged={() => void load()} />}
+          : <Feed items={items} filter={filter} project={project} projects={projects} truncated={feed.truncated} onChanged={() => void load()} serverNow={now} />}
       </div>
     </div>
   );

@@ -151,16 +151,20 @@ async function reason(response: Response): Promise<string> {
 }
 
 /** Akışın ızgarası ve kart eylemleri. Her eylem tıklama başına bir istek gönderir: kart, istek bitene kadar kilitlidir. */
-export function Feed({ items, filter, project, projects, truncated, onChanged }: {
+export function Feed({ items, filter, project, projects, truncated, onChanged, serverNow }: {
   items: readonly FeedItem[];
   filter: FeedFilter;
   project?: string;
   projects: readonly StudioProject[];
   truncated: boolean;
   onChanged: () => void;
+  /** Sunucunun çizdiği an: ilk çizim sunucudakiyle aynı süre ve saat yazısını verir (yoksa hidrasyon uyuşmaz). */
+  serverNow?: number;
 }) {
   const { t, locale } = useI18n();
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => serverNow ?? Date.now());
+  // Sayfa açılınca saat tarayıcınınkine geçer.
+  useEffect(() => setNow(Date.now()), []);
   useEffect(() => {
     // Süre yazısı ("40 saniyedir sürüyor") yerinde ilerler.
     if (!items.some((item) => item.card === "running")) return;

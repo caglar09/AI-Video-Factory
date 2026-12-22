@@ -56,6 +56,7 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Qu
       characters={data.characters}
       samples={data.samples}
       feed={feed}
+      now={Date.now()}
       {...(prefill ? { prefill } : {})}
     />
   );

@@ -857,7 +857,10 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
       `<div class="mx-auto max-w-screen-2xl px-4 py-8 pb-24 xl:pb-8">${await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ kind: "footage" }) }))}</div>`,
     );
     expect(await html(Home({ searchParams: Promise.resolve({ tool: "video", kind: "footage" }) }))).toContain("data-footage-form");
+    // İki çizim aynı anı görsün: sayfa sunucunun saatini Stüdyo'ya verir.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-22T10:00:00.000Z"));
     expect(await html(Home({ searchParams: Promise.resolve({ tool: "toString" }) }))).toBe(await html(Home()));
+    clock.mockRestore();
   });
   it("tüm türleri listeler ve proje bağlamını bağlantılara ekler", async () => {
     const plain = await html(CreatePage({ searchParams: Promise.resolve({}) }));

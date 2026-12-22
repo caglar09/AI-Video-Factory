@@ -2,7 +2,9 @@
 // Stüdyo (F10): ilk açılış (01), akış ve beş durumlu iş kartı (02), kart eylemleri, süzgeç ve proje seçimi.
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { CostRequest } from "@ys/core";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import { cardOf, Feed, runLabel, type CardHandlers } from "../../src/app/studio/feed.tsx";
 import { photoValuesOf } from "../../src/app/studio/prefill.ts";
 import { feedUrl, StudioView } from "../../src/app/studio/studio-view.tsx";
@@ -237,6 +239,15 @@ describe("Feed", () => {
     expect(screen.getByText("Fotoğraf, 50 saniyedir sürüyor")).toBeTruthy();
     act(() => { vi.advanceTimersByTime(15_000); });
     expect(screen.getByText("Fotoğraf, 1 dakikadır sürüyor")).toBeTruthy();
+  });
+
+  it("ilk çizimi sunucunun saatiyle yapar, açılınca tarayıcının saatine geçer", async () => {
+    vi.useFakeTimers({ now: NOW, toFake: ["setInterval", "clearInterval", "Date"] });
+    // Hidrasyonun gördüğü ilk çizim sunucunun anını kullanır (yoksa saat ve süre yazısı uyuşmaz).
+    const html = renderToString(<LocaleProvider locale="tr"><Feed items={[item({ card: "running", startedAt: ago(50), title: "Süren" })]} filter="all" projects={projects} truncated={false} onChanged={vi.fn()} serverNow={NOW - 20_000} /></LocaleProvider>);
+    expect(html).toContain("Fotoğraf, 30 saniyedir sürüyor");
+    feedOf([item({ card: "running", startedAt: ago(50), title: "Süren" })], { serverNow: NOW - 20_000 });
+    expect(screen.getByText("Fotoğraf, 50 saniyedir sürüyor")).toBeTruthy();
   });
 
   it("tutar onayı kartın içinde; onay isteği bir kez gider, hata kartta kalır", async () => {

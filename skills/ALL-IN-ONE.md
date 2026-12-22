@@ -91,12 +91,12 @@ The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). La
 
 | URL | What it is |
 |---|---|
-| `/` | Dashboard: running, waiting-for-approval, failed items, monthly spend |
+| `/` | **Studio**: tool rail (Video, Photo, Character, Game asset, 3D model). With no jobs yet it shows five examples and three "I already have a video" shortcuts; otherwise the job feed (newest 60 cards; filters All, Running, Waiting for approval, Done; a project picker above it). `/?tool=photo` opens the photo panel beside the feed (`&project=<id>` preselects a project); a started photo adds a card to the feed without leaving the page and the card turns into the picture when done. Each card has one main button (Stop, Resume, Retry, Read the script, Use in a video, Open video) and *More actions* (Download, Link to project, Remove from project, Make something like this, Rename, Delete). A card for a priced call waiting for spending approval shows the approval card. The other tools still open their old forms |
 | `/videos` | **Videos** list: search, status, series, style, sort, work queue, 20 per page |
 | `/episodes/<id>` | One video. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity (a YouTube analysis episode has *Analysis*) |
 | `/create` | All creation types |
 | `/create/video` | Video tabs: Video, Video from a topic, Short from your footage, From YouTube, Motion-graphics film (`?kind=footage`, `?kind=youtube`, `?kind=motion`) |
-| `/create/photo`, `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project) |
+| `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project). `/create/photo` now redirects to `/?tool=photo` |
 | `/projects`, `/projects/<id>`, `/projects/<id>/<tab>` | Projects; tabs Overview, Videos, Photos, Characters, Game assets, 3D models, Gallery |
 | `/projects/<id>/works/<workId>?detail=1` | One work: stages, live status, previews, approve/retry. Keep `?detail=1`: without it the address opens what the work made (its video, character or first output), or the job in `/jobs` when there is no output yet |
 | `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Waiting for approval, Error or stalled, Draft, Completed (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Activity** tab. Lists over 200 jobs show the first 200 of the chosen filter. Failed, stopped and draft jobs have a checkbox: tick some (or *Select everything that can be deleted*) and *Delete selected* removes them in one go; a job's detail also has *Delete job*. Running, awaiting-approval and done jobs cannot be bulk-deleted |
@@ -369,7 +369,9 @@ A **project** (`/projects`) groups productions, but none is required: without on
 
 Budget rule: only paid image generation counts toward a work's cap; LLM agent costs are shown separately. Estimates show "~$ (capability) · provider" before running; no provider → "No suitable image provider found".
 
-## Photo (`/create/photo`)
+## Photo (Studio `/?tool=photo`; old `/create/photo` redirects there)
+
+The photo panel sits beside Studio's job feed: What should it show? (*Add another* adds one more prompt, two or more make a batch; pasting several lines offers to split them), Who? (characters; one without a front view cannot be picked and shows *Complete the views*), Like this (gallery references), Format (16:9, 9:16, 1:1), style, *Advanced* (models with a backup, count, *Improve the prompt first*, *Lock the style*, budget cap). The button names the count ("Make 3 photos") and the cost line under it says when a price is not reported instead of showing $0. One click starts one job.
 
 Every creation form (photo, game asset, 3D model, footage Short) shows a step strip at the top: photo = What should it show? → Add a character (optional) → Look like this (optional) → Generate; game asset = List and style → Generate → Approve → Atlas; 3D = Describe the object → Rotate and inspect → Approve → GLB; footage = Upload files → Approve the edit → Approve the preview → Short. The model choice sits after the fields, right before the button. Photo reference choices show thumbnails.
 Stages brief → prompt → generate → review. Fields: mode (single, variations, batch), image prompt, batch prompts (one per line), count, aspect ratio (16:9, 9:16, 1:1), size preset (currently Medium is used), style + *Lock the selected style's look*, *Improve the prompt before generation* (art-director agent), up to 4 characters whose realistic look has a front view (an unapproved or incomplete look works, the form warns), up to 4 gallery reference photos (`i2i_multiref`), budget cap. Button *Create*.
