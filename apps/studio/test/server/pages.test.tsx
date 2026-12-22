@@ -158,6 +158,7 @@ const RulesPage = (await import("../../src/app/settings/rules/page.tsx")).defaul
 const ModelsPage = (await import("../../src/app/settings/agents/page.tsx")).default;
 const SettingsIndexPage = (await import("../../src/app/settings/page.tsx")).default;
 const CharactersPage = (await import("../../src/app/characters/page.tsx")).default;
+const JobsPage = (await import("../../src/app/jobs/page.tsx")).default;
 const CharacterDetailPage = (await import("../../src/app/characters/[id]/page.tsx")).default;
 const DevToolsPage = (await import("../../src/app/settings/dev-tools/page.tsx")).default;
 const CreatePage = (await import("../../src/app/create/page.tsx")).default;
@@ -642,6 +643,12 @@ async function libraryCharacter(id: string, name: string, pack?: string) {
 }
 
 describe("Karakterler sayfası", () => {
+  it("renders the jobs page title and plain-language intro", async () => {
+    const h = text(await html(JobsPage()));
+    expect(h).toContain(translator("tr")("jobs.hub.title"));
+    expect(h).toContain(translator("tr")("jobs.hub.intro"));
+  });
+
   it("bankadaki karakterleri, serileri ve banka işini bileşene verir", async () => {
     await libraryCharacter("a", "Ada", "flat-explainer");
     fake.episodes = [ep("e1", {}, { series: "Bilim" })];
@@ -653,6 +660,20 @@ describe("Karakterler sayfası", () => {
     expect(text(h)).toContain(translator("tr")("characters.title"));
     fake.job = undefined;
     expect(await html(CharactersPage())).toContain('data-job="null"');
+  });
+
+  it("çizimi olmayan karakter kartında kimlik kartının ön yüzü, yoksa ilk örnek fotoğraf önizleme olur", async () => {
+    const repository = new CharacterRepository(fake.store);
+    const seed = { media: "image" as const, mimeType: "image/png", source: { kind: "character" as const, projectId: "p", workId: "w", stage: "generate" }, characterIds: [], tags: [] };
+    const front = await addGalleryItem(fake.store, new Uint8Array([71]), { ...seed, title: "Front" });
+    const photo = await addGalleryItem(fake.store, new Uint8Array([72]), { ...seed, title: "Photo" });
+    const withCard = await repository.create({ name: "Kartlı", description: "x" });
+    await repository.saveIdentityCard(withCard.id, { id: "c1", characterId: withCard.id, views: { front: front.id }, expressions: [], poses: [], status: "draft", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    await repository.create({ name: "Fotoğraflı", description: "x", referenceItemIds: [photo.id] });
+    await repository.create({ name: "Boş", description: "x" });
+    const h = await html(CharactersPage());
+    expect(h).toContain(front.key);
+    expect(h).toContain(photo.key);
   });
 
   it("yeni video formuna yalnız paketli (seçilebilir) karakterler gider", async () => {
@@ -846,6 +867,8 @@ describe("Araçlar", () => {
     expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: outputPhoto.id }) }))).toContain("/api/assets/gallery/blobs/");
     const character = await repo.createWork(project.id, "character", { characterId: "mira", budgetUsd: 1 });
     expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: character.id }) }))).toContain('href="/characters/mira"');
+    const brokenCharacter = await repo.createWork(project.id, "character", { characterId: "../bad" });
+    expect(text(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: brokenCharacter.id }) })))).toContain("../bad");
     const unnamedCharacter = await repo.createWork(project.id, "character", {});
     expect(text(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: unnamedCharacter.id }) })))).toContain(unnamedCharacter.id);
     const model = await repo.createWork(project.id, "model3d", { prompt: "Model" });

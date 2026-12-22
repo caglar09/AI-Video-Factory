@@ -38,6 +38,8 @@ export const GATEWAY_MESSAGES = {
   "gw.fal.failed": { tr: "fal {type}: {error}", en: "fal {type}: {error}" },
   "gw.fal.errorType": { tr: "hata", en: "error" },
   "gw.fal.contentRejected": { tr: "fal içerik reddi: {body}", en: "fal content rejection: {body}" },
+  "gw.reason": { tr: "{text}", en: "{text}" },
+  "gw.rawOutput": { tr: "ayrıntı gizlendi; ham çıktı için işin süreç günlüğüne bakın", en: "details hidden; see the job's raw process output" },
   "gw.noDetails": { tr: "ayrıntı yok", en: "no details" },
   "gw.noReason": { tr: "neden yok", en: "no reason" },
   "gw.unknown": { tr: "bilinmiyor", en: "unknown" },

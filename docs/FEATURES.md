@@ -17,7 +17,7 @@ after each sub-step, so a failed run resumes where it stopped.
 
 ## Four motion modes
 
-- `vector`: Claude-drawn SVG characters on a rig, animated in code. This is the cheapest mode.
+- `vector`: Claude-drawn SVG characters on a rig, animated in code. It needs no image or video API (agents plus speech only); the estimate shows the real cost.
 - `still`: images with Ken Burns motion.
 - `mixed`: some shots become AI video clips.
 - `animated`: every shot becomes an AI video clip.

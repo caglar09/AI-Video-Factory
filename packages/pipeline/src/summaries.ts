@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { LocalizedError, msg } from "@ys/core";
+import { LocalizedError, msg, type Msg } from "@ys/core";
 import { type AssetStore } from "@ys/storage";
 import { progressOf, runStatusOf, STALL_AFTER_MS, type Progress, type RunStatus } from "./estimate.ts";
-import { draftBelow, STAGES, type EpisodeState, type Stage } from "./state.ts";
+import { draftBelow, STAGES, type EpisodeError, type EpisodeState, type Stage } from "./state.ts";
 import { sameSeries, seriesOf } from "./series.ts";
 
 export interface EpisodeSummary {
@@ -21,6 +21,8 @@ export interface EpisodeSummary {
   thumbnail?: string;
   render?: { at: string; exportId?: string };
   waitingFor?: EpisodeState["waitingFor"];
+  /** Son başarısız aşama ve çevrilebilir nedeni (İşler sayfası hata özetini buradan alır). */
+  lastError?: Pick<EpisodeError, "stage" | "message" | "at"> & { text?: Msg };
   voiceSec: number;
   counts: { shots: number; activity: number; claims: number; draftBelow: number };
 }
@@ -50,6 +52,7 @@ export function summarizeEpisode(state: EpisodeState): EpisodeSummary {
     done: Object.fromEntries(Object.entries(state.done).filter(([k]) => STAGES.includes(k as Stage))) as EpisodeState["done"],
     heartbeatAt: state.heartbeatAt ?? (status.stage ? state.stats?.[status.stage]?.startedAt : undefined), status, progress,
     progressStartedAt: progress ? state.stats![progress.stage]!.startedAt : undefined, waitingFor: state.waitingFor,
+    lastError: state.lastError ? { stage: state.lastError.stage, message: trim(state.lastError.message, 600)!, text: state.lastError.text, at: state.lastError.at } : undefined,
     thumbnail: trim((first && (state.keyframes?.[first] ?? state.stills?.[first])?.key) || Object.values(state.concept?.selected ?? {})[0]?.key, 1000),
     render: state.render ? { at: state.render.at, exportId: state.render.exportId } : undefined,
     voiceSec: Object.values(state.voice ?? {}).reduce((n, v) => n + v.durationMs, 0) / 1000,

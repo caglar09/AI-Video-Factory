@@ -37,25 +37,26 @@ export interface ProjectDetail {
   characters: { id: string; name: string }[];
 }
 
-async function collectRunningAndLocked(works: readonly WorkState[]) {
+export async function collectRunningAndLocked(works: readonly WorkState[]) {
   const storage = store();
   const runningWorkIds = new Set<string>();
   const lockedWorkIds = new Set<string>();
   await Promise.all(
     works.map(async (work) => {
       if (getJob(work.id)?.status === "running") runningWorkIds.add(work.id);
-      if (await liveLockForKey(storage, `${work.projectId}/${work.id}`, `projects/${work.projectId}/works/${work.id}/lock`)) lockedWorkIds.add(work.id);
+      // Tek bir kilit dosyası okunamazsa yalnız o iş etkilenir, liste düşmez.
+      if (await liveLockForKey(storage, `${work.projectId}/${work.id}`, `projects/${work.projectId}/works/${work.id}/lock`).catch(() => false)) lockedWorkIds.add(work.id);
       if (work.kind === "video" && typeof work.input.episodeId === "string") {
         const episodeId = work.input.episodeId;
         if (getJob(episodeId)?.status === "running") runningWorkIds.add(work.id);
-        if (await liveLock(storage, episodeId)) lockedWorkIds.add(work.id);
+        if (await liveLock(storage, episodeId).catch(() => false)) lockedWorkIds.add(work.id);
       }
     }),
   );
   return { runningWorkIds, lockedWorkIds };
 }
 
-function workTitle(
+export function workTitle(
   work: WorkState,
   episodesById: Map<string, EpisodeSummary>,
   charactersById: Map<string, { name: string }>,

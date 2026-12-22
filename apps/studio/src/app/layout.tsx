@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { getI18n } from "../lib/locale";
 import { updateInfo } from "../lib/update";
 import { ActiveJobs } from "./active-jobs";
+import { JobsIndicator } from "./jobs-indicator";
 import { LanguageSwitch, LocaleProvider } from "./locale-provider";
 import { NavMenu } from "./nav-menu";
 import "./globals.css";
@@ -33,6 +34,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
                 <span className="shrink-0 text-xs font-normal text-muted">v{update.current}</span>
               </Link>
               <div className="flex shrink-0 items-center justify-end gap-2 md:gap-3">
+                <JobsIndicator />
                 <NavMenu />
                 <LanguageSwitch />
               </div>

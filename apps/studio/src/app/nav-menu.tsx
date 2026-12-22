@@ -12,6 +12,7 @@ const PRIMARY_LINKS: { href: string; label: MessageKey }[] = [
   { href: "/", label: "nav.home" },
   { href: "/projects", label: "nav.projects" },
   { href: "/videos", label: "nav.episodes" },
+  { href: "/jobs", label: "nav.jobs" },
   { href: "/characters", label: "nav.characters" },
   { href: "/library", label: "nav.library" },
 ];
