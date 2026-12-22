@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -97,6 +97,8 @@ vi.mock("@ys/db", () => ({ createDb: (url: string) => ({ url }), DbCostLedger: f
 vi.mock("@ys/pipeline", async () => ({
   ...(cached.light ??= await import("@ys/pipeline/light")),
   EpisodePipeline: fake.FakePipeline,
+  // Yedek gerçek işlevdir; yalnız geçici kök okur.
+  backupStore: (await import("../../../packages/pipeline/src/backup.ts")).backupStore,
   curateLessons: async (
     book: { lessons: { target: string; rule: string; count: number }[] },
     opts: { deps: { log: (m: string) => void }; onCall: (t: string, res: unknown, before: number) => Promise<void> },
@@ -785,5 +787,95 @@ describe("bank --models", () => {
     expect((fake.state.pipelines.at(-1) as { agentDeps: { models?: unknown } }).agentDeps.models).toEqual({ "asset-gate": "claude-haiku-5-5" });
     expect((await cli("bank", "--models", "{bozuk")).code).not.toBe(0);
     expect((await cli("bank", "--models", JSON.stringify({ yok: "x" }))).code).not.toBe(0);
+  });
+});
+
+describe("project ve backup", () => {
+  const store = () => new FsAssetStore(join(dir, ".data", "assets"));
+
+  it("project list sistem ve silinmiş projeleri göstermez", async () => {
+    const repo = new ProjectRepo(store());
+    const live = await repo.create("Canlı");
+    const gone = await repo.create("Silinen");
+    await putJson(store(), `projects/${gone.id}/project.json`, { ...gone, deletedAt: "2026-12-22T00:00:00.000Z" });
+    await putJson(store(), "projects/projesiz/project.json", { id: "projesiz", name: "Projesiz", kind: "inbox", createdAt: gone.createdAt, updatedAt: gone.createdAt });
+    const r = await cli("project", "list");
+    expect(r.code).toBe(0);
+    expect(r.out).toBe(`${live.id}  Canlı`);
+    expect(fake.state.gateways).toEqual([]);
+  });
+
+  it("project link ve unlink yalnız üyeliği değiştirir", async () => {
+    const repo = new ProjectRepo(store());
+    const a = await repo.create("Bir");
+    const b = await repo.create("İki");
+    const work = await repo.createWork(a.id, "photo", { prompt: "Sokak", budgetUsd: 1 });
+    const linked = await cli("project", "link", b.id, "--work", work.id);
+    expect(linked.code).toBe(0);
+    expect(linked.out).toContain(`work ${work.id}: `);
+    expect(linked.out).toContain(b.id);
+    const unlinked = await cli("project", "unlink", a.id, "--work", work.id);
+    expect(unlinked.out).toBe(`work ${work.id}: ${b.id}`);
+    expect((await cli("project", "unlink", b.id, "--work", work.id)).out).toBe(`work ${work.id}: projesiz`);
+    expect(await repo.getWork(a.id, work.id)).not.toBeNull();
+    // Karakter ve çıktı hedefleri de geçer; bulunmayanlar hata verir.
+    expect((await cli("project", "link", b.id, "--item", "yok")).code).toBe(1);
+    expect((await cli("project", "link", b.id, "--character", "yok")).code).toBe(1);
+    expect((await cli("project", "link", b.id)).fail).toContain("En az bir --work");
+    expect((await cli("project", "link")).fail).toContain("Kullanım: project");
+    expect((await cli("project", "rename", b.id)).code).toBe(1);
+  });
+
+  it("project delete --mode olmadan hiçbir şey silmez ve iki seçeneği yazar", async () => {
+    const repo = new ProjectRepo(store());
+    const project = await repo.create("Osmanlı");
+    const work = await repo.createWork(project.id, "photo", { prompt: "Sokak", budgetUsd: 1 });
+    for (const mode of [[], ["--mode", "hepsi"]]) {
+      const r = await cli("project", "delete", project.id, ...mode);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain("hiçbir şey silinmedi");
+      expect(r.out).toContain("--mode keep        1 üretim silinmez");
+      expect(r.out).toContain("--mode with-works  1 üretim kalıcı olarak silinir, 0 üretim");
+      expect((await repo.get(project.id))?.deletedAt).toBeUndefined();
+      expect(await repo.getWork(project.id, work.id)).not.toBeNull();
+    }
+    expect((await cli("project", "delete", "yok")).fail).toContain("Proje bulunamadı");
+    const kept = await cli("project", "delete", project.id, "--mode", "keep");
+    expect(kept.out).toBe("Proje silindi; 1 üretim korundu.");
+    expect((await repo.get(project.id))?.deletedAt).toBeDefined();
+    expect(await repo.getWork(project.id, work.id)).not.toBeNull();
+    expect((await cli("project", "delete", project.id, "--mode", "keep")).code).toBe(1);
+  });
+
+  it("project delete --mode with-works siler; çalışan video varken durur", async () => {
+    const repo = new ProjectRepo(store());
+    const project = await repo.create("Silinecek");
+    await repo.createWork(project.id, "video", { episodeId: "2026-calisan-000000", preset: "youtube", characterIds: [] });
+    await putJson(store(), "episodes/2026-calisan-000000/state.json", {
+      id: "2026-calisan-000000", createdAt: "2026-12-22T00:00:00.000Z", input: { topic: "t", lang: "tr", targetSec: 60, tier: "economy", aiClipRatio: 0, budgetUsd: 1, width: 1920, height: 1080, fps: 30 },
+      done: {}, approved: {}, stats: { story: { startedAt: new Date().toISOString() } }, heartbeatAt: new Date().toISOString(), activity: [{ at: new Date().toISOString(), message: "…" }],
+    });
+    const busy = await cli("project", "delete", project.id, "--mode", "with-works");
+    expect(busy.code).toBe(1);
+    expect((await repo.get(project.id))?.deletedAt).toBeUndefined();
+    await putJson(store(), "episodes/2026-calisan-000000/state.json", {
+      id: "2026-calisan-000000", createdAt: "2026-12-22T00:00:00.000Z", input: { topic: "t", lang: "tr", targetSec: 60, tier: "economy", aiClipRatio: 0, budgetUsd: 1, width: 1920, height: 1080, fps: 30 }, done: {},
+    });
+    const done = await cli("project", "delete", project.id, "--mode", "with-works");
+    expect(done.out).toContain("1 üretim silindi, 0 üretim");
+    expect(await repo.get(project.id)).toBeNull();
+    expect(await store().list("episodes/2026-calisan-000000/")).toEqual([]);
+  });
+
+  it("backup kayıtları .data/backups altına yazar ve alınmayanları söyler", async () => {
+    await putJson(store(), "settings/routing.json", { a: 1 });
+    await store().put("settings/secrets.json", new TextEncoder().encode("gizli"));
+    await store().put("gallery/items/g.png", new Uint8Array([1]));
+    const r = await cli("backup");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("1 dosya");
+    expect(r.out).toContain("görsel/ses/video/3D dosyaları (1 dosya)");
+    expect(readdirSync(join(dir, ".data", "backups")).filter((name) => name.endsWith(".tar.gz"))).toHaveLength(1);
+    expect(fake.state.gateways).toEqual([]);
   });
 });
