@@ -479,7 +479,7 @@ function LivePanel({ data, busy, act, onTab }: { data: EpisodeResponse; busy: bo
       if (status.cost && data.state.costRequest) {
         const request = data.state.costRequest;
         headline = t("cost.approve.label");
-        body = <CostApprovalCard request={request} disabled={busy} onApprove={async () => { await act({ type: "approve-cost", usd: request.usd }); }} />;
+        body = <CostApprovalCard request={request} disabled={busy} onSeeShots={() => onTab("shots")} onApprove={async () => { await act({ type: "approve-cost", usd: request.usd }); }} />;
         break;
       }
       headline = t("status.waiting");
