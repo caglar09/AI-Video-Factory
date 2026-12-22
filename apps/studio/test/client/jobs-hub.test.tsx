@@ -359,6 +359,24 @@ describe("jobs board deletion", () => {
   });
 });
 
+describe("jobs board delete bodies", () => {
+  it("PR 58 incelemesi: projeye bağlı iş projectId ile gider; JSON olmayan yanıt genel hata olur", async () => {
+    const bodies: unknown[] = [];
+    const all = [item("p1job", { status: "error", projectId: "proj-1" }), item("nojob", { status: "error" })];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") { bodies.push(JSON.parse(init.body as string)); return new Response("<html>", { status: 502 }); }
+      return serve(all)(url);
+    }));
+    renderIn(<JobsBoard />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job p1job" }) }));
+    fireEvent.click(screen.getByRole("checkbox", { name: tr("jobs.hub.delete.select", { title: "Job nojob" }) }));
+    fireEvent.click(screen.getByRole("button", { name: tr("jobs.hub.delete.selected", { n: 2 }) }));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("home.delete.yes") })));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe(tr("common.actionFailed")));
+    expect(bodies).toEqual([{ items: [{ id: "p1job", projectId: "proj-1" }, { id: "nojob" }] }]);
+  });
+});
+
 describe("jobs indicator", () => {
   it("stays hidden when nothing needs attention and links to the jobs page otherwise", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ counts: { running: 0, waiting: 0, error: 0 } })));

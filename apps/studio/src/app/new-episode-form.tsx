@@ -230,7 +230,7 @@ export function NewEpisodeForm({
   /** Özet adımında gösterilen değerleri formdan okur. */
   function readSummary() {
     const data = new FormData(formRef.current!);
-    const text = (name: string) => String(data.get(name) ?? "");
+    const text = (name: string) => data.getAll(name).join("");
     return { topic: text("topic"), lang: text("lang"), minutes: text("minutes"), series: text("series"), voiceId: text("voiceId"), budget: text("budgetUsd") };
   }
   /** Karakter sayfasına gitmeden önce formdaki yazılanları saklar (aynı sayfaya kısa süre içinde dönünce geri gelir). */
@@ -245,7 +245,7 @@ export function NewEpisodeForm({
       pack,
       lineStyle,
       ...(video ? { preset: videoPreset } : {}),
-      text: Object.fromEntries(DRAFT_TEXT.map((k) => [k, String(data.get(k) ?? "")])),
+      text: Object.fromEntries(DRAFT_TEXT.map((k) => [k, data.getAll(k).join("")])),
       checks: Object.fromEntries(DRAFT_CHECKS.map((k) => [k, data.get(k) === "on"])),
     };
     sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
@@ -706,7 +706,7 @@ function SubmitButton({ busy, blocked = false }: { busy: boolean; blocked?: bool
 function languageName(code: string | undefined, locale: string): string {
   if (!code) return "";
   try {
-    return new Intl.DisplayNames([locale], { type: "language" }).of(code) ?? code;
+    return String(new Intl.DisplayNames([locale], { type: "language" }).of(code));
   } catch {
     return code;
   }

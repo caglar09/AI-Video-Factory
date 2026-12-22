@@ -149,6 +149,20 @@ describe("@ys/pipeline/service edge cases", () => {
     await store.put("episodes/ep-bad2/run.lock.json", Buffer.from("{"));
     await deleteEpisodeById(deps, "ep-bad2");
     expect(await store.list("episodes/ep-bad2/")).toEqual([]);
+    // Kilit alınamıyorsa (herkes yarışıyor) busy; başka bir hata olduğu gibi yükselir.
+    await repo.save(makeState("ep-cas"));
+    const cas = vi.spyOn(store, "compareAndSwap").mockResolvedValue(false);
+    await expect(deleteEpisodeById(deps, "ep-cas")).rejects.toMatchObject({ text: { key: "api.busy" } });
+    cas.mockRejectedValueOnce(new Error("cas io"));
+    await expect(deleteEpisodeById(deps, "ep-cas")).rejects.toThrow("cas io");
+    cas.mockRestore();
+    // Silme sırasında hata olursa kilit bırakılır ve hata yükselir.
+    await expect(deleteEpisodeById({ ...deps, workDirOf: () => { throw new Error("dir io"); } }, "ep-cas")).rejects.toThrow("dir io");
+    expect((await repo.load("ep-cas")).id).toBe("ep-cas");
+    // Kilit bırakılamasa da asıl hata yükselir.
+    const cas2 = vi.spyOn(store, "compareAndSwap").mockResolvedValueOnce(true).mockRejectedValue(new Error("release io"));
+    await expect(deleteEpisodeById({ ...deps, workDirOf: () => { throw new Error("dir io 2"); } }, "ep-cas")).rejects.toThrow("dir io 2");
+    cas2.mockRestore();
     // Başka okuma hatası: 404 değil, iş kaydı ve proje korunur.
     const projects = new ProjectRepo(store);
     const project = await projects.create("Okuma hatası");

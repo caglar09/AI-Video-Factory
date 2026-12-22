@@ -183,6 +183,20 @@ describe("NewEpisodeForm", () => {
     expect(sessionStorage.getItem("avf.videoDraft")).toBeNull();
   });
 
+  it("PR 60 incelemesi: video formunda yeni karakter bağlantısı ön ayarı da taslağa yazar; eksik alanlı taslak yine geri yüklenir", async () => {
+    mockApi();
+    renderIn(<NewEpisodeForm video projectId="project-1" cardOptions={[{ id: "a", name: "Ada" }]} />);
+    pickMode("animated");
+    fireEvent.click(screen.getByRole("radio", { name: new RegExp(tr("form.chars.new" as never)) }));
+    fireEvent.click(screen.getByText(tr("form.chars.newLink")));
+    expect(JSON.parse(sessionStorage.getItem("avf.videoDraft")!)).toMatchObject({ preset: expect.any(String) });
+    cleanup();
+    // Bilinmeyen alan adı, eksik "checks", boş stil ve sayı olmayan adım sorun çıkarmaz.
+    sessionStorage.setItem("avf.videoDraft", JSON.stringify({ at: Date.now(), path: window.location.pathname, mode: "still", pack: "", text: { topic: "Eksik", yok: "x" } }));
+    renderIn(<NewEpisodeForm />);
+    expect(field<HTMLTextAreaElement>("topic").value).toBe("Eksik");
+  });
+
   it("özet adımı seçilen karakter sayısını ve özel stil adını gösterir; sunucudan gelen karakter yolu 'hazır' açılır", async () => {
     mockApi();
     const bank = [{ id: "v1", key: "library/vector/character/v1.svg", name: "Ada", description: "Ada look", pack: "flat-explainer", artStyle: "a", lineStyle: "outline", episodes: [], mascotOf: [] }];

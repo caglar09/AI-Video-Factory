@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GameAssetForm } from "../../src/app/game-asset-form.tsx";
-import { json, renderIn } from "./fixtures.tsx";
+import { json, renderIn, tr } from "./fixtures.tsx";
 
 const router = { push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -157,6 +157,15 @@ describe("game asset form", () => {
     renderIn(<GameAssetForm initialWork={saved} />);
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Onayla" })));
     await waitFor(() => expect(screen.getByText("approval rejected")).toBeTruthy());
+  });
+
+  it("PR 63 incelemesi: iş başlığı tek adı olduğu gibi, hiç ad yoksa varsayılan başlığı gösterir", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [], characters: [] })));
+    const one = renderIn(<GameAssetForm initialWork={{ ...baseWork, id: "w-one", input: { names: ["Tek"] } }} />);
+    expect(screen.getByRole("heading", { name: "Tek" })).toBeTruthy();
+    one.unmount();
+    renderIn(<GameAssetForm initialWork={{ ...baseWork, id: "w-none", input: { names: [] } }} />);
+    expect(screen.getByRole("heading", { name: tr("gameAsset.workTitle") })).toBeTruthy();
   });
 
   it("onay kaydedilince kırmızı hata değil durum notu gösterir; onay düğmesi öğelerin üstünde; başlıkta ham kimlik yok", async () => {

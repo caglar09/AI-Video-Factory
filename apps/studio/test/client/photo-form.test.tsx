@@ -430,7 +430,7 @@ describe("photo studio form", () => {
     const api = vi.fn(async (url: string, _init?: RequestInit) => (url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Photos" }] }) : json({})));
     vi.stubGlobal("fetch", api);
     renderIn(<PhotoForm />);
-    await waitFor(() => expect(screen.getByLabelText("Proje")).toBeTruthy());
+    await waitFor(() => expect((screen.getByLabelText("Proje") as HTMLSelectElement).value).toBe("p1"));
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
     fireEvent.click(document.querySelector('input[name="styleLock"]')!);
     await submit();

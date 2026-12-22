@@ -472,6 +472,40 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     expect(detail?.status.status).toBe("running");
   });
 
+  it("PR 63 incelemesi: bozuk bölüm kilidi, bölüm son 15 dakikada canlıysa çalışıyor sayılır; bölüm yoksa sayılmaz", async () => {
+    const project = await projectRepo.create("Bozuk bölüm kilidi");
+    const live = await projectRepo.createWork(project.id, "video", { episodeId: "ep-live" });
+    const gone = await projectRepo.createWork(project.id, "video", { episodeId: "ep-gone" });
+    await store.put("episodes/ep-live/run.lock.json", new TextEncoder().encode("{"));
+    await store.put("episodes/ep-gone/run.lock.json", new TextEncoder().encode("{"));
+    const state = newEpisodeState({ topic: "Canlı", lang: "en", targetSec: 60, tier: "standard", motionMode: "vector", aiClipRatio: 0, budgetUsd: 5, width: 1920, height: 1080, fps: 30 });
+    state.id = "ep-live";
+    state.stats = { style: { startedAt: new Date().toISOString() } } as never;
+    state.heartbeatAt = new Date().toISOString();
+    await episodeRepo.save(state);
+    const repo = episodeRepo;
+    const a = await getProjectWorkDetail({ store, episodeRepo: repo, getJob: () => undefined }, project.id, live.id);
+    expect(a?.status.status).toBe("running");
+    const b = await getProjectWorkDetail({ store, episodeRepo: repo, getJob: () => undefined }, project.id, gone.id);
+    expect(b?.status.status).not.toBe("running");
+  });
+
+  it("PR 59 incelemesi: aynı karakterin önceki işinin kilidi okunamıyorsa engel sayılmaz", async () => {
+    const providers = [fakeProvider({ id: "fake:t2i", capabilities: ["t2i", "i2i_multiref"] })];
+    const startJob = vi.fn(async (id: string) => ({ jobId: id, status: "running" }));
+    const deps = { store, providers, startJob };
+    const project = await projectRepo.create("Bozuk karakter kilidi");
+    const first = await createOrResumeProjectWork(deps, project.id, { kind: "character", input: { characterId: "char-bad", budgetUsd: 1 } });
+    await store.put(`projects/${project.id}/works/${first.work.id}/lock`, new TextEncoder().encode("{"));
+    const second = await createOrResumeProjectWork(deps, project.id, { kind: "character", input: { characterId: "char-bad", budgetUsd: 1 } });
+    expect(second.status).toBe(201);
+    // Canlı kilit tutan iş (iş süreci başka bir yerde) de engeldir.
+    await store.put(`projects/${project.id}/works/${first.work.id}/lock`, new TextEncoder().encode("null"));
+    const release = await acquireLockForKey(store, `${project.id}/${first.work.id}`, `projects/${project.id}/works/${first.work.id}/lock`);
+    await expect(createOrResumeProjectWork(deps, project.id, { kind: "character", input: { characterId: "char-bad", budgetUsd: 1 } })).rejects.toMatchObject({ ysHttpStatus: 409 });
+    await release();
+  });
+
   it("handles handleProjectWorkAction error branches, style packs, and Phase 4 settings summaries", async () => {
     const project = await projectRepo.create("Actions and Settings");
     const startJob = vi.fn(async () => ({ jobId: "j2", status: "running" }));

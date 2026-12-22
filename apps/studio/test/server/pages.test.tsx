@@ -733,6 +733,7 @@ describe("Karakter detayı", () => {
     expect(text(result)).toContain("Çizgi görünümü hazır");
     const studio = await new CharacterRepository(fake.store).create({ name: "Taslak", description: "henüz çizilmedi" });
     expect(await html(CharacterDetailPage({ params: Promise.resolve({ id: studio.id }) }))).toContain("Çizgi görünümü yok");
+    expect(await html(CharacterDetailPage({ params: Promise.resolve({ id: studio.id }), searchParams: Promise.resolve({ referenceFailed: "1" }) }))).toContain("Taslak");
     await expect(CharacterDetailPage({ params: Promise.resolve({ id: "missing-character" }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });

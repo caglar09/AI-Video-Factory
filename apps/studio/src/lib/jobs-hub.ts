@@ -119,7 +119,7 @@ export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all
     entry = fresh;
     cache.set(locale, fresh);
     // Tarama biter bitmez süre başlar; hata olursa bellek atılır, bir sonraki istek yeniden dener.
-    fresh.scan.then(() => { fresh.until = Date.now() + 2000; }, () => { if (cache.get(locale) === fresh) cache.delete(locale); });
+    fresh.scan.then(() => { fresh.until = Date.now() + 2000; }, () => { cache.delete(locale); });
   }
   return applyFilter(await withTimeout(entry.scan, HUB_SCAN_MS), filter, limit);
 }
