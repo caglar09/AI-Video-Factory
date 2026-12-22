@@ -63,6 +63,7 @@ export interface EpisodeInput {
   /** animated: her çekim AI video · mixed: aiClipRatio kadarı · still: sadece hareketlendirilmiş resim. */
   motionMode?: MotionMode;
   look?: VideoLook;
+  motionBrief?: string;
   /** mixed modda AI video oranı. */
   aiClipRatio: number;
   /**

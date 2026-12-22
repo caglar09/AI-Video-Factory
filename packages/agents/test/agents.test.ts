@@ -170,6 +170,15 @@ describe("yönetmen", () => {
     expect(a.options.tools).toEqual([]);
   });
 
+  it("passes the motion brief only in the per-video user prompt", async () => {
+    const motionBrief = "Yalnız yolculuk sahneleri";
+    const { prompt, system } = await capture((d) => director(script, style, {}, { aiClipRatio: 0.2, motionBrief, lang: "tr" }, d));
+    expect(prompt).toContain(motionBrief);
+    expect(prompt).toContain("motionScope");
+    expect(prompt).toContain("motionReason");
+    expect(system).not.toContain(motionBrief);
+  });
+
   it("kadroyu listeler ve hareket kipine göre kural yazar", async () => {
     const a = await capture((d) => director(script, style, {}, { aiClipRatio: 0, motionMode: "animated", cast }, d));
     expect(a.prompt.startsWith("Cast (reference images exist for these; use their ids):\n- c1 Billy: rider\n- l1 Station\n\n")).toBe(true);

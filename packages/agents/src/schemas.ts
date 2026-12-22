@@ -104,6 +104,8 @@ export const SceneShots = z.object({
 
 export const ShotPlanOut = z.object({
   scenes: z.array(SceneShots),
+  motionScope: z.enum(["all", "chosen"]).optional(),
+  motionReason: z.string().trim().max(500).optional(),
 });
 export type ShotPlanOut = z.infer<typeof ShotPlanOut>;
 

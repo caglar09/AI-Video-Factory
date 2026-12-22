@@ -2,6 +2,7 @@ import { LocalizedError, msg, reverseAssetId, sideAssetId, VectorAssetMeta } fro
 import type { ArchiveImage } from "@ys/core";
 import { deletePrefix, getJson, putJson, type AssetStore } from "@ys/storage";
 import { libraryIdOf, noteCharacterUse } from "./library.ts";
+import { readMotionBrief } from "./shot-motion.ts";
 import { cleanSeries } from "./series.ts";
 import { approvalFor } from "./cost-approval.ts";
 import { acquireLock } from "./lock.ts";
@@ -261,8 +262,14 @@ export function remakeFilm(state: EpisodeState, note: string): void {
   invalidateFrom(state, "script");
 }
 
-export function setMotion(state: EpisodeState, motionMode: MotionMode, aiClipRatio?: number): void {
+export function setMotion(state: EpisodeState, motionMode: MotionMode, aiClipRatio?: number, rawBrief?: unknown): void {
   if (state.approvals?.concept) throw new LocalizedError(msg("err.action.conceptApproved"));
+  const supported = motionMode !== "vector" && state.input.look !== "drawing" && !state.input.footage && !state.input.motion && !state.input.youtube;
+  const brief = readMotionBrief(rawBrief, supported);
+  if (rawBrief !== undefined || !supported) {
+    if (brief) state.input.motionBrief = brief;
+    else delete state.input.motionBrief;
+  }
   // Görsel ve vektör modlarının konsept varlıkları farklıdır (PNG/JPEG ↔ SVG); geçişte konsept yeniden üretilir.
   const wasVector = state.input.motionMode === "vector";
   if (wasVector !== (motionMode === "vector") && state.concept) {
@@ -273,17 +280,45 @@ export function setMotion(state: EpisodeState, motionMode: MotionMode, aiClipRat
   if (aiClipRatio !== undefined) state.input.aiClipRatio = aiClipRatio;
 }
 
+export function setShotMotion(state: EpisodeState, shotIds: unknown, moving: unknown): void {
+  if (state.input.footage || state.input.motion || state.input.youtube || motionModeOf(state.input) === "vector" || state.input.look === "drawing" ||
+      !Array.isArray(shotIds) || !shotIds.length || typeof moving !== "boolean") {
+    throw new LocalizedError(msg("err.action.shotMotion"));
+  }
+  const shots = shotIds.map((id) => state.shots?.find((shot) => shot.id === id && state.keyframes?.[shot.id] && !state.archives?.[shot.id]));
+  if (shots.some((shot) => !shot)) throw new LocalizedError(msg("err.action.shotMotion"));
+  const kind = moving ? "ai_clip" : "still_motion";
+  for (const shot of shots) {
+    shot!.kind = kind;
+    if (!moving) delete state.clips?.[shot!.id];
+  }
+  delete state.timeline;
+  delete state.lastError;
+  if (state.waitingFor === "cost") delete state.waitingFor;
+  delete state.costRequest;
+  reviewAgain(state);
+  invalidateFrom(state, moving ? "clips" : "timeline");
+}
+
 /**
  * Seçilen çekimlerin karelerini (ve varsa kliplerini) siler; sonraki çalıştırmada yeniden çizilir.
  * Her yeniden çizim yeni bir seed alır, yoksa aynı istek önbellekten aynı kareyi döndürürdü.
  */
-export function redrawShots(state: EpisodeState, shotIds: string[]): void {
+export function redrawShots(state: EpisodeState, shotIds: string[], note?: unknown): void {
   // Footage çekimleri kullanıcının görüntüsüdür: yeniden çizilecek kare yok (kurgu, senaryo onayı geri alınarak değişir).
   if (state.input.footage) throw new LocalizedError(msg("err.action.footage"));
   if (state.input.motion) throw new LocalizedError(msg("err.action.film"));
+  const brief = readMotionBrief(note, motionModeOf(state.input) !== "vector" && !state.input.youtube);
   const known = new Set(state.shots?.map((s) => s.id));
   const ids = shotIds.filter((id) => known.has(id));
   if (ids.length === 0) throw new LocalizedError(msg("err.action.noShots"));
+  if (brief) for (const shot of state.shots ?? []) {
+    if (!ids.includes(shot.id)) continue;
+    shot.imagePrompt += `
+Shot direction: ${brief}`;
+    shot.motionPrompt += `
+Shot direction: ${brief}`;
+  }
   state.redraws ??= {};
   for (const id of ids) {
     state.redraws[id] = (state.redraws[id] ?? 0) + 1;

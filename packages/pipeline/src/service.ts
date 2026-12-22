@@ -42,6 +42,7 @@ import {
   setRealism,
   setSeries,
   setSfx,
+  setShotMotion,
   setShort,
   setWorld,
   type EpisodeRepo,
@@ -74,6 +75,7 @@ import {
 import { listLibraryCharacters, withBankChoice, type LibraryCharacter } from "./library.ts";
 import { acquireLock } from "./lock.ts";
 import { MOTION } from "./motion.ts";
+import { readMotionBrief } from "./shot-motion.ts";
 import { cleanSeries } from "./series.ts";
 import {
   draftBelow,
@@ -140,6 +142,7 @@ export interface CreateEpisodeBody {
   tier?: unknown;
   motionMode?: unknown;
   look?: unknown;
+  motionBrief?: unknown;
   aspect?: unknown;
   voiceId?: unknown;
   styleHint?: unknown;
@@ -433,6 +436,7 @@ export async function createNormalEpisode(
     : stylePackOf(typeof stylePack === "string" ? stylePack : undefined)?.id ?? STYLE_AUTO;
   const lookInput = look ? inputForLook(look, { motionMode: explicitMode, stylePack: selectedStyle, qa: body.qa !== false }) : undefined;
   const motionMode = lookInput?.motionMode ?? explicitMode ?? "animated";
+  const motionBrief = readMotionBrief(body.motionBrief, motionMode !== "vector" && look !== "drawing");
   const lang = typeof body.lang === "string" && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(body.lang) ? body.lang : defaults.lang ?? "tr";
   if (body.customStyleId !== undefined) {
     if (typeof body.customStyleId !== "string" || !await loadCustomStyle(deps.store, body.customStyleId)) {
@@ -459,6 +463,7 @@ export async function createNormalEpisode(
     motionMode,
     aiClipRatio: lookInput?.aiClipRatio ?? 0.2,
     ...(lookInput ? { look: lookInput.look } : {}),
+    ...(motionBrief ? { motionBrief } : {}),
     ...(budget !== undefined ? { budgetUsd: budget } : {}),
     ...(providerId ? { providerId } : {}),
     ...(fallbackProviderIds.length ? { fallbackProviderIds } : {}),
@@ -513,6 +518,7 @@ export async function createEpisode(
   options: { startRun?: boolean; maxBudgetUsd?: number } = {},
 ): Promise<CreateEpisodeResult> {
   const projectId = await resolveProjectId(deps.store, body.projectId);
+  if (body.footage || body.youtube || body.motion) readMotionBrief(body.motionBrief, false);
   if (body.footage !== undefined) return createFootageEpisode(deps, body, { ...options, projectId });
   if (body.youtube !== undefined) return createYoutubeEpisode(deps, body, { ...options, projectId });
   if (body.motion !== undefined) return createMotionEpisode(deps, body, { ...options, projectId });
@@ -970,12 +976,13 @@ export type EpisodeAction =
   | { type: "select"; entityId: string; index: number }
   | { type: "regenerate-concept" }
   | { type: "preview" }
-  | { type: "set-motion"; motionMode: MotionMode; aiClipRatio?: number }
+  | { type: "set-motion"; motionMode: MotionMode; aiClipRatio?: number; motionBrief?: string }
+  | { type: "set-shot-motion"; shotIds: string[]; moving: boolean }
   | { type: "approve-concept" }
   | { type: "approve-preview" }
   | { type: "approve-cost"; usd?: unknown }
   | { type: "change-voice"; voiceId: string }
-  | { type: "redraw"; shotIds: string[] }
+  | { type: "redraw"; shotIds: string[]; note?: string }
   | { type: "replan"; shotIds: string[]; note: string }
   | { type: "resume" }
   | { type: "audit-render"; target?: "main" | "short" }
@@ -1060,7 +1067,11 @@ export async function dispatchEpisodeAction(
       break;
     case "set-motion":
       if (!MOTION_MODES.includes(action.motionMode)) throw new LocalizedError(msg("api.badMotion"));
-      await episodes.update(id, (s) => setMotion(s, action.motionMode, action.aiClipRatio));
+      await episodes.update(id, (s) => setMotion(s, action.motionMode, action.aiClipRatio, action.motionBrief));
+      break;
+    case "set-shot-motion":
+      await episodes.update(id, (s) => setShotMotion(s, action.shotIds, action.moving));
+      await deps.startJob(id, "job.produce", ["episode", "run", id]);
       break;
     case "approve-concept":
       await episodes.update(id, (s) => approve(s, "concept"));
@@ -1074,7 +1085,7 @@ export async function dispatchEpisodeAction(
       await episodes.update(id, (s) => changeVoice(s, action.voiceId));
       break;
     case "redraw":
-      await episodes.update(id, (s) => redrawShots(s, action.shotIds));
+      await episodes.update(id, (s) => redrawShots(s, action.shotIds, action.note));
       await deps.startJob(id, "job.redraw", ["episode", "run", id]);
       break;
     case "replan":

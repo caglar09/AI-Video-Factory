@@ -196,6 +196,7 @@ import { addsNoDefect, withNarratedActions, withNarratedMoods } from "./narrated
 import { looksLikeFigure, looksLikeObject } from "./cast-kind.ts";
 import type { EpisodeReview } from "./state.ts";
 import { costRequestOf, spendLimits } from "./cost-approval.ts";
+import { applyShotMotion } from "./shot-motion.ts";
 import { remainingPaid } from "./estimate.ts";
 
 /** Günlük satırının önemi: aşama başlangıcı, uyarı (atlanan/başarısız alt adım) ya da bilgi. */
@@ -3478,7 +3479,7 @@ export class EpisodePipeline {
           script,
           style,
           durations,
-          { aiClipRatio: state.input.aiClipRatio, motionMode, cast: state.cast },
+          { aiClipRatio: state.input.aiClipRatio, motionMode, cast: state.cast, motionBrief: state.input.motionBrief, lang: state.input.lang },
           this.agentDepsFor(state),
         ),
       );
@@ -3487,9 +3488,11 @@ export class EpisodePipeline {
         script.scenes.map((s) => s.id),
         voice,
       );
-      // Tek tip hareket: ajan karıştırsa bile mod kesin uygulanır (stil/animasyon karışması göze batıyor).
-      if (motionMode !== "mixed") {
-        for (const s of state.shots) s.kind = motionMode === "animated" ? "ai_clip" : "still_motion";
+      state.shots = applyShotMotion(state.shots, {
+        motionMode, aiClipRatio: state.input.aiClipRatio, motionBrief: state.input.motionBrief, motionScope: state.shotPlan.motionScope,
+      });
+      if (state.input.motionBrief && state.shotPlan.motionScope === "chosen" && motionMode !== "still" && !state.shots.some((shot) => shot.kind === "ai_clip")) {
+        this.log(msg("log.motionBrief.noMatch"));
       }
       state.keyframes = {};
       state.qa = {};

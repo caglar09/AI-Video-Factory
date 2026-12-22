@@ -254,7 +254,7 @@ export function director(
   script: ScriptOut,
   style: StyleBibleOut,
   sceneDurationsSec: Record<string, number>,
-  opts: { aiClipRatio: number; motionMode?: MotionMode; cast?: CastOut },
+  opts: { aiClipRatio: number; motionMode?: MotionMode; cast?: CastOut; motionBrief?: string; lang?: string },
   deps?: AgentDeps,
 ): Promise<AgentResult<ShotPlanOut>> {
   const scenes = script.scenes
@@ -286,7 +286,12 @@ ${customStyleBlock(style)}
 - characterIds/locationId: tag every shot with the cast ids that appear in it, so reference images can be attached.
 - ambience: a subtle animated overlay that makes still_motion shots feel alive. It must match what is in the frame: "rain"/"snow" only outdoors in that weather, "fog" for night, mist or mystery, "dust" for old rooms, workshops, attics, "embers" near fire or forges, "flicker" for candle/lamp/screen light, "rays" for sunlight through windows or trees, "confetti" only for a celebration moment (a launch, a win, a record). Use "none" when nothing fits; keep the same ambience across shots of one location and moment.
 Visual style for reference: ${style.artStyle}.`,
-      prompt: cast + scenes,
+      prompt: cast + scenes + (opts.motionBrief ? `
+
+Motion note: ${JSON.stringify(opts.motionBrief)}
+- If the note names which shots or scenes move, match them to the script. Set motionScope to "chosen" and mark only matched shots as ai_clip, even if none match. Otherwise set motionScope to "all" and keep the requested motion mode and ratio.
+- Put subject and camera motion in motionPrompt for every shot, including stills. Set camera for still shots. In still mode the note can guide the camera but cannot enable clips.
+- Give motionReason as one sentence in the episode language (${opts.lang ?? "the narration language"}).` : ""),
     },
     deps,
   );
