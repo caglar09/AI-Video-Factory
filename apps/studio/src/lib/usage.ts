@@ -1,13 +1,14 @@
 import "server-only";
-import { ProjectRepo, workStatus, type WorkState } from "@ys/pipeline/light";
+import { liveLockForKey, ProjectRepo, workStatus, type WorkState } from "@ys/pipeline/light";
 import { getJson, type AssetStore } from "@ys/storage";
+import { getJob } from "./server";
 
 export interface WorkUsage {
   key: string;
   href: string;
   title: string;
   kind: string;
-  /** İşin birleşik durumu (yalnızca iş kayıtlarından türetilir; canlı kilit bilinmez). */
+  /** İşin birleşik durumu (iş kaydı, çalışan iş ve canlı kilitten türetilir). */
   status?: string;
 }
 
@@ -33,7 +34,13 @@ export async function scanWorkUsage(store: AssetStore, matches: (work: { id: str
       if (!work || !matches(work)) continue;
       const input = work.input;
       const name = workSubject(input);
-      const status = work.kind === "video" || typeof (work as { done?: unknown }).done !== "object" ? undefined : workStatus(work as unknown as WorkState).status;
+      let status: string | undefined;
+      if (work.kind !== "video" && typeof (work as { done?: unknown }).done === "object") {
+        // Çalışan iş ya da canlı kilit varsa "takıldı" değil "çalışıyor" görünmeli.
+        const locked = await liveLockForKey(store, `${work.projectId}/${work.id}`, `projects/${work.projectId}/works/${work.id}/lock`).catch(() => false);
+        const jobStatus = getJob(work.id)?.status;
+        status = workStatus(work as unknown as WorkState, { ...(jobStatus === "running" ? { jobStatus } : {}), locked: Boolean(locked) }).status;
+      }
       uses.push({ key: `${work.projectId}-${work.id}`, href: `/projects/${work.projectId}/works/${work.id}`, title: `${names.get(work.projectId) ?? work.projectId}${name ? ` · ${name}` : ` · ${work.id.slice(0, 8)}`}`, kind: work.kind, ...(status ? { status } : {}) });
     }
   }

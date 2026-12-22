@@ -1268,6 +1268,26 @@ describe("/api/characters", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("shows a running character job as running, ignores unrelated works for drawing-less characters and counts card cast videos", async () => {
+    const charactersRepo = new CharacterRepository(server.store());
+    const character = await charactersRepo.create({ name: "Card only", description: "A" });
+    const projectRepo = new ProjectRepo(server.store());
+    const project = await projectRepo.create("Running usage");
+    const work = await projectRepo.createWork(project.id, "character", { characterId: character.id, budgetUsd: 1 });
+    work.activeStage = "generate";
+    work.heartbeatAt = new Date().toISOString();
+    await projectRepo.saveWork(work);
+    await server.store().put(`projects/${project.id}/works/${work.id}/lock`, new TextEncoder().encode(JSON.stringify({ pid: process.pid, host: (await import("node:os")).hostname(), startedAt: new Date().toISOString(), token: "t" })), "application/json");
+    // Çizimi olmayan karakterde (videoId undefined) karaktersiz işler eşleşmemeli.
+    await projectRepo.createWork(project.id, "photo", { prompt: "no character" });
+    await projectRepo.createWork(project.id, "model3d", { prompt: "no character" });
+    await saveEpisode("episode-card", {}, { cardCharacters: [character.id] });
+    await saveEpisode("episode-other", {}, {});
+    const body = await (await usageRoute.GET(new Request("http://localhost/api/characters/usage"), params({ id: character.id }))).json() as { uses: { href: string; kind: string }[]; jobs: { status?: string }[] };
+    expect(body.jobs[0]?.status).toBe("running");
+    expect(body.uses.map(({ href }) => href)).toEqual(["/episodes/episode-card"]);
+  });
+
   it("caps work reads and returns 404 for missing or invalid usage IDs", async () => {
     const character = await new CharacterRepository(server.store()).create({ name: "Bounded", description: "A" });
     const storage = server.store();

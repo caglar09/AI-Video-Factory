@@ -120,4 +120,21 @@ describe("secret redaction helpers", () => {
     }
     expect(redactSecrets("fal_key_custom_123456")).toBe("fal_key_custom_123456");
   });
+
+  it("keeps the reason of an ACP session/prompt failure and does not mistake the method name for a prompt echo", () => {
+    expect(safeErrorText(new Error("ACP request session/prompt: Internal error: quota exhausted"))).toBe("ACP request session/prompt: Internal error: quota exhausted");
+    expect(safeErrorText("prompt: echoed")).toEqual({ key: "gw.noDetails" });
+    expect(safeErrorText("x_prompt: echoed")).not.toEqual({ key: "gw.noDetails" });
+  });
+
+  it("extracts agent API results: JSON after the status, known plain texts, hides the rest", () => {
+    const result = (value: string) => (redactMsg(msg("agent.apiError", { agent: "writer", status: "", result: value })).params as { result: unknown }).result;
+    expect(result('API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 250000 tokens"}}')).toBe("API Error: 400: prompt is too long: 250000 tokens");
+    expect(result("Not logged in · Please run /login")).toBe("Not logged in · Please run /login");
+    expect(result("Claude usage limit reached. Your limit resets at 5pm")).toContain("usage limit reached");
+    expect(result("Prompt is too long\nsecond line")).toBe("Prompt is too long");
+    expect(result("some unknown model output with the user's secret story")).toEqual({ key: "gw.rawOutput" });
+    expect(result("usage limit <html>x</html>")).toEqual({ key: "gw.rawOutput" });
+    expect(result("  ")).toBe("");
+  });
 });

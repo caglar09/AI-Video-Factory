@@ -68,6 +68,9 @@ export async function scoreCharacterImage(
   };
 }
 
+/** Kimlik kartı görselleri önce gelir: referans sayısı sınırlandığında (en çok 3) kullanıcı fotoğrafları kartı dışarı itmesin. */
+const refIdsOf = (referenceItemIds: string[], card: IdentityCard) => [...new Set([...cardItemIds(card), ...referenceItemIds])];
+
 async function imagesFor(store: AssetStore, ids: string[]): Promise<{ items: GalleryItem[]; images: AgentImage[] }> {
   const all = await listGallery(store);
   const byId = new Map(all.map((item) => [item.id, item]));
@@ -138,7 +141,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
         const character = await characters.get(input.characterId);
         const card = await characters.getIdentityCard(input.characterId);
         if (!character || !card) throw new LocalizedError(msg("err.character.notFound", { id: input.characterId }));
-        const ids = [...character.referenceItemIds, ...cardItemIds(card)];
+        const ids = refIdsOf(character.referenceItemIds, card);
         await imagesFor(deps.store, ids);
         state.input.referenceItemIds = [...new Set(ids)];
       },
@@ -170,7 +173,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
           let bestScores = progress.scores;
           let bestPassed = progress.passed ?? false;
           const basePrompt = `${character.name}: ${character.description}. Distinctive features: ${character.distinctive.join(", ") || character.description}. ${slot.prompt}. Keep the same character identity, face, hair, colors and clothing.`;
-          const refs = await imagesFor(deps.store, [...character.referenceItemIds, ...cardItemIds(card)]);
+          const refs = await imagesFor(deps.store, refIdsOf(character.referenceItemIds, card));
           const saveProgress = async () => {
             allProgress = { ...slotProgressOf(state), [slot.id]: progress };
             state.input.identityProgress = allProgress;
@@ -208,6 +211,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
                   const order = refs.items.map((item, i) => i).sort((a, b) => Number(cardIds.has(refs.items[b]!.id)) - Number(cardIds.has(refs.items[a]!.id))).slice(0, limit);
                   sendItems = order.map((i) => refs.items[i]!);
                   sendImages = order.map((i) => refs.images[i]!);
+                  log?.({ stage: "generate", level: "info", text: msg("log.character.refsTrimmed", { used: String(limit), total: String(refs.images.length) }) });
                 }
               }
               const request = {

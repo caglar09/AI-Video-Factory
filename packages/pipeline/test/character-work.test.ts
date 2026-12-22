@@ -366,4 +366,32 @@ describe("character identity work", () => {
     await runWork(s, work, module, { until: "references" });
     await expect(runWork(s, work, module, { only: "generate" })).rejects.toThrow("sadakat puanı");
   });
+
+  it("puts identity-card images before the user's photos when only three references fit, and logs a trimmed reference list", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("Card first");
+    const seed = await new ProjectRepo(s).createWork(project.id, "character", {});
+    const refs = [];
+    for (const byte of [101, 102, 103, 104]) refs.push((await addGalleryItem(s, new Uint8Array([byte]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: seed.id, stage: "generate" }, characterIds: [], tags: [] })).id);
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue jacket", referenceItemIds: refs });
+    gateAgent.mockImplementation(async (input) => ({ data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0, durationMs: 1 }));
+    let sequence = 0;
+    const sent: number[][] = [];
+    const generate = vi.fn(async (request: { refs?: { bytes: Uint8Array }[] }) => {
+      sent.push((request.refs ?? []).map((ref) => ref.bytes[0]!));
+      const key = `assets/card-first/${sequence++}.png`;
+      await s.put(key, new Uint8Array([sequence]));
+      return { providerId: "fake:image", costMicros: 1, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+    const work = await new ProjectRepo(s).createWork(project.id, "character", CharacterWorkInput.parse({ characterId: character.id, budgetUsd: 2 }));
+    const log = vi.fn();
+    const module = CharacterWorkModule({ store: s, gateway: { generate, refLimit: async () => 2 } as unknown as Pick<MediaGateway, "generate">, onAgentResult: vi.fn() });
+    await runWork(s, work, module, { until: "references" });
+    await module.stages.generate!(work, { signal: undefined, log });
+    // İlk kare yalnızca kullanıcı fotoğraflarıyla; sonrakilerde önce kart görseli gelir.
+    expect(sent[0]).toEqual([101, 102]);
+    expect(sent[1]![0]).toBe(1);
+    expect(sent.every((bytes) => bytes.length <= 2)).toBe(true);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ text: expect.objectContaining({ key: "log.character.refsTrimmed" }) }));
+  });
 });

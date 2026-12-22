@@ -332,7 +332,7 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     }), { only: "prompt" })).rejects.toThrow();
     expect(promptFailWork.lastError).toMatchObject({ stage: "prompt", model: "claude-haiku-5-5", text: { key: "agent.apiError" } });
     expect(promptFailWork.lastError?.message).toContain("503");
-    expect(promptFailWork.lastError?.message).toContain("ayrıntı yok");
+    expect(promptFailWork.lastError?.message).toContain("ayrıntı gizlendi");
     expect(JSON.stringify(promptFailWork.lastError)).not.toContain("opaque provider response");
     expect(promptFailWork.activity?.some((entry) => entry.level === "error" && entry.text?.key === "log.work.agentFailed")).toBe(true);
   });

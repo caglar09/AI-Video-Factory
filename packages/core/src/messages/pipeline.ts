@@ -537,6 +537,7 @@ export const PIPELINE_MESSAGES = {
   "err.character.badPack": { tr: "Geçersiz karakter çizim stili: {pack}", en: "Invalid character drawing style: {pack}" },
   "err.character.referencePayload": { tr: "Karakter kimlik kartı görsel referansları geçersiz", en: "Character identity-card image references are invalid" },
   "err.character.referenceImageMissing": { tr: "Kimlik kartı görseli bulunamadı: {id}", en: "Identity-card image not found: {id}" },
+  "log.character.refsTrimmed": { tr: "Referans görseller {used}/{total} ile sınırlandı: yönlendirmedeki ilk model bu kadarını kabul ediyor. Sınırı daha düşük yedek modeller bu istekte atlanır.", en: "Reference images limited to {used} of {total}: the first routed model accepts that many. Fallback models with a lower limit are skipped for this request." },
   "err.character.gateUnscored": { tr: "Referanslı görsel için sadakat puanı üretilemedi", en: "Could not score fidelity for a referenced image" },
   "err.character.qualityGate": { tr: "Kimlik kartı görseli kapıyı geçemedi: {slot}", en: "Identity-card image did not pass the gate: {slot}" },
   "err.character.cardIncomplete": { tr: "Kimlik kartı eksik; tüm görünüş, ifade ve pozlar tamamlanmalı", en: "Identity card is incomplete; all views, expressions and poses are required" },
