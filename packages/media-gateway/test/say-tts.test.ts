@@ -149,7 +149,14 @@ describe("SayTtsAdapter", () => {
   it("hız verilmezse -r bayrağı eklemez ve varsayılan platformu kullanır", async () => {
     mockSaySuccess();
     const adapter = new SayTtsAdapter({ voice: "Daniel" });
-    await adapter.generate({ capability: "tts", quality: "standard", text: "Hello", language: "en" }, ctx);
+    // Platform verilmediğinde process.platform okunur; test her işletim sisteminde macOS'taymış gibi koşar.
+    const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+    try {
+      await adapter.generate({ capability: "tts", quality: "standard", text: "Hello", language: "en" }, ctx);
+    } finally {
+      Object.defineProperty(process, "platform", platform);
+    }
     const args = mocked.spawn.mock.calls[0]![1] as string[];
     expect(args).not.toContain("-r");
     expect(args).toContain("Daniel");
