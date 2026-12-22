@@ -8,7 +8,7 @@ import { collectRunningAndLocked, workTitle } from "./projects";
 import { bankJobHref } from "./bank-job-link";
 import { episodeBusy, forgetJob, getJob, repo, store, workDirOf } from "./server";
 import { cardState } from "./card-state";
-import { explainWorkFailure, workErrorSummaryText } from "./work-failure";
+import { explainStoredFailure } from "./work-failure";
 
 const ACTIVITY_TAIL = 12;
 
@@ -175,20 +175,9 @@ export async function deleteHubItems(locale: Locale, targets: readonly HubDelete
 async function failureOf(
   storage: ReturnType<typeof store>,
   record: { id: string; projectId?: string },
-  failure: { at: string; stage: string; message: string; text?: import("@ys/core").Msg; provider?: string },
+  failure: Parameters<typeof explainStoredFailure>[0],
   locale: Locale,
 ) {
-  const attempts = await readAttempts(storage, attemptsKey(record));
-  const matching = attempts?.filter((entry) => entry.stage === failure.stage && entry.at <= failure.at && (entry.outcome === "failed" || entry.outcome === "budget")) ?? [];
-  const last = matching.at(-1);
-  if (!last) return { error: workErrorSummaryText(failure, locale) };
-  const explanation = explainWorkFailure({
-    httpStatus: last.httpStatus,
-    code: last.outcome === "budget" ? "budget" : last.code,
-    stage: last.stage,
-    service: last.providerId ?? failure.provider,
-    reason: last.message,
-    repeated: matching.some((entry) => entry.id !== last.id && entry.providerId === last.providerId && entry.code === last.code),
-  }, locale);
-  return { error: explanation.sentence, failureAction: explanation.action };
+  const { sentence, action, button } = explainStoredFailure(failure, await readAttempts(storage, attemptsKey(record)), locale);
+  return { error: sentence, failureAction: action, failureButton: button };
 }

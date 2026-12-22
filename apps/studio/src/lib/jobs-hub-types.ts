@@ -1,5 +1,5 @@
 import type { CardState } from "./card-state";
-import type { FailureAction } from "./work-failure";
+import type { FailureAction } from "../ui/kit/failure-line";
 import type { WorkKindId } from "@ys/core";
 import type { WorkActivityEntry, WorkStatusId } from "@ys/pipeline/light";
 
@@ -24,6 +24,8 @@ export interface HubItem {
   status: WorkStatusId;
   cardState?: CardState;
   failureAction?: FailureAction;
+  /** Eylemin ekranda yazan düğmesi (§10.4). */
+  failureButton?: string;
   projectIds?: string[];
   title: string;
   projectId?: string;

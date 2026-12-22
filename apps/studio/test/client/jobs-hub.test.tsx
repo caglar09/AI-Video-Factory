@@ -447,3 +447,35 @@ describe("jobs indicator", () => {
     expect(container.querySelector("a")).toBeNull();
   });
 });
+
+it("filters by project and gives each failure its own button and target", async () => {
+  const failure = (id: string, over: Partial<HubItem>) => item(id, { status: "error", cardState: "error", projectId: "p", ...over });
+  const items = [
+    failure("model", { failureAction: "other-model", failureButton: "Başka modelle dene" }),
+    failure("video", { kind: "video", href: "/episodes/video", failureAction: "other-model", failureButton: "Tarifi değiştir" }),
+    failure("key", { failureAction: "connections", failureButton: "Bağlantılarda düzelt" }),
+    failure("chain", { failureAction: "models", failureButton: "Görev modellerini aç" }),
+    failure("disk", { failureAction: "wait", failureButton: "Nedenini gör", logHref: "/log#activity" }),
+    failure("bare", { failureAction: "wait", failureButton: "Nedenini gör", logHref: undefined }),
+    failure("retry", { failureAction: "retry", failureButton: "Tekrar dene" }),
+    item("halt", { cardState: "stopped", draftReason: "abandoned" }),
+  ];
+  const fetch = vi.fn(async (_url: string) => json({ ...hub(items), projects: [{ id: "p 1", name: "Mavi" }] }));
+  vi.stubGlobal("fetch", fetch);
+  renderIn(<JobsBoard />);
+  const target = async (id: string, name: string) => {
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(`Job ${id}`) }));
+    return screen.getByRole("link", { name }).getAttribute("href");
+  };
+  expect(await target("model", "Başka modelle dene")).toBe("/create/photo?project=p&fromWork=model");
+  expect(await target("video", "Tarifi değiştir")).toBe("/episodes/video");
+  expect(await target("key", "Bağlantılarda düzelt")).toBe("/settings/agents");
+  expect(await target("chain", "Görev modellerini aç")).toBe("/settings/agents");
+  expect(await target("disk", "Nedenini gör")).toBe("/log#activity");
+  expect(await target("bare", "Nedenini gör")).toBe("/projects/p/works/bare");
+  expect(await target("retry", "Tekrar dene")).toBe("/projects/p/works/retry");
+  expect(await target("halt", tr("jobs.hub.open"))).toBe("/projects/p/works/halt");
+  expect(screen.getAllByText("Durdu").length).toBeGreaterThan(0);
+  fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p 1" } });
+  await waitFor(() => expect(fetch.mock.calls.at(-1)![0]).toContain("project=p%201"));
+});

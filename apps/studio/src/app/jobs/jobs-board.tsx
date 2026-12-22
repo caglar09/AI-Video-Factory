@@ -7,6 +7,7 @@ import { HUB_DELETABLE, HUB_DELETE_MAX, HUB_FILTERS, HUB_LIMIT, HUB_LIMIT_MAX, t
 import type { MessageKey } from "../../lib/i18n";
 import { resolveStageLabel, tryAnotherModelHref } from "../../lib/work-failure";
 import { ActivityLine } from "../../ui/activity-log";
+import { CONNECTIONS_HREF, TASK_MODELS_HREF } from "../../ui/kit/links";
 import { StatusChip } from "../../ui/status-chip";
 import { useI18n } from "../locale-provider";
 
@@ -191,7 +192,8 @@ function JobDetail({ item, outside, busy, onDelete }: { item: HubItem; outside: 
   const { t } = useI18n();
   const [confirm, setConfirm] = useState(false);
   const action = item.failureAction;
-  const href = action === "connections" ? "/settings/agents"
+  const href = action === "connections" ? CONNECTIONS_HREF
+    : action === "models" ? TASK_MODELS_HREF
     : action === "wait" ? item.logHref ?? item.href
       : action === "other-model" && item.projectId && item.kind !== "video"
         ? tryAnotherModelHref({ ...item, projectId: item.projectId }) : item.href;
@@ -201,7 +203,7 @@ function JobDetail({ item, outside, busy, onDelete }: { item: HubItem; outside: 
     <p className="text-sm">{summaryLine(item, t)}</p>
     {item.status === "stalled" && <p className="text-sm text-muted">{t("jobs.hub.stalledHelp")}</p>}
     {item.status === "waiting" && <p className="text-sm text-muted">{t("jobs.hub.waitingHelp")}</p>}
-    <div className="flex flex-wrap gap-3 text-sm"><Link className="btn-primary px-3 py-1.5" href={href}>{t(action ? `job-failure.hub.action.${action}` : "jobs.hub.open")}</Link>{item.logHref && <Link className="text-accent underline" href={item.logHref}>{t("jobs.hub.openLog")}</Link>}</div>
+    <div className="flex flex-wrap gap-3 text-sm"><Link className="btn-primary px-3 py-1.5" href={href}>{item.failureButton ?? t("jobs.hub.open")}</Link>{item.logHref && <Link className="text-accent underline" href={item.logHref}>{t("jobs.hub.openLog")}</Link>}</div>
     {onDelete && (confirm
       ? <div role="alertdialog" aria-label={t("work.delete")} className="grid gap-2 rounded-xl border border-bad/50 p-3 text-sm"><p>{t(item.kind === "game-asset" ? "work.delete.askAtlas" : "work.delete.ask", { title: item.title })}</p><div className="flex justify-end gap-2"><button type="button" className="btn-ghost px-3 py-1" disabled={busy} onClick={() => setConfirm(false)}>{t("home.delete.no")}</button><button type="button" className="btn bg-bad px-3 py-1 text-white hover:brightness-110" disabled={busy} autoFocus onClick={() => void onDelete().then(() => setConfirm(false))}><Trash2 size={14} /> {t("home.delete.yes")}</button></div></div>
       : <button type="button" className="btn-ghost inline-flex w-fit items-center gap-1.5 px-3 py-1.5 text-xs hover:text-bad" onClick={() => setConfirm(true)}><Trash2 size={14} /> {t("work.delete")}</button>)}

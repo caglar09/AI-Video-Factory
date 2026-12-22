@@ -42,4 +42,17 @@ it("shows filtered activity for old jobs with no attempt file", () => {
   expect(screen.getByText(/Bu iş eski sürümde yapıldı/)).toBeTruthy();
   expect(screen.getByText(/old error/)).toBeTruthy();
   expect(screen.queryByText(/old info/)).toBeNull();
+  cleanup();
+  render(<LocaleProvider locale="en"><AttemptTable attempts={null} activity={[info, error]} /></LocaleProvider>);
+  expect(screen.getByText("This job ran on an earlier version that did not record attempts.")).toBeTruthy();
+  expect(screen.getByText(/old info/)).toBeTruthy();
+  cleanup();
+  render(<LocaleProvider locale="en"><AttemptTable attempts={null} /></LocaleProvider>);
+  expect(screen.getByRole("list").children).toHaveLength(0);
+});
+
+it("offers nothing to copy when no attempt matches", () => {
+  render(<LocaleProvider locale="en"><TechnicalLog attempts={[{ ...attempt, outcome: "ok" }]} onlyErrors /></LocaleProvider>);
+  expect(screen.getByText("There are no attempts to show.")).toBeTruthy();
+  expect((screen.getByRole("button", { name: "Copy" }) as HTMLButtonElement).disabled).toBe(true);
 });

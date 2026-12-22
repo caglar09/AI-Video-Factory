@@ -2,6 +2,9 @@
 
 import { useI18n } from "../../app/locale-provider";
 import type { Locale, Translate } from "../../lib/i18n";
+import { money } from "../../lib/money";
+
+export { money };
 
 /** Sunucunun tahmini. priceKnown false ise usd yalnız fiyatı bilinen kısımdır (yoksa null). */
 export interface Estimate {
@@ -13,12 +16,6 @@ export interface Estimate {
   ceiling?: boolean;
   /** Tutar sıfırken neden sıfır olduğu. */
   paidBy?: "subscription" | "local";
-}
-
-/** Dolar tutarı, dilin ondalık işaretiyle: "$0,40", "$0.40". */
-export function money(usd: number, locale: Locale): string {
-  const digits = new Intl.NumberFormat(locale === "tr" ? "tr-TR" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return `$${digits.format(usd)}`;
 }
 
 /** Tahminin cümlesi. Bilinen tutar ile fiyat bildirmeyen servis ayrı yazılır; bilinmeyene "$0", "ücretsiz" ya da "en çok" denmez. */

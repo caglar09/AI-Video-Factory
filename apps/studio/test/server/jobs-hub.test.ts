@@ -418,7 +418,7 @@ it("serves redacted logs and downloads, keeps legacy activity, and applies a pro
   legacy.activity = [{ at: "t", stage: "generate", level: "error", msg: "old error Bearer legacy-token" }];
   await projects.saveWork(legacy);
   const failed = await projects.createWork(project.id, "photo", { prompt: "fixture" });
-  failed.lastError = { stage: "generate", message: "failed", at: "2026-12-22T09:00:00.000Z" };
+  failed.lastError = { stage: "generate", message: "failed", text: { key: "gw.http", params: { status: 401, url: "https://x", body: "no" } }, at: "2026-12-22T09:00:00.000Z" };
   await projects.saveWork(failed);
   await putJson(storage, `projects/${project.id}/works/${failed.id}/attempts.json`, [
     { id: "a", at: failed.lastError.at, stage: "generate", durationMs: 20, outcome: "failed", httpStatus: 401, providerId: "Demo", raw: "Bearer hidden-token https://x/v1?key=hidden-key prompt: private-prompt" },
@@ -440,5 +440,31 @@ it("serves redacted logs and downloads, keeps legacy activity, and applies a pro
   expect(first.items[0].id).not.toBe(next.items[0].id);
   const hub = await hubLib.loadJobsHub("en", "all", NOW, HUB_LIMIT, project.id);
   expect(hub.items.map(({ id }) => id).sort()).toEqual([failed.id, legacy.id].sort());
-  expect(hub.items.find(({ id }) => id === failed.id)).toMatchObject({ cardState: "error", error: "Demo rejected the key", failureAction: "connections" });
+  expect(hub.items.find(({ id }) => id === failed.id)).toMatchObject({ cardState: "error", error: "Demo rejected the key", failureAction: "connections", failureButton: "Fix in Connections" });
+});
+
+it("shows a stopped job and a stopped video as stopped after Studio restarts, and groups works outside projects", async () => {
+  resetStudio(); hubLib.resetJobsHubCache();
+  const projects = new ProjectRepo(server.store());
+  const project = await projects.create("Durdurulan");
+  const stopped = await projects.createWork(project.id, "photo", { prompt: "fixture" });
+  Object.assign(stopped, { stoppedAt: "2026-12-22T09:30:00.000Z", lastError: { stage: "generate", message: "SIGTERM", at: "2026-12-22T09:30:00.000Z" } });
+  await projects.saveWork(stopped);
+  const loose = await projects.createWork((await getInboxProject(server.store())).id, "photo", { prompt: "serbest" });
+  const episode = (id: string, over: object) => server.repo().save({ id, createdAt: "2026-12-01T00:00:00.000Z", input: BASE_INPUT, done: { style: "t" }, agentCostUsd: 0, ...over } as EpisodeState);
+  await episode("ep-stopped", { stoppedAt: "2026-12-22T09:30:00.000Z" });
+  await episode("ep-broken", { lastError: { stage: "story", message: "boom", at: "2026-12-22T09:30:00.000Z" } });
+
+  const hub = await hubLib.loadJobsHub("tr", "all", NOW, 5000);
+  const find = (id: string) => hub.items.find((item) => item.id === id)!;
+  expect(find(stopped.id)).toMatchObject({ status: "draft", cardState: "stopped", draftReason: "abandoned" });
+  expect(find(stopped.id)).not.toHaveProperty("error");
+  expect(find("ep-stopped")).toMatchObject({ status: "draft", cardState: "stopped", draftReason: "abandoned" });
+  expect(find("ep-broken")).toMatchObject({ cardState: "error", error: "boom", failureAction: "retry", failureButton: "Tekrar dene" });
+
+  const inbox = await hubLib.loadJobsHub("tr", "all", NOW, 5000, "projesiz");
+  expect(inbox.items.map(({ id }) => id)).toEqual(expect.arrayContaining([loose.id, "ep-stopped"]));
+  expect(inbox.items.some(({ id }) => id === stopped.id)).toBe(false);
+  const res = await hubRoute.GET(new Request(`http://127.0.0.1:3203/api/jobs/hub?project=${project.id}`, { headers: TR }));
+  expect((await res.json()).items.map(({ id }: { id: string }) => id)).toEqual([stopped.id]);
 });
