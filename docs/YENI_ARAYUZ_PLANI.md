@@ -719,7 +719,7 @@ Bugünkü her özellik ve form alanı burada. "Yeni yeri" bir ekranla ve fazla b
 | Model listesi yenileme | `apps/studio/src/app/models/model-refresh.tsx:57` | Görev modelleri, "Model listesini yenile" bağlantısı | F27 |
 | Fiyatlar, Maliyetler, Kurallar, Dersler, Geliştirici araçları | `apps/studio/src/app/settings/pricing/page.tsx`, `apps/studio/src/app/settings/costs/page.tsx`, `apps/studio/src/app/settings/rules/page.tsx`, `apps/studio/src/app/settings/lessons/page.tsx`, `apps/studio/src/app/settings/dev-tools/page.tsx` | Aynı içerik, yeni Ayarlar düzeninde | F26 |
 | Sürüm bildirimi | `apps/studio/src/lib/update.ts` | Ayarlar menüsünün altında "Yeni sürüm: x.y.z" ve Ayarlar bağlantısında nokta | F26 |
-| Yetenek dosyaları (`/skills/…`) | `apps/studio/src/app/skills` | Aynı adres; Geliştirici araçları sayfasından bağlantı | F28 |
+| Yetenek dosyaları (`/skills/…`) | `apps/studio/src/app/skills` | Aynı adres; MCP sayfasından bağlantı | F26M |
 
 ## 6. Tasarımda olmayan özelliklerin yeni hali
 
@@ -1137,6 +1137,36 @@ Denemeler ▾   Teknik log ▾   Künye ▾
 - **Metin:** "Kaydet ve dene" / "Save and test"; "Terminalden ayarlı, buradan değişmez" / "Set in the terminal, not editable here".
 - **API:** **Var** (`config`, `test`, `openai-providers`, `probe`, `acp`, `discover`, `comfy-workflows`). Anahtar geri okunmaz; yalnız "kayıtlı" bilgisi gelir. ACP komut izni (`YS_ACP_COMMANDS`) kuralı aynen kalır.
 - **Faz ve kabul:** F26. Bugünkü her alan pencerede bulunur; uyarılar düz cümle ve tek düğme; anahtar hiçbir cevapta geri dönmez (var olan test korunur).
+
+### 6.21 MCP sayfası: durum, kurulum, araçlar (kullanıcı isteği, tasarımda yok)
+
+- **Bugün:** MCP sunucusu yalnız terminalde ve README'de var. Kurulu mu, çalışıyor mu, bir ajan bağlanmış mı Stüdyo'dan görünmüyor.
+- **Yeni yeri:** `/settings/mcp`, sol menüde "MCP". Sayfanın ilk cümlesi: "Claude, Codex gibi yapay zekâ programları Stüdyo'yu buradan kullanır."
+- **"Çalışıyor mu" ne demek:** varsayılan yolda (stdio) sürekli açık bir sunucu yoktur; bağlanan program onu kendisi başlatır. Sayfa bu yüzden kalıcı "kapalı" uyarısı vermez. Durum üç ayrı bilgidir: sunucu denenince açılıyor mu, programlara eklenmiş mi, en son kim kullandı.
+
+```
+┌ MCP ──────────────────────────────────────────────────┐
+│ Durum                                       [Dene]    │
+│  ✓ Sunucu açılıyor, 39 araç hazır     2 dk önce       │
+│  Claude Code   ✓ Ekli                                 │
+│  Codex         Ekli değil             [Nasıl eklenir] │
+│  Son kullanan  Claude Code, 14:20, "Video listesi"    │
+├ Kurulum ──────────────────────────────────────────────┤
+│  [Claude Code] [Codex] [Cursor] [Başka program]       │
+│  1. Bu komutu terminale yapıştır      [Kopyala]       │
+│  2. Programı kapatıp aç                               │
+│  3. Buraya dön, "Dene"ye bas                          │
+│  İzinler ▾   Adresle bağlan ▾   Sorun mu var? ▾       │
+├ Skill'ler ────────────────────────────────────────────┤
+│  9 skill, 1 tanesi eski               [Komutu kopyala]│
+├ Araçlar (39) ▾  ne yapar, para harcatabilir mi        │
+└───────────────────────────────────────────────────────┘
+```
+
+- **Kurulum:** komutlar bu bilgisayardaki gerçek klasörle hazır gelir. "İzinler" açılırında harcama sınırı, dosya okunabilecek klasörler ve dil seçilir; seçim **yalnız kopyalanan komuta** yazılır. Bu sınırlar bugünkü gibi yalnız sunucuyu başlatan ortamdan okunur, Stüdyo onları kaydetmez ve değiştirmez.
+- **Adresle bağlan (HTTP):** komut yer tutucuyla gelir (`<uzun-bir-anahtar>`); Stüdyo anahtarı üretmez, sormaz, göstermez.
+- **Sınır:** Stüdyo başka programın ayar dosyasını değiştirmez, sunucuyu arka planda açık tutmaz, MCP aracı çalıştırmaz.
+- **API ve güvenlik:** §7.19. **Faz:** F26M.
 
 ## 7. Veri ve API tasarımı
 
@@ -1573,6 +1603,16 @@ Neden: not, listeden daha belirli bir istektir. "Hiçbiri" ise para harcamama ka
 - Not Önizleme'de değiştirilmez: yeni not bütün planı, kareleri ve klipleri baştan kurardı. Tek çekim için not `redraw` {note} ile verilir; not o çekimin kare ve hareket tarifine eklenir.
 - Ses, dil ya da senaryo değişirse çekim planı yeniden yazılır. Not yine uygulanır, çekim çekim yapılan değişiklikler gider; düğme bunu önceden söyler.
 
+### 7.19 MCP durumu
+
+- `GET /api/mcp` → `{lastTest, clients: [{id, state: "added"|"other-folder"|"missing"|"unknown"}], http: {port, listening}, lastUse, skills: {total, installed, stale}, install}`. Hiçbir süreç başlatmaz.
+- `POST /api/mcp/test` → sunucuyu bir kez stdio ile açar, `initialize` ve `tools/list` yapar, kapatır; `{ok, tools, ms, error}`. Komut sabittir, istekten komut ya da argüman alınmaz; kabuk kullanılmaz; en çok 20 saniye sürer, bitince alt süreç ağacı kapanır; aynı anda tek deneme çalışır. Araç çağrılmaz, yani para harcanmaz. Hata metni `redactSecrets`'ten geçer.
+- Programa ekli mi: Claude Code için `~/.claude.json`, Codex için `config.toml` sunucuda okunur. Yalnız bizim kaydın var olup olmadığı ve klasörünün eşleşip eşleşmediği döner; dosyanın öteki içeriği, ortam değişkenleri ve yollar ne cevaba ne günlüğe girer. Dosya yoksa ya da okunamazsa "bilinmiyor". Örnek: `packages/pipeline/src/dev-tools.ts` `devToolStatus`.
+- Son kullanan: MCP sunucusu her araç çağrısında `.data/mcp/activity/` altına kendi oturum dosyasını yazar: program adı, araç adı, zaman, sonuç. **Girdi ve cevap yazılmaz.** Yazılamazsa araç çağrısı etkilenmez. Son 20 oturum tutulur.
+- HTTP açık mı: `127.0.0.1`'deki ayarlı kapıya anahtarsız istek; 401 gelirse açık sayılır. Stüdyo anahtarı bilmez.
+- Araç listesi denemeden gelir; düz ad ve "para harcatabilir" işareti Stüdyo sözlüğündedir. Sözlükte olmayan araç kendi adıyla görünür; test, bütün araçların sözlükte olduğunu denetler.
+- Stüdyo `apps/mcp`'yi içe aktarmaz; ortak kod `@ys/pipeline/service` tarafında durur.
+
 ## 8. Ortak bileşenler
 
 Hepsi `apps/studio/src/ui/kit/` altında, Türkçe açıklama ve İngilizce dosya adıyla. Ekran fazları kendi kopyasını yazmaz; eksik özellik varsa bileşeni genişletir ve devir notuna yazar.
@@ -1651,7 +1691,7 @@ Hepsi yeni dosyadır ve `apps/studio/src/ui/kit/` altındadır. **Yazan faz:** `
 | `/library`, `/library/<öğe>` | 15, 03 | `kind`, `project`, `find`, `sort`, `character`, `style`, `series`, `select`; `ask` |
 | `/jobs` | 16 | `job`, `group`, `tab=logs` |
 | `/videos/<id>`, `/videos/<id>/<durak>` | 08–11 | durak: `script`, `cast`, `preview`, `done`, `edit` (kurgu), `analysis`, `shorts`, `details` |
-| `/settings/connections`, `/settings/models`, `/settings/pricing`, `/settings/costs`, `/settings/rules`, `/settings/lessons`, `/settings/dev-tools` | 17, 18 ve kalanı | `service` |
+| `/settings/connections`, `/settings/models`, `/settings/pricing`, `/settings/costs`, `/settings/rules`, `/settings/lessons`, `/settings/mcp`, `/settings/dev-tools` | 17, 18 ve kalanı | `service` |
 
 `/videos/<id>` etkin durağa yönlenir. **`/` adresinde `q`, `series`, `queue`, `page` sorgu adları kullanılmaz:** bugün bunlar kalıcı (308) yönlendirmeyle `/videos`'a gidiyor (`apps/studio/next.config.ts:17`) ve tarayıcılar bunu önbelleğinde tutuyor olabilir.
 
@@ -1781,7 +1821,7 @@ Yönlendirme, hedef ekran hazır olunca açılır: `/create/*` araç panelleri b
 - Yalnız elle denemede, fazın gerektirdiği kadar, **yazı üretimi** CLI üzerinden canlı denenebilir (abonelikli Claude ya da ACP; ücretli API anahtarıyla değil). Deneme örnek veri kökünde yapılır, köke `.env` ve `secrets.json` konmaz ve komut senaryoda durdurulur; ses, kadro ve sonrası çalıştırılmaz. Kullanılan komut kanıt klasörüne yazılır.
 - Gerçek `.data`, `secrets.json` ve `.env` açılmaz.
 - Metin TR ve EN olarak sözlükte; bileşende gömülü metin yok. Kod açıklamaları Türkçe.
-- Bir form alanı, komut ya da MCP aracı değişince ilgili `skills/*/SKILL.md` güncellenir, `pnpm skills:build` çalışır.
+- **MCP, CLI ve skill uyumu (kullanıcı isteği).** Her faz kendi değişikliğinin bunlara etkisini arar ve düzeltmeyi aynı PR'a koyar; F28'e bırakmaz. Etki sayılanlar: form alanı, durak ya da onay kapısı, eylem, durum adı, API ucu, adres, komut, araç, kaynak, şema, varsayılan değer. MCP aracı ya da şeması değişince `apps/mcp` testleri, komut değişince CLI testleri, davranış değişince ilgili `skills/*/SKILL.md` güncellenir ve `pnpm skills:build` çalışır. Var olan araç ve komutlar eski girdilerle çalışmaya devam eder; bozulacaksa durup sorulur. Devir notuna "MCP/CLI/skill etkisi" satırı yazılır, etki yoksa "yok" ve nedeni. PR incelemesi bu satırı koddan doğrular. Yalnız ekran anlatımı (`avf-browser-operator`) F28'de toplu yenilenir.
 - README değişirse iki dil birden.
 - Başka fazın alanına taşan sorun düzeltilmez, devir notuna yazılır. Kendi fazını engelliyorsa en küçük düzeltme yapılır ve not edilir.
 - Boş düğme bırakılmaz. Hedefi henüz hazır değilse bugünkü ekrana bağlanır ve devir notuna yazılır.
@@ -1801,6 +1841,7 @@ Beklenen görsel farklar: …
 Geçici bağlantılar: … → hangi faz değiştirecek
 Plandan sapmalar ve nedeni: …
 Bilinen sorunlar: …
+MCP/CLI/skill etkisi: … (yoksa "yok" ve nedeni)
 ```
 
 **Büyüklük ölçüsü.** Küçük: birkaç dosya. Orta: tek ekran ya da tek veri konusu. Büyük: bir oturumu doldurur. Çok büyük: bölme noktasından ikiye ayrılması beklenir. Zorluk, yanlış yapılırsa veri ya da var olan davranış bozulur mu sorusuna göredir.
@@ -1815,7 +1856,7 @@ Bilinen sorunlar: …
 | 3 | F9 | Panellerin temeli |
 | 4 | F10 | Stüdyo ve ilk panel |
 | 5 | F11, F12, F13, F14, F16, F22, F24, F25, F26 | Ayrı ekranlar. F11 ile F12 "Videoda kullan"da buluşur: F11 önce |
-| 6 | F15, F17, F18, F19, F23, F27 | Ekranların devamı |
+| 6 | F15, F17, F18, F19, F23, F26M, F27 | Ekranların devamı |
 | 7 | F20, sonra F21 | F19'dan sonra |
 | 8 | F28 | Kapanış |
 
@@ -1842,6 +1883,8 @@ flowchart LR
   F3 --> F22 --> F23
   F3 --> F25
   F4 --> F26 --> F27
+  F3 --> F26M
+  F26 --> F26M
 ```
 
 ### 11.3 Faz ayrıntıları
@@ -3248,6 +3291,54 @@ flowchart LR
 
 **Devir notu:** `docs/yeni-arayuz/devir/F26.md`. Ortak başlıklara ek olarak: Alan eşleme listesi, uyarı kuralları, servis kimlikleri (`?service=`).
 
+### F26M. MCP sayfası
+
+**Amaç.** MCP'nin durumunu görmek ve kurulumu Stüdyo'daki talimatla yapmak.
+
+**Bağımlılık:** F3, F26 (araç listesi F2 ve F3'te son hâlini alır). **Zorluk:** Orta. **Büyüklük:** Orta. Kapı: 3229. Kanıt klasörü: `F26M`.
+
+**Dokunulacak dosyalar**
+
+- `apps/studio/src/app/settings/layout.tsx`
+- `apps/mcp/src/server.ts`
+- `skills/avf-cli-and-mcp/SKILL.md`, `skills/avf-settings-and-models/SKILL.md`
+- `README.md`, `README-TR.md`
+- yeni: `apps/studio/src/app/settings/mcp/page.tsx`, `mcp-view.tsx`, `apps/studio/src/app/api/mcp/route.ts`, `apps/studio/src/app/api/mcp/test/route.ts`, `packages/pipeline/src/mcp-status.ts`
+
+**Adımlar**
+
+1. `mcp-status.ts`: program kaydı, skill durumu, son kullanım, kurulum komutları (§7.19).
+2. MCP sunucusu oturum kaydını yazsın.
+3. İki uç ve sayfa (§6.21).
+4. Kurulum komutlarının tek kaynağı bu modül olsun; README ve skill metni onunla aynı mı diye test ekle. Skill'deki kayıt komutunda bugün `--silent` eksik; README'deki doğru.
+5. Komutlar Windows, macOS ve boşluklu klasör adıyla doğru tırnaklansın.
+
+**Testler**
+
+- `packages/pipeline/test/mcp-status.test.ts`: kayıt var, yok, başka klasör, bozuk dosya; öteki sunucuların adı ve anahtarı cevapta yok
+- `apps/mcp/test`: oturum kaydında girdi yok, yazma hatası çağrıyı bozmuyor
+- `apps/studio/test/server/mcp-api.test.ts` (sahte süreç): başarı, hata, zaman aşımı, ikinci eşzamanlı deneme
+- `apps/studio/test/client/mcp-view.test.tsx`
+
+**Kabul ölçütleri**
+
+- [ ] "Dene" örnek veri kökünde gerçek sunucuyu açıp araç sayısını gösteriyor, ardında süreç kalmıyor
+- [ ] Sayfadaki komutla Claude Code'a ekleme denenmiş (geçici bir `HOME` ile, kullanıcının ayarı değişmeden)
+- [ ] Hiçbir cevapta anahtar, başka sunucu adı ya da ayar dosyası içeriği yok
+- [ ] Hiç kurulum yokken sayfa ne yapılacağını tek bakışta söylüyor
+
+**1440 px karşılaştırması.** Tasarımı yok; 17'nin satır, boşluk ve düğme düzeni kullanılır.
+
+**Riskler**
+
+- Başka programın ayar biçimi değişebilir. Önlem: okunamazsa "bilinmiyor", hata değil
+
+**Görev metni**
+
+> Plan §6.21, §7.19 ve F26M'yi uygula. Başka programın ayar dosyasını değiştirme, içeriğini döndürme. MCP aracı çalıştırma. Ortak kurallar: §11.1.
+
+**Devir notu:** `docs/yeni-arayuz/devir/F26M.md`. Ortak başlıklara ek olarak: denenen programlar ve sürümleri.
+
 ### F27. Görev modelleri 18
 
 **Amaç.** Üç grup, tek ücretli yedek anahtarı, yerinde değiştirme, uzman ayrıntısı.
@@ -3305,7 +3396,7 @@ flowchart LR
 
 **Amaç.** Eski kodu kaldırmak, belgeleri ve yetenek dosyalarını yenilemek, bütün turu denetlemek ve dalı birleştirmeye hazırlamak.
 
-**Bağımlılık:** F1–F27'nin hepsi. **Zorluk:** Orta. **Büyüklük:** Büyük.
+**Bağımlılık:** F1–F27'nin ve F26M'nin hepsi. **Zorluk:** Orta. **Büyüklük:** Büyük.
 
 **Bölme noktası.** Doğrulama ve silme; belgeler; son tur ayrı oturumlar olabilir.
 
@@ -3333,7 +3424,8 @@ flowchart LR
 5. Dar ekran turu: 360, 768, 1100 px. Erişilebilirlik turu: yalnız klavye, ekran okuyucu adları, karşıtlık, azaltılmış hareket.
 6. İki dilde 18 ekranın karşılaştırması; sonuçlar `docs/yeni-arayuz/sonuc/`.
 7. Kullanıcının verisinin KOPYASIYLA tam tur: `ys backup`, kopya kök, bütün ekranlar. Kopyayı kullanıcı verir ya da izin verir.
-8. `pnpm typecheck`, `pnpm test:coverage`, `pnpm studio:build`; `main` ile son birleştirme denemesi.
+8. MCP, CLI ve skill son denetimi: bütün MCP araçlarını, kaynaklarını ve CLI komutlarını servis katmanı ve `skills/*/SKILL.md` ile satır satır karşılaştır. MCP sunucusunu örnek veri kökünde gerçekten başlat, araçları listele, okuma araçlarını ve üretim başlatmayan yazma araçlarını çağır. Skill'lerde anlatılan her ekran, düğme, adres, araç ve komut bugünkü hâliyle var mı bak. Sonuç kanıt klasörüne.
+9. `pnpm typecheck`, `pnpm test:coverage`, `pnpm studio:build`; `main` ile son birleştirme denemesi.
 
 **Testler**
 
@@ -3347,6 +3439,7 @@ flowchart LR
 - [ ] §3'teki kaldırılacak dosyaların hiçbiri yok
 - [ ] 360 px'te hiçbir sayfa yatay kaymıyor
 - [ ] Üretim derlemesinde 18 ekranın konsolunda hata yok
+- [ ] MCP sunucusu örnek veri kökünde çalışıyor; araç, komut ve skill metinleri yeni davranışla aynı
 
 **1440 px karşılaştırması.** 18 ekranın hepsi, iki dilde.
 
@@ -3446,6 +3539,8 @@ Kaynak: `docs/yeni-arayuz/OKU-VE-UYGULA.md`. F28 her satırı yeniden denetler.
 | Y39 | Maliyet takibi ayrı iş | §1.3 | kapsam dışı |
 | Y40 | Kısa, düz Türkçe; iç adlar gizli | §10.1–§10.3 | F1, hepsi |
 | Y41 | İngilizce çeviri | §10 | hepsi |
+| Y42 | MCP durumu ve kurulum talimatı için ayar sayfası | §6.21, §7.19 | F26M |
+| Y43 | MCP, CLI ve skill'ler yeni davranışla uyumlu kalsın | §7.17, §11.1 | hepsi, F28 |
 
 | Karar | Karşılandığı yer |
 | --- | --- |
