@@ -1247,6 +1247,8 @@ Projeden çıkarmak hiçbir dosyayı silmez.
 | Bitmiş videoyu galeriye de yazmak | Seçilmedi: iki doğruluk kaynağı olur, silme ve yeniden çıkarma ikisini de tutmak zorunda |
 | **Okurken birleştirmek** | **Seçildi.** Veri değişmez; eski videolar da görünür |
 
+**Yüklenen resimler** (F9, `POST /api/gallery/upload`) galeride `media: "image"`, `source {kind: "photo", workId: "upload-…", stage: "upload"}`, `tags: ["upload"]` kayıtlarıdır; işleri yoktur. `isUploadItem(item)` (`packages/core/src/gallery.ts`) bunu söyler: sonuç ekranı (F11) yüklenen resimde "Tekrar üret" ve "Buna benzer"i göstermez, iş sayfasına bağlanmaz; Kütüphane (F24) onları "Fotoğraf" çipinde gösterir, istenirse `upload` etiketiyle ayrı süzer.
+
 ### 7.4 Karakter kartı, 12'li ve seçmeli set
 
 **Bugün.** `views {front, side, back}`, `expressions` ve `poses` en çok dörder, `ready` yalnız 11 resimle (`packages/core/src/characters.ts:55`).
@@ -2391,7 +2393,7 @@ flowchart LR
 
 1. `drafts.ts`: §7.8 biçimi, sürüm, 30 gün, bozuk kayıtta boş taslak.
 2. `return-to.ts`: izinli hedefler, adres kurma ve çözme.
-3. Yükleme ucu: proxy'de ikinci izinli ham gövde yolu, köken denetimi aynı; imza ve boyut denetimi; galeri öğesi `source: "upload"`.
+3. Yükleme ucu: proxy'de ikinci izinli ham gövde yolu, köken denetimi aynı; imza ve boyut denetimi; galeri öğesi `source.stage: "upload"` (§7.3; `source.kind` bir iş türüdür, "upload" alamaz).
 4. Referans alanı: bırak, seç, çıktı kartını sürükle; klavye için "Kütüphaneden seç" penceresi.
 5. Stil penceresi 14. ekrana göre: arama, sekiz süzgeç, dört kolon, seçili stil çubuğu, araca göre "Stilsiz devam et" metni. Özel stil kutusu F23'te; şimdilik kayıtlı özel stiller listelenir.
 6. Panel çatısı: gövde kayar, düğme altta sabit, tutar satırı, gönderim sırasında kilit, hata satırı.

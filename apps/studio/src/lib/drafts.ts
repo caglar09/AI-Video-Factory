@@ -10,7 +10,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
  */
 export const DRAFT_VERSION = 1;
 export const DRAFT_PREFIX = "ys.draft.";
-export const DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const DRAFT_MAX_AGE_MS = 30 * DAY_MS;
 
 export type DraftValues = Record<string, unknown>;
 export interface StoredDraft { v: number; at: string; values: DraftValues; refs: string[] }
@@ -33,18 +34,23 @@ const kindOf = (value: unknown): Kind | undefined => {
 
 /**
  * Kayıttaki değerlerden yalnız tanınanlar: varsayılanlarda olan ve aynı türde olan alanlar. `null` varsayılan her türü
- * kabul eder (seçimlik alan). Bilinmeyen ya da türü değişmiş alan varsayılanına döner.
+ * kabul eder (seçimlik alan). Kayıtta olmayan, bilinmeyen ya da türü değişmiş alan dönmez.
  */
-export function recognized<V extends DraftValues>(defaults: V, stored: unknown): V {
-  if (kindOf(stored) !== "object") return { ...defaults };
-  const out: DraftValues = { ...defaults };
+export function knownFields<V extends DraftValues>(defaults: V, stored: unknown): Partial<V> {
+  const out: DraftValues = {};
+  if (kindOf(stored) !== "object") return out as Partial<V>;
   for (const [key, fallback] of Object.entries(defaults)) {
     if (!Object.hasOwn(stored as object, key)) continue;
     const value = (stored as DraftValues)[key];
     const kind = kindOf(value);
     if (kind && (fallback === null || kind === kindOf(fallback))) out[key] = value;
   }
-  return out as V;
+  return out as Partial<V>;
+}
+
+/** Varsayılanların üstüne taslağın tanınan alanları; taslakta olmayan alan varsayılanını gösterir. */
+export function recognized<V extends DraftValues>(defaults: V, stored: unknown): V {
+  return { ...defaults, ...knownFields(defaults, stored) };
 }
 
 function parse(raw: string | null, now: number): StoredDraft | "broken" | undefined {
@@ -53,8 +59,9 @@ function parse(raw: string | null, now: number): StoredDraft | "broken" | undefi
     const value = JSON.parse(raw) as Partial<StoredDraft> | null;
     const at = typeof value?.at === "string" ? Date.parse(value.at) : NaN;
     if (!value || typeof value !== "object" || !Number.isFinite(at) || typeof value.v !== "number") return "broken";
-    if (now - at > DRAFT_MAX_AGE_MS) return "broken";
-    return { v: value.v, at: value.at!, values: (value.values ?? {}) as DraftValues, refs: Array.isArray(value.refs) ? value.refs.filter((r): r is string => typeof r === "string") : [] };
+    // Saati ileri alınmış makinede yazılan kayıt hiç eskimezdi: bir günden ileri tarihli kayıt bozuk sayılır.
+    if (now - at > DRAFT_MAX_AGE_MS || at - now > DAY_MS) return "broken";
+    return { v: value.v, at: value.at!, values: kindOf(value.values) === "object" ? value.values as DraftValues : {}, refs: Array.isArray(value.refs) ? value.refs.filter((r): r is string => typeof r === "string") : [] };
   } catch {
     return "broken";
   }
@@ -69,7 +76,8 @@ export function draftStorage(): Storage | undefined {
   }
 }
 
-export interface LoadedDraft<V> { values: V; refs: string[]; at?: string }
+/** `saved`: taslakta yazılı, tanınan alanlar (kalanı o anki varsayılandan gelir). */
+export interface LoadedDraft<V> { values: V; saved: Partial<V>; refs: string[]; at?: string }
 
 /** Taslağı okur. Yoksa varsayılanlar; bozuk ya da eskiyse kayıt silinir ve varsayılanlar döner. */
 export function readDraft<V extends DraftValues>(storage: Storage | undefined, key: string, defaults: V, now = Date.now()): LoadedDraft<V> {
@@ -82,13 +90,14 @@ export function readDraft<V extends DraftValues>(storage: Storage | undefined, k
   const stored = parse(raw, now);
   if (stored === "broken") {
     removeDraft(storage, key);
-    return { values: { ...defaults }, refs: [] };
+    return { values: { ...defaults }, saved: {}, refs: [] };
   }
-  if (!stored) return { values: { ...defaults }, refs: [] };
-  return { values: recognized(defaults, stored.values), refs: stored.refs, at: stored.at };
+  if (!stored) return { values: { ...defaults }, saved: {}, refs: [] };
+  const saved = knownFields(defaults, stored.values);
+  return { values: { ...defaults, ...saved }, saved, refs: stored.refs, at: stored.at };
 }
 
-/** Taslağı yazar. Depo doluysa ya da kapalıysa yazılamaz; false döner, panel çalışmaya devam eder. */
+/** Taslağı yazar. Depo doluysa ya da kapalıysa yazılamaz; `undefined` döner, panel çalışmaya devam eder. */
 export function writeDraft(storage: Storage | undefined, key: string, values: DraftValues, refs: readonly string[] = [], now = Date.now()): string | undefined {
   const raw = JSON.stringify({ v: DRAFT_VERSION, at: new Date(now).toISOString(), values, refs: [...refs] } satisfies StoredDraft);
   try {
@@ -143,6 +152,8 @@ export interface DraftHandle<V extends DraftValues> {
   ready: boolean;
   /** Aynı araç başka sekmede de açık ve orada yazıldı: son yazan kazanır, burası uyarılır. */
   stale: boolean;
+  /** Son yazım tutmadı (depo dolu, gizli kip, kapalı): panel "Taslak bu tarayıcıda saklanamıyor" der. */
+  unsaved: boolean;
   set: (patch: Partial<V>, refs?: readonly string[]) => void;
   /** Öbür sekmenin yazdığını alır. */
   reload: () => void;
@@ -150,22 +161,39 @@ export interface DraftHandle<V extends DraftValues> {
   clear: () => void;
 }
 
+const sameValues = (a: DraftValues, b: DraftValues) => {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => Object.is(a[k], b[k]));
+};
+
+interface Held<V> { key: string; saved: Partial<V>; refs: string[]; ready: boolean }
+
 /**
  * Panelin taslağı. Her değişiklik hemen yazılır (sayfa kapanırsa kaybolmasın). Proje değişince o projenin taslağı okunur.
- * Başka sekme aynı anahtarı yazarsa `stale` olur; bu sekme yazmaya devam ederse son yazan kazanır.
+ * Taslakta yalnız kullanıcının değiştirdiği (ya da taslakta yazılı olan) alanlar durur; kalan alanlar her çizimde o anki
+ * varsayılandan gelir, böylece proje değişince ya da varsayılan sonradan gelince yenisi görünür. Başka sekme aynı
+ * anahtarı yazarsa `stale` olur; bu sekme yazmaya devam ederse son yazan kazanır.
  */
 export function useDraft<V extends DraftValues>(tool: string, project: string | undefined, defaults: V): DraftHandle<V> {
   const key = draftKey(tool, project);
+  const keyRef = useRef(key);
+  keyRef.current = key;
   const defaultsRef = useRef(defaults);
-  const [state, setState] = useState<{ key: string; values: V; refs: string[]; ready: boolean }>({ key, values: defaults, refs: [], ready: false });
+  defaultsRef.current = defaults;
+  const [state, setState] = useState<Held<V>>({ key, saved: {}, refs: [], ready: false });
   const [stale, setStale] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
   const lastWritten = useRef<string | null>(null);
+  const shown = useRef<V>(defaults);
+
+  const read = (at: string): Held<V> => {
+    const loaded = readDraft(draftStorage(), at, defaultsRef.current);
+    return { key: at, saved: loaded.saved, refs: loaded.refs, ready: true };
+  };
 
   const load = useCallback(() => {
-    const storage = draftStorage();
-    const loaded = readDraft(storage, key, defaultsRef.current);
-    lastWritten.current = storage?.getItem(key) ?? null;
-    setState({ key, values: loaded.values, refs: loaded.refs, ready: true });
+    lastWritten.current = draftStorage()?.getItem(key) ?? null;
+    setState(read(key));
     setStale(false);
   }, [key]);
 
@@ -182,10 +210,16 @@ export function useDraft<V extends DraftValues>(tool: string, project: string | 
     return () => window.removeEventListener("storage", onStorage);
   }, [key]);
 
+  // Yazılacak anahtar her zaman şimdiki projeninki: proje değişip okuma efekti henüz çalışmadıysa o projenin taslağı
+  // önce okunur, değişiklik onun üstüne yazılır (eski projenin taslağına gitmez).
   const set = useCallback((patch: Partial<V>, refs?: readonly string[]) => {
     setState((current) => {
-      const next = { ...current, values: { ...current.values, ...patch }, refs: refs ? [...refs] : current.refs };
-      lastWritten.current = writeDraft(draftStorage(), current.key, next.values, next.refs) ?? null;
+      const at = keyRef.current;
+      const base = current.key === at ? current : read(at);
+      const next = { ...base, saved: { ...base.saved, ...patch }, refs: refs ? [...refs] : base.refs };
+      const raw = writeDraft(draftStorage(), at, next.saved, next.refs);
+      lastWritten.current = raw ?? null;
+      setUnsaved(raw === undefined);
       return next;
     });
   }, []);
@@ -193,11 +227,14 @@ export function useDraft<V extends DraftValues>(tool: string, project: string | 
   const clear = useCallback(() => {
     removeDraft(draftStorage(), key);
     lastWritten.current = null;
-    setState({ key, values: { ...defaultsRef.current }, refs: [], ready: true });
+    setState({ key, saved: {}, refs: [], ready: true });
     setStale(false);
   }, [key]);
 
   // Proje değiştiyse eski anahtarın değerleri gösterilmez; okuma efektte yapılır.
-  const current = state.key === key ? state : { key, values: defaultsRef.current, refs: [], ready: false };
-  return { values: current.values, refs: current.refs, ready: current.ready, stale, set, reload: load, clear };
+  const current = state.key === key ? state : { key, saved: {}, refs: [], ready: false };
+  const merged = { ...defaults, ...current.saved };
+  // Varsayılan nesnesi her çizimde yeni olabilir: değerler değişmediyse aynı nesne döner (efekt bağımlılığı döngüye girmesin).
+  if (!sameValues(shown.current, merged)) shown.current = merged;
+  return { values: shown.current, refs: current.refs, ready: current.ready, stale, unsaved, set, reload: load, clear };
 }

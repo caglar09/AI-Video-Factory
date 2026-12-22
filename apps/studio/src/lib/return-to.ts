@@ -48,9 +48,9 @@ export function readReturn(params: Params): ReturnRequest | undefined {
   return { target, ...(project ? { project } : {}), ...(pick ? { pick } : {}) };
 }
 
-/** Gidilecek iç adrese dönüş sorgusunu ekler. Adres iç adres değilse dokunulmaz. */
+/** Gidilecek iç adrese dönüş sorgusunu ekler. Adres iç adres değilse dokunulmaz (tarayıcı `/\host`'u da `//host` okur). */
 export function withReturn(href: string, request: ReturnRequest): string {
-  if (!href.startsWith("/") || href.startsWith("//")) return href;
+  if (!href.startsWith("/") || href.startsWith("//") || href.startsWith("/\\")) return href;
   const [path, hash = ""] = href.split("#", 2) as [string, string?];
   const [base, search = ""] = path.split("?", 2) as [string, string?];
   const query = new URLSearchParams(search);

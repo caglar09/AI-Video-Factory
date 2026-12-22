@@ -32,6 +32,7 @@ describe("dönüş hedefi", () => {
     expect(withReturn("/characters/new?from=item&return=eski#gorunumler", { target: { kind: "project", id: "p1" }, project: "Kötü" })).toBe("/characters/new?from=item&return=project-p1#gorunumler");
     expect(withReturn("https://evil.example", request)).toBe("https://evil.example");
     expect(withReturn("//evil.example", request)).toBe("//evil.example");
+    expect(withReturn("/\\evil.example", request)).toBe("/\\evil.example");
   });
 
   it("dönüş adresi: araç Stüdyo'ya, proje sayfasına ve Kadro durağına; karakter characterId ile gelir", () => {

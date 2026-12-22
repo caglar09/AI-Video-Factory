@@ -14,6 +14,9 @@ export const GALLERY_DRAG_TYPE = "application/x-ys-gallery-item";
 export const REF_ACCEPT = ["image/png", "image/jpeg", "image/webp"] as const;
 const ITEM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const IMAGE = /^\/api\/assets\/gallery\/blobs\/[a-f0-9]{64}\.[a-z0-9]+$/;
+/** Sunucunun sınırı (`GALLERY_UPLOAD_MAX_MB`, pipeline `gallery-upload.ts`; bir sunucu testi ikisini karşılaştırır). Büyük
+ * dosya göndermeden reddedilir: Next gövdeyi uca gelmeden belleğe kopyalar, 300 MB'lık bir dosya önce sunucuya taşınırdı. */
+export const REF_MAX_MB = 20;
 const EXT: Record<string, (typeof REF_ACCEPT)[number]> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
 
 /** Sürüklenen ya da kayıttan gelen öğe geçerli mi: kimlik galeri kimliği, resim galerinin kendi dosyası. */
@@ -40,7 +43,7 @@ const typeOf = (file: File) => file.type || EXT[file.name.split(".").pop()!.toLo
  * klavyeyle "Kütüphaneden seç". Yüklenen dosya hemen galeriye yazılır (`POST /api/gallery/upload`); değerde yalnız
  * galeri kaydı durur, taslak kimlikleri saklar. Sürükle bırakmanın her zaman düğmeli karşılığı vardır.
  */
-export function ReferansAlani({ value, max, onChange, project, accept = REF_ACCEPT, label, optional = true, part }: {
+export function ReferansAlani({ value: given, max, onChange, project, accept = REF_ACCEPT, label, optional = true, part }: {
   value: readonly RefItem[];
   max: number;
   onChange: (next: RefItem[]) => void;
@@ -57,6 +60,11 @@ export function ReferansAlani({ value, max, onChange, project, accept = REF_ACCE
   const [uploading, setUploading] = useState<string>();
   const [errors, setErrors] = useState<string[]>([]);
   const [library, setLibrary] = useState(false);
+  // Değer taslaktan gelebilir: yalnız geçerli galeri kayıtları gösterilir ve geri yazılır.
+  const value = given.flatMap((item) => refItemOf(item) ?? []);
+  // Yükleme sürerken değer değişebilir (resim çıkarıldı, kütüphaneden eklendi): bitince son değerin üstüne yazılır.
+  const latest = useRef(value);
+  latest.current = value;
   const room = max - value.length;
 
   /** Sürüklenen ya da kütüphaneden seçilen öğeler: ekli olan yeniden eklenmez. Kütüphane yer kadar seçtirir, bırakma alanı yer yokken gizlidir. */
@@ -71,7 +79,8 @@ export function ReferansAlani({ value, max, onChange, project, accept = REF_ACCE
     const ok = files.filter((file) => {
       const fits = accept.includes(typeOf(file));
       if (!fits) problems.push(t("tools.ref.notImage", { name: file.name }));
-      return fits;
+      else if (file.size > REF_MAX_MB * 1024 * 1024) problems.push(t("tools.ref.tooLarge", { name: file.name, mb: REF_MAX_MB }));
+      return fits && file.size <= REF_MAX_MB * 1024 * 1024;
     });
     if (ok.length > room) problems.push(t("tools.ref.max", { max }));
     const added: RefItem[] = [];
@@ -89,7 +98,8 @@ export function ReferansAlani({ value, max, onChange, project, accept = REF_ACCE
     }
     setUploading(undefined);
     setErrors(problems);
-    if (added.length) onChange([...value, ...added]);
+    if (!added.length) return;
+    onChange([...latest.current, ...added].slice(0, max));
   }
 
   const onDrop = (event: DragEvent) => {

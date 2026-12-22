@@ -94,6 +94,22 @@ describe("StilPenceresi", () => {
     expect(cards()).toHaveLength(STYLE_PACKS.length);
   });
 
+  it("390 px'te ızgara iki kolon: Aşağı ve Yukarı ok bir satır gider", () => {
+    renderIn(<StilPenceresi open value={{ stylePack: STYLE_PACKS[0]!.id }} onPick={vi.fn()} onClose={vi.fn()} />);
+    const grid = document.querySelector<HTMLElement>("[data-part=stil-kartlari]")!;
+    grid.style.gridTemplateColumns = "171px 171px";
+    const list = cards();
+    list[0]!.focus();
+    fireEvent.keyDown(list[0]!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(list[2]);
+    fireEvent.keyDown(list[2]!, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(list[0]);
+    // Çizilmemiş ızgara ("none"): dört kolon kabul edilir.
+    grid.style.gridTemplateColumns = "none";
+    fireEvent.keyDown(list[0]!, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(list[4]);
+  });
+
   it("klavye: ızgara tek durak, oklar dört kolonda gezer, Home/End, Enter ön seçer", () => {
     renderIn(<StilPenceresi open value={{ stylePack: STYLE_PACKS[0]!.id }} onPick={vi.fn()} onClose={vi.fn()} />);
     const list = cards();

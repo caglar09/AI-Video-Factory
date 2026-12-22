@@ -5,7 +5,7 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GelismisBolum } from "../../src/ui/kit/advanced.tsx";
 import { CiktiKarti } from "../../src/ui/kit/output-card.tsx";
-import { GALLERY_DRAG_TYPE, ReferansAlani, refItemOf, setGalleryDrag, type RefItem } from "../../src/ui/kit/reference-drop.tsx";
+import { GALLERY_DRAG_TYPE, REF_MAX_MB, ReferansAlani, refItemOf, setGalleryDrag, type RefItem } from "../../src/ui/kit/reference-drop.tsx";
 import { AracPaneli } from "../../src/ui/kit/tool-panel.tsx";
 import { json, renderIn } from "./fixtures.tsx";
 
@@ -67,6 +67,37 @@ describe("AracPaneli", () => {
     fireEvent.click(screen.getByRole("button", { name: "Paneli kapat" }));
     expect(onClose).toHaveBeenCalled();
     expect(screen.getByRole("region").className).toContain("max-[1100px]:fixed");
+  });
+
+  it("çift tıklama tek gönderim: Promise bitene kadar panel kilitli; reddedilince kilit kalkar, odak düğmeye döner", async () => {
+    let finish!: (ok: boolean) => void;
+    const onSubmit = vi.fn(() => new Promise<void>((resolve, reject) => { finish = (ok) => (ok ? resolve() : reject(new Error("x"))); }));
+    renderIn(<AracPaneli title="Fotoğraf üret" submitLabel="Fotoğrafı üret" onSubmit={onSubmit}><input aria-label="Tarif" /></AracPaneli>);
+    const submit = screen.getByRole("button", { name: "Fotoğrafı üret" }) as HTMLButtonElement;
+    // Aynı karede iki tık (çağıran busy'yi henüz açmadı).
+    act(() => { fireEvent.click(submit); fireEvent.click(submit); });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect([submit.disabled, (screen.getByRole("group") as HTMLFieldSetElement).disabled, screen.getByRole("region").getAttribute("aria-busy")]).toEqual([true, true, "true"]);
+    (document.activeElement as HTMLElement | null)?.blur();
+    await act(async () => finish(false));
+    expect(submit.disabled).toBe(false);
+    expect(document.activeElement).toBe(submit);
+    fireEvent.click(submit);
+    expect(onSubmit).toHaveBeenCalledTimes(2);
+    // Başka bir alana geçilmişse odak oradan alınmaz.
+    screen.getByRole("textbox").focus();
+    await act(async () => finish(true));
+    expect([submit.disabled, document.activeElement]).toEqual([false, screen.getByRole("textbox")]);
+  });
+
+  it("eylemi verilmeyen hata düğmesiz görünür; Bağlantılar bağlantısı kalır; taslak saklanamıyorsa söylenir", () => {
+    const { rerender } = renderIn(<AracPaneli title="Fotoğraf üret" submitLabel="Fotoğrafı üret" draftUnsaved failure={{ sentence: "Bir şey ters gitti", action: "retry" }} onSubmit={vi.fn()}><span /></AracPaneli>);
+    expect(screen.getByRole("alert").textContent).toBe("Bir şey ters gitti");
+    expect(screen.queryByRole("button", { name: "Tekrar dene" })).toBeNull();
+    expect(screen.getByText(/Taslak bu tarayıcıda saklanamıyor/)).toBeTruthy();
+    rerender(<AracPaneli title="Fotoğraf üret" submitLabel="Fotoğrafı üret" failure={{ sentence: "Anahtar yok", action: "connections" }} onSubmit={vi.fn()}><span /></AracPaneli>);
+    expect(within(screen.getByRole("alert")).getByRole("link")).toBeTruthy();
+    expect(screen.queryByText(/Taslak bu tarayıcıda saklanamıyor/)).toBeNull();
   });
 
   it("İngilizce metinler", () => {
@@ -156,6 +187,31 @@ describe("ReferansAlani", () => {
     expect(vi.mocked(fetch).mock.calls[2]![0]).toBe("/api/gallery/upload");
     expect(screen.getByRole("img", { name: "c.png" })).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("20 MB'tan büyük resim göndermeden reddedilir; sınır sunucununkiyle aynı", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const { container } = renderIn(<Refs />);
+    const big = file("dev.png", "image/png");
+    Object.defineProperty(big, "size", { value: REF_MAX_MB * 1024 * 1024 + 1 });
+    await act(async () => fireEvent.change(container.querySelector("input[type=file]")!, { target: { files: [big] } }));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe("Resim çok büyük: dev.png (en çok 20 MB)");
+  });
+
+  it("yükleme sürerken çıkarılan resim geri gelmez, eklenen düşmez; taslaktan gelen geçersiz kayıt gösterilmez", async () => {
+    let respond!: () => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { respond = () => resolve(json({ item: { id: ID(9), key: `gallery/blobs/${"9".repeat(64)}.png`, title: "dokuz" } })); })));
+    const onChange = vi.fn();
+    const broken = [{ id: "x", image: "https://evil.example/a.png" }, ref(1, "bir"), ref(2, "iki")] as RefItem[];
+    const { container } = renderIn(<Refs initial={broken} onChange={onChange} />);
+    expect(screen.getAllByRole("img").map((img) => img.getAttribute("alt"))).toEqual(["bir", "iki"]);
+    expect(screen.getByText("2 / 4")).toBeTruthy();
+    await act(async () => fireEvent.change(container.querySelector("input[type=file]")!, { target: { files: [file("d.png", "image/png")] } }));
+    fireEvent.click(screen.getByRole("button", { name: "bir resmini çıkar" }));
+    expect(onChange).toHaveBeenLastCalledWith([ref(2, "iki")]);
+    await act(async () => respond());
+    expect(onChange).toHaveBeenLastCalledWith([ref(2, "iki"), { id: ID(9), image: blob(9), title: "dokuz" }]);
   });
 
   it("sınırdan fazlası eklenmez, söylenir; sınır doluysa bırakma alanı ve kütüphane düğmesi gizlenir", async () => {

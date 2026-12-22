@@ -29,3 +29,12 @@ export const GalleryItem = z.object({
   createdAt: z.string().datetime(),
 });
 export type GalleryItem = z.infer<typeof GalleryItem>;
+
+/** Kullanıcının yüklediği resmin kaydındaki aşama adı (F9): bir üretimin çıktısı değildir, işi yoktur. */
+export const GALLERY_UPLOAD_STAGE = "upload";
+
+/**
+ * Kayıt bir yükleme mi (üretim değil)? Tekrar üretme, "Buna benzer" ve iş sayfası bağlantısı yüklenen resimde gösterilmez
+ * (F11, F24). Planın `source: "upload"` yazımı şemaya uymaz (`source.kind` bir iş türüdür), işaret `source.stage`'dedir.
+ */
+export const isUploadItem = (item: Pick<GalleryItem, "source">): boolean => item.source.stage === GALLERY_UPLOAD_STAGE;

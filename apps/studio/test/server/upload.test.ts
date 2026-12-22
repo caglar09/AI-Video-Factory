@@ -18,11 +18,8 @@ const upload = await import("../../src/app/api/gallery/upload/route.ts");
 const { proxy } = await import("../../src/proxy.ts");
 
 const TR = { "accept-language": "tr-TR,tr;q=0.9" };
-const PNG = (() => {
-  const b = new Uint8Array(40);
-  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 8, 0, 0, 0, 4]);
-  return b;
-})();
+/** Çözülebilir 8×4 PNG; yalnız başlığı yazılı bir dosya artık reddedilir (aşağıda). */
+const PNG = new Uint8Array(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAECAIAAAA8r+mnAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAEUlEQVQImWMwTpuJFTFQTwIAbI0mQVZibO4AAAAASUVORK5CYII=", "base64"));
 const send = (body: BodyInit | null, headers: Record<string, string>, query = "") =>
   upload.POST(new Request(`http://localhost:3100/api/gallery/upload${query}`, { method: "POST", body, headers: { ...TR, ...headers } }));
 const errorOf = async (res: Response) => ((await res.json()) as { error: string }).error;
@@ -31,6 +28,12 @@ beforeEach(() => resetStudio());
 afterEach(() => vi.restoreAllMocks());
 
 describe("resim yükleme ucu", () => {
+  it("örnek resim alanının gönderim öncesi sınırı ucun sınırıyla aynı", async () => {
+    const { REF_MAX_MB } = await import("../../src/ui/kit/reference-drop.tsx");
+    const { GALLERY_UPLOAD_MAX_MB } = await import("@ys/pipeline/service");
+    expect(REF_MAX_MB).toBe(GALLERY_UPLOAD_MAX_MB);
+  });
+
   it("imzası uyan PNG galeriye yazılır; cevap kayıttır, projesiz görünür", async () => {
     const res = await send(PNG, { "content-type": "image/png", "x-file-name": encodeURIComponent("klasör/Gün doğumu.png") });
     expect(res.status).toBe(200);
@@ -58,6 +61,7 @@ describe("resim yükleme ucu", () => {
       return errorOf(res);
     };
     expect(await reject("<!doctype html><script>alert(1)</script>", "kedi.png")).toContain("Bu dosya resim değil ya da bozuk: kedi.png");
+    expect(await reject(PNG.subarray(0, 40), "yarim.png")).toContain("Bu dosya resim değil ya da bozuk: yarim.png");
     expect(await reject(PNG, "kedi.svg")).toContain("kedi.svg");
     expect(await reject(PNG, "video.mp4")).toContain("video.mp4");
     expect(await reject(PNG, undefined)).toContain(": ?");

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "../../app/locale-provider";
 import { buttonClass, Dugme } from "./button";
 import { costText, type Estimate } from "./cost-line";
@@ -12,7 +12,11 @@ export interface AracPaneliProps {
   title: string;
   /** Ana düğme: "Fotoğrafı üret". */
   submitLabel: string;
-  onSubmit: () => void;
+  /**
+   * Ana düğme. Promise dönerse panel o bitene kadar kendini kilitler; arada gelen tıklar (çift tıklama) yok sayılır, iki
+   * iş başlamaz. Promise reddedilirse kilit kalkar (hata satırını çağıran `failure` ile verir).
+   */
+  onSubmit: () => void | Promise<unknown>;
   /** Gönderim sürüyor: alanlar ve düğme kilitli. */
   busy?: boolean;
   /** Ana düğme kapalı (ör. eksik alan); nedeni `blocked` satırında yazılır. */
@@ -25,6 +29,8 @@ export interface AracPaneliProps {
   /** Gönderim hata verdiyse tek cümle ve tek düğme (§10.4). */
   failure?: Failure;
   onFailureAction?: (action: Exclude<FailureAction, "wait" | "connections" | "models">) => void;
+  /** Taslak bu tarayıcıda saklanamıyor (useDraft `unsaved`): panel bunu bir satırla söyler. */
+  draftUnsaved?: boolean;
   /** Taslak başka sekmede değişti (useDraft `stale`): uyarı ve "Oradakini getir". */
   staleDraft?: { onReload: () => void };
   /** Dar ekranda panel tam ekrandır, üstte "Kapat" (§8.4). Verilmezse panel kapanmaz. */
@@ -38,9 +44,38 @@ export interface AracPaneliProps {
  * ebeveynden gelir: gövde kayar, düğme yerinde kalır. Alanları kilitlemek için içerik `fieldset` içindedir; Enter bir
  * girdide formu göndermez (yanlışlıkla iş başlamasın), gönderim yalnız düğmeyle olur.
  */
-export function AracPaneli({ title, submitLabel, onSubmit, busy = false, disabled = false, blocked, note, cost, failure, onFailureAction, staleDraft, onClose, children }: AracPaneliProps) {
+export function AracPaneli({ title, submitLabel, onSubmit, busy: busyProp = false, disabled = false, blocked, note, cost, failure, onFailureAction, draftUnsaved, staleDraft, onClose, children }: AracPaneliProps) {
   const { t, locale } = useI18n();
   const closable = Boolean(onClose);
+  // Kendi gönderim kilidi: çağıran `busy`'yi bir beklemeden (tahmin, tutar onayı) sonra açsa da ikinci tık geçmez.
+  const sending = useRef(false);
+  const [locked, setLocked] = useState(false);
+  const [settled, setSettled] = useState(0);
+  const button = useRef<HTMLButtonElement>(null);
+  const busy = busyProp || locked;
+
+  const submit = () => {
+    // Düğme kilitliyken tık gelmez; aynı karede gelen ikinci tık (çift tıklama) burada durur.
+    if (sending.current) return;
+    const result = onSubmit();
+    if (!(result instanceof Promise)) return;
+    sending.current = true;
+    setLocked(true);
+    const release = () => {
+      sending.current = false;
+      setLocked(false);
+      setSettled((n) => n + 1);
+    };
+    result.then(release, release);
+  };
+
+  // Kilitli düğme odağı bırakır; gönderim bitince (hata satırı geldiyse de) odak düğmeye döner, sayfanın başına düşmez.
+  useEffect(() => {
+    if (settled && !busy && (!document.activeElement || document.activeElement === document.body)) button.current?.focus();
+  }, [settled, busy]);
+
+  // Eylemi verilmeyen hata yine görünür; düğmesiz satır olarak (Bağlantılar ve Görev modelleri bağlantıdır, onlar kalır).
+  const shownFailure = failure && (onFailureAction || failure.action === "connections" || failure.action === "models" ? failure : { ...failure, action: "wait" as const });
   return (
     <section
       aria-label={title}
@@ -66,8 +101,9 @@ export function AracPaneli({ title, submitLabel, onSubmit, busy = false, disable
         <fieldset disabled={busy} className="m-0 flex min-w-0 flex-col gap-[22px] border-0 p-0">{children}</fieldset>
       </div>
       <div data-part="panel-alti" className="flex flex-col gap-2 border-t border-kit-line px-5 pt-4 pb-5">
-        {failure && onFailureAction && <HataSatiri failure={failure} busy={busy} onAction={onFailureAction} />}
-        <button type="button" onClick={onSubmit} disabled={busy || disabled} aria-busy={busy || undefined} className={`${buttonClass("primary", 48, true)} text-[15px]!`}>
+        {draftUnsaved && <p className="text-kit-tiny text-kit-soft">{t("tools.draft.unsaved")}</p>}
+        {shownFailure && <HataSatiri failure={shownFailure} busy={busy} onAction={onFailureAction as NonNullable<typeof onFailureAction>} />}
+        <button ref={button} type="button" onClick={submit} disabled={busy || disabled} aria-busy={busy || undefined} className={`${buttonClass("primary", 48, true)} text-[15px]!`}>
           {submitLabel}
         </button>
         {blocked && disabled && <p className="text-center text-kit-tiny text-kit-soft">{blocked}</p>}

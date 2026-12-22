@@ -139,6 +139,12 @@ export function StilPenceresi(props: StilPenceresiProps) {
 
 const COLUMNS = 4;
 
+/** Izgaranın o anki kolon sayısı: 1100 px altında iki kolon. Okunamazsa (çizilmemiş) dört kabul edilir. */
+function columnsOf(grid: HTMLElement): number {
+  const tracks = getComputedStyle(grid).gridTemplateColumns.trim();
+  return tracks && tracks !== "none" ? tracks.split(/\s+/).length : COLUMNS;
+}
+
 function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, noneKind = "none", customs = [], samples, packs = STYLE_PACKS }: StilPenceresiProps) {
   const { t, locale } = useI18n();
   // Arama iki dilde çalışsın diye öbür dilin sözlüğü de okunur.
@@ -159,7 +165,8 @@ function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, non
   const current = describe(chosen, customs, t, locale, noneKind);
 
   const move = (event: KeyboardEvent<HTMLButtonElement>, at: number) => {
-    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: COLUMNS, ArrowUp: -COLUMNS }[event.key];
+    const columns = columnsOf(grid.current!);
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }[event.key];
     const target = event.key === "Home" ? 0 : event.key === "End" ? shown.length - 1 : step === undefined ? undefined : Math.min(shown.length - 1, Math.max(0, at + step));
     if (target === undefined) return;
     event.preventDefault();
