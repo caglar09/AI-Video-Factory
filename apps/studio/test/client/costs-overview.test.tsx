@@ -21,6 +21,16 @@ const group = (over: Partial<CostGroup> & Pick<CostGroup, "key">): CostGroup => 
 });
 
 describe("CostsTab", () => {
+  it("sınırsız bölümde sınır yerine bunu, fiyatı bilinmeyen satırda tutar yerine bunu yazar", () => {
+    const state = makeState({}, { motionMode: "vector", budgetUsd: undefined });
+    const est = makeEstimate("vector", { rows: [row({ stage: "voice", providerId: "omni:tts", costUsd: 0, priceKnown: false }), row({ stage: "clips", providerId: undefined, costUsd: 0, priceKnown: false, reason: "Sağlayıcı yok" })] });
+    const data = makeData(state, { estimates: { ...makeData(state).estimates, vector: est } });
+    renderIn(<CostsTab data={data} />);
+    // Aday kalmayan adım "fiyat bildirmiyor" demez.
+    expect(screen.getByText(tr("limit.unpriced"))).toBeTruthy();
+    expect(document.body.textContent).toContain(tr("limit.none"));
+  });
+
   it("tahmin ve gerçekleşeni aşama satırlarında yan yana gösterir", () => {
     const state = makeState(
       {

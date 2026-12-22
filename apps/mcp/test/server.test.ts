@@ -273,6 +273,21 @@ describe("apps/mcp server and jobs", () => {
     }
   });
 
+  it("a spending question is shown but never offered as a gate; an estimate without a provider says why", async () => {
+    const request = { usd: 0.4, at: "t", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [] };
+    await repo.save(makeState("ep-cost", { waitingFor: "cost", costRequest: request }));
+    providers = [];
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const shown = await conn.client.callTool({ name: "episode_show", arguments: { episodeId: "ep-cost" } });
+      expect(shown.structuredContent).toMatchObject({ waitingFor: "cost", waitingGates: [], costRequest: { usd: 0.4 } });
+      const photo = await conn.client.callTool({ name: "episode_estimate", arguments: { kind: "photo", mode: "single", aspectRatio: "16:9" } });
+      expect(typeof (photo.structuredContent as { reason: unknown }).reason).toBe("string");
+    } finally {
+      await conn.close();
+    }
+  });
+
   it("episode_show returns summary, waiting gates, draftBelow, package, costs, and omits timeline", async () => {
     setRedactedSecrets(["SecretToken1234"]);
     entries = [

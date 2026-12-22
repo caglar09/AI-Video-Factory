@@ -19,6 +19,8 @@ import { StyleGallery, type SampleKeys } from "./style-gallery";
 import { CharacterBankPicker, type DrawingNeededCharacter, type VideoCharacter } from "./character-bank-picker";
 import { ModelPicker, withRoleModel } from "../ui/model-picker";
 import { ToolFlow } from "../ui/tool-flow";
+import { limitOf } from "../lib/limit";
+import { LimitNote } from "../ui/limit-note";
 
 const LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"];
 
@@ -36,7 +38,7 @@ function estimateInput(form: HTMLFormElement) {
     tier: f.get("tier"),
     motionMode: f.get("motionMode"),
     voiceId: f.get("voiceId"),
-    budgetUsd: Number(f.get("budgetUsd")),
+    budgetUsd: limitOf(f.get("budgetUsd")),
     vertical: f.get("vertical") === "on",
     qa: f.get("qa") === "on",
     realism: f.get("realism") === "on",
@@ -149,7 +151,7 @@ export function NewEpisodeForm({
   const firstStep = useRef(true);
   // Karakter yolu: otomatik (ajan seçer), hazır karakterler ya da yeni karakter (Karakter sayfası).
   const [path, setPath] = useState<"auto" | "ready" | "new">(initialPresenter || initialVideoInput?.characterIds?.length ? "ready" : "auto");
-  const [budget, setBudget] = useState(20);
+  const [budget, setBudget] = useState<number>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const findSeries = (name: string) => series.find((s) => s.name.trim().toLocaleLowerCase("tr") === name.trim().toLocaleLowerCase("tr"));
   const [matched, setMatched] = useState<SeriesSummary | undefined>(() => (initialSeries ? findSeries(initialSeries) : undefined));
@@ -333,7 +335,7 @@ export function NewEpisodeForm({
           voiceId: form.get("voiceId"),
           styleHint: form.get("styleHint"),
           series: form.get("series"),
-          budgetUsd: Number(form.get("budgetUsd")),
+          budgetUsd: limitOf(form.get("budgetUsd")),
           vertical: form.get("vertical") === "on",
           ...(video ? { videoPreset } : {}),
           ...(video && providerId ? { providerId } : {}),
@@ -371,7 +373,9 @@ export function NewEpisodeForm({
   }
 
   const est = estimates?.[mode];
-  const overBudget = est && est.totalUsd > budget;
+  const overBudget = est && budget !== undefined && est.totalUsd > budget;
+  // Fiyat bildirmeyen servisle toplam sıfır görünüyorsa "$0" yazılmaz.
+  const amount = (e: Estimates[MotionMode]) => (e.priceKnown === false && !e.totalUsd ? t("limit.unpriced") : fmt.usd(e.totalUsd));
 
   return (
     <form
@@ -457,7 +461,7 @@ export function NewEpisodeForm({
               <textarea id="topic" name="topic" required rows={4} className="field" defaultValue={initialTopic} placeholder={t("form.topic.placeholder")} />
             </div>
           </div>
-          {series.length > 0 && <div className="grid gap-2"><h3 className="text-xs text-muted">{t("form.presets")}</h3><div className="flex flex-wrap gap-2">{series.slice(0, 6).map(s => <button key={s.name} type="button" className="chip max-w-full break-words text-left" onClick={() => applySeries(s.name)} title={t("form.presetHint", { lang: s.defaults.lang.toUpperCase(), minutes: s.defaults.minutes, mode: t(`motion.${s.defaults.motionMode ?? "animated"}`), usd: fmt.usd(s.defaults.budgetUsd) })}>{t("form.preset", { name: s.name })}</button>)}</div></div>}
+          {series.length > 0 && <div className="grid gap-2"><h3 className="text-xs text-muted">{t("form.presets")}</h3><div className="flex flex-wrap gap-2">{series.slice(0, 6).map(s => <button key={s.name} type="button" className="chip max-w-full break-words text-left" onClick={() => applySeries(s.name)} title={t("form.presetHint", { lang: s.defaults.lang.toUpperCase(), minutes: s.defaults.minutes, mode: t(`motion.${s.defaults.motionMode ?? "animated"}`), usd: s.defaults.budgetUsd === undefined ? t("limit.none") : fmt.usd(s.defaults.budgetUsd) })}>{t("form.preset", { name: s.name })}</button>)}</div></div>}
         </Section>
 
         </div>
@@ -473,7 +477,7 @@ export function NewEpisodeForm({
                 <input type="radio" id={`motionMode-${m}`} name="motionMode" value={m} checked={mode === m} onChange={() => setMode(m)} className="sr-only" />
                 <span className="flex items-baseline justify-between gap-2 text-sm font-medium">
                   <span className={mode === m ? "text-accent" : ""}>{t(`motion.${m}`)}</span>
-                  {estimates?.[m] && <span className="shrink-0 text-xs text-muted tabular-nums">{fmt.usd(estimates[m].totalUsd)}</span>}
+                  {estimates?.[m] && <span className="shrink-0 text-xs text-muted tabular-nums">{amount(estimates[m])}</span>}
                 </span>
                 <span className="mt-1 block text-xs text-muted">{t(`motion.${m}.hint`)}</span>
               </label>
@@ -617,7 +621,7 @@ export function NewEpisodeForm({
             {summary?.series && <><dt className="text-muted">{t("form.summary.series")}</dt><dd className="break-words">{summary.series}</dd></>}
             <dt className="text-muted">{t("form.summary.voice")}</dt><dd>{languageName(summary?.lang, locale)} · {t("form.summary.minutes", { n: summary?.minutes ?? "" })}</dd>
             <dt className="text-muted">{t("form.summary.voiceName")}</dt><dd>{voiceLabel(summary?.voiceId, t)}</dd>
-            <dt className="text-muted">{t("form.summary.budget")}</dt><dd>{fmt.usd(Number(summary?.budget) || 0)}</dd>
+            <dt className="text-muted">{t("form.summary.budget")}</dt><dd>{limitOf(summary?.budget) === undefined ? t("limit.none") : fmt.usd(limitOf(summary?.budget)!)}</dd>
           </dl>
           {video && (
             <div className="grid gap-4">
@@ -631,7 +635,9 @@ export function NewEpisodeForm({
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="budgetUsd">{t("form.budget")}</label>
-              <input id="budgetUsd" name="budgetUsd" type="number" min={1} defaultValue={20} className="field" />
+              <input id="budgetUsd" name="budgetUsd" type="number" min={1} placeholder={t("limit.none")} className="field" />
+              <p className="mt-1 text-xs text-muted">{t("limit.hint")}</p>
+              {budget !== undefined && <LimitNote services={est?.unknownProviders ?? []} />}
             </div>
             <label className="flex items-center gap-2 self-end pb-2 text-sm">
               <input type="checkbox" name="vertical" defaultChecked={initialVideoInput ? VIDEO_PRESETS[videoPreset].vertical : false} /> {t("form.vertical")}
@@ -659,12 +665,12 @@ export function NewEpisodeForm({
       </div>
 
       <aside className="grid content-start gap-4 lg:sticky lg:top-6 lg:self-start">
-        <p className="text-xs text-muted">{t("library.budget", { usd: fmt.usd(budget) })}</p>
+        <p className="text-xs text-muted">{budget === undefined ? t("limit.none") : t("library.budget", { usd: fmt.usd(budget) })}</p>
         {est && estimates ? (
           <div className={`card grid gap-1 text-sm ${overBudget ? "border-bad/50 bg-bad/10" : ""}`}>
             <div className="flex items-baseline justify-between">
               <span className="text-muted">{t("form.estCost")}</span>
-              <span className="text-2xl font-semibold tabular-nums">{fmt.usd(est.totalUsd)}</span>
+              <span className="text-2xl font-semibold tabular-nums">{amount(est)}</span>
             </div>
             <div className="flex items-baseline justify-between">
               <span className="text-muted">{t("form.estTime")}</span>
@@ -672,14 +678,15 @@ export function NewEpisodeForm({
             </div>
             <ul className="mt-2 grid gap-0.5 border-t border-line pt-2 text-xs text-muted">
               {est.rows
-                .filter((r) => r.costUsd > 0)
+                .filter((r) => r.costUsd > 0 || r.priceKnown === false)
                 // Aynı aşama iki satır olabilir (vektörde kareler: çizim + taslak denetimi).
                 .map((r, i) => (
                   <li key={`${r.stage}-${i}`} className="flex justify-between gap-2">
                     <span className="truncate">
                       {t(`stage.${r.stage}` as MessageKey)} · {providerText(locale, r)}
                     </span>
-                    <span>{fmt.usd(r.costUsd)}</span>
+                    {/* Aday yoksa fiyat da yoktur: nedeni aşağıdaki uyarı yazar. */}
+                    <span>{r.reason ? "—" : r.priceKnown === false ? t("limit.unpriced") : fmt.usd(r.costUsd)}</span>
                   </li>
                 ))}
             </ul>

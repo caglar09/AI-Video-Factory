@@ -24,7 +24,7 @@ Bir konudan seslendirilmiş, animasyonlu YouTube videosu üretin. Claude ajanlar
 - **Üretim boyunca inceleme:** senaryo ve konsept onayları, çekim önizlemeleri ve çizim denetimleri. Render'dan önce her kare bir kontrol listesiyle denetlenir ve 8/10 almalıdır; barajın altındaki sahneler yeniden planlanır, altında kalan sahne varken render onayınızı bekler. Seçili çekimleri bir notla yeniden yaptırabilir, bölümü render etmeden tarayıcıda oynatabilirsiniz.
 - **Kaldığı yerden süren, maliyeti izlenen üretim:** aşama kaydı, üretim önbelleği, yedek sağlayıcı ve ücretli çağrılardan önce tahmin.
 
-Her türün ne istediği, hangi adımlardan geçtiği ve ne verdiği [Bölüm türleri](#bölüm-türleri) altında. Bölüm bütçesi ücretli görsel, ses ve video API'lerini sınırlar. Claude ajan kullanımı ayrı izlenir ve bu sınırı aşabilir. Ayrıntılar [Üretim özellikleri](docs/FEATURES.md) rehberinde.
+Her türün ne istediği, hangi adımlardan geçtiği ve ne verdiği [Bölüm türleri](#bölüm-türleri) altında. Harcama sınırı isteğe bağlıdır: sınır yazılmadıysa ücretli adım, fiyatı bilinen bir servisi çağırmadan önce durup bir kez sorar; onaylanan tutar (tahminin 1,25 katı) tavan olur. Yazılan bütçe ücretli görsel, ses ve video API'lerini sınırlar. Fiyat bildirmeyen servisleri ikisi de durduramaz. Claude ajan kullanımı ayrı izlenir ve bu sınırı aşabilir. Ayrıntılar [Üretim özellikleri](docs/FEATURES.md) rehberinde.
 
 ## Medya Stüdyosu
 
@@ -53,7 +53,7 @@ pnpm studio
 
 **<http://localhost:3100>** adresini açın, bir bölüm oluşturun ve üretimden önce senaryo ile konsepti inceleyin. Tarayıcıda akıcı bölüm oynatımı için `pnpm studio:build`, ardından `pnpm studio:start` kullanın.
 
-İlk fotoğraf için **+ Oluştur → Fotoğraf** (`/create/photo`) bölümünde proje oluşturun veya seçin; istem ve bütçe üst sınırını girip işi başlatın. CLI'da Stüdyo'dan proje kimliğini alıp `pnpm ys photo new <project-id> --prompt "Güneş alan tuğla duvara yaslanmış kırmızı bisiklet" --budget 1` çalıştırın. Fotoğraf için kullanılabilir görsel sağlayıcı gerekir ve ücretli kota kullanılabilir; `pnpm doctor:setup` medya üretmez.
+İlk fotoğraf için **+ Oluştur → Fotoğraf** (`/create/photo`) bölümünde proje oluşturun veya seçin; istemi girip (bütçe üst sınırı isteğe bağlıdır) işi başlatın. CLI'da Stüdyo'dan proje kimliğini alıp `pnpm ys photo new <project-id> --prompt "Güneş alan tuğla duvara yaslanmış kırmızı bisiklet" --budget 1` çalıştırın. Fotoğraf için kullanılabilir görsel sağlayıcı gerekir ve ücretli kota kullanılabilir; `pnpm doctor:setup` medya üretmez.
 
 Kurulumu incelemek veya ücretli API çağrısı yapmadan yerel render denemek için:
 
@@ -86,7 +86,7 @@ Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq veya Together gibi OpenAI
 
 ## Fotoğraf aracı
 
-**+ Oluştur → Fotoğraf** (`/create/photo`) ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı, stil kilidi ve hazır gerçekçi görünümler ya da galeri referans görselleri (`i2i_multiref`) seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Her fotoğraf işinde USD bütçe tavanı girilir: yalnız ücretli görsel üretimleri sayılır, LLM giderleri ayrı gösterilir. Sağlayıcı boyut eşlemeleri doğrulanmadığından çıktı şimdilik medium boyutu kullanır. Üretilen görseller ortak kütüphaneye (`/library`) kaydedilir ve projenin iş sayfasında (`/projects/<id>/works/<work-id>`) açılır. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..." --budget 1`, `pnpm ys photo new <proje-kimliği> --prompt "..." [--ref öğe-kimliği] --dry-run` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
+**+ Oluştur → Fotoğraf** (`/create/photo`) ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı, stil kilidi ve hazır gerçekçi görünümler ya da galeri referans görselleri (`i2i_multiref`) seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Fotoğraf işinde USD bütçe tavanı isteğe bağlıdır: yazılmazsa fiyatı bilinen görsel servisi çağrılmadan önce bir kez sorulur. Yalnız ücretli görsel üretimleri sayılır, LLM giderleri ayrı gösterilir. Sağlayıcı boyut eşlemeleri doğrulanmadığından çıktı şimdilik medium boyutu kullanır. Üretilen görseller ortak kütüphaneye (`/library`) kaydedilir ve projenin iş sayfasında (`/projects/<id>/works/<work-id>`) açılır. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..." --budget 1`, `pnpm ys photo new <proje-kimliği> --prompt "..." [--ref öğe-kimliği] --dry-run` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
 
 ## Video aracı
 
@@ -137,7 +137,7 @@ Herhangi bir konuda seslendirilmiş, görselli bir video; 16:9 ya da 9:16.
 - **Süre:** formda 1–20 dakika, varsayılan 3.
 - **Maliyet:**
   - **Kalite seviyesi:** ekonomi, standart ya da premium.
-  - **Bütçe sınırı:** dolar olarak; ücretli görsel, ses ve video API'leri için.
+  - **Bütçe sınırı:** isteğe bağlı, dolar olarak; ücretli görsel, ses ve video API'leri için. Boş bırakılırsa ücretli çağrıdan önce bir kez sorulur.
 - **Anahtarlar:**
   - Dikey 9:16.
   - Videoya basılı altyazı.
@@ -193,7 +193,7 @@ pnpm ys episode new --topic "Osmanlı'da kahvehane yasakları" --lang tr --minut
 | `--motion` | `vector`, `still`, `mixed` ya da `animated`. Verilmezse mod `still`, `--clips` 0'dan büyükse `mixed` olur. |
 | `--clips` | AI klip oranı, 0–1. |
 | `--tier` | Varsayılan `economy`. |
-| `--budget` | Varsayılan 10. |
+| `--budget` | İsteğe bağlı. Yazılmazsa ücretli adım `pnpm ys episode approve-cost <id>` bekler. |
 | `--lang` | Varsayılan `tr`. |
 | `--minutes` | Varsayılan 3. |
 | `--voice` | Anlatıcı sesi. |
@@ -267,7 +267,7 @@ pnpm ys episode new --footage gezi.mp4 --footage gundogumu.jpg --sec 30 --overla
 - Her dosya için `--footage`, her yazı için `--overlay` tekrarlanır.
 - `--topic` kısa bilgidir.
 - `--no-narration`, `--no-transcribe`, `--no-captions` ve `--no-qa` ilgili anahtarı kapatır.
-- `--budget` varsayılanı 5.
+- `--budget` isteğe bağlıdır.
 
 ### YouTube'dan
 
@@ -383,7 +383,7 @@ pnpm ys episode run <kimlik>
 - `--color` ve `--asset` gerektiği kadar tekrarlanır.
 - `--narration` anlatımı açar, `--voice` sesi seçer.
 - `--no-captions` ve `--no-qa` ilgili anahtarı kapatır.
-- `--budget` varsayılanı 5.
+- `--budget` isteğe bağlıdır.
 
 ### Model ve sağlayıcı ayarları
 
@@ -484,7 +484,7 @@ YS_MCP_HTTP_TOKEN="uzun-rastgele-belirtec" pnpm mcp -- --http
 
 ### Bütçe, dil ve güvenlik notları
 
-- **Bütçe uyarısı:** Her bölümün `budgetUsd` ve her ücretli Media Studio işinin USD bütçe tavanını (`photo`/`character` için `budgetUsd`, `game-asset` için `maxCostMicroUsd`/`maxCostUsd`) çağıran belirler. `episode_run` / `work_run` (ve çalışma başlatan oluşturma/onay/düzenleme araçları) bu tavan altında ücretli API çağrıları yapabilen gerçek aşamaları başlatır; `from` veya `only` kullanımı seçilen aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). Claude ajan maliyetleri ayrıca izlenir. Ücretsiz maliyet önizlemesi için önce `episode_estimate` kullanın. İsteğe bağlı olarak MCP sürecinin kabuk ortamında `YS_MCP_MAX_BUDGET_USD` ayarlanırsa bölüm oluşturma, `episode_make_shorts`, `work_create` ve `work_run` için (kümülatif sunucu harcama sınırı değil) **bölüm başına / iş başına** azami USD tavanı zorunlu tutulur.
+- **Bütçe uyarısı:** MCP'de sorulacak kimse olmadığı için sınır zorunlu kalır: her ücretli Media Studio işinin USD tavanını çağıran verir (`photo`/`character` için `budgetUsd`, `game-asset` için `maxCostMicroUsd`/`maxCostUsd`); `episode_create*` araçlarında `budgetUsd` verilmezse varsayılan uygulanır (`episode_create` 20, footage/motion en az 5, YouTube 5). MCP harcama onaylayamaz: onay isteyen çalışma (Stüdyo'da sınırsız açılmış bölüm) `waitingFor: "cost"` ve `costRequest` ile durur; Stüdyo'da ya da `pnpm ys … approve-cost` ile onaylanır. `episode_run` / `work_run` (ve çalışma başlatan oluşturma/onay/düzenleme araçları) bu tavan altında ücretli API çağrıları yapabilen gerçek aşamaları başlatır; `from` veya `only` kullanımı seçilen aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). Claude ajan maliyetleri ayrıca izlenir. Ücretsiz maliyet önizlemesi için önce `episode_estimate` kullanın. İsteğe bağlı olarak MCP sürecinin kabuk ortamında `YS_MCP_MAX_BUDGET_USD` ayarlanırsa bölüm oluşturma, `episode_make_shorts`, `work_create` ve `work_run` için (kümülatif sunucu harcama sınırı değil) **bölüm başına / iş başına** azami USD tavanı zorunlu tutulur.
 - **İzinli yerel klasörler (`YS_MCP_ALLOWED_DIRS`):** `episode_create_footage`, `episode_create_motion` (`assets`), `bank_add` (`referenceImages`) ve `work_outputs` (onaylı `game-asset` atlasları için `exportDir`) araçlarının yerel dosya okuyup yazabilmesi için MCP kabuk ortamında `YS_MCP_ALLOWED_DIRS` (yol ayıracıyla ayrılmış mutlak yollar) ayarlayın. Ayarlı değilse yerel dosya girdileri ve dışa aktarımlar reddedilir. Tüm yollar sözlüksel olarak ve `realpath` ile sembolik bağlara karşı doğrulanır, `O_NOFOLLOW` ile açılır/yazılır, uzantı + sihirli bayt (`sniffFootage`) kontrolünden geçer ve `YS_FOOTAGE_MAX_MB` sınırına uyar.
 - **HTTP aktarım güvenliği:** Streamable HTTP, `YS_MCP_HTTP_TOKEN` olmadan başlamayı reddeder, yalnızca `127.0.0.1` adresine bağlanır (varsayılan port `YS_MCP_HTTP_PORT=8765`), `Authorization: Bearer` belirtecini sabit zamanlı karşılaştırır, `Host` izin listesini (`localhost`, `127.0.0.1`, `[::1]` + `YS_MCP_HOSTS`) ve `Origin` / `Sec-Fetch-Site` başlıklarını denetler, eşzamanlı oturumları sınırlar (`YS_MCP_HTTP_MAX_SESSIONS`, varsayılan `16`) ve boşta kalan oturumları 30 dakika sonra kapatır (`YS_MCP_HTTP_IDLE_TIMEOUT_MS`).
 - **Dil (`YS_MCP_LOCALE`):** araç mesajları ve hataları varsayılan olarak İngilizcedir; Türkçe için `YS_MCP_LOCALE=tr` ayarlayın.

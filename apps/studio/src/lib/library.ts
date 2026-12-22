@@ -56,5 +56,5 @@ export function libraryCosts(episodes: EpisodeSummary[], entries: CostEntry[]) {
     cost.total += entry.estimateMicros;
   }
   const totals = [...byId.values()].reduce((a, c) => ({ media: a.media + c.media, agents: a.agents + c.agents, total: a.total + c.total }), { media: 0, agents: 0, total: 0 });
-  return { byId, ...totals, budget: episodes.reduce((n, e) => n + e.input.budgetUsd, 0) };
+  return { byId, ...totals, budget: episodes.reduce((n, e) => n + (e.input.budgetUsd ?? 0), 0) };
 }

@@ -28,6 +28,7 @@ export const COSTS_MESSAGES = {
 
   // --- fiyat kuralı (describePrice)
   "price.free": { tr: "ücretsiz (yerel)", en: "free (local)" },
+  "price.unknown": { tr: "fiyat bildirmiyor", en: "does not report prices" },
   "price.perOutput": { tr: "${usd}/görsel", en: "${usd}/image" },
   "price.perSecond": { tr: "${usd}/sn{step}{min}{audio}", en: "${usd}/s{step}{min}{audio}" },
   "price.step": { tr: " ({n} sn adımlarla)", en: " (in {n} s steps)" },

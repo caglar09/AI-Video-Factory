@@ -22,6 +22,8 @@ export interface CostEntry {
   unitLabel?: string;
   /** Başarısız deneme; ücretlenmişse tahmini maliyet korunur, aksi halde 0 kaydedilir. */
   error?: string;
+  /** Servis fiyat bildirmiyor: `estimateMicros` 0'dır ama "ücretsiz" demek değildir. */
+  priceKnown?: false;
 }
 
 export interface CostLedger {

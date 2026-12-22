@@ -4,6 +4,7 @@ import { WORK_KINDS, type WorkKindId } from "@ys/core";
 import type { WorkStatusId } from "@ys/pipeline/light";
 import type { MessageKey } from "../../../lib/i18n";
 import { getI18n } from "../../../lib/locale";
+import { gateLabel } from "../../../lib/status";
 import { loadProjectDetail } from "../../../lib/projects";
 import { workErrorSummaryText } from "../../../lib/work-failure";
 import { AutoRefresh } from "../../auto-refresh";
@@ -127,7 +128,7 @@ export default async function ProjectDetailPage({ params }: { params: Promise<{ 
                 <div className="min-w-0 break-words [overflow-wrap:anywhere]">
                   <span className="mr-2 text-xs text-muted">{t(`work.kind.${item.work.kind}.title` as MessageKey)}</span>
                   <span className="font-medium">{item.title}</span>
-                  {item.status.gate && <span className="ml-2 text-xs text-accent">· {item.status.gate}</span>}
+                  {item.status.gate && <span className="ml-2 text-xs text-accent">· {gateLabel(t, item.status.gate)}</span>}
                 </div>
                 {item.href && (
                     <Link href={item.href} className="shrink-0 whitespace-nowrap text-xs font-medium text-accent hover:underline">

@@ -1,3 +1,4 @@
+import { CostApproval } from "./cost.ts";
 import type { GalleryMedia } from "./gallery.ts";
 import { z } from "zod";
 import { AgentModelOverrides } from "./models.ts";
@@ -48,8 +49,12 @@ export const GameAssetInput = z.object({
   styleLockId: z.string().min(1).optional(),
   styleDescription: z.string().trim().min(1).optional(),
   count: z.number().int().min(1).max(30).default(1),
-  maxCostMicroUsd: z.number().int().positive(),
+  maxCostMicroUsd: z.number().int().positive().optional(),
   providerId: z.string().optional(),
+  /** Sınır yazılmadıysa kullanıcının verdiği harcama onayı. */
+  costApproval: CostApproval.optional(),
+  /** "Olmazsa denenecek": doluysa görevin sırası yerine geçer. */
+  fallbackProviderIds: z.array(z.string().min(1)).max(8).optional(),
   agentModels: AgentModelOverrides.optional(),
 }).refine((input) => Boolean(input.styleLockId) !== Boolean(input.styleDescription), {
   message: "Provide exactly one of styleLockId or styleDescription",

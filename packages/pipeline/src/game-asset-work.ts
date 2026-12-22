@@ -19,6 +19,10 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
   };
   return {
     kind: "game-asset",
+    paidCalls: (state) => {
+      const items = state.items ?? [];
+      return Number(state.input.count) - items.filter((item) => item.status === "done" || item.status === "review").length;
+    },
     stages: {
       brief: async (state) => {
         const input = inputOf(state);

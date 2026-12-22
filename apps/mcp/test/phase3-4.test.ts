@@ -691,6 +691,14 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       const badPhotoApprove = await conn.client.callTool({ name: "work_approve", arguments: { workId: bareWork.id, action: "approve" } });
       expect(badPhotoApprove.isError).toBe(true);
 
+      // harcama onayı bekleyen iş: work_run tutarı gösterir, MCP'den onaylanamaz
+      const costWork = await projectRepo.createWork(project.id, "photo", { prompt: "Cost", budgetUsd: 1 });
+      costWork.waitingFor = "cost";
+      costWork.costRequest = { usd: 0.4, at: "t", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [] };
+      await projectRepo.saveWork(costWork);
+      const costRun = await conn.client.callTool({ name: "work_run", arguments: { workId: costWork.id, wait: 0.04 } });
+      expect(costRun.structuredContent).toMatchObject({ waitingFor: "cost", costRequest: { usd: 0.4 } });
+
       // work_run without wait + work_run with wait on done work (activity yok, lock get throws -> catch, status=done, pct=100, msg=done)
       const noWaitRun = await conn.client.callTool({ name: "work_run", arguments: { workId: bareWork.id } });
       expect(noWaitRun.isError).not.toBe(true);

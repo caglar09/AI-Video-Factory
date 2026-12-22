@@ -371,18 +371,15 @@ describe("photo studio form", () => {
     const retry = await screen.findByRole("button", { name: "Devam et" }, { timeout: 4000 });
     // Gönderim bitince yazılanlar silinmez.
     expect((document.getElementById("prompt") as HTMLTextAreaElement).value).toBe("A lamp");
+    // Sınır silinince de devam edilir: gövdede sınır gitmez, ücretli tutar varsa ağ geçidi sorar.
     fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "" } });
-    fireEvent.click(retry);
-    expect((await screen.findByRole("alert")).textContent).toContain("bütçe tavanı girin");
-    expect(api.mock.calls.filter(([url, init]) => url.includes("/works") && init?.method === "POST")).toHaveLength(1);
-    fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "1" } });
     fireEvent.click(retry);
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
     fireEvent.click(screen.getByRole("button", { name: "Devam et" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
     fireEvent.click(screen.getByRole("button", { name: "Devam et" }));
     await waitFor(() => expect(api.mock.calls.filter(([url, init]) => url.includes("/works") && init?.method === "POST")).toHaveLength(4));
-    expect(JSON.parse(String(api.mock.calls.filter(([url]) => url.includes("/works")).at(-1)?.[1]?.body))).toEqual({ workId: "w1", budgetUsd: 1 });
+    expect(JSON.parse(String(api.mock.calls.filter(([url]) => url.includes("/works")).at(-1)?.[1]?.body))).toEqual({ workId: "w1" });
   });
 
   it("PR 63 incelemesi: Devam et yalnız bütçeyi günceller; değişiklik için 'Yeni iş olarak başlat' yeni iş açar", async () => {
@@ -484,6 +481,21 @@ describe("photo studio form", () => {
     (document.getElementById("prompt") as HTMLTextAreaElement).value = "A lamp";
     await submit();
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Fotoğraf işi tamamlanamadı."));
+  });
+
+  it("fiyat bildirmeyen serviste tutar yerine bunu yazar; servis de yoksa tahmin yok der", async () => {
+    let providerId: string | null = "omni:t2i";
+    const api = vi.fn(async (url: string) => {
+      if (url === "/api/projects") return json({ projects: [{ id: "p1", name: "Photos" }] });
+      if (url === "/api/estimate") return json({ capability: "t2i", totalUsd: null, providerId, priceKnown: false });
+      return json({ characters: [], items: [] });
+    });
+    vi.stubGlobal("fetch", api);
+    renderIn(<PhotoForm />);
+    await waitFor(() => expect(screen.getByText(tr("common.cost.unknown", { service: "omni:t2i" }))).toBeTruthy());
+    providerId = null;
+    fireEvent.change(screen.getByLabelText("En-boy oranı"), { target: { value: "16:9" } });
+    await waitFor(() => expect(screen.getByText(tr("photo.estimateNone"))).toBeTruthy());
   });
 
   it("updates live estimate as i2i_multiref when a reference image is selected and handles missing providers", async () => {

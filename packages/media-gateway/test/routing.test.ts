@@ -4,14 +4,21 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FsAssetStore } from "@ys/storage";
 import {
+  AllProvidersFailedError,
   billingOfAdapter,
+  CostApprovalRequiredError,
+  describePrice,
   InMemoryLedger,
   MediaGateway,
+  noCandidateReason,
+  paidFallbackBlocked,
   rankProviders,
   routingFromSettings,
+  withJobFallbacks,
   type GenerationRequest,
   type PriceRule,
   type ProviderAdapter,
+  type RouteChoice,
 } from "../src/index.ts";
 
 function provider(id: string, o: { local?: boolean; quality: number; price: PriceRule; billing?: "free" | "subscription" | "paid"; fail?: boolean; calls?: string[] }): ProviderAdapter {
@@ -60,37 +67,44 @@ describe("routingFromSettings", () => {
 
   it("birincil kalır, ücretli yedek ve kayıtsız sağlayıcı çıkar", () => {
     const fn = routingFromSettings(routing, [pro, cheap, free]);
-    expect(fn("t2i")).toEqual(["b:pro", "c:free"]);
+    expect(fn("t2i")).toEqual({ order: ["b:pro", "c:free"], paidBlocked: true });
     expect(fn("music")).toBeUndefined();
-    expect(routingFromSettings({ tasks: { image: { models: ["yok:x"], allowPaidFallback: false } } }, [pro])("t2i")).toBeUndefined();
-    expect(routingFromSettings({ tasks: { image: { models: ["b:pro", "a:cheap"], allowPaidFallback: true } } }, [pro, cheap])("t2i")).toEqual(["b:pro", "a:cheap"]);
+    // Sıra yazılı ama hiçbiri bağlı değil: boş sıra, otomatik seçime düşülmez.
+    expect(routingFromSettings({ tasks: { image: { models: ["yok:x"], allowPaidFallback: false } } }, [pro])("t2i")).toEqual({ order: [] });
+    expect(routingFromSettings({ tasks: { image: { models: ["b:pro", "a:cheap"], allowPaidFallback: true } } }, [pro, cheap])("t2i")).toEqual({ order: ["b:pro", "a:cheap"] });
+  });
+
+  it("sıra ayarlı değilse ücretli yedek ayarı ayrı taşınır", () => {
+    const fn = routingFromSettings({ tasks: { image: { models: [], allowPaidFallback: false, autoPaidFallback: true } } }, [pro]);
+    expect(fn("t2i")).toEqual({ autoPaidFallback: true });
   });
 });
 
 describe("MediaGateway routing", () => {
-  const make = (providers: ProviderAdapter[], routing: (c: never) => string[] | undefined | Promise<string[] | undefined>) =>
+  const make = (providers: ProviderAdapter[], routing: (c: never) => RouteChoice | undefined | Promise<RouteChoice | undefined>) =>
     new MediaGateway({ providers, store: new FsAssetStore(mkdtempSync(join(tmpdir(), "gw-route-"))), ledger: new InMemoryLedger(), routing: routing as never });
 
   it("yönlendirme sırasını izler, birincil çökünce yedeğe düşer", async () => {
     const calls: string[] = [];
     const p1 = provider("p1", { quality: 0.3, price: { unit: "free" }, local: true, fail: true, calls });
     const p2 = provider("p2", { quality: 0.9, price: { unit: "free" }, local: true, calls });
-    const gw = make([p2, p1], async () => ["p1", "p2"]);
+    const gw = make([p2, p1], async () => ({ order: ["p1", "p2"] }));
     const res = await gw.generate(req, { policy: { tier: "premium" } });
     expect(res.providerId).toBe("p2");
     expect(calls).toEqual(["p1", "p2"]);
   });
 
-  it("iş bazlı sağlayıcı sabitlenmişse yönlendirme uygulanmaz; boş sıra otomatik seçimdir", async () => {
+  it("iş bazlı sağlayıcı sabitlenmişse yönlendirme uygulanmaz; boş sıra hata verir, başka servis denenmez", async () => {
     const calls: string[] = [];
     const p1 = provider("p1", { quality: 0.9, price: { unit: "free" }, local: true, calls });
     const p2 = provider("p2", { quality: 0.9, price: { unit: "free" }, local: true, calls });
-    const pinned = await make([p1, p2], () => ["p1"]).generate({ ...req, prompt: "x", providerId: "p2" }, { policy: { tier: "economy" } });
+    const pinned = await make([p1, p2], () => ({ order: ["p1"] })).generate({ ...req, prompt: "x", providerId: "p2" }, { policy: { tier: "economy" } });
     expect(pinned.providerId).toBe("p2");
     const auto = await make([p1], () => undefined).generate({ ...req, prompt: "y" }, { policy: { tier: "economy" } });
     expect(auto.providerId).toBe("p1");
-    const empty = await make([p1], () => []).generate({ ...req, prompt: "z" }, { policy: { tier: "economy" } });
-    expect(empty.providerId).toBe("p1");
+    calls.length = 0;
+    await expect(make([p1], () => ({ order: [] })).generate({ ...req, prompt: "z" }, { policy: { tier: "economy" } })).rejects.toThrow("bağlı değil");
+    expect(calls).toEqual([]);
   });
 });
 
@@ -100,13 +114,13 @@ describe("MediaGateway.refLimit: yönlendirmenin ilk seçeceği sağlayıcının
     price: { unit: "free" }, generate: async () => ({ files: [] }),
   });
   const req = { capability: "i2i_multiref", quality: "standard", prompt: "" } as const;
-  const make = (providers: ProviderAdapter[], routing?: (c: never) => string[] | undefined) =>
+  const make = (providers: ProviderAdapter[], routing?: (c: never) => RouteChoice | undefined) =>
     new MediaGateway({ providers, store: new FsAssetStore(mkdtempSync(join(tmpdir(), "gw-lim-"))), ledger: new InMemoryLedger(), ...(routing ? { routing: routing as never } : {}) });
 
   it("görev sırasındaki ilk sağlayıcının sınırı döner; sıra değişince sınır da değişir", async () => {
     const providers = [adapter("one", 1), adapter("three", 3)];
-    expect(await make(providers, () => ["one", "three"]).refLimit(req, { tier: "economy" })).toBe(1);
-    expect(await make(providers, () => ["three", "one"]).refLimit(req, { tier: "economy" })).toBe(3);
+    expect(await make(providers, () => ({ order: ["one", "three"] })).refLimit(req, { tier: "economy" })).toBe(1);
+    expect(await make(providers, () => ({ order: ["three", "one"] })).refLimit(req, { tier: "economy" })).toBe(3);
   });
   it("yönlendirme yoksa politika sırası; sınırsız sağlayıcı undefined, sağlayıcı yoksa undefined", async () => {
     expect(await make([adapter("a", 2, 0.9), adapter("b", 5, 0.5)]).refLimit(req, { tier: "premium" })).toBe(2);
@@ -115,6 +129,87 @@ describe("MediaGateway.refLimit: yönlendirmenin ilk seçeceği sağlayıcının
   });
   it("sağlayıcı iş için sabitlendiyse (providerId) onun sınırı", async () => {
     const providers = [adapter("one", 1), adapter("three", 3)];
-    expect(await make(providers, () => ["one"]).refLimit({ ...req, providerId: "three" }, { tier: "economy" })).toBe(3);
+    expect(await make(providers, () => ({ order: ["one"] })).refLimit({ ...req, providerId: "three" }, { tier: "economy" })).toBe(3);
+  });
+});
+
+describe("harcama kuralları ve §7.10 satırları", () => {
+  const gateway = (providers: ProviderAdapter[], routing?: RouteChoice) => {
+    const ledger = new InMemoryLedger();
+    const gw = new MediaGateway({ providers, store: new FsAssetStore(mkdtempSync(join(tmpdir(), "gw-cost-"))), ledger, ...(routing ? { routing: () => routing } : {}) });
+    return { gw, ledger };
+  };
+  const run = { policy: { tier: "economy" as const } };
+  const omni = (calls: string[], o: { fail?: boolean } = {}) => provider("omni", { quality: 0.5, price: { unit: "unknown" }, calls, ...o });
+  const paid = (calls: string[], id = "paid") => provider(id, { quality: 0.9, price: { unit: "per_output", usd: 0.2 }, calls });
+  const codex = (calls: string[]) => provider("codex", { quality: 0.8, price: { unit: "free" }, billing: "subscription", fail: true, calls });
+
+  it("fiyat bildirmeyen servisin ücret türü bilinmez ve fiyatı ücretsiz diye yazılmaz", () => {
+    expect(billingOfAdapter(omni([]))).toBe("unknown");
+    expect(JSON.stringify(describePrice({ unit: "unknown" }))).toContain("price.unknown");
+  });
+
+  it("sırada OmniRoute yedekteyse 'ücretli yedeklere geç' kapalıyken de sorulmadan denenir; deftere fiyatsız yazılır", async () => {
+    const calls: string[] = [];
+    const providers = [codex(calls), omni(calls)];
+    const route = routingFromSettings({ tasks: { image: { models: ["codex", "omni"], allowPaidFallback: false } } }, providers)("t2i")!;
+    expect(route).toEqual({ order: ["codex", "omni"] });
+    const { gw, ledger } = gateway(providers, route);
+    const result = await gw.generate(req, run);
+    expect(result.providerId).toBe("omni");
+    expect(calls).toEqual(["codex", "omni"]);
+    expect(ledger.entries.at(-1)).toMatchObject({ providerId: "omni", priceKnown: false });
+  });
+
+  it("yazılı sınır fiyat bildirmeyen servisi durdurmaz", async () => {
+    const calls: string[] = [];
+    const { gw } = gateway([omni(calls)]);
+    await gw.generate(req, { ...run, budgetCapMicros: 0 });
+    expect(calls).toEqual(["omni"]);
+  });
+
+  it("elle yazılmış sırada listede olmayan servis denenmez", async () => {
+    const calls: string[] = [];
+    const { gw } = gateway([codex(calls), paid(calls)], { order: ["codex"] });
+    await expect(gw.generate(req, { ...run, budgetCapMicros: 10_000_000 })).rejects.toBeInstanceOf(AllProvidersFailedError);
+    expect(calls).toEqual(["codex"]);
+  });
+
+  it("süzülen ücretli yedek varsa hata bunu söyler", async () => {
+    const calls: string[] = [];
+    const providers = [codex(calls), paid(calls)];
+    const route = routingFromSettings({ tasks: { image: { models: ["codex", "paid"], allowPaidFallback: false } } }, providers)("t2i")!;
+    const { gw } = gateway(providers, route);
+    await expect(gw.generate(req, run)).rejects.toMatchObject({ text: { key: "gw.allFailed.paidOff" } });
+    expect(calls).toEqual(["codex"]);
+  });
+
+  it("onay sorusu fiyat bildirmeyen adayları adıyla taşır", async () => {
+    const calls: string[] = [];
+    const { gw } = gateway([paid(calls), omni(calls)], { order: ["paid", "omni"] });
+    const error = await gw.generate(req, run).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(CostApprovalRequiredError);
+    expect(error).toMatchObject({ providerId: "paid", unknownProviders: ["omni"] });
+    expect(calls).toEqual([]);
+  });
+
+  it("sabit servis listesine ('allow') yazılan yedekler eklenir, başka servis eklenmez", () => {
+    const providers = [paid([], "a"), paid([], "b"), paid([], "c")];
+    const { policy } = withJobFallbacks(providers, req, { tier: "economy", allow: ["a"] }, undefined, ["b"]);
+    expect(policy.allow).toEqual(["a", "b"]);
+    expect(rankProviders(providers, req, policy).map((r) => r.adapter.id)).toEqual(["a", "b"]);
+  });
+
+  it("aday kalmadığında neden: sıra bağlı değil, ücretli yedek kapalı ya da sağlayıcı yok", () => {
+    const policy = { tier: "economy" as const };
+    const providers = [paid([])];
+    expect(noCandidateReason(providers, req, { ...policy, order: [] }, { order: [] })).toBe("noSelected");
+    expect(noCandidateReason(providers, req, { ...policy, order: [] }, { order: [], paidBlocked: true })).toBe("paidFallbackOff");
+    expect(noCandidateReason(providers, req, { ...policy, order: ["yok"] }, undefined)).toBe("noSelected");
+    expect(noCandidateReason(providers, req, { ...policy, order: ["paid"] }, { order: ["paid"], paidBlocked: true })).toBe("paidFallbackOff");
+    expect(noCandidateReason(providers, req, policy, undefined)).toBe("noProvider");
+    expect(paidFallbackBlocked(providers, req, { ...policy, order: ["paid"] }, undefined)).toBe(false);
+    expect(paidFallbackBlocked(providers, req, { ...policy, paidFallback: false }, undefined)).toBe(false);
+    expect(paidFallbackBlocked([...providers, paid([], "paid2")], req, { ...policy, paidFallback: false }, undefined)).toBe(true);
   });
 });

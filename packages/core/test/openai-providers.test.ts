@@ -126,6 +126,9 @@ describe("OpenAI-compatible provider schemas and secret keys", () => {
       ttsPer1kChars: 15000,
     });
 
+    // "Fiyat bildirmiyor" ayrı bir ücret türüdür: ücretsiz sayılmaz.
+    expect(normalizeOpenAiProvider({ id: "omni", label: "Omni", baseUrl: "http://localhost:20128", capabilities: { t2i: true }, models: { t2i: "a" }, billing: { kind: "unknown" } }).billing).toEqual({ kind: "unknown" });
+
     const disabledFree = normalizeOpenAiProvider({
       id: "idle-free",
       label: "Idle",

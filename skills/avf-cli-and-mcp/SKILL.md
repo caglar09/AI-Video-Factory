@@ -22,13 +22,15 @@ pnpm studio                                # UI on :3100
 
 ## Episodes
 ```sh
-pnpm ys episode new --topic "…" [--lang tr --minutes 3 --motion vector|still|mixed|animated --tier economy --budget 10 --clips 0.2 --style "…" --style-pack auto --line flat --voice <id> --vertical --series "S" --presenter <bankId> --with a,b --card c1,c2 --manual --no-qa --no-realism --side-views --world --no-reverse-views --no-set-dressing --no-captions]
+pnpm ys episode new --topic "…" [--lang tr --minutes 3 --motion vector|still|mixed|animated --tier economy [--budget 10] --clips 0.2 --style "…" --style-pack auto --line flat --voice <id> --vertical --series "S" --presenter <bankId> --with a,b --card c1,c2 --manual --no-qa --no-realism --side-views --world --no-reverse-views --no-set-dressing --no-captions]
 pnpm ys episode new --footage a.mp4 --footage b.jpg [--sec 30 --topic … --overlay "…" --no-narration --no-transcribe]
 pnpm ys episode new --youtube <url> [--count 6 --min 20 --max 60 --no-transcribe]
 pnpm ys episode new --film --topic "…" [--sec 30 --vertical --color "#hex" --asset logo.png --narration --voice id]
 pnpm ys episode run <id> [--until <stage>] [--from <stage>] [--only <stage>]   # stages: style story script voice shots keyframes clips timeline render
 pnpm ys episode show <id>                  # status, gates, scenes below the 8 bar
 pnpm ys episode approve <id> script|concept|preview
+pnpm ys episode approve-cost <id>          # approve the asked paid amount once (episode without --budget)
+pnpm ys photo|character|game-asset approve-cost <project> <work>
 pnpm ys episode select <id> c1=2           # pick concept candidate
 pnpm ys episode preview <id>               # test frames from the selected references
 pnpm ys episode rewrite-script <id>        # script with sources (Claude)
@@ -40,10 +42,10 @@ Resume = run again. `--from` regenerates a stage and everything after it (may co
 
 ## Media Studio
 ```sh
-pnpm ys photo new <project> --prompt "…" [--budget 1 --dry-run --mode variations|batch --count 3 --batch-prompt "…" --character id --ref itemId]
+pnpm ys photo new <project> --prompt "…" [--budget 1] [--dry-run --mode variations|batch --count 3 --batch-prompt "…" --character id --ref itemId]
 pnpm ys photo run <project> <work>
-pnpm ys character list|create --name --desc|new <project> --character <id> --budget 2|run <project> <work>
-pnpm ys game-asset new <project> --asset-name "…" --style "…" --max-cost-usd 2 [--count 30 --dry-run]
+pnpm ys character list|create --name --desc|new <project> --character <id> [--budget 2]|run <project> <work>
+pnpm ys game-asset new <project> --asset-name "…" --style "…" [--max-cost-usd 2] [--count 30 --dry-run]
 pnpm ys game-asset run <project> <work> [--retry-item 0]; pnpm ys game-asset export <project> <work> --output-dir dir
 pnpm ys model3d new <project> --prompt "…" [--style-pack id --approve]; model3d run|approve <project> <work>
 pnpm ys bank [list]; bank add --name --desc --pack [--line --role --reference]; bank mascot <id> --series "S" [--remove]
@@ -57,7 +59,7 @@ Common options: `--tier ultra|economy|standard|premium`, `--quality draft|standa
 ## MCP server
 Start: `pnpm mcp` (stdio default). Optional Streamable HTTP: `--http` or `YS_MCP_HTTP=1`, bound to `127.0.0.1:${YS_MCP_HTTP_PORT:-8765}` with Host/Origin allow-list (`YS_MCP_HOSTS`) and bearer token `YS_MCP_HTTP_TOKEN`. Register in Claude Code: `claude mcp add ai-video-factory -- pnpm --dir <repo> mcp`.
 
-Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank reference images, atlas exportDir), `YS_FOOTAGE_MAX_MB`, `YS_MCP_MAX_BUDGET_USD` (cap across episodes and paid works), `YS_MCP_LOCALE` (en|tr). Secrets are never returned (`hasKey` booleans only). Tools take an optional `wait` (seconds) with progress notifications; detached runs use a cleaned env.
+Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank reference images, atlas exportDir), `YS_FOOTAGE_MAX_MB`, `YS_MCP_MAX_BUDGET_USD` (cap across episodes and paid works; MCP keeps limits required and cannot approve a cost: a run stopped at `waitingFor: "cost"` needs Studio or `approve-cost`; `settings_providers_get` reports `priceKnown`), `YS_MCP_LOCALE` (en|tr). Secrets are never returned (`hasKey` booleans only). Tools take an optional `wait` (seconds) with progress notifications; detached runs use a cleaned env.
 
 | Area | Tools |
 |---|---|

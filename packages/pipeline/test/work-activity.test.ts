@@ -192,7 +192,7 @@ describe("WorkState activity log, redaction, and stall detection", () => {
       generate: async () => ({ files: [{ bytes: png, mimeType: "image/png" }] }),
     };
 
-    const gateway = new MediaGateway({ providers: [failingProvider, okProvider], store, ledger: new InMemoryLedger() });
+    const gateway = new MediaGateway({ providers: [failingProvider, okProvider], store, ledger: new InMemoryLedger(), routing: () => ({ autoPaidFallback: true }) });
     let agentIndex = 0;
     const agentDeps: AgentDeps = {
       queryFn: ((() => (async function* () {
@@ -515,7 +515,7 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     const entries: string[] = [];
     const wrappedGw = workGatewayWithActivity(baseGw, (e) => entries.push(typeof e.text === "string" ? e.text : e.text.key), "generate");
     await expect(wrappedGw.generate({ prompt: "hi", quality: "standard", capability: "t2i" }, { policy: { tier: "standard" }, episodeId: "ep-b", budgetCapMicros: 800_000, stage: "custom_gw" })).rejects.toThrow();
-    await wrappedGw.generate({ prompt: "ok", quality: "standard", capability: "t2i" }, { policy: { tier: "premium" } });
+    await wrappedGw.generate({ prompt: "ok", quality: "standard", capability: "t2i" }, { policy: { tier: "premium" }, budgetCapMicros: 100_000_000 });
     expect(entries).toContain("log.work.gwBudgetSkip");
     expect(entries).toContain("log.work.gwSuccess");
 
@@ -527,7 +527,7 @@ describe("WorkState activity log, redaction, and stall detection", () => {
       ], store, ledger: new InMemoryLedger(),
     });
     const pinned = workGatewayWithActivity(pinGateway, (entry) => pinnedEntries.push({ provider: entry.provider, text: typeof entry.text === "string" ? entry.text : entry.text.key }), "generate");
-    await expect(pinned.generate({ prompt: "pinned", quality: "standard", capability: "t2i", providerId: "fal:pinned" }, { policy: { tier: "standard" }, noFallback: true })).rejects.toThrow();
+    await expect(pinned.generate({ prompt: "pinned", quality: "standard", capability: "t2i", providerId: "fal:pinned" }, { policy: { tier: "standard" }, noFallback: true, budgetCapMicros: 1_000_000 })).rejects.toThrow();
     expect(pinnedEntries.length).toBeGreaterThanOrEqual(2);
     expect(pinnedEntries.every((entry) => !entry.provider || entry.provider === "fal:pinned")).toBe(true);
     expect(pinnedEntries).toEqual(expect.arrayContaining([expect.objectContaining({ provider: "fal:pinned", text: "log.work.gwAttempt" })]));

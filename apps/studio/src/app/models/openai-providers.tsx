@@ -25,7 +25,7 @@ export interface OpenAiDraft {
   ttsModel: string;
   ttsVoice: string;
   videoModel: string;
-  billingKind: "free" | "paid";
+  billingKind: OpenAiProviderBilling["kind"];
   chatInputUsd: string;
   chatOutputUsd: string;
   t2iUsd: string;
@@ -45,7 +45,7 @@ export interface OpenAiTemplate {
   t2i: boolean;
   tts: boolean;
   video: boolean;
-  billingKind: "free" | "paid";
+  billingKind: OpenAiProviderBilling["kind"];
 }
 
 export const OPENAI_TEMPLATES: readonly OpenAiTemplate[] = [
@@ -95,7 +95,7 @@ function toDraft(item: OpenAiProviderView, index: number): OpenAiDraft {
     ttsModel: [item.models.tts, ...(item.models.ttsMore ?? [])].filter(Boolean).join(", "),
     ttsVoice: item.models.ttsVoice ?? "",
     videoModel: [item.models.video, ...(item.models.videoMore ?? [])].filter(Boolean).join(", "),
-    billingKind: paid ? "paid" : "free",
+    billingKind: item.billing.kind,
     chatInputUsd: microsToUsdInput(paid?.chatInputPer1M),
     chatOutputUsd: microsToUsdInput(paid?.chatOutputPer1M),
     t2iUsd: microsToUsdInput(paid?.t2iPerImage),
@@ -122,7 +122,7 @@ export function buildProviderPayload(draft: OpenAiDraft, badPriceMessage: string
   const [t2iFirst, ...t2iRest] = list(draft.t2iModel);
   const [ttsFirst, ...ttsRest] = list(draft.ttsModel);
   const [videoFirst, ...videoRest] = list(draft.videoModel);
-  let billing: OpenAiProviderBilling = { kind: "free" };
+  let billing: OpenAiProviderBilling = { kind: draft.billingKind === "unknown" ? "unknown" : "free" };
   if (draft.billingKind === "paid") {
     const chatInputPer1M = draft.chat ? toUsdMicros(draft.chatInputUsd) : undefined;
     const chatOutputPer1M = draft.chat ? toUsdMicros(draft.chatOutputUsd) : undefined;
@@ -576,10 +576,11 @@ export function OpenAiProvidersSection({
                       className="field py-1 text-xs"
                       value={draft.billingKind}
                       disabled={!!busy || shellLocked}
-                      onChange={(e) => updateDraft(draft.uid, { billingKind: e.target.value as "free" | "paid" })}
+                      onChange={(e) => updateDraft(draft.uid, { billingKind: e.target.value as OpenAiProviderBilling["kind"] })}
                     >
                       <option value="free">{t("config.openai.billing.free")}</option>
                       <option value="paid">{t("config.openai.billing.paid")}</option>
+                      <option value="unknown">{t("config.openai.billing.unknown")}</option>
                     </select>
                   </label>
                   <label className="grid gap-1">

@@ -1,3 +1,5 @@
+import { spendLimits } from "./cost-approval.ts";
+import { CostApprovalRequiredError } from "@ys/media-gateway";
 import {
   CharacterIdentityCard,
   CharacterWorkInput,
@@ -7,7 +9,6 @@ import {
   betterGate,
   gatePasses,
   msg,
-  usd,
   type CharacterIdentityCard as IdentityCard,
   type GateScores,
 } from "@ys/core";
@@ -28,6 +29,9 @@ const allSlots = [
   ...EXPRESSIONS.map((label, i) => ({ id: `expression-${i + 1}`, kind: "expression", label, prompt: `${label} facial expression, front view` })),
   ...POSES.map((label, i) => ({ id: `pose-${i + 1}`, kind: "pose", label, prompt: `${label} full-body pose, front three-quarter view` })),
 ] as const;
+
+/** Bir kimlik kartının görsel sayısı (tahmin için). */
+export const CHARACTER_CARD_IMAGES = allSlots.length;
 
 export interface CharacterWorkDependencies {
   store: AssetStore;
@@ -123,6 +127,7 @@ const slotProgressOf = (state: WorkState): SlotProgressMap => {
 export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule {
   return {
     kind: "character",
+    paidCalls: (state) => allSlots.length - Number(state.input.generatedCount ?? 0),
     stages: {
       brief: async (state) => {
         const input = CharacterWorkInput.parse(state.input);
@@ -233,7 +238,8 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
                 episodeId: state.id,
                 stage: "generate",
                 refId: `identity-${slot.id}-${attempt}`,
-                budgetCapMicros: usd(input.budgetUsd),
+                ...spendLimits(input.budgetUsd, input.costApproval),
+                fallbackProviderIds: input.fallbackProviderIds,
                 // Reddedilen resim önbellekten aynen geri gelmesin: yeniden çekimde sağlayıcı yeniden çağrılır.
                 noCache: attempt > 1,
                 signal,
@@ -255,7 +261,8 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
                 }
               } catch (error) {
                 // İlk model çok referansı kabul ederken yedeklerin sınırı düşükse, yedekler bu istekte elenir; tek referansla bir kez daha denenir.
-                if (signal?.aborted || request.refs.length < 2) throw error;
+                // Harcama sorusu "tek referansla dene"ye düşmez: iş bekler.
+                if (signal?.aborted || error instanceof CostApprovalRequiredError || request.refs.length < 2) throw error;
                 log?.({ stage: "generate", level: "warn", text: msg("log.character.refsRetry", { count: String(request.refs.length) }) });
                 generated = await gateway.generate({ ...sent.request, refs: request.refs.slice(0, 1) }, sent.run);
               }

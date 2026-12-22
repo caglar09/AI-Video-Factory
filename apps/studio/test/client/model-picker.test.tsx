@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModelPicker, plainRoleName, withRoleModel } from "../../src/ui/model-picker.tsx";
-import { json, renderIn, agentLabel } from "./fixtures.tsx";
+import { json, renderIn, agentLabel, tr } from "./fixtures.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -25,6 +25,14 @@ describe("ModelPicker", () => {
     fireEvent.change(screen.getByLabelText(agentLabel("art-director")), { target: { value: "claude-haiku-5-5" } });
     expect(onAgentModelChange).toHaveBeenCalledWith("art-director", "claude-haiku-5-5");
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining("capability=t2i"));
+  });
+
+  it("fiyat bildirmeyen sağlayıcıyı sayı göstermeden yazar", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ providers: [{ id: "omni:flux", local: false, billing: "unknown", price: { unit: "unknown" }, verified: false }], unavailable: [] })));
+    renderIn(<ModelPicker capability="t2i" providerId="omni:flux" onProviderChange={() => {}} roles={[]} onAgentModelChange={() => {}} />);
+    const option = await screen.findByRole("option", { name: /omni:flux/ });
+    expect(option.textContent).toContain(tr("modelPicker.unknownPrice"));
+    expect(option.textContent).not.toContain("$");
   });
 
   it("seçili ama uygun olmayan sağlayıcıyı kapalı satır olarak gösterir, not yazar", async () => {

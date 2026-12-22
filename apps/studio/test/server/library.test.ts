@@ -62,5 +62,7 @@ describe("library discovery and recorded-state queues", () => {
     expect(costs.byId.get("b")?.total).toBe(0);
     expect([costs.media, costs.agents, costs.total, costs.budget]).toEqual([2_000_000, 500_000, 2_500_000, 10]);
     expect(libraryCosts([], entries).total).toBe(0);
+    // Sınır yazılmamış bölüm toplam sınıra bir şey eklemez.
+    expect(libraryCosts([episode("a"), episode("c", {}, { budgetUsd: undefined })], entries).budget).toBe(5);
   });
 });

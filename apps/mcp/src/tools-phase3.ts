@@ -133,6 +133,7 @@ async function waitForWorkRun(
         timedOut,
         status,
         waitingFor: work.waitingFor ?? null,
+        ...(work.costRequest ? { costRequest: work.costRequest } : {}),
         lastError: formatWorkLastError(work, locale),
         logs: deps.jobs.recentLogs(workId),
       };
@@ -559,7 +560,7 @@ export function registerPhase3ToolsAndResources(
 
         // Tüm bütçe (YS_MCP_MAX_BUDGET_USD dahil), şema ve sağlayıcı doğrulamalarını General projesi
         // veya yeni karakter diske yazılmadan önce tamamla.
-        validateWorkCreateInput(args.kind, checkProjectId, candidateForCheck, deps.providers, deps.maxBudgetUsd);
+        validateWorkCreateInput(args.kind, checkProjectId, candidateForCheck, deps.providers, deps.maxBudgetUsd, true);
 
         const projectId = existingProject?.id ?? (await getOrCreateGeneralProject(deps.store)).id;
         const mergedInput = buildWorkCreateInput(args as unknown as Record<string, unknown>, projectId);
@@ -576,7 +577,7 @@ export function registerPhase3ToolsAndResources(
           },
           projectId,
           { kind: args.kind, input: mergedInput },
-          { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd },
+          { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd, requireLimit: true },
         );
 
         const waitResult =
@@ -625,7 +626,7 @@ export function registerPhase3ToolsAndResources(
             retryItems: args.retryItems,
             from: args.from,
           },
-          { startRun: true, maxBudgetUsd: deps.maxBudgetUsd },
+          { startRun: true, maxBudgetUsd: deps.maxBudgetUsd, requireLimit: true },
         );
         const waitResult =
           result.job !== null

@@ -54,6 +54,8 @@ export interface OpenAiProviderModels {
 
 export type OpenAiProviderBilling =
   | { kind: "free" }
+  /** Servis fiyat bildirmiyor: tutar uydurulmaz, onay ve tavan uygulanamaz (plan §7.10). */
+  | { kind: "unknown" }
   | {
       kind: "paid";
       chatInputPer1M?: Micros;
@@ -476,6 +478,7 @@ function normalizeBilling(raw: unknown, id: string): OpenAiProviderBilling {
   }
   const obj = raw as Record<string, unknown>;
   if (obj.kind === "free") return { kind: "free" };
+  if (obj.kind === "unknown") return { kind: "unknown" };
   if (obj.kind !== "paid") {
     throw new LocalizedError(msg("api.config.openaiInvalidBilling", { id }));
   }

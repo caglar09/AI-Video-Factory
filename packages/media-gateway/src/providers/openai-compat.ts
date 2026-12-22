@@ -105,7 +105,7 @@ function isLoopbackBaseUrl(baseUrl: string): boolean {
 export class OpenAiCompatImageAdapter implements ProviderAdapter {
   readonly id: string;
   readonly verified = false;
-  readonly billing: "free" | "paid";
+  readonly billing: "free" | "paid" | "unknown";
   readonly local: boolean;
   readonly capabilities: readonly Capability[] = ["t2i"];
   readonly limits: ProviderLimits = { aspectRatios: ["16:9", "9:16", "1:1"] };
@@ -125,8 +125,8 @@ export class OpenAiCompatImageAdapter implements ProviderAdapter {
       // user-entered price
       this.price = { unit: "per_output", usd: toDollars(instance.billing.t2iPerImage ?? 0) };
     } else {
-      this.billing = "free";
-      this.price = { unit: "free" };
+      this.billing = instance.billing.kind;
+      this.price = { unit: instance.billing.kind };
     }
   }
 
@@ -229,7 +229,7 @@ function resolveAudioMimeType(rawContentType: string | undefined, bytes: Uint8Ar
 export class OpenAiCompatTtsAdapter implements ProviderAdapter {
   readonly id: string;
   readonly verified = false;
-  readonly billing: "free" | "paid";
+  readonly billing: "free" | "paid" | "unknown";
   readonly local: boolean;
   readonly capabilities: readonly Capability[] = ["tts"];
   readonly limits: ProviderLimits = {};
@@ -252,8 +252,8 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
       // user-entered price
       this.price = { unit: "per_1k_chars", usd: toDollars(instance.billing.ttsPer1kChars ?? 0) };
     } else {
-      this.billing = "free";
-      this.price = { unit: "free" };
+      this.billing = instance.billing.kind;
+      this.price = { unit: instance.billing.kind };
     }
   }
 

@@ -5,7 +5,7 @@ import { MODEL_CHOICES, taskOfRole, type AgentRole } from "@ys/core";
 import type { MessageKey } from "../lib/i18n";
 import { useI18n } from "../app/locale-provider";
 
-interface ProviderOption { id: string; name?: string; group?: string; local: boolean; billing: "free" | "subscription" | "paid"; price: { unit: string; usd?: number }; verified: boolean; priceSource?: { url: string } }
+interface ProviderOption { id: string; name?: string; group?: string; local: boolean; billing: "free" | "subscription" | "paid" | "unknown"; price: { unit: string; usd?: number }; verified: boolean; priceSource?: { url: string } }
 interface Options {
   providers: ProviderOption[];
   unavailable: string[];
@@ -52,7 +52,7 @@ export function ModelPicker({ note, capability, providerId, onProviderChange, ro
     }).catch(() => {});
     return () => { active = false; };
   }, [capability, locale, roles.length]);
-  const price = (row: ProviderOption) => row.price.unit === "free" ? t("modelPicker.free") : row.price.usd === undefined ? row.price.unit : `$${row.price.usd}/${row.price.unit === "per_output" ? t("modelPicker.output") : row.price.unit}`;
+  const price = (row: ProviderOption) => row.price.unit === "free" ? t("modelPicker.free") : row.price.unit === "unknown" ? t("modelPicker.unknownPrice") : row.price.usd === undefined ? row.price.unit : `$${row.price.usd}/${row.price.unit === "per_output" ? t("modelPicker.output") : row.price.unit}`;
   const modelList = options?.agentChoices?.length ? options.agentChoices : MODEL_CHOICES;
   const flat = options?.agentOptions?.length ? options.agentOptions : modelList.map((m) => ({ value: m as string, label: m as string, group: "Claude" }));
   const groupedModels = groupBy(flat, (o) => o.group);

@@ -5,6 +5,7 @@ import type {
   OpenAiProviderBilling,
   SecretKey,
 } from "@ys/core";
+import type { Billing } from "@ys/core/model-tasks";
 import type { ComfyWorkflowSlotStatus, ExecCandidate } from "@ys/pipeline/light";
 
 export interface OpenAiProviderView {
@@ -48,7 +49,7 @@ export interface StudioConfigSnapshot {
   allowedAcpCommands: string[];
   comfyWorkflows: ComfyWorkflowSlotStatus[];
   catalog: {
-    providers: { id: string; local: boolean; billing: "free" | "subscription" | "paid"; capabilities: readonly string[] }[];
+    providers: { id: string; local: boolean; billing: Billing; capabilities: readonly string[] }[];
     skipped: string[];
   };
   openaiProviders: {

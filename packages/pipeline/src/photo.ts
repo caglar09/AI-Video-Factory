@@ -1,6 +1,7 @@
+import { spendLimits } from "./cost-approval.ts";
 import { createHash } from "node:crypto";
 import { improvePhotoPrompt, type AgentDeps, type AgentError, type AgentResult, type PhotoPromptResult } from "@ys/agents";
-import { betterGate, gatePasses, LocalizedError, msg, parsePhotoWorkInput, PhotoWorkInput, QUALITY_GATE, stylePackOf, usd, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
+import { betterGate, gatePasses, LocalizedError, msg, parsePhotoWorkInput, PhotoWorkInput, QUALITY_GATE, stylePackOf, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
 import { CharacterRepository } from "./characters.ts";
 import { scoreCharacterImage, type CharacterWorkDependencies } from "./character-work.ts";
 import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkStageLogInput, type WorkState } from "./works.ts";
@@ -130,6 +131,10 @@ const seedFor = (projectId: string, workId: string, index: number): number =>
 export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
   return {
     kind: "photo",
+    paidCalls: (state) => {
+      const total = Array.isArray(state.input.resolvedPrompts) ? state.input.resolvedPrompts.length : 1;
+      return total - outputsOf(state).filter((output) => output.passed !== false).length;
+    },
     stages: {
       brief: async (state) => {
         const input = parsedInput(state);
@@ -166,8 +171,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
         const input = parsedInput(state);
         logWorkModelChoices(log, "generate", input.providerId, input.agentModels);
         const gateway = workGatewayWithActivity(deps.gateway, log, "generate");
-        const budgetUsd = input.budgetUsd;
-        if (budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
+        const limits = spendLimits(input.budgetUsd, input.costApproval);
         const prompts = state.input.resolvedPrompts;
         if (!Array.isArray(prompts) || prompts.length !== promptsFor(input).length || prompts.some((prompt) => typeof prompt !== "string")) {
           throw new LocalizedError(msg("err.photo.promptMissing"));
@@ -253,7 +257,8 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
               episodeId: state.id,
               stage: "generate",
               refId: `photo-${index + 1}-attempt-${attempt}`,
-              budgetCapMicros: usd(budgetUsd),
+              ...limits,
+              fallbackProviderIds: input.fallbackProviderIds,
               signal,
             });
             const file = result.files[0];
@@ -281,7 +286,8 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           if (hasCharacters && best) best.draws = draws;
           if (!hasCharacters) {
             const result = await gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, ...(input.providerId ? { providerId: input.providerId } : {}), prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
-              policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, budgetCapMicros: usd(budgetUsd), signal,
+              policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, ...limits,
+              fallbackProviderIds: input.fallbackProviderIds, signal,
             });
             const file = result.files[0];
             if (!file) throw new LocalizedError(msg("err.photo.noOutput"));

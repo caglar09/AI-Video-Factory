@@ -11,6 +11,7 @@ import { errorKey } from "../../../lib/errors";
 import type { MessageKey } from "../../../lib/i18n";
 import { kindLabel } from "../../../lib/episode-kind";
 import type { EpisodeResponse, EpisodeStatusResponse } from "../../../lib/types";
+import { CostApprovalCard } from "../../../ui/cost-approval-card";
 import { useI18n } from "../../locale-provider";
 import { ActivityLine, ActivityTab } from "./activity";
 import { CostsTab } from "./costs-panel";
@@ -268,7 +269,8 @@ function SeriesTag({ series, act }: { series?: string; act: Act }) {
 function Header({ data, act }: { data: EpisodeResponse; act: Act }) {
   const { t, fmt } = useI18n();
   const { state, spentUsd, claudeUsd, status } = data;
-  const pct = Math.min(100, (spentUsd / state.input.budgetUsd) * 100);
+  const limit = state.input.budgetUsd;
+  const pct = limit === undefined ? undefined : Math.min(100, (spentUsd / limit) * 100);
   return (
     <div className="grid gap-3">
       <Link href="/videos" className="inline-flex w-fit items-center gap-1 text-xs text-muted hover:text-white">
@@ -289,13 +291,13 @@ function Header({ data, act }: { data: EpisodeResponse; act: Act }) {
         <div className="w-full text-sm sm:w-60 sm:text-right">
           <div className="text-xs text-muted">{t("ep.spentCap")}</div>
           <div className="font-semibold tabular-nums">
-            {fmt.usd(spentUsd)} <span className="font-normal text-muted">/ {fmt.usd(state.input.budgetUsd)}</span>
+            {fmt.usd(spentUsd)} <span className="font-normal text-muted">/ {limit === undefined ? t("limit.none") : fmt.usd(limit)}</span>
           </div>
           <div className="text-[11px] text-muted" title={t("ep.claudeHint")}>
             {t("ep.claude", { usd: fmt.usd(claudeUsd) })}
           </div>
           <div className="text-xs font-medium">{t("next.total", { usd: fmt.usd(spentUsd + claudeUsd) })}</div>
-          <Bar value={pct} tone={pct > 90 ? "bg-bad" : "bg-accent"} className="mt-1.5" />
+          {pct !== undefined && <Bar value={pct} tone={pct > 90 ? "bg-bad" : "bg-accent"} className="mt-1.5" />}
         </div>
       </div>
     </div>
@@ -472,6 +474,12 @@ function LivePanel({ data, busy, act, onTab }: { data: EpisodeResponse; busy: bo
       break;
     }
     case "waiting":
+      if (status.cost && data.state.costRequest) {
+        const request = data.state.costRequest;
+        headline = t("cost.approve.label");
+        body = <CostApprovalCard request={request} disabled={busy} onApprove={async () => { await act({ type: "approve-cost", usd: request.usd }); }} />;
+        break;
+      }
       headline = t("status.waiting");
       body = <p className="text-sm text-muted">{t(`live.waiting.${gateTab(status.stage)}` as MessageKey)}</p>;
       actions = (

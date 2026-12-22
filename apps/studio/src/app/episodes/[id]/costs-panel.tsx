@@ -25,7 +25,7 @@ export function CostsTab({ data }: { data: EpisodeResponse }) {
         <Stat label={t("ct.col.estUsd")} value={usd(est.totalUsd)} sub={`~${duration(est.totalSeconds)}`} />
         <Stat label={t("ct.col.actUsd")} value={usd(actualUsd)} sub={actualSec > 0 ? duration(actualSec) : "—"} />
         <Stat label={t("ct.remaining")} value={`~${usd(est.remainingUsd)}`} sub={`~${duration(est.remainingSeconds)}`} />
-        <Stat label={t("ep.spentCap")} value={`${usd(data.spentUsd)} / ${usd(state.input.budgetUsd)}`} sub={t("ep.claude", { usd: usd(data.claudeUsd) })} />
+        <Stat label={t("ep.spentCap")} value={`${usd(data.spentUsd)} / ${state.input.budgetUsd === undefined ? t("limit.none") : usd(state.input.budgetUsd)}`} sub={t("ep.claude", { usd: usd(data.claudeUsd) })} />
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-line">
@@ -62,7 +62,7 @@ export function CostsTab({ data }: { data: EpisodeResponse }) {
                   <td className="px-3 py-2 text-right whitespace-nowrap text-muted tabular-nums">
                     {r.quantity && r.unit ? quantityText(locale, r.quantity, r.unit, number) : "—"}
                   </td>
-                  <td className="px-3 py-2 text-right tabular-nums">{usd(r.costUsd)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{r.reason ? "—" : r.priceKnown === false ? t("limit.unpriced") : usd(r.costUsd)}</td>
                   <td
                     className={`px-3 py-2 text-right tabular-nums ${over ? "text-accent" : ""}`}
                     title={

@@ -6,7 +6,7 @@ import { episodeFingerprint, saveNarrationEdit } from "../src/editing.ts";
 import { EpisodeRepo } from "../src/actions.ts";
 import { applyPronunciationImpact, loadPronunciationBook, mutateSharedPronunciations, previewPronunciationImpact } from "../src/pronunciation-settings.ts";
 import { AGY_BACKEND, formatText, msg, STYLE_PACKS } from "@ys/core";
-import { BudgetExceededError } from "@ys/media-gateway";
+import { BudgetExceededError, CostApprovalRequiredError } from "@ys/media-gateway";
 import { FRAME_RULES, levelOf, QuotaError, type EpisodeState } from "../src/index.ts";
 import { STAGES } from "../src/state.ts";
 import { callsOf, checked, onAgent, render, media, resetFakes, scored } from "./pipeline-fakes.ts";
@@ -1005,6 +1005,20 @@ describe("klip aşaması", () => {
     expect(h.logs).toContain("  a klip ✓ (vid:fake)");
   });
 
+  it("onaysız ücretli klip 'atlandı' diye yutulmaz: iş bekler; yazılan yedek servisler isteğe eklenir", async () => {
+    const h = harness();
+    await h.store.put("assets/kf-a.png", new Uint8Array([1]));
+    const input = makeState({ budgetUsd: undefined }, { shots: [shot("a", 5000)], keyframes: { a: { key: "assets/kf-a.png", mimeType: "image/png" } } });
+    input.input.fallbackProviderIds = ["vid:yedek"];
+    const id = await h.seed(input);
+    h.gateway.generate.mockRejectedValue(new CostApprovalRequiredError("vid:paid", "i2v", 500_000, 0));
+    const state = await h.pipeline.run(id, { only: "clips" });
+    expect(state.waitingFor).toBe("cost");
+    expect(state.costRequest).toMatchObject({ providerId: "vid:paid" });
+    expect(h.gateway.generate.mock.calls[0]![1]).toMatchObject({ fallbackProviderIds: ["vid:yedek"] });
+    expect(h.logs.some((line) => line.includes("klip atlandı"))).toBe(false);
+  });
+
   it("sabitlenmiş i2v sağlayıcısını isteğe ekler ve hata alınca istemi düşürmez", async () => {
     const h = harness();
     await h.store.put("assets/kf-pinned.png", new Uint8Array([1]));
@@ -1436,6 +1450,18 @@ describe("previewConcept", () => {
     expect(h.logs).toContain("  deneme s1 ✓ (img:fake)");
     const one = await h.pipeline.previewConcept(id, 1);
     expect(one.concept!.previews).toHaveLength(1);
+  });
+
+  it("onaysız ücretli deneme karesi yapılmaz: iş bekler; yeni denemede eski soru silinir", async () => {
+    const h = harness();
+    const id = await h.seed(makeState({ budgetUsd: undefined }, { script: SCRIPT, cast: { characters: [], locations: [] }, style: STYLE, concept: { candidates: {}, selected: {} } }));
+    h.gateway.generate.mockRejectedValueOnce(new CostApprovalRequiredError("img:paid", "t2i", 200_000, 0));
+    const waiting = await h.pipeline.previewConcept(id, 1);
+    expect(waiting.waitingFor).toBe("cost");
+    expect(waiting.costRequest).toMatchObject({ providerId: "img:paid", retry: ["episode", "preview", id] });
+    const next = await h.pipeline.previewConcept(id, 1);
+    expect(next.waitingFor).toBeUndefined();
+    expect(next.costRequest).toBeUndefined();
   });
 
   it("kare oranı kare videoda 1:1", async () => {

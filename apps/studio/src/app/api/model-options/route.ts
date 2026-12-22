@@ -1,3 +1,4 @@
+import { billingOfAdapter } from "@ys/media-gateway";
 import {
   acpChoice,
   AGENT_ROLES,
@@ -42,7 +43,7 @@ export async function GET(req: Request) {
       acp: agentSettings.acp,
       openaiProviders: agentSettings.openaiProviders,
       claude,
-      media: providers.map((p) => ({ id: p.id, capabilities: p.capabilities, billing: p.billing ?? (p.local ? ("free" as const) : ("paid" as const)), local: p.local })),
+      media: providers.map((p) => ({ id: p.id, capabilities: p.capabilities, billing: billingOfAdapter(p), local: p.local })),
     });
     const agentOptions = modelsFor(catalogView, "llm").map((m) => ({ value: m.id, label: m.name, group: m.providerLabel }));
     const providerLabels = Object.fromEntries(catalogView.models.map((m) => [m.id, { name: m.name, group: m.providerLabel }]));
@@ -63,7 +64,7 @@ export async function GET(req: Request) {
           name: providerLabels[provider.id]!.name,
           group: providerLabels[provider.id]!.group,
           local: provider.local,
-          billing: provider.billing ?? (provider.local ? "free" : "paid"),
+          billing: billingOfAdapter(provider),
           price: provider.price,
           verified: provider.verified ?? false,
           priceSource: provider.priceSource,

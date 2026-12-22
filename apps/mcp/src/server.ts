@@ -50,6 +50,7 @@ import {
   deleteEpisodeById,
   dispatchEpisodeAction,
   estimateProduction,
+  type PhotoEstimateResult,
   getEpisodeImage,
   getEpisodeOutputs,
   importLocalFootageFiles,
@@ -168,7 +169,10 @@ function formatEstimatePayload(
   raw: ReturnType<typeof estimateProduction>,
   locale: MessageLocale,
 ): Record<string, unknown> {
-  if ("capability" in raw) return raw as unknown as Record<string, unknown>;
+  if ("capability" in raw) {
+    const media = raw as PhotoEstimateResult;
+    return { ...media, ...(media.reason ? { reason: formatText(locale, media.reason) } : {}) };
+  }
   const modes: Record<string, unknown> = {};
   for (const [mode, est] of Object.entries(raw as Record<MotionMode, EpisodeEstimate>)) {
     modes[mode] = {
@@ -179,6 +183,7 @@ function formatEstimatePayload(
         via: row.via ? formatText(locale, row.via) : undefined,
         unit: formatText(locale, row.unit),
         basis: formatText(locale, row.basis),
+        reason: row.reason ? formatText(locale, row.reason) : undefined,
       })),
       warnings: est.warnings.map((w) => formatText(locale, w)),
     };
@@ -261,7 +266,9 @@ async function buildEpisodeShowPayload(deps: McpServerDeps, episodeId: string, l
     status,
     job: job ? { jobId: job.jobId, label: job.label, status: job.status, startedAt: job.startedAt, endedAt: job.endedAt } : null,
     waitingFor: state.waitingFor ?? null,
-    waitingGates: state.waitingFor ? [state.waitingFor] : [],
+    waitingGates: state.waitingFor && state.waitingFor !== "cost" ? [state.waitingFor] : [],
+    // "cost": harcama onayı yalnız Stüdyo ya da CLI'dan verilir; MCP'de onay aracı yoktur.
+    ...(state.costRequest ? { costRequest: state.costRequest } : {}),
     approvals: state.approvals ?? {},
     draftBelow: below,
     package: state.package ?? null,
@@ -572,6 +579,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         characterIds: z.array(z.string()).optional(),
         referenceItemIds: z.array(z.string()).optional(),
         providerId: z.string().optional(),
+        fallbackProviderIds: z.array(z.string()).optional(),
         agentModels: z.record(z.string(), z.string()).optional(),
       },
     },
@@ -626,7 +634,8 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
       runTool(async () => {
         const created = await createNormalEpisode(
           buildCreateDeps(deps),
-          args as CreateEpisodeBody,
+          // Ajan arayüzünde kimseye sorulamaz: her MCP bölümünün yazılı bir sınırı olur.
+          { ...args, budgetUsd: args.budgetUsd ?? 20 } as CreateEpisodeBody,
           { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd },
         );
         const waitResult =
@@ -683,7 +692,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
             topic: args.topic,
             lang: args.lang,
             tier: args.tier,
-            budgetUsd: args.budgetUsd,
+            budgetUsd: budget,
             voiceId: args.voiceId,
             captions: args.captions,
             sfx: args.sfx,
@@ -758,7 +767,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
             topic,
             lang: args.lang,
             tier: args.tier,
-            budgetUsd: args.budgetUsd,
+            budgetUsd: budget,
             voiceId: args.voiceId,
             captions: args.captions,
             sfx: args.sfx,
@@ -821,7 +830,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
             topic: args.topic,
             lang: args.lang,
             tier: args.tier,
-            budgetUsd: args.budgetUsd,
+            budgetUsd: args.budgetUsd ?? 5,
             captions: args.captions,
             sfx: args.sfx,
             music: args.music,

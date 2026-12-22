@@ -82,6 +82,11 @@ describe("OmniRoute migration", () => {
     for (const bad of ["", "0", "11", "2.5", "x"]) expect(buildProviderPayload({ ...draft, i2iMaxRefs: bad }, "bad").capabilities.i2iMaxRefs).toBeUndefined();
   });
 
+  it("keeps 'does not report prices' as its own billing kind", () => {
+    const draft = { uid: "u", i2i: false, id: "o", label: "O", baseUrl: "http://x:1", enabled: true, chat: false, t2i: true, tts: false, video: false, chatModelsText: "", t2iModel: "m", ttsModel: "", ttsVoice: "", videoModel: "", billingKind: "unknown" as const, chatInputUsd: "", chatOutputUsd: "", t2iUsd: "", ttsUsd: "", videoUsd: "", qualityPrior: "", secretConfigured: false, secretSource: "none" as const };
+    expect(buildProviderPayload(draft, "bad").billing).toEqual({ kind: "unknown" });
+  });
+
   it("hides the legacy card once a connection covers the same server", () => {
     expect(legacyOmniRouteCovered(config({}))).toBe(false);
     expect(legacyOmniRouteCovered(config({ OMNIROUTE_URL: "http://localhost:20128" }))).toBe(false);

@@ -109,7 +109,7 @@ export function buildModelCatalog(input: {
     const caps = (["chat", "t2i", "i2i", "tts", "video"] as const).filter((c) => p.capabilities[c]);
     const llm = p.models.chat ?? [];
     providers.set(id, {
-      id, label: p.label, kind: "openai", billing: p.billing.kind === "free" ? "free" : "paid", local: /^https?:\/\/(localhost|127\.|\[::1\])/.test(p.baseUrl),
+      id, label: p.label, kind: "openai", billing: p.billing.kind, local: /^https?:\/\/(localhost|127\.|\[::1\])/.test(p.baseUrl),
       ready: p.enabled, enabled: p.enabled,
       capabilities: caps.map((c) => (c === "chat" ? "llm" : c === "i2i" ? "i2i_multiref" : c === "video" ? "i2v" : c)),
       modelCount: 0, probe: { type: "openai", instanceId: p.id },

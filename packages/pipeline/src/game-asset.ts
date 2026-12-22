@@ -1,5 +1,6 @@
+import { spendLimits } from "./cost-approval.ts";
 import { gameAssetIdempotencyKey, LocalizedError, msg, parseGameAssetProductionInput } from "@ys/core";
-import { BudgetExceededError, hashRequest, NoProviderError, type GenerationRequest, type MediaGateway } from "@ys/media-gateway";
+import { BudgetExceededError, CostApprovalRequiredError, hashRequest, NoProviderError, type GenerationRequest, type MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 import { ProjectRepo, type WorkState } from "./works.ts";
 
@@ -11,6 +12,7 @@ export async function runGameAssetItems(state: WorkState, deps: {
   signal?: AbortSignal;
 }): Promise<void> {
   const input = parseGameAssetProductionInput(state.input);
+  const limits = spendLimits(input.maxCostMicroUsd === undefined ? undefined : input.maxCostMicroUsd / 1_000_000, input.costApproval);
   const repo = new ProjectRepo(deps.store);
   const keys = deps.requests.map((request, index) => gameAssetIdempotencyKey(state.id, index, hashRequest(request)));
   if (keys.length !== input.count || deps.requests.some((request) => request.capability !== "t2i" && request.capability !== "i2i_multiref")) throw new LocalizedError(msg("err.gameAsset.changed"));
@@ -34,10 +36,11 @@ export async function runGameAssetItems(state: WorkState, deps: {
     try {
       result = await deps.gateway.generate(deps.requests[item.index]!, {
         policy: { tier: "economy", useLocal: true }, episodeId: state.id, stage: "generate", refId: item.idempotencyKey,
-        budgetCapMicros: input.maxCostMicroUsd, noFallback: true, signal: deps.signal,
+        ...limits, fallbackProviderIds: input.fallbackProviderIds, noFallback: true, signal: deps.signal,
       });
     } catch (error) {
-      if (error instanceof BudgetExceededError) item.status = previousStatus;
+      // Sağlayıcı çağrılmadı: öğe eski durumuna döner, "sonucu bilinmiyor" sayılmaz.
+      if (error instanceof BudgetExceededError || error instanceof CostApprovalRequiredError) item.status = previousStatus;
       else if (error instanceof NoProviderError) item.status = "failed";
       else item.status = "unknown";
       await repo.saveWork(state);

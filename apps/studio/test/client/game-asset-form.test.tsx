@@ -151,6 +151,19 @@ describe("game asset form", () => {
     await waitFor(() => expect(screen.getByText("İş tamamlanamadı.")).toBeTruthy());
   });
 
+  it("harcama onayı bekleyen iş tutarı sorar; onay görülen tutarla gider", async () => {
+    const costRequest = { usd: 0.4, at: "x", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [] };
+    const saved = { ...baseWork, waitingFor: "cost", costRequest };
+    const api = vi.fn(async (_url: string, init?: RequestInit) => init?.method === "POST" ? json({ work: saved }) : json({ projects: [], characters: [] }));
+    vi.stubGlobal("fetch", api);
+    renderIn(<GameAssetForm initialWork={saved} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: tr("cost.approve.action") })));
+    const sent = api.mock.calls.find(([, init]) => init?.method === "POST")!;
+    expect(sent[0]).toBe("/api/projects/p1/works/w1");
+    expect(JSON.parse(String(sent[1]!.body))).toEqual({ action: "approve-cost", usd: 0.4 });
+    expect(screen.queryByRole("button", { name: tr("cost.approve.action") })).toBeNull();
+  });
+
   it("shows approval failures and saved work pages without item records", async () => {
     const saved = { ...baseWork, waitingFor: "review", items: undefined };
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => init?.method === "POST" ? json({ error: "approval rejected" }, 409) : json({ projects: [], characters: [] })));

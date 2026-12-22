@@ -341,7 +341,7 @@ describe("ProjectActions", () => {
 });
 
 describe("PhotoRetryButton", () => {
-  it("retries with existing budget or prompts for budget when missing", async () => {
+  it("retries with the typed budget, or without one when left blank", async () => {
     const api = vi.fn(async () => json({ work: { id: "w1" } }));
     vi.stubGlobal("fetch", api);
     renderIn(<PhotoRetryButton projectId="p1" workId="w1" initialBudgetUsd={1.5} />);
@@ -353,10 +353,10 @@ describe("PhotoRetryButton", () => {
     expect(router.refresh).toHaveBeenCalledTimes(1);
     cleanup();
 
-    // Bütçe eksik
+    // Sınır yazılmadan da denenir: gövdede sınır gitmez, ücretli tutar varsa ağ geçidi sorar.
     renderIn(<PhotoRetryButton projectId="p1" workId="w2" />);
-    fireEvent.click(screen.getByRole("button", { name: "Yeniden dene" }));
-    expect(screen.getByRole("alert").textContent).toBe("Eski işin ücretli üretimini sürdürmeden önce bütçe tavanı girin.");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Yeniden dene" })));
+    expect(api).toHaveBeenLastCalledWith("/api/projects/p1/works", expect.objectContaining({ body: JSON.stringify({ workId: "w2" }) }));
 
     fireEvent.change(screen.getByLabelText("İş bütçe tavanı ($)"), { target: { value: "2" } });
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Yeniden dene" })));

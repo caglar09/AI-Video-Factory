@@ -14,6 +14,7 @@ export interface Billing {
 export function billing(price: PriceRule, req: GenerationRequest): Billing {
   switch (price.unit) {
     case "free":
+    case "unknown":
       return { units: 0, unitLabel: "—", micros: 0 };
     case "per_output":
       return { units: 1, unitLabel: "görsel", micros: usd(price.usd) };
@@ -34,6 +35,9 @@ export function billing(price: PriceRule, req: GenerationRequest): Billing {
     }
   }
 }
+
+/** Fiyatı bilinmeyen servisin tutarı hesaplanamaz; ekran ve tahmin sayı yerine bunu söyler. */
+export const priceKnown = (price: PriceRule): boolean => price.unit !== "unknown";
 
 /** Defterdeki birim etiketleri (Türkçe saklanır, eski kayıtlarla uyumlu) ve arayüzdeki çevrilebilir karşılıkları. */
 const UNIT_TEXT: Record<string, Msg> = {
@@ -57,6 +61,8 @@ export function describePrice(price: PriceRule): Msg {
   switch (price.unit) {
     case "free":
       return msg("price.free");
+    case "unknown":
+      return msg("price.unknown");
     case "per_output":
       return msg("price.perOutput", { usd: price.usd });
     case "per_second":

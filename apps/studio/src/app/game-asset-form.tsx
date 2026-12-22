@@ -1,5 +1,7 @@
 "use client";
 
+import type { CostRequest } from "@ys/core";
+import { approveWorkCostRequest, CostApprovalCard } from "../ui/cost-approval-card";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -16,14 +18,15 @@ import { ToolFlow } from "../ui/tool-flow";
 import { StepsStrip } from "../ui/steps-strip";
 import { WorkFailureSummary } from "../ui/work-failure-summary";
 import { WorkRunningSummary } from "../ui/work-running-summary";
+import { limitOf } from "../lib/limit";
 
 interface Character { id: string; name: string; identityCard?: { status: string } | null }
 interface Item { index: number; status: "pending" | "submitted" | "unknown" | "done" | "failed" | "review"; outputKey?: string; providerId?: string; transparencyKey?: string; transparencyStatus?: string; transparencyIssues?: string[]; paidImageCostMicroUsd: number }
-interface Work { id: string; projectId: string; kind?: WorkState["kind"]; createdAt?: string; done: Record<string, string>; approved: Record<string, string>; waitingFor?: string; activeStage?: string; heartbeatAt?: string; input: Record<string, unknown>; items?: Item[]; lastError?: { stage?: string; message: string; at?: string; text?: Msg; provider?: string; model?: string }; activity?: WorkActivityEntry[] }
+interface Work { id: string; projectId: string; kind?: WorkState["kind"]; createdAt?: string; done: Record<string, string>; approved: Record<string, string>; waitingFor?: string; costRequest?: CostRequest; activeStage?: string; heartbeatAt?: string; input: Record<string, unknown>; items?: Item[]; lastError?: { stage?: string; message: string; at?: string; text?: Msg; provider?: string; model?: string }; activity?: WorkActivityEntry[] }
 interface WorkResponse { work?: Work; job?: JobView | null; status?: WorkStatusInfo; error?: string }
 
 const assetUrl = (key: string) => `/api/assets/${key.split("/").map(encodeURIComponent).join("/")}`;
-const isPendingWork = (work?: Work) => Boolean(work && !work.done.export && !work.lastError && work.waitingFor !== "review");
+const isPendingWork = (work?: Work) => Boolean(work && !work.done.export && !work.lastError && work.waitingFor !== "review" && work.waitingFor !== "cost");
 const STALL_AFTER_MS = 15 * 60_000;
 
 export function GameAssetForm({ initialWork, initialInput, initialProjectId, initialJob, initialStatus }: { initialWork?: Work; initialInput?: Record<string, unknown>; initialProjectId?: string; initialJob?: JobView | null; initialStatus?: WorkStatusInfo }) {
@@ -98,7 +101,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
           setBusy(false);
           return;
         }
-        if (body.job?.status === "done" || body.job === null || body.work.done.export || body.work.waitingFor === "review") {
+        if (body.job?.status === "done" || body.job === null || body.work.done.export || body.work.waitingFor === "review" || body.work.waitingFor === "cost") {
           setBusy(false);
           return;
         }
@@ -135,12 +138,12 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
       if (!projectId) throw new Error(t("projects.required"));
       const form = new FormData(event.currentTarget);
       const names = String(form.get("names")).split(/\r?\n/).map((name) => name.trim()).filter(Boolean);
-      const capUsd = Number(form.get("maxCostUsd"));
+      const capUsd = limitOf(form.get("maxCostUsd"));
       const created = await send(`/api/projects/${projectId}/works`, { kind: "game-asset", input: {
         projectId, assetType: form.get("assetType"), names, description: form.get("description"), count: Number(form.get("count")),
         atlasSize: Number(form.get("atlasSize")), padding: Number(form.get("padding")), extrude: Number(form.get("extrude")),
         ...(styleMode === "lock" ? { styleLockId: form.get("styleLockId") } : { styleDescription: form.get("styleDescription") }),
-        characterId: selectedCharacterIds[0], characterIds: selectedCharacterIds, backgroundColor: form.get("backgroundColor"), maxCostMicroUsd: Math.round(capUsd * 1_000_000),
+        characterId: selectedCharacterIds[0], characterIds: selectedCharacterIds, backgroundColor: form.get("backgroundColor"), ...(capUsd === undefined ? {} : { maxCostMicroUsd: Math.round(capUsd * 1_000_000) }),
         ...(providerId ? { providerId } : {}),
       } });
       router.push(`/projects/${projectId}/works/${created.id}`);
@@ -188,7 +191,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
       <ProjectPicker projects={projects} value={projectId} onChange={selectProject} onCreated={(project) => setProjects((rows) => [project, ...rows])} />
       <ToolFlow tool="game-asset" />
       <div><label className="label" htmlFor="assetType">{t("gameAsset.type")}</label><select id="assetType" name="assetType" className="field" defaultValue={typeof initialInput?.assetType === "string" ? initialInput.assetType : "icon"}>{(["icon", "item", "tile", "ui"] as const).map((type) => <option key={type} value={type}>{t(`gameAsset.type.${type}`)}</option>)}</select></div>
-      <div className="grid gap-4 sm:grid-cols-2"><div><label className="label" htmlFor="assetCount">{t("gameAsset.count")}</label><input id="assetCount" name="count" type="number" min="1" max="30" defaultValue={typeof initialInput?.count === "number" ? initialInput.count : 1} required className="field" /></div><div><label className="label" htmlFor="maxCostUsd">{t("gameAsset.maxCost")}</label><input id="maxCostUsd" name="maxCostUsd" type="number" min="0.01" step="0.01" required defaultValue={typeof initialInput?.maxCostMicroUsd === "number" ? initialInput.maxCostMicroUsd / 1_000_000 : ""} className="field" /><p className="mt-1 text-xs text-muted">{t("gameAsset.llmNote")}</p></div></div>
+      <div className="grid gap-4 sm:grid-cols-2"><div><label className="label" htmlFor="assetCount">{t("gameAsset.count")}</label><input id="assetCount" name="count" type="number" min="1" max="30" defaultValue={typeof initialInput?.count === "number" ? initialInput.count : 1} required className="field" /></div><div><label className="label" htmlFor="maxCostUsd">{t("gameAsset.maxCost")}</label><input id="maxCostUsd" name="maxCostUsd" type="number" min="0.01" step="0.01" placeholder={t("limit.none")} defaultValue={typeof initialInput?.maxCostMicroUsd === "number" ? initialInput.maxCostMicroUsd / 1_000_000 : ""} className="field" /><p className="mt-1 text-xs text-muted">{t("limit.hint")} {t("gameAsset.llmNote")}</p></div></div>
       <div className="grid gap-4 sm:grid-cols-3"><div><label className="label" htmlFor="atlasSize">{t("gameAsset.atlasSize")}</label><input id="atlasSize" name="atlasSize" type="number" min="1" max="4096" defaultValue={typeof initialInput?.atlasSize === "number" ? initialInput.atlasSize : 2048} required className="field" /></div><div><label className="label" htmlFor="atlasPadding">{t("gameAsset.padding")}</label><input id="atlasPadding" name="padding" type="number" min="0" max="128" defaultValue={typeof initialInput?.padding === "number" ? initialInput.padding : 2} required className="field" /></div><div><label className="label" htmlFor="atlasExtrude">{t("gameAsset.extrude")}</label><input id="atlasExtrude" name="extrude" type="number" min="0" max="16" defaultValue={typeof initialInput?.extrude === "number" ? initialInput.extrude : 0} required className="field" /></div></div>
       <div><label className="label" htmlFor="assetNames">{t("gameAsset.names")}</label><textarea id="assetNames" name="names" rows={4} required defaultValue={Array.isArray(initialInput?.names) ? initialInput.names.filter((value): value is string => typeof value === "string").join("\n") : ""} className="field" placeholder="Potion\nIron key" /></div>
       <div><label className="label" htmlFor="assetDescription">{t("gameAsset.description")}</label><textarea id="assetDescription" name="description" rows={3} defaultValue={typeof initialInput?.description === "string" ? initialInput.description : ""} className="field" /></div>
@@ -220,6 +223,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
         </section>}
         {initialWork && error && <p role="alert" className="break-words rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad [overflow-wrap:anywhere]">{error}</p>}
         {work.lastError && job?.status !== "running" && effectiveStatus.status !== "running" && <p role="alert" className="break-words rounded-lg bg-bad/10 p-3 text-sm text-bad [overflow-wrap:anywhere]">{t("gameAsset.error")}: {work.lastError.message}</p>}
+        {work.waitingFor === "cost" && work.costRequest && !busy && <CostApprovalCard request={work.costRequest} onApprove={async () => { await approveWorkCostRequest(work.projectId, work.id, work.costRequest!); setError(""); setBusy(true); }} />}
         {work.waitingFor === "review" && !busy && <div className="space-y-3 border-t border-line pt-4"><p className="text-sm text-muted">{t("gameAsset.approvalHint")}</p><button type="button" onClick={() => void approve(work)} disabled={busy} className="btn-primary w-full justify-center px-4 py-2">{t("gameAsset.approve")}</button></div>}
         {notice && <p role="status" className="break-words rounded-lg border border-ok/40 bg-ok/10 p-3 text-sm text-ok [overflow-wrap:anywhere]">{notice}</p>}
         {(work.items ?? []).map((item) => <div key={item.index} className="space-y-2 border-t border-line pt-3">
