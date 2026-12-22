@@ -278,7 +278,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
             const isBest = !bestScores || passed || betterGate("character", scores, bestScores);
             if (isBest) {
               const identityAttempt = `attempt:${pending.attempt}`;
-              const gallery = await listGallery(deps.store, { kind: "character", projectId: state.projectId });
+              const gallery = await listGallery(deps.store, { kind: "character", sourceProjectId: state.projectId });
               const existing = gallery.find((item) => item.source.workId === state.id && item.tags.includes(`identity:${slot.id}`) && item.tags.includes(identityAttempt));
               const item = existing ?? await addGalleryItem(deps.store, bytes, {
                 media: "image", mimeType: pending.mimeType,

@@ -3,7 +3,7 @@ import { improvePhotoPrompt, type AgentDeps, type AgentError, type AgentResult, 
 import { betterGate, gatePasses, LocalizedError, msg, parsePhotoWorkInput, PhotoWorkInput, QUALITY_GATE, stylePackOf, usd, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
 import { CharacterRepository } from "./characters.ts";
 import { scoreCharacterImage, type CharacterWorkDependencies } from "./character-work.ts";
-import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkStageLogInput, type WorkState } from "./works.ts";
+import { addGalleryItem, listGallery, ProjectRepo, referenceGallery, type WorkModule, type WorkStageLogInput, type WorkState } from "./works.ts";
 import { logQualityGate, logWorkModelChoices, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
 import type { AssetStore } from "@ys/storage";
 import type { MediaGateway, RunOptions } from "@ys/media-gateway";
@@ -55,7 +55,7 @@ function promptsFor(input: PhotoInput): string[] {
 }
 
 async function persistGalleryItem(deps: PhotoWorkDependencies, state: WorkState, input: PhotoInput, outputs: PhotoOutput[], output: PhotoOutput, repo: ProjectRepo): Promise<void> {
-  const current = (await listGallery(deps.store, { kind: "photo", projectId: state.projectId }))
+  const current = (await listGallery(deps.store, { kind: "photo", sourceProjectId: state.projectId }))
     .find((item) => item.source.workId === state.id && item.tags.includes(`photo-index:${output.index}`));
   if (current) {
     output.galleryItemId = current.id;
@@ -200,7 +200,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           }
         }
         if (input.referenceItemIds.length) {
-          const gallery = await listGallery(deps.store, { projectId: state.projectId });
+          const gallery = await referenceGallery(deps.store, state.projectId);
           for (const id of input.referenceItemIds) {
             const item = gallery.find((candidate) => candidate.id === id);
             const bytes = item?.media === "image" && item.mimeType.startsWith("image/") && ALLOWED_REFERENCE_KINDS.has(item.source.kind)

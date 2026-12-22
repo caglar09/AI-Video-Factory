@@ -1,7 +1,7 @@
 import { designModel3d, type AgentDeps, type AgentError, type AgentResult, type Model3dOut, type Model3dPlanInput } from "@ys/agents";
 import { LocalizedError, Model3dBuildOutput, Model3dRecipe, Model3dWorkInput, msg, stylePackOf, trText } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
-import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkState } from "./works.ts";
+import { addGalleryItem, listGallery, ProjectRepo, referenceGallery, type WorkModule, type WorkState } from "./works.ts";
 import { logWorkModelChoices, workAgentDepsWithActivity } from "./work-activity.ts";
 import { CharacterRepository } from "./characters.ts";
 import { measureImage } from "./image-profile.ts";
@@ -35,7 +35,7 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
         }
         let referenceBytes: Uint8Array | undefined;
         if (input.referenceItemId) {
-          const item = (await listGallery(deps.store, { projectId: state.projectId })).find((candidate) => candidate.id === input.referenceItemId);
+          const item = (await referenceGallery(deps.store, state.projectId)).find((candidate) => candidate.id === input.referenceItemId);
           const bytes = item?.media === "image" && item.mimeType.startsWith("image/") ? await deps.store.get(item.key) : undefined;
           if (!item || !bytes) throw new LocalizedError(msg("err.photo.referenceMissing", { id: input.referenceItemId }));
           stylePackId ??= item.stylePack;
@@ -85,7 +85,7 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
         const { exportModel3dGlb } = await import("./model3d-glb.ts");
         const glb = await exportModel3dGlb(recipe.data);
         const groups = [...new Set(recipe.data.parts.map((part) => part.group).filter((group): group is string => Boolean(group)))];
-        const existingGallery = (await listGallery(deps.store, { kind: "model3d", projectId: state.projectId }))
+        const existingGallery = (await listGallery(deps.store, { kind: "model3d", sourceProjectId: state.projectId }))
           .find((item) => item.source.workId === state.id);
         const item = existingGallery ?? await addGalleryItem(deps.store, glb, {
           media: "model3d",
