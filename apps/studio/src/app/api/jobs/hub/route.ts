@@ -1,5 +1,6 @@
 import { errorResponse } from "../../../../lib/api";
-import { loadJobsHub } from "../../../../lib/jobs-hub";
+import { loadJobsHubCached } from "../../../../lib/jobs-hub";
+import { HUB_FILTERS, type HubFilter } from "../../../../lib/jobs-hub-types";
 import { getI18n } from "../../../../lib/locale";
 
 export const dynamic = "force-dynamic";
@@ -8,8 +9,10 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   try {
     const { locale } = await getI18n();
-    const hub = await loadJobsHub(locale);
-    if (new URL(req.url).searchParams.get("summary") === "1") return Response.json({ counts: hub.counts });
+    const params = new URL(req.url).searchParams;
+    const filter = HUB_FILTERS.find((f) => f === params.get("filter")) ?? ("all" as HubFilter);
+    const hub = await loadJobsHubCached(locale, filter);
+    if (params.get("summary") === "1") return Response.json({ counts: hub.counts });
     return Response.json(hub);
   } catch (error) {
     return errorResponse(req, error, 500);

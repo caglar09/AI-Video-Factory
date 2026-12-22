@@ -5,7 +5,7 @@ description: Diagnose AI Video Factory problems: stuck or stalled runs, locks, r
 
 # Troubleshooting
 
-Start from the **Jobs** page (`/jobs`): it lists every job with its status and recent events. Then: `pnpm ys doctor` (free), then `pnpm ys episode show <id>`, then the episode's **Activity** tab (warnings and errors filter; raw process output at the bottom).
+Start from the **Jobs** page (`/jobs`): it lists every job with its status and recent events (video jobs have no event list there; open the video's Activity tab; a process that died shows as Stopped at once). Then: `pnpm ys doctor` (free), then `pnpm ys episode show <id>`, then the episode's **Activity** tab (warnings and errors filter; raw process output at the bottom).
 
 | Symptom | Cause and action |
 |---|---|

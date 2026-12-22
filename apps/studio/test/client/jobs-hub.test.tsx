@@ -1,15 +1,21 @@
 // @vitest-environment happy-dom
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { JobsBoard, summaryLine } from "../../src/app/jobs/jobs-board.tsx";
+import { JobsBoard, stageText, summaryLine } from "../../src/app/jobs/jobs-board.tsx";
 import { JobsIndicator } from "../../src/app/jobs-indicator.tsx";
-import type { HubData, HubItem } from "../../src/lib/jobs-hub.ts";
+import type { HubData, HubItem } from "../../src/lib/jobs-hub-types.ts";
 import { json, renderIn, tr } from "./fixtures.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const item = (id: string, over: Partial<HubItem> = {}): HubItem => ({ id, kind: "photo", status: "draft", title: `Job ${id}`, at: "2026-12-22T09:00:00.000Z", href: `/projects/p/works/${id}`, logHref: `/projects/p/works/${id}`, activity: [], ...over });
-const hub = (items: HubItem[]): HubData => ({ items, counts: { running: items.filter((i) => i.status === "running").length, waiting: items.filter((i) => i.status === "waiting").length, error: items.filter((i) => i.status === "error" || i.status === "stalled").length, done: items.filter((i) => i.status === "done").length, total: items.length } });
+const hub = (items: HubItem[], truncated = false): HubData => ({ items, truncated, counts: { running: items.filter((i) => i.status === "running").length, waiting: items.filter((i) => i.status === "waiting").length, error: items.filter((i) => i.status === "error" || i.status === "stalled").length, draft: items.filter((i) => i.status === "draft").length, done: items.filter((i) => i.status === "done").length, total: items.length } });
+/** Sunucu gibi: süzgece uyanları döner, sayılar hep tüm listeden. */
+const serve = (all: HubItem[], groups: Record<string, string[]> = { running: ["running"], waiting: ["waiting"], error: ["error", "stalled"], draft: ["draft"], done: ["done"] }) => vi.fn(async (url: string) => {
+  const filter = new URL(url, "http://x").searchParams.get("filter") ?? "all";
+  const data = hub(all);
+  return json({ ...data, items: filter === "all" ? all : all.filter((i) => groups[filter]?.includes(i.status)) });
+});
 
 describe("jobs board", () => {
   const items = [
@@ -22,7 +28,7 @@ describe("jobs board", () => {
   ];
 
   it("shows every job, filters by plain-language group and explains the selected job", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json(hub(items))));
+    vi.stubGlobal("fetch", serve(items));
     renderIn(<JobsBoard />);
     expect((await screen.findAllByText("Evliya")).length).toBeGreaterThan(0);
     expect(screen.getByRole("tab", { name: `${tr("jobs.hub.filter.all")} (6)` })).toBeTruthy();
@@ -30,28 +36,76 @@ describe("jobs board", () => {
     // İlk iş otomatik seçilir; durumu düz dille anlatılır.
     expect(screen.getAllByText(tr("jobs.hub.now", { stage: tr("work.stage.generate") })).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("tab", { name: new RegExp(tr("jobs.hub.filter.waiting")) }));
-    expect(screen.queryByText("Evliya")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: /Job wait/ }));
     expect(screen.getByText(tr("jobs.hub.waitingHelp"))).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: new RegExp(tr("jobs.hub.filter.running")) }));
+    fireEvent.click(await screen.findByRole("button", { name: /Evliya/ }));
+    fireEvent.click(screen.getByRole("tab", { name: new RegExp(tr("jobs.hub.filter.waiting")) }));
+    await screen.findByRole("button", { name: /Job wait/ });
+    // Seçili iş (Evliya) süzgeçten çıksa da ayrıntısı açık kalır, başka işe geçmez.
+    expect(screen.getAllByText("Evliya").length).toBeGreaterThan(0);
+    expect(screen.getByText(tr("jobs.hub.notInFilter"))).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: new RegExp(tr("jobs.hub.filter.error")) }));
-    fireEvent.click(screen.getByRole("button", { name: /Job stuck/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Job stuck/ }));
     expect(screen.getByText(tr("jobs.hub.stalledHelp"))).toBeTruthy();
     expect(screen.getByText("tek referans sınırı")).toBeTruthy();
     expect(screen.getByRole("link", { name: tr("jobs.hub.open") }).getAttribute("href")).toBe("/projects/p/works/stuck");
     expect(screen.getByRole("link", { name: tr("jobs.hub.openLog") })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Job bad/ }));
     expect(screen.getAllByText("Sağlayıcıya bağlanılamadı").length).toBeGreaterThan(0);
-    expect(screen.getByText(tr("jobs.hub.noLog"))).toBeTruthy();
+    expect(screen.getByText(tr("jobs.hub.noEvents"))).toBeTruthy();
     fireEvent.click(screen.getByRole("tab", { name: new RegExp(tr("jobs.hub.filter.done")) }));
-    expect(screen.getAllByText(tr("jobs.hub.finished")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(tr("jobs.hub.finished"))).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("tab", { name: new RegExp(tr("jobs.hub.filter.running")) }));
-    expect(screen.getAllByText("Evliya").length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Evliya")).length).toBeGreaterThan(0);
   });
 
   it("describes jobs with no stage, no error text and not yet started", () => {
     expect(summaryLine(item("a", { status: "running" }), tr)).toBe(tr("jobs.hub.nowPlain"));
     expect(summaryLine(item("b", { status: "error" }), tr)).toBe(tr("jobs.hub.failed"));
     expect(summaryLine(item("c", { status: "stalled" }), tr)).toBe(tr("jobs.hub.stalled", { stage: "—" }));
-    expect(summaryLine(item("d"), tr)).toBe(tr("jobs.hub.notStarted"));
+    expect(summaryLine(item("d"), tr)).toBe(tr("jobs.hub.draft.notStarted"));
+    expect(summaryLine(item("e", { draftReason: "abandoned" }), tr)).toBe(tr("jobs.hub.draft.abandoned"));
+    expect(summaryLine(item("f", { draftReason: "videoMissing" }), tr)).toBe(tr("jobs.hub.draft.videoMissing"));
+    expect(summaryLine(item("g", { status: "waiting", gate: "identityCard" }), tr)).toBe(tr("jobs.hub.waitingIdentity"));
+    expect(summaryLine(item("h", { status: "waiting", gate: "script" }), tr)).toBe(tr("jobs.hub.waitingYou"));
+    expect(stageText(tr, "atlas")).toBe(tr("jobs.hub.stage.atlas"));
+    expect(stageText(tr, "review")).toBe(tr("work.stage.review"));
+    expect(stageText(tr)).toBe("");
+  });
+
+  it("filters drafts, explains why, tells a truncated list, shows how video logs work and links to create when empty", async () => {
+    const drafts = [item("a", { draftReason: "abandoned" }), item("v", { kind: "video", draftReason: "videoMissing", href: "/episodes/v", logHref: "/episodes/v#activity" })];
+    const fetchMock = serve(drafts);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      const res = await fetchMock(url);
+      const body = await res.json() as HubData;
+      return json({ ...body, truncated: new URL(url, "http://x").searchParams.get("filter") === "draft" });
+    }));
+    renderIn(<JobsBoard />);
+    fireEvent.click(await screen.findByRole("tab", { name: new RegExp(tr("jobs.hub.filter.draft")) }));
+    await waitFor(() => expect(screen.getByText(tr("jobs.hub.truncated", { n: 200 }))).toBeTruthy());
+    expect(screen.getAllByText(tr("jobs.hub.draft.abandoned")).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: /Job v/ }));
+    expect(screen.getAllByText(tr("jobs.hub.draft.videoMissing")).length).toBeGreaterThan(0);
+    expect(screen.getByText(tr("jobs.hub.noLogVideo"))).toBeTruthy();
+    expect(screen.getByRole("link", { name: tr("jobs.hub.openLog") }).getAttribute("href")).toBe("/episodes/v#activity");
+    expect((vi.mocked(fetch).mock.calls.at(-1)![0] as string)).toContain("filter=draft");
+  });
+
+  it("offers to create a job when there are none at all, and does not overlap polls", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let release: (() => void) | undefined;
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => { release = () => resolve(json(hub([]))); }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderIn(<JobsBoard />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(9000); });
+    // İlk istek bitmediği için yoklamalar yenisini göndermez.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => { release!(); });
+    const create = await screen.findByRole("link", { name: tr("jobs.hub.create") });
+    expect(create.getAttribute("href")).toBe("/create");
+    expect(screen.getByText(tr("jobs.hub.emptyAll"))).toBeTruthy();
   });
 
   it("says when a group is empty and when loading fails, then recovers on the next poll", async () => {
@@ -62,8 +116,15 @@ describe("jobs board", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(tr("jobs.hub.loadFailed"));
     ok = true;
     await act(async () => { await vi.advanceTimersByTimeAsync(4100); });
-    await waitFor(() => expect(screen.getByText(tr("jobs.hub.empty"))).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(tr("jobs.hub.emptyAll"))).toBeTruthy());
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("tells apart an empty filter from having no jobs at all", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ ...hub([]), counts: { ...hub([]).counts, total: 3 } })));
+    renderIn(<JobsBoard />);
+    expect(await screen.findByText(tr("jobs.hub.empty"))).toBeTruthy();
+    expect(screen.queryByText(tr("jobs.hub.emptyAll"))).toBeNull();
   });
 
   it("keeps showing the last list when a poll throws", async () => {
@@ -85,10 +146,21 @@ describe("jobs indicator", () => {
     const link = await screen.findByRole("link", { name: tr("jobs.indicator.label", { running: 2, waiting: 1, error: 3 }) });
     expect(link.getAttribute("href")).toBe("/jobs");
     expect(link.textContent).toContain("2");
+    expect(link.textContent).toContain(tr("jobs.indicator.text"));
+    expect(link.getAttribute("title")).toBe(tr("jobs.indicator.label", { running: 2, waiting: 1, error: 3 }));
     cleanup();
     vi.stubGlobal("fetch", vi.fn(async () => json({ counts: { running: 0, waiting: 1, error: 0 } })));
     renderIn(<JobsIndicator />);
     expect((await screen.findByRole("link")).textContent).not.toContain("●");
+  });
+
+  it("does not start a new poll while the previous one is still running", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const fetchMock = vi.fn(() => new Promise<Response>(() => undefined));
+    vi.stubGlobal("fetch", fetchMock);
+    renderIn(<JobsIndicator />);
+    await act(async () => { await vi.advanceTimersByTimeAsync(16000); });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("ignores failed or offline polls", async () => {
