@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { usd } from "@ys/core";
+import { safeErrorText, trText, usd } from "@ys/core";
 import { FsAssetStore, getJson, putJson, type AssetStore } from "@ys/storage";
 import {
   AllProvidersFailedError,
@@ -432,4 +432,9 @@ it("carries a nested connection error code", async () => {
   const events: GatewayEvent[] = [];
   await expect(gateway.generate(img, { policy: { tier: "standard" }, onEvent: (event) => events.push(event) })).rejects.toThrow();
   expect(events.at(-1)).toMatchObject({ type: "failure", code: "ECONNREFUSED" });
+});
+
+it("reports an empty HTTP reply and a network code without generic details", () => {
+  expect(new HttpError(502, "https://x/api", "").message).toBe("Servis boş cevap verdi, HTTP 502");
+  expect(trText(safeErrorText(Object.assign(new Error(), { code: "ECONNREFUSED" })))).toBe("Bağlantı kurulamadı, ECONNREFUSED");
 });

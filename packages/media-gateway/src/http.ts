@@ -11,7 +11,7 @@ export class HttpError extends LocalizedError {
   ) {
     const safeUrl = summarizeError(url, 500);
     const raw = summarizeError(body, 4096);
-    super(msg("gw.http", { status, url: safeUrl, body: raw.slice(0, 500) }));
+    super(raw ? msg("gw.http", { status, url: safeUrl, body: raw.slice(0, 500) }) : msg("gw.emptyHttp", { status }));
     this.url = safeUrl;
     this.raw = this.body = raw;
   }

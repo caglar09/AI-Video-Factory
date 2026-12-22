@@ -51,7 +51,7 @@ describe("secret redaction helpers", () => {
     const rawBodyLoc = new LocalizedError(msg("gw.http", { status: 401, url: "https://x?key=secret99", body: "Bearer mytok prompt: hidden" }));
     expect(safeErrorText(rawBodyLoc)).toEqual({
       key: "gw.http",
-      params: { status: 401, url: "https://x", body: { key: "gw.noDetails" } },
+      params: { status: 401, url: "https://x", body: { key: "gw.emptyHttp", params: { status: 401 } } },
     });
 
     // JSON içindeki güvenli alanlar çıkarılır, prompt/negativePrompt ve anahtarlar atılır.
@@ -101,16 +101,16 @@ describe("secret redaction helpers", () => {
     expect(safeErrorText(new Error("agy exited with code 1\nstderr: boom"))).toBe("agy exited with code 1");
     expect(safeErrorText(new Error("Codex ACP backend exited with code 1\nstderr: boom"))).toBe("Codex ACP backend exited with code 1");
     expect(safeErrorText(new Error("HTTP 429\nprovider response body"))).toBe("HTTP 429");
-    expect(safeErrorText(new Error("provider failed\nprompt: echoed user prompt"))).toEqual({ key: "gw.noDetails" });
+    expect(safeErrorText(new Error("provider failed\nprompt: echoed user prompt"))).toEqual({ key: "gw.unreadableResponse" });
     expect(safeErrorText('{"error":{"message":"Quota exceeded"}}')).toBe("Quota exceeded");
-    expect(safeErrorText('{"prompt":"leaked"}')).toEqual({ key: "gw.noDetails" });
-    expect(safeErrorText(new Error("<html>bad gateway</html>"))).toEqual({ key: "gw.noDetails" });
+    expect(safeErrorText('{"prompt":"leaked"}')).toEqual({ key: "gw.unreadableResponse" });
+    expect(safeErrorText(new Error("<html>bad gateway</html>"))).toEqual({ key: "gw.unreadableResponse" });
     expect(safeErrorText(new Error("HTTP 500\n<html>err</html>"))).toBe("HTTP 500");
     expect(safeErrorText("token=topsecret")).toBe("token=[gizli]");
-    expect(sanitizeWorkText("prompt: secret stuff")).toEqual({ key: "gw.noDetails" });
+    expect(sanitizeWorkText("prompt: secret stuff")).toEqual({ key: "gw.unreadableResponse" });
     expect(redactMsg(msg("gw.failure", { provider: "fal", error: "prompt: leaked" }))).toEqual({
       key: "gw.failure",
-      params: { provider: "fal", error: { key: "gw.noDetails" } },
+      params: { provider: "fal", error: { key: "gw.unreadableResponse" } },
     });
     expect(sanitizeWorkText(msg("err.unknown"))).toEqual({ key: "err.unknown" });
   });
@@ -130,8 +130,8 @@ describe("secret redaction helpers", () => {
 
   it("keeps the reason of an ACP session/prompt failure and does not mistake the method name for a prompt echo", () => {
     expect(safeErrorText(new Error("ACP request session/prompt: Internal error: quota exhausted"))).toBe("ACP request session/prompt: Internal error: quota exhausted");
-    expect(safeErrorText("prompt: echoed")).toEqual({ key: "gw.noDetails" });
-    expect(safeErrorText("x_prompt: echoed")).not.toEqual({ key: "gw.noDetails" });
+    expect(safeErrorText("prompt: echoed")).toEqual({ key: "gw.unreadableResponse" });
+    expect(safeErrorText("x_prompt: echoed")).not.toEqual({ key: "gw.unreadableResponse" });
   });
 
   it("extracts agent API results: JSON after the status, known plain texts, hides the rest", () => {

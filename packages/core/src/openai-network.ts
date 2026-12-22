@@ -243,7 +243,7 @@ export class OpenAiHttpError extends LocalizedError {
       msg("gw.openai.httpError", {
         status,
         host,
-        reason: reason ?? msg("gw.noDetails"),
+        reason: reason ?? msg("gw.emptyHttp", { status: status }),
       }),
     );
   }

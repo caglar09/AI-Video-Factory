@@ -185,7 +185,7 @@ describe("FalAdapter", () => {
     });
     const err = await new FalAdapter(spec, "k").generate({ capability: "i2v", quality: "draft" }, { fetch }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(SubmittedJobError);
-    expect(err).toMatchObject({ jobId: "r1", message: expect.stringContaining("HTTP 404 https://c/x") });
+    expect(err).toMatchObject({ jobId: "r1", message: expect.stringContaining("HTTP 404") });
   });
 
   /** Gönderim + durum + yanıt uçları; durum ve yanıt gövdeleri özelleştirilebilir. */
@@ -215,7 +215,7 @@ describe("FalAdapter", () => {
     expect((err as Error).message).toContain("fal hata: runner çöktü");
     const b = queue(() => json({ status: "COMPLETED", error_type: "runner_disconnected" }));
     const err2 = await new FalAdapter(spec, "k").generate(draft, { fetch: b.fetch }).catch((e: unknown) => e);
-    expect((err2 as Error).message).toContain("fal runner_disconnected: ayrıntı yok");
+    expect((err2 as Error).message).toContain("fal runner_disconnected: runner_disconnected");
   });
 
   it("yanıt 422 içerik reddi dönerse ContentRejectedError; başka 422 ücretlendirilmiş iş hatası", async () => {

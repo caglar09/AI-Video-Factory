@@ -299,7 +299,7 @@ describe("OpenAiCompatTtsAdapter (tts)", () => {
     // 400/422 dışındaki hatalar değişmez.
     const err500 = await noVoice.generate(req, { fetch: mockFetch(() => new Response("boom", { status: 500 })).fetch }).catch((e: unknown) => e);
     expect(formatText("en", (err500 as { text: never }).text)).not.toContain("The voice is empty");
-    // Gövdesiz 400 için "ayrıntı yok" ifadesi korunur.
+    // Gövdesiz 400 için HTTP kodu ve ses ipucu korunur.
     const empty = await noVoice.generate(req, { fetch: mockFetch(() => new Response("", { status: 400 })).fetch }).catch((e: unknown) => e);
     expect(formatText("en", (empty as { text: never }).text)).toContain("The voice is empty");
   });

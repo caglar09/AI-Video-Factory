@@ -289,7 +289,7 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
       // Ses kimliği boşken sunucu 400/422 dönerse asıl hata korunur, yanına ne yapılacağı eklenir.
       if (!voice && err instanceof OpenAiHttpError && (err.status === 400 || err.status === 422)) {
         throw new LocalizedError(
-          msg("gw.openai.ttsVoiceHint", { status: err.status, host: err.host, reason: err.reason ?? msg("gw.noDetails") }),
+          msg("gw.openai.ttsVoiceHint", { status: err.status, host: err.host, reason: err.reason ?? msg("gw.emptyHttp", { status: err.status }) }),
         );
       }
       throw err;

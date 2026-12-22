@@ -106,7 +106,7 @@ export class FalAdapter implements ProviderAdapter {
         if (done.error !== undefined || done.error_type !== undefined) {
           const reason = msg("gw.fal.failed", {
             type: done.error_type ?? msg("gw.fal.errorType"),
-            error: done.error ?? msg("gw.noDetails"),
+            error: done.error ?? done.error_type!,
           });
           if (CONTENT_ERROR.test(done.error_type ?? "")) throw new ContentRejectedError(reason);
           throw new LocalizedError(reason);

@@ -36,7 +36,7 @@ function formattedWorkError(error: Pick<WorkError, "message" | "text"> | { messa
 }
 
 function hasNoSafeDetails(text: Text): boolean {
-  return isMsg(text) && (text.key === "gw.noDetails" || Object.values(text.params ?? {}).some((value) => isMsg(value) && hasNoSafeDetails(value)));
+  return isMsg(text) && (text.key === "gw.noDetails" || text.key === "gw.unreadableResponse" || Object.values(text.params ?? {}).some((value) => isMsg(value) && hasNoSafeDetails(value)));
 }
 
 /** İşi yeniden açmak için form bağlantısını üretir (`fromWork` destekli türlerde özgün girdiyi taşır). */

@@ -155,7 +155,7 @@ function agentResultReason(value: string, maxLen: number): MsgParam {
   return msg("gw.rawOutput");
 }
 
-function sanitizeParam(messageKey: string, paramKey: string, value: MsgParam, maxParamLen: number): MsgParam {
+function sanitizeParam(messageKey: string, paramKey: string, value: MsgParam, maxParamLen: number, paramsStatus?: MsgParam): MsgParam {
   if (isMsg(value)) return redactMsg(value, maxParamLen);
   if (typeof value !== "string") return value;
   if (paramKey === "url") return stripUrlQuery(value).trim().slice(0, maxParamLen);
@@ -163,10 +163,11 @@ function sanitizeParam(messageKey: string, paramKey: string, value: MsgParam, ma
   const bodyParams = BODY_PARAM_KEYS[messageKey];
   if (messageKey === "agent.apiError" && paramKey === "result") return agentResultReason(value, maxParamLen);
   if (bodyParams?.includes(paramKey)) {
-    return extractSafeErrorReason(value, maxParamLen) ?? msg("gw.noDetails");
+    return extractSafeErrorReason(value, maxParamLen)
+      ?? (typeof paramsStatus === "number" ? msg("gw.emptyHttp", { status: paramsStatus }) : msg("gw.unreadableResponse"));
   }
   if (!value.trim()) return "";
-  return sanitizeStringError(value, maxParamLen) ?? msg("gw.noDetails");
+  return sanitizeStringError(value, maxParamLen) ?? msg("gw.unreadableResponse");
 }
 
 /**
@@ -176,7 +177,7 @@ export function redactMsg(message: Msg, maxParamLen = 160): Msg {
   if (!message.params) return message;
   const params: Record<string, MsgParam> = {};
   for (const [key, value] of Object.entries(message.params)) {
-    params[key] = sanitizeParam(message.key, key, value, maxParamLen);
+    params[key] = sanitizeParam(message.key, key, value, maxParamLen, message.params.status);
   }
   return { key: message.key, params };
 }
@@ -186,7 +187,7 @@ export function redactMsg(message: Msg, maxParamLen = 160): Msg {
  */
 export function sanitizeWorkText(text: Text, maxReasonLen = 160): Text {
   if (typeof text !== "string") return redactMsg(text, maxReasonLen);
-  return sanitizeStringError(text, maxReasonLen) ?? msg("gw.noDetails");
+  return sanitizeStringError(text, maxReasonLen) ?? msg("gw.unreadableResponse");
 }
 
 /**
@@ -195,7 +196,9 @@ export function sanitizeWorkText(text: Text, maxReasonLen = 160): Text {
 export function safeErrorText(error: unknown, maxLen = 160): Text {
   if (isLocalizedError(error)) return redactMsg(error.text, maxLen);
   const raw = error instanceof Error ? error.message : String(error);
-  return sanitizeStringError(raw, maxLen) ?? msg("gw.noDetails");
+  const { httpStatus, code } = failureDiagnostic(error);
+  if (code && /^(?:E[A-Z]+|UND_ERR_[A-Z_]+)$/.test(code)) return msg("gw.connectionCode", { code });
+  return sanitizeStringError(raw, maxLen) ?? (httpStatus ? msg("gw.emptyHttp", { status: httpStatus }) : msg("gw.unreadableResponse"));
 }
 
 export interface FailureDiagnostic {
