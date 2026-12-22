@@ -1,12 +1,25 @@
 # AI Video Factory: all skills in one file
 
-Rules for the agent: read `avf-overview` first; never approve a gate, delete anything or start paid work without the user's word; state the cost estimate first.
+Rules for the agent: read `ai-video-factory` first; never approve a gate, delete anything or start paid work without the user's word; state the cost estimate first.
 
-<!-- skill: avf-overview · Start here for anything about AI Video Factory (Studio, `pnpm ys` CLI, MCP). A map of what the app can make, how work flows through approval gates, what costs money, and which other avf-* skill to open next. -->
+<!-- skill: ai-video-factory · Single entry point and installer for the AI Video Factory skill set. Start here for anything about AI Video Factory (Studio, `pnpm ys` CLI, MCP). A map of what the app can make, how work flows through approval gates, what costs money, and which other avf-* skill to open next. -->
 
-# AI Video Factory: overview and router
+# AI Video Factory: overview, router and installer
 
-AI Video Factory (AVF) is a local app that turns a topic, your own footage, a YouTube link or a brief into finished media. It runs on the user's machine: a web UI called **Studio** (default `http://localhost:3100`), a CLI (`pnpm ys …`) and an optional MCP server (`pnpm mcp`). All three drive the same pipeline and the same data folder (`.data/`), so something started in one shows up in the others.
+## Install the whole skill set from this one file
+
+The skills live in the source repository (`skills/`) and change with the code, so always install from the repository, never from a copy in chat. Raw base: `https://raw.githubusercontent.com/caglar09/AI-Video-Factory/main/skills` (a local Studio serves the same files at `http://localhost:3100/skills/`, matching the installed version; a local checkout has them in `skills/`).
+
+**If the user says "install the AI Video Factory skills" (or pastes the default prompt from `skills/README.md`), do this:**
+
+1. Detect where skills go: Claude Code uses `~/.claude/skills/<name>/SKILL.md` (use `./.claude/skills/` instead if the user asked for this project only). Other agents: use their own skills folder; ask once if unknown.
+2. With a checkout of the repo: run `pnpm ys skills avf install --agent <list>` where the list is any of `claude`, `codex`, `opencode`, `antigravity` (comma separated) or `all`; ask the user which tools they use. `--project` installs into the project folder, `--dir <path>` into another folder. `pnpm ys skills avf list` shows what is installed where. Done.
+3. Without a checkout: download each file into its own folder, keeping the name. The list is the bullets below. Example: `mkdir -p ~/.claude/skills/avf-cli-and-mcp && curl -fsSL "$BASE/avf-cli-and-mcp/SKILL.md" -o ~/.claude/skills/avf-cli-and-mcp/SKILL.md`.
+   - `ai-video-factory` (this file), `avf-browser-operator`, `avf-video-from-topic`, `avf-video-review-and-fix`, `avf-footage-youtube-film`, `avf-media-studio-tools`, `avf-settings-and-models`, `avf-cli-and-mcp`, `avf-troubleshooting`
+4. Check that every folder has a `SKILL.md` starting with `---` and a `name:` equal to the folder, then tell the user the skills are installed and to start a new session so they load.
+5. To update later, run the same steps again (files are overwritten, nothing else is touched).
+
+**If the agent cannot write files** (a browser extension, a chat with no shell): do not pretend to install. Read `ALL-IN-ONE.md` from the same base (`.../skills/ALL-IN-ONE.md`) and keep it as working instructions for this conversation, and say so.
 
 ## Pick the skill for the job
 
@@ -483,6 +496,7 @@ pnpm ys bank [list]; bank add --name --desc --pack [--line --role --reference]; 
 pnpm ys library [--backfill]
 pnpm ys image|video|tts|sfx|music …        # raw gateway calls (paid unless provider is free); use --provider to pin
 pnpm ys skills [list|install]              # optional 3D skills for coding sessions
+pnpm ys skills avf [list|install] --agent claude,codex,opencode,antigravity|all [--project] [--dir path]   # installs THESE skills (skills/) into the chosen agent tools
 ```
 Common options: `--tier ultra|economy|standard|premium`, `--quality draft|standard|hero`, `--aspect 16:9|9:16|1:1`, `--episode`, `--budget`, `--no-cache`, `--no-local`, `--provider`.
 

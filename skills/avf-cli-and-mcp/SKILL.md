@@ -50,6 +50,7 @@ pnpm ys bank [list]; bank add --name --desc --pack [--line --role --reference]; 
 pnpm ys library [--backfill]
 pnpm ys image|video|tts|sfx|music …        # raw gateway calls (paid unless provider is free); use --provider to pin
 pnpm ys skills [list|install]              # optional 3D skills for coding sessions
+pnpm ys skills avf [list|install] --agent claude,codex,opencode,antigravity|all [--project] [--dir path]   # installs THESE skills (skills/) into the chosen agent tools
 ```
 Common options: `--tier ultra|economy|standard|premium`, `--quality draft|standard|hero`, `--aspect 16:9|9:16|1:1`, `--episode`, `--budget`, `--no-cache`, `--no-local`, `--provider`.
 

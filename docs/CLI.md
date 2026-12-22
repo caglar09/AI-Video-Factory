@@ -201,6 +201,17 @@ whether each is installed. `skills install` installs the missing ones (or the na
 every project (`~/.claude`), skipping what is already there; it downloads from GitHub and npm and costs nothing.
 Video production does not use them. See [External 3D references](3D_REFERENCES.md).
 
+## AI Video Factory skills for agents
+
+```sh
+pnpm ys skills avf list
+pnpm ys skills avf install --agent claude,codex,opencode,antigravity   # or --agent all
+pnpm ys skills avf install --agent codex --project                      # into the project folder
+pnpm ys skills avf install --dir ~/some/skills                          # any folder
+```
+
+Copies the repository's `skills/` folder (see [skills/README.md](../skills/README.md)) into each chosen tool's skill folder: Claude `~/.claude/skills`, Codex `~/.agents/skills`, OpenCode `~/.config/opencode/skills`, Antigravity `~/.gemini/config/skills`; with `--project` the project folders `.claude/skills`, `.agents/skills`, `.opencode/skills`, `.agents/skills`. Free; run it again after `git pull` to update. Not to be confused with `skills install`, which installs 3D tools for coding sessions.
+
 ## Local render demo
 
 `pnpm ys render-demo` creates a synthetic episode without paid generation. It pauses at preview approval;
