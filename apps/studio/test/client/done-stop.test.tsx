@@ -104,7 +104,7 @@ describe("DoneStop: oynatıcı ve indirmeler", () => {
   it("altyazı dosyası yoksa indirmeyi kapatır", async () => {
     fetchMock.mockImplementation(async (_url, init) => init?.method === "HEAD" ? new Response(null, { status: 404 }) : new Response(null, { status: 206, headers: { "content-range": "bytes 0-0/1024" } }));
     await show(makeData(state()));
-    expect(button(tr("done.srt")).disabled).toBe(true);
+    expect((button(tr("done.srt")) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("küçük dosyanın boyunu KB olarak gösterir", async () => {
