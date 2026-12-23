@@ -68,9 +68,18 @@ describe("library discovery and recorded-state queues", () => {
   });
 });
 
-import { compareRows, cursorOf, libraryParams, libraryQuery, pageRows, searchText, wantsLegacyVideoList } from "../../src/lib/library-query.ts";
+import { compareRows, cursorOf, libraryParams, libraryQuery, pageRows, searchText, legacyJobsGroup } from "../../src/lib/library-query.ts";
 
 describe("Kütüphane 15 süzgeçleri ve birleşik sıra", () => {
+  it("eski kuyruk ve durum süzgeçlerini İşler grubuna çevirir; bitmişler Kütüphane'de kalır", () => {
+    for (const [params, group] of [
+      [{ queue: "script" }, "waiting"], [{ queue: "concept" }, "waiting"], [{ queue: "preview" }, "waiting"], [{ status: "waiting" }, "waiting"],
+      [{ queue: "failed" }, "error"], [{ status: "error" }, "error"], [{ status: "stalled" }, "error"],
+      [{ status: "running" }, "running"], [{ status: "idle" }, "draft"], [{ queue: "missing" }, ""],
+    ] as const) expect(legacyJobsGroup(params), JSON.stringify(params)).toBe(group);
+    for (const params of [{ queue: "ready" }, { status: "completed" }, { status: "done" }, { series: "Bilim" }]) expect(legacyJobsGroup(params)).toBeUndefined();
+  });
+
   it("adresi okur: yeni adlar, eski videolar ve galeri adları, geçersiz değerler atılır", () => {
     expect(libraryQuery({})).toEqual({ kind: "all", sort: "new" });
     expect(libraryQuery({ kind: "photo", q: " ay ", project: "p1", character: "c1", style: "ink", series: "Bilim", from: "2026-12-01", to: "2026-12-02", cursor: "x:y", uploads: "1", views: "1", sort: "name" }))
@@ -81,14 +90,6 @@ describe("Kütüphane 15 süzgeçleri ve birleşik sıra", () => {
     expect(libraryQuery({ sort: "newest" }).sort).toBe("new");
     expect(libraryQuery({ kind: "weird", sort: "weird", from: "dün", to: "2026-1-1", uploads: "0", q: ["a", "b"], series: " " })).toEqual({ kind: "all", sort: "new" });
     expect(libraryQuery({ q: "x".repeat(900) }).q).toHaveLength(500);
-  });
-
-  it("kuyruk ve bitmemiş durum süzgeçleri eski listeyi açar", () => {
-    expect(wantsLegacyVideoList({ queue: "failed" })).toBe(true);
-    expect(wantsLegacyVideoList({ status: "error" })).toBe(true);
-    expect(wantsLegacyVideoList({ status: "completed" })).toBe(false);
-    expect(wantsLegacyVideoList({ status: "done" })).toBe(false);
-    expect(wantsLegacyVideoList({ series: "Bilim" })).toBe(false);
   });
 
   it("adres sorgusu varsayılanları ve imleci yazmaz", () => {

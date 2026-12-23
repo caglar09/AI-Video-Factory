@@ -69,6 +69,8 @@ Common options: `--tier ultra|economy|standard|premium`, `--quality draft|standa
 
 `pnpm ys log <id> [--errors]` reads redacted attempts and activity as JSON.
 
+To continue a failed video with another model: `pnpm ys episode run <id> --provider <clip service id> --models '{"screenwriter":"claude-sonnet-5-5"}'` (either flag is optional; both are saved on the episode, and `--provider` must be an image-to-video service). MCP: `episode_run` and `work_run` take `providerId` and `agentModels` the same way (for works `providerId` is an image service; a game-asset work that already has items keeps its service, start a new work to change it).
+
 ## MCP server
 Start: `pnpm mcp` (stdio default). Optional Streamable HTTP: `--http` or `YS_MCP_HTTP=1`, bound to `127.0.0.1:${YS_MCP_HTTP_PORT:-8765}` with Host/Origin allow-list (`YS_MCP_HOSTS`) and bearer token `YS_MCP_HTTP_TOKEN`. Register in Claude Code: `claude mcp add ai-video-factory -- pnpm --dir <repo> mcp`.
 
@@ -76,10 +78,10 @@ Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank refere
 
 | Area | Tools |
 |---|---|
-| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aspect`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script` (optional `note`), `episode_set_lang` (`lang`; story kept, script and later stages reopen), `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
+| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aspect`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only, `providerId`, `agentModels`), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script` (optional `note`), `episode_set_lang` (`lang`; story kept, script and later stages reopen), `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
 | Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list` (`project: "none"`, `work`, `sort`), `gallery_get_image` |
 | Projects | `links_set` (add/remove productions to projects), `project_delete` (`mode: keep|with-works` required; ask the user) |
-| Works | `work_list`, `work_show`, `work_logs`, `work_create` (`startRun` false by default), `work_run`, `work_approve` (character steps: `select-main`, `redraw-main`, `generate-slots`, `redraw-slots`, `add-slot`, `accept-slot`, `approve`), `work_cancel`, `work_outputs` |
+| Works | `work_list`, `work_show`, `work_logs`, `work_create` (`startRun` false by default), `work_run` (optional `providerId`, `agentModels`), `work_approve` (character steps: `select-main`, `redraw-main`, `generate-slots`, `redraw-slots`, `add-slot`, `accept-slot`, `approve`), `work_cancel`, `work_outputs` |
 | Settings | `styles_list`, `settings_models_get`, `settings_models_set` (`merge`), `settings_providers_get` |
 | Resources | `ys://episodes`, `ys://episodes/{id}`, `ys://bank`, `ys://gallery`, `ys://works/{id}` |
 

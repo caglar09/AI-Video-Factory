@@ -26,6 +26,10 @@ export interface HubItem {
   failureAction?: FailureAction;
   /** Eylemin ekranda yazan düğmesi (§10.4). */
   failureButton?: string;
+  /** Servis tarifi reddetti: düğme tarifin değiştiği ekrana götürür. */
+  failureRecipe?: boolean;
+  /** Yarım kalan oyun varlığı öğeleri var: yeniden deneme iş sayfasında, öğe seçerek yapılır. */
+  itemRetry?: boolean;
   projectIds?: string[];
   title: string;
   projectId?: string;

@@ -162,9 +162,6 @@ vi.mock("../../src/app/characters/character-create", () => ({
 const Home = (await import("../../src/app/page.tsx")).default;
 const { LegacyDashboard } = await import("../../src/app/legacy-dashboard.tsx");
 const VideosRedirect = (await import("../../src/app/videos/page.tsx")).default;
-// Eski videolar listesi Kütüphane'ye taşındı (F24); ekranın kendisi kuyruk ve durum süzgeçleri için kaldı.
-const { VideosScreen } = await import("../../src/app/videos/videos-screen.tsx");
-const VideosPage = ({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) => VideosScreen({ searchParams });
 const CostsPage = (await import("../../src/app/settings/costs/page.tsx")).default;
 const PricingPage = (await import("../../src/app/settings/pricing/page.tsx")).default;
 const LessonsPage = (await import("../../src/app/settings/lessons/page.tsx")).default;
@@ -216,7 +213,6 @@ const entry = (over: Partial<CostEntry>): CostEntry => ({
   requestHash: "h",
   ...over,
 });
-const img = (key: string) => ({ key, mimeType: "image/png" });
 
 beforeEach(() => {
   fake.episodes = [];
@@ -397,132 +393,11 @@ describe("Stüdyo (/)", () => {
 });
 
 describe("Videolar sayfası (/videos)", () => {
-  it("eski liste adresi Kütüphane'nin video çipine sorgusuyla gider; kuyruk süzgeci eski ekranı açar", async () => {
+  it("eski liste adresi Kütüphane'nin video çipine sorgusuyla gider; kuyruk ve durum süzgeci İşler'e gider", async () => {
     await expect(VideosRedirect({ searchParams: Promise.resolve({ series: "Bilim", q: "ay", kind: "photo", page: ["1", "2"] }) })).rejects.toThrow("NEXT_REDIRECT:/library?kind=video&series=Bilim&q=ay");
-    fake.episodes = [ep("one", {}, { topic: "Moon trip", stylePack: "flat-explainer" }), ep("two", {}, { topic: "Sun trip" })];
-    const queue = await html(GalleryPage({ searchParams: Promise.resolve({ kind: "video", queue: "ready", q: "Moon", stylePack: "flat-explainer" }) }));
-    expect(queue).toContain('name="view" value="productions"');
-    const modern = await html(GalleryPage({ searchParams: Promise.resolve({ kind: "video", status: "idle", find: "Sun", style: "auto" }) }));
-    expect(modern).toContain('href="/videos/two"');
-    expect(modern).not.toContain('href="/videos/one"');
-  });
-
-  it("finds the newest failed episode and scopes costs to matching cards", async () => {
-    fake.episodes = [ep("old", { lastError: { stage: "script", message: "failed", at: "t" } }, { topic: "Space", series: "Science" }),
-      ep("new", { createdAt: "2026-11-16T12:00:00Z", lastError: { stage: "script", message: "failed", at: "t" } }, { topic: "Space mission", series: "Science" }), ep("other")];
-    fake.entries = [entry({ episodeId: "new" }), entry({ episodeId: "new", capability: "llm", estimateMicros: 500_000 }), entry({ episodeId: "other", estimateMicros: 9_000_000 })];
-    const h = await html(VideosPage({ searchParams: Promise.resolve({ q: "mission", queue: "failed", series: "Science" }) }));
-    expect(h).toContain('href="/videos/new"');
-    expect(h).not.toContain('href="/videos/old"');
-    expect(h).not.toContain('href="/videos/other"');
-    expect(text(h)).toContain("$1.50");
-    expect(text(h)).not.toContain("$10.50");
-    expect(h).toContain('name="q"');
-  });
-  it("preserves combined filters on pages and series changes, and displays the real empty state", async () => {
-    fake.episodes = Array.from({ length: 23 }, (_, i) => ep(`e-combined-${String(i).padStart(2, "0")}`, { lastError: { stage: "script", message: "error", at: "t" } }, { topic: "Space", series: "Science", stylePack: "flat-explainer" }));
-    const filters = { q: "Space", series: "Science", style: "flat-explainer", queue: "failed", status: "error", sort: "oldest" };
-    const h = await html(VideosPage({ searchParams: Promise.resolve(filters) }));
-    expect(h.match(/href="\/videos\/e-combined-/g)).toHaveLength(20);
-    expect(h).toContain('q=Space&amp;series=Science&amp;style=flat-explainer&amp;status=error&amp;queue=failed&amp;sort=oldest&amp;page=1');
-    expect(h).toContain('name="queue" value="failed"');
-    expect(h.indexOf('/videos/e-combined-00')).toBeLessThan(h.indexOf('/videos/e-combined-01'));
-    const empty = await html(VideosPage({ searchParams: Promise.resolve({ ...filters, q: "Absent" }) }));
-    expect(text(empty)).toContain("Bu filtrelere uygun video yok");
-    const duplicate = await html(VideosPage({ searchParams: Promise.resolve({ q: ["a", "b"], page: ["1", "2"] }) }));
-    expect(duplicate.match(/href="\/videos\/e-combined-/g)).toHaveLength(20);
-    fake.cookie = "en";
-    const english = await html(VideosPage({ searchParams: Promise.resolve({ style: "custom" }) }));
-    expect(text(english)).toContain("No videos match");
-    const legacy = await html(VideosPage({ searchParams: Promise.resolve({ style: "legacy-style" }) }));
-    expect(legacy).toContain('<option value="legacy-style" selected="">legacy-style</option>');
-  });
-  it("paginates indexed cards, preserves series links and discloses unreadable records", async () => {
-    fake.episodes = Array.from({ length: 23 }, (_, i) => ep(`e-page-${String(i).padStart(2, "0")}`, {}, { series: "Series" }));
-    fake.notices = [{ id: "bad", reason: "unreadable" }];
-    const first = await html(VideosPage({ searchParams: Promise.resolve({ series: "Series", page: "0" }) }));
-    expect(first.match(/href="\/videos\/e-page-/g)).toHaveLength(20);
-    expect(text(first)).toContain("1 / 2"); expect(text(first)).toContain("1 video kaydı");
-    expect(first).toContain("series=Series&amp;page=1");
-    const last = await html(VideosPage({ searchParams: Promise.resolve({ series: "Series", page: "999" }) }));
-    expect(last.match(/href="\/videos\/e-page-/g)).toHaveLength(3);
-    expect(last).toContain("series=Series&amp;page=0");
-    for (const page of ["NaN", "-1", "1.5"]) {
-      const invalid = await html(VideosPage({ searchParams: Promise.resolve({ page }) }));
-      expect(invalid.match(/href="\/videos\/e-page-/g)).toHaveLength(20);
-    }
-  });
-  const all = () => [
-    ep("e-calisan", { stats: { style: { startedAt: new Date().toISOString() } }, heartbeatAt: new Date().toISOString(), shots: [{ id: "sh1" }] as EpisodeState["shots"], keyframes: { sh1: img("kf.png") } }, { series: "Osmanlı" }),
-    ep("e-video", { story: { title: "Bitmiş Başlık" } as EpisodeState["story"], render: { path: "v.mp4" } as EpisodeState["render"], done: { style: "t", story: "t" }, shots: [{ id: "sh2" }] as EpisodeState["shots"], stills: { sh2: img("still.png") } }, { series: "osmanlı " }),
-    ep("e-konsept", { concept: { candidates: {}, selected: { c1: img("konsept.png") } }, shots: [{ id: "sh3" }] as EpisodeState["shots"] }, { motionMode: "vector" }),
-    ep("e-bos"),
-    ep("e-demo", {}, { topic: "render demo" }),
-  ];
-
-  it("filtresiz: seriler, KPI'lar, küçük resimler, aşama çubuğu ve harcama", async () => {
-    fake.episodes = all();
-    fake.entries = [
-      entry({ episodeId: "e-video", estimateMicros: 2_500_000 }),
-      entry({ episodeId: "e-video", estimateMicros: 500_000 }),
-      entry({ episodeId: "e-video", cacheHit: true }),
-      entry({}),
-    ];
-    const h = await html(VideosPage({ searchParams: Promise.resolve({}) }));
-    const t = text(h);
-    expect(t).toContain("Videolar");
-    // Seri sayımı büyük/küçük harf ve boşluk duyarsız; demo video sayılmaz.
-    expect(h).toContain('href="/videos?series=Osmanl%C4%B1"');
-    expect(t).toMatch(/Tümü 4/);
-    expect(t).toMatch(/Osmanlı 2/);
-    expect(t).toMatch(/Serisiz 2/);
-    expect(t).toMatch(/Video 4 Bitmiş video 1 Medya harcaması \$3\.00 Ajan kullanımı \$0 Toplam harcama \$3\.00 Şu an çalışan 1/);
-    expect(h).toContain('data-refresh="4000"');
-    expect(h).toContain('src="/api/assets/kf.png"');
-    expect(h).toContain('src="/api/assets/still.png"');
-    expect(h).toContain('src="/api/assets/konsept.png"');
-    expect(h).not.toContain("render demo");
-    expect(t).toContain("Bitmiş Başlık");
-    expect(h).toContain('data-status="running"');
-    expect(t).toContain("Çalışıyor · Stil");
-    expect(t).toContain("Vektör");
-    expect(t).toContain("2/14 · $3.00");
-    expect(h).toContain('href="/videos/e-video"');
-    // Her kartta silme düğmesi (bağlantının dışında); çalışan videoda kapalı.
-    expect(h).toContain('data-delete="e-video" data-title="Bitmiş Başlık" data-running="false"');
-    expect(h).toContain('data-delete="e-bos" data-title="Konu" data-running="false"');
-    expect(h).toContain('data-delete="e-calisan" data-title="Konu" data-running="true"');
-    expect(h).not.toMatch(/<a [^>]*>(?:(?!<\/a>).)*data-delete/s);
-    // Form artık kendi sayfasında; video listesinde yalnız ona giden düğme var.
-    expect(h).not.toContain("data-form");
-    expect(h).toContain('href="/create/video"');
-    expect(h).not.toContain("e-demo");
-  });
-
-  it("seri filtresi ve serisizler", async () => {
-    fake.episodes = all();
-    const series = await html(VideosPage({ searchParams: Promise.resolve({ series: "OSMANLI" }) }));
-    expect(text(series)).toContain("Seri: OSMANLI");
-    expect(series).toContain('href="/videos/e-calisan"');
-    expect(series).not.toContain('href="/videos/e-bos"');
-    expect(series).toContain('href="/create/video?series=OSMANLI"');
-
-    const none = await html(VideosPage({ searchParams: Promise.resolve({ series: "-" }) }));
-    expect(text(none)).toContain("Videolar");
-    expect(none).toContain('href="/videos/e-bos"');
-    expect(none).not.toContain('href="/videos/e-video"');
-    expect(none).toContain('href="/create/video"');
-    expect(none).toContain('data-refresh="30000"');
-  });
-
-  it("boş liste: seri gezintisi yok, boş mesajı", async () => {
-    fake.episodes = [ep("e-tek")];
-    fake.episodes[0]!.input.lang = "en";
-    const one = await html(VideosPage({ searchParams: Promise.resolve({}) }));
-    expect(one).not.toContain("Serilere göre");
-    fake.episodes = [];
-    const h = await html(VideosPage({ searchParams: Promise.resolve({}) }));
-    expect(text(h)).toContain("Henüz video yok");
+    await expect(GalleryPage({ searchParams: Promise.resolve({ kind: "video", queue: "failed" }) })).rejects.toThrow("NEXT_REDIRECT:/jobs?group=error");
+    await expect(GalleryPage({ searchParams: Promise.resolve({ kind: "video", status: "waiting" }) })).rejects.toThrow("NEXT_REDIRECT:/jobs?group=waiting");
+    await expect(GalleryPage({ searchParams: Promise.resolve({ kind: "video", queue: "missing" }) })).rejects.toThrow("NEXT_REDIRECT:/jobs");
   });
 });
 
@@ -717,7 +592,7 @@ describe("Karakterler sayfası", () => {
   it("renders the jobs page title and plain-language intro", async () => {
     const h = text(await html(JobsPage({ searchParams: Promise.resolve({}) })));
     expect(h).toContain(translator("tr")("jobs.hub.title"));
-    expect(h).toContain(translator("tr")("jobs.hub.intro"));
+    expect(h).toContain(translator("tr")("jobs.view.tab.logs"));
     expect(await html(JobsPage({ searchParams: Promise.resolve({ group: "failed", job: "one" }) }))).toContain(translator("tr")("jobs.hub.title"));
   });
 

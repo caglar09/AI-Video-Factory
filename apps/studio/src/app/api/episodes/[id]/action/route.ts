@@ -1,6 +1,6 @@
 import { dispatchEpisodeAction, type EpisodeAction } from "@ys/pipeline/service";
 import { errorResponse, readJson } from "../../../../../lib/api";
-import { cancelJob, episodeBusy, repo, startJob, store } from "../../../../../lib/server";
+import { cancelJob, catalog, episodeBusy, repo, startJob, store } from "../../../../../lib/server";
 
 export type StudioAction = EpisodeAction;
 
@@ -10,7 +10,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   try {
     const action = await readJson<StudioAction>(req);
     const result = await dispatchEpisodeAction(
-      { store: store(), repo: repo(), isBusy: episodeBusy, startJob, cancelJob },
+      { store: store(), repo: repo(), isBusy: episodeBusy, startJob, cancelJob, providers: () => catalog().providers },
       id,
       action,
     );

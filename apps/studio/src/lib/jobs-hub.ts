@@ -69,6 +69,7 @@ async function collectHub(locale: Locale, now: number) {
         ...(info.gate ? { gate: info.gate } : {}),
         ...(draftReason ? { draftReason } : {}),
         ...(failureView ?? {}),
+        ...(work.kind === "game-asset" && work.items?.some(({ status }) => status === "unknown" || status === "failed" || status === "submitted") ? { itemRetry: true } : {}),
         at: work.heartbeatAt ?? work.lastError?.at ?? work.createdAt,
         createdAt: work.createdAt,
         ...(episodeId ? { episodeId } : {}),
@@ -215,5 +216,6 @@ async function failureOf(
   // Okunamayan tek deneme dosyası bütün listeyi düşürmez: cümle yalnız kayıtlı hatadan kurulur.
   const attempts = await readAttempts(storage, attemptsKey(record)).catch(() => null);
   const { sentence, action, button } = explainStoredFailure(failure, attempts, locale);
-  return { error: sentence, failureAction: action, failureButton: button };
+  const recipe = button === translator(locale)("job-failure.button.recipe");
+  return { error: sentence, failureAction: action, failureButton: button, ...(recipe ? { failureRecipe: true } : {}) };
 }
