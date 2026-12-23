@@ -74,6 +74,16 @@ describe("estimateEpisode", () => {
     expect(e.warnings).toEqual([]);
   });
 
+  it("kadro durağında tek üye yeniden çizdirilirken yalnız onun adayları sayılır", () => {
+    const cast = { characters: [{ id: "c1" }], locations: [{ id: "l1" }] } as never;
+    const count = (castDraw: { id: string; only: boolean } | undefined) =>
+      estimateEpisode(state({ cast, castDraw }), { providers, latency: {} }).rows.find((r) => r.stage === "concept" && r.quantity !== 1)!.quantity;
+    expect(count(undefined)).toBe(8);
+    expect(count({ id: "c1", only: true })).toBe(3);
+    expect(count({ id: "l1", only: true })).toBe(2);
+    expect(count({ id: "c1", only: false })).toBe(8);
+  });
+
   it("i2v tahmininde sabitlenen sağlayıcıyı kullanır", () => {
     const picked = estimateEpisode(state({ input: { ...state().input, providerId: "kling" } }), { providers, latency: {} });
     expect(picked.rows.find((row) => row.stage === "clips")).toMatchObject({ providerId: "kling" });

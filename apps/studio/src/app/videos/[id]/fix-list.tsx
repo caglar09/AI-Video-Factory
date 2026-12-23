@@ -10,9 +10,9 @@ import { useI18n } from "../../locale-provider";
 export const FIX_LIMIT = 3;
 
 /** Bulgunun tek düz cümlesi; sözlükte olmayan yeni bir kod "diğer" cümlesine düşer. */
-export function reasonText(t: Translate, code: string): string {
+export function reasonText(t: Translate, code: string, name = ""): string {
   const key = `checks.${code}`;
-  const text = t(key as MessageKey);
+  const text = t(key as MessageKey, { name });
   return text === key ? t("checks.other") : text;
 }
 
@@ -43,7 +43,7 @@ export function FixList({ fixes, openId, onToggle, name, children }: {
               <span className={`mt-0.5 ${fix.severity === "major" ? "text-kit-red" : "text-kit-soft"}`}><UyariSimgesi /></span>
               <span className="min-w-0">
                 <span className="block font-medium">{name(fix)}</span>
-                <span className="block text-kit-small break-words text-kit-soft">{reasonText(t, fix.reasons[0]!.code)}</span>
+                <span className="block text-kit-small break-words text-kit-soft">{reasonText(t, fix.reasons[0]!.code, fix.reasons[0]!.detail)}</span>
               </span>
             </button>
             {open && <div className="flex flex-col gap-2.5 border-t border-kit-line px-3 py-3">{children(fix)}</div>}

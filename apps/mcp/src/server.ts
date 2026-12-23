@@ -14,6 +14,9 @@ import {
   UNPRICED_LABEL,
   VideoLook,
   VIDEO_PROJECT_LANGS,
+  CAST_ADD_KINDS,
+  CAST_DESCRIPTION_MAX,
+  CAST_NAME_MAX,
 } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
@@ -1065,6 +1068,50 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         const job = deps.jobs.get(args.episodeId);
         const waitResult = await waitForEpisodeRun(deps, [args.episodeId], args.wait, extra as ProgressExtra, locale);
         return { ok: true, episodeId: args.episodeId, job, ...(waitResult ?? {}) };
+      }),
+  );
+
+  server.registerTool(
+    "episode_redraw_cast",
+    {
+      description: "Cast stop (before concept approval): redraw one cast member only, a person, place or thing, by its cast id (cast and props ids in episode_show); note (max 300 characters) tells what should change. Runs the episode up to the cast stop. A saved library drawing is never changed in place.",
+      inputSchema: {
+        episodeId: z.string(),
+        castId: z.string(),
+        note: z.string().max(300).optional(),
+        wait: z.number().optional(),
+      },
+    },
+    (args, extra) =>
+      runTool(async () => {
+        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, { type: "redraw-cast", castId: args.castId, note: args.note });
+        const job = deps.jobs.get(args.episodeId);
+        const waitResult = await waitForEpisodeRun(deps, [args.episodeId], args.wait, extra as ProgressExtra, locale);
+        return { ok: true, episodeId: args.episodeId, job, ...(waitResult ?? {}) };
+      }),
+  );
+
+  server.registerTool(
+    "episode_add_cast",
+    {
+      description: "Cast stop (before concept approval): add a missing person, place or thing (kind with name and description), or a saved character (kind character with characterId for realistic videos, or key, a library drawing, for drawn videos). The director must show it in at least one shot. Only the new member is drawn; a saved character is not drawn again.",
+      inputSchema: {
+        episodeId: z.string(),
+        kind: z.enum([...CAST_ADD_KINDS, "character"]),
+        name: z.string().max(CAST_NAME_MAX).optional(),
+        description: z.string().max(CAST_DESCRIPTION_MAX).optional(),
+        characterId: z.string().optional(),
+        key: z.string().optional(),
+        wait: z.number().optional(),
+      },
+    },
+    (args, extra) =>
+      runTool(async () => {
+        const { episodeId, wait, ...add } = args;
+        await dispatchEpisodeAction(buildActionDeps(deps), episodeId, { type: "add-cast", ...add });
+        const job = deps.jobs.get(episodeId);
+        const waitResult = await waitForEpisodeRun(deps, [episodeId], wait, extra as ProgressExtra, locale);
+        return { ok: true, episodeId, job, ...(waitResult ?? {}) };
       }),
   );
 

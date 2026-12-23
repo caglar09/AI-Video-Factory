@@ -413,6 +413,8 @@ Every agent above can run on Claude or on an ACP agent, chosen on the Studio's *
   - `episode_approve`: select concept candidates and approve `script`, `concept`, or `preview` gates (requires explicit `force: true` for `preview` when `draftBelow` scenes exist; optional `wait`).
   - `episode_replan`: re-create vector shots with a producer note (`shotIds`, `note`, optional `wait`).
   - `episode_redraw`: redraw selected shots with a new seed (`shotIds`, optional `note` for animated, mixed and still episodes, or `moving` to make them moving or still without redrawing; optional `wait`).
+  - `episode_redraw_cast`: redraw one person, place or thing at the cast stop (`castId`, optional `note`, `wait`).
+  - `episode_add_cast`: add a missing person, place or thing (`kind`, `name`, `description`) or a saved character (`kind: "character"` with `characterId` or `key`) before concept approval.
   - `episode_edit_narration`: update a scene's narration before script approval (`sceneId`, `narration`, optional `fingerprint`).
   - `episode_rewrite_script`: re-run script rewriting with gathered sources (optional `note` for the screenwriter, optional `wait`).
   - `episode_set_lang`: rewrite the script in another language (`lang`); the story and hand-written pronunciations stay; refused once the script is approved (optional `wait`).

@@ -50,7 +50,7 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 | Script stop | *Rewrite with the note* (note box beside the scenes), *Rewrite from sources* (under the note card, once a source has an excerpt) | Rewrites the script, with the note from the current text; asks first when hand edits, approvals or finished steps would be lost; the script must be approved again |
 | Script stop | *Language* select | Asks first, then rewrites the script in the new language (story kept). Closed once the script is approved, so a finished video never loses its approvals and paid steps; *Reopen the script* opens it again, otherwise start a new video |
 | Script stop, approved | *Reopen the script* | Takes back the script approval while the cast is not approved |
-| Cast stop | *Concept OK → Produce the video* | Approves drawings; voice-over, shots, frames, timeline run |
+| Cast stop | *Cast is good, make the video* | Approves drawings; voice-over, shots, frames, timeline run |
 | Preview stop | *Good as it is, make the video* | Starts the render (also with weak shots left) |
 | Preview stop | *Redraw this shot* (note box or list row), *Fix {n} weak shots at once* | Redraws or re-plans; revokes preview approval; may cost |
 | Preview stop | *Leave it* | Removes the row from the list only |

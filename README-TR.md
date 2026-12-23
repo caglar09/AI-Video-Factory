@@ -413,6 +413,8 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `episode_approve`: konsept adayı seçer ve `script`, `concept` veya `preview` kapılarını onaylar (`draftBelow` sahneleri varken `preview` onayı için açık `force: true` gerekir; isteğe bağlı `wait`).
   - `episode_replan`: vektör çekimleri yapımcı notuyla yeniden oluşturur (`shotIds`, `note`, isteğe bağlı `wait`).
   - `episode_redraw`: seçilen çekimleri yeni tohumla yeniden çizer (`shotIds`; Animasyon, karışık ve durağan bölümlerde isteğe bağlı `note`, ya da çizmeden hareketli/sabit yapmak için `moving`; isteğe bağlı `wait`).
+  - `episode_redraw_cast`: kadro durağında yalnız bir kişiyi, yeri ya da eşyayı yeniden çizdirir (`castId`, isteğe bağlı `note`, `wait`).
+  - `episode_add_cast`: konsept onayından önce eksik kişi, yer ya da eşya (`kind`, `name`, `description`) veya kayıtlı karakter (`kind: "character"`, `characterId` ya da `key`) ekler.
   - `episode_edit_narration`: senaryo onayından önce sahne anlatımını düzenler (`sceneId`, `narration`, isteğe bağlı `fingerprint`).
   - `episode_rewrite_script`: toplanan kaynaklarla senaryoyu yeniden yazar (senaryo yazarına isteğe bağlı `note`, isteğe bağlı `wait`).
   - `episode_set_lang`: senaryoyu başka dilde yeniden yazar (`lang`); hikâye ve elle yazılan okunuşlar kalır; senaryo onaylandıktan sonra reddeder (isteğe bağlı `wait`).

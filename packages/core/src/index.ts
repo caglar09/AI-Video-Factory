@@ -8,6 +8,7 @@ export * from "./photo.ts";
 export * from "./model3d.ts";
 export * from "./benchmark-review.ts";
 export * from "./intent.ts";
+export * from "./cast.ts";
 export * from "./research.ts";
 export * from "./pronunciations.ts";
 export * from "./archive.ts";

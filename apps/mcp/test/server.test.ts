@@ -160,7 +160,7 @@ describe("apps/mcp server and jobs", () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it("lists all 39 tools with required episodeId schemas and reads version from root package.json", async () => {
+  it("lists all 42 tools with required episodeId schemas and reads version from root package.json", async () => {
     writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version: "9.8.7" }));
     const conn = await connectTestClient(createDeps("en"));
     try {
@@ -170,6 +170,7 @@ describe("apps/mcp server and jobs", () => {
         "bank_add",
         "bank_list",
         "bank_show",
+        "episode_add_cast",
         "episode_approve",
         "episode_cancel",
         "episode_create",
@@ -184,6 +185,7 @@ describe("apps/mcp server and jobs", () => {
         "episode_make_shorts",
         "episode_outputs",
         "episode_redraw",
+        "episode_redraw_cast",
         "episode_replan",
         "episode_rewrite_script",
         "episode_run",
@@ -217,6 +219,8 @@ describe("apps/mcp server and jobs", () => {
         "episode_make_shorts",
         "episode_replan",
         "episode_redraw",
+        "episode_redraw_cast",
+        "episode_add_cast",
         "episode_edit_narration",
         "episode_rewrite_script",
         "episode_set_lang",
@@ -576,6 +580,30 @@ describe("apps/mcp server and jobs", () => {
       const busy = await conn.client.callTool({ name: "episode_run", arguments: { episodeId: "ep-choice", providerId: "klip" } });
       expect(busy.structuredContent).toMatchObject({ code: "api.busy" });
       expect((await repo.load("ep-choice")).input.providerId).toBeUndefined();
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("episode_redraw_cast ve episode_add_cast kadro durağının eylemlerini yapar", async () => {
+    await repo.save(makeState("ep-cast", {
+      script: { title: "t", scenes: [{ id: "s1", narration: "Kervan yola çıktı." }] },
+      cast: { characters: [{ id: "c1", name: "Kervancı", kind: "person", role: "", visualDescription: "yaşlı", scenes: ["s1"] }], locations: [] },
+      concept: { candidates: { c1: [{ key: "assets/c1.png", mimeType: "image/png" }] }, selected: { c1: { key: "assets/c1.png", mimeType: "image/png" } } },
+    } as never));
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const redraw = await conn.client.callTool({ name: "episode_redraw_cast", arguments: { episodeId: "ep-cast", castId: "c1", note: "younger" } });
+      expect(redraw.isError).toBeUndefined();
+      expect((await repo.load("ep-cast")).castDraw).toMatchObject({ id: "c1", note: "younger" });
+      expect(children.at(-1)!.args.slice(2)).toEqual(["episode", "run", "ep-cast", "--until", "concept"]);
+      children.at(-1)!.emit("exit", 0, null);
+      const added = await conn.client.callTool({ name: "episode_add_cast", arguments: { episodeId: "ep-cast", kind: "person", name: "Nadia", description: "innkeeper's daughter" } });
+      expect(added.isError).toBeUndefined();
+      expect((await repo.load("ep-cast")).added).toMatchObject([{ id: "u1", name: "Nadia" }]);
+      children.at(-1)!.emit("exit", 0, null);
+      const missing = await conn.client.callTool({ name: "episode_add_cast", arguments: { episodeId: "ep-cast", kind: "character" } });
+      expect(missing.isError).toBe(true);
     } finally {
       await conn.close();
     }

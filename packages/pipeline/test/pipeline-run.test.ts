@@ -4,6 +4,7 @@ import { AgentError } from "@ys/agents";
 import { loadResearch, mutateResearch, researchView } from "../src/research.ts";
 import { episodeFingerprint, saveNarrationEdit } from "../src/editing.ts";
 import { approve, EpisodeRepo, narrationKey, revoiceScene } from "../src/actions.ts";
+import { addCast, redrawCast } from "../src/cast.ts";
 import { applyPronunciationImpact, loadPronunciationBook, mutateSharedPronunciations, previewPronunciationImpact } from "../src/pronunciation-settings.ts";
 import { AGY_BACKEND, formatText, msg, STYLE_PACKS } from "@ys/core";
 import { BudgetExceededError, CostApprovalRequiredError } from "@ys/media-gateway";
@@ -649,6 +650,80 @@ describe("konsept aşaması (görsel model)", () => {
     expect(state.concept!.round).toBe(0);
     expect(state.concept!.candidates.c1).toEqual([prev]);
     expect(state.concept!.selected).toEqual({ c1: prev, l1: { key: "assets/l1.png", mimeType: "image/png" } });
+  });
+});
+
+describe("kadro durağında tek üye (görsel model)", () => {
+  const images = (h: ReturnType<typeof harness>) =>
+    h.gateway.generate.mockImplementation(async (req, run) => {
+      const key = `assets/${run.refId}-${req.seed}.png`;
+      await h.store.put(key, new Uint8Array([1]));
+      return { files: [{ key, mimeType: "image/png" }], providerId: "img:fake", cacheHit: false };
+    });
+  const chosen = (id: string) => ({ key: `assets/${id}-old.png`, mimeType: "image/png" });
+  const seeded = () => {
+    const concept = { candidates: { c1: [chosen("c1")], l1: [chosen("l1")] }, selected: { c1: chosen("c1"), l1: chosen("l1") } };
+    // Ekleme kadroyu değiştirir: paylaşılan sabit kopyalanır.
+    return makeState({}, { style: STYLE, script: SCRIPT, cast: structuredClone(CAST), concept, done: { style: "x", story: "x", script: "x", cast: "x", concept: "x" } });
+  };
+
+  it("yeniden çizim yalnız o üyenin adaylarını üretir, notu ekler ve ilk yenisini seçer", async () => {
+    const h = harness();
+    images(h);
+    const state = seeded();
+    await redrawCast(h.store, state, "c1", "daha genç");
+    const id = await h.seed(state);
+    const after = await h.pipeline.run(id, { until: "concept" });
+    const reqs = h.gateway.generate.mock.calls.map((c) => c[0]);
+    expect(reqs.map((r) => r.seed)).toEqual([1011, 1012, 1013]);
+    expect(reqs.every((r) => r.prompt!.includes("Producer note: daha genç"))).toBe(true);
+    expect(after.concept!.selected).toEqual({ c1: { key: "assets/c1-1011.png", mimeType: "image/png" }, l1: chosen("l1") });
+    expect(after.castDraw).toBeUndefined();
+  });
+
+  it("ücret onayı yeniden çizimi durdurunca öbür seçimler kaybolmaz; onaydan sonra yalnız o üye çizilir", async () => {
+    const h = harness();
+    images(h);
+    const state = seeded();
+    await redrawCast(h.store, state, "c1");
+    const id = await h.seed(state);
+    h.gateway.generate.mockRejectedValueOnce(new CostApprovalRequiredError("img:paid", "t2i", 200_000, 0));
+    h.gateway.generate.mockRejectedValueOnce(new CostApprovalRequiredError("img:paid", "t2i", 200_000, 0));
+    h.gateway.generate.mockRejectedValueOnce(new CostApprovalRequiredError("img:paid", "t2i", 200_000, 0));
+    const waiting = await h.pipeline.run(id, { until: "concept" });
+    expect(waiting.waitingFor).toBe("cost");
+    expect(waiting.concept!.selected).toEqual({ l1: chosen("l1") });
+    const after = await h.pipeline.run(id, { until: "concept" });
+    expect(after.concept!.selected.l1).toEqual(chosen("l1"));
+    expect(after.concept!.selected.c1).toEqual({ key: "assets/c1-1011.png", mimeType: "image/png" });
+  });
+
+  it.each(["concept", "cast"] as const)("yarım kalan tek üye isteği %s yeniden çalışınca konsepti daraltmaz", async (only) => {
+    const h = harness();
+    images(h);
+    onAgent("castingDirector", () => structuredClone(CAST));
+    const state = seeded();
+    await redrawCast(h.store, state, "c1");
+    const id = await h.seed(state);
+    const after = await h.pipeline.run(id, { only });
+    expect(after.castDraw).toBeUndefined();
+    if (only === "concept") {
+      // Yeni tur herkesi çizer; yeniden çizdirilen üye de yeni seed alır.
+      expect(h.gateway.generate.mock.calls.map((c) => c[0].seed).sort((a, b) => a! - b!)).toEqual([11, 12, 11011, 11012, 11013]);
+    }
+  });
+
+  it("eklenen yer iki adayla çizilir", async () => {
+    const h = harness();
+    images(h);
+    const state = seeded();
+    await addCast(h.store, state, { kind: "place", name: "Kule", description: "taş kule" });
+    const id = await h.seed(state);
+    const after = await h.pipeline.run(id, { until: "concept" });
+    expect(h.gateway.generate).toHaveBeenCalledTimes(2);
+    expect(after.concept!.candidates.u1).toHaveLength(2);
+    expect(after.concept!.selected.u1).toBeUndefined();
+    expect(after.concept!.selected.c1).toEqual(chosen("c1"));
   });
 });
 
@@ -1595,6 +1670,82 @@ describe("previewConcept", () => {
     const id = await h.seed(makeState({ width: 1080, height: 1080 }, { script: SCRIPT, cast: { characters: [], locations: [] }, style: STYLE, concept: { candidates: {}, selected: {} } }));
     await h.pipeline.previewConcept(id, 1);
     expect(h.gateway.requests[0]!.req.aspectRatio).toBe("1:1");
+  });
+});
+
+describe("motionTrial (hareketi dene)", () => {
+  const selected = { c1: { key: "assets/c1.png", mimeType: "image/png" }, l1: { key: "assets/l1.png", mimeType: "image/png" } };
+  const ready = (extra: Record<string, unknown> = {}) => makeState({ motionMode: "mixed", ...extra }, { script: SCRIPT, cast: CAST, style: STYLE, concept: { candidates: {}, selected } });
+
+  it("ön koşullar", async () => {
+    const h = harness();
+    await expect(h.pipeline.motionTrial(await h.seed(makeState()))).rejects.toThrow("Önce casting ve konsept aşamaları çalışmalı");
+    const vec = await h.seed(makeState({ motionMode: "vector" }, { script: SCRIPT, cast: CAST, concept: { candidates: {}, selected: {} } }));
+    await expect(h.pipeline.motionTrial(vec)).rejects.toThrow("Vektör modunda deneme karesi yok");
+    const missing = await h.seed(makeState({}, { script: SCRIPT, cast: CAST, concept: { candidates: {}, selected: { c1: selected.c1 } } }));
+    await expect(h.pipeline.motionTrial(missing)).rejects.toThrow("Seçim yapılmamış: l1");
+  });
+
+  it("ilk sahnenin karesinden tek kısa klip üretir; hareket notu istemde geçer", async () => {
+    const h = harness();
+    h.store.putText("assets/c1.png", "c1");
+    h.store.putText("assets/l1.png", "l1");
+    const state = ready({ motionBrief: "kamera yavaş yaklaşsın", providerId: "video:x" });
+    state.waitingFor = "cost";
+    const id = await h.seed(state);
+    const after = await h.pipeline.motionTrial(id);
+    expect(after.concept!.trial).toMatchObject({ mimeType: "video/mp4" });
+    expect(after.waitingFor).toBeUndefined();
+    const clip = h.gateway.requests.find((r) => r.req.capability === "i2v")!.req;
+    expect(clip).toMatchObject({ providerId: "video:x", aspectRatio: "16:9" });
+    expect(clip.prompt).toContain("kamera yavaş yaklaşsın");
+    expect(h.gateway.requests.filter((r) => r.req.capability === "i2v")).toHaveLength(1);
+  });
+
+  it("notsuz denemede yavaş hareket istenir; ücret onayı bekler, başka hata yükselir", async () => {
+    const h = harness();
+    const state = makeState({ motionMode: "mixed", budgetUsd: undefined }, { script: SCRIPT, cast: { characters: [], locations: [] }, style: STYLE, concept: { candidates: {}, selected: {} } });
+    const id = await h.seed(state);
+    await h.pipeline.motionTrial(id);
+    expect(h.gateway.requests.find((r) => r.req.capability === "i2v")!.req.prompt).toContain("Slow, natural movement");
+    h.gateway.generate.mockRejectedValueOnce(new CostApprovalRequiredError("video:paid", "i2v", 200_000, 0));
+    const waiting = await h.pipeline.motionTrial(id);
+    expect(waiting.waitingFor).toBe("cost");
+    expect(waiting.costRequest).toMatchObject({ retry: ["episode", "preview", id, "--trial"] });
+    h.gateway.generate.mockRejectedValueOnce(new Error("kapalı"));
+    await expect(h.pipeline.motionTrial(id)).rejects.toThrow("kapalı");
+  });
+});
+
+describe("kadroya eklenenler (F18)", () => {
+  const added = [{ id: "u1", kind: "person" as const, name: "Nadia", description: "d", sceneId: "s1" }];
+
+  it("yönetmene sahnesinde göstermesi zorunlu üyeler verilir", async () => {
+    const h = harness();
+    onAgent("director", () => ({ scenes: [] }));
+    const id = await h.seed(makeState({}, { script: SCRIPT, style: STYLE, cast: { ...CAST, characters: [...CAST.characters, { ...CAST.characters[0]!, id: "u1", name: "Nadia" }] }, added, voice: { s1: voiceOf("s1"), s2: voiceOf("s2") } }));
+    await h.pipeline.run(id, { only: "shots" }).catch(() => undefined);
+    expect(callsOf("director").at(-1)!.args[3]).toMatchObject({ required: [{ id: "u1", name: "Nadia", sceneId: "s1" }] });
+  });
+
+  it("casting yeniden çalışınca eklenenin seçimi korunur", async () => {
+    const h = harness();
+    onAgent("castingDirector", () => structuredClone(CAST));
+    const image = { key: "assets/u1.png", mimeType: "image/png" };
+    const cast = { characters: [...CAST.characters, { id: "u1", name: "Nadia", kind: "person" as const, role: "", visualDescription: "d", scenes: ["s1"] }], locations: CAST.locations };
+    const id = await h.seed(makeState({}, { script: SCRIPT, style: STYLE, cast, added, concept: { candidates: { u1: [image], eski: [image] }, selected: { u1: image, eski: image } } }));
+    const after = await h.pipeline.run(id, { only: "cast" });
+    expect(after.concept!.selected.u1).toEqual(image);
+    expect(after.concept!.selected.eski).toBeUndefined();
+  });
+
+  it("türü yazılmamış eşya prop sayılır; kapı dışı hata konsepti durdurur", async () => {
+    const h = harness();
+    const design = vi.spyOn(h.pipeline as unknown as { designAsset: (...args: unknown[]) => Promise<unknown> }, "designAsset");
+    design.mockRejectedValue(new Error("çizici kapalı"));
+    const id = await h.seed(makeState({ motionMode: "vector" }, { script: SCRIPT, style: STYLE, cast: { characters: [], locations: [] }, vectorProps: { c9: { description: "kamış kalem" } } }));
+    await expect(h.pipeline.run(id, { only: "concept" })).rejects.toThrow("çizici kapalı");
+    expect(design.mock.calls[0]![2]).toMatchObject({ kind: "prop", id: "c9" });
   });
 });
 

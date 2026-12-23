@@ -42,6 +42,18 @@ approval; inspect its findings before continuing.
 After an error, repeat `episode run <id>` to resume saved progress. Use `--from <stage>` only when you
 intend to regenerate that stage and its downstream results; generation can incur new costs.
 
+### Cast stop
+
+```sh
+pnpm ys episode redraw-cast <id> c1 [--note "younger, wider hat"]        # only that person, place or thing
+pnpm ys episode add-cast <id> person --name "Nadia" --desc "..."         # or place / thing
+pnpm ys episode add-cast <id> character --character <card id or key>     # a saved character, not drawn again
+pnpm ys episode preview <id> --trial                                     # one short test clip
+```
+
+These work before the concept is approved. A new member is added to the cast and the director must show it in at least one
+shot. `--trial` may be paid and waits for cost approval above the approved amount.
+
 ### Fixing shots
 
 ```sh
