@@ -66,7 +66,7 @@ export interface ResultData {
   characters: { id: string; name: string }[];
   parentId?: string;
   /** Videodan alınan karede: hangi video ve kaçıncı saniye. */
-  video?: { episodeId: string; atSec: number };
+  video?: { episodeId: string; atSec: number; output?: "short" };
   /** Aynı işin diğer sonuçları (kendisi dahil); tek sonuçta son çıktılar, `recent` ile işaretli. */
   thumbs: ResultThumb[];
   recent: boolean;
