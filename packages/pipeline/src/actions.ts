@@ -7,7 +7,7 @@ import { cleanSeries } from "./series.ts";
 import { approvalFor } from "./cost-approval.ts";
 import { acquireLock } from "./lock.ts";
 import { readEpisodeSummary, saveEpisodeSnapshot, type SummaryList } from "./summaries.ts";
-import { GATES, motionModeOf, shotInsert, STAGES, type EpisodeInput, type EpisodeState, type Gate, type MotionMode, type ShotImage } from "./state.ts";
+import { GATES, motionModeOf, shotInsert, STAGES, type EpisodeInput, type EpisodeState, type Gate, type MotionMode, type ShotImage, CLAIM_FIX, VIDEO_FIX } from "./state.ts";
 import { normalizePlan, planScript, readPlanEdit } from "./footage.ts";
 
 /*
@@ -143,6 +143,7 @@ export function setArchiveShot(state: EpisodeState, shotId: string, image?: Arch
   if (!state.shots?.some((s) => s.id === shotId)) throw new LocalizedError(msg("err.action.noShots"));
   if (image) (state.archives ??= {})[shotId] = image;
   else delete state.archives?.[shotId];
+  forgetAccepted(state, [shotId]);
   delete state.timeline;
   delete state.lastError;
   reviewAgain(state);
@@ -159,6 +160,7 @@ export function setShotImage(state: EpisodeState, shotId: string, image?: ShotIm
     (state.shotImages ??= {})[shotId] = image;
     delete state.archives?.[shotId];
   } else delete state.shotImages?.[shotId];
+  forgetAccepted(state, [shotId]);
   delete state.timeline;
   delete state.lastError;
   reviewAgain(state);
@@ -370,12 +372,52 @@ export function setShotMotion(state: EpisodeState, shotIds: unknown, moving: unk
     shot!.kind = moving ? "ai_clip" : "still_motion";
     if (!moving) delete state.clips?.[shot!.id];
   }
+  forgetAccepted(state, changed.map((shot) => shot!.id));
   delete state.timeline;
   delete state.lastError;
   dropCostQuestion(state);
   reviewAgain(state);
   invalidateFrom(state, moving ? "clips" : "timeline");
 }
+
+/** Yeniden çizilen ya da resmi değişen çekim için "Böyle kalsın" kararı geçersizdir. */
+function forgetAccepted(state: EpisodeState, ids: string[]): void {
+  if (state.acceptedWeak) state.acceptedWeak = state.acceptedWeak.filter((id) => !ids.includes(id));
+}
+
+/** "Böyle kalsın" (plan §6.5): satır düzeltilecekler listesinden düşer; onay ve baraj hesabı değişmez. */
+export function acceptWeak(state: EpisodeState, id: unknown): void {
+  const scenes = (state.script?.scenes ?? []).map((s) => s.id);
+  const known = [VIDEO_FIX, ...(state.shots ?? []).map((s) => s.id), ...scenes, ...scenes.map((id) => CLAIM_FIX + id)];
+  if (typeof id !== "string" || !known.includes(id)) throw new LocalizedError(msg("err.action.noShots"));
+  state.acceptedWeak = [...new Set([...(state.acceptedWeak ?? []), id])];
+}
+
+/**
+ * Bir sahnenin sesini yeniden okutur (ses bulgusu, plan §6.5). Anlatım aynı kaldığı için çekim planı, kareler ve
+ * klipler durur; yalnız çekim zamanları yeni sese göre kurulur (`retimeShots`). Video çıktıktan sonra yapılmaz.
+ */
+export function revoiceScene(state: EpisodeState, sceneId: unknown): void {
+  if (state.done.render) throw new LocalizedError(msg("err.action.rendered"));
+  if (typeof sceneId !== "string" || !state.voice?.[sceneId]) throw new LocalizedError(msg("err.action.noScene", { id: String(sceneId) }));
+  delete state.voice[sceneId];
+  (state.voiceRedraws ??= {})[sceneId] = (state.voiceRedraws[sceneId] ?? 0) + 1;
+  forgetAccepted(state, [sceneId]);
+  delete state.timeline;
+  delete state.lastError;
+  dropCostQuestion(state);
+  reviewAgain(state);
+  if (!state.shots?.length || !plansShots(state.input)) return invalidateFrom(state, "voice");
+  state.retime = narrationKey(state);
+  // Kare ve klip aşamaları "bitti" kalır: hazır olanlar yeniden üretilmez.
+  delete state.done.voice;
+  delete state.done.shots;
+  invalidateFrom(state, "timeline");
+}
+
+/** Çekim planının dayandığı anlatım: değiştiyse eski plan yeni sese yerleştirilemez. */
+export const narrationKey = (state: Pick<EpisodeState, "script">): string =>
+  JSON.stringify((state.script?.scenes ?? []).map((s) => [s.id, s.narration]));
 
 const SHOT_DIRECTION = "\nShot direction: ";
 /** Tarifin sonundaki eski yönlendirmenin yerine yenisi: çelişen iki not birlikte gitmesin. */
@@ -409,6 +451,7 @@ export function redrawShots(state: EpisodeState, shotIds: string[], note?: unkno
     delete state.archives?.[id];
     delete state.shotImages?.[id];
   }
+  forgetAccepted(state, ids);
   delete state.lastError;
   reviewAgain(state);
   invalidateFrom(state, "keyframes");
@@ -441,6 +484,7 @@ export function replanShots(state: EpisodeState, shotIds: string[], note: string
   if (!text && ![...findings.values()].some((f) => f.length)) throw new LocalizedError(msg("err.action.noNote"));
   // Notlu çekimin hazır resmi kalkar; sahnenin öteki resimleri yeni planda yeniden yerleşir.
   for (const shot of picked) delete state.shotImages?.[shot.id];
+  forgetAccepted(state, allShots.filter((s) => picked.some((p) => p.sceneId === s.sceneId)).map((s) => s.id));
   state.replans ??= {};
   const at = new Date().toISOString();
   for (const sceneId of new Set(picked.map((s) => s.sceneId))) {

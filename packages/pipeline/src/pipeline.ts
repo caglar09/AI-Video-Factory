@@ -149,7 +149,7 @@ import { figureFinishOf, NOT_HUMAN } from "./world-mode.ts";
 import { seriesEpisodeIds, seriesOf, seriesStylePack } from "./series.ts";
 import { EpisodeRepo } from "./actions.ts";
 import { loadLessons, mergeLessons, saveLessons, topLessons, type LessonBook } from "./lessons.ts";
-import { invalidateFrom, missingSelections, newEpisodeState, setLang, setScriptNote } from "./actions.ts";
+import { invalidateFrom, missingSelections, narrationKey, newEpisodeState, setLang, setScriptNote } from "./actions.ts";
 import { alignWords } from "./align.ts";
 import { clipLastFrame, detectSilences, mapLimit, normalizeClip, probeDurationMs } from "./media.ts";
 import { anonymizeNames, castAliases } from "./names.ts";
@@ -193,7 +193,7 @@ import { createYoutubeShorts } from "./youtube-shorts.ts";
 import type { YoutubeInput } from "./youtube.ts";
 import { posterMs } from "./footage.ts";
 import { posterFrame } from "./footage-media.ts";
-import { buildTimeline, clipSeconds, resolveShotTimes, sceneOffsets, toSrt } from "./timing.ts";
+import { buildTimeline, clipSeconds, resolveShotTimes, retimeShots, sceneOffsets, toSrt } from "./timing.ts";
 import { assignReverseViews, reverseCandidates, varyShotSizes } from "./variety.ts";
 import { withKey } from "./key-prop.ts";
 import { nameTags } from "./name-tags.ts";
@@ -2405,6 +2405,7 @@ export class EpisodePipeline {
       if (entry) entry.shots = replanned;
     });
     state.shots = resolveShotTimes(state.shotPlan!, script.scenes.map((s) => s.id), voice);
+    if (state.acceptedWeak) state.acceptedWeak = state.acceptedWeak.filter((id) => !scenes.some((s) => id.startsWith(`${s.id}-sh`)));
     let placed = stay;
     for (const scene of scenes) {
       const own = pictures.get(scene.id)!;
@@ -3472,11 +3473,12 @@ export class EpisodePipeline {
       // Görev sırası ayarlıysa sağlayıcı o sıradan seçilir; ekranda ve ağ geçidinde görülen sırayla aynıdır.
       const routes = new Map(await Promise.all((["tts_timestamps", "tts"] as const).map(async (c) => [c, await gateway.routeOf(c)] as const)));
       const planned = (req: GenerationRequest) => gateway.plan(req, applyRoute(req, this.runOptions(state, "voice").policy, routes.get(req.capability as "tts")));
-      const requestFor = (text: string): GenerationRequest => {
+      const requestFor = (text: string, seed?: number): GenerationRequest => {
         const base: GenerationRequest = {
           capability: "tts_timestamps",
           quality: "standard",
           text,
+          ...(seed === undefined ? {} : { seed }),
           voiceId: state.input.voiceId,
           language: state.input.lang,
         };
@@ -3522,7 +3524,7 @@ export class EpisodePipeline {
         run.policy = { ...run.policy, allow: [provider] };
         const plan = sayPlan(scene.narration, terms, language);
         Object.assign(said, plan.used);
-        const res = await gateway.generate(requestFor(plan.spoken), run);
+        const res = await gateway.generate(requestFor(plan.spoken, state.voiceRedraws?.[scene.id]), run);
         state.voiceProviderId = res.providerId;
         const file = res.files[0]!;
         const bytes = await this.bytes(file.key);
@@ -3560,6 +3562,18 @@ export class EpisodePipeline {
     shots: async (state) => {
       const { script, voice, style } = state;
       if (!script || !voice || !style) throw new LocalizedError(msg("err.missing", { what: "script/voice/style" }));
+      if (state.retime !== undefined) {
+        const same = state.retime === narrationKey(state);
+        delete state.retime;
+        if (same && state.shots && state.shotPlan && retimeShots(state.shots, state.shotPlan, script.scenes.map((s) => s.id), voice)) {
+          this.log(msg("log.shots.retimed", { shots: state.shots.length }));
+          return;
+        }
+        // Plan eskisine yerleşmedi: yeniden planlanan çekimlerin kare ve klipleri de yeniden üretilir.
+        invalidateFrom(state, "keyframes");
+      }
+      // Yeni plan yeni çekimlerdir: eski "Böyle kalsın" kararları onları gizlemesin.
+      delete state.acceptedWeak;
       const durations = Object.fromEntries(script.scenes.map((s) => [s.id, (voice[s.id]?.durationMs ?? 0) / 1000]));
       const motionMode = motionModeOf(state.input);
       if (motionMode === "vector") return this.vectorShots(state, durations);

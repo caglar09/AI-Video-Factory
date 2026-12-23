@@ -11,11 +11,11 @@ import { DurakCizgisi } from "../../../ui/kit/stop-rail";
 import { Dugme } from "../../../ui/kit/button";
 import { useI18n } from "../../locale-provider";
 import type { Act } from "../../episodes/[id]/parts";
-import type { IssueRequest } from "../../episodes/[id]/review-workspace";
 import { OverviewTab } from "../../episodes/[id]/overview";
-import { ConceptTab, ScriptTab, ShotsTab } from "../../episodes/[id]/steps";
+import { ConceptTab, ScriptTab } from "../../episodes/[id]/steps";
 import { YoutubeTab } from "../../episodes/[id]/youtube-report";
 import { Details } from "./details";
+import { PreviewStop } from "./preview-stop";
 import { ScriptStop } from "./script-stop";
 import { StopStatus } from "./stop-status";
 import { useEpisode } from "./use-episode";
@@ -36,10 +36,10 @@ function stopAhead(data: EpisodeResponse, stop: ShellStop): StopId | undefined {
 
 /**
  * Video çatısı (F16, ekran 08–11): başlık ve durak çizgisi, tek yoklayıcı, bekleme ve hata hâlleri. Yeni ekranı olan durak
- * (Senaryo, Ayrıntı) kendini çizer; olmayanlar eski sekmeyi bu çatının içinde gösterir (Kadro F18, Önizleme F19, Bitti F20,
+ * (Senaryo, Önizleme, Ayrıntı) kendini çizer; olmayanlar eski sekmeyi bu çatının içinde gösterir (Kadro F18, Bitti F20,
  * Kurgu, film ve YouTube F21).
  */
-export function VideoShell({ id, stop, projectName }: { id: string; stop: ShellStop; projectName?: string }) {
+export function VideoShell({ id, stop, projectName, projectId }: { id: string; stop: ShellStop; projectName?: string; projectId?: string }) {
   const { t } = useI18n();
   const router = useRouter();
   const scene = useSearchParams().get("scene") ?? undefined;
@@ -54,14 +54,14 @@ export function VideoShell({ id, stop, projectName }: { id: string; stop: ShellS
   // Bu sayfada verilen onaydan sonra sıradaki durağa geçilir; kendiliğinden ilerleyen iş sayfayı değiştirmez.
   const ahead = data && approvedHere ? stopAhead(data, stop) : undefined;
   useEffect(() => { if (ahead) router.push(videoStopHref(id, ahead)); }, [ahead, id, router]);
-  const [issue, setIssue] = useState<IssueRequest>();
+  const [issue, setIssue] = useState<QualityIssue>();
 
   useEffect(() => {
     if (stop !== "preview") return;
     const saved = sessionStorage.getItem(ISSUE_KEY(id));
     if (!saved) return;
     sessionStorage.removeItem(ISSUE_KEY(id));
-    setIssue({ issue: JSON.parse(saved) as QualityIssue, episodeId: id, seq: 1 });
+    setIssue(JSON.parse(saved) as QualityIssue);
   }, [id, stop]);
 
   const connection = loadFailed && (
@@ -98,7 +98,7 @@ export function VideoShell({ id, stop, projectName }: { id: string; stop: ShellS
   else if (stop === "script" && kind === "topic") body = <ScriptStop data={data} busy={busy} act={act} focusScene={scene} />;
   else if (stop === "script" || stop === "edit") body = legacy(<ScriptTab data={data} busy={busy} act={act} focusScene={scene ? { id: scene, seq: 1 } : undefined} />);
   else if (stop === "cast") body = legacy(<ConceptTab data={data} busy={busy} act={act} />);
-  else if (stop === "preview") body = legacy(<ShotsTab key={id} workspace data={data} busy={busy} act={act} issueRequest={issue} onScene={openScene} />);
+  else if (stop === "preview") body = <PreviewStop key={id} data={data} busy={busy} act={act} issue={issue} onScene={openScene} doneHref={videoStopHref(id, "done")} projectId={projectId} />;
   else if (stop === "done") body = legacy(<OverviewTab data={data} busy={busy} act={act} onInspectIssue={inspectIssue} onScene={openScene} />);
   else body = legacy(<YoutubeTab data={data} busy={busy} act={act} />);
 

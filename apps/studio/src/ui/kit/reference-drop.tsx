@@ -172,7 +172,7 @@ function RefThumb({ item, name }: { item: RefItem; name: string }) {
 const PAGE = 48;
 
 /** Kütüphaneden resim seçme penceresinin içi: ızgarada seç, "Seçilenleri ekle". Klavyeyle Tab ve Boşluk. */
-export function LibraryPicker({ project, room, taken, onAdd }: { project?: string; room: number; taken: readonly RefItem[]; onAdd: (items: RefItem[]) => void }) {
+export function LibraryPicker({ project, room, taken, onAdd, addLabel }: { project?: string; room: number; taken: readonly RefItem[]; onAdd: (items: RefItem[]) => void; addLabel?: string }) {
   const { t } = useI18n();
   const [rows, setRows] = useState<RefItem[]>();
   const [next, setNext] = useState<number | null>(0);
@@ -231,7 +231,7 @@ export function LibraryPicker({ project, room, taken, onAdd }: { project?: strin
       {failed && <p role="alert" className="text-kit-red">{t("tools.ref.libraryFailed")}</p>}
       <div className="flex flex-wrap items-center justify-end gap-3 border-t border-kit-line pt-[18px]">
         {next !== null && <Dugme look="ghost" onClick={() => void more()}>{t("tools.ref.libraryMore")}</Dugme>}
-        <Dugme look="primary" size={48} disabled={picked.length === 0} onClick={() => onAdd(free.filter((row) => picked.includes(row.id)))}>{t("tools.ref.libraryAdd")}</Dugme>
+        <Dugme look="primary" size={48} disabled={picked.length === 0} onClick={() => onAdd(free.filter((row) => picked.includes(row.id)))}>{addLabel ?? t("tools.ref.libraryAdd")}</Dugme>
       </div>
     </>
   );

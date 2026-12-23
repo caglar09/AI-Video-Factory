@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./lint": "./src/lint.ts",
+    "./cut": "./src/cut.ts",
     "./moment": "./src/moment.ts",
     "./text-timing": "./src/kinetic-timing.ts",
     "./render": "./src/render.ts",

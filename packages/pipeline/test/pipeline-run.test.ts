@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentError } from "@ys/agents";
 import { loadResearch, mutateResearch, researchView } from "../src/research.ts";
 import { episodeFingerprint, saveNarrationEdit } from "../src/editing.ts";
-import { approve, EpisodeRepo } from "../src/actions.ts";
+import { approve, EpisodeRepo, narrationKey, revoiceScene } from "../src/actions.ts";
 import { applyPronunciationImpact, loadPronunciationBook, mutateSharedPronunciations, previewPronunciationImpact } from "../src/pronunciation-settings.ts";
 import { AGY_BACKEND, formatText, msg, STYLE_PACKS } from "@ys/core";
 import { BudgetExceededError, CostApprovalRequiredError } from "@ys/media-gateway";
@@ -664,6 +664,19 @@ describe("seslendirme aşaması", () => {
     expect(h.gateway.generate).not.toHaveBeenCalled();
   });
 
+  it("sesi yenile: yalnız o sahne, önbellekten dönmesin diye yeni bir seed ile okunur", async () => {
+    const h = harness();
+    const id = await h.seed(voiced({ voice: { s1: voiceOf("s1"), s2: { ...voiceOf("s2"), text: undefined } } }));
+    for (const count of [1, 2]) {
+      const state = await h.load(id);
+      revoiceScene(state, "s1");
+      await h.pipeline.save(state);
+      await h.pipeline.run(id, { only: "voice" });
+      expect(h.gateway.requests.at(-1)).toMatchObject({ req: { seed: count }, run: { refId: "s1" } });
+    }
+    expect(h.gateway.requests).toHaveLength(2);
+  });
+
   it("zamanlamalı TTS yoksa düz TTS + tahmini zamanlama; metni değişen sahne yeniden seslendirilir", async () => {
     const h = harness();
     h.gateway.plan.mockImplementation((req: { capability: string }) => (req.capability === "tts" ? [{ adapter: { id: "tts:plain" } }] : []));
@@ -855,6 +868,40 @@ describe("çekim aşaması (görsel model)", () => {
     const id = await h.seed(makeState({}, { script: SCRIPT, style: STYLE, voice: { s1: voiceOf("s1") } }));
     const state = await h.pipeline.run(id, { only: "shots" });
     expect(state.shots!.map((s) => s.sceneId)).toEqual(["s1", "s1"]);
+  });
+
+  it("sesi yenilenen videoda yeniden planlamaz: yalnız süreler yeni sese kurulur, resimler ve klipler kalır", async () => {
+    const h = harness();
+    onAgent("director", () => plan);
+    const id = await h.seed(ready({}));
+    const first = await h.pipeline.run(id, { only: "shots" });
+    Object.assign(first, { keyframes: { "s1-sh1": { key: "k", mimeType: "image/png" } }, clips: { "s1-sh1": { key: "c" } }, acceptedWeak: ["s2-sh1"] });
+    first.voice!.s1 = { ...voiceOf("s1"), durationMs: 5000 };
+    first.retime = narrationKey(first);
+    delete first.done.shots;
+    await h.pipeline.save(first);
+    const planned = callsOf("director").length;
+    const after = await h.pipeline.run(id, { only: "shots" });
+    expect(callsOf("director")).toHaveLength(planned);
+    expect(after.shots![2]!.startMs).toBeGreaterThan(first.shots![2]!.startMs);
+    expect([Object.keys(after.keyframes!), Object.keys(after.clips!), after.acceptedWeak, after.retime]).toEqual([["s1-sh1"], ["s1-sh1"], ["s2-sh1"], undefined]);
+  });
+
+  it.each([
+    ["anlatım değiştiyse", (s: EpisodeState) => { s.retime = "eski"; }],
+    ["plan çekimlerle uyuşmuyorsa", (s: EpisodeState) => { s.retime = narrationKey(s); s.shots!.pop(); }],
+  ])("%s yeniden planlar ve kare aşamasını yeniden açar", async (_name, change) => {
+    const h = harness();
+    onAgent("director", () => plan);
+    const id = await h.seed(ready({}));
+    const first = await h.pipeline.run(id, { only: "shots" });
+    change(first);
+    first.acceptedWeak = ["s1-sh1"];
+    first.done.keyframes = "t";
+    delete first.done.shots;
+    await h.pipeline.save(first);
+    const after = await h.pipeline.run(id, { only: "shots" });
+    expect([after.shots!.length, after.acceptedWeak, after.done.keyframes]).toEqual([4, undefined, undefined]);
   });
 
   it("eksik girdi hatası", async () => {

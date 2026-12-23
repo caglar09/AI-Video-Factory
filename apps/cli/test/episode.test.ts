@@ -1,3 +1,4 @@
+import { acquireLock } from "@ys/pipeline/light";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -559,7 +560,7 @@ describe("episode run, show, preview", () => {
 
   it("bilinmeyen alt komut kullanımı gösterir", async () => {
     const { pipeline } = fakePipeline();
-    await expect(episodeCommand(pipeline, undefined, undefined, {})).rejects.toThrow("Kullanım: episode new|run|show|preview|approve|approve-cost|select");
+    await expect(episodeCommand(pipeline, undefined, undefined, {})).rejects.toThrow("Kullanım: episode new|run|show|preview|redraw|approve|approve-cost|select");
   });
 });
 
@@ -643,6 +644,69 @@ describe("episode new --card: kart uyarısı", () => {
     errors.mockClear();
     await episodeCommand(h.pipeline, "new", undefined, { topic: "Kale" }, store);
     expect(errors).not.toHaveBeenCalled();
+  });
+});
+
+describe("episode redraw", () => {
+  const drawn = () => base({
+    input: { ...base().input, motionMode: "mixed" },
+    shots: [{ id: "s1-sh1", sceneId: "s1", kind: "still_motion", imagePrompt: "kare", motionPrompt: "yavaş", durationMs: 3000 }],
+    keyframes: { "s1-sh1": "assets/k.png" },
+    done: { keyframes: "t" },
+  } as unknown as Partial<EpisodeState>);
+
+  const setup = async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-redraw-")));
+    const state = drawn();
+    await new EpisodeRepo(store).save(state);
+    const h = fakePipeline([state]);
+    const load = () => new EpisodeRepo(store).load(state.id);
+    return { store, h, load };
+  };
+
+  it("notla yeniden çizer ve üretimi sürdürür", async () => {
+    const { store, h, load } = await setup();
+    await episodeCommand(h.pipeline, "redraw", "e1", { shots: " s1-sh1 ", note: "gökyüzü daha koyu" }, store);
+    const after = await load();
+    expect(after.redraws).toEqual({ "s1-sh1": 1 });
+    expect(after.keyframes).toEqual({});
+    expect(after.shots![0]!.imagePrompt).toContain("gökyüzü daha koyu");
+    expect(h.calls.run.map(([id]) => id)).toEqual(["e1"]);
+  });
+
+  it("--moving on|off çekimi çizmeden hareketli ya da sabit yapar", async () => {
+    const { store, h, load } = await setup();
+    await episodeCommand(h.pipeline, "redraw", "e1", { shots: "s1-sh1", moving: "on" }, store);
+    expect((await load()).shots![0]!.kind).toBe("ai_clip");
+    expect((await load()).keyframes).toEqual({ "s1-sh1": "assets/k.png" });
+    await episodeCommand(h.pipeline, "redraw", "e1", { shots: "s1-sh1", moving: "off" }, store);
+    expect((await load()).shots![0]!.kind).toBe("still_motion");
+    expect(h.calls.run).toHaveLength(2);
+  });
+
+  it("çalışan bir iş varken kaydı değiştirmeden reddeder", async () => {
+    const { store, h, load } = await setup();
+    const release = await acquireLock(store, "e1");
+    await expect(episodeCommand(h.pipeline, "redraw", "e1", { shots: "s1-sh1" }, store)).rejects.toThrow();
+    await release();
+    expect((await load()).redraws).toBeUndefined();
+    expect(h.calls.run).toEqual([]);
+  });
+
+  it("eksik ya da çelişen bayraklarda kullanım metni verir ve hiçbir şeyi değiştirmez", async () => {
+    const { store, h, load } = await setup();
+    for (const [id, args] of [
+      [undefined, { shots: "s1-sh1" }],
+      ["e1", {}],
+      ["e1", { shots: " , " }],
+      ["e1", { shots: "s1-sh1", moving: "maybe" }],
+      ["e1", { shots: "s1-sh1", moving: "on", note: "x" }],
+    ] as const) {
+      await expect(episodeCommand(h.pipeline, "redraw", id, args, store)).rejects.toThrow("Kullanım: episode redraw");
+    }
+    await expect(episodeCommand(h.pipeline, "redraw", "e1", { shots: "s1-sh1" })).rejects.toThrow("depo gerekli");
+    expect((await load()).keyframes).toEqual({ "s1-sh1": "assets/k.png" });
+    expect(h.calls.run).toEqual([]);
   });
 });
 

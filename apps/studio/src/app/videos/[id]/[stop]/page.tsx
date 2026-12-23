@@ -13,5 +13,5 @@ export default async function VideoStopPage({ params }: { params: Promise<{ id: 
   const page = await loadVideoPage(id);
   if (!page) notFound();
   if (stop !== "details" && stopStatus(page.state, stop, page.status) === "locked") redirect(videoStopHref(id, currentStop(page.state, page.status)));
-  return <VideoShell key={`${id}:${stop}`} id={id} stop={stop} projectName={page.projectName} />;
+  return <VideoShell key={`${id}:${stop}`} id={id} stop={stop} projectName={page.projectName} projectId={page.projectId} />;
 }
