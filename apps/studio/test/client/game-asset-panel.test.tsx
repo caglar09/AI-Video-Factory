@@ -43,6 +43,7 @@ describe("gameAssetInput", () => {
     expect(gameAssetInput(values, "p1")).toEqual({ projectId: "p1", assetType: "icon", names: ["Altın", "Anahtar"], description: "", count: 4, atlasSize: 2048, padding: 2, extrude: 0, size: 256, styleLockId: "pixel", characterId: "mira", characterIds: ["mira"], backgroundColor: "#ff00ff", maxCostMicroUsd: 1_000_000, providerId: "fal:flux", fallbackProviderIds: ["openai:img"] });
     expect(gameAssetInput({ ...values, styleText: " yağlı boya ", size: "" }, undefined)).toMatchObject({ projectId: "projesiz", styleDescription: "yağlı boya", size: 256 });
     expect(gameAssetInput(base, "p1")).not.toHaveProperty("styleLockId");
+    expect(gameAssetInput({ ...base, style: "custom", customStyleId: "a".repeat(32) }, "p1")).toMatchObject({ customStyleId: "a".repeat(32) });
   });
 });
 
@@ -81,4 +82,16 @@ describe("Oyun varlığı paneli", () => {
     expect(posts()[0]![1].input).toMatchObject({ characterId: "mira", characterIds: ["mira"] });
     expect(screen.getByText("Sınır yetmez")).toBeTruthy();
   });
+});
+
+it("passes a selected custom style id to a game asset work", async () => {
+  const id = "a".repeat(32);
+  panel({ customs: [{ id, name: "Kendi paletim", palette: ["#ffffff", "#000000", "#ff0000"] }] });
+  fireEvent.change(items(), { target: { value: "İksir" } });
+  fireEvent.keyDown(items(), { key: "Enter" });
+  fireEvent.click(screen.getByRole("button", { name: "Hepsi" }));
+  fireEvent.click(screen.getByRole("button", { name: "Kendi paletim" }));
+  fireEvent.click(screen.getByRole("button", { name: "Bu stili kullan" }));
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "1 öğeyi üret" })));
+  expect(posts()[0]![1].input.customStyleId).toBe(id);
 });

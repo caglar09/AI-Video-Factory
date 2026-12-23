@@ -14,6 +14,7 @@ export type PhotoSize = "small" | "medium" | "large";
 /** Seçicideki proje ve panele dolacak varsayılanları (§7.14). */
 export interface StudioProject extends ProjectChoice {
   defaultStylePackId?: string;
+  defaultCustomStyleId?: string;
   defaultCharacterIds?: string[];
   aspect?: PhotoAspect;
   lang?: string;
@@ -35,6 +36,7 @@ export interface PhotoValues extends Record<string, unknown> {
   aspect: PhotoAspect;
   /** Stil paketi; "auto" stilsiz demektir. */
   style: string;
+  customStyleId?: string;
   count: number;
   size: PhotoSize;
   improve: boolean;
@@ -130,6 +132,7 @@ export interface CharacterValues extends Record<string, unknown> {
   set: "angles" | "full" | "custom";
   slots: string[];
   style: string;
+  customStyleId?: string;
   /** "Nerede kullanacaksın?": foto ve animasyon, çizgi video. */
   photo: boolean;
   drawn: boolean;
@@ -154,6 +157,7 @@ export interface GameAssetValues extends Record<string, unknown> {
   names: string[];
   assetType: "icon" | "item" | "tile" | "ui";
   style: string;
+  customStyleId?: string;
   /** Serbest stil tarifi; doluysa stil çipinin yerine geçer. */
   styleText: string;
   perItem: string;

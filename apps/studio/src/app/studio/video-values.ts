@@ -31,7 +31,7 @@ export const SHORTS = { min: 1, max: 12, minSec: 15, maxSec: 180 } as const;
 
 /** Panel açılırken görünen değerler: projenin varsayılanları, yoksa uygulamanınkiler (§7.14). */
 export function videoDefaults(project: StudioProject | undefined, characters: readonly StudioCharacter[]): VideoValues {
-  const saved = project?.defaultStylePackId && stylePackOf(project.defaultStylePackId) ? project.defaultStylePackId : STYLE_AUTO;
+  const saved = project?.defaultCustomStyleId ? STYLE_CUSTOM : project?.defaultStylePackId && stylePackOf(project.defaultStylePackId) ? project.defaultStylePackId : STYLE_AUTO;
   const look = project?.look ?? lookOf({ motionMode: "mixed", stylePack: saved });
   const aspect = project?.aspect ?? "16:9";
   const preset: VideoPresetId = aspect === "9:16" ? "youtube-shorts" : "youtube";
@@ -48,7 +48,7 @@ export function videoDefaults(project: StudioProject | undefined, characters: re
     sceneRefs: [],
     sceneNotes: {},
     style: styleForLook(look, saved),
-    customStyleId: "",
+    customStyleId: project?.defaultCustomStyleId ?? "",
     styleHint: "",
     lineStyle: "",
     aspect,

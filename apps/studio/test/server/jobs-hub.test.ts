@@ -777,7 +777,11 @@ describe("Stüdyo akışı (F10)", () => {
     const { updatedAt: _u2, ...createdOnly } = created;
     await putJson(store, `library/characters/${created.id}/character.json`, createdOnly);
 
+    const own = await new ProjectRepo(store).create("Kendi");
+    await new ProjectRepo(store).update(own.id, { defaultStylePackId: `custom:${mine.id}` });
+
     const data = await dataLib.loadStudioData("tr");
+    expect(data.projects.find((p) => p.id === own.id)).toMatchObject({ defaultCustomStyleId: mine.id });
     const box = (id: string) => data.characters.find((c) => c.id === id)!;
     expect(box(ready.id)).toMatchObject({ name: "Hazır", state: "ready", usable: true, image: `/api/assets/${f1.key}` });
     expect(box(half.id)).toMatchObject({ state: "incomplete", usable: true, image: `/api/assets/${f2.key}` });

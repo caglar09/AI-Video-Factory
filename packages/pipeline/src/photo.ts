@@ -1,4 +1,5 @@
 import { spendLimits } from "./cost-approval.ts";
+import { customStylePrompt, loadCustomStyle } from "./custom-styles.ts";
 import { createHash } from "node:crypto";
 import { improvePhotoPrompt, type AgentDeps, type AgentError, type AgentResult, type PhotoPromptResult } from "@ys/agents";
 import { betterGate, gatePasses, LocalizedError, directionRefs, isCardUsable, msg, parsePhotoWorkInput, PhotoWorkInput, QUALITY_GATE, stylePackOf, usd, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
@@ -140,13 +141,14 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
     stages: {
       brief: async (state) => {
         const input = parsedInput(state);
-        if (input.styleLock && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.photo.stylePack"));
+        if (input.customStyleId ? !await loadCustomStyle(deps.store, input.customStyleId) : input.styleLock && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.photo.stylePack"));
       },
       prompt: async (state, { signal, log }) => {
         const input = parsedInput(state);
         logWorkModelChoices(log, "prompt", undefined, input.agentModels);
-        const style = input.styleLock ? stylePackOf(input.stylePackId) : undefined;
-        if (input.styleLock && !style) throw new LocalizedError(msg("err.photo.stylePack"));
+        const custom = input.customStyleId ? await loadCustomStyle(deps.store, input.customStyleId) : undefined;
+        const style = input.customStyleId ? custom && { promptPrefix: customStylePrompt(custom.recipe) } : input.styleLock ? stylePackOf(input.stylePackId) : undefined;
+        if ((input.customStyleId || input.styleLock) && !style) throw new LocalizedError(msg("err.photo.stylePack"));
         const basePrompts = promptsFor(input);
         const resolved = Array.isArray(state.input.resolvedPrompts) ? state.input.resolvedPrompts.slice(0, basePrompts.length) as unknown[] : [];
         const repo = new ProjectRepo(deps.store);
@@ -218,6 +220,9 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           }
         }
         const hasCharacters = characterTargets.length > 0;
+        // Sıkı bağlılıkta stilin yasakları da gider; kendi stilininki tarifindedir.
+        const banned = !input.styleLock ? undefined : input.customStyleId ? (await loadCustomStyle(deps.store, input.customStyleId))?.recipe.negativeRules : stylePackOf(input.stylePackId)?.negativeRules;
+        const negativePrompt = banned?.join(", ") || undefined;
         for (const [index, basePrompt] of prompts.entries()) {
           let prompt = basePrompt;
           let best = outputOfIndex(index);
@@ -250,7 +255,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
               quality: input.quality,
               ...(input.providerId ? { providerId: input.providerId } : {}),
               prompt,
-              negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined,
+              negativePrompt,
               aspectRatio: input.aspectRatio,
               sizePreset: input.sizePreset,
               seed: seedFor(state.projectId, state.id, index + attempt - 1),
@@ -288,7 +293,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           }
           if (hasCharacters && best) best.draws = draws;
           if (!hasCharacters) {
-            const result = await gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, ...(input.providerId ? { providerId: input.providerId } : {}), prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
+            const result = await gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, ...(input.providerId ? { providerId: input.providerId } : {}), prompt, negativePrompt, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
               policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, ...limits,
               fallbackProviderIds: input.fallbackProviderIds, signal,
             });

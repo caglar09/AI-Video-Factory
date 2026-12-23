@@ -64,6 +64,7 @@ describe("photoInput ve photoCount", () => {
     expect(many).toMatchObject({ mode: "batch", prompt: "", batchPrompts: ["Bir", "İki"], count: 1, stylePackId: "flat-explainer", styleLock: true, budgetUsd: 0.5, characterId: "mira", characterIds: ["mira", "evliya"], referenceItemIds: [ID(1)], providerId: "fal:flux", fallbackProviderIds: ["openai:img"], agentModels: { "art-director": "claude-haiku-5-5" } });
     expect(photoInput({ ...base, prompts: ["Tek"], count: 3, style: "yok-boyle-stil", styleLock: true, backups: ["openai:img"] })).toMatchObject({ mode: "variations", count: 3, styleLock: false });
     expect(photoInput({ ...base, prompts: ["Tek"], backups: ["openai:img"] })).not.toHaveProperty("fallbackProviderIds");
+    expect(photoInput({ ...base, prompts: ["Tek"], style: "custom", customStyleId: "a".repeat(32) })).toMatchObject({ customStyleId: "a".repeat(32) });
     expect(photoInput({ ...base, prompts: [] }).prompt).toBe("");
     // Bozuk örnek resim kaydı gönderilmez.
     expect(photoInput({ ...base, prompts: ["a"], refs: [{ id: "bozuk" } as never] }).referenceItemIds).toEqual([]);
@@ -431,4 +432,15 @@ describe("Fotoğraf paneli", () => {
     await waitFor(() => expect(screen.getByText("Fotoğraf başlatılamadı.")).toBeTruthy());
     expect(onStarted).not.toHaveBeenCalled();
   });
+});
+
+it("passes a selected custom style id to photo work", async () => {
+  const id = "a".repeat(32);
+  panel({ customs: [{ id, name: "Kendi paletim", palette: ["#ffffff", "#000000", "#ff0000"] }] });
+  fireEvent.change(prompt(), { target: { value: "Deniz" } });
+  fireEvent.click(button("Değiştir"));
+  fireEvent.click(button("Kendi paletim"));
+  fireEvent.click(button("Bu stili kullan"));
+  await act(async () => fireEvent.click(button(/Fotoğrafı üret/)));
+  expect(posted()[0]!.input.customStyleId).toBe(id);
 });
