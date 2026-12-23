@@ -307,6 +307,7 @@ function Changes({ data, busy, act, projectId }: { data: EpisodeResponse; busy: 
         <div className="flex flex-wrap items-center justify-between gap-2 text-kit-accent">
           <p>{t("done.stillClips", { n: still.length })}</p>
           <Dugme size={36} disabled={busy} onClick={() => void act({ type: "set-shot-motion", shotIds: still, moving: true })}>{t("done.retryClips")}</Dugme>
+          <p className="w-full text-[12px]/[17px] text-kit-soft">{t("done.retryHint")}</p>
         </div>
       )}
       <div>

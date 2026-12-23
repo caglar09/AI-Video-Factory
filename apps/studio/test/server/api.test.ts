@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CharacterIdentityCard, STYLE_CUSTOM, STYLE_PACK_IDS, Timeline, withCardSlots } from "@ys/core";
 import { LocalizedError, msg } from "@ys/core/messages";
 import { JsonlLedger } from "@ys/media-gateway";
-import { acquireLockForKey, addGalleryItem, CHARACTER_BANK_ID, CharacterRepository, getInboxProject, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { acquireLockForKey, addGalleryItem, CHARACTER_BANK_ID, CharacterRepository, getInboxProject, loadResearch, researchKey, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore, getJson, putJson, type AssetStore } from "@ys/storage";
 import { fakeProvider, lastChild, registry, resetStudio, spawn } from "./fakes.ts";
 
@@ -2139,12 +2139,16 @@ describe("POST /api/episodes/[id]/action", () => {
 
   it("yeni sesle kopya: senaryo ve kadro taşınır, eski video durur, yeni bölüm üretime girer", async () => {
     await saveEpisode("a-ses", { done: { style: "t", story: "t", script: "t", cast: "t", concept: "t", voice: "t", render: "t" }, script, render: { path: "v.mp4", at: "t" } as EpisodeState["render"], voice: {} });
+    const source = { id: "k1", title: "Kaynak", url: "https://example.org/a", publisher: "", date: "", excerpt: "", locator: "", recordedAt: "2026-01-01T00:00:00.000Z", origin: "editor" };
+    await putJson(server.store(), researchKey("a-ses"), { version: 1, revision: 1, updatedAt: "2026-01-01T00:00:00.000Z", sources: [source], claims: [] });
     const res = await act("a-ses", { type: "copy-voice", voiceId: "Kore" });
     expect(res.status).toBe(200);
     const [id] = ((await res.json()) as { ids: string[] }).ids;
     const copy = await server.repo().load(id!);
     expect(copy.input.voiceId).toBe("Kore");
     expect(copy.script).toEqual(script);
+    // Araştırma defteri de kopyalanır: kaynaklar ve iddia kararları kaybolmaz.
+    expect((await loadResearch(server.store(), id!)).sources).toHaveLength(1);
     expect(copy.render).toBeUndefined();
     expect(copy.voice).toBeUndefined();
     expect(Object.keys(copy.done)).toEqual(["style", "story", "script", "cast", "concept"]);
