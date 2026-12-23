@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { WorkActivityEntry, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { useI18n } from "../app/locale-provider";
 import { resolveStageLabel } from "../lib/work-failure";
-import { plainRoleName } from "./model-picker";
+import { plainRoleName } from "../lib/role-name";
 import type { AgentRole } from "@ys/core";
 
 type RunningJob = { status: string; startedAt?: string } | null;

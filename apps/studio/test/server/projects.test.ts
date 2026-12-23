@@ -588,4 +588,18 @@ describe("Projects API and detail loader", () => {
     expect((await post({ targets: [{ type: "work", id: work.id }], add: [b.id] })).status).toBe(500);
     list.mockRestore();
   });
+
+  it("video işi, bağlı bölümün çalışan işi ya da kilidiyle çalışıyor sayılır", async () => {
+    const video = (id: string, episodeId: string) => ({ id, projectId: "p-video", kind: "video", input: { episodeId } }) as never;
+    server.startJob("ep-job", "job.render", []);
+    const release = await acquireLock(server.store(), "ep-lock");
+    try {
+      const { runningWorkIds, lockedWorkIds } = await projectsLib.collectRunningAndLocked([video("w-job", "ep-job"), video("w-lock", "ep-lock")]);
+      expect([...runningWorkIds]).toEqual(["w-job"]);
+      expect([...lockedWorkIds]).toEqual(["w-lock"]);
+    } finally {
+      await release();
+      server.forgetJob("ep-job");
+    }
+  });
 });

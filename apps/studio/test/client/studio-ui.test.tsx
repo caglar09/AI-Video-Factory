@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EmptyState, OutputCard, ToolForm, WorkShell } from "../../src/ui/work-shell.tsx";
+import { EmptyState, WorkShell } from "../../src/ui/work-shell.tsx";
 import { RouteError, RouteLoading } from "../../src/ui/route-states.tsx";
 import { StatusChip, type WorkStatus } from "../../src/ui/status-chip.tsx";
 import RootLoading from "../../src/app/loading.tsx";
@@ -22,10 +22,8 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("shared studio UI", () => {
   it("renders shared shell pieces without duplicating the main landmark and covers every status chip state", () => {
-    renderIn(<WorkShell><ToolForm aria-label="Tool"><button>Submit</button></ToolForm><OutputCard>Output</OutputCard><EmptyState action={<button>New</button>}>Empty</EmptyState>{(["draft", "running", "waiting", "error", "stalled", "done"] as WorkStatus[]).map((status) => <StatusChip key={status} status={status} />)}</WorkShell>);
+    renderIn(<WorkShell><EmptyState action={<button>New</button>}>Empty</EmptyState>{(["draft", "running", "waiting", "error", "stalled", "done"] as WorkStatus[]).map((status) => <StatusChip key={status} status={status} />)}</WorkShell>);
     expect(screen.queryByRole("main")).toBeNull();
-    expect(screen.getByRole("form", { name: "Tool" })).toBeTruthy();
-    expect(screen.getByText("Output")).toBeTruthy();
     expect(screen.getByText("Empty")).toBeTruthy();
     expect(screen.getByRole("button", { name: "New" })).toBeTruthy();
     for (const status of ["Taslak", "Çalışıyor", "Onay bekliyor", "Hata", "Durdu", "Tamamlandı"]) expect(screen.getByText(status)).toBeTruthy();

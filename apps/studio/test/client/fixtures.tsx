@@ -1,7 +1,6 @@
 // İstemci bileşeni testleri için ortak yardımcılar: gerçekçi bölüm durumu, tahmin, API yanıtı ve dil sağlayıcısı.
 import type { EpisodeEstimate, EpisodeInput, EpisodeState, EstimateRow, MotionMode } from "@ys/pipeline/light";
 import { newEpisodeState } from "@ys/pipeline/light";
-import { taskOfRole, type AgentRole } from "@ys/core";
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { vi } from "vitest";
@@ -10,8 +9,6 @@ import type { EpisodeResponse } from "../../src/lib/types.ts";
 import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 
 export const tr = translator("tr");
-/** Model seçicinin ajan etiketi: ham rol adı yerine görevin düz adı. */
-export const agentLabel = (role: AgentRole, withRole = false) => tr("modelPicker.agent", { role: withRole ? tr(`models.role.${role}` as never).split(":")[0]!.trim() : tr(`task.${taskOfRole(role).id}.name` as never) });
 export const en = translator("en");
 export const fmtTr = formatters("tr");
 export const fmtEn = formatters("en");
