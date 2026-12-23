@@ -101,6 +101,13 @@ describe("DoneStop: oynatıcı ve indirmeler", () => {
     expect(screen.queryByText(/MB/)).toBeNull();
   });
 
+  it("küçük dosyanın boyunu KB olarak gösterir", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 206, headers: { "content-range": "bytes 0-0/1024" } }));
+    await show(makeData(state()));
+    act(() => loaded(player()));
+    expect(screen.getByText(/1 KB/)).toBeTruthy();
+  });
+
   it("boy okunamazsa satır yazılmaz; küçük resim ve paylaşım metni yoksa düğmeleri kapalı", async () => {
     fetchMock.mockRejectedValue(new Error("offline"));
     await show(makeData(state({ package: undefined })));
@@ -219,9 +226,15 @@ describe("DoneStop: son kontrol", () => {
     styleSampling: { eligible: 1, excludedArchive: 0, samples: [{ shotId: "s1", seconds: 2 }] },
   };
 
+  it("zaman çizelgesi ve render aralıkları yoksa otomatik denetim istemez", async () => {
+    const actions = okAct();
+    await show(makeData(state({ render, timeline: undefined })), { act: actions });
+    expect(actions).not.toHaveBeenCalled();
+  });
+
   it("kaydı olmayan videoda denetimi bir kez kendisi başlatır; işin durumunu yazar", async () => {
     const actions = okAct();
-    const data = makeData(state({ render }));
+    const data = makeData(state({ render: { ...render, auditRanges: [{ id: "s1", startSec: 0, endSec: 1 }] } }));
     await show(data, { act: actions });
     expect(actions).toHaveBeenCalledExactlyOnceWith({ type: "audit-render" });
     expect(screen.getByText(tr("done.check.none"))).toBeTruthy();
@@ -234,7 +247,7 @@ describe("DoneStop: son kontrol", () => {
 
   it("aynı render için ikinci kez istemez", async () => {
     const actions = okAct();
-    const data = makeData(state({ render }));
+    const data = makeData(state({ render: { ...render, auditRanges: [{ id: "s1", startSec: 0, endSec: 1 }] } }));
     const view = await show(data, { act: actions });
     view.rerender(<LocaleProvider locale="tr"><DoneStop data={data} busy act={actions} onInspect={vi.fn()} onScene={vi.fn()} /></LocaleProvider>);
     view.rerender(<LocaleProvider locale="tr"><DoneStop data={data} busy={false} act={actions} onInspect={vi.fn()} onScene={vi.fn()} /></LocaleProvider>);

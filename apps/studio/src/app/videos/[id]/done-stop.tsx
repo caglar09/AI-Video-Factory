@@ -154,7 +154,7 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene }: {
 
       <aside data-part="yan-panel" className="flex max-w-[460px] min-w-0 flex-[1_1_360px] flex-col gap-4 max-[1100px]:max-w-none">
         <Downloads data={data} busy={busy} act={act} base={base} src={src}
-          meta={length && size ? t("done.meta", { duration: fmt.duration(Math.round(length)), size: `${fmt.number(Math.round((size / 1_048_576) * 10) / 10)} MB` }) : undefined} />
+          meta={length && size ? t("done.meta", { duration: fmt.duration(Math.round(length)), size: size < 104_858 ? `${fmt.number(Math.ceil(size / 1024))} KB` : `${fmt.number(Math.round((size / 1_048_576) * 10) / 10)} MB` }) : undefined} />
         <Changes data={data} busy={busy} act={act} projectId={projectId} />
         <Next data={data} busy={busy} act={act} projectId={projectId} onGrab={openGrab} />
       </aside>
