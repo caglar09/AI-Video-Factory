@@ -12,6 +12,7 @@ import { FRAME_RULES, levelOf, QuotaError, type EpisodeState } from "../src/inde
 import { STAGES } from "../src/state.ts";
 import { callsOf, checked, onAgent, render, media, resetFakes, scored } from "./pipeline-fakes.ts";
 import { CAST, harness, makeState, scene, SCRIPT, STYLE, voiceOf } from "./pipeline-harness.ts";
+import { acquireLock } from "../src/lock.ts";
 
 vi.mock("@ys/agents", async (orig) => (await import("./pipeline-fakes.ts")).mockAgents(await orig()));
 vi.mock("@ys/video/render", async () => {
@@ -1676,6 +1677,13 @@ describe("previewConcept", () => {
 describe("motionTrial (hareketi dene)", () => {
   const selected = { c1: { key: "assets/c1.png", mimeType: "image/png" }, l1: { key: "assets/l1.png", mimeType: "image/png" } };
   const ready = (extra: Record<string, unknown> = {}) => makeState({ motionMode: "mixed", ...extra }, { script: SCRIPT, cast: CAST, style: STYLE, concept: { candidates: {}, selected } });
+
+  it("başka bir bölüm işlemi sürerken çalışmaz", async () => {
+    const h = harness(), id = await h.seed(ready());
+    const release = await acquireLock(h.store, id);
+    try { await expect(h.pipeline.motionTrial(id)).rejects.toThrow("zaten çalışıyor"); }
+    finally { await release(); }
+  });
 
   it("ön koşullar", async () => {
     const h = harness();

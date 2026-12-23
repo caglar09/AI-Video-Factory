@@ -3179,6 +3179,12 @@ export class EpisodePipeline {
    * harcamadan hareketin nasıl durduğu görülür. Aşama değildir.
    */
   async motionTrial(id: string, signal?: AbortSignal): Promise<EpisodeState> {
+    const release = await acquireLock(this.deps.store, id);
+    try { return await this.motionTrialLocked(id, signal); }
+    finally { await release(); }
+  }
+
+  private async motionTrialLocked(id: string, signal?: AbortSignal): Promise<EpisodeState> {
     const state = await this.load(id);
     const { script, cast, concept } = state;
     if (!script || !cast || !concept) throw new LocalizedError(msg("err.preview.needConcept"));
