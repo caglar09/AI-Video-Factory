@@ -35,6 +35,7 @@ export function UstMenu({ active, counts, update = false }: { active?: NavId; co
   const [leftFade, setLeftFade] = useState(false);
   useEffect(() => {
     const element = header.current;
+    /* v8 ignore next -- başlık her zaman çizilir; yalnız tür daraltması için. */
     if (!element) return;
     const updateFade = () => setLeftFade(element.scrollLeft > 0);
     element.addEventListener("scroll", updateFade, { passive: true });
