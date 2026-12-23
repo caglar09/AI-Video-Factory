@@ -69,9 +69,10 @@ async function feedItem(item: ScanItem, { work, episode }: HubSource, byWork: Ma
   };
   if (work?.kind === "game-asset") {
     const items = work.items ?? [];
-    const retryItems = items.filter((entry) => entry.status === "failed").map((entry) => entry.index);
-    if (retryItems.length) base.retryItems = retryItems;
-    if (items.some((entry) => entry.status === "unknown")) base.unknownResult = true;
+    // Üretim ilk hatada durur: hiç gönderilmemiş öğeler de listeye girer, yoksa iş yeniden "tamamlanmadı" der.
+    if (items.some((entry) => entry.status === "failed")) base.retryItems = items.filter((entry) => entry.status === "failed" || entry.status === "pending").map((entry) => entry.index);
+    // Süreç çağrı sırasında öldüyse öğe "submitted" kalır: onun da sonucu belirsizdir.
+    if (items.some((entry) => entry.status === "unknown" || entry.status === "submitted")) base.unknownResult = true;
   }
   if (card === "running") {
     const stages = episode ? STAGES : WORK_KINDS_BY_ID[item.kind].stages;

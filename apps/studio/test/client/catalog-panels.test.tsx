@@ -42,7 +42,7 @@ describe("CatalogPanel", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/catalog") ? json(catalog) : json({ error: "HTTP 401 (omni): Authentication required" }, 400))));
     renderIn(<CatalogPanel />);
     fireEvent.click(await screen.findByText("Modelleri keşfet"));
-    expect(await screen.findByText(/Authentication required.*anahtar[ı]? kayıtlı olmayabilir/i)).toBeTruthy();
+    expect(await screen.findByText(/Authentication required.*Anahtarı kayıtlı olmayabilir/)).toBeTruthy();
   });
 
   it("shows an unknown capability by its raw name, and the HTTP status or an empty result for unreadable discovery replies", async () => {

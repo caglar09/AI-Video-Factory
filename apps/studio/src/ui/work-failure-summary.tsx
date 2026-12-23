@@ -35,9 +35,13 @@ export function WorkFailureSummary({
   const info = describeWorkFailure(work, status, locale);
   if (!info) return null;
 
-  const failedIndices = work.kind === "game-asset"
-    ? (work.items ?? []).filter((i) => i.status === "unknown" || i.status === "failed").map((i) => i.index)
+  const items = work.kind === "game-asset" ? work.items ?? [] : [];
+  // Başarısız öğe varsa hiç gönderilmemişler de gider: üretim ilk hatada durur.
+  const failedIndices = items.some((i) => i.status === "failed")
+    ? items.filter((i) => i.status === "failed" || i.status === "pending").map((i) => i.index)
     : [];
+  // Sonucu belirsiz öğe ücretlenmiş olabilir: toplu düğme onu göndermez, kullanıcı öğe listesinden seçer.
+  const pickOnly = !failedIndices.length && items.some((i) => i.status === "unknown");
 
   return (
     <section
@@ -61,7 +65,7 @@ export function WorkFailureSummary({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!hideRetry && (onRetry ? (
+          {!hideRetry && !pickOnly && (onRetry ? (
             <button type="button" disabled={retrying || retryRunning} onClick={onRetry} className="btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs">
               <RotateCcw size={13} />
               {retryRunning ? t("work.live.title") : retrying ? t("work.fail.retrying") : t("work.fail.retry")}

@@ -36,7 +36,7 @@ export interface FeedItem {
   error?: string;
   failureAction?: FailureAction;
   failureButton?: string;
-  /** Bilinen başarısız oyun öğeleri; karttan yeniden deneme bu listeyle sınırlıdır. */
+  /** Başarısız ve hiç gönderilmemiş oyun öğeleri (başarısız yoksa yok); karttan yeniden deneme bu listeyle sınırlıdır. */
   retryItems?: number[];
   /** Sonucu belirsiz öğeler için kullanıcı iş sayfasında seçim yapmalıdır. */
   unknownResult?: boolean;
