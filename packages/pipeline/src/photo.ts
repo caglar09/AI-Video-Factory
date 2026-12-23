@@ -1,4 +1,5 @@
 import { spendLimits } from "./cost-approval.ts";
+import { loadCustomStyle } from "./custom-styles.ts";
 import { createHash } from "node:crypto";
 import { improvePhotoPrompt, type AgentDeps, type AgentError, type AgentResult, type PhotoPromptResult } from "@ys/agents";
 import { betterGate, gatePasses, LocalizedError, directionRefs, isCardUsable, msg, parsePhotoWorkInput, PhotoWorkInput, QUALITY_GATE, stylePackOf, usd, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
@@ -140,13 +141,13 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
     stages: {
       brief: async (state) => {
         const input = parsedInput(state);
-        if (input.styleLock && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.photo.stylePack"));
+        if (input.customStyleId ? !await loadCustomStyle(deps.store, input.customStyleId) : input.styleLock && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.photo.stylePack"));
       },
       prompt: async (state, { signal, log }) => {
         const input = parsedInput(state);
         logWorkModelChoices(log, "prompt", undefined, input.agentModels);
-        const style = input.styleLock ? stylePackOf(input.stylePackId) : undefined;
-        if (input.styleLock && !style) throw new LocalizedError(msg("err.photo.stylePack"));
+        const style = input.customStyleId ? (await loadCustomStyle(deps.store, input.customStyleId))?.recipe : input.styleLock ? stylePackOf(input.stylePackId) : undefined;
+        if ((input.customStyleId || input.styleLock) && !style) throw new LocalizedError(msg("err.photo.stylePack"));
         const basePrompts = promptsFor(input);
         const resolved = Array.isArray(state.input.resolvedPrompts) ? state.input.resolvedPrompts.slice(0, basePrompts.length) as unknown[] : [];
         const repo = new ProjectRepo(deps.store);

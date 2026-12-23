@@ -8,6 +8,25 @@ import { FsAssetStore } from "@ys/storage";
 import { addGalleryItem, ProjectRepo, listGallery, runWork } from "../src/works.ts";
 import { GameAssetWorkModule } from "../src/game-asset-work.ts";
 import { putSlotCard } from "./card-fixtures.ts";
+import { paperPosterRecipe } from "@ys/core";
+import { saveCustomStyle } from "../src/custom-styles.ts";
+
+it("uses a saved custom style for game assets and rejects a missing style", async () => {
+  const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));
+  const saved = await saveCustomStyle(store, paperPosterRecipe());
+  const repo = new ProjectRepo(store);
+  const project = await repo.create("Game");
+  const input = { projectId: project.id, assetType: "icon", names: ["potion"], customStyleId: saved.id };
+  const state = await repo.createWork(project.id, "game-asset", input);
+  const gateway = { generate: vi.fn(async () => ({ files: [], providerId: "fake", requestHash: "hash", costMicros: 0, cacheHit: false })) };
+  const module = GameAssetWorkModule({ store, gateway });
+  await module.stages.brief!(state, {});
+  await module.stages.prompt!(state, {});
+  expect(state.input.resolvedPrompts).toEqual([expect.stringContaining(saved.recipe.promptPrefix)]);
+  state.input = { ...input, customStyleId: "0".repeat(32) };
+  await expect(module.stages.brief!(state, {})).rejects.toThrow();
+  await expect(module.stages.prompt!(state, {})).rejects.toThrow();
+});
 
 it("creates an item through the shared executor and persists it in the gallery", async () => {
   const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-work-")));

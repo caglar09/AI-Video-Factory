@@ -10,6 +10,8 @@ import { PhotoWorkModule } from "../src/photo.ts";
 import { addGalleryItem, listGallery, ProjectRepo, runWork, type WorkState } from "../src/works.ts";
 import { CharacterRepository } from "../src/characters.ts";
 import { putSlotCard } from "./card-fixtures.ts";
+import { paperPosterRecipe } from "@ys/core";
+import { saveCustomStyle } from "../src/custom-styles.ts";
 
 const improveAgent = vi.hoisted(() => vi.fn(async (prompt: string, _deps?: unknown, hooks?: { signal?: AbortSignal; onResult?: (result: unknown) => void | Promise<void> }) => {
   await hooks?.onResult?.({ data: { prompt: `AI: ${prompt}` }, name: "art-director", model: "fake:cheap", costUsd: 0.02, durationMs: 5 });
@@ -63,6 +65,16 @@ function fakeGateway(s: FsAssetStore) {
 }
 
 describe("photo work module", () => {
+  it("uses the saved custom style in the photo prompt and rejects a missing style", async () => {
+    const s = store();
+    const saved = await saveCustomStyle(s, paperPosterRecipe());
+    const gateway = fakeGateway(s);
+    const work = await workFor(s, { prompt: "A kite", customStyleId: saved.id });
+    await runWork(s, work, PhotoWorkModule({ store: s, gateway }));
+    expect(gateway.generate.mock.calls[0]![0].prompt).toBe(`${saved.recipe.promptPrefix}\nA kite`);
+    const missing = await workFor(s, { prompt: "A kite", customStyleId: "0".repeat(32) });
+    await expect(runWork(s, missing, PhotoWorkModule({ store: s, gateway }))).rejects.toThrow();
+  });
   it("sends a single t2i request through the gateway and writes a gallery item", async () => {
     const s = store();
     const gateway = fakeGateway(s);
