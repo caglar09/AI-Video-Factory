@@ -26,6 +26,12 @@ with the script and marks the shots; a note that matches nothing leaves the vide
 turns motion on when *None* is chosen, and in *key moments* it never moves more shots than that mode allows. With a note
 and no spending limit, the clips get their own approval once the real number of moving shots is known.
 
+## Your own pictures as scenes
+
+A topic video can take up to six gallery pictures, each with an optional note saying where it should appear. Every picture
+fills at least one shot exactly as it is: it is not animated, not checked for style, and costs nothing. A picture deleted
+in the meantime is skipped and the log says so. In the shot list a picture can also replace, or be taken off, a single shot.
+
 ## Four motion modes
 
 - `vector`: Claude-drawn SVG characters on a rig, animated in code. It needs no image or video API (agents plus speech only); the estimate shows the real cost.

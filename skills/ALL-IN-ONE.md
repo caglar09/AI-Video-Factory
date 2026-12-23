@@ -91,11 +91,11 @@ The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). La
 
 | URL | What it is |
 |---|---|
-| `/` | **Studio**: tool rail (Video, Photo, Character, Game asset, 3D model). With no jobs yet it shows five examples and three "I already have a video" shortcuts; otherwise the job feed (newest 60 cards; filters All, Running, Waiting for approval, Done; a project picker above it). `/?tool=photo` opens the photo panel beside the feed (`&project=<id>` preselects a project); a started photo adds a card to the feed without leaving the page and the card turns into the picture when done. Each card has one main button (Stop, Resume, Retry, Read the script, Use in a video, Open video) and *More actions* (Download, Link to project, Remove from project, Make something like this, Rename, Delete). A card for a priced call waiting for spending approval shows the approval card. The other tools still open their old forms |
+| `/` | **Studio**: tool rail (Video, Photo, Character, Game asset, 3D model). With no jobs yet it shows five examples and three "I already have a video" shortcuts; otherwise the job feed (newest 60 cards; filters All, Running, Waiting for approval, Done; a project picker above it). `/?tool=photo` opens the photo panel beside the feed (`&project=<id>` preselects a project); a started photo adds a card to the feed without leaving the page and the card turns into the picture when done. Each card has one main button (Stop, Resume, Retry, Read the script, Use in a video, Open video) and *More actions* (Download, Link to project, Remove from project, Make something like this, Rename, Delete). A card for a priced call waiting for spending approval shows the approval card. `/?tool=video` opens the video panel the same way (`source=topic|footage|youtube|motion`, `characters=a,b`, `ref=<picture>`, `series=`, `from=<video>`; see avf-video-from-topic). Character, game asset and 3D model still open their old forms |
 | `/videos` | Redirects to `/library?kind=video` with its filters (`series`, `q`, `style`, `sort`); only the old work-queue and unfinished-status filters (`?queue=…`, `?status=error` and the like) still open the old Videos list until they move to Jobs |
 | `/episodes/<id>` | One video. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity (a YouTube analysis episode has *Analysis*) |
 | `/create` | All creation types |
-| `/create/video` | Video tabs: Video, Video from a topic, Short from your footage, From YouTube, Motion-graphics film (`?kind=footage`, `?kind=youtube`, `?kind=motion`) |
+| `/create/video` | Redirects to `/?tool=video` (`?kind=footage`, `youtube` or `motion` picks the source) |
 | `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project). `/create/photo` now redirects to `/?tool=photo` |
 | `/projects`, `/projects/<id>`, `/projects/<id>/<tab>` | Projects; tabs Overview, Videos, Photos, Characters, Game assets, 3D models, Gallery |
 | `/projects/<id>/works/<workId>?detail=1` | One work: stages, live status, previews, approve/retry. Keep `?detail=1`: without it the address opens what the work made (its video, character, first output, or the current model of a 3D work), or the job in `/jobs` when there is no output yet |
@@ -171,28 +171,32 @@ The main product: a narrated video on any subject, 16:9 or 9:16, with script, vo
 
 Default to **vector** unless the user wants photoreal pictures. Vector-only features: line shape, side views, reverse angles, set dressing, 3D scene, bank characters. Raster-only: characters with a realistic look (`--card`).
 
-## Studio form (Create → Video → *Video from a topic*, `/create/video`)
+## Studio panel (`/?tool=video`)
 
-The form is a five-step wizard with *Back* and *Next* (step buttons at the top also work; every value is kept across steps): **1 Topic** (topic is required, series, platform preset), **2 Look** (the four motion modes, opening on *Fully animated* (realistic video); style pack, style hint and line style sit under the collapsed *Appearance and style options*), **3 Characters** (three paths: *Choose automatically* (default), *Pick from my characters*, *Create a new character* (opens `/characters?new=1`; the form's text is kept in the browser and restored when you come back, because a realistic look needs image generation that happens on the Characters page)), **4 Voice and length** (language, minutes, narrator voice, quality tier), **5 Summary** (topic, look, characters, language and length; collapsed *Model settings (advanced)* and *Budget and checks*; the *Write the script* button only appears here). Characters you do not pick on step 3 are not sent. A cost panel on the right updates live (per mode and per stage). Previewing an estimate starts nothing.
+The video panel opens beside the job feed (`/create/video`, `/tools/video` and `/episodes/new` redirect there). Four sources share one draft: *A topic*, *My own footage*, *A YouTube video*, *Text and graphics*. For a topic the visible rows are: what to tell, length (1, 3, 5 or 10 min), look (*Animated*, *Drawn*, *Realistic*), moving shots with an optional note, people, *Use your own picture as a scene*, style; everything else is under *Advanced*. *Animated* opens with *Key moments*, *Realistic* with *All*; *Drawn* has no moving-shots row. The clip amount is written on its own line and the total, time and breakdown sit under the button; a priced service that is not connected is said before you start. Text stays in the browser as a draft per project. After starting, a card joins the feed. An estimate starts nothing.
+
+Address fields (used once): `project`, `source` (`topic`, `footage`, `youtube`, `motion`; old `kind` works too), `example=1`, `characterId` / `characters` / `pick` (character or drawing ids), `ref` / `refs` (gallery picture ids; scenes of the video, or footage files when `source=footage`), `series`, `from=<video id>` (same settings and people, no topic or note), `again=<work id>&project=<id>` (everything, like the old form's retry).
 
 | Field | Notes |
 |---|---|
 | Topic (required) | Be concrete: subject, angle, audience. Real people, places and objects are drawn from online references |
-| Series | Picking an existing series copies the previous episode's settings and offers the series' characters first. Recent-series buttons apply settings only |
-| Platform preset (when created through the video work flow) | YouTube 16:9; YouTube Shorts / Instagram Reels / TikTok 9:16 (vertical, captions on, extra Short off) |
+| Series | Typing an existing series name copies the last episode's settings (they win over the project's); a drawn series also brings its characters |
+| Where it will be published | YouTube 16:9; YouTube Shorts / Instagram Reels / TikTok 9:16 (vertical, captions on, extra Short off) |
 | Style (CLI: style pack) | *Automatic* (cheap agent picks from 64 styles by topic), a style from the gallery, or *Custom* (art director designs from the style hint). The style fixes palette, drawing rules, line shape and a texture (paper, halftone, grain…). Same-style episodes can reuse each other's characters |
 | Style hint | Optional free text, e.g. "Ghibli-style watercolor" |
 | Line shape (advanced) | outline, flat, sketch, ink (vector only; default = the style's own) |
-| Bank characters | One presenter + up to 5 cast (vector). They are not redrawn and force their style. Series mascots join automatically |
-| Characters with a realistic look | Raster modes only, up to 4: they join the cast and become references in every frame. A character whose realistic look is only a draft (not approved) can be used if it has at least a front view; the form shows a warning because the character may vary between frames. Approval is optional |
+| People, *Drawn* | Characters that have a drawing: a narrator (*Who narrates?*) + up to 5 others. They are not redrawn and bring their style; drawings in different styles can't be mixed. Series mascots join automatically |
+| Pictures as scenes | Up to 6 gallery pictures, each with an optional "where should it appear?" note. Each fills at least one shot exactly as it is: not animated, not checked, no cost. CLI `--scene-image <gallery id>[=note]` (repeatable), MCP `episode_create.sceneImages`. In the shot list a picture can be put into or removed from one shot (episode actions `use-image {shotId, itemId}`, `remove-image {shotId}`) |
+| Moving shots | *All*, *Key moments* (share under *Advanced*, default 20 %; CLI `--clips`, MCP `aiClipRatio`) or *None*; the note says which shots move and how, up to 300 characters |
+| People, *Animated* and *Realistic* | Up to 4 characters with a realistic look: they join the cast and become references in every frame. A character whose realistic look is only a draft (not approved) can be used if it has at least a front view; the panel shows a warning because the character may vary between frames. Approval is optional |
 | Language | tr, en, es, pt-BR, de, fr, ar, hi, ja, id. Narration follows it |
-| Length | 1–20 min (default 3) |
+| Length | 1–20 min (panel default 1, CLI default 3) |
 | Narrator voice | ElevenLabs voices (George, Brian, Daniel, Alice, Matilda) or Gemini TTS (cheapest, timings estimated then aligned to the audio). Local macOS `say` if `YS_TTS_LOCAL=say` |
 | Quality tier | ultra (cheapest), economy (default), standard, premium; ranks media providers |
 | Budget cap ($) | Paid image/voice/video only. Production stops at the cap |
 | Vertical (9:16) | 1080×1920 canvas |
 | Burn subtitles | Off still writes `<id>.srt` |
-| Frame check (QA) | Draft and final review; also the identity check |
+| Frame check (QA) | Draft and final review; also the identity check. Always on for *Realistic* and when a character is picked |
 | Reality check | Keep drawings faithful to online references; off = only recognisability is required (stylised stories) |
 | Music / Sound effects / Vertical Short | Free, synthesized in code. SFX are vector-only |
 | Vector extras | Side view when walking (~$0.15–0.35 per character), reverse angle of rooms used ≥6 times (~$0.11 per room, max 3), set dressing (≤2 big period pieces per place, ~$0.05 each), 3D scene (experimental) |
@@ -307,7 +311,7 @@ Trash on an episode card or `episode_delete`: asks first, removes state, video, 
 
 # Footage Short, YouTube analysis, motion-graphics film
 
-All three are episodes created from `/create/video` tabs (or `?kind=footage|youtube|motion`). They reuse voice, timeline, render, package and Short stages. Redrawing and shot re-create are off for them.
+All three are episodes created from the Studio video panel (`/?tool=video&source=footage|youtube|motion`; sources *My own footage*, *A YouTube video*, *Text and graphics*). They reuse voice, timeline, render, package and Short stages. Redrawing and shot re-create are off for them.
 
 ## 1. Short from your footage (`kind=footage`)
 
@@ -396,7 +400,7 @@ Stages plan → build → review. One prompt for one simple object, optional sty
 CLI: `model3d new <project> --prompt "wooden treasure chest with brass bands" [--style-pack id] [--approve]`, `model3d run|approve <project> <work>`.
 
 ## Video from the same projects
-`/create/video` with a platform preset creates a `video` work linked to the episode, in the chosen project or in No project (no project is created automatically); the selected approved characters carry their style into the cast. Old auto-created video projects stay on disk, are hidden from the lists and their videos count as No project. *Place existing videos in projects* migration (target: No project) has preview/apply/undo.
+The Studio video panel (`/?tool=video`) creates a `video` work linked to the episode, in the chosen project or in No project (no project is created automatically); the selected approved characters carry their style into the cast. Old auto-created video projects stay on disk, are hidden from the lists and their videos count as No project. A gallery picture can become a scene of the video (`/?tool=video&ref=<itemId>`, several with `refs=a,b`; see avf-video-from-topic). *Place existing videos in projects* migration (target: No project) has preview/apply/undo.
 
 ## Project defaults for videos
 A project can hold video defaults: `PATCH /api/projects/<id>` `{defaults: {lang, voiceId, aspect, look}, defaultStylePackId, defaultCharacterIds}`; only the given fields change, `null` clears one, and a wrong value is refused as a whole with the old ones kept. A video created in that project takes every field its request leaves out (request > series' last episode > project > app default), the project's default style included: `episode_create` without `stylePack` uses it instead of `auto`. A broken field in a hand-edited project record is skipped, the others apply; characters are a suggestion for the form, not added by the server. The same `PATCH` takes `{cover: <galleryItemId>}` to pick the project card's cover (it must be a picture, image or SVG, linked to that project; anything else is refused with a message), or `{cover: null}` to go back to the newest pictures; No project has no cover. The project summary (`/api/projects?summary=1`) gives each project its newest four pictures (`images`, gallery pictures and video thumbnails) and the chosen `cover`.
@@ -540,7 +544,7 @@ Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank refere
 
 | Area | Tools |
 |---|---|
-| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aspect`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script`, `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
+| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aiClipRatio`, `aspect`, `sceneImages`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script`, `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
 | Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list` (`project: "none"`, `work`, `sort`), `gallery_get_image` |
 | Projects | `links_set` (add/remove productions to projects), `project_delete` (`mode: keep|with-works` required; ask the user) |
 | Works | `work_list`, `work_show`, `work_logs`, `work_create` (`startRun` false by default), `work_run`, `work_approve` (character steps: `select-main`, `redraw-main`, `generate-slots`, `redraw-slots`, `add-slot`, `accept-slot`, `approve`), `work_cancel`, `work_outputs` |
