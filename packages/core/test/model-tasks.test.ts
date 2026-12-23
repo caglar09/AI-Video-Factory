@@ -12,7 +12,6 @@ import {
   taskById,
   taskOfCapability,
   taskOfRole,
-  TOOL_FLOWS,
   TASK_GROUPS,
   TOOL_IDS,
   type AgentRole,
@@ -41,17 +40,9 @@ describe("görev tablosu", () => {
     }
   });
 
-  it("görev kimlikleri tektir ve akışlar yalnız tanımlı görevlere bağlanır", () => {
+  it("görev kimlikleri tektir ve görevler yalnız tanımlı araçları gösterir", () => {
     expect(new Set(MODEL_TASKS.map((t) => t.id)).size).toBe(MODEL_TASKS.length);
-    for (const tool of TOOL_IDS) {
-      for (const step of TOOL_FLOWS[tool]) {
-        if (step.task) {
-          const task = taskById(step.task)!;
-          expect(task, `${tool}/${step.key}`).toBeDefined();
-          expect(task.tools as readonly string[], `${tool}/${step.key}`).toContain(tool);
-        }
-      }
-    }
+    for (const task of MODEL_TASKS) for (const tool of task.tools) expect(TOOL_IDS, task.id).toContain(tool);
     expect(taskById("yok")).toBeUndefined();
   });
 

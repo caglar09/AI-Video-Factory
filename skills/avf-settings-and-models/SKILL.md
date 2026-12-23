@@ -1,6 +1,6 @@
 ---
 name: avf-settings-and-models
-description: Configure AI Video Factory: the Models and providers page (providers, OpenAI-compatible/OmniRoute, ACP agents, model catalog, task routing, per-agent models), keys and env, pricing, costs, rules, lessons. Use before the first run and when a model or provider is missing.
+description: Configure AI Video Factory: the Connections and Task models settings (providers, OpenAI-compatible/OmniRoute, ACP agents, model catalog, task routing, per-agent models), keys and env, pricing, costs, rules, lessons. Use before the first run and when a model or provider is missing.
 ---
 
 # Settings and model configuration

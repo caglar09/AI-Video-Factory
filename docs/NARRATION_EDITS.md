@@ -1,10 +1,10 @@
 # Reviewed narration edits and saved revisions
 
-The Script tab now requires an explicit impact review before saving narration. Leaving a text box no longer saves it. Unsaved narration prevents script approval until the draft is saved or reset. This is the first part of the precise-edit roadmap; a general shot inspector, label editor and selective regeneration planner are not implemented by this workflow.
+On the Studio's **Script**, **Edit** and film stops narration is edited in place and saved with an *Undo*; the earlier two-step impact review screen is gone. The preview, fingerprint and revision rules below still hold in the API. This is the first part of the precise-edit roadmap; a general shot inspector, label editor and selective regeneration planner are not implemented by this workflow.
 
-## Review and save
+## Save and impact
 
-Edit an unapproved scene, select **Review edit impact**, then **Save reviewed change**. The preview shows:
+An impact preview (`POST …/edits`, type `preview`) reports:
 
 - The scene whose voice record will be invalidated and other scene voice records that remain available.
 - The edited scene and following scenes whose absolute timing may change, plus the edited scene's existing shot IDs.
@@ -20,7 +20,7 @@ The preview contains a fingerprint of the full persisted episode. The Studio sen
 
 ## Undo a saved revision
 
-The latest edit pointer is a small optional field in episode state. **Review undo of last narration edit** loads the old narration on demand. **Restore saved previous revision** restores the exact episode state captured before that edit, including prior voice records and completion markers. The pointer survives a Studio restart and can step back through consecutive unchanged edit revisions.
+The latest edit pointer is a small optional field in episode state. *Undo* restores the exact episode state captured before that edit, including prior voice records and completion markers. The pointer survives a Studio restart and can step back through consecutive unchanged edit revisions.
 
 Undo requires the current episode fingerprint to match the saved edit's resulting state. Any intervening production or metadata change prevents undo; it cannot roll back paid production that has since occurred. It does not remove media files, edit history, the ledger or the separate research register. A corrupt or cross-episode revision is rejected. The previous snapshot must also contain the edited scene, even if its recorded hashes agree. These hashes detect inconsistent records; they are not independent signatures.
 

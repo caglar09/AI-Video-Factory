@@ -14,7 +14,7 @@ pnpm.cmd ys episode audit-voice EPISODE_ID
 
 Missing records can be audited as findings. An absent script produces a failed audit. The command exits nonzero for failed or incomplete measurement, while a complete audit can still contain advisory findings and skipped checks. The panel exposes every scene's checks and supports 20 scenes per page, a source audio player and a JSON download.
 
-The script tab compares four forms without rewriting any of them:
+The voice audit card (Script and Edit stops) compares four forms without rewriting any of them:
 
 | Form | Evidence |
 | --- | --- |

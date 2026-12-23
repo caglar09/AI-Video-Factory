@@ -145,7 +145,7 @@ describe("ACP ile yapılandırılmış çağrı", () => {
   });
 
   it("tanımsız ajan, görsel desteklemeyen ajan ve sunulmayan model açık hatayla düşer", async () => {
-    expect(await errorText(runStructured(call, {}))).toBe('youtube-analyst: ACP agent "fake" is not set up (Models page)');
+    expect(await errorText(runStructured(call, {}))).toBe('youtube-analyst: ACP agent "fake" is not set up (Settings → Connections)');
     expect(await errorText(run({ image: false }, { images: [img] }).result)).toBe("youtube-analyst: Fake ACP does not accept images; pick a model that does for this agent");
     expect(await errorText(run({ config: true }, { model: "acp:fake:zz" }).result)).toBe("youtube-analyst (Fake ACP/zz): ACP error: ACP session/new: model not offered: zz");
   });

@@ -1,8 +1,11 @@
 # Changelog
 
-Releases are cut with `pnpm release`. The Studio shows an update banner when a newer GitHub release exists.
+Releases are cut with `pnpm release`. The Studio marks **Settings** with a dot when a newer GitHub release exists.
 
 ## Unreleased
+
+- **New Studio interface.** The menu is now Studio, Projects, Characters, Library, Jobs and Settings. **Studio** (`/`) holds the five tools (video, photo, character, game asset, 3D model) beside one feed of jobs; a video is a row of stops (Script, Cast, Preview, Done) with *Details and log*; the **Library** lists every output and finished video; **Jobs** shows progress, errors and logs; a project is a grid with its defaults; **Settings** has Connections, Task models, MCP, Pricing, Costs, Rules, Lessons and Developer tools. Removed: the old dashboard, the **+ Create** pages and their forms, the separate videos list, the episode page with its tabs, the global running-jobs strip and the header update banner (a dot on Settings and the settings menu show a new version). Old addresses (`/create/…`, `/videos`, `/episodes/<id>`, `/gallery`, `/models`, `/pricing`, project tabs and others) redirect permanently. Entries below that name those screens describe the interface at the time.
+- MCP `work_create` also accepts `maxCostUsd` as the spending limit of photo and character works (it was silently dropped and the call then failed with "a spending limit is required").
 
 - **Run `pnpm db:migrate` before using this version with `LEDGER=db`** (migration `0002_demonic_sheva_callister.sql` adds `cost_entries.price_known`); without it a paid call is made but its cost cannot be recorded, so the budget does not grow.
 - Spending approval: a paid call now needs a spending limit or a one-time approval of the shown estimate (Studio and CLI; MCP keeps requiring a limit). A service that does not report a price is shown as "price not reported", never as $0. An OpenAI-compatible service marked "paid" without an image, speech or video price is kept but stays off until you enter the price or choose "Price not reported".

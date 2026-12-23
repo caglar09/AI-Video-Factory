@@ -160,7 +160,7 @@ selected evidence, shot and position. Main/Short streams may be bound to canonic
 export identity; code preview remains the existing Remotion player and is not
 encoded-output evidence. Source revision invalidates quality reads without adding
 fields to authoritative episode state. Runtime agent/tool isolation is unchanged.
-See [Studio review workspace](STUDIO.md#review-playback-and-findings-together).
+See [Studio preview](STUDIO.md#preview).
 
 ```
 AI-Video-Factory/

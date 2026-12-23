@@ -5,11 +5,11 @@ description: Inspect, approve, repair, re-render and publish an AI Video Factory
 
 # Review, fix and publish an episode
 
-Open `/videos/<id>`. The **next-action panel** above the stage rail says what is waiting. The stops are Script, Cast, Preview and Done; *Details and log* holds cost, time and activity.
+Open `/videos/<id>`: it goes to the current stop, and the card above it says what is running or waiting. The stops are Script, Cast, Preview and Done; *Details and log* holds cost, time and activity.
 
 ## Script stop
-- Edit each scene's narration (editor per scene; *undo narration edit* exists). Press a scene row for its *Source* card (paste a link, *Add*; a changed sentence turns it yellow); *Rewrite from sources* re-writes the script from them (Claude usage, reopens approvals).
-- *Generate script* if none; *Script OK → Go to concept* approves; *Revoke approval* reopens.
+- Edit each scene's narration (editor per scene; *Undo* takes back the last saved edit). Press a scene row for its *Source* card (paste a link, *Add*; a changed sentence turns it yellow); *Rewrite from sources* re-writes the script from them (Claude usage, reopens approvals).
+- *Write the script* if there is none; *Script is good, go to the cast* approves; *Reopen the script* takes the approval back while the cast is not approved.
 - Footage and film episodes show their own edit/treatment here (see `avf-footage-youtube-film`).
 
 ## Cast stop (`/videos/<id>/cast`)
@@ -17,7 +17,7 @@ One card per person, place and thing: picture, kind, scene and, if it did not pa
 - A card that passed: *Change* (another candidate, or for a person a saved character) or *Redraw with a note* (only that one is drawn).
 - A card that failed the check: *Redraw* or *Use it anyway*; *What was it drawn from?* shows scores, references, attempts and defects. A missing candidate blocks approval and the card says what to do; warnings do not block it.
 - *Add something missing*: a person, place, thing or saved character. A name the script never mentions asks first. The director shows it in at least one shot, otherwise the Preview list says it is never seen.
-- *Look* (drawn ↔ realistic redraws the cast, asks first), *Motion shot* with a motion note (the card shows the clip cost as "at most"; the exact amount is asked later), *Try the motion* (one short clip), *Draw from real references* (drawn videos), *Back to the script*.
+- *Look* (drawn ↔ realistic redraws the cast, asks first), *How should it move?* (*All*, *Key moments*, *None*) with a motion note (the card shows the clip cost as "at most"; the exact amount is asked later), *Try the motion* (one short clip), *Draw from real references* (drawn videos), *Back to the script*.
 - *Cast is good, make the video* approves and locks the settings. A human rejection draws a new derived key; the shared library is never overwritten.
 
 ## Preview stop (`/videos/<id>/preview`)
@@ -34,7 +34,7 @@ The player, a shot strip under it (weak shots carry a warning mark) and, beside 
 The same actions outside the browser: MCP `episode_redraw` (`note` or `moving`), `episode_replan` (vector), `episode_approve`; CLI `pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3 [--note "…" | --moving on|off]`. *Leave it* and *Redo the voice* exist only in Studio.
 
 ## Done stop (`/videos/<id>/done`)
-- Player with a *Video / Vertical Short* switch and *Download video*, *Vertical Short* (or *Make a Short*), *Cover image*, *Subtitles*, *Share text*. *Ready for YouTube* has copy buttons (title, description, tags, Short title) and chapter buttons that seek the player.
+- Player with a *Video* / *Vertical Short* switch and *Download video*, *Vertical Short* (or *Make a Short*), *Cover image*, *Subtitles*, *Share text*. *Ready for YouTube* has copy buttons (title, description, tags, Short title) and chapter buttons that seek the player.
 - **Final check** (one line under the player): the finished file is measured by itself the first time the screen opens (free). Each finding is a time button that seeks. *Details* opens the full measurements (*Audit again*, report download), the style comparison (own style) and the quality issues. Averages, weak frames, lessons, script-doctor notes, times and sources are on **Details and log**.
 - **Small change**: captions, music, and for drawing videos sound effects and 3D scene. Flip any number, then *Apply changes* once: one job, one re-render. Captions/music/sfx re-render without new approval and cost nothing; the 3D switch reopens the timeline, render, Short and review and needs a new preview approval. A Short cannot be turned off here (CLI/API `set-short`).
 - *{n} shots did not come out moving* → *Try again* (draws those clips again; paid above the approved amount only after you approve).
@@ -45,7 +45,7 @@ The same actions outside the browser: MCP `episode_redraw` (`note` or `moving`),
 
 | Problem | Fix |
 |---|---|
-| A drawing looks wrong or off-model | Cast stop → Reject and redraw with a note, then re-run; for a rendered video use the preview note box |
+| A drawing looks wrong or off-model | Cast stop → *Redraw with a note*; for a rendered video use the preview note box |
 | A shot is boring, empty or cut off | Preview stop → select the shot → note about staging → *Redraw this shot* |
 | Narration wording or facts | Script stop edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
 | Wrong pronunciation | Script stop: the *Reads as* line under the scene (or select the word, *Fix how it's read*), *Save*, then *Redo the voice* |
@@ -54,7 +54,7 @@ The same actions outside the browser: MCP `episode_redraw` (`note` or `moving`),
 | Need another style | Create a new episode in the same series; do not mutate a rendered one |
 
 ## Delete
-Trash on an episode card or `episode_delete`: asks first, removes state, video, Short, thumbnail, srt, render cache, stills, sfx, music. Library drawings, shared asset cache and cost ledger stay. Refused while a job runs.
+*Delete* in a card's menu (Studio feed, Library, project page) or `episode_delete`: asks first, removes state, video, Short, thumbnail, srt, render cache, stills, sfx, music. Library drawings, shared asset cache and cost ledger stay. Refused while a job runs.
 
 ## Outputs on disk
 `.data/episodes/<id>/` has `<id>.mp4`, `<id>.short.mp4`, `<id>.jpg`, `<id>.srt`, `<id>.youtube.txt`.
