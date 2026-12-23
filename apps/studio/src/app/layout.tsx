@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { getI18n } from "../lib/locale";
 import { updateInfo } from "../lib/update";
-import { ActiveJobs } from "./active-jobs";
 import { LocaleProvider } from "./locale-provider";
 import { MainFrame } from "./main-frame";
 import { NavMenu } from "./nav-menu";
@@ -26,7 +25,6 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
             {t("nav.skipToContent")}
           </a>
           <NavMenu update={update.available} />
-          <ActiveJobs />
           <MainFrame>{children}</MainFrame>
         </LocaleProvider>
       </body>
