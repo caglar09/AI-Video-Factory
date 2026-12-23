@@ -43,3 +43,12 @@ These are optional. The user installs them from Studio → Developer tools or `p
 The application's `runStructured` agents are tool-free JSON producers with settings, plugins and skills isolated. Installing a skill in this coding environment does not load it into those agents. Keep that isolation. Runtime directing/reviewing uses the compact, project-owned policies in `packages/agents/src/motion-design.ts`, adapted from the runbooks above. Update their prompt-wiring tests when changing those policies.
 
 Do not claim that a runtime agent searched the registry, executed HyperFrames, read a skill or rendered an external project unless that operation actually ran. Automatic external-engine production requires explicit pipeline jobs, staged media, caching, cost/error handling and integration evidence. The existing HyperFrames exporter is a development fixture.
+
+<!-- t3o:rules:start — managed by t3-orchestration (scripts/rules.py). Keep the ids. -->
+## Project rules
+
+- R-001: Require a browser check only where it is needed (work that changes what a screen shows, checked once), not for every task or review.
+
+Decisions: `docs/decisions/README.md`. Before changing files, read the decisions whose scope
+matches them.
+<!-- t3o:rules:end -->

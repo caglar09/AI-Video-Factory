@@ -115,3 +115,5 @@ The README is English (`README.md`) with a Turkish copy (`README-TR.md`): when y
 - The budget cap is only for paid image/audio/video APIs (`ledger.spent` doesn't count "llm" entries). Claude agent calls may exceed the cap (user decision, 30 Oct); their costs are shown separately in Studio. So never stop a Claude call because of the cap.
 - Never run commands that make real API calls (spend money) unless the user asks. To check without spending: `pnpm ys plan`.
 - When editing files with a script, never pass text containing `$` as the replacement string of `String.prototype.replace` (`` $` ``, `$'` and `$&` are replacement patterns; this once pasted a copy of the whole file into a note). Use the Edit tool or `split(a).join(b)`.
+
+@AGENTS.md
