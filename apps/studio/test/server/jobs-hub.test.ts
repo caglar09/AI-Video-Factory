@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CHARACTER_BANK_ID, CharacterRepository, getInboxProject, ProjectRepo, STAGES, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { CHARACTER_BANK_ID, CharacterRepository, EpisodeRepo, getInboxProject, ProjectRepo, STAGES, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { lastChild, resetStudio } from "./fakes.ts";
@@ -813,6 +813,17 @@ describe("Stüdyo akışı (F10)", () => {
     vi.spyOn(CharacterRepository.prototype, "getIdentityCard").mockRejectedValue(new Error("disk"));
     const cardless = await dataLib.loadStudioData("tr");
     expect(cardless.characters.find((c) => c.id === ready.id)).toMatchObject({ state: "failed", usable: false });
+    // Çizim kütüphanesi, kendi stiller ve bölüm listesi okunamasa da panel açılır.
+    vi.restoreAllMocks();
+    const list = store.list.bind(store);
+    vi.spyOn(store, "list").mockImplementation(async (prefix: string) => {
+      if (prefix.startsWith("library/vector") || prefix.includes("style")) throw new Error("disk");
+      return list(prefix);
+    });
+    vi.spyOn(EpisodeRepo.prototype, "summaries").mockRejectedValueOnce(new Error("disk"));
+    const partial = await dataLib.loadStudioData("tr");
+    expect(partial.video.customs).toEqual([]);
+    expect(partial.characters.every((c) => !c.drawn)).toBe(true);
   });
 });
 
@@ -856,4 +867,70 @@ describe("bütün loglar (16)", () => {
     expect(body.items.find(({ id }) => id === work.id)).toMatchObject({ attempts: null });
     vi.restoreAllMocks();
   });
+});
+
+it("oyun işi: yalnız gönderilmiş öğede öğe öğe deneme ister; öğesiz ve hazır öğeli işte istemez", async () => {
+  resetStudio(); hubLib.resetJobsHubCache();
+  const projects = new ProjectRepo(server.store());
+  const project = await projects.create("Öğeler");
+  const failed = async (items?: { index: number; idempotencyKey: string; status: "done" | "submitted"; paidImageCostMicroUsd: number }[]) => {
+    const work = await projects.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", count: 1, names: ["a"], styleDescription: "düz" });
+    if (items) work.items = items;
+    work.lastError = { stage: "generate", message: "boom", at: "2026-12-22T09:00:00.000Z" };
+    await projects.saveWork(work);
+    return work.id;
+  };
+  const sent = await failed([{ index: 0, idempotencyKey: "s", status: "submitted", paidImageCostMicroUsd: 0 }]);
+  const ready = await failed([{ index: 0, idempotencyKey: "d", status: "done", paidImageCostMicroUsd: 0 }]);
+  const empty = await failed();
+  const hub = await hubLib.loadJobsHub("tr", "all", NOW);
+  const hubItem = (id: string) => hub.items.find((item) => item.id === id)!;
+  expect(hubItem(sent)).toMatchObject({ itemRetry: true });
+  expect(hubItem(ready)).not.toHaveProperty("itemRetry");
+  const feed = await feedLib.loadStudioFeed("tr", { project: project.id });
+  // Gönderilmiş ama sonuçlanmamış öğenin sonucu belirsizdir.
+  expect(feed.items.find((item) => item.id === sent)).toMatchObject({ unknownResult: true });
+  for (const id of [ready, empty]) {
+    const card = feed.items.find((item) => item.id === id)!;
+    expect(card).not.toHaveProperty("retryItems");
+    expect(card).not.toHaveProperty("unknownResult");
+  }
+});
+
+it("ana resim bekleyen karakter işinde yalnız galeride bulunan adaylar karta girer", async () => {
+  resetStudio(); hubLib.resetJobsHubCache();
+  const projects = new ProjectRepo(server.store());
+  const project = await projects.create("Adaylar");
+  const character = await new CharacterRepository(server.store()).create({ name: "Mina", description: "A" });
+  const candidate = await addGalleryItem(server.store(), new Uint8Array([9, 9]), { media: "image", mimeType: "image/png", characterIds: [character.id], tags: [], source: { kind: "character", projectId: project.id, workId: "w", stage: "generate" } });
+  const work = await projects.createWork(project.id, "character", { characterId: character.id, slots: [] });
+  work.input = { ...work.input, mainCandidates: [candidate.id, "gitti", 7] };
+  work.waitingFor = "main";
+  await projects.saveWork(work);
+  const feed = await feedLib.loadStudioFeed("tr", { project: project.id });
+  expect(feed.items.find((item) => item.id === work.id)!.mains).toEqual([{ id: candidate.id, key: candidate.key }]);
+});
+
+it("kayıtlı neden kartın cümlesiyle aynıysa ayrıntı yinelenmez", async () => {
+  resetStudio(); hubLib.resetJobsHubCache();
+  const projects = new ProjectRepo(server.store());
+  const project = await projects.create("Yineleme");
+  const work = await projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 });
+  work.lastError = { stage: "generate", message: "Üretim yarıda kaldı", at: "2026-12-22T09:00:00.000Z" };
+  await projects.saveWork(work);
+  const item = (await hubLib.loadJobsHub("tr", "all", NOW)).items.find((entry) => entry.id === work.id)!;
+  expect(item.error).toBe("Üretim yarıda kaldı");
+  expect(item).not.toHaveProperty("failureDetail");
+  expect(item.failureByLocale!.tr).not.toHaveProperty("detail");
+});
+
+it("içerik reddinde tarifi değiştirme eylemi işaretlenir", async () => {
+  resetStudio(); hubLib.resetJobsHubCache();
+  const projects = new ProjectRepo(server.store());
+  const project = await projects.create("Ret");
+  const work = await projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 });
+  work.lastError = { stage: "generate", message: "rejected", text: { key: "gw.fal.contentRejected" }, at: "2026-12-22T09:00:00.000Z" };
+  await projects.saveWork(work);
+  const hub = await hubLib.loadJobsHub("tr", "all", NOW);
+  expect(hub.items.find((item) => item.id === work.id)).toMatchObject({ failureRecipe: true, failureAction: "other-model" });
 });

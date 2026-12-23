@@ -469,6 +469,23 @@ describe("Stüdyo (/)", () => {
       expect(await studio({ tool: "video", ...query })).not.toHaveProperty("videoPrefill");
     }
   });
+
+  it("kayıtlı resim adresten panellere eklenir; önceki karakter işi dönüş isteğini korur", async () => {
+    const projects = new ProjectRepo(fake.store);
+    const project = await projects.create("Resimler");
+    const mira = await new CharacterRepository(fake.store).create({ name: "Mira", description: "Kısa saç" });
+    const work = await projects.createWork(project.id, "character", { characterId: mira.id });
+    const picture = await addGalleryItem(fake.store, new Uint8Array([7]), { media: "image", mimeType: "image/png", title: "Ref", source: { kind: "photo", projectId: project.id, workId: "w0", stage: "generate" }, characterIds: [], tags: [] });
+    (await import("../../src/lib/jobs-hub.ts")).resetJobsHubCache();
+
+    const again = await studio({ tool: "character", project: project.id, fromWork: work.id, return: "video" });
+    expect(again.characterPrefill).toMatchObject({ characterId: mira.id, returnTo: { target: { kind: "tool", tool: "video" } } });
+    expect((await studio({ tool: "character", photo: picture.id, ref: "yok" })).characterPrefill?.values).toMatchObject({ refs: [{ id: picture.id }] });
+    expect((await studio({ tool: "model3d", ref: picture.id })).model3dPrefill?.values).toMatchObject({ refs: [{ id: picture.id }] });
+    // Geçersiz karakter kimliği taşıyan iş sayfayı düşürmez.
+    const broken = await projects.createWork(project.id, "character", { characterId: "Bozuk Kimlik" });
+    expect(await studio({ tool: "character", project: project.id, fromWork: broken.id })).not.toHaveProperty("characterPrefill");
+  });
 });
 
 describe("Videolar sayfası (/videos)", () => {

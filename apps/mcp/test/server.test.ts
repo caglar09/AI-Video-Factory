@@ -566,6 +566,21 @@ describe("apps/mcp server and jobs", () => {
     }
   });
 
+  it("episode_run model ve servis seçimini yazar; süren bölümde reddeder", async () => {
+    await repo.save(makeState("ep-choice"));
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const args = { episodeId: "ep-choice", agentModels: { director: "claude-haiku-5-5" } };
+      expect((await conn.client.callTool({ name: "episode_run", arguments: args })).isError).toBeUndefined();
+      expect((await repo.load("ep-choice")).input.agentModels).toEqual({ director: "claude-haiku-5-5" });
+      const busy = await conn.client.callTool({ name: "episode_run", arguments: { episodeId: "ep-choice", providerId: "klip" } });
+      expect(busy.structuredContent).toMatchObject({ code: "api.busy" });
+      expect((await repo.load("ep-choice")).input.providerId).toBeUndefined();
+    } finally {
+      await conn.close();
+    }
+  });
+
   it("episode_approve handles candidate selection, gates, draftBelow force check, and startRun", async () => {
     await repo.save(
       makeState("ep-app", {
@@ -1224,7 +1239,7 @@ describe("apps/mcp server and jobs", () => {
       await repo.update("ep-edit", (s) => {
         s.input.motionMode = "mixed";
         s.shots![0]!.kind = "still_motion";
-        s.keyframes = { sh1: "assets/k.png" };
+        s.keyframes = { sh1: "assets/k.png" as never };
       });
       const redrawnWithNote = await conn.client.callTool({
         name: "episode_redraw",
@@ -1233,7 +1248,7 @@ describe("apps/mcp server and jobs", () => {
       expect(redrawnWithNote.isError).toBeUndefined();
       expect((await repo.load("ep-edit")).shots![0]!.imagePrompt).toContain("gökyüzü daha koyu");
       children.at(-1)!.emit("exit", 0, null);
-      await repo.update("ep-edit", (s) => { s.keyframes = { sh1: "assets/k.png" }; });
+      await repo.update("ep-edit", (s) => { s.keyframes = { sh1: "assets/k.png" as never }; });
       const moving = await conn.client.callTool({
         name: "episode_redraw",
         arguments: { episodeId: "ep-edit", shotIds: ["sh1"], moving: true },

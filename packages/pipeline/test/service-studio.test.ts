@@ -247,6 +247,43 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     expect(startJob).toHaveBeenCalledTimes(2);
   });
 
+  it("bank add: var olan karakter kaydına bağlanma kimliği doğrulanır", async () => {
+    const startJob = vi.fn(async (..._args: unknown[]) => ({}));
+    const deps = { store, allowedDirs: [], startJob };
+    const body = { name: "Ada", description: "Host", pack: "flat-explainer" };
+    await startBankCharacterAdd(deps, { ...body, characterId: "ada-1" });
+    expect(startJob.mock.calls[0]![2]).toContain("ada-1");
+    for (const bad of ["../x", "Ada", ""]) {
+      await expect(startBankCharacterAdd(deps, { ...body, characterId: bad })).rejects.toMatchObject({ ysHttpStatus: 400, text: { key: "api.bank.fields" } });
+    }
+    expect(startJob).toHaveBeenCalledOnce();
+  });
+
+  it("karakter işi bilinmeyen stil paketini açılışta reddeder", () => {
+    expect(() => validateWorkCreateInput("character", "p", { characterId: "mina", stylePackId: "yok" }, [fakeProvider({ id: "fake:a" })])).toThrow(expect.objectContaining({ text: expect.objectContaining({ key: "err.photo.stylePack" }) }));
+  });
+
+  it("sürdürürken servis seçimi: karakter ve referanslı fotoğraf işi, yalnız model değişimi, bozuk model alanı", async () => {
+    const project = await projectRepo.create("Retry kinds");
+    const providers = [fakeProvider({ id: "fake:t2i", capabilities: ["t2i"] }), fakeProvider({ id: "fake:ref", capabilities: ["i2i_multiref"] })];
+    const startJob = vi.fn(async (id: string) => ({ jobId: id }));
+    const deps = { store, providers, startJob };
+    const resume = (workId: string, extra: Record<string, unknown>) => createOrResumeProjectWork(deps, project.id, { workId, ...extra });
+    const inputOf = async (id: string) => (await projectRepo.getWork(project.id, id))!.input;
+
+    const character = await projectRepo.createWork(project.id, "character", { characterId: "mina" });
+    await resume(character.id, { providerId: "fake:ref" });
+    expect(await inputOf(character.id)).toMatchObject({ providerId: "fake:ref" });
+
+    const photo = await projectRepo.createWork(project.id, "photo", { prompt: "Cam", referenceItemIds: ["g1"] });
+    await expect(resume(photo.id, { providerId: "fake:t2i" })).rejects.toThrow();
+    await resume(photo.id, { providerId: "fake:ref" });
+    await resume(photo.id, { agentModels: { "art-director": "claude-haiku-5-5" } });
+    expect(await inputOf(photo.id)).toMatchObject({ providerId: "fake:ref", agentModels: { "art-director": "claude-haiku-5-5" } });
+
+    await expect(resume(photo.id, { agentModels: "hepsi" })).rejects.toMatchObject({ text: { key: "api.agentModel.invalid", params: { agent: "?" } } });
+  });
+
   it("enforces gallery image security rules including extension check before reading", async () => {
     const project = await projectRepo.create("Gallery Sec");
     const work = await projectRepo.createWork(project.id, "model3d", {});
@@ -1039,6 +1076,59 @@ describe("oyun varlığı: seçmeli onay ve tek tek yeniden çizim (F13)", () =>
     expect(work.approved.review).toBeTruthy();
     expect(work.waitingFor).toBeUndefined();
     await expect(act([0])).rejects.toMatchObject({ text: { key: "err.gameAsset.notWaiting" } });
+  });
+
+  it("toptan onay dışarıda bırakma işaretlerini siler; öğesiz iş de onaylanır", async () => {
+    const { repo, project, work, store } = await waiting();
+    const approve = () => handleProjectWorkAction({ store, getJob: () => undefined, startJob: vi.fn(async () => ({})) }, project.id, work.id, { gate: "review", approve: "review" });
+    const saved = (await repo.getWork(project.id, work.id))!;
+    saved.items![0]!.excluded = true;
+    await repo.saveWork(saved);
+    await approve();
+    expect((await repo.getWork(project.id, work.id))!.items!.some((item) => item.excluded)).toBe(false);
+    const empty = (await repo.getWork(project.id, work.id))!;
+    delete empty.items;
+    delete empty.approved.review;
+    empty.waitingFor = "review";
+    await repo.saveWork(empty);
+    await approve();
+    expect((await repo.getWork(project.id, work.id))!.approved.review).toBeTruthy();
+  });
+
+  it("seçmeli onay: çalışan iş, arada silinen iş ve öğesiz kayıt reddedilir", async () => {
+    const { repo, project, work, store, act } = await waiting();
+    const running = { store, getJob: () => ({ jobId: "j", episodeId: work.id, label: "x", status: "running" as const, startedAt: "t", log: [] }), startJob: vi.fn(async () => ({})) };
+    await expect(handleProjectWorkAction(running, project.id, work.id, { action: "approve-items", indices: [0] })).rejects.toMatchObject({ ysHttpStatus: 409 });
+    const stored = (await repo.getWork(project.id, work.id))!;
+    const getWork = vi.spyOn(ProjectRepo.prototype, "getWork");
+    getWork.mockImplementationOnce(async () => stored).mockImplementationOnce(async () => null);
+    await expect(act([0])).rejects.toMatchObject({ ysHttpStatus: 404 });
+    getWork.mockRestore();
+    delete stored.items;
+    await repo.saveWork(stored);
+    await expect(act([0])).rejects.toMatchObject({ text: { key: "err.gameAsset.selection" } });
+  });
+
+  it("yeniden çizim için açılan iş arada okunamazsa eldeki kayıtla sürdürülür", async () => {
+    const { repo, project, work, store } = await waiting();
+    const startJob = vi.fn(async () => ({}));
+    const real = ProjectRepo.prototype.getWork;
+    let reopened = false;
+    const getWork = vi.spyOn(ProjectRepo.prototype, "getWork").mockImplementation(async function (this: ProjectRepo, projectId, workId) {
+      const found = await real.call(this, projectId, workId);
+      // Yeniden açma kaydedildikten sonraki ilk okuma boş döner.
+      if (found && !found.waitingFor && !reopened) {
+        reopened = true;
+        return null;
+      }
+      return found;
+    });
+    const result = await createOrResumeProjectWork({ store, providers: [], startJob }, project.id, { workId: work.id, retryItems: [1] });
+    getWork.mockRestore();
+    expect(reopened).toBe(true);
+    expect(result.work.id).toBe(work.id);
+    expect(startJob).toHaveBeenCalledOnce();
+    expect((await repo.getWork(project.id, work.id))!.items![1]!.redraw).toBe(true);
   });
 
   it("incelemede yeniden çizilecek öğeyi işi açarak sıraya koyar", async () => {

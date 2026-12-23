@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CharacterIdentityCard, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS } from "@ys/core";
-import { addGalleryItem, CharacterRepository, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { addGalleryItem, CharacterRepository, EpisodeRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore } from "@ys/storage";
 
 /** FFmpeg çalıştırılmaz: sahte execFile istenen çıktı dosyasını yazar. */
@@ -23,7 +23,6 @@ vi.mock("@ys/pipeline", async () => ({
 }));
 
 const { episodeCommand, positive, renderDemo } = await import("../src/episode.ts");
-const { EpisodeRepo } = await import("@ys/pipeline/service");
 
 type Pipeline = Parameters<typeof episodeCommand>[0];
 
@@ -698,5 +697,27 @@ describe("episode redraw", () => {
     await expect(episodeCommand(h.pipeline, "redraw", "e1", { shots: "s1-sh1" })).rejects.toThrow("depo gerekli");
     expect((await load()).keyframes).toEqual({ "s1-sh1": "assets/k.png" });
     expect(h.calls.run).toEqual([]);
+  });
+});
+
+describe("episode run --provider / --models", () => {
+  it("depo olmadan ve bozuk JSON ile çalıştırmaz", async () => {
+    const { pipeline, calls } = fakePipeline();
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-cli-run-")));
+    await expect(episodeCommand(pipeline, "run", "e1", { provider: "klip" })).rejects.toThrow("depo gerekli");
+    await expect(episodeCommand(pipeline, "run", "e1", { models: "{bozuk" }, store)).rejects.toMatchObject({ text: { key: "api.badJson" } });
+    expect(calls.run).toEqual([]);
+  });
+
+  it("seçimi sürdürmeden önce bölüme yazar", async () => {
+    const { pipeline, calls } = fakePipeline([base()]);
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-cli-run-")));
+    const repo = new EpisodeRepo(store);
+    await repo.save(base());
+    const providers = [{ id: "klip", capabilities: ["i2v"] }] as never;
+    await episodeCommand(pipeline, "run", "e1", { provider: "klip", providers }, store);
+    await episodeCommand(pipeline, "run", "e1", { models: '{"director":"claude-haiku-5-5"}', providers }, store);
+    expect((await repo.load("e1")).input).toMatchObject({ providerId: "klip", agentModels: { director: "claude-haiku-5-5" } });
+    expect(calls.run).toHaveLength(2);
   });
 });

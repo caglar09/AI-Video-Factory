@@ -2414,3 +2414,12 @@ describe("harcama onayı: Stüdyo uçları", () => {
     expect((await load(id)).input).toMatchObject({ providerId: "fake:v1", fallbackProviderIds: ["fake:v2"] });
   });
 });
+
+describe("bölüm eylemi: başka modelle dene", () => {
+  it("kurulu olmayan klip servisiyle sürdürmeyi reddeder", async () => {
+    await saveEpisode("ep-model");
+    const response = await act("ep-model", { type: "resume", providerId: "yok:i2v" });
+    expect(response.ok).toBe(false);
+    expect((await response.json() as { error: string }).error).toContain("yok:i2v");
+  });
+});
