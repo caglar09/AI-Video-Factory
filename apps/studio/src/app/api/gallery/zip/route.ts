@@ -42,7 +42,8 @@ async function characterFiles(id: string): Promise<ZipEntry[] | undefined> {
   const repository = new CharacterRepository(store());
   const character = await repository.get(id).catch(() => null);
   if (!character) return undefined;
-  const card = await repository.getIdentityCard(id).catch(() => null);
+  // Kimlik `get`ten geçti; kart okunamazsa `getIdentityCard` null verir.
+  const card = await repository.getIdentityCard(id);
   const slots = card ? cardSlotsOf(card) : [];
   const items = await readGalleryItems(store(), [...slots.map((slot) => slot.itemId), ...(slots.length ? [] : character.referenceItemIds)]);
   const folder = safePart(character.name, id);

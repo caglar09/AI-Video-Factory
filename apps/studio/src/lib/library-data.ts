@@ -4,6 +4,7 @@ import {
   CharacterRepository, galleryEntries, isAutoVideoProject, isListedProject, libraryIdOf, membershipIndex, ProjectRepo, readGalleryItems, seriesOf,
   type EpisodeSummary, type GalleryIndexItem, type Project,
 } from "@ys/pipeline/light";
+import { getJson } from "@ys/storage";
 import { characterSummary } from "./character-library";
 import type { Locale } from "./i18n";
 import { scanJobsCached } from "./jobs-hub";
@@ -89,10 +90,9 @@ export async function loadLibrary(locale: Locale, query: LibraryQuery): Promise<
       const ids = work ? visible(index.workProjects({ id: work.id, projectId: work.projectId })) : [];
       const title = episode.title || episode.input.topic;
       const at = episode.render.at;
-      const cast = [episode.input.presenter, ...(episode.input.bankCast ?? []), ...(episode.input.cardCharacters ?? [])].filter((id): id is string => Boolean(id));
       if (!inDays(at, query) || !inProject(ids) || !matches(`${title} ${episode.input.topic} ${seriesOf(episode) ?? ""}`, ids)) continue;
       if (query.style && episodeStyle(episode) !== query.style) continue;
-      if (query.character && !cast.includes(query.character) && !cast.includes(videoIdOf(characters.find((entry) => entry.id === query.character)) ?? "")) continue;
+      if (query.character && !(await castOf(episode.id)).some((id) => id === query.character || id === videoIdOf(characters.find((entry) => entry.id === query.character)))) continue;
       if (query.series && (query.series === "-" ? seriesOf(episode) : searchText(seriesOf(episode) ?? "") !== searchText(query.series))) continue;
       rows.push({
         uid: `video~${episode.id}`, at, title,
@@ -129,6 +129,12 @@ export async function loadLibrary(locale: Locale, query: LibraryQuery): Promise<
 }
 
 /** Karakterin video aracındaki kimliği: çizgi çiziminin kütüphane kimliği (bölüm girdisi karakteri bununla anar). */
+/** Videodaki karakterler: özet kadroyu taşımaz, o yüzden yalnız karakter süzgecinde bölüm durumu okunur. */
+async function castOf(id: string): Promise<string[]> {
+  const input = (await getJson<{ input?: { presenter?: string; bankCast?: string[]; cardCharacters?: string[] } }>(store(), `episodes/${id}/state.json`).catch(() => null))?.input;
+  return [input?.presenter, ...(input?.bankCast ?? []), ...(input?.cardCharacters ?? [])].filter((entry): entry is string => Boolean(entry));
+}
+
 function videoIdOf(character: SharedCharacter | undefined): string | undefined {
   const key = character?.vector?.bankKey ?? (character?.source.type === "bank" ? character.source.key : undefined);
   return key ? libraryIdOf(key) : undefined;
@@ -151,7 +157,7 @@ function itemEntry(item: GalleryItem | undefined, entry: GalleryIndexItem, proje
 }
 
 async function characterEntry(repo: CharacterRepository, character: SharedCharacter, at: string, projects: string[]): Promise<LibraryEntry> {
-  const card = await repo.getIdentityCard(character.id).catch(() => null);
+  const card = await repo.getIdentityCard(character.id);
   const ids = [...(card ? cardSlotsOf(card).map((slot) => slot.itemId) : []), ...character.referenceItemIds.slice(0, 1)];
   const keys = new Map((await readGalleryItems(store(), ids)).map((item) => [item.id, item.key]));
   const summary = characterSummary(character, card, { drawing: false, keyOf: (id) => keys.get(id) });

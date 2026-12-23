@@ -1104,9 +1104,16 @@ describe("Fotoğraf galerisi", () => {
     const searched = await html(GalleryPage({ searchParams: Promise.resolve({ q: "KIRMIZI", from: firstItem.createdAt.slice(0, 10), to: firstItem.createdAt.slice(0, 10), status: "completed" }) }));
     expect(text(searched)).toContain("Kırmızı bisiklet"); expect(text(searched)).toContain("Fotoğraf, projesiz");
     const { t, fmt } = await getI18n();
-    const nextPage = await html(<LibraryGrid items={[firstItem]} total={2} homes={new Map([[firstItem.id, "p1"]])} filters={{ offset: 0 }} projects={[]} characterOptions={["char-1"]} styleOptions={["ink"]} t={t} fmt={fmt} basePath="/library" />);
-    await html(<LibraryGrid items={[]} total={0} filters={{}} projects={[]} characterOptions={[]} styleOptions={[]} t={t} fmt={fmt} basePath="/library" />);
-    const previousPage = await html(<LibraryGrid items={[firstItem]} total={25} filters={{ offset: 24, projectId: "p1", characterId: "char-1", stylePack: "ink" }} projects={[]} characterOptions={["char-1"]} styleOptions={["ink"]} t={t} fmt={fmt} basePath="/projects/p1?kind=library" projectLocked />);
+    const nextPage = await html(<LibraryGrid items={[firstItem]} total={2} filters={{ offset: 0, projectId: "p1" }} characterOptions={["char-1"]} styleOptions={["ink"]} t={t} fmt={fmt} basePath="/projects/p1" />);
+    await html(<LibraryGrid items={[]} total={0} filters={{ projectId: "p1" }} characterOptions={[]} styleOptions={[]} t={t} fmt={fmt} basePath="/projects/p1" />);
+    const previousPage = await html(<LibraryGrid items={[firstItem]} total={25} filters={{ offset: 24, projectId: "p1", characterId: "char-1", stylePack: "ink" }} characterOptions={["char-1"]} styleOptions={["ink"]} t={t} fmt={fmt} basePath="/projects/p1?kind=library" />);
+    // Proje galerisi sekmesindeki kart türleri: video, ses, oyun varlığı (sığdırılmış resim), adsız resim.
+    const kinds = await html(<LibraryGrid items={[
+      { ...firstItem, id: "v1", media: "video", title: "Klip" }, { ...firstItem, id: "a1", media: "audio" },
+      { ...firstItem, id: "g1", title: undefined, source: { ...firstItem.source, kind: "game-asset" } }, { ...firstItem, id: "g2", title: "Altın", source: { ...firstItem.source, kind: "game-asset" } },
+      { ...firstItem, id: "i1", title: undefined },
+    ]} total={5} filters={{ projectId: "p1" }} characterOptions={[]} styleOptions={[]} t={t} fmt={fmt} basePath="/projects/p1" />);
+    expect(kinds).toContain("<video"); expect(kinds).toContain("object-contain"); expect(text(kinds)).toContain("Başlıksız çıktı");
     expect(nextPage).toContain("gallery"); expect(nextPage).toContain("offset=24");
     expect(previousPage).toContain("offset=0"); expect(previousPage).toContain("projectId=p1");
     expect(previousPage).toContain("char-1"); expect(previousPage).toContain("ink");
