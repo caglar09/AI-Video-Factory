@@ -150,6 +150,13 @@ describe("adresle dayanak ekleme", () => {
     expect(book.claims.at(-1)!.links).toHaveLength(1);
   });
 
+  it("aynı bağlantının ilişkisini günceller", async () => {
+    const f = await fixture();
+    await f.mutate(link("https://example.org/x"));
+    await f.mutate(link("https://example.org/x", { relation: "contradicts" }));
+    expect((await loadResearch(f.store, "e")).claims.at(-1)!.links).toMatchObject([{ relation: "contradicts" }]);
+  });
+
   it("eski sürümü, anlatımda olmayan cümleyi ve geçersiz adresi reddeder", async () => {
     const f = await fixture(), before = await loadResearch(f.store, "e");
     await expect(f.mutate(link("https://example.org/y"), before.revision - 1)).rejects.toThrow("değişti");
