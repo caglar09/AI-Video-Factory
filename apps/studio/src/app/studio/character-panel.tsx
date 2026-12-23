@@ -20,6 +20,7 @@ import { StilSatiri, type CustomStyleOption, type StyleSamples } from "../../ui/
 import { Anahtar } from "../../ui/kit/switch";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { Alan, postJson, SinirAlani, useEstimate } from "./panel-common";
+import { slotName } from "../../lib/character-steps";
 import type { StartedWork } from "./photo-panel";
 import type { CharacterPrefill, CharacterValues, StudioProject } from "./types";
 
@@ -30,12 +31,8 @@ const ANGLES = ["right", "left", "back"];
 export const FULL_SLOTS = [...ANGLES, ...CARD_EXPRESSIONS.map((_, i) => `expression-${i + 1}`), ...CARD_POSES.map((_, i) => `pose-${i + 1}`)];
 const LINES = ["outline", "flat", "sketch", "ink"] as const;
 
-/** Kutunun ekrandaki adı: yön, ifade ya da poz. */
-export function slotName(slot: string): MessageKey {
-  const [group, n] = slot.split("-") as [string, string | undefined];
-  const name = group === "expression" ? CARD_EXPRESSIONS[Number(n) - 1] : group === "pose" ? CARD_POSES[Number(n) - 1] : slot;
-  return `panels.character.slot.${name}` as MessageKey;
-}
+/** Kutu adları kurma ekranlarıyla ortaktır. */
+export { slotName };
 
 export const characterSlots = (values: Pick<CharacterValues, "set" | "slots">): string[] =>
   values.set === "full" ? [...FULL_SLOTS] : values.set === "angles" ? [...ANGLES] : FULL_SLOTS.filter((slot) => values.slots.includes(slot));

@@ -800,11 +800,13 @@ describe("Karakter detayı", () => {
     const id = "e".repeat(32);
     await libraryCharacter(id, "Ada", "flat-explainer");
     const result = await html(CharacterDetailPage({ params: Promise.resolve({ id }) }));
+    expect(text(result)).toContain("Çizgi video");
+    expect(result).toContain(`href="/?tool=video&amp;characterId=${id}"`);
+    // Kurma sayfası aynı karakterde ana resim adımını açar.
     const { default: CharacterBuildPage } = await import("../../src/app/characters/[id]/build/page");
-    expect(await html(CharacterBuildPage({ params: Promise.resolve({ id }) }))).toBe(result);
-    expect(text(result)).toContain("Çizgi görünümü hazır");
+    expect(text(await html(CharacterBuildPage({ params: Promise.resolve({ id }) })))).toContain("Ana resmi seç");
     const studio = await new CharacterRepository(fake.store).create({ name: "Taslak", description: "henüz çizilmedi" });
-    expect(await html(CharacterDetailPage({ params: Promise.resolve({ id: studio.id }) }))).toContain("Çizgi görünümü yok");
+    expect(await html(CharacterDetailPage({ params: Promise.resolve({ id: studio.id }) }))).toContain("Önce ana resmi seç");
     expect(await html(CharacterDetailPage({ params: Promise.resolve({ id: studio.id }), searchParams: Promise.resolve({ referenceFailed: "1" }) }))).toContain("Taslak");
     await expect(CharacterDetailPage({ params: Promise.resolve({ id: "missing-character" }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });

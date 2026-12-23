@@ -611,6 +611,15 @@ describe("üretim komutları", () => {
     expect(JSON.parse(defaulted.out).distinctive).toEqual([]);
   });
 
+  it("character edit adı ve tarifi ayrı ayrı değiştirir", async () => {
+    const { id } = JSON.parse((await cli("character", "create", "--name", "Mina", "--desc", "Short dark hair")).out) as { id: string };
+    expect(JSON.parse((await cli("character", "edit", id, "--name", "Mina K")).out)).toMatchObject({ name: "Mina K", description: "Short dark hair" });
+    expect(JSON.parse((await cli("character", "edit", id, "--desc", "")).out)).toMatchObject({ name: "Mina K", description: "" });
+    expect((await cli("character", "edit", id)).fail).toContain("character edit <karakter>");
+    expect((await cli("character", "edit")).fail).toContain("character edit <karakter>");
+    expect((await cli("character", "edit", "yok", "--name", "A")).code).toBe(1);
+  });
+
   it("character CLI validates a budgeted identity work and resumes an already completed work", async () => {
     const created = await cli("character", "create", "--name", "Mina", "--desc", "Short dark hair", "--distinctive", "blue jacket");
     const character = JSON.parse(created.out) as { id: string };
@@ -682,6 +691,9 @@ describe("üretim komutları", () => {
     // Bu işin kilidi tutuluyor: eylem uygulanmaz.
     const lock = await acquireLockForKey(store, `${project.id}/${workId}`, `projects/${project.id}/works/${workId}/lock`);
     expect((await cli("character", "approve", project.id, workId)).fail).toContain("şu an çalışıyor");
+    // Görünümü kabul etmek yalnız kartı değiştirir: çizim sürerken de yapılır.
+    const busyAccept = await cli("character", "accept", project.id, workId, "--slot", "back");
+    expect(busyAccept.code, busyAccept.fail).toBe(0);
     await lock();
     // Aynı karakterin başka işi çalışıyor.
     const other = await repo.createWork(project.id, "character", { characterId: character.id });
