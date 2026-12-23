@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MODEL_TASKS, type ModelTask, type RoutingSettings } from "@ys/core/model-tasks";
 import { RoutingView } from "../../src/app/settings/models/routing-view.tsx";
 import { assignGroup, markOf, modelLabel, paidChanges, paidState, setAllPaid, setOrder, type RoutingSummary } from "../../src/lib/routing-draft.ts";
-import { ToolFlow } from "../../src/ui/tool-flow.tsx";
 import { en, json, renderIn, tr } from "./fixtures.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -389,31 +388,5 @@ describe("Görev modelleri hesapları", () => {
     expect(markOf(data, task("image"), unknown, false, ["codex:gone"])).toBe("unknownBlocked");
     expect(markOf(data, task("image"), unknown, false)).toBe("unknown");
     expect(markOf(data, task("image"), unknown, true, ["codex:gone"])).toBe("unknown");
-  });
-});
-
-describe("ToolFlow", () => {
-  it("lists the steps of a tool with their models and local steps", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json(base())));
-    renderIn(<ToolFlow tool="video" />);
-    expect(await screen.findByText(/claude-opus-5-5/)).toBeTruthy();
-    expect(screen.getByText("Videoyu oluşturma")).toBeTruthy();
-    expect(screen.getAllByText("yerel kod, model gerekmez").length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/farklı modeller kullanıyor/).length).toBeGreaterThan(0);
-  });
-
-  it("görevde model yoksa iç işaret yerine açıklama gösterir", async () => {
-    const data = base();
-    data.tasks[0]!.model = "missing:story";
-    vi.stubGlobal("fetch", vi.fn(async () => json(data)));
-    renderIn(<ToolFlow tool="video" />);
-    expect(await screen.findByText(tr("route.unavailable"))).toBeTruthy();
-    expect(screen.queryByText("missing:story")).toBeNull();
-  });
-
-  it("keeps steps readable when the models cannot be loaded", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
-    renderIn(<ToolFlow tool="photo" />);
-    expect(await screen.findByText("Resim üretimi")).toBeTruthy();
   });
 });

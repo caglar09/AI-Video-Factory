@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { VideoWorkInput } from "@ys/core/video-presets";
 import { ACTIVITY_LIMIT, CharacterRepository, isShownProject, listGallery, liveLock, liveLockForKey, ProjectRepo, summarizeEpisode, workStatus, type EpisodeState, type WorkStatusInfo } from "@ys/pipeline/light";
-import { GameAssetForm } from "../../../../game-asset-form";
+import { GameAssetWorkView } from "./game-asset-work-view";
 import { isMissingEpisode } from "../../../../../lib/api";
 import { getI18n } from "../../../../../lib/locale";
 import { getJob, repo, store } from "../../../../../lib/server";
@@ -75,7 +75,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
   }
 
   if (work.kind === "model3d") return <WorkShell>{breadcrumb}{del(status.status === "running")}<WorkAlternateModelLink work={work} /><Model3dWorkView initialWork={work} initialJob={job} initialStatus={status} /></WorkShell>;
-  if (work.kind === "game-asset") return <WorkShell>{breadcrumb}{del(status.status === "running")}<WorkAlternateModelLink work={work} /><GameAssetForm initialWork={work} initialJob={job} initialStatus={status} /></WorkShell>;
+  if (work.kind === "game-asset") return <WorkShell>{breadcrumb}{del(status.status === "running")}<WorkAlternateModelLink work={work} /><GameAssetWorkView initialWork={work} initialJob={job} initialStatus={status} /></WorkShell>;
 
   const outputs = (await listGallery(storage, { sourceProjectId: id })).filter((item) => item.source.workId === work.id);
   return (
