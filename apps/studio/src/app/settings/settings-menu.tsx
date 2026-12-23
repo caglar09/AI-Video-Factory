@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { MessageKey } from "../../lib/i18n";
-import { CONNECTIONS_HREF, MODELS_HREF } from "../../lib/routes";
+import { CONNECTIONS_HREF, MCP_HREF, MODELS_HREF } from "../../lib/routes";
 import type { UpdateInfo } from "../../lib/update";
 import { useI18n } from "../locale-provider";
 
 /** Bağlantılar dışındaki sayfalar uzman ayarıdır; içerikleri aynen kalır (F26), Görev modelleri'ni F27 yeniler. */
 const ADVANCED: readonly (readonly [href: string, label: MessageKey])[] = [
   [MODELS_HREF, "shell.settings.models"],
+  [MCP_HREF, "shell.settings.mcp"],
   ["/settings/pricing", "nav.pricing"],
   ["/settings/costs", "nav.costs"],
   ["/settings/rules", "nav.rules"],

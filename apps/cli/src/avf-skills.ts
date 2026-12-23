@@ -2,15 +2,9 @@ import { cpSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { msg, trText } from "@ys/core";
+import { SKILL_AGENTS, type SkillAgent } from "@ys/pipeline/service";
 
-/** Ajanların skill dizinleri (kullanıcı düzeyi ve proje düzeyi); yollar her ajanın güncel belgesinden. */
-export const SKILL_AGENTS = {
-  claude: { user: [".claude", "skills"], project: [".claude", "skills"] },
-  codex: { user: [".agents", "skills"], project: [".agents", "skills"] },
-  opencode: { user: [".config", "opencode", "skills"], project: [".opencode", "skills"] },
-  antigravity: { user: [".gemini", "config", "skills"], project: [".agents", "skills"] },
-} as const;
-export type SkillAgent = keyof typeof SKILL_AGENTS;
+export { SKILL_AGENTS, type SkillAgent };
 const AGENT_IDS = Object.keys(SKILL_AGENTS) as SkillAgent[];
 
 export interface AvfSkillsOptions {

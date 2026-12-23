@@ -11,7 +11,8 @@
     "./acp": "./src/acp-settings.ts",
     "./refresh": "./src/refresh-models.ts",
     "./model3d-glb": "./src/model3d-glb.ts",
-    "./service": "./src/service.ts"
+    "./service": "./src/service.ts",
+    "./mcp-commands": "./src/mcp-commands.ts"
   },
   "dependencies": {
     "@ys/agents": "workspace:*",

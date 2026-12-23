@@ -112,6 +112,7 @@ import { createYoutubeShorts } from "./youtube-shorts.ts";
 import type { CliJobView } from "./cli-jobs.ts";
 
 export * from "./cli-jobs.ts";
+export * from "./mcp-status.ts";
 export * from "./gallery-upload.ts";
 export * from "./service-paths.ts";
 export * from "./service-studio.ts";
