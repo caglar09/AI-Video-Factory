@@ -13,6 +13,7 @@ import { toolsEn, toolsTr } from "./i18n/tools.ts";
 import { studioEn, studioTr } from "./i18n/studio.ts";
 import { charactersEn, charactersTr } from "./i18n/characters.ts";
 import { libraryViewEn, libraryViewTr } from "./i18n/library-view.ts";
+import { resultEn, resultTr } from "./i18n/result.ts";
 
 export const LOCALES = ["tr", "en"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -27,6 +28,7 @@ const tr = {
   ...studioTr,
   ...charactersTr,
   ...libraryViewTr,
+  ...resultTr,
   ...shellTr,
   "form.bank.packFilter": "Stile göre filtrele", "form.bank.lineFilter": "Çizgi biçimine göre filtrele (gelişmiş)",
   "form.bank.limit": "Bir sunucu ve en fazla {n} ek karakter seçebilirsiniz. Seçimler arama ve sayfa değişince korunur.", "form.bank.manage": "Karakter kütüphanesini aç", "form.bank.selected": "Seçilen karakterler ({n})", "form.bank.noneSelected": "Galeriden bir sunucu veya kadro karakteri seçin.", "form.bank.clear": "Seçimleri temizle", "form.bank.removeSelected": "{name} seçimini kaldır", "form.bank.draftWarning": "Gerçekçi görünüm onaysız; bu karakter videoda seçilebilir ama tutarlılık garanti edilmez.", "form.bank.drawingMissing": "Çizgi görünümü gereken karakterler", "form.bank.createDrawing": "Gerçekçi görünümden çizgi görünümü üret",
@@ -1617,6 +1619,7 @@ const en: Record<MessageKey, string> = {
   ...studioEn,
   ...charactersEn,
   ...libraryViewEn,
+  ...resultEn,
   ...shellEn,
   "modelPicker.title": "Model settings",
   "modelPicker.provider": "Media provider / model",

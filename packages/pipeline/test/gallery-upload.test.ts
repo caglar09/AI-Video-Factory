@@ -64,6 +64,19 @@ describe("storeGalleryUpload", () => {
     expect((await storeGalleryUpload(store as never, { name: "a.jpeg", bytes: await jpeg(2, 2), projectId: "projesiz" })).source.projectId).toBe("projesiz");
   });
 
+  it("kaynak çıktı verilince kayıt ondan türemiş yazılır; olmayan ya da bozuk kaynak 404 (F11)", async () => {
+    const store = new FakeStore();
+    const parent = await storeGalleryUpload(store as never, { name: "model.png", bytes: await png(4, 4) });
+    expect((await storeGalleryUpload(store as never, { name: "aci.png", bytes: await png(5, 5), parentId: parent.id })).parentId).toBe(parent.id);
+    for (const parentId of ["00000000-0000-4000-8000-000000000000", "../x"]) {
+      const error = (await storeGalleryUpload(store as never, { name: "aci.png", bytes: await png(6, 6), parentId }).catch((e: unknown) => e)) as Error & { ysHttpStatus?: number };
+      expect([isLocalizedError(error) && error.text.key, error.ysHttpStatus]).toEqual(["api.upload.parentMissing", 404]);
+    }
+    const broken = { ...store, get: async () => { throw new Error("disk"); } };
+    const error = await storeGalleryUpload(Object.assign(new FakeStore(), { get: broken.get }) as never, { name: "aci.png", bytes: await png(6, 6), parentId: parent.id }).catch((e: unknown) => e as Error);
+    expect(isLocalizedError(error) && error.text.key).toBe("api.upload.parentMissing");
+  });
+
   it("proje verilince o projenin üyesidir", async () => {
     const store = new FakeStore();
     const project = await new ProjectRepo(store as never).create("Ada");
