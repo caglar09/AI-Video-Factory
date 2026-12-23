@@ -133,7 +133,7 @@ describe("fixesView", () => {
   });
 
   it("ses bulgusunu sahneye, iddiayı senaryoya bağlar ve ses denetiminin durumunu söyler", async () => {
-    const voice: SceneVoice = { key: "v.wav", mimeType: "audio/wav", durationMs: 2000, words: [{ word: "Anlatım", startMs: 0, endMs: 400 }], text: "Anlatım", spoken: "Anlatım", estimatedTiming: false };
+    const voice: SceneVoice = { key: "v.wav", mimeType: "audio/wav", durationMs: 2000, words: [{ text: "Anlatım", startMs: 0, endMs: 400 }], text: "Anlatım", spoken: "Anlatım", estimatedTiming: false };
     const store = new MemStore();
     await store.put(voice.key, new Uint8Array([1]));
     const s = state({ voice: { s2: voice }, script: { scenes: [scene("s2")] }, shots: undefined });

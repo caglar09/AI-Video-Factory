@@ -412,7 +412,7 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `episode_run`: ayrık bir CLI çalışması başlatır (`--until`, `--from`, `--only`); bölüm meşgulse (`episodeBusy`) reddeder. `from` veya `only` kullanımı ilgili aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). İsteğe bağlı `wait` (üst sınırlı) saniyesi boyunca durumu izler ve istemci `progressToken` gönderdiyse `notifications/progress` yollar.
   - `episode_approve`: konsept adayı seçer ve `script`, `concept` veya `preview` kapılarını onaylar (`draftBelow` sahneleri varken `preview` onayı için açık `force: true` gerekir; isteğe bağlı `wait`).
   - `episode_replan`: vektör çekimleri yapımcı notuyla yeniden oluşturur (`shotIds`, `note`, isteğe bağlı `wait`).
-  - `episode_redraw`: seçilen çekimleri yeni tohumla yeniden çizer (`shotIds`, isteğe bağlı `wait`).
+  - `episode_redraw`: seçilen çekimleri yeni tohumla yeniden çizer (`shotIds`; Animasyon, karışık ve durağan bölümlerde isteğe bağlı `note`, ya da çizmeden hareketli/sabit yapmak için `moving`; isteğe bağlı `wait`).
   - `episode_edit_narration`: senaryo onayından önce sahne anlatımını düzenler (`sceneId`, `narration`, isteğe bağlı `fingerprint`).
   - `episode_rewrite_script`: toplanan kaynaklarla senaryoyu yeniden yazar (senaryo yazarına isteğe bağlı `note`, isteğe bağlı `wait`).
   - `episode_set_lang`: senaryoyu başka dilde yeniden yazar (`lang`); hikâye ve elle yazılan okunuşlar kalır; senaryo onaylandıktan sonra reddeder (isteğe bağlı `wait`).

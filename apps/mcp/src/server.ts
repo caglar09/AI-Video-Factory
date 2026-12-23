@@ -1046,20 +1046,22 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
   server.registerTool(
     "episode_redraw",
     {
-      description: "Redraw selected shots with a new seed via dispatchEpisodeAction and run the episode.",
+      description: "Redraw selected shots with a new seed and run the episode. note (max 300 characters, animated/mixed/still episodes only; use episode_replan for vector) tells what should change. moving true/false instead makes the shots moving or still without redrawing them; a new clip may be paid and waits for cost approval above the approved amount. note and moving cannot be combined.",
       inputSchema: {
         episodeId: z.string(),
         shotIds: z.array(z.string()),
+        note: z.string().max(300).optional(),
+        moving: z.boolean().optional(),
         wait: z.number().optional(),
       },
     },
     (args, extra) =>
       runTool(async () => {
         if (!args.shotIds.length) throw new LocalizedError(msg("mcp.action.badShots"));
-        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, {
-          type: "redraw",
-          shotIds: args.shotIds,
-        });
+        if (args.moving !== undefined && args.note !== undefined) throw new LocalizedError(msg("mcp.action.noteAndMoving"));
+        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, args.moving === undefined
+          ? { type: "redraw", shotIds: args.shotIds, note: args.note }
+          : { type: "set-shot-motion", shotIds: args.shotIds, moving: args.moving });
         const job = deps.jobs.get(args.episodeId);
         const waitResult = await waitForEpisodeRun(deps, [args.episodeId], args.wait, extra as ProgressExtra, locale);
         return { ok: true, episodeId: args.episodeId, job, ...(waitResult ?? {}) };

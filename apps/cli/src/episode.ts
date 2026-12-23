@@ -1,4 +1,4 @@
-import { applyModelChoice, EpisodeRepo, withCliCancellation } from "@ys/pipeline/service";
+import { applyModelChoice, dispatchEpisodeAction, EpisodeRepo, withCliCancellation } from "@ys/pipeline/service";
 import { clashesWithRealistic, inputForLook, LineStyle, LocalizedError, msg, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS, VideoLook } from "@ys/core";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -72,8 +72,11 @@ export interface EpisodeArgs {
   pick?: string;
   /** Alt komutun üçüncü konumsal değeri (set-lang: dil). */
   value?: string;
-  /** rewrite-script: yapımcı notu. */
+  /** rewrite-script ve redraw: yapımcı notu. */
   note?: string;
+  /** redraw: virgüllü çekim kimlikleri; `moving` "on" hareketli, "off" sabit yapar (yeniden çizmeden). */
+  shots?: string;
+  moving?: string;
   vertical?: boolean;
   short?: boolean;
   /** Footage modu: kaynak video ve resim yolları, Short süresi (sn), yazılar. */
@@ -117,6 +120,23 @@ export async function episodeCommand(
       printSummary(state);
       console.log(`Konuşma denetimi: ${state.voiceAudit!.status}, ${state.voiceAudit!.findingsCount} bulgu`);
       if (state.voiceAudit?.status !== "complete") throw new Error("Konuşma denetimi tamamlanamadı; rapordaki atlanan ve başarısız kontrolleri inceleyin.");
+      return;
+    }
+    case "redraw": {
+      const shotIds = (args.shots ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+      const usage = "Kullanım: episode redraw <id> --shots s1-sh1,s2-sh1 [--note \"...\" | --moving on|off]";
+      if (!id || !shotIds.length || (args.moving !== undefined && (!["on", "off"].includes(args.moving) || args.note !== undefined))) throw new Error(usage);
+      if (!store) throw new Error("depo gerekli");
+      // Stüdyo ve MCP ile aynı eylem; iş ayrı süreç yerine burada koşar. Çalışan bir iş varsa bölüm kilidi reddeder.
+      await dispatchEpisodeAction({
+        store,
+        repo: new EpisodeRepo(store),
+        isBusy: async () => false,
+        startJob: async () => printSummary(await withCliCancellation((signal) => pipeline.run(id, { signal }))),
+        cancelJob: () => {},
+      }, id, args.moving === undefined
+        ? { type: "redraw", shotIds, note: args.note }
+        : { type: "set-shot-motion", shotIds, moving: args.moving === "on" });
       return;
     }
     case "rewrite-script": {
@@ -324,7 +344,7 @@ export async function episodeCommand(
       return;
     }
     default:
-      throw new Error("Kullanım: episode new|run|show|preview|approve|approve-cost|select|audit|shorts");
+      throw new Error("Kullanım: episode new|run|show|preview|redraw|approve|approve-cost|select|audit|shorts");
   }
 }
 
