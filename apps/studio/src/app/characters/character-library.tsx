@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { CharacterEntry, CharacterSummary } from "../../lib/character-library-types";
-import { characterBuildHref, characterHref, jobHref, toolHref, workDetailHref } from "../../lib/routes";
+import { characterBuildHref, characterHref, jobHref, toolHref } from "../../lib/routes";
 import { Dugme } from "../../ui/kit/button";
 import { Menu, type MenuItem } from "../../ui/kit/menu";
 import { useI18n } from "../locale-provider";
@@ -43,13 +43,13 @@ export function cardActions(entry: CharacterEntry): { primary?: CardPrimary; sec
   const canUse = summary.usable || summary.vector === "ready";
   // Yarım kalan iş aynı girdiyle sürer; onay bekleyen iş beklediği adımı açar.
   const primary: CardPrimary | undefined = work?.state === "error" || work?.state === "stopped" ? { type: "resume" }
-    : work?.state === "waiting" ? { type: "continue", href: workDetailHref(work.projectId, work.id) }
+    : work?.state === "waiting" ? { type: "continue", href: characterBuildHref(entry.id) }
       : canUse ? { type: "use" } : undefined;
   if (work?.state === "error") return { primary, secondary: { id: "why", href: jobHref({ job: work.id }) } };
   if (work?.state === "running") return { ...(primary ? { primary } : {}), secondary: { id: "job", href: jobHref({ job: work.id }) } };
   // Yalnız çizgi çizimi olan ya da eksik görünümlü karakterde foto görünümü akışı.
   const addLook = !work && ((summary.vector === "ready" && !summary.usable) || (summary.photo === "incomplete" && summary.missing > 0));
-  return { ...(primary ? { primary } : {}), ...(addLook ? { secondary: { id: "addLook", href: characterBuildHref(entry.id) } } : {}) };
+  return { ...(primary ? { primary } : {}), ...(addLook ? { secondary: { id: "addLook", href: characterBuildHref(entry.id, "views") } } : {}) };
 }
 
 /** "Kullan" menüsü: karakter seçili gelen araçlar. Fotoğraf ve oyun varlığı önden görünüm ister; videoda çizgi çizimi de yeter, panel görünümü karaktere göre açar. */

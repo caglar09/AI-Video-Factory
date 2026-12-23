@@ -81,6 +81,7 @@ Komutlar:
   photo new <proje> --prompt "..." [--budget <USD>] [--dry-run] [--mode variations|batch] [--count 3] [--batch-prompt "..."]... [--character id] [--ref itemId]...
   character list | create --name "..." --desc "..." | new <proje> --character <id> [--budget <USD>] [--slot id]... | run <proje> <iş>
                                     --slot verilirse adım adım: iki ana resim adayı, sonra yalnız seçilen kutular, sonra onay
+  character edit <karakter> [--name "..."] [--desc "..."]  Adı ve tarifi değiştirir (çizilmiş görseller kalır)
   character select <proje> <iş> --item <aday>       Ana resmi seçer (önden görünüm)
   character views <proje> <iş> --slot right --slot back...  Yalnız seçilen kutuları çizer
   character redraw <proje> <iş> [--slot id]... [--note "..."]  Kutuyu yeniden çizer (eski resim galeride kalır);
@@ -802,6 +803,12 @@ async function main(): Promise<void> {
       console.log(JSON.stringify(character, null, 2));
       return;
     }
+    if (positionals[1] === "edit") {
+      if (!positionals[2] || (values.name === undefined && values.desc === undefined)) throw new Error("Kullanım: character edit <karakter> [--name \"...\"] [--desc \"...\"]");
+      const character = await characters.update(positionals[2], { ...(values.name === undefined ? {} : { name: values.name }), ...(values.desc === undefined ? {} : { description: values.desc }) });
+      console.log(JSON.stringify(character, null, 2));
+      return;
+    }
     const runCharacter = async (projectId: string, workId?: string) => {
       const state = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && (!state || state.kind !== "character")) throw new Error(`Karakter işi bulunamadı: ${workId}`);
@@ -833,6 +840,8 @@ async function main(): Promise<void> {
     const characterAction = async (projectId: string, workId: string, body: CharacterWorkAction, then?: (first: Awaited<ReturnType<typeof applyCharacterWorkAction>>) => CharacterWorkAction) => {
       const state = await repo.getWork(projectId, workId);
       if (!state || state.kind !== "character") throw new Error(`Karakter işi bulunamadı: ${workId}`);
+      // Kabul yalnız kartı değiştirir: çizim sürerken de yapılır, iş kaydı yazılmaz (Stüdyo ile aynı kural).
+      if (body.action === "accept-slot") return applyCharacterWorkAction(store, state, body);
       if (await characterWorkRunning(store, String(state.input.characterId), { exceptWorkId: state.id })) throw new Error("Bu karakter için başka bir iş sürüyor; bitmesini bekleyin.");
       const release = await acquireLockForKey(store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`).catch((error: unknown) => {
         // Depo okuma hatası gibi LocalizedError olmayan durumlar testte üretilemez; olduğu gibi yükselir.
@@ -883,7 +892,7 @@ async function main(): Promise<void> {
     } else if (positionals[1] === "new") {
       if (!positionals[2] || !values.character) throw new Error("Kullanım: character new <proje> --character <id> [--budget <USD>]");
       await runCharacter(positionals[2]);
-    } else throw new Error("Kullanım: character list | create --name ... --desc ... | new <proje> --character <id> [--budget <USD>] [--slot id]... | run <proje> <iş> | select|views|redraw|add-view|accept|approve <proje> <iş> | approve-cost <proje> <iş>");
+    } else throw new Error("Kullanım: character list | create --name ... --desc ... | edit <karakter> | new <proje> --character <id> [--budget <USD>] [--slot id]... | run <proje> <iş> | select|views|redraw|add-view|accept|approve <proje> <iş> | approve-cost <proje> <iş>");
     return;
   }
   const run: RunOptions = {

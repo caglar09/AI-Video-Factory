@@ -78,9 +78,9 @@ export function characterHref(id: string): string {
   return `/characters/${encodeURIComponent(id)}`;
 }
 
-// Karakterin görünüm ekleme ve onay akışı (06, 07); F15'e kadar bugünkü karakter sayfasını açar.
-export function characterBuildHref(id: string): string {
-  return `${characterHref(id)}/build`;
+// Karakter kurma (06): adım verilmezse iş durumundan seçilir; onay (07) karakter sayfasındadır.
+export function characterBuildHref(id: string, step?: "describe" | "main" | "views"): string {
+  return withQuery(`${characterHref(id)}/build`, { step });
 }
 
 /** Yeni karakter kurmanın alanları: örnek fotoğraf ve çizgi çizimi formunun ön dolguları (başarısız denemenin bağlantısı). */

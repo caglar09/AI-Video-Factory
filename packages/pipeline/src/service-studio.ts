@@ -1065,7 +1065,8 @@ async function approveGameAssetItems(
 
 /**
  * Karakter işi eylemi (§7.4): karakter başına başlatma kilidi, sonra iş kilidi altında uygulanır; çizim gereken eylemde iş
- * süreci başlatılır. Aynı anda gelen ikinci istek 409 alır, çalışan iş değiştirilmez.
+ * süreci başlatılır. Aynı anda gelen ikinci istek 409 alır, çalışan iş değiştirilmez. Kusurlu görünümü kabul etmek
+ * (`accept-slot`) yalnız kartı değiştirir (yazım karşılaştırmalıdır): çizim sürerken de yapılır, iş kaydı yazılmaz.
  */
 async function runCharacterWorkAction(
   deps: { store: AssetStore; getJob: (id: string) => CliJobView | undefined; startJob: (workId: string, label: string, args: string[]) => Promise<unknown> },
@@ -1073,6 +1074,7 @@ async function runCharacterWorkAction(
   body: CharacterWorkAction,
 ): Promise<{ work: WorkState; job?: unknown; slotId?: string }> {
   const characterId = String(current.input.characterId);
+  if (body.action === "accept-slot") return { work: (await applyCharacterWorkAction(deps.store, current, body)).work };
   const releaseStart = await lockOr409(deps.store, `character-${characterId}`, `characters/${characterId}/job-start.lock`);
   try {
     if (deps.getJob(current.id)?.status === "running") throw busyError();
