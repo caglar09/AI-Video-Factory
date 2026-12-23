@@ -1227,8 +1227,7 @@ export async function dispatchEpisodeAction(
       const copy = voiceCopy(await episodes.load(id), action.voiceId);
       const projectId = await resolveProjectId(deps.store, action.projectId);
       // Araştırma defteri bölüm başınadır: kopya senaryoyla birlikte kaynaklarını ve iddia kararlarını da taşır.
-      const research = await loadResearch(deps.store, id);
-      if (research.sources.length || research.claims.length) await putJson(deps.store, researchKey(copy.id), research);
+      await putJson(deps.store, researchKey(copy.id), await loadResearch(deps.store, id));
       await persistAndStartEpisode(deps, copy, { projectId, stylePack: copy.input.stylePack, lineStyle: copy.input.lineStyle }, "job.produce", ["episode", "run", copy.id]);
       return { ok: true, ids: [copy.id] };
     }
