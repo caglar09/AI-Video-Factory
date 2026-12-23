@@ -12,7 +12,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const base: GameAssetValues = { names: ["Altın"], assetType: "icon", style: "auto", styleText: "", perItem: "1", characterIds: [], background: "#ff00ff", description: "", size: "256", padding: "2", extrude: "0", sheetSize: "2048", limit: "", model: "", backups: [] };
 const mira: StudioCharacter = { id: "mira", name: "Mira", state: "ready", usable: true, order: 0, image: "/c/mira.png" };
-const raw: StudioCharacter = { id: "ham", name: "Ham", state: "draft", usable: false, order: 1 } as StudioCharacter;
+const raw: StudioCharacter = { id: "ham", name: "Ham", state: "preparing", usable: false, order: 1 } as StudioCharacter;
 const other = STYLE_PACKS.find((p) => !["pixel", "watercolor", "comic-pop"].includes(p.id))!;
 
 let replies: (() => Response)[];
