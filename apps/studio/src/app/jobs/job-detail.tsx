@@ -97,7 +97,8 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
 
   const card = cardOf(item);
   const localizedFailure = item.failureByLocale?.[locale];
-  const failureDetail = localizedFailure?.detail ?? item.failureDetail;
+  // Seçili dilin kaydı varsa ayrıntısı da oradandır; yoksa öteki dilin ayrıntısı gösterilmez.
+  const failureDetail = localizedFailure ? localizedFailure.detail : item.failureDetail;
   const broken = card === "error" || card === "stopped";
   // Karakter bankasına çizimin iş kaydı yoktur; videosu silinmiş iş de sürdürülemez.
   const resumable = broken && item.draftReason !== "videoMissing" && (item.kind === "video" ? Boolean(item.episodeId) : Boolean(item.projectId));
@@ -128,7 +129,7 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
 
   /** "Ne oldu?" kutusundaki tek bağlantı: hatayı düzelten ekran. */
   const fix = !broken ? undefined
-      : item.failureAction === "connections"
+    : item.failureAction === "connections"
       ? { label: localizedFailure?.button ?? item.failureButton ?? t("job-failure.button.connections"), href: failed?.providerId ? `${CONNECTIONS_HREF}?service=${encodeURIComponent(failed.providerId)}` : CONNECTIONS_HREF }
       : item.failureAction === "models" ? { label: localizedFailure?.button ?? item.failureButton ?? t("job-failure.button.models"), href: TASK_MODELS_HREF }
       : item.failureAction === "approve-cost" ? { label: localizedFailure?.button ?? item.failureButton ?? t("job-failure.button.limit"), href: item.href }

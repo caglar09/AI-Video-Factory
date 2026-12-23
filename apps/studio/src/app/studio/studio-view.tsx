@@ -43,7 +43,7 @@ const PANEL = "sticky top-0 flex h-[calc(100dvh-61px)] min-w-[300px] flex-[0_1_3
  * başlayınca sayfa değişmez, akışa kart eklenir; araç ve proje adreste durur (`/?tool=photo&project=…`).
  */
 export function StudioView({ tool: firstTool, project: firstProject, projects, characters, samples, video = NO_CHOICES, prefill: firstPrefill, videoPrefill: firstVideoPrefill, characterPrefill: firstCharacter, gameAssetPrefill: firstGameAsset, model3dPrefill: firstModel3d, feed: firstFeed, now }: StudioViewProps & { feed: FeedData; now?: number }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const [tool, setTool] = useState(firstTool);
   const [project, setProject] = useState(firstProject);
@@ -109,7 +109,8 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
     } catch {
       if (!signal?.aborted) setFailed(true);
     }
-  }, [project, filter]);
+    // Kart yazıları sunucuda çevrilir: dil değişince akış yeniden istenir.
+  }, [project, filter, locale]);
   const first = useRef(true);
   useEffect(() => {
     if (first.current) { first.current = false; return; }

@@ -110,11 +110,12 @@ export function cardOf(item: FeedItem, t: Translate, locale: string, now: number
     const primary = waitingAction(item, t);
     return { ...base, ...(primary ? { primary } : { secondary: log }) };
   }
+  // Sonucu belirsiz öğe varken karttan sürdürülmez: seçim iş sayfasında yapılır.
+  if (item.kind === "game-asset" && item.unknownResult && (item.card === "stopped" || item.card === "error")) {
+    return { ...base, primary: { id: "open", label: t("studio.action.why"), href: item.href, look: "light" }, secondary: log };
+  }
   if (item.card === "stopped") return { ...base, primary: { id: "resume", label: t("studio.action.resume"), look: "light" }, secondary: log };
   if (item.card === "error") {
-    if (item.kind === "game-asset" && item.unknownResult) {
-      return { ...base, primary: { id: "open", label: t("studio.action.why"), href: item.href, look: "light" }, secondary: log };
-    }
     const primary = failureAction(item, t);
     return { ...base, ...(primary ? { primary } : {}), secondary: { id: "why", label: t("studio.action.why"), href: jobHref({ job: item.id }) } };
   }

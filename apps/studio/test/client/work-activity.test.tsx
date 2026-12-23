@@ -329,6 +329,18 @@ describe("work failure explanation and summary", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
+  it("toplu yeniden deneme sonucu belirsiz öğeyi göndermez", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => json({}));
+    vi.stubGlobal("fetch", fetchMock);
+    const game = (...statuses: string[]) => baseWork({ kind: "game-asset", items: statuses.map((status, index) => ({ index, idempotencyKey: `k${index}`, status, paidImageCostMicroUsd: 0 })) as WorkState["items"], lastError: { stage: "generate", message: "failed", at: "t" } });
+    renderIn(<WorkFailureSummary work={game("unknown", "pending")} status={{ status: "error", stage: "generate" }} />);
+    expect(screen.queryByRole("button", { name: tr("work.fail.retry") })).toBeNull();
+    cleanup();
+    renderIn(<WorkFailureSummary work={game("unknown", "failed", "pending")} status={{ status: "error", stage: "generate" }} />);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: tr("work.fail.retry") })); });
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body))).toEqual({ workId: game().id, retryItems: [1, 2] });
+  });
+
   it("handles WorkRetryButton error and non-Error rejection", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ error: "busy" }, 409)));
     renderIn(<WorkRetryButton projectId="p1" workId="w1" retryItems={[0]} />);

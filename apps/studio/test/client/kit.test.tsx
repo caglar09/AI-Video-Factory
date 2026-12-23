@@ -77,16 +77,22 @@ describe("Dugme ve Kart", () => {
 });
 
 describe("UstMenu", () => {
-  it("dar ekranda yatay menünün devamını sağ kenar gölgesiyle belli eder", () => {
+  it("menü taşarsa yalnız devamı olan kenar solar; taşmıyorsa hiçbiri", () => {
     renderIn(<UstMenu />);
-    expect(document.querySelector('[data-part="ust-menu"]')?.className).toContain("after:w-8");
-  });
-  it("sola kırpılan menüde kaydırınca sol kenar gölgesini gösterir", () => {
-    renderIn(<UstMenu />);
-    const header = document.querySelector('[data-part="ust-menu"]')!;
-    Object.defineProperty(header, "scrollLeft", { configurable: true, value: 20 });
+    const header = document.querySelector<HTMLElement>('[data-part="ust-menu"]')!;
+    expect(header.getAttribute("data-fade")).toBeNull();
+    let left = 0;
+    Object.defineProperty(header, "scrollLeft", { configurable: true, get: () => left });
+    Object.defineProperty(header, "clientWidth", { configurable: true, value: 390 });
+    Object.defineProperty(header, "scrollWidth", { configurable: true, value: 874 });
+    fireEvent(window, new Event("resize"));
+    expect(header.getAttribute("data-fade")).toBe("right");
+    left = 200;
     fireEvent.scroll(header);
-    expect(header.className).toContain("before:w-8");
+    expect(header.getAttribute("data-fade")).toBe("left right");
+    left = 484;
+    fireEvent.scroll(header);
+    expect(header.getAttribute("data-fade")).toBe("left");
   });
 
   it("etkin sayfayı ve yalnız sıfırdan büyük rozetleri gösterir", () => {

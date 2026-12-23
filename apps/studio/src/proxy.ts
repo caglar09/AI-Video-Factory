@@ -42,7 +42,8 @@ export function proxy(req: NextRequest) {
   if (!knownHost(host)) return NextResponse.json({ error: "Yalnız Stüdyo'nun kendi adresinden" }, { status: 403 });
   const stop = /^\/videos\/[^/]+\/([^/]+)$/.exec(req.nextUrl.pathname)?.[1];
   // Streaming, sayfa içindeki `notFound` sonrasında 200 gönderebilir; bilinmeyen durağı burada kesin 404 yap.
-  if (stop && stop !== "details" && !isStopId(stop)) return new NextResponse(null, { status: 404 });
+  // Boş gövde yerine uygulamanın "bulunamadı" sayfası 404 durumuyla gösterilir.
+  if (stop && stop !== "details" && !isStopId(stop)) return NextResponse.rewrite(new URL("/_not-found", req.url), { status: 404 });
   if (!req.nextUrl.pathname.startsWith("/api/")) return NextResponse.next();
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return NextResponse.next();
   const site = req.headers.get("sec-fetch-site");

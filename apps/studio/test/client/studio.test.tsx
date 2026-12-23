@@ -253,6 +253,12 @@ describe("Feed", () => {
     expect(calls("/api/projects/p1/works")).toHaveLength(0);
   });
 
+  it("durdurulmuş ve sonucu belirsiz oyun işi karttan sürdürülmez", () => {
+    feedOf([item({ kind: "game-asset", card: "stopped", unknownResult: true })]);
+    expect(screen.queryByRole("button", { name: "Devam et" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Nedenini gör" }).getAttribute("href")).toBe("/projects/p1/works/w1?detail=1");
+  });
+
   it("süren kartın süresi yerinde ilerler", async () => {
     vi.useFakeTimers({ now: NOW, toFake: ["setInterval", "clearInterval", "Date"] });
     feedOf([item({ card: "running", startedAt: ago(50), title: "Süren" })]);
@@ -476,6 +482,15 @@ describe("StudioView", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Bu videoyu kullanma hakkım var" }));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Videoyu incele" })));
     await waitFor(() => expect(screen.getByRole("article", { name: "Video yap" })).toBeTruthy());
+  });
+
+  it("dil sayfa yenilenmeden değişince akışı yeniden ister", async () => {
+    const page = (locale: "tr" | "en") => <LocaleProvider locale={locale}><StudioView projects={projects} characters={characters} feed={feed} /></LocaleProvider>;
+    const shown = render(page("tr"));
+    const asked = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("feed=1")).length;
+    const before = asked();
+    await act(async () => shown.rerender(page("en")));
+    expect(asked()).toBe(before + 1);
   });
 
   it("aynı sayfaya yeni dolguyla gelen bağlantı paneli yeniden doldurur", async () => {
