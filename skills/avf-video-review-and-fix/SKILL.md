@@ -1,6 +1,6 @@
 ---
 name: avf-video-review-and-fix
-description: Inspect, approve, repair, re-render and publish an AI Video Factory episode: the gates, the Shots review workspace, re-creating shots with a note, redrawing, switching captions/sfx/music/3D, replaying, outputs, deleting.
+description: Inspect, approve, repair, re-render and publish an AI Video Factory episode: the gates, the preview screen with its list of weak shots, re-creating shots with a note, redrawing, another picture for a shot, moving or still shots, switching captions/sfx/music/3D, replaying, outputs, deleting.
 ---
 
 # Review, fix and publish an episode
@@ -19,17 +19,18 @@ Open `/videos/<id>`. The **next-action panel** above the stage rail says what is
 - *Generate new candidates*, *Generate test frames with selections* (raster).
 - *Concept OK → Produce the video* approves.
 
-## Preview stop (the review workspace)
-- Shot cards with preview frames, scores, issues. Vector frames appear as soon as a shot's props are drawn.
-- **Viewing source**: Code preview (current timeline, no loudness pass), Main video, Short. Findings seek their own export; Short times are not mapped to the full episode.
-- Quality issue board: Open / Needs a fix / Reviewed / Accepted; previous/next unresolved; *Inspect issue*; *Select shot for correction* only prepares a selection and a note, nothing is queued.
-- Shot details: checklist with evidence (failures first), refs sent (`References`, one image per character vs character sheet), identity score, description, camera.
-- **Waiting banner**: "Waiting for your render approval". If scenes are below the 8 bar it lists them with worst frame score or unreviewed count; options: re-create them, or *Approve anyway and render*.
-- *Select weak shots* then *Re-create*: fixes in bulk with no note (the review findings go along automatically). Shift-click selects a range.
-- **Re-create with a note** (vector only; before or after render): write the change ("the map should show 1453 with Ottoman and Byzantine states highlighted"), press *Re-create*. The director re-plans only those scenes, sees the current frames, new props are drawn, re-planned scenes are reviewed once, only changed scenes re-render. A changed look needs a new prop id (the app handles it). Revokes preview approval.
-- *Redraw* (new seed) for selected frames in raster modes.
-- *Play without rendering*: browser playback of the whole timeline, free.
-- *Approve and render* starts the render job.
+## Preview stop (`/videos/<id>/preview`)
+The player, a shot strip under it (weak shots carry a warning mark) and, beside them, the list of things to look at, a note box for the selected shot and the approval card. Watching is free and makes no video file: the browser draws the timeline, without the final loudness pass. A paused frame matches the render and the player's length is the video's length. A rendered video plays on the Done stop.
+
+- **The list** is one list, worst first: shots below the 8 bar or not reviewed, frame-check failures, staging and voice findings, research claims that need a source, checks of the finished file. Three rows show; *All, {n}* opens the rest; small findings sit behind *{n} more small notes*. A row click seeks the player; *Why?* opens the score (x/10), likeness (x/10), the reasons in plain words and what the shot was meant to show.
+- On a row: *Redraw this shot*, or *Leave it* (the row leaves the list; the approval bar and the scores do not change). A voice row has *Listen* and *Redo the voice*: it reads the scene again, re-plans its shots (per-shot changes of that scene are lost) and costs what a voice costs.
+- The speech check starts by itself the first time the screen opens (free).
+- **Note box** (*Note for shot {n}* → *Redraw this shot*). Drawing (vector) videos re-plan the whole scene with the note, so its other shots can change too; with no note and no findings the shot is only redrawn. Animated and realistic videos redraw that shot; the note is at most 300 characters.
+- **Use another picture** (below the note box): *Archive* (search, with source and licence), *My library* or *Upload* → *Use in this shot*. The picture is used as it is (no cost). *Put the old one back* removes it.
+- **Moving / Still** under each shot (animated and realistic only). Making a shot moving draws one clip; the price is on the button before you press it and above the approved amount it asks again. Making it still is free. A shot that shows a picture you chose cannot move.
+- **Approval**: *Good as it is, make the video* starts the render. *Fix {n} weak shots at once* redraws (or re-plans) the listed shots with their findings.
+
+The same actions outside the browser: MCP `episode_redraw` (`note` or `moving`), `episode_replan` (vector), `episode_approve`; CLI `pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3 [--note "…" | --moving on|off]`. *Leave it* and *Redo the voice* exist only in Studio.
 
 ## Done stop
 - Facts, player, *Download MP4*, subtitles, thumbnail, vertical Short, YouTube package (copy buttons), quality review (average score, weak frames, most common issues, lessons), script-doctor notes.
@@ -40,8 +41,8 @@ Open `/videos/<id>`. The **next-action panel** above the stage rail says what is
 
 | Problem | Fix |
 |---|---|
-| A drawing looks wrong or off-model | Cast & concept → Reject and redraw with a note, then re-run; for a rendered video use Shots re-create |
-| A shot is boring, empty or cut off | Shots → select shot → Re-create with a note about staging |
+| A drawing looks wrong or off-model | Cast stop → Reject and redraw with a note, then re-run; for a rendered video use the preview note box |
+| A shot is boring, empty or cut off | Preview stop → select the shot → note about staging → *Redraw this shot* |
 | Narration wording or facts | Script stop edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
 | Wrong pronunciation | Pronunciation panel (pronunciation dictionary) then re-run voice |
 | Subtitles/music/sfx wrong | Overview switches; free re-render |

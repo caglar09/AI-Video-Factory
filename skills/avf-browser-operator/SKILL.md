@@ -51,8 +51,12 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 | Script stop | *Language* select | Asks first, then rewrites the script in the new language (story kept). Closed once the script is approved, so a finished video never loses its approvals and paid steps; *Reopen the script* opens it again, otherwise start a new video |
 | Script stop, approved | *Reopen the script* | Takes back the script approval while the cast is not approved |
 | Cast stop | *Concept OK → Produce the video* | Approves drawings; voice-over, shots, frames, timeline run |
-| Preview stop | *Approve and render* (or *Approve anyway and render* when scenes are below the 8 bar) | Starts the render |
-| Preview stop | *Re-create* (selected shots, optional note) | Re-plans those scenes; revokes preview approval |
+| Preview stop | *Good as it is, make the video* | Starts the render (also with weak shots left) |
+| Preview stop | *Redraw this shot* (note box or list row), *Fix {n} weak shots at once* | Redraws or re-plans; revokes preview approval; may cost |
+| Preview stop | *Leave it* | Removes the row from the list only |
+| Preview stop | *Redo the voice* | Reads the scene again and re-plans its shots; may cost |
+| Preview stop | *Moving* / *Still* | Moving draws one clip (price on the button); still is free |
+| Preview stop | *Use another picture* → *Use in this shot* | Shows that picture in the shot as it is |
 | Concept cards | *Use anyway*, *Reject and redraw*, *Redraw with a note* | Overrides the quality gate for one drawing |
 | Model/game work page | *Approve model*, game-asset review approval | Closes the review gate |
 
@@ -69,7 +73,7 @@ Done stop (after render): video player, *Download MP4*, subtitles `.srt`, Thumbn
 
 ## Playing without rendering
 
-Preview stop → *Play without rendering* plays the full episode in the browser (free, no file made). Per shot: play button on a card or *Play from this shot*. A paused frame matches the render; audio lacks the final loudness pass.
+The preview stop's player plays the full episode in the browser (free, no file made). A shot in the strip or a row in the list seeks to it. A paused frame matches the render; audio lacks the final loudness pass.
 
 ## Uploads
 
