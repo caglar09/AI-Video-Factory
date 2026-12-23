@@ -218,6 +218,23 @@ describe("Model3dViewer", () => {
     parseSpy.mockRestore();
   });
 
+  it("verilen grab'a o anki açıyı yeniden çizip resme çeviren işlevi yazar, kalkınca siler (F11)", async () => {
+    vi.stubGlobal("ResizeObserver", threeMock.FakeResizeObserver);
+    vi.stubGlobal("requestAnimationFrame", vi.fn(() => 7));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(new ArrayBuffer(16), { status: 200 })));
+    threeMock.state.loadedScene = new threeMock.FakeScene();
+    const grab: { current: (() => string) | undefined } = { current: undefined };
+    const view = renderIn(<Model3dViewer url="/api/assets/gallery/blobs/abc.glb" title="Angle" grab={grab} />);
+    await waitFor(() => expect(grab.current).toBeTypeOf("function"));
+    const before = threeMock.state.renderCalls;
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,AA==");
+    expect(grab.current!()).toBe("data:image/png;base64,AA==");
+    expect(threeMock.state.renderCalls).toBe(before + 1);
+    view.unmount();
+    expect(grab.current).toBeUndefined();
+  });
+
   it("HTTP hatası, bozuk GLB, WebGL hatası ve erken unmount durumlarını yönetir", async () => {
     vi.stubGlobal("ResizeObserver", threeMock.FakeResizeObserver);
     vi.stubGlobal("requestAnimationFrame", vi.fn(() => 1));

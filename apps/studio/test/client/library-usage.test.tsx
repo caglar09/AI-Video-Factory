@@ -24,6 +24,14 @@ describe("gallery usage panel", () => {
     expect(await screen.findByRole("link", { name: `Project · Asset · ${tr("work.kind.model3d.title")}` })).toBeTruthy();
   });
 
+  it("renders as an info row inside a list on the result screen", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ uses: [], truncated: false })));
+    const { container } = renderIn(<dl><UsagePanel itemId="asset-row" row /></dl>, "tr");
+    expect(await screen.findByText(tr("gallery.usageEmpty"))).toBeTruthy();
+    expect(container.querySelector("dt")?.textContent).toBe(tr("gallery.usageTitle"));
+    expect(screen.queryByRole("heading")).toBeNull();
+  });
+
   it("announces a failed request", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
     renderIn(<UsagePanel itemId="asset-1" />, "en");
