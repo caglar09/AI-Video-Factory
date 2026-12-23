@@ -303,7 +303,7 @@ export function StilSatiri({ value, onChange, hint, part, cover, samples, ...dia
       <div data-part={part ?? "stil-kapagi"}>
         <div className="relative h-[190px] bg-kit-field">
           {preview ? <img src={preview} alt="" className="size-full object-cover" /> : <PaletteScene palette={current.palette} className="block size-full" />}
-          <button type="button" data-part="stili-degistir" onClick={() => setOpen(true)} className="kit-focus absolute bottom-3 left-3 min-h-11 cursor-pointer rounded-xl bg-kit-bg px-4 font-medium">{cover.action}</button>
+          <button type="button" data-part="stili-degistir" onClick={() => setOpen(true)} className="kit-focus absolute bottom-3 left-3 min-h-11 cursor-pointer rounded-xl bg-kit-ground px-4 font-medium">{cover.action}</button>
         </div>
         <div className="px-5 pt-5">
           <h2 className="text-[18px]/[26px] font-semibold break-words">{current.name}</h2>

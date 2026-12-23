@@ -36,7 +36,9 @@ export function ProjectView({ detail, initialKind, next, characters = [], videos
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<"cover" | "delete">();
-  const pending = works.filter(({ work, status }) => status.status === "waiting" || status.status === "error" || status.status === "stalled" || Boolean(work.stoppedAt));
+  const pending = works.filter(({ work, status }) => status.status === "waiting" || status.status === "error" || status.status === "stalled" || Boolean(work.stoppedAt))
+    // Ekran 13: önce onay bekleyenler, sonra yarım kalanlar.
+    .sort((a, b) => Number(a.status.status !== "waiting" || Boolean(a.work.stoppedAt)) - Number(b.status.status !== "waiting" || Boolean(b.work.stoppedAt)));
   const shownWorks = works.filter(({ work }) => work.kind === "video" && (!kind || kind === "video"));
   // Karakterin görünüm resimleri tek tek değil, karakter kartı olarak görünür.
   const outputs = gallery.filter((item) => item.source.kind !== "character");
@@ -89,7 +91,7 @@ export function ProjectView({ detail, initialKind, next, characters = [], videos
           const reason = work.lastError ? workErrorSummaryText(work.lastError, locale) : t("projects.detail.row.stopped.body");
           const drawn = person?.looks.length ?? 0;
           return <li key={work.id} className="flex flex-wrap items-center gap-3 rounded-[14px] bg-kit-field px-4 py-3.5"><span aria-hidden="true" className={`size-2 flex-none rounded-full ${failed ? "bg-kit-red" : "bg-kit-accent"}`} />
-            <div className="min-w-0 flex-[1_1_200px]"><p className="font-medium break-words">{failed ? person ? t("projects.detail.row.stopped.views", { name: person.name }) : t("projects.detail.row.stopped.title", { title }) : t(`projects.detail.row.${gate}.title`, { title })}</p>
+            <div className="min-w-0 flex-[1_1_200px]"><p className="font-medium break-words">{failed ? person ? t("projects.detail.row.stopped.views", { name: person.name }) : t("projects.detail.row.stopped.title", { title: title.replace(/[.!?…]+$/, "") }) : t(`projects.detail.row.${gate}.title`, { title })}</p>
               <p className="text-kit-small text-kit-soft">{failed ? `${drawn ? `${t(drawn === 1 ? "projects.detail.row.stopped.drawn.one" : "projects.detail.row.stopped.drawn.other", { n: drawn })} ` : ""}${reason}` : t(`projects.detail.row.${gate}.body`)}</p></div>
             <Link className="btn-ghost min-h-10 px-4 py-2" href={destination}>{t(failed ? "projects.detail.row.stopped.action" : `projects.detail.row.${gate}.action`)}</Link></li>;
         })}</ul></section>}
@@ -109,7 +111,7 @@ export function ProjectView({ detail, initialKind, next, characters = [], videos
             {shownCharacters.map((character) => {
               const stopped = pending.some(({ work, status }) => work.kind === "character" && work.input.characterId === character.id && status.status !== "waiting");
               return <Link key={character.id} href={characterHref(character.id)} data-part="karakter-karti" className={CARD}>
-                <span className="block h-[200px] overflow-hidden bg-kit-field">{character.looks.length ? <span className="grid h-full grid-cols-4 content-center gap-1.5 p-5">{Array.from({ length: 8 }, (_, index) => character.looks[index] ? <img key={index} className="aspect-[3/4] w-full rounded-md object-cover" src={`/api/assets/${character.looks[index]}`} alt="" /> : <span key={index} className="aspect-[3/4] rounded-md bg-kit-line" />)}</span> : character.image ? <img className="size-full object-contain" src={`/api/assets/${character.image}`} alt="" /> : null}</span>
+                <span className="block h-[200px] overflow-hidden bg-kit-field">{character.looks.length ? <span className="grid h-full grid-cols-4 grid-rows-2 gap-1.5 p-5">{Array.from({ length: 8 }, (_, index) => character.looks[index] ? <img key={index} className="size-full min-h-0 rounded-md object-cover" src={`/api/assets/${character.looks[index]}`} alt="" /> : <span key={index} className="min-h-0 rounded-md bg-kit-line" />)}</span> : character.image ? <img className="size-full object-contain" src={`/api/assets/${character.image}`} alt="" /> : null}</span>
                 <Alt title={character.name} tone={stopped ? "text-kit-red" : undefined} sub={stopped ? t("projects.detail.cardStopped", { kind: label("character") }) : t(`projects.detail.characterCard.${character.status}`)} />
               </Link>;
             })}

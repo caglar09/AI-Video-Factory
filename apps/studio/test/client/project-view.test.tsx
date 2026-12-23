@@ -197,3 +197,13 @@ it("says when a picture was made", () => {
   expect(screen.getByText(/Photo, today /)).toBeTruthy();
   vi.useRealTimers();
 });
+
+it("lists waiting stops before half-done ones and drops the title's last full stop", () => {
+  const work = (id: string, status: object, title: string) => ({ work: { id, projectId: "p1", kind: "video", input: {}, createdAt: "2026-12-01T00:00:00Z" }, status, title });
+  const works = [work("a", { status: "error" }, "Akşam ışığı."), work("b", { status: "waiting", gate: "cost" }, "Rüya")];
+  renderIn(<ProjectView detail={{ ...detail, works, gallery: [] } as unknown as ProjectDetail} />);
+  const rows = [...document.querySelectorAll("[data-part=bekleyenler] li p:first-child")].map((row) => row.textContent);
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toContain("Rüya");
+  expect(rows[1]).toBe("Akşam ışığı yarım kaldı");
+});

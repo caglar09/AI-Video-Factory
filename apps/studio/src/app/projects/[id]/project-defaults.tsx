@@ -69,10 +69,10 @@ export function ProjectDefaults({ projectId, stylePackId, characterIds, characte
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-[22px] p-5">
       <fieldset className="grid min-w-0 gap-2">
         <legend className="mb-2 flex w-full justify-between gap-2"><span className="font-medium">{t("projects.defaults.cast")}</span><span className="text-kit-soft">{t("projects.defaults.castNote")}</span></legend>
-        {characters.map((character) => <label key={character.id} className={`flex cursor-pointer items-center gap-3 rounded-[14px] border p-2 pr-3 ${values.characters.includes(character.id) ? "border-kit-accent bg-kit-selected" : "border-kit-line"}`}>
+        {[...characters].sort((a, b) => Number(a.status === "drawn") - Number(b.status === "drawn")).map((character) => <label key={character.id} className={`flex cursor-pointer items-center gap-3 rounded-[14px] border p-2 pr-3 ${values.characters.includes(character.id) ? "border-kit-accent bg-kit-selected" : "border-kit-line"}`}>
           {character.image ? <img className="size-12 flex-none rounded-xl border border-kit-line object-cover object-top" src={`/api/assets/${character.image}`} alt="" /> : <span className="size-12 flex-none rounded-xl bg-kit-field" />}
           <span className="min-w-0 flex-1"><span className="block truncate font-medium">{character.name}</span><span className="block truncate text-kit-tiny text-kit-soft">{t(`projects.detail.character.${character.status}`)}</span></span>
-          <input type="checkbox" className="size-6 flex-none cursor-pointer accent-(--color-kit-accent)" aria-label={character.name} checked={values.characters.includes(character.id)} onChange={() => toggle(character.id)} />
+          <input type="checkbox" className="size-6 flex-none cursor-pointer scheme-dark accent-(--color-kit-accent)" aria-label={character.name} checked={values.characters.includes(character.id)} onChange={() => toggle(character.id)} />
         </label>)}
         {newCharacterHref && <Link className="kit-focus flex min-h-11 items-center rounded-xl px-2 text-kit-soft hover:text-kit-text" href={newCharacterHref}>{t("projects.detail.newCharacter")}</Link>}
       </fieldset>
