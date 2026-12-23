@@ -73,9 +73,11 @@ export async function fixesView(state: EpisodeState, store: AssetStore): Promise
   // --- kare incelemesi ve baraj: geçemeyen ya da (barajda) hiç bakılmamış çekim listededir
   const below = new Set(draftBelow(state).map((s) => s.sceneId));
   for (const shot of shots) {
-    const draft = state.draftReview?.shots[shot.id];
-    const record = shotInsert(state, shot.id) && !state.done.review ? undefined : (state.review?.shots[shot.id] ?? draft);
-    const failsBar = below.has(shot.sceneId) && !shotPasses(draft);
+    // Kendi resmini gösteren çekimde taslak kaydı eski kareyi anlatır: yalnız bitmiş videonun incelemesi sayılır.
+    const inserted = Boolean(shotInsert(state, shot.id));
+    const draft = inserted ? undefined : state.draftReview?.shots[shot.id];
+    const record = inserted && !state.done.review ? undefined : (state.review?.shots[shot.id] ?? draft);
+    const failsBar = !inserted && below.has(shot.sceneId) && !shotPasses(draft);
     const failing = record && !shotPasses(record) ? record : failsBar ? draft : undefined;
     const shown = failing ?? record;
     const reasons = (shown?.checks ? Object.entries(shown.checks).filter(([, c]) => c.verdict === "fail").map(([code, c]) => ({ code, detail: c.evidence })) : (shown?.issues ?? []).map((i) => ({ code: i.type, detail: i.detail })));

@@ -80,6 +80,16 @@ describe("fixesView", () => {
     expect((await fixesView(s, new MemStore())).fixes).toMatchObject([{ id: "s1-sh1", severity: "major", reasons: [{ code: "wrong_scale", detail: "küçük" }] }]);
   });
 
+  it("kullanıcının resmini koyduğu çekimi eski taslak bulgusuyla barajda tutmaz", async () => {
+    const low = { score: 3, issues: [{ type: "empty" as const, detail: "boş" }], checks: { empty: { verdict: "fail" as const, evidence: "boş" } } };
+    const s = state({
+      draftReview: { at: "d", rubric: REVIEW_RUBRIC, shots: { "s1-sh1": low, "s2-sh1": low }, lessons: [], avg: 3, revisedScenes: [] },
+      shots: [shot("s1-sh1", 0), shot("s2-sh1", 4000)],
+      shotImages: { "s2-sh1": { itemId: "i", key: "k", mimeType: "image/png", fit: "cover" } },
+    });
+    expect((await fixesView(s, new MemStore())).fixes.map((f) => f.id)).toEqual(["s1-sh1"]);
+  });
+
   it("geçemeyen kare denetimini kimlik puanıyla ekler", async () => {
     const identity = (score: number, present = true) => ({ name: "Ada", present, score, differences: [] });
     const s = state({

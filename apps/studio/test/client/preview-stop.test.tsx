@@ -408,11 +408,11 @@ describe("PreviewStop: not ve yeniden çizim", () => {
     await click(row1(1));
     expect(noButton(tr("preview.redraw"))).toBeNull();
     await click(button(tr("preview.restore")));
-    expect(act).toHaveBeenLastCalledWith({ type: "remove-archive", shotId: "sh1" });
+    expect(act.mock.calls.slice(-2)).toEqual([[{ type: "remove-archive", shotId: "sh1" }], [{ type: "resume" }]]);
     await click(strip().getByRole("button", { name: tr("preview.shot", { n: 2 }) }));
     expect(screen.getByText(tr("preview.galleryLabel"))).toBeTruthy();
     await click(button(tr("preview.restore")));
-    expect(act).toHaveBeenLastCalledWith({ type: "remove-image", shotId: "sh2" });
+    expect(act.mock.calls.slice(-2)).toEqual([[{ type: "remove-image", shotId: "sh2" }], [{ type: "resume" }]]);
   });
 
   it("footage ve grafik filmde yalnız izlenir ve bulgu kabul edilir; küçük resim taranmış kareden", async () => {
@@ -506,6 +506,7 @@ describe("PreviewStop: başka görsel kullan", () => {
     expect(act).toHaveBeenLastCalledWith({ type: "use-archive", candidateId: "a1", shotId: "sh1" });
     expect(screen.getByRole("dialog")).toBeTruthy();
     await use();
+    expect(act.mock.calls.slice(-2)).toEqual([[{ type: "use-archive", candidateId: "a1", shotId: "sh1" }], [{ type: "resume" }]]);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -550,7 +551,7 @@ describe("PreviewStop: başka görsel kullan", () => {
     await click(button(tr("tools.ref.libraryPick", { name: "Benim" })));
     await click(button(tr("preview.picker.use")));
     expect(fetchMock.mock.calls.some(([url]) => url.includes("project=p1"))).toBe(true);
-    expect(act).toHaveBeenLastCalledWith({ type: "use-image", itemId: "g1", shotId: "sh1" });
+    expect(act.mock.calls.slice(-2)).toEqual([[{ type: "use-image", itemId: "g1", shotId: "sh1" }], [{ type: "resume" }]]);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -575,7 +576,7 @@ describe("PreviewStop: başka görsel kullan", () => {
     expect(screen.getByRole("alert").textContent).toBe(tr("common.actionFailed"));
     reply = () => json({ item: { id: "g9" } });
     await send();
-    expect(act).toHaveBeenLastCalledWith({ type: "use-image", itemId: "g9", shotId: "sh1" });
+    expect(act.mock.calls.slice(-2)).toEqual([[{ type: "use-image", itemId: "g9", shotId: "sh1" }], [{ type: "resume" }]]);
   });
 
   it("projesiz videoda yükleme adresi yalın", async () => {

@@ -218,9 +218,13 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
   const pending = Object.keys(state.replans ?? {});
   const inserted = current ? insertOf(state, current.id) : undefined;
 
-  const usePicture = async (choice: PictureChoice) => {
-    if (await act({ ...choice, shotId: current!.id })) setPicture(false);
+  /** Görsel değişince zaman çizelgesi düşer: önizleme geri gelsin diye yerel aşamalar hemen sürdürülür. */
+  const changePicture = async (action: Record<string, unknown>) => {
+    if (!(await act(action))) return;
+    setPicture(false);
+    await act({ type: "resume" });
   };
+  const usePicture = (choice: PictureChoice) => changePicture({ ...choice, shotId: current!.id });
 
   const strip = shots.length > 0 && (
     <div data-part="cekim-seridi" role="group" aria-label={t("preview.strip")} className="flex flex-wrap gap-2">
@@ -263,7 +267,7 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
         <>
           <p className="font-medium">{t(state.archives?.[current.id] ? "preview.archiveLabel" : "preview.galleryLabel")}</p>
           <p className="text-kit-small text-kit-soft">{t("preview.noRedraw")}</p>
-          <Dugme full disabled={busy} onClick={() => void act({ type: state.archives?.[current.id] ? "remove-archive" : "remove-image", shotId: current.id })}>{t("preview.restore")}</Dugme>
+          <Dugme full disabled={busy} onClick={() => void changePicture({ type: state.archives?.[current.id] ? "remove-archive" : "remove-image", shotId: current.id })}>{t("preview.restore")}</Dugme>
         </>
       ) : (
         <>
