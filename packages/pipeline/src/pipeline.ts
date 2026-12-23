@@ -112,6 +112,7 @@ import {
   svgSize,
   trText,
   formatUsd,
+  spendLabel,
   usd,
   VectorAssetMeta,
   type AssetCheck,
@@ -202,7 +203,7 @@ import { addsNoDefect, withNarratedActions, withNarratedMoods } from "./narrated
 import { looksLikeFigure, looksLikeObject } from "./cast-kind.ts";
 import { reapplyAdded, requiredIn } from "./cast.ts";
 import type { EpisodeReview } from "./state.ts";
-import { clipsNeedOwnApproval, costRequestOf, episodeSpendLimits } from "./cost-approval.ts";
+import { clipsNeedOwnApproval, costRequestOf, episodeSpendLimits, spendLimits } from "./cost-approval.ts";
 import { applyShotMotion } from "./shot-motion.ts";
 import { remainingPaid } from "./estimate.ts";
 
@@ -792,10 +793,11 @@ export class EpisodePipeline {
 
   /** Harcama onayı yok ya da tavan aşılacak: tutarı yazıp işi bekletir. Onaylanınca aşama kaldığı yerden sürer. */
   private async askCost(state: EpisodeState, stage: Stage, error: CostApprovalRequiredError, retry?: string[], trialClip = false): Promise<void> {
-    const remaining = trialClip ? { usd: error.estimateMicros / 1_000_000, unknownProviders: [...error.unknownProviders], clips: { shots: 1, moving: 1 } } : await remainingPaid(state, this.deps.gateway, stage);
-    state.costRequest = { ...costRequestOf(error, remaining), ...(retry ? { retry } : {}) };
+    const remaining = trialClip ? { usd: error.estimateMicros / 1_000_000, unknownProviders: [...error.unknownProviders] } : await remainingPaid(state, this.deps.gateway, stage);
+    state.costRequest = { ...costRequestOf(error, remaining), ...(retry ? { retry } : {}), ...(trialClip ? { trial: true } : {}) };
     state.waitingFor = "cost";
-    this.log(msg("log.cost.waiting", { usd: formatUsd(usd(state.costRequest.usd)), provider: state.costRequest.providerId }));
+    const { usd: asked, unknownProviders } = state.costRequest;
+    this.log(msg("log.cost.waiting", { usd: spendLabel(usd(asked), !asked && unknownProviders.length > 0), provider: state.costRequest.providerId }));
     await this.save(state);
   }
 
@@ -3206,6 +3208,9 @@ export class EpisodePipeline {
         scene.id,
       );
       const still = frame.files[0]!;
+      // Ayrı onay yalnız bu denemeye verildiyse onun tavanıyla çalışılır.
+      const separate = clipsNeedOwnApproval(state);
+      const approved = separate && state.trialApproval ? spendLimits(undefined, state.trialApproval) : undefined;
       const res = await this.deps.gateway.generate(
         {
           capability: "i2v",
@@ -3216,8 +3221,9 @@ export class EpisodePipeline {
           durationSec: TRIAL_CLIP_SEC,
           aspectRatio: this.aspect(state),
         },
-        { ...this.runOptions(state, "concept", signal, "trial", true), requireCostApproval: clipsNeedOwnApproval(state) },
+        { ...this.runOptions(state, "concept", signal, "trial", true), ...approved, requireCostApproval: separate && !approved },
       );
+      delete state.trialApproval;
       concept.trial = { key: res.files[0]!.key, mimeType: res.files[0]!.mimeType };
       this.log(msg("log.preview.trial", { scene: scene.id, provider: res.providerId }));
     } catch (e) {

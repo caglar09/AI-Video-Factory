@@ -47,6 +47,11 @@ describe("character identity work", () => {
     await runWork(s, ownWork, module);
     expect(generate.mock.calls.at(-1)![0].prompt).toContain("Art style: pencil sketch.");
     expect(generate.mock.calls.at(-1)![0].prompt).not.toContain(saved.recipe.promptPrefix);
+    const plain = await new CharacterRepository(s).create({ name: "Eda", description: "Blue coat", distinctive: [], artStyle: "ink wash" });
+    const plainWork = await repo.createWork(project.id, "character", { characterId: plain.id, budgetUsd: 1 });
+    await runWork(s, plainWork, module);
+    expect(generate.mock.calls.at(-1)![0].prompt).toContain("Eda: Blue coat");
+    expect(generate.mock.calls.at(-1)![0].prompt).not.toContain("Art style:");
     const missing = await repo.createWork(project.id, "character", { characterId: character.id, customStyleId: "0".repeat(32) });
     await expect(module.stages.brief!(missing, {})).rejects.toThrow();
     await expect(module.stages.generate!(missing, {})).rejects.toThrow();

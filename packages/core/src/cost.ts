@@ -34,6 +34,8 @@ export const CostRequest = z.object({
   retry: z.array(z.string()).optional(),
   /** Hareket notlu video: sorulan, hareketli çekimlerin kesin tutarıdır. */
   clips: z.object({ shots: z.number().int().nonnegative(), moving: z.number().int().nonnegative() }).optional(),
+  /** "Hareketi dene" klibi: onayı yalnız o denemeye geçer (`EpisodeState.trialApproval`). */
+  trial: z.boolean().optional(),
   /** Hareket notlu video, çekimlerden önceki soru: hareketli çekimler bu tutarda yoktur, ayrıca sorulur; en çok bu kadar. */
   clipUpperUsd: z.number().nonnegative().optional(),
 });

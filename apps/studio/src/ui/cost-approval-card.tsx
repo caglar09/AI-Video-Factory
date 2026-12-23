@@ -32,12 +32,14 @@ export function CostApprovalCard({ request, onApprove, onSeeShots, disabled }: {
 
   const amount = money(request.usd, locale);
   const { clips } = request;
+  // Tutarın tamamı fiyat bildirmeyen serviste: "$0" ya da "ücretsiz" yazılmaz.
+  const unpriced = !request.usd && request.unknownProviders.length > 0;
   return (
     <OnayKarti
       part="cost-approval"
-      title={clips ? t("cost.approve.clips", { total: clips.shots, n: clips.moving, amount }) : t("cost.approve.title", { amount })}
+      title={unpriced ? t("cost.approve.unpriced") : clips ? t("cost.approve.clips", { total: clips.shots, n: clips.moving, amount }) : t("cost.approve.title", { amount })}
       action={{ label: t("cost.approve.action"), busy, disabled, onClick: () => void approve() }}
-      cost={{ usd: request.ceilingUsd, priceKnown: true, unknownProviders: [], ceiling: true }}
+      cost={unpriced ? { usd: null, priceKnown: false, unknownProviders: request.unknownProviders } : { usd: request.ceilingUsd, priceKnown: true, unknownProviders: [], ceiling: true }}
       note={t("cost.approve.note")}
     >
       {/* Daha önce harcama varsa "en çok" tutarı yalnız yeni harcamadır: toplamı ayrıca söyle. */}

@@ -172,7 +172,9 @@ export function setShotImage(state: EpisodeState, shotId: string, image?: ShotIm
 export function approveCost(state: EpisodeState, seenUsd?: number): string[] {
   // Hareketli çekim listesi bir kez onaylandıysa sonraki tutar soruları (ör. yeniden çizilen kare) onu düşürmez.
   const clips = state.costApproval?.clips;
-  state.costApproval = { ...(clips ? { clips } : {}), ...approvalFor(state.waitingFor, state.costRequest, seenUsd) };
+  const approval = approvalFor(state.waitingFor, state.costRequest, seenUsd);
+  if (state.costRequest!.trial) state.trialApproval = approval;
+  else state.costApproval = { ...(clips ? { clips } : {}), ...approval };
   const retry = state.costRequest!.retry ?? ["episode", "run", state.id];
   delete state.costRequest;
   delete state.waitingFor;
