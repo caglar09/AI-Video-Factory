@@ -24,7 +24,7 @@ export function panelPayload(data: EpisodeResponse, panel: EpisodePanel): Episod
     overview: ["render", "short", "package", "review", "draftReview", "voice", "style", "shots", "keyframes", "stills", "voiceAudit", "styleReference", "scriptNotes", "voiceProviderId"],
     // Footage kurgusu ve hareketli grafik filmi senaryo sekmesinde çizilir (22 Kas: bu alanlar gitmiyordu, sekme düz sahne listesine düşüyordu).
     script: ["script", "scriptNotes", "style", "voice", "pronunciations", "pronunciationOverrides", "pronunciationPlan", "narrationEdit", "voiceAudit", "footagePlan", "footageCuts", "footageScan", "footageCheck", "motionFilm", "motionLint"],
-    concept: ["cast", "concept", "style", "assetChecks", "figurePreviews", "sideViews", "backgroundViews"],
+    concept: ["cast", "concept", "style", "assetChecks", "figurePreviews", "sideViews", "backgroundViews", "script", "vectorProps", "cardCast", "added", "castDraw"],
     shots: ["shots", "keyframes", "stills", "clips", "draftReview", "review", "style", "qa", "archives", "shotImages", "replans", "render", "short", "voice", "voiceAudit", "script", "cast", "vectorProps", "footageCuts", "footageScan"],
     costs: [], activity: ["activity"], youtube: ["youtube"],
     // Ayrıntı ve log: aşamalar, maliyet, günlük ve künye (stil, ses, dersler, senaryo notları, tipografi).

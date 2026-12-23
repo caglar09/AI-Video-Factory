@@ -286,16 +286,20 @@ ${images.map((image) => `- picture ${image.n}: ${JSON.stringify(image.about || "
 - description says what the picture shows in that moment. ${fallback}`;
 }
 
+/** Yapımcının eklediği kadro üyeleri: sahnelerinde en az bir çekimde görünmeleri istenir. */
+export const requiredBlock = (required: { id: string; name: string }[] | undefined) =>
+  required?.length ? `\nRequired: the producer added these to the cast, so at least one shot of this scene must show each of them: ${required.map((r) => `${r.id} (${JSON.stringify(r.name)})`).join(", ")}` : "";
+
 export function director(  script: ScriptOut,
   style: StyleBibleOut,
   sceneDurationsSec: Record<string, number>,
-  opts: { aiClipRatio: number; motionMode?: MotionMode; cast?: CastOut; motionBrief?: string; lang?: string; sceneImages?: SceneImageBrief[] },
+  opts: { aiClipRatio: number; motionMode?: MotionMode; cast?: CastOut; motionBrief?: string; lang?: string; sceneImages?: SceneImageBrief[]; /** Yapımcının kadroya eklediği, sahnesinde mutlaka görünecek üyeler. */ required?: { sceneId: string; id: string; name: string }[] },
   deps?: AgentDeps,
 ): Promise<AgentResult<ShotPlanOut>> {
   const scenes = script.scenes
     .map((s) => {
       const { annotated } = indexWords(s.narration);
-      return `## ${s.id} (${(sceneDurationsSec[s.id] ?? 0).toFixed(1)} s, location: ${s.location}, emotion: ${s.emotion})\nVisual intent: ${s.visualIntent}\nNarration: ${annotated}`;
+      return `## ${s.id} (${(sceneDurationsSec[s.id] ?? 0).toFixed(1)} s, location: ${s.location}, emotion: ${s.emotion})\nVisual intent: ${s.visualIntent}\nNarration: ${annotated}${requiredBlock(opts.required?.filter((r) => r.sceneId === s.id))}`;
     })
     .join("\n\n");
   const cast = opts.cast

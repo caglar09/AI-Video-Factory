@@ -1,7 +1,7 @@
 import { FlagSpec, likenessBlock, likenessCues, MapSpec, RIG, RIG_SIDE, SCENE_MOTION_RULES, VectorShot, styleCraftBlock, customStyleBlock, type AssetPlan, type Likeness, type LineStyle } from "@ys/core";
 import { z } from "zod";
 import { ShotIntent } from "@ys/core";
-import { indexWords, sceneImagesBlock, type SceneImageBrief } from "./agents.ts";
+import { indexWords, sceneImagesBlock, type SceneImageBrief, requiredBlock } from "./agents.ts";
 import { MOTION_DESIGN_POLICY, SHOT_INTENT_POLICY } from "./motion-design.ts";
 import { lessonsBlock, models, runStructured, type AgentDeps, type AgentImage, type AgentResult } from "./runner.ts";
 import { REFERENCE_QUERY_HINT, SceneImageNumber, type CastOut, type ScriptOut, type StyleBibleOut } from "./schemas.ts";
@@ -329,6 +329,8 @@ export interface VectorSceneInput {
   world?: boolean;
   /** Ekrandaki sunucunun kadro kimliği (karakter bankasından): anlatımı o konuşur. */
   presenter?: string;
+  /** Yapımcının kadroya eklediği, bu sahnede mutlaka görünecek üyeler. */
+  required?: { id: string; name: string }[];
   /** Bu sahnede kullanılabilecek hazır resimler; seçilen çekimi resim tam ekran doldurur. */
   sceneImages?: SceneImageBrief[];
 }
@@ -414,7 +416,7 @@ ${assets}
 
 ## ${input.scene.id} (${input.durationSec.toFixed(1)} s, location: ${input.scene.location}, emotion: ${input.scene.emotion})
 Visual intent: ${input.scene.visualIntent}
-Narration: ${annotated}${input.previousShot ? `\nPrevious scene final shot (context only, do not copy its narration): ${JSON.stringify(input.previousShot)}\nWhen the narrative continues in the same setting, reuse its main asset id, background and compatible placement. Across your own shots, carry a recognizable object into the next idea. Do not force continuity across unrelated places or invent unsupported morphs.` : ""}${
+Narration: ${annotated}${requiredBlock(input.required)}${input.previousShot ? `\nPrevious scene final shot (context only, do not copy its narration): ${JSON.stringify(input.previousShot)}\nWhen the narrative continues in the same setting, reuse its main asset id, background and compatible placement. Across your own shots, carry a recognizable object into the next idea. Do not force continuity across unrelated places or invent unsupported morphs.` : ""}${
         // Düzeltme isteği kullanıcı isteminde: sistem talimatı sahneler arasında aynı kalsın (önek önbelleği bozulmasın).
         input.feedback
           ? `\n\nA reviewer looked at the rendered draft of this scene.${input.images?.length ? " The attached images are that draft, one frame per shot in order (shot 1 first): look at what is wrong in them." : ""} Fix these problems in your new plan:\n${input.feedback}`

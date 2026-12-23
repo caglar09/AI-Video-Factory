@@ -2458,3 +2458,36 @@ describe("bölüm eylemi: başka modelle dene", () => {
     expect((await response.json() as { error: string }).error).toContain("yok:i2v");
   });
 });
+
+describe("kadro durağı yanıtı (F18)", () => {
+  it("görsel modda kimlik kartlarını verir, çizgide vermez", async () => {
+    const repository = new CharacterRepository(server.store());
+    const source = await new ProjectRepo(server.store()).create("Kadro");
+    const workRecord = await new ProjectRepo(server.store()).createWork(source.id, "character", {});
+    const now = new Date().toISOString();
+    const make = async (name: string, slots: string[]) => {
+      const character = await repository.create({ name, description: "", stylePack: "flat-explainer" });
+      const items: string[] = [];
+      for (const [i] of slots.entries()) {
+        const item = await addGalleryItem(server.store(), new Uint8Array([slots.length * 7 + i, name.length]), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: source.id, workId: workRecord.id, stage: "generate" }, characterIds: [character.id], tags: [] });
+        items.push(item.id);
+      }
+      const blank = CharacterIdentityCard.parse({ id: `${character.id}-card`, characterId: character.id, views: {}, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+      await repository.saveIdentityCard(character.id, withCardSlots(blank, slots.map((slot, i) => ({ slotId: slot, group: "direction" as const, label: slot, itemId: items[i]! })), now));
+      return character;
+    };
+    const ready = await make("Kartlı", ["front"]);
+    const noFront = await make("Yandan", ["right"]);
+    const get = async (motionMode: "mixed" | "vector") => {
+      const id = `kadro-${motionMode}`;
+      await saveEpisode(id, { cardCast: { c1: ready.id, c2: noFront.id } }, { motionMode });
+      return (await episode.GET(new Request("http://localhost/api", { headers: { "x-ys-panel": "concept" } }), params({ id }))).json();
+    };
+    const raster = await get("mixed");
+    expect(raster.castCards.cards).toEqual({ c1: { characterId: ready.id, name: "Kartlı", shaky: true } });
+    expect(raster.castCards.options.map((o: { name: string }) => o.name)).toContain("Kartlı");
+    expect(raster.castCards.options.map((o: { name: string }) => o.name)).not.toContain("Yandan");
+    expect(raster.castCards.options.find((o: { id: string }) => o.id === ready.id).image).toEqual(expect.any(String));
+    expect((await get("vector")).castCards).toBeUndefined();
+  });
+});

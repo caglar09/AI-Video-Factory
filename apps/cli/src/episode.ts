@@ -94,6 +94,12 @@ export interface EpisodeArgs {
   candidates?: string;
   review?: boolean;
   noMusic?: boolean;
+  /** preview: deneme kareleri yerine tek deneme klibi. */
+  trial?: boolean;
+  /** add-cast: ad, tarif ve kayıtlı karakter (kimlik kartı kimliği ya da kütüphane anahtarı). */
+  name?: string;
+  desc?: string;
+  character?: string;
   /** Hareketli grafik filmi: marka renkleri ve görsel yolları (logo, ekran görüntüsü); anlatım isteğe bağlı. */
   film?: boolean;
   color?: string[];
@@ -139,6 +145,24 @@ export async function episodeCommand(
       }, id, args.moving === undefined
         ? { type: "redraw", shotIds, note: args.note }
         : { type: "set-shot-motion", shotIds, moving: args.moving === "on" });
+      return;
+    }
+    case "redraw-cast":
+    case "add-cast": {
+      if (!id || !args.value) throw new Error('Kullanım: episode redraw-cast <id> <kadro kimliği> [--note "..."] | episode add-cast <id> person|place|thing --name "..." --desc "..." | episode add-cast <id> character --character <kimlik ya da kütüphane anahtarı>');
+      if (!store) throw new Error("depo gerekli");
+      const saved = args.character?.startsWith("library/") ? { key: args.character } : { characterId: args.character };
+      // Stüdyo ve MCP ile aynı eylem; yalnız istenen üye çizilir ve iş konseptte durur.
+      await dispatchEpisodeAction({
+        store,
+        repo: new EpisodeRepo(store),
+        isBusy: async () => Boolean(await liveLock(store, id)),
+        startJob: async () => printSummary(await withCliCancellation((signal) => pipeline.run(id, { until: "concept", signal }))),
+        /* v8 ignore next -- arayüz istiyor; bu komut hiç "cancel" eylemi yollamaz */
+        cancelJob: () => {},
+      }, id, sub === "redraw-cast"
+        ? { type: "redraw-cast", castId: args.value, note: args.note }
+        : { type: "add-cast", kind: args.value, name: args.name, description: args.desc, ...saved });
       return;
     }
     case "rewrite-script": {
@@ -294,7 +318,7 @@ export async function episodeCommand(
     }
     case "preview": {
       if (!id) throw new Error("bölüm kimliği gerekli");
-      printSummary(await pipeline.previewConcept(id));
+      printSummary(args.trial ? await pipeline.motionTrial(id) : await pipeline.previewConcept(id));
       return;
     }
     case "approve": {

@@ -8,6 +8,8 @@ import { styleFromPack, stylePackOf, VectorAssetMeta } from "@ys/core";
 import { InMemoryLedger, MediaGateway } from "@ys/media-gateway";
 import { FsAssetStore, getJson, putJson, type AssetStore } from "@ys/storage";
 import { acceptAsset, EpisodePipeline, likenessKey, newEpisodeState, rejectAsset, type EpisodeInput, type EpisodeState } from "../src/index.ts";
+import { addCast, redrawCast, rejectedKeyOf } from "../src/cast.ts";
+import { libraryIdOf } from "../src/library.ts";
 
 // Remotion yok: 3D figür önizlemesi küçük dosya olarak yazılır; makine meşgul ya da render hatası taklit edilebilir.
 const previews = vi.hoisted(() => ({ calls: [] as string[][], mode: "ok" as "ok" | "busy" | "fail" }));
@@ -390,5 +392,119 @@ describe("konsept akışı (sahte Claude)", () => {
     } finally {
       found.images = [];
     }
+  });
+});
+
+describe("kadro durağı: tek üyeyi çizme ve ekleme (sahte Claude)", () => {
+  const drawn = (calls: Calls) => calls.designer.map((p) => p.split(":")[0]);
+  // Ekleme, adın geçtiği sahneyi arar: en az bir sahne gerekir.
+  const scenes = (state: EpisodeState) => {
+    state.script = { title: "t", scenes: [{ id: "s1", narration: "İskelede bekliyor" }] } as never;
+    return state;
+  };
+
+  it("notla yeniden çizim yalnız o üyenin çağrılarını yapar; öbür seçim ve eski çizim durur", async () => {
+    const { store, calls, pipeline, id } = await setup(() => 9);
+    let state = await pipeline.run(id, { until: "concept" });
+    const { c1, l1 } = state.concept!.selected;
+    const old = new TextDecoder().decode((await store.get(c1!.key))!);
+    calls.designer.length = 0;
+    await redrawCast(store, state, "c1", "şapka geniş kenarlı olsun");
+    await pipeline.save(state);
+    state = await pipeline.run(id, { until: "concept" });
+    expect(drawn(calls)).toEqual(["Character"]);
+    expect(calls.designer[0]).toContain("Human reviewer: şapka geniş kenarlı olsun");
+    expect(state.concept!.selected.c1!.key).not.toBe(c1!.key);
+    expect(state.concept!.selected.l1).toEqual(l1);
+    expect(new TextDecoder().decode((await store.get(c1!.key))!)).toBe(old);
+    expect(state.castDraw).toBeUndefined();
+  });
+
+  it("kütüphaneden gelen çizim yerinde değişmez: not tasarımcıya gider, yeni anahtara çizilir", async () => {
+    const { store, calls, pipeline, id } = await setup(() => 9);
+    let state = await pipeline.run(id, { until: "concept" });
+    const key = state.concept!.selected.c1!.key;
+    state.cast!.characters[0]!.reuse = libraryIdOf(key);
+    const meta = await getJson(store, `${key}.json`);
+    calls.designer.length = 0;
+    await redrawCast(store, state, "c1", "daha genç");
+    expect(state.castRounds).toEqual({ c1: 1 });
+    await pipeline.save(state);
+    state = await pipeline.run(id, { until: "concept" });
+    expect(await getJson(store, `${key}.json`)).toEqual(meta);
+    expect(state.concept!.selected.c1!.key).not.toBe(key);
+    expect(calls.designer[0]).toContain("Human reviewer: daha genç");
+  });
+
+  it("kapıyı geçemeyen üye yeniden çizilir; yine geçemezse eskisi sessizce seçilmez", async () => {
+    let score = 5;
+    const { store, calls, pipeline, id } = await setup(() => score);
+    let state = await pipeline.run(id, { until: "concept" });
+    expect(state.concept!.selected.c1).toBeUndefined();
+    const rejected = rejectedKeyOf(state, "c1")!;
+    expect(rejected).toBeDefined();
+    calls.designer.length = 0;
+    await redrawCast(store, state, "c1");
+    await pipeline.save(state);
+    state = await pipeline.run(id, { until: "concept" });
+    expect(drawn(calls).every((d) => d === "Character")).toBe(true);
+    expect(state.concept!.selected.c1).toBeUndefined();
+    score = 9;
+    await redrawCast(store, state, "c1", "yüz net olsun");
+    await pipeline.save(state);
+    state = await pipeline.run(id, { until: "concept" });
+    expect(state.concept!.selected.c1).toBeDefined();
+  });
+
+  it("eklenen kişi, yer ve eşya yalnız kendileri çizilir ve kadroda görünür", async () => {
+    const { store, calls, pipeline, id } = await setup(() => 9);
+    let state = scenes(await pipeline.run(id, { until: "concept" }));
+    const kept = { ...state.concept!.selected };
+    for (const [kind, name] of [["person", "Nadia"], ["place", "İskele"], ["thing", "Cep saati"]] as const) {
+      calls.designer.length = 0;
+      expect(await addCast(store, state, { kind, name, description: `${name} tarifi` })).toBe(true);
+      await pipeline.save(state);
+      state = await pipeline.run(id, { until: "concept" });
+      expect(calls.designer).toHaveLength(1);
+    }
+    expect(state.added!.map((a) => a.id)).toEqual(["u1", "u2", "u3"]);
+    expect(state.concept!.selected.u1).toBeDefined();
+    expect(state.concept!.selected.u2).toBeDefined();
+    expect(state.vectorProps!.u3).toMatchObject({ name: "Cep saati", key: expect.any(String) });
+    expect(state.concept!.selected).toMatchObject(kept);
+  });
+
+  it("kapıdan geçemeyen eşya konsepti durdurmaz; yeniden çizdirilince çizilir", async () => {
+    let score = 9;
+    const { store, pipeline, id } = await setup(() => score);
+    let state = scenes(await pipeline.run(id, { until: "concept" }));
+    score = 5;
+    await addCast(store, state, { kind: "thing", name: "Kalem", description: "kamış kalem" });
+    await pipeline.save(state);
+    state = await pipeline.run(id, { until: "concept" });
+    expect(state.vectorProps!.u1).toMatchObject({ rejected: true });
+    expect(state.done.concept).toBeDefined();
+    score = 9;
+    await redrawCast(store, state, "u1", "daha kalın");
+    await pipeline.save(state);
+    state = await pipeline.run(id, { until: "concept" });
+    expect(state.vectorProps!.u1).toMatchObject({ key: expect.any(String) });
+    expect(state.vectorProps!.u1!.rejected).toBeUndefined();
+  });
+
+  it("kayıtlı karakter çizilmeden eklenir", async () => {
+    const { store, calls, pipeline, id } = await setup(() => 9);
+    const state = scenes(await pipeline.run(id, { until: "concept" }));
+    const source = state.concept!.selected.c1!.key;
+    const meta = VectorAssetMeta.parse(await getJson(store, `${source}.json`));
+    const key = "library/vector/character/postaci.svg";
+    await store.put(key, (await store.get(source))!, "image/svg+xml");
+    await putJson(store, `${key}.json`, { ...meta, identity: { ...meta.identity!, name: "Postacı" } });
+    calls.designer.length = 0;
+    expect(await addCast(store, state, { kind: "character", key })).toBe(false);
+    expect(state.concept!.selected.u1!.key).toBe(key);
+    expect(state.cast!.characters.at(-1)).toMatchObject({ id: "u1", name: "Postacı", reuse: libraryIdOf(key) });
+    expect(calls.designer).toHaveLength(0);
+    await expect(addCast(store, state, { kind: "character", key: source })).rejects.toThrow();
   });
 });
