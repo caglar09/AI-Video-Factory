@@ -367,6 +367,8 @@ describe("Maliyetler sayfası", () => {
     ];
     const h = await html(CostsPage());
     const t = text(h);
+    // Oran çubuğu sütununda boş sütun başlığı yok (axe empty-table-header).
+    expect(h).not.toMatch(/<th[^>]*><\/th>/);
     // Önbellekten gelen çağrı ücretsiz ve "ücretli çağrı" sayılmaz; başarısız deneme sayılır.
     expect(t).toContain("Toplam harcama $4.00");
     expect(t).toContain("Ücretli API çağrısı 3 1 önbellekten · 1 hata");
@@ -1110,7 +1112,9 @@ describe("Projeler sayfaları", () => {
     expect(text(richHtml)).toContain("Durdurulan kedi yarım kaldı");
     expect(text(richHtml)).not.toContain("Otomatik video");
     expect(text(richHtml)).toContain("Seni bekleyenler");
-    expect(text(richHtml)).toContain("Sağlayıcı hatası");
+    // Satır, Stüdyo kartı gibi düz cümle yazar; ham neden iş sayfasında durur.
+    expect(text(richHtml)).toContain("yarıda kaldı");
+    expect(text(richHtml)).not.toContain("Sağlayıcı hatası");
     expect(richHtml).toContain('data-part="uretim-izgarasi"');
     expect(text(richHtml)).toContain("Bağlı video silinmiş");
     expect(text(richHtml)).toContain("3D model · GLB");

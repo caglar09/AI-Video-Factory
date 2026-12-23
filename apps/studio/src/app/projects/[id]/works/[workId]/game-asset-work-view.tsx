@@ -118,11 +118,11 @@ export function GameAssetWorkView({ initialWork, initialJob, initialStatus }: { 
   return <div className="grid gap-6">
     <aside className="card h-fit space-y-4">
       <div className="sr-only" role="status" aria-live="polite">{busy ? t("gameAsset.working") : work.waitingFor === "review" ? t("gameAsset.approvalHint") : ""}</div>
-      <div className="flex min-w-0 items-start justify-between gap-3"><h2 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]" title={work.id}>{workTitle}</h2><span className="shrink-0"><StatusChip status={effectiveStatus.status} stopped={Boolean(work.stoppedAt)} /></span></div><p className="text-sm text-muted">{t("gameAsset.cost")}: {costText}</p>
+      <div className="flex min-w-0 items-start justify-between gap-3"><h1 className="min-w-0 break-words font-semibold [overflow-wrap:anywhere]" title={work.id}>{workTitle}</h1><span className="shrink-0"><StatusChip status={effectiveStatus.status} stopped={Boolean(work.stoppedAt)} /></span></div><p className="text-sm text-muted">{t("gameAsset.cost")}: {costText}</p>
       <WorkRunningSummary work={workState} job={job} status={effectiveStatus} />
       <WorkFailureSummary work={workState} status={effectiveStatus} onStarted={() => setBusy(true)} hideAnotherModel running={job?.status === "running"} />
       {work.done.export && typeof work.input.atlasId === "string" && <section className="space-y-3 border-t border-line pt-4">
-        <h3 className="font-semibold">{t("gameAsset.atlas")}</h3>
+        <h2 className="font-semibold">{t("gameAsset.atlas")}</h2>
         <img className="max-h-64 w-full rounded border border-line bg-slate-100 object-contain p-2" src={`/api/projects/${encodeURIComponent(work.projectId)}/works/${encodeURIComponent(work.id)}/atlas/preview`} alt={t("gameAsset.atlasPreview")} />
         <div className="flex flex-wrap gap-3 text-sm">
           <a className="text-accent underline" href={`/api/projects/${encodeURIComponent(work.projectId)}/works/${encodeURIComponent(work.id)}/atlas/manifest`} download="manifest.json">{t("gameAsset.downloadManifest")}</a>
@@ -136,7 +136,7 @@ export function GameAssetWorkView({ initialWork, initialJob, initialStatus }: { 
       {work.waitingFor === "review" && !busy && <div className="space-y-3 border-t border-line pt-4"><p className="text-sm text-muted">{t("gameAsset.approvalHint")}</p><button type="button" onClick={() => void approve(work)} disabled={busy} className="btn-primary w-full justify-center px-4 py-2">{t("gameAsset.approve")}</button></div>}
       {notice && <p role="status" className="break-words rounded-lg border border-ok/40 bg-ok/10 p-3 text-sm text-ok [overflow-wrap:anywhere]">{notice}</p>}
       {(work.items ?? []).map((item) => <div key={item.index} className="space-y-2 border-t border-line pt-3">
-        <div className="flex items-center justify-between gap-3"><h3 className="text-sm font-semibold">{t("gameAsset.item", { index: item.index + 1 })}</h3><span className="rounded-full border border-line px-2 py-0.5 text-xs">{t(`gameAsset.status.${item.status}`)}</span></div>
+        <div className="flex items-center justify-between gap-3"><h2 className="text-sm font-semibold">{t("gameAsset.item", { index: item.index + 1 })}</h2><span className="rounded-full border border-line px-2 py-0.5 text-xs">{t(`gameAsset.status.${item.status}`)}</span></div>
         <p className="break-words text-xs text-muted [overflow-wrap:anywhere]">{[
           spentText(t, (n) => `$${n.toFixed(4)}`, item.paidImageCostMicroUsd / 1_000_000, item.priceKnown === false ? 1 : 0),
           item.providerId ? t("modelPicker.used", { model: item.providerId }) : "",
@@ -146,7 +146,7 @@ export function GameAssetWorkView({ initialWork, initialJob, initialStatus }: { 
         {item.status === "unknown" || item.status === "failed" ? <button type="button" onClick={() => void retry(work, [item.index])} disabled={busy} className="text-xs text-accent underline">{t("gameAsset.retrySelected")}</button> : null}
       </div>)}
       <section className="space-y-3 border-t border-line pt-4">
-          <h3 className="text-base font-semibold">{t("act.title")}</h3>
+          <h2 className="text-base font-semibold">{t("act.title")}</h2>
           <ActivityLog
             activity={work.activity ?? []}
             job={job}

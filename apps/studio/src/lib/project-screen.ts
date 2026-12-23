@@ -1,12 +1,13 @@
 import "server-only";
 import { cardSlotsOf } from "@ys/core";
-import { isCharacterMember, listGallery, readMembers } from "@ys/pipeline/light";
+import { attemptsKey, isCharacterMember, listGallery, readAttempts, readMembers } from "@ys/pipeline/light";
 import type { CharacterSummary } from "./character-library-types";
 import { loadCharacterLibrary } from "./character-library";
 import type { Locale } from "./i18n";
 import { nextStep, type NextStep } from "./next-step";
 import type { ProjectDetail } from "./projects";
 import { repo, store } from "./server";
+import { explainStoredFailure } from "./work-failure";
 
 export interface ProjectCharacter {
   id: string;
@@ -23,7 +24,7 @@ export interface ProjectCharacter {
 
 /** Video kartının resim alanı: biten videoda ilk kare (depo anahtarı), öncesinde senaryonun ilk cümlesi. */
 export interface VideoPreview { image?: string; text?: string }
-export interface ProjectScreen { characters: ProjectCharacter[]; videos: Record<string, VideoPreview>; next?: NextStep }
+export interface ProjectScreen { characters: ProjectCharacter[]; videos: Record<string, VideoPreview>; reasons: Record<string, string>; next?: NextStep }
 
 const statusOf = (summary: CharacterSummary): ProjectCharacter["status"] =>
   summary.usable ? (summary.photo === "ready" ? "ready" : "half") : summary.vector === "ready" ? "drawn" : "none";
@@ -53,8 +54,13 @@ export async function loadProjectScreen(detail: ProjectDetail, locale: Locale): 
     const text = state?.script?.scenes[0]?.narration;
     return [work.id, { ...(image ? { image } : {}), ...(text ? { text } : {}) }];
   }));
+  // Yarım kalan satırın nedeni Stüdyo kartlarıyla aynı düz cümledir; ham servis metni iş sayfasında ve logda durur.
+  const reasons = Object.fromEntries(await Promise.all(detail.works.flatMap(({ work }) => {
+    const failure = work.lastError;
+    return failure ? [readAttempts(storage, attemptsKey(work)).catch(() => null).then((attempts): [string, string] => [work.id, explainStoredFailure(failure, attempts, locale).sentence])] : [];
+  })));
   const pending = detail.works.some(({ work, status }) => status.status === "waiting" || status.status === "error" || status.status === "stalled" || Boolean(work.stoppedAt));
-  if (pending) return { characters, videos: previews };
+  if (pending) return { characters, videos: previews, reasons };
   const videos = videoWorks.map(({ work }, index) => {
     const state = states[index];
     return { id: typeof work.input.episodeId === "string" ? work.input.episodeId : work.id, finishedAt: state?.render?.at, // Dikey videonun Short'u çıkarılmaz (kendisi Short'tur).
@@ -72,5 +78,5 @@ export async function loadProjectScreen(detail: ProjectDetail, locale: Locale): 
     videos,
     photos: images.map((item) => ({ id: item.id, used: used.has(item.id) })),
   });
-  return { characters, videos: previews, ...(next ? { next } : {}) };
+  return { characters, videos: previews, reasons, ...(next ? { next } : {}) };
 }

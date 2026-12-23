@@ -55,6 +55,8 @@ describe("shared work shells", () => {
     expect(breadcrumb.props["aria-current"]).toBe("page");
     const form = children[3] as React.ReactElement<{ initialWork: { id: string } }>;
     expect(form.props.initialWork.id).toBe("w1");
+    // Metin içindeki bağlantılar yalnız renkle ayrılmaz (axe link-in-text-block).
+    expect(renderToStaticMarkup(page).match(/class="text-accent underline"/g)).toHaveLength(2);
     expect(renderToStaticMarkup(page)).toContain("/?tool=game-asset&amp;project=p1&amp;fromWork=w1");
   });
 

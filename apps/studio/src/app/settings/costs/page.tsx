@@ -154,7 +154,8 @@ function GroupTable({
           {units && <th className="py-2 pr-3 text-right font-medium">{t("costs.col.units")}</th>}
           <th className="py-2 pr-3 text-right font-medium">{t("costs.col.avg")}</th>
           <th className="py-2 pr-3 text-right font-medium">{t("costs.col.cost")}</th>
-          <th className="w-32 py-2 font-medium" />
+          {/* Oran çubuğu sütununun başlığı yok: boş <th> ekran okuyucuda adsız sütun olur. */}
+          <td className="w-32 py-2" />
         </tr>
       </thead>
       <tbody>
