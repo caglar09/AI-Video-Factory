@@ -48,16 +48,14 @@ export async function loadAcpSettings(store: AssetStore): Promise<AcpSettings> {
   return cleanAcpSettings(await getJson(store, ACP_KEY), allowedAcpCommands());
 }
 
-/** Yalnız geçerli ajanlar yazılır; artık var olmayan bir ajanın modeline bağlı seçimler de düşer. */
+/** Yalnız geçerli ajanlar yazılır; model seçimleri bağlantı değişince korunur. */
 export async function saveAcpSettings(
   store: AssetStore,
   raw: unknown,
-  options?: AgentSettingsResolveOptions,
+  _options?: AgentSettingsResolveOptions,
 ): Promise<AcpSettings> {
   const clean = cleanAcpSettings(raw, allowedAcpCommands());
   await putJson(store, ACP_KEY, clean);
-  const { providers } = await resolveEffectiveOpenAiProviders({ store, ...options });
-  await putJson(store, MODELS_KEY, cleanModelSettings(await getJson(store, MODELS_KEY), clean.backends, providers));
   return clean;
 }
 
