@@ -194,13 +194,15 @@ describe("DoneStop: yayın metinleri", () => {
     const card = within(document.querySelector('[data-part="youtube-metinleri"]') as HTMLElement);
     await click(card.getByRole("button", { name: tr("done.copyLabel", { what: tr("done.tags") }) }));
     expect(writeText).toHaveBeenCalledWith("gökyüzü, ışık");
-    expect(card.getByText(tr("done.copied"))).toBeTruthy();
+    expect(card.getByRole("status").textContent).toBe(tr("done.copied"));
+    expect(card.getByRole("button", { name: tr("done.copyLabel", { what: tr("done.tags") }) }).textContent).toBe(tr("done.copied"));
     await act(async () => vi.advanceTimersByTime(2000));
     expect(card.queryByText(tr("done.copied"))).toBeNull();
+    expect(card.getByRole("status").textContent).toBe("");
     expect(card.getByText("Kısa başlık")).toBeTruthy();
     writeText.mockRejectedValueOnce(new Error("denied"));
     await click(card.getByRole("button", { name: tr("done.copyLabel", { what: tr("done.title") }) }));
-    expect(card.getByText(tr("done.copyFailed"))).toBeTruthy();
+    expect(card.getByRole("status").textContent).toBe(tr("done.copyFailed"));
     await click(card.getByRole("button", { name: /0:42 Güneş ışığı/ }));
     expect(player().currentTime).toBe(42);
   });
@@ -452,7 +454,7 @@ describe("DoneStop: videodan kare", () => {
     expect(draw).toHaveBeenCalledWith(player(), 0, 0, 1920, 1080);
     const [url, init] = fetchMock.mock.calls.at(-1)!;
     expect(url).toBe(`/api/gallery/upload?episode=${ID}&at=12.50&project=p1`);
-    expect(decodeURIComponent((init!.headers as Record<string, string>)["x-file-name"]!)).not.toMatch(/[:/]/);
+    expect(decodeURIComponent((init!.headers as Record<string, string>)["x-file-name"]!)).toBe("Mor  gök yüzü 0.12 karesi.png");
     expect(screen.getByText(tr("done.grabSaved"))).toBeTruthy();
     expect(link(tr("done.grabOpen")).getAttribute("href")).toBe("/library/kare-1");
     await click(button(tr("done.grabCancel")));

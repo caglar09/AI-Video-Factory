@@ -18,7 +18,7 @@ export async function grabFrame(video: HTMLVideoElement): Promise<{ blob: Blob; 
 export async function saveFrame(frame: { blob: Blob; atSec: number }, meta: { episodeId: string; name: string; projectId?: string }): Promise<GalleryItem> {
   const query = new URLSearchParams({ episode: meta.episodeId, at: frame.atSec.toFixed(2), ...(meta.projectId ? { project: meta.projectId } : {}) });
   // Başlık iki nokta ve eğik çizgi taşımasın: dosya adından çıkarılır.
-  const name = `${meta.name.replace(/[\\/:.]/g, " ").trim().slice(0, 100)}.png`;
+  const name = `${meta.name.replace(/[\\/:]/g, " ").trim().slice(0, 100)}.png`;
   const response = await fetch(`/api/gallery/upload?${query}`, { method: "POST", headers: { "content-type": "image/png", "x-file-name": encodeURIComponent(name) }, body: frame.blob });
   const body = (await response.json().catch(() => ({}))) as { item?: GalleryItem; error?: string };
   if (!response.ok || !body.item) throw new Error(body.error ?? `HTTP ${response.status}`);

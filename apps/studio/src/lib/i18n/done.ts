@@ -132,7 +132,7 @@ export const doneEn: Record<keyof typeof doneTr, string> = {
   "done.grabFailed": "Could not take the frame. Play the video once and try again.",
   "done.grabName": "{title} frame {time}",
   "done.check.clean": "Final check: picture and sound are fine",
-  "done.check.findings": "Final check: {n} things to look at",
+  "done.check.findings": "Final check: {n} to look at",
   "done.check.queued": "Final check: queued",
   "done.check.running": "Final check running",
   "done.check.stopped": "The final check did not finish",

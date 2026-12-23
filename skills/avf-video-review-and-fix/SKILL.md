@@ -5,7 +5,7 @@ description: Inspect, approve, repair, re-render and publish an AI Video Factory
 
 # Review, fix and publish an episode
 
-Open `/videos/<id>`. The **next-action panel** above the stage rail says what is waiting. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity.
+Open `/videos/<id>`. The **next-action panel** above the stage rail says what is waiting. The stops are Script, Cast, Preview and Done; *Details and log* holds cost, time and activity.
 
 ## Script stop
 - Edit each scene's narration (editor per scene; *undo narration edit* exists). Toggle research sources; *Rewrite with sources* re-writes the script from collected claims (Claude usage, reopens approvals).
@@ -32,10 +32,13 @@ The player, a shot strip under it (weak shots carry a warning mark) and, beside 
 
 The same actions outside the browser: MCP `episode_redraw` (`note` or `moving`), `episode_replan` (vector), `episode_approve`; CLI `pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3 [--note "…" | --moving on|off]`. *Leave it* and *Redo the voice* exist only in Studio.
 
-## Done stop
-- Facts, player, *Download MP4*, subtitles, thumbnail, vertical Short, YouTube package (copy buttons), quality review (average score, weak frames, most common issues, lessons), script-doctor notes.
-- Switches on a rendered episode: **Subtitles in the video** (`set-captions`), **Sound effects** (`set-sfx`), **Music** (`set-music`), **3D scene** (`set-world`), vertical Short (`set-short`), *Render again*. Captions/sfx/music/Short re-render without new approval and cost nothing; the 3D switch reopens the timeline, render, Short and review, removes preview approval and needs a fresh approval.
-- Audit buttons: audit render, audit voice, compare style (free).
+## Done stop (`/videos/<id>/done`)
+- Player with a *Video / Vertical Short* switch and *Download video*, *Vertical Short* (or *Make a Short*), *Cover image*, *Subtitles*, *Share text*. *Ready for YouTube* has copy buttons (title, description, tags, Short title) and chapter buttons that seek the player.
+- **Final check** (one line under the player): the finished file is measured by itself the first time the screen opens (free). Each finding is a time button that seeks. *Details* opens the full measurements (*Audit again*, report download), the style comparison (own style) and the quality issues. Averages, weak frames, lessons, script-doctor notes, times and sources are on **Details and log**.
+- **Small change**: captions, music, and for drawing videos sound effects and 3D scene. Flip any number, then *Apply changes* once: one job, one re-render. Captions/music/sfx re-render without new approval and cost nothing; the 3D switch reopens the timeline, render, Short and review and needs a new preview approval. A Short cannot be turned off here (CLI/API `set-short`).
+- *{n} shots did not come out moving* → *Try again* (draws those clips again; paid above the approved amount only after you approve).
+- **Narrator voice** does not change in a finished video: *Copy the video with a new voice* opens a new one with the same script and cast (the voice is paid work of the new video).
+- **What next?**: *New video with the same character* (video panel filled in, topic empty), a new episode of the series or *Make this a series*, and *Take a picture from the video* (saves the current frame to the Library, linked to the video and its second; free).
 
 ## Typical repair recipes
 
@@ -45,7 +48,7 @@ The same actions outside the browser: MCP `episode_redraw` (`note` or `moving`),
 | A shot is boring, empty or cut off | Preview stop → select the shot → note about staging → *Redraw this shot* |
 | Narration wording or facts | Script stop edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
 | Wrong pronunciation | Pronunciation panel (pronunciation dictionary) then re-run voice |
-| Subtitles/music/sfx wrong | Overview switches; free re-render |
+| Subtitles/music/sfx wrong | Done stop → Small change → Apply; free re-render |
 | Render died midway | `episode run <id>` again: finished chunks resume |
 | Need another style | Create a new episode in the same series; do not mutate a rendered one |
 

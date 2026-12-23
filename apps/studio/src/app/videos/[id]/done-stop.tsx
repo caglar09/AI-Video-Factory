@@ -198,6 +198,8 @@ function PublishCard({ data, onSeek }: { data: EpisodeResponse; onSeek: (seconds
     <div data-part="youtube-metinleri">
       <Kart>
         <h2 className={TITLE}>{t("done.youtube")}</h2>
+        {/* Düğmenin erişilebilir adı sabit kaldığından kopyalama sonucu ayrıca duyurulur. */}
+        <p className="sr-only" role="status">{copied && t(copied.ok ? "done.copied" : "done.copyFailed")}</p>
         {pkg ? (
           <div className="-mb-3">
             {row("title", t("done.title"), pkg.title)}

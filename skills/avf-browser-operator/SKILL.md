@@ -69,7 +69,7 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 
 ## Downloads and outputs
 
-Done stop (after render): video player, *Download MP4*, subtitles `.srt`, Thumbnail download, Short player/download, YouTube package with copy buttons (title, description, tags). Files also exist on disk in `.data/episodes/<id>/`.
+Done stop (after render): player with a *Video / Vertical Short* switch, *Download video*, *Vertical Short*, *Cover image*, *Subtitles*, *Share text*, YouTube texts with copy buttons, the final-check line, *Small change* (one *Apply changes*) and *What next?* (including *Take a picture from the video*). Files also exist on disk in `.data/episodes/<id>/`.
 
 ## Playing without rendering
 
