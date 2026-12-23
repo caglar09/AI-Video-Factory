@@ -96,18 +96,22 @@ export default function TimelinePlayer({ id, shot, seek, version, seconds, play 
   const total = timeline.durationInFrames / timeline.fps;
   return (
     <div className={box}>
-      <Player
-        ref={player}
-        component={Episode}
-        inputProps={{ timeline }}
-        durationInFrames={timeline.durationInFrames}
-        fps={timeline.fps}
-        compositionWidth={timeline.width}
-        compositionHeight={timeline.height}
-        clickToPlay
-        acknowledgeRemotionLicense
-        style={{ width: "100%", maxHeight: "min(520px, 70vh)" }}
-      />
+      {/* Oynatılan görüntü ekran okuyucuya okunmaz (resimlerinin adı yoktur); denetimler aşağıdaki çubuktadır. packages/video'ya
+          dokunulmaz: oradaki her değişiklik bütün render önbelleğini yeniden ürettirir. */}
+      <div aria-hidden="true">
+        <Player
+          ref={player}
+          component={Episode}
+          inputProps={{ timeline }}
+          durationInFrames={timeline.durationInFrames}
+          fps={timeline.fps}
+          compositionWidth={timeline.width}
+          compositionHeight={timeline.height}
+          clickToPlay
+          acknowledgeRemotionLicense
+          style={{ width: "100%", maxHeight: "min(520px, 70vh)" }}
+        />
+      </div>
       <div className="absolute inset-x-0 bottom-0 flex items-center gap-4 max-sm:static bg-[rgba(14,14,16,.82)] px-[18px] py-3.5 text-kit text-kit-text">
         <button type="button" aria-label={t(playing ? "preview.pause" : "preview.play")} onClick={() => player.current!.toggle()} className="kit-focus flex size-11 flex-none cursor-pointer items-center justify-center rounded-full bg-kit-text text-kit-ground">
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">{playing ? <path d="M7 5h4v14H7zM13 5h4v14h-4z" /> : <path d="M7 5l12 7-12 7z" />}</svg>

@@ -68,7 +68,7 @@ export function AnalysisStop({ data }: { data: EpisodeResponse }) {
   const strip = perScene.filter((_, i) => i % Math.ceil(perScene.length / STRIP) === 0);
 
   return (
-    <main className="mx-auto box-border flex w-full max-w-[1360px] flex-col gap-5 px-6 pt-7 pb-10 text-kit max-[1100px]:px-4">
+    <div className="mx-auto box-border flex w-full max-w-[1360px] flex-col gap-5 px-6 pt-7 pb-10 text-kit max-[1100px]:px-4">
       <h2 className="text-[20px]/[29px] font-semibold">{t(report ? "other-stops.youtube.analyzed" : "other-stops.youtube.analyzing")}</h2>
       <VideoHeader data={data} />
       {report ? (
@@ -100,6 +100,6 @@ export function AnalysisStop({ data }: { data: EpisodeResponse }) {
           </ul>
         </section>
       )}
-    </main>
+    </div>
   );
 }

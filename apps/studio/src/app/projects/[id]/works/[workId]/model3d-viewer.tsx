@@ -141,7 +141,7 @@ export default function Model3dViewer({ url, title, grab }: { url: string; title
           {t("model3d.resetCamera")}
         </button>
       </div>
-      <div ref={containerRef} aria-label={title} className="h-96 w-full overflow-hidden rounded-xl border border-line bg-black/25" />
+      <div ref={containerRef} role="img" aria-label={title} className="h-96 w-full overflow-hidden rounded-xl border border-line bg-black/25" />
       {loading && <p className="text-sm text-muted">{t("model3d.previewLoading")}</p>}
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
     </div>

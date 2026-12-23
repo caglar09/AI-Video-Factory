@@ -122,6 +122,7 @@ describe("CostsTab: çevrilebilir tahmin metinleri", () => {
     renderIn(<CostsTab data={data} />, "en");
     expect(screen.getByText("1 asset")).toBeTruthy();
     expect(screen.getByText("12 frames")).toBeTruthy();
+    expect(screen.getByText("12 frames").getAttribute("data-label")).toBe(en("ct.col.qty"));
     expect(screen.getByText("1 s of video")).toBeTruthy();
     expect(screen.getByText("claude (SVG)")).toBeTruthy();
     expect(screen.getByText("claude (draft review)")).toBeTruthy();

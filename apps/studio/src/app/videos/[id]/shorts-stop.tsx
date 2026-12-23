@@ -43,7 +43,7 @@ export function ShortsStop({ data, busy, act }: { data: EpisodeResponse; busy: b
   };
 
   return (
-    <main className="mx-auto box-border flex w-full max-w-[1360px] flex-col gap-5 px-6 pt-7 pb-10 text-kit max-[1100px]:px-4">
+    <div className="mx-auto box-border flex w-full max-w-[1360px] flex-col gap-5 px-6 pt-7 pb-10 text-kit max-[1100px]:px-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-[20px]/[29px] font-semibold">{t("other-stops.youtube.title")}</h2>
         {report && (
@@ -106,7 +106,7 @@ export function ShortsStop({ data, busy, act }: { data: EpisodeResponse; busy: b
           </details>
         </>
       )}
-    </main>
+    </div>
   );
 }
 

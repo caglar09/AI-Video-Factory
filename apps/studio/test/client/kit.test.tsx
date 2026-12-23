@@ -77,22 +77,13 @@ describe("Dugme ve Kart", () => {
 });
 
 describe("UstMenu", () => {
-  it("menü taşarsa yalnız devamı olan kenar solar; taşmıyorsa hiçbiri", () => {
+  it("dar ekranda yana kaymaz; bağlantılar alt satıra sarılır", () => {
     renderIn(<UstMenu />);
     const header = document.querySelector<HTMLElement>('[data-part="ust-menu"]')!;
-    expect(header.getAttribute("data-fade")).toBeNull();
-    let left = 0;
-    Object.defineProperty(header, "scrollLeft", { configurable: true, get: () => left });
-    Object.defineProperty(header, "clientWidth", { configurable: true, value: 390 });
-    Object.defineProperty(header, "scrollWidth", { configurable: true, value: 874 });
-    fireEvent(window, new Event("resize"));
-    expect(header.getAttribute("data-fade")).toBe("right");
-    left = 200;
-    fireEvent.scroll(header);
-    expect(header.getAttribute("data-fade")).toBe("left right");
-    left = 484;
-    fireEvent.scroll(header);
-    expect(header.getAttribute("data-fade")).toBe("left");
+    expect(header.className).toContain("flex-wrap");
+    expect(header.className).not.toContain("overflow-x-auto");
+    const nav = screen.getByRole("navigation", { name: tr("common.nav") });
+    expect(nav.className).toContain("max-[999px]:flex-wrap");
   });
 
   it("etkin sayfayı ve yalnız sıfırdan büyük rozetleri gösterir", () => {
@@ -106,6 +97,8 @@ describe("UstMenu", () => {
     renderIn(<UstMenu active="settings" />, "en");
     expect(screen.getByRole("link", { name: "Jobs" }).getAttribute("aria-current")).toBeNull();
     expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBe("page");
+    // Etkin Ayarlar düğmesi tasarımdaki gibi 14 px yan boşlukla çizilir (etkin değilken 12 px, kenarlık dahil).
+    expect(screen.getByRole("link", { name: "Settings" }).className).toContain("px-3.5");
     expect(button("en").getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(button("tr"));
     expect(document.cookie).toContain("ys-lang=tr");

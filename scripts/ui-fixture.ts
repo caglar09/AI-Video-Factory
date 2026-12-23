@@ -3,7 +3,7 @@ import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CharacterIdentityCard, GalleryItem, Model3dRecipe, SharedCharacter, VectorAssetMeta, type WorkKindId } from "../packages/core/src/index.ts";
+import { CharacterIdentityCard, GalleryItem, Model3dRecipe, SharedCharacter, Timeline, VectorAssetMeta, type WorkKindId } from "../packages/core/src/index.ts";
 import { exportModel3dGlb } from "../packages/pipeline/src/model3d-glb.ts";
 import { acquireLockForKey, newEpisodeState, ProjectRepo, queryGallery, saveEpisodeSnapshot, type EpisodeState, type Project, type WorkState } from "../packages/pipeline/src/light.ts";
 import { FsAssetStore, putJson, type AssetStore } from "../packages/storage/src/index.ts";
@@ -199,8 +199,8 @@ export async function buildFixture(path: string | undefined, now = new Date()): 
   await work(w.teapot, p.inbox, "photo", ago(60 * 26), photo("Kırmızı demlik"), photoDone(ago(60 * 26)));
   await work(w.cup, p.inbox, "photo", ago(60 * 27), photo("Mavi kupa"), photoDone(ago(60 * 27)));
 
-  // ---- videolar: biri senaryo onayında, biri bitmiş (video dosyası yoktur, yalnız kaydı) ----
-  for (const state of await episodes(store, ago)) await saveEpisodeSnapshot(store, state);
+  // ---- videolar: biri senaryo onayında, biri bitmiş ----
+  for (const state of await episodes(store, ago, root)) await saveEpisodeSnapshot(store, state);
 
   await repo.list();
   await queryGallery(store);
@@ -216,7 +216,7 @@ const SCRIPT: Record<string, string[]> = {
   [FIXTURE.episodes.sky]: ["Güneş ışığı bütün renkleri taşır.", "Hava, mavi ışığı kırmızıdan daha çok dağıtır.", "Mor daha da çok dağılır ama gözümüz ona az duyarlıdır."],
 };
 
-async function episodes(store: AssetStore, ago: (minutes: number) => string): Promise<EpisodeState[]> {
+async function episodes(store: AssetStore, ago: (minutes: number) => string, root: string): Promise<EpisodeState[]> {
   const { dream, sky } = FIXTURE.episodes;
   const base = (id: string, topic: string, title: string, minutes: number, pack: string): EpisodeState => {
     const scenes = SCRIPT[id]!.map((narration, n) => ({ id: `s${n + 1}`, beatId: `b${n + 1}`, narration, visualIntent: "The scene the narration describes", emotion: "calm", location: "Istanbul" }));
@@ -243,11 +243,44 @@ async function episodes(store: AssetStore, ago: (minutes: number) => string): Pr
     await store.put(key, bytes, "image/jpeg");
     finished.keyframes[shot.id] = { key, mimeType: "image/jpeg" };
   }
-  // Denetim kaydı olmadan Bitti ekranı denetimi kendisi başlatır; örnekte zaman çizelgesi olmadığından hata satırı çıkardı.
-  finished.render = { path: `${sky}.mp4`, at, audit: { status: "complete", at, findingsCount: 0, findings: [], checks: [], reportKey: `episodes/${sky}/render-audits/report.json` } };
+  // Kadro durağı (F18) kartlarını gösterebilsin diye küçük bir kadro; resimler örnek görsellerdir.
+  const picture = async (name: string, file: string) => {
+    const key = `assets/stills/${sky}/kadro-${name}.jpg`;
+    await store.put(key, image(file), "image/jpeg");
+    return { key, mimeType: "image/jpeg" };
+  };
+  finished.cast = {
+    characters: [
+      { id: "c1", name: "John Tyndall", kind: "person", role: "fizikçi", visualDescription: "Victoria dönemi fizikçisi", scenes: ["s1", "s2"] },
+      { id: "c2", name: "Cam şişe", kind: "object", role: "deney", visualDescription: "içinde dumanlı su olan cam şişe", scenes: ["s2"] },
+    ],
+    locations: [{ id: "l1", name: "Gökyüzü", visualDescription: "gün batımında açık gökyüzü", scenes: ["s1", "s3"] }],
+  };
+  finished.concept = { candidates: {}, selected: { c1: await picture("c1", "john"), c2: await picture("c2", "demlik"), l1: await picture("l1", "gokyuzu") } };
+
+  // Oynatıcılar gerçek dosya ister: zaman çizelgesi (Önizleme) ile küçük video ve altyazı (Bitti).
+  finished.timeline = Timeline.parse({
+    episodeId: sky,
+    lang: "tr",
+    durationInFrames: 540,
+    audio: [],
+    visuals: finished.shots.map((shot, n) => ({
+      shotId: shot.id, assetUrl: finished.keyframes![shot.id]!.key, kind: "still_motion", fromFrame: n * 180, durationInFrames: 180,
+      motion: { type: "ken_burns", zoomFrom: 1, zoomTo: 1.1, panX: 0 },
+    })),
+  });
+  const renderDir = join(root, ".data", "episodes", sky);
+  await mkdir(renderDir, { recursive: true });
+  await writeFile(join(renderDir, `${sky}.mp4`), Buffer.from(TINY_MP4, "base64"));
+  await writeFile(join(renderDir, `${sky}.srt`), SCRIPT[sky]!.map((text, n) => `${n + 1}\n00:00:${String(n * 6).padStart(2, "0")},000 --> 00:00:${String((n + 1) * 6).padStart(2, "0")},000\n${text}\n`).join("\n"));
+  // Denetim kaydı olmadan Bitti ekranı denetimi kendisi başlatır; örnekte denetlenecek gerçek video yoktur.
+  finished.render = { path: join(renderDir, `${sky}.mp4`), at, audit: { status: "complete", at, findingsCount: 0, findings: [], checks: [], reportKey: `episodes/${sky}/render-audits/report.json` } };
   finished.package = { title: "Gökyüzü neden mor değil?", thumbnailText: "Neden mor değil?", description: "Işık, hava ve gözümüz.", tags: ["bilim"], at };
   return [waiting, finished];
 }
+
+/** 18 saniyelik, 160×90, sessiz H.264 (gokyuzu.jpg'den ffmpeg ile bir kez üretildi). */
+const TINY_MP4 = "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAOxbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAARlAAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAwB0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAARlAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAALaDQABaAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAEZQAACAAAABAAAAAAJ4bWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAEgABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAACI21pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAeNzdGJsAAAAy3N0c2QAAAAAAAAAAQAAALthdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAKAAWgBIAAAASAAAAAAAAAABDExhdmMgbGlieDI2NAAAAAAAAAAAAAAAAAAAAAAAAAAAGP//AAAAQWF2Y0MBZAAM/+EAI2dkAAyscgRCjfk/8PrQ2+bgQEC0oAAAAwAgAAADAEHihTCMAQAHaOhDgxLIsP34+AAAAAAQcGFzcAAAHBcAABigAAAAFGJ0cnQAAAAAAAAEWwAAAAAAAAAYc3R0cwAAAAAAAAABAAAAEgAAQAAAAAAUc3RzcwAAAAAAAAABAAAAAQAAAFhjdHRzAAAAAAAAAAkAAAABAACAAAAAAAEAAoAAAAAAAQABAAAAAAADAAAAAAAAAAQAAEAAAAAAAQACQAAAAAABAAEAAAAAAAMAAAAAAAAAAwAAQAAAAAAcc3RzYwAAAAAAAAABAAAAAQAAABIAAAABAAAAXHN0c3oAAAAAAAAAAAAAABIAAAjWAAAAFwAAAA8AAAAQAAAAEAAAABAAAAANAAAADQAAAA0AAAANAAAAEwAAAA0AAAANAAAADQAAAA0AAAANAAAADQAAAA0AAAAUc3RjbwAAAAAAAAABAAAD4QAAAD11ZHRhAAAANW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAACGlsc3QAAAAIZnJlZQAACdZtZGF0AAACrwYF//+r3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NSByMzIyMiBiMzU2MDVhIC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyNSAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTEgcmVmPTE2IGRlYmxvY2s9MTowOjAgYW5hbHlzZT0weDM6MHgxMzMgbWU9dW1oIHN1Ym1lPTEwIHBzeT0xIHBzeV9yZD0xLjAwOjAuMDAgbWl4ZWRfcmVmPTEgbWVfcmFuZ2U9MjQgY2hyb21hX21lPTEgdHJlbGxpcz0yIDh4OGRjdD0xIGNxbT0wIGRlYWR6b25lPTIxLDExIGZhc3RfcHNraXA9MSBjaHJvbWFfcXBfb2Zmc2V0PS0yIHRocmVhZHM9MyBsb29rYWhlYWRfdGhyZWFkcz0xIHNsaWNlZF90aHJlYWRzPTAgbnI9MCBkZWNpbWF0ZT0xIGludGVybGFjZWQ9MCBibHVyYXlfY29tcGF0PTAgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTggYl9weXJhbWlkPTIgYl9hZGFwdD0yIGJfYmlhcz0wIGRpcmVjdD0zIHdlaWdodGI9MSBvcGVuX2dvcD0wIHdlaWdodHA9MiBrZXlpbnQ9MTAwIGtleWludF9taW49MSBzY2VuZWN1dD00MCBpbnRyYV9yZWZyZXNoPTAgcmNfbG9va2FoZWFkPTYwIHJjPWNyZiBtYnRyZWU9MSBjcmY9MzguMCBxY29tcD0wLjYwIHFwbWluPTAgcXBtYXg9NjkgcXBzdGVwPTQgaXBfcmF0aW89MS40MCBhcT0xOjEuMDAAgAAABh9liIEAAh/Ko3+UwSlw6bhn5Xiovq7EGzYlVasAcRte68zFlN3eTboCZRqlul0FMYt7KLD2wrwAH6r9oVFepQbHTebegnyK6F0yWTLinrB7MCFb8KCcaKxu3s2HNareQFfoIIOPj1DOYkbFhxzYQOc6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";
 
 function stoolRecipe() {
   const part = (name: string, kind: "cylinder", position: [number, number, number], scale: [number, number, number]) => ({

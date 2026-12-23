@@ -103,6 +103,53 @@ body {
   @apply mb-1 block text-xs font-medium tracking-wide text-muted uppercase;
 }
 
+/* Dar ekranda tablo satır satır karta döner (plan §8.4). Sütun adı her hücrenin üstünde `data-label`den okunur. */
+@media (max-width: 899px) {
+  .kit-cards,
+  .kit-cards :is(tbody, tr, th, td) {
+    display: block;
+    width: auto;
+    min-width: 0;
+    text-align: left;
+  }
+  .kit-cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .kit-cards tr {
+    padding-block: 6px;
+    overflow-wrap: anywhere;
+  }
+  .kit-cards tr[hidden] {
+    display: none;
+  }
+  .kit-cards :is(th, td) {
+    padding: 4px 14px;
+  }
+  .kit-cards [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    color: var(--color-kit-soft);
+  }
+}
+
+/* Hareketi azalt (plan §8.3): bekleme ve ilerleme hareketleri, geçişler durur. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* Yeni arayüzün odak halkası: aralık 2 px. Üstteki genel kural katmansız olduğu için !important gerekir. */
 /* Kurgu parçasının iki tutamacı üst üste duran iki kaydırıcıdır (F21): yalnız tutamaçlar tıklanır. */
 .kit-trim {

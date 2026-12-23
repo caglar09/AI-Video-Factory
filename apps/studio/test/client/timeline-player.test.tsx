@@ -72,6 +72,9 @@ describe("TimelinePlayer: bölümü render etmeden oynatır", () => {
     expect(played.at(-1)).toMatchObject({ inputProps: { timeline: TIMELINE }, durationInFrames: 2400, fps: 30, compositionWidth: 1920, compositionHeight: 1080, clickToPlay: true });
     expect(duration).toHaveBeenCalledWith(80);
     expect(screen.getByText("0:00 / 1:20")).toBeTruthy();
+    // Görüntü yüzeyi erişilebilirlik ağacında değildir; denetim çubuğu ağaçta kalır.
+    expect(screen.getByTestId("player").closest("[aria-hidden=true]")).toBeTruthy();
+    expect(screen.getByRole("slider").closest("[aria-hidden=true]")).toBeNull();
     // Çekim istenmeden açılan oynatıcı başta durur.
     expect(controls.calls).toEqual([]);
   });

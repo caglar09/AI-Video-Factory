@@ -32,7 +32,7 @@ export function CostsTab({ data }: { data: EpisodeResponse }) {
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-line">
-        <table className="w-full text-sm">
+        <table className="kit-cards w-full text-sm">
           <thead className="bg-panel-2/60 text-left text-[11px] tracking-wide text-muted uppercase">
             <tr>
               <th className="px-3 py-2.5 font-medium">{t("ct.col.stage")}</th>
@@ -61,12 +61,13 @@ export function CostsTab({ data }: { data: EpisodeResponse }) {
                       {t(stageKey(r.stage))}
                     </span>
                   </td>
-                  <td className="px-3 py-2 text-muted">{providerText(locale, r)}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap text-muted tabular-nums">
+                  <td data-label={t("ct.col.model")} className="px-3 py-2 text-muted">{providerText(locale, r)}</td>
+                  <td data-label={t("ct.col.qty")} className="px-3 py-2 text-right whitespace-nowrap text-muted tabular-nums">
                     {r.quantity && r.unit ? quantityText(locale, r.quantity, r.unit, number) : "—"}
                   </td>
-                  <td className="px-3 py-2 text-right tabular-nums">{r.reason ? "—" : r.priceKnown === false ? t("limit.unpriced") : usd(r.costUsd)}</td>
+                  <td data-label={t("ct.col.estUsd")} className="px-3 py-2 text-right tabular-nums">{r.reason ? "—" : r.priceKnown === false ? t("limit.unpriced") : usd(r.costUsd)}</td>
                   <td
+                    data-label={t("ct.col.actUsd")}
                     className={`px-3 py-2 text-right tabular-nums ${over ? "text-accent" : ""}`}
                     title={
                       a
@@ -88,11 +89,11 @@ export function CostsTab({ data }: { data: EpisodeResponse }) {
                       <span className="text-muted">—</span>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{duration(r.seconds)}</td>
-                  <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+                  <td data-label={t("ct.col.estTime")} className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{duration(r.seconds)}</td>
+                  <td data-label={t("ct.col.actTime")} className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                     {stat?.durationMs !== undefined ? duration(stat.durationMs / 1000) : "—"}
                   </td>
-                  <td className="px-3 py-2 text-xs text-muted">{formatText(locale, r.basis)}</td>
+                  <td data-label={t("ct.col.basis")} className="px-3 py-2 text-xs text-muted">{formatText(locale, r.basis)}</td>
                 </tr>
               );
             })}

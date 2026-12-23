@@ -86,7 +86,7 @@ export function Details({ data, busy, act }: { data: EpisodeResponse; busy: bool
   const stateOf = (s: Stage) => (state.done[s] ? "done" : status.stage === s && status.status !== "idle" ? status.status : "pending") as Parameters<typeof StatusIcon>[0]["status"];
 
   return (
-    <main className="mx-auto box-border flex w-full max-w-[1360px] flex-col gap-4 px-6 pt-7 pb-10 text-kit max-[1100px]:px-4">
+    <div className="mx-auto box-border flex w-full max-w-[1360px] flex-col gap-4 px-6 pt-7 pb-10 text-kit max-[1100px]:px-4">
       <Section title={t("video-stops.details.steps")} open part="adimlar">
         <ol className="grid gap-1">
           {STAGE_GROUPS.flatMap((group) => group.stages).map((s) => {
@@ -106,7 +106,7 @@ export function Details({ data, busy, act }: { data: EpisodeResponse; busy: bool
             );
           })}
         </ol>
-        <h3 className="font-semibold">{t("video-stops.details.costs")}</h3>
+        <h2 className="font-semibold">{t("video-stops.details.costs")}</h2>
         <CostsTab data={data} />
       </Section>
 
@@ -137,7 +137,7 @@ export function Details({ data, busy, act }: { data: EpisodeResponse; busy: bool
 
       <Section title={t("video-stops.details.log")} part="teknik-log">
         {logs && <TechnicalLog attempts={logs.attempts} activity={logs.activity} running={data.status.status === "running"} downloadHref={`/api/jobs/logs?job=${encodeURIComponent(state.id)}&download=1`} />}
-        <h3 className="font-semibold">{t("video-stops.details.activity")}</h3>
+        <h2 className="font-semibold">{t("video-stops.details.activity")}</h2>
         <ActivityTab activity={state.activity ?? []} job={data.job} stage={stage} onStage={setStage} />
       </Section>
 
@@ -151,6 +151,6 @@ export function Details({ data, busy, act }: { data: EpisodeResponse; busy: bool
         <Sources data={data} />
         <UsagePanel episodeId={state.id} />
       </Section>
-    </main>
+    </div>
   );
 }

@@ -65,7 +65,7 @@ export function CatalogPanel({ initial }: { initial?: ModelCatalog }) {
         <p className="text-sm text-muted">{t("cat.empty")} <Link className="text-accent underline" href={CONNECTIONS_HREF}>{t("cat.goProviders")}</Link></p>
       ) : (
         <div className="card overflow-x-auto p-0">
-          <table className="w-full text-sm">
+          <table className="kit-cards w-full text-sm">
             <thead className="text-left text-xs text-muted">
               <tr>
                 <th className="px-3 py-2">{t("cat.col.model")}</th>
@@ -78,9 +78,9 @@ export function CatalogPanel({ initial }: { initial?: ModelCatalog }) {
               {rows.map((m) => (
                 <tr key={m.id} className="border-t border-line/50">
                   <td className="px-3 py-1.5"><code>{m.name}</code></td>
-                  <td className="px-3 py-1.5">{m.providerLabel}</td>
-                  <td className="px-3 py-1.5 text-xs text-muted">{m.capabilities.map((c) => capName(c)).join(", ")}</td>
-                  <td className="px-3 py-1.5 text-xs">{t(`billing.${m.billing}` as MessageKey)}</td>
+                  <td data-label={t("cat.col.provider")} className="px-3 py-1.5">{m.providerLabel}</td>
+                  <td data-label={t("cat.col.caps")} className="px-3 py-1.5 text-xs text-muted">{m.capabilities.map((c) => capName(c)).join(", ")}</td>
+                  <td data-label={t("cat.col.price")} className="px-3 py-1.5 text-xs">{t(`billing.${m.billing}` as MessageKey)}</td>
                 </tr>
               ))}
               {rows.length === 0 && <tr><td className="px-3 py-3 text-muted" colSpan={4}>{t("models.noMatch")}</td></tr>}

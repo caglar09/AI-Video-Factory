@@ -80,11 +80,12 @@ function Acik({ title, onClose, size = "small", children, part, sub, tools, top 
       {/* Boşluk içteki kutudadır: doğrudan dialog'a basmak yalnız dışarı basmak demektir. */}
       <div data-part={part} className="flex flex-col gap-[18px] p-6 max-[1100px]:p-4">
         <div className={`flex justify-between gap-3 ${tools ? "flex-wrap items-center" : "items-start"}`}>
-          <div className={tools ? "flex-[1_1_260px]" : undefined}>
+          <div className={tools ? "flex-[1_1_260px] max-[639px]:min-w-0 max-[639px]:flex-[1_1_0]" : undefined}>
             <h2 id={id} data-part={titlePart} className="text-[22px]/8 font-semibold tracking-[-.02em]">{title}</h2>
             {sub && <p className="text-kit text-kit-soft">{sub}</p>}
           </div>
-          {tools}
+          {/* Dar ekranda araçlar alt satıra iner; "Kapat" başlığın yanında kalır. */}
+          {tools && <div className="contents max-[639px]:order-last max-[639px]:block max-[639px]:basis-full [&>label]:block">{tools}</div>}
           <button type="button" aria-label={t("common.close")} onClick={onClose} className={`kit-focus flex size-11 flex-none cursor-pointer items-center justify-center rounded-xl text-kit-soft hover:text-kit-text ${tools ? "" : "-my-1.5"}`}><KapatSimgesi /></button>
         </div>
         {children}

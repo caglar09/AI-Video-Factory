@@ -1,5 +1,5 @@
 import { isLocalizedError } from "@ys/core/messages";
-import { summarizeEpisode, summaryProgress, summaryStatus } from "@ys/pipeline/light";
+import { loadStyleSamples, summarizeEpisode, summaryProgress, summaryStatus } from "@ys/pipeline/light";
 import {
   assertValidEpisodeId,
   deleteEpisodeById,
@@ -59,6 +59,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       body.counts = summarizeEpisode(detail.state).counts;
       const { input } = detail.state;
       if (panel === "concept" && input.motionMode !== "vector") body.castCards = await castCardsOf(store(), detail.state.cardCast);
+      const pack = detail.state.style?.pack ?? input.stylePack;
+      if (panel === "concept" && pack) body.styleSample = (await loadStyleSamples(store()))[pack]?.background;
       return Response.json(panelPayload(body, panel), { headers: { "cache-control": "no-store" } });
     }
     return Response.json(body);

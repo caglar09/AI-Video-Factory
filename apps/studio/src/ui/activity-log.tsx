@@ -66,8 +66,8 @@ export function ActivityLine({
   const labelForStage = stageLabel ?? ((s: string) => resolveStageLabel(t, s));
   const hasMeta = Boolean(entry.provider || entry.model || (entry.costMicros !== undefined && entry.costMicros > 0) || (entry.durationMs !== undefined && entry.level !== "stage"));
   return (
-    <li className="flex items-start gap-2 py-1 text-[13px] leading-snug">
-      <span className="w-[70px] shrink-0 font-mono text-[11px] leading-5 text-muted/70 tabular-nums">{format.time(entry.at)}</span>
+    <li className="flex min-w-0 items-start gap-2 py-1 text-[13px] leading-snug">
+      <span className="w-[70px] shrink-0 font-mono text-[11px] leading-5 text-muted tabular-nums">{format.time(entry.at)}</span>
       <LevelIcon level={entry.level} />
       {showStage && entry.stage && entry.level !== "stage" && (
         <span className="shrink-0 rounded bg-panel-2 px-1.5 text-[11px] leading-5 text-muted">{labelForStage(entry.stage)}</span>
@@ -77,7 +77,7 @@ export function ActivityLine({
           {readable(entry, t, format.duration, locale, labelForStage)}
         </span>
         {hasMeta && (
-          <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-muted">
+          <div className="mt-0.5 flex flex-wrap gap-1.5 text-[11px] text-muted [overflow-wrap:anywhere]">
             {entry.provider && <span className="rounded border border-line/70 px-1.5 py-0.2 font-mono">{entry.provider}</span>}
             {entry.model && <span className="rounded border border-line/70 px-1.5 py-0.2 font-mono">{entry.model}</span>}
             {entry.durationMs !== undefined && entry.level !== "stage" && (
@@ -162,7 +162,7 @@ export function ActivityLog({
           {emptyMessage ?? t("act.empty")}
         </p>
       ) : (
-        <ul className="max-h-[560px] divide-y divide-line/40 overflow-auto rounded-xl border border-line bg-ink/60 px-3 py-1">
+        <ul tabIndex={0} aria-label={t("video-stops.details.activity")} className="max-h-[560px] divide-y divide-line/40 overflow-auto rounded-xl border border-line bg-ink/60 px-3 py-1">
           {rows.map((e, i) => (
             <ActivityLine key={`${e.at}-${i}`} entry={e} showStage={!activeStage} stageLabel={labelForStage} />
           ))}

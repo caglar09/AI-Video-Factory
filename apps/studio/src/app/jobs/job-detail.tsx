@@ -33,11 +33,13 @@ export function waitingAction(item: HubItem): { label: MessageKey; href: string 
   return { label: "studio.action.open", href: item.href };
 }
 
-export function Kutu({ title, children, tools }: { title?: string; children: ReactNode; tools?: ReactNode }) {
+/** `level`: başlık düzeyi; sayfa başlığının hemen altında duran kutu 2 ister. */
+export function Kutu({ title, children, tools, level = 3 }: { title?: string; children: ReactNode; tools?: ReactNode; level?: 2 | 3 }) {
+  const Baslik = `h${level}` as const;
   return (
     <div className="flex flex-col gap-4 rounded-[18px] border border-kit-line bg-kit-card p-5">
       {(title || tools) && <div className="flex flex-wrap items-center gap-2">
-        {title && <h3 className="flex-[1_1_200px] text-[16px]/[23px] font-semibold">{title}</h3>}
+        {title && <Baslik className="flex-[1_1_200px] text-[16px]/[23px] font-semibold">{title}</Baslik>}
         {tools}
       </div>}
       {children}

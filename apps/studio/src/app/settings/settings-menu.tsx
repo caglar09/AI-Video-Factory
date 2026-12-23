@@ -38,10 +38,10 @@ export function SettingsMenu({ version, latest }: { version: string; latest?: Up
     );
   };
   return (
-    <div data-part="ayar-menusu" className="flex min-w-0 flex-[1_1_200px] flex-col gap-[18px] text-kit min-[821px]:max-w-60">
-      <nav aria-label={t("nav.settings")} className="flex flex-col gap-0.5">
+    <div data-part="ayar-menusu" className="flex min-w-0 flex-[1_1_200px] flex-col gap-[18px] text-kit max-[820px]:basis-full max-[820px]:gap-2.5 min-[821px]:max-w-60">
+      <nav aria-label={t("nav.settings")} className="flex flex-col gap-0.5 max-[820px]:flex-row max-[820px]:flex-wrap">
         {item(CONNECTIONS_HREF, "shell.settings.connections")}
-        <p className="px-3.5 pt-[18px] pb-1.5 text-kit-small text-kit-soft">{t("shell.settings.advanced")}</p>
+        <p className="px-3.5 pt-[18px] pb-1.5 text-kit-small text-kit-soft max-[820px]:w-full max-[820px]:pt-1.5 max-[820px]:pb-0">{t("shell.settings.advanced")}</p>
         {ADVANCED.map(([href, label]) => item(href, label))}
       </nav>
       <div className="flex flex-col gap-2 px-3.5 text-kit-small text-kit-soft">

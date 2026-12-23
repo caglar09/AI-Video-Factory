@@ -47,7 +47,7 @@ export function AttemptTable({ attempts, onlyErrors, activity = [], running }: A
   const rows = errorAttempts(attempts ?? [], onlyErrors);
   if (!rows.length) return <p className="text-kit text-kit-soft">{t("job-failure.attempts.empty")}</p>;
   const columns = ["job-failure.attempts.stage", "job-failure.attempts.provider", "job-failure.attempts.result", "job-failure.attempts.duration"] as const;
-  return <div role="table" aria-label={t("job-failure.attempts.title")} className="divide-y divide-kit-line">
+  return <div role="table" aria-label={t("job-failure.attempts.title")} data-part="deneme-tablosu" className="divide-y divide-kit-line">
     <div role="row" className="sr-only text-kit-small text-kit-soft sm:not-sr-only sm:grid sm:grid-cols-[16fr_26fr_40fr_18fr] sm:gap-2"><>{columns.map((column) => <span key={column} role="columnheader">{t(column)}</span>)}</></div>
     {rows.map((entry) => <div key={entry.id} role="row" className="grid gap-2 py-3 text-kit [overflow-wrap:anywhere] sm:grid-cols-[16fr_26fr_40fr_18fr]">
       <div role="cell" className="font-medium">{resolveStageLabel(t, entry.stage)}{entry.item && <span className="block font-normal text-kit-soft">{entry.item}</span>}</div>

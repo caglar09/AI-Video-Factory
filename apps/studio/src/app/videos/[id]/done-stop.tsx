@@ -127,10 +127,10 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene, initi
     }
   };
 
-  if (!render) return <main className="mx-auto max-w-[1360px] px-6 pt-7 pb-10 text-kit-soft max-[1100px]:px-4">{t("done.noVideo")}</main>;
+  if (!render) return <div className="mx-auto max-w-[1360px] px-6 pt-7 pb-10 text-kit-soft max-[1100px]:px-4">{t("done.noVideo")}</div>;
 
   return (
-    <main className="mx-auto flex w-full max-w-[1360px] flex-wrap items-start gap-7 px-6 pt-7 pb-10 max-[1100px]:px-4">
+    <div className="mx-auto flex w-full max-w-[1360px] flex-wrap items-start gap-7 px-6 pt-7 pb-10 max-[1100px]:px-4">
       <div data-part="icerik" className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
         <div data-part="oynatici" className="relative">
           <DonePlayer videoRef={video} src={playing} poster={shown === "main" && render.thumbnail ? `${src}&thumb` : undefined} onReady={ready} onTime={setTime} />
@@ -169,7 +169,7 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene, initi
         <Changes data={data} busy={busy} act={act} projectId={projectId} />
         <Next data={data} busy={busy} act={act} projectId={projectId} onGrab={openGrab} />
       </aside>
-    </main>
+    </div>
   );
 }
 

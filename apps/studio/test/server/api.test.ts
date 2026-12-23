@@ -2490,4 +2490,12 @@ describe("kadro durağı yanıtı (F18)", () => {
     expect(raster.castCards.options.find((o: { id: string }) => o.id === ready.id).image).toEqual(expect.any(String));
     expect((await get("vector")).castCards).toBeUndefined();
   });
+
+  it("stil paketinin örnek dekoru varsa anahtarını verir; yoksa vermez", async () => {
+    await saveEpisode("kadro-ornek", {}, { stylePack: "noir" });
+    const get = async () => (await episode.GET(new Request("http://localhost/api", { headers: { "x-ys-panel": "concept" } }), params({ id: "kadro-ornek" }))).json();
+    expect((await get()).styleSample).toBeUndefined();
+    await putJson(server.store(), "library/style-samples.json", { noir: { background: "library/vector/background/oda.svg", source: "drawn", at: "t" } });
+    expect((await get()).styleSample).toBe("library/vector/background/oda.svg");
+  });
 });
