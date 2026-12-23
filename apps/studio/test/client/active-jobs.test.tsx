@@ -25,6 +25,19 @@ describe("Stüdyo sayfası", () => {
     renderIn(<MainFrame><p>Sayfa</p></MainFrame>);
     expect(screen.getByRole("main").className).toContain("max-w-screen-2xl");
     cleanup();
+    // Video durakları kendi çizgisini kenardan kenara çizer; video listesi ortalanır.
+    nav.path = "/videos/ep1/script";
+    renderIn(<MainFrame><p>Sayfa</p></MainFrame>);
+    expect(screen.getByRole("main").className).toBe("focus:outline-none");
+    cleanup();
+    nav.path = "/videos";
+    renderIn(<MainFrame><p>Sayfa</p></MainFrame>);
+    expect(screen.getByRole("main").className).toContain("max-w-screen-2xl");
+    cleanup();
+    nav.path = null;
+    renderIn(<MainFrame><p>Sayfa</p></MainFrame>);
+    expect(screen.getByRole("main").className).toContain("max-w-screen-2xl");
+    cleanup();
     // Sonuç ekranı (03) da kenardan kenara; Kütüphane listesi ortalı kalır.
     nav.path = "/library/00000002-0000-4000-8000-000000000001";
     renderIn(<MainFrame><p>Sonuç</p></MainFrame>);

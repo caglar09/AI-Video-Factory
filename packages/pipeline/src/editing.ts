@@ -8,6 +8,9 @@ import { STAGES, type EpisodeState } from "./state.ts";
 export const episodeFingerprint = (state: EpisodeState): string => createHash("sha256").update(JSON.stringify(state)).digest("hex");
 const editKey = (id: string, editId: string) => `episodes/${id}/edits/${editId}.json`;
 type Repo = Pick<EpisodeRepo, "load" | "save">;
+
+/** Bu senaryoda yapılmış elle düzeltme sayısı (geri alma önceki durumu, dolayısıyla önceki sayıyı geri getirir). */
+export const narrationEditCount = (state: Pick<EpisodeState, "narrationEdit">): number => state.narrationEdit ? state.narrationEdit.count ?? 1 : 0;
 interface Revision { version: 1; episodeId: string; id: string; sceneId: string; at: string; before: EpisodeState; beforeFingerprint: string; afterFingerprint: string }
 
 /** Kullanıcının çekimlere elle koyduğu görseller: yeni çekim planında düşerler. Videoyla verilen resimler yeniden yerleşir. */
@@ -49,7 +52,7 @@ export async function saveNarrationEdit(opts: { id: string; store: AssetStore; r
     if (!preview.changed) return;
     const next = structuredClone(state), id = randomUUID(), at = new Date().toISOString();
     editNarration(next, opts.sceneId, opts.narration);
-    next.narrationEdit = { id, at };
+    next.narrationEdit = { id, at, sceneId: opts.sceneId, count: narrationEditCount(state) + 1 };
     const record: Revision = { version: 1, episodeId: opts.id, id, sceneId: opts.sceneId, at, before: state, beforeFingerprint: preview.fingerprint, afterFingerprint: episodeFingerprint(next) };
     // Önce geri alma kaydı yazılır; durum kaydı düşerse eski bölüm olduğu gibi kalır.
     await putJson(opts.store, editKey(opts.id, id), record);

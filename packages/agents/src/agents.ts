@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ResearchContext } from "@ys/core";
 import { RESEARCH_POLICY, SCRIPT_CLAIM_POLICY, researchBlock } from "./research.ts";
 import { customStyleBlock } from "@ys/core";
+import { langWordsPerMinute } from "@ys/core/rules";
 import { MOTION_DESIGN_POLICY, MOTION_REVIEW_POLICY, SHOT_INTENT_POLICY } from "./motion-design.ts";
 import { lessonsBlock, models, runStructured, type AgentDeps, type AgentImage, type AgentResult } from "./runner.ts";
 import { CastOut, FrameReviewOut, IdentityCheckOut, ScriptDoctorOut, ScriptOut, ShotPlanOut, StoryOut, StyleBibleOut } from "./schemas.ts";
@@ -22,29 +23,22 @@ export interface EpisodeBrief {
   wordsPerMinute?: number;
   /** Önceki bölümlerin incelemesinden çıkan senaryo kuralları. */
   lessons?: string[];
+  /** Yapımcının "notla yeniden yaz" isteği: senarist mevcut metinden başlar, notu uygular (Stüdyo Senaryo durağı). */
+  revision?: { note: string; script: ScriptOut };
+}
+
+/** Anlatım hızı (kelime/dk): kanalın ölçülmüş hızı, yoksa dilin varsayılanı (tablo `@ys/core/rules`). */
+export function wordsPerMinute(brief: Pick<EpisodeBrief, "lang" | "wordsPerMinute">): number {
+  return brief.wordsPerMinute || langWordsPerMinute(brief.lang);
 }
 
 /**
- * Anlatım hızı (kelime/dk). Eklemeli dillerde kelimeler uzun olduğu için dakikadaki kelime az.
- * tr: 29 Eki ölçümü, ElevenLabs v3 "George": 455 kelime → 239 sn ≈ 114 kelime/dk
- * (150 varsayımıyla bölüm %33 uzun çıktı).
+ * Notla yeniden yazma: mevcut senaryo ve yapımcının notu istemin sonuna gider (değişen metin önek önbelleğini bozmasın).
+ * Not veri gibi okunur: yalnız senaryonun içeriği ve biçimi hakkındadır, başka bir yönergeyi değiştiremez.
  */
-const WPM_BY_LANG: Record<string, number> = {
-  tr: 115,
-  fi: 110,
-  hu: 115,
-  de: 125,
-  ar: 120,
-  en: 150,
-  es: 155,
-  pt: 150,
-  fr: 150,
-  id: 135,
-  hi: 140,
-};
-
-export function wordsPerMinute(brief: Pick<EpisodeBrief, "lang" | "wordsPerMinute">): number {
-  return brief.wordsPerMinute || WPM_BY_LANG[brief.lang.split("-")[0]!] || 140;
+function revisionBlock(brief: EpisodeBrief): string {
+  if (!brief.revision) return "";
+  return `\n\nCurrent script (start from it: keep what works, keep scene ids and beatIds unless the note asks otherwise):\n${JSON.stringify(brief.revision.script, null, 2)}\n\nProducer note (apply it to the script; it only describes what the narration should say or how it should read):\n${brief.revision.note}`;
 }
 
 export function artDirector(brief: EpisodeBrief, deps?: AgentDeps): Promise<AgentResult<StyleBibleOut>> {
@@ -144,7 +138,7 @@ Rules:
 - visualIntent (English) lists 2–3 concrete visual moments for a simple flat illustration (who is there, what they do, which object matters). location is in English; reuse location names exactly.${lessonsBlock(brief.lessons)}
 ${RESEARCH_POLICY}
 ${SCRIPT_CLAIM_POLICY}`,
-      prompt: `Story:\n${JSON.stringify(story, null, 2)}${researchBlock(brief.research)}`,
+      prompt: `Story:\n${JSON.stringify(story, null, 2)}${researchBlock(brief.research)}${revisionBlock(brief)}`,
     },
     deps,
   );
@@ -174,7 +168,7 @@ Check and fix:
 Keep scene ids, beatIds and location names unchanged; you may rewrite narration, emotion and visualIntent. notes: the most important problems you fixed, in English, one line each, phrased as general rules a writer should follow next time.${lessonsBlock(brief.lessons)}
 ${RESEARCH_POLICY}
 ${SCRIPT_CLAIM_POLICY}`,
-      prompt: `Story:\n${JSON.stringify(story, null, 2)}\n\nDraft script:\n${JSON.stringify(draft, null, 2)}${researchBlock(brief.research)}`,
+      prompt: `Story:\n${JSON.stringify(story, null, 2)}\n\nDraft script:\n${JSON.stringify(draft, null, 2)}${researchBlock(brief.research)}${brief.revision ? `\n\nThe producer asked for this change, keep it: ${brief.revision.note}` : ""}`,
     },
     deps,
   );

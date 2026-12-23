@@ -141,6 +141,17 @@ describe("senaryo ajanları", () => {
     expect(b.prompt).toContain(`Draft script:\n${JSON.stringify(script, null, 2)}`);
   });
 
+  it("notla yeniden yazmada senarist mevcut senaryoyu ve notu, doktor notu istemin sonunda görür", async () => {
+    const revision = { note: "Daha merak uyandıran bir giriş olsun.", script };
+    const a = await capture((d) => screenwriter({ ...brief, revision }, story, d));
+    expect(a.prompt).toContain(`Current script (start from it`);
+    expect(a.prompt).toContain(JSON.stringify(script, null, 2));
+    expect(a.prompt.endsWith("Producer note (apply it to the script; it only describes what the narration should say or how it should read):\nDaha merak uyandıran bir giriş olsun.")).toBe(true);
+    const b = await capture((d) => scriptDoctor({ ...brief, revision }, story, script, d));
+    expect(b.prompt.endsWith("The producer asked for this change, keep it: Daha merak uyandıran bir giriş olsun.")).toBe(true);
+    expect((await capture((d) => screenwriter({ ...brief, lang: "xx" }, story, d))).system).toContain("(140 wpm");
+  });
+
   it("oyuncu seçimi kütüphane boşsa yeniden kullanım talimatı vermez", async () => {
     const a = await capture((d) => castingDirector(script, style, d));
     expect(a.system).not.toContain("Character library");

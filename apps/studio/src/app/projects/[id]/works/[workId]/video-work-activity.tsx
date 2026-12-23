@@ -1,6 +1,6 @@
 "use client";
 
-import { videoHref } from "../../../../../lib/routes";
+import { videoHref, videoStopHref } from "../../../../../lib/routes";
 import Link from "next/link";
 import { useState } from "react";
 import type { WorkActivityEntry, WorkState, WorkStatusInfo } from "@ys/pipeline/light";
@@ -76,7 +76,7 @@ export function VideoWorkActivity({
 
       <div className="flex flex-wrap items-center gap-4 text-sm">
         <Link className="text-accent" href={videoHref(episodeId)}>{t("video.openEpisode")}</Link>
-        <Link className="text-muted hover:text-accent" href={videoHref(episodeId, "activity")}>{t("live.allLog")}</Link>
+        <Link className="text-muted hover:text-accent" href={videoStopHref(episodeId, "details")}>{t("live.allLog")}</Link>
       </div>
 
       <section className="card space-y-3">

@@ -3,7 +3,7 @@ import type { EpisodePanel, EpisodeResponse, JobView } from "./types.ts";
 
 /** İstenen panel; "auto" ise bölümün durumuna göre (istemcinin açtığı sekmeyle aynı kural). YouTube analizinin ana paneli rapordur. */
 export function selectedPanel(value: string | null, status: EpisodeResponse["status"], youtube = false): EpisodePanel {
-  if (["overview", "script", "concept", "shots", "costs", "activity", "youtube"].includes(value ?? "")) return value as EpisodePanel;
+  if (["overview", "script", "concept", "shots", "costs", "activity", "youtube", "details"].includes(value ?? "")) return value as EpisodePanel;
   return status.status === "waiting" ? status.stage === "render" ? "shots" : status.stage === "voice" ? "concept" : "script" : status.status === "running" ? "activity" : youtube ? "youtube" : "overview";
 }
 export function responseRevision(source: string, ledger: string, job: JobView | null, panel: EpisodePanel, voicePending: boolean) {
@@ -14,7 +14,7 @@ export function responseRevision(source: string, ledger: string, job: JobView | 
 export function panelPayload(data: EpisodeResponse, panel: EpisodePanel): EpisodeResponse {
   const s = data.state;
   const base: EpisodeResponse["state"] = {
-    id: s.id, createdAt: s.createdAt, input: s.input, done: s.done, stats: s.stats, heartbeatAt: s.heartbeatAt,
+    id: s.id, createdAt: s.createdAt, input: s.input, done: s.done, stats: s.stats, heartbeatAt: s.heartbeatAt, stoppedAt: s.stoppedAt,
     lastError: s.lastError, approvals: s.approvals, waitingFor: s.waitingFor, costRequest: s.costRequest, agentCostUsd: s.agentCostUsd,
     renderPct: s.renderPct, story: s.story ? { ...s.story, beats: [] } : undefined,
     script: s.script ? { ...s.script, scenes: [] } : undefined, activity: s.activity?.slice(-6),
@@ -22,10 +22,12 @@ export function panelPayload(data: EpisodeResponse, panel: EpisodePanel): Episod
   const fields: Record<EpisodePanel, (keyof typeof s)[]> = {
     overview: ["render", "short", "package", "review", "draftReview", "voice", "style", "shots", "keyframes", "stills", "voiceAudit", "styleReference", "scriptNotes", "voiceProviderId"],
     // Footage kurgusu ve hareketli grafik filmi senaryo sekmesinde çizilir (22 Kas: bu alanlar gitmiyordu, sekme düz sahne listesine düşüyordu).
-    script: ["script", "scriptNotes", "voice", "pronunciations", "pronunciationOverrides", "pronunciationPlan", "narrationEdit", "voiceAudit", "footagePlan", "footageCuts", "footageScan", "footageCheck", "motionFilm", "motionLint"],
+    script: ["script", "scriptNotes", "style", "voice", "pronunciations", "pronunciationOverrides", "pronunciationPlan", "narrationEdit", "voiceAudit", "footagePlan", "footageCuts", "footageScan", "footageCheck", "motionFilm", "motionLint"],
     concept: ["cast", "concept", "style", "assetChecks", "figurePreviews", "sideViews", "backgroundViews"],
     shots: ["shots", "keyframes", "stills", "clips", "draftReview", "review", "style", "qa", "archives", "shotImages", "replans", "render", "short", "voiceAudit", "script", "cast", "vectorProps", "footageCuts", "footageScan"],
     costs: [], activity: ["activity"], youtube: ["youtube"],
+    // Ayrıntı ve log: aşamalar, maliyet, günlük ve künye (stil, ses, dersler, senaryo notları, tipografi).
+    details: ["activity", "scriptNotes", "style", "voiceProviderId", "review", "render", "script"],
   };
   for (const key of fields[panel]) if (key in s) Object.assign(base, { [key]: s[key] });
   // Koddan oynatma ayrı timeline ucunu kullanır; çekim tarifi kartlarda çizilmez.
@@ -34,5 +36,12 @@ export function panelPayload(data: EpisodeResponse, panel: EpisodePanel): Episod
     base.shots = base.shots?.slice(0, 1);
     if (base.voice) base.voice = Object.fromEntries(Object.entries(base.voice).map(([id, voice]) => [id, { ...voice, words: [], text: undefined, spoken: undefined }]));
   }
-  return { ...data, panel, state: base, library: panel === "concept" ? data.library : [], job: data.job ? { ...data.job, log: panel === "activity" ? data.job.log : data.job.log.slice(-6) } : null };
+  const sceneShots = panel === "script" ? countBy(s.shots ?? []) : undefined;
+  return { ...data, panel, state: base, ...(sceneShots ? { sceneShots } : {}), ...(s.render ? { hasVideo: true as const } : {}), library: panel === "concept" ? data.library : [], job: data.job ? { ...data.job, log: panel === "activity" || panel === "details" ? data.job.log : data.job.log.slice(-6) } : null };
+}
+
+function countBy(shots: readonly { sceneId: string }[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const shot of shots) counts[shot.sceneId] = (counts[shot.sceneId] ?? 0) + 1;
+  return counts;
 }

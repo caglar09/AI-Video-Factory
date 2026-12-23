@@ -168,3 +168,14 @@ export function betterGate(kind: GatedKind, a: GateScores, b: GateScores | undef
 
 /** Set eşyası (input.setDressing): mekân başına en çok bu kadar set eşyası seçilir ve çizilir. */
 export const SET_PIECES = 2;
+
+/**
+ * Anlatım hızı (kelime/dk). Eklemeli dillerde kelimeler uzun olduğu için dakikadaki kelime az.
+ * tr: 29 Eki ölçümü, ElevenLabs v3 "George": 455 kelime → 239 sn ≈ 114 kelime/dk (150 varsayımıyla bölüm %33 uzun çıktı).
+ * Senarist bütçesi de (agents `wordsPerMinute`) Stüdyo'nun sahne süresi tahmini de bu tablodan okur.
+ */
+export const WORDS_PER_MINUTE: Readonly<Record<string, number>> = { tr: 115, fi: 110, hu: 115, de: 125, ar: 120, en: 150, es: 155, pt: 150, fr: 150, id: 135, hi: 140 };
+
+export function langWordsPerMinute(lang: string): number {
+  return WORDS_PER_MINUTE[lang.split("-")[0]!] ?? 140;
+}

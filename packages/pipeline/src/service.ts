@@ -29,6 +29,8 @@ import {
   approve,
   approveCost,
   changeVoice,
+  setLang,
+  setScriptNote,
   deleteEpisode,
   editFootagePlan,
   redrawShots,
@@ -1038,7 +1040,8 @@ export async function deleteProjectById(deps: ProjectDeleteDeps, id: string, mod
 
 export type EpisodeAction =
   | { type: "generate-script" }
-  | { type: "rewrite-script" }
+  | { type: "rewrite-script"; note?: unknown }
+  | { type: "set-lang"; lang: unknown }
   | { type: "edit-narration"; sceneId: string; narration: string; fingerprint?: string }
   | { type: "undo-narration-edit"; editId: string; fingerprint: string }
   | { type: "approve-script" }
@@ -1104,8 +1107,16 @@ export async function dispatchEpisodeAction(
       await deps.startJob(id, "job.script", ["episode", "run", id, "--until", "script"]);
       break;
     case "rewrite-script":
+      // Not durumda saklanır (CLI argümanında değil): iş düşse de "Devam et" aynı notla sürer.
+      if (action.note !== undefined) await episodes.update(id, (s) => setScriptNote(s, action.note));
       await deps.startJob(id, "job.rewriteScript", ["episode", "rewrite-script", id]);
       break;
+    case "set-lang": {
+      let changed = false;
+      await episodes.update(id, (s) => { changed = setLang(s, action.lang); });
+      if (changed) await deps.startJob(id, "job.script", ["episode", "run", id, "--until", "script"]);
+      break;
+    }
     case "edit-narration":
       await saveNarrationEdit({ id, store: deps.store, repo: episodes, sceneId: action.sceneId, narration: action.narration, fingerprint: action.fingerprint });
       break;

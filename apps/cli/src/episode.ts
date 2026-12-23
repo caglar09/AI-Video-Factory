@@ -65,6 +65,10 @@ export interface EpisodeArgs {
   line?: string;
   gate?: string;
   pick?: string;
+  /** Alt komutun üçüncü konumsal değeri (set-lang: dil). */
+  value?: string;
+  /** rewrite-script: yapımcı notu. */
+  note?: string;
   vertical?: boolean;
   short?: boolean;
   /** Footage modu: kaynak video ve resim yolları, Short süresi (sn), yazılar. */
@@ -112,7 +116,13 @@ export async function episodeCommand(
     }
     case "rewrite-script": {
       if (!id) throw new Error("bölüm kimliği gerekli");
-      printSummary(await withCliCancellation((signal) => pipeline.rewriteScript(id, signal)));
+      printSummary(await withCliCancellation((signal) => pipeline.rewriteScript(id, signal, args.note)));
+      return;
+    }
+    case "set-lang": {
+      if (!id || !args.value) throw new Error("Kullanım: episode set-lang <id> <dil>");
+      const lang = args.value;
+      printSummary(await withCliCancellation((signal) => pipeline.setLang(id, lang, signal)));
       return;
     }
     case "compare-style": {

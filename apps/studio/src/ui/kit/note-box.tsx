@@ -5,8 +5,11 @@ import { useI18n } from "../../app/locale-provider";
 import { Dugme } from "./button";
 import { Kart } from "./card";
 
-/** Not kutusu ve düğmesi. Gönderilince boşalır; onSubmit hata atarsa yazı durur ve hatanın cümlesi görünür. allowEmpty notsuz göndermeye de izin verir. */
-export function NotAlani({ label, placeholder, submitLabel, onSubmit, allowEmpty, disabled, part }: { label?: string; placeholder?: string; submitLabel: string; onSubmit: (note: string) => void | Promise<void>; allowEmpty?: boolean; disabled?: boolean; part?: string }) {
+/**
+ * Not kutusu ve düğmesi. Gönderilince boşalır; onSubmit hata atarsa yazı durur ve hatanın cümlesi görünür. allowEmpty notsuz
+ * göndermeye de izin verir. onSubmit false dönerse (ör. kullanıcı onay penceresinde vazgeçti) yazı durur, hata yazılmaz (F16).
+ */
+export function NotAlani({ label, placeholder, submitLabel, onSubmit, allowEmpty, disabled, part }: { label?: string; placeholder?: string; submitLabel: string; onSubmit: (note: string) => void | boolean | Promise<void | boolean>; allowEmpty?: boolean; disabled?: boolean; part?: string }) {
   const { t } = useI18n();
   const id = useId();
   const [note, setNote] = useState("");
@@ -16,8 +19,7 @@ export function NotAlani({ label, placeholder, submitLabel, onSubmit, allowEmpty
     setBusy(true);
     setError("");
     try {
-      await onSubmit(note.trim());
-      setNote("");
+      if ((await onSubmit(note.trim())) !== false) setNote("");
     } catch (cause) {
       setError((cause as Error).message || t("common.failed"));
     } finally {

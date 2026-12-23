@@ -11,7 +11,7 @@ const page = (): { issues: QualityIssue[]; total: number; offset: number; notice
   { key: "b".repeat(64), source: "review", target: "plan", kind: "off_story", detail: "Preview complaint", evidence: "preview", status: "open" }], total: 80, offset: 0, notices: ["short: editorial skipped"], historicalDecisions: 1 });
 describe("quality issue board", () => {
   it("navigates unresolved page boundaries, ignores resolved issues and opens linked scenes safely", async () => {
-    const data = page(); data.issues.push({ ...data.issues[0]!, key: "research", source: "research", status: "accepted", shotId: undefined }, { ...data.issues[0]!, key: "voice", source: "voice", shotId: "scene" });
+    const data = page(); data.issues.push({ ...data.issues[0]!, key: "research", source: "research", status: "accepted", shotId: undefined }, { ...data.issues[0]!, key: "research-scene", source: "research", status: "accepted", shotId: "s7" }, { ...data.issues[0]!, key: "voice", source: "voice", shotId: "scene" });
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(data)));
     const inspect = vi.fn(), scene = vi.fn();
     const view = renderIn(<QualityIssueBoard id="e" busy={false} version="v1" onInspect={inspect} onScene={scene} />, "en");
@@ -21,7 +21,8 @@ describe("quality issue board", () => {
     view.rerender(<LocaleProvider locale="en"><QualityIssueBoard id="e" busy={false} version="v1" onInspect={inspect} selectedKey="absent" onScene={scene} /></LocaleProvider>);
     fireEvent.click(screen.getByRole("button", { name: en("workspace.nextIssue") })); expect(inspect.mock.calls.at(-1)![0].key).toBe("a".repeat(64));
     fireEvent.click(screen.getAllByRole("button", { name: "s1 · 3.0s" })[0]!); expect(inspect.mock.calls.at(-1)![0].target).toBe("short");
-    fireEvent.click(screen.getByRole("link", { name: en("research.open") })); expect(scene).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole("link", { name: en("research.open") })[0]!); expect(scene).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole("link", { name: en("research.open") })[1]!); expect(scene).toHaveBeenLastCalledWith("s7");
     fireEvent.click(screen.getByRole("link", { name: en("voiceAudit.open") })); expect(scene).toHaveBeenCalledWith("scene");
   });
   it.each(["success", "failure"])("aborts a previous export decision and ignores its late %s", async result => {

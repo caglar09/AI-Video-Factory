@@ -66,6 +66,18 @@ describe("Studio header", () => {
     expect(screen.getByRole("link", { name: "İşler" }).getAttribute("href")).toBe("/jobs");
   });
 
+  it("marks a video's stops under Studio and the video list under Library", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => counts(0)));
+    nav.path = "/videos/ep1/script";
+    renderIn(<NavMenu />, "tr");
+    expect(screen.getByRole("link", { name: "Stüdyo" }).getAttribute("aria-current")).toBe("page");
+    cleanup();
+    nav.path = "/videos";
+    renderIn(<NavMenu />, "tr");
+    expect(screen.getByRole("link", { name: "Kütüphane" }).getAttribute("aria-current")).toBe("page");
+    await act(async () => {});
+  });
+
   it("links each badge to its group and supports locale changes", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => counts(1, 2, 3)));
     nav.path = "/settings/pricing";

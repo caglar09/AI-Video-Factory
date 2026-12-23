@@ -1,0 +1,114 @@
+"use client";
+
+import type { QualityIssue } from "@ys/pipeline/light";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import type { MessageKey } from "../../../lib/i18n";
+import type { EpisodeResponse } from "../../../lib/types";
+import { videoStopHref, VIDEO_STOP_TABS } from "../../../lib/routes";
+import { currentStop, STOP_LABELS, stopsOf, stopStatus, videoKindOf, type StopId } from "../../../lib/stops";
+import { DurakCizgisi } from "../../../ui/kit/stop-rail";
+import { Dugme } from "../../../ui/kit/button";
+import { useI18n } from "../../locale-provider";
+import type { Act } from "../../episodes/[id]/parts";
+import type { IssueRequest } from "../../episodes/[id]/review-workspace";
+import { OverviewTab } from "../../episodes/[id]/overview";
+import { ConceptTab, ScriptTab, ShotsTab } from "../../episodes/[id]/steps";
+import { YoutubeTab } from "../../episodes/[id]/youtube-report";
+import { Details } from "./details";
+import { ScriptStop } from "./script-stop";
+import { StopStatus } from "./stop-status";
+import { useEpisode } from "./use-episode";
+
+export type ShellStop = StopId | "details";
+
+/** Bitti'de seçilen bulgu Önizleme'de açılsın: sayfa değişirken sekmenin oturum belleğinde taşınır. */
+const ISSUE_KEY = (id: string) => `ys.issue.${id}`;
+const KIND_LABELS = { topic: "video-stops.kind.topic", footage: "footage.tab.footage", film: "film.tab", youtube: "youtube.tab" } as const satisfies Record<string, MessageKey>;
+
+/** Onaylayınca iş sonraki durakta sürer; ilerleme, hata ve tutar sorusu orada görünür. */
+const APPROVALS = ["approve-script", "approve-concept", "approve-preview"];
+/** Sırası gelen durak bulunulan durağın ilerisindeyse o durak. */
+function stopAhead(data: EpisodeResponse, stop: ShellStop): StopId | undefined {
+  const ids = stopsOf(data.state).map((s) => s.id), now = currentStop(data.state, data.status);
+  return ids.indexOf(now) > ids.indexOf(stop as StopId) ? now : undefined;
+}
+
+/**
+ * Video çatısı (F16, ekran 08–11): başlık ve durak çizgisi, tek yoklayıcı, bekleme ve hata hâlleri. Yeni ekranı olan durak
+ * (Senaryo, Ayrıntı) kendini çizer; olmayanlar eski sekmeyi bu çatının içinde gösterir (Kadro F18, Önizleme F19, Bitti F20,
+ * Kurgu, film ve YouTube F21).
+ */
+export function VideoShell({ id, stop, projectName }: { id: string; stop: ShellStop; projectName?: string }) {
+  const { t } = useI18n();
+  const router = useRouter();
+  const scene = useSearchParams().get("scene") ?? undefined;
+  const panel = VIDEO_STOP_TABS[stop];
+  const { data, loadFailed, pending, error, act: send, reload } = useEpisode(id, panel);
+  const [approvedHere, setApprovedHere] = useState(false);
+  const act: Act = useCallback(async (action) => {
+    const ok = await send(action);
+    if (ok && APPROVALS.includes(String(action.type))) setApprovedHere(true);
+    return ok;
+  }, [send]);
+  // Bu sayfada verilen onaydan sonra sıradaki durağa geçilir; kendiliğinden ilerleyen iş sayfayı değiştirmez.
+  const ahead = data && approvedHere ? stopAhead(data, stop) : undefined;
+  useEffect(() => { if (ahead) router.push(videoStopHref(id, ahead)); }, [ahead, id, router]);
+  const [issue, setIssue] = useState<IssueRequest>();
+
+  useEffect(() => {
+    if (stop !== "preview") return;
+    const saved = sessionStorage.getItem(ISSUE_KEY(id));
+    if (!saved) return;
+    sessionStorage.removeItem(ISSUE_KEY(id));
+    setIssue({ issue: JSON.parse(saved) as QualityIssue, episodeId: id, seq: 1 });
+  }, [id, stop]);
+
+  const connection = loadFailed && (
+    <div role="alert" className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3 px-6 pt-5 text-kit-red max-[1100px]:px-4">
+      <p>{t(data ? "episode.stale" : "episode.loadFailed")}</p>
+      <Dugme size={40} onClick={() => void reload()}>{t("common.retry")}</Dugme>
+    </div>
+  );
+  if (!data) return <div className="text-kit text-kit-text">{connection || <p className="mx-auto max-w-[1360px] px-6 pt-7 text-kit-soft">{t("common.loading")}</p>}</div>;
+
+  const { state, status } = data;
+  const kind = videoKindOf(state.input);
+  const now = currentStop(state, status);
+  const busy = pending || status.status === "running" || data.job?.status === "running";
+  const minutes = Math.round(state.input.targetSec / 60);
+  const length = minutes >= 1 ? t("video-stops.minutes", { n: minutes }) : t("video-stops.seconds", { n: state.input.targetSec });
+  const sub = [t(KIND_LABELS[kind]), length, ...(projectName ? [t("video-stops.project", { name: projectName })] : [])].join(", ");
+  const stops = stopsOf(state).map((s) => {
+    const at = stopStatus(state, s.id, status, data.hasVideo);
+    return { id: s.id, label: t(STOP_LABELS[s.id]), done: at === "done", href: at === "locked" ? undefined : videoStopHref(id, s.id) };
+  });
+  // Bitti'de müzik ya da efekt değişince yeni video burada beklenir: ilerleme ve "Devam et" eski videonun üstünde durur.
+  const remaking = stop === "done" && stopStatus(state, stop, status, data.hasVideo) === "open";
+  const detailsHref = videoStopHref(id, "details");
+  const scriptStop = kind === "footage" ? "edit" : "script";
+  const openScene = (sceneId: string) => router.push(videoStopHref(id, scriptStop, { scene: sceneId }));
+  const inspectIssue = (picked: QualityIssue) => { sessionStorage.setItem(ISSUE_KEY(id), JSON.stringify(picked)); router.push(videoStopHref(id, "preview")); };
+  const ready = data.panel === panel;
+  const legacy = (body: React.ReactNode) => <main className="mx-auto max-w-[1360px] px-6 pt-7 pb-10 max-[1100px]:px-4"><section className="card min-w-0 p-5">{body}</section></main>;
+
+  let body: React.ReactNode;
+  if (!ready) body = <p className="mx-auto max-w-[1360px] px-6 pt-7 text-kit-soft">{t("common.loading")}</p>;
+  else if (stop === "details") body = <Details data={data} busy={busy} act={act} />;
+  else if (stop === "script" && kind === "topic") body = <ScriptStop data={data} busy={busy} act={act} focusScene={scene} />;
+  else if (stop === "script" || stop === "edit") body = legacy(<ScriptTab data={data} busy={busy} act={act} focusScene={scene ? { id: scene, seq: 1 } : undefined} />);
+  else if (stop === "cast") body = legacy(<ConceptTab data={data} busy={busy} act={act} />);
+  else if (stop === "preview") body = legacy(<ShotsTab key={id} workspace data={data} busy={busy} act={act} issueRequest={issue} onScene={openScene} />);
+  else if (stop === "done") body = legacy(<OverviewTab data={data} busy={busy} act={act} onInspectIssue={inspectIssue} onScene={openScene} />);
+  else body = legacy(<YoutubeTab data={data} busy={busy} act={act} />);
+
+  return (
+    <div className="min-h-full bg-kit-ground text-kit text-kit-text">
+      <DurakCizgisi title={state.story?.title ?? state.input.topic} sub={sub} stops={stops} active={stop === "details" ? "" : stop} detailsHref={detailsHref} detailsActive={stop === "details"} />
+      {connection}
+      {error && <p role="alert" className="mx-auto max-w-[1360px] px-6 pt-5 text-kit-red max-[1100px]:px-4">{error}</p>}
+      {(stop === now || remaking) && <StopStatus data={data} busy={busy} act={act} detailsHref={detailsHref} onSeeShots={() => router.push(videoStopHref(id, "preview"))} />}
+      {body}
+    </div>
+  );
+}

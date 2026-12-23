@@ -15,14 +15,15 @@ const KINDS = {
   character: { label: "common.stops.character", line: "basis-5 max-w-14", stop: "relative after:absolute after:inset-x-0 after:-inset-y-[9px]", part: "adim-cizgisi" },
 } as const;
 
-/** Başlık ve duraklar. 1100 px altında yalnız etkin durağın adı ve "2/4" kalır. */
-export function DurakCizgisi({ title, sub, stops, active, kind = "video", detailsHref }: {
+/** Başlık ve duraklar. 1100 px altında yalnız etkin durağın adı ve "2/4" kalır. detailsActive: Ayrıntı sayfası açık (F16). */
+export function DurakCizgisi({ title, sub, stops, active, kind = "video", detailsHref, detailsActive }: {
   title: string;
   sub?: string;
   stops: readonly Stop[];
   active: string;
   kind?: keyof typeof KINDS;
   detailsHref?: string;
+  detailsActive?: boolean;
 }) {
   const { t } = useI18n();
   const { label, line, stop: size, part } = KINDS[kind];
@@ -56,9 +57,11 @@ export function DurakCizgisi({ title, sub, stops, active, kind = "video", detail
               </Fragment>
             );
           })}
-          <span className="hidden text-kit-soft max-[1100px]:inline">{at + 1}/{stops.length}</span>
+          {at >= 0 && <span className="hidden text-kit-soft max-[1100px]:inline">{at + 1}/{stops.length}</span>}
         </nav>
-        {detailsHref && <Dugme look="ghost" href={detailsHref} part="ayrinti-baglantisi">{t("common.stops.details")}</Dugme>}
+        {detailsHref && (detailsActive
+          ? <span aria-current="page" data-part="ayrinti-baglantisi" className="inline-flex min-h-11 items-center px-2 font-semibold text-kit-text">{t("common.stops.details")}</span>
+          : <Dugme look="ghost" href={detailsHref} part="ayrinti-baglantisi">{t("common.stops.details")}</Dugme>)}
       </div>
     </div>
   );
