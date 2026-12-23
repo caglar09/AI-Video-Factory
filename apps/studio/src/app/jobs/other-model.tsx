@@ -44,6 +44,7 @@ export function retryTarget(item: Pick<HubItem, "kind" | "stage">, attempts: rea
 export function choiceOf(target: RetryTarget, value: string): ModelChoice {
   if (!target.role) return { providerId: value };
   const task = taskOfRole(target.role);
+  /* v8 ignore next -- her ajan rolü bir yazı görevindedir (model-tasks testi denetler); medya görevi yalnız tür daraltması için. */
   const roles = task.kind === "llm" ? task.roles : [target.role];
   return { agentModels: Object.fromEntries(roles.map((role) => [role, value])) };
 }

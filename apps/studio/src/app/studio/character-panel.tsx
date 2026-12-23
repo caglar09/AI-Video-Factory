@@ -208,6 +208,7 @@ export function CharacterPanel({ project, projects, samples, prefill, onPrefille
       if (values.drawn) {
         const body = characterDrawing(values, characterId);
         const drawnKey = JSON.stringify(body);
+        /* v8 ignore else -- çizim adımından sonra hata verebilecek bir adım yoktur (ilerleme dönüşten önce sıfırlanır); koruma ileride eklenecek adımlar içindir. */
         if (step.drawn !== drawnKey) {
           const sent = await postJson("/api/characters", body);
           if (!sent.ok) return fail(sent);
