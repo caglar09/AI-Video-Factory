@@ -104,7 +104,7 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
   };
   const onStarted = (work: StartedWork) => {
     const said = work.input?.prompt || work.input?.topic;
-    const title = typeof said === "string" ? said : t(work.kind === "video" ? "video-panel.title" : "studio.example.photo.title");
+    const title = typeof said === "string" && said ? said : t(work.kind === "video" ? "video-panel.title" : "studio.example.photo.title");
     setStarted((list) => [startedItem(work, project, title), ...list]);
     setFilter((current) => (current === "done" || current === "waiting" ? "all" : current));
     void load();
