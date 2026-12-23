@@ -109,7 +109,7 @@ export const TaskRoute = z.object({
   models: z.array(z.string().min(1).max(200)).max(5),
   /** Yedek modeller ücretliyse de denensin mi (varsayılan kapalı; birincil her zaman kullanılır). */
   allowPaidFallback: z.boolean().default(false),
-  /** Sıra yazılmamış (otomatik) medya görevinde fiyatı bilinen ücretli yedekler de denensin mi; yoksa kapalı. */
+  /** Sıra yazılmamış (otomatik) medya görevinde ücretli ve fiyatı bilinmeyen yedekler de denensin mi; yoksa kapalı. */
   autoPaidFallback: z.boolean().optional(),
 });
 export type TaskRoute = z.infer<typeof TaskRoute>;
@@ -172,8 +172,11 @@ export function missingLlmTasks(raw: unknown, clean: RoutingSettings): ModelTask
   });
 }
 
-/** `unknown`: servis fiyat bildirmiyor; LLM yedeklerinde ücretli gibi süzülür. */
+/** `unknown`: servis fiyat bildirmiyor; yedeklerde ücretli gibi süzülür. */
 export type Billing = "free" | "subscription" | "paid" | "unknown";
+
+/** Ücretli yedek izni yokken yalnız ücretsiz ve abonelikli servis yedek olur (yazı ve medya aynı kural). */
+export const freeToFallback = (billing: Billing): boolean => billing === "free" || billing === "subscription";
 
 /** LLM seçiminin ücret türü: Claude ve ACP abonelik sayılır; OpenAI uyumlu örnek kendi faturalamasına göre. */
 export function llmBilling(model: string, openaiProviders: readonly OpenAiProviderConfig[] = []): Billing {
@@ -185,8 +188,7 @@ export function llmBilling(model: string, openaiProviders: readonly OpenAiProvid
 
 /** Ücretli veya fiyatı bilinmeyen yazı modelleri yalnız izinle yedek olur. */
 export function llmFallbackAllowed(model: string, providers: readonly OpenAiProviderConfig[] = []): boolean {
-  const billing = llmBilling(model, providers);
-  return billing === "free" || billing === "subscription";
+  return freeToFallback(llmBilling(model, providers));
 }
 
 /** Görevlerin birincil modeli ajan rollerine dağıtılır; ajan başına açık seçim (models.json) görevi ezer. */
@@ -231,7 +233,7 @@ export function routeOfCapability(routing: RoutingSettings, capability: Capabili
   return task ? routing.tasks[task.id as ModelTaskId] : undefined;
 }
 
-/** Medya görevinin sağlayıcı sırası (ücretli yedekler süzülmüş); yönlendirme yoksa undefined: otomatik seçim. */
+/** Medya görevinin sağlayıcı sırası (ücretli ve fiyatı bilinmeyen yedekler süzülmüş); yönlendirme yoksa undefined: otomatik seçim. */
 export function mediaOrder(
   routing: RoutingSettings,
   capability: Capability,
@@ -239,7 +241,7 @@ export function mediaOrder(
 ): string[] | undefined {
   const route = routeOfCapability(routing, capability);
   if (!route?.models.length) return undefined;
-  return route.models.filter((id, i) => i === 0 || route.allowPaidFallback || billingOf(id) !== "paid");
+  return route.models.filter((id, i) => i === 0 || route.allowPaidFallback || freeToFallback(billingOf(id)));
 }
 
 // ---------- Çözümleme (arayüz ve üretim aynı fonksiyonu kullanır) ----------

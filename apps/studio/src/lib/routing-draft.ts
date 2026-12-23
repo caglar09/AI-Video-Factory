@@ -74,11 +74,11 @@ export function modelLabel(data: RoutingSummary, task: ModelTask, id: string, ow
 
 export type ModelMark = "offline" | "unknown" | "paid" | "blocked" | "unknownBlocked";
 
-/** Yazı yedeklerinde fiyatı bilinmeyenler de izin gerektirir. */
+/** Yedekte ücretli gibi fiyatı bilinmeyen servis de izin gerektirir; `ahead` sırada ondan öncekilerdir. */
 export function markOf(data: RoutingSummary, task: ModelTask, id: string, allowPaid: boolean, ahead: readonly string[] = []): ModelMark | undefined {
   if (!isConnected(data, task, id)) return "offline";
   const billing = optionsOf(data, task).find((o) => o.id === id)?.billing;
-  if (billing === "unknown") return task.kind === "llm" && ahead.length > 0 && !allowPaid ? "unknownBlocked" : "unknown";
+  if (billing === "unknown") return ahead.length > 0 && !allowPaid ? "unknownBlocked" : "unknown";
   if (billing !== "paid") return undefined;
   return !ahead.length || allowPaid ? "paid" : "blocked";
 }

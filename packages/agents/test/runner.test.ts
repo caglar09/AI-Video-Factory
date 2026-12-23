@@ -50,6 +50,13 @@ describe("runStructured", () => {
     expect(queryFn).not.toHaveBeenCalled();
   });
 
+  it("ön ekli ajan adında da 'model yok' işareti model adı olarak gönderilmez", async () => {
+    const queryFn = vi.fn();
+    await expect(runStructured({ ...call, name: "asset-planner:prop" }, { queryFn: queryFn as never, models: { "asset-planner": "missing:drawing" } as never }))
+      .rejects.toMatchObject({ text: { key: "agent.routingMissing", params: { agent: "asset-planner:prop", task: "drawing" } } });
+    expect(queryFn).not.toHaveBeenCalled();
+  });
+
   it("rol için katalogdaki çağrı başına model seçimini uygular", async () => {
     const seen: { options?: unknown } = {};
     const result = await runStructured({ ...call, name: "art-director", modelOverride: "claude-haiku-5-5" }, {

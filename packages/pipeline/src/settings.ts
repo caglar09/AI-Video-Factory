@@ -1,4 +1,7 @@
 import {
+  AGENT_ROLES,
+  resolveBareChatModel,
+  tierModel,
   cleanAcpSettings,
   cleanModelSettings,
   cleanRouting,
@@ -150,6 +153,8 @@ export async function loadAgentSettings(
     if (route?.allowPaidFallback || (!savedRouting.tasks[task.id] && paidOn)) continue;
     for (const role of task.roles) {
       if (!savedRoleModels[role] || roleModels[role]) continue;
+      // Yazılı sırası olmayan görev eskisi gibi seviye varsayılanıyla çalışır; yalnız o varsayılan ücretliyse (YS_MODEL_*) durur.
+      if (!savedRouting.tasks[task.id] && llmFallbackAllowed(resolveBareChatModel(tierModel(AGENT_ROLES[role]), providers), providers)) continue;
       models[role] = route?.models.find((model) => llmFallbackAllowed(model, providers)) as ModelSettings[AgentRole] ?? `${MISSING_MODEL_PREFIX}${task.id}`;
       if (fallbacks[role]) fallbacks[role] = fallbacks[role].filter((model) => model !== models[role]);
     }

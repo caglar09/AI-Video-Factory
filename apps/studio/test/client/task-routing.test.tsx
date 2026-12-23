@@ -385,6 +385,10 @@ describe("Görev modelleri hesapları", () => {
     // Resim okuyamayan bağlı model çalışmada listeden düşmez: ardındaki yedek hâlâ yedektir.
     expect(markOf(data, task("cast"), paid, false, ["acp:agy:g1"])).toBe("blocked");
     expect(markOf(data, task("image"), "fal:img", false, ["codex:gone"])).toBe("blocked");
+    const unknown = data.mediaOptions.image!.find((o) => o.billing === "unknown")!.id;
+    expect(markOf(data, task("image"), unknown, false, ["codex:gone"])).toBe("unknownBlocked");
+    expect(markOf(data, task("image"), unknown, false)).toBe("unknown");
+    expect(markOf(data, task("image"), unknown, true, ["codex:gone"])).toBe("unknown");
   });
 });
 

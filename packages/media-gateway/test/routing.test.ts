@@ -14,6 +14,7 @@ import {
   paidFallbackBlocked,
   rankProviders,
   routingFromSettings,
+  taskNameOf,
   withJobFallbacks,
   type GenerationRequest,
   type PriceRule,
@@ -149,11 +150,49 @@ describe("harcama kuralları ve §7.10 satırları", () => {
     expect(JSON.stringify(describePrice({ unit: "unknown" }))).toContain("price.unknown");
   });
 
-  it("sırada OmniRoute yedekteyse 'ücretli yedeklere geç' kapalıyken de sorulmadan denenir; deftere fiyatsız yazılır", async () => {
+  it("fiyat bildirmeyen yedek anahtar kapalıyken denenmez; hata görevi söyler", async () => {
     const calls: string[] = [];
     const providers = [codex(calls), omni(calls)];
     const route = routingFromSettings({ tasks: { image: { models: ["codex", "omni"], allowPaidFallback: false } } }, providers)("t2i")!;
-    expect(route).toEqual({ order: ["codex", "omni"] });
+    expect(route).toEqual({ order: ["codex"], paidBlocked: true });
+    const { gw } = gateway(providers, route);
+    await expect(gw.generate(req, run)).rejects.toMatchObject({ text: { key: "gw.allFailed.paidOff", params: { task: "image" } } });
+    expect(calls).toEqual(["codex"]);
+  });
+
+  it("bağlı olmayan ana servis fiyat bildirmeyen yedeği yükseltmez", async () => {
+    const calls: string[] = [];
+    const providers = [omni(calls)];
+    const route = routingFromSettings({ tasks: { image: { models: ["yok:x", "omni"], allowPaidFallback: false } } }, providers)("t2i")!;
+    const { gw } = gateway(providers, route);
+    await expect(gw.generate(req, run)).rejects.toMatchObject({ text: { key: "gw.paidFallbackOff", params: { task: "image" } } });
+    expect(calls).toEqual([]);
+  });
+
+  it("fiyat bildirmeyen servis ana servisse, işe özel seçilmişse ya da anahtar açıksa çalışır", async () => {
+    const calls: string[] = [];
+    const providers = [codex(calls), omni(calls)];
+    const main = routingFromSettings({ tasks: { image: { models: ["omni", "codex"], allowPaidFallback: false } } }, providers)("t2i")!;
+    await expect(gateway(providers, main).gw.generate(req, run)).resolves.toMatchObject({ providerId: "omni" });
+    const off: RouteChoice = { order: ["codex"], paidBlocked: true };
+    await expect(gateway(providers, off).gw.generate({ ...req, providerId: "omni" }, run)).resolves.toMatchObject({ providerId: "omni" });
+    await expect(gateway(providers, off).gw.generate({ ...req, prompt: "iş yedeği" }, { ...run, fallbackProviderIds: ["omni"] })).resolves.toMatchObject({ providerId: "omni" });
+    expect(routingFromSettings({ tasks: { image: { models: ["codex", "omni"], allowPaidFallback: true } } }, providers)("t2i")).toEqual({ order: ["codex", "omni"] });
+  });
+
+  it("otomatik seçimde yalnız ilk servis fiyatsız kalabilir; sonrakiler yedek olmaz", async () => {
+    const calls: string[] = [];
+    const first = provider("omni:a", { quality: 0.9, price: { unit: "unknown" }, calls, fail: true });
+    const second = provider("omni:b", { quality: 0.5, price: { unit: "unknown" }, calls });
+    await expect(gateway([first, second]).gw.generate(req, run)).rejects.toMatchObject({ text: { key: "gw.allFailed.paidOff" } });
+    expect(calls).toEqual(["omni:a"]);
+    await expect(gateway([first, second], { autoPaidFallback: true }).gw.generate(req, run)).resolves.toMatchObject({ providerId: "omni:b" });
+  });
+
+  it("seçilen sıra: fiyatı bildirmeyen yedek anahtar açıkken sorulmadan denenir; deftere fiyatsız yazılır", async () => {
+    const calls: string[] = [];
+    const providers = [codex(calls), omni(calls)];
+    const route = routingFromSettings({ tasks: { image: { models: ["codex", "omni"], allowPaidFallback: true } } }, providers)("t2i")!;
     const { gw, ledger } = gateway(providers, route);
     const result = await gw.generate(req, run);
     expect(result.providerId).toBe("omni");
@@ -222,5 +261,12 @@ describe("harcama kuralları ve §7.10 satırları", () => {
     expect(paidFallbackBlocked(providers, req, { ...policy, order: ["paid"] }, undefined)).toBe(false);
     expect(paidFallbackBlocked(providers, req, { ...policy, paidFallback: false }, undefined)).toBe(false);
     expect(paidFallbackBlocked([...providers, paid([], "paid2")], req, { ...policy, paidFallback: false }, undefined)).toBe(true);
+  });
+});
+
+describe("taskNameOf", () => {
+  it("yeteneğin görevini, görevi yoksa yeteneğin adını yazar", () => {
+    expect(taskNameOf("i2v")).toBe("clip");
+    expect(taskNameOf("llm" as never)).toBe("llm");
   });
 });
