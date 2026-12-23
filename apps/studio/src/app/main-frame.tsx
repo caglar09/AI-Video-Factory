@@ -5,9 +5,9 @@ import type { ReactNode } from "react";
 
 /**
  * Kenardan kenara açılan sayfalar: Stüdyo (araç rayı, panel, akış), sonuç ekranı (`/library/<çıktı>`, 03) ve bir videonun
- * durakları (kendi durak çizgisini çizer, F16).
+ * durakları (kendi durak çizgisini çizer, F16) ve karakter sayfaları (adım çizgisi, F15).
  */
-const FULL_WIDTH = /^\/(?:videos\/[^/]+(?:\/.*)?|library\/[^/]+)?$/;
+const FULL_WIDTH = /^\/(?:videos\/[^/]+(?:\/.*)?|library\/[^/]+|characters\/[^/]+(?:\/build)?)?$/;
 
 /** Sayfa gövdesi. Kenardan kenara sayfalar dışındakiler ortalanmış ve boşluklu. */
 export function MainFrame({ children }: { children: ReactNode }) {
