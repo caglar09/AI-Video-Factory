@@ -23,19 +23,19 @@ export function CharacterShell({ build, active, ret, children }: { build: Charac
   return (
     <div className="min-h-full bg-kit-ground pb-24 text-kit text-kit-text xl:pb-0">
       {stepped ? (
-        <DurakCizgisi kind="character" title={build.name} sub={t(build.approved ? "characterBuild.sub" : "characterBuild.newSub")} stops={buildStops(build, t, ret)} active={active} />
+        <DurakCizgisi kind="character" title={build.name} sub={t(build.approved || active === "approve" ? "character-build.sub" : "character-build.newSub")} stops={buildStops(build, t, ret)} active={active} />
       ) : (
         <div className="border-b border-kit-line">
           <div className="mx-auto max-w-[1360px] px-6 py-3.5 max-[1100px]:px-4">
             <h1 className="text-[20px]/[29px] font-semibold tracking-[-.02em] break-words">{build.name}</h1>
-            <div className="text-[13px]/[19px] text-kit-soft">{t("characterBuild.sub")}</div>
+            <div className="text-[13px]/[19px] text-kit-soft">{t("character-build.sub")}</div>
           </div>
         </div>
       )}
       {ret && (
         <div className="mx-auto max-w-[1360px] px-6 pt-4 max-[1100px]:px-4">
           <Link href={returnHref(ret, build.id)} data-part="donus" className="kit-focus inline-flex min-h-11 items-center gap-2 rounded-lg text-kit-soft hover:text-kit-text">
-            <span aria-hidden="true">←</span>{t(`characterBuild.return.${returnKind(ret)}`)}
+            <span aria-hidden="true">←</span>{t(`character-build.return.${returnKind(ret)}`)}
           </Link>
         </div>
       )}

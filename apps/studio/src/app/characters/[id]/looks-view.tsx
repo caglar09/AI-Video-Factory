@@ -76,7 +76,7 @@ export function LooksView({ build, ret, packs, notice, extras }: {
     <CharacterShell build={build} active="approve" ret={ret}>
       <div className="mx-auto flex max-w-[1360px] flex-wrap items-start gap-8 px-6 pt-7 pb-8 max-[1100px]:px-4">
         <Summary build={build} packs={packs} />
-        <div data-part="gorunumler" className="flex min-w-0 flex-[999_1_560px] flex-col gap-6">
+        <div data-part="gorunumler" className="flex min-w-0 flex-[999_1_560px] flex-col gap-7">
           {notice === "referenceFailed" && <p role="alert" className="text-kit-red">{t("characters.referenceFailed")}</p>}
           <Banner build={build} ret={ret} redraw={redraws.request} />
           {redraws.error && <p role="alert" className="text-kit-red">{redraws.error}</p>}
@@ -84,8 +84,8 @@ export function LooksView({ build, ret, packs, notice, extras }: {
             const boxes = shown.filter((box) => box.group === group);
             if (!boxes.length) return null;
             return (
-              <section key={group} aria-label={t(`characterBuild.group.${group}`)} className="flex flex-col gap-3">
-                <h2 className="font-semibold">{t(`characterBuild.group.${group}`)}</h2>
+              <section key={group} aria-label={t(`character-build.group.${group}`)} className="flex flex-col gap-3">
+                <h2 className="font-semibold">{t(`character-build.group.${group}`)}</h2>
                 <ul className="grid grid-cols-4 gap-3 max-[700px]:grid-cols-2">
                   {boxes.map((box) => (
                     <Look key={box.slotId} box={box} running={running} queued={redraws.queued.has(box.slotId)} onOpen={() => setOpened(box.slotId)} onRedraw={() => setRedrawing(box.slotId)} />
@@ -95,13 +95,13 @@ export function LooksView({ build, ret, packs, notice, extras }: {
             );
           })}
           <div className="flex flex-wrap items-center gap-2.5">
-            {(build.usable || build.vector === "ready") && <Dugme look="primary" href={toolHref("video", { characterId: build.id })}>{t("characterBuild.use.video")}</Dugme>}
+            {(build.usable || build.vector === "ready") && <Dugme look={build.usable && !build.approved ? "secondary" : "primary"} href={toolHref("video", { characterId: build.id })}>{t("character-build.use.video")}</Dugme>}
             {build.usable && (
               <>
-                <Dugme href={toolHref("photo", { characterId: build.id })}>{t("characterBuild.use.photo")}</Dugme>
-                <Dugme look="ghost" href={toolHref("game-asset", { characterId: build.id })}>{t("characterBuild.use.gameAsset")}</Dugme>
-                <Dugme look="ghost" href={toolHref("model3d", { characterId: build.id })}>{t("characterBuild.use.model3d")}</Dugme>
-                <Dugme look="ghost" onClick={() => setAdding(true)}>{t("characterBuild.add.button")}</Dugme>
+                <Dugme href={toolHref("photo", { characterId: build.id })}>{t("character-build.use.photo")}</Dugme>
+                <Dugme look="ghost" href={toolHref("game-asset", { characterId: build.id })}>{t("character-build.use.gameAsset")}</Dugme>
+                <Dugme look="ghost" href={toolHref("model3d", { characterId: build.id })}>{t("character-build.use.model3d")}</Dugme>
+                <Dugme look="ghost" onClick={() => setAdding(true)}>{t("character-build.add.button")}</Dugme>
               </>
             )}
           </div>
@@ -127,9 +127,9 @@ function Summary({ build, packs }: { build: CharacterBuild; packs: { id: string;
   const { t } = useI18n();
   const [editing, setEditing] = useState(false);
   const [choosing, setChoosing] = useState(false);
-  const photo = !build.usable ? (["characterBuild.card.noMain", "none"] as const) : build.approved ? (["characterBuild.card.ready", "ready"] as const) : (["characterBuild.card.afterApproval", "waiting"] as const);
-  const drawn = build.vector === "ready" ? (["characterBuild.card.ready", "ready"] as const) : build.vector === "drawing" ? (["characterBuild.card.drawingNow", "waiting"] as const) : (["characterBuild.card.noDrawing", "none"] as const);
-  const rows = [["characterBuild.card.photo", photo], ["characterBuild.card.animation", photo], ["characterBuild.card.gameAsset", photo], ["characterBuild.card.drawn", drawn]] as const;
+  const photo = !build.usable ? (["character-build.card.noMain", "none"] as const) : build.approved ? (["character-build.card.ready", "ready"] as const) : (["character-build.card.afterApproval", "waiting"] as const);
+  const drawn = build.vector === "ready" ? (["character-build.card.ready", "ready"] as const) : build.vector === "drawing" ? (["character-build.card.drawingNow", "waiting"] as const) : (["character-build.card.noDrawing", "none"] as const);
+  const rows = [["character-build.card.photo", photo], ["character-build.card.animation", photo], ["character-build.card.gameAsset", photo], ["character-build.card.drawn", drawn]] as const;
   return (
     <div data-part="karakter-ozeti" className="flex max-w-[360px] flex-[1_1_320px] flex-col gap-4 rounded-[18px] border border-kit-line bg-kit-card p-5 max-[800px]:max-w-none">
       {build.image
@@ -147,9 +147,9 @@ function Summary({ build, packs }: { build: CharacterBuild; packs: { id: string;
           </div>
         ))}
       </dl>
-      {build.drawingError && <p role="alert" className="text-kit-red">{t("characterBuild.card.drawFailed")}</p>}
-      {build.vector === "none" && build.hasCard && <Dugme size={48} full onClick={() => setChoosing(true)}>{t("characterBuild.card.draw")}</Dugme>}
-      <Dugme look="ghost" full onClick={() => setEditing(true)}>{t("characterBuild.card.edit")}</Dugme>
+      {build.drawingError && <p role="alert" className="text-kit-red">{t("character-build.card.drawFailed")}</p>}
+      {build.vector === "none" && build.hasCard && <Dugme size={48} full onClick={() => setChoosing(true)}>{t("character-build.card.draw")}</Dugme>}
+      <Dugme look="ghost" full onClick={() => setEditing(true)}>{t("character-build.card.edit")}</Dugme>
       <EditDialog open={editing} onClose={() => setEditing(false)} character={build} />
       {choosing && <DrawDialog build={build} packs={packs} onClose={() => setChoosing(false)} />}
     </div>
@@ -165,7 +165,7 @@ function DrawDialog({ build, packs, onClose }: { build: CharacterBuild; packs: {
     if (await run(() => postTo(`/api/characters/studio/${encodeURIComponent(build.id)}/vector`, { confirmed: true, pack }))) onClose();
   };
   return (
-    <Pencere open onClose={onClose} title={t("characterBuild.card.draw")} sub={t("characterBuild.card.drawNote")} part="cizim-penceresi">
+    <Pencere open onClose={onClose} title={t("character-build.card.draw")} sub={t("character-build.card.drawNote")} part="cizim-penceresi">
       <label className="flex flex-col gap-2 font-medium">
         {t("bank.add.pack")}
         <select className={`${FIELD} min-h-11 py-2`} value={pack} onChange={(event) => setPack(event.target.value)}>
@@ -174,8 +174,8 @@ function DrawDialog({ build, packs, onClose }: { build: CharacterBuild; packs: {
       </label>
       {error && <p role="alert" className="text-kit-red">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Dugme look="ghost" onClick={onClose}>{t("characterBuild.edit.cancel")}</Dugme>
-        <Dugme look="primary" busy={busy} disabled={!pack} onClick={() => void start()}>{t("characterBuild.card.drawStart")}</Dugme>
+        <Dugme look="ghost" onClick={onClose}>{t("character-build.edit.cancel")}</Dugme>
+        <Dugme look="primary" busy={busy} disabled={!pack} onClick={() => void start()}>{t("character-build.card.drawStart")}</Dugme>
       </div>
     </Pencere>
   );
@@ -199,11 +199,11 @@ function Banner({ build, ret, redraw }: { build: CharacterBuild; ret?: ReturnReq
   const { work } = build;
 
   if (work?.state === "running") {
-    if (work.drawingMain) return <div role="status"><Panel title={t("characterBuild.page.drawingMain")} /></div>;
+    if (work.drawingMain) return <div role="status"><Panel title={t("character-build.page.drawingMain")} /></div>;
     const wanted = build.boxes.filter((box) => box.slotId !== "front" && (box.itemId || box.requested));
     return (
       <div role="status">
-        <Panel title={t("characterBuild.page.drawing", { done: wanted.filter((box) => !box.requested).length, total: wanted.length })}>{t("characterBuild.page.drawingSub")}</Panel>
+        <Panel title={t("character-build.page.drawing", { done: wanted.filter((box) => !box.requested).length, total: wanted.length })}>{t("character-build.page.drawingSub")}</Panel>
       </div>
     );
   }
@@ -213,10 +213,10 @@ function Banner({ build, ret, redraw }: { build: CharacterBuild; ret?: ReturnReq
       {work?.cost && <CostApprovalCard request={work.cost} onApprove={async () => { await approveWorkCostRequest(work.projectId, work.id, work.cost!); router.refresh(); }} />}
       {stopped && (
         <div className="flex flex-col gap-3 rounded-[18px] border border-kit-red bg-kit-card p-5">
-          <p role="alert">{work.error ?? t(work.state === "error" ? "characterBuild.page.failed" : "characterBuild.page.stopped")}</p>
+          <p role="alert">{work.error ?? t(work.state === "error" ? "character-build.page.failed" : "character-build.page.stopped")}</p>
           <div className="flex flex-wrap gap-2">
-            <Dugme look="primary" busy={actions.busy} onClick={() => void actions.run(() => resumeWork(work as WorkRef))}>{t("characterBuild.page.resume")}</Dugme>
-            <Dugme look="ghost" href={workDetailHref(work.projectId, work.id)}>{t("characterBuild.page.details")}</Dugme>
+            <Dugme look="primary" busy={actions.busy} onClick={() => void actions.run(() => resumeWork(work as WorkRef))}>{t("character-build.page.resume")}</Dugme>
+            <Dugme look="ghost" href={workDetailHref(work.projectId, work.id)}>{t("character-build.page.details")}</Dugme>
           </div>
         </div>
       )}
@@ -228,8 +228,8 @@ function Banner({ build, ret, redraw }: { build: CharacterBuild; ret?: ReturnReq
     return (
       <>
         {notices}
-        <Panel title={t("characterBuild.page.chooseMain")}>{t("characterBuild.page.chooseMainSub")}</Panel>
-        <div><Dugme look="primary" size={48} href={keepReturn(characterBuildHref(build.id, "main"), ret)}>{t("characterBuild.step.main")}</Dugme></div>
+        <Panel title={t("character-build.page.chooseMain")}>{t("character-build.page.chooseMainSub")}</Panel>
+        <div><Dugme look="primary" size={48} href={keepReturn(characterBuildHref(build.id, "main"), ret)}>{t("character-build.step.main")}</Dugme></div>
       </>
     );
   }
@@ -242,12 +242,12 @@ function Banner({ build, ret, redraw }: { build: CharacterBuild; ret?: ReturnReq
   const pending = work?.gate === "views" || work?.gate === "main" ? work.gate : undefined;
   const redrawAll = flagged.length > 0 && (
     <Dugme size={48} onClick={() => redraw({ slots: flagged.map((box) => box.slotId) })}>
-      {t(flagged.every((box) => box.group === "pose") ? "characterBuild.page.redrawPoses" : "characterBuild.page.redrawFlagged", { n: flagged.length })}
+      {t(flagged.every((box) => box.group === "pose") ? "character-build.page.redrawPoses" : "character-build.page.redrawFlagged", { n: flagged.length })}
     </Dugme>
   );
   const about = flagged.length > 0
-    ? t("characterBuild.page.flagged", { n: flagged.length, reasons: [...new Set(flagged.flatMap((box) => box.reasons))].join(", ") })
-    : build.approved ? t("characterBuild.page.approvedSub") : t("characterBuild.page.noFlag");
+    ? t("character-build.page.flagged", { n: flagged.length, reasons: [...new Set(flagged.flatMap((box) => box.reasons))].join(", ") })
+    : build.approved ? t("character-build.page.approvedSub") : t("character-build.page.noFlag");
 
   async function approve() {
     if (missing.length && !warned) return setWarned(true);
@@ -260,18 +260,18 @@ function Banner({ build, ret, redraw }: { build: CharacterBuild; ret?: ReturnReq
       {notices}
       <div data-part="onay-bandi" className={`flex flex-wrap items-center justify-between gap-4 rounded-[18px] border bg-kit-card p-5 ${build.approved ? "border-kit-green" : "border-kit-accent"}`}>
         <div className="min-w-0 flex-[1_1_300px]">
-          <h2 className="text-[19px]/7 font-semibold">{build.approved ? t("characterBuild.page.approved") : ready === 1 ? t("characterBuild.page.readyOne") : t("characterBuild.page.ready", { n: ready })}</h2>
+          <h2 className="text-[19px]/7 font-semibold">{build.approved ? t("character-build.page.approved") : ready === 1 ? t("character-build.page.readyOne") : t("character-build.page.ready", { n: ready })}</h2>
           <p className="text-kit-soft">{about}</p>
-          {onlyLeft && <p className="text-kit-soft">{t("characterBuild.page.noLeft")}</p>}
-          {warned && !build.approved && <p role="alert" className="text-kit-accent">{t("characterBuild.page.missing", { n: missing.length })}</p>}
+          {onlyLeft && <p className="text-kit-soft">{t("character-build.page.noLeft")}</p>}
+          {warned && !build.approved && <p role="alert" className="text-kit-accent">{t("character-build.page.missing", { n: missing.length })}</p>}
         </div>
         <div className="flex flex-wrap gap-2.5">
-          {pending && <Dugme size={48} href={keepReturn(characterBuildHref(build.id, pending), ret)}>{t(`characterBuild.step.${pending}`)}</Dugme>}
+          {pending && <Dugme size={48} href={keepReturn(characterBuildHref(build.id, pending), ret)}>{t(`character-build.step.${pending}`)}</Dugme>}
           {redrawAll}
-          {onlyLeft && <Dugme size={48} href={keepReturn(characterBuildHref(build.id, "views"), ret)}>{t("characterBuild.page.addLeft")}</Dugme>}
+          {onlyLeft && <Dugme size={48} href={keepReturn(characterBuildHref(build.id, "views"), ret)}>{t("character-build.page.addLeft")}</Dugme>}
           {!build.approved && (
             <Dugme look="primary" size={48} busy={actions.busy} onClick={() => void approve()}>
-              {warned ? t("characterBuild.page.approveAnyway") : ret ? t(`characterBuild.approveReturn.${returnKind(ret)}`) : t("characterBuild.page.approve")}
+              {warned ? t("character-build.page.approveAnyway") : ret ? t(`character-build.approveReturn.${returnKind(ret)}`) : t("character-build.page.approve")}
             </Dugme>
           )}
         </div>
@@ -284,11 +284,11 @@ function Look({ box, running, queued, onOpen, onRedraw }: { box: LookBox; runnin
   const { t } = useI18n();
   const name = boxName(box, t);
   const drawing = running && box.requested;
-  const status = queued ? t("characterBuild.box.queued") : drawing ? t("characterBuild.box.drawing") : !box.image ? t("characterBuild.box.notDrawn") : undefined;
+  const status = queued ? t("character-build.box.queued") : drawing ? t("character-build.box.drawing") : !box.image ? t("character-build.box.notDrawn") : undefined;
   return (
     <li className={`flex flex-col overflow-hidden rounded-[14px] border-2 bg-kit-field ${isFlagged(box) ? "border-kit-red" : "border-transparent"}`}>
       {box.image ? (
-        <button type="button" aria-label={t("characterBuild.box.open", { name })} onClick={onOpen} className="kit-focus relative aspect-square w-full cursor-pointer">
+        <button type="button" aria-label={t("character-build.box.open", { name })} onClick={onOpen} className="kit-focus relative aspect-square w-full cursor-pointer">
           <img src={`/api/assets/${box.image}`} alt="" className={`size-full object-cover ${status ? "opacity-40" : ""}`} />
           {status && <span className="absolute inset-0 grid place-items-center font-semibold">{status}</span>}
         </button>
@@ -296,15 +296,17 @@ function Look({ box, running, queued, onOpen, onRedraw }: { box: LookBox; runnin
         <div className="grid aspect-square w-full place-items-center text-kit-soft">{status}</div>
       )}
       <div className="flex min-h-11 items-center justify-between gap-2 py-1 pr-1 pl-3">
-        <span title={box.description ?? name} className="line-clamp-2 min-w-0 text-kit-small break-words">{name}</span>
+        <div className="min-w-0">
+          <span title={box.description ?? name} className="line-clamp-2 text-kit-small break-words">{name}</span>
+          {isFlagged(box) && <p className="text-kit-tiny text-kit-red">{box.reasons.join(", ")}</p>}
+          {box.accepted && <p className="text-kit-tiny text-kit-soft">{t("character-build.box.accepted")}</p>}
+        </div>
         {box.slotId !== "front" && box.itemId && (
-          <button type="button" aria-label={t("characterBuild.box.redraw", { name })} onClick={onRedraw} disabled={queued || drawing} className="kit-focus flex size-10 flex-none cursor-pointer items-center justify-center rounded-lg text-kit-soft hover:text-kit-text disabled:cursor-not-allowed disabled:opacity-40">
+          <button type="button" aria-label={t("character-build.box.redraw", { name })} onClick={onRedraw} disabled={queued || drawing} className="kit-focus flex size-10 flex-none cursor-pointer items-center justify-center rounded-lg text-kit-soft hover:text-kit-text disabled:cursor-not-allowed disabled:opacity-40">
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 12a8 8 0 0 1 14-5l2 2M20 5v4h-4M20 12a8 8 0 0 1-14 5l-2-2M4 19v-4h4" /></svg>
           </button>
         )}
       </div>
-      {isFlagged(box) && <p className="px-3 pb-2 text-[12px]/[17px] text-kit-red">{box.reasons.join(", ")}</p>}
-      {box.accepted && <p className="px-3 pb-2 text-[12px]/[17px] text-kit-soft">{t("characterBuild.box.accepted")}</p>}
     </li>
   );
 }
@@ -320,12 +322,12 @@ function LookDialog({ build, box, onClose, onRedraw }: { build: CharacterBuild; 
   return (
     <Pencere open onClose={onClose} title={name} part="gorunum-penceresi">
       <img src={`/api/assets/${box.image}`} alt={name} className="max-h-[60dvh] w-full rounded-xl bg-kit-field object-contain" />
-      {box.reasons.length > 0 && <p className={box.accepted ? "text-kit-soft" : "text-kit-red"}>{box.reasons.join(", ")}{box.accepted && ` · ${t("characterBuild.box.accepted")}`}</p>}
+      {box.reasons.length > 0 && <p className={box.accepted ? "text-kit-soft" : "text-kit-red"}>{box.reasons.join(", ")}{box.accepted && ` · ${t("character-build.box.accepted")}`}</p>}
       {error && <p role="alert" className="text-kit-red">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">
-        {box.slotId !== "front" && <Dugme look="ghost" onClick={onRedraw}>{t("characterBuild.redraw.action")}</Dugme>}
-        <a href={`/api/assets/${box.image}`} download={`${build.id}-${box.slotId}.png`} className={buttonClass("secondary", 44)}>{t("characterBuild.view.download")}</a>
-        {isFlagged(box) && build.work && <Dugme look="primary" busy={busy} onClick={() => void accept()}>{t("characterBuild.view.use")}</Dugme>}
+        {box.slotId !== "front" && <Dugme look="ghost" onClick={onRedraw}>{t("character-build.redraw.action")}</Dugme>}
+        <a href={`/api/assets/${box.image}`} download={`${build.id}-${box.slotId}.png`} className={buttonClass("secondary", 44)}>{t("character-build.view.download")}</a>
+        {isFlagged(box) && build.work && <Dugme look="primary" busy={busy} onClick={() => void accept()}>{t("character-build.view.use")}</Dugme>}
       </div>
     </Pencere>
   );
@@ -335,11 +337,11 @@ function RedrawDialog({ name, onClose, onRedraw }: { name: string; onClose: () =
   const { t } = useI18n();
   const [note, setNote] = useState("");
   return (
-    <Pencere open onClose={onClose} title={t("characterBuild.redraw.title", { name })} part="yeniden-cizim">
-      <Alan label={t("characterBuild.redraw.note")} value={note} onChange={setNote} rows={2} maxLength={CHARACTER_SLOT_LIMITS.note} placeholder={t("characterBuild.redraw.placeholder")} />
+    <Pencere open onClose={onClose} title={t("character-build.redraw.title", { name })} part="yeniden-cizim">
+      <Alan label={t("character-build.redraw.note")} value={note} onChange={setNote} rows={2} maxLength={CHARACTER_SLOT_LIMITS.note} placeholder={t("character-build.redraw.placeholder")} />
       <div className="flex justify-end gap-2">
-        <Dugme look="ghost" onClick={onClose}>{t("characterBuild.edit.cancel")}</Dugme>
-        <Dugme look="primary" onClick={() => onRedraw(note.trim())}>{t("characterBuild.redraw.action")}</Dugme>
+        <Dugme look="ghost" onClick={onClose}>{t("character-build.edit.cancel")}</Dugme>
+        <Dugme look="primary" onClick={() => onRedraw(note.trim())}>{t("character-build.redraw.action")}</Dugme>
       </div>
     </Pencere>
   );
@@ -375,14 +377,14 @@ function AddForm({ build, ret, project, onClose }: { build: CharacterBuild; ret?
   }
 
   return (
-    <Pencere open onClose={onClose} title={t("characterBuild.add.button")} part="gorunum-ekleme">
-      <Alan label={t("characterBuild.custom.label")} value={text} onChange={setText} maxLength={CHARACTER_SLOT_LIMITS.description} placeholder={t("characterBuild.custom.placeholder")} />
-      {full && <p className="text-kit-small text-kit-soft">{t("characterBuild.custom.limit", { n: CHARACTER_SLOT_LIMITS.custom })}</p>}
-      {running && <p className="text-kit-small text-kit-soft">{t("characterBuild.bar.busy")}</p>}
+    <Pencere open onClose={onClose} title={t("character-build.add.button")} part="gorunum-ekleme">
+      <Alan label={t("character-build.custom.label")} value={text} onChange={setText} maxLength={CHARACTER_SLOT_LIMITS.description} placeholder={t("character-build.custom.placeholder")} />
+      {full && <p className="text-kit-small text-kit-soft">{t("character-build.custom.limit", { n: CHARACTER_SLOT_LIMITS.custom })}</p>}
+      {running && <p className="text-kit-small text-kit-soft">{t("character-build.bar.busy")}</p>}
       {error && <p role="alert" className="text-kit-red">{error}</p>}
       <div className="flex flex-wrap justify-between gap-2">
-        <Dugme look="ghost" href={keepReturn(characterBuildHref(build.id, "views"), ret)}>{t("characterBuild.add.ready")}</Dugme>
-        <Dugme look="primary" busy={busy} disabled={!text.trim() || full || running} onClick={() => void add()}>{t("characterBuild.add.action")}</Dugme>
+        <Dugme look="ghost" href={keepReturn(characterBuildHref(build.id, "views"), ret)}>{t("character-build.add.ready")}</Dugme>
+        <Dugme look="primary" busy={busy} disabled={!text.trim() || full || running} onClick={() => void add()}>{t("character-build.add.action")}</Dugme>
       </div>
     </Pencere>
   );

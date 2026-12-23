@@ -55,10 +55,10 @@ export function buildStops(build: Pick<CharacterBuild, "id" | "boxes" | "usable"
   const views = hasViews(build);
   const step = (name: BuildStep) => keepReturn(characterBuildHref(id, name), ret);
   return [
-    { id: "describe", label: t("characterBuild.step.describe"), done: true, href: step("describe") },
-    { id: "main", label: t("characterBuild.step.main"), done: usable, href: step("main") },
-    { id: "views", label: t("characterBuild.step.views"), done: views, ...(usable ? { href: step("views") } : {}) },
-    { id: "approve", label: t("characterBuild.step.approve"), done: approved, ...(usable ? { href: keepReturn(characterHref(id), ret) } : {}) },
+    { id: "describe", label: t("character-build.step.describe"), done: true, href: step("describe") },
+    { id: "main", label: t("character-build.step.main"), done: usable, href: step("main") },
+    { id: "views", label: t("character-build.step.views"), done: views, ...(usable ? { href: step("views") } : {}) },
+    { id: "approve", label: t("character-build.step.approve"), done: approved, ...(usable ? { href: keepReturn(characterHref(id), ret) } : {}) },
   ];
 }
 

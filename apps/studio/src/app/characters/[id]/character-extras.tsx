@@ -29,8 +29,8 @@ function SeriesFace({ build }: { build: CharacterBuild }) {
   const [name, setName] = useState("");
   const set = (series: string, on: boolean) => run(() => postTo("/api/characters/mascot", { id: build.libraryId, series, on }));
   return (
-    <Section title={t("characterBuild.series.title")} part="seri-yuzu">
-      <p className="text-kit-soft">{t(build.libraryId ? "characterBuild.series.hint" : "characterBuild.series.needsDrawing")}</p>
+    <Section title={t("character-build.series.title")} part="seri-yuzu">
+      <p className="text-kit-soft">{t(build.libraryId ? "character-build.series.hint" : "character-build.series.needsDrawing")}</p>
       {build.libraryId && (
         <>
           {build.series.length > 0 && (
@@ -38,18 +38,18 @@ function SeriesFace({ build }: { build: CharacterBuild }) {
               {build.series.map((series) => (
                 <li key={series} className="flex items-center gap-1 rounded-xl border border-kit-line pl-3">
                   <span className="break-words">{series}</span>
-                  <button type="button" aria-label={t("characterBuild.series.remove", { name: series })} disabled={busy} onClick={() => void set(series, false)} className="kit-focus flex size-10 cursor-pointer items-center justify-center rounded-lg text-kit-soft hover:text-kit-text">✕</button>
+                  <button type="button" aria-label={t("character-build.series.remove", { name: series })} disabled={busy} onClick={() => void set(series, false)} className="kit-focus flex size-10 cursor-pointer items-center justify-center rounded-lg text-kit-soft hover:text-kit-text">✕</button>
                 </li>
               ))}
             </ul>
           )}
           <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); if (name.trim()) void set(name.trim(), true).then((ok) => { if (ok) setName(""); }); }}>
             <label className="flex flex-[1_1_240px] flex-col gap-2 font-medium">
-              {t("characterBuild.series.name")}
+              {t("character-build.series.name")}
               <input value={name} list="seri-adlari" maxLength={80} autoComplete="off" onChange={(event) => setName(event.target.value)} className={`${FIELD} min-h-11 py-2 font-normal`} />
             </label>
             <datalist id="seri-adlari">{build.seriesChoices.map((series) => <option key={series} value={series} />)}</datalist>
-            <Dugme type="submit" busy={busy} disabled={!name.trim()}>{t("characterBuild.series.add")}</Dugme>
+            <Dugme type="submit" busy={busy} disabled={!name.trim()}>{t("character-build.series.add")}</Dugme>
           </form>
         </>
       )}

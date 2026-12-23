@@ -31,7 +31,7 @@ function Form({ onClose, character }: { onClose: () => void; character: { id: st
     setBusy(false);
     if (!response?.ok) {
       const body = (await response?.json().catch(() => ({}))) as { error?: string } | undefined;
-      setError(t("characterBuild.page.actionFailed", { reason: body?.error ?? String(response?.status ?? "") }));
+      setError(t("character-build.page.actionFailed", { reason: body?.error ?? String(response?.status ?? "") }));
       return;
     }
     router.refresh();
@@ -39,13 +39,13 @@ function Form({ onClose, character }: { onClose: () => void; character: { id: st
   }
 
   return (
-    <Pencere open onClose={onClose} title={t("characterBuild.edit.title")} sub={t("characterBuild.edit.hint")} part="tarif-penceresi">
-      <Alan label={t("characterBuild.edit.name")} value={name} onChange={setName} maxLength={80} />
-      <Alan label={t("characterBuild.edit.description")} value={description} onChange={setDescription} rows={5} maxLength={2000} />
+    <Pencere open onClose={onClose} title={t("character-build.edit.title")} sub={t("character-build.edit.hint")} part="tarif-penceresi">
+      <Alan label={t("character-build.edit.name")} value={name} onChange={setName} maxLength={80} />
+      <Alan label={t("character-build.edit.description")} value={description} onChange={setDescription} rows={5} maxLength={2000} />
       {error && <p role="alert" className="text-kit-red">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Dugme look="ghost" onClick={onClose}>{t("characterBuild.edit.cancel")}</Dugme>
-        <Dugme look="primary" busy={busy} disabled={!name.trim()} onClick={() => void save()}>{t("characterBuild.edit.save")}</Dugme>
+        <Dugme look="ghost" onClick={onClose}>{t("character-build.edit.cancel")}</Dugme>
+        <Dugme look="primary" busy={busy} disabled={!name.trim()} onClick={() => void save()}>{t("character-build.edit.save")}</Dugme>
       </div>
     </Pencere>
   );

@@ -41,7 +41,7 @@ export function useActions() {
       router.refresh();
       return true;
     } catch (cause) {
-      setError(t("characterBuild.page.actionFailed", { reason: (cause as Error).message }));
+      setError(t("character-build.page.actionFailed", { reason: (cause as Error).message }));
       return false;
     } finally {
       running.current = false;

@@ -43,17 +43,17 @@ function WorkNotice({ build, busy, onResume }: { build: CharacterBuild; busy: bo
   const router = useRouter();
   const { work } = build;
   if (!work) return null;
-  if (work.state === "running") return <p role="status" className="text-kit-soft">{t(work.drawingMain ? "characterBuild.main.drawing" : "characterBuild.bar.busy")}</p>;
+  if (work.state === "running") return <p role="status" className="text-kit-soft">{t(work.drawingMain ? "character-build.main.drawing" : "character-build.bar.busy")}</p>;
   if (work.cost) {
     return <CostApprovalCard request={work.cost} onApprove={async () => { await approveWorkCostRequest(work.projectId, work.id, work.cost!); router.refresh(); }} />;
   }
   if (work.state !== "error" && work.state !== "stopped") return null;
   return (
     <div className="flex flex-col gap-3 rounded-[18px] border border-kit-red p-4">
-      <p role="alert">{work.error ?? t(work.state === "error" ? "characterBuild.page.failed" : "characterBuild.page.stopped")}</p>
+      <p role="alert">{work.error ?? t(work.state === "error" ? "character-build.page.failed" : "character-build.page.stopped")}</p>
       <div className="flex flex-wrap gap-2">
-        <Dugme look="primary" busy={busy} onClick={onResume}>{t("characterBuild.page.resume")}</Dugme>
-        <Dugme look="ghost" href={workDetailHref(work.projectId, work.id)}>{t("characterBuild.page.details")}</Dugme>
+        <Dugme look="primary" busy={busy} onClick={onResume}>{t("character-build.page.resume")}</Dugme>
+        <Dugme look="ghost" href={workDetailHref(work.projectId, work.id)}>{t("character-build.page.details")}</Dugme>
       </div>
     </div>
   );
@@ -78,7 +78,7 @@ function Thumbs({ build, chosen, onChoose, size = "size-[60px]" }: { build: Char
         <button
           key={candidate.itemId}
           type="button"
-          aria-label={t("characterBuild.main.candidate", { n: i + 1 })}
+          aria-label={t("character-build.main.candidate", { n: i + 1 })}
           aria-pressed={candidate.itemId === chosen}
           onClick={() => onChoose(candidate.itemId)}
           className={`kit-focus ${size} flex-none cursor-pointer overflow-hidden rounded-xl border-2 bg-kit-field ${candidate.itemId === chosen ? "border-kit-accent" : "border-transparent"}`}
@@ -94,14 +94,14 @@ function AnotherButtons({ build, busy, onDraw, onDescribe }: { build: CharacterB
   const { t } = useI18n();
   const disabled = build.work?.state === "running";
   if (build.candidates.length < ROUNDS_BEFORE_ADVICE) {
-    return <Dugme look="ghost" busy={busy} disabled={disabled} onClick={onDraw}>{t("characterBuild.main.another")}</Dugme>;
+    return <Dugme look="ghost" busy={busy} disabled={disabled} onClick={onDraw}>{t("character-build.main.another")}</Dugme>;
   }
   return (
     <div className="flex w-full flex-col gap-2">
-      <p className="text-kit-small text-kit-soft">{t("characterBuild.main.manyTried")}</p>
+      <p className="text-kit-small text-kit-soft">{t("character-build.main.manyTried")}</p>
       <div className="flex flex-wrap gap-2">
-        <Dugme look="secondary" onClick={onDescribe}>{t("characterBuild.main.describe")}</Dugme>
-        <Dugme look="ghost" busy={busy} disabled={disabled} onClick={onDraw}>{t("characterBuild.main.anyway")}</Dugme>
+        <Dugme look="secondary" onClick={onDescribe}>{t("character-build.main.describe")}</Dugme>
+        <Dugme look="ghost" busy={busy} disabled={disabled} onClick={onDraw}>{t("character-build.main.anyway")}</Dugme>
       </div>
     </div>
   );
@@ -128,8 +128,8 @@ function Main({ build, ret, onDescribe }: { build: CharacterBuild; ret?: ReturnR
     <div className="mx-auto flex max-w-[1360px] flex-col gap-4 px-6 pt-7 pb-8 max-[1100px]:px-4">
       <div data-part="ana-resim" className="flex flex-col gap-4">
         <div>
-          <h2 className="text-[24px]/8 font-semibold tracking-[-.02em]">{t("characterBuild.main.pickTitle")}</h2>
-          <p className="text-kit-soft">{t("characterBuild.main.pickSub")}</p>
+          <h2 className="text-[24px]/8 font-semibold tracking-[-.02em]">{t("character-build.main.pickTitle")}</h2>
+          <p className="text-kit-soft">{t("character-build.main.pickSub")}</p>
         </div>
         <WorkNotice build={build} busy={busy} onResume={resume} />
         {build.candidates.length ? (
@@ -137,17 +137,17 @@ function Main({ build, ret, onDescribe }: { build: CharacterBuild; ret?: ReturnR
             <Thumbs build={build} chosen={chosen} onChoose={setPicked} size="h-[340px] w-[260px] max-[600px]:h-[240px] max-[600px]:w-[160px]" />
           </div>
         ) : (
-          !running && <p className="text-kit-soft">{t("characterBuild.main.none")}</p>
+          !running && <p className="text-kit-soft">{t("character-build.main.none")}</p>
         )}
         {error && <p role="alert" className="text-kit-red">{error}</p>}
         <div className="flex flex-wrap items-center gap-2">
           {build.candidates.length ? (
             <>
-              <Dugme look="primary" size={48} busy={busy} disabled={running} onClick={() => void confirm()}>{t("characterBuild.main.confirm")}</Dugme>
+              <Dugme look="primary" size={48} busy={busy} disabled={running} onClick={() => void confirm()}>{t("character-build.main.confirm")}</Dugme>
               <AnotherButtons build={build} busy={busy} onDraw={() => void draw()} onDescribe={onDescribe} />
             </>
           ) : (
-            !running && !build.work?.cost && <Dugme look="primary" size={48} busy={busy} onClick={() => void draw()}>{t("characterBuild.main.draw")}</Dugme>
+            !running && !build.work?.cost && <Dugme look="primary" size={48} busy={busy} onClick={() => void draw()}>{t("character-build.main.draw")}</Dugme>
           )}
         </div>
       </div>
@@ -230,10 +230,10 @@ function Views({ build, ret }: { build: CharacterBuild; ret?: ReturnRequest }) {
       <div className="mx-auto flex max-w-[1360px] flex-wrap items-start gap-8 px-6 pt-7 pb-8 max-[1100px]:px-4">
         <div data-part="ana-resim" className="flex max-w-[400px] flex-[1_1_340px] flex-col overflow-hidden rounded-[20px] border border-kit-line bg-kit-card max-[800px]:max-w-none">
           {build.front && <img src={`/api/assets/${build.front.image}`} alt={build.name} className="h-[420px] w-full object-cover object-[50%_22%] max-[800px]:h-[300px]" />}
-          <div className="flex flex-col gap-3 px-5 pt-[18px] pb-5">
+          <div className="flex flex-col gap-3.5 px-5 pt-[18px] pb-5">
             <div>
-              <h2 className="text-[17px] font-semibold">{t("characterBuild.main.title")}</h2>
-              <p className="text-kit-small text-kit-soft">{t("characterBuild.main.sub")}</p>
+              <h2 className="text-[17px]/[25px] font-semibold">{t("character-build.main.title")}</h2>
+              <p className="text-kit text-kit-soft">{t("character-build.main.sub")}</p>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <Thumbs build={build} chosen={chosen} onChoose={(itemId) => { if (itemId !== chosen && build.work && !running) void select(itemId); }} />
@@ -242,13 +242,13 @@ function Views({ build, ret }: { build: CharacterBuild; ret?: ReturnRequest }) {
           </div>
         </div>
 
-        <div data-part="gorunum-secimi" className="flex flex-[999_1_560px] flex-col gap-5 min-w-0">
+        <div data-part="gorunum-secimi" className="flex min-w-0 flex-[999_1_560px] flex-col gap-7">
           <div>
-            <h2 className="text-[24px]/8 font-semibold tracking-[-.02em]">{t("characterBuild.views.title")}</h2>
-            <p className="text-kit-soft">{t("characterBuild.views.sub")}</p>
+            <h2 className="text-[24px]/[35px] font-semibold tracking-[-.02em]">{t("character-build.views.title")}</h2>
+            <p className="text-[15px]/[22px] text-kit-soft">{t("character-build.views.sub")}</p>
           </div>
           <WorkNotice build={build} busy={busy} onResume={resume} />
-          <div role="group" aria-label={t("characterBuild.preset.label")} className="grid grid-cols-3 gap-3 max-[700px]:grid-cols-1">
+          <div role="group" aria-label={t("character-build.preset.label")} className="grid grid-cols-3 gap-2.5 max-[700px]:grid-cols-1">
             {PRESETS.map((name) => (
               <button
                 key={name}
@@ -257,8 +257,8 @@ function Views({ build, ret }: { build: CharacterBuild; ret?: ReturnRequest }) {
                 onClick={() => choose(name)}
                 className={`kit-focus cursor-pointer rounded-[14px] border px-4 py-3.5 text-left ${preset === name ? "border-kit-accent bg-kit-accent/10" : "border-kit-line bg-kit-card hover:border-kit-dashed"}`}
               >
-                <span className="block font-semibold">{t(`characterBuild.preset.${name}`)}</span>
-                <span className="block text-kit-small text-kit-soft">{t(`characterBuild.preset.${name}Sub`)}</span>
+                <span className="block font-semibold">{t(`character-build.preset.${name}`)}</span>
+                <span className="block text-kit-small text-kit-soft">{t(`character-build.preset.${name}Sub`)}</span>
               </button>
             ))}
           </div>
@@ -268,11 +268,11 @@ function Views({ build, ret }: { build: CharacterBuild; ret?: ReturnRequest }) {
             if (!boxes.length && !pending.length) return null;
             return (
               <fieldset key={group} className="flex min-w-0 flex-col gap-2.5">
-                <legend className="mb-2.5 flex flex-wrap items-baseline gap-x-3">
-                  <span className="font-semibold">{t(`characterBuild.group.${group}`)}</span>
-                  <span className="text-kit-small text-kit-soft">{t(`characterBuild.group.${group}Sub`)}</span>
+                <legend className="mb-3 flex flex-wrap items-baseline gap-x-3">
+                  <span className="font-semibold">{t(`character-build.group.${group}`)}</span>
+                  <span className="text-kit-small text-kit-soft">{t(`character-build.group.${group}Sub`)}</span>
                 </legend>
-                <div className="grid grid-cols-4 gap-3 max-[700px]:grid-cols-2">
+                <div className="grid grid-cols-4 gap-2.5 max-[700px]:grid-cols-2">
                   {boxes.map((box) => (
                     <Box
                       key={box.slotId}
@@ -280,14 +280,14 @@ function Views({ build, ret }: { build: CharacterBuild; ret?: ReturnRequest }) {
                       name={boxName(box, t)}
                       title={box.description}
                       on={on(box)}
-                      note={box.slotId === "front" ? t("characterBuild.box.locked") : box.itemId ? t("characterBuild.box.drawn") : undefined}
+                      note={box.slotId === "front" ? t("character-build.box.locked") : box.itemId ? t("character-build.box.drawn") : undefined}
                       onClick={() => toggle(box)}
                     />
                   ))}
                   {pending.map((custom, i) => (
                     <div key={`new-${i}`} className="relative">
                       <Box slotId="custom" name={custom.label} title={custom.description ?? custom.label} on onClick={() => {}} />
-                      <button type="button" aria-label={t("characterBuild.custom.remove", { name: custom.label })} onClick={() => draft.set({ customs: customs.filter((_, at) => at !== i) })} className="kit-focus absolute top-1 left-1 flex size-9 cursor-pointer items-center justify-center rounded-lg text-kit-soft hover:text-kit-text">✕</button>
+                      <button type="button" aria-label={t("character-build.custom.remove", { name: custom.label })} onClick={() => draft.set({ customs: customs.filter((_, at) => at !== i) })} className="kit-focus absolute top-1 left-1 flex size-9 cursor-pointer items-center justify-center rounded-lg text-kit-soft hover:text-kit-text">✕</button>
                     </div>
                   ))}
                 </div>
@@ -295,28 +295,28 @@ function Views({ build, ret }: { build: CharacterBuild; ret?: ReturnRequest }) {
             );
           })}
           <form className="flex flex-col gap-2" onSubmit={(event) => { event.preventDefault(); add(); }}>
-            <label htmlFor="ozel-gorunum" className="font-medium">{t("characterBuild.custom.label")}</label>
+            <label htmlFor="ozel-gorunum" className="font-medium">{t("character-build.custom.label")}</label>
             <div className="flex flex-wrap gap-2">
-              <input id="ozel-gorunum" value={text} maxLength={CHARACTER_SLOT_LIMITS.description} placeholder={t("characterBuild.custom.placeholder")} onChange={(event) => setText(event.target.value)} className={`${FIELD} min-h-11 flex-[1_1_240px] py-2`} />
-              <Dugme type="submit" disabled={!text.trim() || full}>{t("characterBuild.custom.add")}</Dugme>
+              <input id="ozel-gorunum" value={text} maxLength={CHARACTER_SLOT_LIMITS.description} placeholder={t("character-build.custom.placeholder")} onChange={(event) => setText(event.target.value)} className={`${FIELD} min-h-11 flex-[1_1_240px] py-2`} />
+              <Dugme type="submit" disabled={!text.trim() || full}>{t("character-build.custom.add")}</Dugme>
             </div>
-            {full && <p className="text-kit-tiny text-kit-soft">{t("characterBuild.custom.limit", { n: CHARACTER_SLOT_LIMITS.custom })}</p>}
+            {full && <p className="text-kit-tiny text-kit-soft">{t("character-build.custom.limit", { n: CHARACTER_SLOT_LIMITS.custom })}</p>}
           </form>
           {error && <p role="alert" className="text-kit-red">{error}</p>}
         </div>
       </div>
-      <div data-part="secim-cubugu" className="sticky bottom-0 z-10 border-t border-kit-line bg-kit-card max-xl:bottom-16">
+      <div data-part="secim-cubugu" className="sticky bottom-0 z-10 border-t border-kit-line bg-kit-card">
         <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-3 px-6 py-3.5 max-[1100px]:px-4">
           <div>
-            <p className="font-semibold">{t("characterBuild.bar.selected", { n: count })}</p>
+            <p className="font-semibold">{t("character-build.bar.selected", { n: count })}</p>
             <p className="text-kit-small text-kit-soft">
-              {running ? t("characterBuild.bar.busy") : !fresh.length && !customs.length ? t("characterBuild.bar.nothingNew") : t("characterBuild.bar.sub")}
+              {running ? t("character-build.bar.busy") : !fresh.length && !customs.length ? t("character-build.bar.nothingNew") : t("character-build.bar.sub")}
               {cost && <span> · {costText(cost, t, locale)}</span>}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Dugme look="ghost" href={keepReturn(characterBuildHref(build.id, "main"), ret)}>{t("characterBuild.bar.back")}</Dugme>
-            <Dugme look="primary" size={48} busy={busy} disabled={running || !build.front || (!fresh.length && !customs.length)} onClick={() => void submit()}>{t("characterBuild.bar.make", { n: count })}</Dugme>
+            <Dugme look="ghost" href={keepReturn(characterBuildHref(build.id, "main"), ret)}>{t("character-build.bar.back")}</Dugme>
+            <Dugme look="primary" size={48} busy={busy} disabled={running || !build.front || (!fresh.length && !customs.length)} onClick={() => void submit()}>{t("character-build.bar.make", { n: count })}</Dugme>
           </div>
         </div>
       </div>
@@ -333,7 +333,7 @@ function Box({ slotId, name, title, on, note, onClick }: { slotId: string; name:
       aria-disabled={note ? true : undefined}
       title={title ?? name}
       onClick={onClick}
-      className={`kit-focus relative flex min-h-[118px] w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-[14px] border-2 p-2 aria-disabled:cursor-default ${on ? "border-kit-accent bg-kit-accent/[.07]" : "border-kit-line bg-kit-card opacity-70"}`}
+      className={`kit-focus relative flex min-h-[118px] w-full cursor-pointer flex-col items-center justify-between gap-2 rounded-[14px] border-2 px-1.5 pt-3.5 pb-2.5 aria-disabled:cursor-default ${on ? "border-kit-accent bg-kit-accent/[.07]" : "border-kit-line bg-kit-card opacity-70"}`}
     >
       {on && <span aria-hidden="true" className="absolute top-2 right-2 flex size-5 items-center justify-center rounded-md bg-kit-accent text-kit-on-accent"><TikSimgesi size={13} /></span>}
       <LookIcon slotId={slotId} />
