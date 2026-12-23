@@ -202,7 +202,7 @@ import { addsNoDefect, withNarratedActions, withNarratedMoods } from "./narrated
 import { looksLikeFigure, looksLikeObject } from "./cast-kind.ts";
 import { reapplyAdded, requiredIn } from "./cast.ts";
 import type { EpisodeReview } from "./state.ts";
-import { costRequestOf, episodeSpendLimits } from "./cost-approval.ts";
+import { clipsNeedOwnApproval, costRequestOf, episodeSpendLimits } from "./cost-approval.ts";
 import { applyShotMotion } from "./shot-motion.ts";
 import { remainingPaid } from "./estimate.ts";
 
@@ -791,8 +791,9 @@ export class EpisodePipeline {
   }
 
   /** Harcama onayı yok ya da tavan aşılacak: tutarı yazıp işi bekletir. Onaylanınca aşama kaldığı yerden sürer. */
-  private async askCost(state: EpisodeState, stage: Stage, error: CostApprovalRequiredError, retry?: string[]): Promise<void> {
-    state.costRequest = { ...costRequestOf(error, await remainingPaid(state, this.deps.gateway, stage)), ...(retry ? { retry } : {}) };
+  private async askCost(state: EpisodeState, stage: Stage, error: CostApprovalRequiredError, retry?: string[], trialClip = false): Promise<void> {
+    const remaining = trialClip ? { usd: error.estimateMicros / 1_000_000, unknownProviders: [...error.unknownProviders], clips: { shots: 1, moving: 1 } } : await remainingPaid(state, this.deps.gateway, stage);
+    state.costRequest = { ...costRequestOf(error, remaining), ...(retry ? { retry } : {}) };
     state.waitingFor = "cost";
     this.log(msg("log.cost.waiting", { usd: formatUsd(usd(state.costRequest.usd)), provider: state.costRequest.providerId }));
     await this.save(state);
@@ -904,14 +905,14 @@ export class EpisodePipeline {
     return res.data;
   }
 
-  private runOptions(state: EpisodeState, stage: Stage, signal?: AbortSignal, refId?: string): RunOptions {
+  private runOptions(state: EpisodeState, stage: Stage, signal?: AbortSignal, refId?: string, clip = false): RunOptions {
     // Hareket notlu videoda resim ve ses onayının artanı klibe harcanmaz: ağ geçidi ücretli klipten önce yeniden sordurur.
     return {
       policy: { tier: state.input.tier },
       episodeId: state.id,
       stage,
       refId,
-      ...episodeSpendLimits(state, stage === "clips"),
+      ...episodeSpendLimits(state, stage === "clips" || clip),
       signal,
     };
   }
@@ -3215,13 +3216,13 @@ export class EpisodePipeline {
           durationSec: TRIAL_CLIP_SEC,
           aspectRatio: this.aspect(state),
         },
-        this.runOptions(state, "concept", signal, "trial"),
+        { ...this.runOptions(state, "concept", signal, "trial", true), requireCostApproval: clipsNeedOwnApproval(state) },
       );
       concept.trial = { key: res.files[0]!.key, mimeType: res.files[0]!.mimeType };
       this.log(msg("log.preview.trial", { scene: scene.id, provider: res.providerId }));
     } catch (e) {
       if (!(e instanceof CostApprovalRequiredError)) throw e;
-      await this.askCost(state, "concept", e, ["episode", "preview", state.id, "--trial"]);
+      await this.askCost(state, "concept", e, ["episode", "preview", state.id, "--trial"], e.capability === "i2v" && Boolean(state.input.motionBrief));
       return state;
     }
     await this.save(state);

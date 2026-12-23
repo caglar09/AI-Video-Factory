@@ -1710,6 +1710,19 @@ describe("motionTrial (hareketi dene)", () => {
     expect(h.gateway.requests.filter((r) => r.req.capability === "i2v")).toHaveLength(1);
   });
 
+  it("hareket notunda resim onayını klibe aktarmaz ve klibi ayrıca sorar", async () => {
+    const h = harness();
+    const state = makeState({ motionMode: "mixed", motionBrief: "yaklaş", budgetUsd: undefined }, { script: SCRIPT, cast: { characters: [], locations: [] }, style: STYLE, concept: { candidates: {}, selected: {} }, costApproval: { usd: 10, at: "t" } });
+    const id = await h.seed(state);
+    const generate = h.gateway.generate.getMockImplementation()!;
+    h.gateway.generate.mockImplementationOnce(generate).mockRejectedValueOnce(new CostApprovalRequiredError("video:paid", "i2v", 200_000, 0));
+    const waiting = await h.pipeline.motionTrial(id);
+    const clipRun = h.gateway.generate.mock.calls[1]![1];
+    expect(clipRun.approvalCapMicros).toBeUndefined();
+    expect(clipRun.requireCostApproval).toBe(true);
+    expect(waiting.costRequest).toMatchObject({ usd: 0.2, clips: { shots: 1, moving: 1 }, retry: ["episode", "preview", id, "--trial"] });
+  });
+
   it("notsuz denemede yavaş hareket istenir; ücret onayı bekler, başka hata yükselir", async () => {
     const h = harness();
     const state = makeState({ motionMode: "mixed", budgetUsd: undefined }, { script: SCRIPT, cast: { characters: [], locations: [] }, style: STYLE, concept: { candidates: {}, selected: {} } });

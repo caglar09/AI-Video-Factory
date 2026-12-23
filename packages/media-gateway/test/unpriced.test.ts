@@ -53,6 +53,12 @@ describe("otomatik sırada ücretli yedek", () => {
 });
 
 describe("fiyatı bilinmeyen harcama", () => {
+  it("ayrı onay gerektiğinde fiyatı bilinmeyen sağlayıcı çağrılmaz", async () => {
+    calls.length = 0;
+    const gateway = new MediaGateway({ providers: [provider("p:unknown", { unit: "unknown" })], store: new MemStore(), ledger: new InMemoryLedger() });
+    await expect(gateway.generate(req, { ...run, requireCostApproval: true })).rejects.toMatchObject({ providerId: "p:unknown", unknownProviders: ["p:unknown"] });
+    expect(calls).toEqual([]);
+  });
   it("defter, sonuç ve olaylar işaretlenir; özet sayar", async () => {
     calls.length = 0;
     const ledger = new InMemoryLedger();
