@@ -55,7 +55,8 @@ export async function createYoutubeShorts(store: AssetStore, analysisId: string,
     state.footagePlan = plan;
     state.story = { title: c.title, logline: c.why, premise: "", hook: c.hook, beats: [] };
     state.script = planScript(plan);
-    state.done = { story: now, script: now };
+    // style footage'da boş geçer: bitti sayılmazsa bölüm kapıda "onay bekliyor" yerine "duruyor" görünür.
+    state.done = { style: now, story: now, script: now };
     if (!opts.review) state.approvals = { script: now };
     await repo.save(state);
     created.push(state);

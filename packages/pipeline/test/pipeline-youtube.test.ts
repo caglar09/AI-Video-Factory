@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { YoutubeShortsOut, YoutubeWindowInput, YoutubeWindowOut } from "@ys/agents";
-import { isApproved, youtubeInput, type EpisodeInput, type YtInfo } from "../src/index.ts";
+import { isApproved, runStatusOf, youtubeInput, type EpisodeInput, type YtInfo } from "../src/index.ts";
 import { callsOf, media, onAgent, resetFakes } from "./pipeline-fakes.ts";
 import { harness } from "./pipeline-harness.ts";
 
@@ -357,6 +357,8 @@ describe("adaydan Short", () => {
     expect(a!.footagePlan!.overlays).toEqual([{ text: "Bunu bilmiyordun", style: "hook", beat: "b1", position: "top" }]);
     expect(a!.approvals?.script).toBeDefined();
     expect(b!.approvals).toBeUndefined();
+    // İncelenecek Short Kurgu durağında onay bekler ("duruyor" görünüp "Devam et" istemez).
+    expect(runStatusOf(b!)).toEqual({ status: "waiting", stage: "cast" });
     expect((await h.load(id)).youtube!.shorts).toEqual([
       { candidate: "c1", episodeId: a!.id },
       { candidate: "c2", episodeId: b!.id },

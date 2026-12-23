@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { EpisodeRepo } from "../src/actions.ts";
 import { episodeFingerprint } from "../src/editing.ts";
 import { acquireLock } from "../src/lock.ts";
-import { applyPronunciationImpact, effectivePronunciations, emptyPronunciationBook, loadPronunciationBook, mutateEpisodePronunciation, mutateSharedPronunciations, previewPronunciationImpact, pronunciationRulesFingerprint, pronunciationTerms } from "../src/pronunciation-settings.ts";
-import { sayPlan } from "../src/pronounce.ts";
+import { applyPronunciationImpact, effectivePronunciations, emptyPronunciationBook, loadPronunciationBook, mutateEpisodePronunciation, mutateSharedPronunciations, previewPronunciationImpact, pronunciationRulesFingerprint, pronunciationSettingsView, pronunciationTerms } from "../src/pronunciation-settings.ts";
+import { readsAs, sayPlan } from "../src/pronounce.ts";
 import { makeState, MemStore, scene, voiceOf } from "./pipeline-harness.ts";
 import { STAGES } from "../src/state.ts";
 
@@ -103,5 +103,25 @@ describe("layered pronunciation settings", () => {
     expect((await f.repo.load(f.state.id)).pronunciationOverrides!["Term 1"]).toBe("term");
     expect(effectivePronunciations(makeState({ lang: "zz" }, { pronunciations: { "": "word", "Whitespace": " " } }), emptyPronunciationBook())).toEqual([]);
     expect(previewPronunciationImpact(makeState(), emptyPronunciationBook()).scenes).toEqual([]);
+  });
+});
+
+describe("okunuş satırı", () => {
+  it("yalnız farklı okunacak ya da sözlükte kuralı olan kelimeleri bir kez verir", () => {
+    expect(readsAs("C++'ın hikâyesi. c++ ve Evliya, 1453'te.", { "C++": "si pılas pılas", Evliya: "Evliya" }, "tr")).toEqual([
+      { written: "C++", spoken: "si pılas pılas" },
+      { written: "Evliya", spoken: "Evliya" },
+      { written: "1453", spoken: "bin dört yüz elli üç" },
+    ]);
+    expect(readsAs("Halk içti.", {}, "tr")).toEqual([]);
+  });
+
+  it("görünüm sahnelerin satırlarını ve sesi eski okunuşla kalanları verir", async () => {
+    const f = await fixture(), book = await loadPronunciationBook(f.store);
+    expect(pronunciationSettingsView(f.state, book)).toMatchObject({ lines: { s1: [{ written: "C++", spoken: "si pılas pılas" }], s2: [] }, outdated: [] });
+    await mutateSharedPronunciations(f.store, 0, entry("si artı artı"));
+    expect(pronunciationSettingsView(f.state, await loadPronunciationBook(f.store))).toMatchObject({ lines: { s1: [{ written: "C++", spoken: "si artı artı" }] }, outdated: ["s1"] });
+    delete f.state.script;
+    expect(pronunciationSettingsView(f.state, book)).toMatchObject({ lines: {}, outdated: [] });
   });
 });

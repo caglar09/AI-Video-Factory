@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { InMemoryLedger, MediaGateway, type ProviderAdapter } from "@ys/media-gateway";
 import { EpisodeRepo } from "@ys/pipeline/light";
 import { makeState, MemStore, scene, voiceOf } from "../../../../packages/pipeline/test/pipeline-harness.ts";
 
-const deps = vi.hoisted(() => ({ store: undefined as unknown, repo: undefined as unknown, busy: false }));
-vi.mock("../../src/lib/server.ts", () => ({ store: () => deps.store, repo: () => deps.repo, episodeBusy: async () => deps.busy }));
+const deps = vi.hoisted(() => ({ store: undefined as unknown, repo: undefined as unknown, gateway: undefined as unknown, ledger: undefined as unknown, busy: false }));
+vi.mock("../../src/lib/server.ts", () => ({ store: () => deps.store, repo: () => deps.repo, episodeBusy: async () => deps.busy, listenGateway: () => deps.gateway, ledger: () => deps.ledger }));
 const route = await import("../../src/app/api/episodes/[id]/pronunciations/route.ts");
 const ctx = { params: Promise.resolve({ id: "pronunciation-fixture" }) };
 const post = (body: unknown) => route.POST(new Request("http://localhost/", { method: "POST", body: JSON.stringify(body), headers: { "accept-language": "en" } }), ctx);
@@ -51,5 +52,38 @@ describe("pronunciation dictionary API", () => {
     expect((await route.POST(new Request("http://localhost/", { method: "POST", body: "{}" }), { params: Promise.resolve({ id: ".." }) })).status).toBe(400);
     expect(await f.repo.load(f.state.id)).toEqual(f.state);
     (deps.store as MemStore).putText("settings/pronunciations.json", "invalid JSON"); expect((await get()).status).toBe(400);
+  });
+});
+
+describe("listening to one word", () => {
+  function paidVoice() {
+    const generate = vi.fn(async () => ({ files: [{ bytes: new TextEncoder().encode("ses"), mimeType: "audio/mpeg" }] }));
+    const adapter: ProviderAdapter = { id: "paid:tts", local: false, capabilities: ["tts"], limits: {}, qualityPrior: 0.5, price: { unit: "per_1k_chars", usd: 100 }, generate };
+    const ledger = new InMemoryLedger();
+    deps.ledger = ledger;
+    deps.gateway = new MediaGateway({ providers: [adapter], store: deps.store as MemStore, ledger });
+    return generate;
+  }
+  const listen = (over: Record<string, unknown>) => post({ type: "listen", written: "Hz.", spoken: "hazreti", ...over });
+
+  it("tells the price without calling and calls only with the price the user saw", async () => {
+    await fixture();
+    const generate = paidVoice();
+    expect(await (await listen({ estimate: true })).json()).toEqual({ usd: 0.7, priceKnown: true, unknownProviders: [] });
+    expect((await listen({})).status).not.toBe(200);
+    expect((await listen({ usd: 0.1 })).status).not.toBe(200);
+    expect(generate).not.toHaveBeenCalled();
+    const made = await listen({ usd: 0.7 });
+    expect(made.status).toBe(200);
+    expect((await made.json()).key).toMatch(/^assets\//);
+  });
+
+  it("refuses a bad word or amount and waits for a running job", async () => {
+    await fixture();
+    const generate = paidVoice();
+    for (const body of [{ written: "" }, { spoken: 4 }, { usd: "1" }, { usd: -1 }, { usd: 1000 }]) expect((await listen(body)).status).toBe(400);
+    deps.busy = true;
+    expect((await listen({ usd: 0.7 })).status).toBe(400);
+    expect(generate).not.toHaveBeenCalled();
   });
 });

@@ -7,7 +7,8 @@ const router = { refresh: vi.fn(), push: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 import { approved, tabsOf } from "../../src/app/episodes/[id]/parts.tsx";
-import { atTime, clock, frameAt, YoutubeTab } from "../../src/app/episodes/[id]/youtube-report.tsx";
+import { AnalysisStop, atTime, clock, frameAt } from "../../src/app/videos/[id]/analysis-stop.tsx";
+import { ShortsStop } from "../../src/app/videos/[id]/shorts-stop.tsx";
 import { YoutubeForm } from "../../src/app/youtube-form.tsx";
 import { en, json, makeData, makeState, okAct, renderIn, tr } from "./fixtures.tsx";
 
@@ -58,51 +59,85 @@ describe("yardımcılar ve sekmeler", () => {
   });
 });
 
-describe("analiz raporu", () => {
-  it("rapor yokken ilerleme adımları", () => {
-    renderIn(<YoutubeTab data={makeData(ytState({ meta, video: { key: "v", durationMs: 1, width: 1920, height: 1080, audio: true }, transcript: { source: "auto", words: 120 }, scenes: [{ fromMs: 0, toMs: 1 }], frames, windows: [{ sig: "a", out: { scenes: [], cuts: [], moments: [] } }] }))} busy={false} act={okAct()} />);
+describe("Analiz durağı", () => {
+  const analysis = (youtube?: YoutubeState, locale: "tr" | "en" = "tr") => renderIn(<AnalysisStop data={makeData(youtube ? ytState(youtube) : ytState(undefined, { youtube: undefined }))} />, locale);
+
+  it("rapor yokken ilerleme adımları ve sahne akışı", () => {
+    analysis({ meta, video: { key: "v", durationMs: 1, width: 1920, height: 1080, audio: true }, transcript: { source: "auto", words: 120 }, scenes: [{ fromMs: 0, toMs: 1 }], frames: [...frames, { atMs: 50_000, scene: 2, key: "f/50.jpg" }], windows: [{ sig: "a", out: { scenes: [], cuts: [], moments: [] } }] });
     const steps = screen.getByTestId("youtube-steps");
     expect(steps.textContent).toContain(tr("youtube.transcript.auto", { n: 120 }));
-    expect(steps.textContent).toContain(tr("youtube.scenesFrames", { scenes: 1, frames: 2 }));
+    expect(steps.textContent).toContain(tr("youtube.scenesFrames", { scenes: 1, frames: 3 }));
     expect(steps.textContent).toContain(tr("youtube.windowsDone", { n: 1 }));
     expect(steps.textContent).toContain("1920×1080");
     expect(screen.getByText("Uzun Sohbet")).toBeTruthy();
     expect(screen.getByText("Kanal")).toBeTruthy();
+    // Sahne başına bir kare.
+    expect([...document.querySelectorAll("[data-part=sahne-akisi] img")].map((i) => i.getAttribute("src"))).toEqual(["/api/assets/f/10.jpg", "/api/assets/f/40.jpg"]);
+    expect(screen.queryByRole("link", { name: tr("other-stops.youtube.toShorts") })).toBeNull();
+  });
+
+  it("çok sahneli videoda akış seyreltilir", () => {
+    analysis({ meta, frames: Array.from({ length: 50 }, (_, i) => ({ atMs: i * 1000, scene: i, key: `f/${i}.jpg` })) });
+    expect(document.querySelectorAll("[data-part=sahne-akisi] li")).toHaveLength(17);
   });
 
   it("hiçbir şey yokken adres başlık, adımlar boş", () => {
-    renderIn(<YoutubeTab data={makeData(ytState(undefined, { youtube: undefined }))} busy={false} act={okAct()} />, "en");
+    analysis(undefined, "en");
     expect(screen.getByText(URL)).toBeTruthy();
     expect(screen.getByText(en("youtube.limits", { count: 6, min: 20, max: 60 }))).toBeTruthy();
     expect(screen.getByTestId("youtube-steps").querySelectorAll("svg")).toHaveLength(0);
+    expect(document.querySelector("[data-part=sahne-akisi]")).toBeNull();
   });
 
-  it("adaylar seçilip Short üretilir; üretilmiş aday bölüme bağlanır; sahne günlüğü ve kesimler", async () => {
+  it("rapor hazırsa Short seçimine bağlanır", () => {
+    analysis({ meta, frames, report });
+    expect(screen.getByText(tr("other-stops.youtube.analyzed"))).toBeTruthy();
+    expect(screen.getByText(tr("other-stops.youtube.found", { n: 3 }))).toBeTruthy();
+    expect(screen.getByRole("link", { name: tr("other-stops.youtube.toShorts") }).getAttribute("href")).toContain("/shorts");
+    expect(screen.queryByTestId("youtube-steps")).toBeNull();
+  });
+});
+
+describe("Short seçimi", () => {
+  const shorts = (youtube: YoutubeState, act$: ReturnType<typeof okAct> | (() => Promise<boolean>) = okAct(), busy = false) =>
+    renderIn(<ShortsStop data={makeData(ytState(youtube))} busy={busy} act={act$} />);
+  const box = (id: string) => screen.getByTestId(`candidate-${id}`).querySelector('input[type="checkbox"]') as HTMLInputElement;
+  const make = (n: number) => screen.getByRole("button", { name: tr("other-stops.youtube.make", { n }) }) as HTMLButtonElement;
+
+  it("üç aday seçilip üç Short istenir; kartta süre, başlangıç, gerekçe ve zaman bağlantıları", async () => {
     const act$ = okAct();
-    renderIn(<YoutubeTab data={makeData(ytState({ meta, frames, report, shorts: [{ candidate: "c3", episodeId: "short-3" }] }))} busy={false} act={act$} />);
-    expect(screen.getByText(tr("youtube.candidates", { n: 3 }))).toBeTruthy();
-    const make = screen.getByRole("button", { name: tr("youtube.make", { n: 0 }) }) as HTMLButtonElement;
-    expect(make.disabled).toBe(true);
+    shorts({ meta, frames, report }, act$);
+    expect(make(0).disabled).toBe(true);
     const c1 = screen.getByTestId("candidate-c1");
-    expect(c1.textContent).toContain("9/10");
+    expect(c1.textContent).toContain(tr("other-stops.youtube.meta", { sec: 25, at: "0:30", parts: 1 }));
+    expect(c1.textContent).toContain(tr("other-stops.youtube.score", { score: 9 }));
     expect(c1.textContent).toContain("“Bunu bilmiyordun”");
+    expect(c1.textContent).toContain("soru-cevap");
     expect(c1.querySelector("img")!.getAttribute("src")).toBe("/api/assets/f/40.jpg");
-    expect(c1.querySelector("a")!.getAttribute("href")).toBe(`${URL}&t=30s`);
-    expect(screen.getByTestId("candidate-c2").textContent).toContain(tr("youtube.length", { sec: 40, parts: 2 }));
+    expect((c1.querySelector("img") as HTMLImageElement).style.objectPosition).toBe("50% 50%");
+    expect([...c1.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([`${URL}&t=30s`, `${URL}&t=30s`]);
     expect(screen.getByTestId("candidate-c2").textContent).toContain("1:00:00–1:00:20");
+    for (const id of ["c1", "c2", "c3"]) fireEvent.click(box(id));
+    expect(box("c1").getAttribute("aria-label")).toBe(tr("other-stops.youtube.pick", { title: "Soru" }));
+    await act(async () => void fireEvent.click(make(3)));
+    expect(act$).toHaveBeenCalledWith({ type: "make-shorts", candidates: ["c1", "c2", "c3"], review: false, music: true });
+    expect(make(0)).toBeTruthy();
+  });
+
+  it("seçenekler gider, seçim geri alınır; yapılmış aday videosuna bağlanır; sahne günlüğü ve kesimler kapalı açılır", async () => {
+    const act$ = okAct();
+    shorts({ meta, frames, report, shorts: [{ candidate: "c3", episodeId: "short-3" }] }, act$);
     expect(screen.getByRole("link", { name: tr("youtube.open") }).getAttribute("href")).toBe("/videos/short-3");
-
-    fireEvent.click(c1.querySelector('input[type="checkbox"]')!);
-    fireEvent.click(screen.getByTestId("candidate-c2").querySelector('input[type="checkbox"]')!);
-    fireEvent.click(screen.getByTestId("candidate-c2").querySelector('input[type="checkbox"]')!);
-    fireEvent.click(screen.getByLabelText(tr("youtube.review")));
-    fireEvent.click(screen.getByLabelText(tr("form.music")));
-    await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("youtube.make", { n: 1 }) })));
+    expect(screen.getByTestId("candidate-c3").querySelector('input[type="checkbox"]')).toBeNull();
+    fireEvent.click(box("c1"));
+    fireEvent.click(box("c2"));
+    fireEvent.click(box("c2"));
+    fireEvent.click(screen.getByLabelText(tr("other-stops.youtube.review")));
+    fireEvent.click(screen.getByLabelText(tr("other-stops.youtube.music")));
+    await act(async () => void fireEvent.click(make(1)));
     expect(act$).toHaveBeenCalledWith({ type: "make-shorts", candidates: ["c1"], review: true, music: false });
-    expect(screen.getByRole("button", { name: tr("youtube.make", { n: 0 }) })).toBeTruthy();
-
-    // Sahne günlüğü: kare, enerji, kalite; kesimler: neden.
-    expect(screen.getByText(tr("youtube.scenes", { n: 2 }))).toBeTruthy();
+    expect((document.querySelector("details") as HTMLDetailsElement).open).toBe(false);
+    expect(screen.getByText(tr("other-stops.youtube.all", { scenes: 2, cuts: 1 }))).toBeTruthy();
     expect(screen.getByText("Tanışma")).toBeTruthy();
     expect(screen.getByText("İki kişi masada")).toBeTruthy();
     expect(screen.getByText("“BÖLÜM 1”")).toBeTruthy();
@@ -113,17 +148,24 @@ describe("analiz raporu", () => {
     expect(screen.getByText("jenerik")).toBeTruthy();
   });
 
-  it("eylem reddedilirse seçim kalır; aday yoksa bilgi, sahne günlüğü açık", async () => {
+  it("eylem reddedilirse seçim kalır; iş sürerken kapalı; aday yoksa bilgi ve günlük açık", async () => {
     const refused = vi.fn(async () => false);
-    renderIn(<YoutubeTab data={makeData(ytState({ meta, frames: [], report }))} busy={false} act={refused} />);
+    shorts({ meta, frames: [], report }, refused);
     expect(screen.getByTestId("candidate-c1").querySelector("img")).toBeNull();
-    fireEvent.click(screen.getByTestId("candidate-c1").querySelector('input[type="checkbox"]')!);
-    await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("youtube.make", { n: 1 }) })));
-    expect(screen.getByRole("button", { name: tr("youtube.make", { n: 1 }) })).toBeTruthy();
+    fireEvent.click(box("c1"));
+    await act(async () => void fireEvent.click(make(1)));
+    expect(make(1)).toBeTruthy();
     cleanup();
-    renderIn(<YoutubeTab data={makeData(ytState({ meta, report: { ...report!, candidates: [] } }))} busy={false} act={okAct()} />);
+    shorts({ meta, frames, report }, okAct(), true);
+    fireEvent.click(box("c1"));
+    expect(make(1).disabled).toBe(true);
+    cleanup();
+    shorts({ meta, report: { ...report!, candidates: [] } });
     expect(screen.getByText(tr("youtube.noCandidates"))).toBeTruthy();
     expect((document.querySelector("details") as HTMLDetailsElement).open).toBe(true);
+    cleanup();
+    shorts({ meta });
+    expect(screen.getByText(tr("other-stops.youtube.notReady"))).toBeTruthy();
   });
 });
 

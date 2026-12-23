@@ -104,6 +104,37 @@ body {
 }
 
 /* Yeni arayüzün odak halkası: aralık 2 px. Üstteki genel kural katmansız olduğu için !important gerekir. */
+/* Kurgu parçasının iki tutamacı üst üste duran iki kaydırıcıdır (F21): yalnız tutamaçlar tıklanır. */
+.kit-trim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  appearance: none;
+  background: transparent;
+  pointer-events: none;
+}
+.kit-trim::-webkit-slider-thumb {
+  appearance: none;
+  pointer-events: auto;
+  width: 12px;
+  height: 26px;
+  border-radius: 4px;
+  background: var(--color-kit-accent);
+  cursor: ew-resize;
+}
+.kit-trim::-moz-range-thumb {
+  pointer-events: auto;
+  width: 12px;
+  height: 26px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--color-kit-accent);
+  cursor: ew-resize;
+}
+.kit-trim:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--color-kit-text);
+}
+
 @utility kit-focus {
   &:focus-visible {
     outline: 2px solid var(--color-kit-accent) !important;

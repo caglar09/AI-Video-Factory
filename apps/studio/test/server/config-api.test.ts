@@ -266,3 +266,14 @@ describe("Studio configuration center API routes", () => {
     expect(typeof chmodSync).toBe("function");
   });
 });
+
+describe("okunuş dinleme geçidi", () => {
+  it("görev sırasını uygular ve harcamayı gerçek deftere yazar", async () => {
+    registry.providers = [fakeProvider({ id: "fal:flux" })];
+    await server.ledger().list();
+    const gateway = server.listenGateway();
+    expect(gateway.providers.map((p) => p.id)).toEqual(["fal:flux"]);
+    expect(await gateway.routeOf("t2i")).toBeUndefined();
+    expect((gateway as unknown as { opts: { ledger: unknown } }).opts.ledger).toBe(server.ledger());
+  });
+});

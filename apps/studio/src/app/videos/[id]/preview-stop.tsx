@@ -12,7 +12,7 @@ import { Kart } from "../../../ui/kit/card";
 import { Pencere } from "../../../ui/kit/dialog";
 import { UyariSimgesi } from "../../../ui/kit/icons";
 import { useI18n } from "../../locale-provider";
-import { frameFor } from "../../episodes/[id]/footage-plan";
+import { frameFor } from "../../../lib/footage-plan";
 import { asset, modeOf, type Act } from "../../episodes/[id]/parts";
 import { FixList, reasonText } from "./fix-list";
 import { PictureWindow, type PictureChoice } from "./picture-window";

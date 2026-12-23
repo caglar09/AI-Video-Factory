@@ -38,6 +38,16 @@ async function saveResearch(store: AssetStore, id: string, book: ResearchBook): 
   await putJson(store, researchKey(id), book);
 }
 
+/** Başlık ve yayıncı yalnız adresin kendisinden dolar: dış adrese istek atılmaz (SSRF). Elle yazılan değer önce gelir. */
+function fromAddress(url: string): { title: string; publisher: string } {
+  const parsed = new URL(url), host = parsed.hostname.replace(/^www\./, "");
+  const last = parsed.pathname.split("/").filter(Boolean).at(-1) ?? "";
+  let name = last;
+  try { name = decodeURIComponent(last); } catch { /* Bozuk kaçış dizisi olduğu gibi kalır. */ }
+  name = name.replace(/\.[a-z0-9]{1,5}$/i, "").replace(/[-_+\s]+/g, " ").trim().slice(0, 300);
+  return name ? { title: name, publisher: host.slice(0, 200) } : { title: host.slice(0, 300), publisher: "" };
+}
+
 export async function mutateResearch(opts: { id: string; store: AssetStore; load: () => Promise<EpisodeState>; expectedRevision: number; mutation: unknown }): Promise<void> {
   const parsed = ResearchMutation.safeParse(opts.mutation);
   if (!parsed.success) throw new LocalizedError(msg("err.research.invalid"));
@@ -59,6 +69,22 @@ export async function mutateResearch(opts: { id: string; store: AssetStore; load
       if (input.id && !existing) throw new LocalizedError(msg("err.research.missing"));
       const claim: ResearchClaim = { ...input, id: existing ? existing.id : randomUUID(), narrationHash: narrationHash(scene.narration), updatedAt: at, origin: "editor", ...(existing?.review ? { review: existing.review } : {}) };
       if (existing) book.claims[book.claims.indexOf(existing)] = claim; else book.claims.push(claim);
+    } else if (mutation.type === "add-link") {
+      const scene = state.script?.scenes.find((s) => s.id === mutation.sceneId);
+      if (!scene || !scene.narration.includes(mutation.quote)) throw new LocalizedError(msg("err.research.anchor"));
+      // Aynı adres ikinci kez kaynak olmaz; yeni yazılan ayrıntı yalnız boş alanları doldurur.
+      let source = book.sources.find((s) => s.url === mutation.url);
+      if (!source) {
+        const auto = fromAddress(mutation.url);
+        source = { id: randomUUID(), url: mutation.url, title: mutation.title || auto.title, publisher: mutation.publisher || auto.publisher, date: mutation.date, excerpt: mutation.excerpt, locator: mutation.locator, recordedAt: at, origin: "editor" };
+        book.sources.push(source);
+      } else {
+        for (const key of ["publisher", "date", "excerpt", "locator"] as const) source[key] ||= mutation[key];
+      }
+      const link = { sourceId: source.id, relation: mutation.relation };
+      const claim = book.claims.find((c) => c.sceneId === scene.id && c.quote === mutation.quote && c.narrationHash === narrationHash(scene.narration));
+      if (!claim) book.claims.push({ id: randomUUID(), sceneId: scene.id, quote: mutation.quote, statement: mutation.quote, kind: mutation.kind, links: [link], narrationHash: narrationHash(scene.narration), updatedAt: at, origin: "editor" });
+      else if (!claim.links.some((l) => l.sourceId === source.id)) { claim.links.push(link); claim.updatedAt = at; }
     } else {
       const claim = book.claims.find((c) => c.id === mutation.claimId);
       const current = researchView(book, state).claims.find((c) => c.id === mutation.claimId);

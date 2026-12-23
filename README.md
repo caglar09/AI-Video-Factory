@@ -237,9 +237,9 @@ A vertical Short (1080×1920) edited from your own videos and photos.
    - beats of one to four parts, each with its source range, crop focus, framing and sound;
    - optional narration;
    - your on-screen texts.
-3. ✋ **Approve the edit.** On the Script tab you can change:
-   - the beat and part order, removing any;
-   - in and out points;
+3. ✋ **Approve the edit.** On the Edit screen you open a scene's part strip and change:
+   - the scene and part order (drag or arrow buttons), removing or adding any;
+   - in and out points (two handles or exact seconds);
    - crop focus and framing;
    - sound, mood and texts.
 4. Then:
@@ -300,12 +300,11 @@ There are no approvals and no render: the result is a report.
 
 **You get**
 
-The episode's **Analysis** tab shows:
+The video's **Analysis** screen shows the progress and the scene flow; **Pick the Shorts** shows:
 - ranked Short candidates with their hook, a score and links to those moments on YouTube;
-- a scene log with energy and quality;
-- the parts worth cutting and why.
+- under *All scenes*, a scene log with energy and quality and the parts worth cutting and why.
 
-Pick candidates and press **Make Shorts from the picked**. Each one becomes a "Short from your footage" episode:
+Pick candidates and press **Make Shorts (N)**. Each one becomes a "Short from your footage" episode:
 - the original speech burned in as captions;
 - the hook as an on-screen text;
 - its own approval before the render.
@@ -357,7 +356,7 @@ A short brand or explainer film with no people and no drawings, made of type, da
 **Steps**
 1. A director agent writes the whole film as data in one call. Its code never runs.
 2. Code checks the rhythm (a hook in 3 seconds, no long gaps, enough cuts) and the reading time of every text, and sends findings back to the director once.
-3. ✋ **Approve the script.** The Script tab shows the rhythm sheet, the scenes and any findings. *Remake with a note* asks the director for a new version.
+3. ✋ **Approve the script.** The Script screen lists the scenes with their pace, and any findings in plain sentences; the rhythm sheet is under *Rhythm and tempo*. *Rewrite with the note* asks the director for a new version.
 4. The timing is fitted to the narration when there is one. Then the timeline, score and sound effects are made.
 5. Every scene gets a preview frame, and a frame check scores it out of 10. Without narration, scenes below 8/10 go back to the director once. The revision is kept only if the frames improve and the rhythm does not get worse.
 6. ✋ **Approve the preview.**

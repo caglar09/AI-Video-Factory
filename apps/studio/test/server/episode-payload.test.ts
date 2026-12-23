@@ -55,6 +55,13 @@ it("sends the footage edit and the motion film with the script panel, footage fr
   expect([shots.footageCuts, shots.footageScan]).not.toContain(undefined);
   expect(shots.motionFilm).toBeUndefined();
 });
+it("sends the film's preview stills with the script panel only for a motion film", () => {
+  const original = data();
+  Object.assign(original.state, { stills: { m1: { key: "s", mimeType: "image/jpeg" } } });
+  expect(panelPayload(original, "script").state.stills).toBeUndefined();
+  Object.assign(original.state.input, { motion: {} });
+  expect(panelPayload(original, "script").state.stills).toHaveProperty("m1");
+});
 it("lists the shots that were meant to move but stayed pictures, only with the overview panel", () => {
   const source = data();
   source.state.shots = ["a", "b", "c", "d"].map((id) => ({ id, sceneId: "s1", description: id, kind: id === "d" ? "still_motion" : "ai_clip" })) as never;

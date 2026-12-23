@@ -237,9 +237,9 @@ Kendi videolarınızdan ve fotoğraflarınızdan kurgulanan dikey bir Short (108
    - her biri kaynak aralığı, kırpma odağı, kadrajı ve sesiyle bir ila dört parçalık vuruşlar;
    - isteğe bağlı anlatım;
    - sizin ekran yazılarınız.
-3. ✋ **Kurguyu onaylayın.** Senaryo sekmesinde şunları değiştirebilirsiniz:
-   - vuruş ve parça sırası, istediğinizi çıkararak;
-   - giriş ve çıkış noktaları;
+3. ✋ **Kurguyu onaylayın.** Kurgu ekranında bir sahnenin parça şeridini açıp şunları değiştirirsiniz:
+   - sahne ve parça sırası (sürükleyerek ya da ok düğmeleriyle), istediğinizi çıkararak veya ekleyerek;
+   - giriş ve çıkış noktaları (iki tutamak ya da tam saniye);
    - kırpma odağı ve kadraj;
    - ses, duygu ve yazılar.
 4. Ardından:
@@ -300,12 +300,11 @@ Onay da render da yok: sonuç bir rapordur.
 
 **Aldıklarınız**
 
-Bölümün **Analiz** sekmesi şunları gösterir:
+Videonun **Analiz** ekranı ilerlemeyi ve sahne akışını gösterir; **Short'ları seç** ekranında şunlar vardır:
 - kancası, puanı ve YouTube'daki o ana bağlantılarıyla sıralı Short adayları;
-- enerji ve kaliteyle sahne günlüğü;
-- kesilmeye değer kısımlar ve nedenleri.
+- *Tüm sahneler* altında enerji ve kaliteyle sahne günlüğü, kesilmeye değer kısımlar ve nedenleri.
 
-Adayları seçip **Seçilenlerden Short üret** düğmesine basın. Her biri bir "Kendi görüntünden Short" bölümü olur:
+Adayları seçip **N Short yap** düğmesine basın. Her biri bir "Kendi görüntünden Short" bölümü olur:
 - orijinal konuşma basılı altyazı olarak;
 - kanca bir ekran yazısı olarak;
 - render'dan önce kendi onayı.
@@ -357,7 +356,7 @@ pnpm ys episode shorts <kimlik> --candidates c1,c3
 **Adımlar**
 1. Yönetmen ajanı filmin tamamını tek çağrıda veri olarak yazar. Yazdığı kod çalıştırılmaz.
 2. Kod ritmi (3 saniyede kanca, uzun boşluk yok, yeterli kesme) ve her yazının okunma süresini denetler; bulguları yönetmene bir kez geri gönderir.
-3. ✋ **Senaryoyu onaylayın.** Senaryo sekmesinde ritim çizelgesi, sahneler ve bulgular görünür. *Notla yeniden yaz* yönetmenden yeni bir sürüm ister.
+3. ✋ **Senaryoyu onaylayın.** Senaryo ekranı sahneleri temposuyla, bulguları düz cümlelerle listeler; ritim çizelgesi *Ritim ve tempo* altındadır. *Notla yeniden yaz* yönetmenden yeni bir sürüm ister.
 4. Anlatım varsa zamanlama ona oturtulur. Ardından zaman çizelgesi, müzik ve ses efektleri hazırlanır.
 5. Her sahnenin bir önizleme karesi olur; kare denetimi 10 üzerinden puanlar. Anlatımsız filmde 8/10'un altındaki sahneler bir kez yönetmene döner. Düzeltme yalnız kareler iyileşir ve ritim kötüleşmezse tutulur.
 6. ✋ **Önizlemeyi onaylayın.**
