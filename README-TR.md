@@ -123,11 +123,14 @@ Herhangi bir konuda seslendirilmiş, görselli bir video; 16:9 ya da 9:16.
 **Verdikleriniz**
 - **Konu:** tek zorunlu alan.
 - **Seri:** isteğe bağlı. Var olan bir seriyi seçerseniz son bölümünün ayarları kopyalanır ve karakterleri öne çıkar.
-- **Görsel mod:**
-  - *Vektör çizim:* Claude karakterleri, mekânları ve nesneleri SVG olarak çizer, kod canlandırır. Görsel ya da video API'si kullanılmaz.
-  - *Canlı resim + efekt:* kamera hareketli üretilmiş görseller.
-  - *Karışık:* sabit görseller ve belli bir oranda AI video klipleri.
-  - *Tamamen animasyon:* her çekim bir AI klip.
+- **Görünüm:**
+  - *Çizgi:* Claude karakterleri, mekânları ve nesneleri SVG olarak çizer, kod canlandırır. Görsel ya da video API'si kullanılmaz.
+  - *Animasyon:* seçtiğiniz stilde üretilmiş resimler.
+  - *Gerçekçi:* fotoğraf gibi, gerçek kamera hissi.
+- **Hareketli çekim** (*Animasyon* ve *Gerçekçi*):
+  - *Hiçbiri:* kamera hareketli üretilmiş görseller.
+  - *Önemli anlar:* sabit görseller ve belli bir oranda AI video klipleri.
+  - *Hepsi:* her çekim bir AI klip.
 - **Stil:**
   - **Stil:** *Otomatik*, 64 stilden biri ya da *Özel*.
   - **Stil ipucu:** isteğe bağlı serbest metin.
@@ -136,7 +139,7 @@ Herhangi bir konuda seslendirilmiş, görselli bir video; 16:9 ya da 9:16.
 - **Dil ve ses:**
   - **Dil:** Türkçe, İngilizce, İspanyolca, Brezilya Portekizcesi, Almanca, Fransızca, Arapça, Hintçe, Japonca ya da Endonezce.
   - **Anlatıcı sesi.**
-- **Süre:** formda 1–20 dakika, varsayılan 3.
+- **Süre:** 1, 3, 5 ya da 10 dakika, varsayılan 1; *Gelişmiş* altında 1–20 arası herhangi bir süre.
 - **Maliyet:**
   - **Kalite seviyesi:** ekonomi, standart ya da premium.
   - **Bütçe sınırı:** isteğe bağlı, dolar olarak; ücretli görsel, ses ve video API'leri için. Boş bırakılırsa ücretli çağrıdan önce bir kez sorulur.

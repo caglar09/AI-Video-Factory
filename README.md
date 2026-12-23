@@ -96,7 +96,7 @@ The **Video** panel (`/?tool=video`) feeds the existing episode pipeline with Yo
 
 ## Game asset tool
 
-**Studio → Game asset** (`/?tool=game-asset`) creates 1–30 named icons, items, tiles, or UI images with a required style description or style lock and an optional character with a realistic look (a front view is enough). Only paid image generation counts toward the per-work USD cap; LLM ledger entries use `llm` and remain outside it. `pnpm ys game-asset new <project-id> --asset-name "Potion" --style "pixel art" --max-cost-usd 2 --count 30 --dry-run` prints a provider and cost estimate without creating a work or calling a provider. Remove `--dry-run` to start generation; resume with `pnpm ys game-asset run <project-id> <work-id>`. If a result is unknown, select its item explicitly with `--retry-item 0` before another paid attempt. On the result page each item has a checkbox (flawed ones start unchecked) and *Redraw*; *Approve my picks* puts only the checked items on the sheet, and checked QC-flagged items keep their findings. The work creates one deterministic, unrotated MaxRects atlas with a TexturePacker/Phaser-compatible JSON manifest. Padding defaults to 2 px; the configurable page is capped at 4096×4096 and supports optional edge extrusion. Studio shows the atlas preview and separate manifest, sheet, and preview downloads. The shared Library (`/library`) can filter all items, photos, characters, or game assets; the `/api/gallery` endpoint accepts the same `kind` filter. `pnpm ys game-asset export <project-id> <work-id> [--output-dir atlas-folder]` downloads approved outputs to disk; it does not generate new images.
+**Studio → Game asset** (`/?tool=game-asset`) creates 1–30 named icons, items, tiles, or UI images with a required style description or style lock and an optional character with a realistic look (a front view is enough). Only paid image generation counts toward the per-work USD cap; LLM ledger entries use `llm` and remain outside it. `pnpm ys game-asset new <project-id> --asset-name "Potion" --style "pixel art" --max-cost-usd 2 --count 30 --dry-run` prints a provider and cost estimate without creating a work or calling a provider. Remove `--dry-run` to start generation; resume with `pnpm ys game-asset run <project-id> <work-id>`. If a result is unknown, select its item explicitly with `--retry-item 0` before another paid attempt. On the result page each item has a checkbox (flawed ones start unchecked) and *Redraw*; *Approve selected* puts only the checked items on the sheet, and checked QC-flagged items keep their findings. The work creates one deterministic, unrotated MaxRects atlas with a TexturePacker/Phaser-compatible JSON manifest. Padding defaults to 2 px; the configurable page is capped at 4096×4096 and supports optional edge extrusion. Studio shows the atlas preview and separate manifest, sheet, and preview downloads. The shared Library (`/library`) can filter all items, photos, characters, or game assets; the `/api/gallery` endpoint accepts the same `kind` filter. `pnpm ys game-asset export <project-id> <work-id> [--output-dir atlas-folder]` downloads approved outputs to disk; it does not generate new images.
 
 The Studio **Character** panel (`/?tool=character`) and the **Characters** library create shared character records and realistic looks (identity cards) with front/side/back views, four expressions and four poses. A person can approve a card in Studio, also while some images are missing; approval is optional, and it lapses when a new image enters the card. Realistic video, photos and game assets accept any card with a front view; when it is not approved or a right or back view is missing, the Studio forms, the CLI (on stderr) and MCP (`warnings` in the reply) say so. CLI commands include `pnpm ys character list`, `pnpm ys character create --name "Mina" --desc "Short dark hair, blue jacket"`, and `pnpm ys character new <project-id> --character <character-id> --budget 2`. With `--slot` (for example `--slot right --slot back`) the work goes step by step: two main picture candidates (`character select`), only the chosen views (`character views`), then approval (`character approve`); `character redraw` redraws one view with an optional note and `character add-view` adds a custom view. A view that fails the check no longer stops the work: the best attempt is kept on the card with its issue and is not used as a reference until accepted (`character accept`). Without `--slot`, a front view that fails still stops the work, since the other ten images are drawn from it; a new work tries it again and also redraws views left marked. With example photos and an empty description, the appearance is written from the photo. In Studio the same steps are screens: `/characters/<id>/build` (describe, pick the main picture, pick the views) and the character's own page, where the views are approved, redrawn or added and the character is taken back to the video or tool you came from. `character edit <character-id> --name … --desc …` changes the name and description, and `character accept` also works while a drawing is running.
 
@@ -123,11 +123,14 @@ A narrated, illustrated video on any subject, 16:9 or 9:16.
 **You give**
 - **Topic:** the only required field.
 - **Series:** optional. Picking an existing series copies the settings of its last episode, and its characters come first.
-- **Visual mode:**
-  - *Vector drawing:* Claude draws the characters, places and objects as SVG, and code animates them. No image or video API.
-  - *Living stills + effects:* generated images with camera moves.
-  - *Mixed:* stills plus a share of AI video clips.
-  - *Fully animated:* an AI clip for every shot.
+- **Look:**
+  - *Drawn:* Claude draws the characters, places and objects as SVG, and code animates them. No image or video API.
+  - *Animated:* generated pictures in your style.
+  - *Realistic:* like a photo, with a real camera feel.
+- **Moving shots** (*Animated* and *Realistic*):
+  - *None:* generated images with camera moves.
+  - *Key moments:* stills plus a share of AI video clips.
+  - *All:* an AI clip for every shot.
 - **Style:**
   - **Style:** *Automatic*, one of the 64 styles, or *Custom*.
   - **Style hint:** optional free text.
@@ -136,7 +139,7 @@ A narrated, illustrated video on any subject, 16:9 or 9:16.
 - **Language and voice:**
   - **Language:** Turkish, English, Spanish, Brazilian Portuguese, German, French, Arabic, Hindi, Japanese or Indonesian.
   - **Narrator voice.**
-- **Length:** 1–20 minutes in the form, 3 by default.
+- **Length:** 1, 3, 5 or 10 minutes, 1 by default; any length from 1 to 20 under *Advanced*.
 - **Cost:**
   - **Quality tier:** economy, standard or premium.
   - **Budget cap:** optional, in dollars, for paid image, voice and video APIs. Left empty, you are asked once before a priced call.
