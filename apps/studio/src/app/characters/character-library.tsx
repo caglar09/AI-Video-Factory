@@ -96,7 +96,7 @@ export function CharacterCard({ entry, busy, onResume }: { entry: CharacterEntry
   const { t } = useI18n();
   const { summary } = entry;
   const { primary, secondary } = cardActions(entry);
-  const sub = entry.role || entry.description;
+  const sub = entry.description || entry.role;
   return (
     <article data-part="karakter-karti" className="flex flex-col overflow-hidden rounded-2xl border border-kit-line bg-kit-card">
       <Link href={characterHref(entry.id)} aria-label={t("characters.lib.open", { name: entry.name })} className="kit-focus block h-[260px] overflow-hidden bg-kit-field">

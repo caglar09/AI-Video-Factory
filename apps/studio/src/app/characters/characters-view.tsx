@@ -62,18 +62,18 @@ export function CharactersView({ characters }: { characters: readonly CharacterE
     <div data-part="karakterler" className="mx-auto flex w-full max-w-[1240px] flex-col gap-6 text-kit text-kit-text sm:px-6">
       <div data-part="karakter-basligi" className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="flex-[1_1_300px]">
-          <h1 className="text-kit-title font-semibold tracking-[-0.02em]">{t("characters.lib.title")}</h1>
+          <h1 data-part="baslik" className="text-kit-title font-semibold tracking-[-0.02em]">{t("characters.lib.title")}</h1>
           <p className="text-[15px]/[22px] text-kit-soft">{t("characters.lib.sub")}</p>
         </div>
         <div className="relative min-w-[200px] flex-[0_1_280px]">
           <span className="pointer-events-none absolute top-[13px] left-3 text-kit-soft"><AramaSimgesi /></span>
-          <input type="search" aria-label={t("characters.lib.search")} placeholder={t("characters.lib.search")} value={query} onChange={(event) => setQuery(event.target.value)} className="kit-focus box-border min-h-11 w-full rounded-xl border border-kit-line bg-kit-card pr-3 pl-10 text-kit-text placeholder:text-kit-dim" />
+          <input data-part="arama" type="search" aria-label={t("characters.lib.search")} placeholder={t("characters.lib.search")} value={query} onChange={(event) => setQuery(event.target.value)} className="kit-focus box-border min-h-11 w-full rounded-xl border border-kit-line bg-kit-card pr-3 pl-10 text-kit-text placeholder:text-kit-dim" />
         </div>
         <Dugme look="primary" href={newCharacterHref()} part="yeni-karakter">{t("characters.lib.new")}</Dugme>
       </div>
       {query.trim() && !shown.length && <BosDurum text={t("characters.lib.noMatch")} />}
       {!characters.length && <p className="text-kit-soft">{t("characters.lib.empty")}</p>}
-      <div data-part="karakter-izgarasi" className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-[18px]">
+      <div data-part="karakter-kartlari" className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-[18px]">
         {shown.map((entry) => <CharacterCard key={entry.id} entry={entry} busy={busy === entry.id} onResume={(item) => void resume(item)} />)}
         <Link href={newCharacterHref()} data-part="yeni-karakter-karti" className="kit-focus box-border flex min-h-[260px] flex-col items-center justify-center gap-3.5 rounded-2xl border border-dashed border-kit-dashed p-6 text-center">
           <People />

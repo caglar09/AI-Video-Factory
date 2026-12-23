@@ -353,7 +353,7 @@ describe("Karakterler ekranı (05)", () => {
 
   it("dört durum: yarım kalan, hazır, yalnız çizgi çizimi olan ve süren karakterin satırları ve eylemleri", () => {
     renderIn(<CharactersView characters={[
-      entry("Evliya", { photo: "failed", work: work("error"), image: "gallery/blobs/e.png" }, { role: "Osmanlı seyyahı" }),
+      entry("Evliya", { photo: "failed", work: work("error"), image: "gallery/blobs/e.png" }, { description: "", role: "Osmanlı seyyahı" }),
       entry("Mira", { photo: "ready", approved: true, usable: true, missing: 1, image: "gallery/blobs/m.png" }),
       entry("John", { vector: "ready", videoId: "v1", image: "library/vector/character/j.svg", drawn: true }),
       entry("Süren", { photo: "running", work: work("running") }),
@@ -392,7 +392,7 @@ describe("Karakterler ekranı (05)", () => {
       entry("Eksik", { photo: "incomplete", usable: true, missing: 9 }),
       entry("Onaysız", { photo: "incomplete", usable: true, missing: 0 }),
       entry("Çizen", { vector: "drawing", usable: true, photo: "running", work: work("running") }),
-      entry("Boş", {}),
+      entry("Boş", {}, { description: "" }),
     ]} />);
     expect(within("Bekleyen").text()).toContain(tr("characters.lib.photo.waiting"));
     expect(within("Bekleyen").link(tr("characters.lib.action.resume"))!.getAttribute("href")).toBe("/projects/p1/works/w-waiting?detail=1");
@@ -408,6 +408,7 @@ describe("Karakterler ekranı (05)", () => {
     expect(within("Çizen").button(tr("characters.lib.action.use"))).toBeTruthy();
     expect(card("Boş").querySelectorAll("button")).toHaveLength(0);
     expect(card("Boş").querySelectorAll("a")).toHaveLength(1);
+    expect(card("Boş").querySelector("p")).toBeNull();
   });
 
   it("arama ad, tarif, rol ve seride arar; foto, çizgi ve eksik süzgeç sözcükleridir", () => {
