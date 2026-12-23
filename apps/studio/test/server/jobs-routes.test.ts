@@ -64,6 +64,12 @@ describe("GET /api/jobs/logs", () => {
     }
   });
 
+  it("indirilecek kayıt yoksa boş dosya verir", async () => {
+    const file = await get("?job=ep-3&download=1&errors=1&tz=UTC");
+    expect(file.status).toBe(200);
+    expect(await file.text()).toBe("");
+  });
+
   it("accepts the process id of a running job, and pages through every log without a job", async () => {
     state.job = { jobId: "ep-1-0123abcd" };
     expect((await (await get("?job=ep-1-0123abcd")).json()).id).toBe("ep-1");

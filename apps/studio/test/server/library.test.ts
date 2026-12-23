@@ -14,6 +14,7 @@ describe("library discovery and recorded-state queues", () => {
     expect(Object.fromEntries(url.searchParams)).toEqual({ ...filters, page: "2" });
     expect(new URL(libraryHref(filters, { queue: "script" }), "http://local").searchParams.has("page")).toBe(false);
     expect(libraryHref({})).toBe("/");
+    expect(libraryHref({ q: undefined, style: "ink" })).toBe("/?style=ink");
     expect(libraryFilters({ q: ["x", "y"], status: "wrong", queue: "wrong", sort: "newest", series: " " })).toEqual({ q: undefined, series: undefined, style: undefined, status: undefined, queue: undefined, sort: undefined });
     expect(libraryFilters({ q: "x".repeat(600) }).q).toHaveLength(500);
   });
@@ -151,5 +152,13 @@ describe("Kütüphane 15 süzgeçleri ve birleşik sıra", () => {
 
   it("Türkçe harfleri aramada eşler", () => {
     expect(searchText("IŞIK Işık")).toBe("işik işik");
+  });
+});
+
+describe("bölüm türü adı", () => {
+  it("hareket kipi yazılmamış eski bölümde klip oranına bakar", async () => {
+    const { kindLabel } = await import("../../src/lib/episode-kind.ts");
+    expect(kindLabel({ aiClipRatio: 0.2 } as never)).toBe("motion.mixed");
+    expect(kindLabel({ aiClipRatio: 0 } as never)).toBe("motion.still");
   });
 });

@@ -27,7 +27,7 @@ vi.mock("../../src/lib/server", () => ({
   }),
 }));
 
-const { costOf, gameTiles, loadResult, serviceOf, workPrompt } = await import("../../src/lib/result-data.ts");
+const { costOf, gameReview, gameTiles, loadResult, serviceOf, workPrompt } = await import("../../src/lib/result-data.ts");
 
 let projects: ProjectRepo;
 let project: { id: string };
@@ -207,6 +207,44 @@ describe("loadResult", () => {
     const mira = await new CharacterRepository(fake.store).create({ name: "Mira", description: "Öğretmen" });
     const front = await add({ workId: "w-card", kind: "character", characterIds: [mira.id] });
     expect(await data(front.id)).toMatchObject({ kind: "character", characters: [{ name: "Mira" }] });
+  });
+
+  it("inceleme verisi: adsız ve yarım öğeler, hata ve maliyet onayı; onaylanan işte yoktur", () => {
+    const work = (over: Record<string, unknown>) => ({ kind: "game-asset", input: {}, approved: {}, done: {}, ...over }) as unknown as WorkState;
+    const items = [{ index: 1, status: "failed" }, { index: 2, status: "done", transparencyKey: "k", outputKey: "o", transparencyIssues: ["x"] }];
+    expect(gameReview(work({}))).toBeUndefined();
+    expect(gameReview(work({ items, approved: { review: "t" } }))).toBeUndefined();
+    expect(gameReview(work({ items, done: { export: "t" } }))).toBeUndefined();
+    const half = gameReview(work({ items, waitingFor: "cost", costRequest: { usd: 1 }, lastError: { message: "m", text: { key: "err.gameAsset.changed" } } }))!;
+    expect(half).toEqual({
+      items: [{ index: 1, name: "2", issues: [], unfinished: true }, { index: 2, name: "3", issues: ["x"], unfinished: false, key: "k", original: "o" }],
+      waiting: false, approvable: true, error: { message: "m", text: { key: "err.gameAsset.changed" } }, cost: { usd: 1 },
+    });
+    const named = gameReview(work({ input: { names: ["a", 5] }, items: [{ index: 0, status: "review", transparencyKey: "k" }], waitingFor: "review", lastError: { message: "m" } }))!;
+    expect(named).toMatchObject({ waiting: true, approvable: true, error: { message: "m" }, items: [{ name: "a" }] });
+    expect(named).not.toHaveProperty("cost");
+    expect(gameReview(work({ items: [{ index: 0, status: "review" }] }))).toMatchObject({ approvable: false });
+  });
+
+  it("iş kaydı olmayan ya da öğesiz oyun varlığı yalnız ızgarayla açılır", async () => {
+    const orphan = await add({ workId: "w-gitti", kind: "game-asset", title: "Altın", tags: ["index:0"] });
+    expect((await data(orphan.id)).game).toMatchObject({ zip: [orphan.id], running: false });
+    expect((await data(orphan.id)).game).not.toHaveProperty("review");
+    const work = await projects.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["a"], count: 1, styleDescription: "s" });
+    const item = await add({ workId: work.id, kind: "game-asset", title: "Altın", tags: ["index:0"] });
+    expect((await data(item.id)).game!.zip).toEqual([item.id]);
+    // Bekleyen incelemede öğeler iş kaydından gelir; dışarıda bırakılanın PNG'si ZIP'e girmez.
+    const other = await add({ workId: work.id, kind: "game-asset", title: "Anahtar", tags: ["index:1"] });
+    work.items = [
+      { index: 0, idempotencyKey: "a", status: "review", paidImageCostMicroUsd: 0 },
+      { index: 1, idempotencyKey: "b", status: "review", paidImageCostMicroUsd: 0, excluded: true },
+    ];
+    work.waitingFor = "review";
+    await projects.saveWork(work);
+    const picked = (await data(item.id)).game!;
+    expect(picked.zip).toEqual([item.id]);
+    expect(picked.zip).not.toContain(other.id);
+    expect(picked.review).toMatchObject({ waiting: true });
   });
 
   it("orders tiles by index and keeps untagged items", () => {

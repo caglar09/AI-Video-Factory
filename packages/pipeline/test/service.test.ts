@@ -10,6 +10,7 @@ import {
   createEpisode,
   createMotionEpisode,
   createNormalEpisode,
+  applyModelChoice,
   dispatchEpisodeAction,
   createYoutubeEpisode,
   deleteEpisodeById,
@@ -252,6 +253,17 @@ describe("@ys/pipeline/service edge cases", () => {
     expect(kept.input.lang).toBe("en");
     expect(kept.approvals).toEqual({ script: "t", concept: "t" });
     expect(startJob).not.toHaveBeenCalled();
+  });
+
+  it("applyModelChoice: servis listesi verilmediyse servis reddedilir; bozuk model alanı ad yerine ? söyler", async () => {
+    const update = vi.fn(async () => undefined);
+    const deps = { repo: { update } } as never;
+    await expect(applyModelChoice(deps, "e", { providerId: "klip" })).rejects.toMatchObject({ text: { key: "api.provider.unavailable" } });
+    await expect(applyModelChoice(deps, "e", { agentModels: "hepsi" })).rejects.toMatchObject({ text: { params: { agent: "?" } } });
+    await applyModelChoice(deps, "e", {});
+    expect(update).not.toHaveBeenCalled();
+    await applyModelChoice({ repo: { update }, providers: [{ id: "klip", capabilities: ["i2v"] }] } as never, "e", { providerId: "klip" });
+    expect(update).toHaveBeenCalledOnce();
   });
 
   it("başka modelle dene: sürdürmeden önce rol modelini ve klip servisini bölüme yazar", async () => {

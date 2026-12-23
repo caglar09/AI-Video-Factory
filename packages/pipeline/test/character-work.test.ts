@@ -1,3 +1,4 @@
+import { stylePackOf } from "@ys/core";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -810,6 +811,17 @@ describe("karakter işi: seçmeli akış ve eylemler (F6)", () => {
     expect(t.work.done.review).toBeTruthy();
     expect(t.work.waitingFor).toBeUndefined();
     expect(t.generate).toHaveBeenCalledTimes(6);
+  });
+
+  it("panelde stil seçildiyse istem o stili, karakterin kayıtlı stili varsa onu ister", async () => {
+    okGate();
+    const fromPack = await stepped({ stylePackId: "flat-explainer" });
+    await runWork(fromPack.s, fromPack.work, fromPack.module);
+    expect(fromPack.generate.mock.calls[0]![0].prompt).toContain(`Art style: ${stylePackOf("flat-explainer")!.promptPrefix}.`);
+    const own = await stepped({ stylePackId: "flat-explainer" });
+    await new CharacterRepository(own.s).update(own.character.id, { artStyle: "kalem eskizi" });
+    await runWork(own.s, own.work, own.module);
+    expect(own.generate.mock.calls[0]![0].prompt).toContain("Art style: kalem eskizi.");
   });
 
   it("tek görünüm yeniden çizilince yalnız bir istek; öbürleri ve eski resim duruyor, not isteme gidiyor", async () => {

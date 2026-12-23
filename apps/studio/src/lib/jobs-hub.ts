@@ -223,6 +223,6 @@ async function failureOf(
   };
   const primary = summarize(locale);
   const alternate = summarize(locale === "tr" ? "en" : "tr");
-  const byLocale = (view: ReturnType<typeof summarize>) => ({ error: view.error, ...(view.failureDetail ? { detail: view.failureDetail } : {}), ...(view.failureButton ? { button: view.failureButton } : {}) });
+  const byLocale = (view: ReturnType<typeof summarize>) => ({ error: view.error, ...(view.failureDetail ? { detail: view.failureDetail } : {}), button: view.failureButton });
   return { ...primary, failureByLocale: { [locale]: byLocale(primary), [locale === "tr" ? "en" : "tr"]: byLocale(alternate) } };
 }

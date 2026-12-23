@@ -700,6 +700,18 @@ describe("runWork", () => {
     expect(seen).toEqual(["style", "story", "story"]);
   });
 
+  it("öğesiz oyun işini çizimden yeniden açarken inceleme onayı ve atlas işaretleri silinir", async () => {
+    const s = store();
+    const work = { ...state(), kind: "game-asset" as const };
+    work.approved.review = "t";
+    work.input = { ...work.input, atlasId: "a", atlasSheetKey: "s" };
+    await new ProjectRepo(s).saveWork(work);
+    const result = await runWork(s, work, { kind: "game-asset", stages: { generate: async () => undefined } }, { from: "generate", only: "generate" });
+    expect(result.approved.review).toBeUndefined();
+    expect(result.input).not.toHaveProperty("atlasId");
+    expect(result.items).toBeUndefined();
+  });
+
   it("fails closed when the persisted identity does not match the locked key", async () => {
     const s = store();
     const work = state();
