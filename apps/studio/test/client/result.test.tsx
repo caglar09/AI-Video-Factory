@@ -241,7 +241,7 @@ describe("3D model hâli", () => {
 describe("oyun varlığı hâli", () => {
   const game = (over: Partial<ResultData> = {}) => base({
     kind: "game-asset", sourceKind: "game-asset", thumbs: [], position: undefined, characters: [], title: "Altın",
-    game: { sheet: true, zip: ["item-1"], tiles: [{ id: "item-1", key: KEY, title: "Altın", media: "image", review: false }, { id: "t2", key: KEY, title: "İksir", media: "image", review: true }] }, ...over,
+    game: { sheet: true, running: false, zip: ["item-1"], tiles: [{ id: "item-1", key: KEY, title: "Altın", media: "image", review: false }, { id: "t2", key: KEY, title: "İksir", media: "image", review: true }] }, ...over,
   });
 
   it("shows the item grid, a flag on items to check and the download menu", () => {

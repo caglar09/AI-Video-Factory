@@ -600,11 +600,12 @@ export interface CreateOrResumeWorkBody {
   agentModels?: unknown;
 }
 
-const WORK_JOB_LABELS: Record<SupportedMediaWorkKind, string> = {
+const WORK_JOB_LABELS: Record<SupportedMediaWorkKind | "video", string> = {
   photo: "job.photo",
   character: "job.character",
   "game-asset": "job.gameAsset",
   model3d: "job.model3d",
+  video: "job.video",
 };
 
 function isSupportedMediaWorkKind(kind: unknown): kind is SupportedMediaWorkKind {
