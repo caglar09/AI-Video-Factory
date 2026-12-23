@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -15,7 +15,7 @@ let root: string;
 let home: string;
 
 beforeEach(() => {
-  base = mkdtempSync(join(tmpdir(), "ys-mcp-status-"));
+  base = realpathSync(mkdtempSync(join(tmpdir(), "ys-mcp-status-")));
   root = join(base, "AI Video Factory");
   home = join(base, "home");
   mkdirSync(join(root, "apps", "mcp", "src"), { recursive: true });
