@@ -1,5 +1,5 @@
 import type { EpisodeInput, EpisodeState, Gate, RunStatus, Stage } from "@ys/pipeline/light";
-import { approved } from "../app/episodes/[id]/parts";
+import { approved } from "./gates";
 import type { MessageKey } from "./i18n";
 
 /**

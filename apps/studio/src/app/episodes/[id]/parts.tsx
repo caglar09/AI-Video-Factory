@@ -1,7 +1,6 @@
 "use client";
 
 import type { EpisodeEstimate, EpisodeState, Gate, RunStatus, Stage } from "@ys/pipeline/light";
-import { scenesBelow } from "@ys/core/rules";
 import { AlertTriangle, Check, CircleDashed, Hourglass, Loader2, PauseCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Formatters, MessageKey, Translate } from "../../../lib/i18n";
@@ -11,16 +10,9 @@ import { spentText, unpricedRows } from "../../../lib/limit.ts";
 export const asset = (key: string) => `/api/assets/${key}`;
 export const stageKey = (s: string) => `stage.${s}` as MessageKey;
 
-/** Taslak denetiminde barajı geçemeyen sahneler: pipeline'daki draftBelow'un istemci kopyası. */
-export const draftBelow = (state: EpisodeState) => (state.input.qa === false || !state.shots ? [] : scenesBelow(state.shots, state.draftReview));
-
-/**
- * Onay kapısı geçildi mi (CLI'dan otomatik onaylı bölümler dahil). Pipeline'daki isApproved'ın istemci kopyası:
- * istemci paketi @ys/pipeline/light'ın çalışma kodunu (node:fs kullanan modüller) içeremez. Barajı geçemeyen sahne varken
- * önizleme kapısı yalnız açık onayla geçilir.
- */
-export const approved = (state: EpisodeState, gate: Gate) =>
-  Boolean(state.input.youtube) || (gate === "preview" && draftBelow(state).length ? Boolean(state.approvals?.preview) : Boolean(state.input.autoApprove || state.approvals?.[gate]));
+// Onay kuralları sunucu sayfaları da (durak kararı, F16) çağırabilsin diye lib/gates.ts'te; burada eski yollar için.
+import { approved, draftBelow } from "../../../lib/gates";
+export { approved, draftBelow };
 
 /** Eylem: sunucu kabul ettiyse true (çağıran yalnız o zaman girdisini temizler). */
 export type Act = (action: Record<string, unknown>) => Promise<boolean>;

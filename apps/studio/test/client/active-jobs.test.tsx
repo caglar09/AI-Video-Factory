@@ -24,6 +24,19 @@ describe("Stüdyo sayfası", () => {
     nav.path = "/projects";
     renderIn(<MainFrame><p>Sayfa</p></MainFrame>);
     expect(screen.getByRole("main").className).toContain("max-w-screen-2xl");
+    cleanup();
+    // Video durakları kendi çizgisini kenardan kenara çizer; video listesi ortalanır.
+    nav.path = "/videos/ep1/script";
+    renderIn(<MainFrame><p>Sayfa</p></MainFrame>);
+    expect(screen.getByRole("main").className).toBe("focus:outline-none");
+    cleanup();
+    nav.path = "/videos";
+    renderIn(<MainFrame><p>Sayfa</p></MainFrame>);
+    expect(screen.getByRole("main").className).toContain("max-w-screen-2xl");
+    cleanup();
+    nav.path = null;
+    renderIn(<MainFrame><p>Sayfa</p></MainFrame>);
+    expect(screen.getByRole("main").className).toContain("max-w-screen-2xl");
   });
 });
 
