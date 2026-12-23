@@ -139,6 +139,13 @@ describe("DoneStop: oynatıcı ve indirmeler", () => {
     await click(button("board:scene"));
   });
 
+  it("Short kaynağını kendi saniyesinde açar", async () => {
+    await show(makeData(state({ short })), { initialOutput: "short", initialTime: 12.5 });
+    expect(player().getAttribute("src")).toContain("&short");
+    act(() => loaded(player(), 42));
+    expect(player().currentTime).toBe(12.5);
+  });
+
   it("başka çıktıdaki ana atlama önce o videoyu açar", async () => {
     const { onInspect, onScene } = await show(makeData(state({ short })));
     await click(button(new RegExp(tr("done.check.details"))));

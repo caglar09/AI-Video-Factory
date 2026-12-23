@@ -39,11 +39,13 @@ function remakeMinutes(state: EpisodeResponse["state"], timeline: boolean): numb
  * Bitti durağı (ekran 11, F20): solda oynatıcı, son kontrol ve yayın metinleri; sağda indirmeler, küçük değişiklikler ve
  * sıradaki adım. Anahtarlar burada toplanır ve tek "uygula" ile gönderilir: yeniden çıkarma işi bir kez açılır.
  */
-export function DoneStop({ data, busy, act, projectId, onInspect, onScene }: {
+export function DoneStop({ data, busy, act, projectId, onInspect, onScene, initialOutput, initialTime }: {
   data: EpisodeResponse;
   busy: boolean;
   act: Act;
   projectId?: string;
+  initialOutput?: Output;
+  initialTime?: number;
   onInspect: (issue: QualityIssue) => void;
   onScene: (id: string) => void;
 }) {
@@ -52,8 +54,8 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene }: {
   const render = state.render;
   const video = useRef<HTMLVideoElement>(null);
   const grabBar = useRef<HTMLDivElement>(null);
-  const pending = useRef<number>(undefined);
-  const [output, setOutput] = useState<Output>("main");
+  const pending = useRef<number>(initialOutput === "short" && !state.short ? undefined : initialTime);
+  const [output, setOutput] = useState<Output>(initialOutput ?? "main");
   const [time, setTime] = useState(0);
   const [length, setLength] = useState<number>();
   const [size, setSize] = useState<number>();
@@ -118,7 +120,7 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene }: {
     }
     try {
       const name = t("done.grabName", { title: state.story?.title ?? state.input.topic, time: clock(frame.atSec).replace(":", ".") });
-      const item = await saveFrame(frame, { episodeId: state.id, name, projectId });
+      const item = await saveFrame(frame, { episodeId: state.id, name, projectId, ...(shown === "short" ? { output: "short" } : {}) });
       setGrab({ status: "saved", id: item.id });
     } catch (error) {
       setGrab({ status: "failed", error: (error as Error).message });

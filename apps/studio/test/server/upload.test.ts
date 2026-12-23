@@ -58,6 +58,10 @@ describe("resim yükleme ucu", () => {
     const headers = { "content-type": "image/png", "x-file-name": "kare.png" };
     const res = await send(PNG, headers, "?episode=vid-1&at=12.3456");
     expect(((await res.json()) as { item: { video?: unknown } }).item.video).toEqual({ episodeId: "vid-1", atSec: 12.35 });
+    expect((await send(PNG, headers, "?episode=vid-1&output=short")).status).toBe(400);
+    await server.repo().save({ id: "vid-short", createdAt: "2026-12-23T00:00:00.000Z", input: { topic: "x" } as never, done: {}, agentCostUsd: 0, short: { path: "short.mp4", title: "s", scenes: [], sec: 10, at: "t" } });
+    expect(((await (await send(PNG, headers, "?episode=vid-short&at=2&output=short")).json()) as { item: { video?: unknown } }).item.video).toEqual({ episodeId: "vid-short", atSec: 2, output: "short" });
+    expect((await send(PNG, headers, "?episode=vid-1&output=other")).status).toBe(400);
     expect(((await (await send(PNG, headers, "?episode=vid-1")).json()) as { item: { video?: unknown } }).item.video).toEqual({ episodeId: "vid-1", atSec: 0 });
     expect((await send(PNG, headers, "?episode=yok-boyle&at=1")).status).toBe(404);
     expect((await send(PNG, headers, "?episode=vid-1&at=-1")).status).toBe(400);
