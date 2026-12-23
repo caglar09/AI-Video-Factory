@@ -714,6 +714,44 @@ describe("ProjectDefaults", () => {
     replace.mockRestore();
   });
 
+  it("saves voice, format and look, and a custom style", async () => {
+    const api = vi.fn(async () => json({}));
+    vi.stubGlobal("fetch", api);
+    const id = "a".repeat(32);
+    renderIn(<ProjectDefaults projectId="p1" stylePackId={`custom:${id}`} characters={[]} customs={[{ id, name: "Benim", palette: ["#000000"] }]} />);
+    const last = (body: object) => waitFor(() => expect(api).toHaveBeenLastCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify(body) })));
+    fireEvent.change(screen.getByLabelText("Ses"), { target: { value: "JBFqnCBsd6RMkjVDRZzb" } });
+    await last({ defaults: { voiceId: "JBFqnCBsd6RMkjVDRZzb" } });
+    fireEvent.change(screen.getByLabelText("Biçim"), { target: { value: "9:16" } });
+    await last({ defaults: { aspect: "9:16" } });
+    fireEvent.change(screen.getByLabelText("Nasıl görünsün?"), { target: { value: "drawing" } });
+    await last({ defaults: { look: "drawing" } });
+    const styleRow = within(screen.getByRole("group", { name: "Varsayılan stil" }));
+    fireEvent.click(styleRow.getByRole("button", { name: "Değiştir" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bu stili kullan" }));
+    await last({ defaultStylePackId: `custom:${id}` });
+    fireEvent.click(styleRow.getByRole("button", { name: "Değiştir" }));
+    fireEvent.click(screen.getByRole("button", { name: "Osmanlı minyatürü" }));
+    fireEvent.click(screen.getByRole("button", { name: "Bu stili kullan" }));
+    await last({ defaultStylePackId: "ottoman-miniature" });
+  });
+
+  it("clears a choice back to the app default and toggles characters", async () => {
+    const api = vi.fn(async () => json({}));
+    vi.stubGlobal("fetch", api);
+    const characters = [{ id: "mira", name: "Mira", status: "none" as const }, { id: "ali", name: "Ali", status: "none" as const }];
+    renderIn(<ProjectDefaults projectId="p1" characters={characters} defaults={{ lang: "en", voiceId: "JBFqnCBsd6RMkjVDRZzb" }} />);
+    const last = (body: object) => waitFor(() => expect(api).toHaveBeenLastCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify(body) })));
+    fireEvent.change(screen.getByLabelText("Dil"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Ses"), { target: { value: "__unset" } });
+    await last({ defaults: { voiceId: null } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Mira" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Ali" }));
+    await last({ defaultCharacterIds: ["mira", "ali"] });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Ali" }));
+    await last({ defaultCharacterIds: ["mira"] });
+  });
+
   it("serializes rapid changes and keeps the latest choice when an earlier save fails", async () => {
     let finish!: (response: Response) => void;
     const api = vi.fn().mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; })).mockImplementationOnce(async () => json({}));

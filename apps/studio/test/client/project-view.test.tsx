@@ -6,6 +6,10 @@ import { ProjectView } from "../../src/app/projects/[id]/project-view.tsx";
 import { json, renderIn } from "./fixtures.tsx";
 
 const router = { refresh: vi.fn(), push: vi.fn() };
+vi.mock("../../src/app/projects/project-actions", () => ({
+  ProjectCoverDialog: ({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) => open ? <div>kapak<button onClick={onClose}>kapak-kapat</button><button onClick={onSaved}>kapak-kaydet</button></div> : null,
+  ProjectDeleteDialog: ({ open, onClose, onDeleted }: { open: boolean; onClose: () => void; onDeleted: () => void }) => open ? <div>silme<button onClick={onClose}>silme-kapat</button><button onClick={onDeleted}>silme-sil</button></div> : null,
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 const detail = {
   summary: { project: { id: "p1", name: "Deniz", createdAt: "2026-12-01" }, autoVideo: false },
@@ -73,4 +77,76 @@ it("shows one card per project character and counts characters, not their pictur
   expect(screen.getByRole("link", { name: /Hikâye/ }).textContent).toContain("Sonuçlara bakmanı bekliyor");
   fireEvent.click(screen.getByRole("button", { name: /Karakter 3/ }));
   expect(screen.queryByRole("link", { name: /Hikâye/ })).toBeNull();
+});
+
+const menu = (item: string) => { fireEvent.click(screen.getByRole("button", { name: "Deniz için diğer işlemler" })); fireEvent.click(screen.getByRole("menuitem", { name: item })); };
+
+it("opens the cover and delete dialogs from the menu", () => {
+  renderIn(<ProjectView detail={detail} />);
+  menu("Kapak resmini değiştir");
+  fireEvent.click(screen.getByText("kapak-kapat"));
+  expect(screen.queryByText("kapak")).toBeNull();
+  menu("Kapak resmini değiştir");
+  fireEvent.click(screen.getByText("kapak-kaydet"));
+  expect(router.refresh).toHaveBeenCalledTimes(1);
+  menu("Sil");
+  fireEvent.click(screen.getByText("silme-kapat"));
+  expect(screen.queryByText("silme")).toBeNull();
+  menu("Sil");
+  fireEvent.click(screen.getByText("silme-sil"));
+  expect(router.push).toHaveBeenCalledWith("/projects");
+});
+
+it("shows every kind of waiting row, keeps the tab in the address and handles missing data", async () => {
+  const at = "2026-12-01T00:00:00Z";
+  const work = (id: string, kind: string, status: object, extra: object = {}, title = id) => ({ work: { id, projectId: "p1", kind, input: {}, ...extra }, status, title });
+  const works = [
+    work("foto", "photo", { status: "error" }, { lastError: { stage: "generate", message: "x", at } }),
+    work("durdu", "character", { status: "stalled" }, { stoppedAt: at }),
+    work("kadro", "video", { status: "waiting", gate: "concept" }),
+    work("senaryo", "video", { status: "waiting", gate: "script" }),
+    { ...work("silik", "video", { status: "completed" }), episodeDeleted: true },
+  ];
+  const gallery = [
+    { id: "m1", key: "gallery/m.glb", media: "model3d", createdAt: at, source: { kind: "model3d", projectId: "p1", workId: "yok" } },
+    { id: "m2", title: "Tabure", key: "gallery/n.glb", media: "model3d", createdAt: at, source: { kind: "model3d", projectId: "p1", workId: "durdu" } },
+    { id: "i1", key: "gallery/i.png", media: "image", createdAt: at, source: { kind: "photo", projectId: "p1", workId: "foto" } },
+  ];
+  const api = vi.fn(async () => json({}, 500));
+  vi.stubGlobal("fetch", api);
+  const replace = vi.spyOn(window.history, "replaceState");
+  const data = { ...detail, summary: { ...detail.summary, autoVideo: true }, works, gallery } as unknown as ProjectDetail;
+  renderIn(<ProjectView detail={data} />);
+  expect(screen.getAllByRole("link", { name: "Düzelt" })).toHaveLength(2);
+  expect(screen.getByRole("link", { name: "Bak" })).toBeTruthy();
+  expect(screen.getByText("Bağlı video silinmiş")).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Tabure/ }).getAttribute("href")).toContain("/works/durdu");
+  expect(screen.getByAltText("Üretilen görsel")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Fotoğraf 1/ }));
+  expect(replace).toHaveBeenLastCalledWith(null, "", expect.stringContaining("photo"));
+  fireEvent.click(screen.getByRole("button", { name: /Hepsi/ }));
+  expect(replace).toHaveBeenLastCalledWith(null, "", "/projects/p1");
+  replace.mockRestore();
+  fireEvent.click(screen.getByRole("button", { name: "Yeniden adlandır" }));
+  const field = screen.getByRole("textbox", { name: "Yeni proje adı" });
+  fireEvent.change(field, { target: { value: "  " } });
+  fireEvent.submit(field.closest("form")!);
+  expect(api).not.toHaveBeenCalled();
+  fireEvent.keyDown(field, { key: "a" });
+  fireEvent.change(field, { target: { value: "Ada" } });
+  fireEvent.submit(field.closest("form")!);
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("İşlem başarısız"));
+  expect(api).toHaveBeenCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify({ name: "Ada", promote: true }) }));
+  vi.stubGlobal("fetch", vi.fn(async () => { throw "x"; }));
+  fireEvent.submit(screen.getByRole("textbox", { name: "Yeni proje adı" }).closest("form")!);
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("İşlem başarısız"));
+});
+
+it("shows the system project without settings or renaming", () => {
+  const data = { ...detail, summary: { project: { id: "projesiz", name: "Projesiz", kind: "inbox" } }, works: [], gallery: [] } as unknown as ProjectDetail;
+  renderIn(<ProjectView detail={data} initialKind="video" />);
+  expect(screen.queryByRole("button", { name: "Yeniden adlandır" })).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(screen.getByRole("link", { name: "Üretmeye başla" }).getAttribute("href")).toBe("/?tool=video");
+  expect(screen.getByRole("link", { name: "Stüdyoda aç" }).getAttribute("href")).toBe("/");
 });

@@ -129,6 +129,9 @@ describe("@ys/pipeline/service edge cases", () => {
     const deps = { store, repo, providers: [], startJob: vi.fn() };
     const make = async (body: object) => (await repo.load((await createNormalEpisode(deps, { topic: "Test", projectId: project.id, ...body }, { startRun: false })).id)).input;
     expect(await make({})).toMatchObject({ stylePack: "custom", customStyleId: saved.id });
+    // Serinin kendi stili sonraki bölüme geçer.
+    await make({ series: "Dizi" });
+    expect(await make({ series: "Dizi" })).toMatchObject({ stylePack: "custom", customStyleId: saved.id });
     const explicit = await make({ stylePack: "flat-explainer" });
     expect(explicit).toMatchObject({ stylePack: "flat-explainer" });
     expect(explicit).not.toHaveProperty("customStyleId");

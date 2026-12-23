@@ -1371,6 +1371,10 @@ describe("Projeler sayfaları", () => {
     expect(text(emptyDetail)).toContain("Boş Proje");
     expect(text(emptyDetail)).toContain("İlk videonu yaz");
 
+    const { saveCustomStyle } = await import("@ys/pipeline/light");
+    const { paperPosterRecipe } = await import("@ys/core");
+    await saveCustomStyle(fake.store, paperPosterRecipe());
+    await ProjectDetailPage({ params: Promise.resolve({ id: emptyProj.id }) });
     const rich = await repo.create("Zengin Proje", { kind: "auto-video" });
     await new CharacterRepository(fake.store).create({ name: "Mira", description: "Karakter", distinctive: [] });
     const epWait = ep("ep-wait-proj", { done: { style: "t", story: "t", script: "t" }, waitingFor: "script" });
