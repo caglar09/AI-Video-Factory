@@ -187,6 +187,7 @@ describe("apps/mcp server and jobs", () => {
         "episode_replan",
         "episode_rewrite_script",
         "episode_run",
+        "episode_set_lang",
         "episode_set_options",
         "episode_show",
         "episode_status",
@@ -218,6 +219,7 @@ describe("apps/mcp server and jobs", () => {
         "episode_redraw",
         "episode_edit_narration",
         "episode_rewrite_script",
+        "episode_set_lang",
         "episode_set_options",
         "episode_delete",
         "episode_cancel",
@@ -1214,6 +1216,27 @@ describe("apps/mcp server and jobs", () => {
       expect(rewritten.isError).toBeUndefined();
       expect(children.at(-1)!.args.slice(2)).toEqual(["episode", "rewrite-script", "ep-edit"]);
       children.at(-1)!.emit("exit", 0, null);
+
+      // rewrite_script notla: not durumda saklanır, iş aynı komutla başlar
+      const noted = await conn.client.callTool({
+        name: "episode_rewrite_script",
+        arguments: { episodeId: "ep-edit", note: "Daha merak uyandıran bir giriş" },
+      });
+      expect(noted.isError).toBeUndefined();
+      expect((await repo.load("ep-edit")).scriptNote).toBe("Daha merak uyandıran bir giriş");
+      expect(children.at(-1)!.args.slice(2)).toEqual(["episode", "rewrite-script", "ep-edit"]);
+      children.at(-1)!.emit("exit", 0, null);
+
+      // episode_set_lang: dil değişir, senaryo işi senaryo onayına kadar çalışır; aynı dil iş açmaz
+      const jobsBefore = children.length;
+      const langed = await conn.client.callTool({ name: "episode_set_lang", arguments: { episodeId: "ep-edit", lang: "de" } });
+      expect(langed.isError).toBeUndefined();
+      expect((await repo.load("ep-edit")).input.lang).toBe("de");
+      expect(children.at(-1)!.args.slice(2)).toEqual(["episode", "run", "ep-edit", "--until", "script"]);
+      children.at(-1)!.emit("exit", 0, null);
+      const same = await conn.client.callTool({ name: "episode_set_lang", arguments: { episodeId: "ep-edit", lang: "de" } });
+      expect(same.isError).toBeUndefined();
+      expect(children.length).toBe(jobsBefore + 1);
 
       // episode_delete render klasörü ve store kayıtlarını siler
       const renderDir = join(rootDir, ".data", "episodes", "ep-edit");

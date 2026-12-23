@@ -1,4 +1,4 @@
-import { LocalizedError, lookForMotion, msg, reverseAssetId, sideAssetId, VectorAssetMeta } from "@ys/core";
+import { LocalizedError, lookForMotion, msg, reverseAssetId, sideAssetId, VectorAssetMeta, VIDEO_PROJECT_LANGS } from "@ys/core";
 import type { ArchiveImage } from "@ys/core";
 import { deletePrefix, getJson, putJson, type AssetStore } from "@ys/storage";
 import { libraryIdOf, noteCharacterUse } from "./library.ts";
@@ -266,6 +266,37 @@ export function remakeFilm(state: EpisodeState, note: string): void {
 
 /** Konusundan yazılan video: kendi çekimlerin, grafik film ve YouTube analizinde çekim planı yoktur. */
 const plansShots = (input: EpisodeInput) => !input.footage && !input.motion && !input.youtube;
+
+/**
+ * "Notla yeniden yaz" notunu kaydeder (Stüdyo Senaryo durağı, CLI `--note`): senaryo aşaması mevcut senaryoyu bu notla
+ * senariste yeniden yazdırır ve notu siler. Boş not eski davranıştır (yalnız kaynaklarla yeniden yazma). Onaylar ve sonraki
+ * aşamalar yeniden yazmayı yapan iş açar (`EpisodePipeline.rewriteScript`).
+ */
+export function setScriptNote(state: EpisodeState, note: unknown): void {
+  if (!plansShots(state.input)) throw new LocalizedError(msg("err.action.plainOnly"));
+  if (!state.script) throw new LocalizedError(msg("err.action.scriptFirst"));
+  const text = typeof note === "string" ? note.trim().slice(0, SCRIPT_NOTE_MAX) : "";
+  if (text) state.scriptNote = text;
+  else delete state.scriptNote;
+}
+
+export const SCRIPT_NOTE_MAX = 600;
+
+/**
+ * Videonun dilini değiştirir: hikâye kalır, senaryo ve sonrası yeniden açılır, onaylar kalkar. Eski dilin sesi, ajanın
+ * bulduğu okunuşlar ve elle anlatım düzeltmeleri gider; elle yazılan okunuşlar (`pronunciationOverrides`) korunur.
+ * Dil aynıysa hiçbir şey değişmez ve false döner (çağıran yeniden yazma işi açmaz).
+ */
+export function setLang(state: EpisodeState, lang: unknown): boolean {
+  if (!plansShots(state.input)) throw new LocalizedError(msg("err.action.plainOnly"));
+  if (typeof lang !== "string" || !(VIDEO_PROJECT_LANGS as readonly string[]).includes(lang)) throw new LocalizedError(msg("err.action.badLang"));
+  if (state.input.lang === lang) return false;
+  state.input.lang = lang;
+  state.approvals = {};
+  for (const key of ["waitingFor", "costRequest", "scriptDraft", "scriptNote", "narrationEdit", "voice", "voiceProviderId", "voiceSalt", "pronunciations", "pronunciationPlan", "lastError"] as const) delete state[key];
+  invalidateFrom(state, "script");
+  return true;
+}
 
 /** Bekleyen tutar sorusunu siler (sorunun dayandığı seçim değişti); iş yeniden çalışınca güncel tutarla sorulur. */
 function dropCostQuestion(state: EpisodeState): void {

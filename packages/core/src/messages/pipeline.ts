@@ -473,6 +473,11 @@ export const PIPELINE_MESSAGES = {
   "err.action.conceptApproved": { tr: "Konsept onaylandı; hareket modu değiştirilemez", en: "The concept is approved; the motion mode cannot be changed" },
   "err.action.noShots": { tr: "Yeniden çizilecek çekim yok", en: "No shots to redraw" },
   "err.action.noNote": { tr: "Ne değişsin? Bir not yazın", en: "What should change? Write a note" },
+  "err.action.plainOnly": {
+    tr: "Bu işlem yalnız konusundan yazılan videoda var",
+    en: "This works only for a video written from a topic",
+  },
+  "err.action.badLang": { tr: "Bu dil desteklenmiyor", en: "This language is not supported" },
   "err.action.film": {
     tr: "Film sahneleri koddan çizilir, kare yeniden çizilmez: filmi senaryo sekmesinden notla yeniden yazdır",
     en: "Film scenes are drawn by code, there is no frame to redraw: remake the film with a note on the script tab",

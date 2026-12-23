@@ -150,6 +150,32 @@ describe("run düzeni", () => {
     expect(h.gateway.requests).toHaveLength(0);
     expect(callsOf("storyArchitect")).toHaveLength(0);
   });
+  it("notla yeniden yazma: not ve mevcut senaryo senariste ve doktora gider, onaylar kalkar, not ve eski düzeltme kaydı silinir", async () => {
+    const h = harness(), id = await h.seed(makeState({}, { story, script: SCRIPT, approvals: { script: "approved" }, narrationEdit: { id: "e", at: "t", count: 2 }, done: { style: "t", story: "t", script: "t" } }));
+    onAgent("screenwriter", () => SCRIPT); onAgent("scriptDoctor", () => ({ script: SCRIPT, notes: [] }));
+    const result = await h.pipeline.rewriteScript(id, undefined, "  Daha merak uyandıran bir giriş olsun.  ");
+    const brief = callsOf("screenwriter")[0]!.args[0] as { revision?: { note: string; script: unknown }; lessons?: unknown };
+    expect(brief.revision).toEqual({ note: "Daha merak uyandıran bir giriş olsun.", script: SCRIPT });
+    expect(brief.lessons).toBeDefined();
+    expect((callsOf("scriptDoctor")[0]!.args[0] as { revision?: { note: string } }).revision?.note).toBe("Daha merak uyandıran bir giriş olsun.");
+    expect(result.approvals).toEqual({}); expect(result.scriptNote).toBeUndefined(); expect(result.narrationEdit).toBeUndefined();
+    // Not verilmeyen yeniden yazma eski davranıştır: senarist sıfırdan yazar.
+    await h.pipeline.rewriteScript(id);
+    expect((callsOf("screenwriter")[1]!.args[0] as { revision?: unknown }).revision).toBeUndefined();
+  });
+  it("dil değişimi: hikâye kalır, senaryo yeni dilde yazılır ve orada durulur; aynı dil hiçbir şey yapmaz", async () => {
+    const h = harness(), id = await h.seed(makeState({ autoApprove: false }, { story, script: SCRIPT, approvals: { script: "approved", concept: "approved" }, voice: { s1: voiceOf("s1") }, pronunciations: { GitHub: "githab" }, pronunciationOverrides: { NASA: "nasa" }, done: { style: "t", story: "t", script: "t", cast: "t", concept: "t", voice: "t" } }));
+    onAgent("screenwriter", () => SCRIPT); onAgent("scriptDoctor", () => ({ script: SCRIPT, notes: [] }));
+    const result = await h.pipeline.setLang(id, "de");
+    expect(result.input.lang).toBe("de"); expect(result.story).toEqual(story);
+    expect((callsOf("screenwriter")[0]!.args[0] as { lang: string }).lang).toBe("de");
+    expect(callsOf("storyArchitect")).toHaveLength(0);
+    expect(result.done.script).toBeDefined(); expect(result.approvals).toEqual({});
+    expect(result.voice).toBeUndefined(); expect(result.pronunciations).toBeUndefined(); expect(result.pronunciationOverrides).toEqual({ NASA: "nasa" });
+    expect(result.done.cast).toBeUndefined(); expect(h.gateway.requests).toHaveLength(0);
+    const same = await h.pipeline.setLang(id, "de");
+    expect(same.input.lang).toBe("de"); expect(callsOf("screenwriter")).toHaveLength(1);
+  });
   it("a reviewed narration edit resynthesizes only its scene and retains unrelated audio and concept drawings", async () => {
     const h = harness(), original = makeState({}, { script: structuredClone(SCRIPT), style: STYLE, approvals: { concept: "approved" }, voice: { s1: voiceOf("s1"), s2: voiceOf("s2") }, done: { style: "t", story: "t", script: "t", cast: "t", concept: "t", voice: "t", render: "t" }, render: { path: "old.mp4", at: "old", exportId: "old-export" } });
     const id = await h.seed(original);

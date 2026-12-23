@@ -128,7 +128,11 @@ Komutlar:
   episode run <id> [--until <aşama>] [--from <aşama>] [--only <aşama>]
               aşamalar: style story script voice shots keyframes clips timeline render
   episode show <id>
-  episode rewrite-script <id>       kaynaklarla yalnız senaryoyu yeniden yaz (Claude kullanımı)
+  episode rewrite-script <id> [--note "..."]
+                                    kaynaklarla yalnız senaryoyu yeniden yaz (Claude kullanımı); --note ile mevcut
+                                    senaryodan başlar ve notu uygular, onaylar yeniden açılır
+  episode set-lang <id> <dil>       dili değiştir (tr, en, es, pt-BR, de, fr, ar, hi, ja, id): hikâye kalır, senaryo yeni
+                                    dilde yazılır ve senaryo onayında durur; elle anlatım düzeltmeleri gider
   episode approve <id> script|concept|preview
   episode approve-cost <id>          sınırsız bölümde sorulan ücretli tutarı onaylar
   photo|character|game-asset approve-cost <proje> <iş>
@@ -524,6 +528,7 @@ async function main(): Promise<void> {
       motionBrief: values["motion-brief"],
       gate: positionals[3],
       pick: positionals[3],
+      value: positionals[3],
       minutes: values.minutes,
       lang: values.lang,
     }, store);

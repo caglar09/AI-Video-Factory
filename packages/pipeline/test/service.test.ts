@@ -192,6 +192,24 @@ describe("@ys/pipeline/service edge cases", () => {
     await expect(dispatchEpisodeAction(deps, created.id, { type: "set-shot-motion", shotIds: ["yok"], moving: true })).rejects.toThrow();
   });
 
+  it("notla yeniden yazma notu durumda saklar; dil değişimi yalnız dil değişince senaryo işini açar", async () => {
+    const startJob = vi.fn(async () => undefined);
+    const deps = { store, repo, isBusy: async () => false, startJob, providers: [], workDirOf: (id: string) => join(rootDir, id) } as never;
+    const created = await createNormalEpisode({ store, repo, providers: [], startJob: vi.fn() }, { topic: "Dil" }, { startRun: false });
+    await repo.update(created.id, (s) => Object.assign(s, { script: { scenes: [{ id: "s1", narration: "Bir." }] }, done: { style: "t", story: "t", script: "t" } }));
+    await dispatchEpisodeAction(deps, created.id, { type: "rewrite-script", note: "Daha kısa" });
+    expect((await repo.load(created.id)).scriptNote).toBe("Daha kısa");
+    expect(startJob).toHaveBeenLastCalledWith(created.id, "job.rewriteScript", ["episode", "rewrite-script", created.id]);
+    await dispatchEpisodeAction(deps, created.id, { type: "rewrite-script" });
+    expect((await repo.load(created.id)).scriptNote).toBe("Daha kısa");
+    startJob.mockClear();
+    await dispatchEpisodeAction(deps, created.id, { type: "set-lang", lang: "tr" });
+    expect(startJob).not.toHaveBeenCalled();
+    await dispatchEpisodeAction(deps, created.id, { type: "set-lang", lang: "en" });
+    expect((await repo.load(created.id)).input.lang).toBe("en");
+    expect(startJob).toHaveBeenCalledExactlyOnceWith(created.id, "job.script", ["episode", "run", created.id, "--until", "script"]);
+  });
+
   it("handles non-Error failures during create rollback and delete load", async () => {
     await expect(
       createNormalEpisode(

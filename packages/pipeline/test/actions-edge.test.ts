@@ -14,7 +14,9 @@ import {
   rejectAsset,
   reuseCharacter,
   revokeApproval,
+  setLang,
   setMotion,
+  setScriptNote,
   stateKey,
 } from "../src/actions.ts";
 import type { EpisodeInput, EpisodeState } from "../src/state.ts";
@@ -246,5 +248,47 @@ describe("kütüphaneden karakter kullanma: kenar durumlar", () => {
     expect(on.concept!.candidates.c1).toHaveLength(1);
     expect(on.cast!.characters[0]!.reuse).toBe("0123456789abcdef0123456789abcdef");
     expect((await getJson<{ identity: { episodes: string[] } }>(store, `${KEY}.json`))!.identity.episodes).toEqual([on.id]);
+  });
+});
+
+describe("senaryo notu ve dil", () => {
+  const scripted = (over: Partial<EpisodeInput> = {}) => {
+    const state = newEpisodeState({ ...input, ...over });
+    state.script = { scenes: [{ id: "s1", beatId: "b1", narration: "Bir.", visualIntent: "v", emotion: "e", location: "l" }] } as never;
+    return state;
+  };
+  it("notu kırpar ve 600 karakterle sınırlar; boş not eski notu siler", () => {
+    const state = scripted();
+    setScriptNote(state, `  ${"a".repeat(700)}  `);
+    expect(state.scriptNote).toHaveLength(600);
+    setScriptNote(state, "   ");
+    expect(state.scriptNote).toBeUndefined();
+    setScriptNote(state, 42);
+    expect(state.scriptNote).toBeUndefined();
+  });
+  it("senaryosuz bölümde ve konusundan yazılmayan videoda reddeder", () => {
+    expect(() => setScriptNote(newEpisodeState(input), "not")).toThrow("Önce senaryo");
+    expect(() => setScriptNote(scripted({ motion: {} as never }), "not")).toThrow("konusundan yazılan");
+    expect(() => setLang(scripted({ footage: {} as never }), "de")).toThrow("konusundan yazılan");
+    expect(() => setLang(scripted({ youtube: {} as never }), "de")).toThrow("konusundan yazılan");
+  });
+  it("dili değiştirir; desteklenmeyen dili ve aynı dili ayırır", () => {
+    const state = scripted();
+    state.approvals = { script: "t" };
+    state.done = { style: "t", story: "t", script: "t", cast: "t" };
+    state.scriptNote = "eski";
+    state.narrationEdit = { id: "e", at: "t", count: 3 };
+    state.pronunciationOverrides = { NASA: "nasa" };
+    expect(() => setLang(state, "xx")).toThrow("desteklenmiyor");
+    expect(() => setLang(state, 7)).toThrow("desteklenmiyor");
+    expect(setLang(state, "tr")).toBe(false);
+    expect(state.approvals).toEqual({ script: "t" });
+    expect(setLang(state, "pt-BR")).toBe(true);
+    expect(state.input.lang).toBe("pt-BR");
+    expect(state.approvals).toEqual({});
+    expect(state.done).toEqual({ style: "t", story: "t" });
+    expect(state.scriptNote).toBeUndefined();
+    expect(state.narrationEdit).toBeUndefined();
+    expect(state.pronunciationOverrides).toEqual({ NASA: "nasa" });
   });
 });

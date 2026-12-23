@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EpisodeRepo, editNarration } from "../src/actions.ts";
-import { episodeFingerprint, previewNarrationEdit, previewNarrationUndo, saveNarrationEdit, undoNarrationEdit } from "../src/editing.ts";
+import { episodeFingerprint, narrationEditCount, previewNarrationEdit, previewNarrationUndo, saveNarrationEdit, undoNarrationEdit } from "../src/editing.ts";
 import { acquireLock } from "../src/lock.ts";
 import { STAGES } from "../src/state.ts";
 import { makeState, MemStore, SCRIPT, voiceOf } from "./pipeline-harness.ts";
@@ -23,6 +23,14 @@ describe("reviewed narration revisions", () => {
     expect(next.voice?.s1).toBeUndefined(); expect(next.voice?.s2).toEqual(before.voice!.s2);
     expect(next.done.concept).toBe("done"); expect(next.render).toEqual(before.render);
     expect(next.approvals).toEqual({ concept: "c" });
+  });
+  it("counts manual edits of this script; undo brings the previous count back and old records count as one", async () => {
+    const f = await fixture(); expect(narrationEditCount(f.state)).toBe(0);
+    await f.save(); const first = await f.repo.load(f.state.id); expect(narrationEditCount(first)).toBe(1);
+    await f.save("Another change.", episodeFingerprint(first)); const second = await f.repo.load(f.state.id); expect(narrationEditCount(second)).toBe(2);
+    await undoNarrationEdit({ id: second.id, store: f.store, repo: f.repo, editId: second.narrationEdit!.id, fingerprint: episodeFingerprint(second) });
+    expect(narrationEditCount(await f.repo.load(second.id))).toBe(1);
+    expect(narrationEditCount({ narrationEdit: { id: "old", at: "t" } })).toBe(1);
   });
   it("restores exact saved revisions after reload and supports consecutive undo without deleting artifacts", async () => {
     const f = await fixture(); await f.save(); const first = await f.repo.load(f.state.id);

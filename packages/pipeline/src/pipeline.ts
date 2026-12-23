@@ -148,7 +148,7 @@ import { figureFinishOf, NOT_HUMAN } from "./world-mode.ts";
 import { seriesEpisodeIds, seriesOf, seriesStylePack } from "./series.ts";
 import { EpisodeRepo } from "./actions.ts";
 import { loadLessons, mergeLessons, saveLessons, topLessons, type LessonBook } from "./lessons.ts";
-import { invalidateFrom, missingSelections, newEpisodeState } from "./actions.ts";
+import { invalidateFrom, missingSelections, newEpisodeState, setLang, setScriptNote } from "./actions.ts";
 import { alignWords } from "./align.ts";
 import { clipLastFrame, detectSilences, mapLimit, normalizeClip, probeDurationMs } from "./media.ts";
 import { anonymizeNames, castAliases } from "./names.ts";
@@ -652,18 +652,34 @@ export class EpisodePipeline {
     }
   }
 
-  /** Kullanıcının açık yeniden yazma isteği: yalnız senaryo; sonraki onaylar ve aşamalar yeniden açılır. */
-  async rewriteScript(id: string, signal?: AbortSignal): Promise<EpisodeState> {
+  /**
+   * Kullanıcının açık yeniden yazma isteği: yalnız senaryo; sonraki onaylar ve aşamalar yeniden açılır. note verilirse
+   * (CLI `--note`) kaydedilir; verilmezse Stüdyo'nun önceden kaydettiği not (`scriptNote`) kullanılır. Notla yazmada senarist
+   * mevcut senaryodan başlar; ders kitabı ve kaynaklar aynen gider.
+   */
+  async rewriteScript(id: string, signal?: AbortSignal, note?: string): Promise<EpisodeState> {
     const release = await acquireLock(this.deps.store, id);
     try {
       const state = await this.load(id);
       if (!state.story) throw new LocalizedError(msg("err.missing", { what: "story" }));
+      if (note !== undefined) setScriptNote(state, note);
       state.approvals = {};
       delete state.waitingFor;
       delete state.scriptDraft;
       invalidateFrom(state, "script");
       await this.save(state);
       return await this.runLocked(id, { only: "script", signal });
+    } finally { await release(); }
+  }
+
+  /** Videonun dilini değiştirir (CLI `episode set-lang`): hikâye kalır, senaryo yeni dilde yazılır, senaryo onayında durulur. */
+  async setLang(id: string, lang: string, signal?: AbortSignal): Promise<EpisodeState> {
+    const release = await acquireLock(this.deps.store, id);
+    try {
+      const state = await this.load(id);
+      if (!setLang(state, lang)) return state;
+      await this.save(state);
+      return await this.runLocked(id, { until: "script", signal });
     } finally { await release(); }
   }
 
@@ -3198,7 +3214,9 @@ export class EpisodePipeline {
       if (!state.story) throw new LocalizedError(msg("err.missing", { what: "story" }));
       const book = await loadLessons(this.deps.store);
       const research = researchContext(await loadResearch(this.deps.store, state.id));
-      const brief = { ...this.brief(state), lessons: topLessons(book, "script"), ...(research ? { research } : {}) };
+      // Notla yeniden yazma: senarist mevcut senaryodan başlar; not ve metin taslak parmak izine de girer.
+      const revision = state.scriptNote && state.script ? { note: state.scriptNote, script: state.script } : undefined;
+      const brief = { ...this.brief(state), lessons: topLessons(book, "script"), ...(research ? { research } : {}), ...(revision ? { revision } : {}) };
       // Doktor düşerse (pahalı) senarist devamda yeniden çağrılmasın: taslak aynı girdilerle kaydedilir.
       const sig = createHash("sha256").update(JSON.stringify([brief, state.story])).digest("hex").slice(0, 16);
       let draft: ScriptOut;
@@ -3218,6 +3236,9 @@ export class EpisodePipeline {
       state.script = ids(doctored.script) === ids(draft) ? doctored.script : draft;
       state.scriptNotes = doctored.notes;
       delete state.scriptDraft;
+      // Yeni senaryo: not uygulandı, eski metnin elle düzeltmeleri ve geri alma kaydı artık geçersiz.
+      delete state.scriptNote;
+      delete state.narrationEdit;
       const candidates = await collectWriterClaims(this.deps.store, state);
       if (candidates) this.log(msg("log.research.claims", { n: candidates }));
       mergeLessons(book, doctored.notes.map((rule) => ({ target: "script" as const, rule })), state.id);
