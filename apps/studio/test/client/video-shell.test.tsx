@@ -15,7 +15,7 @@ const stub = (name: string) => (props: Props) => (
     <button type="button" onClick={() => void props.act({ type: "resume" })}>{`${name}:act`}</button>
     <button type="button" onClick={() => void props.act({ type: "approve-concept" })}>{`${name}:approve`}</button>
     {typeof props.onScene === "function" && <button type="button" onClick={() => (props.onScene as (id: string) => void)("s2")}>{`${name}:scene`}</button>}
-    {typeof props.onInspectIssue === "function" && <button type="button" onClick={() => (props.onInspectIssue as (issue: unknown) => void)({ id: "q1", shotId: "s1-sh1" })}>{`${name}:issue`}</button>}
+    {typeof props.onInspect === "function" && <button type="button" onClick={() => (props.onInspect as (issue: unknown) => void)({ id: "q1", shotId: "s1-sh1" })}>{`${name}:issue`}</button>}
   </div>
 );
 vi.mock("../../src/app/videos/[id]/script-stop", () => ({ ScriptStop: (p: Props) => stub("script-stop")(p) }));
@@ -25,7 +25,7 @@ vi.mock("../../src/app/videos/[id]/stop-status", () => ({
 }));
 vi.mock("../../src/app/episodes/[id]/steps", () => ({ ScriptTab: (p: Props) => stub("script-tab")(p), ConceptTab: (p: Props) => stub("concept-tab")(p) }));
 vi.mock("../../src/app/videos/[id]/preview-stop", () => ({ PreviewStop: (p: Props) => stub("preview-stop")(p) }));
-vi.mock("../../src/app/episodes/[id]/overview", () => ({ OverviewTab: (p: Props) => stub("overview-tab")(p) }));
+vi.mock("../../src/app/videos/[id]/done-stop", () => ({ DoneStop: (p: Props) => stub("done-stop")(p) }));
 vi.mock("../../src/app/episodes/[id]/youtube-report", () => ({ YoutubeTab: (p: Props) => stub("youtube-tab")(p) }));
 
 import { VideoShell, type ShellStop } from "../../src/app/videos/[id]/video-shell.tsx";
@@ -123,7 +123,6 @@ describe("VideoShell: title and stops", () => {
 describe("VideoShell: stop bodies", () => {
   it.each([
     ["cast", "concept-tab", {}],
-    ["done", "overview-tab", {}],
     ["edit", "script-tab", { footage: { sources: [] } }],
     ["script", "script-tab", { motion: {} }],
     ["analysis", "youtube-tab", { youtube: { url: "https://youtu.be/x" } }],
@@ -132,6 +131,12 @@ describe("VideoShell: stop bodies", () => {
     await show(stop, makeData(makeState({}, input as Partial<EpisodeState["input"]>)));
     expect(body()).toBe(name);
     expect(document.querySelector("section.card [data-body]")).toBeTruthy();
+  });
+
+  it("draws the Done stop with its own layout", async () => {
+    await show("done", makeData(makeState()));
+    expect(body()).toBe("done-stop");
+    expect(document.querySelector("section.card [data-body]")).toBeNull();
   });
 
   it("draws the preview stop with its own layout, the way to Done and the project", async () => {
@@ -174,9 +179,9 @@ describe("VideoShell: stop bodies", () => {
 
   it("opens a scene in the script stop and an issue in the preview stop", async () => {
     await show("done", makeData(makeState()));
-    await click(screen.getByRole("button", { name: "overview-tab:scene" }));
+    await click(screen.getByRole("button", { name: "done-stop:scene" }));
     expect(nav.push).toHaveBeenCalledWith(`/videos/${ID}/script?scene=s2`);
-    await click(screen.getByRole("button", { name: "overview-tab:issue" }));
+    await click(screen.getByRole("button", { name: "done-stop:issue" }));
     expect(nav.push).toHaveBeenLastCalledWith(`/videos/${ID}/preview`);
     expect(JSON.parse(sessionStorage.getItem(`ys.issue.${ID}`)!)).toEqual({ id: "q1", shotId: "s1-sh1" });
     cleanup();
@@ -232,7 +237,7 @@ describe("VideoShell: after an approval and while the video is remade", () => {
   it("keeps Done linked and shows the progress there while the old video is replaced", async () => {
     const remade = makeState({ script, done: { ...written, voice: "x", shots: "x", keyframes: "x", clips: "x", package: "x", review: "x" } as EpisodeState["done"], approvals: { script: "x", concept: "x", preview: "x" } });
     await show("done", makeData(remade, { hasVideo: true, status: { status: "running", stage: "timeline" } }));
-    expect(body()).toBe("overview-tab");
+    expect(body()).toBe("done-stop");
     expect(document.querySelector("[data-status]")).toBeTruthy();
     expect(screen.getByRole("link", { name: tr("video-stops.stop.done") }).getAttribute("href")).toBe(`/videos/${ID}/done`);
     cleanup();

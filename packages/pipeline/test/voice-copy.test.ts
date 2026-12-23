@@ -24,7 +24,8 @@ describe("yeni sesle kopya", () => {
 
   it("ses seçilmeden, kadro hazır değilken ve başka video türünde reddedilir", () => {
     expect(() => voiceCopy(source(), undefined)).toThrow();
-    expect(() => voiceCopy(source(), "")).toThrow();
+    // Boş kimlik varsayılan sestir.
+    expect(voiceCopy(source(), "").input.voiceId).toBeUndefined();
     expect(() => voiceCopy({ ...source(), done: { script: "t" } }, "yeni")).toThrow();
     for (const input of [{ footage: {} }, { youtube: {} }, { motion: {} }]) expect(() => voiceCopy(source(input as never), "yeni")).toThrow();
   });

@@ -522,8 +522,8 @@ export function changeVoice(state: EpisodeState, voiceId: string | undefined): v
  */
 export function voiceCopy(source: EpisodeState, voiceId: unknown): EpisodeState {
   const { input, done } = source;
-  if (typeof voiceId !== "string" || !voiceId || input.footage || input.youtube || input.motion || !done.concept) throw new LocalizedError(msg("err.action.voiceCopy"));
-  const copy = newEpisodeState({ ...structuredClone(input), voiceId });
+  if (typeof voiceId !== "string" || input.footage || input.youtube || input.motion || !done.concept) throw new LocalizedError(msg("err.action.voiceCopy"));
+  const copy = newEpisodeState({ ...structuredClone(input), voiceId: voiceId || undefined });
   for (const key of ["style", "story", "script", "scriptNotes", "cast", "cardCast", "concept", "assetChecks", "figurePreviews", "pronunciationOverrides"] as const) {
     if (source[key] !== undefined) Object.assign(copy, { [key]: structuredClone(source[key]) });
   }

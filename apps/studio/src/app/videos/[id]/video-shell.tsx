@@ -11,10 +11,10 @@ import { DurakCizgisi } from "../../../ui/kit/stop-rail";
 import { Dugme } from "../../../ui/kit/button";
 import { useI18n } from "../../locale-provider";
 import type { Act } from "../../episodes/[id]/parts";
-import { OverviewTab } from "../../episodes/[id]/overview";
 import { ConceptTab, ScriptTab } from "../../episodes/[id]/steps";
 import { YoutubeTab } from "../../episodes/[id]/youtube-report";
 import { Details } from "./details";
+import { DoneStop } from "./done-stop";
 import { PreviewStop } from "./preview-stop";
 import { ScriptStop } from "./script-stop";
 import { StopStatus } from "./stop-status";
@@ -36,7 +36,7 @@ function stopAhead(data: EpisodeResponse, stop: ShellStop): StopId | undefined {
 
 /**
  * Video çatısı (F16, ekran 08–11): başlık ve durak çizgisi, tek yoklayıcı, bekleme ve hata hâlleri. Yeni ekranı olan durak
- * (Senaryo, Önizleme, Ayrıntı) kendini çizer; olmayanlar eski sekmeyi bu çatının içinde gösterir (Kadro F18, Bitti F20,
+ * (Senaryo, Önizleme, Bitti, Ayrıntı) kendini çizer; olmayanlar eski sekmeyi bu çatının içinde gösterir (Kadro F18,
  * Kurgu, film ve YouTube F21).
  */
 export function VideoShell({ id, stop, projectName, projectId }: { id: string; stop: ShellStop; projectName?: string; projectId?: string }) {
@@ -99,7 +99,7 @@ export function VideoShell({ id, stop, projectName, projectId }: { id: string; s
   else if (stop === "script" || stop === "edit") body = legacy(<ScriptTab data={data} busy={busy} act={act} focusScene={scene ? { id: scene, seq: 1 } : undefined} />);
   else if (stop === "cast") body = legacy(<ConceptTab data={data} busy={busy} act={act} />);
   else if (stop === "preview") body = <PreviewStop key={id} data={data} busy={busy} act={act} issue={issue} onScene={openScene} doneHref={videoStopHref(id, "done")} projectId={projectId} />;
-  else if (stop === "done") body = legacy(<OverviewTab data={data} busy={busy} act={act} onInspectIssue={inspectIssue} onScene={openScene} />);
+  else if (stop === "done") body = <DoneStop key={id} data={data} busy={busy} act={act} projectId={projectId} onInspect={inspectIssue} onScene={openScene} />;
   else body = legacy(<YoutubeTab data={data} busy={busy} act={act} />);
 
   return (
