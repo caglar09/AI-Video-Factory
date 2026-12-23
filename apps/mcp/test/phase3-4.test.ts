@@ -406,6 +406,16 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       });
       expect(gameApproved.isError).not.toBe(true);
 
+      // Seçmeli onay: yalnız `indices` işe geçer.
+      const picking = (await projectRepo.getWork(gameProjId, gameWorkId))!;
+      delete picking.approved.review;
+      picking.waitingFor = "review";
+      picking.items = [0, 1].map((index) => ({ index, idempotencyKey: `k${index}`, status: "done" as const, paidImageCostMicroUsd: 0, transparencyKey: "gallery/blobs/x.png" }));
+      await projectRepo.saveWork(picking);
+      const pickedItems = await conn.client.callTool({ name: "work_approve", arguments: { workId: gameWorkId, action: "approve-items", indices: [1] } });
+      expect(pickedItems.isError, JSON.stringify(pickedItems.structuredContent)).not.toBe(true);
+      expect((await projectRepo.getWork(gameProjId, gameWorkId))!.items!.map((item) => item.excluded ?? false)).toEqual([true, false]);
+
       // F6: karakter işinin adım eylemleri work_approve ile.
       const characters = new CharacterRepository(store);
       const mina = await characters.create({ name: "Mina", description: "Blue jacket" });
