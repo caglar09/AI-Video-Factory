@@ -139,6 +139,10 @@ describe("StopStatus", () => {
     await click(screen.getByRole("button", { name: tr("video-stops.live.resume") }));
     expect(later.act).toHaveBeenCalledWith({ type: "resume" });
     cleanup();
+    const youtube = show({ input: { youtube: { url: "u" } } } as unknown as Partial<EpisodeState>, { status: { status: "idle", stage: "script" } });
+    await click(screen.getByRole("button", { name: tr("video-stops.live.resume") }));
+    expect(youtube.act).toHaveBeenCalledWith({ type: "resume" });
+    cleanup();
     const waiting = show({}, { status: { status: "waiting", stage: "cast" } });
     expect(waiting.view.container.textContent).toBe("");
     cleanup();

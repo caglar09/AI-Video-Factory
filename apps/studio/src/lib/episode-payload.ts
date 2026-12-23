@@ -31,6 +31,8 @@ export function panelPayload(data: EpisodeResponse, panel: EpisodePanel): Episod
     details: ["activity", "scriptNotes", "style", "voiceProviderId", "review", "render", "script"],
   };
   for (const key of fields[panel]) if (key in s) Object.assign(base, { [key]: s[key] });
+  // Film senaryosunun satırları üretilmiş önizleme karesini gösterir (onaydan sonra).
+  if (panel === "script" && s.input.motion) base.stills = s.stills;
   // Koddan oynatma ayrı timeline ucunu kullanır; çekim tarifi kartlarda çizilmez.
   if (base.shots) base.shots = base.shots.map(({ vector: _vector, ...shot }) => shot);
   if (panel === "overview") base.shots = base.shots?.slice(0, 1);

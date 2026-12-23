@@ -23,10 +23,13 @@ vi.mock("../../src/app/videos/[id]/details", () => ({ Details: (p: Props) => stu
 vi.mock("../../src/app/videos/[id]/stop-status", () => ({
   StopStatus: ({ onSeeShots, detailsHref }: { onSeeShots: () => void; detailsHref: string }) => <button type="button" data-status={detailsHref} onClick={onSeeShots}>status</button>,
 }));
-vi.mock("../../src/app/episodes/[id]/steps", () => ({ ScriptTab: (p: Props) => stub("script-tab")(p), ConceptTab: (p: Props) => stub("concept-tab")(p) }));
+vi.mock("../../src/app/episodes/[id]/steps", () => ({ ConceptTab: (p: Props) => stub("concept-tab")(p) }));
 vi.mock("../../src/app/videos/[id]/preview-stop", () => ({ PreviewStop: (p: Props) => stub("preview-stop")(p) }));
 vi.mock("../../src/app/videos/[id]/done-stop", () => ({ DoneStop: (p: Props) => stub("done-stop")(p) }));
-vi.mock("../../src/app/episodes/[id]/youtube-report", () => ({ YoutubeTab: (p: Props) => stub("youtube-tab")(p) }));
+vi.mock("../../src/app/videos/[id]/edit-stop", () => ({ EditStop: (p: Props) => stub("edit-stop")(p) }));
+vi.mock("../../src/app/videos/[id]/film-stop", () => ({ FilmStop: (p: Props) => stub("film-stop")(p) }));
+vi.mock("../../src/app/videos/[id]/analysis-stop", () => ({ AnalysisStop: (p: Props) => stub("analysis-stop")(p) }));
+vi.mock("../../src/app/videos/[id]/shorts-stop", () => ({ ShortsStop: (p: Props) => stub("shorts-stop")(p) }));
 
 import { VideoShell, type ShellStop } from "../../src/app/videos/[id]/video-shell.tsx";
 import { VideoEntry } from "../../src/app/videos/[id]/video-entry.tsx";
@@ -122,14 +125,22 @@ describe("VideoShell: title and stops", () => {
 
 describe("VideoShell: stop bodies", () => {
   it.each([
-    ["cast", "concept-tab", {}],
-    ["edit", "script-tab", { footage: { sources: [] } }],
-    ["script", "script-tab", { motion: {} }],
-    ["analysis", "youtube-tab", { youtube: { url: "https://youtu.be/x" } }],
-    ["shorts", "youtube-tab", { youtube: { url: "https://youtu.be/x" } }],
-  ] as const)("draws the old %s view inside the shell", async (stop, name, input) => {
-    await show(stop, makeData(makeState({}, input as Partial<EpisodeState["input"]>)));
+    ["edit", "edit-stop", { footage: { sources: [] } }],
+    ["script", "edit-stop", { footage: { sources: [] } }],
+    ["script", "film-stop", { motion: {} }],
+    ["script", "script-stop", {}],
+    ["analysis", "analysis-stop", { youtube: { url: "https://youtu.be/x" } }],
+    ["shorts", "shorts-stop", { youtube: { url: "https://youtu.be/x" } }],
+  ] as const)("draws the %s stop as %s with its own layout", async (stop, name, input) => {
+    // AnalysisStop eylem almaz; sahtesi aynıdır.
+    await show(stop, makeData(makeState({}, input as unknown as Partial<EpisodeState["input"]>)));
     expect(body()).toBe(name);
+    expect(document.querySelector("section.card [data-body]")).toBeNull();
+  });
+
+  it("draws the Cast stop with the old view inside the shell", async () => {
+    await show("cast", makeData(makeState()));
+    expect(body()).toBe("concept-tab");
     expect(document.querySelector("section.card [data-body]")).toBeTruthy();
   });
 
@@ -171,7 +182,7 @@ describe("VideoShell: stop bodies", () => {
   it("passes the scene from the address to the script views", async () => {
     nav.scene = "s3";
     await show("script", makeData(makeState({}, { motion: {} } as never)));
-    expect(document.querySelector("[data-body]")!.getAttribute("data-focus")).toBe(JSON.stringify({ id: "s3", seq: 1 }));
+    expect(document.querySelector("[data-body]")!.getAttribute("data-focus")).toBe(JSON.stringify("s3"));
     cleanup();
     await show("script", makeData(makeState()));
     expect(document.querySelector("[data-body]")!.getAttribute("data-focus")).toBe(JSON.stringify("s3"));

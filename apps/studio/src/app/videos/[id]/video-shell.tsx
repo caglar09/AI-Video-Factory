@@ -11,12 +11,15 @@ import { DurakCizgisi } from "../../../ui/kit/stop-rail";
 import { Dugme } from "../../../ui/kit/button";
 import { useI18n } from "../../locale-provider";
 import type { Act } from "../../episodes/[id]/parts";
-import { ConceptTab, ScriptTab } from "../../episodes/[id]/steps";
-import { YoutubeTab } from "../../episodes/[id]/youtube-report";
+import { ConceptTab } from "../../episodes/[id]/steps";
+import { AnalysisStop } from "./analysis-stop";
 import { Details } from "./details";
 import { DoneStop } from "./done-stop";
+import { EditStop } from "./edit-stop";
+import { FilmStop } from "./film-stop";
 import { PreviewStop } from "./preview-stop";
 import { ScriptStop } from "./script-stop";
+import { ShortsStop } from "./shorts-stop";
 import { StopStatus } from "./stop-status";
 import { useEpisode } from "./use-episode";
 
@@ -36,8 +39,8 @@ function stopAhead(data: EpisodeResponse, stop: ShellStop): StopId | undefined {
 
 /**
  * Video çatısı (F16, ekran 08–11): başlık ve durak çizgisi, tek yoklayıcı, bekleme ve hata hâlleri. Yeni ekranı olan durak
- * (Senaryo, Önizleme, Bitti, Ayrıntı) kendini çizer; olmayanlar eski sekmeyi bu çatının içinde gösterir (Kadro F18,
- * Kurgu, film ve YouTube F21).
+ * kendini çizer (Senaryo, Kurgu, film, Analiz, Short seçimi, Önizleme, Bitti, Ayrıntı); Kadro durağı F18'e kadar eski
+ * sekmeyi bu çatının içinde gösterir.
  */
 export function VideoShell({ id, stop, projectName, projectId }: { id: string; stop: ShellStop; projectName?: string; projectId?: string }) {
   const { t } = useI18n();
@@ -90,17 +93,19 @@ export function VideoShell({ id, stop, projectName, projectId }: { id: string; s
   const openScene = (sceneId: string) => router.push(videoStopHref(id, scriptStop, { scene: sceneId }));
   const inspectIssue = (picked: QualityIssue) => { sessionStorage.setItem(ISSUE_KEY(id), JSON.stringify(picked)); router.push(videoStopHref(id, "preview")); };
   const ready = data.panel === panel;
-  const legacy = (body: React.ReactNode) => <main className="mx-auto max-w-[1360px] px-6 pt-7 pb-10 max-[1100px]:px-4"><section className="card min-w-0 p-5">{body}</section></main>;
 
   let body: React.ReactNode;
   if (!ready) body = <p className="mx-auto max-w-[1360px] px-6 pt-7 text-kit-soft">{t("common.loading")}</p>;
   else if (stop === "details") body = <Details data={data} busy={busy} act={act} />;
-  else if (stop === "script" && kind === "topic") body = <ScriptStop data={data} busy={busy} act={act} focusScene={scene} />;
-  else if (stop === "script" || stop === "edit") body = legacy(<ScriptTab data={data} busy={busy} act={act} focusScene={scene ? { id: scene, seq: 1 } : undefined} />);
-  else if (stop === "cast") body = legacy(<ConceptTab data={data} busy={busy} act={act} />);
+  else if (stop === "script" || stop === "edit") {
+    const Text = kind === "footage" ? EditStop : kind === "film" ? FilmStop : ScriptStop;
+    body = <Text key={id} data={data} busy={busy} act={act} focusScene={scene} />;
+  }
+  else if (stop === "cast") body = <main className="mx-auto max-w-[1360px] px-6 pt-7 pb-10 max-[1100px]:px-4"><section className="card min-w-0 p-5"><ConceptTab data={data} busy={busy} act={act} /></section></main>;
   else if (stop === "preview") body = <PreviewStop key={id} data={data} busy={busy} act={act} issue={issue} onScene={openScene} doneHref={videoStopHref(id, "done")} projectId={projectId} />;
   else if (stop === "done") body = <DoneStop key={id} data={data} busy={busy} act={act} projectId={projectId} onInspect={inspectIssue} onScene={openScene} />;
-  else body = legacy(<YoutubeTab data={data} busy={busy} act={act} />);
+  else if (stop === "analysis") body = <AnalysisStop data={data} />;
+  else body = <ShortsStop key={id} data={data} busy={busy} act={act} />;
 
   return (
     <div className="min-h-full bg-kit-ground text-kit text-kit-text">

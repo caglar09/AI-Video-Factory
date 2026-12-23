@@ -94,11 +94,13 @@ export function StopStatus({ data, busy, act, detailsHref, onSeeShots }: { data:
     );
   }
   if (status.status === "idle") {
+    // YouTube analizinde senaryo yoktur: yarım analiz "Devam et" ile sürer (senaryoda durmak analizi bitirmezdi).
+    const resume = Boolean(state.script || state.input.youtube);
     return (
       <Frame>
         <Kart part="durak-durumu">
-          <p>{state.script ? t("video-stops.live.idle") : t("video-stops.live.noScript")}</p>
-          <div><Dugme size={40} look="primary" busy={busy} onClick={() => void act(state.script ? { type: "resume" } : { type: "generate-script" })}>{t(state.script ? "video-stops.live.resume" : "video-stops.live.writeScript")}</Dugme></div>
+          <p>{resume ? t("video-stops.live.idle") : t("video-stops.live.noScript")}</p>
+          <div><Dugme size={40} look="primary" busy={busy} onClick={() => void act(resume ? { type: "resume" } : { type: "generate-script" })}>{t(resume ? "video-stops.live.resume" : "video-stops.live.writeScript")}</Dugme></div>
         </Kart>
       </Frame>
     );
