@@ -1,12 +1,10 @@
 // @vitest-environment happy-dom
-// Sonuç ekranı incelemesi ve model seçicinin seyrek yolları (yeni arayüz kapsam tamamlaması).
+// Sonuç ekranı incelemesi ve model kataloğunun seyrek yolları (yeni arayüz kapsam tamamlaması).
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OpenAiProviderConfig } from "@ys/core/openai-providers";
 import { GameReviewGrid } from "../../src/app/library/[itemId]/game-review.tsx";
 import { ResultView } from "../../src/app/library/[itemId]/result-view.tsx";
 import type { GameReview, ResultData } from "../../src/app/library/[itemId]/result-types.ts";
-import { pickerOptions } from "../../src/app/models/model-picker.tsx";
 import { useCatalog } from "../../src/app/models/use-catalog.ts";
 import { json, renderIn, tr } from "./fixtures.tsx";
 
@@ -70,13 +68,7 @@ describe("GameReviewGrid seyrek yolları", () => {
   });
 });
 
-describe("model seçici ve katalog", () => {
-  it("yalnız kullanılabilir, sohbet modeli olan OpenAI uyumlu servisler listelenir", () => {
-    const provider = (over: object) => ({ id: "p", label: "Yerel", enabled: true, billing: { kind: "local" }, capabilities: { chat: true }, models: { chat: ["m"] }, ...over }) as unknown as OpenAiProviderConfig;
-    const list = [provider({}), provider({ id: "off", enabled: false }), provider({ id: "nochat", capabilities: {} }), provider({ id: "empty", models: {} }), provider({ id: "none", models: { chat: [] } })];
-    expect(pickerOptions([], "Claude", list, [])).toEqual([{ value: "openai:p:m", label: "m", group: "Yerel" }]);
-  });
-
+describe("model kataloğu", () => {
   it("katalog okunamazsa hata verir; ilk değer verilmişse istemez", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
     let seen: ReturnType<typeof useCatalog> | undefined;

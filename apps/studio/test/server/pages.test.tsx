@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalizedError, msg, type Text } from "@ys/core/messages";
 import { QUALITY_GATE } from "@ys/core/rules";
 import type { CostEntry, ProviderAdapter, Quota } from "@ys/media-gateway";
-import { acquireLock, acquireLockForKey, addGalleryItem, CharacterRepository, ProjectRepo, saveLessons, saveModelSettings, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { acquireLock, acquireLockForKey, addGalleryItem, CharacterRepository, ProjectRepo, saveLessons, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 import { formatters, translator } from "../../src/lib/i18n.ts";
 import { fakeProvider } from "./fakes.ts";
@@ -133,7 +133,7 @@ vi.mock("../../src/app/dev-tools/dev-tools-panel", () => ({
     <div data-tools={tools.map((t) => t.id).join("|")} data-status={initial.map((s) => s.id).join("|")} data-job={JSON.stringify(initialJob)} />
   ),
 }));
-vi.mock("../../src/app/models/models-form", () => ({ ModelsForm: ({ initial }: { initial: object }) => <div data-models={JSON.stringify(initial)} /> }));
+vi.mock("../../src/app/settings/models/routing-view", () => ({ RoutingView: () => <div data-routing-view="" /> }));
 vi.mock("../../src/app/projects/projects-view", () => ({
   ProjectsView: ({ projects, inbox, pending, morePending, oldVideos }: { projects: { project: { id: string }; images: unknown[] }[]; inbox: { project: { id: string }; running: number } | null; pending: { id: string; card: string }[]; morePending: number; oldVideos: number }) => (
     <div
@@ -815,11 +815,8 @@ describe("Karakter detayı", () => {
 });
 
 describe("Ayarlar sayfaları (/settings/*)", () => {
-  it("Görev modelleri kayıtlı seçimleri forma verir", async () => {
-    await saveModelSettings(fake.store, { screenwriter: "claude-haiku-5-5" });
-    const h = await html(TaskModelsPage());
-    expect(h).toContain(`data-models="{&quot;screenwriter&quot;:&quot;claude-haiku-5-5&quot;}"`);
-    expect(text(h)).toContain("Görev modelleri");
+  it("Görev modelleri sayfası yeni ekranı çizer", async () => {
+    expect(await html(TaskModelsPage())).toBe('<div data-routing-view=""></div>');
   });
 
   it("Bağlantılar adresteki servisi, programları ve bugünkü durumu ekrana verir; /settings oraya yönlenir", async () => {
