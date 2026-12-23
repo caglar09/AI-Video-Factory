@@ -11,6 +11,8 @@ import type { MessageKey } from "../../../lib/i18n";
 import { characterHref, projectHref, resultHref, studioHref, toolHref, videoStopHref, workDetailHref } from "../../../lib/routes";
 import { workErrorSummaryText } from "../../../lib/work-failure";
 import { withReturn } from "../../../lib/return-to";
+import { Dugme } from "../../../ui/kit/button";
+import { Pencere } from "../../../ui/kit/dialog";
 import { Menu } from "../../../ui/kit/menu";
 import type { CustomStyleOption, StyleSamples } from "../../../ui/kit/style-picker";
 import { useI18n } from "../../locale-provider";
@@ -36,6 +38,8 @@ export function ProjectView({ detail, initialKind, next, characters = [], videos
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<"cover" | "delete">();
+  const [removing, setRemoving] = useState<{ id: string; projectId: string; title: string }>();
+  const [removeError, setRemoveError] = useState("");
   const pending = works.filter(({ work, status }) => status.status === "waiting" || status.status === "error" || status.status === "stalled" || Boolean(work.stoppedAt))
     // Ekran 13: önce onay bekleyenler, sonra yarım kalanlar.
     .sort((a, b) => Number(a.status.status !== "waiting" || Boolean(a.work.stoppedAt)) - Number(b.status.status !== "waiting" || Boolean(b.work.stoppedAt)));
@@ -58,6 +62,19 @@ export function ProjectView({ detail, initialKind, next, characters = [], videos
       if (!response.ok) throw new Error(body.error ?? t("common.actionFailed"));
       setEditing(false); router.refresh();
     } catch (reason) { setError(reason instanceof Error ? reason.message : t("common.actionFailed")); }
+    finally { setBusy(false); }
+  }
+  /** Kütüphane'deki silmeyle aynı istek: video, dosyaları ve bölümü birlikte gider. */
+  async function removeVideo() {
+    const { id, projectId } = removing!;
+    setBusy(true); setRemoveError("");
+    try {
+      const response = await fetch("/api/jobs/hub", { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ items: [{ id, projectId }], done: true }) });
+      const body = await response.json() as { error?: string; results?: { ok: boolean; error?: string }[] };
+      const result = body.results?.[0];
+      if (!response.ok || !result?.ok) throw new Error(result?.error ?? body.error ?? t("common.actionFailed"));
+      setRemoving(undefined); router.refresh();
+    } catch (reason) { setRemoveError((reason as Error).message); }
     finally { setBusy(false); }
   }
   const label = (value: WorkKindId) => t(`work.kind.${value}.title` as MessageKey);
@@ -101,12 +118,12 @@ export function ProjectView({ detail, initialKind, next, characters = [], videos
               const preview = videos[work.id];
               const stopped = status.status === "error" || status.status === "stalled" || Boolean(work.stoppedAt);
               const waiting = status.status === "waiting" && !stopped;
-              return <Link key={work.id} href={href ?? workDetailHref(work.projectId, work.id)} className={CARD}>
+              return <div key={work.id} className="relative"><Link href={href ?? workDetailHref(work.projectId, work.id)} className={`${CARD} h-full`}>
                 <span className="block h-[200px] overflow-hidden bg-kit-field">{preview?.image ? <img className="size-full object-cover" src={`/api/assets/${preview.image}`} alt="" /> : preview?.text ? <span className="line-clamp-6 p-5 text-[15px]/[24px]">{preview.text}</span> : <span className="flex size-full items-center justify-center text-kit-soft">{label("video")}</span>}</span>
                 <Alt title={title} tone={waiting ? "text-kit-accent" : stopped ? "text-kit-red" : undefined} sub={episodeDeleted ? t("projects.detail.episodeDeleted")
                   : waiting ? t(`projects.pending.${status.gate === "script" || status.gate === "concept" || status.gate === "preview" || status.gate === "cost" ? status.gate : "other"}`)
                     : stopped ? t("projects.detail.cardStopped", { kind: label("video") }) : t("projects.detail.cardSub", { kind: label("video"), when: when(work.createdAt) })} />
-              </Link>;
+              </Link><div className="absolute right-2 top-2"><Menu label={t("projects.card.more", { name: title })} items={[{ label: t("library-view.delete"), danger: true, onSelect: () => { setRemoveError(""); setRemoving({ id: work.id, projectId: work.projectId, title }); } }]} /></div></div>;
             })}
             {shownCharacters.map((character) => {
               const stopped = pending.some(({ work, status }) => work.kind === "character" && work.input.characterId === character.id && status.status !== "waiting");
@@ -133,6 +150,13 @@ export function ProjectView({ detail, initialKind, next, characters = [], videos
       </div>
       {!inbox && <aside data-part="yan-panel" className="min-w-0"><ProjectDefaults projectId={project.id} stylePackId={project.defaultStylePackId} characterIds={project.defaultCharacterIds} defaults={project.defaults} characters={characters} picked={picked} samples={samples} customs={customs} newCharacterHref={withReturn(toolHref("character"), { target: { kind: "project", id: project.id }, project: project.id })} /></aside>}
     </div>
+    {removing && <Pencere open title={t("library-view.delete.title")} sub={t("library-view.delete.sub", { name: removing.title })} onClose={() => setRemoving(undefined)}>
+      {removeError && <p role="alert" className="text-kit-red">{t("library-view.delete.failed", { reason: removeError })}</p>}
+      <div className="flex justify-end gap-2">
+        <Dugme look="ghost" onClick={() => setRemoving(undefined)}>{t("library-view.cancel")}</Dugme>
+        <Dugme look="primary" busy={busy} onClick={() => void removeVideo()}>{t("library-view.delete.confirm")}</Dugme>
+      </div>
+    </Pencere>}
     <ProjectCoverDialog open={dialog === "cover"} projectId={project.id} current={project.cover} onClose={() => setDialog(undefined)} onSaved={() => { setDialog(undefined); router.refresh(); }} />
     <ProjectDeleteDialog open={dialog === "delete"} projectId={project.id} projectName={name} initialImpact={detail.impact} onClose={() => setDialog(undefined)} onDeleted={() => { router.push("/projects"); router.refresh(); }} />
   </div>;

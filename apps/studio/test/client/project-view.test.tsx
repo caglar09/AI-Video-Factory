@@ -207,3 +207,41 @@ it("lists waiting stops before half-done ones and drops the title's last full st
   expect(rows[0]).toContain("Rüya");
   expect(rows[1]).toBe("Akşam ışığı yarım kaldı");
 });
+
+it("video kartından onayla siler; sunucunun reddi pencerede kalır", async () => {
+  const api = vi.fn(async (_url: string, _init?: RequestInit) => json({ results: [{ ok: false, error: "İş sürüyor." }] }));
+  vi.stubGlobal("fetch", api);
+  renderIn(<ProjectView detail={detail} />);
+  const open = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Hikâye için diğer işlemler" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sil" }));
+  };
+  open();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Vazgeç" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(api).not.toHaveBeenCalled();
+
+  open();
+  fireEvent.click(screen.getByRole("button", { name: "Kapat" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  open();
+  fireEvent.click(screen.getByRole("button", { name: "Videoyu sil" }));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Silinemedi: İş sürüyor."));
+  expect(api).toHaveBeenCalledWith("/api/jobs/hub", expect.objectContaining({ method: "DELETE", body: JSON.stringify({ items: [{ id: "v1", projectId: "p1" }], done: true }) }));
+  expect(router.refresh).not.toHaveBeenCalled();
+
+  // Sonuçsuz yanıtlar: sunucu iletisi, o da yoksa genel cümle.
+  vi.stubGlobal("fetch", vi.fn(async () => json({ error: "offline" }, 500)));
+  fireEvent.click(screen.getByRole("button", { name: "Videoyu sil" }));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Silinemedi: offline"));
+  vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
+  fireEvent.click(screen.getByRole("button", { name: "Videoyu sil" }));
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/^Silinemedi: (?!offline)/));
+
+  vi.stubGlobal("fetch", vi.fn(async () => json({ results: [{ ok: true }] })));
+  fireEvent.click(screen.getByRole("button", { name: "Videoyu sil" }));
+  await waitFor(() => expect(router.refresh).toHaveBeenCalled());
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
