@@ -46,8 +46,8 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 | Where | Button (EN) | What it triggers |
 |---|---|---|
 | Script stop | *Script is good, go to the cast* | Saves any unsaved scene text first, then approves the script; casting and drawing start |
-| Script stop | *Rewrite with the note* (note box beside the scenes) | Rewrites the script from the current text with the note; asks first when hand edits would be lost; the script must be approved again |
-| Script stop | *Language* select | Asks first, then rewrites the script in the new language (story kept); script approval and later steps reopen |
+| Script stop | *Rewrite with the note* (note box beside the scenes), *Rewrite with sources* (under *Sources, pronunciation and voice check*) | Rewrites the script, with the note from the current text; asks first when hand edits, approvals or finished steps would be lost; the script must be approved again |
+| Script stop | *Language* select | Asks first, then rewrites the script in the new language (story kept). Closed once the script is approved, so a finished video never loses its approvals and paid steps; *Reopen the script* opens it again, otherwise start a new video |
 | Script stop, approved | *Reopen the script* | Takes back the script approval while the cast is not approved |
 | Cast stop | *Concept OK → Produce the video* | Approves drawings; voice-over, shots, frames, timeline run |
 | Preview stop | *Approve and render* (or *Approve anyway and render* when scenes are below the 8 bar) | Starts the render |

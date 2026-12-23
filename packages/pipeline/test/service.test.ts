@@ -208,6 +208,14 @@ describe("@ys/pipeline/service edge cases", () => {
     await dispatchEpisodeAction(deps, created.id, { type: "set-lang", lang: "en" });
     expect((await repo.load(created.id)).input.lang).toBe("en");
     expect(startJob).toHaveBeenCalledExactlyOnceWith(created.id, "job.script", ["episode", "run", created.id, "--until", "script"]);
+    // Onaydan sonra dil kilitli: onay durur, iş başlamaz.
+    startJob.mockClear();
+    await repo.update(created.id, (s) => { s.approvals = { script: "t", concept: "t" }; });
+    await expect(dispatchEpisodeAction(deps, created.id, { type: "set-lang", lang: "de" })).rejects.toThrow("dil değişmez");
+    const kept = await repo.load(created.id);
+    expect(kept.input.lang).toBe("en");
+    expect(kept.approvals).toEqual({ script: "t", concept: "t" });
+    expect(startJob).not.toHaveBeenCalled();
   });
 
   it("handles non-Error failures during create rollback and delete load", async () => {

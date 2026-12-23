@@ -55,6 +55,10 @@ export const STOP_LABELS: Record<StopId, MessageKey> = {
 /** Dil seçiminin listesi; çekirdekteki `VIDEO_PROJECT_LANGS` ile aynı olduğunu test denetler (istemci çekirdek kökünü almaz). */
 export const SCRIPT_LANGS = ["tr", "en", "es", "pt-BR", "de", "fr", "ar", "hi", "ja", "id"] as const;
 
+/** Senaryo onaylandıktan (ya da sonraki bir aşama bittikten) sonra dil değişmez: pipeline'daki `langLocked`'ın istemci kopyası. */
+export const langLocked = (state: Pick<EpisodeState, "approvals" | "done">): boolean =>
+  Boolean(state.approvals?.script) || STOPS.topic.slice(1).some((stop) => stop.stages.some((stage) => state.done[stage]));
+
 export function videoKindOf(input: Pick<EpisodeInput, "footage" | "motion" | "youtube">): VideoKind {
   return input.youtube ? "youtube" : input.footage ? "footage" : input.motion ? "film" : "topic";
 }

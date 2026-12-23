@@ -122,8 +122,8 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 | Where | Button (EN) | What it triggers |
 |---|---|---|
 | Script stop | *Script is good, go to the cast* | Saves any unsaved scene text first, then approves the script; casting and drawing start |
-| Script stop | *Rewrite with the note* (note box beside the scenes) | Rewrites the script from the current text with the note; asks first when hand edits would be lost; the script must be approved again |
-| Script stop | *Language* select | Asks first, then rewrites the script in the new language (story kept); script approval and later steps reopen |
+| Script stop | *Rewrite with the note* (note box beside the scenes), *Rewrite with sources* (under *Sources, pronunciation and voice check*) | Rewrites the script, with the note from the current text; asks first when hand edits, approvals or finished steps would be lost; the script must be approved again |
+| Script stop | *Language* select | Asks first, then rewrites the script in the new language (story kept). Closed once the script is approved, so a finished video never loses its approvals and paid steps; *Reopen the script* opens it again, otherwise start a new video |
 | Script stop, approved | *Reopen the script* | Takes back the script approval while the cast is not approved |
 | Cast stop | *Concept OK → Produce the video* | Approves drawings; voice-over, shots, frames, timeline run |
 | Preview stop | *Approve and render* (or *Approve anyway and render* when scenes are below the 8 bar) | Starts the render |
@@ -503,7 +503,7 @@ pnpm ys photo|character|game-asset approve-cost <project> <work>
 pnpm ys episode select <id> c1=2           # pick concept candidate
 pnpm ys episode preview <id>               # test frames from the selected references
 pnpm ys episode rewrite-script <id> [--note "…"]   # script with sources (Claude); a note goes to the screenwriter, the current text is the starting point, approval and hand edits are dropped
-pnpm ys episode set-lang <id> <lang>      # rewrites the script in another language (story and hand-written pronunciations kept); script approval and everything after it reopen
+pnpm ys episode set-lang <id> <lang>      # rewrites the script in another language (story and hand-written pronunciations kept) and stops at the script gate; refused once the script is approved
 pnpm ys episode shorts <id> --candidates c1,c2 [--review] [--no-music]
 pnpm ys episode audit|audit-voice|compare-style <id>   # free audits of existing output
 pnpm ys lessons [--curate]
@@ -587,7 +587,7 @@ Start from the **Jobs** page (`/jobs`): it lists every job with its status and r
 | 429 / 5-hour usage limit | Agent quota exhausted. A review where every batch failed is "unreviewed" (`err.review.unreviewed`): wait for quota and rerun; the stage stays open |
 | Render waits though preview looks fine | Scenes below the 8 bar or unreviewed frames: list under *shots.below*; re-create them or *Approve anyway* |
 | Final review "incomplete" | Missed frames get one more pass; rerun the review stage |
-| Script in the wrong language / names mispronounced | Episode language is fixed at creation; use the pronunciation dictionary and rerun voice |
+| Script in the wrong language / names mispronounced | Language can change only until the script is approved (*Language* on the Script stop, `set-lang`); after that start a new video. For names use the pronunciation dictionary and rerun voice |
 | Words on screen cut by subtitle band | Intended zones: top-left info card, name tags near heads, captions bottom (vertical safe zone 250/420 px) |
 | Drawing keeps failing the gate | Reject with a note, or turn Reality check off for stylised subjects (accepts fidelity-only failures) |
 | Budget stops media | Cap reached; raise the cap or switch to vector. Agent calls never stop for budget |

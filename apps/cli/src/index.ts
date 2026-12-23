@@ -132,7 +132,8 @@ Komutlar:
                                     kaynaklarla yalnız senaryoyu yeniden yaz (Claude kullanımı); --note ile mevcut
                                     senaryodan başlar ve notu uygular, onaylar yeniden açılır
   episode set-lang <id> <dil>       dili değiştir (tr, en, es, pt-BR, de, fr, ar, hi, ja, id): hikâye kalır, senaryo yeni
-                                    dilde yazılır ve senaryo onayında durur; elle anlatım düzeltmeleri gider
+                                    dilde yazılır ve senaryo onayında durur; elle anlatım düzeltmeleri gider;
+                                    senaryo onaylandıktan sonra dil değişmez
   episode approve <id> script|concept|preview
   episode approve-cost <id>          sınırsız bölümde sorulan ücretli tutarı onaylar
   photo|character|game-asset approve-cost <proje> <iş>

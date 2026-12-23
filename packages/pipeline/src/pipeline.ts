@@ -672,7 +672,7 @@ export class EpisodePipeline {
     } finally { await release(); }
   }
 
-  /** Videonun dilini değiştirir (CLI `episode set-lang`): hikâye kalır, senaryo yeni dilde yazılır, senaryo onayında durulur. */
+  /** Videonun dilini değiştirir (CLI `episode set-lang`): hikâye kalır, senaryo yeni dilde yazılır, senaryo onayında durulur. Onaydan sonra reddeder. */
   async setLang(id: string, lang: string, signal?: AbortSignal): Promise<EpisodeState> {
     const release = await acquireLock(this.deps.store, id);
     try {

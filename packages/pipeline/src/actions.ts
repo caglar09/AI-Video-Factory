@@ -283,14 +283,23 @@ export function setScriptNote(state: EpisodeState, note: unknown): void {
 export const SCRIPT_NOTE_MAX = 600;
 
 /**
- * Videonun dilini değiştirir: hikâye kalır, senaryo ve sonrası yeniden açılır, onaylar kalkar. Eski dilin sesi, ajanın
- * bulduğu okunuşlar ve elle anlatım düzeltmeleri gider; elle yazılan okunuşlar (`pronunciationOverrides`) korunur.
- * Dil aynıysa hiçbir şey değişmez ve false döner (çağıran yeniden yazma işi açmaz).
+ * Dil senaryo onayına kadar değişir. Onaydan sonra (ya da otomatik onaylı ve onay kaydı olmayan eski videoda sonraki bir
+ * aşama bittiyse) kilitlidir: yoksa bitmiş videoda tek seçim onayları siler, ücretli adımlar baştan yapılırdı. Senaryoyu
+ * yeniden açmak (`revokeApproval`) kilidi de açar. İstemci kopyası: Stüdyo `lib/stops.ts` `langLocked`.
+ */
+export const langLocked = (state: Pick<EpisodeState, "approvals" | "done">): boolean =>
+  Boolean(state.approvals?.script) || STAGES.slice(STAGES.indexOf("script") + 1).some((stage) => state.done[stage]);
+
+/**
+ * Videonun dilini değiştirir (yalnız senaryo onayına kadar, `langLocked`): hikâye kalır, senaryo yeniden yazılmak üzere
+ * açılır. Eski dilin sesi, ajanın bulduğu okunuşlar ve elle anlatım düzeltmeleri gider; elle yazılan okunuşlar
+ * (`pronunciationOverrides`) korunur. Dil aynıysa hiçbir şey değişmez ve false döner (çağıran yeniden yazma işi açmaz).
  */
 export function setLang(state: EpisodeState, lang: unknown): boolean {
   if (!plansShots(state.input)) throw new LocalizedError(msg("err.action.plainOnly"));
   if (typeof lang !== "string" || !(VIDEO_PROJECT_LANGS as readonly string[]).includes(lang)) throw new LocalizedError(msg("err.action.badLang"));
   if (state.input.lang === lang) return false;
+  if (langLocked(state)) throw new LocalizedError(msg("err.action.langLocked"));
   state.input.lang = lang;
   state.approvals = {};
   for (const key of ["waitingFor", "costRequest", "scriptDraft", "scriptNote", "narrationEdit", "voice", "voiceProviderId", "voiceSalt", "pronunciations", "pronunciationPlan", "lastError"] as const) delete state[key];

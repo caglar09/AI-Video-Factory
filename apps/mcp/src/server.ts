@@ -1097,7 +1097,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
   server.registerTool(
     "episode_set_lang",
     {
-      description: "Change a topic video's language via dispatchEpisodeAction: the story stays, the script is written again in the new language and the run stops at the script gate. Approvals, the old voice and manual narration edits are dropped; manual pronunciations stay. Same language: nothing changes.",
+      description: "Change a topic video's language via dispatchEpisodeAction: the story stays, the script is written again in the new language and the run stops at the script gate. Works only until the script is approved; after that it is refused and nothing changes. Manual narration edits are dropped; manual pronunciations stay. Same language: nothing changes.",
       inputSchema: {
         episodeId: z.string(),
         lang: z.enum(VIDEO_PROJECT_LANGS),

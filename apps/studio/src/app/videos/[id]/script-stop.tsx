@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { langWordsPerMinute } from "@ys/core/rules";
 import type { EstimateRow } from "@ys/pipeline/light";
 import type { Locale } from "../../../lib/i18n";
-import { SCRIPT_LANGS } from "../../../lib/stops";
+import { langLocked, SCRIPT_LANGS } from "../../../lib/stops";
 import { videoStopHref } from "../../../lib/routes";
 import { unpricedRows } from "../../../lib/limit";
 import type { EpisodeResponse } from "../../../lib/types";
@@ -25,7 +25,7 @@ import { VoiceAuditCard } from "../../episodes/[id]/voice-audit-card";
 
 type State = EpisodeResponse["state"];
 type Scene = NonNullable<State["script"]>["scenes"][number];
-type Ask = { kind: "note" } | { kind: "lang"; lang: string };
+type Ask = { kind: "note" | "sources" } | { kind: "lang"; lang: string };
 
 const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
 /** Sahnenin süresi: okunmuşsa sesin süresi, değilse dilin konuşma hızından tahmin (senaristin bütçesiyle aynı tablo). */
@@ -101,7 +101,12 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
   const { state } = data;
   const scenes = state.script?.scenes ?? [];
   const locked = isApproved(state, "script");
+  const canReopen = Boolean(state.approvals?.script && !state.approvals.concept && !state.input.autoApprove);
+  // Senaryonun ardından iş yapılmış ya da onay verilmiş: dil sabit, baştan yazma da önce sorar.
+  const settled = langLocked(state);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // Baştan yazma başlayınca artar: satırlar boş taslakla yeniden kurulur, eski metin yeni senaryonun üstüne yazılmaz.
+  const [round, setRound] = useState(0);
   const [approving, setApproving] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [ask, setAsk] = useState<Ask>();
@@ -150,13 +155,22 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
   };
   const confirm = (request: Ask) => new Promise<boolean>((resolve) => { answer.current = resolve; setAsk(request); });
   const close = (ok: boolean) => { setAsk(undefined); answer.current?.(ok); answer.current = undefined; };
+  const dropDrafts = () => { setDrafts({}); setRound((n) => n + 1); };
   const rewrite = async (note: string) => {
-    if (edits > 0 && !(await confirm({ kind: "note" }))) return false;
-    return (await act({ type: "rewrite-script", note })) ? undefined : false;
+    if ((edits > 0 || settled) && !(await confirm({ kind: "note" }))) return false;
+    const ok = await act({ type: "rewrite-script", note });
+    if (ok) dropDrafts();
+    return ok;
+  };
+  const rewriteFromSources = async () => {
+    if ((edits > 0 || settled) && !(await confirm({ kind: "sources" }))) return false;
+    const ok = await act({ type: "rewrite-script" });
+    if (ok) dropDrafts();
+    return ok;
   };
   const changeLang = async (lang: string) => {
     if (lang === state.input.lang || !(await confirm({ kind: "lang", lang }))) return;
-    await act({ type: "set-lang", lang });
+    if (await act({ type: "set-lang", lang })) dropDrafts();
   };
 
   const total = scenes.reduce((n, scene) => n + sceneSeconds(state, scene), 0);
@@ -166,7 +180,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
   const quota = data.quota;
   const quotaLeft = quota ? quota.quota.limit - quota.quota.used : 0;
   const heading = !state.script ? "video-stops.script.emptyTitle" : locked ? "video-stops.script.lockedTitle" : "video-stops.script.title";
-  const sub = !state.script ? (busy ? "video-stops.script.writing" : "video-stops.script.none") : locked ? "video-stops.script.lockedSub" : "video-stops.script.sub";
+  const sub = !state.script ? (busy ? "video-stops.script.writing" : "video-stops.script.none") : locked ? (canReopen ? "video-stops.script.lockedSub" : "video-stops.script.approvedSub") : "video-stops.script.sub";
 
   return (
     <>
@@ -189,6 +203,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                     <Placeholder index={index} palette={state.style?.palette} />
                     <div className="min-w-0 flex-[1_1_280px]">
                       <YerindeMetin
+                        key={round}
                         id={`sahne${index}`}
                         part={index === 0 ? "sahne-metni" : undefined}
                         label={t("video-stops.script.scene", { n: index + 1 })}
@@ -218,7 +233,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                 <h2 className="text-[16px]/[23px] font-semibold">{t("video-stops.script.lockedCard")}</h2>
                 <p className="text-kit-soft">{t("video-stops.script.stats", { n: scenes.length, sec: total })}</p>
                 <Dugme look="primary" size={48} full href={videoStopHref(state.id, "cast")}>{t("video-stops.script.toCast")}</Dugme>
-                {state.approvals?.script && !state.approvals.concept && !state.input.autoApprove && <Dugme size={44} full busy={busy} onClick={() => void act({ type: "revoke-script" })}>{t("video-stops.script.reopen")}</Dugme>}
+                {canReopen && <Dugme size={44} full busy={busy} onClick={() => void act({ type: "revoke-script" })}>{t("video-stops.script.reopen")}</Dugme>}
               </Kart>
             )
             : (
@@ -249,10 +264,13 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
               )}
               {quota && <p className={`text-kit-small ${quotaLeft >= quota.needed ? "text-kit-soft" : "text-kit-red"}`}>{t(quotaLeft >= quota.needed ? "video-stops.voice.quota" : "video-stops.voice.quotaShort", { left: fmt.number(Math.max(0, quotaLeft)), needed: fmt.number(quota.needed) })}</p>}
             </div>
-            <SecimKutusu label={t("video-stops.lang.label")} value={state.input.lang} disabled={busy} onChange={(value) => void changeLang(value)}>
-              {!(SCRIPT_LANGS as readonly string[]).includes(state.input.lang) && <option value={state.input.lang}>{languageName(state.input.lang, locale)}</option>}
-              {SCRIPT_LANGS.map((lang) => <option key={lang} value={lang}>{languageName(lang, locale)}</option>)}
-            </SecimKutusu>
+            <div className="flex flex-col gap-2">
+              <SecimKutusu label={t("video-stops.lang.label")} value={state.input.lang} disabled={busy || settled} onChange={(value) => void changeLang(value)}>
+                {!(SCRIPT_LANGS as readonly string[]).includes(state.input.lang) && <option value={state.input.lang}>{languageName(state.input.lang, locale)}</option>}
+                {SCRIPT_LANGS.map((lang) => <option key={lang} value={lang}>{languageName(lang, locale)}</option>)}
+              </SecimKutusu>
+              {settled && <p className="text-kit-small text-kit-soft">{t(canReopen ? "video-stops.lang.reopenFirst" : "video-stops.lang.fixed")}</p>}
+            </div>
           </Kart>
           {state.story && (
             <details className="rounded-[18px] border border-kit-line bg-kit-card p-5">
@@ -273,7 +291,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
           <details className="rounded-[18px] border border-kit-line bg-kit-card p-5 text-kit">
             <summary className="kit-focus cursor-pointer rounded font-medium">{t("video-stops.script.sources")}</summary>
             <div className="mt-4 grid gap-5">
-              <ResearchPanel key={state.id} id={state.id} busy={busy} scenes={scenes} onRewrite={state.story ? () => act({ type: "rewrite-script" }) : undefined} />
+              <ResearchPanel key={state.id} id={state.id} busy={busy} scenes={scenes} onRewrite={state.story ? rewriteFromSources : undefined} />
               <VoiceAuditCard key={`voice-${state.id}`} state={state} busy={busy} act={act} />
               <PronunciationPanel key={`pronunciation-${state.id}`} id={state.id} busy={busy} version={JSON.stringify([state.pronunciationOverrides, state.pronunciationPlan, state.voice, state.script])} />
             </div>
@@ -282,9 +300,10 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
       )}
 
       {ask && (
-        <Pencere open title={ask.kind === "lang" ? t("video-stops.confirm.langTitle", { lang: languageName(ask.lang, locale) }) : t("video-stops.confirm.noteTitle")} size="small" onClose={() => close(false)} part="onay-penceresi">
+        <Pencere open title={ask.kind === "lang" ? t("video-stops.confirm.langTitle", { lang: languageName(ask.lang, locale) }) : t(ask.kind === "note" ? "video-stops.confirm.noteTitle" : "video-stops.confirm.sourcesTitle")} size="small" onClose={() => close(false)} part="onay-penceresi">
           <div className="flex flex-col gap-4">
             {edits > 0 && <p>{t("video-stops.confirm.edits", { n: edits })}</p>}
+            {settled && <p>{t("video-stops.confirm.approvals")}</p>}
             {ask.kind === "lang" && !knownVoice && <p className="text-kit-soft">{t("video-stops.confirm.voice", { lang: languageName(ask.lang, locale) })}</p>}
             {ask.kind === "lang" && edits === 0 && <p className="text-kit-soft">{t("video-stops.confirm.langBody")}</p>}
             <div className="flex flex-wrap gap-2">

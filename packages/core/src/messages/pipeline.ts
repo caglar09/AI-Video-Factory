@@ -479,6 +479,10 @@ export const PIPELINE_MESSAGES = {
     en: "This works only for a video written from a topic",
   },
   "err.action.badLang": { tr: "Bu dil desteklenmiyor", en: "This language is not supported" },
+  "err.action.langLocked": {
+    tr: "Senaryo onaylandıktan sonra dil değişmez; önce senaryoyu yeniden aç ya da öteki dilde yeni bir video aç",
+    en: "The language can't change after the script is approved; reopen the script first or start a new video in the other language",
+  },
   "err.action.film": {
     tr: "Film sahneleri koddan çizilir, kare yeniden çizilmez: filmi senaryo sekmesinden notla yeniden yazdır",
     en: "Film scenes are drawn by code, there is no frame to redraw: remake the film with a note on the script tab",

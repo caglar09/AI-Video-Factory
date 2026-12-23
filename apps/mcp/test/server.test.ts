@@ -1237,6 +1237,13 @@ describe("apps/mcp server and jobs", () => {
       const same = await conn.client.callTool({ name: "episode_set_lang", arguments: { episodeId: "ep-edit", lang: "de" } });
       expect(same.isError).toBeUndefined();
       expect(children.length).toBe(jobsBefore + 1);
+      // Senaryo onaylandıktan sonra reddeder: dil ve onaylar durur, iş açılmaz
+      await repo.update("ep-edit", (s) => { s.approvals = { script: "t", concept: "t" }; });
+      const locked = await conn.client.callTool({ name: "episode_set_lang", arguments: { episodeId: "ep-edit", lang: "fr" } });
+      expect(locked.isError).toBe(true);
+      expect(locked.structuredContent).toMatchObject({ code: "err.action.langLocked" });
+      expect(await repo.load("ep-edit")).toMatchObject({ approvals: { script: "t", concept: "t" }, input: { lang: "de" } });
+      expect(children.length).toBe(jobsBefore + 1);
 
       // episode_delete render klasörü ve store kayıtlarını siler
       const renderDir = join(rootDir, ".data", "episodes", "ep-edit");

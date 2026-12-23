@@ -13,6 +13,7 @@ import {
   newEpisodeState,
   rejectAsset,
   reuseCharacter,
+  langLocked,
   revokeApproval,
   setLang,
   setMotion,
@@ -274,15 +275,14 @@ describe("senaryo notu ve dil", () => {
   });
   it("dili değiştirir; desteklenmeyen dili ve aynı dili ayırır", () => {
     const state = scripted();
-    state.approvals = { script: "t" };
-    state.done = { style: "t", story: "t", script: "t", cast: "t" };
+    state.done = { style: "t", story: "t", script: "t" };
     state.scriptNote = "eski";
     state.narrationEdit = { id: "e", at: "t", count: 3 };
     state.pronunciationOverrides = { NASA: "nasa" };
     expect(() => setLang(state, "xx")).toThrow("desteklenmiyor");
     expect(() => setLang(state, 7)).toThrow("desteklenmiyor");
     expect(setLang(state, "tr")).toBe(false);
-    expect(state.approvals).toEqual({ script: "t" });
+    expect(state.scriptNote).toBe("eski");
     expect(setLang(state, "pt-BR")).toBe(true);
     expect(state.input.lang).toBe("pt-BR");
     expect(state.approvals).toEqual({});
@@ -290,5 +290,29 @@ describe("senaryo notu ve dil", () => {
     expect(state.scriptNote).toBeUndefined();
     expect(state.narrationEdit).toBeUndefined();
     expect(state.pronunciationOverrides).toEqual({ NASA: "nasa" });
+  });
+  it("senaryo onaylandıktan sonra dil kilitlidir: bitmiş videoda onaylar, ses ve aşamalar olduğu gibi kalır", () => {
+    const state = scripted();
+    state.approvals = { script: "t", concept: "t", preview: "t" };
+    state.done = { style: "t", story: "t", script: "t", cast: "t", concept: "t", voice: "t", render: "t" };
+    state.voice = { s1: { key: "v.mp3" } } as never;
+    const before = structuredClone(state);
+    expect(() => setLang(state, "de")).toThrow("dil değişmez");
+    expect(state).toEqual(before);
+    // Aynı dil onaylı videoda da sorunsuz geçer.
+    expect(setLang(state, "tr")).toBe(false);
+    expect(state).toEqual(before);
+  });
+  it("otomatik onaylı ya da onay kaydı olmayan eski videoda dil, sonraki aşama bitince kilitlenir; yeniden açmak kilidi açar", () => {
+    const state = scripted({ autoApprove: true });
+    state.done = { style: "t", story: "t", script: "t" };
+    expect(langLocked(state)).toBe(false);
+    state.done.cast = "t";
+    expect(langLocked(state)).toBe(true);
+    expect(() => setLang(state, "de")).toThrow("dil değişmez");
+    state.approvals = { script: "t" };
+    revokeApproval(state, "script");
+    expect(langLocked(state)).toBe(false);
+    expect(setLang(state, "de")).toBe(true);
   });
 });

@@ -303,6 +303,76 @@ describe("ScriptStop: note, voice and language", () => {
     other.unmount();
   });
 
+  it("locks the language after the approval and says how to change it", () => {
+    const langBox = () => screen.getByRole("combobox", { name: tr("video-stops.lang.label") }) as HTMLSelectElement;
+    show();
+    expect(langBox().disabled).toBe(false);
+    expect(screen.queryByText(tr("video-stops.lang.fixed"))).toBeNull();
+    expect(screen.queryByText(tr("video-stops.lang.reopenFirst"))).toBeNull();
+    cleanup();
+    // Kadro onaylanmadan senaryo yeniden açılabilir.
+    show({ approvals: { script: "x" } });
+    expect(langBox().disabled).toBe(true);
+    expect(screen.getByText(tr("video-stops.lang.reopenFirst"))).toBeTruthy();
+    expect(screen.getByText(tr("video-stops.script.lockedSub"))).toBeTruthy();
+    cleanup();
+    // Bitmiş videoda yeniden açma yok: dil sabit kalır.
+    show({ approvals: { script: "x", concept: "x", preview: "x" }, done: { cast: "x", render: "x" } as EpisodeState["done"] });
+    expect(langBox().disabled).toBe(true);
+    expect(screen.getByText(tr("video-stops.lang.fixed"))).toBeTruthy();
+    expect(screen.getByText(tr("video-stops.script.approvedSub"))).toBeTruthy();
+  });
+
+  it("drops unsaved text once a rewrite starts, so it can't overwrite the new script", async () => {
+    show();
+    await type(box(1), "Yarım kalan");
+    const lang = screen.getByRole("combobox", { name: tr("video-stops.lang.label") });
+    await act(async () => void fireEvent.change(lang, { target: { value: "en" } }));
+    await click(screen.getByRole("button", { name: tr("video-stops.confirm.yes") }));
+    expect(box(1).value).toBe(script.scenes[0]!.narration);
+    expect(screen.queryByText(tr("video-stops.script.unsaved", { n: 1 }))).toBeNull();
+    await type(box(2), "Yine yarım");
+    fireEvent.change(screen.getByRole("textbox", { name: tr("video-stops.script.noteLabel") }), { target: { value: "Daha kısa" } });
+    await click(screen.getByRole("button", { name: tr("video-stops.script.rewrite") }));
+    await click(screen.getByRole("button", { name: tr("video-stops.confirm.yes") }));
+    expect(box(2).value).toBe(script.scenes[1]!.narration);
+    cleanup();
+    // Sunucu reddederse yazılan metin kaybolmaz.
+    show({}, {}, { result: false });
+    await type(box(1), "Yarım kalan");
+    await act(async () => void fireEvent.change(screen.getByRole("combobox", { name: tr("video-stops.lang.label") }), { target: { value: "en" } }));
+    await click(screen.getByRole("button", { name: tr("video-stops.confirm.yes") }));
+    expect(box(1).value).toBe("Yarım kalan");
+  });
+
+  it("asks before rewriting from the sources when approvals or hand edits would go", async () => {
+    const sources = () => document.querySelector("[data-research]")!;
+    // Bitmiş video: onaylar ve ücretli adımlar gideceği için önce sorar.
+    const finished = show({ approvals: { script: "x", concept: "x", preview: "x" }, done: { cast: "x", render: "x" } as EpisodeState["done"] }, {}, { result: false });
+    await click(sources());
+    expect(screen.getByRole("dialog", { name: tr("video-stops.confirm.sourcesTitle") })).toBeTruthy();
+    expect(screen.getByText(tr("video-stops.confirm.approvals"))).toBeTruthy();
+    await click(screen.getByRole("button", { name: tr("video-stops.confirm.no") }));
+    expect(finished.act).not.toHaveBeenCalled();
+    await click(sources());
+    await click(screen.getByRole("button", { name: tr("video-stops.confirm.yes") }));
+    expect(finished.act).toHaveBeenCalledExactlyOnceWith({ type: "rewrite-script" });
+    cleanup();
+    const edited = show({ narrationEdit: { id: "e", at: "x", count: 2 } });
+    await click(sources());
+    expect(screen.getByText(tr("video-stops.confirm.edits", { n: 2 }))).toBeTruthy();
+    expect(screen.queryByText(tr("video-stops.confirm.approvals"))).toBeNull();
+    await click(screen.getByRole("button", { name: tr("video-stops.confirm.yes") }));
+    expect(edited.act).toHaveBeenCalledExactlyOnceWith({ type: "rewrite-script" });
+    cleanup();
+    // Onay kaydı olmayan eski bitmiş videoda not da sorar.
+    const old = show({ done: { cast: "x", render: "x" } as EpisodeState["done"] });
+    fireEvent.change(screen.getByRole("textbox", { name: tr("video-stops.script.noteLabel") }), { target: { value: "Daha kısa" } });
+    await click(screen.getByRole("button", { name: tr("video-stops.script.rewrite") }));
+    expect(screen.getByRole("dialog", { name: tr("video-stops.confirm.noteTitle") })).toBeTruthy();
+    expect(old.act).not.toHaveBeenCalled();
+  });
+
   it("names languages in the screen language and falls back to the code", () => {
     expect(languageName("en", "en")).toBe("English");
     expect(languageName("not a code!", "en")).toBe("not a code!");

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { REVIEW_RUBRIC, VIDEO_PROJECT_LANGS } from "@ys/core";
-import { GATES, STAGES, type EpisodeState, type Stage } from "@ys/pipeline/light";
-import { currentStop, isStopId, SCRIPT_LANGS, STOP_IDS, STOP_LABELS, STOPS, stopOfStage, stopStatus, stopsOf, videoKindOf, type VideoKind } from "../../src/lib/stops";
+import { GATES, langLocked as pipelineLangLocked, STAGES, type EpisodeState, type Stage } from "@ys/pipeline/light";
+import { currentStop, isStopId, langLocked, SCRIPT_LANGS, STOP_IDS, STOP_LABELS, STOPS, stopOfStage, stopStatus, stopsOf, videoKindOf, type VideoKind } from "../../src/lib/stops";
 
 type Sample = Parameters<typeof currentStop>[0];
 const INPUTS: Record<VideoKind, Sample["input"]> = {
@@ -31,6 +31,14 @@ describe("video stops", () => {
     expect(isStopId("cast")).toBe(true);
     expect(isStopId("details")).toBe(false);
     expect(isStopId("constructor")).toBe(false);
+  });
+
+  it("locks the language after the script like the pipeline does", () => {
+    const cases = [{ done: {} }, { done: {}, approvals: { script: "t" } }, { done: {}, approvals: {} }, ...STAGES.map((stage) => ({ done: { [stage]: "t" } }))] as Pick<EpisodeState, "approvals" | "done">[];
+    for (const state of cases) expect(langLocked(state), JSON.stringify(state)).toBe(pipelineLangLocked(state));
+    expect(langLocked({ done: { style: "t", story: "t", script: "t" } })).toBe(false);
+    expect(langLocked({ done: { cast: "t" } })).toBe(true);
+    expect(langLocked({ done: {}, approvals: { script: "t" } })).toBe(true);
   });
 
   it("names the kind and the stop of a stage", () => {
