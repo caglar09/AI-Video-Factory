@@ -57,6 +57,7 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene }: {
   const [time, setTime] = useState(0);
   const [length, setLength] = useState<number>();
   const [size, setSize] = useState<number>();
+  const [hasSubtitles, setHasSubtitles] = useState(false);
   const [grab, setGrab] = useState<{ status: "open" | "saving" | "failed"; error?: string } | { status: "saved"; id: string }>();
 
   const base = `/api/episodes/${state.id}/video`;
@@ -72,6 +73,14 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene }: {
     void fetch(src, { headers: { range: "bytes=0-0" } })
       .then((response) => Number(response.headers.get("content-range")?.split("/")[1]))
       .then((bytes) => { if (live && bytes > 0) setSize(bytes); }, () => undefined);
+    return () => { live = false; };
+  }, [src]);
+
+  useEffect(() => {
+    setHasSubtitles(false);
+    if (!src) return;
+    let live = true;
+    void fetch(`${src}&srt`, { method: "HEAD" }).then((response) => { if (live) setHasSubtitles(response.ok); }, () => undefined);
     return () => { live = false; };
   }, [src]);
 
@@ -153,7 +162,7 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene }: {
       </div>
 
       <aside data-part="yan-panel" className="flex max-w-[460px] min-w-0 flex-[1_1_360px] flex-col gap-4 max-[1100px]:max-w-none">
-        <Downloads data={data} busy={busy} act={act} base={base} src={src}
+        <Downloads data={data} busy={busy} act={act} base={base} src={src} hasSubtitles={hasSubtitles}
           meta={length && size ? t("done.meta", { duration: fmt.duration(Math.round(length)), size: size < 104_858 ? `${fmt.number(Math.ceil(size / 1024))} KB` : `${fmt.number(Math.round((size / 1_048_576) * 10) / 10)} MB` }) : undefined} />
         <Changes data={data} busy={busy} act={act} projectId={projectId} />
         <Next data={data} busy={busy} act={act} projectId={projectId} onGrab={openGrab} />
@@ -232,7 +241,7 @@ function Download({ href, children, primary }: { href?: string; children: ReactN
   return href ? <a className={look} href={href} download>{children}</a> : <button type="button" disabled className={look}>{children}</button>;
 }
 
-function Downloads({ data, busy, act, base, src, meta }: { data: EpisodeResponse; busy: boolean; act: Act; base: string; src: string; meta?: string }) {
+function Downloads({ data, busy, act, base, src, meta, hasSubtitles }: { data: EpisodeResponse; busy: boolean; act: Act; base: string; src: string; meta?: string; hasSubtitles: boolean }) {
   const { t } = useI18n();
   const { state } = data;
   const { input } = state;
@@ -253,7 +262,7 @@ function Downloads({ data, busy, act, base, src, meta }: { data: EpisodeResponse
         {short ? <Download href={`${base}?v=${encodeURIComponent(short.at)}&short&download`}>{t("done.short")}</Download>
           : canMake && <Dugme size={48} full disabled={busy || !state.done.render} onClick={() => void makeShort()}>{t("done.makeShort")}</Dugme>}
         <Download href={state.render!.thumbnail ? `${src}&thumb&download` : undefined}>{t("done.thumbnail")}</Download>
-        <Download href={`${src}&srt`}>{t("done.srt")}</Download>
+        <Download href={hasSubtitles ? `${src}&srt` : undefined}>{t("done.srt")}</Download>
         <Download href={state.package ? `${src}&package` : undefined}>{t("done.package")}</Download>
       </div>
     </Kart>
