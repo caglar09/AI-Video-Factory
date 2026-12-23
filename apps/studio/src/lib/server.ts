@@ -120,6 +120,8 @@ function init(): Studio {
 }
 
 export const store = () => init().store;
+/** `.env` üzerinden bu sürece girmiş anahtar adları: alt süreçler dosyayı kendileri yükler. */
+export const studioDotenvKeys = () => init().dotenvLoadedKeys;
 export const ledger = () => init().ledger;
 export const repo = () => init().repo;
 export const catalog = () => ({ providers: init().providers, skipped: init().skipped });

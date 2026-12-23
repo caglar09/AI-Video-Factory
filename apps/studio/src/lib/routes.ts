@@ -54,6 +54,7 @@ export function jobHref(query: { job?: string; group?: string; tab?: "logs" } = 
 
 export const CONNECTIONS_HREF = "/settings/connections";
 export const MODELS_HREF = "/settings/models";
+export const MCP_HREF = "/settings/mcp";
 
 export const PROJECT_TABS = {
   video: "videos", photo: "photos", character: "characters", "game-asset": "game-assets", model3d: "models", library: "library",

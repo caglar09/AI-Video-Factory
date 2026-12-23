@@ -54,7 +54,7 @@ describe("SettingsMenu", () => {
     nav.path = "/settings/connections";
     renderIn(<SettingsMenu version="0.9.1" />);
     expect(screen.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
-      ["Bağlantılar", "/settings/connections"], ["Görev modelleri", "/settings/models"], ["Fiyatlar", "/settings/pricing"], ["Maliyetler", "/settings/costs"],
+      ["Bağlantılar", "/settings/connections"], ["Görev modelleri", "/settings/models"], ["MCP", "/settings/mcp"], ["Fiyatlar", "/settings/pricing"], ["Maliyetler", "/settings/costs"],
       ["Kurallar", "/settings/rules"], ["Dersler", "/settings/lessons"], ["Geliştirici araçları", "/settings/dev-tools"],
     ]);
     expect(screen.getByRole("link", { name: "Bağlantılar" }).getAttribute("aria-current")).toBe("page");

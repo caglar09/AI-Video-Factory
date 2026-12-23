@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -69,6 +69,7 @@ import {
   makeYoutubeShorts,
   MAX_MCP_IMAGE_BYTES,
   parseStageName,
+  recordMcpUse,
   resolveAllowedDirs,
   resolveLiveEpisodeStatus,
   type CreateEpisodeBody,
@@ -434,12 +435,33 @@ async function waitForEpisodeRun(
   }
 }
 
+/**
+ * Bundan sonra kaydedilen her aracın çağrısını bu oturumun dosyasına yazar (Stüdyo → MCP "Son kullanan"): program adı,
+ * araç, zaman, sonuç. Girdi ve cevap yazılmaz; yazılamazsa çağrı etkilenmez.
+ */
+function recordToolUse(server: McpServer, rootDir: string): void {
+  const session = randomUUID();
+  const register = server.registerTool.bind(server) as (name: string, config: object, handler: (...args: unknown[]) => unknown) => unknown;
+  server.registerTool = ((name: string, config: object, handler: (...args: unknown[]) => unknown) =>
+    register(name, config, async (...args: unknown[]) => {
+      let ok = false;
+      try {
+        const result = await handler(...args);
+        ok = (result as { isError?: boolean }).isError !== true;
+        return result;
+      } finally {
+        await recordMcpUse(rootDir, session, { client: server.server.getClientVersion()?.name ?? "", tool: name, ok, at: new Date().toISOString() });
+      }
+    })) as McpServer["registerTool"];
+}
+
 /** AI Video Factory MCP sunucusunu oluşturur; Faz 1–4 araçları ile kaynaklarını kaydeder. */
 export function createMcpServer(deps: McpServerDeps): McpServer {
   const locale = deps.locale ?? resolveMcpLocale();
   const server = new McpServer({ name: "ai-video-factory", version: readPackageVersion(deps.rootDir) });
 
   const runTool = <T extends Record<string, unknown>>(fn: () => Promise<T>) => runMcpTool(locale, fn);
+  recordToolUse(server, deps.rootDir);
 
   server.registerResource(
     "episodes",
