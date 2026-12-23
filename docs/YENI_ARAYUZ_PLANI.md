@@ -718,7 +718,7 @@ Bugünkü her özellik ve form alanı burada. "Yeni yeri" bir ekranla ve fazla b
 | Rol başına model, toplu seçim, sıfırla | `apps/studio/src/app/models/models-form.tsx:102` | §6.16 | F27 |
 | Model listesi yenileme | `apps/studio/src/app/models/model-refresh.tsx:57` | Görev modelleri, "Model listesini yenile" bağlantısı | F27 |
 | Fiyatlar, Maliyetler, Kurallar, Dersler, Geliştirici araçları | `apps/studio/src/app/settings/pricing/page.tsx`, `apps/studio/src/app/settings/costs/page.tsx`, `apps/studio/src/app/settings/rules/page.tsx`, `apps/studio/src/app/settings/lessons/page.tsx`, `apps/studio/src/app/settings/dev-tools/page.tsx` | Aynı içerik, yeni Ayarlar düzeninde | F26 |
-| Sürüm bildirimi | `apps/studio/src/lib/update.ts` | Ayarlar menüsünün altında "Yeni sürüm: x.y.z" ve Ayarlar bağlantısında nokta | F26 |
+| Sürüm bildirimi | `apps/studio/src/lib/update.ts` | Ayarlar menüsünün altında küçük "Sürüm x.y.z" satırı (hep), yeni sürüm çıkınca "Yeni sürüm: x.y.z" ve Ayarlar bağlantısında nokta | F26 |
 | Yetenek dosyaları (`/skills/…`) | `apps/studio/src/app/skills` | Aynı adres; MCP sayfasından bağlantı | F26M |
 
 ## 6. Tasarımda olmayan özelliklerin yeni hali
