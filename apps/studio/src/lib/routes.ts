@@ -73,13 +73,16 @@ export function characterHref(id: string): string {
   return `/characters/${encodeURIComponent(id)}`;
 }
 
+/** Video çatısının adresleri (durak ya da Ayrıntı) ve her birinin istediği yanıt paneli (§7.5, F16). */
 export const VIDEO_STOP_TABS = {
   script: "script", cast: "concept", preview: "shots", done: "overview",
-  edit: "shots", analysis: "youtube", shorts: "youtube", details: "activity",
+  edit: "script", analysis: "youtube", shorts: "youtube", details: "details",
 } as const;
 
+// Eski sekme karmaları: maliyet ve günlük Ayrıntı'ya taşındı. Türde olmayan durağa giden adres sunucuda etkin durağa döner.
 const LEGACY_VIDEO_STOPS = new Map([
   ["#script", "script"], ["#concept", "cast"], ["#shots", "preview"], ["#overview", "done"],
+  ["#costs", "details"], ["#activity", "details"], ["#youtube", "analysis"],
 ]);
 
 export function legacyVideoStopHref(location: Pick<Location, "pathname" | "hash" | "search">, id: string): string | undefined {

@@ -26,7 +26,7 @@ describe("reviewed narration revisions", () => {
   });
   it("counts manual edits of this script; undo brings the previous count back and old records count as one", async () => {
     const f = await fixture(); expect(narrationEditCount(f.state)).toBe(0);
-    await f.save(); const first = await f.repo.load(f.state.id); expect(narrationEditCount(first)).toBe(1);
+    await f.save(); const first = await f.repo.load(f.state.id); expect(narrationEditCount(first)).toBe(1); expect(first.narrationEdit?.sceneId).toBe("s1");
     await f.save("Another change.", episodeFingerprint(first)); const second = await f.repo.load(f.state.id); expect(narrationEditCount(second)).toBe(2);
     await undoNarrationEdit({ id: second.id, store: f.store, repo: f.repo, editId: second.narrationEdit!.id, fingerprint: episodeFingerprint(second) });
     expect(narrationEditCount(await f.repo.load(second.id))).toBe(1);

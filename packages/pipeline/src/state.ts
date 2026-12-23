@@ -325,8 +325,9 @@ export interface EpisodeState {
   /**
    * Son elle anlatım düzenlemesi: tam durum parmak izi eşleşirse kayıtlı önceki sürüme dönülebilir. count: bu senaryoda
    * kaç elle düzeltme yapıldı (notla yeniden yazma ve dil değişimi bunların gideceğini söyler); eski kayıtlarda yok, 1 sayılır.
+   * sceneId: düzeltilen sahne (Senaryo durağı "Geri al"ı o satırda gösterir); eski kayıtlarda yok.
    */
-  narrationEdit?: { id: string; at: string; count?: number };
+  narrationEdit?: { id: string; at: string; sceneId?: string; count?: number };
   /** Yapımcının "notla yeniden yaz" notu: senaryo aşaması mevcut senaryoyu bu notla yeniden yazdırır, sonra siler. */
   scriptNote?: string;
   /** Doktordan önce kaydedilen senarist taslağı (girdilerin parmak iziyle); senaryo aşaması bitince silinir. */

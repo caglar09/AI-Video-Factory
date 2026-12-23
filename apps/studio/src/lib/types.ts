@@ -1,6 +1,6 @@
 import type { CostGroup, Quota } from "@ys/media-gateway";
 import type { EpisodeEstimate, EpisodeState, EpisodeSummary, LibraryCharacter, MotionMode, Progress, RunStatus, Stage } from "@ys/pipeline/light";
-export type EpisodePanel = "overview" | "script" | "concept" | "shots" | "costs" | "activity" | "youtube";
+export type EpisodePanel = "overview" | "script" | "concept" | "shots" | "costs" | "activity" | "youtube" | "details";
 export interface EpisodeStatusResponse {
   revision: string;
   summary: EpisodeSummary;
@@ -31,6 +31,8 @@ export interface EpisodeResponse {
   revision?: string;
   panel?: EpisodePanel;
   counts?: EpisodeSummary["counts"];
+  /** Senaryo panelinde sahne başına çekim sayısı: anlatım düzeltmesinin etki cümlesi ("sesi ve 3 çekimi yenilenecek"). */
+  sceneShots?: Record<string, number>;
   /** Render kaynakları yalnız CLI'da kullanılır; sık sorgulanan Studio yanıtına girmez. */
   state: Omit<EpisodeState, "timeline">;
   /** Bu bölümün stilinde kütüphanedeki onaylı karakterler (tekrar kullanmak için). */

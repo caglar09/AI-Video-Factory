@@ -72,10 +72,10 @@ describe("jobs hub", () => {
     expect(hub.items.find((item) => item.id === stalled.id)!.activity).toHaveLength(12);
     expect(hub.items.find((item) => item.id === failed.id)).toMatchObject({ status: "error", error: expect.any(String) });
     expect(hub.items.find((item) => item.id === loose.id)).not.toHaveProperty("projectName");
-    expect(hub.items.find((item) => item.id === "ep-free")).toMatchObject({ kind: "video", status: "waiting", gate: "script", href: "/videos/ep-free", logHref: "/videos/ep-free#activity", activity: [] });
+    expect(hub.items.find((item) => item.id === "ep-free")).toMatchObject({ kind: "video", status: "waiting", gate: "script", href: "/videos/ep-free", logHref: "/videos/ep-free/details", activity: [] });
     expect(hub.items.find((item) => item.id === "ep-new")).toMatchObject({ status: "draft", draftReason: "notStarted" });
     expect(hub.items.some((item) => item.id === "ep-idle")).toBe(false);
-    expect(hub.items.find((item) => item.id === linked.id)).toMatchObject({ href: "/videos/ep-linked", logHref: "/videos/ep-linked#activity", draftReason: "notStarted" });
+    expect(hub.items.find((item) => item.id === linked.id)).toMatchObject({ href: "/videos/ep-linked", logHref: "/videos/ep-linked/details", draftReason: "notStarted" });
     expect(hub.items.some((item) => item.id === "ep-linked")).toBe(false);
     // Hata ve durdu aynı sırada sayılır.
     const ranks = hub.items.map((item) => RANK[item.status]!);

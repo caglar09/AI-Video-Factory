@@ -1,4 +1,4 @@
-import { videoHref, workDetailHref } from "./routes";
+import { videoHref, videoStopHref, workDetailHref } from "./routes";
 import "server-only";
 import { attemptsKey, isWorkMember, readMembers, readAttempts, safeLogActivity, CHARACTER_BANK_ID, CharacterRepository, INBOX_PROJECT_ID, isShownProject, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
 import { errorText, formatText } from "@ys/core/messages";
@@ -73,7 +73,7 @@ async function collectHub(locale: Locale, now: number) {
         createdAt: work.createdAt,
         ...(episodeId ? { episodeId } : {}),
         href: episode ? videoHref(episode.id) : workPage,
-        logHref: episode ? videoHref(episode.id, "activity") : workPage,
+        logHref: episode ? videoStopHref(episode.id, "details") : workPage,
         activity: safeLogActivity((work.activity ?? []).slice(-ACTIVITY_TAIL)),
       });
     }
@@ -100,7 +100,7 @@ async function collectHub(locale: Locale, now: number) {
       at: episode.heartbeatAt ?? episode.createdAt,
       createdAt: episode.createdAt,
       href: videoHref(episode.id),
-      logHref: videoHref(episode.id, "activity"),
+      logHref: videoStopHref(episode.id, "details"),
       activity: [],
     });
   }

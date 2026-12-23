@@ -42,6 +42,7 @@ it("keeps every configured legacy redirect temporary and single-step", async () 
     "/create/photo": "/?tool=photo",
     "/tools/photo": "/?tool=photo",
     "/episodes/new": "/?tool=video",
+    "/episodes/:id": "/videos/:id",
     "/projects/:id/videos": "/projects/:id?kind=video",
     "/projects/:id/photos": "/projects/:id?kind=photo",
     "/projects/:id/characters": "/projects/:id?kind=character",
@@ -81,7 +82,7 @@ it("centralizes old tool addresses and keeps direct episode links out of Studio 
   expect(handwritten).toEqual([]);
 });
 
-it.each([["script", "script"], ["concept", "cast"], ["shots", "preview"], ["overview", "done"]])(
+it.each([["script", "script"], ["concept", "cast"], ["shots", "preview"], ["overview", "done"], ["costs", "details"], ["activity", "details"], ["youtube", "analysis"]])(
   "maps #%s to the %s stop from either video address",
   (hash, stop) => {
     for (const pathname of ["/episodes/a", "/videos/a"]) {
@@ -91,6 +92,6 @@ it.each([["script", "script"], ["concept", "cast"], ["shots", "preview"], ["over
 );
 
 it("preserves unsupported hashes and local tabs already on a stop", () => {
-  expect(legacyVideoStopHref({ pathname: "/videos/a", hash: "#activity", search: "" }, "a")).toBeUndefined();
+  expect(legacyVideoStopHref({ pathname: "/videos/a", hash: "#settings", search: "" }, "a")).toBeUndefined();
   expect(legacyVideoStopHref({ pathname: "/videos/a/cast", hash: "#script", search: "" }, "a")).toBeUndefined();
 });

@@ -45,7 +45,7 @@ export async function saveNarrationEdit(opts: { id: string; store: AssetStore; r
     if (!preview.changed) return;
     const next = structuredClone(state), id = randomUUID(), at = new Date().toISOString();
     editNarration(next, opts.sceneId, opts.narration);
-    next.narrationEdit = { id, at, count: narrationEditCount(state) + 1 };
+    next.narrationEdit = { id, at, sceneId: opts.sceneId, count: narrationEditCount(state) + 1 };
     const record: Revision = { version: 1, episodeId: opts.id, id, sceneId: opts.sceneId, at, before: state, beforeFingerprint: preview.fingerprint, afterFingerprint: episodeFingerprint(next) };
     // Önce geri alma kaydı yazılır; durum kaydı düşerse eski bölüm olduğu gibi kalır.
     await putJson(opts.store, editKey(opts.id, id), record);

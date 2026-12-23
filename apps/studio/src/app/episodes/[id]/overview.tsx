@@ -199,7 +199,7 @@ function PackageCard({ pkg, shortTitle }: { pkg: NonNullable<EpisodeResponse["st
   );
 }
 
-function Review({ data }: { data: EpisodeResponse }) {
+export function Review({ data }: { data: EpisodeResponse }) {
   const { t } = useI18n();
   const [allLessons, setAllLessons] = useState(false);
   const { state } = data;
@@ -294,7 +294,7 @@ function Review({ data }: { data: EpisodeResponse }) {
   );
 }
 
-function Facts({ data }: { data: EpisodeResponse }) {
+export function Facts({ data }: { data: EpisodeResponse }) {
   const { t, fmt, locale } = useI18n();
   const { state } = data;
   const { input } = state;
