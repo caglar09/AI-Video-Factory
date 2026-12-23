@@ -104,6 +104,10 @@ describe("cardOf: beş durum", () => {
     expect(card({ card: "error" }).sub).toBe("Fotoğraf, durdu");
     expect(card({ card: "error", failureAction: "other-model", failureButton: "Başka modelle dene" }).primary).toEqual({ id: "open", label: "Başka modelle dene", href: "/?tool=photo&project=p1&fromWork=w1", look: "light" });
     expect(card({ card: "error", kind: "character", failureAction: "other-model" }).primary).toMatchObject({ href: "/projects/p1/works/w1?detail=1", label: tr("common.failure.other-model") });
+    // Projesi ve videosu olmayan iş (karakter bankasına çizim) buradan yeniden başlatılmaz: kendi sayfasında açılır.
+    const bank = card({ card: "error", kind: "character", id: "character-bank", projectId: undefined, episodeId: undefined, href: "/characters?new=1&kind=video" });
+    expect(bank.primary).toEqual({ id: "open", label: "Aç", href: "/characters?new=1&kind=video", look: "light" });
+    expect(card({ card: "error", projectId: undefined, episodeId: "ep1" }).primary).toMatchObject({ id: "retry" });
     expect(card({ card: "error", failureAction: "connections" }).primary).toMatchObject({ href: "/settings/connections" });
     expect(card({ card: "error", failureAction: "models" }).primary).toMatchObject({ href: "/settings/models" });
     expect(card({ card: "error", failureAction: "approve-cost" }).primary).toMatchObject({ href: "/projects/p1/works/w1?detail=1" });

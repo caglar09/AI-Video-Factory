@@ -22,6 +22,8 @@ const projects: StudioProject[] = [
 type Answer = { status?: number; body?: unknown } | Error;
 let works: Answer[];
 let estimate: Record<string, unknown>;
+/** Son gönderilen tutar tahmini isteğinin gövdesi. */
+const lastEstimate = () => JSON.parse(String(api.mock.calls.filter(([url]) => url === "/api/estimate").at(-1)![1].body)) as Record<string, unknown>;
 let api: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
@@ -216,7 +218,7 @@ describe("Fotoğraf paneli", () => {
     expect(within(screen.getByRole("group", { name: "Karakterler" })).getByRole("button", { name: /^F/ }).getAttribute("aria-pressed")).toBe("true");
   });
 
-  it("satır satır yapıştırılan tarif ayrı fotoğraflara bölünür; en çok 8 tarif; sayı birden çok tarifte kapalı", () => {
+  it("satır satır yapıştırılan tarif ayrı fotoğraflara bölünür; en çok 8 tarif; sayı birden çok tarifte kapalı", async () => {
     panel({ project: "p2" });
     fireEvent.paste(prompt(), { clipboardData: { getData: () => "Bir\n\nİki\r\nÜç" } });
     expect(screen.getByText("3 satır var, 3 ayrı fotoğraf olsun mu?")).toBeTruthy();
@@ -236,6 +238,8 @@ describe("Fotoğraf paneli", () => {
     expect(screen.getByText("Birden çok tarif yazınca her tariften bir fotoğraf çıkar.")).toBeTruthy();
     expect((screen.getByRole("radio", { name: "2" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByLabelText("Başka sayı") as HTMLSelectElement).disabled).toBe(true);
+    // Tutar tahmini toplu işin her tarifini sayar: "3 fotoğrafı üret" altında üç fotoğrafın tutarı.
+    await waitFor(() => expect(lastEstimate()).toMatchObject({ mode: "batch", batchPrompts: [expect.any(String), expect.any(String), expect.any(String)] }));
     fireEvent.change(screen.getByLabelText("2. tarif"), { target: { value: "İki yeni" } });
     fireEvent.click(button("2. tarifi çıkar"));
     expect((screen.getByLabelText("2. tarif") as HTMLTextAreaElement).value).toBe("Üç");
@@ -259,6 +263,8 @@ describe("Fotoğraf paneli", () => {
     fireEvent.change(draw, { target: { value: "fal:flux" } });
     expect(screen.getByText(/Seçtiğin yedek, ücretli yedek kapalı olsa da denenir/)).toBeTruthy();
     fireEvent.change(screen.getAllByLabelText("Olmazsa denenecek")[0]!, { target: { value: "openai:img" } });
+    // Tutar tahmini de yedekle sorulur.
+    await waitFor(() => expect(lastEstimate()).toMatchObject({ providerId: "fal:flux", fallbackProviderIds: ["openai:img"] }));
     const improver = screen.getByLabelText("Tarifi iyileştiren model") as HTMLSelectElement;
     await waitFor(() => expect(improver.querySelectorAll("option").length).toBeGreaterThan(1));
     fireEvent.change(improver, { target: { value: "claude-haiku-5-5" } });

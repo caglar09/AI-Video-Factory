@@ -45,7 +45,10 @@ function waitingAction(item: FeedItem, t: Translate): JobCardAction | undefined 
 function failureAction(item: FeedItem, t: Translate): JobCardAction | undefined {
   const label = item.failureButton;
   switch (item.failureAction ?? "retry") {
-    case "retry": return { id: "retry", label: label ?? t("common.failure.retry"), look: "light" };
+    // Projesi ve videosu olmayan iş (karakter bankasına çizim) buradan yeniden başlatılamaz: kendi sayfasında açılır.
+    case "retry": return item.projectId || item.episodeId
+      ? { id: "retry", label: label ?? t("common.failure.retry"), look: "light" }
+      : { id: "open", label: t("studio.action.open"), href: item.href, look: "light" };
     case "other-model": return { id: "open", label: label ?? t("common.failure.other-model"), href: item.kind === "photo" && item.projectId ? toolHref("photo", { project: item.projectId, fromWork: item.id }) : item.href, look: "light" };
     case "connections": return { id: "open", label: label ?? t("common.failure.connections"), href: CONNECTIONS_HREF, look: "light" };
     case "models": return { id: "open", label: label ?? t("common.failure.models"), href: MODELS_HREF, look: "light" };

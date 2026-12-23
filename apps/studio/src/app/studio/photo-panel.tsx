@@ -140,7 +140,8 @@ export function PhotoPanel({ project, projects, characters, samples, prefill, on
   // Tutar satırı: alanlar değişince kısa bekleyip sunucudan tahmin (§6.11). Fiyat bilinmiyorsa sayı yazılmaz.
   const [estimate, setEstimate] = useState<PhotoEstimateAnswer>();
   const input = photoInput({ ...values, characterIds: selected });
-  const estimateBody = JSON.stringify({ kind: "photo", mode: input.mode, count: input.count, aspectRatio: input.aspectRatio, characterIds: input.characterIds, referenceItemIds: input.referenceItemIds, providerId: values.model, agentModels: input.agentModels ?? {} });
+  // Sunucu toplu işin adedini tarif listesinden sayar; liste gitmezse "3 fotoğrafı üret" altında 1 fotoğrafın tutarı yazar.
+  const estimateBody = JSON.stringify({ kind: "photo", mode: input.mode, count: input.count, batchPrompts: input.batchPrompts, aspectRatio: input.aspectRatio, characterIds: input.characterIds, referenceItemIds: input.referenceItemIds, providerId: values.model, ...(input.fallbackProviderIds ? { fallbackProviderIds: input.fallbackProviderIds } : {}), agentModels: input.agentModels ?? {} });
   useEffect(() => {
     let live = true;
     const timer = setTimeout(() => {
