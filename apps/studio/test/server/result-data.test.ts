@@ -203,6 +203,9 @@ describe("loadResult", () => {
     const game = await data(raw.id);
     expect(game.kind).toBe("game-asset");
     expect(game.game?.sheet).toBe(true);
+    expect(game.game?.preview).toBe(false);
+    await projects.saveWork({ ...work, input: { ...work.input, atlasPreviewKey: "atlas/preview.png" } });
+    expect((await data(raw.id)).game?.preview).toBe(true);
     expect(game.game?.tiles.map((tile) => [tile.title, tile.review])).toEqual([["Altın saydam", true], ["Anahtar", false]]);
     expect(game.game?.failure).toBe("Dışa aktarılacak atlas manifesti bulunamadı");
     expect(game.thumbs).toEqual([]);

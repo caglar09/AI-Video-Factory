@@ -177,7 +177,7 @@ export async function loadResult(itemId: string, untitled: string, locale: Local
     // Ayrı PNG'ler (ZIP): öğe öğe onayda dışarıda bırakılanlar girmez.
     const left = new Set((work?.items ?? []).filter((entry) => entry.excluded).map((entry) => `index:${entry.index}`));
     const zip = gameTiles(pool.filter((entry) => !entry.tags.some((tag) => left.has(tag))), untitled).map((tile) => tile.id);
-    game = { tiles: gameTiles(pool, untitled), zip, sheet: pool.some((entry) => entry.tags.includes("atlas:sheet")), running: work ? await workRunning(work) : false, ...(work?.lastError ? { failure: workErrorSummaryText(work.lastError, locale) } : {}), ...(review ? { review } : {}) };
+    game = { tiles: gameTiles(pool, untitled), zip, sheet: pool.some((entry) => entry.tags.includes("atlas:sheet")), preview: Boolean(work?.input.atlasPreviewKey), running: work ? await workRunning(work) : false, ...(work?.lastError ? { failure: workErrorSummaryText(work.lastError, locale) } : {}), ...(review ? { review } : {}) };
   }
 
   const data: ResultData = {
