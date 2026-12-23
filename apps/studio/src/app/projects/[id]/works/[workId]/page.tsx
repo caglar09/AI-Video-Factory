@@ -1,4 +1,4 @@
-import { characterHref, videoHref } from "../../../../../lib/routes";
+import { characterHref, resultHref, videoHref } from "../../../../../lib/routes";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { VideoWorkInput } from "@ys/core/video-presets";
@@ -9,7 +9,7 @@ import { getI18n } from "../../../../../lib/locale";
 import { getJob, repo, store } from "../../../../../lib/server";
 import { workErrorDetailText } from "../../../../../lib/work-failure";
 import { Model3dWorkView } from "./model3d-work-view";
-import { EmptyState, OutputCard, WorkShell } from "../../../../../ui/work-shell";
+import { EmptyState, WorkShell } from "../../../../../ui/work-shell";
 import { VideoWorkActivity } from "./video-work-activity";
 import { WorkLivePanel } from "../../../../../ui/work-activity-panel";
 import { WorkErrorDetails } from "../../../../../ui/work-error-details";
@@ -85,14 +85,12 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
       <WorkLivePanel initialWork={work} initialJob={job} initialStatus={status} title={title} subtitle={t(`work.kind.${work.kind}.title`)}>
         <WorkAlternateModelLink work={work} />
         {work.kind === "character" && <Link className="text-sm text-accent underline" href={characterPage}>{t("projects.tabs.characters")}</Link>}
+        {/* Çıktılar kendi sonuç sayfasında açılır (03, F11); burada yalnız bağlantıları durur. */}
         <section className="space-y-3">
           <h2 className="text-lg font-semibold">{t("projects.detail.outputsSection")}</h2>
-          {outputs.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{outputs.map((item) => (
-            <OutputCard key={item.id} className="overflow-hidden p-0">
-              <img className="aspect-square w-full object-cover" src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} />
-              <p className="px-3 py-2 text-xs text-muted">{item.title ?? t("gallery.untitled")}{item.providerId ? ` · ${t("modelPicker.used", { model: item.providerId })}` : ""}</p>
-            </OutputCard>
-          ))}</div> : <EmptyState>{t("projects.detail.outputsEmpty")}</EmptyState>}
+          {outputs.length ? <ul className="grid gap-2 text-sm">{outputs.map((item) => (
+            <li key={item.id}><Link className="text-accent hover:underline" href={resultHref(item.id)}>{item.title ?? t("gallery.untitled")}</Link>{item.providerId ? <span className="text-muted"> · {t("modelPicker.used", { model: item.providerId })}</span> : null}</li>
+          ))}</ul> : <EmptyState>{t("projects.detail.outputsEmpty")}</EmptyState>}
         </section>
       </WorkLivePanel>
     </WorkShell>

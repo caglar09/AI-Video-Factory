@@ -26,7 +26,7 @@ async function readLimited(req: Request, limit: number): Promise<Uint8Array | un
  * Resim yükleme (plan §7.16, F9): araç panellerinin örnek resmi. Gövde dosyanın kendisidir (JSON değil; proxy yalnız bu
  * uç noktada PNG, JPEG ve WebP türlerine açar, köken denetimi aynı), adı `x-file-name` başlığında, proje `?project=`
  * ile (yoksa projesiz). Footage ucunun denetimleri: uzantı izin listesinde, ilk baytlar imzaya uymalı, en çok 20 MB,
- * bildirilen boydan kısa gövde saklanmaz. Cevap galeri kaydıdır.
+ * bildirilen boydan kısa gövde saklanmaz. `?from=<çıktı>` kaydı o çıktıdan türemiş yazar (3D açısı, F11). Cevap galeri kaydıdır.
  */
 export async function POST(req: Request) {
   let name: string;
@@ -45,7 +45,8 @@ export async function POST(req: Request) {
   const declared = req.headers.get("content-length");
   if (declared !== null && Number(declared) !== bytes.length) return apiError(req, msg("api.footage.truncated", { name, got: bytes.length, sent: declared }));
   try {
-    const item = await storeGalleryUpload(store(), { name, bytes, projectId: new URL(req.url).searchParams.get("project") || undefined });
+    const query = new URL(req.url).searchParams;
+    const item = await storeGalleryUpload(store(), { name, bytes, projectId: query.get("project") || undefined, ...(query.get("from") ? { parentId: query.get("from")! } : {}) });
     return Response.json({ item });
   } catch (e) {
     const status = typeof (e as { ysHttpStatus?: unknown })?.ysHttpStatus === "number" ? (e as { ysHttpStatus: number }).ysHttpStatus : isLocalizedError(e) ? 400 : 500;

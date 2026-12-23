@@ -1,4 +1,4 @@
-import { videoHref, workDetailHref } from "./routes";
+import { newCharacterHref, videoHref, workDetailHref } from "./routes";
 import "server-only";
 import { attemptsKey, isWorkMember, readMembers, readAttempts, safeLogActivity, CHARACTER_BANK_ID, CharacterRepository, INBOX_PROJECT_ID, isShownProject, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
 import { errorText, formatText } from "@ys/core/messages";
@@ -109,7 +109,7 @@ async function collectHub(locale: Locale, now: number) {
   // Kullanıcının kendi iptal ettiği çizim hata sayılmaz.
   if (bank && !bank.cancelled && (bank.status === "running" || bank.status === "error")) {
     const failed = bank.status === "error";
-    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", cardState: failed ? "error" : "running", title: translator(locale)((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at: bank.endedAt ?? new Date(now).toISOString(), createdAt: bank.startedAt, href: failed ? bankJobHref(bank.bankForm) : "/characters?new=1&kind=video", ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: [] });
+    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", cardState: failed ? "error" : "running", title: translator(locale)((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at: bank.endedAt ?? new Date(now).toISOString(), createdAt: bank.startedAt, href: failed ? bankJobHref(bank.bankForm) : newCharacterHref({ kind: "video" }), ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: [] });
   }
   items.sort((a, b) => rank(a.status) - rank(b.status) || b.at.localeCompare(a.at));
   return { items, sources, projects: visibleProjects.map(({ id, name }) => ({ id, name })) };
