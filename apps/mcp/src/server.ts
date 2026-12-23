@@ -56,6 +56,7 @@ import {
   createNormalEpisode,
   createYoutubeEpisode,
   deleteEpisodeById,
+  applyModelChoice,
   dispatchEpisodeAction,
   estimateProduction,
   type PhotoEstimateResult,
@@ -940,6 +941,8 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         until: z.string().optional(),
         from: z.string().optional(),
         only: z.string().optional(),
+        providerId: z.string().optional().describe("image-to-video service for this episode's clips"),
+        agentModels: z.record(z.string(), z.string()).optional().describe("agent role -> model, added to the episode's own choice"),
         wait: z.number().optional(),
       },
     },
@@ -951,6 +954,11 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         const from = args.from !== undefined ? parseStageName(args.from) : undefined;
         const only = args.only !== undefined ? parseStageName(args.only) : undefined;
         const state = await deps.repo.load(episodeId);
+        if (args.providerId !== undefined || args.agentModels !== undefined) {
+          // Süren bölümün girdisi değiştirilmez.
+          if (await deps.jobs.isBusy(episodeId, state, runStatusOf(state).status)) throw new LocalizedError(msg("api.busy"));
+          await applyModelChoice({ repo: deps.repo, providers: deps.providers }, episodeId, args);
+        }
         const cliArgs = [
           "episode",
           "run",

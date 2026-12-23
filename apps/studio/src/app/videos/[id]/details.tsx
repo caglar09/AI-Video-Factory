@@ -111,11 +111,11 @@ export function Details({ data, busy, act }: { data: EpisodeResponse; busy: bool
       </Section>
 
       <Section title={t("video-stops.details.attempts")} part="denemeler">
-        {failed ? <p role="alert" className="text-kit-red">{t("video-stops.details.logsFailed")}</p> : logs ? <AttemptTable attempts={logs.attempts} activity={logs.activity} /> : <p className="text-kit-soft">{t("common.loading")}</p>}
+        {failed ? <p role="alert" className="text-kit-red">{t("video-stops.details.logsFailed")}</p> : logs ? <AttemptTable attempts={logs.attempts} activity={logs.activity} running={data.status.status === "running"} /> : <p className="text-kit-soft">{t("common.loading")}</p>}
       </Section>
 
       <Section title={t("video-stops.details.log")} part="teknik-log">
-        {logs && <TechnicalLog attempts={logs.attempts} activity={logs.activity} downloadHref={`/api/jobs/logs?job=${encodeURIComponent(state.id)}&download=1`} />}
+        {logs && <TechnicalLog attempts={logs.attempts} activity={logs.activity} running={data.status.status === "running"} downloadHref={`/api/jobs/logs?job=${encodeURIComponent(state.id)}&download=1`} />}
         <h3 className="font-semibold">{t("video-stops.details.activity")}</h3>
         <ActivityTab activity={state.activity ?? []} job={data.job} stage={stage} onStage={setStage} />
       </Section>

@@ -55,8 +55,9 @@ describe("GET /api/jobs/logs", () => {
     expect(errors.headers.get("cache-control")).toBe("no-store");
     const text = await errors.text();
     expect(JSON.parse(text).attempts.map(({ id }: { id: string }) => id)).toEqual(["2", "3"]);
-    const file = await get("?job=ep-1&download=1");
-    expect(file.headers.get("content-disposition")).toContain("attachment");
+    const file = await get("?job=ep-1&download=1&tz=UTC");
+    expect(file.headers.get("content-disposition")).toContain('filename="job-ep-1.log"');
+    expect(file.headers.get("content-type")).toContain("text/plain");
     for (const body of [text, await file.text()]) {
       expect(body).toContain("[gizli]");
       expect(body).not.toMatch(/fake-token-1|fake-key-2|fake-key-3/);

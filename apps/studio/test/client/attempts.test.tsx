@@ -26,7 +26,7 @@ it("copies technical output, reports clipboard failure and exposes the download"
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   render(<LocaleProvider locale="en"><TechnicalLog attempts={[attempt]} downloadHref="/api/jobs/logs?job=demo&download=1" /></LocaleProvider>);
   expect(screen.getByText(/Bearer \[gizli\]/)).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Download" }).getAttribute("href")).toContain("download=1");
+  expect(screen.getByRole("link", { name: "Download file" }).getAttribute("href")).toContain("download=1");
   fireEvent.click(screen.getByRole("button", { name: "Copy" }));
   await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Copied"));
   expect(write.mock.calls[0]?.[0]).toContain("HTTP 502");
@@ -47,8 +47,16 @@ it("shows filtered activity for old jobs with no attempt file", () => {
   expect(screen.getByText("This job ran on an earlier version that did not record attempts.")).toBeTruthy();
   expect(screen.getByText(/old info/)).toBeTruthy();
   cleanup();
+  // Henüz bir şey olmamış ya da süren iş eski sürümde yapılmış sayılmaz.
   render(<LocaleProvider locale="en"><AttemptTable attempts={null} /></LocaleProvider>);
-  expect(screen.getByRole("list").children).toHaveLength(0);
+  expect(screen.getByText("There are no attempts to show.")).toBeTruthy();
+  cleanup();
+  render(<LocaleProvider locale="en"><AttemptTable attempts={null} activity={[info]} running /><TechnicalLog attempts={null} activity={[info]} running /></LocaleProvider>);
+  expect(screen.queryByText("This job ran on an earlier version that did not record attempts.")).toBeNull();
+  cleanup();
+  render(<LocaleProvider locale="en"><TechnicalLog attempts={null} /></LocaleProvider>);
+  expect(screen.queryByText("This job ran on an earlier version that did not record attempts.")).toBeNull();
+  expect(screen.getByText("There are no attempts to show.")).toBeTruthy();
 });
 
 it("offers nothing to copy when no attempt matches", () => {

@@ -1,4 +1,4 @@
-import { withCliCancellation } from "@ys/pipeline/service";
+import { applyModelChoice, EpisodeRepo, withCliCancellation } from "@ys/pipeline/service";
 import { clashesWithRealistic, inputForLook, LineStyle, LocalizedError, msg, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS, VideoLook } from "@ys/core";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -23,11 +23,16 @@ import {
   type Stage,
 } from "@ys/pipeline";
 import { shakyCardWarning } from "@ys/pipeline/light";
+import type { ProviderAdapter } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 
 const run = promisify(execFile);
 
 export interface EpisodeArgs {
+  /** `run`: klip servisi, rol → model (JSON) ve doğrulama için bağlı servisler. */
+  provider?: string;
+  models?: string;
+  providers?: readonly ProviderAdapter[];
   topic?: string;
   lang?: string;
   minutes?: string;
@@ -297,6 +302,13 @@ export async function episodeCommand(
     }
     case "run": {
       if (!id) throw new Error("bölüm kimliği gerekli");
+      // `--provider` (klip servisi) ve `--models` (rol → model) sürdürmeden önce bölümün kendi seçimine yazılır.
+      if (args.provider || args.models) {
+        if (!store) throw new Error("depo gerekli");
+        let agentModels: unknown;
+        try { agentModels = args.models ? JSON.parse(args.models) : undefined; } catch { throw new LocalizedError(msg("api.badJson")); }
+        await applyModelChoice({ repo: new EpisodeRepo(store), providers: args.providers }, id, { providerId: args.provider, agentModels });
+      }
       const state = await withCliCancellation((signal) => pipeline.run(id, {
         signal,
         until: parseStage(args.until),

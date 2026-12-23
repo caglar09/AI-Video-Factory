@@ -127,6 +127,7 @@ Komutlar:
                                     Analizin adaylarından dikey Short bölümleri (incelemesizse hemen üretilir)
   episode run <id> [--until <aşama>] [--from <aşama>] [--only <aşama>]
               aşamalar: style story script voice shots keyframes clips timeline render
+                                    [--provider <klip servisi>] [--models <rol→model JSON>]: bölüme yazılır, sonra sürer
   episode show <id>
   episode rewrite-script <id> [--note "..."]
                                     kaynaklarla yalnız senaryoyu yeniden yaz (Claude kullanımı); --note ile mevcut
@@ -518,6 +519,7 @@ async function main(): Promise<void> {
     if (command === "render-demo") return renderDemo(pipeline, store);
     return episodeCommand(pipeline, positionals[1], positionals[2], {
       ...values,
+      providers,
       noQa: values["no-qa"],
       noRealism: values["no-realism"],
       sideViews: values["side-views"],

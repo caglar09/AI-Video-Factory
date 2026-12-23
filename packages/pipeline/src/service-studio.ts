@@ -585,6 +585,9 @@ export interface CreateOrResumeWorkBody {
   budgetUsd?: unknown;
   retryItems?: unknown;
   from?: unknown;
+  /** Yalnız sürdürürken: başka servis ve rol → model ("Başka modelle dene"). */
+  providerId?: unknown;
+  agentModels?: unknown;
 }
 
 const WORK_JOB_LABELS: Record<SupportedMediaWorkKind, string> = {
@@ -666,6 +669,40 @@ export function validateWorkCreateInput(
   const needI2i = input.characterIds.length || input.characterId || input.referenceItemIds.length;
   validateProviderForWork(providers, input.providerId, [needI2i ? "i2i_multiref" : "t2i"]);
   return input as Record<string, unknown>;
+}
+
+/** Sürdürürken istenen servis ve yazı modeli; iş türünün açılışta kabul ettiğiyle aynı kurallar. */
+function workModelChoice(
+  work: WorkState,
+  body: CreateOrResumeWorkBody,
+  providers: readonly ProviderAdapter[],
+): Record<string, unknown> | undefined {
+  const providerId = typeof body.providerId === "string" && body.providerId ? body.providerId : undefined;
+  const parsed = AgentModelOverrides.safeParse(body.agentModels ?? {});
+  if (!parsed.success) {
+    throw new LocalizedError(msg("api.agentModel.invalid", { agent: String(parsed.error.issues[0]?.path[0] ?? "?") }));
+  }
+  const changesModels = Object.keys(parsed.data).length > 0;
+  if (providerId) {
+    // Oyun varlığında servis, kayıtlı öğelerin kimliğine girer: değişirse iş bir daha hiç çalışmaz.
+    if (work.kind === "game-asset" && work.items?.length && providerId !== work.input.providerId) {
+      throw new LocalizedError(msg("err.gameAsset.providerFixed"));
+    }
+    // 3D modelde resim servisi yoktur.
+    if (work.kind === "model3d") throw new LocalizedError(msg("api.provider.unavailable", { provider: providerId }));
+    if (work.kind === "character") {
+      validateProviderForWork(providers, providerId, ["t2i", "i2i_multiref"], true);
+    } else {
+      const input = work.input as { characterIds?: unknown[]; characterId?: unknown; referenceItemIds?: unknown[] };
+      const refs = Boolean(input.characterIds?.length || input.characterId || input.referenceItemIds?.length);
+      validateProviderForWork(providers, providerId, [refs ? "i2i_multiref" : "t2i"]);
+    }
+  }
+  if (!providerId && !changesModels) return undefined;
+  return {
+    ...(providerId ? { providerId } : {}),
+    ...(changesModels ? { agentModels: { ...(work.input.agentModels as Record<string, string> | undefined), ...parsed.data } } : {}),
+  };
 }
 
 /** Aynı karakter için (hangi projede olursa olsun) başka bir karakter işi çalışıyor mu? İki iş aynı karta yazıp birbirini bozar. */
@@ -806,6 +843,15 @@ async function createOrResumeProjectWorkUnlocked(
   ).catch(() => undefined);
   if (locked) {
     throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  }
+
+  // "Başka modelle dene": seçim, iş başlamadan hemen önce ve yalnız sürdürürken yazılır (yeni işin seçimi girdisindedir).
+  if (resumeId) {
+    const chosen = workModelChoice(work, body, availableProviders);
+    if (chosen) {
+      work.input = { ...work.input, ...chosen };
+      await repo.saveWork(work);
+    }
   }
 
   try {

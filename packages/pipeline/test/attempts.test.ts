@@ -34,6 +34,20 @@ it("keeps the latest 500 attempts in sequence and reads old jobs without a file"
   expect(new Set(entries?.map((entry) => entry.id)).size).toBe(500);
 });
 
+it("leaves an empty record for a step without model calls, so only old jobs have no file", async () => {
+  const store = await setup();
+  const key = attemptsKey({ id: "episode" });
+  const writer = await openAttempts(store, key);
+  await writer.flush();
+  expect(await readAttempts(store, key)).toBeNull();
+  await writer.settle();
+  expect(await readAttempts(store, key)).toEqual([]);
+  const put = vi.spyOn(store, "put");
+  await writer.settle();
+  await (await openAttempts(store, key)).settle();
+  expect(put).not.toHaveBeenCalled();
+});
+
 it("batches 200 attempts into one write after two seconds and flushes at a stage boundary", async () => {
   const store = await setup();
   vi.useFakeTimers();

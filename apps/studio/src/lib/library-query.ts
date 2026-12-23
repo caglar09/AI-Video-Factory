@@ -40,13 +40,18 @@ export function libraryQuery(params: Params): LibraryQuery {
 }
 
 /**
- * Eski videolar listesinin kuyruk ve durum süzgeçleri (onay bekleyen, hatalı, çalışan) bitmemiş videoları gösterir;
- * Kütüphane yalnız bitmiş videoları listeler. O süzgeçler F25'te İşler'in "Sana iş düşenler"ine taşınana kadar eski
- * liste ekranı açılır.
+ * Eski videolar listesinin kuyruk ve durum süzgeçleri bitmemiş videoları gösterirdi; onlar artık İşler'dedir (F25).
+ * Dönen değer İşler'in `?group=` adıdır (`""`: grupsuz İşler); `undefined` ise adres Kütüphane'de kalır.
  */
-export function wantsLegacyVideoList(params: Params): boolean {
+export function legacyJobsGroup(params: Params): string | undefined {
+  const queue = one(params, "queue");
   const status = one(params, "status");
-  return Boolean(one(params, "queue") || (status && status !== "completed" && status !== "done"));
+  if (queue === "script" || queue === "concept" || queue === "preview" || status === "waiting") return "waiting";
+  if (queue === "failed" || status === "error" || status === "stalled") return "error";
+  if (status === "running") return "running";
+  if (status === "idle") return "draft";
+  // "Dosyası eksik" videonun İşler'de ayrı grubu yoktur.
+  return queue === "missing" ? "" : undefined;
 }
 
 /** Kütüphane adresinin sorgusu: varsayılan değerler yazılmaz, imleç adrese girmez. */

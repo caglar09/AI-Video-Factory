@@ -47,7 +47,9 @@ const FLUSH_MS = 2000;
 export async function openAttempts(store: AssetStore, key: string) {
   // Okunamayan (bozuk değil) dosyanın üstüne yazılmaz: eski kayıt kaybolmasın, iş de bu yüzden durmasın.
   let writable = true;
-  let records = await readAttempts(store, key).catch(() => { writable = false; return null; }) ?? [];
+  const existing = await readAttempts(store, key).catch(() => { writable = false; return null; });
+  let records = existing ?? [];
+  let fresh = existing === null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let tail = Promise.resolve();
   let dirty = false;
@@ -77,7 +79,14 @@ export async function openAttempts(store: AssetStore, key: string) {
       timer ??= setTimeout(() => { void flush().catch(() => {}); }, FLUSH_MS);
     },
     flush,
-    /** Aşama sonu: yazılamayan kayıt bellekte kalır, sonraki yazmada yeniden denenir; biten iş bu yüzden hata vermez. */
-    settle: () => flush().catch(() => {}),
+    /**
+     * Aşama sonu: yazılamayan kayıt bellekte kalır, sonraki yazmada yeniden denenir; biten iş bu yüzden hata vermez.
+     * Hiç model çağrısı olmayan adım da boş dosya bırakır: dosyasız iş yalnız eski sürümde yapılan iştir.
+     */
+    settle: () => {
+      if (fresh && !records.length) dirty = true;
+      fresh = false;
+      return flush().catch(() => {});
+    },
   };
 }
