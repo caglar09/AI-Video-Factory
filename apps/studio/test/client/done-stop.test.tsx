@@ -380,10 +380,19 @@ describe("DoneStop: küçük değişiklik", () => {
   });
 
   it("hareketli çıkmayan çekimleri sayar ve yeniden dener", async () => {
-    const { act: actions } = await show(makeData(state(), { stillClips: ["s1-sh1", "s2-sh1"] }));
+    const data = makeData(state(), { stillClips: ["s1-sh1", "s2-sh1"] });
+    data.estimates.still.rows.push({ ...data.estimates.still.rows[0]!, stage: "clips", providerId: "video:fake" });
+    const { act: actions } = await show(data);
     expect(screen.getByText(tr("done.stillClips", { n: 2 }))).toBeTruthy();
     await click(button(tr("done.retryClips")));
     expect(actions).toHaveBeenCalledWith({ type: "set-shot-motion", shotIds: ["s1-sh1", "s2-sh1"], moving: true });
+  });
+
+  it("klip servisi yoksa yeniden denemeyi kapatır", async () => {
+    const { act: actions } = await show(makeData(state(), { stillClips: ["s1-sh1"] }));
+    expect((button(tr("done.retryClips")) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(tr("done.retryNoService"))).toBeTruthy();
+    expect(actions).not.toHaveBeenCalled();
   });
 
   it("videoyu yeni sesle kopyalar ve yeni videoya gider; hatayı gösterir", async () => {

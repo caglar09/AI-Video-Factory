@@ -309,14 +309,15 @@ function Changes({ data, busy, act, projectId }: { data: EpisodeResponse; busy: 
   };
 
   const still = data.stillClips ?? [];
+  const clipAvailable = Boolean(data.estimates[modeOf(input)]?.rows.find((row) => row.stage === "clips")?.providerId);
   return (
     <Kart part="kucuk-degisiklik">
       <h2 className={TITLE}>{t("done.changes")}</h2>
       {still.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-kit-accent">
           <p>{t("done.stillClips", { n: still.length })}</p>
-          <Dugme size={36} disabled={busy} onClick={() => void act({ type: "set-shot-motion", shotIds: still, moving: true })}>{t("done.retryClips")}</Dugme>
-          <p className="w-full text-[12px]/[17px] text-kit-soft">{t("done.retryHint")}</p>
+          <Dugme size={36} disabled={busy || !clipAvailable} onClick={() => void act({ type: "set-shot-motion", shotIds: still, moving: true })}>{t("done.retryClips")}</Dugme>
+          <p className="w-full text-[12px]/[17px] text-kit-soft">{t(clipAvailable ? "done.retryHint" : "done.retryNoService")}</p>
         </div>
       )}
       <div>
