@@ -26,55 +26,54 @@ const config: NextConfig = {
     };
   },
   async redirects() {
-    const temporary = (source: string, destination: string) => ({ source, destination, permanent: false });
+    const legacyRedirect = (source: string, destination: string) => ({ source, destination, permanent: true });
     // Hedef ekranı hazır olmadığı için kapalı duranlar (plan §9.2) ve açacak fazlar:
     //   /create/* ve /create Stüdyo'ya F10 (foto), F12 (video) ve F13 (kalanlar) ile açıldı
-    //   hepsini kalıcı (308) yapmak: F28 (/episodes/<id> F16'da açıldı)
     // /videos listesi F24'te Kütüphane'nin video çipine taşındı; sorgu (series, q, style, sort) olduğu gibi geçer.
-    const legacyListKeys = ["series", "q", "queue", "page"];
+    const legacyListKeys = ["series", "q", "queue", "page", "status", "stylePack"];
     return [
       ...legacyListKeys.map((key) => ({
-        ...temporary("/", "/library?kind=video"),
+        ...legacyRedirect("/", "/library?kind=video"),
         has: [{ type: "query" as const, key }],
         // Video paneli de `series` okur (`/?tool=video&series=…`): araçlı adres liste süzgeci değildir.
         missing: [{ type: "query" as const, key: "tool" }],
       })),
-      temporary("/videos", "/library?kind=video"),
-      temporary("/create/photo", "/?tool=photo"),
-      temporary("/tools/photo", "/?tool=photo"),
+      legacyRedirect("/videos", "/library?kind=video"),
+      legacyRedirect("/create/photo", "/?tool=photo"),
+      legacyRedirect("/tools/photo", "/?tool=photo"),
       // Eski sekme adı (`kind=footage`) panelin kaynağıdır.
       ...["/create/video", "/tools/video"].flatMap((source) => [
-        { ...temporary(source, "/?tool=video&source=:kind"), has: [{ type: "query" as const, key: "kind", value: "(?<kind>topic|footage|youtube|motion)" }] },
-        temporary(source, "/?tool=video"),
+        { ...legacyRedirect(source, "/?tool=video&source=:kind"), has: [{ type: "query" as const, key: "kind", value: "(?<kind>topic|footage|youtube|motion)" }] },
+        legacyRedirect(source, "/?tool=video"),
       ]),
       ...["character", "game-asset", "model3d"].flatMap((kind) => [
-        temporary(`/create/${kind}`, `/?tool=${kind}`),
-        temporary(`/tools/${kind}`, `/?tool=${kind}`),
+        legacyRedirect(`/create/${kind}`, `/?tool=${kind}`),
+        legacyRedirect(`/tools/${kind}`, `/?tool=${kind}`),
       ]),
-      temporary("/create", "/"),
-      temporary("/tools", "/"),
-      temporary("/tools/model3d/:projectId/:workId", "/projects/:projectId/works/:workId?detail=1"),
+      legacyRedirect("/create", "/"),
+      legacyRedirect("/tools", "/"),
+      legacyRedirect("/tools/model3d/:projectId/:workId", "/projects/:projectId/works/:workId?detail=1"),
       {
-        ...temporary("/episodes/new", "/?tool=video&source=topic"),
+        ...legacyRedirect("/episodes/new", "/?tool=video&source=topic"),
         missing: [{ type: "query", key: "kind" }],
       },
-      temporary("/episodes/new", "/?tool=video"),
+      legacyRedirect("/episodes/new", "/?tool=video"),
       // Eski video adresi; sekme karması tarayıcıda kalır ve /videos/<id> onu durağa çevirir.
-      temporary("/episodes/:id", "/videos/:id"),
-      ...Object.entries(PROJECT_TABS).map(([kind, tab]) => temporary(
+      legacyRedirect("/episodes/:id", "/videos/:id"),
+      ...Object.entries(PROJECT_TABS).map(([kind, tab]) => legacyRedirect(
         `/projects/:id/${tab}`,
         kind === "library" ? "/projects/:id?view=library" : `/projects/:id?kind=${kind}`,
       )),
-      temporary("/gallery", "/library"),
-      temporary("/models", MODELS_HREF),
-      temporary("/pricing", "/settings/pricing"),
-      temporary("/prices", "/settings/pricing"),
-      temporary("/rules", "/settings/rules"),
-      temporary("/lessons", "/settings/lessons"),
-      temporary("/costs", "/settings/costs"),
-      temporary("/dev-tools", "/settings/dev-tools"),
-      temporary("/settings/agents", CONNECTIONS_HREF),
-      temporary("/settings", CONNECTIONS_HREF),
+      legacyRedirect("/gallery", "/library"),
+      legacyRedirect("/models", MODELS_HREF),
+      legacyRedirect("/pricing", "/settings/pricing"),
+      legacyRedirect("/prices", "/settings/pricing"),
+      legacyRedirect("/rules", "/settings/rules"),
+      legacyRedirect("/lessons", "/settings/lessons"),
+      legacyRedirect("/costs", "/settings/costs"),
+      legacyRedirect("/dev-tools", "/settings/dev-tools"),
+      legacyRedirect("/settings/agents", CONNECTIONS_HREF),
+      legacyRedirect("/settings", CONNECTIONS_HREF),
     ];
   },
 };

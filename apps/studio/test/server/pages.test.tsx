@@ -1522,7 +1522,7 @@ describe("Yönlendirmeler ve i18n tutarlılığı", () => {
   it("eski yolları kalıcı (308) olarak yeni rotalara yönlendirir ve sorguları korur", async () => {
     const nextConfig = (await import("../../next.config.ts")).default;
     const redirects = await nextConfig.redirects!();
-    expect(redirects.every((rule) => rule.permanent === false)).toBe(true);
+    expect(redirects.every((rule) => rule.permanent === true)).toBe(true);
   });
 
   it("TR ve EN sözlükleri aynı anahtarları ve aynı yer tutucuları taşır", async () => {

@@ -34,7 +34,7 @@ describe("Studio routes", () => {
   });
 });
 
-it("keeps every configured legacy redirect temporary and single-step", async () => {
+it("keeps every configured legacy redirect permanent and single-step", async () => {
   const { default: config } = await import("../../next.config");
   const redirects = await config.redirects!();
   const destinations = new Map(redirects.filter((rule) => !rule.has && !rule.missing).map((rule) => [rule.source, rule.destination]));
@@ -72,7 +72,7 @@ it("keeps every configured legacy redirect temporary and single-step", async () 
     "/settings/agents": "/settings/connections",
     "/settings": "/settings/connections",
   });
-  expect(redirects.filter((rule) => rule.source === "/").flatMap((rule) => rule.has?.map(({ key }) => key))).toEqual(["series", "q", "queue", "page"]);
+  expect(redirects.filter((rule) => rule.source === "/").flatMap((rule) => rule.has?.map(({ key }) => key))).toEqual(["series", "q", "queue", "page", "status", "stylePack"]);
   expect(redirects.filter((rule) => rule.source === "/").every((rule) => rule.destination === "/library?kind=video")).toBe(true);
   // Video panelinin `series` sorgusu eski liste süzgeciyle karışmaz.
   expect(redirects.filter((rule) => rule.source === "/").every((rule) => rule.missing?.[0]?.key === "tool")).toBe(true);
@@ -89,7 +89,7 @@ it("keeps every configured legacy redirect temporary and single-step", async () 
   const rewrites = await config.rewrites!();
   expect(rewrites).toMatchObject({ beforeFiles: [{ destination: "/projects/:id/works/:workId/resolve", missing: [{ key: "detail", value: "1" }] }] });
   for (const rule of redirects) {
-    expect(rule.permanent).toBe(false);
+    expect(rule.permanent).toBe(true);
     expect(destinations.has(rule.destination.split("?")[0]!)).toBe(false);
   }
 });
