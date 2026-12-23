@@ -20,6 +20,7 @@ export type { RunLock } from "./lock.ts";
 export type { BankJobForm } from "./cli-jobs.ts";
 export { characterWorkRunning } from "./character-jobs.ts";
 export * from "./quality.ts";
+export * from "./fixes.ts";
 export * from "./research.ts";
 export * from "./editing.ts";
 export * from "./voice-audit.ts";

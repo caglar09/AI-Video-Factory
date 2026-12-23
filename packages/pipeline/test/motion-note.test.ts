@@ -228,6 +228,27 @@ describe("hareket seçimi ve notu sonradan değişir", () => {
   });
 });
 
+describe("Önizleme'de tek çekim (plan §7.18)", () => {
+  it("hareketliye çevrilen çekim tek klip ister; sabite dönüp yeniden açılınca klip önbellekten gelir", async () => {
+    onAgent("director", () => planOf({}, [false, false, false, false]));
+    const { h, state } = video({ motionMode: "mixed", aiClipRatio: 0, budgetUsd: 50 });
+    const work = await run(h, state);
+    const first = await work.go();
+    expect(clipCalls()).toBe(0);
+    const turn = async (moving: boolean) => {
+      const now = await work.load();
+      setShotMotion(now, [first.shots![1]!.id], moving);
+      await h.pipeline.save(now);
+      return work.go();
+    };
+    expect(Object.keys((await turn(true)).clips!)).toEqual([first.shots![1]!.id]);
+    expect(clipCalls()).toBe(1);
+    expect((await turn(false)).clips).toEqual({});
+    expect(Object.keys((await turn(true)).clips!)).toEqual([first.shots![1]!.id]);
+    expect(clipCalls()).toBe(1);
+  });
+});
+
 describe("tek tek çekimler", () => {
   const ready = (input: Partial<EpisodeInput> = {}): EpisodeState => makeState({ motionMode: "animated", ...input }, {
     shots: [{ ...planShot("a"), kind: "ai_clip" }, planShot("b"), { ...planShot("c"), kind: "ai_clip" }],

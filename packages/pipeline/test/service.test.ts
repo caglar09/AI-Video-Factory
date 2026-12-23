@@ -193,6 +193,19 @@ describe("@ys/pipeline/service edge cases", () => {
     await expect(dispatchEpisodeAction(deps, created.id, { type: "set-shot-motion", shotIds: ["yok"], moving: true })).rejects.toThrow();
   });
 
+  it("accept-weak only shortens the list; revoice restarts the job", async () => {
+    const startJob = vi.fn(async () => undefined);
+    const deps = { store, repo, isBusy: async () => false, startJob, providers: [], workDirOf: (id: string) => join(rootDir, id) } as never;
+    const created = await createNormalEpisode({ store, repo, providers: [], startJob: vi.fn() }, { topic: "Liste" }, { startRun: false });
+    await repo.update(created.id, (s) => Object.assign(s, { shots: [{ id: "s1-sh1", sceneId: "s1" }], voice: { s1: {} } }));
+    await dispatchEpisodeAction(deps, created.id, { type: "accept-weak", id: "s1-sh1" });
+    expect((await repo.load(created.id)).acceptedWeak).toEqual(["s1-sh1"]);
+    expect(startJob).not.toHaveBeenCalled();
+    await dispatchEpisodeAction(deps, created.id, { type: "revoice", sceneId: "s1" });
+    expect((await repo.load(created.id)).voiceRedraws).toEqual({ s1: 1 });
+    expect(startJob).toHaveBeenCalledExactlyOnceWith(created.id, "job.produce", ["episode", "run", created.id]);
+  });
+
   it("the share of moving shots is checked and kept; without it the key-moments share is used", async () => {
     const create = { store, repo, providers: [], startJob: vi.fn(async () => undefined) };
     const made = async (body: object) => (await repo.load((await createNormalEpisode(create, { topic: "Liman", ...body }, { startRun: false })).id)).input.aiClipRatio;

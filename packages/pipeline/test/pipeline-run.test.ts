@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentError } from "@ys/agents";
 import { loadResearch, mutateResearch, researchView } from "../src/research.ts";
 import { episodeFingerprint, saveNarrationEdit } from "../src/editing.ts";
-import { approve, EpisodeRepo } from "../src/actions.ts";
+import { approve, EpisodeRepo, revoiceScene } from "../src/actions.ts";
 import { applyPronunciationImpact, loadPronunciationBook, mutateSharedPronunciations, previewPronunciationImpact } from "../src/pronunciation-settings.ts";
 import { AGY_BACKEND, formatText, msg, STYLE_PACKS } from "@ys/core";
 import { BudgetExceededError, CostApprovalRequiredError } from "@ys/media-gateway";
@@ -662,6 +662,19 @@ describe("seslendirme aşaması", () => {
     const done = await h.seed(voiced({ voice: { s1: voiceOf("s1"), s2: { ...voiceOf("s2"), text: undefined } } }));
     await h.pipeline.run(done, { only: "voice" });
     expect(h.gateway.generate).not.toHaveBeenCalled();
+  });
+
+  it("sesi yenile: yalnız o sahne, önbellekten dönmesin diye yeni bir seed ile okunur", async () => {
+    const h = harness();
+    const id = await h.seed(voiced({ voice: { s1: voiceOf("s1"), s2: { ...voiceOf("s2"), text: undefined } } }));
+    for (const count of [1, 2]) {
+      const state = await h.load(id);
+      revoiceScene(state, "s1");
+      await h.pipeline.save(state);
+      await h.pipeline.run(id, { only: "voice" });
+      expect(h.gateway.requests.at(-1)).toMatchObject({ req: { seed: count }, run: { refId: "s1" } });
+    }
+    expect(h.gateway.requests).toHaveLength(2);
   });
 
   it("zamanlamalı TTS yoksa düz TTS + tahmini zamanlama; metni değişen sahne yeniden seslendirilir", async () => {

@@ -12,6 +12,8 @@ import {
   gateBefore,
   redrawShots,
   replanShots,
+  acceptWeak,
+  revoiceScene,
   isApproved,
   missingSelections,
   revokeApproval,
@@ -378,5 +380,30 @@ describe("EpisodeRepo", () => {
     await store.put("episodes/e5/run.lock.json", new Uint8Array([1]));
     await deleteEpisode(store, "e5", async () => { throw new Error("release io"); });
     expect(await store.list("episodes/e5/")).toEqual([]);
+  });
+});
+
+describe("sesi yenile (plan §6.5)", () => {
+  const voiced = () => ({
+    id: "e", createdAt: "t", agentCostUsd: 0, input, done: { script: "t", voice: "t", shots: "t", timeline: "t" },
+    voice: { s1: {}, s2: {} }, timeline: {}, lastError: "x", approvals: { preview: "t" }, acceptedWeak: ["s1", "s2"],
+  }) as unknown as EpisodeState;
+
+  it("yalnız o sahnenin sesini siler, sayacı artırır ve sesten sonrasını yeniden açar", () => {
+    const s = voiced();
+    revoiceScene(s, "s1");
+    expect(Object.keys(s.voice!)).toEqual(["s2"]);
+    expect(s.voiceRedraws).toEqual({ s1: 1 });
+    expect(s.done).toEqual({ script: "t" });
+    expect(s.acceptedWeak).toEqual(["s2"]);
+    expect(s).not.toHaveProperty("timeline");
+    expect(s.approvals?.preview).toBeUndefined();
+  });
+
+  it("sesi olmayan sahnede ve video çıktıktan sonra reddeder", () => {
+    for (const scene of ["s3", 1]) expect(() => revoiceScene(voiced(), scene)).toThrow();
+    expect(() => revoiceScene({ ...voiced(), voice: undefined }, "s1")).toThrow();
+    expect(() => revoiceScene({ ...voiced(), done: { render: "t" } } as EpisodeState, "s1")).toThrow();
+    expect(() => acceptWeak(voiced(), "s1")).toThrow();
   });
 });

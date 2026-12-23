@@ -49,6 +49,8 @@ import {
   setSeries,
   setSfx,
   setShotMotion,
+  acceptWeak,
+  revoiceScene,
   setShort,
   setWorld,
   type EpisodeRepo,
@@ -1053,6 +1055,8 @@ export type EpisodeAction =
   | { type: "set-shot-motion"; shotIds: string[]; moving: boolean }
   | { type: "approve-concept" }
   | { type: "approve-preview" }
+  | { type: "accept-weak"; id: string }
+  | { type: "revoice"; sceneId: string }
   | { type: "approve-cost"; usd?: unknown }
   | { type: "change-voice"; voiceId: string }
   | { type: "redraw"; shotIds: string[]; note?: string }
@@ -1200,6 +1204,13 @@ export async function dispatchEpisodeAction(
     case "approve-preview":
       await episodes.update(id, (s) => approve(s, "preview"));
       await deps.startJob(id, "job.render", ["episode", "run", id]);
+      break;
+    case "accept-weak":
+      await episodes.update(id, (s) => acceptWeak(s, action.id));
+      break;
+    case "revoice":
+      await episodes.update(id, (s) => revoiceScene(s, action.sceneId));
+      await deps.startJob(id, "job.produce", ["episode", "run", id]);
       break;
     case "change-voice":
       await episodes.update(id, (s) => changeVoice(s, action.voiceId));

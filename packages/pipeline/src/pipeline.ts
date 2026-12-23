@@ -3472,11 +3472,12 @@ export class EpisodePipeline {
       // Görev sırası ayarlıysa sağlayıcı o sıradan seçilir; ekranda ve ağ geçidinde görülen sırayla aynıdır.
       const routes = new Map(await Promise.all((["tts_timestamps", "tts"] as const).map(async (c) => [c, await gateway.routeOf(c)] as const)));
       const planned = (req: GenerationRequest) => gateway.plan(req, applyRoute(req, this.runOptions(state, "voice").policy, routes.get(req.capability as "tts")));
-      const requestFor = (text: string): GenerationRequest => {
+      const requestFor = (text: string, seed?: number): GenerationRequest => {
         const base: GenerationRequest = {
           capability: "tts_timestamps",
           quality: "standard",
           text,
+          ...(seed === undefined ? {} : { seed }),
           voiceId: state.input.voiceId,
           language: state.input.lang,
         };
@@ -3522,7 +3523,7 @@ export class EpisodePipeline {
         run.policy = { ...run.policy, allow: [provider] };
         const plan = sayPlan(scene.narration, terms, language);
         Object.assign(said, plan.used);
-        const res = await gateway.generate(requestFor(plan.spoken), run);
+        const res = await gateway.generate(requestFor(plan.spoken, state.voiceRedraws?.[scene.id]), run);
         state.voiceProviderId = res.providerId;
         const file = res.files[0]!;
         const bytes = await this.bytes(file.key);
