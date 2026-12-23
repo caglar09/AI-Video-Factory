@@ -42,7 +42,7 @@ export function FinalCheck({ data, busy, act, src, onSeek, onInspect, onScene }:
 
   // Kayıt yoksa bir kez kendiliğinden: yerel ve ücretsiz; render kilidi doluysa sırada bekler.
   const asked = useRef<string>(undefined);
-  const due = !audit && !busy && Boolean(state.done.render);
+  const due = !audit && !busy && Boolean(state.done.render) && Boolean(data.hasAuditTimeline || render.auditRanges?.length);
   useEffect(() => {
     if (!due || asked.current === render.at) return;
     asked.current = render.at;

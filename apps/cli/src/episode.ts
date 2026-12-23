@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { BudgetTier, DRAFT_REVIEW, formatUsd, trText, usd } from "@ys/core";
+import { BudgetTier, DRAFT_REVIEW, formatUsd, spendLabel, trText, usd } from "@ys/core";
 import {
   approve,
   approveCost,
@@ -332,9 +332,10 @@ export async function episodeCommand(
     case "approve-cost": {
       if (!id) throw new Error("Kullanım: episode approve-cost <id>");
       const state = await pipeline.load(id);
+      const asked = state.costRequest;
       const retry = approveCost(state);
       await pipeline.save(state);
-      console.log(`Harcama onaylandı: ${formatUsd(usd(state.costApproval!.usd))}  →  pnpm ys ${retry.join(" ")}`);
+      console.log(`Harcama onaylandı: ${askedText(asked!)}  →  pnpm ys ${retry.join(" ")}`);
       return;
     }
     case "select": {
@@ -412,6 +413,9 @@ const clock = (ms: number) => {
   return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 };
 
+/** Sorulan tutar; tamamı fiyat bildirmeyen servisteyse "$0" yazılmaz. */
+const askedText = (request: NonNullable<EpisodeState["costRequest"]>) => spendLabel(usd(request.usd), !request.usd && request.unknownProviders.length > 0);
+
 function printSummary(s: EpisodeState): void {
   console.log(`Bölüm:   ${s.id}`);
   console.log(`Konu:    ${s.input.topic} (${s.input.lang}, ${s.input.targetSec} sn, ${s.input.tier}, ${s.input.motionMode ?? "mixed"})`);
@@ -419,7 +423,7 @@ function printSummary(s: EpisodeState): void {
   console.log(`Aşamalar: ${STAGES.map((st) => (s.done[st] ? `✓${st}` : `·${st}`)).join(" ")}`);
   if (s.waitingFor === "cost" && s.costRequest) {
     const { clips, clipUpperUsd } = s.costRequest;
-    console.log(`⏸ Harcama onayı bekleniyor: ${clips ? `${clips.shots} çekim, ${clips.moving} hareketli, ` : ""}yaklaşık ${formatUsd(usd(s.costRequest.usd))}  →  pnpm ys episode approve-cost ${s.id}`);
+    console.log(`⏸ Harcama onayı bekleniyor: ${clips ? `${clips.shots} çekim, ${clips.moving} hareketli, ` : ""}yaklaşık ${askedText(s.costRequest)}  →  pnpm ys episode approve-cost ${s.id}`);
     if (clipUpperUsd !== undefined) console.log(`  Hareketli çekimler bu tutarda yok, çekimler belli olunca ayrıca sorulur: en çok ${formatUsd(usd(clipUpperUsd))}`);
   }
   else if (s.waitingFor) console.log(`⏸ Onay bekleniyor: ${s.waitingFor}  →  pnpm ys episode approve ${s.id} ${s.waitingFor}`);

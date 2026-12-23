@@ -528,7 +528,7 @@ pnpm ys episode approve-cost <id>          # approve the asked paid amount once 
 pnpm ys photo|character|game-asset approve-cost <project> <work>
 pnpm ys episode select <id> c1=2           # pick concept candidate
 pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3 [--note "…" | --moving on|off]   # redraw shots (note: animated/mixed/still, ≤300 characters) or make them moving/still without redrawing; then the episode runs on (new pictures and clips can cost)
-pnpm ys episode preview <id> [--trial]     # test frames from the selected references; --trial: one short test clip
+pnpm ys episode preview <id> [--trial]     # test frames from the selected references; --trial: one short test clip (motion notes require separate clip cost approval)
 pnpm ys episode redraw-cast <id> <cast id> [--note "…"]   # cast stop: only that person, place or thing
 pnpm ys episode add-cast <id> person|place|thing --name "…" --desc "…"   # or: character --character <card id or library key>
 pnpm ys episode rewrite-script <id> [--note "…"]   # script with sources (Claude); a note goes to the screenwriter, the current text is the starting point, approval and hand edits are dropped

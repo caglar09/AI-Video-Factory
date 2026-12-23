@@ -48,16 +48,19 @@ export async function POST(req: Request) {
     const query = new URL(req.url).searchParams;
     // Videodan alınan kare (F20): video var olmalı, saniye sayı olmalı.
     const episodeId = query.get("episode");
-    let video: { episodeId: string; atSec: number } | undefined;
+    let video: { episodeId: string; atSec: number; output?: "short" } | undefined;
     if (episodeId) {
       const atSec = Number(query.get("at") ?? "0");
       if (!/^[a-z0-9][a-z0-9-]{0,120}$/.test(episodeId) || !Number.isFinite(atSec) || atSec < 0) return apiError(req, msg("api.badEpisode"));
+      const output = query.get("output");
+      if (output !== null && output !== "short") return apiError(req, msg("api.badEpisode"));
       try {
-        await repo().load(episodeId);
+        const episode = await repo().load(episodeId);
+        if (output === "short" && !episode.short) return apiError(req, msg("api.badEpisode"));
       } catch (e) {
         return errorResponse(req, e, isMissingEpisode(e) ? 404 : 500);
       }
-      video = { episodeId, atSec: Math.round(atSec * 100) / 100 };
+      video = { episodeId, atSec: Math.round(atSec * 100) / 100, ...(output === "short" ? { output } : {}) };
     }
     const item = await storeGalleryUpload(store(), { name, bytes, projectId: query.get("project") || undefined, ...(query.get("from") ? { parentId: query.get("from")! } : {}), ...(video ? { video } : {}) });
     return Response.json({ item });

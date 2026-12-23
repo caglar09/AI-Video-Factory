@@ -111,6 +111,8 @@ export interface RunOptions {
    * İkisi de yoksa fiyatı bilinen ücretli hiçbir sağlayıcı çağrılmaz.
    */
   approvalCapMicros?: Micros;
+  /** Ayrı onay bekleyen çağrıda fiyatı bildirilmeyen sağlayıcıyı da durdurur. */
+  requireCostApproval?: boolean;
   /** Bu üretime özel yedek sırası ("Olmazsa denenecek"); doluysa görevin sırası yerine geçer. */
   fallbackProviderIds?: readonly string[];
   /** true: önbelleği atla (ör. reddedilen bir üretimi yeniden denemek için). */
@@ -353,6 +355,10 @@ export class MediaGateway {
       // Fiyatı bilinmiyorsa deftere "ücretsiz" sanılmasın diye işaretlenir.
       const unpriced = priceKnown(adapter.price) ? {} : ({ priceKnown: false } as const);
       const fits = await this.budgetTurn(episode, async () => {
+        if (run.requireCostApproval && !priceKnown(adapter.price)) {
+          const spent = episode ? (await ledger.spent(episode)) + (this.reserved.get(episode) ?? 0) : 0;
+          throw new CostApprovalRequiredError(adapter.id, req.capability, estimateMicros, spent, undefined, [adapter.id]);
+        }
         // Para denetimi her çağıranın (Stüdyo, CLI, MCP, devam, yedek) geçtiği bu tek yerde: fiyatı bilinen ücretli
         // çağrı sınır ya da onay olmadan yapılmaz. Bölümsüz çağrıda tek çağrının tutarı tavanla karşılaştırılır.
         if (estimateMicros > 0) {

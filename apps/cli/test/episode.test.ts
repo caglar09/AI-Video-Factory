@@ -548,6 +548,21 @@ describe("episode run, show, preview", () => {
     await expect(episodeCommand(pipeline, "approve-cost", undefined, {})).rejects.toThrow("Kullanım: episode approve-cost <id>");
   });
 
+  it("tutarı bildirilmeyen deneme klibi sorusunda $0 yazmaz; onay yalnız denemeye geçer", async () => {
+    const { pipeline, calls } = fakePipeline([base({
+      id: "e1",
+      waitingFor: "cost",
+      costRequest: { usd: 0, at: "x", spentUsd: 0, providerId: "video:unknown", ceilingUsd: 0, unknownProviders: ["video:unknown"], trial: true },
+    })]);
+    await episodeCommand(pipeline, "show", "e1", {});
+    expect(out).toContain("⏸ Harcama onayı bekleniyor: yaklaşık fiyat bildirmiyor  →  pnpm ys episode approve-cost e1");
+    out = [];
+    await episodeCommand(pipeline, "approve-cost", "e1", {});
+    expect(out).toEqual(["Harcama onaylandı: fiyat bildirmiyor  →  pnpm ys episode run e1"]);
+    expect(calls.saved.at(-1)?.costApproval).toBeUndefined();
+    expect(calls.saved.at(-1)?.trialApproval).toMatchObject({ usd: 0 });
+  });
+
   it("hareket notlu bölüm: show notu ve anlaşılanı yazar; klip sorusu çekim sayısını, ilk soru kliplerin en çok tutarını söyler", async () => {
     const costRequest = { usd: 1, at: "x", spentUsd: 0, providerId: "p", ceilingUsd: 1.25, unknownProviders: [] };
     const input = { ...base().input, motionBrief: "yalnız yolculuk" };

@@ -166,8 +166,8 @@ export const GATEWAY_MESSAGES = {
   "agent.openaiMissing": { tr: "{agent}: OpenAI uyumlu sağlayıcı \"{instance}\" veya modeli \"{model}\" tanımlı/etkin değil", en: "{agent}: OpenAI-compatible provider \"{instance}\" or model \"{model}\" is not configured or enabled" },
   "agent.acpNoImages": { tr: "{agent}: {backend} görsel kabul etmiyor; bu ajan için görsel alan bir model seçin", en: "{agent}: {backend} does not accept images; pick a model that does for this agent" },
   "agent.routingMissing": {
-    tr: "{agent} ({task} görevi): kullanılabilir ücretsiz veya abonelikli model yok. Modeli bağlayın, sırayı değiştirin ya da ücretli yedekleri açın.",
-    en: "{agent} (task {task}): no free or subscription model is available. Connect a model, change the order, or enable paid fallbacks.",
+    tr: "{agent} ({task} görevi): yönlendirmede kullanılabilir model yok. Modeli bağlayın veya yönlendirme ve ücretli yedek ayarlarını kontrol edin.",
+    en: "{agent} (task {task}): no model is available in the route. Connect a model or check the routing and paid fallback settings.",
   },
   "agent.modelOverrideInvalid": { tr: "{agent}: seçilen ajan modeli katalogda izinli değil", en: "{agent}: selected agent model is not allowed by the catalog" },
   "agent.acpStop": { tr: "{agent}: ACP turu bitmeden durdu ({reason})", en: "{agent}: the ACP turn stopped early ({reason})" },

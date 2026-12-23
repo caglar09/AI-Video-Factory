@@ -44,7 +44,8 @@ function stopAhead(data: EpisodeResponse, stop: ShellStop): StopId | undefined {
 export function VideoShell({ id, stop, projectName, projectId }: { id: string; stop: ShellStop; projectName?: string; projectId?: string }) {
   const { t } = useI18n();
   const router = useRouter();
-  const scene = useSearchParams().get("scene") ?? undefined;
+  const params = useSearchParams();
+  const scene = params.get("scene") ?? undefined;
   const panel = VIDEO_STOP_TABS[stop];
   const { data, loadFailed, pending, error, act: send, reload } = useEpisode(id, panel);
   const [approvedHere, setApprovedHere] = useState(false);
@@ -102,7 +103,10 @@ export function VideoShell({ id, stop, projectName, projectId }: { id: string; s
   }
   else if (stop === "cast") body = <CastStop key={id} data={data} busy={busy} act={act} projectId={projectId} />;
   else if (stop === "preview") body = <PreviewStop key={id} data={data} busy={busy} act={act} issue={issue} onScene={openScene} doneHref={videoStopHref(id, "done")} projectId={projectId} />;
-  else if (stop === "done") body = <DoneStop key={id} data={data} busy={busy} act={act} projectId={projectId} onInspect={inspectIssue} onScene={openScene} />;
+  else if (stop === "done") {
+    const atText = params.get("at"), at = Number(atText);
+    body = <DoneStop key={id} data={data} busy={busy} act={act} projectId={projectId} onInspect={inspectIssue} onScene={openScene} initialOutput={params.get("output") === "short" ? "short" : "main"} initialTime={atText !== null && Number.isFinite(at) && at >= 0 ? at : undefined} />;
+  }
   else if (stop === "analysis") body = <AnalysisStop data={data} />;
   else body = <ShortsStop key={id} data={data} busy={busy} act={act} />;
 

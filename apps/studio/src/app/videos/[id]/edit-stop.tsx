@@ -335,7 +335,7 @@ export function EditStop({ data, busy, act, focusScene }: { data: EpisodeRespons
             </Kart>
           )}
           <Kart part="ses-ve-dil">
-            {footage.narration ? <VoiceField data={data} busy={busy} act={act} /> : <p className="text-kit-soft">{t("footage.plan.noNarration")}</p>}
+            {footage.narration && <VoiceField data={data} busy={busy} act={act} />}
             <p className="text-kit-small text-kit-soft">{t("other-stops.fixedLang", { lang: languageName(state.input.lang, locale) })}</p>
           </Kart>
         </aside>

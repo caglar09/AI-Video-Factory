@@ -101,6 +101,19 @@ describe("DoneStop: oynatıcı ve indirmeler", () => {
     expect(screen.queryByText(/MB/)).toBeNull();
   });
 
+  it("altyazı dosyası yoksa indirmeyi kapatır", async () => {
+    fetchMock.mockImplementation(async (_url, init) => init?.method === "HEAD" ? new Response(null, { status: 404 }) : new Response(null, { status: 206, headers: { "content-range": "bytes 0-0/1024" } }));
+    await show(makeData(state()));
+    expect((button(tr("done.srt")) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("küçük dosyanın boyunu KB olarak gösterir", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 206, headers: { "content-range": "bytes 0-0/1024" } }));
+    await show(makeData(state()));
+    act(() => loaded(player()));
+    expect(screen.getByText(/1 KB/)).toBeTruthy();
+  });
+
   it("boy okunamazsa satır yazılmaz; küçük resim ve paylaşım metni yoksa düğmeleri kapalı", async () => {
     fetchMock.mockRejectedValue(new Error("offline"));
     await show(makeData(state({ package: undefined })));
@@ -124,6 +137,28 @@ describe("DoneStop: oynatıcı ve indirmeler", () => {
     expect(player().currentTime).toBe(4);
     await click(button("board:issue"));
     await click(button("board:scene"));
+  });
+
+  it("Short kaynağını kendi saniyesinde açar", async () => {
+    await show(makeData(state({ short })), { initialOutput: "short", initialTime: 12.5 });
+    expect(player().getAttribute("src")).toContain("&short");
+    act(() => loaded(player(), 42));
+    expect(player().currentTime).toBe(12.5);
+  });
+
+  it("Short yoksa adresteki Short saniyesi ana videoya uygulanmaz", async () => {
+    await show(makeData(state()), { initialOutput: "short", initialTime: 12.5 });
+    act(() => loaded(player()));
+    expect(player().currentTime).toBe(0);
+  });
+
+  it("ekran kapandıktan sonra gelen altyazı cevabı yok sayılır", async () => {
+    let answer: (response: Response) => void = () => {};
+    fetchMock.mockImplementation((_url, init) => init?.method === "HEAD" ? new Promise<Response>((r) => { answer = r; }) : Promise.resolve(new Response("x")));
+    const { unmount } = await show(makeData(state()));
+    unmount();
+    await act(async () => answer(new Response(null)));
+    expect(document.querySelector("video")).toBeNull();
   });
 
   it("başka çıktıdaki ana atlama önce o videoyu açar", async () => {
@@ -219,9 +254,21 @@ describe("DoneStop: son kontrol", () => {
     styleSampling: { eligible: 1, excludedArchive: 0, samples: [{ shotId: "s1", seconds: 2 }] },
   };
 
+  it("zaman çizelgesi ve render aralıkları yoksa otomatik denetim istemez", async () => {
+    const actions = okAct();
+    await show(makeData(state({ render })), { act: actions });
+    expect(actions).not.toHaveBeenCalled();
+  });
+
+  it("eski render zaman çizelgesi varsa denetim ister", async () => {
+    const actions = okAct();
+    await show({ ...makeData(state({ render })), hasAuditTimeline: true }, { act: actions });
+    expect(actions).toHaveBeenCalledExactlyOnceWith({ type: "audit-render" });
+  });
+
   it("kaydı olmayan videoda denetimi bir kez kendisi başlatır; işin durumunu yazar", async () => {
     const actions = okAct();
-    const data = makeData(state({ render }));
+    const data = makeData(state({ render: { ...render, auditRanges: [{ id: "s1", startSec: 0, endSec: 1 }] } }));
     await show(data, { act: actions });
     expect(actions).toHaveBeenCalledExactlyOnceWith({ type: "audit-render" });
     expect(screen.getByText(tr("done.check.none"))).toBeTruthy();
@@ -234,7 +281,7 @@ describe("DoneStop: son kontrol", () => {
 
   it("aynı render için ikinci kez istemez", async () => {
     const actions = okAct();
-    const data = makeData(state({ render }));
+    const data = makeData(state({ render: { ...render, auditRanges: [{ id: "s1", startSec: 0, endSec: 1 }] } }));
     const view = await show(data, { act: actions });
     view.rerender(<LocaleProvider locale="tr"><DoneStop data={data} busy act={actions} onInspect={vi.fn()} onScene={vi.fn()} /></LocaleProvider>);
     view.rerender(<LocaleProvider locale="tr"><DoneStop data={data} busy={false} act={actions} onInspect={vi.fn()} onScene={vi.fn()} /></LocaleProvider>);
@@ -355,10 +402,19 @@ describe("DoneStop: küçük değişiklik", () => {
   });
 
   it("hareketli çıkmayan çekimleri sayar ve yeniden dener", async () => {
-    const { act: actions } = await show(makeData(state(), { stillClips: ["s1-sh1", "s2-sh1"] }));
+    const data = makeData(state(), { stillClips: ["s1-sh1", "s2-sh1"] });
+    data.estimates.still.rows.push({ ...data.estimates.still.rows[0]!, stage: "clips", providerId: "video:fake" });
+    const { act: actions } = await show(data);
     expect(screen.getByText(tr("done.stillClips", { n: 2 }))).toBeTruthy();
     await click(button(tr("done.retryClips")));
     expect(actions).toHaveBeenCalledWith({ type: "set-shot-motion", shotIds: ["s1-sh1", "s2-sh1"], moving: true });
+  });
+
+  it("klip servisi yoksa yeniden denemeyi kapatır", async () => {
+    const { act: actions } = await show(makeData(state(), { stillClips: ["s1-sh1"] }));
+    expect((button(tr("done.retryClips")) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(tr("done.retryNoService"))).toBeTruthy();
+    expect(actions).not.toHaveBeenCalled();
   });
 
   it("videoyu yeni sesle kopyalar ve yeni videoya gider; hatayı gösterir", async () => {
@@ -495,6 +551,16 @@ describe("DoneStop: videodan kare", () => {
     await vi.advanceTimersByTimeAsync(3000);
     await failed;
     vi.useRealTimers();
+  });
+
+  it("Short karesini Short çıktısıyla kaydeder", async () => {
+    canvas();
+    await show(makeData(state({ short })), { initialOutput: "short" });
+    await click(button(tr("done.grab")));
+    sized();
+    fetchMock.mockResolvedValueOnce(json({ item }));
+    await click(button(tr("done.grabNow")));
+    expect(fetchMock.mock.calls.at(-1)![0]).toBe(`/api/gallery/upload?episode=${ID}&at=0.00&output=short`);
   });
 
   it("boş kare ve cevapsız sunucu hata verir", async () => {

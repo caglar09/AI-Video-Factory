@@ -12,6 +12,8 @@ import { FRAME_RULES, levelOf, QuotaError, type EpisodeState } from "../src/inde
 import { STAGES } from "../src/state.ts";
 import { callsOf, checked, onAgent, render, media, resetFakes, scored } from "./pipeline-fakes.ts";
 import { CAST, harness, makeState, scene, SCRIPT, STYLE, voiceOf } from "./pipeline-harness.ts";
+import { acquireLock } from "../src/lock.ts";
+import { approveCost } from "../src/actions.ts";
 
 vi.mock("@ys/agents", async (orig) => (await import("./pipeline-fakes.ts")).mockAgents(await orig()));
 vi.mock("@ys/video/render", async () => {
@@ -1677,6 +1679,13 @@ describe("motionTrial (hareketi dene)", () => {
   const selected = { c1: { key: "assets/c1.png", mimeType: "image/png" }, l1: { key: "assets/l1.png", mimeType: "image/png" } };
   const ready = (extra: Record<string, unknown> = {}) => makeState({ motionMode: "mixed", ...extra }, { script: SCRIPT, cast: CAST, style: STYLE, concept: { candidates: {}, selected } });
 
+  it("başka bir bölüm işlemi sürerken çalışmaz", async () => {
+    const h = harness(), id = await h.seed(ready());
+    const release = await acquireLock(h.store, id);
+    try { await expect(h.pipeline.motionTrial(id)).rejects.toThrow("zaten çalışıyor"); }
+    finally { await release(); }
+  });
+
   it("ön koşullar", async () => {
     const h = harness();
     await expect(h.pipeline.motionTrial(await h.seed(makeState()))).rejects.toThrow("Önce casting ve konsept aşamaları çalışmalı");
@@ -1700,6 +1709,44 @@ describe("motionTrial (hareketi dene)", () => {
     expect(clip).toMatchObject({ providerId: "video:x", aspectRatio: "16:9" });
     expect(clip.prompt).toContain("kamera yavaş yaklaşsın");
     expect(h.gateway.requests.filter((r) => r.req.capability === "i2v")).toHaveLength(1);
+  });
+
+  it("hareket notunda resim onayını klibe aktarmaz ve klibi ayrıca sorar", async () => {
+    const h = harness();
+    const state = makeState({ motionMode: "mixed", motionBrief: "yaklaş", budgetUsd: undefined }, { script: SCRIPT, cast: { characters: [], locations: [] }, style: STYLE, concept: { candidates: {}, selected: {} }, costApproval: { usd: 10, at: "t" } });
+    const id = await h.seed(state);
+    const generate = h.gateway.generate.getMockImplementation()!;
+    h.gateway.generate.mockImplementationOnce(generate).mockRejectedValueOnce(new CostApprovalRequiredError("video:paid", "i2v", 200_000, 0));
+    const waiting = await h.pipeline.motionTrial(id);
+    const clipRun = h.gateway.generate.mock.calls[1]![1];
+    expect(clipRun.approvalCapMicros).toBeUndefined();
+    expect(clipRun.requireCostApproval).toBe(true);
+    expect(waiting.costRequest).toMatchObject({ usd: 0.2, trial: true, retry: ["episode", "preview", id, "--trial"] });
+    expect(waiting.costRequest!.clips).toBeUndefined();
+
+    // Deneme onayı yalnız denemeyedir: resim onayı ve çekim listesinin klip onayı değişmez.
+    approveCost(waiting);
+    expect(waiting.costApproval).toEqual({ usd: 10, at: "t" });
+    expect(waiting.trialApproval).toMatchObject({ usd: 0.2 });
+    await h.pipeline.save(waiting);
+    const done = await h.pipeline.motionTrial(id);
+    const approved = h.gateway.generate.mock.calls.at(-1)![1];
+    expect(approved).toMatchObject({ approvalCapMicros: 250_000, requireCostApproval: false });
+    expect(done.concept!.trial).toBeDefined();
+    expect(done.trialApproval).toBeUndefined();
+  });
+
+  it("fiyat bildirmeyen klip servisinde bekleme kaydı $0 yazmaz", async () => {
+    const h = harness();
+    const state = makeState({ motionMode: "mixed", motionBrief: "yaklaş", budgetUsd: undefined }, { script: SCRIPT, cast: { characters: [], locations: [] }, style: STYLE, concept: { candidates: {}, selected: {} } });
+    const id = await h.seed(state);
+    const generate = h.gateway.generate.getMockImplementation()!;
+    h.gateway.generate.mockImplementationOnce(generate).mockRejectedValueOnce(new CostApprovalRequiredError("video:unknown", "i2v", 0, 0, undefined, ["video:unknown"]));
+    const waiting = await h.pipeline.motionTrial(id);
+    expect(waiting.costRequest).toMatchObject({ trial: true, unknownProviders: ["video:unknown"] });
+    const line = waiting.activity!.find((entry) => entry.msg.includes("harcama onayı"))!.msg;
+    expect(line).toContain("fiyat bildirmiyor");
+    expect(line).not.toContain("$0");
   });
 
   it("notsuz denemede yavaş hareket istenir; ücret onayı bekler, başka hata yükselir", async () => {

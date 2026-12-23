@@ -81,7 +81,8 @@ describe("kadro kartlarının durumu", () => {
     }));
     const by = Object.fromEntries(members.map((m) => [m.id, m]));
     expect(by.c1).toMatchObject({ status: "accepted", type: "person", scene: 1, checkKey: "c1.svg", image: { key: "c1.svg", vector: true } });
-    expect(by.c2).toMatchObject({ status: "failed", origin: "card", checkKey: "c2-kotu", image: { key: "c2-en-iyi.svg" } });
+    expect(by.c2).toMatchObject({ status: "failed", checkKey: "c2-kotu", image: { key: "c2-en-iyi.svg" } });
+    expect(by.c2!.origin).toBeUndefined();
     expect(by.c3).toMatchObject({ status: "choose", type: "animal" });
     expect(by.c3!.scene).toBeUndefined();
     expect(by.c4).toMatchObject({ status: "ok", type: "thing", origin: "library", image: { key: "c4.png", vector: true } });
@@ -97,9 +98,10 @@ describe("kadro kartlarının durumu", () => {
   });
 
   it("görsel modda kapı kaydı yoktur: adaylar seçilir ya da eksiktir", () => {
-    const members = castMembers(state({ script: undefined, concept: { candidates: {}, selected: { c1: png("c1.png") } } }, { motionMode: "mixed" }));
+    const members = castMembers(state({ script: undefined, cardCast: { c1: "kart" }, concept: { candidates: {}, selected: { c1: png("c1.png") } } }, { motionMode: "mixed" }));
     expect(members.map((m) => m.status)).toEqual(["ok", "missing", "missing"]);
     expect(members[0]).toMatchObject({ image: { vector: false } });
+    expect(members[0]!.origin).toBe("card");
     expect(members[0]!.scene).toBeUndefined();
   });
 

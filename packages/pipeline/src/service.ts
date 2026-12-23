@@ -797,6 +797,7 @@ export interface EpisodeDetailResult {
   sourceRevision: string;
   costRevision: string;
   outputVersions: { main?: string; short?: string };
+  hasAuditTimeline: boolean;
   state: Omit<EpisodeState, "timeline">;
   library: LibraryCharacter[];
   job: CliJobView | null;
@@ -856,6 +857,7 @@ export async function getEpisodeDetail(deps: EpisodeDetailDeps, id: string): Pro
       main: state.render ? exportIdentity(state.render) : undefined,
       short: state.short ? exportIdentity(state.short) : undefined,
     },
+    hasAuditTimeline: Boolean(state.timeline),
     state: studioState,
     library,
     job,

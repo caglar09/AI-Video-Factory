@@ -156,8 +156,13 @@ describe("fotoğraf hâli", () => {
 
   it("links a frame grabbed from a video to it and drops the upload sentence", () => {
     show({ upload: true, work: undefined, prompt: undefined, video: { episodeId: "v1", atSec: 72.4 } });
-    expect(screen.getByRole("link", { name: tr("done.source.at", { time: "1:12" }) }).getAttribute("href")).toBe("/videos/v1");
+    expect(screen.getByRole("link", { name: tr("done.source.at", { time: "1:12" }) }).getAttribute("href")).toBe("/videos/v1/done?at=72.4");
     expect(screen.queryByText(tr("result.noWork.upload"))).toBeNull();
+  });
+
+  it("Short karesini Short çıktısına ve saniyesine bağlar", () => {
+    show({ upload: true, work: undefined, prompt: undefined, video: { episodeId: "v1", atSec: 12.5, output: "short" } });
+    expect(screen.getByRole("link", { name: `${tr("done.short")} · ${tr("done.source.at", { time: "0:12" })}` }).getAttribute("href")).toBe("/videos/v1/done?at=12.5&output=short");
   });
 });
 

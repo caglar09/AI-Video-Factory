@@ -84,7 +84,12 @@ export async function mutateResearch(opts: { id: string; store: AssetStore; load
       const link = { sourceId: source.id, relation: mutation.relation };
       const claim = book.claims.find((c) => c.sceneId === scene.id && c.quote === mutation.quote && c.narrationHash === narrationHash(scene.narration));
       if (!claim) book.claims.push({ id: randomUUID(), sceneId: scene.id, quote: mutation.quote, statement: mutation.quote, kind: mutation.kind, links: [link], narrationHash: narrationHash(scene.narration), updatedAt: at, origin: "editor" });
-      else if (!claim.links.some((l) => l.sourceId === source.id)) { claim.links.push(link); claim.updatedAt = at; }
+      else {
+        const existing = claim.links.find((l) => l.sourceId === source.id);
+        if (existing) existing.relation = link.relation;
+        else claim.links.push(link);
+        claim.updatedAt = at;
+      }
     } else {
       const claim = book.claims.find((c) => c.id === mutation.claimId);
       const current = researchView(book, state).claims.find((c) => c.id === mutation.claimId);
