@@ -22,12 +22,13 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); router.refresh.mockReset(); 
 it("filters the grid and links a waiting script to its stop", () => {
   {
     const view = renderIn(<ProjectView detail={detail} />);
-    // Video kartında başlık yalnız altta yazar (bekleyen satırı + kart = 2).
-    expect(screen.getAllByText("Hikâye")).toHaveLength(2);
+    // Video kartında başlık yalnız altta yazar; bekleyen satırı durağı da söyler.
+    expect(screen.getAllByText("Hikâye")).toHaveLength(1);
+    expect(screen.getByText("Hikâye, senaryo hazır")).toBeTruthy();
     view.unmount();
   }
   renderIn(<ProjectView detail={detail} />);
-  expect(screen.getByRole("link", { name: "Oku" }).getAttribute("href")).toBe("/videos/ep1/script");
+  expect(screen.getByRole("link", { name: "Senaryoyu oku" }).getAttribute("href")).toBe("/videos/ep1/script");
   expect(screen.getByText("Liman")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /Video 1/ }));
   expect(screen.queryByText("Liman")).toBeNull();
@@ -60,7 +61,7 @@ it("renames on Enter, cancels on Escape, and shows save errors", async () => {
 
 it("renders English labels and an actionable next step", () => {
   renderIn(<ProjectView detail={{ ...detail, works: [], gallery: [] }} next={{ kind: "first", href: "/?tool=video&project=p1" }} />, "en");
-  expect(screen.getByRole("link", { name: /Write your first video/ }).getAttribute("href")).toBe("/?tool=video&project=p1");
+  expect(screen.getByRole("link", { name: /Next: your first video/ }).getAttribute("href")).toBe("/?tool=video&project=p1");
   expect(screen.getByRole("button", { name: /All 0/ })).toBeTruthy();
 });
 
@@ -123,8 +124,8 @@ it("shows every kind of waiting row, keeps the tab in the address and handles mi
   const replace = vi.spyOn(window.history, "replaceState");
   const data = { ...detail, summary: { ...detail.summary, autoVideo: true }, works, gallery } as unknown as ProjectDetail;
   renderIn(<ProjectView detail={data} />);
-  expect(screen.getAllByRole("link", { name: "Düzelt" })).toHaveLength(2);
-  expect(screen.getByRole("link", { name: "Bak" })).toBeTruthy();
+  expect(screen.getAllByRole("link", { name: "Devam et" })).toHaveLength(2);
+  expect(screen.getByRole("link", { name: "Kadroya bak" })).toBeTruthy();
   expect(screen.getByText("Bağlı video silinmiş")).toBeTruthy();
   expect(screen.getByRole("link", { name: /Tabure/ }).getAttribute("href")).toContain("/works/durdu");
   expect(screen.getByAltText("Üretilen görsel")).toBeTruthy();
@@ -155,4 +156,54 @@ it("shows the system project without settings or renaming", () => {
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.getByRole("link", { name: "Üretmeye başla" }).getAttribute("href")).toBe("/?tool=video");
   expect(screen.getByRole("link", { name: "Stüdyoda aç" }).getAttribute("href")).toBe("/");
+});
+
+it("names every waiting stop and says why a half-done character stopped", () => {
+  const at = "2026-12-01T00:00:00Z";
+  const work = (id: string, kind: string, status: object, extra: object = {}, input: object = {}) => ({ work: { id, projectId: "p1", kind, input, createdAt: at, ...extra }, status, title: id });
+  const works = [
+    work("izle", "video", { status: "waiting", gate: "preview" }),
+    work("tutar", "video", { status: "waiting", gate: "cost" }),
+    work("yarim", "character", { status: "error" }, { lastError: { stage: "review", message: "Kontrol servisi cevap vermedi.", at } }, { characterId: "evliya" }),
+    work("tek", "character", { status: "stalled" }, {}, { characterId: "mira" }),
+    work("bozuk", "video", { status: "error" }),
+    work("bitti", "video", { status: "completed" }),
+    work("kare", "video", { status: "completed" }),
+  ];
+  const person = (id: string, looks: string[]) => ({ id, name: id, image: looks[0], looks, status: "half" as const, state: "stopped" as const, member: true });
+  const data = { ...detail, works, gallery: [] } as unknown as ProjectDetail;
+  renderIn(<ProjectView detail={data} characters={[person("evliya", ["gallery/a.png"]), person("mira", Array.from({ length: 11 }, (_, n) => `gallery/b${n}.png`))]} videos={{ bitti: { text: "İlk cümle." }, kare: { image: "assets/stills/k.jpg", text: "x" } }} />);
+  expect(screen.getByRole("link", { name: "Önizlemeyi izle" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Tutarı gör" })).toBeTruthy();
+  expect(screen.getByText("evliya karakterinin görünümleri yarım kaldı")).toBeTruthy();
+  expect(screen.getByText(/^1 resim çizildi\. /)).toBeTruthy();
+  expect(screen.getByText("11 resim çizildi. Kaldığı yerden devam edebilirsin.")).toBeTruthy();
+  expect(screen.getAllByText("Karakter, durdu")).toHaveLength(2);
+  expect(screen.getByText("Video, durdu")).toBeTruthy();
+  expect(screen.getByText("İlk cümle.")).toBeTruthy();
+  expect(document.querySelector('img[src="/api/assets/assets/stills/k.jpg"]')).toBeTruthy();
+});
+
+it("says when a picture was made", () => {
+  vi.useFakeTimers({ now: new Date(2026, 11, 23, 12, 0), toFake: ["Date"] });
+  const picture = (id: string, date: Date) => ({ id, title: id, key: `gallery/${id}.png`, media: "image", createdAt: date.toISOString(), source: { kind: "photo", projectId: "p1", workId: "w" } });
+  const gallery = [picture("bugun", new Date(2026, 11, 23, 9, 1)), picture("dun", new Date(2026, 11, 22, 20, 8)), picture("eski", new Date(2026, 10, 1, 8, 0))];
+  renderIn(<ProjectView detail={{ ...detail, works: [], gallery } as unknown as ProjectDetail} />);
+  expect(screen.getByText("Fotoğraf, bugün 09:01")).toBeTruthy();
+  expect(screen.getByText("Fotoğraf, dün 20:08")).toBeTruthy();
+  expect(screen.getByText("Fotoğraf, 01.11.2026")).toBeTruthy();
+  cleanup();
+  renderIn(<ProjectView detail={{ ...detail, works: [], gallery } as unknown as ProjectDetail} />, "en");
+  expect(screen.getByText(/Photo, today /)).toBeTruthy();
+  vi.useRealTimers();
+});
+
+it("lists waiting stops before half-done ones and drops the title's last full stop", () => {
+  const work = (id: string, status: object, title: string) => ({ work: { id, projectId: "p1", kind: "video", input: {}, createdAt: "2026-12-01T00:00:00Z" }, status, title });
+  const works = [work("a", { status: "error" }, "Akşam ışığı."), work("b", { status: "waiting", gate: "cost" }, "Rüya")];
+  renderIn(<ProjectView detail={{ ...detail, works, gallery: [] } as unknown as ProjectDetail} />);
+  const rows = [...document.querySelectorAll("[data-part=bekleyenler] li p:first-child")].map((row) => row.textContent);
+  expect(rows).toHaveLength(2);
+  expect(rows[0]).toContain("Rüya");
+  expect(rows[1]).toBe("Akşam ışığı yarım kaldı");
 });

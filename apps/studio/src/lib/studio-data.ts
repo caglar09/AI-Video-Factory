@@ -47,7 +47,10 @@ export async function loadStudioData(locale: Locale): Promise<{ projects: Studio
     const usable = isCardUsable(card);
     const work = works.get(character.id);
     // Ana resmin seçilmesini bekleyen iş de "Hazırlanıyor"dur, hata değil.
-    const state = usable ? (isCardApproved(card) && !isCardShaky(card!) ? "ready" : "incomplete") : work === "running" || work === "waiting" ? "preparing" : "failed";
+    // Yalnız çizgi çizimi olan karakterin görünüm işi hiç olmamıştır: hata değil, "yalnız çizgi videoda".
+    const drawingOnly = work !== "error" && work !== "stopped" && Boolean(character.vector || character.source.type === "bank");
+    const state = usable ? (isCardApproved(card) && !isCardShaky(card!) ? "ready" : "incomplete")
+      : work === "running" || work === "waiting" ? "preparing" : drawingOnly ? "drawn" : "failed";
     const drawn = drawings.get(character.vector ? libraryIdOf(character.vector.bankKey) : character.id);
     return { id: character.id, name: character.name, ...(key ? { image: `/api/assets/${key}` } : {}), state, usable, order, ...(drawn ? { drawn } : {}) };
   }));

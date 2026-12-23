@@ -23,7 +23,7 @@ vi.mock("../../src/app/videos/[id]/details", () => ({ Details: (p: Props) => stu
 vi.mock("../../src/app/videos/[id]/stop-status", () => ({
   StopStatus: ({ onSeeShots, detailsHref }: { onSeeShots: () => void; detailsHref: string }) => <button type="button" data-status={detailsHref} onClick={onSeeShots}>status</button>,
 }));
-vi.mock("../../src/app/episodes/[id]/steps", () => ({ ConceptTab: (p: Props) => stub("concept-tab")(p) }));
+vi.mock("../../src/app/videos/[id]/cast-stop", () => ({ CastStop: (p: Props) => stub("cast-stop")(p) }));
 vi.mock("../../src/app/videos/[id]/preview-stop", () => ({ PreviewStop: (p: Props) => stub("preview-stop")(p) }));
 vi.mock("../../src/app/videos/[id]/done-stop", () => ({ DoneStop: (p: Props) => stub("done-stop")(p) }));
 vi.mock("../../src/app/videos/[id]/edit-stop", () => ({ EditStop: (p: Props) => stub("edit-stop")(p) }));
@@ -124,6 +124,12 @@ describe("VideoShell: title and stops", () => {
 });
 
 describe("VideoShell: stop bodies", () => {
+  it("draws the cast stop as its own screen", async () => {
+    await show("cast", makeData(makeState()));
+    expect(body()).toBe("cast-stop");
+    expect(document.querySelector("section.card")).toBeNull();
+  });
+
   it.each([
     ["edit", "edit-stop", { footage: { sources: [] } }],
     ["script", "edit-stop", { footage: { sources: [] } }],
@@ -136,12 +142,6 @@ describe("VideoShell: stop bodies", () => {
     await show(stop, makeData(makeState({}, input as unknown as Partial<EpisodeState["input"]>)));
     expect(body()).toBe(name);
     expect(document.querySelector("section.card [data-body]")).toBeNull();
-  });
-
-  it("draws the Cast stop with the old view inside the shell", async () => {
-    await show("cast", makeData(makeState()));
-    expect(body()).toBe("concept-tab");
-    expect(document.querySelector("section.card [data-body]")).toBeTruthy();
   });
 
   it("draws the Done stop with its own layout", async () => {
@@ -225,15 +225,15 @@ describe("VideoShell: after an approval and while the video is remade", () => {
     await show("cast", () => makeData(makeState({ script, done: written, approvals }), { revision }), {
       onAction: (action) => { if (action.type === "approve-concept") { approvals = { script: "x", concept: "x" }; revision = "r2"; } return json({ ok: true }); },
     });
-    await click(screen.getByRole("button", { name: "concept-tab:act" }));
+    await click(screen.getByRole("button", { name: "cast-stop:act" }));
     expect(nav.push).not.toHaveBeenCalled();
-    await click(screen.getByRole("button", { name: "concept-tab:approve" }));
+    await click(screen.getByRole("button", { name: "cast-stop:approve" }));
     expect(nav.push).toHaveBeenCalledExactlyOnceWith(`/videos/${ID}/preview`);
   });
 
   it("stays when the approval is refused or the work moves on by itself", async () => {
     await show("cast", makeData(makeState({ script, done: written, approvals: { script: "x" } })), { onAction: () => json({ error: "x" }, 409) });
-    await click(screen.getByRole("button", { name: "concept-tab:approve" }));
+    await click(screen.getByRole("button", { name: "cast-stop:approve" }));
     expect(nav.push).not.toHaveBeenCalled();
     cleanup();
     await show("cast", makeData(makeState({ script, done: written, approvals: { script: "x", concept: "x" } })));
@@ -241,7 +241,7 @@ describe("VideoShell: after an approval and while the video is remade", () => {
     cleanup();
     // Onay kabul edildi ama sıra hâlâ bu durakta: sayfa durur.
     await show("cast", makeData(makeState({ script, done: written, approvals: { script: "x" } })));
-    await click(screen.getByRole("button", { name: "concept-tab:approve" }));
+    await click(screen.getByRole("button", { name: "cast-stop:approve" }));
     expect(nav.push).not.toHaveBeenCalled();
   });
 
@@ -334,23 +334,23 @@ describe("VideoShell: loading, polling and actions", () => {
   it("translates a known action error, shows an unknown one as it is and clears it on the next action", async () => {
     let reply: () => Response = () => json({ error: "Önce çalışan iş bitmeli" }, 409);
     await show("cast", makeData(makeState()), { locale: "en", onAction: () => reply() });
-    await click(screen.getByRole("button", { name: "concept-tab:act" }));
+    await click(screen.getByRole("button", { name: "cast-stop:act" }));
     expect(screen.getByRole("alert").textContent).toBe(en("err.busy"));
     reply = () => json({ error: "Tuhaf" }, 500);
-    await click(screen.getByRole("button", { name: "concept-tab:act" }));
+    await click(screen.getByRole("button", { name: "cast-stop:act" }));
     expect(screen.getByRole("alert").textContent).toBe("Tuhaf");
     reply = () => new Response("<html>", { status: 502 });
-    await click(screen.getByRole("button", { name: "concept-tab:act" }));
+    await click(screen.getByRole("button", { name: "cast-stop:act" }));
     expect(screen.getByRole("alert").textContent).toBe(en("common.actionFailed"));
     reply = () => json({ ok: true });
-    await click(screen.getByRole("button", { name: "concept-tab:act" }));
+    await click(screen.getByRole("button", { name: "cast-stop:act" }));
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows a network error on an action and unlocks again", async () => {
     const { fetchMock } = await show("cast", makeData(makeState()));
     fetchMock.mockImplementation(async () => { throw new Error("ağ yok"); });
-    await click(screen.getByRole("button", { name: "concept-tab:act" }));
+    await click(screen.getByRole("button", { name: "cast-stop:act" }));
     expect(screen.getAllByRole("alert").map((a) => a.textContent).join(" ")).toContain(tr("common.actionFailed"));
     expect(document.querySelector("[data-body]")!.getAttribute("data-busy")).toBe("false");
   });

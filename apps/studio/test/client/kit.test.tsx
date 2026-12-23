@@ -295,6 +295,13 @@ describe("MetinKutusu", () => {
 });
 
 describe("KarakterKutulari", () => {
+  it("yalnız çizimi olan karakter hata değildir, nedenini söyler", () => {
+    renderIn(<KarakterKutulari characters={[{ id: "j", name: "John", state: "drawn" }]} value={["j"]} max={2} use="photo" onChange={() => {}} onNew={() => {}} onComplete={() => {}} />);
+    expect(screen.getByText("Yalnız çizgi videoda")).toBeTruthy();
+    expect(screen.getByText("John yalnız çizgi videoda kullanılabiliyor.")).toBeTruthy();
+    expect(screen.queryByText("Hata")).toBeNull();
+  });
+
   const people: CharacterBox[] = [
     { id: "e", name: "Evliya", image: "/e.jpg", state: "incomplete" },
     { id: "m", name: "Mira", state: "ready" },

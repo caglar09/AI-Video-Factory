@@ -1,6 +1,6 @@
 ---
 name: avf-cli-and-mcp
-description: Drive AI Video Factory without the browser: every `pnpm ys` command and the 40 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply.
+description: Drive AI Video Factory without the browser: every `pnpm ys` command and the 42 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply.
 ---
 
 # CLI and MCP reference
@@ -34,7 +34,9 @@ pnpm ys episode approve-cost <id>          # approve the asked paid amount once 
 pnpm ys photo|character|game-asset approve-cost <project> <work>
 pnpm ys episode select <id> c1=2           # pick concept candidate
 pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3 [--note "…" | --moving on|off]   # redraw shots (note: animated/mixed/still, ≤300 characters) or make them moving/still without redrawing; then the episode runs on (new pictures and clips can cost)
-pnpm ys episode preview <id>               # test frames from the selected references
+pnpm ys episode preview <id> [--trial]     # test frames from the selected references; --trial: one short test clip
+pnpm ys episode redraw-cast <id> <cast id> [--note "…"]   # cast stop: only that person, place or thing
+pnpm ys episode add-cast <id> person|place|thing --name "…" --desc "…"   # or: character --character <card id or library key>
 pnpm ys episode rewrite-script <id> [--note "…"]   # script with sources (Claude); a note goes to the screenwriter, the current text is the starting point, approval and hand edits are dropped
 pnpm ys episode set-lang <id> <lang>      # rewrites the script in another language (story and hand-written pronunciations kept) and stops at the script gate; refused once the script is approved. `approve <id> script` is refused while a rewrite is unfinished: run the episode until the script first
 pnpm ys episode shorts <id> --candidates c1,c2 [--review] [--no-music]
@@ -74,13 +76,18 @@ Common options: `--tier ultra|economy|standard|premium`, `--quality draft|standa
 To continue a failed video with another model: `pnpm ys episode run <id> --provider <clip service id> --models '{"screenwriter":"claude-sonnet-5-5"}'` (either flag is optional; both are saved on the episode, and `--provider` must be an image-to-video service). MCP: `episode_run` and `work_run` take `providerId` and `agentModels` the same way (for works `providerId` is an image service; a game-asset work that already has items keeps its service, start a new work to change it).
 
 ## MCP server
-Start: `pnpm mcp` (stdio default). Optional Streamable HTTP: `--http` or `YS_MCP_HTTP=1`, bound to `127.0.0.1:${YS_MCP_HTTP_PORT:-8765}` with Host/Origin allow-list (`YS_MCP_HOSTS`) and bearer token `YS_MCP_HTTP_TOKEN`. Register in Claude Code: `claude mcp add ai-video-factory -- pnpm --dir <repo> mcp`.
+Start: `pnpm mcp` (stdio default). Optional Streamable HTTP: `--http` or `YS_MCP_HTTP=1`, bound to `127.0.0.1:${YS_MCP_HTTP_PORT:-8765}` with Host/Origin allow-list (`YS_MCP_HOSTS`) and bearer token `YS_MCP_HTTP_TOKEN`. Register it (replace the path; Windows: `cmd /c` before `pnpm`):
+```sh
+claude mcp add --scope user ai-video-factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
+codex mcp add ai_video_factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
+```
+Studio → Settings → MCP (`/settings/mcp`) shows the same commands with the real folder (and Cursor/other JSON), tests that the server starts (`POST /api/mcp/test`: initialize + tools/list, no tool is run), shows whether Claude Code and Codex have it, who used it last and which installed skills are stale. Each tool call records program, tool, time and result (never input or response) under `.data/mcp/activity/`, last 20 sessions.
 
 Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank reference images, atlas exportDir), `YS_FOOTAGE_MAX_MB`, `YS_MCP_MAX_BUDGET_USD` (cap across episodes and paid works; MCP keeps limits required and cannot approve a cost: a run stopped at `waitingFor: "cost"` needs Studio or `approve-cost`; `settings_providers_get` reports `priceKnown`), `YS_MCP_LOCALE` (en|tr). Secrets are never returned (`hasKey` booleans only). Tools take an optional `wait` (seconds) with progress notifications; detached runs use a cleaned env.
 
 | Area | Tools |
 |---|---|
-| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aiClipRatio`, `aspect`, `sceneImages`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only, `providerId`, `agentModels`), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan` (vector), `episode_redraw` (`note` for animated/mixed/still, or `moving` true/false without redrawing), `episode_edit_narration`, `episode_rewrite_script` (optional `note`), `episode_set_lang` (`lang`; story kept, script and later stages reopen), `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
+| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aiClipRatio`, `aspect`, `sceneImages`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only, `providerId`, `agentModels`), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan` (vector), `episode_redraw` (`note` for animated/mixed/still, or `moving` true/false without redrawing), `episode_redraw_cast` (`castId`, `note`), `episode_add_cast` (`kind` person/place/thing/character), `episode_edit_narration`, `episode_rewrite_script` (optional `note`), `episode_set_lang` (`lang`; story kept, script and later stages reopen), `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
 | Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list` (`project: "none"`, `work`, `sort`), `gallery_get_image` |
 | Projects | `links_set` (add/remove productions to projects), `project_delete` (`mode: keep|with-works` required; ask the user) |
 | Works | `work_list`, `work_show`, `work_logs`, `work_create` (`startRun` false by default), `work_run` (optional `providerId`, `agentModels`), `work_approve` (character steps: `select-main`, `redraw-main`, `generate-slots`, `redraw-slots`, `add-slot`, `accept-slot`, `approve`; game asset: `approve-items` with `indices`), `work_cancel`, `work_outputs` |

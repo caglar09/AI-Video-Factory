@@ -25,6 +25,14 @@ export interface QuotaView {
   needed: number;
 }
 
+/** Kadro durağının kimlik kartı bilgisi (gerçekçi modlar). */
+export interface CastCards {
+  /** Kadro kimliği → bağlı kimlik kartlı karakter. */
+  cards: Record<string, { characterId: string; name: string; shaky: boolean }>;
+  /** "Değiştir" ve "Eksik bir şey ekle"de seçilebilecek kartlar; `image` ön görünüşün depo anahtarı. */
+  options: { id: string; name: string; image?: string; shaky: boolean }[];
+}
+
 export interface EpisodeResponse {
   sourceRevision?: string;
   outputVersions?: { main?: string; short?: string };
@@ -41,6 +49,8 @@ export interface EpisodeResponse {
   state: Omit<EpisodeState, "timeline">;
   /** Bu bölümün stilinde kütüphanedeki onaylı karakterler (tekrar kullanmak için). */
   library: LibraryCharacter[];
+  /** Yalnız Kadro panelinde ve gerçekçi modlarda. */
+  castCards?: CastCards;
   job: JobView | null;
   /** Ücretli API harcaması (bütçe tavanına sayılan). */
   spentUsd: number;

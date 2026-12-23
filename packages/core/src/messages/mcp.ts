@@ -112,4 +112,8 @@ export const MCP_MESSAGES = {
     tr: "Çok fazla eşzamanlı MCP HTTP oturumu açık.",
     en: "Too many concurrent MCP HTTP sessions are open.",
   },
+  "mcp.test.running": {
+    tr: "Bir deneme zaten sürüyor. Bitmesini bekle.",
+    en: "A test is already running. Wait for it to finish.",
+  },
 } as const;

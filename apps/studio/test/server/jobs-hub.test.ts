@@ -791,6 +791,8 @@ describe("Stüdyo akışı (F10)", () => {
     expect(box(dateless.id)).toMatchObject({ name: "Tarihsiz", state: "failed" });
     expect(box(d1).drawn).toEqual({ id: d1, pack: "flat-explainer", lineStyle: "outline", image: `/api/assets/library/vector/character/${d1}.svg`, mascotOf: ["Bilim"] });
     expect(box(d2)).not.toHaveProperty("drawn");
+    // Görünüm işi olmayan, yalnız çizimi olan karakter hata değildir.
+    expect(box(linked.id).state).toBe("drawn");
     expect(box(linked.id).drawn).toMatchObject({ id: d3, image: "/api/assets/library/vector/character/figur.png" });
     expect(new Set(data.characters.map((c) => c.order)).size).toBe(data.characters.length);
     expect(data.projects.find((p) => p.id === host.id)).toEqual({ id: host.id, name: "Veri", image: `/api/assets/${f2.key}`, defaultStylePackId: "flat-explainer", defaultCharacterIds: [half.id, ready.id], aspect: "9:16", lang: "en", voiceId: "", look: "realistic" });

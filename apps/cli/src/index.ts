@@ -143,7 +143,10 @@ Komutlar:
   episode approve-cost <id>          sınırsız bölümde sorulan ücretli tutarı onaylar
   photo|character|game-asset approve-cost <proje> <iş>
   episode select <id> <varlık>=<sıra>      örn. c1=2 (konsept adayı seç)
-  episode preview <id>              seçilen referanslarla deneme kareleri
+  episode preview <id> [--trial]    seçilen referanslarla deneme kareleri (--trial: tek deneme klibi)
+  episode redraw-cast <id> <kadro kimliği> [--note "..."]   yalnız o kişiyi, yeri ya da eşyayı yeniden çizer
+  episode add-cast <id> person|place|thing --name "..." --desc "..."   eksik kişi, yer ya da eşya ekler
+  episode add-cast <id> character --character <kimlik kartlı karakter ya da kütüphane anahtarı>
   episode audit <id>                mevcut videoyu ücretsiz denetle (yeniden render yok)
     episode audit-voice <id>          mevcut konuşma kayıtlarını müzikten bağımsız denetle
   episode compare-style <id>        mevcut videoyu kaydedilmiş referansla karşılaştır
@@ -261,6 +264,7 @@ async function main(): Promise<void> {
       desc: { type: "string" },
       slot: { type: "string", multiple: true },
       note: { type: "string" },
+      trial: { type: "boolean", default: false },
       shots: { type: "string" },
       moving: { type: "string" },
       label: { type: "string" },

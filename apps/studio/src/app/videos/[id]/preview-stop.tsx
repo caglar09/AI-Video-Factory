@@ -189,7 +189,7 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
           </p>
         )}
         <ul className="flex list-disc flex-col gap-1 pl-4 text-kit-small text-kit-soft">
-          {fix.reasons.map((r) => <li key={r.code}>{reasonText(t, r.code)}</li>)}
+          {fix.reasons.map((r) => <li key={r.code}>{reasonText(t, r.code, r.detail)}</li>)}
         </ul>
         {shot && <p className="text-kit-small break-words text-kit-soft">{t("preview.shows", { text: shot.intent?.payoff ?? shot.description })}</p>}
         <div className="flex flex-wrap items-center gap-2">

@@ -20,11 +20,13 @@ import { resultEn, resultTr } from "./i18n/result.ts";
 import { projectsEn, projectsTr } from "./i18n/projects.ts";
 import { videoPanelEn, videoPanelTr } from "./i18n/video-panel.ts";
 import { connectionsEn, connectionsTr } from "./i18n/connections.ts";
+import { mcpEn, mcpTr } from "./i18n/mcp.ts";
 import { panelsEn, panelsTr } from "./i18n/panels.ts";
 import { previewEn, previewTr } from "./i18n/preview.ts";
 import { doneEn, doneTr } from "./i18n/done.ts";
 import { checksEn, checksTr } from "./i18n/checks.ts";
 import { otherStopsEn, otherStopsTr } from "./i18n/other-stops.ts";
+import { castEn, castTr } from "./i18n/cast.ts";
 
 export const LOCALES = ["tr", "en"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -46,10 +48,12 @@ const tr = {
   ...previewTr,
   ...checksTr,
   ...otherStopsTr,
+  ...castTr,
   ...doneTr,
   ...projectsTr,
   ...videoPanelTr,
   ...connectionsTr,
+  ...mcpTr,
   ...shellTr,
   "form.bank.packFilter": "Stile göre filtrele", "form.bank.lineFilter": "Çizgi biçimine göre filtrele (gelişmiş)",
   "form.bank.limit": "Bir sunucu ve en fazla {n} ek karakter seçebilirsiniz. Seçimler arama ve sayfa değişince korunur.", "form.bank.manage": "Karakter kütüphanesini aç", "form.bank.selected": "Seçilen karakterler ({n})", "form.bank.noneSelected": "Galeriden bir sunucu veya kadro karakteri seçin.", "form.bank.clear": "Seçimleri temizle", "form.bank.removeSelected": "{name} seçimini kaldır", "form.bank.draftWarning": "Gerçekçi görünüm onaysız; bu karakter videoda seçilebilir ama tutarlılık garanti edilmez.", "form.bank.drawingMissing": "Çizgi görünümü gereken karakterler", "form.bank.createDrawing": "Gerçekçi görünümden çizgi görünümü üret",
@@ -1330,10 +1334,12 @@ const en: Record<MessageKey, string> = {
   ...previewEn,
   ...checksEn,
   ...otherStopsEn,
+  ...castEn,
   ...doneEn,
   ...projectsEn,
   ...videoPanelEn,
   ...connectionsEn,
+  ...mcpEn,
   ...shellEn,
   "modelPicker.title": "Model settings",
   "modelPicker.provider": "Media provider / model",

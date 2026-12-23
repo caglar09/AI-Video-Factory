@@ -19,6 +19,7 @@ import {
   type Text,
   type AgentModelOverrides as AgentModelSelection,
   type VideoProjectDefaults,
+  type CastAddKind,
 } from "@ys/core";
 import { VIDEO_PRESETS, videoPresetOf, type VideoPresetId } from "@ys/core/video-presets";
 import type { CostEntry, CostGroup, ProviderAdapter, Quota } from "@ys/media-gateway";
@@ -102,6 +103,7 @@ import {
 import { episodeRevision } from "./summaries.ts";
 import { exportIdentity } from "./quality.ts";
 import { loadCardCharacter } from "./card-refs.ts";
+import { addCast, redrawCast, useCard, type CastCard, type NewCast } from "./cast.ts";
 import { acquireLockForKey, liveLock, liveLockForKey } from "./lock.ts";
 import { INBOX_PROJECT_ID, readMembers } from "./members.ts";
 import { deleteProject, getInboxProject, isListedProject, isProjectDeleteMode, listGallery, projectDeleteImpact, projectDefaults, ProjectRepo, removeEmptyProject, type EpisodeClaim, type ProjectDeleteImpact, type ProjectDeleteResult } from "./works.ts";
@@ -110,6 +112,7 @@ import { createYoutubeShorts } from "./youtube-shorts.ts";
 import type { CliJobView } from "./cli-jobs.ts";
 
 export * from "./cli-jobs.ts";
+export * from "./mcp-status.ts";
 export * from "./gallery-upload.ts";
 export * from "./service-paths.ts";
 export * from "./service-studio.ts";
@@ -1058,6 +1061,7 @@ export type EpisodeAction =
   | { type: "select"; entityId: string; index: number }
   | { type: "regenerate-concept" }
   | { type: "preview" }
+  | { type: "motion-trial" }
   | { type: "set-motion"; motionMode: MotionMode; aiClipRatio?: number; motionBrief?: string }
   | { type: "set-shot-motion"; shotIds: string[]; moving: boolean }
   | { type: "approve-concept" }
@@ -1085,7 +1089,9 @@ export type EpisodeAction =
   | { type: "set-world"; enabled: boolean }
   | { type: "set-music"; enabled: boolean }
   | { type: "set-short"; enabled: boolean }
-  | { type: "reuse-character"; castId: string; key: string }
+  | { type: "reuse-character"; castId: string; key?: string; characterId?: string }
+  | { type: "redraw-cast"; castId: string; note?: unknown }
+  | { type: "add-cast"; kind: unknown; name?: unknown; description?: unknown; key?: unknown; characterId?: unknown }
   | { type: "set-series"; series?: string }
   | { type: "edit-footage"; plan: unknown }
   | { type: "remake-film"; note: unknown }
@@ -1128,6 +1134,13 @@ export async function applyModelChoice(
     if (providerId) state.input.providerId = providerId;
     if (changesModels) state.input.agentModels = { ...state.input.agentModels, ...parsed.data };
   });
+}
+
+/** Kimlik kartlı karakteri kadroya atanacak biçimde okur; ön görünüşü olmayan kart reddedilir. */
+async function castCard(store: AssetStore, characterId: string): Promise<CastCard> {
+  const { id, name, description, distinctive, images } = await loadCardCharacter(store, characterId);
+  const front = images[0]!;
+  return { id, name, description, distinctive, front: { key: front.key, mimeType: front.mimeType } };
 }
 
 /** Stüdyo ve diğer istemcilerden gelen bölüm kararlarını ve iş başlatmalarını tek yerden yürütür. */
@@ -1189,6 +1202,9 @@ export async function dispatchEpisodeAction(
       break;
     case "preview":
       await deps.startJob(id, "job.preview", ["episode", "preview", id]);
+      break;
+    case "motion-trial":
+      await deps.startJob(id, "job.preview", ["episode", "preview", id, "--trial"]);
       break;
     case "set-motion": {
       if (!MOTION_MODES.includes(action.motionMode)) throw new LocalizedError(msg("api.badMotion"));
@@ -1256,11 +1272,32 @@ export async function dispatchEpisodeAction(
       const release = await acquireLock(deps.store, id);
       try {
         const s = await episodes.load(id);
-        await reuseCharacter(deps.store, s, action.castId, action.key);
+        if (action.characterId) useCard(s, action.castId, await castCard(deps.store, action.characterId));
+        else await reuseCharacter(deps.store, s, action.castId, String(action.key));
         await episodes.save(s);
       } finally {
         await release();
       }
+      break;
+    }
+    case "redraw-cast":
+    case "add-cast": {
+      let draw = true;
+      const release = await acquireLock(deps.store, id);
+      try {
+        const s = await episodes.load(id);
+        if (action.type === "redraw-cast") await redrawCast(deps.store, s, action.castId, action.note);
+        else {
+          const input: NewCast = action.kind === "character"
+            ? { kind: "character", key: action.key, ...(typeof action.characterId === "string" ? { card: await castCard(deps.store, action.characterId) } : {}) }
+            : { kind: action.kind as CastAddKind, name: action.name, description: action.description };
+          draw = await addCast(deps.store, s, input);
+        }
+        await episodes.save(s);
+      } finally {
+        await release();
+      }
+      if (draw) await deps.startJob(id, "job.concept", ["episode", "run", id, "--until", "concept"]);
       break;
     }
     case "set-series":

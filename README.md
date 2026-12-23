@@ -412,6 +412,8 @@ Every agent above can run on Claude or on an ACP agent, chosen on the Studio's *
   - `episode_approve`: select concept candidates and approve `script`, `concept`, or `preview` gates (requires explicit `force: true` for `preview` when `draftBelow` scenes exist; optional `wait`).
   - `episode_replan`: re-create vector shots with a producer note (`shotIds`, `note`, optional `wait`).
   - `episode_redraw`: redraw selected shots with a new seed (`shotIds`, optional `note` for animated, mixed and still episodes, or `moving` to make them moving or still without redrawing; optional `wait`).
+  - `episode_redraw_cast`: redraw one person, place or thing at the cast stop (`castId`, optional `note`, `wait`).
+  - `episode_add_cast`: add a missing person, place or thing (`kind`, `name`, `description`) or a saved character (`kind: "character"` with `characterId` or `key`) before concept approval.
   - `episode_edit_narration`: update a scene's narration before script approval (`sceneId`, `narration`, optional `fingerprint`).
   - `episode_rewrite_script`: re-run script rewriting with gathered sources (optional `note` for the screenwriter, optional `wait`).
   - `episode_set_lang`: rewrite the script in another language (`lang`); the story and hand-written pronunciations stay; refused once the script is approved (optional `wait`).
@@ -451,15 +453,21 @@ Every agent above can run on Claude or on an ACP agent, chosen on the Studio's *
 
 ### Client setup
 
-Replace `/abs/path/to/AI-Video-Factory` with your local repository path.
+Replace `/abs/path/to/AI-Video-Factory` with your local repository path. Studio → **Settings → MCP** (`/settings/mcp`) shows these commands with this computer's real folder, together with the server test, which programs have it, who used it last, the skills and the tool list. On Windows put `cmd /c` before `pnpm`.
 
 **Claude Code:**
 
 ```sh
-claude mcp add ai-video-factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
+claude mcp add --scope user ai-video-factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
 ```
 
-**Codex (`~/.codex/config.toml`):**
+**Codex:**
+
+```sh
+codex mcp add ai_video_factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
+```
+
+or in `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.ai_video_factory]
@@ -474,7 +482,12 @@ args = ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
   "mcpServers": {
     "ai-video-factory": {
       "command": "pnpm",
-      "args": ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
+      "args": [
+        "--silent",
+        "--dir",
+        "/abs/path/to/AI-Video-Factory",
+        "mcp"
+      ]
     }
   }
 }
@@ -485,7 +498,7 @@ args = ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
 `stdio` remains the default. To expose Streamable HTTP over loopback (`http://127.0.0.1:8765/mcp`), set a bearer token and start with `--http` or `YS_MCP_HTTP=1`:
 
 ```sh
-YS_MCP_HTTP_TOKEN="your-long-random-token" pnpm mcp -- --http
+YS_MCP_HTTP_TOKEN="your-long-random-token" pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp --http
 # Optional: YS_MCP_HTTP=1 YS_MCP_HTTP_PORT=8765 YS_MCP_HOSTS="localhost"
 ```
 
@@ -495,6 +508,7 @@ YS_MCP_HTTP_TOKEN="your-long-random-token" pnpm mcp -- --http
 - **Allowed local folders (`YS_MCP_ALLOWED_DIRS`):** set `YS_MCP_ALLOWED_DIRS` (path-delimiter separated absolute paths) in the MCP shell environment to allow `episode_create_footage`, `episode_create_motion` (`assets`), `bank_add` (`referenceImages`), and `work_outputs` (`exportDir` for approved `game-asset` atlases) to read/write local paths. When unset, local file inputs and exports are refused. All paths are lexically and `realpath`-checked against symlinks, read/written with `O_NOFOLLOW`, verified by extension + magic bytes (`sniffFootage`), and size-limited by `YS_FOOTAGE_MAX_MB`.
 - **HTTP transport security:** Streamable HTTP refuses to start without `YS_MCP_HTTP_TOKEN`, binds strictly to `127.0.0.1` (default port `8765` via `YS_MCP_HTTP_PORT`), validates `Authorization: Bearer` in constant time, enforces a `Host` allow-list (`localhost`, `127.0.0.1`, `[::1]`, plus `YS_MCP_HOSTS`), checks `Origin` / `Sec-Fetch-Site`, caps concurrent sessions (`YS_MCP_HTTP_MAX_SESSIONS`, default `16`), and closes idle sessions after 30 minutes (`YS_MCP_HTTP_IDLE_TIMEOUT_MS`).
 - **Locale (`YS_MCP_LOCALE`):** tool messages and errors are English by default; set `YS_MCP_LOCALE=tr` for Turkish.
+- **Activity record:** each tool call writes the program name, tool name, time and result to `.data/mcp/activity/` (the last 20 sessions are kept; inputs and responses are never written). Studio → Settings → MCP reads it.
 - **Secrets:** No secret-writing or ACP-writing tools are exposed. `settings_providers_get` reports `hasKey: boolean` only. The server loads `.env` and panel secrets into memory for runtime provider resolution (just like Studio), never exposes or returns `.env`, `.data/secrets.json`, or `OPENAI_COMPAT_KEY__*` values, and passes logs, errors, resources, and outputs through `redactSecrets()`.
 
 ## Skills for AI agents

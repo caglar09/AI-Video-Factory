@@ -516,6 +516,11 @@ export const PIPELINE_MESSAGES = {
   "err.action.noGateRecord": { tr: "Kapı kaydı yok: {key}", en: "No gate record: {key}" },
   "err.action.rejectedMissing": { tr: "Reddedilen çizim depoda yok", en: "The rejected drawing is not in storage" },
   "err.action.notInCast": { tr: "Kadroda yok: {id}", en: "Not in the cast: {id}" },
+  "err.action.castNotReady": { tr: "Kadro henüz hazır değil.", en: "The cast is not ready yet." },
+  "err.action.castApproved": { tr: "Kadro onaylandı; artık değiştirilemez.", en: "The cast is approved and can no longer change." },
+  "err.action.cardCast": { tr: "Bu karakter kimlik kartından geliyor; yeniden çizilmez, başka biriyle değiştirilir.", en: "This character comes from an identity card; swap it instead of redrawing it." },
+  "err.action.castDuplicate": { tr: "Kadroda zaten var: {name}", en: "Already in the cast: {name}" },
+  "api.cast.invalid": { tr: "Tür, ad (en çok 60) ve tarif (en çok 500 karakter) gerekli.", en: "Give a kind, a name (up to 60) and a description (up to 500 characters)." },
   "err.action.notApproved": { tr: "Kütüphanede onaylı karakter değil", en: "Not an approved character in the library" },
   "err.bank.notFound": { tr: "Karakter bankasında yok: {id}", en: "Not in the character bank: {id}" },
   "err.bank.noPack": {

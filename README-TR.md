@@ -412,6 +412,8 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `episode_approve`: konsept adayı seçer ve `script`, `concept` veya `preview` kapılarını onaylar (`draftBelow` sahneleri varken `preview` onayı için açık `force: true` gerekir; isteğe bağlı `wait`).
   - `episode_replan`: vektör çekimleri yapımcı notuyla yeniden oluşturur (`shotIds`, `note`, isteğe bağlı `wait`).
   - `episode_redraw`: seçilen çekimleri yeni tohumla yeniden çizer (`shotIds`; Animasyon, karışık ve durağan bölümlerde isteğe bağlı `note`, ya da çizmeden hareketli/sabit yapmak için `moving`; isteğe bağlı `wait`).
+  - `episode_redraw_cast`: kadro durağında yalnız bir kişiyi, yeri ya da eşyayı yeniden çizdirir (`castId`, isteğe bağlı `note`, `wait`).
+  - `episode_add_cast`: konsept onayından önce eksik kişi, yer ya da eşya (`kind`, `name`, `description`) veya kayıtlı karakter (`kind: "character"`, `characterId` ya da `key`) ekler.
   - `episode_edit_narration`: senaryo onayından önce sahne anlatımını düzenler (`sceneId`, `narration`, isteğe bağlı `fingerprint`).
   - `episode_rewrite_script`: toplanan kaynaklarla senaryoyu yeniden yazar (senaryo yazarına isteğe bağlı `note`, isteğe bağlı `wait`).
   - `episode_set_lang`: senaryoyu başka dilde yeniden yazar (`lang`); hikâye ve elle yazılan okunuşlar kalır; senaryo onaylandıktan sonra reddeder (isteğe bağlı `wait`).
@@ -451,15 +453,21 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
 
 ### İstemci kurulumu
 
-`/abs/path/to/AI-Video-Factory` yerine yerel depo yolunuzu yazın.
+`/abs/path/to/AI-Video-Factory` yerine yerel depo yolunuzu yazın. Stüdyo → **Ayarlar → MCP** (`/settings/mcp`) bu komutları bu bilgisayardaki gerçek klasörle verir; sunucu denemesi, hangi programlara eklendiği, son kullanan, skill'ler ve araç listesi de oradadır. Windows'ta `pnpm` önüne `cmd /c` yazın.
 
 **Claude Code:**
 
 ```sh
-claude mcp add ai-video-factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
+claude mcp add --scope user ai-video-factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
 ```
 
-**Codex (`~/.codex/config.toml`):**
+**Codex:**
+
+```sh
+codex mcp add ai_video_factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
+```
+
+ya da `~/.codex/config.toml` dosyasına:
 
 ```toml
 [mcp_servers.ai_video_factory]
@@ -474,7 +482,12 @@ args = ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
   "mcpServers": {
     "ai-video-factory": {
       "command": "pnpm",
-      "args": ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
+      "args": [
+        "--silent",
+        "--dir",
+        "/abs/path/to/AI-Video-Factory",
+        "mcp"
+      ]
     }
   }
 }
@@ -485,7 +498,7 @@ args = ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
 Varsayılan mod `stdio` olarak kalır. Yerel döngü adresi (`http://127.0.0.1:8765/mcp`) üzerinden Streamable HTTP açmak için taşıyıcı belirteci ayarlayıp `--http` veya `YS_MCP_HTTP=1` ile başlatın:
 
 ```sh
-YS_MCP_HTTP_TOKEN="uzun-rastgele-belirtec" pnpm mcp -- --http
+YS_MCP_HTTP_TOKEN="uzun-rastgele-belirtec" pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp --http
 # İsteğe bağlı: YS_MCP_HTTP=1 YS_MCP_HTTP_PORT=8765 YS_MCP_HOSTS="localhost"
 ```
 
@@ -495,6 +508,7 @@ YS_MCP_HTTP_TOKEN="uzun-rastgele-belirtec" pnpm mcp -- --http
 - **İzinli yerel klasörler (`YS_MCP_ALLOWED_DIRS`):** `episode_create_footage`, `episode_create_motion` (`assets`), `bank_add` (`referenceImages`) ve `work_outputs` (onaylı `game-asset` atlasları için `exportDir`) araçlarının yerel dosya okuyup yazabilmesi için MCP kabuk ortamında `YS_MCP_ALLOWED_DIRS` (yol ayıracıyla ayrılmış mutlak yollar) ayarlayın. Ayarlı değilse yerel dosya girdileri ve dışa aktarımlar reddedilir. Tüm yollar sözlüksel olarak ve `realpath` ile sembolik bağlara karşı doğrulanır, `O_NOFOLLOW` ile açılır/yazılır, uzantı + sihirli bayt (`sniffFootage`) kontrolünden geçer ve `YS_FOOTAGE_MAX_MB` sınırına uyar.
 - **HTTP aktarım güvenliği:** Streamable HTTP, `YS_MCP_HTTP_TOKEN` olmadan başlamayı reddeder, yalnızca `127.0.0.1` adresine bağlanır (varsayılan port `YS_MCP_HTTP_PORT=8765`), `Authorization: Bearer` belirtecini sabit zamanlı karşılaştırır, `Host` izin listesini (`localhost`, `127.0.0.1`, `[::1]` + `YS_MCP_HOSTS`) ve `Origin` / `Sec-Fetch-Site` başlıklarını denetler, eşzamanlı oturumları sınırlar (`YS_MCP_HTTP_MAX_SESSIONS`, varsayılan `16`) ve boşta kalan oturumları 30 dakika sonra kapatır (`YS_MCP_HTTP_IDLE_TIMEOUT_MS`).
 - **Dil (`YS_MCP_LOCALE`):** araç mesajları ve hataları varsayılan olarak İngilizcedir; Türkçe için `YS_MCP_LOCALE=tr` ayarlayın.
+- **Kullanım kaydı:** her araç çağrısı program adını, araç adını, zamanı ve sonucu `.data/mcp/activity/` altına yazar (son 20 oturum tutulur; girdi ve cevap yazılmaz). Stüdyo → Ayarlar → MCP bunu okur.
 - **Gizli bilgiler:** Gizli anahtar veya ACP ayarı yazma aracı sunulmaz. `settings_providers_get` yalnızca `hasKey: boolean` bildirir. Sunucu, Stüdyo gibi çalışma anı sağlayıcı çözümlemesi için `.env` ve panel sırlarını belleğe yükler ancak `.env`, `.data/secrets.json` veya `OPENAI_COMPAT_KEY__*` değerlerini asla dışa açmaz veya döndürmez; tüm günlük, hata, kaynak ve çıktıları `redactSecrets()` süzgecinden geçirir.
 
 ## Yapay zekâ ajanları için skill'ler

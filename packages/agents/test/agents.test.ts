@@ -182,6 +182,12 @@ describe("yönetmen", () => {
     expect(a.options.tools).toEqual([]);
   });
 
+  it("yapımcının eklediği üyeler yalnız kendi sahnesinin bloğuna zorunlu yazılır", async () => {
+    const { prompt } = await capture((d) => director(script, style, {}, { aiClipRatio: 0.2, required: [{ id: "u1", name: "Nadia", sceneId: "s2" }] }, d));
+    expect(prompt).toContain('at least one shot of this scene must show each of them: u1 ("Nadia")');
+    expect(prompt.split("## s2")[0]).not.toContain("Required:");
+  });
+
   it("passes the motion brief only in the per-video user prompt", async () => {
     const motionBrief = "Yalnız yolculuk sahneleri";
     const { prompt, system } = await capture((d) => director(script, style, {}, { aiClipRatio: 0.2, motionBrief, lang: "tr" }, d));

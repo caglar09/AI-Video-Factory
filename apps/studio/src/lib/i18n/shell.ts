@@ -2,6 +2,7 @@
 export const shellTr = {
   "shell.settings.connections": "Bağlantılar",
   "shell.settings.models": "Görev modelleri",
+  "shell.settings.mcp": "MCP",
   "shell.settings.advanced": "Gelişmiş",
   "shell.version": "Sürüm {version}",
   "shell.update": "Yeni sürüm: {version}",
@@ -13,6 +14,7 @@ export const shellTr = {
 export const shellEn: Record<keyof typeof shellTr, string> = {
   "shell.settings.connections": "Connections",
   "shell.settings.models": "Task models",
+  "shell.settings.mcp": "MCP",
   "shell.settings.advanced": "Advanced",
   "shell.version": "Version {version}",
   "shell.update": "New version: {version}",

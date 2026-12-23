@@ -11,8 +11,8 @@ import { DurakCizgisi } from "../../../ui/kit/stop-rail";
 import { Dugme } from "../../../ui/kit/button";
 import { useI18n } from "../../locale-provider";
 import type { Act } from "../../episodes/[id]/parts";
-import { ConceptTab } from "../../episodes/[id]/steps";
 import { AnalysisStop } from "./analysis-stop";
+import { CastStop } from "./cast-stop";
 import { Details } from "./details";
 import { DoneStop } from "./done-stop";
 import { EditStop } from "./edit-stop";
@@ -39,8 +39,7 @@ function stopAhead(data: EpisodeResponse, stop: ShellStop): StopId | undefined {
 
 /**
  * Video çatısı (F16, ekran 08–11): başlık ve durak çizgisi, tek yoklayıcı, bekleme ve hata hâlleri. Yeni ekranı olan durak
- * kendini çizer (Senaryo, Kurgu, film, Analiz, Short seçimi, Önizleme, Bitti, Ayrıntı); Kadro durağı F18'e kadar eski
- * sekmeyi bu çatının içinde gösterir.
+ * kendini çizer (Senaryo, Kurgu, film, Kadro, Analiz, Short seçimi, Önizleme, Bitti, Ayrıntı).
  */
 export function VideoShell({ id, stop, projectName, projectId }: { id: string; stop: ShellStop; projectName?: string; projectId?: string }) {
   const { t } = useI18n();
@@ -101,7 +100,7 @@ export function VideoShell({ id, stop, projectName, projectId }: { id: string; s
     const Text = kind === "footage" ? EditStop : kind === "film" ? FilmStop : ScriptStop;
     body = <Text key={id} data={data} busy={busy} act={act} focusScene={scene} />;
   }
-  else if (stop === "cast") body = <main className="mx-auto max-w-[1360px] px-6 pt-7 pb-10 max-[1100px]:px-4"><section className="card min-w-0 p-5"><ConceptTab data={data} busy={busy} act={act} /></section></main>;
+  else if (stop === "cast") body = <CastStop key={id} data={data} busy={busy} act={act} projectId={projectId} />;
   else if (stop === "preview") body = <PreviewStop key={id} data={data} busy={busy} act={act} issue={issue} onScene={openScene} doneHref={videoStopHref(id, "done")} projectId={projectId} />;
   else if (stop === "done") body = <DoneStop key={id} data={data} busy={busy} act={act} projectId={projectId} onInspect={inspectIssue} onScene={openScene} />;
   else if (stop === "analysis") body = <AnalysisStop data={data} />;
