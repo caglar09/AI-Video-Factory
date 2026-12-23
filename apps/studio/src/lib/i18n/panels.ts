@@ -27,7 +27,7 @@ export const panelsTr = {
   "panels.character.slot.standing": "Ayakta",
   "panels.character.slot.walking": "Yürüyor",
   "panels.character.slot.sitting": "Oturuyor",
-  "panels.character.slot.gesturing": "El hareketi",
+  "panels.character.slot.gesturing": "Anlatıyor",
   "panels.character.where": "Nerede kullanacaksın?",
   "panels.character.forPhoto": "Foto ve animasyon",
   "panels.character.forDrawn": "Çizgi video",
