@@ -94,6 +94,11 @@ describe("ActivityLog", () => {
     expect(screen.getByText(tr("act.work.empty"))).toBeTruthy();
   });
 
+  it("kayan olay listesi klavyeyle odaklanır ve adıyla okunur", () => {
+    renderIn(<ActivityLog activity={[{ at: "2026-12-04T10:00:00.000Z", level: "info", msg: "satır" }]} emptyMessage={tr("act.work.empty")} />);
+    expect(screen.getByRole("list", { name: tr("video-stops.details.activity") }).getAttribute("tabindex")).toBe("0");
+  });
+
   it("renders default job label fallback and zero metrics", () => {
     renderIn(
       <ActivityLog

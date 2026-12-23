@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { acquireLockForKey, ProjectRepo, queryGallery, workStatus } from "../packages/pipeline/src/light.ts";
+import { Timeline } from "../packages/core/src/index.ts";
 import { FsAssetStore } from "../packages/storage/src/index.ts";
 import { buildFixture, FIXTURE, FIXTURE_MARKER, fixtureArgs, fixtureRoot, holdRunning, jpegSize, LINKED } from "./ui-fixture.ts";
 
@@ -100,6 +101,13 @@ describe("buildFixture", () => {
     // Projesiz iki fotoğraf sistem projesinde; avlu fotoğrafı iki projede görünür.
     expect((await queryGallery(store, { projectless: true })).items.map((item) => item.id).sort()).toEqual([FIXTURE.items.teapot, FIXTURE.items.cup].sort());
     expect((await queryGallery(store, { projectId: FIXTURE.projects.general })).items.map((item) => item.id)).toEqual([FIXTURE.items.courtyard]);
+
+    // Bitmiş video oynatıcıların istediği her şeyi taşır: zaman çizelgesi, video, altyazı ve kadro resimleri.
+    const sky = JSON.parse(readFileSync(join(root, ".data", "assets", "episodes", FIXTURE.episodes.sky, "state.json"), "utf8"));
+    expect(Timeline.parse(sky.timeline).visuals).toHaveLength(3);
+    for (const path of [sky.render.path, sky.render.path.replace(/\.mp4$/, ".srt")]) expect(existsSync(path), path).toBe(true);
+    expect(sky.render.path.startsWith(root)).toBe(true);
+    for (const ref of Object.values<{ key: string }>(sky.concept.selected)) expect(existsSync(join(root, ".data", "assets", ref.key)), ref.key).toBe(true);
 
     const galata = () => repo.getWork(FIXTURE.projects.evliya, FIXTURE.works.galata);
     expect(workStatus((await galata())!).status).toBe("stalled");

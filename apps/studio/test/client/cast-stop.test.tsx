@@ -492,9 +492,13 @@ describe("Kadro durağı", () => {
     await click(realism);
     expect(act).toHaveBeenLastCalledWith({ type: "set-realism", enabled: true });
     cleanup();
+    // Paketin örnek resmi yoksa istek de atılmaz (yoksa her açılışta 404 olurdu).
     show(state({ style: undefined }, { stylePack: "flat-explainer" }));
+    expect(document.querySelector('[data-part="stil-karti"] img')).toBeNull();
+    cleanup();
+    show(state({ style: undefined }, { stylePack: "flat-explainer" }), { styleSample: "library/oda.svg" });
     const sample = document.querySelector<HTMLImageElement>('[data-part="stil-karti"] img')!;
-    expect(sample.getAttribute("src")).toBe("/api/styles/flat-explainer/sample");
+    expect(sample.getAttribute("src")).toBe("/api/styles/flat-explainer/sample?kind=background&v=library%2Foda.svg");
     fireEvent.error(sample);
     expect(sample.hidden).toBe(true);
   });

@@ -151,7 +151,7 @@ export function CastStop({ data, busy, act, projectId }: { data: EpisodeResponse
 
   return (
     <>
-      <main className="mx-auto box-border flex w-full max-w-[1360px] flex-wrap items-start gap-7 px-6 pt-7 pb-10 max-[1100px]:px-4">
+      <div className="mx-auto box-border flex w-full max-w-[1360px] flex-wrap items-start gap-7 px-6 pt-7 pb-10 max-[1100px]:px-4">
         <div data-part="icerik" className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
           <div className="flex flex-col gap-0.5">
             <h2 className="text-[20px]/[29px] font-semibold">{t("cast.title")}</h2>
@@ -224,7 +224,7 @@ export function CastStop({ data, busy, act, projectId }: { data: EpisodeResponse
             <div className="flex items-center gap-3">
               <span className="h-[52px] w-16 flex-none overflow-hidden rounded-[10px]" style={{ background: state.style?.palette?.[0] ?? "var(--color-kit-field)" }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                {pack && <img src={`/api/styles/${pack.id}/sample`} alt="" className="h-full w-full object-cover" onError={(event) => { event.currentTarget.hidden = true; }} />}
+                {pack && data.styleSample && <img src={`/api/styles/${pack.id}/sample?kind=background&v=${encodeURIComponent(data.styleSample)}`} alt="" className="h-full w-full object-cover" onError={(event) => { event.currentTarget.hidden = true; }} />}
               </span>
               <span className="min-w-0">
                 <span className="block font-medium">{pack ? pack.name[locale] : t("cast.ownStyle")}</span>
@@ -269,7 +269,7 @@ export function CastStop({ data, busy, act, projectId }: { data: EpisodeResponse
             <Dugme look="ghost" size={44} href={videoStopHref(state.id, "script")}>{t("cast.backToScript")}</Dugme>
           </Kart>
         </aside>
-      </main>
+      </div>
 
       {changed && <ChangeMember data={data} member={changed} busy={busy} act={act} onClose={() => setChanging(undefined)} />}
       {adding && <AddCast data={data} vector={vector} busy={busy} act={act} onClose={() => setAdding(false)} />}

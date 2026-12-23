@@ -468,6 +468,15 @@ describe("StudioView", () => {
     expect(screen.queryByRole("region", { name: "Video yap" })).toBeNull();
   });
 
+  it("akış görünürken sayfanın ekran okuyucuya okunan bir başlığı vardır; ilk açılışta başlık karşılamanınkidir", () => {
+    feed = feedData([item({ id: "old" })]);
+    renderIn(<StudioView projects={projects} characters={characters} feed={feed} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Stüdyo" })).toBeTruthy();
+    cleanup();
+    renderIn(<StudioView projects={projects} characters={characters} feed={feedData([])} />);
+    expect(screen.queryByRole("heading", { level: 1, name: "Stüdyo" })).toBeNull();
+  });
+
   it("video başlayınca sayfa değişmeden kart eklenir; konusuz video panelin adıyla görünür", async () => {
     replies["/api/episodes"] = () => json({ id: "v9", workId: "w9", projectId: "p1" });
     feed = feedData([item({ id: "old", title: "Eski" })]);

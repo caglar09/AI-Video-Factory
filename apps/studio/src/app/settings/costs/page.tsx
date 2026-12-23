@@ -63,7 +63,7 @@ export default async function SettingsCostsPage() {
       </Section>
 
       <Section title={t("costs.byEpisode")}>
-        <table className="w-full text-sm">
+        <table className="kit-cards w-full text-sm">
           <thead className="text-left text-xs text-muted uppercase">
             <tr className="border-b border-line">
               <th className="py-2 pr-3 font-medium">{t("costs.col.episode")}</th>
@@ -87,10 +87,10 @@ export default async function SettingsCostsPage() {
                       </Link>
                       {e.render && <span className="ml-2 text-xs text-ok">{t("costs.videoReady")}</span>}
                     </td>
-                    <td className="py-2 pr-3 text-right text-muted">{g.calls}</td>
-                    <td className="py-2 pr-3 text-right text-muted">{sec > 0 ? duration(sec) : "—"}</td>
-                    <td className="py-2 pr-3 text-right">{spentText(t, usd, dollars(g), g.unpriced)}</td>
-                    <td className="py-2 text-right">{e.render && sec > 0 ? spentText(t, usd, dollars(g) / (sec / 60), g.unpriced) : "—"}</td>
+                    <td data-label={t("costs.col.calls")} className="py-2 pr-3 text-right text-muted">{g.calls}</td>
+                    <td data-label={t("costs.col.video")} className="py-2 pr-3 text-right text-muted">{sec > 0 ? duration(sec) : "—"}</td>
+                    <td data-label={t("costs.col.cost")} className="py-2 pr-3 text-right">{spentText(t, usd, dollars(g), g.unpriced)}</td>
+                    <td data-label={t("costs.col.perMin")} className="py-2 text-right">{e.render && sec > 0 ? spentText(t, usd, dollars(g) / (sec / 60), g.unpriced) : "—"}</td>
                   </tr>
                 );
               })}
@@ -144,7 +144,7 @@ function GroupTable({
   if (groups.length === 0) return <p className="text-sm text-muted">{t("costs.empty")}</p>;
   const max = Math.max(...groups.map((g) => g.micros), 1);
   return (
-    <table className="w-full text-sm">
+    <table className="kit-cards w-full text-sm">
       <thead className="text-left text-xs text-muted uppercase">
         <tr className="border-b border-line">
           <th className="py-2 pr-3 font-medium">{keyLabel}</th>
@@ -162,12 +162,12 @@ function GroupTable({
           return (
             <tr key={g.key} className="border-b border-line/50">
               <td className="py-2 pr-3">{g.key}</td>
-              <td className="py-2 pr-3 text-right text-muted">{g.calls}</td>
-              <td className="py-2 pr-3 text-right text-muted">{g.cacheHits || "—"}</td>
-              <td className={`py-2 pr-3 text-right ${g.failures ? "text-bad" : "text-muted"}`}>{g.failures || "—"}</td>
-              {units && <td className="py-2 pr-3 text-right text-muted">{g.units ? quantityText(locale, g.units, unitText(g.unitLabel ?? ""), number) : "—"}</td>}
-              <td className="py-2 pr-3 text-right text-muted">{g.calls > 0 && g.durationMs > 0 ? duration(g.durationMs / g.calls / 1000) : "—"}</td>
-              <td className="py-2 pr-3 text-right">{spentText(t, usd, dollars(g), g.unpriced)}</td>
+              <td data-label={t("costs.col.paid")} className="py-2 pr-3 text-right text-muted">{g.calls}</td>
+              <td data-label={t("costs.col.cache")} className="py-2 pr-3 text-right text-muted">{g.cacheHits || "—"}</td>
+              <td data-label={t("costs.col.fail")} className={`py-2 pr-3 text-right ${g.failures ? "text-bad" : "text-muted"}`}>{g.failures || "—"}</td>
+              {units && <td data-label={t("costs.col.units")} className="py-2 pr-3 text-right text-muted">{g.units ? quantityText(locale, g.units, unitText(g.unitLabel ?? ""), number) : "—"}</td>}
+              <td data-label={t("costs.col.avg")} className="py-2 pr-3 text-right text-muted">{g.calls > 0 && g.durationMs > 0 ? duration(g.durationMs / g.calls / 1000) : "—"}</td>
+              <td data-label={t("costs.col.cost")} className="py-2 pr-3 text-right">{spentText(t, usd, dollars(g), g.unpriced)}</td>
               <td className="py-2">
                 <div className="h-1.5 overflow-hidden rounded-full bg-panel-2">
                   <div className="h-full bg-accent" style={{ width: `${(g.micros / max) * 100}%` }} />

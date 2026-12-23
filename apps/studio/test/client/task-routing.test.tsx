@@ -106,6 +106,8 @@ describe("Görev modelleri ekranı", () => {
     expect(row("script").textContent).toContain(tr("routing.noFallback"));
     // Sırasız medya görevinde yedekler de otomatiktir.
     expect(row("clip").querySelectorAll("td")[1]!.textContent).toBe(tr("routing.auto"));
+    // Dar ekranda satır karta döner; sütun adı hücrede kalır.
+    expect([...row("clip").querySelectorAll("td[data-label]")].map((td) => td.getAttribute("data-label"))).toEqual([tr("routing.col.main"), tr("routing.col.else")]);
     await openMore();
     expect(document.querySelectorAll("tr[data-task]")).toHaveLength(8);
   });

@@ -41,6 +41,7 @@ function StillMotion({ visual }: { visual: Visual }) {
   return (
     <AbsoluteFill style={{ overflow: "hidden" }}>
       <Img
+        alt=""
         src={src(visual.assetUrl)}
         style={{
           width: "100%",

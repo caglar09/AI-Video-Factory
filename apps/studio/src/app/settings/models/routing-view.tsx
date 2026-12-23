@@ -182,8 +182,8 @@ function TaskRow({ data, task, open, busy, onToggle, onSave }: { data: RoutingSu
           {name}
           {picks > 0 && <span className="block text-[12px]/[17px] font-normal text-kit-soft">{t("routing.rolePicks", { n: picks })}</span>}
         </th>
-        <td className="px-3.5 py-3 align-top break-words">{models[0] ? entry(models[0], 0) : t("routing.auto")}</td>
-        <td className="px-3.5 py-3 align-top break-words text-kit-soft">
+        <td data-label={t("routing.col.main")} className="px-3.5 py-3 align-top break-words">{models[0] ? entry(models[0], 0) : t("routing.auto")}</td>
+        <td data-label={t("routing.col.else")} className="px-3.5 py-3 align-top break-words text-kit-soft">
           {models.length > 1
             ? models.slice(1).map((model, i) => <Fragment key={model}>{i > 0 && ", "}{entry(model, i + 1)}</Fragment>)
             : !models.length && task.kind === "media" ? t("routing.auto") : t("routing.noFallback")}
@@ -203,7 +203,7 @@ function TaskRow({ data, task, open, busy, onToggle, onSave }: { data: RoutingSu
       </tr>
       <tr id={panel} hidden={!open} className="border-b border-kit-line last:border-0">
         <td colSpan={4} className="px-3.5 py-3.5">
-          {/* Dar ekranda tablo yana kayar; ayrıntı görünür genişlikte kalır. */}
+          {/* Orta genişlikte tablo yana kayabilir; ayrıntı görünür genişlikte kalır. */}
           {open && <div className="sticky left-3.5 max-w-[min(100%,calc(100vw-72px))]"><TaskDetail data={data} task={task} busy={busy} onSave={onSave} /></div>}
         </td>
       </tr>
@@ -239,7 +239,7 @@ function GroupSection({ data, group, open, busy, onToggle, onSave, onAssign }: {
         <Dugme size={40} disabled={busy} label={t("routing.assign.label", { group: name })} onClick={onAssign}>{t("routing.assign")}</Dugme>
       </div>
       <div className="relative overflow-x-auto rounded-2xl border border-kit-line bg-kit-card">
-        <table aria-labelledby={heading} data-part="gorev-tablosu" className="w-full min-w-[640px] table-fixed border-collapse">
+        <table aria-labelledby={heading} data-part="gorev-tablosu" className="kit-cards w-full min-w-[640px] table-fixed border-collapse">
           <thead>
             <tr className="border-b border-kit-line text-left text-kit-small text-kit-soft">
               <th scope="col" className="w-[28%] px-3.5 py-3 font-medium">{t("routing.col.task")}</th>

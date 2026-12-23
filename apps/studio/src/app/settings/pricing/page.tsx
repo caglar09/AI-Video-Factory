@@ -36,7 +36,7 @@ export default async function SettingsPricingPage() {
       {[...groups.entries()].map(([cap, list]) => (
         <section key={cap} className="card overflow-x-auto">
           <h2 className="mb-3 text-lg font-semibold">{t(`cap.${cap}` as MessageKey)}</h2>
-          <table className="w-full text-sm">
+          <table className="kit-cards w-full text-sm">
             <thead className="text-left text-xs text-muted uppercase">
               <tr className="border-b border-line">
                 <th className="py-2 pr-3 font-medium">{t("pricing.col.provider")}</th>
@@ -58,12 +58,12 @@ export default async function SettingsPricingPage() {
                       <div className="font-medium">{p.id}</div>
                       {p.local && <span className="text-xs text-ok">{t("pricing.local")}</span>}
                     </td>
-                    <td className="py-2 pr-3 text-xs text-muted">{p.capabilities.join(", ")}</td>
-                    <td className="py-2 pr-3">{formatText(locale, describePrice(p.price))}</td>
-                    <td className="py-2 pr-3 text-right">
+                    <td data-label={t("pricing.col.caps")} className="py-2 pr-3 text-xs text-muted">{p.capabilities.join(", ")}</td>
+                    <td data-label={t("pricing.col.price")} className="py-2 pr-3">{formatText(locale, describePrice(p.price))}</td>
+                    <td data-label={t("pricing.col.quality")} className="py-2 pr-3 text-right">
                       <QualityBar value={p.qualityPrior} />
                     </td>
-                    <td className="py-2 pr-3 text-right text-muted">
+                    <td data-label={t("pricing.col.latency")} className="py-2 pr-3 text-right text-muted">
                       {lat ? (
                         <span title={t("pricing.measurements", { n: lat.n })}>
                           {duration(lat.avgMs / 1000)} <span className="text-xs">({lat.n})</span>
@@ -72,7 +72,7 @@ export default async function SettingsPricingPage() {
                         "—"
                       )}
                     </td>
-                    <td className="py-2 pr-3 text-xs">
+                    <td data-label={t("pricing.col.quota")} className="py-2 pr-3 text-xs">
                       {q ? (
                         <span className={q.used >= q.limit ? "text-bad" : "text-muted"}>
                           {number(q.limit - q.used)} / {number(q.limit)} {formatText(locale, QUOTA_UNIT[q.unit])}
@@ -82,7 +82,7 @@ export default async function SettingsPricingPage() {
                         <span className="text-muted">—</span>
                       )}
                     </td>
-                    <td className="py-2 text-xs text-muted">
+                    <td data-label={t("pricing.col.source")} className="py-2 text-xs text-muted">
                       {p.priceSource ? (
                         <>
                           <a href={p.priceSource.url} target="_blank" rel="noreferrer" className="hover:text-accent">

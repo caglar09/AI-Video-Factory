@@ -4394,6 +4394,7 @@ function ShotStage({
         // Durağan doku katmanı resim olarak: tarayıcı bir kez rasterlar (satır içi SVG filtresi her karede yeniden
         // hesaplanıyordu: render %40–60 yavaşladı). Kameradan bağımsız, kağıt gibi sabit.
         <Img
+        alt=""
           data-texture={texture}
           src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(grain.svg)}`}
           style={{ position: "absolute", inset: 0, width: "100%", height: "100%", opacity: grain.opacity * (flat ? 0.25 : 1) }}

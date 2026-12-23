@@ -52,6 +52,8 @@ export interface EpisodeResponse {
   library: LibraryCharacter[];
   /** Yalnız Kadro panelinde ve gerçekçi modlarda. */
   castCards?: CastCards;
+  /** Yalnız Kadro panelinde: stil paketinin örnek dekorunun anahtarı; örnek çizilmediyse alan yoktur. */
+  styleSample?: string;
   job: JobView | null;
   /** Ücretli API harcaması (bütçe tavanına sayılan). */
   spentUsd: number;

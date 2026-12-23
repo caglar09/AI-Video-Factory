@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../app/locale-provider";
 import { LOCALE_COOKIE, LOCALES, type Locale } from "../../lib/i18n";
 import { jobHref } from "../../lib/routes";
@@ -27,44 +26,25 @@ const BADGES = [
 
 const box = (on: boolean) => `rounded-lg border ${on ? "border-kit-line bg-kit-field text-white" : "border-transparent text-kit-soft hover:text-kit-text"}`;
 
-/** Bütün ekranların üst menüsü. Rozetler İşler'i kendi süzgeciyle açar; sıfır olan rozet çizilmez. `update`: yeni sürüm varken Ayarlar'da nokta. */
+/**
+ * Bütün ekranların üst menüsü. Rozetler İşler'i kendi süzgeciyle açar; sıfır olan rozet çizilmez. `update`: yeni sürüm varken Ayarlar'da nokta.
+ * 1000 px altında gezinme ikinci satıra iner ve satıra sarılır: hiçbir bağlantı ekran dışında kalmaz, yana kaydırma olmaz (F28).
+ */
 export function UstMenu({ active, counts, update = false }: { active?: NavId; counts?: JobCounts; update?: boolean }) {
   const { t, locale } = useI18n();
   const router = useRouter();
-  const header = useRef<HTMLElement>(null);
-  const [leftFade, setLeftFade] = useState(false);
-  const [rightFade, setRightFade] = useState(false);
-  // Bağımlılık dizisi yok: rozetler sonradan gelince de menünün genişliği yeniden ölçülür.
-  useEffect(() => {
-    const element = header.current!;
-    const updateFade = () => {
-      setLeftFade(element.scrollLeft > 0);
-      setRightFade(element.scrollLeft + element.clientWidth < element.scrollWidth - 1);
-    };
-    element.addEventListener("scroll", updateFade, { passive: true });
-    window.addEventListener("resize", updateFade);
-    updateFade();
-    return () => {
-      element.removeEventListener("scroll", updateFade);
-      window.removeEventListener("resize", updateFade);
-    };
-  });
-  // Maske öğenin kendisine uygulanır; kayan içeriğe konan bir katman içerikle birlikte kayardı.
-  const fade = leftFade || rightFade
-    ? { maskImage: `linear-gradient(to right, transparent, #000 ${leftFade ? 32 : 0}px, #000 calc(100% - ${rightFade ? 32 : 0}px), transparent)` }
-    : undefined;
   const choose = (next: Locale) => {
     document.cookie = `${LOCALE_COOKIE}=${next}; path=/; max-age=31536000; samesite=lax`;
     router.refresh();
   };
   const badges = BADGES.filter(({ group }) => (counts?.[group] ?? 0) > 0);
   return (
-    <header ref={header} data-part="ust-menu" data-fade={[leftFade && "left", rightFade && "right"].filter(Boolean).join(" ") || undefined} style={fade} className="flex items-center gap-6 overflow-x-auto whitespace-nowrap border-b border-kit-line bg-kit-ground px-5 py-2.5 text-kit text-kit-text">
+    <header data-part="ust-menu" className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b border-kit-line bg-kit-ground px-5 py-2.5 text-kit whitespace-nowrap text-kit-text max-[999px]:gap-x-3 max-[999px]:px-4">
       <Link href="/" className="kit-focus flex shrink-0 items-center gap-2 rounded text-base/5 font-semibold">
         <span aria-hidden="true" className="size-3 rounded-full bg-kit-accent" />
         {t("common.brand")}
       </Link>
-      <nav aria-label={t("common.nav")} data-part="ana-gezinme" className="flex min-w-max flex-auto gap-1">
+      <nav aria-label={t("common.nav")} data-part="ana-gezinme" className="flex flex-auto gap-1 max-[999px]:order-last max-[999px]:basis-full max-[999px]:flex-wrap">
         {LINKS.map(({ id, href }) => {
           const current = active === id ? ("page" as const) : undefined;
           if (id !== "jobs" || badges.length === 0) {
@@ -85,7 +65,7 @@ export function UstMenu({ active, counts, update = false }: { active?: NavId; co
           );
         })}
       </nav>
-      <Link href={CONNECTIONS_HREF} aria-current={active === "settings" ? "page" : undefined} aria-label={update ? t("shell.update.dot") : undefined} className={`kit-focus flex shrink-0 items-center gap-2 px-3.5 py-[9px] ${box(active === "settings")}`}>
+      <Link href={CONNECTIONS_HREF} aria-current={active === "settings" ? "page" : undefined} aria-label={update ? t("shell.update.dot") : undefined} className={`kit-focus flex shrink-0 items-center gap-2 py-[9px] max-[999px]:ml-auto ${active === "settings" ? "px-3.5" : "px-[11px]"} ${box(active === "settings")}`}>
         {t("common.nav.settings")}
         {update && <span aria-hidden="true" data-part="yeni-surum" className="size-2 rounded-full bg-kit-accent" />}
       </Link>

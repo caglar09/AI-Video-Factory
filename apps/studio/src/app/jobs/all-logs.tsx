@@ -49,7 +49,7 @@ export function AllLogsView() {
     .map((item) => ({ item, text: jobLogLines(t, locale, item, { errors }).join("\n") }))
     .filter(({ text }) => text);
   return (
-    <Kutu title={t("job-failure.attempts.log")} tools={<LogFilter errors={errors} onChange={setErrors} />}>
+    <Kutu level={2} title={t("job-failure.attempts.log")} tools={<LogFilter errors={errors} onChange={setErrors} />}>
       <div className="flex flex-wrap items-center gap-2">
         <CopyButton text={allLogsText(t, locale, items, { errors })} />
         <a className={buttonClass("secondary", 36)} href={logDownloadHref("/api/jobs/logs?download=1", errors)} download>{t("job-failure.attempts.download")}</a>

@@ -184,10 +184,10 @@ export function JobsView({ initialJob, initialGroup, initialTab = "jobs" }: { in
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-[22px] text-kit text-kit-text">
+    <div className="mx-auto flex w-full max-w-[1312px] flex-col gap-[22px] text-kit text-kit-text">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <h1 className="flex-[1_1_160px] text-kit-title font-semibold tracking-[-.02em]">{t("jobs.hub.title")}</h1>
-        <div role="tablist" aria-label={t("jobs.view.tabs")} className="flex flex-wrap gap-x-[22px] gap-y-1 border-b border-kit-line">
+        <div role="tablist" aria-label={t("jobs.view.tabs")} data-part="sekmeler" className="flex flex-wrap gap-x-[22px] gap-y-1 border-b border-kit-line">
           {tabButton("jobs", hub?.counts.total)}
           {tabButton("logs")}
         </div>
@@ -207,7 +207,7 @@ export function JobsView({ initialJob, initialGroup, initialTab = "jobs" }: { in
         {!hub && !failed && <p role="status" className="text-kit-soft">{t("jobs.hub.loading")}</p>}
         {hub && !items.length && <BosDurum text={t(project ? "jobs.hub.empty" : "jobs.hub.emptyAll")} action={{ label: t("jobs.hub.create"), href: toolsHref() }} />}
         {hub && items.length > 0 && <div className="flex flex-wrap items-start gap-7">
-          <div className="flex max-w-[400px] flex-[1_1_340px] flex-col gap-[26px] max-[1100px]:max-w-none">
+          <div data-part="is-listesi" className="flex max-w-[400px] flex-[1_1_340px] flex-col gap-[26px] max-[1100px]:max-w-none">
             {JOB_GROUPS.map(group)}
             {hub.truncated && <div className="flex flex-wrap items-center gap-3 text-kit-small text-kit-soft">
               <p>{t("jobs.hub.truncated", { n: items.length })}</p>
@@ -217,7 +217,7 @@ export function JobsView({ initialJob, initialGroup, initialTab = "jobs" }: { in
             </div>}
           </div>
           {/* Dar ekranda ayrıntı listenin üstüne gelir. */}
-          <div className="min-w-0 flex-[999_1_560px] max-[1100px]:order-first max-[1100px]:basis-full">
+          <div data-part="is-ayrintisi" className="min-w-0 flex-[999_1_560px] max-[1100px]:order-first max-[1100px]:basis-full">
             {selected && <JobDetail key={keyOf(selected)} item={selected} deleting={deleting} onDelete={() => remove([selected])} onChanged={() => void load()} />}
           </div>
         </div>}

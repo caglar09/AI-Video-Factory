@@ -148,7 +148,7 @@ export function EditStop({ data, busy, act, focusScene }: { data: EpisodeRespons
 
   return (
     <>
-      <main className="mx-auto box-border flex w-full max-w-[1360px] flex-wrap items-start gap-7 px-6 pt-7 pb-10 max-[1100px]:px-4">
+      <div className="mx-auto box-border flex w-full max-w-[1360px] flex-wrap items-start gap-7 px-6 pt-7 pb-10 max-[1100px]:px-4">
         <div data-part="icerik" className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
           <div className="flex flex-col gap-0.5">
             <h2 className="text-[20px]/[29px] font-semibold">{t(plan && !locked ? "other-stops.edit.title" : "other-stops.edit.heading")}</h2>
@@ -339,7 +339,7 @@ export function EditStop({ data, busy, act, focusScene }: { data: EpisodeRespons
             <p className="text-kit-small text-kit-soft">{t("other-stops.fixedLang", { lang: languageName(state.input.lang, locale) })}</p>
           </Kart>
         </aside>
-      </main>
+      </div>
 
       {plan && footage.narration && (
         <section className="mx-auto max-w-[1360px] px-6 pb-10 max-[1100px]:px-4">

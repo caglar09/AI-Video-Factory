@@ -129,7 +129,7 @@ export function ConnectionsView({ initialConfig, initialAcp, initialHealth, serv
     <div data-part="baglantilar" className="flex flex-col gap-[22px] text-kit text-kit-text">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex-[1_1_320px]">
-          <h1 className="text-kit-title font-semibold tracking-[-.02em]">{t("connections.title")}</h1>
+          <h1 data-part="baslik" className="text-kit-title font-semibold tracking-[-.02em]">{t("connections.title")}</h1>
           <p className="text-[15px]/[22px] text-kit-soft">{t("connections.sub")}</p>
         </div>
         <Dugme size={48} busy={!!running} onClick={() => void testAll()}>{t("connections.testAll")}</Dugme>
@@ -154,7 +154,7 @@ export function ConnectionsView({ initialConfig, initialAcp, initialHealth, serv
           })}
         </ul>
       )}
-      <ul aria-label={t("connections.list")} className="overflow-hidden rounded-2xl border border-kit-line bg-kit-card">
+      <ul aria-label={t("connections.list")} data-part="servis-listesi" className="overflow-hidden rounded-2xl border border-kit-line bg-kit-card">
         {rows.map((row) => {
           const name = nameOf(row, t);
           const on = row === focused;

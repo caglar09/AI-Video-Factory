@@ -318,7 +318,7 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
   );
 
   return (
-    <main className="mx-auto box-border flex w-full max-w-[1360px] flex-wrap items-start gap-7 px-6 pt-7 pb-10 max-[1100px]:px-4">
+    <div className="mx-auto box-border flex w-full max-w-[1360px] flex-wrap items-start gap-7 px-6 pt-7 pb-10 max-[1100px]:px-4">
       <div data-part="icerik" className="flex min-w-0 flex-[999_1_600px] flex-col gap-5">
         {costWait ? (
           <Kart><p>{t("preview.costWait")}</p></Kart>
@@ -359,6 +359,6 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
           </div>
         </Pencere>
       )}
-    </main>
+    </div>
   );
 }

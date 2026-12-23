@@ -71,8 +71,10 @@ describe("başka modelle dene", () => {
       return json({ items: [work], truncated: false, counts: { total: 1 } });
     });
     vi.stubGlobal("fetch", fetchMock);
-    renderIn(<JobsView />);
+    const { container } = renderIn(<JobsView />);
     await screen.findByRole("button", { name: /Cam şişe/ });
+    // Tasarımın gövde genişliği (24 px yan boşluk sayfa çerçevesinden gelir).
+    expect(container.querySelector("[data-part=is-listesi]")!.closest(".mx-auto")!.className).toContain("max-w-[1312px]");
     fireEvent.click(await screen.findByRole("button", { name: tr("job-failure.button.model") }));
     expect(screen.queryByRole("button", { name: "Demo" })).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: "Öteki" }));
@@ -94,6 +96,8 @@ describe("bütün loglar", () => {
     renderIn(<AllLogsView />);
     fireEvent.click(await screen.findByRole("button", { name: tr("jobs.view.logsMore") }));
     expect(await screen.findByRole("region", { name: "İş 2" })).toBeTruthy();
+    // Sayfa başlığının altındaki kutu ikinci düzey başlıktır (düzey atlanmaz).
+    expect(screen.getByRole("heading", { level: 2, name: tr("job-failure.attempts.log") })).toBeTruthy();
     expect(screen.getByRole("link", { name: tr("job-failure.attempts.download") }).getAttribute("href")).toContain("/api/jobs/logs?download=1");
     fireEvent.click(screen.getByRole("button", { name: tr("jobs.view.errorsOnly") }));
     await waitFor(() => expect(urls.at(-1)).toContain("errors=1"));

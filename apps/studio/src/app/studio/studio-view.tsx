@@ -203,6 +203,8 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
         </div>
       )}
       <div className={`flex min-w-0 flex-[999_1_560px] flex-col ${welcome ? "gap-7 px-10 pt-6 pb-12 max-[700px]:px-4" : "gap-[18px] px-6 pt-5 pb-8 max-[700px]:px-4"}`}>
+        {/* Karşılama ekranının kendi başlığı var; akışta başlık yalnız ekran okuyucu içindir. */}
+        {!welcome && <h1 className="sr-only">{t("common.nav.studio")}</h1>}
         <div className="flex flex-wrap items-center gap-3">
           <ProjeSecici projects={projects} value={project} onChange={choose} />
           {project && <Link href={projectHref(project)} className="kit-focus rounded px-1 py-3 text-kit-soft hover:text-kit-text">{t("studio.openProject")}</Link>}
