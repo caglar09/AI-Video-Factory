@@ -43,6 +43,11 @@ export function resultHref(id: string): string {
   return `/library/${encodeURIComponent(id)}`;
 }
 
+/** Kütüphane, süzgeçleriyle (`/library?kind=video&series=…`). Sorguyu `libraryParams` kurar. */
+export function libraryHref(query: Query = {}): string {
+  return withQuery("/library", query);
+}
+
 export function jobHref(query: { job?: string; group?: string; tab?: "logs" } = {}): string {
   return withQuery("/jobs", query);
 }
