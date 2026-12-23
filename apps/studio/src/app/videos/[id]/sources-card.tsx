@@ -76,9 +76,11 @@ function Uzun({ label, value, onChange, max }: { label: string; value: string; o
 /** Kayıtlı bir kaynağın alanları (eski panelin kaynak formu). */
 function SourceEdit({ source, disabled, save }: { source: ResearchSource; disabled: boolean; save: Save }) {
   const { t } = useI18n();
-  const [draft, setDraft] = useState<ResearchSource>();
-  const value = draft ?? source;
-  const set = (key: "title" | "url" | "excerpt" | "locator" | "publisher" | "date") => (next: string) => setDraft({ ...value, [key]: next });
+  // base: düzenlemeye başlanan kayıt. Kayıt başka yerden değiştiyse taslak düşer, yeni alanların üstüne eskisi yazılmaz.
+  const base = JSON.stringify(source);
+  const [draft, setDraft] = useState<{ base: string; value: ResearchSource }>();
+  const value = draft?.base === base ? draft.value : source;
+  const set = (key: "title" | "url" | "excerpt" | "locator" | "publisher" | "date") => (next: string) => setDraft({ base, value: { ...value, [key]: next } });
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (await save({ type: "put-source", source: value })) setDraft(undefined);
@@ -109,10 +111,12 @@ function SourceLine({ source, mark }: { source: ResearchSource; mark: string }) 
 }
 
 /** Bir iddia: cümlesi, kaynakları, uyarısı; "Ayrıntı" altında ifade, tür, ilişki, inceleme kararı ve kaynak alanları. */
-function ClaimBlock({ claim, view, quote, disabled, save }: { claim: Claim; view: Research; quote: string; disabled: boolean; save: Save }) {
+function ClaimBlock({ claim, view, sceneId, quote, disabled, save }: { claim: Claim; view: Research; sceneId: string; quote: string; disabled: boolean; save: Save }) {
   const { t } = useI18n();
-  const [draft, setDraft] = useState<Pick<Claim, "statement" | "kind" | "links">>();
-  const value = draft ?? claim;
+  // İddiaya başka yerden bağ eklendiyse (parmak izi değişir) taslak düşer: kaydedince o bağ silinmez.
+  const [draft, setEdit] = useState<{ base: string; value: Pick<Claim, "statement" | "kind" | "links"> }>();
+  const value = draft?.base === claim.fingerprint ? draft.value : claim;
+  const setDraft = (next?: Pick<Claim, "statement" | "kind" | "links">) => setEdit(next && { base: claim.fingerprint, value: next });
   const sourceOf = (sourceId: string) => view.sources.find((source) => source.id === sourceId);
   const put = (patch: Partial<ResearchClaim>) => save({ type: "put-claim", claim: { id: claim.id, sceneId: claim.sceneId, quote: claim.quote, statement: value.statement, kind: value.kind, links: value.links, ...patch } });
   const stale = claim.status === "stale";
@@ -128,7 +132,7 @@ function ClaimBlock({ claim, view, quote, disabled, save }: { claim: Claim; view
           <p className="text-kit-small text-kit-accent">{t(claim.anchorCurrent ? "video-stops.sources.reviewChanged" : "video-stops.sources.changed")}</p>
           {!claim.anchorCurrent && (
             <div>
-              <Dugme size={36} disabled={disabled} onClick={() => void put({ quote, statement: claim.statement === claim.quote ? quote : claim.statement })}>{t("video-stops.sources.bind")}</Dugme>
+              <Dugme size={36} disabled={disabled} onClick={() => void put({ sceneId, quote, statement: claim.statement === claim.quote ? quote : claim.statement })}>{t("video-stops.sources.bind")}</Dugme>
             </div>
           )}
         </>
@@ -245,14 +249,14 @@ export function DayanakKarti({ scene, index, sceneIds, selection, view, error, b
           <Dugme look="ghost" size={36} onClick={onClose}>{t("common.close")}</Dugme>
         </div>
         {claims.length === 0 && <p className="text-kit-small text-kit-soft">{t("video-stops.sources.none")}</p>}
-        {claims.map((claim) => <ClaimBlock key={claim.id} claim={claim} view={view} quote={quote} disabled={busy} save={save} />)}
+        {claims.map((claim) => <ClaimBlock key={claim.id} claim={claim} view={view} sceneId={scene.id} quote={quote} disabled={busy} save={save} />)}
         {quote && <AddLink key={scene.id} sceneId={scene.id} quote={quote} disabled={busy} save={save} />}
         {error && <p role="alert" className="text-kit-small break-words text-kit-red">{error}</p>}
         {(loose.length > 0 || orphans.length > 0) && (
           <details>
             <summary className={SUMMARY}>{t("video-stops.sources.others")}</summary>
             <div className="mt-2 flex flex-col gap-3">
-              {orphans.map((claim) => <ClaimBlock key={claim.id} claim={claim} view={view} quote={quote} disabled={busy} save={save} />)}
+              {orphans.map((claim) => <ClaimBlock key={claim.id} claim={claim} view={view} sceneId={scene.id} quote={quote} disabled={busy} save={save} />)}
               {loose.map((source) => (
                 <div key={source.id} className="flex flex-col gap-1.5">
                   <SourceLine source={source} mark="·" />

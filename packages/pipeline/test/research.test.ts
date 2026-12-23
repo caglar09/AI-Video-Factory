@@ -113,6 +113,14 @@ describe("claim/source lifecycle", () => {
 describe("adresle dayanak ekleme", () => {
   const link = (url: string, over: Record<string, unknown> = {}) => ({ type: "add-link", sceneId: "s1", quote: "An estimate follows.", url, ...over });
 
+  it("aynı adres yeniden eklenince boş yayıncıyı doldurur, doluyu ezmez", async () => {
+    const f = await fixture();
+    await f.mutate(link("https://example.org/"));
+    await f.mutate(link("https://example.org/", { publisher: "Kurum" }));
+    await f.mutate(link("https://example.org/", { publisher: "Başka" }));
+    expect((await loadResearch(f.store, "e")).sources.at(-1)!.publisher).toBe("Kurum");
+  });
+
   it("tek işlemde kaynağı ve iddiayı yazar, başlık ve yayıncıyı adresten alır, ağa çıkmaz", async () => {
     const f = await fixture(), fetcher = vi.fn();
     vi.stubGlobal("fetch", fetcher);

@@ -42,7 +42,7 @@ export function useReadings(id: string, version: string, busy: boolean) {
 const keyOf = (text: string, lang: string) => text.trim().replace(/\s+/g, " ").toLocaleLowerCase(lang);
 
 /** Okunuş penceresinin içi: kelime, böyle okunacak, dinle, nerede geçerli, kaydet, eski hâline dön. */
-function WordForm({ id, start, view, busy, onDone }: { id: string; start: string; view: Readings; busy: boolean; onDone: () => void }) {
+function WordForm({ id, start, view, busy, reload, onDone }: { id: string; start: string; view: Readings; busy: boolean; reload: () => void; onDone: () => void }) {
   const { t, locale, fmt } = useI18n();
   const [word, setWord] = useState(start);
   const [typed, setTyped] = useState<string>();
@@ -78,6 +78,8 @@ function WordForm({ id, start, view, busy, onDone }: { id: string; start: string
       await work();
     } catch (cause) {
       setError((cause as Error).message);
+      // Sürüm çakışmasında güncel görünüm okunur; yoksa her deneme aynı hatayı verir.
+      reload();
     } finally {
       setWorking(false);
     }
@@ -89,9 +91,9 @@ function WordForm({ id, start, view, busy, onDone }: { id: string; start: string
     await player.current!.play();
   });
   const save = () => run(async () => {
-    // "Her videoda" seçildiyse bu videonun kendi kuralı ortak kaydın önünde kalmasın.
-    if (scope === "shared" && own) await send({ type: "remove", scope: "episode", written: own[0], fingerprint: view.fingerprint });
     await send({ type: "put", scope, written: word.trim(), spoken: spoken.trim(), ...(scope === "shared" ? { revision: view.revision } : { fingerprint: view.fingerprint }) });
+    // "Her videoda" seçildiyse bu videonun kendi kuralı ortak kaydın önünde kalmasın. Ortak kayıt yazılmadan silinmez.
+    if (scope === "shared" && own) await send({ type: "remove", scope: "episode", written: own[0], fingerprint: view.fingerprint });
     onDone();
   });
   const restore = () => run(async () => {
@@ -124,6 +126,9 @@ function WordForm({ id, start, view, busy, onDone }: { id: string; start: string
   );
 }
 
+/** Seçilen metinden sözlük terimi: sunucu ek ve noktalamayı kelimeye saymaz; onlarla kaydedilen kural hiç eşleşmez. */
+const termOf = (text: string) => text.replace(/^["'“‘«([]+|[.,;:!?…"'”’»)\]]+$/gu, "").replace(/(?<=.)['’]\p{Ll}+$/u, "");
+
 const CHIP = "kit-focus min-h-9 cursor-pointer rounded-lg border border-kit-line bg-kit-field px-2.5 text-left break-words hover:border-kit-dashed";
 
 /**
@@ -145,10 +150,10 @@ export function OkunusSatiri({ id, sceneId, view, selection, busy, reload, act }
   if (!view) return null;
   const readings = view.lines[sceneId] ?? [];
   const outdated = view.outdated.includes(sceneId);
-  const word = selection.length <= 120 ? selection : "";
+  const word = selection.length <= 120 ? termOf(selection) : "";
   if (!readings.length && !word && !outdated && !open) return null;
 
-  const show = (next: string) => (event: MouseEvent<HTMLButtonElement>) => { anchor.current = event.currentTarget; setOpen({ word: next }); };
+  const show = (next: string) => (event: MouseEvent<HTMLButtonElement>) => { anchor.current = event.currentTarget; setOpen({ word: next }); reload(); };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
     event.stopPropagation();
@@ -198,7 +203,7 @@ export function OkunusSatiri({ id, sceneId, view, selection, busy, reload, act }
       {error && <p role="alert" className="break-words text-kit-red">{error}</p>}
       {open && (
         <div ref={box} role="dialog" aria-label={t("video-stops.reads.label")} onKeyDown={onKeyDown} className="fixed z-50 w-[min(340px,calc(100vw-12px))] overflow-y-auto rounded-2xl border border-kit-line bg-kit-card p-4 text-kit text-kit-text shadow-xl">
-          <WordForm key={open.word} id={id} start={open.word} view={view} busy={busy} onDone={() => { close(); reload(); }} />
+          <WordForm key={open.word} id={id} start={open.word} view={view} busy={busy} reload={reload} onDone={() => { close(); reload(); }} />
         </div>
       )}
     </div>

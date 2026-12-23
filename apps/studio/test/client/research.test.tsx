@@ -108,7 +108,7 @@ function stop(opts: { view?: unknown; write?: () => Response; busy?: boolean; ap
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     urls.push(url);
     if (!url.endsWith("/research")) return Response.json({ error: "yok" }, { status: 404 });
-    if (!init?.method) return Response.json(opts.view ?? book());
+    if (!init?.method) return Response.json((typeof opts.view === "function" ? (opts.view as () => unknown)() : opts.view) ?? book());
     posts.push(JSON.parse(init.body as string) as (typeof posts)[number]);
     return opts.write?.() ?? Response.json({ ok: true });
   });
@@ -214,6 +214,22 @@ describe("sources in the script", () => {
     expect(inCard().queryByRole("button", { name: tr("video-stops.sources.bind") })).toBeNull();
   });
 
+  it("drops an edit once the record changed elsewhere, so saving keeps the new link", async () => {
+    let view = book({ claims: [claim("c1", { links: [{ sourceId: "k1", relation: "supports" }] })] });
+    const next = book({ sources: [source("k1", { title: "Yeni başlık" }), source("k2")], claims: [claim("c1", { fingerprint: "c".repeat(64), links: [{ sourceId: "k1", relation: "supports" }, { sourceId: "k2", relation: "supports" }] })] });
+    const { posts } = stop({ view: () => view, write: () => { view = next; return Response.json({ ok: true }); } });
+    await press(await screen.findByRole("button", { name: tr("video-stops.sources.one") }));
+    put(tr("research.statement"), "Yarım kalan ifade");
+    put(tr("research.sourceTitle"), "Yarım kalan başlık", card().querySelectorAll("details details")[0] as HTMLElement);
+    put(tr("video-stops.sources.url"), "https://k2.example.org/");
+    await press(inCard().getByRole("button", { name: tr("video-stops.sources.submit") }));
+    await screen.findByRole("button", { name: tr("video-stops.sources.count", { n: 2 }) });
+    await press(inCard().getByRole("button", { name: tr("research.saveClaim") }));
+    expect(posts.at(-1)!.mutation).toMatchObject({ claim: { statement: "Kahve yasaklandı.", links: [{ sourceId: "k1" }, { sourceId: "k2" }] } });
+    await press(inCard().getAllByRole("button", { name: tr("research.saveSource") })[0]!);
+    expect(posts.at(-1)!.mutation).toMatchObject({ source: { title: "Yeni başlık" } });
+  });
+
   it("edits the statement, the relation, the review decision and the source under Details", async () => {
     const { posts } = stop({ view: book({ claims: [claim("c1", { dependentShots: ["s1-sh1"], links: [{ sourceId: "k1", relation: "supports" }, { sourceId: "yok", relation: "context" }] })] }) });
     await press(await screen.findByRole("button", { name: tr("video-stops.sources.count", { n: 2 }) }));
@@ -265,6 +281,14 @@ describe("sources in the script", () => {
     const others = inCard().getByText(tr("video-stops.sources.others")).closest("details")!;
     expect(within(others).getByDisplayValue("Silinen sahnenin iddiası")).toBeTruthy();
     expect(within(others).getByRole("link", { name: "bozuk adres" })).toBeTruthy();
+  });
+
+  it("moves a removed scene's claim to the open sentence", async () => {
+    const { posts } = stop({ view: book({ claims: [claim("c1", { sceneId: "eski", quote: "Eski cümle.", status: "stale", anchorCurrent: false })] }) });
+    await settle();
+    await press(rows()[1]!);
+    await press(within(card()).getByRole("button", { name: tr("video-stops.sources.bind"), hidden: true }));
+    expect(posts[0]!.mutation).toMatchObject({ claim: { id: "c1", sceneId: "s2", quote: "Sonra serbest oldu." } });
   });
 
   it("stays away when the records can't be read", async () => {

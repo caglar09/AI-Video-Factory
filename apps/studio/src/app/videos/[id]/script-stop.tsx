@@ -358,7 +358,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
         </aside>
       </main>
 
-      {state.script && sample && (
+      {state.script && (sample || state.voiceAudit) && (
         <section className="mx-auto max-w-[1360px] px-6 pb-10 max-[1100px]:px-4">
           <details className="rounded-[18px] border border-kit-line bg-kit-card p-5 text-kit">
             <summary className="kit-focus cursor-pointer rounded font-medium">{t("video-stops.script.sources")}</summary>

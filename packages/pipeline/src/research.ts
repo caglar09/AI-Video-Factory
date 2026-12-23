@@ -79,7 +79,7 @@ export async function mutateResearch(opts: { id: string; store: AssetStore; load
         source = { id: randomUUID(), url: mutation.url, title: mutation.title || auto.title, publisher: mutation.publisher || auto.publisher, date: mutation.date, excerpt: mutation.excerpt, locator: mutation.locator, recordedAt: at, origin: "editor" };
         book.sources.push(source);
       } else {
-        for (const key of ["date", "excerpt", "locator"] as const) source[key] ||= mutation[key];
+        for (const key of ["publisher", "date", "excerpt", "locator"] as const) source[key] ||= mutation[key];
       }
       const link = { sourceId: source.id, relation: mutation.relation };
       const claim = book.claims.find((c) => c.sceneId === scene.id && c.quote === mutation.quote && c.narrationHash === narrationHash(scene.narration));

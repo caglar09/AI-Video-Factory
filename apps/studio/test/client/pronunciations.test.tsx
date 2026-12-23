@@ -208,8 +208,8 @@ describe("reading line in the script", () => {
     await press(within(popup()).getByRole("radio", { name: tr("video-stops.reads.shared") }));
     await press(within(popup()).getByRole("button", { name: tr("common.save") }));
     expect(writes(bodies)).toEqual([
-      { type: "remove", scope: "episode", written: "hz.", fingerprint: "fp" },
       { type: "put", scope: "shared", written: "Hz.", spoken: "hazret", revision: 7 },
+      { type: "remove", scope: "episode", written: "hz.", fingerprint: "fp" },
     ]);
     await press(await chip("Hz. → hazreti"));
     await press(within(popup()).getByRole("button", { name: tr("video-stops.reads.restore") }));
@@ -278,6 +278,28 @@ describe("reading line in the script", () => {
     renderIn(<ScriptStop data={makeData(makeState({ script: { scenes: SCENES } }))} busy={false} act={vi.fn()} />);
     await press(await chip("Hz. → hazreti"));
     await waitFor(() => expect(within(popup()).getByRole("alert").textContent).toBe("Ses servisi yok"));
+  });
+
+  it("keeps this video's rule when the shared write fails, and reads the readings again", async () => {
+    const { bodies, fetcher } = stop({ view: reads({ overrides: { "hz.": "hazret" } }), write: () => Response.json({ error: "Sözlük değişti" }, { status: 409 }) });
+    await press(await chip("Hz. → hazreti"));
+    await press(within(popup()).getByRole("radio", { name: tr("video-stops.reads.shared") }));
+    const reads_ = () => fetcher.mock.calls.filter((call) => !call[1]?.method).length;
+    const before = reads_();
+    await press(within(popup()).getByRole("button", { name: tr("common.save") }));
+    expect(writes(bodies)).toEqual([{ type: "put", scope: "shared", written: "Hz.", spoken: "hazret", revision: 7 }]);
+    await waitFor(() => expect(reads_()).toBeGreaterThan(before));
+  });
+
+  it("drops the suffix and punctuation of a selected word, so the saved rule can match", async () => {
+    stop();
+    await chip("Hz. → hazreti");
+    const box = document.getElementById("sahne0") as HTMLTextAreaElement;
+    const start = box.value.indexOf("TBMM");
+    box.setSelectionRange(start, start + "TBMM'yi".length);
+    await reactAct(async () => void fireEvent.select(box));
+    await press(await chip(tr("video-stops.reads.fix")));
+    expect(popup().querySelector("form p")!.textContent).toBe("TBMM");
   });
 
   it("redoes only the affected voices and continues the video", async () => {
