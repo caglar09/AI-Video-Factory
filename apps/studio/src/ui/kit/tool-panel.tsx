@@ -27,6 +27,8 @@ export interface AracPaneliProps {
   note?: string;
   /** Düğmenin altındaki tutar ve süre (§7.10, §10.6). */
   cost?: Estimate;
+  /** Tutarın dökümü: verilirse tutar satırına basınca açılır (§6.11). */
+  costDetail?: readonly { label: string; value: string }[];
   /** Gönderim hata verdiyse tek cümle ve tek düğme (§10.4). */
   failure?: Failure;
   onFailureAction?: (action: Exclude<FailureAction, "wait" | "connections" | "models">) => void;
@@ -45,7 +47,7 @@ export interface AracPaneliProps {
  * ebeveynden gelir: gövde kayar, düğme yerinde kalır. Alanları kilitlemek için içerik `fieldset` içindedir; Enter bir
  * girdide formu göndermez (yanlışlıkla iş başlamasın), gönderim yalnız düğmeyle olur.
  */
-export function AracPaneli({ title, submitLabel, onSubmit, busy: busyProp = false, disabled = false, blocked, note, cost, failure, onFailureAction, draftUnsaved, staleDraft, onClose, children }: AracPaneliProps) {
+export function AracPaneli({ title, submitLabel, onSubmit, busy: busyProp = false, disabled = false, blocked, note, cost, costDetail, failure, onFailureAction, draftUnsaved, staleDraft, onClose, children }: AracPaneliProps) {
   const { t, locale } = useI18n();
   const closable = Boolean(onClose);
   // Kendi gönderim kilidi: çağıran `busy`'yi bir beklemeden (tahmin, tutar onayı) sonra açsa da ikinci tık geçmez.
@@ -108,7 +110,15 @@ export function AracPaneli({ title, submitLabel, onSubmit, busy: busyProp = fals
         </button>
         {blocked && disabled && <p className="text-center text-kit-tiny text-kit-soft">{blocked}</p>}
         {note && <p className="text-center text-kit-tiny text-kit-soft">{note}</p>}
-        {cost && <p className="text-center text-kit-tiny text-kit-soft">{costText(cost, t, locale)}</p>}
+        {cost && !costDetail?.length && <p className="text-center text-kit-tiny text-kit-soft">{costText(cost, t, locale)}</p>}
+        {cost && Boolean(costDetail?.length) && (
+          <details className="text-center text-kit-tiny text-kit-soft">
+            <summary className="kit-focus cursor-pointer rounded py-1">{costText(cost, t, locale)}</summary>
+            <dl className="mt-1.5 flex max-h-40 flex-col gap-1 overflow-y-auto text-left">
+              {costDetail!.map(({ label, value }, at) => <div key={at} className="flex justify-between gap-3"><dt>{label}</dt><dd className="text-right">{value}</dd></div>)}
+            </dl>
+          </details>
+        )}
       </div>
     </section>
   );

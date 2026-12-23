@@ -1,7 +1,11 @@
+import type { VideoLook } from "@ys/core/look";
+import type { VideoPresetId } from "@ys/core/video-presets";
+import type { SeriesSummary } from "@ys/pipeline/light";
+import type { MotionChoice } from "../../ui/kit/motion-choice";
 import type { CharacterBox } from "../../ui/kit/character-boxes";
 import type { ProjectChoice } from "../../ui/kit/project-switch";
 import type { RefItem } from "../../ui/kit/reference-drop";
-import type { StyleSamples } from "../../ui/kit/style-picker";
+import type { CustomStyleOption, StyleSamples } from "../../ui/kit/style-picker";
 
 export type PhotoAspect = "16:9" | "9:16" | "1:1";
 export type PhotoSize = "small" | "medium" | "large";
@@ -11,10 +15,16 @@ export interface StudioProject extends ProjectChoice {
   defaultStylePackId?: string;
   defaultCharacterIds?: string[];
   aspect?: PhotoAspect;
+  lang?: string;
+  voiceId?: string;
+  look?: VideoLook;
 }
 
+/** Karakterin çizgi çizimi: çizgi videoda kadro bu kimlikle seçilir; aynı videoda yalnız aynı stil ve çizgi olur. */
+export interface StudioDrawing { id: string; pack: string; lineStyle: string; image: string; mascotOf: string[] }
+
 /** Karakter kutusu ve kullanılabilir mi (önden görünümü var mı; §7.8). `order` son kullanım sırasıdır. */
-export interface StudioCharacter extends CharacterBox { usable: boolean; order: number }
+export interface StudioCharacter extends CharacterBox { usable: boolean; order: number; drawn?: StudioDrawing }
 
 /** Panelin alanları; taslakta saklanan değerler bunlardır (useDraft). */
 export interface PhotoValues extends Record<string, unknown> {
@@ -38,11 +48,85 @@ export interface PhotoValues extends Record<string, unknown> {
 /** Adresle gelen bir kerelik dolgu: örnek, "Buna benzer üret" (önceki işin girdisi), dönüşte seçilen karakter, örnek resim. */
 export interface PhotoPrefill { values?: Partial<PhotoValues>; picks?: string[] }
 
+/** Videonun başlangıcı: konu, kendi çekimlerin, YouTube videosu, yazı ve grafik. */
+export type VideoSource = "topic" | "footage" | "youtube" | "motion";
+export type VideoAspect = PhotoAspect;
+/** Bekleme alanına yüklenmiş dosya (`POST /api/footage`). `gallery`: Kütüphane'den eklendiyse öğenin kimliği. */
+export interface UploadedFile { key: string; name: string; gallery?: string }
+
+/** Video panelinin alanları; dört kaynak aynı taslağı paylaşır, kaynak değişince ortak alanlar korunur. */
+export interface VideoValues extends Record<string, unknown> {
+  source: VideoSource;
+  /** "Ne anlatılsın?", "Ne anlatsın?" ve filmin tarifi. */
+  topic: string;
+  /** Sayı alanları yazı olarak tutulur: yazarken boş kalabilir. */
+  minutes: string;
+  look: VideoLook;
+  /** Boşsa görünümün varsayılanı. */
+  motion: MotionChoice | "";
+  motionBrief: string;
+  ratio: number;
+  characterIds: string[];
+  /** Anlatan karakter (yalnız Çizgi). */
+  presenter: string;
+  sceneRefs: RefItem[];
+  sceneNotes: Record<string, string>;
+  style: string;
+  customStyleId: string;
+  styleHint: string;
+  lineStyle: string;
+  aspect: VideoAspect;
+  preset: VideoPresetId;
+  lang: string;
+  voiceId: string;
+  quality: "economy" | "standard" | "premium";
+  limit: string;
+  captions: boolean;
+  music: boolean;
+  sfx: boolean;
+  short: boolean;
+  qa: boolean;
+  realism: boolean;
+  sideViews: boolean;
+  reverseViews: boolean;
+  setDressing: boolean;
+  world: boolean;
+  series: string;
+  model: string;
+  backups: string[];
+  planModel: string;
+  /** Kendi çekimlerim ve grafik film: saniye. */
+  sec: string;
+  files: UploadedFile[];
+  texts: string;
+  footageNarration: boolean;
+  transcribe: boolean;
+  url: string;
+  count: string;
+  minSec: string;
+  maxSec: string;
+  note: string;
+  colors: string;
+  filmFiles: UploadedFile[];
+  filmNarration: boolean;
+}
+
+/**
+ * Adresle gelen bir kerelik dolgu. `refs` videoda sahne olacak resimlerdir; kaynak "kendi çekimlerim" ise o dosyalara
+ * eklenir. `picks` karakter ya da çizgi çizimi kimlikleridir.
+ */
+export interface VideoPrefill { values?: Partial<VideoValues>; picks?: string[]; refs?: RefItem[] }
+
+/** Kaydedilmiş kendi stili ve seriler: video panelinin seçimleri. */
+export interface VideoChoices { customs: CustomStyleOption[]; series: SeriesSummary[] }
+
 export interface StudioViewProps {
-  tool?: "photo";
+  tool?: "photo" | "video";
   project?: string;
   projects: StudioProject[];
   characters: StudioCharacter[];
   samples?: StyleSamples;
+  video?: VideoChoices;
   prefill?: PhotoPrefill;
+  videoPrefill?: VideoPrefill;
 }

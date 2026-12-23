@@ -43,6 +43,7 @@ export const PIPELINE_MESSAGES = {
   "api.video.look": { tr: "Geçerli bir video görünümü seç.", en: "Choose a valid video look." },
   "api.video.lookStyle": { tr: "Gerçekçi görünüm bu stille çizilemez. Gerçekçi bir stil seç ya da görünümü değiştir.", en: "The realistic look cannot use this style. Pick a realistic style or change the look." },
   "api.video.aspect": { tr: "Geçerli bir video biçimi seç.", en: "Choose a valid video aspect ratio." },
+  "api.video.clipRatio": { tr: "Hareketli çekimlerin payı 0 ile 1 arasında olmalı.", en: "The share of moving shots must be between 0 and 1." },
   "api.project.defaults": { tr: "Proje için geçerli bir dil, ses, biçim ve görünüm seç.", en: "Choose a valid language, voice, aspect ratio and look for the project." },
   "api.project.name": { tr: "Proje adı gerekli.", en: "Project name is required." },
   "api.project.cover": { tr: "Kapak bu projedeki resimlerden biri olmalı.", en: "The cover must be one of this project's pictures." },

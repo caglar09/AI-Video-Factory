@@ -1,0 +1,144 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useDraft } from "../../lib/drafts";
+import { errorKey } from "../../lib/errors";
+import { Secenek } from "../../ui/kit/choice-group";
+import type { Failure } from "../../ui/kit/failure-line";
+import { KaynakSimgesi } from "../../ui/kit/icons";
+import type { RefItem } from "../../ui/kit/reference-drop";
+import type { StyleSamples } from "../../ui/kit/style-picker";
+import { AracPaneli } from "../../ui/kit/tool-panel";
+import { useI18n } from "../locale-provider";
+import type { StartedWork } from "./photo-panel";
+import type { StudioCharacter, StudioProject, VideoChoices, VideoPrefill, VideoValues } from "./types";
+import { costDetail, lacksImageService, totalCost, useVideoEstimates } from "./video-estimate";
+import { Satir } from "./video-fields";
+import { FilmAlanlari } from "./video-film";
+import { CekimAlanlari } from "./video-footage";
+import { KonuAlanlari } from "./video-topic";
+import { motionOf, SCENE_REFS_MAX, VIDEO_SOURCES, videoBody, videoDefaults, videoEstimateBody, videoProblem, withPicks } from "./video-values";
+import { YoutubeAlanlari } from "./video-youtube";
+
+export interface VideoPanelProps {
+  project?: string;
+  projects: readonly StudioProject[];
+  characters: readonly StudioCharacter[];
+  choices: VideoChoices;
+  samples?: StyleSamples;
+  prefill?: VideoPrefill;
+  /** Adresle gelen dolgu uygulandı; görünüm adresten bir kerelik sorguları siler. */
+  onPrefilled?: () => void;
+  /** Video açıldı ve senaryosu başladı: akış kartı hemen gösterir. */
+  onStarted: (work: StartedWork) => void;
+  onClose?: () => void;
+}
+
+const NONE: readonly RefItem[] = [];
+
+/** Video paneli (04): dört kaynak tek panelde ve tek taslakta; eski dört formun istek gövdesi aynen korunur (§5.1, §5.2). */
+export function VideoPanel({ project, projects, characters, choices, samples, prefill, onPrefilled, onStarted, onClose }: VideoPanelProps) {
+  const { t, locale } = useI18n();
+  const current = projects.find((candidate) => candidate.id === project);
+  const defaults = useMemo(() => videoDefaults(current, characters), [current, characters]);
+  const draft = useDraft<VideoValues>("video", project, defaults);
+  const values = draft.values;
+  // Taslağın `refs`'i yalnız galeri kimlikleridir; sahne resimleri değişince birlikte yazılır.
+  const set = (patch: Partial<VideoValues>) => draft.set(patch, patch.sceneRefs?.map((item) => item.id));
+
+  // Adresle gelen dolgu taslağın üstüne bir kez yazılır; silinmiş karakter seçimden düşer ve söylenir.
+  const [missing, setMissing] = useState(false);
+  const [incoming, setIncoming] = useState<readonly RefItem[]>(NONE);
+  const applied = useRef(false);
+  useEffect(() => {
+    if (!draft.ready || applied.current) return;
+    applied.current = true;
+    const filled = { ...values, ...prefill?.values };
+    const refs = prefill?.refs ?? [];
+    const footage = filled.source === "footage";
+    // Karakter ya da sahne resmi konudan videoda kullanılır: başka kaynak açıkken gelirse konuya dönülür.
+    const toTopic = prefill?.values?.source === undefined && Boolean(prefill?.picks?.length || refs.length);
+    const picked = withPicks(filled, prefill?.picks ?? [], characters);
+    const sceneRefs = [...filled.sceneRefs.filter((item) => !refs.some((ref) => ref.id === item.id)), ...refs].slice(-SCENE_REFS_MAX);
+    const patch: Partial<VideoValues> = {
+      ...prefill?.values,
+      ...picked.patch,
+      ...(toTopic ? { source: "topic" as const } : {}),
+      ...(refs.length && (toTopic || !footage) ? { sceneRefs } : {}),
+    };
+    if (Object.keys(patch).length) set(patch);
+    if (refs.length && footage && !toTopic) setIncoming(refs);
+    setMissing(picked.missing);
+    if (prefill) onPrefilled?.();
+  }, [draft.ready]);
+
+  const [rights, setRights] = useState(false);
+  const [uploads, setUploads] = useState(0);
+  const onBusy = (change: 1 | -1) => setUploads((count) => count + change);
+
+  const topic = values.source === "topic";
+  const estimates = useVideoEstimates(topic && draft.ready ? JSON.stringify(videoEstimateBody(values, characters)) : undefined);
+  const motion = motionOf(values);
+  const estimate = estimates?.[values.look === "drawing" ? "vector" : motion];
+  const problem = videoProblem(values, { characters, uploading: uploads > 0, rights });
+
+  const [failure, setFailure] = useState<Failure>();
+  const sending = useRef(false);
+  async function submit() {
+    // Panelin kilidi çift tıklamayı durdurur; hata satırındaki "Tekrar dene" de aynı kilitten geçer.
+    if (sending.current || problem) return;
+    sending.current = true;
+    setFailure(undefined);
+    try {
+      const body = videoBody(values, characters, project, rights);
+      const response = await fetch("/api/episodes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const answer = (await response.json().catch(() => ({}))) as { id?: string; workId?: string; projectId?: string; error?: string };
+      if (!response.ok || !answer.id) {
+        const known = answer.error ? errorKey(answer.error) : undefined;
+        setFailure({ sentence: known ? t(known.key, known.vars) : answer.error || t("video-panel.failed"), action: response.status >= 500 ? "retry" : "wait" });
+        return;
+      }
+      onStarted({ id: answer.workId ?? answer.id, projectId: answer.projectId ?? "", kind: "video", input: { topic: body.topic } });
+    } catch {
+      setFailure({ sentence: t("video-panel.failed"), action: "retry" });
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  const fields = { values, set };
+  return (
+    <AracPaneli
+      title={t("video-panel.title")}
+      submitLabel={t(`video-panel.submit.${values.source}`)}
+      onSubmit={submit}
+      disabled={Boolean(problem)}
+      blocked={problem && t(problem.key, problem.vars)}
+      note={t(lacksImageService(estimate) ? "video-panel.noImages" : `video-panel.note.${values.source}`)}
+      cost={estimate && totalCost(estimate, values.look !== "drawing" && motion !== "still" && values.motionBrief.trim() !== "")}
+      costDetail={estimate && costDetail(estimate, t, locale)}
+      failure={failure}
+      onFailureAction={() => submit()}
+      draftUnsaved={draft.unsaved}
+      staleDraft={draft.stale ? { onReload: draft.reload } : undefined}
+      onClose={onClose}
+    >
+      <Satir title={t("video-panel.source")}>
+        <Secenek
+          label={t("video-panel.source")}
+          columns={2}
+          stacked
+          value={values.source}
+          onChange={(source) => { setFailure(undefined); set({ source }); }}
+          part="kaynak"
+          options={VIDEO_SOURCES.map((source) => ({ value: source, label: t(`video-panel.source.${source}`), icon: <KaynakSimgesi source={source} /> }))}
+        />
+      </Satir>
+      {missing && <p role="status" className="text-kit-small text-kit-soft">{t("video-panel.who.missing")}</p>}
+      {topic && <KonuAlanlari {...fields} project={current} characters={characters} choices={choices} samples={samples} estimates={estimates} />}
+      {values.source === "footage" && <CekimAlanlari {...fields} project={project} incoming={incoming} onIncomingTaken={() => setIncoming(NONE)} onBusy={onBusy} />}
+      {values.source === "youtube" && <YoutubeAlanlari {...fields} rights={rights} onRights={setRights} />}
+      {values.source === "motion" && <FilmAlanlari {...fields} project={project} onBusy={onBusy} />}
+    </AracPaneli>
+  );
+}

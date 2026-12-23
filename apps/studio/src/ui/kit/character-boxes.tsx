@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import { useI18n } from "../../app/locale-provider";
-import { TikSimgesi } from "./icons";
+import { TikSimgesi, YildizSimgesi } from "./icons";
 
 /** ready: kullanıma hazır. incomplete: yalnız önden görünümü var, uyarıyla seçilir. preparing: ilk resmi çiziliyor. failed: kurulamadı. */
 export type CharacterBoxState = "ready" | "incomplete" | "preparing" | "failed";
@@ -12,14 +12,16 @@ const BOX = "kit-focus flex w-[76px] cursor-pointer flex-col items-center gap-1.
 
 /**
  * Karakter seçimi. max 1 ise yeni seçim eskisinin yerine geçer; daha fazlaysa sınır dolunca kalanlar kapanır.
- * onComplete, eksik ya da hatalı seçili karakterin kurma ekranını açar.
+ * onComplete, eksik ya da hatalı seçili karakterin kurma ekranını açar. `auto` verilirse seçimi boşaltan kutu ("Senaryo
+ * seçsin") çıkar; kimse seçili değilken o seçilidir.
  */
-export function KarakterKutulari({ characters, value, max, use, onChange, onNew, onComplete, part }: {
+export function KarakterKutulari({ characters, value, max, use, auto, onChange, onNew, onComplete, part }: {
   characters: readonly CharacterBox[];
   value: readonly string[];
   max: number;
   /** Uyarının dili: videoda "çekimler", ötekilerde "resimler". */
   use: "video" | "photo" | "game-asset";
+  auto?: string;
   onChange: (ids: string[]) => void;
   onNew: () => void;
   onComplete: (id: string) => void;
@@ -55,6 +57,12 @@ export function KarakterKutulari({ characters, value, max, use, onChange, onNew,
             </button>
           );
         })}
+        {auto && (
+          <button type="button" aria-pressed={value.length === 0} onClick={() => onChange([])} className={`${BOX} ${value.length === 0 ? "text-kit-text" : "text-kit-soft hover:text-kit-text"}`}>
+            <span aria-hidden="true" className={`flex size-16 items-center justify-center rounded-2xl ${value.length === 0 ? "border-2 border-kit-accent text-kit-accent" : "border border-dashed border-kit-dashed"}`}><YildizSimgesi /></span>
+            {auto}
+          </button>
+        )}
         <button type="button" onClick={onNew} className={`${BOX} text-kit-soft hover:text-kit-text`}>
           <span aria-hidden="true" className="flex size-16 items-center justify-center rounded-2xl border border-dashed border-kit-dashed text-2xl/none">+</span>
           {t("common.characters.new")}

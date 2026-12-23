@@ -149,6 +149,8 @@ export interface CreateEpisodeBody {
   motionMode?: unknown;
   look?: unknown;
   motionBrief?: unknown;
+  /** "Önemli anlar"da hareketli çekimlerin payı (0–1); verilmezse `KEY_MOMENTS_RATIO`. */
+  aiClipRatio?: unknown;
   aspect?: unknown;
   voiceId?: unknown;
   styleHint?: unknown;
@@ -195,6 +197,13 @@ export interface CreateEpisodeResult {
   workId: string;
   projectId: string;
   job?: unknown;
+}
+
+/** İstekteki hareketli çekim payı; verilmezse varsayılan oran, sayı değilse ya da 0–1 dışındaysa hata. */
+function readClipRatio(raw: unknown): number {
+  if (raw === undefined) return KEY_MOMENTS_RATIO;
+  if (typeof raw !== "number" || !(raw > 0 && raw <= 1)) throw new LocalizedError(msg("api.video.clipRatio"));
+  return raw;
 }
 
 const num = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
@@ -502,7 +511,7 @@ export async function createNormalEpisode(
     targetSec: Math.round(minutes * 60),
     tier: BudgetTier.catch("standard").parse(body.tier),
     motionMode,
-    aiClipRatio: KEY_MOMENTS_RATIO,
+    aiClipRatio: readClipRatio(body.aiClipRatio),
     ...(lookInput ? { look: lookInput.look } : {}),
     ...(motionBrief ? { motionBrief } : {}),
     ...(budget !== undefined ? { budgetUsd: budget } : {}),
@@ -621,6 +630,7 @@ export interface EstimateRequestBody {
   motionMode?: MotionMode;
   look?: unknown;
   motionBrief?: unknown;
+  aiClipRatio?: unknown;
   voiceId?: string;
   budgetUsd?: number;
   aspect?: unknown;
@@ -743,7 +753,7 @@ export function estimateProduction(
     targetSec: Math.round((body.minutes || 3) * 60),
     tier: BudgetTier.catch("standard").parse(body.tier),
     motionMode: body.motionMode ?? "animated",
-    aiClipRatio: KEY_MOMENTS_RATIO,
+    aiClipRatio: readClipRatio(body.aiClipRatio),
     ...(motionBrief ? { motionBrief } : {}),
     ...(body.budgetUsd ? { budgetUsd: body.budgetUsd } : {}),
     ...(typeof body.providerId === "string" && body.providerId ? { providerId: body.providerId } : {}),
