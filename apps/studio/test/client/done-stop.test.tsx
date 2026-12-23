@@ -269,6 +269,13 @@ describe("DoneStop: son kontrol", () => {
     expect(player().getAttribute("src")).toBe(SRC);
   });
 
+  it("ayrıntıdan iki çıktının denetimi ayrı ayrı yeniden istenir", async () => {
+    const { act: actions } = await show(makeData(state({ short: { ...short, audit } })));
+    await click(button(new RegExp(tr("done.check.details"))));
+    for (const title of ["audit.title", "audit.shortTitle"] as const) await click(within(screen.getByRole("region", { name: tr(title) })).getByRole("button", { name: tr("audit.rerun") }));
+    expect(actions.mock.calls.map(([action]) => action)).toEqual([{ type: "audit-render" }, { type: "audit-render", target: "short" }]);
+  });
+
   it("örnek resmi olan videoda karşılaştırmayı yan yana açar ve karşılaştırma yoksa ister", async () => {
     const { act: actions } = await show(makeData(state({ render: { ...render, audit, ...style } })));
     expect(screen.getByText(tr("done.compare.question"))).toBeTruthy();

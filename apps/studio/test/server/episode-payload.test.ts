@@ -65,6 +65,8 @@ it("lists the shots that were meant to move but stayed pictures, only with the o
   source.state.done = { ...source.state.done, clips: "t" };
   expect(panelPayload(source, "overview").stillClips).toEqual(["a"]);
   expect(panelPayload(source, "shots").stillClips).toBeUndefined();
+  source.state.shots = undefined;
+  expect(panelPayload(source, "overview").stillClips).toBeUndefined();
 });
 it("says on every panel that a video exists", () => {
   const original = data(); original.state.render = { path: "a.mp4", at: "t" };

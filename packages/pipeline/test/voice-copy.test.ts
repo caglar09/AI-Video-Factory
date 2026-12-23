@@ -20,6 +20,8 @@ describe("yeni sesle kopya", () => {
     expect(copy.script).not.toBe(from.script);
     expect([copy.render, copy.costApproval, copy.agentCostUsd, copy.done.voice]).toEqual([undefined, undefined, 0, undefined]);
     expect(from.input.voiceId).toBe("eski");
+    // Kaynakta bitmemiş bir aşama kopyada da bitmemiş kalır.
+    expect(voiceCopy({ ...from, done: { script: "t", concept: "t" } }, "yeni").done).toEqual({ script: "t", concept: "t" });
   });
 
   it("ses seçilmeden, kadro hazır değilken ve başka video türünde reddedilir", () => {
