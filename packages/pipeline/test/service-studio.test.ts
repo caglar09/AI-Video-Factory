@@ -310,6 +310,22 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     await expect(queryStudioGallery(store, { projectId: "missing" })).rejects.toThrow();
   });
 
+  it("başka modelle dene: sürdürürken servisi ve rol modelini işe yazar; uymayan seçim işi başlatmaz", async () => {
+    const project = await projectRepo.create("Retry");
+    const providers = [fakeProvider({ id: "fake:a", capabilities: ["t2i"] }), fakeProvider({ id: "fake:b", capabilities: ["t2i"] }), fakeProvider({ id: "fake:clip", capabilities: ["i2v"] })];
+    const startJob = vi.fn(async (id: string) => ({ jobId: id }));
+    const deps = { store, providers, startJob };
+    const { work } = await createOrResumeProjectWork(deps, project.id, { kind: "photo", input: { prompt: "Cam", providerId: "fake:a" } }, { startRun: false });
+    await createOrResumeProjectWork(deps, project.id, { workId: work.id, providerId: "fake:b", agentModels: { "art-director": "claude-haiku-5-5" } });
+    expect((await projectRepo.getWork(project.id, work.id))!.input).toMatchObject({ prompt: "Cam", providerId: "fake:b", agentModels: { "art-director": "claude-haiku-5-5" } });
+    startJob.mockClear();
+    await expect(createOrResumeProjectWork(deps, project.id, { workId: work.id, providerId: "fake:clip" })).rejects.toThrow();
+    await expect(createOrResumeProjectWork(deps, project.id, { workId: work.id, agentModels: { yok: "x" } })).rejects.toThrow();
+    expect(startJob).not.toHaveBeenCalled();
+    const model = await projectRepo.createWork(project.id, "model3d", { prompt: "Tabure" });
+    await expect(createOrResumeProjectWork(deps, project.id, { workId: model.id, providerId: "fake:a" })).rejects.toThrow();
+  });
+
   it("manages works across projects, enforces maxBudgetUsd, locks, and game-asset export", async () => {
     const project = await projectRepo.create("Works Project");
     const providers = [fakeProvider({ id: "fake:t2i", capabilities: ["t2i", "i2i_multiref"] })];

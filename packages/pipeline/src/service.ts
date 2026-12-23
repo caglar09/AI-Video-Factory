@@ -1038,7 +1038,7 @@ export type EpisodeAction =
   | { type: "change-voice"; voiceId: string }
   | { type: "redraw"; shotIds: string[]; note?: string }
   | { type: "replan"; shotIds: string[]; note: string }
-  | { type: "resume" }
+  | { type: "resume"; providerId?: unknown; agentModels?: unknown }
   | { type: "audit-render"; target?: "main" | "short" }
   | { type: "audit-voice" }
   | { type: "compare-style" }
@@ -1065,6 +1065,36 @@ export interface EpisodeActionDeps {
   isBusy: (id: string, state: { heartbeatAt?: string }, fileStatus: string) => Promise<boolean>;
   startJob: (episodeId: string, label: string, args: string[]) => Promise<unknown>;
   cancelJob: (episodeId: string) => void;
+  /** Yalnız "başka servisle devam" seçimini doğrulamak için; verilmezse servis seçilemez. */
+  providers?: readonly ProviderAdapter[] | (() => readonly ProviderAdapter[]);
+}
+
+/**
+ * "Başka modelle dene": sürdürmeden önce işin kendi seçimini değiştirir. Yazı modeli rol bazında eklenir; servis
+ * yalnız klip çizebilen bir servis olabilir (bölümde işe özel servisi klip aşaması okur).
+ */
+export async function applyModelChoice(
+  deps: Pick<EpisodeActionDeps, "repo" | "providers">,
+  id: string,
+  choice: { providerId?: unknown; agentModels?: unknown },
+): Promise<void> {
+  const providerId = typeof choice.providerId === "string" && choice.providerId ? choice.providerId : undefined;
+  const parsed = AgentModelOverrides.safeParse(choice.agentModels ?? {});
+  if (!parsed.success) {
+    throw new LocalizedError(msg("api.agentModel.invalid", { agent: String(parsed.error.issues[0]?.path[0] ?? "?") }));
+  }
+  const changesModels = Object.keys(parsed.data).length > 0;
+  if (providerId) {
+    const available = typeof deps.providers === "function" ? deps.providers() : deps.providers ?? [];
+    if (!available.some((provider) => provider.id === providerId && provider.capabilities.includes("i2v"))) {
+      throw new LocalizedError(msg("api.provider.unavailable", { provider: providerId }));
+    }
+  }
+  if (!providerId && !changesModels) return;
+  await deps.repo.update(id, (state) => {
+    if (providerId) state.input.providerId = providerId;
+    if (changesModels) state.input.agentModels = { ...state.input.agentModels, ...parsed.data };
+  });
 }
 
 /** Stüdyo ve diğer istemcilerden gelen bölüm kararlarını ve iş başlatmalarını tek yerden yürütür. */
@@ -1215,6 +1245,7 @@ export async function dispatchEpisodeAction(
       break;
     }
     case "resume":
+      await applyModelChoice(deps, id, action);
       await deps.startJob(id, "job.resume", ["episode", "run", id]);
       break;
     case "use-archive":

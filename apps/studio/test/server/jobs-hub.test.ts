@@ -26,6 +26,7 @@ const hubLib = await import("../../src/lib/jobs-hub.ts");
 const { HUB_LIMIT } = await import("../../src/lib/jobs-hub-types.ts");
 const hubRoute = await import("../../src/app/api/jobs/hub/route.ts");
 const workRoute = await import("../../src/app/api/projects/[id]/works/[workId]/route.ts");
+const logsRoute = await import("../../src/app/api/jobs/logs/route.ts");
 
 const req = (method: string, body?: unknown, headers: Record<string, string> = TR, url = "http://localhost:3100/api/projects") =>
   new Request(url, {
@@ -750,5 +751,29 @@ describe("Stüdyo akışı (F10)", () => {
     vi.spyOn(CharacterRepository.prototype, "getIdentityCard").mockRejectedValue(new Error("disk"));
     const cardless = await dataLib.loadStudioData("tr");
     expect(cardless.characters.find((c) => c.id === ready.id)).toMatchObject({ state: "failed", usable: false });
+  });
+});
+
+describe("bütün loglar (16)", () => {
+  beforeEach(() => { resetStudio(); hubLib.resetJobsHubCache(); });
+
+  it("işleri en yenisi önce, imleçle ve adıyla verir; indirme her sayfayı düz metin yapar", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Log");
+    for (const [index, prompt] of ["Eski iş", "Yeni iş"].entries()) {
+      const work = await projects.createWork(project.id, "photo", { prompt, budgetUsd: 1 });
+      work.createdAt = `2026-12-2${index}T09:00:00.000Z`;
+      work.activity = [{ at: work.createdAt, stage: "generate", level: "info", msg: `satır ${index}` }];
+      await projects.saveWork(work);
+    }
+    const get = async (query: string) => logsRoute.GET(new Request(`http://localhost:3100/api/jobs/logs?${query}`, { headers: TR }));
+    const first = await (await get("view=all&limit=1")).json() as { items: { title: string; key: string }[]; nextCursor?: string };
+    const second = await (await get(`view=all&limit=1&cursor=${encodeURIComponent(first.nextCursor!)}`)).json() as { items: { title: string }[]; nextCursor?: string };
+    expect([first.items[0]!.title, second.items[0]!.title]).toEqual(["Yeni iş", "Eski iş"]);
+    expect(second.nextCursor).toBeUndefined();
+    const file = await get("download=1&tz=UTC");
+    expect(file.headers.get("content-type")).toContain("text/plain");
+    expect(file.headers.get("content-disposition")).toContain("job-logs.log");
+    expect(await file.text()).toBe("== Yeni iş ==\n09:00:00  satır 1\n\n== Eski iş ==\n09:00:00  satır 0\n");
   });
 });

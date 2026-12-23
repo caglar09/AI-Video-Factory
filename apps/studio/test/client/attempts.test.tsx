@@ -26,7 +26,7 @@ it("copies technical output, reports clipboard failure and exposes the download"
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   render(<LocaleProvider locale="en"><TechnicalLog attempts={[attempt]} downloadHref="/api/jobs/logs?job=demo&download=1" /></LocaleProvider>);
   expect(screen.getByText(/Bearer \[gizli\]/)).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Download" }).getAttribute("href")).toContain("download=1");
+  expect(screen.getByRole("link", { name: "Download file" }).getAttribute("href")).toContain("download=1");
   fireEvent.click(screen.getByRole("button", { name: "Copy" }));
   await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Copied"));
   expect(write.mock.calls[0]?.[0]).toContain("HTTP 502");

@@ -651,6 +651,8 @@ export function registerPhase3ToolsAndResources(
         budgetUsd: z.number().optional(),
         retryItems: z.array(z.number()).optional(),
         from: z.string().optional(),
+        providerId: z.string().optional().describe("image service to continue this work with"),
+        agentModels: z.record(z.string(), z.string()).optional().describe("agent role -> model, added to the work's own choice"),
         wait: z.number().optional(),
       },
     },
@@ -670,6 +672,8 @@ export function registerPhase3ToolsAndResources(
             budgetUsd: args.budgetUsd,
             retryItems: args.retryItems,
             from: args.from,
+            providerId: args.providerId,
+            agentModels: args.agentModels,
           },
           { startRun: true, maxBudgetUsd: deps.maxBudgetUsd, requireLimit: true },
         );

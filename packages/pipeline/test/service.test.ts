@@ -218,6 +218,20 @@ describe("@ys/pipeline/service edge cases", () => {
     expect(startJob).not.toHaveBeenCalled();
   });
 
+  it("başka modelle dene: sürdürmeden önce rol modelini ve klip servisini bölüme yazar", async () => {
+    const startJob = vi.fn(async () => undefined);
+    const providers = [{ id: "klip", capabilities: ["i2v"] }, { id: "resim", capabilities: ["t2i"] }];
+    const deps = { store, repo, isBusy: async () => false, startJob, providers: () => providers, workDirOf: (id: string) => join(rootDir, id) } as never;
+    const created = await createNormalEpisode({ store, repo, providers: [], startJob: vi.fn() }, { topic: "Model", agentModels: { director: "claude-haiku-5-5" } }, { startRun: false });
+    await dispatchEpisodeAction(deps, created.id, { type: "resume", agentModels: { screenwriter: "claude-sonnet-5-5" }, providerId: "klip" });
+    expect((await repo.load(created.id)).input).toMatchObject({ providerId: "klip", agentModels: { director: "claude-haiku-5-5", screenwriter: "claude-sonnet-5-5" } });
+    expect(startJob).toHaveBeenLastCalledWith(created.id, "job.resume", ["episode", "run", created.id]);
+    startJob.mockClear();
+    await expect(dispatchEpisodeAction(deps, created.id, { type: "resume", providerId: "resim" })).rejects.toThrow();
+    await expect(dispatchEpisodeAction(deps, created.id, { type: "resume", agentModels: { yok: "x" } })).rejects.toThrow();
+    expect(startJob).not.toHaveBeenCalled();
+  });
+
   it("handles non-Error failures during create rollback and delete load", async () => {
     await expect(
       createNormalEpisode(
