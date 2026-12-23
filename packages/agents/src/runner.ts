@@ -1,7 +1,7 @@
 import { agentAttemptObserver } from "./attempt-events.ts";
 import { failurePrompts, safeFailureRaw } from "@ys/core/failure-context";
 import { query, type Options, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { acpAllowed, cleanModelSettings, failureDiagnostic, safeErrorText, trText, getRuntimeEnv, LocalizedError, modelFor, MISSING_MODEL_PREFIX, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
+import { AGENT_ROLES, acpAllowed, cleanModelSettings, failureDiagnostic, safeErrorText, trText, getRuntimeEnv, LocalizedError, modelFor, MISSING_MODEL_PREFIX, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { z } from "zod";
 import { AcpRpcError, AcpSession, AcpToolError, type AcpBlock } from "./acp.ts";
 import { runOpenAi } from "./openai.ts";
@@ -142,7 +142,7 @@ async function runStructuredScoped<T>(call: AgentCall<T>, deps: AgentDeps): Prom
     if (call.signal?.aborted) throw first;
     let last = first;
     for (const [index, model] of chain.entries()) {
-      deps.log?.(`ajan: ${call.name} birincil model başarısız, yedek deneniyor (${model})`);
+      deps.log?.(`ajan: ${call.name} birincil model başarısız, yedek deneniyor (${model}): ${trText(safeErrorText(last))}`);
       try {
         return await runStructuredWithRetries({ ...call, modelOverride: model }, deps, chain[index + 1]);
       } catch (e) {
@@ -177,7 +177,9 @@ async function runStructuredWithRetries<T>(call: AgentCall<T>, deps: AgentDeps, 
       }
       if (e instanceof AgentError) failedCost += e.costUsd;
       const reason = trText(safeErrorText(e));
-      deps.log?.(`ajan: ${call.name} alt süreci düştü (${reason}), ${delay / 1000} sn sonra yeniden deneniyor`);
+      // Servisin cevabı gizlenir; HTTP durumu (429, 529…) nedeni söyleyen tek güvenli bilgidir.
+      const status = diagnostic.httpStatus ? `, HTTP ${diagnostic.httpStatus}` : "";
+      deps.log?.(`ajan: ${call.name} alt süreci düştü (${reason}${status}), ${delay / 1000} sn sonra yeniden deneniyor`);
       deps.onEvent?.({ type: "retry", agent: call.name, model, attempt: attempt + 1, delayMs: delay, durationMs: Date.now() - startedAt, costUsd: e instanceof AgentError ? e.costUsd : 0, error: safeErrorText(e), ...diagnostic, raw, fallbackTo: model });
       await new Promise((r) => setTimeout(r, delay));
     }
@@ -195,9 +197,11 @@ async function runOnce<T>(call: AgentCall<T>, deps: AgentDeps, attempt: number):
   if (acpOverride && !deps.acp?.some((backend) => backend.id === acpOverride.backend && acpAllowed(backend) && backend.models.some((model) => model.id === acpOverride.model))) {
     throw new LocalizedError(msg("agent.modelOverrideInvalid", { agent: call.name }));
   }
-  const override = modelOverride ? cleanModelSettings({ [call.name]: modelOverride }, deps.acp, deps.openaiProviders) : undefined;
-  if (modelOverride && !override?.[call.name as keyof ModelSettings]) throw new LocalizedError(msg("agent.modelOverrideInvalid", { agent: call.name }));
-  const model = resolveBareChatModel(modelFor(call.name, call.model, { ...deps.models, ...override }), deps.openaiProviders);
+  // Doğrulama rol adıyla yapılır: "asset-planner:character" rol değildir, onunla denetlenirse her yedek reddedilirdi.
+  const role = (Object.hasOwn(AGENT_ROLES, call.name) ? call.name : call.name.split(":")[0]!) as keyof ModelSettings;
+  const override = modelOverride ? cleanModelSettings({ [role]: modelOverride }, deps.acp, deps.openaiProviders)[role] : undefined;
+  if (modelOverride && !override) throw new LocalizedError(msg("agent.modelOverrideInvalid", { agent: call.name }));
+  const model = resolveBareChatModel(modelFor(call.name, call.model, { ...deps.models, ...(override ? { [call.name]: override } : {}) }), deps.openaiProviders);
   deps.log?.(`ajan: ${call.name} (${model})`);
   deps.onEvent?.({ type: "start", agent: call.name, model, attempt });
   const acp = parseAcpChoice(model);

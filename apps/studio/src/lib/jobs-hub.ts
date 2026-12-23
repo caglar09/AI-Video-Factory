@@ -20,6 +20,20 @@ export type ScanItem = HubItem & { createdAt: string; cardState: NonNullable<Hub
 /** Listedeki bir kartın kaynağı: iş kaydı, bağlı ya da tek başına video özeti. */
 export interface HubSource { work?: WorkState; episode?: EpisodeSummary }
 
+/** Banka çiziminde gösterilecek en çok satır. */
+const BANK_LOG_TAIL = 50;
+/** Node'un kendi uyarıları iş logu değildir. */
+const NODE_NOISE = /^\((node:\d+\)|Use `node )/;
+const BANK_LOG_ERROR = /başarısız|düştü|hazırlanamadı|çizilemedi|hata|error|çıkış kodu/i;
+
+/** Banka çiziminin kalıcı kaydı yoktur (durum dosyası yazılmaz): olaylar alt sürecin çıktısından gelir. */
+function bankActivity(job: NonNullable<ReturnType<typeof getJob>>, fallbackAt: string): HubItem["activity"] {
+  const lines = job.log.flatMap((line, index) => NODE_NOISE.test(line) ? [] : [{
+    at: job.logAt?.[index] ?? fallbackAt, stage: "concept", level: BANK_LOG_ERROR.test(line) ? "error" as const : "info" as const, msg: line.trim(),
+  }]);
+  return safeLogActivity(lines.slice(-BANK_LOG_TAIL));
+}
+
 const rank = (status: WorkStatusId): number => ({ running: 0, error: 1, stalled: 1, waiting: 2, draft: 3, done: 4 })[status];
 
 /** Bütün projelerin işlerini (ve projeye bağlanmamış videoları) tek listede, durumlarıyla toplar. Süzgeç sayılar çıkarıldıktan sonra uygulanır. */
@@ -110,7 +124,8 @@ async function collectHub(locale: Locale, now: number) {
   // Kullanıcının kendi iptal ettiği çizim hata sayılmaz.
   if (bank && !bank.cancelled && (bank.status === "running" || bank.status === "error")) {
     const failed = bank.status === "error";
-    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", cardState: failed ? "error" : "running", title: translator(locale)((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at: bank.endedAt ?? new Date(now).toISOString(), createdAt: bank.startedAt, href: failed ? bankJobHref(bank.bankForm) : newCharacterHref({ kind: "video" }), ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: [] });
+    const at = bank.endedAt ?? new Date(now).toISOString();
+    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", cardState: failed ? "error" : "running", title: translator(locale)((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at, createdAt: bank.startedAt, href: failed ? bankJobHref(bank.bankForm) : newCharacterHref({ kind: "video" }), ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: bankActivity(bank, at) });
   }
   items.sort((a, b) => rank(a.status) - rank(b.status) || b.at.localeCompare(a.at));
   return { items, sources, projects: visibleProjects.map(({ id, name }) => ({ id, name })) };
