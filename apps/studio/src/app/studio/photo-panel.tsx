@@ -25,6 +25,7 @@ import { Anahtar } from "../../ui/kit/switch";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { LimitNote } from "../../ui/limit-note";
 import type { PhotoPrefill, PhotoValues, StudioCharacter, StudioProject } from "./types";
+import { isProjectStyle } from "./panel-common";
 
 /** Kodun sınırları (`packages/core/src/photo.ts`): en çok 8 tarif ya da çeşit, karakter ve örnek resim birlikte en çok 4. */
 export const PHOTO_MAX_PROMPTS = 8;
@@ -333,7 +334,7 @@ export function PhotoPanel({ project, projects, characters, samples, customs, pr
         allowNone
         noneKind="none"
         samples={samples}
-        hint={current?.defaultStylePackId && values.style === current.defaultStylePackId ? t("tools.style.fromProject") : undefined}
+        hint={isProjectStyle(current, values.style, values.customStyleId) ? t("tools.style.fromProject") : undefined}
       />
 
       <GelismisBolum summary={modelName ? t("studio.photo.modelPicked", { name: modelName }) : t("studio.photo.modelAuto")} part="gelismis">

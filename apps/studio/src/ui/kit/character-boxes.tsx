@@ -4,8 +4,8 @@ import { useId } from "react";
 import { useI18n } from "../../app/locale-provider";
 import { TikSimgesi, YildizSimgesi } from "./icons";
 
-/** ready: kullanıma hazır. incomplete: yalnız önden görünümü var, uyarıyla seçilir. preparing: ilk resmi çiziliyor. failed: kurulamadı. */
-export type CharacterBoxState = "ready" | "incomplete" | "preparing" | "failed";
+/** drawn: yalnız çizgi videoda (fotoğraf görünümü yok). ready: kullanıma hazır. incomplete: yalnız önden görünümü var, uyarıyla seçilir. preparing: ilk resmi çiziliyor. failed: kurulamadı. */
+export type CharacterBoxState = "ready" | "incomplete" | "preparing" | "failed" | "drawn";
 export interface CharacterBox { id: string; name: string; image?: string; state: CharacterBoxState }
 
 const BOX = "kit-focus flex w-[76px] cursor-pointer flex-col items-center gap-1.5 rounded-xl text-center text-kit-tiny aria-disabled:cursor-not-allowed aria-disabled:opacity-40";
@@ -35,8 +35,8 @@ export function KarakterKutulari({ characters, value, max, use, auto, onChange, 
     else if (max === 1) onChange([id]);
     else if (!full) onChange([...value, id]);
   };
-  const flagged = characters.filter((c) => value.includes(c.id) && (c.state === "incomplete" || c.state === "failed"));
-  const stateText = { ready: undefined, incomplete: t("common.characters.incomplete"), preparing: t("common.characters.preparing"), failed: t("common.characters.failed") };
+  const flagged = characters.filter((c) => value.includes(c.id) && (c.state === "incomplete" || c.state === "failed" || c.state === "drawn"));
+  const stateText = { ready: undefined, incomplete: t("common.characters.incomplete"), preparing: t("common.characters.preparing"), failed: t("common.characters.failed"), drawn: t("common.characters.drawn") };
   return (
     <div data-part={part} className="flex flex-col gap-2.5 text-kit text-kit-text">
       <div role="group" aria-label={t("common.characters")} aria-describedby={full ? noteId : undefined} className="flex flex-wrap gap-3">
@@ -71,7 +71,7 @@ export function KarakterKutulari({ characters, value, max, use, auto, onChange, 
       {full && <p id={noteId} className="text-kit-small text-kit-soft">{t("common.characters.max", { n: max })}</p>}
       {flagged.map((character) => {
         const failed = character.state === "failed";
-        const note = failed ? "common.characters.failedNote" : use === "video" ? "common.characters.frontOnlyVideo" : "common.characters.frontOnly";
+        const note = failed ? "common.characters.failedNote" : character.state === "drawn" ? "common.characters.drawnNote" : use === "video" ? "common.characters.frontOnlyVideo" : "common.characters.frontOnly";
         return (
           <p key={character.id} className="text-kit-small text-kit-soft">
             {t(note, { name: character.name })}{" "}

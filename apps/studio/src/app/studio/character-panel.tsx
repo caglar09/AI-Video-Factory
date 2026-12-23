@@ -19,7 +19,7 @@ import { SecimKutusu } from "../../ui/kit/select-box";
 import { StilSatiri, type CustomStyleOption, type StyleSamples } from "../../ui/kit/style-picker";
 import { Anahtar } from "../../ui/kit/switch";
 import { AracPaneli } from "../../ui/kit/tool-panel";
-import { Alan, postJson, SinirAlani, useEstimate } from "./panel-common";
+import { Alan, postJson, SinirAlani, useEstimate, isProjectStyle } from "./panel-common";
 import { slotName } from "../../lib/character-steps";
 import type { StartedWork } from "./photo-panel";
 import type { CharacterPrefill, CharacterValues, StudioProject } from "./types";
@@ -299,7 +299,7 @@ export function CharacterPanel({ project, projects, samples, customs, prefill, o
         allowNone
         noneKind="none"
         samples={samples}
-        hint={current?.defaultStylePackId && values.style === current.defaultStylePackId ? t("tools.style.fromProject") : undefined}
+        hint={isProjectStyle(current, values.style, values.customStyleId) ? t("tools.style.fromProject") : undefined}
       />
 
       <div className="flex flex-col gap-1">

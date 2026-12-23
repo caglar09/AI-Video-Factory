@@ -21,7 +21,9 @@ export interface ProjectCharacter {
   member: boolean;
 }
 
-export interface ProjectScreen { characters: ProjectCharacter[]; next?: NextStep }
+/** Video kartının resim alanı: biten videoda ilk kare (depo anahtarı), öncesinde senaryonun ilk cümlesi. */
+export interface VideoPreview { image?: string; text?: string }
+export interface ProjectScreen { characters: ProjectCharacter[]; videos: Record<string, VideoPreview>; next?: NextStep }
 
 const statusOf = (summary: CharacterSummary): ProjectCharacter["status"] =>
   summary.usable ? (summary.photo === "ready" ? "ready" : "half") : summary.vector === "ready" ? "drawn" : "none";
@@ -43,10 +45,16 @@ export async function loadProjectScreen(detail: ProjectDetail, locale: Locale): 
     member: built.has(entry.id) || isCharacterMember(project, members, entry.id),
   }));
 
-  const pending = detail.works.some(({ work, status }) => status.status === "waiting" || status.status === "error" || status.status === "stalled" || Boolean(work.stoppedAt));
-  if (pending) return { characters };
   const videoWorks = detail.works.filter(({ work }) => work.kind === "video");
   const states = await Promise.all(videoWorks.map(({ work }) => typeof work.input.episodeId === "string" ? repo().load(work.input.episodeId).catch(() => null) : null));
+  const previews = Object.fromEntries(videoWorks.map(({ work }, index): [string, VideoPreview] => {
+    const state = states[index];
+    const image = state?.render ? Object.values(state.keyframes ?? {})[0]?.key : undefined;
+    const text = state?.script?.scenes[0]?.narration;
+    return [work.id, { ...(image ? { image } : {}), ...(text ? { text } : {}) }];
+  }));
+  const pending = detail.works.some(({ work, status }) => status.status === "waiting" || status.status === "error" || status.status === "stalled" || Boolean(work.stoppedAt));
+  if (pending) return { characters, videos: previews };
   const videos = videoWorks.map(({ work }, index) => {
     const state = states[index];
     return { id: typeof work.input.episodeId === "string" ? work.input.episodeId : work.id, finishedAt: state?.render?.at, // Dikey videonun Short'u çıkarılmaz (kendisi Short'tur).
@@ -64,5 +72,5 @@ export async function loadProjectScreen(detail: ProjectDetail, locale: Locale): 
     videos,
     photos: images.map((item) => ({ id: item.id, used: used.has(item.id) })),
   });
-  return { characters, ...(next ? { next } : {}) };
+  return { characters, videos: previews, ...(next ? { next } : {}) };
 }

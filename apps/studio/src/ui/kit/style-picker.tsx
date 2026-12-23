@@ -281,22 +281,43 @@ function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, non
  * Seçili stil satırı (02 ve 04, 56×48 resim): ad, alt satır ve "Değiştir". "Değiştir" stil penceresini açar; pencere
  * kapanınca odak bu düğmeye döner. Stil yoksa satır "Stil yok" ya da videoda "Konuya göre seçilecek" der.
  */
-export function StilSatiri({ value, onChange, hint, part, ...dialog }: Omit<StilPenceresiProps, "open" | "onPick" | "onClose"> & {
+export function StilSatiri({ value, onChange, hint, part, cover, samples, ...dialog }: Omit<StilPenceresiProps, "open" | "onPick" | "onClose"> & {
   onChange: (pick: StylePick) => void;
   /** Alt satır; verilmezse stilin grubuna göre ("Tarih anlatımları için uygun"). Projeden gelen stilde "Stil projeden geldi". */
   hint?: string;
   part?: string;
+  /** Proje sayfasının yan paneli (13. ekran): küçük satır yerine büyük resim, ad, `note` ve `action` düğmesi. */
+  cover?: { note: string; action: string };
 }) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
   const [created, setCreated] = useState<CustomStyleOption[]>([]);
   const customs = [...created, ...(dialog.customs ?? []).filter((style) => !created.some((item) => item.id === style.id))];
   const current = describe(value, customs, t, locale, dialog.noneKind ?? "none");
+  const picker = <StilPenceresi {...dialog} samples={samples} customs={customs} onCreated={(style) => { setCreated((list) => [style, ...list]); dialog.onCreated?.(style); }} value={value} open={open} onClose={() => setOpen(false)} onPick={onChange} />;
+  const preview = current.pack && STYLE_PREVIEWS[current.pack.id]
+    ? `/style-previews/${current.pack.id}.jpg?v=${STYLE_PREVIEWS[current.pack.id]!.version}`
+    : current.pack && samples?.[current.pack.id]?.background ? sampleSrc(current.pack.id, "background", samples[current.pack.id]!.background!) : undefined;
+  if (cover) {
+    return (
+      <div data-part={part ?? "stil-kapagi"}>
+        <div className="relative h-[190px] bg-kit-field">
+          {preview ? <img src={preview} alt="" className="size-full object-cover" /> : <PaletteScene palette={current.palette} className="block size-full" />}
+          <button type="button" data-part="stili-degistir" onClick={() => setOpen(true)} className="kit-focus absolute bottom-3 left-3 min-h-11 cursor-pointer rounded-xl bg-kit-bg px-4 font-medium">{cover.action}</button>
+        </div>
+        <div className="px-5 pt-5">
+          <h2 className="text-[18px]/[26px] font-semibold break-words">{current.name}</h2>
+          <p className="text-kit-soft">{cover.note}</p>
+        </div>
+        {picker}
+      </div>
+    );
+  }
   return (
     <div data-part={part ?? "stil-satiri"} className="flex items-center gap-3 rounded-[14px] bg-kit-field p-2.5">
       <span className="h-12 w-14 flex-none overflow-hidden rounded-[10px] bg-kit-card">
         {current.pack && STYLE_PREVIEWS[current.pack.id]
-          ? <img src={`/style-previews/${current.pack.id}.jpg?v=${STYLE_PREVIEWS[current.pack.id]!.version}`} alt="" className="size-full object-cover" />
+          ? <img src={preview} alt="" className="size-full object-cover" />
           : current.palette.length > 0 && <PaletteScene palette={current.palette} className="block size-full" />}
       </span>
       <span className="min-w-0 flex-1">
@@ -306,7 +327,7 @@ export function StilSatiri({ value, onChange, hint, part, ...dialog }: Omit<Stil
       <button type="button" data-part="stili-degistir" onClick={() => setOpen(true)} className="kit-focus cursor-pointer rounded-lg px-1.5 py-3 text-kit-small text-kit-accent hover:brightness-110">
         {t("tools.style.change")}
       </button>
-      <StilPenceresi {...dialog} customs={customs} onCreated={(style) => { setCreated((list) => [style, ...list]); dialog.onCreated?.(style); }} value={value} open={open} onClose={() => setOpen(false)} onPick={onChange} />
+      {picker}
     </div>
   );
 }
