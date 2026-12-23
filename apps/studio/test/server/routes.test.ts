@@ -9,8 +9,9 @@ describe("Studio routes", () => {
   });
 
   it("preserves tool context and repeated character IDs", () => {
-    expect(toolHref("video")).toBe("/create/video");
-    expect(toolHref("video", { project: undefined, kind: "footage", ref: "a+b" })).toBe("/create/video?kind=footage&ref=a%2Bb");
+    expect(toolHref("video")).toBe("/?tool=video");
+    expect(toolHref("video", { project: undefined, source: "footage", ref: "a+b" })).toBe("/?tool=video&source=footage&ref=a%2Bb");
+    expect(toolHref("model3d", { project: undefined, ref: "a+b" })).toBe("/create/model3d?ref=a%2Bb");
     expect(toolHref("game-asset", new URLSearchParams("characterId=a&characterId=b"))).toBe("/create/game-asset?characterId=a&characterId=b");
   });
 
@@ -42,6 +43,8 @@ it("keeps every configured legacy redirect temporary and single-step", async () 
     "/videos": "/library?kind=video",
     "/create/photo": "/?tool=photo",
     "/tools/photo": "/?tool=photo",
+    "/create/video": "/?tool=video",
+    "/tools/video": "/?tool=video",
     "/episodes/new": "/?tool=video",
     "/projects/:id/videos": "/projects/:id?kind=video",
     "/projects/:id/photos": "/projects/:id?kind=photo",
@@ -62,8 +65,18 @@ it("keeps every configured legacy redirect temporary and single-step", async () 
   });
   expect(redirects.filter((rule) => rule.source === "/").flatMap((rule) => rule.has?.map(({ key }) => key))).toEqual(["series", "q", "queue", "page"]);
   expect(redirects.filter((rule) => rule.source === "/").every((rule) => rule.destination === "/library?kind=video")).toBe(true);
-  expect(redirects.filter((rule) => rule.source === "/episodes/new" && rule.has)
-    .map((rule) => rule.destination)).toEqual(Array.from({ length: 4 }, () => ["/create/video?kind=topic", "/create/video"]).flat());
+  // Video panelinin `series` sorgusu eski liste süzgeciyle karışmaz.
+  expect(redirects.filter((rule) => rule.source === "/").every((rule) => rule.missing?.[0]?.key === "tool")).toBe(true);
+  expect(redirects.filter((rule) => rule.source === "/episodes/new").map((rule) => rule.destination)).toEqual(["/?tool=video&source=topic", "/?tool=video"]);
+  // Eski sekme adresi (`?kind=footage`) aynı kaynağı açar, tanınmayan sekme paneli konuyla açar.
+  for (const source of ["/create/video", "/tools/video"]) {
+    const [tab, plain] = redirects.filter((rule) => rule.source === source);
+    expect(tab).toMatchObject({ destination: "/?tool=video&source=:kind", has: [{ type: "query", key: "kind" }] });
+    const pattern = new RegExp(`^${tab!.has![0]!.value}$`);
+    expect(["topic", "footage", "youtube", "motion"].map((kind) => pattern.exec(kind)?.groups?.kind)).toEqual(["topic", "footage", "youtube", "motion"]);
+    expect(pattern.test("//evil")).toBe(false);
+    expect(plain).toMatchObject({ destination: "/?tool=video" });
+  }
   const rewrites = await config.rewrites!();
   expect(rewrites).toMatchObject({ beforeFiles: [{ destination: "/projects/:id/works/:workId/resolve", missing: [{ key: "detail", value: "1" }] }] });
   for (const rule of redirects) {

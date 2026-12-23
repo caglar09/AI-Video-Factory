@@ -52,12 +52,12 @@ export function cardActions(entry: CharacterEntry): { primary?: CardPrimary; sec
   return { ...(primary ? { primary } : {}), ...(addLook ? { secondary: { id: "addLook", href: characterBuildHref(entry.id) } } : {}) };
 }
 
-/** "Kullan" menüsü: karakter seçili gelen araçlar. Fotoğraf ve oyun varlığı önden görünüm, video çizgi çizimi ister. */
+/** "Kullan" menüsü: karakter seçili gelen araçlar. Fotoğraf ve oyun varlığı önden görünüm ister; videoda çizgi çizimi de yeter, panel görünümü karaktere göre açar. */
 export function useItems(entry: CharacterEntry, t: Translate): MenuItem[] {
   const { summary } = entry;
   // Kapalı öğe menüde görünür ama basılamaz (adresi kullanılmaz).
   return [
-    { label: t("characters.lib.use.video"), href: toolHref("video", { characterId: summary.videoId ?? entry.id }), disabled: !summary.videoId },
+    { label: t("characters.lib.use.video"), href: toolHref("video", { characterId: entry.id }), disabled: !summary.usable && !summary.videoId },
     { label: t("characters.lib.use.photo"), href: toolHref("photo", { characterId: entry.id }), disabled: !summary.usable },
     { label: t("characters.lib.use.gameAsset"), href: toolHref("game-asset", { characterId: entry.id }), disabled: !summary.usable },
     { label: t("characters.lib.use.model3d"), href: toolHref("model3d", { characterId: entry.id }) },

@@ -494,7 +494,7 @@ describe("Videolar sayfası (/videos)", () => {
     expect(h).not.toMatch(/<a [^>]*>(?:(?!<\/a>).)*data-delete/s);
     // Form artık kendi sayfasında; video listesinde yalnız ona giden düğme var.
     expect(h).not.toContain("data-form");
-    expect(h).toContain('href="/create/video"');
+    expect(h).toContain('href="/?tool=video"');
     expect(h).not.toContain("e-demo");
   });
 
@@ -504,13 +504,13 @@ describe("Videolar sayfası (/videos)", () => {
     expect(text(series)).toContain("Seri: OSMANLI");
     expect(series).toContain('href="/videos/e-calisan"');
     expect(series).not.toContain('href="/videos/e-bos"');
-    expect(series).toContain('href="/create/video?series=OSMANLI"');
+    expect(series).toContain('href="/?tool=video&amp;series=OSMANLI"');
 
     const none = await html(VideosPage({ searchParams: Promise.resolve({ series: "-" }) }));
     expect(text(none)).toContain("Videolar");
     expect(none).toContain('href="/videos/e-bos"');
     expect(none).not.toContain('href="/videos/e-video"');
-    expect(none).toContain('href="/create/video"');
+    expect(none).toContain('href="/?tool=video"');
     expect(none).toContain('data-refresh="30000"');
   });
 
@@ -865,12 +865,11 @@ describe("Geliştirici araçları sayfası", () => {
 
 describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
   it("opens the existing tool from the Studio query and ignores unknown tools", async () => {
-    const query = { tool: "video", source: "footage" };
+    const query = { tool: "character", source: "video" };
     // Paneli Stüdyo'da olmayan araç eski formunu eski sayfa boşluğuyla açar.
     expect(await html(Home({ searchParams: Promise.resolve(query) }))).toBe(
-      `<div class="mx-auto max-w-screen-2xl px-4 py-8 pb-24 xl:pb-8">${await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ kind: "footage" }) }))}</div>`,
+      `<div class="mx-auto max-w-screen-2xl px-4 py-8 pb-24 xl:pb-8">${await html(CreateKindPage({ params: Promise.resolve({ kind: "character" }), searchParams: Promise.resolve({ kind: "video" }) }))}</div>`,
     );
-    expect(await html(Home({ searchParams: Promise.resolve({ tool: "video", kind: "footage" }) }))).toContain("data-footage-form");
     // İki çizim aynı anı görsün: sayfa sunucunun saatini Stüdyo'ya verir.
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-22T10:00:00.000Z"));
     expect(await html(Home({ searchParams: Promise.resolve({ tool: "toString" }) }))).toBe(await html(Home()));
@@ -879,7 +878,7 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
   it("tüm türleri listeler ve proje bağlamını bağlantılara ekler", async () => {
     const plain = await html(CreatePage({ searchParams: Promise.resolve({}) }));
     expect(text(plain)).toContain("Oluştur");
-    expect(plain).toContain('href="/create/video"');
+    expect(plain).toContain('href="/?tool=video"');
     expect(plain).toContain('href="/?tool=photo"');
     expect(plain).toContain('href="/create/character"');
     expect(plain).toContain('href="/create/game-asset"');
@@ -931,12 +930,12 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
     const video = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ project: id }) }));
     expect(video).toContain('data-video="true"');
     expect(video).toContain(`href="/projects/${id}"`);
-    expect(video).toContain(`href="/create/video?kind=footage&amp;project=${id}"`);
-    expect(video).toContain(`href="/create/video?kind=youtube&amp;project=${id}"`);
-    expect(video).toContain(`href="/create/video?kind=motion&amp;project=${id}"`);
-    expect(video).toContain(`href="/create/video?kind=topic&amp;project=${id}"`);
+    expect(video).toContain(`href="/?tool=video&amp;kind=footage&amp;project=${id}"`);
+    expect(video).toContain(`href="/?tool=video&amp;kind=youtube&amp;project=${id}"`);
+    expect(video).toContain(`href="/?tool=video&amp;kind=motion&amp;project=${id}"`);
+    expect(video).toContain(`href="/?tool=video&amp;kind=topic&amp;project=${id}"`);
     const inbox = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ project: "projesiz" }) }));
-    expect(inbox).toContain('href="/create/video?kind=footage&amp;project=projesiz"');
+    expect(inbox).toContain('href="/?tool=video&amp;kind=footage&amp;project=projesiz"');
 
     const footage = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ kind: "footage" }) }));
     expect(footage).toContain("data-footage-form");
@@ -956,7 +955,7 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
     for (const project of [gone.id, "yok-boyle-proje", "../x"]) {
       const video = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ project }) }));
       expect(video).toContain('href="/create"');
-      expect(video).toContain('href="/create/video?kind=footage"');
+      expect(video).toContain('href="/?tool=video&amp;kind=footage"');
       expect(video).not.toContain("project=");
       const photo = await html(CreateKindPage({ params: Promise.resolve({ kind: "photo" }), searchParams: Promise.resolve({ project }) }));
       expect(photo).not.toContain("/projects/");

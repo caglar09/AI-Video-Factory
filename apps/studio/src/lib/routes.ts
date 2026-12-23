@@ -17,8 +17,8 @@ export function videoHref(id: string, tab?: string): string {
   return tab ? `${path}#${tab}` : path;
 }
 
-/** Paneli Stüdyo'da hazır olan araçlar (F10 fotoğraf; F12 video, F13 kalanları ekler). */
-export const STUDIO_TOOLS: readonly string[] = ["photo"];
+/** Paneli Stüdyo'da hazır olan araçlar (F10 fotoğraf, F12 video; F13 kalanları ekler). */
+export const STUDIO_TOOLS: readonly string[] = ["photo", "video"];
 
 // Paneli hazır araç Stüdyo'da açılır (`/?tool=photo`); kalanlar hazır olana kadar eski formlarda.
 export function toolHref(kind: string, query: Query = {}): string {

@@ -11,14 +11,14 @@ describe("gallery reuse actions", () => {
     renderIn(<MediaReuseActions project="portrait-1" item={{ id: "img-1", media: "image", source: { kind: "photo", projectId: "portrait-1" }, characterIds: [], tags: [] }} />);
     expect(screen.getByRole("link", { name: tr("gallery.useInPhoto") }).getAttribute("href")).toBe("/?tool=photo&project=portrait-1&ref=img-1");
     expect(screen.getByRole("link", { name: tr("gallery.makeCharacter") }).getAttribute("href")).toBe("/characters?new=1&photo=img-1");
-    expect(screen.getByRole("link", { name: tr("gallery.useInVideo") }).getAttribute("href")).toBe("/create/video?kind=footage&project=portrait-1&ref=img-1");
+    expect(screen.getByRole("link", { name: tr("gallery.useInVideo") }).getAttribute("href")).toBe("/?tool=video&project=portrait-1&ref=img-1");
     expect(screen.getByRole("link", { name: tr("gallery.useInModel3d") }).getAttribute("href")).toBe("/create/model3d?project=portrait-1&ref=img-1");
   });
 
   it("writes the given project into the links, not the source project of the output", () => {
     renderIn(<MediaReuseActions project="projesiz" item={{ id: "kept", media: "image", source: { kind: "photo", projectId: "deleted-1" }, characterIds: [], tags: [] }} />);
     expect(screen.getByRole("link", { name: tr("gallery.useInPhoto") }).getAttribute("href")).toBe("/?tool=photo&project=projesiz&ref=kept");
-    expect(screen.getByRole("link", { name: tr("gallery.useInVideo") }).getAttribute("href")).toBe("/create/video?kind=footage&project=projesiz&ref=kept");
+    expect(screen.getByRole("link", { name: tr("gallery.useInVideo") }).getAttribute("href")).toBe("/?tool=video&project=projesiz&ref=kept");
     expect(screen.getByRole("link", { name: tr("gallery.useInModel3d") }).getAttribute("href")).toBe("/create/model3d?project=projesiz&ref=kept");
   });
 

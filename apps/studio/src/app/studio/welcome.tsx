@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { MouseEvent, ReactNode } from "react";
+import type { VideoSource } from "./types";
 import { useI18n } from "../locale-provider";
 import { toolHref } from "../../lib/routes";
 import { buttonClass } from "../../ui/kit/button";
@@ -23,15 +24,17 @@ function Example({ href, title, sub, wide, onClick, children }: { href: string; 
 
 /**
  * İlk açılış (01): beş hazır örnek ve "Elinde hazır video mu var?" satırı. Örneğe basmak yalnız aracı açar ve alanları
- * doldurur, hiçbir şey başlamaz. Paneli henüz Stüdyo'da olmayan araçlar eski sayfalarını açar (F12, F13 değiştirir).
+ * doldurur, hiçbir şey başlamaz. Fotoğraf ve video aynı sayfada açılır; paneli henüz Stüdyo'da olmayan araçlar eski
+ * sayfalarını açar (F13 değiştirir).
  */
-export function Welcome({ project, onPhotoExample }: { project?: string; onPhotoExample: () => void }) {
+export function Welcome({ project, onPhotoExample, onVideo }: { project?: string; onPhotoExample: () => void; onVideo: (source: VideoSource) => void }) {
   const { t } = useI18n();
   const query = (more: Record<string, string> = {}) => ({ ...more, ...(project ? { project } : {}) });
-  const photo = (event: MouseEvent) => {
+  // Yeni sekmede açma tuşları bağlantıya kalır.
+  const here = (open: () => void) => (event: MouseEvent) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
-    onPhotoExample();
+    open();
   };
   const small = "h-[150px]";
   return (
@@ -41,10 +44,10 @@ export function Welcome({ project, onPhotoExample }: { project?: string; onPhoto
         <p className="text-base/[23px] text-kit-soft">{t("studio.welcome.sub")}</p>
       </div>
       <div data-part="ornek-kartlari" className="grid grid-cols-3 gap-4 max-[700px]:grid-cols-1">
-        <Example wide href={toolHref("video", query({ kind: "topic" }))} title={t("studio.example.video.title")} sub={t("studio.example.video.sub")}>
+        <Example wide href={toolHref("video", query({ source: "topic", example: "1" }))} onClick={here(() => onVideo("topic"))} title={t("studio.example.video.title")} sub={t("studio.example.video.sub")}>
           <span className="block h-[216px]"><img src={IMAGE("gokyuzu")} alt="" className="size-full object-cover object-[30%_100%]" /></span>
         </Example>
-        <Example href={toolHref("photo", query({ example: "1" }))} onClick={photo} title={t("studio.example.photo.title")} sub={t("studio.example.photo.sub")}>
+        <Example href={toolHref("photo", query({ example: "1" }))} onClick={here(onPhotoExample)} title={t("studio.example.photo.title")} sub={t("studio.example.photo.sub")}>
           <span className="block h-[216px]"><img src={IMAGE("demlik")} alt="" className="size-full object-cover object-[50%_55%]" /></span>
         </Example>
         <Example href={toolHref("character", query())} title={t("studio.example.character.title")} sub={t("studio.example.character.sub")}>
@@ -63,9 +66,9 @@ export function Welcome({ project, onPhotoExample }: { project?: string; onPhoto
       </div>
       <div className="flex flex-wrap items-center gap-2.5">
         <span className="mr-1.5 text-kit-soft">{t("studio.welcome.ready")}</span>
-        <Link href={toolHref("video", query({ kind: "footage" }))} className={`${buttonClass("secondary", 44)} whitespace-nowrap`}>{t("studio.welcome.footage")}</Link>
-        <Link href={toolHref("video", query({ kind: "youtube" }))} className={`${buttonClass("secondary", 44)} whitespace-nowrap`}>{t("studio.welcome.youtube")}</Link>
-        <Link href={toolHref("video", query({ kind: "motion" }))} className={`${buttonClass("secondary", 44)} whitespace-nowrap`}>{t("studio.welcome.motion")}</Link>
+        {(["footage", "youtube", "motion"] as const).map((source) => (
+          <Link key={source} href={toolHref("video", query({ source }))} onClick={here(() => onVideo(source))} className={`${buttonClass("secondary", 44)} whitespace-nowrap`}>{t(`studio.welcome.${source}`)}</Link>
+        ))}
       </div>
     </div>
   );

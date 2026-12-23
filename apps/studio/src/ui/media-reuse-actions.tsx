@@ -11,7 +11,7 @@ export function MediaReuseActions({ item, project: home }: { item: { id: string;
   return <div className="flex flex-wrap gap-3 text-xs">
     {item.media === "image" && <>
       <Link className="text-accent underline" href={toolHref("photo", { project: home, ref: item.id })}>{t("gallery.useInPhoto")}</Link>
-      <Link className="text-accent underline" href={toolHref("video", { kind: "footage", project: home, ref: item.id })}>{t("gallery.useInVideo")}</Link>
+      <Link className="text-accent underline" href={toolHref("video", { project: home, ref: item.id })}>{t("gallery.useInVideo")}</Link>
       <Link className="text-accent underline" href={toolHref("model3d", { project: home, ref: item.id })}>{t("gallery.useInModel3d")}</Link>
     </>}
     {item.media === "image" && item.source.kind === "photo" && <Link className="text-accent underline" href={`/characters?new=1&photo=${ref}`}>{t("gallery.makeCharacter")}</Link>}

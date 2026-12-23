@@ -454,7 +454,8 @@ describe("Karakterler ekranı (05)", () => {
     fireEvent.click(within("Mira").button(tr("characters.lib.action.use"))!);
     const menu = screen.getByRole("menu", { name: tr("characters.lib.use.label", { name: "Mira" }) });
     const item = (label: string) => [...menu.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === label)!;
-    expect(item(tr("characters.lib.use.video")).getAttribute("aria-disabled")).toBe("true");
+    // Gerçekçi görünümü olan karakter de videoda seçilir (F12 paneli görünümü ona göre açar).
+    expect(item(tr("characters.lib.use.video")).getAttribute("href")).toBe("/?tool=video&characterId=Mira");
     expect(item(tr("characters.lib.use.photo")).getAttribute("href")).toBe("/?tool=photo&characterId=Mira");
     expect(item(tr("characters.lib.use.gameAsset")).getAttribute("href")).toBe("/create/game-asset?characterId=Mira");
     expect(item(tr("characters.lib.use.model3d")).getAttribute("href")).toBe("/create/model3d?characterId=Mira");
@@ -462,7 +463,7 @@ describe("Karakterler ekranı (05)", () => {
     fireEvent.click(within("John").button(tr("characters.lib.action.use"))!);
     const johnMenu = screen.getByRole("menu");
     const johnItem = (label: string) => [...johnMenu.querySelectorAll('[role="menuitem"]')].find((node) => node.textContent === label)!;
-    expect(johnItem(tr("characters.lib.use.video")).getAttribute("href")).toBe("/create/video?characterId=v1");
+    expect(johnItem(tr("characters.lib.use.video")).getAttribute("href")).toBe("/?tool=video&characterId=John");
     expect(johnItem(tr("characters.lib.use.photo")).getAttribute("aria-disabled")).toBe("true");
     expect(johnItem(tr("characters.lib.use.gameAsset")).getAttribute("aria-disabled")).toBe("true");
   });
