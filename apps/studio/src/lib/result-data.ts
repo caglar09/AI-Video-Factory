@@ -99,7 +99,8 @@ export async function loadResult(itemId: string, untitled: string): Promise<{ re
     projectRepo.list().catch(() => []),
   ]);
   const names = new Map(records.map((project) => [project.id, project.name]));
-  const projects = projectIds.flatMap((id) => (names.has(id) ? [{ id, name: names.get(id)! }] : []));
+  // Çıktının üretildiği proje önde, kalanlar bağlandıkları sırayla.
+  const projects = [...projectIds].sort((a, b) => Number(b === item.source.projectId) - Number(a === item.source.projectId)).flatMap((id) => (names.has(id) ? [{ id, name: names.get(id)! }] : []));
 
   const characterRepo = new CharacterRepository(storage);
   const characters = (await Promise.all(item.characterIds.map(async (id) => {

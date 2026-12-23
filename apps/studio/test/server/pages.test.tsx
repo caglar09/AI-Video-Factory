@@ -1204,6 +1204,13 @@ describe("Fotoğraf galerisi", () => {
     const english = await html(GalleryPage({ searchParams: Promise.resolve({}) }));
     expect(text(english)).toContain("12 outputs"); expect(text(english)).toContain("Asset kind");
     fake.cookie = "tr";
+    // Videosu duran video çıktısı videonun sayfasına gider; ?ask=video soruyu odaklar.
+    const videoWork = await new ProjectRepo(fake.store).createWork(galleryProject.id, "video", { episodeId: "result-video" });
+    const liveVideo = await addGalleryItem(fake.store, new Uint8Array([15]), { media: "video", mimeType: "video/mp4", source: { kind: "video", projectId: galleryProject.id, workId: videoWork.id, stage: "render" }, characterIds: [], tags: [] });
+    fake.episodes = [ep("result-video")];
+    await expect(LibraryItemPage({ params: Promise.resolve({ itemId: liveVideo.id }) })).rejects.toThrow("NEXT_REDIRECT:/videos/result-video");
+    fake.episodes = [];
+    expect(await html(LibraryItemPage({ params: Promise.resolve({ itemId: liveItem.id }), searchParams: Promise.resolve({ ask: "video" }) }))).toContain("data-part=\"videoda-kullan\"");
     // Silinen projeden kalan çıktı: adı, geri bağlantısı ve yeniden kullanım bağlantıları silinen projeyi göstermez.
     const gone = await new ProjectRepo(fake.store).create("Silinecek");
     const kept = await addGalleryItem(fake.store, new Uint8Array([11]), {

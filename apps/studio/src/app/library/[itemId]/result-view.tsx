@@ -259,7 +259,7 @@ export function ResultView({ data, now, ask }: { data: ResultData; now: number; 
             : <ActionRow icon={Download} title={data.kind === "model3d" ? t("result.action.glb") : t("result.action.download")} sub={data.kind === "model3d" ? t("result.action.glbSub") : download} href={image} download={fileName(data.title, data.key)} />}
         </div>
         {note && <p role="status" className="text-kit-small text-kit-soft">{note}</p>}
-        <dl>
+        <dl className="text-kit">
           <InfoRow label={t("result.info.project")}>
             {data.projects.length
               ? data.projects.map((project, index) => <span key={project.id}>{index > 0 && ", "}<Link href={projectHref(project.id)} className="hover:underline">{project.name}</Link></span>)
