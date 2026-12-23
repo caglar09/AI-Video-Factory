@@ -18,6 +18,7 @@ import {
   usableSlotsOf,
   withCardSlots,
   gatePasses,
+  stylePackOf,
   msg,
   type CharacterCardSlot,
   type CharacterIdentityCard as IdentityCard,
@@ -339,8 +340,10 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
         const throwIfAborted = () => {
           if (signal?.aborted) throw signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
         };
+        // Panelde stil seçildiyse çizim o stille istenir; seçilmediyse (eski iş, CLI, MCP) istem değişmez.
+        const artStyle = input.stylePackId ? character.artStyle ?? stylePackOf(input.stylePackId)?.promptPrefix : undefined;
         const promptOf = (spec: SlotSpec, note?: string) =>
-          `${character.name}: ${character.description}. Distinctive features: ${character.distinctive.join(", ") || character.description}. ${spec.prompt}. Keep the same character identity, face, hair, colors and clothing.${note ? ` Note from the user: ${note}.` : ""}`;
+          `${character.name}: ${character.description}. Distinctive features: ${character.distinctive.join(", ") || character.description}. ${spec.prompt}. Keep the same character identity, face, hair, colors and clothing.${artStyle ? ` Art style: ${artStyle}.` : ""}${note ? ` Note from the user: ${note}.` : ""}`;
 
         /**
          * Tek çizim isteği. Yönlendirmedeki ilk sağlayıcı daha az referans kabul ediyorsa fazlası gönderilmez; elle seçilen

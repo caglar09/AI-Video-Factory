@@ -130,7 +130,7 @@ describe("shared studio UI", () => {
       [ProjectsError, "/projects"],
       [LibraryError, "/library"],
       [CharactersError, "/characters"],
-      [CreateError, "/create"],
+      [CreateError, "/"],
       [VideosError, "/videos"],
       [EpisodesError, "/videos"],
       [SettingsError, "/settings/connections"],

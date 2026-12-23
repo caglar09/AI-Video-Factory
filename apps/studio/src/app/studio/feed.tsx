@@ -36,9 +36,13 @@ function waitingAction(item: FeedItem, t: Translate): JobCardAction | undefined 
   if (video && item.gate === "concept") return { id: "cast", label: t("studio.action.cast"), href: videoStopHref(video, "cast"), look: "primary" };
   if (video && item.gate === "preview") return { id: "preview", label: t("studio.action.preview"), href: videoStopHref(video, "preview"), look: "primary" };
   if (video) return { id: "analysis", label: t("studio.action.analysis"), href: videoStopHref(video, "analysis"), look: "primary" };
+  // Ana resim kartın içindeki iki küçük resimden seçilir.
+  if (item.mains?.length) return undefined;
   if (item.kind === "character") return { id: "views", label: t("studio.action.views"), href: item.href, look: "primary" };
   if (item.kind === "model3d") return { id: "preview", label: t("studio.action.preview"), href: item.href, look: "primary" };
-  return { id: "review", label: t("studio.action.review"), href: item.href, look: "primary" };
+  // Oyun varlığının öğe öğe incelemesi sonuç sayfasındadır (§6.13).
+  const image = item.kind === "game-asset" ? item.outputs.find((output) => output.media === "image") : undefined;
+  return { id: "review", label: t("studio.action.review"), href: image ? resultHref(image.id) : item.href, look: "primary" };
 }
 
 /** Hata kartının tek ana düğmesi (§10.4); "bekle" düğmesizdir. */
@@ -263,6 +267,12 @@ export function Feed({ items, filter, project, projects, truncated, onChanged, s
     });
   };
 
+  const pickMain = (item: FeedItem, itemId: string) => run(item, "select-main", async () => {
+    const response = await send(`/api/projects/${encodeURIComponent(item.projectId!)}/works/${encodeURIComponent(item.id)}`, "POST", { action: "select-main", itemId });
+    if (!response.ok) throw new Error(await reason(response));
+    return undefined;
+  });
+
   const free = dialog?.type === "link" ? projects.filter((p) => !dialog.item.projectIds.includes(p.id)) : [];
   return (
     <>
@@ -273,13 +283,29 @@ export function Feed({ items, filter, project, projects, truncated, onChanged, s
           {items.map((item) => {
             const card = cardOf(item, t, locale, now, handlers);
             const request = item.costRequest;
+            const extra = request && item.projectId
+              ? <CostApprovalCard request={request} disabled={Boolean(busy[item.id])} onApprove={() => approveCost(item, request)} />
+              : item.mains && item.projectId
+                ? (
+                  <div role="group" aria-label={t("studio.main.pick")} className="flex flex-col gap-2">
+                    <span className="text-kit-small text-kit-soft">{t("studio.main.pick")}</span>
+                    <div className="flex gap-2">
+                      {item.mains.map((main, index) => (
+                        <button key={main.id} type="button" disabled={Boolean(busy[item.id])} aria-label={t("studio.main.option", { n: index + 1 })} onClick={() => void pickMain(item, main.id)} className="kit-focus cursor-pointer rounded-xl border border-kit-line hover:border-kit-accent disabled:opacity-40">
+                          <img src={`/api/assets/${main.key}`} alt="" className="size-20 rounded-xl object-cover object-top" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )
+                : undefined;
             return (
               <IsKarti
                 key={`${item.projectId ?? ""}/${item.id}`}
                 part="is-karti"
                 busy={busy[item.id]}
                 onAction={(action) => void act(item, action)}
-                card={request && item.projectId ? { ...card, extra: <CostApprovalCard request={request} disabled={Boolean(busy[item.id])} onApprove={() => approveCost(item, request)} /> } : card}
+                card={extra ? { ...card, extra } : card}
               />
             );
           })}

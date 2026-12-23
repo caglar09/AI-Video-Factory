@@ -78,7 +78,7 @@ describe("İşler", () => {
   });
 
   it("karakter bankası çizimi sürdürülemez; olayları listeden gösterilir", async () => {
-    const bank = item("bank", { kind: "character", status: "error", cardState: "error", projectId: undefined, href: "/create/character", error: "Çizilemedi" });
+    const bank = item("bank", { kind: "character", status: "error", cardState: "error", projectId: undefined, href: "/?tool=character", error: "Çizilemedi" });
     vi.stubGlobal("fetch", serve([bank], (url) => (url.startsWith("/api/jobs/logs") ? json({ error: "yok" }, 404) : undefined)));
     renderIn(<JobsView />);
     // Hiç olayı olmayan iş "eski sürümde yapıldı" demez.
@@ -171,7 +171,7 @@ describe("İşler", () => {
   it("hiç iş yoksa yeni iş önerir; yüklenemezse söyler", async () => {
     vi.stubGlobal("fetch", serve([]));
     renderIn(<JobsView />);
-    expect((await screen.findByRole("link", { name: tr("jobs.hub.create") })).getAttribute("href")).toBe("/create");
+    expect((await screen.findByRole("link", { name: tr("jobs.hub.create") })).getAttribute("href")).toBe("/");
     cleanup();
     vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
     renderIn(<JobsView />);

@@ -28,7 +28,7 @@ const config: NextConfig = {
   async redirects() {
     const temporary = (source: string, destination: string) => ({ source, destination, permanent: false });
     // Hedef ekranı hazır olmadığı için kapalı duranlar (plan §9.2) ve açacak fazlar:
-    //   kalan /create/* ve /create → F13 (/create/photo F10'da, /create/video F12'de açıldı)
+    //   /create/* ve /create Stüdyo'ya F10 (foto), F12 (video) ve F13 (kalanlar) ile açıldı
     //   hepsini kalıcı (308) yapmak: F28 (/episodes/<id> F16'da açıldı)
     // /videos listesi F24'te Kütüphane'nin video çipine taşındı; sorgu (series, q, style, sort) olduğu gibi geçer.
     const legacyListKeys = ["series", "q", "queue", "page"];
@@ -47,9 +47,13 @@ const config: NextConfig = {
         { ...temporary(source, "/?tool=video&source=:kind"), has: [{ type: "query" as const, key: "kind", value: "(?<kind>topic|footage|youtube|motion)" }] },
         temporary(source, "/?tool=video"),
       ]),
-      temporary("/tools", "/create"),
+      ...["character", "game-asset", "model3d"].flatMap((kind) => [
+        temporary(`/create/${kind}`, `/?tool=${kind}`),
+        temporary(`/tools/${kind}`, `/?tool=${kind}`),
+      ]),
+      temporary("/create", "/"),
+      temporary("/tools", "/"),
       temporary("/tools/model3d/:projectId/:workId", "/projects/:projectId/works/:workId?detail=1"),
-      temporary("/tools/:kind", "/create/:kind"),
       {
         ...temporary("/episodes/new", "/?tool=video&source=topic"),
         missing: [{ type: "query", key: "kind" }],

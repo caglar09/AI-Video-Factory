@@ -5,6 +5,7 @@ import type { MotionChoice } from "../../ui/kit/motion-choice";
 import type { CharacterBox } from "../../ui/kit/character-boxes";
 import type { ProjectChoice } from "../../ui/kit/project-switch";
 import type { RefItem } from "../../ui/kit/reference-drop";
+import type { ReturnRequest } from "../../lib/return-to";
 import type { CustomStyleOption, StyleSamples } from "../../ui/kit/style-picker";
 
 export type PhotoAspect = "16:9" | "9:16" | "1:1";
@@ -120,8 +121,71 @@ export interface VideoPrefill { values?: Partial<VideoValues>; picks?: string[];
 /** Kaydedilmiş kendi stili ve seriler: video panelinin seçimleri. */
 export interface VideoChoices { customs: CustomStyleOption[]; series: SeriesSummary[] }
 
+/** Karakter paneli (04, §6.7). `set`: yalnız yönler, tam set ya da `slots`'taki seçim. */
+export interface CharacterValues extends Record<string, unknown> {
+  name: string;
+  description: string;
+  distinctive: string;
+  refs: RefItem[];
+  set: "angles" | "full" | "custom";
+  slots: string[];
+  style: string;
+  /** "Nerede kullanacaksın?": foto ve animasyon, çizgi video. */
+  photo: boolean;
+  drawn: boolean;
+  role: string;
+  reference: string;
+  lineStyle: string;
+  limit: string;
+  model: string;
+  backups: string[];
+  gateModel: string;
+  guessModel: string;
+  planModel: string;
+  drawModel: string;
+}
+
+/** `returnTo`: başka bir panelden gelindiyse kurulan karakterle dönülecek yer (§7.8). */
+/** `characterId`: önceki işin kaydı; kayıt alanları değişmediyse yeni kayıt açılmaz ("Başka modelle dene"). */
+export interface CharacterPrefill { values?: Partial<CharacterValues>; returnTo?: ReturnRequest; characterId?: string }
+
+/** Oyun varlığı paneli (§6.13). Sayı alanları yazı olarak tutulur. */
+export interface GameAssetValues extends Record<string, unknown> {
+  names: string[];
+  assetType: "icon" | "item" | "tile" | "ui";
+  style: string;
+  /** Serbest stil tarifi; doluysa stil çipinin yerine geçer. */
+  styleText: string;
+  perItem: string;
+  characterIds: string[];
+  background: string;
+  description: string;
+  size: string;
+  padding: string;
+  extrude: string;
+  sheetSize: string;
+  limit: string;
+  model: string;
+  backups: string[];
+}
+
+export interface GameAssetPrefill { values?: Partial<GameAssetValues>; picks?: string[] }
+
+export interface Model3dValues extends Record<string, unknown> {
+  prompt: string;
+  refs: RefItem[];
+  style: string;
+  characterId: string;
+  designModel: string;
+}
+
+export interface Model3dPrefill { values: Partial<Model3dValues> }
+
 export interface StudioViewProps {
-  tool?: "photo" | "video";
+  tool?: "photo" | "video" | "character" | "game-asset" | "model3d";
+  characterPrefill?: CharacterPrefill;
+  gameAssetPrefill?: GameAssetPrefill;
+  model3dPrefill?: Model3dPrefill;
   project?: string;
   projects: StudioProject[];
   characters: StudioCharacter[];

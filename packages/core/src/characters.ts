@@ -146,6 +146,8 @@ export const CharacterWorkInput = z.object({
   /** Fotoğrafta birden çok kişi çıktı: kullanıcının yazdığı tarif, kişiyi seçmek için benzerlik ajanına gider. */
   describe: z.literal("pending").optional(),
   budgetUsd: z.number().finite().positive().optional(),
+  /** Görünümler bu stille çizilir (karakterin `artStyle` alanı yoksa paketin stil cümlesi). Verilmezse eski istem. */
+  stylePackId: z.string().trim().min(1).optional(),
   tier: z.enum(["economy", "standard", "premium"]).default("economy"),
   providerId: z.string().optional(),
   /** Sınır yazılmadıysa kullanıcının verdiği harcama onayı. */

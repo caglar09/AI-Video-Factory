@@ -125,7 +125,7 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
       review: async (state, { log }) => {
         const repo = new ProjectRepo(deps.store);
         for (const item of state.items ?? []) if (item.status === "review") {
-          if (item.transparencyStatus === "review") {
+          if (item.transparencyStatus === "review" && !item.excluded) {
             item.userAccepted = true;
             log?.({ stage: "review", level: "info", text: msg("log.work.reviewAccepted", { index: item.index + 1 }) });
           }

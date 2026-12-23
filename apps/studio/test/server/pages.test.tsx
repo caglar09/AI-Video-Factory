@@ -243,7 +243,7 @@ describe("Ana sayfa gösterge paneli", () => {
     expect(t).toContain("Henüz çıktı yok.");
     expect(t).toContain("Henüz proje yok.");
     expect(h).toContain('href="/videos"');
-    expect(h).toContain('href="/create"');
+    expect(h).toContain('href="/"');
     expect(h).not.toContain("data-refresh");
   });
 
@@ -359,8 +359,40 @@ describe("Stüdyo (/)", () => {
     return JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">")) as {
       tool?: string; project?: string; projects: { id: string }[]; characters: { id: string }[]; feed: { items: unknown[]; empty: boolean }; prefill?: { values?: Record<string, unknown>; picks?: string[] };
       videoPrefill?: { values?: Record<string, unknown>; picks?: string[]; refs?: { id: string }[] };
+      characterPrefill?: { values?: Record<string, unknown>; characterId?: string; returnTo?: unknown };
+      gameAssetPrefill?: { values?: Record<string, unknown>; picks?: string[] };
+      model3dPrefill?: { values?: Record<string, unknown> };
     };
   };
+
+  it("karakter, oyun varlığı ve 3D panelleri adres dolgusuyla ve önceki işle açılır", async () => {
+    expect(await studio({ tool: "character" })).not.toHaveProperty("characterPrefill");
+    const drawn = await studio({ tool: "character", kind: "video", name: "Mina", pack: "flat-explainer", role: "sunucu", lineStyle: "flat", description: "Mavi ceket", reference: "Mina" });
+    expect(drawn.characterPrefill).toEqual({ values: { name: "Mina", description: "Mavi ceket", drawn: true, photo: false, role: "sunucu", style: "flat-explainer", lineStyle: "flat", reference: "Mina" } });
+    expect((await studio({ tool: "character", return: "video" })).characterPrefill).toMatchObject({ returnTo: expect.anything() });
+
+    const projects = new ProjectRepo(fake.store);
+    const project = await projects.create("Paneller");
+    const characters = new CharacterRepository(fake.store);
+    const mira = await characters.create({ name: "Mira", description: "Kısa saç", distinctive: ["mavi ceket"] });
+    const characterWork = await projects.createWork(project.id, "character", { characterId: mira.id, slots: ["right"], budgetUsd: 2, providerId: "fal:flux" });
+    const again = await studio({ tool: "character", project: project.id, fromWork: characterWork.id });
+    expect(again.characterPrefill).toMatchObject({ characterId: mira.id, values: { name: "Mira", description: "Kısa saç", distinctive: "mavi ceket", set: "custom", slots: ["right"], limit: "2", model: "fal:flux" } });
+    const orphan = await projects.createWork(project.id, "character", { characterId: "yok" });
+    expect(await studio({ tool: "character", project: project.id, fromWork: orphan.id })).not.toHaveProperty("characterPrefill");
+
+    const game = await projects.createWork(project.id, "game-asset", { names: ["Altın", "Anahtar"], count: 4, assetType: "icon", characterIds: [mira.id] });
+    expect((await studio({ tool: "game-asset", project: project.id, fromWork: game.id })).gameAssetPrefill?.values).toMatchObject({ names: ["Altın", "Anahtar"], perItem: "2", assetType: "icon", characterIds: [mira.id] });
+    expect((await studio({ tool: "game-asset", characterId: [mira.id, "evliya"] })).gameAssetPrefill).toEqual({ picks: [mira.id, "evliya"] });
+    expect(await studio({ tool: "game-asset" })).not.toHaveProperty("gameAssetPrefill");
+
+    const model = await projects.createWork(project.id, "model3d", { prompt: "Tabure", characterId: mira.id });
+    expect((await studio({ tool: "model3d", project: project.id, fromWork: model.id })).model3dPrefill?.values).toMatchObject({ prompt: "Tabure", characterId: mira.id });
+    expect((await studio({ tool: "model3d", characterId: mira.id })).model3dPrefill?.values).toEqual({ characterId: mira.id });
+    expect(await studio({ tool: "model3d" })).not.toHaveProperty("model3dPrefill");
+    expect((await studio({ tool: "game-asset", example: "1" })).gameAssetPrefill?.values).toEqual({ names: ["Altın", "Anahtar", "İksir"], style: "pixel", styleText: "" });
+    expect((await studio({ tool: "model3d", example: "1" })).model3dPrefill?.values).toEqual({ prompt: "Yuvarlak oturaklı, üç ayaklı ahşap tabure" });
+  });
 
   it("işsiz Stüdyo araçsız ve projesiz açılır; silinmiş ya da sistem projesi adresten alınmaz", async () => {
     const view = await studio();
@@ -650,7 +682,7 @@ describe("Karakterler sayfası", () => {
     expect(text(h)).toContain(translator("tr")("characters.lib.title"));
     expect(text(h)).toContain("Ada");
     expect(text(h)).toContain(translator("tr")("characters.lib.newCard"));
-    expect(h).toContain('href="/create/character"');
+    expect(h).toContain('href="/?tool=character"');
     expect(h).not.toContain("data-bank=");
     expect(h).not.toMatch(/<(form|textarea|select)\b/);
     fake.job = undefined;
@@ -658,9 +690,9 @@ describe("Karakterler sayfası", () => {
 
   it("eski 'formu aç' adresleri kurma ekranına aynı alanlarla gider", async () => {
     const go = (query: Record<string, string>) => CharactersPage({ searchParams: Promise.resolve(query) });
-    await expect(go({ new: "1" })).rejects.toThrow("NEXT_REDIRECT:/create/character");
-    await expect(go({ new: "1", kind: "video", name: "Mina", pack: "flat-explainer", role: "" })).rejects.toThrow("NEXT_REDIRECT:/create/character?kind=video&name=Mina&pack=flat-explainer");
-    await expect(go({ photo: "item-9" })).rejects.toThrow("NEXT_REDIRECT:/create/character?photo=item-9");
+    await expect(go({ new: "1" })).rejects.toThrow("NEXT_REDIRECT:/?tool=character");
+    await expect(go({ new: "1", kind: "video", name: "Mina", pack: "flat-explainer", role: "" })).rejects.toThrow("NEXT_REDIRECT:/?tool=character&kind=video&name=Mina&pack=flat-explainer");
+    await expect(go({ photo: "item-9" })).rejects.toThrow("NEXT_REDIRECT:/?tool=character&photo=item-9");
   });
 
   it("kurma ekranı fotoğrafı ve başarısız çizgi çiziminin alanlarını forma verir", async () => {
@@ -808,12 +840,7 @@ describe("Geliştirici araçları sayfası", () => {
 });
 
 describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
-  it("opens the existing tool from the Studio query and ignores unknown tools", async () => {
-    const query = { tool: "character", source: "video" };
-    // Paneli Stüdyo'da olmayan araç eski formunu eski sayfa boşluğuyla açar.
-    expect(await html(Home({ searchParams: Promise.resolve(query) }))).toBe(
-      `<div class="mx-auto max-w-screen-2xl px-4 py-8 pb-24 xl:pb-8">${await html(CreateKindPage({ params: Promise.resolve({ kind: "character" }), searchParams: Promise.resolve({ kind: "video" }) }))}</div>`,
-    );
+  it("ignores unknown tools in the Studio query", async () => {
     // İki çizim aynı anı görsün: sayfa sunucunun saatini Stüdyo'ya verir.
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-22T10:00:00.000Z"));
     expect(await html(Home({ searchParams: Promise.resolve({ tool: "toString" }) }))).toBe(await html(Home()));
@@ -824,9 +851,9 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
     expect(text(plain)).toContain("Oluştur");
     expect(plain).toContain('href="/?tool=video"');
     expect(plain).toContain('href="/?tool=photo"');
-    expect(plain).toContain('href="/create/character"');
-    expect(plain).toContain('href="/create/game-asset"');
-    expect(plain).toContain('href="/create/model3d"');
+    expect(plain).toContain('href="/?tool=character"');
+    expect(plain).toContain('href="/?tool=game-asset"');
+    expect(plain).toContain('href="/?tool=model3d"');
 
     const withProject = await html(CreatePage({ searchParams: Promise.resolve({ project: "proj-1" }) }));
     expect(withProject).toContain('href="/?tool=photo&amp;project=proj-1"');
@@ -837,7 +864,7 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
     const h = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ series: "Osmanlı", kind: "topic" }) }));
     expect(text(h)).toContain("Yeni video");
     expect(text(h)).toContain("Oluştur menüsüne dön");
-    expect(h).toContain('href="/create"');
+    expect(h).toContain('href="/"');
     expect(h).toContain('data-form="Osmanlı"');
     expect(h).toContain('data-initial="Osmanlı"');
     expect(await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ series: "", kind: "topic" }) }))).toContain('data-initial=""');
@@ -898,7 +925,7 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
     await repository.delete(gone.id, "keep");
     for (const project of [gone.id, "yok-boyle-proje", "../x"]) {
       const video = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ project }) }));
-      expect(video).toContain('href="/create"');
+      expect(video).toContain('href="/"');
       expect(video).toContain('href="/?tool=video&amp;kind=footage"');
       expect(video).not.toContain("project=");
       const photo = await html(CreateKindPage({ params: Promise.resolve({ kind: "photo" }), searchParams: Promise.resolve({ project }) }));
@@ -1436,7 +1463,7 @@ describe("Project media tabs", () => {
     for (const tab of tabs) {
       const page = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab }) }));
       const kind = tab === "videos" ? "video" : tab === "characters" ? "character" : tab === "game-assets" ? "game-asset" : tab === "models" ? "model3d" : "photo";
-      const createHref = kind === "photo" || kind === "video" ? `/?tool=${kind}&amp;project=${project.id}` : `/create/${kind}?project=${project.id}`;
+      const createHref = `/?tool=${kind}&amp;project=${project.id}`;
       expect(page).toContain(createHref);
     }
     const canonical = await html(ProjectDetailPage({ params: Promise.resolve({ id: project.id }), searchParams: Promise.resolve({ kind: "photo" }) }));
@@ -1492,7 +1519,7 @@ describe("Yönlendirmeler ve i18n tutarlılığı", () => {
       [ProjectsNotFound, "/projects", "Projelere dön", "Back to projects"],
       [LibraryNotFound, "/library", "Kütüphaneye dön", "Back to library"],
       [CharactersNotFound, "/characters", "Karakterlere dön", "Back to characters"],
-      [CreateNotFound, "/create", "Oluşturmaya dön", "Back to create"],
+      [CreateNotFound, "/", "Oluşturmaya dön", "Back to create"],
       [VideosNotFound, "/videos", "Videolara dön", "Back to videos"],
       [EpisodesNotFound, "/videos", "Videolara dön", "Back to videos"],
       [SettingsNotFound, "/settings/connections", "Ayarlara dön", "Back to settings"],

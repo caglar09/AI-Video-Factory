@@ -176,3 +176,35 @@ describe("game asset atlas packing", () => {
     expect(GameAssetInput.safeParse({ ...input, atlasSize: 4097 }).success).toBe(false);
   });
 });
+
+describe("seçmeli tek sayfa (F13)", () => {
+  async function chosen(excluded: number[]) {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-atlas-")));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Seçmeli");
+    const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["altın", "anahtar"], count: 2, size: 8, atlasSize: 32, padding: 1, extrude: 0, styleDescription: "pixel", maxCostMicroUsd: 100 });
+    const { addGalleryItem } = await import("../src/works.ts");
+    const png = new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 4, background: { r: 1, g: 2, b: 3, alpha: 1 } } }).png().toBuffer());
+    const preview = await addGalleryItem(store, png, { media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: project.id, workId: state.id, stage: "transparency" }, characterIds: [], tags: ["index:0"] });
+    state.items = [
+      { index: 0, idempotencyKey: "a", status: "done", paidImageCostMicroUsd: 0, transparencyKey: preview.key, transparencyStatus: "ready" },
+      // İşaretsiz öğe resmi olmasa da sayfayı durdurmaz.
+      { index: 1, idempotencyKey: "b", status: "failed", paidImageCostMicroUsd: 0 },
+    ];
+    for (const index of excluded) state.items[index]!.excluded = true;
+    state.approved.review = "approved";
+    return { store, state };
+  }
+
+  it("yalnız seçilen öğeler sayfaya girer", async () => {
+    const { store, state } = await chosen([1]);
+    await createGameAssetAtlas(store, state);
+    const manifest = JSON.parse(new TextDecoder().decode((await store.get(String(state.input.atlasManifestKey)))!)) as { frames: Record<string, unknown> };
+    expect(Object.keys(manifest.frames)).toEqual(["altın"]);
+  });
+
+  it("hiç öğe seçilmediyse söyler", async () => {
+    const { store, state } = await chosen([0, 1]);
+    await expect(createGameAssetAtlas(store, state)).rejects.toMatchObject({ text: { key: "err.gameAsset.noneSelected" } });
+  });
+});

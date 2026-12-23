@@ -40,6 +40,8 @@ export interface FeedItem {
   preview?: string[];
   /** Karakter işinin on iki görünümü (yoksa null). */
   slots?: (string | null)[];
+  /** Karakter işi ana resmin seçilmesini bekliyorsa adaylar (kartta iki küçük resim). */
+  mains?: { id: string; key: string }[];
   /** Videonun küçük resmi (galeri dışı dosya anahtarı). */
   thumbnail?: string;
   outputs: FeedOutput[];

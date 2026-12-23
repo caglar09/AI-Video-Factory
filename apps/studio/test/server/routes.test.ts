@@ -11,13 +11,15 @@ describe("Studio routes", () => {
   it("preserves tool context and repeated character IDs", () => {
     expect(toolHref("video")).toBe("/?tool=video");
     expect(toolHref("video", { project: undefined, source: "footage", ref: "a+b" })).toBe("/?tool=video&source=footage&ref=a%2Bb");
-    expect(toolHref("model3d", { project: undefined, ref: "a+b" })).toBe("/create/model3d?ref=a%2Bb");
-    expect(toolHref("game-asset", new URLSearchParams("characterId=a&characterId=b"))).toBe("/create/game-asset?characterId=a&characterId=b");
+    expect(toolHref("model3d", { project: undefined, ref: "a+b" })).toBe("/?tool=model3d&ref=a%2Bb");
+    expect(toolHref("game-asset", new URLSearchParams("characterId=a&characterId=b"))).toBe("/?tool=game-asset&characterId=a&characterId=b");
+    // Bilinmeyen tür eski adresine gider; yönlendirme yoktur.
+    expect(toolHref("x y")).toBe("/create/x%20y");
   });
 
-  it("opens the tool picker with or without a project", () => {
-    expect(toolsHref()).toBe("/create");
-    expect(toolsHref({ project: "a/b" })).toBe("/create?project=a%2Fb");
+  it("opens the Studio, where the tools are picked, with or without a project", () => {
+    expect(toolsHref()).toBe("/");
+    expect(toolsHref({ project: "a/b" })).toBe("/?project=a%2Fb");
   });
 
   it("uses the same project gallery address as the legacy redirect", () => {
@@ -37,9 +39,15 @@ it("keeps every configured legacy redirect temporary and single-step", async () 
   const redirects = await config.redirects!();
   const destinations = new Map(redirects.filter((rule) => !rule.has && !rule.missing).map((rule) => [rule.source, rule.destination]));
   expect(Object.fromEntries(destinations)).toEqual({
-    "/tools": "/create",
+    "/create/character": "/?tool=character",
+    "/tools/character": "/?tool=character",
+    "/create/game-asset": "/?tool=game-asset",
+    "/tools/game-asset": "/?tool=game-asset",
+    "/create/model3d": "/?tool=model3d",
+    "/tools/model3d": "/?tool=model3d",
+    "/create": "/",
+    "/tools": "/",
     "/tools/model3d/:projectId/:workId": "/projects/:projectId/works/:workId?detail=1",
-    "/tools/:kind": "/create/:kind",
     "/videos": "/library?kind=video",
     "/create/photo": "/?tool=photo",
     "/tools/photo": "/?tool=photo",

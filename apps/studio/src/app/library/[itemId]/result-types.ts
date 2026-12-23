@@ -1,4 +1,4 @@
-import type { GalleryMedia, WorkKindId } from "@ys/core";
+import type { CostRequest, GalleryMedia, WorkKindId } from "@ys/core";
 
 /** Sonuç ekranının türü (§6.17): orta alan ve sağdaki soru buna göre değişir. Video bu sayfaya gelmez, durağına gider. */
 export type ResultKind = "photo" | "model3d" | "game-asset" | "character" | "other";
@@ -9,6 +9,26 @@ export interface ResultThumb { id: string; key: string; title: string; media: Ga
 export interface GameTile extends ResultThumb {
   /** Otomatik denetim bir sorun buldu; öğe ızgarada "Gözden geçir" işaretiyle görünür. */
   review: boolean;
+}
+
+/** İncelemedeki bir öğe (§6.13). `key` zemini silinmiş resim, `original` ham çizim. */
+export interface GameReviewItem {
+  index: number;
+  name: string;
+  /** Otomatik denetimin bulduğu kusurlar (`low-alpha`, `background`, `halo`); boşsa öğe işaretli gelir. */
+  issues: string[];
+  /** Çizim bitmedi ya da sonucu bilinmiyor: seçilemez, yeniden çizilebilir. */
+  unfinished: boolean;
+  key?: string;
+  original?: string;
+}
+
+/** İnceleme bekleyen ya da öğesi yeniden çizilen oyun varlığı işi. */
+export interface GameReview {
+  items: GameReviewItem[];
+  /** Onay bekliyor: öğeler seçilip onaylanabilir. */
+  waiting: boolean;
+  cost?: CostRequest;
 }
 
 /** Maliyet satırı: bilinen tutar (mikro dolar), bildirmeyen servis ya da tutarsız (yerel, abonelik). */
@@ -52,5 +72,6 @@ export interface ResultData {
   prompt?: { text: string; improved?: string };
   /** 3D modelin onay durumu (§6.17): onay bekliyorsa sayfanın üstünde sorulur. */
   model3d?: { waiting: boolean; running: boolean };
-  game?: { tiles: GameTile[]; sheet: boolean };
+  /** `running`: iş sürüyor (yeniden çizim ya da onaydan sonraki tek sayfa); sayfa kendini yoklar. */
+  game?: { tiles: GameTile[]; sheet: boolean; running: boolean; review?: GameReview };
 }

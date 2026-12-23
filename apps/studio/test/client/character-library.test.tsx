@@ -434,14 +434,14 @@ describe("Karakterler ekranı (05)", () => {
     fireEvent.change(search, { target: { value: "yok böyle biri" } });
     expect(screen.getByText(tr("characters.lib.noMatch"))).toBeTruthy();
     // Yeni karakter kartı her zaman sonda durur.
-    expect(screen.getByRole("link", { name: new RegExp(tr("characters.lib.newCard")) }).getAttribute("href")).toBe("/create/character");
+    expect(screen.getByRole("link", { name: new RegExp(tr("characters.lib.newCard")) }).getAttribute("href")).toBe("/?tool=character");
   });
 
   it("İngilizcede süzgeç sözcükleri ve metinler İngilizce; boş kütüphanede yalnız yeni karakter kartı", () => {
     const view = renderIn(<CharactersView characters={[entry("Mira", { photo: "ready", usable: true }), entry("John", { vector: "ready", videoId: "v1" })]} />, "en");
     fireEvent.change(screen.getByRole("searchbox", { name: en("characters.lib.search") }), { target: { value: "drawn" } });
     expect(screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent)).toEqual(["John"]);
-    expect(screen.getByRole("link", { name: en("characters.lib.new") }).getAttribute("href")).toBe("/create/character");
+    expect(screen.getByRole("link", { name: en("characters.lib.new") }).getAttribute("href")).toBe("/?tool=character");
     view.unmount();
     renderIn(<CharactersView characters={[]} />);
     expect(screen.getByText(tr("characters.lib.empty"))).toBeTruthy();
@@ -457,8 +457,8 @@ describe("Karakterler ekranı (05)", () => {
     // Gerçekçi görünümü olan karakter de videoda seçilir (F12 paneli görünümü ona göre açar).
     expect(item(tr("characters.lib.use.video")).getAttribute("href")).toBe("/?tool=video&characterId=Mira");
     expect(item(tr("characters.lib.use.photo")).getAttribute("href")).toBe("/?tool=photo&characterId=Mira");
-    expect(item(tr("characters.lib.use.gameAsset")).getAttribute("href")).toBe("/create/game-asset?characterId=Mira");
-    expect(item(tr("characters.lib.use.model3d")).getAttribute("href")).toBe("/create/model3d?characterId=Mira");
+    expect(item(tr("characters.lib.use.gameAsset")).getAttribute("href")).toBe("/?tool=game-asset&characterId=Mira");
+    expect(item(tr("characters.lib.use.model3d")).getAttribute("href")).toBe("/?tool=model3d&characterId=Mira");
     fireEvent.keyDown(menu, { key: "Escape" });
     fireEvent.click(within("John").button(tr("characters.lib.action.use"))!);
     const johnMenu = screen.getByRole("menu");

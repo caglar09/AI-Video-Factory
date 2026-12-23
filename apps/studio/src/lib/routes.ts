@@ -17,10 +17,10 @@ export function videoHref(id: string, tab?: string): string {
   return tab ? `${path}#${tab}` : path;
 }
 
-/** Paneli Stüdyo'da hazır olan araçlar (F10 fotoğraf, F12 video; F13 kalanları ekler). */
-export const STUDIO_TOOLS: readonly string[] = ["photo", "video"];
+/** Paneli Stüdyo'da olan araçlar (F10 fotoğraf, F12 video, F13 kalanlar). */
+export const STUDIO_TOOLS: readonly string[] = ["photo", "video", "character", "game-asset", "model3d"];
 
-// Paneli hazır araç Stüdyo'da açılır (`/?tool=photo`); kalanlar hazır olana kadar eski formlarda.
+// Araç Stüdyo'da açılır (`/?tool=photo`).
 export function toolHref(kind: string, query: Query = {}): string {
   if (STUDIO_TOOLS.includes(kind)) {
     const params = query instanceof URLSearchParams ? query : new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined));
@@ -34,9 +34,9 @@ export function studioHref(query: Query = {}): string {
   return withQuery("/", query);
 }
 
-// Araç seçim ekranı; araçlar Stüdyo'ya taşınınca (F13) yalnız burası değişir.
+// Araç seçimi Stüdyo'nun rayındadır.
 export function toolsHref(query: Query = {}): string {
-  return withQuery("/create", query);
+  return studioHref(query);
 }
 
 export function resultHref(id: string): string {
@@ -86,7 +86,7 @@ export function characterBuildHref(id: string): string {
 /** Yeni karakter kurmanın alanları: örnek fotoğraf ve çizgi çizimi formunun ön dolguları (başarısız denemenin bağlantısı). */
 export interface NewCharacterQuery { photo?: string; kind?: "video"; name?: string; description?: string; role?: string; pack?: string; lineStyle?: string; reference?: string }
 
-// Yeni karakter kurma; F13 karakter panelini Stüdyo'ya taşıyınca toolHref kendiliğinden `/?tool=character` verir.
+// Yeni karakter kurma: Stüdyo'nun karakter paneli (`/?tool=character`).
 export function newCharacterHref(query: NewCharacterQuery = {}): string {
   return toolHref("character", { ...query });
 }

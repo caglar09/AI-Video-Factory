@@ -2,6 +2,7 @@ import { spendLimits } from "./cost-approval.ts";
 import { gameAssetIdempotencyKey, LocalizedError, msg, parseGameAssetProductionInput } from "@ys/core";
 import { BudgetExceededError, CostApprovalRequiredError, hashRequest, NoProviderError, type GenerationRequest, type MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
+import { acquireLockForKey } from "./lock.ts";
 import { ProjectRepo, type WorkState } from "./works.ts";
 
 export async function runGameAssetItems(state: WorkState, deps: {
@@ -37,6 +38,8 @@ export async function runGameAssetItems(state: WorkState, deps: {
       result = await deps.gateway.generate(deps.requests[item.index]!, {
         policy: { tier: "economy", useLocal: true }, episodeId: state.id, stage: "generate", refId: item.idempotencyKey,
         ...limits, fallbackProviderIds: input.fallbackProviderIds, noFallback: true, signal: deps.signal,
+        // Yeniden çizimde istek aynıdır: önbellekteki eski resim dönmesin.
+        ...(item.redraw ? { noCache: true } : {}),
       });
     } catch (error) {
       // Sağlayıcı çağrılmadı: öğe eski durumuna döner, "sonucu bilinmiyor" sayılmaz.
@@ -60,8 +63,40 @@ export async function runGameAssetItems(state: WorkState, deps: {
     item.outputMimeType = result.files[0]?.mimeType;
     item.providerId = result.providerId;
     item.status = item.outputKey ? "done" : "failed";
+    if (item.outputKey) delete item.redraw;
     await repo.saveWork(state);
     if (!item.outputKey) throw new LocalizedError(msg("err.photo.noOutput"));
   }
   if (state.items.some((item) => item.status !== "done" && item.status !== "review")) throw new LocalizedError(msg("err.gameAsset.incomplete"));
+}
+
+/**
+ * İncelemede "Yeniden çiz": inceleme bekleyen işi seçilen öğeler için üretime geri açar. Eski resimler yenisi gelene kadar
+ * durur; öteki öğeler ve ödemeleri değişmez. İş inceleme beklemiyorsa (üretim yarıda kaldıysa) hiçbir şey yapmaz.
+ */
+export async function reopenGameAssetItems(store: AssetStore, projectId: string, workId: string, indices: readonly number[]): Promise<boolean> {
+  const release = await acquireLockForKey(store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`);
+  try {
+    const repo = new ProjectRepo(store);
+    const work = await repo.getWork(projectId, workId);
+    if (!work || work.kind !== "game-asset" || work.waitingFor !== "review" || !indices.length) return false;
+    for (const item of work.items ?? []) {
+      if (!indices.includes(item.index)) continue;
+      item.status = "pending";
+      item.redraw = true;
+      delete item.excluded;
+    }
+    for (const stage of ["generate", "transparency", "review", "atlas", "export"]) delete work.done[stage];
+    delete work.approved.review;
+    delete work.waitingFor;
+    delete work.lastError;
+    delete work.input.atlasId;
+    delete work.input.atlasManifestKey;
+    delete work.input.atlasSheetKey;
+    delete work.input.atlasPreviewKey;
+    await repo.saveWork(work);
+    return true;
+  } finally {
+    await release();
+  }
 }

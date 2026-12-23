@@ -1238,6 +1238,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         delete state.input.atlasManifestKey;
         delete state.input.atlasSheetKey;
         delete state.input.atlasPreviewKey;
+        for (const item of state.items ?? []) delete item.excluded;
       }
     }
     const selected = opts.only ? [opts.only] : opts.from ? stages.slice(stages.indexOf(opts.from)) : stages;

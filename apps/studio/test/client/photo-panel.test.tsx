@@ -201,7 +201,7 @@ describe("Fotoğraf paneli", () => {
     expect(screen.getByText(/Mira: yalnız önden görünümü var/)).toBeTruthy();
     expect(button("Fotoğrafı üret").disabled).toBe(false);
     fireEvent.click(button("Yeni"));
-    expect(router.push).toHaveBeenLastCalledWith("/create/character?return=photo&project=p1");
+    expect(router.push).toHaveBeenLastCalledWith("/?tool=character&return=photo&project=p1");
   });
 
   it("4'ten fazla karakter 'Bütün karakterler' penceresinde; seçilen oradan da gelir", () => {
@@ -212,7 +212,7 @@ describe("Fotoğraf paneli", () => {
     const dialog = screen.getByRole("dialog", { name: "Karakter seç" });
     fireEvent.click(within(dialog).getByRole("button", { name: /^F/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Yeni" }));
-    expect(router.push).toHaveBeenCalledWith("/create/character?return=photo&project=p2");
+    expect(router.push).toHaveBeenCalledWith("/?tool=character&return=photo&project=p2");
     fireEvent.click(within(dialog).getByRole("button", { name: "Kapat" }));
     // Seçilen karakter ön kutularda görünür.
     expect(within(screen.getByRole("group", { name: "Karakterler" })).getByRole("button", { name: /^F/ }).getAttribute("aria-pressed")).toBe("true");

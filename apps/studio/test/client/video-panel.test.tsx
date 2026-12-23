@@ -308,11 +308,11 @@ describe("Video paneli: bir konu", () => {
     fireEvent.click(button("Nedenini gör"));
     expect(router.push).toHaveBeenCalledWith("/characters/evliya/build?return=video&project=p1&pick=evliya");
     fireEvent.click(button("Yeni"));
-    expect(router.push).toHaveBeenLastCalledWith("/create/character?return=video&project=p1");
+    expect(router.push).toHaveBeenLastCalledWith("/?tool=character&return=video&project=p1");
     cleanup();
     panel({ project: undefined });
     fireEvent.click(button("Yeni"));
-    expect(router.push).toHaveBeenLastCalledWith("/create/character?return=video");
+    expect(router.push).toHaveBeenLastCalledWith("/?tool=character&return=video");
   });
 
   it("karakter kutuları: görünüme uyanlar; öbür görünümün seçimi korunur; fazlası pencerede", async () => {

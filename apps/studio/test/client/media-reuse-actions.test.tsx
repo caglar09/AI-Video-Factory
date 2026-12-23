@@ -12,14 +12,14 @@ describe("gallery reuse actions", () => {
     expect(screen.getByRole("link", { name: tr("gallery.useInPhoto") }).getAttribute("href")).toBe("/?tool=photo&project=portrait-1&ref=img-1");
     expect(screen.getByRole("link", { name: tr("gallery.makeCharacter") }).getAttribute("href")).toBe("/characters?new=1&photo=img-1");
     expect(screen.getByRole("link", { name: tr("gallery.useInVideo") }).getAttribute("href")).toBe("/?tool=video&project=portrait-1&ref=img-1");
-    expect(screen.getByRole("link", { name: tr("gallery.useInModel3d") }).getAttribute("href")).toBe("/create/model3d?project=portrait-1&ref=img-1");
+    expect(screen.getByRole("link", { name: tr("gallery.useInModel3d") }).getAttribute("href")).toBe("/?tool=model3d&project=portrait-1&ref=img-1");
   });
 
   it("writes the given project into the links, not the source project of the output", () => {
     renderIn(<MediaReuseActions project="projesiz" item={{ id: "kept", media: "image", source: { kind: "photo", projectId: "deleted-1" }, characterIds: [], tags: [] }} />);
     expect(screen.getByRole("link", { name: tr("gallery.useInPhoto") }).getAttribute("href")).toBe("/?tool=photo&project=projesiz&ref=kept");
     expect(screen.getByRole("link", { name: tr("gallery.useInVideo") }).getAttribute("href")).toBe("/?tool=video&project=projesiz&ref=kept");
-    expect(screen.getByRole("link", { name: tr("gallery.useInModel3d") }).getAttribute("href")).toBe("/create/model3d?project=projesiz&ref=kept");
+    expect(screen.getByRole("link", { name: tr("gallery.useInModel3d") }).getAttribute("href")).toBe("/?tool=model3d&project=projesiz&ref=kept");
   });
 
   it("offers photo references for other project image outputs", () => {
@@ -30,7 +30,7 @@ describe("gallery reuse actions", () => {
 
   it("offers game asset reuse only for character identity-card output", () => {
     renderIn(<MediaReuseActions project="portrait-1" item={{ id: "card-front", media: "image", source: { kind: "character", projectId: "portrait-1" }, characterIds: ["mina", "ari"], tags: ["identity-card"] }} />);
-    expect(screen.getByRole("link", { name: tr("gallery.useInGameAsset") }).getAttribute("href")).toBe("/create/game-asset?project=portrait-1&characterId=mina&characterId=ari");
+    expect(screen.getByRole("link", { name: tr("gallery.useInGameAsset") }).getAttribute("href")).toBe("/?tool=game-asset&project=portrait-1&characterId=mina&characterId=ari");
     cleanup();
     renderIn(<MediaReuseActions project="portrait-1" item={{ id: "other", media: "image", source: { kind: "game-asset", projectId: "portrait-1" }, characterIds: ["mina"], tags: [] }} />);
     expect(screen.queryByRole("link", { name: tr("gallery.useInGameAsset") })).toBeNull();
