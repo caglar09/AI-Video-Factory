@@ -193,6 +193,17 @@ describe("@ys/pipeline/service edge cases", () => {
     await expect(dispatchEpisodeAction(deps, created.id, { type: "set-shot-motion", shotIds: ["yok"], moving: true })).rejects.toThrow();
   });
 
+  it("the share of moving shots is checked and kept; without it the key-moments share is used", async () => {
+    const create = { store, repo, providers: [], startJob: vi.fn(async () => undefined) };
+    const made = async (body: object) => (await repo.load((await createNormalEpisode(create, { topic: "Liman", ...body }, { startRun: false })).id)).input.aiClipRatio;
+    expect(await made({ aiClipRatio: 0.5 })).toBe(0.5);
+    expect(await made({})).toBe(0.2);
+    for (const aiClipRatio of ["0.5", 0, 1.1, Number.NaN]) {
+      await expect(createNormalEpisode(create, { topic: "Liman", aiClipRatio }, { startRun: false })).rejects.toThrow();
+      expect(() => estimateProduction({ minutes: 1, aiClipRatio }, { providers: [], latency: {} })).toThrow();
+    }
+  });
+
   it("ready pictures go into the topic video; use-image and remove-image change one shot without starting a job", async () => {
     const startJob = vi.fn(async () => undefined);
     const create = { store, repo, providers: [], startJob };
