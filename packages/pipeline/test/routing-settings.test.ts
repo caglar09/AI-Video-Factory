@@ -80,6 +80,9 @@ describe("görev yönlendirme ayarları", () => {
     expect((await loadAgentSettings(store, options)).models.screenwriter).toBe("missing:script");
     await saveRoutingSettings(store, { tasks: { script: { models: ["openai:paid:m"], allowPaidFallback: true } } });
     expect((await loadAgentSettings(store, options)).models.screenwriter).toBe("openai:paid:m");
+    const media = ["image", "image-ref", "speech", "transcribe", "clip"];
+    await saveRoutingSettings(store, { tasks: Object.fromEntries(media.map((id) => [id, { models: [], allowPaidFallback: false, autoPaidFallback: true }])) });
+    expect((await loadAgentSettings(store, options)).models.screenwriter).toBeUndefined();
   });
 
   it("medya yönlendirme kancası sırayı okur; ayar okunamazsa açık hata verir", async () => {

@@ -131,6 +131,11 @@ export async function loadAgentSettings(
   const roleModels = cleanModelSettings(rawRoleModels, backends, providers);
   const stored = await readRouting(store);
   const routing = cleanRouting(stored, { acp: backends, openaiProviders: providers });
+  const savedRouting = cleanRouting(stored);
+  const paidOn = MODEL_TASKS.every((task) => {
+    const route = savedRouting.tasks[task.id];
+    return route?.models.length ? route.allowPaidFallback : task.kind !== "media" || route?.autoPaidFallback === true;
+  });
   const models: Partial<Record<AgentRole, string>> = { ...routedModels(routing, roleModels) };
   // Görevin yazılı modellerinin hepsi silinmişse varsayılan modele düşülmez: o ajan çağrısı açık hata verir.
   for (const id of missingLlmTasks(stored, routing)) {
@@ -142,7 +147,7 @@ export async function loadAgentSettings(
   for (const task of MODEL_TASKS) {
     if (task.kind !== "llm") continue;
     const route = routing.tasks[task.id];
-    if (route?.allowPaidFallback) continue;
+    if (route?.allowPaidFallback || (!savedRouting.tasks[task.id] && paidOn)) continue;
     for (const role of task.roles) {
       if (!savedRoleModels[role] || roleModels[role]) continue;
       models[role] = route?.models.find((model) => llmFallbackAllowed(model, providers)) as ModelSettings[AgentRole] ?? `${MISSING_MODEL_PREFIX}${task.id}`;
