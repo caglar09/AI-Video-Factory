@@ -14,7 +14,7 @@ import { useVisiblePoll } from "../../ui/use-work-poll";
 import { useI18n } from "../locale-provider";
 import { DeleteAsk } from "./delete-ask";
 import { cardOf, rowLine, statusText } from "./job-line";
-import { OtherModel, retryTarget, type ModelChoice } from "./other-model";
+import { currentFailure, OtherModel, retryTarget, type ModelChoice } from "./other-model";
 
 type Log = { attempts: AttemptRecord[] | null; activity: WorkActivityEntry[] };
 
@@ -100,7 +100,7 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
   // Karakter bankasına çizimin iş kaydı yoktur; videosu silinmiş iş de sürdürülemez.
   const resumable = broken && item.draftReason !== "videoMissing" && (item.kind === "video" ? Boolean(item.episodeId) : Boolean(item.projectId));
   const target = resumable ? retryTarget(item, log?.attempts ?? null) : undefined;
-  const failed = log?.attempts?.findLast((attempt) => attempt.outcome === "failed");
+  const failed = currentFailure(item, log?.attempts ?? null);
 
   const resume = async (choice: ModelChoice = {}) => {
     setBusy(true);
@@ -131,11 +131,13 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
       : item.failureAction === "models" ? { label: item.failureButton ?? t("job-failure.button.models"), href: TASK_MODELS_HREF }
       : item.failureAction === "approve-cost" ? { label: item.failureButton ?? t("job-failure.button.limit"), href: item.href }
       : undefined;
-  // Deneme kaydı yoksa model listesi kurulamaz: "Başka modelle dene" eski yolundan, formdan ya da Görev modelleri'nden yapılır.
-  const otherHref = !target && log && item.failureAction === "other-model"
-    ? item.kind === "video" ? TASK_MODELS_HREF
-      : item.projectId ? tryAnotherModelHref({ id: item.id, kind: item.kind, projectId: item.projectId }) : toolHref(item.kind)
-    : undefined;
+  const formHref = () => item.projectId ? tryAnotherModelHref({ id: item.id, kind: item.kind, projectId: item.projectId }) : toolHref(item.kind);
+  // İçerik reddinde tarif değişir: videoda videonun kendi ekranında, ötekilerde girdileriyle açılan formda. Model listesi
+  // kurulamıyorsa "Başka modelle dene" de eski yolundan, formdan ya da Görev modelleri'nden yapılır.
+  const otherHref = broken && item.failureRecipe ? (item.kind === "video" ? item.href : formHref())
+    : !target && log && item.failureAction === "other-model" ? (item.kind === "video" ? TASK_MODELS_HREF : formHref())
+      : undefined;
+  const retryLabel = t(card === "error" ? "job-failure.button.retry" : item.draftReason === "notStarted" ? "jobs.view.start" : "studio.action.resume");
   const waiting = card === "waiting" ? waitingAction(item) : undefined;
   const deletable = HUB_DELETABLE.includes(item.status) || item.status === "done";
 
@@ -147,9 +149,10 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
             <h2 className="text-[22px]/8 font-semibold tracking-[-.02em] [overflow-wrap:anywhere]">{item.title}</h2>
             <p className={`text-kit ${TONE[card]}`}>{statusText(item, t, locale)}</p>
           </div>
-          {resumable && <Dugme look="primary" size={48} busy={busy} onClick={() => void resume()}>
-            {t(card === "error" ? "job-failure.button.retry" : item.draftReason === "notStarted" ? "jobs.view.start" : "studio.action.resume")}
-          </Dugme>}
+          {/* Yarım kalmış oyun varlığı öğeleri yalnız tek tek seçilerek yeniden denenir; seçim iş sayfasında yapılır. */}
+          {resumable && (item.itemRetry
+            ? <Dugme look="primary" size={48} href={item.href}>{retryLabel}</Dugme>
+            : <Dugme look="primary" size={48} busy={busy} onClick={() => void resume()}>{retryLabel}</Dugme>)}
           {target && <OtherModel target={target} busy={busy} onPick={(choice) => void resume(choice)} />}
           {otherHref && <Dugme size={48} href={otherHref}>{item.failureButton ?? t("job-failure.button.model")}</Dugme>}
           {waiting && <Dugme look="primary" size={48} href={waiting.href}>{t(waiting.label)}</Dugme>}
@@ -168,9 +171,9 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
       {logFailed && <p role="alert" className="text-kit text-kit-red">{t("jobs.view.logsFailed")}</p>}
       {!log && !logFailed && <p role="status" className="text-kit text-kit-soft">{t("common.loading")}</p>}
       {log && <>
-        <Kutu title={t("jobs.view.attempts")}><AttemptTable attempts={log.attempts} activity={log.activity} /></Kutu>
+        <Kutu title={t("jobs.view.attempts")}><AttemptTable attempts={log.attempts} activity={log.activity} running={item.status === "running"} /></Kutu>
         <Kutu title={t("job-failure.attempts.log")} tools={<LogFilter errors={errorsOnly} onChange={setErrorsOnly} />}>
-          <TechnicalLog attempts={log.attempts} activity={log.activity} onlyErrors={errorsOnly} downloadHref={item.projectId || item.episodeId ? `/api/jobs/logs?${query}&download=1` : undefined} />
+          <TechnicalLog attempts={log.attempts} activity={log.activity} onlyErrors={errorsOnly} running={item.status === "running"} downloadHref={item.projectId || item.episodeId ? `/api/jobs/logs?${query}&download=1` : undefined} />
         </Kutu>
       </>}
       {deletable && (asking

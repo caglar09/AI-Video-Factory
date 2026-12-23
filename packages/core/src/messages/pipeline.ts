@@ -570,6 +570,7 @@ export const PIPELINE_MESSAGES = {
   "err.gameAsset.failed": { tr: "Öğe {index} başarısız; yeniden denemeyi seçin", en: "Item {index} failed; select it to retry" },
   "err.gameAsset.incomplete": { tr: "Bazı oyun varlığı öğeleri henüz tamamlanmadı", en: "Some game asset items are not complete yet" },
   "err.gameAsset.changed": { tr: "Oyun varlığı girdisi kayıtlı öğelerle eşleşmiyor", en: "Game asset input does not match the saved items" },
+  "err.gameAsset.providerFixed": { tr: "Bu oyun varlığı işinin servisi sonradan değiştirilemez; başka servis için yeni iş açın", en: "The service of this game asset job cannot be changed; start a new job to use another one" },
   "err.gameAsset.transparency": { tr: "Oyun varlığı görseli şeffaflık denetiminden geçirilemedi", en: "Game asset image could not be processed for transparency" },
   "err.gameAsset.retryItems": { tr: "Yeniden denenecek öğe numaraları geçersiz", en: "The selected game asset retry item numbers are invalid" },
   "err.gameAsset.notWaiting": { tr: "Bu oyun varlığı işi inceleme onayı beklemiyor", en: "This game asset work is not waiting for review approval" },

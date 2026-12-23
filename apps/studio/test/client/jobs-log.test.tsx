@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AttemptRecord, WorkActivityEntry } from "@ys/pipeline/light";
 import { AllLogsView } from "../../src/app/jobs/all-logs.tsx";
-import { choiceOf, retryTarget } from "../../src/app/jobs/other-model.tsx";
+import { choiceOf, currentFailure, retryTarget } from "../../src/app/jobs/other-model.tsx";
 import { JobsView } from "../../src/app/jobs/jobs-view.tsx";
 import { allLogsText, durationText, jobLogLines, logDownloadHref, safeTimeZone } from "../../src/lib/job-log-text.ts";
 import type { HubItem } from "../../src/lib/jobs-hub-types.ts";
@@ -49,6 +49,17 @@ describe("başka modelle dene", () => {
     expect(retryTarget({ kind: "photo" }, null)).toBeUndefined();
     expect(choiceOf({ capability: "t2i" }, "x")).toEqual({ providerId: "x" });
     expect(choiceOf({ role: "screenwriter" }, "x").agentModels).toEqual({ screenwriter: "x", "script-doctor": "x" });
+  });
+
+  it("aşılmış ve önceki adımda kalmış hata suçlanmaz; oyun varlığında servis seçtirilmez", () => {
+    const fallback = [attempt({ item: "s1" }), attempt({ id: "b", item: "s1", outcome: "ok", providerId: "yedek" })];
+    expect(currentFailure({}, fallback)).toBeUndefined();
+    expect(currentFailure({}, [...fallback, attempt({ id: "c", item: "s2" })])?.id).toBe("c");
+    expect(currentFailure({}, [attempt({ item: "s1" }), attempt({ id: "b", item: "s2", outcome: "ok" })])?.id).toBe("a");
+    expect(currentFailure({}, [attempt(), attempt({ id: "b", outcome: "cached" })])).toBeUndefined();
+    expect(retryTarget({ kind: "video", stage: "render" }, [attempt({ stage: "clips", capability: "i2v" })])).toBeUndefined();
+    expect(retryTarget({ kind: "game-asset" }, [attempt()])).toBeUndefined();
+    expect(retryTarget({ kind: "character" }, [attempt()])).toEqual({ capability: "t2i", current: "demo" });
   });
 
   it("listeden seçince iş o servisle sürer", async () => {

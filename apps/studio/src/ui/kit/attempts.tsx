@@ -12,7 +12,12 @@ interface AttemptProps {
   attempts: AttemptRecord[] | null;
   onlyErrors?: boolean;
   activity?: WorkActivityEntry[];
+  /** İş sürüyor: deneme kaydı henüz yazılmamış olabilir. */
+  running?: boolean;
 }
+
+/** Eski sürümde yapılan iş: bir şeyler olmuş ama deneme dosyası yok. Yeni açılmış ya da süren iş eski sayılmaz. */
+const isLegacy = ({ attempts, activity = [], running }: AttemptProps) => !attempts && !running && activity.length > 0;
 
 const shownActivity = (activity: WorkActivityEntry[], errors?: boolean) =>
   errors ? activity.filter(({ level }) => level === "error") : activity;
@@ -31,15 +36,15 @@ function Raw({ text }: { text: string }) {
 }
 
 /** Teknik tablo geniş ekranda dört sütun, dar ekranda kart sıraları kullanır. */
-export function AttemptTable({ attempts, onlyErrors, activity = [] }: AttemptProps) {
+export function AttemptTable({ attempts, onlyErrors, activity = [], running }: AttemptProps) {
   const { locale, t } = useI18n();
-  if (!attempts) {
+  if (isLegacy({ attempts, activity, running })) {
     return <div className="grid gap-2">
       <p className="text-kit text-kit-soft">{t("job-failure.attempts.legacy")}</p>
       <ul>{shownActivity(activity, onlyErrors).map((entry, index) => <ActivityLine key={`${entry.at}-${index}`} entry={entry} />)}</ul>
     </div>;
   }
-  const rows = errorAttempts(attempts, onlyErrors);
+  const rows = errorAttempts(attempts ?? [], onlyErrors);
   if (!rows.length) return <p className="text-kit text-kit-soft">{t("job-failure.attempts.empty")}</p>;
   const columns = ["job-failure.attempts.stage", "job-failure.attempts.provider", "job-failure.attempts.result", "job-failure.attempts.duration"] as const;
   return <div role="table" aria-label={t("job-failure.attempts.title")} className="divide-y divide-kit-line">
@@ -80,15 +85,16 @@ export function LogBox({ text }: { text: string }) {
   return <pre className="rounded-xl bg-kit-ground px-4 py-3.5 font-mono text-[12.5px]/[21px] whitespace-pre-wrap text-kit-log [overflow-wrap:anywhere]">{text}</pre>;
 }
 
-export function TechnicalLog({ attempts, onlyErrors, activity = [], downloadHref }: AttemptProps & { downloadHref?: string }) {
+export function TechnicalLog({ attempts, onlyErrors, activity = [], running, downloadHref }: AttemptProps & { downloadHref?: string }) {
   const { locale, t } = useI18n();
+  const legacy = isLegacy({ attempts, activity, running });
   const text = jobLogLines(t, locale, { attempts, activity }, { errors: onlyErrors }).join("\n");
   return <section aria-label={t("job-failure.attempts.log")} className="grid gap-3">
     <div className="flex flex-wrap items-center gap-2">
       <CopyButton text={text} />
       {downloadHref && <a className={buttonClass("secondary", 36)} href={logDownloadHref(downloadHref, onlyErrors)} download>{t("job-failure.attempts.download")}</a>}
     </div>
-    {!attempts && <p className="text-kit text-kit-soft">{t("job-failure.attempts.legacy")}</p>}
-    {text ? <LogBox text={text} /> : attempts && <p className="text-kit text-kit-soft">{t("job-failure.attempts.empty")}</p>}
+    {legacy && <p className="text-kit text-kit-soft">{t("job-failure.attempts.legacy")}</p>}
+    {text ? <LogBox text={text} /> : !legacy && <p className="text-kit text-kit-soft">{t("job-failure.attempts.empty")}</p>}
   </section>;
 }

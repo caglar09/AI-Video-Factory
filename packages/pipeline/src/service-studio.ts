@@ -684,6 +684,10 @@ function workModelChoice(
   }
   const changesModels = Object.keys(parsed.data).length > 0;
   if (providerId) {
+    // Oyun varlığında servis, kayıtlı öğelerin kimliğine girer: değişirse iş bir daha hiç çalışmaz.
+    if (work.kind === "game-asset" && work.items?.length && providerId !== work.input.providerId) {
+      throw new LocalizedError(msg("err.gameAsset.providerFixed"));
+    }
     // 3D modelde resim servisi yoktur.
     if (work.kind === "model3d") throw new LocalizedError(msg("api.provider.unavailable", { provider: providerId }));
     if (work.kind === "character") {

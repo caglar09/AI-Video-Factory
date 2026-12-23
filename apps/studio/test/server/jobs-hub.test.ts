@@ -456,6 +456,21 @@ it("serves redacted logs and downloads, keeps legacy activity, and applies a pro
   expect(hub.items.find(({ id }) => id === failed.id)).toMatchObject({ cardState: "error", error: "Demo rejected the key", failureAction: "connections", failureButton: "Fix in Connections" });
 });
 
+it("flags unfinished game asset items and a declined description", async () => {
+  resetStudio(); hubLib.resetJobsHubCache();
+  const projects = new ProjectRepo(server.store());
+  const project = await projects.create("Bayraklar");
+  const game = await projects.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", count: 1, names: ["İksir"], styleDescription: "düz" });
+  game.items = [{ index: 0, idempotencyKey: "k", status: "unknown", paidImageCostMicroUsd: 0 }];
+  game.lastError = { stage: "generate", message: "red", text: { key: "gw.fal.contentRejected" }, at: "2026-12-22T09:00:00.000Z" };
+  await projects.saveWork(game);
+  const plain = await projects.createWork(project.id, "photo", { prompt: "fixture" });
+  const { items } = await hubLib.loadJobsHub("tr", "all", NOW, HUB_LIMIT, { project: project.id });
+  expect(items.find(({ id }) => id === game.id)).toMatchObject({ itemRetry: true, failureRecipe: true, failureButton: "Tarifi değiştir" });
+  const other = items.find(({ id }) => id === plain.id)!;
+  expect([other.itemRetry, other.failureRecipe]).toEqual([undefined, undefined]);
+});
+
 it("shows a stopped job and a stopped video as stopped after Studio restarts, and groups works outside projects", async () => {
   resetStudio(); hubLib.resetJobsHubCache();
   const projects = new ProjectRepo(server.store());

@@ -14,17 +14,29 @@ export interface ModelChoice { providerId?: string; agentModels?: Record<string,
 export interface RetryTarget { role?: AgentRole; capability?: Capability; current?: string }
 
 /**
- * İşin takıldığı görev. Yazı işinde model, resim ve klip işinde servis seçtirilir. Videoda işe özel servis yalnız klip
- * çizimine verilebilir; öteki medya görevlerinde servis Görev modelleri'nden değişir.
+ * Güncel takılma: işin durduğu adımda, aynı parça için sonradan başarı gelmemiş son hata. Yedek servisle ya da yeniden
+ * denemeyle aşılmış ve önceki adımlarda kalmış hata suçlanmaz.
  */
-export function retryTarget(item: Pick<HubItem, "kind">, attempts: readonly AttemptRecord[] | null): RetryTarget | undefined {
-  const failed = attempts?.findLast((attempt) => attempt.outcome === "failed");
+export function currentFailure(item: Pick<HubItem, "stage">, attempts: readonly AttemptRecord[] | null): AttemptRecord | undefined {
+  const steps = (attempts ?? []).filter((attempt) => !item.stage || attempt.stage === item.stage);
+  return steps.findLast((failed, index) => failed.outcome === "failed" && !steps.slice(index + 1).some((later) =>
+    (later.outcome === "ok" || later.outcome === "cached") && later.stage === failed.stage && later.item === failed.item
+    && later.capability === failed.capability && later.agent === failed.agent));
+}
+
+/**
+ * İşin takıldığı görev. Yazı işinde model, resim ve klip işinde servis seçtirilir. Videoda işe özel servis yalnız klip
+ * çizimine verilebilir; öteki medya görevlerinde servis Görev modelleri'nden değişir. Oyun varlığında servis kayıtlı
+ * öğelerin kimliğine girer; sonradan değişirse iş bir daha çalışmaz, bu yüzden servis seçtirilmez.
+ */
+export function retryTarget(item: Pick<HubItem, "kind" | "stage">, attempts: readonly AttemptRecord[] | null): RetryTarget | undefined {
+  const failed = currentFailure(item, attempts);
   if (!failed) return undefined;
   if (failed.agent && failed.agent in AGENT_ROLES) return { role: failed.agent, current: failed.model };
   const { capability } = failed;
   const open = item.kind === "video"
     ? capability === "i2v"
-    : item.kind !== "model3d" && (capability === "t2i" || capability === "i2i_multiref");
+    : (item.kind === "photo" || item.kind === "character") && (capability === "t2i" || capability === "i2i_multiref");
   return capability && open ? { capability, current: failed.providerId } : undefined;
 }
 

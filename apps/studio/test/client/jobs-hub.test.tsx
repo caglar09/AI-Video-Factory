@@ -81,8 +81,35 @@ describe("İşler", () => {
     const bank = item("bank", { kind: "character", status: "error", cardState: "error", projectId: undefined, href: "/create/character", error: "Çizilemedi" });
     vi.stubGlobal("fetch", serve([bank], (url) => (url.startsWith("/api/jobs/logs") ? json({ error: "yok" }, 404) : undefined)));
     renderIn(<JobsView />);
-    await waitFor(() => expect(screen.getAllByText(tr("job-failure.attempts.legacy")).length).toBeGreaterThan(0));
+    // Hiç olayı olmayan iş "eski sürümde yapıldı" demez.
+    await waitFor(() => expect(screen.getAllByText(tr("job-failure.attempts.empty")).length).toBeGreaterThan(0));
+    expect(screen.queryByText(tr("job-failure.attempts.legacy"))).toBeNull();
     expect(screen.queryByRole("button", { name: tr("job-failure.button.retry") })).toBeNull();
+  });
+
+  it("yarım kalan oyun varlığı öğeleri iş sayfasından yeniden denenir", async () => {
+    const game = item("game", { kind: "game-asset", status: "error", cardState: "error", stage: "generate", itemRetry: true });
+    const failed = { id: "a", at: "2026-12-22T09:00:00.000Z", stage: "generate", durationMs: 1, outcome: "failed", capability: "t2i", providerId: "demo" };
+    vi.stubGlobal("fetch", serve([game], (url) => (url.startsWith("/api/jobs/logs") ? json({ attempts: [failed], activity: [] }) : undefined)));
+    renderIn(<JobsView />);
+    await screen.findByRole("table");
+    expect(screen.getByRole("link", { name: tr("job-failure.button.retry") }).getAttribute("href")).toBe("/projects/p/works/game");
+    expect(screen.queryByRole("button", { name: tr("job-failure.button.retry") })).toBeNull();
+    expect(screen.queryByRole("button", { name: tr("job-failure.button.model") })).toBeNull();
+  });
+
+  it("içerik reddinde tarif düğmesi fotoğrafta forma, videoda videonun ekranına gider", async () => {
+    const recipe = { status: "error", cardState: "error", stage: "generate", failureAction: "other-model", failureButton: tr("job-failure.button.recipe"), failureRecipe: true } as const;
+    const list = [item("shot", recipe), item("vid", { ...recipe, kind: "video", stage: "keyframes", episodeId: "e2", href: "/videos/e2" })];
+    const failed = { id: "a", at: "2026-12-22T09:00:00.000Z", stage: "generate", durationMs: 1, outcome: "failed", capability: "t2i", providerId: "demo" };
+    vi.stubGlobal("fetch", serve(list, (url) => (url.startsWith("/api/jobs/logs") && url.includes("job=shot") ? json({ attempts: [failed], activity: [] }) : undefined)));
+    renderIn(<JobsView />);
+    // Model listesi kurulabilse de tarif düğmesi kalır.
+    await screen.findByRole("button", { name: tr("job-failure.button.model") });
+    const link = () => screen.getByRole("link", { name: tr("job-failure.button.recipe") }).getAttribute("href")!;
+    expect(link()).toContain("fromWork=shot");
+    fireEvent.click(await row("Job vid"));
+    expect(link()).toBe("/videos/e2");
   });
 
   it("toplu silme: süren ve bekleyen seçilemez; bitenler `done` ile gider, soru neyin gideceğini söyler", async () => {

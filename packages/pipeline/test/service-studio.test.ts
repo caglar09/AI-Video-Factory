@@ -324,6 +324,18 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     expect(startJob).not.toHaveBeenCalled();
     const model = await projectRepo.createWork(project.id, "model3d", { prompt: "Tabure" });
     await expect(createOrResumeProjectWork(deps, project.id, { workId: model.id, providerId: "fake:a" })).rejects.toThrow();
+
+    const game = await projectRepo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", count: 1, names: ["İksir"], styleDescription: "düz", providerId: "fake:a" });
+    // Henüz öğe yoksa servis değişebilir; öğeler yazıldıktan sonra değişirse iş bir daha çalışmazdı.
+    await createOrResumeProjectWork(deps, project.id, { workId: game.id, providerId: "fake:b" });
+    const saved = (await projectRepo.getWork(project.id, game.id))!;
+    saved.items = [{ index: 0, idempotencyKey: "k", status: "failed", paidImageCostMicroUsd: 0 }];
+    await projectRepo.saveWork(saved);
+    startJob.mockClear();
+    await expect(createOrResumeProjectWork(deps, project.id, { workId: game.id, providerId: "fake:a" })).rejects.toMatchObject({ text: { key: "err.gameAsset.providerFixed" } });
+    expect(startJob).not.toHaveBeenCalled();
+    await createOrResumeProjectWork(deps, project.id, { workId: game.id, providerId: "fake:b", retryItems: [0] });
+    expect(startJob).toHaveBeenCalledOnce();
   });
 
   it("manages works across projects, enforces maxBudgetUsd, locks, and game-asset export", async () => {
