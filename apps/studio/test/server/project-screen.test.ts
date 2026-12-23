@@ -48,6 +48,11 @@ describe("loadProjectScreen", () => {
     expect((await loadProjectScreen(detail([work("p", "photo", {}, "waiting")]), "tr")).next).toBeUndefined();
   });
 
+  it("does not ask for a Short of a vertical video", async () => {
+    fake.states = { tall: { input: { width: 1080, height: 1920 }, render: { at: "2026-01-01T00:00:00Z" } } };
+    expect((await loadProjectScreen(detail([work("v", "video", { episodeId: "tall" })]), "tr")).next).toBeUndefined();
+  });
+
   it("counts a photo used by any episode and reads project videos", async () => {
     fake.all = [{ input: { sceneImages: [{ itemId: "pic" }] } }, { input: {} }];
     fake.states = { ep: { input: {}, render: { at: "2026-01-01T00:00:00Z" }, short: {} } };

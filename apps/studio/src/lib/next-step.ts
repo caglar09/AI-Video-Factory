@@ -14,7 +14,7 @@ export type NextStep = { kind: "first" | "character" | "short" | "series" | "pho
 export function nextStep(data: NextStepData, now = Date.now()): NextStep | undefined {
   if (data.pending) return;
   const video = (query: Record<string, string> = {}) => studioHref({ tool: "video", project: data.projectId, ...query });
-  if (!data.works && !data.characters.length) return { kind: "first", href: video() };
+  if (!data.works && !data.characters.length && !data.photos.length) return { kind: "first", href: video() };
   const character = data.characters[0];
   if (character && !data.videos.length) return { kind: "character", name: character.name, href: video({ characterId: character.id }) };
   const withoutShort = data.videos.find((entry) => entry.finishedAt && !entry.hasShort);

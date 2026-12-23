@@ -103,6 +103,51 @@ describe("OwnStyle", () => {
     expect(posted.at(-1)).toMatchObject({ referenceKey: key, recipe: { lineStyle: "ink", realistic: true, artStyle: "Elle yazılan sanat tarifi" } });
   });
 
+  it("saves this image's colours and keeps the user's choices when describing", async () => {
+    const recipe = await recipeOf();
+    let measured = colors;
+    const posted: { recipe: { palette: string[]; lineStyle: string; realistic?: boolean } }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      if (url === "/api/styles/measure") return json({ referenceKey: key, profile: profile(measured) });
+      if (url === "/api/styles/analyze") return json({ recipe: { ...recipe, lineStyle: "outline" }, referenceKey: key, profile: profile(measured), costUsd: 0.02 });
+      posted.push(JSON.parse(String(init.body)));
+      return json({}, 500);
+    }));
+    renderIn(<OwnStyle onSaved={vi.fn()} onBack={vi.fn()} />);
+    upload(image("1.png"));
+    await screen.findByTitle("#ff0000");
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "sketch" } });
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(button("Tarzını yaz"));
+    await waitFor(() => expect((screen.getByLabelText("Stil adı") as HTMLInputElement).value).toBe("Model stili"));
+    fireEvent.click(button("Kaydet ve kullan"));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.recipe).toMatchObject({ palette: colors, lineStyle: "sketch", realistic: true });
+    // İki renkli ikinci resim: önceki resmin renkleri kalmaz, kayıt elle tamamlanmadan yapılmaz.
+    measured = ["#000000", "#ffffff"];
+    upload(image("2.png"));
+    await waitFor(() => expect(screen.getByText(tr("custom.fewColors"))).toBeTruthy());
+    expect(screen.queryByTitle("#ff0000")).toBeNull();
+    fireEvent.click(button("Kaydet ve kullan"));
+    await alert(tr("custom.invalid"));
+    expect(posted).toHaveLength(1);
+  });
+
+  it("changes nothing when the window closes while saving", async () => {
+    let answer: (response: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn((url: string) => url === "/api/styles/measure" ? Promise.resolve(json({ referenceKey: key, profile: profile(colors) })) : new Promise<Response>((resolve) => { answer = resolve; })));
+    const saved = vi.fn();
+    const view = renderIn(<OwnStyle onSaved={saved} onBack={vi.fn()} />);
+    upload(image());
+    await screen.findByTitle("#ff0000");
+    fireEvent.change(screen.getByLabelText("Stil adı"), { target: { value: "Geç" } });
+    fireEvent.click(button("Kaydet ve kullan"));
+    view.unmount();
+    const recipe = await recipeOf();
+    await act(async () => answer(json({ id: "b".repeat(32), createdAt: "2026-12-23", recipe })));
+    expect(saved).not.toHaveBeenCalled();
+  });
+
   it("keeps only the newest image's answer", async () => {
     const answers: ((response: Response) => void)[] = [];
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => answers.push(resolve))));

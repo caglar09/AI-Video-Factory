@@ -220,6 +220,9 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           }
         }
         const hasCharacters = characterTargets.length > 0;
+        // Sıkı bağlılıkta stilin yasakları da gider; kendi stilininki tarifindedir.
+        const banned = !input.styleLock ? undefined : input.customStyleId ? (await loadCustomStyle(deps.store, input.customStyleId))?.recipe.negativeRules : stylePackOf(input.stylePackId)?.negativeRules;
+        const negativePrompt = banned?.join(", ") || undefined;
         for (const [index, basePrompt] of prompts.entries()) {
           let prompt = basePrompt;
           let best = outputOfIndex(index);
@@ -252,7 +255,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
               quality: input.quality,
               ...(input.providerId ? { providerId: input.providerId } : {}),
               prompt,
-              negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined,
+              negativePrompt,
               aspectRatio: input.aspectRatio,
               sizePreset: input.sizePreset,
               seed: seedFor(state.projectId, state.id, index + attempt - 1),
@@ -290,7 +293,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           }
           if (hasCharacters && best) best.draws = draws;
           if (!hasCharacters) {
-            const result = await gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, ...(input.providerId ? { providerId: input.providerId } : {}), prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
+            const result = await gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, ...(input.providerId ? { providerId: input.providerId } : {}), prompt, negativePrompt, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
               policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, ...limits,
               fallbackProviderIds: input.fallbackProviderIds, signal,
             });

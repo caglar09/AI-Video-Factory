@@ -132,6 +132,8 @@ describe("@ys/pipeline/service edge cases", () => {
     // Serinin kendi stili sonraki bölüme geçer.
     await make({ series: "Dizi" });
     expect(await make({ series: "Dizi" })).toMatchObject({ stylePack: "custom", customStyleId: saved.id });
+    // Kütüphane karakteri istendiyse kendi stili devralınmaz (ikisi bir arada reddedilir).
+    await expect(make({ bankCast: ["yok"] })).rejects.not.toMatchObject({ text: { key: "api.style.bank" } });
     const explicit = await make({ stylePack: "flat-explainer" });
     expect(explicit).toMatchObject({ stylePack: "flat-explainer" });
     expect(explicit).not.toHaveProperty("customStyleId");

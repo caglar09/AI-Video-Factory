@@ -480,8 +480,11 @@ export async function createNormalEpisode(
   if (!Number.isFinite(minutes) || minutes < 0.5 || minutes > 30) throw new LocalizedError(msg("api.minutes"));
   enforceMaxBudget(budget, options.maxBudgetUsd);
   const explicitMode = NORMAL_MODES.find((m) => m === body.motionMode);
-  const stylePack = body.stylePack ?? defaults.stylePack;
-  const customStyleId = body.customStyleId ?? (body.stylePack === undefined ? defaults.customStyleId : undefined);
+  // Kendi stili kütüphanedeki çizgi karakterlerle kullanılamaz: istekte onlar varsa projenin kendi stili devralınmaz.
+  const banked = Boolean(body.presenter) || (Array.isArray(body.bankCast) && body.bankCast.length > 0);
+  const inheritsOwn = body.stylePack === undefined && !banked;
+  const stylePack = body.stylePack ?? (banked && defaults.customStyleId ? undefined : defaults.stylePack);
+  const customStyleId = body.customStyleId ?? (inheritsOwn ? defaults.customStyleId : undefined);
   const selectedStyle = customStyleId || stylePack === STYLE_CUSTOM ? STYLE_CUSTOM
     : stylePackOf(typeof stylePack === "string" ? stylePack : undefined)?.id ?? STYLE_AUTO;
   // İstekte açıkça seçilen, gerçekçi olmayan paket: istenen görünümle çelişirse hata, yalnız projeden gelen görünümü ise geçersiz kılar.

@@ -1,5 +1,8 @@
-import { STYLE_AUTO } from "@ys/core/styles";
+import { STYLE_AUTO, STYLE_CUSTOM } from "@ys/core/styles";
 import type { CharacterValues, GameAssetValues, Model3dValues, PhotoValues } from "./types";
+
+/** Kendi stiliyle yapılmış iş aynı stille dolar; yoksa panel projenin ya da uygulamanın stilini alıp başka görünüm üretirdi. */
+const ownStyleOf = (input: Record<string, unknown>) => (typeof input.customStyleId === "string" && input.customStyleId ? { style: STYLE_CUSTOM, customStyleId: input.customStyleId } : undefined);
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && Boolean(item)) : []);
 
@@ -16,7 +19,7 @@ export function photoValuesOf(input: Record<string, unknown>, refOf: (id: string
     refs: strings(input.referenceItemIds).flatMap((id) => refOf(id) ?? []),
     ...(aspect ? { aspect } : {}),
     ...(size ? { size } : {}),
-    ...(typeof input.stylePackId === "string" ? { style: input.stylePackId } : {}),
+    ...(ownStyleOf(input) ?? (typeof input.stylePackId === "string" ? { style: input.stylePackId } : {})),
     styleLock: input.styleLock === true,
     improve: input.improvePrompt === true,
     count: input.mode === "variations" && typeof input.count === "number" ? input.count : 1,
@@ -39,7 +42,7 @@ export function gameAssetValuesOf(input: Record<string, unknown>): Partial<GameA
   return {
     names,
     ...(assetType ? { assetType } : {}),
-    ...(textOf(input.styleLockId) ? { style: textOf(input.styleLockId)!, styleText: "" } : textOf(input.styleDescription) ? { styleText: textOf(input.styleDescription)! } : {}),
+    ...(ownStyleOf(input) ? { ...ownStyleOf(input), styleText: "" } : textOf(input.styleLockId) ? { style: textOf(input.styleLockId)!, styleText: "" } : textOf(input.styleDescription) ? { styleText: textOf(input.styleDescription)! } : {}),
     perItem: String(Math.max(1, Math.floor(count / Math.max(1, names.length)))),
     characterIds: [...new Set([...(typeof input.characterId === "string" ? [input.characterId] : []), ...strings(input.characterIds)])],
     ...(textOf(input.backgroundColor) ? { background: textOf(input.backgroundColor)! } : {}),
@@ -76,7 +79,7 @@ export function characterValuesOf(input: Record<string, unknown>, record: { name
     description: record.description,
     distinctive: (record.distinctive ?? []).join(", "),
     refs: (record.referenceItemIds ?? []).flatMap((id) => refOf(id) ?? []),
-    style: textOf(input.stylePackId) ?? textOf(record.stylePack) ?? STYLE_AUTO,
+    ...(ownStyleOf(input) ?? { style: textOf(input.stylePackId) ?? textOf(record.stylePack) ?? STYLE_AUTO }),
     ...(Array.isArray(input.slots) ? { set: "custom" as const, slots } : { set: "full" as const }),
     photo: true,
     drawn: false,

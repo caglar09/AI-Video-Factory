@@ -49,7 +49,7 @@ export function photoInput(values: PhotoValues) {
     sizePreset: values.size,
     ...(style ? { stylePackId: style } : {}),
     ...(values.style === STYLE_CUSTOM && values.customStyleId ? { customStyleId: values.customStyleId } : {}),
-    styleLock: Boolean(style) && values.styleLock,
+    styleLock: Boolean(style || (values.style === STYLE_CUSTOM && values.customStyleId)) && values.styleLock,
     improvePrompt: values.improve,
     tier: "economy" as const,
     ...(limitOf(values.limit) !== undefined ? { budgetUsd: limitOf(values.limit) } : {}),

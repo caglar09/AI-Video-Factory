@@ -73,6 +73,10 @@ describe("photo work module", () => {
     await runWork(s, work, PhotoWorkModule({ store: s, gateway }));
     expect(gateway.generate.mock.calls[0]![0].prompt).toContain(saved.recipe.promptPrefix);
     expect(gateway.generate.mock.calls[0]![0].prompt).toContain(`Palette: ${saved.recipe.palette.join(", ")}. Line style: ${saved.recipe.lineStyle}.`);
+    // Sıkı bağlılıkta tarifin yasakları da gider.
+    expect(gateway.generate.mock.calls[0]![0].negativePrompt).toBeUndefined();
+    await runWork(s, await workFor(s, { prompt: "A boat", customStyleId: saved.id, styleLock: true }), PhotoWorkModule({ store: s, gateway }));
+    expect(gateway.generate.mock.calls.at(-1)![0].negativePrompt).toBe(saved.recipe.negativeRules.join(", "));
     const missing = await workFor(s, { prompt: "A kite", customStyleId: "0".repeat(32) });
     await expect(runWork(s, missing, PhotoWorkModule({ store: s, gateway }))).rejects.toThrow();
   });

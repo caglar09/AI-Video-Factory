@@ -49,7 +49,8 @@ export async function loadProjectScreen(detail: ProjectDetail, locale: Locale): 
   const states = await Promise.all(videoWorks.map(({ work }) => typeof work.input.episodeId === "string" ? repo().load(work.input.episodeId).catch(() => null) : null));
   const videos = videoWorks.map(({ work }, index) => {
     const state = states[index];
-    return { id: typeof work.input.episodeId === "string" ? work.input.episodeId : work.id, finishedAt: state?.render?.at, hasShort: Boolean(state?.short), series: state?.input.series };
+    return { id: typeof work.input.episodeId === "string" ? work.input.episodeId : work.id, finishedAt: state?.render?.at, // Dikey videonun Short'u çıkarılmaz (kendisi Short'tur).
+      hasShort: Boolean(state?.short) || Boolean(state && state.input.height > state.input.width), series: state?.input.series };
   });
   const images = detail.gallery.filter((item) => item.source.kind === "photo" && item.media === "image");
   // Fotoğraf başka projenin ya da projesiz bir videoda da kullanılmış olabilir: bütün bölümler taranır, yalnız fotoğraf varsa.

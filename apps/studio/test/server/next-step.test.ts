@@ -8,6 +8,7 @@ const video = { id: "v1", finishedAt: "2026-12-22T00:00:00Z", hasShort: false, s
 describe("nextStep", () => {
   it("suppresses suggestions for waiting or failed work", () => expect(nextStep({ ...base, pending: true }, now)).toBeUndefined());
   it("proposes the first video for an empty project", () => expect(nextStep(base, now)).toEqual({ kind: "first", href: "/?tool=video&project=p1" }));
+  it("counts an unused photo as something the project already made", () => expect(nextStep({ ...base, photos: [{ id: "photo", used: false }] }, now)?.kind).toBe("photo"));
   it("uses a character before offering an unrelated video", () => expect(nextStep({ ...base, characters: [character] }, now)).toEqual({ kind: "character", name: "Mira", href: "/?tool=video&project=p1&characterId=mira" }));
   it("prefers a short, then a recent series, then an unused photo, then incomplete views", () => {
     const data = { ...base, works: 2, characters: [character], videos: [video], photos: [{ id: "photo", used: false }] };
