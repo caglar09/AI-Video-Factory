@@ -113,19 +113,19 @@ describe("TaskRouting", () => {
 });
 
 describe("RoutingTabs and ToolFlow", () => {
-  it("walks providers, catalog and routing in order", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => json(String(url).includes("catalog") ? { providers: [], models: [] } : summary)));
-    renderIn(<RoutingTabs><p>eski form</p></RoutingTabs>);
-    expect(screen.getByRole("tab", { name: "1. Sağlayıcılar" }).getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(screen.getByRole("tab", { name: "2. Model kataloğu" }));
-    expect(await screen.findByText("Katalog boş.")).toBeTruthy();
-    fireEvent.click(screen.getByText("Sağlayıcı ekle"));
-    expect(screen.getByRole("tab", { name: "1. Sağlayıcılar" }).getAttribute("aria-selected")).toBe("true");
-    fireEvent.click(screen.getByRole("tab", { name: "3. Görev yönlendirme" }));
-    expect(await screen.findByText(/Model kataloğundan gelir/)).toBeTruthy();
-    // Katalogda modeli olmayan medya görevi sağlayıcı eklemeye yönlendirir.
-    fireEvent.click(screen.getAllByText("Sağlayıcı ekle")[0]!);
-    expect(screen.getByRole("tab", { name: "1. Sağlayıcılar" }).getAttribute("aria-selected")).toBe("true");
+  it("görevler, katalog ve adım adım modeller sırayla; servis eklemek Bağlantılar'a götürür", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => json(String(url).includes("catalog") ? { providers: [], models: [] } : { ...summary, mediaOptions: {} })));
+    renderIn(<RoutingTabs><p>adım formu</p></RoutingTabs>);
+    const tab = (name: string) => screen.getByRole("tab", { name });
+    expect(tab("1. Görev yönlendirme").getAttribute("aria-selected")).toBe("true");
+    // Katalogda modeli olmayan medya görevi servis eklemeye yönlendirir.
+    expect((await screen.findAllByRole("link", { name: "Bağlantılar'da servis ekle" }))[0]!.getAttribute("href")).toBe("/settings/connections");
+    fireEvent.click(tab("2. Model kataloğu"));
+    expect(await screen.findByText("Katalog boş.", { exact: false })).toBeTruthy();
+    // Seçim formu sekme değişince kaldırılmaz, gizlenir.
+    expect(screen.getByText("adım formu").closest("[hidden]")).toBeTruthy();
+    fireEvent.click(tab("3. Adım adım modeller"));
+    expect(screen.getByText("adım formu").closest("[hidden]")).toBeNull();
   });
 
   it("lists the steps of a tool with their models and local steps", async () => {

@@ -100,7 +100,12 @@ vi.mock("../../src/app/new-episode-form", () => ({
     />
   ),
 }));
-vi.mock("../../src/app/nav-menu", () => ({ NavMenu: () => <nav data-nav="" /> }));
+vi.mock("../../src/app/nav-menu", () => ({ NavMenu: ({ update }: { update?: boolean }) => <nav data-nav="" data-update={String(update)} /> }));
+vi.mock("../../src/app/settings/connections/connections-view", () => ({
+  ConnectionsView: ({ initialAcp, initialHealth, service }: { initialAcp: object[]; initialHealth: object; service?: string }) => (
+    <div data-connections={service ?? ""} data-acp={initialAcp.length} data-health={JSON.stringify(initialHealth)} />
+  ),
+}));
 vi.mock("../../src/app/auto-refresh", () => ({ AutoRefresh: ({ everyMs }: { everyMs: number }) => <i data-refresh={everyMs} /> }));
 vi.mock("../../src/app/delete-episode", () => ({
   DeleteEpisode: ({ id, title, running }: { id: string; title: string; running: boolean }) => <i data-delete={id} data-title={title} data-running={String(running)} />,
@@ -169,7 +174,6 @@ const RulesPage = (await import("../../src/app/settings/rules/page.tsx")).defaul
 const ConnectionsPage = (await import("../../src/app/settings/connections/page.tsx")).default;
 const TaskModelsPage = (await import("../../src/app/settings/models/page.tsx")).default;
 const SettingsLayout = (await import("../../src/app/settings/layout.tsx")).default;
-const ModelsPage = (await import("../../src/app/settings/agents/page.tsx")).default;
 const SettingsIndexPage = (await import("../../src/app/settings/page.tsx")).default;
 const CharactersPage = (await import("../../src/app/characters/page.tsx")).default;
 const JobsPage = (await import("../../src/app/jobs/page.tsx")).default;
@@ -756,15 +760,36 @@ describe("Karakter detayı", () => {
 });
 
 describe("Ayarlar sayfaları (/settings/*)", () => {
-  it("kayıtlı model seçimleri forma verir ve /settings varsayılanı ajanlara yönlendirir", async () => {
+  it("Görev modelleri kayıtlı seçimleri forma verir", async () => {
     await saveModelSettings(fake.store, { screenwriter: "claude-haiku-5-5" });
-    const h = await html(ModelsPage());
+    const h = await html(TaskModelsPage());
     expect(h).toContain(`data-models="{&quot;screenwriter&quot;:&quot;claude-haiku-5-5&quot;}"`);
-    expect(text(h)).toContain("Model ve sağlayıcı ayarları");
-    expect(await html(ConnectionsPage())).toBe(h);
-    expect(await html(TaskModelsPage())).toContain("Model ve sağlayıcı ayarları");
-    expect(await html(SettingsLayout({ children: null }))).toContain('href="/settings/models"');
+    expect(text(h)).toContain("Görev modelleri");
+  });
+
+  it("Bağlantılar adresteki servisi, programları ve bugünkü durumu ekrana verir; /settings oraya yönlenir", async () => {
+    const open = (service?: string | string[]) => html(ConnectionsPage({ searchParams: Promise.resolve({ service }) }));
+    expect(await open("fal:flux")).toBe('<div data-connections="fal:flux" data-acp="0" data-health="{}"></div>');
+    expect(await open(["claude", "fal"])).toContain('data-connections="claude"');
+    expect(await open()).toContain('data-connections=""');
     expect(() => SettingsIndexPage()).toThrow("NEXT_REDIRECT:/settings/connections");
+  });
+
+  it("çatı menüyü, çalışan sürümü ve yalnız varsa yeni sürümü gösterir", async () => {
+    let h = await html(SettingsLayout({ children: <p>içerik</p> }));
+    expect(h).toContain('href="/settings/models"');
+    expect(h).toContain("<p>içerik</p>");
+    expect(text(h)).toContain("Sürüm 1.2.3");
+    expect(text(h)).not.toContain("Yeni sürüm");
+    const latest = { version: "1.3.0", url: "https://github.com/r/v1.3.0", publishedAt: "t" };
+    fake.update = { current: "1.2.3", available: true, latest };
+    h = await html(SettingsLayout({ children: null }));
+    expect(text(h)).toContain("Yeni sürüm: 1.3.0");
+    expect(h).toContain('href="https://github.com/r/v1.3.0"');
+    expect(text(h)).toContain("git pull && pnpm install && pnpm studio:build");
+    // Sürüm yayındaki ile aynıysa bildirim yoktur.
+    fake.update = { current: "1.3.0", available: false, latest };
+    expect(text(await html(SettingsLayout({ children: null })))).not.toContain("Yeni sürüm");
   });
 });
 
@@ -1229,17 +1254,16 @@ describe("Kök yerleşim", () => {
     expect(h).toContain('id="main"');
     expect(h.match(/<main\b/g)).toHaveLength(1);
     expect(text(h)).toContain("İçeriğe geç");
-    expect(h).toContain("data-nav");
+    expect(h).toContain('data-update="false"');
     expect(h).toContain("<p>içerik</p>");
     expect(text(h)).not.toContain("Yeni sürüm");
   });
 
-  it("yeni sürüm varsa uyarı ve sürüm notları bağlantısı", async () => {
+  it("yeni sürüm yalnız menüye söylenir; ayrıntısı Ayarlar'dadır", async () => {
     fake.update = { current: "1.2.3", available: true, latest: { version: "1.3.0", url: "https://github.com/r/v1.3.0", publishedAt: "t" } };
     const h = await html(layout.default({ children: null }));
-    expect(text(h)).toContain("Yeni sürüm çıktı: v1.3.0 (şu an v1.2.3).");
-    expect(h).toContain('href="https://github.com/r/v1.3.0"');
-    expect(text(h)).toContain("git pull && pnpm install && pnpm studio:build");
+    expect(h).toContain('data-update="true"');
+    expect(text(h)).not.toContain("1.3.0");
   });
 });
 

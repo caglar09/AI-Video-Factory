@@ -129,7 +129,7 @@ describe("GelismisBolum", () => {
     fireEvent.click(button);
     expect(button.getAttribute("aria-expanded")).toBe("false");
     cleanup();
-    renderIn(<GelismisBolum defaultOpen><span>Açık</span></GelismisBolum>);
+    renderIn(<GelismisBolum label="Ayrıntı" defaultOpen><span>Açık</span></GelismisBolum>);
     expect(screen.getByRole("button").getAttribute("aria-expanded")).toBe("true");
   });
 });
