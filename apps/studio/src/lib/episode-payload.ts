@@ -27,8 +27,8 @@ export function panelPayload(data: EpisodeResponse, panel: EpisodePanel): Episod
     concept: ["cast", "concept", "style", "assetChecks", "figurePreviews", "sideViews", "backgroundViews", "script", "vectorProps", "cardCast", "added", "castDraw"],
     shots: ["shots", "keyframes", "stills", "clips", "draftReview", "review", "style", "qa", "archives", "shotImages", "replans", "render", "short", "voice", "voiceAudit", "script", "cast", "vectorProps", "footageCuts", "footageScan"],
     costs: [], activity: ["activity"], youtube: ["youtube"],
-    // Ayrıntı ve log: aşamalar, maliyet, günlük ve künye (stil, ses, dersler, senaryo notları, tipografi).
-    details: ["activity", "scriptNotes", "style", "voiceProviderId", "review", "render", "script"],
+    // Ayrıntı ve log: aşamalar, maliyet, günlük, künye (stil, ses, dersler, senaryo notları, tipografi) ve çekimlerin teknik alanları.
+    details: ["activity", "scriptNotes", "style", "voiceProviderId", "review", "render", "script", "shots", "refPlans"],
   };
   for (const key of fields[panel]) if (key in s) Object.assign(base, { [key]: s[key] });
   // Film senaryosunun satırları üretilmiş önizleme karesini gösterir (onaydan sonra).

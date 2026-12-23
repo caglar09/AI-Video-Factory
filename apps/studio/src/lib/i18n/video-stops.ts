@@ -122,6 +122,11 @@ export const videoStopsTr = {
 
   "video-stops.details.steps": "Adımlar",
   "video-stops.details.costs": "Maliyet",
+  "video-stops.details.shots": "Çekimlerin teknik alanları",
+  "video-stops.details.effect": "efekt: {name}",
+  "video-stops.details.refs.single": "referans: her karakterden bir görsel ({sent}/{limit})",
+  "video-stops.details.refs.sheet": "referans: karakter sayfası tek görselde ({sent}/{limit})",
+  "video-stops.details.refs.shared-sheet": "referans: ortak karakter sayfası ({sent}/{limit})",
   "video-stops.details.attempts": "Denemeler",
   "video-stops.details.logsFailed": "Denemeler alınamadı. Sayfayı yenileyince yeniden denenir.",
   "video-stops.details.log": "Teknik log",
@@ -252,6 +257,11 @@ export const videoStopsEn: Record<keyof typeof videoStopsTr, string> = {
 
   "video-stops.details.steps": "Steps",
   "video-stops.details.costs": "Costs",
+  "video-stops.details.shots": "Technical fields of the shots",
+  "video-stops.details.effect": "effect: {name}",
+  "video-stops.details.refs.single": "references: one image per character ({sent}/{limit})",
+  "video-stops.details.refs.sheet": "references: character sheet in one image ({sent}/{limit})",
+  "video-stops.details.refs.shared-sheet": "references: shared character sheet ({sent}/{limit})",
   "video-stops.details.attempts": "Attempts",
   "video-stops.details.logsFailed": "Could not load the attempts. Reload the page to try again.",
   "video-stops.details.log": "Technical log",

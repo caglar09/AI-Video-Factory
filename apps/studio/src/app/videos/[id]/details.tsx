@@ -110,6 +110,27 @@ export function Details({ data, busy, act }: { data: EpisodeResponse; busy: bool
         <CostsTab data={data} />
       </Section>
 
+      {state.shots?.length ? (
+        <Section title={t("video-stops.details.shots")} part="cekimler">
+          <ol className="grid gap-1 text-kit-small">
+            {state.shots.map((shot, index) => {
+              const refs = state.refPlans?.[shot.id];
+              const fields = [
+                `${fmt.duration(shot.startMs / 1000)}–${fmt.duration(shot.endMs / 1000)}`,
+                shot.camera,
+                shot.ambience && shot.ambience !== "none" ? t("video-stops.details.effect", { name: shot.ambience }) : "",
+                refs ? `${t(`video-stops.details.refs.${refs.mode}`, { sent: refs.sent, limit: refs.limit })}: ${refs.items.join(", ")}` : "",
+              ];
+              return (
+                <li key={shot.id} className="border-b border-kit-line py-1.5 break-words last:border-b-0">
+                  <span className="font-medium tabular-nums">#{index + 1}</span> <span className="text-kit-soft">{fields.filter(Boolean).join(" · ")}</span>
+                </li>
+              );
+            })}
+          </ol>
+        </Section>
+      ) : null}
+
       <Section title={t("video-stops.details.attempts")} part="denemeler">
         {failed ? <p role="alert" className="text-kit-red">{t("video-stops.details.logsFailed")}</p> : logs ? <AttemptTable attempts={logs.attempts} activity={logs.activity} running={data.status.status === "running"} /> : <p className="text-kit-soft">{t("common.loading")}</p>}
       </Section>
