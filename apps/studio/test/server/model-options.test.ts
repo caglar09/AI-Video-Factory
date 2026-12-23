@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { msg } from "@ys/core";
-import { saveAcpSettings, saveModelSettings, saveOpenAiProviders } from "@ys/pipeline/light";
+import { saveAcpSettings, saveModelSettings, saveOpenAiProviders, saveRoutingSettings } from "@ys/pipeline/light";
 import { FsAssetStore } from "@ys/storage";
 
 vi.mock("server-only", () => ({}));
@@ -35,6 +35,16 @@ afterEach(() => {
 });
 
 describe("GET /api/model-options", () => {
+  it("kullanılabilir modeli kalmayan görevin iç işaretini varsayılan diye göstermez", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "ys-mo-"));
+    dirs.push(dir);
+    state.store = new FsAssetStore(dir);
+    await saveRoutingSettings(state.store, { tasks: { story: { models: ["acp:gone:x"] } } });
+    const body = await (await GET(new Request("http://localhost/api/model-options"))).json();
+    expect(body.effectiveDefaults["story-architect"]).toBeUndefined();
+    expect(body.effectiveDefaults.screenwriter).toBeTruthy();
+  });
+
   it("lists only registered providers for the requested capability with localized availability", async () => {
     const response = await GET(new Request("http://localhost/api/model-options?capability=t2i&locale=en"));
     const body = await response.json();

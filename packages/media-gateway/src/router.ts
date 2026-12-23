@@ -1,4 +1,4 @@
-import { mediaOrder, routeOfCapability, type Billing, type BudgetTier, type Capability, type Micros, type Quality, type RoutingSettings } from "@ys/core";
+import { freeToFallback, mediaOrder, routeOfCapability, taskOfCapability, msg, type Msg, type Billing, type BudgetTier, type Capability, type Micros, type Quality, type RoutingSettings } from "@ys/core";
 import { estimateCost, supports } from "./pricing.ts";
 import type { GenerationRequest, ProviderAdapter } from "./types.ts";
 
@@ -15,7 +15,7 @@ export interface RoutePolicy {
    */
   order?: string[];
   /**
-   * false: otomatik seçimde ilk servisten sonrakiler yedektir ve fiyatı bilinen ücretli olanlar elenir (`applyRoute` koyar).
+   * false: otomatik seçimde ilk servisten sonrakiler yedektir; ücretli ve fiyatı bilinmeyenler elenir (`applyRoute` koyar).
    * Sıra verilmişse ya da istek bir sağlayıcıya sabitlenmişse uygulanmaz.
    */
   paidFallback?: boolean;
@@ -25,7 +25,7 @@ export interface RoutePolicy {
 export interface RouteChoice {
   /** Elle yazılmış sıra. Boş liste "sıra var ama aday yok" demektir, "Otomatik" değil. */
   order?: string[];
-  /** Otomatik seçimde fiyatı bilinen ücretli yedekler de denensin. */
+  /** Otomatik seçimde ücretli ve fiyatı bilinmeyen yedekler de denensin. */
   autoPaidFallback?: boolean;
   /** Sıradaki bağlı bir servis, ücretli yedek kapalı olduğu için elendi (hata cümlesi bunu söyler). */
   paidBlocked?: boolean;
@@ -76,7 +76,15 @@ export function noCandidateReason(
   return "noProvider";
 }
 
-/** Ayar kapalı olduğu için bu istekten elenen ücretli yedek var mı. */
+/** Hata cümlelerinde yazan görev adı; görevi olmayan yetenek kendi adıyla yazılır. */
+export const taskNameOf = (capability: Capability): string => taskOfCapability(capability)?.id ?? capability;
+
+/** Aday kalmamasının kullanıcıya söylenecek cümlesi: hangi görevde kaldığını da yazar. */
+export function noCandidateText(reason: Exclude<NoCandidateReason, "noProvider">, capability: Capability): Msg {
+  return msg(`gw.${reason}`, { task: taskNameOf(capability) });
+}
+
+/** Ayar kapalı olduğu için bu istekten elenen (ücretli ya da fiyatı bilinmeyen) yedek var mı. */
 export function paidFallbackBlocked(
   adapters: readonly ProviderAdapter[],
   req: GenerationRequest,
@@ -181,7 +189,7 @@ export function rankProviders(
   if (policy.order || req.providerId || policy.paidFallback !== false) return ranked;
   // "İlk servis" sağlık durumuna bakmadan belirlenir: birincil soğumadayken sıradaki de yedektir.
   const primary = rankProviders(adapters, req, { ...policy, paidFallback: undefined })[0]?.adapter.id;
-  return ranked.filter((r) => r.adapter.id === primary || billingOfAdapter(r.adapter) !== "paid");
+  return ranked.filter((r) => r.adapter.id === primary || freeToFallback(billingOfAdapter(r.adapter)));
 }
 
 /**
@@ -193,7 +201,7 @@ export const billingOfAdapter = (a: Pick<ProviderAdapter, "billing" | "local"> &
 
 /**
  * Görev yönlendirmesinden yetenek → sağlayıcı sırası üretir (`GatewayOptions.routing`). Sıra elle yazılmışsa yalnız
- * onun bağlı servisleri döner (hiçbiri yoksa boş liste: otomatik seçime düşülmez); yedekteki fiyatı bilinen ücretli
+ * onun bağlı servisleri döner (hiçbiri yoksa boş liste: otomatik seçime düşülmez); yedekteki ücretli ve fiyatı bilinmeyen
  * sağlayıcılar `allowPaidFallback` kapalıyken çıkar. Sıra yoksa otomatik seçim.
  */
 export function routingFromSettings(

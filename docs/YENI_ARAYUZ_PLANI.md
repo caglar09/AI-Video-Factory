@@ -575,7 +575,7 @@ Bu ekranın diğer türleri (video, 3D, oyun varlığı, karakter resmi) için h
 
 | Öğe | Ne yapar | Bağlantı | Durum | Faz |
 | --- | --- | --- | --- | --- |
-| "Ücretli yedeklere de geç" | Tek anahtar. Açık: her görevde ücretli yedek serbest; kapalı: hiçbirinde değil. Fiyat bildirmeyen servis ücretli sayılmaz. Görev başına farklı kayıt varsa anahtar "Karışık" yazar | `PUT /api/settings/routing` (`allowPaidFallback`, `packages/core/src/model-tasks.ts:104`) | Genişler (toplu yazma) | F27 |
+| "Ücretli yedeklere de geç" | Tek anahtar. Açık: her görevde ücretli yedek serbest; kapalı: hiçbirinde değil. Fiyat bildirmeyen servis yedek olarak ücretli gibi süzülür (R-002). Görev başına farklı kayıt varsa anahtar "Karışık" yazar | `PUT /api/settings/routing` (`allowPaidFallback`, `packages/core/src/model-tasks.ts:104`) | Genişler (toplu yazma) | F27 |
 | "Hepsine aynı modeli ver" (üç grup) | Gruptaki uygun görevlere tek model; uygun olmayanı söyler | `PUT /api/settings/routing` | Genişler | F27 |
 | "Değiştir" | Satır açılır: asıl model, yedekler sırayla, rol ayrıntısı (§6.16). Yazılan sıra belirleyicidir: OmniRoute sıradaysa sorulmadan denenir, sırada olmayan servis denenmez (§7.10) | aynı uç | Genişler | F4, F27 |
 
@@ -1460,7 +1460,7 @@ Kullanıcının durdurduğu iş bugün yalnız bellekte işaretli (`packages/pip
 
 `waitingFor: "cost"` üretim hattına yeni bir onay noktası değildir: üç kapı (`GATES`) aynen kalır; bu, yalnız ücretli çağrıdan önceki izindir ve ücretsiz işte hiç çıkmaz.
 
-**Ücretli yedek.** Fiyatı bilinen ücretli yedek, ayar kapalıysa denenmez (bugünkü `allowPaidFallback`). Açıksa yine harcama onayı ister. Ücretsiz, abonelikli ve sıradaki fiyat bildirmeyen yedekler sorulmadan denenir.
+**Ücretli yedek.** Ücretli ya da fiyat bildirmeyen yedek, ayar kapalıysa denenmez (`allowPaidFallback`, R-002). Açıksa fiyatı bilinen ücretli yine harcama onayı ister. Ücretsiz ve abonelikli yedekler sorulmadan denenir.
 
 **Tavanın sınırı: fiyat bilinmiyorsa tavan yoktur.** Bu gizlenmez, ekranda yazar.
 

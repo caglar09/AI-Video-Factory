@@ -109,7 +109,7 @@ export const TaskRoute = z.object({
   models: z.array(z.string().min(1).max(200)).max(5),
   /** Yedek modeller ücretliyse de denensin mi (varsayılan kapalı; birincil her zaman kullanılır). */
   allowPaidFallback: z.boolean().default(false),
-  /** Sıra yazılmamış (otomatik) medya görevinde fiyatı bilinen ücretli yedekler de denensin mi; yoksa kapalı. */
+  /** Sıra yazılmamış (otomatik) medya görevinde ücretli ve fiyatı bilinmeyen yedekler de denensin mi; yoksa kapalı. */
   autoPaidFallback: z.boolean().optional(),
 });
 export type TaskRoute = z.infer<typeof TaskRoute>;
@@ -144,8 +144,10 @@ export function cleanRouting(raw: unknown, known: RoutingKnown = {}): RoutingSet
     const parsed = TaskRoute.safeParse(value);
     if (!task || !parsed.success) continue;
     const models: string[] = [];
-    for (const model of parsed.data.models) {
-      const ok = task.kind !== "llm" || llmModelKnown(model, known);
+    for (const [index, model] of parsed.data.models.entries()) {
+      const available = task.kind !== "llm" || llmModelKnown(model, known);
+      const runtime = known.acp !== undefined || known.openaiProviders !== undefined;
+      const ok = available && (task.kind !== "llm" || !runtime || index === 0 || parsed.data.allowPaidFallback || llmFallbackAllowed(model, known.openaiProviders));
       if (ok && !models.includes(model)) models.push(model);
     }
     const auto = task.kind === "media" && !parsed.data.models.length && parsed.data.autoPaidFallback === true;
@@ -170,8 +172,11 @@ export function missingLlmTasks(raw: unknown, clean: RoutingSettings): ModelTask
   });
 }
 
-/** `unknown`: servis fiyat bildirmiyor; yedek süzgeci yalnız `paid` olanı eler. */
+/** `unknown`: servis fiyat bildirmiyor; yedeklerde ücretli gibi süzülür. */
 export type Billing = "free" | "subscription" | "paid" | "unknown";
+
+/** Ücretli yedek izni yokken yalnız ücretsiz ve abonelikli servis yedek olur (yazı ve medya aynı kural). */
+export const freeToFallback = (billing: Billing): boolean => billing === "free" || billing === "subscription";
 
 /** LLM seçiminin ücret türü: Claude ve ACP abonelik sayılır; OpenAI uyumlu örnek kendi faturalamasına göre. */
 export function llmBilling(model: string, openaiProviders: readonly OpenAiProviderConfig[] = []): Billing {
@@ -179,6 +184,11 @@ export function llmBilling(model: string, openaiProviders: readonly OpenAiProvid
   if (!openai) return "subscription";
   const provider = openaiProviders.find((p) => p.id === openai.instanceId);
   return provider?.billing.kind ?? "paid";
+}
+
+/** Ücretli veya fiyatı bilinmeyen yazı modelleri yalnız izinle yedek olur. */
+export function llmFallbackAllowed(model: string, providers: readonly OpenAiProviderConfig[] = []): boolean {
+  return freeToFallback(llmBilling(model, providers));
 }
 
 /** Görevlerin birincil modeli ajan rollerine dağıtılır; ajan başına açık seçim (models.json) görevi ezer. */
@@ -193,7 +203,7 @@ export function routedModels(routing: RoutingSettings, roleModels: ModelSettings
 }
 
 /**
- * Ajan rolünün yedek zinciri (birincilden sonra). Ücretli yedekler `allowPaidFallback` kapalıyken çıkar.
+ * Ajan rolünün yedek zinciri (birincilden sonra). Ücretli ve fiyatı bilinmeyen yedekler `allowPaidFallback` kapalıyken çıkar.
  * Ajan başına açık seçim yalnız asıl modeli değiştirir; görevin yedekleri aynen denenir.
  */
 export function llmFallbacks(
@@ -205,7 +215,7 @@ export function llmFallbacks(
     if (task.kind !== "llm") continue;
     const route = routing.tasks[task.id];
     if (!route) continue;
-    const chain = route.models.slice(1).filter((m) => route.allowPaidFallback || llmBilling(m, openaiProviders) !== "paid");
+    const chain = route.models.slice(1).filter((m) => route.allowPaidFallback || llmFallbackAllowed(m, openaiProviders));
     if (!chain.length) continue;
     for (const role of task.roles) out[role] = chain;
   }
@@ -223,7 +233,7 @@ export function routeOfCapability(routing: RoutingSettings, capability: Capabili
   return task ? routing.tasks[task.id as ModelTaskId] : undefined;
 }
 
-/** Medya görevinin sağlayıcı sırası (ücretli yedekler süzülmüş); yönlendirme yoksa undefined: otomatik seçim. */
+/** Medya görevinin sağlayıcı sırası (ücretli ve fiyatı bilinmeyen yedekler süzülmüş); yönlendirme yoksa undefined: otomatik seçim. */
 export function mediaOrder(
   routing: RoutingSettings,
   capability: Capability,
@@ -231,7 +241,7 @@ export function mediaOrder(
 ): string[] | undefined {
   const route = routeOfCapability(routing, capability);
   if (!route?.models.length) return undefined;
-  return route.models.filter((id, i) => i === 0 || route.allowPaidFallback || billingOf(id) !== "paid");
+  return route.models.filter((id, i) => i === 0 || route.allowPaidFallback || freeToFallback(billingOf(id)));
 }
 
 // ---------- Çözümleme (arayüz ve üretim aynı fonksiyonu kullanır) ----------
@@ -285,6 +295,7 @@ export function routingView(input: {
   routing: RoutingSettings;
   roleModels: ModelSettings;
   jobModels?: ModelSettings;
+  effectiveModels?: ModelSettings;
   openaiProviders?: readonly OpenAiProviderConfig[];
   providers: readonly RoutingProviderInfo[];
 }): TaskView[] {
@@ -295,6 +306,10 @@ export function routingView(input: {
       const resolved = task.roles.map((role) =>
         resolveRole(role, { jobModels: input.jobModels, roleModels: input.roleModels, routing: input.routing, openaiProviders: input.openaiProviders }),
       );
+      for (const result of resolved) {
+        const effective = input.jobModels?.[result.role] ?? input.effectiveModels?.[result.role];
+        if (effective) result.model = effective;
+      }
       const first = resolved[0]!;
       const mixed = resolved.some((r) => r.model !== first.model);
       return {
@@ -303,7 +318,7 @@ export function routingView(input: {
         model: mixed ? null : first.model,
         source: mixed ? "role" : first.source,
         mixed,
-        billing: mixed ? null : llmBilling(first.model, input.openaiProviders),
+        billing: mixed || first.model.startsWith(MISSING_MODEL_PREFIX) ? null : llmBilling(first.model, input.openaiProviders),
         fallbacks: mixed ? [] : first.fallbacks,
       };
     }

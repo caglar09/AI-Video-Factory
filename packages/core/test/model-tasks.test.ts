@@ -97,6 +97,17 @@ describe("cleanRouting", () => {
     expect(cleanRouting(raw).tasks.script?.models).toHaveLength(5);
   });
 
+  it("bağlantısız ana model ücretli veya fiyatı bilinmeyen yedeği yükseltmez", () => {
+    const providers = [openai("paid", "paid"), { ...openai("unknown", "free"), billing: { kind: "unknown" as const } }, openai("free", "free")];
+    const route = { models: ["acp:gone:x", "openai:paid:m1", "openai:unknown:m1", "openai:free:m1"], allowPaidFallback: false };
+    const known = { acp: [], openaiProviders: providers };
+    expect(cleanRouting({ tasks: { script: route } }, known).tasks.script?.models).toEqual(["openai:free:m1"]);
+    expect(cleanRouting({ tasks: { script: { ...route, allowPaidFallback: true } } }, known).tasks.script?.models).toEqual(route.models.slice(1));
+    expect(cleanRouting({ tasks: { script: { ...route, models: ["openai:paid:m1", "openai:unknown:m1"] } } }, known).tasks.script?.models).toEqual(["openai:paid:m1"]);
+    expect(llmFallbacks({ tasks: { script: { ...route, models: ["claude-opus-5-5", "openai:unknown:m1", "openai:free:m1"] } } }, providers).screenwriter).toEqual(["openai:free:m1"]);
+    expect(cleanRouting({ tasks: { script: route } }).tasks.script?.models).toEqual(route.models);
+  });
+
   it("medya sırasında o an bağlı olmayan servis de kalır", () => {
     expect(cleanRouting({ tasks: { image: { models: ["a", "kapali:b"] } } }).tasks.image?.models).toEqual(["a", "kapali:b"]);
   });
@@ -193,6 +204,10 @@ describe("routingView", () => {
     expect(routed.find((t) => t.id === "image")).toMatchObject({ model: "a", source: "task", fallbacks: ["b"], billing: "free" });
     const unknown = routingView({ routing: { tasks: { image: { models: ["a", "ghost"], allowPaidFallback: false } } }, roleModels: {}, providers });
     expect(unknown.find((t) => t.id === "image")).toMatchObject({ model: "a", fallbacks: [] });
+    const effective = routingView({ routing: { tasks: {} }, roleModels: {}, effectiveModels: { "story-architect": "missing:story" as never }, providers });
+    expect(effective.find((t) => t.id === "story")).toMatchObject({ model: "missing:story", billing: null });
+    const picked = routingView({ routing: { tasks: {} }, roleModels: {}, effectiveModels: { "story-architect": "missing:story" as never }, jobModels: { "story-architect": "claude-haiku-5-5" }, providers });
+    expect(picked.find((t) => t.id === "story")?.model).toBe("claude-haiku-5-5");
     const mixed = routingView({ routing: { tasks: {} }, roleModels: { "scene-critic": "claude-opus-5-5" }, providers });
     expect(mixed.find((t) => t.id === "frame-review")).toMatchObject({ mixed: true, model: null });
   });

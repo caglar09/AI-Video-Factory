@@ -1,4 +1,7 @@
 import {
+  AGENT_ROLES,
+  resolveBareChatModel,
+  tierModel,
   cleanAcpSettings,
   cleanModelSettings,
   cleanRouting,
@@ -6,6 +9,8 @@ import {
   msg,
   type Capability,
   llmFallbacks,
+  llmFallbackAllowed,
+  MODEL_TASKS,
   missingLlmTasks,
   MISSING_MODEL_PREFIX,
   routedModels,
@@ -124,14 +129,35 @@ export async function loadAgentSettings(
     loadAcpSettings(store),
     resolveEffectiveOpenAiProviders({ store, ...options }),
   ]);
-  const roleModels = cleanModelSettings(await getJson(store, MODELS_KEY), backends, providers);
+  const rawRoleModels = await getJson(store, MODELS_KEY);
+  const savedRoleModels = cleanModelSettings(rawRoleModels);
+  const roleModels = cleanModelSettings(rawRoleModels, backends, providers);
   const stored = await readRouting(store);
   const routing = cleanRouting(stored, { acp: backends, openaiProviders: providers });
+  const savedRouting = cleanRouting(stored);
+  const paidOn = MODEL_TASKS.every((task) => {
+    const route = savedRouting.tasks[task.id];
+    return route?.models.length ? route.allowPaidFallback : task.kind !== "media" || route?.autoPaidFallback === true;
+  });
   const models: Partial<Record<AgentRole, string>> = { ...routedModels(routing, roleModels) };
   // Görevin yazılı modellerinin hepsi silinmişse varsayılan modele düşülmez: o ajan çağrısı açık hata verir.
   for (const id of missingLlmTasks(stored, routing)) {
     // Liste yalnız LLM görevlerinden oluşur.
     for (const role of (taskById(id) as Extract<ModelTask, { kind: "llm" }>).roles) if (!Object.hasOwn(roleModels, role)) models[role] = `${MISSING_MODEL_PREFIX}${id}`;
+  }
+  const fallbacks = llmFallbacks(routing, providers);
+  // Bağlantısı kopan ajan seçiminin yerine görevdeki ücretli model izinsiz geçmez.
+  for (const task of MODEL_TASKS) {
+    if (task.kind !== "llm") continue;
+    const route = routing.tasks[task.id];
+    if (route?.allowPaidFallback || (!savedRouting.tasks[task.id] && paidOn)) continue;
+    for (const role of task.roles) {
+      if (!savedRoleModels[role] || roleModels[role]) continue;
+      // Yazılı sırası olmayan görev eskisi gibi seviye varsayılanıyla çalışır; yalnız o varsayılan ücretliyse (YS_MODEL_*) durur.
+      if (!savedRouting.tasks[task.id] && llmFallbackAllowed(resolveBareChatModel(tierModel(AGENT_ROLES[role]), providers), providers)) continue;
+      models[role] = route?.models.find((model) => llmFallbackAllowed(model, providers)) as ModelSettings[AgentRole] ?? `${MISSING_MODEL_PREFIX}${task.id}`;
+      if (fallbacks[role]) fallbacks[role] = fallbacks[role].filter((model) => model !== models[role]);
+    }
   }
   return {
     models: models as ModelSettings,
@@ -139,7 +165,7 @@ export async function loadAgentSettings(
     acp: backends,
     openaiProviders: providers,
     routing,
-    fallbacks: llmFallbacks(routing, providers),
+    fallbacks,
   };
 }
 

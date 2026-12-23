@@ -72,22 +72,15 @@ export function modelLabel(data: RoutingSummary, task: ModelTask, id: string, ow
   return plain ? group : `${name} (${group})`;
 }
 
-export type ModelMark = "offline" | "unknown" | "paid" | "blocked" | "promoted";
+export type ModelMark = "offline" | "unknown" | "paid" | "blocked" | "unknownBlocked";
 
-/**
- * Sıradaki modelin yanındaki not; `ahead` sırada ondan önce gelenlerdir. Fiyat bildirmeyen servis ücretli sayılmaz;
- * kapalıyken yalnız ücretli yedek atlanır. Yazı işinde önündekilerin hiçbiri bağlı değilse çalışma bu modeli asıl yapar
- * (`cleanRouting` onları düşürür), yedek izni kapalı olsa da para harcar: bu ayrıca söylenir.
- */
+/** Yedekte ücretli gibi fiyatı bilinmeyen servis de izin gerektirir; `ahead` sırada ondan öncekilerdir. */
 export function markOf(data: RoutingSummary, task: ModelTask, id: string, allowPaid: boolean, ahead: readonly string[] = []): ModelMark | undefined {
   if (!isConnected(data, task, id)) return "offline";
   const billing = optionsOf(data, task).find((o) => o.id === id)?.billing;
-  if (billing === "unknown") return "unknown";
+  if (billing === "unknown") return ahead.length > 0 && !allowPaid ? "unknownBlocked" : "unknown";
   if (billing !== "paid") return undefined;
-  if (!ahead.length || allowPaid) return "paid";
-  // Çalışma görüntü okuma şartına bakmadan düşürür; bu yüzden süzülmemiş listeye bakılır.
-  const gone = (m: string) => !isClaudeModel(m) && !data.llmOptions.some((o) => o.id === m);
-  return task.kind === "llm" && ahead.every(gone) ? "promoted" : "blocked";
+  return !ahead.length || allowPaid ? "paid" : "blocked";
 }
 
 export type PaidState = "on" | "off" | "mixed";

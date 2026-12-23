@@ -21,7 +21,7 @@ import {
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import type { CostLedger } from "./ledger.ts";
 import { billing, priceKnown } from "./pricing.ts";
-import { billingOfAdapter, HealthTracker, noCandidateReason, paidFallbackBlocked, rankProviders, withJobFallbacks, type RankedProvider, type RouteChoice, type RoutePolicy } from "./router.ts";
+import { billingOfAdapter, HealthTracker, noCandidateReason, noCandidateText, paidFallbackBlocked, rankProviders, taskNameOf, withJobFallbacks, type RankedProvider, type RouteChoice, type RoutePolicy } from "./router.ts";
 import { ContentRejectedError, SubmittedJobError, type GenerationRequest, type ProviderAdapter, type Quota } from "./types.ts";
 
 export class NoProviderError extends LocalizedError {}
@@ -60,8 +60,9 @@ function failureList(failures: Failure[], join: "gw.join.pipe" | "gw.join.semi")
 }
 
 export class AllProvidersFailedError extends LocalizedError {
-  constructor(readonly failures: Failure[], paidFallbackOff = false) {
-    super(msg(paidFallbackOff ? "gw.allFailed.paidOff" : "gw.allFailed", { list: failureList(failures, "gw.join.pipe") }));
+  constructor(readonly failures: Failure[], paidFallbackOffTask?: string) {
+    const list = failureList(failures, "gw.join.pipe");
+    super(paidFallbackOffTask ? msg("gw.allFailed.paidOff", { task: paidFallbackOffTask, list }) : msg("gw.allFailed", { list }));
   }
 }
 
@@ -338,7 +339,7 @@ export class MediaGateway {
       throw new NoProviderError(
         reason === "noProvider"
           ? msg("gw.noProvider", { capability: req.capability, quality: req.quality, tier: policy.tier })
-          : msg(`gw.${reason}`),
+          : noCandidateText(reason, req.capability),
       );
     }
 
@@ -573,6 +574,9 @@ export class MediaGateway {
       );
     }
     // Ücretsiz seçenekler düştü ve ücretli yedek ayar yüzünden hiç denenmediyse kullanıcı bunu bilsin.
-    throw new AllProvidersFailedError(failures, paidFallbackBlocked(this.opts.providers, req, policy, route));
+    throw new AllProvidersFailedError(
+      failures,
+      paidFallbackBlocked(this.opts.providers, req, policy, route) ? taskNameOf(req.capability) : undefined,
+    );
   }
 }

@@ -1,5 +1,5 @@
 import { DRAFT_REVIEW, MISSING_MODEL_PREFIX, modelFor, msg, parseAcpChoice, SET_PIECES, type AgentRole, type Capability, type CostRequest, type ModelSettings, type Msg, type Text } from "@ys/core";
-import { applyRoute, billing, noCandidateReason, priceKnown, rankProviders, withJobFallbacks, type GenerationRequest, type MediaGateway, type ProviderAdapter, type RouteChoice, type RoutePolicy } from "@ys/media-gateway";
+import { applyRoute, billing, noCandidateReason, noCandidateText, priceKnown, rankProviders, withJobFallbacks, type GenerationRequest, type MediaGateway, type ProviderAdapter, type RouteChoice, type RoutePolicy } from "@ys/media-gateway";
 import { gateBefore, isApproved, motionModeOf, shotInsert, STAGES, type EpisodeState, type MotionMode, type Stage } from "./state.ts";
 import { clipsNeedOwnApproval } from "./cost-approval.ts";
 import { SHORT } from "./short.ts";
@@ -186,7 +186,7 @@ export function quoteRequest(
         ? undefined
         : reason === "noProvider"
           ? msg("cost.noProvider", { capability: req.capability })
-          : msg(`gw.${reason}`),
+          : noCandidateText(reason, req.capability),
   };
 }
 
@@ -207,7 +207,12 @@ function agentPrice(
   models: ModelSettings | undefined,
   roles: readonly AgentRole[],
   claudeUsd: number,
-): { providerId: string; costUsd: number } {
+): { providerId?: string; costUsd: number; priceKnown?: false; reason?: Msg } {
+  const missing = roles.find((role) => modelFor(role, "", models).startsWith(MISSING_MODEL_PREFIX));
+  if (missing) {
+    const task = modelFor(missing, "", models).slice(MISSING_MODEL_PREFIX.length);
+    return { costUsd: 0, priceKnown: false, reason: msg("agent.routingMissing", { agent: missing, task }) };
+  }
   const selected = roles.map((role) => modelFor(role, "", models)).filter((m) => m && !m.startsWith(MISSING_MODEL_PREFIX));
   const backends = roles.map((r) => acpBackend(models, r));
   if (backends.every(Boolean)) {
@@ -307,7 +312,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     );
     const locAgent = agentPrice(models, ["vector-designer:background"], locs * withReality(VECTOR.backgroundUsd));
     const conceptAgent =
-      charAgent.costUsd === 0 && locAgent.costUsd === 0
+      charAgent.priceKnown === false ? charAgent : locAgent.priceKnown === false ? locAgent : charAgent.costUsd === 0 && locAgent.costUsd === 0
         ? agentPrice(models, ["vector-designer:character", "vector-designer:background"], 0)
         : { providerId: "claude", costUsd: charAgent.costUsd + locAgent.costUsd };
     add({

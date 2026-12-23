@@ -48,7 +48,7 @@ async function summary(): Promise<RoutingSummary> {
     roleModels,
     llmOptions,
     mediaOptions,
-    tasks: routingView({ routing: settings.routing, roleModels: settings.roleModels, openaiProviders: settings.openaiProviders, providers }),
+    tasks: routingView({ routing: settings.routing, roleModels: settings.roleModels, effectiveModels: settings.models, openaiProviders: settings.openaiProviders, providers }),
     claude,
     backends: settings.acp,
   };

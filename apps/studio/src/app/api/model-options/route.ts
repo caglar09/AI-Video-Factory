@@ -4,6 +4,7 @@ import {
   AGENT_ROLES,
   Capability,
   formatText,
+  MISSING_MODEL_PREFIX,
   MODEL_CHOICES,
   modelFor,
   msg,
@@ -48,11 +49,11 @@ export async function GET(req: Request) {
     });
     const agentOptions = modelsFor(catalogView, "llm").map((m) => ({ value: m.id, label: m.name, group: m.providerLabel }));
     const providerLabels = Object.fromEntries(catalogView.models.map((m) => [m.id, { name: m.name, group: m.providerLabel }]));
+    // "Kullanılabilir model yok" iç işareti ekrana model adı olarak çıkmaz.
     const effectiveDefaults = Object.fromEntries(
-      (Object.keys(AGENT_ROLES) as AgentRole[]).map((role) => [
-        role,
-        resolveBareChatModel(modelFor(role, tierModel(AGENT_ROLES[role]), agentSettings.models), agentSettings.openaiProviders),
-      ]),
+      (Object.keys(AGENT_ROLES) as AgentRole[])
+        .map((role) => [role, resolveBareChatModel(modelFor(role, tierModel(AGENT_ROLES[role]), agentSettings.models), agentSettings.openaiProviders)] as const)
+        .filter(([, model]) => !model.startsWith(MISSING_MODEL_PREFIX)),
     );
 
     return Response.json({

@@ -27,13 +27,16 @@ export const GATEWAY_MESSAGES = {
     en: "Episode {episode} would exceed its budget cap; approval needed (failed: {list})",
   },
   "gw.allFailed.paidOff": {
-    tr: "Ücretsiz seçenekler bitti. Ücretli yedek kapalı ({list})",
-    en: "Free options are used up. Paid fallback is off ({list})",
+    tr: "{task} görevi: ücretsiz seçenekler bitti. Ücretli yedek kapalı; fiyat bildirmeyenler de denenmez. Servisi düzeltin, sırayı değiştirin ya da ücretli yedekleri açın ({list})",
+    en: "Task {task}: free options are used up. Paid fallback is off; services with no reported price are skipped too. Fix the service, change the order, or enable paid fallbacks ({list})",
   },
-  "gw.paidFallbackOff": { tr: "Ücretsiz seçenekler bitti. Ücretli yedek kapalı", en: "Free options are used up. Paid fallback is off" },
+  "gw.paidFallbackOff": {
+    tr: "{task} görevi: kullanılabilir ücretsiz veya abonelikli servis yok. Ücretli yedek kapalı; fiyat bildirmeyenler de denenmez. Servisi bağlayın, sırayı değiştirin ya da ücretli yedekleri açın.",
+    en: "Task {task}: no free or subscription service is available. Paid fallback is off; services with no reported price are skipped too. Connect a service, change the order, or enable paid fallbacks.",
+  },
   "gw.noSelected": {
-    tr: "Seçtiğin servislerin hiçbiri bağlı değil. Bağlantılarda düzelt.",
-    en: "None of the services you chose is connected. Fix it in Connections.",
+    tr: "{task} görevi: seçtiğin servislerin hiçbiri bağlı değil. Bağlantılarda düzelt ya da sırayı değiştir.",
+    en: "Task {task}: none of the services you chose is connected. Fix it in Connections or change the order.",
   },
   "gw.costApproval": {
     tr: "{provider} ücretli (yaklaşık {usd}). Harcama onayı ya da sınırı olmadan çağrılmaz.",
@@ -163,8 +166,8 @@ export const GATEWAY_MESSAGES = {
   "agent.openaiMissing": { tr: "{agent}: OpenAI uyumlu sağlayıcı \"{instance}\" veya modeli \"{model}\" tanımlı/etkin değil", en: "{agent}: OpenAI-compatible provider \"{instance}\" or model \"{model}\" is not configured or enabled" },
   "agent.acpNoImages": { tr: "{agent}: {backend} görsel kabul etmiyor; bu ajan için görsel alan bir model seçin", en: "{agent}: {backend} does not accept images; pick a model that does for this agent" },
   "agent.routingMissing": {
-    tr: "{agent}: görev modelleri listesindeki modellerin hiçbiri bağlı değil. Bağlantılarda düzelt.",
-    en: "{agent}: none of the models listed for this task is connected. Fix it in Connections.",
+    tr: "{agent} ({task} görevi): kullanılabilir ücretsiz veya abonelikli model yok. Modeli bağlayın, sırayı değiştirin ya da ücretli yedekleri açın.",
+    en: "{agent} (task {task}): no free or subscription model is available. Connect a model, change the order, or enable paid fallbacks.",
   },
   "agent.modelOverrideInvalid": { tr: "{agent}: seçilen ajan modeli katalogda izinli değil", en: "{agent}: selected agent model is not allowed by the catalog" },
   "agent.acpStop": { tr: "{agent}: ACP turu bitmeden durdu ({reason})", en: "{agent}: the ACP turn stopped early ({reason})" },

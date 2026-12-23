@@ -60,7 +60,7 @@ function useTexts(data: RoutingSummary) {
 function Mark({ mark }: { mark: ModelMark | undefined }) {
   const { t } = useI18n();
   if (!mark) return null;
-  return <span data-part="not" className={`text-[12px]/[17px] ${mark === "offline" || mark === "blocked" || mark === "promoted" ? "text-kit-red" : "text-kit-soft"}`}>{` · ${t(`routing.mark.${mark}`)}`}</span>;
+  return <span data-part="not" className={`text-[12px]/[17px] ${mark === "offline" || mark === "blocked" || mark === "unknownBlocked" ? "text-kit-red" : "text-kit-soft"}`}>{` · ${t(`routing.mark.${mark}`)}`}</span>;
 }
 
 /** Seçenekler servis başlıkları altında. */

@@ -96,7 +96,7 @@ describe("Görev modelleri ekranı", () => {
     expect(document.querySelectorAll("tr[data-task]")).toHaveLength(MODEL_TASKS.length);
     expect(row("story").textContent).toContain(`x (gone) · ${tr("routing.mark.offline")}`);
     // Asıl model bağlı değil: çalışma ilk bağlı yedeği asıl yapar, ücretliyse bile ("kapalı" denemez).
-    expect(row("story").textContent).toContain(`big (Cloud) · ${tr("routing.mark.promoted")}`);
+    expect(row("story").textContent).toContain(`big (Cloud) · ${tr("routing.mark.blocked")}`);
     expect(row("image").textContent).toContain(`sd (OmniRoute) · ${tr("routing.mark.unknown")}`);
     expect(row("image").textContent).toContain(`gone (codex) · ${tr("routing.mark.offline")}`);
     expect(row("image").textContent).toContain(`flux (fal.ai) · ${tr("routing.mark.blocked")}`);
@@ -375,14 +375,20 @@ describe("Görev modelleri hesapları", () => {
     expect(markOf(data, task("image"), "local:img", false, ["a"])).toBeUndefined();
     delete data.mediaOptions.clip;
     expect(markOf(data, task("clip"), "fal:kling", false)).toBe("offline");
-    // Yazı işinde önünde bağlı model varsa ücretli yedek kapalıdır; yoksa asıl yerine çalışır. Medyada hep kapalıdır.
+    // Bağlı olmayan ana model ücretli veya fiyatı bilinmeyen yedeği etkinleştirmez.
     const paid = "openai:cloud:big";
     expect(markOf(data, task("story"), paid, false, ["acp:gone:x", "claude-old-1"])).toBe("blocked");
-    expect(markOf(data, task("story"), paid, false, ["acp:gone:x"])).toBe("promoted");
+    expect(markOf(data, task("story"), paid, false, ["acp:gone:x"])).toBe("blocked");
     expect(markOf(data, task("story"), paid, true, ["acp:gone:x"])).toBe("paid");
+    expect(markOf(data, task("story"), "openai:omni:gpt", false, ["acp:gone:x"])).toBe("unknownBlocked");
+    expect(markOf(data, task("story"), "openai:omni:gpt", true, ["acp:gone:x"])).toBe("unknown");
     // Resim okuyamayan bağlı model çalışmada listeden düşmez: ardındaki yedek hâlâ yedektir.
     expect(markOf(data, task("cast"), paid, false, ["acp:agy:g1"])).toBe("blocked");
     expect(markOf(data, task("image"), "fal:img", false, ["codex:gone"])).toBe("blocked");
+    const unknown = data.mediaOptions.image!.find((o) => o.billing === "unknown")!.id;
+    expect(markOf(data, task("image"), unknown, false, ["codex:gone"])).toBe("unknownBlocked");
+    expect(markOf(data, task("image"), unknown, false)).toBe("unknown");
+    expect(markOf(data, task("image"), unknown, true, ["codex:gone"])).toBe("unknown");
   });
 });
 
@@ -394,6 +400,15 @@ describe("ToolFlow", () => {
     expect(screen.getByText("Videoyu oluşturma")).toBeTruthy();
     expect(screen.getAllByText("yerel kod, model gerekmez").length).toBeGreaterThan(0);
     expect(screen.getAllByText(/farklı modeller kullanıyor/).length).toBeGreaterThan(0);
+  });
+
+  it("görevde model yoksa iç işaret yerine açıklama gösterir", async () => {
+    const data = base();
+    data.tasks[0]!.model = "missing:story";
+    vi.stubGlobal("fetch", vi.fn(async () => json(data)));
+    renderIn(<ToolFlow tool="video" />);
+    expect(await screen.findByText(tr("route.unavailable"))).toBeTruthy();
+    expect(screen.queryByText("missing:story")).toBeNull();
   });
 
   it("keeps steps readable when the models cannot be loaded", async () => {

@@ -1,7 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AGY_BACKEND } from "@ys/core";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 import type { ProviderAdapter } from "@ys/media-gateway";
@@ -64,6 +64,30 @@ describe("görev yönlendirme ayarları", () => {
     const settings = await loadAgentSettings(store);
     expect(settings.models.screenwriter).toBe("missing:script");
     expect(settings.models["script-doctor"]).toBe("claude-opus-5-5");
+  });
+
+  it("bağlantısız ajan seçimi görevdeki ücretli modeli yükseltmez", async () => {
+    const store = tempStore();
+    const provider = { id: "paid", label: "Paid", baseUrl: "https://api.groq.com/openai", enabled: true, capabilities: { chat: true }, models: { chat: ["m"] }, billing: { kind: "paid", chatInputPer1M: 1, chatOutputPer1M: 1 } };
+    const options = { baseEnv: { YS_OPENAI_PROVIDERS: JSON.stringify([provider]) }, dotenv: {} };
+    await saveModelSettings(store, { screenwriter: "acp:gone:x" }, { ...options, keepUnavailable: true });
+    // Yazılı sıra yoksa bağlı olmayan seçim eskisi gibi abonelikli varsayılana döner (işaret yazılmaz).
+    expect((await loadAgentSettings(store, options)).models.screenwriter).toBeUndefined();
+    // Seviye varsayılanı ortam değişkeniyle ücretli modele çevrilmişse o da izinsiz yedek olmaz.
+    vi.stubEnv("YS_MODEL_CREATIVE", "m");
+    expect((await loadAgentSettings(store, options)).models.screenwriter).toBe("missing:script");
+    vi.unstubAllEnvs();
+    await saveRoutingSettings(store, { tasks: { script: { models: ["openai:paid:m", "claude-haiku-5-5"], allowPaidFallback: false } } });
+    const selected = await loadAgentSettings(store, options);
+    expect(selected.models.screenwriter).toBe("claude-haiku-5-5");
+    expect(selected.fallbacks.screenwriter).toEqual([]);
+    await saveRoutingSettings(store, { tasks: { script: { models: ["openai:paid:m"], allowPaidFallback: false } } });
+    expect((await loadAgentSettings(store, options)).models.screenwriter).toBe("missing:script");
+    await saveRoutingSettings(store, { tasks: { script: { models: ["openai:paid:m"], allowPaidFallback: true } } });
+    expect((await loadAgentSettings(store, options)).models.screenwriter).toBe("openai:paid:m");
+    const media = ["image", "image-ref", "speech", "transcribe", "clip"];
+    await saveRoutingSettings(store, { tasks: Object.fromEntries(media.map((id) => [id, { models: [], allowPaidFallback: false, autoPaidFallback: true }])) });
+    expect((await loadAgentSettings(store, options)).models.screenwriter).toBeUndefined();
   });
 
   it("medya yönlendirme kancası sırayı okur; ayar okunamazsa açık hata verir", async () => {
