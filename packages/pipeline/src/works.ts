@@ -798,12 +798,16 @@ export function summarizeProject(
     if (episode?.thumbnail) pictures.push({ key: episode.thumbnail, episodeId: episode.id, ...(episode.title ? { title: episode.title } : {}), at: episode.render?.at ?? episode.createdAt });
   }
 
+  // Bir karakterin birçok resmi vardır: karakter sayacı resimleri değil karakterleri sayar. Kimliği olmayan eski kayıt işine göre sayılır.
+  const characters = new Set<string>();
   for (const item of projectGallery) {
-    byKind[item.source.kind].outputs++;
+    if (item.source.kind === "character") for (const id of item.characterIds.length ? item.characterIds : [`work:${item.source.workId}`]) characters.add(id);
+    else byKind[item.source.kind].outputs++;
     totalOutputs++;
     considerOutput(item.createdAt);
     if (isPicture(item)) pictures.push({ key: item.key, id: item.id, ...(item.title ? { title: item.title } : {}), at: item.createdAt });
   }
+  byKind.character.outputs = characters.size;
   const images = pictures.sort((a, b) => b.at.localeCompare(a.at)).slice(0, PROJECT_IMAGES).map(({ at: _at, ...image }) => image);
   const coverItem = project.cover ? projectGallery.find((item) => item.id === project.cover && isPicture(item)) : undefined;
 
