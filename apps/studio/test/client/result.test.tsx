@@ -267,7 +267,7 @@ describe("oyun varlığı hâli", () => {
   });
 
   it("offers only this picture without a sheet or a job", () => {
-    renderIn(<ResultView data={game({ work: undefined, game: { sheet: false, zip: [], running: false, tiles: [{ id: "item-1", key: KEY, title: "Altın", media: "image", review: false }, { id: "t2", key: KEY, title: "İksir", media: "image", review: true }] } })} now={NOW} ask={false} />);
+    renderIn(<ResultView data={game({ work: undefined, game: { sheet: false, preview: true, zip: [], running: false, tiles: [{ id: "item-1", key: KEY, title: "Altın", media: "image", review: false }, { id: "t2", key: KEY, title: "İksir", media: "image", review: true }] } })} now={NOW} ask={false} />);
     fireEvent.click(screen.getByRole("button", { name: tr("result.game.download") }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([tr("result.game.this")]);
     expect(screen.queryByRole("link", { name: new RegExp(tr("result.action.again")) })).toBeNull();
