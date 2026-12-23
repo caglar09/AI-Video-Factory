@@ -672,7 +672,7 @@ describe("ProjectDefaults", () => {
   it("saves each change immediately and restores the previous value on error", async () => {
     const api = vi.fn(async () => json({ project: { id: "p1" } }));
     vi.stubGlobal("fetch", api);
-    renderIn(<ProjectDefaults projectId="p1" stylePackId="flat-explainer" characterIds={["mira"]} characters={[{ id: "mira", name: "Mira" }]} />);
+    renderIn(<ProjectDefaults projectId="p1" stylePackId="flat-explainer" characterIds={["mira"]} characters={[{ id: "mira", name: "Mira", status: "ready", image: "gallery/mira.png" }]} />);
     const styleRow = within(screen.getByRole("group", { name: "Varsayılan stil" }));
     fireEvent.click(styleRow.getByRole("button", { name: "Değiştir" }));
     fireEvent.click(screen.getByRole("button", { name: "Stilsiz devam et" }));
@@ -680,9 +680,7 @@ describe("ProjectDefaults", () => {
     expect(styleRow.getByText("Stil yok")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Kaydet" })).toBeNull();
     expect(screen.getByRole("status").textContent).toBe("Proje varsayılanları kaydedildi.");
-    const characterSet = screen.getByLabelText("Varsayılan karakter seti") as HTMLSelectElement;
-    characterSet.options[0]!.selected = false;
-    fireEvent.change(characterSet);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Mira" }));
     await waitFor(() => expect(api).toHaveBeenLastCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify({ defaultCharacterIds: [] }) })));
     fireEvent.change(screen.getByLabelText("Dil"), { target: { value: "en" } });
     await waitFor(() => expect(api).toHaveBeenLastCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify({ defaults: { lang: "en" } }) })));
@@ -696,6 +694,24 @@ describe("ProjectDefaults", () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw "offline"; }));
     fireEvent.change(screen.getByLabelText("Dil"), { target: { value: "tr" } });
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("İşlem başarısız"));
+  });
+
+  it("selects the character the user just built and drops it from the address", async () => {
+    const api = vi.fn(async () => json({}));
+    vi.stubGlobal("fetch", api);
+    const replace = vi.spyOn(window.history, "replaceState");
+    const characters = [{ id: "mira", name: "Mira", status: "half" as const }, { id: "ali", name: "Ali", status: "drawn" as const }];
+    renderIn(<ProjectDefaults projectId="p1" characterIds={["ali"]} picked="mira" characters={characters} />);
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify({ defaultCharacterIds: ["ali", "mira"] }) })));
+    expect(replace).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Ali" }));
+    await waitFor(() => expect(api).toHaveBeenLastCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify({ defaultCharacterIds: ["mira"] }) })));
+    cleanup();
+    api.mockClear();
+    renderIn(<ProjectDefaults projectId="p1" characterIds={["mira"]} picked="mira" characters={characters} />);
+    renderIn(<ProjectDefaults projectId="p1" picked="ghost" characters={characters} />);
+    expect(api).not.toHaveBeenCalled();
+    replace.mockRestore();
   });
 
   it("serializes rapid changes and keeps the latest choice when an earlier save fails", async () => {

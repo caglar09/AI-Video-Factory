@@ -1,7 +1,8 @@
 import { WORK_KINDS, type WorkKindId } from "@ys/core";
 import { listCustomStyles, loadStyleSamples } from "@ys/pipeline/light";
 import { notFound } from "next/navigation";
-import { projectNextStep } from "../../../lib/project-next-step";
+import { getI18n } from "../../../lib/locale";
+import { loadProjectScreen } from "../../../lib/project-screen";
 import { loadProjectDetail } from "../../../lib/projects";
 import { store } from "../../../lib/server";
 import { AutoRefresh } from "../../auto-refresh";
@@ -15,7 +16,8 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
   if (query?.view === "library") return ProjectTabPage({ params: Promise.resolve({ id, tab: "library" }), searchParams });
   const [detail, samples, styles] = await Promise.all([loadProjectDetail(id).catch(() => null), loadStyleSamples(store()), listCustomStyles(store())]);
   if (!detail) notFound();
-  const next = await projectNextStep(detail);
+  const { locale } = await getI18n();
+  const { characters, next } = await loadProjectScreen(detail, locale);
   const kind = WORK_KINDS.find((item) => item === query?.kind) as WorkKindId | undefined;
-  return <>{detail.summary.running > 0 && <AutoRefresh everyMs={4000} />}<ProjectView detail={detail} initialKind={kind} next={next} samples={samples} customs={styles.map(({ id, recipe }) => ({ id, name: recipe.name, palette: recipe.palette, realistic: recipe.realistic }))} /></>;
+  return <>{detail.summary.running > 0 && <AutoRefresh everyMs={4000} />}<ProjectView detail={detail} initialKind={kind} next={next} characters={characters} picked={query?.characterId} samples={samples} customs={styles.map(({ id, recipe }) => ({ id, name: recipe.name, palette: recipe.palette, realistic: recipe.realistic }))} /></>;
 }

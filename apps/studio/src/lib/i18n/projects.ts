@@ -3,6 +3,10 @@
 export const projectsTr = {
   "projects.defaults.inherit": "Uygulama varsayılanı",
   "projects.defaults.auto": "Değişiklikler kendiliğinden kaydedilir",
+  "projects.detail.character.ready": "Görünümleri hazır",
+  "projects.detail.character.half": "Görünümleri yarım",
+  "projects.detail.character.drawn": "Yalnız çizgi videoda",
+  "projects.detail.character.none": "Görünümü yok",
   "projects.detail.all": "Hepsi",
   "projects.detail.pending": "Seni bekleyenler",
   "projects.detail.next.first": "İlk videonu yaz",
@@ -121,6 +125,10 @@ export const projectsTr = {
 };
 
 export const projectsEn: Record<keyof typeof projectsTr, string> = {
+  "projects.detail.character.ready": "Looks are ready",
+  "projects.detail.character.half": "Looks are unfinished",
+  "projects.detail.character.drawn": "Drawn videos only",
+  "projects.detail.character.none": "No look yet",
   "projects.detail.all": "All",
   "projects.detail.pending": "Waiting for you",
   "projects.detail.next.first": "Write your first video",

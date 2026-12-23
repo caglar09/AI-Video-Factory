@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { customStyleIdOf, STYLE_AUTO, STYLE_CUSTOM } from "@ys/core/styles";
 import type { VideoProjectDefaults } from "@ys/core";
 import { VIDEO_LANGS } from "../../studio/video-values";
@@ -8,12 +8,14 @@ import { VOICES } from "../../../lib/voices";
 import { StilSatiri, type CustomStyleOption, type StyleSamples } from "../../../ui/kit/style-picker";
 import { useI18n } from "../../locale-provider";
 
-interface Character { id: string; name: string }
+import type { ProjectCharacter } from "../../../lib/project-screen";
+
+type Character = Pick<ProjectCharacter, "id" | "name" | "image" | "status">;
 type Values = { style: string; characters: string[]; lang: string; voiceId: string; aspect: string; look: string };
 type Field = keyof Values;
 
-export function ProjectDefaults({ projectId, stylePackId, characterIds, characters, samples, defaults, customs }: {
-  projectId: string; stylePackId?: string; characterIds?: string[]; characters: Character[]; samples?: StyleSamples; defaults?: VideoProjectDefaults; customs?: readonly CustomStyleOption[];
+export function ProjectDefaults({ projectId, stylePackId, characterIds, characters, picked, samples, defaults, customs }: {
+  projectId: string; stylePackId?: string; characterIds?: string[]; characters: Character[]; picked?: string; samples?: StyleSamples; defaults?: VideoProjectDefaults; customs?: readonly CustomStyleOption[];
 }) {
   const { t, locale } = useI18n();
   const initial: Values = { style: stylePackId ?? "", characters: characterIds ?? [], lang: defaults?.lang ?? "", voiceId: defaults?.voiceId ?? "__unset", aspect: defaults?.aspect ?? "", look: defaults?.look ?? "" };
@@ -49,12 +51,27 @@ export function ProjectDefaults({ projectId, stylePackId, characterIds, characte
       }
     });
   }
+  // Karakter kurmadan dönüş (§7.8): adresteki karakter bir kez seçilir, sorgu silinir ki yenileme geri seçmesin.
+  const applied = useRef(false);
+  useEffect(() => {
+    if (applied.current || !picked || !characters.some((character) => character.id === picked)) return;
+    applied.current = true;
+    window.history.replaceState(null, "", window.location.pathname);
+    if (!current.current.characters.includes(picked)) change("characters", [...current.current.characters, picked]);
+  });
+  const toggle = (id: string) => change("characters", current.current.characters.includes(id) ? current.current.characters.filter((other) => other !== id) : [...current.current.characters, id]);
   const names = new Intl.DisplayNames([locale], { type: "language" });
   const fieldClass = "field min-h-11";
   return <section className="card grid gap-3" aria-label={t("projects.defaults.title")}>
     <h2 className="font-semibold">{t("projects.defaults.title")}</h2>
     <div role="group" aria-label={t("projects.defaults.style")}><span className="label">{t("projects.defaults.style")}</span><StilSatiri value={{ stylePack: customStyleIdOf(values.style) ? STYLE_CUSTOM : values.style || STYLE_AUTO, customStyleId: customStyleIdOf(values.style) }} customs={customs} onChange={(pick) => change("style", pick.stylePack === STYLE_CUSTOM && pick.customStyleId ? `custom:${pick.customStyleId}` : pick.stylePack === STYLE_AUTO ? "" : pick.stylePack)} allowNone title={t("tools.style.projectTitle")} sub={t("tools.style.projectSub")} samples={samples} /></div>
-    <div><label className="label" htmlFor="project-default-characters">{t("projects.defaults.characters")}</label><select id="project-default-characters" multiple className="field min-h-24" value={values.characters} onChange={(event) => change("characters", Array.from(event.currentTarget.selectedOptions, (option) => option.value))}>{characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}</select></div>
+    <fieldset className="grid gap-2"><legend className="label">{t("projects.defaults.characters")}</legend>
+      {characters.map((character) => <label key={character.id} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-2 ${values.characters.includes(character.id) ? "border-kit-accent bg-kit-selected" : "border-kit-line"}`}>
+        {character.image ? <img className="size-11 flex-none rounded-lg object-cover" src={`/api/assets/${character.image}`} alt="" /> : <span className="size-11 flex-none rounded-lg bg-kit-field" />}
+        <span className="min-w-0 flex-1"><span className="block truncate font-medium">{character.name}</span><span className="block truncate text-kit-tiny text-kit-soft">{t(`projects.detail.character.${character.status}`)}</span></span>
+        <input type="checkbox" aria-label={character.name} checked={values.characters.includes(character.id)} onChange={() => toggle(character.id)} />
+      </label>)}
+    </fieldset>
     <div className="grid grid-cols-2 gap-2">
       <label className="grid gap-1"><span>{t("video-panel.lang")}</span><select className={fieldClass} value={values.lang} onChange={(e) => change("lang", e.target.value)}><option value="">{t("projects.defaults.inherit")}</option>{VIDEO_LANGS.map((lang) => <option key={lang} value={lang}>{names.of(lang)}</option>)}</select></label>
       <label className="grid gap-1"><span>{t("video-panel.voice")}</span><select className={fieldClass} value={values.voiceId} onChange={(e) => change("voiceId", e.target.value)}><option value="__unset">{t("projects.defaults.inherit")}</option>{VOICES.map((voice) => <option key={voice.id} value={voice.id}>{t(voice.label)}</option>)}</select></label>

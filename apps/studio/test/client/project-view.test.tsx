@@ -53,3 +53,24 @@ it("renders English labels and an actionable next step", () => {
   expect(screen.getByRole("link", { name: /Write your first video/ }).getAttribute("href")).toBe("/?tool=video&project=p1");
   expect(screen.getByRole("button", { name: /All 0/ })).toBeTruthy();
 });
+
+it("shows one card per project character and counts characters, not their pictures", () => {
+  const looks = [
+    { id: "mira", name: "Mira", image: "gallery/mira.png", looks: ["gallery/a.png", "gallery/b.png"], status: "half" as const, state: "incomplete" as const, member: true },
+    { id: "ali", name: "Ali", image: "gallery/ali.png", looks: [], status: "ready" as const, state: "ready" as const, member: true },
+    { id: "can", name: "Can", looks: [], status: "none" as const, state: "none" as const, member: true },
+    { id: "ece", name: "Ece", looks: [], status: "drawn" as const, state: "none" as const, member: false },
+  ];
+  const picture = { id: "c1", title: "Sol görünüm", key: "gallery/a.png", media: "image", createdAt: "2026-12-01T00:00:00Z", source: { kind: "character", projectId: "p1", workId: "w2" } };
+  const data = { ...detail, gallery: [...detail.gallery, picture], works: [{ ...detail.works[0]!, status: { status: "waiting", gate: "main" } }] } as unknown as ProjectDetail;
+  const { container } = renderIn(<ProjectView detail={data} characters={looks} />);
+  expect(screen.queryByText("Sol görünüm")).toBeNull();
+  expect(screen.getByRole("button", { name: /Karakter 3/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Hepsi 5/ })).toBeTruthy();
+  const cards = container.querySelectorAll("[data-part=karakter-karti]");
+  expect([...cards].map((card) => card.getAttribute("href"))).toEqual(["/characters/mira", "/characters/ali", "/characters/can"]);
+  expect(cards[0]!.querySelectorAll("img")).toHaveLength(2);
+  expect(screen.getByRole("link", { name: /Hikâye/ }).textContent).toContain("Sonuçlara bakmanı bekliyor");
+  fireEvent.click(screen.getByRole("button", { name: /Karakter 3/ }));
+  expect(screen.queryByRole("link", { name: /Hikâye/ })).toBeNull();
+});
