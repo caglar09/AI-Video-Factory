@@ -23,6 +23,7 @@ import { connectionsEn, connectionsTr } from "./i18n/connections.ts";
 import { panelsEn, panelsTr } from "./i18n/panels.ts";
 import { previewEn, previewTr } from "./i18n/preview.ts";
 import { checksEn, checksTr } from "./i18n/checks.ts";
+import { castEn, castTr } from "./i18n/cast.ts";
 
 export const LOCALES = ["tr", "en"] as const;
 export type Locale = (typeof LOCALES)[number];
@@ -43,6 +44,7 @@ const tr = {
   ...panelsTr,
   ...previewTr,
   ...checksTr,
+  ...castTr,
   ...projectsTr,
   ...videoPanelTr,
   ...connectionsTr,
@@ -1375,6 +1377,7 @@ const en: Record<MessageKey, string> = {
   ...panelsEn,
   ...previewEn,
   ...checksEn,
+  ...castEn,
   ...projectsEn,
   ...videoPanelEn,
   ...connectionsEn,

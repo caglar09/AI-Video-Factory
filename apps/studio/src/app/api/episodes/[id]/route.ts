@@ -6,6 +6,7 @@ import {
   getEpisodeDetail,
   resolveLiveEpisodeStatus,
 } from "@ys/pipeline/service";
+import { castCardsOf } from "../../../../lib/cast-cards";
 import { panelPayload, responseRevision, selectedPanel } from "../../../../lib/episode-payload";
 import { errorResponse, isMissingEpisode, textResponse } from "../../../../lib/api";
 import { episodeBusy, estimateContext, forgetJob, getJob, ledgerRevision, ledgerSnapshot, quotaOf, repo, store, workDirOf } from "../../../../lib/server";
@@ -55,6 +56,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       const panel = selectedPanel(req.headers.get("x-ys-panel"), detail.status, Boolean(detail.state.input.youtube));
       body.revision = responseRevision(detail.sourceRevision, detail.costRevision, detail.job, panel, !detail.state.done.voice);
       body.counts = summarizeEpisode(detail.state).counts;
+      const { input } = detail.state;
+      if (panel === "concept" && input.motionMode !== "vector") body.castCards = await castCardsOf(store(), detail.state.cardCast);
       return Response.json(panelPayload(body, panel), { headers: { "cache-control": "no-store" } });
     }
     return Response.json(body);
