@@ -1,7 +1,7 @@
 import { isLocalizedError, msg } from "@ys/core/messages";
 import { GALLERY_UPLOAD_MAX_MB, isGalleryUploadExt, storeGalleryUpload } from "@ys/pipeline/service";
-import { apiError, errorResponse } from "../../../../lib/api";
-import { store } from "../../../../lib/server";
+import { apiError, errorResponse, isMissingEpisode } from "../../../../lib/api";
+import { repo, store } from "../../../../lib/server";
 
 /** Gövdeyi sınırla okur: sınır aşılınca okuma kesilir (belleğe sınırsız dosya alınmaz). */
 async function readLimited(req: Request, limit: number): Promise<Uint8Array | undefined> {
@@ -46,7 +46,20 @@ export async function POST(req: Request) {
   if (declared !== null && Number(declared) !== bytes.length) return apiError(req, msg("api.footage.truncated", { name, got: bytes.length, sent: declared }));
   try {
     const query = new URL(req.url).searchParams;
-    const item = await storeGalleryUpload(store(), { name, bytes, projectId: query.get("project") || undefined, ...(query.get("from") ? { parentId: query.get("from")! } : {}) });
+    // Videodan alınan kare (F20): video var olmalı, saniye sayı olmalı.
+    const episodeId = query.get("episode");
+    let video: { episodeId: string; atSec: number } | undefined;
+    if (episodeId) {
+      const atSec = Number(query.get("at") ?? "0");
+      if (!/^[a-z0-9][a-z0-9-]{0,120}$/.test(episodeId) || !Number.isFinite(atSec) || atSec < 0) return apiError(req, msg("api.badEpisode"));
+      try {
+        await repo().load(episodeId);
+      } catch (e) {
+        return errorResponse(req, e, isMissingEpisode(e) ? 404 : 500);
+      }
+      video = { episodeId, atSec: Math.round(atSec * 100) / 100 };
+    }
+    const item = await storeGalleryUpload(store(), { name, bytes, projectId: query.get("project") || undefined, ...(query.get("from") ? { parentId: query.get("from")! } : {}), ...(video ? { video } : {}) });
     return Response.json({ item });
   } catch (e) {
     const status = typeof (e as { ysHttpStatus?: unknown })?.ysHttpStatus === "number" ? (e as { ysHttpStatus: number }).ysHttpStatus : isLocalizedError(e) ? 400 : 500;

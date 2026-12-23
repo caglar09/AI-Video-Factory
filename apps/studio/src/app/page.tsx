@@ -37,6 +37,8 @@ async function videoPrefillOf(query: Query, { characters, refOf, video }: Studio
   const values: Partial<VideoValues> = {
     ...(episode ? videoValuesOf(episode.input, { again: Boolean(record), style: episode.style?.pack, preset: record?.preset, characters, refOf }) : record ? videoValuesOfWork(record, characters) : {}),
     ...(series ? seriesValues(series, characters) : name ? { series: name } : {}),
+    // Bitmiş videodan yeni videoya gelindiğinde (§6.9) konu boştur; taslaktaki eski konu kalmaz.
+    ...(episode && !record ? { topic: "" } : {}),
     ...(one(query.example) ? { topic: example } : {}),
     ...(source ? { source } : {}),
   };

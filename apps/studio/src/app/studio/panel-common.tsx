@@ -10,6 +10,10 @@ import { LimitNote } from "../../ui/limit-note";
 
 const ESTIMATE_DELAY_MS = 300;
 
+/** Seçili stil projenin varsayılanı mı. Kendi stillerin hepsinin paket kimliği "custom" olduğundan kayıt kimliği de tutmalı. */
+export const isProjectStyle = (project: { defaultStylePackId?: string; defaultCustomStyleId?: string } | undefined, style: string, customStyleId = ""): boolean =>
+  Boolean(project?.defaultStylePackId) && style === project!.defaultStylePackId && (!project!.defaultCustomStyleId || customStyleId === project!.defaultCustomStyleId);
+
 export const FIELD = "kit-focus block w-full rounded-xl border border-kit-line bg-kit-field p-3 text-kit/[21px] text-kit-text placeholder:text-kit-dim";
 
 export interface Sent<T> { ok: boolean; status: number; body: T & { error?: string } }

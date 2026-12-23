@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OverviewTab } from "../../src/app/episodes/[id]/overview.tsx";
 import { RenderAuditCard } from "../../src/app/episodes/[id]/render-audit-card.tsx";
 import { en, makeData, makeState, renderIn, tr } from "./fixtures.tsx";
 
@@ -13,18 +12,6 @@ const state = () => makeState({ render: { path: "video.mp4", at: "t", audit: {
 } } });
 
 describe("render audit card", () => {
-  it("seeks and audits the Short independently of the main video", () => {
-    const s = state(), act = vi.fn(async () => true);
-    s.short = { path: "short.mp4", at: "short-time", title: "Short", sec: 6, scenes: ["s1"], audit: structuredClone(s.render!.audit!) };
-    const { container } = renderIn(<OverviewTab data={makeData(s)} act={act} />);
-    const panel = screen.getByRole("region", { name: tr("audit.shortTitle") });
-    fireEvent.click(within(panel).getByRole("button", { name: /0:03–0:05/ }));
-    expect(container.querySelectorAll("video")[1]!.currentTime).toBe(3);
-    expect(container.querySelectorAll("video")[0]!.currentTime).toBe(0);
-    fireEvent.click(within(panel).getByRole("button", { name: tr("audit.rerun") }));
-    expect(act).toHaveBeenCalledWith({ type: "audit-render", target: "short" });
-    expect(within(panel).getByRole("link", { name: tr("audit.download") }).getAttribute("href")).toContain("&short");
-  });
   it("shows shot energy, distinguishes missing samples from silence and seeks the actual time range", () => {
     const s = state(), onSeek = vi.fn();
     s.render!.audit!.rangeBasis = "current_timeline";
@@ -50,16 +37,6 @@ describe("render audit card", () => {
     expect(within(panel).getByText(tr("audit.advisory"))).toBeTruthy();
   });
 
-  it("seeks the main video to a finding and requests a separate audit", () => {
-    const s = state();
-    const act = vi.fn(async () => true);
-    const { container } = renderIn(<OverviewTab data={makeData(s)} act={act} />);
-    fireEvent.click(screen.getByRole("button", { name: /0:03–0:05/ }));
-    expect(container.querySelector("video")!.currentTime).toBe(3);
-    fireEvent.click(screen.getByRole("button", { name: tr("audit.rerun") }));
-    expect(act).toHaveBeenCalledWith({ type: "audit-render" });
-  });
-
   it("offers auditing old exports and prevents concurrent requests", () => {
     const s = state();
     delete s.render!.audit;
@@ -74,24 +51,6 @@ describe("render audit card", () => {
     renderIn(<RenderAuditCard state={s} busy={false} onSeek={() => {}} />, "en");
     expect(screen.getByText(en("audit.interrupted"))).toBeTruthy();
     expect(screen.queryByText(en("audit.status.complete"))).toBeNull();
-  });
-  it("keeps seek controls safe for a retained Short without a main-video player", () => {
-    const s = state(); s.short = { path: "short.mp4", at: "t", title: "Short", sec: 4, scenes: ["s1"], audit: s.render!.audit }; delete s.render;
-    const view = renderIn(<OverviewTab data={makeData(s)} />); expect(view.container.querySelector("video")).toBeNull();
-    expect(() => fireEvent.click(screen.getByRole("button", { name: /0:03–0:05/ }))).not.toThrow();
-  });
-  it("shows frozen research/source/type metadata and seeks a style finding in the main player", () => {
-    const s = state(), source = { id: `nasa-${"a".repeat(24)}`, provider: "nasa" as const, sourceId: "fixture", title: "Original archive", creator: "NASA", date: "", sourceUrl: "https://images.nasa.gov/details/fixture", imageUrl: "https://images-assets.nasa.gov/image/fixture.jpg" };
-    s.render!.typography = { pair: "warm" }; s.render!.research = { reportKey: "report", fingerprint: "f", revision: 1, sources: 1, claims: 2, unresolved: 1 };
-    s.render!.archiveSources = ["s1", "s2"].map((shotId) => ({ shotId, key: "photo.jpg", source }));
-    s.render!.styleReference = { key: "reference.jpg", profile: { version: 1, sha256: "a".repeat(64), width: 1, height: 1, sampledPixels: 1, palette: [{ color: "#ffffff", share: 1 }], tone: { p10: 1, median: 1, p90: 1, darkShare: 0, lightShare: 1 }, contrastSpan: 0, edgeDensity: 0 } };
-    s.render!.styleSampling = { eligible: 1, excludedArchive: 0, samples: [{ shotId: "s1", seconds: 2 }] };
-    s.render!.styleComparison = { at: "t", status: "complete", eligible: 1, excludedArchive: 0, compared: 1, findings: [{ shotId: "s1", seconds: 2, flags: ["palette"] }] };
-    const view = renderIn(<OverviewTab data={makeData(s)} />);
-    fireEvent.click(screen.getByRole("button", { name: "s1 · 2.0s" })); expect(view.container.querySelector("video")!.currentTime).toBe(2);
-    expect(screen.getByRole("link", { name: tr("research.download") }).getAttribute("href")).toContain("research?render");
-    expect(screen.getAllByRole("link", { name: "Original archive" })).toHaveLength(1);
-    expect(screen.getByText("Bitter / Nunito Sans")).toBeTruthy();
   });
   it("shows bounded extra findings, decoder errors and signed measured audio changes", () => {
     const s = state(); s.render!.audit!.error = "Decoder only partially completed"; s.render!.audit!.findingsCount = 4;

@@ -1,0 +1,519 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const nav = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => nav }));
+vi.mock("../../src/app/episodes/[id]/quality-issue-board", () => ({
+  QualityIssueBoard: (p: { onSeek: (output: "short", seconds: number) => void; onInspect: (issue: unknown) => void; onScene: (id: string) => void }) => (
+    <div>
+      <button type="button" onClick={() => p.onSeek("short", 4)}>board:short</button>
+      <button type="button" onClick={() => p.onInspect({ id: "q" })}>board:issue</button>
+      <button type="button" onClick={() => p.onScene("s2")}>board:scene</button>
+    </div>
+  ),
+}));
+
+import { LocaleProvider } from "../../src/app/locale-provider.tsx";
+import { chaptersOf, DoneStop } from "../../src/app/videos/[id]/done-stop.tsx";
+import { grabFrame, saveFrame } from "../../src/ui/kit/frame-grab.ts";
+import type { EpisodeResponse } from "../../src/lib/types.ts";
+import { en, json, makeData, makeState, okAct, renderIn, tr } from "./fixtures.tsx";
+
+const ID = "2026-10-31-kahve-abc123";
+const AT = "2026-10-31T12:00:00Z";
+const BASE = `/api/episodes/${ID}/video`;
+const SRC = `${BASE}?v=${encodeURIComponent(AT)}`;
+const render = { path: "/x/v.mp4", at: AT };
+const pkg = { title: "Gökyüzü neden mor değil?", thumbnailText: "K", description: "Açıklama\n\n0:00 Giriş\n0:42 Güneş ışığı\n1:02:03 Son söz", tags: ["gökyüzü", "ışık"], at: "t" };
+const short = { path: "/x/v.short.mp4", title: "Kısa başlık", scenes: ["s2"], sec: 42, at: "s-at" };
+const audit = { status: "complete" as const, at: "now", findingsCount: 0, findings: [], checks: [], reportKey: "r" };
+const done = { style: "t", story: "t", script: "t", concept: "t", voice: "t", timeline: "t", render: "t", package: "t" };
+
+/** Gerçek videosu olmayan happy-dom'da süre ve boyut okunsun. */
+function loaded(video: HTMLVideoElement, duration = 55) {
+  Object.defineProperty(video, "duration", { value: duration, configurable: true });
+  fireEvent.loadedMetadata(video);
+}
+const player = () => document.querySelector("video")!;
+const state = (over: Partial<EpisodeResponse["state"]> = {}, input: Partial<EpisodeResponse["state"]["input"]> = {}) =>
+  makeState({ done, render: { ...render, audit }, package: pkg, ...over }, input);
+
+let fetchMock: ReturnType<typeof vi.fn<(url: string, init?: RequestInit) => Promise<Response>>>;
+beforeEach(() => {
+  nav.push.mockClear();
+  fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(null, { status: 206, headers: { "content-range": "bytes 0-0/23068672" } }));
+  vi.stubGlobal("fetch", fetchMock);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+async function show(data: EpisodeResponse, props: Partial<Parameters<typeof DoneStop>[0]> = {}, locale: "tr" | "en" = "tr") {
+  const actions = props.act ?? okAct();
+  const onInspect = vi.fn();
+  const onScene = vi.fn();
+  const view = renderIn(<DoneStop data={data} busy={false} onInspect={onInspect} onScene={onScene} {...props} act={actions} />, locale);
+  await act(async () => {});
+  return { ...view, act: actions as ReturnType<typeof okAct>, onInspect, onScene };
+}
+const click = async (element: Element) => { await act(async () => { fireEvent.click(element); }); };
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const link = (name: string) => screen.getByRole("link", { name });
+
+describe("chaptersOf", () => {
+  it("yalnız zamanla başlayan satırları bölüm sayar", () => {
+    expect(chaptersOf(pkg.description)).toEqual([{ at: 0, label: "Giriş" }, { at: 42, label: "Güneş ışığı" }, { at: 3723, label: "Son söz" }]);
+    expect(chaptersOf("Düz açıklama")).toEqual([]);
+  });
+});
+
+describe("DoneStop: oynatıcı ve indirmeler", () => {
+  it("video yoksa bunu söyler", async () => {
+    await show(makeData(makeState()));
+    expect(screen.getByText(tr("done.noVideo"))).toBeTruthy();
+    expect(player()).toBeNull();
+  });
+
+  it("videoyu kapağıyla gösterir; indirmeler doğru adreslere gider, süre ve boy yazar", async () => {
+    await show(makeData(state({ render: { ...render, audit, thumbnail: "v.jpg" }, short })));
+    expect(player().getAttribute("src")).toBe(SRC);
+    expect(player().getAttribute("poster")).toBe(`${SRC}&thumb`);
+    expect(fetchMock).toHaveBeenCalledWith(SRC, { headers: { range: "bytes=0-0" } });
+    act(() => loaded(player()));
+    expect(screen.getByText(/22 MB/)).toBeTruthy();
+    expect(link(tr("done.download")).getAttribute("href")).toBe(`${SRC}&download`);
+    expect(link(tr("done.thumbnail")).getAttribute("href")).toBe(`${SRC}&thumb&download`);
+    expect(link(tr("done.srt")).getAttribute("href")).toBe(`${SRC}&srt`);
+    expect(link(tr("done.package")).getAttribute("href")).toBe(`${SRC}&package`);
+    // Short indirmesi kendi sürümüyle.
+    const downloads = within(document.querySelector('[data-part="yan-panel"]') as HTMLElement);
+    expect(downloads.getByRole("link", { name: tr("done.short") }).getAttribute("href")).toBe(`${BASE}?v=s-at&short&download`);
+  });
+
+  it("aralık cevabı boy vermezse satır yazılmaz", async () => {
+    fetchMock.mockResolvedValue(new Response("x"));
+    await show(makeData(state()));
+    act(() => loaded(player()));
+    expect(screen.queryByText(/MB/)).toBeNull();
+  });
+
+  it("boy okunamazsa satır yazılmaz; küçük resim ve paylaşım metni yoksa düğmeleri kapalı", async () => {
+    fetchMock.mockRejectedValue(new Error("offline"));
+    await show(makeData(state({ package: undefined })));
+    act(() => loaded(player()));
+    expect(screen.queryByText(/MB/)).toBeNull();
+    expect(player().getAttribute("poster")).toBeNull();
+    expect((button(tr("done.thumbnail")) as HTMLButtonElement).disabled).toBe(true);
+    expect((button(tr("done.package")) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(tr("done.noPackage"))).toBeTruthy();
+  });
+
+  it("Video ve Dikey Short arasında geçer; Short sürerken Short atlaması orada kalır", async () => {
+    await show(makeData(state({ short: { ...short, audit: { ...audit, findingsCount: 1 } } })));
+    const toggle = () => within(screen.getByRole("group", { name: tr("done.outputs") }));
+    expect(toggle().getByRole("button", { name: tr("done.main") }).getAttribute("aria-pressed")).toBe("true");
+    await click(toggle().getByRole("button", { name: tr("done.short") }));
+    expect(player().getAttribute("src")).toBe(`${SRC}&vshort=s-at&short`);
+    act(() => loaded(player(), 42));
+    await click(button(new RegExp(tr("done.check.details"))));
+    await click(button("board:short"));
+    expect(player().currentTime).toBe(4);
+    await click(button("board:issue"));
+    await click(button("board:scene"));
+  });
+
+  it("başka çıktıdaki ana atlama önce o videoyu açar", async () => {
+    const { onInspect, onScene } = await show(makeData(state({ short })));
+    await click(button(new RegExp(tr("done.check.details"))));
+    await click(button("board:short"));
+    expect(player().getAttribute("src")).toContain("&short");
+    act(() => loaded(player(), 42));
+    expect(player().currentTime).toBe(4);
+    await click(button("board:issue"));
+    await click(button("board:scene"));
+    expect(onInspect).toHaveBeenCalledWith({ id: "q" });
+    expect(onScene).toHaveBeenCalledWith("s2");
+  });
+
+  it("yatay videoda Short yoksa 'Short çıkar' ayarı açar ve devam ettirir; dikeyde ve footage'da düğme yok", async () => {
+    const { act: actions } = await show(makeData(state()));
+    await click(button(tr("done.makeShort")));
+    expect(actions.mock.calls).toEqual([[{ type: "set-short", enabled: true }], [{ type: "resume" }]]);
+    cleanup();
+    const refused = vi.fn(async () => false);
+    await show(makeData(state()), { act: refused });
+    await click(button(tr("done.makeShort")));
+    expect(refused).toHaveBeenCalledTimes(1);
+    cleanup();
+    await show(makeData(state({}, { width: 1080, height: 1920 })));
+    expect(screen.queryByRole("button", { name: tr("done.makeShort") })).toBeNull();
+    cleanup();
+    await show(makeData(state({}, { footage: { sources: [] } } as never)));
+    expect(screen.queryByRole("button", { name: tr("done.makeShort") })).toBeNull();
+  });
+});
+
+describe("DoneStop: oynatıcı düğmeleri", () => {
+  it("oynatır, duraklatır, çubukla atlar, sesi kapatır ve tam ekran açar", async () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockRejectedValueOnce(new Error("blocked")).mockResolvedValue(undefined);
+    const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    await show(makeData(state()));
+    act(() => loaded(player()));
+    await click(button(tr("done.play")));
+    expect(play).toHaveBeenCalledTimes(1);
+    await click(player());
+    expect(play).toHaveBeenCalledTimes(2);
+    fireEvent.play(player());
+    await click(button(tr("done.pause")));
+    expect(pause).toHaveBeenCalledTimes(1);
+    fireEvent.pause(player());
+    expect(button(tr("done.play"))).toBeTruthy();
+    fireEvent.change(screen.getByRole("slider", { name: tr("done.seek") }), { target: { value: "12" } });
+    expect(player().currentTime).toBe(12);
+    expect(screen.getByText("0:12 / 0:55")).toBeTruthy();
+    await click(button(tr("done.mute")));
+    expect(player().muted).toBe(true);
+    await click(button(tr("done.unmute")));
+    const full = vi.fn();
+    Object.defineProperty(player(), "requestFullscreen", { value: full, configurable: true });
+    await click(button(tr("done.fullscreen")));
+    expect(full).toHaveBeenCalled();
+  });
+});
+
+describe("DoneStop: yayın metinleri", () => {
+  it("kopyalar, iki saniye 'Kopyalandı' yazar; bölüm düğmesi oynatıcıyı o ana götürür", async () => {
+    vi.useFakeTimers();
+    const writeText = vi.fn(async (_text: string) => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await show(makeData(state({ short })));
+    const card = within(document.querySelector('[data-part="youtube-metinleri"]') as HTMLElement);
+    await click(card.getByRole("button", { name: tr("done.copyLabel", { what: tr("done.tags") }) }));
+    expect(writeText).toHaveBeenCalledWith("gökyüzü, ışık");
+    expect(card.getByRole("status").textContent).toBe(tr("done.copied"));
+    expect(card.getByRole("button", { name: tr("done.copyLabel", { what: tr("done.tags") }) }).textContent).toBe(tr("done.copied"));
+    await act(async () => vi.advanceTimersByTime(2000));
+    expect(card.queryByText(tr("done.copied"))).toBeNull();
+    expect(card.getByRole("status").textContent).toBe("");
+    expect(card.getByText("Kısa başlık")).toBeTruthy();
+    writeText.mockRejectedValueOnce(new Error("denied"));
+    await click(card.getByRole("button", { name: tr("done.copyLabel", { what: tr("done.title") }) }));
+    expect(card.getByRole("status").textContent).toBe(tr("done.copyFailed"));
+    await click(card.getByRole("button", { name: /0:42 Güneş ışığı/ }));
+    expect(player().currentTime).toBe(42);
+  });
+
+  it("bölümsüz açıklamada bölüm başlığı yok", async () => {
+    await show(makeData(state({ package: { ...pkg, description: "Düz" } })), {}, "en");
+    expect(screen.queryByText(en("done.chapters"))).toBeNull();
+  });
+});
+
+describe("DoneStop: son kontrol", () => {
+  const style = {
+    styleReference: { key: "reference.jpg", profile: { version: 1 as const, sha256: "a".repeat(64), width: 1, height: 1, sampledPixels: 1, palette: [{ color: "#ffffff", share: 1 }], tone: { p10: 1, median: 1, p90: 1, darkShare: 0, lightShare: 1 }, contrastSpan: 0, edgeDensity: 0 } },
+    styleSampling: { eligible: 1, excludedArchive: 0, samples: [{ shotId: "s1", seconds: 2 }] },
+  };
+
+  it("kaydı olmayan videoda denetimi bir kez kendisi başlatır; işin durumunu yazar", async () => {
+    const actions = okAct();
+    const data = makeData(state({ render }));
+    await show(data, { act: actions });
+    expect(actions).toHaveBeenCalledExactlyOnceWith({ type: "audit-render" });
+    expect(screen.getByText(tr("done.check.none"))).toBeTruthy();
+    cleanup();
+    const busy = okAct();
+    await show(data, { act: busy, busy: true });
+    expect(busy).not.toHaveBeenCalled();
+    expect(screen.getByText(tr("done.check.queued"))).toBeTruthy();
+  });
+
+  it("aynı render için ikinci kez istemez", async () => {
+    const actions = okAct();
+    const data = makeData(state({ render }));
+    const view = await show(data, { act: actions });
+    view.rerender(<LocaleProvider locale="tr"><DoneStop data={data} busy act={actions} onInspect={vi.fn()} onScene={vi.fn()} /></LocaleProvider>);
+    view.rerender(<LocaleProvider locale="tr"><DoneStop data={data} busy={false} act={actions} onInspect={vi.fn()} onScene={vi.fn()} /></LocaleProvider>);
+    expect(actions).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [{ ...audit, status: "running" as const }, true, "done.check.running"],
+    [{ ...audit, status: "running" as const }, false, "done.check.stopped"],
+    [audit, false, "done.check.clean"],
+    [{ ...audit, status: "failed" as const }, false, "done.check.stopped"],
+  ] as const)("denetim durumunu tek cümleyle yazar", async (value, busy, key) => {
+    await show(makeData(state({ render: { ...render, audit: value as never } })), { busy });
+    expect(screen.getByText(tr(key))).toBeTruthy();
+  });
+
+  it("bulguları düğme olarak verir (en çok üç) ve ayrıntıda iki denetimi açar", async () => {
+    const findings = [3, 10, 20, 30].map((startSec) => ({ id: `f${startSec}`, kind: "freeze" as const, startSec, endSec: startSec + 1, detail: "x" }));
+    await show(makeData(state({ render: { ...render, audit: { ...audit, findingsCount: 4, findings } }, short: { ...short, audit: { ...audit, findingsCount: 1, findings: [findings[1]!] } } })));
+    const line = within(document.querySelector('[data-part="son-kontrol"]') as HTMLElement);
+    expect(line.getByText(tr("done.check.findings", { n: 4 }))).toBeTruthy();
+    expect(line.queryByRole("button", { name: new RegExp("0:30") })).toBeNull();
+    await click(line.getByRole("button", { name: `0:03 ${tr("audit.finding.freeze")}` }));
+    expect(player().currentTime).toBe(3);
+    const details = line.getByRole("button", { name: new RegExp(tr("done.check.details")) });
+    expect(details.getAttribute("aria-expanded")).toBe("false");
+    await click(details);
+    expect(details.getAttribute("aria-expanded")).toBe("true");
+    const shortPanel = within(screen.getByRole("region", { name: tr("audit.shortTitle") }));
+    await click(shortPanel.getByRole("button", { name: /0:10–0:11/ }));
+    expect(player().getAttribute("src")).toContain("&short");
+    const mainPanel = within(screen.getByRole("region", { name: tr("audit.title") }));
+    await click(mainPanel.getByRole("button", { name: /0:20–0:21/ }));
+    expect(player().getAttribute("src")).toBe(SRC);
+  });
+
+  it("ayrıntıdan iki çıktının denetimi ayrı ayrı yeniden istenir", async () => {
+    const { act: actions } = await show(makeData(state({ short: { ...short, audit } })));
+    await click(button(new RegExp(tr("done.check.details"))));
+    for (const title of ["audit.title", "audit.shortTitle"] as const) await click(within(screen.getByRole("region", { name: tr(title) })).getByRole("button", { name: tr("audit.rerun") }));
+    expect(actions.mock.calls.map(([action]) => action)).toEqual([{ type: "audit-render" }, { type: "audit-render", target: "short" }]);
+  });
+
+  it("örnek resmi olan videoda karşılaştırmayı yan yana açar ve karşılaştırma yoksa ister", async () => {
+    const { act: actions } = await show(makeData(state({ render: { ...render, audit, ...style } })));
+    expect(screen.getByText(tr("done.compare.question"))).toBeTruthy();
+    await click(button(tr("done.compare.open")));
+    expect(actions).toHaveBeenCalledWith({ type: "compare-style" });
+    expect(screen.getByAltText(tr("done.compare.reference")).getAttribute("src")).toBe("/api/assets/reference.jpg");
+    const frame = button(new RegExp(tr("done.compare.frame", { time: "0:02" })));
+    expect(frame.querySelector("video")!.getAttribute("src")).toBe(`${SRC}#t=2.00`);
+    await click(frame);
+    expect(player().currentTime).toBe(2);
+    await click(button(tr("done.compare.close")));
+    expect(screen.queryByAltText(tr("done.compare.reference"))).toBeNull();
+  });
+
+  it("yapılmış karşılaştırmada fark bulunan kareler gösterilir, yeniden istenmez", async () => {
+    const styleComparison = { at: "t", status: "complete" as const, eligible: 1, excludedArchive: 0, compared: 1, findings: [{ shotId: "s9", seconds: 7, flags: ["palette" as const] }] };
+    const { act: actions } = await show(makeData(state({ render: { ...render, audit, ...style, styleComparison } })));
+    await click(button(tr("done.compare.open")));
+    expect(actions).not.toHaveBeenCalled();
+    expect(button(new RegExp(tr("done.compare.frame", { time: "0:07" })))).toBeTruthy();
+    // Ayrıntıdaki karşılaştırma kartı da aynı oynatıcıyı atlatır.
+    await click(button(new RegExp(tr("done.check.details"))));
+    await click(button("s9 · 7.0s"));
+    expect(player().currentTime).toBe(7);
+  });
+
+  it("örnek karesi yoksa yalnız resmi gösterir; meşgulken istemez", async () => {
+    const { act: actions } = await show(makeData(state({ render: { ...render, audit, ...style, styleSampling: { eligible: 0, excludedArchive: 0 } as never } })), { busy: true });
+    await click(button(tr("done.compare.open")));
+    expect(actions).not.toHaveBeenCalled();
+    expect(screen.getAllByRole("listitem").length).toBeGreaterThan(0);
+  });
+});
+
+describe("DoneStop: küçük değişiklik", () => {
+  const toggle = (key: "captions" | "music" | "sfx" | "world") => screen.getByRole("switch", { name: tr(`done.${key}`) });
+
+  it("üç anahtarı toplar ve bir kez yeniden çıkarır", async () => {
+    const stats = { timeline: { startedAt: AT, durationMs: 30_000 }, render: { startedAt: AT, durationMs: 180_000 }, short: { startedAt: AT, durationMs: 30_000 } };
+    const { act: actions } = await show(makeData(state({ stats }, { motionMode: "vector" })));
+    expect(screen.queryByRole("button", { name: tr("done.apply") })).toBeNull();
+    await click(toggle("captions"));
+    await click(toggle("music"));
+    await click(toggle("sfx"));
+    expect(screen.getByText(tr("done.changesHint"))).toBeTruthy();
+    expect(actions).not.toHaveBeenCalled();
+    await click(button(tr("done.applyTime", { n: 4 })));
+    expect(actions.mock.calls.map(([action]) => action)).toEqual([
+      { type: "set-captions", enabled: false },
+      { type: "set-music", enabled: false },
+      { type: "set-sfx", enabled: false },
+      { type: "resume" },
+    ]);
+  });
+
+  it("3D sahne açıklamasını yazar; eski değerine dönen anahtar değişiklik sayılmaz", async () => {
+    await show(makeData(state({}, { motionMode: "vector", world: true })));
+    expect(toggle("world").getAttribute("aria-checked")).toBe("true");
+    await click(toggle("world"));
+    expect(screen.getByText(tr("done.worldHint"))).toBeTruthy();
+    expect(button(tr("done.apply"))).toBeTruthy();
+    await click(toggle("world"));
+    expect(screen.queryByRole("button", { name: tr("done.apply") })).toBeNull();
+  });
+
+  it("çizgi olmayan videoda yalnız altyazı ve müzik; reddedilen ayarda durur", async () => {
+    const refused = vi.fn(async () => false);
+    await show(makeData(state({}, { captions: false, music: false })), { act: refused });
+    expect(screen.queryByRole("switch", { name: tr("done.sfx") })).toBeNull();
+    expect(toggle("captions").getAttribute("aria-checked")).toBe("false");
+    await click(toggle("captions"));
+    await click(button(tr("done.apply")));
+    expect(refused).toHaveBeenCalledExactlyOnceWith({ type: "set-captions", enabled: true });
+    expect(button(tr("done.apply"))).toBeTruthy();
+  });
+
+  it("hareketli çıkmayan çekimleri sayar ve yeniden dener", async () => {
+    const { act: actions } = await show(makeData(state(), { stillClips: ["s1-sh1", "s2-sh1"] }));
+    expect(screen.getByText(tr("done.stillClips", { n: 2 }))).toBeTruthy();
+    await click(button(tr("done.retryClips")));
+    expect(actions).toHaveBeenCalledWith({ type: "set-shot-motion", shotIds: ["s1-sh1", "s2-sh1"], moving: true });
+  });
+
+  it("videoyu yeni sesle kopyalar ve yeni videoya gider; hatayı gösterir", async () => {
+    await show(makeData(state({}, { voiceId: "" })), { projectId: "p1" });
+    await click(button(new RegExp(tr("done.voice"))));
+    const copy = () => button(tr("done.voiceCopy")) as HTMLButtonElement;
+    expect(copy().disabled).toBe(true);
+    const select = screen.getByRole("combobox", { name: tr("done.voice") }) as HTMLSelectElement;
+    const other = [...select.options].map((option) => option.value).find(Boolean)!;
+    fireEvent.change(select, { target: { value: other } });
+    fetchMock.mockResolvedValueOnce(json({ error: "olmaz" }, 409));
+    await click(copy());
+    expect(screen.getByRole("alert").textContent).toBe("olmaz");
+    fetchMock.mockResolvedValueOnce(new Response("x", { status: 500 }));
+    await click(copy());
+    expect(screen.getByRole("alert").textContent).toBe("HTTP 500");
+    fetchMock.mockResolvedValueOnce(json({ ok: true, ids: ["yeni"] }));
+    await click(copy());
+    expect(nav.push).toHaveBeenCalledWith("/videos/yeni");
+    const last = fetchMock.mock.calls.at(-1)!;
+    expect(last[0]).toBe(`/api/episodes/${ID}/action`);
+    expect(JSON.parse(last[1]!.body as string)).toEqual({ type: "copy-voice", voiceId: other, projectId: "p1" });
+  });
+
+  it("projesiz kopya proje alanı taşımaz; film ve footage videosunda kopya yok", async () => {
+    await show(makeData(state()));
+    await click(button(new RegExp(tr("done.voice"))));
+    const select = screen.getByRole("combobox", { name: tr("done.voice") }) as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: "" } });
+    fireEvent.change(select, { target: { value: [...select.options].map((option) => option.value).find((value) => value !== "" && value !== select.value)! } });
+    fetchMock.mockResolvedValueOnce(json({ ids: ["yeni"] }));
+    await click(button(tr("done.voiceCopy")));
+    expect(JSON.parse(fetchMock.mock.calls.at(-1)![1]!.body as string)).not.toHaveProperty("projectId");
+    cleanup();
+    await show(makeData(state({}, { motion: { colors: [], images: [], narration: true } } as never)));
+    expect(screen.queryByRole("button", { name: new RegExp(tr("done.voice")) })).toBeNull();
+  });
+});
+
+describe("DoneStop: sırada ne var", () => {
+  it("aynı karakterle yeni video; serideyse yeni bölüm bağlantısı", async () => {
+    await show(makeData(state({}, { series: "Gök" })), { projectId: "p1" });
+    expect(link(tr("done.again")).getAttribute("href")).toBe(`/?tool=video&from=${ID}&project=p1`);
+    expect(link(`${tr("done.series", { series: "Gök" })} →`).getAttribute("href")).toContain("series=G%C3%B6k");
+  });
+
+  it("serisi yoksa önce ad ister, kaydeder ve panele götürür", async () => {
+    const actions = vi.fn(async (_action: Record<string, unknown>) => false);
+    await show(makeData(state()), { act: actions });
+    await click(button(tr("done.makeSeries")));
+    const form = screen.getByRole("textbox", { name: tr("done.seriesName") });
+    fireEvent.submit(form.closest("form")!);
+    expect(actions).not.toHaveBeenCalled();
+    fireEvent.change(form, { target: { value: " Gök " } });
+    await click(button(tr("done.seriesGo")));
+    expect(actions).toHaveBeenCalledWith({ type: "set-series", series: "Gök" });
+    expect(nav.push).not.toHaveBeenCalled();
+    actions.mockResolvedValue(true);
+    await click(button(tr("done.seriesGo")));
+    expect(nav.push).toHaveBeenCalledWith(expect.stringContaining(`from=${ID}`));
+  });
+
+  it("film videosunda seri satırı yok", async () => {
+    await show(makeData(state({}, { motion: { colors: [], images: [], narration: false } } as never)));
+    expect(screen.queryByRole("button", { name: tr("done.makeSeries") })).toBeNull();
+  });
+});
+
+describe("DoneStop: videodan kare", () => {
+  const item = { id: "kare-1" };
+
+  function canvas(blob: Blob | null = new Blob(["png"], { type: "image/png" })) {
+    const draw = vi.fn();
+    const getImageData = () => ({ data: [0, 0, 0, 255] });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: draw, getImageData } as never);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) => done(blob));
+    return draw;
+  }
+  const sized = () => {
+    Object.defineProperty(player(), "videoWidth", { value: 1920, configurable: true });
+    Object.defineProperty(player(), "videoHeight", { value: 1080, configurable: true });
+  };
+
+  it("kareyi kütüphaneye videosu ve saniyesiyle kaydeder", async () => {
+    const draw = canvas();
+    await show(makeData(state({ story: { title: "Mor: gök/yüzü" } as never })), { projectId: "p1" });
+    await click(button(tr("done.grab")));
+    sized();
+    player().currentTime = 12.5;
+    fireEvent.timeUpdate(player());
+    expect(screen.getByText(tr("done.grabAt", { time: "0:12" }))).toBeTruthy();
+    fetchMock.mockResolvedValueOnce(json({ item }));
+    await click(button(tr("done.grabNow")));
+    expect(draw).toHaveBeenCalledWith(player(), 0, 0, 1920, 1080);
+    const [url, init] = fetchMock.mock.calls.at(-1)!;
+    expect(url).toBe(`/api/gallery/upload?episode=${ID}&at=12.50&project=p1`);
+    expect(decodeURIComponent((init!.headers as Record<string, string>)["x-file-name"]!)).toBe("Mor  gök yüzü 0.12 karesi.png");
+    expect(screen.getByText(tr("done.grabSaved"))).toBeTruthy();
+    expect(link(tr("done.grabOpen")).getAttribute("href")).toBe("/library/kare-1");
+    await click(button(tr("done.grabCancel")));
+    expect(screen.queryByText(tr("done.grabSaved"))).toBeNull();
+  });
+
+  it("kare alınamazsa ya da yükleme reddedilirse söyler", async () => {
+    await show(makeData(state()));
+    await click(button(tr("done.grab")));
+    await click(button(tr("done.grabNow")));
+    expect(screen.getByRole("alert").textContent).toBe(tr("done.grabFailed"));
+    canvas();
+    sized();
+    fetchMock.mockResolvedValueOnce(json({ error: "büyük" }, 413));
+    await click(button(tr("done.grabNow")));
+    expect(screen.getByRole("alert").textContent).toBe("büyük");
+  });
+
+  it("henüz çözülmemiş kareyi aynı saniyeye atlayıp çözdürür; yine boşsa kaydetmez", async () => {
+    let alpha = 0;
+    const draw = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: draw, getImageData: () => ({ data: [0, 0, 0, alpha] }) } as never);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) => done(new Blob(["png"])));
+    const video = document.createElement("video");
+    Object.defineProperty(video, "videoWidth", { value: 4 });
+    Object.defineProperty(video, "videoHeight", { value: 4 });
+    const seek = vi.fn(() => { alpha = 255; queueMicrotask(() => video.dispatchEvent(new Event("seeked"))); });
+    Object.defineProperty(video, "currentTime", { get: () => 0, set: seek });
+    await expect(grabFrame(video)).resolves.toMatchObject({ atSec: 0 });
+    expect(seek).toHaveBeenCalledWith(0);
+    expect(draw).toHaveBeenCalledTimes(2);
+    // Atlama hiç bitmezse süre dolar ve boş resim yerine hata döner.
+    vi.useFakeTimers();
+    alpha = 0;
+    seek.mockImplementation(() => {});
+    const failed = expect(grabFrame(video)).rejects.toThrow("frame unavailable");
+    await vi.advanceTimersByTimeAsync(3000);
+    await failed;
+    vi.useRealTimers();
+  });
+
+  it("boş kare ve cevapsız sunucu hata verir", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const flat = document.createElement("video");
+    Object.defineProperty(flat, "videoWidth", { value: 4 });
+    await expect(grabFrame(flat)).rejects.toThrow("frame unavailable");
+    // Henüz çözülmemiş video: boyut sıfır.
+    const empty = document.createElement("video");
+    Object.defineProperty(empty, "videoWidth", { value: 0 });
+    Object.defineProperty(empty, "videoHeight", { value: 0 });
+    await expect(grabFrame(empty)).rejects.toThrow("frame unavailable");
+    const video = document.createElement("video");
+    Object.defineProperty(video, "videoWidth", { value: 4 });
+    Object.defineProperty(video, "videoHeight", { value: 4 });
+    canvas(null);
+    await expect(grabFrame(video)).rejects.toThrow("frame unavailable");
+    fetchMock.mockResolvedValueOnce(new Response("x", { status: 502 }));
+    await expect(saveFrame({ blob: new Blob(), atSec: 1 }, { episodeId: ID, name: "a" })).rejects.toThrow("HTTP 502");
+    expect(fetchMock.mock.calls.at(-1)![0]).toBe(`/api/gallery/upload?episode=${ID}&at=1.00`);
+  });
+});

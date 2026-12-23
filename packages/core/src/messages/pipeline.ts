@@ -508,6 +508,7 @@ export const PIPELINE_MESSAGES = {
     tr: "Notla yeniden oluşturma yalnız vektör bölümlerde; görsel modda yeniden çizimi kullanın",
     en: "Re-creating with a note works only for vector episodes; use redraw in image mode",
   },
+  "err.action.voiceCopy": { tr: "Yeni sesle kopya yalnız kadrosu hazır, konudan yazılan videoda açılır", en: "A copy with a new voice needs a video written from a topic with its cast ready" },
   "err.action.rendered": {
     tr: "Video render edildi; ses değiştirmek için yeni bölüm aç",
     en: "The video is rendered; open a new episode to change the voice",

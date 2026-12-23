@@ -46,6 +46,7 @@ export const STUDIO_MESSAGES = {
   "api.zip.noFiles": { tr: "{name} için indirilecek dosya yok", en: "{name} has no files to download" },
   "api.zip.tooLarge": { tr: "İndirme çok büyük: en çok 2 GB. Daha az şey seç", en: "The download is too big: 2 GB at most. Pick fewer items" },
   "api.noVideoFile": { tr: "Video dosyası yok", en: "Video file missing" },
+  "api.noPackage": { tr: "Paylaşım metni yok", en: "No share text" },
   "api.noShort": { tr: "Short yok (yatay bölümde short aşamasıyla üretilir)", en: "No Short (made by the short stage of a horizontal episode)" },
   "api.noThumbnail": { tr: "Küçük resim yok (bölümü yeniden render et)", en: "No thumbnail (render the episode again)" },
   "api.noSubtitles": { tr: "Altyazı dosyası yok (bölümü yeniden render et)", en: "No subtitle file (render the episode again)" },

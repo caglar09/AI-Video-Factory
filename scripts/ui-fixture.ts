@@ -243,7 +243,8 @@ async function episodes(store: AssetStore, ago: (minutes: number) => string): Pr
     await store.put(key, bytes, "image/jpeg");
     finished.keyframes[shot.id] = { key, mimeType: "image/jpeg" };
   }
-  finished.render = { path: `${sky}.mp4`, at };
+  // Denetim kaydı olmadan Bitti ekranı denetimi kendisi başlatır; örnekte zaman çizelgesi olmadığından hata satırı çıkardı.
+  finished.render = { path: `${sky}.mp4`, at, audit: { status: "complete", at, findingsCount: 0, findings: [], checks: [], reportKey: `episodes/${sky}/render-audits/report.json` } };
   finished.package = { title: "Gökyüzü neden mor değil?", thumbnailText: "Neden mor değil?", description: "Işık, hava ve gözümüz.", tags: ["bilim"], at };
   return [waiting, finished];
 }

@@ -53,6 +53,20 @@ describe("resim yükleme ucu", () => {
     expect(bad.status).toBe(400);
   });
 
+  it("?episode= kaydı videoya ve saniyesine bağlar (kare alma, F20); olmayan video 404, bozuk saniye 400", async () => {
+    await server.repo().save({ id: "vid-1", createdAt: "2026-12-23T00:00:00.000Z", input: { topic: "x" } as never, done: {}, agentCostUsd: 0 });
+    const headers = { "content-type": "image/png", "x-file-name": "kare.png" };
+    const res = await send(PNG, headers, "?episode=vid-1&at=12.3456");
+    expect(((await res.json()) as { item: { video?: unknown } }).item.video).toEqual({ episodeId: "vid-1", atSec: 12.35 });
+    expect(((await (await send(PNG, headers, "?episode=vid-1")).json()) as { item: { video?: unknown } }).item.video).toEqual({ episodeId: "vid-1", atSec: 0 });
+    expect((await send(PNG, headers, "?episode=yok-boyle&at=1")).status).toBe(404);
+    expect((await send(PNG, headers, "?episode=vid-1&at=-1")).status).toBe(400);
+    expect((await send(PNG, headers, "?episode=vid-1&at=x")).status).toBe(400);
+    expect((await send(PNG, headers, "?episode=..%2Fx")).status).toBe(400);
+    vi.spyOn(server.repo(), "load").mockRejectedValueOnce(new Error("disk"));
+    expect((await send(PNG, headers, "?episode=vid-1")).status).toBe(500);
+  });
+
   it("?from= kaydı o çıktıdan türemiş yazar (3D açısı, F11); olmayan kaynak 404", async () => {
     const first = (await (await send(PNG, { "content-type": "image/png", "x-file-name": "a.png" })).json()) as { item: { id: string } };
     const child = await send(PNG, { "content-type": "image/png", "x-file-name": "aci.png" }, `?from=${first.item.id}`);

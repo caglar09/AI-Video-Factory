@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, screen, within } from "@testing-library/react"
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { STYLE_PACKS, type StylePack } from "@ys/core/styles";
+import { STYLE_PREVIEWS } from "../../src/lib/style-previews.ts";
 import { foldText, NO_STYLE, PaletteScene, StilPenceresi, StilSatiri, type StylePick } from "../../src/ui/kit/style-picker.tsx";
 import { renderIn } from "./fixtures.tsx";
 
@@ -299,4 +300,25 @@ it("creates an own style by measuring an image without a generation call", async
   await screen.findByText("Benim stilim");
   expect(picked).toHaveBeenCalledWith({ stylePack: "custom", customStyleId: "a".repeat(32) });
   expect(api.mock.calls.map(([url]) => url)).toEqual(["/api/styles/measure", "/api/styles/custom"]);
+});
+
+describe("StilSatiri kapak görünümü (proje paneli)", () => {
+  const cover = { note: "Bu projede her araç bu stille açılır.", action: "Stili değiştir" };
+  const picture = () => document.querySelector("[data-part=stil-kapagi] img")?.getAttribute("src");
+
+  it("hareketli önizlemesi, örnek mekânı ya da paleti olan stili büyük çizer", () => {
+    const sampled = STYLE_PACKS.find((pack) => !STYLE_PREVIEWS[pack.id])!;
+    const moving = STYLE_PACKS.find((pack) => STYLE_PREVIEWS[pack.id])!;
+    renderIn(<StilSatiri cover={cover} value={{ stylePack: moving.id }} onChange={() => {}} />);
+    expect(picture()).toContain(`/style-previews/${moving.id}.jpg`);
+    cleanup();
+    renderIn(<StilSatiri cover={cover} value={{ stylePack: sampled.id }} samples={{ [sampled.id]: { background: "k1" } }} onChange={() => {}} />);
+    expect(picture()).toContain(`/api/styles/${sampled.id}/sample?kind=background`);
+    cleanup();
+    renderIn(<StilSatiri cover={cover} value={{ stylePack: sampled.id }} onChange={() => {}} />);
+    expect(picture()).toBeUndefined();
+    expect(screen.getByRole("heading", { name: sampled.name.tr })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stili değiştir" }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
 });

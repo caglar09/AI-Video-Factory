@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { msg } from "@ys/core/messages";
 import { errorText } from "@ys/core/messages";
 import { isMissingEpisode, textResponse } from "../../../../../lib/api";
@@ -56,6 +57,13 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
         ...(new URL(req.url).searchParams.has("download") ? { "content-disposition": `attachment; filename="${id}.jpg"` } : {}),
       },
     });
+  }
+  // "?package": paylaşım metni (.youtube.txt); dosya silinmişse kayıttaki paketten yazılır.
+  if (new URL(req.url).searchParams.has("package")) {
+    const pkg = state.package;
+    const text = await readFile(join(dirname(state.render.path), `${id}.youtube.txt`), "utf8").catch(() => (pkg ? [pkg.title, "", pkg.description, "", pkg.tags.join(", ")].join("\n") : undefined));
+    if (text === undefined) return textResponse(req, msg("api.noPackage"), 404);
+    return new Response(text, { headers: { "content-type": "text/plain; charset=utf-8", "content-disposition": `attachment; filename="${id}.youtube.txt"` } });
   }
   // "?short": dikey Short (videonun yanındaki .short.mp4).
   const short = new URL(req.url).searchParams.has("short");

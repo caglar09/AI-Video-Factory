@@ -24,7 +24,7 @@ import {
 import { VIDEO_PRESETS, videoPresetOf, type VideoPresetId } from "@ys/core/video-presets";
 import type { CostEntry, CostGroup, ProviderAdapter, Quota } from "@ys/media-gateway";
 import { groupCosts, mediaSpentMicros, priceKnown, type AspectRatio } from "@ys/media-gateway";
-import type { AssetStore } from "@ys/storage";
+import { putJson, type AssetStore } from "@ys/storage";
 import {
   acceptAsset,
   approve,
@@ -53,6 +53,7 @@ import {
   acceptWeak,
   revoiceScene,
   setShort,
+  voiceCopy,
   setWorld,
   type EpisodeRepo,
 } from "./actions.ts";
@@ -72,6 +73,7 @@ import {
   type RunStatus,
 } from "./estimate.ts";
 import { sniffFootage, UPLOAD_KEY } from "./footage.ts";
+import { loadResearch, researchKey } from "./research.ts";
 import {
   canonicalDir,
   enforceMaxBudget,
@@ -220,7 +222,7 @@ function markStartFailure(error: unknown): Error {
 }
 
 async function persistAndStartEpisode(
-  deps: CreateEpisodeDeps,
+  deps: Pick<CreateEpisodeDeps, "store" | "repo" | "startJob">,
   state: EpisodeState,
   options: {
     projectId?: string;
@@ -1067,6 +1069,7 @@ export type EpisodeAction =
   | { type: "revoice"; sceneId: string }
   | { type: "approve-cost"; usd?: unknown }
   | { type: "change-voice"; voiceId: string }
+  | { type: "copy-voice"; voiceId: string; projectId?: string }
   | { type: "redraw"; shotIds: string[]; note?: string }
   | { type: "replan"; shotIds: string[]; note: string }
   | { type: "resume"; providerId?: unknown; agentModels?: unknown }
@@ -1235,6 +1238,14 @@ export async function dispatchEpisodeAction(
     case "change-voice":
       await episodes.update(id, (s) => changeVoice(s, action.voiceId));
       break;
+    case "copy-voice": {
+      const copy = voiceCopy(await episodes.load(id), action.voiceId);
+      const projectId = await resolveProjectId(deps.store, action.projectId);
+      // Araştırma defteri bölüm başınadır: kopya senaryoyla birlikte kaynaklarını ve iddia kararlarını da taşır.
+      await putJson(deps.store, researchKey(copy.id), await loadResearch(deps.store, id));
+      await persistAndStartEpisode(deps, copy, { projectId, stylePack: copy.input.stylePack, lineStyle: copy.input.lineStyle }, "job.produce", ["episode", "run", copy.id]);
+      return { ok: true, ids: [copy.id] };
+    }
     case "redraw":
       await episodes.update(id, (s) => redrawShots(s, action.shotIds, action.note));
       await deps.startJob(id, "job.redraw", ["episode", "run", id]);

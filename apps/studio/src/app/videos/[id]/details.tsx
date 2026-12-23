@@ -11,9 +11,9 @@ import { Dugme } from "../../../ui/kit/button";
 import { useI18n } from "../../locale-provider";
 import { ActivityTab } from "../../episodes/[id]/activity";
 import { CostsTab } from "../../episodes/[id]/costs-panel";
-import { Facts, Review } from "../../episodes/[id]/overview";
 import { modeOf, STAGE_GROUPS, StatusIcon, stageKey, type Act } from "../../episodes/[id]/parts";
 import { UsagePanel } from "../../library/[itemId]/usage-panel";
+import { Facts, Review, Sources } from "./video-facts";
 
 type Logs = { attempts: AttemptRecord[] | null; activity: WorkActivityEntry[] };
 
@@ -127,6 +127,7 @@ export function Details({ data, busy, act }: { data: EpisodeResponse; busy: bool
           <Facts data={data} />
           <Review data={data} />
         </div>
+        <Sources data={data} />
         <UsagePanel episodeId={state.id} />
       </Section>
     </main>

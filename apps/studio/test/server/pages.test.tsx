@@ -461,7 +461,7 @@ describe("Stüdyo (/)", () => {
     (await import("../../src/lib/jobs-hub.ts")).resetJobsHubCache();
     const from = await studio({ tool: "video", from: "ep-eski" });
     expect(from.videoPrefill!.values).toMatchObject({ lang: "en", style: "noir", preset: "youtube" });
-    expect(from.videoPrefill!.values).not.toHaveProperty("topic");
+    expect(from.videoPrefill!.values).toMatchObject({ topic: "" });
     for (const key of ["again", "fromWork"]) {
       expect((await studio({ tool: "video", project: project.id, [key]: work.id })).videoPrefill!.values).toMatchObject({ topic: "Galata Kulesi", preset: "tiktok" });
     }
@@ -1369,7 +1369,7 @@ describe("Projeler sayfaları", () => {
     const emptyProj = await repo.create("Boş Proje");
     const emptyDetail = await html(ProjectDetailPage({ params: Promise.resolve({ id: emptyProj.id }) }));
     expect(text(emptyDetail)).toContain("Boş Proje");
-    expect(text(emptyDetail)).toContain("İlk videonu yaz");
+    expect(text(emptyDetail)).toContain("Sıradaki adım: ilk videon");
 
     const { saveCustomStyle } = await import("@ys/pipeline/light");
     const { paperPosterRecipe } = await import("@ys/core");
@@ -1416,7 +1416,7 @@ describe("Projeler sayfaları", () => {
     expect(richHtml).toContain(`/works/${photoErr.id}?detail=1`);
     // Durdurulan iş hata değildir ama listeden de sürdürülebilir.
     expect(richHtml).toContain(`/works/${photoStopped.id}?detail=1`);
-    expect(richHtml).toMatch(/Durdurulan kedi<\/span><span[^>]*>Durdu</);
+    expect(text(richHtml)).toContain("Durdurulan kedi yarım kaldı");
     const { default: StoppedTab } = await import("../../src/app/projects/[id]/[tab]/page.tsx");
     expect(await html(StoppedTab({ params: Promise.resolve({ id: rich.id, tab: "photos" }) }))).toContain(`data-photo-retry="${photoStopped.id}"`);
     expect(text(richHtml)).not.toContain("Otomatik video");

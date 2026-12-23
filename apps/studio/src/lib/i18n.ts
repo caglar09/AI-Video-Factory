@@ -22,6 +22,7 @@ import { videoPanelEn, videoPanelTr } from "./i18n/video-panel.ts";
 import { connectionsEn, connectionsTr } from "./i18n/connections.ts";
 import { panelsEn, panelsTr } from "./i18n/panels.ts";
 import { previewEn, previewTr } from "./i18n/preview.ts";
+import { doneEn, doneTr } from "./i18n/done.ts";
 import { checksEn, checksTr } from "./i18n/checks.ts";
 import { castEn, castTr } from "./i18n/cast.ts";
 
@@ -45,6 +46,7 @@ const tr = {
   ...previewTr,
   ...checksTr,
   ...castTr,
+  ...doneTr,
   ...projectsTr,
   ...videoPanelTr,
   ...connectionsTr,
@@ -319,23 +321,6 @@ const tr = {
 
   "form.title": "Yeni video",
   "video.srt": "Altyazı (.srt)",
-  "video.thumbnail": "Küçük resim",
-  "video.short": "Dikey Short",
-  "video.short.info": "{sec} sn · sahneler {scenes}",
-  "video.short.title": "Short başlığı",
-  "video.package": "YouTube paketi",
-  "video.package.title": "Başlık",
-  "video.package.description": "Açıklama (bölümler ve hashtag'ler dahil)",
-  "video.package.tags": "Etiketler",
-  "video.package.copy": "Kopyala",
-  "video.package.copied": "Kopyalandı",
-  "video.captions": "Altyazı videoda",
-  "video.sfx": "Efekt sesleri",
-  "video.world": "3D sahne",
-  "video.world.hint":
-    "Videoyu 3D sahnede yeniden kurar: senaryo, ses ve çizimler aynı kalır; zaman çizelgesi ve render yeniden yapılır. Render'dan önce oynatıcıda bakıp onaylarsın.",
-  "video.music": "Müzik",
-  "video.rerender": "Yeniden render et",
   "form.captions": "Altyazıyı videoya göm",
   "form.captions.hint": "Kapalıyken video altyazısız çıkar; altyazı yine de .srt dosyası olarak videonun yanına yazılır (YouTube'a ayrıca yüklenebilir).",
   "form.sfx": "Efekt sesleri",
@@ -675,7 +660,6 @@ const tr = {
   "video.total": "Toplam maliyet",
   "video.perMin": "Dakika başı",
   "video.prodTime": "Üretim süresi",
-  "video.download": "MP4 indir",
 
   "costs.title": "Maliyetler",
   "costs.total": "Toplam harcama",
@@ -792,7 +776,6 @@ const tr = {
   "fact.typography": "Yazı tipi",
   "fact.created": "Oluşturuldu",
   "fact.id": "Kimlik",
-  "ov.noVideo": "Video henüz hazır değil. Üretim bitince burada oynatılır.",
   "ov.review": "Kalite incelemesi",
   "job.audit": "Video denetleniyor",
   "audit.title": "Video ölçümleri",
@@ -1378,6 +1361,7 @@ const en: Record<MessageKey, string> = {
   ...previewEn,
   ...checksEn,
   ...castEn,
+  ...doneEn,
   ...projectsEn,
   ...videoPanelEn,
   ...connectionsEn,
@@ -1652,23 +1636,6 @@ const en: Record<MessageKey, string> = {
 
   "form.title": "New video",
   "video.srt": "Subtitles (.srt)",
-  "video.thumbnail": "Thumbnail",
-  "video.short": "Vertical Short",
-  "video.short.info": "{sec} s · scenes {scenes}",
-  "video.short.title": "Short title",
-  "video.package": "YouTube package",
-  "video.package.title": "Title",
-  "video.package.description": "Description (with chapters and hashtags)",
-  "video.package.tags": "Tags",
-  "video.package.copy": "Copy",
-  "video.package.copied": "Copied",
-  "video.captions": "Subtitles in the video",
-  "video.sfx": "Sound effects",
-  "video.world": "3D scene",
-  "video.world.hint":
-    "Rebuilds the video as a 3D scene: script, voice and drawings stay; the timeline and render are redone. You look at it in the player and approve before the render.",
-  "video.music": "Music",
-  "video.rerender": "Render again",
   "form.captions": "Burn subtitles into the video",
   "form.captions.hint": "When off the video has no subtitles; they are still written next to it as an .srt file (can be uploaded to YouTube separately).",
   "form.sfx": "Sound effects",
@@ -2008,7 +1975,6 @@ const en: Record<MessageKey, string> = {
   "video.total": "Total cost",
   "video.perMin": "Per minute",
   "video.prodTime": "Production time",
-  "video.download": "Download MP4",
 
   "costs.title": "Costs",
   "costs.total": "Total spend",
@@ -2125,7 +2091,6 @@ const en: Record<MessageKey, string> = {
   "fact.typography": "Typography",
   "fact.created": "Created",
   "fact.id": "ID",
-  "ov.noVideo": "The video is not ready yet. It plays here when production finishes.",
   "ov.review": "Quality review",
   "job.audit": "Auditing video",
   "audit.title": "Video measurements",
