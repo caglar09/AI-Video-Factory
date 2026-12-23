@@ -172,12 +172,12 @@ it("names every waiting stop and says why a half-done character stopped", () => 
   ];
   const person = (id: string, looks: string[]) => ({ id, name: id, image: looks[0], looks, status: "half" as const, state: "stopped" as const, member: true });
   const data = { ...detail, works, gallery: [] } as unknown as ProjectDetail;
-  renderIn(<ProjectView detail={data} characters={[person("evliya", ["gallery/a.png"]), person("mira", ["gallery/b.png", "gallery/c.png"])]} videos={{ bitti: { text: "İlk cümle." }, kare: { image: "assets/stills/k.jpg", text: "x" } }} />);
+  renderIn(<ProjectView detail={data} characters={[person("evliya", ["gallery/a.png"]), person("mira", Array.from({ length: 11 }, (_, n) => `gallery/b${n}.png`))]} videos={{ bitti: { text: "İlk cümle." }, kare: { image: "assets/stills/k.jpg", text: "x" } }} />);
   expect(screen.getByRole("link", { name: "Önizlemeyi izle" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Tutarı gör" })).toBeTruthy();
   expect(screen.getByText("evliya karakterinin görünümleri yarım kaldı")).toBeTruthy();
   expect(screen.getByText(/^1 resim çizildi\. /)).toBeTruthy();
-  expect(screen.getByText("2 resim çizildi. Kaldığı yerden devam edebilirsin.")).toBeTruthy();
+  expect(screen.getByText("11 resim çizildi. Kaldığı yerden devam edebilirsin.")).toBeTruthy();
   expect(screen.getAllByText("Karakter, durdu")).toHaveLength(2);
   expect(screen.getByText("Video, durdu")).toBeTruthy();
   expect(screen.getByText("İlk cümle.")).toBeTruthy();

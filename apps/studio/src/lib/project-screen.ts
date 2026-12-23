@@ -13,7 +13,7 @@ export interface ProjectCharacter {
   name: string;
   /** Kartın ana resmi (depo anahtarı). */
   image?: string;
-  /** Kartın dolu görünümlerinin resimleri, en çok 8. */
+  /** Kartın dolu görünümlerinin resimleri (ızgara ilk 8'ini gösterir). */
   looks: string[];
   status: "ready" | "half" | "drawn" | "none";
   state: CharacterSummary["photo"];
@@ -39,7 +39,7 @@ export async function loadProjectScreen(detail: ProjectDetail, locale: Locale): 
     id: entry.id,
     name: entry.name,
     ...(entry.summary.image ? { image: entry.summary.image } : {}),
-    looks: (entry.identityCard ? cardSlotsOf(entry.identityCard) : []).flatMap((slot) => keyOf.get(slot.itemId) ?? []).slice(0, 8),
+    looks: (entry.identityCard ? cardSlotsOf(entry.identityCard) : []).flatMap((slot) => keyOf.get(slot.itemId) ?? []),
     status: statusOf(entry.summary),
     state: entry.summary.photo,
     member: built.has(entry.id) || isCharacterMember(project, members, entry.id),
