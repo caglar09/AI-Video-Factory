@@ -1033,19 +1033,28 @@ async function approveGameAssetItems(
   try {
     const work = await repo.getWork(projectId, workId);
     if (!work || work.kind !== "game-asset") throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
-    if (work.waitingFor !== "review") throw Object.assign(new LocalizedError(msg("err.gameAsset.notWaiting")), { ysHttpStatus: 409 });
     const items = work.items ?? [];
+    // Yeniden çizim yarıda kaldıysa iş inceleme beklemez; hazır öğeler yine de onaylanır.
+    const ready = (item: (typeof items)[number] | undefined) => Boolean(item?.transparencyKey) && (item!.status === "review" || item!.status === "done");
+    if (work.approved.review || work.done.export || (work.waitingFor !== "review" && !items.some(ready))) {
+      throw Object.assign(new LocalizedError(msg("err.gameAsset.notWaiting")), { ysHttpStatus: 409 });
+    }
     const picked = new Set(indices as number[]);
     for (const index of picked) {
-      const item = items.find((candidate) => candidate.index === index);
-      if (!item?.transparencyKey) throw Object.assign(new LocalizedError(msg("err.gameAsset.selection")), { ysHttpStatus: 400 });
+      if (!ready(items.find((candidate) => candidate.index === index))) throw Object.assign(new LocalizedError(msg("err.gameAsset.selection")), { ysHttpStatus: 400 });
     }
     for (const item of items) {
       if (picked.has(item.index)) delete item.excluded;
       else item.excluded = true;
     }
-    work.approved.review = new Date().toISOString();
+    const now = new Date().toISOString();
+    work.approved.review = now;
+    // Yeni çizim istenmez: sürdürülen iş üretimi ve zemin silmeyi atlar.
+    work.done.generate ??= now;
+    work.done.transparency ??= now;
     delete work.waitingFor;
+    delete work.costRequest;
+    delete work.lastError;
     await repo.saveWork(work);
     return { work };
   } finally {

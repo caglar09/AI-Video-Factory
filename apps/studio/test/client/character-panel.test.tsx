@@ -92,6 +92,30 @@ describe("Karakter paneli", () => {
     expect(posts().filter(([url]) => url === "/api/projects/p1/works")).toHaveLength(2);
   });
 
+  it("çizim olmazsa başka alan değişse de ikinci kayıt ve iş açılmaz", async () => {
+    replies["/api/characters/studio"] = () => json({ character: { id: "mira" } }, 201);
+    replies["/api/projects/p1/works"] = () => json({ work: { id: "w1", projectId: "p1" } }, 201);
+    replies["/api/characters"] = () => json({ error: "Meşgul" }, 409);
+    panel({ prefill: { values: { name: "Mira", description: "Kısa saç", style: "flat-explainer", drawn: true } } });
+    await waitFor(() => expect((screen.getByLabelText("Adı") as HTMLInputElement).value).toBe("Mira"));
+    await submit();
+    type("Rolü", "sunucu");
+    await submit();
+    expect(posts().map(([url]) => url)).toEqual(["/api/characters/studio", "/api/projects/p1/works", "/api/characters", "/api/characters"]);
+  });
+
+  it("ad gerçek kişiye benziyorsa sorar; evet denirse aranacak ad olur", async () => {
+    replies["/api/characters"] = () => json({ job: {} }, 202);
+    panel({ prefill: { values: { name: "Mira", description: "Kısa saç", style: "flat-explainer", photo: false, drawn: true } } });
+    await waitFor(() => expect((screen.getByLabelText("Adı") as HTMLInputElement).value).toBe("Mira"));
+    expect(screen.queryByRole("switch", { name: "Gerçek bir kişi mi?" })).toBeNull();
+    type("Adı", "Neil Armstrong");
+    fireEvent.click(screen.getByRole("switch", { name: "Gerçek bir kişi mi?" }));
+    type("Adı", "Buzz Aldrin");
+    await submit();
+    expect(posts()[0]![1]).toMatchObject({ name: "Buzz Aldrin", reference: "Buzz Aldrin" });
+  });
+
   it("önceki işin kaydı alanlar değişmediyse yeniden kullanılır ve dönüş isteğine götürür", async () => {
     replies["/api/projects/p1/works"] = () => json({ work: { id: "w2", projectId: "p1" } }, 201);
     panel({ prefill: { characterId: "mira", values: { name: "Mira", description: "Kısa saç", distinctive: "", refs: [], style: "auto" }, returnTo: { target: { kind: "tool", tool: "photo" }, project: "p1" } } });

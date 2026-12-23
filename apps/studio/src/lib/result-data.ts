@@ -90,11 +90,14 @@ export function gameReview(work: WorkState): GameReview | undefined {
       index: item.index,
       name: names[item.index % Math.max(1, names.length)] ?? String(item.index + 1),
       issues: item.transparencyIssues ?? [],
-      unfinished: !item.transparencyKey || item.status === "unknown" || item.status === "failed" || item.status === "pending",
+      unfinished: !item.transparencyKey || (item.status !== "review" && item.status !== "done"),
       ...(item.transparencyKey ? { key: item.transparencyKey } : {}),
       ...(item.outputKey ? { original: item.outputKey } : {}),
     })),
     waiting: work.waitingFor === "review",
+    // Yeniden çizim yarıda kaldıysa hazır öğeler yine de onaylanabilir.
+    approvable: work.waitingFor === "review" || work.items.some((item) => Boolean(item.transparencyKey) && (item.status === "review" || item.status === "done")),
+    ...(work.lastError ? { error: { message: work.lastError.message, ...(work.lastError.text ? { text: work.lastError.text } : {}) } } : {}),
     ...(work.waitingFor === "cost" && work.costRequest ? { cost: work.costRequest } : {}),
   };
 }
@@ -169,7 +172,10 @@ export async function loadResult(itemId: string, untitled: string): Promise<{ re
   let game: ResultData["game"];
   if (kind === "game-asset") {
     const review = work ? gameReview(work) : undefined;
-    game = { tiles: gameTiles(pool, untitled), sheet: pool.some((entry) => entry.tags.includes("atlas:sheet")), running: work ? await workRunning(work) : false, ...(review ? { review } : {}) };
+    // Ayrı PNG'ler (ZIP): öğe öğe onayda dışarıda bırakılanlar girmez.
+    const left = new Set((work?.items ?? []).filter((entry) => entry.excluded).map((entry) => `index:${entry.index}`));
+    const zip = gameTiles(pool.filter((entry) => !entry.tags.some((tag) => left.has(tag))), untitled).map((tile) => tile.id);
+    game = { tiles: gameTiles(pool, untitled), zip, sheet: pool.some((entry) => entry.tags.includes("atlas:sheet")), running: work ? await workRunning(work) : false, ...(review ? { review } : {}) };
   }
 
   const data: ResultData = {

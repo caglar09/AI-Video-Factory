@@ -213,6 +213,7 @@ export function ResultView({ data, now, ask }: { data: ResultData; now: number; 
       { label: t("result.game.sheet"), href: `/api/projects/${encodeURIComponent(data.work.projectId)}/works/${encodeURIComponent(data.work.id)}/atlas/sheet`, download: "sheet.png" },
       { label: t("result.game.engine"), href: `/api/projects/${encodeURIComponent(data.work.projectId)}/works/${encodeURIComponent(data.work.id)}/atlas/manifest`, download: "manifest.json" },
     ] : []),
+    ...(data.game!.zip?.length ? [{ label: t("result.game.zip"), href: `/api/gallery/zip?ids=${encodeURIComponent(data.game!.zip.join(","))}`, download: "" }] : []),
     { label: t("result.game.this"), href: image, download: fileName(data.title, data.key) },
   ] : [];
 

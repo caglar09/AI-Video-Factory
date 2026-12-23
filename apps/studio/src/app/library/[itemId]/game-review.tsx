@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../locale-provider";
 import type { MessageKey } from "../../../lib/i18n";
+import { workErrorDetailText } from "../../../lib/work-failure";
 import { approveWorkCostRequest, CostApprovalCard } from "../../../ui/cost-approval-card";
 import { Dugme } from "../../../ui/kit/button";
 import { Secenek } from "../../../ui/kit/choice-group";
@@ -28,7 +29,7 @@ const usual = (item: GameReviewItem) => !item.unfinished && !item.issues.length;
  * sayfaya girmez; kusurlu bir öğe kalanları durdurmaz.
  */
 export function GameReviewGrid({ work, review, running }: { work: { projectId: string; id: string }; review: GameReview; running: boolean }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const router = useRouter();
   const [ground, setGround] = useState<Ground>("checker");
   const [chosen, setChosen] = useState<Record<number, boolean>>({});
@@ -43,7 +44,7 @@ export function GameReviewGrid({ work, review, running }: { work: { projectId: s
   }, [running, router]);
 
   const base = `/api/projects/${encodeURIComponent(work.projectId)}/works`;
-  const selectable = (item: GameReviewItem) => review.waiting && !item.unfinished;
+  const selectable = (item: GameReviewItem) => review.approvable && !item.unfinished;
   const checked = (item: GameReviewItem) => selectable(item) && (chosen[item.index] ?? usual(item));
   const picked = review.items.filter(checked).map((item) => item.index);
   const locked = busy || running;
@@ -113,8 +114,9 @@ export function GameReviewGrid({ work, review, running }: { work: { projectId: s
           <span className="text-kit-small text-kit-soft">{t("result.game.background")}</span>
           <Secenek label={t("result.game.background")} value={ground} onChange={setGround} options={(Object.keys(GROUNDS) as Ground[]).map((value) => ({ value, label: t(`result.game.bg.${value}`) }))} />
         </div>
-        {review.waiting && <span className="ml-auto"><Dugme look="primary" disabled={locked || !picked.length} onClick={approve}>{t("result.game.approve", { n: picked.length })}</Dugme></span>}
+        {review.approvable && <span className="ml-auto"><Dugme look="primary" disabled={locked || !picked.length} onClick={approve}>{t("result.game.approve", { n: picked.length })}</Dugme></span>}
       </div>
+      {review.error && !running && <p role="alert" className="text-kit-small text-kit-red">{t("result.game.failed", { reason: workErrorDetailText(review.error, locale) })}</p>}
       {running && <p role="status" className="text-kit-small text-kit-soft">{t("result.game.working")}</p>}
       {failure && <p role="alert" className="text-kit-small text-kit-red">{t("result.game.failed", { reason: failure })}</p>}
     </section>

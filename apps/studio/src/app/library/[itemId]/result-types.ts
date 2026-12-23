@@ -1,4 +1,4 @@
-import type { CostRequest, GalleryMedia, WorkKindId } from "@ys/core";
+import type { CostRequest, GalleryMedia, Msg, WorkKindId } from "@ys/core";
 
 /** Sonuç ekranının türü (§6.17): orta alan ve sağdaki soru buna göre değişir. Video bu sayfaya gelmez, durağına gider. */
 export type ResultKind = "photo" | "model3d" | "game-asset" | "character" | "other";
@@ -26,8 +26,12 @@ export interface GameReviewItem {
 /** İnceleme bekleyen ya da öğesi yeniden çizilen oyun varlığı işi. */
 export interface GameReview {
   items: GameReviewItem[];
-  /** Onay bekliyor: öğeler seçilip onaylanabilir. */
+  /** İnceleme bekliyor: her öğe yeniden çizilebilir. */
   waiting: boolean;
+  /** Hazır öğeler seçilip onaylanabilir (yeniden çizim yarıda kalmış olsa da). */
+  approvable: boolean;
+  /** Son çizimin neden durduğu. */
+  error?: { message: string; text?: Msg };
   cost?: CostRequest;
 }
 
@@ -73,5 +77,5 @@ export interface ResultData {
   /** 3D modelin onay durumu (§6.17): onay bekliyorsa sayfanın üstünde sorulur. */
   model3d?: { waiting: boolean; running: boolean };
   /** `running`: iş sürüyor (yeniden çizim ya da onaydan sonraki tek sayfa); sayfa kendini yoklar. */
-  game?: { tiles: GameTile[]; sheet: boolean; running: boolean; review?: GameReview };
+  game?: { tiles: GameTile[]; zip?: string[]; sheet: boolean; running: boolean; review?: GameReview };
 }

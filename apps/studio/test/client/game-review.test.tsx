@@ -12,6 +12,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 const KEY = `gallery/blobs/${"a".repeat(64)}.png`;
 const review: GameReview = {
   waiting: true,
+  approvable: true,
   items: [
     { index: 0, name: "Altın", issues: [], unfinished: false, key: KEY, original: KEY },
     { index: 1, name: "Anahtar", issues: ["background"], unfinished: false, key: KEY },
@@ -63,9 +64,16 @@ describe("GameReviewGrid", () => {
   });
 
   it("sürerken işaretler ve düğmeler kilitli", () => {
-    renderIn(<GameReviewGrid work={work} review={{ ...review, waiting: false }} running />);
+    renderIn(<GameReviewGrid work={work} review={{ ...review, waiting: false, approvable: false }} running />);
     expect(box("Altın").disabled).toBe(true);
     expect(screen.queryByRole("button", { name: /Seçtiklerimi onayla/ })).toBeNull();
     expect(screen.getByRole("status")).toBeTruthy();
+  });
+
+  it("yeniden çizim olmadıysa nedeni gösterir, hazır öğeler yine onaylanır", () => {
+    renderIn(<GameReviewGrid work={work} review={{ ...review, waiting: false, error: { message: "Sınır yetmez" } }} running={false} />);
+    expect(screen.getByRole("alert").textContent).toContain("Sınır yetmez");
+    expect(box("Altın").disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Seçtiklerimi onayla, 1" }) as HTMLButtonElement).disabled).toBe(false);
   });
 });

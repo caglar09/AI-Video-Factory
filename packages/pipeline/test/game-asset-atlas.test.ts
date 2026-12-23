@@ -6,6 +6,8 @@ import sharp from "sharp";
 import { FsAssetStore } from "@ys/storage";
 import { GameAssetInput } from "@ys/core";
 import { createGameAssetAtlas, packGameAssetSprites } from "../src/game-asset-atlas.ts";
+import { reopenGameAssetItems } from "../src/game-asset.ts";
+import { handleProjectWorkAction } from "../src/service-studio.ts";
 import { GameAssetWorkModule } from "../src/game-asset-work.ts";
 import { listGallery, ProjectRepo, runWork } from "../src/works.ts";
 
@@ -167,6 +169,33 @@ describe("game asset atlas packing", () => {
     expect(state.input).not.toHaveProperty("atlasSheetKey");
     expect(state.input).not.toHaveProperty("atlasPreviewKey");
     expect(state.waitingFor).toBe("review");
+  });
+
+  it("approves the ready items after a redraw fails, without a new paid call", async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-redraw-")));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Redraw");
+    const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["a", "b"], count: 2, size: 8, atlasSize: 32, styleDescription: "pixel", maxCostMicroUsd: 100 });
+    const png = await sharp({ create: { width: 8, height: 8, channels: 4, background: { r: 1, g: 2, b: 3, alpha: 1 } } }).png().toBuffer();
+    await store.put("generated/icon.png", png);
+    const gateway = { generate: vi.fn(async () => ({ files: [{ key: "generated/icon.png", uri: "generated/icon.png", mimeType: "image/png" }], providerId: "fake", requestHash: "fake", costMicros: 0, cacheHit: false })) };
+    const module = GameAssetWorkModule({ store, gateway });
+    await runWork(store, state, module);
+    expect(await reopenGameAssetItems(store, project.id, state.id, [0])).toBe(true);
+    gateway.generate.mockRejectedValueOnce(new Error("refused"));
+    await expect(runWork(store, state, module)).rejects.toThrow("refused");
+    expect(state.waitingFor).toBeUndefined();
+
+    const deps = { store, getJob: () => undefined, startJob: vi.fn(async () => ({})) };
+    const act = (indices: unknown) => handleProjectWorkAction(deps, project.id, state.id, { action: "approve-items", indices });
+    await expect(act([0])).rejects.toMatchObject({ text: { key: "err.gameAsset.selection" } });
+    const { work } = await act([1]);
+    expect(work.lastError).toBeUndefined();
+
+    await runWork(store, state, module);
+    expect(state.done).toMatchObject({ atlas: expect.any(String), export: expect.any(String) });
+    expect(state.items!.map((item) => item.excluded ?? false)).toEqual([true, false]);
+    expect(gateway.generate).toHaveBeenCalledTimes(3);
   });
 
   it("defaults to 2048 pages and rejects page sizes above 4096", () => {

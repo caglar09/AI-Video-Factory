@@ -40,6 +40,12 @@ export function slotName(slot: string): MessageKey {
 export const characterSlots = (values: Pick<CharacterValues, "set" | "slots">): string[] =>
   values.set === "full" ? [...FULL_SLOTS] : values.set === "angles" ? [...ANGLES] : FULL_SLOTS.filter((slot) => values.slots.includes(slot));
 
+/** Ad gerçek kişiye benziyor mu: büyük harfle başlayan iki ya da daha çok sözcük. */
+export const looksLikePerson = (name: string) => {
+  const words = name.trim().split(/\s+/);
+  return words.length > 1 && words.every((word) => /^\p{Lu}/u.test(word));
+};
+
 const refIds = (values: CharacterValues) => values.refs.flatMap((item) => refItemOf(item)?.id ?? []);
 const packOf = (style: string) => (style !== STYLE_AUTO && stylePackOf(style) ? style : undefined);
 const split = (text: string) => text.split(",").map((part) => part.trim()).filter(Boolean);
@@ -151,6 +157,8 @@ export function CharacterPanel({ project, projects, samples, prefill, onPrefille
     onPrefilled?.();
   }, [draft.ready]);
 
+  // "Gerçek kişi" denmişse aranacak ad, adla birlikte değişir.
+  const setName = (name: string) => set({ name, ...(values.reference && values.reference === values.name.trim() ? { reference: looksLikePerson(name) ? name.trim() : "" } : {}) });
   const refs = values.refs.flatMap((item) => refItemOf(item) ?? []);
   const slots = characterSlots(values);
   const style = packOf(values.style);
@@ -168,37 +176,45 @@ export function CharacterPanel({ project, projects, samples, prefill, onPrefille
   const [notice, setNotice] = useState("");
   const [choosing, setChoosing] = useState(false);
   const sending = useRef(false);
-  // Yarıda kalan gönderim "Tekrar dene"de ikinci bir kayıt ya da iş açmaz; alanlar değiştiyse baştan başlar.
-  const progress = useRef<{ key: string; characterId?: string; work?: boolean; drawn?: boolean } | undefined>(undefined);
+  // Yarıda kalan gönderimde biten adım, kendi girdisi değişmedikçe yinelenmez (ikinci kayıt ya da ücretli iş açılmaz).
+  const progress = useRef<{ record?: { key: string; id: string }; work?: string; drawn?: string }>({});
 
   async function submit() {
     if (sending.current || blocked) return;
     sending.current = true;
     setFailure(undefined);
     setNotice("");
-    const key = JSON.stringify([project, values]);
-    if (progress.current?.key !== key) progress.current = { key, ...(reuse.current?.key === JSON.stringify(characterRecord(values)) ? { characterId: reuse.current.id } : {}) };
     const step = progress.current;
+    const recordKey = JSON.stringify(characterRecord(values));
+    let characterId = [reuse.current, step.record].find((made) => made?.key === recordKey)?.id;
     const fail = (sent: { status: number; body: { error?: string } }) => setFailure({ sentence: sent.body.error || t("panels.character.failed"), action: sent.status >= 500 ? "retry" : "wait" });
     try {
-      if (values.photo && !step.characterId) {
+      if (values.photo && !characterId) {
         const sent = await postJson<{ character?: { id: string } }>("/api/characters/studio", characterRecord(values));
         if (!sent.ok || !sent.body.character) return fail(sent);
-        step.characterId = sent.body.character.id;
+        characterId = sent.body.character.id;
+        step.record = { key: recordKey, id: characterId };
       }
-      if (values.photo && !step.work) {
-        const sent = await postJson<{ work?: StartedWork }>(`/api/projects/${encodeURIComponent(project ?? "projesiz")}/works`, { kind: "character", input: characterWorkInput(values, step.characterId!) });
-        if (!sent.ok || !sent.body.work) return fail(sent);
-        step.work = true;
-        onStarted({ ...sent.body.work, title: values.name.trim() });
+      if (values.photo) {
+        const input = characterWorkInput(values, characterId!);
+        const workKey = JSON.stringify([project, input]);
+        if (step.work !== workKey) {
+          const sent = await postJson<{ work?: StartedWork }>(`/api/projects/${encodeURIComponent(project ?? "projesiz")}/works`, { kind: "character", input });
+          if (!sent.ok || !sent.body.work) return fail(sent);
+          step.work = workKey;
+          onStarted({ ...sent.body.work, title: values.name.trim() });
+        }
       }
-      if (values.drawn && !step.drawn) {
-        const sent = await postJson("/api/characters", characterDrawing(values, step.characterId));
-        if (!sent.ok) return fail(sent);
-        step.drawn = true;
+      if (values.drawn) {
+        const body = characterDrawing(values, characterId);
+        const drawnKey = JSON.stringify(body);
+        if (step.drawn !== drawnKey) {
+          const sent = await postJson("/api/characters", body);
+          if (!sent.ok) return fail(sent);
+          step.drawn = drawnKey;
+        }
       }
-      const { characterId } = step;
-      progress.current = undefined;
+      progress.current = {};
       draft.clear();
       if (back.current) router.push(returnHref(back.current, characterId));
       else if (!values.photo) setNotice(t("panels.character.drawingStarted", { name: values.name.trim() }));
@@ -227,7 +243,10 @@ export function CharacterPanel({ project, projects, samples, prefill, onPrefille
       staleDraft={draft.stale ? { onReload: draft.reload } : undefined}
       onClose={onClose}
     >
-      <Alan label={t("panels.character.name")} value={values.name} maxLength={80} onChange={(name) => set({ name })} part="ad" />
+      <Alan label={t("panels.character.name")} value={values.name} maxLength={80} onChange={setName} part="ad" />
+      {values.drawn && looksLikePerson(values.name) && (
+        <Anahtar checked={values.reference === values.name.trim()} label={t("panels.character.realPerson")} hint={t("panels.character.realPersonHint")} onChange={(real) => set({ reference: real ? values.name.trim() : "" })} />
+      )}
       <Alan label={t("panels.character.look")} value={values.description} rows={4} maxLength={800} placeholder={t("panels.character.lookExample")} hint={refs.length ? t("panels.character.lookFromPhoto") : undefined} onChange={(description) => set({ description })} part="tarif" />
       <div className="flex flex-col gap-1.5">
         <ReferansAlani value={refs} max={CHARACTER_MAX_REFS} project={project} label={t("panels.character.photo")} onChange={(next) => set({ refs: next })} part="ornek-resim" />
