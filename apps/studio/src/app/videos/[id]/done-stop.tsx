@@ -39,11 +39,13 @@ function remakeMinutes(state: EpisodeResponse["state"], timeline: boolean): numb
  * Bitti durağı (ekran 11, F20): solda oynatıcı, son kontrol ve yayın metinleri; sağda indirmeler, küçük değişiklikler ve
  * sıradaki adım. Anahtarlar burada toplanır ve tek "uygula" ile gönderilir: yeniden çıkarma işi bir kez açılır.
  */
-export function DoneStop({ data, busy, act, projectId, onInspect, onScene }: {
+export function DoneStop({ data, busy, act, projectId, onInspect, onScene, initialOutput, initialTime }: {
   data: EpisodeResponse;
   busy: boolean;
   act: Act;
   projectId?: string;
+  initialOutput?: Output;
+  initialTime?: number;
   onInspect: (issue: QualityIssue) => void;
   onScene: (id: string) => void;
 }) {
@@ -52,11 +54,12 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene }: {
   const render = state.render;
   const video = useRef<HTMLVideoElement>(null);
   const grabBar = useRef<HTMLDivElement>(null);
-  const pending = useRef<number>(undefined);
-  const [output, setOutput] = useState<Output>("main");
+  const pending = useRef<number>(initialOutput === "short" && !state.short ? undefined : initialTime);
+  const [output, setOutput] = useState<Output>(initialOutput ?? "main");
   const [time, setTime] = useState(0);
   const [length, setLength] = useState<number>();
   const [size, setSize] = useState<number>();
+  const [hasSubtitles, setHasSubtitles] = useState(false);
   const [grab, setGrab] = useState<{ status: "open" | "saving" | "failed"; error?: string } | { status: "saved"; id: string }>();
 
   const base = `/api/episodes/${state.id}/video`;
@@ -72,6 +75,14 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene }: {
     void fetch(src, { headers: { range: "bytes=0-0" } })
       .then((response) => Number(response.headers.get("content-range")?.split("/")[1]))
       .then((bytes) => { if (live && bytes > 0) setSize(bytes); }, () => undefined);
+    return () => { live = false; };
+  }, [src]);
+
+  useEffect(() => {
+    setHasSubtitles(false);
+    if (!src) return;
+    let live = true;
+    void fetch(`${src}&srt`, { method: "HEAD" }).then((response) => { if (live) setHasSubtitles(response.ok); }, () => undefined);
     return () => { live = false; };
   }, [src]);
 
@@ -109,7 +120,7 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene }: {
     }
     try {
       const name = t("done.grabName", { title: state.story?.title ?? state.input.topic, time: clock(frame.atSec).replace(":", ".") });
-      const item = await saveFrame(frame, { episodeId: state.id, name, projectId });
+      const item = await saveFrame(frame, { episodeId: state.id, name, projectId, ...(shown === "short" ? { output: "short" } : {}) });
       setGrab({ status: "saved", id: item.id });
     } catch (error) {
       setGrab({ status: "failed", error: (error as Error).message });
@@ -153,8 +164,8 @@ export function DoneStop({ data, busy, act, projectId, onInspect, onScene }: {
       </div>
 
       <aside data-part="yan-panel" className="flex max-w-[460px] min-w-0 flex-[1_1_360px] flex-col gap-4 max-[1100px]:max-w-none">
-        <Downloads data={data} busy={busy} act={act} base={base} src={src}
-          meta={length && size ? t("done.meta", { duration: fmt.duration(Math.round(length)), size: `${fmt.number(Math.round((size / 1_048_576) * 10) / 10)} MB` }) : undefined} />
+        <Downloads data={data} busy={busy} act={act} base={base} src={src} hasSubtitles={hasSubtitles}
+          meta={length && size ? t("done.meta", { duration: fmt.duration(Math.round(length)), size: size < 104_858 ? `${fmt.number(Math.ceil(size / 1024))} KB` : `${fmt.number(Math.round((size / 1_048_576) * 10) / 10)} MB` }) : undefined} />
         <Changes data={data} busy={busy} act={act} projectId={projectId} />
         <Next data={data} busy={busy} act={act} projectId={projectId} onGrab={openGrab} />
       </aside>
@@ -232,7 +243,7 @@ function Download({ href, children, primary }: { href?: string; children: ReactN
   return href ? <a className={look} href={href} download>{children}</a> : <button type="button" disabled className={look}>{children}</button>;
 }
 
-function Downloads({ data, busy, act, base, src, meta }: { data: EpisodeResponse; busy: boolean; act: Act; base: string; src: string; meta?: string }) {
+function Downloads({ data, busy, act, base, src, meta, hasSubtitles }: { data: EpisodeResponse; busy: boolean; act: Act; base: string; src: string; meta?: string; hasSubtitles: boolean }) {
   const { t } = useI18n();
   const { state } = data;
   const { input } = state;
@@ -253,7 +264,7 @@ function Downloads({ data, busy, act, base, src, meta }: { data: EpisodeResponse
         {short ? <Download href={`${base}?v=${encodeURIComponent(short.at)}&short&download`}>{t("done.short")}</Download>
           : canMake && <Dugme size={48} full disabled={busy || !state.done.render} onClick={() => void makeShort()}>{t("done.makeShort")}</Dugme>}
         <Download href={state.render!.thumbnail ? `${src}&thumb&download` : undefined}>{t("done.thumbnail")}</Download>
-        <Download href={`${src}&srt`}>{t("done.srt")}</Download>
+        <Download href={hasSubtitles ? `${src}&srt` : undefined}>{t("done.srt")}</Download>
         <Download href={state.package ? `${src}&package` : undefined}>{t("done.package")}</Download>
       </div>
     </Kart>
@@ -300,14 +311,15 @@ function Changes({ data, busy, act, projectId }: { data: EpisodeResponse; busy: 
   };
 
   const still = data.stillClips ?? [];
+  const clipAvailable = Boolean(data.estimates[modeOf(input)]?.rows.find((row) => row.stage === "clips")?.providerId);
   return (
     <Kart part="kucuk-degisiklik">
       <h2 className={TITLE}>{t("done.changes")}</h2>
       {still.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-kit-accent">
           <p>{t("done.stillClips", { n: still.length })}</p>
-          <Dugme size={36} disabled={busy} onClick={() => void act({ type: "set-shot-motion", shotIds: still, moving: true })}>{t("done.retryClips")}</Dugme>
-          <p className="w-full text-[12px]/[17px] text-kit-soft">{t("done.retryHint")}</p>
+          <Dugme size={36} disabled={busy || !clipAvailable} onClick={() => void act({ type: "set-shot-motion", shotIds: still, moving: true })}>{t("done.retryClips")}</Dugme>
+          <p className="w-full text-[12px]/[17px] text-kit-soft">{t(clipAvailable ? "done.retryHint" : "done.retryNoService")}</p>
         </div>
       )}
       <div>

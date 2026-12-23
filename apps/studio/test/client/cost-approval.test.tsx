@@ -56,6 +56,13 @@ describe("harcama onayı kartı", () => {
     expect(approve).toHaveBeenCalledTimes(3);
   });
 
+  it("tutarın tamamı fiyat bildirmeyen servisteyse $0 da ücretsiz de yazılmaz", () => {
+    renderIn(<CostApprovalCard request={{ ...request, usd: 0, ceilingUsd: 0, unknownProviders: ["OmniRoute"], trial: true }} onApprove={async () => {}} />);
+    expect(screen.getByText(tr("cost.approve.unpriced"))).toBeTruthy();
+    expect(document.body.textContent).not.toContain(money(0, "tr"));
+    expect(document.body.textContent).not.toContain(tr("common.cost.none"));
+  });
+
   it("hareket notlu video: ilk soru kliplerin sonra sorulacağını, ikincisi çekim sayısını yazar ve çekimleri açar", async () => {
     renderIn(<CostApprovalCard request={{ ...request, clipUpperUsd: 3 }} onApprove={async () => {}} onSeeShots={() => {}} />);
     expect(screen.getByText(tr("cost.approve.clipsLater", { amount: money(3, "tr") }))).toBeTruthy();

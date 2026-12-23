@@ -2,7 +2,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
 import {
-  cleanAcpSettings,
   cleanConfigSettings,
   cleanConfigSettingsWithWarnings,
   cleanModelSettings,
@@ -11,6 +10,7 @@ import {
   mergeEffectiveEnv,
   OPENAI_INSTANCE_ID_RE,
   parseAllowedRemoteHosts,
+  parseOpenAiChoice,
   readOpenAiProvidersFromEnv,
   validateConfigEntry,
   validateOpenAiProviders,
@@ -136,14 +136,14 @@ function collectRawProviderIds(rawList: unknown): string[] {
 /**
  * Panelden gönderilen OpenAI uyumlu sağlayıcı listesini katı doğrular, kaydeder,
  * yalnızca panelin açıkça sildiği örneklerin (terminal `YS_OPENAI_PROVIDERS` içinde tanımlı olmayanların)
- * gizli anahtarlarını temizler ve geçersiz ajan model seçimlerini günceller.
+ * gizli anahtarlarını ve model seçimlerini temizler. Kapalı ya da şu an kullanılamayan bağlantının seçimi kalır
+ * (çalışma sırasında atlanır).
  */
 export async function saveOpenAiProviders(
   store: AssetStore,
   rootDir: string,
   rawProviders: unknown,
   options: ConfigValidationOptions = {},
-  allowedAcp: readonly string[] = [],
   shellEnv: Readonly<Record<string, string | undefined>> = process.env,
   dotenvLoadedKeys?: ReadonlySet<string>,
 ): Promise<OpenAiProviderConfig[]> {
@@ -164,17 +164,15 @@ export async function saveOpenAiProviders(
       : [];
   const terminalIds = new Set(shellOnlyOpenAi.map((p) => p.id));
   const newPanelIds = new Set(validated.map((p) => p.id));
-  for (const oldId of collectRawProviderIds(rawCurrent?.openaiProviders)) {
-    if (!newPanelIds.has(oldId) && !terminalIds.has(oldId)) {
-      deleteOpenAiInstanceSecret(rootDir, oldId);
-    }
-  }
+  const deletedIds = new Set(
+    collectRawProviderIds(rawCurrent?.openaiProviders).filter((id) => !newPanelIds.has(id) && !terminalIds.has(id)),
+  );
+  for (const id of deletedIds) deleteOpenAiInstanceSecret(rootDir, id);
 
-  const rawModels = await getJson(store, "settings/models.json");
-  if (rawModels) {
-    const acp = cleanAcpSettings(await getJson(store, "settings/acp.json"), allowedAcp);
-    const { providers } = await resolveEffectiveOpenAiProviders({ store, rootDir, baseEnv: shellEnv, validation: options });
-    await putJson(store, "settings/models.json", cleanModelSettings(rawModels, acp.backends, providers));
+  if (deletedIds.size > 0) {
+    const models = Object.entries(cleanModelSettings(await getJson(store, "settings/models.json")));
+    const kept = models.filter(([, model]) => !deletedIds.has(parseOpenAiChoice(model)?.instanceId ?? ""));
+    if (kept.length < models.length) await putJson(store, "settings/models.json", Object.fromEntries(kept));
   }
   return validated;
 }

@@ -38,7 +38,7 @@ describe("redraw-cast", () => {
     await expect(redrawCast(store, state({ concept: undefined }), c1)).rejects.toThrow("hazır değil");
     await expect(redrawCast(store, state({ approvals: { script: "x", concept: "x" } }), c1)).rejects.toThrow("onaylandı");
     await expect(redrawCast(store, state(), "yok")).rejects.toThrow("yok");
-    await expect(redrawCast(store, state({ cardCast: { [c1]: "ch1" } }), c1)).rejects.toThrow("kimlik kartından");
+    await expect(redrawCast(store, raster({ cardCast: { [c1]: "ch1" } }), c1)).rejects.toThrow("kimlik kartından");
     await expect(redrawCast(store, state(), c1, "x".repeat(301))).rejects.toThrow();
   });
 
@@ -67,6 +67,12 @@ describe("redraw-cast", () => {
     expect(p.vectorProps!.c9!.rejected).toBeUndefined();
     await redrawCast(store, p, l1);
     expect(p.concept!.selected[l1]).toBeUndefined();
+  });
+
+  it("çizgi modunda eski kart bağı yeniden çizimi engellemez", async () => {
+    const s = state({ cardCast: { [c1]: "ch1" } });
+    await redrawCast(store, s, c1, "yeni not");
+    expect(s.castDraw).toMatchObject({ id: c1, note: "yeni not" });
   });
 
   it("kapıdan geçemeyen son deneme bulunur", () => {

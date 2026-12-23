@@ -82,8 +82,8 @@ describe("POST /api/mcp/test", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, tools: ["episode_list"] });
     const [command, args] = fake.spawn.mock.calls[0]!;
-    expect(command).toBe(process.execPath);
-    expect(args).toEqual(["--import", "tsx", join(root, "apps", "mcp", "src", "index.ts")]);
+    expect(command).toBe("pnpm");
+    expect(args).toEqual(["--silent", "--dir", root, "mcp"]);
     expect(JSON.stringify(args)).not.toContain("rm");
     expect((await (await route.GET()).json()).lastTest.ok).toBe(true);
   });

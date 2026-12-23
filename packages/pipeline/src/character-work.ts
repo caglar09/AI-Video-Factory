@@ -342,10 +342,11 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
         const throwIfAborted = () => {
           if (signal?.aborted) throw signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
         };
-        // Panelde stil seçildiyse çizim o stille istenir; seçilmediyse (eski iş, CLI, MCP) istem değişmez.
+        // Karaktere kaydedilen stil, seçilen proje stilinden önce gelir; stil seçilmediyse (eski iş, CLI, MCP) istem değişmez.
         const custom = input.customStyleId ? await loadCustomStyle(deps.store, input.customStyleId) : undefined;
         if (input.customStyleId && !custom) throw new LocalizedError(msg("api.style.missing"));
-        const artStyle = custom ? customStylePrompt(custom.recipe) : input.stylePackId ? character.artStyle ?? stylePackOf(input.stylePackId)?.promptPrefix : undefined;
+        const chosen = custom ? customStylePrompt(custom.recipe) : input.stylePackId ? stylePackOf(input.stylePackId)?.promptPrefix : undefined;
+        const artStyle = custom || input.stylePackId ? character.artStyle || chosen : undefined;
         const promptOf = (spec: SlotSpec, note?: string) =>
           `${character.name}: ${character.description}. Distinctive features: ${character.distinctive.join(", ") || character.description}. ${spec.prompt}. Keep the same character identity, face, hair, colors and clothing.${artStyle ? ` Art style: ${artStyle}.` : ""}${note ? ` Note from the user: ${note}.` : ""}`;
 

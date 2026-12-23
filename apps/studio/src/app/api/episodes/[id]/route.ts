@@ -41,6 +41,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const body: EpisodeResponse = {
       sourceRevision: detail.sourceRevision,
       outputVersions: detail.outputVersions,
+      hasAuditTimeline: detail.hasAuditTimeline,
       state: detail.state,
       library: detail.library,
       job: detail.job,

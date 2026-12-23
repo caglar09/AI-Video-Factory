@@ -351,6 +351,8 @@ export interface EpisodeState {
   costRequest?: CostRequest;
   /** Verilen harcama onayı; tavanı `approvalCapMicros` hesaplar. */
   costApproval?: CostApproval;
+  /** Ayrı onay bekleyen deneme klibinin onayı: resim ya da çekim klibi onayı sayılmaz, deneme bitince silinir. */
+  trialApproval?: CostApproval;
   agentCostUsd: number;
   style?: StyleBibleOut;
   story?: StoryOut;

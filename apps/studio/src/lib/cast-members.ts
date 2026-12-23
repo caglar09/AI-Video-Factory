@@ -40,7 +40,7 @@ export function castMembers(state: EpisodeState): CastMember[] {
     const candidates = state.concept?.candidates[id] ?? [];
     const selected = state.concept?.selected[id];
     const extra = added.get(id);
-    const origin: CastMember["origin"] = state.cardCast?.[id] ? "card" : extra ? "added" : library ? "library" : undefined;
+    const origin: CastMember["origin"] = !vector && state.cardCast?.[id] ? "card" : extra ? "added" : library ? "library" : undefined;
     const scene = sceneNumber(extra ? [extra.sceneId] : sceneIds);
     const base = { id, name, type, candidates, ...(scene ? { scene } : {}), ...(origin ? { origin } : {}) } as const;
     if (selected) {

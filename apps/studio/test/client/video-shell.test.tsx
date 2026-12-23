@@ -4,14 +4,14 @@ import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), scene: null as string | null }));
-vi.mock("next/navigation", () => ({ useRouter: () => nav, useSearchParams: () => new URLSearchParams(nav.scene ? `scene=${nav.scene}` : "") }));
+const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), scene: null as string | null, query: "" }));
+vi.mock("next/navigation", () => ({ useRouter: () => nav, useSearchParams: () => new URLSearchParams(nav.scene ? `scene=${nav.scene}` : nav.query) }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 
 type Props = Record<string, unknown> & { act: (action: Record<string, unknown>) => Promise<boolean>; busy: boolean };
 /** Eski sekmelerin ve durak gövdelerinin sahteleri: hangi gövdenin hangi verilerle çizildiği okunur. */
 const stub = (name: string) => (props: Props) => (
-  <div data-body={name} data-busy={String(props.busy)} data-focus={JSON.stringify(props.focusScene ?? null)} data-issue={JSON.stringify(props.issue ?? null)} data-done={String(props.doneHref)} data-project={String(props.projectId)}>
+  <div data-body={name} data-busy={String(props.busy)} data-focus={JSON.stringify(props.focusScene ?? null)} data-issue={JSON.stringify(props.issue ?? null)} data-done={String(props.doneHref)} data-project={String(props.projectId)} data-output={String(props.initialOutput)} data-time={String(props.initialTime)}>
     <button type="button" onClick={() => void props.act({ type: "resume" })}>{`${name}:act`}</button>
     <button type="button" onClick={() => void props.act({ type: "approve-concept" })}>{`${name}:approve`}</button>
     {typeof props.onScene === "function" && <button type="button" onClick={() => (props.onScene as (id: string) => void)("s2")}>{`${name}:scene`}</button>}
@@ -78,6 +78,7 @@ beforeEach(() => {
   nav.push.mockReset();
   nav.replace.mockReset();
   nav.scene = null;
+  nav.query = "";
   sessionStorage.clear();
 });
 afterEach(() => {
@@ -148,6 +149,20 @@ describe("VideoShell: stop bodies", () => {
     await show("done", makeData(makeState()));
     expect(body()).toBe("done-stop");
     expect(document.querySelector("section.card [data-body]")).toBeNull();
+  });
+
+  it("Bitti durağına adresteki çıktıyı ve saniyeyi verir; bozuk saniyeyi vermez", async () => {
+    const drawn = async (query: string) => {
+      cleanup();
+      nav.query = query;
+      await show("done", makeData(makeState()));
+      const element = document.querySelector("[data-body]")!;
+      return [element.getAttribute("data-output"), element.getAttribute("data-time")];
+    };
+    expect(await drawn("")).toEqual(["main", "undefined"]);
+    expect(await drawn("output=short&at=12.5")).toEqual(["short", "12.5"]);
+    expect(await drawn("at=-1")).toEqual(["main", "undefined"]);
+    expect(await drawn("at=x")).toEqual(["main", "undefined"]);
   });
 
   it("draws the preview stop with its own layout, the way to Done and the project", async () => {

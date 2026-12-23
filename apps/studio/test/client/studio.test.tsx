@@ -41,7 +41,7 @@ beforeEach(() => {
   api = vi.fn(async (url: string, init?: RequestInit) => {
     for (const [prefix, reply] of Object.entries(replies)) if (String(url).startsWith(prefix)) return reply(init);
     if (String(url).startsWith("/api/jobs/hub?")) return json(feed);
-    if (url === "/api/estimate") return json({ totalUsd: null });
+    if (url === "/api/estimate") return json({ totalUsd: null, rows: [] });
     if (String(url).startsWith("/api/model-options")) return json({ providers: [] });
     return json({});
   });

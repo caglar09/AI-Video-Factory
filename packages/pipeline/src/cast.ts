@@ -57,7 +57,7 @@ export async function redrawCast(store: AssetStore, state: EpisodeState, castId:
   const location = state.cast!.locations.find((l) => l.id === castId);
   const prop = isCastProp(state, castId) ? state.vectorProps![castId] : undefined;
   if (!character && !location && !prop) throw new LocalizedError(msg("err.action.notInCast", { id: castId }));
-  if (state.cardCast?.[castId]) throw new LocalizedError(msg("err.action.cardCast"));
+  if (!vectorMode(state) && state.cardCast?.[castId]) throw new LocalizedError(msg("err.action.cardCast"));
   // İlk konsept yarım kaldıysa öbür eksikler de çizilmeli.
   const only = Boolean(state.done.concept);
   if (vectorMode(state)) {

@@ -12,7 +12,7 @@ const tempStore = (): AssetStore => new FsAssetStore(mkdtempSync(join(tmpdir(), 
 const agy = { ...AGY_BACKEND, models: [{ id: "gemini-4-neon", name: "Gemini 4 Neon" }] };
 
 describe("ACP ayarları", () => {
-  it("ajan yoksa ACP seçimi düşer; ajan ve modeli varsa kalır; ajan silinince seçim de silinir", async () => {
+  it("bağlantı kalkınca kayıtlı seçim korunur ama çalışma sırasında kullanılmaz", async () => {
     const store = tempStore();
     expect(await loadAcpSettings(store)).toEqual({ backends: [] });
     expect(await saveModelSettings(store, { "youtube-analyst": "acp:agy:gemini-4-neon", packager: "claude-haiku-5-5" })).toEqual({ packager: "claude-haiku-5-5" });
@@ -24,7 +24,8 @@ describe("ACP ayarları", () => {
     expect(await loadModelSettings(store)).toEqual({ packager: "claude-opus-5-5" });
     await saveModelSettings(store, { "youtube-analyst": "acp:agy:gemini-4-neon" });
     await saveAcpSettings(store, { backends: [] });
-    expect(await getJson(store, "settings/models.json")).toEqual({});
+    expect(await getJson(store, "settings/models.json")).toEqual({ "youtube-analyst": "acp:agy:gemini-4-neon" });
+    expect(await loadModelSettings(store)).toEqual({});
   });
 
   it("hazır tanım dışındaki komut yalnız YS_ACP_COMMANDS ile; izin atlatan bayrak hiçbir zaman", async () => {

@@ -208,40 +208,15 @@ it("lists waiting stops before half-done ones and drops the title's last full st
   expect(rows[1]).toBe("Akşam ışığı yarım kaldı");
 });
 
-it("video kartından onayla siler; sunucunun reddi pencerede kalır", async () => {
-  const api = vi.fn(async (_url: string, _init?: RequestInit) => json({ results: [{ ok: false, error: "İş sürüyor." }] }));
-  vi.stubGlobal("fetch", api);
-  renderIn(<ProjectView detail={detail} />);
-  const open = () => {
-    fireEvent.click(screen.getByRole("button", { name: "Hikâye için diğer işlemler" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Sil" }));
-  };
-  open();
-  expect(screen.getByRole("dialog")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Vazgeç" }));
-  expect(screen.queryByRole("dialog")).toBeNull();
-  expect(api).not.toHaveBeenCalled();
-
-  open();
-  fireEvent.click(screen.getByRole("button", { name: "Kapat" }));
-  expect(screen.queryByRole("dialog")).toBeNull();
-
-  open();
-  fireEvent.click(screen.getByRole("button", { name: "Videoyu sil" }));
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Silinemedi: İş sürüyor."));
-  expect(api).toHaveBeenCalledWith("/api/jobs/hub", expect.objectContaining({ method: "DELETE", body: JSON.stringify({ items: [{ id: "v1", projectId: "p1" }], done: true }) }));
-  expect(router.refresh).not.toHaveBeenCalled();
-
-  // Sonuçsuz yanıtlar: sunucu iletisi, o da yoksa genel cümle.
-  vi.stubGlobal("fetch", vi.fn(async () => json({ error: "offline" }, 500)));
-  fireEvent.click(screen.getByRole("button", { name: "Videoyu sil" }));
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Silinemedi: offline"));
-  vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
-  fireEvent.click(screen.getByRole("button", { name: "Videoyu sil" }));
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/^Silinemedi: (?!offline)/));
-
-  vi.stubGlobal("fetch", vi.fn(async () => json({ results: [{ ok: true }] })));
-  fireEvent.click(screen.getByRole("button", { name: "Videoyu sil" }));
-  await waitFor(() => expect(router.refresh).toHaveBeenCalled());
-  expect(screen.queryByRole("dialog")).toBeNull();
+it("shows running media work and offers retry and deletion for a failed photo", () => {
+  const make = (id: string, status: string) => ({ work: { id, projectId: "p1", kind: "photo", input: {}, createdAt: "2026-12-01T00:00:00Z" }, status: { status }, title: id });
+  renderIn(<ProjectView detail={{ ...detail, works: [make("çalışan", "running"), make("hatalı", "error")], gallery: [] } as unknown as ProjectDetail} />);
+  expect(screen.getByRole("link", { name: /çalışan/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Yeniden dene" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "İşi sil" })).toBeTruthy();
+  // Tür sekmesi süren işi de süzer: öteki türde görünmez, kendi türünde görünür.
+  fireEvent.click(screen.getByRole("button", { name: /^Video/ }));
+  expect(screen.queryByRole("link", { name: /çalışan/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^Fotoğraf/ }));
+  expect(screen.getByRole("link", { name: /çalışan/ })).toBeTruthy();
 });
