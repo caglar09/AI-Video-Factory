@@ -69,7 +69,7 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
         const readyIds = new Set(characterRows.filter((row) => isCardUsable(row.identityCard)).map((row) => row.id));
         // Onaylanmamış karakter seçili kalmaz (sunucu reddeder); listede nedeniyle gösterilir.
         setSelectedCharacterIds((inputCharacters.length ? inputCharacters : preferredCharacters.length ? preferredCharacters : selected?.defaultCharacterIds ?? []).filter((id) => readyIds.has(id)));
-        setDefaultStylePackId(typeof initialInput?.styleLockId === "string" ? initialInput.styleLockId : selected?.defaultStylePackId ?? "");
+        setDefaultStylePackId(typeof initialInput?.styleLockId === "string" ? initialInput.styleLockId : stylePackOf(selected?.defaultStylePackId)?.id ?? "");
         setDefaultStyleDescription(typeof initialInput?.styleDescription === "string" ? initialInput.styleDescription : stylePackOf(selected?.defaultStylePackId)?.promptPrefix ?? "");
         setCharacters(characterRows);
       }
@@ -81,7 +81,8 @@ export function GameAssetForm({ initialWork, initialInput, initialProjectId, ini
     const selected = projects.find((project) => project.id === id);
     setProjectId(id);
     setSelectedCharacterIds((selected?.defaultCharacterIds ?? []).filter((characterId) => characters.some((row) => row.id === characterId && isCardUsable(row.identityCard))));
-    setDefaultStylePackId(selected?.defaultStylePackId ?? "");
+    // "custom:<id>" bir paket değildir; kilit alanına yazılmaz.
+    setDefaultStylePackId(stylePackOf(selected?.defaultStylePackId)?.id ?? "");
     setDefaultStyleDescription(typeof initialInput?.styleDescription === "string" ? initialInput.styleDescription : stylePackOf(selected?.defaultStylePackId)?.promptPrefix ?? "");
   }
 

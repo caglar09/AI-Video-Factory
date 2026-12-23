@@ -26,6 +26,7 @@ import type { StudioCharacter, StudioProject, VideoChoices, VideoValues } from "
 import { clipEstimates, lacksClipService, type VideoEstimates } from "./video-estimate";
 import { BicimSecimi, DilSecimi, Satir, SesAnahtarlari, SesSecimi, SinirAlani, YaziAlani, type FieldProps } from "./video-fields";
 import { castOf, charactersFor, checksLocked, motionOf, planRole, presetValues, sameName, SCENE_NOTE_MAX, SCENE_REFS_MAX, seriesValues, videoDefaults } from "./video-values";
+import { isProjectStyle } from "./panel-common";
 
 /** Panelde görünen en çok karakter kutusu; fazlası "Bütün karakterler" penceresinde. */
 const VISIBLE_CHARACTERS = 3;
@@ -64,9 +65,8 @@ export function KonuAlanlari({ values, set, project, characters, choices, sample
   };
   const series = choices.series.find((entry) => sameName(entry.name, values.series));
   const styleHint = drawing && cast.length ? t("video-panel.style.fromCharacters")
-    : values.style === STYLE_CUSTOM ? undefined
-      : series && series.defaults.stylePack === values.style ? t("video-panel.style.fromSeries")
-        : project?.defaultStylePackId && project.defaultStylePackId === values.style ? t("tools.style.fromProject") : undefined;
+    : values.style !== STYLE_CUSTOM && series && series.defaults.stylePack === values.style ? t("video-panel.style.fromSeries")
+      : isProjectStyle(project, values.style, values.customStyleId) ? t("tools.style.fromProject") : undefined;
 
   return (
     <>

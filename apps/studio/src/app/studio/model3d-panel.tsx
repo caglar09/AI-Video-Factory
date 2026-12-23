@@ -11,7 +11,7 @@ import { ReferansAlani, refItemOf } from "../../ui/kit/reference-drop";
 import { SecimKutusu } from "../../ui/kit/select-box";
 import { StilSatiri, type StyleSamples } from "../../ui/kit/style-picker";
 import { AracPaneli } from "../../ui/kit/tool-panel";
-import { Alan, postJson } from "./panel-common";
+import { Alan, postJson, isProjectStyle } from "./panel-common";
 import type { StartedWork } from "./photo-panel";
 import type { Model3dPrefill, Model3dValues, StudioCharacter, StudioProject } from "./types";
 
@@ -113,7 +113,7 @@ export function Model3dPanel({ project, projects, characters, samples, prefill, 
           allowNone
           noneKind="none"
           samples={samples}
-          hint={current?.defaultStylePackId && values.style === current.defaultStylePackId ? t("tools.style.fromProject") : undefined}
+          hint={isProjectStyle(current, values.style) ? t("tools.style.fromProject") : undefined}
         />
         <SecimKutusu label={t("panels.model3d.character")} value={characterId} onChange={(id) => set({ characterId: id })}>
           <option value="">{t("panels.model3d.noCharacter")}</option>

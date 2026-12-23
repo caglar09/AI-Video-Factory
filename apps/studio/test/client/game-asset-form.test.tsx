@@ -34,6 +34,19 @@ describe("game asset form", () => {
     expect((screen.getByLabelText("Stil tarifi") as HTMLTextAreaElement).value).toContain("bold flat geometric");
   });
 
+  it("never writes a project's own style into the style lock", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Sprites", defaultStylePackId: `custom:${"a".repeat(32)}` }, { id: "p2", name: "Other", defaultStylePackId: "flat-explainer" }] }) : json({ characters: [] })));
+    renderIn(<GameAssetForm initialProjectId="p1" />);
+    await screen.findByRole("option", { name: "Other" });
+    fireEvent.change(screen.getByLabelText("Stil kaynağı"), { target: { value: "lock" } });
+    const lock = () => (screen.getByLabelText("Onaylı stil kilidi kimliği") as HTMLInputElement).value;
+    expect(lock()).toBe("");
+    fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p2" } });
+    expect(lock()).toBe("flat-explainer");
+    fireEvent.change(screen.getByLabelText("Proje"), { target: { value: "p1" } });
+    expect(lock()).toBe("");
+  });
+
   it("keeps the source style description when changing projects", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => url === "/api/projects" ? json({ projects: [{ id: "p1", name: "Sprites" }, { id: "p2", name: "Other" }] }) : json({ characters: [] })));
     renderIn(<GameAssetForm initialProjectId="p1" initialInput={{ styleDescription: "Source style" }} />);
