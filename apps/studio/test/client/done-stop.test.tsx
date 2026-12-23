@@ -146,6 +146,21 @@ describe("DoneStop: oynatıcı ve indirmeler", () => {
     expect(player().currentTime).toBe(12.5);
   });
 
+  it("Short yoksa adresteki Short saniyesi ana videoya uygulanmaz", async () => {
+    await show(makeData(state()), { initialOutput: "short", initialTime: 12.5 });
+    act(() => loaded(player()));
+    expect(player().currentTime).toBe(0);
+  });
+
+  it("ekran kapandıktan sonra gelen altyazı cevabı yok sayılır", async () => {
+    let answer: (response: Response) => void = () => {};
+    fetchMock.mockImplementation((_url, init) => init?.method === "HEAD" ? new Promise<Response>((r) => { answer = r; }) : Promise.resolve(new Response("x")));
+    const { unmount } = await show(makeData(state()));
+    unmount();
+    await act(async () => answer(new Response(null)));
+    expect(document.querySelector("video")).toBeNull();
+  });
+
   it("başka çıktıdaki ana atlama önce o videoyu açar", async () => {
     const { onInspect, onScene } = await show(makeData(state({ short })));
     await click(button(new RegExp(tr("done.check.details"))));
@@ -536,6 +551,16 @@ describe("DoneStop: videodan kare", () => {
     await vi.advanceTimersByTimeAsync(3000);
     await failed;
     vi.useRealTimers();
+  });
+
+  it("Short karesini Short çıktısıyla kaydeder", async () => {
+    canvas();
+    await show(makeData(state({ short })), { initialOutput: "short" });
+    await click(button(tr("done.grab")));
+    sized();
+    fetchMock.mockResolvedValueOnce(json({ item }));
+    await click(button(tr("done.grabNow")));
+    expect(fetchMock.mock.calls.at(-1)![0]).toBe(`/api/gallery/upload?episode=${ID}&at=0.00&output=short`);
   });
 
   it("boş kare ve cevapsız sunucu hata verir", async () => {
