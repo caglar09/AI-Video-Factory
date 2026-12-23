@@ -214,4 +214,9 @@ it("shows running media work and offers retry and deletion for a failed photo", 
   expect(screen.getByRole("link", { name: /çalışan/ })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Yeniden dene" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "İşi sil" })).toBeTruthy();
+  // Tür sekmesi süren işi de süzer: öteki türde görünmez, kendi türünde görünür.
+  fireEvent.click(screen.getByRole("button", { name: /^Video/ }));
+  expect(screen.queryByRole("link", { name: /çalışan/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /^Fotoğraf/ }));
+  expect(screen.getByRole("link", { name: /çalışan/ })).toBeTruthy();
 });

@@ -1,4 +1,5 @@
-import { request as httpRequest } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -58,6 +59,15 @@ function rawHttpCall(opts: {
     if (opts.body !== undefined) req.write(opts.body);
     req.end();
   });
+}
+
+/** İşletim sisteminin o an boş verdiği bir port. */
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, MCP_HTTP_BIND_HOST, resolve));
+  const { port } = probe.address() as AddressInfo;
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  return port;
 }
 
 describe("apps/mcp Streamable HTTP transport", () => {
@@ -179,8 +189,7 @@ describe("apps/mcp Streamable HTTP transport", () => {
       { headers: { authorization: "Bearer test-http-token" }, method: "POST", url: "/mcp" } as never,
       noHostRes as never,
     );
-    await new Promise((r) => setTimeout(r, 10));
-    expect(noHostRes.writeHead).toHaveBeenCalledWith(403, expect.any(Object));
+    await vi.waitFor(() => expect(noHostRes.writeHead).toHaveBeenCalledWith(403, expect.any(Object)));
 
     // Geçersiz URL -> 500 iç hata yakalama
     const badReqUrl = await rawHttpCall({
@@ -203,8 +212,7 @@ describe("apps/mcp Streamable HTTP transport", () => {
       { headers: { host: `127.0.0.1:${running.port}`, authorization: "Bearer test-http-token" }, method: "GET" } as never,
       fakeRes as never,
     );
-    await new Promise((r) => setTimeout(r, 10));
-    expect(fakeRes.writeHead).toHaveBeenCalledWith(404, expect.any(Object));
+    await vi.waitFor(() => expect(fakeRes.writeHead).toHaveBeenCalledWith(404, expect.any(Object)));
 
     // Yabancı Host -> 403
     const badHost = await rawHttpCall({
@@ -310,12 +318,13 @@ describe("apps/mcp Streamable HTTP transport", () => {
     await defaultClient.close();
 
     process.env.YS_MCP_HTTP_TOKEN = "env-tok";
-    process.env.YS_MCP_HTTP_PORT = "18976";
+    const port = await freePort();
+    process.env.YS_MCP_HTTP_PORT = String(port);
     const defaultEnvServer = await startHttpMcp();
     await defaultEnvServer.close();
     const envServer = await startHttpMcp({ deps: { ...makeDeps(), locale: undefined } });
     try {
-      expect(envServer.port).toBe(18976);
+      expect(envServer.port).toBe(port);
       // headersSent=true iken 500 yazılmaya çalışılmaz; non-Error fırlatma String(err) yolunu çalıştırır
       const sentRes = { headersSent: true, writeHead: vi.fn(), end: vi.fn() };
       envServer.server.emit("request", { headers: { host: `127.0.0.1:${envServer.port}`, authorization: "Bearer env-tok" }, url: "http://[::1", method: "POST" } as never, sentRes as never);
@@ -329,20 +338,20 @@ describe("apps/mcp Streamable HTTP transport", () => {
         } as never,
         nonErrRes as never,
       );
-      await new Promise((r) => setTimeout(r, 15));
+      await vi.waitFor(() => expect(nonErrRes.writeHead).toHaveBeenCalledWith(500, expect.any(Object)));
       expect(sentRes.writeHead).not.toHaveBeenCalled();
-      expect(nonErrRes.writeHead).toHaveBeenCalledWith(500, expect.any(Object));
     } finally {
       await envServer.close();
     }
 
     // Bulgu 6: eşzamanlı oturum sınırı (503) ve boşta kalma zaman aşımıyla otomatik kapanış
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const cappedServer = await startHttpMcp({
       deps: makeDeps(),
       port: 0,
       token: "cap-tok",
       maxSessions: 1,
-      sessionIdleTimeoutMs: 60,
+      sessionIdleTimeoutMs: 60_000,
     });
     try {
       const c1 = new Client({ name: "c1", version: "1.0.0" });
@@ -372,7 +381,7 @@ describe("apps/mcp Streamable HTTP transport", () => {
 
       // Etkin istek timer'ı yeniler; ardından idle timeout geçince oturum düşer (404)
       await c1.listTools();
-      await new Promise((r) => setTimeout(r, 120));
+      await vi.advanceTimersByTimeAsync(60_001);
 
       const afterTimeout = await rawHttpCall({
         port: cappedServer.port,
@@ -390,6 +399,7 @@ describe("apps/mcp Streamable HTTP transport", () => {
       expect(afterTimeout.status).toBe(404);
       await c1.close();
     } finally {
+      vi.useRealTimers();
       await cappedServer.close();
     }
   });
