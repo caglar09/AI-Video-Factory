@@ -324,6 +324,15 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       expect(photoCreated.isError).not.toBe(true);
       expect((photoCreated.structuredContent as { job: null }).job).toBeNull();
 
+      // `maxCostUsd` fotoğraf ve karakterde de sınır sayılır; açık `budgetUsd` onu ezer.
+      for (const limit of [{ maxCostUsd: 2 }, { input: { maxCostUsd: 2 } }, { maxCostUsd: 9, budgetUsd: 2 }]) {
+        const aliased = await conn.client.callTool({ name: "work_create", arguments: { kind: "photo", projectId: project.id, prompt: "Lake", ...limit } });
+        expect(aliased.isError).not.toBe(true);
+        expect((aliased.structuredContent as { work: { input: Record<string, unknown> } }).work.input.budgetUsd).toBe(2);
+      }
+      const aliasedOverCap = await conn.client.callTool({ name: "work_create", arguments: { kind: "character", projectId: project.id, characterId: "any", maxCostUsd: 8 } });
+      expect(aliasedOverCap.structuredContent).toMatchObject({ code: "api.budget.exceedsMax" });
+
       const own = await saveCustomStyle(store, paperPosterRecipe());
       const customPhoto = await conn.client.callTool({ name: "work_create", arguments: { kind: "photo", projectId: project.id, prompt: "Sea", budgetUsd: 1, customStyleId: own.id } });
       expect(customPhoto.isError).not.toBe(true);

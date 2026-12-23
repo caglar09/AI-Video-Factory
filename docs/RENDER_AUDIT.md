@@ -17,7 +17,7 @@ Every successful main render automatically runs the same analysis against its sh
 
 New renders also freeze their shot times in `render.auditRanges`. Rerunning an audit uses these times even if the authoring timeline was changed or removed. Older exports can still use the current timeline; the report records `rangeBasis: current_timeline` and Studio warns that those times may have changed. Frozen render times use `rangeBasis: render`.
 
-The Studio overview shows measured, skipped and failed checks separately. Clicking a finding seeks the main player to its start; the full JSON report is downloadable. An export created before this integration can be audited with **Audit video**. **Audit again** reruns only measurements, without rendering or making model/media-generation calls. The same operation is available from the CLI:
+The **Done** stop's final check (*Details*) shows measured, skipped and failed checks separately. Clicking a finding seeks the main player to its start; the full JSON report is downloadable. An export created before this integration can be audited with **Audit video**. **Audit again** reruns only measurements, without rendering or making model/media-generation calls. The same operation is available from the CLI:
 
 ```powershell
 pnpm.cmd ys episode audit <episode-id>

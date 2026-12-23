@@ -25,153 +25,97 @@ $env:YS_STUDIO_HOSTS = "192.168.1.20"
 pnpm --filter @ys/studio exec next dev -p 3100 -H 0.0.0.0
 ```
 
-Anyone who can reach that address can start paid jobs and delete episodes.
+Anyone who can reach that address can start paid jobs and delete videos.
 
-## Create an episode
+## Where things are
 
-Click **New episode** at the start of the top menu; the form has its own full-width page. Enter a topic, then
-choose the language, length, motion mode, line style, voice, budget, whether the reality check is on and
-whether subtitles are burned into the video. Each motion-mode card shows its estimated cost; the panel on the
-right breaks the chosen mode down by stage. Start with the brief, series, language
-and duration. **Appearance and style options** and **Budget and advanced production
-options** are collapsed initially; expanding them preserves every style and control.
-Their inputs remain part of the form, including when collapsed.
+The top menu has **Studio**, **Projects**, **Characters**, **Library**, **Jobs** (with counters for running,
+waiting and failed jobs), **Settings** and the TR/EN switch.
 
-Recent-series buttons apply the latest recorded settings without creating an
-episode: language, duration, mode, style, line style, voice, tier and media budget.
-The series field still lists every series. Previewing a preset or cost estimate
-does not start generation; submitting the episode form does.
+| Screen | Address | What you do there |
+|---|---|---|
+| Studio | `/` | Pick a tool (video, photo, character, game asset, 3D model) and follow the job feed |
+| Video | `/videos/<id>` | Take one video through its stops |
+| Result | `/library/<item>` | One output: download it, use it in a video, approve a 3D model or a game asset |
+| Library | `/library` | Every output, finished video and character; search, filter, link to projects, download as ZIP, delete videos |
+| Jobs | `/jobs` | What is waiting for you, running or done; retry, try another model, read logs |
+| Characters | `/characters` | Character cards, set-up steps and approval |
+| Projects | `/projects` | Group productions and set project defaults |
+| Settings | `/settings/…` | Connections, task models, MCP, pricing, costs, rules, lessons, developer tools |
 
-## Find episodes and pending work
+Old addresses (`/create/…`, `/videos`, `/episodes/<id>`, `/gallery`, `/models`, `/pricing` and others)
+redirect to the screens above.
 
-The Episodes page searches titles/topics and combines production status, series,
-resolved style pack, oldest/newest sorting and 20-card pagination. Apply the search
-form to update the URL. Shared links and refresh retain the filters; changing a
-filter or series resets pagination. **Clear filters** returns to the full library.
+## Make something
 
-The work queue opens script, concept and preview approvals, failed/stalled jobs,
-missing output records and recorded outputs ready for inspection. Queue counts
-respect the other filters. These labels describe stored production state: they do
-not check physical output files or grant publishing approval. A missing output
-record means timeline/render completion was recorded without a current render
-record; early episodes without a video are not automatically classified as broken.
+The **Studio** rail opens one panel per tool (`/?tool=video`, `photo`, `character`, `game-asset`, `model3d`)
+beside the feed. The video panel has four sources: a topic, your own footage, a YouTube video, or text and
+graphics. A project is optional. The button or the line under it shows the estimated cost; a service that does
+not report a price is named as such, never as $0. Without a spending limit, a priced step stops and asks once
+before it calls the service.
 
-Counts, media spend, agent usage, total spend and combined media budgets cover
-every matching episode across all pages. Cached calls and episodes outside the
-matching set are excluded; billed failed attempts count. Agent usage is outside
-the media budget caps. Orphan ledger entries remain visible on Costs rather than
-being assigned to unrelated library cards.
+The feed holds the newest jobs, filtered by *All*, *Running*, *Waiting for approval* and *Done*. Each card has
+one main button (stop, resume, retry, read the script, open the video and so on) and a menu to download,
+rename, add to a project, make one like it or delete.
 
-## Follow the next action
+## A video
 
-The episode's next-action panel precedes the expandable 14-stage detail. It opens
-the actual waiting approval, resumes interrupted work, opens a missing script or
-opens the recorded output for review. Opening an approval does not approve it or
-start generation. Its displayed estimate describes the work after approval, up to
-the next unapproved gate; completed stages are excluded. Resume/generation actions
-may use paid media or agents. A local-only label is used only when all affected
-stages are timeline, render or Short processing. Estimates remain approximate and
-provider warnings on Costs still apply; this is not a guaranteed quote.
+A video is a row of stops; `/videos/<id>` opens the current one. The card above the stop says what is running
+(with *Stop*), asks for a spending approval, or explains an error. *Details and log* lists every step with its
+time, model and cost, the cost table, the attempts and the technical log.
 
-## Review the script
+| Kind | Stops |
+|---|---|
+| From a topic | Script, Cast, Preview, Done |
+| From your footage | Edit, Preview, Done |
+| Motion-graphics film | Script, Preview, Done |
+| YouTube video | Analysis, Pick the Shorts |
 
-Edit the scenes and approve them.
+### Script
 
-## Review the concept
+Read and edit each scene's text in place: *Save* keeps a change, *Undo* takes back the last saved one. Add a
+source link to a sentence, fix how a word is read, rewrite with a note or rewrite from the sources. *Script is
+good, go to the cast* approves; *Reopen the script* takes the approval back while the cast is not approved.
 
-Characters and places are cast and drawn. The quality-gate panel shows each drawing with its references,
-scores, defects and drawing plan. Accept, reject or redraw with a note.
+### Cast
 
-## Preview, revise and render
+One card per person, place and thing, with the reason in one sentence when a drawing did not pass the check.
+Change or redraw a card, use a failed one anyway, or add something that is missing. The look and the motion
+setting are chosen here. *Cast is good, make the video* approves and starts voice-over, shot plan, pictures and
+timeline.
 
-The pipeline rail, live panel and activity log show every agent call with its model, cost and duration.
-Production stops before the render and waits for your approval: the Shots tab shows a preview frame of every
-shot, and *Approve and render* starts the render once you are happy (re-creating shots asks for the approval
-again; changing only subtitles, sound effects or music re-renders without asking). CLI episodes are approved
-automatically unless created with `--manual` (`pnpm ys episode approve <id> preview`); in vector mode a shot's
-frame appears as soon as all of its props are drawn.
+### Preview
 
-### Re-create selected shots
+Production stops here before the render. The player draws the timeline in the browser, so watching costs
+nothing and makes no file. A paused frame matches the render; the audio lacks the final loudness pass, and
+playback is smooth only in the production build (`pnpm studio:build && pnpm studio:start`).
 
-To change part of a vector episode, before or after the render, select shots there (Shift-click for a range),
-write what should change ("the map should show 1453, with the Ottoman and Byzantine states highlighted") and
-press *Re-create*: the review's findings for the selected shots go along automatically, so *Select weak shots*
-(score 4 or lower) plus *Re-create* fixes them in bulk without a note. The director re-plans only those
-scenes, new props are drawn and the video is rendered again (one director call per scene, which also sees the
-shots' current frames; the automatic revision passes are skipped so they cannot undo your note, and the
-re-planned scenes are reviewed once afterwards so their new scores show). Only the scenes that changed are
-rendered again: the render is kept scene by scene, and a render that stops halfway resumes from the scenes
-already finished.
+Beside the player is one list of things to look at, worst first: shots below the 8 bar or not reviewed, voice
+and staging findings, claims without a source and checks of the file. *Why?* explains a score. For a row or a
+selected shot you can:
 
-### Play without rendering
+- *Redraw this shot*, with a note if you want (in a drawing video the whole scene is planned again);
+- *Leave it*, which removes the row from the list and changes no score;
+- *Redo the voice* for a voice finding;
+- use another picture from the archive, your library or your computer;
+- make a shot moving or still (animated and realistic videos; a new clip is priced first).
 
-Once the timeline is ready (voice-over, shot plan and drawings done, the same point as the render approval),
-*Play without rendering* on the Shots tab plays the whole episode in the browser: the same scene code the
-render uses, with voice-over, music, sound effects, transitions and captions, and a timeline you can seek to
-any second. The play button on a shot card (or *Play from this shot* in its details) opens the player at that
-shot's first frame. No video file is made and nothing is spent. A paused frame matches the render; busy scenes
-may drop frames while playing (the audio stays in sync), and the audio does not get the render's final
-loudness pass. Playback is smooth only in the production build (`pnpm studio:build && pnpm studio:start`);
-`pnpm studio` (development mode) runs React's checks on every frame.
+*Good as it is, make the video* starts the render. *Fix N weak shots at once* redraws the listed shots first.
 
-## Review playback and findings together
+### Done
 
-The **Shots** tab contains a review workspace with a player, the selected shot's
-inspector and the quality issue board. **Inspect issue** in Overview opens the same
-workspace after loading its shot data. Inspecting a finding or preparing a
-correction does not start generation.
+Player with a *Video* / *Vertical Short* switch and downloads for the video, the Short, the cover image, the
+subtitles and the share text; YouTube title, description, chapters and tags with copy buttons. A free final
+check measures the finished file. *Small change* switches captions, music, sound effects or the 3D scene and
+applies them in one job (captions, music and effects need no new approval). *What next?* starts a related video
+or saves a frame to the Library. A Short is picked from the best 20–60 seconds and rendered locally as 9:16.
 
-Choose the viewing source explicitly: **Code preview**, **Main video** or **Short**.
-Code preview uses the existing Remotion scene/player and the current timeline; its
-audio has no final loudness pass. Encoded main/Short findings seek their own saved
-output in seconds relative to that output. Short times are not converted into
-positions on the full episode. Preview/plan findings carry no encoded-export
-approval control.
+## Delete
 
-Selecting a finding opens its associated shot and narration when the association
-exists. Main-video findings without a shot ID can be matched by their main-timeline
-time; a Short finding with no matching shot stays explicitly unassociated. Voice
-and research links open the actual script scene rather than only the script tab.
-Return through **Shots** to retain the review selection and filters.
-
-**Previous/Next unresolved issue on this page** cycles through Open and Needs a fix
-entries on the loaded filtered page. Existing page controls navigate the 50-row
-server pages; the unresolved controls do not claim to search unloaded pages.
-Reviewed/Accepted choices remain bound to the finding and exact export as before.
-An old response cannot reset a newer inspection. If the selected finding's export
-no longer matches the current player, the old seek is blocked visibly. Bound video
-requests also reject a different export on the server, and reject changed measured
-file metadata when that metadata is available.
-
-The workspace remains mounted when changing episode tabs, pauses hidden players
-and retains per-output positions and preview frames. Closing the code player frees
-its frame listener; reopening restores the frame until the completed timeline
-revision changes. These in-page choices are not persisted across a full reload.
-
-**Select shot for correction** prepares the existing selection and, for vector
-work, fills the correction note from the finding. Review/edit the note and use the
-existing priced regeneration action separately. No correction is queued from
-selection alone. The inline inspector keeps playback in view. Existing modal shot
-inspection retains Escape/arrow navigation with focus trapping and focus return.
-
-Episode tabs support arrow keys, Home and End with a single tab stop and a labeled
-panel. Browser visual/mobile and manual assistive-technology acceptance must still
-be completed on a working browser host; component tests are not a substitute.
-
-## Download the publishing package
-
-Watch and download the video and its `.srt` subtitle file, and read its review. Subtitles are always written
-as an `.srt` next to the video; burning them in is a per-episode switch (changing it re-renders only, at no
-cost). The publishing package gives a YouTube title, a description with chapters, tags (each with a copy
-button) and a downloadable 1280×720 thumbnail. A horizontal episode also gets a vertical Short: the package
-picks its best 20–60 seconds and they are re-rendered locally as 9:16.
-
-## Delete an episode
-
-Every card on the Episodes page has a trash button, for unfinished and finished episodes alike. It asks first,
-then deletes the episode's state, its video, Short, thumbnail, subtitles, render cache, review frames, sound
-effects and music. Drawings approved into the library, the shared generation cache and the cost ledger stay.
-An episode with a running job cannot be deleted until the job stops.
+Delete a video from its card in the Studio feed, the Library, a project or a work page. It asks first, then
+removes the video's state, video, Short, thumbnail, subtitles, render cache, review frames, sound effects and
+music. Drawings in the library, the shared generation cache and the cost ledger stay. A video with a running
+job cannot be deleted until the job stops.
 
 ## On-screen text
 
@@ -180,16 +124,17 @@ name tags stay next to their person, all in one typeface and one plate style. Th
 name tag or the text on a screen or board: when people or a board stand in the top corners it moves to the
 other corner or into the gap between them, and it keeps that place for the whole shot.
 
-## Other pages
+## Settings
 
-- **Costs:** the spend ledger.
-- **Pricing:** provider prices.
-- **Lessons:** the learned rule book.
-- **Rules:** the Studio rules, read from the same constants the code uses.
-- **Models:** the model for each agent.
+- **Connections:** AI services, keys, local tools and this computer's limits.
+- **Task models:** the model and fallbacks for each step; one agent's own model under *Expert*.
+- **MCP:** register this app with coding agents and test the server.
+- **Pricing**, **Costs:** provider prices and the spend ledger.
+- **Rules**, **Lessons:** the quality constants and the learned rule book.
 - **Developer tools:** installs the selected 3D skills and MCP server for Claude Code sessions that work on this
-  code, one by one or all missing at once (`pnpm ys skills install` as a job). See
-  [External 3D references](3D_REFERENCES.md).
+  code. See [External 3D references](3D_REFERENCES.md).
+
+When a newer release exists, Settings carries a dot and its menu shows the update command.
 
 Heavy work runs in a separate CLI process, not in the Studio server, so CLI runs also appear live in the
 Studio.

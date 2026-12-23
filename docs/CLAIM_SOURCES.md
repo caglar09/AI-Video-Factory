@@ -44,7 +44,7 @@ episodes/<id>/research/exports/<uuid>.json
 <episode work directory>/<id>.research.json
 ```
 
-The overview downloads the frozen report through `GET /api/episodes/<id>/research?render`. Current research is read and edited through the same endpoint without `?render`. Working edits never update the previous export's report. The fingerprint detects inconsistent content; it is not a signature or an independent authenticity guarantee.
+The video's **Details** view (under *Details and log*) downloads the frozen report through `GET /api/episodes/<id>/research?render`. Current research is read and edited through the same endpoint without `?render`. Working edits never update the previous export's report. The fingerprint detects inconsistent content; it is not a signature or an independent authenticity guarantee.
 
 Publication packaging appends narration source credits from supported claims in the frozen main-render report. It does not use later working edits or unreviewed claims. These credits are separate from archive asset credits. This implementation does not create a separate research sidecar for a Short.
 

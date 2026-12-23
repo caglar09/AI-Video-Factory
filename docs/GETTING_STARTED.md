@@ -80,7 +80,7 @@ Keys and switches live in `.env` (see [`.env.example`](../.env.example)). Notabl
 |---|---|
 | `FAL_KEY`, `GEMINI_API_KEY`, `ELEVENLABS_API_KEY` | Media providers. If a key is empty, that provider is disabled. |
 | `ANTHROPIC_API_KEY` | Claude agents. If empty, the Claude Code login is used. |
-| `YS_MODEL_CREATIVE` / `_FAST` / `_CHEAP` | Default model for each tier. Per-agent choices on the Models page override these. |
+| `YS_MODEL_CREATIVE` / `_FAST` / `_CHEAP` | Default model for each tier. Per-agent choices under Studio → Settings → Task models override these. |
 | `STORE=s3`, `LEDGER=db` | Use S3 and Postgres instead of local files. |
 | `GEMINI_OMNI_VIDEO=1` | Enable Gemini Omni Flash video (the Veo replacement; not yet verified with a real run). |
 | `YS_UPDATE_CHECK=0` | Turn off the Studio's update check. |
@@ -89,10 +89,10 @@ Keys and switches live in `.env` (see [`.env.example`](../.env.example)). Notabl
 
 ## Versions and updates
 
-The version lives in the root `package.json`. The Studio header shows it, and so does `pnpm ys version`.
+The version lives in the root `package.json`. The Studio's Settings menu shows it, and so does `pnpm ys version`.
 
-The Studio checks the latest GitHub release every 6 hours. If a newer version exists, a banner with the
-release notes appears. To update:
+The Studio checks the latest GitHub release every 6 hours. If a newer version exists, **Settings** gets a dot and
+the Settings menu shows the notice with the update command:
 
 ```bash
 git pull && pnpm install && pnpm studio:build   # then restart pnpm studio:start

@@ -4,7 +4,7 @@ Reusable spoken forms change how words are read without changing narration spell
 
 On a video's **Script** stop each scene shows a *Reads as* line with the words that will be read differently (numbers, abbreviations and dictionary rules); the line is not drawn when there are none. Clicking a word, *+ pick a word*, or *Fix how it's read* on selected text opens one small window: the spoken form, *Listen*, *In this video* / *In every video*, *Save* and *Back to the original*. *Listen* reads the single word with the video's voice; its price or quota use is written next to the button before it is pressed, a paid call is made only with that amount, and the same word is served from the cache afterwards. When a voiced scene's recording no longer matches the current rules, *Redo the voice* appears under it: it reviews the effect, reopens only the affected voice records and continues the video.
 
-Footage and motion-film episodes keep the earlier **Pronunciation dictionary** panel in the Script tab, which also lists every effective rule and the full impact preview.
+Footage and motion-film episodes keep the earlier **Pronunciation dictionary** panel on their **Edit** and **Script** stops, which also lists every effective rule and the full impact preview.
 
 ## Rule precedence
 

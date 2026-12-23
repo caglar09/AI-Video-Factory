@@ -87,7 +87,7 @@ In *Automatic* mode a cheap agent picks the pack that fits the topic; you can al
 choose *Custom* to let the art director design freely. A pack fixes the colours, drawing rules and line style,
 so all episodes in a pack look as if the same hand made them. Run `pnpm ys styles` to list them.
 
-The new-episode form shows a gallery with the same character and room drawn in each pack; click one to choose
+The Video tool's style window shows the same character and room drawn in each pack; click one to choose
 it. The samples come from episodes already drawn in that pack, and `pnpm ys styles samples [pack...]` draws
 the missing ones with the real designer and quality gate (Claude, about $0.2–0.3 per pack). Each sample
 character also joins the character bank as a presenter in that style.
@@ -138,12 +138,12 @@ presenter, add them to a cast, or make them a series mascot. They are never redr
 
 Approved characters are kept in a library together with their identity. When the same person appears again in
 the same style (for example a real historical figure or the channel's host), the casting agent reuses the
-drawing instead of redrawing it. In the Studio you can also pick one with *Use from library*. Run `pnpm ys
+drawing instead of redrawing it. In the Studio you can also pick a saved character with *Change* on the **Cast** stop. Run `pnpm ys
 library` to list them.
 
 ## Series
 
-Episodes can belong to a series. The home page filters by series. A new episode in an existing series inherits
+Episodes can belong to a series. The Library filters by series. A new episode in an existing series inherits
 that series' settings and style pack, and the series' own characters are offered first for reuse. Use
 `--series "Name"` in the CLI.
 
@@ -168,7 +168,7 @@ Every scene below that is re-planned by the director looking at its draft frames
 again; a re-plan that leaves a larger share of failing frames, or the same share with a lower average, is
 undone and the director is told what failed. Scenes still below 8 get up to three rounds. If a scene still
 falls short, or its frames could not be reviewed, the render waits for your explicit approval, even in an
-episode approved automatically: the Shots tab lists those scenes, and each frame's details show the checklist
+episode approved automatically: the **Preview** stop lists those scenes, and each frame's details show the checklist
 with its evidence.
 
 The final review completes only when every shot has been reviewed. Frames the critic left out or whose batch
@@ -193,7 +193,7 @@ shown separately and do not count toward the cap.
 
 ## Choose a model per agent
 
-The Studio **Models** page sets which Claude model each agent uses (for example Sonnet instead of Haiku for
+Studio → **Settings → Task models** sets which Claude model each agent uses (for example Sonnet instead of Haiku for
 the quality gate).
 
 ## Bilingual Studio

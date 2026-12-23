@@ -102,7 +102,7 @@ Komutlar:
   cost   [--episode id]             Maliyet defteri özeti
   version                           Çalışan sürüm
   styles [--custom]                 Hazır veya kaydedilmiş kendi stillerin
-  styles samples [stil...]         Yeni video formunun stil önizlemeleri: videolardan alınır, eksikler çizilir
+  styles samples [stil...]         Video aracının stil önizlemeleri: videolardan alınır, eksikler çizilir
                                     (Claude + kapı, stil başına ~$0.2–0.3; tamamlanmış stil atlanır)
   library [--backfill]              Kütüphanedeki karakterler; --backfill eski videolardan kimlik yazar (ücretsiz)
   bank [list]                       Çizgi görünümü olan karakterler (videolarda ve bankada çizilen onaylı karakterler)
@@ -118,7 +118,7 @@ Komutlar:
                                     konuşma dökümü (ElevenLabs Scribe), altyazı, ekran yazıları, müzik, efekt
   episode new --youtube <adres> [--count 6] [--min 20] [--max 60] [--lang tr] [--no-transcribe]
                                     YouTube videosunu indirir (yt-dlp), sahne sahne analiz eder; kesilecek yerler ve
-                                    Short adayları (episode run <id> ile çalışır; model: Stüdyo → Modeller, ACP de olur)
+                                    Short adayları (episode run <id> ile çalışır; model: Stüdyo → Ayarlar → Görev modelleri, ACP de olur)
   episode new --film --topic "brif" [--sec 30] [--vertical] [--color "#ff4f1f"]... [--asset logo.png]... [--narration]
               [--voice id] [--lang tr] [--no-qa: kare denetimi kapalı]
                                     Hareketli grafik filmi (10–180 sn): insan figürü ve çizim yok; kinetik yazı, veri,
