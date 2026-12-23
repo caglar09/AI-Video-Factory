@@ -153,6 +153,12 @@ describe("fotoğraf hâli", () => {
     show({ work: undefined });
     expect(screen.getByText(tr("result.noWork.gone"))).toBeTruthy();
   });
+
+  it("links a frame grabbed from a video to it and drops the upload sentence", () => {
+    show({ upload: true, work: undefined, prompt: undefined, video: { episodeId: "v1", atSec: 72.4 } });
+    expect(screen.getByRole("link", { name: tr("done.source.at", { time: "1:12" }) }).getAttribute("href")).toBe("/videos/v1");
+    expect(screen.queryByText(tr("result.noWork.upload"))).toBeNull();
+  });
 });
 
 describe("karakter resmi hâli", () => {

@@ -516,6 +516,23 @@ export function changeVoice(state: EpisodeState, voiceId: string | undefined): v
   delete state.lastError;
   invalidateFrom(state, "voice");
 }
+/**
+ * "Videoyu yeni sesle kopyala" (K10): aynı senaryo ve kadroyla yeni bölüm; ses ve sonrası yeniden üretilir, eski video
+ * durur. Yalnız konudan yazılan videoda.
+ */
+export function voiceCopy(source: EpisodeState, voiceId: unknown): EpisodeState {
+  const { input, done } = source;
+  if (typeof voiceId !== "string" || input.footage || input.youtube || input.motion || !done.concept) throw new LocalizedError(msg("err.action.voiceCopy"));
+  const copy = newEpisodeState({ ...structuredClone(input), voiceId: voiceId || undefined });
+  for (const key of ["style", "story", "script", "scriptNotes", "cast", "cardCast", "concept", "assetChecks", "figurePreviews", "pronunciationOverrides"] as const) {
+    if (source[key] !== undefined) Object.assign(copy, { [key]: structuredClone(source[key]) });
+  }
+  for (const stage of STAGES.slice(0, STAGES.indexOf("voice"))) if (done[stage]) copy.done[stage] = done[stage];
+  const at = new Date().toISOString();
+  copy.approvals = { script: at, concept: at };
+  return copy;
+}
+
 // ---------------- kalite kapısında insan kararı ----------------
 
 /** Kaydın sahibi: kimlik; eski kayıtlarda (kimliksiz) kadro adı ya da nesne kimliği olan ad. */
@@ -719,7 +736,8 @@ export function setWorld(state: EpisodeState, enabled: boolean): void {
 
 /** Dikey Short'u açar/kapatır: yalnız short aşaması yeniden açılır (yerel render, ücretsiz). */
 export function setShort(state: EpisodeState, enabled: boolean): void {
-  if ((state.input.short !== false) === enabled) return;
+  // Açık ama Short çıkmamış (atlanmış ya da düşmüş) videoda "Short çıkar" aşamayı yeniden açar.
+  if ((state.input.short !== false) === enabled && !(enabled && !state.short)) return;
   state.input.short = enabled;
   delete state.done.short;
 }

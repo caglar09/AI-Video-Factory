@@ -65,6 +65,8 @@ export interface ResultData {
   cost?: ResultCost;
   characters: { id: string; name: string }[];
   parentId?: string;
+  /** Videodan alınan karede: hangi video ve kaçıncı saniye. */
+  video?: { episodeId: string; atSec: number };
   /** Aynı işin diğer sonuçları (kendisi dahil); tek sonuçta son çıktılar, `recent` ile işaretli. */
   thumbs: ResultThumb[];
   recent: boolean;

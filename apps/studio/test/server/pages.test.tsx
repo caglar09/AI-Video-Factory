@@ -461,7 +461,7 @@ describe("Stüdyo (/)", () => {
     (await import("../../src/lib/jobs-hub.ts")).resetJobsHubCache();
     const from = await studio({ tool: "video", from: "ep-eski" });
     expect(from.videoPrefill!.values).toMatchObject({ lang: "en", style: "noir", preset: "youtube" });
-    expect(from.videoPrefill!.values).not.toHaveProperty("topic");
+    expect(from.videoPrefill!.values).toMatchObject({ topic: "" });
     for (const key of ["again", "fromWork"]) {
       expect((await studio({ tool: "video", project: project.id, [key]: work.id })).videoPrefill!.values).toMatchObject({ topic: "Galata Kulesi", preset: "tiktok" });
     }

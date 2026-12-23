@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { shotInsert } from "@ys/pipeline/light";
 import type { EpisodePanel, EpisodeResponse, JobView } from "./types.ts";
 
 /** İstenen panel; "auto" ise bölümün durumuna göre (istemcinin açtığı sekmeyle aynı kural). YouTube analizinin ana paneli rapordur. */
@@ -36,7 +37,9 @@ export function panelPayload(data: EpisodeResponse, panel: EpisodePanel): Episod
   // Kelime zamanları ağırdır; bu iki ekran sesin yalnız dosyasını ve süresini kullanır (Önizleme'de "Dinle").
   if ((panel === "overview" || panel === "shots") && base.voice) base.voice = Object.fromEntries(Object.entries(base.voice).map(([id, voice]) => [id, { ...voice, words: [], text: undefined, spoken: undefined }]));
   const sceneShots = panel === "script" ? countBy(s.shots ?? []) : undefined;
-  return { ...data, panel, state: base, ...(sceneShots ? { sceneShots } : {}), ...(s.render ? { hasVideo: true as const } : {}), library: panel === "concept" ? data.library : [], job: data.job ? { ...data.job, log: panel === "activity" || panel === "details" ? data.job.log : data.job.log.slice(-6) } : null };
+  // Bitti: hareketli planlanıp resim olarak kalan çekimler (klip çizilemedi); "Yeniden dene" bu kimlikleri yollar.
+  const stillClips = panel === "overview" && s.done.clips ? (s.shots ?? []).filter((shot) => shot.kind === "ai_clip" && !s.clips?.[shot.id] && s.keyframes?.[shot.id] && !shotInsert(s, shot.id)).map((shot) => shot.id) : [];
+  return { ...data, panel, state: base, ...(stillClips.length ? { stillClips } : {}), ...(sceneShots ? { sceneShots } : {}), ...(s.render ? { hasVideo: true as const } : {}), library: panel === "concept" ? data.library : [], job: data.job ? { ...data.job, log: panel === "activity" || panel === "details" ? data.job.log : data.job.log.slice(-6) } : null };
 }
 
 function countBy(shots: readonly { sceneId: string }[]): Record<string, number> {

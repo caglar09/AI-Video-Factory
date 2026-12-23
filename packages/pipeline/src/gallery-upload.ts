@@ -41,7 +41,7 @@ export async function decodedSize(bytes: Uint8Array): Promise<{ width: number; h
  * projesiz görünür. `parentId` verilirse (sonuç ekranında 3D modelden alınan açı, F11) kayıt o çıktıdan türemiş yazılır;
  * öyle bir çıktı yoksa 404.
  */
-export async function storeGalleryUpload(store: AssetStore, params: { name: string; bytes: Uint8Array; projectId?: string; parentId?: string }): Promise<GalleryItem> {
+export async function storeGalleryUpload(store: AssetStore, params: { name: string; bytes: Uint8Array; projectId?: string; parentId?: string; video?: GalleryItem["video"] }): Promise<GalleryItem> {
   const name = params.name.replace(/[\\/]/g, "_").trim().slice(-120);
   const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
   if (!isGalleryUploadExt(ext) || !sniffFootage(params.bytes.subarray(0, 16), ext)) throw new LocalizedError(msg("api.upload.type", { name: name || "?" }));
@@ -68,5 +68,6 @@ export async function storeGalleryUpload(store: AssetStore, params: { name: stri
     characterIds: [],
     tags: [GALLERY_UPLOAD_STAGE],
     ...(params.parentId ? { parentId: params.parentId } : {}),
+    ...(params.video ? { video: params.video } : {}),
   });
 }

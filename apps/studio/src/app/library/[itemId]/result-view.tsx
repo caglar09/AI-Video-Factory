@@ -8,11 +8,12 @@ import { useI18n } from "../../locale-provider";
 import type { Translate } from "../../../lib/i18n";
 import { money } from "../../../lib/money";
 import { withReturn } from "../../../lib/return-to";
-import { characterHref, jobHref, newCharacterHref, projectHref, resultHref, studioHref, toolHref } from "../../../lib/routes";
+import { characterHref, jobHref, newCharacterHref, projectHref, resultHref, studioHref, toolHref, videoHref } from "../../../lib/routes";
 import { buttonClass, Dugme } from "../../../ui/kit/button";
 import { Menu, type MenuItem } from "../../../ui/kit/menu";
 import type { Model3dGrab } from "../../projects/[id]/works/[workId]/model3d-viewer";
 import { GameReviewGrid } from "./game-review";
+import { clock } from "../../videos/[id]/done-player";
 import { LibraryModel3dPreview } from "./model3d-preview";
 import type { ResultData, ResultThumb } from "./result-types";
 import { UsagePanel } from "./usage-panel";
@@ -127,7 +128,7 @@ export function ResultView({ data, now, ask }: { data: ResultData; now: number; 
   const photoCharacter = withReturn(newCharacterHref({ photo: data.id }), { target: { kind: "tool", tool: "video" }, project: home });
   const scene = toolHref("video", { project: home, ref: data.id });
   const download = data.width && data.height ? t("result.action.downloadSize", { type: fileType(data.mimeType), width: data.width, height: data.height }) : t("result.action.downloadSub", { type: fileType(data.mimeType) });
-  const reason = data.upload ? t("result.noWork.upload") : !data.work ? t("result.noWork.gone") : "";
+  const reason = data.upload ? (data.video ? "" : t("result.noWork.upload")) : !data.work ? t("result.noWork.gone") : "";
 
   const run = async (action: "approve" | "rebuild") => {
     setBusy(action);
@@ -273,6 +274,7 @@ export function ResultView({ data, now, ask }: { data: ResultData; now: number; 
           {data.style && <InfoRow label={t("result.info.style")}>{data.styleName?.[locale] ?? data.style}</InfoRow>}
           {data.model && <InfoRow label={t("result.info.model")}><span title={data.model.id}>{data.model.label}</span></InfoRow>}
           {data.cost && <InfoRow label={t("result.info.cost")}>{data.cost.kind === "unknown" ? t("result.info.costUnknown", { service: data.cost.service }) : data.cost.micros > 0 ? money(data.cost.micros / 1_000_000, locale) : t(data.cost.paidBy ? `common.cost.${data.cost.paidBy}` : "common.cost.none")}</InfoRow>}
+          {data.video && <InfoRow label={t("done.source.video")}><Link href={videoHref(data.video.episodeId)} className="hover:underline">{t("done.source.at", { time: clock(data.video.atSec) })}</Link></InfoRow>}
           {data.parentId && <InfoRow label={t("result.info.parent")}><Link href={resultHref(data.parentId)} className="hover:underline">{t("result.info.parentLink")}</Link></InfoRow>}
           <UsagePanel itemId={data.id} row />
         </dl>

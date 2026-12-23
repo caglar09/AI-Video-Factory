@@ -153,8 +153,11 @@ describe("loadResult", () => {
     const upload = await add({ workId: "upload-1", stage: "upload", projectId: "projesiz", tags: ["upload"] });
     const result = await data(upload.id);
     expect(result).toMatchObject({ upload: true, home: "projesiz", projects: [] });
+    expect(result).not.toHaveProperty("video");
     expect(result.work).toBeUndefined();
     expect(result.prompt).toBeUndefined();
+    const frame = await add({ workId: "upload-2", stage: "upload", projectId: "projesiz", tags: ["upload"], video: { episodeId: "ep-9", atSec: 12.5 } });
+    expect(await data(frame.id)).toMatchObject({ upload: true, video: { episodeId: "ep-9", atSec: 12.5 } });
   });
 
   it("sends a video output to its video page unless the video is gone", async () => {
