@@ -128,9 +128,16 @@ vi.mock("../../src/app/dev-tools/dev-tools-panel", () => ({
   ),
 }));
 vi.mock("../../src/app/models/models-form", () => ({ ModelsForm: ({ initial }: { initial: object }) => <div data-models={JSON.stringify(initial)} /> }));
-vi.mock("../../src/app/projects/projects-board", () => ({
-  ProjectsBoard: ({ initialProjects }: { initialProjects: { project: { id: string } }[] }) => (
-    <div data-projects-board={initialProjects.map((p) => p.project.id).join("|")} />
+vi.mock("../../src/app/projects/projects-view", () => ({
+  ProjectsView: ({ projects, inbox, pending, morePending, oldVideos }: { projects: { project: { id: string }; images: unknown[] }[]; inbox: { project: { id: string }; running: number } | null; pending: { id: string; card: string }[]; morePending: number; oldVideos: number }) => (
+    <div
+      data-projects={projects.map((p) => p.project.id).join("|")}
+      data-images={projects.map((p) => p.images.length).join("|")}
+      data-inbox={inbox ? `${inbox.project.id}:${inbox.running}` : ""}
+      data-pending={pending.map((item) => `${item.id}:${item.card}`).join("|")}
+      data-more={morePending}
+      data-old={oldVideos}
+    />
   ),
 }));
 vi.mock("../../src/app/projects/project-actions", () => ({
@@ -1312,20 +1319,47 @@ describe("Kök yerleşim", () => {
 });
 
 describe("Projeler sayfaları", () => {
-  it("renders /projects empty, with summaries and AutoRefresh when a work is running", async () => {
+  it("renders /projects: son çalışılan proje önde, onun bekleyenleri ve bağsız eski videolar", async () => {
     const emptyHtml = await html(ProjectsPage());
-    expect(emptyHtml).toContain('data-projects-board=""');
-    expect(emptyHtml).not.toContain("data-refresh");
+    expect(emptyHtml).toContain('data-projects=""');
+    expect(emptyHtml).toContain('data-inbox=""');
+    expect(emptyHtml).toContain('data-pending=""');
+    expect(emptyHtml).toContain('data-old="0"');
 
     const repo = new ProjectRepo(fake.store);
+    const older = await repo.create("Eski Proje");
     const project = await repo.create("Liste Projesi");
-    const runningWork = await repo.createWork(project.id, "photo", { prompt: "koşuyor" });
-    fake.job = { status: "running", log: [] };
+    const waiting = await repo.createWork(project.id, "model3d", { prompt: "Masa" });
+    waiting.waitingFor = "preview";
+    await repo.saveWork(waiting);
+    const failed = await repo.createWork(project.id, "photo", { prompt: "Kedi" });
+    failed.lastError = { stage: "generate", message: "Sağlayıcı hatası", at: "t" };
+    await repo.saveWork(failed);
+    for (const prompt of ["a", "b"]) {
+      const extra = await repo.createWork(project.id, "photo", { prompt });
+      extra.waitingFor = "review";
+      await repo.saveWork(extra);
+    }
+    // Durdurulan iş de satırdır ("… durdu · Düzelt"); en yeni olduğu için ilk satırda.
+    const stopped = await repo.createWork(project.id, "character", { name: "Mira" });
+    stopped.stoppedAt = "2026-12-23T00:00:00.000Z";
+    await repo.saveWork(stopped);
+    // İş kaydı olmayan eski video: Projesiz kartında "Ekle" satırı çıkar.
+    await fake.store.put("episodes/eski-video/state.json", new TextEncoder().encode(JSON.stringify({ id: "eski-video" })), "application/json");
+    (await import("../../src/lib/jobs-hub.ts")).resetJobsHubCache();
     const busyHtml = await html(ProjectsPage());
-    expect(busyHtml).toContain(`data-projects-board="${project.id}"`);
-    expect(busyHtml).toContain('data-refresh="4000"');
-    fake.job = undefined;
-    expect(runningWork.id).toBeTruthy();
+    expect(busyHtml).toContain(`data-projects="${project.id}|${older.id}"`);
+    expect(busyHtml).toContain('data-images="0|0"');
+    expect(busyHtml.match(/data-pending="([^"]*)"/)![1]!.split("|")).toHaveLength(3);
+    expect(busyHtml).toContain(`${stopped.id}:stopped`);
+    // Beş açık işten üçü satırda, ikisi "bekleyen daha var".
+    expect(busyHtml).toContain('data-more="2"');
+    expect(busyHtml).toContain('data-old="1"');
+    // Eski video önizlemesi okunamazsa ekran düşmez, satır çizilmez.
+    const list = fake.store.list.bind(fake.store);
+    const spy = vi.spyOn(fake.store, "list").mockImplementation(async (prefix: string) => (prefix === "episodes/" ? Promise.reject(new Error("okunamadı")) : list(prefix)));
+    expect(await html(ProjectsPage())).toContain('data-old="0"');
+    spy.mockRestore();
   });
 
   it("renders /projects/[id] with empty works, full details, waiting/errors/outputs, and notFound", async () => {
@@ -1416,7 +1450,7 @@ describe("Projesiz üretimler sayfaları", () => {
     const photo = await repo.createWork(inbox.id, "photo", { prompt: "Serbest" });
     await addGalleryItem(fake.store, new Uint8Array([9, 9, 1]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: inbox.id, workId: photo.id, stage: "generate" }, characterIds: [], tags: [], title: "Serbest foto" });
     fake.job = { status: "running", log: [] };
-    expect(await html(ProjectsPage())).toContain('data-refresh="4000"');
+    expect(await html(ProjectsPage())).toContain('data-inbox="projesiz:1"');
     fake.job = undefined;
     const detail = text(await html(ProjectDetailPage({ params })));
     expect(detail).toContain("Projesiz üretimler");

@@ -1,5 +1,5 @@
 import { isLocalizedError, msg, stylePackOf, VideoProjectDefaultsPatch } from "@ys/core";
-import { ProjectRepo } from "@ys/pipeline/light";
+import { ProjectRepo, setProjectCover } from "@ys/pipeline/light";
 import { deleteProjectById } from "@ys/pipeline/service";
 import { VOICES } from "../../../../lib/voices";
 import { apiError, errorResponse, readJson } from "../../../../lib/api";
@@ -34,7 +34,14 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   try {
-    const body = await readJson<{ name?: unknown; promote?: unknown; defaultStylePackId?: unknown; defaultCharacterIds?: unknown; defaults?: unknown }>(req);
+    const body = await readJson<{ name?: unknown; promote?: unknown; defaultStylePackId?: unknown; defaultCharacterIds?: unknown; defaults?: unknown; cover?: unknown }>(req);
+    // Kapak tek başına gelir (kapak penceresi); geçerli bir resim kimliği ya da kolaja dönmek için null.
+    if (body.cover !== undefined) {
+      if (body.cover !== null && typeof body.cover !== "string") return apiError(req, msg("api.project.cover"));
+      const updated = await setProjectCover(store(), id, body.cover);
+      if (!updated) return apiError(req, msg("err.work.projectMissing", { id }), 404);
+      return Response.json({ project: updated });
+    }
     const hasName = body.name !== undefined;
     const promote = body.promote === true;
     const hasDefaults = body.defaultStylePackId !== undefined || body.defaultCharacterIds !== undefined || body.defaults !== undefined;

@@ -5,6 +5,7 @@ import {
   CharacterRepository,
   listGallery,
   liveLock,
+  migrateEpisodes,
   liveLockForKey,
   INBOX_PROJECT_ID,
   projectMemberWorks,
@@ -21,7 +22,10 @@ import {
   type WorkStatusInfo,
 } from "@ys/pipeline/light";
 import { getProjectDeleteImpact } from "@ys/pipeline/service";
+import type { Locale } from "./i18n";
 import { getJob, ledgerEntries, repo, store } from "./server";
+import { loadStudioFeed } from "./studio-feed";
+import type { FeedItem } from "./studio-feed-types";
 
 export interface ProjectWorkItem {
   work: WorkState;
@@ -122,6 +126,38 @@ export async function loadProjectOverview(): Promise<ProjectOverview> {
     runningWorkIds,
     lockedWorkIds,
   });
+}
+
+/** Kaldığın yerde en çok bu kadar bekleyen satır görünür; kalanı proje sayfasındadır. */
+export const HERO_ROWS = 3;
+
+/** Projeler ekranının (12) verisi. `projects` son çalışılandan eskiye sıralıdır; ilki "Kaldığın yer"dir. */
+export interface ProjectsView {
+  projects: ProjectSummary[];
+  inbox: ProjectSummary | null;
+  /** "Kaldığın yer"in onay bekleyen, hata veren ve duran işleri, en yeni önce, en çok `HERO_ROWS`. */
+  pending: FeedItem[];
+  /** Satırlara sığmayan bekleyen iş sayısı. */
+  morePending: number;
+  /** Hiçbir iş kaydına bağlı olmayan eski videolar (§6.19); yoksa 0 ve hiçbir satır çizilmez. */
+  oldVideos: number;
+}
+
+/** Projeler ekranı: özetler, son çalışılan projenin bekleyenleri ve bağsız eski video sayısı. */
+export async function loadProjectsView(locale: Locale): Promise<ProjectsView> {
+  const [{ projects, inbox }, oldVideos] = await Promise.all([
+    loadProjectOverview(),
+    migrateEpisodes(store(), { dryRun: true }).then((preview) => preview.linkedEpisodes, () => 0),
+  ]);
+  const sorted = [...projects].sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+  const hero = sorted[0];
+  if (!hero) return { projects: sorted, inbox, pending: [], morePending: 0, oldVideos };
+  const feed = await loadStudioFeed(locale, { project: hero.project.id });
+  // Duran iş (takılan, durdurulan) de satırdır: özet takılanı hata sayar, satırda yoksa "1 bekleyen daha" diye boşa sayılırdı.
+  const open = feed.items.filter((item) => item.card === "waiting" || item.card === "error" || item.card === "stopped");
+  const pending = open.slice(0, HERO_ROWS);
+  // Akış en yeni 60 kartı verir; daha eski bekleyenler özetteki sayıdan gelir.
+  return { projects: sorted, inbox, pending, morePending: Math.max(open.length, hero.waiting + hero.error) - pending.length, oldVideos };
 }
 
 /** Silme onay penceresinin sayıları; proje yoksa ya da silinemiyorsa `null`. */

@@ -6,7 +6,7 @@ import { formatText, isLocalizedError, WORK_KINDS_BY_ID } from "@ys/core";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 import { GATES, STAGES, type EpisodeState } from "../src/state.ts";
 import { summarizeEpisode } from "../src/summaries.ts";
-import { addGalleryItem, deleteGalleryItem, deleteProject, getInboxProject, isAutoVideoProject, galleryEntries, listGallery, migrateEpisodes, readGalleryItems, projectDeleteImpact, projectOverview, ProjectRepo, projectPrefixes, projectSummaries, queryGallery, referenceGallery, renameGalleryItem, GALLERY_TITLE_MAX, runWork, updateGalleryItem, workStatus, type WorkState } from "../src/works.ts";
+import { addGalleryItem, deleteGalleryItem, deleteProject, getInboxProject, isAutoVideoProject, galleryEntries, listGallery, migrateEpisodes, readGalleryItems, projectDeleteImpact, projectOverview, ProjectRepo, projectPrefixes, projectSummaries, queryGallery, referenceGallery, renameGalleryItem, GALLERY_TITLE_MAX, runWork, updateGalleryItem, workStatus, type ProjectSummariesOptions, type WorkState } from "../src/works.ts";
 import { updateLinks } from "../src/members.ts";
 
 class FakeStore {
@@ -1138,5 +1138,69 @@ describe("sistem projesi, üyelik süzgeci ve silme kipleri", () => {
     await getInboxProject(s);
     expect((await projectOverview(s)).inbox).toMatchObject({ totalWorks: 1 });
     expect(await projectSummaries(s)).toHaveLength(1);
+  });
+});
+
+describe("proje özeti: resimler, kapak ve dörder okuma (F22)", () => {
+  it("en yeni dört resmi (galeri resmi, SVG ve videonun küçük resmi) ve seçilen kapağı verir; video ve ses kolaja girmez", async () => {
+    const { summarizeProject, PROJECT_IMAGES } = await import("../src/works.ts");
+    const project = { id: "p1", name: "P", createdAt: "2026-12-01T00:00:00.000Z", cover: "g-svg" };
+    const item = (id: string, media: "image" | "svg" | "video" | "audio", at: string, title?: string) => ({
+      id, media, key: `gallery/blobs/${id}.bin`, mimeType: "x/y", bytes: 1, source: { kind: "photo" as const, projectId: "p1", workId: "w", stage: "generate" },
+      characterIds: [], tags: [], createdAt: at, ...(title ? { title } : {}),
+    });
+    const gallery = [
+      item("g-old", "image", "2026-12-02T00:00:00.000Z", "Eski"),
+      item("g-svg", "svg", "2026-12-03T00:00:00.000Z"),
+      item("g-clip", "video", "2026-12-09T00:00:00.000Z"),
+      item("g-sound", "audio", "2026-12-09T00:00:00.000Z"),
+      item("g-new", "image", "2026-12-06T00:00:00.000Z", "Yeni"),
+    ];
+    const works: WorkState[] = [
+      { id: "w1", projectId: "p1", kind: "video", createdAt: "2026-12-01T00:00:00.000Z", input: { episodeId: "e1" }, done: {}, approved: {}, stats: {} },
+      { id: "w2", projectId: "p1", kind: "video", createdAt: "2026-12-01T00:00:00.000Z", input: { episodeId: "e2" }, done: {}, approved: {}, stats: {} },
+    ];
+    const episodes = [
+      { id: "e1", createdAt: "2026-12-04T00:00:00.000Z", title: "Gökyüzü", thumbnail: "assets/e1.jpg", render: { at: "2026-12-05T00:00:00.000Z" }, done: {}, status: { status: "idle" } },
+      { id: "e2", createdAt: "2026-12-07T00:00:00.000Z", thumbnail: "assets/e2.jpg", done: {}, status: { status: "idle" } },
+    ] as unknown as NonNullable<ProjectSummariesOptions["episodes"]>;
+    const summary = summarizeProject(project, works, gallery, { episodes });
+    expect(PROJECT_IMAGES).toBe(4);
+    expect(summary.images).toEqual([
+      { key: "assets/e2.jpg", episodeId: "e2" },
+      { key: "gallery/blobs/g-new.bin", id: "g-new", title: "Yeni" },
+      { key: "assets/e1.jpg", episodeId: "e1", title: "Gökyüzü" },
+      { key: "gallery/blobs/g-svg.bin", id: "g-svg" },
+    ]);
+    expect(summary.cover).toEqual({ key: "gallery/blobs/g-svg.bin", id: "g-svg" });
+    expect(summarizeProject({ ...project, cover: "g-new" }, [], gallery).cover).toEqual({ key: "gallery/blobs/g-new.bin", id: "g-new", title: "Yeni" });
+    // Kapak artık projede değilse ya da resim değilse kart kolaja döner.
+    expect(summarizeProject({ ...project, cover: "g-clip" }, [], gallery).cover).toBeUndefined();
+    expect(summarizeProject({ ...project, cover: "yok" }, [], gallery).cover).toBeUndefined();
+    expect(summarizeProject({ ...project, cover: undefined }, [], []).images).toEqual([]);
+  });
+
+  it("100 projede özet, proje başına okumaları aynı anda en çok dörder yapar", async () => {
+    const { PROJECT_READS } = await import("../src/works.ts");
+    class CountingStore extends FakeStore {
+      inFlight = 0;
+      max = 0;
+      async track<T>(run: () => Promise<T>): Promise<T> {
+        this.max = Math.max(this.max, ++this.inFlight);
+        try { await new Promise((resolve) => setTimeout(resolve, 1)); return await run(); } finally { this.inFlight--; }
+      }
+      override async list(prefix: string) { return /^projects\/[^/]+\/works\/$/.test(prefix) ? this.track(() => super.list(prefix)) : super.list(prefix); }
+      override async get(key: string) { return key.endsWith("/members.json") ? this.track(() => super.get(key)) : super.get(key); }
+    }
+    const counting = new CountingStore();
+    const repo = new ProjectRepo(counting as unknown as AssetStore);
+    for (let index = 0; index < 100; index++) await repo.createWork((await repo.create(`Proje ${index}`)).id, "photo", { prompt: String(index) });
+    const started = performance.now();
+    const overview = await projectOverview(counting as unknown as AssetStore);
+    const ms = performance.now() - started;
+    expect(overview.projects).toHaveLength(100);
+    expect(counting.max).toBeLessThanOrEqual(PROJECT_READS);
+    expect(counting.max).toBe(4);
+    expect(ms).toBeLessThan(5000);
   });
 });
