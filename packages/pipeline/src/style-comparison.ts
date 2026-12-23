@@ -14,8 +14,9 @@ export interface StyleComparison {
   reportKey?: string; error?: string;
 }
 /** Freeze sample locations alongside the successful render, before later timeline edits. */
-export function styleSamples(timeline: Timeline) {
-  const eligible = timeline.visuals.filter((v) => !v.archiveSource);
+export function styleSamples(timeline: Timeline, inserted: ReadonlySet<string> = new Set()) {
+  // Kullanıcının hazır resmi de arşiv görseli gibi stil örneği değildir.
+  const eligible = timeline.visuals.filter((v) => !v.archiveSource && !inserted.has(v.shotId));
   const count = Math.min(12, eligible.length);
   return { eligible: eligible.length, excludedArchive: timeline.visuals.length - eligible.length,
     samples: Array.from({ length: count }, (_, i): StyleSample => {

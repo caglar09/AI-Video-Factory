@@ -1,6 +1,6 @@
 import { DRAFT_REVIEW, MISSING_MODEL_PREFIX, modelFor, msg, parseAcpChoice, SET_PIECES, type AgentRole, type Capability, type CostRequest, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { applyRoute, billing, noCandidateReason, priceKnown, rankProviders, withJobFallbacks, type GenerationRequest, type MediaGateway, type ProviderAdapter, type RouteChoice, type RoutePolicy } from "@ys/media-gateway";
-import { gateBefore, isApproved, motionModeOf, STAGES, type EpisodeState, type MotionMode, type Stage } from "./state.ts";
+import { gateBefore, isApproved, motionModeOf, shotInsert, STAGES, type EpisodeState, type MotionMode, type Stage } from "./state.ts";
 import { clipsNeedOwnApproval } from "./cost-approval.ts";
 import { SHORT } from "./short.ts";
 import { clipSeconds } from "./timing.ts";
@@ -451,7 +451,9 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   });
   // Kare denetimi: her kareye bir görsel model çağrısı, reddedilenler bir kez yeniden çizilir.
   const qaOn = state.input.qa !== false;
-  const draws = shotCount * (qaOn ? 1 + QA.redrawRate : 1);
+  // Hazır resimle dolan çekim çizilmez ve klibe çevrilmez.
+  const pictures = shotList ? shotList.filter((s) => shotInsert(state, s.id)).length : Math.min(shotCount, input.sceneImages?.length ?? 0);
+  const draws = (shotCount - pictures) * (qaOn ? 1 + QA.redrawRate : 1);
   const checks = qaOn ? draws : 0;
   const qaUsd = qaOn && !acpBackend(models, "frame-inspector") ? QA.usd : 0;
   if (!vector) add({
@@ -476,9 +478,9 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   const allCount = Math.max(1, Math.round(videoSec / ANIMATED_SHOT_SEC));
   const guess = upper
     ? { n: allCount, sec: ANIMATED_SHOT_SEC }
-    : { n: mode === "animated" ? shotCount : mode === "mixed" ? Math.round(shotCount * input.aiClipRatio) : 0, sec: avgShotSec };
+    : { n: mode === "animated" ? shotCount - pictures : mode === "mixed" ? Math.round(shotCount * input.aiClipRatio) : 0, sec: avgShotSec };
   const clips = shotList
-    ? shotList.filter((s) => s.kind === "ai_clip").map((s) => ({ sec: (s.endMs - s.startMs) / 1000, made: Boolean(state.clips?.[s.id] || state.archives?.[s.id]) }))
+    ? shotList.filter((s) => s.kind === "ai_clip").map((s) => ({ sec: (s.endMs - s.startMs) / 1000, made: Boolean(state.clips?.[s.id] || shotInsert(state, s.id)) }))
     : Array.from({ length: guess.n }, () => ({ sec: guess.sec, made: false }));
   const clipCount = clips.length;
   let clipUsd = 0;

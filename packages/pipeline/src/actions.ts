@@ -7,7 +7,7 @@ import { cleanSeries } from "./series.ts";
 import { approvalFor } from "./cost-approval.ts";
 import { acquireLock } from "./lock.ts";
 import { readEpisodeSummary, saveEpisodeSnapshot, type SummaryList } from "./summaries.ts";
-import { GATES, motionModeOf, STAGES, type EpisodeInput, type EpisodeState, type Gate, type MotionMode } from "./state.ts";
+import { GATES, motionModeOf, shotInsert, STAGES, type EpisodeInput, type EpisodeState, type Gate, type MotionMode, type ShotImage } from "./state.ts";
 import { normalizePlan, planScript, readPlanEdit } from "./footage.ts";
 
 /*
@@ -147,6 +147,23 @@ export function setArchiveShot(state: EpisodeState, shotId: string, image?: Arch
   delete state.lastError;
   reviewAgain(state);
   invalidateFrom(state, "timeline");
+}
+
+/**
+ * Çekimin yerine galeri resmi koyar ya da kaldırır (plan §6.4). Çizilmiş kare, klip ve sahne tarifi silinmez; resim
+ * kalkınca geri gelir. Baştan resimle planlanmış çekimin karesi hiç çizilmediyse kare aşaması yeniden açılır.
+ */
+export function setShotImage(state: EpisodeState, shotId: string, image?: ShotImage): void {
+  if (!state.shots?.some((s) => s.id === shotId) || !plansShots(state.input)) throw new LocalizedError(msg("err.action.noShots"));
+  if (image) {
+    (state.shotImages ??= {})[shotId] = image;
+    delete state.archives?.[shotId];
+  } else delete state.shotImages?.[shotId];
+  delete state.timeline;
+  delete state.lastError;
+  reviewAgain(state);
+  const undrawn = motionModeOf(state.input) !== "vector" && !shotInsert(state, shotId) && !state.keyframes?.[shotId];
+  invalidateFrom(state, undrawn ? "keyframes" : "timeline");
 }
 
 /** Bekleyen harcama sorusunu onaylar; işi sürdürecek komutu döndürür. */
@@ -298,11 +315,11 @@ export function setMotion(state: EpisodeState, motionMode: MotionMode, aiClipRat
 /**
  * Çekimleri hareketliye ya da sabite çevirir (plan §7.18). Hareketli: klip var olan kareden üretilir; daha önce üretilmişse
  * önbellekten gelir. Sabit: klip kaydı kalkar, harcanan geri gelmez. İkisinde de önizleme yeniden onaylanır. Karesi henüz
- * çizilmemiş ya da arşiv görseli olan çekim değişmez. Hareketli olup klibi üretilememiş çekim yeniden denenir.
+ * çizilmemiş, arşiv görseli ya da hazır resmi olan çekim değişmez. Hareketli olup klibi üretilememiş çekim yeniden denenir.
  */
 export function setShotMotion(state: EpisodeState, shotIds: unknown, moving: unknown): void {
   const shots = Array.isArray(shotIds) && typeof moving === "boolean" && plansShots(state.input) && motionModeOf(state.input) !== "vector"
-    ? [...new Set(shotIds)].map((id) => state.shots?.find((shot) => shot.id === id && state.keyframes?.[shot.id] && !state.archives?.[shot.id]))
+    ? [...new Set(shotIds)].map((id) => state.shots?.find((shot) => shot.id === id && state.keyframes?.[shot.id] && !shotInsert(state, shot.id)))
     : [];
   if (!shots.length || shots.some((shot) => !shot)) throw new LocalizedError(msg("err.action.shotMotion"));
   const changed = shots.filter((shot) => (shot!.kind === "ai_clip") !== moving || Boolean(state.clips?.[shot!.id]) !== moving);
@@ -348,6 +365,7 @@ export function redrawShots(state: EpisodeState, shotIds: string[], note?: unkno
     delete state.qa?.[id];
     delete state.clips?.[id];
     delete state.archives?.[id];
+    delete state.shotImages?.[id];
   }
   delete state.lastError;
   reviewAgain(state);
@@ -379,6 +397,8 @@ export function replanShots(state: EpisodeState, shotIds: string[], note: string
   if (!picked.length) throw new LocalizedError(msg("err.action.noShots"));
   const findings = new Map(picked.map((s) => [s.id, findingsOf(state, s)]));
   if (!text && ![...findings.values()].some((f) => f.length)) throw new LocalizedError(msg("err.action.noNote"));
+  // Notlu çekimin hazır resmi kalkar; sahnenin öteki resimleri yeni planda yeniden yerleşir.
+  for (const shot of picked) delete state.shotImages?.[shot.id];
   state.replans ??= {};
   const at = new Date().toISOString();
   for (const sceneId of new Set(picked.map((s) => s.sceneId))) {

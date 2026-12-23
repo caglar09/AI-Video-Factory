@@ -143,6 +143,7 @@ Komutlar:
               [--motion-brief "yalnız yolculuk sahneleri hareketli olsun"]  en çok 300 karakter, vektörde yok; ücretli klipten önce tutar ayrıca sorulur
               [--presenter <banka kimliği>] [--with <kimlik,kimlik>]  bankadan sunucu/karakter (vektör; bölüm onların stiline geçer)
               [--card <karakter,karakter>]      gerçekçi görünümü hazır ya da en az ön görünüşü olan taslak karakterler (gerçekçi modlar: still|mixed|animated; her karede kart görselleri referans)
+              [--scene-image <galeri kimliği>[=nerede kullanılsın]]...   videoda olduğu gibi sahne olacak hazır resim, en çok 6
   render-demo                       API'siz yerel Remotion testi (FFmpeg görselleri)
   lessons [--curate]                Orkestratörün ders defteri; --curate benzer kuralları birleştirir (Claude çağırır, ~$0.01)
 
@@ -245,6 +246,7 @@ async function main(): Promise<void> {
       presenter: { type: "string" },
       with: { type: "string" },
       card: { type: "string" },
+      "scene-image": { type: "string", multiple: true },
       name: { type: "string" },
       desc: { type: "string" },
       slot: { type: "string", multiple: true },
@@ -522,6 +524,7 @@ async function main(): Promise<void> {
       noMusic: values["no-music"],
       stylePack: values["style-pack"],
       motionBrief: values["motion-brief"],
+      sceneImage: values["scene-image"],
       gate: positionals[3],
       pick: positionals[3],
       minutes: values.minutes,

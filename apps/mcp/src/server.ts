@@ -637,6 +637,10 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         presenter: z.string().optional(),
         bankCast: z.array(z.string()).optional(),
         cardCharacters: z.array(z.string()).optional(),
+        sceneImages: z
+          .array(z.object({ itemId: z.string(), note: z.string().optional().describe("Where it belongs, up to 200 characters") }))
+          .optional()
+          .describe("Up to 6 gallery images (ids from gallery_list) that must appear in the video, each filling one shot as it is"),
         lineStyle: z.string().optional(),
         stylePack: z.string().optional(),
         series: z.string().optional(),

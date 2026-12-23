@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CharacterIdentityCard, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS } from "@ys/core";
-import { CharacterRepository, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { addGalleryItem, CharacterRepository, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore } from "@ys/storage";
 
 /** FFmpeg çalıştırılmaz: sahte execFile istenen çıktı dosyasını yazar. */
@@ -382,6 +382,22 @@ describe("episode new", () => {
     expect(calls.create.map((c) => c.motionMode)).toEqual(["vector", "still", "animated", "mixed"]);
   });
 
+  it("--scene-image galeri resmini ve isteğe bağlı notunu girdiye yazar; özet yerleştiği çekimleri gösterir", async () => {
+    const { pipeline, calls } = fakePipeline([base({ id: "e1", input: { ...base().input, sceneImages: [{ itemId: "x" }] }, shotImages: { "s1-sh2": {} as never } }), base({ id: "e2", input: { ...base().input, sceneImages: [{ itemId: "x" }] } })]);
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-scene-")));
+    const add = () => addGalleryItem(store, new Uint8Array([1]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: "p", workId: "w", stage: "generate" }, characterIds: [], tags: [] });
+    const [a, b] = [await add(), await add()];
+    await episodeCommand(pipeline, "new", undefined, { topic: "T", sceneImage: [a.id, `${b.id}=sonda, 2=son`] }, store);
+    expect(calls.create[0]!.sceneImages).toEqual([{ itemId: a.id }, { itemId: b.id, note: "sonda, 2=son" }]);
+    await expect(episodeCommand(pipeline, "new", undefined, { topic: "T", sceneImage: ["yok"] }, store)).rejects.toThrow();
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line: string) => { lines.push(line); });
+    await episodeCommand(pipeline, "show", "e1", {});
+    await episodeCommand(pipeline, "show", "e2", {});
+    log.mockRestore();
+    expect(lines.filter((l) => l.startsWith("Hazır resim"))).toEqual(["Hazır resim: 1  →  s1-sh2", "Hazır resim: 1"]);
+  });
+
   it("--look hareketi, stili ve denetimi seçer; --motion ve --clips verilirse onlar kazanır", async () => {
     const { pipeline, calls } = fakePipeline();
     const create = async (args: Record<string, unknown>) => {
@@ -396,6 +412,7 @@ describe("episode new", () => {
     await expect(create({ look: "realistic", stylePack: "flat-explainer" })).rejects.toThrow(/gerçekçi/i);
     await expect(create({ look: "drawing", motionBrief: "yolculuk" })).rejects.toThrow();
     for (const kind of [{ film: true }, { footage: ["a.mp4"] }, { youtube: "https://youtu.be/x" }]) await expect(create({ ...kind, motionBrief: "yolculuk" })).rejects.toThrow();
+    for (const kind of [{ film: true }, { footage: ["a.mp4"] }, { youtube: "https://youtu.be/x" }]) await expect(create({ ...kind, sceneImage: ["x"] })).rejects.toThrow(/konudan/);
     expect(calls.create).toHaveLength(4);
   });
 

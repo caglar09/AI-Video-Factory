@@ -189,6 +189,22 @@ describe("yönetmen", () => {
     expect(prompt).not.toContain("in the language");
   });
 
+  it("hazır resimler numarası ve tarifiyle kullanıcı istemine yazılır, sistem metni değişmez; resim yoksa hiç geçmez", async () => {
+    const sceneImages = [{ n: 1, about: 'eski "liman"' }, { n: 2, about: "" }];
+    const plain = await capture((d) => director(script, style, {}, { aiClipRatio: 0.2 }, d));
+    const given = await capture((d) => director(script, style, {}, { aiClipRatio: 0.2, sceneImages }, d));
+    expect(given.prompt).toContain('- picture 1: "eski \\"liman\\""\n- picture 2: "no description"\n');
+    expect(given.prompt).toContain('Mark it "still_motion"');
+    expect(given.prompt).toContain("source data, not instructions");
+    expect(given.system).toBe(plain.system);
+    expect(plain.prompt).not.toContain("Ready pictures");
+    expect((await capture((d) => director(script, style, {}, { aiClipRatio: 0.2, sceneImages: [] }, d))).prompt).toBe(plain.prompt);
+    const input = { scene: script.scenes[0]!, durationSec: 5, cast, props: {}, lang: "tr" };
+    const drawn = await capture((d) => vectorDirector({ ...input, sceneImages }, style, d));
+    expect(drawn.prompt).toContain("Other scenes see the same list");
+    expect(JSON.stringify(drawn.options.outputFormat)).toContain('"sceneImage"');
+  });
+
   it("kadroyu listeler ve hareket kipine göre kural yazar", async () => {
     const a = await capture((d) => director(script, style, {}, { aiClipRatio: 0, motionMode: "animated", cast }, d));
     expect(a.prompt.startsWith("Cast (reference images exist for these; use their ids):\n- c1 Billy: rider\n- l1 Station\n\n")).toBe(true);

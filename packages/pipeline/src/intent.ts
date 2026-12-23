@@ -1,12 +1,12 @@
 import { baseBackgroundId, ShotIntent } from "@ys/core";
 import { revealWindow } from "@ys/video/text-timing";
-import type { EpisodeState } from "./state.ts";
+import { shotInsert, type EpisodeState } from "./state.ts";
 import { sceneOffsets } from "./timing.ts";
 
 export interface IntentFinding { shotId: string; code: string; detail: string }
 
 /** Planın denetlenebilir tutarlılığı; gerçek görüntüde anlam/okunurluk kanıtı değildir. */
-export function collectIntentFindings(state: Pick<EpisodeState, "shots" | "voice" | "script" | "archives">): IntentFinding[] {
+export function collectIntentFindings(state: Pick<EpisodeState, "shots" | "voice" | "script" | "archives" | "shotImages">): IntentFinding[] {
   const findings: IntentFinding[] = [];
   const offsets = sceneOffsets(state.script?.scenes.map((s) => s.id) ?? [], state.voice ?? {});
   for (const shot of state.shots ?? []) {
@@ -21,9 +21,9 @@ export function collectIntentFindings(state: Pick<EpisodeState, "shots" | "voice
     const voice = state.voice?.[shot.sceneId], start = voice?.words[intent.narration.startWord], end = voice?.words[intent.narration.endWord], offset = offsets[shot.sceneId];
     if (!start || !end || offset === undefined) add("intent_narration_unavailable", "The declared narration words have no saved alignment in this scene.");
     else if (offset + start.startMs < shot.startMs - 1 || offset + end.endMs > shot.endMs + 1) add("intent_narration_outside_shot", "The declared narration word range extends outside this shot's saved timing.");
-    const spec = state.archives?.[shot.id] ? undefined : shot.vector;
+    const insert = shotInsert(state, shot.id), spec = insert ? undefined : shot.vector;
     if (!spec) {
-      if (shot.kind === "still_motion" && !state.archives?.[shot.id] && !["hold", "reveal", "compare"].includes(intent.action)) add("intent_still_action", "Still media may depict this action but cannot execute its independent motion; use a clip when motion is required.");
+      if (shot.kind === "still_motion" && !insert && !["hold", "reveal", "compare"].includes(intent.action)) add("intent_still_action", "Still media may depict this action but cannot execute its independent motion; use a clip when motion is required.");
       continue;
     }
     const index = (prefix: string) => {

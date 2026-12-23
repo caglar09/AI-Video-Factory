@@ -82,6 +82,7 @@ export function resolveShotTimes(
         ...("vector" in shot && shot.vector ? { vector: shot.vector as VectorShot } : {}),
         characterIds: shot.characterIds?.slice(0, 3),
         locationId: shot.locationId || undefined,
+        ...(shot.sceneImage !== undefined ? { sceneImage: shot.sceneImage } : {}),
       });
     });
   }
@@ -143,6 +144,15 @@ export function buildTimeline(
         ...(shot.intent ? { intent: shot.intent } : {}),
         durationInFrames: Math.max(1, toFrame(shot.endMs) - fromFrame), ambience: "none", playbackRate: 1,
         motion: { type: "none", zoomFrom: 1, zoomTo: 1, panX: 0 }, fit: "contain", archiveSource: archive.source }];
+    }
+    const picture = state.shotImages?.[shot.id];
+    if (picture) {
+      const fromFrame = toFrame(shot.startMs);
+      return [{ shotId: shot.id, assetUrl: assetPath(picture.key), kind: "still_motion", fromFrame,
+        ...(shot.intent ? { intent: shot.intent } : {}),
+        durationInFrames: Math.max(1, toFrame(shot.endMs) - fromFrame), ambience: "none", playbackRate: 1,
+        // Sığdırılan resim oynatılmaz: büyütme kenarlarını kırpardı.
+        motion: picture.fit === "cover" ? { type: "ken_burns", ...CAMERA_MOTION[shot.camera] } : { type: "none", zoomFrom: 1, zoomTo: 1, panX: 0 }, fit: picture.fit }];
     }
     if (shot.vector) {
       const fromFrame = toFrame(shot.startMs);

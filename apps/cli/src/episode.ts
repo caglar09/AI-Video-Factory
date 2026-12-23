@@ -14,6 +14,7 @@ import {
   EpisodePipeline,
   estimateWordTimings,
   readMotionBrief,
+  readSceneImages,
   selectCandidate,
   STAGES,
   youtubeInput,
@@ -57,6 +58,8 @@ export interface EpisodeArgs {
   with?: string;
   /** Kimlik kartı hazır karakterler (virgüllü karakter kimlikleri; gerçekçi modlar). */
   card?: string;
+  /** Videoda sahne olacak hazır resimler: `<galeri kimliği>` ya da `<galeri kimliği>=<nerede kullanılsın>`. */
+  sceneImage?: string[];
   stylePack?: string;
   series?: string;
   line?: string;
@@ -136,8 +139,11 @@ export async function episodeCommand(
       return;
     }
     case "new": {
-      // Hareket notu çekim planına gider; bu üç türde plan yoktur.
-      if (args.youtube || args.film || args.footage?.length) readMotionBrief(args.motionBrief, false);
+      // Hareket notu ve sahne resimleri çekim planına gider; bu üç türde plan yoktur.
+      if (args.youtube || args.film || args.footage?.length) {
+        readMotionBrief(args.motionBrief, false);
+        if (args.sceneImage?.length) throw new LocalizedError(msg("api.sceneImages.unsupported"));
+      }
       if (args.youtube) {
         const state = await pipeline.createYoutube({
           topic: args.topic?.trim() || "YouTube",
@@ -216,6 +222,7 @@ export async function episodeCommand(
       const clips = Number(args.clips ?? 0);
       if (!Number.isFinite(clips) || clips < 0 || clips > 1) throw new Error("--clips 0 ile 1 arasında olmalı");
       const { motionMode, ...look } = lookInput(args, clips);
+      const sceneImages = args.sceneImage?.length ? await readSceneImages(store!, args.sceneImage.map(parseSceneImage), true) : undefined;
       const state = await pipeline.create({
         topic: args.topic,
         lang: args.lang ?? "tr",
@@ -236,6 +243,7 @@ export async function episodeCommand(
         presenter: args.presenter?.trim() || undefined,
         bankCast: args.with ? args.with.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
         cardCharacters: args.card ? args.card.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
+        ...(sceneImages ? { sceneImages } : {}),
         lineStyle: args.line ? LineStyle.parse(args.line) : undefined,
         series: args.series?.trim() || undefined,
         width: args.vertical ? 1080 : 1920,
@@ -298,6 +306,12 @@ export async function episodeCommand(
   }
 }
 
+/** `<galeri kimliği>=<not>`; not isteğe bağlıdır ve içinde "=" olabilir. */
+function parseSceneImage(raw: string) {
+  const [itemId, ...note] = raw.split("=");
+  return { itemId: itemId!.trim(), ...(note.length ? { note: note.join("=") } : {}) };
+}
+
 /** `--budget` isteğe bağlıdır: verilmezse ücretli adımdan önce bir kez onay istenir. */
 const limit = (raw: string | undefined) => (raw === undefined ? {} : { budgetUsd: positive("--budget", raw) });
 
@@ -356,6 +370,7 @@ function printSummary(s: EpisodeState): void {
     }
   }
   if (s.input.motionBrief) console.log(`Hareket notu: ${s.input.motionBrief}${s.shotPlan?.motionReason ? `  →  ${s.shotPlan.motionReason}` : ""}`);
+  if (s.input.sceneImages) console.log(`Hazır resim: ${s.input.sceneImages.length}${s.shotImages ? `  →  ${Object.keys(s.shotImages).join(", ")}` : ""}`);
   if (s.shots) console.log(`Çekim:   ${s.shots.length} (${Object.keys(s.keyframes ?? {}).length} keyframe, ${Object.keys(s.clips ?? {}).length} klip)`);
   const report = s.youtube?.report;
   if (report) {
