@@ -15,7 +15,7 @@ export default async function ProjectDetailPage({ params, searchParams }: { para
   const [detail, samples, styles] = await Promise.all([loadProjectDetail(id).catch(() => null), loadStyleSamples(store()), listCustomStyles(store())]);
   if (!detail) notFound();
   const { locale } = await getI18n();
-  const { characters, videos, next } = await loadProjectScreen(detail, locale);
+  const { characters, videos, reasons, next } = await loadProjectScreen(detail, locale);
   const kind = WORK_KINDS.find((item) => item === query?.kind) as WorkKindId | undefined;
-  return <>{detail.summary.running > 0 && <AutoRefresh everyMs={4000} />}<ProjectView detail={detail} initialKind={kind} next={next} characters={characters} videos={videos} picked={query?.characterId} samples={samples} customs={styles.map(({ id, recipe }) => ({ id, name: recipe.name, palette: recipe.palette, realistic: recipe.realistic }))} /></>;
+  return <>{detail.summary.running > 0 && <AutoRefresh everyMs={4000} />}<ProjectView detail={detail} initialKind={kind} next={next} characters={characters} videos={videos} reasons={reasons} picked={query?.characterId} samples={samples} customs={styles.map(({ id, recipe }) => ({ id, name: recipe.name, palette: recipe.palette, realistic: recipe.realistic }))} /></>;
 }

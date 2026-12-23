@@ -26,7 +26,7 @@ function Alt({ title, sub, tone = "text-kit-soft" }: { title: string; sub: strin
   return <span className="block px-3.5 pb-3.5 pt-3"><span className="block truncate font-medium">{title}</span><span className={`block truncate text-kit-small ${tone}`}>{sub}</span></span>;
 }
 
-export function ProjectView({ detail, initialKind, next, characters = [], videos = {}, picked, samples, customs }: { detail: ProjectDetail; initialKind?: WorkKindId; next?: NextStep; characters?: ProjectCharacter[]; videos?: Record<string, VideoPreview>; picked?: string; samples?: StyleSamples; customs?: readonly CustomStyleOption[] }) {
+export function ProjectView({ detail, initialKind, next, characters = [], videos = {}, reasons = {}, picked, samples, customs }: { detail: ProjectDetail; initialKind?: WorkKindId; next?: NextStep; characters?: ProjectCharacter[]; videos?: Record<string, VideoPreview>; reasons?: Record<string, string>; picked?: string; samples?: StyleSamples; customs?: readonly CustomStyleOption[] }) {
   const { t, locale, fmt } = useI18n();
   const router = useRouter();
   const { summary, works, gallery } = detail;
@@ -92,7 +92,7 @@ export function ProjectView({ detail, initialKind, next, characters = [], videos
           const gate = status.gate === "script" || status.gate === "concept" || status.gate === "preview" || status.gate === "cost" ? status.gate : "other";
           const destination = !failed && gate === "script" && typeof work.input.episodeId === "string" ? videoStopHref(work.input.episodeId, "script") : work.kind === "photo" ? workDetailHref(work.projectId, work.id) : href ?? workDetailHref(work.projectId, work.id);
           const person = work.kind === "character" ? characters.find((character) => character.id === work.input.characterId) : undefined;
-          const reason = work.lastError ? workErrorSummaryText(work.lastError, locale) : t("projects.detail.row.stopped.body");
+          const reason = work.lastError ? reasons[work.id] ?? workErrorSummaryText(work.lastError, locale) : t("projects.detail.row.stopped.body");
           const drawn = person?.looks.length ?? 0;
           return <li key={work.id} className="flex flex-wrap items-center gap-3 rounded-[14px] bg-kit-field px-4 py-3.5"><span aria-hidden="true" className={`size-2 flex-none rounded-full ${failed ? "bg-kit-red" : "bg-kit-accent"}`} />
             <div className="min-w-0 flex-[1_1_200px]"><p className="font-medium break-words">{failed ? person ? t("projects.detail.row.stopped.views", { name: person.name }) : t("projects.detail.row.stopped.title", { title: title.replace(/[.!?…]+$/, "") }) : t(`projects.detail.row.${gate}.title`, { title })}</p>

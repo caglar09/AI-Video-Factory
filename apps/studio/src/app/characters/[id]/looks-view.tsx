@@ -18,6 +18,21 @@ import { EditDialog } from "./edit-dialog";
 
 /** 07: görünüm onayı. */
 
+/** Bu uzunluğu geçen tarif dört satıra kapanır; satır genişliği sınırlıdır ki geniş kartta da taşsın ve düğme boşa durmasın. */
+const LONG_DESCRIPTION = 200;
+
+function Description({ text }: { text: string }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const long = text.length > LONG_DESCRIPTION;
+  return (
+    <>
+      <p className={`text-kit-soft break-words ${long ? "max-w-[34ch]" : ""} ${long && !open ? "line-clamp-4" : ""}`}>{text}</p>
+      {long && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="kit-focus cursor-pointer text-kit-small text-kit-accent underline">{t(open ? "character-build.description.less" : "character-build.description.more")}</button>}
+    </>
+  );
+}
+
 interface Redraw { slots: string[]; note?: string }
 
 const isFlagged = (box: LookBox) => box.reasons.length > 0 && !box.accepted;
@@ -148,7 +163,7 @@ function Summary({ build, packs }: { build: CharacterBuild; packs: { id: string;
         : <div className="grid h-[300px] place-items-center rounded-xl bg-kit-field text-kit-soft">{t("characters.noDrawing")}</div>}
       <div>
         <h2 className="text-[24px]/8 font-semibold tracking-[-.02em] break-words">{build.name}</h2>
-        {build.description && <p className="text-kit-soft break-words">{build.description}</p>}
+        {build.description && <Description key={build.id} text={build.description} />}
         {build.distinctive.length > 0 && <p className="text-kit-small break-words">{build.distinctive.join(" · ")}</p>}
       </div>
       <dl>

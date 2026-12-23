@@ -172,7 +172,10 @@ it("names every waiting stop and says why a half-done character stopped", () => 
   ];
   const person = (id: string, looks: string[]) => ({ id, name: id, image: looks[0], looks, status: "half" as const, state: "stopped" as const, member: true });
   const data = { ...detail, works, gallery: [] } as unknown as ProjectDetail;
-  renderIn(<ProjectView detail={data} characters={[person("evliya", ["gallery/a.png"]), person("mira", Array.from({ length: 11 }, (_, n) => `gallery/b${n}.png`))]} videos={{ bitti: { text: "İlk cümle." }, kare: { image: "assets/stills/k.jpg", text: "x" } }} />);
+  renderIn(<ProjectView detail={data} characters={[person("evliya", ["gallery/a.png"]), person("mira", Array.from({ length: 11 }, (_, n) => `gallery/b${n}.png`))]} videos={{ bitti: { text: "İlk cümle." }, kare: { image: "assets/stills/k.jpg", text: "x" } }} reasons={{ yarim: "Kontrol adımı yarıda kaldı." }} />);
+  // Sunucunun verdiği düz cümle, kayıttaki ham metnin yerine yazılır.
+  expect(screen.getByText(/Kontrol adımı yarıda kaldı\./)).toBeTruthy();
+  expect(screen.queryByText(/cevap vermedi/)).toBeNull();
   expect(screen.getByRole("link", { name: "Önizlemeyi izle" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Tutarı gör" })).toBeTruthy();
   expect(screen.getByText("evliya karakterinin görünümleri yarım kaldı")).toBeTruthy();

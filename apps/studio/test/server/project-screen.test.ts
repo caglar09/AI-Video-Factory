@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDetail } from "../../src/lib/projects.ts";
 
-const fake = vi.hoisted(() => ({ entries: [] as unknown[], gallery: [] as unknown[], members: { characterIds: ["mira"] }, states: {} as Record<string, unknown>, all: [] as unknown[], listFails: false, galleryFails: false }));
+const fake = vi.hoisted(() => ({ entries: [] as unknown[], gallery: [] as unknown[], members: { characterIds: ["mira"] }, states: {} as Record<string, unknown>, all: [] as unknown[], listFails: false, galleryFails: false, attemptsFail: false }));
 vi.mock("server-only", () => ({}));
 vi.mock("../../src/lib/server", () => ({
   store: () => ({}),
@@ -13,6 +13,8 @@ vi.mock("../../src/lib/server", () => ({
 vi.mock("../../src/lib/character-library", () => ({ loadCharacterLibrary: async () => fake.entries }));
 vi.mock("@ys/pipeline/light", () => ({
   readMembers: async () => fake.members,
+  attemptsKey: (record: { id: string }) => record.id,
+  readAttempts: async () => { if (fake.attemptsFail) throw new Error("yok"); return []; },
   isCharacterMember: (_project: unknown, members: { characterIds: string[] }, id: string) => members.characterIds.includes(id),
   listGallery: async () => { if (fake.galleryFails) throw new Error("yok"); return fake.gallery; },
 }));
@@ -25,7 +27,7 @@ const detail = (works: unknown[] = [], gallery: unknown[] = []) => ({ summary: {
 const work = (id: string, kind: string, input: object, status = "completed") => ({ work: { id, kind, input }, status: { status } });
 const photo = { id: "pic", media: "image", source: { kind: "photo" } };
 
-afterEach(() => { fake.entries = []; fake.gallery = []; fake.states = {}; fake.all = []; fake.listFails = false; fake.galleryFails = false; });
+afterEach(() => { fake.entries = []; fake.gallery = []; fake.states = {}; fake.all = []; fake.listFails = false; fake.galleryFails = false; fake.attemptsFail = false; });
 
 describe("loadProjectScreen", () => {
   it("describes every character and marks the project's own", async () => {
@@ -67,5 +69,16 @@ describe("loadProjectScreen", () => {
     fake.states = { done: { input: {}, render: {}, keyframes: { a: { key: "assets/stills/a.jpg" } }, script }, draft: { input: {}, keyframes: { a: { key: "x" } }, script }, bare: { input: {}, render: {} } };
     const works = [work("v1", "video", { episodeId: "done" }), work("v2", "video", { episodeId: "draft" }, "waiting"), work("v3", "video", { episodeId: "bare" })];
     expect((await loadProjectScreen(detail(works), "tr")).videos).toEqual({ v1: { image: "assets/stills/a.jpg", text: "İlk cümle." }, v2: { text: "İlk cümle." }, v3: {} });
+  });
+
+  it("says why a stopped row stopped in one plain sentence, not the service's raw text", async () => {
+    const at = "2026-12-01T00:00:00Z";
+    const stopped = (id: string) => ({ work: { id, projectId: "p1", kind: "photo", input: {}, lastError: { stage: "generate", message: "POST https://svc.example/v1 fetch failed {raw}", at } }, status: { status: "error" } });
+    const first = (await loadProjectScreen(detail([stopped("a"), work("b", "photo", {})]), "tr")).reasons;
+    expect(Object.keys(first)).toEqual(["a"]);
+    expect(first.a).not.toContain("svc.example");
+    // Deneme dosyası okunamazsa cümle yalnız kayıtlı hatadan kurulur.
+    fake.attemptsFail = true;
+    expect((await loadProjectScreen(detail([stopped("a")]), "tr")).reasons.a).toBe(first.a);
   });
 });

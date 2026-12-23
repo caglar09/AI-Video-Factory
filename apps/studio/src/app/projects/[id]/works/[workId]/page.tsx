@@ -40,7 +40,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
   const projectless = project ? !isShownProject(project, await projectRepo.listWorks(id)) : false;
   const home = projectless ? "/projects/projesiz" : `/projects/${id}`;
   const characterPage = typeof work.input.characterId === "string" ? characterHref(work.input.characterId) : "/characters";
-  const breadcrumb = <nav aria-label={t("projects.breadcrumb")} className="min-w-0 break-words text-sm text-muted [overflow-wrap:anywhere]"><Link className="text-accent" href="/projects">{t("projects.title")}</Link> › <Link className="text-accent" href={home}>{projectless ? t("projects.inbox") : project?.name ?? id}</Link> › <span aria-current="page">{title}</span></nav>;
+  const breadcrumb = <nav aria-label={t("projects.breadcrumb")} className="min-w-0 break-words text-sm text-muted [overflow-wrap:anywhere]"><Link className="text-accent underline" href="/projects">{t("projects.title")}</Link> › <Link className="text-accent underline" href={home}>{projectless ? t("projects.inbox") : project?.name ?? id}</Link> › <span aria-current="page">{title}</span></nav>;
 
   const del = (running: boolean) => <div className="w-fit"><DeleteWorkButton projectId={id} workId={workId} title={title} running={running} kind={work.kind} redirectTo={home} /></div>;
 
@@ -89,7 +89,7 @@ export default async function ProjectWorkPage({ params }: { params: Promise<{ id
         <section className="space-y-3">
           <h2 className="text-lg font-semibold">{t("projects.detail.outputsSection")}</h2>
           {outputs.length ? <ul className="grid gap-2 text-sm">{outputs.map((item) => (
-            <li key={item.id}><Link className="text-accent hover:underline" href={resultHref(item.id)}>{item.title ?? t("gallery.untitled")}</Link>{item.providerId ? <span className="text-muted"> · {t("modelPicker.used", { model: item.providerId })}</span> : null}</li>
+            <li key={item.id}><Link className="text-accent underline" href={resultHref(item.id)}>{item.title ?? t("gallery.untitled")}</Link>{item.providerId ? <span className="text-muted"> · {t("modelPicker.used", { model: item.providerId })}</span> : null}</li>
           ))}</ul> : <EmptyState>{t("projects.detail.outputsEmpty")}</EmptyState>}
         </section>
       </WorkLivePanel>

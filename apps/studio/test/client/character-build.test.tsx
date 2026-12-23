@@ -955,3 +955,18 @@ describe("git, tamamla, dön: panel → karakter → panel", () => {
     expect(prompt().value).toBe("  Galata kulesi,\nakşam ışığı  ");
   });
 });
+
+describe("07: uzun tarif", () => {
+  it("uzun tarif kapalı başlar ve düğmeyle açılır; kısa tarifte düğme yoktur", () => {
+    const long = "Uzun bir tarif. ".repeat(30);
+    const first = renderIn(<LooksView build={build({ description: long })} packs={[]} />);
+    const text = () => screen.getByText(long.trim(), { exact: false });
+    expect(text().className).toContain("line-clamp-4");
+    fireEvent.click(screen.getByRole("button", { name: tr("character-build.description.more") }));
+    expect(text().className).not.toContain("line-clamp-4");
+    expect(screen.getByRole("button", { name: tr("character-build.description.less") }).getAttribute("aria-expanded")).toBe("true");
+    first.unmount();
+    renderIn(<LooksView build={build({ description: "Kısa." })} packs={[]} />);
+    expect(screen.queryByRole("button", { name: tr("character-build.description.more") })).toBeNull();
+  });
+});

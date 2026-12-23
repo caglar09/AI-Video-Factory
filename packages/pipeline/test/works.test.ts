@@ -1192,6 +1192,19 @@ describe("proje özeti: resimler, kapak ve dörder okuma (F22)", () => {
     expect(summarizeProject({ ...project, cover: undefined }, [], []).images).toEqual([]);
   });
 
+  it("karakter sayısı resimleri değil karakterleri sayar", async () => {
+    const { summarizeProject } = await import("../src/works.ts");
+    const picture = (id: string, workId: string, characterIds: string[]) => ({
+      id, media: "image" as const, key: `gallery/blobs/${id}.png`, mimeType: "image/png", bytes: 1,
+      source: { kind: "character" as const, projectId: "p1", workId, stage: "generate" }, characterIds, tags: [], createdAt: "2026-12-02T00:00:00.000Z",
+    });
+    // Aynı karakterin iki resmi (biri ikinci işten), başka bir karakter ve karakter kimliği olmayan eski bir kayıt.
+    const gallery = [picture("a", "w1", ["mira"]), picture("b", "w1", ["mira"]), picture("c", "w2", ["mira"]), picture("d", "w3", ["john"]), picture("e", "w4", []), picture("f", "w4", [])];
+    const summary = summarizeProject({ id: "p1", name: "P", createdAt: "2026-12-01T00:00:00.000Z" }, [], gallery);
+    expect(summary.byKind.character.outputs).toBe(3);
+    expect(summary.totalOutputs).toBe(6);
+  });
+
   it("100 projede özet, proje başına okumaları aynı anda en çok dörder yapar", async () => {
     const { PROJECT_READS } = await import("../src/works.ts");
     class CountingStore extends FakeStore {

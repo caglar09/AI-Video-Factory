@@ -68,7 +68,7 @@ describe("oyun varlığı iş ayrıntısı", () => {
   it("PR 63 incelemesi: iş başlığı tek adı olduğu gibi, hiç ad yoksa varsayılan başlığı gösterir", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ projects: [], characters: [] })));
     const one = renderIn(<GameAssetWorkView initialWork={{ ...baseWork, id: "w-one", input: { names: ["Tek"] } }} />);
-    expect(screen.getByRole("heading", { name: "Tek" })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 1, name: "Tek" })).toBeTruthy();
     one.unmount();
     renderIn(<GameAssetWorkView initialWork={{ ...baseWork, id: "w-none", input: { names: [] } }} />);
     expect(screen.getByRole("heading", { name: tr("gameAsset.workTitle") })).toBeTruthy();
@@ -82,7 +82,7 @@ describe("oyun varlığı iş ayrıntısı", () => {
     expect(screen.getByRole("heading", { name: "Kılıç +1" }).getAttribute("title")).toBe("w-raw-id-123");
     expect(screen.queryByText("w-raw-id-123")).toBeNull();
     const approve = screen.getByRole("button", { name: "Onayla" });
-    const firstItem = screen.getAllByRole("heading", { level: 3 })[0]!;
+    const firstItem = screen.getAllByRole("heading", { level: 2 })[0]!;
     expect(approve.compareDocumentPosition(firstItem) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await act(async () => fireEvent.click(approve));
     const note = await screen.findByText("Onay kaydedildi; iş sürdürülüyor.");
