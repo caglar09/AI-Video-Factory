@@ -293,7 +293,9 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   // --- konsept: karakter başı 3, mekân başı 2 aday + 3 deneme karesi
   const chars = state.cast?.characters.length ?? 2;
   const locs = state.cast?.locations.length ?? 3;
-  const conceptImages = chars * 3 + locs * 2 + 3;
+  // Kadro durağında tek üye yeniden çizdiriliyorsa yalnız onun adayları üretilir.
+  const only = state.castDraw?.only ? state.castDraw.id : undefined;
+  const conceptImages = only ? (state.cast?.locations.some((l) => l.id === only) ? 2 : 3) : chars * 3 + locs * 2 + 3;
   const ci = price({ capability: "t2i", quality, aspectRatio });
   const castNote = !state.cast && msg("cost.basis.castGuess", { characters: chars, locations: locs });
   if (vector) {

@@ -3,6 +3,7 @@
  * ses), taslak ve render sonrası kare incelemesi, kare denetimi ve 8 barajı çekime göre birleştirilir. Aynı çekim bir kez
  * görünür. Eski `quality` uçları değişmez; bu yalnız okur ve barajı etkilemez.
  */
+import { baseBackgroundId } from "@ys/core";
 import { shotPasses } from "@ys/core/rules";
 import type { AssetStore } from "@ys/storage";
 import { estimateEpisode, type EstimateContext } from "./estimate.ts";
@@ -126,6 +127,18 @@ export async function fixesView(state: EpisodeState, store: AssetStore): Promise
     const shot = byId.get(issue.shotId!) ?? (at === undefined ? undefined : shots.find((s) => s.startMs <= at && s.endMs > at));
     const fix = shot ? shotGroup(shot) : group(VIDEO_FIX, () => ({ id: VIDEO_FIX, atMs: at ?? 0, action: "none" }));
     add(fix, reason, issue.source === "lint" ? "major" : "minor");
+  }
+
+  // --- yapımcının kadroya eklediği ama hiçbir çekimde görünmeyen üyeler
+  for (const entry of shots.length ? (state.added ?? []) : []) {
+    const seen = shots.some((s) =>
+      s.vector
+        ? baseBackgroundId(s.vector.background ?? "") === entry.id || s.vector.layers.some((l) => l.asset === entry.id)
+        : s.characterIds?.includes(entry.id) || s.locationId === entry.id,
+    );
+    if (seen) continue;
+    const id = `added:${entry.id}`;
+    add(group(id, () => ({ id, atMs: 0, action: "none" })), { code: "never_seen", source: "bar", detail: entry.name }, "minor");
   }
 
   const accepted = new Set(state.acceptedWeak);

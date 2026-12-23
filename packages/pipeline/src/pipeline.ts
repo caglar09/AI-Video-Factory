@@ -200,7 +200,7 @@ import { withKey } from "./key-prop.ts";
 import { nameTags } from "./name-tags.ts";
 import { addsNoDefect, withNarratedActions, withNarratedMoods } from "./narrated-action.ts";
 import { looksLikeFigure, looksLikeObject } from "./cast-kind.ts";
-import { reapplyAdded } from "./cast.ts";
+import { reapplyAdded, requiredIn } from "./cast.ts";
 import type { EpisodeReview } from "./state.ts";
 import { costRequestOf, episodeSpendLimits } from "./cost-approval.ts";
 import { applyShotMotion } from "./shot-motion.ts";
@@ -1859,6 +1859,7 @@ export class EpisodePipeline {
           vertical: state.input.height > state.input.width,
           ...(state.input.world ? { world: true } : {}),
           presenter: state.input.presenter && cast!.characters.find((c) => c.reuse === state.input.presenter)?.id,
+          required: requiredIn(state, scene.id),
           ...(pictures.length ? { sceneImages: pictureBriefs(pictures) } : {}),
         },
         style!,
@@ -3627,7 +3628,7 @@ export class EpisodePipeline {
           script,
           style,
           durations,
-          { aiClipRatio: state.input.aiClipRatio, motionMode, cast: state.cast, ...(state.input.motionBrief ? { motionBrief: state.input.motionBrief, lang: state.input.lang } : {}), ...(pictures.length ? { sceneImages: pictureBriefs(pictures) } : {}) },
+          { aiClipRatio: state.input.aiClipRatio, motionMode, cast: state.cast, ...(state.added ? { required: script.scenes.flatMap((s) => requiredIn(state, s.id).map((r) => ({ ...r, sceneId: s.id }))) } : {}), ...(state.input.motionBrief ? { motionBrief: state.input.motionBrief, lang: state.input.lang } : {}), ...(pictures.length ? { sceneImages: pictureBriefs(pictures) } : {}) },
           this.agentDepsFor(state),
         ),
       );
