@@ -51,16 +51,16 @@ Submit button: **Write the script**. It starts only the story and script stages.
 1. **style**: pack picked (agent) or custom art direction.
 2. **story**: research and story skeleton (with online sources where it helps).
 3. **script**: screenwriter + script doctor write narration per scene. Numbers/names rules: digits in the language's convention, foreign names kept original; the voice stage respells for pronunciation (e.g. Turkish "C++" → "si pılas pılas") while captions keep the written form.
-4. ✋ **Script approval.** Edit narration per scene first (Script tab); *Rewrite with sources* is available; approval can be revoked.
+4. ✋ **Script approval.** Edit narration per scene in place first (Script stop, `/videos/<id>/script`); *Rewrite with the note* rewrites from the current text with a note, the *Language* select rewrites in another language (both ask first when hand edits would be lost), *Rewrite with sources* is under *Sources, pronunciation and voice check*; approval can be revoked with *Reopen the script* until the cast is approved. If a rewrite or language change stops halfway, the old text can't be approved: continue the writing first, then approve the new script.
 5. **cast**: casting agent picks people/places/objects. Reuses approved library characters in the same style. Devices are objects; acting robots/mascots with limbs are people.
 6. **concept**: every character, place and prop is drawn then goes through the **quality gate**: planner studies references → blind reviewer says what it sees → gate scores recognisability, fidelity (and `limbs` for characters). Failures are redrawn with the defect list; key props get one simpler retry; a still-failing object is dropped and its scenes are replanned. For real people a likeness sheet (face shape, brows, hair, build, hex colours) is measured once from photos.
-7. ✋ **Concept approval.** The Cast & concept tab shows each drawing with scores, references, defects, drawing plan; actions: *Use anyway*, *Reject and redraw*, *Redraw with a note*, *Generate new candidates*, *Use from library*, *Generate test frames with selections*.
+7. ✋ **Concept approval.** The Cast stop shows each drawing with scores, references, defects, drawing plan; actions: *Use anyway*, *Reject and redraw*, *Redraw with a note*, *Generate new candidates*, *Use from library*, *Generate test frames with selections*.
 8. **voice**: TTS per scene, word timings (provider timestamps or aligned from audio silences), pronunciation respelling.
 9. **shots**: director splits scenes into shots (who stands where, gesture, expression, camera, on-screen text, optional screen content, speech bubbles, map/flag/formula recipes). Code then fixes staging (physics of gestures, framing, name tags on first appearance, shot-size variety).
 10. **keyframes**: vector: draw props/backgrounds not yet drawn, then animation lint → replans scenes with defects; draft frame review. Raster: generate images.
 11. **clips** (mixed/animated): AI video per shot. Clip identity check for characters with a realistic look.
 12. **timeline**: assemble visuals, voice, captions, music, sfx, transitions. 
-13. ✋ **Preview approval** (Shots tab). Draft review scores every frame against a checklist: score = 10 − 3 per major failure − 1 per minor; a scene passes at **8**. Below-bar scenes are replanned up to 3 rounds; remaining below-bar scenes block the render until you approve anyway.
+13. ✋ **Preview approval** (Preview stop). Draft review scores every frame against a checklist: score = 10 − 3 per major failure − 1 per minor; a scene passes at **8**. Below-bar scenes are replanned up to 3 rounds; remaining below-bar scenes block the render until you approve anyway.
 14. **render**: Remotion in headless Chrome with chunk cache (resumes after crash), loudnorm to −14 LUFS. One render per machine at a time.
 15. **package**: YouTube title, description with chapters (first at 0:00, ≥10 s apart, ≥3), tags, thumbnail text, 1280×720 thumbnail.
 16. **short**: best 20–60 s as 9:16 (skipped for vertical episodes).
@@ -89,4 +89,4 @@ Options: `--look`, `--motion-brief`, `--tier`, `--clips`, `--style`, `--style-pa
 - For a series, reuse the same pack, presenter and voice.
 - Raise budget only for raster modes; vector spend is mostly agent usage.
 - Leave Reality check on for real people and objects.
-- After approvals, long runs (3–30 min of render for a 3-min episode; hours for 14 min) should be monitored through the Activity tab, not restarted.
+- After approvals, long runs (3–30 min of render for a 3-min episode; hours for 14 min) should be monitored through the Details and log page, not restarted.

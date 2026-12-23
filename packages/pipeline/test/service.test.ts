@@ -192,6 +192,32 @@ describe("@ys/pipeline/service edge cases", () => {
     await expect(dispatchEpisodeAction(deps, created.id, { type: "set-shot-motion", shotIds: ["yok"], moving: true })).rejects.toThrow();
   });
 
+  it("notla yeniden yazma notu durumda saklar; dil değişimi yalnız dil değişince senaryo işini açar", async () => {
+    const startJob = vi.fn(async () => undefined);
+    const deps = { store, repo, isBusy: async () => false, startJob, providers: [], workDirOf: (id: string) => join(rootDir, id) } as never;
+    const created = await createNormalEpisode({ store, repo, providers: [], startJob: vi.fn() }, { topic: "Dil" }, { startRun: false });
+    await repo.update(created.id, (s) => Object.assign(s, { script: { scenes: [{ id: "s1", narration: "Bir." }] }, done: { style: "t", story: "t", script: "t" } }));
+    await dispatchEpisodeAction(deps, created.id, { type: "rewrite-script", note: "Daha kısa" });
+    expect((await repo.load(created.id)).scriptNote).toBe("Daha kısa");
+    expect(startJob).toHaveBeenLastCalledWith(created.id, "job.rewriteScript", ["episode", "rewrite-script", created.id]);
+    await dispatchEpisodeAction(deps, created.id, { type: "rewrite-script" });
+    expect((await repo.load(created.id)).scriptNote).toBe("Daha kısa");
+    startJob.mockClear();
+    await dispatchEpisodeAction(deps, created.id, { type: "set-lang", lang: "tr" });
+    expect(startJob).not.toHaveBeenCalled();
+    await dispatchEpisodeAction(deps, created.id, { type: "set-lang", lang: "en" });
+    expect((await repo.load(created.id)).input.lang).toBe("en");
+    expect(startJob).toHaveBeenCalledExactlyOnceWith(created.id, "job.script", ["episode", "run", created.id, "--until", "script"]);
+    // Onaydan sonra dil kilitli: onay durur, iş başlamaz.
+    startJob.mockClear();
+    await repo.update(created.id, (s) => { s.approvals = { script: "t", concept: "t" }; });
+    await expect(dispatchEpisodeAction(deps, created.id, { type: "set-lang", lang: "de" })).rejects.toThrow("dil değişmez");
+    const kept = await repo.load(created.id);
+    expect(kept.input.lang).toBe("en");
+    expect(kept.approvals).toEqual({ script: "t", concept: "t" });
+    expect(startJob).not.toHaveBeenCalled();
+  });
+
   it("handles non-Error failures during create rollback and delete load", async () => {
     await expect(
       createNormalEpisode(
@@ -468,6 +494,7 @@ describe("@ys/pipeline/service edge cases", () => {
         "ep-footage",
         {
           script: { title: "F", logline: "L", scenes: [{ id: "s1", narration: "a" }] } as unknown as EpisodeState["script"],
+          done: { style: "t", story: "t", script: "t" },
         },
         { footage: { sources: [], narration: true, transcribe: true, texts: [] } },
       ),
@@ -501,12 +528,19 @@ describe("@ys/pipeline/service edge cases", () => {
     );
     expect(conceptRun.job).toEqual({ label: "job.produce", args: ["episode", "run", "ep-sel"] });
 
-    await repo.save(makeState("ep-noconcept", { script: { title: "S", logline: "L", scenes: [] } as unknown as EpisodeState["script"] }));
+    await repo.save(makeState("ep-noconcept", { script: { title: "S", logline: "L", scenes: [] } as unknown as EpisodeState["script"], done: { style: "t", story: "t", script: "t" } }));
     const noConcept = await approveEpisodeGate(
       { repo, isBusy: async () => false, startJob },
       { episodeId: "ep-noconcept", gate: "script" },
     );
     expect(noConcept.selected).toBeUndefined();
+
+    // Yarıda kalan yeniden yazma: eski metin onaylanmaz, kadro işi açılmaz.
+    await repo.save(makeState("ep-half", { script: { title: "S", logline: "L", scenes: [] } as unknown as EpisodeState["script"], done: { style: "t", story: "t" } }));
+    startJob.mockClear();
+    await expect(approveEpisodeGate({ repo, isBusy: async () => false, startJob }, { episodeId: "ep-half", gate: "script", startRun: true })).rejects.toThrow("henüz bitmedi");
+    expect((await repo.load("ep-half")).approvals).toBeUndefined();
+    expect(startJob).not.toHaveBeenCalled();
   });
 
   it("getEpisodeOutputs handles missing disk files and synthesizes packageText from state.package without short", async () => {

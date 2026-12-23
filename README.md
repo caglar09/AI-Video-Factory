@@ -414,7 +414,8 @@ Every agent above can run on Claude or on an ACP agent, chosen per agent on the 
   - `episode_replan`: re-create vector shots with a producer note (`shotIds`, `note`, optional `wait`).
   - `episode_redraw`: redraw selected shots with a new seed (`shotIds`, optional `wait`).
   - `episode_edit_narration`: update a scene's narration before script approval (`sceneId`, `narration`, optional `fingerprint`).
-  - `episode_rewrite_script`: re-run script rewriting with gathered sources (optional `wait`).
+  - `episode_rewrite_script`: re-run script rewriting with gathered sources (optional `note` for the screenwriter, optional `wait`).
+  - `episode_set_lang`: rewrite the script in another language (`lang`); the story and hand-written pronunciations stay; refused once the script is approved (optional `wait`).
   - `episode_set_options`: toggle episode flags (`captions`, `sfx`, `music`, `short`, `world`).
   - `episode_delete`: delete an episode, its local render directory, and linked video works; refuses while busy.
   - `episode_cancel`: cancel a running CLI job started by this MCP server.

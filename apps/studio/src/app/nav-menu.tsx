@@ -13,6 +13,8 @@ const sections = new Map<string, NavId>([
 
 export function NavMenu() {
   const path = usePathname();
-  const active = sections.get(path?.split("/")[1] ?? "");
+  const [, first = "", second] = path?.split("/") ?? [];
+  // Bir videonun sayfası Stüdyo'dandır (ekran 08); video listesi Kütüphane'de kalır.
+  const active = first === "videos" && second ? "studio" : sections.get(first);
   return <UstMenu active={active} counts={useJobCounts()} />;
 }

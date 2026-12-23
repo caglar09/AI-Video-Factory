@@ -115,8 +115,19 @@ it("starts a script-only rewrite only on the explicit subcommand", async () => {
   const rewriteScript = vi.fn(async () => base());
   const pipeline = { rewriteScript } as unknown as Pipeline;
   await episodeCommand(pipeline, "rewrite-script", "e1", {});
-  expect(rewriteScript).toHaveBeenCalledWith("e1", expect.any(AbortSignal));
+  expect(rewriteScript).toHaveBeenCalledWith("e1", expect.any(AbortSignal), undefined);
+  await episodeCommand(pipeline, "rewrite-script", "e1", { note: "Daha merak uyandıran bir giriş" });
+  expect(rewriteScript).toHaveBeenLastCalledWith("e1", expect.any(AbortSignal), "Daha merak uyandıran bir giriş");
   await expect(episodeCommand(pipeline, "rewrite-script", undefined, {})).rejects.toThrow("bölüm kimliği");
+});
+
+it("changes the language and writes the script again", async () => {
+  const setLang = vi.fn(async () => base());
+  const pipeline = { setLang } as unknown as Pipeline;
+  await episodeCommand(pipeline, "set-lang", "e1", { value: "de" });
+  expect(setLang).toHaveBeenCalledWith("e1", "de", expect.any(AbortSignal));
+  await expect(episodeCommand(pipeline, "set-lang", "e1", {})).rejects.toThrow("Kullanım: episode set-lang");
+  await expect(episodeCommand(pipeline, "set-lang", undefined, { value: "de" })).rejects.toThrow("Kullanım: episode set-lang");
 });
 
 it("runs voice-only analysis and fails incomplete measurement without starting generation", async () => {
@@ -537,7 +548,7 @@ describe("episode run, show, preview", () => {
 
 describe("episode approve ve select", () => {
   it("approve kapıyı onaylar ve kaydeder; kullanım hatası", async () => {
-    const { pipeline, calls } = fakePipeline([base({ script: { scenes: [] } as unknown as EpisodeState["script"], waitingFor: "script" })]);
+    const { pipeline, calls } = fakePipeline([base({ script: { scenes: [] } as unknown as EpisodeState["script"], waitingFor: "script", done: { style: "t", story: "t", script: "t" } })]);
     await episodeCommand(pipeline, "approve", "e1", { gate: "script" });
     expect(calls.saved[0]!.approvals?.script).toBeDefined();
     expect(calls.saved[0]!.waitingFor).toBeUndefined();

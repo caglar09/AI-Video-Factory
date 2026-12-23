@@ -18,7 +18,6 @@ const { ShotsTab } = await import("../../src/app/episodes/[id]/steps.tsx");
 const { ReviewWorkspace } = await import("../../src/app/episodes/[id]/review-workspace.tsx");
 const { LocaleProvider } = await import("../../src/app/locale-provider.tsx");
 const { default: Preview } = await import("../../src/app/episodes/[id]/timeline-player.tsx");
-const { EpisodeView } = await import("../../src/app/episodes/[id]/episode-view.tsx");
 const { panelPayload } = await import("../../src/lib/episode-payload.ts");
 const scene = (id: string) => ({ id, beatId: "b", narration: "Narration for " + id, visualIntent: "", location: "room", emotion: "calm" });
 const data = (): EpisodeResponse => makeData(makeState({ done: { timeline: "t", render: "t" }, script: { scenes: [scene("s1"), scene("s2")] },
@@ -43,42 +42,6 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 const open = async () => { fireEvent.click(screen.getByRole("button", { name: en("quality.title") })); await screen.findAllByRole("button", { name: en("workspace.inspectIssue") }); };
 const inspect = async (index: number) => { await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: en("workspace.inspectIssue") })[index]!); }); };
-
-it("preserves the actual workspace across tabs and opens research/voice at the correct script scene", async () => {
-  window.location.hash = "";
-  const initial = data(), other = fetcher.getMockImplementation()!;
-  rows.push({ ...issues()[0]!, key: "voice", source: "voice", target: "plan", shotId: "s2", seconds: undefined, exportId: undefined }, { ...issues()[0]!, key: "research", source: "research", target: "plan", shotId: "s1", seconds: undefined, exportId: undefined });
-  fetcher.mockImplementation(async (url: string, opts?: RequestInit) => {
-    if (url === `/api/episodes/${initial.state.id}`) {
-      const panel = (opts?.headers as Record<string, string>)["x-ys-panel"];
-      return json(panelPayload({ ...initial, revision: panel, sourceRevision: "source" }, panel === "auto" ? "overview" : panel as "shots"));
-    }
-    return other(url, opts);
-  });
-  renderIn(<EpisodeView id={initial.state.id} />, "en"); await screen.findByRole("tablist");
-  await open(); await inspect(0);
-  const video = await screen.findByLabelText(en("quality.target.main"));
-  const workspace = screen.getByRole("region", { name: en("workspace.title") });
-  fireEvent.click(within(workspace).getByRole("button", { name: en("quality.title") }));
-  await within(workspace).findAllByText("Main finding");
-  fireEvent.change(within(workspace).getByLabelText(en("quality.source")), { target: { value: "audit" } });
-  await within(workspace).findAllByText("Main finding");
-  await act(async () => void fireEvent.click(screen.getByRole("tab", { name: en("tab.costs") })));
-  await screen.findByRole("tab", { name: new RegExp(`^${en("tab.shots")}`) });
-  await act(async () => void fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${en("tab.shots")}`) })));
-  expect(await screen.findByLabelText(en("quality.target.main"))).toBe(video);
-  expect(within(workspace).getByLabelText(en("quality.source"))).toHaveProperty("value", "audit");
-  fireEvent.change(within(workspace).getByLabelText(en("quality.source")), { target: { value: "" } });
-  await within(workspace).findAllByText("Main finding");
-  await act(async () => void fireEvent.click(within(workspace).getByRole("link", { name: en("voiceAudit.open") })));
-  await waitFor(() => expect(document.activeElement?.id).toBe(`scene-${initial.state.id}-s2`));
-  await act(async () => void fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${en("tab.shots")}`) })));
-  await within(workspace).findAllByText("Main finding");
-  await act(async () => void fireEvent.click(within(workspace).getByRole("link", { name: en("research.open") })));
-  await waitFor(() => expect(document.activeElement?.id).toBe(`scene-${initial.state.id}-s1`));
-  await act(async () => void fireEvent.click(screen.getByRole("tab", { name: en("tab.overview") })));
-  await open(); await inspect(1); expect(await screen.findByLabelText(en("quality.target.short"))).toBeTruthy();
-});
 
 it("joins main/Short playback, narration inspection, export-bound decisions and prepared correction", async () => {
   const action = okAct(); renderIn(<ShotsTab data={data()} workspace busy={false} act={action} />, "en");

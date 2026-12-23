@@ -93,13 +93,13 @@ The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). La
 |---|---|
 | `/` | **Studio**: tool rail (Video, Photo, Character, Game asset, 3D model). With no jobs yet it shows five examples and three "I already have a video" shortcuts; otherwise the job feed (newest 60 cards; filters All, Running, Waiting for approval, Done; a project picker above it). `/?tool=photo` opens the photo panel beside the feed (`&project=<id>` preselects a project); a started photo adds a card to the feed without leaving the page and the card turns into the picture when done. Each card has one main button (Stop, Resume, Retry, Read the script, Use in a video, Open video) and *More actions* (Download, Link to project, Remove from project, Make something like this, Rename, Delete). A card for a priced call waiting for spending approval shows the approval card. The other tools still open their old forms |
 | `/videos` | Redirects to `/library?kind=video` with its filters (`series`, `q`, `style`, `sort`); only the old work-queue and unfinished-status filters (`?queue=…`, `?status=error` and the like) still open the old Videos list until they move to Jobs |
-| `/episodes/<id>` | One video. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity (a YouTube analysis episode has *Analysis*) |
+| `/videos/<id>/<stop>` | One video, shown as stops in the header: Script, Cast, Preview, Done (a footage Short: Edit, Preview, Done; a motion-graphics film: Script, Preview, Done; a YouTube analysis: Analysis, Pick the Shorts). A stop that is not open yet is not a link; Done stays open while an earlier video exists (after a music or effects change it shows the old video and the progress of the new one); approving Script, Cast or Preview moves on to the next stop; `/videos/<id>` (and the old `/episodes/<id>`) opens the current stop. *Details and log* (`/videos/<id>/details`, top right) has every step with time, model and cost, the cost table, attempts, the technical log and the video facts. Above the current stop a card says what runs now (with *Stop*), asks a spending approval, or gives an error in one sentence with one button. The Script stop is the new screen; Cast, Preview, Done and the other kinds still show the old tab inside the new frame |
 | `/create` | All creation types |
 | `/create/video` | Video tabs: Video, Video from a topic, Short from your footage, From YouTube, Motion-graphics film (`?kind=footage`, `?kind=youtube`, `?kind=motion`) |
 | `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project). `/create/photo` now redirects to `/?tool=photo` |
 | `/projects`, `/projects/<id>`, `/projects/<id>/<tab>` | Projects; tabs Overview, Videos, Photos, Characters, Game assets, 3D models, Gallery |
 | `/projects/<id>/works/<workId>?detail=1` | One work: stages, live status, previews, approve/retry. Keep `?detail=1`: without it the address opens what the work made (its video, character, first output, or the current model of a 3D work), or the job in `/jobs` when there is no output yet |
-| `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Waiting for approval, Error or stalled, Draft, Completed (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Activity** tab. Lists over 200 jobs show the first 200 of the chosen filter. Failed, stopped and draft jobs have a checkbox: tick some (or *Select everything that can be deleted*) and *Delete selected* removes them in one go; a job's detail also has *Delete job*. Running, awaiting-approval and done jobs cannot be bulk-deleted |
+| `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Waiting for approval, Error or stalled, Draft, Completed (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Details and log** page. Lists over 200 jobs show the first 200 of the chosen filter. Failed, stopped and draft jobs have a checkbox: tick some (or *Select everything that can be deleted*) and *Delete selected* removes them in one go; a job's detail also has *Delete job*. Running, awaiting-approval and done jobs cannot be bulk-deleted |
 | `/library` | **Library**: everything made, finished videos and characters included, newest first, 24 at a time with *Show more* (also loads on scroll). Chips All, Videos, Photos, Characters, Game assets, 3D models; search; project picker (all, *No project*, or one project); sort Newest, Oldest, Name; *Filter* (character, style, series, date range, only my uploads, show character view images). Tick cards (Shift selects a range, Space toggles the focused card; selection stays while filters change) for the selection bar: *Link to project* (tri-state boxes show partial links, *New project* inside, *Undo* in the notice), *Use in a video*, *Download* (one file directly, several as one ZIP, at most 200 picks and 2 GB) and *Cancel*. A video card's menu has *Download* and *Delete* (deletes the video and its job). Addresses keep the filters: `kind`, `q`, `project` (`none` = no project), `sort` (`new`, `old`, `name`), `character`, `style`, `series` (`-` = no series), `from`, `to`, `uploads=1`, `views=1` |
 | `/library/<itemId>` | **Result** of one output: big picture and the same job's other results; on the right "What should the video use?" (the person or the picture; a character picture asks to make a video with that character; a 3D model offers *Use this angle in a video*), *Make one like this*, *Make a character from this*, *Download*, info rows (project, style, model, cost, where it is used), *Show description* and *Open log*. A 3D model waiting for approval shows *The model is ready. Take a look?* with *Looks good* (this approves it) and *Build again*. A game asset shows its item grid and a *Download* menu. A video output goes to its video page. `?ask=video` puts the focus on the question |
 | `/characters`, `/characters/<id>` | Character library. Each character has a **realistic look** (11 images; used by photos, animation and game assets; code name: identity card) and a **drawn look** (animated SVG for drawn videos; code name: video drawing), plus **example photos** it is built from. `/characters` is the library only (no forms): one card per character (a bank drawing and a Studio record of the same person are one card) with two status lines, *Photo, animation* and *Drawn video*, and one main action: *Continue* (a stopped or failed character job carries on; a job waiting for you opens its step), *See why* (the failed job in Jobs), *Use* (a menu: make a video, photo, game asset or 3D model with the character), *Add looks* (character page). The search box also takes the words `photo`, `drawn` and `missing` (Turkish `foto`, `çizgi`, `eksik`). **New character** and the last card open the create form (`/create/character`; old `/characters?new=1` links go there); after saving, the character's own page opens, where the **Realistic look** section has *Generate* (the project and the budget cap are optional) and the optional *Approve realistic look* (also possible with missing views; video, photos and game assets accept any look with a front view and warn when it is not approved or a right or back view is missing). A gallery photo has *Make a character from this* (`/characters?new=1&photo=<itemId>`, which goes on to `/create/character?photo=<itemId>`), which adds it as the example photo |
@@ -121,27 +121,30 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 
 | Where | Button (EN) | What it triggers |
 |---|---|---|
-| Script tab | *Script OK → Go to concept* | Approves the script; casting and drawing start |
-| Cast & concept tab | *Concept OK → Produce the video* | Approves drawings; voice-over, shots, frames, timeline run |
-| Shots tab | *Approve and render* (or *Approve anyway and render* when scenes are below the 8 bar) | Starts the render |
-| Shots tab | *Re-create* (selected shots, optional note) | Re-plans those scenes; revokes preview approval |
+| Script stop | *Script is good, go to the cast* | Saves any unsaved scene text first, then approves the script; casting and drawing start |
+| Script stop | *Rewrite with the note* (note box beside the scenes), *Rewrite with sources* (under *Sources, pronunciation and voice check*) | Rewrites the script, with the note from the current text; asks first when hand edits, approvals or finished steps would be lost; the script must be approved again |
+| Script stop | *Language* select | Asks first, then rewrites the script in the new language (story kept). Closed once the script is approved, so a finished video never loses its approvals and paid steps; *Reopen the script* opens it again, otherwise start a new video |
+| Script stop, approved | *Reopen the script* | Takes back the script approval while the cast is not approved |
+| Cast stop | *Concept OK → Produce the video* | Approves drawings; voice-over, shots, frames, timeline run |
+| Preview stop | *Approve and render* (or *Approve anyway and render* when scenes are below the 8 bar) | Starts the render |
+| Preview stop | *Re-create* (selected shots, optional note) | Re-plans those scenes; revokes preview approval |
 | Concept cards | *Use anyway*, *Reject and redraw*, *Redraw with a note* | Overrides the quality gate for one drawing |
 | Model/game work page | *Approve model*, game-asset review approval | Closes the review gate |
 
 ## Reading status
 
 - Episode header chip + the **next-action panel** above the stage rail: it names the waiting approval or the resume action. Opening an approval does not approve it.
-- **Activity** tab: every agent call with model, cost, duration; warnings/errors filter.
-- **Cost & time** tab: spend by stage; the Costs page has the whole ledger.
+- On the Script stop each scene's text is edited in place: *Save* (or *Save and redo* when its voice or shots exist) keeps it right away, *Undo* takes back the last saved edit. Leaving the page with unsaved text asks first.
+- **Details and log** (`/videos/<id>/details`): steps with time, model and cost, the cost table, attempts, the technical log (copy, download) and the activity filtered by step.
 - Work pages show the current stage, model/provider, elapsed time and last heartbeat.
 
 ## Downloads and outputs
 
-Overview tab (after render): video player, *Download MP4*, subtitles `.srt`, Thumbnail download, Short player/download, YouTube package with copy buttons (title, description, tags). Files also exist on disk in `.data/episodes/<id>/`.
+Done stop (after render): video player, *Download MP4*, subtitles `.srt`, Thumbnail download, Short player/download, YouTube package with copy buttons (title, description, tags). Files also exist on disk in `.data/episodes/<id>/`.
 
 ## Playing without rendering
 
-Shots tab → *Play without rendering* plays the full episode in the browser (free, no file made). Per shot: play button on a card or *Play from this shot*. A paused frame matches the render; audio lacks the final loudness pass.
+Preview stop → *Play without rendering* plays the full episode in the browser (free, no file made). Per shot: play button on a card or *Play from this shot*. A paused frame matches the render; audio lacks the final loudness pass.
 
 ## Uploads
 
@@ -204,16 +207,16 @@ Submit button: **Write the script**. It starts only the story and script stages.
 1. **style**: pack picked (agent) or custom art direction.
 2. **story**: research and story skeleton (with online sources where it helps).
 3. **script**: screenwriter + script doctor write narration per scene. Numbers/names rules: digits in the language's convention, foreign names kept original; the voice stage respells for pronunciation (e.g. Turkish "C++" → "si pılas pılas") while captions keep the written form.
-4. ✋ **Script approval.** Edit narration per scene first (Script tab); *Rewrite with sources* is available; approval can be revoked.
+4. ✋ **Script approval.** Edit narration per scene in place first (Script stop, `/videos/<id>/script`); *Rewrite with the note* rewrites from the current text with a note, the *Language* select rewrites in another language (both ask first when hand edits would be lost), *Rewrite with sources* is under *Sources, pronunciation and voice check*; approval can be revoked with *Reopen the script* until the cast is approved. If a rewrite or language change stops halfway, the old text can't be approved: continue the writing first, then approve the new script.
 5. **cast**: casting agent picks people/places/objects. Reuses approved library characters in the same style. Devices are objects; acting robots/mascots with limbs are people.
 6. **concept**: every character, place and prop is drawn then goes through the **quality gate**: planner studies references → blind reviewer says what it sees → gate scores recognisability, fidelity (and `limbs` for characters). Failures are redrawn with the defect list; key props get one simpler retry; a still-failing object is dropped and its scenes are replanned. For real people a likeness sheet (face shape, brows, hair, build, hex colours) is measured once from photos.
-7. ✋ **Concept approval.** The Cast & concept tab shows each drawing with scores, references, defects, drawing plan; actions: *Use anyway*, *Reject and redraw*, *Redraw with a note*, *Generate new candidates*, *Use from library*, *Generate test frames with selections*.
+7. ✋ **Concept approval.** The Cast stop shows each drawing with scores, references, defects, drawing plan; actions: *Use anyway*, *Reject and redraw*, *Redraw with a note*, *Generate new candidates*, *Use from library*, *Generate test frames with selections*.
 8. **voice**: TTS per scene, word timings (provider timestamps or aligned from audio silences), pronunciation respelling.
 9. **shots**: director splits scenes into shots (who stands where, gesture, expression, camera, on-screen text, optional screen content, speech bubbles, map/flag/formula recipes). Code then fixes staging (physics of gestures, framing, name tags on first appearance, shot-size variety).
 10. **keyframes**: vector: draw props/backgrounds not yet drawn, then animation lint → replans scenes with defects; draft frame review. Raster: generate images.
 11. **clips** (mixed/animated): AI video per shot. Clip identity check for characters with a realistic look.
 12. **timeline**: assemble visuals, voice, captions, music, sfx, transitions. 
-13. ✋ **Preview approval** (Shots tab). Draft review scores every frame against a checklist: score = 10 − 3 per major failure − 1 per minor; a scene passes at **8**. Below-bar scenes are replanned up to 3 rounds; remaining below-bar scenes block the render until you approve anyway.
+13. ✋ **Preview approval** (Preview stop). Draft review scores every frame against a checklist: score = 10 − 3 per major failure − 1 per minor; a scene passes at **8**. Below-bar scenes are replanned up to 3 rounds; remaining below-bar scenes block the render until you approve anyway.
 14. **render**: Remotion in headless Chrome with chunk cache (resumes after crash), loudnorm to −14 LUFS. One render per machine at a time.
 15. **package**: YouTube title, description with chapters (first at 0:00, ≥10 s apart, ≥3), tags, thumbnail text, 1280×720 thumbnail.
 16. **short**: best 20–60 s as 9:16 (skipped for vertical episodes).
@@ -242,7 +245,7 @@ Options: `--look`, `--motion-brief`, `--tier`, `--clips`, `--style`, `--style-pa
 - For a series, reuse the same pack, presenter and voice.
 - Raise budget only for raster modes; vector spend is mostly agent usage.
 - Leave Reality check on for real people and objects.
-- After approvals, long runs (3–30 min of render for a 3-min episode; hours for 14 min) should be monitored through the Activity tab, not restarted.
+- After approvals, long runs (3–30 min of render for a 3-min episode; hours for 14 min) should be monitored through the Details and log page, not restarted.
 
 
 ---
@@ -253,19 +256,19 @@ Options: `--look`, `--motion-brief`, `--tier`, `--clips`, `--style`, `--style-pa
 
 Open `/videos/<id>`. The **next-action panel** above the stage rail says what is waiting. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity.
 
-## Script tab
+## Script stop
 - Edit each scene's narration (editor per scene; *undo narration edit* exists). Toggle research sources; *Rewrite with sources* re-writes the script from collected claims (Claude usage, reopens approvals).
 - *Generate script* if none; *Script OK → Go to concept* approves; *Revoke approval* reopens.
 - Footage and film episodes show their own edit/treatment here (see `avf-footage-youtube-film`).
 
-## Cast & concept tab
+## Cast stop
 - Shows chosen candidate per character/place, quality-gate panel (recognisable x/10, fidelity x/10, limbs x/10, attempts, what a blind viewer saw, references, plan, defects).
 - Per drawing: *Use anyway* (accept a rejected one), *Reject and redraw* (optionally with a note for the illustrator, e.g. "horse on four legs, side view"), *Reuse character from library*. A human rejection draws a new derived key; the shared library is never overwritten.
 - Toggle *Reality check*; episode-level voice and motion can be changed here before approval.
 - *Generate new candidates*, *Generate test frames with selections* (raster).
 - *Concept OK → Produce the video* approves.
 
-## Shots tab (the review workspace)
+## Preview stop (the review workspace)
 - Shot cards with preview frames, scores, issues. Vector frames appear as soon as a shot's props are drawn.
 - **Viewing source**: Code preview (current timeline, no loudness pass), Main video, Short. Findings seek their own export; Short times are not mapped to the full episode.
 - Quality issue board: Open / Needs a fix / Reviewed / Accepted; previous/next unresolved; *Inspect issue*; *Select shot for correction* only prepares a selection and a note, nothing is queued.
@@ -277,7 +280,7 @@ Open `/videos/<id>`. The **next-action panel** above the stage rail says what is
 - *Play without rendering*: browser playback of the whole timeline, free.
 - *Approve and render* starts the render job.
 
-## Overview tab
+## Done stop
 - Facts, player, *Download MP4*, subtitles, thumbnail, vertical Short, YouTube package (copy buttons), quality review (average score, weak frames, most common issues, lessons), script-doctor notes.
 - Switches on a rendered episode: **Subtitles in the video** (`set-captions`), **Sound effects** (`set-sfx`), **Music** (`set-music`), **3D scene** (`set-world`), vertical Short (`set-short`), *Render again*. Captions/sfx/music/Short re-render without new approval and cost nothing; the 3D switch reopens the timeline, render, Short and review, removes preview approval and needs a fresh approval.
 - Audit buttons: audit render, audit voice, compare style (free).
@@ -288,7 +291,7 @@ Open `/videos/<id>`. The **next-action panel** above the stage rail says what is
 |---|---|
 | A drawing looks wrong or off-model | Cast & concept → Reject and redraw with a note, then re-run; for a rendered video use Shots re-create |
 | A shot is boring, empty or cut off | Shots → select shot → Re-create with a note about staging |
-| Narration wording or facts | Script tab edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
+| Narration wording or facts | Script stop edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
 | Wrong pronunciation | Pronunciation panel (pronunciation dictionary) then re-run voice |
 | Subtitles/music/sfx wrong | Overview switches; free re-render |
 | Render died midway | `episode run <id>` again: finished chunks resume |
@@ -315,7 +318,7 @@ Always 1080×1920. Inputs: up to 20 videos/images (mp4, mov, webm, mkv, m4v, jpg
 
 Steps: **scan** (2–12 frames per video, ≤40 in total; word-timed transcript via local whisper.cpp if `YS_WHISPER`+`YS_WHISPER_MODEL`, else ElevenLabs Scribe ≈ $0.40/h) → **edit** (`footage-editor` agent sees frames + transcript: beats of 1–4 parts with source range, crop focus, `cover`/`contain` framing, sound original/ambient/mute; narration; texts) → ✋ **script gate** → voice → timing (fits target; never cuts through kept speech; narration beats duck original speech to ambient) → **cut** (FFmpeg, 9:16; a cheap vision agent checks each new part's crop and re-cuts if the subject is cut, one round) → timeline → ✋ **preview gate** → render + package (cover = a frame from the Short itself).
 
-Script tab = edit UI before approval: reorder/remove/add beats and parts, in/out points, image length, crop focus, framing, sound (silent sources locked), mood, narration, overlay text/kind/place/beat. Edits are local until *Save the edit*; unsaved edits lock approval. Approving runs straight to the preview gate.
+Edit stop (`/videos/<id>/edit`, the old Script stop inside the new frame) = edit UI before approval: reorder/remove/add beats and parts, in/out points, image length, crop focus, framing, sound (silent sources locked), mood, narration, overlay text/kind/place/beat. Edits are local until *Save the edit*; unsaved edits lock approval. Approving runs straight to the preview gate.
 
 ```sh
 pnpm ys episode new --footage trip.mp4 --footage sunrise.jpg --sec 30 --topic "brief" --overlay "Best morning ever" --lang en --manual
@@ -328,7 +331,7 @@ For videos the user owns or has rights to (the form requires a rights checkbox).
 
 Run: download once (kept in library) → captions (hand-written first, never machine translations) or STT → scene cuts, frames, silences → `youtube-analyst` per ~6 min window (contact sheets + words + replay-graph heatmap + chapters) → `youtube-curator` ranks → edges snapped to word boundaries. No gates and no render. Interrupted runs resume from finished windows.
 
-Result is the **Analysis** tab: ranked candidates (hook, score, YouTube time links), scene log (energy/quality), cut suggestions. Tick candidates → **Make Shorts from the picked**: each becomes a footage Short episode (original speech as captions, hook as text, own approval before render; with `--review` it stops at the script gate for editing).
+Result is the **Analysis** stop (`/videos/<id>/analysis`): ranked candidates (hook, score, YouTube time links), scene log (energy/quality), cut suggestions. Tick candidates → **Make Shorts from the picked**: each becomes a footage Short episode (original speech as captions, hook as text, own approval before render; with `--review` it stops at the script gate for editing).
 
 ```sh
 pnpm ys episode new --youtube https://youtu.be/<id> --count 6 --min 20 --max 60 --lang en
@@ -466,7 +469,7 @@ Every agent has a default tier. The list is grouped (Story and script, Vector dr
 
 ---
 
-<!-- skill: avf-cli-and-mcp · Drive AI Video Factory without the browser: every `pnpm ys` command and the 39 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply. -->
+<!-- skill: avf-cli-and-mcp · Drive AI Video Factory without the browser: every `pnpm ys` command and the 40 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply. -->
 
 # CLI and MCP reference
 
@@ -499,7 +502,8 @@ pnpm ys episode approve-cost <id>          # approve the asked paid amount once 
 pnpm ys photo|character|game-asset approve-cost <project> <work>
 pnpm ys episode select <id> c1=2           # pick concept candidate
 pnpm ys episode preview <id>               # test frames from the selected references
-pnpm ys episode rewrite-script <id>        # script with sources (Claude)
+pnpm ys episode rewrite-script <id> [--note "…"]   # script with sources (Claude); a note goes to the screenwriter, the current text is the starting point, approval and hand edits are dropped
+pnpm ys episode set-lang <id> <lang>      # rewrites the script in another language (story and hand-written pronunciations kept) and stops at the script gate; refused once the script is approved. `approve <id> script` is refused while a rewrite is unfinished: run the episode until the script first
 pnpm ys episode shorts <id> --candidates c1,c2 [--review] [--no-music]
 pnpm ys episode audit|audit-voice|compare-style <id>   # free audits of existing output
 pnpm ys lessons [--curate]
@@ -540,7 +544,7 @@ Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank refere
 
 | Area | Tools |
 |---|---|
-| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aspect`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script`, `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
+| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aspect`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script` (optional `note`), `episode_set_lang` (`lang`; story kept, script and later stages reopen), `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
 | Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list` (`project: "none"`, `work`, `sort`), `gallery_get_image` |
 | Projects | `links_set` (add/remove productions to projects), `project_delete` (`mode: keep|with-works` required; ask the user) |
 | Works | `work_list`, `work_show`, `work_logs`, `work_create` (`startRun` false by default), `work_run`, `work_approve` (character steps: `select-main`, `redraw-main`, `generate-slots`, `redraw-slots`, `add-slot`, `accept-slot`, `approve`), `work_cancel`, `work_outputs` |
@@ -563,7 +567,7 @@ Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank refere
 
 # Troubleshooting
 
-Start from the **Jobs** page (`/jobs`): it lists every job with its status and recent events (video jobs have no event list there; open the video's Activity tab; a process that died shows as Stopped at once). Read the redacted technical record with `pnpm ys log <id> --errors` or MCP `work_logs`. Pass `workId` (and optionally `projectId`) or `episodeId`, plus `errors: true` to filter. Attempts include the stage, service, model, HTTP or connection code, duration and fallback. A legacy record has `attempts: null` and shows its activity. Run `pnpm ys doctor` (free) to check the local setup.
+Start from the **Jobs** page (`/jobs`): it lists every job with its status and recent events (video jobs have no event list there; open the video's *Details and log* page, `/videos/<id>/details`; a process that died shows as Stopped at once). Read the redacted technical record with `pnpm ys log <id> --errors` or MCP `work_logs`. Pass `workId` (and optionally `projectId`) or `episodeId`, plus `errors: true` to filter. Attempts include the stage, service, model, HTTP or connection code, duration and fallback. A legacy record has `attempts: null` and shows its activity. Run `pnpm ys doctor` (free) to check the local setup.
 
 | Symptom | Cause and action |
 |---|---|
@@ -583,7 +587,7 @@ Start from the **Jobs** page (`/jobs`): it lists every job with its status and r
 | 429 / 5-hour usage limit | Agent quota exhausted. A review where every batch failed is "unreviewed" (`err.review.unreviewed`): wait for quota and rerun; the stage stays open |
 | Render waits though preview looks fine | Scenes below the 8 bar or unreviewed frames: list under *shots.below*; re-create them or *Approve anyway* |
 | Final review "incomplete" | Missed frames get one more pass; rerun the review stage |
-| Script in the wrong language / names mispronounced | Episode language is fixed at creation; use the pronunciation dictionary and rerun voice |
+| Script in the wrong language / names mispronounced | Language can change only until the script is approved (*Language* on the Script stop, `set-lang`); after that start a new video. For names use the pronunciation dictionary and rerun voice |
 | Words on screen cut by subtitle band | Intended zones: top-left info card, name tags near heads, captions bottom (vertical safe zone 250/420 px) |
 | Drawing keeps failing the gate | Reject with a note, or turn Reality check off for stylised subjects (accepts fidelity-only failures) |
 | Budget stops media | Cap reached; raise the cap or switch to vector. Agent calls never stop for budget |

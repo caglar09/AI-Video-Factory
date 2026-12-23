@@ -187,6 +187,7 @@ describe("apps/mcp server and jobs", () => {
         "episode_replan",
         "episode_rewrite_script",
         "episode_run",
+        "episode_set_lang",
         "episode_set_options",
         "episode_show",
         "episode_status",
@@ -218,6 +219,7 @@ describe("apps/mcp server and jobs", () => {
         "episode_redraw",
         "episode_edit_narration",
         "episode_rewrite_script",
+        "episode_set_lang",
         "episode_set_options",
         "episode_delete",
         "episode_cancel",
@@ -577,6 +579,7 @@ describe("apps/mcp server and jobs", () => {
           shots: { sh1: { score: 5, issues: [{ type: "blur", detail: "low" }], checks: {} } as never },
         },
         waitingFor: "script",
+        done: { style: "t", story: "t", script: "t" },
       }),
     );
 
@@ -1215,6 +1218,34 @@ describe("apps/mcp server and jobs", () => {
       expect(children.at(-1)!.args.slice(2)).toEqual(["episode", "rewrite-script", "ep-edit"]);
       children.at(-1)!.emit("exit", 0, null);
 
+      // rewrite_script notla: not durumda saklanır, iş aynı komutla başlar
+      const noted = await conn.client.callTool({
+        name: "episode_rewrite_script",
+        arguments: { episodeId: "ep-edit", note: "Daha merak uyandıran bir giriş" },
+      });
+      expect(noted.isError).toBeUndefined();
+      expect((await repo.load("ep-edit")).scriptNote).toBe("Daha merak uyandıran bir giriş");
+      expect(children.at(-1)!.args.slice(2)).toEqual(["episode", "rewrite-script", "ep-edit"]);
+      children.at(-1)!.emit("exit", 0, null);
+
+      // episode_set_lang: dil değişir, senaryo işi senaryo onayına kadar çalışır; aynı dil iş açmaz
+      const jobsBefore = children.length;
+      const langed = await conn.client.callTool({ name: "episode_set_lang", arguments: { episodeId: "ep-edit", lang: "de" } });
+      expect(langed.isError).toBeUndefined();
+      expect((await repo.load("ep-edit")).input.lang).toBe("de");
+      expect(children.at(-1)!.args.slice(2)).toEqual(["episode", "run", "ep-edit", "--until", "script"]);
+      children.at(-1)!.emit("exit", 0, null);
+      const same = await conn.client.callTool({ name: "episode_set_lang", arguments: { episodeId: "ep-edit", lang: "de" } });
+      expect(same.isError).toBeUndefined();
+      expect(children.length).toBe(jobsBefore + 1);
+      // Senaryo onaylandıktan sonra reddeder: dil ve onaylar durur, iş açılmaz
+      await repo.update("ep-edit", (s) => { s.approvals = { script: "t", concept: "t" }; });
+      const locked = await conn.client.callTool({ name: "episode_set_lang", arguments: { episodeId: "ep-edit", lang: "fr" } });
+      expect(locked.isError).toBe(true);
+      expect(locked.structuredContent).toMatchObject({ code: "err.action.langLocked" });
+      expect(await repo.load("ep-edit")).toMatchObject({ approvals: { script: "t", concept: "t" }, input: { lang: "de" } });
+      expect(children.length).toBe(jobsBefore + 1);
+
       // episode_delete render klasörü ve store kayıtlarını siler
       const renderDir = join(rootDir, ".data", "episodes", "ep-edit");
       mkdirSync(renderDir, { recursive: true });
@@ -1486,6 +1517,7 @@ describe("apps/mcp server and jobs", () => {
         const epW = (c1.structuredContent as { episodeId: string }).episodeId;
         await repo.update(epW, (s) => {
           s.script = { title: "T", logline: "L", scenes: [{ id: "s1", narration: "n" }] } as unknown as EpisodeState["script"];
+          s.done = { style: "t", story: "t", script: "t" };
           s.shots = [{ id: "sh1", sceneId: "s1", kind: "still_motion", startMs: 0, endMs: 1000, description: "d", imagePrompt: "p", motionPrompt: "m", camera: "static" }];
         });
         const appW = await wConn.client.callTool({ name: "episode_approve", arguments: { episodeId: epW, gate: "script", startRun: true, wait: 1 } });

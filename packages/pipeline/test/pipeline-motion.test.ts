@@ -291,6 +291,9 @@ describe("film eylemleri", () => {
     expect(withFilm.motionNote).toHaveLength(600);
     expect([withFilm.voice, withFilm.timeline, withFilm.motionTimed, withFilm.lastError]).toEqual([undefined, undefined, undefined, undefined]);
     withFilm.script = { scenes: [] };
+    // Yönetmen filmi yeniden yazmadan eski film onaylanmaz.
+    expect(() => approve(withFilm, "script")).toThrow("henüz bitmedi");
+    withFilm.done.script = "t";
     approve(withFilm, "script");
     expect(() => remakeFilm(withFilm, "y")).toThrow();
   });

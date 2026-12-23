@@ -55,6 +55,13 @@ it("sends the footage edit and the motion film with the script panel, footage fr
   expect([shots.footageCuts, shots.footageScan]).not.toContain(undefined);
   expect(shots.motionFilm).toBeUndefined();
 });
+it("says on every panel that a video exists", () => {
+  const original = data(); original.state.render = { path: "a.mp4", at: "t" };
+  for (const panel of ["script", "concept", "shots", "details"] as EpisodePanel[]) expect(panelPayload(original, panel).hasVideo, panel).toBe(true);
+  expect(panelPayload(original, "script").state.render).toBeUndefined();
+  delete original.state.render;
+  expect(panelPayload(original, "script")).not.toHaveProperty("hasVideo");
+});
 it("handles an unproduced episode with no optional data or job", () => {
   const original = data(); original.state = { id: "empty", createdAt: "now", input: original.state.input, done: {}, agentCostUsd: 0 }; original.job = null;
   for (const panel of ["overview", "activity", "script"] as EpisodePanel[]) {

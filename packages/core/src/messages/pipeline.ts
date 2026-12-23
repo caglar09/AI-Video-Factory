@@ -465,6 +465,10 @@ export const PIPELINE_MESSAGES = {
 
   // ---- Stüdyo eylemleri (actions.ts) ----
   "err.action.scriptFirst": { tr: "Önce senaryo üretilmeli", en: "The script must be generated first" },
+  "err.action.scriptUnfinished": {
+    tr: "Yeni senaryo henüz bitmedi; önce yazımı sürdür, sonra yeni metni onayla",
+    en: "The new script is not finished yet; continue the writing first, then approve the new text",
+  },
   "err.action.noCandidate": { tr: "Aday yok: {id}", en: "No candidate: {id}" },
   "err.action.scriptApproved": {
     tr: "Senaryo onaylandı; düzenlemek için önce onayı geri al",
@@ -474,6 +478,15 @@ export const PIPELINE_MESSAGES = {
   "err.action.conceptApproved": { tr: "Konsept onaylandı; hareket modu değiştirilemez", en: "The concept is approved; the motion mode cannot be changed" },
   "err.action.noShots": { tr: "Yeniden çizilecek çekim yok", en: "No shots to redraw" },
   "err.action.noNote": { tr: "Ne değişsin? Bir not yazın", en: "What should change? Write a note" },
+  "err.action.plainOnly": {
+    tr: "Bu işlem yalnız konusundan yazılan videoda var",
+    en: "This works only for a video written from a topic",
+  },
+  "err.action.badLang": { tr: "Bu dil desteklenmiyor", en: "This language is not supported" },
+  "err.action.langLocked": {
+    tr: "Senaryo onaylandıktan sonra dil değişmez; önce senaryoyu yeniden aç ya da öteki dilde yeni bir video aç",
+    en: "The language can't change after the script is approved; reopen the script first or start a new video in the other language",
+  },
   "err.action.film": {
     tr: "Film sahneleri koddan çizilir, kare yeniden çizilmez: filmi senaryo sekmesinden notla yeniden yazdır",
     en: "Film scenes are drawn by code, there is no frame to redraw: remake the film with a note on the script tab",

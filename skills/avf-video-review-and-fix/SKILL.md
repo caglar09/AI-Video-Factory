@@ -7,19 +7,19 @@ description: Inspect, approve, repair, re-render and publish an AI Video Factory
 
 Open `/videos/<id>`. The **next-action panel** above the stage rail says what is waiting. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity.
 
-## Script tab
+## Script stop
 - Edit each scene's narration (editor per scene; *undo narration edit* exists). Toggle research sources; *Rewrite with sources* re-writes the script from collected claims (Claude usage, reopens approvals).
 - *Generate script* if none; *Script OK → Go to concept* approves; *Revoke approval* reopens.
 - Footage and film episodes show their own edit/treatment here (see `avf-footage-youtube-film`).
 
-## Cast & concept tab
+## Cast stop
 - Shows chosen candidate per character/place, quality-gate panel (recognisable x/10, fidelity x/10, limbs x/10, attempts, what a blind viewer saw, references, plan, defects).
 - Per drawing: *Use anyway* (accept a rejected one), *Reject and redraw* (optionally with a note for the illustrator, e.g. "horse on four legs, side view"), *Reuse character from library*. A human rejection draws a new derived key; the shared library is never overwritten.
 - Toggle *Reality check*; episode-level voice and motion can be changed here before approval.
 - *Generate new candidates*, *Generate test frames with selections* (raster).
 - *Concept OK → Produce the video* approves.
 
-## Shots tab (the review workspace)
+## Preview stop (the review workspace)
 - Shot cards with preview frames, scores, issues. Vector frames appear as soon as a shot's props are drawn.
 - **Viewing source**: Code preview (current timeline, no loudness pass), Main video, Short. Findings seek their own export; Short times are not mapped to the full episode.
 - Quality issue board: Open / Needs a fix / Reviewed / Accepted; previous/next unresolved; *Inspect issue*; *Select shot for correction* only prepares a selection and a note, nothing is queued.
@@ -31,7 +31,7 @@ Open `/videos/<id>`. The **next-action panel** above the stage rail says what is
 - *Play without rendering*: browser playback of the whole timeline, free.
 - *Approve and render* starts the render job.
 
-## Overview tab
+## Done stop
 - Facts, player, *Download MP4*, subtitles, thumbnail, vertical Short, YouTube package (copy buttons), quality review (average score, weak frames, most common issues, lessons), script-doctor notes.
 - Switches on a rendered episode: **Subtitles in the video** (`set-captions`), **Sound effects** (`set-sfx`), **Music** (`set-music`), **3D scene** (`set-world`), vertical Short (`set-short`), *Render again*. Captions/sfx/music/Short re-render without new approval and cost nothing; the 3D switch reopens the timeline, render, Short and review, removes preview approval and needs a fresh approval.
 - Audit buttons: audit render, audit voice, compare style (free).
@@ -42,7 +42,7 @@ Open `/videos/<id>`. The **next-action panel** above the stage rail says what is
 |---|---|
 | A drawing looks wrong or off-model | Cast & concept → Reject and redraw with a note, then re-run; for a rendered video use Shots re-create |
 | A shot is boring, empty or cut off | Shots → select shot → Re-create with a note about staging |
-| Narration wording or facts | Script tab edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
+| Narration wording or facts | Script stop edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
 | Wrong pronunciation | Pronunciation panel (pronunciation dictionary) then re-run voice |
 | Subtitles/music/sfx wrong | Overview switches; free re-render |
 | Render died midway | `episode run <id>` again: finished chunks resume |

@@ -13,8 +13,11 @@ import {
   newEpisodeState,
   rejectAsset,
   reuseCharacter,
+  langLocked,
   revokeApproval,
+  setLang,
   setMotion,
+  setScriptNote,
   stateKey,
 } from "../src/actions.ts";
 import type { EpisodeInput, EpisodeState } from "../src/state.ts";
@@ -56,6 +59,7 @@ describe("onay ve düzenleme: kenar durumlar", () => {
   it("senaryosuz senaryo onayı reddedilir; onaysız bölümde onay geri alma yalnız aşamaları açar", () => {
     const s = newEpisodeState(input);
     expect(() => approve(s, "script")).toThrow("Önce senaryo üretilmeli");
+    expect(() => approve({ ...s, script: { scenes: [] } }, "script")).toThrow("henüz bitmedi");
     s.done = { style: "x", story: "x", script: "x", cast: "x" };
     revokeApproval(s, "script");
     expect(s.done).toEqual({ style: "x", story: "x", script: "x" });
@@ -246,5 +250,70 @@ describe("kütüphaneden karakter kullanma: kenar durumlar", () => {
     expect(on.concept!.candidates.c1).toHaveLength(1);
     expect(on.cast!.characters[0]!.reuse).toBe("0123456789abcdef0123456789abcdef");
     expect((await getJson<{ identity: { episodes: string[] } }>(store, `${KEY}.json`))!.identity.episodes).toEqual([on.id]);
+  });
+});
+
+describe("senaryo notu ve dil", () => {
+  const scripted = (over: Partial<EpisodeInput> = {}) => {
+    const state = newEpisodeState({ ...input, ...over });
+    state.script = { scenes: [{ id: "s1", beatId: "b1", narration: "Bir.", visualIntent: "v", emotion: "e", location: "l" }] } as never;
+    return state;
+  };
+  it("notu kırpar ve 600 karakterle sınırlar; boş not eski notu siler", () => {
+    const state = scripted();
+    setScriptNote(state, `  ${"a".repeat(700)}  `);
+    expect(state.scriptNote).toHaveLength(600);
+    setScriptNote(state, "   ");
+    expect(state.scriptNote).toBeUndefined();
+    setScriptNote(state, 42);
+    expect(state.scriptNote).toBeUndefined();
+  });
+  it("senaryosuz bölümde ve konusundan yazılmayan videoda reddeder", () => {
+    expect(() => setScriptNote(newEpisodeState(input), "not")).toThrow("Önce senaryo");
+    expect(() => setScriptNote(scripted({ motion: {} as never }), "not")).toThrow("konusundan yazılan");
+    expect(() => setLang(scripted({ footage: {} as never }), "de")).toThrow("konusundan yazılan");
+    expect(() => setLang(scripted({ youtube: {} as never }), "de")).toThrow("konusundan yazılan");
+  });
+  it("dili değiştirir; desteklenmeyen dili ve aynı dili ayırır", () => {
+    const state = scripted();
+    state.done = { style: "t", story: "t", script: "t" };
+    state.scriptNote = "eski";
+    state.narrationEdit = { id: "e", at: "t", count: 3 };
+    state.pronunciationOverrides = { NASA: "nasa" };
+    expect(() => setLang(state, "xx")).toThrow("desteklenmiyor");
+    expect(() => setLang(state, 7)).toThrow("desteklenmiyor");
+    expect(setLang(state, "tr")).toBe(false);
+    expect(state.scriptNote).toBe("eski");
+    expect(setLang(state, "pt-BR")).toBe(true);
+    expect(state.input.lang).toBe("pt-BR");
+    expect(state.approvals).toEqual({});
+    expect(state.done).toEqual({ style: "t", story: "t" });
+    expect(state.scriptNote).toBeUndefined();
+    expect(state.narrationEdit).toBeUndefined();
+    expect(state.pronunciationOverrides).toEqual({ NASA: "nasa" });
+  });
+  it("senaryo onaylandıktan sonra dil kilitlidir: bitmiş videoda onaylar, ses ve aşamalar olduğu gibi kalır", () => {
+    const state = scripted();
+    state.approvals = { script: "t", concept: "t", preview: "t" };
+    state.done = { style: "t", story: "t", script: "t", cast: "t", concept: "t", voice: "t", render: "t" };
+    state.voice = { s1: { key: "v.mp3" } } as never;
+    const before = structuredClone(state);
+    expect(() => setLang(state, "de")).toThrow("dil değişmez");
+    expect(state).toEqual(before);
+    // Aynı dil onaylı videoda da sorunsuz geçer.
+    expect(setLang(state, "tr")).toBe(false);
+    expect(state).toEqual(before);
+  });
+  it("otomatik onaylı ya da onay kaydı olmayan eski videoda dil, sonraki aşama bitince kilitlenir; yeniden açmak kilidi açar", () => {
+    const state = scripted({ autoApprove: true });
+    state.done = { style: "t", story: "t", script: "t" };
+    expect(langLocked(state)).toBe(false);
+    state.done.cast = "t";
+    expect(langLocked(state)).toBe(true);
+    expect(() => setLang(state, "de")).toThrow("dil değişmez");
+    state.approvals = { script: "t" };
+    revokeApproval(state, "script");
+    expect(langLocked(state)).toBe(false);
+    expect(setLang(state, "de")).toBe(true);
   });
 });

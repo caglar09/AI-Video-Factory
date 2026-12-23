@@ -13,6 +13,7 @@ import {
   markUnpriced,
   UNPRICED_LABEL,
   VideoLook,
+  VIDEO_PROJECT_LANGS,
 } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
@@ -1077,15 +1078,35 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
   server.registerTool(
     "episode_rewrite_script",
     {
-      description: "Rewrite the episode script using gathered sources via dispatchEpisodeAction.",
+      description: "Rewrite the episode script using gathered sources via dispatchEpisodeAction. With a note the writer starts from the current script and applies the note; approvals reopen and manual narration edits are replaced.",
       inputSchema: {
         episodeId: z.string(),
+        note: z.string().max(600).optional(),
         wait: z.number().optional(),
       },
     },
     (args, extra) =>
       runTool(async () => {
-        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, { type: "rewrite-script" });
+        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, { type: "rewrite-script", ...(args.note === undefined ? {} : { note: args.note }) });
+        const job = deps.jobs.get(args.episodeId);
+        const waitResult = await waitForEpisodeRun(deps, [args.episodeId], args.wait, extra as ProgressExtra, locale);
+        return { ok: true, episodeId: args.episodeId, job, ...(waitResult ?? {}) };
+      }),
+  );
+
+  server.registerTool(
+    "episode_set_lang",
+    {
+      description: "Change a topic video's language via dispatchEpisodeAction: the story stays, the script is written again in the new language and the run stops at the script gate. Works only until the script is approved; after that it is refused and nothing changes. Manual narration edits are dropped; manual pronunciations stay. Same language: nothing changes.",
+      inputSchema: {
+        episodeId: z.string(),
+        lang: z.enum(VIDEO_PROJECT_LANGS),
+        wait: z.number().optional(),
+      },
+    },
+    (args, extra) =>
+      runTool(async () => {
+        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, { type: "set-lang", lang: args.lang });
         const job = deps.jobs.get(args.episodeId);
         const waitResult = await waitForEpisodeRun(deps, [args.episodeId], args.wait, extra as ProgressExtra, locale);
         return { ok: true, episodeId: args.episodeId, job, ...(waitResult ?? {}) };
