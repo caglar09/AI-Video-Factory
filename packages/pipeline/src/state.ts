@@ -1,5 +1,5 @@
 import type { LintIssue } from "@ys/video/lint";
-import type { ShotIntent, VideoLook } from "@ys/core";
+import type { CastAddKind, ShotIntent, VideoLook } from "@ys/core";
 import type { ResearchSnapshotSummary } from "./research.ts";
 import type { VoiceAuditSummary } from "./voice-audit.ts";
 import type { RenderAuditSummary } from "./render-audit.ts";
@@ -259,6 +259,19 @@ export interface RefPlanSummary {
   locationDropped: boolean;
 }
 
+/** Yapımcının eklediği kadro üyesi. `sceneId` yönetmene "bu sahnede mutlaka göster" denen sahnedir. */
+export interface AddedCast {
+  id: string;
+  kind: CastAddKind;
+  name: string;
+  description: string;
+  sceneId: string;
+  /** Kütüphaneden eklenen çizgi karakterin SVG anahtarı. */
+  key?: string;
+  /** Kimlik kartlı karakter (Animasyon ve Gerçekçi). */
+  characterId?: string;
+}
+
 export interface ConceptState {
   /** Karakter/mekân kimliği → aday görseller. */
   candidates: Record<string, AssetRef[]>;
@@ -452,8 +465,18 @@ export interface EpisodeState {
       retried?: boolean;
       /** Set eşyası: bu mekânı döşer (set düzenleyici seçti, yönetmene sunulmaz; yerleşimi kod yapar). */
       set?: string;
+      /** Kadrodaki nesnenin adı (Kadro durağındaki kart); yönetmenin uydurduğu nesnede yoktur. */
+      name?: string;
     }
   >;
+  /** Yapımcının Kadro durağında eklediği kişi, yer, eşya ya da kayıtlı karakter (yeniden casting'te korunur). */
+  added?: AddedCast[];
+  /** Kadro durağında istenen yeniden çizim ya da ekleme: konsept aşaması yalnız onu çizer (`only`), bitince silinir. */
+  castDraw?: { id: string; note?: string; only: boolean };
+  /** Kadro üyesi başına yeniden çizim sayısı: yeni seed ya da yeni kütüphane anahtarı. */
+  castRounds?: Record<string, number>;
+  /** Kartlı karaktere sonradan bağlanan kadro üyesinin kart görseli: başka aday seçilirse bağ kalkar. */
+  cardKeys?: Record<string, string>;
   /**
    * Set düzenleyicinin döşediği mekânlar: mekân kimliği → set eşyalarının kimlikleri (vectorProps'ta; boş liste: o
    * yerde yere basan bir şey durmaz). Kayıtlı mekân yeniden sorulmaz.

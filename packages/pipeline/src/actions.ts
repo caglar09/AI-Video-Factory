@@ -222,6 +222,11 @@ export function selectCandidate(state: EpisodeState, entityId: string, index: nu
   const candidate = state.concept?.candidates[entityId]?.[index];
   if (!state.concept || !candidate) throw new LocalizedError(msg("err.action.noCandidate", { id: `${entityId}#${index}` }));
   state.concept.selected[entityId] = candidate;
+  // Kart yerine çizilmiş aday seçildiyse kimlik kartı bağı kalkar.
+  if (state.cardKeys?.[entityId] && state.cardKeys[entityId] !== candidate.key) {
+    delete state.cardCast![entityId];
+    delete state.cardKeys[entityId];
+  }
   // Referans değişince eski deneme kareleri artık temsil edici değil.
   delete state.concept.previews;
 }
@@ -554,6 +559,7 @@ function attach(state: EpisodeState, entityId: string | undefined, key: string):
   const prop = state.vectorProps?.[entityId];
   if (prop) {
     prop.key = key;
+    delete prop.rejected;
     // Nesne çizildiyse sahneler zaten onu kullanıyor; yalnız kurgu ve render yenilenir.
     if (state.done.timeline) invalidateFrom(state, "timeline");
   }
