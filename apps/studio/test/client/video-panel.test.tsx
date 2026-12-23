@@ -512,6 +512,32 @@ describe("Video paneli: adresle gelen dolgu ve taslak", () => {
     expect(await send(api, "Kurguyu hazırla")).toMatchObject({ footage: { uploads: [{ key: "uploads/footage/kule.png", name: "Kule.png" }] } });
   });
 
+  it("başlayan videoya giden dosyalar taslaktan düşer, öteki alanlar kalır; hata olursa liste durur", async () => {
+    let fail = true;
+    let finish!: () => void;
+    let gate = Promise.resolve();
+    const api = videoApi({ create: async () => { await gate; return fail ? json({ error: "Seri bozuk" }, 400) : json({ id: "v1" }); } });
+    panel({ prefill: { values: { source: "footage", topic: "Kahve", files: [{ key: "k1", name: "yol.mp4" }], filmFiles: [{ key: "k2", name: "logo.png" }] } } });
+    await act(async () => { fireEvent.click(button("Kurguyu hazırla")); });
+    await waitFor(() => expect(screen.getByText("Seri bozuk")).toBeTruthy());
+    expect(screen.getByText("yol.mp4")).toBeTruthy();
+    fail = false;
+    gate = new Promise<void>((resolve) => { finish = resolve; });
+    fireEvent.click(button("Kurguyu hazırla"));
+    // İstek sürerken eklenen dosya gönderilmedi: listede kalır.
+    await addFiles(file("sonra.mp4"));
+    await waitFor(() => expect(screen.getByText("sonra.mp4")).toBeTruthy());
+    await act(async () => { finish(); await gate; });
+    await waitFor(() => expect(screen.queryByText("yol.mp4")).toBeNull());
+    expect(screen.getByText("sonra.mp4")).toBeTruthy();
+    expect(valueOf("Ne anlatsın?")).toBe("Kahve");
+    fireEvent.click(radio("Yazı ve grafik"));
+    expect(screen.getByText("logo.png")).toBeTruthy();
+    await send(api, "Filmi planla");
+    await waitFor(() => expect(screen.queryByText("logo.png")).toBeNull());
+    expect(valueOf("Film ne anlatsın?")).toBe("Kahve");
+  });
+
   it("dört kaynak tek taslakta: kaynak değişince ortak alanlar korunur", async () => {
     videoApi();
     panel();

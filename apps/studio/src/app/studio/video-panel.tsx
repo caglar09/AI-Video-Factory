@@ -36,6 +36,9 @@ export interface VideoPanelProps {
 
 const NONE: readonly RefItem[] = [];
 
+/** Listeden gönderilen dosyaları çıkarır. */
+const without = (files: VideoValues["files"], sent: VideoValues["files"]) => files.filter((file) => !sent.some(({ key }) => key === file.key));
+
 /** Video paneli (04): dört kaynak tek panelde ve tek taslakta; eski dört formun istek gövdesi aynen korunur (§5.1, §5.2). */
 export function VideoPanel({ project, projects, characters, choices, samples, prefill, onPrefilled, onStarted, onClose }: VideoPanelProps) {
   const { t, locale } = useI18n();
@@ -43,6 +46,9 @@ export function VideoPanel({ project, projects, characters, choices, samples, pr
   const defaults = useMemo(() => videoDefaults(current, characters), [current, characters]);
   const draft = useDraft<VideoValues>("video", project, defaults);
   const values = draft.values;
+  // Süren istek bittiğinde o anki liste gerekir (istek sürerken dosya eklenebilir).
+  const latest = useRef(values);
+  latest.current = values;
   // Taslağın `refs`'i yalnız galeri kimlikleridir; sahne resimleri değişince birlikte yazılır.
   const set = (patch: Partial<VideoValues>) => draft.set(patch, patch.sceneRefs?.map((item) => item.id));
 
@@ -99,6 +105,9 @@ export function VideoPanel({ project, projects, characters, choices, samples, pr
         return;
       }
       onStarted({ id: answer.workId ?? answer.id, projectId: answer.projectId ?? "", kind: "video", input: { topic: body.topic } });
+      // Sunucu gönderilen dosyaları bekleme alanından videoya taşır: taslakta kalsalar sonraki video "dosya yok" diye düşer.
+      if (values.source === "footage") set({ files: without(latest.current.files, values.files) });
+      if (values.source === "motion") set({ filmFiles: without(latest.current.filmFiles, values.filmFiles) });
     } catch {
       setFailure({ sentence: t("video-panel.failed"), action: "retry" });
     } finally {

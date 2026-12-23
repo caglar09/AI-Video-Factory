@@ -47,12 +47,23 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
   const [prefill, setPrefill] = useState<{ key: number; value?: PhotoPrefill }>({ key: 0, value: firstPrefill });
   const [videoPrefill, setVideoPrefill] = useState<{ key: number; value?: VideoPrefill }>({ key: 0, value: firstVideoPrefill });
 
-  // Adres yalnız araç ve projeyi taşır; bir kerelik sorgular (örnek, dönüş karakteri) uygulanınca silinir.
-  const mounted = useRef(false);
+  // Adres yalnız araç ve projeyi taşır; bir kerelik sorgular (örnek, dönüş karakteri) uygulanınca silinir. Durum `null`
+  // verilir: Next'in kendi durumuyla yapılan yazım yönlendiricinin adresini güncellemez, `router.refresh()` eski sorguyu
+  // geri getirirdi. İlk kuruluşta yazılmaz: bu efekt Next'in `replaceState`'i sarmasından önce çalışır, o an `null`
+  // yazmak geçmiş kaydını bozar (Geri düğmesi çalışmaz).
+  const address = useRef({ tool: firstTool, project: firstProject });
   useEffect(() => {
-    if (!mounted.current) { mounted.current = true; if (firstPrefill || firstVideoPrefill) return; }
-    window.history.replaceState(window.history.state, "", studioHref({ tool, project }));
+    if (address.current.tool === tool && address.current.project === project) return;
+    address.current = { tool, project };
+    window.history.replaceState(null, "", studioHref({ tool, project }));
   }, [tool, project]);
+
+  // Uygulanan dolgu bırakılır: panel kapanıp açılınca taslağın üstüne yeniden yazılmasın. `key` değişmez.
+  const prefilled = (next: "photo" | "video") => {
+    if (next === "photo") setPrefill((old) => ({ key: old.key, value: undefined }));
+    else setVideoPrefill((old) => ({ key: old.key, value: undefined }));
+    window.history.replaceState(null, "", studioHref({ tool: next, project }));
+  };
 
   // Aynı sayfadaki bağlantı (kartın "Buna benzer üret"i) görünümü yeniden kurmaz; yeni dolgu burada panele verilir.
   const lastPrefill = useRef({ photo: firstPrefill, video: firstVideoPrefill });
@@ -130,7 +141,7 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
             characters={characters}
             samples={samples}
             prefill={prefill.value}
-            onPrefilled={() => window.history.replaceState(window.history.state, "", studioHref({ tool: "photo", project }))}
+            onPrefilled={() => prefilled("photo")}
             onStarted={onStarted}
             onClose={() => setTool(undefined)}
           />
@@ -146,7 +157,7 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
             choices={video}
             samples={samples}
             prefill={videoPrefill.value}
-            onPrefilled={() => window.history.replaceState(window.history.state, "", studioHref({ tool: "video", project }))}
+            onPrefilled={() => prefilled("video")}
             onStarted={onStarted}
             onClose={() => setTool(undefined)}
           />

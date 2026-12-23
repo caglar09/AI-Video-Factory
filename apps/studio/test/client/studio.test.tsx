@@ -574,6 +574,42 @@ describe("StudioView", () => {
     await waitFor(() => expect(window.location.search).toBe("?tool=photo&project=p1"));
   });
 
+  const rail = (name: string) => fireEvent.click(screen.getByRole("link", { name }));
+  const textOf = (label: string) => (screen.getByLabelText(label) as HTMLTextAreaElement).value;
+
+  it("uygulanan dolgu panel kapanıp açılınca yazılan metnin üstüne yeniden yazılmaz", async () => {
+    view({ tool: "video", project: "p1", videoPrefill: { values: { topic: "Örnek konu" } } });
+    await waitFor(() => expect(textOf("Ne anlatılsın?")).toBe("Örnek konu"));
+    fireEvent.change(screen.getByLabelText("Ne anlatılsın?"), { target: { value: "Benim konum" } });
+    rail("Fotoğraf");
+    rail("Video");
+    await waitFor(() => expect(textOf("Ne anlatılsın?")).toBe("Benim konum"));
+    cleanup();
+    view({ tool: "photo", project: "p1", prefill: { values: { prompts: ["Örnek tarif"] } } });
+    await waitFor(() => expect(textOf("Ne görünsün?")).toBe("Örnek tarif"));
+    fireEvent.change(screen.getByLabelText("Ne görünsün?"), { target: { value: "Benim tarifim" } });
+    rail("Video");
+    rail("Fotoğraf");
+    await waitFor(() => expect(textOf("Ne görünsün?")).toBe("Benim tarifim"));
+  });
+
+  it("adres null durumla yazılır (yönlendirici de güncellensin), ilk kuruluşta hiç yazılmaz", async () => {
+    window.history.replaceState({ __NA: true }, "", "/?tool=photo&project=p1");
+    const replace = vi.spyOn(window.history, "replaceState");
+    view({ tool: "photo", project: "p1" });
+    await act(async () => {});
+    expect(replace).not.toHaveBeenCalled();
+    rail("Video");
+    cleanup();
+    view({ tool: "photo", project: "p1", prefill: { values: { prompts: ["Örnek"] } } });
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(2));
+    cleanup();
+    view({ tool: "video", project: "p1", videoPrefill: { values: { topic: "Örnek" } } });
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(3));
+    expect(replace.mock.calls.map(([state]) => state)).toEqual([null, null, null]);
+    replace.mockRestore();
+  });
+
   it("işi olan projede süzgeç görünür; boş süzgeç ilk açılışa dönmez", async () => {
     feed = feedData([item({ title: "Biten" })]);
     view({ project: "p1" });
