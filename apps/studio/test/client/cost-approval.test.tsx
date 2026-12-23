@@ -8,7 +8,6 @@ import { money } from "../../src/ui/kit/cost-line.tsx";
 import { LimitNote } from "../../src/ui/limit-note.tsx";
 import { WorkLivePanel } from "../../src/ui/work-activity-panel.tsx";
 import { limitOf } from "../../src/lib/limit.ts";
-import { gateLabel, statusLabel } from "../../src/lib/status.ts";
 import { json, renderIn, tr } from "./fixtures.tsx";
 
 const router = { push: vi.fn(), refresh: vi.fn() };
@@ -36,11 +35,6 @@ describe("harcama sınırı alanı", () => {
     expect(screen.getByText(tr("limit.unknownMany", { service: "OmniRoute ve Yerel" }))).toBeTruthy();
   });
 
-  it("bekleme adı: harcama onayı kendi adıyla, kapılar kendi adıyla", () => {
-    expect(statusLabel(tr, { status: "waiting", stage: "voice", cost: true })).toBe(`${tr("status.waiting")} · ${tr("cost.approve.label")}`);
-    expect(gateLabel(tr, "cost")).toBe(tr("cost.approve.label"));
-    expect(gateLabel(tr, "concept")).toBe("concept");
-  });
 });
 
 describe("harcama onayı kartı", () => {

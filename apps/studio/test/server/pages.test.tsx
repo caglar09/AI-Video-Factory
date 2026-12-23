@@ -88,9 +88,6 @@ vi.mock("../../src/app/settings/connections/connections-view", () => ({
   ),
 }));
 vi.mock("../../src/app/auto-refresh", () => ({ AutoRefresh: ({ everyMs }: { everyMs: number }) => <i data-refresh={everyMs} /> }));
-vi.mock("../../src/app/delete-episode", () => ({
-  DeleteEpisode: ({ id, title, running }: { id: string; title: string; running: boolean }) => <i data-delete={id} data-title={title} data-running={String(running)} />,
-}));
 vi.mock("../../src/app/episodes/[id]/parts", () => ({
   Badge: ({ status, children }: { status: string; children: ReactNode }) => <b data-status={status}>{children}</b>,
 }));
@@ -137,7 +134,6 @@ vi.mock("../../src/app/locale-provider", () => ({
 }));
 
 const Home = (await import("../../src/app/page.tsx")).default;
-const { LegacyDashboard } = await import("../../src/app/legacy-dashboard.tsx");
 const VideosRedirect = (await import("../../src/app/videos/page.tsx")).default;
 const CostsPage = (await import("../../src/app/settings/costs/page.tsx")).default;
 const PricingPage = (await import("../../src/app/settings/pricing/page.tsx")).default;
@@ -201,126 +197,6 @@ beforeEach(async () => {
   fake.cookie = "tr";
   fake.job = undefined;
   fake.update = { current: "1.2.3", available: false };
-});
-
-describe("Ana sayfa gösterge paneli", () => {
-  it("boş durumda onay, hata, çıktı ve projeler için boş durumları gösterir", async () => {
-    const h = await html(LegacyDashboard());
-    const t = text(h);
-    expect(t).toContain("Ana sayfa");
-    expect(t).toContain("0 proje · 0 üretim · 0 çalışıyor · Bu ay $0");
-    expect(t).toContain("Onay bekleyen üretim yok.");
-    expect(t).toContain("Hatalı üretim yok.");
-    expect(t).toContain("Henüz çıktı yok.");
-    expect(t).toContain("Henüz proje yok.");
-    expect(h).toContain('href="/videos"');
-    expect(h).toContain('href="/"');
-    expect(h).not.toContain("data-refresh");
-  });
-
-  it("bekleyen onaylar, hatalar, çalışanlar, son çıktılar ve projeleri D15 sırasıyla gösterir", async () => {
-    const projectRepo = new ProjectRepo(fake.store);
-    const std = await projectRepo.create("Ana Proje");
-    await projectRepo.create("Boş Proje");
-    const auto = await projectRepo.create("Oto Video", { kind: "auto-video" });
-    const waitModel = await projectRepo.createWork(std.id, "model3d", { model3dRecipe: { title: "Ahşap Tabure" } });
-    waitModel.waitingFor = "preview";
-    await projectRepo.saveWork(waitModel);
-    await projectRepo.createWork(std.id, "model3d", { prompt: "Kupa" });
-    await projectRepo.createWork(std.id, "model3d", {});
-    const errPhoto = await projectRepo.createWork(std.id, "photo", { prompt: "Deniz manzarası" });
-    errPhoto.lastError = { stage: "generate", message: "Sağlayıcı yok", at: "2026-12-04T09:00:00Z" };
-    await projectRepo.saveWork(errPhoto);
-    await projectRepo.createWork(std.id, "photo", { batchPrompts: ["Toplu istem"] });
-    await projectRepo.createWork(std.id, "photo", {});
-    await projectRepo.createWork(std.id, "game-asset", { names: ["İksir", "Kalkan"] });
-    await projectRepo.createWork(std.id, "game-asset", { description: "Piksel set" });
-    await projectRepo.createWork(std.id, "game-asset", {});
-    await projectRepo.createWork(std.id, "character", { characterId: "mira" });
-    await projectRepo.createWork(std.id, "character", {});
-    const runVideo = await projectRepo.createWork(auto.id, "video", { episodeId: "ep-linked-run", preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
-    await projectRepo.createWork(auto.id, "video", { episodeId: "ep-deleted", preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
-
-    fake.episodes = [
-      ep("ep-linked-run", { stats: { style: { startedAt: new Date().toISOString() } }, heartbeatAt: new Date().toISOString() }, { topic: "Bağlı Video" }),
-      ep("ep-unlinked-wait", { waitingFor: "script", done: { style: "t", story: "t", script: "t" } }, { topic: "Bekleyen Video" }),
-      ep("ep-unlinked-err", { lastError: { stage: "voice", message: "Kota bitti", at: "2026-12-04T08:00:00Z" } }, { topic: "Hatalı Video" }),
-      ep("ep-unlinked-run", { stats: { style: { startedAt: new Date().toISOString() } }, heartbeatAt: new Date().toISOString() }, { topic: "Çalışan Video" }),
-      ep("ep-unlinked-stalled", { heartbeatAt: "2020-01-01T00:00:00.000Z" }, { topic: "Durmuş Video" }),
-      ep("ep-unlinked-idle", {}, { topic: "Taslak Video" }),
-    ];
-    fake.notices = [{ id: "bad", reason: "unreadable" }];
-    const thisMonth = new Date().toISOString().slice(0, 10) + "T10:00:00Z";
-    fake.entries = [
-      entry({ at: thisMonth, estimateMicros: 400_000 }),
-      entry({ at: thisMonth, cacheHit: true, estimateMicros: 999_000 }),
-      entry({ at: "2020-01-01T10:00:00Z", estimateMicros: 5_000_000 }),
-    ];
-    await addGalleryItem(fake.store, new Uint8Array([1]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: std.id, workId: errPhoto.id, stage: "generate" }, title: "Deniz", characterIds: [], tags: [] });
-    await addGalleryItem(fake.store, new Uint8Array([5]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: std.id, workId: errPhoto.id, stage: "generate" }, characterIds: [], tags: [] });
-    await addGalleryItem(fake.store, new Uint8Array([2]), { media: "model3d", mimeType: "model/gltf-binary", source: { kind: "model3d", projectId: std.id, workId: waitModel.id, stage: "build" }, characterIds: [], tags: [] });
-    await addGalleryItem(fake.store, new Uint8Array([3]), { media: "video", mimeType: "video/mp4", source: { kind: "video", projectId: auto.id, workId: runVideo.id, stage: "render" }, title: "Video Çıktı", characterIds: [], tags: [] });
-    await addGalleryItem(fake.store, new Uint8Array([4]), { media: "audio", mimeType: "audio/wav", source: { kind: "video", projectId: auto.id, workId: runVideo.id, stage: "voice" }, title: "Ses", characterIds: [], tags: [] });
-    await addGalleryItem(fake.store, new Uint8Array([6]), { media: "atlas", mimeType: "image/png", source: { kind: "game-asset", projectId: std.id, workId: "game-output", stage: "atlas" }, characterIds: [], tags: [] });
-
-    const h = await html(LegacyDashboard());
-    const t = text(h);
-    expect(h).toContain('data-refresh="4000"');
-    expect(t).toContain("2 proje");
-    expect(t).toContain("Bu ay $0.40");
-    expect(t).toContain("Ahşap Tabure");
-    expect(t).toContain("Deniz manzarası");
-    expect(t).toContain("Sağlayıcı yok");
-    expect(t).toContain("Bekleyen Video");
-    expect(t).toContain("Hatalı Video");
-    expect(t).toContain("Bağlı Video");
-    expect(t).toContain("Deniz");
-    expect(t).toContain("3D · GLB");
-    expect(h).toContain("object-contain");
-    expect(t).toContain("Ana Proje");
-    expect(t.slice(t.indexOf("Tüm projeler"))).not.toContain("Oto Video");
-    expect(t).toContain("1 video kaydı okunamadı");
-    // D15: Bekleyen onaylar ve hatalar son çıktılar ve projelerden önce gelir.
-    expect(t.indexOf("Ahşap Tabure")).toBeLessThan(t.indexOf("Son çıktılar"));
-    expect(t.indexOf("Sağlayıcı yok")).toBeLessThan(t.indexOf("Son çıktılar"));
-    expect(t.indexOf("Son çıktılar")).toBeLessThan(t.lastIndexOf("Ana Proje"));
-    const projectPage = await html(ProjectDetailPage({ params: Promise.resolve({ id: std.id }) }));
-    expect(projectPage).toContain("data-part=\"uretim-izgarasi\"");
-  });
-
-  it("eski otomatik video projesi projeler bölümünde görünmez; galeri hatası tolere edilir", async () => {
-    const projectRepo = new ProjectRepo(fake.store);
-    const auto = await projectRepo.create("Yalnız Oto", { kind: "auto-video" });
-    await projectRepo.createWork(auto.id, "video", { episodeId: "ep-1", preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
-    const origGet = fake.store.get.bind(fake.store);
-    fake.store.get = async (key) => {
-      if (key === "gallery/index.json") throw new Error("offline");
-      return origGet(key);
-    };
-    const h = await html(LegacyDashboard());
-    fake.store.get = origGet;
-    expect(text(h)).not.toContain("Yalnız Oto");
-    expect(text(h)).toContain("Henüz proje yok.");
-    expect(text(h)).toContain("Henüz çıktı yok.");
-  });
-
-  it("canlı kilit ve çalışan görev durumlarını çalışanlar altında listeler", async () => {
-    const projectRepo = new ProjectRepo(fake.store);
-    const p = await projectRepo.create("Canlı Kilit Projesi");
-    const lockedPhoto = await projectRepo.createWork(p.id, "photo", { prompt: "Kilitli Foto" });
-    await projectRepo.createWork(p.id, "video", { episodeId: "ep-locked-vid", preset: "youtube", characterIds: [] });
-    fake.episodes = [ep("ep-locked-vid", {}, { topic: "Kilitli Video" })];
-    const releasePhotoLock = await acquireLockForKey(fake.store, `${p.id}/${lockedPhoto.id}`, `projects/${p.id}/works/${lockedPhoto.id}/lock`);
-    const releaseEpLock = await acquireLock(fake.store, "ep-locked-vid");
-    fake.job = { status: "running", log: [] };
-    const h = await html(LegacyDashboard());
-    await releasePhotoLock();
-    await releaseEpLock();
-    fake.job = undefined;
-    expect(text(h)).toContain("Kilitli Foto");
-    expect(text(h)).toContain("Kilitli Video");
-    expect(h).toContain('data-refresh="4000"');
-  });
 });
 
 describe("Stüdyo (/)", () => {

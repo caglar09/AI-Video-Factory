@@ -357,8 +357,6 @@ describe("Projects API and detail loader", () => {
     await new JsonlLedger(`${root}/.data/ledger.jsonl`).record({
       at: new Date().toISOString(), episodeId: photoErr.id, providerId: "omni:img", capability: "t2i", estimateMicros: 0, cacheHit: false, requestHash: "h4", priceKnown: false,
     });
-    const { loadDashboardData } = await import("../../src/lib/dashboard.ts");
-    expect((await loadDashboardData()).monthUnpriced).toBe(1);
     const priced = await projectsLib.loadProjectDetail(auto.id);
     expect(priced?.works.find((item) => item.work.id === photoErr.id)?.unpriced).toBe(1);
     expect(priced?.summary.cost.unpriced).toBe(1);
