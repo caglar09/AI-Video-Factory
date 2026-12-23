@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CharacterIdentityCard, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS } from "@ys/core";
 import { addGalleryItem, CharacterRepository, EpisodeRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore } from "@ys/storage";
+import { putReadyCard } from "../../../packages/pipeline/test/card-fixtures.ts";
 
 /** FFmpeg çalıştırılmaz: sahte execFile istenen çıktı dosyasını yazar. */
 const ffmpeg = vi.hoisted(() => ({ calls: [] as string[][] }));
@@ -83,6 +84,10 @@ function fakePipeline(initial: EpisodeState[] = []) {
     },
     previewConcept: async (id: string) => {
       calls.previewed.push(id);
+      return states.get(id)!;
+    },
+    motionTrial: async (id: string) => {
+      calls.previewed.push(`trial:${id}`);
       return states.get(id)!;
     },
     auditRender: async (id: string) => {
@@ -500,6 +505,8 @@ describe("episode run, show, preview", () => {
     expect(calls.previewed).toEqual(["e1"]);
     expect(out[0]).toBe("Bölüm:   e1");
     await expect(episodeCommand(pipeline, "preview", undefined, {})).rejects.toThrow("bölüm kimliği gerekli");
+    await episodeCommand(pipeline, "preview", "e1", { trial: true });
+    expect(calls.previewed).toEqual(["e1", "trial:e1"]);
   });
 
   it("render barajda bekliyorsa hangi sahnelerin tuttuğunu yazar (12 Kas: 8 barajı otomatik onayı da durdurur)", async () => {
@@ -729,5 +736,52 @@ describe("episode run --provider / --models", () => {
     await episodeCommand(pipeline, "run", "e1", { models: '{"director":"claude-haiku-5-5"}', providers }, store);
     expect((await repo.load("e1")).input).toMatchObject({ providerId: "klip", agentModels: { director: "claude-haiku-5-5" } });
     expect(calls.run).toHaveLength(2);
+  });
+});
+
+describe("episode redraw-cast / add-cast", () => {
+  const casted = () => base({
+    input: { ...base().input, motionMode: "still" },
+    script: { title: "t", scenes: [{ id: "s1", narration: "Kervan yola çıktı." }] },
+    cast: { characters: [{ id: "c1", name: "Kervancı", description: "yaşlı", scenes: ["s1"] }], locations: [] },
+    concept: { candidates: { c1: [{ key: "assets/c1.png", mimeType: "image/png" }] }, selected: { c1: { key: "assets/c1.png", mimeType: "image/png" } } },
+    done: { style: "x", story: "x", script: "x", cast: "x", concept: "x" },
+  } as unknown as Partial<EpisodeState>);
+
+  const setup = async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-cast-")));
+    const state = casted();
+    await new EpisodeRepo(store).save(state);
+    const h = fakePipeline([state]);
+    return { store, h, load: () => new EpisodeRepo(store).load(state.id) };
+  };
+
+  it("yalnız istenen üyeyi notla yeniden çizdirir ve işi konseptte durdurur", async () => {
+    const { store, h, load } = await setup();
+    await episodeCommand(h.pipeline, "redraw-cast", "e1", { value: "c1", note: "daha genç" }, store);
+    expect((await load()).castDraw).toMatchObject({ id: "c1", note: "daha genç" });
+    expect(h.calls.run).toEqual([["e1", expect.objectContaining({ until: "concept" })]]);
+  });
+
+  it("kişi ekler; kayıtlı kimlik kartlı karakter çizilmeden eklenir", async () => {
+    const { store, h, load } = await setup();
+    await episodeCommand(h.pipeline, "add-cast", "e1", { value: "person", name: "Nadia", desc: "hancının kızı" }, store);
+    expect((await load()).added).toMatchObject([{ id: "u1", name: "Nadia" }]);
+    expect(h.calls.run).toHaveLength(1);
+    const card = await putReadyCard(store, "Elif");
+    await episodeCommand(h.pipeline, "add-cast", "e1", { value: "character", character: card.id }, store);
+    expect((await load()).cardCast).toEqual({ u2: card.id });
+    expect(h.calls.run).toHaveLength(1);
+    await expect(episodeCommand(h.pipeline, "add-cast", "e1", { value: "character", character: "library/vector/character/yok.svg" }, store)).rejects.toThrow();
+  });
+
+  it("kullanım hatası, depo eksikliği ve çalışan iş reddedilir", async () => {
+    const { store, h } = await setup();
+    await expect(episodeCommand(h.pipeline, "redraw-cast", "e1", {}, store)).rejects.toThrow("Kullanım");
+    await expect(episodeCommand(h.pipeline, "add-cast", undefined, { value: "person" }, store)).rejects.toThrow("Kullanım");
+    await expect(episodeCommand(h.pipeline, "redraw-cast", "e1", { value: "c1" })).rejects.toThrow("depo gerekli");
+    const release = await acquireLock(store, "e1");
+    await expect(episodeCommand(h.pipeline, "redraw-cast", "e1", { value: "c1" }, store)).rejects.toThrow();
+    await release();
   });
 });

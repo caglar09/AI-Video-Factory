@@ -1641,6 +1641,82 @@ describe("previewConcept", () => {
   });
 });
 
+describe("motionTrial (hareketi dene)", () => {
+  const selected = { c1: { key: "assets/c1.png", mimeType: "image/png" }, l1: { key: "assets/l1.png", mimeType: "image/png" } };
+  const ready = (extra: Record<string, unknown> = {}) => makeState({ motionMode: "mixed", ...extra }, { script: SCRIPT, cast: CAST, style: STYLE, concept: { candidates: {}, selected } });
+
+  it("ön koşullar", async () => {
+    const h = harness();
+    await expect(h.pipeline.motionTrial(await h.seed(makeState()))).rejects.toThrow("Önce casting ve konsept aşamaları çalışmalı");
+    const vec = await h.seed(makeState({ motionMode: "vector" }, { script: SCRIPT, cast: CAST, concept: { candidates: {}, selected: {} } }));
+    await expect(h.pipeline.motionTrial(vec)).rejects.toThrow("Vektör modunda deneme karesi yok");
+    const missing = await h.seed(makeState({}, { script: SCRIPT, cast: CAST, concept: { candidates: {}, selected: { c1: selected.c1 } } }));
+    await expect(h.pipeline.motionTrial(missing)).rejects.toThrow("Seçim yapılmamış: l1");
+  });
+
+  it("ilk sahnenin karesinden tek kısa klip üretir; hareket notu istemde geçer", async () => {
+    const h = harness();
+    h.store.putText("assets/c1.png", "c1");
+    h.store.putText("assets/l1.png", "l1");
+    const state = ready({ motionBrief: "kamera yavaş yaklaşsın", providerId: "video:x" });
+    state.waitingFor = "cost";
+    const id = await h.seed(state);
+    const after = await h.pipeline.motionTrial(id);
+    expect(after.concept!.trial).toMatchObject({ mimeType: "video/mp4" });
+    expect(after.waitingFor).toBeUndefined();
+    const clip = h.gateway.requests.find((r) => r.req.capability === "i2v")!.req;
+    expect(clip).toMatchObject({ providerId: "video:x", aspectRatio: "16:9" });
+    expect(clip.prompt).toContain("kamera yavaş yaklaşsın");
+    expect(h.gateway.requests.filter((r) => r.req.capability === "i2v")).toHaveLength(1);
+  });
+
+  it("notsuz denemede yavaş hareket istenir; ücret onayı bekler, başka hata yükselir", async () => {
+    const h = harness();
+    const state = makeState({ motionMode: "mixed", budgetUsd: undefined }, { script: SCRIPT, cast: { characters: [], locations: [] }, style: STYLE, concept: { candidates: {}, selected: {} } });
+    const id = await h.seed(state);
+    await h.pipeline.motionTrial(id);
+    expect(h.gateway.requests.find((r) => r.req.capability === "i2v")!.req.prompt).toContain("Slow, natural movement");
+    h.gateway.generate.mockRejectedValueOnce(new CostApprovalRequiredError("video:paid", "i2v", 200_000, 0));
+    const waiting = await h.pipeline.motionTrial(id);
+    expect(waiting.waitingFor).toBe("cost");
+    expect(waiting.costRequest).toMatchObject({ retry: ["episode", "preview", id, "--trial"] });
+    h.gateway.generate.mockRejectedValueOnce(new Error("kapalı"));
+    await expect(h.pipeline.motionTrial(id)).rejects.toThrow("kapalı");
+  });
+});
+
+describe("kadroya eklenenler (F18)", () => {
+  const added = [{ id: "u1", kind: "person" as const, name: "Nadia", description: "d", sceneId: "s1" }];
+
+  it("yönetmene sahnesinde göstermesi zorunlu üyeler verilir", async () => {
+    const h = harness();
+    onAgent("director", () => ({ scenes: [] }));
+    const id = await h.seed(makeState({}, { script: SCRIPT, style: STYLE, cast: CAST, added, voice: { s1: voiceOf("s1"), s2: voiceOf("s2") } }));
+    await h.pipeline.run(id, { only: "shots" }).catch(() => undefined);
+    expect(callsOf("director").at(-1)!.args[3]).toMatchObject({ required: [{ id: "u1", name: "Nadia", sceneId: "s1" }] });
+  });
+
+  it("casting yeniden çalışınca eklenenin seçimi korunur", async () => {
+    const h = harness();
+    onAgent("castingDirector", () => structuredClone(CAST));
+    const image = { key: "assets/u1.png", mimeType: "image/png" };
+    const cast = { characters: [...CAST.characters, { id: "u1", name: "Nadia", kind: "person" as const, role: "", visualDescription: "d", scenes: ["s1"] }], locations: CAST.locations };
+    const id = await h.seed(makeState({}, { script: SCRIPT, style: STYLE, cast, added, concept: { candidates: { u1: [image], eski: [image] }, selected: { u1: image, eski: image } } }));
+    const after = await h.pipeline.run(id, { only: "cast" });
+    expect(after.concept!.selected.u1).toEqual(image);
+    expect(after.concept!.selected.eski).toBeUndefined();
+  });
+
+  it("türü yazılmamış eşya prop sayılır; kapı dışı hata konsepti durdurur", async () => {
+    const h = harness();
+    const design = vi.spyOn(h.pipeline as unknown as { designAsset: (...args: unknown[]) => Promise<unknown> }, "designAsset");
+    design.mockRejectedValue(new Error("çizici kapalı"));
+    const id = await h.seed(makeState({ motionMode: "vector" }, { script: SCRIPT, style: STYLE, cast: { characters: [], locations: [] }, vectorProps: { c9: { description: "kamış kalem" } } }));
+    await expect(h.pipeline.run(id, { only: "concept" })).rejects.toThrow("çizici kapalı");
+    expect(design.mock.calls[0]![2]).toMatchObject({ kind: "prop", id: "c9" });
+  });
+});
+
 it.each(["still", "animated", "mixed"] as const)("keeps a saved custom style through %s planning, generation and keyframe review", async (motionMode) => {
  const { RECIPE } = await import("../../core/test/style-recipe-fixture.ts");
  const { saveCustomStyle } = await import("../src/custom-styles.ts");

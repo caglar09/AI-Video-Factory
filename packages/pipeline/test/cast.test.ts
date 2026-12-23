@@ -141,15 +141,19 @@ describe("add-cast", () => {
     const s = raster({ cardCast: { [c1]: "ch1" }, concept: { candidates: { [c1]: [CARD.front] }, selected: {} } });
     useCard(s, c1, CARD);
     expect(s.concept!.candidates[c1]).toEqual([CARD.front]);
+    const unbound = raster();
+    useCard(unbound, c1, CARD);
+    expect(unbound.cardCast).toEqual({ [c1]: "ch1" });
   });
 
   it("casting yeniden çalışınca eklenenler geri gelir; aynı adı casting yazdıysa atlanır", () => {
     const s = raster({ added: [
       { id: "u1", kind: "person", name: "Elif", description: "d", sceneId: "s1", characterId: "ch1" },
       { id: "u2", kind: "person", name: CAST.characters[0]!.name, description: "d", sceneId: "s1" },
+      { id: "u3", kind: "person", name: "Yusuf", description: "d", sceneId: "s1" },
     ] });
     reapplyAdded(s);
-    expect(s.cast!.characters.map((c) => c.id)).toEqual([...CAST.characters.map((c) => c.id), "u1"]);
+    expect(s.cast!.characters.map((c) => c.id)).toEqual([...CAST.characters.map((c) => c.id), "u1", "u3"]);
     expect(s.cardCast).toEqual({ u1: "ch1" });
     const none = raster();
     reapplyAdded(none);
@@ -191,6 +195,13 @@ describe("kadro eylemleri (servis)", () => {
     await run({ type: "redraw-cast", castId: c1, note: "genç" });
     expect(startJob).toHaveBeenLastCalledWith(...job(s.id));
     expect((await repo.load(s.id)).castDraw).toMatchObject({ id: c1, note: "genç" });
+  });
+
+  it("hareketi dene tek deneme klibi işini başlatır", async () => {
+    const s = raster();
+    const { startJob, run } = await setup(s);
+    await run({ type: "motion-trial" });
+    expect(startJob).toHaveBeenCalledWith(s.id, "job.preview", ["episode", "preview", s.id, "--trial"]);
   });
 
   it("ekleme: tarifle iş başlar; kayıtlı kimlik kartlı karakter çizilmez ve atanabilir", async () => {
