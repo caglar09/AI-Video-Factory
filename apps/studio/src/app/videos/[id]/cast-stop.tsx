@@ -163,7 +163,7 @@ export function CastStop({ data, busy, act, projectId }: { data: EpisodeResponse
               {!busy && !locked && state.script && <Dugme look="primary" size={44} onClick={() => void act({ type: "regenerate-concept" })}>{t("cast.prepare")}</Dugme>}
             </Kart>
           ) : (
-            <div data-part="kadro" className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] items-start gap-4">
+            <div data-part="kadro-kartlari" className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-4">
               {members.map((member) => (
                 <CastCardView key={member.id} member={member} videoId={state.id} projectId={projectId} card={data.castCards?.cards[member.id]} locked={locked} busy={busy} act={act} onChange={() => setChanging(member.id)} />
               ))}
@@ -212,7 +212,7 @@ export function CastStop({ data, busy, act, projectId }: { data: EpisodeResponse
           ) : (
             <OnayKarti
               part="onay-karti"
-              title={waiting.length ? t("cast.approve.waiting", { n: waiting.length }) : t("cast.approve.ready")}
+              title={!members.length ? t("cast.approve.notReady") : waiting.length ? t("cast.approve.waiting", { n: waiting.length }) : t("cast.approve.ready")}
               action={{ label: t("cast.approve.button"), onClick: () => void approve(), busy: approving, disabled: busy || !members.length || blocking.length > 0 || quotaShort }}
               cost={members.length ? cost : undefined}
               note={t("cast.approve.note")}

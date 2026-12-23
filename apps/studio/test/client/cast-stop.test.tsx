@@ -119,6 +119,7 @@ describe("Kadro durağı", () => {
     const { act, view } = show(state({ concept: undefined }));
     await click(button(tr("cast.prepare")));
     expect(act).toHaveBeenCalledWith({ type: "regenerate-concept" });
+    expect(screen.getByRole("heading", { name: tr("cast.approve.notReady") })).toBeTruthy();
     expect(screen.queryByText(tr("cast.approve.readyBody"))).toBeNull();
     expect(button(tr("cast.approve.button")).disabled).toBe(true);
     expect(button(tr("cast.add")).disabled).toBe(true);

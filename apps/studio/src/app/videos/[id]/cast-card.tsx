@@ -80,12 +80,11 @@ export function CastCardView({ member, videoId, projectId, card, locked, busy, a
       <div className="flex flex-col gap-3 px-4 pt-3.5 pb-4">
         <div>
           <h3 className="text-[15px]/[22px] font-semibold">{member.name}</h3>
-          <p className="text-kit-small text-kit-soft">{sub}</p>
+          {failed && member.check ? <p className="text-kit-small text-kit-red">{gateSentence(t, member.check)}</p> : <p className="text-kit-small text-kit-soft">{sub}</p>}
           {member.status === "accepted" && <p className="text-kit-small text-kit-accent">{t("cast.accepted")}</p>}
           {member.status === "choose" && <p className="text-kit-small text-kit-soft">{t("cast.pick")}</p>}
         </div>
-        {failed && member.check && <p className="text-kit-red">{gateSentence(t, member.check)}</p>}
-        {card?.shaky && (
+                {card?.shaky && (
           <p className="text-kit-small text-kit-soft">
             {t("cast.shaky")}{" "}
             <Link className="kit-focus rounded underline" href={withReturn(characterHref(card.characterId), { target: { kind: "cast", videoId }, project: projectId, pick: card.characterId })}>
