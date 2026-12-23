@@ -4,6 +4,7 @@ import { AgentError } from "@ys/agents";
 import { loadResearch, mutateResearch, researchView } from "../src/research.ts";
 import { episodeFingerprint, saveNarrationEdit } from "../src/editing.ts";
 import { approve, EpisodeRepo, narrationKey, revoiceScene } from "../src/actions.ts";
+import { addCast, redrawCast } from "../src/cast.ts";
 import { applyPronunciationImpact, loadPronunciationBook, mutateSharedPronunciations, previewPronunciationImpact } from "../src/pronunciation-settings.ts";
 import { AGY_BACKEND, formatText, msg, STYLE_PACKS } from "@ys/core";
 import { BudgetExceededError, CostApprovalRequiredError } from "@ys/media-gateway";
@@ -649,6 +650,48 @@ describe("konsept aşaması (görsel model)", () => {
     expect(state.concept!.round).toBe(0);
     expect(state.concept!.candidates.c1).toEqual([prev]);
     expect(state.concept!.selected).toEqual({ c1: prev, l1: { key: "assets/l1.png", mimeType: "image/png" } });
+  });
+});
+
+describe("kadro durağında tek üye (görsel model)", () => {
+  const images = (h: ReturnType<typeof harness>) =>
+    h.gateway.generate.mockImplementation(async (req, run) => {
+      const key = `assets/${run.refId}-${req.seed}.png`;
+      await h.store.put(key, new Uint8Array([1]));
+      return { files: [{ key, mimeType: "image/png" }], providerId: "img:fake", cacheHit: false };
+    });
+  const chosen = (id: string) => ({ key: `assets/${id}-old.png`, mimeType: "image/png" });
+  const seeded = () => {
+    const concept = { candidates: { c1: [chosen("c1")], l1: [chosen("l1")] }, selected: { c1: chosen("c1"), l1: chosen("l1") } };
+    // Ekleme kadroyu değiştirir: paylaşılan sabit kopyalanır.
+    return makeState({}, { style: STYLE, script: SCRIPT, cast: structuredClone(CAST), concept, done: { style: "x", story: "x", script: "x", cast: "x", concept: "x" } });
+  };
+
+  it("yeniden çizim yalnız o üyenin adaylarını üretir, notu ekler ve ilk yenisini seçer", async () => {
+    const h = harness();
+    images(h);
+    const state = seeded();
+    await redrawCast(h.store, state, "c1", "daha genç");
+    const id = await h.seed(state);
+    const after = await h.pipeline.run(id, { until: "concept" });
+    const reqs = h.gateway.generate.mock.calls.map((c) => c[0]);
+    expect(reqs.map((r) => r.seed)).toEqual([1011, 1012, 1013]);
+    expect(reqs.every((r) => r.prompt!.includes("Producer note: daha genç"))).toBe(true);
+    expect(after.concept!.selected).toEqual({ c1: { key: "assets/c1-1011.png", mimeType: "image/png" }, l1: chosen("l1") });
+    expect(after.castDraw).toBeUndefined();
+  });
+
+  it("eklenen yer iki adayla çizilir", async () => {
+    const h = harness();
+    images(h);
+    const state = seeded();
+    await addCast(h.store, state, { kind: "place", name: "Kule", description: "taş kule" });
+    const id = await h.seed(state);
+    const after = await h.pipeline.run(id, { until: "concept" });
+    expect(h.gateway.generate).toHaveBeenCalledTimes(2);
+    expect(after.concept!.candidates.u1).toHaveLength(2);
+    expect(after.concept!.selected.u1).toBeUndefined();
+    expect(after.concept!.selected.c1).toEqual(chosen("c1"));
   });
 });
 
