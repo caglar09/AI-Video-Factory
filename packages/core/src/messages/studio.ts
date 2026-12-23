@@ -43,6 +43,7 @@ export const STUDIO_MESSAGES = {
   "api.zip.empty": { tr: "İndirilecek bir şey seçilmedi", en: "Nothing was picked to download" },
   "api.zip.tooMany": { tr: "Tek seferde en çok {max} dosya indirilebilir", en: "You can download at most {max} files at once" },
   "api.zip.missing": { tr: "Seçilenlerden biri artık yok: {id}", en: "One of the picked items is gone: {id}" },
+  "api.zip.noFiles": { tr: "{name} için indirilecek dosya yok", en: "{name} has no files to download" },
   "api.zip.tooLarge": { tr: "İndirme çok büyük: en çok 2 GB. Daha az şey seç", en: "The download is too big: 2 GB at most. Pick fewer items" },
   "api.noVideoFile": { tr: "Video dosyası yok", en: "Video file missing" },
   "api.noShort": { tr: "Short yok (yatay bölümde short aşamasıyla üretilir)", en: "No Short (made by the short stage of a horizontal episode)" },

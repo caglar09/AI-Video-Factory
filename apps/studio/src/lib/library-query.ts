@@ -78,7 +78,8 @@ export const cursorOf = (sort: LibrarySort, row: LibraryRow): string => `${sort 
 export function pageRows<T extends LibraryRow>(rows: readonly T[], sort: LibrarySort, cursor: string | undefined, limit = LIBRARY_PAGE): { rows: T[]; next: string | null; total: number } {
   const sorted = [...rows].sort((a, b) => compareRows(sort, a, b));
   const at = cursor?.lastIndexOf(":") ?? -1;
-  const after: LibraryRow | undefined = cursor && at > 0
+  // Tarihsiz kartın (eski banka karakteri) imleci ":<kimlik>" diye başlar: ":" 0. sırada da geçerli imleçtir.
+  const after: LibraryRow | undefined = cursor && at >= 0
     ? { uid: cursor.slice(at + 1), at: sort === "name" ? "" : cursor.slice(0, at), title: sort === "name" ? cursor.slice(0, at) : "" }
     : undefined;
   // Ada göre sırada eşit adlar tarihle ayrılır; imleçte tarih yok, o yüzden aynı adlılarda imlecin kendisi aranır.

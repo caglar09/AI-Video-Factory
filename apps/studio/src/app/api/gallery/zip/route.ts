@@ -37,8 +37,8 @@ async function videoFile(id: string): Promise<ZipEntry | undefined> {
   };
 }
 
-/** Karakterin kart resimleri, karakterin adıyla bir klasörde. */
-async function characterFiles(id: string): Promise<ZipEntry[] | undefined> {
+/** Karakterin kart resimleri ya da örnek fotoğrafları ve çizgi çizimi, karakterin adıyla bir klasörde. */
+async function characterFiles(id: string): Promise<{ name: string; files: ZipEntry[] } | undefined> {
   const repository = new CharacterRepository(store());
   const character = await repository.get(id).catch(() => null);
   if (!character) return undefined;
@@ -47,11 +47,18 @@ async function characterFiles(id: string): Promise<ZipEntry[] | undefined> {
   const slots = card ? cardSlotsOf(card) : [];
   const items = await readGalleryItems(store(), [...slots.map((slot) => slot.itemId), ...(slots.length ? [] : character.referenceItemIds)]);
   const folder = safePart(character.name, id);
-  return items.map((item) => {
+  const files = items.map((item) => {
     const slot = slots.find((entry) => entry.itemId === item.id)?.slotId;
     const file = itemFile(item, item.title ?? slot ?? item.id);
     return { ...file, name: `${folder}/${file.name}` };
   });
+  // Çizgi çizimi (banka karakteri ya da bağlı çizim): yalnız çizimi olan karakter de boş inmesin.
+  const vectorKey = character.vector?.bankKey ?? (character.source.type === "bank" ? character.source.key : undefined);
+  const drawing = vectorKey ? await store().get(vectorKey) : null;
+  if (drawing) {
+    files.push({ name: `${folder}/${folder}.svg`, size: drawing.byteLength, date: new Date(character.updatedAt ?? 0), async *read() { yield drawing; } });
+  }
+  return { name: character.name, files };
 }
 
 /**
@@ -70,9 +77,10 @@ export async function GET(req: Request) {
     const found = !ID.test(value) ? undefined
       : type === "item" ? (items.has(value) ? [itemFile(items.get(value)!, items.get(value)!.title ?? items.get(value)!.prompt ?? value)] : undefined)
         : type === "video" ? await videoFile(value).then((file) => file && [file])
-          : type === "character" ? await characterFiles(value)
+          : type === "character" ? await characterFiles(value).then((result) => result && (result.files.length ? result.files : result.name))
             : undefined;
     if (!found) return textResponse(req, msg("api.zip.missing", { id }), 404);
+    if (typeof found === "string") return textResponse(req, msg("api.zip.noFiles", { name: found }), 404);
     entries.push(...found);
   }
   if (entries.length > ZIP_MAX_ENTRIES) return textResponse(req, msg("api.zip.tooMany", { max: ZIP_MAX_ENTRIES }), 400);

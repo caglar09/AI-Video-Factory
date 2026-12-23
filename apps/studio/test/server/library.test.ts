@@ -129,6 +129,25 @@ describe("Kütüphane 15 süzgeçleri ve birleşik sıra", () => {
     expect(pageRows(rows, "old", undefined).rows).toHaveLength(4);
   });
 
+  it("tarihsiz ve adsız satırlarla da imleç ilerler (eski banka karakteri: tarih yok)", () => {
+    const loose = [
+      ...Array.from({ length: 5 }, (_, i) => ({ uid: `character~b${i}`, at: "", title: "" })),
+      ...Array.from({ length: 3 }, (_, i) => ({ uid: `item${i}`, at: `2026-12-0${i + 1}`, title: `Çıktı ${i}` })),
+    ];
+    for (const sort of ["new", "old", "name"] as const) {
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 10; page++) {
+        const result = pageRows(loose, sort, cursor, 3);
+        seen.push(...result.rows.map((row) => row.uid));
+        if (!result.next) break;
+        cursor = result.next;
+      }
+      expect(seen.toSorted()).toEqual(loose.map((row) => row.uid).toSorted());
+    }
+    expect(cursorOf("new", { uid: "character~b0", at: "", title: "" })).toBe(":character~b0");
+  });
+
   it("Türkçe harfleri aramada eşler", () => {
     expect(searchText("IŞIK Işık")).toBe("işik işik");
   });

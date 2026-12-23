@@ -258,6 +258,19 @@ describe("GET /api/gallery/zip", () => {
     expect(text).toContain("Sadece konu.mp4");
     expect((await zip("ids=character~BÜYÜK")).status).toBe(404);
     expect((await zip("ids=character~Buyuk")).status).toBe(404);
+    // Yalnız çizgi çizimi olan banka karakteri çizimiyle iner; bağlı çizimi olan stüdyo karakteri resimlerinin yanında onu da alır.
+    expect(await (await zip(`ids=character~${bank}&check=1`)).json()).toEqual({ ok: true, files: 1, bytes: 6 });
+    expect(new TextDecoder().decode(new Uint8Array(await (await zip(`ids=character~${bank}`)).arrayBuffer()))).toContain("Kâtip/Kâtip.svg");
+    await characters.linkVector(slotted.id, "library/vector/character/0123456789abcdef0123456789abcdef.svg");
+    expect(await (await zip(`ids=character~${slotted.id}&check=1`)).json()).toMatchObject({ files: 2 });
+    // Hiç dosyası çıkmayan karakter (çizim dosyası kayıp, resim yok) düz cümleyle durur; denetim de söyler.
+    const empty = await characters.create({ name: "Dosyasız", description: "", referenceItemIds: [] });
+    await characters.linkVector(empty.id, "library/vector/character/ffffffffffffffffffffffffffffffff.svg");
+    for (const query of [`ids=character~${empty.id}`, `ids=${bare.id},character~${empty.id}&check=1`]) {
+      const refused = await zip(query);
+      expect(refused.status).toBe(404);
+      expect(await refused.text()).toBe("Dosyasız için indirilecek dosya yok");
+    }
     await server.repo().save({ id: "ep-dosyasiz", createdAt: "2026-12-05T10:00:00.000Z", input: INPUT, done: { render: "t" }, agentCostUsd: 0, render: { at: "2026-12-06T10:00:00.000Z", path: join(root, "yok.mp4") } } as EpisodeState);
     expect((await zip("ids=video~ep-dosyasiz")).status).toBe(404);
     // Denetimden sonra resim kaybolursa akış hatayla kesilir (yarım ZIP düzgün dosya gibi görünmez).
