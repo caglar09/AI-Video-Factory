@@ -5,9 +5,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => <a href={href} {...rest}>{children}</a> }));
-vi.mock("../../src/app/episodes/[id]/research-panel", () => ({ ResearchPanel: ({ onRewrite }: { onRewrite?: () => void }) => <button type="button" data-research="" onClick={onRewrite}>research</button> }));
 vi.mock("../../src/app/episodes/[id]/voice-audit-card", () => ({ VoiceAuditCard: () => <div data-voice-audit="" /> }));
-vi.mock("../../src/app/episodes/[id]/pronunciation-panel", () => ({ PronunciationPanel: () => <div data-pronunciation="" /> }));
 
 import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import { languageName, ScriptStop } from "../../src/app/videos/[id]/script-stop.tsx";
@@ -20,12 +18,18 @@ const script = { scenes: [scene("s1", "Bir zamanlar kahve yasaktı."), scene("s2
 const story = { title: "Kahve Yasağı", logline: "Kahvenin yasaklandığı yıllar.", premise: "", hook: "Bir fincan yüzünden.", beats: [] };
 const voice = (durationMs: number) => ({ key: "assets/v.mp3", mimeType: "audio/mpeg", durationMs, words: [], estimatedTiming: false, status: "done" as const, log: [], startedAt: "x" });
 
+// Satırın altındaki okunuş ve dayanaklar ayrı testlerdedir; burada yalnız "yeniden yaz" bağlantısı için alıntılı bir kaynak döner.
+const RESEARCH = { revision: 1, sources: [{ id: "k1", title: "K", url: "https://example.org/k", publisher: "", date: "", excerpt: "Alıntı", locator: "" }], claims: [] };
+const grounds = (url: string) => (url.endsWith("/research") ? json(RESEARCH) : json({ error: "yok" }, 404));
+const rewriteName = () => tr("video-stops.sources.rewrite");
+
 type EditBody = Record<string, unknown>;
 const WRITTEN = { style: "x", story: "x", script: "x" } as EpisodeState["done"];
 /** Önizleme cevabına sunucudaki metni (`before`) ekler; handler başkasını verebilir. */
 function mockEdits(handler: (body: EditBody) => Response = (body) => json(body.type === "preview" ? { changed: true, after: String(body.narration), fingerprint: "fp" } : { fingerprint: "ufp" })) {
   const bodies: EditBody[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (!init?.method) return grounds(url);
     expect(url).toBe(`/api/episodes/${ID}/edits`);
     const body = JSON.parse(String(init!.body)) as EditBody;
     bodies.push(body);
@@ -47,7 +51,10 @@ const click = async (el: Element) => act(async () => void fireEvent.click(el));
 const box = (n: number) => screen.getByRole("textbox", { name: tr("video-stops.script.scene", { n }) }) as HTMLTextAreaElement;
 const type = (el: HTMLTextAreaElement, value: string) => act(async () => void fireEvent.change(el, { target: { value } }));
 
-beforeEach(() => { window.confirm = vi.fn(() => true); });
+beforeEach(() => {
+  window.confirm = vi.fn(() => true);
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => grounds(url)));
+});
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -80,7 +87,7 @@ describe("ScriptStop: scenes", () => {
     show({ script: undefined, story: undefined }, {}, { busy: true });
     expect(screen.getByText(tr("video-stops.script.writing"))).toBeTruthy();
     expect(screen.queryByRole("button", { name: tr("video-stops.script.approve") })).toBeNull();
-    expect(document.querySelector("[data-research]")).toBeNull();
+    expect(screen.queryByRole("button", { name: rewriteName() })).toBeNull();
     cleanup();
     show({ script: undefined });
     expect(screen.getByText(tr("video-stops.script.none"))).toBeTruthy();
@@ -284,7 +291,8 @@ describe("ScriptStop: approve and unsaved text", () => {
   it("shows the approved card, goes to cast and can reopen the script", async () => {
     const { act: send } = show({ approvals: { script: "x" } });
     expect(screen.getByRole("heading", { name: tr("video-stops.script.lockedTitle") })).toBeTruthy();
-    expect(box(1).disabled).toBe(true);
+    // Onaylı metin değişmez ama kelime seçilebilir (okunuş ve dayanak).
+    expect(box(1).readOnly).toBe(true);
     expect(screen.getByRole("link", { name: tr("video-stops.script.toCast") }).getAttribute("href")).toBe(`/videos/${ID}/cast`);
     expect(screen.queryByRole("textbox", { name: tr("video-stops.script.noteLabel") })).toBeNull();
     await click(screen.getByRole("button", { name: tr("video-stops.script.reopen") }));
@@ -424,20 +432,20 @@ describe("ScriptStop: note, voice and language", () => {
   });
 
   it("asks before rewriting from the sources when approvals or hand edits would go", async () => {
-    const sources = () => document.querySelector("[data-research]")!;
+    const sources = async () => screen.findByRole("button", { name: rewriteName() });
     // Bitmiş video: onaylar ve ücretli adımlar gideceği için önce sorar.
     const finished = show({ approvals: { script: "x", concept: "x", preview: "x" }, done: { cast: "x", render: "x" } as EpisodeState["done"] }, {}, { result: false });
-    await click(sources());
+    await click(await sources());
     expect(screen.getByRole("dialog", { name: tr("video-stops.confirm.sourcesTitle") })).toBeTruthy();
     expect(screen.getByText(tr("video-stops.confirm.approvals"))).toBeTruthy();
     await click(screen.getByRole("button", { name: tr("video-stops.confirm.no") }));
     expect(finished.act).not.toHaveBeenCalled();
-    await click(sources());
+    await click(await sources());
     await click(screen.getByRole("button", { name: tr("video-stops.confirm.yes") }));
     expect(finished.act).toHaveBeenCalledExactlyOnceWith({ type: "rewrite-script" });
     cleanup();
     const edited = show({ narrationEdit: { id: "e", at: "x", count: 2 } });
-    await click(sources());
+    await click(await sources());
     expect(screen.getByText(tr("video-stops.confirm.edits", { n: 2 }))).toBeTruthy();
     expect(screen.queryByText(tr("video-stops.confirm.approvals"))).toBeNull();
     await click(screen.getByRole("button", { name: tr("video-stops.confirm.yes") }));
@@ -459,10 +467,11 @@ describe("ScriptStop: note, voice and language", () => {
   it("passes the research rewrite on and writes in English", async () => {
     const { act: send } = show({}, {}, { locale: "en" });
     expect(screen.getByRole("button", { name: en("video-stops.script.approve") })).toBeTruthy();
-    await click(document.querySelector("[data-research]")!);
+    await click(await screen.findByRole("button", { name: en("video-stops.sources.rewrite") }));
     expect(send).toHaveBeenCalledWith({ type: "rewrite-script" });
     cleanup();
     show({ story: undefined });
-    expect(document.querySelector("[data-research]")!.getAttribute("onclick")).toBeNull();
+    await act(async () => undefined);
+    expect(screen.queryByRole("button", { name: rewriteName() })).toBeNull();
   });
 });

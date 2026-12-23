@@ -134,6 +134,8 @@ function split(token: string): { lead: string; core: string; tail: string } {
 export interface SayGroup {
   written: string[];
   spoken: string[];
+  /** Sözlükten eşleştiyse kuralın yazılışı. */
+  term?: string;
 }
 
 export interface SayPlan {
@@ -188,11 +190,26 @@ export function sayPlan(text: string, terms: Record<string, string>, lang = ""):
     const expanded = lang === "tr" && /^\p{Lu}{2,6}$/u.test(first.core) && /\s/.test(hit.spoken);
     const tail = expanded ? last.tail.replace(/^(['’])(\p{L}+)/u, (_all, mark: string, suffix: string) => mark + attachSuffix(hit.spoken, suffix)) : last.tail;
     const spoken = `${first.lead}${hit.spoken}${tail}`.split(/\s+/);
-    groups.push({ written, spoken });
+    groups.push({ written, spoken, term: hit.written });
     used[hit.written] = hit.spoken;
     i += hit.parts.length;
   }
   return { spoken: groups.flatMap((g) => g.spoken).join(" "), groups, used };
+}
+
+/**
+ * Senaryo satırındaki "Okunuş": metinde yazılışından farklı okunacak kelimeler (sözlük, sayı, kısaltma) ve "aynen okunsun"
+ * diye kural yazılmış olanlar; metindeki sırayla, her biri bir kez. Ek ve noktalama kelimeye sayılmaz.
+ */
+export function readsAs(text: string, terms: Record<string, string>, lang = ""): { written: string; spoken: string }[] {
+  const plan = sayPlan(text, terms, lang), found = new Map<string, { written: string; spoken: string }>();
+  for (const group of plan.groups) {
+    const written = group.term ?? split(group.written.join(" ")).core;
+    const spoken = group.term ? plan.used[group.term]! : split(group.spoken.join(" ")).core;
+    if (!group.term && group.spoken.join(" ") === group.written.join(" ")) continue;
+    if (!found.has(written.toLowerCase())) found.set(written.toLowerCase(), { written, spoken });
+  }
+  return [...found.values()];
 }
 
 /**

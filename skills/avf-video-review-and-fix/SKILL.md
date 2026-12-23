@@ -8,7 +8,7 @@ description: Inspect, approve, repair, re-render and publish an AI Video Factory
 Open `/videos/<id>`. The **next-action panel** above the stage rail says what is waiting. The stops are Script, Cast, Preview and Done; *Details and log* holds cost, time and activity.
 
 ## Script stop
-- Edit each scene's narration (editor per scene; *undo narration edit* exists). Toggle research sources; *Rewrite with sources* re-writes the script from collected claims (Claude usage, reopens approvals).
+- Edit each scene's narration (editor per scene; *undo narration edit* exists). Press a scene row for its *Source* card (paste a link, *Add*; a changed sentence turns it yellow); *Rewrite from sources* re-writes the script from them (Claude usage, reopens approvals).
 - *Generate script* if none; *Script OK → Go to concept* approves; *Revoke approval* reopens.
 - Footage and film episodes show their own edit/treatment here (see `avf-footage-youtube-film`).
 
@@ -47,7 +47,7 @@ The same actions outside the browser: MCP `episode_redraw` (`note` or `moving`),
 | A drawing looks wrong or off-model | Cast stop → Reject and redraw with a note, then re-run; for a rendered video use the preview note box |
 | A shot is boring, empty or cut off | Preview stop → select the shot → note about staging → *Redraw this shot* |
 | Narration wording or facts | Script stop edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
-| Wrong pronunciation | Pronunciation panel (pronunciation dictionary) then re-run voice |
+| Wrong pronunciation | Script stop: the *Reads as* line under the scene (or select the word, *Fix how it's read*), *Save*, then *Redo the voice* |
 | Subtitles/music/sfx wrong | Done stop → Small change → Apply; free re-render |
 | Render died midway | `episode run <id>` again: finished chunks resume |
 | Need another style | Create a new episode in the same series; do not mutate a rendered one |

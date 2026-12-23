@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { LocalizedError, msg, PronunciationBook, PronunciationMutation, pronunciationTermKey } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
-import { LEXICON, sayPlan } from "./pronounce.ts";
+import { LEXICON, readsAs, sayPlan } from "./pronounce.ts";
 import { invalidateFrom, type EpisodeRepo } from "./actions.ts";
 import { episodeFingerprint } from "./editing.ts";
 import { acquireLock } from "./lock.ts";
@@ -64,8 +64,11 @@ export function previewPronunciationImpact(state: EpisodeState, book: Pronunciat
 }
 export type PronunciationImpact = ReturnType<typeof previewPronunciationImpact>;
 export function pronunciationSettingsView(state: EpisodeState, book: PronunciationBook) {
-  const lang = pronunciationLanguage(state.input.lang);
-  return { lang, revision: book.revision, fingerprint: episodeFingerprint(state), effective: effectivePronunciations(state, book), shared: book.entries.filter((e) => e.lang === lang), overrides: state.pronunciationOverrides ?? {}, pending: state.pronunciationPlan ?? null };
+  const lang = pronunciationLanguage(state.input.lang), terms = pronunciationTerms(state, book);
+  // Senaryo satırları: sahne başına farklı okunacak kelimeler ve sesi eski okunuşla kalmış sahneler ("Sesi yenile").
+  const lines = Object.fromEntries((state.script?.scenes ?? []).map((scene) => [scene.id, readsAs(scene.narration, terms, lang)]));
+  const outdated = previewPronunciationImpact(state, book).scenes.filter((scene) => scene.status === "changed").map((scene) => scene.sceneId);
+  return { lang, lines, outdated, revision: book.revision, fingerprint: episodeFingerprint(state), effective: effectivePronunciations(state, book), shared: book.entries.filter((e) => e.lang === lang), overrides: state.pronunciationOverrides ?? {}, pending: state.pronunciationPlan ?? null };
 }
 type Repo = Pick<EpisodeRepo, "load" | "save">;
 export async function mutateEpisodePronunciation(opts: { id: string; store: AssetStore; repo: Repo; fingerprint: string; mutation: unknown }): Promise<void> {

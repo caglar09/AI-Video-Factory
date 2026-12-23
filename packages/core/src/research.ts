@@ -46,6 +46,13 @@ export type ResearchContext = {
 export const ResearchMutation = z.discriminatedUnion("type", [
   z.object({ type: z.literal("put-source"), source: ResearchSourceInput }),
   z.object({ type: z.literal("put-claim"), claim: ResearchClaimInput }),
+  // Senaryo satırındaki "Adres yapıştır": kaynak ve iddia tek işlemde yazılır; adresin içeriği okunmaz.
+  z.object({
+    type: z.literal("add-link"), sceneId: ResearchClaimInput.shape.sceneId, quote: ResearchClaimInput.shape.quote, url: EvidenceUrl,
+    title: z.string().trim().max(300).default(""), publisher: ResearchSourceInput.shape.publisher, date: ResearchSourceInput.shape.date,
+    excerpt: ResearchSourceInput.shape.excerpt, locator: ResearchSourceInput.shape.locator,
+    kind: ClaimKind.default("fact"), relation: EvidenceRelation.default("supports"),
+  }),
   z.object({ type: z.literal("review-claim"), claimId: id, fingerprint: z.string().regex(/^[a-f0-9]{64}$/), status: ClaimDecision }),
 ]);
 export type ResearchMutation = z.infer<typeof ResearchMutation>;
