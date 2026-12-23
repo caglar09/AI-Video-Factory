@@ -355,6 +355,7 @@ export function setMotion(state: EpisodeState, motionMode: MotionMode, aiClipRat
   const wasVector = state.input.motionMode === "vector";
   if (wasVector !== (motionMode === "vector") && state.concept) {
     delete state.concept;
+    delete state.castDraw;
     invalidateFrom(state, "concept");
   }
   state.input.motionMode = motionMode;

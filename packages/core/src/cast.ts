@@ -19,6 +19,19 @@ export function isCastProp(
   return /^c\d+$/.test(id) || Boolean(state.added?.some((a) => a.id === id));
 }
 
+/**
+ * Yapımcının eklediklerinden kadroda hâlâ kendi kimliğiyle duranlar. Casting aynı adı kendisi yazdıysa eklenen kimlik
+ * listeye dönmez: o kimlik yönetmene zorunlu verilmez ve "hiç görünmüyor" sayılmaz.
+ */
+export function presentAdded<T extends { id: string }>(state: {
+  added?: readonly T[];
+  cast?: { characters: readonly { id: string }[]; locations: readonly { id: string }[] };
+  vectorProps?: Record<string, unknown>;
+}): T[] {
+  const ids = new Set([...(state.cast?.characters ?? []), ...(state.cast?.locations ?? [])].map((e) => e.id).concat(Object.keys(state.vectorProps ?? {})));
+  return (state.added ?? []).filter((a) => ids.has(a.id));
+}
+
 const fold = (text: string) => text.toLocaleLowerCase("tr").replaceAll("ı", "i").replaceAll("İ", "i");
 
 /** Ad (ya da adın üç harften uzun bir sözcüğü) metinde geçiyor mu; Türkçe ekler sözcüğün devamı sayılır. */

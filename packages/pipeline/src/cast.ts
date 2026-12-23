@@ -1,4 +1,4 @@
-import { CAST_ADD_KINDS, CAST_DESCRIPTION_MAX, CAST_NAME_MAX, isCastProp, LocalizedError, msg, scenesNaming, VectorAssetMeta, type CastAddKind } from "@ys/core";
+import { CAST_ADD_KINDS, CAST_DESCRIPTION_MAX, CAST_NAME_MAX, isCastProp, LocalizedError, msg, presentAdded, scenesNaming, VectorAssetMeta, type CastAddKind } from "@ys/core";
 import { getJson, type AssetStore } from "@ys/storage";
 import { invalidateFrom, rejectAsset, reuseCharacter } from "./actions.ts";
 import { libraryIdOf } from "./library.ts";
@@ -168,6 +168,7 @@ async function addSaved(store: AssetStore, state: EpisodeState, input: Extract<N
   const card = input.card;
   if (!card) throw new LocalizedError(msg("api.cast.invalid"));
   assertNewName(state, card.name);
+  assertFreeCard(state, card);
   const entry: AddedCast = { id, kind: "person", name: card.name, description: [card.description, ...card.distinctive].filter(Boolean).join(". "), sceneId: requiredScene(state, card.name), characterId: card.id };
   placeAdded(state, entry);
   state.added = [...(state.added ?? []), entry];
@@ -179,10 +180,15 @@ async function addSaved(store: AssetStore, state: EpisodeState, input: Extract<N
 export function useCard(state: EpisodeState, castId: string, card: CastCard): void {
   assertCastOpen(state);
   if (vectorMode(state) || !state.cast!.characters.some((c) => c.id === castId)) throw new LocalizedError(msg("err.action.notInCast", { id: castId }));
+  assertFreeCard(state, card, castId);
+  assignCard(state, castId, card);
+}
+
+/** Bir kimlik kartı kadroda tek üyeye bağlanır. */
+function assertFreeCard(state: EpisodeState, card: CastCard, castId?: string): void {
   if (Object.entries(state.cardCast ?? {}).some(([id, character]) => character === card.id && id !== castId)) {
     throw new LocalizedError(msg("err.action.castDuplicate", { name: card.name }));
   }
-  assignCard(state, castId, card);
 }
 
 function assignCard(state: EpisodeState, castId: string, card: CastCard): void {
@@ -200,6 +206,8 @@ export function reapplyAdded(state: EpisodeState): void {
   for (const entry of state.added ?? []) {
     const taken = [...state.cast!.characters, ...state.cast!.locations].some((e) => e.name.toLocaleLowerCase("tr") === entry.name.toLocaleLowerCase("tr"));
     if (taken) continue;
+    // Senaryo değişmiş olabilir: zorunlu sahne yeni metinden bulunur.
+    entry.sceneId = requiredScene(state, entry.name);
     placeAdded(state, entry);
     if (entry.characterId) state.cardCast = { ...state.cardCast, [entry.id]: entry.characterId };
   }
@@ -207,5 +215,5 @@ export function reapplyAdded(state: EpisodeState): void {
 
 /** Bu sahnede mutlaka görünmesi istenen, yapımcının eklediği üyeler. */
 export function requiredIn(state: EpisodeState, sceneId: string): { id: string; name: string }[] {
-  return (state.added ?? []).filter((a) => a.sceneId === sceneId).map(({ id, name }) => ({ id, name }));
+  return presentAdded(state).filter((a) => a.sceneId === sceneId).map(({ id, name }) => ({ id, name }));
 }

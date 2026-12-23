@@ -77,6 +77,26 @@ describe("redraw-cast", () => {
   });
 });
 
+describe("eklenenlerin izi", () => {
+  const card = (id: string): CastCard => ({ ...CARD, id });
+
+  it("aynı kimlik kartı ikinci bir üye olarak eklenemez", async () => {
+    const s = raster({ cardCast: { [c1]: "ch1" } });
+    await expect(addCast(new MemStore(), s, { kind: "character", card: card("ch1") })).rejects.toThrow("zaten var");
+    expect(s.added).toBeUndefined();
+  });
+
+  it("casting aynı adı kendisi yazdıysa eklenen kimlik zorunlu sayılmaz; kalan eklemenin sahnesi yeni metinden bulunur", () => {
+    const s = state({ added: [
+      { id: "u1", kind: "person", name: CAST.characters[0]!.name, description: "d", sceneId: "s1" },
+      { id: "u2", kind: "person", name: "Nadia", description: "d", sceneId: "eski" },
+    ] });
+    reapplyAdded(s);
+    expect(requiredIn(s, "s1")).toEqual([]);
+    expect(requiredIn(s, "s2")).toEqual([{ id: "u2", name: "Nadia" }]);
+  });
+});
+
 describe("add-cast", () => {
   const store = new MemStore();
 
@@ -170,11 +190,12 @@ describe("add-cast", () => {
       { id: "s1-sh2", sceneId: "s1", startMs: 1, endMs: 2, characterIds: ["u3"] },
       { id: "s1-sh3", sceneId: "s1", startMs: 2, endMs: 3, locationId: "l9", vector: { layers: [] } },
     ];
-    const view = await fixesView(state({ added, shots: shots as never }), new MemStore());
+    const cast = { characters: added.map((a) => ({ ...CAST.characters[0]!, id: a.id, name: a.name })), locations: [] };
+    const view = await fixesView(state({ added, cast, shots: shots as never }), new MemStore());
     expect(view.fixes.filter((f) => f.id.startsWith("added:"))).toEqual([
       { id: "added:u4", atMs: 0, action: "none", severity: "minor", reasons: [{ code: "never_seen", source: "bar", detail: "ad-u4" }] },
     ]);
-    expect((await fixesView(state({ added }), new MemStore())).fixes).toEqual([]);
+    expect((await fixesView(state({ added, cast }), new MemStore())).fixes).toEqual([]);
   });
 });
 

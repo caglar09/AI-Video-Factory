@@ -3,7 +3,7 @@
  * ses), taslak ve render sonrası kare incelemesi, kare denetimi ve 8 barajı çekime göre birleştirilir. Aynı çekim bir kez
  * görünür. Eski `quality` uçları değişmez; bu yalnız okur ve barajı etkilemez.
  */
-import { baseBackgroundId } from "@ys/core";
+import { baseBackgroundId, presentAdded } from "@ys/core";
 import { shotPasses } from "@ys/core/rules";
 import type { AssetStore } from "@ys/storage";
 import { estimateEpisode, type EstimateContext } from "./estimate.ts";
@@ -130,7 +130,7 @@ export async function fixesView(state: EpisodeState, store: AssetStore): Promise
   }
 
   // --- yapımcının kadroya eklediği ama hiçbir çekimde görünmeyen üyeler
-  for (const entry of shots.length ? (state.added ?? []) : []) {
+  for (const entry of shots.length ? presentAdded(state) : []) {
     const seen = shots.some((s) =>
       s.vector
         ? baseBackgroundId(s.vector.background ?? "") === entry.id || s.vector.layers.some((l) => l.asset === entry.id)

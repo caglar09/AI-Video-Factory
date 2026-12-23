@@ -681,6 +681,38 @@ describe("kadro durağında tek üye (görsel model)", () => {
     expect(after.castDraw).toBeUndefined();
   });
 
+  it("ücret onayı yeniden çizimi durdurunca öbür seçimler kaybolmaz; onaydan sonra yalnız o üye çizilir", async () => {
+    const h = harness();
+    images(h);
+    const state = seeded();
+    await redrawCast(h.store, state, "c1");
+    const id = await h.seed(state);
+    h.gateway.generate.mockRejectedValueOnce(new CostApprovalRequiredError("img:paid", "t2i", 200_000, 0));
+    h.gateway.generate.mockRejectedValueOnce(new CostApprovalRequiredError("img:paid", "t2i", 200_000, 0));
+    h.gateway.generate.mockRejectedValueOnce(new CostApprovalRequiredError("img:paid", "t2i", 200_000, 0));
+    const waiting = await h.pipeline.run(id, { until: "concept" });
+    expect(waiting.waitingFor).toBe("cost");
+    expect(waiting.concept!.selected).toEqual({ l1: chosen("l1") });
+    const after = await h.pipeline.run(id, { until: "concept" });
+    expect(after.concept!.selected.l1).toEqual(chosen("l1"));
+    expect(after.concept!.selected.c1).toEqual({ key: "assets/c1-1011.png", mimeType: "image/png" });
+  });
+
+  it.each(["concept", "cast"] as const)("yarım kalan tek üye isteği %s yeniden çalışınca konsepti daraltmaz", async (only) => {
+    const h = harness();
+    images(h);
+    onAgent("castingDirector", () => structuredClone(CAST));
+    const state = seeded();
+    await redrawCast(h.store, state, "c1");
+    const id = await h.seed(state);
+    const after = await h.pipeline.run(id, { only });
+    expect(after.castDraw).toBeUndefined();
+    if (only === "concept") {
+      // Yeni tur herkesi çizer; yeniden çizdirilen üye de yeni seed alır.
+      expect(h.gateway.generate.mock.calls.map((c) => c[0].seed).sort((a, b) => a! - b!)).toEqual([11, 12, 11011, 11012, 11013]);
+    }
+  });
+
   it("eklenen yer iki adayla çizilir", async () => {
     const h = harness();
     images(h);
@@ -1691,7 +1723,7 @@ describe("kadroya eklenenler (F18)", () => {
   it("yönetmene sahnesinde göstermesi zorunlu üyeler verilir", async () => {
     const h = harness();
     onAgent("director", () => ({ scenes: [] }));
-    const id = await h.seed(makeState({}, { script: SCRIPT, style: STYLE, cast: CAST, added, voice: { s1: voiceOf("s1"), s2: voiceOf("s2") } }));
+    const id = await h.seed(makeState({}, { script: SCRIPT, style: STYLE, cast: { ...CAST, characters: [...CAST.characters, { ...CAST.characters[0]!, id: "u1", name: "Nadia" }] }, added, voice: { s1: voiceOf("s1"), s2: voiceOf("s2") } }));
     await h.pipeline.run(id, { only: "shots" }).catch(() => undefined);
     expect(callsOf("director").at(-1)!.args[3]).toMatchObject({ required: [{ id: "u1", name: "Nadia", sceneId: "s1" }] });
   });

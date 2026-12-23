@@ -3465,6 +3465,8 @@ export class EpisodePipeline {
         this.addBankCast(state, bank);
       }
       if (!vector) this.addCardCast(state, cards);
+      // Kadro yeniden kuruldu: eski tek üye isteği konsepti tek üyeye daraltmasın.
+      delete state.castDraw;
       // Yapımcının kadro durağında eklediği kişi, yer ve eşyalar yeni kadroda da durur.
       reapplyAdded(state);
       this.log(msg("log.cast.done", { characters: state.cast.characters.length, locations: state.cast.locations.length }));
@@ -3473,6 +3475,8 @@ export class EpisodePipeline {
     concept: async (state, opts) => {
       const { cast } = state;
       if (!cast) throw new LocalizedError(msg("err.missing", { what: "cast" }));
+      // "Yeni adaylar üret" herkesi kapsar: yarım kalmış bir tek üye isteği onu daraltmasın.
+      if (opts.only === "concept") delete state.castDraw;
       if (motionModeOf(state.input) === "vector") return this.vectorConcept(state, opts.only === "concept");
       const previous = state.concept;
       // "Yeni adaylar üret" yeni tur açar: farklı seed → önbellek aynı görselleri döndürmez. Hata sonrası devam ise aynı
@@ -3482,9 +3486,11 @@ export class EpisodePipeline {
       // Kadro durağında tek üye istendiyse yalnız o çizilir; öbür seçimler ve adaylar durur.
       const draw = state.castDraw;
       const wanted = (id: string) => !draw?.only || draw.id === id;
-      const seed = (id: string, n: number) => (state.castRounds?.[id] ? 1000 + state.castRounds[id] * 10 : round * 10) + n;
+      // Yeniden çizdirilmiş üye de yeni turda yeni seed alır (yoksa önbellek aynı görselleri döndürür).
+      const seed = (id: string, n: number) => (state.castRounds?.[id] ? round * 10_000 + 1000 + state.castRounds[id] * 10 : round * 10) + n;
       const note = (id: string) => (draw?.id === id && draw.note ? `. Producer note: ${draw.note}` : "");
-      state.concept = { candidates: {}, selected: {}, round };
+      // Seçimler baştan korunur: ücret onayı ya da hata aşamayı yarıda keserse öbür üyelerin seçimi kaybolmasın.
+      state.concept = { candidates: {}, selected: { ...previous?.selected }, round };
       const concept = state.concept;
       if (regenerate) {
         // Önceki tur seçimi yeni turda da ilk aday olarak kalır (beğenilen görsel kaybolmasın).
