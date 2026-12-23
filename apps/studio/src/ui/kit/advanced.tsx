@@ -30,6 +30,7 @@ export function GelismisBolum({ label, summary, children, defaultOpen = false, o
     <div data-part={part} className={`flex flex-col border-t border-kit-line ${shown ? "gap-3.5 pt-3.5" : "pt-1.5"}`}>
       <button
         type="button"
+        aria-label={label ?? t("tools.advanced")}
         aria-expanded={shown}
         aria-controls={id}
         onClick={toggle}

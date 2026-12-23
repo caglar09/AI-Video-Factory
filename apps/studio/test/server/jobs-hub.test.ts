@@ -94,6 +94,9 @@ describe("jobs hub", () => {
     expect(hub.items.find((item) => item.id === stalled.id)).toMatchObject({ title: "Evliya", status: "stalled", projectName: "Hub", href: `/projects/${project.id}/works/${stalled.id}?detail=1`, logHref: `/projects/${project.id}/works/${stalled.id}?detail=1` });
     expect(hub.items.find((item) => item.id === stalled.id)!.activity).toHaveLength(12);
     expect(hub.items.find((item) => item.id === failed.id)).toMatchObject({ status: "error", error: expect.any(String) });
+    expect(hub.items.find((item) => item.id === failed.id)?.failureByLocale).toMatchObject({
+      tr: { error: "Üretim yarıda kaldı" }, en: { error: "Generate stopped halfway" },
+    });
     expect(hub.items.find((item) => item.id === loose.id)).not.toHaveProperty("projectName");
     expect(hub.items.find((item) => item.id === "ep-free")).toMatchObject({ kind: "video", status: "waiting", gate: "script", href: "/videos/ep-free", logHref: "/videos/ep-free/details", activity: [] });
     expect(hub.items.find((item) => item.id === "ep-new")).toMatchObject({ status: "draft", draftReason: "notStarted" });

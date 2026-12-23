@@ -81,6 +81,13 @@ describe("UstMenu", () => {
     renderIn(<UstMenu />);
     expect(document.querySelector('[data-part="ust-menu"]')?.className).toContain("after:w-8");
   });
+  it("sola kırpılan menüde kaydırınca sol kenar gölgesini gösterir", () => {
+    renderIn(<UstMenu />);
+    const header = document.querySelector('[data-part="ust-menu"]')!;
+    Object.defineProperty(header, "scrollLeft", { configurable: true, value: 20 });
+    fireEvent.scroll(header);
+    expect(header.className).toContain("before:w-8");
+  });
 
   it("etkin sayfayı ve yalnız sıfırdan büyük rozetleri gösterir", () => {
     renderIn(<UstMenu active="jobs" counts={{ running: 1, waiting: 0, failed: 2 }} />);

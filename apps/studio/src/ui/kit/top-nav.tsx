@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../app/locale-provider";
 import { LOCALE_COOKIE, LOCALES, type Locale } from "../../lib/i18n";
 import { jobHref } from "../../lib/routes";
@@ -30,13 +31,23 @@ const box = (on: boolean) => `rounded-lg border ${on ? "border-kit-line bg-kit-f
 export function UstMenu({ active, counts, update = false }: { active?: NavId; counts?: JobCounts; update?: boolean }) {
   const { t, locale } = useI18n();
   const router = useRouter();
+  const header = useRef<HTMLElement>(null);
+  const [leftFade, setLeftFade] = useState(false);
+  useEffect(() => {
+    const element = header.current;
+    if (!element) return;
+    const updateFade = () => setLeftFade(element.scrollLeft > 0);
+    element.addEventListener("scroll", updateFade, { passive: true });
+    updateFade();
+    return () => element.removeEventListener("scroll", updateFade);
+  }, []);
   const choose = (next: Locale) => {
     document.cookie = `${LOCALE_COOKIE}=${next}; path=/; max-age=31536000; samesite=lax`;
     router.refresh();
   };
   const badges = BADGES.filter(({ group }) => (counts?.[group] ?? 0) > 0);
   return (
-    <header data-part="ust-menu" className="relative flex items-center gap-6 overflow-x-auto whitespace-nowrap border-b border-kit-line bg-kit-ground px-5 py-2.5 text-kit text-kit-text after:pointer-events-none after:absolute after:right-0 after:top-0 after:h-full after:w-8 after:bg-gradient-to-l after:from-kit-ground after:to-transparent after:content-['']">
+    <header ref={header} data-part="ust-menu" className={`relative flex items-center gap-6 overflow-x-auto whitespace-nowrap border-b border-kit-line bg-kit-ground px-5 py-2.5 text-kit text-kit-text after:pointer-events-none after:absolute after:right-0 after:top-0 after:h-full after:w-8 after:bg-gradient-to-l after:from-kit-ground after:to-transparent after:content-[''] ${leftFade ? "before:pointer-events-none before:absolute before:left-0 before:top-0 before:h-full before:w-8 before:bg-gradient-to-r before:from-kit-ground before:to-transparent before:content-['']" : ""}`}>
       <Link href="/" className="kit-focus flex shrink-0 items-center gap-2 rounded text-base/5 font-semibold">
         <span aria-hidden="true" className="size-3 rounded-full bg-kit-accent" />
         {t("common.brand")}

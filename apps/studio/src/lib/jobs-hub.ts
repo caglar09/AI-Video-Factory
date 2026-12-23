@@ -215,8 +215,14 @@ async function failureOf(
 ) {
   // Okunamayan tek deneme dosyası bütün listeyi düşürmez: cümle yalnız kayıtlı hatadan kurulur.
   const attempts = await readAttempts(storage, attemptsKey(record)).catch(() => null);
-  const { sentence, action, button } = explainStoredFailure(failure, attempts, locale);
-  const detail = workErrorSummaryText(failure, locale);
-  const recipe = button === translator(locale)("job-failure.button.recipe");
-  return { error: sentence, ...(detail !== sentence ? { failureDetail: detail } : {}), failureAction: action, failureButton: button, ...(recipe ? { failureRecipe: true } : {}) };
+  const summarize = (language: Locale) => {
+    const { sentence, action, button } = explainStoredFailure(failure, attempts, language);
+    const detail = workErrorSummaryText(failure, language);
+    const recipe = button === translator(language)("job-failure.button.recipe");
+    return { error: sentence, ...(detail !== sentence ? { failureDetail: detail } : {}), failureAction: action, failureButton: button, ...(recipe ? { failureRecipe: true } : {}) };
+  };
+  const primary = summarize(locale);
+  const alternate = summarize(locale === "tr" ? "en" : "tr");
+  const byLocale = (view: ReturnType<typeof summarize>) => ({ error: view.error, ...(view.failureDetail ? { detail: view.failureDetail } : {}), ...(view.failureButton ? { button: view.failureButton } : {}) });
+  return { ...primary, failureByLocale: { [locale]: byLocale(primary), [locale === "tr" ? "en" : "tr"]: byLocale(alternate) } };
 }

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { firstJob, groupOf, rowLine, stageText, statusText, whenText } from "../../src/app/jobs/job-line.ts";
 import { waitingAction } from "../../src/app/jobs/job-detail.tsx";
 import { JobsView } from "../../src/app/jobs/jobs-view.tsx";
+import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import type { HubData, HubItem } from "../../src/lib/jobs-hub-types.ts";
 import { json, renderIn, tr } from "./fixtures.tsx";
 
@@ -38,6 +39,18 @@ const five = [
 ];
 
 describe("İşler", () => {
+  it("reformats the saved failure sentence when the UI language changes without reloading", async () => {
+    const failed = item("lang", { status: "error", cardState: "error", stage: "generate", error: "Üretim yarıda kaldı" });
+    failed.failureByLocale = { tr: { error: "Üretim yarıda kaldı" }, en: { error: "Generate stopped halfway" } };
+    vi.stubGlobal("fetch", serve([failed]));
+    const view = renderIn(<JobsView />);
+    await row("Job lang");
+    expect(screen.getAllByText("Üretim yarıda kaldı")).toHaveLength(2);
+    view.rerender(<LocaleProvider locale="en"><JobsView /></LocaleProvider>);
+    expect(await screen.findAllByText("Generate stopped halfway")).toHaveLength(2);
+    expect(screen.queryByText("Üretim yarıda kaldı")).toBeNull();
+  });
+
   it("shows the saved production error beside the short failure sentence", async () => {
     const game = item("atlas", { kind: "game-asset", status: "error", cardState: "error", error: "Üretim yarıda kaldı", failureDetail: "Atlas çıktısı bulunamadı" });
     vi.stubGlobal("fetch", serve([game]));

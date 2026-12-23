@@ -44,6 +44,13 @@ const result = () => screen.getByRole("dialog").querySelector("[data-part=deneme
 const alertText = () => box().getByRole("alert").textContent;
 
 describe("servis ekle", () => {
+  it("gives the Details disclosure an accessible name in English", async () => {
+    renderIn(<ConnectionsView initialConfig={snapshot()} initialAcp={[]} initialHealth={{}} />, "en");
+    fireEvent.click(screen.getByRole("button", { name: "Add a service" }));
+    await press(/^OpenAI/);
+    expect(box().getByRole("button", { name: "Details" }).getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("kurulu yerleşik servis ve başka sistemin sesi önerilmez", () => {
     show(snapshot({ flags: { ...snapshot().flags, platform: "linux" }, secrets: { ...snapshot().secrets, FAL_KEY: { configured: true, source: "panel" } } }));
     fireEvent.click(screen.getByRole("button", { name: "Servis ekle" }));

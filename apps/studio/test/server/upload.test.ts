@@ -114,5 +114,8 @@ describe("resim yükleme ucu", () => {
     // Footage ucunun kuralı değişmedi.
     expect(passed(call("/api/footage", "video/mp4"))).toBe(true);
     expect(call("/api/footage", "text/plain").status).toBe(415);
+    expect(proxy(new NextRequest("http://localhost:3100/videos/ep/bogus", { headers: { host: "localhost:3100" } })).status).toBe(404);
+    expect(passed(proxy(new NextRequest("http://localhost:3100/videos/ep/details", { headers: { host: "localhost:3100" } })))).toBe(true);
+    expect(passed(proxy(new NextRequest("http://localhost:3100/videos/ep/script", { headers: { host: "localhost:3100" } })))).toBe(true);
   });
 });

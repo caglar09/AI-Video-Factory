@@ -96,6 +96,8 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
   useVisiblePoll(load, item.status === "running", query);
 
   const card = cardOf(item);
+  const localizedFailure = item.failureByLocale?.[locale];
+  const failureDetail = localizedFailure?.detail ?? item.failureDetail;
   const broken = card === "error" || card === "stopped";
   // Karakter bankasına çizimin iş kaydı yoktur; videosu silinmiş iş de sürdürülemez.
   const resumable = broken && item.draftReason !== "videoMissing" && (item.kind === "video" ? Boolean(item.episodeId) : Boolean(item.projectId));
@@ -126,10 +128,10 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
 
   /** "Ne oldu?" kutusundaki tek bağlantı: hatayı düzelten ekran. */
   const fix = !broken ? undefined
-    : item.failureAction === "connections"
-      ? { label: item.failureButton ?? t("job-failure.button.connections"), href: failed?.providerId ? `${CONNECTIONS_HREF}?service=${encodeURIComponent(failed.providerId)}` : CONNECTIONS_HREF }
-      : item.failureAction === "models" ? { label: item.failureButton ?? t("job-failure.button.models"), href: TASK_MODELS_HREF }
-      : item.failureAction === "approve-cost" ? { label: item.failureButton ?? t("job-failure.button.limit"), href: item.href }
+      : item.failureAction === "connections"
+      ? { label: localizedFailure?.button ?? item.failureButton ?? t("job-failure.button.connections"), href: failed?.providerId ? `${CONNECTIONS_HREF}?service=${encodeURIComponent(failed.providerId)}` : CONNECTIONS_HREF }
+      : item.failureAction === "models" ? { label: localizedFailure?.button ?? item.failureButton ?? t("job-failure.button.models"), href: TASK_MODELS_HREF }
+      : item.failureAction === "approve-cost" ? { label: localizedFailure?.button ?? item.failureButton ?? t("job-failure.button.limit"), href: item.href }
       : undefined;
   const formHref = () => item.projectId ? tryAnotherModelHref({ id: item.id, kind: item.kind, projectId: item.projectId }) : toolHref(item.kind);
   // İçerik reddinde tarif değişir: videoda videonun kendi ekranında, ötekilerde girdileriyle açılan formda. Model listesi
@@ -154,7 +156,7 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
             ? <Dugme look="primary" size={48} href={item.href}>{retryLabel}</Dugme>
             : <Dugme look="primary" size={48} busy={busy} onClick={() => void resume()}>{retryLabel}</Dugme>)}
           {target && <OtherModel target={target} busy={busy} onPick={(choice) => void resume(choice)} />}
-          {otherHref && <Dugme size={48} href={otherHref}>{item.failureButton ?? t("job-failure.button.model")}</Dugme>}
+          {otherHref && <Dugme size={48} href={otherHref}>{localizedFailure?.button ?? item.failureButton ?? t("job-failure.button.model")}</Dugme>}
           {waiting && <Dugme look="primary" size={48} href={waiting.href}>{t(waiting.label)}</Dugme>}
           <Dugme look={card === "done" ? "primary" : "secondary"} size={48} href={item.href}>{t("jobs.view.openWork")}</Dugme>
         </div>
@@ -162,7 +164,7 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
         {broken && <div className="flex flex-col items-start gap-1.5 rounded-[14px] bg-kit-field p-4">
           <h3 className="text-[15px]/[22px] font-semibold">{t("jobs.view.what")}</h3>
           <p className="[overflow-wrap:anywhere]">{rowLine(item, t, locale)}</p>
-          {item.failureDetail && <p className="text-kit-soft [overflow-wrap:anywhere]">{t("jobs.view.failureDetail", { message: item.failureDetail })}</p>}
+          {failureDetail && <p className="text-kit-soft [overflow-wrap:anywhere]">{t("jobs.view.failureDetail", { message: failureDetail })}</p>}
           {card === "error" && failed?.message && <p className="text-kit-soft [overflow-wrap:anywhere]">{t("jobs.view.service", { message: failed.message })}</p>}
           {item.status === "stalled" && <p className="text-kit-soft">{t("jobs.hub.stalledHelp")}</p>}
           {fix && <Link href={fix.href} className="kit-focus mt-1.5 inline-flex min-h-11 items-center rounded font-medium text-kit-accent">{fix.label}</Link>}

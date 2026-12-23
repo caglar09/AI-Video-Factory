@@ -51,7 +51,7 @@ export function whenText(at: string, locale: Locale, now = new Date()): string {
 /** Listedeki satırın alt yazısı. Hata cümlesi Stüdyo kartındakiyle aynı alandan gelir. */
 export function rowLine(item: HubItem, t: Translate, locale: Locale): string {
   const card = cardOf(item);
-  if (card === "error") return item.error ?? t("jobs.hub.failed");
+  if (card === "error") return item.failureByLocale?.[locale]?.error ?? item.error ?? t("jobs.hub.failed");
   if (card === "waiting") return t((item.gate && WAITING[item.gate]) || "jobs.view.waiting.other");
   if (card === "done") return t("jobs.view.done", { kind: t(`work.kind.${item.kind}.title` as MessageKey), when: whenText(item.at, locale) });
   const stage = stageText(t, item.stage);
