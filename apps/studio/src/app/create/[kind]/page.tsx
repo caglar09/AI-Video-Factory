@@ -34,7 +34,7 @@ export default async function CreateKindPage({
   searchParams,
 }: {
   params: Promise<{ kind: string }>;
-  searchParams: Promise<{ series?: string; kind?: string; characterId?: string; project?: string; ref?: string; fromWork?: string }>;
+  searchParams: Promise<{ series?: string; kind?: string; characterId?: string; project?: string; ref?: string; fromWork?: string; photo?: string; name?: string; description?: string; role?: string; pack?: string; lineStyle?: string; reference?: string }>;
 }) {
   const { kind: rawKind } = await params;
   if (!Object.hasOwn(WORK_KINDS_BY_ID, rawKind)) notFound();
@@ -178,6 +178,10 @@ export default async function CreateKindPage({
           initialJob={getJob(CHARACTER_BANK_ID) ?? null}
           initialInput={sourceInput}
           initialProjectId={project}
+          photoId={query.photo || undefined}
+          initialKind={query.kind === "video" ? "video" : "identity"}
+          // Başarısız çizgi çiziminin bağlantısı formu aynı alanlarla açar (eski `/characters?kind=video&…`).
+          bankDraft={query.kind === "video" ? { name: query.name, description: query.description, role: query.role, pack: query.pack, lineStyle: query.lineStyle, reference: query.reference } : undefined}
         />
       </div>
     );
