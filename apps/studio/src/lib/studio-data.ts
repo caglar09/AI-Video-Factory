@@ -61,6 +61,7 @@ export async function loadStudioData(locale: Locale): Promise<{ projects: Studio
       name: project.name,
       ...(image ? { image } : {}),
       ...(defaults.stylePack ? { defaultStylePackId: defaults.stylePack } : {}),
+      ...(defaults.customStyleId ? { defaultCustomStyleId: defaults.customStyleId } : {}),
       ...(defaults.characterIds?.length ? { defaultCharacterIds: defaults.characterIds } : {}),
       ...(defaults.aspect ? { aspect: defaults.aspect } : {}),
       ...(defaults.lang ? { lang: defaults.lang } : {}),

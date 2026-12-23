@@ -436,7 +436,8 @@ async function inheritedDefaults(deps: Pick<CreateEpisodeDeps, "store" | "repo">
     aspect: project.aspect && series.aspect,
     look: project.look && series.look,
     motionMode: project.look && series.motionMode,
-    stylePack: project.stylePack && (stylePackOf(series.stylePack)?.id ?? project.stylePack),
+    stylePack: project.stylePack && (stylePackOf(series.stylePack)?.id ?? (series.customStyleId ? STYLE_CUSTOM : project.stylePack)),
+    customStyleId: project.stylePack ? (series.customStyleId ?? (stylePackOf(series.stylePack) ? undefined : project.customStyleId)) : undefined,
   };
 }
 
@@ -478,7 +479,8 @@ export async function createNormalEpisode(
   enforceMaxBudget(budget, options.maxBudgetUsd);
   const explicitMode = NORMAL_MODES.find((m) => m === body.motionMode);
   const stylePack = body.stylePack ?? defaults.stylePack;
-  const selectedStyle = body.customStyleId || stylePack === STYLE_CUSTOM ? STYLE_CUSTOM
+  const customStyleId = body.customStyleId ?? (body.stylePack === undefined ? defaults.customStyleId : undefined);
+  const selectedStyle = customStyleId || stylePack === STYLE_CUSTOM ? STYLE_CUSTOM
     : stylePackOf(typeof stylePack === "string" ? stylePack : undefined)?.id ?? STYLE_AUTO;
   // İstekte açıkça seçilen, gerçekçi olmayan paket: istenen görünümle çelişirse hata, yalnız projeden gelen görünümü ise geçersiz kılar.
   const flatPick = body.stylePack !== undefined && clashesWithRealistic(selectedStyle);
@@ -489,8 +491,8 @@ export async function createNormalEpisode(
   const motionMode = lookInput?.motionMode ?? explicitMode ?? "animated";
   const motionBrief = readMotionBrief(body.motionBrief, motionMode !== "vector");
   const lang = typeof body.lang === "string" && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(body.lang) ? body.lang : defaults.lang ?? "tr";
-  if (body.customStyleId !== undefined) {
-    if (typeof body.customStyleId !== "string" || !await loadCustomStyle(deps.store, body.customStyleId)) {
+  if (customStyleId !== undefined) {
+    if (typeof customStyleId !== "string" || !await loadCustomStyle(deps.store, customStyleId)) {
       throw new LocalizedError(msg("api.style.missing"));
     }
     if (body.presenter || (Array.isArray(body.bankCast) && body.bankCast.length)) {
@@ -521,7 +523,7 @@ export async function createNormalEpisode(
     ...(fallbackProviderIds.length ? { fallbackProviderIds } : {}),
     ...(agentModels ? { agentModels } : {}),
     voiceId: typeof body.voiceId === "string" ? body.voiceId || undefined : defaults.voiceId || undefined,
-    customStyleId: typeof body.customStyleId === "string" ? body.customStyleId : undefined,
+    customStyleId: typeof customStyleId === "string" ? customStyleId : undefined,
     styleHint: typeof body.styleHint === "string" ? body.styleHint.trim().slice(0, 300) || undefined : undefined,
     autoApprove: false,
     qa: lookInput?.qa ?? body.qa !== false,

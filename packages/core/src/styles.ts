@@ -1079,6 +1079,9 @@ export const STYLE_PACKS: readonly StylePack[] = [
 export const STYLE_PACK_IDS = STYLE_PACKS.map((p) => p.id);
 export const stylePackOf = (id: string | undefined): StylePack | undefined => STYLE_PACKS.find((p) => p.id === id);
 
+/** Proje varsayılanında kayıtlı kendi stilinin kimliği. */
+export const customStyleIdOf = (id: unknown): string | undefined => typeof id === "string" ? /^custom:([a-f0-9]{32})$/.exec(id)?.[1] : undefined;
+
 /** Paketin stil kitabı (sanat yönetmeni çıktısıyla aynı alanlar + paket kimliği ve tasarımcı notları). */
 export function styleFromPack(pack: StylePack) {
   const { artStyle, promptPrefix, negativeRules, palette, lighting, lensLanguage, designNotes } = pack;

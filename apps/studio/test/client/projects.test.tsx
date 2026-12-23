@@ -669,41 +669,49 @@ describe("ProjectActions (proje sayfası)", () => {
 });
 
 describe("ProjectDefaults", () => {
-  it("saves the optional style and character defaults and reports errors", async () => {
+  it("saves each change immediately and restores the previous value on error", async () => {
     const api = vi.fn(async () => json({ project: { id: "p1" } }));
     vi.stubGlobal("fetch", api);
     renderIn(<ProjectDefaults projectId="p1" stylePackId="flat-explainer" characterIds={["mira"]} characters={[{ id: "mira", name: "Mira" }]} />);
     const styleRow = within(screen.getByRole("group", { name: "Varsayılan stil" }));
-    expect(styleRow.getByText("Düz anlatım (explainer)")).toBeTruthy();
-    // Stil penceresinden "Stilsiz devam et": varsayılan stil kalkar.
     fireEvent.click(styleRow.getByRole("button", { name: "Değiştir" }));
-    expect(screen.getByRole("dialog", { name: "Projenin stilini seç" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Stilsiz devam et" }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify({ defaultStylePackId: null }) })));
     expect(styleRow.getByText("Stil yok")).toBeTruthy();
-    const characterSet = screen.getByLabelText("Varsayılan karakter seti") as HTMLSelectElement;
-    characterSet.options[0]!.selected = true;
-    fireEvent.change(characterSet);
-    fireEvent.click(styleRow.getByRole("button", { name: "Değiştir" }));
-    fireEvent.click(screen.getByRole("button", { name: "Düz anlatım (explainer)" }));
-    fireEvent.click(screen.getByRole("button", { name: "Bu stili kullan" }));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
-    expect(api).toHaveBeenCalledWith("/api/projects/p1", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ defaultStylePackId: "flat-explainer", defaultCharacterIds: ["mira"] }) }));
+    expect(screen.queryByRole("button", { name: "Kaydet" })).toBeNull();
     expect(screen.getByRole("status").textContent).toBe("Proje varsayılanları kaydedildi.");
-    fireEvent.click(styleRow.getByRole("button", { name: "Değiştir" }));
-    fireEvent.click(screen.getByRole("button", { name: "Stilsiz devam et" }));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
-    expect(api).toHaveBeenLastCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify({ defaultStylePackId: null, defaultCharacterIds: ["mira"] }) }));
-
+    const characterSet = screen.getByLabelText("Varsayılan karakter seti") as HTMLSelectElement;
+    characterSet.options[0]!.selected = false;
+    fireEvent.change(characterSet);
+    await waitFor(() => expect(api).toHaveBeenLastCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify({ defaultCharacterIds: [] }) })));
+    fireEvent.change(screen.getByLabelText("Dil"), { target: { value: "en" } });
+    await waitFor(() => expect(api).toHaveBeenLastCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify({ defaults: { lang: "en" } }) })));
     vi.stubGlobal("fetch", vi.fn(async () => json({ error: "offline" }, 500)));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
-    expect(screen.getByRole("status").textContent).toBe("offline");
-
+    fireEvent.change(screen.getByLabelText("Dil"), { target: { value: "tr" } });
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("offline"));
+    expect((screen.getByLabelText("Dil") as HTMLSelectElement).value).toBe("en");
     vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
-    expect(screen.getByRole("status").textContent).toBe("İşlem başarısız");
+    fireEvent.change(screen.getByLabelText("Dil"), { target: { value: "tr" } });
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("İşlem başarısız"));
     vi.stubGlobal("fetch", vi.fn(async () => { throw "offline"; }));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Kaydet" })));
-    expect(screen.getByRole("status").textContent).toBe("İşlem başarısız");
+    fireEvent.change(screen.getByLabelText("Dil"), { target: { value: "tr" } });
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("İşlem başarısız"));
+  });
+
+  it("serializes rapid changes and keeps the latest choice when an earlier save fails", async () => {
+    let finish!: (response: Response) => void;
+    const api = vi.fn().mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; })).mockImplementationOnce(async () => json({}));
+    vi.stubGlobal("fetch", api);
+    renderIn(<ProjectDefaults projectId="p1" characters={[]} />);
+    const lang = screen.getByLabelText("Dil") as HTMLSelectElement;
+    fireEvent.change(lang, { target: { value: "tr" } });
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    fireEvent.change(lang, { target: { value: "en" } });
+    expect(api).toHaveBeenCalledTimes(1);
+    await act(async () => finish(json({ error: "offline" }, 500)));
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+    expect(lang.value).toBe("en");
+    expect(api.mock.calls[1]![1].body).toBe(JSON.stringify({ defaults: { lang: "en" } }));
   });
 });
 

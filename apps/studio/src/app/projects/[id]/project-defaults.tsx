@@ -1,44 +1,66 @@
 "use client";
 
-import { useState } from "react";
-import { STYLE_AUTO } from "@ys/core/styles";
-import { StilSatiri, type StyleSamples } from "../../../ui/kit/style-picker";
+import { useRef, useState } from "react";
+import { customStyleIdOf, STYLE_AUTO, STYLE_CUSTOM } from "@ys/core/styles";
+import type { VideoProjectDefaults } from "@ys/core";
+import { VIDEO_LANGS } from "../../studio/video-values";
+import { VOICES } from "../../../lib/voices";
+import { StilSatiri, type CustomStyleOption, type StyleSamples } from "../../../ui/kit/style-picker";
 import { useI18n } from "../../locale-provider";
 
 interface Character { id: string; name: string }
+type Values = { style: string; characters: string[]; lang: string; voiceId: string; aspect: string; look: string };
+type Field = keyof Values;
 
-export function ProjectDefaults({ projectId, stylePackId, characterIds, characters, samples }: {
-  projectId: string; stylePackId?: string; characterIds?: string[]; characters: Character[]; samples?: StyleSamples;
+export function ProjectDefaults({ projectId, stylePackId, characterIds, characters, samples, defaults, customs }: {
+  projectId: string; stylePackId?: string; characterIds?: string[]; characters: Character[]; samples?: StyleSamples; defaults?: VideoProjectDefaults; customs?: readonly CustomStyleOption[];
 }) {
-  const { t } = useI18n();
-  const [style, setStyle] = useState(stylePackId ?? "");
-  const [selected, setSelected] = useState(characterIds ?? []);
+  const { t, locale } = useI18n();
+  const initial: Values = { style: stylePackId ?? "", characters: characterIds ?? [], lang: defaults?.lang ?? "", voiceId: defaults?.voiceId ?? "__unset", aspect: defaults?.aspect ?? "", look: defaults?.look ?? "" };
+  const [values, setValues] = useState(initial);
   const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
+  const current = useRef(initial);
+  const saved = useRef(initial);
+  const versions = useRef<Record<Field, number>>({ style: 0, characters: 0, lang: 0, voiceId: 0, aspect: 0, look: 0 });
+  const queue = useRef(Promise.resolve());
 
-  async function save() {
-    setBusy(true);
-    setMessage("");
-    try {
-      const response = await fetch(`/api/projects/${projectId}`, {
-        method: "PATCH", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ defaultStylePackId: style || null, defaultCharacterIds: selected }),
-      });
-      const body = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(body.error ?? t("common.actionFailed"));
-      setMessage(t("projects.defaults.saved"));
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("common.actionFailed"));
-    } finally { setBusy(false); }
+  function change<K extends Field>(field: K, value: Values[K]) {
+    const version = ++versions.current[field];
+    current.current = { ...current.current, [field]: value };
+    setValues(current.current);
+    setMessage(t("projects.defaults.saving"));
+    const body = field === "style" ? { defaultStylePackId: value || null }
+      : field === "characters" ? { defaultCharacterIds: value }
+        : { defaults: { [field]: value === "__unset" || (field !== "voiceId" && !value) ? null : value } };
+    // İstekler sırayla yazılır; eski yanıt, daha yeni seçimi geri alamaz.
+    queue.current = queue.current.then(async () => {
+      try {
+        const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+        const result = await response.json() as { error?: string };
+        if (!response.ok) throw new Error(result.error ?? t("common.actionFailed"));
+        saved.current = { ...saved.current, [field]: value };
+        if (versions.current[field] === version) setMessage(t("projects.defaults.saved"));
+      } catch (error) {
+        if (versions.current[field] === version) {
+          current.current = { ...current.current, [field]: saved.current[field] };
+          setValues(current.current);
+          setMessage(error instanceof Error ? error.message : t("common.actionFailed"));
+        }
+      }
+    });
   }
-
+  const names = new Intl.DisplayNames([locale], { type: "language" });
+  const fieldClass = "field min-h-11";
   return <section className="card grid gap-3" aria-label={t("projects.defaults.title")}>
     <h2 className="font-semibold">{t("projects.defaults.title")}</h2>
-    <div className="grid gap-3 sm:grid-cols-2">
-      {/* Stil penceresi (F9). Proje sayfasının yeni hâli (13. ekran) F23'te; o zamana kadar bu satır eski bölümdedir. */}
-      <div role="group" aria-label={t("projects.defaults.style")}><span className="label">{t("projects.defaults.style")}</span><StilSatiri value={{ stylePack: style || STYLE_AUTO }} onChange={(pick) => setStyle(pick.stylePack === STYLE_AUTO ? "" : pick.stylePack)} allowNone title={t("tools.style.projectTitle")} sub={t("tools.style.projectSub")} samples={samples} /></div>
-      <div><label className="label" htmlFor="project-default-characters">{t("projects.defaults.characters")}</label><select id="project-default-characters" multiple className="field min-h-24" value={selected} onChange={(event) => setSelected(Array.from(event.currentTarget.selectedOptions, (option) => option.value))}>{characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}</select></div>
+    <div role="group" aria-label={t("projects.defaults.style")}><span className="label">{t("projects.defaults.style")}</span><StilSatiri value={{ stylePack: customStyleIdOf(values.style) ? STYLE_CUSTOM : values.style || STYLE_AUTO, customStyleId: customStyleIdOf(values.style) }} customs={customs} onChange={(pick) => change("style", pick.stylePack === STYLE_CUSTOM && pick.customStyleId ? `custom:${pick.customStyleId}` : pick.stylePack === STYLE_AUTO ? "" : pick.stylePack)} allowNone title={t("tools.style.projectTitle")} sub={t("tools.style.projectSub")} samples={samples} /></div>
+    <div><label className="label" htmlFor="project-default-characters">{t("projects.defaults.characters")}</label><select id="project-default-characters" multiple className="field min-h-24" value={values.characters} onChange={(event) => change("characters", Array.from(event.currentTarget.selectedOptions, (option) => option.value))}>{characters.map((character) => <option key={character.id} value={character.id}>{character.name}</option>)}</select></div>
+    <div className="grid grid-cols-2 gap-2">
+      <label className="grid gap-1"><span>{t("video-panel.lang")}</span><select className={fieldClass} value={values.lang} onChange={(e) => change("lang", e.target.value)}><option value="">{t("projects.defaults.inherit")}</option>{VIDEO_LANGS.map((lang) => <option key={lang} value={lang}>{names.of(lang)}</option>)}</select></label>
+      <label className="grid gap-1"><span>{t("video-panel.voice")}</span><select className={fieldClass} value={values.voiceId} onChange={(e) => change("voiceId", e.target.value)}><option value="__unset">{t("projects.defaults.inherit")}</option>{VOICES.map((voice) => <option key={voice.id} value={voice.id}>{t(voice.label)}</option>)}</select></label>
+      <label className="grid gap-1"><span>{t("video-panel.format")}</span><select className={fieldClass} value={values.aspect} onChange={(e) => change("aspect", e.target.value)}><option value="">{t("projects.defaults.inherit")}</option>{["16:9", "9:16", "1:1"].map((aspect) => <option key={aspect}>{aspect}</option>)}</select></label>
+      <label className="grid gap-1"><span>{t("look.title")}</span><select className={fieldClass} value={values.look} onChange={(e) => change("look", e.target.value)}><option value="">{t("projects.defaults.inherit")}</option>{(["animation", "drawing", "realistic"] as const).map((look) => <option key={look} value={look}>{t(`look.${look}`)}</option>)}</select></label>
     </div>
-    <div className="flex items-center gap-3"><button type="button" className="btn-primary px-3 py-1.5 text-xs" disabled={busy} onClick={() => void save()}>{busy ? t("projects.defaults.saving") : t("projects.save")}</button>{message && <p role="status" className="text-xs text-muted">{message}</p>}</div>
+    <p role="status" className="text-xs text-muted">{message || t("projects.defaults.auto")}</p>
   </section>;
 }

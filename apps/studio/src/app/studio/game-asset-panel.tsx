@@ -1,6 +1,6 @@
 "use client";
 
-import { STYLE_AUTO, stylePackOf } from "@ys/core/styles";
+import { STYLE_AUTO, STYLE_CUSTOM, stylePackOf } from "@ys/core/styles";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useI18n } from "../locale-provider";
@@ -14,7 +14,7 @@ import { Secenek } from "../../ui/kit/choice-group";
 import type { Failure } from "../../ui/kit/failure-line";
 import { KapatSimgesi } from "../../ui/kit/icons";
 import { ModelSecici } from "../../ui/kit/model-select";
-import { StilPenceresi, type StyleSamples } from "../../ui/kit/style-picker";
+import { StilPenceresi, type CustomStyleOption, type StyleSamples } from "../../ui/kit/style-picker";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { Alan, FIELD, postJson, SinirAlani, useEstimate } from "./panel-common";
 import type { StartedWork } from "./photo-panel";
@@ -50,7 +50,7 @@ export function gameAssetInput(values: GameAssetValues, project: string | undefi
     padding: whole(values.padding, 2),
     extrude: whole(values.extrude, 0),
     size: whole(values.size, 256),
-    ...(text ? { styleDescription: text } : pack ? { styleLockId: pack } : {}),
+    ...(text ? { styleDescription: text } : values.style === STYLE_CUSTOM && values.customStyleId ? { customStyleId: values.customStyleId } : pack ? { styleLockId: pack } : {}),
     ...(values.characterIds[0] ? { characterId: values.characterIds[0] } : {}),
     characterIds: values.characterIds,
     backgroundColor: values.background,
@@ -65,6 +65,7 @@ export interface GameAssetPanelProps {
   projects: readonly StudioProject[];
   characters: readonly StudioCharacter[];
   samples?: StyleSamples;
+  customs?: readonly CustomStyleOption[];
   prefill?: GameAssetPrefill;
   onPrefilled?: () => void;
   onStarted: (work: StartedWork) => void;
@@ -72,7 +73,7 @@ export interface GameAssetPanelProps {
 }
 
 /** Oyun varlığı paneli (04, §6.13): önde yalnız öğeler, tür ve stil; geri kalanı Gelişmiş'te. */
-export function GameAssetPanel({ project, projects, characters, samples, prefill, onPrefilled, onStarted, onClose }: GameAssetPanelProps) {
+export function GameAssetPanel({ project, projects, characters, samples, customs = [], prefill, onPrefilled, onStarted, onClose }: GameAssetPanelProps) {
   const { t, locale } = useI18n();
   const router = useRouter();
   const current = projects.find((p) => p.id === project);
@@ -80,7 +81,8 @@ export function GameAssetPanel({ project, projects, characters, samples, prefill
   const defaults = useMemo<GameAssetValues>(() => ({
     names: [],
     assetType: "icon",
-    style: current?.defaultStylePackId && stylePackOf(current.defaultStylePackId) ? current.defaultStylePackId : STYLE_AUTO,
+    style: current?.defaultCustomStyleId ? STYLE_CUSTOM : current?.defaultStylePackId && stylePackOf(current.defaultStylePackId) ? current.defaultStylePackId : STYLE_AUTO,
+    customStyleId: current?.defaultCustomStyleId ?? "",
     styleText: "",
     perItem: "1",
     characterIds: (current?.defaultCharacterIds ?? []).filter((id) => characters.some((c) => c.id === id && c.usable)).slice(0, GAME_MAX_CHARACTERS),
@@ -129,6 +131,7 @@ export function GameAssetPanel({ project, projects, characters, samples, prefill
   };
 
   const [styles, setStyles] = useState(false);
+  const [createdStyles, setCreatedStyles] = useState<CustomStyleOption[]>([]);
   const chips = QUICK_STYLES.map((id) => stylePackOf(id)!);
   const extra = pack && !chips.some((chip) => chip.id === pack) ? stylePackOf(pack) : undefined;
 
@@ -139,7 +142,7 @@ export function GameAssetPanel({ project, projects, characters, samples, prefill
   const broken = characters.find((c) => selected.includes(c.id) && !c.usable);
   const blocked = !names.length ? t("panels.game.needItems")
     : count > GAME_MAX_COUNT ? t("panels.game.tooMany", { n: count, max: GAME_MAX_COUNT })
-      : !pack && !values.styleText.trim() ? t("panels.game.needStyle")
+      : !pack && !(values.style === STYLE_CUSTOM && values.customStyleId) && !values.styleText.trim() ? t("panels.game.needStyle")
         : broken ? t("studio.photo.cantUse", { name: broken.name }) : undefined;
 
   const [failure, setFailure] = useState<Failure>();
@@ -232,8 +235,9 @@ export function GameAssetPanel({ project, projects, characters, samples, prefill
           {extra && chip(extra.id, extra.name[locale])}
           <button type="button" onClick={() => setStyles(true)} className="kit-focus min-h-11 cursor-pointer rounded-xl border border-dashed border-kit-dashed px-3.5 text-kit-soft hover:text-kit-text">{t("panels.game.allStyles")}</button>
         </div>
+        {values.style === STYLE_CUSTOM && values.customStyleId && <p className="text-kit-tiny text-kit-soft">{[...createdStyles, ...customs].find((style) => style.id === values.customStyleId)?.name ?? t("tools.style.custom")}</p>}
         {values.styleText.trim() && <p className="text-kit-tiny text-kit-soft">{t("panels.game.styleFromText")}</p>}
-        <StilPenceresi open={styles} value={{ stylePack: values.style }} onPick={(pick) => set({ style: pick.stylePack, styleText: "" })} onClose={() => setStyles(false)} samples={samples} />
+        <StilPenceresi open={styles} value={{ stylePack: values.style, customStyleId: values.customStyleId }} customs={[...createdStyles, ...customs.filter((style) => !createdStyles.some((item) => item.id === style.id))]} onCreated={(style) => { setCreatedStyles((list) => [style, ...list]); router.refresh(); }} onPick={(pick) => set({ style: pick.stylePack, customStyleId: pick.customStyleId ?? "", styleText: "" })} onClose={() => setStyles(false)} samples={samples} />
       </div>
 
       <div className="flex flex-col gap-1">
