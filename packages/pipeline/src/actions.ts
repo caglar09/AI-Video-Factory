@@ -143,6 +143,7 @@ export function setArchiveShot(state: EpisodeState, shotId: string, image?: Arch
   if (!state.shots?.some((s) => s.id === shotId)) throw new LocalizedError(msg("err.action.noShots"));
   if (image) (state.archives ??= {})[shotId] = image;
   else delete state.archives?.[shotId];
+  forgetAccepted(state, [shotId]);
   delete state.timeline;
   delete state.lastError;
   reviewAgain(state);
@@ -371,6 +372,7 @@ export function setShotMotion(state: EpisodeState, shotIds: unknown, moving: unk
     shot!.kind = moving ? "ai_clip" : "still_motion";
     if (!moving) delete state.clips?.[shot!.id];
   }
+  forgetAccepted(state, changed.map((shot) => shot!.id));
   delete state.timeline;
   delete state.lastError;
   dropCostQuestion(state);
@@ -392,8 +394,8 @@ export function acceptWeak(state: EpisodeState, id: unknown): void {
 }
 
 /**
- * Bir sahnenin sesini yeniden okutur (ses bulgusu, plan §6.5). Süre değişebileceği için çekim planı ve sonrası yeniden
- * üretilir; video çıktıktan sonra yapılmaz.
+ * Bir sahnenin sesini yeniden okutur (ses bulgusu, plan §6.5). Anlatım aynı kaldığı için çekim planı, kareler ve
+ * klipler durur; yalnız çekim zamanları yeni sese göre kurulur (`retimeShots`). Video çıktıktan sonra yapılmaz.
  */
 export function revoiceScene(state: EpisodeState, sceneId: unknown): void {
   if (state.done.render) throw new LocalizedError(msg("err.action.rendered"));
@@ -405,8 +407,17 @@ export function revoiceScene(state: EpisodeState, sceneId: unknown): void {
   delete state.lastError;
   dropCostQuestion(state);
   reviewAgain(state);
-  invalidateFrom(state, "voice");
+  if (!state.shots?.length || !plansShots(state.input)) return invalidateFrom(state, "voice");
+  state.retime = narrationKey(state);
+  // Kare ve klip aşamaları "bitti" kalır: hazır olanlar yeniden üretilmez.
+  delete state.done.voice;
+  delete state.done.shots;
+  invalidateFrom(state, "timeline");
 }
+
+/** Çekim planının dayandığı anlatım: değiştiyse eski plan yeni sese yerleştirilemez. */
+export const narrationKey = (state: Pick<EpisodeState, "script">): string =>
+  JSON.stringify((state.script?.scenes ?? []).map((s) => [s.id, s.narration]));
 
 const SHOT_DIRECTION = "\nShot direction: ";
 /** Tarifin sonundaki eski yönlendirmenin yerine yenisi: çelişen iki not birlikte gitmesin. */

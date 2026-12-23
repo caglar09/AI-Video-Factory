@@ -137,6 +137,9 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
 
   const reviewOf = (shotId: string) => state.review?.shots[shotId] ?? state.draftReview?.shots[shotId];
   const detailsOf = (shotId: string) => fixes.find((f) => f.shotId === shotId)?.reasons.map((r) => r.detail).filter(Boolean).join("; ") ?? "";
+  // Çizgide yeniden kurma nota ya da bulguya dayanır; ikisi de yoksa yeniden çizecek bir kare de yoktur.
+  const fixable = (shotId: string) => !vector || Boolean(reviewOf(shotId)?.issues.length || detailsOf(shotId));
+  const canRedraw = (shotId: string) => fixable(shotId) || Boolean(notes[shotId]?.trim());
 
   /** Tek çekim: not, yoksa bulgular (vektörde sahne yeniden kurulur; öteki görünümlerde kare yeniden çizilir). */
   const redraw = async (shotId: string) => {
@@ -145,19 +148,18 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
     let action: Record<string, unknown>;
     if (vector) {
       const found = Boolean(reviewOf(shotId)?.issues.length);
-      action = note || found || details ? { type: "replan", shotIds: [shotId], note: note || (found ? "" : details.slice(0, 1500)) } : { type: "redraw", shotIds: [shotId] };
+      action = { type: "replan", shotIds: [shotId], note: note || (found ? "" : details.slice(0, 1500)) };
     } else {
       const text = note || details.slice(0, 300);
       action = { type: "redraw", shotIds: [shotId], ...(text ? { note: text } : {}) };
     }
     if (await act(action)) setNotes((all) => ({ ...all, [shotId]: "" }));
   };
-  const redrawable = plansShots ? weak.filter((shotId) => !insertOf(state, shotId)) : [];
+  const redrawable = plansShots ? weak.filter((shotId) => !insertOf(state, shotId) && fixable(shotId)) : [];
   const fixAll = async () => {
     if (!vector) return void (await act({ type: "redraw", shotIds: redrawable }));
-    const found = redrawable.some((shotId) => reviewOf(shotId)?.issues.length);
     const note = redrawable.filter((shotId) => !reviewOf(shotId)?.issues.length).map(detailsOf).filter(Boolean).join("; ").slice(0, 1500);
-    await act(found || note ? { type: "replan", shotIds: redrawable, note } : { type: "redraw", shotIds: redrawable });
+    await act({ type: "replan", shotIds: redrawable, note });
   };
 
   const sceneNumber = (sceneId: string) => (state.script?.scenes.findIndex((s) => s.id === sceneId) ?? -1) + 1;
@@ -192,7 +194,7 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
         {shot && <p className="text-kit-small break-words text-kit-soft">{t("preview.shows", { text: shot.intent?.payoff ?? shot.description })}</p>}
         <div className="flex flex-wrap items-center gap-2">
           {fix.action === "redraw" && plansShots && !insertOf(state, fix.shotId!) && (
-            <Dugme size={40} disabled={busy} onClick={() => void redraw(fix.shotId!)}>{t("preview.redraw")}</Dugme>
+            <Dugme size={40} disabled={busy || !canRedraw(fix.shotId!)} onClick={() => void redraw(fix.shotId!)}>{t("preview.redraw")}</Dugme>
           )}
           {fix.action === "voice" && voice && <Dugme size={40} onClick={() => listen(voice.key)}>{t("preview.listen")}</Dugme>}
           {fix.action === "voice" && plansShots && !state.done.render && (
@@ -278,7 +280,7 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
               onChange={(e) => { const text = e.target.value; setNotes((all) => ({ ...all, [current.id]: text })); }}
               className="kit-focus rounded-xl border border-kit-line bg-kit-field px-3 py-2" />
           </label>
-          <Dugme size={48} full disabled={busy} onClick={() => void redraw(current.id)}>{t("preview.redraw")}</Dugme>
+          <Dugme size={48} full disabled={busy || !canRedraw(current.id)} onClick={() => void redraw(current.id)}>{t("preview.redraw")}</Dugme>
           {(unit > 0 || unpriced > 0) && <p className="text-[12px]/[17px] text-kit-soft">{t("preview.costHint", { usd: spentText(t, fmt.usd, unit, unpriced) })}</p>}
           {vector && <p className="text-[12px]/[17px] text-kit-soft">{t("preview.neighbours")}</p>}
         </>
@@ -304,7 +306,7 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
               {redrawable.length === 1 ? t("preview.fixOne") : t("preview.fixAll", { n: redrawable.length })}
             </Dugme>
           )}
-          {duration !== undefined && (
+          {view && duration !== undefined && (
             <p className="text-kit-small text-kit-soft">
               {weak.length ? t(weak.length === 1 ? "preview.summaryOne" : "preview.summary", { time: clock(duration), weak: weak.length }) : t("preview.summaryClean", { time: clock(duration) })}
             </p>

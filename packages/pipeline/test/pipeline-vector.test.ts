@@ -905,6 +905,7 @@ describe("vektör taslak denetimi (kare denetimi açık)", () => {
         // Notsuz toplu düzeltme: yalnız bulgular (eski kayıtta bulgu alanı yok).
         s2: { note: "", shots: ["s2-sh1"], at: "2026-11-04T00:00:00Z" },
       },
+      acceptedWeak: ["s1-sh2", "s0-sh1"],
       review: { at: "t", lessons: [], shots: { "s1-sh2": { score: 3, issues: [{ type: "empty", detail: "bare wall" }] }, "s0-x": { score: 9, issues: [] } } },
       draftReview: { at: "t", lessons: [], avg: 5, revisedScenes: [], shots: { "s1-sh1": { score: 5, issues: [] } } },
     });
@@ -933,6 +934,7 @@ describe("vektör taslak denetimi (kare denetimi açık)", () => {
     expect(h.logs).toContain("  ⚠ 8 barajını geçemeyen sahneler (en kötü kare, ? = denetlenemedi): s1 (7), s2 (7); render onayını bekleyecek");
     expect(lint.shot).not.toHaveBeenCalled();
     expect(state.replans).toBeUndefined();
+    expect(state.acceptedWeak).toEqual(["s0-sh1"]);
     expect(state.shots!.map((s) => s.id)).toEqual(["s1-sh1", "s2-sh1"]);
     expect(Object.keys(state.stills!).sort()).toEqual(["s1-sh1", "s2-sh1"]);
     expect(state.done.keyframes).toBeDefined();

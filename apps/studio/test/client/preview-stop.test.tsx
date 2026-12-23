@@ -371,9 +371,12 @@ describe("PreviewStop: not ve yeniden çizim", () => {
     await click(strip().getByRole("button", { name: tr("preview.shotWeak", { n: 2 }) }));
     await redraw();
     expect(act).toHaveBeenLastCalledWith({ type: "replan", shotIds: ["sh2"], note: "" });
+    // Bulgusu ve notu olmayan çekimde yeniden kurulacak bir şey yoktur: düğme not yazılana kadar kapalı.
     await click(strip().getByRole("button", { name: tr("preview.shot", { n: 3 }) }));
-    await redraw();
-    expect(act).toHaveBeenLastCalledWith({ type: "redraw", shotIds: ["sh3"] });
+    const button3 = () => screen.getAllByRole("button", { name: tr("preview.redraw") }).at(-1) as HTMLButtonElement;
+    expect(button3().disabled).toBe(true);
+    type(noteBox(3), "daha geniş");
+    expect(button3().disabled).toBe(false);
   });
 
   it("zayıfları birden düzeltir: çizgi videoda bulgusu olmayanların ayrıntısı notta", async () => {
@@ -390,8 +393,14 @@ describe("PreviewStop: not ve yeniden çizim", () => {
     expect(act).toHaveBeenLastCalledWith({ type: "replan", shotIds: ["sh2"], note: "" });
     current = view([fix("sh3", { reasons: [{ code: "black", source: "audit", detail: "" }] })]);
     await again({ data: { ...data, revision: "r3" } });
-    await click(button(tr("preview.fixOne")));
-    expect(act).toHaveBeenLastCalledWith({ type: "redraw", shotIds: ["sh3"] });
+    expect(noButton(tr("preview.fixOne"))).toBeNull();
+  });
+
+  it("liste gelmeden zayıf çekim yok denmez", async () => {
+    api(() => { throw new Error("ağ"); });
+    await show();
+    await reactAct(async () => { (player.props as PlayerProps).onDuration!(30); });
+    expect(screen.queryByText(tr("preview.summaryClean", { time: "0:30" }))).toBeNull();
   });
 
   it("animasyonda toplu düzeltme yeniden çizer; hazır resimli çekim dışarıda kalır", async () => {

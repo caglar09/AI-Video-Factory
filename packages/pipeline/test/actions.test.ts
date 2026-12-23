@@ -14,6 +14,9 @@ import {
   replanShots,
   acceptWeak,
   revoiceScene,
+  setArchiveShot,
+  setShotMotion,
+  narrationKey,
   isApproved,
   missingSelections,
   revokeApproval,
@@ -398,6 +401,27 @@ describe("sesi yenile (plan §6.5)", () => {
     expect(s.acceptedWeak).toEqual(["s2"]);
     expect(s).not.toHaveProperty("timeline");
     expect(s.approvals?.preview).toBeUndefined();
+  });
+
+  it("çekim planı varsa kare ve klipler durur; yalnız süreler yeniden kurulacak diye işaretlenir", () => {
+    const s = voiced();
+    s.done.keyframes = s.done.clips = s.done.render = "t";
+    delete s.done.render;
+    s.script = { scenes: [{ id: "s1", narration: "a" }] } as never;
+    s.shots = [{ id: "s1-sh1" }] as never;
+    revoiceScene(s, "s1");
+    expect(s.done).toEqual({ script: "t", keyframes: "t", clips: "t" });
+    expect(s.retime).toBe(narrationKey(s));
+    expect(narrationKey({})).toBe("[]");
+  });
+
+  it("görseli ya da hareketi değişen çekimin \"Böyle kalsın\" kararı düşer", () => {
+    const s = { ...voiced(), input: { ...input, motionMode: "mixed" }, shots: [{ id: "s1", kind: "still_motion" }], keyframes: { s1: {} } } as unknown as EpisodeState;
+    setShotMotion(s, ["s1"], true);
+    expect(s.acceptedWeak).toEqual(["s2"]);
+    s.acceptedWeak = ["s1", "s2"];
+    setArchiveShot(s, "s1", {} as never);
+    expect(s.acceptedWeak).toEqual(["s2"]);
   });
 
   it("sesi olmayan sahnede ve video çıktıktan sonra reddeder", () => {

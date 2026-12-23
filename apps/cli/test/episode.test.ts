@@ -1,3 +1,4 @@
+import { acquireLock } from "@ys/pipeline/light";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -681,6 +682,15 @@ describe("episode redraw", () => {
     await episodeCommand(h.pipeline, "redraw", "e1", { shots: "s1-sh1", moving: "off" }, store);
     expect((await load()).shots![0]!.kind).toBe("still_motion");
     expect(h.calls.run).toHaveLength(2);
+  });
+
+  it("çalışan bir iş varken kaydı değiştirmeden reddeder", async () => {
+    const { store, h, load } = await setup();
+    const release = await acquireLock(store, "e1");
+    await expect(episodeCommand(h.pipeline, "redraw", "e1", { shots: "s1-sh1" }, store)).rejects.toThrow();
+    await release();
+    expect((await load()).redraws).toBeUndefined();
+    expect(h.calls.run).toEqual([]);
   });
 
   it("eksik ya da çelişen bayraklarda kullanım metni verir ve hiçbir şeyi değiştirmez", async () => {

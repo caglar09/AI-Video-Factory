@@ -130,7 +130,7 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 | Preview stop | *Good as it is, make the video* | Starts the render (also with weak shots left) |
 | Preview stop | *Redraw this shot* (note box or list row), *Fix {n} weak shots at once* | Redraws or re-plans; revokes preview approval; may cost |
 | Preview stop | *Leave it* | Removes the row from the list only |
-| Preview stop | *Redo the voice* | Reads the scene again and re-plans its shots; may cost |
+| Preview stop | *Redo the voice* | Reads the scene again and retimes its shots; pictures and clips stay; may cost |
 | Preview stop | *Moving* / *Still* | Moving draws one clip (price on the button); still is free |
 | Preview stop | *Use another picture* → *Use in this shot* | Shows that picture in the shot as it is |
 | Concept cards | *Use anyway*, *Reject and redraw*, *Redraw with a note* | Overrides the quality gate for one drawing |
@@ -281,7 +281,7 @@ Open `/videos/<id>`. The **next-action panel** above the stage rail says what is
 The player, a shot strip under it (weak shots carry a warning mark) and, beside them, the list of things to look at, a note box for the selected shot and the approval card. Watching is free and makes no video file: the browser draws the timeline, without the final loudness pass. A paused frame matches the render and the player's length is the video's length. A rendered video plays on the Done stop.
 
 - **The list** is one list, worst first: shots below the 8 bar or not reviewed, frame-check failures, staging and voice findings, research claims that need a source, checks of the finished file. Three rows show; *All, {n}* opens the rest; small findings sit behind *{n} more small notes*. A row click seeks the player; *Why?* opens the score (x/10), likeness (x/10), the reasons in plain words and what the shot was meant to show.
-- On a row: *Redraw this shot*, or *Leave it* (the row leaves the list; the approval bar and the scores do not change). A voice row has *Listen* and *Redo the voice*: it reads the scene again, re-plans its shots (per-shot changes of that scene are lost) and costs what a voice costs.
+- On a row: *Redraw this shot*, or *Leave it* (the row leaves the list; the approval bar and the scores do not change). A voice row has *Listen* and *Redo the voice*: it reads the scene again and fits the shot lengths to the new voice (plan, pictures and clips stay) and costs what a voice costs.
 - The speech check starts by itself the first time the screen opens (free).
 - **Note box** (*Note for shot {n}* → *Redraw this shot*). Drawing (vector) videos re-plan the whole scene with the note, so its other shots can change too; with no note and no findings the shot is only redrawn. Animated and realistic videos redraw that shot; the note is at most 300 characters.
 - **Use another picture** (below the note box): *Archive* (search, with source and licence), *My library* or *Upload* → *Use in this shot*. The picture is used as it is (no cost). *Put the old one back* removes it.

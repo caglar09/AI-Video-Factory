@@ -1,5 +1,6 @@
 import { applyModelChoice, dispatchEpisodeAction, EpisodeRepo, withCliCancellation } from "@ys/pipeline/service";
 import { clashesWithRealistic, inputForLook, LineStyle, LocalizedError, msg, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS, VideoLook } from "@ys/core";
+import { liveLock } from "@ys/pipeline/light";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -127,11 +128,11 @@ export async function episodeCommand(
       const usage = "Kullanım: episode redraw <id> --shots s1-sh1,s2-sh1 [--note \"...\" | --moving on|off]";
       if (!id || !shotIds.length || (args.moving !== undefined && (!["on", "off"].includes(args.moving) || args.note !== undefined))) throw new Error(usage);
       if (!store) throw new Error("depo gerekli");
-      // Stüdyo ve MCP ile aynı eylem; iş ayrı süreç yerine burada koşar. Çalışan bir iş varsa bölüm kilidi reddeder.
+      // Stüdyo ve MCP ile aynı eylem; iş ayrı süreç yerine burada koşar. Çalışan iş varsa kayıt değiştirilmeden reddedilir.
       await dispatchEpisodeAction({
         store,
         repo: new EpisodeRepo(store),
-        isBusy: async () => false,
+        isBusy: async () => Boolean(await liveLock(store, id)),
         startJob: async () => printSummary(await withCliCancellation((signal) => pipeline.run(id, { signal }))),
         /* v8 ignore next -- arayüz istiyor; bu komut hiç "cancel" eylemi yollamaz */
         cancelJob: () => {},

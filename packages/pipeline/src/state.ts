@@ -407,6 +407,8 @@ export interface EpisodeState {
   acceptedWeak?: string[];
   /** Sahne başına "sesi yenile" sayısı: seslendirmeye seed olarak gider, yoksa aynı istek önbellekten aynı sesi döndürürdü. */
   voiceRedraws?: Record<string, number>;
+  /** "Sesi yenile" sonrası: çekim aşaması yeniden planlamaz, bu anlatımın planını yeni sese yerleştirir (`narrationKey`). */
+  retime?: string;
   /** İnceleme aşamasının çekim kareleri (stüdyo küçük resmi de bunlar). */
   stills?: Record<string, AssetRef>;
   /** Manim tahtaları: çekim → saydam WebM'in depo anahtarı (timeline aşamasında üretilir). */

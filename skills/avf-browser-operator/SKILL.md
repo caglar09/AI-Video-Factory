@@ -54,7 +54,7 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 | Preview stop | *Good as it is, make the video* | Starts the render (also with weak shots left) |
 | Preview stop | *Redraw this shot* (note box or list row), *Fix {n} weak shots at once* | Redraws or re-plans; revokes preview approval; may cost |
 | Preview stop | *Leave it* | Removes the row from the list only |
-| Preview stop | *Redo the voice* | Reads the scene again and re-plans its shots; may cost |
+| Preview stop | *Redo the voice* | Reads the scene again and retimes its shots; pictures and clips stay; may cost |
 | Preview stop | *Moving* / *Still* | Moving draws one clip (price on the button); still is free |
 | Preview stop | *Use another picture* → *Use in this shot* | Shows that picture in the shot as it is |
 | Concept cards | *Use anyway*, *Reject and redraw*, *Redraw with a note* | Overrides the quality gate for one drawing |
