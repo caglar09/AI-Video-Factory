@@ -20,6 +20,12 @@ const detail = {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); router.refresh.mockReset(); router.push.mockReset(); });
 
 it("filters the grid and links a waiting script to its stop", () => {
+  {
+    const view = renderIn(<ProjectView detail={detail} />);
+    // Video kartında başlık yalnız altta yazar (bekleyen satırı + kart = 2).
+    expect(screen.getAllByText("Hikâye")).toHaveLength(2);
+    view.unmount();
+  }
   renderIn(<ProjectView detail={detail} />);
   expect(screen.getByRole("link", { name: "Oku" }).getAttribute("href")).toBe("/videos/ep1/script");
   expect(screen.getByText("Liman")).toBeTruthy();

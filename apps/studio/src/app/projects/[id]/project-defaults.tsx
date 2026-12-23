@@ -61,11 +61,11 @@ export function ProjectDefaults({ projectId, stylePackId, characterIds, characte
   });
   const toggle = (id: string) => change("characters", current.current.characters.includes(id) ? current.current.characters.filter((other) => other !== id) : [...current.current.characters, id]);
   const names = new Intl.DisplayNames([locale], { type: "language" });
-  const fieldClass = "field min-h-11";
-  return <section className="card grid gap-3" aria-label={t("projects.defaults.title")}>
+  const fieldClass = "field min-h-11 w-full min-w-0";
+  return <section className="card grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3" aria-label={t("projects.defaults.title")}>
     <h2 className="font-semibold">{t("projects.defaults.title")}</h2>
     <div role="group" aria-label={t("projects.defaults.style")}><span className="label">{t("projects.defaults.style")}</span><StilSatiri value={{ stylePack: customStyleIdOf(values.style) ? STYLE_CUSTOM : values.style || STYLE_AUTO, customStyleId: customStyleIdOf(values.style) }} customs={customs} onChange={(pick) => change("style", pick.stylePack === STYLE_CUSTOM && pick.customStyleId ? `custom:${pick.customStyleId}` : pick.stylePack === STYLE_AUTO ? "" : pick.stylePack)} allowNone title={t("tools.style.projectTitle")} sub={t("tools.style.projectSub")} samples={samples} /></div>
-    <fieldset className="grid gap-2"><legend className="label">{t("projects.defaults.characters")}</legend>
+    <fieldset className="grid min-w-0 gap-2"><legend className="label">{t("projects.defaults.characters")}</legend>
       {characters.map((character) => <label key={character.id} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-2 ${values.characters.includes(character.id) ? "border-kit-accent bg-kit-selected" : "border-kit-line"}`}>
         {character.image ? <img className="size-11 flex-none rounded-lg object-cover" src={`/api/assets/${character.image}`} alt="" /> : <span className="size-11 flex-none rounded-lg bg-kit-field" />}
         <span className="min-w-0 flex-1"><span className="block truncate font-medium">{character.name}</span><span className="block truncate text-kit-tiny text-kit-soft">{t(`projects.detail.character.${character.status}`)}</span></span>
