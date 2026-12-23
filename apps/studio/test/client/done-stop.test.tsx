@@ -432,7 +432,8 @@ describe("DoneStop: videodan kare", () => {
 
   function canvas(blob: Blob | null = new Blob(["png"], { type: "image/png" })) {
     const draw = vi.fn();
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: draw } as never);
+    const getImageData = () => ({ data: [0, 0, 0, 255] });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: draw, getImageData } as never);
     vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) => done(blob));
     return draw;
   }
@@ -471,6 +472,29 @@ describe("DoneStop: videodan kare", () => {
     fetchMock.mockResolvedValueOnce(json({ error: "büyük" }, 413));
     await click(button(tr("done.grabNow")));
     expect(screen.getByRole("alert").textContent).toBe("büyük");
+  });
+
+  it("henüz çözülmemiş kareyi aynı saniyeye atlayıp çözdürür; yine boşsa kaydetmez", async () => {
+    let alpha = 0;
+    const draw = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ drawImage: draw, getImageData: () => ({ data: [0, 0, 0, alpha] }) } as never);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((done) => done(new Blob(["png"])));
+    const video = document.createElement("video");
+    Object.defineProperty(video, "videoWidth", { value: 4 });
+    Object.defineProperty(video, "videoHeight", { value: 4 });
+    const seek = vi.fn(() => { alpha = 255; queueMicrotask(() => video.dispatchEvent(new Event("seeked"))); });
+    Object.defineProperty(video, "currentTime", { get: () => 0, set: seek });
+    await expect(grabFrame(video)).resolves.toMatchObject({ atSec: 0 });
+    expect(seek).toHaveBeenCalledWith(0);
+    expect(draw).toHaveBeenCalledTimes(2);
+    // Atlama hiç bitmezse süre dolar ve boş resim yerine hata döner.
+    vi.useFakeTimers();
+    alpha = 0;
+    seek.mockImplementation(() => {});
+    const failed = expect(grabFrame(video)).rejects.toThrow("frame unavailable");
+    await vi.advanceTimersByTimeAsync(3000);
+    await failed;
+    vi.useRealTimers();
   });
 
   it("boş kare ve cevapsız sunucu hata verir", async () => {
