@@ -61,4 +61,11 @@ describe("loadProjectScreen", () => {
     fake.listFails = true;
     expect((await loadProjectScreen(detail(works, [photo]), "tr")).next).toEqual({ kind: "photo", href: "/?tool=video&project=p1&ref=pic" });
   });
+
+  it("previews each video card: the first still once rendered, the first line before that", async () => {
+    const script = { scenes: [{ narration: "İlk cümle." }] };
+    fake.states = { done: { input: {}, render: {}, keyframes: { a: { key: "assets/stills/a.jpg" } }, script }, draft: { input: {}, keyframes: { a: { key: "x" } }, script }, bare: { input: {}, render: {} } };
+    const works = [work("v1", "video", { episodeId: "done" }), work("v2", "video", { episodeId: "draft" }, "waiting"), work("v3", "video", { episodeId: "bare" })];
+    expect((await loadProjectScreen(detail(works), "tr")).videos).toEqual({ v1: { image: "assets/stills/a.jpg", text: "İlk cümle." }, v2: { text: "İlk cümle." }, v3: {} });
+  });
 });

@@ -674,7 +674,7 @@ describe("ProjectDefaults", () => {
     vi.stubGlobal("fetch", api);
     renderIn(<ProjectDefaults projectId="p1" stylePackId="flat-explainer" characterIds={["mira"]} characters={[{ id: "mira", name: "Mira", status: "ready", image: "gallery/mira.png" }]} />);
     const styleRow = within(screen.getByRole("group", { name: "Varsayılan stil" }));
-    fireEvent.click(styleRow.getByRole("button", { name: "Değiştir" }));
+    fireEvent.click(styleRow.getByRole("button", { name: "Stili değiştir" }));
     fireEvent.click(screen.getByRole("button", { name: "Stilsiz devam et" }));
     await waitFor(() => expect(api).toHaveBeenCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify({ defaultStylePackId: null }) })));
     expect(styleRow.getByText("Stil yok")).toBeTruthy();
@@ -724,13 +724,13 @@ describe("ProjectDefaults", () => {
     await last({ defaults: { voiceId: "JBFqnCBsd6RMkjVDRZzb" } });
     fireEvent.change(screen.getByLabelText("Biçim"), { target: { value: "9:16" } });
     await last({ defaults: { aspect: "9:16" } });
-    fireEvent.change(screen.getByLabelText("Nasıl görünsün?"), { target: { value: "drawing" } });
+    fireEvent.change(screen.getByLabelText("Görünüm"), { target: { value: "drawing" } });
     await last({ defaults: { look: "drawing" } });
     const styleRow = within(screen.getByRole("group", { name: "Varsayılan stil" }));
-    fireEvent.click(styleRow.getByRole("button", { name: "Değiştir" }));
+    fireEvent.click(styleRow.getByRole("button", { name: "Stili değiştir" }));
     fireEvent.click(screen.getByRole("button", { name: "Bu stili kullan" }));
     await last({ defaultStylePackId: `custom:${id}` });
-    fireEvent.click(styleRow.getByRole("button", { name: "Değiştir" }));
+    fireEvent.click(styleRow.getByRole("button", { name: "Stili değiştir" }));
     fireEvent.click(screen.getByRole("button", { name: "Osmanlı minyatürü" }));
     fireEvent.click(screen.getByRole("button", { name: "Bu stili kullan" }));
     await last({ defaultStylePackId: "ottoman-miniature" });

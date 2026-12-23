@@ -103,7 +103,7 @@ export function ProjectView({ detail, initialKind, next, characters = [], videos
                 <span className="block h-[200px] overflow-hidden bg-kit-field">{preview?.image ? <img className="size-full object-cover" src={`/api/assets/${preview.image}`} alt="" /> : preview?.text ? <span className="line-clamp-6 p-5 text-[15px]/[24px]">{preview.text}</span> : <span className="flex size-full items-center justify-center text-kit-soft">{label("video")}</span>}</span>
                 <Alt title={title} tone={waiting ? "text-kit-accent" : stopped ? "text-kit-red" : undefined} sub={episodeDeleted ? t("projects.detail.episodeDeleted")
                   : waiting ? t(`projects.pending.${status.gate === "script" || status.gate === "concept" || status.gate === "preview" || status.gate === "cost" ? status.gate : "other"}`)
-                    : stopped ? t("projects.detail.cardStopped", { kind: label("video") }) : work.createdAt ? t("projects.detail.cardSub", { kind: label("video"), when: when(work.createdAt) }) : label("video")} />
+                    : stopped ? t("projects.detail.cardStopped", { kind: label("video") }) : t("projects.detail.cardSub", { kind: label("video"), when: when(work.createdAt) })} />
               </Link>;
             })}
             {shownCharacters.map((character) => {

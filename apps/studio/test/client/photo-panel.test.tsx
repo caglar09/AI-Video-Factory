@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // Stüdyo'nun fotoğraf paneli (F10): eski foto formunun davranışları yeni yerlerinde (§5.3, §6.12, §7.8).
+import { isProjectStyle } from "../../src/app/studio/panel-common.tsx";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PhotoPanel, photoCount, photoInput, type PhotoPanelProps } from "../../src/app/studio/photo-panel.tsx";
@@ -56,6 +57,18 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name }) a
 const prompt = () => screen.getByLabelText("Ne görünsün?") as HTMLTextAreaElement;
 const posted = () => api.mock.calls.filter(([url, init]) => String(url).endsWith("/works") && init?.method === "POST").map(([url, init]) => ({ url, input: JSON.parse(String(init.body)).input }));
 const openAdvanced = () => fireEvent.click(screen.getByRole("button", { name: /Gelişmiş/ }));
+
+describe("isProjectStyle", () => {
+  it("kendi stillerde paket kimliği aynıdır; kayıt kimliği de tutmalı", () => {
+    const own = { defaultStylePackId: "custom", defaultCustomStyleId: "a" };
+    expect(isProjectStyle(own, "custom", "a")).toBe(true);
+    expect(isProjectStyle(own, "custom", "b")).toBe(false);
+    expect(isProjectStyle(own, "custom")).toBe(false);
+    expect(isProjectStyle({ defaultStylePackId: "flat-explainer" }, "flat-explainer")).toBe(true);
+    expect(isProjectStyle({}, "auto")).toBe(false);
+    expect(isProjectStyle(undefined, "auto")).toBe(false);
+  });
+});
 
 describe("photoInput ve photoCount", () => {
   it("kip tarif ve sayıdan çıkar; stil, sınır, model ve yedek yalnız seçilince gider", () => {
