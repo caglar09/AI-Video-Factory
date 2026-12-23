@@ -3,7 +3,7 @@ import { GalleryItem, GALLERY_ITEM_ID, isUploadItem } from "@ys/core";
 import { stylePackOf } from "@ys/core/styles";
 import { CharacterRepository, itemHomes, listGallery, liveLockForKey, ProjectRepo, projectsOf, type WorkState } from "@ys/pipeline/light";
 import { getJson } from "@ys/storage";
-import type { GameTile, ResultCost, ResultData, ResultKind, ResultThumb } from "../app/library/[itemId]/result-types";
+import type { GameReview, GameTile, ResultCost, ResultData, ResultKind, ResultThumb } from "../app/library/[itemId]/result-types";
 import { isMissingEpisode } from "./api";
 import { videoHref } from "./routes";
 import { getJob, repo, store } from "./server";
@@ -54,7 +54,8 @@ export function gameTiles(items: readonly GalleryItem[], untitled: string): Game
     if (item.source.stage === "atlas") continue;
     const index = item.tags.find((tag) => tag.startsWith("index:")) ?? item.id;
     const known = byIndex.get(index);
-    if (!known || (item.source.stage === "transparency" && known.source.stage !== "transparency")) byIndex.set(index, item);
+    // Yeniden çizilen öğede son işlenmiş resim görünür (liste eskiden yeniye).
+    if (!known || item.source.stage === "transparency" || known.source.stage !== "transparency") byIndex.set(index, item);
   }
   return [...byIndex.entries()]
     .sort(([a], [b]) => (Number(a.slice(6)) || 0) - (Number(b.slice(6)) || 0))
@@ -75,6 +76,36 @@ async function videoTarget(item: GalleryItem, work: WorkState | null): Promise<s
     return null;
   });
   return episode ? videoHref(episode.id) : undefined;
+}
+
+/**
+ * Oyun varlığının incelemesi: onay bekliyorsa ya da bir öğesi yeniden çiziliyorsa öğeler iş kaydından okunur. Onaylanıp
+ * biten işte yoktur (ızgara galeriden çizilir).
+ */
+export function gameReview(work: WorkState): GameReview | undefined {
+  if (work.approved.review || work.done.export || !work.items?.length) return undefined;
+  const names = Array.isArray(work.input.names) ? work.input.names.filter((name): name is string => typeof name === "string") : [];
+  return {
+    items: work.items.map((item) => ({
+      index: item.index,
+      name: names[item.index % Math.max(1, names.length)] ?? String(item.index + 1),
+      issues: item.transparencyIssues ?? [],
+      unfinished: !item.transparencyKey || (item.status !== "review" && item.status !== "done"),
+      ...(item.transparencyKey ? { key: item.transparencyKey } : {}),
+      ...(item.outputKey ? { original: item.outputKey } : {}),
+    })),
+    waiting: work.waitingFor === "review",
+    // Yeniden çizim yarıda kaldıysa hazır öğeler yine de onaylanabilir.
+    approvable: work.waitingFor === "review" || work.items.some((item) => Boolean(item.transparencyKey) && (item.status === "review" || item.status === "done")),
+    ...(work.lastError ? { error: { message: work.lastError.message, ...(work.lastError.text ? { text: work.lastError.text } : {}) } } : {}),
+    ...(work.waitingFor === "cost" && work.costRequest ? { cost: work.costRequest } : {}),
+  };
+}
+
+/** İş şu an çalışıyor mu: süreç ya da iş kilidi. */
+async function workRunning(work: WorkState): Promise<boolean> {
+  const locked = Boolean(await liveLockForKey(store(), `${work.projectId}/${work.id}`, `projects/${work.projectId}/works/${work.id}/lock`).catch(() => Boolean(work.activeStage)));
+  return locked || getJob(work.id)?.status === "running";
 }
 
 /**
@@ -133,13 +164,19 @@ export async function loadResult(itemId: string, untitled: string): Promise<{ re
 
   let model3d: ResultData["model3d"];
   if (kind === "model3d" && work) {
-    const locked = Boolean(await liveLockForKey(storage, `${work.projectId}/${work.id}`, `projects/${work.projectId}/works/${work.id}/lock`).catch(() => Boolean(work.activeStage)));
-    const running = locked || getJob(work.id)?.status === "running";
+    const running = await workRunning(work);
     // Eski bir kurulumun GLB'si açıldıysa onay sorulmaz: onay işin güncel modelinedir.
     const current = (work.input.model3dOutput as { galleryItemId?: unknown } | undefined)?.galleryItemId;
     model3d = { waiting: work.waitingFor === "preview" && !work.done.review && (current === undefined || current === item.id), running };
   }
-  const game = kind === "game-asset" ? { tiles: gameTiles(pool, untitled), sheet: pool.some((entry) => entry.tags.includes("atlas:sheet")) } : undefined;
+  let game: ResultData["game"];
+  if (kind === "game-asset") {
+    const review = work ? gameReview(work) : undefined;
+    // Ayrı PNG'ler (ZIP): öğe öğe onayda dışarıda bırakılanlar girmez.
+    const left = new Set((work?.items ?? []).filter((entry) => entry.excluded).map((entry) => `index:${entry.index}`));
+    const zip = gameTiles(pool.filter((entry) => !entry.tags.some((tag) => left.has(tag))), untitled).map((tile) => tile.id);
+    game = { tiles: gameTiles(pool, untitled), zip, sheet: pool.some((entry) => entry.tags.includes("atlas:sheet")), running: work ? await workRunning(work) : false, ...(review ? { review } : {}) };
+  }
 
   const data: ResultData = {
     id: item.id,

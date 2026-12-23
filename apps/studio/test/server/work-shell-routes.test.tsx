@@ -55,7 +55,7 @@ describe("shared work shells", () => {
     expect(breadcrumb.props["aria-current"]).toBe("page");
     const form = children[3] as React.ReactElement<{ initialWork: { id: string } }>;
     expect(form.props.initialWork.id).toBe("w1");
-    expect(renderToStaticMarkup(page)).toContain("/create/game-asset?project=p1&amp;fromWork=w1");
+    expect(renderToStaticMarkup(page)).toContain("/?tool=game-asset&amp;project=p1&amp;fromWork=w1");
   });
 
   it("keeps a readable work available if the project metadata cannot be read", async () => {
@@ -108,7 +108,7 @@ describe("shared work shells", () => {
     const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
     const html = renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }));
     expect(html).toContain("model failure");
-    expect(html).toContain("/create/model3d?project=p1&amp;fromWork=w1");
+    expect(html).toContain("/?tool=model3d&amp;project=p1&amp;fromWork=w1");
   });
 
   it("labels saved output cards with the provider that actually ran", async () => {

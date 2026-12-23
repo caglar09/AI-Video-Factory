@@ -31,6 +31,10 @@ export interface GameAssetItemState {
   transparencyStatus?: "ready" | "review";
   transparencyIssues?: string[];
   userAccepted?: boolean;
+  /** Öğe öğe onayda işaretlenmedi: tek sayfaya girmez, kaydı ve dosyaları kalır. */
+  excluded?: true;
+  /** İncelemede "Yeniden çiz": aynı istek önbellekten değil yeniden çizilir; çizilince silinir. */
+  redraw?: true;
 }
 
 export const GameAssetInput = z.object({

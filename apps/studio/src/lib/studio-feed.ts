@@ -80,6 +80,12 @@ async function feedItem(item: ScanItem, { work, episode }: HubSource, byWork: Ma
   if (preview) base.preview = preview;
   const slots = item.kind === "character" && work && typeof work.input.characterId === "string" ? await characterSlots(work.input.characterId, keyOf) : undefined;
   if (slots) base.slots = slots;
+  const candidates = card === "waiting" && item.gate === "main" && work && Array.isArray(work.input.mainCandidates) ? work.input.mainCandidates : [];
+  const mains = candidates.flatMap((id) => {
+    const key = typeof id === "string" ? keyOf.get(id) : undefined;
+    return key ? [{ id: id as string, key }] : [];
+  });
+  if (mains.length) base.mains = mains;
   return base;
 }
 

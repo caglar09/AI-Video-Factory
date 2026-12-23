@@ -15,6 +15,7 @@ import {
   saveAcpSettings,
   STYLE_SAMPLES_KEY,
 } from "@ys/pipeline/light";
+import { reopenGameAssetItems } from "../src/game-asset.ts";
 import {
   createOrResumeProjectWork,
   findWorkById,
@@ -1011,3 +1012,42 @@ describe("karakter işi eylemleri (F6): kilit, iş başlatma ve 409", () => {
   });
 });
 
+
+describe("oyun varlığı: seçmeli onay ve tek tek yeniden çizim (F13)", () => {
+  async function waiting() {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-game-approve-")));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Oyun");
+    const work = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["a", "b"], count: 2, styleDescription: "pixel", maxCostMicroUsd: 100 });
+    work.items = [
+      { index: 0, idempotencyKey: "a", status: "done", paidImageCostMicroUsd: 0, transparencyKey: "gallery/blobs/a.png", transparencyStatus: "ready" },
+      { index: 1, idempotencyKey: "b", status: "failed", paidImageCostMicroUsd: 0 },
+    ];
+    work.waitingFor = "review";
+    await repo.saveWork(work);
+    const deps = { store, getJob: () => undefined, startJob: vi.fn(async () => ({})) };
+    const act = (indices: unknown) => handleProjectWorkAction(deps, project.id, work.id, { action: "approve-items", indices });
+    return { store, repo, project, work, act };
+  }
+
+  it("seçilenleri onaylar, kalanları sayfanın dışında bırakır", async () => {
+    const { act } = await waiting();
+    for (const bad of [undefined, ["0"], [1], [5]]) await expect(act(bad)).rejects.toMatchObject({ text: { key: "err.gameAsset.selection" } });
+    await expect(act([])).rejects.toMatchObject({ text: { key: "err.gameAsset.noneSelected" } });
+    const { work } = await act([0]);
+    expect(work.items!.map((item) => item.excluded ?? false)).toEqual([false, true]);
+    expect(work.approved.review).toBeTruthy();
+    expect(work.waitingFor).toBeUndefined();
+    await expect(act([0])).rejects.toMatchObject({ text: { key: "err.gameAsset.notWaiting" } });
+  });
+
+  it("incelemede yeniden çizilecek öğeyi işi açarak sıraya koyar", async () => {
+    const { store, repo, project, work } = await waiting();
+    expect(await reopenGameAssetItems(store, project.id, work.id, [])).toBe(false);
+    expect(await reopenGameAssetItems(store, project.id, work.id, [1])).toBe(true);
+    const saved = (await repo.getWork(project.id, work.id))!;
+    expect(saved.items!.map((item) => [item.status, item.redraw ?? false])).toEqual([["done", false], ["pending", true]]);
+    expect(saved.waitingFor).toBeUndefined();
+    expect(await reopenGameAssetItems(store, project.id, work.id, [1])).toBe(false);
+  });
+});

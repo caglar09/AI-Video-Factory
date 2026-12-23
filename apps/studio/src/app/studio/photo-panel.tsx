@@ -67,7 +67,7 @@ export const photoCount = (values: PhotoValues): number => {
   return prompts > 1 ? prompts : values.count;
 };
 
-export interface StartedWork { id: string; projectId: string; kind?: string; createdAt?: string; input?: Record<string, unknown> }
+export interface StartedWork { id: string; projectId: string; kind?: string; createdAt?: string; input?: Record<string, unknown>; /** Kartın başlığı; girdide tarif yoksa (karakter, oyun varlığı) panel verir. */ title?: string }
 
 export interface PhotoPanelProps {
   project?: string;

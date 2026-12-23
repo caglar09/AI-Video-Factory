@@ -57,6 +57,7 @@ import { FOOTAGE_TYPES, sniffFootage } from "./footage.ts";
 import { CHARACTER_BANK_ID, listLibraryCharacters, type LibraryCharacter } from "./library.ts";
 import { characterWorkRunning } from "./character-jobs.ts";
 import { applyCharacterWorkAction, isCharacterWorkAction, type CharacterWorkAction } from "./character-work.ts";
+import { reopenGameAssetItems } from "./game-asset.ts";
 import { approvalFor } from "./cost-approval.ts";
 import { appendWorkActivity } from "./work-activity.ts";
 import { acquireLockForKey, liveLock, liveLockForKey } from "./lock.ts";
@@ -100,6 +101,8 @@ export interface BankAddBody {
   referenceImages?: unknown;
   /** Yalnız bu çizim için ajan modeli seçimi (rol → model); panel ayarlarını değiştirmez. */
   agentModels?: unknown;
+  /** Var olan stüdyo karakteri: çizim bu kayda bağlanır. */
+  characterId?: unknown;
 }
 
 export interface BankCharacterDetail {
@@ -249,6 +252,12 @@ export async function startBankCharacterAdd(
     if (Object.keys(parsed.data).length > 0) agentModels = parsed.data;
   }
 
+  // Çizim var olan bir karakter kaydına bağlanır (paneldeki "Foto ve animasyon" ile "Çizgi video" birlikte).
+  const characterId = body.characterId === undefined ? undefined : String(body.characterId);
+  if (characterId !== undefined && !/^[a-z0-9][a-z0-9-]*$/.test(characterId)) {
+    throw Object.assign(new LocalizedError(msg("api.bank.fields")), { ysHttpStatus: 400 });
+  }
+
   let validatedPaths: string[] | undefined;
   if (options.allowReferenceImages && Array.isArray(body.referenceImages) && body.referenceImages.length > 0) {
     const filePaths = body.referenceImages.filter((item): item is string => typeof item === "string");
@@ -293,6 +302,7 @@ export async function startBankCharacterAdd(
     ...opt("--line", line?.data),
     ...opt("--role", body.role),
     ...opt("--reference", body.reference),
+    ...opt("--character-id", characterId),
     ...(agentModels ? ["--models", JSON.stringify(agentModels)] : []),
     ...(referenceUploads.length
       ? ["--reference-images", JSON.stringify(referenceUploads.map(({ key, mimeType }) => ({ key, mimeType })))]
@@ -646,6 +656,7 @@ export function validateWorkCreateInput(
     // İşin kendi yazdığı alanlar (adaylar, yeniden çizim sırası) açılışta verilemez.
     const { mainCandidates: _c, mainTarget: _t, redraw: _r, slotRounds: _s, describe: _d, settledSlots: _x, ...own } = body;
     const input = CharacterWorkInput.parse(own);
+    if (input.stylePackId && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.photo.stylePack"));
     checkWorkLimit(input.budgetUsd, maxBudgetUsd, requireLimit);
     // Karakter işi hem yazıdan resim hem referanslı çizer; OpenAI uyumlu sunucularda bu iki yetenek ayrı kimliktedir, biri yeter (öteki adım otomatik seçilir).
     validateProviderForWork(providers, input.providerId, ["t2i", "i2i_multiref"], true);
@@ -825,7 +836,9 @@ async function createOrResumeProjectWorkUnlocked(
     return { work, job: null, status: resumeId ? 200 : 201 };
   }
 
-  if (work.kind === "game-asset" && work.waitingFor === "review" && !work.approved.review) {
+  // İnceleme bekleyen işte yalnız "Yeniden çiz" (seçili öğeler) iş başlatır.
+  const redraws = work.kind === "game-asset" && Array.isArray(retryItems) && retryItems.length > 0 ? (retryItems as number[]) : [];
+  if (work.kind === "game-asset" && work.waitingFor === "review" && !work.approved.review && !(resumeId && redraws.length)) {
     return { work, job: null, status: 200 };
   }
 
@@ -854,6 +867,11 @@ async function createOrResumeProjectWorkUnlocked(
     }
   }
 
+  if (resumeId && redraws.length && work.waitingFor === "review") {
+    await reopenGameAssetItems(deps.store, resolvedProjectId, work.id, redraws);
+    work = (await repo.getWork(resolvedProjectId, work.id)) ?? work;
+  }
+
   try {
     const args = [work.kind, "run", resolvedProjectId, work.id];
     if (work.kind === "game-asset" && Array.isArray(retryItems)) {
@@ -878,7 +896,7 @@ export async function handleProjectWorkAction(
   },
   projectId: string,
   workId: string,
-  body: { approve?: unknown; action?: unknown; usd?: unknown; [field: string]: unknown },
+  body: { approve?: unknown; action?: unknown; usd?: unknown; indices?: unknown; [field: string]: unknown },
 ): Promise<{ work: WorkState; job?: unknown }> {
   const repo = new ProjectRepo(deps.store);
   const current = await repo.getWork(projectId, workId);
@@ -906,6 +924,10 @@ export async function handleProjectWorkAction(
 
   if (current.kind === "character" && isCharacterWorkAction(body.action)) {
     return runCharacterWorkAction(deps, current, body as CharacterWorkAction);
+  }
+
+  if (body.action === "approve-items" && current.kind === "game-asset") {
+    return approveGameAssetItems(deps, projectId, workId, body.indices);
   }
 
   if (body.action !== undefined && current.kind !== "model3d") {
@@ -985,6 +1007,54 @@ export async function handleProjectWorkAction(
     }
     work.approved.review = new Date().toISOString();
     delete work.waitingFor;
+    // Toptan onay: bütün öğeler girer.
+    for (const item of work.items ?? []) delete item.excluded;
+    await repo.saveWork(work);
+    return { work };
+  } finally {
+    await release();
+  }
+}
+
+/** Öğe öğe onay (§6.13): yalnız `indices` tek sayfaya girer; kalanların kaydı ve dosyaları durur. İş ayrıca sürdürülür. */
+async function approveGameAssetItems(
+  deps: { store: AssetStore; getJob: (id: string) => CliJobView | undefined },
+  projectId: string,
+  workId: string,
+  indices: unknown,
+): Promise<{ work: WorkState }> {
+  if (!Array.isArray(indices) || indices.some((index) => !Number.isInteger(index))) {
+    throw Object.assign(new LocalizedError(msg("err.gameAsset.selection")), { ysHttpStatus: 400 });
+  }
+  if (!indices.length) throw Object.assign(new LocalizedError(msg("err.gameAsset.noneSelected")), { ysHttpStatus: 400 });
+  if (deps.getJob(workId)?.status === "running") throw busyError();
+  const repo = new ProjectRepo(deps.store);
+  const release = await acquireLockForKey(deps.store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`);
+  try {
+    const work = await repo.getWork(projectId, workId);
+    if (!work || work.kind !== "game-asset") throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
+    const items = work.items ?? [];
+    // Yeniden çizim yarıda kaldıysa iş inceleme beklemez; hazır öğeler yine de onaylanır.
+    const ready = (item: (typeof items)[number] | undefined) => Boolean(item?.transparencyKey) && (item!.status === "review" || item!.status === "done");
+    if (work.approved.review || work.done.export || (work.waitingFor !== "review" && !items.some(ready))) {
+      throw Object.assign(new LocalizedError(msg("err.gameAsset.notWaiting")), { ysHttpStatus: 409 });
+    }
+    const picked = new Set(indices as number[]);
+    for (const index of picked) {
+      if (!ready(items.find((candidate) => candidate.index === index))) throw Object.assign(new LocalizedError(msg("err.gameAsset.selection")), { ysHttpStatus: 400 });
+    }
+    for (const item of items) {
+      if (picked.has(item.index)) delete item.excluded;
+      else item.excluded = true;
+    }
+    const now = new Date().toISOString();
+    work.approved.review = now;
+    // Yeni çizim istenmez: sürdürülen iş üretimi ve zemin silmeyi atlar.
+    work.done.generate ??= now;
+    work.done.transparency ??= now;
+    delete work.waitingFor;
+    delete work.costRequest;
+    delete work.lastError;
     await repo.saveWork(work);
     return { work };
   } finally {

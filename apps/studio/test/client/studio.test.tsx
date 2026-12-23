@@ -388,12 +388,12 @@ describe("photoValuesOf", () => {
 
 describe("Welcome (01)", () => {
   it("beş örnek ve üç satır; örnekler projeyi taşır; fotoğraf örneği sayfada açılır", () => {
-    const onPhotoExample = vi.fn(), onVideo = vi.fn();
-    renderIn(<Welcome project="p1" onPhotoExample={onPhotoExample} onVideo={onVideo} />);
+    const onPhotoExample = vi.fn(), onVideo = vi.fn(), onTool = vi.fn();
+    renderIn(<Welcome project="p1" onPhotoExample={onPhotoExample} onVideo={onVideo} onTool={onTool} />);
     expect(screen.getByRole("heading", { name: "Ne yapmak istiyorsun?" }).dataset.part).toBe("baslik");
     const links = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
     expect(links).toEqual([
-      "/?tool=video&source=topic&example=1&project=p1", "/?tool=photo&example=1&project=p1", "/create/character?project=p1", "/create/game-asset?project=p1", "/create/model3d?project=p1",
+      "/?tool=video&source=topic&example=1&project=p1", "/?tool=photo&example=1&project=p1", "/?tool=character&project=p1", "/?tool=game-asset&example=1&project=p1", "/?tool=model3d&example=1&project=p1",
       "/?tool=video&source=footage&project=p1", "/?tool=video&source=youtube&project=p1", "/?tool=video&source=motion&project=p1",
     ]);
     const photo = screen.getByRole("link", { name: /Fotoğraf üret/ });
@@ -405,9 +405,11 @@ describe("Welcome (01)", () => {
     expect(onPhotoExample).toHaveBeenCalledTimes(1);
     for (const name of [/Bir konuyu videoya çevir/, "Kendi çekimlerimden Short yap", "YouTube videosundan Short çıkar", "Yazı ve grafikle film yap"]) expect(fireEvent.click(screen.getByRole("link", { name }))).toBe(false);
     expect(onVideo.mock.calls.flat()).toEqual(["topic", "footage", "youtube", "motion"]);
+    for (const name of [/Karakter kur/, /Oyun ikonları üret/, /Bir nesneyi 3D yap/]) expect(fireEvent.click(screen.getByRole("link", { name }))).toBe(false);
+    expect(onTool.mock.calls.flat()).toEqual(["character", "game-asset", "model3d"]);
     cleanup();
-    renderIn(<Welcome onPhotoExample={onPhotoExample} onVideo={onVideo} />);
-    expect(screen.getByRole("link", { name: /Karakter kur/ }).getAttribute("href")).toBe("/create/character");
+    renderIn(<Welcome onPhotoExample={onPhotoExample} onVideo={onVideo} onTool={onTool} />);
+    expect(screen.getByRole("link", { name: /Karakter kur/ }).getAttribute("href")).toBe("/?tool=character");
   });
 });
 
@@ -472,7 +474,18 @@ describe("StudioView", () => {
     expect((screen.getByLabelText("Ne görünsün?") as HTMLTextAreaElement).value).toBe("Demlik gibi");
   });
 
-  it("raydan fotoğraf ve video panelde açılır, öteki araçlar kendi sayfasına projeyle gider", () => {
+  it("ilk açılışın oyun ve 3D örnekleri paneli dolu açar", async () => {
+    view();
+    fireEvent.click(screen.getByRole("link", { name: /Oyun ikonları üret/ }));
+    await waitFor(() => expect(screen.getByText("3 öğe")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Paneli kapat" }));
+    cleanup();
+    view();
+    fireEvent.click(screen.getByRole("link", { name: /Bir nesneyi 3D yap/ }));
+    await waitFor(() => expect((screen.getByLabelText("Hangi nesne?") as HTMLTextAreaElement).value).toBe("Yuvarlak oturaklı, üç ayaklı ahşap tabure"));
+  });
+
+  it("raydan beş araç da panelde açılır", () => {
     view({ project: "p1" });
     fireEvent.click(screen.getByRole("link", { name: "Video" }));
     expect(screen.getByRole("region", { name: "Video yap" })).toBeTruthy();
@@ -480,10 +493,13 @@ describe("StudioView", () => {
     fireEvent.click(screen.getByRole("link", { name: "Fotoğraf" }));
     expect(screen.getByRole("region", { name: "Fotoğraf üret" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Projeyi aç" }).getAttribute("href")).toBe("/projects/p1");
-    cleanup();
-    view();
     fireEvent.click(screen.getByRole("link", { name: "Karakter" }));
-    expect(router.push).toHaveBeenLastCalledWith("/create/character");
+    expect(screen.getByRole("region", { name: "Karakter kur" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "Oyun varlığı" }));
+    expect(screen.getByRole("region", { name: "Oyun varlığı üret" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "3D model" }));
+    expect(screen.getByRole("region", { name: "3D model yap" })).toBeTruthy();
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it("Üret sayfayı değiştirmeden kart ekler; kart akış gelince onun kaydıyla, biten iş resmiyle görünür", async () => {

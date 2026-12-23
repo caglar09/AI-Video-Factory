@@ -581,6 +581,8 @@ export const PIPELINE_MESSAGES = {
   "err.gameAsset.providerFixed": { tr: "Bu oyun varlığı işinin servisi sonradan değiştirilemez; başka servis için yeni iş açın", en: "The service of this game asset job cannot be changed; start a new job to use another one" },
   "err.gameAsset.transparency": { tr: "Oyun varlığı görseli şeffaflık denetiminden geçirilemedi", en: "Game asset image could not be processed for transparency" },
   "err.gameAsset.retryItems": { tr: "Yeniden denenecek öğe numaraları geçersiz", en: "The selected game asset retry item numbers are invalid" },
+  "err.gameAsset.noneSelected": { tr: "En az bir öğe seçmelisin", en: "Pick at least one item" },
+  "err.gameAsset.selection": { tr: "Seçilen öğeler geçersiz: kullanılabilir görseli olan öğeleri seç", en: "The selected items are invalid: pick items that have a usable image" },
   "err.gameAsset.notWaiting": { tr: "Bu oyun varlığı işi inceleme onayı beklemiyor", en: "This game asset work is not waiting for review approval" },
   "err.gameAsset.inputRequired": { tr: "Oyun varlığı üretimi için proje, varlık türü ve öğe adları dahil geçerli iş girdisi gerekli.", en: "Game asset production requires valid work input including project, asset type, and item names." },
   "err.gameAsset.capRequired": { tr: "Oyun varlığı üretiminden önce iş başı ücretli görsel tavanı girin", en: "Set the per-work paid image cap before generating game assets" },

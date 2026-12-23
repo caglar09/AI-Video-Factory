@@ -62,13 +62,16 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 async function spriteSources(store: AssetStore, state: WorkState): Promise<SpriteSource[]> {
   const input = parseGameAssetProductionInput(state.input);
   if (!state.approved.review) throw new LocalizedError(msg("err.gameAsset.atlasApproval"));
-  const items = state.items ?? [];
+  const all = state.items ?? [];
   const nameFor = (index: number) => input.names[((index % input.names.length) + input.names.length) % input.names.length] ?? `Öğe ${String(index)}`;
-  const missing = Array.from({ length: input.count }, (_, index) => items.some((item) => item.index === index) ? undefined : nameFor(index)).filter((name): name is string => !!name);
+  // Öğe öğe onayda işaretlenmeyenler tek sayfaya girmez; kusurlu ya da eksik olmaları kalanları durdurmaz.
+  const items = all.filter((item) => !item.excluded);
+  const missing = Array.from({ length: input.count }, (_, index) => all.some((item) => item.index === index) ? undefined : nameFor(index)).filter((name): name is string => !!name);
   const invalid = items.filter((item) => !Number.isInteger(item.index) || item.index < 0 || item.index >= input.count || item.status !== "done" || !item.transparencyKey || (item.transparencyStatus === "review" && !item.userAccepted)).map((item) => nameFor(item.index));
   const duplicates = items.filter((item, index) => items.findIndex((other) => other.index === item.index) !== index).map((item) => nameFor(item.index));
   const invalidNames = [...new Set([...missing, ...invalid, ...duplicates])];
   if (invalidNames.length) throw new LocalizedError(msg("err.gameAsset.atlasItems", { names: invalidNames.join(", ") }));
+  if (!items.length) throw new LocalizedError(msg("err.gameAsset.noneSelected"));
   const gallery = await listGallery(store, { kind: "game-asset", sourceProjectId: state.projectId });
   const sources: SpriteSource[] = [];
   for (const item of items) {

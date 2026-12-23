@@ -68,7 +68,7 @@ describe("fotoğraf hâli", () => {
     expect(link(new RegExp(tr("result.ask.person")))).toBe("/?tool=video&project=evliya&characterId=evliya-c");
     expect(link(new RegExp(tr("result.ask.image")))).toBe("/?tool=video&project=evliya&ref=item-1");
     expect(link(new RegExp(tr("result.action.again")))).toBe("/?tool=photo&project=evliya&again=work-1");
-    expect(link(new RegExp(tr("result.action.character")))).toBe("/create/character?photo=item-1");
+    expect(link(new RegExp(tr("result.action.character")))).toBe("/?tool=character&photo=item-1");
     const download = screen.getByRole("link", { name: new RegExp(tr("result.action.download")) });
     expect(download.getAttribute("download")).toBe("avluda-evliya.png");
     expect(download.textContent).toContain("PNG, 1024 × 1536");
@@ -77,7 +77,7 @@ describe("fotoğraf hâli", () => {
 
   it("sends a photo without a character to the character flow first, then back to video", () => {
     show({ characters: [], thumbs: [], position: undefined, width: undefined, height: undefined });
-    expect(link(new RegExp(tr("result.ask.personFirst")))).toBe("/create/character?photo=item-1&return=video&project=evliya");
+    expect(link(new RegExp(tr("result.ask.personFirst")))).toBe("/?tool=character&photo=item-1&return=video&project=evliya");
     expect(screen.queryByRole("navigation", { name: tr("result.thumbs") })).toBeNull();
     expect(screen.queryByText("1 / 2")).toBeNull();
     expect(screen.getByRole("link", { name: new RegExp(tr("result.action.download")) }).textContent).toContain(tr("result.action.downloadSub", { type: "PNG" }));
@@ -106,7 +106,7 @@ describe("fotoğraf hâli", () => {
     fireEvent.click(screen.getByRole("button", { name: tr("result.reuse") }));
     const menu = within(screen.getByRole("menu"));
     expect(menu.getByRole("menuitem", { name: tr("result.reuse.photo") }).getAttribute("href")).toBe("/?tool=photo&project=evliya&ref=item-1");
-    expect(menu.getByRole("menuitem", { name: tr("result.reuse.model3d") }).getAttribute("href")).toBe("/create/model3d?project=evliya&ref=item-1");
+    expect(menu.getByRole("menuitem", { name: tr("result.reuse.model3d") }).getAttribute("href")).toBe("/?tool=model3d&project=evliya&ref=item-1");
     expect(menu.queryByRole("menuitem", { name: tr("result.reuse.game") })).toBeNull();
   });
 
@@ -163,7 +163,7 @@ describe("karakter resmi hâli", () => {
     expect(link(new RegExp(tr("result.action.openCharacter")))).toBe("/characters/mira");
     expect(screen.queryByRole("link", { name: new RegExp(tr("result.action.again")) })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: tr("result.reuse") }));
-    expect(screen.getByRole("menuitem", { name: tr("result.reuse.game") }).getAttribute("href")).toBe("/create/game-asset?project=evliya&characterId=mira&characterId=evliya-c");
+    expect(screen.getByRole("menuitem", { name: tr("result.reuse.game") }).getAttribute("href")).toBe("/?tool=game-asset&project=evliya&characterId=mira&characterId=evliya-c");
     cleanup();
     show({ kind: "character", sourceKind: "character", characters: [] });
     expect(screen.queryByRole("heading", { name: tr("result.ask.video") })).toBeNull();
@@ -241,7 +241,7 @@ describe("3D model hâli", () => {
 describe("oyun varlığı hâli", () => {
   const game = (over: Partial<ResultData> = {}) => base({
     kind: "game-asset", sourceKind: "game-asset", thumbs: [], position: undefined, characters: [], title: "Altın",
-    game: { sheet: true, tiles: [{ id: "item-1", key: KEY, title: "Altın", media: "image", review: false }, { id: "t2", key: KEY, title: "İksir", media: "image", review: true }] }, ...over,
+    game: { sheet: true, zip: ["item-1"], tiles: [{ id: "item-1", key: KEY, title: "Altın", media: "image", review: false }, { id: "t2", key: KEY, title: "İksir", media: "image", review: true }] }, ...over,
   });
 
   it("shows the item grid, a flag on items to check and the download menu", () => {
@@ -250,11 +250,12 @@ describe("oyun varlığı hâli", () => {
     expect(screen.getAllByText(tr("result.game.review"))).toHaveLength(1);
     expect(screen.getByRole("link", { name: tr("result.game.tile", { name: "İksir" }) }).getAttribute("download")).toBe("iksir.png");
     expect(screen.queryByRole("heading", { name: tr("result.ask.video") })).toBeNull();
-    expect(link(new RegExp(tr("result.action.again")))).toBe("/create/game-asset?project=evliya&fromWork=work-1");
+    expect(link(new RegExp(tr("result.action.again")))).toBe("/?tool=game-asset&project=evliya&fromWork=work-1");
     fireEvent.click(screen.getByRole("button", { name: tr("result.game.download") }));
     const menu = within(screen.getByRole("menu"));
     expect(menu.getByRole("menuitem", { name: tr("result.game.sheet") }).getAttribute("href")).toBe("/api/projects/evliya/works/work-1/atlas/sheet");
     expect(menu.getByRole("menuitem", { name: tr("result.game.engine") }).getAttribute("download")).toBe("manifest.json");
+    expect(menu.getByRole("menuitem", { name: tr("result.game.zip") }).getAttribute("href")).toBe("/api/gallery/zip?ids=item-1");
     expect(menu.getByRole("menuitem", { name: tr("result.game.this") }).getAttribute("href")).toBe(`/api/assets/${KEY}`);
   });
 

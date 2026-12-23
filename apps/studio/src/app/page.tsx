@@ -1,15 +1,13 @@
-import { WORK_KINDS } from "@ys/core";
 import { VideoWorkInput } from "@ys/core/video-presets";
-import { ProjectRepo } from "@ys/pipeline/light";
+import { CharacterRepository, ProjectRepo } from "@ys/pipeline/light";
 import { getI18n } from "../lib/locale";
-import { STUDIO_TOOLS } from "../lib/routes";
+import { readReturn } from "../lib/return-to";
 import { repo, store } from "../lib/server";
 import { loadStudioData } from "../lib/studio-data";
 import { loadStudioFeed } from "../lib/studio-feed";
-import CreateKindPage from "./create/[kind]/page";
 import { StudioView } from "./studio/studio-view";
-import { photoValuesOf } from "./studio/prefill";
-import type { PhotoPrefill, PhotoValues, VideoPrefill, VideoValues } from "./studio/types";
+import { characterValuesOf, gameAssetValuesOf, gameExample, model3dValuesOf, modelExample, photoValuesOf } from "./studio/prefill";
+import type { CharacterPrefill, CharacterValues, GameAssetPrefill, GameAssetValues, Model3dPrefill, Model3dValues, PhotoPrefill, PhotoValues, VideoPrefill, VideoValues } from "./studio/types";
 import { sameName, seriesValues, VIDEO_SOURCES, videoValuesOf, videoValuesOfWork } from "./studio/video-values";
 
 export const dynamic = "force-dynamic";
@@ -49,23 +47,55 @@ async function videoPrefillOf(query: Query, { characters, refOf, video }: Studio
 }
 
 /**
- * `/` Stüdyo'dur (01, 02). `?tool=photo` fotoğraf, `?tool=video` video panelini açar; paneli henüz Stüdyo'da olmayan
- * araçlar eski formlarını açar (F13 taşır). Bir kerelik sorgular: `example`, `characterId`, `ref`, `fromWork` ya da
- * `again`; videoda ayrıca `source`, `from`, `series`, `characters`, `refs`.
+ * Karakter panelinin dolgusu: örnek fotoğraf ("Bundan karakter kur"), başarısız çizgi çiziminin alanları (`kind=video`),
+ * önceki karakter işi (`fromWork`) ve dönüş isteği (§7.8).
+ */
+async function characterPrefillOf(query: Query, { refOf }: StudioData, work: Work): Promise<CharacterPrefill | undefined> {
+  const characterId = typeof work?.input.characterId === "string" ? work.input.characterId : undefined;
+  const record = characterId ? await new CharacterRepository(store()).get(characterId).catch(() => null) : null;
+  if (work && record) {
+    const returnTo = readReturn(query);
+    return { values: characterValuesOf(work.input, record, refOf), characterId: record.id, ...(returnTo ? { returnTo } : {}) };
+  }
+  const refs = ids(query.photo, query.ref).flatMap((id) => refOf(id) ?? []);
+  const drawn = one(query.kind) === "video";
+  const values: Partial<CharacterValues> = {
+    ...(refs.length ? { refs } : {}),
+    ...(one(query.name) ? { name: one(query.name)! } : {}),
+    ...(one(query.description) ? { description: one(query.description)! } : {}),
+    ...(drawn ? { drawn: true, photo: false } : {}),
+    ...(one(query.role) ? { role: one(query.role)! } : {}),
+    ...(one(query.pack) ? { style: one(query.pack)! } : {}),
+    ...(one(query.lineStyle) ? { lineStyle: one(query.lineStyle)! } : {}),
+    ...(one(query.reference) ? { reference: one(query.reference)! } : {}),
+  };
+  const returnTo = readReturn(query);
+  if (!Object.keys(values).length && !returnTo) return undefined;
+  return { ...(Object.keys(values).length ? { values } : {}), ...(returnTo ? { returnTo } : {}) };
+}
+
+function gameAssetPrefillOf(query: Query, work: Work, example: string): GameAssetPrefill | undefined {
+  const values: Partial<GameAssetValues> | undefined = work ? gameAssetValuesOf(work.input) : one(query.example) ? gameExample(example) : undefined;
+  const picks = ids(query.characterId, query.pick);
+  return values || picks.length ? { ...(values ? { values } : {}), ...(picks.length ? { picks } : {}) } : undefined;
+}
+
+function model3dPrefillOf(query: Query, { refOf }: StudioData, work: Work, example: string): Model3dPrefill | undefined {
+  const values: Partial<Model3dValues> = work ? model3dValuesOf(work.input, refOf) : one(query.example) ? modelExample(example) : {};
+  const ref = refOf(one(query.ref) ?? one(query.referenceItemId) ?? "");
+  if (ref) values.refs = [ref];
+  if (one(query.characterId)) values.characterId = one(query.characterId)!;
+  return Object.keys(values).length ? { values } : undefined;
+}
+
+/**
+ * `/` Stüdyo'dur (01, 02). `?tool=` araç panelini açar (photo, video, character, game-asset, model3d). Bir kerelik
+ * sorgular: `example`, `characterId`, `ref`, `fromWork` ya da `again`; videoda ayrıca `source`, `from`, `series`,
+ * `characters`, `refs`; karakterde `photo`, dönüş (`return`, `pick`) ve çizgi çizimi alanları.
  */
 export default async function Home({ searchParams }: { searchParams?: Promise<Query> } = {}) {
   const query = (await searchParams) ?? {};
   const tool = one(query.tool);
-  if (tool && !STUDIO_TOOLS.includes(tool) && WORK_KINDS.some((kind) => kind === tool)) {
-    return (
-      <div className="mx-auto max-w-screen-2xl px-4 py-8 pb-24 xl:pb-8">
-        {await CreateKindPage({
-          params: Promise.resolve({ kind: tool }),
-          searchParams: Promise.resolve({ ...(query as Record<string, string | undefined>), kind: one(query.source) ?? one(query.kind) }),
-        })}
-      </div>
-    );
-  }
   const { t, locale } = await getI18n();
   const data = await loadStudioData(locale);
   const wanted = one(query.project);
@@ -88,6 +118,26 @@ export default async function Home({ searchParams }: { searchParams?: Promise<Qu
         feed={feed}
         now={Date.now()}
         {...(videoPrefill ? { videoPrefill } : {})}
+      />
+    );
+  }
+  if (tool === "character" || tool === "game-asset" || tool === "model3d") {
+    const characterPrefill = tool === "character" ? await characterPrefillOf(query, data, source?.kind === "character" ? source : null) : undefined;
+    const gameAssetPrefill = tool === "game-asset" ? gameAssetPrefillOf(query, source?.kind === "game-asset" ? source : null, t("studio.example.game.items")) : undefined;
+    const model3dPrefill = tool === "model3d" ? model3dPrefillOf(query, data, source?.kind === "model3d" ? source : null, t("studio.example.model.prompt")) : undefined;
+    return (
+      <StudioView
+        tool={tool}
+        project={project}
+        projects={data.projects}
+        characters={data.characters}
+        samples={data.samples}
+        video={data.video}
+        feed={feed}
+        now={Date.now()}
+        {...(characterPrefill ? { characterPrefill } : {})}
+        {...(gameAssetPrefill ? { gameAssetPrefill } : {})}
+        {...(model3dPrefill ? { model3dPrefill } : {})}
       />
     );
   }

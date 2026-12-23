@@ -4,15 +4,20 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../locale-provider";
-import { projectHref, studioHref, toolHref } from "../../lib/routes";
+import { projectHref, studioHref } from "../../lib/routes";
 import type { FeedData, FeedFilter, FeedItem } from "../../lib/studio-feed-types";
+import type { WorkKindId } from "@ys/core";
 import type { ToolId } from "../../ui/kit/icons";
 import { ProjeSecici } from "../../ui/kit/project-switch";
 import { AracRayi } from "../../ui/kit/tool-rail";
 import { useVisiblePoll } from "../../ui/use-work-poll";
 import { Feed, FeedFilters } from "./feed";
+import { CharacterPanel } from "./character-panel";
+import { GameAssetPanel } from "./game-asset-panel";
+import { Model3dPanel } from "./model3d-panel";
 import { PhotoPanel, type StartedWork } from "./photo-panel";
-import type { PhotoPrefill, StudioViewProps, VideoChoices, VideoPrefill, VideoSource } from "./types";
+import { gameExample, modelExample } from "./prefill";
+import type { CharacterPrefill, GameAssetPrefill, Model3dPrefill, PhotoPrefill, StudioViewProps, VideoChoices, VideoPrefill, VideoSource } from "./types";
 import { VideoPanel } from "./video-panel";
 import { Welcome } from "./welcome";
 
@@ -26,16 +31,18 @@ export function feedUrl(project: string | undefined, filter: FeedFilter): string
 /** Yeni başlayan iş, akış onu henüz getirmediyse hemen kart olarak görünür (tarama 2 saniye bellektedir). */
 function startedItem(work: StartedWork, project: string | undefined, title: string): FeedItem {
   const now = new Date().toISOString();
-  return { id: work.id, kind: work.kind === "video" ? "video" : "photo", card: "running", title, projectId: work.projectId, projectIds: project ? [project] : [], createdAt: work.createdAt ?? now, at: now, startedAt: now, outputs: [], href: studioHref() };
+  return { id: work.id, kind: (work.kind as WorkKindId | undefined) ?? "photo", card: "running", title, projectId: work.projectId, projectIds: project ? [project] : [], createdAt: work.createdAt ?? now, at: now, startedAt: now, outputs: [], href: studioHref() };
 }
 
 const NO_CHOICES: VideoChoices = { customs: [], series: [] };
+/** Açık panelin yeri: geniş ekranda sabit sütun, 1100 px altında panel kendi tam ekranını çizer. */
+const PANEL = "sticky top-0 flex h-[calc(100dvh-61px)] min-w-[300px] flex-[0_1_368px] max-[1100px]:contents";
 
 /**
  * Stüdyo (01, 02): araç rayı, açık araç paneli ve ortada canlı iş kartları. Hiç iş yoksa ilk açılış (01) görünür. Üretim
  * başlayınca sayfa değişmez, akışa kart eklenir; araç ve proje adreste durur (`/?tool=photo&project=…`).
  */
-export function StudioView({ tool: firstTool, project: firstProject, projects, characters, samples, video = NO_CHOICES, prefill: firstPrefill, videoPrefill: firstVideoPrefill, feed: firstFeed, now }: StudioViewProps & { feed: FeedData; now?: number }) {
+export function StudioView({ tool: firstTool, project: firstProject, projects, characters, samples, video = NO_CHOICES, prefill: firstPrefill, videoPrefill: firstVideoPrefill, characterPrefill: firstCharacter, gameAssetPrefill: firstGameAsset, model3dPrefill: firstModel3d, feed: firstFeed, now }: StudioViewProps & { feed: FeedData; now?: number }) {
   const { t } = useI18n();
   const router = useRouter();
   const [tool, setTool] = useState(firstTool);
@@ -46,6 +53,9 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
   const [started, setStarted] = useState<FeedItem[]>([]);
   const [prefill, setPrefill] = useState<{ key: number; value?: PhotoPrefill }>({ key: 0, value: firstPrefill });
   const [videoPrefill, setVideoPrefill] = useState<{ key: number; value?: VideoPrefill }>({ key: 0, value: firstVideoPrefill });
+  const [character, setCharacter] = useState<{ key: number; value?: CharacterPrefill }>({ key: 0, value: firstCharacter });
+  const [gameAsset, setGameAsset] = useState<{ key: number; value?: GameAssetPrefill }>({ key: 0, value: firstGameAsset });
+  const [model3d, setModel3d] = useState<{ key: number; value?: Model3dPrefill }>({ key: 0, value: firstModel3d });
 
   // Adres yalnız araç ve projeyi taşır; bir kerelik sorgular (örnek, dönüş karakteri) uygulanınca silinir. Durum `null`
   // verilir: Next'in kendi durumuyla yapılan yazım yönlendiricinin adresini güncellemez, `router.refresh()` eski sorguyu
@@ -59,23 +69,33 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
   }, [tool, project]);
 
   // Uygulanan dolgu bırakılır: panel kapanıp açılınca taslağın üstüne yeniden yazılmasın. `key` değişmez.
-  const prefilled = (next: "photo" | "video") => {
-    if (next === "photo") setPrefill((old) => ({ key: old.key, value: undefined }));
-    else setVideoPrefill((old) => ({ key: old.key, value: undefined }));
+  const prefilled = (next: ToolId) => {
+    const clear = <T,>(old: { key: number; value?: T }) => ({ key: old.key, value: undefined });
+    if (next === "photo") setPrefill(clear);
+    else if (next === "video") setVideoPrefill(clear);
+    else if (next === "character") setCharacter(clear);
+    else if (next === "game-asset") setGameAsset(clear);
+    else setModel3d(clear);
     window.history.replaceState(null, "", studioHref({ tool: next, project }));
   };
 
   // Aynı sayfadaki bağlantı (kartın "Buna benzer üret"i) görünümü yeniden kurmaz; yeni dolgu burada panele verilir.
-  const lastPrefill = useRef({ photo: firstPrefill, video: firstVideoPrefill });
+  const lastPrefill = useRef({ photo: firstPrefill, video: firstVideoPrefill, character: firstCharacter, gameAsset: firstGameAsset, model3d: firstModel3d });
   useEffect(() => {
-    const { photo, video: filled } = lastPrefill.current;
-    lastPrefill.current = { photo: firstPrefill, video: firstVideoPrefill };
-    if ((!firstPrefill || firstPrefill === photo) && (!firstVideoPrefill || firstVideoPrefill === filled)) return;
+    const last = lastPrefill.current;
+    const next = { photo: firstPrefill, video: firstVideoPrefill, character: firstCharacter, gameAsset: firstGameAsset, model3d: firstModel3d };
+    lastPrefill.current = next;
+    const fresh = (key: keyof typeof next) => Boolean(next[key]) && next[key] !== last[key];
+    if (!(Object.keys(next) as (keyof typeof next)[]).some(fresh)) return;
     setTool(firstTool);
     setProject(firstProject);
-    if (firstPrefill) setPrefill((old) => ({ key: old.key + 1, value: firstPrefill }));
-    else setVideoPrefill((old) => ({ key: old.key + 1, value: firstVideoPrefill }));
-  }, [firstPrefill, firstVideoPrefill]);
+    const bump = <T,>(value: T) => (old: { key: number }) => ({ key: old.key + 1, value });
+    if (fresh("photo")) setPrefill(bump(firstPrefill));
+    if (fresh("video")) setVideoPrefill(bump(firstVideoPrefill));
+    if (fresh("character")) setCharacter(bump(firstCharacter));
+    if (fresh("gameAsset")) setGameAsset(bump(firstGameAsset));
+    if (fresh("model3d")) setModel3d(bump(firstModel3d));
+  }, [firstPrefill, firstVideoPrefill, firstCharacter, firstGameAsset, firstModel3d]);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -109,13 +129,9 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
   const items = useMemo(() => [...started.filter((item) => !feed.items.some((known) => known.id === item.id)), ...feed.items], [started, feed.items]);
   const welcome = feed.empty && filter === "all" && started.length === 0;
 
-  const pick = (next: ToolId) => {
-    if (next === "photo" || next === "video") setTool(next);
-    else router.push(toolHref(next, project ? { project } : {}));
-  };
   const onStarted = (work: StartedWork) => {
-    const said = work.input?.prompt || work.input?.topic;
-    const title = typeof said === "string" && said ? said : t(work.kind === "video" ? "video-panel.title" : "studio.example.photo.title");
+    const said = work.title || work.input?.prompt || work.input?.topic;
+    const title = typeof said === "string" && said ? said : work.kind && work.kind !== "photo" && work.kind !== "video" ? t(`common.tool.${work.kind}` as never) : t(work.kind === "video" ? "video-panel.title" : "studio.example.photo.title");
     setStarted((list) => [startedItem(work, project, title), ...list]);
     setFilter((current) => (current === "done" || current === "waiting" ? "all" : current));
     void load();
@@ -124,6 +140,12 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
     setTool("video");
     setVideoPrefill((old) => ({ key: old.key + 1, value: { values: { source, ...(source === "topic" ? { topic: t("video-panel.example") } : {}) } } }));
   };
+  // 01'in karakter, oyun varlığı ve 3D örnekleri: araç açılır, oyun ve 3D alanları da dolar.
+  const openTool = (next: ToolId) => {
+    setTool(next);
+    if (next === "game-asset") setGameAsset((old) => ({ key: old.key + 1, value: { values: gameExample(t("studio.example.game.items")) } }));
+    if (next === "model3d") setModel3d((old) => ({ key: old.key + 1, value: { values: modelExample(t("studio.example.model.prompt")) } }));
+  };
   const choose = (id: string | undefined) => {
     setProject(id);
     setStarted([]);
@@ -131,9 +153,9 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
 
   return (
     <div className="flex min-h-[calc(100dvh-61px)] items-stretch text-kit text-kit-text max-[1100px]:pb-24">
-      <AracRayi active={tool} onPick={pick} />
+      <AracRayi active={tool} onPick={setTool} />
       {tool === "photo" && (
-        <div className="sticky top-0 flex h-[calc(100dvh-61px)] min-w-[300px] flex-[0_1_368px] max-[1100px]:contents">
+        <div className={PANEL}>
           <PhotoPanel
             key={`${prefill.key}`}
             project={project}
@@ -148,7 +170,7 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
         </div>
       )}
       {tool === "video" && (
-        <div className="sticky top-0 flex h-[calc(100dvh-61px)] min-w-[300px] flex-[0_1_368px] max-[1100px]:contents">
+        <div className={PANEL}>
           <VideoPanel
             key={`${videoPrefill.key}`}
             project={project}
@@ -163,6 +185,21 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
           />
         </div>
       )}
+      {tool === "character" && (
+        <div className={PANEL}>
+          <CharacterPanel key={`${character.key}`} project={project} projects={projects} samples={samples} prefill={character.value} onPrefilled={() => prefilled("character")} onStarted={onStarted} onClose={() => setTool(undefined)} />
+        </div>
+      )}
+      {tool === "game-asset" && (
+        <div className={PANEL}>
+          <GameAssetPanel key={`${gameAsset.key}`} project={project} projects={projects} characters={characters} samples={samples} prefill={gameAsset.value} onPrefilled={() => prefilled("game-asset")} onStarted={onStarted} onClose={() => setTool(undefined)} />
+        </div>
+      )}
+      {tool === "model3d" && (
+        <div className={PANEL}>
+          <Model3dPanel key={`${model3d.key}`} project={project} projects={projects} characters={characters} samples={samples} prefill={model3d.value} onPrefilled={() => prefilled("model3d")} onStarted={onStarted} onClose={() => setTool(undefined)} />
+        </div>
+      )}
       <div className={`flex min-w-0 flex-[999_1_560px] flex-col ${welcome ? "gap-7 px-10 pt-6 pb-12 max-[700px]:px-4" : "gap-[18px] px-6 pt-5 pb-8 max-[700px]:px-4"}`}>
         <div className="flex flex-wrap items-center gap-3">
           <ProjeSecici projects={projects} value={project} onChange={choose} />
@@ -171,7 +208,7 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
         </div>
         {failed && <p role="alert" className="text-kit-small text-kit-red">{t("studio.feed.loadFailed")}</p>}
         {welcome
-          ? <Welcome project={project} onPhotoExample={() => { setTool("photo"); setPrefill((old) => ({ key: old.key + 1, value: { values: { prompts: [t("studio.example.photo.prompt")] } } })); }} onVideo={openVideo} />
+          ? <Welcome project={project} onPhotoExample={() => { setTool("photo"); setPrefill((old) => ({ key: old.key + 1, value: { values: { prompts: [t("studio.example.photo.prompt")] } } })); }} onVideo={openVideo} onTool={openTool} />
           : <Feed items={items} filter={filter} project={project} projects={projects} truncated={feed.truncated} onChanged={() => void load()} serverNow={now} />}
       </div>
     </div>

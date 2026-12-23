@@ -95,7 +95,7 @@ describe("GET /api/projects/[id]/works/[workId] status", () => {
     fake.jobs.set("character-bank", { status: "error", endedAt: "2026-12-22T10:00:00.000Z" } as never);
     const failed = await loadDashboardData();
     expect(failed.errorCount).toBe(1);
-    expect(failed.errorItems[0]).toMatchObject({ kind: "character", titleKey: "jobs.hub.bankFailedTitle", href: "/create/character?kind=video" });
+    expect(failed.errorItems[0]).toMatchObject({ kind: "character", titleKey: "jobs.hub.bankFailedTitle", href: "/?tool=character&kind=video" });
     fake.jobs.set("character-bank", { status: "error", cancelled: true } as never);
     expect((await loadDashboardData()).errorCount).toBe(0);
     fake.jobs.set("character-bank", { status: "error" } as never);

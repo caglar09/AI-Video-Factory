@@ -39,7 +39,7 @@ import {
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
 import { approveWorkCost, EpisodeRepo, episodeSpendLimits, withCliCancellation } from "@ys/pipeline/service";
-import { acquireLockForKey, applyCharacterWorkAction, characterWorkRunning, CharacterRepository, CharacterWorkModule, type CharacterWorkAction, createMediaRouting, GameAssetWorkModule, jobLog, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, resolveEffectiveEnv, runWork, shakyCardWarning } from "@ys/pipeline/light";
+import { acquireLockForKey, applyCharacterWorkAction, characterWorkRunning, CharacterRepository, CharacterWorkModule, type CharacterWorkAction, createMediaRouting, GameAssetWorkModule, jobLog, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, reopenGameAssetItems, resolveEffectiveEnv, runWork, shakyCardWarning } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { isLocalizedError, LocalizedError, msg } from "@ys/core/messages";
 import { bankCommand } from "./bank.ts";
@@ -755,6 +755,8 @@ async function main(): Promise<void> {
         if (parsed >= input.count) throw new LocalizedError(msg("err.gameAsset.retryItems"));
         return parsed;
       });
+      // İnceleme bekleyen işte `--retry-item` o öğeleri yeniden çizer.
+      if (retryItems?.length && !only) await reopenGameAssetItems(store, projectId, state.id, retryItems);
       const completed = await withCliCancellation((signal) => runWork(store, state, GameAssetWorkModule({ store, gateway, retryItems }), { only, from: only ? undefined : values.from, signal }));
       if (!quiet) console.log(JSON.stringify({ projectId, workId: completed.id, done: completed.done, waitingFor: completed.waitingFor, costRequest: completed.costRequest, items: markUnpriced(completed.items), paidImageCostMicroUsd: completed.items?.some((item) => item.priceKnown === false) && !completed.paidImageCostMicroUsd ? null : completed.paidImageCostMicroUsd }, null, 2));
       printCostWait("game-asset", completed);

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { MouseEvent, ReactNode } from "react";
 import type { VideoSource } from "./types";
+import type { ToolId } from "../../ui/kit/icons";
 import { useI18n } from "../locale-provider";
 import { toolHref } from "../../lib/routes";
 import { buttonClass } from "../../ui/kit/button";
@@ -24,10 +25,9 @@ function Example({ href, title, sub, wide, onClick, children }: { href: string; 
 
 /**
  * İlk açılış (01): beş hazır örnek ve "Elinde hazır video mu var?" satırı. Örneğe basmak yalnız aracı açar ve alanları
- * doldurur, hiçbir şey başlamaz. Fotoğraf ve video aynı sayfada açılır; paneli henüz Stüdyo'da olmayan araçlar eski
- * sayfalarını açar (F13 değiştirir).
+ * doldurur, hiçbir şey başlamaz. Beş aracın hepsi aynı sayfada açılır.
  */
-export function Welcome({ project, onPhotoExample, onVideo }: { project?: string; onPhotoExample: () => void; onVideo: (source: VideoSource) => void }) {
+export function Welcome({ project, onPhotoExample, onVideo, onTool }: { project?: string; onPhotoExample: () => void; onVideo: (source: VideoSource) => void; onTool: (tool: ToolId) => void }) {
   const { t } = useI18n();
   const query = (more: Record<string, string> = {}) => ({ ...more, ...(project ? { project } : {}) });
   // Yeni sekmede açma tuşları bağlantıya kalır.
@@ -50,17 +50,17 @@ export function Welcome({ project, onPhotoExample, onVideo }: { project?: string
         <Example href={toolHref("photo", query({ example: "1" }))} onClick={here(onPhotoExample)} title={t("studio.example.photo.title")} sub={t("studio.example.photo.sub")}>
           <span className="block h-[216px]"><img src={IMAGE("demlik")} alt="" className="size-full object-cover object-[50%_55%]" /></span>
         </Example>
-        <Example href={toolHref("character", query())} title={t("studio.example.character.title")} sub={t("studio.example.character.sub")}>
+        <Example href={toolHref("character", query())} onClick={here(() => onTool("character"))} title={t("studio.example.character.title")} sub={t("studio.example.character.sub")}>
           <span className={`grid grid-cols-4 ${small}`}>
             {["mira-y3", "mira-y2", "mira-y1", "mira-i1"].map((name) => <img key={name} src={IMAGE(name)} alt="" className="size-full object-cover object-[50%_20%]" />)}
           </span>
         </Example>
-        <Example href={toolHref("game-asset", query())} title={t("studio.example.game.title")} sub={t("studio.example.game.sub")}>
+        <Example href={toolHref("game-asset", query({ example: "1" }))} onClick={here(() => onTool("game-asset"))} title={t("studio.example.game.title")} sub={t("studio.example.game.sub")}>
           <span className={`flex items-center justify-center gap-2.5 ${small}`}>
             {["altin", "anahtar", "iksir"].map((name) => <img key={name} src={IMAGE(name)} alt="" className="size-[92px] object-cover" />)}
           </span>
         </Example>
-        <Example href={toolHref("model3d", query())} title={t("studio.example.model.title")} sub={t("studio.example.model.sub")}>
+        <Example href={toolHref("model3d", query({ example: "1" }))} onClick={here(() => onTool("model3d"))} title={t("studio.example.model.title")} sub={t("studio.example.model.sub")}>
           <span className={`flex justify-center bg-[#0f0f12] ${small}`}><img src={IMAGE("tabure")} alt="" className="h-[150px] w-[170px] object-cover" /></span>
         </Example>
       </div>

@@ -696,13 +696,14 @@ export function registerPhase3ToolsAndResources(
     "work_approve",
     {
       description:
-        "Approve or rebuild a waiting Media Studio work gate matching Studio behaviour (`model3d`: action approve/rebuild or gate preview; `game-asset`: approve/gate review; `character` stepped works: select-main {itemId}, redraw-main {note?}, generate-slots {slots}, redraw-slots {slots, note?}, add-slot {label, description?}, accept-slot {slotId}, approve).",
+        "Approve or rebuild a waiting Media Studio work gate matching Studio behaviour (`model3d`: action approve/rebuild or gate preview; `game-asset`: approve/gate review (every item) or action approve-items {indices} (only these items go into the sheet); `character` stepped works: select-main {itemId}, redraw-main {note?}, generate-slots {slots}, redraw-slots {slots, note?}, add-slot {label, description?}, accept-slot {slotId}, approve).",
       inputSchema: {
         workId: z.string(),
         projectId: z.string().optional(),
         gate: z.string().optional(),
-        action: z.enum(["approve", "rebuild", ...CHARACTER_WORK_ACTIONS.filter((a) => a !== "approve")]).optional(),
+        action: z.enum(["approve", "rebuild", "approve-items", ...CHARACTER_WORK_ACTIONS.filter((a) => a !== "approve")]).optional(),
         approve: z.string().optional(),
+        indices: z.array(z.number().int().min(0)).optional().describe("game-asset approve-items: item numbers (from 0) to keep"),
         itemId: z.string().optional().describe("character select-main: one of the work's mainCandidates"),
         slots: z.array(z.string()).optional().describe("character generate-slots / redraw-slots: right, left, back, expression-1..4, pose-1..4, custom-N"),
         note: z.string().optional().describe("character redraw-main / redraw-slots: optional note for the image model"),
@@ -748,7 +749,7 @@ export function registerPhase3ToolsAndResources(
           },
           found.projectId,
           found.id,
-          { action, approve },
+          { action, approve, ...(args.indices ? { indices: args.indices } : {}) },
         );
         const waitResult =
           result.job !== undefined && result.job !== null

@@ -12,6 +12,7 @@ import { characterHref, jobHref, newCharacterHref, projectHref, resultHref, stud
 import { buttonClass, Dugme } from "../../../ui/kit/button";
 import { Menu, type MenuItem } from "../../../ui/kit/menu";
 import type { Model3dGrab } from "../../projects/[id]/works/[workId]/model3d-viewer";
+import { GameReviewGrid } from "./game-review";
 import { LibraryModel3dPreview } from "./model3d-preview";
 import type { ResultData, ResultThumb } from "./result-types";
 import { UsagePanel } from "./usage-panel";
@@ -183,6 +184,8 @@ export function ResultView({ data, now, ask }: { data: ResultData; now: number; 
       )}
       <LibraryModel3dPreview url={image} title={title} grab={grab} />
     </div>
+  ) : data.kind === "game-asset" && data.work && data.game!.review ? (
+    <GameReviewGrid work={data.work} review={data.game!.review} running={data.game!.running} />
   ) : data.kind === "game-asset" ? (
     <section aria-labelledby="result-items" className="w-full">
       <h2 id="result-items" className="mb-3 font-semibold">{t("result.game.items")}</h2>
@@ -210,6 +213,7 @@ export function ResultView({ data, now, ask }: { data: ResultData; now: number; 
       { label: t("result.game.sheet"), href: `/api/projects/${encodeURIComponent(data.work.projectId)}/works/${encodeURIComponent(data.work.id)}/atlas/sheet`, download: "sheet.png" },
       { label: t("result.game.engine"), href: `/api/projects/${encodeURIComponent(data.work.projectId)}/works/${encodeURIComponent(data.work.id)}/atlas/manifest`, download: "manifest.json" },
     ] : []),
+    ...(data.game!.zip?.length ? [{ label: t("result.game.zip"), href: `/api/gallery/zip?ids=${encodeURIComponent(data.game!.zip.join(","))}`, download: "" }] : []),
     { label: t("result.game.this"), href: image, download: fileName(data.title, data.key) },
   ] : [];
 
@@ -230,7 +234,7 @@ export function ResultView({ data, now, ask }: { data: ResultData; now: number; 
     </AskBox>
   ) : null;
 
-  // Fotoğraf paneli Stüdyo'da (`again`); oyun varlığı paneli F13'e kadar eski formda (`fromWork`).
+  // "Buna benzer üret": panel önceki işin girdisiyle dolar.
   const again = data.work && (data.kind === "photo" ? toolHref("photo", { project: data.work.projectId, again: data.work.id }) : data.kind === "game-asset" ? toolHref("game-asset", { project: data.work.projectId, fromWork: data.work.id }) : undefined);
 
   return (
