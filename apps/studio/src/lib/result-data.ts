@@ -199,6 +199,7 @@ export async function loadResult(itemId: string, untitled: string, locale: Local
     ...(cost ? { cost } : {}),
     characters,
     ...(item.parentId ? { parentId: item.parentId } : {}),
+    ...(item.video ? { video: item.video } : {}),
     thumbs,
     recent,
     ...(position ? { position } : {}),
