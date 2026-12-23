@@ -55,7 +55,7 @@ export function FixList({ fixes, openId, onToggle, name, children }: {
       )}
       {minor.length > 0 && (
         <button type="button" onClick={() => setMinorOpen(!minorOpen)} className={link}>
-          {minorOpen ? t("preview.list.minorHide") : t("preview.list.minor", { n: minor.length })}
+          {minorOpen ? t("preview.list.minorHide") : t(minor.length === 1 ? "preview.list.minorOne" : "preview.list.minor", { n: minor.length })}
         </button>
       )}
     </div>

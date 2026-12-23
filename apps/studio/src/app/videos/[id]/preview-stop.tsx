@@ -306,7 +306,7 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
           )}
           {duration !== undefined && (
             <p className="text-kit-small text-kit-soft">
-              {weak.length ? t("preview.summary", { time: clock(duration), weak: weak.length }) : t("preview.summaryClean", { time: clock(duration) })}
+              {weak.length ? t(weak.length === 1 ? "preview.summaryOne" : "preview.summary", { time: clock(duration), weak: weak.length }) : t("preview.summaryClean", { time: clock(duration) })}
             </p>
           )}
           <p className="text-[12px]/[17px] text-kit-soft">{t("preview.free")}</p>
