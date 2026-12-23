@@ -135,7 +135,7 @@ export const HERO_ROWS = 3;
 export interface ProjectsView {
   projects: ProjectSummary[];
   inbox: ProjectSummary | null;
-  /** "Kaldığın yer"in onay bekleyen ve hatalı işleri, en yeni önce, en çok `HERO_ROWS`. */
+  /** "Kaldığın yer"in onay bekleyen, hata veren ve duran işleri, en yeni önce, en çok `HERO_ROWS`. */
   pending: FeedItem[];
   /** Satırlara sığmayan bekleyen iş sayısı. */
   morePending: number;
@@ -153,8 +153,10 @@ export async function loadProjectsView(locale: Locale): Promise<ProjectsView> {
   const hero = sorted[0];
   if (!hero) return { projects: sorted, inbox, pending: [], morePending: 0, oldVideos };
   const feed = await loadStudioFeed(locale, { project: hero.project.id });
-  const open = feed.items.filter((item) => item.card === "waiting" || item.card === "error");
+  // Duran iş (takılan, durdurulan) de satırdır: özet takılanı hata sayar, satırda yoksa "1 bekleyen daha" diye boşa sayılırdı.
+  const open = feed.items.filter((item) => item.card === "waiting" || item.card === "error" || item.card === "stopped");
   const pending = open.slice(0, HERO_ROWS);
+  // Akış en yeni 60 kartı verir; daha eski bekleyenler özetteki sayıdan gelir.
   return { projects: sorted, inbox, pending, morePending: Math.max(open.length, hero.waiting + hero.error) - pending.length, oldVideos };
 }
 

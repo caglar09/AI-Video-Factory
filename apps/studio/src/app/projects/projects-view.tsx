@@ -49,10 +49,13 @@ export function statusLine(summary: ProjectSummary, t: Translate): { tone: "red"
 
 /** Kaldığın yerdeki bir bekleyen satırın başlığı, alt satırı ve düğmesi. */
 export function pendingRow(item: FeedItem, t: Translate): { tone: "red" | "accent"; title: string; sub: string; label: string; href: string } {
+  const sub = t("projects.pending.sub", { title: item.title, kind: t(KIND_NOUN(item.kind)) });
   if (item.card === "error") {
     return { tone: "red", title: t(`projects.pending.failed.${item.kind}` as MessageKey), sub: item.error ?? item.title, label: t("projects.pending.fix"), href: jobHref({ job: item.id }) };
   }
-  const sub = t("projects.pending.sub", { title: item.title, kind: t(KIND_NOUN(item.kind)) });
+  if (item.card === "stopped") {
+    return { tone: "red", title: t(`projects.pending.stopped.${item.kind}` as MessageKey), sub: item.error ?? sub, label: t("projects.pending.fix"), href: jobHref({ job: item.id }) };
+  }
   const look = t("projects.pending.look");
   const video = item.episodeId;
   if (video && item.gate === "script") return { tone: "accent", title: t("projects.pending.script"), sub, label: t("projects.pending.read"), href: videoStopHref(video, "script") };

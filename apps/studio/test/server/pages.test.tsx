@@ -1332,7 +1332,10 @@ describe("Projeler sayfaları", () => {
       extra.waitingFor = "review";
       await repo.saveWork(extra);
     }
-    await repo.createWork(project.id, "photo", { prompt: "biten" });
+    // Durdurulan iş de satırdır ("… durdu · Düzelt"); en yeni olduğu için ilk satırda.
+    const stopped = await repo.createWork(project.id, "character", { name: "Mira" });
+    stopped.stoppedAt = "2026-12-23T00:00:00.000Z";
+    await repo.saveWork(stopped);
     // İş kaydı olmayan eski video: Projesiz kartında "Ekle" satırı çıkar.
     await fake.store.put("episodes/eski-video/state.json", new TextEncoder().encode(JSON.stringify({ id: "eski-video" })), "application/json");
     (await import("../../src/lib/jobs-hub.ts")).resetJobsHubCache();
@@ -1340,8 +1343,9 @@ describe("Projeler sayfaları", () => {
     expect(busyHtml).toContain(`data-projects="${project.id}|${older.id}"`);
     expect(busyHtml).toContain('data-images="0|0"');
     expect(busyHtml.match(/data-pending="([^"]*)"/)![1]!.split("|")).toHaveLength(3);
-    expect(busyHtml).toContain(`${failed.id}:error`);
-    expect(busyHtml).toContain('data-more="1"');
+    expect(busyHtml).toContain(`${stopped.id}:stopped`);
+    // Beş açık işten üçü satırda, ikisi "bekleyen daha var".
+    expect(busyHtml).toContain('data-more="2"');
     expect(busyHtml).toContain('data-old="1"');
     // Eski video önizlemesi okunamazsa ekran düşmez, satır çizilmez.
     const list = fake.store.list.bind(fake.store);

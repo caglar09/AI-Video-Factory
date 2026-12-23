@@ -98,6 +98,9 @@ describe("Projeler ekranının saf yardımcıları", () => {
     expect(row({ kind: "game-asset", gate: "review" })).toMatchObject({ title: "Sonuçlara bakmanı bekliyor" });
     expect(row({ kind: "character", card: "error", error: "Kontrol servisi cevap vermedi" })).toEqual({ tone: "red", title: "Karakter görünümü yarıda kaldı", sub: "Kontrol servisi cevap vermedi", label: "Düzelt", href: "/jobs?job=w" });
     expect(row({ kind: "photo", card: "error" })).toMatchObject({ title: "Fotoğraf yarıda kaldı", sub: "Evliya'nın rüyası" });
+    // Duran iş: "… durdu", alt satırda iş, düğme "Düzelt" iş sayfasına.
+    expect(row({ kind: "character", card: "stopped" })).toEqual({ tone: "red", title: "Karakter görünümü durdu", sub: "Evliya'nın rüyası, karakter", label: "Düzelt", href: "/jobs?job=w" });
+    expect(row({ kind: "video", card: "stopped", error: "Bağlantı koptu" })).toMatchObject({ title: "Video durdu", sub: "Bağlantı koptu" });
   });
 
   it("kolaj: kapak tek başına, iki ve üç resim, resimsiz boş zemin", () => {
