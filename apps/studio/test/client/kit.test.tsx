@@ -77,6 +77,11 @@ describe("Dugme ve Kart", () => {
 });
 
 describe("UstMenu", () => {
+  it("dar ekranda yatay menünün devamını sağ kenar gölgesiyle belli eder", () => {
+    renderIn(<UstMenu />);
+    expect(document.querySelector('[data-part="ust-menu"]')?.className).toContain("after:w-8");
+  });
+
   it("etkin sayfayı ve yalnız sıfırdan büyük rozetleri gösterir", () => {
     renderIn(<UstMenu active="jobs" counts={{ running: 1, waiting: 0, failed: 2 }} />);
     const nav = screen.getByRole("navigation", { name: tr("common.nav") });

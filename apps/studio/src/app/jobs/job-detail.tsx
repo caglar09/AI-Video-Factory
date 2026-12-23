@@ -162,6 +162,7 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
         {broken && <div className="flex flex-col items-start gap-1.5 rounded-[14px] bg-kit-field p-4">
           <h3 className="text-[15px]/[22px] font-semibold">{t("jobs.view.what")}</h3>
           <p className="[overflow-wrap:anywhere]">{rowLine(item, t, locale)}</p>
+          {item.failureDetail && <p className="text-kit-soft [overflow-wrap:anywhere]">{t("jobs.view.failureDetail", { message: item.failureDetail })}</p>}
           {card === "error" && failed?.message && <p className="text-kit-soft [overflow-wrap:anywhere]">{t("jobs.view.service", { message: failed.message })}</p>}
           {item.status === "stalled" && <p className="text-kit-soft">{t("jobs.hub.stalledHelp")}</p>}
           {fix && <Link href={fix.href} className="kit-focus mt-1.5 inline-flex min-h-11 items-center rounded font-medium text-kit-accent">{fix.label}</Link>}

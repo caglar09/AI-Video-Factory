@@ -191,6 +191,8 @@ describe("loadResult", () => {
 
   it("builds game asset tiles and the character screen", async () => {
     const work = await projects.createWork(project.id, "game-asset", { names: ["Altın"] });
+    work.lastError = { stage: "atlas", message: "Atlas hazırlanamadı", text: msg("err.gameAsset.atlasMissing"), at: "2026-12-23T00:00:00.000Z" };
+    await projects.saveWork(work);
     const raw = await add({ workId: work.id, kind: "game-asset", title: "Altın", tags: ["index:0"] });
     await add({ workId: work.id, kind: "game-asset", stage: "transparency", title: "Altın saydam", tags: ["index:0", "qc:review"] });
     await add({ workId: work.id, kind: "game-asset", title: "Anahtar", tags: ["index:1"] });
@@ -199,6 +201,7 @@ describe("loadResult", () => {
     expect(game.kind).toBe("game-asset");
     expect(game.game?.sheet).toBe(true);
     expect(game.game?.tiles.map((tile) => [tile.title, tile.review])).toEqual([["Altın saydam", true], ["Anahtar", false]]);
+    expect(game.game?.failure).toBe("Dışa aktarılacak atlas manifesti bulunamadı");
     expect(game.thumbs).toEqual([]);
 
     const mira = await new CharacterRepository(fake.store).create({ name: "Mira", description: "Öğretmen" });

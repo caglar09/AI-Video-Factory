@@ -38,6 +38,14 @@ const five = [
 ];
 
 describe("İşler", () => {
+  it("shows the saved production error beside the short failure sentence", async () => {
+    const game = item("atlas", { kind: "game-asset", status: "error", cardState: "error", error: "Üretim yarıda kaldı", failureDetail: "Atlas çıktısı bulunamadı" });
+    vi.stubGlobal("fetch", serve([game]));
+    renderIn(<JobsView />);
+    await row("Job atlas");
+    expect(screen.getByText(tr("jobs.view.failureDetail", { message: "Atlas çıktısı bulunamadı" }))).toBeTruthy();
+  });
+
   it("beş durumu üç grupta gösterir ve ilk iş düşeni seçer", async () => {
     vi.stubGlobal("fetch", serve(five));
     renderIn(<JobsView />);

@@ -36,7 +36,7 @@ export function UstMenu({ active, counts, update = false }: { active?: NavId; co
   };
   const badges = BADGES.filter(({ group }) => (counts?.[group] ?? 0) > 0);
   return (
-    <header data-part="ust-menu" className="flex items-center gap-6 overflow-x-auto whitespace-nowrap border-b border-kit-line bg-kit-ground px-5 py-2.5 text-kit text-kit-text">
+    <header data-part="ust-menu" className="relative flex items-center gap-6 overflow-x-auto whitespace-nowrap border-b border-kit-line bg-kit-ground px-5 py-2.5 text-kit text-kit-text after:pointer-events-none after:absolute after:right-0 after:top-0 after:h-full after:w-8 after:bg-gradient-to-l after:from-kit-ground after:to-transparent after:content-['']">
       <Link href="/" className="kit-focus flex shrink-0 items-center gap-2 rounded text-base/5 font-semibold">
         <span aria-hidden="true" className="size-3 rounded-full bg-kit-accent" />
         {t("common.brand")}

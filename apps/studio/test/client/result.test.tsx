@@ -265,6 +265,11 @@ describe("oyun varlığı hâli", () => {
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([tr("result.game.this")]);
     expect(screen.queryByRole("link", { name: new RegExp(tr("result.action.again")) })).toBeNull();
   });
+
+  it("shows the saved game asset failure on the result page", () => {
+    renderIn(<ResultView data={game({ game: { sheet: false, running: false, failure: "Atlas kaydı bulunamadı", tiles: [] } })} now={NOW} ask={false} />);
+    expect(screen.getByRole("alert").textContent).toBe("Olmadı: Atlas kaydı bulunamadı");
+  });
 });
 
 describe("öteki çıktılar", () => {

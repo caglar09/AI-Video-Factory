@@ -532,7 +532,7 @@ const tr = {
   "form.motion": "Hareket",
   "form.lineStyle": "Çizgi biçimi (gelişmiş)",
   "line.outline": "Kalın kontur (çizgi film)",
-  "line.flat": "Konturksuz düz",
+  "line.flat": "Kontursuz düz",
   "line.sketch": "El çizimi",
   "line.ink": "Mürekkep",
   "form.tier": "Kalite",

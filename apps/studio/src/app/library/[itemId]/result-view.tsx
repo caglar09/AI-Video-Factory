@@ -188,6 +188,7 @@ export function ResultView({ data, now, ask }: { data: ResultData; now: number; 
     <GameReviewGrid work={data.work} review={data.game!.review} running={data.game!.running} />
   ) : data.kind === "game-asset" ? (
     <section aria-labelledby="result-items" className="w-full">
+      {data.game!.failure && <p role="alert" className="mb-3 rounded-xl border border-kit-red/40 bg-kit-red/5 p-3 text-kit-small text-kit-red">{t("result.game.failed", { reason: data.game!.failure })}</p>}
       <h2 id="result-items" className="mb-3 font-semibold">{t("result.game.items")}</h2>
       <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {data.game!.tiles.map((tile) => (

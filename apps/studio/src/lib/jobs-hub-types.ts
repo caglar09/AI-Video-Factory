@@ -39,6 +39,8 @@ export interface HubItem {
   draftReason?: DraftReason;
   /** Hatanın kısa, seçili dildeki özeti. */
   error?: string;
+  /** Kaydedilmiş üretim hatasının kullanıcıya gösterilebilen açıklaması. */
+  failureDetail?: string;
   at: string;
   /** Kaydın açıldığı an (Stüdyo akışı en yeniyi önce gösterir). */
   createdAt?: string;

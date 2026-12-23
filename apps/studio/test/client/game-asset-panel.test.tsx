@@ -47,6 +47,14 @@ describe("gameAssetInput", () => {
 });
 
 describe("Oyun varlığı paneli", () => {
+  it.each([["tr", "Paket boyutu"], ["en", "Sheet size"]] as const)("Gelişmiş paket alanlarını sade dille gösterir (%s)", (locale, sheetLabel) => {
+    renderIn(<GameAssetPanel project="p1" projects={[{ id: "p1", name: "Evliya" }]} characters={[mira]} onStarted={vi.fn()} />, locale);
+    fireEvent.click(screen.getByRole("button", { name: /Gelişmiş|Advanced/ }));
+    expect(screen.getByText(sheetLabel)).toBeTruthy();
+    const text = document.body.textContent!.toLowerCase();
+    expect(text).not.toMatch(/atlas|extrude|workflow|padding/);
+  });
+
   it("öğeler Enter, virgül ve yapıştırmayla eklenir, çıkarılır; stil seçilmeden gönderilmez", async () => {
     const onStarted = vi.fn();
     panel({ onStarted });

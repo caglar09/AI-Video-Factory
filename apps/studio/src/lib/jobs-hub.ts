@@ -10,7 +10,7 @@ import { collectRunningAndLocked, workTitle } from "./projects";
 import { bankJobHref } from "./bank-job-link";
 import { episodeBusy, forgetJob, getJob, repo, store, workDirOf } from "./server";
 import { cardState } from "./card-state";
-import { explainStoredFailure } from "./work-failure";
+import { explainStoredFailure, workErrorSummaryText } from "./work-failure";
 
 const ACTIVITY_TAIL = 12;
 
@@ -216,6 +216,7 @@ async function failureOf(
   // Okunamayan tek deneme dosyası bütün listeyi düşürmez: cümle yalnız kayıtlı hatadan kurulur.
   const attempts = await readAttempts(storage, attemptsKey(record)).catch(() => null);
   const { sentence, action, button } = explainStoredFailure(failure, attempts, locale);
+  const detail = workErrorSummaryText(failure, locale);
   const recipe = button === translator(locale)("job-failure.button.recipe");
-  return { error: sentence, failureAction: action, failureButton: button, ...(recipe ? { failureRecipe: true } : {}) };
+  return { error: sentence, ...(detail !== sentence ? { failureDetail: detail } : {}), failureAction: action, failureButton: button, ...(recipe ? { failureRecipe: true } : {}) };
 }

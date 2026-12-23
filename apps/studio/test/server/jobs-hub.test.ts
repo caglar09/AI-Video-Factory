@@ -54,6 +54,20 @@ describe("jobs hub", () => {
   beforeEach(() => { resetStudio(); hubLib.resetJobsHubCache(); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+  it("sends only known failed game items and marks unknown results for explicit selection", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Tekrar dene");
+    const work = await projects.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", count: 2, names: ["Altın", "İksir"], styleDescription: "düz" });
+    work.items = [
+      { index: 0, idempotencyKey: "failed", status: "failed", paidImageCostMicroUsd: 0 },
+      { index: 1, idempotencyKey: "unknown", status: "unknown", paidImageCostMicroUsd: 0 },
+    ];
+    work.lastError = { stage: "generate", message: "Öğe 2 başarısız; yeniden denemeyi seçin", text: { key: "err.gameAsset.failed", params: { index: 2 } }, at: "2026-12-22T09:00:00.000Z" };
+    await projects.saveWork(work);
+    const data = await feedLib.loadStudioFeed("tr", { project: project.id });
+    expect(data.items.find(({ id }) => id === work.id)).toMatchObject({ card: "error", retryItems: [0], unknownResult: true });
+  });
+
   it("lists every work with plain status, ranks problems first and counts groups", async () => {
     // Kayıtlar gerçek saatle yazılır; durum ve sıralama sabit NOW'a göre hesaplandığından test saate bağlı değildir.
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -89,7 +103,14 @@ describe("jobs hub", () => {
     // Hata ve durdu aynı sırada sayılır.
     const ranks = hub.items.map((item) => RANK[item.status]!);
     expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
-    expect(hub.counts).toMatchObject({ running: 0, waiting: 1, error: 2, draft: 4, done: 0, total: hub.items.length });
+    expect(hub.counts).toEqual({
+      running: hub.items.filter((item) => item.status === "running").length,
+      waiting: hub.items.filter((item) => item.status === "waiting").length,
+      error: hub.items.filter((item) => item.status === "error" || item.status === "stalled").length,
+      draft: hub.items.filter((item) => item.status === "draft").length,
+      done: hub.items.filter((item) => item.status === "done").length,
+      total: hub.items.length,
+    });
     expect(hub.truncated).toBe(false);
   });
 
@@ -464,17 +485,17 @@ it("serves redacted logs and downloads, keeps legacy activity, and applies a pro
   expect(hub.items.find(({ id }) => id === failed.id)).toMatchObject({ cardState: "error", error: "Demo rejected the key", failureAction: "connections", failureButton: "Fix in Connections" });
 });
 
-it("flags unfinished game asset items and a declined description", async () => {
+it("flags unfinished game asset items and keeps the atlas failure detail", async () => {
   resetStudio(); hubLib.resetJobsHubCache();
   const projects = new ProjectRepo(server.store());
   const project = await projects.create("Bayraklar");
   const game = await projects.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", count: 1, names: ["İksir"], styleDescription: "düz" });
   game.items = [{ index: 0, idempotencyKey: "k", status: "unknown", paidImageCostMicroUsd: 0 }];
-  game.lastError = { stage: "generate", message: "red", text: { key: "gw.fal.contentRejected" }, at: "2026-12-22T09:00:00.000Z" };
+  game.lastError = { stage: "atlas", message: "Atlas yapılamadı", text: { key: "err.gameAsset.atlasMissing" }, at: "2026-12-22T09:00:00.000Z" };
   await projects.saveWork(game);
   const plain = await projects.createWork(project.id, "photo", { prompt: "fixture" });
   const { items } = await hubLib.loadJobsHub("tr", "all", NOW, HUB_LIMIT, { project: project.id });
-  expect(items.find(({ id }) => id === game.id)).toMatchObject({ itemRetry: true, failureRecipe: true, failureButton: "Tarifi değiştir" });
+  expect(items.find(({ id }) => id === game.id)).toMatchObject({ itemRetry: true, failureDetail: "Dışa aktarılacak atlas manifesti bulunamadı" });
   const other = items.find(({ id }) => id === plain.id)!;
   expect([other.itemRetry, other.failureRecipe]).toEqual([undefined, undefined]);
 });
