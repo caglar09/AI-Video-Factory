@@ -38,6 +38,7 @@ export const PIPELINE_MESSAGES = {
   "api.video.aspect": { tr: "Geçerli bir video biçimi seç.", en: "Choose a valid video aspect ratio." },
   "api.project.defaults": { tr: "Proje için geçerli bir dil, ses, biçim ve görünüm seç.", en: "Choose a valid language, voice, aspect ratio and look for the project." },
   "api.project.name": { tr: "Proje adı gerekli.", en: "Project name is required." },
+  "api.project.cover": { tr: "Kapak bu projedeki resimlerden biri olmalı.", en: "The cover must be one of this project's pictures." },
   "api.project.id": { tr: "Proje kimliği geçersiz.", en: "Invalid project ID." },
   "api.projectMigration.action": { tr: "Migrasyon eylemi geçersiz.", en: "Invalid migration action." },
   "api.projectMigration.busy": { tr: "Migrasyon, çalışan bir Stüdyo işi veya video varken başlatılamaz.", en: "Migration cannot start while a Studio job or video is running." },

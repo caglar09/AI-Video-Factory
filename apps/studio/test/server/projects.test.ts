@@ -505,6 +505,61 @@ describe("Projects API and detail loader", () => {
     expect((await del("?mode=keep", "projesiz")).status).toBe(400);
   });
 
+  it("kapak: projedeki resim seçilir, null kolaja döner; başka projenin, resim olmayanın ve projesizin kapağı reddedilir; özet son resimleri taşır", async () => {
+    const store = server.store();
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Kapaklı");
+    const other = await repo.create("Öteki");
+    const work = await repo.createWork(project.id, "photo", { prompt: "p" });
+    const otherWork = await repo.createWork(other.id, "photo", { prompt: "o" });
+    const image = (n: number, projectId: string, workId: string, media: "image" | "svg" | "video" = "image") =>
+      addGalleryItem(store, new Uint8Array([n]), { media, mimeType: media === "video" ? "video/mp4" : media === "svg" ? "image/svg+xml" : "image/png", source: { kind: "photo", projectId, workId, stage: "generate" }, characterIds: [], tags: [], title: `r${n}` });
+    const first = await image(1, project.id, work.id);
+    const clip = await image(2, project.id, work.id, "video");
+    const drawing = await image(3, project.id, work.id, "svg");
+    const foreign = await image(4, other.id, otherWork.id);
+    for (const n of [5, 6, 7]) await image(n, project.id, work.id);
+    const patch = (id: string, body: unknown) => projectRoute.PATCH(req("PATCH", body), params({ id }));
+
+    const summaries = async () => ((await (await projectsRoute.GET(req("GET", undefined, TR, "http://localhost/api/projects?summary=1"))).json()) as { projects: { project: { id: string }; images: { id?: string }[]; cover?: { id: string } }[] }).projects;
+    let mine = (await summaries()).find((row) => row.project.id === project.id)!;
+    expect(mine.images).toHaveLength(4);
+    expect(mine.images.map((row) => row.id)).not.toContain(clip.id);
+    expect(mine.cover).toBeUndefined();
+
+    const ok = await patch(project.id, { cover: first.id });
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as { project: { cover: string } }).project.cover).toBe(first.id);
+    mine = (await summaries()).find((row) => row.project.id === project.id)!;
+    expect(mine.cover).toMatchObject({ id: first.id, key: first.key, title: "r1" });
+    expect((await patch(project.id, { cover: drawing.id })).status).toBe(200);
+
+    for (const cover of [foreign.id, clip.id, "olmayan", 7]) {
+      const res = await patch(project.id, { cover });
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("Kapak bu projedeki resimlerden biri olmalı.");
+    }
+    expect((await patch(project.id, { cover: "11111111-1111-1111-1111-111111111111" })).status).toBe(400);
+    expect((await patch("yok-proje", { cover: first.id })).status).toBe(404);
+    expect((await patch("../bozuk", { cover: first.id })).status).toBe(404);
+    const inbox = await getInboxProject(store);
+    expect((await patch(inbox.id, { cover: first.id })).status).toBe(400);
+
+    const cleared = await patch(project.id, { cover: null });
+    expect(((await cleared.json()) as { project: { cover?: string } }).project.cover).toBeUndefined();
+    expect((await repo.get(project.id))!.cover).toBeUndefined();
+    // Silinen kapak resmi kartı bozmaz: kolaja döner.
+    await patch(project.id, { cover: first.id });
+    await (await import("@ys/pipeline/light")).deleteGalleryItem(store, first.id);
+    expect((await summaries()).find((row) => row.project.id === project.id)!.cover).toBeUndefined();
+    await repo.update(project.id, { cover: null });
+    await repo.update(project.id, { name: "Kapaklı 2" });
+    expect((await repo.get(project.id))!.cover).toBeUndefined();
+    // Silinmiş proje 404.
+    await projectRoute.DELETE(req("DELETE", {}, TR, `http://localhost/api/projects/${other.id}?mode=keep`), params({ id: other.id }));
+    expect((await patch(other.id, { cover: foreign.id })).status).toBe(404);
+  });
+
   it("POST /api/links üyelik ekler ve çıkarır; hata durumlarını ayırır", async () => {
     const repo = new ProjectRepo(server.store());
     const a = await repo.create("Bir");
