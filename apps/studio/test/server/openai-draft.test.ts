@@ -9,6 +9,12 @@ import { openAi, withOpenAi } from "../connection-fixtures.ts";
 const draft = (over: Partial<OpenAiDraft> = {}): OpenAiDraft => ({ ...draftFromTemplate(OPENAI_TEMPLATES[0]!, []), id: "o", label: "O", baseUrl: "http://x:1", chat: false, ...over });
 
 describe("buildProviderPayload", () => {
+  it("ücretli serviste resim kapalıysa yazılı resim fiyatı gönderilmez", () => {
+    const sent = buildProviderPayload(draft({ billingKind: "paid", chat: true, t2i: false, chatModelsText: "a", chatInputUsd: "1", chatOutputUsd: "2", t2iUsd: "0.04" }), "kötü");
+    expect(sent.billing).toMatchObject({ kind: "paid", chatInputPer1M: 1_000_000 });
+    expect(sent.billing).not.toHaveProperty("t2iPerImage", 40_000);
+  });
+
   it("fiyatlar mikrodolara çevrilir; ses adı ve ek modeller taşınır", () => {
     const sent = buildProviderPayload(draft({
       billingKind: "paid", chat: true, t2i: true, tts: true, video: true, chatModelsText: "a, b", t2iModel: "s1, s2", ttsModel: "k1, k2", ttsVoice: " alloy ", videoModel: "v1, v2",
