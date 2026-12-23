@@ -48,6 +48,7 @@ Do not claim that a runtime agent searched the registry, executed HyperFrames, r
 ## Project rules
 
 - R-001: Require a browser check only where it is needed (work that changes what a screen shows, checked once), not for every task or review.
+- R-002: With allowPaidFallback off, a paid or unknown-priced model or service is never used as a fallback or promoted into an unconnected primary.
 
 Decisions: `docs/decisions/README.md`. Before changing files, read the decisions whose scope
 matches them.
