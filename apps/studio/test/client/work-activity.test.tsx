@@ -171,7 +171,7 @@ describe("work failure explanation and summary", () => {
     }
     expect(tryAnotherModelHref(baseWork(), { fromWork: true })).toBe("/?tool=photo&project=p1&fromWork=w1");
     expect(tryAnotherModelHref(baseWork(), { fromWork: false })).toBe("/?tool=photo&project=p1");
-    expect(tryAnotherModelHref(baseWork({ kind: "video" }), { fromWork: true })).toBe("/create/video?project=p1&fromWork=w1");
+    expect(tryAnotherModelHref(baseWork({ kind: "video" }), { fromWork: true })).toBe("/?tool=video&project=p1&fromWork=w1");
 
     const leakedBody = JSON.stringify({
       error: { message: "Provider rate limit Bearer tok_leak" },

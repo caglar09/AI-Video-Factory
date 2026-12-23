@@ -375,6 +375,12 @@ describe("apps/mcp server and jobs", () => {
       expect(made, JSON.stringify(made)).not.toHaveProperty("isError", true);
       const { input } = await repo.load((made.structuredContent as { episodeId: string }).episodeId);
       expect(input).toMatchObject({ look: "realistic", motionMode: "animated", motionBrief: "only the journey scenes", stylePack: "photoreal-cinematic", qa: true, width: 1080, height: 1080 });
+      const share = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Voyage", motionMode: "mixed", aiClipRatio: 0.4 } });
+      expect((await repo.load((share.structuredContent as { episodeId: string }).episodeId)).input.aiClipRatio).toBe(0.4);
+      expect((await conn.client.callTool({ name: "episode_estimate", arguments: { minutes: 1, aiClipRatio: 2 } })).isError).toBe(true);
+      const missing = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Voyage", sceneImages: [{ itemId: "00000000-0000-4000-8000-000000000000", note: "opening" }] } });
+      expect(missing.isError).toBe(true);
+      expect(JSON.stringify(missing.content)).toContain("picture was not found");
       const clash = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Voyage", look: "realistic", stylePack: "flat-explainer" } });
       expect(clash.isError).toBe(true);
       const estimate = await conn.client.callTool({ name: "episode_estimate", arguments: { minutes: 1, look: "animation", motionBrief: "slow", aspect: "9:16" } });

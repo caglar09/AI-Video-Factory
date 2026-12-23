@@ -114,7 +114,7 @@ The **+ Create → 3D model** (`/create/model3d`) screen turns a single object p
 
 ## Video types
 
-In the Studio, **+ Create → Video** (`/create/video`) has five tabs: **Video**, **Video from a topic**, **Short from your footage**, **From YouTube** and **Motion-graphics film**. Each one takes different input and produces something different. The CLI equivalent of each tab follows its description. After `episode new` prints the episode ID, run it with `pnpm ys episode run <id>` and check it with `pnpm ys episode show <id>`.
+In the Studio, the video panel (`/?tool=video`) has four sources: **A topic**, **My own footage**, **A YouTube video** and **Text and graphics**. Each one takes different input and produces something different. In a topic video you can also make your own pictures scenes: each one fills at least one shot as it is, at no cost (CLI `--scene-image <gallery id>[=note]`). The CLI equivalent of each source follows its description. After `episode new` prints the episode ID, run it with `pnpm ys episode run <id>` and check it with `pnpm ys episode show <id>`.
 
 ### Episode from a topic
 

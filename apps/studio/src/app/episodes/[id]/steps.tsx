@@ -552,11 +552,14 @@ function HumanDecision({
 
 // ---------------- çekimler ----------------
 
+/** Çekimin yerine geçen hazır görsel: arşiv ya da kullanıcının galeri resmi. */
+const insertOf = (state: EpisodeState, id: string) => state.archives?.[id] ?? state.shotImages?.[id];
+
 /**
  * Çekimin küçük resmi: görsel modda üretilen kare, vektör modda inceleme aşamasının render karesi, footage'da parçanın
  * kaynağından taranmış en yakın kare.
  */
-const thumbOf = (state: EpisodeState, id: string) => state.archives?.[id] ?? state.keyframes?.[id] ?? state.stills?.[id] ?? footageThumb(state, id);
+const thumbOf = (state: EpisodeState, id: string) => insertOf(state, id) ?? state.keyframes?.[id] ?? state.stills?.[id] ?? footageThumb(state, id);
 
 function footageThumb(state: EpisodeState, id: string) {
   const cut = state.footageCuts?.find((c) => c.id === id);
@@ -565,8 +568,8 @@ function footageThumb(state: EpisodeState, id: string) {
 }
 
 const scoreOf = (state: EpisodeState, id: string) => {
-  if (state.archives?.[id] && !state.done.review) return undefined;
-  const qa = state.archives?.[id] ? undefined : state.qa?.[id];
+  if (insertOf(state, id) && !state.done.review) return undefined;
+  const qa = insertOf(state, id) ? undefined : state.qa?.[id];
   if (qa && !qa.skipped) return { score: qa.score, issues: qa.issues, bad: !qa.passed };
   // Render sonrası inceleme, yoksa render öncesi taslak denetimi (8 barajı taslakta uygulanır, puanı render'dan önce görünsün).
   const rv = state.review?.shots[id] ?? state.draftReview?.shots[id];
@@ -601,7 +604,7 @@ export function ShotsTab({ data, busy, act, workspace = false, active = true, is
   // Footage çekimleri yeniden çizilmez (kullanıcının görüntüsü), film sahneleri koddan çizilir: kare yenileme düğmeleri yok.
   const footage = Boolean(state.input.footage || state.input.motion);
   const imageMode = (modeOf(state.input)) !== "vector" && !footage;
-  const failedQa = shots.filter((s) => !state.archives?.[s.id] && state.qa?.[s.id] && !state.qa[s.id]!.passed).map((s) => s.id);
+  const failedQa = shots.filter((s) => !insertOf(state, s.id) && state.qa?.[s.id] && !state.qa[s.id]!.passed).map((s) => s.id);
   const kfRow = data.estimates[modeOf(state.input)].rows.find((r) => r.stage === "keyframes");
   const perFrame = kfRow && kfRow.quantity ? kfRow.costUsd / kfRow.quantity : 0;
   const frameUnpriced = unpricedRows(kfRow ? [kfRow] : []);
@@ -624,7 +627,7 @@ export function ShotsTab({ data, busy, act, workspace = false, active = true, is
   const scenesPicked = new Set(shots.filter((s) => picked.has(s.id)).map((s) => s.sceneId)).size;
   const pending = Object.keys(state.replans ?? {});
   // Kare incelemesi (render sonrası, yoksa taslak denetimi): zayıflar toplu seçilir, bulguları nota kendiliğinden eklenir.
-  const reviewOf = (id: string) => state.archives?.[id] ? (state.done.review ? state.review?.shots[id] : undefined) : (state.review?.shots[id] ?? state.draftReview?.shots[id]);
+  const reviewOf = (id: string) => insertOf(state, id) ? (state.done.review ? state.review?.shots[id] : undefined) : (state.review?.shots[id] ?? state.draftReview?.shots[id]);
   // Zayıf: denetlenmiş ve geçemeyen kare (kontrol listeli kayıtta 8 barajı, eski kayıtta eski sınır).
   const weak = shots.filter((s) => {
     const r = reviewOf(s.id);
@@ -807,7 +810,7 @@ function ShotCard({
   const { t } = useI18n();
   const thumb = thumbOf(state, shot.id);
   const sc = scoreOf(state, shot.id);
-  const clip = state.archives?.[shot.id] ? undefined : state.clips?.[shot.id];
+  const clip = insertOf(state, shot.id) ? undefined : state.clips?.[shot.id];
   return (
     <div
       className={`group relative overflow-hidden rounded-lg border bg-panel-2 transition ${active ? "border-accent" : picked ? "border-accent/70" : sc?.bad ? "border-bad/60" : "border-line hover:border-muted"}`}
@@ -815,7 +818,7 @@ function ShotCard({
       <button type="button" className="block w-full text-left" onClick={onOpen}>
         {thumb ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={asset(thumb.key)} alt={shot.id} loading="lazy" className={`aspect-video w-full ${state.archives?.[shot.id] ? "object-contain" : "object-cover"}`} />
+          <img src={asset(thumb.key)} alt={shot.id} loading="lazy" className={`aspect-video w-full ${insertOf(state, shot.id) ? "object-contain" : "object-cover"}`} />
         ) : (
           <div className="grid aspect-video place-items-center text-xs text-muted">{shot.id}</div>
         )}
@@ -910,8 +913,8 @@ function ShotDetail({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose, onMove, inline]);
   const thumb = thumbOf(state, shot.id);
-  const qa = state.archives?.[shot.id] ? undefined : state.qa?.[shot.id];
-  const rv = state.archives?.[shot.id] && !state.done.review ? undefined : (state.review?.shots[shot.id] ?? state.draftReview?.shots[shot.id]);
+  const qa = insertOf(state, shot.id) ? undefined : state.qa?.[shot.id];
+  const rv = insertOf(state, shot.id) && !state.done.review ? undefined : (state.review?.shots[shot.id] ?? state.draftReview?.shots[shot.id]);
   // Kontrol listeli kayıtta bulgular listenin içinde, kanıtıyla gösterilir; ayrıca yinelenmez.
   const issues = [...(qa?.issues ?? []), ...(rv && !rv.checks ? rv.issues : [])];
   const scene = state.script?.scenes.find((s) => s.id === shot.sceneId);

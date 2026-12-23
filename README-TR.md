@@ -114,7 +114,7 @@ OmniRoute i2i açıldığında abonelik/ücretsiz sağlayıcının ücretli sağ
 
 ## Video türleri
 
-Stüdyo'da **+ Oluştur → Video** (`/create/video`) sayfasının beş sekmesi var: **Video**, **Konudan video**, **Kendi görüntünden Short**, **YouTube'dan** ve **Hareketli grafik filmi**. Her biri farklı girdi alır ve farklı bir şey üretir. Her sekmenin CLI karşılığı kendi açıklamasının sonunda. `episode new` bölüm kimliğini yazdıktan sonra `pnpm ys episode run <kimlik>` ile çalıştırın, `pnpm ys episode show <kimlik>` ile durumuna bakın.
+Stüdyo'daki video panelinin (`/?tool=video`) dört başlangıcı var: **Bir konu**, **Kendi çekimlerim**, **YouTube videosu** ve **Yazı ve grafik**. Her biri farklı girdi alır ve farklı bir şey üretir. Konudan yazılan videoda hazır resimlerini sahne de yapabilirsin: her biri en az bir çekimi olduğu gibi doldurur, tutarı yoktur (CLI `--scene-image <galeri kimliği>[=not]`). Her başlangıcın CLI karşılığı kendi açıklamasının sonunda. `episode new` bölüm kimliğini yazdıktan sonra `pnpm ys episode run <kimlik>` ile çalıştırın, `pnpm ys episode show <kimlik>` ile durumuna bakın.
 
 ### Konudan bölüm
 

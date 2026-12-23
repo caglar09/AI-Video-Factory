@@ -52,3 +52,20 @@ export function KapatSimgesi() {
 export function AramaSimgesi({ size = 18 }: { size?: number }) {
   return <Svg size={size} stroke={1.8}><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></Svg>;
 }
+
+/** "Senaryo seçsin" kutusunun simgesi. */
+export function YildizSimgesi() {
+  return <Svg size={22} stroke={1.8}><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" /></Svg>;
+}
+
+const SOURCE_SHAPES = {
+  topic: "M4 6h16M4 12h16M4 18h9",
+  footage: "M4 5h16v14H4zM4 9h16M8 5v4M16 5v4",
+  youtube: "M3 7h18v10H3zM10 10l5 2-5 2z",
+  motion: "M4 20V10M10 20V4M16 20v-7M21 20H3",
+} as const;
+
+/** Videonun başlangıcı (04): bir konu, kendi çekimlerim, YouTube videosu, yazı ve grafik. */
+export function KaynakSimgesi({ source }: { source: keyof typeof SOURCE_SHAPES }) {
+  return <Svg size={20} stroke={1.8}><path d={SOURCE_SHAPES[source]} /></Svg>;
+}

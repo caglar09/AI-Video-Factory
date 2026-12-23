@@ -124,7 +124,7 @@ export function ResultView({ data, now, ask }: { data: ResultData; now: number; 
   const character = data.characters[0];
   const names = new Intl.ListFormat(locale, { type: "conjunction" }).format(data.characters.map((entry) => entry.name));
   const photoCharacter = withReturn(newCharacterHref({ photo: data.id }), { target: { kind: "tool", tool: "video" }, project: home });
-  const scene = toolHref("video", { kind: "footage", project: home, ref: data.id });
+  const scene = toolHref("video", { project: home, ref: data.id });
   const download = data.width && data.height ? t("result.action.downloadSize", { type: fileType(data.mimeType), width: data.width, height: data.height }) : t("result.action.downloadSub", { type: fileType(data.mimeType) });
   const reason = data.upload ? t("result.noWork.upload") : !data.work ? t("result.noWork.gone") : "";
 
@@ -138,7 +138,7 @@ export function ResultView({ data, now, ask }: { data: ResultData; now: number; 
     router.refresh();
   };
 
-  // 3D açısı: gösterideki görüntü PNG olarak galeriye yüklenir, kaynağı bu model olur; sonra sahne formuna gider.
+  // 3D açısı: gösterideki görüntü PNG olarak galeriye yüklenir, kaynağı bu model olur; sonra video panelinde sahne olur.
   const useAngle = async () => {
     const shot = grab.current?.();
     if (!shot) { setNote(t("result.ask.angleFailed")); return; }
@@ -150,7 +150,7 @@ export function ResultView({ data, now, ask }: { data: ResultData; now: number; 
       const response = await fetch(`/api/gallery/upload?${query}`, { method: "POST", headers: { "content-type": "image/png", "x-file-name": encodeURIComponent(fileName(`${title} aci`, "x.png")) }, body: blob });
       if (!response.ok) throw new Error(String(response.status));
       const { item } = (await response.json()) as { item: { id: string } };
-      router.push(toolHref("video", { kind: "footage", project: home, ref: item.id }));
+      router.push(toolHref("video", { project: home, ref: item.id }));
     } catch {
       setNote(t("result.ask.angleFailed"));
       setBusy("");

@@ -172,7 +172,7 @@ function RefThumb({ item, name }: { item: RefItem; name: string }) {
 const PAGE = 48;
 
 /** Kütüphaneden resim seçme penceresinin içi: ızgarada seç, "Seçilenleri ekle". Klavyeyle Tab ve Boşluk. */
-function LibraryPicker({ project, room, taken, onAdd }: { project?: string; room: number; taken: readonly RefItem[]; onAdd: (items: RefItem[]) => void }) {
+export function LibraryPicker({ project, room, taken, onAdd }: { project?: string; room: number; taken: readonly RefItem[]; onAdd: (items: RefItem[]) => void }) {
   const { t } = useI18n();
   const [rows, setRows] = useState<RefItem[]>();
   const [next, setNext] = useState<number | null>(0);

@@ -54,6 +54,8 @@ Useful options for `episode new`:
 - `--motion-brief "only the journey scenes move"`: up to 300 characters, not for vector, film, footage or YouTube
   episodes. The director picks the moving shots from it; `--motion still` keeps every shot still whatever it says.
   Without `--budget` the clips are asked separately, after the shots are known and before the first paid clip.
+- `--scene-image <gallery id>[=note]`: make a gallery picture a scene (repeat for up to 6; topic videos only). Each one
+  fills at least one shot as it is, not animated and at no cost; the note says where it should appear.
 - `--style-pack auto|custom|<pack>` (list: `pnpm ys styles`)
 - `--line outline|flat|sketch|ink` (default: the pack's line style)
 - `--manual`: stop at the approval gates. Without it the gates are approved automatically, except the render gate while a scene is below the draft review's 8 bar (`pnpm ys episode show <id>` lists those scenes; `pnpm ys episode approve <id> preview` renders anyway).

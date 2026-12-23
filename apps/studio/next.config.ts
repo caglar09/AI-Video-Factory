@@ -28,7 +28,7 @@ const config: NextConfig = {
   async redirects() {
     const temporary = (source: string, destination: string) => ({ source, destination, permanent: false });
     // Hedef ekranı hazır olmadığı için kapalı duranlar (plan §9.2) ve açacak fazlar:
-    //   /create/video → F12 · kalan /create/* ve /create → F13 (/create/photo F10'da açıldı)
+    //   kalan /create/* ve /create → F13 (/create/photo F10'da, /create/video F12'de açıldı)
     //   hepsini kalıcı (308) yapmak: F28 (/episodes/<id> F16'da açıldı)
     // /videos listesi F24'te Kütüphane'nin video çipine taşındı; sorgu (series, q, style, sort) olduğu gibi geçer.
     const legacyListKeys = ["series", "q", "queue", "page"];
@@ -36,25 +36,20 @@ const config: NextConfig = {
       ...legacyListKeys.map((key) => ({
         ...temporary("/", "/library?kind=video"),
         has: [{ type: "query" as const, key }],
+        // Video paneli de `series` okur (`/?tool=video&series=…`): araçlı adres liste süzgeci değildir.
+        missing: [{ type: "query" as const, key: "tool" }],
       })),
       temporary("/videos", "/library?kind=video"),
       temporary("/create/photo", "/?tool=photo"),
       temporary("/tools/photo", "/?tool=photo"),
+      // Eski sekme adı (`kind=footage`) panelin kaynağıdır.
+      ...["/create/video", "/tools/video"].flatMap((source) => [
+        { ...temporary(source, "/?tool=video&source=:kind"), has: [{ type: "query" as const, key: "kind", value: "(?<kind>topic|footage|youtube|motion)" }] },
+        temporary(source, "/?tool=video"),
+      ]),
       temporary("/tools", "/create"),
       temporary("/tools/model3d/:projectId/:workId", "/projects/:projectId/works/:workId?detail=1"),
       temporary("/tools/:kind", "/create/:kind"),
-      // Önbellekteki kök liste yönlendirmeleri, eski video formunun sorgularına karışmamalı.
-      ...legacyListKeys.flatMap((key) => [
-        {
-          ...temporary("/episodes/new", "/create/video?kind=topic"),
-          has: [{ type: "query" as const, key }],
-          missing: [{ type: "query" as const, key: "kind" }],
-        },
-        {
-          ...temporary("/episodes/new", "/create/video"),
-          has: [{ type: "query" as const, key }],
-        },
-      ]),
       {
         ...temporary("/episodes/new", "/?tool=video&source=topic"),
         missing: [{ type: "query", key: "kind" }],

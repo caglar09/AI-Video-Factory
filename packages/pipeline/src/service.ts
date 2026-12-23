@@ -41,6 +41,7 @@ import {
   revokeApproval,
   selectCandidate,
   setArchiveShot,
+  setShotImage,
   setCaptions,
   setMotion,
   setMusic,
@@ -80,6 +81,7 @@ import {
 import { listLibraryCharacters, withBankChoice, type LibraryCharacter } from "./library.ts";
 import { acquireLock } from "./lock.ts";
 import { MOTION } from "./motion.ts";
+import { loadShotImage, readSceneImages } from "./scene-images.ts";
 import { readMotionBrief } from "./shot-motion.ts";
 import { cleanSeries, sameSeries, summarizeSeries } from "./series.ts";
 import {
@@ -149,6 +151,8 @@ export interface CreateEpisodeBody {
   motionMode?: unknown;
   look?: unknown;
   motionBrief?: unknown;
+  /** "Önemli anlar"da hareketli çekimlerin payı (0–1); verilmezse `KEY_MOMENTS_RATIO`. */
+  aiClipRatio?: unknown;
   aspect?: unknown;
   voiceId?: unknown;
   styleHint?: unknown;
@@ -168,6 +172,8 @@ export interface CreateEpisodeBody {
   presenter?: unknown;
   bankCast?: unknown;
   cardCharacters?: unknown;
+  /** Videoda sahne olacak hazır resimler: `{itemId, note?}[]`, en çok 6. */
+  sceneImages?: unknown;
   lineStyle?: unknown;
   stylePack?: unknown;
   series?: unknown;
@@ -193,6 +199,13 @@ export interface CreateEpisodeResult {
   workId: string;
   projectId: string;
   job?: unknown;
+}
+
+/** İstekteki hareketli çekim payı; verilmezse varsayılan oran, sayı değilse ya da 0–1 dışındaysa hata. */
+function readClipRatio(raw: unknown): number {
+  if (raw === undefined) return KEY_MOMENTS_RATIO;
+  if (typeof raw !== "number" || !(raw > 0 && raw <= 1)) throw new LocalizedError(msg("api.video.clipRatio"));
+  return raw;
 }
 
 const num = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
@@ -493,13 +506,14 @@ export async function createNormalEpisode(
     // Kart hazır değilse bölüm hiç açılmaz (kare aşamasında para harcandıktan sonra değil, şimdi bilinsin).
     for (const id of cardCharacters) await loadCardCharacter(deps.store, id);
   }
+  const sceneImages = await readSceneImages(deps.store, body.sceneImages, true);
   let input: EpisodeInput = {
     topic: body.topic.trim(),
     lang,
     targetSec: Math.round(minutes * 60),
     tier: BudgetTier.catch("standard").parse(body.tier),
     motionMode,
-    aiClipRatio: KEY_MOMENTS_RATIO,
+    aiClipRatio: readClipRatio(body.aiClipRatio),
     ...(lookInput ? { look: lookInput.look } : {}),
     ...(motionBrief ? { motionBrief } : {}),
     ...(budget !== undefined ? { budgetUsd: budget } : {}),
@@ -527,6 +541,7 @@ export async function createNormalEpisode(
     fps: 30,
     presenter: typeof body.presenter === "string" && body.presenter ? body.presenter : undefined,
     ...(cardCharacters.length ? { cardCharacters } : {}),
+    ...(sceneImages ? { sceneImages } : {}),
     bankCast: Array.isArray(body.bankCast) ? body.bankCast.filter((id): id is string => typeof id === "string" && Boolean(id)).slice(0, 5) : undefined,
   };
   input = await withBankChoice(deps.store, input);
@@ -555,8 +570,11 @@ export async function createEpisode(
   options: { startRun?: boolean; maxBudgetUsd?: number } = {},
 ): Promise<CreateEpisodeResult> {
   const projectId = await resolveProjectId(deps.store, body.projectId);
-  // Hareket notu yalnız konudan yazılan videoda çekim planına gider.
-  if (body.footage || body.youtube || body.motion) readMotionBrief(body.motionBrief, false);
+  // Hareket notu ve sahne resimleri yalnız konudan yazılan videoda çekim planına gider.
+  if (body.footage || body.youtube || body.motion) {
+    readMotionBrief(body.motionBrief, false);
+    await readSceneImages(deps.store, body.sceneImages, false);
+  }
   if (body.footage !== undefined) return createFootageEpisode(deps, body, { ...options, projectId });
   if (body.youtube !== undefined) return createYoutubeEpisode(deps, body, { ...options, projectId });
   if (body.motion !== undefined) return createMotionEpisode(deps, body, { ...options, projectId });
@@ -614,6 +632,7 @@ export interface EstimateRequestBody {
   motionMode?: MotionMode;
   look?: unknown;
   motionBrief?: unknown;
+  aiClipRatio?: unknown;
   voiceId?: string;
   budgetUsd?: number;
   aspect?: unknown;
@@ -736,7 +755,7 @@ export function estimateProduction(
     targetSec: Math.round((body.minutes || 3) * 60),
     tier: BudgetTier.catch("standard").parse(body.tier),
     motionMode: body.motionMode ?? "animated",
-    aiClipRatio: KEY_MOMENTS_RATIO,
+    aiClipRatio: readClipRatio(body.aiClipRatio),
     ...(motionBrief ? { motionBrief } : {}),
     ...(body.budgetUsd ? { budgetUsd: body.budgetUsd } : {}),
     ...(typeof body.providerId === "string" && body.providerId ? { providerId: body.providerId } : {}),
@@ -1044,6 +1063,8 @@ export type EpisodeAction =
   | { type: "compare-style" }
   | { type: "use-archive"; shotId: string; candidateId: string }
   | { type: "remove-archive"; shotId: string }
+  | { type: "use-image"; shotId: string; itemId: string }
+  | { type: "remove-image"; shotId: string }
   | { type: "accept-asset"; key: string }
   | { type: "reject-asset"; key: string; note?: string }
   | { type: "set-realism"; enabled: boolean }
@@ -1262,6 +1283,15 @@ export async function dispatchEpisodeAction(
       }
       break;
     }
+    case "use-image": {
+      const { input } = await episodes.load(id);
+      const image = await loadShotImage(deps.store, action.itemId, input);
+      await episodes.update(id, (s) => setShotImage(s, action.shotId, image));
+      break;
+    }
+    case "remove-image":
+      await episodes.update(id, (s) => setShotImage(s, action.shotId));
+      break;
     case "audit-render": {
       const state = await episodes.load(id);
       if (action.target !== undefined && action.target !== "main" && action.target !== "short") {
@@ -1492,7 +1522,7 @@ function collectEpisodeImageKeys(state: EpisodeState): Set<string> {
     for (const ref of list) keys.add(ref.key);
   }
   for (const previewKey of Object.values(state.figurePreviews ?? {})) keys.add(previewKey);
-  for (const arch of Object.values(state.archives ?? {})) keys.add(arch.key);
+  for (const image of [...Object.values(state.archives ?? {}), ...Object.values(state.shotImages ?? {})]) keys.add(image.key);
   return keys;
 }
 
@@ -1516,7 +1546,7 @@ function resolveKeyFromKind(state: EpisodeState, params: GetEpisodeImageParams):
     case "still":
       return params.shotId ? state.stills?.[params.shotId]?.key : Object.values(state.stills ?? {})[0]?.key;
     case "keyframe":
-      return params.shotId ? state.keyframes?.[params.shotId]?.key : Object.values(state.keyframes ?? {})[0]?.key;
+      return params.shotId ? (state.shotImages?.[params.shotId] ?? state.keyframes?.[params.shotId])?.key : Object.values(state.keyframes ?? {})[0]?.key;
     case "preview": {
       const idx = params.index ?? 0;
       return idx >= 0 ? state.concept?.previews?.[idx]?.key : undefined;

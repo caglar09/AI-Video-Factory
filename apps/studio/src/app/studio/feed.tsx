@@ -121,7 +121,7 @@ export function cardOf(item: FeedItem, t: Translate, locale: string, now: number
     ...(first ? [{ label: t("studio.menu.download"), href: `/api/assets/${first.key}`, download: "" }] : []),
     ...(item.projectId ? [{ label: t("studio.menu.link"), onSelect: () => handlers.onLink(item) }] : []),
     ...(item.projectId && handlers.project && item.projectIds.includes(handlers.project) ? [{ label: t("studio.menu.unlink"), onSelect: () => handlers.onUnlink(item) }] : []),
-    ...(item.kind === "photo" && item.projectId ? [{ label: t("studio.menu.again"), href: toolHref("photo", { project: item.projectId, fromWork: item.id }) }] : []),
+    ...((item.kind === "photo" || item.kind === "video") && item.projectId ? [{ label: t("studio.menu.again"), href: toolHref(item.kind, { project: item.projectId, fromWork: item.id }) }] : []),
     ...(first ? [{ label: t("studio.menu.rename"), onSelect: () => handlers.onRename(item) }] : []),
     { label: t("studio.menu.delete"), danger: true, onSelect: () => handlers.onDelete(item) },
   ];

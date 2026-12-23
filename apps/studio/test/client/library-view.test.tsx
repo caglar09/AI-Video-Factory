@@ -254,17 +254,17 @@ describe("Kütüphane (15)", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: tr("library-view.cancel") }));
     pick("Video v");
     fireEvent.click(within(bar()).getByRole("button", { name: tr("library-view.useInVideo") }));
-    expect(router.push).toHaveBeenLastCalledWith("/create/video?project=p1&refs=a&kind=footage&ref=a");
+    expect(router.push).toHaveBeenLastCalledWith("/?tool=video&project=p1&refs=a");
     pick("Video v");
     fireEvent.click(within(bar()).getByRole("button", { name: tr("library-view.useInVideo") }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: tr("library-view.video.go") }));
-    expect(router.push).toHaveBeenLastCalledWith("/create/video?project=p1&refs=a&kind=footage&ref=a");
+    expect(router.push).toHaveBeenLastCalledWith("/?tool=video&project=p1&refs=a");
   });
 
   it("videoHrefFor: karakter varsa konulu video, yoksa resimle; proje yalnız gerçek projede", () => {
     expect(videoHrefFor([video("v")], undefined)).toBeUndefined();
-    expect(videoHrefFor([photo("a"), character("mira"), character("eski", { video: undefined })], undefined)).toBe("/create/video?refs=a&characters=mira%2Ceski&characterId=lib-mira");
-    expect(videoHrefFor([character("eski", { video: undefined })], "p1")).toBe("/create/video?project=p1&characters=eski&characterId=eski");
+    expect(videoHrefFor([photo("a"), character("mira"), character("eski", { video: undefined })], undefined)).toBe("/?tool=video&refs=a&characters=mira%2Ceski");
+    expect(videoHrefFor([character("eski", { video: undefined })], "p1")).toBe("/?tool=video&project=p1&characters=eski");
   });
 
   it("video silme: sorar, siler ve karttan kaldırır; hata bildirimde", async () => {

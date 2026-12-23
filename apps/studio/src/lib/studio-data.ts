@@ -1,27 +1,35 @@
 import "server-only";
 import { cardSlotsOf, isCardApproved, isCardShaky, isCardUsable, type GalleryItem } from "@ys/core";
-import { CharacterRepository, listGallery, loadStyleSamples, ProjectRepo, projectDefaults } from "@ys/pipeline/light";
-import type { StudioCharacter, StudioProject } from "../app/studio/types";
+import { stylePackOf } from "@ys/core/styles";
+import { CharacterRepository, libraryIdOf, listCustomStyles, listGallery, listLibraryCharacters, loadStyleSamples, ProjectRepo, projectDefaults, summarizeSeries } from "@ys/pipeline/light";
+import type { StudioCharacter, StudioDrawing, StudioProject, VideoChoices } from "../app/studio/types";
 import type { RefItem } from "../ui/kit/reference-drop";
 import type { StyleSamples } from "../ui/kit/style-picker";
 import type { Locale } from "./i18n";
 import { scanJobsCached } from "./jobs-hub";
-import { store } from "./server";
+import { repo, store } from "./server";
 
 /**
  * Stüdyo'nun sunucu verisi: seçicideki projeler ve varsayılanları, karakter kutuları (kart durumu, §7.8) ve stil örnekleri.
- * Karakter kutusunun durumu kartından ve süren ya da hata veren karakter işinden çıkar.
+ * Karakter kutusunun durumu kartından ve süren ya da hata veren karakter işinden çıkar. `video`, video panelinin
+ * seçimleridir: kaydedilmiş kendi stilleri ve seriler.
  */
-export async function loadStudioData(locale: Locale): Promise<{ projects: StudioProject[]; characters: StudioCharacter[]; samples: StyleSamples; refOf: (id: string) => RefItem | undefined }> {
+export async function loadStudioData(locale: Locale): Promise<{ projects: StudioProject[]; characters: StudioCharacter[]; samples: StyleSamples; video: VideoChoices; refOf: (id: string) => RefItem | undefined }> {
   const storage = store();
   const characterRepo = new CharacterRepository(storage);
-  const [scan, records, list, gallery, samples] = await Promise.all([
+  const [scan, records, list, gallery, samples, library, styles, episodes] = await Promise.all([
     scanJobsCached(locale),
     new ProjectRepo(storage).list(),
     characterRepo.list().catch(() => []),
     listGallery(storage).catch(() => [] as GalleryItem[]),
     loadStyleSamples(storage).catch(() => ({})),
+    listLibraryCharacters(storage).catch(() => []),
+    listCustomStyles(storage).catch(() => []),
+    repo().summaries().catch(() => ({ episodes: [] })),
   ]);
+  // Çizgi videoda kullanılabilen çizimler: stili hâlâ kurulabilenler (paketi kalkmış çizim seçilemez).
+  const drawings = new Map(library.flatMap(({ id, key, pack, lineStyle, figurePreview, mascotOf }): [string, StudioDrawing][] =>
+    pack && stylePackOf(pack) ? [[id, { id, pack, lineStyle, image: `/api/assets/${figurePreview ?? key}`, mascotOf }]] : []));
   const keyOf = new Map(gallery.map((item) => [item.id, item.key]));
   // Karakter işinin en yeni kartı: süren iş "Hazırlanıyor", hata veren iş "Hata" demektir.
   const works = new Map<string, string>();
@@ -39,7 +47,8 @@ export async function loadStudioData(locale: Locale): Promise<{ projects: Studio
     const usable = isCardUsable(card);
     const work = works.get(character.id);
     const state = usable ? (isCardApproved(card) && !isCardShaky(card!) ? "ready" : "incomplete") : work === "running" ? "preparing" : "failed";
-    return { id: character.id, name: character.name, ...(key ? { image: `/api/assets/${key}` } : {}), state, usable, order };
+    const drawn = drawings.get(character.vector ? libraryIdOf(character.vector.bankKey) : character.id);
+    return { id: character.id, name: character.name, ...(key ? { image: `/api/assets/${key}` } : {}), state, usable, order, ...(drawn ? { drawn } : {}) };
   }));
   const imageOf = new Map(characters.map((character) => [character.id, character.image]));
   const shown = new Set(scan.projects?.map((project) => project.id));
@@ -53,6 +62,9 @@ export async function loadStudioData(locale: Locale): Promise<{ projects: Studio
       ...(defaults.stylePack ? { defaultStylePackId: defaults.stylePack } : {}),
       ...(defaults.characterIds?.length ? { defaultCharacterIds: defaults.characterIds } : {}),
       ...(defaults.aspect ? { aspect: defaults.aspect } : {}),
+      ...(defaults.lang ? { lang: defaults.lang } : {}),
+      ...(defaults.voiceId !== undefined ? { voiceId: defaults.voiceId } : {}),
+      ...(defaults.look ? { look: defaults.look } : {}),
     };
   });
   const images = new Map(gallery.filter((item) => item.media === "image").map((item) => [item.id, item]));
@@ -60,5 +72,9 @@ export async function loadStudioData(locale: Locale): Promise<{ projects: Studio
     const item = images.get(id);
     return item && { id: item.id, image: `/api/assets/${item.key}`, ...(item.title ? { title: item.title.slice(0, 120) } : {}) };
   };
-  return { projects, characters, samples, refOf };
+  const video: VideoChoices = {
+    customs: styles.map(({ id, recipe }) => ({ id, name: recipe.name, palette: recipe.palette, ...(recipe.realistic ? { realistic: true } : {}) })),
+    series: summarizeSeries(episodes.episodes.filter((episode) => episode.input.topic !== "render demo")),
+  };
+  return { projects, characters, samples, video, refOf };
 }

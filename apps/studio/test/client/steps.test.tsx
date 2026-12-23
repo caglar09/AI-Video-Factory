@@ -450,6 +450,17 @@ describe("ShotsTab", () => {
     renderIn(<ShotsTab data={makeData(state)} busy={false} act={okAct()} />); expect(screen.getByText("3/10 · 1!")).toBeTruthy();
     fireEvent.click(screen.getByRole("img", { name: "sh1" })); expect(within(screen.getByRole("dialog")).getByText(/Review archive content/)).toBeTruthy();
   });
+  it("çekimde duran galeri resmi görünür; klibi, kare denetimi ve taslak yorumu gösterilmez", () => {
+    const picture = { itemId: "g1", key: "kule.png", mimeType: "image/png" as const, fit: "contain" as const };
+    const state = shotsState({ shotImages: { sh1: picture } });
+    renderIn(<ShotsTab data={makeData(state)} busy={false} act={okAct()} />);
+    const image = screen.getByRole("img", { name: "sh1" });
+    expect(image.getAttribute("src")).toContain("kule.png");
+    expect(image.className).toContain("object-contain");
+    expect(screen.queryByText("4/10 · 1!")).toBeNull();
+    fireEvent.click(image);
+    expect(within(screen.getByRole("dialog")).queryByText("yazı")).toBeNull();
+  });
   it("labels actor and object intent selectors from saved cast/prop descriptions and tolerates legacy absent intent", () => {
     const state = shotsState({ vectorProps: { keyboard: { description: "Keyboard prop" }, actor: { description: "Object actor" } }, cast: { characters: [{ id: "c1", name: "Hero", kind: "person", role: "presenter", visualDescription: "Hero", scenes: ["s1"] }], locations: [] } });
     const intent = { subject: "c1", target: "keyboard", action: "point" as const, payoff: "A key lights up", narration: { startWord: 0, endWord: 1 }, reveal: .3, holdSec: 1 };

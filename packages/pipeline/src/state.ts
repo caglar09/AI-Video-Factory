@@ -52,6 +52,20 @@ export const GATES = {
 } as const satisfies Record<string, Stage>;
 export type Gate = keyof typeof GATES;
 
+/** Videoda sahne olacak hazır resim; `note` nerede kullanılacağını söyleyen kısa istektir. */
+export interface SceneImageInput {
+  itemId: string;
+  note?: string;
+}
+
+/** Bir çekimin yerine geçen galeri resmi. `about` yönetmene giden tariftir (istek, ad, çizim tarifi). */
+export interface ShotImage extends AssetRef {
+  itemId: string;
+  /** cover: ekranı doldurur (biçimi videoya yakın); contain: kırpılmadan sığar. */
+  fit: "cover" | "contain";
+  about?: string;
+}
+
 export interface EpisodeInput {
   topic: string;
   lang: string;
@@ -144,6 +158,8 @@ export interface EpisodeInput {
    * her karede kartın görselleri referans olur. Vektör modunda kullanılmaz (orada `bankCast` vardır).
    */
   cardCharacters?: string[];
+  /** Videoda sahne olacak hazır resimler (galeri kimlikleri, en çok 6; scene-images.ts). Yalnız konudan yazılan videoda. */
+  sceneImages?: SceneImageInput[];
   /**
    * Footage modu (22 Kas): kullanıcının kendi videolarından ve resimlerinden dikey Short. Verilince stil, kadro,
    * konsept ve kare aşamaları atlanır; kurgu ajanı parçaları seçer (footage.ts).
@@ -201,6 +217,8 @@ export interface PlannedShotState {
   vector?: VectorShot;
   characterIds?: string[];
   locationId?: string;
+  /** Yönetmenin bu çekim için seçtiği hazır resmin sıra numarası (`input.sceneImages`, 1'den). */
+  sceneImage?: number;
 }
 
 export interface EpisodeReview {
@@ -380,6 +398,11 @@ export interface EpisodeState {
   keyframes?: Record<string, AssetRef>;
   /** Human-selected real archive inserts; original generated shots stay available for restoration. */
   archives?: Record<string, ArchiveImage>;
+  /**
+   * Çekim → onun yerine gösterilen galeri resmi: videoya verilen hazır resimler ve Önizleme'de seçilenler. Resim çizilmez,
+   * klibe çevrilmez, denetlenmez. Aynı çekimde arşiv görseli varsa o öne geçer (`shotInsert`).
+   */
+  shotImages?: Record<string, ShotImage>;
   /** İnceleme aşamasının çekim kareleri (stüdyo küçük resmi de bunlar). */
   stills?: Record<string, AssetRef>;
   /** Manim tahtaları: çekim → saydam WebM'in depo anahtarı (timeline aşamasında üretilir). */
@@ -459,6 +482,10 @@ export interface EpisodeState {
   styleReference?: StyleReference;
   render?: { path: string; at: string; exportId?: string; thumbnail?: string; research?: ResearchSnapshotSummary; audit?: RenderAuditSummary; auditRanges?: { id: string; startSec: number; endSec: number }[]; typography?: Timeline["typography"]; styleReference?: StyleReference; styleSampling?: ReturnType<typeof styleSamples>; styleComparison?: StyleComparison; archiveSources?: { shotId: string; source: ArchiveCandidate; key: string; originalSha256?: string; downloadedAt?: string }[] };
 }
+
+/** Çekimin çizilen görselinin yerine geçen hazır görsel: arşiv ya da galeri resmi. */
+export const shotInsert = (state: Pick<EpisodeState, "archives" | "shotImages">, shotId: string): AssetRef | undefined =>
+  state.archives?.[shotId] ?? state.shotImages?.[shotId];
 
 /** Bu aşamaya geçmek için gereken onay (varsa). */
 export function gateBefore(stage: Stage): Gate | undefined {

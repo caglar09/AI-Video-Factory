@@ -13,6 +13,13 @@ type Repo = Pick<EpisodeRepo, "load" | "save">;
 export const narrationEditCount = (state: Pick<EpisodeState, "narrationEdit">): number => state.narrationEdit ? state.narrationEdit.count ?? 1 : 0;
 interface Revision { version: 1; episodeId: string; id: string; sceneId: string; at: string; before: EpisodeState; beforeFingerprint: string; afterFingerprint: string }
 
+/** Kullanıcının çekimlere elle koyduğu görseller: yeni çekim planında düşerler. Videoyla verilen resimler yeniden yerleşir. */
+function pickedImages(state: EpisodeState): string[] {
+  const given = new Set(state.input.sceneImages?.map((image) => image.itemId));
+  const placed = Object.entries(state.shotImages ?? {}).flatMap(([id, image]) => (given.has(image.itemId) ? [] : [id]));
+  return [...new Set([...Object.keys(state.archives ?? {}), ...placed])];
+}
+
 /** Etki, uygulamanın kullandığı düzenleme işlevini kopya üzerinde çalıştırarak hesaplanır. */
 export function previewNarrationEdit(state: EpisodeState, sceneId: string, narration: string) {
   const next = structuredClone(state);
@@ -28,7 +35,7 @@ export function previewNarrationEdit(state: EpisodeState, sceneId: string, narra
     retainedVoice: Object.keys(next.voice ?? {}).filter((id) => state.script!.scenes.some((s) => s.id === id)),
     timingScenes: changed ? state.script!.scenes.slice(index).map((s) => s.id) : [],
     relatedShots: changed ? (state.shots ?? []).filter((s) => s.sceneId === sceneId).map((s) => s.id) : [],
-    archiveChoices: changed ? Object.keys(state.archives ?? {}) : [],
+    archiveChoices: changed ? pickedImages(state) : [],
     retainedCharacters: Object.keys(state.concept?.selected ?? {}),
     retainedExport: state.render?.exportId ?? state.render?.at,
   };

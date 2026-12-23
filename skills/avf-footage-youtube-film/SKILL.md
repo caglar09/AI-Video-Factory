@@ -5,7 +5,7 @@ description: The three non-topic video kinds in AI Video Factory: a vertical Sho
 
 # Footage Short, YouTube analysis, motion-graphics film
 
-All three are episodes created from `/create/video` tabs (or `?kind=footage|youtube|motion`). They reuse voice, timeline, render, package and Short stages. Redrawing and shot re-create are off for them.
+All three are episodes created from the Studio video panel (`/?tool=video&source=footage|youtube|motion`; sources *My own footage*, *A YouTube video*, *Text and graphics*). They reuse voice, timeline, render, package and Short stages. Redrawing and shot re-create are off for them.
 
 ## 1. Short from your footage (`kind=footage`)
 

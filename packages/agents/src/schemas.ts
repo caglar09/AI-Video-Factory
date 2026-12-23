@@ -82,6 +82,9 @@ export const CastOut = z.object({
 });
 export type CastOut = z.infer<typeof CastOut>;
 
+/** Kullanıcının hazır resimlerinden bu çekimi dolduranın numarası; resim verilmediyse istenmez. */
+export const SceneImageNumber = z.number().int().nonnegative().optional().describe("Only when ready pictures are listed: the number of the picture that fills this whole shot; omit it (or 0) for every other shot");
+
 export const PlannedShot = z.object({
   intent: ShotIntent.optional().describe("Provide structured narrative intent for each new shot; optional only for saved/legacy plans"),
   startWord: z.number().int().nonnegative().describe("Index of the narration word where this shot starts"),
@@ -95,6 +98,7 @@ export const PlannedShot = z.object({
   motionPrompt: z.string().describe("English camera/subject motion for animation"),
   camera: z.enum(["push_in", "pull_out", "pan_left", "pan_right", "static"]),
   ambience: Ambience.describe("Procedural atmosphere overlay drawn on still_motion shots"),
+  sceneImage: SceneImageNumber,
 });
 
 export const SceneShots = z.object({

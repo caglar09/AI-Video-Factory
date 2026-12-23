@@ -354,6 +354,7 @@ describe("Stüdyo (/)", () => {
     const raw = /<pre data-studio="">([\s\S]*)<\/pre>/.exec(markup)![1]!;
     return JSON.parse(raw.replaceAll("&quot;", '"').replaceAll("&#x27;", "'").replaceAll("&amp;", "&").replaceAll("&lt;", "<").replaceAll("&gt;", ">")) as {
       tool?: string; project?: string; projects: { id: string }[]; characters: { id: string }[]; feed: { items: unknown[]; empty: boolean }; prefill?: { values?: Record<string, unknown>; picks?: string[] };
+      videoPrefill?: { values?: Record<string, unknown>; picks?: string[]; refs?: { id: string }[] };
     };
   };
 
@@ -389,6 +390,48 @@ describe("Stüdyo (/)", () => {
     expect(await studio({ project: project.id, fromWork: "../kotu" })).not.toHaveProperty("prefill");
     expect(await studio({ fromWork: earlier.id })).not.toHaveProperty("prefill");
     expect(await studio({ tool: [" photo "] as never, project: [project.id] })).toMatchObject({ tool: "photo", project: project.id });
+  });
+
+  it("video paneli adresten dolar: başlangıç, örnek, karakterler, resimler ve seri", async () => {
+    const item = await addGalleryItem(fake.store, new Uint8Array([8]), { media: "image", mimeType: "image/png", title: "Kule", source: { kind: "photo", projectId: "p", workId: "w0", stage: "generate" }, characterIds: [], tags: [] });
+    fake.episodes = [ep("ep-seri", {}, { series: "Bilim Kısa", lang: "de", budgetUsd: 4 })];
+    (await import("../../src/lib/jobs-hub.ts")).resetJobsHubCache();
+    const plain = await studio({ tool: "video" });
+    expect(plain).toMatchObject({ tool: "video" });
+    expect(plain).not.toHaveProperty("videoPrefill");
+    expect(await studio({ tool: "video", source: "youtube" })).toMatchObject({ videoPrefill: { values: { source: "youtube" } } });
+    // Eski adresin `kind` sorgusu da başlangıcı seçer; tanınmayan değer yok sayılır.
+    expect(await studio({ tool: "video", kind: "motion" })).toMatchObject({ videoPrefill: { values: { source: "motion" } } });
+    expect(await studio({ tool: "video", source: "baska" })).not.toHaveProperty("videoPrefill");
+    expect((await studio({ tool: "video", example: "1" })).videoPrefill!.values!.topic).toBe(translator("tr")("video-panel.example"));
+    expect((await studio({ tool: "video", characterId: "mira", characters: "evliya,mira", pick: "kara" })).videoPrefill).toEqual({ picks: ["mira", "evliya", "kara"] });
+    expect((await studio({ tool: "video", ref: item.id, refs: `${item.id},yok` })).videoPrefill).toEqual({ refs: [{ id: item.id, image: `/api/assets/${item.key}`, title: "Kule" }] });
+    // Bilinen seri son bölümün ayarlarını, bilinmeyen yalnız adını getirir.
+    expect(await studio({ tool: "video", series: "bilim  kısa" })).toMatchObject({ videoPrefill: { values: { series: "Bilim Kısa", lang: "de", limit: "4" } } });
+    expect((await studio({ tool: "video", series: "Yeni seri" })).videoPrefill).toEqual({ values: { series: "Yeni seri" } });
+  });
+
+  it("video paneli önceki videodan dolar: `from` konuyu almaz, `again` ve `fromWork` alır; silinmiş video işten okunur", async () => {
+    const projects = new ProjectRepo(fake.store);
+    const project = await projects.create("Video Projesi");
+    fake.episodes = [ep("ep-eski", { style: { pack: "noir" } as never }, { topic: "Galata Kulesi", lang: "en" })];
+    const work = await projects.createWork(project.id, "video", { episodeId: "ep-eski", preset: "tiktok", characterIds: [] });
+    const orphan = await projects.createWork(project.id, "video", { episodeId: "ep-yok", preset: "youtube-shorts", characterIds: [], providerId: "fal:kling" });
+    const photo = await projects.createWork(project.id, "photo", { mode: "single", prompt: "Demlik", aspectRatio: "16:9", referenceItemIds: [], count: 1 });
+    (await import("../../src/lib/jobs-hub.ts")).resetJobsHubCache();
+    const from = await studio({ tool: "video", from: "ep-eski" });
+    expect(from.videoPrefill!.values).toMatchObject({ lang: "en", style: "noir", preset: "youtube" });
+    expect(from.videoPrefill!.values).not.toHaveProperty("topic");
+    for (const key of ["again", "fromWork"]) {
+      expect((await studio({ tool: "video", project: project.id, [key]: work.id })).videoPrefill!.values).toMatchObject({ topic: "Galata Kulesi", preset: "tiktok" });
+    }
+    // Adresteki seri önceki videodan önce gelir.
+    expect((await studio({ tool: "video", from: "ep-eski", series: "Kuleler" })).videoPrefill!.values).toMatchObject({ series: "Kuleler", lang: "en" });
+    expect((await studio({ tool: "video", project: project.id, again: orphan.id })).videoPrefill!.values).toMatchObject({ preset: "youtube-shorts", aspect: "9:16", model: "fal:kling" });
+    const empties: Record<string, string>[] = [{ from: "ep-yok" }, { project: project.id, again: photo.id }, { project: project.id, again: "../kotu" }, { again: work.id }];
+    for (const query of empties) {
+      expect(await studio({ tool: "video", ...query })).not.toHaveProperty("videoPrefill");
+    }
   });
 });
 
@@ -741,12 +784,11 @@ describe("Geliştirici araçları sayfası", () => {
 
 describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
   it("opens the existing tool from the Studio query and ignores unknown tools", async () => {
-    const query = { tool: "video", source: "footage" };
+    const query = { tool: "character", source: "video" };
     // Paneli Stüdyo'da olmayan araç eski formunu eski sayfa boşluğuyla açar.
     expect(await html(Home({ searchParams: Promise.resolve(query) }))).toBe(
-      `<div class="mx-auto max-w-screen-2xl px-4 py-8 pb-24 xl:pb-8">${await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ kind: "footage" }) }))}</div>`,
+      `<div class="mx-auto max-w-screen-2xl px-4 py-8 pb-24 xl:pb-8">${await html(CreateKindPage({ params: Promise.resolve({ kind: "character" }), searchParams: Promise.resolve({ kind: "video" }) }))}</div>`,
     );
-    expect(await html(Home({ searchParams: Promise.resolve({ tool: "video", kind: "footage" }) }))).toContain("data-footage-form");
     // İki çizim aynı anı görsün: sayfa sunucunun saatini Stüdyo'ya verir.
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-22T10:00:00.000Z"));
     expect(await html(Home({ searchParams: Promise.resolve({ tool: "toString" }) }))).toBe(await html(Home()));
@@ -755,7 +797,7 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
   it("tüm türleri listeler ve proje bağlamını bağlantılara ekler", async () => {
     const plain = await html(CreatePage({ searchParams: Promise.resolve({}) }));
     expect(text(plain)).toContain("Oluştur");
-    expect(plain).toContain('href="/create/video"');
+    expect(plain).toContain('href="/?tool=video"');
     expect(plain).toContain('href="/?tool=photo"');
     expect(plain).toContain('href="/create/character"');
     expect(plain).toContain('href="/create/game-asset"');
@@ -807,12 +849,12 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
     const video = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ project: id }) }));
     expect(video).toContain('data-video="true"');
     expect(video).toContain(`href="/projects/${id}"`);
-    expect(video).toContain(`href="/create/video?kind=footage&amp;project=${id}"`);
-    expect(video).toContain(`href="/create/video?kind=youtube&amp;project=${id}"`);
-    expect(video).toContain(`href="/create/video?kind=motion&amp;project=${id}"`);
-    expect(video).toContain(`href="/create/video?kind=topic&amp;project=${id}"`);
+    expect(video).toContain(`href="/?tool=video&amp;kind=footage&amp;project=${id}"`);
+    expect(video).toContain(`href="/?tool=video&amp;kind=youtube&amp;project=${id}"`);
+    expect(video).toContain(`href="/?tool=video&amp;kind=motion&amp;project=${id}"`);
+    expect(video).toContain(`href="/?tool=video&amp;kind=topic&amp;project=${id}"`);
     const inbox = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ project: "projesiz" }) }));
-    expect(inbox).toContain('href="/create/video?kind=footage&amp;project=projesiz"');
+    expect(inbox).toContain('href="/?tool=video&amp;kind=footage&amp;project=projesiz"');
 
     const footage = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ kind: "footage" }) }));
     expect(footage).toContain("data-footage-form");
@@ -832,7 +874,7 @@ describe("Oluştur sayfaları (/create ve /create/[kind])", () => {
     for (const project of [gone.id, "yok-boyle-proje", "../x"]) {
       const video = await html(CreateKindPage({ params: Promise.resolve({ kind: "video" }), searchParams: Promise.resolve({ project }) }));
       expect(video).toContain('href="/create"');
-      expect(video).toContain('href="/create/video?kind=footage"');
+      expect(video).toContain('href="/?tool=video&amp;kind=footage"');
       expect(video).not.toContain("project=");
       const photo = await html(CreateKindPage({ params: Promise.resolve({ kind: "photo" }), searchParams: Promise.resolve({ project }) }));
       expect(photo).not.toContain("/projects/");
@@ -1370,7 +1412,7 @@ describe("Project media tabs", () => {
     for (const tab of tabs) {
       const page = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab }) }));
       const kind = tab === "videos" ? "video" : tab === "characters" ? "character" : tab === "game-assets" ? "game-asset" : tab === "models" ? "model3d" : "photo";
-      const createHref = kind === "photo" ? `/?tool=photo&amp;project=${project.id}` : `/create/${kind}?project=${project.id}`;
+      const createHref = kind === "photo" || kind === "video" ? `/?tool=${kind}&amp;project=${project.id}` : `/create/${kind}?project=${project.id}`;
       expect(page).toContain(createHref);
     }
     const canonical = await html(ProjectDetailPage({ params: Promise.resolve({ id: project.id }), searchParams: Promise.resolve({ kind: "photo" }) }));

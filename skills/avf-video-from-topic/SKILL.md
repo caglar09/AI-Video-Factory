@@ -18,28 +18,32 @@ The main product: a narrated video on any subject, 16:9 or 9:16, with script, vo
 
 Default to **vector** unless the user wants photoreal pictures. Vector-only features: line shape, side views, reverse angles, set dressing, 3D scene, bank characters. Raster-only: characters with a realistic look (`--card`).
 
-## Studio form (Create → Video → *Video from a topic*, `/create/video`)
+## Studio panel (`/?tool=video`)
 
-The form is a five-step wizard with *Back* and *Next* (step buttons at the top also work; every value is kept across steps): **1 Topic** (topic is required, series, platform preset), **2 Look** (the four motion modes, opening on *Fully animated* (realistic video); style pack, style hint and line style sit under the collapsed *Appearance and style options*), **3 Characters** (three paths: *Choose automatically* (default), *Pick from my characters*, *Create a new character* (opens `/characters?new=1`; the form's text is kept in the browser and restored when you come back, because a realistic look needs image generation that happens on the Characters page)), **4 Voice and length** (language, minutes, narrator voice, quality tier), **5 Summary** (topic, look, characters, language and length; collapsed *Model settings (advanced)* and *Budget and checks*; the *Write the script* button only appears here). Characters you do not pick on step 3 are not sent. A cost panel on the right updates live (per mode and per stage). Previewing an estimate starts nothing.
+The video panel opens beside the job feed (`/create/video`, `/tools/video` and `/episodes/new` redirect there). Four sources share one draft: *A topic*, *My own footage*, *A YouTube video*, *Text and graphics*. For a topic the visible rows are: what to tell, length (1, 3, 5 or 10 min), look (*Animated*, *Drawn*, *Realistic*), moving shots with an optional note, people, *Use your own picture as a scene*, style; everything else is under *Advanced*. *Animated* opens with *Key moments*, *Realistic* with *All*; *Drawn* has no moving-shots row. The clip amount is written on its own line and the total, time and breakdown sit under the button; a priced service that is not connected is said before you start. Text stays in the browser as a draft per project. After starting, a card joins the feed. An estimate starts nothing.
+
+Address fields (used once): `project`, `source` (`topic`, `footage`, `youtube`, `motion`; old `kind` works too), `example=1`, `characterId` / `characters` / `pick` (character or drawing ids), `ref` / `refs` (gallery picture ids; scenes of the video, or footage files when `source=footage`), `series`, `from=<video id>` (same settings and people, no topic or note), `again=<work id>&project=<id>` (everything, like the old form's retry).
 
 | Field | Notes |
 |---|---|
 | Topic (required) | Be concrete: subject, angle, audience. Real people, places and objects are drawn from online references |
-| Series | Picking an existing series copies the previous episode's settings and offers the series' characters first. Recent-series buttons apply settings only |
-| Platform preset (when created through the video work flow) | YouTube 16:9; YouTube Shorts / Instagram Reels / TikTok 9:16 (vertical, captions on, extra Short off) |
+| Series | Typing an existing series name copies the last episode's settings (they win over the project's); a drawn series also brings its characters |
+| Where it will be published | YouTube 16:9; YouTube Shorts / Instagram Reels / TikTok 9:16 (vertical, captions on, extra Short off) |
 | Style (CLI: style pack) | *Automatic* (cheap agent picks from 64 styles by topic), a style from the gallery, or *Custom* (art director designs from the style hint). The style fixes palette, drawing rules, line shape and a texture (paper, halftone, grain…). Same-style episodes can reuse each other's characters |
 | Style hint | Optional free text, e.g. "Ghibli-style watercolor" |
 | Line shape (advanced) | outline, flat, sketch, ink (vector only; default = the style's own) |
-| Bank characters | One presenter + up to 5 cast (vector). They are not redrawn and force their style. Series mascots join automatically |
-| Characters with a realistic look | Raster modes only, up to 4: they join the cast and become references in every frame. A character whose realistic look is only a draft (not approved) can be used if it has at least a front view; the form shows a warning because the character may vary between frames. Approval is optional |
+| People, *Drawn* | Characters that have a drawing: a narrator (*Who narrates?*) + up to 5 others. They are not redrawn and bring their style; drawings in different styles can't be mixed. Series mascots join automatically |
+| Pictures as scenes | Up to 6 gallery pictures, each with an optional "where should it appear?" note. Each fills at least one shot exactly as it is: not animated, not checked, no cost. CLI `--scene-image <gallery id>[=note]` (repeatable), MCP `episode_create.sceneImages`. In the shot list a picture can be put into or removed from one shot (episode actions `use-image {shotId, itemId}`, `remove-image {shotId}`) |
+| Moving shots | *All*, *Key moments* (share under *Advanced*, default 20 %; CLI `--clips`, MCP `aiClipRatio`) or *None*; the note says which shots move and how, up to 300 characters |
+| People, *Animated* and *Realistic* | Up to 4 characters with a realistic look: they join the cast and become references in every frame. A character whose realistic look is only a draft (not approved) can be used if it has at least a front view; the panel shows a warning because the character may vary between frames. Approval is optional |
 | Language | tr, en, es, pt-BR, de, fr, ar, hi, ja, id. Narration follows it |
-| Length | 1–20 min (default 3) |
+| Length | 1–20 min (panel default 1, CLI default 3) |
 | Narrator voice | ElevenLabs voices (George, Brian, Daniel, Alice, Matilda) or Gemini TTS (cheapest, timings estimated then aligned to the audio). Local macOS `say` if `YS_TTS_LOCAL=say` |
 | Quality tier | ultra (cheapest), economy (default), standard, premium; ranks media providers |
 | Budget cap ($) | Paid image/voice/video only. Production stops at the cap |
 | Vertical (9:16) | 1080×1920 canvas |
 | Burn subtitles | Off still writes `<id>.srt` |
-| Frame check (QA) | Draft and final review; also the identity check |
+| Frame check (QA) | Draft and final review; also the identity check. Always on for *Realistic* and when a character is picked |
 | Reality check | Keep drawings faithful to online references; off = only recognisability is required (stylised stories) |
 | Music / Sound effects / Vertical Short | Free, synthesized in code. SFX are vector-only |
 | Vector extras | Side view when walking (~$0.15–0.35 per character), reverse angle of rooms used ≥6 times (~$0.11 per room, max 3), set dressing (≤2 big period pieces per place, ~$0.05 each), 3D scene (experimental) |

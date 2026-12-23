@@ -41,20 +41,17 @@ function coverage(entries: readonly LibraryEntry[], project: string): number {
   return entries.filter((entry) => entry.projects.includes(project)).length;
 }
 
-/** "Videoda kullan" adresi. F12 video paneli `refs` ve `characters`'ı okuyana kadar bugünkü video formu ilk karakteri ya da ilk resmi alır. */
+/** "Videoda kullan" adresi: karakterler panelde seçili, resimler videonun sahnesi olarak gelir. */
 export function videoHrefFor(picked: readonly LibraryEntry[], project: string | undefined): string | undefined {
   const usable = picked.filter((entry) => entry.usable);
   if (!usable.length) return undefined;
   const people = usable.filter((entry) => entry.type === "character");
   const pictures = usable.filter((entry) => entry.type === "item");
-  const shared = {
-    ...(project ? { project } : {}),
+  return toolHref("video", {
+    project,
     ...(pictures.length ? { refs: pictures.map((entry) => entry.id).join(",") } : {}),
     ...(people.length ? { characters: people.map((entry) => entry.id).join(",") } : {}),
-  };
-  return people.length
-    ? toolHref("video", { ...shared, characterId: people[0]!.video ?? people[0]!.id })
-    : toolHref("video", { ...shared, kind: "footage", ref: pictures[0]!.id });
+  });
 }
 
 /**

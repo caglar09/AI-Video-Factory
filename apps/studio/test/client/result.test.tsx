@@ -65,8 +65,8 @@ describe("fotoğraf hâli", () => {
   it("asks what the video should use: the person or the picture", () => {
     show();
     expect(screen.getByRole("heading", { name: tr("result.ask.video") })).toBeTruthy();
-    expect(link(new RegExp(tr("result.ask.person")))).toBe("/create/video?project=evliya&characterId=evliya-c");
-    expect(link(new RegExp(tr("result.ask.image")))).toBe("/create/video?kind=footage&project=evliya&ref=item-1");
+    expect(link(new RegExp(tr("result.ask.person")))).toBe("/?tool=video&project=evliya&characterId=evliya-c");
+    expect(link(new RegExp(tr("result.ask.image")))).toBe("/?tool=video&project=evliya&ref=item-1");
     expect(link(new RegExp(tr("result.action.again")))).toBe("/?tool=photo&project=evliya&again=work-1");
     expect(link(new RegExp(tr("result.action.character")))).toBe("/create/character?photo=item-1");
     const download = screen.getByRole("link", { name: new RegExp(tr("result.action.download")) });
@@ -158,7 +158,7 @@ describe("fotoğraf hâli", () => {
 describe("karakter resmi hâli", () => {
   it("asks to make a video with the character and opens the character", () => {
     show({ kind: "character", sourceKind: "character", characters: [{ id: "mira", name: "Mira" }, { id: "evliya-c", name: "Evliya" }] });
-    expect(link(new RegExp(tr("result.ask.character")))).toBe("/create/video?project=evliya&characterId=mira");
+    expect(link(new RegExp(tr("result.ask.character")))).toBe("/?tool=video&project=evliya&characterId=mira");
     expect(screen.getByText(tr("result.ask.characterSub", { name: "Mira ve Evliya" }))).toBeTruthy();
     expect(link(new RegExp(tr("result.action.openCharacter")))).toBe("/characters/mira");
     expect(screen.queryByRole("link", { name: new RegExp(tr("result.action.again")) })).toBeNull();
@@ -220,7 +220,7 @@ describe("3D model hâli", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderIn(<ResultView data={model()} now={NOW} ask={false} />);
     fireEvent.click(screen.getByRole("button", { name: new RegExp(tr("result.ask.angle")) }));
-    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/create/video?kind=footage&project=evliya&ref=angle-1"));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/?tool=video&project=evliya&ref=angle-1"));
   });
 
   it("says when the angle cannot be taken or saved", async () => {

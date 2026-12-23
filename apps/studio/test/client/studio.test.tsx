@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Stüdyo (F10): ilk açılış (01), akış ve beş durumlu iş kartı (02), kart eylemleri, süzgeç ve proje seçimi.
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { CostRequest } from "@ys/core";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -388,13 +388,13 @@ describe("photoValuesOf", () => {
 
 describe("Welcome (01)", () => {
   it("beş örnek ve üç satır; örnekler projeyi taşır; fotoğraf örneği sayfada açılır", () => {
-    const onPhotoExample = vi.fn();
-    renderIn(<Welcome project="p1" onPhotoExample={onPhotoExample} />);
+    const onPhotoExample = vi.fn(), onVideo = vi.fn();
+    renderIn(<Welcome project="p1" onPhotoExample={onPhotoExample} onVideo={onVideo} />);
     expect(screen.getByRole("heading", { name: "Ne yapmak istiyorsun?" }).dataset.part).toBe("baslik");
     const links = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
     expect(links).toEqual([
-      "/create/video?kind=topic&project=p1", "/?tool=photo&example=1&project=p1", "/create/character?project=p1", "/create/game-asset?project=p1", "/create/model3d?project=p1",
-      "/create/video?kind=footage&project=p1", "/create/video?kind=youtube&project=p1", "/create/video?kind=motion&project=p1",
+      "/?tool=video&source=topic&example=1&project=p1", "/?tool=photo&example=1&project=p1", "/create/character?project=p1", "/create/game-asset?project=p1", "/create/model3d?project=p1",
+      "/?tool=video&source=footage&project=p1", "/?tool=video&source=youtube&project=p1", "/?tool=video&source=motion&project=p1",
     ]);
     const photo = screen.getByRole("link", { name: /Fotoğraf üret/ });
     expect(fireEvent.click(photo)).toBe(false);
@@ -403,8 +403,10 @@ describe("Welcome (01)", () => {
     photo.addEventListener("click", (event) => event.preventDefault());
     fireEvent.click(photo, { metaKey: true });
     expect(onPhotoExample).toHaveBeenCalledTimes(1);
+    for (const name of [/Bir konuyu videoya çevir/, "Kendi çekimlerimden Short yap", "YouTube videosundan Short çıkar", "Yazı ve grafikle film yap"]) expect(fireEvent.click(screen.getByRole("link", { name }))).toBe(false);
+    expect(onVideo.mock.calls.flat()).toEqual(["topic", "footage", "youtube", "motion"]);
     cleanup();
-    renderIn(<Welcome onPhotoExample={onPhotoExample} />);
+    renderIn(<Welcome onPhotoExample={onPhotoExample} onVideo={onVideo} />);
     expect(screen.getByRole("link", { name: /Karakter kur/ }).getAttribute("href")).toBe("/create/character");
   });
 });
@@ -431,10 +433,50 @@ describe("StudioView", () => {
     await waitFor(() => expect(window.location.search).toBe(""));
   });
 
-  it("raydan fotoğraf panelde açılır, öteki araçlar kendi sayfasına projeyle gider", () => {
+  it("ilk açılıştaki video örneği konuyla, öteki başlangıçlar kendi kaynağıyla açılır", async () => {
+    view({ project: "p1" });
+    fireEvent.click(screen.getByRole("link", { name: /Bir konuyu videoya çevir/ }));
+    await waitFor(() => expect((screen.getByLabelText("Ne anlatılsın?") as HTMLTextAreaElement).value).toBe("Gökyüzü neden mavi?"));
+    await waitFor(() => expect(window.location.search).toBe("?tool=video&project=p1"));
+    fireEvent.click(screen.getByRole("link", { name: "YouTube videosundan Short çıkar" }));
+    await waitFor(() => expect(screen.getByLabelText("Videonun adresi")).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Paneli kapat" }));
+    expect(screen.queryByRole("region", { name: "Video yap" })).toBeNull();
+  });
+
+  it("video başlayınca sayfa değişmeden kart eklenir; konusuz video panelin adıyla görünür", async () => {
+    replies["/api/episodes"] = () => json({ id: "v9", workId: "w9", projectId: "p1" });
+    feed = feedData([item({ id: "old", title: "Eski" })]);
+    view({ tool: "video", project: "p1" });
+    fireEvent.change(screen.getByLabelText("Ne anlatılsın?"), { target: { value: "Galata Kulesi" } });
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Senaryoyu yaz" })));
+    await waitFor(() => expect(within(screen.getByRole("article", { name: "Galata Kulesi" })).getByText("Video, şimdi başladı")).toBeTruthy());
+    expect(router.push).not.toHaveBeenCalled();
+    replies["/api/episodes"] = () => json({ id: "v10" });
+    fireEvent.click(screen.getByRole("radio", { name: "YouTube videosu" }));
+    fireEvent.change(screen.getByLabelText("Videonun adresi"), { target: { value: "https://youtu.be/x" } });
+    fireEvent.click(screen.getByRole("switch", { name: "Bu videoyu kullanma hakkım var" }));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Videoyu incele" })));
+    await waitFor(() => expect(screen.getByRole("article", { name: "Video yap" })).toBeTruthy());
+  });
+
+  it("aynı sayfaya yeni dolguyla gelen bağlantı paneli yeniden doldurur", async () => {
+    const page = (over: object) => <LocaleProvider locale="tr"><StudioView projects={projects} characters={characters} feed={feed} {...over} /></LocaleProvider>;
+    const shown = render(page({}));
+    shown.rerender(page({ tool: "video", project: "p1", videoPrefill: { values: { topic: "Buna benzer" } } }));
+    await waitFor(() => expect((screen.getByLabelText("Ne anlatılsın?") as HTMLTextAreaElement).value).toBe("Buna benzer"));
+    shown.rerender(page({ tool: "photo", project: "p1", prefill: { values: { prompts: ["Demlik gibi"] } } }));
+    await waitFor(() => expect((screen.getByLabelText("Ne görünsün?") as HTMLTextAreaElement).value).toBe("Demlik gibi"));
+    // Sayfa yenilenince dolgu gelmez: panel olduğu gibi kalır.
+    shown.rerender(page({ tool: "photo", project: "p1" }));
+    expect((screen.getByLabelText("Ne görünsün?") as HTMLTextAreaElement).value).toBe("Demlik gibi");
+  });
+
+  it("raydan fotoğraf ve video panelde açılır, öteki araçlar kendi sayfasına projeyle gider", () => {
     view({ project: "p1" });
     fireEvent.click(screen.getByRole("link", { name: "Video" }));
-    expect(router.push).toHaveBeenCalledWith("/create/video?project=p1");
+    expect(screen.getByRole("region", { name: "Video yap" })).toBeTruthy();
+    expect(router.push).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("link", { name: "Fotoğraf" }));
     expect(screen.getByRole("region", { name: "Fotoğraf üret" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Projeyi aç" }).getAttribute("href")).toBe("/projects/p1");
@@ -530,6 +572,42 @@ describe("StudioView", () => {
     view({ tool: "photo", project: "p1", prefill: { values: { prompts: ["Örnek"] } } });
     await waitFor(() => expect((screen.getByLabelText("Ne görünsün?") as HTMLTextAreaElement).value).toBe("Örnek"));
     await waitFor(() => expect(window.location.search).toBe("?tool=photo&project=p1"));
+  });
+
+  const rail = (name: string) => fireEvent.click(screen.getByRole("link", { name }));
+  const textOf = (label: string) => (screen.getByLabelText(label) as HTMLTextAreaElement).value;
+
+  it("uygulanan dolgu panel kapanıp açılınca yazılan metnin üstüne yeniden yazılmaz", async () => {
+    view({ tool: "video", project: "p1", videoPrefill: { values: { topic: "Örnek konu" } } });
+    await waitFor(() => expect(textOf("Ne anlatılsın?")).toBe("Örnek konu"));
+    fireEvent.change(screen.getByLabelText("Ne anlatılsın?"), { target: { value: "Benim konum" } });
+    rail("Fotoğraf");
+    rail("Video");
+    await waitFor(() => expect(textOf("Ne anlatılsın?")).toBe("Benim konum"));
+    cleanup();
+    view({ tool: "photo", project: "p1", prefill: { values: { prompts: ["Örnek tarif"] } } });
+    await waitFor(() => expect(textOf("Ne görünsün?")).toBe("Örnek tarif"));
+    fireEvent.change(screen.getByLabelText("Ne görünsün?"), { target: { value: "Benim tarifim" } });
+    rail("Video");
+    rail("Fotoğraf");
+    await waitFor(() => expect(textOf("Ne görünsün?")).toBe("Benim tarifim"));
+  });
+
+  it("adres null durumla yazılır (yönlendirici de güncellensin), ilk kuruluşta hiç yazılmaz", async () => {
+    window.history.replaceState({ __NA: true }, "", "/?tool=photo&project=p1");
+    const replace = vi.spyOn(window.history, "replaceState");
+    view({ tool: "photo", project: "p1" });
+    await act(async () => {});
+    expect(replace).not.toHaveBeenCalled();
+    rail("Video");
+    cleanup();
+    view({ tool: "photo", project: "p1", prefill: { values: { prompts: ["Örnek"] } } });
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(2));
+    cleanup();
+    view({ tool: "video", project: "p1", videoPrefill: { values: { topic: "Örnek" } } });
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(3));
+    expect(replace.mock.calls.map(([state]) => state)).toEqual([null, null, null]);
+    replace.mockRestore();
   });
 
   it("işi olan projede süzgeç görünür; boş süzgeç ilk açılışa dönmez", async () => {

@@ -7,6 +7,7 @@ import { checkEpisodeBusy } from "../src/cli-jobs.ts";
 import { acquireLockForKey, EpisodeRepo, ProjectRepo, type EpisodeState } from "@ys/pipeline/light";
 import {
   approveEpisodeGate,
+  createEpisode,
   createMotionEpisode,
   createNormalEpisode,
   dispatchEpisodeAction,
@@ -190,6 +191,41 @@ describe("@ys/pipeline/service edge cases", () => {
     expect((await repo.load(created.id)).shots![0]!.kind).toBe("ai_clip");
     expect(startJob).toHaveBeenCalledOnce();
     await expect(dispatchEpisodeAction(deps, created.id, { type: "set-shot-motion", shotIds: ["yok"], moving: true })).rejects.toThrow();
+  });
+
+  it("the share of moving shots is checked and kept; without it the key-moments share is used", async () => {
+    const create = { store, repo, providers: [], startJob: vi.fn(async () => undefined) };
+    const made = async (body: object) => (await repo.load((await createNormalEpisode(create, { topic: "Liman", ...body }, { startRun: false })).id)).input.aiClipRatio;
+    expect(await made({ aiClipRatio: 0.5 })).toBe(0.5);
+    expect(await made({})).toBe(0.2);
+    for (const aiClipRatio of ["0.5", 0, 1.1, Number.NaN]) {
+      await expect(createNormalEpisode(create, { topic: "Liman", aiClipRatio }, { startRun: false })).rejects.toThrow();
+      expect(() => estimateProduction({ minutes: 1, aiClipRatio }, { providers: [], latency: {} })).toThrow();
+    }
+  });
+
+  it("ready pictures go into the topic video; use-image and remove-image change one shot without starting a job", async () => {
+    const startJob = vi.fn(async () => undefined);
+    const create = { store, repo, providers: [], startJob };
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const item = await addGalleryItem(store, png, { media: "image", mimeType: "image/png", width: 1600, height: 900, source: { kind: "photo", projectId: "p", workId: "w", stage: "generate" }, characterIds: [], tags: [] });
+    const { id } = await createNormalEpisode(create, { topic: "Liman", sceneImages: [{ itemId: item.id, note: "sonda" }] }, { startRun: false });
+    expect((await repo.load(id)).input.sceneImages).toEqual([{ itemId: item.id, note: "sonda" }]);
+    await expect(createNormalEpisode(create, { topic: "Liman", sceneImages: [{ itemId: "yok" }] })).rejects.toThrow();
+    const { id: other } = await createEpisode(create, { topic: "Liman", sceneImages: [{ itemId: item.id }] }, { startRun: false });
+    expect((await repo.load(other)).input.sceneImages).toEqual([{ itemId: item.id }]);
+    for (const kind of [{ footage: { uploads: [] } }, { youtube: { url: "https://youtu.be/x" } }, { motion: {} }]) {
+      await expect(createEpisode(create, { topic: "x", ...kind, sceneImages: [{ itemId: item.id }] })).rejects.toThrow(/konudan|topic/i);
+    }
+    await repo.update(id, (s) => Object.assign(s, { shots: [{ id: "a", kind: "still_motion" }], keyframes: { a: { key: "k", mimeType: "image/png" } } }));
+    const deps = { store, repo, isBusy: async () => false, startJob, cancelJob: vi.fn() };
+    await dispatchEpisodeAction(deps, id, { type: "use-image", shotId: "a", itemId: item.id });
+    expect((await repo.load(id)).shotImages).toEqual({ a: { itemId: item.id, key: item.key, mimeType: "image/png", fit: "cover" } });
+    expect((await getEpisodeImage({ store, repo, rootDir, workDirOf: (x: string) => join(rootDir, x) }, { episodeId: id, kind: "keyframe", shotId: "a" })).key).toBe(item.key);
+    await expect(dispatchEpisodeAction(deps, id, { type: "use-image", shotId: "a", itemId: "yok" })).rejects.toThrow();
+    await dispatchEpisodeAction(deps, id, { type: "remove-image", shotId: "a" });
+    expect((await repo.load(id)).shotImages).toEqual({});
+    expect(startJob).not.toHaveBeenCalled();
   });
 
   it("notla yeniden yazma notu durumda saklar; dil değişimi yalnız dil değişince senaryo işini açar", async () => {
