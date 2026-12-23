@@ -89,6 +89,20 @@ export function resolveShotTimes(
   return shots;
 }
 
+/**
+ * Var olan çekimleri yeni ses sürelerine yerleştirir; resim, klip, not ve sahne tarifi olduğu gibi kalır. Kayıtlı plan
+ * aynı çekim listesini vermiyorsa hiçbir şey değiştirmeden false döner.
+ */
+export function retimeShots(shots: PlannedShotState[], plan: ShotPlanOut, sceneIds: string[], voice: Record<string, SceneVoice>): boolean {
+  const timed = new Map(resolveShotTimes(plan, sceneIds, voice).map((s) => [s.id, s]));
+  if (timed.size !== shots.length || shots.some((s) => !timed.has(s.id))) return false;
+  for (const shot of shots) {
+    const { startMs, endMs } = timed.get(shot.id)!;
+    Object.assign(shot, { startMs, endMs });
+  }
+  return true;
+}
+
 const CAMERA_MOTION: Record<PlannedShotState["camera"], { zoomFrom: number; zoomTo: number; panX: number }> = {
   push_in: { zoomFrom: 1.0, zoomTo: 1.15, panX: 0 },
   pull_out: { zoomFrom: 1.15, zoomTo: 1.0, panX: 0 },

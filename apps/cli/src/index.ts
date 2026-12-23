@@ -130,6 +130,9 @@ Komutlar:
               aşamalar: style story script voice shots keyframes clips timeline render
                                     [--provider <klip servisi>] [--models <rol→model JSON>]: bölüme yazılır, sonra sürer
   episode show <id>
+  episode redraw <id> --shots s1-sh1,s2-sh1 [--note "..." | --moving on|off]
+                                    seçilen çekimleri yeniden çizer (not: Animasyon/Gerçekçi, en çok 300 karakter) ya da
+                                    çizmeden hareketli/sabit yapar; ardından üretim sürer (yeni resim ve klip ücretli olabilir)
   episode rewrite-script <id> [--note "..."]
                                     kaynaklarla yalnız senaryoyu yeniden yaz (Claude kullanımı); --note ile mevcut
                                     senaryodan başlar ve notu uygular, onaylar yeniden açılır
@@ -258,6 +261,8 @@ async function main(): Promise<void> {
       desc: { type: "string" },
       slot: { type: "string", multiple: true },
       note: { type: "string" },
+      shots: { type: "string" },
+      moving: { type: "string" },
       label: { type: "string" },
       character: { type: "string" },
       distinctive: { type: "string", multiple: true },

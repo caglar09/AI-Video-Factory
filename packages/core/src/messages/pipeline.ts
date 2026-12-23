@@ -355,6 +355,7 @@ export const PIPELINE_MESSAGES = {
     en: "⚠ could not work out how foreign terms are read, using the built-in list only: {error}",
   },
   "log.shots.done": { tr: "  {shots} çekim ({clips} AI klip)", en: "  {shots} shots ({clips} AI clips)" },
+  "log.shots.retimed": { tr: "  {shots} çekim yeni sese yerleştirildi; plan ve resimler aynı kaldı", en: "  {shots} shots fitted to the new voice; plan and pictures kept" },
   "log.keyframe.failed": { tr: "  {shot} çizilemedi: {error}", en: "  {shot} could not be drawn: {error}" },
   "log.keyframe.redrawFailed": {
     tr: "  {shot} yeniden çizilemedi, ilk kare kullanılıyor: {error}",

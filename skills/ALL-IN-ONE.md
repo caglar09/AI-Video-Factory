@@ -127,8 +127,12 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 | Script stop | *Language* select | Asks first, then rewrites the script in the new language (story kept). Closed once the script is approved, so a finished video never loses its approvals and paid steps; *Reopen the script* opens it again, otherwise start a new video |
 | Script stop, approved | *Reopen the script* | Takes back the script approval while the cast is not approved |
 | Cast stop | *Concept OK → Produce the video* | Approves drawings; voice-over, shots, frames, timeline run |
-| Preview stop | *Approve and render* (or *Approve anyway and render* when scenes are below the 8 bar) | Starts the render |
-| Preview stop | *Re-create* (selected shots, optional note) | Re-plans those scenes; revokes preview approval |
+| Preview stop | *Good as it is, make the video* | Starts the render (also with weak shots left) |
+| Preview stop | *Redraw this shot* (note box or list row), *Fix {n} weak shots at once* | Redraws or re-plans; revokes preview approval; may cost |
+| Preview stop | *Leave it* | Removes the row from the list only |
+| Preview stop | *Redo the voice* | Reads the scene again and retimes its shots; pictures and clips stay; may cost |
+| Preview stop | *Moving* / *Still* | Moving draws one clip (price on the button); still is free |
+| Preview stop | *Use another picture* → *Use in this shot* | Shows that picture in the shot as it is |
 | Concept cards | *Use anyway*, *Reject and redraw*, *Redraw with a note* | Overrides the quality gate for one drawing |
 | Model/game work page | *Approve model*, game-asset review approval | Closes the review gate |
 
@@ -145,7 +149,7 @@ Done stop (after render): video player, *Download MP4*, subtitles `.srt`, Thumbn
 
 ## Playing without rendering
 
-Preview stop → *Play without rendering* plays the full episode in the browser (free, no file made). Per shot: play button on a card or *Play from this shot*. A paused frame matches the render; audio lacks the final loudness pass.
+The preview stop's player plays the full episode in the browser (free, no file made). A shot in the strip or a row in the list seeks to it. A paused frame matches the render; audio lacks the final loudness pass.
 
 ## Uploads
 
@@ -221,7 +225,7 @@ Submit button: **Write the script**. It starts only the story and script stages.
 10. **keyframes**: vector: draw props/backgrounds not yet drawn, then animation lint → replans scenes with defects; draft frame review. Raster: generate images.
 11. **clips** (mixed/animated): AI video per shot. Clip identity check for characters with a realistic look.
 12. **timeline**: assemble visuals, voice, captions, music, sfx, transitions. 
-13. ✋ **Preview approval** (Preview stop). Draft review scores every frame against a checklist: score = 10 − 3 per major failure − 1 per minor; a scene passes at **8**. Below-bar scenes are replanned up to 3 rounds; remaining below-bar scenes block the render until you approve anyway.
+13. ✋ **Preview approval** (Preview stop). Draft review scores every frame against a checklist: score = 10 − 3 per major failure − 1 per minor; a scene passes at **8**. Below-bar scenes are replanned up to 3 rounds; remaining below-bar scenes block the render until you approve anyway. The stop lists the weak shots with *Why?*, *Redraw this shot* and *Leave it* (see `avf-video-review-and-fix`).
 14. **render**: Remotion in headless Chrome with chunk cache (resumes after crash), loudnorm to −14 LUFS. One render per machine at a time.
 15. **package**: YouTube title, description with chapters (first at 0:00, ≥10 s apart, ≥3), tags, thumbnail text, 1280×720 thumbnail.
 16. **short**: best 20–60 s as 9:16 (skipped for vertical episodes).
@@ -255,7 +259,7 @@ Options: `--look`, `--motion-brief`, `--tier`, `--clips`, `--style`, `--style-pa
 
 ---
 
-<!-- skill: avf-video-review-and-fix · Inspect, approve, repair, re-render and publish an AI Video Factory episode: the gates, the Shots review workspace, re-creating shots with a note, redrawing, switching captions/sfx/music/3D, replaying, outputs, deleting. -->
+<!-- skill: avf-video-review-and-fix · Inspect, approve, repair, re-render and publish an AI Video Factory episode: the gates, the preview screen with its list of weak shots, re-creating shots with a note, redrawing, another picture for a shot, moving or still shots, switching captions/sfx/music/3D, replaying, outputs, deleting. -->
 
 # Review, fix and publish an episode
 
@@ -273,17 +277,18 @@ Open `/videos/<id>`. The **next-action panel** above the stage rail says what is
 - *Generate new candidates*, *Generate test frames with selections* (raster).
 - *Concept OK → Produce the video* approves.
 
-## Preview stop (the review workspace)
-- Shot cards with preview frames, scores, issues. Vector frames appear as soon as a shot's props are drawn.
-- **Viewing source**: Code preview (current timeline, no loudness pass), Main video, Short. Findings seek their own export; Short times are not mapped to the full episode.
-- Quality issue board: Open / Needs a fix / Reviewed / Accepted; previous/next unresolved; *Inspect issue*; *Select shot for correction* only prepares a selection and a note, nothing is queued.
-- Shot details: checklist with evidence (failures first), refs sent (`References`, one image per character vs character sheet), identity score, description, camera.
-- **Waiting banner**: "Waiting for your render approval". If scenes are below the 8 bar it lists them with worst frame score or unreviewed count; options: re-create them, or *Approve anyway and render*.
-- *Select weak shots* then *Re-create*: fixes in bulk with no note (the review findings go along automatically). Shift-click selects a range.
-- **Re-create with a note** (vector only; before or after render): write the change ("the map should show 1453 with Ottoman and Byzantine states highlighted"), press *Re-create*. The director re-plans only those scenes, sees the current frames, new props are drawn, re-planned scenes are reviewed once, only changed scenes re-render. A changed look needs a new prop id (the app handles it). Revokes preview approval.
-- *Redraw* (new seed) for selected frames in raster modes.
-- *Play without rendering*: browser playback of the whole timeline, free.
-- *Approve and render* starts the render job.
+## Preview stop (`/videos/<id>/preview`)
+The player, a shot strip under it (weak shots carry a warning mark) and, beside them, the list of things to look at, a note box for the selected shot and the approval card. Watching is free and makes no video file: the browser draws the timeline, without the final loudness pass. A paused frame matches the render and the player's length is the video's length. A rendered video plays on the Done stop.
+
+- **The list** is one list, worst first: shots below the 8 bar or not reviewed, frame-check failures, staging and voice findings, research claims that need a source, checks of the finished file. Three rows show; *All, {n}* opens the rest; small findings sit behind *{n} more small notes*. A row click seeks the player; *Why?* opens the score (x/10), likeness (x/10), the reasons in plain words and what the shot was meant to show.
+- On a row: *Redraw this shot*, or *Leave it* (the row leaves the list; the approval bar and the scores do not change). A voice row has *Listen* and *Redo the voice*: it reads the scene again and fits the shot lengths to the new voice (plan, pictures and clips stay) and costs what a voice costs.
+- The speech check starts by itself the first time the screen opens (free).
+- **Note box** (*Note for shot {n}* → *Redraw this shot*). Drawing (vector) videos re-plan the whole scene with the note, so its other shots can change too; with no note and no findings the shot is only redrawn. Animated and realistic videos redraw that shot; the note is at most 300 characters.
+- **Use another picture** (below the note box): *Archive* (search, with source and licence), *My library* or *Upload* → *Use in this shot*. The picture is used as it is (no cost). *Put the old one back* removes it.
+- **Moving / Still** under each shot (animated and realistic only). Making a shot moving draws one clip; the price is on the button before you press it and above the approved amount it asks again. Making it still is free. A shot that shows a picture you chose cannot move.
+- **Approval**: *Good as it is, make the video* starts the render. *Fix {n} weak shots at once* redraws (or re-plans) the listed shots with their findings.
+
+The same actions outside the browser: MCP `episode_redraw` (`note` or `moving`), `episode_replan` (vector), `episode_approve`; CLI `pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3 [--note "…" | --moving on|off]`. *Leave it* and *Redo the voice* exist only in Studio.
 
 ## Done stop
 - Facts, player, *Download MP4*, subtitles, thumbnail, vertical Short, YouTube package (copy buttons), quality review (average score, weak frames, most common issues, lessons), script-doctor notes.
@@ -294,8 +299,8 @@ Open `/videos/<id>`. The **next-action panel** above the stage rail says what is
 
 | Problem | Fix |
 |---|---|
-| A drawing looks wrong or off-model | Cast & concept → Reject and redraw with a note, then re-run; for a rendered video use Shots re-create |
-| A shot is boring, empty or cut off | Shots → select shot → Re-create with a note about staging |
+| A drawing looks wrong or off-model | Cast stop → Reject and redraw with a note, then re-run; for a rendered video use the preview note box |
+| A shot is boring, empty or cut off | Preview stop → select the shot → note about staging → *Redraw this shot* |
 | Narration wording or facts | Script stop edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
 | Wrong pronunciation | Pronunciation panel (pronunciation dictionary) then re-run voice |
 | Subtitles/music/sfx wrong | Overview switches; free re-render |
@@ -514,6 +519,7 @@ pnpm ys episode approve <id> script|concept|preview
 pnpm ys episode approve-cost <id>          # approve the asked paid amount once (episode without --budget; with a motion note the clips are asked again when the shots are known)
 pnpm ys photo|character|game-asset approve-cost <project> <work>
 pnpm ys episode select <id> c1=2           # pick concept candidate
+pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3 [--note "…" | --moving on|off]   # redraw shots (note: animated/mixed/still, ≤300 characters) or make them moving/still without redrawing; then the episode runs on (new pictures and clips can cost)
 pnpm ys episode preview <id>               # test frames from the selected references
 pnpm ys episode rewrite-script <id> [--note "…"]   # script with sources (Claude); a note goes to the screenwriter, the current text is the starting point, approval and hand edits are dropped
 pnpm ys episode set-lang <id> <lang>      # rewrites the script in another language (story and hand-written pronunciations kept) and stops at the script gate; refused once the script is approved. `approve <id> script` is refused while a rewrite is unfinished: run the episode until the script first
@@ -560,7 +566,7 @@ Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank refere
 
 | Area | Tools |
 |---|---|
-| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aiClipRatio`, `aspect`, `sceneImages`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only, `providerId`, `agentModels`), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan`, `episode_redraw`, `episode_edit_narration`, `episode_rewrite_script` (optional `note`), `episode_set_lang` (`lang`; story kept, script and later stages reopen), `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
+| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aiClipRatio`, `aspect`, `sceneImages`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only, `providerId`, `agentModels`), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan` (vector), `episode_redraw` (`note` for animated/mixed/still, or `moving` true/false without redrawing), `episode_edit_narration`, `episode_rewrite_script` (optional `note`), `episode_set_lang` (`lang`; story kept, script and later stages reopen), `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
 | Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list` (`project: "none"`, `work`, `sort`), `gallery_get_image` |
 | Projects | `links_set` (add/remove productions to projects), `project_delete` (`mode: keep|with-works` required; ask the user) |
 | Works | `work_list`, `work_show`, `work_logs`, `work_create` (`startRun` false by default), `work_run` (optional `providerId`, `agentModels`), `work_approve` (character steps: `select-main`, `redraw-main`, `generate-slots`, `redraw-slots`, `add-slot`, `accept-slot`, `approve`; game asset: `approve-items` with `indices`), `work_cancel`, `work_outputs` |

@@ -3,7 +3,7 @@ import type { MotionFilm, MotionScene } from "@ys/core";
 import type { EpisodeState } from "@ys/pipeline/light";
 import { act as reactAct, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ScriptTab, ShotsTab } from "../../src/app/episodes/[id]/steps.tsx";
+import { ScriptTab } from "../../src/app/episodes/[id]/steps.tsx";
 import { FilmTreatment, sceneText } from "../../src/app/episodes/[id]/film-treatment.tsx";
 import { tabsOf } from "../../src/app/episodes/[id]/parts.tsx";
 import { en, makeData, makeState, okAct, renderIn, tr } from "./fixtures.tsx";
@@ -170,13 +170,5 @@ describe("film bölümü sekmeleri", () => {
     renderIn(<ScriptTab data={makeData(makeState({ script } as Partial<EpisodeState>, motion()))} busy={false} act={okAct()} />);
     expect(screen.queryByTestId("film-rhythm")).toBeNull();
     expect(screen.getByRole("button", { name: new RegExp(tr("script.approve")) })).toBeTruthy();
-  });
-
-  it("çekimler sekmesi: film sahneleri yeniden çizilmez ve notla yeniden oluşturulmaz", () => {
-    const shots = scenes.map((s, i) => ({ id: s.id, sceneId: s.id, kind: "motion_graphic" as const, startMs: i * 2000, endMs: (i + 1) * 2000, description: sceneText(s), imagePrompt: "", motionPrompt: "", camera: "static" as const }));
-    renderIn(<ShotsTab data={makeData(filmState({ shots } as Partial<EpisodeState>))} busy={false} act={okAct()} />);
-    expect(screen.queryByText(tr("prod.replanHint"))).toBeNull();
-    expect(screen.queryByText(tr("prod.pickFailed"), { exact: false })).toBeNull();
-    expect(screen.getAllByText("m7").length).toBeGreaterThan(0);
   });
 });

@@ -403,6 +403,12 @@ export interface EpisodeState {
    * klibe çevrilmez, denetlenmez. Aynı çekimde arşiv görseli varsa o öne geçer (`shotInsert`).
    */
   shotImages?: Record<string, ShotImage>;
+  /** "Böyle kalsın" denen çekim/sahne kimlikleri (plan §6.5): yalnız düzeltilecekler listesini kısaltır, barajı değiştirmez. */
+  acceptedWeak?: string[];
+  /** Sahne başına "sesi yenile" sayısı: seslendirmeye seed olarak gider, yoksa aynı istek önbellekten aynı sesi döndürürdü. */
+  voiceRedraws?: Record<string, number>;
+  /** "Sesi yenile" sonrası: çekim aşaması yeniden planlamaz, bu anlatımın planını yeni sese yerleştirir (`narrationKey`). */
+  retime?: string;
   /** İnceleme aşamasının çekim kareleri (stüdyo küçük resmi de bunlar). */
   stills?: Record<string, AssetRef>;
   /** Manim tahtaları: çekim → saydam WebM'in depo anahtarı (timeline aşamasında üretilir). */
@@ -500,6 +506,11 @@ export function draftBelow(state: EpisodeState): SceneBelow[] {
   if (state.input.qa === false || !state.shots) return [];
   return scenesBelow(state.shots, state.draftReview);
 }
+
+/** Düzeltilecekler listesinde belli bir çekime ait olmayan satırın (ör. videonun ses düzeyi) kimliği. */
+export const VIDEO_FIX = "video";
+/** Araştırma iddiası satırının kimlik öneki: aynı sahnenin ses satırından ayrı kabul edilir. */
+export const CLAIM_FIX = "claim:";
 
 export function isApproved(state: EpisodeState, gate: Gate): boolean {
   // YouTube analizinde onaylanacak bir şey yok: rapor biter, Short'lar kendi bölümlerinde onaylanır.

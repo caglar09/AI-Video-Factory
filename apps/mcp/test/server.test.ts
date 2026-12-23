@@ -1230,6 +1230,33 @@ describe("apps/mcp server and jobs", () => {
       expect((await repo.load("ep-edit")).redraws?.sh1).toBe(1);
       children.at(-1)!.emit("exit", 0, null);
 
+      // Notlu yeniden çizim ve çizmeden hareketli yapma aynı araçtadır; ikisi birlikte verilemez.
+      const noteAndMoving = await conn.client.callTool({
+        name: "episode_redraw",
+        arguments: { episodeId: "ep-edit", shotIds: ["sh1"], note: "x", moving: true },
+      });
+      expect(noteAndMoving.structuredContent).toMatchObject({ code: "mcp.action.noteAndMoving" });
+      await repo.update("ep-edit", (s) => {
+        s.input.motionMode = "mixed";
+        s.shots![0]!.kind = "still_motion";
+        s.keyframes = { sh1: "assets/k.png" as never };
+      });
+      const redrawnWithNote = await conn.client.callTool({
+        name: "episode_redraw",
+        arguments: { episodeId: "ep-edit", shotIds: ["sh1"], note: "gökyüzü daha koyu" },
+      });
+      expect(redrawnWithNote.isError).toBeUndefined();
+      expect((await repo.load("ep-edit")).shots![0]!.imagePrompt).toContain("gökyüzü daha koyu");
+      children.at(-1)!.emit("exit", 0, null);
+      await repo.update("ep-edit", (s) => { s.keyframes = { sh1: "assets/k.png" as never }; });
+      const moving = await conn.client.callTool({
+        name: "episode_redraw",
+        arguments: { episodeId: "ep-edit", shotIds: ["sh1"], moving: true },
+      });
+      expect(moving.isError).toBeUndefined();
+      expect((await repo.load("ep-edit")).shots![0]!.kind).toBe("ai_clip");
+      children.at(-1)!.emit("exit", 0, null);
+
       // rewrite_script
       const rewritten = await conn.client.callTool({
         name: "episode_rewrite_script",

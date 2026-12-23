@@ -40,6 +40,10 @@ export const MCP_MESSAGES = {
     tr: "En az bir çekim kimliği (shotIds) gereklidir.",
     en: "At least one shot ID (shotIds) is required.",
   },
+  "mcp.action.noteAndMoving": {
+    tr: "note ve moving birlikte verilemez.",
+    en: "note and moving cannot be combined.",
+  },
   "mcp.progress.running": {
     tr: "Çalışıyor ({stage})",
     en: "Running ({stage})",

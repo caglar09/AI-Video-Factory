@@ -42,6 +42,18 @@ approval; inspect its findings before continuing.
 After an error, repeat `episode run <id>` to resume saved progress. Use `--from <stage>` only when you
 intend to regenerate that stage and its downstream results; generation can incur new costs.
 
+### Fixing shots
+
+```sh
+pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3                       # new pictures for these shots
+pnpm ys episode redraw <id> --shots s1-sh1 --note "a darker sky"       # animated, mixed and still episodes; up to 300 characters
+pnpm ys episode redraw <id> --shots s1-sh1 --moving on                 # or off: no redraw, only the clip changes
+```
+
+The command applies the change and runs the episode on, so new pictures and clips can cost money; a clip above the approved
+amount waits for `approve-cost`. `--note` and `--moving` cannot be combined. For vector episodes a note re-plans whole scenes
+(Studio or MCP `episode_replan`).
+
 ## Episode options
 
 Useful options for `episode new`:
