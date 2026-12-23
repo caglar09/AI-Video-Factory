@@ -414,7 +414,8 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `episode_replan`: vektör çekimleri yapımcı notuyla yeniden oluşturur (`shotIds`, `note`, isteğe bağlı `wait`).
   - `episode_redraw`: seçilen çekimleri yeni tohumla yeniden çizer (`shotIds`, isteğe bağlı `wait`).
   - `episode_edit_narration`: senaryo onayından önce sahne anlatımını düzenler (`sceneId`, `narration`, isteğe bağlı `fingerprint`).
-  - `episode_rewrite_script`: toplanan kaynaklarla senaryoyu yeniden yazar (isteğe bağlı `wait`).
+  - `episode_rewrite_script`: toplanan kaynaklarla senaryoyu yeniden yazar (senaryo yazarına isteğe bağlı `note`, isteğe bağlı `wait`).
+  - `episode_set_lang`: senaryoyu başka dilde yeniden yazar (`lang`); hikâye ve elle yazılan okunuşlar kalır, senaryo onayı ve sonraki aşamalar yeniden açılır (isteğe bağlı `wait`).
   - `episode_set_options`: bölüm seçeneklerini değiştirir (`captions`, `sfx`, `music`, `short`, `world`).
   - `episode_delete`: bölümü, yerel render klasörünü ve bağlı video işlerini siler; iş çalışıyorken reddeder.
   - `episode_cancel`: bu MCP sunucusunun başlattığı çalışan CLI işini iptal eder.

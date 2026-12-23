@@ -5,7 +5,7 @@ description: Diagnose AI Video Factory problems: stuck or stalled runs, locks, r
 
 # Troubleshooting
 
-Start from the **Jobs** page (`/jobs`): it lists every job with its status and recent events (video jobs have no event list there; open the video's Activity tab; a process that died shows as Stopped at once). Read the redacted technical record with `pnpm ys log <id> --errors` or MCP `work_logs`. Pass `workId` (and optionally `projectId`) or `episodeId`, plus `errors: true` to filter. Attempts include the stage, service, model, HTTP or connection code, duration and fallback. A legacy record has `attempts: null` and shows its activity. Run `pnpm ys doctor` (free) to check the local setup.
+Start from the **Jobs** page (`/jobs`): it lists every job with its status and recent events (video jobs have no event list there; open the video's *Details and log* page, `/videos/<id>/details`; a process that died shows as Stopped at once). Read the redacted technical record with `pnpm ys log <id> --errors` or MCP `work_logs`. Pass `workId` (and optionally `projectId`) or `episodeId`, plus `errors: true` to filter. Attempts include the stage, service, model, HTTP or connection code, duration and fallback. A legacy record has `attempts: null` and shows its activity. Run `pnpm ys doctor` (free) to check the local setup.
 
 | Symptom | Cause and action |
 |---|---|

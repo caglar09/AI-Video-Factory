@@ -54,7 +54,7 @@ export function StopStatus({ data, busy, act, detailsHref, onSeeShots }: { data:
       <Frame>
         <Kart part="durak-durumu">
           <div aria-live="polite" className="flex flex-col gap-1">
-            <h2 className="text-[16px]/[23px] font-semibold text-kit-blue">{t("video-stops.live.now", { step: stage })}</h2>
+            <h2 className="text-[16px]/[23px] font-semibold text-kit-blue">{stage ? t("video-stops.live.now", { step: stage }) : t("video-stops.live.working")}</h2>
             {status.stage && <p className="text-kit-soft">{t(`hint.${status.stage}` as MessageKey)}</p>}
           </div>
           {step && (

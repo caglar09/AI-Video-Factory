@@ -14,6 +14,7 @@ export const videoStopsTr = {
   "video-stops.project": "{name} projesi",
 
   "video-stops.live.now": "Şimdi: {step}",
+  "video-stops.live.working": "Üretim sürüyor",
   "video-stops.live.progress": "İlerleme",
   "video-stops.live.left": "Yaklaşık {time} kaldı",
   "video-stops.live.elapsed": "{time} geçti",
@@ -99,6 +100,7 @@ export const videoStopsEn: Record<keyof typeof videoStopsTr, string> = {
   "video-stops.project": "{name} project",
 
   "video-stops.live.now": "Now: {step}",
+  "video-stops.live.working": "Production is running",
   "video-stops.live.progress": "Progress",
   "video-stops.live.left": "About {time} left",
   "video-stops.live.elapsed": "{time} so far",

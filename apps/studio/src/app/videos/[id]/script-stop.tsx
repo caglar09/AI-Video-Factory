@@ -35,7 +35,8 @@ const sceneSeconds = (state: State, scene: Scene) =>
 const savedEdits = (state: State) => (state.narrationEdit ? (state.narrationEdit.count ?? 1) : 0);
 export const languageName = (code: string, locale: Locale) => {
   try {
-    return new Intl.DisplayNames([locale], { type: "language" }).of(code) ?? code;
+    // Varsayılan fallback "code": bilinmeyen kod olduğu gibi döner, undefined dönmez.
+    return String(new Intl.DisplayNames([locale], { type: "language" }).of(code));
   } catch {
     return code;
   }

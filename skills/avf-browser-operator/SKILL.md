@@ -17,13 +17,13 @@ The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). La
 |---|---|
 | `/` | **Studio**: tool rail (Video, Photo, Character, Game asset, 3D model). With no jobs yet it shows five examples and three "I already have a video" shortcuts; otherwise the job feed (newest 60 cards; filters All, Running, Waiting for approval, Done; a project picker above it). `/?tool=photo` opens the photo panel beside the feed (`&project=<id>` preselects a project); a started photo adds a card to the feed without leaving the page and the card turns into the picture when done. Each card has one main button (Stop, Resume, Retry, Read the script, Use in a video, Open video) and *More actions* (Download, Link to project, Remove from project, Make something like this, Rename, Delete). A card for a priced call waiting for spending approval shows the approval card. The other tools still open their old forms |
 | `/videos` | **Videos** list: search, status, series, style, sort, work queue, 20 per page |
-| `/episodes/<id>` | One video. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity (a YouTube analysis episode has *Analysis*) |
+| `/videos/<id>/<stop>` | One video, shown as stops in the header: Script, Cast, Preview, Done (a footage Short: Edit, Preview, Done; a motion-graphics film: Script, Preview, Done; a YouTube analysis: Analysis, Pick the Shorts). A stop that is not open yet is not a link; `/videos/<id>` (and the old `/episodes/<id>`) opens the current stop. *Details and log* (`/videos/<id>/details`, top right) has every step with time, model and cost, the cost table, attempts, the technical log and the video facts. Above the current stop a card says what runs now (with *Stop*), asks a spending approval, or gives an error in one sentence with one button. The Script stop is the new screen; Cast, Preview, Done and the other kinds still show the old tab inside the new frame |
 | `/create` | All creation types |
 | `/create/video` | Video tabs: Video, Video from a topic, Short from your footage, From YouTube, Motion-graphics film (`?kind=footage`, `?kind=youtube`, `?kind=motion`) |
 | `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project). `/create/photo` now redirects to `/?tool=photo` |
 | `/projects`, `/projects/<id>`, `/projects/<id>/<tab>` | Projects; tabs Overview, Videos, Photos, Characters, Game assets, 3D models, Gallery |
 | `/projects/<id>/works/<workId>?detail=1` | One work: stages, live status, previews, approve/retry. Keep `?detail=1`: without it the address opens what the work made (its video, character or first output), or the job in `/jobs` when there is no output yet |
-| `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Waiting for approval, Error or stalled, Draft, Completed (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Activity** tab. Lists over 200 jobs show the first 200 of the chosen filter. Failed, stopped and draft jobs have a checkbox: tick some (or *Select everything that can be deleted*) and *Delete selected* removes them in one go; a job's detail also has *Delete job*. Running, awaiting-approval and done jobs cannot be bulk-deleted |
+| `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Waiting for approval, Error or stalled, Draft, Completed (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Details and log** page. Lists over 200 jobs show the first 200 of the chosen filter. Failed, stopped and draft jobs have a checkbox: tick some (or *Select everything that can be deleted*) and *Delete selected* removes them in one go; a job's detail also has *Delete job*. Running, awaiting-approval and done jobs cannot be bulk-deleted |
 | `/library` | Shared gallery; filter all, photo, character, game-asset, model3d |
 | `/characters`, `/characters/<id>` | Character library. Each character has a **realistic look** (11 images; used by photos, animation and game assets; code name: identity card) and a **drawn look** (animated SVG for drawn videos; code name: video drawing), plus **example photos** it is built from. `/characters` is the library only: the **New character** button opens the create form (`/characters?new=1`); after saving, the character's own page opens, where the **Realistic look** section has *Generate* (the project and the budget cap are optional) and the optional *Approve realistic look* (also possible with missing views; video, photos and game assets accept any look with a front view and warn when it is not approved or a right or back view is missing). A gallery photo has *Make a character from this* (`/characters?new=1&photo=<itemId>`), which adds it as the example photo |
 | `/settings/agents` | **Models and providers** page: providers, model catalog, task routing, ACP agents, per-agent models |
@@ -44,27 +44,30 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 
 | Where | Button (EN) | What it triggers |
 |---|---|---|
-| Script tab | *Script OK → Go to concept* | Approves the script; casting and drawing start |
-| Cast & concept tab | *Concept OK → Produce the video* | Approves drawings; voice-over, shots, frames, timeline run |
-| Shots tab | *Approve and render* (or *Approve anyway and render* when scenes are below the 8 bar) | Starts the render |
-| Shots tab | *Re-create* (selected shots, optional note) | Re-plans those scenes; revokes preview approval |
+| Script stop | *Script is good, go to the cast* | Saves any unsaved scene text first, then approves the script; casting and drawing start |
+| Script stop | *Rewrite with the note* (note box beside the scenes) | Rewrites the script from the current text with the note; asks first when hand edits would be lost; the script must be approved again |
+| Script stop | *Language* select | Asks first, then rewrites the script in the new language (story kept); script approval and later steps reopen |
+| Script stop, approved | *Reopen the script* | Takes back the script approval while the cast is not approved |
+| Cast stop | *Concept OK → Produce the video* | Approves drawings; voice-over, shots, frames, timeline run |
+| Preview stop | *Approve and render* (or *Approve anyway and render* when scenes are below the 8 bar) | Starts the render |
+| Preview stop | *Re-create* (selected shots, optional note) | Re-plans those scenes; revokes preview approval |
 | Concept cards | *Use anyway*, *Reject and redraw*, *Redraw with a note* | Overrides the quality gate for one drawing |
 | Model/game work page | *Approve model*, game-asset review approval | Closes the review gate |
 
 ## Reading status
 
 - Episode header chip + the **next-action panel** above the stage rail: it names the waiting approval or the resume action. Opening an approval does not approve it.
-- **Activity** tab: every agent call with model, cost, duration; warnings/errors filter.
-- **Cost & time** tab: spend by stage; the Costs page has the whole ledger.
+- On the Script stop each scene's text is edited in place: *Save* (or *Save and redo* when its voice or shots exist) keeps it right away, *Undo* takes back the last saved edit. Leaving the page with unsaved text asks first.
+- **Details and log** (`/videos/<id>/details`): steps with time, model and cost, the cost table, attempts, the technical log (copy, download) and the activity filtered by step.
 - Work pages show the current stage, model/provider, elapsed time and last heartbeat.
 
 ## Downloads and outputs
 
-Overview tab (after render): video player, *Download MP4*, subtitles `.srt`, Thumbnail download, Short player/download, YouTube package with copy buttons (title, description, tags). Files also exist on disk in `.data/episodes/<id>/`.
+Done stop (after render): video player, *Download MP4*, subtitles `.srt`, Thumbnail download, Short player/download, YouTube package with copy buttons (title, description, tags). Files also exist on disk in `.data/episodes/<id>/`.
 
 ## Playing without rendering
 
-Shots tab → *Play without rendering* plays the full episode in the browser (free, no file made). Per shot: play button on a card or *Play from this shot*. A paused frame matches the render; audio lacks the final loudness pass.
+Preview stop → *Play without rendering* plays the full episode in the browser (free, no file made). Per shot: play button on a card or *Play from this shot*. A paused frame matches the render; audio lacks the final loudness pass.
 
 ## Uploads
 

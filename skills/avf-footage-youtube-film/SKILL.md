@@ -13,7 +13,7 @@ Always 1080×1920. Inputs: up to 20 videos/images (mp4, mov, webm, mkv, m4v, jpg
 
 Steps: **scan** (2–12 frames per video, ≤40 in total; word-timed transcript via local whisper.cpp if `YS_WHISPER`+`YS_WHISPER_MODEL`, else ElevenLabs Scribe ≈ $0.40/h) → **edit** (`footage-editor` agent sees frames + transcript: beats of 1–4 parts with source range, crop focus, `cover`/`contain` framing, sound original/ambient/mute; narration; texts) → ✋ **script gate** → voice → timing (fits target; never cuts through kept speech; narration beats duck original speech to ambient) → **cut** (FFmpeg, 9:16; a cheap vision agent checks each new part's crop and re-cuts if the subject is cut, one round) → timeline → ✋ **preview gate** → render + package (cover = a frame from the Short itself).
 
-Script tab = edit UI before approval: reorder/remove/add beats and parts, in/out points, image length, crop focus, framing, sound (silent sources locked), mood, narration, overlay text/kind/place/beat. Edits are local until *Save the edit*; unsaved edits lock approval. Approving runs straight to the preview gate.
+Edit stop (`/videos/<id>/edit`, the old Script stop inside the new frame) = edit UI before approval: reorder/remove/add beats and parts, in/out points, image length, crop focus, framing, sound (silent sources locked), mood, narration, overlay text/kind/place/beat. Edits are local until *Save the edit*; unsaved edits lock approval. Approving runs straight to the preview gate.
 
 ```sh
 pnpm ys episode new --footage trip.mp4 --footage sunrise.jpg --sec 30 --topic "brief" --overlay "Best morning ever" --lang en --manual
@@ -26,7 +26,7 @@ For videos the user owns or has rights to (the form requires a rights checkbox).
 
 Run: download once (kept in library) → captions (hand-written first, never machine translations) or STT → scene cuts, frames, silences → `youtube-analyst` per ~6 min window (contact sheets + words + replay-graph heatmap + chapters) → `youtube-curator` ranks → edges snapped to word boundaries. No gates and no render. Interrupted runs resume from finished windows.
 
-Result is the **Analysis** tab: ranked candidates (hook, score, YouTube time links), scene log (energy/quality), cut suggestions. Tick candidates → **Make Shorts from the picked**: each becomes a footage Short episode (original speech as captions, hook as text, own approval before render; with `--review` it stops at the script gate for editing).
+Result is the **Analysis** stop (`/videos/<id>/analysis`): ranked candidates (hook, score, YouTube time links), scene log (energy/quality), cut suggestions. Tick candidates → **Make Shorts from the picked**: each becomes a footage Short episode (original speech as captions, hook as text, own approval before render; with `--review` it stops at the script gate for editing).
 
 ```sh
 pnpm ys episode new --youtube https://youtu.be/<id> --count 6 --min 20 --max 60 --lang en

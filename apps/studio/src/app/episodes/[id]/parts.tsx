@@ -22,9 +22,6 @@ export const draftBelow = (state: EpisodeState) => (state.input.qa === false || 
 export const approved = (state: EpisodeState, gate: Gate) =>
   Boolean(state.input.youtube) || (gate === "preview" && draftBelow(state).length ? Boolean(state.approvals?.preview) : Boolean(state.input.autoApprove || state.approvals?.[gate]));
 
-/** Bekleyen onay kapısının sekmesi: senaryo, konsept, önizleme (render öncesi, Çekimler). */
-export const gateTab = (stage: Stage | undefined): Tab => (stage === "render" ? "shots" : stage === "voice" ? "concept" : "script");
-
 /** Eylem: sunucu kabul ettiyse true (çağıran yalnız o zaman girdisini temizler). */
 export type Act = (action: Record<string, unknown>) => Promise<boolean>;
 
