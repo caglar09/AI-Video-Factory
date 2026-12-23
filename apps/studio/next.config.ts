@@ -60,10 +60,16 @@ const config: NextConfig = {
       legacyRedirect("/episodes/new", "/?tool=video"),
       // Eski video adresi; sekme karması tarayıcıda kalır ve /videos/<id> onu durağa çevirir.
       legacyRedirect("/episodes/:id", "/videos/:id"),
-      ...Object.entries(PROJECT_TABS).map(([kind, tab]) => legacyRedirect(
-        `/projects/:id/${tab}`,
-        kind === "library" ? "/projects/:id?view=library" : `/projects/:id?kind=${kind}`,
-      )),
+      // Proje galerisi artık Kütüphane'nin proje süzgecidir; eski süzgeç alanları (characterId, stylePack, q…)
+      // sorguyla geçer. Sistem projesinin işleri Kütüphane'de "projesiz" sayılır.
+      ...["/projects/:id/library", "/projects/:id"].flatMap((source) => {
+        const view = source.endsWith("library") ? {} : { has: [{ type: "query" as const, key: "view", value: "library" }] };
+        return [
+          { ...legacyRedirect(source.replace(":id", "projesiz"), "/library?project=none"), ...view },
+          { ...legacyRedirect(source, "/library?project=:id"), ...view },
+        ];
+      }),
+      ...Object.entries(PROJECT_TABS).map(([kind, tab]) => legacyRedirect(`/projects/:id/${tab}`, `/projects/:id?kind=${kind}`)),
       legacyRedirect("/gallery", "/library"),
       legacyRedirect("/models", MODELS_HREF),
       legacyRedirect("/pricing", "/settings/pricing"),

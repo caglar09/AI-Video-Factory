@@ -14,8 +14,6 @@ import CharactersLoading from "../../src/app/characters/loading.tsx";
 import CharactersError from "../../src/app/characters/error.tsx";
 import VideosLoading from "../../src/app/videos/loading.tsx";
 import VideosError from "../../src/app/videos/error.tsx";
-import EpisodesLoading from "../../src/app/episodes/loading.tsx";
-import EpisodesError from "../../src/app/episodes/error.tsx";
 import SettingsLoading from "../../src/app/settings/loading.tsx";
 import SettingsError from "../../src/app/settings/error.tsx";
 import { json, renderIn } from "./fixtures.tsx";
@@ -40,7 +38,7 @@ describe("shared studio UI", () => {
     expect(screen.getByText("Yükleniyor…")).toBeTruthy();
     cleanup();
 
-    const loadingRoutes = [RootLoading, ProjectsLoading, LibraryLoading, CharactersLoading, VideosLoading, EpisodesLoading, SettingsLoading];
+    const loadingRoutes = [RootLoading, ProjectsLoading, LibraryLoading, CharactersLoading, VideosLoading, SettingsLoading];
     for (const Component of loadingRoutes) {
       renderIn(<Component />);
       expect(screen.getByRole("status").getAttribute("aria-live")).toBe("polite");
@@ -65,7 +63,6 @@ describe("shared studio UI", () => {
       [LibraryError, "/library"],
       [CharactersError, "/characters"],
       [VideosError, "/videos"],
-      [EpisodesError, "/videos"],
       [SettingsError, "/settings/connections"],
     ];
     for (const [Boundary, expectedBack] of errorRoutes) {

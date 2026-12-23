@@ -7,13 +7,11 @@ import { loadProjectDetail } from "../../../lib/projects";
 import { store } from "../../../lib/server";
 import { AutoRefresh } from "../../auto-refresh";
 import { ProjectView } from "./project-view";
-import ProjectTabPage from "./[tab]/page";
 
 export const dynamic = "force-dynamic";
 
 export default async function ProjectDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams?: Promise<Record<string, string | undefined>> }) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
-  if (query?.view === "library") return ProjectTabPage({ params: Promise.resolve({ id, tab: "library" }), searchParams });
   const [detail, samples, styles] = await Promise.all([loadProjectDetail(id).catch(() => null), loadStyleSamples(store()), listCustomStyles(store())]);
   if (!detail) notFound();
   const { locale } = await getI18n();

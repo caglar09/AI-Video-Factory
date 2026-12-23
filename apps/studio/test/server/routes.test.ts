@@ -13,8 +13,6 @@ describe("Studio routes", () => {
     expect(toolHref("video", { project: undefined, source: "footage", ref: "a+b" })).toBe("/?tool=video&source=footage&ref=a%2Bb");
     expect(toolHref("model3d", { project: undefined, ref: "a+b" })).toBe("/?tool=model3d&ref=a%2Bb");
     expect(toolHref("game-asset", new URLSearchParams("characterId=a&characterId=b"))).toBe("/?tool=game-asset&characterId=a&characterId=b");
-    // Bilinmeyen tür eski adresine gider; yönlendirme yoktur.
-    expect(toolHref("x y")).toBe("/create/x%20y");
   });
 
   it("opens the Studio, where the tools are picked, with or without a project", () => {
@@ -22,10 +20,9 @@ describe("Studio routes", () => {
     expect(toolsHref({ project: "a/b" })).toBe("/?project=a%2Fb");
   });
 
-  it("uses the same project gallery address as the legacy redirect", () => {
+  it("uses the same project tab address as the legacy redirect", () => {
     expect(projectHref("a")).toBe("/projects/a");
     expect(projectHref("a", "photos")).toBe("/projects/a?kind=photo");
-    expect(projectHref("a", "library")).toBe("/projects/a?view=library");
   });
 
   it("opens the jobs list or the requested group and work", () => {
@@ -60,7 +57,8 @@ it("keeps every configured legacy redirect permanent and single-step", async () 
     "/projects/:id/characters": "/projects/:id?kind=character",
     "/projects/:id/game-assets": "/projects/:id?kind=game-asset",
     "/projects/:id/models": "/projects/:id?kind=model3d",
-    "/projects/:id/library": "/projects/:id?view=library",
+    "/projects/:id/library": "/library?project=:id",
+    "/projects/projesiz/library": "/library?project=none",
     "/gallery": "/library",
     "/models": "/settings/models",
     "/pricing": "/settings/pricing",
