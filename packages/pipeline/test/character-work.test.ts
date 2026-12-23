@@ -41,6 +41,7 @@ describe("character identity work", () => {
     const work = await repo.createWork(project.id, "character", { characterId: character.id, customStyleId: saved.id, budgetUsd: 1 });
     await runWork(s, work, module);
     expect(generate.mock.calls[0]![0].prompt).toContain(saved.recipe.promptPrefix);
+    expect(generate.mock.calls[0]![0].prompt).toContain(`Line style: ${saved.recipe.lineStyle}.`);
     const missing = await repo.createWork(project.id, "character", { characterId: character.id, customStyleId: "0".repeat(32) });
     await expect(module.stages.brief!(missing, {})).rejects.toThrow();
     await expect(module.stages.generate!(missing, {})).rejects.toThrow();

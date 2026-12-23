@@ -23,6 +23,7 @@ it("uses a saved custom style for game assets and rejects a missing style", asyn
   await module.stages.brief!(state, {});
   await module.stages.prompt!(state, {});
   expect(state.input.resolvedPrompts).toEqual([expect.stringContaining(saved.recipe.promptPrefix)]);
+  expect(state.input.resolvedPrompts).toEqual([expect.stringContaining(`Line style: ${saved.recipe.lineStyle}.`)]);
   state.input = { ...input, customStyleId: "0".repeat(32) };
   await expect(module.stages.brief!(state, {})).rejects.toThrow();
   await expect(module.stages.prompt!(state, {})).rejects.toThrow();

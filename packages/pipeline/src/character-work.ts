@@ -31,7 +31,7 @@ import type { AssetStore } from "@ys/storage";
 import { addGalleryItem, deleteGalleryItem, listGallery, ProjectRepo, WorkGateWait, type WorkModule, type WorkStageOptions, type WorkState } from "./works.ts";
 import { logQualityGate, logWorkModelChoices, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
 import { CharacterRepository } from "./characters.ts";
-import { loadCustomStyle } from "./custom-styles.ts";
+import { customStylePrompt, loadCustomStyle } from "./custom-styles.ts";
 
 type IssueCode = (typeof CARD_ISSUE_CODES)[number];
 
@@ -345,7 +345,7 @@ export function CharacterWorkModule(deps: CharacterWorkDependencies): WorkModule
         // Panelde stil seçildiyse çizim o stille istenir; seçilmediyse (eski iş, CLI, MCP) istem değişmez.
         const custom = input.customStyleId ? await loadCustomStyle(deps.store, input.customStyleId) : undefined;
         if (input.customStyleId && !custom) throw new LocalizedError(msg("api.style.missing"));
-        const artStyle = custom?.recipe.promptPrefix ?? (input.stylePackId ? character.artStyle ?? stylePackOf(input.stylePackId)?.promptPrefix : undefined);
+        const artStyle = custom ? customStylePrompt(custom.recipe) : input.stylePackId ? character.artStyle ?? stylePackOf(input.stylePackId)?.promptPrefix : undefined;
         const promptOf = (spec: SlotSpec, note?: string) =>
           `${character.name}: ${character.description}. Distinctive features: ${character.distinctive.join(", ") || character.description}. ${spec.prompt}. Keep the same character identity, face, hair, colors and clothing.${artStyle ? ` Art style: ${artStyle}.` : ""}${note ? ` Note from the user: ${note}.` : ""}`;
 

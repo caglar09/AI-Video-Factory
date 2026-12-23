@@ -71,7 +71,8 @@ describe("photo work module", () => {
     const gateway = fakeGateway(s);
     const work = await workFor(s, { prompt: "A kite", customStyleId: saved.id });
     await runWork(s, work, PhotoWorkModule({ store: s, gateway }));
-    expect(gateway.generate.mock.calls[0]![0].prompt).toBe(`${saved.recipe.promptPrefix}\nA kite`);
+    expect(gateway.generate.mock.calls[0]![0].prompt).toContain(saved.recipe.promptPrefix);
+    expect(gateway.generate.mock.calls[0]![0].prompt).toContain(`Palette: ${saved.recipe.palette.join(", ")}. Line style: ${saved.recipe.lineStyle}.`);
     const missing = await workFor(s, { prompt: "A kite", customStyleId: "0".repeat(32) });
     await expect(runWork(s, missing, PhotoWorkModule({ store: s, gateway }))).rejects.toThrow();
   });

@@ -3,7 +3,7 @@ import { directionRefs, isCardUsable, LocalizedError, msg, parseGameAssetProduct
 import type { GenerationRequest, MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 import { CharacterRepository } from "./characters.ts";
-import { loadCustomStyle } from "./custom-styles.ts";
+import { customStylePrompt, loadCustomStyle } from "./custom-styles.ts";
 import { processGameAssetImage } from "./game-asset-transparency.ts";
 import { createGameAssetAtlas } from "./game-asset-atlas.ts";
 import { runGameAssetItems } from "./game-asset.ts";
@@ -39,7 +39,8 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
       },
       prompt: async (state) => {
         const input = inputOf(state);
-        const style = input.customStyleId ? (await loadCustomStyle(deps.store, input.customStyleId))?.recipe.promptPrefix : input.styleLockId ? stylePackOf(input.styleLockId)?.promptPrefix : input.styleDescription;
+        const custom = input.customStyleId ? await loadCustomStyle(deps.store, input.customStyleId) : undefined;
+        const style = input.customStyleId ? custom && customStylePrompt(custom.recipe) : input.styleLockId ? stylePackOf(input.styleLockId)?.promptPrefix : input.styleDescription;
         if (!style) throw new LocalizedError(msg("err.photo.stylePack"));
         state.input.resolvedPrompts = Array.from({ length: input.count }, (_, index) => `${style}\n${input.assetType}: ${input.names[index % input.names.length]}. ${input.description} ${input.variants[index % (input.variants.length || 1)] ?? ""}. Isolated on a solid ${input.backgroundColor} background.`);
       },
