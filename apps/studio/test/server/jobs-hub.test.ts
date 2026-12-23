@@ -715,6 +715,19 @@ describe("Stüdyo akışı (F10)", () => {
     const dateless = await characters.create({ name: "Tarihsiz", description: "A" });
     const { createdAt: _c, updatedAt: _u, ...rest } = dateless;
     await putJson(store, `library/characters/${dateless.id}/character.json`, rest);
+    // Video paneli: karakterin çizgi çizimi (paketi kalkmışsa seçilemez), kendi stiller, seriler ve projenin video ayarları.
+    const drawing = async (id: string, pack: string, figurePreview?: string) => {
+      const key = `library/vector/character/${id}.svg`;
+      await putJson(store, `${key}.json`, { check: { kind: "character", name: "Çizim", recognizable: 8, passed: true }, ...(figurePreview ? { figurePreview } : {}), identity: { name: "Çizim", description: "d", pack, artStyle: "flat", lineStyle: "outline", episodes: [], mascotOf: ["Bilim"] } });
+      return key;
+    };
+    const [d1, d2, d3] = ["1", "2", "3"].map((digit) => digit.repeat(32)) as [string, string, string];
+    await drawing(d1, "flat-explainer");
+    await drawing(d2, "eski-paket");
+    const figureKey = await drawing(d3, "flat-explainer", "library/vector/character/figur.png");
+    const linked = await characters.create({ name: "Çizgili", description: "A" });
+    await characters.linkVector(linked.id, figureKey);
+    await projects.update(host.id, { defaults: { lang: "en", voiceId: "", look: "realistic" } });
     const created = await characters.create({ name: "Yalnız oluşturma", description: "A" });
     const { updatedAt: _u2, ...createdOnly } = created;
     await putJson(store, `library/characters/${created.id}/character.json`, createdOnly);
@@ -727,8 +740,11 @@ describe("Stüdyo akışı (F10)", () => {
     expect(box(broken.id)).toMatchObject({ state: "failed", usable: false });
     expect(box(broken.id)).not.toHaveProperty("image");
     expect(box(dateless.id)).toMatchObject({ name: "Tarihsiz", state: "failed" });
+    expect(box(d1).drawn).toEqual({ id: d1, pack: "flat-explainer", lineStyle: "outline", image: `/api/assets/library/vector/character/${d1}.svg`, mascotOf: ["Bilim"] });
+    expect(box(d2)).not.toHaveProperty("drawn");
+    expect(box(linked.id).drawn).toMatchObject({ id: d3, image: "/api/assets/library/vector/character/figur.png" });
     expect(new Set(data.characters.map((c) => c.order)).size).toBe(data.characters.length);
-    expect(data.projects.find((p) => p.id === host.id)).toEqual({ id: host.id, name: "Veri", image: `/api/assets/${f2.key}`, defaultStylePackId: "flat-explainer", defaultCharacterIds: [half.id, ready.id], aspect: "9:16" });
+    expect(data.projects.find((p) => p.id === host.id)).toEqual({ id: host.id, name: "Veri", image: `/api/assets/${f2.key}`, defaultStylePackId: "flat-explainer", defaultCharacterIds: [half.id, ready.id], aspect: "9:16", lang: "en", voiceId: "", look: "realistic" });
     expect(data.projects.find((p) => p.id === plain.id)).toEqual({ id: plain.id, name: "Düz" });
     expect(data.projects.some((p) => p.id === "projesiz")).toBe(false);
     expect(data.refOf(ref.id)).toEqual({ id: ref.id, image: `/api/assets/${ref.key}`, title: ref.title!.slice(0, 120) });
