@@ -36,6 +36,8 @@ export interface Project {
   defaults?: VideoProjectDefaults;
   defaultStylePackId?: string;
   defaultCharacterIds?: string[];
+  /** Kapak resmi: projenin üyesi bir galeri resminin kimliği. Yoksa ya da artık üye değilse kart son resimlerin kolajını gösterir. */
+  cover?: string;
   /** Kip seçilerek silindi: listelerde görünmez, kalan dosyaları yerinde durur. */
   deletedAt?: string;
 }
@@ -141,7 +143,7 @@ export class ProjectRepo {
     return project;
   }
 
-  async update(id: string, patch: { name?: string; kind?: ProjectKind | null; defaultStylePackId?: string | null; defaultCharacterIds?: string[]; defaults?: VideoProjectDefaults }): Promise<Project | null> {
+  async update(id: string, patch: { name?: string; kind?: ProjectKind | null; defaultStylePackId?: string | null; defaultCharacterIds?: string[]; defaults?: VideoProjectDefaults; cover?: string | null }): Promise<Project | null> {
     validateId(id);
     const current = await this.get(id);
     if (!current) return null;
@@ -156,6 +158,7 @@ export class ProjectRepo {
       ...(patch.defaultStylePackId !== undefined ? patch.defaultStylePackId ? { defaultStylePackId: patch.defaultStylePackId } : { defaultStylePackId: undefined } : {}),
       ...(patch.defaults !== undefined ? { defaults: { ...current.defaults, ...patch.defaults } } : {}),
       ...(patch.defaultCharacterIds !== undefined ? { defaultCharacterIds: patch.defaultCharacterIds } : {}),
+      ...(patch.cover !== undefined ? { cover: patch.cover ?? undefined } : {}),
     };
     await putJson(this.store, projectKey(id), next);
     return next;
@@ -572,14 +575,18 @@ async function scopedGalleryItems(store: AssetStore, items: GalleryIndexItem[], 
   return own.filter((item) => isItemMember(project, members, memberOf(item)));
 }
 
-export async function queryGallery(store: AssetStore, filter: GalleryFilter = {}): Promise<GalleryPage> {
+/**
+ * Süzgece uyan indeks satırları, sıralı ve kayıt okumadan (Kütüphane bunları videolar ve karakterlerle kendisi
+ * birleştirir, kaydı yalnız gösterdiği sayfa için okur). Seçenek listeleri süzgeçten önceki kümeden çıkar.
+ */
+export async function galleryEntries(store: AssetStore, filter: GalleryFilter = {}): Promise<{ entries: GalleryIndexItem[]; characterIds: string[]; styles: string[] }> {
   for (const id of [filter.projectId, filter.sourceProjectId, filter.workId]) if (id) validateId(id);
   const index = await readGalleryIndex(store);
   const scoped = await scopedGalleryItems(store, index.items, filter);
   const characterIds = [...new Set(scoped.flatMap((item) => item.characterIds))].sort();
   const styles = [...new Set(scoped.flatMap((item) => item.style ? [item.style] : []))].sort();
   const query = filter.q ? normalizedSearch(filter.q.trim()) : undefined;
-  const matching = scoped.filter((item) =>
+  const entries = scoped.filter((item) =>
     (!filter.kind || item.kind === filter.kind) &&
     (!filter.kinds || filter.kinds.includes(item.kind)) &&
     (!filter.characterId || item.characterIds.includes(filter.characterId)) &&
@@ -592,14 +599,24 @@ export async function queryGallery(store: AssetStore, filter: GalleryFilter = {}
     if (filter.sort === "old") return a.createdAt.localeCompare(b.createdAt);
     return (filter.sort === "name" ? a.name.localeCompare(b.name, "tr") : 0) || b.createdAt.localeCompare(a.createdAt);
   });
+  return { entries, characterIds, styles };
+}
+
+/** Verilen kimliklerin galeri kayıtları, aynı sırayla; okunamayan ya da kimliği uymayan kayıt atlanır. */
+export async function readGalleryItems(store: AssetStore, ids: readonly string[]): Promise<GalleryItem[]> {
+  const records = await Promise.all(ids.map((id) => !GALLERY_ITEM_ID.test(id) ? null : getJson<unknown>(store, `gallery/items/${id}.json`).then((value) => {
+    const parsed = GalleryItem.safeParse(value);
+    return parsed.success && parsed.data.id === id ? parsed.data : null;
+  }).catch(() => null)));
+  return records.filter((item): item is GalleryItem => item !== null);
+}
+
+export async function queryGallery(store: AssetStore, filter: GalleryFilter = {}): Promise<GalleryPage> {
+  const { entries, characterIds, styles } = await galleryEntries(store, filter);
   const offset = Math.max(0, Math.floor(filter.offset ?? 0));
   const limit = filter.limit === undefined ? 24 : Math.max(1, Math.floor(filter.limit));
-  const selected = matching.slice(offset, offset + limit);
-  const records = await Promise.all(selected.map((entry) => getJson<unknown>(store, `gallery/items/${entry.id}.json`).then((value) => {
-    const parsed = GalleryItem.safeParse(value);
-    return parsed.success && parsed.data.id === entry.id ? parsed.data : null;
-  }).catch(() => null)));
-  return { items: records.filter((item): item is GalleryItem => item !== null), total: matching.length, offset, limit, characterIds, styles };
+  const items = await readGalleryItems(store, entries.slice(offset, offset + limit).map((entry) => entry.id));
+  return { items, total: entries.length, offset, limit, characterIds, styles };
 }
 
 export async function listGallery(store: AssetStore, filter: GalleryFilter = {}): Promise<GalleryItem[]> {
@@ -675,8 +692,24 @@ export interface ProjectKindCounts {
   done: number;
 }
 
+/** Proje kartındaki resim: galeri resmi (`id`) ya da videonun küçük resmi (`episodeId`). `key` dosyanın depo anahtarıdır. */
+export interface ProjectImage {
+  key: string;
+  id?: string;
+  episodeId?: string;
+  title?: string;
+}
+
+/** Proje kartının kolajı en yeni bu kadar resimden kurulur (plan F22 adım 1). */
+export const PROJECT_IMAGES = 4;
+const isPicture = (item: Pick<GalleryItem, "media">) => item.media === "image" || item.media === "svg";
+
 export interface ProjectSummary {
   project: Project;
+  /** En yeni resimler (galeri resimleri ve videoların küçük resimleri), en çok `PROJECT_IMAGES`. */
+  images: ProjectImage[];
+  /** Seçilmiş kapak; kayıttaki resim artık projede değilse yoktur ve kart kolajı gösterir. */
+  cover?: ProjectImage;
   autoVideo: boolean;
   totalWorks: number;
   totalOutputs: number;
@@ -730,6 +763,7 @@ export function summarizeProject(
   let done = 0;
   let totalOutputs = 0;
   let lastOutputAt: string | undefined;
+  const pictures: (ProjectImage & { at: string })[] = [];
   const considerOutput = (at: string) => {
     if (!lastOutputAt || at > lastOutputAt) lastOutputAt = at;
   };
@@ -758,13 +792,17 @@ export function summarizeProject(
       totalOutputs++;
       considerOutput(episode.render.at);
     }
+    if (episode?.thumbnail) pictures.push({ key: episode.thumbnail, episodeId: episode.id, ...(episode.title ? { title: episode.title } : {}), at: episode.render?.at ?? episode.createdAt });
   }
 
   for (const item of projectGallery) {
     byKind[item.source.kind].outputs++;
     totalOutputs++;
     considerOutput(item.createdAt);
+    if (isPicture(item)) pictures.push({ key: item.key, id: item.id, ...(item.title ? { title: item.title } : {}), at: item.createdAt });
   }
+  const images = pictures.sort((a, b) => b.at.localeCompare(a.at)).slice(0, PROJECT_IMAGES).map(({ at: _at, ...image }) => image);
+  const coverItem = project.cover ? projectGallery.find((item) => item.id === project.cover && isPicture(item)) : undefined;
 
   let mediaMicros = 0;
   let agentMicros = 0;
@@ -786,6 +824,8 @@ export function summarizeProject(
 
   return {
     project,
+    images,
+    ...(coverItem ? { cover: { key: coverItem.key, id: coverItem.id, ...(coverItem.title ? { title: coverItem.title } : {}) } } : {}),
     autoVideo: isAutoVideoProject(project, opts.homeWorks ?? works),
     totalWorks: works.length,
     totalOutputs,
@@ -813,9 +853,21 @@ export interface ProjectOverview {
   loose: { works: WorkState[]; items: GalleryItem[] };
 }
 
+/** Proje başına okumalar aynı anda en çok bu kadar yürür; yüz projede depoya yüzlerce eşzamanlı okuma gitmez (plan F22 riskleri). */
+export const PROJECT_READS = 4;
+
+/** Sırayı koruyarak, aynı anda en çok `limit` tane çalıştırır. */
+async function inBatchesOf<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  for (let start = 0; start < items.length; start += limit) {
+    results.push(...await Promise.all(items.slice(start, start + limit).map(fn)));
+  }
+  return results;
+}
+
 async function worksOfProjects(store: AssetStore, projects: readonly Project[]): Promise<WorkState[][]> {
   const repo = new ProjectRepo(store);
-  return Promise.all(projects.map((project) => repo.listWorks(project.id)));
+  return inBatchesOf(projects, PROJECT_READS, (project) => repo.listWorks(project.id));
 }
 
 /** Proje ve "Projesiz üretimler" özetlerini üyeliğe göre, tek galeri taramasıyla toplar. */
@@ -823,7 +875,7 @@ export async function projectOverview(store: AssetStore, opts: ProjectSummariesO
   const [records, gallery] = await Promise.all([new ProjectRepo(store).list(), listGallery(store)]);
   const homeWorks = await worksOfProjects(store, records);
   const works = homeWorks.flat();
-  const rows = await Promise.all(records.map(async (project, index) => {
+  const rows = await inBatchesOf(records.map((project, index) => ({ project, index })), PROJECT_READS, async ({ project, index }) => {
     if (!isListedProject(project)) return null;
     const members = await readMembers(store, project.id);
     return {
@@ -832,7 +884,7 @@ export async function projectOverview(store: AssetStore, opts: ProjectSummariesO
       works: works.filter((work) => isWorkMember(project, members, work)),
       items: gallery.filter((item) => isItemMember(project, members, item)),
     };
-  }));
+  });
   const listed = rows.filter((row) => row !== null);
   // Eski gizli otomatik proje listede yoktur; videosu projesizdir.
   const visible = listed.filter((row) => isShownProject(row.project, row.home));
@@ -851,6 +903,22 @@ export async function projectOverview(store: AssetStore, opts: ProjectSummariesO
 /** Listelenen projelerin özetleri. */
 export async function projectSummaries(store: AssetStore, opts: ProjectSummariesOptions = {}): Promise<ProjectSummary[]> {
   return (await projectOverview(store, opts)).projects;
+}
+
+/**
+ * Projenin kapağını seçer ya da (`null`) kolaja döner. Kapak, projede görünen bir resim olmalıdır (galeri resmi ya da SVG);
+ * başka projenin ya da hiç olmayan kaydın kimliği reddedilir. Sistem projesinin ("Projesiz") kapağı yoktur.
+ */
+export async function setProjectCover(store: AssetStore, id: string, cover: string | null): Promise<Project | null> {
+  const repo = new ProjectRepo(store);
+  const project = await repo.get(id);
+  if (!project || project.deletedAt) return null;
+  if (project.kind === "inbox") throw new LocalizedError(msg("err.project.inbox"));
+  if (cover !== null) {
+    const item = GALLERY_ITEM_ID.test(cover) ? (await listGallery(store, { projectId: id })).find((entry) => entry.id === cover) : undefined;
+    if (!item || !isPicture(item)) throw new LocalizedError(msg("api.project.cover"));
+  }
+  return repo.update(id, { cover });
 }
 
 export type ProjectDeleteMode = "keep" | "with-works";
