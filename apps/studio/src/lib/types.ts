@@ -33,6 +33,8 @@ export interface EpisodeResponse {
   counts?: EpisodeSummary["counts"];
   /** Senaryo panelinde sahne başına çekim sayısı: anlatım düzeltmesinin etki cümlesi ("sesi ve 3 çekimi yenilenecek"). */
   sceneShots?: Record<string, number>;
+  /** Bitti: hareketli planlanıp resim olarak kalan çekimlerin kimlikleri. */
+  stillClips?: string[];
   /** Çıkmış bir video var (yenisi bekleniyor olsa da): Bitti durağı açık kalır. `render` alanı her panele gitmez. */
   hasVideo?: true;
   /** Render kaynakları yalnız CLI'da kullanılır; sık sorgulanan Studio yanıtına girmez. */

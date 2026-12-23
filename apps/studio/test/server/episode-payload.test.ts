@@ -55,6 +55,17 @@ it("sends the footage edit and the motion film with the script panel, footage fr
   expect([shots.footageCuts, shots.footageScan]).not.toContain(undefined);
   expect(shots.motionFilm).toBeUndefined();
 });
+it("lists the shots that were meant to move but stayed pictures, only with the overview panel", () => {
+  const source = data();
+  source.state.shots = ["a", "b", "c", "d"].map((id) => ({ id, sceneId: "s1", description: id, kind: id === "d" ? "still_motion" : "ai_clip" })) as never;
+  source.state.keyframes = Object.fromEntries(["a", "b", "c", "d"].map((id) => [id, { key: id, mimeType: "image/png" }]));
+  source.state.clips = { b: { key: "clip", mimeType: "video/mp4", durationSec: 5 } };
+  source.state.shotImages = { c: { key: "own", mimeType: "image/png" } } as never;
+  expect(panelPayload(source, "overview").stillClips).toBeUndefined();
+  source.state.done = { ...source.state.done, clips: "t" };
+  expect(panelPayload(source, "overview").stillClips).toEqual(["a"]);
+  expect(panelPayload(source, "shots").stillClips).toBeUndefined();
+});
 it("says on every panel that a video exists", () => {
   const original = data(); original.state.render = { path: "a.mp4", at: "t" };
   for (const panel of ["script", "concept", "shots", "details"] as EpisodePanel[]) expect(panelPayload(original, panel).hasVideo, panel).toBe(true);

@@ -26,6 +26,8 @@ export const GalleryItem = z.object({
   /** Servis fiyat bildirmiyor: `costMicros` 0 "ücretsiz" demek değildir. */
   priceKnown: z.literal(false).optional(),
   parentId: z.string().optional(),
+  /** Videodan alınan kare (F20): hangi videonun kaçıncı saniyesi. */
+  video: z.object({ episodeId: z.string().min(1), atSec: z.number().nonnegative() }).optional(),
   createdAt: z.string().datetime(),
 });
 export type GalleryItem = z.infer<typeof GalleryItem>;

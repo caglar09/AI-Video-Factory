@@ -2021,6 +2021,20 @@ describe("GET /api/episodes/[id]/video", () => {
     expect(await res.text()).toContain("Merhaba");
   });
 
+  it("?package paylaşım metnini indirtir; dosya yoksa kayıttaki paketten yazar, paket de yoksa 404", async () => {
+    const none = await get("v-var", TR, "?package");
+    expect(none.status).toBe(404);
+    expect(await none.text()).toBe("Paylaşım metni yok");
+    const pkg = { title: "Başlık", thumbnailText: "x", description: "Açıklama", tags: ["a", "b"], at: "t" };
+    await saveEpisode("v-paket", { render: { path: join(root, "video.mp4"), at: "t" }, package: pkg });
+    const res = await get("v-paket", TR, "?package");
+    expect(res.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(res.headers.get("content-disposition")).toBe('attachment; filename="v-paket.youtube.txt"');
+    expect(await res.text()).toBe("Başlık\n\nAçıklama\n\na, b");
+    writeFileSync(join(root, "v-paket.youtube.txt"), "dosyadaki metin");
+    expect(await (await get("v-paket", TR, "?package")).text()).toBe("dosyadaki metin");
+  });
+
   it("?thumb küçük resmi gösterir, &download ile indirtir; küçük resim yoksa ya da dosya silinmişse 404", async () => {
     expect(await (await get("v-var", TR, "?thumb")).text()).toBe("Küçük resim yok (bölümü yeniden render et)");
     const jpg = join(root, "video.jpg");
@@ -2121,6 +2135,23 @@ describe("POST /api/episodes/[id]/action", () => {
     expect(await created.json()).toEqual({ error: "A topic is required" });
     const asset = await assets.GET(new Request("http://x", { headers: { cookie: "ys-lang=en" } }), params({ key: ["x"] }));
     expect(await asset.text()).toBe("Forbidden");
+  });
+
+  it("yeni sesle kopya: senaryo ve kadro taşınır, eski video durur, yeni bölüm üretime girer", async () => {
+    await saveEpisode("a-ses", { done: { style: "t", story: "t", script: "t", cast: "t", concept: "t", voice: "t", render: "t" }, script, render: { path: "v.mp4", at: "t" } as EpisodeState["render"], voice: {} });
+    const res = await act("a-ses", { type: "copy-voice", voiceId: "Kore" });
+    expect(res.status).toBe(200);
+    const [id] = ((await res.json()) as { ids: string[] }).ids;
+    const copy = await server.repo().load(id!);
+    expect(copy.input.voiceId).toBe("Kore");
+    expect(copy.script).toEqual(script);
+    expect(copy.render).toBeUndefined();
+    expect(copy.voice).toBeUndefined();
+    expect(Object.keys(copy.done)).toEqual(["style", "story", "script", "cast", "concept"]);
+    expect(Object.keys(copy.approvals!)).toEqual(["script", "concept"]);
+    expect(lastChild().args.slice(2)).toEqual(["episode", "run", id]);
+    expect((await server.repo().load("a-ses")).render).toBeDefined();
+    await fail("a-ses", { type: "copy-voice" }, "Yeni sesle kopya");
   });
 
   it("iş sürerken iptal dışında hiçbir eylem yapılmaz; iptal süreci öldürür", async () => {

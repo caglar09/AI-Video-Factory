@@ -146,8 +146,14 @@ describe("kalite kapısında insan kararı", () => {
   it("Short ayarı değişince yalnız short aşaması yeniden açılır; aynı ayar dokunmaz", () => {
     const { state } = setup();
     Object.assign(state.done, { render: "x", package: "x", short: "x", review: "x" });
+    // Açık ve Short çıkmışken aynı değer dokunmaz; çıkmamışsa aşamayı yine açar ("Short çıkar").
+    state.short = { path: "s.mp4", at: "t", title: "s", sec: 1, scenes: [] };
     setShort(state, true);
     expect(state.done.short).toBe("x");
+    delete state.short;
+    setShort(state, true);
+    expect(state.done.short).toBeUndefined();
+    state.done.short = "x";
     setShort(state, false);
     expect(state.input.short).toBe(false);
     expect(state.done).toMatchObject({ render: "x", package: "x", review: "x" });
