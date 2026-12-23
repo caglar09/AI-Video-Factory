@@ -229,8 +229,8 @@ describe("sunucuyu dene", () => {
     expect(child.sent).toEqual(["initialize", "notifications/initialized", "tools/list", "tools/list"]);
     expect(killGroup).toHaveBeenCalledWith(4242);
     const [command, args, options] = calls[0] as [string, string[], { env: Record<string, string>; cwd: string; detached: boolean }];
-    expect(command).toBe(process.execPath);
-    expect(args).toEqual(["--import", "tsx", join(root, "apps", "mcp", "src", "index.ts")]);
+    expect(command).toBe("pnpm");
+    expect(args).toEqual(["--silent", "--dir", root, "mcp"]);
     expect(options.env).toEqual({ PATH: "/bin", YS_ROOT: root });
     expect(options.cwd).toBe(root);
     expect(options.detached).toBe(true);
@@ -245,6 +245,7 @@ describe("sunucuyu dene", () => {
       return child;
     }) as unknown as typeof spawn;
     expect((await testMcpServer(root, { spawnImpl: run, platform: "win32" })).ok).toBe(true);
+    expect(calls[0]!.slice(0, 2)).toEqual(["cmd", ["/c", "pnpm", "--silent", "--dir", root, "mcp"]]);
     expect(calls[1]!.slice(0, 2)).toEqual(["taskkill", ["/pid", "4242", "/T", "/F"]]);
   });
 

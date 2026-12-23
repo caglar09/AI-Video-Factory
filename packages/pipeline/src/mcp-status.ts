@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { redactSecrets } from "@ys/core";
 import { buildCleanChildEnv } from "./cli-jobs.ts";
-import { MCP_CODEX_NAME, MCP_SERVER_NAME, type McpInstall } from "./mcp-commands.ts";
+import { MCP_CODEX_NAME, MCP_SERVER_NAME, mcpLaunch, type McpInstall } from "./mcp-commands.ts";
 
 export * from "./mcp-commands.ts";
 
@@ -335,7 +335,8 @@ export async function testMcpServer(root: string, options: McpTestOptions = {}):
   });
   let child: ChildProcess;
   try {
-    child = run(process.execPath, ["--import", "tsx", join(root, "apps", "mcp", "src", "index.ts")], {
+    const [command, ...args] = mcpLaunch({ root, windows: (options.platform ?? process.platform) === "win32" });
+    child = run(command!, args, {
       cwd: root,
       env: env as NodeJS.ProcessEnv,
       stdio: ["pipe", "pipe", "pipe"],
