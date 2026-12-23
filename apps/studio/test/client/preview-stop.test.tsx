@@ -118,6 +118,8 @@ describe("PreviewStop: oynatıcı, şerit ve liste", () => {
     const data = makeData(videoState(), { revision: "r1" });
     const shown = await show({ data });
     expect(screen.getByRole("heading", { name: tr("preview.weak.one") })).toBeTruthy();
+    await reactAct(async () => props().onDuration(30));
+    expect(screen.getByText(tr("preview.summaryOne", { time: "0:30" }))).toBeTruthy();
     current = view();
     await shown.again({ data: { ...data, revision: "r2" } });
     expect(fetchMock).toHaveBeenCalledTimes(2);
