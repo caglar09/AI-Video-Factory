@@ -41,11 +41,11 @@ beforeEach(async () => {
 });
 
 let byte = 0;
-const add = (over: Partial<Parameters<typeof addGalleryItem>[2]> & { workId: string; kind?: string; stage?: string }) => {
-  const { workId, kind = "photo", stage = "generate", ...rest } = over;
+const add = (over: Partial<Parameters<typeof addGalleryItem>[2]> & { workId: string; kind?: string; stage?: string; projectId?: string }) => {
+  const { workId, kind = "photo", stage = "generate", projectId, ...rest } = over;
   return addGalleryItem(fake.store, new Uint8Array([++byte, byte >> 8]), {
     media: "image", mimeType: "image/png", characterIds: [], tags: [], ...rest,
-    source: { kind: kind as "photo", projectId: (rest as { projectId?: string }).projectId ?? project.id, workId, stage },
+    source: { kind: kind as "photo", projectId: projectId ?? project.id, workId, stage },
   });
 };
 const data = async (id: string) => {

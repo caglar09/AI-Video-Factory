@@ -710,31 +710,35 @@ describe("Karakterler sayfası", () => {
     expect(await html(JobsPage({ searchParams: Promise.resolve({ group: "failed", job: "one" }) }))).toContain(translator("tr")("jobs.hub.title"));
   });
 
-  it("bankadaki karakterleri, serileri ve banka işini bileşene verir", async () => {
+  it("yalnız kütüphanedir: başlık, kartlar ve yeni karakter kartı; sayfada form yok", async () => {
     await libraryCharacter("a", "Ada", "flat-explainer");
-    fake.episodes = [ep("e1", {}, { series: "Bilim" })];
     fake.job = { status: "running", log: [] };
     const h = await html(CharactersPage({ searchParams: Promise.resolve({}) }));
-    expect(h).toContain('data-bank="Ada"');
-    expect(h).toContain('data-series="Bilim"');
-    expect(h).toContain("&quot;running&quot;");
-    expect(text(h)).toContain(translator("tr")("characters.title"));
+    expect(text(h)).toContain(translator("tr")("characters.lib.title"));
+    expect(text(h)).toContain("Ada");
+    expect(text(h)).toContain(translator("tr")("characters.lib.newCard"));
+    expect(h).toContain('href="/create/character"');
+    expect(h).not.toContain("data-bank=");
+    expect(h).not.toMatch(/<(form|textarea|select)\b/);
     fake.job = undefined;
-    expect(await html(CharactersPage({ searchParams: Promise.resolve({}) }))).toContain('data-job="null"');
   });
 
-  it("karakter sayfası yalnız kütüphanedir; yeni karakter formu kapalı gelir, fotoğraftan ya da ?new=1 ile açılır", async () => {
-    expect(await html(CharactersPage({ searchParams: Promise.resolve({ new: "1", kind: "video" }) }))).toContain('data-kind="video"');
-    expect(await html(CharactersPage({ searchParams: Promise.resolve({}) }))).toContain('data-kind="identity"');
-    expect(await html(CharactersPage({ searchParams: Promise.resolve({ new: "1", kind: "video", name: "Mina", pack: "flat-explainer" }) }))).toContain("Mina");
-    const closed = await html(CharactersPage({ searchParams: Promise.resolve({}) }));
-    expect(closed).toContain('data-collapsible="true"');
-    expect(closed).toContain('data-open="false"');
-    const withNew = await html(CharactersPage({ searchParams: Promise.resolve({ new: "1" }) }));
-    expect(withNew).toContain('data-open="true"');
-    const withPhoto = await html(CharactersPage({ searchParams: Promise.resolve({ photo: "item-9" }) }));
-    expect(withPhoto).toContain('data-photo="item-9"');
-    expect(withPhoto).toContain('data-open="true"');
+  it("eski 'formu aç' adresleri kurma ekranına aynı alanlarla gider", async () => {
+    const go = (query: Record<string, string>) => CharactersPage({ searchParams: Promise.resolve(query) });
+    await expect(go({ new: "1" })).rejects.toThrow("NEXT_REDIRECT:/create/character");
+    await expect(go({ new: "1", kind: "video", name: "Mina", pack: "flat-explainer", role: "" })).rejects.toThrow("NEXT_REDIRECT:/create/character?kind=video&name=Mina&pack=flat-explainer");
+    await expect(go({ photo: "item-9" })).rejects.toThrow("NEXT_REDIRECT:/create/character?photo=item-9");
+  });
+
+  it("kurma ekranı fotoğrafı ve başarısız çizgi çiziminin alanlarını forma verir", async () => {
+    const page = (query: Record<string, string>) => html(CreateKindPage({ params: Promise.resolve({ kind: "character" }), searchParams: Promise.resolve(query) }));
+    const video = await page({ kind: "video", name: "Mina", pack: "flat-explainer" });
+    expect(video).toContain('data-kind="video"');
+    expect(video).toContain("Mina");
+    const photo = await page({ photo: "item-9" });
+    expect(photo).toContain('data-photo="item-9"');
+    expect(photo).toContain('data-kind="identity"');
+    expect(photo).toContain('data-draft=""');
   });
 
   it("çizimi olmayan karakter kartında kimlik kartının ön yüzü, yoksa ilk örnek fotoğraf önizleme olur", async () => {

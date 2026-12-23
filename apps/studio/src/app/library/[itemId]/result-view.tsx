@@ -8,7 +8,7 @@ import { useI18n } from "../../locale-provider";
 import type { Translate } from "../../../lib/i18n";
 import { money } from "../../../lib/money";
 import { withReturn } from "../../../lib/return-to";
-import { characterHref, jobHref, projectHref, resultHref, studioHref, toolHref } from "../../../lib/routes";
+import { characterHref, jobHref, newCharacterHref, projectHref, resultHref, studioHref, toolHref } from "../../../lib/routes";
 import { buttonClass, Dugme } from "../../../ui/kit/button";
 import { Menu, type MenuItem } from "../../../ui/kit/menu";
 import type { Model3dGrab } from "../../projects/[id]/works/[workId]/model3d-viewer";
@@ -123,7 +123,7 @@ export function ResultView({ data, now, ask }: { data: ResultData; now: number; 
   const home = data.home;
   const character = data.characters[0];
   const names = new Intl.ListFormat(locale, { type: "conjunction" }).format(data.characters.map((entry) => entry.name));
-  const photoCharacter = withReturn(`/characters?${new URLSearchParams({ new: "1", photo: data.id })}`, { target: { kind: "tool", tool: "video" }, project: home });
+  const photoCharacter = withReturn(newCharacterHref({ photo: data.id }), { target: { kind: "tool", tool: "video" }, project: home });
   const scene = toolHref("video", { kind: "footage", project: home, ref: data.id });
   const download = data.width && data.height ? t("result.action.downloadSize", { type: fileType(data.mimeType), width: data.width, height: data.height }) : t("result.action.downloadSub", { type: fileType(data.mimeType) });
   const reason = data.upload ? t("result.noWork.upload") : !data.work ? t("result.noWork.gone") : "";
@@ -251,11 +251,11 @@ export function ResultView({ data, now, ask }: { data: ResultData; now: number; 
         {question}
         <div className="flex flex-col gap-2">
           {again && <ActionRow icon={RefreshCw} title={t("result.action.again")} sub={t("result.action.againSub")} href={again} />}
-          {data.kind === "photo" && <ActionRow icon={UserRound} title={t("result.action.character")} sub={t("result.action.characterSub")} href={`/characters?${new URLSearchParams({ new: "1", photo: data.id })}`} />}
+          {data.kind === "photo" && <ActionRow icon={UserRound} title={t("result.action.character")} sub={t("result.action.characterSub")} href={newCharacterHref({ photo: data.id })} />}
           {data.kind === "character" && character && <ActionRow icon={UserRound} title={t("result.action.openCharacter")} sub={t("result.action.openCharacterSub")} href={characterHref(character.id)} />}
           {data.kind === "model3d" && data.work && <ActionRow icon={Box} title={t("result.action.rebuild")} sub={t("result.action.rebuildSub")} onClick={() => void run("rebuild")} busy={busy === "rebuild" || Boolean(data.model3d?.running)} />}
           {data.kind === "game-asset"
-            ? <div className="flex"><Menu text={t("result.game.download")} items={gameMenu} /></div>
+            ? <div className="flex"><Menu label={t("result.game.download")} trigger={{ text: t("result.game.download") }} items={gameMenu} /></div>
             : <ActionRow icon={Download} title={data.kind === "model3d" ? t("result.action.glb") : t("result.action.download")} sub={data.kind === "model3d" ? t("result.action.glbSub") : download} href={image} download={fileName(data.title, data.key)} />}
         </div>
         {note && <p role="status" className="text-kit-small text-kit-soft">{note}</p>}

@@ -68,7 +68,7 @@ describe("fotoğraf hâli", () => {
     expect(link(new RegExp(tr("result.ask.person")))).toBe("/create/video?project=evliya&characterId=evliya-c");
     expect(link(new RegExp(tr("result.ask.image")))).toBe("/create/video?kind=footage&project=evliya&ref=item-1");
     expect(link(new RegExp(tr("result.action.again")))).toBe("/?tool=photo&project=evliya&again=work-1");
-    expect(link(new RegExp(tr("result.action.character")))).toBe("/characters?new=1&photo=item-1");
+    expect(link(new RegExp(tr("result.action.character")))).toBe("/create/character?photo=item-1");
     const download = screen.getByRole("link", { name: new RegExp(tr("result.action.download")) });
     expect(download.getAttribute("download")).toBe("avluda-evliya.png");
     expect(download.textContent).toContain("PNG, 1024 × 1536");
@@ -77,7 +77,7 @@ describe("fotoğraf hâli", () => {
 
   it("sends a photo without a character to the character flow first, then back to video", () => {
     show({ characters: [], thumbs: [], position: undefined, width: undefined, height: undefined });
-    expect(link(new RegExp(tr("result.ask.personFirst")))).toBe("/characters?new=1&photo=item-1&return=video&project=evliya");
+    expect(link(new RegExp(tr("result.ask.personFirst")))).toBe("/create/character?photo=item-1&return=video&project=evliya");
     expect(screen.queryByRole("navigation", { name: tr("result.thumbs") })).toBeNull();
     expect(screen.queryByText("1 / 2")).toBeNull();
     expect(screen.getByRole("link", { name: new RegExp(tr("result.action.download")) }).textContent).toContain(tr("result.action.downloadSub", { type: "PNG" }));

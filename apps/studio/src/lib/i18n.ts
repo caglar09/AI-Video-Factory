@@ -11,6 +11,7 @@ import { jobFailureEn, jobFailureTr } from "./i18n/job-failure.ts";
 import { lookEn, lookTr } from "./i18n/look.ts";
 import { toolsEn, toolsTr } from "./i18n/tools.ts";
 import { studioEn, studioTr } from "./i18n/studio.ts";
+import { charactersEn, charactersTr } from "./i18n/characters.ts";
 import { resultEn, resultTr } from "./i18n/result.ts";
 
 export const LOCALES = ["tr", "en"] as const;
@@ -24,6 +25,7 @@ const tr = {
   ...lookTr,
   ...toolsTr,
   ...studioTr,
+  ...charactersTr,
   ...resultTr,
   ...shellTr,
   "form.bank.packFilter": "Stile göre filtrele", "form.bank.lineFilter": "Çizgi biçimine göre filtrele (gelişmiş)",
@@ -1613,6 +1615,7 @@ const en: Record<MessageKey, string> = {
   ...lookEn,
   ...toolsEn,
   ...studioEn,
+  ...charactersEn,
   ...resultEn,
   ...shellEn,
   "modelPicker.title": "Model settings",

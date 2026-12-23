@@ -69,7 +69,7 @@ describe("storeGalleryUpload", () => {
     const parent = await storeGalleryUpload(store as never, { name: "model.png", bytes: await png(4, 4) });
     expect((await storeGalleryUpload(store as never, { name: "aci.png", bytes: await png(5, 5), parentId: parent.id })).parentId).toBe(parent.id);
     for (const parentId of ["00000000-0000-4000-8000-000000000000", "../x"]) {
-      const error = await storeGalleryUpload(store as never, { name: "aci.png", bytes: await png(6, 6), parentId }).catch((e: unknown) => e as Error & { ysHttpStatus?: number });
+      const error = (await storeGalleryUpload(store as never, { name: "aci.png", bytes: await png(6, 6), parentId }).catch((e: unknown) => e)) as Error & { ysHttpStatus?: number };
       expect([isLocalizedError(error) && error.text.key, error.ysHttpStatus]).toEqual(["api.upload.parentMissing", 404]);
     }
     const broken = { ...store, get: async () => { throw new Error("disk"); } };

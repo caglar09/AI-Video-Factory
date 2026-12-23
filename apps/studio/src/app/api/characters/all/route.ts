@@ -1,16 +1,10 @@
-import { CharacterRepository } from "@ys/pipeline/light";
-import { errorResponse } from "../../../../lib/api";
-import { store } from "../../../../lib/server";
+import { errorResponse, requestLocale } from "../../../../lib/api";
+import { loadCharacterLibrary } from "../../../../lib/character-library";
 
 export async function GET(req: Request) {
-  // Eski banka ve Studio kayıtlarını aynı kimlik alanında birleştirir.
+  // Eski banka ve Studio kayıtlarını aynı kimlik alanında birleştirir; her karaktere kart özeti eklenir (eksik, onay, çizgi çizimi, süren iş).
   try {
-    const repository = new CharacterRepository(store());
-    const characters = await Promise.all((await repository.list()).map(async (character) => ({
-      ...character,
-      identityCard: await repository.getIdentityCard(character.id),
-    })));
-    return Response.json({ characters });
+    return Response.json({ characters: await loadCharacterLibrary(requestLocale(req)) });
   } catch (error) {
     return errorResponse(req, error, 500);
   }

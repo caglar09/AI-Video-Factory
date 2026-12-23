@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useI18n } from "../../app/locale-provider";
+import { buttonClass, type ButtonLook, type ButtonSize } from "./button";
 import { nextIndex } from "./list-keys";
 import { useOutsidePress } from "./use-outside-press";
 import { usePopup } from "./use-popup";
@@ -11,10 +12,10 @@ import { usePopup } from "./use-popup";
 export type MenuItem = { label: string; danger?: boolean; disabled?: boolean } & ({ onSelect: () => void; href?: never; download?: never } | { href: string; download?: string; onSelect?: never });
 
 /**
- * "⋯" düğmesi ve menüsü. Menü ekrana sabitlenir; taşanı kesen kartların içinde de tam görünür. `text` verilirse düğmede
- * "⋯" yerine o yazı durur (sonuç ekranının "İndir" menüsü, F11).
+ * "⋯" düğmesi ve menüsü. Menü ekrana sabitlenir; taşanı kesen kartların içinde de tam görünür.
+ * `trigger` verilirse "⋯" yerine yazılı düğme çizilir (05'teki "Kullan"); düğmenin adı yazısıdır, `label` menünün adıdır.
  */
-export function Menu({ items, label, text }: { items: readonly MenuItem[]; label?: string; text?: string }) {
+export function Menu({ items, label, trigger }: { items: readonly MenuItem[]; label?: string; trigger?: { text: string; look?: ButtonLook; size?: ButtonSize } }) {
   const { t } = useI18n();
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -22,7 +23,7 @@ export function Menu({ items, label, text }: { items: readonly MenuItem[]; label
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const start = useRef<"first" | "last">("first");
-  const name = label ?? text ?? t("common.more");
+  const name = label ?? t("common.more");
 
   const close = useCallback(() => setOpen(false), []);
   useOutsidePress(root, open, close);
@@ -51,7 +52,7 @@ export function Menu({ items, label, text }: { items: readonly MenuItem[]; label
       <button
         ref={button}
         type="button"
-        aria-label={text ? undefined : name}
+        aria-label={trigger ? undefined : name}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -61,9 +62,9 @@ export function Menu({ items, label, text }: { items: readonly MenuItem[]; label
           event.preventDefault();
           show(event.key === "ArrowDown" ? "first" : "last");
         }}
-        className={`kit-focus cursor-pointer rounded-xl border border-kit-line bg-kit-field text-kit text-kit-text hover:border-kit-dashed ${text ? "min-h-11 px-4" : "size-10"}`}
+        className={trigger ? buttonClass(trigger.look ?? "secondary", trigger.size ?? 44) : "kit-focus size-10 cursor-pointer rounded-xl border border-kit-line bg-kit-field text-kit text-kit-text hover:border-kit-dashed"}
       >
-        {text ?? "⋯"}
+        {trigger ? trigger.text : "⋯"}
       </button>
       {open && (
         <div ref={menu} id={id} role="menu" aria-label={name} onKeyDown={onKeyDown} className="fixed z-50 min-w-48 overflow-y-auto rounded-[14px] border border-kit-line-strong bg-kit-card p-1.5 text-kit shadow-xl">
