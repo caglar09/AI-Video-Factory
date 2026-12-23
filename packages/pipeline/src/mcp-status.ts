@@ -198,12 +198,18 @@ const activityDir = (root: string) => join(root, ".data", "mcp", "activity");
 const lastTestFile = (root: string) => join(root, ".data", "mcp", "last-test.json");
 
 /** Başka programın verdiği ad: denetim karakterleri atılır, kısaltılır, gizli değer redakte edilir. */
-export const cleanClientName = (name: string | undefined) => redactSecrets((name ?? "").replace(/\p{Cc}/gu, "").trim().slice(0, 60));
+export const cleanClientName = (name: string | undefined) => redactSecrets((name ?? "").replace(/\p{Cc}/gu, "").trim()).slice(0, 60);
 
 async function writeJson(path: string, value: unknown): Promise<void> {
   const part = `${path}.${randomUUID()}.part`;
-  await writeFile(part, JSON.stringify(value));
-  await rename(part, path);
+  try {
+    await writeFile(part, JSON.stringify(value));
+    await rename(part, path);
+  } catch (e) {
+    // Yarım dosya birikmesin (Windows'ta açık dosyanın üstüne taşıma reddedilebilir); temizlik yalnız `.json` sayar.
+    await rm(part, { force: true });
+    throw e;
+  }
 }
 
 async function sessionFiles(dir: string): Promise<{ path: string; at: number }[]> {
@@ -374,12 +380,13 @@ export async function testMcpServer(root: string, options: McpTestOptions = {}):
       buffer = lines.pop()!;
       for (const line of lines) if (line.trim()) answer(line);
     });
-    child.stderr?.on("data", (chunk: Buffer) => { errors = (errors + chunk.toString("utf8")).slice(-2000); });
+    child.stderr?.on("data", (chunk: Buffer) => { errors = (errors + chunk.toString("utf8")).slice(-8000); });
     child.stdin?.on("error", () => {});
     child.on("error", (e: Error) => fail(e.message));
     child.on("close", (code: number | null) => {
       clearTimeout(timer);
-      fail(errors.trim() || `exit ${code}`);
+      // Önce redakte edilir, sonra kısaltılır: ortadan kesilen anahtar tanınmazdı.
+      fail(redactSecrets(errors.trim()).slice(-2000) || `exit ${code}`);
     });
     send({ id, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "ai-video-factory-studio", version: "1" } } });
   });

@@ -141,6 +141,13 @@ describe("son kullanım", () => {
     expect(files).not.toContain("s0.json");
   });
 
+  it("taşıma başarısızsa yarım dosya bırakmaz; kesilen ada anahtar parçası sızmaz", async () => {
+    mkdirSync(join(root, ".data", "mcp", "activity", "a.json"), { recursive: true });
+    await recordMcpUse(root, "a", use("episode_list", "2026-12-23T10:00:00.000Z"));
+    expect(readdirSync(join(root, ".data", "mcp", "activity"))).toEqual(["a.json"]);
+    expect(cleanClientName(`${"x".repeat(52)} AKIAABCDEFGHIJKLMNOP`)).not.toContain("AKIA");
+  });
+
   it("yazılamazsa sessizce geçer; program adı temizlenir", async () => {
     write(join(root, ".data"), "klasör değil");
     await expect(recordMcpUse(root, "a", use("x", "y"))).resolves.toBeUndefined();
@@ -303,6 +310,19 @@ describe("sunucuyu dene", () => {
     }) as unknown as typeof spawn;
     expect((await testMcpServer(root, { spawnImpl: run, timeoutMs: 100 })).timedOut).toBe(true);
     expect(() => process.kill(pid, 0)).toThrow();
+  });
+});
+
+describe("sunucu hata çıktısı", () => {
+  it("kısaltma anahtarı ortadan kesse de parçası dönmez", async () => {
+    const child = fakeChild((_message, c) => {
+      c.stderr.write(`Bearer ${"k".repeat(100)} ${"z".repeat(1950)}\n`);
+      setImmediate(() => c.emit("close", 1));
+    });
+    const result = await testMcpServer(root, { spawnImpl: spawnOf(child), killGroup: () => {} });
+    expect(result.ok).toBe(false);
+    expect(result.error).not.toContain("kkkk");
+    expect(result.error!.length).toBeLessThanOrEqual(2000);
   });
 });
 
