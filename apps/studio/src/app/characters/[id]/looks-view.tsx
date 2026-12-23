@@ -18,7 +18,7 @@ import { EditDialog } from "./edit-dialog";
 
 /** 07: görünüm onayı. */
 
-/** Bu uzunluğu geçen tarif dört satıra kapanır. */
+/** Bu uzunluğu geçen tarif dört satıra kapanır; satır genişliği sınırlıdır ki geniş kartta da taşsın ve düğme boşa durmasın. */
 const LONG_DESCRIPTION = 200;
 
 function Description({ text }: { text: string }) {
@@ -27,7 +27,7 @@ function Description({ text }: { text: string }) {
   const long = text.length > LONG_DESCRIPTION;
   return (
     <>
-      <p className={`text-kit-soft break-words ${long && !open ? "line-clamp-4" : ""}`}>{text}</p>
+      <p className={`text-kit-soft break-words ${long ? "max-w-[34ch]" : ""} ${long && !open ? "line-clamp-4" : ""}`}>{text}</p>
       {long && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="kit-focus cursor-pointer text-kit-small text-kit-accent underline">{t(open ? "character-build.description.less" : "character-build.description.more")}</button>}
     </>
   );
