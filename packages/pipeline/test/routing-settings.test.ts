@@ -6,25 +6,40 @@ import { AGY_BACKEND } from "@ys/core";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 import type { ProviderAdapter } from "@ys/media-gateway";
 import { withRouting } from "../src/estimate.ts";
-import { createMediaRouting, loadAgentSettings, loadModelSettings, loadRoutingSettings, saveAcpSettings, saveModelSettings, saveRoutingSettings } from "../src/settings.ts";
+import { createMediaRouting, loadAgentSettings, loadModelSettings, loadRoutingSettings, loadSavedModelSettings, loadSavedRouting, saveAcpSettings, saveModelSettings, saveRoutingSettings } from "../src/settings.ts";
 
 const tempStore = (): AssetStore => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-routing-")));
 const agy = { ...AGY_BACKEND, models: [{ id: "g1", name: "G1" }] };
 
 describe("görev yönlendirme ayarları", () => {
-  it("dosya yoksa boş; yazılırken geçersiz model atılır", async () => {
+  it("dosya yoksa boş; bozuk seçim yazılmaz, bağlı olmayan servis kayıtta kalır ama çalışırken atlanır", async () => {
     const store = tempStore();
     expect(await loadRoutingSettings(store)).toEqual({ tasks: {} });
+    expect(await loadSavedRouting(store)).toEqual({ tasks: {} });
     await saveAcpSettings(store, { backends: [agy] });
     const saved = await saveRoutingSettings(store, {
       tasks: {
-        script: { models: ["claude-opus-5-5", "acp:agy:g1", "acp:agy:yok"], allowPaidFallback: false },
-        image: { models: ["fal:a", "yok:b"] },
+        script: { models: ["claude-opus-5-5", "acp:agy:g1", "acp:agy:yok", "gpt-9"], allowPaidFallback: false },
+        image: { models: ["fal:a", "yok:b", "fal:a"] },
+        uydurma: { models: ["fal:a"] },
       },
-    }, { providerIds: ["fal:a"] });
-    expect(saved.tasks.script?.models).toEqual(["claude-opus-5-5", "acp:agy:g1"]);
-    expect(saved.tasks.image?.models).toEqual(["fal:a"]);
+    });
+    expect(saved.tasks.script?.models).toEqual(["claude-opus-5-5", "acp:agy:g1", "acp:agy:yok"]);
+    expect(saved.tasks.image?.models).toEqual(["fal:a", "yok:b"]);
+    expect(Object.keys(saved.tasks)).toEqual(["script", "image"]);
+    expect(await loadSavedRouting(store)).toEqual(saved);
     expect((await loadRoutingSettings(store)).tasks.script?.models).toEqual(["claude-opus-5-5", "acp:agy:g1"]);
+    await putJson(store, "settings/routing.json", { tasks: 3 });
+    await expect(loadSavedRouting(store)).rejects.toThrow("okunamıyor");
+  });
+
+  it("ekranın yazdığı rol seçimi bağlı olmayan servisinkini de saklar; çalışma onu kullanmaz", async () => {
+    const store = tempStore();
+    const picks = { director: "acp:yok:x", screenwriter: "claude-haiku-5-5", packager: "gpt-9" };
+    expect(await saveModelSettings(store, picks, { keepUnavailable: true })).toEqual({ director: "acp:yok:x", screenwriter: "claude-haiku-5-5" });
+    expect(await loadSavedModelSettings(store)).toEqual({ director: "acp:yok:x", screenwriter: "claude-haiku-5-5" });
+    expect(await loadModelSettings(store)).toEqual({ screenwriter: "claude-haiku-5-5" });
+    expect(await saveModelSettings(store, picks)).toEqual({ screenwriter: "claude-haiku-5-5" });
   });
 
   it("etkin modeller görevi yayar, ajan özel seçimi ezer; düzenleyici yalnız ajan seçimini görür", async () => {

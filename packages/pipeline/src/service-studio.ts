@@ -1328,7 +1328,7 @@ export async function getModelSettingsSummary(store: AssetStore): Promise<ModelS
 export async function updateModelSettingsForService(
   store: AssetStore,
   raw: unknown,
-  options: { merge?: boolean } = {},
+  options: { merge?: boolean; keepUnavailable?: boolean } = {},
 ): Promise<{ models: ModelSettings; ignoredKeys: string[] }> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw Object.assign(new LocalizedError(msg("api.badJson")), { ysHttpStatus: 400 });
@@ -1336,7 +1336,7 @@ export async function updateModelSettingsForService(
   const incoming = raw as Record<string, unknown>;
   const current = options.merge ? await loadModelSettings(store) : {};
   const candidate = options.merge ? { ...current, ...incoming } : incoming;
-  const saved = await saveModelSettings(store, candidate);
+  const saved = await saveModelSettings(store, candidate, { keepUnavailable: options.keepUnavailable });
   const ignoredKeys = Object.keys(incoming).filter((k) => !(k in saved));
   return { models: saved, ignoredKeys };
 }

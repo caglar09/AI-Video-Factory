@@ -168,6 +168,17 @@ describe("harcama kuralları ve §7.10 satırları", () => {
     expect(calls).toEqual(["omni"]);
   });
 
+  it("Görev modelleri ekranındaki sıra: bağlı olmayan ve kapalı ücretli yedek atlanır, kalanlar aynı sırayla denenir", async () => {
+    const calls: string[] = [];
+    const last = provider("yerel", { quality: 0.4, price: { unit: "free" }, local: true, calls });
+    const providers = [last, paid(calls), codex(calls), omni(calls, { fail: true })];
+    const saved = { models: ["omni", "bağlı:değil", "paid", "codex", "yerel"], allowPaidFallback: false };
+    const route = routingFromSettings({ tasks: { image: saved } }, providers)("t2i")!;
+    const { gw } = gateway(providers, route);
+    await expect(gw.generate(req, run)).resolves.toMatchObject({ providerId: "yerel" });
+    expect(calls).toEqual(["omni", "codex", "yerel"]);
+  });
+
   it("elle yazılmış sırada listede olmayan servis denenmez", async () => {
     const calls: string[] = [];
     const { gw } = gateway([codex(calls), paid(calls)], { order: ["codex"] });
