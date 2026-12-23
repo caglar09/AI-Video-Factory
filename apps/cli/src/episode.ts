@@ -133,6 +133,7 @@ export async function episodeCommand(
         repo: new EpisodeRepo(store),
         isBusy: async () => false,
         startJob: async () => printSummary(await withCliCancellation((signal) => pipeline.run(id, { signal }))),
+        /* v8 ignore next -- arayüz istiyor; bu komut hiç "cancel" eylemi yollamaz */
         cancelJob: () => {},
       }, id, args.moving === undefined
         ? { type: "redraw", shotIds, note: args.note }
