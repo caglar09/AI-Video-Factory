@@ -23,6 +23,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
     const character = await new CharacterRepository(storage).get(work.input.characterId);
     if (character) redirect(characterHref(character.id));
   }
-  const [output] = await listGallery(storage, { sourceProjectId: id, workId, sort: "old" });
+  const outputs = await listGallery(storage, { sourceProjectId: id, workId, sort: "old" });
+  // 3D model yeniden kurulunca yeni GLB yazılır: sonuç sayfası (onay orada, F11) işin güncel modelini açar.
+  const current = (work.input.model3dOutput as { galleryItemId?: unknown } | undefined)?.galleryItemId;
+  const output = (work.kind === "model3d" ? outputs.find((item) => item.id === current) ?? outputs.at(-1) : undefined) ?? outputs[0];
   redirect(output ? resultHref(output.id) : jobHref({ job: workId }));
 }

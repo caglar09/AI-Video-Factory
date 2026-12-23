@@ -53,6 +53,14 @@ describe("resim yükleme ucu", () => {
     expect(bad.status).toBe(400);
   });
 
+  it("?from= kaydı o çıktıdan türemiş yazar (3D açısı, F11); olmayan kaynak 404", async () => {
+    const first = (await (await send(PNG, { "content-type": "image/png", "x-file-name": "a.png" })).json()) as { item: { id: string } };
+    const child = await send(PNG, { "content-type": "image/png", "x-file-name": "aci.png" }, `?from=${first.item.id}`);
+    expect(((await child.json()) as { item: { parentId?: string } }).item.parentId).toBe(first.item.id);
+    expect((await send(PNG, { "content-type": "image/png", "x-file-name": "aci.png" }, "?from=00000000-0000-4000-8000-000000000000")).status).toBe(404);
+    expect((await send(PNG, { "content-type": "image/png", "x-file-name": "aci.png" }, "?from=..%2Fx")).status).toBe(404);
+  });
+
   it("yanlış imza (PNG uzantılı HTML), izinsiz uzantı, adsız, bozuk ad ve gövdesiz istek reddedilir", async () => {
     const before = (await server.store().list("gallery/items/")).length;
     const reject = async (body: BodyInit | null, name: string | undefined) => {

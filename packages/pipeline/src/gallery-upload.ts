@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
-import { GALLERY_UPLOAD_STAGE, LocalizedError, msg, type GalleryItem } from "@ys/core";
-import type { AssetStore } from "@ys/storage";
+import { GALLERY_ITEM_ID, GALLERY_UPLOAD_STAGE, LocalizedError, msg, type GalleryItem } from "@ys/core";
+import { getJson, type AssetStore } from "@ys/storage";
 import { sniffFootage } from "./footage.ts";
 import { INBOX_PROJECT_ID } from "./members.ts";
 import { addGalleryItem, ProjectRepo } from "./works.ts";
@@ -38,9 +38,10 @@ export async function decodedSize(bytes: Uint8Array): Promise<{ width: number; h
  * imzasına uymalı (PNG uzantılı HTML reddedilir), boy 20 MB'ı geçmemeli, resim baştan sona çözülebilmeli (içi bozuk
  * ya da yarım dosya galeride kırık resim olurdu). Kayıt bir üretimin çıktısı değildir:
  * `source.stage` "upload", iş kimliği yüklemenin kendisidir (`upload-…`), tür "photo". Proje verilirse o projede, yoksa
- * projesiz görünür.
+ * projesiz görünür. `parentId` verilirse (sonuç ekranında 3D modelden alınan açı, F11) kayıt o çıktıdan türemiş yazılır;
+ * öyle bir çıktı yoksa 404.
  */
-export async function storeGalleryUpload(store: AssetStore, params: { name: string; bytes: Uint8Array; projectId?: string }): Promise<GalleryItem> {
+export async function storeGalleryUpload(store: AssetStore, params: { name: string; bytes: Uint8Array; projectId?: string; parentId?: string }): Promise<GalleryItem> {
   const name = params.name.replace(/[\\/]/g, "_").trim().slice(-120);
   const ext = name.includes(".") ? name.split(".").pop()!.toLowerCase() : "";
   if (!isGalleryUploadExt(ext) || !sniffFootage(params.bytes.subarray(0, 16), ext)) throw new LocalizedError(msg("api.upload.type", { name: name || "?" }));
@@ -55,6 +56,9 @@ export async function storeGalleryUpload(store: AssetStore, params: { name: stri
     if (!project || project.deletedAt) throw Object.assign(new LocalizedError(msg("err.work.projectMissing", { id: params.projectId })), { ysHttpStatus: 404 });
     projectId = project.id;
   }
+  if (params.parentId !== undefined && (!GALLERY_ITEM_ID.test(params.parentId) || !(await getJson(store, `gallery/items/${params.parentId}.json`).catch(() => null)))) {
+    throw Object.assign(new LocalizedError(msg("api.upload.parentMissing", { id: params.parentId.slice(0, 64) })), { ysHttpStatus: 404 });
+  }
   return addGalleryItem(store, params.bytes, {
     media: "image",
     mimeType: GALLERY_UPLOAD_TYPES[ext],
@@ -63,5 +67,6 @@ export async function storeGalleryUpload(store: AssetStore, params: { name: stri
     title: name.replace(/\.[^.]+$/, "") || name,
     characterIds: [],
     tags: [GALLERY_UPLOAD_STAGE],
+    ...(params.parentId ? { parentId: params.parentId } : {}),
   });
 }
