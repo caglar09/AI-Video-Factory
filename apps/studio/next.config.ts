@@ -29,13 +29,15 @@ const config: NextConfig = {
     const temporary = (source: string, destination: string) => ({ source, destination, permanent: false });
     // Hedef ekranı hazır olmadığı için kapalı duranlar (plan §9.2) ve açacak fazlar:
     //   /create/video → F12 · kalan /create/* ve /create → F13 (/create/photo F10'da açıldı)
-    //   /episodes/<id> → /videos/<id>: F16 · /videos listesi → /library?kind=video: F24 · hepsini kalıcı (308) yapmak: F28
+    //   /episodes/<id> → /videos/<id>: F16 · hepsini kalıcı (308) yapmak: F28
+    // /videos listesi F24'te Kütüphane'nin video çipine taşındı; sorgu (series, q, style, sort) olduğu gibi geçer.
     const legacyListKeys = ["series", "q", "queue", "page"];
     return [
       ...legacyListKeys.map((key) => ({
-        ...temporary("/", "/library?kind=video&view=productions"),
+        ...temporary("/", "/library?kind=video"),
         has: [{ type: "query" as const, key }],
       })),
+      temporary("/videos", "/library?kind=video"),
       temporary("/create/photo", "/?tool=photo"),
       temporary("/tools/photo", "/?tool=photo"),
       temporary("/tools", "/create"),

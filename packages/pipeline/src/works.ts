@@ -575,14 +575,18 @@ async function scopedGalleryItems(store: AssetStore, items: GalleryIndexItem[], 
   return own.filter((item) => isItemMember(project, members, memberOf(item)));
 }
 
-export async function queryGallery(store: AssetStore, filter: GalleryFilter = {}): Promise<GalleryPage> {
+/**
+ * Süzgece uyan indeks satırları, sıralı ve kayıt okumadan (Kütüphane bunları videolar ve karakterlerle kendisi
+ * birleştirir, kaydı yalnız gösterdiği sayfa için okur). Seçenek listeleri süzgeçten önceki kümeden çıkar.
+ */
+export async function galleryEntries(store: AssetStore, filter: GalleryFilter = {}): Promise<{ entries: GalleryIndexItem[]; characterIds: string[]; styles: string[] }> {
   for (const id of [filter.projectId, filter.sourceProjectId, filter.workId]) if (id) validateId(id);
   const index = await readGalleryIndex(store);
   const scoped = await scopedGalleryItems(store, index.items, filter);
   const characterIds = [...new Set(scoped.flatMap((item) => item.characterIds))].sort();
   const styles = [...new Set(scoped.flatMap((item) => item.style ? [item.style] : []))].sort();
   const query = filter.q ? normalizedSearch(filter.q.trim()) : undefined;
-  const matching = scoped.filter((item) =>
+  const entries = scoped.filter((item) =>
     (!filter.kind || item.kind === filter.kind) &&
     (!filter.kinds || filter.kinds.includes(item.kind)) &&
     (!filter.characterId || item.characterIds.includes(filter.characterId)) &&
@@ -595,14 +599,24 @@ export async function queryGallery(store: AssetStore, filter: GalleryFilter = {}
     if (filter.sort === "old") return a.createdAt.localeCompare(b.createdAt);
     return (filter.sort === "name" ? a.name.localeCompare(b.name, "tr") : 0) || b.createdAt.localeCompare(a.createdAt);
   });
+  return { entries, characterIds, styles };
+}
+
+/** Verilen kimliklerin galeri kayıtları, aynı sırayla; okunamayan ya da kimliği uymayan kayıt atlanır. */
+export async function readGalleryItems(store: AssetStore, ids: readonly string[]): Promise<GalleryItem[]> {
+  const records = await Promise.all(ids.map((id) => !GALLERY_ITEM_ID.test(id) ? null : getJson<unknown>(store, `gallery/items/${id}.json`).then((value) => {
+    const parsed = GalleryItem.safeParse(value);
+    return parsed.success && parsed.data.id === id ? parsed.data : null;
+  }).catch(() => null)));
+  return records.filter((item): item is GalleryItem => item !== null);
+}
+
+export async function queryGallery(store: AssetStore, filter: GalleryFilter = {}): Promise<GalleryPage> {
+  const { entries, characterIds, styles } = await galleryEntries(store, filter);
   const offset = Math.max(0, Math.floor(filter.offset ?? 0));
   const limit = filter.limit === undefined ? 24 : Math.max(1, Math.floor(filter.limit));
-  const selected = matching.slice(offset, offset + limit);
-  const records = await Promise.all(selected.map((entry) => getJson<unknown>(store, `gallery/items/${entry.id}.json`).then((value) => {
-    const parsed = GalleryItem.safeParse(value);
-    return parsed.success && parsed.data.id === entry.id ? parsed.data : null;
-  }).catch(() => null)));
-  return { items: records.filter((item): item is GalleryItem => item !== null), total: matching.length, offset, limit, characterIds, styles };
+  const items = await readGalleryItems(store, entries.slice(offset, offset + limit).map((entry) => entry.id));
+  return { items, total: entries.length, offset, limit, characterIds, styles };
 }
 
 export async function listGallery(store: AssetStore, filter: GalleryFilter = {}): Promise<GalleryItem[]> {

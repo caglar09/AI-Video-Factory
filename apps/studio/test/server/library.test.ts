@@ -67,3 +67,88 @@ describe("library discovery and recorded-state queues", () => {
     expect(libraryCosts([episode("a"), episode("c", {}, { budgetUsd: undefined })], entries).budget).toBe(5);
   });
 });
+
+import { compareRows, cursorOf, libraryParams, libraryQuery, pageRows, searchText, wantsLegacyVideoList } from "../../src/lib/library-query.ts";
+
+describe("Kütüphane 15 süzgeçleri ve birleşik sıra", () => {
+  it("adresi okur: yeni adlar, eski videolar ve galeri adları, geçersiz değerler atılır", () => {
+    expect(libraryQuery({})).toEqual({ kind: "all", sort: "new" });
+    expect(libraryQuery({ kind: "photo", q: " ay ", project: "p1", character: "c1", style: "ink", series: "Bilim", from: "2026-12-01", to: "2026-12-02", cursor: "x:y", uploads: "1", views: "1", sort: "name" }))
+      .toEqual({ kind: "photo", q: "ay", project: "p1", character: "c1", style: "ink", series: "Bilim", from: "2026-12-01", to: "2026-12-02", cursor: "x:y", uploads: true, views: true, sort: "name" });
+    // Eski /videos ve galeri adresleri.
+    expect(libraryQuery({ kind: "video", find: "Güneş", projectId: "p2", characterId: "c2", stylePack: "flat", sort: "oldest" }))
+      .toEqual({ kind: "video", q: "Güneş", project: "p2", character: "c2", style: "flat", sort: "old" });
+    expect(libraryQuery({ sort: "newest" }).sort).toBe("new");
+    expect(libraryQuery({ kind: "weird", sort: "weird", from: "dün", to: "2026-1-1", uploads: "0", q: ["a", "b"], series: " " })).toEqual({ kind: "all", sort: "new" });
+    expect(libraryQuery({ q: "x".repeat(900) }).q).toHaveLength(500);
+  });
+
+  it("kuyruk ve bitmemiş durum süzgeçleri eski listeyi açar", () => {
+    expect(wantsLegacyVideoList({ queue: "failed" })).toBe(true);
+    expect(wantsLegacyVideoList({ status: "error" })).toBe(true);
+    expect(wantsLegacyVideoList({ status: "completed" })).toBe(false);
+    expect(wantsLegacyVideoList({ status: "done" })).toBe(false);
+    expect(wantsLegacyVideoList({ series: "Bilim" })).toBe(false);
+  });
+
+  it("adres sorgusu varsayılanları ve imleci yazmaz", () => {
+    expect(libraryParams({ kind: "all", sort: "new", cursor: "x" }).toString()).toBe("");
+    expect(Object.fromEntries(libraryParams({ kind: "video", q: "ay", project: "none", character: "c", style: "ink", series: "-", from: "2026-12-01", to: "2026-12-02", sort: "old", uploads: true, views: true })))
+      .toEqual({ kind: "video", q: "ay", project: "none", character: "c", style: "ink", series: "-", from: "2026-12-01", to: "2026-12-02", sort: "old", uploads: "1", views: "1" });
+    expect(libraryParams({}).toString()).toBe("");
+  });
+
+  const rows = [
+    { uid: "b", at: "2026-12-02", title: "Çay" },
+    { uid: "a", at: "2026-12-02", title: "ayva" },
+    { uid: "c", at: "2026-12-01", title: "Ayva" },
+    { uid: "d", at: "2026-12-03", title: "Zeytin" },
+  ];
+
+  it("yeni, eski ve ada göre sıralar; eşitlikte kimlik", () => {
+    const order = (sort: "new" | "old" | "name") => [...rows].sort((a, b) => compareRows(sort, a, b)).map((row) => row.uid);
+    expect(order("new")).toEqual(["d", "a", "b", "c"]);
+    expect(order("old")).toEqual(["c", "a", "b", "d"]);
+    expect(order("name")).toEqual(["a", "c", "b", "d"]);
+    expect(cursorOf("name", rows[0]!)).toBe("Çay:b");
+    expect(cursorOf("new", rows[0]!)).toBe("2026-12-02:b");
+  });
+
+  it("imleçle sayfalar; bozuk ya da kaybolmuş imleç baştan ya da sonraki addan sürer", () => {
+    const first = pageRows(rows, "new", undefined, 2);
+    expect(first).toEqual({ rows: [rows[3], rows[1]], next: "2026-12-02:a", total: 4 });
+    expect(pageRows(rows, "new", first.next!, 2)).toEqual({ rows: [rows[0], rows[2]], next: null, total: 4 });
+    expect(pageRows(rows, "new", "bozuk", 2).rows[0]).toBe(rows[3]);
+    expect(pageRows(rows, "new", "2000-01-01:z", 2).rows).toEqual([]);
+    const byName = pageRows(rows, "name", undefined, 1);
+    expect(byName.next).toBe("ayva:a");
+    expect(pageRows(rows, "name", byName.next!, 1).rows).toEqual([rows[2]]);
+    // Silinmiş satırın imleci: aynı addan sonrakine geçilir.
+    expect(pageRows(rows, "name", "Ayva:yok", 5).rows.map((row) => row.uid)).toEqual(["b", "d"]);
+    expect(pageRows(rows, "name", "Zzz:yok", 5).rows).toEqual([]);
+    expect(pageRows(rows, "old", undefined).rows).toHaveLength(4);
+  });
+
+  it("tarihsiz ve adsız satırlarla da imleç ilerler (eski banka karakteri: tarih yok)", () => {
+    const loose = [
+      ...Array.from({ length: 5 }, (_, i) => ({ uid: `character~b${i}`, at: "", title: "" })),
+      ...Array.from({ length: 3 }, (_, i) => ({ uid: `item${i}`, at: `2026-12-0${i + 1}`, title: `Çıktı ${i}` })),
+    ];
+    for (const sort of ["new", "old", "name"] as const) {
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 10; page++) {
+        const result = pageRows(loose, sort, cursor, 3);
+        seen.push(...result.rows.map((row) => row.uid));
+        if (!result.next) break;
+        cursor = result.next;
+      }
+      expect(seen.toSorted()).toEqual(loose.map((row) => row.uid).toSorted());
+    }
+    expect(cursorOf("new", { uid: "character~b0", at: "", title: "" })).toBe(":character~b0");
+  });
+
+  it("Türkçe harfleri aramada eşler", () => {
+    expect(searchText("IŞIK Işık")).toBe("işik işik");
+  });
+});

@@ -7,7 +7,8 @@ import { TikSimgesi } from "./icons";
 import { Menu, type MenuItem } from "./menu";
 import { setGalleryDrag, type RefItem } from "./reference-drop";
 
-export interface OutputItem { id: string; title: string; sub: string; href: string; image?: string }
+/** `contain`: resim kırpılmadan sığdırılır (oyun varlığı, çizim); `placeholder`: resmi olmayan çıktının yerine yazı (F24). */
+export interface OutputItem { id: string; title: string; sub: string; href: string; image?: string; contain?: boolean; placeholder?: string }
 
 /** Bitmiş bir çıktı. Resim sonucu açar; seçim kutusu Boşluk ile de çalışır, Shift basılıysa aralık seçimi için extend gelir. */
 export function CiktiKarti({ item, selectable = false, selected = false, onSelect, menu, part, drag }: {
@@ -26,7 +27,8 @@ export function CiktiKarti({ item, selectable = false, selected = false, onSelec
       {/* Seçili kartın kenarı 2 px görünür ama yerleşimi oynatmaz. */}
       {selected && <span aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 rounded-[15px] border border-kit-accent" />}
       <Link href={item.href} aria-label={t("common.output.open", { name: item.title })} onDragStart={drag ? (event) => setGalleryDrag(event, drag) : undefined} className="kit-focus block h-[200px] overflow-hidden rounded-t-[15px] bg-kit-field -outline-offset-2!">
-        {item.image && <img src={item.image} alt="" loading="lazy" className="size-full object-cover" />}
+        {item.image ? <img src={item.image} alt="" loading="lazy" className={`size-full ${item.contain ? "object-contain p-2" : "object-cover"}`} />
+          : item.placeholder && <span className="flex size-full items-center justify-center text-kit-small text-kit-soft">{item.placeholder}</span>}
       </Link>
       {selectable && (
         <button type="button" aria-pressed={selected} aria-label={t("common.output.pick", { name: item.title })} onClick={(event) => onSelect?.(item.id, event.shiftKey)} className="kit-focus absolute top-2 left-2 z-10 size-11 cursor-pointer rounded-xl p-2">

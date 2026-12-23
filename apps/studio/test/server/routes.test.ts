@@ -39,6 +39,7 @@ it("keeps every configured legacy redirect temporary and single-step", async () 
     "/tools": "/create",
     "/tools/model3d/:projectId/:workId": "/projects/:projectId/works/:workId?detail=1",
     "/tools/:kind": "/create/:kind",
+    "/videos": "/library?kind=video",
     "/create/photo": "/?tool=photo",
     "/tools/photo": "/?tool=photo",
     "/episodes/new": "/?tool=video",
@@ -60,7 +61,7 @@ it("keeps every configured legacy redirect temporary and single-step", async () 
     "/settings": "/settings/connections",
   });
   expect(redirects.filter((rule) => rule.source === "/").flatMap((rule) => rule.has?.map(({ key }) => key))).toEqual(["series", "q", "queue", "page"]);
-  expect(redirects.filter((rule) => rule.source === "/").every((rule) => rule.destination === "/library?kind=video&view=productions")).toBe(true);
+  expect(redirects.filter((rule) => rule.source === "/").every((rule) => rule.destination === "/library?kind=video")).toBe(true);
   expect(redirects.filter((rule) => rule.source === "/episodes/new" && rule.has)
     .map((rule) => rule.destination)).toEqual(Array.from({ length: 4 }, () => ["/create/video?kind=topic", "/create/video"]).flat());
   const rewrites = await config.rewrites!();

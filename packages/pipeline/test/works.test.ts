@@ -6,7 +6,7 @@ import { formatText, isLocalizedError, WORK_KINDS_BY_ID } from "@ys/core";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 import { GATES, STAGES, type EpisodeState } from "../src/state.ts";
 import { summarizeEpisode } from "../src/summaries.ts";
-import { addGalleryItem, deleteGalleryItem, deleteProject, getInboxProject, isAutoVideoProject, listGallery, migrateEpisodes, projectDeleteImpact, projectOverview, ProjectRepo, projectPrefixes, projectSummaries, queryGallery, referenceGallery, renameGalleryItem, GALLERY_TITLE_MAX, runWork, updateGalleryItem, workStatus, type ProjectSummariesOptions, type WorkState } from "../src/works.ts";
+import { addGalleryItem, deleteGalleryItem, deleteProject, getInboxProject, isAutoVideoProject, galleryEntries, listGallery, migrateEpisodes, readGalleryItems, projectDeleteImpact, projectOverview, ProjectRepo, projectPrefixes, projectSummaries, queryGallery, referenceGallery, renameGalleryItem, GALLERY_TITLE_MAX, runWork, updateGalleryItem, workStatus, type ProjectSummariesOptions, type WorkState } from "../src/works.ts";
 import { updateLinks } from "../src/members.ts";
 
 class FakeStore {
@@ -426,6 +426,13 @@ describe("gallery helpers", () => {
     expect(pastEnd.characterIds).toContain("c4");
     expect(pastEnd.styles).toContain("velvet");
 
+    // Kütüphane: sıralı satırlar kayıt okumadan gelir; kayıtlar istenen sırayla okunur, geçersiz ve olmayan kimlik atlanır.
+    s.itemReads = 0;
+    const rows = await galleryEntries(s, { sourceProjectId: "p1", sort: "name" });
+    expect(rows.entries.map((row) => row.name)).toEqual(["First", "Fourth", "Second"]);
+    expect(rows.styles).toEqual(["ink", "noir", "velvet"]);
+    expect(s.itemReads).toBe(0);
+    expect((await readGalleryItems(s, [third.id, "kotu", globalThis.crypto.randomUUID(), first.id])).map((item) => item.id)).toEqual([third.id, first.id]);
     const modified = { ...indexed, items: indexed.items.map((row) => row.id === second.id ? { ...row, status: "waiting" } : row) };
     await s.put("gallery/index.json", new TextEncoder().encode(JSON.stringify(modified)));
     expect((await queryGallery(s, { status: "completed", limit: 10 })).total).toBe(3);
