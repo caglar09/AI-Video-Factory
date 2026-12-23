@@ -234,8 +234,14 @@ describe("DoneStop: son kontrol", () => {
 
   it("zaman çizelgesi ve render aralıkları yoksa otomatik denetim istemez", async () => {
     const actions = okAct();
-    await show(makeData(state({ render, timeline: undefined })), { act: actions });
+    await show(makeData(state({ render })), { act: actions });
     expect(actions).not.toHaveBeenCalled();
+  });
+
+  it("eski render zaman çizelgesi varsa denetim ister", async () => {
+    const actions = okAct();
+    await show({ ...makeData(state({ render })), hasAuditTimeline: true }, { act: actions });
+    expect(actions).toHaveBeenCalledExactlyOnceWith({ type: "audit-render" });
   });
 
   it("kaydı olmayan videoda denetimi bir kez kendisi başlatır; işin durumunu yazar", async () => {

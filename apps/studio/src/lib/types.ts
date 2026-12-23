@@ -34,6 +34,7 @@ export interface CastCards {
 }
 
 export interface EpisodeResponse {
+  hasAuditTimeline?: boolean;
   sourceRevision?: string;
   outputVersions?: { main?: string; short?: string };
   revision?: string;
