@@ -1,7 +1,14 @@
-import { GalleryItem, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, trText, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId } from "@ys/core";
+import { attemptsKey, openAttempts } from "./attempts.ts";
+import { observeAttempts } from "./attempt-events.ts";
+import { costRequestOf } from "./cost-approval.ts";
+import { CostApprovalRequiredError } from "@ys/media-gateway";
+import { formatUsd, GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, stylePackOf, trText, usd, VideoProjectDefaultsPatch, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type CostRequest, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId, type VideoProjectDefaults } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
+import { customStyleIdOf, STYLE_CUSTOM } from "@ys/core/styles";
+import { deleteEpisode } from "./actions.ts";
 import { STALL_AFTER_MS } from "./estimate.ts";
 import { acquireLock, acquireLockForKey, liveLock } from "./lock.ts";
+import { grantsMembership, INBOX_PROJECT_ID, isAutoVideoProject, isShownProject, isItemMember, isWorkMember, membershipIndex, readMembers, readProjectRecords, withMembershipLock, type Members } from "./members.ts";
 import type { WorkActivityEntry } from "./state.ts";
 import { summaryStatus, type EpisodeSummary } from "./summaries.ts";
 import { appendWorkActivity, gateMsg, stageMsg } from "./work-activity.ts";
@@ -17,16 +24,47 @@ function validateId(id: string): void {
   if (typeof id !== "string" || !ID_PATTERN.test(id)) throw new LocalizedError(msg("err.work.invalidId", { id: String(id) }));
 }
 
-export type ProjectKind = "auto-video" | "standard";
+export { isAutoVideoProject };
+
+/** `inbox`: projesiz üretimlerin durduğu tek sistem projesi (`projects/projesiz`). */
+export type ProjectKind = "auto-video" | "standard" | "inbox";
 
 export interface Project {
   id: string;
   name: string;
   createdAt: string;
   kind?: ProjectKind;
+  defaults?: VideoProjectDefaults;
   defaultStylePackId?: string;
   defaultCharacterIds?: string[];
+  /** Kapak resmi: projenin üyesi bir galeri resminin kimliği. Yoksa ya da artık üye değilse kart son resimlerin kolajını gösterir. */
+  cover?: string;
+  /** Kip seçilerek silindi: listelerde görünmez, kalan dosyaları yerinde durur. */
+  deletedAt?: string;
 }
+
+/**
+ * Projenin varsayılanları, alan alan denetlenmiş: elle düzenlenmiş ya da yedekten dönmüş kayıttaki bozuk alan yok
+ * sayılır, ötekiler geçerli kalır. Yazarken bozuk değer zaten reddedilir (`PATCH /api/projects/<id>`).
+ */
+export function projectDefaults(project: Project | null | undefined) {
+  const saved = (project?.defaults ?? {}) as Record<string, unknown>;
+  const { lang, voiceId, aspect, look } = VideoProjectDefaultsPatch.shape;
+  const characterIds: unknown = project?.defaultCharacterIds;
+  const customStyleId = customStyleIdOf(project?.defaultStylePackId);
+  return {
+    lang: lang.safeParse(saved.lang).data,
+    voiceId: voiceId.safeParse(saved.voiceId).data,
+    aspect: aspect.safeParse(saved.aspect).data,
+    look: look.safeParse(saved.look).data,
+    stylePack: customStyleId ? STYLE_CUSTOM : stylePackOf(project?.defaultStylePackId)?.id,
+    ...(customStyleId ? { customStyleId } : {}),
+    characterIds: Array.isArray(characterIds) ? characterIds.filter((id): id is string => typeof id === "string" && ID_PATTERN.test(id)) : undefined,
+  };
+}
+
+/** Kullanıcıya gösterilen proje: sistem projesi ve silinmişler listelenmez. */
+export const isListedProject = (project: Project): boolean => grantsMembership(project);
 
 const projectMigrationKey = "projects/.migrations/phase7.json";
 const projectMigrationLockKey = "projects/.migrations/phase7.lock";
@@ -66,17 +104,23 @@ export interface WorkState {
   input: Record<string, unknown>;
   done: Record<string, string>;
   approved: Record<string, string>;
+  /** Onay kapısı ya da "cost" (harcama onayı; yeni bir kapı değildir). */
   waitingFor?: string;
+  /** Sorulan ve henüz onaylanmamış tutar; onay `input.costApproval` olarak yazılır. */
+  costRequest?: CostRequest;
   /** Çalışmakta olan aşama (çökmüş/takılmış işi tanımak için; bitince veya durunca temizlenir). */
   activeStage?: string;
   /** İşin son canlılık kaydı (takılma eşiği kontrolü). */
   heartbeatAt?: string;
+  stoppedAt?: string;
   lastError?: WorkError;
   /** Son günlük satırları (en yeni sonda, en çok 400). */
   activity?: WorkActivityEntry[];
   stats: Record<string, number>;
   items?: GameAssetItemState[];
   paidImageCostMicroUsd?: number;
+  /** Toplamda fiyatı bilinmeyen harcama var: tutar "$0" diye gösterilmez. */
+  priceKnown?: false;
 }
 
 export const projectPrefixes = (id: string): string[] => {
@@ -102,10 +146,11 @@ export class ProjectRepo {
     return project;
   }
 
-  async update(id: string, patch: { name?: string; kind?: ProjectKind | null; defaultStylePackId?: string | null; defaultCharacterIds?: string[] }): Promise<Project | null> {
+  async update(id: string, patch: { name?: string; kind?: ProjectKind | null; defaultStylePackId?: string | null; defaultCharacterIds?: string[]; defaults?: VideoProjectDefaults; cover?: string | null }): Promise<Project | null> {
     validateId(id);
     const current = await this.get(id);
     if (!current) return null;
+    if (current.kind === "inbox" && (patch.name !== undefined || patch.kind !== undefined)) throw new LocalizedError(msg("err.project.inbox"));
     const name = patch.name !== undefined ? patch.name.trim() : current.name;
     if (!name) throw new LocalizedError(msg("api.project.name"));
     const kind = patch.kind === null ? undefined : patch.kind ?? current.kind;
@@ -114,7 +159,9 @@ export class ProjectRepo {
       name,
       ...(patch.kind === null ? { kind: undefined } : kind ? { kind } : {}),
       ...(patch.defaultStylePackId !== undefined ? patch.defaultStylePackId ? { defaultStylePackId: patch.defaultStylePackId } : { defaultStylePackId: undefined } : {}),
+      ...(patch.defaults !== undefined ? { defaults: { ...current.defaults, ...patch.defaults } } : {}),
       ...(patch.defaultCharacterIds !== undefined ? { defaultCharacterIds: patch.defaultCharacterIds } : {}),
+      ...(patch.cover !== undefined ? { cover: patch.cover ?? undefined } : {}),
     };
     await putJson(this.store, projectKey(id), next);
     return next;
@@ -134,7 +181,9 @@ export class ProjectRepo {
   async createWork(projectId: string, kind: WorkKindId, input: Record<string, unknown> = {}): Promise<WorkState> {
     validateId(projectId);
     if (!WORK_KINDS.includes(kind)) throw new LocalizedError(msg("err.work.unknownKind", { kind: String(kind) }));
-    if (!(await this.get(projectId))) throw new LocalizedError(msg("err.work.projectMissing", { id: projectId }));
+    // Sistem projesi ilk projesiz üretimde açılır (API, CLI ve MCP aynı yoldan geçer).
+    const project = projectId === INBOX_PROJECT_ID ? await getInboxProject(this.store) : await this.get(projectId);
+    if (!project || project.deletedAt) throw new LocalizedError(msg("err.work.projectMissing", { id: projectId }));
     if (kind === "video") {
       const parsed = VideoWorkInput.safeParse(input);
       if (!parsed.success) throw new LocalizedError(msg("err.video.workInput"));
@@ -171,21 +220,23 @@ export class ProjectRepo {
     return works.filter((work): work is WorkState => work !== null).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  async delete(id: string): Promise<number> {
-    return deleteProject(this.store, id);
+  async delete(id: string, mode: ProjectDeleteMode, opts?: DeleteProjectOptions): Promise<ProjectDeleteResult> {
+    return deleteProject(this.store, id, mode, opts);
   }
 }
 
-async function findOrCreateGeneralProject(store: AssetStore): Promise<Project> {
+/**
+ * Projesiz üretimlerin sistem projesi; ilk projesiz üretimde oluşur. "Yalnız yoksa yaz" atomik olduğu için
+ * aynı anda gelen ilk istekler de aynı kaydı alır.
+ */
+export async function getInboxProject(store: AssetStore): Promise<Project> {
   const repo = new ProjectRepo(store);
-  return (await repo.list()).find((project) => project.name.trim().toLocaleLowerCase("tr") === "genel") ?? repo.create("Genel");
-}
-
-/** Varsayılan projeyi aynı kilitle oluşturur; eşzamanlı episode istekleri aynı projeyi alır. */
-export async function getOrCreateGeneralProject(store: AssetStore): Promise<Project> {
-  const release = await acquireLockForKey(store, projectMigrationLockId, projectMigrationLockKey);
-  try { return await findOrCreateGeneralProject(store); }
-  finally { await release(); }
+  const existing = await repo.get(INBOX_PROJECT_ID);
+  if (existing) return existing;
+  if (!store.compareAndSwap) throw new LocalizedError(msg("err.lock.unsupported"));
+  const project: Project = { id: INBOX_PROJECT_ID, name: "Projesiz", createdAt: new Date().toISOString(), kind: "inbox" };
+  await store.compareAndSwap(projectKey(INBOX_PROJECT_ID), null, new TextEncoder().encode(JSON.stringify(project)), "application/json");
+  return (await repo.get(INBOX_PROJECT_ID))!;
 }
 
 /** Projesiz eski videolara yalnız work meta kaydı ekler; bölüm dosyalarına dokunmaz. */
@@ -229,7 +280,7 @@ async function migrateEpisodesUnlocked(store: AssetStore, options: { dryRun?: bo
       : undefined;
     if (defaultProjectId && await repo.get(defaultProjectId) &&
       (await store.list(`projects/${defaultProjectId}/`)).filter((key) => key !== projectKey(defaultProjectId)).length === 0 &&
-      (await listGallery(store, { projectId: defaultProjectId })).length === 0) {
+      (await listGallery(store, { sourceProjectId: defaultProjectId })).length === 0) {
       await store.delete(projectKey(defaultProjectId));
       result.removedDefault = true;
     }
@@ -244,7 +295,7 @@ async function migrateEpisodesUnlocked(store: AssetStore, options: { dryRun?: bo
   const linkedIds = new Set(projectWorks.flatMap(([, works]) => works.filter((work) => work.kind === "video").map((work) => work.input.episodeId).filter((id): id is string => typeof id === "string")));
   const unlinked = episodes.map((key) => key.split("/")[1]!).filter((id) => !linkedIds.has(id));
   const locks = await Promise.all(unlinked.map((id) => migrationEpisodeLock(store, id)));
-  result.createdDefault = !projects.some((project) => project.name.trim().toLocaleLowerCase("tr") === "genel");
+  result.createdDefault = !projects.some((project) => project.id === INBOX_PROJECT_ID);
   result.linkedEpisodes = unlinked.filter((_, index) => !locks[index]).length;
   result.skippedEpisodeIds = unlinked.filter((_, index) => Boolean(locks[index]));
   result.skippedEpisodes = result.skippedEpisodeIds.length;
@@ -254,15 +305,19 @@ async function migrateEpisodesUnlocked(store: AssetStore, options: { dryRun?: bo
   result.linkedEpisodes = 0;
   result.skippedEpisodes = 0;
   result.skippedEpisodeIds = [];
+  // Geri alma yalnız bu aracın açtığı varsayılan projeyi siler: önceki bir uygulama "Genel"i açtıysa kayıt onda kalır,
+  // elle açılmış bir proje ise asla sahiplenilmez.
+  const defaultId = manifest.createdDefaultIntent ? manifest.createdDefaultProjectId
+    : result.createdDefault ? INBOX_PROJECT_ID : manifest.createdDefaultProjectId;
   const nextManifest: ProjectMigrationRecord = {
     addedWorks: [...manifest.addedWorks],
     markedProjects: [...manifest.markedProjects],
-    ...(manifest.createdDefaultProjectId ? { createdDefaultProjectId: manifest.createdDefaultProjectId } : {}),
+    ...(defaultId ? { createdDefaultProjectId: defaultId } : {}),
     ...(result.createdDefault || manifest.createdDefaultIntent ? { createdDefaultIntent: true } : {}),
   };
   await putJson(store, projectMigrationKey, nextManifest);
-  const general = projects.find((project) => project.name.trim().toLocaleLowerCase("tr") === "genel") ?? await repo.create("Genel");
-  nextManifest.createdDefaultProjectId ??= general.id;
+  const inbox = await getInboxProject(store);
+  nextManifest.createdDefaultProjectId ??= inbox.id;
   await putJson(store, projectMigrationKey, nextManifest);
   for (const projectId of toMark) {
     if (!nextManifest.markedProjects.includes(projectId)) nextManifest.markedProjects.push(projectId);
@@ -279,10 +334,10 @@ async function migrateEpisodesUnlocked(store: AssetStore, options: { dryRun?: bo
     try {
       release = await acquireLock(store, episodeId);
       const work: WorkState = {
-        id: randomId(), projectId: general.id, kind: "video", createdAt: new Date().toISOString(),
+        id: randomId(), projectId: inbox.id, kind: "video", createdAt: new Date().toISOString(),
         input: { episodeId, migration: "phase7", projectCreatedForEpisode: false }, done: {}, approved: {}, stats: {},
       };
-      nextManifest.addedWorks.push({ projectId: general.id, workId: work.id });
+      nextManifest.addedWorks.push({ projectId: inbox.id, workId: work.id });
       await putJson(store, projectMigrationKey, nextManifest);
       await repo.saveWork(work);
       result.linkedEpisodes++;
@@ -299,33 +354,16 @@ async function migrateEpisodesUnlocked(store: AssetStore, options: { dryRun?: bo
   return result;
 }
 
-export async function deleteProject(store: AssetStore, id: string): Promise<number> {
-  validateId(id);
-  let count = 0;
-  const galleryItems = (await readGalleryIndex(store)).items.filter((item) => item.projectId === id);
-  for (const item of galleryItems) if (await deleteGalleryItem(store, item.id)) count++;
-  const prefix = projectPrefixes(id)[0]!;
-  const keys = await store.list(prefix);
-  const metadata = projectKey(id);
-  for (const key of keys) {
-    if (key !== metadata) {
-      await store.delete(key);
-      count++;
-    }
-  }
-  if (keys.includes(metadata)) {
-    await store.delete(metadata);
-    count++;
-  }
-  return count;
-}
-
 export type GalleryInput = Omit<GalleryItem, "id" | "key" | "bytes" | "createdAt">;
 
 export interface GalleryIndexItem {
   id: string;
   kind: WorkKindId;
   projectId: string;
+  workId: string;
+  media: GalleryMedia;
+  /** Ada göre sıralama için: başlık, yoksa istem. */
+  name: string;
   characterIds: string[];
   style?: string;
   status: string;
@@ -342,7 +380,14 @@ export interface GalleryIndex {
 export interface GalleryFilter {
   kind?: WorkKindId;
   kinds?: readonly WorkKindId[];
+  /** Üyeliğe göre süzer; "projesiz" kimliği `projectless` ile aynıdır. */
   projectId?: string;
+  /** Hiçbir projeye üye olmayan çıktılar. */
+  projectless?: boolean;
+  /** Kaydın üretildiği klasör. İşin kendi çıktısını arayan kod bunu kullanır: projeden çıkarmak onu etkilemez. */
+  sourceProjectId?: string;
+  workId?: string;
+  sort?: "new" | "old" | "name";
   characterId?: string;
   stylePack?: string;
   status?: string;
@@ -363,7 +408,7 @@ export interface GalleryPage {
 }
 
 const GALLERY_INDEX_KEY = "gallery/index.json";
-const GALLERY_INDEX_VERSION = 1;
+const GALLERY_INDEX_VERSION = 2;
 const GALLERY_INDEX_RETRIES = 25;
 const galleryJson = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
@@ -376,6 +421,9 @@ function galleryIndexItem(item: GalleryItem): GalleryIndexItem {
     id: item.id,
     kind: item.source.kind,
     projectId: item.source.projectId,
+    workId: item.source.workId,
+    media: item.media,
+    name: (item.title ?? item.prompt ?? "").trim().slice(0, 200),
     characterIds: item.characterIds,
     ...(item.stylePack ? { style: item.stylePack } : {}),
     status: "completed",
@@ -390,7 +438,8 @@ function validGalleryIndexItem(value: unknown): value is GalleryIndexItem {
   const item = value as Partial<GalleryIndexItem>;
   return typeof item.id === "string" && GALLERY_ITEM_ID.test(item.id) &&
     typeof item.kind === "string" && WORK_KINDS.includes(item.kind as WorkKindId) &&
-    typeof item.projectId === "string" && Array.isArray(item.characterIds) && item.characterIds.every((id) => typeof id === "string") &&
+    typeof item.projectId === "string" && typeof item.workId === "string" && GalleryMedia.safeParse(item.media).success &&
+    typeof item.name === "string" && Array.isArray(item.characterIds) && item.characterIds.every((id) => typeof id === "string") &&
     (item.style === undefined || typeof item.style === "string") && typeof item.status === "string" &&
     typeof item.createdAt === "string" && (item.title === undefined || typeof item.title === "string") && typeof item.searchText === "string";
 }
@@ -479,6 +528,21 @@ export async function updateGalleryItem(store: AssetStore, value: GalleryItem): 
   await mutateGalleryIndex(store, (index) => upsertGalleryIndexItem(index, galleryIndexItem(item)));
 }
 
+/** Çıktının adını değiştirir (Stüdyo kartının "Adını değiştir" seçeneği). Boş ad reddedilir, ad en çok 120 karakter. */
+export async function renameGalleryItem(store: AssetStore, id: string, title: string): Promise<GalleryItem> {
+  if (!GALLERY_ITEM_ID.test(id)) throw new LocalizedError(msg("err.gallery.notFound", { id }));
+  const name = title.trim().slice(0, GALLERY_TITLE_MAX);
+  if (!name) throw new LocalizedError(msg("err.gallery.titleEmpty"));
+  const parsed = GalleryItem.safeParse(await getJson<unknown>(store, `gallery/items/${id}.json`).catch(() => null));
+  if (!parsed.success) throw new LocalizedError(msg("err.gallery.notFound", { id }));
+  const item = { ...parsed.data, title: name };
+  await updateGalleryItem(store, item);
+  return item;
+}
+
+/** Çıktı adının üst sınırı. */
+export const GALLERY_TITLE_MAX = 120;
+
 export async function addGalleryItem(store: AssetStore, bytes: Uint8Array, meta: GalleryInput): Promise<GalleryItem> {
   validateId(meta.source.projectId);
   validateId(meta.source.workId);
@@ -498,14 +562,34 @@ export async function addGalleryItem(store: AssetStore, bytes: Uint8Array, meta:
   return item;
 }
 
-export async function queryGallery(store: AssetStore, filter: GalleryFilter = {}): Promise<GalleryPage> {
-  if (filter.projectId) validateId(filter.projectId);
+const memberOf = (entry: GalleryIndexItem) => ({ id: entry.id, source: { projectId: entry.projectId, workId: entry.workId } });
+
+async function scopedGalleryItems(store: AssetStore, items: GalleryIndexItem[], filter: GalleryFilter): Promise<GalleryIndexItem[]> {
+  const own = items.filter((item) =>
+    (!filter.sourceProjectId || item.projectId === filter.sourceProjectId) &&
+    (!filter.workId || item.workId === filter.workId));
+  if (filter.projectless || filter.projectId === INBOX_PROJECT_ID) {
+    const index = await membershipIndex(store);
+    return own.filter((item) => index.itemProjects(memberOf(item)).length === 0);
+  }
+  if (!filter.projectId) return own;
+  const project = await getJson<Project>(store, projectKey(filter.projectId)) ?? { id: filter.projectId };
+  const members = await readMembers(store, filter.projectId);
+  return own.filter((item) => isItemMember(project, members, memberOf(item)));
+}
+
+/**
+ * Süzgece uyan indeks satırları, sıralı ve kayıt okumadan (Kütüphane bunları videolar ve karakterlerle kendisi
+ * birleştirir, kaydı yalnız gösterdiği sayfa için okur). Seçenek listeleri süzgeçten önceki kümeden çıkar.
+ */
+export async function galleryEntries(store: AssetStore, filter: GalleryFilter = {}): Promise<{ entries: GalleryIndexItem[]; characterIds: string[]; styles: string[] }> {
+  for (const id of [filter.projectId, filter.sourceProjectId, filter.workId]) if (id) validateId(id);
   const index = await readGalleryIndex(store);
-  const scoped = index.items.filter((item) => !filter.projectId || item.projectId === filter.projectId);
+  const scoped = await scopedGalleryItems(store, index.items, filter);
   const characterIds = [...new Set(scoped.flatMap((item) => item.characterIds))].sort();
   const styles = [...new Set(scoped.flatMap((item) => item.style ? [item.style] : []))].sort();
   const query = filter.q ? normalizedSearch(filter.q.trim()) : undefined;
-  const matching = scoped.filter((item) =>
+  const entries = scoped.filter((item) =>
     (!filter.kind || item.kind === filter.kind) &&
     (!filter.kinds || filter.kinds.includes(item.kind)) &&
     (!filter.characterId || item.characterIds.includes(filter.characterId)) &&
@@ -514,19 +598,39 @@ export async function queryGallery(store: AssetStore, filter: GalleryFilter = {}
     (!filter.from || item.createdAt >= filter.from) &&
     (!filter.to || item.createdAt.slice(0, 10) <= filter.to) &&
     (!query || item.searchText.includes(query))
-  ).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  ).sort((a, b) => {
+    if (filter.sort === "old") return a.createdAt.localeCompare(b.createdAt);
+    return (filter.sort === "name" ? a.name.localeCompare(b.name, "tr") : 0) || b.createdAt.localeCompare(a.createdAt);
+  });
+  return { entries, characterIds, styles };
+}
+
+/** Verilen kimliklerin galeri kayıtları, aynı sırayla; okunamayan ya da kimliği uymayan kayıt atlanır. */
+export async function readGalleryItems(store: AssetStore, ids: readonly string[]): Promise<GalleryItem[]> {
+  const records = await Promise.all(ids.map((id) => !GALLERY_ITEM_ID.test(id) ? null : getJson<unknown>(store, `gallery/items/${id}.json`).then((value) => {
+    const parsed = GalleryItem.safeParse(value);
+    return parsed.success && parsed.data.id === id ? parsed.data : null;
+  }).catch(() => null)));
+  return records.filter((item): item is GalleryItem => item !== null);
+}
+
+export async function queryGallery(store: AssetStore, filter: GalleryFilter = {}): Promise<GalleryPage> {
+  const { entries, characterIds, styles } = await galleryEntries(store, filter);
   const offset = Math.max(0, Math.floor(filter.offset ?? 0));
   const limit = filter.limit === undefined ? 24 : Math.max(1, Math.floor(filter.limit));
-  const selected = matching.slice(offset, offset + limit);
-  const records = await Promise.all(selected.map((entry) => getJson<unknown>(store, `gallery/items/${entry.id}.json`).then((value) => {
-    const parsed = GalleryItem.safeParse(value);
-    return parsed.success && parsed.data.id === entry.id ? parsed.data : null;
-  }).catch(() => null)));
-  return { items: records.filter((item): item is GalleryItem => item !== null), total: matching.length, offset, limit, characterIds, styles };
+  const items = await readGalleryItems(store, entries.slice(offset, offset + limit).map((entry) => entry.id));
+  return { items, total: entries.length, offset, limit, characterIds, styles };
 }
 
 export async function listGallery(store: AssetStore, filter: GalleryFilter = {}): Promise<GalleryItem[]> {
   return (await queryGallery(store, { ...filter, limit: filter.limit ?? Number.MAX_SAFE_INTEGER })).items;
+}
+
+/** İşin referans seçebileceği çıktılar: projesinde görünenler ve kendi klasöründekiler. Projesiz iş hepsinden seçer. */
+export async function referenceGallery(store: AssetStore, projectId: string): Promise<GalleryItem[]> {
+  if (projectId === INBOX_PROJECT_ID) return listGallery(store);
+  const [own, linked] = await Promise.all([listGallery(store, { sourceProjectId: projectId }), listGallery(store, { projectId })]);
+  return [...own, ...linked];
 }
 
 export type WorkStatusId = "draft" | "running" | "waiting" | "error" | "stalled" | "done";
@@ -582,13 +686,6 @@ export function workStatus(
   return next ? { status: "draft", stage: next } : { status: "done" };
 }
 
-/** Video ön ayarının açtığı gizli otomatik proje mi (eski kayıtlar work üzerinden tanınır). */
-export function isAutoVideoProject(project: Project, works: readonly WorkState[]): boolean {
-  if (project.kind === "auto-video") return true;
-  if (project.kind === "standard") return false;
-  return works.length > 0 && works.every((work) => work.kind === "video" && work.input.projectCreatedForEpisode === true);
-}
-
 export interface ProjectKindCounts {
   works: number;
   outputs: number;
@@ -598,8 +695,24 @@ export interface ProjectKindCounts {
   done: number;
 }
 
+/** Proje kartındaki resim: galeri resmi (`id`) ya da videonun küçük resmi (`episodeId`). `key` dosyanın depo anahtarıdır. */
+export interface ProjectImage {
+  key: string;
+  id?: string;
+  episodeId?: string;
+  title?: string;
+}
+
+/** Proje kartının kolajı en yeni bu kadar resimden kurulur (plan F22 adım 1). */
+export const PROJECT_IMAGES = 4;
+const isPicture = (item: Pick<GalleryItem, "media">) => item.media === "image" || item.media === "svg";
+
 export interface ProjectSummary {
   project: Project;
+  /** En yeni resimler (galeri resimleri ve videoların küçük resimleri), en çok `PROJECT_IMAGES`. */
+  images: ProjectImage[];
+  /** Seçilmiş kapak; kayıttaki resim artık projede değilse yoktur ve kart kolajı gösterir. */
+  cover?: ProjectImage;
   autoVideo: boolean;
   totalWorks: number;
   totalOutputs: number;
@@ -610,7 +723,8 @@ export interface ProjectSummary {
   byKind: Record<WorkKindId, ProjectKindCounts>;
   lastOutputAt?: string;
   lastActivityAt: string;
-  cost: { mediaMicros: number; agentMicros: number; totalMicros: number };
+  /** `unpriced`: fiyatı bilinmeyen çağrı sayısı; tutarlar onları kapsamaz. */
+  cost: { mediaMicros: number; agentMicros: number; totalMicros: number; unpriced?: number };
 }
 
 export interface CostEntryLike {
@@ -620,6 +734,7 @@ export interface CostEntryLike {
   capability: Capability;
   estimateMicros: Micros;
   cacheHit: boolean;
+  priceKnown?: false;
 }
 
 export interface ProjectSummariesOptions {
@@ -628,6 +743,8 @@ export interface ProjectSummariesOptions {
   runningWorkIds?: ReadonlySet<string>;
   lockedWorkIds?: ReadonlySet<string>;
   now?: number;
+  /** Projenin klasöründeki işler; otomatik proje tanıması üyelikle gelen işlere bakmaz. Verilmezse `works`. */
+  homeWorks?: readonly WorkState[];
 }
 
 /** Tek bir projenin tür sayaçlarını, durum özetini, son çıktı tarihini ve maliyetlerini hesaplar. */
@@ -649,6 +766,7 @@ export function summarizeProject(
   let done = 0;
   let totalOutputs = 0;
   let lastOutputAt: string | undefined;
+  const pictures: (ProjectImage & { at: string })[] = [];
   const considerOutput = (at: string) => {
     if (!lastOutputAt || at > lastOutputAt) lastOutputAt = at;
   };
@@ -677,16 +795,25 @@ export function summarizeProject(
       totalOutputs++;
       considerOutput(episode.render.at);
     }
+    if (episode?.thumbnail) pictures.push({ key: episode.thumbnail, episodeId: episode.id, ...(episode.title ? { title: episode.title } : {}), at: episode.render?.at ?? episode.createdAt });
   }
 
+  // Bir karakterin birçok resmi vardır: karakter sayacı resimleri değil karakterleri sayar. Kimliği olmayan eski kayıt işine göre sayılır.
+  const characters = new Set<string>();
   for (const item of projectGallery) {
-    byKind[item.source.kind].outputs++;
+    if (item.source.kind === "character") for (const id of item.characterIds.length ? item.characterIds : [`work:${item.source.workId}`]) characters.add(id);
+    else byKind[item.source.kind].outputs++;
     totalOutputs++;
     considerOutput(item.createdAt);
+    if (isPicture(item)) pictures.push({ key: item.key, id: item.id, ...(item.title ? { title: item.title } : {}), at: item.createdAt });
   }
+  byKind.character.outputs = characters.size;
+  const images = pictures.sort((a, b) => b.at.localeCompare(a.at)).slice(0, PROJECT_IMAGES).map(({ at: _at, ...image }) => image);
+  const coverItem = project.cover ? projectGallery.find((item) => item.id === project.cover && isPicture(item)) : undefined;
 
   let mediaMicros = 0;
   let agentMicros = 0;
+  let unpriced = 0;
   for (const entry of costs) {
     if (entry.cacheHit) continue;
     const matches =
@@ -696,6 +823,7 @@ export function summarizeProject(
     if (!matches) continue;
     if (entry.capability === "llm") agentMicros += entry.estimateMicros;
     else mediaMicros += entry.estimateMicros;
+    if (entry.priceKnown === false) unpriced++;
   }
 
   const dates = [project.createdAt, ...(lastOutputAt ? [lastOutputAt] : []), ...works.map((work) => work.createdAt)];
@@ -703,7 +831,9 @@ export function summarizeProject(
 
   return {
     project,
-    autoVideo: isAutoVideoProject(project, works),
+    images,
+    ...(coverItem ? { cover: { key: coverItem.key, id: coverItem.id, ...(coverItem.title ? { title: coverItem.title } : {}) } } : {}),
+    autoVideo: isAutoVideoProject(project, opts.homeWorks ?? works),
     totalWorks: works.length,
     totalOutputs,
     running,
@@ -713,22 +843,292 @@ export function summarizeProject(
     byKind,
     ...(lastOutputAt ? { lastOutputAt } : {}),
     lastActivityAt,
-    cost: { mediaMicros, agentMicros, totalMicros: mediaMicros + agentMicros },
+    cost: { mediaMicros, agentMicros, totalMicros: mediaMicros + agentMicros, ...(unpriced ? { unpriced } : {}) },
   };
 }
 
-/** Tüm projelerin tür sayaçlarını, durum özetlerini, son çıktı tarihini ve maliyetlerini tek galeri taramasıyla toplar. */
-export async function projectSummaries(store: AssetStore, opts: ProjectSummariesOptions = {}): Promise<ProjectSummary[]> {
-  const repo = new ProjectRepo(store);
-  const [projects, gallery] = await Promise.all([repo.list(), listGallery(store)]);
-  const worksByProject = await Promise.all(projects.map((project) => repo.listWorks(project.id)));
-  const galleryByProject = new Map<string, GalleryItem[]>();
-  for (const item of gallery) {
-    const bucket = galleryByProject.get(item.source.projectId);
-    if (bucket) bucket.push(item);
-    else galleryByProject.set(item.source.projectId, [item]);
+/** Projede üyelik kuralına göre görünen işler; bağlanan işler başka projenin klasöründe durabilir. */
+export async function projectMemberWorks(store: AssetStore, project: Project): Promise<WorkState[]> {
+  const [records, members] = await Promise.all([new ProjectRepo(store).list(), readMembers(store, project.id)]);
+  return (await worksOfProjects(store, records)).flat().filter((work) => isWorkMember(project, members, work));
+}
+
+export interface ProjectOverview {
+  projects: ProjectSummary[];
+  /** Hiçbir projede görünmeyen üretimler; hiç yoksa ve sistem projesi açılmamışsa `null`. */
+  inbox: ProjectSummary | null;
+  loose: { works: WorkState[]; items: GalleryItem[] };
+}
+
+/** Proje başına okumalar aynı anda en çok bu kadar yürür; yüz projede depoya yüzlerce eşzamanlı okuma gitmez (plan F22 riskleri). */
+export const PROJECT_READS = 4;
+
+/** Sırayı koruyarak, aynı anda en çok `limit` tane çalıştırır. */
+async function inBatchesOf<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  for (let start = 0; start < items.length; start += limit) {
+    results.push(...await Promise.all(items.slice(start, start + limit).map(fn)));
   }
-  return projects.map((project, index) => summarizeProject(project, worksByProject[index]!, galleryByProject.get(project.id) ?? [], opts));
+  return results;
+}
+
+async function worksOfProjects(store: AssetStore, projects: readonly Project[]): Promise<WorkState[][]> {
+  const repo = new ProjectRepo(store);
+  return inBatchesOf(projects, PROJECT_READS, (project) => repo.listWorks(project.id));
+}
+
+/** Proje ve "Projesiz üretimler" özetlerini üyeliğe göre, tek galeri taramasıyla toplar. */
+export async function projectOverview(store: AssetStore, opts: ProjectSummariesOptions = {}): Promise<ProjectOverview> {
+  const [records, gallery] = await Promise.all([new ProjectRepo(store).list(), listGallery(store)]);
+  const homeWorks = await worksOfProjects(store, records);
+  const works = homeWorks.flat();
+  const rows = await inBatchesOf(records.map((project, index) => ({ project, index })), PROJECT_READS, async ({ project, index }) => {
+    if (!isListedProject(project)) return null;
+    const members = await readMembers(store, project.id);
+    return {
+      project,
+      home: homeWorks[index]!,
+      works: works.filter((work) => isWorkMember(project, members, work)),
+      items: gallery.filter((item) => isItemMember(project, members, item)),
+    };
+  });
+  const listed = rows.filter((row) => row !== null);
+  // Eski gizli otomatik proje listede yoktur; videosu projesizdir.
+  const visible = listed.filter((row) => isShownProject(row.project, row.home));
+  const projects = visible.map((row) => summarizeProject(row.project, row.works, row.items, { ...opts, homeWorks: row.home }));
+  const inWorks = new Set(visible.flatMap((row) => row.works));
+  const inItems = new Set(visible.flatMap((row) => row.items));
+  const looseWorks = works.filter((work) => !inWorks.has(work));
+  const looseItems = gallery.filter((item) => !inItems.has(item));
+  const record = records.find((project) => project.id === INBOX_PROJECT_ID);
+  const loose = { works: looseWorks.sort((a, b) => b.createdAt.localeCompare(a.createdAt)), items: looseItems };
+  if (!record && !looseWorks.length && !looseItems.length) return { projects, inbox: null, loose };
+  const inbox = record ?? { id: INBOX_PROJECT_ID, name: "Projesiz", createdAt: new Date(0).toISOString(), kind: "inbox" as const };
+  return { projects, inbox: summarizeProject(inbox, looseWorks, looseItems, opts), loose };
+}
+
+/** Listelenen projelerin özetleri. */
+export async function projectSummaries(store: AssetStore, opts: ProjectSummariesOptions = {}): Promise<ProjectSummary[]> {
+  return (await projectOverview(store, opts)).projects;
+}
+
+/**
+ * Projenin kapağını seçer ya da (`null`) kolaja döner. Kapak, projede görünen bir resim olmalıdır (galeri resmi ya da SVG);
+ * başka projenin ya da hiç olmayan kaydın kimliği reddedilir. Sistem projesinin ("Projesiz") kapağı yoktur.
+ */
+export async function setProjectCover(store: AssetStore, id: string, cover: string | null): Promise<Project | null> {
+  const repo = new ProjectRepo(store);
+  const project = await repo.get(id);
+  if (!project || project.deletedAt) return null;
+  if (project.kind === "inbox") throw new LocalizedError(msg("err.project.inbox"));
+  if (cover !== null) {
+    const item = GALLERY_ITEM_ID.test(cover) ? (await listGallery(store, { projectId: id })).find((entry) => entry.id === cover) : undefined;
+    if (!item || !isPicture(item)) throw new LocalizedError(msg("api.project.cover"));
+  }
+  return repo.update(id, { cover });
+}
+
+export type ProjectDeleteMode = "keep" | "with-works";
+export const PROJECT_DELETE_MODES: readonly ProjectDeleteMode[] = ["keep", "with-works"];
+export const isProjectDeleteMode = (value: unknown): value is ProjectDeleteMode => PROJECT_DELETE_MODES.includes(value as ProjectDeleteMode);
+
+/** Kilidi alınmış bölüm: `remove` siler, silmeye geçilmediyse `release` kilidi bırakır. */
+export interface EpisodeClaim {
+  remove(): Promise<void>;
+  release(): Promise<void>;
+}
+
+export interface DeleteProjectOptions {
+  /**
+   * Silinecek bölümün kilidini alır; Stüdyo, CLI ve MCP render klasörünü de temizleyen kendi yolunu verir. Bütün
+   * bölümler alınmadan hiçbiri silinmez.
+   */
+  claimEpisode?: (episodeId: string) => Promise<EpisodeClaim>;
+}
+
+export interface ProjectDeleteResult {
+  mode: ProjectDeleteMode;
+  /** `keep`: projesize geçen (ya da başka projede kalan) üretim sayısı. */
+  moved: number;
+  /** `with-works`: kalıcı silinen üretim sayısı. */
+  deleted: number;
+  /** `with-works`: başka projede ya da bir karakterde kullanıldığı için kalan üretim sayısı. */
+  kept: number;
+}
+
+interface ProjectDeletePlan {
+  /** Projede görünen işler ve çıktılar. */
+  memberWorks: WorkState[];
+  memberItems: GalleryItem[];
+  /** `with-works` ile silinecekler. */
+  works: WorkState[];
+  items: GalleryItem[];
+  episodeIds: string[];
+  /** Okunamayan karakter dosyaları; hangi görselleri kullandıkları bilinmez. */
+  unreadable: string[];
+  /** Üretim = bir iş ve çıktıları (işi silinmiş çıktılar da bir üretim sayılır). */
+  total: number;
+  kept: number;
+}
+
+const episodeOf = (work: WorkState): string | undefined =>
+  work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
+
+const GALLERY_IDS = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
+/**
+ * Karakter dosyalarında adı geçen galeri görselleri. Karakter ortak bir kayıttır ve proje silinince silinmez;
+ * görselleri gidince kartı bozulurdu, bu yüzden hiçbir kipte silinmez. Alan adlarına bakılmaz: kart yeni alan
+ * kazanınca ya da kayıt şemaya uymayınca da kullanılan görsel korunur.
+ */
+async function characterImages(store: AssetStore): Promise<{ used: Set<string>; unreadable: string[] }> {
+  const used = new Set<string>();
+  const unreadable: string[] = [];
+  const prefix = "library/characters/";
+  for (const key of (await store.list(prefix)).filter((candidate) => candidate.endsWith(".json"))) {
+    try {
+      const value: unknown = JSON.parse(new TextDecoder().decode((await store.get(key))!));
+      for (const [id] of JSON.stringify(value).matchAll(GALLERY_IDS)) used.add(id);
+    } catch {
+      unreadable.push(key.slice(prefix.length));
+    }
+  }
+  return { used, unreadable: unreadable.sort() };
+}
+
+async function planProjectDelete(store: AssetStore, project: Project): Promise<ProjectDeletePlan> {
+  const records = await readProjectRecords(store);
+  const [works, gallery, own, others] = await Promise.all([
+    worksOfProjects(store, records).then((lists) => lists.flat()),
+    listGallery(store),
+    readMembers(store, project.id),
+    Promise.all(records.filter((other) => other.id !== project.id && grantsMembership(other))
+      .map(async (other) => ({ project: other, members: await readMembers(store, other.id) }))),
+  ]);
+  const characters = await characterImages(store);
+  const memberWorks = works.filter((work) => isWorkMember(project, own, work));
+  const memberItems = gallery.filter((item) => isItemMember(project, own, item));
+  const doomedWorks = memberWorks.filter((work) => !others.some((other) => isWorkMember(other.project, other.members, work)));
+  const doomedItems = memberItems.filter((item) => !characters.used.has(item.id) && !others.some((other) => isItemMember(other.project, other.members, item)));
+  const doomed = new Set(doomedWorks);
+  const doomedItemSet = new Set(doomedItems);
+  const liveEpisodes = new Set(works.filter((work) => !doomed.has(work)).flatMap((work) => episodeOf(work) ?? []));
+  const unit = (projectId: string, workId: string) => `${projectId}/${workId}`;
+  const all = new Set([
+    ...memberWorks.map((work) => unit(work.projectId, work.id)),
+    ...memberItems.map((item) => unit(item.source.projectId, item.source.workId)),
+  ]);
+  const surviving = new Set([
+    ...memberWorks.filter((work) => !doomed.has(work)).map((work) => unit(work.projectId, work.id)),
+    ...memberItems.filter((item) => !doomedItemSet.has(item)).map((item) => unit(item.source.projectId, item.source.workId)),
+  ]);
+  return {
+    memberWorks,
+    memberItems,
+    works: doomedWorks,
+    items: doomedItems,
+    episodeIds: [...new Set(doomedWorks.flatMap((work) => episodeOf(work) ?? []))].filter((id) => !liveEpisodes.has(id)),
+    unreadable: characters.unreadable,
+    total: all.size,
+    kept: surviving.size,
+  };
+}
+
+/** Kilit hatası: çalışan iş varsa `api.busy`, bozuk kilit dosyası silmeyi engellemez. */
+function assertNotBusy(error: unknown): void {
+  const key = isLocalizedError(error) ? error.text.key : undefined;
+  if (key === "err.lock.busy" || key === "err.lock.contended") throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  if (key !== "err.lock.invalid") throw error;
+}
+
+async function claimStoredEpisode(store: AssetStore, id: string): Promise<EpisodeClaim> {
+  let release: (() => Promise<void>) | undefined;
+  try {
+    release = await acquireLock(store, id);
+  } catch (error) {
+    assertNotBusy(error);
+  }
+  return {
+    remove: async () => void await deleteEpisode(store, id, release),
+    release: async () => release?.(),
+  };
+}
+
+/** İçinde kayıt kalmamış projenin klasörünü kaldırır; proje kaydı en son silinir. */
+export async function removeEmptyProject(store: AssetStore, id: string): Promise<void> {
+  for (const key of await store.list(projectPrefixes(id)[0]!)) if (key !== projectKey(id)) await store.delete(key);
+  await store.delete(projectKey(id));
+}
+
+async function deleteWorksAndOutputs(store: AssetStore, plan: ProjectDeletePlan, opts: DeleteProjectOptions): Promise<void> {
+  const releases: (() => Promise<void>)[] = [];
+  const workPrefix = (work: WorkState) => `projects/${work.projectId}/works/${work.id}/`;
+  try {
+    // Önce bütün iş ve bölüm kilitleri: biri çalışıyorsa hiçbir şey silinmeden durulur.
+    for (const work of plan.works) {
+      try {
+        releases.push(await acquireLockForKey(store, `${work.projectId}/${work.id}`, `${workPrefix(work)}lock`));
+      } catch (error) {
+        assertNotBusy(error);
+      }
+    }
+    const claim = opts.claimEpisode ?? ((id: string) => claimStoredEpisode(store, id));
+    const episodes: EpisodeClaim[] = [];
+    for (const id of plan.episodeIds) {
+      const claimed = await claim(id);
+      episodes.push(claimed);
+      releases.push(() => claimed.release());
+    }
+    for (const episode of episodes) await episode.remove();
+    for (const item of plan.items) await deleteGalleryItem(store, item.id);
+    for (const work of plan.works) {
+      const stateKey = workKey(work.projectId, work.id);
+      const lockKey = `${workPrefix(work)}lock`;
+      for (const key of await store.list(workPrefix(work))) if (key !== stateKey && key !== lockKey) await store.delete(key);
+      await store.delete(stateKey);
+      // Kilit en son silinir: kayıt durdukça bu işe ikinci bir süreç giremez. Silinmeyen işin kilidine dokunulmaz.
+      await store.delete(lockKey);
+    }
+  } finally {
+    for (const release of releases) await release().catch(() => undefined);
+  }
+}
+
+/**
+ * Projeyi siler; kip zorunludur ve varsayılanı yoktur. `keep` yalnız kayda `deletedAt` yazar. `with-works` başka
+ * projede kullanılmayan işleri, çıktıları ve videoları siler; klasörde bir şey kalırsa kayıt `deletedAt` ile durur.
+ * Silme boyunca bağ kilidi tutulur.
+ */
+export async function deleteProject(store: AssetStore, id: string, mode: ProjectDeleteMode, opts: DeleteProjectOptions = {}): Promise<ProjectDeleteResult> {
+  if (!isProjectDeleteMode(mode)) throw Object.assign(new LocalizedError(msg("err.project.deleteMode")), { ysHttpStatus: 400 });
+  validateId(id);
+  return withMembershipLock(store, () => deleteLockedProject(store, id, mode, opts));
+}
+
+async function deleteLockedProject(store: AssetStore, id: string, mode: ProjectDeleteMode, opts: DeleteProjectOptions): Promise<ProjectDeleteResult> {
+  const project = await new ProjectRepo(store).get(id);
+  if (!project || project.deletedAt) throw Object.assign(new LocalizedError(msg("err.work.projectMissing", { id })), { ysHttpStatus: 404 });
+  if (project.kind === "inbox") throw Object.assign(new LocalizedError(msg("err.project.inbox")), { ysHttpStatus: 400 });
+  const plan = await planProjectDelete(store, project);
+  const markDeleted = () => putJson(store, projectKey(id), { ...project, deletedAt: new Date().toISOString() });
+  if (mode === "keep") {
+    await markDeleted();
+    return { mode, moved: plan.total, deleted: 0, kept: 0 };
+  }
+  if (plan.unreadable.length) {
+    throw Object.assign(new LocalizedError(msg("err.project.characterUnreadable", { files: plan.unreadable.join(", ") })), { ysHttpStatus: 409 });
+  }
+  await deleteWorksAndOutputs(store, plan, opts);
+  // Kaydı zaten kaybolmuş indeks satırları da temizlenir.
+  for (const entry of (await readGalleryIndex(store)).items.filter((item) => item.projectId === id)) {
+    if (!(await store.get(`gallery/items/${entry.id}.json`))) await deleteGalleryItem(store, entry.id);
+  }
+  const prefix = projectPrefixes(id)[0]!;
+  const remaining = (await store.list(`${prefix}works/`)).some((key) => key.endsWith("/state.json")) ||
+    (await listGallery(store, { sourceProjectId: id })).length > 0;
+  if (remaining) await markDeleted();
+  else await removeEmptyProject(store, id);
+  return { mode, moved: 0, deleted: plan.total - plan.kept, kept: plan.kept };
 }
 
 export interface ProjectDeleteImpact {
@@ -738,9 +1138,11 @@ export interface ProjectDeleteImpact {
   videoWorksCount: number;
   episodeIds: string[];
   hasRunningWork: boolean;
+  keep: { moved: number };
+  withWorks: { deleted: number; shared: number };
 }
 
-/** Proje silinmeden önce etki özetini (üretimler, galeri kayıtları, bağlı videolar ve çalışan iş durumu) hesaplar. */
+/** Silme penceresinin sayıları; silmeyle aynı plandan hesaplanır. Proje yoksa ya da silinemiyorsa `null`. */
 export async function projectDeleteImpact(
   store: AssetStore,
   id: string,
@@ -748,26 +1150,27 @@ export async function projectDeleteImpact(
 ): Promise<ProjectDeleteImpact | null> {
   const repo = new ProjectRepo(store);
   const project = await repo.get(id);
-  if (!project) return null;
-  const [works, gallery] = await Promise.all([repo.listWorks(id), listGallery(store, { projectId: id })]);
-  const episodeIds = [...new Set(works.filter((w) => w.kind === "video" && typeof w.input.episodeId === "string").map((w) => String(w.input.episodeId)))];
+  if (!project || !isListedProject(project)) return null;
+  const plan = await planProjectDelete(store, project);
   const episodesById = new Map((opts.episodes ?? []).map((episode) => [episode.id, episode]));
-  const hasRunningWork = works.some((work) => {
-    const episode = work.kind === "video" && typeof work.input.episodeId === "string" ? episodesById.get(work.input.episodeId) : undefined;
+  const hasRunningWork = [...plan.memberWorks, ...await repo.listWorks(id)].some((work) => {
+    const episodeId = episodeOf(work);
     return workStatus(work, {
       jobStatus: opts.runningWorkIds?.has(work.id) ? "running" : undefined,
       locked: opts.lockedWorkIds?.has(work.id),
-      episode,
+      episode: episodeId ? episodesById.get(episodeId) : undefined,
       now: opts.now,
     }).status === "running";
   });
   return {
     project,
-    worksCount: works.length,
-    galleryItemsCount: gallery.length,
-    videoWorksCount: works.filter((w) => w.kind === "video").length,
-    episodeIds,
+    worksCount: plan.memberWorks.length,
+    galleryItemsCount: plan.memberItems.length,
+    videoWorksCount: plan.memberWorks.filter((work) => work.kind === "video").length,
+    episodeIds: [...new Set(plan.memberWorks.flatMap((work) => episodeOf(work) ?? []))],
     hasRunningWork,
+    keep: { moved: plan.total },
+    withWorks: { deleted: plan.total - plan.kept, shared: plan.kept },
   };
 }
 
@@ -786,7 +1189,24 @@ export interface WorkStageOptions {
   touch?: () => Promise<void>;
 }
 export type WorkStageFn = (state: WorkState, opts: WorkStageOptions) => Promise<void>;
-export interface WorkModule { kind: WorkKindId; stages: Record<string, WorkStageFn> }
+export interface WorkModule {
+  kind: WorkKindId;
+  stages: Record<string, WorkStageFn>;
+  /** Kalan ücretli çağrı sayısı (duran çağrı dahil): harcama onayında sorulacak tutar bununla çarpılır. */
+  paidCalls?: (state: WorkState) => number;
+}
+/**
+ * Aşamanın içinden kullanıcıyı bekleme (ör. karakter işinin `main`, `views`, `review` durakları). Aşama bitmiş sayılmaz;
+ * iş `waitingFor` ile durur, eylem ya da "Devam et" aynı aşamayı yeniden açar. Ürün tanımındaki kapılardan ayrıdır:
+ * yalnız o işin bu kez beklediğini söyler.
+ */
+export class WorkGateWait extends Error {
+  constructor(readonly gate: string) {
+    super(`waiting: ${gate}`);
+    this.name = "WorkGateWait";
+  }
+}
+
 export interface RunWorkOptions { until?: string; only?: string; from?: string; signal?: AbortSignal }
 
 export async function runWork(store: AssetStore, state: WorkState, module: WorkModule, opts: RunWorkOptions = {}): Promise<WorkState> {
@@ -811,6 +1231,11 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       for (const key of Object.keys(current)) delete current[key];
       Object.assign(state, latest);
     }
+    const attempts = await openAttempts(store, attemptsKey(state));
+    if (state.stoppedAt) {
+      delete state.stoppedAt;
+      await putJson(store, workKey(state.projectId, state.id), state);
+    }
     if (opts.from) {
       delete state.activeStage;
       for (const stage of stages.slice(stages.indexOf(opts.from))) delete state.done[stage];
@@ -820,6 +1245,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         delete state.input.atlasManifestKey;
         delete state.input.atlasSheetKey;
         delete state.input.atlasPreviewKey;
+        for (const item of state.items ?? []) delete item.excluded;
       }
     }
     const selected = opts.only ? [opts.only] : opts.from ? stages.slice(stages.indexOf(opts.from)) : stages;
@@ -828,7 +1254,11 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         if (opts.until === stage) break;
         continue;
       }
-      if (opts.signal?.aborted) throw opts.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
+      if (opts.signal?.aborted) {
+        state.stoppedAt = new Date().toISOString();
+        await putJson(store, workKey(state.projectId, state.id), state);
+        throw opts.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
+      }
       const gate = Object.entries(kind.gates).find(([, target]) => Array.isArray(target) ? target.includes(stage) : target === stage)?.[0];
       if (gate && !state.approved[gate]) {
         const wasWaiting = state.waitingFor === gate;
@@ -849,6 +1279,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       state.activeStage = stage;
       delete state.lastError;
       delete state.waitingFor;
+      delete state.costRequest;
       appendWorkActivity(state, { at: startedAt, stage, level: "stage", text: msg("log.work.stageStart", { stage: stageMsg(stage) }) });
       await putJson(store, workKey(state.projectId, state.id), state);
 
@@ -907,7 +1338,10 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
       };
 
       try {
-        await run(state, { signal: opts.signal, log: emit, touch });
+        await observeAttempts(attempts, stage, () => run(state, { signal: opts.signal, log: emit, touch }));
+        // İptal edilen aşama sessizce dönse de bitmiş sayılmaz: ara sonuçlar kayıtlıdır, devam edince tamamlanır.
+        opts.signal?.throwIfAborted();
+        await attempts.settle();
         await drainPersist();
         const ended = Date.now();
         const endedAt = new Date(ended).toISOString();
@@ -926,11 +1360,39 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
         });
         await putJson(store, workKey(state.projectId, state.id), state);
       } catch (error) {
+        await attempts.settle();
         await drainPersist();
         const failed = Date.now();
         const failedAt = new Date(failed).toISOString();
         const durationMs = failed - started;
         delete state.activeStage;
+        if (opts.signal?.aborted) {
+          state.stoppedAt = failedAt;
+          attempts.add({ stage, durationMs, outcome: "stopped" });
+          await attempts.settle();
+          await putJson(store, workKey(state.projectId, state.id), state);
+          throw error;
+        }
+        if (error instanceof WorkGateWait) {
+          state.waitingFor = error.gate;
+          state.heartbeatAt = failedAt;
+          appendWorkActivity(state, { at: failedAt, stage, level: "info", text: msg("log.work.waitingGate", { gate: gateMsg(error.gate) }) });
+          await putJson(store, workKey(state.projectId, state.id), state);
+          return state;
+        }
+        if (error instanceof CostApprovalRequiredError) {
+          const calls = Math.max(1, module.paidCalls?.(state) ?? 1);
+          state.costRequest = costRequestOf(error, { usd: (error.estimateMicros * calls) / 1_000_000, unknownProviders: [] });
+          state.waitingFor = "cost";
+          appendWorkActivity(state, {
+            at: failedAt,
+            stage,
+            level: "info",
+            text: msg("log.cost.waiting", { usd: formatUsd(usd(state.costRequest.usd)), provider: state.costRequest.providerId }),
+          });
+          await putJson(store, workKey(state.projectId, state.id), state);
+          return state;
+        }
         const safe = safeErrorText(error, 160);
         const message = trText(safe);
         // appendWorkActivity aşama başlangıcında state.activity dizisini oluşturmuş olur.

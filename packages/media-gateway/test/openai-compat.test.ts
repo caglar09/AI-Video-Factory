@@ -139,7 +139,8 @@ describe("OpenAiCompatImageAdapter (t2i)", () => {
       "img-0",
       { resolveHost: async () => ["104.18.7.192"] },
     );
-    expect(customHostAdapter.price).toEqual({ unit: "per_output", usd: 0 });
+    expect(customHostAdapter.price).toEqual({ unit: "unknown" });
+    expect(customHostAdapter.billing).toBe("paid");
     const m5 = mockFetch(() => jsonRes({ data: [{ b64_json: b64 }] }));
     await customHostAdapter.generate({ capability: "t2i", quality: "draft", prompt: "ok" }, { fetch: m5.fetch });
     expect(m5.calls[0]!.url).toBe("https://custom.oa.internal/v1/images/generations");
@@ -268,7 +269,8 @@ describe("OpenAiCompatTtsAdapter (tts)", () => {
     expect((await localTts.generate({ capability: "tts", quality: "draft", text: "x" }, { fetch: mOctetWav.fetch })).files[0]!.mimeType).toBe("audio/wav");
 
     const paidNoPriceTts = new OpenAiCompatTtsAdapter(remotePaidInstance({ billing: { kind: "paid" } }), "m");
-    expect(paidNoPriceTts.price).toEqual({ unit: "per_1k_chars", usd: 0 });
+    expect(paidNoPriceTts.price).toEqual({ unit: "unknown" });
+    expect(paidNoPriceTts.billing).toBe("paid");
   });
 
   it("exposes the voice as cache salt, empty string when no voice is set", () => {
@@ -299,7 +301,7 @@ describe("OpenAiCompatTtsAdapter (tts)", () => {
     // 400/422 dışındaki hatalar değişmez.
     const err500 = await noVoice.generate(req, { fetch: mockFetch(() => new Response("boom", { status: 500 })).fetch }).catch((e: unknown) => e);
     expect(formatText("en", (err500 as { text: never }).text)).not.toContain("The voice is empty");
-    // Gövdesiz 400 için "ayrıntı yok" ifadesi korunur.
+    // Gövdesiz 400 için HTTP kodu ve ses ipucu korunur.
     const empty = await noVoice.generate(req, { fetch: mockFetch(() => new Response("", { status: 400 })).fetch }).catch((e: unknown) => e);
     expect(formatText("en", (empty as { text: never }).text)).toContain("The voice is empty");
   });

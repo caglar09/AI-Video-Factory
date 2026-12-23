@@ -192,7 +192,7 @@ describe("WorkState activity log, redaction, and stall detection", () => {
       generate: async () => ({ files: [{ bytes: png, mimeType: "image/png" }] }),
     };
 
-    const gateway = new MediaGateway({ providers: [failingProvider, okProvider], store, ledger: new InMemoryLedger() });
+    const gateway = new MediaGateway({ providers: [failingProvider, okProvider], store, ledger: new InMemoryLedger(), routing: () => ({ autoPaidFallback: true }) });
     let agentIndex = 0;
     const agentDeps: AgentDeps = {
       queryFn: ((() => (async function* () {
@@ -369,6 +369,18 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     warning.mockRestore();
   });
 
+  it("fiyatı bilinmeyen çağrıda günlüğe tutar yazmaz", async () => {
+    const entries: { costMicros?: number; text?: { key: string } }[] = [];
+    const gateway = workGatewayWithActivity({ generate: async (_req: unknown, run: { onEvent?: (event: GatewayEvent) => void }) => {
+      run.onEvent?.({ type: "attempt", providerId: "omni:x", capability: "t2i", estimateMicros: 0, priceKnown: false, attempt: 1, total: 1 });
+      run.onEvent?.({ type: "success", providerId: "omni:x", capability: "t2i", costMicros: 0, priceKnown: false, durationMs: 5 } as GatewayEvent);
+      return {};
+    } } as never, (entry) => void entries.push(entry as never), "generate");
+    await gateway.generate({ capability: "t2i" } as never, { policy: { tier: "economy" } } as never);
+    expect(entries.map((e) => e.text?.key)).toContain("log.work.gwSuccessUnpriced");
+    expect(entries.every((e) => e.costMicros === undefined)).toBe(true);
+  });
+
   it("logs gate waits, transparency QC, and approval for GameAssetWorkModule and Model3dWorkModule", async () => {
     const store = createStore();
     const repo = new ProjectRepo(store);
@@ -447,7 +459,10 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     };
 
     const work = await repo.createWork(project.id, "character", { characterId: char.id, budgetUsd: 1 });
+    // Kutusuz işte ön görünüm geçmezse iş eskisi gibi durur: üç denemeden sonra kimliksiz resim çizilmez.
+    const generate = vi.spyOn(gateway, "generate");
     await expect(runWork(store, work, CharacterWorkModule({ store, gateway, agentDeps }))).rejects.toThrow();
+    expect(generate).toHaveBeenCalledTimes(3);
     expect(work.activity?.some((e) => e.level === "warn" && e.text?.key === "log.work.qcFail")).toBe(true);
     expect(work.lastError?.text?.key).toBe("err.character.qualityGate");
   });
@@ -515,7 +530,7 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     const entries: string[] = [];
     const wrappedGw = workGatewayWithActivity(baseGw, (e) => entries.push(typeof e.text === "string" ? e.text : e.text.key), "generate");
     await expect(wrappedGw.generate({ prompt: "hi", quality: "standard", capability: "t2i" }, { policy: { tier: "standard" }, episodeId: "ep-b", budgetCapMicros: 800_000, stage: "custom_gw" })).rejects.toThrow();
-    await wrappedGw.generate({ prompt: "ok", quality: "standard", capability: "t2i" }, { policy: { tier: "premium" } });
+    await wrappedGw.generate({ prompt: "ok", quality: "standard", capability: "t2i" }, { policy: { tier: "premium" }, budgetCapMicros: 100_000_000 });
     expect(entries).toContain("log.work.gwBudgetSkip");
     expect(entries).toContain("log.work.gwSuccess");
 
@@ -527,7 +542,7 @@ describe("WorkState activity log, redaction, and stall detection", () => {
       ], store, ledger: new InMemoryLedger(),
     });
     const pinned = workGatewayWithActivity(pinGateway, (entry) => pinnedEntries.push({ provider: entry.provider, text: typeof entry.text === "string" ? entry.text : entry.text.key }), "generate");
-    await expect(pinned.generate({ prompt: "pinned", quality: "standard", capability: "t2i", providerId: "fal:pinned" }, { policy: { tier: "standard" }, noFallback: true })).rejects.toThrow();
+    await expect(pinned.generate({ prompt: "pinned", quality: "standard", capability: "t2i", providerId: "fal:pinned" }, { policy: { tier: "standard" }, noFallback: true, budgetCapMicros: 1_000_000 })).rejects.toThrow();
     expect(pinnedEntries.length).toBeGreaterThanOrEqual(2);
     expect(pinnedEntries.every((entry) => !entry.provider || entry.provider === "fal:pinned")).toBe(true);
     expect(pinnedEntries).toEqual(expect.arrayContaining([expect.objectContaining({ provider: "fal:pinned", text: "log.work.gwAttempt" })]));
@@ -569,6 +584,16 @@ describe("WorkState activity log, redaction, and stall detection", () => {
     const res = await runWork(store, work, mod);
     expect(res.activity?.some((e) => e.msg === "plain log line" && e.level === "info")).toBe(true);
     expect(res.activity?.some((e) => e.msg === "explicit log line" && e.stage === "prompt" && e.level === "warn")).toBe(true);
+  });
+
+  it("records a cache hit with its provider and capability", async () => {
+    const logged: { level?: string; provider?: string; text: unknown }[] = [];
+    const gateway = workGatewayWithActivity({ generate: async (_req: unknown, run: { onEvent?: (event: GatewayEvent) => void }) => {
+      run.onEvent?.({ type: "cache_hit", providerId: "fal:x", capability: "t2i" } as GatewayEvent);
+      return {} as never;
+    } } as never, (entry) => logged.push(entry), "generate");
+    await gateway.generate({ prompt: "p" } as never, { policy: { tier: "standard" } } as never);
+    expect(logged).toEqual([expect.objectContaining({ level: "info", provider: "fal:x", text: msg("log.work.gwCache", { provider: "fal:x", capability: "t2i" }) })]);
   });
 
   it("persists emitted activity with 2s throttling, immediate error/gate flush, fresh heartbeatAt, and serialized locking", async () => {

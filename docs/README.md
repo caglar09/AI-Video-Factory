@@ -9,7 +9,7 @@ Start with **[Getting started](GETTING_STARTED.md)**, then follow the **[Studio 
 | Guide | What you will find |
 | --- | --- |
 | [Getting started](GETTING_STARTED.md) | Requirements, installation, optional Docker/Manim setup, configuration and updates |
-| [Studio](STUDIO.md) | Search/filter the library, apply series presets, follow next actions, review and export episodes |
+| [Studio](STUDIO.md) | Make things with the tools, take a video through its stops, find outputs in the library, follow jobs |
 | [CLI](CLI.md) | Episode commands, options, character bank and diagnostics |
 | [Environment diagnostics](DOCTOR.md) | Check local tools without generation or paid calls |
 | [Production features](FEATURES.md) | Pipeline, style packs, reference checks, reuse, sound and cost controls |

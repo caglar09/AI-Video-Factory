@@ -2,7 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { usd } from "@ys/core";
+import { safeErrorText, trText, usd } from "@ys/core";
 import { FsAssetStore, getJson, putJson, type AssetStore } from "@ys/storage";
 import {
   AllProvidersFailedError,
@@ -17,6 +17,9 @@ import {
   type GenerationResult,
   type ProviderAdapter,
 } from "../src/index.ts";
+
+import { HttpError } from "../src/http.ts";
+import type { GatewayEvent } from "../src/gateway.ts";
 
 const img: GenerationRequest = { capability: "t2i", quality: "standard", prompt: "kedi" };
 
@@ -38,7 +41,8 @@ const tempStore = () => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-gwx-")))
 function setup(providers: ProviderAdapter[], store: AssetStore = tempStore()) {
   const ledger = new InMemoryLedger();
   const logs: string[] = [];
-  const gateway = new MediaGateway({ providers, store, ledger, log: (m) => logs.push(m) });
+  // Ücretli yedek ayarı açık: bu dosya yedeğe geçiş mekaniğini sınar (kapalı hali routing testlerinde).
+  const gateway = new MediaGateway({ providers, store, ledger, log: (m) => logs.push(m), routing: () => ({ autoPaidFallback: true }) });
   return { gateway, ledger, logs, store };
 }
 
@@ -87,8 +91,8 @@ describe("MediaGateway.quota", () => {
 describe("MediaGateway.generate kenar durumları", () => {
   it("uygun sağlayıcı yoksa NoProviderError", async () => {
     const { gateway } = setup([provider("a")]);
-    await expect(gateway.generate({ ...img, capability: "i2v" }, { policy: { tier: "economy" } })).rejects.toThrow(NoProviderError);
-    await expect(gateway.generate({ ...img, capability: "i2v" }, { policy: { tier: "economy" } })).rejects.toThrow(
+    await expect(gateway.generate({ ...img, capability: "i2v" }, { policy: { tier: "economy" }, budgetCapMicros: usd(100) })).rejects.toThrow(NoProviderError);
+    await expect(gateway.generate({ ...img, capability: "i2v" }, { policy: { tier: "economy" }, budgetCapMicros: usd(100) })).rejects.toThrow(
       '"i2v" (standard, economy) için uygun sağlayıcı yok',
     );
   });
@@ -98,7 +102,7 @@ describe("MediaGateway.generate kenar durumları", () => {
       provider("bos", { usd: 0.01, generate: async () => ({ files: [] }) }),
       provider("dolu", { usd: 0.05 }),
     ]);
-    const res = await gateway.generate(img, { policy: { tier: "ultra" } });
+    const res = await gateway.generate(img, { policy: { tier: "ultra" }, budgetCapMicros: usd(100) });
     expect(res.providerId).toBe("dolu");
     expect(ledger.entries[0]).toMatchObject({ providerId: "bos", error: "Sağlayıcı dosya döndürmedi", estimateMicros: 0 });
   });
@@ -108,7 +112,7 @@ describe("MediaGateway.generate kenar durumları", () => {
       provider("a", { generate: async () => Promise.reject("düz metin hata") }),
       provider("b", { generate: async () => Promise.reject(new Error("u".repeat(400))) }),
     ]);
-    const err = (await gateway.generate(img, { policy: { tier: "economy" } }).catch((e: unknown) => e)) as AllProvidersFailedError;
+    const err = (await gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(100) }).catch((e: unknown) => e)) as AllProvidersFailedError;
     expect(err).toBeInstanceOf(AllProvidersFailedError);
     expect(err.failures.map((f) => f.providerId).sort()).toEqual(["a", "b"]);
     expect(err.message).toContain("a: düz metin hata");
@@ -131,7 +135,7 @@ describe("MediaGateway.generate kenar durumları", () => {
       }),
       provider("b", { usd: 0.05, generate: async () => (calls.push("b"), { files: [] }) }),
     ]);
-    await expect(gateway.generate(img, { policy: { tier: "ultra" }, signal: ac.signal })).rejects.toThrow("iptal");
+    await expect(gateway.generate(img, { policy: { tier: "ultra" }, budgetCapMicros: usd(100), signal: ac.signal })).rejects.toThrow("iptal");
     expect(calls).toEqual(["a"]);
   });
 
@@ -151,12 +155,12 @@ describe("MediaGateway.generate kenar durumları", () => {
         },
       }),
     ]);
-    const res = await gateway.generate(img, { policy: { tier: "economy" } });
+    const res = await gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(100) });
     expect(logs).toContain("fal:x: kuyrukta");
     expect(res.files[0]!.key).toMatch(new RegExp(`^assets/${res.requestHash}/fal_x-[0-9a-f]{8}/0\\.bin$`));
     expect(res.files[1]!.key).toMatch(/\/1\.mp3$/);
     expect(res.words).toEqual(words);
-    const cached = await gateway.generate(img, { policy: { tier: "economy" } });
+    const cached = await gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(100) });
     expect(cached).toMatchObject({ cacheHit: true, words, costMicros: 0 });
     expect(logs.some((l) => l.startsWith(`önbellek: ${res.requestHash.slice(0, 12)} (fal:x)`))).toBe(true);
   });
@@ -167,7 +171,7 @@ describe("MediaGateway.generate kenar durumları", () => {
     await putJson(store, `cache/${hashRequest(img)}.json`, { providerId: "a", files });
     const calls: string[] = [];
     const { gateway, ledger } = setup([provider("a", { generate: async () => (calls.push("a"), { files: [] }) })], store);
-    const res = await gateway.generate(img, { policy: { tier: "economy" }, episodeId: "e", stage: "kf", refId: "r" });
+    const res = await gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(100), episodeId: "e", stage: "kf", refId: "r" });
     expect(res).toEqual({ requestHash: hashRequest(img), providerId: "a", files, costMicros: 0, cacheHit: true });
     expect(calls).toEqual([]);
     expect(ledger.entries[0]).toMatchObject({ cacheHit: true, estimateMicros: 0, episodeId: "e", stage: "kf", refId: "r" });
@@ -178,7 +182,7 @@ describe("MediaGateway.generate kenar durumları", () => {
     const key = `cache/${hashRequest(img)}.json`;
     await putJson(store, key, { providerId: "eski", files: [] });
     const { gateway } = setup([provider("yeni")], store);
-    await gateway.generate(img, { policy: { tier: "economy" } });
+    await gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(100) });
     const manifest = await getJson<{ entries: Record<string, unknown> }>(store, key);
     expect(Object.keys(manifest!.entries).sort()).toEqual(["eski", "yeni"]);
   });
@@ -374,6 +378,7 @@ describe("MediaGateway.generate kenar durumları", () => {
       ledger,
       health,
       log: (m) => logs.push(m),
+      routing: () => ({ autoPaidFallback: true }),
     });
     const res = await gateway.generate(img, { policy: { tier: "economy" }, episodeId: "ep", budgetCapMicros: usd(1) });
     expect(res.providerId).toBe("yedek");
@@ -385,10 +390,14 @@ describe("MediaGateway.generate kenar durumları", () => {
     expect(new ContentRejectedError("x").billed).toBe(false);
   });
 
-  it("bölümsüz çağrıda tavan uygulanmaz ve rezervasyon tutulmaz", async () => {
-    const { gateway } = setup([provider("a", { usd: 5 })]);
-    const res = await gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(1) });
-    expect(res.costMicros).toBe(usd(5));
+  it("bölümsüz çağrıda sınır çağrı başına uygulanır ve rezervasyon tutulmaz", async () => {
+    const { gateway, ledger } = setup([provider("a", { usd: 0.6 })]);
+    await expect(gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(0.5) })).rejects.toBeInstanceOf(BudgetExceededError);
+    expect(ledger.entries).toHaveLength(0);
+    // Önceki çağrı sayılmaz: aynı sınırla ardışık çağrılar geçer.
+    await gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(1) });
+    const res = await gateway.generate({ ...img, prompt: "ikinci" }, { policy: { tier: "economy" }, budgetCapMicros: usd(1) });
+    expect(res.costMicros).toBe(usd(0.6));
   });
 
   it("sağlık izleyicisi verilirse başarısızlıkları ona yazar", async () => {
@@ -399,7 +408,7 @@ describe("MediaGateway.generate kenar durumları", () => {
       ledger: new InMemoryLedger(),
       health,
     });
-    await expect(gateway.generate(img, { policy: { tier: "economy" } })).rejects.toBeInstanceOf(AllProvidersFailedError);
+    await expect(gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(100) })).rejects.toBeInstanceOf(AllProvidersFailedError);
     expect(health.isAvailable("a")).toBe(false);
     expect(gateway.plan(img, { tier: "economy" })).toEqual([]);
   });
@@ -410,4 +419,77 @@ describe("MediaGateway.generate kenar durumları", () => {
     expect(a).toBe(b);
     expect(hashRequest({ ...img, params: { b: [{ x: 1, y: 2 }, 1], a: null } })).not.toBe(a);
   });
+});
+
+it.each([401, 429, 502])("carries safe HTTP %s diagnostics on provider failure", async (status) => {
+  const { gateway, logs } = setup([provider("a", {
+    generate: async () => { throw new HttpError(status, "https://x/api?key=secret-query", "Bearer secret-bearer"); },
+  })]);
+  const events: GatewayEvent[] = [];
+  await expect(gateway.generate(img, { policy: { tier: "standard" }, budgetCapMicros: usd(1), onEvent: (event) => events.push(event) })).rejects.toThrow();
+  expect(events.at(-1)).toMatchObject({ type: "failure", httpStatus: status, raw: "Bearer [gizli]" });
+  expect(JSON.stringify([events, logs])).not.toMatch(/secret-query|secret-bearer/);
+});
+
+it("carries a nested connection error code", async () => {
+  const { gateway } = setup([provider("a", {
+    generate: async () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error(), { code: "ECONNREFUSED" }) }); },
+  })]);
+  const events: GatewayEvent[] = [];
+  await expect(gateway.generate(img, { policy: { tier: "standard" }, budgetCapMicros: usd(1), onEvent: (event) => events.push(event) })).rejects.toThrow();
+  expect(events.at(-1)).toMatchObject({ type: "failure", code: "ECONNREFUSED" });
+});
+
+it("reports an empty HTTP reply and a network code without generic details", () => {
+  expect(new HttpError(502, "https://x/api", "").message).toBe("Servis boş cevap verdi, HTTP 502");
+  expect(trText(safeErrorText(Object.assign(new Error(), { code: "ECONNREFUSED" })))).toBe("Bağlantı kurulamadı, ECONNREFUSED");
+});
+
+it("removes provider prompt echoes and HTML bodies before logging or throwing", async () => {
+  const prompt = "private prompt content";
+  const { gateway, logs, ledger } = setup([provider("a", {
+    generate: async () => {
+      throw new HttpError(502, "https://name:password@x/v1?key=query-key",
+        `<html><title>Bad gateway: ${prompt} Bearer fake-bearer</title><body>private HTML body</body></html>`);
+    },
+  })]);
+  const events: GatewayEvent[] = [];
+  const error = await gateway.generate({ ...img, prompt }, {
+    episodeId: "episode", policy: { tier: "standard" }, budgetCapMicros: usd(1), onEvent: (event) => events.push(event),
+  }).catch((error: unknown) => error);
+  expect(events.at(-1)).toMatchObject({ raw: "Bad gateway: [gizli] Bearer [gizli]" });
+  const serialized = JSON.stringify([error, events, logs, await ledger.list()]);
+  expect(serialized).not.toMatch(/private prompt content|private HTML body|query-key|fake-bearer|name:password/);
+});
+
+it("names content rejections, reads the model of the adapter and keeps a readable line when only the prompt came back", async () => {
+  const { gatewayAttemptObserver } = await import("../src/gateway.ts");
+  const { ContentRejectedError } = await import("../src/types.ts");
+  const { LocalizedError, msg } = await import("@ys/core");
+  const seen: GatewayEvent[] = [];
+  const { gateway, logs } = setup([
+    Object.assign(provider("a", { generate: async () => { throw new ContentRejectedError("refused"); } }), { model: "image-2" }),
+    provider("svc:b", { generate: async () => { throw new LocalizedError(msg("gw.text", { text: "prompt: kedi" })); } }),
+  ]);
+  await gatewayAttemptObserver.run((event) => void seen.push(event), async () => {
+    await expect(gateway.generate(img, { policy: { tier: "standard", order: ["a", "svc:b"] }, budgetCapMicros: usd(1) })).rejects.toThrow();
+  });
+  const failures = seen.filter((event) => event.type === "failure");
+  expect(failures).toMatchObject([{ code: "content_rejected", model: "image-2", fallbackTo: "svc:b" }, { model: "b" }]);
+  expect(failures[1]).not.toHaveProperty("fallbackTo", expect.any(String));
+  expect(logs.join("\n")).toContain("svc:b: Servis okunabilir bir cevap vermedi");
+});
+
+it("keeps the status of a job that failed after it was accepted", async () => {
+  const { afterSubmit } = await import("../src/types.ts");
+  const { gateway } = setup([provider("a", { generate: () => afterSubmit("job-1", async () => { throw new HttpError(404, "https://x/result", "gone"); }) })]);
+  const events: GatewayEvent[] = [];
+  await expect(gateway.generate(img, { policy: { tier: "standard" }, budgetCapMicros: usd(1), onEvent: (event) => events.push(event) })).rejects.toThrow("job-1");
+  expect(events.at(-1)).toMatchObject({ type: "failure", billed: true, httpStatus: 404, code: "result_missing" });
+});
+
+it("keeps generating when the attempt observer throws", async () => {
+  const { gatewayAttemptObserver } = await import("../src/gateway.ts");
+  const { gateway } = setup([provider("a")]);
+  await expect(gatewayAttemptObserver.run(() => { throw new Error("observer"); }, () => gateway.generate(img, { policy: { tier: "standard" }, budgetCapMicros: usd(1) }))).resolves.toMatchObject({ providerId: "a" });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { formatText, isLocalizedError, type OpenAiProviderConfig } from "@ys/core";
 import {
   buildOpenAiCompatProviders,
@@ -58,6 +58,13 @@ describe("parseVideoReply", () => {
     expect(parseVideoReply({ data: ["https://x/s.mp4"] }).url).toBe("https://x/s.mp4");
     expect(parseVideoReply({ data: [{ data: "QUJD" }], error: 5 }).b64).toBe("QUJD");
   });
+
+  it("hata nesnesinde error ve reason alanları da okunur; boş data URI video sayılmaz", () => {
+    expect(parseVideoReply({ error: { error: "iç" } }).error).toBe("iç");
+    expect(parseVideoReply({ error: { reason: "kota" } }).error).toBe("kota");
+    expect(parseVideoReply({ error: {} }).error).toBeUndefined();
+    expect(parseVideoReply({ url: "data:video/mp4;base64," })).toEqual({ pollUrl: undefined, jobId: undefined });
+  });
 });
 
 describe("buildVideoPayload", () => {
@@ -74,6 +81,9 @@ describe("buildVideoPayload", () => {
     expect(p).toMatchObject({ model: "m", size: "720x1280", duration: 4, seconds: "4" });
     expect(String(p.image)).toMatch(/^data:image\/png;base64,/);
     expect(p.last_image).toBeDefined();
+    const character = buildVideoPayload("m", { ...req, refs: [{ role: "character", bytes: new Uint8Array([3]), mimeType: "image/png" }] });
+    expect(String(character.image)).toMatch(/^data:image\/png;base64,/);
+    expect(character.last_image).toBeUndefined();
     expect(buildVideoPayload("m", { ...req, aspectRatio: "1:1" }).size).toBe("720x720");
     expect(buildVideoPayload("m", { capability: "t2v", quality: "draft" })).toMatchObject({ size: "1280x720", duration: 5 });
   });
@@ -87,7 +97,8 @@ describe("OpenAiCompatVideoAdapter", () => {
     expect(paid.price).toEqual({ unit: "per_second", usd: 0.1 });
     const bad = new OpenAiCompatVideoAdapter(instance({ baseUrl: "nonsense", billing: { kind: "paid" } }), "m");
     expect(bad.local).toBe(false);
-    expect(bad.price).toEqual({ unit: "per_second", usd: 0 });
+    expect(bad.price).toEqual({ unit: "unknown" });
+    expect(bad.billing).toBe("paid");
   });
 
   it("senkron: base64 video", async () => {
@@ -106,6 +117,12 @@ describe("OpenAiCompatVideoAdapter", () => {
     expect((await run(videoRes("video/webm"))).files[0]!.mimeType).toBe("video/webm");
     await expect(run(videoRes("text/html"))).rejects.toThrow();
     await expect(run(videoRes("video/mp4", []))).rejects.toBeInstanceOf(ContentRejectedError);
+  });
+
+  it("içerik türü olmayan indirme mp4 sayılır", async () => {
+    const m = mock((u) => (u.endsWith("generations") ? jsonRes({ url: "http://localhost:20128/f" }) : new Response(new Uint8Array([7]))));
+    const r = await new OpenAiCompatVideoAdapter(instance(), "m").generate(req, ctx(m.fetch));
+    expect(r.files[0]!.mimeType).toBe("video/mp4");
   });
 
   it("boş base64 reddedilir", async () => {
@@ -147,8 +164,21 @@ describe("OpenAiCompatVideoAdapter", () => {
     await expect(a((u) => (u.endsWith("/generations") ? jsonRes({ id: "j" }) : jsonRes({ status: "running" })))).rejects.toBeInstanceOf(SubmittedJobError);
   });
 
-  it("varsayılan sorgu ayarlarıyla da kurulur", () => {
-    expect(new OpenAiCompatVideoAdapter(instance(), "m")).toBeDefined();
+  it("sorgu ayarı verilmezse varsayılan aralıkla bekler", async () => {
+    vi.useFakeTimers();
+    try {
+      let polls = 0;
+      const m = mock((u) => {
+        if (u.endsWith("/generations")) return jsonRes({ id: "j" });
+        return polls++ === 0 ? jsonRes({ status: "processing" }) : jsonRes({ data: [{ b64_json: "QUJD" }] });
+      });
+      const done = new OpenAiCompatVideoAdapter(instance(), "m").generate(req, ctx(m.fetch));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect((await done).files).toHaveLength(1);
+      expect(polls).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

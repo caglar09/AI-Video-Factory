@@ -82,10 +82,25 @@ export function resolveShotTimes(
         ...("vector" in shot && shot.vector ? { vector: shot.vector as VectorShot } : {}),
         characterIds: shot.characterIds?.slice(0, 3),
         locationId: shot.locationId || undefined,
+        ...(shot.sceneImage !== undefined ? { sceneImage: shot.sceneImage } : {}),
       });
     });
   }
   return shots;
+}
+
+/**
+ * Var olan çekimleri yeni ses sürelerine yerleştirir; resim, klip, not ve sahne tarifi olduğu gibi kalır. Kayıtlı plan
+ * aynı çekim listesini vermiyorsa hiçbir şey değiştirmeden false döner.
+ */
+export function retimeShots(shots: PlannedShotState[], plan: ShotPlanOut, sceneIds: string[], voice: Record<string, SceneVoice>): boolean {
+  const timed = new Map(resolveShotTimes(plan, sceneIds, voice).map((s) => [s.id, s]));
+  if (timed.size !== shots.length || shots.some((s) => !timed.has(s.id))) return false;
+  for (const shot of shots) {
+    const { startMs, endMs } = timed.get(shot.id)!;
+    Object.assign(shot, { startMs, endMs });
+  }
+  return true;
 }
 
 const CAMERA_MOTION: Record<PlannedShotState["camera"], { zoomFrom: number; zoomTo: number; panX: number }> = {
@@ -143,6 +158,15 @@ export function buildTimeline(
         ...(shot.intent ? { intent: shot.intent } : {}),
         durationInFrames: Math.max(1, toFrame(shot.endMs) - fromFrame), ambience: "none", playbackRate: 1,
         motion: { type: "none", zoomFrom: 1, zoomTo: 1, panX: 0 }, fit: "contain", archiveSource: archive.source }];
+    }
+    const picture = state.shotImages?.[shot.id];
+    if (picture) {
+      const fromFrame = toFrame(shot.startMs);
+      return [{ shotId: shot.id, assetUrl: assetPath(picture.key), kind: "still_motion", fromFrame,
+        ...(shot.intent ? { intent: shot.intent } : {}),
+        durationInFrames: Math.max(1, toFrame(shot.endMs) - fromFrame), ambience: "none", playbackRate: 1,
+        // Sığdırılan resim oynatılmaz: büyütme kenarlarını kırpardı.
+        motion: picture.fit === "cover" ? { type: "ken_burns", ...CAMERA_MOTION[shot.camera] } : { type: "none", zoomFrom: 1, zoomTo: 1, panX: 0 }, fit: picture.fit }];
     }
     if (shot.vector) {
       const fromFrame = toFrame(shot.startMs);

@@ -1,5 +1,6 @@
+import { CONNECTIONS_HREF } from "../../lib/routes";
 import { redirect } from "next/navigation";
 
 export default function SettingsIndexPage() {
-  redirect("/settings/agents");
+  redirect(CONNECTIONS_HREF);
 }

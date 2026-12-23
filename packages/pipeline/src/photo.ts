@@ -1,9 +1,11 @@
+import { spendLimits } from "./cost-approval.ts";
+import { customStylePrompt, loadCustomStyle } from "./custom-styles.ts";
 import { createHash } from "node:crypto";
 import { improvePhotoPrompt, type AgentDeps, type AgentError, type AgentResult, type PhotoPromptResult } from "@ys/agents";
-import { betterGate, gatePasses, LocalizedError, msg, parsePhotoWorkInput, PhotoWorkInput, QUALITY_GATE, stylePackOf, usd, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
+import { betterGate, gatePasses, LocalizedError, directionRefs, isCardUsable, msg, parsePhotoWorkInput, PhotoWorkInput, QUALITY_GATE, stylePackOf, usd, type GateScores, type PhotoWorkInput as PhotoInput } from "@ys/core";
 import { CharacterRepository } from "./characters.ts";
 import { scoreCharacterImage, type CharacterWorkDependencies } from "./character-work.ts";
-import { addGalleryItem, listGallery, ProjectRepo, type WorkModule, type WorkStageLogInput, type WorkState } from "./works.ts";
+import { addGalleryItem, listGallery, ProjectRepo, referenceGallery, type WorkModule, type WorkStageLogInput, type WorkState } from "./works.ts";
 import { logQualityGate, logWorkModelChoices, workAgentDepsWithActivity, workGatewayWithActivity } from "./work-activity.ts";
 import type { AssetStore } from "@ys/storage";
 import type { MediaGateway, RunOptions } from "@ys/media-gateway";
@@ -15,6 +17,7 @@ interface PhotoOutput {
   mimeType: string;
   providerId: string;
   costMicros: number;
+  priceKnown?: false;
   cacheHit: boolean;
   draws?: number;
   galleryItemId?: string;
@@ -55,7 +58,7 @@ function promptsFor(input: PhotoInput): string[] {
 }
 
 async function persistGalleryItem(deps: PhotoWorkDependencies, state: WorkState, input: PhotoInput, outputs: PhotoOutput[], output: PhotoOutput, repo: ProjectRepo): Promise<void> {
-  const current = (await listGallery(deps.store, { kind: "photo", projectId: state.projectId }))
+  const current = (await listGallery(deps.store, { kind: "photo", sourceProjectId: state.projectId }))
     .find((item) => item.source.workId === state.id && item.tags.includes(`photo-index:${output.index}`));
   if (current) {
     output.galleryItemId = current.id;
@@ -75,6 +78,7 @@ async function persistGalleryItem(deps: PhotoWorkDependencies, state: WorkState,
     tags: ["photo", input.mode, `photo-index:${output.index}`, "size:medium", ...(input.characterId || input.characterIds.length ? [`quality:${output.passed ? "passed" : "rejected"}`] : [])],
     providerId: output.providerId,
     costMicros: output.costMicros,
+    ...(output.priceKnown === false ? { priceKnown: false as const } : {}),
     ...(parent ? { parentId: parent } : {}),
   });
   output.galleryItemId = item.id;
@@ -130,16 +134,21 @@ const seedFor = (projectId: string, workId: string, index: number): number =>
 export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
   return {
     kind: "photo",
+    paidCalls: (state) => {
+      const total = Array.isArray(state.input.resolvedPrompts) ? state.input.resolvedPrompts.length : 1;
+      return total - outputsOf(state).filter((output) => output.passed !== false).length;
+    },
     stages: {
       brief: async (state) => {
         const input = parsedInput(state);
-        if (input.styleLock && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.photo.stylePack"));
+        if (input.customStyleId ? !await loadCustomStyle(deps.store, input.customStyleId) : input.styleLock && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.photo.stylePack"));
       },
       prompt: async (state, { signal, log }) => {
         const input = parsedInput(state);
         logWorkModelChoices(log, "prompt", undefined, input.agentModels);
-        const style = input.styleLock ? stylePackOf(input.stylePackId) : undefined;
-        if (input.styleLock && !style) throw new LocalizedError(msg("err.photo.stylePack"));
+        const custom = input.customStyleId ? await loadCustomStyle(deps.store, input.customStyleId) : undefined;
+        const style = input.customStyleId ? custom && { promptPrefix: customStylePrompt(custom.recipe) } : input.styleLock ? stylePackOf(input.stylePackId) : undefined;
+        if ((input.customStyleId || input.styleLock) && !style) throw new LocalizedError(msg("err.photo.stylePack"));
         const basePrompts = promptsFor(input);
         const resolved = Array.isArray(state.input.resolvedPrompts) ? state.input.resolvedPrompts.slice(0, basePrompts.length) as unknown[] : [];
         const repo = new ProjectRepo(deps.store);
@@ -166,8 +175,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
         const input = parsedInput(state);
         logWorkModelChoices(log, "generate", input.providerId, input.agentModels);
         const gateway = workGatewayWithActivity(deps.gateway, log, "generate");
-        const budgetUsd = input.budgetUsd;
-        if (budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
+        const limits = spendLimits(input.budgetUsd, input.costApproval);
         const prompts = state.input.resolvedPrompts;
         if (!Array.isArray(prompts) || prompts.length !== promptsFor(input).length || prompts.some((prompt) => typeof prompt !== "string")) {
           throw new LocalizedError(msg("err.photo.promptMissing"));
@@ -184,15 +192,16 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           for (const id of characterIds) {
             const found = await characters.get(id);
             const card = await characters.getIdentityCard(id);
-            if (!found || !card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
+            if (!found) throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
+            if (!isCardUsable(card)) throw new LocalizedError(msg("err.card.notReady", { name: found.name }));
             const qualityRefs: { data: Uint8Array; mimeType: string }[] = [];
-            const viewIds = [card.views.front, card.views.side, card.views.back].filter((value): value is string => Boolean(value));
-            for (const view of viewIds) {
+            const viewIds = directionRefs(card!).map((slot) => slot.itemId);
+            for (const [position, view] of viewIds.entries()) {
               const item = gallery.find((candidate) => candidate.id === view);
               const bytes = item && await deps.store.get(item.key);
               if (!item || !bytes) throw new LocalizedError(msg("err.character.referenceMissing", { id: view }));
               qualityRefs.push({ data: bytes, mimeType: item.mimeType });
-              if ((characterIds.length === 1 && input.referenceItemIds.length === 0) || view === card.views.front) {
+              if ((characterIds.length === 1 && input.referenceItemIds.length === 0) || position === 0) {
                 generationRefs.push({ role: "character", bytes, mimeType: item.mimeType });
               }
             }
@@ -200,7 +209,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           }
         }
         if (input.referenceItemIds.length) {
-          const gallery = await listGallery(deps.store, { projectId: state.projectId });
+          const gallery = await referenceGallery(deps.store, state.projectId);
           for (const id of input.referenceItemIds) {
             const item = gallery.find((candidate) => candidate.id === id);
             const bytes = item?.media === "image" && item.mimeType.startsWith("image/") && ALLOWED_REFERENCE_KINDS.has(item.source.kind)
@@ -211,6 +220,9 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           }
         }
         const hasCharacters = characterTargets.length > 0;
+        // Sıkı bağlılıkta stilin yasakları da gider; kendi stilininki tarifindedir.
+        const banned = !input.styleLock ? undefined : input.customStyleId ? (await loadCustomStyle(deps.store, input.customStyleId))?.recipe.negativeRules : stylePackOf(input.stylePackId)?.negativeRules;
+        const negativePrompt = banned?.join(", ") || undefined;
         for (const [index, basePrompt] of prompts.entries()) {
           let prompt = basePrompt;
           let best = outputOfIndex(index);
@@ -243,7 +255,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
               quality: input.quality,
               ...(input.providerId ? { providerId: input.providerId } : {}),
               prompt,
-              negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined,
+              negativePrompt,
               aspectRatio: input.aspectRatio,
               sizePreset: input.sizePreset,
               seed: seedFor(state.projectId, state.id, index + attempt - 1),
@@ -253,13 +265,14 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
               episodeId: state.id,
               stage: "generate",
               refId: `photo-${index + 1}-attempt-${attempt}`,
-              budgetCapMicros: usd(budgetUsd),
+              ...limits,
+              fallbackProviderIds: input.fallbackProviderIds,
               signal,
             });
             const file = result.files[0];
             if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
             draws = attempt;
-            const candidate: PhotoOutput = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, cacheHit: result.cacheHit, attempts: attempt, draws };
+            const candidate: PhotoOutput = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, ...(result.priceKnown === false ? { priceKnown: false as const } : {}), cacheHit: result.cacheHit, attempts: attempt, draws };
             const oldIndex = outputs.findIndex((output) => output.index === index);
             if (oldIndex < 0) outputs.push(candidate); else outputs[oldIndex] = candidate;
             state.input.photoOutputs = outputs;
@@ -280,12 +293,13 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           }
           if (hasCharacters && best) best.draws = draws;
           if (!hasCharacters) {
-            const result = await gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, ...(input.providerId ? { providerId: input.providerId } : {}), prompt, negativePrompt: input.styleLock ? stylePackOf(input.stylePackId)?.negativeRules.join(", ") : undefined, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
-              policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, budgetCapMicros: usd(budgetUsd), signal,
+            const result = await gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, ...(input.providerId ? { providerId: input.providerId } : {}), prompt, negativePrompt, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
+              policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, ...limits,
+              fallbackProviderIds: input.fallbackProviderIds, signal,
             });
             const file = result.files[0];
             if (!file) throw new LocalizedError(msg("err.photo.noOutput"));
-            best = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, cacheHit: result.cacheHit };
+            best = { index, prompt, fileKey: file.key, mimeType: file.mimeType, providerId: result.providerId, costMicros: result.costMicros, ...(result.priceKnown === false ? { priceKnown: false as const } : {}), cacheHit: result.cacheHit };
             outputs.push(best);
             state.input.photoOutputs = outputs;
             await repo.saveWork(state);

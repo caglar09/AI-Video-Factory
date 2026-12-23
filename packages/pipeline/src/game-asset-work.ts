@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
-import { LocalizedError, msg, parseGameAssetProductionInput, stylePackOf } from "@ys/core";
+import { directionRefs, isCardUsable, LocalizedError, msg, parseGameAssetProductionInput, stylePackOf } from "@ys/core";
 import type { GenerationRequest, MediaGateway } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 import { CharacterRepository } from "./characters.ts";
+import { customStylePrompt, loadCustomStyle } from "./custom-styles.ts";
 import { processGameAssetImage } from "./game-asset-transparency.ts";
 import { createGameAssetAtlas } from "./game-asset-atlas.ts";
 import { runGameAssetItems } from "./game-asset.ts";
@@ -19,20 +20,27 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
   };
   return {
     kind: "game-asset",
+    paidCalls: (state) => {
+      const items = state.items ?? [];
+      return Number(state.input.count) - items.filter((item) => item.status === "done" || item.status === "review").length;
+    },
     stages: {
       brief: async (state) => {
         const input = inputOf(state);
         if (input.styleLockId && !stylePackOf(input.styleLockId)) throw new LocalizedError(msg("err.photo.stylePack"));
+        if (input.customStyleId && !await loadCustomStyle(deps.store, input.customStyleId)) throw new LocalizedError(msg("err.photo.stylePack"));
         const characters = new CharacterRepository(deps.store);
         for (const id of new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])])) {
           const character = await characters.get(id);
           const card = await characters.getIdentityCard(id);
-          if (!character || !card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
+          if (!character) throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
+          if (!isCardUsable(card)) throw new LocalizedError(msg("err.card.notReady", { name: character.name }));
         }
       },
       prompt: async (state) => {
         const input = inputOf(state);
-        const style = input.styleLockId ? stylePackOf(input.styleLockId)?.promptPrefix : input.styleDescription;
+        const custom = input.customStyleId ? await loadCustomStyle(deps.store, input.customStyleId) : undefined;
+        const style = input.customStyleId ? custom && customStylePrompt(custom.recipe) : input.styleLockId ? stylePackOf(input.styleLockId)?.promptPrefix : input.styleDescription;
         if (!style) throw new LocalizedError(msg("err.photo.stylePack"));
         state.input.resolvedPrompts = Array.from({ length: input.count }, (_, index) => `${style}\n${input.assetType}: ${input.names[index % input.names.length]}. ${input.description} ${input.variants[index % (input.variants.length || 1)] ?? ""}. Isolated on a solid ${input.backgroundColor} background.`);
       },
@@ -49,10 +57,10 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
           const gallery = await listGallery(deps.store);
           for (const id of characterIds) {
             const card = await characters.getIdentityCard(id);
-            if (!card || card.status !== "ready") throw new LocalizedError(msg("err.photo.characterNotReady", { id }));
+            if (!isCardUsable(card)) throw new LocalizedError(msg("err.card.notReady", { name: (await characters.get(id))?.name ?? id }));
             // Tek karakterde üç görünüm (ön, yan, arka); çoklu karakterde yalnızca ön görünüm gönderilir.
-            const viewIds = (characterIds.length === 1 ? [card.views.front, card.views.side, card.views.back] : [card.views.front])
-              .filter((value): value is string => Boolean(value));
+            const views = directionRefs(card!).map((slot) => slot.itemId);
+            const viewIds = characterIds.length === 1 ? views : views.slice(0, 1);
             for (const referenceId of viewIds) {
               const item = gallery.find((candidate) => candidate.id === referenceId);
               const bytes = item && await deps.store.get(item.key);
@@ -66,7 +74,7 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
           await runGameAssetItems(state, { ...deps, gateway, requests, signal });
         } finally {
           const repo = new ProjectRepo(deps.store);
-          const existing = await listGallery(deps.store, { kind: "game-asset", projectId: state.projectId });
+          const existing = await listGallery(deps.store, { kind: "game-asset", sourceProjectId: state.projectId });
           for (const item of state.items ?? []) {
             const outputKey = item.outputKey;
             if (item.status !== "done" || !outputKey) continue;
@@ -75,7 +83,7 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
             const bytes = await deps.store.get(outputKey);
             if (!bytes) throw new LocalizedError(msg("err.photo.outputMissing"));
             const characterIds = [...new Set([...input.characterIds, ...(input.characterId ? [input.characterId] : [])])];
-            await addGalleryItem(deps.store, bytes, { media: "image", mimeType: item.outputMimeType ?? "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "generate" }, title: input.names[item.index % input.names.length], prompt: prompts[item.index] as string, characterIds, stylePack: input.styleLockId, tags: ["game-asset", `index:${item.index}`, `type:${input.assetType}`, keyTag, "transparency:pending"], costMicros: item.paidImageCostMicroUsd, providerId: item.providerId });
+            await addGalleryItem(deps.store, bytes, { media: "image", mimeType: item.outputMimeType ?? "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "generate" }, title: input.names[item.index % input.names.length], prompt: prompts[item.index] as string, characterIds, stylePack: input.styleLockId, tags: ["game-asset", `index:${item.index}`, `type:${input.assetType}`, keyTag, "transparency:pending"], costMicros: item.paidImageCostMicroUsd, ...(item.priceKnown === false ? { priceKnown: false as const } : {}), providerId: item.providerId });
             await repo.saveWork(state);
           }
         }
@@ -95,7 +103,7 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
           } catch {
             throw new LocalizedError(msg("err.gameAsset.transparency"));
           }
-          const original = (await listGallery(deps.store, { kind: "game-asset", projectId: state.projectId }))
+          const original = (await listGallery(deps.store, { kind: "game-asset", sourceProjectId: state.projectId }))
             .find((candidate) => candidate.source.workId === state.id && candidate.source.stage === "generate" && candidate.tags.includes(`index:${item.index}`) && candidate.tags.includes(keyTag));
           const preview = await addGalleryItem(deps.store, result.png, {
             media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: state.projectId, workId: state.id, stage: "transparency" },
@@ -120,7 +128,7 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
       review: async (state, { log }) => {
         const repo = new ProjectRepo(deps.store);
         for (const item of state.items ?? []) if (item.status === "review") {
-          if (item.transparencyStatus === "review") {
+          if (item.transparencyStatus === "review" && !item.excluded) {
             item.userAccepted = true;
             log?.({ stage: "review", level: "info", text: msg("log.work.reviewAccepted", { index: item.index + 1 }) });
           }

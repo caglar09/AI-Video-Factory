@@ -40,7 +40,7 @@ The on-demand quality issue list includes a **Narrative intent check** source. I
 
 These checks are advisory. They do not establish pixel legibility, performance of the narrated action in an encoded video, factual accuracy or real audio alignment. A real archive override is an intentional documentary choice; old vector-layer/action expectations are not applied to its photograph. No check initiates paid regeneration, changes approvals or turns a preview critique into an export decision.
 
-The Shots detail view displays the direction with TR/EN labels, readable cast/prop names when available, and the selected narration phrase. Saved IDs remain canonical. Text/illustration indices refer to the current plan and must be updated when those arrays are edited.
+The **Preview** stop shows what the selected shot is meant to show (the payoff); the full direction is in the episode state, not on screen. Saved IDs remain canonical. Text/illustration indices refer to the current plan and must be updated when those arrays are edited.
 
 ## Compatibility
 

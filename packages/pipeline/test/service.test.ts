@@ -1,14 +1,17 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addGalleryItem, listGallery } from "../src/works.ts";
+import { addGalleryItem, listGallery, projectDefaults } from "../src/works.ts";
 import { checkEpisodeBusy } from "../src/cli-jobs.ts";
 import { acquireLockForKey, EpisodeRepo, ProjectRepo, type EpisodeState } from "@ys/pipeline/light";
 import {
   approveEpisodeGate,
+  createEpisode,
   createMotionEpisode,
   createNormalEpisode,
+  applyModelChoice,
+  dispatchEpisodeAction,
   createYoutubeEpisode,
   deleteEpisodeById,
   deleteWorkById,
@@ -23,6 +26,16 @@ import {
 } from "@ys/pipeline/service";
 import { FsAssetStore } from "@ys/storage";
 import { putReadyCard } from "./card-fixtures.ts";
+
+// İzin hatası dosya iznine bağlı kalmasın: root kullanıcı 0o000 dosyayı da açabilir.
+vi.mock("node:fs/promises", async (original) => {
+  const real = await original<typeof import("node:fs/promises")>();
+  const open: typeof real.open = async (path, ...rest) => {
+    if (String(path).endsWith("unreadable.png")) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    return await real.open(path, ...rest);
+  };
+  return { ...real, open };
+});
 
 function makeState(id: string, over: Partial<EpisodeState> = {}, inputOver: Partial<EpisodeState["input"]> = {}): EpisodeState {
   return {
@@ -60,6 +73,244 @@ describe("@ys/pipeline/service edge cases", () => {
 
   afterEach(() => {
     rmSync(rootDir, { recursive: true, force: true });
+  });
+
+  it("preserves the complete legacy video input when look is omitted", async () => {
+    const created = await createNormalEpisode({ store, repo, providers: [], startJob: vi.fn() },
+      { topic: " Legacy ", lang: "en", qa: false, vertical: true, budgetUsd: 3 }, { startRun: false });
+    expect(JSON.parse(JSON.stringify((await repo.load(created.id)).input))).toStrictEqual({
+      topic: "Legacy", lang: "en", targetSec: 180, tier: "standard", motionMode: "animated",
+      aiClipRatio: 0.2, budgetUsd: 3, autoApprove: false, qa: false, realism: true, sideViews: false,
+      reverseViews: true, setDressing: true, captions: true, sfx: true, music: true, short: true,
+      stylePack: "auto", width: 1080, height: 1920, fps: 30,
+    });
+  });
+
+  it("copies project video defaults and lets explicit fields win", async () => {
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("F7");
+    const deps = { store, repo, providers: [], startJob: vi.fn() };
+    await projects.update(project.id, { defaults: { lang: "en", voiceId: "voice", look: "realistic", aspect: "1:1" } });
+    const fallback = await createNormalEpisode(deps, { topic: "Default", projectId: project.id, qa: false }, { startRun: false });
+    const override = await createNormalEpisode(deps, { topic: "Override", projectId: project.id, look: "animation", lang: "tr", voiceId: "", aspect: "9:16", qa: false }, { startRun: false });
+    const explicit = await createNormalEpisode(deps, { topic: "Explicit", projectId: project.id, look: "realistic", motionMode: "still" }, { startRun: false });
+    await projects.update(project.id, { defaults: { lang: "de" } });
+    expect((await repo.load(fallback.id)).input).toMatchObject({ lang: "en", voiceId: "voice", look: "realistic", qa: true, motionMode: "animated", width: 1080, height: 1080, stylePack: "photoreal-cinematic" });
+    expect((await repo.load(override.id)).input).toMatchObject({ lang: "tr", look: "animation", qa: false, motionMode: "mixed", width: 1080, height: 1920 });
+    expect((await repo.load(override.id)).input.voiceId).toBeUndefined();
+    expect((await repo.load(explicit.id)).input.motionMode).toBe("still");
+    await expect(createNormalEpisode(deps, { topic: "Invalid", look: "unknown" })).rejects.toThrow(/görünüm|look/i);
+    await expect(createNormalEpisode(deps, { topic: "Invalid", aspect: "4:3" })).rejects.toThrow(/biçim|ratio/i);
+  });
+
+  it("a broken saved project default is skipped on its own; the sound ones still apply", async () => {
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Bozuk");
+    const deps = { store, repo, providers: [], startJob: vi.fn() };
+    const make = async (record: object) => {
+      await store.put(`projects/${project.id}/project.json`, new TextEncoder().encode(JSON.stringify({ ...project, ...record })));
+      return (await repo.load((await createNormalEpisode(deps, { topic: "B", projectId: project.id }, { startRun: false })).id)).input;
+    };
+    const plain = await make({});
+    expect(await make({ defaults: { lang: "klingon!", voiceId: 42, aspect: "4:3", look: "foto" }, defaultStylePackId: 7, defaultCharacterIds: "x" })).toEqual(plain);
+    expect(await make({ defaults: null })).toEqual(plain);
+    expect(await make({ defaults: { lang: "en", voiceId: 42, aspect: "9:16", look: "foto" } })).toMatchObject({ lang: "en", width: 1080, height: 1920, motionMode: "animated" });
+    expect(projectDefaults({ ...project, defaults: { voiceId: "ses" }, defaultStylePackId: "manga-screentone", defaultCharacterIds: ["ada", "../x", 3] as never }))
+      .toEqual({ voiceId: "ses", stylePack: "manga-screentone", characterIds: ["ada"] });
+  });
+
+  it("inherits a saved custom project style and respects an explicit built-in style", async () => {
+    const { paperPosterRecipe } = await import("@ys/core");
+    const { saveCustomStyle } = await import("../src/custom-styles.ts");
+    const saved = await saveCustomStyle(store, paperPosterRecipe());
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Own style");
+    await projects.update(project.id, { defaultStylePackId: `custom:${saved.id}` });
+    const deps = { store, repo, providers: [], startJob: vi.fn() };
+    const make = async (body: object) => (await repo.load((await createNormalEpisode(deps, { topic: "Test", projectId: project.id, ...body }, { startRun: false })).id)).input;
+    expect(await make({})).toMatchObject({ stylePack: "custom", customStyleId: saved.id });
+    // Serinin kendi stili sonraki bölüme geçer.
+    await make({ series: "Dizi" });
+    expect(await make({ series: "Dizi" })).toMatchObject({ stylePack: "custom", customStyleId: saved.id });
+    // Kütüphane karakteri istendiyse kendi stili devralınmaz (ikisi bir arada reddedilir).
+    await expect(make({ bankCast: ["yok"] })).rejects.not.toMatchObject({ text: { key: "api.style.bank" } });
+    const explicit = await make({ stylePack: "flat-explainer" });
+    expect(explicit).toMatchObject({ stylePack: "flat-explainer" });
+    expect(explicit).not.toHaveProperty("customStyleId");
+  });
+
+  it("asking for Animation with a photoreal style makes a realistic video", async () => {
+    const deps = { store, repo, providers: [], startJob: vi.fn() };
+    const { id } = await createNormalEpisode(deps, { topic: "G", look: "animation", stylePack: "photoreal-cinematic", qa: false }, { startRun: false });
+    expect((await repo.load(id)).input).toMatchObject({ look: "realistic", motionMode: "animated", stylePack: "photoreal-cinematic", qa: true });
+  });
+
+  it("a series wins over its project, but only in fields the project sets", async () => {
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Seri");
+    const deps = { store, repo, providers: [], startJob: vi.fn() };
+    const make = async (body: object) => (await repo.load((await createNormalEpisode(deps, { topic: "S", projectId: project.id, ...body } as never, { startRun: false })).id)).input;
+    await make({ series: "Yolculuk", lang: "de", voiceId: "seri-sesi", look: "drawing", stylePack: "flat-explainer", aspect: "9:16" });
+    // Proje bir şey söylemiyorsa seri de girdiyi değiştirmez: eski davranış.
+    expect(await make({ series: "Yolculuk" })).toMatchObject({ lang: "tr", motionMode: "animated", stylePack: "auto", width: 1920 });
+    await make({ series: "Yolculuk", lang: "de", voiceId: "seri-sesi", look: "drawing", stylePack: "flat-explainer", aspect: "9:16" });
+    await projects.update(project.id, { defaultStylePackId: "manga-screentone", defaults: { lang: "en", voiceId: "proje-sesi", look: "animation", aspect: "1:1" } });
+    expect(await make({})).toMatchObject({ lang: "en", voiceId: "proje-sesi", look: "animation", motionMode: "mixed", stylePack: "manga-screentone", width: 1080, height: 1080 });
+    expect(await make({ series: "yolculuk" })).toMatchObject({ lang: "de", voiceId: "seri-sesi", look: "drawing", motionMode: "vector", stylePack: "flat-explainer", width: 1080, height: 1920 });
+    // Serinin son videosunda ses ve hazır stil yoksa projeninki kalır.
+    await make({ series: "Sessiz", voiceId: "", look: "animation", stylePack: "auto", motionMode: "still" });
+    expect(await make({ series: "Sessiz" })).toMatchObject({ voiceId: "proje-sesi", stylePack: "manga-screentone", look: "animation", motionMode: "still" });
+    // İstekteki görünüm serinin hareketini de geride bırakır.
+    expect(await make({ series: "Sessiz", look: "animation" })).toMatchObject({ motionMode: "mixed" });
+  });
+
+  it("a flat style clashes with realistic only when both were asked for; a note needs a mode that can move", async () => {
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Gerçekçi");
+    await projects.update(project.id, { defaults: { look: "realistic" } });
+    const deps = { store, repo, providers: [], startJob: vi.fn() };
+    const make = (body: object) => createNormalEpisode(deps, { topic: "G", ...body } as never, { startRun: false });
+    await expect(make({ look: "realistic", stylePack: "flat-explainer" })).rejects.toThrow(/Gerçekçi|realistic/i);
+    const flat = (await repo.load((await make({ projectId: project.id, stylePack: "flat-explainer" })).id)).input;
+    expect(flat).toMatchObject({ look: "animation", motionMode: "mixed", stylePack: "flat-explainer" });
+    const noted = (await repo.load((await make({ look: "realistic", motionBrief: "  yalnız yolculuk  " })).id)).input;
+    expect(noted).toMatchObject({ motionBrief: "yalnız yolculuk", motionMode: "animated", stylePack: "photoreal-cinematic" });
+    await expect(make({ look: "drawing", motionBrief: "yolculuk" })).rejects.toThrow();
+    await expect(make({ motionBrief: "x".repeat(301) })).rejects.toThrow();
+  });
+
+  it("the estimate reads the look, the note and the frame format", () => {
+    const providers = [{ id: "clip", local: false, capabilities: ["i2v"], limits: {}, qualityPrior: 0.8, price: { unit: "per_second", usd: 0.05, stepSec: 5, minSec: 5 }, generate: async () => ({ files: [] }) }] as never;
+    const all = (body: object) => estimateProduction({ minutes: 1, ...body } as never, { providers, latency: {} }) as Record<string, { clipUpperUsd?: number; rows: { stage: string; costUsd: number }[] }>;
+    expect(all({}).mixed).not.toHaveProperty("clipUpperUsd");
+    const noted = all({ motionBrief: "yalnız yolculuk", aspect: "1:1" });
+    expect(noted.mixed!.clipUpperUsd).toBeCloseTo(13 * 0.25);
+    expect(noted.vector).not.toHaveProperty("clipUpperUsd");
+    const shotsCost = (e: ReturnType<typeof all>) => e.still!.rows.find((r) => r.stage === "keyframes")!.costUsd;
+    // Gerçekçi'de kare denetimi kapatılamaz.
+    expect(shotsCost(all({ look: "realistic", qa: false }))).toBe(shotsCost(all({})));
+    expect(shotsCost(all({ look: "animation", qa: false }))).toBeLessThan(shotsCost(all({})));
+    expect(() => all({ look: "çizgi film" })).toThrow();
+    expect(() => all({ aspect: "4:3" })).toThrow();
+    expect(() => all({ motionBrief: "x".repeat(301) })).toThrow();
+  });
+
+  it("changing the motion answers a pending cost question by asking again; single shots restart the job", async () => {
+    const startJob = vi.fn(async () => undefined);
+    const deps = { store, repo, isBusy: async () => false, startJob, providers: [], workDirOf: (id: string) => join(rootDir, id) } as never;
+    const created = await createNormalEpisode({ store, repo, providers: [], startJob: vi.fn() }, { topic: "Hareket" }, { startRun: false });
+    await dispatchEpisodeAction(deps, created.id, { type: "set-motion", motionMode: "mixed", motionBrief: "yavaş" });
+    expect(startJob).not.toHaveBeenCalled();
+    expect((await repo.load(created.id)).input).toMatchObject({ motionMode: "mixed", motionBrief: "yavaş" });
+    await repo.update(created.id, (s) => Object.assign(s, { waitingFor: "cost", costRequest: { usd: 1, at: "t", spentUsd: 0, providerId: "p", ceilingUsd: 2, unknownProviders: [] } }));
+    await dispatchEpisodeAction(deps, created.id, { type: "set-motion", motionMode: "still" });
+    expect(startJob).toHaveBeenCalledExactlyOnceWith(created.id, "job.produce", ["episode", "run", created.id]);
+    expect(await repo.load(created.id)).not.toHaveProperty("costRequest");
+    startJob.mockClear();
+    await repo.update(created.id, (s) => Object.assign(s, { shots: [{ id: "a", kind: "still_motion" }], keyframes: { a: { key: "k", mimeType: "image/png" } } }));
+    await dispatchEpisodeAction(deps, created.id, { type: "set-shot-motion", shotIds: ["a"], moving: true });
+    expect((await repo.load(created.id)).shots![0]!.kind).toBe("ai_clip");
+    expect(startJob).toHaveBeenCalledOnce();
+    await expect(dispatchEpisodeAction(deps, created.id, { type: "set-shot-motion", shotIds: ["yok"], moving: true })).rejects.toThrow();
+  });
+
+  it("accept-weak only shortens the list; revoice restarts the job", async () => {
+    const startJob = vi.fn(async () => undefined);
+    const deps = { store, repo, isBusy: async () => false, startJob, providers: [], workDirOf: (id: string) => join(rootDir, id) } as never;
+    const created = await createNormalEpisode({ store, repo, providers: [], startJob: vi.fn() }, { topic: "Liste" }, { startRun: false });
+    await repo.update(created.id, (s) => Object.assign(s, { shots: [{ id: "s1-sh1", sceneId: "s1" }], voice: { s1: {} } }));
+    await dispatchEpisodeAction(deps, created.id, { type: "accept-weak", id: "s1-sh1" });
+    expect((await repo.load(created.id)).acceptedWeak).toEqual(["s1-sh1"]);
+    expect(startJob).not.toHaveBeenCalled();
+    await dispatchEpisodeAction(deps, created.id, { type: "revoice", sceneId: "s1" });
+    expect((await repo.load(created.id)).voiceRedraws).toEqual({ s1: 1 });
+    expect(startJob).toHaveBeenCalledExactlyOnceWith(created.id, "job.produce", ["episode", "run", created.id]);
+  });
+
+  it("the share of moving shots is checked and kept; without it the key-moments share is used", async () => {
+    const create = { store, repo, providers: [], startJob: vi.fn(async () => undefined) };
+    const made = async (body: object) => (await repo.load((await createNormalEpisode(create, { topic: "Liman", ...body }, { startRun: false })).id)).input.aiClipRatio;
+    expect(await made({ aiClipRatio: 0.5 })).toBe(0.5);
+    expect(await made({})).toBe(0.2);
+    for (const aiClipRatio of ["0.5", 0, 1.1, Number.NaN]) {
+      await expect(createNormalEpisode(create, { topic: "Liman", aiClipRatio }, { startRun: false })).rejects.toThrow();
+      expect(() => estimateProduction({ minutes: 1, aiClipRatio }, { providers: [], latency: {} })).toThrow();
+    }
+  });
+
+  it("ready pictures go into the topic video; use-image and remove-image change one shot without starting a job", async () => {
+    const startJob = vi.fn(async () => undefined);
+    const create = { store, repo, providers: [], startJob };
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const item = await addGalleryItem(store, png, { media: "image", mimeType: "image/png", width: 1600, height: 900, source: { kind: "photo", projectId: "p", workId: "w", stage: "generate" }, characterIds: [], tags: [] });
+    const { id } = await createNormalEpisode(create, { topic: "Liman", sceneImages: [{ itemId: item.id, note: "sonda" }] }, { startRun: false });
+    expect((await repo.load(id)).input.sceneImages).toEqual([{ itemId: item.id, note: "sonda" }]);
+    await expect(createNormalEpisode(create, { topic: "Liman", sceneImages: [{ itemId: "yok" }] })).rejects.toThrow();
+    const { id: other } = await createEpisode(create, { topic: "Liman", sceneImages: [{ itemId: item.id }] }, { startRun: false });
+    expect((await repo.load(other)).input.sceneImages).toEqual([{ itemId: item.id }]);
+    for (const kind of [{ footage: { uploads: [] } }, { youtube: { url: "https://youtu.be/x" } }, { motion: {} }]) {
+      await expect(createEpisode(create, { topic: "x", ...kind, sceneImages: [{ itemId: item.id }] })).rejects.toThrow(/konudan|topic/i);
+    }
+    await repo.update(id, (s) => Object.assign(s, { shots: [{ id: "a", kind: "still_motion" }], keyframes: { a: { key: "k", mimeType: "image/png" } } }));
+    const deps = { store, repo, isBusy: async () => false, startJob, cancelJob: vi.fn() };
+    await dispatchEpisodeAction(deps, id, { type: "use-image", shotId: "a", itemId: item.id });
+    expect((await repo.load(id)).shotImages).toEqual({ a: { itemId: item.id, key: item.key, mimeType: "image/png", fit: "cover" } });
+    expect((await getEpisodeImage({ store, repo, rootDir, workDirOf: (x: string) => join(rootDir, x) }, { episodeId: id, kind: "keyframe", shotId: "a" })).key).toBe(item.key);
+    await expect(dispatchEpisodeAction(deps, id, { type: "use-image", shotId: "a", itemId: "yok" })).rejects.toThrow();
+    await dispatchEpisodeAction(deps, id, { type: "remove-image", shotId: "a" });
+    expect((await repo.load(id)).shotImages).toEqual({});
+    expect(startJob).not.toHaveBeenCalled();
+  });
+
+  it("notla yeniden yazma notu durumda saklar; dil değişimi yalnız dil değişince senaryo işini açar", async () => {
+    const startJob = vi.fn(async () => undefined);
+    const deps = { store, repo, isBusy: async () => false, startJob, providers: [], workDirOf: (id: string) => join(rootDir, id) } as never;
+    const created = await createNormalEpisode({ store, repo, providers: [], startJob: vi.fn() }, { topic: "Dil" }, { startRun: false });
+    await repo.update(created.id, (s) => Object.assign(s, { script: { scenes: [{ id: "s1", narration: "Bir." }] }, done: { style: "t", story: "t", script: "t" } }));
+    await dispatchEpisodeAction(deps, created.id, { type: "rewrite-script", note: "Daha kısa" });
+    expect((await repo.load(created.id)).scriptNote).toBe("Daha kısa");
+    expect(startJob).toHaveBeenLastCalledWith(created.id, "job.rewriteScript", ["episode", "rewrite-script", created.id]);
+    await dispatchEpisodeAction(deps, created.id, { type: "rewrite-script" });
+    expect((await repo.load(created.id)).scriptNote).toBe("Daha kısa");
+    startJob.mockClear();
+    await dispatchEpisodeAction(deps, created.id, { type: "set-lang", lang: "tr" });
+    expect(startJob).not.toHaveBeenCalled();
+    await dispatchEpisodeAction(deps, created.id, { type: "set-lang", lang: "en" });
+    expect((await repo.load(created.id)).input.lang).toBe("en");
+    expect(startJob).toHaveBeenCalledExactlyOnceWith(created.id, "job.script", ["episode", "run", created.id, "--until", "script"]);
+    // Onaydan sonra dil kilitli: onay durur, iş başlamaz.
+    startJob.mockClear();
+    await repo.update(created.id, (s) => { s.approvals = { script: "t", concept: "t" }; });
+    await expect(dispatchEpisodeAction(deps, created.id, { type: "set-lang", lang: "de" })).rejects.toThrow("dil değişmez");
+    const kept = await repo.load(created.id);
+    expect(kept.input.lang).toBe("en");
+    expect(kept.approvals).toEqual({ script: "t", concept: "t" });
+    expect(startJob).not.toHaveBeenCalled();
+  });
+
+  it("applyModelChoice: servis listesi verilmediyse servis reddedilir; bozuk model alanı ad yerine ? söyler", async () => {
+    const update = vi.fn(async () => undefined);
+    const deps = { repo: { update } } as never;
+    await expect(applyModelChoice(deps, "e", { providerId: "klip" })).rejects.toMatchObject({ text: { key: "api.provider.unavailable" } });
+    await expect(applyModelChoice(deps, "e", { agentModels: "hepsi" })).rejects.toMatchObject({ text: { params: { agent: "?" } } });
+    await applyModelChoice(deps, "e", {});
+    expect(update).not.toHaveBeenCalled();
+    await applyModelChoice({ repo: { update }, providers: [{ id: "klip", capabilities: ["i2v"] }] } as never, "e", { providerId: "klip" });
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it("başka modelle dene: sürdürmeden önce rol modelini ve klip servisini bölüme yazar", async () => {
+    const startJob = vi.fn(async () => undefined);
+    const providers = [{ id: "klip", capabilities: ["i2v"] }, { id: "resim", capabilities: ["t2i"] }];
+    const deps = { store, repo, isBusy: async () => false, startJob, providers: () => providers, workDirOf: (id: string) => join(rootDir, id) } as never;
+    const created = await createNormalEpisode({ store, repo, providers: [], startJob: vi.fn() }, { topic: "Model", agentModels: { director: "claude-haiku-5-5" } }, { startRun: false });
+    await dispatchEpisodeAction(deps, created.id, { type: "resume", agentModels: { screenwriter: "claude-sonnet-5-5" }, providerId: "klip" });
+    expect((await repo.load(created.id)).input).toMatchObject({ providerId: "klip", agentModels: { director: "claude-haiku-5-5", screenwriter: "claude-sonnet-5-5" } });
+    expect(startJob).toHaveBeenLastCalledWith(created.id, "job.resume", ["episode", "run", created.id]);
+    startJob.mockClear();
+    await expect(dispatchEpisodeAction(deps, created.id, { type: "resume", providerId: "resim" })).rejects.toThrow();
+    await expect(dispatchEpisodeAction(deps, created.id, { type: "resume", agentModels: { yok: "x" } })).rejects.toThrow();
+    expect(startJob).not.toHaveBeenCalled();
   });
 
   it("handles non-Error failures during create rollback and delete load", async () => {
@@ -274,12 +525,35 @@ describe("@ys/pipeline/service edge cases", () => {
     await expect(deleteWorkById({ ...deps, store: bare }, project.id, noCas.id)).rejects.toThrow();
   });
 
+  it("deleteWorkById: kilit okuma hatası silmeyi durdurur; kilit bırakma hatası silmeyi bozmaz", async () => {
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Kilit");
+    const deps = { store, repo, workDirOf: (id: string) => join(rootDir, id), forgetJob: () => undefined, isBusy: async () => false, getJob: () => undefined };
+
+    const unreadable = await projects.createWork(project.id, "photo", { prompt: "x", budgetUsd: 1 });
+    const realGet = store.get.bind(store);
+    vi.spyOn(store, "get").mockImplementation(async (key: string) => { if (key.endsWith("/lock")) throw new Error("disk okunamadı"); return realGet(key); });
+    await expect(deleteWorkById(deps, project.id, unreadable.id)).rejects.toThrow("disk okunamadı");
+    vi.restoreAllMocks();
+    expect(await projects.getWork(project.id, unreadable.id)).not.toBeNull();
+
+    const work = await projects.createWork(project.id, "photo", { prompt: "y", budgetUsd: 1 });
+    const realCas = store.compareAndSwap!.bind(store);
+    let calls = 0;
+    vi.spyOn(store, "compareAndSwap").mockImplementation(async (...args: Parameters<NonNullable<typeof store.compareAndSwap>>) => { if (++calls > 1) throw new Error("bırakılamadı"); return realCas(...args); });
+    await deleteWorkById(deps, project.id, work.id);
+    vi.restoreAllMocks();
+    expect(calls).toBeGreaterThan(1);
+    expect(await projects.getWork(project.id, work.id)).toBeNull();
+    expect(await store.list(`projects/${project.id}/works/${work.id}/`)).toEqual([]);
+  });
+
   it("kimlik kartlı karakterler: yalnız gerçekçi modlarda, en çok 4, kart hazırken; girdiye yazılır", async () => {
     const deps = { store, repo, providers: [], startJob: async () => undefined };
     await expect(createNormalEpisode(deps, { topic: "K", motionMode: "vector", cardCharacters: ["x"] })).rejects.toThrow(/gerçekçi|realistic/);
     await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: ["a", "b", "c", "d", "e"] })).rejects.toThrow(/4/);
     const bare = await new (await import("../src/characters.ts")).CharacterRepository(store).create({ name: "Boş", description: "kart yok" });
-    await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: [bare.id] })).rejects.toThrow(/gerçekçi görünümünde henüz görsel yok/);
+    await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: [bare.id] })).rejects.toThrow(/gerçekçi görünümünde kullanılabilir bir ön görünüş yok/);
     const draft = await putReadyCard(store, "Taslak", { status: "draft" });
     await expect(createNormalEpisode(deps, { topic: "K", motionMode: "still", cardCharacters: [draft.id] })).resolves.toBeDefined();
     const ready = await putReadyCard(store, "Elif");
@@ -302,6 +576,11 @@ describe("@ys/pipeline/service edge cases", () => {
       { providers: [], latency: {}, models: {} },
     );
     expect(est).toMatchObject({ capability: "t2i", count: 1, providerId: null });
+    // Karakter: kutusuz iş on bir görsel; seçmeli iş iki aday ve seçilen kutular, hazır ana resimde aday yok.
+    const ctx = { providers: [], latency: {}, models: {} };
+    expect(estimateProduction({ kind: "character" }, ctx)).toMatchObject({ count: 11 });
+    expect(estimateProduction({ kind: "character", slots: ["right", "back", "left", "pose-1"] }, ctx)).toMatchObject({ count: 6 });
+    expect(estimateProduction({ kind: "character", slots: ["right"], mainItemId: "main" }, ctx)).toMatchObject({ count: 1 });
   });
 
   it("approveEpisodeGate supports candidate-only selection, footage script approval, and concept startRun", async () => {
@@ -310,6 +589,7 @@ describe("@ys/pipeline/service edge cases", () => {
         "ep-footage",
         {
           script: { title: "F", logline: "L", scenes: [{ id: "s1", narration: "a" }] } as unknown as EpisodeState["script"],
+          done: { style: "t", story: "t", script: "t" },
         },
         { footage: { sources: [], narration: true, transcribe: true, texts: [] } },
       ),
@@ -343,12 +623,19 @@ describe("@ys/pipeline/service edge cases", () => {
     );
     expect(conceptRun.job).toEqual({ label: "job.produce", args: ["episode", "run", "ep-sel"] });
 
-    await repo.save(makeState("ep-noconcept", { script: { title: "S", logline: "L", scenes: [] } as unknown as EpisodeState["script"] }));
+    await repo.save(makeState("ep-noconcept", { script: { title: "S", logline: "L", scenes: [] } as unknown as EpisodeState["script"], done: { style: "t", story: "t", script: "t" } }));
     const noConcept = await approveEpisodeGate(
       { repo, isBusy: async () => false, startJob },
       { episodeId: "ep-noconcept", gate: "script" },
     );
     expect(noConcept.selected).toBeUndefined();
+
+    // Yarıda kalan yeniden yazma: eski metin onaylanmaz, kadro işi açılmaz.
+    await repo.save(makeState("ep-half", { script: { title: "S", logline: "L", scenes: [] } as unknown as EpisodeState["script"], done: { style: "t", story: "t" } }));
+    startJob.mockClear();
+    await expect(approveEpisodeGate({ repo, isBusy: async () => false, startJob }, { episodeId: "ep-half", gate: "script", startRun: true })).rejects.toThrow("henüz bitmedi");
+    expect((await repo.load("ep-half")).approvals).toBeUndefined();
+    expect(startJob).not.toHaveBeenCalled();
   });
 
   it("getEpisodeOutputs handles missing disk files and synthesizes packageText from state.package without short", async () => {
@@ -405,6 +692,17 @@ describe("@ys/pipeline/service edge cases", () => {
     expect(() => resolveAllowedFilePath(brokenSymlink, [dir])).toThrow(/outside allowed directories|izin verilen klasörlerin dışında/i);
     expect(() => resolveAllowedFilePath(join(dir, "missing-inside.png"), [dir])).toThrow(/not found|bulunamadı/i);
 
+    // İzinli klasörün üstündeki bağ (macOS'ta /var -> /private/var gibi) kabul edilir; klasöre dışarıdan giren bağ edilmez
+    const realRoot = realpathSync(rootDir);
+    const bridge = join(outside, "bridge");
+    const sideDoor = join(outside, "side-door");
+    symlinkSync(realRoot, bridge);
+    symlinkSync(join(realRoot, "local"), sideDoor);
+    mkdirSync(join(dir, "nested"));
+    writeFileSync(join(dir, "nested", "deep.png"), png);
+    expect(resolveAllowedFilePath(join(bridge, "local", "ok.png"), [dir])).toBe(join(realRoot, "local", "ok.png"));
+    expect(() => resolveAllowedFilePath(join(sideDoor, "nested", "deep.png"), [dir])).toThrow(/outside allowed directories|izin verilen klasörlerin dışında/i);
+
     // storeFootageUpload default maxMb + size limit + empty name
     process.env.YS_FOOTAGE_MAX_MB = "0.000001";
     await expect(storeFootageUpload(store, { name: "ok.png", bytes: png })).rejects.toThrow(/ok\.png/);
@@ -423,12 +721,7 @@ describe("@ys/pipeline/service edge cases", () => {
     // open(O_RDONLY | O_NOFOLLOW) başarısız olduğunda (ör. izin yok) mcp.files.notFound döner
     const unreadable = join(dir, "unreadable.png");
     writeFileSync(unreadable, png);
-    chmodSync(unreadable, 0o000);
-    try {
-      await expect(importLocalFootageFiles(store, [unreadable], [dir])).rejects.toThrow(/not found|bulunamadı/i);
-    } finally {
-      chmodSync(unreadable, 0o644);
-    }
+    await expect(importLocalFootageFiles(store, [unreadable], [dir])).rejects.toThrow(/not found|bulunamadı/i);
 
     // makeYoutubeShorts busy & maxBudgetUsd guards
     await repo.save(makeState("ep-yt-busy", {}, { budgetUsd: 15 }));

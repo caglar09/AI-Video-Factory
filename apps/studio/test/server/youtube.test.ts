@@ -62,7 +62,8 @@ describe("YouTube analiz bölümü oluşturma", () => {
   it("varsayılanlar; geçersiz sayı varsayılana düşer", async () => {
     const { id } = (await (await create({ lang: "?", youtube: { url: "dQw4w9WgXcQ", count: "x", minSec: null, maxSec: "", rights: true } })).json()) as { id: string };
     const state = await server.repo().load(id);
-    expect(state.input).toMatchObject({ topic: "YouTube", lang: "tr", tier: "standard", budgetUsd: 5, youtube: { count: 6, minSec: 20, maxSec: 60 } });
+    expect(state.input).toMatchObject({ topic: "YouTube", lang: "tr", tier: "standard", youtube: { count: 6, minSec: 20, maxSec: 60 } });
+    expect(state.input.budgetUsd).toBeUndefined();
     expect(state.input.youtube!.transcribe).toBeUndefined();
   });
 

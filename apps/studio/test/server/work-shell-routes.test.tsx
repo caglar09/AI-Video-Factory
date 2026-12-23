@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   work: { id: "w1", projectId: "p1", kind: "game-asset", input: {} } as { id: string; projectId: string; kind: string; input: Record<string, unknown>; lastError?: { message: string; at: string } } | null,
   project: null as { id: string; name: string } | null,
   loadError: false,
+  projectReadError: false,
   episodeClips: {} as Record<string, { providerId?: string }>,
   outputs: [] as { id: string; key: string; media: string; mimeType: string; providerId?: string }[],
   lockReject: false,
@@ -15,7 +16,8 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@ys/pipeline/light", () => ({
   ACTIVITY_LIMIT: 400,
-  ProjectRepo: class { async getWork() { return state.work; } async get() { return state.project; } },
+  ProjectRepo: class { async getWork() { return state.work; } async get() { if (state.projectReadError) throw new Error("project read failed"); return state.project; } async listWorks() { return []; } },
+  isShownProject: () => true,
   listGallery: async () => state.outputs,
   workStatus: (work: { lastError?: { stage?: string } }, options?: { jobStatus?: string }) => options?.jobStatus === "running" ? { status: "running" } : work.lastError ? { status: "error", stage: work.lastError.stage } : { status: "draft" },
   liveLock: async () => { if (state.lockReject) throw new Error("ep lock fail"); return false; },
@@ -29,12 +31,13 @@ vi.mock("../../src/lib/server", () => ({ store: () => ({}), repo: () => ({ load:
 vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ t: (key: string) => key, locale: "tr" }) }));
 vi.mock("../../src/lib/api", () => ({ isMissingEpisode: () => true }));
 vi.mock("../../src/app/projects/[id]/works/[workId]/model3d-work-view", () => ({ Model3dWorkView: ({ initialWork }: { initialWork: { lastError?: { message: string } } }) => <div data-model3d-work-view="">{initialWork.lastError?.message}</div> }));
-vi.mock("../../src/app/game-asset-form", () => ({ GameAssetForm: ({ initialWork }: { initialWork?: { lastError?: { message: string } } }) => <div data-game-asset-form="">{initialWork?.lastError?.message}</div> }));
+vi.mock("../../src/app/projects/[id]/works/[workId]/game-asset-work-view", () => ({ GameAssetWorkView: ({ initialWork }: { initialWork?: { lastError?: { message: string } } }) => <div data-game-asset-form="">{initialWork?.lastError?.message}</div> }));
 
 beforeEach(() => {
   state.work = { id: "w1", projectId: "p1", kind: "game-asset", input: {} };
   state.project = null;
   state.loadError = false;
+  state.projectReadError = false;
   state.outputs = [];
   state.episodeClips = {};
   state.lockReject = false;
@@ -52,7 +55,16 @@ describe("shared work shells", () => {
     expect(breadcrumb.props["aria-current"]).toBe("page");
     const form = children[3] as React.ReactElement<{ initialWork: { id: string } }>;
     expect(form.props.initialWork.id).toBe("w1");
-    expect(renderToStaticMarkup(page)).toContain("/create/game-asset?project=p1&amp;fromWork=w1");
+    // Metin içindeki bağlantılar yalnız renkle ayrılmaz (axe link-in-text-block).
+    expect(renderToStaticMarkup(page).match(/class="text-accent underline"/g)).toHaveLength(2);
+    expect(renderToStaticMarkup(page)).toContain("/?tool=game-asset&amp;project=p1&amp;fromWork=w1");
+  });
+
+  it("keeps a readable work available if the project metadata cannot be read", async () => {
+    state.projectReadError = true;
+    const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
+    const page = await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) });
+    expect(renderToStaticMarkup(page)).toContain("data-game-asset-form");
   });
 
   it("uses the saved project and work names when present", async () => {
@@ -89,7 +101,7 @@ describe("shared work shells", () => {
     const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
     const html = renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }));
     expect(html).toContain("modelPicker.used");
-    expect(html).toContain("/create/video?project=p1&amp;fromWork=w1");
+    expect(html).toContain("/?tool=video&amp;project=p1&amp;fromWork=w1");
   });
 
   it("shows error details on a 3D model work page", async () => {
@@ -98,7 +110,7 @@ describe("shared work shells", () => {
     const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
     const html = renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }));
     expect(html).toContain("model failure");
-    expect(html).toContain("/create/model3d?project=p1&amp;fromWork=w1");
+    expect(html).toContain("/?tool=model3d&amp;project=p1&amp;fromWork=w1");
   });
 
   it("labels saved output cards with the provider that actually ran", async () => {
@@ -107,6 +119,6 @@ describe("shared work shells", () => {
     const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
     const html = renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }));
     expect(html).toContain("modelPicker.used");
-    expect(html).toContain("/create/photo?project=p1&amp;fromWork=w1");
+    expect(html).toContain("/?tool=photo&amp;project=p1&amp;fromWork=w1");
   });
 });

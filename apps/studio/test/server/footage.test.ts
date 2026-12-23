@@ -140,7 +140,8 @@ describe("footage bölümü oluşturma", () => {
     const { id } = (await (await create({ lang: "bozuk dil", footage: { uploads: [{ key, name: "a.jpg" }] } })).json()) as { id: string };
     const state = await server.repo().load(id);
     expect(state.input.voiceId).toBeUndefined();
-    expect(state.input).toMatchObject({ topic: "Short", targetSec: 30, lang: "tr", tier: "standard", budgetUsd: 5, captions: true, music: true, sfx: true });
+    expect(state.input).toMatchObject({ topic: "Short", targetSec: 30, lang: "tr", tier: "standard", captions: true, music: true, sfx: true });
+    expect(state.input.budgetUsd).toBeUndefined();
     expect(state.input.footage).toMatchObject({ narration: true, transcribe: true, texts: [] });
   });
 

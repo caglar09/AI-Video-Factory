@@ -1,4 +1,4 @@
-import { errorText, LocalizedError, msg, type Capability, type ImageSizePreset, type Msg, type Quality, type Text, type WordTiming } from "@ys/core";
+import { type Billing, errorText, LocalizedError, msg, type Capability, type ImageSizePreset, type Msg, type Quality, type Text, type WordTiming } from "@ys/core";
 
 /** Düz metni (sağlayıcının kendi hata metni, eski çağrılar) çevrilebilir mesaja sarar. */
 export const asMsg = (text: Text): Msg => (typeof text === "string" ? msg("gw.text", { text }) : text);
@@ -80,7 +80,12 @@ export type PriceRule =
     }
   | { unit: "per_1k_chars"; usd: number }
   /** defaultSec: süre verilmezse tahminde kullanılacak süre (varsayılan 60). */
-  | { unit: "per_minute"; usd: number; defaultSec?: number };
+  | { unit: "per_minute"; usd: number; defaultSec?: number }
+  /**
+   * Servis fiyat bildirmiyor (OmniRoute, "bildirmiyor" seçilen OpenAI uyumlu servis). Tutar uydurulmaz: onay ve tavan
+   * uygulanamaz, deftere 0 ve `priceKnown: false` yazılır (plan §7.10).
+   */
+  | { unit: "unknown" };
 
 export interface GenerateContext {
   fetch: typeof fetch;
@@ -109,7 +114,7 @@ export interface ProviderAdapter {
   /** "kaynak:model" biçiminde benzersiz kimlik, örn. "fal:kling-v3-pro-i2v". */
   readonly id: string;
   readonly verified?: boolean;
-  readonly billing?: "free" | "subscription" | "paid";
+  readonly billing?: Billing;
   readonly local: boolean;
   readonly capabilities: readonly Capability[];
   readonly limits: ProviderLimits;
@@ -159,8 +164,11 @@ export class SubmittedJobError extends LocalizedError {
   constructor(
     message: Text,
     readonly jobId?: string,
+    /** Asıl hata: durum ve bağlantı kodu deneme kaydına buradan geçer. */
+    cause?: unknown,
   ) {
     super(asMsg(message));
+    this.cause = cause;
   }
 }
 
@@ -170,6 +178,6 @@ export async function afterSubmit<T>(jobId: string | undefined, fn: () => Promis
     return await fn();
   } catch (e) {
     if (e instanceof ContentRejectedError || e instanceof SubmittedJobError) throw e;
-    throw new SubmittedJobError(msg("gw.submitted", { job: jobId ?? "?", error: errorText(e) }), jobId);
+    throw new SubmittedJobError(msg("gw.submitted", { job: jobId ?? "?", error: errorText(e) }), jobId, e);
   }
 }

@@ -1,10 +1,15 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { isStopId } from "./lib/stops";
 
 /**
  * Footage yüklemesinin kabul ettiği gövde türleri (api/footage; uzantı ve dosya imzası orada da denetlenir). Tarayıcı
  * türü bilmezse (bazı .mkv) octet-stream gönderir.
  */
 const UPLOAD_MIME = new Set(["video/mp4", "video/quicktime", "video/webm", "video/x-matroska", "video/x-m4v", "image/jpeg", "image/png", "image/webp", "application/octet-stream"]);
+/** Resim yüklemesinin (api/gallery/upload) gövde türleri: yalnız resim; imza ve boy orada da denetlenir. */
+const IMAGE_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
+/** Ham gövde alan iki uç nokta ve izinli türleri; başka her yazma isteği JSON olmalı. */
+const RAW_BODY: Record<string, Set<string>> = { "/api/footage": UPLOAD_MIME, "/api/gallery/upload": IMAGE_MIME };
 
 /** Stüdyo'nun kendi makinesindeki adları; başka ad (ağdaki IP, alan adı) YS_STUDIO_HOSTS ile açıkça eklenir. */
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -35,6 +40,10 @@ export function proxy(req: NextRequest) {
   // Ad büyük/küçük harfe duyarsızdır; Origin ile karşılaştırma da küçük harfle yapılır.
   const host = (req.headers.get("host") ?? "").toLowerCase();
   if (!knownHost(host)) return NextResponse.json({ error: "Yalnız Stüdyo'nun kendi adresinden" }, { status: 403 });
+  const stop = /^\/videos\/[^/]+\/([^/]+)$/.exec(req.nextUrl.pathname)?.[1];
+  // Streaming, sayfa içindeki `notFound` sonrasında 200 gönderebilir; bilinmeyen durağı burada kesin 404 yap.
+  // Boş gövde yerine uygulamanın "bulunamadı" sayfası 404 durumuyla gösterilir.
+  if (stop && stop !== "details" && !isStopId(stop)) return NextResponse.rewrite(new URL("/_not-found", req.url), { status: 404 });
   if (!req.nextUrl.pathname.startsWith("/api/")) return NextResponse.next();
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") return NextResponse.next();
   const site = req.headers.get("sec-fetch-site");
@@ -49,9 +58,9 @@ export function proxy(req: NextRequest) {
   }
   if (!sameOrigin) return NextResponse.json({ error: "Yalnız Stüdyo sayfasından" }, { status: 403 });
   const type = req.headers.get("content-type") ?? "";
-  // Footage yüklemesi gövdeyi dosyanın kendisi olarak gönderir: yalnız bu uç noktada, yalnız izinli video/resim
-  // türleri (bunlar "basit" istek türü değildir, çapraz kökenden önce izin sorulur; köken denetimi yukarıda).
-  if (req.nextUrl.pathname === "/api/footage" && UPLOAD_MIME.has(type.split(";")[0]!.trim())) return NextResponse.next();
+  // Footage ve resim yüklemesi gövdeyi dosyanın kendisi olarak gönderir: yalnız bu iki uç noktada, yalnız izinli
+  // türler (bunlar "basit" istek türü değildir, çapraz kökenden önce izin sorulur; köken denetimi yukarıda).
+  if (Object.hasOwn(RAW_BODY, req.nextUrl.pathname) && RAW_BODY[req.nextUrl.pathname]!.has(type.split(";")[0]!.trim().toLowerCase())) return NextResponse.next();
   if (!type.startsWith("application/json")) {
     return NextResponse.json({ error: "JSON gerekli" }, { status: 415 });
   }

@@ -4,7 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { footageEditor, footageInspector, type AgentResult, type FootageCheckOut, type FootageCheckPart } from "@ys/agents";
 import { errorText, LocalizedError, msg, type Text, type Timeline, type WordTiming } from "@ys/core";
-import type { MediaGateway, RunOptions } from "@ys/media-gateway";
+import { CostApprovalRequiredError, type MediaGateway, type RunOptions } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 import { FOOTAGE, FOOTAGE_TYPES, fitCuts, footageKindOf, footageTimeline, frameTimes, isFootageExt, normalizePlan, planScript, type FootageCut, type FootageSource } from "./footage.ts";
 import { cutVideo, extractAudio, frameImage, probeMedia, sampleFrame } from "./footage-media.ts";
@@ -224,7 +224,7 @@ export function footageStages(ctx: FootageContext): Partial<Record<Stage, StageF
             );
             words = res.words ?? [];
           } catch (e) {
-            if (opts.signal?.aborted) throw e;
+            if (opts.signal?.aborted || e instanceof CostApprovalRequiredError) throw e;
             // Döküm yoksa kurgu karelerle sürer; altyazı yalnız anlatımdan gelir.
             ctx.log(msg("log.footage.sttSkipped", { id: src.id, error: errorText(e) }));
           }

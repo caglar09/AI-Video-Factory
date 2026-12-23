@@ -15,6 +15,23 @@ The pipeline runs these stages: style → story → script → *approval* → ca
 shots → keyframes → clips → timeline → render → package → short → review. Every stage is idempotent and saves
 after each sub-step, so a failed run resumes where it stopped.
 
+## Look, motion and the motion note
+
+A video starts from one of three looks: **animation** (key moments move), **drawing** (vector) and **realistic** (every
+shot moves, photoreal style, frame check on). The look only fills the motion mode, the style and the frame check; each
+can still be chosen by hand. A project can carry a default look, frame format, language, voice, style and characters; a series' last episode wins over its project.
+
+A **motion note** says which shots move and how ("only the journey scenes; slow, no camera shake"). The director reads it
+with the script and marks the shots; a note that matches nothing leaves the video still and says so in the log. It never
+turns motion on when *None* is chosen, and in *key moments* it never moves more shots than that mode allows. With a note
+and no spending limit, the clips get their own approval once the real number of moving shots is known.
+
+## Your own pictures as scenes
+
+A topic video can take up to six gallery pictures, each with an optional note saying where it should appear. Every picture
+fills at least one shot exactly as it is: it is not animated, not checked for style, and costs nothing. A picture deleted
+in the meantime is skipped and the log says so. In the shot list a picture can also replace, or be taken off, a single shot.
+
 ## Four motion modes
 
 - `vector`: Claude-drawn SVG characters on a rig, animated in code. It needs no image or video API (agents plus speech only); the estimate shows the real cost.
@@ -70,7 +87,7 @@ In *Automatic* mode a cheap agent picks the pack that fits the topic; you can al
 choose *Custom* to let the art director design freely. A pack fixes the colours, drawing rules and line style,
 so all episodes in a pack look as if the same hand made them. Run `pnpm ys styles` to list them.
 
-The new-episode form shows a gallery with the same character and room drawn in each pack; click one to choose
+The Video tool's style window shows the same character and room drawn in each pack; click one to choose
 it. The samples come from episodes already drawn in that pack, and `pnpm ys styles samples [pack...]` draws
 the missing ones with the real designer and quality gate (Claude, about $0.2–0.3 per pack). Each sample
 character also joins the character bank as a presenter in that style.
@@ -121,12 +138,12 @@ presenter, add them to a cast, or make them a series mascot. They are never redr
 
 Approved characters are kept in a library together with their identity. When the same person appears again in
 the same style (for example a real historical figure or the channel's host), the casting agent reuses the
-drawing instead of redrawing it. In the Studio you can also pick one with *Use from library*. Run `pnpm ys
+drawing instead of redrawing it. In the Studio you can also pick a saved character with *Change* on the **Cast** stop. Run `pnpm ys
 library` to list them.
 
 ## Series
 
-Episodes can belong to a series. The home page filters by series. A new episode in an existing series inherits
+Episodes can belong to a series. The Library filters by series. A new episode in an existing series inherits
 that series' settings and style pack, and the series' own characters are offered first for reuse. Use
 `--series "Name"` in the CLI.
 
@@ -151,7 +168,7 @@ Every scene below that is re-planned by the director looking at its draft frames
 again; a re-plan that leaves a larger share of failing frames, or the same share with a lower average, is
 undone and the director is told what failed. Scenes still below 8 get up to three rounds. If a scene still
 falls short, or its frames could not be reviewed, the render waits for your explicit approval, even in an
-episode approved automatically: the Shots tab lists those scenes, and each frame's details show the checklist
+episode approved automatically: the **Preview** stop lists those scenes, and each frame's details show the checklist
 with its evidence.
 
 The final review completes only when every shot has been reviewed. Frames the critic left out or whose batch
@@ -170,12 +187,13 @@ models, TTS, Omni Flash video as an opt-in), ElevenLabs (voice, sound effects, m
 ## Cost first
 
 Estimates are shown before any money is spent. Requests are cached by content hash, so the same request is
-never paid twice. A per-episode budget cap applies to paid image, voice and video APIs. Claude agent calls are
+never paid twice. A per-episode budget cap is optional; without it a priced call waits for one spending approval
+(ceiling 1.25× the estimate). Either applies to paid image, voice and video APIs, never to services that do not report prices. Claude agent calls are
 shown separately and do not count toward the cap.
 
 ## Choose a model per agent
 
-The Studio **Models** page sets which Claude model each agent uses (for example Sonnet instead of Haiku for
+Studio → **Settings → Task models** sets which Claude model each agent uses (for example Sonnet instead of Haiku for
 the quality gate).
 
 ## Bilingual Studio

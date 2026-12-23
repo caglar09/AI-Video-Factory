@@ -20,15 +20,15 @@ Bir konudan seslendirilmiş, animasyonlu YouTube videosu üretin. Claude ajanlar
 - **Kendi görüntünüzden Short:** video ve fotoğraflarınızı yükleyin, süreyi seçin (15–180 sn); AI anlatımla ya da orijinal konuşmayla, altyazı, ekran yazıları, müzik ve efektle 9:16 bir Short kurgular.
 - **Hareketli grafik filmi:** bir brif, marka renkleri ve logodan, sentezlenen müziğin vuruşuna kesilen kinetik yazı, grafik, diyagram, kart montajı, parçacık alanı ve 3D nesneden bir film; insan ve çizim yok, anlatım isteğe bağlı, 16:9 ya da 9:16.
 - **YouTube videosundan Short:** uzun bir videonuz sahne sahne incelenip sahne günlüğü, kesilecek yerler ve sıralı Short adaylarına dönüşür; seçtikleriniz dikey Short olur.
-- **ACP ile istediğiniz model:** Claude'un yanında her ajan, Antigravity (`agy`) gibi bir Agent Client Protocol ajanında ve onun Gemini, Claude ya da GPT-OSS modelleriyle çalışabilir; seçim **Ayarlar → Model ve sağlayıcı ayarları** (`/settings/agents`) sayfasında ajan başına yapılır. Bütün ajanları böyle çalışan anlatımsız bir hareketli grafik filmi hiçbir ücret doğurmaz.
+- **ACP ile istediğiniz model:** Claude'un yanında her ajan, Antigravity (`agy`) gibi bir Agent Client Protocol ajanında ve onun Gemini, Claude ya da GPT-OSS modelleriyle çalışabilir; ajan **Ayarlar → Bağlantılar**'da eklenir, seçim **Ayarlar → Görev modelleri** (`/settings/models`) sayfasında görev ya da ajan başına yapılır. Bütün ajanları böyle çalışan anlatımsız bir hareketli grafik filmi hiçbir ücret doğurmaz.
 - **Üretim boyunca inceleme:** senaryo ve konsept onayları, çekim önizlemeleri ve çizim denetimleri. Render'dan önce her kare bir kontrol listesiyle denetlenir ve 8/10 almalıdır; barajın altındaki sahneler yeniden planlanır, altında kalan sahne varken render onayınızı bekler. Seçili çekimleri bir notla yeniden yaptırabilir, bölümü render etmeden tarayıcıda oynatabilirsiniz.
 - **Kaldığı yerden süren, maliyeti izlenen üretim:** aşama kaydı, üretim önbelleği, yedek sağlayıcı ve ücretli çağrılardan önce tahmin.
 
-Her türün ne istediği, hangi adımlardan geçtiği ve ne verdiği [Bölüm türleri](#bölüm-türleri) altında. Bölüm bütçesi ücretli görsel, ses ve video API'lerini sınırlar. Claude ajan kullanımı ayrı izlenir ve bu sınırı aşabilir. Ayrıntılar [Üretim özellikleri](docs/FEATURES.md) rehberinde.
+Her türün ne istediği, hangi adımlardan geçtiği ve ne verdiği [Bölüm türleri](#bölüm-türleri) altında. Harcama sınırı isteğe bağlıdır: sınır yazılmadıysa ücretli adım, fiyatı bilinen bir servisi çağırmadan önce durup bir kez sorar; onaylanan tutar (tahminin 1,25 katı) tavan olur. Yazılan bütçe ücretli görsel, ses ve video API'lerini sınırlar. Fiyat bildirmeyen servisleri ikisi de durduramaz. Claude ajan kullanımı ayrı izlenir ve bu sınırı aşabilir. Ayrıntılar [Üretim özellikleri](docs/FEATURES.md) rehberinde.
 
 ## Medya Stüdyosu
 
-Depoda dört Medya Stüdyosu iş aracı var: **Fotoğraf**, tek görsel, varyasyon ve istem toplu üretimi; **Karakterler**, ortak karakter kaydı ve incelenebilir gerçekçi görünümler; **Oyun varlıkları**, ikon/eşya kümeleri, şeffaf PNG ve sprite atlasları; **3D modeller**, istemden basit GLB nesneleri üretir. **Video**, YouTube, Shorts, Instagram Reels ve TikTok ön ayarlarıyla mevcut bölüm hattını kullanır. **Projeler** (`/projects`) üretimleri, çıktı sayılarını, durumları ve maliyetleri proje altında toplar; video ön ayarlarının otomatik açtığı projeler `auto-video` ile işaretlenir, araç seçicilerinde gizlenir ve kapalı **Videolar (otomatik)** grubunda listelenir. Stüdyo **Ana sayfa** (`/`) panelinde bekleyen onayları, hataları ve son çıktıları öne çıkarır; tüm video listesini `/videos` altına taşır ve tüm üretim araçlarını **+ Oluştur** (`/create`) menüsü altında sunar; CLI fotoğraf, karakter, oyun varlığı ve model3d işlerini destekler. Örnek girdiler ve komutlar için [örneklere](examples/README.md) bakın.
+Depoda dört Medya Stüdyosu iş aracı var: **Fotoğraf**, tek görsel, varyasyon ve istem toplu üretimi; **Karakterler**, ortak karakter kaydı ve incelenebilir gerçekçi görünümler; **Oyun varlıkları**, ikon/eşya kümeleri, şeffaf PNG ve sprite atlasları; **3D modeller**, istemden basit GLB nesneleri üretir. **Video**, YouTube, Shorts, Instagram Reels ve TikTok ön ayarlarıyla mevcut bölüm hattını kullanır. **Projeler** (`/projects`) üretimleri, çıktı sayılarını, durumları ve maliyetleri proje altında toplar; Proje zorunlu değildir: projesiz üretimler **Projesiz üretimler** altında görünür, bir üretim birden çok projede olabilir ve proje silerken üretimlerin kalacağı mı silineceği mi sorulur. Stüdyo açılışta **Stüdyo** (`/`) ekranını gösterir: beş araç (video, fotoğraf, karakter, oyun varlığı, 3D model) ve yanında tek iş akışı; süren ve sizi bekleyen işler üsttedir. Bütün çıktılar ve biten videolar **Kütüphane**'de (`/library`), ilerleme, hatalar ve kayıtlar **İşler**'dedir (`/jobs`); CLI fotoğraf, karakter, oyun varlığı ve model3d işlerini destekler. Örnek girdiler ve komutlar için [örneklere](examples/README.md) bakın.
 
 ## Hızlı başlangıç
 
@@ -53,7 +53,7 @@ pnpm studio
 
 **<http://localhost:3100>** adresini açın, bir bölüm oluşturun ve üretimden önce senaryo ile konsepti inceleyin. Tarayıcıda akıcı bölüm oynatımı için `pnpm studio:build`, ardından `pnpm studio:start` kullanın.
 
-İlk fotoğraf için **+ Oluştur → Fotoğraf** (`/create/photo`) bölümünde proje oluşturun veya seçin; istem ve bütçe üst sınırını girip işi başlatın. CLI'da Stüdyo'dan proje kimliğini alıp `pnpm ys photo new <project-id> --prompt "Güneş alan tuğla duvara yaslanmış kırmızı bisiklet" --budget 1` çalıştırın. Fotoğraf için kullanılabilir görsel sağlayıcı gerekir ve ücretli kota kullanılabilir; `pnpm doctor:setup` medya üretmez.
+İlk fotoğraf için Stüdyo araç şeridinden **Fotoğraf**'ı seçin (`/?tool=photo`), ne göstermesini istediğinizi yazın (proje ve harcama sınırı zorunlu değildir) ve *Fotoğrafı üret*'e basın. CLI'da `pnpm ys project list` ile bir proje kimliği alıp (projesiz için `projesiz`) `pnpm ys photo new <project-id> --prompt "Güneş alan tuğla duvara yaslanmış kırmızı bisiklet" --budget 1` çalıştırın. Fotoğraf için kullanılabilir görsel sağlayıcı gerekir ve ücretli kota kullanılabilir; `pnpm doctor:setup` medya üretmez.
 
 Kurulumu incelemek veya ücretli API çağrısı yapmadan yerel render denemek için:
 
@@ -62,13 +62,15 @@ pnpm ys doctor
 pnpm ys render-demo
 ```
 
+`pnpm ys backup`, kayıtların (projeler, bölümler, karakterler, galeri, ayarlar) sıkıştırılmış bir kopyasını `.data/backups/` altına yazar; `secrets.json`, `.env` ile görsel, ses, video ve 3D dosyaları alınmaz, onları ayrıca saklayın. Projeler `pnpm ys project list|link|unlink|delete` ile yönetilir; `delete` için `--mode keep` ya da `--mode with-works` zorunludur.
+
 Demo, önizleme onayında durur; render'ı tamamlamak için [demo adımlarını](docs/CLI.md#local-render-demo) izleyin.
 
 Varlıklar, maliyet defteri ve bölümler varsayılan olarak `.data` altında tutulur. Stüdyo'da giriş sistemi yoktur ve `127.0.0.1` üzerinde çalışır; ağ erişimini güvendiğiniz kişilerle sınırlayın. Yapılandırma için [Başlangıç](docs/GETTING_STARTED.md), ağ ayarları için [Stüdyo erişimi](docs/STUDIO.md#start-and-access) rehberine bakın.
 
-## Model ve sağlayıcı ayarları
+## Bağlantılar ve model ayarları
 
-Stüdyo'yu başlattıktan sonra `.env` dosyasını elle düzenlemeden sağlayıcıları, API anahtarlarını, abonelik/yerel CLI'ları, ComfyUI workflow şablonlarını, ACP ajanlarını ve ajan model varsayılanlarını yönetmek için **Yapılandırma** (`/settings/agents`) sayfasını açın. Yapılan değişiklikler Stüdyo kataloğunu yeniden başlatma gerekmeden yeniler ve yeni CLI ile worker işleri tarafından otomatik okunur:
+Stüdyo'yu başlattıktan sonra `.env` dosyasını elle düzenlemeden yapay zekâ servislerinizi tek listede yönetmek için **Ayarlar → Bağlantılar** (`/settings/connections`) sayfasını açın: anahtarlar, abonelikli ve yerel araçlar, ComfyUI iş dosyaları ve komut satırı programları (ACP ajanları). Düzeltilecek şeyler üstte tek düğmeyle durur; *Dene* ve *Hepsini dene* yalnız bağlantıya bakar. Alttaki *Bu bilgisayar* bölümünde video çizimi, yerel program ve sınır ayarları ile terminalden gelen değerler vardır. Yapılan değişiklikler Stüdyo kataloğunu yeniden başlatma gerekmeden yeniler ve yeni CLI ile worker işleri tarafından otomatik okunur:
 
 - **Öncelik sırası:** `kabuk ortamı > Stüdyo paneli > .env > kod varsayılanları`. Her alan tek tıkla `.env`/varsayılana sıfırlanabilir.
 - **Salt-yazılır yerel sırlar:** Panelden girilen API anahtarları yalnızca yerel diskte `.data/secrets.json` (`0o600`, atomik yazım) dosyasında saklanır; `AssetStore`/S3'e asla yüklenmez, `GET /api/settings/config` yanıtında geri dönmez ve günlüklerle hata mesajlarından tam değer olarak redakte edilir. Panel sırlarını kapatmak için sunucuda `YS_STUDIO_ALLOW_SECRETS=0` ayarlayın.
@@ -78,41 +80,41 @@ Stüdyo'yu başlattıktan sonra `.env` dosyasını elle düzenlemeden sağlayıc
 
 ### OpenAI uyumlu sağlayıcılar
 
-Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq veya Together gibi OpenAI uyumlu uç noktalar **Model ve sağlayıcı ayarları** sayfasından (`/settings/agents`) ya da `YS_OPENAI_PROVIDERS` ortam değişkeniyle (`kabuk > panel > .env > varsayılanlar` önceliğiyle) tanımlanabilir:
+Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq veya Together gibi OpenAI uyumlu uç noktalar **Bağlantılar** sayfasından (`/settings/connections`) ya da `YS_OPENAI_PROVIDERS` ortam değişkeniyle (`kabuk > panel > .env > varsayılanlar` önceliğiyle) tanımlanabilir:
 
 - **Yetenekler ve modeller:** Her örnek `chat` (`POST /v1/chat/completions`, ajan rolü başına `openai:<id>:<model>` olarak seçilir), `t2i` (`POST /v1/images/generations`), `tts` (`POST /v1/audio/speech` ve isteğe bağlı `ttsVoice`; boşsa ses gönderilmez, sunucu modelin varsayılan sesini seçer) ve `video` (`POST /v1/videos/generations`; metinden ve ilk/son kareden video; doğrulanmamış: yanıt URL, base64 ya da `<uç>/<id>` adresinden sorgulanan iş kimliği olabilir; saniye başına fiyat) yeteneklerini ayrı ayrı açabilir. OmniRoute şablonu sohbet, görsel, ses ve videoyu birlikte açar. **Modelleri getir** düğmesi bağlantı anı SSRF korumalı ücretsiz `GET /v1/models` uç noktasını kullanır ve yetenek çıkarımı yapmaz.
-- **Ücretlendirme ve anahtarlar:** Örnekler `free` (yerel/abonelik) ya da `paid` (yetenek başına tam sayı mikro-dolar olarak saklanan USD birim fiyatları) olabilir. API anahtarları `OPENAI_COMPAT_KEY__<ÖRNEK_ID>` (büyük harf, `-` yerine `_`) adıyla yalnızca yerel `.data/secrets.json` (veya ortam) içinde saklanır, panelden salt-yazılır yönetilir ve `YS_STUDIO_ALLOW_SECRETS=0` ile kapatılabilir.
+- **Ücretlendirme ve anahtarlar:** Örnekler `free` (yerel/abonelik) ya da `paid` (yetenek başına tam sayı mikro-dolar olarak saklanan USD birim fiyatları) olabilir. Fiyatı bilmiyorsanız `unknown` seçin ("fiyat bildirmiyor" yazılır, $0 gösterilmez, sınır onu durdurmaz); `paid` seçilirse resim, ses ve video için birim fiyat zorunludur; fiyatsız kayıt, fiyatını yazana ya da "fiyat bildirmiyor" seçene kadar kapalı kalır. API anahtarları `OPENAI_COMPAT_KEY__<ÖRNEK_ID>` (büyük harf, `-` yerine `_`) adıyla yalnızca yerel `.data/secrets.json` (veya ortam) içinde saklanır, panelden salt-yazılır yönetilir ve `YS_STUDIO_ALLOW_SECRETS=0` ile kapatılabilir.
 - **Ağ güvenliği:** Yerel loopback adresleri (`localhost`, `127.0.0.1`, `[::1]`) HTTP/HTTPS kabul eder. Uzak adresler port 443 üzerinde HTTPS gerektirir, bağlantı anında özel/loopback/metadata IP adreslerini ve HTTP yönlendirmelerini engeller ve sunucunun yerleşik izin listesinde (`api.openai.com`, `openrouter.ai`, `api.groq.com`, `api.together.xyz`) veya `YS_ALLOWED_REMOTE_HOSTS` içinde bulunmasını şart koşar (güvenilen sunucularda tüm URL kısıtlarını gevşetmek için `YS_ALLOW_REMOTE_URLS=1`). `pnpm ys doctor` tanımlı örnekleri gizli anahtarları göstermeden listeler.
 
 ## Fotoğraf aracı
 
-**+ Oluştur → Fotoğraf** (`/create/photo`) ekranı tek görsel, seed verilmiş varyasyonlar veya istem listesi halinde toplu üretim sunar. En-boy oranı, stil kilidi ve hazır gerçekçi görünümler ya da galeri referans görselleri (`i2i_multiref`) seçilebilir; istem iyileştirme mevcut art-director ajanını kullanır. Her fotoğraf işinde USD bütçe tavanı girilir: yalnız ücretli görsel üretimleri sayılır, LLM giderleri ayrı gösterilir. Sağlayıcı boyut eşlemeleri doğrulanmadığından çıktı şimdilik medium boyutu kullanır. Üretilen görseller ortak kütüphaneye (`/library`) kaydedilir ve projenin iş sayfasında (`/projects/<id>/works/<work-id>`) açılır. CLI: `pnpm ys photo new <proje-kimliği> --prompt "..." --budget 1`, `pnpm ys photo new <proje-kimliği> --prompt "..." [--ref öğe-kimliği] --dry-run` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
+**Fotoğraf** paneli (`/?tool=photo`) tek görsel, tek tarifin varyasyonlarını ya da toplu üretim (her tarife bir fotoğraf) yapar. Biçim, stil ve isteğe bağlı hazır gerçekçi görünümler ya da galeri referans görselleri (`i2i_multiref`) seçilebilir; *Tarifi önce iyileştir* mevcut art-director ajanını kullanır. Fotoğraf işinde USD bütçe tavanı isteğe bağlıdır: yazılmazsa fiyatı bilinen görsel servisi çağrılmadan önce bir kez sorulur. Yalnız ücretli görsel üretimleri sayılır, LLM giderleri ayrı gösterilir. Sağlayıcı boyut eşlemeleri doğrulanmamıştır. Üretilen görseller ortak kütüphaneye (`/library`) kaydedilir ve her birinin kendi sonuç sayfası vardır (`/library/<öğe-kimliği>`). CLI: `pnpm ys photo new <proje-kimliği> --prompt "..." --budget 1`, `pnpm ys photo new <proje-kimliği> --prompt "..." [--ref öğe-kimliği] --dry-run` ve `pnpm ys photo run <proje-kimliği> <iş-kimliği>`.
 
 ## Video aracı
 
-**+ Oluştur → Video** girişi mevcut bölüm hattını YouTube 16:9 ya da YouTube Shorts, Instagram Reels ve TikTok 9:16 ön ayarlarıyla açar. Onaylı ortak karakter bankasından seçilen karakter stilini ve çizgi ayarlarını korur. Her yeni video için `auto-video` işaretli bir proje ve bölüm kimliğine bağlı `video` iş kaydı oluşturulur; bölüm durumu ve render mevcut pipeline'da kalır.
+**Video** paneli (`/?tool=video`) mevcut bölüm hattını YouTube 16:9 ya da YouTube Shorts, Instagram Reels ve TikTok 9:16 ön ayarlarıyla besler. Onaylı ortak karakter bankasından seçilen karakter stilini ve çizgi ayarlarını korur. Her yeni video, bölüm kimliğine bağlı bir `video` iş kaydı olarak seçilen projeye, proje seçilmediyse **Projesiz üretimler**e eklenir (kendiliğinden proje açılmaz; eski sürümlerin otomatik açtığı video projeleri diskte kalır, videoları Projesiz'de görünür); bölüm durumu ve render mevcut pipeline'da kalır.
 
 ## Oyun varlığı aracı
 
-**+ Oluştur → Oyun varlığı**; zorunlu stil tarifi veya stil kilidiyle, isteğe bağlı onaylı karakter kartı kullanarak 1–30 isimli ikon, eşya, tile veya arayüz görseli üretir. İş başı USD tavanına yalnız ücretli görsel üretimi sayılır; LLM defter kayıtları `llm` olarak ayrı tutulur ve tavana girmez. `pnpm ys game-asset new <proje-kimliği> --asset-name "İksir" --style "piksel sanat" --max-cost-usd 2 --count 30 --dry-run` sağlayıcı ve maliyet tahmini gösterir, iş oluşturmaz ve sağlayıcı çağırmaz. Üretimi başlatmak için `--dry-run` seçeneğini kaldırın; işi `pnpm ys game-asset run <proje-kimliği> <iş-kimliği>` ile sürdürün. Sonucu belirsiz öğeyi ücret riski nedeniyle yeniden denemek için önce `--retry-item 0` ile açıkça seçin. Stüdyo üretilen ve şeffaflık işleminden geçen görselleri beyaz ve koyu zeminde, QC bulgusu ve öğe maliyetiyle gösterir. İnsan inceleme onayı olmadan atlas aşaması çalışmaz; onay, QC uyarılı görselleri de kabul eder ve bulguları kayıtta tutar. Onaydan sonra varsayılan 2 px padding ile döndürmesiz, deterministik MaxRects atlası ve TexturePacker/Phaser uyumlu manifest üretilir. Sayfa boyutu 4096×4096 ile sınırlıdır; kenar uzatma ayarlanabilir. Stüdyo önizleme ile manifest, sheet ve preview dosyalarını ayrı indirir. Ortak Kütüphane (`/library`) tüm varlıkları, fotoğrafları, karakterleri veya oyun varlıklarını filtreler; `/api/gallery` aynı `kind` filtresini kabul eder. `pnpm ys game-asset export <proje-kimliği> <iş-kimliği> [--output-dir atlas-klasörü]` onaylı çıktıları yerel klasöre yazar; yeni görsel üretmez.
+**Stüdyo → Oyun varlığı** (`/?tool=game-asset`); zorunlu stil tarifi veya stil kilidiyle, isteğe bağlı olarak gerçekçi görünümü olan bir karakter (ön görünüş yeter) kullanarak 1–30 isimli ikon, eşya, tile veya arayüz görseli üretir. İş başı USD tavanına yalnız ücretli görsel üretimi sayılır; LLM defter kayıtları `llm` olarak ayrı tutulur ve tavana girmez. `pnpm ys game-asset new <proje-kimliği> --asset-name "İksir" --style "piksel sanat" --max-cost-usd 2 --count 30 --dry-run` sağlayıcı ve maliyet tahmini gösterir, iş oluşturmaz ve sağlayıcı çağırmaz. Üretimi başlatmak için `--dry-run` seçeneğini kaldırın; işi `pnpm ys game-asset run <proje-kimliği> <iş-kimliği>` ile sürdürün. Sonucu belirsiz öğeyi ücret riski nedeniyle yeniden denemek için önce `--retry-item 0` ile açıkça seçin. Stüdyo üretilen ve şeffaflık işleminden geçen görselleri beyaz ve koyu zeminde, QC bulgusu ve öğe maliyetiyle gösterir. İnsan inceleme onayı olmadan atlas aşaması çalışmaz. Sonuç sayfasında her öğede işaret kutusu (kusurlular işaretsiz gelir) ve *Yeniden çiz* vardır; *Seçtiklerimi onayla* yalnız işaretlileri tek sayfaya koyar, işaretli QC uyarılı görseller bulgularını korur. Onaydan sonra varsayılan 2 px padding ile döndürmesiz, deterministik MaxRects atlası ve TexturePacker/Phaser uyumlu manifest üretilir. Sayfa boyutu 4096×4096 ile sınırlıdır; kenar uzatma ayarlanabilir. Stüdyo önizleme ile manifest, sheet ve preview dosyalarını ayrı indirir. Ortak Kütüphane (`/library`) tüm varlıkları, fotoğrafları, karakterleri veya oyun varlıklarını filtreler; `/api/gallery` aynı `kind` filtresini kabul eder. `pnpm ys game-asset export <proje-kimliği> <iş-kimliği> [--output-dir atlas-klasörü]` onaylı çıktıları yerel klasöre yazar; yeni görsel üretmez.
 
-**Karakterler** ekranında ortak karakter kaydı oluşturup karakter işiyle ön/yan/arka görünüş, dört ifade ve dört pozdan oluşan gerçekçi görünüm (kimlik kartı) üretebilirsiniz. Kart, Stüdyo'da insan onayı verilene kadar taslak kalır. `pnpm ys character list`, `pnpm ys character create --name "Mina" --desc "Kısa koyu saç, mavi ceket"` ve `pnpm ys character new <proje-kimliği> --character <karakter-kimliği> --budget 2` komutları da kullanılabilir.
+Stüdyo'nun **Karakter** panelinde (`/?tool=character`) ya da **Karakterler** kütüphanesinden ortak karakter kaydı oluşturup karakter işiyle ön/yan/arka görünüş, dört ifade ve dört pozdan oluşan gerçekçi görünüm (kimlik kartı) üretebilirsiniz. Kart, bazı görseller eksikken de Stüdyo'da onaylanabilir; onay isteğe bağlıdır ve karta yeni bir görsel girince düşer. Gerçekçi video, fotoğraf ve oyun varlığı, ön görünüşü olan her kartı kabul eder; kart onaysızsa ya da sağ veya arka görünüş eksikse Stüdyo formları, CLI (stderr) ve MCP (cevapta `warnings`) bunu söyler. `pnpm ys character list`, `pnpm ys character create --name "Mina" --desc "Kısa koyu saç, mavi ceket"` ve `pnpm ys character new <proje-kimliği> --character <karakter-kimliği> --budget 2` komutları da kullanılabilir. `--slot` verilirse (örneğin `--slot right --slot back`) iş adım adım ilerler: iki ana resim adayı (`character select`), yalnız seçilen görünümler (`character views`), sonra onay (`character approve`); `character redraw` tek görünümü isteğe bağlı notla yeniden çizer, `character add-view` özel görünüm ekler. Denetimden geçemeyen görünüm artık işi durdurmaz: en iyi deneme kusuruyla karta girer ve kabul edilene kadar (`character accept`) referans olmaz. `--slot` verilmezse ön görünüm geçemediğinde iş yine durur, çünkü kalan on resim ona dayanır; yeni iş onu yeniden dener ve işaretli kalan görünümleri de yeniden çizer. Örnek fotoğraf verilip tarif boş bırakılırsa görünüş fotoğraftan yazılır. Stüdyo'da aynı adımlar ekrandır: `/characters/<id>/build` (tarif et, ana resmi seç, görünümleri seç) ve görünümlerin onaylandığı, yeniden çizildiği ya da eklendiği, geldiğiniz videoya ya da araca dönebildiğiniz karakter sayfası. `character edit <karakter-kimliği> --name … --desc …` adı ve tarifi değiştirir; `character accept` çizim sürerken de çalışır.
 
-**Gerçekçi videolarda karakterler.** Raster modlarda (`still`, `mixed`, `animated`) yeni bölüm formu gerçekçi görünümü (kimlik kartı) hazır ya da en az ön görünüşü olan taslak karakterleri listeler (taslakta form, karakterin karelerde değişebileceğini uyarır) (en çok 4; CLI `episode new --card id,id`, MCP `cardCharacters`). Kartlar yeniden çizilmeden kadroya girer; her karenin referansları karttan gelir ve çekime göre sıralanır (ön, yan, ifade, poz). Referans bütçesi, yönlendirmedeki ilk görsel modelin sınırıdır: OpenAI uyumlu bağlantılarda **En çok referans** alanı vardır (varsayılan 3; OmniRoute'un özel sağlayıcı katmanı gibi tek görsel alan sunucuda 1 yazın, karakter sayfası tek görselde birleştirilir). Referanslar 1024 px JPEG'e küçültülür, istem filigran istemez. QA açıkken ucuz bir `identity-checker` ajanı her karedeki (ve her klibin son karesindeki) kart karakterlerini karta göre puanlar; zayıf kare en çok iki kez yeniden çizilir, kimliği sapan klip atılır ve çekim resim kalır. Kayıtlı sanat stili olan kart karakteri kare stilini kilitler; bunun için hazır **Gerçekçi sinematik** stil paketi vardır. Çekim panelinde referans planı ve kimlik puanları görünür. Her adımı hangi modelin yaptığı yine sizin seçiminizdir: Ayarlar → Modeller → Görev yönlendirme (`image-ref`, `frame-review`).
+**Gerçekçi videolarda karakterler.** Raster modlarda (`still`, `mixed`, `animated`) video paneli gerçekçi görünümü (kimlik kartı) hazır ya da en az ön görünüşü olan taslak karakterleri listeler (onaysız ya da eksik kartta panel, karakterin karelerde değişebileceğini uyarır) (en çok 4; CLI `episode new --card id,id`, MCP `cardCharacters`). Kartlar yeniden çizilmeden kadroya girer; her karenin referansları karttan gelir ve çekime göre sıralanır (ön, yan, ifade, poz). Referans bütçesi, yönlendirmedeki ilk görsel modelin sınırıdır: OpenAI uyumlu bağlantılarda **En çok referans** alanı vardır (varsayılan 3; OmniRoute'un özel sağlayıcı katmanı gibi tek görsel alan sunucuda 1 yazın, karakter sayfası tek görselde birleştirilir). Referanslar 1024 px JPEG'e küçültülür, istem filigran istemez. QA açıkken ucuz bir `identity-checker` ajanı her karedeki (ve her klibin son karesindeki) kart karakterlerini karta göre puanlar; zayıf kare en çok iki kez yeniden çizilir, kimliği sapan klip atılır ve çekim resim kalır. Kayıtlı sanat stili olan kart karakteri kare stilini kilitler; bunun için hazır **Gerçekçi sinematik** stil paketi vardır. Videonun *Ayrıntı ve log* sayfasında referans planı, Önizleme ekranındaki *Neden?* altında benzerlik puanı görünür. Her adımı hangi modelin yaptığı yine sizin seçiminizdir: Ayarlar → Görev modelleri (*Örnekten resim*, *Kare incelemesi*).
 
 OmniRoute i2i açıldığında abonelik/ücretsiz sağlayıcının ücretli sağlayıcılardan önce denenmesi bilinçli bir tercihtir; OmniRoute maliyeti kullanıcı USD tavanına sayılmaz.
 
 ### Görev yönlendirme (hangi adımı hangi model yapar)
 
-**Ayarlar → Model ve sağlayıcı ayarları** üç adımlı bir akıştır: **1. Sağlayıcılar** (model kaynaklarını ekle, test et, düzenle), **2. Model kataloğu** (hepsinin modelleri tek tabloda, yetenek ve ücrete göre) ve **3. Görev yönlendirme**; yönlendirme ve araç formlarındaki iş bazlı seçiciler yalnız katalogdan seçer (`GET /api/settings/catalog`). Görev yönlendirme araçların her adımını sade dille listeler (`t2i`, `i2i_multiref`, `tts`, `stt` gibi terimlerin kısa açıklamalarıyla). Her görev için bir ana model ve en çok iki yedek seçilir; yazı/ajan görevleri çağrı başarısız olursa yedekleri sırayla dener, medya görevleri listeyi sağlayıcı sırası olarak kullanır. Para harcayan yedekler, o görevin "ücretli yedekler de denensin" anahtarı açık değilse atlanır (varsayılan kapalı; ana model her zaman kullanılabilir). Öncelik: işin kendi seçimi > tek bir ajan için seçilen model (Bağlantılar sekmesi) > görevin yönlendirmesi > varsayılan seviye. Her aracın oluşturma formu adımlarını ve her birinin kullanacağı modeli gösterir. `settings/routing.json` dosyasında saklanır (`GET/PUT /api/settings/routing`). OpenAI uyumlu bağlantılar ayrıca `i2i` (`POST /v1/images/edits`) açabilir; aynı sunucuyu kapsayan bağlantı eski `OMNIROUTE_*` görsel adaptörlerinin yerini alır, Yapılandırma merkezi tek tıkla taşıma sunar; kayıtlı anahtarı da taşır ve eski kartı gizler. Bağlantılar birden fazla görsel, video ve ses modeli listeleyebilir (her biri katalogda ayrı model). Keşfedilen modeller aranabilir, gruplu ve açılır kapanır bir seçicide listelenir. Ayrıntı: `docs/MODEL_YAPILANDIRMA_PLANI.md` ve `docs/ARAC_AKIS_HARITASI.md`.
+Servisler **Ayarlar → Bağlantılar**'da eklenir. **Ayarlar → Görev modelleri** (`/settings/models`) araçların her adımını sade dille, üç grupta listeler (yazı, kontrol, resim/ses/video); az kullanılanlar *Diğer işler* altındadır. Her satır ana modeli ve olmazsa ne olacağını gösterir. Satırı açınca ana model ve en çok dört yedek, *Uzman* bölümünde de o görevin tek bir ajanı için ayrı model seçilir. Sırası yazılı görevde yalnız o sıra denenir (bağlı olmayan servis işaretli olarak sırada kalır ve atlanır); sırası olmayan görev otomatiktir. Yazı/ajan görevleri çağrı başarısız olursa yedekleri sırayla dener, medya görevleri listeyi sağlayıcı sırası olarak kullanır. Tek anahtar, *Ücretli yedeklere de geç* (varsayılan kapalı; bağlı ana model her zaman kullanılabilir; ücretli ve fiyat bildirmeyen yedekler yazı ve medya görevlerinde, ana model bağlı olmasa da atlanır; otomatik medya görevinde yalnız ilk servis ana sayılır), bütün görevleri kapsar ve görevler farklıysa "karışık" der. *Hepsine aynı modeli ver* bir gruba tek model yazar, kaç sıranın ve ayrı seçimin değişeceğini söyler, geri alınabilir. *Bütün modelleri gör* kataloğu açar (yetenek ve ücrete göre); seçiciler ve araç formlarındaki iş bazlı seçiciler yalnız katalogdan seçer (`GET /api/settings/catalog`). Öncelik: işin kendi seçimi > tek bir ajan için seçilen model (*Uzman*) > görevin sırası > varsayılan seviye. Her aracın oluşturma formu adımlarını ve her birinin kullanacağı modeli gösterir. `settings/routing.json` dosyasında saklanır (`GET/PUT /api/settings/routing`). OpenAI uyumlu bağlantılar ayrıca `i2i` (`POST /v1/images/edits`) açabilir; aynı sunucuyu kapsayan bağlantı eski `OMNIROUTE_*` görsel adaptörlerinin yerini alır, Bağlantılar tek tıkla taşıma sunar; kayıtlı anahtarı da taşır ve eski satırı gizler. Bağlantılar birden fazla görsel, video ve ses modeli listeleyebilir (her biri katalogda ayrı model). Keşfedilen modeller aranabilir, gruplu ve açılır kapanır bir seçicide listelenir. Ayrıntı: `docs/MODEL_YAPILANDIRMA_PLANI.md` ve `docs/ARAC_AKIS_HARITASI.md`.
 
 ### 3D model aracı (prototip)
 
-**+ Oluştur → 3D model** (`/create/model3d`) ekranı tek bir nesne istemi ve isteğe bağlı stilden ikili `.glb` dosyası üretir. `model3d-designer` ajanı Zod ile sınırlandırılmış bir ilkel JSON tarifi (`box`, `cylinder`, `sphere`, `cone`, `torus`; sınırlı parça ve grup sayısı, konum/döndürme/ölçek, renk, pürüzlülük/metallik) döner; modelin yazdığı kod asla çalıştırılmaz. Kod Node içinde `three.js` sahnesini kurup `GLTFExporter` ile `.glb` dışa aktarır, ortak galeriye (`media: "model3d"`) kaydeder ve `preview` onay kapısında durur. İş sayfasında döndürülebilir `GLTFLoader` + `OrbitControls` tarayıcı önizlemesini inceleyebilir, `.glb` dosyasını indirebilir, yeniden üretebilir veya onaylayabilirsiniz. CLI: `pnpm ys model3d new <proje-kimliği> --prompt "..." [--style-pack <id>] [--approve]`, `pnpm ys model3d run <proje-kimliği> <iş-kimliği>` ve `pnpm ys model3d approve <proje-kimliği> <iş-kimliği>`.
+**Stüdyo → 3D model** (`/?tool=model3d`) paneli tek bir nesne istemi ve isteğe bağlı stilden ikili `.glb` dosyası üretir. `model3d-designer` ajanı Zod ile sınırlandırılmış bir ilkel JSON tarifi (`box`, `cylinder`, `sphere`, `cone`, `torus`; sınırlı parça ve grup sayısı, konum/döndürme/ölçek, renk, pürüzlülük/metallik) döner; modelin yazdığı kod asla çalıştırılmaz. Kod Node içinde `three.js` sahnesini kurup `GLTFExporter` ile `.glb` dışa aktarır, ortak galeriye (`media: "model3d"`) kaydeder ve `preview` onay kapısında durur. Sonuç sayfasında (`/library/<öğe-kimliği>`) döndürülebilir `GLTFLoader` + `OrbitControls` tarayıcı önizlemesini inceleyebilir, `.glb` dosyasını indirebilir, yeniden üretebilir veya onaylayabilirsiniz. CLI: `pnpm ys model3d new <proje-kimliği> --prompt "..." [--style-pack <id>] [--approve]`, `pnpm ys model3d run <proje-kimliği> <iş-kimliği>` ve `pnpm ys model3d approve <proje-kimliği> <iş-kimliği>`.
 
 ## Video türleri
 
-Stüdyo'da **+ Oluştur → Video** (`/create/video`) sayfasının beş sekmesi var: **Video**, **Konudan video**, **Kendi görüntünden Short**, **YouTube'dan** ve **Hareketli grafik filmi**. Her biri farklı girdi alır ve farklı bir şey üretir. Her sekmenin CLI karşılığı kendi açıklamasının sonunda. `episode new` bölüm kimliğini yazdıktan sonra `pnpm ys episode run <kimlik>` ile çalıştırın, `pnpm ys episode show <kimlik>` ile durumuna bakın.
+Stüdyo'daki video panelinin (`/?tool=video`) dört başlangıcı var: **Bir konu**, **Kendi çekimlerim**, **YouTube videosu** ve **Yazı ve grafik**. Her biri farklı girdi alır ve farklı bir şey üretir. Konudan yazılan videoda hazır resimlerini sahne de yapabilirsin: her biri en az bir çekimi olduğu gibi doldurur, tutarı yoktur (CLI `--scene-image <galeri kimliği>[=not]`). Her başlangıcın CLI karşılığı kendi açıklamasının sonunda. `episode new` bölüm kimliğini yazdıktan sonra `pnpm ys episode run <kimlik>` ile çalıştırın, `pnpm ys episode show <kimlik>` ile durumuna bakın.
 
 ### Konudan bölüm
 
@@ -121,11 +123,14 @@ Herhangi bir konuda seslendirilmiş, görselli bir video; 16:9 ya da 9:16.
 **Verdikleriniz**
 - **Konu:** tek zorunlu alan.
 - **Seri:** isteğe bağlı. Var olan bir seriyi seçerseniz son bölümünün ayarları kopyalanır ve karakterleri öne çıkar.
-- **Görsel mod:**
-  - *Vektör çizim:* Claude karakterleri, mekânları ve nesneleri SVG olarak çizer, kod canlandırır. Görsel ya da video API'si kullanılmaz.
-  - *Canlı resim + efekt:* kamera hareketli üretilmiş görseller.
-  - *Karışık:* sabit görseller ve belli bir oranda AI video klipleri.
-  - *Tamamen animasyon:* her çekim bir AI klip.
+- **Görünüm:**
+  - *Çizgi:* Claude karakterleri, mekânları ve nesneleri SVG olarak çizer, kod canlandırır. Görsel ya da video API'si kullanılmaz.
+  - *Animasyon:* seçtiğiniz stilde üretilmiş resimler.
+  - *Gerçekçi:* fotoğraf gibi, gerçek kamera hissi.
+- **Hareketli çekim** (*Animasyon* ve *Gerçekçi*):
+  - *Hiçbiri:* kamera hareketli üretilmiş görseller.
+  - *Önemli anlar:* sabit görseller ve belli bir oranda AI video klipleri.
+  - *Hepsi:* her çekim bir AI klip.
 - **Stil:**
   - **Stil:** *Otomatik*, 64 stilden biri ya da *Özel*.
   - **Stil ipucu:** isteğe bağlı serbest metin.
@@ -134,10 +139,10 @@ Herhangi bir konuda seslendirilmiş, görselli bir video; 16:9 ya da 9:16.
 - **Dil ve ses:**
   - **Dil:** Türkçe, İngilizce, İspanyolca, Brezilya Portekizcesi, Almanca, Fransızca, Arapça, Hintçe, Japonca ya da Endonezce.
   - **Anlatıcı sesi.**
-- **Süre:** formda 1–20 dakika, varsayılan 3.
+- **Süre:** 1, 3, 5 ya da 10 dakika, varsayılan 1; *Gelişmiş* altında 1–20 arası herhangi bir süre.
 - **Maliyet:**
   - **Kalite seviyesi:** ekonomi, standart ya da premium.
-  - **Bütçe sınırı:** dolar olarak; ücretli görsel, ses ve video API'leri için.
+  - **Bütçe sınırı:** isteğe bağlı, dolar olarak; ücretli görsel, ses ve video API'leri için. Boş bırakılırsa ücretli çağrıdan önce bir kez sorulur.
 - **Anahtarlar:**
   - Dikey 9:16.
   - Videoya basılı altyazı.
@@ -149,7 +154,7 @@ Herhangi bir konuda seslendirilmiş, görselli bir video; 16:9 ya da 9:16.
     - yürürken yandan görünüm;
     - sık kullanılan odaların ters açısı;
     - set dekoru: boş odalara mobilya parçaları ekler;
-    - 3D sahne (deneysel, varsayılan kapalı): aynı bölüm 3D çizilir, kamera her çekimde döner, yaklaşır ya da kayar. Bitmiş bir vektör bölüm genel bakıştan 3D'ye çevrilebilir: senaryo, ses ve çizimler kalır, zaman çizelgesi ve render önizlemeyi onayladıktan sonra yeniden yapılır.
+    - 3D sahne (deneysel, varsayılan kapalı): aynı bölüm 3D çizilir, kamera her çekimde döner, yaklaşır ya da kayar. Bitmiş bir vektör video, Bitti ekranındaki *Küçük değişiklik* ile 3D'ye çevrilebilir: senaryo, ses ve çizimler kalır, zaman çizelgesi ve render önizlemeyi onayladıktan sonra yeniden yapılır.
 
 **Adımlar** (✋ üretimin sizi beklediği yerler)
 1. Stil seçilir. Ajanlar hikâyeyi araştırıp senaryoyu yazar.
@@ -190,10 +195,12 @@ pnpm ys episode new --topic "Osmanlı'da kahvehane yasakları" --lang tr --minut
 
 | Seçenek | Değerler |
 | --- | --- |
+| `--look` | `animation`, `drawing` ya da `realistic`: hareket modunu, stili ve kare denetimini seçer. `--motion` verilirse o kazanır. |
+| `--motion-brief` | Hangi çekimler nasıl hareket etsin, en çok 300 karakter (`vector` dışında). `--budget` yoksa ücretli klipler, çekimler belli olunca ayrıca sorulur. |
 | `--motion` | `vector`, `still`, `mixed` ya da `animated`. Verilmezse mod `still`, `--clips` 0'dan büyükse `mixed` olur. |
 | `--clips` | AI klip oranı, 0–1. |
 | `--tier` | Varsayılan `economy`. |
-| `--budget` | Varsayılan 10. |
+| `--budget` | İsteğe bağlı. Yazılmazsa ücretli adım `pnpm ys episode approve-cost <id>` bekler. |
 | `--lang` | Varsayılan `tr`. |
 | `--minutes` | Varsayılan 3. |
 | `--voice` | Anlatıcı sesi. |
@@ -233,9 +240,9 @@ Kendi videolarınızdan ve fotoğraflarınızdan kurgulanan dikey bir Short (108
    - her biri kaynak aralığı, kırpma odağı, kadrajı ve sesiyle bir ila dört parçalık vuruşlar;
    - isteğe bağlı anlatım;
    - sizin ekran yazılarınız.
-3. ✋ **Kurguyu onaylayın.** Senaryo sekmesinde şunları değiştirebilirsiniz:
-   - vuruş ve parça sırası, istediğinizi çıkararak;
-   - giriş ve çıkış noktaları;
+3. ✋ **Kurguyu onaylayın.** Kurgu ekranında bir sahnenin parça şeridini açıp şunları değiştirirsiniz:
+   - sahne ve parça sırası (sürükleyerek ya da ok düğmeleriyle), istediğinizi çıkararak veya ekleyerek;
+   - giriş ve çıkış noktaları (iki tutamak ya da tam saniye);
    - kırpma odağı ve kadraj;
    - ses, duygu ve yazılar.
 4. Ardından:
@@ -267,7 +274,7 @@ pnpm ys episode new --footage gezi.mp4 --footage gundogumu.jpg --sec 30 --overla
 - Her dosya için `--footage`, her yazı için `--overlay` tekrarlanır.
 - `--topic` kısa bilgidir.
 - `--no-narration`, `--no-transcribe`, `--no-captions` ve `--no-qa` ilgili anahtarı kapatır.
-- `--budget` varsayılanı 5.
+- `--budget` isteğe bağlıdır.
 
 ### YouTube'dan
 
@@ -296,12 +303,11 @@ Onay da render da yok: sonuç bir rapordur.
 
 **Aldıklarınız**
 
-Bölümün **Analiz** sekmesi şunları gösterir:
+Videonun **Analiz** ekranı ilerlemeyi ve sahne akışını gösterir; **Short'ları seç** ekranında şunlar vardır:
 - kancası, puanı ve YouTube'daki o ana bağlantılarıyla sıralı Short adayları;
-- enerji ve kaliteyle sahne günlüğü;
-- kesilmeye değer kısımlar ve nedenleri.
+- *Tüm sahneler* altında enerji ve kaliteyle sahne günlüğü, kesilmeye değer kısımlar ve nedenleri.
 
-Adayları seçip **Seçilenlerden Short üret** düğmesine basın. Her biri bir "Kendi görüntünden Short" bölümü olur:
+Adayları seçip **N Short yap** düğmesine basın. Her biri bir "Kendi görüntünden Short" bölümü olur:
 - orijinal konuşma basılı altyazı olarak;
 - kanca bir ekran yazısı olarak;
 - render'dan önce kendi onayı.
@@ -353,7 +359,7 @@ pnpm ys episode shorts <kimlik> --candidates c1,c3
 **Adımlar**
 1. Yönetmen ajanı filmin tamamını tek çağrıda veri olarak yazar. Yazdığı kod çalıştırılmaz.
 2. Kod ritmi (3 saniyede kanca, uzun boşluk yok, yeterli kesme) ve her yazının okunma süresini denetler; bulguları yönetmene bir kez geri gönderir.
-3. ✋ **Senaryoyu onaylayın.** Senaryo sekmesinde ritim çizelgesi, sahneler ve bulgular görünür. *Notla yeniden yaz* yönetmenden yeni bir sürüm ister.
+3. ✋ **Senaryoyu onaylayın.** Senaryo ekranı sahneleri temposuyla, bulguları düz cümlelerle listeler; ritim çizelgesi *Ritim ve tempo* altındadır. *Notla yeniden yaz* yönetmenden yeni bir sürüm ister.
 4. Anlatım varsa zamanlama ona oturtulur. Ardından zaman çizelgesi, müzik ve ses efektleri hazırlanır.
 5. Her sahnenin bir önizleme karesi olur; kare denetimi 10 üzerinden puanlar. Anlatımsız filmde 8/10'un altındaki sahneler bir kez yönetmene döner. Düzeltme yalnız kareler iyileşir ve ritim kötüleşmezse tutulur.
 6. ✋ **Önizlemeyi onaylayın.**
@@ -383,11 +389,11 @@ pnpm ys episode run <kimlik>
 - `--color` ve `--asset` gerektiği kadar tekrarlanır.
 - `--narration` anlatımı açar, `--voice` sesi seçer.
 - `--no-captions` ve `--no-qa` ilgili anahtarı kapatır.
-- `--budget` varsayılanı 5.
+- `--budget` isteğe bağlıdır.
 
 ### Model ve sağlayıcı ayarları
 
-Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim Stüdyo'nun **Ayarlar → Model ve sağlayıcı ayarları** (`/settings/agents`) sayfasında ajan başına yapılır. Onaylar, yeniden deneme, `--until`/`--from`/`--only` ile aşama çalıştırma ve karakter kullanımı [CLI rehberinde](docs/CLI.md) açıklanır.
+Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim Stüdyo'nun **Ayarlar → Görev modelleri** (`/settings/models`) sayfasında yapılır. Onaylar, yeniden deneme, `--until`/`--from`/`--only` ile aşama çalıştırma ve karakter kullanımı [CLI rehberinde](docs/CLI.md) açıklanır.
 
 ## MCP sunucusu
 
@@ -400,7 +406,7 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `episode_show`: bölüm özetini, bekleyen onay kapılarını, `draftBelow` sahnelerini, yayın paketini ve maliyetleri gösterir (`timeline` içermez).
   - `episode_status`: canlı `runStatusOf`, `progressOf`, etkin `run.lock.json` kilidi ve bu MCP sunucusunun başlattığı işlerin redakte edilmiş son günlük satırlarını döner.
   - `episode_estimate`: Stüdyo `POST /api/estimate` ile aynı ücretsiz maliyet ve süre tahminini hesaplar.
-  - `episode_create`: Stüdyo doğrulamasıyla normal konudan bölüm oluşturur (`startRun` varsayılanı `false`; `run --until script` başlatmak için `startRun: true` verin; isteğe bağlı `wait` saniyesi).
+  - `episode_create`: Stüdyo doğrulamasıyla normal konudan bölüm oluşturur (`look`, `motionMode`, `motionBrief`, `aspect`; `startRun` varsayılanı `false`; `run --until script` başlatmak için `startRun: true` verin; isteğe bağlı `wait` saniyesi).
   - `episode_create_footage`: `YS_MCP_ALLOWED_DIRS` içindeki yerel video/resim dosyalarından dikey footage Short oluşturur (`targetSec`, `overlays`, `narration`, `transcribe`, `startRun`, `wait`).
   - `episode_create_motion`: hareketli grafik filmi bölümü oluşturur (`topic`/`brief`, `sec`, `vertical`, `colors`, `YS_MCP_ALLOWED_DIRS` içinden isteğe bağlı `assets`, `narration`, `startRun`, `wait`).
   - `episode_create_youtube`: YouTube analizi bölümü oluşturur (`url`, zorunlu `rightsConfirmed: true`, `count`, `minSec`, `maxSec`, `transcribe`, `startRun`, `wait`).
@@ -408,9 +414,12 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `episode_run`: ayrık bir CLI çalışması başlatır (`--until`, `--from`, `--only`); bölüm meşgulse (`episodeBusy`) reddeder. `from` veya `only` kullanımı ilgili aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). İsteğe bağlı `wait` (üst sınırlı) saniyesi boyunca durumu izler ve istemci `progressToken` gönderdiyse `notifications/progress` yollar.
   - `episode_approve`: konsept adayı seçer ve `script`, `concept` veya `preview` kapılarını onaylar (`draftBelow` sahneleri varken `preview` onayı için açık `force: true` gerekir; isteğe bağlı `wait`).
   - `episode_replan`: vektör çekimleri yapımcı notuyla yeniden oluşturur (`shotIds`, `note`, isteğe bağlı `wait`).
-  - `episode_redraw`: seçilen çekimleri yeni tohumla yeniden çizer (`shotIds`, isteğe bağlı `wait`).
+  - `episode_redraw`: seçilen çekimleri yeni tohumla yeniden çizer (`shotIds`; Animasyon, karışık ve durağan bölümlerde isteğe bağlı `note`, ya da çizmeden hareketli/sabit yapmak için `moving`; isteğe bağlı `wait`).
+  - `episode_redraw_cast`: kadro durağında yalnız bir kişiyi, yeri ya da eşyayı yeniden çizdirir (`castId`, isteğe bağlı `note`, `wait`).
+  - `episode_add_cast`: konsept onayından önce eksik kişi, yer ya da eşya (`kind`, `name`, `description`) veya kayıtlı karakter (`kind: "character"`, `characterId` ya da `key`) ekler.
   - `episode_edit_narration`: senaryo onayından önce sahne anlatımını düzenler (`sceneId`, `narration`, isteğe bağlı `fingerprint`).
-  - `episode_rewrite_script`: toplanan kaynaklarla senaryoyu yeniden yazar (isteğe bağlı `wait`).
+  - `episode_rewrite_script`: toplanan kaynaklarla senaryoyu yeniden yazar (senaryo yazarına isteğe bağlı `note`, isteğe bağlı `wait`).
+  - `episode_set_lang`: senaryoyu başka dilde yeniden yazar (`lang`); hikâye ve elle yazılan okunuşlar kalır; senaryo onaylandıktan sonra reddeder (isteğe bağlı `wait`).
   - `episode_set_options`: bölüm seçeneklerini değiştirir (`captions`, `sfx`, `music`, `short`, `world`).
   - `episode_delete`: bölümü, yerel render klasörünü ve bağlı video işlerini siler; iş çalışıyorken reddeder.
   - `episode_cancel`: bu MCP sunucusunun başlattığı çalışan CLI işini iptal eder.
@@ -420,16 +429,19 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
   - `bank_list`: paylaşılan karakter bankasındaki onaylı karakterleri isteğe bağlı `pack`, `lineStyle`, `series`, `bankOnly` ve `q` filtreleriyle listeler.
   - `bank_show`: tam kimlik veya benzersiz önek (`>=6` karakter) ile karakter bankası kaydını döner; isteğe bağlı `includeImage: true` ile PNG önizleme görseli üretir/döner.
   - `bank_add`: Stüdyo / `bank add` CLI ile aynı yoldan ayrık çizim işi başlatır (`name`, `description`, `pack`, `lineStyle`, `role`, `reference`; yerel `referenceImages` yalnızca `YS_MCP_ALLOWED_DIRS` içinden okunur).
-  - `gallery_list`: ortak galeriyi `kind` (`all`, `photo`, `character`, `game-asset`, `model3d`, `video`) ve isteğe bağlı proje/karakter/stil/tarih/arama filtreleriyle sorgular.
+  - `gallery_list`: ortak galeriyi `kind` (`all`, `photo`, `character`, `game-asset`, `model3d`, `video`), isteğe bağlı proje/iş/karakter/stil/tarih/arama filtreleri ve `sort` (`new`, `old`, `name`) ile sorgular; `project: "none"` hiçbir projede olmayan öğeleri listeler.
+  - `links_set`: işleri, galeri öğelerini ya da karakterleri projelere ekler veya çıkarır; yalnız üyelik değişir, dosya silinmez.
+  - `project_delete`: projeyi zorunlu `mode` ile siler: `keep` (üretimler Projesiz'e geçer) ya da `with-works` (başka projenin kullanmadığı işler, çıktılar ve videolar kalıcı silinir; bir karakterin kullandığı görseller her zaman kalır).
   - `gallery_get_image`: galeri öğesine ait PNG/JPEG/WebP görseli (`itemId` veya `key`) MCP image içeriği olarak döner; galeri üyeliğini, okumadan önce uzantıyı, sihirli baytları ve boyut sınırını denetler.
   - `work_list`: tüm projelerdeki veya belirli bir projedeki Media Studio işlerini (`photo`, `character`, `model3d`, `game-asset` veya `all`) listeler.
   - `work_show`: bir Media Studio işinin ayrıntılarını, canlı kilit/iş durumunu ve galeri çıktılarını döner.
   - `work_create`: Stüdyo form doğrulamasıyla `photo`, `character`, `model3d` veya `game-asset` işi oluşturur (`startRun` varsayılanı `false`; iş başı USD tavanını ve `YS_MCP_MAX_BUDGET_USD` tavanını zorunlu tutar).
   - `work_run`: mevcut bir Media Studio işi için ayrık CLI işi başlatır/sürdürür (`YS_MCP_MAX_BUDGET_USD` tavanını uygular, `from`, `retryItems` ve `notifications/progress` destekli `wait` kabul eder).
-  - `work_approve`: Stüdyo kapılarıyla aynı onay/yeniden kurma işlemlerini yürütür (`model3d`: `approve`/`rebuild` veya `gate: "preview"`; `game-asset`: `approve: "review"` veya `gate: "review"`).
+  - `work_approve`: Stüdyo kapılarıyla aynı onay/yeniden kurma işlemlerini yürütür (`model3d`: `approve`/`rebuild` veya `gate: "preview"`; `game-asset`: `approve: "review"` veya `gate: "review"`, ya da `indices` ile `action: "approve-items"`).
   - `work_cancel`: bu MCP sunucusunun başlattığı çalışan Media Studio işi CLI sürecini iptal eder.
+  - `work_logs`: işin veya videonun redakte denemelerini okur. Aynı veriyi CLI üzerinden `pnpm ys log <id> --errors` ile alabilirsiniz.
   - `work_outputs`: işin çıktılarını ve galeri öğelerini döner; onaylı `game-asset` atlas dosyalarını (`manifest.json`, `sheet.png`, `preview.png`) yalnızca `YS_MCP_ALLOWED_DIRS` içindeki bir klasöre dışa aktarabilir (`overwrite: true` verilmedikçe mevcut dosyaların üzerine yazmayı reddeder).
-  - `styles_list`: tüm yerleşik stilleri kimlik, yerelleştirilmiş ad, palet/çizgi/doku bilgisi ve kayıtlı örnek görsel anahtarlarıyla listeler (ücretsiz).
+  - `styles_list`: tüm yerleşik stilleri kimlik, yerelleştirilmiş ad, grup, gerçekçi işareti, palet/çizgi/doku bilgisi ve kayıtlı örnek görsel anahtarlarıyla listeler (ücretsiz).
 - **Ayarlar (Faz 4):**
   - `settings_models_get` / `settings_models_set`: Stüdyo `/api/settings/models` ile aynı doğrulamayı kullanarak ajan başına model seçimlerini (`settings/models.json`) okur ve günceller.
   - `settings_providers_get`: OpenAI uyumlu sağlayıcıları (gizli anahtar değeri olmadan, yalnız `hasKey: boolean`), salt okunur ACP arka uçlarını (`id`, `label`, model listesi ve `allowed` bayrağı; `command`/`args` olmadan) ve medya sağlayıcılarını döner.
@@ -444,15 +456,21 @@ Yukarıdaki her ajan Claude'da ya da bir ACP ajanında çalışabilir; seçim St
 
 ### İstemci kurulumu
 
-`/abs/path/to/AI-Video-Factory` yerine yerel depo yolunuzu yazın.
+`/abs/path/to/AI-Video-Factory` yerine yerel depo yolunuzu yazın. Stüdyo → **Ayarlar → MCP** (`/settings/mcp`) bu komutları bu bilgisayardaki gerçek klasörle verir; sunucu denemesi, hangi programlara eklendiği, son kullanan, skill'ler ve araç listesi de oradadır. Windows'ta `pnpm` önüne `cmd /c` yazın.
 
 **Claude Code:**
 
 ```sh
-claude mcp add ai-video-factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
+claude mcp add --scope user ai-video-factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
 ```
 
-**Codex (`~/.codex/config.toml`):**
+**Codex:**
+
+```sh
+codex mcp add ai_video_factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
+```
+
+ya da `~/.codex/config.toml` dosyasına:
 
 ```toml
 [mcp_servers.ai_video_factory]
@@ -467,7 +485,12 @@ args = ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
   "mcpServers": {
     "ai-video-factory": {
       "command": "pnpm",
-      "args": ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
+      "args": [
+        "--silent",
+        "--dir",
+        "/abs/path/to/AI-Video-Factory",
+        "mcp"
+      ]
     }
   }
 }
@@ -478,16 +501,17 @@ args = ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
 Varsayılan mod `stdio` olarak kalır. Yerel döngü adresi (`http://127.0.0.1:8765/mcp`) üzerinden Streamable HTTP açmak için taşıyıcı belirteci ayarlayıp `--http` veya `YS_MCP_HTTP=1` ile başlatın:
 
 ```sh
-YS_MCP_HTTP_TOKEN="uzun-rastgele-belirtec" pnpm mcp -- --http
+YS_MCP_HTTP_TOKEN="uzun-rastgele-belirtec" pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp --http
 # İsteğe bağlı: YS_MCP_HTTP=1 YS_MCP_HTTP_PORT=8765 YS_MCP_HOSTS="localhost"
 ```
 
 ### Bütçe, dil ve güvenlik notları
 
-- **Bütçe uyarısı:** Her bölümün `budgetUsd` ve her ücretli Media Studio işinin USD bütçe tavanını (`photo`/`character` için `budgetUsd`, `game-asset` için `maxCostMicroUsd`/`maxCostUsd`) çağıran belirler. `episode_run` / `work_run` (ve çalışma başlatan oluşturma/onay/düzenleme araçları) bu tavan altında ücretli API çağrıları yapabilen gerçek aşamaları başlatır; `from` veya `only` kullanımı seçilen aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). Claude ajan maliyetleri ayrıca izlenir. Ücretsiz maliyet önizlemesi için önce `episode_estimate` kullanın. İsteğe bağlı olarak MCP sürecinin kabuk ortamında `YS_MCP_MAX_BUDGET_USD` ayarlanırsa bölüm oluşturma, `episode_make_shorts`, `work_create` ve `work_run` için (kümülatif sunucu harcama sınırı değil) **bölüm başına / iş başına** azami USD tavanı zorunlu tutulur.
+- **Bütçe uyarısı:** MCP'de sorulacak kimse olmadığı için sınır zorunlu kalır: her ücretli Media Studio işinin USD tavanını çağıran verir (`photo`/`character` için `budgetUsd`, `game-asset` için `maxCostMicroUsd`/`maxCostUsd`); `episode_create*` araçlarında `budgetUsd` verilmezse varsayılan uygulanır (`episode_create` 20, footage/motion en az 5, YouTube 5). MCP harcama onaylayamaz: onay isteyen çalışma (Stüdyo'da sınırsız açılmış bölüm) `waitingFor: "cost"` ve `costRequest` ile durur; Stüdyo'da ya da `pnpm ys … approve-cost` ile onaylanır. `episode_run` / `work_run` (ve çalışma başlatan oluşturma/onay/düzenleme araçları) bu tavan altında ücretli API çağrıları yapabilen gerçek aşamaları başlatır; `from` veya `only` kullanımı seçilen aşamaları yeniden çalıştırır (ve yeniden ücretlendirir). Claude ajan maliyetleri ayrıca izlenir. Ücretsiz maliyet önizlemesi için önce `episode_estimate` kullanın. İsteğe bağlı olarak MCP sürecinin kabuk ortamında `YS_MCP_MAX_BUDGET_USD` ayarlanırsa bölüm oluşturma, `episode_make_shorts`, `work_create` ve `work_run` için (kümülatif sunucu harcama sınırı değil) **bölüm başına / iş başına** azami USD tavanı zorunlu tutulur.
 - **İzinli yerel klasörler (`YS_MCP_ALLOWED_DIRS`):** `episode_create_footage`, `episode_create_motion` (`assets`), `bank_add` (`referenceImages`) ve `work_outputs` (onaylı `game-asset` atlasları için `exportDir`) araçlarının yerel dosya okuyup yazabilmesi için MCP kabuk ortamında `YS_MCP_ALLOWED_DIRS` (yol ayıracıyla ayrılmış mutlak yollar) ayarlayın. Ayarlı değilse yerel dosya girdileri ve dışa aktarımlar reddedilir. Tüm yollar sözlüksel olarak ve `realpath` ile sembolik bağlara karşı doğrulanır, `O_NOFOLLOW` ile açılır/yazılır, uzantı + sihirli bayt (`sniffFootage`) kontrolünden geçer ve `YS_FOOTAGE_MAX_MB` sınırına uyar.
 - **HTTP aktarım güvenliği:** Streamable HTTP, `YS_MCP_HTTP_TOKEN` olmadan başlamayı reddeder, yalnızca `127.0.0.1` adresine bağlanır (varsayılan port `YS_MCP_HTTP_PORT=8765`), `Authorization: Bearer` belirtecini sabit zamanlı karşılaştırır, `Host` izin listesini (`localhost`, `127.0.0.1`, `[::1]` + `YS_MCP_HOSTS`) ve `Origin` / `Sec-Fetch-Site` başlıklarını denetler, eşzamanlı oturumları sınırlar (`YS_MCP_HTTP_MAX_SESSIONS`, varsayılan `16`) ve boşta kalan oturumları 30 dakika sonra kapatır (`YS_MCP_HTTP_IDLE_TIMEOUT_MS`).
 - **Dil (`YS_MCP_LOCALE`):** araç mesajları ve hataları varsayılan olarak İngilizcedir; Türkçe için `YS_MCP_LOCALE=tr` ayarlayın.
+- **Kullanım kaydı:** her araç çağrısı program adını, araç adını, zamanı ve sonucu `.data/mcp/activity/` altına yazar (son 20 oturum tutulur; girdi ve cevap yazılmaz). Stüdyo → Ayarlar → MCP bunu okur.
 - **Gizli bilgiler:** Gizli anahtar veya ACP ayarı yazma aracı sunulmaz. `settings_providers_get` yalnızca `hasKey: boolean` bildirir. Sunucu, Stüdyo gibi çalışma anı sağlayıcı çözümlemesi için `.env` ve panel sırlarını belleğe yükler ancak `.env`, `.data/secrets.json` veya `OPENAI_COMPAT_KEY__*` değerlerini asla dışa açmaz veya döndürmez; tüm günlük, hata, kaynak ve çıktıları `redactSecrets()` süzgecinden geçirir.
 
 ## Yapay zekâ ajanları için skill'ler

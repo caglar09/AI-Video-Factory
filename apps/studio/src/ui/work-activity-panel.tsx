@@ -5,6 +5,7 @@ import type { WorkState, WorkStatusInfo } from "@ys/pipeline/light";
 import { useI18n } from "../app/locale-provider";
 import type { JobView } from "../lib/types";
 import { ActivityLog } from "./activity-log";
+import { approveWorkCostRequest, CostApprovalCard } from "./cost-approval-card";
 import { StatusChip } from "./status-chip";
 import { useWorkPoll } from "./use-work-poll";
 import { WorkFailureSummary } from "./work-failure-summary";
@@ -64,7 +65,7 @@ export function WorkLivePanel({
           <h1 className="break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1>
           <p className="mt-1 text-sm text-muted">{subtitle}</p>
         </div>
-        <StatusChip status={status.status} />
+        <StatusChip status={status.status} stopped={Boolean(work.stoppedAt)} />
       </header>
 
       {loadFailed && (
@@ -73,7 +74,11 @@ export function WorkLivePanel({
         </p>
       )}
 
-      {work.waitingFor && (
+      {work.waitingFor === "cost" && work.costRequest ? (
+        job?.status !== "running" && (
+          <CostApprovalCard request={work.costRequest} onApprove={async () => { await approveWorkCostRequest(work.projectId, work.id, work.costRequest!); handleRetryStarted(); }} />
+        )
+      ) : work.waitingFor && (
         <p className="card border-accent/40 text-sm text-accent">
           {t("projects.work.waiting", { gate: work.waitingFor })}
         </p>

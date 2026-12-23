@@ -7,7 +7,7 @@ export async function GET() {
   return Response.json(await loadAcpSettings(store()));
 }
 
-/** Ajan listesini yazar; silinen bir ajanın modeline bağlı seçimler de düşer, ikisi birlikte döner. */
+/** Ajan listesini yazar; kullanılabilir model seçimleriyle birlikte döner (kayıtlı seçimler silinmez). */
 export async function PUT(req: Request) {
   try {
     const acp = await saveAcpSettings(store(), await readJson(req));

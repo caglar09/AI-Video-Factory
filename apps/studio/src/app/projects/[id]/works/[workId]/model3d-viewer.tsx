@@ -16,8 +16,14 @@ function disposeScene(root: THREE.Object3D): void {
   });
 }
 
-/** İkili GLB dosyasını tarayıcıda GLTFLoader ve OrbitControls ile döndürülebilir sahne olarak çizer. */
-export default function Model3dViewer({ url, title }: { url: string; title: string }) {
+/** Gösterideki o anki görüntüyü PNG veri adresi olarak verir (sonuç ekranının "Bu açıyı videoda kullan"ı, F11). */
+export type Model3dGrab = { current: (() => string) | undefined };
+
+/**
+ * İkili GLB dosyasını tarayıcıda GLTFLoader ve OrbitControls ile döndürülebilir sahne olarak çizer. `grab` verilirse
+ * sahne kurulunca içine o anki açıyı resme çeviren işlev yazılır; sahne kalkınca silinir.
+ */
+export default function Model3dViewer({ url, title, grab }: { url: string; title: string; grab?: Model3dGrab }) {
   const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
   const resetRef = useRef<(() => void) | undefined>(undefined);
@@ -59,6 +65,8 @@ export default function Model3dViewer({ url, title }: { url: string; title: stri
 
       const activeRenderer = renderer;
       const activeControls = controls;
+      // Çizim tamponu her karede silinir: resim aynı adımda yeniden çizilip hemen okunur.
+      if (grab) grab.current = () => { activeRenderer.render(scene, camera); return activeRenderer.domElement.toDataURL("image/png"); };
 
       const frameCamera = (targetObj: THREE.Object3D) => {
         const box = new THREE.Box3().setFromObject(targetObj);
@@ -118,8 +126,9 @@ export default function Model3dViewer({ url, title }: { url: string; title: stri
       disposeScene(scene);
       renderer?.dispose();
       resetRef.current = undefined;
+      if (grab) grab.current = undefined;
     };
-  }, [url, t]);
+  }, [url, t, grab]);
 
   return (
     <div className="space-y-3">
@@ -132,7 +141,7 @@ export default function Model3dViewer({ url, title }: { url: string; title: stri
           {t("model3d.resetCamera")}
         </button>
       </div>
-      <div ref={containerRef} aria-label={title} className="h-96 w-full overflow-hidden rounded-xl border border-line bg-black/25" />
+      <div ref={containerRef} role="img" aria-label={title} className="h-96 w-full overflow-hidden rounded-xl border border-line bg-black/25" />
       {loading && <p className="text-sm text-muted">{t("model3d.previewLoading")}</p>}
       {error && <p role="alert" className="rounded-lg border border-bad/40 bg-bad/10 p-3 text-sm text-bad">{error}</p>}
     </div>

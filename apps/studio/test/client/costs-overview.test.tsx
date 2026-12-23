@@ -4,7 +4,8 @@ import type { CostGroup } from "@ys/media-gateway";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CostsTab } from "../../src/app/episodes/[id]/costs-panel.tsx";
-import { OverviewTab } from "../../src/app/episodes/[id]/overview.tsx";
+import { Facts, Review, Sources } from "../../src/app/videos/[id]/video-facts.tsx";
+import type { EpisodeResponse } from "../../src/lib/types.ts";
 import { Bar, costOf, modeOf, Stat, StatusIcon } from "../../src/app/episodes/[id]/parts.tsx";
 import { en, fmtEn, fmtTr, makeData, makeEstimate, makeState, renderIn, row, tr } from "./fixtures.tsx";
 
@@ -21,6 +22,17 @@ const group = (over: Partial<CostGroup> & Pick<CostGroup, "key">): CostGroup => 
 });
 
 describe("CostsTab", () => {
+  it("sınırsız bölümde sınır yerine bunu, fiyatı bilinmeyen satırda tutar yerine bunu yazar", () => {
+    const state = makeState({}, { motionMode: "vector", budgetUsd: undefined });
+    const est = makeEstimate("vector", { rows: [row({ stage: "voice", providerId: "omni:tts", costUsd: 0, priceKnown: false }), row({ stage: "clips", providerId: undefined, costUsd: 0, priceKnown: false, reason: "Sağlayıcı yok" })] });
+    const data = makeData(state, { estimates: { ...makeData(state).estimates, vector: est } });
+    renderIn(<CostsTab data={data} />);
+    // Aday kalmayan adım "fiyat bildirmiyor" demez.
+    // Tahmin özeti ile satır aynı yazıyı taşır.
+    expect(screen.getAllByText(tr("limit.unpriced")).length).toBeGreaterThan(0);
+    expect(document.body.textContent).toContain(tr("limit.none"));
+  });
+
   it("tahmin ve gerçekleşeni aşama satırlarında yan yana gösterir", () => {
     const state = makeState(
       {
@@ -110,6 +122,7 @@ describe("CostsTab: çevrilebilir tahmin metinleri", () => {
     renderIn(<CostsTab data={data} />, "en");
     expect(screen.getByText("1 asset")).toBeTruthy();
     expect(screen.getByText("12 frames")).toBeTruthy();
+    expect(screen.getByText("12 frames").getAttribute("data-label")).toBe(en("ct.col.qty"));
     expect(screen.getByText("1 s of video")).toBeTruthy();
     expect(screen.getByText("claude (SVG)")).toBeTruthy();
     expect(screen.getByText("claude (draft review)")).toBeTruthy();
@@ -124,7 +137,12 @@ describe("CostsTab: çevrilebilir tahmin metinleri", () => {
   });
 });
 
-describe("OverviewTab", () => {
+/** Ayrıntı sayfasının künyesi ve incelemesi (eski genel bakış). */
+function About({ data }: { data: EpisodeResponse }) {
+  return <><Review data={data} /><Facts data={data} /></>;
+}
+
+describe("VideoFacts", () => {
   const review = {
     at: "2026-10-31T11:00:00Z",
     shots: {
@@ -134,9 +152,8 @@ describe("OverviewTab", () => {
     lessons: Array.from({ length: 7 }, (_, i) => ({ target: "director" as const, rule: `Kural ${i + 1}` })),
   };
 
-  it("render edilmiş videoyu, posteri ve indirme bağlantısını gösterir", () => {
+  it("süre, tutar, inceleme, dersler ve künyeyi gösterir", () => {
     const state = makeState({
-      render: { path: "/x/video.mp4", at: "2026-10-31T12:00:00Z" },
       shots: [
         {
           id: "sh1",
@@ -167,14 +184,7 @@ describe("OverviewTab", () => {
       },
     });
     const data = makeData(state, { actual: { byStage: [{ key: "keyframes", calls: 1, cacheHits: 0, failures: 0, micros: 4_000_000, durationMs: 0, units: 1 }], byProvider: [] } });
-    const { container } = renderIn(<OverviewTab data={data} />);
-    const video = container.querySelector("video")!;
-    expect(video.getAttribute("src")).toBe(`/api/episodes/${state.id}/video?v=${encodeURIComponent("2026-10-31T12:00:00Z")}`);
-    expect(video.getAttribute("poster")).toBe("/api/assets/episodes/x/kf/sh1.png");
-    expect(screen.getByText(tr("video.download")).closest("a")!.getAttribute("href")).toContain("&download");
-    expect(screen.getByText(tr("video.srt")).closest("a")!.getAttribute("href")).toContain("&srt");
-    // act verilmezse altyazı anahtarı yok.
-    expect(screen.queryByText(tr("video.captions"))).toBeNull();
+    const { container } = renderIn(<About data={data} />);
     // Video 2 dk, toplam $4 → dakika başına $2.
     expect(screen.getByText(fmtTr.duration(120))).toBeTruthy();
     expect(screen.getByText(fmtTr.usd(2))).toBeTruthy();
@@ -195,189 +205,73 @@ describe("OverviewTab", () => {
     expect(container.querySelectorAll('[title="#112233"]')).toHaveLength(1);
   });
 
-  it("yayın paketi kartı başlık, açıklama ve etiketleri gösterir; kopyala düğmesi panoya yazar", async () => {
-    const writeText = vi.fn(async (_text: string) => undefined);
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    const pkg = { title: "Başlık", thumbnailText: "K", description: "Açıklama\n\n0:00 Giriş", tags: ["a", "b"], at: "t" };
-    const { rerender } = renderIn(<OverviewTab data={makeData(makeState({ render: { path: "p", at: "t" } }))} />);
-    expect(screen.queryByText(tr("video.package"))).toBeNull();
-    rerender(<OverviewTab data={makeData(makeState({ render: { path: "p", at: "t" }, package: pkg }))} />);
-    expect(screen.getByText(tr("video.package"))).toBeTruthy();
-    expect((screen.getByDisplayValue("Başlık") as HTMLInputElement).readOnly).toBe(true);
-    expect((screen.getByDisplayValue(/0:00 Giriş/) as HTMLTextAreaElement).tagName).toBe("TEXTAREA");
-    expect(screen.getByDisplayValue("a, b")).toBeTruthy();
-    const buttons = screen.getAllByText(tr("video.package.copy"));
-    expect(buttons).toHaveLength(3);
-    await act(async () => fireEvent.click(buttons[1]!));
-    expect(writeText).toHaveBeenCalledWith("Açıklama\n\n0:00 Giriş");
-    expect(screen.getAllByText(tr("video.package.copied"))).toHaveLength(1);
-  });
-
-  it("efekt sesi anahtarı yalnız vektör bölümde; ayarı değiştirir", () => {
-    const act = vi.fn(async (_action: Record<string, unknown>) => true);
-    const animated = makeState({ render: { path: "/x/v.mp4", at: "t" }, done: { render: "t" } });
-    const { rerender } = renderIn(<OverviewTab data={makeData(animated)} act={act} />);
-    expect(screen.queryByLabelText(tr("video.sfx"))).toBeNull();
-    const vector = makeState({ render: { path: "/x/v.mp4", at: "t" }, done: { render: "t" } }, { motionMode: "vector" });
-    rerender(<OverviewTab data={makeData(vector)} act={act} />);
-    const box = screen.getByLabelText(tr("video.sfx")) as HTMLInputElement;
-    expect(box.checked).toBe(true);
-    fireEvent.click(box);
-    expect(act).toHaveBeenLastCalledWith({ type: "set-sfx", enabled: false });
-    const off = makeState({ render: { path: "/x/v.mp4", at: "t" }, done: {} }, { motionMode: "vector", sfx: false });
-    rerender(<OverviewTab data={makeData(off)} act={act} />);
-    expect((screen.getByLabelText(tr("video.sfx")) as HTMLInputElement).checked).toBe(false);
-  });
-
-  it("3D sahne anahtarı yalnız vektör bölümde; ayarı değiştirir", () => {
-    const act = vi.fn(async (_action: Record<string, unknown>) => true);
-    const animated = makeState({ render: { path: "/x/v.mp4", at: "t" }, done: { render: "t" } });
-    const { rerender } = renderIn(<OverviewTab data={makeData(animated)} act={act} />);
-    expect(screen.queryByLabelText(tr("video.world"))).toBeNull();
-    const flat = makeState({ render: { path: "/x/v.mp4", at: "t" }, done: { render: "t" } }, { motionMode: "vector" });
-    rerender(<OverviewTab data={makeData(flat)} act={act} />);
-    const box = screen.getByLabelText(tr("video.world")) as HTMLInputElement;
-    expect(box.checked).toBe(false);
-    fireEvent.click(box);
-    expect(act).toHaveBeenLastCalledWith({ type: "set-world", enabled: true });
-    const world = makeState({ render: { path: "/x/v.mp4", at: "t" }, done: { render: "t" } }, { motionMode: "vector", world: true });
-    rerender(<OverviewTab data={makeData(world)} act={act} />);
-    expect((screen.getByLabelText(tr("video.world")) as HTMLInputElement).checked).toBe(true);
-  });
-
-  it("müzik anahtarı her modda; ayarı değiştirir", () => {
-    const act = vi.fn(async (_action: Record<string, unknown>) => true);
-    const on = makeState({ render: { path: "/x/v.mp4", at: "t" }, done: { render: "t" } });
-    const { rerender } = renderIn(<OverviewTab data={makeData(on)} act={act} />);
-    const box = screen.getByLabelText(tr("video.music")) as HTMLInputElement;
-    expect(box.checked).toBe(true);
-    fireEvent.click(box);
-    expect(act).toHaveBeenLastCalledWith({ type: "set-music", enabled: false });
-    const off = makeState({ render: { path: "/x/v.mp4", at: "t" }, done: {} }, { music: false });
-    rerender(<OverviewTab data={makeData(off)} act={act} />);
-    expect((screen.getByLabelText(tr("video.music")) as HTMLInputElement).checked).toBe(false);
-  });
-
-  it("Short: anahtar yalnız yatay bölümde; kart oynatıcı, bilgi ve indirme verir, başlığı pakette; yeniden açılınca render düğmesi", () => {
-    const act = vi.fn(async (_action: Record<string, unknown>) => true);
-    const short = { path: "/x/v.short.mp4", title: "Kısa başlık", scenes: ["s2", "s3"], sec: 42, at: "t" };
-    const pkg = { title: "Başlık", thumbnailText: "K", description: "D", tags: [], at: "t" };
-    const base = { render: { path: "/x/v.mp4", at: "t" }, package: pkg, short, done: { render: "t", package: "t", short: "t" } };
-    const { rerender } = renderIn(<OverviewTab data={makeData(makeState(base))} act={act} />);
-    const box = screen.getByLabelText(tr("video.short")) as HTMLInputElement;
-    expect(box.checked).toBe(true);
-    fireEvent.click(box);
-    expect(act).toHaveBeenLastCalledWith({ type: "set-short", enabled: false });
-    expect(screen.getByText(tr("video.short.info", { sec: 42, scenes: "s2, s3" }))).toBeTruthy();
-    expect(document.querySelector('video[src$="&short"]')).toBeTruthy();
-    expect(document.querySelector('a[href$="&short&download"]')).toBeTruthy();
-    expect(screen.getByDisplayValue("Kısa başlık")).toBeTruthy();
-    expect(screen.queryByText(tr("video.rerender"))).toBeNull();
-    // Short yeniden açıldı (paket bitmiş): devam yalnız Short'u üretir.
-    rerender(<OverviewTab data={makeData(makeState({ ...base, short: undefined, done: { render: "t", package: "t" } }, { short: false }))} act={act} />);
-    expect((screen.getByLabelText(tr("video.short")) as HTMLInputElement).checked).toBe(false);
-    expect(screen.queryByText(tr("video.short.info", { sec: 42, scenes: "s2, s3" }))).toBeNull();
-    fireEvent.click(screen.getByText(tr("video.rerender")));
-    expect(act).toHaveBeenLastCalledWith({ type: "resume" });
-    // Paketi olmayan eski bölüm: Short için yeniden render önerilmez; dikey bölümde anahtar yok.
-    rerender(<OverviewTab data={makeData(makeState({ ...base, done: { render: "t" } }, { width: 1080, height: 1920 }))} act={act} />);
-    expect(screen.queryByText(tr("video.rerender"))).toBeNull();
-    expect(screen.queryByLabelText(tr("video.short"))).toBeNull();
-  });
-
-  it("altyazı anahtarı ayarı değiştirir; render yeniden açıldıysa yeniden render düğmesi çıkar", () => {
-    const act = vi.fn(async (_action: Record<string, unknown>) => true);
-    const done = makeState({ render: { path: "/x/v.mp4", at: "t" }, done: { render: "t" } });
-    const { rerender } = renderIn(<OverviewTab data={makeData(done)} act={act} />);
-    const box = screen.getByLabelText(tr("video.captions")) as HTMLInputElement;
-    expect(box.checked).toBe(true);
-    expect(screen.queryByText(tr("video.rerender"))).toBeNull();
-    fireEvent.click(box);
-    expect(act).toHaveBeenLastCalledWith({ type: "set-captions", enabled: false });
-    const off = makeState({ render: { path: "/x/v.mp4", at: "t" }, done: {} }, { captions: false });
-    rerender(<OverviewTab data={makeData(off)} act={act} busy />);
-    expect((screen.getByLabelText(tr("video.captions")) as HTMLInputElement).checked).toBe(false);
-    const again = screen.getByText(tr("video.rerender")).closest("button")!;
-    expect(again.disabled).toBe(true);
-    rerender(<OverviewTab data={makeData(off)} act={act} />);
-    fireEvent.click(screen.getByText(tr("video.rerender")));
-    expect(act).toHaveBeenLastCalledWith({ type: "resume" });
-  });
-
   it("film, footage ve YouTube bölümü kendi türüyle anılır; anlatımsız filmde ve footage'da ses yok", () => {
     const film = makeState({ voiceProviderId: "gemini-tts" }, { voiceId: "x", motion: { colors: [], images: [], narration: false } } as never);
-    const { rerender } = renderIn(<OverviewTab data={makeData(film)} />);
+    const { rerender } = renderIn(<About data={makeData(film)} />);
     expect(screen.getByText(tr("film.tab"))).toBeTruthy();
     expect(screen.queryByText("gemini-tts")).toBeNull();
-    rerender(<OverviewTab data={makeData(makeState({ voiceProviderId: "gemini-tts" }, { voiceId: "x", motion: { colors: [], images: [], narration: true } } as never))} />);
+    rerender(<About data={makeData(makeState({ voiceProviderId: "gemini-tts" }, { voiceId: "x", motion: { colors: [], images: [], narration: true } } as never))} />);
     expect(screen.getByText("gemini-tts")).toBeTruthy();
-    rerender(<OverviewTab data={makeData(makeState({ voiceProviderId: "gemini-tts" }, { voiceId: "x", footage: { sources: [], narration: false, transcribe: false, texts: [] } } as never))} />);
+    rerender(<About data={makeData(makeState({ voiceProviderId: "gemini-tts" }, { voiceId: "x", footage: { sources: [], narration: false, transcribe: false, texts: [] } } as never))} />);
     expect(screen.getByText(tr("footage.tab.footage"))).toBeTruthy();
     expect(screen.queryByText("gemini-tts")).toBeNull();
-    rerender(<OverviewTab data={makeData(makeState({ voiceProviderId: "gemini-tts" }, { voiceId: "x", footage: { sources: [], narration: true, transcribe: false, texts: [] } } as never))} />);
+    rerender(<About data={makeData(makeState({ voiceProviderId: "gemini-tts" }, { voiceId: "x", footage: { sources: [], narration: true, transcribe: false, texts: [] } } as never))} />);
     expect(screen.getByText("gemini-tts")).toBeTruthy();
-    rerender(<OverviewTab data={makeData(makeState({}, { youtube: { url: "u" } } as never))} />);
+    rerender(<About data={makeData(makeState({}, { youtube: { url: "u" } } as never))} />);
     expect(screen.getByText(tr("youtube.tab"))).toBeTruthy();
   });
 
-  it("video yoksa yer tutucu; inceleme yoksa bilgi; zayıf ve orta puan renkleri", () => {
+  it("inceleme yoksa bilgi; zayıf ve orta puan renkleri", () => {
     const state = makeState({ voiceProviderId: "gemini-tts" }, { voiceId: "bilinmeyen" });
-    const { rerender } = renderIn(<OverviewTab data={makeData(state)} />);
-    expect(screen.getByText(tr("ov.noVideo"))).toBeTruthy();
+    const { rerender } = renderIn(<About data={makeData(state)} />);
     expect(screen.getByText(tr("ov.noReview"))).toBeTruthy();
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(3);
     expect(screen.getByText("gemini-tts")).toBeTruthy();
-    expect(screen.queryByText(tr("video.download"))).toBeNull();
 
     const mid = { at: "x", shots: { a: { score: 5, issues: [] } }, lessons: [] };
-    rerender(<OverviewTab data={makeData(makeState({ review: mid }))} />);
+    rerender(<About data={makeData(makeState({ review: mid }))} />);
     expect(screen.getByText("5.0").className).toContain("text-accent");
     const low = { at: "x", shots: { a: { score: 2, issues: [] } }, lessons: [] };
-    rerender(<OverviewTab data={makeData(makeState({ review: low, scriptNotes: [] }))} />);
+    rerender(<About data={makeData(makeState({ review: low, scriptNotes: [] }))} />);
     expect(screen.getByText("2.0").className).toContain("text-bad");
-    rerender(<OverviewTab data={makeData(makeState({ review: { at: "x", shots: {}, lessons: [] } }))} />);
+    rerender(<About data={makeData(makeState({ review: { at: "x", shots: {}, lessons: [] } }))} />);
     expect(screen.getByText("0.0")).toBeTruthy();
     // Kontrol listeli kayıtta zayıf = 8 barajının altı (7 zayıf, 9 değil); eski kayıtta 6'nın altı.
     const checks = { off_story: { evidence: "Ada at her desk, as narrated", verdict: "pass" as const } };
     const listed = { at: "x", rubric: 1, lessons: [], shots: { a: { score: 7, issues: [], checks }, b: { score: 9, issues: [], checks }, c: { score: 7, issues: [] } } };
-    rerender(<OverviewTab data={makeData(makeState({ review: listed }))} />);
+    rerender(<About data={makeData(makeState({ review: listed }))} />);
     expect(screen.getByText(tr("ov.weak"), { exact: false }).textContent).toBe(`${tr("ov.weak")}: 1 / 3`);
   });
 
   it("bilinmeyen ses ve sağlayıcı yoksa ses satırı tire", () => {
-    renderIn(<OverviewTab data={makeData(makeState({}, { voiceId: "bilinmeyen" }))} />);
+    renderIn(<About data={makeData(makeState({}, { voiceId: "bilinmeyen" }))} />);
     const voiceRow = screen.getByText(tr("fact.voice")).parentElement!;
     expect(voiceRow.querySelector("dd")!.textContent).toBe("—");
   });
 
-  it("poster inceleme karesinden; ses yoksa ve sağlayıcı yoksa tire", () => {
-    const shot = { id: "a", sceneId: "s1", kind: "still_motion" as const, startMs: 0, endMs: 1, description: "", imagePrompt: "", motionPrompt: "", camera: "static" as const };
-    const state = makeState({ render: { path: "p", at: "t" }, shots: [shot], stills: { a: { key: "st/a.png", mimeType: "image/png" } } });
-    const { container, rerender } = renderIn(<OverviewTab data={makeData(state)} />);
-    expect(container.querySelector("video")!.getAttribute("poster")).toBe("/api/assets/st/a.png");
-    rerender(<OverviewTab data={makeData(makeState({ render: { path: "p", at: "t" } }))} />);
-    expect(container.querySelector("video")!.getAttribute("poster")).toBeNull();
-    rerender(<OverviewTab data={makeData(makeState({ render: { path: "p", at: "t" }, shots: [shot] }))} />);
-    expect(container.querySelector("video")!.getAttribute("poster")).toBeNull();
-    expect(screen.queryByText(tr("video.thumbnail"))).toBeNull();
-    // Küçük resim varsa kapak o ve indirme bağlantısı çıkar.
-    const thumb = makeState({ id: "k", render: { path: "p", at: "t", thumbnail: "p.jpg" }, shots: [shot], stills: { a: { key: "st/a.png", mimeType: "image/png" } } });
-    rerender(<OverviewTab data={makeData(thumb)} />);
-    expect(container.querySelector("video")!.getAttribute("poster")).toBe("/api/episodes/k/video?v=t&thumb");
-    expect(screen.getByText(tr("video.thumbnail")).closest("a")!.getAttribute("href")).toBe("/api/episodes/k/video?v=t&thumb&download");
-  });
-
   it("vektör modunda çizgi stili: kullanıcı seçimi, paketinki ya da varsayılan (İngilizce)", () => {
     const style = { artStyle: "x", promptPrefix: "", negativeRules: [], palette: ["#000000", "#111111", "#222222"], lighting: "", lensLanguage: "" };
-    const { rerender } = renderIn(<OverviewTab data={makeData(makeState({}, { motionMode: "vector", lineStyle: "ink", voiceId: "" }))} />, "en");
+    const { rerender } = renderIn(<About data={makeData(makeState({}, { motionMode: "vector", lineStyle: "ink", voiceId: "" }))} />, "en");
     expect(screen.getByText(en("line.ink"))).toBeTruthy();
     expect(screen.getByText(en("voice.gemini"))).toBeTruthy();
     expect(screen.getByText(en("fact.line"))).toBeTruthy();
-    rerender(<OverviewTab data={makeData(makeState({ style: { ...style, pack: "flat-explainer" } }, { motionMode: "vector" }))} />);
+    rerender(<About data={makeData(makeState({ style: { ...style, pack: "flat-explainer" } }, { motionMode: "vector" }))} />);
     expect(screen.getByText(tr("line.flat"))).toBeTruthy();
-    rerender(<OverviewTab data={makeData(makeState({ style }, { motionMode: "vector" }))} />);
+    rerender(<About data={makeData(makeState({ style }, { motionMode: "vector" }))} />);
     expect(screen.getByText(tr("line.outline"))).toBeTruthy();
     expect(screen.queryByText(tr("fact.pack"))).toBeNull();
+  });
+
+  it("dondurulmuş araştırma ve arşiv kaynakları: yalnız varsa, aynı kaynak bir kez", () => {
+    const source = { id: `nasa-${"a".repeat(24)}`, provider: "nasa" as const, sourceId: "fixture", title: "Original archive", creator: "NASA", date: "", sourceUrl: "https://images.nasa.gov/details/fixture", imageUrl: "https://images-assets.nasa.gov/image/fixture.jpg" };
+    const { container, rerender } = renderIn(<Sources data={makeData(makeState())} />);
+    expect(container.textContent).toBe("");
+    const render = { path: "p", at: "t", typography: { pair: "warm" as const }, research: { reportKey: "report", fingerprint: "f", revision: 1, sources: 1, claims: 2, unresolved: 1 }, archiveSources: ["s1", "s2"].map((shotId) => ({ shotId, key: "photo.jpg", source })) };
+    rerender(<><Sources data={makeData(makeState({ render }))} /><Facts data={makeData(makeState({ render }))} /></>);
+    expect(screen.getByRole("link", { name: tr("research.download") }).getAttribute("href")).toContain("research?render");
+    expect(screen.getAllByRole("link", { name: "Original archive" })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: tr("archive.download") })).toBeTruthy();
+    expect(screen.getByText("Bitter / Nunito Sans")).toBeTruthy();
   });
 });
 
@@ -390,7 +284,7 @@ describe("parts", () => {
 
   it("costOf yalnız verilen aşamaları toplar", () => {
     const est = makeEstimate("still");
-    expect(costOf(est, ["cast", "concept"], fmtEn)).toBe(`~${fmtEn.usd(0.5)} · ~${fmtEn.duration(90)}`);
+    expect(costOf(est, ["cast", "concept"], fmtEn, en)).toBe(`~${fmtEn.usd(0.5)} · ~${fmtEn.duration(90)}`);
   });
 
   it("StatusIcon her durum için kendi rengini, Bar değeri sınırlar, Stat alt satırı isteğe bağlı", () => {

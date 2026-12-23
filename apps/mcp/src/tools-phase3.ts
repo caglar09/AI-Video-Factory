@@ -9,18 +9,28 @@ import {
   usd,
   WORK_KINDS_BY_ID,
   type MessageLocale,
+  markUnpriced,
+  UNPRICED_LABEL,
 } from "@ys/core";
 import {
+  attemptSummary,
+  jobLog,
   CHARACTER_BANK_ID,
+  CHARACTER_WORK_ACTIONS,
   CharacterRepository,
-  getOrCreateGeneralProject,
+  getInboxProject,
+  INBOX_PROJECT_ID,
   liveLockForKey,
+  listCustomStyles,
   ProjectRepo,
+  updateLinks,
   workStatus,
   type WorkState,
+  shakyCardWarning,
 } from "@ys/pipeline/light";
 import {
   createOrResumeProjectWork,
+  deleteProjectById,
   findWorkById,
   getBankCharacterDetail,
   getGalleryImage,
@@ -55,6 +65,13 @@ function formatWorkLastError(work: WorkState, locale: MessageLocale) {
     at: work.lastError.at,
     message: work.lastError.text ? formatText(locale, work.lastError.text) : work.lastError.message,
   };
+}
+
+/** Fotoğraf ve oyun varlığında kullanılan onaysız ya da eksik kartlar cevapta `warnings` olarak söylenir. */
+async function cardWarnings(store: McpServerDeps["store"], work: WorkState, locale: MessageLocale) {
+  if (work.kind !== "photo" && work.kind !== "game-asset") return {};
+  const warning = await shakyCardWarning(store, work.input as { characterId?: string; characterIds?: string[] });
+  return warning ? { warnings: [formatText(locale, warning)] } : {};
 }
 
 /**
@@ -133,6 +150,7 @@ async function waitForWorkRun(
         timedOut,
         status,
         waitingFor: work.waitingFor ?? null,
+        ...(work.costRequest ? { costRequest: work.costRequest } : {}),
         lastError: formatWorkLastError(work, locale),
         logs: deps.jobs.recentLogs(workId),
       };
@@ -169,6 +187,11 @@ function buildWorkCreateInput(
       }
       delete merged.maxCostUsd;
     }
+  } else if (args.kind === "photo" || args.kind === "character") {
+    // Şema tek sınır adı ilan eder (`maxCostUsd`); bu iki türde alanın adı `budgetUsd`: sessizce atılırsa çağıran "sınır gerekli" alır.
+    const rawUsd = merged.maxCostUsd ?? args.maxCostUsd;
+    if (merged.budgetUsd === undefined && typeof rawUsd === "number") merged.budgetUsd = rawUsd;
+    delete merged.maxCostUsd;
   }
   return merged;
 }
@@ -218,7 +241,7 @@ export function registerPhase3ToolsAndResources(
     },
     async (uri) => {
       const page = await queryStudioGallery(deps.store, { kind: "all", limit: 100 });
-      const payload = redactValue(page);
+      const payload = redactValue(markUnpriced(page, UNPRICED_LABEL[locale]));
       return {
         contents: [
           {
@@ -260,7 +283,7 @@ export function registerPhase3ToolsAndResources(
           getProjectWorkDetail({ store: deps.store, episodeRepo: deps.repo, getJob: deps.jobs.get }, found.projectId, found.id),
           getWorkOutputs({ store: deps.store }, { workId: found.id, projectId: found.projectId }),
         ]);
-        const payload = redactValue({ ...detail, outputs });
+        const payload = redactValue(markUnpriced({ ...detail, outputs }, UNPRICED_LABEL[locale]));
         return {
           contents: [
             {
@@ -383,10 +406,14 @@ export function registerPhase3ToolsAndResources(
   server.registerTool(
     "gallery_list",
     {
-      description: "Query shared gallery items by kind (all, photo, character, game-asset, model3d, video) and optional filters.",
+      description:
+        "Query shared gallery items by kind (all, photo, character, game-asset, model3d, video) and optional filters. `project` (or `projectId`) lists the items a project shows, including linked ones; `project: \"none\"` lists items that are in no project.",
       inputSchema: {
         kind: z.enum(["all", "photo", "character", "game-asset", "model3d", "video"]).optional(),
         projectId: z.string().optional(),
+        project: z.string().optional(),
+        work: z.string().optional(),
+        sort: z.enum(["new", "old", "name"]).optional(),
         characterId: z.string().optional(),
         stylePack: z.string().optional(),
         status: z.enum(["completed"]).optional(),
@@ -461,7 +488,7 @@ export function registerPhase3ToolsAndResources(
   server.registerTool(
     "work_show",
     {
-      description: "Show full details, live status, and gallery outputs for a Media Studio work.",
+      description: "Show work details, live status, gallery outputs, and a redacted attempt summary.",
       inputSchema: {
         workId: z.string(),
         projectId: z.string().optional(),
@@ -470,15 +497,38 @@ export function registerPhase3ToolsAndResources(
     (args) =>
       runTool(locale, async () => {
         const found = await findWorkById(deps.store, args.workId, args.projectId);
-        const [detail, outputs] = await Promise.all([
+        const [detail, outputs, log] = await Promise.all([
           getProjectWorkDetail({ store: deps.store, episodeRepo: deps.repo, getJob: deps.jobs.get }, found.projectId, found.id),
           getWorkOutputs({ store: deps.store }, { workId: found.id, projectId: found.projectId }),
+          jobLog(deps.store, found.id, found.projectId),
         ]);
         return {
           ...detail,
           outputs,
+          attempts: attemptSummary(log?.attempts),
         };
       }),
+  );
+
+  server.registerTool(
+    "work_logs",
+    {
+      description: "Read redacted provider and agent attempts for a work or episode. Older records include activity instead.",
+      inputSchema: {
+        workId: z.string().optional(),
+        projectId: z.string().optional(),
+        episodeId: z.string().optional(),
+        errors: z.boolean().optional(),
+        limit: z.number().int().min(1).max(500).optional(),
+      },
+    },
+    ({ workId, projectId, episodeId, errors, limit = 50 }) => runTool(locale, async () => {
+      if (workId ? episodeId : !episodeId || projectId) throw new LocalizedError(msg("api.badJson"));
+      const found = workId ? await findWorkById(deps.store, workId, projectId) : undefined;
+      const log = await jobLog(deps.store, found?.id ?? episodeId!, found?.projectId, errors);
+      if (!log) throw new LocalizedError(msg("err.work.recordMissing"));
+      return { ...log, attempts: log.attempts?.slice(-limit) ?? null, activity: log.activity.slice(-limit) };
+    }),
   );
 
   server.registerTool(
@@ -498,6 +548,7 @@ export function registerPhase3ToolsAndResources(
         aspectRatio: z.enum(["16:9", "9:16", "1:1"]).optional(),
         sizePreset: z.enum(["small", "medium", "large"]).optional(),
         stylePackId: z.string().optional(),
+        customStyleId: z.string().optional(),
         styleLock: z.boolean().optional(),
         improvePrompt: z.boolean().optional(),
         tier: z.enum(["economy", "standard", "premium"]).optional(),
@@ -545,7 +596,8 @@ export function registerPhase3ToolsAndResources(
       runTool(locale, async () => {
         const projectRepo = new ProjectRepo(deps.store);
         const existingProject = args.projectId ? await projectRepo.get(args.projectId) : null;
-        if (args.projectId && !existingProject) {
+        // "projesiz" sistem projesidir; kaydı ilk projesiz işte açılır.
+        if (args.projectId && args.projectId !== INBOX_PROJECT_ID && !existingProject) {
           throw new LocalizedError(msg("err.work.projectMissing", { id: args.projectId }));
         }
         const checkProjectId = existingProject?.id ?? "general";
@@ -559,9 +611,9 @@ export function registerPhase3ToolsAndResources(
 
         // Tüm bütçe (YS_MCP_MAX_BUDGET_USD dahil), şema ve sağlayıcı doğrulamalarını General projesi
         // veya yeni karakter diske yazılmadan önce tamamla.
-        validateWorkCreateInput(args.kind, checkProjectId, candidateForCheck, deps.providers, deps.maxBudgetUsd);
+        validateWorkCreateInput(args.kind, checkProjectId, candidateForCheck, deps.providers, deps.maxBudgetUsd, true);
 
-        const projectId = existingProject?.id ?? (await getOrCreateGeneralProject(deps.store)).id;
+        const projectId = existingProject?.id ?? (await getInboxProject(deps.store)).id;
         const mergedInput = buildWorkCreateInput(args as unknown as Record<string, unknown>, projectId);
         if (parsedNewCharacter) {
           const createdChar = await new CharacterRepository(deps.store).create(parsedNewCharacter);
@@ -576,7 +628,7 @@ export function registerPhase3ToolsAndResources(
           },
           projectId,
           { kind: args.kind, input: mergedInput },
-          { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd },
+          { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd, requireLimit: true },
         );
 
         const waitResult =
@@ -589,6 +641,7 @@ export function registerPhase3ToolsAndResources(
           workId: result.work.id,
           work: result.work,
           job: result.job,
+          ...(await cardWarnings(deps.store, result.work, locale)),
           ...(waitResult ?? {}),
         };
       }),
@@ -605,6 +658,8 @@ export function registerPhase3ToolsAndResources(
         budgetUsd: z.number().optional(),
         retryItems: z.array(z.number()).optional(),
         from: z.string().optional(),
+        providerId: z.string().optional().describe("image service to continue this work with"),
+        agentModels: z.record(z.string(), z.string()).optional().describe("agent role -> model, added to the work's own choice"),
         wait: z.number().optional(),
       },
     },
@@ -624,8 +679,10 @@ export function registerPhase3ToolsAndResources(
             budgetUsd: args.budgetUsd,
             retryItems: args.retryItems,
             from: args.from,
+            providerId: args.providerId,
+            agentModels: args.agentModels,
           },
-          { startRun: true, maxBudgetUsd: deps.maxBudgetUsd },
+          { startRun: true, maxBudgetUsd: deps.maxBudgetUsd, requireLimit: true },
         );
         const waitResult =
           result.job !== null
@@ -636,6 +693,7 @@ export function registerPhase3ToolsAndResources(
           workId: found.id,
           work: result.work,
           job: result.job,
+          ...(await cardWarnings(deps.store, result.work, locale)),
           ...(waitResult ?? {}),
         };
       }),
@@ -645,13 +703,20 @@ export function registerPhase3ToolsAndResources(
     "work_approve",
     {
       description:
-        "Approve or rebuild a waiting Media Studio work gate matching Studio behaviour (`model3d`: action approve/rebuild or gate preview; `game-asset`: approve/gate review).",
+        "Approve or rebuild a waiting Media Studio work gate matching Studio behaviour (`model3d`: action approve/rebuild or gate preview; `game-asset`: approve/gate review (every item) or action approve-items {indices} (only these items go into the sheet); `character` stepped works: select-main {itemId}, redraw-main {note?}, generate-slots {slots}, redraw-slots {slots, note?}, add-slot {label, description?}, accept-slot {slotId}, approve).",
       inputSchema: {
         workId: z.string(),
         projectId: z.string().optional(),
         gate: z.string().optional(),
-        action: z.enum(["approve", "rebuild"]).optional(),
+        action: z.enum(["approve", "rebuild", "approve-items", ...CHARACTER_WORK_ACTIONS.filter((a) => a !== "approve")]).optional(),
         approve: z.string().optional(),
+        indices: z.array(z.number().int().min(0)).optional().describe("game-asset approve-items: item numbers (from 0) to keep"),
+        itemId: z.string().optional().describe("character select-main: one of the work's mainCandidates"),
+        slots: z.array(z.string()).optional().describe("character generate-slots / redraw-slots: right, left, back, expression-1..4, pose-1..4, custom-N"),
+        note: z.string().optional().describe("character redraw-main / redraw-slots: optional note for the image model"),
+        label: z.string().optional().describe("character add-slot: up to 40 characters"),
+        description: z.string().optional().describe("character add-slot: up to 200 characters"),
+        slotId: z.string().optional().describe("character accept-slot: the flagged view to accept as it is"),
         wait: z.number().optional(),
       },
     },
@@ -660,6 +725,19 @@ export function registerPhase3ToolsAndResources(
         const found = await findWorkById(deps.store, args.workId, args.projectId);
         if (args.action === undefined && args.approve === undefined && args.gate === undefined) {
           throw new LocalizedError(msg("mcp.work.approveMissing"));
+        }
+        if (found.kind === "character") {
+          const { workId: _w, projectId: _p, wait: _wait, gate, approve, ...rest } = args;
+          const result = await handleProjectWorkAction(
+            { store: deps.store, getJob: deps.jobs.get, startJob: (workId, label, cliArgs) => deps.jobs.start(workId, label, cliArgs) },
+            found.projectId,
+            found.id,
+            { ...rest, action: args.action ?? (gate === "review" || approve === "review" ? "approve" : gate) },
+          );
+          const waitResult = result.job !== undefined && result.job !== null
+            ? await waitForWorkRun(deps, found.projectId, found.id, args.wait, extra as ProgressExtra, locale)
+            : undefined;
+          return { ok: true, projectId: found.projectId, workId: found.id, ...result, ...(waitResult ?? {}) };
         }
         const action =
           found.kind === "model3d"
@@ -678,7 +756,7 @@ export function registerPhase3ToolsAndResources(
           },
           found.projectId,
           found.id,
-          { action, approve },
+          { action, approve, ...(args.indices ? { indices: args.indices } : {}) },
         );
         const waitResult =
           result.job !== undefined && result.job !== null
@@ -739,16 +817,63 @@ export function registerPhase3ToolsAndResources(
       })),
   );
 
+  // ---------------- Proje Bağlantıları ----------------
+
+  server.registerTool(
+    "links_set",
+    {
+      description:
+        "Add works, gallery items or characters to projects, or remove them from projects. Membership only: no file is deleted or copied, and something in no project shows under \"No project\".",
+      inputSchema: {
+        targets: z.array(z.object({ type: z.enum(["item", "work", "character"]), id: z.string() })).min(1),
+        add: z.array(z.string()).optional(),
+        remove: z.array(z.string()).optional(),
+      },
+    },
+    (args) => runTool(locale, async () => ({ ok: true, projects: await updateLinks(deps.store, args) })),
+  );
+
+  server.registerTool(
+    "project_delete",
+    {
+      description:
+        "Delete a project. `mode` is required: `keep` moves its productions to No project and deletes nothing else; `with-works` permanently deletes the works, outputs and videos that no other project or character uses. Refuses while a work is running. Ask the user which mode before calling.",
+      inputSchema: {
+        projectId: z.string(),
+        mode: z.enum(["keep", "with-works"]),
+      },
+      annotations: { destructiveHint: true },
+    },
+    (args) =>
+      runTool(locale, async () => ({
+        ok: true,
+        projectId: args.projectId,
+        ...(await deleteProjectById(
+          {
+            store: deps.store,
+            repo: deps.repo,
+            workDirOf: deps.workDirOf,
+            forgetJob: deps.jobs.forget,
+            isBusy: deps.jobs.isBusy,
+            getJob: deps.jobs.get,
+          },
+          args.projectId,
+          args.mode,
+        )),
+      })),
+  );
+
   // ---------------- Stil Paketleri ----------------
 
   server.registerTool(
     "styles_list",
     {
-      description: "List all built-in styles with ids, localized names, properties, and any stored sample image keys (free).",
+      description: "List built-in styles and sample keys; includeCustom also lists saved own style ids (free).",
       inputSchema: {
         locale: z.enum(["en", "tr"]).optional(),
         hasSamples: z.boolean().optional(),
         figureOnly: z.boolean().optional(),
+        includeCustom: z.boolean().optional(),
       },
     },
     (args) =>
@@ -759,7 +884,8 @@ export function registerPhase3ToolsAndResources(
           if (args.figureOnly && !item.figure) return false;
           return true;
         });
-        return { styles: filtered, total: filtered.length };
+        const customStyles = args.includeCustom ? (await listCustomStyles(deps.store)).map(({ id, recipe }) => ({ id, name: recipe.name, palette: recipe.palette, realistic: Boolean(recipe.realistic) })) : undefined;
+        return { styles: filtered, total: filtered.length, ...(customStyles ? { customStyles } : {}) };
       }),
   );
 }

@@ -1,4 +1,4 @@
-import type { LineStyle } from "@ys/core";
+import { lookOf, type LineStyle, type VideoLook, type VideoProjectDefaults } from "@ys/core";
 import type { EpisodeState, MotionMode } from "./state.ts";
 
 /**
@@ -22,13 +22,16 @@ export interface SeriesDefaults {
   lang: string;
   minutes: number;
   tier: string;
+  /** Hareket seçimi devralınır; hareket notu alınmaz, çünkü o videonun sahnelerini anlatır. */
   motionMode?: MotionMode;
+  look: VideoLook;
+  aspect: NonNullable<VideoProjectDefaults["aspect"]>;
   /** Çözümlenmiş paket (son bölümün gerçekten kullandığı); yoksa girdi. */
   stylePack?: string;
   customStyleId?: string;
   lineStyle?: LineStyle;
   voiceId?: string;
-  budgetUsd: number;
+  budgetUsd?: number;
 }
 
 export interface SeriesSummary {
@@ -65,12 +68,15 @@ export function summarizeSeries(states: readonly SeriesEpisode[]): SeriesSummary
 
 function defaultsOf(s: SeriesEpisode): SeriesDefaults {
   const { input } = s;
+  const stylePack = s.style?.pack ?? input.stylePack;
   return {
     lang: input.lang,
     minutes: input.targetSec / 60,
     tier: input.tier,
     motionMode: input.motionMode,
-    stylePack: s.style?.pack ?? input.stylePack,
+    look: lookOf({ ...input, stylePack }),
+    aspect: input.width === input.height ? "1:1" : input.width > input.height ? "16:9" : "9:16",
+    stylePack,
     ...(input.customStyleId ? { customStyleId: input.customStyleId } : {}),
     lineStyle: input.lineStyle,
     voiceId: input.voiceId,

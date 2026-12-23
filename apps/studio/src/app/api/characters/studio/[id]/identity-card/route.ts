@@ -1,5 +1,5 @@
-import { CharacterIdentityCard, isLocalizedError, msg } from "@ys/core";
-import { CharacterRepository, ProjectRepo } from "@ys/pipeline/light";
+import { approveCard, cardSlotsOf, isCardUsable, isLocalizedError, LocalizedError, missingSlots, msg } from "@ys/core";
+import { CharacterRepository, characterWorkRunning, settleCharacterReviews } from "@ys/pipeline/light";
 import { apiError, errorResponse, readJson } from "../../../../../../lib/api";
 import { getJob, store } from "../../../../../../lib/server";
 import { listGallery } from "@ys/pipeline/light";
@@ -10,7 +10,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
     const repository = new CharacterRepository(store());
     const card = await repository.getIdentityCard(id);
     if (!card) return apiError(req, msg("err.character.notFound", { id }), 404);
-    const ids = [card.views.front, card.views.side, card.views.back, ...card.expressions.map((item) => item.itemId), ...card.poses.map((item) => item.itemId)].filter((value): value is string => !!value);
+    const ids = cardSlotsOf(card).map((slot) => slot.itemId);
     const gallery = await listGallery(store(), { characterId: id });
     return Response.json({ card, items: gallery.filter((item) => ids.includes(item.id)) });
   } catch (error) {
@@ -25,17 +25,22 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const body = await readJson<{ status?: unknown }>(req);
     if (body.status !== "ready") return apiError(req, msg("api.badJson"));
     const repository = new CharacterRepository(store());
-    const card = await repository.getIdentityCard(id);
-    if (!card) return apiError(req, msg("err.character.notFound", { id }), 404);
-    const projects = new ProjectRepo(store());
-    for (const project of await projects.list()) {
-      const running = (await projects.listWorks(project.id)).some((work) => work.kind === "character" && work.input.characterId === id && getJob(work.id)?.status === "running");
-      if (running) return apiError(req, msg("api.busy"), 409);
-    }
-    const ready = CharacterIdentityCard.parse({ ...card, status: "ready", updatedAt: new Date().toISOString() });
-    return Response.json({ card: await repository.saveIdentityCard(id, ready) });
+    if (!await repository.readIdentityCard(id)) return apiError(req, msg("err.character.notFound", { id }), 404);
+    // Onay, okunan baytların üstüne yazılır: çalışan iş (CLI, MCP, Stüdyo) ya da arada değişen kart onayı sessizce ezemez.
+    const saved = await repository.updateIdentityCard(id, async (card) => {
+      if (await characterWorkRunning(store(), id, { isBusy: async (workId) => getJob(workId)?.status === "running" })) {
+        throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+      }
+      // Set eksik olabilir; önden görünüm şarttır. Eksik listesi cevapta döner.
+      if (!isCardUsable(card)) throw new LocalizedError(msg("err.card.notReady", { name: (await repository.get(id))?.name ?? id }));
+      return approveCard(card, new Date().toISOString());
+    });
+    if (!saved) return apiError(req, msg("err.character.cardChanged"), 409);
+    // Onay durağında bekleyen karakter işi burada biter.
+    await settleCharacterReviews(store(), id);
+    return Response.json({ card: saved, missing: missingSlots(saved, "full") });
   } catch (error) {
     const notFound = isLocalizedError(error) && error.text.key === "err.character.invalidId";
-    return errorResponse(req, error, notFound ? 404 : 400);
+    return errorResponse(req, error, notFound ? 404 : (error as { ysHttpStatus?: number }).ysHttpStatus ?? 400);
   }
 }

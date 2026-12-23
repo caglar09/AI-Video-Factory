@@ -15,6 +15,41 @@
   --color-bad: #f06d5a;
   --color-run: #5aa9ff;
   --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+
+  /* Yeni arayüz (docs/YENI_ARAYUZ_PLANI.md §8.1). Yalnız src/ui/kit ve yeni ekranlar kullanır; üstteki adlar eski ekranlarındır. */
+  --color-kit-ground: #0e0e10;
+  --color-kit-card: #18181a;
+  --color-kit-field: #1f1f23;
+  --color-kit-line: #2c2c31;
+  --color-kit-line-strong: #45454d;
+  --color-kit-dashed: #55555e;
+  --color-kit-text: #ececf0;
+  --color-kit-soft: #a1a1aa;
+  --color-kit-dim: #8b8b94;
+  --color-kit-accent: #f2b33d;
+  --color-kit-on-accent: #1a1405;
+  --color-kit-blue: #8fbcff;
+  --color-kit-green: #6fd296;
+  --color-kit-red: #f58b7b;
+  --color-kit-log: #c9c9d1;
+  --color-kit-selected: rgba(242, 179, 61, 0.1);
+  --color-kit-selected-look: rgba(242, 179, 61, 0.07);
+  --color-kit-selected-row: rgba(242, 179, 61, 0.08);
+  --color-kit-badge-blue: rgba(110, 168, 254, 0.16);
+  --color-kit-badge-yellow: rgba(242, 179, 61, 0.16);
+  --color-kit-badge-red: rgba(240, 109, 90, 0.16);
+  --text-kit: 14px;
+  --text-kit--line-height: 20px;
+  --text-kit-small: 13px;
+  --text-kit-small--line-height: 18px;
+  --text-kit-tiny: 12px;
+  --text-kit-tiny--line-height: 16px;
+  --text-kit-title: 28px;
+  --text-kit-title--line-height: 41px;
+  --text-kit-panel: 20px;
+  --text-kit-panel--line-height: 28px;
+  --text-kit-log: 12.5px;
+  --text-kit-log--line-height: 21px;
 }
 
 html,
@@ -66,4 +101,90 @@ body {
 
 @utility label {
   @apply mb-1 block text-xs font-medium tracking-wide text-muted uppercase;
+}
+
+/* Dar ekranda tablo satır satır karta döner (plan §8.4). Sütun adı her hücrenin üstünde `data-label`den okunur. */
+@media (max-width: 899px) {
+  .kit-cards,
+  .kit-cards :is(tbody, tr, th, td) {
+    display: block;
+    width: auto;
+    min-width: 0;
+    text-align: left;
+  }
+  .kit-cards thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .kit-cards tr {
+    padding-block: 6px;
+    overflow-wrap: anywhere;
+  }
+  .kit-cards tr[hidden] {
+    display: none;
+  }
+  .kit-cards :is(th, td) {
+    padding: 4px 14px;
+  }
+  .kit-cards [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 400;
+    color: var(--color-kit-soft);
+  }
+}
+
+/* Hareketi azalt (plan §8.3): bekleme ve ilerleme hareketleri, geçişler durur. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Yeni arayüzün odak halkası: aralık 2 px. Üstteki genel kural katmansız olduğu için !important gerekir. */
+/* Kurgu parçasının iki tutamacı üst üste duran iki kaydırıcıdır (F21): yalnız tutamaçlar tıklanır. */
+.kit-trim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  appearance: none;
+  background: transparent;
+  pointer-events: none;
+}
+.kit-trim::-webkit-slider-thumb {
+  appearance: none;
+  pointer-events: auto;
+  width: 12px;
+  height: 26px;
+  border-radius: 4px;
+  background: var(--color-kit-accent);
+  cursor: ew-resize;
+}
+.kit-trim::-moz-range-thumb {
+  pointer-events: auto;
+  width: 12px;
+  height: 26px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--color-kit-accent);
+  cursor: ew-resize;
+}
+.kit-trim:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--color-kit-text);
+}
+
+@utility kit-focus {
+  &:focus-visible {
+    outline: 2px solid var(--color-kit-accent) !important;
+    outline-offset: 2px !important;
+  }
 }

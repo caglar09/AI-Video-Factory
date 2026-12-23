@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -10,6 +10,13 @@ import {
   redactSecrets,
   setRuntimeEnv,
   type MessageLocale,
+  markUnpriced,
+  UNPRICED_LABEL,
+  VideoLook,
+  VIDEO_PROJECT_LANGS,
+  CAST_ADD_KINDS,
+  CAST_DESCRIPTION_MAX,
+  CAST_NAME_MAX,
 } from "@ys/core";
 import { createDb, DbCostLedger } from "@ys/db";
 import {
@@ -22,8 +29,11 @@ import {
   type CostEntry,
   type CostLedger,
   type ProviderAdapter,
+  unpricedCalls,
 } from "@ys/media-gateway";
 import {
+  attemptSummary,
+  jobLog,
   draftBelow,
   EpisodeRepo,
   liveLock,
@@ -39,6 +49,7 @@ import {
   type EpisodeState,
   type EstimateContext,
   type MotionMode,
+  shakyCardWarning,
 } from "@ys/pipeline/light";
 import {
   approveEpisodeGate,
@@ -48,14 +59,17 @@ import {
   createNormalEpisode,
   createYoutubeEpisode,
   deleteEpisodeById,
+  applyModelChoice,
   dispatchEpisodeAction,
   estimateProduction,
+  type PhotoEstimateResult,
   getEpisodeImage,
   getEpisodeOutputs,
   importLocalFootageFiles,
   makeYoutubeShorts,
   MAX_MCP_IMAGE_BYTES,
   parseStageName,
+  recordMcpUse,
   resolveAllowedDirs,
   resolveLiveEpisodeStatus,
   type CreateEpisodeBody,
@@ -168,7 +182,10 @@ function formatEstimatePayload(
   raw: ReturnType<typeof estimateProduction>,
   locale: MessageLocale,
 ): Record<string, unknown> {
-  if ("capability" in raw) return raw as unknown as Record<string, unknown>;
+  if ("capability" in raw) {
+    const media = raw as PhotoEstimateResult;
+    return { ...media, ...(media.reason ? { reason: formatText(locale, media.reason) } : {}) };
+  }
   const modes: Record<string, unknown> = {};
   for (const [mode, est] of Object.entries(raw as Record<MotionMode, EpisodeEstimate>)) {
     modes[mode] = {
@@ -179,6 +196,7 @@ function formatEstimatePayload(
         via: row.via ? formatText(locale, row.via) : undefined,
         unit: formatText(locale, row.unit),
         basis: formatText(locale, row.basis),
+        reason: row.reason ? formatText(locale, row.reason) : undefined,
       })),
       warnings: est.warnings.map((w) => formatText(locale, w)),
     };
@@ -252,6 +270,7 @@ async function buildEpisodeShowPayload(deps: McpServerDeps, episodeId: string, l
   });
   const below = draftBelow(state);
   const spentUsd = mediaSpentMicros(entries, episodeId) / 1_000_000;
+  const unpriced = unpricedCalls(entries, episodeId);
   const claudeUsd =
     entries.filter((e) => e.capability === "llm" && !e.cacheHit).reduce((n, e) => n + e.estimateMicros, 0) /
     1_000_000;
@@ -261,14 +280,18 @@ async function buildEpisodeShowPayload(deps: McpServerDeps, episodeId: string, l
     status,
     job: job ? { jobId: job.jobId, label: job.label, status: job.status, startedAt: job.startedAt, endedAt: job.endedAt } : null,
     waitingFor: state.waitingFor ?? null,
-    waitingGates: state.waitingFor ? [state.waitingFor] : [],
+    waitingGates: state.waitingFor && state.waitingFor !== "cost" ? [state.waitingFor] : [],
+    // "cost": harcama onayı yalnız Stüdyo ya da CLI'dan verilir; MCP'de onay aracı yoktur.
+    ...(state.costRequest ? { costRequest: state.costRequest } : {}),
     approvals: state.approvals ?? {},
     draftBelow: below,
     package: state.package ?? null,
     lastError: formatLastError(state, locale),
     costs: {
       budgetUsd: state.input.budgetUsd,
-      spentUsd,
+      // Fiyatı bilinmeyen harcama varsa 0 yazılmaz; bilinen tutar ayrı kalır.
+      spentUsd: unpriced && !spentUsd ? null : spentUsd,
+      ...(unpriced ? { unpriced, price: UNPRICED_LABEL[locale] } : {}),
       claudeUsd,
       agentCostUsd: state.agentCostUsd,
       byStage: groupCosts(entries, (e) => e.stage ?? "—"),
@@ -412,12 +435,33 @@ async function waitForEpisodeRun(
   }
 }
 
+/**
+ * Bundan sonra kaydedilen her aracın çağrısını bu oturumun dosyasına yazar (Stüdyo → MCP "Son kullanan"): program adı,
+ * araç, zaman, sonuç. Girdi ve cevap yazılmaz; yazılamazsa çağrı etkilenmez.
+ */
+function recordToolUse(server: McpServer, rootDir: string): void {
+  const session = randomUUID();
+  const register = server.registerTool.bind(server) as (name: string, config: object, handler: (...args: unknown[]) => unknown) => unknown;
+  server.registerTool = ((name: string, config: object, handler: (...args: unknown[]) => unknown) =>
+    register(name, config, async (...args: unknown[]) => {
+      let ok = false;
+      try {
+        const result = await handler(...args);
+        ok = (result as { isError?: boolean }).isError !== true;
+        return result;
+      } finally {
+        await recordMcpUse(rootDir, session, { client: server.server.getClientVersion()?.name ?? "", tool: name, ok, at: new Date().toISOString() });
+      }
+    })) as McpServer["registerTool"];
+}
+
 /** AI Video Factory MCP sunucusunu oluşturur; Faz 1–4 araçları ile kaynaklarını kaydeder. */
 export function createMcpServer(deps: McpServerDeps): McpServer {
   const locale = deps.locale ?? resolveMcpLocale();
   const server = new McpServer({ name: "ai-video-factory", version: readPackageVersion(deps.rootDir) });
 
   const runTool = <T extends Record<string, unknown>>(fn: () => Promise<T>) => runMcpTool(locale, fn);
+  recordToolUse(server, deps.rootDir);
 
   server.registerResource(
     "episodes",
@@ -465,7 +509,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
       try {
         /* v8 ignore next */
         const rawId = (Array.isArray(variables.id) ? variables.id[0] : variables.id) ?? "";
-        const payload = redactValue(await buildEpisodeShowPayload(deps, rawId, locale));
+        const payload = redactValue(markUnpriced(await buildEpisodeShowPayload(deps, rawId, locale), UNPRICED_LABEL[locale]));
         return {
           contents: [
             {
@@ -510,7 +554,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
   server.registerTool(
     "episode_status",
     {
-      description: "Read live run status, progress, active run lock, and recent redacted logs of jobs started by this server.",
+      description: "Read live run status, progress, active run lock, a redacted attempt summary, and recent job logs.",
       inputSchema: {
         episodeId: z.string(),
         logLines: z.number().optional(),
@@ -541,7 +585,9 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
           progress,
           liveLock: lock ?? null,
           job: job ? { jobId: job.jobId, label: job.label, status: job.status, startedAt: job.startedAt, endedAt: job.endedAt } : null,
+          stoppedAt: state.stoppedAt,
           logs: deps.jobs.recentLogs(episodeId, args.logLines),
+          attempts: attemptSummary((await jobLog(deps.store, episodeId))?.attempts),
         };
       }),
   );
@@ -556,9 +602,13 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         minutes: z.number().optional(),
         tier: z.string().optional(),
         quality: z.string().optional(),
+        look: VideoLook.optional(),
         motionMode: z.string().optional(),
+        motionBrief: z.string().optional().describe("With a note, amounts are upper bounds and clipUpperUsd is the clips' share"),
+        aiClipRatio: z.number().optional().describe("Share of moving shots when motionMode is mixed, above 0 and up to 1; default 0.2"),
         voiceId: z.string().optional(),
         budgetUsd: z.number().optional(),
+        aspect: z.enum(["16:9", "9:16", "1:1"]).optional(),
         vertical: z.boolean().optional(),
         qa: z.boolean().optional(),
         sideViews: z.boolean().optional(),
@@ -572,6 +622,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         characterIds: z.array(z.string()).optional(),
         referenceItemIds: z.array(z.string()).optional(),
         providerId: z.string().optional(),
+        fallbackProviderIds: z.array(z.string()).optional(),
         agentModels: z.record(z.string(), z.string()).optional(),
       },
     },
@@ -592,12 +643,16 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         lang: z.string().optional(),
         minutes: z.number().optional(),
         tier: z.string().optional(),
+        look: VideoLook.optional().describe("animation (key moments move), drawing (vector) or realistic (every shot moves); fills motionMode, style and frame check. An explicit motionMode wins; animation with a photoreal stylePack becomes realistic"),
         motionMode: z.string().optional(),
+        motionBrief: z.string().optional().describe("Which shots move and how, up to 300 characters; not for vector videos"),
+        aiClipRatio: z.number().optional().describe("Share of moving shots when motionMode is mixed, above 0 and up to 1; default 0.2"),
         voiceId: z.string().optional(),
         styleHint: z.string().optional(),
         customStyleId: z.string().optional(),
         budgetUsd: z.number().optional(),
         vertical: z.boolean().optional(),
+        aspect: z.enum(["16:9", "9:16", "1:1"]).optional().describe("Wins over vertical"),
         qa: z.boolean().optional(),
         realism: z.boolean().optional(),
         sideViews: z.boolean().optional(),
@@ -611,6 +666,10 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         presenter: z.string().optional(),
         bankCast: z.array(z.string()).optional(),
         cardCharacters: z.array(z.string()).optional(),
+        sceneImages: z
+          .array(z.object({ itemId: z.string(), note: z.string().optional().describe("Where it belongs, up to 200 characters") }))
+          .optional()
+          .describe("Up to 6 gallery images (ids from gallery_list) that must appear in the video, each filling one shot as it is"),
         lineStyle: z.string().optional(),
         stylePack: z.string().optional(),
         series: z.string().optional(),
@@ -626,18 +685,21 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
       runTool(async () => {
         const created = await createNormalEpisode(
           buildCreateDeps(deps),
-          args as CreateEpisodeBody,
+          // Ajan arayüzünde kimseye sorulamaz: her MCP bölümünün yazılı bir sınırı olur.
+          { ...args, budgetUsd: args.budgetUsd ?? 20 } as CreateEpisodeBody,
           { startRun: args.startRun === true, maxBudgetUsd: deps.maxBudgetUsd },
         );
         const waitResult =
           created.job !== undefined
             ? await waitForEpisodeRun(deps, [created.id], args.wait, extra as ProgressExtra, locale)
             : undefined;
+        const warning = await shakyCardWarning(deps.store, { characterIds: args.cardCharacters });
         return {
           episodeId: created.id,
           workId: created.workId,
           projectId: created.projectId,
           ...(created.job !== undefined ? { job: created.job } : { status: "idle" }),
+          ...(warning ? { warnings: [formatText(locale, warning)] } : {}),
           ...(waitResult ?? {}),
         };
       }),
@@ -683,7 +745,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
             topic: args.topic,
             lang: args.lang,
             tier: args.tier,
-            budgetUsd: args.budgetUsd,
+            budgetUsd: budget,
             voiceId: args.voiceId,
             captions: args.captions,
             sfx: args.sfx,
@@ -758,7 +820,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
             topic,
             lang: args.lang,
             tier: args.tier,
-            budgetUsd: args.budgetUsd,
+            budgetUsd: budget,
             voiceId: args.voiceId,
             captions: args.captions,
             sfx: args.sfx,
@@ -821,7 +883,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
             topic: args.topic,
             lang: args.lang,
             tier: args.tier,
-            budgetUsd: args.budgetUsd,
+            budgetUsd: args.budgetUsd ?? 5,
             captions: args.captions,
             sfx: args.sfx,
             music: args.music,
@@ -904,6 +966,8 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         until: z.string().optional(),
         from: z.string().optional(),
         only: z.string().optional(),
+        providerId: z.string().optional().describe("image-to-video service for this episode's clips"),
+        agentModels: z.record(z.string(), z.string()).optional().describe("agent role -> model, added to the episode's own choice"),
         wait: z.number().optional(),
       },
     },
@@ -915,6 +979,11 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
         const from = args.from !== undefined ? parseStageName(args.from) : undefined;
         const only = args.only !== undefined ? parseStageName(args.only) : undefined;
         const state = await deps.repo.load(episodeId);
+        if (args.providerId !== undefined || args.agentModels !== undefined) {
+          // Süren bölümün girdisi değiştirilmez.
+          if (await deps.jobs.isBusy(episodeId, state, runStatusOf(state).status)) throw new LocalizedError(msg("api.busy"));
+          await applyModelChoice({ repo: deps.repo, providers: deps.providers }, episodeId, args);
+        }
         const cliArgs = [
           "episode",
           "run",
@@ -1002,23 +1071,69 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
   server.registerTool(
     "episode_redraw",
     {
-      description: "Redraw selected shots with a new seed via dispatchEpisodeAction and run the episode.",
+      description: "Redraw selected shots with a new seed and run the episode. note (max 300 characters, animated/mixed/still episodes only; use episode_replan for vector) tells what should change. moving true/false instead makes the shots moving or still without redrawing them; a new clip may be paid and waits for cost approval above the approved amount. note and moving cannot be combined.",
       inputSchema: {
         episodeId: z.string(),
         shotIds: z.array(z.string()),
+        note: z.string().max(300).optional(),
+        moving: z.boolean().optional(),
         wait: z.number().optional(),
       },
     },
     (args, extra) =>
       runTool(async () => {
         if (!args.shotIds.length) throw new LocalizedError(msg("mcp.action.badShots"));
-        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, {
-          type: "redraw",
-          shotIds: args.shotIds,
-        });
+        if (args.moving !== undefined && args.note !== undefined) throw new LocalizedError(msg("mcp.action.noteAndMoving"));
+        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, args.moving === undefined
+          ? { type: "redraw", shotIds: args.shotIds, note: args.note }
+          : { type: "set-shot-motion", shotIds: args.shotIds, moving: args.moving });
         const job = deps.jobs.get(args.episodeId);
         const waitResult = await waitForEpisodeRun(deps, [args.episodeId], args.wait, extra as ProgressExtra, locale);
         return { ok: true, episodeId: args.episodeId, job, ...(waitResult ?? {}) };
+      }),
+  );
+
+  server.registerTool(
+    "episode_redraw_cast",
+    {
+      description: "Cast stop (before concept approval): redraw one cast member only, a person, place or thing, by its cast id (cast and props ids in episode_show); note (max 300 characters) tells what should change. Runs the episode up to the cast stop. A saved library drawing is never changed in place.",
+      inputSchema: {
+        episodeId: z.string(),
+        castId: z.string(),
+        note: z.string().max(300).optional(),
+        wait: z.number().optional(),
+      },
+    },
+    (args, extra) =>
+      runTool(async () => {
+        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, { type: "redraw-cast", castId: args.castId, note: args.note });
+        const job = deps.jobs.get(args.episodeId);
+        const waitResult = await waitForEpisodeRun(deps, [args.episodeId], args.wait, extra as ProgressExtra, locale);
+        return { ok: true, episodeId: args.episodeId, job, ...(waitResult ?? {}) };
+      }),
+  );
+
+  server.registerTool(
+    "episode_add_cast",
+    {
+      description: "Cast stop (before concept approval): add a missing person, place or thing (kind with name and description), or a saved character (kind character with characterId for realistic videos, or key, a library drawing, for drawn videos). The director must show it in at least one shot. Only the new member is drawn; a saved character is not drawn again.",
+      inputSchema: {
+        episodeId: z.string(),
+        kind: z.enum([...CAST_ADD_KINDS, "character"]),
+        name: z.string().max(CAST_NAME_MAX).optional(),
+        description: z.string().max(CAST_DESCRIPTION_MAX).optional(),
+        characterId: z.string().optional(),
+        key: z.string().optional(),
+        wait: z.number().optional(),
+      },
+    },
+    (args, extra) =>
+      runTool(async () => {
+        const { episodeId, wait, ...add } = args;
+        await dispatchEpisodeAction(buildActionDeps(deps), episodeId, { type: "add-cast", ...add });
+        const job = deps.jobs.get(episodeId);
+        const waitResult = await waitForEpisodeRun(deps, [episodeId], wait, extra as ProgressExtra, locale);
+        return { ok: true, episodeId, job, ...(waitResult ?? {}) };
       }),
   );
 
@@ -1048,15 +1163,35 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
   server.registerTool(
     "episode_rewrite_script",
     {
-      description: "Rewrite the episode script using gathered sources via dispatchEpisodeAction.",
+      description: "Rewrite the episode script using gathered sources via dispatchEpisodeAction. With a note the writer starts from the current script and applies the note; approvals reopen and manual narration edits are replaced.",
       inputSchema: {
         episodeId: z.string(),
+        note: z.string().max(600).optional(),
         wait: z.number().optional(),
       },
     },
     (args, extra) =>
       runTool(async () => {
-        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, { type: "rewrite-script" });
+        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, { type: "rewrite-script", ...(args.note === undefined ? {} : { note: args.note }) });
+        const job = deps.jobs.get(args.episodeId);
+        const waitResult = await waitForEpisodeRun(deps, [args.episodeId], args.wait, extra as ProgressExtra, locale);
+        return { ok: true, episodeId: args.episodeId, job, ...(waitResult ?? {}) };
+      }),
+  );
+
+  server.registerTool(
+    "episode_set_lang",
+    {
+      description: "Change a topic video's language via dispatchEpisodeAction: the story stays, the script is written again in the new language and the run stops at the script gate. Works only until the script is approved; after that it is refused and nothing changes. Manual narration edits are dropped; manual pronunciations stay. Same language: nothing changes.",
+      inputSchema: {
+        episodeId: z.string(),
+        lang: z.enum(VIDEO_PROJECT_LANGS),
+        wait: z.number().optional(),
+      },
+    },
+    (args, extra) =>
+      runTool(async () => {
+        await dispatchEpisodeAction(buildActionDeps(deps), args.episodeId, { type: "set-lang", lang: args.lang });
         const job = deps.jobs.get(args.episodeId);
         const waitResult = await waitForEpisodeRun(deps, [args.episodeId], args.wait, extra as ProgressExtra, locale);
         return { ok: true, episodeId: args.episodeId, job, ...(waitResult ?? {}) };

@@ -74,6 +74,26 @@ describe("estimateEpisode", () => {
     expect(e.warnings).toEqual([]);
   });
 
+  it("kullanılabilir modeli olmayan görevi tahminde varsayılan Claude gibi göstermez", () => {
+    const e = estimateEpisode(state(), { providers, latency: {}, models: { "story-architect": "missing:story" } as never });
+    expect(e.rows.find((r) => r.stage === "story")).toMatchObject({ priceKnown: false, costUsd: 0, reason: { key: "agent.routingMissing", params: { task: "story" } } });
+    expect(e.priceKnown).toBe(false);
+    for (const role of ["vector-designer:character", "vector-designer:background"]) {
+      const vector = estimateEpisode(state(), { providers, latency: {}, models: { [role]: "missing:drawing" } as never }, "vector");
+      expect(vector.rows.find((r) => r.stage === "concept")).toMatchObject({ priceKnown: false, reason: { key: "agent.routingMissing" } });
+    }
+  });
+
+  it("kadro durağında tek üye yeniden çizdirilirken yalnız onun adayları sayılır", () => {
+    const cast = { characters: [{ id: "c1" }], locations: [{ id: "l1" }] } as never;
+    const count = (castDraw: { id: string; only: boolean } | undefined) =>
+      estimateEpisode(state({ cast, castDraw }), { providers, latency: {} }).rows.find((r) => r.stage === "concept" && r.quantity !== 1)!.quantity;
+    expect(count(undefined)).toBe(8);
+    expect(count({ id: "c1", only: true })).toBe(3);
+    expect(count({ id: "l1", only: true })).toBe(2);
+    expect(count({ id: "c1", only: false })).toBe(8);
+  });
+
   it("i2v tahmininde sabitlenen sağlayıcıyı kullanır", () => {
     const picked = estimateEpisode(state({ input: { ...state().input, providerId: "kling" } }), { providers, latency: {} });
     expect(picked.rows.find((row) => row.stage === "clips")).toMatchObject({ providerId: "kling" });
@@ -90,6 +110,35 @@ describe("estimateEpisode", () => {
     });
     const e = estimateEpisode(state({ shots: [shot("a", 0, 4000), shot("b", 4000, 10_000)] }), { providers, latency: {} });
     expect(e.rows.find((r) => r.stage === "clips")).toMatchObject({ quantity: 15, costUsd: 0.75 });
+  });
+
+  it("hareket notu varken, çekimler belli değilse bütün çekimlerin tutarı üst sınırdır", () => {
+    const noted = (motionMode: "animated" | "mixed" | "still") => estimateEpisode(state({ input: { ...state().input, motionMode, motionBrief: "yalnız yolculuk" } }), { providers, latency: {} });
+    const plain = (motionMode: "animated" | "mixed" | "still") => estimateEpisode(state({ input: { ...state().input, motionMode } }), { providers, latency: {} });
+    const clips = (e: ReturnType<typeof estimateEpisode>) => e.rows.find((r) => r.stage === "clips")!;
+    // 60 sn / 4,5 sn = 13 çekim, her biri 5 sn'lik klip.
+    expect(noted("mixed").clipUpperUsd).toBeCloseTo(13 * 0.25);
+    expect(clips(noted("mixed")).basis).toMatch(/en çok 13 klip/);
+    expect(noted("animated").clipUpperUsd).toBeCloseTo(13 * 0.25);
+    // "Hiçbiri"de not klip açtırmaz; notsuz videoda alan hiç yok.
+    expect(noted("still")).not.toHaveProperty("clipUpperUsd");
+    expect(clips(noted("still")).costUsd).toBe(0);
+    for (const mode of ["animated", "mixed", "still"] as const) expect(plain(mode)).not.toHaveProperty("clipUpperUsd");
+    expect(clips(plain("animated")).costUsd).toBeCloseTo(13 * 0.25);
+    expect(clips(plain("mixed")).costUsd).toBeLessThan(13 * 0.25);
+    // Fiyat bildirmeyen klip servisi için üst sınır da yazılmaz.
+    const unpriced = [providers[0]!, adapter("open", { capabilities: ["i2v"], price: { unit: "unknown" } }), providers[2]!];
+    expect(estimateEpisode(state({ input: { ...state().input, motionBrief: "yavaş" } }), { providers: unpriced, latency: {} })).not.toHaveProperty("clipUpperUsd");
+  });
+
+  it("çekimler belli olunca yalnız hareketliler sayılır; üretilmiş klip kalan tutarda yoktur", () => {
+    const shot = (id: string, kind: "ai_clip" | "still_motion") => ({
+      id, sceneId: "s1", kind, startMs: 0, endMs: 4000, description: "", imagePrompt: "", motionPrompt: "", camera: "static" as const,
+    });
+    const shots = [shot("a", "ai_clip"), shot("b", "still_motion"), shot("c", "ai_clip"), shot("d", "still_motion")];
+    const e = estimateEpisode(state({ shots, clips: { a: { key: "k", mimeType: "video/mp4", durationSec: 5, providerId: "kling" } }, input: { ...state().input, motionBrief: "yalnız yolculuk" } }), { providers, latency: {} });
+    expect(e.rows.find((r) => r.stage === "clips")).toMatchObject({ quantity: 10, costUsd: 0.5, mediaUsd: 0.25 });
+    expect(e).not.toHaveProperty("clipUpperUsd");
   });
 
   it("hareketli resim modunda animasyon maliyeti sıfır; biten aşamalar kalandan düşer", () => {

@@ -1,6 +1,7 @@
-import { DRAFT_REVIEW, modelFor, msg, parseAcpChoice, SET_PIECES, type AgentRole, type Capability, type ModelSettings, type Msg, type Text } from "@ys/core";
-import { billing, rankProviders, type GenerationRequest, type ProviderAdapter, type RoutePolicy } from "@ys/media-gateway";
-import { gateBefore, isApproved, motionModeOf, STAGES, type EpisodeState, type MotionMode, type Stage } from "./state.ts";
+import { DRAFT_REVIEW, MISSING_MODEL_PREFIX, modelFor, msg, parseAcpChoice, SET_PIECES, type AgentRole, type Capability, type CostRequest, type ModelSettings, type Msg, type Text } from "@ys/core";
+import { applyRoute, billing, noCandidateReason, noCandidateText, priceKnown, rankProviders, withJobFallbacks, type GenerationRequest, type MediaGateway, type ProviderAdapter, type RouteChoice, type RoutePolicy } from "@ys/media-gateway";
+import { gateBefore, isApproved, motionModeOf, shotInsert, STAGES, type EpisodeState, type MotionMode, type Stage } from "./state.ts";
+import { clipsNeedOwnApproval } from "./cost-approval.ts";
 import { SHORT } from "./short.ts";
 import { clipSeconds } from "./timing.ts";
 import { REVERSE } from "./variety.ts";
@@ -96,6 +97,8 @@ const PACKAGE = { usd: 0.03, sec: 25 };
 
 /** Aynı anda kaç görsel/klip üretiliyor (pipeline concurrency). */
 const PARALLEL = 3;
+/** "Hepsi"nde ortalama çekim süresi: her klip 5 saniyelik fatura adımına sığsın (yönetmenin kuralı 3–5 sn). */
+const ANIMATED_SHOT_SEC = 4.5;
 const CHARS_PER_WORD = 6.5;
 const WPM_DEFAULT: Record<string, number> = { tr: 115, de: 125, fi: 110, en: 150, es: 155, pt: 150, fr: 150 };
 
@@ -109,6 +112,12 @@ export interface EstimateRow {
   /** Birim; mesajsa `.one` eki tekil biçimdir (Stüdyo miktar 1 iken onu kullanır). */
   unit: Text;
   costUsd: number;
+  /** false: servis fiyat bildirmiyor ya da aday yok; `costUsd` sayı olarak gösterilmez. */
+  priceKnown?: false;
+  /** Aday kalmadıysa nedeni (sayı yerine bu yazılır). */
+  reason?: Text;
+  /** Satırın ücretli medya payı (harcama onayı yalnız bunu sorar; ajan çağrıları sayılmaz). */
+  mediaUsd?: number;
   seconds: number;
   done: boolean;
   /** Tahminin dayanağı: "ölçüm (n=12)" veya "varsayılan". */
@@ -124,6 +133,19 @@ export interface EpisodeEstimate {
   totalSeconds: number;
   remainingUsd: number;
   remainingSeconds: number;
+  /** Bilinen toplam; bilinen hiçbir tutar yoksa ve fiyatı bilinmeyen servis varsa null. */
+  usd: number | null;
+  /** false: en az bir adımın tutarı bilinmiyor. */
+  priceKnown: boolean;
+  /** Sırada olup fiyat bildirmeyen servisler: tavan ve harcama sınırı bunları durduramaz. */
+  unknownProviders: string[];
+  /** Kalan ücretli medya tutarı (bilinen kısım). */
+  remainingMediaUsd: number;
+  /**
+   * Hareket notu var ve çekim planı henüz yok: hangi çekimlerin hareketli olacağı bilinmez, tutarlar "en çok"tur. Bu,
+   * bütün çekimler hareketli olursa kliplerin tutarıdır ("Hepsi" ile aynı sayı). Klip fiyatı bilinmiyorsa yoktur.
+   */
+  clipUpperUsd?: number;
   /** Uyarılar: sağlayıcı yok, bütçe yetmiyor… */
   warnings: Text[];
 }
@@ -135,13 +157,37 @@ export interface EstimateContext {
   /** Kullanıcı model seçimleri (`acp:<ajan>:<model>` rolleri $0 sayılır). */
   models?: ModelSettings;
   /** Görev yönlendirmesi (yetenek → sağlayıcı sırası): tahmin gerçek üretimin seçeceği sağlayıcıyla yapılır. */
-  routing?: (capability: Capability) => string[] | undefined;
+  routing?: (capability: Capability) => RouteChoice | undefined;
 }
 
 /** Yönlendirme sırasını politikaya işler (istekte sağlayıcı sabitliyse dokunmaz). */
 export function withRouting(ctx: Pick<EstimateContext, "routing">, req: Pick<GenerationRequest, "capability" | "providerId">, policy: RoutePolicy): RoutePolicy {
-  const order = req.providerId ? undefined : ctx.routing?.(req.capability);
-  return order?.length ? { ...policy, order } : policy;
+  return applyRoute(req, policy, req.providerId ? undefined : ctx.routing?.(req.capability));
+}
+
+/** Tek bir isteğin adayları: ağ geçidinin deneyeceği sıra, fiyatı bilinmeyenler ve aday yoksa nedeni. */
+export function quoteRequest(
+  ctx: Pick<EstimateContext, "providers" | "routing">,
+  request: GenerationRequest,
+  policy: RoutePolicy,
+  fallbackProviderIds?: readonly string[],
+) {
+  const route = request.providerId ? undefined : ctx.routing?.(request.capability);
+  const { req, policy: routed } = withJobFallbacks(ctx.providers, request, policy, route, fallbackProviderIds);
+  const ranked = rankProviders(ctx.providers, req, routed);
+  const top = ranked[0];
+  const reason = top ? undefined : noCandidateReason(ctx.providers, req, routed, route);
+  return {
+    ranked,
+    top,
+    unknownProviders: ranked.filter((r) => !priceKnown(r.adapter.price)).map((r) => r.adapter.id),
+    reason:
+      reason === undefined
+        ? undefined
+        : reason === "noProvider"
+          ? msg("cost.noProvider", { capability: req.capability })
+          : noCandidateText(reason, req.capability),
+  };
 }
 
 const STAGE_ROLES: Record<"style" | "story" | "script" | "cast" | "shots", readonly AgentRole[]> = {
@@ -161,8 +207,13 @@ function agentPrice(
   models: ModelSettings | undefined,
   roles: readonly AgentRole[],
   claudeUsd: number,
-): { providerId: string; costUsd: number } {
-  const selected = roles.map((role) => modelFor(role, "", models)).filter(Boolean);
+): { providerId?: string; costUsd: number; priceKnown?: false; reason?: Msg } {
+  const missing = roles.find((role) => modelFor(role, "", models).startsWith(MISSING_MODEL_PREFIX));
+  if (missing) {
+    const task = modelFor(missing, "", models).slice(MISSING_MODEL_PREFIX.length);
+    return { costUsd: 0, priceKnown: false, reason: msg("agent.routingMissing", { agent: missing, task }) };
+  }
+  const selected = roles.map((role) => modelFor(role, "", models)).filter((m) => m && !m.startsWith(MISSING_MODEL_PREFIX));
   const backends = roles.map((r) => acpBackend(models, r));
   if (backends.every(Boolean)) {
     const uniq = [...new Set(backends)];
@@ -190,17 +241,28 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   const voiceMs = state.voice ? Object.values(state.voice).reduce((n, v) => n + v.durationMs, 0) : 0;
   const videoSec = voiceMs > 0 ? voiceMs / 1000 : input.targetSec;
   const minutes = videoSec / 60;
-  const avgShotSec = mode === "animated" ? 4.5 : 5.5;
+  const avgShotSec = mode === "animated" ? ANIMATED_SHOT_SEC : 5.5;
   const shotList = state.shots;
   const shotCount = shotList?.length ?? Math.max(1, Math.round(videoSec / avgShotSec));
 
+  const unknownProviders = new Set<string>();
   /** Bir isteği router'dan geçirip tek çağrının maliyet ve süresini verir. */
   const price = (req: PricedRequest) => {
-    const pinned = req.capability === "i2v" && input.providerId ? { ...req, providerId: input.providerId } : req;
-    const top = rankProviders(ctx.providers, pinned, withRouting(ctx, pinned, policy))[0];
+    const clip = req.capability === "i2v";
+    const pinned = clip && input.providerId ? { ...req, providerId: input.providerId } : req;
+    const quote = quoteRequest(ctx, pinned, policy, clip ? input.fallbackProviderIds : undefined);
+    for (const id of quote.unknownProviders) unknownProviders.add(id);
+    const top = quote.top;
     if (!top) {
-      warn(msg("cost.noProvider", { capability: req.capability }));
-      return { providerId: undefined, usd: 0, ms: DEFAULT_LATENCY_MS[req.capability], basis: msg("cost.basis.noProvider"), units: 0 };
+      warn(quote.reason!);
+      return {
+        providerId: undefined,
+        usd: 0,
+        ms: DEFAULT_LATENCY_MS[req.capability],
+        basis: msg("cost.basis.noProvider"),
+        units: 0,
+        open: { priceKnown: false as const, reason: quote.reason! },
+      };
     }
     const bill = billing(top.adapter.price, req);
     const measured = ctx.latency[top.adapter.id];
@@ -210,6 +272,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
       ms: measured?.avgMs ?? DEFAULT_LATENCY_MS[req.capability],
       basis: measured ? msg("cost.basis.measured", { n: measured.n }) : msg("cost.basis.default"),
       units: bill.units,
+      open: priceKnown(top.adapter.price) ? {} : { priceKnown: false as const },
     };
   };
 
@@ -235,7 +298,9 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   // --- konsept: karakter başı 3, mekân başı 2 aday + 3 deneme karesi
   const chars = state.cast?.characters.length ?? 2;
   const locs = state.cast?.locations.length ?? 3;
-  const conceptImages = chars * 3 + locs * 2 + 3;
+  // Kadro durağında tek üye yeniden çizdiriliyorsa yalnız onun adayları üretilir.
+  const only = state.castDraw?.only ? state.castDraw.id : undefined;
+  const conceptImages = only ? (state.cast?.locations.some((l) => l.id === only) ? 2 : 3) : chars * 3 + locs * 2 + 3;
   const ci = price({ capability: "t2i", quality, aspectRatio });
   const castNote = !state.cast && msg("cost.basis.castGuess", { characters: chars, locations: locs });
   if (vector) {
@@ -247,7 +312,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     );
     const locAgent = agentPrice(models, ["vector-designer:background"], locs * withReality(VECTOR.backgroundUsd));
     const conceptAgent =
-      charAgent.costUsd === 0 && locAgent.costUsd === 0
+      charAgent.priceKnown === false ? charAgent : locAgent.priceKnown === false ? locAgent : charAgent.costUsd === 0 && locAgent.costUsd === 0
         ? agentPrice(models, ["vector-designer:character", "vector-designer:background"], 0)
         : { providerId: "claude", costUsd: charAgent.costUsd + locAgent.costUsd };
     add({
@@ -271,6 +336,8 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
       quantity: conceptImages,
       unit: msg("unit.image"),
       costUsd: ci.usd * conceptImages,
+      mediaUsd: ci.usd * conceptImages,
+      ...ci.open,
       seconds: (Math.ceil(conceptImages / PARALLEL) * ci.ms) / 1000,
       basis: joinText(ci.basis, castNote),
     });
@@ -289,7 +356,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     voiceId: input.voiceId,
     language: input.lang,
   };
-  const ttsReq = rankProviders(ctx.providers, vReq, withRouting(ctx, vReq, policy)).length ? vReq : { ...vReq, capability: "tts" as const };
+  const ttsReq = quoteRequest(ctx, vReq, policy).top ? vReq : { ...vReq, capability: "tts" as const };
   const v = price(ttsReq);
   add({
     stage: "voice",
@@ -297,6 +364,8 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     quantity: narrationChars,
     unit: msg("unit.chars"),
     costUsd: v.usd,
+    mediaUsd: v.usd,
+    ...v.open,
     // Sahneler sırayla seslendirilir; ölçüm sahne başına.
     seconds: (scenes * v.ms) / 1000,
     basis: state.script ? v.basis : joinText(v.basis, msg("cost.basis.textGuess")),
@@ -389,7 +458,9 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   });
   // Kare denetimi: her kareye bir görsel model çağrısı, reddedilenler bir kez yeniden çizilir.
   const qaOn = state.input.qa !== false;
-  const draws = shotCount * (qaOn ? 1 + QA.redrawRate : 1);
+  // Hazır resimle dolan çekim çizilmez ve klibe çevrilmez.
+  const pictures = shotList ? shotList.filter((s) => shotInsert(state, s.id)).length : Math.min(shotCount, input.sceneImages?.length ?? 0);
+  const draws = (shotCount - pictures) * (qaOn ? 1 + QA.redrawRate : 1);
   const checks = qaOn ? draws : 0;
   const qaUsd = qaOn && !acpBackend(models, "frame-inspector") ? QA.usd : 0;
   if (!vector) add({
@@ -398,6 +469,8 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     quantity: Math.round(draws),
     unit: msg("unit.image"),
     costUsd: kf.usd * draws + qaUsd * checks,
+    mediaUsd: kf.usd * draws,
+    ...kf.open,
     seconds: (Math.ceil(shotCount / PARALLEL) * (kf.ms * (draws / Math.max(1, shotCount)) + (qaOn ? QA.ms : 0))) / 1000,
     basis: joinText(
       kf.basis,
@@ -407,30 +480,33 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   });
 
   // --- animasyon: çekim süresine göre 5/10 sn klip, sağlayıcının fatura adımıyla
-  const clipShots =
-    mode === "animated"
-      ? (shotList ?? []).map((s) => (s.endMs - s.startMs) / 1000)
-      : (shotList ?? []).filter((s) => s.kind === "ai_clip").map((s) => (s.endMs - s.startMs) / 1000);
-  const clipCount = shotList
-    ? clipShots.length
-    : mode === "animated"
-      ? shotCount
-      : mode === "mixed"
-        ? Math.round(shotCount * input.aiClipRatio)
-        : 0;
-  const durations = shotList ? clipShots : Array.from({ length: clipCount }, () => avgShotSec);
+  // Plan varken seçim ne olursa olsun yalnız hareketli çekimler sayılır (`applyShotMotion` sonucu).
+  const upper = !shotList && Boolean(input.motionBrief) && (mode === "animated" || mode === "mixed");
+  const allCount = Math.max(1, Math.round(videoSec / ANIMATED_SHOT_SEC));
+  const guess = upper
+    ? { n: allCount, sec: ANIMATED_SHOT_SEC }
+    : { n: mode === "animated" ? shotCount - pictures : mode === "mixed" ? Math.round(shotCount * input.aiClipRatio) : 0, sec: avgShotSec };
+  const clips = shotList
+    ? shotList.filter((s) => s.kind === "ai_clip").map((s) => ({ sec: (s.endMs - s.startMs) / 1000, made: Boolean(state.clips?.[s.id] || shotInsert(state, s.id)) }))
+    : Array.from({ length: guess.n }, () => ({ sec: guess.sec, made: false }));
+  const clipCount = clips.length;
   let clipUsd = 0;
+  /** Henüz üretilmemiş kliplerin payı: onayda sorulan. */
+  let clipDueUsd = 0;
   let clipMs = 0;
   let billedSec = 0;
   let clipProvider: string | undefined;
   let clipBasis: Text = "—";
-  for (const sec of durations) {
+  let clipOpen: { priceKnown?: false; reason?: Text } = {};
+  for (const { sec, made } of clips) {
     const c = price({ capability: "i2v", quality: "standard", aspectRatio, durationSec: clipSeconds(sec) });
     clipUsd += c.usd;
+    if (!made) clipDueUsd += c.usd;
     clipMs = c.ms;
     billedSec += c.units;
     clipProvider = c.providerId;
     clipBasis = c.basis;
+    clipOpen = c.open;
   }
   add({
     stage: "clips",
@@ -438,8 +514,10 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     quantity: billedSec,
     unit: msg("unit.billedSec"),
     costUsd: clipUsd,
+    mediaUsd: clipDueUsd,
+    ...clipOpen,
     seconds: (Math.ceil(clipCount / PARALLEL) * clipMs) / 1000,
-    basis: clipCount === 0 ? msg("cost.basis.noClips") : joinText(clipBasis, msg("cost.basis.clips", { n: clipCount })),
+    basis: clipCount === 0 ? msg("cost.basis.noClips") : joinText(clipBasis, msg(upper ? "cost.basis.clipsUpTo" : "cost.basis.clips", { n: clipCount })),
   });
 
   // --- kurgu ve render (yerel, ücretsiz): 29 Eki ölçümü 4 dk video ≈ 258 sn render + ses normalizasyonu
@@ -494,7 +572,8 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
   const sum = (rs: EstimateRow[], f: (r: EstimateRow) => number) => rs.reduce((n, r) => n + f(r), 0);
   const remaining = rows.filter((r) => !r.done);
   const totalUsd = sum(rows, (r) => r.costUsd);
-  if (totalUsd > input.budgetUsd) warn(msg("cost.overBudget", { total: totalUsd.toFixed(2), cap: input.budgetUsd }));
+  if (input.budgetUsd !== undefined && totalUsd > input.budgetUsd) warn(msg("cost.overBudget", { total: totalUsd.toFixed(2), cap: input.budgetUsd }));
+  const known = rows.every((r) => r.priceKnown !== false);
 
   return {
     mode,
@@ -505,8 +584,65 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     totalSeconds: sum(rows, (r) => r.seconds),
     remainingUsd: sum(remaining, (r) => r.costUsd),
     remainingSeconds: sum(remaining, (r) => r.seconds),
+    usd: !known && totalUsd === 0 ? null : totalUsd,
+    priceKnown: known,
+    unknownProviders: [...unknownProviders],
+    remainingMediaUsd: sum(remaining, (r) => r.mediaUsd ?? 0),
+    ...(upper && clipOpen.priceKnown !== false ? { clipUpperUsd: clipUsd } : {}),
     warnings,
   };
+}
+
+/**
+ * Bölümde kalan, fiyatı bilinen ücretli medyanın tahmini: `stage` durduğunda harcama onayında sorulan tutar. Sağlayıcı
+ * çağrılmaz. Hareket notlu videoda klipler ayrı sorulur (K17): önceki aşamalarda dışarıda kalır ve "en çok" yazılır, klip
+ * aşamasında yalnız onlar sorulur.
+ */
+export async function remainingPaid(
+  state: EpisodeState,
+  gateway: Pick<MediaGateway, "providers" | "routeOf">,
+  stage?: Stage,
+): Promise<{ usd: number; unknownProviders: string[] } & Pick<CostRequest, "clips" | "clipUpperUsd">> {
+  const capabilities = ["t2i", "i2i_multiref", "i2v", "tts_timestamps", "tts", "stt"] as const;
+  const routes = new Map(await Promise.all(capabilities.map(async (c) => [c, await gateway.routeOf(c)] as const)));
+  const ctx: EstimateContext = { providers: gateway.providers, latency: {}, routing: (c) => routes.get(c as (typeof capabilities)[number]) };
+  const input = state.input;
+  if (!input.youtube && !input.footage && !input.motion) {
+    const estimate = estimateEpisode(state, ctx);
+    const { unknownProviders } = estimate;
+    if (!input.motionBrief) return { usd: estimate.remainingMediaUsd, unknownProviders };
+    const clips = state.done.clips ? 0 : estimate.rows.find((r) => r.stage === "clips")!.mediaUsd!;
+    if (stage === "clips") return { usd: clips, unknownProviders, clips: { shots: state.shots!.length, moving: state.shots!.filter((s) => s.kind === "ai_clip").length } };
+    if (!clipsNeedOwnApproval(state)) return { usd: estimate.remainingMediaUsd, unknownProviders };
+    return { usd: estimate.remainingMediaUsd - clips, unknownProviders, clipUpperUsd: clips };
+  }
+
+  // Footage, motion ve YouTube bölümlerinde ücretli iş yalnız döküm ve anlatım sesidir.
+  const policy = { tier: input.tier };
+  const unknown = new Set<string>();
+  let micros = 0;
+  const count = (request: GenerationRequest) => {
+    const quote = quoteRequest(ctx, request, policy);
+    for (const id of quote.unknownProviders) unknown.add(id);
+    micros += quote.top?.estimateMicros ?? 0;
+  };
+  const stt = (durationMs: number) => count({ capability: "stt", quality: "standard", language: input.lang, durationSec: durationMs / 1000 });
+  if (input.youtube) {
+    const video = state.youtube?.video;
+    if (input.youtube.transcribe !== false && !state.youtube?.transcript && video?.audio) stt(video.durationMs);
+  } else if (input.footage?.transcribe) {
+    for (const source of input.footage.sources) if (source.audio && !state.footageScan?.[source.id]) stt(source.durationMs);
+  }
+  const narrated = input.footage?.narration || input.motion?.narration;
+  if (narrated && !state.done.voice) {
+    const lang = input.lang.split("-")[0]!;
+    const chars =
+      state.script?.scenes.reduce((n, s) => n + s.narration.length, 0) ??
+      Math.round((input.targetSec / 60) * (WPM_DEFAULT[lang] ?? 140) * CHARS_PER_WORD);
+    const request: GenerationRequest = { capability: "tts_timestamps", quality: "standard", text: "x".repeat(chars), voiceId: input.voiceId, language: input.lang };
+    count(quoteRequest(ctx, request, policy).top ? request : { ...request, capability: "tts" });
+  }
+  return { usd: micros / 1_000_000, unknownProviders: [...unknown] };
 }
 
 // ---------------- canlı ilerleme ----------------
@@ -565,13 +701,15 @@ export type RunStatus = "running" | "stalled" | "waiting" | "error" | "done" | "
  * Bölümün tek bakışta durumu. CLI'dan başlatılmış işler de görünsün diye iş kaydına değil, pipeline'ın
  * durum dosyasına (aşama zamanları, son kayıt zamanı) bakar.
  */
-export function runStatusOf(state: EpisodeState, now = Date.now()): { status: RunStatus; stage?: Stage } {
+/** `cost`: bekleme bir kapı değil, ücretli adımdan önceki harcama onayıdır. */
+export function runStatusOf(state: EpisodeState, now = Date.now()): { status: RunStatus; stage?: Stage; cost?: true } {
   const running = STAGES.find((s) => !state.done[s] && state.stats?.[s] && !state.stats[s]!.endedAt);
   if (running) {
     const last = Date.parse(state.heartbeatAt ?? state.stats![running]!.startedAt);
     return { status: now - last > STALL_AFTER_MS ? "stalled" : "running", stage: running };
   }
   if (state.lastError) return { status: "error", stage: state.lastError.stage };
+  if (state.waitingFor === "cost") return { status: "waiting", stage: STAGES.find((s) => !state.done[s]), cost: true };
   // İnceleme aşaması sonradan eklendi; videosu olan eski bölümler de bitmiş sayılır.
   // Sonradan geçersizleştirilmiş (render'ı yeniden açılmış) bölüm bitmiş sayılmaz.
   if ((state.render && state.done.render) || STAGES.every((s) => state.done[s])) return { status: "done" };

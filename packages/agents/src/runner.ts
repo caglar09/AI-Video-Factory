@@ -1,5 +1,7 @@
+import { agentAttemptObserver } from "./attempt-events.ts";
+import { failurePrompts, safeFailureRaw } from "@ys/core/failure-context";
 import { query, type Options, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { acpAllowed, cleanModelSettings, errorText, getRuntimeEnv, LocalizedError, modelFor, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
+import { acpAllowed, cleanModelSettings, failureDiagnostic, safeErrorText, trText, getRuntimeEnv, LocalizedError, modelFor, MISSING_MODEL_PREFIX, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { z } from "zod";
 import { AcpRpcError, AcpSession, AcpToolError, type AcpBlock } from "./acp.ts";
 import { runOpenAi } from "./openai.ts";
@@ -121,16 +123,28 @@ const RETRY_DELAYS_MS = [2000, 5000];
  * Alt süreç çökerse (sonuç mesajı gelmeden) iki kez daha denenir; modelin kendi hataları (tur sınırı, şema) denenmez.
  */
 export async function runStructured<T>(call: AgentCall<T>, deps: AgentDeps = {}): Promise<AgentResult<T>> {
+  return failurePrompts.run([call.prompt, call.system], () => runStructuredScoped(call, deps));
+}
+
+async function runStructuredScoped<T>(call: AgentCall<T>, deps: AgentDeps): Promise<AgentResult<T>> {
+  const observer = agentAttemptObserver.getStore();
+  if (observer) {
+    const previous = deps.onEvent;
+    deps = { ...deps, onEvent: (event) => {
+      try { observer(event); } catch { /* Kayıt hatası biten çağrıyı yeniden denetmez */ }
+      previous?.(event);
+    } };
+  }
   const chain = call.modelOverride ? [] : (deps.fallbacks?.[call.name] ?? deps.fallbacks?.[call.name.split(":")[0]!] ?? []);
   try {
-    return await runStructuredWithRetries(call, deps);
+    return await runStructuredWithRetries(call, deps, chain[0]);
   } catch (first) {
     if (call.signal?.aborted) throw first;
     let last = first;
-    for (const model of chain) {
+    for (const [index, model] of chain.entries()) {
       deps.log?.(`ajan: ${call.name} birincil model başarısız, yedek deneniyor (${model})`);
       try {
-        return await runStructuredWithRetries({ ...call, modelOverride: model }, deps);
+        return await runStructuredWithRetries({ ...call, modelOverride: model }, deps, chain[index + 1]);
       } catch (e) {
         if (call.signal?.aborted) throw e;
         last = e;
@@ -140,29 +154,31 @@ export async function runStructured<T>(call: AgentCall<T>, deps: AgentDeps = {})
   }
 }
 
-async function runStructuredWithRetries<T>(call: AgentCall<T>, deps: AgentDeps): Promise<AgentResult<T>> {
+async function runStructuredWithRetries<T>(call: AgentCall<T>, deps: AgentDeps, fallbackTo?: string): Promise<AgentResult<T>> {
   // Düşen denemelerin harcadığı para kaybolmasın: başarılı sonuca (ya da son hataya) eklenir.
   let failedCost = 0;
-  const startedAt = Date.now();
   for (let attempt = 0; ; attempt++) {
+    const startedAt = Date.now();
     try {
       const res = await slot(() => runOnce(call, deps, attempt + 1));
       const finalRes = failedCost ? { ...res, costUsd: res.costUsd + failedCost } : res;
-      deps.onEvent?.({ type: "done", agent: finalRes.name, model: finalRes.model, costUsd: finalRes.costUsd, durationMs: finalRes.durationMs });
+      deps.onEvent?.({ type: "done", agent: finalRes.name, model: finalRes.model, costUsd: res.costUsd, durationMs: finalRes.durationMs });
       return finalRes;
     } catch (e) {
       const delay = RETRY_DELAYS_MS[attempt];
+      const diagnostic = e instanceof AgentError && e.diagnostic ? e.diagnostic : failureDiagnostic(e);
+      const raw = diagnostic.raw && safeFailureRaw(diagnostic.raw);
       const model = (e instanceof AgentError && e.model) || modelFor(call.name, call.model, deps.models);
-      if (delay === undefined || !isTransientAgentFailure(e)) {
+      if (call.signal?.aborted || delay === undefined || !isTransientAgentFailure(e)) {
         const totalCost = failedCost + (e instanceof AgentError ? e.costUsd : 0);
-        deps.onEvent?.({ type: "failed", agent: call.name, model, costUsd: totalCost, durationMs: Date.now() - startedAt, error: errorText(e) });
-        if (failedCost && e instanceof AgentError) throw new AgentError(e.text, e.costUsd + failedCost, e.model, e.agent, e.transient);
+        deps.onEvent?.({ type: "failed", agent: call.name, model, costUsd: totalCost - failedCost, durationMs: Date.now() - startedAt, error: safeErrorText(e), ...diagnostic, raw, fallbackTo: call.signal?.aborted ? undefined : fallbackTo, stopped: call.signal?.aborted });
+        if (failedCost && e instanceof AgentError) throw new AgentError(e.text, e.costUsd + failedCost, e.model, e.agent, e.transient, diagnostic);
         throw e;
       }
       if (e instanceof AgentError) failedCost += e.costUsd;
-      const reason = (e as Error).message.split("\n")[0];
+      const reason = trText(safeErrorText(e));
       deps.log?.(`ajan: ${call.name} alt süreci düştü (${reason}), ${delay / 1000} sn sonra yeniden deneniyor`);
-      deps.onEvent?.({ type: "retry", agent: call.name, model, attempt: attempt + 1, delayMs: delay, error: errorText(e) });
+      deps.onEvent?.({ type: "retry", agent: call.name, model, attempt: attempt + 1, delayMs: delay, durationMs: Date.now() - startedAt, costUsd: e instanceof AgentError ? e.costUsd : 0, error: safeErrorText(e), ...diagnostic, raw, fallbackTo: model });
       await new Promise((r) => setTimeout(r, delay));
     }
   }
@@ -172,6 +188,9 @@ async function runOnce<T>(call: AgentCall<T>, deps: AgentDeps, attempt: number):
   if (call.signal?.aborted) throw call.signal.reason ?? new LocalizedError(msg("err.work.cancelled"));
   // İş girdisindeki ajan rolü seçimi, çağrı başına doğrulanan override olur; açık çağrı override'ı daha önceliklidir.
   const modelOverride = call.modelOverride ?? deps.models?.[call.name as keyof ModelSettings];
+  // Ön ekli adlar ("asset-planner:character") işareti rolün ön ekinden alır; işaret model adı olarak hiçbir yere gitmez.
+  const missing = modelOverride ?? modelFor(call.name, "", deps.models);
+  if (missing.startsWith(MISSING_MODEL_PREFIX)) throw new LocalizedError(msg("agent.routingMissing", { agent: call.name, task: missing.slice(MISSING_MODEL_PREFIX.length) }));
   const acpOverride = modelOverride ? parseAcpChoice(modelOverride) : undefined;
   if (acpOverride && !deps.acp?.some((backend) => backend.id === acpOverride.backend && acpAllowed(backend) && backend.models.some((model) => model.id === acpOverride.model))) {
     throw new LocalizedError(msg("agent.modelOverrideInvalid", { agent: call.name }));
@@ -238,7 +257,7 @@ const NETWORK_ERROR = /ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|EAI_AGAIN|ENOTFOU
 function finish<T>(call: AgentCall<T>, model: string, message: SDKResultMessage, deps: AgentDeps): AgentResult<T> {
   const cost = message.total_cost_usd;
   if (message.subtype !== "success") {
-    const detail = message.errors?.length ? `: ${message.errors.join("; ").slice(0, 300)}` : "";
+    const detail = message.errors?.length ? `: ${safeFailureRaw(message.errors.join("; ")).slice(0, 300)}` : "";
     const failed: Msg = msg("agent.failed", { agent: call.name, subtype: message.subtype, detail, cost: cost.toFixed(4) });
     throw new AgentError(failed, cost, model, call.name);
   }
@@ -247,16 +266,17 @@ function finish<T>(call: AgentCall<T>, model: string, message: SDKResultMessage,
   if (message.is_error) {
     const status = message.api_error_status;
     throw new AgentError(
-      msg("agent.apiError", { agent: call.name, status: status ? ` ${status}` : "", result: message.result.slice(0, 200) }),
+      msg("agent.apiError", { agent: call.name, status: status ? ` ${status}` : "", result: safeFailureRaw(message.result).slice(0, 200) }),
       cost,
       model,
       call.name,
       status === 429 || (typeof status === "number" && status >= 500) || (status == null && NETWORK_ERROR.test(message.result)),
+      { ...failureDiagnostic({ raw: safeFailureRaw(message.result) }), httpStatus: status ?? undefined },
     );
   }
   const parsed = call.schema.safeParse(message.structured_output);
   if (!parsed.success) {
-    throw new AgentError(msg("agent.schema", { agent: call.name, detail: z.prettifyError(parsed.error) }), cost, model, call.name);
+    throw new AgentError(msg("agent.schema", { agent: call.name, detail: safeFailureRaw(z.prettifyError(parsed.error)) }), cost, model, call.name);
   }
   deps.log?.(`ajan: ${call.name} bitti, $${cost.toFixed(4)}`);
   return { data: parsed.data, name: call.name, costUsd: cost, model, durationMs: message.duration_ms };
@@ -316,11 +336,12 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
     if (e instanceof AcpToolError) throw new AgentError(msg("agent.acpTool", { agent: call.name, title: e.title }), 0, model, call.name);
     if (e instanceof AcpRpcError) {
       throw new AgentError(
-        msg("agent.acpError", { agent: call.name, backend: backend.label, model: choice.model, detail: e.message.slice(0, 600) }),
+        msg("agent.acpError", { agent: call.name, backend: backend.label, model: choice.model, detail: safeFailureRaw(e.message).slice(0, 600) }),
         0,
         model,
         call.name,
         acpTransient(e.message),
+        { ...failureDiagnostic(e), code: String(e.code) },
       );
     }
     if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new AgentError(msg("agent.acpSpawn", { agent: call.name, command: backend.command }), 0, model, call.name);

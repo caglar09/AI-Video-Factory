@@ -4,6 +4,9 @@ import { isAbsolute, join, resolve } from "node:path";
 import {
   AgentModelOverrides,
   BudgetTier,
+  clashesWithRealistic,
+  inputForLook,
+  KEY_MOMENTS_RATIO,
   isLocalizedError,
   LineStyle,
   LocalizedError,
@@ -12,16 +15,23 @@ import {
   STYLE_AUTO,
   STYLE_CUSTOM,
   stylePackOf,
+  VideoLook,
+  type Text,
   type AgentModelOverrides as AgentModelSelection,
+  type VideoProjectDefaults,
+  type CastAddKind,
 } from "@ys/core";
 import { VIDEO_PRESETS, videoPresetOf, type VideoPresetId } from "@ys/core/video-presets";
 import type { CostEntry, CostGroup, ProviderAdapter, Quota } from "@ys/media-gateway";
-import { groupCosts, mediaSpentMicros, rankProviders, type AspectRatio } from "@ys/media-gateway";
-import type { AssetStore } from "@ys/storage";
+import { groupCosts, mediaSpentMicros, priceKnown, type AspectRatio } from "@ys/media-gateway";
+import { putJson, type AssetStore } from "@ys/storage";
 import {
   acceptAsset,
   approve,
+  approveCost,
   changeVoice,
+  setLang,
+  setScriptNote,
   deleteEpisode,
   editFootagePlan,
   redrawShots,
@@ -32,17 +42,23 @@ import {
   revokeApproval,
   selectCandidate,
   setArchiveShot,
+  setShotImage,
   setCaptions,
   setMotion,
   setMusic,
   setRealism,
   setSeries,
   setSfx,
+  setShotMotion,
+  acceptWeak,
+  revoiceScene,
   setShort,
+  voiceCopy,
   setWorld,
   type EpisodeRepo,
 } from "./actions.ts";
 import { importArchiveImage } from "./archive.ts";
+import { characterDrawCount } from "./character-work.ts";
 import { loadCustomStyle } from "./custom-styles.ts";
 import { saveNarrationEdit, undoNarrationEdit } from "./editing.ts";
 import {
@@ -52,11 +68,12 @@ import {
   STALL_AFTER_MS,
   type EpisodeEstimate,
   type EstimateContext,
-  withRouting,
+  quoteRequest,
   type Progress,
   type RunStatus,
 } from "./estimate.ts";
 import { sniffFootage, UPLOAD_KEY } from "./footage.ts";
+import { loadResearch, researchKey } from "./research.ts";
 import {
   canonicalDir,
   enforceMaxBudget,
@@ -69,7 +86,9 @@ import {
 import { listLibraryCharacters, withBankChoice, type LibraryCharacter } from "./library.ts";
 import { acquireLock } from "./lock.ts";
 import { MOTION } from "./motion.ts";
-import { cleanSeries } from "./series.ts";
+import { loadShotImage, readSceneImages } from "./scene-images.ts";
+import { readMotionBrief } from "./shot-motion.ts";
+import { cleanSeries, sameSeries, summarizeSeries } from "./series.ts";
 import {
   draftBelow,
   lineStyleOf,
@@ -84,16 +103,21 @@ import {
 import { episodeRevision } from "./summaries.ts";
 import { exportIdentity } from "./quality.ts";
 import { loadCardCharacter } from "./card-refs.ts";
-import { acquireLockForKey } from "./lock.ts";
-import { getOrCreateGeneralProject, listGallery, ProjectRepo } from "./works.ts";
+import { addCast, redrawCast, useCard, type CastCard, type NewCast } from "./cast.ts";
+import { acquireLockForKey, liveLock, liveLockForKey } from "./lock.ts";
+import { INBOX_PROJECT_ID, readMembers } from "./members.ts";
+import { deleteProject, getInboxProject, isListedProject, isProjectDeleteMode, listGallery, projectDeleteImpact, projectDefaults, ProjectRepo, removeEmptyProject, type EpisodeClaim, type ProjectDeleteImpact, type ProjectDeleteResult } from "./works.ts";
 import { youtubeInput } from "./youtube.ts";
 import { createYoutubeShorts } from "./youtube-shorts.ts";
 import type { CliJobView } from "./cli-jobs.ts";
 
 export * from "./cli-jobs.ts";
+export * from "./mcp-status.ts";
+export * from "./gallery-upload.ts";
 export * from "./service-paths.ts";
 export * from "./service-studio.ts";
 export { EpisodeRepo } from "./actions.ts";
+export { episodeSpendLimits, spendLimits } from "./cost-approval.ts";
 
 export const EPISODE_ID_RE = /^[a-z0-9][a-z0-9-]{0,120}$/;
 export const MOTION_MODES: readonly MotionMode[] = ["animated", "mixed", "still", "vector"];
@@ -108,7 +132,7 @@ export function assertValidEpisodeId(id: string): void {
 export async function resolveLiveEpisodeStatus(params: {
   id: string;
   state: { heartbeatAt?: string };
-  status: { status: RunStatus; stage?: Stage };
+  status: { status: RunStatus; stage?: Stage; cost?: true };
   getJob: (id: string) => CliJobView | undefined;
   isBusy: (id: string, state: { heartbeatAt?: string }, fileStatus: string) => Promise<boolean>;
 }): Promise<{ job: CliJobView | null; status: { status: RunStatus; stage?: Stage } }> {
@@ -132,6 +156,11 @@ export interface CreateEpisodeBody {
   minutes?: unknown;
   tier?: unknown;
   motionMode?: unknown;
+  look?: unknown;
+  motionBrief?: unknown;
+  /** "Önemli anlar"da hareketli çekimlerin payı (0–1); verilmezse `KEY_MOMENTS_RATIO`. */
+  aiClipRatio?: unknown;
+  aspect?: unknown;
   voiceId?: unknown;
   styleHint?: unknown;
   customStyleId?: unknown;
@@ -150,11 +179,14 @@ export interface CreateEpisodeBody {
   presenter?: unknown;
   bankCast?: unknown;
   cardCharacters?: unknown;
+  /** Videoda sahne olacak hazır resimler: `{itemId, note?}[]`, en çok 6. */
+  sceneImages?: unknown;
   lineStyle?: unknown;
   stylePack?: unknown;
   series?: unknown;
   videoPreset?: unknown;
   providerId?: unknown;
+  fallbackProviderIds?: unknown;
   agentModels?: unknown;
   projectId?: unknown;
   footage?: { uploads?: unknown; sec?: unknown; narration?: unknown; transcribe?: unknown; texts?: unknown };
@@ -176,6 +208,13 @@ export interface CreateEpisodeResult {
   job?: unknown;
 }
 
+/** İstekteki hareketli çekim payı; verilmezse varsayılan oran, sayı değilse ya da 0–1 dışındaysa hata. */
+function readClipRatio(raw: unknown): number {
+  if (raw === undefined) return KEY_MOMENTS_RATIO;
+  if (typeof raw !== "number" || !(raw > 0 && raw <= 1)) throw new LocalizedError(msg("api.video.clipRatio"));
+  return raw;
+}
+
 const num = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
 
 function markStartFailure(error: unknown): Error {
@@ -184,12 +223,11 @@ function markStartFailure(error: unknown): Error {
 }
 
 async function persistAndStartEpisode(
-  deps: CreateEpisodeDeps,
+  deps: Pick<CreateEpisodeDeps, "store" | "repo" | "startJob">,
   state: EpisodeState,
   options: {
     projectId?: string;
     preset?: VideoPresetId;
-    autoProject?: boolean;
     characterIds?: string[];
     stylePack?: string;
     lineStyle?: EpisodeInput["lineStyle"];
@@ -202,14 +240,9 @@ async function persistAndStartEpisode(
 ): Promise<CreateEpisodeResult> {
   const projects = new ProjectRepo(deps.store);
   let projectId = options.projectId;
-  let createdProjectId: string | undefined;
   let workId: string | undefined;
   try {
-    if (!projectId && options.preset && options.autoProject) {
-      const project = await projects.create(`${state.input.topic.slice(0, 72)} ${state.id.slice(-6)}`, { kind: "auto-video" });
-      projectId = createdProjectId = project.id;
-    }
-    projectId ??= (await getOrCreateGeneralProject(deps.store)).id;
+    projectId ??= (await getInboxProject(deps.store)).id;
     const work = await projects.createWork(projectId, "video", {
       episodeId: state.id,
       ...(options.preset ? { preset: options.preset, characterIds: options.characterIds! } : {}),
@@ -217,7 +250,7 @@ async function persistAndStartEpisode(
       ...(options.lineStyle ? { lineStyle: options.lineStyle } : {}),
       ...(options.providerId ? { providerId: options.providerId } : {}),
       ...(options.agentModels ? { agentModels: options.agentModels } : {}),
-      projectCreatedForEpisode: Boolean(options.preset && options.autoProject && !options.projectId),
+      projectCreatedForEpisode: false,
     });
     workId = work.id;
     await deps.repo.save(state);
@@ -226,10 +259,22 @@ async function persistAndStartEpisode(
   } catch (error) {
     await Promise.allSettled([
       deleteEpisode(deps.store, state.id),
-      ...(createdProjectId ? [projects.delete(createdProjectId)] : projectId && workId ? [projects.deleteWork(projectId, workId)] : []),
+      ...(projectId && workId ? [projects.deleteWork(projectId, workId)] : []),
     ]);
     throw markStartFailure(error);
   }
+}
+
+/** "Olmazsa denenecek" listesi: boş olmayan, yinelenmeyen en çok 8 servis kimliği. */
+const idList = (raw: unknown): string[] =>
+  Array.isArray(raw) ? [...new Set(raw.filter((id): id is string => typeof id === "string" && Boolean(id)))].slice(0, 8) : [];
+
+/** Harcama sınırı isteğe bağlıdır: boş bırakılırsa tanımsız; yazılmışsa pozitif olmalıdır. */
+function optionalBudget(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null || raw === "") return undefined;
+  const budget = Number(raw);
+  if (!Number.isFinite(budget) || budget <= 0) throw new LocalizedError(msg("api.budget"));
+  return budget;
 }
 
 /** YouTube analizinden bölüm oluşturur, bütçe tavanını doğrular ve istenirse çalışmayı başlatır. */
@@ -241,8 +286,7 @@ export async function createYoutubeEpisode(
   const projectId = options.projectId ?? (await resolveProjectId(deps.store, body.projectId));
   const y = body.youtube ?? {};
   if (y.rights !== true) throw new LocalizedError(msg("api.youtube.rights"));
-  const budget = Number(body.budgetUsd ?? 5);
-  if (!Number.isFinite(budget) || budget <= 0) throw new LocalizedError(msg("api.budget"));
+  const budget = optionalBudget(body.budgetUsd);
   enforceMaxBudget(budget, options.maxBudgetUsd);
   const counts = [num(y.count), num(y.minSec), num(y.maxSec)].map((n) => (n !== undefined && Number.isFinite(n) ? n : undefined));
   const youtube = youtubeInput({
@@ -259,7 +303,7 @@ export async function createYoutubeEpisode(
     targetSec: 60,
     tier: BudgetTier.catch("standard").parse(body.tier),
     aiClipRatio: 0,
-    budgetUsd: budget,
+    ...(budget !== undefined ? { budgetUsd: budget } : {}),
     autoApprove: false,
     captions: body.captions !== false,
     sfx: body.sfx !== false,
@@ -289,8 +333,7 @@ export async function createFootageEpisode(
   for (const u of uploads) if (!(await deps.store.list(u.key)).includes(u.key)) throw new LocalizedError(msg("api.footage.uploads"));
   const sec = Number(f!.sec ?? 30);
   if (!Number.isFinite(sec) || sec < 15 || sec > 180) throw new LocalizedError(msg("api.footage.sec"));
-  const budget = Number(body.budgetUsd ?? 5);
-  if (!Number.isFinite(budget) || budget <= 0) throw new LocalizedError(msg("api.budget"));
+  const budget = optionalBudget(body.budgetUsd);
   enforceMaxBudget(budget, options.maxBudgetUsd);
   const texts = (Array.isArray(f!.texts) ? f!.texts : [])
     .filter((t): t is string => typeof t === "string" && Boolean(t.trim()))
@@ -303,7 +346,7 @@ export async function createFootageEpisode(
     targetSec: Math.round(sec),
     tier: BudgetTier.catch("standard").parse(body.tier),
     aiClipRatio: 0,
-    budgetUsd: budget,
+    ...(budget !== undefined ? { budgetUsd: budget } : {}),
     voiceId: typeof body.voiceId === "string" && body.voiceId ? body.voiceId : undefined,
     autoApprove: false,
     captions: body.captions !== false,
@@ -337,8 +380,7 @@ export async function createMotionEpisode(
   for (const u of uploads) if (!(await deps.store.list(u.key)).includes(u.key)) throw new LocalizedError(msg("api.motion.uploads"));
   const sec = Number(m.sec ?? 30);
   if (!Number.isFinite(sec) || sec < MOTION.minSec || sec > MOTION.maxSec) throw new LocalizedError(msg("api.motion.sec"));
-  const budget = Number(body.budgetUsd ?? 5);
-  if (!Number.isFinite(budget) || budget <= 0) throw new LocalizedError(msg("api.budget"));
+  const budget = optionalBudget(body.budgetUsd);
   enforceMaxBudget(budget, options.maxBudgetUsd);
   const colors = (Array.isArray(m.colors) ? m.colors : [])
     .filter((c): c is string => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c))
@@ -351,7 +393,7 @@ export async function createMotionEpisode(
     targetSec: Math.round(sec),
     tier: BudgetTier.catch("standard").parse(body.tier),
     aiClipRatio: 0,
-    budgetUsd: budget,
+    ...(budget !== undefined ? { budgetUsd: budget } : {}),
     voiceId: typeof body.voiceId === "string" && body.voiceId ? body.voiceId : undefined,
     autoApprove: false,
     captions: body.captions !== false,
@@ -368,26 +410,64 @@ export async function createMotionEpisode(
 async function resolveProjectId(store: AssetStore, rawProjectId: unknown): Promise<string | undefined> {
   const projectId = typeof rawProjectId === "string" && rawProjectId ? rawProjectId : undefined;
   if (rawProjectId !== undefined && !projectId) throw new LocalizedError(msg("api.project.id"));
-  if (projectId && !await new ProjectRepo(store).get(projectId)) {
-    throw new LocalizedError(msg("err.work.projectMissing", { id: projectId }));
-  }
+  // Projesiz kimliği "proje verilmedi" demektir; sistem projesi kayıt sırasında açılır.
+  if (!projectId || projectId === INBOX_PROJECT_ID) return undefined;
+  const project = await new ProjectRepo(store).get(projectId);
+  if (!project || project.deletedAt) throw new LocalizedError(msg("err.work.projectMissing", { id: projectId }));
   return projectId;
 }
 
 /** Konudan üretilen normal bölümü doğrular, kaydeder ve istenirse senaryo aşamasını başlatır. */
+type VideoAspect = NonNullable<VideoProjectDefaults["aspect"]>;
+
+function readAspect(raw: unknown): VideoAspect | undefined {
+  if (raw === undefined) return undefined;
+  if (raw !== "16:9" && raw !== "9:16" && raw !== "1:1") throw new LocalizedError(msg("api.video.aspect"));
+  return raw;
+}
+
+const frameSize = (aspect: VideoAspect) => ({ width: aspect === "16:9" ? 1920 : 1080, height: aspect === "9:16" ? 1920 : 1080 });
+
+/**
+ * İstekte yazmayan ayarların kaynağı (plan §7.14): seri > proje > uygulama varsayılanı. Seri yalnız projenin de değer
+ * verdiği alanlarda öne geçer; proje varsayılanı yoksa videonun girdisi bugünkü gibi kalır.
+ */
+async function inheritedDefaults(deps: Pick<CreateEpisodeDeps, "store" | "repo">, projectId: string | undefined, rawSeries: unknown) {
+  const project = projectDefaults(projectId ? await new ProjectRepo(deps.store).get(projectId) : undefined);
+  const name = typeof rawSeries === "string" ? cleanSeries(rawSeries) : undefined;
+  const series = name && projectId ? summarizeSeries((await deps.repo.summaries()).episodes).find((s) => sameSeries(s.name, name))?.defaults : undefined;
+  if (!series) return { ...project, motionMode: undefined };
+  return {
+    lang: project.lang && series.lang,
+    voiceId: project.voiceId && (series.voiceId ?? project.voiceId),
+    aspect: project.aspect && series.aspect,
+    look: project.look && series.look,
+    motionMode: project.look && series.motionMode,
+    stylePack: project.stylePack && (stylePackOf(series.stylePack)?.id ?? (series.customStyleId ? STYLE_CUSTOM : project.stylePack)),
+    customStyleId: project.stylePack ? (series.customStyleId ?? (stylePackOf(series.stylePack) ? undefined : project.customStyleId)) : undefined,
+  };
+}
+
 export async function createNormalEpisode(
   deps: CreateEpisodeDeps,
   body: CreateEpisodeBody,
   options: { startRun?: boolean; maxBudgetUsd?: number } = {},
 ): Promise<CreateEpisodeResult> {
   const projectId = await resolveProjectId(deps.store, body.projectId);
+  const defaults = await inheritedDefaults(deps, projectId, body.series);
+  const askedLook = VideoLook.optional().safeParse(body.look);
+  if (!askedLook.success) throw new LocalizedError(msg("api.video.look"));
   const preset = body.videoPreset === undefined ? undefined : videoPresetOf(body.videoPreset);
   if (body.videoPreset !== undefined && !preset) throw new LocalizedError(msg("api.video.preset"));
   const providerId = typeof body.providerId === "string" && body.providerId ? body.providerId : undefined;
-  if (providerId) {
+  const fallbackProviderIds = idList(body.fallbackProviderIds);
+  if (providerId || fallbackProviderIds.length) {
     const available = typeof deps.providers === "function" ? deps.providers() : deps.providers;
-    if (!preset || !available.some((provider) => provider.id === providerId && provider.capabilities.includes("i2v"))) {
-      throw new LocalizedError(msg("api.provider.unavailable", { provider: providerId }));
+    for (const id of [...(providerId ? [providerId] : []), ...fallbackProviderIds]) {
+      // Servis yalnız hazır video şablonuyla seçilir.
+      if (!preset || !available.some((provider) => provider.id === id && provider.capabilities.includes("i2v"))) {
+        throw new LocalizedError(msg("api.provider.unavailable", { provider: id }));
+      }
     }
   }
   const parsedAgentModels = AgentModelOverrides.safeParse(body.agentModels ?? {});
@@ -396,19 +476,33 @@ export async function createNormalEpisode(
   }
   const agentModels = Object.keys(parsedAgentModels.data).length ? parsedAgentModels.data : undefined;
   const presetSettings = preset ? VIDEO_PRESETS[preset] : undefined;
-  const vertical = body.vertical !== undefined ? Boolean(body.vertical) : presetSettings?.vertical ?? false;
+  const aspect = readAspect(body.aspect ?? (body.vertical !== undefined ? (body.vertical ? "9:16" : "16:9") : presetSettings?.aspectRatio)) ?? defaults.aspect ?? "16:9";
   const captions = body.captions !== undefined ? body.captions !== false : presetSettings?.captions ?? true;
   const short = body.short !== undefined ? body.short !== false : presetSettings?.short ?? true;
   if (typeof body.topic !== "string" || !body.topic.trim()) throw new LocalizedError(msg("api.topic"));
   const minutes = Number(body.minutes ?? 3);
-  const budget = Number(body.budgetUsd ?? 20);
+  const budget = optionalBudget(body.budgetUsd);
   if (!Number.isFinite(minutes) || minutes < 0.5 || minutes > 30) throw new LocalizedError(msg("api.minutes"));
-  if (!Number.isFinite(budget) || budget <= 0) throw new LocalizedError(msg("api.budget"));
   enforceMaxBudget(budget, options.maxBudgetUsd);
-  const motionMode = NORMAL_MODES.find((m) => m === body.motionMode) ?? "animated";
-  const lang = typeof body.lang === "string" && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(body.lang) ? body.lang : "tr";
-  if (body.customStyleId !== undefined) {
-    if (typeof body.customStyleId !== "string" || !await loadCustomStyle(deps.store, body.customStyleId)) {
+  const explicitMode = NORMAL_MODES.find((m) => m === body.motionMode);
+  // Kendi stili kütüphanedeki çizgi karakterlerle kullanılamaz: istekte onlar varsa projenin kendi stili devralınmaz.
+  const banked = Boolean(body.presenter) || (Array.isArray(body.bankCast) && body.bankCast.length > 0);
+  const inheritsOwn = body.stylePack === undefined && !banked;
+  const stylePack = body.stylePack ?? (banked && defaults.customStyleId ? undefined : defaults.stylePack);
+  const customStyleId = body.customStyleId ?? (inheritsOwn ? defaults.customStyleId : undefined);
+  const selectedStyle = customStyleId || stylePack === STYLE_CUSTOM ? STYLE_CUSTOM
+    : stylePackOf(typeof stylePack === "string" ? stylePack : undefined)?.id ?? STYLE_AUTO;
+  // İstekte açıkça seçilen, gerçekçi olmayan paket: istenen görünümle çelişirse hata, yalnız projeden gelen görünümü ise geçersiz kılar.
+  const flatPick = body.stylePack !== undefined && clashesWithRealistic(selectedStyle);
+  if (flatPick && askedLook.data === "realistic") throw new LocalizedError(msg("api.video.lookStyle"));
+  const look = askedLook.data ?? (flatPick && defaults.look === "realistic" ? "animation" : defaults.look);
+  const mode = explicitMode ?? (look && look === defaults.look && !askedLook.data ? defaults.motionMode : undefined);
+  const lookInput = look ? inputForLook(look, { motionMode: mode, stylePack: selectedStyle, qa: body.qa !== false }) : undefined;
+  const motionMode = lookInput?.motionMode ?? explicitMode ?? "animated";
+  const motionBrief = readMotionBrief(body.motionBrief, motionMode !== "vector");
+  const lang = typeof body.lang === "string" && /^[a-z]{2,3}(-[A-Z]{2})?$/.test(body.lang) ? body.lang : defaults.lang ?? "tr";
+  if (customStyleId !== undefined) {
+    if (typeof customStyleId !== "string" || !await loadCustomStyle(deps.store, customStyleId)) {
       throw new LocalizedError(msg("api.style.missing"));
     }
     if (body.presenter || (Array.isArray(body.bankCast) && body.bankCast.length)) {
@@ -424,21 +518,25 @@ export async function createNormalEpisode(
     // Kart hazır değilse bölüm hiç açılmaz (kare aşamasında para harcandıktan sonra değil, şimdi bilinsin).
     for (const id of cardCharacters) await loadCardCharacter(deps.store, id);
   }
+  const sceneImages = await readSceneImages(deps.store, body.sceneImages, true);
   let input: EpisodeInput = {
     topic: body.topic.trim(),
     lang,
     targetSec: Math.round(minutes * 60),
     tier: BudgetTier.catch("standard").parse(body.tier),
     motionMode,
-    aiClipRatio: 0.2,
-    budgetUsd: budget,
+    aiClipRatio: readClipRatio(body.aiClipRatio),
+    ...(lookInput ? { look: lookInput.look } : {}),
+    ...(motionBrief ? { motionBrief } : {}),
+    ...(budget !== undefined ? { budgetUsd: budget } : {}),
     ...(providerId ? { providerId } : {}),
+    ...(fallbackProviderIds.length ? { fallbackProviderIds } : {}),
     ...(agentModels ? { agentModels } : {}),
-    voiceId: typeof body.voiceId === "string" && body.voiceId ? body.voiceId : undefined,
-    customStyleId: typeof body.customStyleId === "string" ? body.customStyleId : undefined,
+    voiceId: typeof body.voiceId === "string" ? body.voiceId || undefined : defaults.voiceId || undefined,
+    customStyleId: typeof customStyleId === "string" ? customStyleId : undefined,
     styleHint: typeof body.styleHint === "string" ? body.styleHint.trim().slice(0, 300) || undefined : undefined,
     autoApprove: false,
-    qa: body.qa !== false,
+    qa: lookInput?.qa ?? body.qa !== false,
     realism: body.realism !== false,
     sideViews: body.sideViews === true,
     ...(body.world === true && motionMode === "vector" ? { world: true } : {}),
@@ -450,12 +548,12 @@ export async function createNormalEpisode(
     short,
     lineStyle: body.lineStyle ? LineStyle.optional().catch(undefined).parse(body.lineStyle) : undefined,
     series: typeof body.series === "string" ? cleanSeries(body.series) : undefined,
-    stylePack: body.customStyleId ? STYLE_CUSTOM : (body.stylePack === STYLE_CUSTOM || stylePackOf(typeof body.stylePack === "string" ? body.stylePack : undefined) ? String(body.stylePack) : STYLE_AUTO),
-    width: vertical ? 1080 : 1920,
-    height: vertical ? 1920 : 1080,
+    stylePack: lookInput?.stylePack ?? selectedStyle,
+    ...frameSize(aspect),
     fps: 30,
     presenter: typeof body.presenter === "string" && body.presenter ? body.presenter : undefined,
     ...(cardCharacters.length ? { cardCharacters } : {}),
+    ...(sceneImages ? { sceneImages } : {}),
     bankCast: Array.isArray(body.bankCast) ? body.bankCast.filter((id): id is string => typeof id === "string" && Boolean(id)).slice(0, 5) : undefined,
   };
   input = await withBankChoice(deps.store, input);
@@ -465,7 +563,7 @@ export async function createNormalEpisode(
     state,
     {
       projectId,
-      ...(preset ? { preset, characterIds: [...(input.presenter ? [input.presenter] : []), ...(input.bankCast ?? [])], autoProject: !projectId } : {}),
+      ...(preset ? { preset, characterIds: [...(input.presenter ? [input.presenter] : []), ...(input.bankCast ?? [])] } : {}),
       stylePack: input.stylePack,
       lineStyle: input.lineStyle,
       ...(providerId ? { providerId } : {}),
@@ -484,6 +582,11 @@ export async function createEpisode(
   options: { startRun?: boolean; maxBudgetUsd?: number } = {},
 ): Promise<CreateEpisodeResult> {
   const projectId = await resolveProjectId(deps.store, body.projectId);
+  // Hareket notu ve sahne resimleri yalnız konudan yazılan videoda çekim planına gider.
+  if (body.footage || body.youtube || body.motion) {
+    readMotionBrief(body.motionBrief, false);
+    await readSceneImages(deps.store, body.sceneImages, false);
+  }
   if (body.footage !== undefined) return createFootageEpisode(deps, body, { ...options, projectId });
   if (body.youtube !== undefined) return createYoutubeEpisode(deps, body, { ...options, projectId });
   if (body.motion !== undefined) return createMotionEpisode(deps, body, { ...options, projectId });
@@ -539,8 +642,12 @@ export interface EstimateRequestBody {
   tier?: string;
   quality?: string;
   motionMode?: MotionMode;
+  look?: unknown;
+  motionBrief?: unknown;
+  aiClipRatio?: unknown;
   voiceId?: string;
   budgetUsd?: number;
+  aspect?: unknown;
   vertical?: boolean;
   qa?: boolean;
   sideViews?: boolean;
@@ -554,20 +661,83 @@ export interface EstimateRequestBody {
   characterIds?: string[];
   referenceItemIds?: string[];
   providerId?: string;
+  fallbackProviderIds?: unknown;
   agentModels?: unknown;
+  /** Karakter işi: seçilen kutular ve hazır ana resim (yoksa on bir görsel sayılır). */
+  slots?: unknown;
+  mainItemId?: unknown;
 }
 
+/** Görsel üreten işlerin (fotoğraf, karakter, oyun görseli, 3D) tahmini. Fiyat bilinmiyorsa tutar `null`dır, sıfır değil. */
 export interface PhotoEstimateResult {
-  capability: "i2i_multiref" | "t2i";
+  capability: "i2i_multiref" | "t2i" | null;
   count: number;
   providerId: string | null;
   unitUsd: number | null;
   totalUsd: number | null;
-  providers: { id: string; unitUsd: number }[];
+  priceKnown: boolean;
+  /** Denenebilecek adaylardan fiyatını bildirmeyenler: harcama sınırı bunları durdurmaz. */
+  unknownProviders: string[];
+  reason?: Text;
+  providers: { id: string; unitUsd: number | null }[];
   agentModels: AgentModelSelection;
 }
 
-/** Ücretsiz maliyet ve süre tahmini (bölüm veya fotoğraf modu). */
+const strings = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : []);
+
+/** Görsel işlerinin adet, yetenek ve politikası: üretim kodunun gönderdiği isteklerle aynı. */
+function imageWorkShape(body: EstimateRequestBody): { count: number; refCount: number; tier: BudgetTier; quality: "draft" | "standard" | "hero" } {
+  const tier = BudgetTier.catch("economy").parse(body.tier);
+  const charIds = new Set([...strings(body.characterIds), ...strings([body.characterId])]);
+  if (body.kind === "character") {
+    const slots = Array.isArray(body.slots) ? strings(body.slots) : undefined;
+    const mainItemId = typeof body.mainItemId === "string" && body.mainItemId ? body.mainItemId : undefined;
+    return { count: characterDrawCount({ ...(slots ? { slots } : {}), ...(mainItemId ? { mainItemId } : {}) }), refCount: 1, tier, quality: "standard" };
+  }
+  if (body.kind === "game-asset") {
+    return { count: Math.max(1, Math.min(64, Math.trunc(Number(body.count)) || 1)), refCount: charIds.size, tier: "economy", quality: "standard" };
+  }
+  const mode = body.mode === "variations" || body.mode === "batch" ? body.mode : "single";
+  const count = mode === "batch" ? Math.max(1, strings(body.batchPrompts).length) : mode === "variations" ? Math.max(1, Math.min(8, Number(body.count) || 1)) : 1;
+  const quality = body.quality === "hero" || body.quality === "draft" || body.quality === "standard" ? body.quality : "standard";
+  return { count, refCount: charIds.size + strings(body.referenceItemIds).length, tier, quality };
+}
+
+function estimateImageWork(body: EstimateRequestBody, ctx: EstimateContext, agentModels: AgentModelSelection): PhotoEstimateResult {
+  const { count, refCount, tier, quality } = imageWorkShape(body);
+  const capability = refCount > 0 ? "i2i_multiref" : "t2i";
+  const aspectRatio: AspectRatio | undefined = body.aspectRatio === "16:9" || body.aspectRatio === "9:16" || body.aspectRatio === "1:1" ? body.aspectRatio : undefined;
+  const providerId = typeof body.providerId === "string" && body.providerId ? body.providerId : undefined;
+  const quote = quoteRequest(
+    ctx,
+    {
+      capability,
+      quality,
+      prompt: "",
+      aspectRatio,
+      ...(providerId ? { providerId } : {}),
+      ...(refCount > 0 ? { refs: Array.from({ length: refCount }, () => ({ role: "character" as const, bytes: new Uint8Array(), mimeType: "image/png" })) } : {}),
+    },
+    { tier, useLocal: true, ...(providerId ? { allow: [providerId] } : {}) },
+    idList(body.fallbackProviderIds),
+  );
+  const top = quote.top;
+  const known = !top || priceKnown(top.adapter.price);
+  return {
+    capability,
+    count,
+    providerId: top?.adapter.id ?? null,
+    unitUsd: top && known ? top.estimateMicros / 1_000_000 : null,
+    totalUsd: top && known ? (top.estimateMicros * count) / 1_000_000 : null,
+    priceKnown: known,
+    unknownProviders: quote.unknownProviders,
+    ...(quote.reason ? { reason: quote.reason } : {}),
+    providers: quote.ranked.map(({ adapter, estimateMicros }) => ({ id: adapter.id, unitUsd: priceKnown(adapter.price) ? estimateMicros / 1_000_000 : null })),
+    agentModels,
+  };
+}
+
+/** Ücretsiz maliyet ve süre tahmini (bölüm veya görsel üreten iş). */
 export function estimateProduction(
   body: EstimateRequestBody,
   baseCtx: EstimateContext,
@@ -580,59 +750,34 @@ export function estimateProduction(
     ...baseCtx,
     models: { ...baseCtx.models, ...agentModels.data },
   };
-  if (body.kind === "photo") {
-    const mode = body.mode === "variations" || body.mode === "batch" ? body.mode : "single";
-    const batchCount = Array.isArray(body.batchPrompts) ? body.batchPrompts.filter((x) => typeof x === "string" && x.trim()).length : 0;
-    const count = mode === "batch" ? Math.max(1, batchCount) : mode === "variations" ? Math.max(1, Math.min(8, Number(body.count) || 1)) : 1;
-    const charIds = new Set([
-      ...(Array.isArray(body.characterIds) ? body.characterIds.filter((x): x is string => typeof x === "string" && x.length > 0) : []),
-      ...(typeof body.characterId === "string" && body.characterId ? [body.characterId] : []),
-    ]);
-    const refItems = Array.isArray(body.referenceItemIds) ? body.referenceItemIds.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
-    const refCount = charIds.size + refItems.length;
-    const capability = refCount > 0 ? "i2i_multiref" : "t2i";
-    const tier = BudgetTier.catch("economy").parse(body.tier);
-    const quality = body.quality === "hero" || body.quality === "draft" || body.quality === "standard" ? body.quality : "standard";
-    const aspectRatio: AspectRatio | undefined = body.aspectRatio === "16:9" || body.aspectRatio === "9:16" || body.aspectRatio === "1:1" ? body.aspectRatio : undefined;
-    const ranked = rankProviders(
-      ctx.providers,
-      {
-        capability,
-        quality,
-        aspectRatio,
-        ...(refCount > 0 ? { refs: Array.from({ length: refCount }, () => ({ role: "character" as const, bytes: new Uint8Array(), mimeType: "image/png" })) } : {}),
-      },
-      typeof body.providerId === "string" && body.providerId
-        ? { tier, useLocal: true, allow: [body.providerId] }
-        : withRouting(ctx, { capability }, { tier, useLocal: true }),
-    );
-    const top = ranked[0];
-    return {
-      capability,
-      count,
-      providerId: top?.adapter.id ?? null,
-      unitUsd: top ? top.estimateMicros / 1_000_000 : null,
-      totalUsd: top ? (top.estimateMicros * count) / 1_000_000 : null,
-      providers: ranked.map(({ adapter, estimateMicros }) => ({ id: adapter.id, unitUsd: estimateMicros / 1_000_000 })),
-      agentModels: agentModels.data,
-    };
+  if (body.kind === "photo" || body.kind === "character" || body.kind === "game-asset") return estimateImageWork(body, ctx, agentModels.data);
+  // 3D model yalnız ajan çağrısı ve yerel kod kullanır: ücretli medya yoktur.
+  if (body.kind === "model3d") {
+    return { capability: null, count: 0, providerId: null, unitUsd: 0, totalUsd: 0, priceKnown: true, unknownProviders: [], providers: [], agentModels: agentModels.data };
   }
+  const fallbackProviderIds = idList(body.fallbackProviderIds);
+  const look = VideoLook.optional().safeParse(body.look);
+  if (!look.success) throw new LocalizedError(msg("api.video.look"));
+  // Cevap her hareket seçiminin tutarını birlikte taşır; not, çizgide yok sayılır.
+  const motionBrief = readMotionBrief(body.motionBrief, true);
+  const size = frameSize(readAspect(body.aspect) ?? (body.vertical ? "9:16" : "16:9"));
   const state = createNewEpisodeState({
     topic: "tahmin",
     lang: body.lang || "tr",
     targetSec: Math.round((body.minutes || 3) * 60),
     tier: BudgetTier.catch("standard").parse(body.tier),
     motionMode: body.motionMode ?? "animated",
-    aiClipRatio: 0.2,
-    budgetUsd: body.budgetUsd || 20,
+    aiClipRatio: readClipRatio(body.aiClipRatio),
+    ...(motionBrief ? { motionBrief } : {}),
+    ...(body.budgetUsd ? { budgetUsd: body.budgetUsd } : {}),
     ...(typeof body.providerId === "string" && body.providerId ? { providerId: body.providerId } : {}),
+    ...(fallbackProviderIds.length ? { fallbackProviderIds } : {}),
     voiceId: body.voiceId || undefined,
-    qa: body.qa !== false,
+    qa: look.data === "realistic" || body.qa !== false,
     sideViews: body.sideViews === true,
     reverseViews: body.reverseViews !== false,
     setDressing: body.setDressing !== false,
-    width: body.vertical ? 1080 : 1920,
-    height: body.vertical ? 1920 : 1080,
+    ...size,
     fps: 30,
   });
   return Object.fromEntries(NORMAL_MODES.map((m) => [m, estimateEpisode(state, ctx, m)])) as Record<MotionMode, EpisodeEstimate>;
@@ -652,6 +797,7 @@ export interface EpisodeDetailResult {
   sourceRevision: string;
   costRevision: string;
   outputVersions: { main?: string; short?: string };
+  hasAuditTimeline: boolean;
   state: Omit<EpisodeState, "timeline">;
   library: LibraryCharacter[];
   job: CliJobView | null;
@@ -660,7 +806,7 @@ export interface EpisodeDetailResult {
   estimates: Record<MotionMode, EpisodeEstimate>;
   actual: { byStage: CostGroup[]; byProvider: CostGroup[] };
   progress: Progress | null;
-  status: { status: RunStatus; stage?: Stage };
+  status: { status: RunStatus; stage?: Stage; cost?: true };
   quota: { providerId: string; quota: Quota; needed: number } | null;
 }
 
@@ -711,6 +857,7 @@ export async function getEpisodeDetail(deps: EpisodeDetailDeps, id: string): Pro
       main: state.render ? exportIdentity(state.render) : undefined,
       short: state.short ? exportIdentity(state.short) : undefined,
     },
+    hasAuditTimeline: Boolean(state.timeline),
     state: studioState,
     library,
     job,
@@ -733,14 +880,17 @@ export async function deleteVideoWorksForEpisode(store: AssetStore, id: string):
     const linked = (await projects.listWorks(project.id)).filter((work) => work.kind === "video" && work.input.episodeId === id);
     for (const work of linked) await projects.deleteWork(project.id, work.id);
     // Otomatik proje yalnız bu videoyla açıldıysa, hâlâ otomatikse (kullanıcı normal projeye çevirmediyse), başka işi
-    // kalmadıysa ve galeride çıktısı yoksa silinir; yoksa foto gibi başka işlerin çıktıları da giderdi.
+    // kalmadıysa ve galeride çıktısı ya da elle eklenmiş bir bağı yoksa silinir; yoksa başka üretimler de giderdi.
     if (
       linked.some((work) => work.input.projectCreatedForEpisode === true) &&
       project.kind !== "standard" &&
+      isListedProject(project) &&
       (await projects.listWorks(project.id)).length === 0 &&
-      (await listGallery(store, { projectId: project.id })).length === 0
+      (await listGallery(store, { sourceProjectId: project.id })).length === 0 &&
+      (await readMembers(store, project.id)).added.length === 0
     ) {
-      await projects.delete(project.id);
+      // Boş proje doğrudan kaldırılır: proje silme yolu buradan yeniden çağrılmaz (bağ kilidi onda).
+      await removeEmptyProject(store, project.id);
     }
   }
 }
@@ -753,44 +903,57 @@ export interface DeleteEpisodeDeps {
   isBusy: (id: string, state: { heartbeatAt?: string }, fileStatus: string) => Promise<boolean>;
 }
 
-/** Bölümü, render klasörünü ve bağlı video işlerini temizler; çalışan iş varsa reddeder. */
-export async function deleteEpisodeById(deps: DeleteEpisodeDeps, id: string): Promise<void> {
-  assertValidEpisodeId(id);
-  let state: EpisodeState;
-  try {
-    state = await deps.repo.load(id);
-  } catch (e) {
-    // Yalnız "bölüm yok" bölümün zaten silindiği anlamına gelir; başka okuma hataları (bozuk dosya, G/Ç) iş kaydına ve projeye dokunmaz.
-    if (isLocalizedError(e) && e.text.key === "err.episode.notFound") {
-      await deleteVideoWorksForEpisode(deps.store, id).catch(() => undefined);
-      Object.assign(e, { ysHttpStatus: 404 });
-    }
-    throw e;
-  }
+/** Bölümün kilidini alır; çalışan iş varsa `api.busy`. Dönen `remove` render klasörünü, bölümü ve bağlı işleri siler. */
+async function claimEpisodeForDelete(deps: DeleteEpisodeDeps, id: string): Promise<EpisodeClaim> {
+  const state = await deps.repo.load(id);
+  const busy = () => Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
   const fileStatus = runStatusOf(state).status;
-  if (await deps.isBusy(id, state, fileStatus)) {
-    throw new LocalizedError(msg("api.busy"));
-  }
+  if (await deps.isBusy(id, state, fileStatus)) throw busy();
   // Silme boyunca bölüm kilidi tutulur: araya giren bir çalıştırma yarım silinmiş bölüme yazmasın.
   let release: (() => Promise<void>) | undefined;
   try {
     release = await acquireLock(deps.store, id);
   } catch (e) {
     const key = isLocalizedError(e) ? e.text.key : undefined;
-    if (key === "err.lock.busy" || key === "err.lock.contended") throw new LocalizedError(msg("api.busy"));
+    if (key === "err.lock.busy" || key === "err.lock.contended") throw busy();
     if (key !== "err.lock.invalid") throw e;
     // Bozuk kilit dosyası tek başına silmeyi engellemez; ama bölüm son 15 dakikada canlılık gösterdiyse çalışıyor olabilir.
-    if (fileStatus === "running") throw new LocalizedError(msg("api.busy"));
+    if (fileStatus === "running") throw busy();
   }
-  deps.forgetJob(id);
+  const unlock = async () => { await release?.().catch(() => undefined); };
+  return {
+    release: unlock,
+    remove: async () => {
+      deps.forgetJob(id);
+      try {
+        await rm(deps.workDirOf(id), { recursive: true, force: true });
+        await deleteEpisode(deps.store, id, release);
+      } catch (e) {
+        await unlock();
+        throw e;
+      }
+      await deleteVideoWorksForEpisode(deps.store, id);
+    },
+  };
+}
+
+const isMissingEpisode = (e: unknown): boolean => isLocalizedError(e) && e.text.key === "err.episode.notFound";
+
+/** Bölümü, render klasörünü ve bağlı video işlerini temizler; çalışan iş varsa reddeder. */
+export async function deleteEpisodeById(deps: DeleteEpisodeDeps, id: string): Promise<void> {
+  assertValidEpisodeId(id);
+  let claim: EpisodeClaim;
   try {
-    await rm(deps.workDirOf(id), { recursive: true, force: true });
-    await deleteEpisode(deps.store, id, release);
+    claim = await claimEpisodeForDelete(deps, id);
   } catch (e) {
-    await release?.().catch(() => undefined);
+    // Yalnız "bölüm yok" bölümün zaten silindiği anlamına gelir; başka okuma hataları (bozuk dosya, G/Ç) iş kaydına ve projeye dokunmaz.
+    if (isMissingEpisode(e)) {
+      await deleteVideoWorksForEpisode(deps.store, id).catch(() => undefined);
+      Object.assign(e as object, { ysHttpStatus: 404 });
+    }
     throw e;
   }
-  await deleteVideoWorksForEpisode(deps.store, id);
+  await claim.remove();
 }
 
 export interface DeleteWorkDeps extends DeleteEpisodeDeps {
@@ -846,9 +1009,53 @@ export async function deleteWorkById(deps: DeleteWorkDeps, projectId: string, wo
   await deps.store.delete(lockKey);
 }
 
+export interface ProjectDeleteDeps extends DeleteWorkDeps {}
+
+/** Silme penceresinin sayıları; çalışan iş ve bölümler Stüdyo işi, iş kilidi ve bölüm kilidinden okunur. */
+export async function getProjectDeleteImpact(
+  deps: Pick<DeleteWorkDeps, "store" | "repo" | "getJob">,
+  id: string,
+): Promise<ProjectDeleteImpact | null> {
+  const projects = new ProjectRepo(deps.store);
+  const works = (await Promise.all((await projects.list()).map((project) => projects.listWorks(project.id)))).flat();
+  const running = new Set<string>();
+  const locked = new Set<string>();
+  await Promise.all(works.map(async (work) => {
+    const episodeId = work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
+    // Okunamayan kilit yalnız aşaması açık işi "çalışıyor" saydırır.
+    const open = () => Boolean(work.activeStage);
+    if (deps.getJob(work.id)?.status === "running" || (episodeId && deps.getJob(episodeId)?.status === "running")) running.add(work.id);
+    if (await liveLockForKey(deps.store, `${work.projectId}/${work.id}`, `projects/${work.projectId}/works/${work.id}/lock`).catch(open)) locked.add(work.id);
+    if (episodeId && await liveLock(deps.store, episodeId).catch(open)) locked.add(work.id);
+  }));
+  const { episodes } = await deps.repo.summaries();
+  return projectDeleteImpact(deps.store, id, { runningWorkIds: running, lockedWorkIds: locked, episodes });
+}
+
+/**
+ * Stüdyo `DELETE /api/projects/[id]`, MCP `project_delete` ve `ys project delete` için ortak silme. Kip zorunludur;
+ * eksikse hiçbir şey okunmadan reddedilir. Çalışan iş iki kipte de engeldir.
+ */
+export async function deleteProjectById(deps: ProjectDeleteDeps, id: string, mode: unknown): Promise<ProjectDeleteResult> {
+  if (!isProjectDeleteMode(mode)) throw Object.assign(new LocalizedError(msg("err.project.deleteMode")), { ysHttpStatus: 400 });
+  if ((await getProjectDeleteImpact(deps, id))?.hasRunningWork) throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  return deleteProject(deps.store, id, mode, {
+    claimEpisode: async (episodeId) => {
+      try {
+        return await claimEpisodeForDelete(deps, episodeId);
+      } catch (e) {
+        if (!isMissingEpisode(e)) throw e;
+        // Bölüm zaten silinmiş: geriye yalnız iş kaydı kalır, onu da proje silme kaldırır.
+        return { remove: async () => undefined, release: async () => undefined };
+      }
+    },
+  });
+}
+
 export type EpisodeAction =
   | { type: "generate-script" }
-  | { type: "rewrite-script" }
+  | { type: "rewrite-script"; note?: unknown }
+  | { type: "set-lang"; lang: unknown }
   | { type: "edit-narration"; sceneId: string; narration: string; fingerprint?: string }
   | { type: "undo-narration-edit"; editId: string; fingerprint: string }
   | { type: "approve-script" }
@@ -856,18 +1063,26 @@ export type EpisodeAction =
   | { type: "select"; entityId: string; index: number }
   | { type: "regenerate-concept" }
   | { type: "preview" }
-  | { type: "set-motion"; motionMode: MotionMode; aiClipRatio?: number }
+  | { type: "motion-trial" }
+  | { type: "set-motion"; motionMode: MotionMode; aiClipRatio?: number; motionBrief?: string }
+  | { type: "set-shot-motion"; shotIds: string[]; moving: boolean }
   | { type: "approve-concept" }
   | { type: "approve-preview" }
+  | { type: "accept-weak"; id: string }
+  | { type: "revoice"; sceneId: string }
+  | { type: "approve-cost"; usd?: unknown }
   | { type: "change-voice"; voiceId: string }
-  | { type: "redraw"; shotIds: string[] }
+  | { type: "copy-voice"; voiceId: string; projectId?: string }
+  | { type: "redraw"; shotIds: string[]; note?: string }
   | { type: "replan"; shotIds: string[]; note: string }
-  | { type: "resume" }
+  | { type: "resume"; providerId?: unknown; agentModels?: unknown }
   | { type: "audit-render"; target?: "main" | "short" }
   | { type: "audit-voice" }
   | { type: "compare-style" }
   | { type: "use-archive"; shotId: string; candidateId: string }
   | { type: "remove-archive"; shotId: string }
+  | { type: "use-image"; shotId: string; itemId: string }
+  | { type: "remove-image"; shotId: string }
   | { type: "accept-asset"; key: string }
   | { type: "reject-asset"; key: string; note?: string }
   | { type: "set-realism"; enabled: boolean }
@@ -876,7 +1091,9 @@ export type EpisodeAction =
   | { type: "set-world"; enabled: boolean }
   | { type: "set-music"; enabled: boolean }
   | { type: "set-short"; enabled: boolean }
-  | { type: "reuse-character"; castId: string; key: string }
+  | { type: "reuse-character"; castId: string; key?: string; characterId?: string }
+  | { type: "redraw-cast"; castId: string; note?: unknown }
+  | { type: "add-cast"; kind: unknown; name?: unknown; description?: unknown; key?: unknown; characterId?: unknown }
   | { type: "set-series"; series?: string }
   | { type: "edit-footage"; plan: unknown }
   | { type: "remake-film"; note: unknown }
@@ -889,6 +1106,43 @@ export interface EpisodeActionDeps {
   isBusy: (id: string, state: { heartbeatAt?: string }, fileStatus: string) => Promise<boolean>;
   startJob: (episodeId: string, label: string, args: string[]) => Promise<unknown>;
   cancelJob: (episodeId: string) => void;
+  /** Yalnız "başka servisle devam" seçimini doğrulamak için; verilmezse servis seçilemez. */
+  providers?: readonly ProviderAdapter[] | (() => readonly ProviderAdapter[]);
+}
+
+/**
+ * "Başka modelle dene": sürdürmeden önce işin kendi seçimini değiştirir. Yazı modeli rol bazında eklenir; servis
+ * yalnız klip çizebilen bir servis olabilir (bölümde işe özel servisi klip aşaması okur).
+ */
+export async function applyModelChoice(
+  deps: Pick<EpisodeActionDeps, "repo" | "providers">,
+  id: string,
+  choice: { providerId?: unknown; agentModels?: unknown },
+): Promise<void> {
+  const providerId = typeof choice.providerId === "string" && choice.providerId ? choice.providerId : undefined;
+  const parsed = AgentModelOverrides.safeParse(choice.agentModels ?? {});
+  if (!parsed.success) {
+    throw new LocalizedError(msg("api.agentModel.invalid", { agent: String(parsed.error.issues[0]?.path[0] ?? "?") }));
+  }
+  const changesModels = Object.keys(parsed.data).length > 0;
+  if (providerId) {
+    const available = typeof deps.providers === "function" ? deps.providers() : deps.providers ?? [];
+    if (!available.some((provider) => provider.id === providerId && provider.capabilities.includes("i2v"))) {
+      throw new LocalizedError(msg("api.provider.unavailable", { provider: providerId }));
+    }
+  }
+  if (!providerId && !changesModels) return;
+  await deps.repo.update(id, (state) => {
+    if (providerId) state.input.providerId = providerId;
+    if (changesModels) state.input.agentModels = { ...state.input.agentModels, ...parsed.data };
+  });
+}
+
+/** Kimlik kartlı karakteri kadroya atanacak biçimde okur; ön görünüşü olmayan kart reddedilir. */
+async function castCard(store: AssetStore, characterId: string): Promise<CastCard> {
+  const { id, name, description, distinctive, images } = await loadCardCharacter(store, characterId);
+  const front = images[0]!;
+  return { id, name, description, distinctive, front: { key: front.key, mimeType: front.mimeType } };
 }
 
 /** Stüdyo ve diğer istemcilerden gelen bölüm kararlarını ve iş başlatmalarını tek yerden yürütür. */
@@ -910,8 +1164,16 @@ export async function dispatchEpisodeAction(
       await deps.startJob(id, "job.script", ["episode", "run", id, "--until", "script"]);
       break;
     case "rewrite-script":
+      // Not durumda saklanır (CLI argümanında değil): iş düşse de "Devam et" aynı notla sürer.
+      if (action.note !== undefined) await episodes.update(id, (s) => setScriptNote(s, action.note));
       await deps.startJob(id, "job.rewriteScript", ["episode", "rewrite-script", id]);
       break;
+    case "set-lang": {
+      let changed = false;
+      await episodes.update(id, (s) => { changed = setLang(s, action.lang); });
+      if (changed) await deps.startJob(id, "job.script", ["episode", "run", id, "--until", "script"]);
+      break;
+    }
     case "edit-narration":
       await saveNarrationEdit({ id, store: deps.store, repo: episodes, sceneId: action.sceneId, narration: action.narration, fingerprint: action.fingerprint });
       break;
@@ -943,9 +1205,23 @@ export async function dispatchEpisodeAction(
     case "preview":
       await deps.startJob(id, "job.preview", ["episode", "preview", id]);
       break;
-    case "set-motion":
+    case "motion-trial":
+      await deps.startJob(id, "job.preview", ["episode", "preview", id, "--trial"]);
+      break;
+    case "set-motion": {
       if (!MOTION_MODES.includes(action.motionMode)) throw new LocalizedError(msg("api.badMotion"));
-      await episodes.update(id, (s) => setMotion(s, action.motionMode, action.aiClipRatio));
+      let asked = false;
+      await episodes.update(id, (s) => {
+        asked = s.waitingFor === "cost";
+        setMotion(s, action.motionMode, action.aiClipRatio, action.motionBrief);
+      });
+      // Tutar sorusu eski seçime göreydi: iş yeniden çalışır ve ücretli çağrı yapmadan güncel tutarla sorar.
+      if (asked) await deps.startJob(id, "job.produce", ["episode", "run", id]);
+      break;
+    }
+    case "set-shot-motion":
+      await episodes.update(id, (s) => setShotMotion(s, action.shotIds, action.moving));
+      await deps.startJob(id, "job.produce", ["episode", "run", id]);
       break;
     case "approve-concept":
       await episodes.update(id, (s) => approve(s, "concept"));
@@ -955,11 +1231,26 @@ export async function dispatchEpisodeAction(
       await episodes.update(id, (s) => approve(s, "preview"));
       await deps.startJob(id, "job.render", ["episode", "run", id]);
       break;
+    case "accept-weak":
+      await episodes.update(id, (s) => acceptWeak(s, action.id));
+      break;
+    case "revoice":
+      await episodes.update(id, (s) => revoiceScene(s, action.sceneId));
+      await deps.startJob(id, "job.produce", ["episode", "run", id]);
+      break;
     case "change-voice":
       await episodes.update(id, (s) => changeVoice(s, action.voiceId));
       break;
+    case "copy-voice": {
+      const copy = voiceCopy(await episodes.load(id), action.voiceId);
+      const projectId = await resolveProjectId(deps.store, action.projectId);
+      // Araştırma defteri bölüm başınadır: kopya senaryoyla birlikte kaynaklarını ve iddia kararlarını da taşır.
+      await putJson(deps.store, researchKey(copy.id), await loadResearch(deps.store, id));
+      await persistAndStartEpisode(deps, copy, { projectId, stylePack: copy.input.stylePack, lineStyle: copy.input.lineStyle }, "job.produce", ["episode", "run", copy.id]);
+      return { ok: true, ids: [copy.id] };
+    }
     case "redraw":
-      await episodes.update(id, (s) => redrawShots(s, action.shotIds));
+      await episodes.update(id, (s) => redrawShots(s, action.shotIds, action.note));
       await deps.startJob(id, "job.redraw", ["episode", "run", id]);
       break;
     case "replan":
@@ -983,11 +1274,32 @@ export async function dispatchEpisodeAction(
       const release = await acquireLock(deps.store, id);
       try {
         const s = await episodes.load(id);
-        await reuseCharacter(deps.store, s, action.castId, action.key);
+        if (action.characterId) useCard(s, action.castId, await castCard(deps.store, action.characterId));
+        else await reuseCharacter(deps.store, s, action.castId, String(action.key));
         await episodes.save(s);
       } finally {
         await release();
       }
+      break;
+    }
+    case "redraw-cast":
+    case "add-cast": {
+      let draw = true;
+      const release = await acquireLock(deps.store, id);
+      try {
+        const s = await episodes.load(id);
+        if (action.type === "redraw-cast") await redrawCast(deps.store, s, action.castId, action.note);
+        else {
+          const input: NewCast = action.kind === "character"
+            ? { kind: "character", key: action.key, ...(typeof action.characterId === "string" ? { card: await castCard(deps.store, action.characterId) } : {}) }
+            : { kind: action.kind as CastAddKind, name: action.name, description: action.description };
+          draw = await addCast(deps.store, s, input);
+        }
+        await episodes.save(s);
+      } finally {
+        await release();
+      }
+      if (draw) await deps.startJob(id, "job.concept", ["episode", "run", id, "--until", "concept"]);
       break;
     }
     case "set-series":
@@ -1011,7 +1323,16 @@ export async function dispatchEpisodeAction(
     case "set-short":
       await episodes.update(id, (s) => setShort(s, action.enabled === true));
       break;
+    case "approve-cost": {
+      let retry: string[] = [];
+      await episodes.update(id, (s) => {
+        retry = approveCost(s, typeof action.usd === "number" ? action.usd : undefined);
+      });
+      await deps.startJob(id, "job.resume", retry);
+      break;
+    }
     case "resume":
+      await applyModelChoice(deps, id, action);
       await deps.startJob(id, "job.resume", ["episode", "run", id]);
       break;
     case "use-archive":
@@ -1028,6 +1349,15 @@ export async function dispatchEpisodeAction(
       }
       break;
     }
+    case "use-image": {
+      const { input } = await episodes.load(id);
+      const image = await loadShotImage(deps.store, action.itemId, input);
+      await episodes.update(id, (s) => setShotImage(s, action.shotId, image));
+      break;
+    }
+    case "remove-image":
+      await episodes.update(id, (s) => setShotImage(s, action.shotId));
+      break;
     case "audit-render": {
       const state = await episodes.load(id);
       if (action.target !== undefined && action.target !== "main" && action.target !== "short") {
@@ -1090,7 +1420,7 @@ export interface ApproveEpisodeResult {
   ok: true;
   episodeId: string;
   approvals: Partial<Record<Gate, string>>;
-  waitingFor: Gate | null;
+  waitingFor: Gate | "cost" | null;
   selected?: Record<string, { key: string; mimeType: string }>;
   job?: unknown;
 }
@@ -1258,7 +1588,7 @@ function collectEpisodeImageKeys(state: EpisodeState): Set<string> {
     for (const ref of list) keys.add(ref.key);
   }
   for (const previewKey of Object.values(state.figurePreviews ?? {})) keys.add(previewKey);
-  for (const arch of Object.values(state.archives ?? {})) keys.add(arch.key);
+  for (const image of [...Object.values(state.archives ?? {}), ...Object.values(state.shotImages ?? {})]) keys.add(image.key);
   return keys;
 }
 
@@ -1282,7 +1612,7 @@ function resolveKeyFromKind(state: EpisodeState, params: GetEpisodeImageParams):
     case "still":
       return params.shotId ? state.stills?.[params.shotId]?.key : Object.values(state.stills ?? {})[0]?.key;
     case "keyframe":
-      return params.shotId ? state.keyframes?.[params.shotId]?.key : Object.values(state.keyframes ?? {})[0]?.key;
+      return params.shotId ? (state.shotImages?.[params.shotId] ?? state.keyframes?.[params.shotId])?.key : Object.values(state.keyframes ?? {})[0]?.key;
     case "preview": {
       const idx = params.index ?? 0;
       return idx >= 0 ? state.concept?.previews?.[idx]?.key : undefined;

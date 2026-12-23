@@ -1,6 +1,6 @@
 # Archive image inserts
 
-Studio's Shots tab can search real image collections, select an image for one shot, inspect its source page and restore the original shot. The original generated image, vector plan and clip remain available. These are explicit editorial choices; archive search does not automatically replace an episode's style or decide whether an image proves the narration.
+On the Studio's **Preview** stop, *Use another picture* can search real image collections, select an image for one shot, inspect its source page and restore the original shot. The original generated image, vector plan and clip remain available. These are explicit editorial choices; archive search does not automatically replace an episode's style or decide whether an image proves the narration.
 
 ## Collection adapters
 
@@ -30,7 +30,7 @@ Explicit redraw removes the selected shot's archive override; scene replanning r
 
 The successful main render freezes its actual archive sources into `state.render.archiveSources` and writes `<episode-id>.sources.json` next to the MP4. Pending edits do not rewrite the credits for the video already on disk. The packaging stage appends deduplicated source titles, creators, dates and source-page links to the description without asking a model to reconstruct them.
 
-The overview displays sources used in the successful main export and offers a JSON download through `/api/episodes/<id>/sources`. Reference-only research images and unselected search results are not credited as footage. The source register describes provenance; search relevance and factual editorial fit still require review.
+The video's **Details** view (under *Details and log*) shows the sources used in the successful main export and offers a JSON download through `/api/episodes/<id>/sources`. Reference-only research images and unselected search results are not credited as footage. The source register describes provenance; search relevance and factual editorial fit still require review.
 
 ## Verification fixture
 

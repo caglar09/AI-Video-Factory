@@ -1,7 +1,6 @@
 // İstemci bileşeni testleri için ortak yardımcılar: gerçekçi bölüm durumu, tahmin, API yanıtı ve dil sağlayıcısı.
 import type { EpisodeEstimate, EpisodeInput, EpisodeState, EstimateRow, MotionMode } from "@ys/pipeline/light";
 import { newEpisodeState } from "@ys/pipeline/light";
-import { taskOfRole, type AgentRole } from "@ys/core";
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { vi } from "vitest";
@@ -10,8 +9,6 @@ import type { EpisodeResponse } from "../../src/lib/types.ts";
 import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 
 export const tr = translator("tr");
-/** Model seçicinin ajan etiketi: ham rol adı yerine görevin düz adı. */
-export const agentLabel = (role: AgentRole, withRole = false) => tr("modelPicker.agent", { role: withRole ? tr(`models.role.${role}` as never).split(":")[0]!.trim() : tr(`task.${taskOfRole(role).id}.name` as never) });
 export const en = translator("en");
 export const fmtTr = formatters("tr");
 export const fmtEn = formatters("en");
@@ -61,8 +58,12 @@ export function makeEstimate(mode: MotionMode, over: Partial<EpisodeEstimate> = 
     totalSeconds: rows.reduce((n, r) => n + r.seconds, 0),
     remainingUsd: 1.5,
     remainingSeconds: 200,
+    priceKnown: true,
+    unknownProviders: [],
+    remainingMediaUsd: 0,
     warnings: [],
     ...over,
+    usd: over.usd !== undefined ? over.usd : (over.totalUsd ?? rows.reduce((n, r) => n + r.costUsd, 0)),
   };
 }
 
@@ -97,3 +98,7 @@ export const okAct = () => vi.fn(async (_action: Record<string, unknown>) => tru
 /** Basit JSON yanıtı. */
 export const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+/** Karakter kimlik kartı (sunucunun gönderdiği biçimde); "ready" varsayılanı ön, yan ve arka görünüşlüdür. */
+export const identityCard = (status: "draft" | "ready", views: { front?: string; side?: string; back?: string } = status === "ready" ? { front: "f", side: "s", back: "b" } : {}) =>
+  ({ id: "card", characterId: "c", views, expressions: [], poses: [], status, createdAt: "2026-12-01T00:00:00.000Z", updatedAt: "2026-12-01T00:00:00.000Z" });

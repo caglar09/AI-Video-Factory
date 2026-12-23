@@ -37,21 +37,21 @@ The skills live in the source repository (`skills/`) and change with the code, s
 
 | Product | Entry point in Studio | CLI start |
 |---|---|---|
-| Episode from a topic (vector, still, mixed, animated; 16:9 or 9:16) | Create → Video → *Video from a topic* | `episode new --topic` |
-| Short from the user's own videos and images (1080×1920, 15–180 s) | Create → Video → *Short from your footage* | `episode new --footage` |
-| Shorts found inside a YouTube video (analysis, then Shorts) | Create → Video → *From YouTube* | `episode new --youtube` |
-| Motion-graphics film (no people, no drawings; kinetic type, charts, diagrams, 3D object) | Create → Video → *Motion-graphics film* | `episode new --film` |
-| Photo (single, variations, batch) | Create → Photo | `photo new` |
-| Character realistic look (front/side/back, 4 expressions, 4 poses; code name identity card) | Characters page → New character, then generate on the character's page | `character create/new` |
-| Game assets (1–30 icons/items/tiles/UI, transparent PNG, atlas) | Create → Game asset | `game-asset new` |
-| 3D model (primitive recipe to GLB, rotatable preview) | Create → 3D model | `model3d new` |
+| Episode from a topic (vector, still, mixed, animated; 16:9 or 9:16) | Studio `/?tool=video`, start from *A topic* | `episode new --topic` |
+| Short from the user's own videos and images (1080×1920, 15–180 s) | Studio `/?tool=video`, start from *My own footage* | `episode new --footage` |
+| Shorts found inside a YouTube video (analysis, then Shorts) | Studio `/?tool=video`, start from *A YouTube video* | `episode new --youtube` |
+| Motion-graphics film (no people, no drawings; kinetic type, charts, diagrams, 3D object) | Studio `/?tool=video`, start from *Text and graphics* | `episode new --film` |
+| Photo (single, variations, batch) | Studio `/?tool=photo` | `photo new` |
+| Character realistic look (front/side/back, 4 expressions, 4 poses; code name identity card) | Characters page → *New character* (Studio `/?tool=character`), looks on the character's page | `character create/new` |
+| Game assets (1–30 icons/items/tiles/UI, transparent PNG, atlas) | Studio `/?tool=game-asset` | `game-asset new` |
+| 3D model (primitive recipe to GLB, rotatable preview) | Studio `/?tool=model3d` | `model3d new` |
 | Character bank (reusable drawn presenters/mascots for vector video) | Characters page | `bank add` |
 
 Every episode also yields: `.srt` subtitles, a 1280×720 thumbnail, a YouTube package text file (title, description with chapters, tags), and, from a horizontal video, a 9:16 Short.
 
 ## The core model
 
-- **Episode** = one video production, stored under `episodes/<id>`; rendered files under `.data/episodes/<id>/`. IDs are printed by `episode new`, shown in the Studio URL `/episodes/<id>` and on cards.
+- **Episode** = one video production, stored under `episodes/<id>`; rendered files under `.data/episodes/<id>/`. IDs are printed by `episode new`, shown in the Studio URL `/videos/<id>` and on cards.
 - **Work** = a Media Studio production record (photo, character, game-asset, model3d, video link) inside a **Project**. A video "work" just links an episode to a project.
 - **Stages** of a video, in order: style → story → script → (approval) → cast → concept → (approval) → voice → shots → keyframes → clips → timeline → (preview approval) → render → package → short → review. Each stage is idempotent and saves after every sub-step, so rerunning resumes where it stopped.
 - **Approval gates**: *script* (before cast), *concept* (before voice), *preview* (before render). Studio always waits at them. CLI waits only with `--manual`, except the preview gate always waits while any scene scores below 8/10 on the draft review. **Never approve a gate on the user's behalf unless they told you to.** Approving moves to the next, often paid, step.

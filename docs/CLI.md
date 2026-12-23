@@ -14,6 +14,12 @@ pnpm ys cost --episode <id>
 pnpm ys plan --cap i2v --duration 5         # provider ranking without spending money
 pnpm ys version
 ```
+`--budget` is optional. Without it a paid step stops with `waitingFor: "cost"` before a priced service is called; approve once with
+`pnpm ys episode approve-cost <id>` (works: `pnpm ys photo|character|game-asset approve-cost <project> <work>`), then run again. The
+approved ceiling is 1.25× the estimate; you are asked again before going over it. Services that do not report prices are never stopped;
+their calls are listed as "price not reported" (`null` amount with `priceKnown: false` in JSON output), never as $0.
+`ys image`, `ys video` and `ys tts` have nobody to ask: pass `--budget <USD>`, or `--episode <id>` to use that episode's limit or approval. An episode with a motion note asks for its clips on their own, so `ys video --episode <id>` needs that clip approval or `--budget`.
+
 
 Replace `<id>` with the ID printed by `episode new`. The creation command saves the episode settings;
 `episode run` starts production and uses your configured Claude account and media providers.
@@ -36,11 +42,44 @@ approval; inspect its findings before continuing.
 After an error, repeat `episode run <id>` to resume saved progress. Use `--from <stage>` only when you
 intend to regenerate that stage and its downstream results; generation can incur new costs.
 
+### Cast stop
+
+```sh
+pnpm ys episode redraw-cast <id> c1 [--note "younger, wider hat"]        # only that person, place or thing
+pnpm ys episode add-cast <id> person --name "Nadia" --desc "..."         # or place / thing
+pnpm ys episode add-cast <id> character --character <card id or key>     # a saved character, not drawn again
+pnpm ys episode preview <id> --trial                                     # one short test clip
+```
+
+These work before the concept is approved. A new member is added to the cast and the director must show it in at least one
+shot. `--trial` may be paid and waits for cost approval above the approved amount.
+
+### Fixing shots
+
+```sh
+pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3                       # new pictures for these shots
+pnpm ys episode redraw <id> --shots s1-sh1 --note "a darker sky"       # animated, mixed and still episodes; up to 300 characters
+pnpm ys episode redraw <id> --shots s1-sh1 --moving on                 # or off: no redraw, only the clip changes
+```
+
+The command applies the change and runs the episode on, so new pictures and clips can cost money; a clip above the approved
+amount waits for `approve-cost`. `--note` and `--moving` cannot be combined. For vector episodes a note re-plans whole scenes
+(Studio or MCP `episode_replan`).
+
 ## Episode options
 
 Useful options for `episode new`:
 
 - `--motion animated|mixed|still|vector`
+- `--look animation|drawing|realistic`: fills the motion mode, style and frame check for you. `animation` moves the key
+  moments (`mixed`), `drawing` is the vector mode, `realistic` moves every shot, starts from the photoreal style and
+  keeps the frame check on. An explicit `--motion` wins; `realistic` refuses a style pack that is not photoreal, and
+  `animation` with a photoreal pack becomes `realistic`.
+- `--motion-brief "only the journey scenes move"`: up to 300 characters, not for vector, film, footage or YouTube
+  episodes. The director picks the moving shots from it; `--motion still` keeps every shot still whatever it says.
+  Without `--budget` the clips are asked separately, after the shots are known and before the first paid clip.
+- `--scene-image <gallery id>[=note]`: make a gallery picture a scene (repeat for up to 6; topic videos only). Each one
+  fills at least one shot as it is, not animated and at no cost; the note says where it should appear.
 - `--style-pack auto|custom|<pack>` (list: `pnpm ys styles`)
 - `--line outline|flat|sketch|ink` (default: the pack's line style)
 - `--manual`: stop at the approval gates. Without it the gates are approved automatically, except the render gate while a scene is below the draft review's 8 bar (`pnpm ys episode show <id>` lists those scenes; `pnpm ys episode approve <id> preview` renders anyway).
@@ -67,19 +106,19 @@ pnpm ys episode new --footage trip.mp4 --footage beach.mov --footage sunrise.jpg
 - `--overlay "text"` (repeatable): your on-screen texts, used verbatim; the editor adds a hook and a call to action itself.
 - `--no-narration`: no AI voice-over; the footage, its own sound and the texts carry the Short.
 - `--no-transcribe`: do not transcribe the speech in your videos; without it the editor only sees frames and kept speech gets no captions. Transcription uses a local whisper.cpp when `YS_WHISPER` (the `whisper-cli` path) and `YS_WHISPER_MODEL` (a ggml model) are set, free, otherwise ElevenLabs Scribe (about $0.40 per hour of audio, needs `ELEVENLABS_API_KEY`).
-- `--no-captions`, `--voice`, `--lang`, `--budget` (default 5) and `--manual` work as for other episodes.
+- `--no-captions`, `--voice`, `--lang`, `--budget` (optional) and `--manual` work as for other episodes.
 
 The stages are: scan (frames and transcript), edit (the `footage-editor` agent picks the parts, the crop and whether
 each part's own sound plays, writes the narration and on-screen texts; the script gate stops here with `--manual`),
 voice, timing (each beat fits its narration and the target), cut (FFmpeg, 9:16, cropped around the subject or shown
 whole over a blurred copy), timeline (captions, texts, the original sound, music and sound effects), preview gate and
 render. Where narration plays over a part, its own speech drops to a quiet ambience so the two never talk over each
-other. In the Studio, choose **New episode → Short from your footage**; files upload as you pick them (up to 1 GB each,
-`YS_FOOTAGE_MAX_MB` changes it). The Script tab then shows the edit (each beat's parts with a frame, range, framing and
+other. In the Studio, open the Video tool (`/?tool=video`) and choose **My own footage**; files upload as you pick them (up to 1 GB each,
+`YS_FOOTAGE_MAX_MB` changes it). The **Edit** stop then shows the edit (each beat's parts with a frame, range, framing and
 sound, the narration to edit, the on-screen texts). Before approving you can rearrange, add or remove beats, parts and texts,
 change a part's source, range, crop focus, framing and sound, a beat's music mood and narration, then *Save the edit*;
 approving it cuts (each new part's vertical crop is checked against its source by a cheap vision agent and the focus
-fixed if it cut the subject; `--no-qa` turns the check off) and builds the preview, and the Shots tab plays it
+fixed if it cut the subject; `--no-qa` turns the check off) and builds the preview, and the **Preview** stop plays it
 before you approve the render. The cover image is the rendered Short's frame where the hook is fully on screen.
 
 ## Shorts from a YouTube video
@@ -110,8 +149,8 @@ the finished windows. `episode show` prints the report: scenes, cut suggestions 
 
 `episode shorts <id> --candidates c1,c3` turns candidates into footage Short episodes (1080×1920, original speech as
 captions, the hook as an on-screen text) and produces them right away; `--review` opens them at the script gate so the
-cut can be changed in the Studio first, `--no-music` leaves the music out. In the Studio: **New episode → From YouTube**,
-then the episode's **Analysis** tab shows the report and makes Shorts from the candidates you tick.
+cut can be changed in the Studio first, `--no-music` leaves the music out. In the Studio: the Video tool's **A YouTube video** source,
+then the video's **Analysis** stop shows the report and **Pick the Shorts** makes Shorts from the candidates you tick.
 
 ## Motion-graphics films
 
@@ -131,7 +170,7 @@ pnpm ys episode show <id>
   With it (`--voice <id>` picks the voice), each scene gets a sentence, scenes stretch on the beat to fit the voice and
   captions are burned in.
 
-The `motion-director` agent (one call, model on the Studio's Models page) writes a rhythm sheet (hook, build, stop,
+The `motion-director` agent (one call, model under Studio → Settings → Task models) writes a rhythm sheet (hook, build, stop,
 peak, resolve, in bars with an energy level) and scenes measured in beats, each in one language: kinetic type (slam,
 mask rise, word by word, chapter counter, a highlight pill), data (bars from zero, a line that draws to its point, a
 counter), a system diagram (nodes, edges drawing on, packets travelling on the beat), cards (a grid or a full-frame
@@ -144,13 +183,13 @@ film checklist (elements the scene lists are on screen; no text cut, overlapping
 written; one focal point; a balanced composition) and the code scores it like the draft review: a scene passes at 8.
 Without narration the scenes below the bar go back to the director once with the findings, and the revised film is kept
 only if it checks better; with narration (scene lengths follow the voice) the check only holds the render for your
-approval. The frames are the Shots tab's previews; `--no-qa` skips the check.
-`episode show` prints the rhythm sheet, the scenes and any remaining check findings. In the Studio: **New episode →
-Motion-graphics film**; the Script tab shows the treatment and **Remake with a note** sends a note to the director.
+approval. The frames are the **Preview** stop's previews; `--no-qa` skips the check.
+`episode show` prints the rhythm sheet, the scenes and any remaining check findings. In the Studio: the Video tool's
+**Text and graphics** source; the **Script** stop shows the treatment and **Rewrite with the note** sends a note to the director.
 
 ## Agents through ACP
 
-Every agent normally runs on Claude through the Agent SDK. On the Studio's **Models** page you can also add an
+Every agent normally runs on Claude through the Agent SDK. Under Studio → **Settings → Connections** you can also add an
 [Agent Client Protocol](https://agentclientprotocol.com) agent: **Add Antigravity (agy)** sets up `agy acp`, or give
 another ACP agent's command and arguments. A command other than the ready-made ones runs only if its full command line,
 arguments included, is listed in `YS_ACP_COMMANDS` (separated by semicolons, e.g.

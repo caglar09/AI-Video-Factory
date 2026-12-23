@@ -1,13 +1,55 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { failurePrompts, safeFailureMessage, safeFailureRaw } from "@ys/core/failure-context";
 import { createHash, randomBytes } from "node:crypto";
-import { errorText, formatUsd, LocalizedError, msg, type Capability, type Micros, type Msg, type Text, type WordTiming } from "@ys/core";
+import {
+  errorText,
+  failureDiagnostic,
+  safeErrorText,
+  sanitizeWorkText,
+  trText,
+  type FailureDiagnostic,
+  formatUsd,
+  spendLabel,
+  LocalizedError,
+  msg,
+  type Capability,
+  type Micros,
+  type Msg,
+  type Text,
+  type WordTiming,
+} from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
 import type { CostLedger } from "./ledger.ts";
-import { billing } from "./pricing.ts";
-import { HealthTracker, rankProviders, type RankedProvider, type RoutePolicy } from "./router.ts";
+import { billing, priceKnown } from "./pricing.ts";
+import { billingOfAdapter, HealthTracker, noCandidateReason, noCandidateText, paidFallbackBlocked, rankProviders, taskNameOf, withJobFallbacks, type RankedProvider, type RouteChoice, type RoutePolicy } from "./router.ts";
 import { ContentRejectedError, SubmittedJobError, type GenerationRequest, type ProviderAdapter, type Quota } from "./types.ts";
 
 export class NoProviderError extends LocalizedError {}
 export class BudgetExceededError extends LocalizedError {}
+
+/**
+ * Fiyatı bilinen ücretli bir çağrı sırada ama harcama sınırı ya da onayı yok (ya da onaylanan tavan aşılacak).
+ * Sağlayıcı ÇAĞRILMADI; iş kullanıcıya sorup bekler. Bu hata yakalanıp yutulmamalı.
+ */
+export class CostApprovalRequiredError extends LocalizedError {
+  constructor(
+    readonly providerId: string,
+    readonly capability: Capability,
+    readonly estimateMicros: Micros,
+    /** Bu işte şimdiye kadar harcanan (süren çağrılar dahil). */
+    readonly spentMicros: Micros,
+    /** Aşılacak onay tavanı; hiç onay yoksa undefined. */
+    readonly capMicros?: Micros,
+    /** Bu isteğin adayları arasında fiyat bildirmeyenler: onay tavanı onları durduramaz. */
+    readonly unknownProviders: readonly string[] = [],
+  ) {
+    super(
+      capMicros === undefined
+        ? msg("gw.costApproval", { provider: providerId, usd: formatUsd(estimateMicros) })
+        : msg("gw.costCeiling", { provider: providerId, usd: formatUsd(estimateMicros), cap: formatUsd(capMicros) }),
+    );
+  }
+}
 
 type Failure = { providerId: string; error: unknown };
 
@@ -18,8 +60,9 @@ function failureList(failures: Failure[], join: "gw.join.pipe" | "gw.join.semi")
 }
 
 export class AllProvidersFailedError extends LocalizedError {
-  constructor(readonly failures: Failure[]) {
-    super(msg("gw.allFailed", { list: failureList(failures, "gw.join.pipe") }));
+  constructor(readonly failures: Failure[], paidFallbackOffTask?: string) {
+    const list = failureList(failures, "gw.join.pipe");
+    super(paidFallbackOffTask ? msg("gw.allFailed.paidOff", { task: paidFallbackOffTask, list }) : msg("gw.allFailed", { list }));
   }
 }
 
@@ -36,21 +79,42 @@ export interface GeneratedAsset {
   words?: WordTiming[];
   costMicros: Micros;
   cacheHit: boolean;
+  /** Servis fiyat bildirmiyor: `costMicros` 0'dır ama "ücretsiz" demek değildir. */
+  priceKnown?: false;
 }
 
-export type GatewayEvent =
+type AttemptMetadata = {
+  model?: string;
+  billing?: "free" | "subscription" | "paid" | "unknown";
+  fallbackTo?: string;
+  priceKnown?: boolean;
+  costMicros?: Micros;
+};
+
+export const gatewayAttemptObserver = new AsyncLocalStorage<(event: GatewayEvent) => void>();
+
+export type GatewayEvent = AttemptMetadata & (
   | { type: "cache_hit"; providerId: string; capability: Capability; stage?: string; refId?: string }
-  | { type: "attempt"; providerId: string; capability: Capability; estimateMicros: Micros; stage?: string; refId?: string; attempt: number; total: number }
-  | { type: "success"; providerId: string; capability: Capability; costMicros: Micros; durationMs: number; stage?: string; refId?: string }
-  | { type: "failure"; providerId: string; capability: Capability; durationMs: number; error: Text; billed: boolean; fallback: boolean; stage?: string; refId?: string }
-  | { type: "budget_skip"; providerId: string; capability: Capability; estimateMicros: Micros; stage?: string; refId?: string };
+  | { type: "attempt"; providerId: string; capability: Capability; estimateMicros: Micros; stage?: string; refId?: string; attempt: number; total: number; priceKnown?: boolean }
+  | { type: "success"; providerId: string; capability: Capability; costMicros: Micros; durationMs: number; stage?: string; refId?: string; priceKnown?: boolean }
+  | ({ type: "failure"; providerId: string; capability: Capability; durationMs: number; error: Text; billed: boolean; fallback: boolean; stage?: string; refId?: string } & FailureDiagnostic)
+  | { type: "budget_skip"; providerId: string; capability: Capability; estimateMicros: Micros; stage?: string; refId?: string });
 
 export interface RunOptions {
   policy: RoutePolicy;
   episodeId?: string;
   stage?: string;
-  /** Bölüm harcama tavanı; aşılacaksa daha ucuz adaya geçilir, kalmazsa hata. */
+  /** Kullanıcının yazdığı harcama sınırı (onay sayılır); aşılacaksa daha ucuz adaya geçilir, kalmazsa hata. */
   budgetCapMicros?: Micros;
+  /**
+   * Sınır yazılmamışsa: onaylanan tutarın tavanı. Aşılacaksa daha ucuz adaya geçilmez, yeniden onay istenir.
+   * İkisi de yoksa fiyatı bilinen ücretli hiçbir sağlayıcı çağrılmaz.
+   */
+  approvalCapMicros?: Micros;
+  /** Ayrı onay bekleyen çağrıda fiyatı bildirilmeyen sağlayıcıyı da durdurur. */
+  requireCostApproval?: boolean;
+  /** Bu üretime özel yedek sırası ("Olmazsa denenecek"); doluysa görevin sırası yerine geçer. */
+  fallbackProviderIds?: readonly string[];
   /** true: önbelleği atla (ör. reddedilen bir üretimi yeniden denemek için). */
   noCache?: boolean;
   /** Hata sonrası ikinci sağlayıcıyı deneme; belirsiz sonuçta tahmini ücreti deftere yaz. */
@@ -75,7 +139,7 @@ export interface GatewayOptions {
    * Görev yönlendirmesi: yeteneğin sağlayıcı sırası (Stüdyo → Modeller → Görev yönlendirme); yoksa otomatik seçim.
    * İstekte `providerId` sabitlenmişse (iş bazlı seçim) yönlendirme uygulanmaz.
    */
-  routing?: (capability: Capability) => string[] | undefined | Promise<string[] | undefined>;
+  routing?: (capability: Capability) => RouteChoice | undefined | Promise<RouteChoice | undefined>;
 }
 
 interface CacheEntry {
@@ -177,6 +241,11 @@ export class MediaGateway {
     return this.opts.providers;
   }
 
+  /** Yeteneğin görev yönlendirmesi; çağrı yapmadan yapılan tahmin ağ geçidiyle aynı sırayı kullanır. */
+  async routeOf(capability: Capability): Promise<RouteChoice | undefined> {
+    return this.opts.routing?.(capability);
+  }
+
   /** Sağlayıcının kalan hesap kotası; desteklemiyorsa veya sorgu başarısızsa undefined. */
   async quota(providerId: string): Promise<Quota | undefined> {
     const adapter = this.opts.providers.find((p) => p.id === providerId);
@@ -184,7 +253,7 @@ export class MediaGateway {
     try {
       return await adapter.quota({ fetch: this.fetchFn });
     } catch (e) {
-      this.log(`kota sorgulanamadı: ${providerId}: ${e instanceof Error ? e.message : String(e)}`);
+      this.log(`kota sorgulanamadı: ${providerId}: ${trText(safeErrorText(e))}`);
       return undefined;
     }
   }
@@ -201,23 +270,40 @@ export class MediaGateway {
    */
   async refLimit(req: Omit<GenerationRequest, "refs">, policy: RoutePolicy): Promise<number | undefined> {
     const routed = await this.routedPolicy(req, policy);
-    return this.plan(req, routed)[0]?.adapter.limits.maxRefs;
+    return this.plan(req, routed.policy)[0]?.adapter.limits.maxRefs;
   }
 
-  /** Yönlendirme sırasını politikaya işler (iş bazlı sağlayıcı seçimi varsa dokunmaz). */
-  private async routedPolicy(req: GenerationRequest, policy: RoutePolicy): Promise<RoutePolicy> {
-    if (req.providerId || !this.opts.routing) return policy;
-    const order = await this.opts.routing(req.capability);
-    return order?.length ? { ...policy, order } : policy;
+  /** Yönlendirmeyi ve bu üretimin yedeklerini politikaya işler (iş bazlı sağlayıcı seçimi varsa görev sırası karışmaz). */
+  private async routedPolicy(req: GenerationRequest, policy: RoutePolicy, fallbacks?: readonly string[]) {
+    const route = req.providerId || policy.order ? undefined : await this.opts.routing?.(req.capability);
+    return { ...withJobFallbacks(this.opts.providers, req, policy, route, fallbacks), route };
   }
 
   async generate(req: GenerationRequest, run: RunOptions): Promise<GeneratedAsset> {
-    const policy = await this.routedPolicy(req, run.policy);
+    return failurePrompts.run([req.prompt, req.negativePrompt, req.text], () => this.generateScoped(req, run));
+  }
+
+  private async generateScoped(input: GenerationRequest, run: RunOptions): Promise<GeneratedAsset> {
+    const { req, policy, route } = await this.routedPolicy(input, run.policy, run.fallbackProviderIds);
     const emit = (event: GatewayEvent) => {
+      const observer = gatewayAttemptObserver.getStore();
+      if (observer) {
+        // Olaylar yalnız bu listedeki sağlayıcılardan gelir (önbellek de listeyle süzülür).
+        const adapter = this.opts.providers.find((candidate) => candidate.id === event.providerId)!;
+        const model = (adapter as { model?: unknown }).model;
+        try {
+          observer({ ...event,
+            model: typeof model === "string" ? model : adapter.id.split(":").at(-1),
+            billing: billingOfAdapter(adapter),
+            priceKnown: priceKnown(adapter.price),
+          });
+        } catch { /* Gözlemci hatası sağlayıcı denemesini bozmaz */ }
+      }
       try { run.onEvent?.(event); } catch { /* Gözlemci hatası sağlayıcı denemesini bozmaz */ }
       try { this.opts.onEvent?.(event); } catch { /* Gözlemci hatası sağlayıcı denemesini bozmaz */ }
     };
-    const requestHash = hashRequest(req);
+    // Önbellek anahtarı çağıranın isteğinden: yedek eklemek hazır sonucu geçersiz kılıp yeniden ödetmesin.
+    const requestHash = hashRequest(input);
     const manifestKey = `cache/${requestHash}.json`;
     const { store, ledger } = this.opts;
 
@@ -227,7 +313,8 @@ export class MediaGateway {
       // Önbellekteki sonuç ancak bu politikanın seçebileceği bir sağlayıcıdan geliyorsa kullanılır
       // (ör. --provider ile başka model istendiyse veya premium bölümde ucuz model sonucu varsa kullanılmaz).
       // Sağlık durumu dikkate alınmaz: soğumadaki sağlayıcının eski sonucu hâlâ geçerlidir.
-      const acceptable = rankProviders(this.opts.providers, req, policy).map((r) => cacheEntryKey(r.adapter));
+      // Ücretli yedek süzgeci de uygulanmaz: hazır sonuç para harcatmaz, atlamak yeniden ödetir.
+      const acceptable = rankProviders(this.opts.providers, req, { ...policy, paidFallback: undefined }).map((r) => cacheEntryKey(r.adapter));
       const cachedId = acceptable.find((id) => manifest.entries[id]);
       const cached = cachedId ? manifest.entries[cachedId] : undefined;
       if (cached) {
@@ -250,7 +337,12 @@ export class MediaGateway {
 
     const candidates = this.plan(req, policy);
     if (candidates.length === 0) {
-      throw new NoProviderError(msg("gw.noProvider", { capability: req.capability, quality: req.quality, tier: policy.tier }));
+      const reason = noCandidateReason(this.opts.providers, req, policy, route);
+      throw new NoProviderError(
+        reason === "noProvider"
+          ? msg("gw.noProvider", { capability: req.capability, quality: req.quality, tier: policy.tier })
+          : noCandidateText(reason, req.capability),
+      );
     }
 
     const failures: { providerId: string; error: unknown }[] = [];
@@ -260,10 +352,22 @@ export class MediaGateway {
       const bill = billing(adapter.price, req);
       // Paralel çağrılar aynı anda "tavanın altında" görmesin: süren çağrıların tahmini de sayılır (rezervasyon).
       const episode = run.episodeId;
+      // Fiyatı bilinmiyorsa deftere "ücretsiz" sanılmasın diye işaretlenir.
+      const unpriced = priceKnown(adapter.price) ? {} : ({ priceKnown: false } as const);
       const fits = await this.budgetTurn(episode, async () => {
-        if (run.budgetCapMicros !== undefined && episode) {
-          const spent = (await ledger.spent(episode)) + (this.reserved.get(episode) ?? 0);
-          if (spent + estimateMicros > run.budgetCapMicros) {
+        if (run.requireCostApproval && !priceKnown(adapter.price)) {
+          const spent = episode ? (await ledger.spent(episode)) + (this.reserved.get(episode) ?? 0) : 0;
+          throw new CostApprovalRequiredError(adapter.id, req.capability, estimateMicros, spent, undefined, [adapter.id]);
+        }
+        // Para denetimi her çağıranın (Stüdyo, CLI, MCP, devam, yedek) geçtiği bu tek yerde: fiyatı bilinen ücretli
+        // çağrı sınır ya da onay olmadan yapılmaz. Bölümsüz çağrıda tek çağrının tutarı tavanla karşılaştırılır.
+        if (estimateMicros > 0) {
+          const cap = run.budgetCapMicros ?? run.approvalCapMicros;
+          const spent = episode ? (await ledger.spent(episode)) + (this.reserved.get(episode) ?? 0) : 0;
+          const unknown = candidates.filter((c) => !priceKnown(c.adapter.price)).map((c) => c.adapter.id);
+          if (cap === undefined) throw new CostApprovalRequiredError(adapter.id, req.capability, estimateMicros, spent, undefined, unknown);
+          if (spent + estimateMicros > cap) {
+            if (run.budgetCapMicros === undefined) throw new CostApprovalRequiredError(adapter.id, req.capability, estimateMicros, spent, cap, unknown);
             this.log(`bütçe: ${adapter.id} atlandı (${formatUsd(spent)} + ${formatUsd(estimateMicros)})`);
             return false;
           }
@@ -288,7 +392,7 @@ export class MediaGateway {
       const startedAt = Date.now();
       let result: Awaited<ReturnType<typeof adapter.generate>>;
       try {
-        this.log(`üretiliyor: ${adapter.id} ~${formatUsd(estimateMicros)}`);
+        this.log(`üretiliyor: ${adapter.id} ~${spendLabel(estimateMicros, unpriced.priceKnown === false)}`);
         emit({
           type: "attempt",
           providerId: adapter.id,
@@ -298,11 +402,12 @@ export class MediaGateway {
           refId: run.refId,
           attempt: index + 1,
           total: candidates.length,
+          ...unpriced,
         });
         result = await adapter.generate(req, {
           fetch: this.fetchFn,
           signal: run.signal,
-          onProgress: (m) => this.log(`${adapter.id}: ${m}`),
+          onProgress: (m) => this.log(`${adapter.id}: ${safeFailureRaw(m)}`),
         });
         if (result.files.length === 0) throw new LocalizedError(msg("gw.noFiles"));
         this.health.recordSuccess(adapter.id);
@@ -311,22 +416,32 @@ export class MediaGateway {
           release();
           throw error;
         }
+        const original = errorText(error);
+        const safe = typeof original === "string" ? sanitizeWorkText(safeFailureRaw(original), 300) : safeFailureMessage(original);
+        const message = safeFailureRaw(trText(safe)) || trText(msg("gw.unreadableResponse"));
+        const diagnostic = failureDiagnostic(error);
+        if (error instanceof ContentRejectedError) diagnostic.code ??= "content_rejected";
+        // Kabul edilmiş işin sonucu bulunamadı: bu 404 "böyle bir model yok" demek değildir.
+        if (error instanceof SubmittedJobError && diagnostic.httpStatus === 404) diagnostic.code = "result_missing";
+        const raw = diagnostic.raw && safeFailureRaw(diagnostic.raw);
         // İş kabul edildikten sonra düştü: sağlayıcı büyük olasılıkla ücretlendirdi. Tahmin deftere yazılır (tavan doğru
         // kalsın) ve başka sağlayıcıya geçilmez (aynı varlık ikinci kez ödenmesin); hata yukarı çıkar. Rezervasyon
         // ancak defter kaydından sonra bırakılır.
         if (error instanceof SubmittedJobError || (run.noFallback && !(error instanceof ContentRejectedError))) {
           this.health.recordFailure(adapter.id);
           const durationMs = Date.now() - startedAt;
-          const message = error instanceof Error ? error.message : String(error);
           this.log(`hata (ücretlendirilmiş olabilir): ${adapter.id}: ${message}`);
           emit({
             type: "failure",
             providerId: adapter.id,
             capability: req.capability,
             durationMs,
-            error: errorText(error),
+            error: safe,
+            ...diagnostic,
+            raw,
             billed: error instanceof SubmittedJobError,
             fallback: false,
+            costMicros: estimateMicros,
             stage: run.stage,
             refId: run.refId,
           });
@@ -344,6 +459,7 @@ export class MediaGateway {
                 requestHash,
                 durationMs,
                 error: message.slice(0, 300),
+                ...unpriced,
               });
               release();
             });
@@ -363,20 +479,23 @@ export class MediaGateway {
         // İçerik reddi sağlayıcı arızası değildir; sayılırsa birkaç ret tüm sağlayıcıyı kapatır (30 Eki).
         if (!(error instanceof ContentRejectedError)) this.health.recordFailure(adapter.id);
         const durationMs = Date.now() - startedAt;
-        const message = error instanceof Error ? error.message : String(error);
         this.log(`hata${billed ? " (ücretlendi)" : ""}: ${adapter.id}: ${message}`);
         emit({
           type: "failure",
           providerId: adapter.id,
           capability: req.capability,
           durationMs,
-          error: errorText(error),
+          error: safe,
+          ...diagnostic,
+          raw,
           billed,
           fallback: !run.noFallback && index < candidates.length - 1,
+          fallbackTo: !run.noFallback ? candidates[index + 1]?.adapter.id : undefined,
+          costMicros: billed ? estimateMicros : 0,
           stage: run.stage,
           refId: run.refId,
         });
-        failures.push({ providerId: adapter.id, error });
+        failures.push({ providerId: adapter.id, error: new LocalizedError(typeof safe === "string" ? msg("gw.text", { text: safe }) : safe) });
         // Başarısız deneme de kayda geçer: hangi sağlayıcı ne kadar süre sonra neden düştü görünsün.
         const record = () =>
           ledger.record({
@@ -391,6 +510,7 @@ export class MediaGateway {
             requestHash,
             durationMs,
             error: message.slice(0, 300),
+            ...unpriced,
           });
         if (billed) {
           try {
@@ -428,6 +548,7 @@ export class MediaGateway {
             durationMs,
             units: bill.units,
             unitLabel: bill.unitLabel,
+            ...unpriced,
           });
           release();
         });
@@ -442,8 +563,8 @@ export class MediaGateway {
         const entry: CacheEntry = { providerId: adapter.id, files, words: result.words };
         manifest.entries[cacheEntryKey(adapter)] = entry;
         await putJson(store, manifestKey, manifest);
-        emit({ type: "success", providerId: adapter.id, capability: req.capability, costMicros: estimateMicros, durationMs, stage: run.stage, refId: run.refId });
-        return { requestHash, ...entry, costMicros: estimateMicros, cacheHit: false };
+        emit({ type: "success", providerId: adapter.id, capability: req.capability, costMicros: estimateMicros, durationMs, stage: run.stage, refId: run.refId, ...unpriced });
+        return { requestHash, ...entry, costMicros: estimateMicros, cacheHit: false, ...unpriced };
       } finally {
         release();
       }
@@ -451,13 +572,17 @@ export class MediaGateway {
 
     // Bir sağlayıcı düştü, kalanlar bütçe yüzünden atlandıysa da kullanıcıya bütçe onayı sorulmalı.
     if (skippedForBudget > 0) {
-      const episode = String(run.episodeId);
+      const episode = run.episodeId ?? "-";
       throw new BudgetExceededError(
         failures.length
           ? msg("gw.budget.failed", { episode, list: failureList(failures, "gw.join.semi") })
           : msg("gw.budget", { episode }),
       );
     }
-    throw new AllProvidersFailedError(failures);
+    // Ücretsiz seçenekler düştü ve ücretli yedek ayar yüzünden hiç denenmediyse kullanıcı bunu bilsin.
+    throw new AllProvidersFailedError(
+      failures,
+      paidFallbackBlocked(this.opts.providers, req, policy, route) ? taskNameOf(req.capability) : undefined,
+    );
   }
 }

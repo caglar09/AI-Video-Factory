@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { CharacterIdentityCard, resetRuntimeEnv, setRedactedSecrets, STYLE_PACKS } from "@ys/core";
+import { CharacterIdentityCard, paperPosterRecipe, resetRuntimeEnv, setRedactedSecrets, STYLE_PACKS } from "@ys/core";
 import type { CostEntry, GenerationRequest, ProviderAdapter, RunOptions } from "@ys/media-gateway";
-import { acquireLockForKey, CharacterRepository, listGallery, loadLessons, patchLocalSecrets, ProjectRepo, saveConfigSettings, saveLessons } from "@ys/pipeline/light";
+import { acquireLockForKey, CharacterRepository, listGallery, loadLessons, patchLocalSecrets, ProjectRepo, saveConfigSettings, saveCustomStyle, saveLessons } from "@ys/pipeline/light";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 
 /**
@@ -20,6 +20,10 @@ const fake = vi.hoisted(() => {
     gateways: [] as { opts: Record<string, unknown>; generated: [GenerationRequest, RunOptions][]; planned: [GenerationRequest, unknown][] }[],
     planResult: [] as { adapter: { id: string }; estimateMicros: number; score: number }[],
     imageBytes: undefined as Uint8Array | undefined,
+    /** Ağ geçidi bu dolu olduğunda üretim yerine onu fırlatır. */
+    generateError: undefined as Error | undefined,
+    /** Üretim sonucuna eklenir (fiyatı bilinmeyen sonuç gibi). */
+    generateExtra: {} as Record<string, unknown>,
     pipelines: [] as Record<string, unknown>[],
     dbUrls: [] as string[],
     dbRecords: [] as unknown[],
@@ -38,8 +42,9 @@ const fake = vi.hoisted(() => {
     }
     async generate(req: GenerationRequest, run: RunOptions) {
       this.generated.push([req, run]);
+      if (state.generateError) throw state.generateError;
       await this.opts.store?.put("assets/x.png", state.imageBytes ?? new Uint8Array([1, 2, 3]), "image/png");
-      return { providerId: "fake:p", costMicros: 1_250_000, cacheHit: false, files: [{ key: "assets/x.png", uri: "assets/x.png", mimeType: "image/png" }], words: req.capability === "tts" ? [{}, {}] : undefined };
+      return { providerId: "fake:p", costMicros: 1_250_000, cacheHit: false, files: [{ key: "assets/x.png", uri: "assets/x.png", mimeType: "image/png" }], words: req.capability === "tts" ? [{}, {}] : undefined, ...state.generateExtra };
     }
   }
   class FakePipeline {
@@ -58,6 +63,9 @@ const fake = vi.hoisted(() => {
     }
     async spent() {
       return 3_500_000;
+    }
+    async list() {
+      return [];
     }
     async record(e: unknown) {
       state.dbRecords.push(e);
@@ -97,6 +105,8 @@ vi.mock("@ys/db", () => ({ createDb: (url: string) => ({ url }), DbCostLedger: f
 vi.mock("@ys/pipeline", async () => ({
   ...(cached.light ??= await import("@ys/pipeline/light")),
   EpisodePipeline: fake.FakePipeline,
+  // Yedek gerçek işlevdir; yalnız geçici kök okur.
+  backupStore: (await import("../../../packages/pipeline/src/backup.ts")).backupStore,
   curateLessons: async (
     book: { lessons: { target: string; rule: string; count: number }[] },
     opts: { deps: { log: (m: string) => void }; onCall: (t: string, res: unknown, before: number) => Promise<void> },
@@ -116,6 +126,8 @@ const doctorMod = vi.hoisted(() => ({ doctorCommand: vi.fn(async (_options: unkn
 vi.mock("../src/doctor.ts", () => doctorMod);
 const skillsMod = vi.hoisted(() => ({ skillsCommand: vi.fn(async (_sub?: string, _ids?: string[]) => 0) }));
 vi.mock("../src/skills.ts", () => skillsMod);
+const avfMod = vi.hoisted(() => ({ avfSkillsCommand: vi.fn(async (_sub?: string, _opts?: unknown) => 0) }));
+vi.mock("../src/avf-skills.ts", () => avfMod);
 
 const cwd = process.cwd();
 let dir = "";
@@ -128,7 +140,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "ys-cli-"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ version: "4.5.6" }));
   process.chdir(dir);
-  Object.assign(fake.state, { providers: [], skipped: [], gateways: [], planResult: [], imageBytes: undefined, pipelines: [], dbUrls: [], dbRecords: [], curateCalls: 0 });
+  Object.assign(fake.state, { providers: [], skipped: [], gateways: [], planResult: [], imageBytes: undefined, generateError: undefined, generateExtra: {}, pipelines: [], dbUrls: [], dbRecords: [], curateCalls: 0 });
   episodeMod.episodeCommand.mockReset();
   episodeMod.renderDemo.mockReset();
   doctorMod.doctorCommand.mockClear();
@@ -203,6 +215,12 @@ describe("yardım, sürüm ve listeler", () => {
     expect(skillsMod.skillsCommand).toHaveBeenLastCalledWith(undefined, []);
     expect(fake.state.gateways).toEqual([]); expect(fake.state.pipelines).toEqual([]);
   });
+  it("skills avf alt komutu kendi kurucusuna gider", async () => {
+    avfMod.avfSkillsCommand.mockResolvedValueOnce(1);
+    expect((await cli("skills", "avf", "install", "--agent", "codex", "--project", "--dir", "hedef")).code).toBe(1);
+    expect(avfMod.avfSkillsCommand).toHaveBeenCalledWith("install", { agent: "codex", project: true, dir: "hedef" });
+    expect(skillsMod.skillsCommand).not.toHaveBeenCalled();
+  });
   it("komutsuz ya da --help yardım basar ve 0 ile çıkar", async () => {
     for (const args of [[], ["--help"], ["providers", "-h"]]) {
       const r = await cli(...args);
@@ -230,6 +248,47 @@ describe("yardım, sürüm ve listeler", () => {
     expect(r.out.split("\n")).toHaveLength(STYLE_PACKS.length);
     expect(r.out).toContain(`${"noir".padEnd(18)} karakter  -  çizildi`);
     expect(r.err).toContain("pipeline günlüğü");
+  });
+
+  it("sınır yazılmamış iş onay beklerken nasıl onaylanacağını söyler; approve-cost onayı yazar", async () => {
+    const { CostApprovalRequiredError } = await import("@ys/media-gateway");
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Onay CLI");
+    fake.state.generateError = new CostApprovalRequiredError("fake:p", "t2i", 200_000, 0, undefined, []);
+    const asked = await cli("photo", "new", project.id, "--prompt", "A chair");
+    expect(asked.code, asked.fail).toBe(0);
+    const work = (await repo.listWorks(project.id))[0]!;
+    expect(work.waitingFor).toBe("cost");
+    expect(JSON.parse(asked.out).waitingFor).toBe("cost");
+    expect(asked.err).toContain(`⏸ Harcama onayı bekleniyor: yaklaşık $0.2000  →  pnpm ys photo approve-cost ${project.id} ${work.id}`);
+
+    expect((await cli("photo", "approve-cost", project.id)).fail).toBe("Kullanım: photo approve-cost <proje> <iş>");
+    const approved = await cli("photo", "approve-cost", project.id, work.id);
+    expect(approved.code, approved.fail).toBe(0);
+    expect(approved.out).toContain(`Harcama onaylandı: $0.2000  →  pnpm ys photo run ${project.id} ${work.id}`);
+    expect((await repo.getWork(project.id, work.id))?.input.costApproval).toMatchObject({ usd: 0.2 });
+    // Onaydan sonraki koşu tavanı ağ geçidine verir.
+    fake.state.generateError = undefined;
+    await cli("photo", "run", project.id, work.id);
+    expect(lastGateway().generated[0]![1].approvalCapMicros).toBe(250_000);
+    // Bekleyen soru kalmayınca onay reddedilir.
+    expect((await cli("photo", "approve-cost", project.id, work.id)).code).toBe(1);
+  });
+
+  it("approve-cost karakter ve oyun görseli işlerinde de aynı kullanımı ve denetimi uygular", async () => {
+    for (const command of ["character", "game-asset"]) {
+      expect((await cli(command, "approve-cost", "p")).fail).toBe(`Kullanım: ${command} approve-cost <proje> <iş>`);
+      expect((await cli(command, "approve-cost", "p", "w")).code).toBe(1);
+    }
+    expect((await cli("character", "new", "p")).fail).toContain("--character <id>");
+  });
+
+  it("providers fiyat bildirmeyen servisi sayı göstermeden yazar", async () => {
+    fake.state.providers = [provider({ id: "omni:flux", price: { unit: "unknown" } })];
+    const r = await cli("providers");
+    expect(r.out).toMatch(/omni:flux\s+q=0\.75 {2}fiyat bildirmiyor/);
+    expect(r.out).not.toContain("$0");
   });
 
   it("providers fiyatı, kaliteyi ve atlananları gösterir", async () => {
@@ -398,7 +457,11 @@ describe("üretim komutları", () => {
     const repo = new ProjectRepo(store);
     const project = await repo.create("Bad game input");
     expect((await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--max-cost-usd", "1")).code).toBe(1);
-    expect((await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art")).fail).toContain("iş başı ücretli görsel tavanı");
+    // Sınır isteğe bağlı: yazılmazsa iş açılır ve sağlayıcı çağrısına tavan verilmez (ağ geçidi ücretliyi sorar).
+    await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art");
+    const uncapped = (await repo.listWorks(project.id)).find((w) => w.kind === "game-asset" && w.input.maxCostMicroUsd === undefined);
+    expect(uncapped).toBeDefined();
+    expect(lastGateway().generated[0]![1].budgetCapMicros).toBeUndefined();
     const photo = await repo.createWork(project.id, "photo", {});
     expect((await cli("game-asset", "run", project.id, photo.id)).fail).toBe(`Oyun varlığı işi bulunamadı: ${photo.id}`);
     expect((await cli("game-asset", "run", project.id, "missing")).fail).toBe("Oyun varlığı işi bulunamadı: missing");
@@ -447,6 +510,25 @@ describe("üretim komutları", () => {
     expect((await cli("game-asset", "export", project.id, work.id)).fail).toContain("manifesti bulunamadı");
   });
 
+  it("warns on stderr when a photo or game-asset work uses an unapproved or incomplete identity card", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const characters = new CharacterRepository(store);
+    const now = "2026-12-22T00:00:00.000Z";
+    const mira = await characters.create({ name: "Mira", description: "x" });
+    await characters.saveIdentityCard(mira.id, CharacterIdentityCard.parse({ id: "mira-card", characterId: mira.id, views: { front: "a" }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now }));
+    const project = await new ProjectRepo(store).create("Uyarı");
+    fake.state.planResult = [{ adapter: { id: "fake:image" }, estimateMicros: 25_000, score: 1 }];
+    const warning = "Mira: karakter kartı onaysız ya da eksik";
+    const photo = await cli("photo", "new", project.id, "--prompt", "A", "--character", mira.id, "--dry-run");
+    expect(photo.err).toContain(warning);
+    expect(JSON.parse(photo.out)).toMatchObject({ count: 1 });
+    const asset = await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--character", mira.id, "--max-cost-usd", "5", "--dry-run");
+    expect(asset.err).toContain(warning);
+    expect(JSON.parse(asset.out)).toMatchObject({ assetType: "icon" });
+    const none = await cli("photo", "new", project.id, "--prompt", "A", "--dry-run");
+    expect(none.err).not.toContain("karakter kartı");
+  });
+
   it("photo new project creates a gallery image through the shared gateway; photo run resumes a stored work", async () => {
     const store = new FsAssetStore(join(dir, ".data", "assets"));
     const repo = new ProjectRepo(store);
@@ -463,6 +545,17 @@ describe("üretim komutları", () => {
     expect(lastGateway().generated[0]![0].prompt).toBe("İkinci");
   });
 
+  it("lists saved styles and passes their id into photo work", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const style = await saveCustomStyle(store, paperPosterRecipe());
+    const project = await new ProjectRepo(store).create("Own style");
+    const listed = await cli("styles", "--custom");
+    expect(listed.out).toContain(style.id);
+    const result = await cli("photo", "new", project.id, "--prompt", "A kite", "--custom-style-id", style.id, "--budget", "1");
+    expect(result.code).toBe(0);
+    expect(lastGateway().generated[0]![0].prompt).toContain(style.recipe.promptPrefix);
+  });
+
   it("photo reports invalid commands, missing IDs and unknown stored work", async () => {
     expect((await cli("photo", "run")).fail).toBe("Kullanım: photo run <proje> <iş>");
     expect((await cli("photo", "new")).fail).toBe("Kullanım: photo new <proje> --prompt ...");
@@ -475,17 +568,18 @@ describe("üretim komutları", () => {
   it("photo validates a new work input before it is stored", async () => {
     const repo = new ProjectRepo(new FsAssetStore(join(dir, ".data", "assets")));
     const project = await repo.create("Invalid input");
-    const missingCap = await cli("photo", "new", project.id, "--prompt", "A chair");
-    expect(missingCap.code).toBe(1);
-    expect(missingCap.fail).toContain("bütçe tavanı girin");
-    expect(await repo.listWorks(project.id)).toEqual([]);
     const result = await cli("photo", "new", project.id, "--mode", "batch");
     expect(result.code).toBe(1);
     expect(await repo.listWorks(project.id)).toEqual([]);
     expect(lastGateway().generated).toHaveLength(0);
+    // Sınırsız iş açılır; tavan verilmediği için ücretli çağrıyı ağ geçidi onaya çevirir.
+    const uncapped = await cli("photo", "new", project.id, "--prompt", "A chair");
+    expect(uncapped.code, uncapped.fail).toBe(0);
+    expect((await repo.listWorks(project.id))[0]?.input).not.toHaveProperty("budgetUsd");
+    expect(lastGateway().generated[0]![1].budgetCapMicros).toBeUndefined();
   });
 
-  it("resumes legacy uncapped photo work without a Zod error or provider call", async () => {
+  it("resumes legacy uncapped photo work without a Zod error and without inventing a cap", async () => {
     const store = new FsAssetStore(join(dir, ".data", "assets"));
     const repo = new ProjectRepo(store);
     const project = await repo.create("Legacy uncapped");
@@ -493,10 +587,9 @@ describe("üretim komutları", () => {
 
     const result = await cli("photo", "run", project.id, work.id);
 
-    expect(result.code).toBe(1);
-    expect(result.fail).toContain("bütçe tavanı girin");
+    expect(result.code, result.fail).toBe(0);
     expect(result.fail).not.toContain("ZodError");
-    expect(fake.state.gateways.at(-1)?.generated).toHaveLength(0);
+    expect(lastGateway().generated[0]![1].budgetCapMicros).toBeUndefined();
   });
 
   it("photo refuses to run a different work kind", async () => {
@@ -518,6 +611,15 @@ describe("üretim komutları", () => {
     expect(JSON.parse(defaulted.out).distinctive).toEqual([]);
   });
 
+  it("character edit adı ve tarifi ayrı ayrı değiştirir", async () => {
+    const { id } = JSON.parse((await cli("character", "create", "--name", "Mina", "--desc", "Short dark hair")).out) as { id: string };
+    expect(JSON.parse((await cli("character", "edit", id, "--name", "Mina K")).out)).toMatchObject({ name: "Mina K", description: "Short dark hair" });
+    expect(JSON.parse((await cli("character", "edit", id, "--desc", "")).out)).toMatchObject({ name: "Mina K", description: "" });
+    expect((await cli("character", "edit", id)).fail).toContain("character edit <karakter>");
+    expect((await cli("character", "edit")).fail).toContain("character edit <karakter>");
+    expect((await cli("character", "edit", "yok", "--name", "A")).code).toBe(1);
+  });
+
   it("character CLI validates a budgeted identity work and resumes an already completed work", async () => {
     const created = await cli("character", "create", "--name", "Mina", "--desc", "Short dark hair", "--distinctive", "blue jacket");
     const character = JSON.parse(created.out) as { id: string };
@@ -532,6 +634,11 @@ describe("üretim komutları", () => {
     expect(result.code, result.fail).toBe(0);
     const work = JSON.parse(result.out) as { workId: string; done: Record<string, string> };
     expect(work.done).toMatchObject({ review: expect.any(String) });
+    // Sınır verilmezse iş sınırsız kaydedilir; ücretli çağrı onay sorar.
+    const unlimited = await cli("character", "new", project.id, "--character", character.id, "--only", "review");
+    expect(unlimited.code, unlimited.fail).toBe(0);
+    const unlimitedId = (JSON.parse(unlimited.out) as { workId: string }).workId;
+    expect((await new ProjectRepo(store).getWork(project.id, unlimitedId))?.input.budgetUsd).toBeUndefined();
     const completed = await new ProjectRepo(store).createWork(project.id, "character", { characterId: character.id, budgetUsd: 2 });
     completed.done = Object.fromEntries(["brief", "identity", "references", "generate", "review"].map((stage) => [stage, now]));
     await new ProjectRepo(store).saveWork(completed);
@@ -539,6 +646,63 @@ describe("üretim komutları", () => {
     expect(resumed.code).toBe(0);
     expect(fake.state.gateways.at(-1)?.generated).toHaveLength(0);
     expect((await new ProjectRepo(store).getWork(project.id, completed.id))?.input.budgetUsd).toBe(2);
+  });
+
+  it("F6: character new --slot adım adım çizer; select, views, redraw, add-view, accept ve approve eylemleri", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Adım adım");
+    const characters = new CharacterRepository(store);
+    const character = await characters.create({ name: "Mina", description: "Blue jacket" });
+    const started = await cli("character", "new", project.id, "--character", character.id, "--budget", "5", "--slot", "right");
+    expect(started.code, started.fail).toBe(0);
+    const { workId, waitingFor } = JSON.parse(started.out) as { workId: string; waitingFor: string };
+    expect(waitingFor).toBe("main");
+    expect(fake.state.gateways.at(-1)?.generated).toHaveLength(2);
+    const candidates = (await repo.getWork(project.id, workId))!.input.mainCandidates as string[];
+    expect((await cli("character", "select", project.id, workId, "--item", "yok")).fail).toContain("adaylarından");
+    // Ana resim yokken add-view reddedilir; eklenen kutu da kayda girmez.
+    const early = await cli("character", "add-view", project.id, workId, "--label", "early");
+    expect(early.code).toBe(1);
+    expect((await repo.getWork(project.id, workId))!.input.customSlots).toBeUndefined();
+    const selected = await cli("character", "select", project.id, workId, "--item", candidates[0]!);
+    expect(selected.code, selected.fail).toBe(0);
+    expect(JSON.parse(selected.out)).toMatchObject({ waitingFor: "review" });
+    expect(fake.state.gateways.at(-1)?.generated).toHaveLength(1);
+    const views = await cli("character", "views", project.id, workId, "--slot", "back");
+    expect(JSON.parse(views.out)).toMatchObject({ waitingFor: "review" });
+    const redraw = await cli("character", "redraw", project.id, workId, "--slot", "back", "--note", "arms down");
+    expect(redraw.code, redraw.fail).toBe(0);
+    expect(fake.state.gateways.at(-1)?.generated.map(([request]) => request.prompt)).toEqual([expect.stringContaining("Note from the user: arms down.")]);
+    const added = await cli("character", "add-view", project.id, workId, "--label", "on horseback", "--desc", "in profile");
+    expect(added.code, added.fail).toBe(0);
+    expect((await characters.getIdentityCard(character.id))!.slots!.map((slot) => slot.slotId)).toContain("custom-1");
+    const accepted = await cli("character", "accept", project.id, workId, "--slot", "back");
+    expect(JSON.parse(accepted.out)).toMatchObject({ workId, waitingFor: "review" });
+    const approved = await cli("character", "approve", project.id, workId);
+    expect(JSON.parse(approved.out)).toMatchObject({ done: { review: expect.any(String) } });
+    expect((await characters.getIdentityCard(character.id))!.approvedAt).toBeTruthy();
+    const main = await cli("character", "redraw", project.id, workId);
+    expect(JSON.parse(main.out)).toMatchObject({ waitingFor: "main" });
+    expect((await cli("character", "approve", project.id)).fail).toContain("character approve <proje> <iş>");
+    expect((await cli("character", "approve", project.id, "yok")).fail).toContain("Karakter işi bulunamadı");
+    const photo = await repo.createWork(project.id, "photo", { prompt: "x" });
+    expect((await cli("character", "approve", project.id, photo.id)).fail).toContain("Karakter işi bulunamadı");
+    // Bu işin kilidi tutuluyor: eylem uygulanmaz.
+    const lock = await acquireLockForKey(store, `${project.id}/${workId}`, `projects/${project.id}/works/${workId}/lock`);
+    expect((await cli("character", "approve", project.id, workId)).fail).toContain("şu an çalışıyor");
+    // Görünümü kabul etmek yalnız kartı değiştirir: çizim sürerken de yapılır.
+    const busyAccept = await cli("character", "accept", project.id, workId, "--slot", "back");
+    expect(busyAccept.code, busyAccept.fail).toBe(0);
+    await lock();
+    // Aynı karakterin başka işi çalışıyor.
+    const other = await repo.createWork(project.id, "character", { characterId: character.id });
+    const otherLock = await acquireLockForKey(store, `${project.id}/${other.id}`, `projects/${project.id}/works/${other.id}/lock`);
+    expect((await cli("character", "approve", project.id, workId)).fail).toContain("başka bir iş sürüyor");
+    await otherLock();
+    // Bozuk iş kilidi gizlenmez.
+    await store.put(`projects/${project.id}/works/${workId}/lock`, new TextEncoder().encode("{"));
+    expect((await cli("character", "approve", project.id, workId)).code).toBe(1);
   });
 
   it("PR 64 incelemesi: aynı karakter için başka bir iş sürerken character new / run başlamaz", async () => {
@@ -578,7 +742,6 @@ describe("üretim komutları", () => {
     const repo = new ProjectRepo(store);
     const project = await repo.create("Invalid character CLI");
     const character = await new CharacterRepository(store).create({ name: "Mina", description: "Blue jacket" });
-    expect((await cli("character", "new", project.id, "--character", character.id)).code).toBe(1);
     expect((await cli("character", "run", project.id)).code).toBe(1);
     expect((await cli("character", "unknown")).code).toBe(1);
     const photo = await repo.createWork(project.id, "photo", { mode: "single", prompt: "x", budgetUsd: 1 });
@@ -736,11 +899,10 @@ describe("üretim komutları", () => {
     expect(lastGateway().generated[0]![0]).toMatchObject({ capability: "music" });
   });
 
-  it("bölümsüz --budget ve geçersiz bütçe reddedilir", async () => {
-    const noEp = await cli("sfx", "--budget", "3");
-    expect(noEp.code).toBe(1);
-    expect(noEp.fail).toBe("--budget için --episode <id> de gerekli");
-    expect(fake.state.gateways.at(-1)?.generated ?? []).toHaveLength(0);
+  it("bölümsüz --budget çağrı sınırıdır; geçersiz bütçe reddedilir", async () => {
+    const noEp = await cli("sfx", "--prompt", "kapı", "--budget", "3");
+    expect(noEp.code, noEp.fail).toBe(0);
+    expect(lastGateway().generated[0]![1].budgetCapMicros).toBe(3_000_000);
     expect((await cli("sfx", "--budget", "$5", "--episode", "e1")).fail).toBe("--budget pozitif bir sayı olmalı (ör. 2.5)");
   });
 
@@ -778,4 +940,182 @@ describe("bank --models", () => {
     expect((await cli("bank", "--models", "{bozuk")).code).not.toBe(0);
     expect((await cli("bank", "--models", JSON.stringify({ yok: "x" }))).code).not.toBe(0);
   });
+});
+
+describe("fiyatı bilinmeyen harcama ve bölüm sınırı", () => {
+  it("cost fiyat bildirmeyen çağrıyı tutar diye yazmaz", async () => {
+    mkdirSync(join(dir, ".data"));
+    writeFileSync(join(dir, ".data", "ledger.jsonl"), JSON.stringify({ at: "t", providerId: "omni:x", capability: "t2i", estimateMicros: 0, cacheHit: false, requestHash: "h", priceKnown: false }) + "\n");
+    const r = await cli("cost");
+    expect(r.out).toMatch(/omni:x.*fiyat bildirmiyor/);
+    expect(r.out).not.toContain("$0.00");
+  });
+
+  it("--episode verilip --budget verilmeyince bölümün sınırı kullanılır; bölüm okunamazsa sınır yok", async () => {
+    const { EpisodeRepo } = await import("@ys/pipeline");
+    await new EpisodeRepo(new FsAssetStore(join(dir, ".data", "assets"))).save({ id: "lim", createdAt: "t", input: { topic: "x", lang: "tr", targetSec: 60, width: 1920, height: 1080, fps: 30, tier: "economy", aiClipRatio: 0, budgetUsd: 2 }, done: {}, approvals: {}, agentCostUsd: 0 } as never);
+    expect((await cli("image", "--prompt", "x", "--episode", "lim")).code).toBe(0);
+    expect(lastGateway().generated[0]![1].budgetCapMicros).toBe(2_000_000);
+    expect((await cli("image", "--prompt", "x", "--episode", "yok")).code).toBe(0);
+    expect(lastGateway().generated[0]![1].budgetCapMicros).toBeUndefined();
+  });
+
+  it("--episode ile bölümün harcama onayı kullanılır: tavan onayın tavanıdır", async () => {
+    const { EpisodeRepo } = await import("@ys/pipeline");
+    await new EpisodeRepo(new FsAssetStore(join(dir, ".data", "assets"))).save({ id: "ok", createdAt: "t", input: { topic: "x", lang: "tr", targetSec: 60, width: 1920, height: 1080, fps: 30, tier: "economy", aiClipRatio: 0 }, done: {}, approvals: {}, agentCostUsd: 0, costApproval: { at: "t", usd: 2, spentUsd: 1 } } as never);
+    expect((await cli("image", "--prompt", "x", "--episode", "ok")).code).toBe(0);
+    const options = lastGateway().generated[0]![1];
+    expect(options.budgetCapMicros).toBeUndefined();
+    expect(options.approvalCapMicros).toBe(3_500_000);
+  });
+
+  it("hareket notlu bölümde tek klip komutu ilk onayla ücretli klip çağıramaz; klip onayı ya da sınır varsa çağırır", async () => {
+    const { EpisodeRepo } = await import("@ys/pipeline");
+    const repo = new EpisodeRepo(new FsAssetStore(join(dir, ".data", "assets")));
+    const save = (id: string, costApproval: object, input: object = {}) => repo.save({ id, createdAt: "t", input: { topic: "x", lang: "tr", targetSec: 60, width: 1920, height: 1080, fps: 30, tier: "economy", aiClipRatio: 0.2, motionBrief: "yalnız yolculuk", ...input }, done: {}, approvals: {}, agentCostUsd: 0, costApproval } as never);
+    const first = { at: "t", usd: 2, spentUsd: 1 };
+    await save("not", first);
+    await save("klip", { ...first, clips: true });
+    await save("sinir", first, { budgetUsd: 4 });
+    writeFileSync(join(dir, "kare.png"), "x");
+    const limits = async (command: string, id: string, ...more: string[]) => {
+      expect((await cli(command, "--prompt", "x", "--image", "kare.png", "--episode", id, ...more)).code).toBe(0);
+      const { budgetCapMicros, approvalCapMicros } = lastGateway().generated[0]![1];
+      return { budgetCapMicros, approvalCapMicros };
+    };
+    expect(await limits("video", "not")).toEqual({});
+    expect(await limits("image", "not")).toEqual({ approvalCapMicros: 3_500_000 });
+    expect(await limits("video", "klip")).toEqual({ approvalCapMicros: 3_500_000 });
+    expect(await limits("video", "sinir")).toEqual({ budgetCapMicros: 4_000_000 });
+    expect(await limits("video", "not", "--budget", "1")).toEqual({ budgetCapMicros: 1_000_000 });
+  });
+
+  it("onay gerektiren tek çağrı --budget yolunu söyler", async () => {
+    const { CostApprovalRequiredError } = await import("@ys/media-gateway");
+    fake.state.generateError = new CostApprovalRequiredError("fake:p", "t2i", 200_000, 0, undefined, []);
+    const r = await cli("image", "--prompt", "x");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("--budget <USD>");
+  });
+
+  it("dry-run ve sonuç fiyatı bilinmeyen serviste sayı yazmaz", async () => {
+    const project = await new ProjectRepo(new FsAssetStore(join(dir, ".data", "assets"))).create("Unpriced");
+    fake.state.planResult = [{ adapter: { id: "omni:x", price: { unit: "unknown" } } as { id: string }, estimateMicros: 0, score: 1 }];
+    for (const args of [["photo", "new", project.id, "--prompt", "A chair", "--dry-run"], ["game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--dry-run"]]) {
+      const r = await cli(...args);
+      expect(r.code, r.fail).toBe(0);
+      expect(JSON.parse(r.out)).toMatchObject({ estimateMicroUsd: null, priceKnown: false, providers: [{ perItemMicroUsd: null }] });
+    }
+    fake.state.imageBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAE0lEQVQImWP4z8DAAMIQguH/fwAo6QT8hsFn7wAAAABJRU5ErkJggg==", "base64");
+    fake.state.generateExtra = { costMicros: 0, priceKnown: false };
+    const made = await cli("game-asset", "new", project.id, "--asset-name", "Potion", "--style", "pixel art", "--max-cost-usd", "5");
+    expect(JSON.parse(made.out).paidImageCostMicroUsd).toBeNull();
+  });
+});
+
+describe("project ve backup", () => {
+  const store = () => new FsAssetStore(join(dir, ".data", "assets"));
+
+  it("project list sistem ve silinmiş projeleri göstermez", async () => {
+    const repo = new ProjectRepo(store());
+    const live = await repo.create("Canlı");
+    const gone = await repo.create("Silinen");
+    await putJson(store(), `projects/${gone.id}/project.json`, { ...gone, deletedAt: "2026-12-22T00:00:00.000Z" });
+    await putJson(store(), "projects/projesiz/project.json", { id: "projesiz", name: "Projesiz", kind: "inbox", createdAt: gone.createdAt, updatedAt: gone.createdAt });
+    const r = await cli("project", "list");
+    expect(r.code).toBe(0);
+    expect(r.out).toBe(`${live.id}  Canlı`);
+    expect(fake.state.gateways).toEqual([]);
+  });
+
+  it("project link ve unlink yalnız üyeliği değiştirir", async () => {
+    const repo = new ProjectRepo(store());
+    const a = await repo.create("Bir");
+    const b = await repo.create("İki");
+    const work = await repo.createWork(a.id, "photo", { prompt: "Sokak", budgetUsd: 1 });
+    const linked = await cli("project", "link", b.id, "--work", work.id);
+    expect(linked.code).toBe(0);
+    expect(linked.out).toContain(`work ${work.id}: `);
+    expect(linked.out).toContain(b.id);
+    const unlinked = await cli("project", "unlink", a.id, "--work", work.id);
+    expect(unlinked.out).toBe(`work ${work.id}: ${b.id}`);
+    expect((await cli("project", "unlink", b.id, "--work", work.id)).out).toBe(`work ${work.id}: projesiz`);
+    expect(await repo.getWork(a.id, work.id)).not.toBeNull();
+    // Karakter ve çıktı hedefleri de geçer; bulunmayanlar hata verir.
+    expect((await cli("project", "link", b.id, "--item", "yok")).code).toBe(1);
+    expect((await cli("project", "link", b.id, "--character", "yok")).code).toBe(1);
+    expect((await cli("project", "link", b.id)).fail).toContain("En az bir --work");
+    expect((await cli("project", "link")).fail).toContain("Kullanım: project");
+    expect((await cli("project", "rename", b.id)).code).toBe(1);
+  });
+
+  it("project delete --mode olmadan hiçbir şey silmez ve iki seçeneği yazar", async () => {
+    const repo = new ProjectRepo(store());
+    const project = await repo.create("Osmanlı");
+    const work = await repo.createWork(project.id, "photo", { prompt: "Sokak", budgetUsd: 1 });
+    for (const mode of [[], ["--mode", "hepsi"]]) {
+      const r = await cli("project", "delete", project.id, ...mode);
+      expect(r.code).toBe(1);
+      expect(r.out).toContain("hiçbir şey silinmedi");
+      expect(r.out).toContain("--mode keep        1 üretim silinmez");
+      expect(r.out).toContain("--mode with-works  1 üretim kalıcı olarak silinir, 0 üretim");
+      expect((await repo.get(project.id))?.deletedAt).toBeUndefined();
+      expect(await repo.getWork(project.id, work.id)).not.toBeNull();
+    }
+    expect((await cli("project", "delete", "yok")).fail).toContain("Proje bulunamadı");
+    const kept = await cli("project", "delete", project.id, "--mode", "keep");
+    expect(kept.out).toBe("Proje silindi; 1 üretim korundu.");
+    expect((await repo.get(project.id))?.deletedAt).toBeDefined();
+    expect(await repo.getWork(project.id, work.id)).not.toBeNull();
+    expect((await cli("project", "delete", project.id, "--mode", "keep")).code).toBe(1);
+  });
+
+  it("project delete --mode with-works siler; çalışan video varken durur", async () => {
+    const repo = new ProjectRepo(store());
+    const project = await repo.create("Silinecek");
+    await repo.createWork(project.id, "video", { episodeId: "2026-calisan-000000", preset: "youtube", characterIds: [] });
+    await putJson(store(), "episodes/2026-calisan-000000/state.json", {
+      id: "2026-calisan-000000", createdAt: "2026-12-22T00:00:00.000Z", input: { topic: "t", lang: "tr", targetSec: 60, tier: "economy", aiClipRatio: 0, budgetUsd: 1, width: 1920, height: 1080, fps: 30 },
+      done: {}, approved: {}, stats: { story: { startedAt: new Date().toISOString() } }, heartbeatAt: new Date().toISOString(), activity: [{ at: new Date().toISOString(), message: "…" }],
+    });
+    const busy = await cli("project", "delete", project.id, "--mode", "with-works");
+    expect(busy.code).toBe(1);
+    expect((await repo.get(project.id))?.deletedAt).toBeUndefined();
+    await putJson(store(), "episodes/2026-calisan-000000/state.json", {
+      id: "2026-calisan-000000", createdAt: "2026-12-22T00:00:00.000Z", input: { topic: "t", lang: "tr", targetSec: 60, tier: "economy", aiClipRatio: 0, budgetUsd: 1, width: 1920, height: 1080, fps: 30 }, done: {},
+    });
+    const done = await cli("project", "delete", project.id, "--mode", "with-works");
+    expect(done.out).toContain("1 üretim silindi, 0 üretim");
+    expect(await repo.get(project.id)).toBeNull();
+    expect(await store().list("episodes/2026-calisan-000000/")).toEqual([]);
+  });
+
+  it("backup kayıtları .data/backups altına yazar ve alınmayanları söyler", async () => {
+    await putJson(store(), "settings/routing.json", { a: 1 });
+    await store().put("settings/secrets.json", new TextEncoder().encode("gizli"));
+    await store().put("gallery/items/g.png", new Uint8Array([1]));
+    const r = await cli("backup");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("1 dosya");
+    expect(r.out).toContain("görsel/ses/video/3D dosyaları (1 dosya)");
+    expect(readdirSync(join(dir, ".data", "backups")).filter((name) => name.endsWith(".tar.gz"))).toHaveLength(1);
+    expect(fake.state.gateways).toEqual([]);
+  });
+});
+
+it("log reads redacted attempts without constructing a gateway and preserves legacy jobs", async () => {
+  const store = new FsAssetStore(join(dir, ".data", "assets"));
+  await putJson(store, "episodes/old/state.json", { id: "old", activity: [{ at: "t", level: "info", msg: "old run" }] });
+  expect(JSON.parse((await cli("log", "old")).out)).toMatchObject({ attempts: null, activity: [{ msg: "old run" }] });
+  await putJson(store, "episodes/old/attempts.json", [
+    { id: "x", stage: "script", outcome: "failed", raw: "Bearer hidden-log-token prompt: hidden-log-prompt" },
+    { id: "y", stage: "script", outcome: "ok" },
+  ]);
+  const filtered = await cli("log", "old", "--errors");
+  expect(filtered.code).toBe(0);
+  expect(JSON.parse(filtered.out).attempts).toMatchObject([{ id: "x", raw: "Bearer [gizli]" }]);
+  expect(filtered.out).not.toMatch(/hidden-log-token|hidden-log-prompt/);
+  expect((await cli("log", "missing")).code).toBe(1);
+  expect((await cli("log")).code).toBe(1);
+  expect(fake.state.gateways).toHaveLength(0);
 });

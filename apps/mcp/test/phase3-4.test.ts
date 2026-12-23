@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AGY_BACKEND, msg, resetRuntimeEnv, setRedactedSecrets, type MessageLocale, type OpenAiProviderConfig } from "@ys/core";
+import { AGY_BACKEND, CharacterIdentityCard, paperPosterRecipe, msg, resetRuntimeEnv, setRedactedSecrets, type MessageLocale, type OpenAiProviderConfig } from "@ys/core";
 import type { CostEntry, ProviderAdapter } from "@ys/media-gateway";
 import {
   addGalleryItem,
@@ -13,6 +13,7 @@ import {
   EpisodeRepo,
   ProjectRepo,
   saveAcpSettings,
+  saveCustomStyle,
   STYLE_SAMPLES_KEY,
   type EpisodeState,
 } from "@ys/pipeline/light";
@@ -323,6 +324,21 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       expect(photoCreated.isError).not.toBe(true);
       expect((photoCreated.structuredContent as { job: null }).job).toBeNull();
 
+      // `maxCostUsd` fotoğraf ve karakterde de sınır sayılır; açık `budgetUsd` onu ezer.
+      for (const limit of [{ maxCostUsd: 2 }, { input: { maxCostUsd: 2 } }, { maxCostUsd: 9, budgetUsd: 2 }]) {
+        const aliased = await conn.client.callTool({ name: "work_create", arguments: { kind: "photo", projectId: project.id, prompt: "Lake", ...limit } });
+        expect(aliased.isError).not.toBe(true);
+        expect((aliased.structuredContent as { work: { input: Record<string, unknown> } }).work.input.budgetUsd).toBe(2);
+      }
+      const aliasedOverCap = await conn.client.callTool({ name: "work_create", arguments: { kind: "character", projectId: project.id, characterId: "any", maxCostUsd: 8 } });
+      expect(aliasedOverCap.structuredContent).toMatchObject({ code: "api.budget.exceedsMax" });
+
+      const own = await saveCustomStyle(store, paperPosterRecipe());
+      const customPhoto = await conn.client.callTool({ name: "work_create", arguments: { kind: "photo", projectId: project.id, prompt: "Sea", budgetUsd: 1, customStyleId: own.id } });
+      expect(customPhoto.isError).not.toBe(true);
+      const customId = (customPhoto.structuredContent as { workId: string }).workId;
+      expect((await projectRepo.getWork(project.id, customId))?.input.customStyleId).toBe(own.id);
+
       // 2. Character work with inline newCharacter creation
       const charCreated = await conn.client.callTool({
         name: "work_create",
@@ -405,6 +421,50 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
         arguments: { workId: gameWorkId, gate: "review" },
       });
       expect(gameApproved.isError).not.toBe(true);
+
+      // Seçmeli onay: yalnız `indices` işe geçer.
+      const picking = (await projectRepo.getWork(gameProjId, gameWorkId))!;
+      delete picking.approved.review;
+      picking.waitingFor = "review";
+      picking.items = [0, 1].map((index) => ({ index, idempotencyKey: `k${index}`, status: "done" as const, paidImageCostMicroUsd: 0, transparencyKey: "gallery/blobs/x.png" }));
+      await projectRepo.saveWork(picking);
+      const pickedItems = await conn.client.callTool({ name: "work_approve", arguments: { workId: gameWorkId, action: "approve-items", indices: [1] } });
+      expect(pickedItems.isError, JSON.stringify(pickedItems.structuredContent)).not.toBe(true);
+      expect((await projectRepo.getWork(gameProjId, gameWorkId))!.items!.map((item) => item.excluded ?? false)).toEqual([true, false]);
+
+      // F6: karakter işinin adım eylemleri work_approve ile.
+      const characters = new CharacterRepository(store);
+      const mina = await characters.create({ name: "Mina", description: "Blue jacket" });
+      const charWork = await projectRepo.createWork(project.id, "character", { characterId: mina.id, slots: [] });
+      const candidate = await addGalleryItem(store, validPngBytes(), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: charWork.id, stage: "generate" }, characterIds: [mina.id], tags: ["identity:main"] });
+      const cardNow = new Date().toISOString();
+      await characters.saveIdentityCard(mina.id, CharacterIdentityCard.parse({ id: "mina-card", characterId: mina.id, views: {}, expressions: [], poses: [], status: "draft", createdAt: cardNow, updatedAt: cardNow }));
+      charWork.input = { ...charWork.input, mainCandidates: [candidate.id], mainTarget: 1 };
+      charWork.waitingFor = "main";
+      await projectRepo.saveWork(charWork);
+      const badCandidate = await conn.client.callTool({ name: "work_approve", arguments: { workId: charWork.id, action: "select-main", itemId: "nope" } });
+      expect(badCandidate.structuredContent).toMatchObject({ code: "err.character.notCandidate" });
+      const unknownGate = await conn.client.callTool({ name: "work_approve", arguments: { workId: charWork.id, gate: "main" } });
+      expect(unknownGate.structuredContent).toMatchObject({ code: "err.work.unsupportedActionKind" });
+      const addSlot = await conn.client.callTool({ name: "work_approve", arguments: { workId: charWork.id, action: "add-slot", label: "on horseback" } });
+      expect(addSlot.structuredContent).toMatchObject({ ok: true, slotId: "custom-1" });
+      autoExit = true;
+      const pick = await conn.client.callTool({ name: "work_approve", arguments: { workId: charWork.id, action: "select-main", itemId: candidate.id, wait: 1 } });
+      expect(pick.isError).not.toBe(true);
+      expect((await characters.getIdentityCard(mina.id))!.views.front).toBe(candidate.id);
+      const stored = (await projectRepo.getWork(project.id, charWork.id))!;
+      stored.waitingFor = "cost";
+      await projectRepo.saveWork(stored);
+      const notNow = await conn.client.callTool({ name: "work_approve", arguments: { workId: charWork.id, gate: "review" } });
+      expect(notNow.structuredContent).toMatchObject({ code: "err.character.notApprovable" });
+      stored.waitingFor = "review";
+      await projectRepo.saveWork(stored);
+      const charApproved = await conn.client.callTool({ name: "work_approve", arguments: { workId: charWork.id, approve: "review", wait: 1 } });
+      expect(charApproved.isError, JSON.stringify(charApproved.structuredContent)).not.toBe(true);
+      expect((await characters.getIdentityCard(mina.id))!.approvedAt).toBeTruthy();
+      const redrawCharMain = await conn.client.callTool({ name: "work_approve", arguments: { workId: charWork.id, action: "redraw-main", wait: 1 } });
+      expect(redrawCharMain.structuredContent).toMatchObject({ waited: true });
+      autoExit = false;
 
       const atlasId = "atlas-mcp";
       const manifestKey = `projects/${gameProjId}/works/${gameWorkId}/atlas/${atlasId}/manifest.json`;
@@ -530,6 +590,9 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
     });
     const conn = await connectTestClient(deps);
     try {
+      const own = await saveCustomStyle(store, paperPosterRecipe());
+      const custom = await conn.client.callTool({ name: "styles_list", arguments: { includeCustom: true } });
+      expect(custom.structuredContent).toMatchObject({ customStyles: [{ id: own.id, name: own.recipe.name }] });
       const stylesAll = await conn.client.callTool({ name: "styles_list", arguments: {} });
       expect((stylesAll.structuredContent as { total: number }).total).toBeGreaterThan(20);
 
@@ -691,6 +754,14 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       const badPhotoApprove = await conn.client.callTool({ name: "work_approve", arguments: { workId: bareWork.id, action: "approve" } });
       expect(badPhotoApprove.isError).toBe(true);
 
+      // harcama onayı bekleyen iş: work_run tutarı gösterir, MCP'den onaylanamaz
+      const costWork = await projectRepo.createWork(project.id, "photo", { prompt: "Cost", budgetUsd: 1 });
+      costWork.waitingFor = "cost";
+      costWork.costRequest = { usd: 0.4, at: "t", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [] };
+      await projectRepo.saveWork(costWork);
+      const costRun = await conn.client.callTool({ name: "work_run", arguments: { workId: costWork.id, wait: 0.04 } });
+      expect(costRun.structuredContent).toMatchObject({ waitingFor: "cost", costRequest: { usd: 0.4 } });
+
       // work_run without wait + work_run with wait on done work (activity yok, lock get throws -> catch, status=done, pct=100, msg=done)
       const noWaitRun = await conn.client.callTool({ name: "work_run", arguments: { workId: bareWork.id } });
       expect(noWaitRun.isError).not.toBe(true);
@@ -722,6 +793,127 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       const runningWork = await projectRepo.createWork(project.id, "photo", { prompt: "River", budgetUsd: 1 });
       const rStatus = await conn.client.callTool({ name: "work_run", arguments: { workId: runningWork.id, wait: 0.5 } });
       expect(rStatus.structuredContent).toMatchObject({ waited: true, completed: true });
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("work_create, work_run and episode_create say when a used identity card is unapproved or incomplete", async () => {
+    const characters = new CharacterRepository(store);
+    const now = "2026-12-22T00:00:00.000Z";
+    const project = await projectRepo.create("Warnings");
+    const mira = await characters.create({ name: "Mira", description: "x" });
+    const front = await addGalleryItem(store, validPngBytes(), { media: "image", mimeType: "image/png", source: { kind: "character", projectId: project.id, workId: "w", stage: "generate" }, title: "Mira", characterIds: [mira.id], tags: [] });
+    await characters.saveIdentityCard(mira.id, CharacterIdentityCard.parse({ id: "mira-card", characterId: mira.id, views: { front: front.id }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now }));
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const warning = [expect.stringContaining("Mira: the identity card is unapproved or incomplete")];
+      const photo = await conn.client.callTool({ name: "work_create", arguments: { kind: "photo", projectId: project.id, prompt: "Sea", budgetUsd: 1, characterId: mira.id } });
+      expect(photo.structuredContent).toMatchObject({ warnings: warning });
+      const asset = await conn.client.callTool({
+        name: "work_create",
+        arguments: { kind: "game-asset", projectId: project.id, input: { projectId: project.id, assetType: "icon", names: ["Shield"], styleDescription: "pixel", characterId: mira.id, maxCostMicroUsd: 1_500_000 } },
+      });
+      expect(asset.structuredContent).toMatchObject({ warnings: warning });
+      const run = await conn.client.callTool({ name: "work_run", arguments: { workId: (photo.structuredContent as { workId: string }).workId } });
+      expect(run.structuredContent).toMatchObject({ warnings: warning });
+
+      const plain = await conn.client.callTool({ name: "work_create", arguments: { kind: "photo", projectId: project.id, prompt: "Sea", budgetUsd: 1 } });
+      expect(plain.structuredContent).not.toHaveProperty("warnings");
+      // Karakter işi kartın kendisini üretir: uyarılmaz.
+      const build = await conn.client.callTool({ name: "work_create", arguments: { kind: "character", projectId: project.id, characterId: mira.id, budgetUsd: 1 } });
+      expect(build.structuredContent).not.toHaveProperty("warnings");
+
+      const episode = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Harbour", motionMode: "still", budgetUsd: 1, cardCharacters: [mira.id] } });
+      expect(episode.structuredContent).toMatchObject({ warnings: warning });
+      const bare = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Harbour", motionMode: "still", budgetUsd: 1 } });
+      expect(bare.structuredContent).not.toHaveProperty("warnings");
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("links_set üyeliği değiştirir, gallery_list projesizi süzer, project_delete kip ister", async () => {
+    const a = await projectRepo.create("Bir");
+    const b = await projectRepo.create("İki");
+    const conn = await connectTestClient(createDeps("en"));
+    const call = async (name: string, args: Record<string, unknown>) => conn.client.callTool({ name, arguments: args });
+    const data = <T,>(result: unknown) => (result as { structuredContent: T }).structuredContent;
+    try {
+      // Projesiz üretim sistem projesine yazılır; kayıt ilk işte açılır.
+      const created = await call("work_create", { kind: "photo", prompt: "Lake", budgetUsd: 1 });
+      expect(created.isError).not.toBe(true);
+      const workId = data<{ work: { id: string; projectId: string } }>(created).work;
+      expect(workId.projectId).toBe("projesiz");
+      // Projesiz üretimde de MCP sınır ister: sorulacak kimse yok.
+      for (const projectId of [undefined, "projesiz"]) {
+        const unlimited = await call("work_create", { kind: "photo", ...(projectId ? { projectId } : {}), prompt: "Sky", startRun: true });
+        expect(unlimited.structuredContent).toMatchObject({ code: "api.budget.limitRequired" });
+      }
+      const explicit = await call("work_create", { kind: "photo", projectId: "projesiz", prompt: "Hill", budgetUsd: 1 });
+      expect(data<{ work: { projectId: string } }>(explicit).work.projectId).toBe("projesiz");
+      const item = await addGalleryItem(store, validPngBytes(), {
+        media: "image",
+        mimeType: "image/png",
+        source: { kind: "photo", projectId: "projesiz", workId: workId.id, stage: "generate" },
+        title: "Lake shot",
+        characterIds: [],
+        tags: [],
+      });
+      const list = async (args: Record<string, unknown>) => data<{ total: number }>(await call("gallery_list", args)).total;
+      expect(await list({ project: "none", sort: "name" })).toBe(1);
+
+      const linked = await call("links_set", { targets: [{ type: "item", id: item.id }], add: [a.id, b.id] });
+      expect(data<{ projects: { projects: string[] }[] }>(linked).projects[0]!.projects.sort()).toEqual([a.id, b.id].sort());
+      expect(await list({ project: "none" })).toBe(0);
+      expect(await list({ project: a.id, work: workId.id })).toBe(1);
+      await call("links_set", { targets: [{ type: "item", id: item.id }], remove: [a.id] });
+      expect(await list({ project: a.id })).toBe(0);
+      expect(await list({ project: b.id })).toBe(1);
+      expect((await call("links_set", { targets: [] })).isError).toBe(true);
+      expect((await call("links_set", { targets: [{ type: "item", id: "yok" }], add: [a.id] })).isError).toBe(true);
+
+      const photo = await projectRepo.createWork(a.id, "photo", { prompt: "Cafe", budgetUsd: 1 });
+      for (const args of [{ projectId: a.id }, { projectId: a.id, mode: "all" }]) {
+        expect((await call("project_delete", args)).isError).toBe(true);
+      }
+      expect((await projectRepo.get(a.id))?.deletedAt).toBeUndefined();
+      expect(await projectRepo.getWork(a.id, photo.id)).not.toBeNull();
+      expect((await call("project_delete", { projectId: "projesiz", mode: "keep" })).isError).toBe(true);
+      expect((await call("project_delete", { projectId: "yok", mode: "keep" })).isError).toBe(true);
+      const removed = await call("project_delete", { projectId: a.id, mode: "with-works" });
+      expect(data(removed)).toMatchObject({ ok: true, projectId: a.id, mode: "with-works", deleted: 1 });
+      expect(await projectRepo.get(a.id)).toBeNull();
+      const kept = await call("project_delete", { projectId: b.id, mode: "keep" });
+      expect(data(kept)).toMatchObject({ ok: true, mode: "keep", moved: 1 });
+      expect((await projectRepo.get(b.id))?.deletedAt).toBeDefined();
+      expect(await list({ project: "none" })).toBe(1);
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("work_logs reads old activity and redacted episode attempts without starting jobs", async () => {
+    const deps = createDeps("en");
+    const conn = await connectTestClient(deps);
+    try {
+      const projects = new ProjectRepo(deps.store);
+      const project = await projects.create("Logs");
+      const work = await projects.createWork(project.id, "photo", { prompt: "fixture" });
+      const old = await conn.client.callTool({ name: "work_logs", arguments: { workId: work.id, projectId: project.id } });
+      expect(old.structuredContent).toMatchObject({ id: work.id, attempts: null, activity: [] });
+      await putJson(deps.store, "episodes/ep-logs/state.json", { id: "ep-logs", input: {}, activity: [] });
+      await putJson(deps.store, "episodes/ep-logs/attempts.json", [
+        { id: "1", at: "t", stage: "script", durationMs: 1, outcome: "ok" },
+        { id: "2", at: "t", stage: "script", durationMs: 2, outcome: "failed", raw: "Bearer hide-token prompt: hide-prompt" },
+      ]);
+      const errors = await conn.client.callTool({ name: "work_logs", arguments: { episodeId: "ep-logs", errors: true, limit: 1 } });
+      expect(errors.structuredContent).toMatchObject({ id: "ep-logs", attempts: [{ id: "2", raw: "Bearer [gizli]" }] });
+      expect(JSON.stringify(errors)).not.toMatch(/hide-token|hide-prompt/);
+      const invalid = await conn.client.callTool({ name: "work_logs", arguments: {} });
+      expect(invalid.isError).toBe(true);
+      const absent = await conn.client.callTool({ name: "work_logs", arguments: { episodeId: "absent" } });
+      expect(absent.isError).toBe(true);
     } finally {
       await conn.close();
     }

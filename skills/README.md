@@ -7,7 +7,7 @@ Skills that teach an AI agent (Claude, Codex, Gemini or any browser agent) to op
 | `ai-video-factory` | Start here: products, gates, costs, router to the others |
 | `avf-browser-operator` | Driving Studio (`http://localhost:3100`) with browser use or a browser extension |
 | `avf-video-from-topic` | Narrated illustrated video: modes, form, 17 stages |
-| `avf-video-review-and-fix` | Approvals, Shots review, re-create, switches, outputs |
+| `avf-video-review-and-fix` | Approvals, preview review, re-create, switches, outputs |
 | `avf-footage-youtube-film` | Footage Short, YouTube Shorts analysis, motion-graphics film |
 | `avf-media-studio-tools` | Projects, photo, character, game asset, 3D model |
 | `avf-settings-and-models` | Providers, OmniRoute, ACP agents, task routing, keys |

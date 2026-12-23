@@ -1,13 +1,19 @@
+import { billingOfAdapter, priceKnown } from "@ys/media-gateway";
 import { claudeCatalogModels } from "./refresh-models.ts";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import {
+  type Billing,
   acpAllowed,
   AGENT_ROLES,
   AgentModelOverrides,
   applyLineStyle,
+  approvalCeilingUsd,
   CharacterWorkInput,
+  cleanModelSettings,
   DEFAULT_TIER_MODEL,
+  formatText,
+  formatUsd,
   GALLERY_ITEM_ID,
   isLocalizedError,
   LineStyle,
@@ -24,9 +30,12 @@ import {
   sanitizeSvg,
   STYLE_PACKS,
   stylePackOf,
+  usd,
   WORK_KINDS,
   WORK_KINDS_BY_ID,
   acpChoice,
+  openaiNeedsPrice,
+  openaiUsable,
   type AgentRole,
   type Capability,
   type GalleryItem,
@@ -48,6 +57,10 @@ import { runStatusOf } from "./estimate.ts";
 import { FOOTAGE_TYPES, sniffFootage } from "./footage.ts";
 import { CHARACTER_BANK_ID, listLibraryCharacters, type LibraryCharacter } from "./library.ts";
 import { characterWorkRunning } from "./character-jobs.ts";
+import { applyCharacterWorkAction, isCharacterWorkAction, type CharacterWorkAction } from "./character-work.ts";
+import { reopenGameAssetItems } from "./game-asset.ts";
+import { approvalFor } from "./cost-approval.ts";
+import { appendWorkActivity } from "./work-activity.ts";
 import { acquireLockForKey, liveLock, liveLockForKey } from "./lock.ts";
 import { Model3dWorkModule } from "./model3d.ts";
 import { rasterizeSvg } from "./reference.ts";
@@ -65,9 +78,10 @@ import {
   resolveAllowedOutputDir,
   writeAllowedOutputFile,
 } from "./service-paths.ts";
-import { allowedAcpCommands, loadAcpSettings, loadAgentSettings, loadModelSettings, saveModelSettings } from "./settings.ts";
+import { allowedAcpCommands, loadAcpSettings, loadAgentSettings, loadSavedModelSettings, saveModelSettings } from "./settings.ts";
+import { INBOX_PROJECT_ID } from "./members.ts";
 import {
-  getOrCreateGeneralProject,
+  getInboxProject,
   listGallery,
   ProjectRepo,
   queryGallery,
@@ -88,6 +102,8 @@ export interface BankAddBody {
   referenceImages?: unknown;
   /** Yalnız bu çizim için ajan modeli seçimi (rol → model); panel ayarlarını değiştirmez. */
   agentModels?: unknown;
+  /** Var olan stüdyo karakteri: çizim bu kayda bağlanır. */
+  characterId?: unknown;
 }
 
 export interface BankCharacterDetail {
@@ -237,6 +253,12 @@ export async function startBankCharacterAdd(
     if (Object.keys(parsed.data).length > 0) agentModels = parsed.data;
   }
 
+  // Çizim var olan bir karakter kaydına bağlanır (paneldeki "Foto ve animasyon" ile "Çizgi video" birlikte).
+  const characterId = body.characterId === undefined ? undefined : String(body.characterId);
+  if (characterId !== undefined && !/^[a-z0-9][a-z0-9-]*$/.test(characterId)) {
+    throw Object.assign(new LocalizedError(msg("api.bank.fields")), { ysHttpStatus: 400 });
+  }
+
   let validatedPaths: string[] | undefined;
   if (options.allowReferenceImages && Array.isArray(body.referenceImages) && body.referenceImages.length > 0) {
     const filePaths = body.referenceImages.filter((item): item is string => typeof item === "string");
@@ -281,6 +303,7 @@ export async function startBankCharacterAdd(
     ...opt("--line", line?.data),
     ...opt("--role", body.role),
     ...opt("--reference", body.reference),
+    ...opt("--character-id", characterId),
     ...(agentModels ? ["--models", JSON.stringify(agentModels)] : []),
     ...(referenceUploads.length
       ? ["--reference-images", JSON.stringify(referenceUploads.map(({ key, mimeType }) => ({ key, mimeType })))]
@@ -301,6 +324,10 @@ export type GalleryQueryKind = (typeof GALLERY_QUERY_KINDS)[number];
 
 export interface QueryStudioGalleryParams {
   projectId?: string;
+  /** Proje kimliği ya da hiçbir projede olmayanlar için "none"; verilirse `projectId`'den önce gelir. */
+  project?: string;
+  work?: string;
+  sort?: string;
   kind?: string;
   characterId?: string;
   stylePack?: string;
@@ -323,13 +350,24 @@ export async function queryStudioGallery(
   }
   const limit = Math.min(100, Math.max(1, Number(params.limit) || 24));
   const offset = Math.max(0, Number(params.offset) || 0);
-  if (params.projectId && !(await new ProjectRepo(store).get(params.projectId))) {
-    throw Object.assign(new LocalizedError(msg("err.work.projectMissing", { id: params.projectId })), { ysHttpStatus: 404 });
+  const projectId = params.project && params.project !== "none" ? params.project : params.projectId || undefined;
+  const projectless = params.project === "none" || projectId === INBOX_PROJECT_ID;
+  if (!projectless && projectId) {
+    const project = await new ProjectRepo(store).get(projectId);
+    if (!project || project.deletedAt) {
+      throw Object.assign(new LocalizedError(msg("err.work.projectMissing", { id: projectId })), { ysHttpStatus: 404 });
+    }
+  }
+  const sort = params.sort || "new";
+  if (sort !== "new" && sort !== "old" && sort !== "name") {
+    throw Object.assign(new LocalizedError(msg("api.badJson")), { ysHttpStatus: 400 });
   }
   const page = await queryGallery(store, {
     kinds: kind === "all" ? ["photo", "character", "game-asset", "model3d", "video"] : undefined,
     kind: kind === "all" ? undefined : kind,
-    projectId: params.projectId || undefined,
+    ...(projectless ? { projectless } : { projectId }),
+    workId: params.work || undefined,
+    sort,
     characterId: params.characterId || undefined,
     stylePack: params.stylePack || undefined,
     status: params.status === "completed" ? "completed" : undefined,
@@ -432,7 +470,9 @@ export async function listProjectWorks(
   kind?: string | null,
 ): Promise<WorkState[]> {
   const repo = new ProjectRepo(store);
-  if (!(await repo.get(projectId))) {
+  const project = await repo.get(projectId);
+  // Sistem projesi ilk projesiz üretime kadar kayıtsızdır; boş listelenir.
+  if ((!project && projectId !== INBOX_PROJECT_ID) || project?.deletedAt) {
     throw Object.assign(new LocalizedError(msg("err.work.projectMissing", { id: projectId })), { ysHttpStatus: 404 });
   }
   if (kind && !WORK_KINDS.includes(kind as WorkKindId)) {
@@ -556,13 +596,17 @@ export interface CreateOrResumeWorkBody {
   budgetUsd?: unknown;
   retryItems?: unknown;
   from?: unknown;
+  /** Yalnız sürdürürken: başka servis ve rol → model ("Başka modelle dene"). */
+  providerId?: unknown;
+  agentModels?: unknown;
 }
 
-const WORK_JOB_LABELS: Record<SupportedMediaWorkKind, string> = {
+const WORK_JOB_LABELS: Record<SupportedMediaWorkKind | "video", string> = {
   photo: "job.photo",
   character: "job.character",
   "game-asset": "job.gameAsset",
   model3d: "job.model3d",
+  video: "job.video",
 };
 
 function isSupportedMediaWorkKind(kind: unknown): kind is SupportedMediaWorkKind {
@@ -582,6 +626,14 @@ function validateProviderForWork(
   }
 }
 
+const dollars = (micros: number | undefined): number | undefined => (micros === undefined ? undefined : micros / 1_000_000);
+
+/** Sınır yazılmışsa azami değeri aşamaz; `requireLimit` (MCP: kimseye sorulamaz) sınırsız işi reddeder. */
+function checkWorkLimit(limitUsd: number | undefined, maxBudgetUsd: number | undefined, requireLimit: boolean): void {
+  if (limitUsd === undefined && requireLimit) throw new LocalizedError(msg("api.budget.limitRequired"));
+  if (limitUsd !== undefined) enforceMaxBudget(limitUsd, maxBudgetUsd);
+}
+
 /** Yeni bir Media Studio işi için tüm şema, USD bütçe tavanı ve sağlayıcı kısıtlarını yan etkisiz doğrular. */
 export function validateWorkCreateInput(
   kind: SupportedMediaWorkKind,
@@ -589,42 +641,81 @@ export function validateWorkCreateInput(
   rawBodyInput: unknown,
   providers: readonly ProviderAdapter[],
   maxBudgetUsd?: number,
+  requireLimit = false,
 ): Record<string, unknown> {
   const rawObj =
     rawBodyInput && typeof rawBodyInput === "object" && !Array.isArray(rawBodyInput)
       ? (rawBodyInput as Record<string, unknown>)
       : {};
+  // Harcama onayı iş girdisiyle gelmez; yalnız `approve-cost` eylemi yazar.
+  const { costApproval: _approval, ...body } = rawObj;
   const parsedAgentModels = AgentModelOverrides.safeParse(rawObj.agentModels ?? {});
   if (!parsedAgentModels.success) {
     throw new LocalizedError(msg("api.agentModel.invalid", { agent: String(parsedAgentModels.error.issues[0]?.path[0] ?? "?") }));
   }
 
   if (kind === "character") {
-    const input = CharacterWorkInput.parse(rawBodyInput);
-    enforceMaxBudget(input.budgetUsd, maxBudgetUsd);
+    // İşin kendi yazdığı alanlar (adaylar, yeniden çizim sırası) açılışta verilemez.
+    const { mainCandidates: _c, mainTarget: _t, redraw: _r, slotRounds: _s, describe: _d, settledSlots: _x, ...own } = body;
+    const input = CharacterWorkInput.parse(own);
+    if (input.stylePackId && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.photo.stylePack"));
+    checkWorkLimit(input.budgetUsd, maxBudgetUsd, requireLimit);
     // Karakter işi hem yazıdan resim hem referanslı çizer; OpenAI uyumlu sunucularda bu iki yetenek ayrı kimliktedir, biri yeter (öteki adım otomatik seçilir).
     validateProviderForWork(providers, input.providerId, ["t2i", "i2i_multiref"], true);
     return input as Record<string, unknown>;
   }
   if (kind === "game-asset") {
-    const input = parseGameAssetProductionInput(rawBodyInput);
+    const input = parseGameAssetProductionInput(body);
     if (input.projectId !== projectId) throw new LocalizedError(msg("err.gameAsset.changed"));
-    enforceMaxBudget(input.maxCostMicroUsd / 1_000_000, maxBudgetUsd);
+    checkWorkLimit(dollars(input.maxCostMicroUsd), maxBudgetUsd, requireLimit);
     const capability = input.characterIds.length || input.characterId ? "i2i_multiref" : "t2i";
     validateProviderForWork(providers, input.providerId, [capability]);
     return input as Record<string, unknown>;
   }
   if (kind === "model3d") {
-    const input = Model3dWorkInput.parse(rawBodyInput);
+    const input = Model3dWorkInput.parse(body);
     if (input.stylePackId && !stylePackOf(input.stylePackId)) throw new LocalizedError(msg("err.model3d.stylePack"));
     return input as Record<string, unknown>;
   }
-  const input = parsePhotoWorkInput(rawBodyInput);
-  if (input.budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
-  enforceMaxBudget(input.budgetUsd, maxBudgetUsd);
+  const input = parsePhotoWorkInput(body);
+  checkWorkLimit(input.budgetUsd, maxBudgetUsd, requireLimit);
   const needI2i = input.characterIds.length || input.characterId || input.referenceItemIds.length;
   validateProviderForWork(providers, input.providerId, [needI2i ? "i2i_multiref" : "t2i"]);
   return input as Record<string, unknown>;
+}
+
+/** Sürdürürken istenen servis ve yazı modeli; iş türünün açılışta kabul ettiğiyle aynı kurallar. */
+function workModelChoice(
+  work: WorkState,
+  body: CreateOrResumeWorkBody,
+  providers: readonly ProviderAdapter[],
+): Record<string, unknown> | undefined {
+  const providerId = typeof body.providerId === "string" && body.providerId ? body.providerId : undefined;
+  const parsed = AgentModelOverrides.safeParse(body.agentModels ?? {});
+  if (!parsed.success) {
+    throw new LocalizedError(msg("api.agentModel.invalid", { agent: String(parsed.error.issues[0]?.path[0] ?? "?") }));
+  }
+  const changesModels = Object.keys(parsed.data).length > 0;
+  if (providerId) {
+    // Oyun varlığında servis, kayıtlı öğelerin kimliğine girer: değişirse iş bir daha hiç çalışmaz.
+    if (work.kind === "game-asset" && work.items?.length && providerId !== work.input.providerId) {
+      throw new LocalizedError(msg("err.gameAsset.providerFixed"));
+    }
+    // 3D modelde resim servisi yoktur.
+    if (work.kind === "model3d") throw new LocalizedError(msg("api.provider.unavailable", { provider: providerId }));
+    if (work.kind === "character") {
+      validateProviderForWork(providers, providerId, ["t2i", "i2i_multiref"], true);
+    } else {
+      const input = work.input as { characterIds?: unknown[]; characterId?: unknown; referenceItemIds?: unknown[] };
+      const refs = Boolean(input.characterIds?.length || input.characterId || input.referenceItemIds?.length);
+      validateProviderForWork(providers, providerId, [refs ? "i2i_multiref" : "t2i"]);
+    }
+  }
+  if (!providerId && !changesModels) return undefined;
+  return {
+    ...(providerId ? { providerId } : {}),
+    ...(changesModels ? { agentModels: { ...(work.input.agentModels as Record<string, string> | undefined), ...parsed.data } } : {}),
+  };
 }
 
 /** Aynı karakter için (hangi projede olursa olsun) başka bir karakter işi çalışıyor mu? İki iş aynı karta yazıp birbirini bozar. */
@@ -640,7 +731,7 @@ export async function createOrResumeProjectWork(
   deps: CreateOrResumeWorkDeps,
   projectId: string,
   body: CreateOrResumeWorkBody,
-  options: { startRun?: boolean; maxBudgetUsd?: number; autoProject?: boolean } = {},
+  options: { startRun?: boolean; maxBudgetUsd?: number; autoProject?: boolean; requireLimit?: boolean } = {},
 ): Promise<{ work: WorkState; job: unknown; status: 200 | 201 }> {
   // Karakter işlerinde "başka iş var mı" denetimi ile iş kaydı/başlatma tek adımda olmalı: aynı anda gelen iki istek ikisi de
   // denetimi geçip iki iş açmasın (denemede 11 yerine 22 görsel çizildi). Karakter başına kısa bir kilit tutulur; Stüdyo,
@@ -648,7 +739,7 @@ export async function createOrResumeProjectWork(
   let characterId: string | undefined;
   if (options.startRun !== false && (body.kind === "character" || typeof body.workId === "string")) {
     if (typeof body.workId === "string") {
-      const existing = await new ProjectRepo(deps.store).getWork(options.autoProject && !projectId ? (await getOrCreateGeneralProject(deps.store)).id : projectId, body.workId);
+      const existing = await new ProjectRepo(deps.store).getWork(options.autoProject && !projectId ? (await getInboxProject(deps.store)).id : projectId, body.workId);
       if (existing?.kind === "character") characterId = String(existing.input.characterId);
     } else {
       const requested = (body.input ?? {}) as Record<string, unknown>;
@@ -675,10 +766,10 @@ async function createOrResumeProjectWorkUnlocked(
   deps: CreateOrResumeWorkDeps,
   projectId: string,
   body: CreateOrResumeWorkBody,
-  options: { startRun?: boolean; maxBudgetUsd?: number; autoProject?: boolean } = {},
+  options: { startRun?: boolean; maxBudgetUsd?: number; autoProject?: boolean; requireLimit?: boolean } = {},
 ): Promise<{ work: WorkState; job: unknown; status: 200 | 201 }> {
   const repo = new ProjectRepo(deps.store);
-  const resolvedProjectId = options.autoProject && !projectId ? (await getOrCreateGeneralProject(deps.store)).id : projectId;
+  const resolvedProjectId = options.autoProject && !projectId ? (await getInboxProject(deps.store)).id : projectId;
   const resumeId = typeof body.workId === "string" ? body.workId : undefined;
   const kind: SupportedMediaWorkKind =
     body.kind === "character"
@@ -693,7 +784,7 @@ async function createOrResumeProjectWorkUnlocked(
   let work = resumeId ? await repo.getWork(resolvedProjectId, resumeId) : null;
 
   if (!resumeId) {
-    const input = validateWorkCreateInput(kind, resolvedProjectId, body.input, availableProviders, options.maxBudgetUsd);
+    const input = validateWorkCreateInput(kind, resolvedProjectId, body.input, availableProviders, options.maxBudgetUsd, options.requireLimit);
     if (kind === "character" && options.startRun !== false && await characterJobRunning(deps, String(input.characterId))) {
       throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
     }
@@ -708,7 +799,7 @@ async function createOrResumeProjectWorkUnlocked(
   if (work.kind === "game-asset") {
     const input = parseGameAssetProductionInput(work.input);
     if (input.projectId !== resolvedProjectId) throw new LocalizedError(msg("err.gameAsset.changed"));
-    enforceMaxBudget(input.maxCostMicroUsd / 1_000_000, options.maxBudgetUsd);
+    checkWorkLimit(dollars(input.maxCostMicroUsd), options.maxBudgetUsd, options.requireLimit === true);
     if (
       resumeId &&
       retryItems !== undefined &&
@@ -721,13 +812,12 @@ async function createOrResumeProjectWorkUnlocked(
   if (resumeId) {
     if (work.kind === "character") {
       const parsed = CharacterWorkInput.parse(work.input);
-      enforceMaxBudget(parsed.budgetUsd, options.maxBudgetUsd);
+      checkWorkLimit(parsed.budgetUsd, options.maxBudgetUsd, options.requireLimit === true);
     } else if (work.kind === "model3d") {
       Model3dWorkInput.parse(work.input);
     } else if (work.kind === "photo") {
       const budgetUsd = PhotoWorkInput.shape.budgetUsd.parse(body.budgetUsd !== undefined ? body.budgetUsd : work.input.budgetUsd);
-      if (budgetUsd === undefined) throw new LocalizedError(msg("err.photo.budgetRequired"));
-      enforceMaxBudget(budgetUsd, options.maxBudgetUsd);
+      checkWorkLimit(budgetUsd, options.maxBudgetUsd, options.requireLimit === true);
       if (body.budgetUsd !== undefined) {
         work.input = { ...work.input, budgetUsd };
         await repo.saveWork(work);
@@ -748,7 +838,9 @@ async function createOrResumeProjectWorkUnlocked(
     return { work, job: null, status: resumeId ? 200 : 201 };
   }
 
-  if (work.kind === "game-asset" && work.waitingFor === "review" && !work.approved.review) {
+  // İnceleme bekleyen işte yalnız "Yeniden çiz" (seçili öğeler) iş başlatır.
+  const redraws = work.kind === "game-asset" && Array.isArray(retryItems) && retryItems.length > 0 ? (retryItems as number[]) : [];
+  if (work.kind === "game-asset" && work.waitingFor === "review" && !work.approved.review && !(resumeId && redraws.length)) {
     return { work, job: null, status: 200 };
   }
 
@@ -766,6 +858,20 @@ async function createOrResumeProjectWorkUnlocked(
   ).catch(() => undefined);
   if (locked) {
     throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+  }
+
+  // "Başka modelle dene": seçim, iş başlamadan hemen önce ve yalnız sürdürürken yazılır (yeni işin seçimi girdisindedir).
+  if (resumeId) {
+    const chosen = workModelChoice(work, body, availableProviders);
+    if (chosen) {
+      work.input = { ...work.input, ...chosen };
+      await repo.saveWork(work);
+    }
+  }
+
+  if (resumeId && redraws.length && work.waitingFor === "review") {
+    await reopenGameAssetItems(deps.store, resolvedProjectId, work.id, redraws);
+    work = (await repo.getWork(resolvedProjectId, work.id)) ?? work;
   }
 
   try {
@@ -792,12 +898,38 @@ export async function handleProjectWorkAction(
   },
   projectId: string,
   workId: string,
-  body: { approve?: unknown; action?: unknown },
+  body: { approve?: unknown; action?: unknown; usd?: unknown; indices?: unknown; [field: string]: unknown },
 ): Promise<{ work: WorkState; job?: unknown }> {
   const repo = new ProjectRepo(deps.store);
   const current = await repo.getWork(projectId, workId);
   if (!current) {
     throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
+  }
+
+  if (body.action === "approve-cost") {
+    if (!isSupportedMediaWorkKind(current.kind)) {
+      throw Object.assign(new LocalizedError(msg("err.work.unsupportedActionKind", { kind: current.kind })), { ysHttpStatus: 400 });
+    }
+    if (deps.getJob(workId)?.status === "running") {
+      throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+    }
+    const work = await approveWorkCost(deps.store, projectId, workId, typeof body.usd === "number" ? body.usd : undefined);
+    try {
+      const job = await deps.startJob(work.id, WORK_JOB_LABELS[current.kind], [work.kind, "run", projectId, work.id]);
+      return { work, job };
+    } catch (error) {
+      // Onay kayıtlı kalır: "Devam et" yeniden sormadan sürdürür.
+      if (error instanceof Error) Object.assign(error, { ysHttpStatus: 409 });
+      throw error;
+    }
+  }
+
+  if (current.kind === "character" && isCharacterWorkAction(body.action)) {
+    return runCharacterWorkAction(deps, current, body as CharacterWorkAction);
+  }
+
+  if (body.action === "approve-items" && current.kind === "game-asset") {
+    return approveGameAssetItems(deps, projectId, workId, body.indices);
   }
 
   if (body.action !== undefined && current.kind !== "model3d") {
@@ -877,8 +1009,133 @@ export async function handleProjectWorkAction(
     }
     work.approved.review = new Date().toISOString();
     delete work.waitingFor;
+    // Toptan onay: bütün öğeler girer.
+    for (const item of work.items ?? []) delete item.excluded;
     await repo.saveWork(work);
     return { work };
+  } finally {
+    await release();
+  }
+}
+
+/** Öğe öğe onay (§6.13): yalnız `indices` tek sayfaya girer; kalanların kaydı ve dosyaları durur. İş ayrıca sürdürülür. */
+async function approveGameAssetItems(
+  deps: { store: AssetStore; getJob: (id: string) => CliJobView | undefined },
+  projectId: string,
+  workId: string,
+  indices: unknown,
+): Promise<{ work: WorkState }> {
+  if (!Array.isArray(indices) || indices.some((index) => !Number.isInteger(index))) {
+    throw Object.assign(new LocalizedError(msg("err.gameAsset.selection")), { ysHttpStatus: 400 });
+  }
+  if (!indices.length) throw Object.assign(new LocalizedError(msg("err.gameAsset.noneSelected")), { ysHttpStatus: 400 });
+  if (deps.getJob(workId)?.status === "running") throw busyError();
+  const repo = new ProjectRepo(deps.store);
+  const release = await acquireLockForKey(deps.store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`);
+  try {
+    const work = await repo.getWork(projectId, workId);
+    if (!work || work.kind !== "game-asset") throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
+    const items = work.items ?? [];
+    // Yeniden çizim yarıda kaldıysa iş inceleme beklemez; hazır öğeler yine de onaylanır.
+    const ready = (item: (typeof items)[number] | undefined) => Boolean(item?.transparencyKey) && (item!.status === "review" || item!.status === "done");
+    if (work.approved.review || work.done.export || (work.waitingFor !== "review" && !items.some(ready))) {
+      throw Object.assign(new LocalizedError(msg("err.gameAsset.notWaiting")), { ysHttpStatus: 409 });
+    }
+    const picked = new Set(indices as number[]);
+    for (const index of picked) {
+      if (!ready(items.find((candidate) => candidate.index === index))) throw Object.assign(new LocalizedError(msg("err.gameAsset.selection")), { ysHttpStatus: 400 });
+    }
+    for (const item of items) {
+      if (picked.has(item.index)) delete item.excluded;
+      else item.excluded = true;
+    }
+    const now = new Date().toISOString();
+    work.approved.review = now;
+    // Yeni çizim istenmez: sürdürülen iş üretimi ve zemin silmeyi atlar.
+    work.done.generate ??= now;
+    work.done.transparency ??= now;
+    delete work.waitingFor;
+    delete work.costRequest;
+    delete work.lastError;
+    await repo.saveWork(work);
+    return { work };
+  } finally {
+    await release();
+  }
+}
+
+/**
+ * Karakter işi eylemi (§7.4): karakter başına başlatma kilidi, sonra iş kilidi altında uygulanır; çizim gereken eylemde iş
+ * süreci başlatılır. Aynı anda gelen ikinci istek 409 alır, çalışan iş değiştirilmez. Kusurlu görünümü kabul etmek
+ * (`accept-slot`) yalnız kartı değiştirir (yazım karşılaştırmalıdır): çizim sürerken de yapılır, iş kaydı yazılmaz.
+ */
+async function runCharacterWorkAction(
+  deps: { store: AssetStore; getJob: (id: string) => CliJobView | undefined; startJob: (workId: string, label: string, args: string[]) => Promise<unknown> },
+  current: WorkState,
+  body: CharacterWorkAction,
+): Promise<{ work: WorkState; job?: unknown; slotId?: string }> {
+  const characterId = String(current.input.characterId);
+  if (body.action === "accept-slot") return { work: (await applyCharacterWorkAction(deps.store, current, body)).work };
+  const releaseStart = await lockOr409(deps.store, `character-${characterId}`, `characters/${characterId}/job-start.lock`);
+  try {
+    if (deps.getJob(current.id)?.status === "running") throw busyError();
+    if (await characterWorkRunning(deps.store, characterId, { exceptWorkId: current.id, isBusy: async (workId) => deps.getJob(workId)?.status === "running" })) throw busyError();
+    // Bu işin kilidi tutuluyorsa iş çalışıyordur: eylem 409 alır.
+    const releaseWork = await lockOr409(deps.store, `${current.projectId}/${current.id}`, `projects/${current.projectId}/works/${current.id}/lock`);
+    let result: Awaited<ReturnType<typeof applyCharacterWorkAction>>;
+    try {
+      const work = await new ProjectRepo(deps.store).getWork(current.projectId, current.id);
+      if (!work) throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
+      result = await applyCharacterWorkAction(deps.store, work, body);
+      await new ProjectRepo(deps.store).saveWork(result.work);
+    } finally {
+      await releaseWork();
+    }
+    if (!result.run) return { work: result.work, ...(result.slotId ? { slotId: result.slotId } : {}) };
+    try {
+      const job = await deps.startJob(result.work.id, WORK_JOB_LABELS.character, ["character", "run", result.work.projectId, result.work.id]);
+      return { work: result.work, job };
+    } catch (error) {
+      // Eylem kayıtlı kalır: "Devam et" aynı yerden sürdürür.
+      if (error instanceof Error) Object.assign(error, { ysHttpStatus: 409 });
+      throw error;
+    }
+  } finally {
+    await releaseStart();
+  }
+}
+
+const busyError = () => Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
+
+/** Kilidi alır; tutuluyorsa 409. Okunamayan kilit dosyası olduğu gibi yükselir. */
+async function lockOr409(store: AssetStore, owner: string, key: string): Promise<() => Promise<void>> {
+  try {
+    return await acquireLockForKey(store, owner, key);
+  } catch (error) {
+    if (isLocalizedError(error) && (error.text.key === "err.lock.busy" || error.text.key === "err.lock.contended")) throw busyError();
+    throw error;
+  }
+}
+
+/** Bir üretim işinin bekleyen harcama sorusunu onaylar (iş kilidi altında); işi başlatmaz. */
+export async function approveWorkCost(store: AssetStore, projectId: string, workId: string, seenUsd?: number): Promise<WorkState> {
+  const repo = new ProjectRepo(store);
+  const release = await acquireLockForKey(store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`);
+  try {
+    const work = await repo.getWork(projectId, workId);
+    if (!work) throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
+    const approval = approvalFor(work.waitingFor, work.costRequest, seenUsd);
+    work.input = { ...work.input, costApproval: approval };
+    delete work.costRequest;
+    delete work.waitingFor;
+    appendWorkActivity(work, {
+      at: approval.at,
+      stage: "generate",
+      level: "info",
+      text: msg("log.cost.approved", { usd: formatUsd(usd(approval.usd)), ceiling: formatUsd(usd(approvalCeilingUsd(approval.usd))) }),
+    });
+    await repo.saveWork(work);
+    return work;
   } finally {
     await release();
   }
@@ -913,7 +1170,7 @@ export async function getWorkOutputs(
   params: { workId: string; projectId?: string; exportDir?: string; overwrite?: boolean },
 ): Promise<WorkOutputsResult> {
   const work = await findWorkById(deps.store, params.workId, params.projectId);
-  const galleryItems = (await listGallery(deps.store, { projectId: work.projectId, kind: work.kind })).filter(
+  const galleryItems = (await listGallery(deps.store, { sourceProjectId: work.projectId, kind: work.kind })).filter(
     (item) => item.source.workId === work.id,
   );
 
@@ -990,6 +1247,9 @@ export interface StylePackSummaryItem {
   id: string;
   name: string;
   names: { tr: string; en: string };
+  group: string;
+  /** Gerçekçi görünümde seçilebilir. */
+  realistic: boolean;
   artStyle: string;
   lineStyle: string;
   texture: string;
@@ -1016,6 +1276,8 @@ export async function listStylePacksWithSamples(
       id: pack.id,
       name: pack.name[locale],
       names: pack.name,
+      group: pack.group,
+      realistic: pack.realistic === true,
       artStyle: pack.artStyle,
       lineStyle: pack.lineStyle,
       texture: pack.texture,
@@ -1052,7 +1314,7 @@ export async function getModelSettingsSummary(store: AssetStore): Promise<ModelS
     ...(await claudeCatalogModels(store)).map((m) => m.id),
     ...agentSettings.acp.flatMap((b) => b.models.map((m) => acpChoice(b.id, m.id))),
     ...agentSettings.openaiProviders
-      .filter((p) => p.enabled && Boolean(p.capabilities.chat))
+      .filter((p) => openaiUsable(p) && Boolean(p.capabilities.chat))
       .flatMap((p) => p.models.chat!.map((m) => openaiChoice(p.id, m))),
   ];
   return {
@@ -1067,16 +1329,17 @@ export async function getModelSettingsSummary(store: AssetStore): Promise<ModelS
 export async function updateModelSettingsForService(
   store: AssetStore,
   raw: unknown,
-  options: { merge?: boolean } = {},
+  options: { merge?: boolean; keepUnavailable?: boolean } = {},
 ): Promise<{ models: ModelSettings; ignoredKeys: string[] }> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw Object.assign(new LocalizedError(msg("api.badJson")), { ysHttpStatus: 400 });
   }
   const incoming = raw as Record<string, unknown>;
-  const current = options.merge ? await loadModelSettings(store) : {};
-  const candidate = options.merge ? { ...current, ...incoming } : incoming;
-  const saved = await saveModelSettings(store, candidate);
-  const ignoredKeys = Object.keys(incoming).filter((k) => !(k in saved));
+  const settings = await loadAgentSettings(store);
+  const accepted = options.keepUnavailable ? cleanModelSettings(incoming) : cleanModelSettings(incoming, settings.acp, settings.openaiProviders);
+  const current = options.merge ? await loadSavedModelSettings(store) : {};
+  const saved = await saveModelSettings(store, { ...current, ...accepted }, { keepUnavailable: true });
+  const ignoredKeys = Object.keys(incoming).filter((k) => accepted[k as keyof ModelSettings] !== incoming[k]);
   return { models: saved, ignoredKeys };
 }
 
@@ -1090,6 +1353,9 @@ export interface SafeOpenAiProviderSummary {
   billing: OpenAiProviderBilling;
   qualityPrior: number;
   hasKey: boolean;
+  /** Yalnız fiyatsız "ücretli" kayıtta: kapalıdır ve ne yapılacağını söyler. */
+  needsPrice?: true;
+  warning?: string;
 }
 
 export interface SafeAcpBackendSummary {
@@ -1108,7 +1374,8 @@ export interface ProvidersSettingsSummary {
   mediaProviders: {
     id: string;
     local: boolean;
-    billing: "free" | "paid" | "subscription";
+    billing: Billing;
+    priceKnown: boolean;
     capabilities: readonly string[];
     verified: boolean;
   }[];
@@ -1144,7 +1411,8 @@ export async function getProvidersSettingsSummary(deps: {
       id: p.id,
       label: p.label,
       baseUrl: p.baseUrl,
-      enabled: p.enabled,
+      enabled: openaiUsable(p),
+      ...(openaiNeedsPrice(p) ? { needsPrice: true as const, warning: formatText("en", msg("api.config.openaiNeedsPrice", { id: p.id })) } : {}),
       capabilities: p.capabilities,
       models: p.models,
       billing: p.billing,
@@ -1163,7 +1431,9 @@ export async function getProvidersSettingsSummary(deps: {
     mediaProviders: deps.providers.map((p) => ({
       id: p.id,
       local: p.local,
-      billing: p.billing ?? (p.local ? "free" : "paid"),
+      billing: billingOfAdapter(p),
+      // false: servis fiyat bildirmiyor; tutar ve harcama tavanı bu servise uygulanamaz.
+      priceKnown: priceKnown(p.price),
       capabilities: p.capabilities,
       verified: p.verified ?? false,
     })),

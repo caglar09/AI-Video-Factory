@@ -1,13 +1,24 @@
 import { isLocalizedError } from "@ys/core";
 import { queryStudioGallery } from "@ys/pipeline/service";
 import { errorResponse } from "../../../lib/api";
+import { libraryQuery } from "../../../lib/library-query";
+import { loadLibrary } from "../../../lib/library-data";
+import { getLocale } from "../../../lib/locale";
 import { store } from "../../../lib/server";
 
+/**
+ * Galeri sayfası (offset ile, araçların "Kütüphaneden seç" listeleri). `?view=library` Kütüphane'nin birleşik listesidir
+ * (15): galeri, bitmiş videolar ve karakterler tek sırada, `cursor` ile sayfa sayfa; süzgeç adları `libraryQuery`'de.
+ */
 export async function GET(req: Request) {
   const query = new URL(req.url).searchParams;
   try {
+    if (query.get("view") === "library") return Response.json(await loadLibrary(await getLocale(), libraryQuery(Object.fromEntries(query))));
     const page = await queryStudioGallery(store(), {
       projectId: query.get("projectId") || undefined,
+      project: query.get("project") || undefined,
+      work: query.get("work") || undefined,
+      sort: query.get("sort") || undefined,
       kind: query.get("kind") || "all",
       characterId: query.get("characterId") || undefined,
       stylePack: query.get("stylePack") || undefined,

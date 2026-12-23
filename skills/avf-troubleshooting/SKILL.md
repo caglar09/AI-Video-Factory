@@ -5,7 +5,7 @@ description: Diagnose AI Video Factory problems: stuck or stalled runs, locks, r
 
 # Troubleshooting
 
-Start from the **Jobs** page (`/jobs`): it lists every job with its status and recent events (video jobs have no event list there; open the video's Activity tab; a process that died shows as Stopped at once). Then: `pnpm ys doctor` (free), then `pnpm ys episode show <id>`, then the episode's **Activity** tab (warnings and errors filter; raw process output at the bottom).
+Start from the **Jobs** page (`/jobs`): it lists every job; picking one shows why it failed, each attempt (step, model, service, code, message, duration) and the technical log, with *Try again* and *Try another model*; *All logs* shows every job (a process that died shows as Stopped at once). Read the redacted technical record with `pnpm ys log <id> --errors` or MCP `work_logs`. Pass `workId` (and optionally `projectId`) or `episodeId`, plus `errors: true` to filter. Attempts include the stage, service, model, HTTP or connection code, duration and fallback. A legacy record has `attempts: null` and shows its activity. Run `pnpm ys doctor` (free) to check the local setup.
 
 | Symptom | Cause and action |
 |---|---|
@@ -20,12 +20,12 @@ Start from the **Jobs** page (`/jobs`): it lists every job with its status and r
 | `spawn ffprobe ENOENT` | ffmpeg not on PATH; install FFmpeg (the Remotion copy lacks the fps filter, clip normalization fails clearly) |
 | YouTube: yt-dlp missing, HTTP 403 | Install yt-dlp or set `YS_YTDLP`; 403 is retried once; live or >90 min videos are refused |
 | Manim boards missing | Optional: Manim + LaTeX not installed (`YS_MANIM`, `YS_LATEX_BIN`); shots just have no board |
-| Provider disabled / "No suitable image provider" | Key missing or capability not enabled. Settings → Models and providers; `pnpm ys providers`; for OmniRoute enable the capability on the instance |
-| i2i fails or references ignored | Provider takes fewer references: set instance **Max references** (1 merges the character sheet into one image) |
+| Provider disabled / "No suitable image provider" | Key missing or capability not enabled. Settings → Connections; `pnpm ys providers`; for OmniRoute enable the capability on the instance |
+| i2i fails or references ignored | Provider takes fewer references: on Connections press *Set limit to 1*, or edit the service and set *Most example pictures per request* (1 merges the character sheet into one image) |
 | 429 / 5-hour usage limit | Agent quota exhausted. A review where every batch failed is "unreviewed" (`err.review.unreviewed`): wait for quota and rerun; the stage stays open |
 | Render waits though preview looks fine | Scenes below the 8 bar or unreviewed frames: list under *shots.below*; re-create them or *Approve anyway* |
 | Final review "incomplete" | Missed frames get one more pass; rerun the review stage |
-| Script in the wrong language / names mispronounced | Episode language is fixed at creation; use the pronunciation dictionary and rerun voice |
+| Script in the wrong language / names mispronounced | Language can change only until the script is approved (*Language* on the Script stop, `set-lang`); after that start a new video. For a name, fix it in the scene's *Reads as* line on the Script stop (or select it, *Fix how it's read*), then *Redo the voice* |
 | Words on screen cut by subtitle band | Intended zones: top-left info card, name tags near heads, captions bottom (vertical safe zone 250/420 px) |
 | Drawing keeps failing the gate | Reject with a note, or turn Reality check off for stylised subjects (accepts fidelity-only failures) |
 | Budget stops media | Cap reached; raise the cap or switch to vector. Agent calls never stop for budget |
@@ -33,6 +33,6 @@ Start from the **Jobs** page (`/jobs`): it lists every job with its status and r
 
 ## Recovery rules
 - Rerun first, regenerate second. `--from <stage>` discards downstream results and may spend.
-- To clear failed, stopped or abandoned jobs, use **Jobs** → tick them → *Delete selected* (only on explicit request). Never delete `.data/` pieces by hand; use Studio delete (keeps library/ledger) or the delete tool.
+- To clear failed, stopped or abandoned jobs, use **Jobs** → *Select* → tick them → *Delete selected* (only on explicit request). Never delete `.data/` pieces by hand; use Studio delete (keeps library/ledger) or the delete tool.
 - Asset library entries are content-addressed and shared: one episode's rejection creates a new derived key; it never edits shared drawings.
-- When reporting a failure to the user, give: episode id, stage, the exact error line from Activity, what you already retried.
+- When reporting a failure to the user, give: job or episode id, stage, the HTTP or connection code, and what you already retried. Use the redacted technical record when sharing logs.

@@ -1,12 +1,15 @@
+import { billingOfAdapter } from "@ys/media-gateway";
 import {
   acpChoice,
   AGENT_ROLES,
   Capability,
   formatText,
+  MISSING_MODEL_PREFIX,
   MODEL_CHOICES,
   modelFor,
   msg,
   openaiChoice,
+  openaiUsable,
   resolveBareChatModel,
   tierModel,
   type AgentRole,
@@ -35,22 +38,22 @@ export async function GET(req: Request) {
       ...claude.map((m) => m.id),
       ...agentSettings.acp.flatMap((b) => b.models.map((m) => acpChoice(b.id, m.id))),
       ...agentSettings.openaiProviders
-        .filter((p) => p.enabled && Boolean(p.capabilities.chat))
+        .filter((p) => openaiUsable(p) && Boolean(p.capabilities.chat))
         .flatMap((p) => p.models.chat!.map((m) => openaiChoice(p.id, m))),
     ];
     const catalogView = buildModelCatalog({
       acp: agentSettings.acp,
       openaiProviders: agentSettings.openaiProviders,
       claude,
-      media: providers.map((p) => ({ id: p.id, capabilities: p.capabilities, billing: p.billing ?? (p.local ? ("free" as const) : ("paid" as const)), local: p.local })),
+      media: providers.map((p) => ({ id: p.id, capabilities: p.capabilities, billing: billingOfAdapter(p), local: p.local })),
     });
     const agentOptions = modelsFor(catalogView, "llm").map((m) => ({ value: m.id, label: m.name, group: m.providerLabel }));
     const providerLabels = Object.fromEntries(catalogView.models.map((m) => [m.id, { name: m.name, group: m.providerLabel }]));
+    // "Kullanılabilir model yok" iç işareti ekrana model adı olarak çıkmaz.
     const effectiveDefaults = Object.fromEntries(
-      (Object.keys(AGENT_ROLES) as AgentRole[]).map((role) => [
-        role,
-        resolveBareChatModel(modelFor(role, tierModel(AGENT_ROLES[role]), agentSettings.models), agentSettings.openaiProviders),
-      ]),
+      (Object.keys(AGENT_ROLES) as AgentRole[])
+        .map((role) => [role, resolveBareChatModel(modelFor(role, tierModel(AGENT_ROLES[role]), agentSettings.models), agentSettings.openaiProviders)] as const)
+        .filter(([, model]) => !model.startsWith(MISSING_MODEL_PREFIX)),
     );
 
     return Response.json({
@@ -59,10 +62,11 @@ export async function GET(req: Request) {
         .filter((provider) => capabilities.length > 0 && capabilities.some((value) => provider.capabilities.includes(value)))
         .map((provider) => ({
           id: provider.id,
-          name: providerLabels[provider.id]?.name ?? provider.id,
-          group: providerLabels[provider.id]?.group ?? provider.id,
+          // Katalog her medya sağlayıcısı için bir model üretir: kayıt her zaman vardır.
+          name: providerLabels[provider.id]!.name,
+          group: providerLabels[provider.id]!.group,
           local: provider.local,
-          billing: provider.billing ?? (provider.local ? "free" : "paid"),
+          billing: billingOfAdapter(provider),
           price: provider.price,
           verified: provider.verified ?? false,
           priceSource: provider.priceSource,

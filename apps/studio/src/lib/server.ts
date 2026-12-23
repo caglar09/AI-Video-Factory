@@ -25,6 +25,7 @@ import {
   type Quota,
 } from "@ys/media-gateway";
 import {
+  createMediaRouting,
   EpisodeRepo,
   loadAgentSettings,
   loadDotenvInto,
@@ -119,6 +120,8 @@ function init(): Studio {
 }
 
 export const store = () => init().store;
+/** `.env` üzerinden bu sürece girmiş anahtar adları: alt süreçler dosyayı kendileri yükler. */
+export const studioDotenvKeys = () => init().dotenvLoadedKeys;
 export const ledger = () => init().ledger;
 export const repo = () => init().repo;
 export const catalog = () => ({ providers: init().providers, skipped: init().skipped });
@@ -175,6 +178,12 @@ export async function reloadCatalog(): Promise<{
     openaiProviders: s.openaiProviders,
     openaiProviderWarnings: s.openaiProviderWarnings,
   };
+}
+
+/** Okunuş penceresinin "Dinle"si: görev sırasını uygular ve harcamayı gerçek deftere yazar (kota gateway'i yazmaz). */
+export function listenGateway(): MediaGateway {
+  const s = init();
+  return new MediaGateway({ providers: s.providers, store: s.store, ledger: s.ledger, routing: createMediaRouting(s.store, s.providers) });
 }
 
 export async function ledgerEntries(episodeId?: string): Promise<CostEntry[]> {
@@ -242,6 +251,7 @@ export async function startJob(episodeId: string, label: string, args: string[])
 
   const job = spawnCliJob({
     rootDir: ROOT,
+    store: init().store,
     episodeId,
     label,
     args,

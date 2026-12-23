@@ -1,7 +1,10 @@
-import { buildModelCatalog, modelsFor } from "@ys/core/model-catalog";
-import { MODEL_TASKS, routingView, type RoutingProviderInfo } from "@ys/core/model-tasks";
-import { loadAgentSettings, saveRoutingSettings } from "@ys/pipeline/light";
+import { billingOfAdapter } from "@ys/media-gateway";
+import { buildModelCatalog, modelsFor, type CatalogModel } from "@ys/core/model-catalog";
+import { routingView, type RoutingProviderInfo } from "@ys/core/model-tasks";
+import { loadAgentSettings, loadSavedModelSettings, loadSavedRouting, saveRoutingSettings } from "@ys/pipeline/light";
+import { loadClaudeModels } from "@ys/pipeline/refresh";
 import { errorResponse, readJson } from "../../../../lib/api";
+import { TASKS, type ModelOption, type RoutingSummary } from "../../../../lib/routing-draft";
 import { catalog, store } from "../../../../lib/server";
 
 /** Sağlayıcı kataloğunun görev yönlendirmesinin bildiği özeti (ücret türü açık değilse yerel ücretsiz, diğerleri ücretli). */
@@ -9,34 +12,49 @@ function providerInfos(): RoutingProviderInfo[] {
   return catalog().providers.map((p) => ({
     id: p.id,
     capabilities: p.capabilities,
-    billing: p.billing ?? (p.local ? "free" : "paid"),
+    billing: billingOfAdapter(p),
     local: p.local,
   }));
 }
 
-async function summary() {
-  const settings = await loadAgentSettings(store());
+/**
+ * Görev modelleri ekranının verisi. `routing` ve `roleModels` kayıttakidir (bağlı olmayan servis de içinde),
+ * seçenekler yalnız bağlı servislerdir; `tasks` üretimin çözeceği etkin özettir (araç adım şeridi).
+ */
+async function summary(): Promise<RoutingSummary> {
+  const s = store();
+  const [settings, routing, roleModels, claude] = await Promise.all([loadAgentSettings(s), loadSavedRouting(s), loadSavedModelSettings(s), loadClaudeModels(s)]);
   const providers = providerInfos();
-  const catalog_ = buildModelCatalog({ acp: settings.acp, openaiProviders: settings.openaiProviders, media: providers });
-  const llmOptions = modelsFor(catalog_, "llm").map((m) => ({ value: m.id, label: m.name, group: m.providerLabel, billing: m.billing }));
+  const all = buildModelCatalog({ acp: settings.acp, openaiProviders: settings.openaiProviders, media: providers, claude: claude.models });
+  const blind = new Set(settings.acp.filter((b) => !b.images).map((b) => `acp:${b.id}`));
+  const prices = new Map(catalog().providers.map((p) => [p.id, p.price]));
+  const option = (m: CatalogModel): ModelOption => ({ id: m.id, name: m.name, group: m.providerLabel, billing: m.billing });
+  const llmOptions = modelsFor(all, "llm").map((m) => ({ ...option(m), vision: !blind.has(m.providerId) }));
   const mediaOptions = Object.fromEntries(
-    MODEL_TASKS.filter((t) => t.kind === "media").map((t) => [
-      t.id,
-      catalog_.models
-        .filter((m) => m.providerId !== "claude" && (t as { capabilities: readonly string[] }).capabilities.some((c) => m.capabilities.includes(c)))
-        .map((m) => ({ id: m.id, label: m.name, group: m.providerLabel, billing: m.billing, local: providers.find((p) => p.id === m.id)?.local ?? false })),
-    ]),
+    TASKS.flatMap((task) => {
+      if (task.kind !== "media") return [];
+      const fits = all.models.filter((m) => m.providerId !== "claude" && task.capabilities.some((c) => m.capabilities.includes(c)));
+      return [[
+        task.id,
+        fits.map((m) => {
+          const price = prices.get(m.id);
+          return { ...option(m), ...(price?.unit === "per_output" ? { usd: price.usd } : {}) };
+        }),
+      ]];
+    }),
   );
   return {
-    routing: settings.routing,
+    routing,
+    roleModels,
     llmOptions,
     mediaOptions,
-    catalog: catalog_,
-    tasks: routingView({ routing: settings.routing, roleModels: settings.roleModels, openaiProviders: settings.openaiProviders, providers }),
+    tasks: routingView({ routing: settings.routing, roleModels: settings.roleModels, effectiveModels: settings.models, openaiProviders: settings.openaiProviders, providers }),
+    claude,
+    backends: settings.acp,
   };
 }
 
-/** Görev yönlendirmesi: hangi görevde hangi model ve yedekleri (Ayarlar → Görev yönlendirme). Bir sonraki çalıştırmada geçerli olur. */
+/** Görev yönlendirmesi: hangi görevde hangi model ve yedekleri (Ayarlar → Görev modelleri). Bir sonraki çalıştırmada geçerli olur. */
 export async function GET(req: Request) {
   try {
     return Response.json(await summary());
@@ -48,7 +66,7 @@ export async function GET(req: Request) {
 export async function PUT(req: Request) {
   try {
     const body = await readJson(req);
-    await saveRoutingSettings(store(), body, { providerIds: providerInfos().map((p) => p.id) });
+    await saveRoutingSettings(store(), body);
     return Response.json(await summary());
   } catch (e) {
     return errorResponse(req, e);

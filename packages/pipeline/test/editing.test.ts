@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { EpisodeRepo, editNarration } from "../src/actions.ts";
-import { episodeFingerprint, previewNarrationEdit, previewNarrationUndo, saveNarrationEdit, undoNarrationEdit } from "../src/editing.ts";
+import { episodeFingerprint, narrationEditCount, previewNarrationEdit, previewNarrationUndo, saveNarrationEdit, undoNarrationEdit } from "../src/editing.ts";
 import { acquireLock } from "../src/lock.ts";
 import { STAGES } from "../src/state.ts";
 import { makeState, MemStore, SCRIPT, voiceOf } from "./pipeline-harness.ts";
@@ -24,6 +24,14 @@ describe("reviewed narration revisions", () => {
     expect(next.done.concept).toBe("done"); expect(next.render).toEqual(before.render);
     expect(next.approvals).toEqual({ concept: "c" });
   });
+  it("counts manual edits of this script; undo brings the previous count back and old records count as one", async () => {
+    const f = await fixture(); expect(narrationEditCount(f.state)).toBe(0);
+    await f.save(); const first = await f.repo.load(f.state.id); expect(narrationEditCount(first)).toBe(1); expect(first.narrationEdit?.sceneId).toBe("s1");
+    await f.save("Another change.", episodeFingerprint(first)); const second = await f.repo.load(f.state.id); expect(narrationEditCount(second)).toBe(2);
+    await undoNarrationEdit({ id: second.id, store: f.store, repo: f.repo, editId: second.narrationEdit!.id, fingerprint: episodeFingerprint(second) });
+    expect(narrationEditCount(await f.repo.load(second.id))).toBe(1);
+    expect(narrationEditCount({ narrationEdit: { id: "old", at: "t" } })).toBe(1);
+  });
   it("restores exact saved revisions after reload and supports consecutive undo without deleting artifacts", async () => {
     const f = await fixture(); await f.save(); const first = await f.repo.load(f.state.id);
     await f.save("Another change.", episodeFingerprint(first)); const second = await f.repo.load(f.state.id);
@@ -36,7 +44,7 @@ describe("reviewed narration revisions", () => {
     await expect(previewNarrationUndo(f.store, f.state, first.narrationEdit!.id)).rejects.toThrow("artık geri alınamaz");
   });
   it("rejects stale previews and undo after intervening production or a different edit", async () => {
-    const f = await fixture(); f.state.input.budgetUsd++; await f.repo.save(f.state);
+    const f = await fixture(); f.state.input.budgetUsd! += 1; await f.repo.save(f.state);
     await expect(f.save("Changed", "0".repeat(64))).rejects.toThrow("önizlemeden sonra");
     await f.save(); const next = await f.repo.load(f.state.id);
     next.agentCostUsd++; await f.repo.save(next);

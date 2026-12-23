@@ -38,6 +38,14 @@ describe("seriler", () => {
   });
 });
 
+it("series defaults carry the look and the frame format of the last video", () => {
+  const vertical = ep("Dikey", "2026-11-07");
+  Object.assign(vertical.input, { width: 1080, height: 1920, motionMode: "vector" });
+  const square = ep("Kare", "2026-11-08", "photoreal-cinematic");
+  Object.assign(square.input, { width: 1080, height: 1080, motionMode: "still" });
+  expect(summarizeSeries([vertical, square]).map(({ defaults }) => [defaults.look, defaults.aspect])).toEqual([["realistic", "1:1"], ["drawing", "9:16"]]);
+});
+
 it("keeps the immutable custom style ID in series defaults", () => {
  const state = ep("Custom series", "2026-11-07");
  state.input.customStyleId = "a".repeat(32);

@@ -1,23 +1,31 @@
+import { videoHref, workDetailHref } from "./routes";
 import "server-only";
 import type { GalleryItem } from "@ys/core";
 import {
   CharacterRepository,
   listGallery,
   liveLock,
+  migrateEpisodes,
   liveLockForKey,
-  projectDeleteImpact,
+  INBOX_PROJECT_ID,
+  projectMemberWorks,
+  projectOverview,
   ProjectRepo,
-  projectSummaries,
   summarizeProject,
   workStatus,
   type CostEntryLike,
   type EpisodeSummary,
   type ProjectDeleteImpact,
+  type ProjectOverview,
   type ProjectSummary,
   type WorkState,
   type WorkStatusInfo,
 } from "@ys/pipeline/light";
+import { getProjectDeleteImpact } from "@ys/pipeline/service";
+import type { Locale } from "./i18n";
 import { getJob, ledgerEntries, repo, store } from "./server";
+import { loadStudioFeed } from "./studio-feed";
+import type { FeedItem } from "./studio-feed-types";
 
 export interface ProjectWorkItem {
   work: WorkState;
@@ -26,12 +34,15 @@ export interface ProjectWorkItem {
   href?: string;
   episodeDeleted: boolean;
   costMicros: number;
+  /** Fiyatı bilinmeyen çağrı sayısı. */
+  unpriced?: number;
   outputs: GalleryItem[];
 }
 
 export interface ProjectDetail {
   summary: ProjectSummary;
-  impact: ProjectDeleteImpact;
+  /** Sistem projesi silinemez; onun etki özeti yoktur. */
+  impact?: ProjectDeleteImpact;
   works: ProjectWorkItem[];
   gallery: GalleryItem[];
   characters: { id: string; name: string }[];
@@ -93,23 +104,23 @@ export function workTitle(
 function workHref(work: WorkState, episodeExists: boolean, hasOutputs: boolean): string | undefined {
   if (work.kind === "video") {
     const epId = typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
-    return episodeExists && epId ? `/episodes/${epId}` : `/projects/${work.projectId}/works/${work.id}`;
+    return episodeExists && epId ? videoHref(epId) : workDetailHref(work.projectId, work.id);
   }
-  if (work.kind === "model3d") return `/projects/${work.projectId}/works/${work.id}`;
-  if (work.kind === "game-asset") return `/projects/${work.projectId}/works/${work.id}`;
+  if (work.kind === "model3d") return workDetailHref(work.projectId, work.id);
+  if (work.kind === "game-asset") return workDetailHref(work.projectId, work.id);
   // "İşi aç" log ve ilerleme için iş sayfasına gider; karakter sayfasında log yoktur.
-  if (work.kind === "character") return `/projects/${work.projectId}/works/${work.id}`;
+  if (work.kind === "character") return workDetailHref(work.projectId, work.id);
   return hasOutputs ? `/library?projectId=${work.projectId}` : undefined;
 }
 
-/** Tüm projelerin özetlerini (tür sayaçları, durumlar, maliyet ve otomatik video işareti) toplar. */
-export async function loadProjectSummaries(): Promise<ProjectSummary[]> {
+/** Proje özetleri ve "Projesiz üretimler" (tür sayaçları, durumlar, maliyet ve otomatik video işareti). */
+export async function loadProjectOverview(): Promise<ProjectOverview> {
   const storage = store();
   const projectRepo = new ProjectRepo(storage);
   const [list, entries, projects] = await Promise.all([repo().summaries(), ledgerEntries(), projectRepo.list()]);
   const allWorks = (await Promise.all(projects.map((project) => projectRepo.listWorks(project.id)))).flat();
   const { runningWorkIds, lockedWorkIds } = await collectRunningAndLocked(allWorks);
-  return projectSummaries(storage, {
+  return projectOverview(storage, {
     episodes: list.episodes,
     costs: entries,
     runningWorkIds,
@@ -117,34 +128,71 @@ export async function loadProjectSummaries(): Promise<ProjectSummary[]> {
   });
 }
 
-/** Silme onay penceresi ve DELETE denetimi için etki özetini hesaplar. */
+/** Kaldığın yerde en çok bu kadar bekleyen satır görünür; kalanı proje sayfasındadır. */
+export const HERO_ROWS = 3;
+
+/** Projeler ekranının (12) verisi. `projects` son çalışılandan eskiye sıralıdır; ilki "Kaldığın yer"dir. */
+export interface ProjectsView {
+  projects: ProjectSummary[];
+  inbox: ProjectSummary | null;
+  /** "Kaldığın yer"in onay bekleyen, hata veren ve duran işleri, en yeni önce, en çok `HERO_ROWS`. */
+  pending: FeedItem[];
+  /** Satırlara sığmayan bekleyen iş sayısı. */
+  morePending: number;
+  /** Hiçbir iş kaydına bağlı olmayan eski videolar (§6.19); yoksa 0 ve hiçbir satır çizilmez. */
+  oldVideos: number;
+}
+
+/** Projeler ekranı: özetler, son çalışılan projenin bekleyenleri ve bağsız eski video sayısı. */
+export async function loadProjectsView(locale: Locale): Promise<ProjectsView> {
+  const [{ projects, inbox }, oldVideos] = await Promise.all([
+    loadProjectOverview(),
+    migrateEpisodes(store(), { dryRun: true }).then((preview) => preview.linkedEpisodes, () => 0),
+  ]);
+  const sorted = [...projects].sort((a, b) => b.lastActivityAt.localeCompare(a.lastActivityAt));
+  const hero = sorted[0];
+  if (!hero) return { projects: sorted, inbox, pending: [], morePending: 0, oldVideos };
+  const feed = await loadStudioFeed(locale, { project: hero.project.id });
+  // Duran iş (takılan, durdurulan) de satırdır: özet takılanı hata sayar, satırda yoksa "1 bekleyen daha" diye boşa sayılırdı.
+  const open = feed.items.filter((item) => item.card === "waiting" || item.card === "error" || item.card === "stopped");
+  const pending = open.slice(0, HERO_ROWS);
+  // Akış en yeni 60 kartı verir; daha eski bekleyenler özetteki sayıdan gelir.
+  return { projects: sorted, inbox, pending, morePending: Math.max(open.length, hero.waiting + hero.error) - pending.length, oldVideos };
+}
+
+/** Silme onay penceresinin sayıları; proje yoksa ya da silinemiyorsa `null`. */
 export async function loadProjectDeleteImpact(id: string): Promise<ProjectDeleteImpact | null> {
+  return getProjectDeleteImpact({ store: store(), repo: repo(), getJob }, id);
+}
+
+/** Sistem projesi: kaydı ilk projesiz işte açılır, açılmadan önce de sayfası boş görünür. */
+async function detailScope(id: string) {
   const storage = store();
   const projectRepo = new ProjectRepo(storage);
+  if (id === INBOX_PROJECT_ID) {
+    const overview = await loadProjectOverview();
+    const project = overview.inbox?.project ?? { id, name: "Projesiz", createdAt: new Date(0).toISOString(), kind: "inbox" as const };
+    return { project, works: overview.loose.works, gallery: overview.loose.items };
+  }
   const project = await projectRepo.get(id);
-  if (!project) return null;
-  const [works, list] = await Promise.all([projectRepo.listWorks(id), repo().summaries()]);
-  const { runningWorkIds, lockedWorkIds } = await collectRunningAndLocked(works);
-  return projectDeleteImpact(storage, id, {
-    episodes: list.episodes,
-    runningWorkIds,
-    lockedWorkIds,
-  });
+  if (!project || project.deletedAt) return null;
+  const [works, gallery] = await Promise.all([projectMemberWorks(storage, project), listGallery(storage, { projectId: id })]);
+  return { project, works, gallery };
 }
 
 /** Tek projenin detay görünümü için özet, işler, çıktılar, maliyetler ve etki özetini tek seferde toplar. */
 export async function loadProjectDetail(id: string): Promise<ProjectDetail | null> {
   const storage = store();
-  const projectRepo = new ProjectRepo(storage);
-  const project = await projectRepo.get(id);
-  if (!project) return null;
+  const scope = await detailScope(id);
+  if (!scope) return null;
+  const { project, works, gallery } = scope;
 
-  const [works, gallery, list, entries, characters] = await Promise.all([
-    projectRepo.listWorks(id),
-    listGallery(storage, { projectId: id }),
+  const [list, entries, characters, homeWorks, impact] = await Promise.all([
     repo().summaries(),
     ledgerEntries(),
     new CharacterRepository(storage).list().catch(() => []),
+    new ProjectRepo(storage).listWorks(id),
+    loadProjectDeleteImpact(id),
   ]);
   const { runningWorkIds, lockedWorkIds } = await collectRunningAndLocked(works);
   const episodesById = new Map(list.episodes.map((episode) => [episode.id, episode]));
@@ -162,12 +210,11 @@ export async function loadProjectDetail(id: string): Promise<ProjectDetail | nul
     costs: entries,
     runningWorkIds,
     lockedWorkIds,
+    homeWorks,
   });
 
-  const episodeIds = new Set<string>();
   const workItems: ProjectWorkItem[] = works.map((work) => {
     const episodeId = work.kind === "video" && typeof work.input.episodeId === "string" ? work.input.episodeId : undefined;
-    if (episodeId) episodeIds.add(episodeId);
     const episode = episodeId ? episodesById.get(episodeId) : undefined;
     const status = workStatus(work, {
       jobStatus: runningWorkIds.has(work.id) ? "running" : undefined,
@@ -176,6 +223,7 @@ export async function loadProjectDetail(id: string): Promise<ProjectDetail | nul
     });
     const outputs = galleryByWork.get(work.id) ?? [];
     let costMicros = 0;
+    let unpriced = 0;
     for (const entry of entries as readonly CostEntryLike[]) {
       if (entry.cacheHit) continue;
       if (
@@ -184,6 +232,7 @@ export async function loadProjectDetail(id: string): Promise<ProjectDetail | nul
         (episodeId !== undefined && entry.episodeId === episodeId)
       ) {
         costMicros += entry.estimateMicros;
+        if (entry.priceKnown === false) unpriced++;
       }
     }
     return {
@@ -193,18 +242,10 @@ export async function loadProjectDetail(id: string): Promise<ProjectDetail | nul
       href: workHref(work, Boolean(episode), outputs.length > 0),
       episodeDeleted: work.kind === "video" && !episode,
       costMicros,
+      ...(unpriced ? { unpriced } : {}),
       outputs,
     };
   });
 
-  const impact: ProjectDeleteImpact = {
-    project,
-    worksCount: works.length,
-    galleryItemsCount: gallery.length,
-    videoWorksCount: works.filter((w) => w.kind === "video").length,
-    episodeIds: [...episodeIds],
-    hasRunningWork: summary.running > 0,
-  };
-
-  return { summary, impact, works: workItems, gallery, characters: characters.map(({ id, name }) => ({ id, name })) };
+  return { summary, ...(impact ? { impact } : {}), works: workItems, gallery, characters: characters.map(({ id, name }) => ({ id, name })) };
 }

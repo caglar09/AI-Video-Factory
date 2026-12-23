@@ -1,0 +1,76 @@
+import { z } from "zod";
+import { formatUsd, type Micros } from "./money.ts";
+
+/*
+ * Harcama onayı (plan §7.10, seçim C): sınır yazılmamışsa fiyatı bilinen ücretli çağrıdan önce tutar bir kez sorulur.
+ * İstemci de tavanı gösterdiği için hesap burada, bağımlılıksız durur.
+ */
+
+/** K13: onaylanan tutarın tavanı tahminin 1,25 katıdır, sente yukarı yuvarlanır. */
+export const APPROVAL_CEILING = 1.25;
+
+export const CostApproval = z.object({
+  /** Onaylanan tutar: sorulduğu anda kalan ücretli medyanın tahmini. */
+  usd: z.number().nonnegative(),
+  at: z.string(),
+  /** Onay anında harcanmış olan; tavan bunun üstüne eklenir. */
+  spentUsd: z.number().nonnegative().optional(),
+  /** Hareket notlu videoda hareketli çekim listesi de onaylandı (plan §7.18, K17). Yeni çekim planı bunu kaldırır. */
+  clips: z.boolean().optional(),
+});
+export type CostApproval = z.infer<typeof CostApproval>;
+
+/** Sorulan, henüz onaylanmamış tutar. */
+export const CostRequest = z.object({
+  usd: z.number().nonnegative(),
+  at: z.string(),
+  spentUsd: z.number().nonnegative(),
+  providerId: z.string(),
+  /** Onaylanırsa bundan sonra en çok harcanacak tutar. */
+  ceilingUsd: z.number().nonnegative(),
+  /** Fiyat bildirmeyen servisler: tavan onları durduramaz. */
+  unknownProviders: z.array(z.string()),
+  /** Onaydan sonra işi sürdürecek komut (bölümde yalnız tek aşama ya da deneme karesi çalıştırıldıysa farklıdır). */
+  retry: z.array(z.string()).optional(),
+  /** Hareket notlu video: sorulan, hareketli çekimlerin kesin tutarıdır. */
+  clips: z.object({ shots: z.number().int().nonnegative(), moving: z.number().int().nonnegative() }).optional(),
+  /** "Hareketi dene" klibi: onayı yalnız o denemeye geçer (`EpisodeState.trialApproval`). */
+  trial: z.boolean().optional(),
+  /** Hareket notlu video, çekimlerden önceki soru: hareketli çekimler bu tutarda yoktur, ayrıca sorulur; en çok bu kadar. */
+  clipUpperUsd: z.number().nonnegative().optional(),
+});
+export type CostRequest = z.infer<typeof CostRequest>;
+
+/** Sente yukarı yuvarlar; kayan nokta artığı bir sent eklemesin diye küçük pay düşülür. */
+export const centsUp = (value: number): number => Math.ceil(value * 100 - 1e-6) / 100;
+
+export const approvalCeilingUsd = (amount: number): number => centsUp(amount * APPROVAL_CEILING);
+
+/** Onaylı bir işin toplam harcama tavanı. */
+export const approvalCapUsd = (approval: CostApproval): number => (approval.spentUsd ?? 0) + approvalCeilingUsd(approval.usd);
+
+export const UNPRICED_LABEL = { tr: "fiyat bildirmiyor", en: "price not reported" } as const;
+
+/** Harcama yazısı: fiyatı bilinmeyen harcama varsa $0 yazılmaz, bilinen tutar ayrı durur (plan §7.10). */
+export function spendLabel(micros: Micros, unpriced: number | boolean | undefined, label: string = UNPRICED_LABEL.tr): string {
+  if (!unpriced) return formatUsd(micros);
+  return micros > 0 ? `${formatUsd(micros)} + ${label}` : label;
+}
+
+const AMOUNT_KEYS = ["costMicros", "paidImageCostMicroUsd", "micros", "estimateMicros"];
+
+/**
+ * CLI ve MCP'nin ham kayıt çıktıları için: `priceKnown: false` (ya da `unpriced` sayılı) kayıtta sıfır tutar `null` olur
+ * ve yanına "fiyat bildirmiyor" yazılır.
+ */
+export function markUnpriced<T>(value: T, label: string = UNPRICED_LABEL.tr): T {
+  if (Array.isArray(value)) return value.map((item) => markUnpriced(item, label)) as T;
+  if (!value || typeof value !== "object" || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) out[key] = markUnpriced(item, label);
+  if (out.priceKnown === false || (typeof out.unpriced === "number" && out.unpriced > 0)) {
+    for (const key of AMOUNT_KEYS) if (out[key] === 0) out[key] = null;
+    out.price = label;
+  }
+  return out as T;
+}

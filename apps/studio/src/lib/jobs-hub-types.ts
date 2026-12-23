@@ -1,5 +1,8 @@
+import type { CardState } from "./card-state";
+import type { FailureAction } from "../ui/kit/failure-line";
 import type { WorkKindId } from "@ys/core";
 import type { WorkActivityEntry, WorkStatusId } from "@ys/pipeline/light";
+import type { Locale } from "./i18n";
 
 /** İşler sayfasının süzgeçleri ve hangi durumları kapsadıkları (istemci ve sunucu ortak kullanır). */
 export type HubFilter = "all" | "running" | "waiting" | "error" | "draft" | "done";
@@ -20,6 +23,15 @@ export interface HubItem {
   id: string;
   kind: WorkKindId;
   status: WorkStatusId;
+  cardState?: CardState;
+  failureAction?: FailureAction;
+  /** Eylemin ekranda yazan düğmesi (§10.4). */
+  failureButton?: string;
+  /** Servis tarifi reddetti: düğme tarifin değiştiği ekrana götürür. */
+  failureRecipe?: boolean;
+  /** Yarım kalan oyun varlığı öğeleri var: yeniden deneme iş sayfasında, öğe seçerek yapılır. */
+  itemRetry?: boolean;
+  projectIds?: string[];
   title: string;
   projectId?: string;
   projectName?: string;
@@ -28,7 +40,15 @@ export interface HubItem {
   draftReason?: DraftReason;
   /** Hatanın kısa, seçili dildeki özeti. */
   error?: string;
+  /** Hata, farklı bir dil seçilince sayfa yenilenmeden çevrilebilir. */
+  failureByLocale?: Partial<Record<Locale, { error: string; detail?: string; button?: string }>>;
+  /** Kaydedilmiş üretim hatasının kullanıcıya gösterilebilen açıklaması. */
+  failureDetail?: string;
   at: string;
+  /** Kaydın açıldığı an (Stüdyo akışı en yeniyi önce gösterir). */
+  createdAt?: string;
+  /** Video işlerinde bölüm kimliği: durdurma ve tekrar deneme bölümün işine gider. */
+  episodeId?: string;
   /** İşin kendi sayfası (video için bölüm, diğerleri için iş sayfası). */
   href: string;
   /** Günlüğün tamamının olduğu sayfa. */
@@ -40,6 +60,8 @@ export interface HubItem {
 
 export interface HubData {
   items: HubItem[];
+  approvalCount?: number;
+  projects?: { id: string; name: string }[];
   /** Süzgece uyan iş sayısı limiti aştıysa true: ekranda "ilk N iş" denir. */
   truncated: boolean;
   counts: { running: number; waiting: number; error: number; draft: number; done: number; total: number };

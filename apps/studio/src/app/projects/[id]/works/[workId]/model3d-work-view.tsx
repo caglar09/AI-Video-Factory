@@ -1,5 +1,6 @@
 "use client";
 
+import { toolHref } from "../../../../../lib/routes";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -119,7 +120,7 @@ export function Model3dWorkView({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link href="/create/model3d" className="text-sm text-accent">← {t("model3d.back")}</Link>
+        <Link href={toolHref("model3d")} className="text-sm text-accent">← {t("model3d.back")}</Link>
         <div className="flex flex-wrap gap-2">
           {STAGES.map((stage) => {
             const label = work.done[stage] ? t("model3d.stageDone") : work.waitingFor === "preview" && stage === "review" ? t("model3d.stageWaiting") : t("model3d.stagePending");
@@ -138,7 +139,7 @@ export function Model3dWorkView({
             <h1 className="break-words text-2xl font-semibold [overflow-wrap:anywhere]">{title}</h1>
             <p className="mt-1 break-words text-sm text-muted [overflow-wrap:anywhere]">{recipe?.summary ?? String(work.input.prompt ?? "")}</p>
           </div>
-          <StatusChip status={effectiveStatus.status} />
+          <StatusChip status={effectiveStatus.status} stopped={Boolean(work.stoppedAt)} />
         </div>
         {running && <p role="status" aria-live="polite" className="text-sm text-accent">{t("model3d.working")}</p>}
         {work.waitingFor === "preview" && !running && <p role="status" aria-live="polite" className="text-sm text-muted">{t("model3d.waitingNotice")}</p>}

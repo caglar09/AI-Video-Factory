@@ -1,31 +1,44 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ActiveJobs } from "../../src/app/active-jobs.tsx";
-import { json, renderIn, tr } from "./fixtures.tsx";
+import { MainFrame } from "../../src/app/main-frame.tsx";
+import { renderIn } from "./fixtures.tsx";
 
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+const nav = vi.hoisted(() => ({ path: null as string | null }));
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<object>()), usePathname: () => nav.path }));
 
-describe("ActiveJobs", () => {
-  it("lists running jobs, cancels one and hides itself when none run", async () => {
-    let jobs = [{ episodeId: "ep1", label: "job.render", startedAt: "2026-01-01T00:00:00Z", lastLog: "ajan: x (m)" }];
-    const calls: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push(`${init?.method ?? "GET"} ${url} ${init?.body ?? ""}`);
-      if (url === "/api/jobs/cancel") { jobs = []; return json({ ok: true }); }
-      return json({ jobs });
-    }));
-    renderIn(<ActiveJobs />);
-    expect(await screen.findByText("ep1")).toBeTruthy();
-    expect(screen.getByText("ajan: x (m)")).toBeTruthy();
-    await act(async () => void fireEvent.click(screen.getByText(tr("jobs.cancel"))));
-    expect(calls.some((c) => c.startsWith("POST /api/jobs/cancel") && c.includes("ep1"))).toBe(true);
-    expect(screen.queryByText("ep1")).toBeNull();
-  });
-  it("survives a failing poll", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("down"); }));
-    const { container } = renderIn(<ActiveJobs />);
-    await act(async () => undefined);
-    expect(container.textContent).toBe("");
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); nav.path = null; });
+
+describe("Stüdyo sayfası", () => {
+  it("Stüdyo ve video gövdesi kenardan kenara açılır", async () => {
+    nav.path = "/";
+    renderIn(<MainFrame><p>Sayfa</p></MainFrame>);
+    expect(screen.getByRole("main").className).toBe("focus:outline-none");
+    cleanup();
+    nav.path = "/projects";
+    renderIn(<MainFrame><p>Sayfa</p></MainFrame>);
+    expect(screen.getByRole("main").className).toContain("max-w-screen-2xl");
+    cleanup();
+    // Video durakları kendi çizgisini kenardan kenara çizer; video listesi ortalanır.
+    nav.path = "/videos/ep1/script";
+    renderIn(<MainFrame><p>Sayfa</p></MainFrame>);
+    expect(screen.getByRole("main").className).toBe("focus:outline-none");
+    cleanup();
+    nav.path = "/videos";
+    renderIn(<MainFrame><p>Sayfa</p></MainFrame>);
+    expect(screen.getByRole("main").className).toContain("max-w-screen-2xl");
+    cleanup();
+    nav.path = null;
+    renderIn(<MainFrame><p>Sayfa</p></MainFrame>);
+    expect(screen.getByRole("main").className).toContain("max-w-screen-2xl");
+    cleanup();
+    // Sonuç ekranı (03) da kenardan kenara; Kütüphane listesi ortalı kalır.
+    nav.path = "/library/00000002-0000-4000-8000-000000000001";
+    renderIn(<MainFrame><p>Sonuç</p></MainFrame>);
+    expect(screen.getByRole("main").className).toBe("focus:outline-none");
+    cleanup();
+    nav.path = "/library";
+    renderIn(<MainFrame><p>Liste</p></MainFrame>);
+    expect(screen.getByRole("main").className).toContain("max-w-screen-2xl");
   });
 });

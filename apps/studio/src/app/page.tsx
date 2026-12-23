@@ -1,217 +1,166 @@
-import { WORK_KINDS, type WorkKindId } from "@ys/core";
-import { AlertTriangle, CheckCircle2, Clock, Film, FolderKanban, Plus } from "lucide-react";
-import Link from "next/link";
-import type { MessageKey } from "../lib/i18n";
-import { loadDashboardData } from "../lib/dashboard";
+import { VideoWorkInput } from "@ys/core/video-presets";
+import { CharacterRepository, ProjectRepo } from "@ys/pipeline/light";
 import { getI18n } from "../lib/locale";
-import { EmptyState, OutputCard } from "../ui/work-shell";
-import { DashboardAttentionList } from "../ui/dashboard-attention-list";
-import { DashboardAttentionPanels } from "../ui/dashboard-attention-panels";
-import { AutoRefresh } from "./auto-refresh";
+import { readReturn } from "../lib/return-to";
+import { repo, store } from "../lib/server";
+import { loadStudioData } from "../lib/studio-data";
+import { loadStudioFeed } from "../lib/studio-feed";
+import { StudioView } from "./studio/studio-view";
+import { characterValuesOf, gameAssetValuesOf, gameExample, model3dValuesOf, modelExample, photoValuesOf } from "./studio/prefill";
+import type { CharacterPrefill, CharacterValues, GameAssetPrefill, GameAssetValues, Model3dPrefill, Model3dValues, PhotoPrefill, PhotoValues, VideoPrefill, VideoValues } from "./studio/types";
+import { sameName, seriesValues, VIDEO_SOURCES, videoValuesOf, videoValuesOfWork } from "./studio/video-values";
 
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
-  const [data, { t, fmt, locale }] = await Promise.all([loadDashboardData(), getI18n()]);
+type Query = Record<string, string | string[] | undefined>;
+const one = (value: string | string[] | undefined): string | undefined => (Array.isArray(value) ? value[0] : value)?.trim() || undefined;
+const all = (value: string | string[] | undefined): string[] => (Array.isArray(value) ? value : value ? [value] : []).filter(Boolean);
+/** Virgülle ya da tekrarlanarak gelen kimlikler (`refs=a,b`, `ref=a`). */
+const ids = (...values: (string | string[] | undefined)[]): string[] => [...new Set(values.flatMap(all).flatMap((value) => value.split(",")).map((id) => id.trim()).filter(Boolean))];
+
+type StudioData = Awaited<ReturnType<typeof loadStudioData>>;
+type Work = Awaited<ReturnType<ProjectRepo["getWork"]>>;
+
+/**
+ * Video panelinin dolgusu. Öncelik (§7.14): adresle gelen karakter ve resim, sonra `series`, sonra önceki video. `from`
+ * bir videodur ("Aynı karakterle yeni video": konu ve not gelmez), `again` ya da `fromWork` bir iştir ("Buna benzer
+ * üret": hepsi gelir). `source` (eskiden `kind`) başlangıcı seçer.
+ */
+async function videoPrefillOf(query: Query, { characters, refOf, video }: StudioData, work: Work, example: string): Promise<VideoPrefill | undefined> {
+  const source = VIDEO_SOURCES.find((id) => id === (one(query.source) ?? one(query.kind)));
+  const record = work ? VideoWorkInput.safeParse(work.input).data : undefined;
+  const from = one(query.from);
+  const videoId = record?.episodeId ?? from;
+  const episode = videoId ? await repo().load(videoId).catch(() => null) : null;
+  const name = one(query.series);
+  const series = name ? video.series.find((entry) => sameName(entry.name, name)) : undefined;
+  const values: Partial<VideoValues> = {
+    ...(episode ? videoValuesOf(episode.input, { again: Boolean(record), style: episode.style?.pack, preset: record?.preset, characters, refOf }) : record ? videoValuesOfWork(record, characters) : {}),
+    ...(series ? seriesValues(series, characters) : name ? { series: name } : {}),
+    // Bitmiş videodan yeni videoya gelindiğinde (§6.9) konu boştur; taslaktaki eski konu kalmaz.
+    ...(episode && !record ? { topic: "" } : {}),
+    ...(one(query.example) ? { topic: example } : {}),
+    ...(source ? { source } : {}),
+  };
+  const picks = ids(query.characterId, query.characters, query.pick);
+  const refs = ids(query.ref, query.refs, query.referenceItemId, query.galleryItemId).flatMap((id) => refOf(id) ?? []);
+  if (!Object.keys(values).length && !picks.length && !refs.length) return undefined;
+  return { ...(Object.keys(values).length ? { values } : {}), ...(picks.length ? { picks } : {}), ...(refs.length ? { refs } : {}) };
+}
+
+/**
+ * Karakter panelinin dolgusu: örnek fotoğraf ("Bundan karakter kur"), başarısız çizgi çiziminin alanları (`kind=video`),
+ * önceki karakter işi (`fromWork`) ve dönüş isteği (§7.8).
+ */
+async function characterPrefillOf(query: Query, { refOf }: StudioData, work: Work): Promise<CharacterPrefill | undefined> {
+  const characterId = typeof work?.input.characterId === "string" ? work.input.characterId : undefined;
+  const record = characterId ? await new CharacterRepository(store()).get(characterId).catch(() => null) : null;
+  if (work && record) {
+    const returnTo = readReturn(query);
+    return { values: characterValuesOf(work.input, record, refOf), characterId: record.id, ...(returnTo ? { returnTo } : {}) };
+  }
+  const refs = ids(query.photo, query.ref).flatMap((id) => refOf(id) ?? []);
+  const drawn = one(query.kind) === "video";
+  const values: Partial<CharacterValues> = {
+    ...(refs.length ? { refs } : {}),
+    ...(one(query.name) ? { name: one(query.name)! } : {}),
+    ...(one(query.description) ? { description: one(query.description)! } : {}),
+    ...(drawn ? { drawn: true, photo: false } : {}),
+    ...(one(query.role) ? { role: one(query.role)! } : {}),
+    ...(one(query.pack) ? { style: one(query.pack)! } : {}),
+    ...(one(query.lineStyle) ? { lineStyle: one(query.lineStyle)! } : {}),
+    ...(one(query.reference) ? { reference: one(query.reference)! } : {}),
+  };
+  const returnTo = readReturn(query);
+  if (!Object.keys(values).length && !returnTo) return undefined;
+  return { ...(Object.keys(values).length ? { values } : {}), ...(returnTo ? { returnTo } : {}) };
+}
+
+function gameAssetPrefillOf(query: Query, work: Work, example: string): GameAssetPrefill | undefined {
+  const values: Partial<GameAssetValues> | undefined = work ? gameAssetValuesOf(work.input) : one(query.example) ? gameExample(example) : undefined;
+  const picks = ids(query.characterId, query.pick);
+  return values || picks.length ? { ...(values ? { values } : {}), ...(picks.length ? { picks } : {}) } : undefined;
+}
+
+function model3dPrefillOf(query: Query, { refOf }: StudioData, work: Work, example: string): Model3dPrefill | undefined {
+  const values: Partial<Model3dValues> = work ? model3dValuesOf(work.input, refOf) : one(query.example) ? modelExample(example) : {};
+  const ref = refOf(one(query.ref) ?? one(query.referenceItemId) ?? "");
+  if (ref) values.refs = [ref];
+  if (one(query.characterId)) values.characterId = one(query.characterId)!;
+  return Object.keys(values).length ? { values } : undefined;
+}
+
+/**
+ * `/` Stüdyo'dur (01, 02). `?tool=` araç panelini açar (photo, video, character, game-asset, model3d). Bir kerelik
+ * sorgular: `example`, `characterId`, `ref`, `fromWork` ya da `again`; videoda ayrıca `source`, `from`, `series`,
+ * `characters`, `refs`; karakterde `photo`, dönüş (`return`, `pick`) ve çizgi çizimi alanları.
+ */
+export default async function Home({ searchParams }: { searchParams?: Promise<Query> } = {}) {
+  const query = (await searchParams) ?? {};
+  const tool = one(query.tool);
+  const { t, locale } = await getI18n();
+  const data = await loadStudioData(locale);
+  const wanted = one(query.project);
+  // Silinmiş ya da listede olmayan proje (ve sistemin "projesiz" kaydı) panele taşınmaz: Stüdyo projesiz açılır.
+  const project = wanted && data.projects.some((p) => p.id === wanted) ? wanted : undefined;
+  const feed = await loadStudioFeed(locale, { project });
+
+  const fromWork = one(query.again) ?? one(query.fromWork);
+  const source = wanted && fromWork ? await new ProjectRepo(store()).getWork(wanted, fromWork).catch(() => null) : null;
+  if (tool === "video") {
+    const videoPrefill = await videoPrefillOf(query, data, source?.kind === "video" ? source : null, t("video-panel.example"));
+    return (
+      <StudioView
+        tool="video"
+        project={project}
+        projects={data.projects}
+        characters={data.characters}
+        samples={data.samples}
+        video={data.video}
+        feed={feed}
+        now={Date.now()}
+        {...(videoPrefill ? { videoPrefill } : {})}
+      />
+    );
+  }
+  if (tool === "character" || tool === "game-asset" || tool === "model3d") {
+    const characterPrefill = tool === "character" ? await characterPrefillOf(query, data, source?.kind === "character" ? source : null) : undefined;
+    const gameAssetPrefill = tool === "game-asset" ? gameAssetPrefillOf(query, source?.kind === "game-asset" ? source : null, t("studio.example.game.items")) : undefined;
+    const model3dPrefill = tool === "model3d" ? model3dPrefillOf(query, data, source?.kind === "model3d" ? source : null, t("studio.example.model.prompt")) : undefined;
+    return (
+      <StudioView
+        tool={tool}
+        project={project}
+        projects={data.projects}
+        characters={data.characters}
+        samples={data.samples}
+        video={data.video}
+        feed={feed}
+        now={Date.now()}
+        {...(characterPrefill ? { characterPrefill } : {})}
+        {...(gameAssetPrefill ? { gameAssetPrefill } : {})}
+        {...(model3dPrefill ? { model3dPrefill } : {})}
+      />
+    );
+  }
+  const values: Partial<PhotoValues> = source?.kind === "photo" ? photoValuesOf(source.input, data.refOf) : {};
+  if (one(query.example)) values.prompts = [t("studio.example.photo.prompt")];
+  const ref = data.refOf(one(query.ref) ?? one(query.referenceItemId) ?? "");
+  if (ref) values.refs = [...(values.refs ?? []).filter((item) => item.id !== ref.id), ref];
+  const picks = [...all(query.characterId), ...all(query.pick)];
+  const prefill: PhotoPrefill | undefined = Object.keys(values).length || picks.length ? { ...(Object.keys(values).length ? { values } : {}), ...(picks.length ? { picks } : {}) } : undefined;
 
   return (
-    <div className="grid gap-8">
-      {data.runningCount > 0 && <AutoRefresh everyMs={4000} />}
-
-      <section className="flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">{t("dashboard.title")}</h1>
-          <p className="text-sm text-muted">
-            {t("dashboard.summary", {
-              projects: fmt.number(data.projectCount),
-              works: fmt.number(data.totalWorks),
-              running: fmt.number(data.runningCount),
-              spent: fmt.usd(data.monthMicros / 1_000_000),
-            })}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href="/videos" className="btn-ghost text-sm">
-            <Film size={15} /> {t("dashboard.allVideos")}
-          </Link>
-          <Link href="/create" className="btn-primary text-sm">
-            <Plus size={15} /> {t("nav.create")}
-          </Link>
-        </div>
-      </section>
-
-      {data.indexNotices > 0 && (
-        <p role="alert" className="text-sm text-accent">
-          {t("home.indexWarning", { n: data.indexNotices })}
-        </p>
-      )}
-
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className={`card px-4 py-3 ${data.waitingCount > 0 ? "border-accent/40" : ""}`}>
-          <div className="flex items-center justify-between text-xs font-medium tracking-wide text-muted uppercase">
-            <span>{t("dashboard.waiting")}</span>
-            <Clock size={14} className={data.waitingCount > 0 ? "text-accent" : "text-muted"} />
-          </div>
-          <div className={`mt-1 text-2xl font-semibold tabular-nums ${data.waitingCount > 0 ? "text-accent" : ""}`}>
-            {fmt.number(data.waitingCount)}
-          </div>
-        </div>
-
-        <div className={`card px-4 py-3 ${data.errorCount > 0 ? "border-bad/40" : ""}`}>
-          <div className="flex items-center justify-between text-xs font-medium tracking-wide text-muted uppercase">
-            <span>{t("dashboard.errors")}</span>
-            <AlertTriangle size={14} className={data.errorCount > 0 ? "text-bad" : "text-muted"} />
-          </div>
-          <div className={`mt-1 text-2xl font-semibold tabular-nums ${data.errorCount > 0 ? "text-bad" : ""}`}>
-            {fmt.number(data.errorCount)}
-          </div>
-        </div>
-
-        <div className={`card px-4 py-3 ${data.runningCount > 0 ? "border-run/40" : ""}`}>
-          <div className="flex items-center justify-between text-xs font-medium tracking-wide text-muted uppercase">
-            <span>{t("dashboard.running")}</span>
-            <CheckCircle2 size={14} className={data.runningCount > 0 ? "text-run" : "text-muted"} />
-          </div>
-          <div className={`mt-1 text-2xl font-semibold tabular-nums ${data.runningCount > 0 ? "text-run" : ""}`}>
-            {fmt.number(data.runningCount)}
-          </div>
-        </div>
-
-        <div className="card grid gap-2 px-4 py-3">
-          <div className="text-xs font-medium tracking-wide text-muted uppercase">{t("nav.create")}</div>
-          <div className="flex flex-wrap gap-1.5">
-            {WORK_KINDS.map((kind) => (
-              <Link
-                key={kind}
-                href={`/create/${kind}`}
-                className="rounded-lg border border-line bg-panel-2 px-2.5 py-1 text-xs transition hover:border-accent hover:text-white"
-              >
-                {t(`work.kind.${kind}.title` as MessageKey)}
-              </Link>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <DashboardAttentionPanels waitingItems={data.waitingItems} errorItems={data.errorItems} t={t} locale={locale} />
-
-      {data.runningItems.length > 0 && (
-        <section className="card space-y-3 border-run/40">
-          <h2 className="text-base font-semibold text-run">{t("dashboard.running")}</h2>
-          <DashboardAttentionList items={data.runningItems} t={t} locale={locale} />
-        </section>
-      )}
-
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{t("dashboard.recentOutputs")}</h2>
-          <Link href="/library" className="text-sm text-accent hover:underline">
-            {t("dashboard.openLibrary")} →
-          </Link>
-        </div>
-        {data.recentOutputs.length === 0 ? (
-          <EmptyState
-            action={
-              <Link href="/create" className="btn-primary inline-flex px-3 py-1.5 text-sm">
-                <Plus size={14} /> {t("nav.create")}
-              </Link>
-            }
-          >
-            {t("dashboard.outputsEmpty")}
-          </EmptyState>
-        ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            {data.recentOutputs.map((item) => (
-              <OutputCard key={item.id} className="overflow-hidden p-0">
-                <Link href={`/library/${encodeURIComponent(item.id)}`} className="block hover:text-accent">
-                  {item.media === "model3d" ? (
-                    <span className="flex aspect-square w-full items-center justify-center bg-panel-2 text-xs font-medium text-accent">
-                      3D · GLB
-                    </span>
-                  ) : item.media === "video" ? (
-                    <video className="aspect-square w-full object-cover" src={`/api/assets/${item.key}`} preload="metadata" />
-                  ) : item.media === "audio" ? (
-                    <span className="flex aspect-square w-full items-center justify-center bg-panel-2 text-xs font-medium text-accent">
-                      {t("gallery.audio")}
-                    </span>
-                  ) : item.source.kind === "game-asset" ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <span className="flex aspect-square w-full items-center justify-center bg-panel-2 p-2">
-                      <img src={`/api/assets/${item.key}`} alt={item.title ?? t("gallery.imageAlt")} className="h-full w-full object-contain" loading="lazy" />
-                    </span>
-                  ) : (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={`/api/assets/${item.key}`}
-                      alt={item.title ?? t("gallery.imageAlt")}
-                      className="aspect-square w-full object-cover"
-                      loading="lazy"
-                    />
-                  )}
-                  <div className="space-y-1 px-2.5 py-2">
-                    <div className="truncate text-xs font-medium">{item.title ?? t("gallery.untitled")}</div>
-                    <div className="truncate text-[11px] text-muted">
-                      {t(`work.kind.${item.source.kind}.title` as MessageKey)} · {fmt.day(item.createdAt)}
-                    </div>
-                  </div>
-                </Link>
-              </OutputCard>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold">{t("dashboard.projects")}</h2>
-          <Link href="/projects" className="text-sm text-accent hover:underline">
-            {t("dashboard.allProjects")} →
-          </Link>
-        </div>
-        {data.projects.length === 0 ? (
-          <EmptyState
-            action={
-              <Link href="/projects" className="btn-primary inline-flex px-3 py-1.5 text-sm">
-                <FolderKanban size={14} /> {t("dashboard.createProject")}
-              </Link>
-            }
-          >
-            {t("dashboard.projectsEmpty")}
-          </EmptyState>
-        ) : (
-          <ul className="grid gap-3 md:grid-cols-2">
-            {data.projects.map((row) => (
-              <li key={row.project.id} className="card flex flex-wrap items-center justify-between gap-3 p-4">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link href={`/projects/${row.project.id}`} className="font-medium hover:text-accent">
-                      {row.project.name}
-                    </Link>
-                    {row.autoVideo && (
-                      <span className="rounded-full border border-line bg-panel-2 px-2 py-0.5 text-[11px] text-muted">
-                        {t("projects.autoBadge")}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
-                    {(Object.entries(row.counts) as [WorkKindId, number][])
-                      .filter(([, count]) => count > 0)
-                      .map(([kind, count]) => (
-                        <span key={kind}>
-                          {t(`work.kind.${kind}.title` as MessageKey)}: {fmt.number(count)}
-                        </span>
-                      ))}
-                    {row.totalWorks === 0 && <span>{t("projects.counts.works", { n: 0 })}</span>}
-                  </div>
-                </div>
-                <Link href={`/projects/${row.project.id}`} className="btn-ghost text-xs">
-                  {t("dashboard.open")} →
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </div>
+    <StudioView
+      tool={tool === "photo" || prefill ? "photo" : undefined}
+      project={project}
+      projects={data.projects}
+      characters={data.characters}
+      samples={data.samples}
+      video={data.video}
+      feed={feed}
+      now={Date.now()}
+      {...(prefill ? { prefill } : {})}
+    />
   );
 }

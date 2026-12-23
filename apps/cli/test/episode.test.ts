@@ -1,10 +1,12 @@
+import { acquireLock } from "@ys/pipeline/light";
 import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS } from "@ys/core";
-import type { EpisodeInput, EpisodeState } from "@ys/pipeline/light";
+import { CharacterIdentityCard, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS } from "@ys/core";
+import { addGalleryItem, CharacterRepository, EpisodeRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore } from "@ys/storage";
+import { putReadyCard } from "../../../packages/pipeline/test/card-fixtures.ts";
 
 /** FFmpeg çalıştırılmaz: sahte execFile istenen çıktı dosyasını yazar. */
 const ffmpeg = vi.hoisted(() => ({ calls: [] as string[][] }));
@@ -84,6 +86,10 @@ function fakePipeline(initial: EpisodeState[] = []) {
       calls.previewed.push(id);
       return states.get(id)!;
     },
+    motionTrial: async (id: string) => {
+      calls.previewed.push(`trial:${id}`);
+      return states.get(id)!;
+    },
     auditRender: async (id: string) => {
       calls.audited.push(id);
       return states.get(id)!;
@@ -115,8 +121,19 @@ it("starts a script-only rewrite only on the explicit subcommand", async () => {
   const rewriteScript = vi.fn(async () => base());
   const pipeline = { rewriteScript } as unknown as Pipeline;
   await episodeCommand(pipeline, "rewrite-script", "e1", {});
-  expect(rewriteScript).toHaveBeenCalledWith("e1");
+  expect(rewriteScript).toHaveBeenCalledWith("e1", expect.any(AbortSignal), undefined);
+  await episodeCommand(pipeline, "rewrite-script", "e1", { note: "Daha merak uyandıran bir giriş" });
+  expect(rewriteScript).toHaveBeenLastCalledWith("e1", expect.any(AbortSignal), "Daha merak uyandıran bir giriş");
   await expect(episodeCommand(pipeline, "rewrite-script", undefined, {})).rejects.toThrow("bölüm kimliği");
+});
+
+it("changes the language and writes the script again", async () => {
+  const setLang = vi.fn(async () => base());
+  const pipeline = { setLang } as unknown as Pipeline;
+  await episodeCommand(pipeline, "set-lang", "e1", { value: "de" });
+  expect(setLang).toHaveBeenCalledWith("e1", "de", expect.any(AbortSignal));
+  await expect(episodeCommand(pipeline, "set-lang", "e1", {})).rejects.toThrow("Kullanım: episode set-lang");
+  await expect(episodeCommand(pipeline, "set-lang", undefined, { value: "de" })).rejects.toThrow("Kullanım: episode set-lang");
 });
 
 it("runs voice-only analysis and fails incomplete measurement without starting generation", async () => {
@@ -166,7 +183,6 @@ describe("YouTube analizi ve Short'ları", () => {
       lang: "tr",
       targetSec: 60,
       tier: "economy",
-      budgetUsd: 5,
       aiClipRatio: 0,
       autoApprove: true,
       captions: true,
@@ -229,7 +245,6 @@ describe("episode new --film", () => {
         lang: "tr",
         targetSec: 30,
         tier: "economy",
-        budgetUsd: 5,
         aiClipRatio: 0,
         voiceId: undefined,
         autoApprove: true,
@@ -292,7 +307,6 @@ describe("episode new --footage", () => {
         lang: "tr",
         targetSec: 30,
         tier: "economy",
-        budgetUsd: 5,
         aiClipRatio: 0,
         voiceId: undefined,
         autoApprove: true,
@@ -328,7 +342,6 @@ describe("episode new", () => {
       lang: "tr",
       targetSec: 180,
       tier: "economy",
-      budgetUsd: 10,
       aiClipRatio: 0,
       motionMode: undefined,
       styleHint: undefined,
@@ -370,12 +383,13 @@ describe("episode new", () => {
       noCaptions: true,
       presenter: " abcdef ",
       with: "x1, ,x2",
+      card: " k1,, k2 ",
       line: "ink",
       stylePack: STYLE_PACK_IDS[0],
       series: " Seri ",
       vertical: true,
     });
-    expect(calls.create[0]).toMatchObject({ lang: "en", targetSec: 90, budgetUsd: 4, tier: "premium", aiClipRatio: 0.5, motionMode: "vector", styleHint: "noir", voiceId: "v1", autoApprove: false, qa: false, realism: false, sideViews: true, world: true, captions: false, presenter: "abcdef", bankCast: ["x1", "x2"], lineStyle: "ink", stylePack: STYLE_PACK_IDS[0], series: "Seri", width: 1080, height: 1920 });
+    expect(calls.create[0]).toMatchObject({ lang: "en", targetSec: 90, budgetUsd: 4, tier: "premium", aiClipRatio: 0.5, motionMode: "vector", styleHint: "noir", voiceId: "v1", autoApprove: false, qa: false, realism: false, sideViews: true, world: true, captions: false, presenter: "abcdef", bankCast: ["x1", "x2"], cardCharacters: ["k1", "k2"], lineStyle: "ink", stylePack: STYLE_PACK_IDS[0], series: "Seri", width: 1080, height: 1920 });
     await episodeCommand(pipeline, "new", undefined, { topic: "T", stylePack: STYLE_CUSTOM, motion: "still", world: true });
     expect(calls.create[1]).toMatchObject({ stylePack: STYLE_CUSTOM, motionMode: "still" });
     // 3D sahne yalnız vektör modunda.
@@ -383,6 +397,40 @@ describe("episode new", () => {
     await episodeCommand(pipeline, "new", undefined, { topic: "T", stylePack: STYLE_AUTO, motion: "animated" });
     await episodeCommand(pipeline, "new", undefined, { topic: "T", motion: "mixed" });
     expect(calls.create.map((c) => c.motionMode)).toEqual(["vector", "still", "animated", "mixed"]);
+  });
+
+  it("--scene-image galeri resmini ve isteğe bağlı notunu girdiye yazar; özet yerleştiği çekimleri gösterir", async () => {
+    const { pipeline, calls } = fakePipeline([base({ id: "e1", input: { ...base().input, sceneImages: [{ itemId: "x" }] }, shotImages: { "s1-sh2": {} as never } }), base({ id: "e2", input: { ...base().input, sceneImages: [{ itemId: "x" }] } })]);
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-scene-")));
+    const add = () => addGalleryItem(store, new Uint8Array([1]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: "p", workId: "w", stage: "generate" }, characterIds: [], tags: [] });
+    const [a, b] = [await add(), await add()];
+    await episodeCommand(pipeline, "new", undefined, { topic: "T", sceneImage: [a.id, `${b.id}=sonda, 2=son`] }, store);
+    expect(calls.create[0]!.sceneImages).toEqual([{ itemId: a.id }, { itemId: b.id, note: "sonda, 2=son" }]);
+    await expect(episodeCommand(pipeline, "new", undefined, { topic: "T", sceneImage: ["yok"] }, store)).rejects.toThrow();
+    const lines: string[] = [];
+    const log = vi.spyOn(console, "log").mockImplementation((line: string) => { lines.push(line); });
+    await episodeCommand(pipeline, "show", "e1", {});
+    await episodeCommand(pipeline, "show", "e2", {});
+    log.mockRestore();
+    expect(lines.filter((l) => l.startsWith("Hazır resim"))).toEqual(["Hazır resim: 1  →  s1-sh2", "Hazır resim: 1"]);
+  });
+
+  it("--look hareketi, stili ve denetimi seçer; --motion ve --clips verilirse onlar kazanır", async () => {
+    const { pipeline, calls } = fakePipeline();
+    const create = async (args: Record<string, unknown>) => {
+      await episodeCommand(pipeline, "new", undefined, { topic: "T", ...args });
+      return calls.create.at(-1)!;
+    };
+    expect(await create({ look: "realistic", noQa: true })).toMatchObject({ look: "realistic", motionMode: "animated", stylePack: "photoreal-cinematic", qa: true, aiClipRatio: 0.2 });
+    expect(await create({ look: "animation", noQa: true, stylePack: STYLE_PACK_IDS[0] })).toMatchObject({ look: "animation", motionMode: "mixed", stylePack: STYLE_PACK_IDS[0], qa: false });
+    expect(await create({ look: "animation", clips: "0.5", motion: "still", motionBrief: " yavaş " })).toMatchObject({ motionMode: "still", aiClipRatio: 0.5, motionBrief: "yavaş" });
+    expect(await create({ look: "drawing", world: true })).toMatchObject({ motionMode: "vector", world: true });
+    await expect(create({ look: "sulu boya" })).rejects.toThrow("--look animation|drawing|realistic");
+    await expect(create({ look: "realistic", stylePack: "flat-explainer" })).rejects.toThrow(/gerçekçi/i);
+    await expect(create({ look: "drawing", motionBrief: "yolculuk" })).rejects.toThrow();
+    for (const kind of [{ film: true }, { footage: ["a.mp4"] }, { youtube: "https://youtu.be/x" }]) await expect(create({ ...kind, motionBrief: "yolculuk" })).rejects.toThrow();
+    for (const kind of [{ film: true }, { footage: ["a.mp4"] }, { youtube: "https://youtu.be/x" }]) await expect(create({ ...kind, sceneImage: ["x"] })).rejects.toThrow(/konudan/);
+    expect(calls.create).toHaveLength(4);
   });
 
   it("geçersiz girdiler bölüm oluşturmadan reddedilir", async () => {
@@ -408,9 +456,9 @@ describe("episode run, show, preview", () => {
   it("run aşama bayraklarını doğrular ve iletir", async () => {
     const { pipeline, calls } = fakePipeline([base()]);
     await episodeCommand(pipeline, "run", "e1", { until: "script", from: "style", only: undefined });
-    expect(calls.run[0]).toEqual(["e1", { until: "script", from: "style", only: undefined }]);
+    expect(calls.run[0]).toEqual(["e1", { until: "script", from: "style", only: undefined, signal: expect.any(AbortSignal) }]);
     await episodeCommand(pipeline, "run", "e1", { only: "concept" });
-    expect(calls.run[1]).toEqual(["e1", { until: undefined, from: undefined, only: "concept" }]);
+    expect(calls.run[1]).toEqual(["e1", { until: undefined, from: undefined, only: "concept", signal: expect.any(AbortSignal) }]);
     await expect(episodeCommand(pipeline, "run", "e1", { until: "bitiş" })).rejects.toThrow(/^Geçersiz aşama: bitiş \(style, story/);
     await expect(episodeCommand(pipeline, "run", undefined, {})).rejects.toThrow("bölüm kimliği gerekli");
   });
@@ -457,6 +505,8 @@ describe("episode run, show, preview", () => {
     expect(calls.previewed).toEqual(["e1"]);
     expect(out[0]).toBe("Bölüm:   e1");
     await expect(episodeCommand(pipeline, "preview", undefined, {})).rejects.toThrow("bölüm kimliği gerekli");
+    await episodeCommand(pipeline, "preview", "e1", { trial: true });
+    expect(calls.previewed).toEqual(["e1", "trial:e1"]);
   });
 
   it("render barajda bekliyorsa hangi sahnelerin tuttuğunu yazar (12 Kas: 8 barajı otomatik onayı da durdurur)", async () => {
@@ -482,15 +532,63 @@ describe("episode run, show, preview", () => {
     expect(out.some((l) => l.includes("barajını"))).toBe(false);
   });
 
+  it("harcama onayı bekleyen bölüm: show söyler, approve-cost onayı yazar ve sürdürme komutunu basar", async () => {
+    const waiting = base({
+      id: "e1",
+      waitingFor: "cost",
+      costRequest: { usd: 0.4, at: "x", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [], retry: ["episode", "run", "e1", "--only", "voice"] },
+    });
+    const { pipeline, calls } = fakePipeline([waiting]);
+    await episodeCommand(pipeline, "show", "e1", {});
+    expect(out).toContain("⏸ Harcama onayı bekleniyor: yaklaşık $0.4000  →  pnpm ys episode approve-cost e1");
+    out = [];
+    await episodeCommand(pipeline, "approve-cost", "e1", {});
+    expect(out).toEqual(["Harcama onaylandı: $0.4000  →  pnpm ys episode run e1 --only voice"]);
+    expect(calls.saved.at(-1)?.costApproval).toMatchObject({ usd: 0.4 });
+    await expect(episodeCommand(pipeline, "approve-cost", undefined, {})).rejects.toThrow("Kullanım: episode approve-cost <id>");
+  });
+
+  it("tutarı bildirilmeyen deneme klibi sorusunda $0 yazmaz; onay yalnız denemeye geçer", async () => {
+    const { pipeline, calls } = fakePipeline([base({
+      id: "e1",
+      waitingFor: "cost",
+      costRequest: { usd: 0, at: "x", spentUsd: 0, providerId: "video:unknown", ceilingUsd: 0, unknownProviders: ["video:unknown"], trial: true },
+    })]);
+    await episodeCommand(pipeline, "show", "e1", {});
+    expect(out).toContain("⏸ Harcama onayı bekleniyor: yaklaşık fiyat bildirmiyor  →  pnpm ys episode approve-cost e1");
+    out = [];
+    await episodeCommand(pipeline, "approve-cost", "e1", {});
+    expect(out).toEqual(["Harcama onaylandı: fiyat bildirmiyor  →  pnpm ys episode run e1"]);
+    expect(calls.saved.at(-1)?.costApproval).toBeUndefined();
+    expect(calls.saved.at(-1)?.trialApproval).toMatchObject({ usd: 0 });
+  });
+
+  it("hareket notlu bölüm: show notu ve anlaşılanı yazar; klip sorusu çekim sayısını, ilk soru kliplerin en çok tutarını söyler", async () => {
+    const costRequest = { usd: 1, at: "x", spentUsd: 0, providerId: "p", ceilingUsd: 1.25, unknownProviders: [] };
+    const input = { ...base().input, motionBrief: "yalnız yolculuk" };
+    const { pipeline } = fakePipeline([
+      base({ id: "e1", input, waitingFor: "cost", costRequest: { ...costRequest, clipUpperUsd: 3 } }),
+      base({ id: "e2", input, shotPlan: { scenes: [], motionReason: "Yolculuk sahneleri." } as never, waitingFor: "cost", costRequest: { ...costRequest, clips: { shots: 30, moving: 8 } } }),
+    ]);
+    await episodeCommand(pipeline, "show", "e1", {});
+    expect(out).toContain("Hareket notu: yalnız yolculuk");
+    expect(out).toContain("  Hareketli çekimler bu tutarda yok, çekimler belli olunca ayrıca sorulur: en çok $3.00");
+    out = [];
+    await episodeCommand(pipeline, "show", "e2", {});
+    expect(out).toContain("Hareket notu: yalnız yolculuk  →  Yolculuk sahneleri.");
+    expect(out).toContain("⏸ Harcama onayı bekleniyor: 30 çekim, 8 hareketli, yaklaşık $1.00  →  pnpm ys episode approve-cost e2");
+    expect(out.join("\n")).not.toContain("en çok");
+  });
+
   it("bilinmeyen alt komut kullanımı gösterir", async () => {
     const { pipeline } = fakePipeline();
-    await expect(episodeCommand(pipeline, undefined, undefined, {})).rejects.toThrow("Kullanım: episode new|run|show|preview|approve|select");
+    await expect(episodeCommand(pipeline, undefined, undefined, {})).rejects.toThrow("Kullanım: episode new|run|show|preview|redraw|approve|approve-cost|select");
   });
 });
 
 describe("episode approve ve select", () => {
   it("approve kapıyı onaylar ve kaydeder; kullanım hatası", async () => {
-    const { pipeline, calls } = fakePipeline([base({ script: { scenes: [] } as unknown as EpisodeState["script"], waitingFor: "script" })]);
+    const { pipeline, calls } = fakePipeline([base({ script: { scenes: [] } as unknown as EpisodeState["script"], waitingFor: "script", done: { style: "t", story: "t", script: "t" } })]);
     await episodeCommand(pipeline, "approve", "e1", { gate: "script" });
     expect(calls.saved[0]!.approvals?.script).toBeDefined();
     expect(calls.saved[0]!.waitingFor).toBeUndefined();
@@ -549,5 +647,156 @@ describe("renderDemo", () => {
     };
     await expect(renderDemo(pipeline, store)).rejects.toThrow("oluşturulamadı");
     expect(existsSync(dirname(ffmpeg.calls[0]!.at(-1)!))).toBe(false);
+  });
+});
+
+describe("episode new --card: kart uyarısı", () => {
+  it("onaysız ya da eksik kartlı karakteri stderr'de söyler; bölüm yine oluşur", async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-card-")));
+    const characters = new CharacterRepository(store);
+    const now = "2026-12-22T00:00:00.000Z";
+    const mira = await characters.create({ name: "Mira", description: "x" });
+    await characters.saveIdentityCard(mira.id, CharacterIdentityCard.parse({ id: "mira-card", characterId: mira.id, views: { front: "a" }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now }));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const h = fakePipeline();
+    await episodeCommand(h.pipeline, "new", undefined, { topic: "Kale", motion: "still", card: mira.id }, store);
+    expect(h.calls.create).toHaveLength(1);
+    expect(errors.mock.calls.join(" ")).toContain("Mira: karakter kartı onaysız ya da eksik");
+    errors.mockClear();
+    await episodeCommand(h.pipeline, "new", undefined, { topic: "Kale" }, store);
+    expect(errors).not.toHaveBeenCalled();
+  });
+});
+
+describe("episode redraw", () => {
+  const drawn = () => base({
+    input: { ...base().input, motionMode: "mixed" },
+    shots: [{ id: "s1-sh1", sceneId: "s1", kind: "still_motion", imagePrompt: "kare", motionPrompt: "yavaş", durationMs: 3000 }],
+    keyframes: { "s1-sh1": "assets/k.png" },
+    done: { keyframes: "t" },
+  } as unknown as Partial<EpisodeState>);
+
+  const setup = async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-redraw-")));
+    const state = drawn();
+    await new EpisodeRepo(store).save(state);
+    const h = fakePipeline([state]);
+    const load = () => new EpisodeRepo(store).load(state.id);
+    return { store, h, load };
+  };
+
+  it("notla yeniden çizer ve üretimi sürdürür", async () => {
+    const { store, h, load } = await setup();
+    await episodeCommand(h.pipeline, "redraw", "e1", { shots: " s1-sh1 ", note: "gökyüzü daha koyu" }, store);
+    const after = await load();
+    expect(after.redraws).toEqual({ "s1-sh1": 1 });
+    expect(after.keyframes).toEqual({});
+    expect(after.shots![0]!.imagePrompt).toContain("gökyüzü daha koyu");
+    expect(h.calls.run.map(([id]) => id)).toEqual(["e1"]);
+  });
+
+  it("--moving on|off çekimi çizmeden hareketli ya da sabit yapar", async () => {
+    const { store, h, load } = await setup();
+    await episodeCommand(h.pipeline, "redraw", "e1", { shots: "s1-sh1", moving: "on" }, store);
+    expect((await load()).shots![0]!.kind).toBe("ai_clip");
+    expect((await load()).keyframes).toEqual({ "s1-sh1": "assets/k.png" });
+    await episodeCommand(h.pipeline, "redraw", "e1", { shots: "s1-sh1", moving: "off" }, store);
+    expect((await load()).shots![0]!.kind).toBe("still_motion");
+    expect(h.calls.run).toHaveLength(2);
+  });
+
+  it("çalışan bir iş varken kaydı değiştirmeden reddeder", async () => {
+    const { store, h, load } = await setup();
+    const release = await acquireLock(store, "e1");
+    await expect(episodeCommand(h.pipeline, "redraw", "e1", { shots: "s1-sh1" }, store)).rejects.toThrow();
+    await release();
+    expect((await load()).redraws).toBeUndefined();
+    expect(h.calls.run).toEqual([]);
+  });
+
+  it("eksik ya da çelişen bayraklarda kullanım metni verir ve hiçbir şeyi değiştirmez", async () => {
+    const { store, h, load } = await setup();
+    for (const [id, args] of [
+      [undefined, { shots: "s1-sh1" }],
+      ["e1", {}],
+      ["e1", { shots: " , " }],
+      ["e1", { shots: "s1-sh1", moving: "maybe" }],
+      ["e1", { shots: "s1-sh1", moving: "on", note: "x" }],
+    ] as const) {
+      await expect(episodeCommand(h.pipeline, "redraw", id, args, store)).rejects.toThrow("Kullanım: episode redraw");
+    }
+    await expect(episodeCommand(h.pipeline, "redraw", "e1", { shots: "s1-sh1" })).rejects.toThrow("depo gerekli");
+    expect((await load()).keyframes).toEqual({ "s1-sh1": "assets/k.png" });
+    expect(h.calls.run).toEqual([]);
+  });
+});
+
+describe("episode run --provider / --models", () => {
+  it("depo olmadan ve bozuk JSON ile çalıştırmaz", async () => {
+    const { pipeline, calls } = fakePipeline();
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-cli-run-")));
+    await expect(episodeCommand(pipeline, "run", "e1", { provider: "klip" })).rejects.toThrow("depo gerekli");
+    await expect(episodeCommand(pipeline, "run", "e1", { models: "{bozuk" }, store)).rejects.toMatchObject({ text: { key: "api.badJson" } });
+    expect(calls.run).toEqual([]);
+  });
+
+  it("seçimi sürdürmeden önce bölüme yazar", async () => {
+    const { pipeline, calls } = fakePipeline([base()]);
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-cli-run-")));
+    const repo = new EpisodeRepo(store);
+    await repo.save(base());
+    const providers = [{ id: "klip", capabilities: ["i2v"] }] as never;
+    await episodeCommand(pipeline, "run", "e1", { provider: "klip", providers }, store);
+    await episodeCommand(pipeline, "run", "e1", { models: '{"director":"claude-haiku-5-5"}', providers }, store);
+    expect((await repo.load("e1")).input).toMatchObject({ providerId: "klip", agentModels: { director: "claude-haiku-5-5" } });
+    expect(calls.run).toHaveLength(2);
+  });
+});
+
+describe("episode redraw-cast / add-cast", () => {
+  const casted = () => base({
+    input: { ...base().input, motionMode: "still" },
+    script: { title: "t", scenes: [{ id: "s1", narration: "Kervan yola çıktı." }] },
+    cast: { characters: [{ id: "c1", name: "Kervancı", description: "yaşlı", scenes: ["s1"] }], locations: [] },
+    concept: { candidates: { c1: [{ key: "assets/c1.png", mimeType: "image/png" }] }, selected: { c1: { key: "assets/c1.png", mimeType: "image/png" } } },
+    done: { style: "x", story: "x", script: "x", cast: "x", concept: "x" },
+  } as unknown as Partial<EpisodeState>);
+
+  const setup = async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-cast-")));
+    const state = casted();
+    await new EpisodeRepo(store).save(state);
+    const h = fakePipeline([state]);
+    return { store, h, load: () => new EpisodeRepo(store).load(state.id) };
+  };
+
+  it("yalnız istenen üyeyi notla yeniden çizdirir ve işi konseptte durdurur", async () => {
+    const { store, h, load } = await setup();
+    await episodeCommand(h.pipeline, "redraw-cast", "e1", { value: "c1", note: "daha genç" }, store);
+    expect((await load()).castDraw).toMatchObject({ id: "c1", note: "daha genç" });
+    expect(h.calls.run).toEqual([["e1", expect.objectContaining({ until: "concept" })]]);
+  });
+
+  it("kişi ekler; kayıtlı kimlik kartlı karakter çizilmeden eklenir", async () => {
+    const { store, h, load } = await setup();
+    await episodeCommand(h.pipeline, "add-cast", "e1", { value: "person", name: "Nadia", desc: "hancının kızı" }, store);
+    expect((await load()).added).toMatchObject([{ id: "u1", name: "Nadia" }]);
+    expect(h.calls.run).toHaveLength(1);
+    const card = await putReadyCard(store, "Elif");
+    await episodeCommand(h.pipeline, "add-cast", "e1", { value: "character", character: card.id }, store);
+    expect((await load()).cardCast).toEqual({ u2: card.id });
+    expect(h.calls.run).toHaveLength(1);
+    await expect(episodeCommand(h.pipeline, "add-cast", "e1", { value: "character", character: "library/vector/character/yok.svg" }, store)).rejects.toThrow();
+  });
+
+  it("kullanım hatası, depo eksikliği ve çalışan iş reddedilir", async () => {
+    const { store, h } = await setup();
+    await expect(episodeCommand(h.pipeline, "redraw-cast", "e1", {}, store)).rejects.toThrow("Kullanım");
+    await expect(episodeCommand(h.pipeline, "add-cast", undefined, { value: "person" }, store)).rejects.toThrow("Kullanım");
+    await expect(episodeCommand(h.pipeline, "redraw-cast", "e1", { value: "c1" })).rejects.toThrow("depo gerekli");
+    const release = await acquireLock(store, "e1");
+    await expect(episodeCommand(h.pipeline, "redraw-cast", "e1", { value: "c1" }, store)).rejects.toThrow();
+    await release();
   });
 });

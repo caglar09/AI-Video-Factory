@@ -1,11 +1,13 @@
-import { LocalizedError, msg, reverseAssetId, sideAssetId, VectorAssetMeta } from "@ys/core";
+import { LocalizedError, lookForMotion, msg, reverseAssetId, sideAssetId, VectorAssetMeta, VIDEO_PROJECT_LANGS } from "@ys/core";
 import type { ArchiveImage } from "@ys/core";
 import { deletePrefix, getJson, putJson, type AssetStore } from "@ys/storage";
 import { libraryIdOf, noteCharacterUse } from "./library.ts";
+import { readMotionBrief, readShotNote } from "./shot-motion.ts";
 import { cleanSeries } from "./series.ts";
+import { approvalFor } from "./cost-approval.ts";
 import { acquireLock } from "./lock.ts";
 import { readEpisodeSummary, saveEpisodeSnapshot, type SummaryList } from "./summaries.ts";
-import { GATES, motionModeOf, STAGES, type EpisodeInput, type EpisodeState, type Gate, type MotionMode } from "./state.ts";
+import { GATES, motionModeOf, shotInsert, STAGES, type EpisodeInput, type EpisodeState, type Gate, type MotionMode, type ShotImage, CLAIM_FIX, VIDEO_FIX } from "./state.ts";
 import { normalizePlan, planScript, readPlanEdit } from "./footage.ts";
 
 /*
@@ -141,14 +143,48 @@ export function setArchiveShot(state: EpisodeState, shotId: string, image?: Arch
   if (!state.shots?.some((s) => s.id === shotId)) throw new LocalizedError(msg("err.action.noShots"));
   if (image) (state.archives ??= {})[shotId] = image;
   else delete state.archives?.[shotId];
+  forgetAccepted(state, [shotId]);
   delete state.timeline;
   delete state.lastError;
   reviewAgain(state);
   invalidateFrom(state, "timeline");
 }
 
+/**
+ * Çekimin yerine galeri resmi koyar ya da kaldırır (plan §6.4). Çizilmiş kare, klip ve sahne tarifi silinmez; resim
+ * kalkınca geri gelir. Baştan resimle planlanmış çekimin karesi hiç çizilmediyse kare aşaması yeniden açılır.
+ */
+export function setShotImage(state: EpisodeState, shotId: string, image?: ShotImage): void {
+  if (!state.shots?.some((s) => s.id === shotId) || !plansShots(state.input)) throw new LocalizedError(msg("err.action.noShots"));
+  if (image) {
+    (state.shotImages ??= {})[shotId] = image;
+    delete state.archives?.[shotId];
+  } else delete state.shotImages?.[shotId];
+  forgetAccepted(state, [shotId]);
+  delete state.timeline;
+  delete state.lastError;
+  reviewAgain(state);
+  const undrawn = motionModeOf(state.input) !== "vector" && !shotInsert(state, shotId) && !state.keyframes?.[shotId];
+  invalidateFrom(state, undrawn ? "keyframes" : "timeline");
+}
+
+/** Bekleyen harcama sorusunu onaylar; işi sürdürecek komutu döndürür. */
+export function approveCost(state: EpisodeState, seenUsd?: number): string[] {
+  // Hareketli çekim listesi bir kez onaylandıysa sonraki tutar soruları (ör. yeniden çizilen kare) onu düşürmez.
+  const clips = state.costApproval?.clips;
+  const approval = approvalFor(state.waitingFor, state.costRequest, seenUsd);
+  if (state.costRequest!.trial) state.trialApproval = approval;
+  else state.costApproval = { ...(clips ? { clips } : {}), ...approval };
+  const retry = state.costRequest!.retry ?? ["episode", "run", state.id];
+  delete state.costRequest;
+  delete state.waitingFor;
+  return retry;
+}
+
 export function approve(state: EpisodeState, gate: Gate): void {
   if (gate === "script" && !state.script) throw new LocalizedError(msg("err.action.scriptFirst"));
+  // Dil değişimi ya da yeniden yazma yarıda kaldıysa kayıttaki metin eskidir: onaylanırsa yenisi okunmadan kadroya geçerdi.
+  if (gate === "script" && !state.done.script) throw new LocalizedError(msg("err.action.scriptUnfinished"));
   if (gate === "concept") {
     const missing = missingSelections(state);
     if (missing.length) throw new LocalizedError(msg("err.selection.missing", { ids: missing.join(", ") }));
@@ -188,6 +224,11 @@ export function selectCandidate(state: EpisodeState, entityId: string, index: nu
   const candidate = state.concept?.candidates[entityId]?.[index];
   if (!state.concept || !candidate) throw new LocalizedError(msg("err.action.noCandidate", { id: `${entityId}#${index}` }));
   state.concept.selected[entityId] = candidate;
+  // Kart yerine çizilmiş aday seçildiyse kimlik kartı bağı kalkar.
+  if (state.cardKeys?.[entityId] && state.cardKeys[entityId] !== candidate.key) {
+    delete state.cardCast![entityId];
+    delete state.cardKeys[entityId];
+  }
   // Referans değişince eski deneme kareleri artık temsil edici değil.
   delete state.concept.previews;
 }
@@ -251,12 +292,72 @@ export function remakeFilm(state: EpisodeState, note: string): void {
   invalidateFrom(state, "script");
 }
 
-export function setMotion(state: EpisodeState, motionMode: MotionMode, aiClipRatio?: number): void {
+/** Konusundan yazılan video: kendi çekimlerin, grafik film ve YouTube analizinde çekim planı yoktur. */
+const plansShots = (input: EpisodeInput) => !input.footage && !input.motion && !input.youtube;
+
+/**
+ * "Notla yeniden yaz" notunu kaydeder (Stüdyo Senaryo durağı, CLI `--note`): senaryo aşaması mevcut senaryoyu bu notla
+ * senariste yeniden yazdırır ve notu siler. Boş not eski davranıştır (yalnız kaynaklarla yeniden yazma). Onaylar ve sonraki
+ * aşamalar yeniden yazmayı yapan iş açar (`EpisodePipeline.rewriteScript`).
+ */
+export function setScriptNote(state: EpisodeState, note: unknown): void {
+  if (!plansShots(state.input)) throw new LocalizedError(msg("err.action.plainOnly"));
+  if (!state.script) throw new LocalizedError(msg("err.action.scriptFirst"));
+  const text = typeof note === "string" ? note.trim().slice(0, SCRIPT_NOTE_MAX) : "";
+  if (text) state.scriptNote = text;
+  else delete state.scriptNote;
+}
+
+export const SCRIPT_NOTE_MAX = 600;
+
+/**
+ * Dil senaryo onayına kadar değişir. Onaydan sonra (ya da otomatik onaylı ve onay kaydı olmayan eski videoda sonraki bir
+ * aşama bittiyse) kilitlidir: yoksa bitmiş videoda tek seçim onayları siler, ücretli adımlar baştan yapılırdı. Senaryoyu
+ * yeniden açmak (`revokeApproval`) kilidi de açar. İstemci kopyası: Stüdyo `lib/stops.ts` `langLocked`.
+ */
+export const langLocked = (state: Pick<EpisodeState, "approvals" | "done">): boolean =>
+  Boolean(state.approvals?.script) || STAGES.slice(STAGES.indexOf("script") + 1).some((stage) => state.done[stage]);
+
+/**
+ * Videonun dilini değiştirir (yalnız senaryo onayına kadar, `langLocked`): hikâye kalır, senaryo yeniden yazılmak üzere
+ * açılır. Eski dilin sesi, ajanın bulduğu okunuşlar ve elle anlatım düzeltmeleri gider; elle yazılan okunuşlar
+ * (`pronunciationOverrides`) korunur. Dil aynıysa hiçbir şey değişmez ve false döner (çağıran yeniden yazma işi açmaz).
+ */
+export function setLang(state: EpisodeState, lang: unknown): boolean {
+  if (!plansShots(state.input)) throw new LocalizedError(msg("err.action.plainOnly"));
+  if (typeof lang !== "string" || !(VIDEO_PROJECT_LANGS as readonly string[]).includes(lang)) throw new LocalizedError(msg("err.action.badLang"));
+  if (state.input.lang === lang) return false;
+  if (langLocked(state)) throw new LocalizedError(msg("err.action.langLocked"));
+  state.input.lang = lang;
+  state.approvals = {};
+  for (const key of ["waitingFor", "costRequest", "scriptDraft", "scriptNote", "narrationEdit", "voice", "voiceProviderId", "voiceSalt", "pronunciations", "pronunciationPlan", "lastError"] as const) delete state[key];
+  invalidateFrom(state, "script");
+  return true;
+}
+
+/** Bekleyen tutar sorusunu siler (sorunun dayandığı seçim değişti); iş yeniden çalışınca güncel tutarla sorulur. */
+function dropCostQuestion(state: EpisodeState): void {
+  delete state.costRequest;
+  if (state.waitingFor === "cost") delete state.waitingFor;
+}
+
+/** Hareket seçimi ve notu, kadro onayına kadar. Not verilmezse eskisi kalır, boş yazı siler; çizgiye geçince not da gider. */
+export function setMotion(state: EpisodeState, motionMode: MotionMode, aiClipRatio?: number, rawBrief?: unknown): void {
   if (state.approvals?.concept) throw new LocalizedError(msg("err.action.conceptApproved"));
+  const supported = motionMode !== "vector" && plansShots(state.input);
+  const brief = readMotionBrief(rawBrief, supported);
+  if (rawBrief !== undefined || !supported) {
+    if (brief) state.input.motionBrief = brief;
+    else delete state.input.motionBrief;
+  }
+  // Ekranda seçili görünüm kutusu üretimle aynı şeyi söylesin.
+  if (state.input.look) state.input.look = lookForMotion(state.input.look, motionMode, state.style?.pack ?? state.input.stylePack);
+  dropCostQuestion(state);
   // Görsel ve vektör modlarının konsept varlıkları farklıdır (PNG/JPEG ↔ SVG); geçişte konsept yeniden üretilir.
   const wasVector = state.input.motionMode === "vector";
   if (wasVector !== (motionMode === "vector") && state.concept) {
     delete state.concept;
+    delete state.castDraw;
     invalidateFrom(state, "concept");
   }
   state.input.motionMode = motionMode;
@@ -264,16 +365,91 @@ export function setMotion(state: EpisodeState, motionMode: MotionMode, aiClipRat
 }
 
 /**
- * Seçilen çekimlerin karelerini (ve varsa kliplerini) siler; sonraki çalıştırmada yeniden çizilir.
- * Her yeniden çizim yeni bir seed alır, yoksa aynı istek önbellekten aynı kareyi döndürürdü.
+ * Çekimleri hareketliye ya da sabite çevirir (plan §7.18). Hareketli: klip var olan kareden üretilir; daha önce üretilmişse
+ * önbellekten gelir. Sabit: klip kaydı kalkar, harcanan geri gelmez. İkisinde de önizleme yeniden onaylanır. Karesi henüz
+ * çizilmemiş, arşiv görseli ya da hazır resmi olan çekim değişmez. Hareketli olup klibi üretilememiş çekim yeniden denenir.
  */
-export function redrawShots(state: EpisodeState, shotIds: string[]): void {
+export function setShotMotion(state: EpisodeState, shotIds: unknown, moving: unknown): void {
+  const shots = Array.isArray(shotIds) && typeof moving === "boolean" && plansShots(state.input) && motionModeOf(state.input) !== "vector"
+    ? [...new Set(shotIds)].map((id) => state.shots?.find((shot) => shot.id === id && state.keyframes?.[shot.id] && !shotInsert(state, shot.id)))
+    : [];
+  if (!shots.length || shots.some((shot) => !shot)) throw new LocalizedError(msg("err.action.shotMotion"));
+  const changed = shots.filter((shot) => (shot!.kind === "ai_clip") !== moving || Boolean(state.clips?.[shot!.id]) !== moving);
+  if (!changed.length) return;
+  for (const shot of changed) {
+    shot!.kind = moving ? "ai_clip" : "still_motion";
+    if (!moving) delete state.clips?.[shot!.id];
+  }
+  forgetAccepted(state, changed.map((shot) => shot!.id));
+  delete state.timeline;
+  delete state.lastError;
+  dropCostQuestion(state);
+  reviewAgain(state);
+  invalidateFrom(state, moving ? "clips" : "timeline");
+}
+
+/** Yeniden çizilen ya da resmi değişen çekim için "Böyle kalsın" kararı geçersizdir. */
+function forgetAccepted(state: EpisodeState, ids: string[]): void {
+  if (state.acceptedWeak) state.acceptedWeak = state.acceptedWeak.filter((id) => !ids.includes(id));
+}
+
+/** "Böyle kalsın" (plan §6.5): satır düzeltilecekler listesinden düşer; onay ve baraj hesabı değişmez. */
+export function acceptWeak(state: EpisodeState, id: unknown): void {
+  const scenes = (state.script?.scenes ?? []).map((s) => s.id);
+  const known = [VIDEO_FIX, ...(state.shots ?? []).map((s) => s.id), ...scenes, ...scenes.map((id) => CLAIM_FIX + id)];
+  if (typeof id !== "string" || !known.includes(id)) throw new LocalizedError(msg("err.action.noShots"));
+  state.acceptedWeak = [...new Set([...(state.acceptedWeak ?? []), id])];
+}
+
+/**
+ * Bir sahnenin sesini yeniden okutur (ses bulgusu, plan §6.5). Anlatım aynı kaldığı için çekim planı, kareler ve
+ * klipler durur; yalnız çekim zamanları yeni sese göre kurulur (`retimeShots`). Video çıktıktan sonra yapılmaz.
+ */
+export function revoiceScene(state: EpisodeState, sceneId: unknown): void {
+  if (state.done.render) throw new LocalizedError(msg("err.action.rendered"));
+  if (typeof sceneId !== "string" || !state.voice?.[sceneId]) throw new LocalizedError(msg("err.action.noScene", { id: String(sceneId) }));
+  delete state.voice[sceneId];
+  (state.voiceRedraws ??= {})[sceneId] = (state.voiceRedraws[sceneId] ?? 0) + 1;
+  forgetAccepted(state, [sceneId]);
+  delete state.timeline;
+  delete state.lastError;
+  dropCostQuestion(state);
+  reviewAgain(state);
+  if (!state.shots?.length || !plansShots(state.input)) return invalidateFrom(state, "voice");
+  state.retime = narrationKey(state);
+  // Kare ve klip aşamaları "bitti" kalır: hazır olanlar yeniden üretilmez.
+  delete state.done.voice;
+  delete state.done.shots;
+  invalidateFrom(state, "timeline");
+}
+
+/** Çekim planının dayandığı anlatım: değiştiyse eski plan yeni sese yerleştirilemez. */
+export const narrationKey = (state: Pick<EpisodeState, "script">): string =>
+  JSON.stringify((state.script?.scenes ?? []).map((s) => [s.id, s.narration]));
+
+const SHOT_DIRECTION = "\nShot direction: ";
+/** Tarifin sonundaki eski yönlendirmenin yerine yenisi: çelişen iki not birlikte gitmesin. */
+const directed = (prompt: string, direction: string) => `${prompt.split(SHOT_DIRECTION)[0]}${SHOT_DIRECTION}${direction}`;
+
+/**
+ * Seçilen çekimlerin karelerini (ve varsa kliplerini) siler; sonraki çalıştırmada yeniden çizilir.
+ * Her yeniden çizim yeni bir seed alır, yoksa aynı istek önbellekten aynı kareyi döndürürdü. Not, yalnız bu çekimlerin
+ * kare ve hareket tarifine eklenir, öncekinin yerine geçer (çizgide yok: orada notla yeniden kurma `replanShots`).
+ */
+export function redrawShots(state: EpisodeState, shotIds: string[], note?: unknown): void {
   // Footage çekimleri kullanıcının görüntüsüdür: yeniden çizilecek kare yok (kurgu, senaryo onayı geri alınarak değişir).
   if (state.input.footage) throw new LocalizedError(msg("err.action.footage"));
   if (state.input.motion) throw new LocalizedError(msg("err.action.film"));
+  const direction = readShotNote(note);
+  if (direction && motionModeOf(state.input) === "vector") throw new LocalizedError(msg("err.action.redrawNote"));
   const known = new Set(state.shots?.map((s) => s.id));
   const ids = shotIds.filter((id) => known.has(id));
   if (ids.length === 0) throw new LocalizedError(msg("err.action.noShots"));
+  for (const shot of direction ? state.shots! : []) {
+    if (!ids.includes(shot.id)) continue;
+    shot.imagePrompt = directed(shot.imagePrompt, direction!);
+    shot.motionPrompt = directed(shot.motionPrompt, direction!);
+  }
   state.redraws ??= {};
   for (const id of ids) {
     state.redraws[id] = (state.redraws[id] ?? 0) + 1;
@@ -281,7 +457,9 @@ export function redrawShots(state: EpisodeState, shotIds: string[]): void {
     delete state.qa?.[id];
     delete state.clips?.[id];
     delete state.archives?.[id];
+    delete state.shotImages?.[id];
   }
+  forgetAccepted(state, ids);
   delete state.lastError;
   reviewAgain(state);
   invalidateFrom(state, "keyframes");
@@ -312,6 +490,9 @@ export function replanShots(state: EpisodeState, shotIds: string[], note: string
   if (!picked.length) throw new LocalizedError(msg("err.action.noShots"));
   const findings = new Map(picked.map((s) => [s.id, findingsOf(state, s)]));
   if (!text && ![...findings.values()].some((f) => f.length)) throw new LocalizedError(msg("err.action.noNote"));
+  // Notlu çekimin hazır resmi kalkar; sahnenin öteki resimleri yeni planda yeniden yerleşir.
+  for (const shot of picked) delete state.shotImages?.[shot.id];
+  forgetAccepted(state, allShots.filter((s) => picked.some((p) => p.sceneId === s.sceneId)).map((s) => s.id));
   state.replans ??= {};
   const at = new Date().toISOString();
   for (const sceneId of new Set(picked.map((s) => s.sceneId))) {
@@ -343,6 +524,23 @@ export function changeVoice(state: EpisodeState, voiceId: string | undefined): v
   delete state.lastError;
   invalidateFrom(state, "voice");
 }
+/**
+ * "Videoyu yeni sesle kopyala" (K10): aynı senaryo ve kadroyla yeni bölüm; ses ve sonrası yeniden üretilir, eski video
+ * durur. Yalnız konudan yazılan videoda.
+ */
+export function voiceCopy(source: EpisodeState, voiceId: unknown): EpisodeState {
+  const { input, done } = source;
+  if (typeof voiceId !== "string" || input.footage || input.youtube || input.motion || !done.concept) throw new LocalizedError(msg("err.action.voiceCopy"));
+  const copy = newEpisodeState({ ...structuredClone(input), voiceId: voiceId || undefined });
+  for (const key of ["style", "story", "script", "scriptNotes", "cast", "cardCast", "concept", "assetChecks", "figurePreviews", "pronunciationOverrides"] as const) {
+    if (source[key] !== undefined) Object.assign(copy, { [key]: structuredClone(source[key]) });
+  }
+  for (const stage of STAGES.slice(0, STAGES.indexOf("voice"))) if (done[stage]) copy.done[stage] = done[stage];
+  const at = new Date().toISOString();
+  copy.approvals = { script: at, concept: at };
+  return copy;
+}
+
 // ---------------- kalite kapısında insan kararı ----------------
 
 /** Kaydın sahibi: kimlik; eski kayıtlarda (kimliksiz) kadro adı ya da nesne kimliği olan ad. */
@@ -381,6 +579,7 @@ function attach(state: EpisodeState, entityId: string | undefined, key: string):
   const prop = state.vectorProps?.[entityId];
   if (prop) {
     prop.key = key;
+    delete prop.rejected;
     // Nesne çizildiyse sahneler zaten onu kullanıyor; yalnız kurgu ve render yenilenir.
     if (state.done.timeline) invalidateFrom(state, "timeline");
   }
@@ -546,7 +745,8 @@ export function setWorld(state: EpisodeState, enabled: boolean): void {
 
 /** Dikey Short'u açar/kapatır: yalnız short aşaması yeniden açılır (yerel render, ücretsiz). */
 export function setShort(state: EpisodeState, enabled: boolean): void {
-  if ((state.input.short !== false) === enabled) return;
+  // Açık ama Short çıkmamış (atlanmış ya da düşmüş) videoda "Short çıkar" aşamayı yeniden açar.
+  if ((state.input.short !== false) === enabled && !(enabled && !state.short)) return;
   state.input.short = enabled;
   delete state.done.short;
 }

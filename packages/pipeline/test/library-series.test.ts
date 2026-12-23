@@ -112,7 +112,7 @@ describe("seriler: kenar durumlar", () => {
     const newest = ep("Uzay", "2026-10-10", { pack: "space", render: true });
     const [summary] = summarizeSeries([ep("Uzay", "2026-10-01", { render: true }), newest, ep("uzay", "2026-10-05")]);
     expect(summary).toMatchObject({ name: "Uzay", episodes: 3, videos: 2, lastAt: "2026-10-10" });
-    expect(summary!.defaults).toEqual({ lang: "tr", minutes: 2, tier: "economy", motionMode: undefined, stylePack: "space", lineStyle: undefined, voiceId: undefined, budgetUsd: 3 });
+    expect(summary!.defaults).toEqual({ lang: "tr", minutes: 2, tier: "economy", look: "animation", aspect: "16:9", motionMode: undefined, stylePack: "space", lineStyle: undefined, voiceId: undefined, budgetUsd: 3 });
   });
 
   it("serinin en yeni paketli bölümünün paketi devralınır", () => {

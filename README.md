@@ -20,15 +20,15 @@ Turn a topic into a narrated, animated YouTube video. Claude agents write the st
 - **Shorts from your own footage:** upload videos and photos, pick a length (15–180 s), and AI edits a 9:16 Short with narration or the original speech, captions, on-screen texts, music and sound effects.
 - **Motion-graphics films:** from a brief, brand colours and a logo, a film of kinetic type, charts, diagrams, card montages, particle fields and 3D objects cut on the beat to a synthesized score; no people, no drawings, narration optional, 16:9 or 9:16.
 - **Shorts from a YouTube video:** a long video of yours is analysed scene by scene into a scene log, cuts and ranked Short candidates; the ones you pick become vertical Shorts.
-- **Any model through ACP:** besides Claude, each agent can run on an Agent Client Protocol agent such as Antigravity (`agy`), with its Gemini, Claude or GPT-OSS models, picked per agent on the **Settings → Models and providers** page (`/settings/agents`). A motion-graphics film without narration whose agents all run this way costs nothing.
+- **Any model through ACP:** besides Claude, each agent can run on an Agent Client Protocol agent such as Antigravity (`agy`), with its Gemini, Claude or GPT-OSS models, added on **Settings → Connections** and picked per task or per agent on **Settings → Task models** (`/settings/models`). A motion-graphics film without narration whose agents all run this way costs nothing.
 - **Review throughout production:** script and concept approvals, shot previews and drawing checks. Before the render every frame is checked against a checklist and must score 8/10; scenes below the bar are replanned, and while any stays below, the render waits for your approval. Re-create selected shots with a note, and play an episode in the browser without rendering it.
 - **Resumable, cost-aware production:** saved stage progress, generation caching, provider fallback and estimates before paid calls.
 
-What each kind asks for, the steps it goes through and what it delivers are under [Episode types](#episode-types). The episode budget caps paid image, voice and video APIs. Claude agent usage is tracked separately and can exceed that cap. See [Production features](docs/FEATURES.md) for the details.
+What each kind asks for, the steps it goes through and what it delivers are under [Episode types](#episode-types). A spending limit is optional: without one, a paid step stops and asks once before calling a priced service, and the approved amount (1.25× the estimate) becomes the ceiling. A written budget caps paid image, voice and video APIs. Services that do not report prices are not stopped by either. Claude agent usage is tracked separately and can exceed that cap. See [Production features](docs/FEATURES.md) for the details.
 
 ## Media Studio
 
-This repository includes four Media Studio work tools: **Photo** for single images, variations and prompt batches; **Characters** for shared character records and reviewable realistic looks; **Game assets** for icon and item sets, transparent PNGs and sprite atlases; and **3D models** for simple prompt-built GLB objects. **Video** uses the existing episode pipeline with YouTube, Shorts, Instagram Reels and TikTok presets. **Projects** (`/projects`) groups works, output counts, status and costs by project; auto-created video preset projects are marked `auto-video`, hidden in tool pickers, and grouped under a collapsed **Videos (auto)** section. The Studio shows pending approvals, errors and recent outputs on the **Home** dashboard (`/`), moves the full video list to `/videos`, and puts all creation tools under **+ Create** (`/create`); the CLI supports photo, character, game-asset and model3d work. See [examples](examples/README.md) for sample inputs and commands.
+This repository includes four Media Studio work tools: **Photo** for single images, variations and prompt batches; **Characters** for shared character records and reviewable realistic looks; **Game assets** for icon and item sets, transparent PNGs and sprite atlases; and **3D models** for simple prompt-built GLB objects. **Video** uses the existing episode pipeline with YouTube, Shorts, Instagram Reels and TikTok presets. **Projects** (`/projects`) groups works, output counts, status and costs by project. A project is optional: productions without one are listed under **No project**, one production can be in several projects, and deleting a project asks whether to keep its productions or delete them too. The Studio opens on **Studio** (`/`): the five tools (video, photo, character, game asset, 3D model) beside one feed of jobs, with what is running or waiting for you on top; **Library** (`/library`) holds every output and finished video, and **Jobs** (`/jobs`) the progress, errors and logs; the CLI supports photo, character, game-asset and model3d work. See [examples](examples/README.md) for sample inputs and commands.
 
 ## Quick start
 
@@ -53,7 +53,7 @@ pnpm studio
 
 Open **<http://localhost:3100>**, create an episode and review its script and concept before production. For smooth in-browser episode playback, use `pnpm studio:build` followed by `pnpm studio:start`.
 
-To make your first photo, create or select a project in **+ Create → Photo** (`/create/photo`), enter a prompt and budget cap, then start the work. For CLI use, copy the project ID from Studio and run `pnpm ys photo new <project-id> --prompt "A red bicycle leaning against a sunlit brick wall" --budget 1`. Photo generation needs an available image provider and may use paid provider quota; `pnpm doctor:setup` itself never generates media.
+To make your first photo, pick **Photo** on the Studio tool rail (`/?tool=photo`), describe it (a project and a spending limit are optional) and press *Make the photo*. For CLI use, use a project ID from `pnpm ys project list` (or `projesiz` for no project) and run `pnpm ys photo new <project-id> --prompt "A red bicycle leaning against a sunlit brick wall" --budget 1`. Photo generation needs an available image provider and may use paid provider quota; `pnpm doctor:setup` itself never generates media.
 
 To inspect your setup or try a local render without paid API calls:
 
@@ -62,13 +62,15 @@ pnpm ys doctor
 pnpm ys render-demo
 ```
 
+`pnpm ys backup` writes a compressed copy of the records (projects, episodes, characters, gallery, settings) to `.data/backups/`; `secrets.json`, `.env` and image, audio, video and 3D files are not included, so keep those separately. Projects are managed with `pnpm ys project list|link|unlink|delete`; `delete` needs `--mode keep` or `--mode with-works`.
+
 The demo pauses for preview approval; follow the [demo steps](docs/CLI.md#local-render-demo) to finish rendering.
 
 Assets, the cost ledger and episodes are stored under `.data` by default. The Studio has no login and binds to `127.0.0.1`; keep network access limited to people you trust. See [Getting started](docs/GETTING_STARTED.md) for configuration and [Studio access](docs/STUDIO.md#start-and-access) for network setup.
 
-## Models and providers settings
+## Connections and model settings
 
-After starting Studio, open **Settings → Models and providers** (`/settings/agents`) to manage providers, API keys, subscription/local tools, ComfyUI workflows, ACP agents, and agent model defaults without editing `.env` by hand. Changes refresh the Studio catalog immediately and are picked up by new CLI and worker runs:
+After starting Studio, open **Settings → Connections** (`/settings/connections`) to manage your AI services in one list: keys, subscription and local tools, ComfyUI job files and command line programs (ACP agents), without editing `.env` by hand. Things that need fixing are listed on top, each with one button; *Test* and *Test all* only check the connection. *This computer* at the bottom holds render, local program and limit settings and shows what comes from the terminal. Changes refresh the Studio catalog immediately and are picked up by new CLI and worker runs:
 
 - **Precedence:** `shell env > Studio panel > .env > code defaults`, with per-field reset back to `.env`/default.
 - **Write-only local secrets:** Keys entered in the panel are stored only on disk in `.data/secrets.json` (`0o600`, atomic write), never uploaded to `AssetStore`/S3, never returned by `GET /api/settings/config`, and redacted verbatim from logs and errors. Set `YS_STUDIO_ALLOW_SECRETS=0` to disable panel secret edits.
@@ -78,41 +80,41 @@ After starting Studio, open **Settings → Models and providers** (`/settings/ag
 
 ### OpenAI-compatible providers
 
-OpenAI-compatible endpoints (such as Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, or Together) can be configured on the **Models and providers** page (`/settings/agents`) or via the `YS_OPENAI_PROVIDERS` environment variable (resolved in `shell > panel > .env > defaults` order):
+OpenAI-compatible endpoints (such as Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, or Together) can be configured on the **Connections** page (`/settings/connections`) or via the `YS_OPENAI_PROVIDERS` environment variable (resolved in `shell > panel > .env > defaults` order):
 
 - **Capabilities & models:** Each instance enables any combination of `chat` (`POST /v1/chat/completions`, selectable per agent role as `openai:<id>:<model>`), `t2i` (`POST /v1/images/generations`), `tts` (`POST /v1/audio/speech` with optional `ttsVoice`; left empty, no voice is sent and the server picks the model's default), and `video` (`POST /v1/videos/generations`, text-to-video and first/last-frame image-to-video; unverified: the reply may carry a URL, base64, or a job id that is polled at `<endpoint>/<id>`; price per second). The OmniRoute template turns on chat, image, speech and video. The **Fetch models** button calls free `GET /v1/models` through connect-time SSRF-checked fetch and never infers capabilities.
-- **Pricing & keys:** Instances use `free` (local/subscription) or `paid` billing with explicit USD unit prices stored as integer micro-dollars. API keys live in `.data/secrets.json` (or env) under `OPENAI_COMPAT_KEY__<INSTANCE_ID>` (uppercase with `-` replaced by `_`), are write-only in Studio, and can be disabled via `YS_STUDIO_ALLOW_SECRETS=0`.
+- **Pricing & keys:** Instances use `free` (local/subscription), `paid` billing with explicit USD unit prices stored as integer micro-dollars (required for image, speech and video; a record without them stays off until you add the price or choose "price not reported"), or `unknown` when you do not know the price (shown as "price not reported", never as $0, and no limit stops it). API keys live in `.data/secrets.json` (or env) under `OPENAI_COMPAT_KEY__<INSTANCE_ID>` (uppercase with `-` replaced by `_`), are write-only in Studio, and can be disabled via `YS_STUDIO_ALLOW_SECRETS=0`.
 - **Network safety:** Local loopback addresses (`localhost`, `127.0.0.1`, `[::1]`) accept HTTP/HTTPS. Remote endpoints require HTTPS on port 443 (or default), block private/reserved/metadata IPs at connect time (redirects blocked), and require the host to be in the built-in allowlist (`api.openai.com`, `openrouter.ai`, `api.groq.com`, `api.together.xyz`) or `YS_ALLOWED_REMOTE_HOSTS` (or `YS_ALLOW_REMOTE_URLS=1` on trusted hosts). Run `pnpm ys doctor` to verify configured instances without printing secrets.
 
 ## Photo tool
 
-The **+ Create → Photo** (`/create/photo`) screen creates one image, seeded variations, or a batch of prompts. Choose an aspect ratio, style lock, and optional ready realistic looks or gallery reference images (`i2i_multiref`); prompt improvement uses the existing art-director agent. Each photo work requires a USD budget cap: only paid image generation counts, while LLM costs are shown separately. Provider size mappings are unverified, so output currently uses the medium preset. Generated images are saved to the shared library (`/library`) and shown on the project work page (`/projects/<id>/works/<work-id>`). The CLI supports `pnpm ys photo new <project-id> --prompt "..." --budget 1`, `pnpm ys photo new <project-id> --prompt "..." [--ref item-id] --dry-run`, and `pnpm ys photo run <project-id> <work-id>`.
+The **Photo** panel (`/?tool=photo`) creates one image, variations of one description, or a batch (one photo per description). Choose a format, a style, and optional ready realistic looks or gallery reference images (`i2i_multiref`); *Improve the description first* uses the existing art-director agent. The USD budget cap of a photo work is optional: without it you are asked once before a priced image service is called. Only paid image generation counts, while LLM costs are shown separately. Provider size mappings are unverified. Generated images are saved to the shared library (`/library`), and each has its own result page (`/library/<item-id>`). The CLI supports `pnpm ys photo new <project-id> --prompt "..." --budget 1`, `pnpm ys photo new <project-id> --prompt "..." [--ref item-id] --dry-run`, and `pnpm ys photo run <project-id> <work-id>`.
 
 ## Video tool
 
-The **+ Create → Video** entry opens the existing episode pipeline with YouTube 16:9 or YouTube Shorts, Instagram Reels, and TikTok 9:16 presets. The selected approved shared character keeps its style and line settings through the character bank. Each new video creates an `auto-video` project and a `video` work record linked to the episode id; episode state and rendering continue through the existing pipeline.
+The **Video** panel (`/?tool=video`) feeds the existing episode pipeline with YouTube 16:9 or YouTube Shorts, Instagram Reels, and TikTok 9:16 presets. The selected approved shared character keeps its style and line settings through the character bank. Each new video adds a `video` work record linked to the episode id to the chosen project, or to **No project** (no project is created automatically; video projects auto-created by earlier versions stay on disk and their videos show under No project); episode state and rendering continue through the existing pipeline.
 
 ## Game asset tool
 
-**+ Create → Game asset** creates 1–30 named icons, items, tiles, or UI images with a required style description or style lock and an optional approved character card. Only paid image generation counts toward the per-work USD cap; LLM ledger entries use `llm` and remain outside it. `pnpm ys game-asset new <project-id> --asset-name "Potion" --style "pixel art" --max-cost-usd 2 --count 30 --dry-run` prints a provider and cost estimate without creating a work or calling a provider. Remove `--dry-run` to start generation; resume with `pnpm ys game-asset run <project-id> <work-id>`. If a result is unknown, select its item explicitly with `--retry-item 0` before another paid attempt. After reviewing and approving the transparency previews in Studio, QC-flagged items are accepted into the atlas and retain their QC findings. The work creates one deterministic, unrotated MaxRects atlas with a TexturePacker/Phaser-compatible JSON manifest. Padding defaults to 2 px; the configurable page is capped at 4096×4096 and supports optional edge extrusion. Studio shows the atlas preview and separate manifest, sheet, and preview downloads. The shared Library (`/library`) can filter all items, photos, characters, or game assets; the `/api/gallery` endpoint accepts the same `kind` filter. `pnpm ys game-asset export <project-id> <work-id> [--output-dir atlas-folder]` downloads approved outputs to disk; it does not generate new images.
+**Studio → Game asset** (`/?tool=game-asset`) creates 1–30 named icons, items, tiles, or UI images with a required style description or style lock and an optional character with a realistic look (a front view is enough). Only paid image generation counts toward the per-work USD cap; LLM ledger entries use `llm` and remain outside it. `pnpm ys game-asset new <project-id> --asset-name "Potion" --style "pixel art" --max-cost-usd 2 --count 30 --dry-run` prints a provider and cost estimate without creating a work or calling a provider. Remove `--dry-run` to start generation; resume with `pnpm ys game-asset run <project-id> <work-id>`. If a result is unknown, select its item explicitly with `--retry-item 0` before another paid attempt. On the result page each item has a checkbox (flawed ones start unchecked) and *Redraw*; *Approve selected* puts only the checked items on the sheet, and checked QC-flagged items keep their findings. The work creates one deterministic, unrotated MaxRects atlas with a TexturePacker/Phaser-compatible JSON manifest. Padding defaults to 2 px; the configurable page is capped at 4096×4096 and supports optional edge extrusion. Studio shows the atlas preview and separate manifest, sheet, and preview downloads. The shared Library (`/library`) can filter all items, photos, characters, or game assets; the `/api/gallery` endpoint accepts the same `kind` filter. `pnpm ys game-asset export <project-id> <work-id> [--output-dir atlas-folder]` downloads approved outputs to disk; it does not generate new images.
 
-The **Characters** screen creates shared character records and realistic looks (identity cards) with front/side/back views, four expressions and four poses. A card stays in draft until a person approves it in Studio. CLI commands include `pnpm ys character list`, `pnpm ys character create --name "Mina" --desc "Short dark hair, blue jacket"`, and `pnpm ys character new <project-id> --character <character-id> --budget 2`.
+The Studio **Character** panel (`/?tool=character`) and the **Characters** library create shared character records and realistic looks (identity cards) with front/side/back views, four expressions and four poses. A person can approve a card in Studio, also while some images are missing; approval is optional, and it lapses when a new image enters the card. Realistic video, photos and game assets accept any card with a front view; when it is not approved or a right or back view is missing, the Studio forms, the CLI (on stderr) and MCP (`warnings` in the reply) say so. CLI commands include `pnpm ys character list`, `pnpm ys character create --name "Mina" --desc "Short dark hair, blue jacket"`, and `pnpm ys character new <project-id> --character <character-id> --budget 2`. With `--slot` (for example `--slot right --slot back`) the work goes step by step: two main picture candidates (`character select`), only the chosen views (`character views`), then approval (`character approve`); `character redraw` redraws one view with an optional note and `character add-view` adds a custom view. A view that fails the check no longer stops the work: the best attempt is kept on the card with its issue and is not used as a reference until accepted (`character accept`). Without `--slot`, a front view that fails still stops the work, since the other ten images are drawn from it; a new work tries it again and also redraws views left marked. With example photos and an empty description, the appearance is written from the photo. In Studio the same steps are screens: `/characters/<id>/build` (describe, pick the main picture, pick the views) and the character's own page, where the views are approved, redrawn or added and the character is taken back to the video or tool you came from. `character edit <character-id> --name … --desc …` changes the name and description, and `character accept` also works while a drawing is running.
 
-**Characters in realistic videos.** In the raster modes (`still`, `mixed`, `animated`) the new-episode form lists characters whose realistic look (identity card) is ready or a draft with at least a front view (up to 4; CLI `episode new --card id,id`, MCP `cardCharacters`). The cards join the cast without being redrawn and every frame's references come from the card, ranked by the shot (front, side, expression, pose). The reference budget is the first routed image model's limit: OpenAI-compatible connections have a **Max references** field (default 3; write 1 for a server that takes a single image such as OmniRoute's custom-provider layer, then the character sheet is merged into one image). References are shrunk to 1024 px JPEG and the prompt asks for no watermark. With QA on, a cheap `identity-checker` agent scores every card character in each frame (and in the last frame of each clip) against the card; weak frames are redrawn up to twice, a clip that drifted is dropped and the shot stays a still. A card character with a saved art style locks the frame style to it, and **Photoreal cinematic** is a ready style pack for this. The shot panel shows the reference plan and the identity scores. Which model does each step is still your choice in Settings → Models → Task routing (`image-ref`, `frame-review`).
+**Characters in realistic videos.** In the raster modes (`still`, `mixed`, `animated`) the video panel lists characters whose realistic look (identity card) is ready or a draft with at least a front view, and warns about an unapproved or incomplete card (up to 4; CLI `episode new --card id,id`, MCP `cardCharacters`). The cards join the cast without being redrawn and every frame's references come from the card, ranked by the shot (front, side, expression, pose). The reference budget is the first routed image model's limit: OpenAI-compatible connections have a **Max references** field (default 3; write 1 for a server that takes a single image such as OmniRoute's custom-provider layer, then the character sheet is merged into one image). References are shrunk to 1024 px JPEG and the prompt asks for no watermark. With QA on, a cheap `identity-checker` agent scores every card character in each frame (and in the last frame of each clip) against the card; weak frames are redrawn up to twice, a clip that drifted is dropped and the shot stays a still. A card character with a saved art style locks the frame style to it, and **Photoreal cinematic** is a ready style pack for this. The video's *Details and log* page shows the reference plan, and *Why?* on the Preview screen shows the likeness score. Which model does each step is still your choice in Settings → Task models (*Image from examples*, *Frame review*).
 
 When OmniRoute i2i is enabled, trying its subscription/free provider ahead of paid providers is intentional; OmniRoute costs do not count toward the user's USD cap.
 
 ### Task routing (which model runs each step)
 
-**Settings → Models and providers** is a three-step flow: **1. Providers** (add, test and edit every source of models), **2. Model catalog** (one table of all their models, by capability and price) and **3. Task routing**, whose pickers, like the per-job pickers in the tool forms, choose only from the catalog (`GET /api/settings/catalog`). Task routing lists every step of the tools in plain language (with short explanations of terms such as `t2i`, `i2i_multiref`, `tts`, `stt`). For each task choose a main model and up to two fallbacks; text/agent tasks try the fallbacks in order when a call fails, media tasks use the list as the provider order. Fallbacks that cost money are skipped unless that task's "also try paid fallbacks" switch is on (default off; the main model is always allowed). Precedence: the job's own choice > a model picked for a single agent (Connections tab) > the task's routing > the default tier. Each tool's creation form shows its steps and the model each will use. Saved in `settings/routing.json` (`GET/PUT /api/settings/routing`). OpenAI-compatible connections can also enable `i2i` (`POST /v1/images/edits`); a connection that covers the same server replaces the legacy `OMNIROUTE_*` image adapters, and the Configuration center offers a one-click move that also carries the saved key and then hides the old card. Connections can list several image, video and speech models (each its own catalog model). Discovered models are listed in a searchable, grouped, collapsible picker. See `docs/MODEL_YAPILANDIRMA_PLANI.md` and `docs/ARAC_AKIS_HARITASI.md` (Turkish).
+Services are added on **Settings → Connections**. **Settings → Task models** (`/settings/models`) then lists every step of the tools in plain language, in three groups (writing, checking, image/audio/video); the less common ones sit under *Other tasks*. Each row shows the main model and what happens if it fails. Open a row to choose the main model and up to four fallbacks and, under *Expert*, a separate model for one agent of that task. A task with a written order tries only that order (a service that is not connected stays in it, marked, and is skipped); a task without one is automatic. Text/agent tasks try the fallbacks in order when a call fails, media tasks use the list as the provider order. One switch, *Also fall back to paid services* (default off; a connected main model is always allowed; paid fallbacks and those with no reported price are skipped in writing and media tasks, also when the main model is disconnected; in an automatic media task only the first service counts as main), covers every task and says "mixed" when tasks differ. *Give all the same model* writes one model to a whole group, says how many orders and separate picks change, and can be undone. *See all models* opens the catalogue (by capability and price); the pickers, like the per-job pickers in the tool forms, choose only from it (`GET /api/settings/catalog`). Precedence: the job's own choice > a model picked for one agent (*Expert*) > the task's order > the default tier. Each tool's creation form shows its steps and the model each will use. Saved in `settings/routing.json` (`GET/PUT /api/settings/routing`). OpenAI-compatible connections can also enable `i2i` (`POST /v1/images/edits`); a connection that covers the same server replaces the legacy `OMNIROUTE_*` image adapters, and Connections offers a one-click move that also carries the saved key and then hides the old row. Connections can list several image, video and speech models (each its own catalog model). Discovered models are listed in a searchable, grouped, collapsible picker. See `docs/MODEL_YAPILANDIRMA_PLANI.md` and `docs/ARAC_AKIS_HARITASI.md` (Turkish).
 
 ### 3D model tool (prototype)
 
-The **+ Create → 3D model** (`/create/model3d`) screen turns a single object prompt and optional style into a binary `.glb` file. The `model3d-designer` agent outputs a Zod-validated JSON recipe of primitives (`box`, `cylinder`, `sphere`, `cone`, `torus` with bounded parts, groups, transforms, and PBR colour/roughness/metalness); model-written code is never executed. Code builds the `three.js` scene and exports `.glb` in Node, saves it to the shared gallery (`media: "model3d"`), and pauses at the `preview` gate. On the work page you can inspect the object in a rotatable `GLTFLoader` + `OrbitControls` browser preview, download the `.glb` file, rebuild, or approve it. The CLI supports `pnpm ys model3d new <project-id> --prompt "..." [--style-pack <id>] [--approve]`, `pnpm ys model3d run <project-id> <work-id>`, and `pnpm ys model3d approve <project-id> <work-id>`.
+The **Studio → 3D model** (`/?tool=model3d`) panel turns a single object prompt and optional style into a binary `.glb` file. The `model3d-designer` agent outputs a Zod-validated JSON recipe of primitives (`box`, `cylinder`, `sphere`, `cone`, `torus` with bounded parts, groups, transforms, and PBR colour/roughness/metalness); model-written code is never executed. Code builds the `three.js` scene and exports `.glb` in Node, saves it to the shared gallery (`media: "model3d"`), and pauses at the `preview` gate. On the result page (`/library/<item-id>`) you can inspect the object in a rotatable `GLTFLoader` + `OrbitControls` browser preview, download the `.glb` file, rebuild it, or approve it. The CLI supports `pnpm ys model3d new <project-id> --prompt "..." [--style-pack <id>] [--approve]`, `pnpm ys model3d run <project-id> <work-id>`, and `pnpm ys model3d approve <project-id> <work-id>`.
 
 ## Video types
 
-In the Studio, **+ Create → Video** (`/create/video`) has five tabs: **Video**, **Video from a topic**, **Short from your footage**, **From YouTube** and **Motion-graphics film**. Each one takes different input and produces something different. The CLI equivalent of each tab follows its description. After `episode new` prints the episode ID, run it with `pnpm ys episode run <id>` and check it with `pnpm ys episode show <id>`.
+In the Studio, the video panel (`/?tool=video`) has four sources: **A topic**, **My own footage**, **A YouTube video** and **Text and graphics**. Each one takes different input and produces something different. In a topic video you can also make your own pictures scenes: each one fills at least one shot as it is, at no cost (CLI `--scene-image <gallery id>[=note]`). The CLI equivalent of each source follows its description. After `episode new` prints the episode ID, run it with `pnpm ys episode run <id>` and check it with `pnpm ys episode show <id>`.
 
 ### Episode from a topic
 
@@ -121,11 +123,14 @@ A narrated, illustrated video on any subject, 16:9 or 9:16.
 **You give**
 - **Topic:** the only required field.
 - **Series:** optional. Picking an existing series copies the settings of its last episode, and its characters come first.
-- **Visual mode:**
-  - *Vector drawing:* Claude draws the characters, places and objects as SVG, and code animates them. No image or video API.
-  - *Living stills + effects:* generated images with camera moves.
-  - *Mixed:* stills plus a share of AI video clips.
-  - *Fully animated:* an AI clip for every shot.
+- **Look:**
+  - *Drawn:* Claude draws the characters, places and objects as SVG, and code animates them. No image or video API.
+  - *Animated:* generated pictures in your style.
+  - *Realistic:* like a photo, with a real camera feel.
+- **Moving shots** (*Animated* and *Realistic*):
+  - *None:* generated images with camera moves.
+  - *Key moments:* stills plus a share of AI video clips.
+  - *All:* an AI clip for every shot.
 - **Style:**
   - **Style:** *Automatic*, one of the 64 styles, or *Custom*.
   - **Style hint:** optional free text.
@@ -134,10 +139,10 @@ A narrated, illustrated video on any subject, 16:9 or 9:16.
 - **Language and voice:**
   - **Language:** Turkish, English, Spanish, Brazilian Portuguese, German, French, Arabic, Hindi, Japanese or Indonesian.
   - **Narrator voice.**
-- **Length:** 1–20 minutes in the form, 3 by default.
+- **Length:** 1, 3, 5 or 10 minutes, 1 by default; any length from 1 to 20 under *Advanced*.
 - **Cost:**
   - **Quality tier:** economy, standard or premium.
-  - **Budget cap:** in dollars, for paid image, voice and video APIs.
+  - **Budget cap:** optional, in dollars, for paid image, voice and video APIs. Left empty, you are asked once before a priced call.
 - **Switches:**
   - Vertical 9:16.
   - Burned-in subtitles.
@@ -149,7 +154,7 @@ A narrated, illustrated video on any subject, 16:9 or 9:16.
     - side views while walking;
     - reverse angles of rooms used often;
     - set dressing, which adds pieces of furniture to empty rooms;
-    - 3D scene (experimental, off by default): the same episode drawn in 3D, with a camera that orbits, pushes in or slides in every shot. A finished vector episode can be switched to 3D from its overview: script, voice and drawings stay, the timeline and render are redone after you approve the preview.
+    - 3D scene (experimental, off by default): the same episode drawn in 3D, with a camera that orbits, pushes in or slides in every shot. A finished vector video can be switched to 3D with *Small change* on its Done screen: script, voice and drawings stay, the timeline and render are redone after you approve the preview.
 
 **Steps** (✋ marks where production waits for you)
 1. A style is picked. Agents research the story and write the script.
@@ -190,10 +195,12 @@ pnpm ys episode new --topic "Ottoman coffeehouse bans" --lang en --minutes 3 --m
 
 | Option | Values |
 | --- | --- |
+| `--look` | `animation`, `drawing` or `realistic`: fills the motion mode, style and frame check. An explicit `--motion` wins. |
+| `--motion-brief` | Which shots move and how, up to 300 characters (not for `vector`). Without `--budget`, paid clips are asked separately once the shots are known. |
 | `--motion` | `vector`, `still`, `mixed` or `animated`. Without it the mode is `still`, or `mixed` when `--clips` is above 0. |
 | `--clips` | The share of AI clips, 0–1. |
 | `--tier` | Default `economy`. |
-| `--budget` | Default 10. |
+| `--budget` | Optional. Without it, a paid step waits for `pnpm ys episode approve-cost <id>`. |
 | `--lang` | Default `tr`. |
 | `--minutes` | Default 3. |
 | `--voice` | The narrator voice. |
@@ -233,9 +240,9 @@ A vertical Short (1080×1920) edited from your own videos and photos.
    - beats of one to four parts, each with its source range, crop focus, framing and sound;
    - optional narration;
    - your on-screen texts.
-3. ✋ **Approve the edit.** On the Script tab you can change:
-   - the beat and part order, removing any;
-   - in and out points;
+3. ✋ **Approve the edit.** On the Edit screen you open a scene's part strip and change:
+   - the scene and part order (drag or arrow buttons), removing or adding any;
+   - in and out points (two handles or exact seconds);
    - crop focus and framing;
    - sound, mood and texts.
 4. Then:
@@ -267,7 +274,7 @@ pnpm ys episode new --footage trip.mp4 --footage sunrise.jpg --sec 30 --overlay 
 - Repeat `--footage` for every file and `--overlay` for every text.
 - `--topic` is the brief.
 - `--no-narration`, `--no-transcribe`, `--no-captions` and `--no-qa` turn the matching switch off.
-- `--budget` defaults to 5.
+- `--budget` is optional.
 
 ### From YouTube
 
@@ -296,12 +303,11 @@ There are no approvals and no render: the result is a report.
 
 **You get**
 
-The episode's **Analysis** tab shows:
+The video's **Analysis** screen shows the progress and the scene flow; **Pick the Shorts** shows:
 - ranked Short candidates with their hook, a score and links to those moments on YouTube;
-- a scene log with energy and quality;
-- the parts worth cutting and why.
+- under *All scenes*, a scene log with energy and quality and the parts worth cutting and why.
 
-Pick candidates and press **Make Shorts from the picked**. Each one becomes a "Short from your footage" episode:
+Pick candidates and press **Make Shorts (N)**. Each one becomes a "Short from your footage" episode:
 - the original speech burned in as captions;
 - the hook as an on-screen text;
 - its own approval before the render.
@@ -353,7 +359,7 @@ A short brand or explainer film with no people and no drawings, made of type, da
 **Steps**
 1. A director agent writes the whole film as data in one call. Its code never runs.
 2. Code checks the rhythm (a hook in 3 seconds, no long gaps, enough cuts) and the reading time of every text, and sends findings back to the director once.
-3. ✋ **Approve the script.** The Script tab shows the rhythm sheet, the scenes and any findings. *Remake with a note* asks the director for a new version.
+3. ✋ **Approve the script.** The Script screen lists the scenes with their pace, and any findings in plain sentences; the rhythm sheet is under *Rhythm and tempo*. *Rewrite with the note* asks the director for a new version.
 4. The timing is fitted to the narration when there is one. Then the timeline, score and sound effects are made.
 5. Every scene gets a preview frame, and a frame check scores it out of 10. Without narration, scenes below 8/10 go back to the director once. The revision is kept only if the frames improve and the rhythm does not get worse.
 6. ✋ **Approve the preview.**
@@ -383,11 +389,11 @@ pnpm ys episode run <id>
 - Repeat `--color` and `--asset` as needed.
 - `--narration` turns on narration; `--voice` picks the voice.
 - `--no-captions` and `--no-qa` turn the matching switch off.
-- `--budget` defaults to 5.
+- `--budget` is optional.
 
 ### Models and providers
 
-Every agent above can run on Claude or on an ACP agent, chosen per agent on the Studio's **Settings → Models and providers** page (`/settings/agents`). The [CLI guide](docs/CLI.md) covers approvals, retries, `--until`/`--from`/`--only` stage runs and character reuse.
+Every agent above can run on Claude or on an ACP agent, chosen on the Studio's **Settings → Task models** page (`/settings/models`). The [CLI guide](docs/CLI.md) covers approvals, retries, `--until`/`--from`/`--only` stage runs and character reuse.
 
 ## MCP server
 
@@ -400,7 +406,7 @@ Every agent above can run on Claude or on an ACP agent, chosen per agent on the 
   - `episode_show`: inspect episode summary, waiting gates, `draftBelow` scenes, publishing package, and costs (omits `timeline`).
   - `episode_status`: check live `runStatusOf`, `progressOf`, active `run.lock.json`, and recent redacted logs of jobs started by this MCP server.
   - `episode_estimate`: run the same free cost/duration estimate as Studio `POST /api/estimate`.
-  - `episode_create`: create a normal topic episode with Studio validation (`startRun` defaults to `false`; pass `startRun: true` to start `run --until script`; optional `wait` seconds).
+  - `episode_create`: create a normal topic episode with Studio validation (`look`, `motionMode`, `motionBrief`, `aspect`; `startRun` defaults to `false`; pass `startRun: true` to start `run --until script`; optional `wait` seconds).
   - `episode_create_footage`: create a vertical footage Short from local video/image files inside `YS_MCP_ALLOWED_DIRS` (`targetSec`, `overlays`, `narration`, `transcribe`, `startRun`, `wait`).
   - `episode_create_motion`: create a motion-graphics film episode (`topic`/`brief`, `sec`, `vertical`, `colors`, optional local image `assets` inside `YS_MCP_ALLOWED_DIRS`, `narration`, `startRun`, `wait`).
   - `episode_create_youtube`: create a YouTube analysis episode (`url`, required `rightsConfirmed: true`, `count`, `minSec`, `maxSec`, `transcribe`, `startRun`, `wait`).
@@ -408,9 +414,12 @@ Every agent above can run on Claude or on an ACP agent, chosen per agent on the 
   - `episode_run`: start a detached CLI run (`--until`, `--from`, `--only`); refuses when `episodeBusy` is active. Using `from` or `only` re-runs (and re-bills) those stages. Optional `wait` seconds (capped) polls progress and sends `notifications/progress` when the caller supplies a `progressToken`.
   - `episode_approve`: select concept candidates and approve `script`, `concept`, or `preview` gates (requires explicit `force: true` for `preview` when `draftBelow` scenes exist; optional `wait`).
   - `episode_replan`: re-create vector shots with a producer note (`shotIds`, `note`, optional `wait`).
-  - `episode_redraw`: redraw selected shots with a new seed (`shotIds`, optional `wait`).
+  - `episode_redraw`: redraw selected shots with a new seed (`shotIds`, optional `note` for animated, mixed and still episodes, or `moving` to make them moving or still without redrawing; optional `wait`).
+  - `episode_redraw_cast`: redraw one person, place or thing at the cast stop (`castId`, optional `note`, `wait`).
+  - `episode_add_cast`: add a missing person, place or thing (`kind`, `name`, `description`) or a saved character (`kind: "character"` with `characterId` or `key`) before concept approval.
   - `episode_edit_narration`: update a scene's narration before script approval (`sceneId`, `narration`, optional `fingerprint`).
-  - `episode_rewrite_script`: re-run script rewriting with gathered sources (optional `wait`).
+  - `episode_rewrite_script`: re-run script rewriting with gathered sources (optional `note` for the screenwriter, optional `wait`).
+  - `episode_set_lang`: rewrite the script in another language (`lang`); the story and hand-written pronunciations stay; refused once the script is approved (optional `wait`).
   - `episode_set_options`: toggle episode flags (`captions`, `sfx`, `music`, `short`, `world`).
   - `episode_delete`: delete an episode, its local render directory, and linked video works; refuses while busy.
   - `episode_cancel`: cancel a running CLI job started by this MCP server.
@@ -420,16 +429,19 @@ Every agent above can run on Claude or on an ACP agent, chosen per agent on the 
   - `bank_list`: list approved characters in the shared character bank with optional `pack`, `lineStyle`, `series`, `bankOnly`, and `q` filters.
   - `bank_show`: inspect a character bank entry by full id or unique prefix (`>=6` chars), with optional `includeImage: true` PNG preview (rasterized from sanitized SVG when no `figurePreview` exists).
   - `bank_add`: start a detached `bank add` CLI drawing job matching Studio (`name`, `description`, `pack`, `lineStyle`, `role`, `reference`; optional local `referenceImages` strictly inside `YS_MCP_ALLOWED_DIRS`).
-  - `gallery_list`: query shared gallery items by `kind` (`all`, `photo`, `character`, `game-asset`, `model3d`, `video`) and optional project/character/style/date/search filters.
+  - `gallery_list`: query shared gallery items by `kind` (`all`, `photo`, `character`, `game-asset`, `model3d`, `video`) and optional project/work/character/style/date/search filters and `sort` (`new`, `old`, `name`); `project: "none"` lists items that are in no project.
+  - `links_set`: add works, gallery items or characters to projects or remove them; membership only, no file is deleted.
+  - `project_delete`: delete a project with a required `mode`: `keep` (productions move to No project) or `with-works` (works, outputs and videos no other project uses are permanently deleted; images a character uses are always kept).
   - `gallery_get_image`: return a gallery PNG/JPEG/WebP image as MCP image content (`itemId` or `key`), restricted to registered gallery items, checking the image extension before reading, magic bytes, and size cap.
   - `work_list`: list Media Studio works (`photo`, `character`, `model3d`, `game-asset`, or `all`) across all projects or a single `projectId`.
   - `work_show`: inspect a Media Studio work, its live lock/job status, and gallery outputs.
   - `work_create`: create a `photo`, `character`, `model3d`, or `game-asset` work with Studio form validation (`startRun` defaults to `false`; enforces required per-work USD caps and `YS_MCP_MAX_BUDGET_USD`).
   - `work_run`: start or resume a detached CLI job for an existing Media Studio work (honours `YS_MCP_MAX_BUDGET_USD`, supports `from`, `retryItems`, and `wait` with `notifications/progress`).
-  - `work_approve`: approve or rebuild waiting gates matching Studio (`model3d`: `approve`/`rebuild` or `gate: "preview"`; `game-asset`: `approve: "review"` or `gate: "review"`).
+  - `work_approve`: approve or rebuild waiting gates matching Studio (`model3d`: `approve`/`rebuild` or `gate: "preview"`; `game-asset`: `approve: "review"` or `gate: "review"`, or `action: "approve-items"` with `indices`).
   - `work_cancel`: cancel a running Media Studio work CLI job started by this MCP server.
+  - `work_logs`: read redacted attempts by work or episode. Use `pnpm ys log <id> --errors` for the same data from the CLI.
   - `work_outputs`: return work outputs and gallery items; optionally export approved `game-asset` atlas files (`manifest.json`, `sheet.png`, `preview.png`) only to a directory inside `YS_MCP_ALLOWED_DIRS` (refuses to overwrite existing files unless `overwrite: true`).
-  - `styles_list`: list all built-in styles with ids, localized names, palette/line/texture metadata, and stored sample image keys (free).
+  - `styles_list`: list all built-in styles with ids, localized names, group, photoreal mark, palette/line/texture metadata, and stored sample image keys (free).
 - **Settings (Phase 4):**
   - `settings_models_get` / `settings_models_set`: inspect and update per-agent model choices (`settings/models.json`) using the exact same validation as Studio `/api/settings/models`.
   - `settings_providers_get`: inspect OpenAI-compatible provider instances (`hasKey: boolean` only, never secret values), read-only ACP backends (`id`, `label`, `models`, `allowed`, without `command`/`args`), and media providers.
@@ -444,15 +456,21 @@ Every agent above can run on Claude or on an ACP agent, chosen per agent on the 
 
 ### Client setup
 
-Replace `/abs/path/to/AI-Video-Factory` with your local repository path.
+Replace `/abs/path/to/AI-Video-Factory` with your local repository path. Studio → **Settings → MCP** (`/settings/mcp`) shows these commands with this computer's real folder, together with the server test, which programs have it, who used it last, the skills and the tool list. On Windows put `cmd /c` before `pnpm`.
 
 **Claude Code:**
 
 ```sh
-claude mcp add ai-video-factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
+claude mcp add --scope user ai-video-factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
 ```
 
-**Codex (`~/.codex/config.toml`):**
+**Codex:**
+
+```sh
+codex mcp add ai_video_factory -- pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp
+```
+
+or in `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.ai_video_factory]
@@ -467,7 +485,12 @@ args = ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
   "mcpServers": {
     "ai-video-factory": {
       "command": "pnpm",
-      "args": ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
+      "args": [
+        "--silent",
+        "--dir",
+        "/abs/path/to/AI-Video-Factory",
+        "mcp"
+      ]
     }
   }
 }
@@ -478,16 +501,17 @@ args = ["--silent", "--dir", "/abs/path/to/AI-Video-Factory", "mcp"]
 `stdio` remains the default. To expose Streamable HTTP over loopback (`http://127.0.0.1:8765/mcp`), set a bearer token and start with `--http` or `YS_MCP_HTTP=1`:
 
 ```sh
-YS_MCP_HTTP_TOKEN="your-long-random-token" pnpm mcp -- --http
+YS_MCP_HTTP_TOKEN="your-long-random-token" pnpm --silent --dir /abs/path/to/AI-Video-Factory mcp --http
 # Optional: YS_MCP_HTTP=1 YS_MCP_HTTP_PORT=8765 YS_MCP_HOSTS="localhost"
 ```
 
 ### Budget, locale, and security notes
 
-- **Budget warning:** The caller sets each episode's `budgetUsd` and each paid Media Studio work's USD cap (`budgetUsd` for `photo`/`character`, `maxCostMicroUsd`/`maxCostUsd` for `game-asset`). `episode_run` / `work_run` (and creation/approval/edit tools that start a run) execute real pipeline stages that make paid API calls under that cap, and `episode_run` / `work_run` with `from` or `only` re-runs (and re-bills) the selected stages; Claude agent usage is tracked separately. Use `episode_estimate` first for a free cost preview. Optionally set `YS_MCP_MAX_BUDGET_USD` in the MCP process shell environment to enforce a **per-episode / per-work** maximum USD ceiling (not a cumulative server spend limit) on episode creation, `episode_make_shorts`, `work_create`, and `work_run`.
+- **Budget warning:** Over MCP there is nobody to ask, so limits stay required: each paid Media Studio work needs a USD cap from the caller (`budgetUsd` for `photo`/`character`, `maxCostMicroUsd`/`maxCostUsd` for `game-asset`), and `episode_create*` applies a default (`episode_create` 20, footage/motion at least 5, YouTube 5) when `budgetUsd` is omitted. MCP cannot approve a cost: a run that needs one (an episode created in Studio without a limit) stops with `waitingFor: "cost"` and a `costRequest`; approve it in Studio or with `pnpm ys … approve-cost`. `episode_run` / `work_run` (and creation/approval/edit tools that start a run) execute real pipeline stages that make paid API calls under that cap, and `episode_run` / `work_run` with `from` or `only` re-runs (and re-bills) the selected stages; Claude agent usage is tracked separately. Use `episode_estimate` first for a free cost preview. Optionally set `YS_MCP_MAX_BUDGET_USD` in the MCP process shell environment to enforce a **per-episode / per-work** maximum USD ceiling (not a cumulative server spend limit) on episode creation, `episode_make_shorts`, `work_create`, and `work_run`.
 - **Allowed local folders (`YS_MCP_ALLOWED_DIRS`):** set `YS_MCP_ALLOWED_DIRS` (path-delimiter separated absolute paths) in the MCP shell environment to allow `episode_create_footage`, `episode_create_motion` (`assets`), `bank_add` (`referenceImages`), and `work_outputs` (`exportDir` for approved `game-asset` atlases) to read/write local paths. When unset, local file inputs and exports are refused. All paths are lexically and `realpath`-checked against symlinks, read/written with `O_NOFOLLOW`, verified by extension + magic bytes (`sniffFootage`), and size-limited by `YS_FOOTAGE_MAX_MB`.
 - **HTTP transport security:** Streamable HTTP refuses to start without `YS_MCP_HTTP_TOKEN`, binds strictly to `127.0.0.1` (default port `8765` via `YS_MCP_HTTP_PORT`), validates `Authorization: Bearer` in constant time, enforces a `Host` allow-list (`localhost`, `127.0.0.1`, `[::1]`, plus `YS_MCP_HOSTS`), checks `Origin` / `Sec-Fetch-Site`, caps concurrent sessions (`YS_MCP_HTTP_MAX_SESSIONS`, default `16`), and closes idle sessions after 30 minutes (`YS_MCP_HTTP_IDLE_TIMEOUT_MS`).
 - **Locale (`YS_MCP_LOCALE`):** tool messages and errors are English by default; set `YS_MCP_LOCALE=tr` for Turkish.
+- **Activity record:** each tool call writes the program name, tool name, time and result to `.data/mcp/activity/` (the last 20 sessions are kept; inputs and responses are never written). Studio → Settings → MCP reads it.
 - **Secrets:** No secret-writing or ACP-writing tools are exposed. `settings_providers_get` reports `hasKey: boolean` only. The server loads `.env` and panel secrets into memory for runtime provider resolution (just like Studio), never exposes or returns `.env`, `.data/secrets.json`, or `OPENAI_COMPAT_KEY__*` values, and passes logs, errors, resources, and outputs through `redactSecrets()`.
 
 ## Skills for AI agents

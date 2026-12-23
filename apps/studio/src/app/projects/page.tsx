@@ -1,18 +1,11 @@
-import { loadProjectSummaries } from "../../lib/projects";
-import { AutoRefresh } from "../auto-refresh";
-import { ProjectMigration } from "./project-migration";
-import { ProjectsBoard } from "./projects-board";
+import { getI18n } from "../../lib/locale";
+import { loadProjectsView } from "../../lib/projects";
+import { ProjectsView } from "./projects-view";
 
 export const dynamic = "force-dynamic";
 
+/** Projeler (12): kaldığın proje, öteki projeler ve "Projesiz üretimler". Süren iş varken ekran kendini yeniler. */
 export default async function ProjectsPage() {
-  const summaries = await loadProjectSummaries();
-  const hasRunning = summaries.some((item) => item.running > 0);
-  return (
-    <>
-      {hasRunning && <AutoRefresh everyMs={4000} />}
-      <ProjectMigration />
-      <ProjectsBoard initialProjects={summaries} />
-    </>
-  );
+  const { locale } = await getI18n();
+  return <ProjectsView {...await loadProjectsView(locale)} />;
 }

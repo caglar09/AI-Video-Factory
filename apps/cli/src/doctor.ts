@@ -10,6 +10,8 @@ import {
   formatText,
   getRuntimeEnv,
   msg,
+  openaiNeedsPrice,
+  openaiUsable,
   parseAllowedRemoteHosts,
   readOpenAiProvidersFromEnv,
   safeUrlHost,
@@ -89,14 +91,15 @@ export async function inspectEnvironment(options: DoctorOptions = {}, env: Reado
     env.ANTHROPIC_API_KEY && "claude",
     env.OMNIROUTE_IMAGE_MODEL && "omniroute",
     env.YS_IMAGE_CLI?.split(",").map((id) => id.trim()).includes("codex") && "cli-image:codex",
-    ...openAiInstances.filter((p) => p.enabled).map((p) => `openai:${p.id}`),
+    ...openAiInstances.filter(openaiUsable).map((p) => `openai:${p.id}`),
   ].filter(Boolean).join(", ") || "—";
   add("providers", false, "skipped", msg("doctor.providers", { configured: providers }));
   if (openAiInstances.length > 0) {
     const list = openAiInstances
       .map((p) => {
         const caps = (["chat", "t2i", "tts"] as const).filter((c) => p.capabilities[c]).join("/") || "none";
-        return `${p.id} (${p.enabled ? "on" : "off"}, ${caps}, ${safeUrlHost(p.baseUrl)})`;
+        const state = openaiNeedsPrice(p) ? `off — ${trText(msg("api.config.openaiNeedsPrice", { id: p.id }))}` : p.enabled ? "on" : "off";
+        return `${p.id} (${state}, ${caps}, ${safeUrlHost(p.baseUrl)})`;
       })
       .join("; ");
     add("openai-providers", false, "skipped", msg("doctor.openaiProviders", { list }));

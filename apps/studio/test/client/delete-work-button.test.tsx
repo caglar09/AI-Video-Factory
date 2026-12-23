@@ -85,6 +85,16 @@ describe("DeleteWorkButton", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("treats an unreadable success reply as deleted with the project still there", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("ok"));
+    renderIn(<DeleteWorkButton projectId="p" workId="w" title="Bardak" running={false} />);
+    ask();
+    await yes();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(router.refresh).toHaveBeenCalled();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
   it("is disabled while the job runs", () => {
     renderIn(<DeleteWorkButton projectId="p" workId="w" title="Bardak" running />);
     expect((screen.getByRole("button", { name: tr("work.delete") }) as HTMLButtonElement).disabled).toBe(true);

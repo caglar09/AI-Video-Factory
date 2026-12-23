@@ -1,17 +1,9 @@
-import { getI18n } from "../../lib/locale";
-import { JobsBoard } from "./jobs-board";
+import { JobsView } from "./jobs-view";
 
 export const dynamic = "force-dynamic";
 
-export default async function JobsPage() {
-  const { t } = await getI18n();
-  return (
-    <div className="grid gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{t("jobs.hub.title")}</h1>
-        <p className="mt-1 max-w-3xl text-sm text-muted">{t("jobs.hub.intro")}</p>
-      </div>
-      <JobsBoard />
-    </div>
-  );
+/** İşler (16). `?job=` seçili iş, `?group=` üst menü sayacından gelinen grup, `?tab=logs` bütün loglar. */
+export default async function JobsPage({ searchParams }: { searchParams: Promise<{ group?: string; job?: string; tab?: string }> }) {
+  const { group, job, tab } = await searchParams;
+  return <JobsView key={JSON.stringify([group, job, tab])} initialGroup={group} initialJob={job} initialTab={tab === "logs" ? "logs" : "jobs"} />;
 }

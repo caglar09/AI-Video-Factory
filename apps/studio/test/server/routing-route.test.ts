@@ -13,6 +13,7 @@ vi.mock("../../src/lib/server", () => ({
       { id: "local:img", local: true, capabilities: ["t2i"], price: { unit: "free" } },
       { id: "fal:img", local: false, billing: "paid", capabilities: ["t2i"], price: { unit: "per_output", usd: 0.02 } },
       { id: "tts:x", local: false, capabilities: ["tts"], price: { unit: "free" } },
+      { id: "omni:img", local: false, capabilities: ["t2i"], price: { unit: "unknown" } },
     ],
     skipped: [],
   }),
@@ -38,12 +39,12 @@ describe("/api/settings/routing", () => {
     const body = await (await GET(new Request("http://localhost/api/settings/routing"))).json();
     expect(body.routing).toEqual({ tasks: {} });
     expect(body.llmOptions.length).toBeGreaterThan(0);
-    expect(body.mediaOptions.image.map((o: { id: string }) => o.id)).toEqual(["local:img", "fal:img"]);
+    expect(body.mediaOptions.image.map((o: { id: string }) => o.id)).toEqual(["local:img", "fal:img", "omni:img"]);
     expect(body.mediaOptions.speech.map((o: { id: string }) => o.id)).toEqual(["tts:x"]);
     expect(body.tasks.find((t: { id: string }) => t.id === "story")).toMatchObject({ source: "default" });
   });
 
-  it("saves valid routes, drops unknown providers and reports the new effective state", async () => {
+  it("saves the order as written, keeps a disconnected service and reports the new effective state", async () => {
     open();
     const response = await PUT(
       new Request("http://localhost/api/settings/routing", {
@@ -53,9 +54,26 @@ describe("/api/settings/routing", () => {
       }),
     );
     const body = await response.json();
-    expect(body.routing.tasks.image.models).toEqual(["local:img", "fal:img"]);
+    expect(body.routing.tasks.image.models).toEqual(["local:img", "fal:img", "ghost"]);
     expect(body.tasks.find((t: { id: string }) => t.id === "image")).toMatchObject({ model: "local:img", source: "task", fallbacks: [] });
     expect(body.tasks.find((t: { id: string }) => t.id === "story")).toMatchObject({ model: "claude-haiku-5-5", source: "task" });
+  });
+
+  it("reads an old record, keeps the paid-backup switch and reports a priceless server as unknown billing", async () => {
+    open();
+    // Eski kayıtta `autoPaidFallback` yok.
+    await state.store!.put("settings/routing.json", Buffer.from(JSON.stringify({ tasks: { image: { models: ["fal:img"], allowPaidFallback: false } } })));
+    const old = await (await GET(new Request("http://localhost/api/settings/routing"))).json();
+    expect(old.routing.tasks.image).toEqual({ models: ["fal:img"], allowPaidFallback: false });
+    const response = await PUT(
+      new Request("http://localhost/api/settings/routing", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ tasks: { speech: { models: [], allowPaidFallback: false, autoPaidFallback: true } } }),
+      }),
+    );
+    expect((await response.json()).routing.tasks.speech).toEqual({ models: [], allowPaidFallback: false, autoPaidFallback: true });
+    expect(old.mediaOptions.image.find((o: { id: string }) => o.id === "omni:img")).toMatchObject({ billing: "unknown" });
   });
 
   it("offers ACP and OpenAI-compatible chat models with their billing", async () => {
@@ -67,7 +85,7 @@ describe("/api/settings/routing", () => {
       { id: "cloud", label: "Cloud", baseUrl: "http://localhost:11437", enabled: true, capabilities: { chat: true }, models: { chat: ["big"] }, billing: { kind: "paid", chatInputPer1M: 1, chatOutputPer1M: 1 } },
     ]);
     const body = await (await GET(new Request("http://localhost/api/settings/routing"))).json();
-    const byValue = Object.fromEntries(body.llmOptions.map((o: { value: string; billing: string }) => [o.value, o.billing]));
+    const byValue = Object.fromEntries(body.llmOptions.map((o: { id: string; billing: string }) => [o.id, o.billing]));
     expect(byValue["acp:agy:gemini-pro"]).toBe("subscription");
     expect(byValue["openai:ollama:qwen:7b"]).toBe("free");
     expect(byValue["openai:cloud:big"]).toBe("paid");

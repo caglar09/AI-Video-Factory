@@ -105,7 +105,7 @@ function isLoopbackBaseUrl(baseUrl: string): boolean {
 export class OpenAiCompatImageAdapter implements ProviderAdapter {
   readonly id: string;
   readonly verified = false;
-  readonly billing: "free" | "paid";
+  readonly billing: "free" | "paid" | "unknown";
   readonly local: boolean;
   readonly capabilities: readonly Capability[] = ["t2i"];
   readonly limits: ProviderLimits = { aspectRatios: ["16:9", "9:16", "1:1"] };
@@ -123,10 +123,11 @@ export class OpenAiCompatImageAdapter implements ProviderAdapter {
     if (instance.billing.kind === "paid") {
       this.billing = "paid";
       // user-entered price
-      this.price = { unit: "per_output", usd: toDollars(instance.billing.t2iPerImage ?? 0) };
+      const usd = instance.billing.t2iPerImage;
+      this.price = usd === undefined ? { unit: "unknown" } : { unit: "per_output", usd: toDollars(usd) };
     } else {
-      this.billing = "free";
-      this.price = { unit: "free" };
+      this.billing = instance.billing.kind;
+      this.price = { unit: instance.billing.kind };
     }
   }
 
@@ -229,7 +230,7 @@ function resolveAudioMimeType(rawContentType: string | undefined, bytes: Uint8Ar
 export class OpenAiCompatTtsAdapter implements ProviderAdapter {
   readonly id: string;
   readonly verified = false;
-  readonly billing: "free" | "paid";
+  readonly billing: "free" | "paid" | "unknown";
   readonly local: boolean;
   readonly capabilities: readonly Capability[] = ["tts"];
   readonly limits: ProviderLimits = {};
@@ -250,10 +251,11 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
     if (instance.billing.kind === "paid") {
       this.billing = "paid";
       // user-entered price
-      this.price = { unit: "per_1k_chars", usd: toDollars(instance.billing.ttsPer1kChars ?? 0) };
+      const usd = instance.billing.ttsPer1kChars;
+      this.price = usd === undefined ? { unit: "unknown" } : { unit: "per_1k_chars", usd: toDollars(usd) };
     } else {
-      this.billing = "free";
-      this.price = { unit: "free" };
+      this.billing = instance.billing.kind;
+      this.price = { unit: instance.billing.kind };
     }
   }
 
@@ -289,7 +291,7 @@ export class OpenAiCompatTtsAdapter implements ProviderAdapter {
       // Ses kimliği boşken sunucu 400/422 dönerse asıl hata korunur, yanına ne yapılacağı eklenir.
       if (!voice && err instanceof OpenAiHttpError && (err.status === 400 || err.status === 422)) {
         throw new LocalizedError(
-          msg("gw.openai.ttsVoiceHint", { status: err.status, host: err.host, reason: err.reason ?? msg("gw.noDetails") }),
+          msg("gw.openai.ttsVoiceHint", { status: err.status, host: err.host, reason: err.reason ?? msg("gw.emptyHttp", { status: err.status }) }),
         );
       }
       throw err;

@@ -313,3 +313,12 @@ describe("yardımcılar", () => {
     expect([loc.message, formatText("en", loc.text)]).toEqual(["a: sonuç mesajı gelmedi", "a: no result message received"]);
   });
 });
+
+it("iptal edilen çağrı 'stopped' olarak bildirilir ve yedeğe geçiş göstermez", async () => {
+  const controller = new AbortController();
+  const queryFn = (() => (async function* () { controller.abort(new Error("iptal")); throw new Error("stream failed"); })()) as unknown as QueryFn;
+  const events: import("../src/structured.ts").AgentEvent[] = [];
+  await expect(runStructured({ ...call, signal: controller.signal }, { queryFn, fallbacks: { t: ["yedek"] }, onEvent: (event) => events.push(event) })).rejects.toThrow("iptal");
+  expect(events.at(-1)).toMatchObject({ type: "failed", stopped: true });
+  expect(events.at(-1)).toHaveProperty("fallbackTo", undefined);
+});

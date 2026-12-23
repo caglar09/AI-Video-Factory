@@ -21,7 +21,7 @@ import {
   type OpenAiProviderConfig,
   type SecretKey,
 } from "@ys/core";
-import { probeOpenAiModels } from "@ys/media-gateway";
+import { billingOfAdapter, probeOpenAiModels } from "@ys/media-gateway";
 import {
   allowedAcpCommands,
   allowedExecPathMap,
@@ -110,7 +110,7 @@ export function getStudioConfigSnapshot(locale: Locale): StudioConfigSnapshot {
       providers: providers.map((p) => ({
         id: p.id,
         local: p.local,
-        billing: p.billing ?? (p.local ? "free" : "paid"),
+        billing: billingOfAdapter(p),
         capabilities: p.capabilities,
       })),
       skipped: skipped.map((m) => formatText(locale, m)),
@@ -250,7 +250,7 @@ export async function updateStudioOpenAiProviders(
   }
 
   if (validatedProviders !== undefined) {
-    await saveOpenAiProviders(store(), ROOT, validatedProviders, validation, allowedAcpCommands());
+    await saveOpenAiProviders(store(), ROOT, validatedProviders, validation);
   }
   if (cleanSecrets) {
     patchLocalSecrets(ROOT, cleanSecrets, allowSecrets, knownIds);

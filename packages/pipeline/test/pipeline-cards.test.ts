@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_REALISTIC_STYLE_ID, styleFromPack, stylePackOf } from "@ys/core";
 import type { CastOut } from "@ys/agents";
 import type { EpisodeState } from "../src/index.ts";
 import { callsOf, onAgent, refs, resetFakes } from "./pipeline-fakes.ts";
@@ -59,6 +60,16 @@ describe("kadro", () => {
     expect(h.logs.some((l) => l.startsWith("Kimlik kartından kadroya"))).toBe(false);
   });
 
+  it("kartlı karakter, castingin kullandığı kimliği atlayıp ilk boş kimliği alır", async () => {
+    const h = harness();
+    const { elif } = await twoCards(h);
+    const cast = { ...CAST, characters: [{ id: "c2", name: "Rider", kind: "person", role: "r", visualDescription: "young rider", scenes: ["s1"] }] } as CastOut;
+    onAgent("castingDirector", () => cast);
+    const state = await h.pipeline.run(await h.seed(beforeCast({ cardCharacters: [elif.id] })), { only: "cast" });
+    expect(state.cast!.characters.map((c) => [c.id, c.name])).toEqual([["c2", "Rider"], ["c3", "Elif"]]);
+    expect(state.cardCast).toEqual({ c3: elif.id });
+  });
+
   it("kart seçilmediyse kadro eskisi gibi, cardCast boş kalır", async () => {
     const h = harness();
     onAgent("castingDirector", () => CAST);
@@ -72,9 +83,9 @@ describe("kadro", () => {
     const draft = await new (await import("../src/characters.ts")).CharacterRepository(h.store).create({ name: "Taslak", description: "kart yok" });
     onAgent("castingDirector", () => CAST);
     const id = await h.seed(beforeCast({ cardCharacters: [draft.id] }));
-    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/gerçekçi görünümünde henüz görsel yok/);
+    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/gerçekçi görünümünde kullanılabilir bir ön görünüş yok/);
     // Hata önbellekte kalmaz: kart onaylanınca aynı bölümde yeniden denenir.
-    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/gerçekçi görünümünde henüz görsel yok/);
+    await expect(h.pipeline.run(id, { only: "cast" })).rejects.toThrow(/gerçekçi görünümünde kullanılabilir bir ön görünüş yok/);
   });
 });
 
@@ -182,6 +193,21 @@ describe("kareler", () => {
     await h.pipeline.save(state);
     const done = await h.pipeline.run(id, { only: "keyframes" });
     expect(done.refPlans!.a!.items.every((x) => !x.endsWith(":concept") && !x.startsWith("location"))).toBe(true);
+  });
+
+  it("konsept ya da kadro kaydı olmayan bölümde de kareler üretilir; referans uydurulmaz", async () => {
+    for (const missing of ["concept", "cast"] as const) {
+      const h = harness();
+      withLimit(h, 3);
+      const { id } = await ready(h, {}, { shots: [shot("a", { characterIds: ["c2", "c1"], locationId: "l1" })] });
+      const state = await h.load(id);
+      delete state[missing];
+      await h.pipeline.save(state);
+      const done = await h.pipeline.run(id, { only: "keyframes" });
+      const items = done.refPlans!.a!.items;
+      expect(items.every((x) => !x.endsWith(":concept") && !x.startsWith("location"))).toBe(true);
+      expect(items.length > 0).toBe(missing === "concept");
+    }
   });
 
   it("kartlı karakter yoksa eski davranış: seçili konsept görselleri, plan yazılmaz", async () => {
@@ -301,6 +327,18 @@ describe("kimlik denetimi", () => {
     expect(sheets[0]).toBe(sheets[1]);
   });
 
+  it("sayfa kurulamayan karakter önbellekte kalmaz: kart hazır olunca kurulur", async () => {
+    const h = harness();
+    const elif = await putReadyCard(h.store, "Elif");
+    const sheet = (id: string) => (h.pipeline as unknown as { identitySheet(id: string): Promise<{ mimeType: string }> }).identitySheet(id);
+    const realGet = h.store.get.bind(h.store);
+    const get = vi.spyOn(h.store, "get").mockRejectedValue(new Error("disk"));
+    await expect(sheet(elif.id)).rejects.toThrow();
+    get.mockImplementation(realGet);
+    expect((await sheet(elif.id)).mimeType).toBe("image/jpeg");
+    get.mockRestore();
+  });
+
   describe("klip kimlik denetimi", () => {
     async function clipState(h: Harness, input: object = {}, extra: Partial<EpisodeState> = {}) {
       h.store.map.set("assets/kf.png", await png("#444"));
@@ -357,4 +395,16 @@ describe("kimlik denetimi", () => {
     await h.pipeline.run(id, { only: "keyframes" });
     expect(h.gateway.requests.find((r) => r.run.refId === "a")!.req.prompt).toMatch(/^photoreal film still\./);
   });
+  it("uses the realistic pack prefix even when a card has a drawing style", async () => {
+    const h = harness();
+    inspector();
+    onAgent("identityChecker", () => verdict(9, true, []));
+    const style = styleFromPack(stylePackOf(DEFAULT_REALISTIC_STYLE_ID)!);
+    const id = await ready(h, { style }, { look: "realistic" });
+    const repo = new (await import("../src/characters.ts")).CharacterRepository(h.store);
+    for (const character of await repo.list()) await repo.update(character.id, { artStyle: "flat cartoon" });
+    await h.pipeline.run(id, { only: "keyframes" });
+    expect(h.gateway.requests.find((r) => r.run.refId === "a")!.req.prompt?.startsWith(style.promptPrefix)).toBe(true);
+  });
+
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LineStyle } from "../src/vector.ts";
-import { STYLE_PACK_IDS, STYLE_PACKS, styleFromPack, stylePackOf } from "../src/styles.ts";
+import { STYLE_GROUPS, STYLE_PACK_IDS, STYLE_PACKS, styleFromPack, stylePackOf } from "../src/styles.ts";
 import { Texture, textureLayer } from "../src/texture.ts";
 
 describe("stil paketleri", () => {
@@ -19,6 +19,14 @@ describe("stil paketleri", () => {
     }
     // Dokular paketleri ayırır: çoğu pakette bir doku var.
     expect(STYLE_PACKS.filter((p) => p.texture !== "none").length).toBeGreaterThanOrEqual(STYLE_PACKS.length / 2);
+  });
+
+  it("puts every pack in exactly one group; the photoreal mark and the photoreal group are the same packs", () => {
+    expect(STYLE_PACKS).toHaveLength(65);
+    const sizes = Object.fromEntries(STYLE_GROUPS.map((group) => [group, STYLE_PACKS.filter((p) => p.group === group).length]));
+    expect(Object.values(sizes).reduce((a, b) => a + b, 0)).toBe(STYLE_PACKS.length);
+    expect(Math.min(...Object.values(sizes))).toBeGreaterThan(0);
+    for (const p of STYLE_PACKS) expect(p.group === "realistic", p.id).toBe(p.realistic === true);
   });
 
   it("resolves every registered pack into an independent production style book", () => {

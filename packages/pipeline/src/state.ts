@@ -1,12 +1,12 @@
 import type { LintIssue } from "@ys/video/lint";
-import type { ShotIntent } from "@ys/core";
+import type { CastAddKind, ShotIntent, VideoLook } from "@ys/core";
 import type { ResearchSnapshotSummary } from "./research.ts";
 import type { VoiceAuditSummary } from "./voice-audit.ts";
 import type { RenderAuditSummary } from "./render-audit.ts";
 import type { StyleComparison, StyleReference, styleSamples } from "./style-comparison.ts";
 import type { ArchiveImage, ArchiveCandidate } from "@ys/core";
 import type { CastOut, LessonTarget, MotionMode, ScriptOut, ShotPlanOut, StoryOut, StyleBibleOut } from "@ys/agents";
-import type { AgentModelOverrides, Ambience, AssetCheck, BudgetTier, FlagSpec, LineStyle, MapSpec, MotionFilm, Msg, SceneBelow, ShotReviewRecord, Timeline, VectorShot, WordTiming } from "@ys/core";
+import type { AgentModelOverrides, CostApproval, CostRequest, Ambience, AssetCheck, BudgetTier, FlagSpec, LineStyle, MapSpec, MotionFilm, Msg, SceneBelow, ShotReviewRecord, Timeline, VectorShot, WordTiming } from "@ys/core";
 import { scenesBelow, stylePackOf } from "@ys/core";
 import type { FootageAssets, FootageCut, FootageInput, FootagePlan, FootageScan } from "./footage.ts";
 import type { YoutubeInput, YoutubeState } from "./youtube.ts";
@@ -52,6 +52,20 @@ export const GATES = {
 } as const satisfies Record<string, Stage>;
 export type Gate = keyof typeof GATES;
 
+/** Videoda sahne olacak hazır resim; `note` nerede kullanılacağını söyleyen kısa istektir. */
+export interface SceneImageInput {
+  itemId: string;
+  note?: string;
+}
+
+/** Bir çekimin yerine geçen galeri resmi. `about` yönetmene giden tariftir (istek, ad, çizim tarifi). */
+export interface ShotImage extends AssetRef {
+  itemId: string;
+  /** cover: ekranı doldurur (biçimi videoya yakın); contain: kırpılmadan sığar. */
+  fit: "cover" | "contain";
+  about?: string;
+}
+
 export interface EpisodeInput {
   topic: string;
   lang: string;
@@ -62,12 +76,19 @@ export interface EpisodeInput {
   customStyleId?: string;
   /** animated: her çekim AI video · mixed: aiClipRatio kadarı · still: sadece hareketlendirilmiş resim. */
   motionMode?: MotionMode;
+  look?: VideoLook;
+  motionBrief?: string;
   /** mixed modda AI video oranı. */
   aiClipRatio: number;
-  /** Bölüm harcama tavanı (USD). */
-  budgetUsd: number;
+  /**
+   * Kullanıcının yazdığı harcama sınırı (USD); onay sayılır. Yoksa ilk fiyatı bilinen ücretli çağrıdan önce tutar
+   * sorulur (`EpisodeState.costApproval`).
+   */
+  budgetUsd?: number;
   /** Video preset işinde isteğe bağlı sabit i2v sağlayıcısı. */
   providerId?: string;
+  /** "Olmazsa denenecek": bu bölümün klip yedekleri; doluysa görevin sırası yerine geçer. */
+  fallbackProviderIds?: string[];
   agentModels?: AgentModelOverrides;
   /** TTS ses kimliği (sağlayıcıya özgü). */
   voiceId?: string;
@@ -137,6 +158,8 @@ export interface EpisodeInput {
    * her karede kartın görselleri referans olur. Vektör modunda kullanılmaz (orada `bankCast` vardır).
    */
   cardCharacters?: string[];
+  /** Videoda sahne olacak hazır resimler (galeri kimlikleri, en çok 6; scene-images.ts). Yalnız konudan yazılan videoda. */
+  sceneImages?: SceneImageInput[];
   /**
    * Footage modu (22 Kas): kullanıcının kendi videolarından ve resimlerinden dikey Short. Verilince stil, kadro,
    * konsept ve kare aşamaları atlanır; kurgu ajanı parçaları seçer (footage.ts).
@@ -194,6 +217,8 @@ export interface PlannedShotState {
   vector?: VectorShot;
   characterIds?: string[];
   locationId?: string;
+  /** Yönetmenin bu çekim için seçtiği hazır resmin sıra numarası (`input.sceneImages`, 1'den). */
+  sceneImage?: number;
 }
 
 export interface EpisodeReview {
@@ -234,6 +259,19 @@ export interface RefPlanSummary {
   locationDropped: boolean;
 }
 
+/** Yapımcının eklediği kadro üyesi. `sceneId` yönetmene "bu sahnede mutlaka göster" denen sahnedir. */
+export interface AddedCast {
+  id: string;
+  kind: CastAddKind;
+  name: string;
+  description: string;
+  sceneId: string;
+  /** Kütüphaneden eklenen çizgi karakterin SVG anahtarı. */
+  key?: string;
+  /** Kimlik kartlı karakter (Animasyon ve Gerçekçi). */
+  characterId?: string;
+}
+
 export interface ConceptState {
   /** Karakter/mekân kimliği → aday görseller. */
   candidates: Record<string, AssetRef[]>;
@@ -243,6 +281,8 @@ export interface ConceptState {
   round?: number;
   /** Seçilen referanslarla üretilmiş deneme kareleri. */
   previews?: (AssetRef & { caption: string })[];
+  /** "Hareketi dene": ilk sahnenin karesinden üretilen tek klip. */
+  trial?: AssetRef;
 }
 
 /** Bir aşamanın son çalışmasının zamanlaması (maliyet, defterden aşamaya göre toplanır). */
@@ -293,6 +333,7 @@ export interface EpisodeState {
   stats?: Partial<Record<Stage, StageStat>>;
   /** Pipeline'ın son kaydı; çalışan bir aşama uzun süre güncellenmezse süreç düşmüş demektir. */
   heartbeatAt?: string;
+  stoppedAt?: string;
   /** Son günlük satırları (en yeni sonda). */
   activity?: ActivityEntry[];
   /** Render ilerlemesi (0–100); sadece render sürerken anlamlı. */
@@ -304,14 +345,26 @@ export interface EpisodeState {
   /** Sağlayıcının çıktıyı etkileyen ayarı (örn. karttaki ses); yarıda kalan bölümde değişirse iki ses karışır, uyarılır. */
   voiceSalt?: string;
   approvals?: Partial<Record<Gate, string>>;
-  /** Pipeline bir onay kapısında durduysa hangisi. */
-  waitingFor?: Gate;
+  /** Pipeline bir onay kapısında durduysa hangisi; "cost": harcama onayı bekleniyor (yeni bir kapı değildir). */
+  waitingFor?: Gate | "cost";
+  /** Sorulan ve henüz onaylanmamış tutar. */
+  costRequest?: CostRequest;
+  /** Verilen harcama onayı; tavanı `approvalCapMicros` hesaplar. */
+  costApproval?: CostApproval;
+  /** Ayrı onay bekleyen deneme klibinin onayı: resim ya da çekim klibi onayı sayılmaz, deneme bitince silinir. */
+  trialApproval?: CostApproval;
   agentCostUsd: number;
   style?: StyleBibleOut;
   story?: StoryOut;
   script?: ScriptOut;
-  /** Son elle anlatım düzenlemesi: tam durum parmak izi eşleşirse kayıtlı önceki sürüme dönülebilir. */
-  narrationEdit?: { id: string; at: string };
+  /**
+   * Son elle anlatım düzenlemesi: tam durum parmak izi eşleşirse kayıtlı önceki sürüme dönülebilir. count: bu senaryoda
+   * kaç elle düzeltme yapıldı (notla yeniden yazma ve dil değişimi bunların gideceğini söyler); eski kayıtlarda yok, 1 sayılır.
+   * sceneId: düzeltilen sahne (Senaryo durağı "Geri al"ı o satırda gösterir); eski kayıtlarda yok.
+   */
+  narrationEdit?: { id: string; at: string; sceneId?: string; count?: number };
+  /** Yapımcının "notla yeniden yaz" notu: senaryo aşaması mevcut senaryoyu bu notla yeniden yazdırır, sonra siler. */
+  scriptNote?: string;
   /** Doktordan önce kaydedilen senarist taslağı (girdilerin parmak iziyle); senaryo aşaması bitince silinir. */
   scriptDraft?: { sig: string; script: ScriptOut };
   cast?: CastOut;
@@ -362,6 +415,17 @@ export interface EpisodeState {
   keyframes?: Record<string, AssetRef>;
   /** Human-selected real archive inserts; original generated shots stay available for restoration. */
   archives?: Record<string, ArchiveImage>;
+  /**
+   * Çekim → onun yerine gösterilen galeri resmi: videoya verilen hazır resimler ve Önizleme'de seçilenler. Resim çizilmez,
+   * klibe çevrilmez, denetlenmez. Aynı çekimde arşiv görseli varsa o öne geçer (`shotInsert`).
+   */
+  shotImages?: Record<string, ShotImage>;
+  /** "Böyle kalsın" denen çekim/sahne kimlikleri (plan §6.5): yalnız düzeltilecekler listesini kısaltır, barajı değiştirmez. */
+  acceptedWeak?: string[];
+  /** Sahne başına "sesi yenile" sayısı: seslendirmeye seed olarak gider, yoksa aynı istek önbellekten aynı sesi döndürürdü. */
+  voiceRedraws?: Record<string, number>;
+  /** "Sesi yenile" sonrası: çekim aşaması yeniden planlamaz, bu anlatımın planını yeni sese yerleştirir (`narrationKey`). */
+  retime?: string;
   /** İnceleme aşamasının çekim kareleri (stüdyo küçük resmi de bunlar). */
   stills?: Record<string, AssetRef>;
   /** Manim tahtaları: çekim → saydam WebM'in depo anahtarı (timeline aşamasında üretilir). */
@@ -405,8 +469,18 @@ export interface EpisodeState {
       retried?: boolean;
       /** Set eşyası: bu mekânı döşer (set düzenleyici seçti, yönetmene sunulmaz; yerleşimi kod yapar). */
       set?: string;
+      /** Kadrodaki nesnenin adı (Kadro durağındaki kart); yönetmenin uydurduğu nesnede yoktur. */
+      name?: string;
     }
   >;
+  /** Yapımcının Kadro durağında eklediği kişi, yer, eşya ya da kayıtlı karakter (yeniden casting'te korunur). */
+  added?: AddedCast[];
+  /** Kadro durağında istenen yeniden çizim ya da ekleme: konsept aşaması yalnız onu çizer (`only`), bitince silinir. */
+  castDraw?: { id: string; note?: string; only: boolean };
+  /** Kadro üyesi başına yeniden çizim sayısı: yeni seed ya da yeni kütüphane anahtarı. */
+  castRounds?: Record<string, number>;
+  /** Kartlı karaktere sonradan bağlanan kadro üyesinin kart görseli: başka aday seçilirse bağ kalkar. */
+  cardKeys?: Record<string, string>;
   /**
    * Set düzenleyicinin döşediği mekânlar: mekân kimliği → set eşyalarının kimlikleri (vectorProps'ta; boş liste: o
    * yerde yere basan bir şey durmaz). Kayıtlı mekân yeniden sorulmaz.
@@ -442,6 +516,10 @@ export interface EpisodeState {
   render?: { path: string; at: string; exportId?: string; thumbnail?: string; research?: ResearchSnapshotSummary; audit?: RenderAuditSummary; auditRanges?: { id: string; startSec: number; endSec: number }[]; typography?: Timeline["typography"]; styleReference?: StyleReference; styleSampling?: ReturnType<typeof styleSamples>; styleComparison?: StyleComparison; archiveSources?: { shotId: string; source: ArchiveCandidate; key: string; originalSha256?: string; downloadedAt?: string }[] };
 }
 
+/** Çekimin çizilen görselinin yerine geçen hazır görsel: arşiv ya da galeri resmi. */
+export const shotInsert = (state: Pick<EpisodeState, "archives" | "shotImages">, shotId: string): AssetRef | undefined =>
+  state.archives?.[shotId] ?? state.shotImages?.[shotId];
+
 /** Bu aşamaya geçmek için gereken onay (varsa). */
 export function gateBefore(stage: Stage): Gate | undefined {
   return (Object.keys(GATES) as Gate[]).find((g) => GATES[g] === stage);
@@ -455,6 +533,11 @@ export function draftBelow(state: EpisodeState): SceneBelow[] {
   if (state.input.qa === false || !state.shots) return [];
   return scenesBelow(state.shots, state.draftReview);
 }
+
+/** Düzeltilecekler listesinde belli bir çekime ait olmayan satırın (ör. videonun ses düzeyi) kimliği. */
+export const VIDEO_FIX = "video";
+/** Araştırma iddiası satırının kimlik öneki: aynı sahnenin ses satırından ayrı kabul edilir. */
+export const CLAIM_FIX = "claim:";
 
 export function isApproved(state: EpisodeState, gate: Gate): boolean {
   // YouTube analizinde onaylanacak bir şey yok: rapor biter, Short'lar kendi bölümlerinde onaylanır.

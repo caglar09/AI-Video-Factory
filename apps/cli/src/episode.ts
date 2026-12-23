@@ -1,16 +1,21 @@
-import { LineStyle, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS } from "@ys/core";
+import { applyModelChoice, dispatchEpisodeAction, EpisodeRepo, withCliCancellation } from "@ys/pipeline/service";
+import { clashesWithRealistic, inputForLook, LineStyle, LocalizedError, msg, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS, VideoLook } from "@ys/core";
+import { liveLock } from "@ys/pipeline/light";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { BudgetTier, DRAFT_REVIEW } from "@ys/core";
+import { BudgetTier, DRAFT_REVIEW, formatUsd, spendLabel, trText, usd } from "@ys/core";
 import {
   approve,
+  approveCost,
   describeScene,
   draftBelow,
   EpisodePipeline,
   estimateWordTimings,
+  readMotionBrief,
+  readSceneImages,
   selectCandidate,
   STAGES,
   youtubeInput,
@@ -18,11 +23,17 @@ import {
   type MotionMode,
   type Stage,
 } from "@ys/pipeline";
+import { shakyCardWarning } from "@ys/pipeline/light";
+import type { ProviderAdapter } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 
 const run = promisify(execFile);
 
 export interface EpisodeArgs {
+  /** `run`: klip servisi, rol → model (JSON) ve doğrulama için bağlı servisler. */
+  provider?: string;
+  models?: string;
+  providers?: readonly ProviderAdapter[];
   topic?: string;
   lang?: string;
   minutes?: string;
@@ -35,6 +46,10 @@ export interface EpisodeArgs {
   from?: string;
   only?: string;
   motion?: string;
+  /** Görünüm: hareket, stil ve kare denetiminin varsayılanını seçer; `--motion` verilirse o kazanır. */
+  look?: string;
+  /** Hareket notu: hangi çekimler hareketli olsun, nasıl hareket etsin (Çizgi dışında). */
+  motionBrief?: string;
   manual?: boolean;
   noQa?: boolean;
   noRealism?: boolean;
@@ -49,11 +64,20 @@ export interface EpisodeArgs {
   with?: string;
   /** Kimlik kartı hazır karakterler (virgüllü karakter kimlikleri; gerçekçi modlar). */
   card?: string;
+  /** Videoda sahne olacak hazır resimler: `<galeri kimliği>` ya da `<galeri kimliği>=<nerede kullanılsın>`. */
+  sceneImage?: string[];
   stylePack?: string;
   series?: string;
   line?: string;
   gate?: string;
   pick?: string;
+  /** Alt komutun üçüncü konumsal değeri (set-lang: dil). */
+  value?: string;
+  /** rewrite-script ve redraw: yapımcı notu. */
+  note?: string;
+  /** redraw: virgüllü çekim kimlikleri; `moving` "on" hareketli, "off" sabit yapar (yeniden çizmeden). */
+  shots?: string;
+  moving?: string;
   vertical?: boolean;
   short?: boolean;
   /** Footage modu: kaynak video ve resim yolları, Short süresi (sn), yazılar. */
@@ -70,6 +94,12 @@ export interface EpisodeArgs {
   candidates?: string;
   review?: boolean;
   noMusic?: boolean;
+  /** preview: deneme kareleri yerine tek deneme klibi. */
+  trial?: boolean;
+  /** add-cast: ad, tarif ve kayıtlı karakter (kimlik kartı kimliği ya da kütüphane anahtarı). */
+  name?: string;
+  desc?: string;
+  character?: string;
   /** Hareketli grafik filmi: marka renkleri ve görsel yolları (logo, ekran görüntüsü); anlatım isteğe bağlı. */
   film?: boolean;
   color?: string[];
@@ -88,6 +118,7 @@ export async function episodeCommand(
   sub: string | undefined,
   id: string | undefined,
   args: EpisodeArgs,
+  store?: AssetStore,
 ): Promise<void> {
   switch (sub) {
     case "audit-voice": {
@@ -98,9 +129,51 @@ export async function episodeCommand(
       if (state.voiceAudit?.status !== "complete") throw new Error("Konuşma denetimi tamamlanamadı; rapordaki atlanan ve başarısız kontrolleri inceleyin.");
       return;
     }
+    case "redraw": {
+      const shotIds = (args.shots ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+      const usage = "Kullanım: episode redraw <id> --shots s1-sh1,s2-sh1 [--note \"...\" | --moving on|off]";
+      if (!id || !shotIds.length || (args.moving !== undefined && (!["on", "off"].includes(args.moving) || args.note !== undefined))) throw new Error(usage);
+      if (!store) throw new Error("depo gerekli");
+      // Stüdyo ve MCP ile aynı eylem; iş ayrı süreç yerine burada koşar. Çalışan iş varsa kayıt değiştirilmeden reddedilir.
+      await dispatchEpisodeAction({
+        store,
+        repo: new EpisodeRepo(store),
+        isBusy: async () => Boolean(await liveLock(store, id)),
+        startJob: async () => printSummary(await withCliCancellation((signal) => pipeline.run(id, { signal }))),
+        /* v8 ignore next -- arayüz istiyor; bu komut hiç "cancel" eylemi yollamaz */
+        cancelJob: () => {},
+      }, id, args.moving === undefined
+        ? { type: "redraw", shotIds, note: args.note }
+        : { type: "set-shot-motion", shotIds, moving: args.moving === "on" });
+      return;
+    }
+    case "redraw-cast":
+    case "add-cast": {
+      if (!id || !args.value) throw new Error('Kullanım: episode redraw-cast <id> <kadro kimliği> [--note "..."] | episode add-cast <id> person|place|thing --name "..." --desc "..." | episode add-cast <id> character --character <kimlik ya da kütüphane anahtarı>');
+      if (!store) throw new Error("depo gerekli");
+      const saved = args.character?.startsWith("library/") ? { key: args.character } : { characterId: args.character };
+      // Stüdyo ve MCP ile aynı eylem; yalnız istenen üye çizilir ve iş konseptte durur.
+      await dispatchEpisodeAction({
+        store,
+        repo: new EpisodeRepo(store),
+        isBusy: async () => Boolean(await liveLock(store, id)),
+        startJob: async () => printSummary(await withCliCancellation((signal) => pipeline.run(id, { until: "concept", signal }))),
+        /* v8 ignore next -- arayüz istiyor; bu komut hiç "cancel" eylemi yollamaz */
+        cancelJob: () => {},
+      }, id, sub === "redraw-cast"
+        ? { type: "redraw-cast", castId: args.value, note: args.note }
+        : { type: "add-cast", kind: args.value, name: args.name, description: args.desc, ...saved });
+      return;
+    }
     case "rewrite-script": {
       if (!id) throw new Error("bölüm kimliği gerekli");
-      printSummary(await pipeline.rewriteScript(id));
+      printSummary(await withCliCancellation((signal) => pipeline.rewriteScript(id, signal, args.note)));
+      return;
+    }
+    case "set-lang": {
+      if (!id || !args.value) throw new Error("Kullanım: episode set-lang <id> <dil>");
+      const lang = args.value;
+      printSummary(await withCliCancellation((signal) => pipeline.setLang(id, lang, signal)));
       return;
     }
     case "compare-style": {
@@ -123,17 +196,22 @@ export async function episodeCommand(
       const created = await pipeline.createYoutubeShorts(id, picks, { review: args.review === true, music: !args.noMusic });
       for (const s of created) console.log(s.id);
       // İncelemesiz Short'lar hemen üretilir (sırayla: kesim ve render makineyi paylaşır).
-      if (!args.review) for (const s of created) printSummary(await pipeline.run(s.id));
+      if (!args.review) for (const s of created) printSummary(await withCliCancellation((signal) => pipeline.run(s.id, { signal })));
       return;
     }
     case "new": {
+      // Hareket notu ve sahne resimleri çekim planına gider; bu üç türde plan yoktur.
+      if (args.youtube || args.film || args.footage?.length) {
+        readMotionBrief(args.motionBrief, false);
+        if (args.sceneImage?.length) throw new LocalizedError(msg("api.sceneImages.unsupported"));
+      }
       if (args.youtube) {
         const state = await pipeline.createYoutube({
           topic: args.topic?.trim() || "YouTube",
           lang: args.lang ?? "tr",
           targetSec: 60,
           tier: BudgetTier.parse(args.tier ?? "economy"),
-          budgetUsd: positive("--budget", args.budget ?? 5),
+          ...limit(args.budget),
           aiClipRatio: 0,
           autoApprove: !args.manual,
           captions: !args.noCaptions,
@@ -160,7 +238,7 @@ export async function episodeCommand(
             lang: args.lang ?? "tr",
             targetSec: Math.round(positive("--sec", args.sec ?? 30)),
             tier: BudgetTier.parse(args.tier ?? "economy"),
-            budgetUsd: positive("--budget", args.budget ?? 5),
+            ...limit(args.budget),
             aiClipRatio: 0,
             voiceId: args.voice,
             autoApprove: !args.manual,
@@ -184,7 +262,7 @@ export async function episodeCommand(
             lang: args.lang ?? "tr",
             targetSec: Math.round(sec),
             tier: BudgetTier.parse(args.tier ?? "economy"),
-            budgetUsd: positive("--budget", args.budget ?? 5),
+            ...limit(args.budget),
             aiClipRatio: 0,
             voiceId: args.voice,
             autoApprove: !args.manual,
@@ -202,43 +280,45 @@ export async function episodeCommand(
       }
       if (!args.topic) throw new Error("--topic gerekli");
       const minutes = positive("--minutes", args.minutes ?? 3);
-      const budget = positive("--budget", args.budget ?? 10);
       const clips = Number(args.clips ?? 0);
       if (!Number.isFinite(clips) || clips < 0 || clips > 1) throw new Error("--clips 0 ile 1 arasında olmalı");
+      const { motionMode, ...look } = lookInput(args, clips);
+      const sceneImages = args.sceneImage?.length ? await readSceneImages(store!, args.sceneImage.map(parseSceneImage), true) : undefined;
       const state = await pipeline.create({
         topic: args.topic,
         lang: args.lang ?? "tr",
         targetSec: Math.round(minutes * 60),
         tier: BudgetTier.parse(args.tier ?? "economy"),
-        budgetUsd: budget,
-        aiClipRatio: clips,
-        motionMode: parseMotion(args.motion),
+        ...limit(args.budget),
+        ...look,
+        motionMode,
         styleHint: args.style,
         voiceId: args.voice,
         autoApprove: !args.manual,
-        qa: !args.noQa,
         realism: !args.noRealism,
         sideViews: args.sideViews === true,
-        ...(args.world === true && parseMotion(args.motion) === "vector" ? { world: true } : {}),
+        ...(args.world === true && motionMode === "vector" ? { world: true } : {}),
         reverseViews: !args.noReverseViews,
         setDressing: !args.noSetDressing,
         captions: !args.noCaptions,
         presenter: args.presenter?.trim() || undefined,
         bankCast: args.with ? args.with.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
         cardCharacters: args.card ? args.card.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
+        ...(sceneImages ? { sceneImages } : {}),
         lineStyle: args.line ? LineStyle.parse(args.line) : undefined,
-        stylePack: parseStylePack(args.stylePack),
         series: args.series?.trim() || undefined,
         width: args.vertical ? 1080 : 1920,
         height: args.vertical ? 1920 : 1080,
         fps: 30,
       });
+      const warning = store && await shakyCardWarning(store, { characterIds: state.input.cardCharacters });
+      if (warning) console.error(trText(warning));
       console.log(state.id);
       return;
     }
     case "preview": {
       if (!id) throw new Error("bölüm kimliği gerekli");
-      printSummary(await pipeline.previewConcept(id));
+      printSummary(args.trial ? await pipeline.motionTrial(id) : await pipeline.previewConcept(id));
       return;
     }
     case "approve": {
@@ -247,6 +327,15 @@ export async function episodeCommand(
       approve(state, args.gate);
       await pipeline.save(state);
       printSummary(state);
+      return;
+    }
+    case "approve-cost": {
+      if (!id) throw new Error("Kullanım: episode approve-cost <id>");
+      const state = await pipeline.load(id);
+      const asked = state.costRequest;
+      const retry = approveCost(state);
+      await pipeline.save(state);
+      console.log(`Harcama onaylandı: ${askedText(asked!)}  →  pnpm ys ${retry.join(" ")}`);
       return;
     }
     case "select": {
@@ -260,11 +349,19 @@ export async function episodeCommand(
     }
     case "run": {
       if (!id) throw new Error("bölüm kimliği gerekli");
-      const state = await pipeline.run(id, {
+      // `--provider` (klip servisi) ve `--models` (rol → model) sürdürmeden önce bölümün kendi seçimine yazılır.
+      if (args.provider || args.models) {
+        if (!store) throw new Error("depo gerekli");
+        let agentModels: unknown;
+        try { agentModels = args.models ? JSON.parse(args.models) : undefined; } catch { throw new LocalizedError(msg("api.badJson")); }
+        await applyModelChoice({ repo: new EpisodeRepo(store), providers: args.providers }, id, { providerId: args.provider, agentModels });
+      }
+      const state = await withCliCancellation((signal) => pipeline.run(id, {
+        signal,
         until: parseStage(args.until),
         from: parseStage(args.from),
         only: parseStage(args.only),
-      });
+      }));
       printSummary(state);
       return;
     }
@@ -274,8 +371,31 @@ export async function episodeCommand(
       return;
     }
     default:
-      throw new Error("Kullanım: episode new|run|show|preview|approve|select|audit|shorts");
+      throw new Error("Kullanım: episode new|run|show|preview|redraw|approve|approve-cost|select|audit|shorts");
   }
+}
+
+/** `<galeri kimliği>=<not>`; not isteğe bağlıdır ve içinde "=" olabilir. */
+function parseSceneImage(raw: string) {
+  const [itemId, ...note] = raw.split("=");
+  return { itemId: itemId!.trim(), ...(note.length ? { note: note.join("=") } : {}) };
+}
+
+/** `--budget` isteğe bağlıdır: verilmezse ücretli adımdan önce bir kez onay istenir. */
+const limit = (raw: string | undefined) => (raw === undefined ? {} : { budgetUsd: positive("--budget", raw) });
+
+/** `--look`, `--motion`, `--clips`, `--style-pack` ve `--motion-brief`i üretim girdisine çevirir; `--look` yoksa bugünkü ayarlar. */
+function lookInput(args: EpisodeArgs, clips: number) {
+  const motionMode = parseMotion(args.motion);
+  const stylePack = parseStylePack(args.stylePack);
+  const look = args.look === undefined ? undefined : VideoLook.options.find((l) => l === args.look);
+  if (args.look !== undefined && !look) throw new Error(`--look ${VideoLook.options.join("|")}`);
+  if (look === "realistic" && clashesWithRealistic(stylePack)) throw new LocalizedError(msg("api.video.lookStyle"));
+  const input = look
+    ? inputForLook(look, { motionMode, aiClipRatio: args.clips === undefined ? undefined : clips, stylePack, qa: !args.noQa })
+    : { motionMode, aiClipRatio: clips, stylePack, qa: !args.noQa };
+  const motionBrief = readMotionBrief(args.motionBrief, input.motionMode !== "vector");
+  return { ...input, ...(motionBrief ? { motionBrief } : {}) };
 }
 
 function parseMotion(m: string | undefined): MotionMode | undefined {
@@ -293,12 +413,20 @@ const clock = (ms: number) => {
   return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 };
 
+/** Sorulan tutar; tamamı fiyat bildirmeyen servisteyse "$0" yazılmaz. */
+const askedText = (request: NonNullable<EpisodeState["costRequest"]>) => spendLabel(usd(request.usd), !request.usd && request.unknownProviders.length > 0);
+
 function printSummary(s: EpisodeState): void {
   console.log(`Bölüm:   ${s.id}`);
   console.log(`Konu:    ${s.input.topic} (${s.input.lang}, ${s.input.targetSec} sn, ${s.input.tier}, ${s.input.motionMode ?? "mixed"})`);
   if (s.story) console.log(`Başlık:  ${s.story.title}`);
   console.log(`Aşamalar: ${STAGES.map((st) => (s.done[st] ? `✓${st}` : `·${st}`)).join(" ")}`);
-  if (s.waitingFor) console.log(`⏸ Onay bekleniyor: ${s.waitingFor}  →  pnpm ys episode approve ${s.id} ${s.waitingFor}`);
+  if (s.waitingFor === "cost" && s.costRequest) {
+    const { clips, clipUpperUsd } = s.costRequest;
+    console.log(`⏸ Harcama onayı bekleniyor: ${clips ? `${clips.shots} çekim, ${clips.moving} hareketli, ` : ""}yaklaşık ${askedText(s.costRequest)}  →  pnpm ys episode approve-cost ${s.id}`);
+    if (clipUpperUsd !== undefined) console.log(`  Hareketli çekimler bu tutarda yok, çekimler belli olunca ayrıca sorulur: en çok ${formatUsd(usd(clipUpperUsd))}`);
+  }
+  else if (s.waitingFor) console.log(`⏸ Onay bekleniyor: ${s.waitingFor}  →  pnpm ys episode approve ${s.id} ${s.waitingFor}`);
   // Otomatik onaylı bölüm de barajı geçemeyen sahne varken render'da durur: hangi sahnelerin tuttuğu yazılır.
   const below = s.waitingFor === "preview" ? draftBelow(s) : [];
   if (below.length) {
@@ -313,6 +441,8 @@ function printSummary(s: EpisodeState): void {
       console.log(`  ${e.id} ${e.name}: ${n} aday${idx >= 0 ? `, seçili #${idx}` : ""}`);
     }
   }
+  if (s.input.motionBrief) console.log(`Hareket notu: ${s.input.motionBrief}${s.shotPlan?.motionReason ? `  →  ${s.shotPlan.motionReason}` : ""}`);
+  if (s.input.sceneImages) console.log(`Hazır resim: ${s.input.sceneImages.length}${s.shotImages ? `  →  ${Object.keys(s.shotImages).join(", ")}` : ""}`);
   if (s.shots) console.log(`Çekim:   ${s.shots.length} (${Object.keys(s.keyframes ?? {}).length} keyframe, ${Object.keys(s.clips ?? {}).length} klip)`);
   const report = s.youtube?.report;
   if (report) {

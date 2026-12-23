@@ -22,6 +22,7 @@ import {
   loadDotenvInto,
   loadLocalSecretsSync,
   loadModelSettings,
+  loadSavedModelSettings,
   patchConfigSettings,
   patchLocalSecrets,
   resolveEffectiveEnv,
@@ -181,7 +182,7 @@ describe("OpenAI-compatible pipeline config, secrets, redaction and unified reso
     }, true, new Set(["term-only", "ollama"]));
 
     // Panelden tüm örnekler silinse bile terminalde tanımlı olan term-only ve ollama anahtarları korunur.
-    await saveOpenAiProviders(store, dir, [], {}, [], shellEnv);
+    await saveOpenAiProviders(store, dir, [], {}, shellEnv);
     expect(loadLocalSecretsSync(dir)).toEqual({
       FAL_KEY: "fal_keep",
       OPENAI_COMPAT_KEY__TERM_ONLY: "term-secret",
@@ -195,7 +196,6 @@ describe("OpenAI-compatible pipeline config, secrets, redaction and unified reso
       dir,
       [{ id: "dotenv-only", label: "Dotenv", baseUrl: "http://localhost:11434", enabled: true, capabilities: { chat: true }, models: { chat: ["m"] } }],
       {},
-      [],
       {},
     );
     patchLocalSecrets(dir, { OPENAI_COMPAT_KEY__DOTENV_ONLY: "dotenv-key" });
@@ -209,7 +209,6 @@ describe("OpenAI-compatible pipeline config, secrets, redaction and unified reso
         dir,
         [],
         {},
-        [],
         process.env,
         new Set(["YS_OPENAI_PROVIDERS"]),
       );
@@ -409,6 +408,26 @@ describe("OpenAI-compatible pipeline config, secrets, redaction and unified reso
     expect(shellRes.sources.YS_ALLOWED_REMOTE_HOSTS).toBe("shell");
   });
 
+  it("bağlantı kaydı yalnız silinen örneğin model seçimlerini düşürür", async () => {
+    const dir = tempDir();
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const groq = { id: "groq", label: "Groq", baseUrl: "http://localhost:11434", enabled: true, capabilities: { chat: true }, models: { chat: ["m1", "m2"] } };
+    const gone = { ...groq, id: "gone", label: "Gone" };
+    await saveOpenAiProviders(store, dir, [groq, gone], {}, {});
+    const choices = { director: "openai:groq:m1", screenwriter: "openai:gone:m1", "asset-gate": "acp:agy:gemini" };
+    await saveModelSettings(store, choices, { keepUnavailable: true });
+
+    // Kapatılan örnek ve listesinden çıkan model kullanılamaz ama silinmiş değildir.
+    await saveOpenAiProviders(store, dir, [{ ...groq, enabled: false, models: { chat: ["m2"] } }, gone], {}, {});
+    expect(await loadSavedModelSettings(store)).toEqual(choices);
+    expect(await loadModelSettings(store, { rootDir: dir, baseEnv: {} })).not.toHaveProperty("director");
+
+    // Yalnız panelden silinen `gone` örneğinin seçimi düşer.
+    await saveOpenAiProviders(store, dir, [groq], {}, {});
+    const { screenwriter: _screenwriter, ...rest } = choices;
+    expect(await loadSavedModelSettings(store)).toEqual(rest);
+  });
+
   it("handles malformed secrets.json, saveAcpSettings preservation, and unreadable config sync", async () => {
     const dir = tempDir();
     const store = new FsAssetStore(join(dir, ".data", "assets"));
@@ -424,7 +443,7 @@ describe("OpenAI-compatible pipeline config, secrets, redaction and unified reso
     ]);
 
     await saveModelSettings(store, { "asset-gate": "openai:groq:llama-3.3-70b" }, { rootDir: dir });
-    await saveAcpSettings(store, { backends: [] }, { rootDir: dir });
+    await saveAcpSettings(store, { backends: [] });
     expect(await loadAgentSettings(store, { rootDir: dir })).toEqual({
       models: { "asset-gate": "openai:groq:llama-3.3-70b" },
       roleModels: { "asset-gate": "openai:groq:llama-3.3-70b" },

@@ -6,6 +6,8 @@ import sharp from "sharp";
 import { FsAssetStore } from "@ys/storage";
 import { GameAssetInput } from "@ys/core";
 import { createGameAssetAtlas, packGameAssetSprites } from "../src/game-asset-atlas.ts";
+import { reopenGameAssetItems } from "../src/game-asset.ts";
+import { handleProjectWorkAction } from "../src/service-studio.ts";
 import { GameAssetWorkModule } from "../src/game-asset-work.ts";
 import { listGallery, ProjectRepo, runWork } from "../src/works.ts";
 
@@ -169,10 +171,71 @@ describe("game asset atlas packing", () => {
     expect(state.waitingFor).toBe("review");
   });
 
+  it("approves the ready items after a redraw fails, without a new paid call", async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-redraw-")));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Redraw");
+    const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["a", "b"], count: 2, size: 8, atlasSize: 32, styleDescription: "pixel", maxCostMicroUsd: 100 });
+    const png = await sharp({ create: { width: 8, height: 8, channels: 4, background: { r: 1, g: 2, b: 3, alpha: 1 } } }).png().toBuffer();
+    await store.put("generated/icon.png", png);
+    const gateway = { generate: vi.fn(async () => ({ files: [{ key: "generated/icon.png", uri: "generated/icon.png", mimeType: "image/png" }], providerId: "fake", requestHash: "fake", costMicros: 0, cacheHit: false })) };
+    const module = GameAssetWorkModule({ store, gateway });
+    await runWork(store, state, module);
+    expect(await reopenGameAssetItems(store, project.id, state.id, [0])).toBe(true);
+    gateway.generate.mockRejectedValueOnce(new Error("refused"));
+    await expect(runWork(store, state, module)).rejects.toThrow("refused");
+    expect(state.waitingFor).toBeUndefined();
+
+    const deps = { store, getJob: () => undefined, startJob: vi.fn(async () => ({})) };
+    const act = (indices: unknown) => handleProjectWorkAction(deps, project.id, state.id, { action: "approve-items", indices });
+    await expect(act([0])).rejects.toMatchObject({ text: { key: "err.gameAsset.selection" } });
+    const { work } = await act([1]);
+    expect(work.lastError).toBeUndefined();
+
+    await runWork(store, state, module);
+    expect(state.done).toMatchObject({ atlas: expect.any(String), export: expect.any(String) });
+    expect(state.items!.map((item) => item.excluded ?? false)).toEqual([true, false]);
+    expect(gateway.generate).toHaveBeenCalledTimes(3);
+    const seeds = (gateway.generate.mock.calls as unknown as [{ seed?: number }][]).map(([request]) => request.seed);
+    expect(seeds.map((seed) => seed === undefined)).toEqual([false, false, true]);
+  });
+
   it("defaults to 2048 pages and rejects page sizes above 4096", () => {
     const input = { projectId: "p1", assetType: "icon" as const, names: ["potion"], styleDescription: "pixel", maxCostMicroUsd: 1 };
     expect(GameAssetInput.parse(input).atlasSize).toBe(2048);
     expect(GameAssetInput.safeParse({ ...input, atlasSize: 4096 }).success).toBe(true);
     expect(GameAssetInput.safeParse({ ...input, atlasSize: 4097 }).success).toBe(false);
+  });
+});
+
+describe("seçmeli tek sayfa (F13)", () => {
+  async function chosen(excluded: number[]) {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "game-atlas-")));
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Seçmeli");
+    const state = await repo.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", names: ["altın", "anahtar"], count: 2, size: 8, atlasSize: 32, padding: 1, extrude: 0, styleDescription: "pixel", maxCostMicroUsd: 100 });
+    const { addGalleryItem } = await import("../src/works.ts");
+    const png = new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 4, background: { r: 1, g: 2, b: 3, alpha: 1 } } }).png().toBuffer());
+    const preview = await addGalleryItem(store, png, { media: "image", mimeType: "image/png", source: { kind: "game-asset", projectId: project.id, workId: state.id, stage: "transparency" }, characterIds: [], tags: ["index:0"] });
+    state.items = [
+      { index: 0, idempotencyKey: "a", status: "done", paidImageCostMicroUsd: 0, transparencyKey: preview.key, transparencyStatus: "ready" },
+      // İşaretsiz öğe resmi olmasa da sayfayı durdurmaz.
+      { index: 1, idempotencyKey: "b", status: "failed", paidImageCostMicroUsd: 0 },
+    ];
+    for (const index of excluded) state.items[index]!.excluded = true;
+    state.approved.review = "approved";
+    return { store, state };
+  }
+
+  it("yalnız seçilen öğeler sayfaya girer", async () => {
+    const { store, state } = await chosen([1]);
+    await createGameAssetAtlas(store, state);
+    const manifest = JSON.parse(new TextDecoder().decode((await store.get(String(state.input.atlasManifestKey)))!)) as { frames: Record<string, unknown> };
+    expect(Object.keys(manifest.frames)).toEqual(["altın"]);
+  });
+
+  it("hiç öğe seçilmediyse söyler", async () => {
+    const { store, state } = await chosen([0, 1]);
+    await expect(createGameAssetAtlas(store, state)).rejects.toMatchObject({ text: { key: "err.gameAsset.noneSelected" } });
   });
 });

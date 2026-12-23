@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GalleryItem, GalleryMedia } from "../src/gallery.ts";
+import { GALLERY_UPLOAD_STAGE, GalleryItem, GalleryMedia, isUploadItem } from "../src/gallery.ts";
 import { WORK_KINDS, WORK_KINDS_BY_ID, WORK_KINDS_REGISTRY } from "../src/work-kinds.ts";
 
 describe("work kind and gallery contracts", () => {
@@ -25,5 +25,11 @@ describe("work kind and gallery contracts", () => {
     expect(GalleryItem.parse(item)).toEqual(item);
     expect(() => GalleryItem.parse({ ...item, key: "assets/unsafe.png" })).toThrow();
     expect(() => GalleryItem.parse({ ...item, source: { ...item.source, kind: "invalid" } })).toThrow();
+  });
+
+  it("yüklenen resmi aşama adından tanır", () => {
+    const source = { kind: "photo" as const, projectId: "p1", workId: "upload-1" };
+    expect(isUploadItem({ source: { ...source, stage: GALLERY_UPLOAD_STAGE } })).toBe(true);
+    expect(isUploadItem({ source: { ...source, stage: "generate" } })).toBe(false);
   });
 });

@@ -1,4 +1,6 @@
+import { CostApproval } from "./cost.ts";
 import { z } from "zod";
+import { isMsg, type Msg } from "./messages/index.ts";
 import { AgentModelOverrides } from "./models.ts";
 
 const CharacterId = z.string().regex(/^[a-z0-9][a-z0-9-]*$/);
@@ -52,16 +54,50 @@ export type CharacterUpdate = z.input<typeof CharacterUpdate>;
 
 const IdentityItem = z.object({ id: z.string().min(1), label: z.string().min(1), itemId: z.string().min(1) });
 
+/** Kartın yön kutuları; eski `side` görünüşü `right` kutusunda durur. */
+export const CARD_DIRECTIONS = ["front", "right", "left", "back"] as const;
+/** Denetimin bir görünümde bulduğu kusur türleri (modelin döndürebildikleri). */
+export const VIEW_ISSUE_CODES = ["no_face", "wrong_person", "cut_off", "wrong_view"] as const;
+/** Karttaki kusur kodları: model kodu, ya da kodsuz düşük puan için `low_score` (kod yazar, model döndürmez). */
+export const CARD_ISSUE_CODES = [...VIEW_ISSUE_CODES, "low_score"] as const;
+const CUSTOM_SLOT = /^custom-\d+$/;
+
+const CardSlot = z.object({
+  /** front | right | left | back | expression-N | pose-N | custom-N */
+  slotId: z.string().min(1),
+  group: z.enum(["direction", "expression", "pose", "custom"]),
+  label: z.string().min(1),
+  description: z.string().optional(),
+  itemId: z.string().min(1),
+  issues: z.array(z.object({ code: z.enum(CARD_ISSUE_CODES), text: z.custom<Msg>(isMsg) })).optional(),
+  /** Kusuruna rağmen kullanıcının kabul ettiği an; kabul edilmeyen kusurlu görünüm referans olmaz. */
+  acceptedAt: z.string().datetime().optional(),
+  score: z.number().optional(),
+});
+export type CharacterCardSlot = z.infer<typeof CardSlot>;
+
 export const CharacterIdentityCard = z.object({
   id: z.string().min(1),
   characterId: CharacterId,
   views: z.object({ front: z.string().min(1).optional(), side: z.string().min(1).optional(), back: z.string().min(1).optional() }),
   expressions: z.array(IdentityItem).max(4),
   poses: z.array(IdentityItem).max(4),
+  /** Yalnız eski on bir görsel tamamsa "ready" (eski kod için); onayın kaynağı `approvedAt`. */
   status: z.enum(["draft", "ready"]),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
+  /** Bütün görünümler; varsa okuyucular eski alanlar yerine bunu kullanır (`character-card.ts`). */
+  slots: z.array(CardSlot).optional(),
+  approvedAt: z.string().datetime().optional(),
 }).superRefine((card, ctx) => {
+  const slots = card.slots ?? [];
+  const issue = (message: string) => ctx.addIssue({ code: "custom", path: ["slots"], message });
+  if (new Set(slots.map((s) => s.slotId)).size !== slots.length) issue("Duplicate slot id");
+  if (slots.some((s) => s.group === "direction" && !(CARD_DIRECTIONS as readonly string[]).includes(s.slotId))) issue("Unknown direction");
+  if (slots.some((s) => s.group === "custom" && !CUSTOM_SLOT.test(s.slotId))) issue("Custom slots are named custom-<n>");
+  for (const group of ["expression", "pose"] as const) {
+    if (slots.filter((s) => s.group === group).length > 4) issue(`At most four ${group} slots`);
+  }
   if (card.status !== "ready") return;
   for (const view of ["front", "side", "back"] as const) {
     if (!card.views[view]) ctx.addIssue({ code: "custom", path: ["views", view], message: `Missing ${view} view` });
@@ -71,11 +107,54 @@ export const CharacterIdentityCard = z.object({
 });
 export type CharacterIdentityCard = z.infer<typeof CharacterIdentityCard>;
 
+/** Karakter işinin seçmeli akışındaki sınırlar (§7.4). */
+export const CHARACTER_SLOT_LIMITS = { custom: 6, label: 40, description: 200, note: 300 } as const;
+/** Kartın çizilebilen kutuları: dört yön, dört ifade, dört poz ve en çok altı özel görünüm. */
+export const CHARACTER_SLOT_ID = /^(front|right|left|back|expression-[1-4]|pose-[1-4]|custom-[1-6])$/;
+const SlotId = z.string().regex(CHARACTER_SLOT_ID);
+const SlotNote = z.string().trim().max(CHARACTER_SLOT_LIMITS.note);
+
+/** Kullanıcının yazdığı özel görünüm (çizilmeden önce iş girdisinde durur). */
+export const CustomSlotSpec = z.object({
+  slotId: z.string().regex(/^custom-[1-6]$/),
+  label: z.string().trim().min(1).max(CHARACTER_SLOT_LIMITS.label),
+  description: z.string().trim().max(CHARACTER_SLOT_LIMITS.description).optional(),
+});
+export type CustomSlotSpec = z.infer<typeof CustomSlotSpec>;
+
 export const CharacterWorkInput = z.object({
   characterId: CharacterId,
-  budgetUsd: z.number().finite().positive(),
+  /**
+   * Seçmeli akış: verilirse iş `main` (aday seç), `views` (kutuları seç) ve `review` (onayla) duraklarında bekler ve yalnız
+   * istenen kutuları çizer. Verilmezse (eski CLI, MCP, eski iş) bugünkü gibi durmadan on bir görselin tamamı çizilir.
+   */
+  slots: z.array(SlotId).max(18).optional(),
+  /** Ana resim adayları (galeri kimlikleri); iş yazar. */
+  mainCandidates: z.array(z.string().min(1)).optional(),
+  /** Ana resim (önden görünüm). Açılışta verilirse aday çizilmez: o görsel önden görünüm olur. */
+  mainItemId: z.string().min(1).optional(),
+  /** Kaç aday olmalı: `redraw-main` iki artırır; iş yazar. */
+  mainTarget: z.number().int().min(0).optional(),
+  mainNote: SlotNote.optional(),
+  customSlots: z.array(CustomSlotSpec).max(CHARACTER_SLOT_LIMITS.custom).optional(),
+  /** Yeniden çizilecek kutular ve notları; çizilince silinir. */
+  redraw: z.record(z.string(), z.object({ note: SlotNote.optional() })).optional(),
+  /** Kutunun kaçıncı yeniden çizimi (galeri etiketi ve önbellek için). */
+  slotRounds: z.record(z.string(), z.number().int().min(0)).optional(),
+  /** Kutusuz işin kusurla kapattığı yuvalar: devamda yeniden çizilmez (yeni iş çizer). İş yazar. */
+  settledSlots: z.array(z.string()).optional(),
+  /** Fotoğrafta birden çok kişi çıktı: kullanıcının yazdığı tarif, kişiyi seçmek için benzerlik ajanına gider. */
+  describe: z.literal("pending").optional(),
+  budgetUsd: z.number().finite().positive().optional(),
+  /** Görünümler bu stille çizilir (karakterin `artStyle` alanı yoksa paketin stil cümlesi). Verilmezse eski istem. */
+  stylePackId: z.string().trim().min(1).optional(),
+  customStyleId: z.string().min(1).optional(),
   tier: z.enum(["economy", "standard", "premium"]).default("economy"),
   providerId: z.string().optional(),
+  /** Sınır yazılmadıysa kullanıcının verdiği harcama onayı. */
+  costApproval: CostApproval.optional(),
+  /** "Olmazsa denenecek": doluysa görevin sırası yerine geçer. */
+  fallbackProviderIds: z.array(z.string().min(1)).max(8).optional(),
   agentModels: AgentModelOverrides.optional(),
 });
 export type CharacterWorkInput = z.infer<typeof CharacterWorkInput>;

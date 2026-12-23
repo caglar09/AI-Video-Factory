@@ -9,6 +9,9 @@ import { FsAssetStore } from "@ys/storage";
 import { PhotoWorkModule } from "../src/photo.ts";
 import { addGalleryItem, listGallery, ProjectRepo, runWork, type WorkState } from "../src/works.ts";
 import { CharacterRepository } from "../src/characters.ts";
+import { putSlotCard } from "./card-fixtures.ts";
+import { paperPosterRecipe } from "@ys/core";
+import { saveCustomStyle } from "../src/custom-styles.ts";
 
 const improveAgent = vi.hoisted(() => vi.fn(async (prompt: string, _deps?: unknown, hooks?: { signal?: AbortSignal; onResult?: (result: unknown) => void | Promise<void> }) => {
   await hooks?.onResult?.({ data: { prompt: `AI: ${prompt}` }, name: "art-director", model: "fake:cheap", costUsd: 0.02, durationMs: 5 });
@@ -56,12 +59,27 @@ function fakeGateway(s: FsAssetStore) {
   const generate = vi.fn(async () => {
     const key = `assets/fake/${output++}.png`;
     await s.put(key, new Uint8Array([output]));
-    return { providerId: "fake:image", costMicros: 10, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    return { providerId: "fake:image", costMicros: 0, priceKnown: false as const, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
   });
   return { generate } as unknown as Pick<MediaGateway, "generate"> & { generate: ReturnType<typeof vi.fn> };
 }
 
 describe("photo work module", () => {
+  it("uses the saved custom style in the photo prompt and rejects a missing style", async () => {
+    const s = store();
+    const saved = await saveCustomStyle(s, paperPosterRecipe());
+    const gateway = fakeGateway(s);
+    const work = await workFor(s, { prompt: "A kite", customStyleId: saved.id });
+    await runWork(s, work, PhotoWorkModule({ store: s, gateway }));
+    expect(gateway.generate.mock.calls[0]![0].prompt).toContain(saved.recipe.promptPrefix);
+    expect(gateway.generate.mock.calls[0]![0].prompt).toContain(`Palette: ${saved.recipe.palette.join(", ")}. Line style: ${saved.recipe.lineStyle}.`);
+    // Sıkı bağlılıkta tarifin yasakları da gider.
+    expect(gateway.generate.mock.calls[0]![0].negativePrompt).toBeUndefined();
+    await runWork(s, await workFor(s, { prompt: "A boat", customStyleId: saved.id, styleLock: true }), PhotoWorkModule({ store: s, gateway }));
+    expect(gateway.generate.mock.calls.at(-1)![0].negativePrompt).toBe(saved.recipe.negativeRules.join(", "));
+    const missing = await workFor(s, { prompt: "A kite", customStyleId: "0".repeat(32) });
+    await expect(runWork(s, missing, PhotoWorkModule({ store: s, gateway }))).rejects.toThrow();
+  });
   it("sends a single t2i request through the gateway and writes a gallery item", async () => {
     const s = store();
     const gateway = fakeGateway(s);
@@ -217,7 +235,7 @@ describe("photo work module", () => {
     gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
   });
 
-  it("accepts legacy photo jobs without a budget but refuses generation before any paid call", async () => {
+  it("passes no cap for legacy photo jobs without a budget, so the gateway asks before any paid call", async () => {
     const s = store();
     const gateway = fakeGateway(s);
     const work = await workFor(s, { prompt: "Legacy portrait" });
@@ -225,8 +243,10 @@ describe("photo work module", () => {
     work.input.resolvedPrompts = ["Legacy portrait"];
     await new ProjectRepo(s).saveWork(work);
 
-    await expect(runWork(s, work, PhotoWorkModule({ store: s, gateway }), { only: "generate" })).rejects.toThrow("bütçe tavanı girin");
-    expect(gateway.generate).not.toHaveBeenCalled();
+    await runWork(s, work, PhotoWorkModule({ store: s, gateway }), { only: "generate" });
+    const run = vi.mocked(gateway.generate).mock.calls[0]![1];
+    expect(run.budgetCapMicros).toBeUndefined();
+    expect(run.approvalCapMicros).toBeUndefined();
   });
 
   it("continues generation when scoring a persisted candidate does not pass", async () => {
@@ -248,7 +268,7 @@ describe("photo work module", () => {
     gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
   });
 
-  it("requires a ready card, resolves each referenced gallery item, skips passed persisted outputs and honors abort", async () => {
+  it("requires a front view, resolves each referenced gallery item, skips passed persisted outputs and honors abort", async () => {
     const s = store();
     const project = await new ProjectRepo(s).create("Card requirements");
     const character = await readyCharacter(s, project.id);
@@ -257,7 +277,11 @@ describe("photo work module", () => {
     const noCardCharacter = await new CharacterRepository(s).create({ name: "Ari", description: "Green hat" });
     const noCard = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Ari", characterId: noCardCharacter.id, budgetUsd: 1 }));
     await runWork(s, noCard, module, { until: "prompt" });
-    await expect(runWork(s, noCard, module, { only: "generate" })).rejects.toThrow("hazır gerçekçi görünümü yok");
+    await expect(runWork(s, noCard, module, { only: "generate" })).rejects.toThrow("Ari karakterinin gerçekçi görünümünde kullanılabilir bir ön görünüş yok");
+
+    const ghost = await new ProjectRepo(s).createWork(project.id, "photo", PhotoWorkInput.parse({ prompt: "Ghost", characterId: "ghost", budgetUsd: 1 }));
+    await runWork(s, ghost, module, { until: "prompt" });
+    await expect(runWork(s, ghost, module, { only: "generate" })).rejects.toThrow("ghost");
 
     const characters = new CharacterRepository(s);
     const card = await characters.getIdentityCard(character.id);
@@ -433,5 +457,28 @@ describe("photo work module", () => {
     expect(gateCalls).toBeGreaterThanOrEqual(4);
     await expect(PhotoWorkModule({ store: s, gateway }).stages.review!(work, { signal: undefined })).rejects.toThrow("kalite kapısını geçemedi");
     gateImage.mockImplementation(async () => ({ data: { recognizable: 8, fidelity: 8, limbs: null, defects: [] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 }));
+  });
+});
+
+describe("eksik ve kusurlu kartla fotoğraf", () => {
+  const sent = async (specs: Parameters<typeof putSlotCard>[2]) => {
+    const s = store();
+    const { id, ids } = await putSlotCard(s, "Mina", specs);
+    const work = await workFor(s, PhotoWorkInput.parse({ prompt: "Mina", characterIds: [id], budgetUsd: 1 }));
+    const gateway = fakeGateway(s);
+    await runWork(s, work, PhotoWorkModule({ store: s, gateway }), {});
+    const bytes = async (key: string) => [...(await s.get(key))!];
+    const gallery = new Map((await listGallery(s)).map((item) => [item.id, item]));
+    const expected = async (...slots: string[]) => Promise.all(slots.map((slot) => bytes(gallery.get(ids[slot]!)!.key)));
+    const refs = (gateway.generate.mock.calls as unknown as [{ refs: { bytes: Uint8Array }[] }][])[0]![0].refs.map((r) => [...r.bytes]);
+    return { refs, expected };
+  };
+  it("yalnız önden görünümlü, onaysız kartla iş çalışır ve yalnız ön görünüş gider", async () => {
+    const { refs, expected } = await sent([{ id: "front", color: "#c33" }]);
+    expect(refs).toEqual(await expected("front"));
+  });
+  it("kusurlu görünüm referans olmaz; sağ yoksa sol gider", async () => {
+    const { refs, expected } = await sent([{ id: "front", color: "#c33" }, { id: "right", color: "#3c3", flawed: true }, { id: "left", color: "#33c" }, { id: "back", color: "#cc3", flawed: true }]);
+    expect(refs).toEqual(await expected("front", "left"));
   });
 });

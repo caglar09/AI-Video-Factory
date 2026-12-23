@@ -1,3 +1,4 @@
+import { videoHref } from "../../../lib/routes";
 import type { MessageLocale } from "@ys/core/messages";
 import { groupCosts, unitText, type CostGroup } from "@ys/media-gateway";
 import Link from "next/link";
@@ -6,6 +7,7 @@ import type { Formatters, MessageKey, Translate } from "../../../lib/i18n";
 import { getI18n } from "../../../lib/locale";
 import { ledgerEntries, repo } from "../../../lib/server";
 import { quantityText } from "../../../lib/text";
+import { spentText, unpricedOf } from "../../../lib/limit.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -30,25 +32,26 @@ export default async function SettingsCostsPage() {
     .filter((e) => e.render && e.input.topic !== "render demo")
     .map((e) => {
       const sec = e.voiceSec;
-      return { sec, usd: (byEpisode.get(e.id)?.micros ?? 0) / 1_000_000 };
+      return { sec, usd: (byEpisode.get(e.id)?.micros ?? 0) / 1_000_000, unpriced: byEpisode.get(e.id)?.unpriced ?? 0 };
     })
     .filter((f) => f.sec > 0);
   const finishedSec = finished.reduce((n, f) => n + f.sec, 0);
   const finishedUsd = finished.reduce((n, f) => n + f.usd, 0);
+  const finishedUnpriced = unpricedOf(finished);
 
   return (
     <div className="grid gap-6">
       <h1 className="text-2xl font-semibold">{t("costs.title")}</h1>
 
       <div className="grid gap-3 sm:grid-cols-4">
-        <Tile label={t("costs.total")} value={usd(total ? dollars(total) : 0)} />
+        <Tile label={t("costs.total")} value={spentText(t, usd, total ? dollars(total) : 0, total?.unpriced)} />
         <Tile
           label={t("costs.paidCalls")}
           value={number(total?.calls ?? 0)}
           sub={t("costs.cacheFail", { cache: number(total?.cacheHits ?? 0), fail: number(total?.failures ?? 0) })}
         />
         <Tile label={t("costs.finished")} value={duration(finishedSec)} sub={t("costs.episodes", { n: finished.length })} />
-        <Tile label={t("costs.perMinute")} value={finishedSec > 0 ? usd(finishedUsd / (finishedSec / 60)) : "—"} />
+        <Tile label={t("costs.perMinute")} value={finishedSec > 0 ? spentText(t, usd, finishedUsd / (finishedSec / 60), finishedUnpriced) : "—"} />
       </div>
 
       <Section title={t("costs.byProvider")}>
@@ -60,7 +63,7 @@ export default async function SettingsCostsPage() {
       </Section>
 
       <Section title={t("costs.byEpisode")}>
-        <table className="w-full text-sm">
+        <table className="kit-cards w-full text-sm">
           <thead className="text-left text-xs text-muted uppercase">
             <tr className="border-b border-line">
               <th className="py-2 pr-3 font-medium">{t("costs.col.episode")}</th>
@@ -79,15 +82,15 @@ export default async function SettingsCostsPage() {
                 return (
                   <tr key={e.id} className="border-b border-line/50">
                     <td className="py-2 pr-3">
-                      <Link href={`/episodes/${e.id}`} className="hover:text-accent">
+                      <Link href={videoHref(e.id)} className="hover:text-accent">
                         {e.title ?? e.input.topic}
                       </Link>
                       {e.render && <span className="ml-2 text-xs text-ok">{t("costs.videoReady")}</span>}
                     </td>
-                    <td className="py-2 pr-3 text-right text-muted">{g.calls}</td>
-                    <td className="py-2 pr-3 text-right text-muted">{sec > 0 ? duration(sec) : "—"}</td>
-                    <td className="py-2 pr-3 text-right">{usd(dollars(g))}</td>
-                    <td className="py-2 text-right">{e.render && sec > 0 ? usd(dollars(g) / (sec / 60)) : "—"}</td>
+                    <td data-label={t("costs.col.calls")} className="py-2 pr-3 text-right text-muted">{g.calls}</td>
+                    <td data-label={t("costs.col.video")} className="py-2 pr-3 text-right text-muted">{sec > 0 ? duration(sec) : "—"}</td>
+                    <td data-label={t("costs.col.cost")} className="py-2 pr-3 text-right">{spentText(t, usd, dollars(g), g.unpriced)}</td>
+                    <td data-label={t("costs.col.perMin")} className="py-2 text-right">{e.render && sec > 0 ? spentText(t, usd, dollars(g) / (sec / 60), g.unpriced) : "—"}</td>
                   </tr>
                 );
               })}
@@ -141,7 +144,7 @@ function GroupTable({
   if (groups.length === 0) return <p className="text-sm text-muted">{t("costs.empty")}</p>;
   const max = Math.max(...groups.map((g) => g.micros), 1);
   return (
-    <table className="w-full text-sm">
+    <table className="kit-cards w-full text-sm">
       <thead className="text-left text-xs text-muted uppercase">
         <tr className="border-b border-line">
           <th className="py-2 pr-3 font-medium">{keyLabel}</th>
@@ -151,7 +154,8 @@ function GroupTable({
           {units && <th className="py-2 pr-3 text-right font-medium">{t("costs.col.units")}</th>}
           <th className="py-2 pr-3 text-right font-medium">{t("costs.col.avg")}</th>
           <th className="py-2 pr-3 text-right font-medium">{t("costs.col.cost")}</th>
-          <th className="w-32 py-2 font-medium" />
+          {/* Oran çubuğu sütununun başlığı yok: boş <th> ekran okuyucuda adsız sütun olur. */}
+          <td className="w-32 py-2" />
         </tr>
       </thead>
       <tbody>
@@ -159,12 +163,12 @@ function GroupTable({
           return (
             <tr key={g.key} className="border-b border-line/50">
               <td className="py-2 pr-3">{g.key}</td>
-              <td className="py-2 pr-3 text-right text-muted">{g.calls}</td>
-              <td className="py-2 pr-3 text-right text-muted">{g.cacheHits || "—"}</td>
-              <td className={`py-2 pr-3 text-right ${g.failures ? "text-bad" : "text-muted"}`}>{g.failures || "—"}</td>
-              {units && <td className="py-2 pr-3 text-right text-muted">{g.units ? quantityText(locale, g.units, unitText(g.unitLabel ?? ""), number) : "—"}</td>}
-              <td className="py-2 pr-3 text-right text-muted">{g.calls > 0 && g.durationMs > 0 ? duration(g.durationMs / g.calls / 1000) : "—"}</td>
-              <td className="py-2 pr-3 text-right">{usd(dollars(g))}</td>
+              <td data-label={t("costs.col.paid")} className="py-2 pr-3 text-right text-muted">{g.calls}</td>
+              <td data-label={t("costs.col.cache")} className="py-2 pr-3 text-right text-muted">{g.cacheHits || "—"}</td>
+              <td data-label={t("costs.col.fail")} className={`py-2 pr-3 text-right ${g.failures ? "text-bad" : "text-muted"}`}>{g.failures || "—"}</td>
+              {units && <td data-label={t("costs.col.units")} className="py-2 pr-3 text-right text-muted">{g.units ? quantityText(locale, g.units, unitText(g.unitLabel ?? ""), number) : "—"}</td>}
+              <td data-label={t("costs.col.avg")} className="py-2 pr-3 text-right text-muted">{g.calls > 0 && g.durationMs > 0 ? duration(g.durationMs / g.calls / 1000) : "—"}</td>
+              <td data-label={t("costs.col.cost")} className="py-2 pr-3 text-right">{spentText(t, usd, dollars(g), g.unpriced)}</td>
               <td className="py-2">
                 <div className="h-1.5 overflow-hidden rounded-full bg-panel-2">
                   <div className="h-full bg-accent" style={{ width: `${(g.micros / max) * 100}%` }} />

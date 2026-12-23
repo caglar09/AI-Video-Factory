@@ -1,0 +1,296 @@
+{
+  "aciklama": "Ekran → tasarım HTML'i, uygulama adresi ve parçalar. Uygulamada aynı parça data-part=\"<ad>\" ile işaretlenir. scripts/ui-compare.mjs okur. ignore: karşılaştırılmayan ölçüler; relativeTo: yeri o parçanın sol üst köşesinden ölç; click: uygulamada ölçmeden önce basılacak öğe; tolerance: parçaya özel pay (px).",
+  "tolerance": 4,
+  "screens": {
+    "01": {
+      "name": "Stüdyo, ilk açılış",
+      "html": "01-studyo-ilk-acilis.html",
+      "path": "/",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "arac-rayi", "selector": "nav[aria-label=\"Araçlar\"]" },
+        { "name": "proje-secici", "selector": "main button[aria-haspopup=\"listbox\"]" },
+        { "name": "baslik", "selector": "main h1" },
+        { "name": "ornek-kartlari", "selector": "main > div:nth-child(2) > div:nth-child(2)" }
+      ]
+    },
+    "02": {
+      "name": "Stüdyo, işler sürerken",
+      "html": "02-studyo-calisirken.html",
+      "path": "/?tool=photo&project=ornek-evliya",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "arac-rayi", "selector": "nav[aria-label=\"Araçlar\"]" },
+        { "name": "arac-paneli", "selector": "section[aria-label=\"Fotoğraf aracı\"]" },
+        { "name": "tarif", "selector": "#tarif" },
+        { "name": "proje-secici", "selector": "main button[aria-haspopup=\"listbox\"]" },
+        { "name": "is-suzgeci", "selector": "main > div:nth-child(1) > div:last-child" },
+        { "name": "is-kartlari", "selector": "main > div:nth-child(2)" },
+        { "name": "is-karti", "selector": "main article" }
+      ]
+    },
+    "03": {
+      "name": "Sonuç",
+      "html": "03-sonuc.html",
+      "path": "/library/00000002-0000-4000-8000-000000000001",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "sonuc-resmi", "selector": "header + div > div" },
+        { "name": "yan-panel", "selector": "aside" },
+        { "name": "baslik", "selector": "aside h1" },
+        { "name": "videoda-kullan", "selector": "aside > div:nth-child(2)" }
+      ]
+    },
+    "04-character": {
+      "name": "Araç paneli: Karakter kur",
+      "html": "04-arac-panelleri.html",
+      "designWidth": 2080,
+      "path": "/?tool=character",
+      "parts": [
+        { "name": "arac-paneli", "selector": "section[aria-label=\"Karakter kur\"]", "ignore": [ "x", "y", "height" ] },
+        { "name": "panel-basligi", "selector": "section[aria-label=\"Karakter kur\"] h2", "relativeTo": "arac-paneli" },
+        { "name": "panel-alanlari", "selector": "section[aria-label=\"Karakter kur\"] > div:first-child", "relativeTo": "arac-paneli", "ignore": [ "height" ] },
+        { "name": "panel-alti", "selector": "section[aria-label=\"Karakter kur\"] > div:last-child", "relativeTo": "arac-paneli", "ignore": [ "y" ] }
+      ]
+    },
+    "04-game-asset": {
+      "name": "Araç paneli: Oyun varlığı üret",
+      "html": "04-arac-panelleri.html",
+      "designWidth": 2080,
+      "path": "/?tool=game-asset",
+      "parts": [
+        { "name": "arac-paneli", "selector": "section[aria-label=\"Oyun varlığı üret\"]", "ignore": [ "x", "y", "height" ] },
+        { "name": "panel-basligi", "selector": "section[aria-label=\"Oyun varlığı üret\"] h2", "relativeTo": "arac-paneli" },
+        { "name": "panel-alanlari", "selector": "section[aria-label=\"Oyun varlığı üret\"] > div:first-child", "relativeTo": "arac-paneli", "ignore": [ "height" ] },
+        { "name": "panel-alti", "selector": "section[aria-label=\"Oyun varlığı üret\"] > div:last-child", "relativeTo": "arac-paneli", "ignore": [ "y" ] }
+      ]
+    },
+    "04-model3d": {
+      "name": "Araç paneli: 3D model yap",
+      "html": "04-arac-panelleri.html",
+      "designWidth": 2080,
+      "path": "/?tool=model3d",
+      "parts": [
+        { "name": "arac-paneli", "selector": "section[aria-label=\"3D model yap\"]", "ignore": [ "x", "y", "height" ] },
+        { "name": "panel-basligi", "selector": "section[aria-label=\"3D model yap\"] h2", "relativeTo": "arac-paneli" },
+        { "name": "panel-alanlari", "selector": "section[aria-label=\"3D model yap\"] > div:first-child", "relativeTo": "arac-paneli", "ignore": [ "height" ] },
+        { "name": "panel-alti", "selector": "section[aria-label=\"3D model yap\"] > div:last-child", "relativeTo": "arac-paneli", "ignore": [ "y" ] }
+      ]
+    },
+    "04-photo": {
+      "name": "Araç paneli: Fotoğraf üret",
+      "html": "04-arac-panelleri.html",
+      "designWidth": 2080,
+      "path": "/?tool=photo",
+      "parts": [
+        { "name": "arac-paneli", "selector": "section[aria-label=\"Fotoğraf üret\"]", "ignore": [ "x", "y", "height" ] },
+        { "name": "panel-basligi", "selector": "section[aria-label=\"Fotoğraf üret\"] h2", "relativeTo": "arac-paneli" },
+        { "name": "panel-alanlari", "selector": "section[aria-label=\"Fotoğraf üret\"] > div:first-child", "relativeTo": "arac-paneli", "ignore": [ "height" ] },
+        { "name": "panel-alti", "selector": "section[aria-label=\"Fotoğraf üret\"] > div:last-child", "relativeTo": "arac-paneli", "ignore": [ "y" ] }
+      ]
+    },
+    "04-video": {
+      "name": "Araç paneli: Video yap",
+      "html": "04-arac-panelleri.html",
+      "designWidth": 2080,
+      "path": "/?tool=video",
+      "parts": [
+        { "name": "arac-paneli", "selector": "section[aria-label=\"Video yap\"]", "ignore": [ "x", "y", "height" ] },
+        { "name": "panel-basligi", "selector": "section[aria-label=\"Video yap\"] h2", "relativeTo": "arac-paneli" },
+        { "name": "panel-alanlari", "selector": "section[aria-label=\"Video yap\"] > div:first-child", "relativeTo": "arac-paneli", "ignore": [ "height" ] },
+        { "name": "panel-alti", "selector": "section[aria-label=\"Video yap\"] > div:last-child", "relativeTo": "arac-paneli", "ignore": [ "y" ] }
+      ]
+    },
+    "05": {
+      "name": "Karakterler",
+      "html": "05-karakterler.html",
+      "path": "/characters",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "baslik", "selector": "main h1" },
+        { "name": "arama", "selector": "main input[type=\"search\"]" },
+        { "name": "karakter-kartlari", "selector": "main > div:nth-child(2)" },
+        { "name": "karakter-karti", "selector": "main > div:nth-child(2) > div:nth-child(1)" }
+      ]
+    },
+    "06": {
+      "name": "Karakter kur",
+      "html": "06-karakter-kur.html",
+      "path": "/characters/ornek-karakter-evliya/build",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "adim-cizgisi", "selector": "div[aria-label=\"Adımlar\"]" },
+        { "name": "ana-resim", "selector": "main > div:nth-child(1)" },
+        { "name": "gorunum-secimi", "selector": "main > div:nth-child(2)" }
+      ]
+    },
+    "07": {
+      "name": "Karakter, görünüm onayı",
+      "html": "07-karakter-onay.html",
+      "path": "/characters/ornek-karakter-mira",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "adim-cizgisi", "selector": "div[aria-label=\"Adımlar\"]" },
+        { "name": "karakter-ozeti", "selector": "main > div:nth-child(1)" },
+        { "name": "gorunumler", "selector": "main > div:nth-child(2)" }
+      ]
+    },
+    "08": {
+      "name": "Video, senaryo",
+      "html": "08-video-senaryo.html",
+      "path": "/videos/ornek-evliyanin-ruyasi/script",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "durak-cizgisi", "selector": "nav[aria-label=\"Video durakları\"]" },
+        { "name": "ayrinti-baglantisi", "selector": "nav[aria-label=\"Video durakları\"] + a" },
+        { "name": "icerik", "selector": "main > div:nth-child(1)" },
+        { "name": "yan-panel", "selector": "main > aside" },
+        { "name": "sahne-metni", "selector": "#sahne0" }
+      ]
+    },
+    "09": {
+      "name": "Video, kadro",
+      "html": "09-video-kadro.html",
+      "path": "/videos/ornek-gokyuzu-neden-mor-degil/cast",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "durak-cizgisi", "selector": "nav[aria-label=\"Video durakları\"]" },
+        { "name": "ayrinti-baglantisi", "selector": "nav[aria-label=\"Video durakları\"] + a" },
+        { "name": "icerik", "selector": "main > div:nth-child(1)" },
+        { "name": "yan-panel", "selector": "main > aside" },
+        { "name": "kadro-kartlari", "selector": "main > div:nth-child(1) > div:nth-child(2)" }
+      ]
+    },
+    "10": {
+      "name": "Video, önizleme",
+      "html": "10-video-onizleme.html",
+      "path": "/videos/ornek-gokyuzu-neden-mor-degil/preview",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "durak-cizgisi", "selector": "nav[aria-label=\"Video durakları\"]" },
+        { "name": "ayrinti-baglantisi", "selector": "nav[aria-label=\"Video durakları\"] + a" },
+        { "name": "icerik", "selector": "main > div:nth-child(1)" },
+        { "name": "yan-panel", "selector": "main > aside" },
+        { "name": "oynatici", "selector": "main > div:nth-child(1) > div:nth-child(1)" },
+        { "name": "cekim-seridi", "selector": "main > div:nth-child(1) > div:nth-child(2)" }
+      ]
+    },
+    "11": {
+      "name": "Video, bitti",
+      "html": "11-video-bitti.html",
+      "path": "/videos/ornek-gokyuzu-neden-mor-degil/done",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "durak-cizgisi", "selector": "nav[aria-label=\"Video durakları\"]" },
+        { "name": "ayrinti-baglantisi", "selector": "nav[aria-label=\"Video durakları\"] + a" },
+        { "name": "icerik", "selector": "main > div:nth-child(1)" },
+        { "name": "yan-panel", "selector": "main > aside" },
+        { "name": "oynatici", "selector": "main > div:nth-child(1) > div:nth-child(1)" },
+        { "name": "youtube-metinleri", "selector": "main > div:nth-child(1) > div:nth-child(2)" }
+      ]
+    },
+    "12": {
+      "name": "Projeler",
+      "html": "12-projeler.html",
+      "path": "/projects",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "baslik", "selector": "main h1" },
+        { "name": "arama", "selector": "main input[type=\"search\"]" },
+        { "name": "kaldigin-yer", "selector": "main > div:nth-child(2)" },
+        { "name": "proje-kartlari", "selector": "main > div:nth-child(3)" }
+      ]
+    },
+    "13": {
+      "name": "Proje detayı",
+      "html": "13-proje-detayi.html",
+      "path": "/projects/ornek-evliya",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "baslik", "selector": "main h1" },
+        { "name": "bekleyenler", "selector": "main > div:nth-child(2) > div:nth-child(1) > div:nth-child(1)" },
+        { "name": "tur-sekmeleri", "selector": "main [role=\"tablist\"]" },
+        { "name": "yan-panel", "selector": "aside[aria-label=\"Projenin görünümü\"]" }
+      ]
+    },
+    "14": {
+      "name": "Stil penceresi",
+      "html": "14-stil-secici.html",
+      "path": "/projects/ornek-evliya",
+      "click": "[data-part=\"stili-degistir\"]",
+      "parts": [
+        { "name": "stil-penceresi", "selector": "[role=\"dialog\"]" },
+        { "name": "baslik", "selector": "[role=\"dialog\"] h1" },
+        { "name": "arama", "selector": "[role=\"dialog\"] input[type=\"search\"]" },
+        { "name": "stil-suzgeci", "selector": "[role=\"dialog\"] > div:nth-child(2)" },
+        { "name": "stil-kartlari", "selector": "[role=\"dialog\"] > div:nth-child(3)" }
+      ]
+    },
+    "15": {
+      "name": "Kütüphane",
+      "html": "15-kutuphane.html",
+      "path": "/library",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "baslik", "selector": "main h1" },
+        { "name": "arama", "selector": "main input[type=\"search\"]" },
+        { "name": "suzgec", "selector": "main > div:nth-child(2)" },
+        { "name": "secim-cubugu", "selector": "main > div:nth-child(3)" },
+        { "name": "cikti-kartlari", "selector": "main > div:nth-child(4)" }
+      ]
+    },
+    "16": {
+      "name": "İşler",
+      "html": "16-isler.html",
+      "path": "/jobs?job=00000001-0000-4000-8000-000000000005",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "sekmeler", "selector": "main [role=\"tablist\"]" },
+        { "name": "is-listesi", "selector": "main > div:nth-child(2) > div:nth-child(1)" },
+        { "name": "is-ayrintisi", "selector": "main > div:nth-child(2) > div:nth-child(2)" },
+        { "name": "deneme-tablosu", "selector": "table.deneme" }
+      ]
+    },
+    "17": {
+      "name": "Bağlantılar",
+      "html": "17-baglantilar.html",
+      "path": "/settings/connections",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "ayar-menusu", "selector": "nav[aria-label=\"Ayarlar\"]" },
+        { "name": "baslik", "selector": "main h1" },
+        { "name": "uyari", "selector": "main > div > div:nth-child(2)" },
+        { "name": "servis-listesi", "selector": "main > div > div:nth-child(3)" }
+      ]
+    },
+    "18": {
+      "name": "Görev modelleri",
+      "html": "18-gorev-modelleri.html",
+      "path": "/settings/models",
+      "parts": [
+        { "name": "ust-menu", "selector": "header" },
+        { "name": "ana-gezinme", "selector": "nav[aria-label=\"Ana gezinme\"]" },
+        { "name": "ayar-menusu", "selector": "nav[aria-label=\"Ayarlar\"]" },
+        { "name": "baslik", "selector": "main h1" },
+        { "name": "ucretli-yedek", "selector": "main [role=\"switch\"]" },
+        { "name": "gorev-grubu", "selector": "main > div > div:nth-child(3)" },
+        { "name": "gorev-tablosu", "selector": "table.gorev" }
+      ]
+    }
+  }
+}

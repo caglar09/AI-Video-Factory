@@ -1,55 +1,60 @@
 ---
 name: avf-video-review-and-fix
-description: Inspect, approve, repair, re-render and publish an AI Video Factory episode: the gates, the Shots review workspace, re-creating shots with a note, redrawing, switching captions/sfx/music/3D, replaying, outputs, deleting.
+description: Inspect, approve, repair, re-render and publish an AI Video Factory episode: the gates, the preview screen with its list of weak shots, re-creating shots with a note, redrawing, another picture for a shot, moving or still shots, switching captions/sfx/music/3D, replaying, outputs, deleting.
 ---
 
 # Review, fix and publish an episode
 
-Open `/episodes/<id>`. The **next-action panel** above the stage rail says what is waiting. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity.
+Open `/videos/<id>`: it goes to the current stop, and the card above it says what is running or waiting. The stops are Script, Cast, Preview and Done; *Details and log* holds cost, time and activity.
 
-## Script tab
-- Edit each scene's narration (editor per scene; *undo narration edit* exists). Toggle research sources; *Rewrite with sources* re-writes the script from collected claims (Claude usage, reopens approvals).
-- *Generate script* if none; *Script OK → Go to concept* approves; *Revoke approval* reopens.
+## Script stop
+- Edit each scene's narration (editor per scene; *Undo* takes back the last saved edit). Press a scene row for its *Source* card (paste a link, *Add*; a changed sentence turns it yellow); *Rewrite from sources* re-writes the script from them (Claude usage, reopens approvals).
+- *Write the script* if there is none; *Script is good, go to the cast* approves; *Reopen the script* takes the approval back while the cast is not approved.
 - Footage and film episodes show their own edit/treatment here (see `avf-footage-youtube-film`).
 
-## Cast & concept tab
-- Shows chosen candidate per character/place, quality-gate panel (recognisable x/10, fidelity x/10, limbs x/10, attempts, what a blind viewer saw, references, plan, defects).
-- Per drawing: *Use anyway* (accept a rejected one), *Reject and redraw* (optionally with a note for the illustrator, e.g. "horse on four legs, side view"), *Reuse character from library*. A human rejection draws a new derived key; the shared library is never overwritten.
-- Toggle *Reality check*; episode-level voice and motion can be changed here before approval.
-- *Generate new candidates*, *Generate test frames with selections* (raster).
-- *Concept OK → Produce the video* approves.
+## Cast stop (`/videos/<id>/cast`)
+One card per person, place and thing: picture, kind, scene and, if it did not pass the check, one plain sentence why. The side column has the approval card, the style, the look and motion settings.
+- A card that passed: *Change* (another candidate, or for a person a saved character) or *Redraw with a note* (only that one is drawn).
+- A card that failed the check: *Redraw* or *Use it anyway*; *What was it drawn from?* shows scores, references, attempts and defects. A missing candidate blocks approval and the card says what to do; warnings do not block it.
+- *Add something missing*: a person, place, thing or saved character. A name the script never mentions asks first. The director shows it in at least one shot, otherwise the Preview list says it is never seen.
+- *Look* (drawn ↔ realistic redraws the cast, asks first), *How should it move?* (*All*, *Key moments*, *None*) with a motion note (the card shows the clip cost as "at most"; the exact amount is asked later), *Try the motion* (one short clip), *Draw from real references* (drawn videos), *Back to the script*.
+- *Cast is good, make the video* approves and locks the settings. A human rejection draws a new derived key; the shared library is never overwritten.
 
-## Shots tab (the review workspace)
-- Shot cards with preview frames, scores, issues. Vector frames appear as soon as a shot's props are drawn.
-- **Viewing source**: Code preview (current timeline, no loudness pass), Main video, Short. Findings seek their own export; Short times are not mapped to the full episode.
-- Quality issue board: Open / Needs a fix / Reviewed / Accepted; previous/next unresolved; *Inspect issue*; *Select shot for correction* only prepares a selection and a note, nothing is queued.
-- Shot details: checklist with evidence (failures first), refs sent (`References`, one image per character vs character sheet), identity score, description, camera.
-- **Waiting banner**: "Waiting for your render approval". If scenes are below the 8 bar it lists them with worst frame score or unreviewed count; options: re-create them, or *Approve anyway and render*.
-- *Select weak shots* then *Re-create*: fixes in bulk with no note (the review findings go along automatically). Shift-click selects a range.
-- **Re-create with a note** (vector only; before or after render): write the change ("the map should show 1453 with Ottoman and Byzantine states highlighted"), press *Re-create*. The director re-plans only those scenes, sees the current frames, new props are drawn, re-planned scenes are reviewed once, only changed scenes re-render. A changed look needs a new prop id (the app handles it). Revokes preview approval.
-- *Redraw* (new seed) for selected frames in raster modes.
-- *Play without rendering*: browser playback of the whole timeline, free.
-- *Approve and render* starts the render job.
+## Preview stop (`/videos/<id>/preview`)
+The player, a shot strip under it (weak shots carry a warning mark) and, beside them, the list of things to look at, a note box for the selected shot and the approval card. Watching is free and makes no video file: the browser draws the timeline, without the final loudness pass. A paused frame matches the render and the player's length is the video's length. A rendered video plays on the Done stop.
 
-## Overview tab
-- Facts, player, *Download MP4*, subtitles, thumbnail, vertical Short, YouTube package (copy buttons), quality review (average score, weak frames, most common issues, lessons), script-doctor notes.
-- Switches on a rendered episode: **Subtitles in the video** (`set-captions`), **Sound effects** (`set-sfx`), **Music** (`set-music`), **3D scene** (`set-world`), vertical Short (`set-short`), *Render again*. Captions/sfx/music/Short re-render without new approval and cost nothing; the 3D switch reopens the timeline, render, Short and review, removes preview approval and needs a fresh approval.
-- Audit buttons: audit render, audit voice, compare style (free).
+- **The list** is one list, worst first: shots below the 8 bar or not reviewed, frame-check failures, staging and voice findings, research claims that need a source, checks of the finished file. Three rows show; *All, {n}* opens the rest; small findings sit behind *{n} more small notes*. A row click seeks the player; *Why?* opens the score (x/10), likeness (x/10), the reasons in plain words and what the shot was meant to show.
+- On a row: *Redraw this shot*, or *Leave it* (the row leaves the list; the approval bar and the scores do not change). A voice row has *Listen* and *Redo the voice*: it reads the scene again and fits the shot lengths to the new voice (plan, pictures and clips stay) and costs what a voice costs.
+- The speech check starts by itself the first time the screen opens (free).
+- **Note box** (*Note for shot {n}* → *Redraw this shot*). Drawing (vector) videos re-plan the whole scene with the note, so its other shots can change too; with no note and no findings the shot is only redrawn. Animated and realistic videos redraw that shot; the note is at most 300 characters.
+- **Use another picture** (below the note box): *Archive* (search, with source and licence), *My library* or *Upload* → *Use in this shot*. The picture is used as it is (no cost). *Put the old one back* removes it.
+- **Moving / Still** under each shot (animated and realistic only). Making a shot moving draws one clip; the price is on the button before you press it and above the approved amount it asks again. Making it still is free. A shot that shows a picture you chose cannot move.
+- **Approval**: *Good as it is, make the video* starts the render. *Fix {n} weak shots at once* redraws (or re-plans) the listed shots with their findings.
+
+The same actions outside the browser: MCP `episode_redraw` (`note` or `moving`), `episode_replan` (vector), `episode_approve`; CLI `pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3 [--note "…" | --moving on|off]`. *Leave it* and *Redo the voice* exist only in Studio.
+
+## Done stop (`/videos/<id>/done`)
+- Player with a *Video* / *Vertical Short* switch and *Download video*, *Vertical Short* (or *Make a Short*), *Cover image*, *Subtitles*, *Share text*. *Ready for YouTube* has copy buttons (title, description, tags, Short title) and chapter buttons that seek the player.
+- **Final check** (one line under the player): the finished file is measured by itself the first time the screen opens (free). Each finding is a time button that seeks. *Details* opens the full measurements (*Audit again*, report download), the style comparison (own style) and the quality issues. Averages, weak frames, lessons, script-doctor notes, times and sources are on **Details and log**.
+- **Small change**: captions, music, and for drawing videos sound effects and 3D scene. Flip any number, then *Apply changes* once: one job, one re-render. Captions/music/sfx re-render without new approval and cost nothing; the 3D switch reopens the timeline, render, Short and review and needs a new preview approval. A Short cannot be turned off here (CLI/API `set-short`).
+- *{n} shots did not come out moving* → *Try again* (draws those clips again; paid above the approved amount only after you approve).
+- **Narrator voice** does not change in a finished video: *Copy the video with a new voice* opens a new one with the same script and cast (the voice is paid work of the new video).
+- **What next?**: *New video with the same character* (video panel filled in, topic empty), a new episode of the series or *Make this a series*, and *Take a picture from the video* (saves the current frame to the Library, linked to the video and its second; free).
 
 ## Typical repair recipes
 
 | Problem | Fix |
 |---|---|
-| A drawing looks wrong or off-model | Cast & concept → Reject and redraw with a note, then re-run; for a rendered video use Shots re-create |
-| A shot is boring, empty or cut off | Shots → select shot → Re-create with a note about staging |
-| Narration wording or facts | Script tab edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
-| Wrong pronunciation | Pronunciation panel (pronunciation dictionary) then re-run voice |
-| Subtitles/music/sfx wrong | Overview switches; free re-render |
+| A drawing looks wrong or off-model | Cast stop → *Redraw with a note*; for a rendered video use the preview note box |
+| A shot is boring, empty or cut off | Preview stop → select the shot → note about staging → *Redraw this shot* |
+| Narration wording or facts | Script stop edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
+| Wrong pronunciation | Script stop: the *Reads as* line under the scene (or select the word, *Fix how it's read*), *Save*, then *Redo the voice* |
+| Subtitles/music/sfx wrong | Done stop → Small change → Apply; free re-render |
 | Render died midway | `episode run <id>` again: finished chunks resume |
 | Need another style | Create a new episode in the same series; do not mutate a rendered one |
 
 ## Delete
-Trash on an episode card or `episode_delete`: asks first, removes state, video, Short, thumbnail, srt, render cache, stills, sfx, music. Library drawings, shared asset cache and cost ledger stay. Refused while a job runs.
+*Delete* in a card's menu (Studio feed, Library, project page) or `episode_delete`: asks first, removes state, video, Short, thumbnail, srt, render cache, stills, sfx, music. Library drawings, shared asset cache and cost ledger stay. Refused while a job runs.
 
 ## Outputs on disk
 `.data/episodes/<id>/` has `<id>.mp4`, `<id>.short.mp4`, `<id>.jpg`, `<id>.srt`, `<id>.youtube.txt`.

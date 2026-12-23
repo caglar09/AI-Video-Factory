@@ -29,9 +29,10 @@ export function sanitizeFootageName(rawName: string): string {
   return rawName.replace(/[\\/]/g, "_").trim().slice(-120);
 }
 
-/** İzin verilen azami USD bütçe tavanını doğrular. */
-export function enforceMaxBudget(budget: number, maxBudgetUsd?: number): void {
-  if (maxBudgetUsd !== undefined && budget > maxBudgetUsd) {
+/** İzin verilen azami USD bütçe tavanını doğrular. Azami tanımlıysa (MCP) işin yazılı bir sınırı olmalıdır. */
+export function enforceMaxBudget(budget: number | undefined, maxBudgetUsd?: number): void {
+  if (maxBudgetUsd !== undefined && budget === undefined) throw new LocalizedError(msg("api.budget.required", { max: maxBudgetUsd }));
+  if (maxBudgetUsd !== undefined && budget! > maxBudgetUsd) {
     throw new LocalizedError(msg("api.budget.exceedsMax", { max: maxBudgetUsd }));
   }
 }

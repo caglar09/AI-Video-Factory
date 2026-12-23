@@ -13,7 +13,7 @@ import {
   EpisodeRepo,
   type SpawnFn,
 } from "@ys/pipeline/service";
-import { FsAssetStore, putJson } from "@ys/storage";
+import { FsAssetStore, getJson, putJson } from "@ys/storage";
 
 /** Sahte alt süreç: stdout/stderr yayıcıları ve kill mock'u. */
 class FakeChild extends EventEmitter {
@@ -160,7 +160,7 @@ describe("apps/mcp server and jobs", () => {
     rmSync(rootDir, { recursive: true, force: true });
   });
 
-  it("lists all 36 Phase 1–4 tools with required episodeId schemas and reads version from root package.json", async () => {
+  it("lists all 42 tools with required episodeId schemas and reads version from root package.json", async () => {
     writeFileSync(join(rootDir, "package.json"), JSON.stringify({ version: "9.8.7" }));
     const conn = await connectTestClient(createDeps("en"));
     try {
@@ -170,6 +170,7 @@ describe("apps/mcp server and jobs", () => {
         "bank_add",
         "bank_list",
         "bank_show",
+        "episode_add_cast",
         "episode_approve",
         "episode_cancel",
         "episode_create",
@@ -184,14 +185,18 @@ describe("apps/mcp server and jobs", () => {
         "episode_make_shorts",
         "episode_outputs",
         "episode_redraw",
+        "episode_redraw_cast",
         "episode_replan",
         "episode_rewrite_script",
         "episode_run",
+        "episode_set_lang",
         "episode_set_options",
         "episode_show",
         "episode_status",
         "gallery_get_image",
         "gallery_list",
+        "links_set",
+        "project_delete",
         "settings_models_get",
         "settings_models_set",
         "settings_providers_get",
@@ -200,6 +205,7 @@ describe("apps/mcp server and jobs", () => {
         "work_cancel",
         "work_create",
         "work_list",
+        "work_logs",
         "work_outputs",
         "work_run",
         "work_show",
@@ -213,8 +219,11 @@ describe("apps/mcp server and jobs", () => {
         "episode_make_shorts",
         "episode_replan",
         "episode_redraw",
+        "episode_redraw_cast",
+        "episode_add_cast",
         "episode_edit_narration",
         "episode_rewrite_script",
+        "episode_set_lang",
         "episode_set_options",
         "episode_delete",
         "episode_cancel",
@@ -273,6 +282,21 @@ describe("apps/mcp server and jobs", () => {
     }
   });
 
+  it("a spending question is shown but never offered as a gate; an estimate without a provider says why", async () => {
+    const request = { usd: 0.4, at: "t", spentUsd: 0, providerId: "fal:x", ceilingUsd: 0.5, unknownProviders: [] };
+    await repo.save(makeState("ep-cost", { waitingFor: "cost", costRequest: request }));
+    providers = [];
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const shown = await conn.client.callTool({ name: "episode_show", arguments: { episodeId: "ep-cost" } });
+      expect(shown.structuredContent).toMatchObject({ waitingFor: "cost", waitingGates: [], costRequest: { usd: 0.4 } });
+      const photo = await conn.client.callTool({ name: "episode_estimate", arguments: { kind: "photo", mode: "single", aspectRatio: "16:9" } });
+      expect(typeof (photo.structuredContent as { reason: unknown }).reason).toBe("string");
+    } finally {
+      await conn.close();
+    }
+  });
+
   it("episode_show returns summary, waiting gates, draftBelow, package, costs, and omits timeline", async () => {
     setRedactedSecrets(["SecretToken1234"]);
     entries = [
@@ -321,6 +345,12 @@ describe("apps/mcp server and jobs", () => {
       expect(body.lastError).toMatchObject({ stage: "render", message: "No video" });
       expect(body.costs).toMatchObject({ budgetUsd: 20, spentUsd: 1.5, claudeUsd: 0.4, agentCostUsd: 0.12 });
 
+      // Yalnız fiyatı bilinmeyen harcama: tutar 0 yazılmaz.
+      await repo.save(makeState("ep-unpriced"));
+      entries.push({ at: "2026-11-10T10:04:00.000Z", episodeId: "ep-unpriced", providerId: "omni:x", capability: "t2i", estimateMicros: 0, cacheHit: false, requestHash: "h4", priceKnown: false });
+      const unpriced = await conn.client.callTool({ name: "episode_show", arguments: { episodeId: "ep-unpriced" } });
+      expect((unpriced.structuredContent as { costs: unknown }).costs).toMatchObject({ spentUsd: null, unpriced: 1, price: "price not reported" });
+
       // Düz metin lastError (text alanı olmadan) ve çalışan job ile episode_show
       await repo.save(makeState("ep-plain-err", { lastError: { stage: "style", message: "Raw failure", at: "t" } }));
       const plain = await conn.client.callTool({ name: "episode_show", arguments: { episodeId: "ep-plain-err" } });
@@ -337,6 +367,30 @@ describe("apps/mcp server and jobs", () => {
 
       const cleanStatus = await conn.client.callTool({ name: "episode_status", arguments: { episodeId: "ep-clean" } });
       expect(cleanStatus.structuredContent).toMatchObject({ progress: null, job: null });
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("episode_create and episode_estimate take the look, the motion note and the frame format", async () => {
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const made = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Voyage", look: "realistic", motionBrief: "only the journey scenes", aspect: "1:1" } });
+      expect(made, JSON.stringify(made)).not.toHaveProperty("isError", true);
+      const { input } = await repo.load((made.structuredContent as { episodeId: string }).episodeId);
+      expect(input).toMatchObject({ look: "realistic", motionMode: "animated", motionBrief: "only the journey scenes", stylePack: "photoreal-cinematic", qa: true, width: 1080, height: 1080 });
+      const share = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Voyage", motionMode: "mixed", aiClipRatio: 0.4 } });
+      expect((await repo.load((share.structuredContent as { episodeId: string }).episodeId)).input.aiClipRatio).toBe(0.4);
+      expect((await conn.client.callTool({ name: "episode_estimate", arguments: { minutes: 1, aiClipRatio: 2 } })).isError).toBe(true);
+      const missing = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Voyage", sceneImages: [{ itemId: "00000000-0000-4000-8000-000000000000", note: "opening" }] } });
+      expect(missing.isError).toBe(true);
+      expect(JSON.stringify(missing.content)).toContain("picture was not found");
+      const clash = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Voyage", look: "realistic", stylePack: "flat-explainer" } });
+      expect(clash.isError).toBe(true);
+      const estimate = await conn.client.callTool({ name: "episode_estimate", arguments: { minutes: 1, look: "animation", motionBrief: "slow", aspect: "9:16" } });
+      expect(estimate, JSON.stringify(estimate)).not.toHaveProperty("isError", true);
+      const styles = await conn.client.callTool({ name: "styles_list", arguments: {} });
+      expect((styles.structuredContent as { styles: { id: string; group: string; realistic: boolean }[] }).styles.filter((s) => s.realistic)).toEqual([expect.objectContaining({ id: "photoreal-cinematic", group: "realistic" })]);
     } finally {
       await conn.close();
     }
@@ -516,6 +570,45 @@ describe("apps/mcp server and jobs", () => {
     }
   });
 
+  it("episode_run model ve servis seçimini yazar; süren bölümde reddeder", async () => {
+    await repo.save(makeState("ep-choice"));
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const args = { episodeId: "ep-choice", agentModels: { director: "claude-haiku-5-5" } };
+      expect((await conn.client.callTool({ name: "episode_run", arguments: args })).isError).toBeUndefined();
+      expect((await repo.load("ep-choice")).input.agentModels).toEqual({ director: "claude-haiku-5-5" });
+      const busy = await conn.client.callTool({ name: "episode_run", arguments: { episodeId: "ep-choice", providerId: "klip" } });
+      expect(busy.structuredContent).toMatchObject({ code: "api.busy" });
+      expect((await repo.load("ep-choice")).input.providerId).toBeUndefined();
+    } finally {
+      await conn.close();
+    }
+  });
+
+  it("episode_redraw_cast ve episode_add_cast kadro durağının eylemlerini yapar", async () => {
+    await repo.save(makeState("ep-cast", {
+      script: { title: "t", scenes: [{ id: "s1", narration: "Kervan yola çıktı." }] },
+      cast: { characters: [{ id: "c1", name: "Kervancı", kind: "person", role: "", visualDescription: "yaşlı", scenes: ["s1"] }], locations: [] },
+      concept: { candidates: { c1: [{ key: "assets/c1.png", mimeType: "image/png" }] }, selected: { c1: { key: "assets/c1.png", mimeType: "image/png" } } },
+    } as never));
+    const conn = await connectTestClient(createDeps("en"));
+    try {
+      const redraw = await conn.client.callTool({ name: "episode_redraw_cast", arguments: { episodeId: "ep-cast", castId: "c1", note: "younger" } });
+      expect(redraw.isError).toBeUndefined();
+      expect((await repo.load("ep-cast")).castDraw).toMatchObject({ id: "c1", note: "younger" });
+      expect(children.at(-1)!.args.slice(2)).toEqual(["episode", "run", "ep-cast", "--until", "concept"]);
+      children.at(-1)!.emit("exit", 0, null);
+      const added = await conn.client.callTool({ name: "episode_add_cast", arguments: { episodeId: "ep-cast", kind: "person", name: "Nadia", description: "innkeeper's daughter" } });
+      expect(added.isError).toBeUndefined();
+      expect((await repo.load("ep-cast")).added).toMatchObject([{ id: "u1", name: "Nadia" }]);
+      children.at(-1)!.emit("exit", 0, null);
+      const missing = await conn.client.callTool({ name: "episode_add_cast", arguments: { episodeId: "ep-cast", kind: "character" } });
+      expect(missing.isError).toBe(true);
+    } finally {
+      await conn.close();
+    }
+  });
+
   it("episode_approve handles candidate selection, gates, draftBelow force check, and startRun", async () => {
     await repo.save(
       makeState("ep-app", {
@@ -535,6 +628,7 @@ describe("apps/mcp server and jobs", () => {
           shots: { sh1: { score: 5, issues: [{ type: "blur", detail: "low" }], checks: {} } as never },
         },
         waitingFor: "script",
+        done: { style: "t", story: "t", script: "t" },
       }),
     );
 
@@ -1133,7 +1227,13 @@ describe("apps/mcp server and jobs", () => {
       const cancelled = await conn.client.callTool({ name: "episode_cancel", arguments: { episodeId: "ep-edit" } });
       expect(cancelled.isError).toBeUndefined();
       expect(cancelled.structuredContent).toMatchObject({ ok: true, cancelled: true });
+      await repo.save({ ...await repo.load("ep-edit"), lastError: { stage: "keyframes", message: "SIGTERM", at: "2026-01-01T00:00:00.000Z" } });
       children.at(-1)!.emit("exit", 1, null);
+      // Durdurma kalıcıdır: Stüdyo yeniden açılınca da iş hata değil, "durdu" görünür.
+      await vi.waitFor(async () => {
+        expect((await repo.load("ep-edit")).stoppedAt).toEqual(expect.any(String));
+        expect(await getJson(store, "episodes/ep-edit/run.lock.json")).toBeNull();
+      });
 
       // Boşta cancel
       // Boşta ve job kaydı olmadan cancel
@@ -1158,6 +1258,33 @@ describe("apps/mcp server and jobs", () => {
       expect((await repo.load("ep-edit")).redraws?.sh1).toBe(1);
       children.at(-1)!.emit("exit", 0, null);
 
+      // Notlu yeniden çizim ve çizmeden hareketli yapma aynı araçtadır; ikisi birlikte verilemez.
+      const noteAndMoving = await conn.client.callTool({
+        name: "episode_redraw",
+        arguments: { episodeId: "ep-edit", shotIds: ["sh1"], note: "x", moving: true },
+      });
+      expect(noteAndMoving.structuredContent).toMatchObject({ code: "mcp.action.noteAndMoving" });
+      await repo.update("ep-edit", (s) => {
+        s.input.motionMode = "mixed";
+        s.shots![0]!.kind = "still_motion";
+        s.keyframes = { sh1: "assets/k.png" as never };
+      });
+      const redrawnWithNote = await conn.client.callTool({
+        name: "episode_redraw",
+        arguments: { episodeId: "ep-edit", shotIds: ["sh1"], note: "gökyüzü daha koyu" },
+      });
+      expect(redrawnWithNote.isError).toBeUndefined();
+      expect((await repo.load("ep-edit")).shots![0]!.imagePrompt).toContain("gökyüzü daha koyu");
+      children.at(-1)!.emit("exit", 0, null);
+      await repo.update("ep-edit", (s) => { s.keyframes = { sh1: "assets/k.png" as never }; });
+      const moving = await conn.client.callTool({
+        name: "episode_redraw",
+        arguments: { episodeId: "ep-edit", shotIds: ["sh1"], moving: true },
+      });
+      expect(moving.isError).toBeUndefined();
+      expect((await repo.load("ep-edit")).shots![0]!.kind).toBe("ai_clip");
+      children.at(-1)!.emit("exit", 0, null);
+
       // rewrite_script
       const rewritten = await conn.client.callTool({
         name: "episode_rewrite_script",
@@ -1166,6 +1293,34 @@ describe("apps/mcp server and jobs", () => {
       expect(rewritten.isError).toBeUndefined();
       expect(children.at(-1)!.args.slice(2)).toEqual(["episode", "rewrite-script", "ep-edit"]);
       children.at(-1)!.emit("exit", 0, null);
+
+      // rewrite_script notla: not durumda saklanır, iş aynı komutla başlar
+      const noted = await conn.client.callTool({
+        name: "episode_rewrite_script",
+        arguments: { episodeId: "ep-edit", note: "Daha merak uyandıran bir giriş" },
+      });
+      expect(noted.isError).toBeUndefined();
+      expect((await repo.load("ep-edit")).scriptNote).toBe("Daha merak uyandıran bir giriş");
+      expect(children.at(-1)!.args.slice(2)).toEqual(["episode", "rewrite-script", "ep-edit"]);
+      children.at(-1)!.emit("exit", 0, null);
+
+      // episode_set_lang: dil değişir, senaryo işi senaryo onayına kadar çalışır; aynı dil iş açmaz
+      const jobsBefore = children.length;
+      const langed = await conn.client.callTool({ name: "episode_set_lang", arguments: { episodeId: "ep-edit", lang: "de" } });
+      expect(langed.isError).toBeUndefined();
+      expect((await repo.load("ep-edit")).input.lang).toBe("de");
+      expect(children.at(-1)!.args.slice(2)).toEqual(["episode", "run", "ep-edit", "--until", "script"]);
+      children.at(-1)!.emit("exit", 0, null);
+      const same = await conn.client.callTool({ name: "episode_set_lang", arguments: { episodeId: "ep-edit", lang: "de" } });
+      expect(same.isError).toBeUndefined();
+      expect(children.length).toBe(jobsBefore + 1);
+      // Senaryo onaylandıktan sonra reddeder: dil ve onaylar durur, iş açılmaz
+      await repo.update("ep-edit", (s) => { s.approvals = { script: "t", concept: "t" }; });
+      const locked = await conn.client.callTool({ name: "episode_set_lang", arguments: { episodeId: "ep-edit", lang: "fr" } });
+      expect(locked.isError).toBe(true);
+      expect(locked.structuredContent).toMatchObject({ code: "err.action.langLocked" });
+      expect(await repo.load("ep-edit")).toMatchObject({ approvals: { script: "t", concept: "t" }, input: { lang: "de" } });
+      expect(children.length).toBe(jobsBefore + 1);
 
       // episode_delete render klasörü ve store kayıtlarını siler
       const renderDir = join(rootDir, ".data", "episodes", "ep-edit");
@@ -1438,6 +1593,7 @@ describe("apps/mcp server and jobs", () => {
         const epW = (c1.structuredContent as { episodeId: string }).episodeId;
         await repo.update(epW, (s) => {
           s.script = { title: "T", logline: "L", scenes: [{ id: "s1", narration: "n" }] } as unknown as EpisodeState["script"];
+          s.done = { style: "t", story: "t", script: "t" };
           s.shots = [{ id: "sh1", sceneId: "s1", kind: "still_motion", startMs: 0, endMs: 1000, description: "d", imagePrompt: "p", motionPrompt: "m", camera: "static" }];
         });
         const appW = await wConn.client.callTool({ name: "episode_approve", arguments: { episodeId: epW, gate: "script", startRun: true, wait: 1 } });

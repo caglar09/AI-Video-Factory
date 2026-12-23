@@ -30,6 +30,23 @@ describe("Claude modellerini canlı çekme", () => {
     expect(await it.next()).toEqual({ done: true, value: undefined });
   });
 
+  it("girdi akışı iptal edilene dek bekler, iptalle biter", async () => {
+    let pending: Promise<IteratorResult<never>> | undefined;
+    let settled = false;
+    const fn = ((p: { prompt: AsyncIterable<never> }) => ({
+      supportedModels: async () => {
+        pending = p.prompt[Symbol.asyncIterator]().next();
+        void pending.then(() => { settled = true; });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(settled).toBe(false);
+        return [];
+      },
+      close: () => undefined,
+    })) as never;
+    expect(await discoverClaudeModels(fn)).toEqual([]);
+    expect(await pending).toEqual({ done: true, value: undefined });
+  });
+
   it("zaman aşımında hata verir; close hatası yutulur", async () => {
     const q = fakeQuery([], { hang: true, closeThrows: true });
     await expect(discoverClaudeModels(q.fn, 5)).rejects.toThrow("timeout");

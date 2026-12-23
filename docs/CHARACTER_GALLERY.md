@@ -1,4 +1,6 @@
-# Character gallery in new episodes
+# Character gallery
+
+> The Studio's new interface replaced the new-episode form and this gallery. In the Video tool, saved characters are picked in the panel (see [Studio](STUDIO.md#make-something)); the Library lists and filters character records. The notes below are kept as the record of the earlier screen.
 
 Choosing **Vector drawing** in the new-episode form now opens a visual character gallery above the style examples. It uses the existing approved, reusable character bank. Characters without a currently supported style pack remain outside the new-episode selection contract, as before.
 

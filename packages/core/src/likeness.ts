@@ -201,3 +201,14 @@ export function likenessCues(l: Likeness | undefined): string[] {
   const pick = new Set(["Hair", "Facial hair", "Glasses", "Headwear", "Build"]);
   return [...o.distinctive, ...lines(o).filter(([k]) => pick.has(k)).map(([k, v]) => `${k.toLowerCase()}: ${v}`)];
 }
+
+/**
+ * Fotoğraftan kurulan karakterin görünüş tarifi (§7.15): "Nasıl biri?" boş bırakılınca kayda yazılır, kullanıcı görür ve
+ * değiştirir. Yalnız güvenilir ve tipikten ayrılan özellikler; çizim istemleri İngilizce olduğundan tarif de İngilizcedir.
+ * Kayıt reddedilmişse ya da yazılacak bir şey yoksa boş.
+ */
+export function likenessDescription(l: Likeness | undefined): { description: string; distinctive: string[] } {
+  const o = l?.status === "ok" ? l.observation : null;
+  if (!o) return { description: "", distinctive: [] };
+  return { description: lines(o).map(([k, v]) => `${k}: ${v}.`).join(" "), distinctive: [...o.distinctive] };
+}

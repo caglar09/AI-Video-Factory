@@ -12,9 +12,10 @@ import {
   taskById,
   taskOfCapability,
   taskOfRole,
-  TOOL_FLOWS,
+  TASK_GROUPS,
   TOOL_IDS,
   type AgentRole,
+  type ModelTask,
   type OpenAiProviderConfig,
   type RoutingSettings,
 } from "../src/index.ts";
@@ -39,18 +40,22 @@ describe("görev tablosu", () => {
     }
   });
 
-  it("görev kimlikleri tektir ve akışlar yalnız tanımlı görevlere bağlanır", () => {
+  it("görev kimlikleri tektir ve görevler yalnız tanımlı araçları gösterir", () => {
     expect(new Set(MODEL_TASKS.map((t) => t.id)).size).toBe(MODEL_TASKS.length);
-    for (const tool of TOOL_IDS) {
-      for (const step of TOOL_FLOWS[tool]) {
-        if (step.task) {
-          const task = taskById(step.task)!;
-          expect(task, `${tool}/${step.key}`).toBeDefined();
-          expect(task.tools as readonly string[], `${tool}/${step.key}`).toContain(tool);
-        }
-      }
-    }
+    for (const task of MODEL_TASKS) for (const tool of task.tools) expect(TOOL_IDS, task.id).toContain(tool);
     expect(taskById("yok")).toBeUndefined();
+  });
+
+  it("her görev tam bir ekran grubundadır; tasarımda görünenler öndedir (§6.16)", () => {
+    const of = (group: string, front: boolean) => (MODEL_TASKS as readonly ModelTask[]).filter((t) => t.group === group && Boolean(t.front) === front).map((t) => t.id);
+    expect(TASK_GROUPS).toEqual(["text", "check", "media"]);
+    expect(TASK_GROUPS.flatMap((g) => [...of(g, true), ...of(g, false)])).toHaveLength(MODEL_TASKS.length);
+    expect(of("text", true)).toEqual(["story", "script", "cast"]);
+    expect(of("text", false)).toEqual(["style", "pronounce", "drawing", "shot-plan", "package", "footage-edit", "youtube-analysis", "motion-film", "model3d"]);
+    expect(of("check", true)).toEqual(["asset-check", "frame-review"]);
+    expect(of("check", false)).toEqual([]);
+    expect(of("media", true)).toEqual(["image", "image-ref", "speech"]);
+    expect(of("media", false)).toEqual(["transcribe", "clip"]);
   });
 
   it("üretim yeteneği medya görevine çözülür", () => {
@@ -83,10 +88,19 @@ describe("cleanRouting", () => {
     expect(cleanRouting(raw).tasks.script?.models).toHaveLength(5);
   });
 
-  it("medya seçimleri verilen sağlayıcı kimliklerine göre süzülür", () => {
-    const raw = { tasks: { image: { models: ["a", "b"] } } };
-    expect(cleanRouting(raw, { providerIds: ["b"] }).tasks.image?.models).toEqual(["b"]);
-    expect(cleanRouting(raw).tasks.image?.models).toEqual(["a", "b"]);
+  it("bağlantısız ana model ücretli veya fiyatı bilinmeyen yedeği yükseltmez", () => {
+    const providers = [openai("paid", "paid"), { ...openai("unknown", "free"), billing: { kind: "unknown" as const } }, openai("free", "free")];
+    const route = { models: ["acp:gone:x", "openai:paid:m1", "openai:unknown:m1", "openai:free:m1"], allowPaidFallback: false };
+    const known = { acp: [], openaiProviders: providers };
+    expect(cleanRouting({ tasks: { script: route } }, known).tasks.script?.models).toEqual(["openai:free:m1"]);
+    expect(cleanRouting({ tasks: { script: { ...route, allowPaidFallback: true } } }, known).tasks.script?.models).toEqual(route.models.slice(1));
+    expect(cleanRouting({ tasks: { script: { ...route, models: ["openai:paid:m1", "openai:unknown:m1"] } } }, known).tasks.script?.models).toEqual(["openai:paid:m1"]);
+    expect(llmFallbacks({ tasks: { script: { ...route, models: ["claude-opus-5-5", "openai:unknown:m1", "openai:free:m1"] } } }, providers).screenwriter).toEqual(["openai:free:m1"]);
+    expect(cleanRouting({ tasks: { script: route } }).tasks.script?.models).toEqual(route.models);
+  });
+
+  it("medya sırasında o an bağlı olmayan servis de kalır", () => {
+    expect(cleanRouting({ tasks: { image: { models: ["a", "kapali:b"] } } }).tasks.image?.models).toEqual(["a", "kapali:b"]);
   });
 });
 
@@ -116,14 +130,15 @@ describe("LLM yönlendirme", () => {
   });
 
   it("yedek zincirinde ücretli yedek varsayılan olarak çıkar", () => {
-    const chains = llmFallbacks(routing, { screenwriter: "claude-haiku-5-5" }, providers);
+    // Ajana ayrı model seçmek yedekleri kaldırmaz: zincir görevindir.
+    const chains = llmFallbacks(routing, providers);
     expect(chains["script-doctor"]).toEqual(["acp:agy:g1", "openai:free:m1"]);
-    expect(chains.screenwriter).toBeUndefined();
-    const allowed = llmFallbacks({ tasks: { script: { ...routing.tasks.script!, allowPaidFallback: true } } }, {}, providers);
+    expect(chains.screenwriter).toEqual(["acp:agy:g1", "openai:free:m1"]);
+    const allowed = llmFallbacks({ tasks: { script: { ...routing.tasks.script!, allowPaidFallback: true } } }, providers);
     expect(allowed.screenwriter).toEqual(["openai:paid:m1", "acp:agy:g1", "openai:free:m1"]);
-    expect(llmFallbacks({ tasks: { script: { models: ["claude-opus-5-5"], allowPaidFallback: false } } }, {}, providers)).toEqual({});
+    expect(llmFallbacks({ tasks: { script: { models: ["claude-opus-5-5"], allowPaidFallback: false } } }, providers)).toEqual({});
     // Medya görevi LLM zincirine karışmaz.
-    expect(llmFallbacks({ tasks: { image: { models: ["a", "b"], allowPaidFallback: true } } }, {})).toEqual({});
+    expect(llmFallbacks({ tasks: { image: { models: ["a", "b"], allowPaidFallback: true } } })).toEqual({});
   });
 
   it("çözümleme önceliği: bu iş > ajan > görev > varsayılan", () => {
@@ -145,6 +160,14 @@ describe("medya yönlendirme", () => {
   it("birincil ücretli olsa da kalır, ücretli yedekler süzülür", () => {
     expect(mediaOrder(routing, "t2i", billingOf)).toEqual(["paid:a", "free:c"]);
     expect(mediaOrder({ tasks: { image: { ...routing.tasks.image!, allowPaidFallback: true } } }, "t2i", billingOf)).toEqual(["paid:a", "paid:b", "free:c"]);
+  });
+
+  it("sırasız (Otomatik) görevde 'ücretli yedeklere geç' seçimi saklanır; sıra yazılınca ya da kapalıyken saklanmaz", () => {
+    const clean = (image: object) => cleanRouting({ tasks: { image } }).tasks.image;
+    expect(clean({ models: [], allowPaidFallback: false, autoPaidFallback: true })).toEqual({ models: [], allowPaidFallback: false, autoPaidFallback: true });
+    expect(clean({ models: [], allowPaidFallback: false, autoPaidFallback: false })).toBeUndefined();
+    expect(clean({ models: [], allowPaidFallback: false })).toBeUndefined();
+    expect(clean({ models: ["fal:a"], allowPaidFallback: false, autoPaidFallback: true })).toEqual({ models: ["fal:a"], allowPaidFallback: false });
   });
 
   it("yönlendirme yoksa otomatik seçim (undefined)", () => {
@@ -172,6 +195,10 @@ describe("routingView", () => {
     expect(routed.find((t) => t.id === "image")).toMatchObject({ model: "a", source: "task", fallbacks: ["b"], billing: "free" });
     const unknown = routingView({ routing: { tasks: { image: { models: ["a", "ghost"], allowPaidFallback: false } } }, roleModels: {}, providers });
     expect(unknown.find((t) => t.id === "image")).toMatchObject({ model: "a", fallbacks: [] });
+    const effective = routingView({ routing: { tasks: {} }, roleModels: {}, effectiveModels: { "story-architect": "missing:story" as never }, providers });
+    expect(effective.find((t) => t.id === "story")).toMatchObject({ model: "missing:story", billing: null });
+    const picked = routingView({ routing: { tasks: {} }, roleModels: {}, effectiveModels: { "story-architect": "missing:story" as never }, jobModels: { "story-architect": "claude-haiku-5-5" }, providers });
+    expect(picked.find((t) => t.id === "story")?.model).toBe("claude-haiku-5-5");
     const mixed = routingView({ routing: { tasks: {} }, roleModels: { "scene-critic": "claude-opus-5-5" }, providers });
     expect(mixed.find((t) => t.id === "frame-review")).toMatchObject({ mixed: true, model: null });
   });

@@ -160,7 +160,8 @@ describe("MediaGateway", () => {
   const setup = (providers: ProviderAdapter[]) => {
     const ledger = new InMemoryLedger();
     const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-gw-")));
-    return { ledger, gateway: new MediaGateway({ providers, store, ledger }) };
+    // Ücretli yedek ayarı açık: bu blok yedeğe geçiş mekaniğini sınar.
+    return { ledger, gateway: new MediaGateway({ providers, store, ledger, routing: () => ({ autoPaidFallback: true }) }) };
   };
 
   it("aynı isteği ikinci kez ödemez (önbellek)", async () => {
@@ -168,7 +169,7 @@ describe("MediaGateway", () => {
     const { gateway, ledger } = setup([
       fakeProvider("fal:flux", { quality: 0.6, price: { unit: "per_output", usd: 0.025 }, calls }),
     ]);
-    const run = { policy: { tier: "economy" as const }, episodeId: "ep1" };
+    const run = { policy: { tier: "economy" as const }, budgetCapMicros: usd(100), episodeId: "ep1" };
     const first = await gateway.generate(img, run);
     const second = await gateway.generate(img, run);
     expect(calls).toEqual(["fal:flux"]);
@@ -184,7 +185,7 @@ describe("MediaGateway", () => {
       fakeProvider("a", { quality: 0.6, price: { unit: "per_output", usd: 0.01 }, fail: true, calls }),
       fakeProvider("b", { quality: 0.6, price: { unit: "per_output", usd: 0.02 }, calls }),
     ]);
-    const res = await gateway.generate(img, { policy: { tier: "economy" } });
+    const res = await gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(100) });
     expect(calls).toEqual(["a", "b"]);
     expect(res.providerId).toBe("b");
   });
@@ -195,13 +196,13 @@ describe("MediaGateway", () => {
       fakeProvider("a", { quality: 0.6, price: { unit: "per_output", usd: 0.01 }, fail: true, calls }),
       fakeProvider("b", { quality: 0.6, price: { unit: "per_output", usd: 0.02 }, calls }),
     ]);
-    await expect(gateway.generate(img, { policy: { tier: "economy" }, noFallback: true, episodeId: "ep" })).rejects.toThrow("a çöktü");
+    await expect(gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(100), noFallback: true, episodeId: "ep" })).rejects.toThrow("a çöktü");
     expect(calls).toEqual(["a"]);
     expect(await ledger.spent("ep")).toBe(usd(0.01));
     const other = fakeProvider("other", { quality: 0.6, price: { unit: "free" } });
     other.generate = async () => { throw "lost"; };
     const second = setup([other]);
-    await expect(second.gateway.generate(img, { policy: { tier: "economy" }, noFallback: true })).rejects.toBe("lost");
+    await expect(second.gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(100), noFallback: true })).rejects.toBe("lost");
   });
 
   it.each([false, true])("records a content rejection with billed=%s without fallback or health penalty", async (billed) => {
@@ -252,7 +253,7 @@ describe("MediaGateway", () => {
       },
     };
     const { gateway } = setup([picky]);
-    const run = { policy: { tier: "economy" as const } };
+    const run = { policy: { tier: "economy" as const }, budgetCapMicros: usd(100) };
     // 30 Eki: gerçek kişili çekimlerdeki retler sağlık sayacını doldurdu, sonraki tüm kareler "uygun sağlayıcı yok" oldu.
     for (let i = 0; i < 4; i++) {
       await expect(gateway.generate({ ...img, prompt: `ünlü ${i}` }, run)).rejects.toBeInstanceOf(AllProvidersFailedError);
@@ -271,7 +272,7 @@ describe("MediaGateway", () => {
       fakeProvider("a", { quality: 0.6, price: { unit: "per_output", usd: 0.01 }, fail: true }),
       fakeProvider("b", { quality: 0.6, price: { unit: "per_output", usd: 0.02 } }),
     ]);
-    await gateway.generate(img, { policy: { tier: "economy" }, episodeId: "ep", stage: "keyframes", refId: "s1-sh1" });
+    await gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(100), episodeId: "ep", stage: "keyframes", refId: "s1-sh1" });
     const [failed, ok] = ledger.entries;
     expect(failed).toMatchObject({ providerId: "a", error: "a çöktü", estimateMicros: 0, refId: "s1-sh1" });
     expect(ok).toMatchObject({ providerId: "b", units: 1, unitLabel: "görsel", refId: "s1-sh1", estimateMicros: usd(0.02) });
@@ -281,7 +282,7 @@ describe("MediaGateway", () => {
 
   it("hepsi başarısızsa nedenleriyle hata verir", async () => {
     const { gateway } = setup([fakeProvider("a", { quality: 0.6, price: { unit: "free" }, fail: true })]);
-    await expect(gateway.generate(img, { policy: { tier: "economy" } })).rejects.toBeInstanceOf(
+    await expect(gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(100) })).rejects.toBeInstanceOf(
       AllProvidersFailedError,
     );
   });
@@ -306,7 +307,7 @@ describe("MediaGateway", () => {
     // Premium'da sadece "pahali" aday; tavanı aşacağı için bütçe hatası.
     await expect(gateway.generate(img, run)).rejects.toBeInstanceOf(BudgetExceededError);
 
-    const res = await gateway.generate(img, { ...run, policy: { tier: "standard" } });
+    const res = await gateway.generate(img, { ...run, policy: { tier: "standard" }, budgetCapMicros: usd(100) });
     expect(res.providerId).toBe("ucuz");
     expect(calls).toEqual(["ucuz"]);
   });
@@ -317,14 +318,14 @@ describe("MediaGateway", () => {
       fakeProvider("fal:flux", { quality: 0.6, price: { unit: "per_output", usd: 0.025 }, calls }),
       fakeProvider("gemini:nb2", { quality: 0.8, price: { unit: "per_output", usd: 0.067 }, calls }),
     ]);
-    const flux = await gateway.generate(img, { policy: { tier: "economy", allow: ["fal:flux"] } });
-    const nb2 = await gateway.generate(img, { policy: { tier: "economy", allow: ["gemini:nb2"] } });
+    const flux = await gateway.generate(img, { policy: { tier: "economy", allow: ["fal:flux"] }, budgetCapMicros: usd(100) });
+    const nb2 = await gateway.generate(img, { policy: { tier: "economy", allow: ["gemini:nb2"] }, budgetCapMicros: usd(100) });
     expect(calls).toEqual(["fal:flux", "gemini:nb2"]);
     expect(nb2.cacheHit).toBe(false);
     expect(nb2.files[0]!.key).not.toBe(flux.files[0]!.key);
 
     // İkisi de artık önbellekte; ikisi de kendi sonucunu alır.
-    const again = await gateway.generate(img, { policy: { tier: "economy", allow: ["fal:flux"] } });
+    const again = await gateway.generate(img, { policy: { tier: "economy", allow: ["fal:flux"] }, budgetCapMicros: usd(100) });
     expect(again).toMatchObject({ cacheHit: true, providerId: "fal:flux", files: flux.files });
     expect(calls).toHaveLength(2);
   });
@@ -335,16 +336,16 @@ describe("MediaGateway", () => {
       fakeProvider("ucuz", { quality: 0.6, price: { unit: "per_output", usd: 0.02 }, calls }),
       fakeProvider("iyi", { quality: 0.9, price: { unit: "per_output", usd: 0.1 }, calls }),
     ]);
-    await gateway.generate(img, { policy: { tier: "economy" } });
-    const res = await gateway.generate(img, { policy: { tier: "premium" } });
+    await gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(100) });
+    const res = await gateway.generate(img, { policy: { tier: "premium" }, budgetCapMicros: usd(100) });
     expect(res).toMatchObject({ providerId: "iyi", cacheHit: false });
     expect(calls).toEqual(["ucuz", "iyi"]);
   });
 
   it("--no-cache ile yeniden üretim önceki dosyanın üzerine yazmaz", async () => {
     const { gateway } = setup([fakeProvider("a", { quality: 0.6, price: { unit: "free" } })]);
-    const first = await gateway.generate(img, { policy: { tier: "economy" } });
-    const second = await gateway.generate(img, { policy: { tier: "economy" }, noCache: true });
+    const first = await gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(100) });
+    const second = await gateway.generate(img, { policy: { tier: "economy" }, budgetCapMicros: usd(100), noCache: true });
     expect(second.files[0]!.key).not.toBe(first.files[0]!.key);
   });
 
@@ -433,6 +434,7 @@ describe("gönderilmiş iş düşerse", () => {
       ],
       store: new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-ev-"))),
       ledger,
+      routing: () => ({ autoPaidFallback: true }),
     });
     await ledger.record({
       at: new Date().toISOString(),
@@ -488,7 +490,7 @@ describe("gönderilmiş iş düşerse", () => {
     });
 
     const out = await gateway.generate(img, {
-      policy: { tier: "economy" },
+      policy: { tier: "economy" }, budgetCapMicros: usd(100),
       onEvent: () => { throw new Error("run hook failed"); },
     });
     expect(out.providerId).toBe("birinci");

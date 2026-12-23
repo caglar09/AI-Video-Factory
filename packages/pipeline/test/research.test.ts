@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { acquireLock } from "../src/lock.ts";
 import { collectWriterClaims, freezeResearch, loadResearch, mutateResearch, readResearchExport, researchContext, researchCredits, researchView } from "../src/research.ts";
 import { makeState, MemStore, SCRIPT } from "./pipeline-harness.ts";
@@ -107,5 +107,62 @@ describe("claim/source lifecycle", () => {
     expect(await researchCredits(f.store, f.state)).toEqual(["Narration sources:", "Lab note — Lab (2026) — https://example.org/lab"]);
     await f.review("needs-source"); f.state.render.research = await freezeResearch(f.store, f.state);
     expect(await researchCredits(f.store, f.state)).toEqual([]);
+  });
+});
+
+describe("adresle dayanak ekleme", () => {
+  const link = (url: string, over: Record<string, unknown> = {}) => ({ type: "add-link", sceneId: "s1", quote: "An estimate follows.", url, ...over });
+
+  it("aynı adres yeniden eklenince boş yayıncıyı doldurur, doluyu ezmez", async () => {
+    const f = await fixture();
+    await f.mutate(link("https://example.org/"));
+    await f.mutate(link("https://example.org/", { publisher: "Kurum" }));
+    await f.mutate(link("https://example.org/", { publisher: "Başka" }));
+    expect((await loadResearch(f.store, "e")).sources.at(-1)!.publisher).toBe("Kurum");
+  });
+
+  it("tek işlemde kaynağı ve iddiayı yazar, başlık ve yayıncıyı adresten alır, ağa çıkmaz", async () => {
+    const f = await fixture(), fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    const before = (await loadResearch(f.store, "e")).revision;
+    await f.mutate(link("https://www.example.org/a/kahve-tarihi.html"));
+    const book = await loadResearch(f.store, "e");
+    expect(book.revision).toBe(before + 1);
+    expect(book.sources.at(-1)).toMatchObject({ title: "kahve tarihi", publisher: "example.org", excerpt: "", origin: "editor" });
+    expect(book.claims.at(-1)).toMatchObject({ sceneId: "s1", quote: "An estimate follows.", statement: "An estimate follows.", kind: "fact", links: [{ sourceId: book.sources.at(-1)!.id, relation: "supports" }] });
+    await f.mutate(link("https://example.net/", { quote: "The rig completed 48 cycles.", relation: "context" }));
+    const next = await loadResearch(f.store, "e");
+    expect(next.sources.at(-1)).toMatchObject({ title: "example.net", publisher: "" });
+    // Aynı cümlenin iddiası yeniden kullanılır: kaynak ona eklenir.
+    expect(next.claims).toHaveLength(2);
+    expect(next.claims[0]!.links.map((l) => l.relation)).toEqual(["supports", "context"]);
+    expect(fetcher).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("aynı adresi ikinci kez eklemez, boş alanları doldurur ve verilen başlığı tutar", async () => {
+    const f = await fixture();
+    await f.mutate(link("https://example.org/x", { title: "Elle" }));
+    await f.mutate(link("https://example.org/x", { excerpt: "Alıntı", date: "1633", locator: "s. 3" }));
+    await f.mutate(link("https://example.org/x", { excerpt: "Başka", date: "1700", locator: "s. 9" }));
+    const book = await loadResearch(f.store, "e");
+    expect(book.sources.filter((s) => s.url === "https://example.org/x")).toMatchObject([{ title: "Elle", excerpt: "Alıntı", date: "1633", locator: "s. 3" }]);
+    expect(book.claims.at(-1)!.links).toHaveLength(1);
+  });
+
+  it("aynı bağlantının ilişkisini günceller", async () => {
+    const f = await fixture();
+    await f.mutate(link("https://example.org/x"));
+    await f.mutate(link("https://example.org/x", { relation: "contradicts" }));
+    expect((await loadResearch(f.store, "e")).claims.at(-1)!.links).toMatchObject([{ relation: "contradicts" }]);
+  });
+
+  it("eski sürümü, anlatımda olmayan cümleyi ve geçersiz adresi reddeder", async () => {
+    const f = await fixture(), before = await loadResearch(f.store, "e");
+    await expect(f.mutate(link("https://example.org/y"), before.revision - 1)).rejects.toThrow("değişti");
+    await expect(f.mutate(link("https://example.org/y", { quote: "Yok." }))).rejects.toThrow("birebir");
+    await expect(f.mutate(link("https://example.org/y", { sceneId: "s9" }))).rejects.toThrow("birebir");
+    await expect(f.mutate(link("ftp://example.org/y"))).rejects.toThrow();
+    expect(await loadResearch(f.store, "e")).toEqual(before);
   });
 });
