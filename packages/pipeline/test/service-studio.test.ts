@@ -672,6 +672,10 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     expect(updatedModels.ignoredKeys).toEqual(["invalidRole"]);
     const mergedModels = await updateModelSettingsForService(store, { director: "claude-sonnet-5-5" }, { merge: true });
     expect(mergedModels.models).toEqual({ screenwriter: "claude-haiku-5-5", director: "claude-sonnet-5-5" });
+    await putJson(store, "settings/models.json", { screenwriter: "acp:gone:model", director: "claude-sonnet-5-5" });
+    const rejectedModels = await updateModelSettingsForService(store, { director: "acp:gone:model" }, { merge: true });
+    expect(rejectedModels.ignoredKeys).toEqual(["director"]);
+    expect(rejectedModels.models).toEqual({ screenwriter: "acp:gone:model", director: "claude-sonnet-5-5" });
 
     const openaiCfg: OpenAiProviderConfig[] = [
       {

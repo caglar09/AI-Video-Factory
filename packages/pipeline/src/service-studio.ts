@@ -10,6 +10,7 @@ import {
   applyLineStyle,
   approvalCeilingUsd,
   CharacterWorkInput,
+  cleanModelSettings,
   DEFAULT_TIER_MODEL,
   formatText,
   formatUsd,
@@ -77,7 +78,7 @@ import {
   resolveAllowedOutputDir,
   writeAllowedOutputFile,
 } from "./service-paths.ts";
-import { allowedAcpCommands, loadAcpSettings, loadAgentSettings, loadModelSettings, saveModelSettings } from "./settings.ts";
+import { allowedAcpCommands, loadAcpSettings, loadAgentSettings, loadSavedModelSettings, saveModelSettings } from "./settings.ts";
 import { INBOX_PROJECT_ID } from "./members.ts";
 import {
   getInboxProject,
@@ -1334,10 +1335,11 @@ export async function updateModelSettingsForService(
     throw Object.assign(new LocalizedError(msg("api.badJson")), { ysHttpStatus: 400 });
   }
   const incoming = raw as Record<string, unknown>;
-  const current = options.merge ? await loadModelSettings(store) : {};
-  const candidate = options.merge ? { ...current, ...incoming } : incoming;
-  const saved = await saveModelSettings(store, candidate, { keepUnavailable: options.keepUnavailable });
-  const ignoredKeys = Object.keys(incoming).filter((k) => !(k in saved));
+  const settings = await loadAgentSettings(store);
+  const accepted = options.keepUnavailable ? cleanModelSettings(incoming) : cleanModelSettings(incoming, settings.acp, settings.openaiProviders);
+  const current = options.merge ? await loadSavedModelSettings(store) : {};
+  const saved = await saveModelSettings(store, { ...current, ...accepted }, { keepUnavailable: true });
+  const ignoredKeys = Object.keys(incoming).filter((k) => accepted[k as keyof ModelSettings] !== incoming[k]);
   return { models: saved, ignoredKeys };
 }
 
