@@ -250,7 +250,7 @@ export async function updateStudioOpenAiProviders(
   }
 
   if (validatedProviders !== undefined) {
-    await saveOpenAiProviders(store(), ROOT, validatedProviders, validation, allowedAcpCommands());
+    await saveOpenAiProviders(store(), ROOT, validatedProviders, validation);
   }
   if (cleanSecrets) {
     patchLocalSecrets(ROOT, cleanSecrets, allowSecrets, knownIds);

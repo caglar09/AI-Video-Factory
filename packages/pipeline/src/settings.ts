@@ -49,11 +49,7 @@ export async function loadAcpSettings(store: AssetStore): Promise<AcpSettings> {
 }
 
 /** Yalnız geçerli ajanlar yazılır; model seçimleri bağlantı değişince korunur. */
-export async function saveAcpSettings(
-  store: AssetStore,
-  raw: unknown,
-  _options?: AgentSettingsResolveOptions,
-): Promise<AcpSettings> {
+export async function saveAcpSettings(store: AssetStore, raw: unknown): Promise<AcpSettings> {
   const clean = cleanAcpSettings(raw, allowedAcpCommands());
   await putJson(store, ACP_KEY, clean);
   return clean;
