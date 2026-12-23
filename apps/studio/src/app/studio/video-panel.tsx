@@ -75,8 +75,14 @@ export function VideoPanel({ project, projects, characters, choices, samples, pr
     if (Object.keys(patch).length) set(patch);
     if (refs.length && footage && !toTopic) setIncoming(refs);
     setMissing(picked.missing);
+    if (prefill?.values?.topic === "") setFocusTopic(true);
     if (prefill) onPrefilled?.();
   }, [draft.ready]);
+  // Konusu boşaltılmış dolguda imleç konu alanında başlar.
+  const [focusTopic, setFocusTopic] = useState(false);
+  useEffect(() => {
+    if (focusTopic) document.querySelector<HTMLElement>('[data-part="konu"] textarea')?.focus();
+  }, [focusTopic]);
 
   const [rights, setRights] = useState(false);
   const [uploads, setUploads] = useState(0);

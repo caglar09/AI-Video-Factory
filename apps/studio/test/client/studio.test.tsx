@@ -624,6 +624,12 @@ describe("StudioView", () => {
   const rail = (name: string) => fireEvent.click(screen.getByRole("link", { name }));
   const textOf = (label: string) => (screen.getByLabelText(label) as HTMLTextAreaElement).value;
 
+  it("konusu boşaltılmış dolguda imleç konu alanındadır", async () => {
+    view({ tool: "video", project: "p1", videoPrefill: { values: { topic: "", series: "Bilim" } } });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Ne anlatılsın?")));
+    expect(textOf("Ne anlatılsın?")).toBe("");
+  });
+
   it("uygulanan dolgu panel kapanıp açılınca yazılan metnin üstüne yeniden yazılmaz", async () => {
     view({ tool: "video", project: "p1", videoPrefill: { values: { topic: "Örnek konu" } } });
     await waitFor(() => expect(textOf("Ne anlatılsın?")).toBe("Örnek konu"));
