@@ -45,7 +45,7 @@ export function Object3D(p: PartProps) {
     <>
       <Scene3D spec={spec} time={p.frame / p.fps} progress={p.frame / Math.max(1, p.frames)} />
       {image && (
-        <Img alt="" data-image="" src={fileSrc(image)} style={{ position: "absolute", left: cx - size * 0.22, top: cy - size * 0.22, width: size * 0.44, height: size * 0.44, objectFit: "contain", opacity: iq, transform: `scale(${0.7 + 0.3 * iq})` }} />
+        <Img data-image="" src={fileSrc(image)} style={{ position: "absolute", left: cx - size * 0.22, top: cy - size * 0.22, width: size * 0.44, height: size * 0.44, objectFit: "contain", opacity: iq, transform: `scale(${0.7 + 0.3 * iq})` }} />
       )}
       <Titles p={p} title={o.title} sub={o.caption} y={0.86} skipFirst={!!image && !o.title} />
     </>

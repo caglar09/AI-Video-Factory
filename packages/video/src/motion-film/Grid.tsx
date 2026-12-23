@@ -76,7 +76,7 @@ function Montage({ g, p }: { g: MotionGrid; p: PartProps }) {
         </div>
       )}
       <div style={{ position: "absolute", left: box.x, top: box.y + top, width: box.w, height: box.h - top, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", textAlign: "center", gap: size * 0.2, transform: `scale(${1.12 - 0.12 * k})` }}>
-        {image && <Img alt="" data-image="" src={fileSrc(image)} style={{ maxWidth: "70%", maxHeight: "50%", objectFit: "contain", borderRadius: 16 }} />}
+        {image && <Img data-image="" src={fileSrc(image)} style={{ maxWidth: "70%", maxHeight: "50%", objectFit: "contain", borderRadius: 16 }} />}
         {card.stat && <div style={{ fontFamily: heading.family, fontWeight: heading.weight, fontSize: fitSize([card.stat], box.w, size * 1.2, heading.em), lineHeight: 1, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", color: figureOn(bg, colors.accent, fg) }}>{card.stat}</div>}
         <div style={{ fontFamily: heading.family, fontWeight: heading.weight, fontSize: size, lineHeight: 1.05, letterSpacing: "-0.02em" }}>{card.title}</div>
         {card.body && <div style={{ fontFamily: body.family, fontWeight: body.weight, fontSize: Math.round(size * 0.3), lineHeight: 1.3, opacity: 0.8 }}>{card.body}</div>}
@@ -103,7 +103,7 @@ function Card({ card, p, w, h, bg }: { card: MotionGrid["cards"][number]; p: Par
     <div style={{ width: "100%", height: "100%", boxSizing: "border-box", padding: pad, borderRadius: Math.min(w, h) * 0.06, background: bg, color: fg, display: "flex", flexDirection: "column", justifyContent: "flex-end", gap: pad * 0.35, overflow: "hidden" }}>
       {image && (
         <div style={{ flex: 1, minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <Img alt="" data-image="" src={fileSrc(image)} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", borderRadius: 12 }} />
+          <Img data-image="" src={fileSrc(image)} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", borderRadius: 12 }} />
         </div>
       )}
       {card.stat && <div style={{ fontFamily: heading.family, fontWeight: heading.weight, fontSize: stat, lineHeight: 1, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums", color: figure }}>{card.stat}</div>}
