@@ -149,7 +149,7 @@ describe("jobs hub", () => {
   it("lists the character bank drawing job and counts it as running", async () => {
     server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
     const hub = await hubLib.loadJobsHub("tr", "all", NOW);
-    expect(hub.items.find((item) => item.id === CHARACTER_BANK_ID)).toMatchObject({ status: "running", kind: "character", href: "/characters?new=1&kind=video" });
+    expect(hub.items.find((item) => item.id === CHARACTER_BANK_ID)).toMatchObject({ status: "running", kind: "character", href: "/create/character?kind=video" });
     expect(hub.counts.running).toBeGreaterThan(0);
   });
 
@@ -202,8 +202,8 @@ describe("jobs hub", () => {
     lastChild().emit("close", 1);
     const form = (await hubLib.loadJobsHub("tr", "all", NOW)).items.find((item) => item.id === CHARACTER_BANK_ID);
     const url = new URL(form!.href, "http://x");
-    expect(url.pathname).toBe("/characters");
-    expect(Object.fromEntries(url.searchParams)).toEqual({ new: "1", kind: "video", name: "Mina", description: "Mavi ceket", role: "sunucu", pack: "flat-explainer", lineStyle: "flat", reference: "Mina" });
+    expect(url.pathname).toBe("/create/character");
+    expect(Object.fromEntries(url.searchParams)).toEqual({ kind: "video", name: "Mina", description: "Mavi ceket", role: "sunucu", pack: "flat-explainer", lineStyle: "flat", reference: "Mina" });
   });
 
   it("PR 57 incelemesi: kullanıcının iptal ettiği karakter çizimi hata olarak listelenmez", async () => {

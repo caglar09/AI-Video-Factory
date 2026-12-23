@@ -48,3 +48,7 @@ export function TikSimgesi({ size = 14 }: { size?: number }) {
 export function KapatSimgesi() {
   return <Svg size={20} stroke={1.8}><path d="M6 6l12 12M18 6L6 18" /></Svg>;
 }
+
+export function AramaSimgesi({ size = 18 }: { size?: number }) {
+  return <Svg size={size} stroke={1.8}><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4.5 4.5" /></Svg>;
+}
