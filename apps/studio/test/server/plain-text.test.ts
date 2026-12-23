@@ -10,7 +10,7 @@ import { DICTIONARIES } from "../../src/lib/i18n.ts";
 const SRC = join(import.meta.dirname, "../../src");
 const DICT_DIR = join(SRC, "lib/i18n");
 /** Gömülü metin aranan klasörler. Yeni ekran klasörünü yazan faz buraya ekler. */
-const SCANNED = ["ui/kit", "app/studio", "app/characters", "app/videos/[id]"];
+const SCANNED = ["ui/kit", "app/studio", "app/characters", "app/library/[itemId]", "app/videos/[id]"];
 
 /** Ekranda görünmeyecek iç adlar (§10.3). Sözcük başında aranır; ekli hâlleri de ("providers", "workflow'u") yakalanır. */
 const FORBIDDEN = [

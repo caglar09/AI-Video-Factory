@@ -3,10 +3,13 @@
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-/** Kenardan kenara açılan sayfalar: Stüdyo (araç rayı, panel, akış) ve bir videonun durakları (kendi durak çizgisini çizer, F16). */
-const FULL_WIDTH = /^\/(?:videos\/[^/]+(?:\/.*)?)?$/;
+/**
+ * Kenardan kenara açılan sayfalar: Stüdyo (araç rayı, panel, akış), sonuç ekranı (`/library/<çıktı>`, 03) ve bir videonun
+ * durakları (kendi durak çizgisini çizer, F16).
+ */
+const FULL_WIDTH = /^\/(?:videos\/[^/]+(?:\/.*)?|library\/[^/]+)?$/;
 
-/** Sayfa gövdesi. Stüdyo ve video durakları kenardan kenara açılır; öteki sayfalar ortalanmış ve boşluklu. */
+/** Sayfa gövdesi. Kenardan kenara sayfalar dışındakiler ortalanmış ve boşluklu. */
 export function MainFrame({ children }: { children: ReactNode }) {
   const studio = FULL_WIDTH.test(usePathname() ?? "");
   return (

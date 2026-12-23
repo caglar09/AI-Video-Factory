@@ -1016,6 +1016,18 @@ describe("Araçlar", () => {
     });
     vi.useRealTimers();
     await expect(follow(photo.id)).rejects.toThrow(`NEXT_REDIRECT:/library/${output.id}`);
+    // 3D model: onay sonuç sayfasında (F11); işin güncel GLB'si, kaydı yoksa en yenisi açılır.
+    const model = await projects.createWork(project.id, "model3d", { prompt: "Stool" });
+    const glb = (n: number) => addGalleryItem(fake.store, new Uint8Array([n]), {
+      media: "model3d", mimeType: "model/gltf-binary", source: { kind: "model3d", projectId: project.id, workId: model.id, stage: "build" }, characterIds: [], tags: [],
+    });
+    const firstGlb = await glb(20);
+    vi.useFakeTimers({ now: Date.now() + 120_000, toFake: ["Date"] });
+    const secondGlb = await glb(21);
+    vi.useRealTimers();
+    await expect(follow(model.id)).rejects.toThrow(`NEXT_REDIRECT:/library/${secondGlb.id}`);
+    await projects.saveWork({ ...model, input: { ...model.input, model3dOutput: { galleryItemId: firstGlb.id } } });
+    await expect(follow(model.id)).rejects.toThrow(`NEXT_REDIRECT:/library/${firstGlb.id}`);
     // Olmayan ve bozuk kimlikler boş sayfa değil, iş sayfasının "bulunamadı" ekranını açar.
     await expect(follow("missing")).rejects.toThrow(`NEXT_REDIRECT:/projects/${project.id}/works/missing?detail=1`);
     await expect(follow("../x")).rejects.toThrow(`NEXT_REDIRECT:/projects/${project.id}/works/..%2Fx?detail=1`);
@@ -1068,7 +1080,10 @@ describe("Araçlar", () => {
     expect(text(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: photoGate.id }) })))).toContain("Onay bekliyor: review");
     const outputPhoto = await repo.createWork(project.id, "photo", { prompt: "output" });
     await addGalleryItem(fake.store, new Uint8Array([9]), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: project.id, workId: outputPhoto.id, stage: "generate" }, characterIds: [], tags: [] });
-    expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: outputPhoto.id }) }))).toContain("/api/assets/gallery/blobs/");
+    const outputItem = (await (await import("@ys/pipeline/light")).listGallery(fake.store, { sourceProjectId: project.id, workId: outputPhoto.id }))[0]!;
+    // Çıktı ızgarası kalktı (F11): iş sayfası çıktının sonuç sayfasına bağlanır.
+    const outputWork = await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: outputPhoto.id }) }));
+    expect(outputWork).toContain(`/library/${outputItem.id}`); expect(outputWork).not.toContain("/api/assets/gallery/blobs/");
     const character = await repo.createWork(project.id, "character", { characterId: "mira", budgetUsd: 1 });
     expect(await html(GameAssetWorkPage({ params: Promise.resolve({ id: project.id, workId: character.id }) }))).toContain('href="/characters/mira"');
     const brokenCharacter = await repo.createWork(project.id, "character", { characterId: "../bad" });
@@ -1150,38 +1165,35 @@ describe("Fotoğraf galerisi", () => {
     });
     const detail = await html(LibraryItemPage({ params: Promise.resolve({ itemId: item.id }) }));
     expect(text(detail)).toContain("Detail output"); expect(text(detail)).toContain("Kullanıldığı yerler");
-    // İşi olmayan (silinmiş) çıktının kaynak iş bağlantısı yoktur; işi varsa vardır.
-    expect(detail).not.toContain(`/projects/${galleryProject.id}/works/w-detail`);
+    // İşi olmayan (silinmiş) çıktının logu yoktur, nedeni yazılır; işi varsa log bağlantısı vardır.
+    expect(detail).not.toContain("/jobs?job=w-detail"); expect(text(detail)).toContain("Bu çıktıyı üreten iş silinmiş");
     const liveWork = await new ProjectRepo(fake.store).createWork(galleryProject.id, "photo", { prompt: "x", budgetUsd: 1 });
     const liveItem = await addGalleryItem(fake.store, new Uint8Array([10]), {
       media: "image", mimeType: "image/png", source: { kind: "photo", projectId: galleryProject.id, workId: liveWork.id, stage: "generate" },
       characterIds: [], tags: [],
     });
-    expect(await html(LibraryItemPage({ params: Promise.resolve({ itemId: liveItem.id }) }))).toContain(`/projects/${galleryProject.id}/works/${liveWork.id}`);
+    expect(await html(LibraryItemPage({ params: Promise.resolve({ itemId: liveItem.id }) }))).toContain(`/jobs?job=${liveWork.id}`);
     expect(text(detail)).toContain("Gallery Filter"); expect(text(detail)).not.toContain(`<dd>${galleryProject.id}</dd>`);
     const failedWorkLookup = vi.spyOn(ProjectRepo.prototype, "getWork").mockRejectedValueOnce(new Error("offline"));
     const noWork = await html(LibraryItemPage({ params: Promise.resolve({ itemId: liveItem.id }) }));
     failedWorkLookup.mockRestore();
-    expect(noWork).not.toContain(`/projects/${galleryProject.id}/works/${liveWork.id}`);
-    const failedProjectLookup = vi.spyOn(ProjectRepo.prototype, "get").mockRejectedValueOnce(new Error("offline"));
-    const fallbackProjectDetail = await html(LibraryItemPage({ params: Promise.resolve({ itemId: item.id }) }));
-    failedProjectLookup.mockRestore();
-    expect(text(fallbackProjectDetail)).toContain(galleryProject.id);
+    expect(noWork).not.toContain(`/jobs?job=${liveWork.id}`);
     const modelItem = (await (await import("@ys/pipeline/light")).listGallery(fake.store, { kind: "model3d" }))[0]!;
     const modelDetail = await html(LibraryItemPage({ params: Promise.resolve({ itemId: modelItem.id }) }));
-    expect(text(modelDetail)).toContain("İndir"); expect(modelDetail).toContain(`/api/assets/${modelItem.key}`);
+    expect(text(modelDetail)).toContain("GLB indir"); expect(modelDetail).toContain(`/api/assets/${modelItem.key}`);
     const untitledModel = await addGalleryItem(fake.store, new Uint8Array([11]), {
       media: "model3d", mimeType: "model/gltf-binary", source: { kind: "model3d", projectId: galleryProject.id, workId: "w-model-untitled", stage: "build" },
       characterIds: [], tags: [],
     });
     expect(text(await html(LibraryItemPage({ params: Promise.resolve({ itemId: untitledModel.id }) })))).toContain("Başlıksız çıktı");
+    // Videosu olmayan video çıktısı sayfada oynar; kaynak çıktı bağlantısı ve stil kimliği bilgi satırındadır.
     const videoItem = await addGalleryItem(fake.store, new Uint8Array([10]), {
       media: "video", mimeType: "video/mp4", source: { kind: "video", projectId: "p1", workId: "w-video", stage: "render" },
       prompt: "Episode export", parentId: item.id, stylePack: "flat", characterIds: [], tags: [],
     });
     const videoDetail = await html(LibraryItemPage({ params: Promise.resolve({ itemId: videoItem.id }) }));
-    expect(videoDetail).toContain('href="/library"'); expect(videoDetail).toContain("<video"); expect(text(videoDetail)).toContain("Başlıksız çıktı");
-    expect(text(videoDetail)).toContain("Episode export"); expect(videoDetail).toContain(`/library/${item.id}`); expect(text(videoDetail)).toContain("flat");
+    expect(videoDetail).toContain("<video"); expect(text(videoDetail)).toContain("Başlıksız çıktı");
+    expect(videoDetail).toContain(`/library/${item.id}`); expect(text(videoDetail)).toContain("flat");
     const audioItem = await addGalleryItem(fake.store, new Uint8Array([13]), {
       media: "audio", mimeType: "audio/wav", source: { kind: "video", projectId: "p1", workId: "w-audio", stage: "voice" },
       characterIds: [], tags: [],
@@ -1193,13 +1205,20 @@ describe("Fotoğraf galerisi", () => {
       characterIds: [], tags: [],
     });
     const untitledDetail = await html(LibraryItemPage({ params: Promise.resolve({ itemId: untitledItem.id }) }));
-    expect(untitledDetail).toContain('alt="Üretilen görsel"');
+    expect(untitledDetail).toContain('alt="Üretilen resim"');
     await expect(LibraryItemPage({ params: Promise.resolve({ itemId: "missing" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(LibraryItemPage({ params: Promise.resolve({ itemId: "00000000-0000-4000-8000-000000000001" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     fake.cookie = "en";
     const english = await html(GalleryPage({ searchParams: Promise.resolve({}) }));
     expect(text(english)).toContain("12 outputs"); expect(text(english)).toContain("Asset kind");
     fake.cookie = "tr";
+    // Videosu duran video çıktısı videonun sayfasına gider; ?ask=video soruyu odaklar.
+    const videoWork = await new ProjectRepo(fake.store).createWork(galleryProject.id, "video", { episodeId: "result-video" });
+    const liveVideo = await addGalleryItem(fake.store, new Uint8Array([15]), { media: "video", mimeType: "video/mp4", source: { kind: "video", projectId: galleryProject.id, workId: videoWork.id, stage: "render" }, characterIds: [], tags: [] });
+    fake.episodes = [ep("result-video")];
+    await expect(LibraryItemPage({ params: Promise.resolve({ itemId: liveVideo.id }) })).rejects.toThrow("NEXT_REDIRECT:/videos/result-video");
+    fake.episodes = [];
+    expect(await html(LibraryItemPage({ params: Promise.resolve({ itemId: liveItem.id }), searchParams: Promise.resolve({ ask: "video" }) }))).toContain("data-part=\"videoda-kullan\"");
     // Silinen projeden kalan çıktı: adı, geri bağlantısı ve yeniden kullanım bağlantıları silinen projeyi göstermez.
     const gone = await new ProjectRepo(fake.store).create("Silinecek");
     const kept = await addGalleryItem(fake.store, new Uint8Array([11]), {
@@ -1209,9 +1228,8 @@ describe("Fotoğraf galerisi", () => {
     await fake.store.put(`projects/${gone.id}/project.json`, new TextEncoder().encode(JSON.stringify({ ...gone, deletedAt: "2026-12-22T00:00:00.000Z" })), "application/json");
     const orphan = await html(LibraryItemPage({ params: Promise.resolve({ itemId: kept.id }) }));
     expect(orphan).not.toContain(gone.id);
-    expect(orphan).toContain('href="/projects/projesiz?view=library"');
-    expect(orphan).toContain(`/?tool=photo&amp;project=projesiz&amp;ref=${kept.id}`);
-    expect(text(orphan)).toContain("Projesiz üretimler");
+    expect(orphan).toContain("project=projesiz");
+    expect(text(orphan)).toContain("Projesiz");
     const orphanList = await html(GalleryPage({ searchParams: Promise.resolve({ q: "Kalan" }) }));
     expect(orphanList).toContain(`/?tool=photo&amp;project=projesiz&amp;ref=${kept.id}`);
     expect(orphanList).not.toContain(`project=${gone.id}`);
