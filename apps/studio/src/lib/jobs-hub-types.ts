@@ -2,6 +2,7 @@ import type { CardState } from "./card-state";
 import type { FailureAction } from "../ui/kit/failure-line";
 import type { WorkKindId } from "@ys/core";
 import type { WorkActivityEntry, WorkStatusId } from "@ys/pipeline/light";
+import type { Locale } from "./i18n";
 
 /** İşler sayfasının süzgeçleri ve hangi durumları kapsadıkları (istemci ve sunucu ortak kullanır). */
 export type HubFilter = "all" | "running" | "waiting" | "error" | "draft" | "done";
@@ -39,6 +40,10 @@ export interface HubItem {
   draftReason?: DraftReason;
   /** Hatanın kısa, seçili dildeki özeti. */
   error?: string;
+  /** Hata, farklı bir dil seçilince sayfa yenilenmeden çevrilebilir. */
+  failureByLocale?: Partial<Record<Locale, { error: string; detail?: string; button?: string }>>;
+  /** Kaydedilmiş üretim hatasının kullanıcıya gösterilebilen açıklaması. */
+  failureDetail?: string;
   at: string;
   /** Kaydın açıldığı an (Stüdyo akışı en yeniyi önce gösterir). */
   createdAt?: string;

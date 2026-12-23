@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConnectionsView } from "../../src/app/settings/connections/connections-view.tsx";
+import { LocaleProvider } from "../../src/app/locale-provider.tsx";
 import type { StudioConfigSnapshot } from "../../src/lib/config-types.ts";
 import type { HealthMap } from "../../src/lib/connections.ts";
 import type { Locale } from "../../src/lib/i18n.ts";
@@ -70,6 +71,16 @@ describe("servis listesi", () => {
 });
 
 describe("Dene", () => {
+  it("dil değişince önceki sunucu notunu açıkça yeniletir", async () => {
+    const config = snapshot();
+    api(() => json({ status: "fail", detail: "Komut bulunamadı veya çalıştırılamadı" }));
+    const view = show(config);
+    press("Claude: dene");
+    expect(await within(service("Claude")).findByText("Komut bulunamadı veya çalıştırılamadı")).toBeTruthy();
+    view.rerender(<LocaleProvider locale="en"><ConnectionsView initialConfig={config} initialAcp={[]} initialHealth={{}} /></LocaleProvider>);
+    expect(await screen.findByText("Language changed. Test the connection again to see the result in this language.")).toBeTruthy();
+  });
+
   it("yerleşik servis, OpenAI uyumlu servis ve program kendi ücretsiz ucuyla denenir", async () => {
     const calls = api(({ url }) => (url.endsWith("/probe") ? json({ models: ["a", "b"] }) : url.endsWith("/discover") ? json({ acp: { backends: [agy] }, models: {} }) : ok()));
     show(withOpenAi([openAi()]), { acp: [{ ...agy, models: [] }] });

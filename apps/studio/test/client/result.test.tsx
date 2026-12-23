@@ -241,7 +241,7 @@ describe("3D model hâli", () => {
 describe("oyun varlığı hâli", () => {
   const game = (over: Partial<ResultData> = {}) => base({
     kind: "game-asset", sourceKind: "game-asset", thumbs: [], position: undefined, characters: [], title: "Altın",
-    game: { sheet: true, zip: ["item-1"], tiles: [{ id: "item-1", key: KEY, title: "Altın", media: "image", review: false }, { id: "t2", key: KEY, title: "İksir", media: "image", review: true }] }, ...over,
+    game: { sheet: true, running: false, zip: ["item-1"], tiles: [{ id: "item-1", key: KEY, title: "Altın", media: "image", review: false }, { id: "t2", key: KEY, title: "İksir", media: "image", review: true }] }, ...over,
   });
 
   it("shows the item grid, a flag on items to check and the download menu", () => {
@@ -260,10 +260,15 @@ describe("oyun varlığı hâli", () => {
   });
 
   it("offers only this picture without a sheet or a job", () => {
-    renderIn(<ResultView data={game({ work: undefined })} now={NOW} ask={false} />);
+    renderIn(<ResultView data={game({ work: undefined, game: { sheet: false, zip: [], running: false, tiles: [{ id: "item-1", key: KEY, title: "Altın", media: "image", review: false }, { id: "t2", key: KEY, title: "İksir", media: "image", review: true }] } })} now={NOW} ask={false} />);
     fireEvent.click(screen.getByRole("button", { name: tr("result.game.download") }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([tr("result.game.this")]);
     expect(screen.queryByRole("link", { name: new RegExp(tr("result.action.again")) })).toBeNull();
+  });
+
+  it("shows the saved game asset failure on the result page", () => {
+    renderIn(<ResultView data={game({ game: { sheet: false, running: false, failure: "Atlas kaydı bulunamadı", tiles: [] } })} now={NOW} ask={false} />);
+    expect(screen.getByRole("alert").textContent).toBe("Olmadı: Atlas kaydı bulunamadı");
   });
 });
 

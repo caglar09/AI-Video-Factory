@@ -36,6 +36,10 @@ export interface FeedItem {
   error?: string;
   failureAction?: FailureAction;
   failureButton?: string;
+  /** Başarısız ve hiç gönderilmemiş oyun öğeleri (başarısız yoksa yok); karttan yeniden deneme bu listeyle sınırlıdır. */
+  retryItems?: number[];
+  /** Sonucu belirsiz öğeler için kullanıcı iş sayfasında seçim yapmalıdır. */
+  unknownResult?: boolean;
   /** Senaryosu onay bekleyen videonun ilk cümleleri. */
   preview?: string[];
   /** Karakter işinin on iki görünümü (yoksa null). */

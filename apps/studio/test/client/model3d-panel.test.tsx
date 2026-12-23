@@ -37,7 +37,7 @@ const submit = () => act(async () => { fireEvent.click(screen.getByRole("button"
 describe("model3dInput", () => {
   it("yalnız seçilen alanlar gider", () => {
     expect(model3dInput({ ...base, prompt: " Tabure " })).toEqual({ prompt: "Tabure" });
-    expect(model3dInput({ prompt: "Tabure", refs: [{ id: ID, image: "/r.png" }], style: "pixel", characterId: "mira", designModel: "claude-haiku-5-5" })).toEqual({ prompt: "Tabure", stylePackId: "pixel", characterId: "mira", referenceItemId: ID, agentModels: { "model3d-designer": "claude-haiku-5-5" } });
+    expect(model3dInput({ prompt: "Tabure", refs: [{ id: ID, image: `/api/assets/gallery/blobs/${"a".repeat(64)}.png` }], style: "pixel", characterId: "mira", designModel: "claude-haiku-5-5" })).toEqual({ prompt: "Tabure", stylePackId: "pixel", characterId: "mira", referenceItemId: ID, agentModels: { "model3d-designer": "claude-haiku-5-5" } });
   });
 });
 

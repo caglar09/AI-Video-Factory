@@ -77,6 +77,24 @@ describe("Dugme ve Kart", () => {
 });
 
 describe("UstMenu", () => {
+  it("menü taşarsa yalnız devamı olan kenar solar; taşmıyorsa hiçbiri", () => {
+    renderIn(<UstMenu />);
+    const header = document.querySelector<HTMLElement>('[data-part="ust-menu"]')!;
+    expect(header.getAttribute("data-fade")).toBeNull();
+    let left = 0;
+    Object.defineProperty(header, "scrollLeft", { configurable: true, get: () => left });
+    Object.defineProperty(header, "clientWidth", { configurable: true, value: 390 });
+    Object.defineProperty(header, "scrollWidth", { configurable: true, value: 874 });
+    fireEvent(window, new Event("resize"));
+    expect(header.getAttribute("data-fade")).toBe("right");
+    left = 200;
+    fireEvent.scroll(header);
+    expect(header.getAttribute("data-fade")).toBe("left right");
+    left = 484;
+    fireEvent.scroll(header);
+    expect(header.getAttribute("data-fade")).toBe("left");
+  });
+
   it("etkin sayfayı ve yalnız sıfırdan büyük rozetleri gösterir", () => {
     renderIn(<UstMenu active="jobs" counts={{ running: 1, waiting: 0, failed: 2 }} />);
     const nav = screen.getByRole("navigation", { name: tr("common.nav") });

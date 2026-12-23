@@ -46,6 +46,13 @@ export function ConnectionsView({ initialConfig, initialAcp, initialHealth, serv
   const [toast, setToast] = useState<{ text: string; id: number }>();
   const [error, setError] = useState<string>();
   const [computer, setComputer] = useState(false);
+  const localeRef = useRef(locale);
+
+  useEffect(() => {
+    if (localeRef.current === locale) return;
+    localeRef.current = locale;
+    setProbes((current) => Object.fromEntries(Object.keys(current).map((id) => [id, { status: "warn", text: t("connections.probe.languageChanged") }])));
+  }, [locale, t]);
 
   const focus = service ? serviceRowId(service) : undefined;
   const rows = serviceRows(config, acp, health, focus);
@@ -61,8 +68,10 @@ export function ConnectionsView({ initialConfig, initialAcp, initialHealth, serv
 
   const say = (text: string) => setToast({ text, id: Date.now() });
   const test = async (id: string): Promise<boolean> => {
+    const requestedLocale = locale;
     setProbes((cur) => ({ ...cur, [id]: { status: "busy", text: t("connections.testing") } }));
-    const { note, acp: saved } = await probeService(id, t);
+    const { note, acp: saved } = await probeService(id, t, locale);
+    if (localeRef.current !== requestedLocale) return false;
     if (saved) setAcp(saved.acp.backends);
     setProbes((cur) => ({ ...cur, [id]: note }));
     if (note.status === "ok") setHealth((cur) => ({ ...cur, [id]: afterProbe(kindOfRow(id), cur[id], new Date().toISOString()) }));

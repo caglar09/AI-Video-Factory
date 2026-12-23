@@ -110,6 +110,10 @@ export function cardOf(item: FeedItem, t: Translate, locale: string, now: number
     const primary = waitingAction(item, t);
     return { ...base, ...(primary ? { primary } : { secondary: log }) };
   }
+  // Sonucu belirsiz öğe varken karttan sürdürülmez: seçim iş sayfasında yapılır.
+  if (item.kind === "game-asset" && item.unknownResult && (item.card === "stopped" || item.card === "error")) {
+    return { ...base, primary: { id: "open", label: t("studio.action.why"), href: item.href, look: "light" }, secondary: log };
+  }
   if (item.card === "stopped") return { ...base, primary: { id: "resume", label: t("studio.action.resume"), look: "light" }, secondary: log };
   if (item.card === "error") {
     const primary = failureAction(item, t);
@@ -211,7 +215,7 @@ export function Feed({ items, filter, project, projects, truncated, onChanged, s
     // Devam et ve Tekrar dene aynı işi aynı girdiyle sürdürür; video bölümün kendi eylemiyle sürer.
     const response = item.kind === "video" && item.episodeId
       ? await send(`/api/episodes/${encodeURIComponent(item.episodeId)}/action`, "POST", { type: "resume" })
-      : await send(`/api/projects/${encodeURIComponent(item.projectId!)}/works`, "POST", { workId: item.id });
+      : await send(`/api/projects/${encodeURIComponent(item.projectId!)}/works`, "POST", { workId: item.id, ...(item.kind === "game-asset" && item.retryItems?.length ? { retryItems: item.retryItems } : {}) });
     if (!response.ok) throw new Error(await reason(response));
     return undefined;
   });

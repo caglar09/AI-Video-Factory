@@ -77,5 +77,5 @@ export interface ResultData {
   /** 3D modelin onay durumu (§6.17): onay bekliyorsa sayfanın üstünde sorulur. */
   model3d?: { waiting: boolean; running: boolean };
   /** `running`: iş sürüyor (yeniden çizim ya da onaydan sonraki tek sayfa); sayfa kendini yoklar. */
-  game?: { tiles: GameTile[]; zip?: string[]; sheet: boolean; running: boolean; review?: GameReview };
+  game?: { tiles: GameTile[]; zip?: string[]; sheet: boolean; running: boolean; failure?: string; review?: GameReview };
 }

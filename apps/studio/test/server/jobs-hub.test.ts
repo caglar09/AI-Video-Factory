@@ -38,7 +38,6 @@ const req = (method: string, body?: unknown, headers: Record<string, string> = T
 const TR = { "accept-language": "tr-TR,tr;q=0.9" };
 const BASE_INPUT: EpisodeInput = { topic: "Konu", lang: "tr", targetSec: 60, tier: "economy", aiClipRatio: 0.2, budgetUsd: 5, width: 1920, height: 1080, fps: 30 };
 const NOW = Date.parse("2026-12-22T10:00:00.000Z");
-
 const RANK: Record<string, number> = { running: 0, error: 1, stalled: 1, waiting: 2, draft: 3, done: 4 };
 
 describe("jobs hub", () => {
@@ -72,6 +71,9 @@ describe("jobs hub", () => {
     expect(hub.items.find((item) => item.id === stalled.id)).toMatchObject({ title: "Evliya", status: "stalled", projectName: "Hub", href: `/projects/${project.id}/works/${stalled.id}?detail=1`, logHref: `/projects/${project.id}/works/${stalled.id}?detail=1` });
     expect(hub.items.find((item) => item.id === stalled.id)!.activity).toHaveLength(12);
     expect(hub.items.find((item) => item.id === failed.id)).toMatchObject({ status: "error", error: expect.any(String) });
+    expect(hub.items.find((item) => item.id === failed.id)?.failureByLocale).toMatchObject({
+      tr: { error: "Üretim yarıda kaldı" }, en: { error: "Generate stopped halfway" },
+    });
     expect(hub.items.find((item) => item.id === loose.id)).not.toHaveProperty("projectName");
     expect(hub.items.find((item) => item.id === "ep-free")).toMatchObject({ kind: "video", status: "waiting", gate: "script", href: "/videos/ep-free", logHref: "/videos/ep-free/details", activity: [] });
     expect(hub.items.find((item) => item.id === "ep-new")).toMatchObject({ status: "draft", draftReason: "notStarted" });
@@ -443,7 +445,7 @@ it("serves redacted logs and downloads, keeps legacy activity, and applies a pro
   expect(JSON.stringify(body)).not.toMatch(/hidden-token|hidden-key|private-prompt/);
   expect(body.attempts[0].raw).toContain("[gizli]");
   const download = await get(`job=${failed.id}&download=1`);
-  expect(download.headers.get("content-disposition")).toBe('attachment; filename="job-logs.json"');
+  expect(download.headers.get("content-disposition")).toBe(`attachment; filename="job-${failed.id}.log"`);
   expect(await download.text()).not.toMatch(/hidden-token|hidden-key|private-prompt/);
   const older = await (await get(`job=${legacy.id}`)).json();
   expect(older).toMatchObject({ attempts: null, activity: [{ msg: "old error Bearer [gizli]" }] });
@@ -456,17 +458,41 @@ it("serves redacted logs and downloads, keeps legacy activity, and applies a pro
   expect(hub.items.find(({ id }) => id === failed.id)).toMatchObject({ cardState: "error", error: "Demo rejected the key", failureAction: "connections", failureButton: "Fix in Connections" });
 });
 
-it("flags unfinished game asset items and a declined description", async () => {
+it("sends only known failed game items and marks unknown results for explicit selection", async () => {
+  resetStudio(); hubLib.resetJobsHubCache();
+  const projects = new ProjectRepo(server.store());
+  const project = await projects.create("Tekrar dene");
+  const work = await projects.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", count: 3, names: ["Altın", "İksir", "Elma"], styleDescription: "düz" });
+  work.items = [
+    { index: 0, idempotencyKey: "failed", status: "failed", paidImageCostMicroUsd: 0 },
+    { index: 1, idempotencyKey: "unknown", status: "unknown", paidImageCostMicroUsd: 0 },
+    { index: 2, idempotencyKey: "pending", status: "pending", paidImageCostMicroUsd: 0 },
+  ];
+  const crashed = await projects.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", count: 1, names: ["Taş"], styleDescription: "düz" });
+  crashed.items = [{ index: 0, idempotencyKey: "submitted", status: "submitted", paidImageCostMicroUsd: 0 }];
+  await projects.saveWork(crashed);
+  work.lastError = { stage: "generate", message: "Öğe 2 başarısız; yeniden denemeyi seçin", text: { key: "err.gameAsset.failed", params: { index: 2 } }, at: "2026-12-22T09:00:00.000Z" };
+  await projects.saveWork(work);
+  const data = await feedLib.loadStudioFeed("tr", { project: project.id });
+  expect(data.items.find(({ id }) => id === work.id)).toMatchObject({ card: "error", retryItems: [0, 2], unknownResult: true });
+  expect(data.items.find(({ id }) => id === crashed.id)).toMatchObject({ unknownResult: true });
+});
+
+it("flags unfinished game asset items and keeps the atlas failure detail", async () => {
   resetStudio(); hubLib.resetJobsHubCache();
   const projects = new ProjectRepo(server.store());
   const project = await projects.create("Bayraklar");
   const game = await projects.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", count: 1, names: ["İksir"], styleDescription: "düz" });
   game.items = [{ index: 0, idempotencyKey: "k", status: "unknown", paidImageCostMicroUsd: 0 }];
-  game.lastError = { stage: "generate", message: "red", text: { key: "gw.fal.contentRejected" }, at: "2026-12-22T09:00:00.000Z" };
+  game.lastError = { stage: "atlas", message: "Atlas yapılamadı", text: { key: "err.gameAsset.atlasMissing" }, at: "2026-12-22T09:00:00.000Z" };
   await projects.saveWork(game);
+  const declined = await projects.createWork(project.id, "game-asset", { projectId: project.id, assetType: "icon", count: 1, names: ["Ok"], styleDescription: "düz" });
+  declined.lastError = { stage: "generate", message: "red", text: { key: "gw.fal.contentRejected" }, at: "2026-12-22T09:00:00.000Z" };
+  await projects.saveWork(declined);
   const plain = await projects.createWork(project.id, "photo", { prompt: "fixture" });
   const { items } = await hubLib.loadJobsHub("tr", "all", NOW, HUB_LIMIT, { project: project.id });
-  expect(items.find(({ id }) => id === game.id)).toMatchObject({ itemRetry: true, failureRecipe: true, failureButton: "Tarifi değiştir" });
+  expect(items.find(({ id }) => id === game.id)).toMatchObject({ itemRetry: true, failureDetail: "Dışa aktarılacak atlas manifesti bulunamadı" });
+  expect(items.find(({ id }) => id === declined.id)).toMatchObject({ failureRecipe: true, failureButton: "Tarifi değiştir" });
   const other = items.find(({ id }) => id === plain.id)!;
   expect([other.itemRetry, other.failureRecipe]).toEqual([undefined, undefined]);
 });
@@ -794,6 +820,8 @@ describe("bütün loglar (16)", () => {
   beforeEach(() => { resetStudio(); hubLib.resetJobsHubCache(); });
 
   it("işleri en yenisi önce, imleçle ve adıyla verir; indirme her sayfayı düz metin yapar", async () => {
+    // Önceki testlerin kayıtları listeye karışmasın.
+    for (const prefix of ["projects/", "episodes/"]) for (const key of await server.store().list(prefix)) await server.store().delete(key);
     const projects = new ProjectRepo(server.store());
     const project = await projects.create("Log");
     for (const [index, prompt] of ["Eski iş", "Yeni iş"].entries()) {
@@ -811,5 +839,21 @@ describe("bütün loglar (16)", () => {
     expect(file.headers.get("content-type")).toContain("text/plain");
     expect(file.headers.get("content-disposition")).toContain("job-logs.log");
     expect(await file.text()).toBe("== Yeni iş ==\n09:00:00  satır 1\n\n== Eski iş ==\n09:00:00  satır 0\n");
+  });
+
+  it("logu okunamayan tek iş listeyi düşürmez", async () => {
+    const projects = new ProjectRepo(server.store());
+    const project = await projects.create("Bozuk log");
+    const work = await projects.createWork(project.id, "photo", { prompt: "Okunamayan", budgetUsd: 1 });
+    const storage = server.store();
+    const get = storage.get.bind(storage);
+    vi.spyOn(storage, "get").mockImplementation(async (key) => {
+      if (key.includes(work.id) && key.includes("attempts")) throw new Error("EIO");
+      return get(key);
+    });
+    const res = await logsRoute.GET(req("GET", undefined, TR, "http://localhost:3100/api/jobs/logs?view=all"));
+    const body = await res.json() as { items: { id: string; attempts: unknown }[] };
+    expect(body.items.find(({ id }) => id === work.id)).toMatchObject({ attempts: null });
+    vi.restoreAllMocks();
   });
 });

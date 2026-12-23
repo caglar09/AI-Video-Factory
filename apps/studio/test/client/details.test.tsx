@@ -73,8 +73,7 @@ describe("Details", () => {
     logs = json({ attempts: [{ id: "a1", stage: "voice", at: "2026-10-31T10:00:00Z", outcome: "failed", providerId: "elevenlabs", message: "429" }], activity: [] });
     show({ activity: [{ at: "2026-10-31T10:00:00Z", stage: "script", level: "stage", msg: "▶ script" }, { at: "2026-10-31T10:01:00Z", stage: "voice", level: "warn", msg: "ses uyarısı" }] } as Partial<EpisodeState>);
     expect(screen.getByText(tr("common.loading"))).toBeTruthy();
-    await act(async () => {});
-    expect(document.querySelector('[data-part="teknik-log"] a[href$="download=1"]')).toBeTruthy();
+    expect((await screen.findByRole("link", { name: tr("job-failure.attempts.download") })).getAttribute("href")).toContain("download=1");
     expect(document.body.textContent).toContain("ses uyarısı");
   });
 

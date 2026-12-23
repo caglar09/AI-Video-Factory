@@ -10,8 +10,8 @@ export const dynamic = "force-dynamic";
  * kullan"dan gelir; odak soruya taşınır.
  */
 export default async function LibraryItemPage({ params, searchParams }: { params: Promise<{ itemId: string }>; searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
-  const [{ itemId }, { t }, query] = await Promise.all([params, getI18n(), searchParams ?? Promise.resolve({} as Record<string, string | string[] | undefined>)]);
-  const result = await loadResult(itemId, t("result.untitled"));
+  const [{ itemId }, { t, locale }, query] = await Promise.all([params, getI18n(), searchParams ?? Promise.resolve({} as Record<string, string | string[] | undefined>)]);
+  const result = await loadResult(itemId, t("result.untitled"), locale);
   if (!result) notFound();
   if ("redirect" in result) redirect(result.redirect);
   return <ResultView data={result.data} now={Date.now()} ask={query.ask === "video"} />;
