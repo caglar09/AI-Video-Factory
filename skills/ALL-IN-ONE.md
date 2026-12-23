@@ -123,7 +123,7 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 | Where | Button (EN) | What it triggers |
 |---|---|---|
 | Script stop | *Script is good, go to the cast* | Saves any unsaved scene text first, then approves the script; casting and drawing start |
-| Script stop | *Rewrite with the note* (note box beside the scenes), *Rewrite with sources* (under *Sources, pronunciation and voice check*) | Rewrites the script, with the note from the current text; asks first when hand edits, approvals or finished steps would be lost; the script must be approved again |
+| Script stop | *Rewrite with the note* (note box beside the scenes), *Rewrite from sources* (under the note card, once a source has an excerpt) | Rewrites the script, with the note from the current text; asks first when hand edits, approvals or finished steps would be lost; the script must be approved again |
 | Script stop | *Language* select | Asks first, then rewrites the script in the new language (story kept). Closed once the script is approved, so a finished video never loses its approvals and paid steps; *Reopen the script* opens it again, otherwise start a new video |
 | Script stop, approved | *Reopen the script* | Takes back the script approval while the cast is not approved |
 | Cast stop | *Cast is good, make the video* | Approves drawings; voice-over, shots, frames, timeline run |
@@ -216,7 +216,7 @@ Submit button: **Write the script**. It starts only the story and script stages.
 1. **style**: pack picked (agent) or custom art direction.
 2. **story**: research and story skeleton (with online sources where it helps).
 3. **script**: screenwriter + script doctor write narration per scene. Numbers/names rules: digits in the language's convention, foreign names kept original; the voice stage respells for pronunciation (e.g. Turkish "C++" → "si pılas pılas") while captions keep the written form.
-4. ✋ **Script approval.** Edit narration per scene in place first (Script stop, `/videos/<id>/script`); *Rewrite with the note* rewrites from the current text with a note, the *Language* select rewrites in another language (both ask first when hand edits would be lost), *Rewrite with sources* is under *Sources, pronunciation and voice check*; approval can be revoked with *Reopen the script* until the cast is approved. If a rewrite or language change stops halfway, the old text can't be approved: continue the writing first, then approve the new script.
+4. ✋ **Script approval.** Edit narration per scene in place first (Script stop, `/videos/<id>/script`); *Rewrite with the note* rewrites from the current text with a note, the *Language* select rewrites in another language (both ask first when hand edits would be lost), *Rewrite from sources* is under the note card once a source has an excerpt. Each scene row also has a *Reads as* line (click a word, or select text and *Fix how it's read*: spoken form, *Listen*, *In this video* / *In every video*) and its sources (press the row: *Source* card, paste a link and *Add*; the page is never fetched); approval can be revoked with *Reopen the script* until the cast is approved. If a rewrite or language change stops halfway, the old text can't be approved: continue the writing first, then approve the new script.
 5. **cast**: casting agent picks people/places/objects. Reuses approved library characters in the same style. Devices are objects; acting robots/mascots with limbs are people.
 6. **concept**: every character, place and prop is drawn then goes through the **quality gate**: planner studies references → blind reviewer says what it sees → gate scores recognisability, fidelity (and `limbs` for characters). Failures are redrawn with the defect list; key props get one simpler retry; a still-failing object is dropped and its scenes are replanned. For real people a likeness sheet (face shape, brows, hair, build, hex colours) is measured once from photos.
 7. ✋ **Concept approval.** The Cast stop shows one card per person, place and thing: *Change*, *Redraw with a note*, *Use it anyway*, *Add something missing*, *Try the motion*; approve with *Cast is good, make the video* (details in `avf-video-review-and-fix`).
@@ -266,7 +266,7 @@ Options: `--look`, `--motion-brief`, `--tier`, `--clips`, `--style`, `--style-pa
 Open `/videos/<id>`. The **next-action panel** above the stage rail says what is waiting. The stops are Script, Cast, Preview and Done; *Details and log* holds cost, time and activity.
 
 ## Script stop
-- Edit each scene's narration (editor per scene; *undo narration edit* exists). Toggle research sources; *Rewrite with sources* re-writes the script from collected claims (Claude usage, reopens approvals).
+- Edit each scene's narration (editor per scene; *undo narration edit* exists). Press a scene row for its *Source* card (paste a link, *Add*; a changed sentence turns it yellow); *Rewrite from sources* re-writes the script from them (Claude usage, reopens approvals).
 - *Generate script* if none; *Script OK → Go to concept* approves; *Revoke approval* reopens.
 - Footage and film episodes show their own edit/treatment here (see `avf-footage-youtube-film`).
 
@@ -306,7 +306,7 @@ The same actions outside the browser: MCP `episode_redraw` (`note` or `moving`),
 | A drawing looks wrong or off-model | Cast stop → Reject and redraw with a note, then re-run; for a rendered video use the preview note box |
 | A shot is boring, empty or cut off | Preview stop → select the shot → note about staging → *Redraw this shot* |
 | Narration wording or facts | Script stop edit before approval; after render, ask the user first, then `episode run <id> --from voice` regenerates voice and everything after it (can cost) |
-| Wrong pronunciation | Pronunciation panel (pronunciation dictionary) then re-run voice |
+| Wrong pronunciation | Script stop: the *Reads as* line under the scene (or select the word, *Fix how it's read*), *Save*, then *Redo the voice* |
 | Subtitles/music/sfx wrong | Done stop → Small change → Apply; free re-render |
 | Render died midway | `episode run <id>` again: finished chunks resume |
 | Need another style | Create a new episode in the same series; do not mutate a rendered one |
@@ -621,7 +621,7 @@ Start from the **Jobs** page (`/jobs`): it lists every job; picking one shows wh
 | 429 / 5-hour usage limit | Agent quota exhausted. A review where every batch failed is "unreviewed" (`err.review.unreviewed`): wait for quota and rerun; the stage stays open |
 | Render waits though preview looks fine | Scenes below the 8 bar or unreviewed frames: list under *shots.below*; re-create them or *Approve anyway* |
 | Final review "incomplete" | Missed frames get one more pass; rerun the review stage |
-| Script in the wrong language / names mispronounced | Language can change only until the script is approved (*Language* on the Script stop, `set-lang`); after that start a new video. For names use the pronunciation dictionary and rerun voice |
+| Script in the wrong language / names mispronounced | Language can change only until the script is approved (*Language* on the Script stop, `set-lang`); after that start a new video. For a name, fix it in the scene's *Reads as* line on the Script stop (or select it, *Fix how it's read*), then *Redo the voice* |
 | Words on screen cut by subtitle band | Intended zones: top-left info card, name tags near heads, captions bottom (vertical safe zone 250/420 px) |
 | Drawing keeps failing the gate | Reject with a note, or turn Reality check off for stylised subjects (accepts fidelity-only failures) |
 | Budget stops media | Cap reached; raise the cap or switch to vector. Agent calls never stop for budget |

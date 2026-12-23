@@ -10,8 +10,9 @@ import { Dugme } from "./button";
  * onDirtyChange kaydedilmemiş değişiklik oluşunca true, kaydedilince, vazgeçilince ya da metin ekrandan kalkınca false söyler.
  * F16 ekleri: id (karşılaştırma ve etiket için kutunun kimliği), hint (düğmelerin yanında, ör. "Bu sahne 6 sn · yaklaşık 9
  * kelime"), onTextChange (çatı kaydedilmemiş metni onaydan önce kendisi kaydedebilsin diye her değişiklikte metin).
+ * F17 ekleri: onSelection (kutuda seçilen metin; seçim kalkınca boş), readOnly (değişmez ama seçilebilir).
  */
-export function YerindeMetin({ label, value, onSave, impact, onUndo, onDirtyChange, onTextChange, hint, id, disabled, part }: { label: string; value: string; onSave: (text: string) => void | Promise<void>; impact?: string; onUndo?: () => void; onDirtyChange?: (dirty: boolean) => void; onTextChange?: (text: string) => void; hint?: string; id?: string; disabled?: boolean; part?: string }) {
+export function YerindeMetin({ label, value, onSave, impact, onUndo, onDirtyChange, onTextChange, hint, id, disabled, readOnly, onSelection, part }: { label: string; value: string; onSave: (text: string) => void | Promise<void>; impact?: string; onUndo?: () => void; onDirtyChange?: (dirty: boolean) => void; onTextChange?: (text: string) => void; hint?: string; id?: string; disabled?: boolean; readOnly?: boolean; onSelection?: (text: string) => void; part?: string }) {
   const { t } = useI18n();
   const [text, setText] = useState(value);
   const [busy, setBusy] = useState(false);
@@ -50,7 +51,8 @@ export function YerindeMetin({ label, value, onSave, impact, onUndo, onDirtyChan
         rows={1}
         value={text}
         disabled={disabled}
-        readOnly={busy}
+        readOnly={busy || readOnly}
+        onSelect={(event) => onSelection?.(event.currentTarget.value.slice(event.currentTarget.selectionStart, event.currentTarget.selectionEnd).trim())}
         onChange={(event) => { setText(event.target.value); onTextChange?.(event.target.value); }}
         onKeyDown={(event) => { if (dirty && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); cancel(); } }}
         className="kit-focus field-sizing-content w-full resize-none rounded-lg bg-transparent py-1.5 text-[17px]/[26px]"

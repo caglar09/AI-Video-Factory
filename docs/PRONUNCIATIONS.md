@@ -1,6 +1,10 @@
 # Shared pronunciation rules and episode overrides
 
-The Script tab's **Pronunciation dictionary** manages reusable spoken forms without changing narration spelling or captions. It is available before script generation as well as after rendering. Opening it loads the dictionary on demand; it does not load coding skills into runtime agents or invoke a model.
+Reusable spoken forms change how words are read without changing narration spelling or captions.
+
+On a video's **Script** stop each scene shows a *Reads as* line with the words that will be read differently (numbers, abbreviations and dictionary rules); the line is not drawn when there are none. Clicking a word, *+ pick a word*, or *Fix how it's read* on selected text opens one small window: the spoken form, *Listen*, *In this video* / *In every video*, *Save* and *Back to the original*. *Listen* reads the single word with the video's voice; its price or quota use is written next to the button before it is pressed, a paid call is made only with that amount, and the same word is served from the cache afterwards. When a voiced scene's recording no longer matches the current rules, *Redo the voice* appears under it: it reviews the effect, reopens only the affected voice records and continues the video.
+
+Footage and motion-film episodes keep the earlier **Pronunciation dictionary** panel in the Script tab, which also lists every effective rule and the full impact preview.
 
 ## Rule precedence
 
@@ -52,7 +56,7 @@ A content-addressed history snapshot is written before CAS. A rejected race or f
 
 Explicit overrides and pending impact metadata live in episode state. Their mutation uses the episode producer lock and optimistic state fingerprint. Global changes and episode state are not a cross-object transaction; a pending revision that becomes old is caught by the voice-stage guard. Removing a shared rule does not rewrite saved audio or its recorded provenance.
 
-`GET /api/episodes/<id>/pronunciations` returns the current language, revision, state fingerprint, effective origins, shared entries, overrides and pending plan. `POST` supports `put`/`remove` with `shared` or `episode` scope, `preview`, and revision-bound `apply`. The server derives the language from the episode. Read and preview responses use `Cache-Control: no-store`.
+`GET /api/episodes/<id>/pronunciations` returns the current language, revision, state fingerprint, effective origins, shared entries, overrides and pending plan. `POST` supports `put`/`remove` with `shared` or `episode` scope, `preview`, revision-bound `apply` and `listen` (`written`, `spoken`; `estimate: true` returns the cost without calling a voice service, otherwise `usd` carries the amount the user saw and the answer is the stored audio's `key`). `GET` also returns `lines` (differently read words per scene) and `outdated` (voiced scenes whose recording no longer matches). The server derives the language from the episode. Read and preview responses use `Cache-Control: no-store`.
 
 The [voice stem audit](VOICE_AUDIT.md) describes existing source files and their recorded text. A newly saved dictionary rule does not make those measurements false; the pronunciation impact panel shows the desired new form separately. Applying the impact removes affected records, making the old working voice audit stale. Frozen render evidence stays associated with its previous output.
 

@@ -1,6 +1,6 @@
 # Narration claims and source evidence
 
-The episode's **Script → Research** panel records editor-supplied sources, exact narration quotes and editorial decisions. It does not fetch source URLs, perform live web research, establish semantic entailment or certify factual accuracy. Archive image attribution remains a separate workflow in [Archive image inserts](ARCHIVE_IMAGES.md).
+Each video records editor-supplied sources, exact narration quotes and editorial decisions. On the **Script** stop a scene row shows how many sources it has; pressing the row opens its *Source* card in the side column. Pasting a link and pressing *Add* is enough (`add-link`): the source and the claim are written in one revision, the title and publisher come from the address itself, and the page is never requested. Selecting a sentence first links the source to that sentence only. The card turns yellow when the sentence changes. The statement, claim type, relation, review decision and source fields are under *Details*, where *Remove this link* detaches a source; *Add details* also has *Save without a link* for a sentence that has no source (an interpretation or a reconstruction). Records that belong to no scene are under *Other records*. Footage and motion-film episodes keep the **Script → Research** panel. It does not fetch source URLs, perform live web research, establish semantic entailment or certify factual accuracy. Archive image attribution remains a separate workflow in [Archive image inserts](ARCHIVE_IMAGES.md).
 
 ## Record and review
 
@@ -27,7 +27,7 @@ Story, screenwriter and script-doctor agents receive a compact JSON context when
 
 The final script can supply candidate claim quotes with known source IDs. Only exact quotes present in the final narration become register entries. Unknown source IDs cannot create new sources, and writer candidates receive no editorial approval. This is not an exhaustive detector of every factual statement.
 
-Saving research does not rewrite the script. **Rewrite script with sources** is a separate action that incurs configured Claude usage. It requires an existing story, clears production approvals and dependent stage completion markers, and reruns only the script stage. Existing artifacts remain available until their stages run again. It stops before voice, images, motion and rendering. CLI equivalent:
+Saving research does not rewrite the script. **Rewrite from sources** (under the note card; shown once a source has an excerpt) is a separate action that incurs configured Claude usage. It requires an existing story, clears production approvals and dependent stage completion markers, and reruns only the script stage. Existing artifacts remain available until their stages run again. It stops before voice, images, motion and rendering. CLI equivalent:
 
 ```powershell
 pnpm.cmd ys episode rewrite-script EPISODE_ID

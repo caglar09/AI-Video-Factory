@@ -19,9 +19,9 @@ import { NotAlani } from "../../../ui/kit/note-box";
 import { SecimKutusu } from "../../../ui/kit/select-box";
 import { useI18n } from "../../locale-provider";
 import { AFTER_SCRIPT, approved as isApproved, modeOf, type Act } from "../../episodes/[id]/parts";
-import { PronunciationPanel } from "../../episodes/[id]/pronunciation-panel";
-import { ResearchPanel } from "../../episodes/[id]/research-panel";
 import { VoiceAuditCard } from "../../episodes/[id]/voice-audit-card";
+import { OkunusSatiri, useReadings } from "./reads-as";
+import { DayanakKarti, sourceBadge, useResearch } from "./sources-card";
 import { useNarration } from "./use-narration";
 import { VoiceField } from "./voice-field";
 
@@ -142,6 +142,16 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
   const [notice, setNotice] = useState<string>();
   const [ask, setAsk] = useState<Ask>();
   const answer = useRef<((ok: boolean) => void) | undefined>(undefined);
+  const readings = useReadings(state.id, JSON.stringify([state.pronunciationOverrides, state.pronunciationPlan, state.voice, state.script]), busy);
+  const research = useResearch(state.id, JSON.stringify(scenes.map((scene) => scene.narration)), busy);
+  // Dayanak kartı hangi sahnede açık, satırda hangi metin seçili. asked, satırdaki düğmenin karta isteğidir.
+  const [active, setActive] = useState<string>();
+  const [selected, setSelected] = useState<{ sceneId: string; text: string }>();
+  const [asked, setAsked] = useState<"add" | "show">();
+  const selectionOf = (sceneId: string) => (selected?.sceneId === sceneId ? selected.text : "");
+  const openSources = (sceneId: string, ask: "add" | "show") => { setActive(sceneId); setAsked(ask); };
+  const activeIndex = scenes.findIndex((scene) => scene.id === active);
+  const hasExcerpt = Boolean(research.view?.sources.some((source) => source.excerpt));
   const draftOf = (scene: Scene) => narration.draftOf(scene.id, scene.narration);
   const dirty = scenes.filter((scene) => draftOf(scene).trim() !== scene.narration.trim());
   const edits = savedEdits(state) + dirty.length;
@@ -200,6 +210,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
 
   const total = scenes.reduce((n, scene) => n + sceneSeconds(state, scene), 0);
   const knownVoice = VOICES.some((voice) => voice.id === state.input.voiceId);
+  const sample = Object.values(state.voice ?? {})[0];
   const heading = !state.script || unwritten ? "video-stops.script.emptyTitle" : locked ? "video-stops.script.lockedTitle" : "video-stops.script.title";
   const sub = !state.script ? (busy ? "video-stops.script.writing" : "video-stops.script.none") : unwritten ? (busy ? "video-stops.script.rewriting" : "video-stops.script.halfway") : locked ? (canReopen ? "video-stops.script.lockedSub" : "video-stops.script.approvedSub") : "video-stops.script.sub";
 
@@ -219,8 +230,10 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                 const impact = voiced ? (shots ? t("video-stops.script.impact", { n: shots }) : t("video-stops.script.impactVoice")) : shots ? t("video-stops.script.impactShots", { n: shots }) : undefined;
                 const text = draftOf(scene);
                 const edit = state.narrationEdit?.sceneId === scene.id ? state.narrationEdit.id : undefined;
+                const badge = sourceBadge(research.view, scene.id);
+                const selection = selectionOf(scene.id);
                 return (
-                  <li key={scene.id} id={`scene-${state.id}-${scene.id}`} className="flex flex-wrap items-center gap-4 rounded-2xl border border-kit-line bg-kit-card p-3.5 focus-within:border-kit-accent">
+                  <li key={scene.id} id={`scene-${state.id}-${scene.id}`} onClick={() => setActive(scene.id)} onFocus={() => setActive(scene.id)} className="flex flex-wrap items-center gap-4 rounded-2xl border border-kit-line bg-kit-card p-3.5 focus-within:border-kit-accent">
                     <Placeholder index={index} palette={state.style?.palette} />
                     <div className="min-w-0 flex-[1_1_280px]">
                       <YerindeMetin
@@ -229,15 +242,26 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                         part={index === 0 ? "sahne-metni" : undefined}
                         label={t("video-stops.script.scene", { n: index + 1 })}
                         value={scene.narration}
-                        disabled={busy || locked || unwritten}
+                        disabled={busy || unwritten}
+                        readOnly={locked}
+                        onSelection={(value) => setSelected({ sceneId: scene.id, text: value })}
                         impact={impact}
                         hint={t("video-stops.script.lineHint", { sec: Math.max(1, Math.round((words(text) * 60) / langWordsPerMinute(state.input.lang))), words: words(text) })}
                         onTextChange={(value) => narration.setDraft(scene.id, scene.narration, value)}
                         onSave={(value) => save(scene, value)}
                         onUndo={edit && !busy && !locked && !unwritten ? () => void undo(edit) : undefined}
                       />
+                      <OkunusSatiri id={state.id} sceneId={scene.id} view={readings.view} selection={selection} busy={busy} reload={readings.reload} act={act} />
+                      {selection && research.view && <Dugme look="ghost" size={36} onClick={() => openSources(scene.id, "add")}>{t("video-stops.sources.add")}</Dugme>}
                     </div>
-                    <span className="flex-none text-kit-soft">{t("video-stops.script.seconds", { n: sceneSeconds(state, scene) })}</span>
+                    <span className="ml-auto flex flex-none flex-col items-end gap-1 text-kit-soft">
+                      <span>{t("video-stops.script.seconds", { n: sceneSeconds(state, scene) })}</span>
+                      {(badge.count > 0 || badge.stale) && (
+                        <button type="button" className={`kit-focus min-h-9 cursor-pointer rounded text-kit-small underline underline-offset-4 ${badge.stale ? "text-kit-accent" : ""}`} onClick={() => openSources(scene.id, "show")}>
+                          {badge.stale ? t("video-stops.sources.check") : badge.count === 1 ? t("video-stops.sources.one") : t("video-stops.sources.count", { n: badge.count })}
+                        </button>
+                      )}
+                    </span>
                   </li>
                 );
               })}
@@ -271,6 +295,12 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
           {state.script && !locked && (
             <NotAlani part="not-alani" label={t("video-stops.script.noteLabel")} placeholder={t("video-stops.script.notePlaceholder")} submitLabel={t("video-stops.script.rewrite")} disabled={busy} onSubmit={rewrite} />
           )}
+          {state.story && state.script && hasExcerpt && (
+            <div className="flex flex-wrap items-center gap-x-2">
+              <Dugme look="ghost" size={40} disabled={busy} onClick={() => void rewriteFromSources()}>{t("video-stops.sources.rewrite")}</Dugme>
+              <span className="text-kit-small text-kit-soft">{t("common.cost.subscription")}</span>
+            </div>
+          )}
           <Kart part="ses-ve-dil">
             <VoiceField data={data} busy={busy} act={act} />
             <div className="flex flex-col gap-2">
@@ -281,6 +311,9 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
               {settled && <p className="text-kit-small text-kit-soft">{t(canReopen ? "video-stops.lang.reopenFirst" : "video-stops.lang.fixed")}</p>}
             </div>
           </Kart>
+          {activeIndex >= 0 && research.view && (
+            <DayanakKarti scene={scenes[activeIndex]!} index={activeIndex} sceneIds={scenes.map((scene) => scene.id)} selection={selectionOf(active!)} view={research.view} error={research.error} busy={busy} asked={asked} onAsked={() => setAsked(undefined)} save={research.save} onClose={() => setActive(undefined)} />
+          )}
           {state.story && (
             <details className="rounded-[18px] border border-kit-line bg-kit-card p-5">
               <summary className="kit-focus cursor-pointer rounded font-medium">{t("video-stops.script.brief")}</summary>
@@ -295,15 +328,11 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
         </aside>
       </main>
 
-      {state.script && (
+      {state.script && (sample || state.voiceAudit) && (
         <section className="mx-auto max-w-[1360px] px-6 pb-10 max-[1100px]:px-4">
           <details className="rounded-[18px] border border-kit-line bg-kit-card p-5 text-kit">
             <summary className="kit-focus cursor-pointer rounded font-medium">{t("video-stops.script.sources")}</summary>
-            <div className="mt-4 grid gap-5">
-              <ResearchPanel key={state.id} id={state.id} busy={busy} scenes={scenes} onRewrite={state.story ? rewriteFromSources : undefined} />
-              <VoiceAuditCard key={`voice-${state.id}`} state={state} busy={busy} act={act} />
-              <PronunciationPanel key={`pronunciation-${state.id}`} id={state.id} busy={busy} version={JSON.stringify([state.pronunciationOverrides, state.pronunciationPlan, state.voice, state.script])} />
-            </div>
+            <div className="mt-4"><VoiceAuditCard key={`voice-${state.id}`} state={state} busy={busy} act={act} /></div>
           </details>
         </section>
       )}
