@@ -11,6 +11,8 @@ import { CharacterRepository } from "../src/characters.ts";
 import { updateLinks } from "../src/members.ts";
 import { addGalleryItem, listGallery, ProjectRepo, runWork, type WorkState } from "../src/works.ts";
 import { putSlotCard } from "./card-fixtures.ts";
+import { paperPosterRecipe } from "@ys/core";
+import { saveCustomStyle } from "../src/custom-styles.ts";
 
 const guessAgent = vi.hoisted(() => vi.fn(async () => ({ data: { guess: "Mina portrait", confidence: 9 }, name: "asset-guess", model: "fake", costUsd: 0.01, durationMs: 1 })));
 const gateAgent = vi.hoisted(() => vi.fn(async (input?: { references?: unknown[] }) => ({ data: { recognizable: 8, fidelity: input?.references?.length ? 8 : null, limbs: null as number | null, defects: [] as string[] }, name: "asset-gate", model: "fake", costUsd: 0.01, durationMs: 1 })));
@@ -24,6 +26,26 @@ vi.mock("@ys/agents", () => ({ AgentError: FakeAgentError, assetGuess: guessAgen
 const store = () => new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-character-work-")));
 
 describe("character identity work", () => {
+  it("uses a saved custom style and rejects a missing one before drawing", async () => {
+    const s = store();
+    const saved = await saveCustomStyle(s, paperPosterRecipe());
+    const repo = new ProjectRepo(s);
+    const project = await repo.create("Style");
+    const character = await new CharacterRepository(s).create({ name: "Mina", description: "Blue coat", distinctive: [] });
+    const generate = vi.fn(async (_request: { prompt?: string }) => {
+      const key = "assets/own-style.png";
+      await s.put(key, new Uint8Array([1]));
+      return { providerId: "fake", costMicros: 0, cacheHit: false, files: [{ key, uri: key, mimeType: "image/png" }] };
+    });
+    const module = CharacterWorkModule({ store: s, gateway: { generate } as unknown as Pick<MediaGateway, "generate"> });
+    const work = await repo.createWork(project.id, "character", { characterId: character.id, customStyleId: saved.id, budgetUsd: 1 });
+    await runWork(s, work, module);
+    expect(generate.mock.calls[0]![0].prompt).toContain(saved.recipe.promptPrefix);
+    expect(generate.mock.calls[0]![0].prompt).toContain(`Line style: ${saved.recipe.lineStyle}.`);
+    const missing = await repo.createWork(project.id, "character", { characterId: character.id, customStyleId: "0".repeat(32) });
+    await expect(module.stages.brief!(missing, {})).rejects.toThrow();
+    await expect(module.stages.generate!(missing, {})).rejects.toThrow();
+  });
   it("generates the approved 3+4+4 card with gateway refs and keeps it draft pending approval", async () => {
     const s = store();
     const projectRepo = new ProjectRepo(s);

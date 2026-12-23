@@ -9,7 +9,7 @@ import { QUALITY_GATE } from "@ys/core/rules";
 import type { CostEntry, ProviderAdapter, Quota } from "@ys/media-gateway";
 import { acquireLock, acquireLockForKey, addGalleryItem, CharacterRepository, ProjectRepo, saveLessons, saveModelSettings, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
-import { translator } from "../../src/lib/i18n.ts";
+import { formatters, translator } from "../../src/lib/i18n.ts";
 import { fakeProvider } from "./fakes.ts";
 
 /**
@@ -147,6 +147,8 @@ vi.mock("../../src/app/projects/projects-view", () => ({
   ),
 }));
 vi.mock("../../src/app/projects/project-actions", () => ({
+  ProjectCoverDialog: () => null,
+  ProjectDeleteDialog: () => null,
   ProjectActions: ({ projectId, autoVideo }: { projectId: string; autoVideo: boolean }) => (
     <div data-project-actions={projectId} data-auto={String(autoVideo)} />
   ),
@@ -156,7 +158,7 @@ vi.mock("../../src/app/projects/[id]/photo-retry-button", () => ({
 }));
 vi.mock("../../src/app/locale-provider", () => ({
   LocaleProvider: ({ locale, children }: { locale: string; children: ReactNode }) => <div data-locale={locale}>{children}</div>,
-  useI18n: () => ({ t: translator("tr"), locale: "tr" }),
+  useI18n: () => ({ t: translator("tr"), locale: "tr", fmt: formatters("tr") }),
 }));
 vi.mock("../../src/app/characters/character-create", () => ({
   CharacterCreate: ({ initial, series, initialJob, defaultOpen, photoId, collapsible, initialKind, bankDraft }: { initial: { name: string }[]; series: string[]; initialJob: unknown; defaultOpen?: boolean; photoId?: string; collapsible?: boolean; initialKind?: string; bankDraft?: { name?: string } }) => (
@@ -218,7 +220,9 @@ const entry = (over: Partial<CostEntry>): CostEntry => ({
   ...over,
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  // Proje sayfası iş taramasını okur; bir testin belleği öbürüne taşınmasın.
+  (await import("../../src/lib/jobs-hub.ts")).resetJobsHubCache();
   fake.episodes = [];
   fake.loadError = undefined;
   fake.notices = [];
@@ -314,7 +318,7 @@ describe("Ana sayfa gösterge paneli", () => {
     expect(t.indexOf("Sağlayıcı yok")).toBeLessThan(t.indexOf("Son çıktılar"));
     expect(t.indexOf("Son çıktılar")).toBeLessThan(t.lastIndexOf("Ana Proje"));
     const projectPage = await html(ProjectDetailPage({ params: Promise.resolve({ id: std.id }) }));
-    expect(projectPage).toContain("object-contain");
+    expect(projectPage).toContain("data-part=\"uretim-izgarasi\"");
   });
 
   it("eski otomatik video projesi projeler bölümünde görünmez; galeri hatası tolere edilir", async () => {
@@ -1365,8 +1369,12 @@ describe("Projeler sayfaları", () => {
     const emptyProj = await repo.create("Boş Proje");
     const emptyDetail = await html(ProjectDetailPage({ params: Promise.resolve({ id: emptyProj.id }) }));
     expect(text(emptyDetail)).toContain("Boş Proje");
-    expect(text(emptyDetail)).toContain("Bu projede henüz bir üretim başlatılmamış.");
+    expect(text(emptyDetail)).toContain("İlk videonu yaz");
 
+    const { saveCustomStyle } = await import("@ys/pipeline/light");
+    const { paperPosterRecipe } = await import("@ys/core");
+    await saveCustomStyle(fake.store, paperPosterRecipe());
+    await ProjectDetailPage({ params: Promise.resolve({ id: emptyProj.id }) });
     const rich = await repo.create("Zengin Proje", { kind: "auto-video" });
     await new CharacterRepository(fake.store).create({ name: "Mira", description: "Karakter", distinctive: [] });
     const epWait = ep("ep-wait-proj", { done: { style: "t", story: "t", script: "t" }, waitingFor: "script" });
@@ -1404,19 +1412,19 @@ describe("Projeler sayfaları", () => {
     const richHtml = await html(ProjectDetailPage({ params: Promise.resolve({ id: rich.id }) }));
     expect(richHtml).toContain('data-refresh="4000"');
     // İçine başka iş konmuş eski otomatik proje sıradan projedir.
-    expect(richHtml).toContain('data-auto="false"');
-    expect(richHtml).toContain(`data-photo-retry="${photoErr.id}"`);
+    expect((await (await import("../../src/lib/projects.ts")).loadProjectDetail(rich.id))?.summary.autoVideo).toBe(false);
+    expect(richHtml).toContain(`/works/${photoErr.id}?detail=1`);
     // Durdurulan iş hata değildir ama listeden de sürdürülebilir.
-    expect(richHtml).toContain(`data-photo-retry="${photoStopped.id}"`);
+    expect(richHtml).toContain(`/works/${photoStopped.id}?detail=1`);
     expect(richHtml).toMatch(/Durdurulan kedi<\/span><span[^>]*>Durdu</);
     const { default: StoppedTab } = await import("../../src/app/projects/[id]/[tab]/page.tsx");
     expect(await html(StoppedTab({ params: Promise.resolve({ id: rich.id, tab: "photos" }) }))).toContain(`data-photo-retry="${photoStopped.id}"`);
     expect(text(richHtml)).not.toContain("Otomatik video");
-    expect(text(richHtml)).toContain("Onay bekleyenler");
-    expect(text(richHtml)).toContain("Hatalı veya durmuş üretimler");
-    expect(text(richHtml)).toContain("Son çıktılar");
+    expect(text(richHtml)).toContain("Seni bekleyenler");
+    expect(text(richHtml)).toContain("Sağlayıcı hatası");
+    expect(richHtml).toContain('data-part="uretim-izgarasi"');
     expect(text(richHtml)).toContain("Bağlı video silinmiş");
-    expect(text(richHtml)).toContain("3D · GLB");
+    expect(text(richHtml)).toContain("3D model · GLB");
     expect(richHtml).toContain(`href="/videos/${epWait.id}"`);
     expect(richHtml).toContain(`href="/projects/${rich.id}/works/${modelWait.id}?detail=1"`);
 
@@ -1424,8 +1432,8 @@ describe("Projeler sayfaları", () => {
     const hidden = await repo.create("Gizli Oto", { kind: "auto-video" });
     const video = await repo.createWork(hidden.id, "video", { episodeId: epWait.id, preset: "youtube", characterIds: [], projectCreatedForEpisode: true });
     const hiddenHtml = await html(ProjectDetailPage({ params: Promise.resolve({ id: hidden.id }) }));
-    expect(hiddenHtml).toContain('data-auto="true"');
-    expect(text(hiddenHtml)).toContain("Otomatik video");
+    expect((await (await import("../../src/lib/projects.ts")).loadProjectDetail(hidden.id))?.summary.autoVideo).toBe(true);
+    expect(text(hiddenHtml)).toContain("Gizli Oto");
     const workHtml = await html(GameAssetWorkPage({ params: Promise.resolve({ id: hidden.id, workId: video.id }) }));
     expect(workHtml).toContain('href="/projects/projesiz"');
   });
@@ -1486,7 +1494,7 @@ describe("Project media tabs", () => {
       expect(page).toContain(createHref);
     }
     const canonical = await html(ProjectDetailPage({ params: Promise.resolve({ id: project.id }), searchParams: Promise.resolve({ kind: "photo" }) }));
-    expect(canonical).toContain(`?kind=photo`);
+    expect(canonical).toContain('aria-current="page"');
     const projectLibrary = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "library" }), searchParams: Promise.resolve({ kind: "photo", status: "completed", q: "Portrait" }) }));
     expect(await html(ProjectDetailPage({ params: Promise.resolve({ id: project.id }), searchParams: Promise.resolve({ view: "library", kind: "photo", status: "completed", q: "Portrait" }) }))).toBe(projectLibrary);
     expect(text(projectLibrary)).toContain("Portrait"); expect(text(projectLibrary)).toContain("1 çıktı");
@@ -1494,7 +1502,7 @@ describe("Project media tabs", () => {
     await addGalleryItem(fake.store, new Uint8Array([8, 9]), { media: "model3d", mimeType: "model/gltf-binary", source: { kind: "model3d", projectId: project.id, workId: "silinmis-is", stage: "build" }, characterIds: [], tags: [], title: "Orphan" });
     const withOrphan = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "library" }) }));
     expect(withOrphan).not.toContain("/works/silinmis-is");
-    expect(await html(ProjectDetailPage({ params: Promise.resolve({ id: project.id }) }))).toMatch(/<span[^>]*>3D · GLB<\/span>/);
+    expect(await html(ProjectDetailPage({ params: Promise.resolve({ id: project.id }) }))).toContain("3D model · GLB");
     const originalGet = fake.store.get.bind(fake.store);
     fake.store.get = async (key) => { if (key === "gallery/index.json") throw new Error("offline"); return originalGet(key); };
     const emptyProjectLibrary = await html(ProjectTabPage({ params: Promise.resolve({ id: project.id, tab: "library" }) }));

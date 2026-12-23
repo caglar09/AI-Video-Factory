@@ -9,6 +9,7 @@ import { STYLE_PREVIEWS } from "../../lib/style-previews";
 import { Dugme } from "./button";
 import { Pencere } from "./dialog";
 import { TikSimgesi } from "./icons";
+import { OwnStyle } from "./own-style";
 
 /** Seçim: hazır paket ya da kendi stilin (`stylePack: "custom"` + kimlik). Stilsiz / konuya göre: `stylePack: "auto"`. */
 export interface StylePick { stylePack: string; customStyleId?: string }
@@ -123,6 +124,7 @@ export interface StilPenceresiProps {
   allowNone?: boolean;
   noneKind?: "none" | "auto";
   customs?: readonly CustomStyleOption[];
+  onCreated?: (style: CustomStyleOption) => void;
   samples?: StyleSamples;
   /** Test ve ölçüm için paket listesi; verilmezse STYLE_PACKS. Yeni paket yalnız listeye eklenerek pencerede çıkar. */
   packs?: readonly StylePack[];
@@ -145,7 +147,7 @@ function columnsOf(grid: HTMLElement): number {
   return tracks && tracks !== "none" ? tracks.split(/\s+/).length : COLUMNS;
 }
 
-function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, noneKind = "none", customs = [], samples, packs = STYLE_PACKS }: StilPenceresiProps) {
+function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, noneKind = "none", customs = [], onCreated, samples, packs = STYLE_PACKS }: StilPenceresiProps) {
   const { t, locale } = useI18n();
   // Arama iki dilde çalışsın diye öbür dilin sözlüğü de okunur.
   const other = useMemo(() => translator(locale === "tr" ? "en" : "tr"), [locale]);
@@ -154,6 +156,7 @@ function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, non
   const [chosen, setChosen] = useState<StylePick>(value);
   const [playing, setPlaying] = useState<string>();
   const [cursor, setCursor] = useState<string>();
+  const [own, setOwn] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
   const all = useMemo(() => optionsFor(stylePacksFor(look, packs), customs, t, other), [look, packs, customs, t, other]);
   const words = foldText(query.trim()).split(/\s+/).filter(Boolean);
@@ -161,23 +164,30 @@ function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, non
     (group === "all" || option.group === group || (group === "realistic" && !option.pack && option.realistic)) &&
     words.every((word) => option.search.includes(word)));
   const chosenKey = keyOf(chosen);
-  const focusKey = shown.some((o) => o.key === cursor) ? cursor : shown.some((o) => o.key === chosenKey) ? chosenKey : shown[0]?.key;
+  const showOwn = group === "all" && !query.trim();
+  const keys = [...(showOwn ? ["own"] : []), ...shown.map((option) => option.key)];
+  const focusKey = cursor && keys.includes(cursor) ? cursor : keys.includes(chosenKey) ? chosenKey : keys[0];
   const current = describe(chosen, customs, t, locale, noneKind);
 
   const move = (event: KeyboardEvent<HTMLButtonElement>, at: number) => {
     const columns = columnsOf(grid.current!);
     const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }[event.key];
-    const target = event.key === "Home" ? 0 : event.key === "End" ? shown.length - 1 : step === undefined ? undefined : Math.min(shown.length - 1, Math.max(0, at + step));
+    const target = event.key === "Home" ? 0 : event.key === "End" ? keys.length - 1 : step === undefined ? undefined : Math.min(keys.length - 1, Math.max(0, at + step));
     if (target === undefined) return;
     event.preventDefault();
-    setCursor(shown[target]!.key);
-    grid.current?.querySelectorAll<HTMLButtonElement>("button")[target]?.focus();
+    setCursor(keys[target]!);
+    grid.current?.querySelectorAll<HTMLButtonElement>("button[data-grid-item]")[target]?.focus();
   };
 
   const use = (pick: StylePick) => {
     onPick(pick);
     onClose();
   };
+
+  if (own) return <Pencere open top size="large" title={t("tools.own.title")} onClose={onClose}><OwnStyle onBack={() => setOwn(false)} onSaved={(saved) => {
+    onCreated?.({ id: saved.id, name: saved.recipe.name, palette: saved.recipe.palette, realistic: saved.recipe.realistic });
+    use({ stylePack: STYLE_CUSTOM, customStyleId: saved.id });
+  }} /></Pencere>;
 
   return (
     <Pencere
@@ -226,6 +236,7 @@ function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, non
         data-part="stil-kartlari"
         className="grid max-h-[min(506px,calc(100dvh-341px))] min-h-[180px] grid-cols-4 content-start gap-3 overflow-y-auto overscroll-contain max-[1100px]:grid-cols-2"
       >
+        {showOwn && <button type="button" data-grid-item tabIndex={focusKey === "own" ? 0 : -1} onKeyDown={(event) => move(event, 0)} onClick={() => setOwn(true)} className="kit-focus min-h-[160px] rounded-[14px] border border-dashed border-kit-line text-kit-accent">+ {t("tools.own.title")}</button>}
         {shown.length === 0 && <p className="col-span-full py-10 text-center text-kit-soft">{t("tools.style.empty")}</p>}
         {shown.map((option, at) => {
           const on = option.key === chosenKey;
@@ -234,11 +245,13 @@ function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, non
             <button
               key={option.key}
               type="button"
+              data-style-option
+              data-grid-item
               aria-pressed={on}
               tabIndex={option.key === focusKey ? 0 : -1}
               onClick={() => { setChosen(option.pick); setCursor(option.key); }}
               onDoubleClick={() => use(option.pick)}
-              onKeyDown={(event) => move(event, at)}
+              onKeyDown={(event) => move(event, at + (showOwn ? 1 : 0))}
               onFocus={() => !reducedMotion() && setPlaying(option.key)}
               onBlur={() => setPlaying(undefined)}
               onMouseEnter={() => !reducedMotion() && setPlaying(option.key)}
@@ -276,7 +289,9 @@ export function StilSatiri({ value, onChange, hint, part, ...dialog }: Omit<Stil
 }) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
-  const current = describe(value, dialog.customs ?? [], t, locale, dialog.noneKind ?? "none");
+  const [created, setCreated] = useState<CustomStyleOption[]>([]);
+  const customs = [...created, ...(dialog.customs ?? []).filter((style) => !created.some((item) => item.id === style.id))];
+  const current = describe(value, customs, t, locale, dialog.noneKind ?? "none");
   return (
     <div data-part={part ?? "stil-satiri"} className="flex items-center gap-3 rounded-[14px] bg-kit-field p-2.5">
       <span className="h-12 w-14 flex-none overflow-hidden rounded-[10px] bg-kit-card">
@@ -291,7 +306,7 @@ export function StilSatiri({ value, onChange, hint, part, ...dialog }: Omit<Stil
       <button type="button" data-part="stili-degistir" onClick={() => setOpen(true)} className="kit-focus cursor-pointer rounded-lg px-1.5 py-3 text-kit-small text-kit-accent hover:brightness-110">
         {t("tools.style.change")}
       </button>
-      <StilPenceresi {...dialog} value={value} open={open} onClose={() => setOpen(false)} onPick={onChange} />
+      <StilPenceresi {...dialog} customs={customs} onCreated={(style) => { setCreated((list) => [style, ...list]); dialog.onCreated?.(style); }} value={value} open={open} onClose={() => setOpen(false)} onPick={onChange} />
     </div>
   );
 }

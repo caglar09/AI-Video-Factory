@@ -1,7 +1,7 @@
 "use client";
 
 import type { AgentRole, ModelChoice } from "@ys/core";
-import { STYLE_AUTO, stylePackOf } from "@ys/core/styles";
+import { STYLE_AUTO, STYLE_CUSTOM, stylePackOf } from "@ys/core/styles";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
 import { useI18n } from "../locale-provider";
@@ -20,7 +20,7 @@ import { KapatSimgesi } from "../../ui/kit/icons";
 import { ModelSecici } from "../../ui/kit/model-select";
 import { ReferansAlani, refItemOf } from "../../ui/kit/reference-drop";
 import { SecimKutusu } from "../../ui/kit/select-box";
-import { StilSatiri, type StyleSamples } from "../../ui/kit/style-picker";
+import { StilSatiri, type CustomStyleOption, type StyleSamples } from "../../ui/kit/style-picker";
 import { Anahtar } from "../../ui/kit/switch";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { LimitNote } from "../../ui/limit-note";
@@ -48,7 +48,8 @@ export function photoInput(values: PhotoValues) {
     aspectRatio: values.aspect,
     sizePreset: values.size,
     ...(style ? { stylePackId: style } : {}),
-    styleLock: Boolean(style) && values.styleLock,
+    ...(values.style === STYLE_CUSTOM && values.customStyleId ? { customStyleId: values.customStyleId } : {}),
+    styleLock: Boolean(style || (values.style === STYLE_CUSTOM && values.customStyleId)) && values.styleLock,
     improvePrompt: values.improve,
     tier: "economy" as const,
     ...(limitOf(values.limit) !== undefined ? { budgetUsd: limitOf(values.limit) } : {}),
@@ -74,6 +75,7 @@ export interface PhotoPanelProps {
   projects: readonly StudioProject[];
   characters: readonly StudioCharacter[];
   samples?: StyleSamples;
+  customs?: readonly CustomStyleOption[];
   prefill?: PhotoPrefill;
   /** Adresle gelen dolgu uygulandı; görünüm adresten bir kerelik sorguları siler. */
   onPrefilled?: () => void;
@@ -85,7 +87,7 @@ export interface PhotoPanelProps {
 interface PhotoEstimateAnswer { totalUsd?: number | null; providerId?: string | null; priceKnown?: boolean; unknownProviders?: string[] }
 
 /** Fotoğraf paneli (02, 04): eski foto formunun bütün alanları yeni yerlerinde (§5.3), taslak tarayıcıda saklanır. */
-export function PhotoPanel({ project, projects, characters, samples, prefill, onPrefilled, onStarted, onClose }: PhotoPanelProps) {
+export function PhotoPanel({ project, projects, characters, samples, customs, prefill, onPrefilled, onStarted, onClose }: PhotoPanelProps) {
   const { t } = useI18n();
   const router = useRouter();
   const current = projects.find((p) => p.id === project);
@@ -95,7 +97,8 @@ export function PhotoPanel({ project, projects, characters, samples, prefill, on
     characterIds: (current?.defaultCharacterIds ?? []).filter((id) => known.has(id)).slice(0, PHOTO_MAX_REFS),
     refs: [],
     aspect: current?.aspect ?? "1:1",
-    style: current?.defaultStylePackId && stylePackOf(current.defaultStylePackId) ? current.defaultStylePackId : STYLE_AUTO,
+    style: current?.defaultCustomStyleId ? STYLE_CUSTOM : current?.defaultStylePackId && stylePackOf(current.defaultStylePackId) ? current.defaultStylePackId : STYLE_AUTO,
+    customStyleId: current?.defaultCustomStyleId ?? "",
     count: 1,
     size: "medium",
     improve: false,
@@ -134,7 +137,7 @@ export function PhotoPanel({ project, projects, characters, samples, prefill, on
   const refs = values.refs.flatMap((item) => refItemOf(item) ?? []);
   const count = photoCount(values);
   const multiplePrompts = prompts.filter((prompt) => prompt.trim()).length > 1;
-  const hasStyle = values.style !== STYLE_AUTO && Boolean(stylePackOf(values.style));
+  const hasStyle = values.style === STYLE_CUSTOM ? Boolean(values.customStyleId) : values.style !== STYLE_AUTO && Boolean(stylePackOf(values.style));
   const capability = selected.length || refs.length ? "i2i_multiref" : "t2i";
 
   // Tutar satırı: alanlar değişince kısa bekleyip sunucudan tahmin (§6.11). Fiyat bilinmiyorsa sayı yazılmaz.
@@ -323,8 +326,10 @@ export function PhotoPanel({ project, projects, characters, samples, prefill, on
       </div>
 
       <StilSatiri
-        value={{ stylePack: values.style }}
-        onChange={(pick) => set({ style: pick.stylePack, ...(pick.stylePack === STYLE_AUTO ? { styleLock: false } : {}) })}
+        value={{ stylePack: values.style, customStyleId: values.customStyleId }}
+        customs={customs}
+        onCreated={() => router.refresh()}
+        onChange={(pick) => set({ style: pick.stylePack, customStyleId: pick.customStyleId ?? "", ...(pick.stylePack === STYLE_AUTO ? { styleLock: false } : {}) })}
         allowNone
         noneKind="none"
         samples={samples}

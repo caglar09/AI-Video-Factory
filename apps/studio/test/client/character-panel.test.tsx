@@ -51,6 +51,7 @@ describe("karakter gövdeleri", () => {
     expect(characterRecord(values)).toEqual({ name: "Mira", description: "Kısa saç", distinctive: ["gözlük", "atkı"], stylePack: "flat-explainer" });
     expect(characterWorkInput(values, "mira")).toEqual({ characterId: "mira", slots: ["right", "left", "back"], stylePackId: "flat-explainer", budgetUsd: 2, providerId: "fal:flux", fallbackProviderIds: ["openai:img"], agentModels: { "asset-gate": "claude-haiku-5-5" } });
     expect(characterWorkInput(base, "mira")).toEqual({ characterId: "mira", slots: FULL_SLOTS });
+    expect(characterWorkInput({ ...base, style: "custom", customStyleId: "a".repeat(32) }, "mira")).toMatchObject({ customStyleId: "a".repeat(32) });
     expect(characterDrawing(values, "mira")).toEqual({ name: "Mira", description: "Kısa saç. gözlük. atkı", role: "sunucu", pack: "flat-explainer", lineStyle: "flat", reference: "Mira", characterId: "mira", agentModels: { "asset-gate": "claude-haiku-5-5" } });
     expect(characterDrawing(base)).toEqual({ name: "", description: "", role: "", pack: undefined, reference: "" });
   });

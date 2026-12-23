@@ -15,6 +15,7 @@ export const PhotoWorkInput = z.object({
   aspectRatio: z.enum(["16:9", "9:16", "1:1"]).default("1:1"),
   sizePreset: ImageSizePreset.default("medium"),
   stylePackId: z.string().optional(),
+  customStyleId: z.string().min(1).optional(),
   styleLock: z.boolean().default(false),
   improvePrompt: z.boolean().default(false),
   tier: BudgetTier.default("economy"),
@@ -43,7 +44,7 @@ export const PhotoWorkInput = z.object({
   if (input.mode === "variations" && input.count < 2) {
     ctx.addIssue({ code: "custom", path: ["count"], message: "err.photo.variationMin" });
   }
-  if (input.styleLock && !input.stylePackId) {
+  if (input.styleLock && !input.stylePackId && !input.customStyleId) {
     ctx.addIssue({ code: "custom", path: ["stylePackId"], message: "err.photo.styleLockNeedsStyle" });
   }
   if (new Set(input.characterIds).size !== input.characterIds.length) ctx.addIssue({ code: "custom", path: ["characterIds"], message: "err.photo.characterRefsUnique" });

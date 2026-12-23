@@ -119,6 +119,26 @@ describe("@ys/pipeline/service edge cases", () => {
       .toEqual({ voiceId: "ses", stylePack: "manga-screentone", characterIds: ["ada"] });
   });
 
+  it("inherits a saved custom project style and respects an explicit built-in style", async () => {
+    const { paperPosterRecipe } = await import("@ys/core");
+    const { saveCustomStyle } = await import("../src/custom-styles.ts");
+    const saved = await saveCustomStyle(store, paperPosterRecipe());
+    const projects = new ProjectRepo(store);
+    const project = await projects.create("Own style");
+    await projects.update(project.id, { defaultStylePackId: `custom:${saved.id}` });
+    const deps = { store, repo, providers: [], startJob: vi.fn() };
+    const make = async (body: object) => (await repo.load((await createNormalEpisode(deps, { topic: "Test", projectId: project.id, ...body }, { startRun: false })).id)).input;
+    expect(await make({})).toMatchObject({ stylePack: "custom", customStyleId: saved.id });
+    // Serinin kendi stili sonraki bölüme geçer.
+    await make({ series: "Dizi" });
+    expect(await make({ series: "Dizi" })).toMatchObject({ stylePack: "custom", customStyleId: saved.id });
+    // Kütüphane karakteri istendiyse kendi stili devralınmaz (ikisi bir arada reddedilir).
+    await expect(make({ bankCast: ["yok"] })).rejects.not.toMatchObject({ text: { key: "api.style.bank" } });
+    const explicit = await make({ stylePack: "flat-explainer" });
+    expect(explicit).toMatchObject({ stylePack: "flat-explainer" });
+    expect(explicit).not.toHaveProperty("customStyleId");
+  });
+
   it("asking for Animation with a photoreal style makes a realistic video", async () => {
     const deps = { store, repo, providers: [], startJob: vi.fn() };
     const { id } = await createNormalEpisode(deps, { topic: "G", look: "animation", stylePack: "photoreal-cinematic", qa: false }, { startRun: false });

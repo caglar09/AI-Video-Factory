@@ -163,6 +163,7 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
             projects={projects}
             characters={characters}
             samples={samples}
+            customs={video.customs}
             prefill={prefill.value}
             onPrefilled={() => prefilled("photo")}
             onStarted={onStarted}
@@ -188,12 +189,12 @@ export function StudioView({ tool: firstTool, project: firstProject, projects, c
       )}
       {tool === "character" && (
         <div className={PANEL}>
-          <CharacterPanel key={`${character.key}`} project={project} projects={projects} samples={samples} prefill={character.value} onPrefilled={() => prefilled("character")} onStarted={onStarted} onClose={() => setTool(undefined)} />
+          <CharacterPanel key={`${character.key}`} project={project} projects={projects} samples={samples} customs={video.customs} prefill={character.value} onPrefilled={() => prefilled("character")} onStarted={onStarted} onClose={() => setTool(undefined)} />
         </div>
       )}
       {tool === "game-asset" && (
         <div className={PANEL}>
-          <GameAssetPanel key={`${gameAsset.key}`} project={project} projects={projects} characters={characters} samples={samples} prefill={gameAsset.value} onPrefilled={() => prefilled("game-asset")} onStarted={onStarted} onClose={() => setTool(undefined)} />
+          <GameAssetPanel key={`${gameAsset.key}`} project={project} projects={projects} characters={characters} samples={samples} customs={video.customs} prefill={gameAsset.value} onPrefilled={() => prefilled("game-asset")} onStarted={onStarted} onClose={() => setTool(undefined)} />
         </div>
       )}
       {tool === "model3d" && (

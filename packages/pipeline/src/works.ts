@@ -4,6 +4,7 @@ import { costRequestOf } from "./cost-approval.ts";
 import { CostApprovalRequiredError } from "@ys/media-gateway";
 import { formatUsd, GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, stylePackOf, trText, usd, VideoProjectDefaultsPatch, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type CostRequest, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId, type VideoProjectDefaults } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
+import { customStyleIdOf, STYLE_CUSTOM } from "@ys/core/styles";
 import { deleteEpisode } from "./actions.ts";
 import { STALL_AFTER_MS } from "./estimate.ts";
 import { acquireLock, acquireLockForKey, liveLock } from "./lock.ts";
@@ -50,12 +51,14 @@ export function projectDefaults(project: Project | null | undefined) {
   const saved = (project?.defaults ?? {}) as Record<string, unknown>;
   const { lang, voiceId, aspect, look } = VideoProjectDefaultsPatch.shape;
   const characterIds: unknown = project?.defaultCharacterIds;
+  const customStyleId = customStyleIdOf(project?.defaultStylePackId);
   return {
     lang: lang.safeParse(saved.lang).data,
     voiceId: voiceId.safeParse(saved.voiceId).data,
     aspect: aspect.safeParse(saved.aspect).data,
     look: look.safeParse(saved.look).data,
-    stylePack: stylePackOf(project?.defaultStylePackId)?.id,
+    stylePack: customStyleId ? STYLE_CUSTOM : stylePackOf(project?.defaultStylePackId)?.id,
+    ...(customStyleId ? { customStyleId } : {}),
     characterIds: Array.isArray(characterIds) ? characterIds.filter((id): id is string => typeof id === "string" && ID_PATTERN.test(id)) : undefined,
   };
 }

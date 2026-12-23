@@ -4,6 +4,8 @@ import { getJson, putJson, type AssetStore } from "@ys/storage";
 import { measureStyleReference } from "./image-profile.ts";
 
 const PREFIX = "library/custom-styles/";
+/** Fotoğraf, karakter ve oyun varlığı aynı palet ve çizgi seçimini alır. */
+export const customStylePrompt = (recipe: Recipe): string => `${recipe.promptPrefix}\nPalette: ${recipe.palette.join(", ")}. Line style: ${recipe.lineStyle}.`;
 /** Anahtar kullanıcı yolundan kurulmaz; kayıtlar içerik kimlikli ve değişmezdir. */
 export async function loadCustomStyle(store: AssetStore, id: string): Promise<SavedStyle | undefined> {
   if (!CUSTOM_STYLE_ID.test(id)) return undefined;

@@ -1,7 +1,7 @@
 "use client";
 
 import { CARD_EXPRESSIONS, CARD_POSES, type AgentRole, type ModelChoice } from "@ys/core";
-import { STYLE_AUTO, stylePackOf } from "@ys/core/styles";
+import { STYLE_AUTO, STYLE_CUSTOM, stylePackOf } from "@ys/core/styles";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../locale-provider";
@@ -16,7 +16,7 @@ import type { Failure } from "../../ui/kit/failure-line";
 import { ModelSecici } from "../../ui/kit/model-select";
 import { ReferansAlani, refItemOf } from "../../ui/kit/reference-drop";
 import { SecimKutusu } from "../../ui/kit/select-box";
-import { StilSatiri, type StyleSamples } from "../../ui/kit/style-picker";
+import { StilSatiri, type CustomStyleOption, type StyleSamples } from "../../ui/kit/style-picker";
 import { Anahtar } from "../../ui/kit/switch";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { Alan, postJson, SinirAlani, useEstimate } from "./panel-common";
@@ -72,6 +72,7 @@ export function characterWorkInput(values: CharacterValues, characterId: string)
     characterId,
     slots: characterSlots(values),
     ...(style ? { stylePackId: style } : {}),
+    ...(values.style === STYLE_CUSTOM && values.customStyleId ? { customStyleId: values.customStyleId } : {}),
     ...(limit !== undefined ? { budgetUsd: limit } : {}),
     ...(values.model ? { providerId: values.model } : {}),
     ...(values.model && values.backups.length ? { fallbackProviderIds: values.backups } : {}),
@@ -103,6 +104,7 @@ export interface CharacterPanelProps {
   project?: string;
   projects: readonly StudioProject[];
   samples?: StyleSamples;
+  customs?: readonly CustomStyleOption[];
   prefill?: CharacterPrefill;
   onPrefilled?: () => void;
   onStarted: (work: StartedWork) => void;
@@ -110,7 +112,7 @@ export interface CharacterPanelProps {
 }
 
 /** Karakter paneli (04, §6.7): ad, tarif, örnek fotoğraf, görünüm seti, stil ve kullanım yeri. */
-export function CharacterPanel({ project, projects, samples, prefill, onPrefilled, onStarted, onClose }: CharacterPanelProps) {
+export function CharacterPanel({ project, projects, samples, customs, prefill, onPrefilled, onStarted, onClose }: CharacterPanelProps) {
   const { t } = useI18n();
   const router = useRouter();
   const current = projects.find((p) => p.id === project);
@@ -121,7 +123,8 @@ export function CharacterPanel({ project, projects, samples, prefill, onPrefille
     refs: [],
     set: "full",
     slots: [...FULL_SLOTS],
-    style: current?.defaultStylePackId && stylePackOf(current.defaultStylePackId) ? current.defaultStylePackId : STYLE_AUTO,
+    style: current?.defaultCustomStyleId ? STYLE_CUSTOM : current?.defaultStylePackId && stylePackOf(current.defaultStylePackId) ? current.defaultStylePackId : STYLE_AUTO,
+    customStyleId: current?.defaultCustomStyleId ?? "",
     photo: true,
     drawn: false,
     role: "",
@@ -167,7 +170,7 @@ export function CharacterPanel({ project, projects, samples, prefill, onPrefille
     : !values.photo && !values.drawn ? t("panels.character.needUse")
       : values.photo && !values.description.trim() && !refs.length ? t("panels.character.needLook")
         : values.drawn && !values.description.trim() ? t("panels.character.needDrawnLook")
-          : values.drawn && !style ? t("panels.character.needStyle") : undefined;
+          : values.drawn && !style ? t(values.style === STYLE_CUSTOM ? "panels.character.customDrawn" : "panels.character.needStyle") : undefined;
 
   const [failure, setFailure] = useState<Failure>();
   const [notice, setNotice] = useState("");
@@ -289,8 +292,10 @@ export function CharacterPanel({ project, projects, samples, prefill, onPrefille
       )}
 
       <StilSatiri
-        value={{ stylePack: values.style }}
-        onChange={(pick) => set({ style: pick.stylePack })}
+        value={{ stylePack: values.style, customStyleId: values.customStyleId }}
+        customs={customs}
+        onCreated={() => router.refresh()}
+        onChange={(pick) => set({ style: pick.stylePack, customStyleId: pick.customStyleId ?? "" })}
         allowNone
         noneKind="none"
         samples={samples}

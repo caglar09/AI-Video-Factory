@@ -45,6 +45,7 @@ export interface TopicProps extends FieldProps {
 /** Kaynak "Bir konu": eski yeni video formunun bütün alanları yeni yerlerinde (§5.1). */
 export function KonuAlanlari({ values, set, project, characters, choices, samples, estimates }: TopicProps) {
   const { t, locale } = useI18n();
+  const router = useRouter();
   const motion = motionOf(values);
   const drawing = values.look === "drawing";
   const { cast } = castOf(values, characters);
@@ -114,6 +115,7 @@ export function KonuAlanlari({ values, set, project, characters, choices, sample
         allowNone={values.look !== "realistic"}
         noneKind="auto"
         customs={choices.customs}
+        onCreated={() => router.refresh()}
         samples={samples}
         hint={styleHint}
       />
@@ -189,14 +191,14 @@ function ProjeFarki({ values, set, project, characters, hidden }: FieldProps & {
   if (!project || hidden) return null;
   const saved = videoDefaults(project, characters);
   const fields = ([["look", "look", project.look], ["style", "style", project.defaultStylePackId], ["lang", "lang", project.lang], ["voiceId", "voice", project.voiceId], ["aspect", "format", project.aspect]] as const)
-    .filter(([field, , own]) => own !== undefined && values[field] !== saved[field]);
+    .filter(([field, , own]) => own !== undefined && (values[field] !== saved[field] || (field === "style" && values.customStyleId !== saved.customStyleId)));
   if (!fields.length) return null;
   const names = new Intl.ListFormat(locale, { type: "conjunction" }).format(fields.map(([, name]) => t(`video-panel.fromProject.${name}` as MessageKey)));
   const reset = () => set({
     ...Object.fromEntries(fields.map(([field]) => [field, saved[field]])),
-    // Biçimle birlikte yayın yeri ve Short da döner; stil dönünce kendi stilin kimliği kalmaz.
+    // Biçimle birlikte yayın yeri ve Short da döner; stilin kimliği projeden alınır.
     ...(fields.some(([field]) => field === "aspect") ? { preset: saved.preset, short: saved.short } : {}),
-    ...(fields.some(([field]) => field === "style" || field === "look") ? { style: saved.style, customStyleId: "" } : {}),
+    ...(fields.some(([field]) => field === "style" || field === "look") ? { style: saved.style, customStyleId: saved.customStyleId } : {}),
   });
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 text-kit-small text-kit-soft">
