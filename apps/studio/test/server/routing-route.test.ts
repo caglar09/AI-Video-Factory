@@ -44,7 +44,7 @@ describe("/api/settings/routing", () => {
     expect(body.tasks.find((t: { id: string }) => t.id === "story")).toMatchObject({ source: "default" });
   });
 
-  it("saves valid routes, drops unknown providers and reports the new effective state", async () => {
+  it("saves the order as written, keeps a disconnected service and reports the new effective state", async () => {
     open();
     const response = await PUT(
       new Request("http://localhost/api/settings/routing", {
@@ -54,7 +54,7 @@ describe("/api/settings/routing", () => {
       }),
     );
     const body = await response.json();
-    expect(body.routing.tasks.image.models).toEqual(["local:img", "fal:img"]);
+    expect(body.routing.tasks.image.models).toEqual(["local:img", "fal:img", "ghost"]);
     expect(body.tasks.find((t: { id: string }) => t.id === "image")).toMatchObject({ model: "local:img", source: "task", fallbacks: [] });
     expect(body.tasks.find((t: { id: string }) => t.id === "story")).toMatchObject({ model: "claude-haiku-5-5", source: "task" });
   });
@@ -85,7 +85,7 @@ describe("/api/settings/routing", () => {
       { id: "cloud", label: "Cloud", baseUrl: "http://localhost:11437", enabled: true, capabilities: { chat: true }, models: { chat: ["big"] }, billing: { kind: "paid", chatInputPer1M: 1, chatOutputPer1M: 1 } },
     ]);
     const body = await (await GET(new Request("http://localhost/api/settings/routing"))).json();
-    const byValue = Object.fromEntries(body.llmOptions.map((o: { value: string; billing: string }) => [o.value, o.billing]));
+    const byValue = Object.fromEntries(body.llmOptions.map((o: { id: string; billing: string }) => [o.id, o.billing]));
     expect(byValue["acp:agy:gemini-pro"]).toBe("subscription");
     expect(byValue["openai:ollama:qwen:7b"]).toBe("free");
     expect(byValue["openai:cloud:big"]).toBe("paid");

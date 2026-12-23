@@ -10,7 +10,7 @@ export async function GET() {
 
 export async function PUT(req: Request) {
   try {
-    const { models } = await updateModelSettingsForService(store(), await readJson(req));
+    const { models } = await updateModelSettingsForService(store(), await readJson(req), { keepUnavailable: true });
     return Response.json(models);
   } catch (e) {
     return errorResponse(req, e);

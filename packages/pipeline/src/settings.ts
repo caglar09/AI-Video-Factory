@@ -79,6 +79,14 @@ export async function loadRoutingSettings(store: AssetStore, options?: AgentSett
 }
 
 /**
+ * Yönlendirme kaydının kendisi (yalnız yapıca süzülür): o an bağlı olmayan servis de listede kalır. Görev modelleri
+ * ekranı bunu okur; çalışma `loadRoutingSettings` ile bağlı olmayanları atlar.
+ */
+export async function loadSavedRouting(store: AssetStore): Promise<RoutingSettings> {
+  return cleanRouting(await readRouting(store));
+}
+
+/**
  * Kayıtlı yönlendirme dosyası; yoksa null. Okunamıyorsa (bozuk JSON, yanlış biçim) açık hata: elle yazılmış sıra
  * bilinmeden hiçbir servis denenmez (plan §7.10).
  */
@@ -94,17 +102,12 @@ async function readRouting(store: AssetStore): Promise<unknown> {
   return stored;
 }
 
-/** Yalnız geçerli seçimler yazılır; medya sağlayıcı kimlikleri çağıranın bildiği listeyle (`providerIds`) doğrulanır. */
-export async function saveRoutingSettings(
-  store: AssetStore,
-  raw: unknown,
-  options?: AgentSettingsResolveOptions & { providerIds?: readonly string[] },
-): Promise<RoutingSettings> {
-  const [{ backends }, { providers }] = await Promise.all([
-    loadAcpSettings(store),
-    resolveEffectiveOpenAiProviders({ store, ...options }),
-  ]);
-  const clean = cleanRouting(raw, { acp: backends, openaiProviders: providers, providerIds: options?.providerIds });
+/**
+ * Yalnız yapıca geçerli seçimler yazılır (bilinmeyen görev, bozuk ya da yinelenen model düşer). Bağlı olmayan servis
+ * sıradan silinmez: servis yeniden bağlanınca sıra olduğu gibi geçerli olur (plan §7.10).
+ */
+export async function saveRoutingSettings(store: AssetStore, raw: unknown): Promise<RoutingSettings> {
+  const clean = cleanRouting(raw);
   await putJson(store, ROUTING_KEY, clean);
   return clean;
 }
@@ -148,17 +151,25 @@ export async function loadModelSettings(
   return (await loadAgentSettings(store, options)).roleModels;
 }
 
-/** Yalnız geçerli seçimler yazılır; varsayılanla aynı olan seçim de saklanır (kullanıcı bilerek seçti). */
+/** Ajan başına seçim kaydının kendisi: bağlı olmayan servisin modeli de görünür (Görev modelleri ekranı). */
+export async function loadSavedModelSettings(store: AssetStore): Promise<ModelSettings> {
+  return cleanModelSettings(await getJson(store, MODELS_KEY));
+}
+
+/**
+ * Yalnız geçerli seçimler yazılır; varsayılanla aynı olan seçim de saklanır (kullanıcı bilerek seçti).
+ * `keepUnavailable`: biçimi geçerli her seçim saklanır (ekran bütün listeyi yazar; bağlı olmayanınki kaybolmasın).
+ */
 export async function saveModelSettings(
   store: AssetStore,
   raw: unknown,
-  options?: AgentSettingsResolveOptions,
+  options?: AgentSettingsResolveOptions & { keepUnavailable?: boolean },
 ): Promise<ModelSettings> {
   const [{ backends }, { providers }] = await Promise.all([
     loadAcpSettings(store),
     resolveEffectiveOpenAiProviders({ store, ...options }),
   ]);
-  const clean = cleanModelSettings(raw, backends, providers);
+  const clean = options?.keepUnavailable ? cleanModelSettings(raw) : cleanModelSettings(raw, backends, providers);
   await putJson(store, MODELS_KEY, clean);
   return clean;
 }

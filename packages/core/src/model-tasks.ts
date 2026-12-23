@@ -11,36 +11,43 @@ import type { Capability } from "./schemas.ts";
 export const TOOL_IDS = ["video", "photo", "character", "game-asset", "model3d", "footage", "youtube", "motion"] as const;
 export type ToolId = (typeof TOOL_IDS)[number];
 
-export type ModelTask =
-  | { id: string; kind: "llm"; roles: readonly AgentRole[]; tools: readonly ToolId[]; vision?: boolean }
-  | { id: string; kind: "media"; capabilities: readonly Capability[]; tools: readonly ToolId[] };
+/** Görev modelleri ekranındaki üç bölüm (§6.16). */
+export const TASK_GROUPS = ["text", "check", "media"] as const;
+export type TaskGroup = (typeof TASK_GROUPS)[number];
+
+/** `front`: bölümde doğrudan görünen görev; ötekiler "Diğer işler" altında. */
+export type ModelTask = { id: string; group: TaskGroup; front?: boolean; tools: readonly ToolId[] } & (
+  | { kind: "llm"; roles: readonly AgentRole[]; vision?: boolean }
+  | { kind: "media"; capabilities: readonly Capability[] }
+);
 
 export const MODEL_TASKS = [
-  { id: "style", kind: "llm", roles: ["style-picker", "style-analyst", "art-director"], tools: ["video", "photo"] },
-  { id: "story", kind: "llm", roles: ["story-architect"], tools: ["video"] },
-  { id: "script", kind: "llm", roles: ["screenwriter", "script-doctor"], tools: ["video"] },
-  { id: "cast", kind: "llm", roles: ["casting-director", "likeness-analyst"], tools: ["video"], vision: true },
-  { id: "pronounce", kind: "llm", roles: ["pronouncer"], tools: ["video"] },
+  { id: "style", group: "text", kind: "llm", roles: ["style-picker", "style-analyst", "art-director"], tools: ["video", "photo"] },
+  { id: "story", group: "text", front: true, kind: "llm", roles: ["story-architect"], tools: ["video"] },
+  { id: "script", group: "text", front: true, kind: "llm", roles: ["screenwriter", "script-doctor"], tools: ["video"] },
+  { id: "cast", group: "text", front: true, kind: "llm", roles: ["casting-director", "likeness-analyst"], tools: ["video"], vision: true },
+  { id: "pronounce", group: "text", kind: "llm", roles: ["pronouncer"], tools: ["video"] },
   {
     id: "drawing",
+    group: "text",
     kind: "llm",
     roles: ["vector-designer:character", "vector-designer:background", "vector-designer:prop", "vector-designer:redraw", "asset-planner", "figure-designer", "prop-physics", "set-dresser"],
     tools: ["video"],
     vision: true,
   },
-  { id: "asset-check", kind: "llm", roles: ["asset-guess", "asset-gate"], tools: ["video", "character"], vision: true },
-  { id: "shot-plan", kind: "llm", roles: ["director", "vector-director"], tools: ["video"], vision: true },
-  { id: "frame-review", kind: "llm", roles: ["scene-critic", "frame-inspector", "identity-checker", "film-critic", "footage-inspector", "lesson-curator"], tools: ["video", "footage", "motion"], vision: true },
-  { id: "package", kind: "llm", roles: ["packager"], tools: ["video"] },
-  { id: "footage-edit", kind: "llm", roles: ["footage-editor"], tools: ["footage"], vision: true },
-  { id: "youtube-analysis", kind: "llm", roles: ["youtube-analyst", "youtube-curator"], tools: ["youtube"], vision: true },
-  { id: "motion-film", kind: "llm", roles: ["motion-director"], tools: ["motion"] },
-  { id: "model3d", kind: "llm", roles: ["model3d-designer"], tools: ["model3d"] },
-  { id: "image", kind: "media", capabilities: ["t2i"], tools: ["video", "photo", "character", "game-asset"] },
-  { id: "image-ref", kind: "media", capabilities: ["i2i_multiref"], tools: ["video", "photo", "character", "game-asset"] },
-  { id: "speech", kind: "media", capabilities: ["tts_timestamps", "tts"], tools: ["video", "footage", "motion"] },
-  { id: "transcribe", kind: "media", capabilities: ["stt"], tools: ["footage", "youtube"] },
-  { id: "clip", kind: "media", capabilities: ["i2v"], tools: ["video"] },
+  { id: "asset-check", group: "check", front: true, kind: "llm", roles: ["asset-guess", "asset-gate"], tools: ["video", "character"], vision: true },
+  { id: "shot-plan", group: "text", kind: "llm", roles: ["director", "vector-director"], tools: ["video"], vision: true },
+  { id: "frame-review", group: "check", front: true, kind: "llm", roles: ["scene-critic", "frame-inspector", "identity-checker", "film-critic", "footage-inspector", "lesson-curator"], tools: ["video", "footage", "motion"], vision: true },
+  { id: "package", group: "text", kind: "llm", roles: ["packager"], tools: ["video"] },
+  { id: "footage-edit", group: "text", kind: "llm", roles: ["footage-editor"], tools: ["footage"], vision: true },
+  { id: "youtube-analysis", group: "text", kind: "llm", roles: ["youtube-analyst", "youtube-curator"], tools: ["youtube"], vision: true },
+  { id: "motion-film", group: "text", kind: "llm", roles: ["motion-director"], tools: ["motion"] },
+  { id: "model3d", group: "text", kind: "llm", roles: ["model3d-designer"], tools: ["model3d"] },
+  { id: "image", group: "media", front: true, kind: "media", capabilities: ["t2i"], tools: ["video", "photo", "character", "game-asset"] },
+  { id: "image-ref", group: "media", front: true, kind: "media", capabilities: ["i2i_multiref"], tools: ["video", "photo", "character", "game-asset"] },
+  { id: "speech", group: "media", front: true, kind: "media", capabilities: ["tts_timestamps", "tts"], tools: ["video", "footage", "motion"] },
+  { id: "transcribe", group: "media", kind: "media", capabilities: ["stt"], tools: ["footage", "youtube"] },
+  { id: "clip", group: "media", kind: "media", capabilities: ["i2v"], tools: ["video"] },
 ] as const satisfies readonly ModelTask[];
 
 export type ModelTaskId = (typeof MODEL_TASKS)[number]["id"];
@@ -114,8 +121,6 @@ export interface RoutingKnown {
   /** Verilirse LLM seçimleri bu listelerde olmalı. */
   acp?: readonly { id: string; models: readonly { id: string }[] }[];
   openaiProviders?: readonly OpenAiProviderConfig[];
-  /** Verilirse medya seçimleri bu sağlayıcı kimliklerinden olmalı. */
-  providerIds?: readonly string[];
 }
 
 function llmModelKnown(model: string, known: RoutingKnown): boolean {
@@ -140,7 +145,7 @@ export function cleanRouting(raw: unknown, known: RoutingKnown = {}): RoutingSet
     if (!task || !parsed.success) continue;
     const models: string[] = [];
     for (const model of parsed.data.models) {
-      const ok = task.kind === "llm" ? llmModelKnown(model, known) : !known.providerIds || known.providerIds.includes(model);
+      const ok = task.kind !== "llm" || llmModelKnown(model, known);
       if (ok && !models.includes(model)) models.push(model);
     }
     const auto = task.kind === "media" && !parsed.data.models.length && parsed.data.autoPaidFallback === true;

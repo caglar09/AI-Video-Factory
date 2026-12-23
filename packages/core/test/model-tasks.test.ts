@@ -13,8 +13,10 @@ import {
   taskOfCapability,
   taskOfRole,
   TOOL_FLOWS,
+  TASK_GROUPS,
   TOOL_IDS,
   type AgentRole,
+  type ModelTask,
   type OpenAiProviderConfig,
   type RoutingSettings,
 } from "../src/index.ts";
@@ -53,6 +55,18 @@ describe("görev tablosu", () => {
     expect(taskById("yok")).toBeUndefined();
   });
 
+  it("her görev tam bir ekran grubundadır; tasarımda görünenler öndedir (§6.16)", () => {
+    const of = (group: string, front: boolean) => (MODEL_TASKS as readonly ModelTask[]).filter((t) => t.group === group && Boolean(t.front) === front).map((t) => t.id);
+    expect(TASK_GROUPS).toEqual(["text", "check", "media"]);
+    expect(TASK_GROUPS.flatMap((g) => [...of(g, true), ...of(g, false)])).toHaveLength(MODEL_TASKS.length);
+    expect(of("text", true)).toEqual(["story", "script", "cast"]);
+    expect(of("text", false)).toEqual(["style", "pronounce", "drawing", "shot-plan", "package", "footage-edit", "youtube-analysis", "motion-film", "model3d"]);
+    expect(of("check", true)).toEqual(["asset-check", "frame-review"]);
+    expect(of("check", false)).toEqual([]);
+    expect(of("media", true)).toEqual(["image", "image-ref", "speech"]);
+    expect(of("media", false)).toEqual(["transcribe", "clip"]);
+  });
+
   it("üretim yeteneği medya görevine çözülür", () => {
     expect(taskOfCapability("t2i")?.id).toBe("image");
     expect(taskOfCapability("tts")?.id).toBe("speech");
@@ -83,10 +97,8 @@ describe("cleanRouting", () => {
     expect(cleanRouting(raw).tasks.script?.models).toHaveLength(5);
   });
 
-  it("medya seçimleri verilen sağlayıcı kimliklerine göre süzülür", () => {
-    const raw = { tasks: { image: { models: ["a", "b"] } } };
-    expect(cleanRouting(raw, { providerIds: ["b"] }).tasks.image?.models).toEqual(["b"]);
-    expect(cleanRouting(raw).tasks.image?.models).toEqual(["a", "b"]);
+  it("medya sırasında o an bağlı olmayan servis de kalır", () => {
+    expect(cleanRouting({ tasks: { image: { models: ["a", "kapali:b"] } } }).tasks.image?.models).toEqual(["a", "kapali:b"]);
   });
 });
 
