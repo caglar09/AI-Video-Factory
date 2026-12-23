@@ -177,8 +177,9 @@ describe("sayfa verisi", () => {
     const projects = new ProjectRepo(store);
     await projects.saveWork({ ...work, input: { characterId: id } });
     expect(requested(await load(id))).toHaveLength(10);
+    // Onaydan sonra yeniden açılan iş: eski onay kaydı durur, istenen kutular yine bildirilir.
     await projects.saveWork({ ...work, approved: { review: "2026-12-23T00:00:00.000Z" } });
-    expect(requested(await load(id))).toEqual([]);
+    expect(requested(await load(id))).toEqual(["right", "back", "custom-1"]);
     await projects.saveWork({ ...work, done: { review: "2026-12-23T00:00:00.000Z" } });
     expect(requested(await load(id))).toEqual([]);
     // Okunamayan girdi ekranı düşürmez.
@@ -248,6 +249,9 @@ describe("ad ve tarif rotası", () => {
     expect(response.status).toBe(200);
     expect(await characters.get(id)).toMatchObject({ name: "Mira 2", description: "Yeni" });
     expect((await characters.get(id))!.stylePack).toBeUndefined();
+    // Alanlar ayrı ayrı da yazılır.
+    expect((await patch(id, JSON.stringify({ name: "Mira 3" }))).status).toBe(200);
+    expect(await characters.get(id)).toMatchObject({ name: "Mira 3", description: "Yeni" });
   });
 
   it("geçersiz gövde 400, olmayan ya da geçersiz karakter 404", async () => {

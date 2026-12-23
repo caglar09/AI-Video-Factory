@@ -30,26 +30,37 @@ function useRedraws(build: CharacterBuild, project: string) {
   const actions = useActions();
   const [queue, setQueue] = useState<Redraw[]>([]);
   /** İstek gönderildikten sonra yeni sayfa verisi gelmeden ikincisi gönderilmez. */
-  const sentFor = useRef<CharacterBuild | undefined>(undefined);
+  const sentFor = useRef<{ build: CharacterBuild; slots: string[] } | undefined>(undefined);
   const running = build.work?.state === "running";
-  const body = ({ slots, note }: Redraw) => ({ action: "redraw-slots", slots, ...(note ? { note } : {}) });
+
+  /** Reddedilen istekte sıra boşalır: kalanlar kendiliğinden gönderilmez, kutular "sırada" kalmaz. */
+  const send = (slots: string[], task: () => Promise<unknown>) => {
+    sentFor.current = { build, slots };
+    void actions.run(task).then((ok) => {
+      if (ok) return;
+      sentFor.current = undefined;
+      setQueue([]);
+    });
+  };
+  const redrawNow = ({ slots, note }: Redraw) => send(slots, () => workAction(build.work!, { action: "redraw-slots", slots, ...(note ? { note } : {}) }));
 
   useEffect(() => {
     const [next] = queue;
-    if (!next || running || !build.work || actions.busy || sentFor.current === build) return;
-    sentFor.current = build;
+    if (!next || running || !build.work || actions.busy || sentFor.current?.build === build) return;
     setQueue((items) => items.slice(1));
-    void actions.run(() => workAction(build.work!, body(next)));
+    redrawNow(next);
   }, [queue, running, build, actions.busy]);
 
-  const request = (redraw: Redraw) => {
-    if (running || queue.length) return setQueue((items) => [...items, redraw]);
-    if (build.work) {
-      sentFor.current = build;
-      return void actions.run(() => workAction(build.work!, body(redraw)));
-    }
+  const request = ({ slots, note }: Redraw) => {
+    const sent = sentFor.current?.build === build ? sentFor.current : undefined;
+    // Sırada ya da yolda olan kutu ikinci kez istenmez: aynı çizime iki kez ödenmez.
+    const pending = new Set([...queue.flatMap((item) => item.slots), ...(sent?.slots ?? [])]);
+    const redraw = { slots: slots.filter((slot) => !pending.has(slot)), note };
+    if (!redraw.slots.length) return;
+    if (running || queue.length || actions.busy || sent) return setQueue((items) => [...items, redraw]);
+    if (build.work) return redrawNow(redraw);
     setQueue([redraw]);
-    void actions.run(() => createWork(project, { characterId: build.id, mainItemId: build.front!.itemId, slots: [] }));
+    send([], () => createWork(project, { characterId: build.id, mainItemId: build.front!.itemId, slots: [] }));
   };
   return { ...actions, request, queued: new Set(queue.flatMap((item) => item.slots)) };
 }
@@ -108,7 +119,7 @@ export function LooksView({ build, ret, packs, notice, extras }: {
         </div>
       </div>
       {extras && <div className="mx-auto flex max-w-[1360px] flex-col gap-4 px-6 pb-10 max-[1100px]:px-4">{extras}</div>}
-      {open && <LookDialog build={build} box={open} onClose={() => setOpened(undefined)} onRedraw={() => { setOpened(undefined); setRedrawing(open.slotId); }} />}
+      {open && <LookDialog build={build} box={open} redrawable={open.slotId !== "front" && !redraws.queued.has(open.slotId) && !(running && open.requested)} onClose={() => setOpened(undefined)} onRedraw={() => { setOpened(undefined); setRedrawing(open.slotId); }} />}
       {target && (
         <RedrawDialog
           name={boxName(target, t)}
@@ -138,6 +149,7 @@ function Summary({ build, packs }: { build: CharacterBuild; packs: { id: string;
       <div>
         <h2 className="text-[24px]/8 font-semibold tracking-[-.02em] break-words">{build.name}</h2>
         {build.description && <p className="text-kit-soft break-words">{build.description}</p>}
+        {build.distinctive.length > 0 && <p className="text-kit-small break-words">{build.distinctive.join(" · ")}</p>}
       </div>
       <dl>
         {rows.map(([label, [value, tone]]) => (
@@ -312,7 +324,7 @@ function Look({ box, running, queued, onOpen, onRedraw }: { box: LookBox; runnin
 }
 
 /** Büyük resim: denetim notu, "Bunu kullan", indir, yeniden çiz. Çizim sürerken de kabul edilebilir. */
-function LookDialog({ build, box, onClose, onRedraw }: { build: CharacterBuild; box: LookBox; onClose: () => void; onRedraw: () => void }) {
+function LookDialog({ build, box, redrawable, onClose, onRedraw }: { build: CharacterBuild; box: LookBox; redrawable: boolean; onClose: () => void; onRedraw: () => void }) {
   const { t } = useI18n();
   const { busy, error, run } = useActions();
   const name = boxName(box, t);
@@ -325,7 +337,7 @@ function LookDialog({ build, box, onClose, onRedraw }: { build: CharacterBuild; 
       {box.reasons.length > 0 && <p className={box.accepted ? "text-kit-soft" : "text-kit-red"}>{box.reasons.join(", ")}{box.accepted && ` · ${t("character-build.box.accepted")}`}</p>}
       {error && <p role="alert" className="text-kit-red">{error}</p>}
       <div className="flex flex-wrap justify-end gap-2">
-        {box.slotId !== "front" && <Dugme look="ghost" onClick={onRedraw}>{t("character-build.redraw.action")}</Dugme>}
+        {redrawable && <Dugme look="ghost" onClick={onRedraw}>{t("character-build.redraw.action")}</Dugme>}
         <a href={`/api/assets/${box.image}`} download={`${build.id}-${box.slotId}.png`} className={buttonClass("secondary", 44)}>{t("character-build.view.download")}</a>
         {isFlagged(box) && build.work && <Dugme look="primary" busy={busy} onClick={() => void accept()}>{t("character-build.view.use")}</Dugme>}
       </div>
@@ -356,6 +368,8 @@ function AddForm({ build, ret, project, onClose }: { build: CharacterBuild; ret?
   const { t } = useI18n();
   const { busy, error, run } = useActions();
   const [text, setText] = useState("");
+  /** Eklenmiş ama çizimi başlatılamamış görünüm: yeniden denemede ikinci kutu açılmaz. */
+  const added = useRef<{ value: string; slotId: string } | undefined>(undefined);
   const stored = build.boxes.filter((box) => box.group === "custom");
   const full = stored.length >= CHARACTER_SLOT_LIMITS.custom;
   const running = build.work?.state === "running";
@@ -366,8 +380,11 @@ function AddForm({ build, ret, project, onClose }: { build: CharacterBuild; ret?
     const custom = { label, ...(value === label ? {} : { description: value }) };
     const ok = await run(async () => {
       if (build.work) {
-        const { slotId } = await workAction<{ slotId: string }>(build.work, { action: "add-slot", ...custom });
-        await workAction(build.work, { action: "generate-slots", slots: [slotId] });
+        if (added.current?.value !== value) {
+          const { slotId } = await workAction<{ slotId: string }>(build.work, { action: "add-slot", ...custom });
+          added.current = { value, slotId };
+        }
+        await workAction(build.work, { action: "generate-slots", slots: [added.current.slotId] });
       } else {
         const slotId = `custom-${Math.max(0, ...stored.map((box) => Number(box.slotId.split("-")[1]))) + 1}`;
         await createWork(project, { characterId: build.id, mainItemId: build.front!.itemId, slots: [slotId], customSlots: [{ slotId, ...custom }] });

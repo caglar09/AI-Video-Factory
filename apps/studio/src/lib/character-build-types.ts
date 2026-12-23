@@ -40,6 +40,7 @@ export interface CharacterBuild {
   id: string;
   name: string;
   description: string;
+  distinctive: string[];
   stylePack?: string;
   /** On iki sabit kutu ve özel görünümler. */
   boxes: LookBox[];

@@ -66,7 +66,8 @@ export async function loadCharacterBuild(id: string, locale: Locale): Promise<Ch
   const usable = isCardUsable(card);
   // Okunamayan (eski biçimli) iş girdisi ekranı düşürmez: kart yine gösterilir.
   const input = found ? CharacterWorkInput.safeParse(found.work.input).data : undefined;
-  const open = found && found.work.approved.review === undefined && found.work.done.review === undefined;
+  // Yeniden açılan işte eski onay kaydı (`approved.review`) kalır: açık olup olmadığını yalnız `done` söyler.
+  const open = found && found.work.done.review === undefined;
   // Kutusuz eski iş on bir görselin hepsini çizer.
   const asked = new Set(open && input ? input.slots ?? FIXED_GROUPS.flatMap((g) => [...g.slots]) : []);
   const redraw = new Set(Object.keys((open && input?.redraw) || {}));
@@ -110,7 +111,7 @@ export async function loadCharacterBuild(id: string, locale: Locale): Promise<Ch
   const seriesChoices = known.filter((name, i) => known.findIndex((other) => sameSeries(other, name)) === i && !series.some((mine) => sameSeries(mine, name)));
 
   return {
-    id, name: character.name, description: character.description,
+    id, name: character.name, description: character.description, distinctive: character.distinctive,
     ...(character.stylePack ? { stylePack: character.stylePack } : {}),
     boxes, candidates,
     ...(front ? { front } : {}),

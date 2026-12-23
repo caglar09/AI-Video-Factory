@@ -93,7 +93,7 @@ function References({ build }: { build: CharacterBuild }) {
 }
 
 /** Kullanım listesi sayfa açıldıktan sonra istenir; sayfa onu beklemez. */
-function Usage({ usageUrl }: { usageUrl: string }) {
+function Usage({ usageUrl, work }: { usageUrl: string; work: string }) {
   const { t } = useI18n();
   const router = useRouter();
   const [uses, setUses] = useState<Use[]>([]);
@@ -115,7 +115,7 @@ function Usage({ usageUrl }: { usageUrl: string }) {
       })
       .catch(() => { if (!cancelled) setState("failed"); });
     return () => { cancelled = true; };
-  }, [usageUrl]);
+  }, [usageUrl, work]);
 
   const link = "kit-focus rounded text-kit-accent underline";
   return (
@@ -158,7 +158,7 @@ export function CharacterExtras({ build, usageUrl }: { build: CharacterBuild; us
     <>
       <SeriesFace build={build} />
       <References build={build} />
-      <Usage usageUrl={usageUrl} />
+      <Usage usageUrl={usageUrl} work={`${build.work?.id} ${build.work?.state}`} />
     </>
   );
 }

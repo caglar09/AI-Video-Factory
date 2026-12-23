@@ -36,7 +36,7 @@ const ALL = FIXED_GROUPS.flatMap((group) => group.slots);
 
 const front = { itemId: "i-front", image: "img/front.png" };
 const build = (over: Partial<CharacterBuild> = {}): CharacterBuild => ({
-  id: "mira", name: "Mira", description: "Kırmızı paltolu", boxes: fixed(), candidates: [front, { itemId: "c2", image: "img/c2.png" }], front,
+  id: "mira", name: "Mira", description: "Kırmızı paltolu", distinctive: [], boxes: fixed(), candidates: [front, { itemId: "c2", image: "img/c2.png" }], front,
   hasCard: true, usable: true, approved: false, image: "img/front.png", drawn: false, vector: "none", series: [], seriesChoices: [], references: [], referenceChoices: [], ...over,
 });
 /** Ana resmi olmayan yeni karakter. */
@@ -417,6 +417,16 @@ describe("06: görünümleri seç", () => {
     await click(tr("character-build.main.candidate", { n: 2 }));
     expect(posts(calls)).toEqual([]);
   });
+
+  it("seçim yoldayken ikinci aday seçimi gönderilmez", async () => {
+    let finish!: (value: Response) => void;
+    const calls = server((call) => (call.body?.action === "select-main" ? new Promise<Response>((resolve) => { finish = resolve; }) : undefined));
+    views({ candidates: [front, { itemId: "c2", image: "img/c2.png" }, { itemId: "c3", image: "img/c3.png" }], work: work({ gate: "views" }) });
+    await click(tr("character-build.main.candidate", { n: 2 }));
+    await click(tr("character-build.main.candidate", { n: 3 }));
+    expect(posts(calls).map((call) => call.body)).toEqual([{ action: "select-main", itemId: "c2" }]);
+    await act(async () => { finish(json({ ok: true })); });
+  });
 });
 
 describe("07: görünüm onayı", () => {
@@ -571,6 +581,59 @@ describe("07: görünüm onayı", () => {
     }
     expect(posts(calls)).toHaveLength(1);
     await act(async () => { finish(json({ ok: true })); });
+  });
+
+  it("istek yoldayken başka kutu sıraya girer, aynı kutu ikinci kez gönderilmez", async () => {
+    let finish!: (value: Response) => void;
+    let first = true;
+    const calls = server((call) => (call.url === ACTION && first ? ((first = false), new Promise<Response>((resolve) => { finish = resolve; })) : undefined));
+    const { LocaleProvider } = await import("../../src/app/locale-provider.tsx");
+    const value = build({ boxes: ready(poses), work: work({ state: "done" }) });
+    const { rerender } = renderIn(<LooksView build={value} packs={[]} />);
+    await click(tr("character-build.page.redrawPoses", { n: 3 }));
+    await click(tr("character-build.page.redrawPoses", { n: 3 }));
+    await click(tr("character-build.box.redraw", { name: tr("panels.character.slot.back") }));
+    await click(tr("character-build.redraw.action"));
+    expect(screen.getAllByText(tr("character-build.box.queued"))).toHaveLength(1);
+    await click(tr("character-build.box.open", { name: tr("panels.character.slot.back") }));
+    expect(within(part("gorunum-penceresi")).queryByRole("button", { name: tr("character-build.redraw.action") })).toBeNull();
+    await act(async () => { finish(json({ ok: true })); });
+    expect(posts(calls)).toHaveLength(1);
+    await act(async () => { rerender(<LocaleProvider locale="tr"><LooksView build={{ ...value }} packs={[]} /></LocaleProvider>); });
+    expect(posts(calls).map((call) => call.body)).toEqual([
+      { action: "redraw-slots", slots: ["pose-2", "pose-3", "pose-4"] },
+      { action: "redraw-slots", slots: ["back"] },
+    ]);
+  });
+
+  it("iş açılamazsa sıra boşalır: kutu sırada kalmaz, yeniden istenebilir", async () => {
+    const calls = server(() => json({ error: "Dolu" }, 409));
+    looks({ boxes: ready() });
+    for (let i = 0; i < 2; i++) {
+      await click(tr("character-build.box.redraw", { name: tr("panels.character.slot.back") }));
+      await click(tr("character-build.redraw.action"));
+      await flush();
+      expect(screen.queryByText(tr("character-build.box.queued"))).toBeNull();
+    }
+    expect(posts(calls)).toHaveLength(2);
+  });
+
+  it("eklenen görünümün çizimi başlamazsa yeniden deneme ikinci kutu açmaz", async () => {
+    let refuse = true;
+    const calls = server((call) => (call.body?.action === "generate-slots" && refuse ? json({ error: "Dolu" }, 409) : undefined));
+    looks({ boxes: ready(), work: work({ state: "done" }) });
+    await click(tr("character-build.add.button"));
+    fireEvent.change(screen.getByLabelText(tr("character-build.custom.label")), { target: { value: "Profil" } });
+    await click(tr("character-build.add.action"));
+    refuse = false;
+    await click(tr("character-build.add.action"));
+    expect(posts(calls).map((call) => call.body?.action)).toEqual(["add-slot", "generate-slots", "generate-slots"]);
+    expect(posts(calls).at(-1)!.body).toEqual({ action: "generate-slots", slots: ["custom-1"] });
+  });
+
+  it("ayırt edici özellikler özette yazar", () => {
+    looks({ distinctive: ["yeşil atkı", "ben"] });
+    expect(screen.getByText("yeşil atkı · ben")).toBeTruthy();
   });
 
   it("yeniden çizim reddedilirse neden yazar", async () => {
