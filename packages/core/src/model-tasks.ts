@@ -67,41 +67,6 @@ export const taskOfCapability = (capability: Capability): ModelTask | undefined 
 /** Terim sözlüğü: Stüdyo'da `cap.<id>.name|what` anahtarlarıyla sade dille açıklanır. */
 export const CAPABILITY_TERMS = ["llm", "vision", "t2i", "i2i_multiref", "i2v", "tts", "tts_timestamps", "stt"] as const;
 
-/** Bir adımın modeli: göreve bağlı (`task`) ya da yerel kod (`task` yok, model gerekmez). */
-export interface FlowStep {
-  key: string;
-  task?: ModelTaskId;
-  /** Yalnız bazı ayarlarda çalışan adım. */
-  optional?: boolean;
-}
-
-/** Araç akışları (sade adlar `flow.<araç>.<adım>.name|what`). */
-export const TOOL_FLOWS: Record<ToolId, readonly FlowStep[]> = {
-  video: [
-    { key: "style", task: "style" },
-    { key: "story", task: "story" },
-    { key: "script", task: "script" },
-    { key: "cast", task: "cast" },
-    { key: "concept", task: "drawing" },
-    { key: "check", task: "asset-check" },
-    { key: "voice", task: "speech" },
-    { key: "shots", task: "shot-plan" },
-    { key: "keyframes", task: "image", optional: true },
-    { key: "clips", task: "clip", optional: true },
-    { key: "identity", task: "frame-review", optional: true },
-    { key: "review", task: "frame-review" },
-    { key: "package", task: "package" },
-    { key: "render" },
-  ],
-  photo: [{ key: "prompt", task: "style", optional: true }, { key: "image", task: "image" }, { key: "reference", task: "image-ref", optional: true }],
-  character: [{ key: "image", task: "image" }, { key: "reference", task: "image-ref", optional: true }, { key: "check", task: "asset-check" }],
-  "game-asset": [{ key: "image", task: "image" }, { key: "reference", task: "image-ref", optional: true }, { key: "transparency" }, { key: "atlas" }],
-  model3d: [{ key: "design", task: "model3d" }, { key: "glb" }],
-  footage: [{ key: "transcribe", task: "transcribe", optional: true }, { key: "edit", task: "footage-edit" }, { key: "cut" }, { key: "check", task: "frame-review" }, { key: "voice", task: "speech", optional: true }],
-  youtube: [{ key: "download" }, { key: "transcribe", task: "transcribe", optional: true }, { key: "analyze", task: "youtube-analysis" }],
-  motion: [{ key: "direct", task: "motion-film" }, { key: "check", task: "frame-review" }, { key: "voice", task: "speech", optional: true }, { key: "render" }],
-};
-
 // ---------- Yönlendirme ayarları ----------
 
 export const TaskRoute = z.object({

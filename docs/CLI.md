@@ -113,12 +113,12 @@ each part's own sound plays, writes the narration and on-screen texts; the scrip
 voice, timing (each beat fits its narration and the target), cut (FFmpeg, 9:16, cropped around the subject or shown
 whole over a blurred copy), timeline (captions, texts, the original sound, music and sound effects), preview gate and
 render. Where narration plays over a part, its own speech drops to a quiet ambience so the two never talk over each
-other. In the Studio, choose **New episode → Short from your footage**; files upload as you pick them (up to 1 GB each,
-`YS_FOOTAGE_MAX_MB` changes it). The Script tab then shows the edit (each beat's parts with a frame, range, framing and
+other. In the Studio, open the Video tool (`/?tool=video`) and choose **My own footage**; files upload as you pick them (up to 1 GB each,
+`YS_FOOTAGE_MAX_MB` changes it). The **Edit** stop then shows the edit (each beat's parts with a frame, range, framing and
 sound, the narration to edit, the on-screen texts). Before approving you can rearrange, add or remove beats, parts and texts,
 change a part's source, range, crop focus, framing and sound, a beat's music mood and narration, then *Save the edit*;
 approving it cuts (each new part's vertical crop is checked against its source by a cheap vision agent and the focus
-fixed if it cut the subject; `--no-qa` turns the check off) and builds the preview, and the Shots tab plays it
+fixed if it cut the subject; `--no-qa` turns the check off) and builds the preview, and the **Preview** stop plays it
 before you approve the render. The cover image is the rendered Short's frame where the hook is fully on screen.
 
 ## Shorts from a YouTube video
@@ -149,8 +149,8 @@ the finished windows. `episode show` prints the report: scenes, cut suggestions 
 
 `episode shorts <id> --candidates c1,c3` turns candidates into footage Short episodes (1080×1920, original speech as
 captions, the hook as an on-screen text) and produces them right away; `--review` opens them at the script gate so the
-cut can be changed in the Studio first, `--no-music` leaves the music out. In the Studio: **New episode → From YouTube**,
-then the episode's **Analysis** tab shows the report and makes Shorts from the candidates you tick.
+cut can be changed in the Studio first, `--no-music` leaves the music out. In the Studio: the Video tool's **A YouTube video** source,
+then the video's **Analysis** stop shows the report and **Pick the Shorts** makes Shorts from the candidates you tick.
 
 ## Motion-graphics films
 
@@ -170,7 +170,7 @@ pnpm ys episode show <id>
   With it (`--voice <id>` picks the voice), each scene gets a sentence, scenes stretch on the beat to fit the voice and
   captions are burned in.
 
-The `motion-director` agent (one call, model on the Studio's Models page) writes a rhythm sheet (hook, build, stop,
+The `motion-director` agent (one call, model under Studio → Settings → Task models) writes a rhythm sheet (hook, build, stop,
 peak, resolve, in bars with an energy level) and scenes measured in beats, each in one language: kinetic type (slam,
 mask rise, word by word, chapter counter, a highlight pill), data (bars from zero, a line that draws to its point, a
 counter), a system diagram (nodes, edges drawing on, packets travelling on the beat), cards (a grid or a full-frame
@@ -183,13 +183,13 @@ film checklist (elements the scene lists are on screen; no text cut, overlapping
 written; one focal point; a balanced composition) and the code scores it like the draft review: a scene passes at 8.
 Without narration the scenes below the bar go back to the director once with the findings, and the revised film is kept
 only if it checks better; with narration (scene lengths follow the voice) the check only holds the render for your
-approval. The frames are the Shots tab's previews; `--no-qa` skips the check.
-`episode show` prints the rhythm sheet, the scenes and any remaining check findings. In the Studio: **New episode →
-Motion-graphics film**; the Script tab shows the treatment and **Remake with a note** sends a note to the director.
+approval. The frames are the **Preview** stop's previews; `--no-qa` skips the check.
+`episode show` prints the rhythm sheet, the scenes and any remaining check findings. In the Studio: the Video tool's
+**Text and graphics** source; the **Script** stop shows the treatment and **Rewrite with the note** sends a note to the director.
 
 ## Agents through ACP
 
-Every agent normally runs on Claude through the Agent SDK. On the Studio's **Models** page you can also add an
+Every agent normally runs on Claude through the Agent SDK. Under Studio → **Settings → Connections** you can also add an
 [Agent Client Protocol](https://agentclientprotocol.com) agent: **Add Antigravity (agy)** sets up `agy acp`, or give
 another ACP agent's command and arguments. A command other than the ready-made ones runs only if its full command line,
 arguments included, is listed in `YS_ACP_COMMANDS` (separated by semicolons, e.g.

@@ -187,6 +187,11 @@ function buildWorkCreateInput(
       }
       delete merged.maxCostUsd;
     }
+  } else if (args.kind === "photo" || args.kind === "character") {
+    // Şema tek sınır adı ilan eder (`maxCostUsd`); bu iki türde alanın adı `budgetUsd`: sessizce atılırsa çağıran "sınır gerekli" alır.
+    const rawUsd = merged.maxCostUsd ?? args.maxCostUsd;
+    if (merged.budgetUsd === undefined && typeof rawUsd === "number") merged.budgetUsd = rawUsd;
+    delete merged.maxCostUsd;
   }
   return merged;
 }

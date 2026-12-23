@@ -188,8 +188,8 @@ export const PIPELINE_MESSAGES = {
   },
   "log.concept.candidate": { tr: "  {id} aday ✓ ({provider}{cached})", en: "  {id} candidate ✓ ({provider}{cached})" },
   "err.concept.rejected": {
-    tr: 'Kalite kapısı: {names} kabul edilebilir çizilemedi. Konsept sekmesinde kusurları gör; "Yeni adaylar üret" ile yeniden çizdir.',
-    en: 'Quality gate: {names} could not be drawn acceptably. See the defects in the concept tab; redraw with "Generate new candidates".',
+    tr: 'Kalite kapısı: {names} kabul edilebilir çizilemedi. Kadro durağında kusurları gör; "Yeniden çiz" ile yeniden çizdir.',
+    en: 'Quality gate: {names} could not be drawn acceptably. See the defects on the Cast stop; redraw with "Redraw".',
   },
 
   // ---- vektör çekim planı, taslak, önizleme ----
@@ -497,8 +497,8 @@ export const PIPELINE_MESSAGES = {
     en: "The language can't change after the script is approved; reopen the script first or start a new video in the other language",
   },
   "err.action.film": {
-    tr: "Film sahneleri koddan çizilir, kare yeniden çizilmez: filmi senaryo sekmesinden notla yeniden yazdır",
-    en: "Film scenes are drawn by code, there is no frame to redraw: remake the film with a note on the script tab",
+    tr: "Film sahneleri koddan çizilir, kare yeniden çizilmez: filmi Senaryo durağında notla yeniden yazdır",
+    en: "Film scenes are drawn by code, there is no frame to redraw: remake the film with a note on the Script stop",
   },
   "err.action.footage": {
     tr: "Footage bölümünde çekim yeniden çizilmez: kurguyu değiştirmek için senaryo onayını geri al",

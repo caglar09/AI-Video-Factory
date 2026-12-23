@@ -1,5 +1,7 @@
 # Studio Arayüz Planı: Tek Parça "AI Media Studio"
 
+> **Bu plan geçersizdir.** Yerini [YENI_ARAYUZ_PLANI.md](YENI_ARAYUZ_PLANI.md) aldı; buradaki ekran ve adresler artık uygulamada bulunmayabilir. Belge yalnız geçmiş için tutulur.
+
 Durum: taslak plan (4 Aralık 2026). Kod değişmedi; bu belge yalnız denetim, hedef bilgi mimarisi (IA) ve PR fazlarını içerir. Üst vizyon: [`MEDYA_STUDYOSU_PLANI.md`](MEDYA_STUDYOSU_PLANI.md). Mimari kararlar: [`PROJE_PLANI.md`](PROJE_PLANI.md) ve `CLAUDE.md`.
 
 ## 1. Neden bu plan
