@@ -238,6 +238,8 @@ function Banner({ build, ret, redraw }: { build: CharacterBuild; ret?: ReturnReq
   const flagged = build.boxes.filter(isFlagged);
   const missing = build.boxes.filter((box) => box.group !== "custom" && (!box.itemId || isFlagged(box)));
   const onlyLeft = build.approved && missing.map((box) => box.slotId).join() === "left";
+  // İşler ekranından gelen kullanıcı: iş bir seçim bekliyorsa o adıma buradan geçilir.
+  const pending = work?.gate === "views" || work?.gate === "main" ? work.gate : undefined;
   const redrawAll = flagged.length > 0 && (
     <Dugme size={48} onClick={() => redraw({ slots: flagged.map((box) => box.slotId) })}>
       {t(flagged.every((box) => box.group === "pose") ? "characterBuild.page.redrawPoses" : "characterBuild.page.redrawFlagged", { n: flagged.length })}
@@ -264,6 +266,7 @@ function Banner({ build, ret, redraw }: { build: CharacterBuild; ret?: ReturnReq
           {warned && !build.approved && <p role="alert" className="text-kit-accent">{t("characterBuild.page.missing", { n: missing.length })}</p>}
         </div>
         <div className="flex flex-wrap gap-2.5">
+          {pending && <Dugme size={48} href={keepReturn(characterBuildHref(build.id, pending), ret)}>{t(`characterBuild.step.${pending}`)}</Dugme>}
           {redrawAll}
           {onlyLeft && <Dugme size={48} href={keepReturn(characterBuildHref(build.id, "views"), ret)}>{t("characterBuild.page.addLeft")}</Dugme>}
           {!build.approved && (

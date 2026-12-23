@@ -6,9 +6,11 @@ import { BuildView } from "../../src/app/characters/[id]/build/build-view.tsx";
 import { CharacterExtras } from "../../src/app/characters/[id]/character-extras.tsx";
 import { LookIcon } from "../../src/app/characters/[id]/look-icons.tsx";
 import { LooksView } from "../../src/app/characters/[id]/looks-view.tsx";
+import { PhotoPanel } from "../../src/app/studio/photo-panel.tsx";
+import type { StudioCharacter } from "../../src/app/studio/types.ts";
 import type { BuildWork, CharacterBuild, LookBox, LookGroup } from "../../src/lib/character-build-types.ts";
 import { boxName, buildStep, buildStops, FIXED_GROUPS, keepReturn, parseBuildStep, returnKind, slotName } from "../../src/lib/character-steps.ts";
-import type { ReturnRequest } from "../../src/lib/return-to.ts";
+import { readReturn, type ReturnRequest } from "../../src/lib/return-to.ts";
 import { en, json, renderIn, tr } from "./fixtures.tsx";
 
 const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }));
@@ -457,6 +459,18 @@ describe("07: görünüm onayı", () => {
     expect(link(tr("characterBuild.page.addLeft"))).toBe("/characters/mira/build?step=views&return=video&project=p9");
   });
 
+  it("iş bir seçim bekliyorsa o adıma giden düğme çıkar", () => {
+    server();
+    for (const gate of ["views", "main"] as const) {
+      looks({ work: work({ gate }) }, { ret: toVideo });
+      expect(screen.getAllByRole("link", { name: new RegExp(tr(`characterBuild.step.${gate}`)) }).at(-1)!.getAttribute("href")).toBe(`/characters/mira/build?step=${gate}&return=video&project=p9`);
+      expect(part("onay-bandi").textContent).toContain(tr(`characterBuild.step.${gate}`));
+      cleanup();
+    }
+    looks({ work: work({ gate: "review" }) });
+    expect(part("onay-bandi").querySelector("a")).toBeNull();
+  });
+
   it("eksik görünümde bir kez uyarır, ikinci basışta onaylar ve geldiği yere döner", async () => {
     const calls = server();
     looks({ boxes: fixed(["front"]) }, { ret: toVideo });
@@ -827,5 +841,54 @@ describe("07: seri yüzü, örnek fotoğraflar, işler ve kullanım", () => {
     server((call) => (call.url.endsWith("/usage") ? json({}) : undefined));
     extras();
     expect(await screen.findByText(tr("characters.usedInEmpty"))).toBeTruthy();
+  });
+});
+
+describe("git, tamamla, dön: panel → karakter → panel", () => {
+  /** Son `router.push` adresi. */
+  const pushed = () => new URL(router.push.mock.calls.at(-1)![0] as string, "http://studio.test");
+  const character = (state: StudioCharacter["state"]): StudioCharacter => ({ id: "mira", name: "Mira", state, usable: true, order: 0, image: "/c/mira.png" });
+  const panel = (state: StudioCharacter["state"], picks?: string[]) =>
+    renderIn(<PhotoPanel project="p1" projects={[{ id: "p1", name: "Evliya" }]} characters={[character(state)]} onStarted={vi.fn()} {...(picks ? { prefill: { picks } } : {})} />);
+  const prompt = () => screen.getByLabelText("Ne görünsün?") as HTMLTextAreaElement;
+  const checked = () => screen.getAllByRole("radio", { checked: true }).map((el) => el.textContent);
+  /** Taslaktaki alanlar (yazım zamanı `at` panel alanı değildir). */
+  const fields = () => (JSON.parse(localStorage.getItem("ys.draft.photo.p1")!) as { values: Record<string, unknown>; refs: string[] });
+  const shown = () => ({ values: fields().values, refs: fields().refs, prompt: prompt().value, checked: checked(), mira: button(/^Mira/).getAttribute("aria-pressed") });
+
+  it("dönüşte panel alanları bayt bayt aynı, karakter seçili", async () => {
+    server();
+    // 1. Panel: alanlar doldurulur, görünümleri eksik karakter seçilip tamamlamaya gidilir.
+    const first = panel("incomplete");
+    fireEvent.change(prompt(), { target: { value: "  Galata kulesi,\nakşam ışığı  " } });
+    fireEvent.click(screen.getByRole("radio", { name: "Dikey" }));
+    fireEvent.click(button(/^Mira/));
+    const before = shown();
+    expect(before.mira).toBe("true");
+    await click(tr("common.characters.complete"));
+    const toBuild = pushed();
+    expect(toBuild.pathname).toBe("/characters/mira/build");
+    first.unmount();
+
+    // 2. Kurma ekranı: dönüş isteği adresten okunur, eksik görünümler istenir.
+    const ret = readReturn(toBuild.searchParams)!;
+    const second = renderIn(<BuildView build={build({ work: work({ gate: "views" }) })} step="views" ret={ret} />);
+    fireEvent.click(button(new RegExp(`^${tr("characterBuild.preset.angles")}`)));
+    await click(tr("characterBuild.bar.make", { n: 4 }));
+    const toApproval = pushed();
+    expect(toApproval.pathname).toBe("/characters/mira");
+    second.unmount();
+
+    // 3. Onay ekranı: onaylayınca panele dönülür.
+    const third = renderIn(<LooksView build={build({ boxes: fixed([...ALL]), work: work({ gate: "review" }) })} ret={readReturn(toApproval.searchParams)!} />);
+    await click(tr(`characterBuild.approveReturn.${returnKind(ret)}`));
+    const back = pushed();
+    expect(back.pathname + back.search).toBe("/?tool=photo&project=p1&characterId=mira");
+    third.unmount();
+
+    // 4. Panel adresteki karakterle yeniden açılır (`/?characterId=` → `prefill.picks`, pages.test).
+    panel("ready", back.searchParams.getAll("characterId"));
+    expect(shown()).toEqual(before);
+    expect(prompt().value).toBe("  Galata kulesi,\nakşam ışığı  ");
   });
 });
