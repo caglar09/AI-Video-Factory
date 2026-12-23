@@ -1,16 +1,18 @@
 "use client";
 
 import type { ModelCatalog } from "@ys/core/model-catalog";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { CAPABILITY_TERMS } from "@ys/core/model-tasks";
 import type { MessageKey } from "../../lib/i18n";
+import { CONNECTIONS_HREF } from "../../lib/routes";
 import { useI18n } from "../locale-provider";
-import { authHint, useCatalog } from "./providers-panel";
+import { authHint, useCatalog } from "./use-catalog";
 
 const CAPS = ["llm", "vision", "t2i", "i2i_multiref", "tts_timestamps", "tts", "stt", "i2v"] as const;
 
 /** Adım 2: tüm sağlayıcılardaki modellerin tek tablosu; görev yönlendirmesi yalnız buradan seçer. */
-export function CatalogPanel({ initial, onGoProviders }: { initial?: ModelCatalog; onGoProviders: () => void }) {
+export function CatalogPanel({ initial }: { initial?: ModelCatalog }) {
   const { t } = useI18n();
   const capName = (c: string) => ((CAPABILITY_TERMS as readonly string[]).includes(c) ? t(`cap.${c}.name` as MessageKey) : c);
   const { catalog, error, reload } = useCatalog(initial);
@@ -60,7 +62,7 @@ export function CatalogPanel({ initial, onGoProviders }: { initial?: ModelCatalo
         </select>
       </div>
       {catalog.models.length === 0 ? (
-        <p className="text-sm text-muted">{t("cat.empty")} <button type="button" className="text-accent underline" onClick={onGoProviders}>{t("cat.goProviders")}</button></p>
+        <p className="text-sm text-muted">{t("cat.empty")} <Link className="text-accent underline" href={CONNECTIONS_HREF}>{t("cat.goProviders")}</Link></p>
       ) : (
         <div className="card overflow-x-auto p-0">
           <table className="w-full text-sm">

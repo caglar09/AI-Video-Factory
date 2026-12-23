@@ -26,8 +26,8 @@ const BADGES = [
 
 const box = (on: boolean) => `rounded-lg border ${on ? "border-kit-line bg-kit-field text-white" : "border-transparent text-kit-soft hover:text-kit-text"}`;
 
-/** Bütün ekranların üst menüsü. Rozetler İşler'i kendi süzgeciyle açar; sıfır olan rozet çizilmez. */
-export function UstMenu({ active, counts }: { active?: NavId; counts?: JobCounts }) {
+/** Bütün ekranların üst menüsü. Rozetler İşler'i kendi süzgeciyle açar; sıfır olan rozet çizilmez. `update`: yeni sürüm varken Ayarlar'da nokta. */
+export function UstMenu({ active, counts, update = false }: { active?: NavId; counts?: JobCounts; update?: boolean }) {
   const { t, locale } = useI18n();
   const router = useRouter();
   const choose = (next: Locale) => {
@@ -62,7 +62,10 @@ export function UstMenu({ active, counts }: { active?: NavId; counts?: JobCounts
           );
         })}
       </nav>
-      <Link href={CONNECTIONS_HREF} aria-current={active === "settings" ? "page" : undefined} className={`kit-focus shrink-0 rounded-lg px-3 py-[9px] ${active === "settings" ? "text-white" : "text-kit-soft hover:text-kit-text"}`}>{t("common.nav.settings")}</Link>
+      <Link href={CONNECTIONS_HREF} aria-current={active === "settings" ? "page" : undefined} aria-label={update ? t("shell.update.dot") : undefined} className={`kit-focus flex shrink-0 items-center gap-2 px-3.5 py-[9px] ${box(active === "settings")}`}>
+        {t("common.nav.settings")}
+        {update && <span aria-hidden="true" data-part="yeni-surum" className="size-2 rounded-full bg-kit-accent" />}
+      </Link>
       <div role="group" aria-label={t("common.nav.language")} className="flex shrink-0 rounded-lg border border-kit-line text-kit-tiny leading-5">
         {LOCALES.map((l) => (
           <button key={l} type="button" lang={l} aria-pressed={l === locale} onClick={() => choose(l)} className={`kit-focus cursor-pointer px-2.5 py-2 uppercase first:rounded-l-[7px] last:rounded-r-[7px] ${l === locale ? "bg-kit-field text-white" : "text-kit-soft hover:text-kit-text"}`}>

@@ -27,6 +27,7 @@ import { DurakCizgisi } from "../../src/ui/kit/stop-rail.tsx";
 import { Anahtar } from "../../src/ui/kit/switch.tsx";
 import { Bildirim } from "../../src/ui/kit/toast.tsx";
 import { AracRayi } from "../../src/ui/kit/tool-rail.tsx";
+import { MetinKutusu } from "../../src/ui/kit/text-field.tsx";
 import { UstMenu } from "../../src/ui/kit/top-nav.tsx";
 import { en, json, renderIn, tr } from "./fixtures.tsx";
 
@@ -53,8 +54,9 @@ describe("nextIndex", () => {
 
 describe("Dugme ve Kart", () => {
   it("adres verilince bağlantı, kapalı ya da meşgulken düğmedir", () => {
-    renderIn(<><Dugme href="/a" part="x">Git</Dugme><Dugme href="/a" disabled>Kapalı</Dugme><Dugme href="/a" busy>Meşgul</Dugme></>);
+    renderIn(<><Dugme label="Claude: dene" onClick={() => {}}>Dene</Dugme><Dugme href="/a" part="x">Git</Dugme><Dugme href="/a" disabled>Kapalı</Dugme><Dugme href="/a" busy>Meşgul</Dugme></>);
     expect(screen.getByRole("link", { name: "Git" })).toMatchObject({ pathname: "/a", dataset: { part: "x" } });
+    expect(button("Claude: dene").textContent).toBe("Dene");
     expect(button("Kapalı").disabled).toBe(true);
     expect(button("Meşgul").disabled).toBe(true);
     expect(button("Meşgul").getAttribute("aria-busy")).toBe("true");
@@ -90,6 +92,11 @@ describe("UstMenu", () => {
     fireEvent.click(button("tr"));
     expect(document.cookie).toContain("ys-lang=tr");
     expect(router.refresh).toHaveBeenCalledOnce();
+  });
+  it("yeni sürüm varken Ayarlar'da nokta ve okunan adı değişir", () => {
+    renderIn(<UstMenu active="settings" update />);
+    const link = screen.getByRole("link", { name: "Ayarlar, yeni sürüm var" });
+    expect([link.getAttribute("href"), link.querySelector("[data-part=yeni-surum]") !== null]).toEqual(["/settings/connections", true]);
   });
   it("etkin sayfa verilmeden de çizilir", () => {
     renderIn(<UstMenu counts={{ running: 0, waiting: 3, failed: 0 }} />);
@@ -253,6 +260,19 @@ describe("Anahtar", () => {
     const off = screen.getByRole("switch", { name: "Müzik" });
     expect(off).toMatchObject({ disabled: true });
     expect(off.getAttribute("aria-describedby")).toBeNull();
+  });
+});
+
+describe("MetinKutusu", () => {
+  it("etiketli alan; ipucu açıklama olarak okunur, sayı klavyesi ve gizli yazım", () => {
+    const onChange = vi.fn();
+    renderIn(<><MetinKutusu label="Adres" value="a" hint="Yalnız bu bilgisayar" onChange={onChange} part="adres" /><MetinKutusu label="Anahtar" type="password" value="" placeholder="Yapıştır" onChange={onChange} /><MetinKutusu label="Fiyat" type="number" value="" disabled onChange={onChange} /></>);
+    const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
+    fireEvent.change(field("Adres"), { target: { value: "b" } });
+    expect(onChange).toHaveBeenCalledWith("b");
+    expect(document.getElementById(field("Adres").getAttribute("aria-describedby")!)!.textContent).toBe("Yalnız bu bilgisayar");
+    expect([field("Anahtar").type, field("Anahtar").placeholder, field("Anahtar").getAttribute("aria-describedby")]).toEqual(["password", "Yapıştır", null]);
+    expect([field("Fiyat").type, field("Fiyat").inputMode, field("Fiyat").disabled]).toEqual(["text", "decimal", true]);
   });
 });
 

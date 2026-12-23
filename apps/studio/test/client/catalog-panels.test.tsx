@@ -2,7 +2,6 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CatalogPanel } from "../../src/app/models/catalog-panel.tsx";
-import { ProvidersPanel } from "../../src/app/models/providers-panel.tsx";
 import { json, renderIn } from "./fixtures.tsx";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -20,68 +19,10 @@ const catalog = {
   ],
 };
 
-describe("ProvidersPanel", () => {
-  it("lists providers, tests them and opens the edit area", async () => {
-    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (String(url).endsWith("/catalog")) return json(catalog);
-      if (String(url).endsWith("/test")) return json({ status: "ok", detail: "bağlandı" });
-      if (JSON.parse(String(init?.body)).instanceId) return json({ models: ["a", "b"] });
-      return json({});
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    renderIn(<ProvidersPanel><p>form</p></ProvidersPanel>);
-    expect(await screen.findByText("OmniRoute")).toBeTruthy();
-    expect(screen.getByText(/weird/)).toBeTruthy();
-    fireEvent.click(screen.getAllByText("Bağlantıyı test et")[0]!);
-    expect(await screen.findByText("bağlandı")).toBeTruthy();
-    fireEvent.click(screen.getByText("Modelleri keşfet"));
-    expect(await screen.findByText("2 model bulundu.")).toBeTruthy();
-    fireEvent.click(screen.getAllByText("Düzenle")[0]!);
-    const details = screen.getByText("form").closest("details") as HTMLDetailsElement;
-    expect(details.open).toBe(true);
-    details.open = false;
-    fireEvent(details, new Event("toggle"));
-    expect(details.open).toBe(false);
-  });
-
-  it("shows probe failures and load errors", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/catalog") ? json(catalog) : json({ error: "kapalı" }, 500))));
-    renderIn(<ProvidersPanel initial={catalog as never}><p>form</p></ProvidersPanel>);
-    fireEvent.click(screen.getAllByText("Bağlantıyı test et")[0]!);
-    expect(await screen.findByText("kapalı")).toBeTruthy();
-    expect(screen.queryByText(/anahtar kayıtlı olmayabilir/)).toBeNull();
-    cleanup();
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
-    renderIn(<ProvidersPanel><p>form</p></ProvidersPanel>);
-    expect(await screen.findByText("Sağlayıcı listesi yüklenemedi.")).toBeTruthy();
-  });
-});
-
-describe("ProvidersPanel test replies", () => {
-  it("shows a load error for a failing catalog and fills in missing reply fields", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({}, 500)));
-    renderIn(<ProvidersPanel><p>form</p></ProvidersPanel>);
-    expect(await screen.findByText("Sağlayıcı listesi yüklenemedi.")).toBeTruthy();
-    cleanup();
-    let reply = () => new Response("<html>", { status: 503 });
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/catalog") ? json(catalog) : reply())));
-    renderIn(<ProvidersPanel initial={catalog as never}><p>form</p></ProvidersPanel>);
-    fireEvent.click(screen.getByText("Bağlantıyı test et"));
-    expect(await screen.findByText("503")).toBeTruthy();
-    reply = () => json({ status: "error" });
-    fireEvent.click(await screen.findByText("Bağlantıyı test et"));
-    await waitFor(() => expect(screen.queryByText("503")).toBeNull());
-    expect(screen.getByRole("status").textContent).toBe("");
-    expect(screen.getByRole("status").className).toContain("text-bad");
-    fireEvent.click(screen.getByText("Modelleri keşfet"));
-    expect(await screen.findByText("0 model bulundu.")).toBeTruthy();
-  });
-});
-
 describe("CatalogPanel", () => {
   it("filters models and discovers server models", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/catalog") ? json(catalog) : json({ models: ["flux", "new-one", 7] }))));
-    renderIn(<CatalogPanel onGoProviders={() => {}} />);
+    renderIn(<CatalogPanel />);
     expect(await screen.findByText("flux")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Yetenek"), { target: { value: "t2i" } });
     expect(screen.queryByText("claude-haiku-5-5")).toBeNull();
@@ -99,7 +40,7 @@ describe("CatalogPanel", () => {
 
   it("explains a 401 from discovery with the missing-key hint", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/catalog") ? json(catalog) : json({ error: "HTTP 401 (omni): Authentication required" }, 400))));
-    renderIn(<CatalogPanel onGoProviders={() => {}} />);
+    renderIn(<CatalogPanel />);
     fireEvent.click(await screen.findByText("Modelleri keşfet"));
     expect(await screen.findByText(/Authentication required.*anahtar kayıtlı olmayabilir/)).toBeTruthy();
   });
@@ -108,7 +49,7 @@ describe("CatalogPanel", () => {
     let reply = () => new Response("<html>", { status: 502 });
     const odd = { ...catalog, models: [...catalog.models, { id: "openai:omni:x", name: "x-model", providerId: "openai:omni", providerLabel: "OmniRoute", capabilities: ["weird"], billing: "free" }] };
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/catalog") ? json(odd) : reply())));
-    renderIn(<CatalogPanel onGoProviders={() => {}} />);
+    renderIn(<CatalogPanel />);
     const row = (await screen.findByText("x-model")).closest("tr")!;
     expect(row.textContent).toContain("weird");
     fireEvent.click(screen.getByText("Modelleri keşfet"));
@@ -121,15 +62,13 @@ describe("CatalogPanel", () => {
 
   it("reports an empty discovery, an empty catalog and a load failure", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => (String(url).endsWith("/catalog") ? json({ providers: catalog.providers, models: [] }) : json({}))));
-    const go = vi.fn();
-    renderIn(<CatalogPanel onGoProviders={go} />);
-    fireEvent.click(await screen.findByText("Sağlayıcı ekle"));
-    expect(go).toHaveBeenCalled();
+    renderIn(<CatalogPanel />);
+    expect((await screen.findByRole("link", { name: "Bağlantılar'da servis ekle" })).getAttribute("href")).toBe("/settings/connections");
     fireEvent.click(screen.getByText("Modelleri keşfet"));
     expect(await screen.findByText("Model bulunamadı.")).toBeTruthy();
     cleanup();
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("offline"); }));
-    renderIn(<CatalogPanel onGoProviders={() => {}} />);
+    renderIn(<CatalogPanel />);
     await waitFor(() => expect(screen.getByText("Sağlayıcı listesi yüklenemedi.")).toBeTruthy());
   });
 });

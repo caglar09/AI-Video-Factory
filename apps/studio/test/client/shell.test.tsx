@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => 
 import { AutoRefresh } from "../../src/app/auto-refresh.tsx";
 import { useI18n } from "../../src/app/locale-provider.tsx";
 import { NavMenu } from "../../src/app/nav-menu.tsx";
+import { SettingsMenu } from "../../src/app/settings/settings-menu.tsx";
 import { renderIn } from "./fixtures.tsx";
 
 afterEach(() => {
@@ -45,6 +46,28 @@ describe("useI18n", () => {
     }
     render(<Probe />);
     expect(screen.getByText("tr:Yükleniyor…")).toBeTruthy();
+  });
+});
+
+describe("SettingsMenu", () => {
+  it("sayfaları sırayla gösterir, etkin olanı ve çalışan sürümü söyler", () => {
+    nav.path = "/settings/connections";
+    renderIn(<SettingsMenu version="0.9.1" />);
+    expect(screen.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["Bağlantılar", "/settings/connections"], ["Görev modelleri", "/settings/models"], ["Fiyatlar", "/settings/pricing"], ["Maliyetler", "/settings/costs"],
+      ["Kurallar", "/settings/rules"], ["Dersler", "/settings/lessons"], ["Geliştirici araçları", "/settings/dev-tools"],
+    ]);
+    expect(screen.getByRole("link", { name: "Bağlantılar" }).getAttribute("aria-current")).toBe("page");
+    expect(screen.getByRole("link", { name: "Kurallar" }).getAttribute("aria-current")).toBeNull();
+    expect(screen.getByText("Sürüm 0.9.1")).toBeTruthy();
+    expect(screen.queryByText(/^Yeni sürüm/)).toBeNull();
+  });
+
+  it("yeni sürümü, nasıl güncelleneceğini ve notlarını gösterir", () => {
+    renderIn(<SettingsMenu version="0.9.1" latest={{ version: "1.0.0", url: "https://github.com/r/v1.0.0", publishedAt: "t" }} />, "en");
+    expect(screen.getByText("New version: 1.0.0")).toBeTruthy();
+    expect(screen.getByText("git pull && pnpm install && pnpm studio:build")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "What changed" }).getAttribute("href")).toBe("https://github.com/r/v1.0.0");
   });
 });
 

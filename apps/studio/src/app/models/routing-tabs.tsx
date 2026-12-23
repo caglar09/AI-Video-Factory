@@ -3,19 +3,18 @@
 import { useState, type ReactNode } from "react";
 import { useI18n } from "../locale-provider";
 import { CatalogPanel } from "./catalog-panel";
-import { ProvidersPanel } from "./providers-panel";
 import { TaskRouting } from "./task-routing";
 
-type TabId = "providers" | "catalog" | "routing";
+type TabId = "routing" | "catalog" | "roles";
 
-/** Ayarlar → Modeller: 1 Sağlayıcılar → 2 Model kataloğu → 3 Görev yönlendirme. */
-export function RoutingTabs({ children, initialTab = "providers" }: { children: ReactNode; initialTab?: TabId }) {
+/** Ayarlar → Görev modelleri: görevler, model kataloğu, adım adım model seçimi. Servisler Bağlantılar'dadır (F26); ekranı F27 yeniler. */
+export function RoutingTabs({ children }: { children: ReactNode }) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<TabId>(initialTab);
+  const [tab, setTab] = useState<TabId>("routing");
   const tabs = [
-    { id: "providers", label: `1. ${t("route.tab.providers")}` },
+    { id: "routing", label: `1. ${t("route.tab")}` },
     { id: "catalog", label: `2. ${t("route.tab.catalog")}` },
-    { id: "routing", label: `3. ${t("route.tab")}` },
+    { id: "roles", label: `3. ${t("route.tab.roles")}` },
   ] as const;
   return (
     <div className="grid gap-4">
@@ -33,10 +32,10 @@ export function RoutingTabs({ children, initialTab = "providers" }: { children: 
           </button>
         ))}
       </div>
-      {/* Gelişmiş ayar kartları sekme değişince durumunu kaybetmesin: gizlenir, kaldırılmaz. */}
-      <div hidden={tab !== "providers"}><ProvidersPanel>{children}</ProvidersPanel></div>
-      {tab === "catalog" && <CatalogPanel onGoProviders={() => setTab("providers")} />}
-      {tab === "routing" && <TaskRouting onGoProviders={() => setTab("providers")} />}
+      {tab === "routing" && <TaskRouting />}
+      {tab === "catalog" && <CatalogPanel />}
+      {/* Seçim formu sekme değişince durumunu kaybetmesin: gizlenir, kaldırılmaz. */}
+      <div hidden={tab !== "roles"}>{children}</div>
     </div>
   );
 }

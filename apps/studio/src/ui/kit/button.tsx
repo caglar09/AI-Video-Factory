@@ -36,14 +36,16 @@ export interface DugmeProps {
   ref?: Ref<HTMLButtonElement>;
   /** Pencere açılınca odak bu düğmeye gelir (`Pencere`'nin data-autofocus kuralı; F22 silme penceresinin "Vazgeç"i). */
   autofocus?: boolean;
+  /** Ekran okuyucuya okunan ad: aynı düğme her satırda varsa hangi satırın olduğu ("Codex: dene", F26). */
+  label?: string;
 }
 
-export function Dugme({ children, look = "secondary", size = 44, full, href, onClick, type = "button", busy = false, disabled = false, part, ref, autofocus }: DugmeProps) {
+export function Dugme({ children, look = "secondary", size = 44, full, href, onClick, type = "button", busy = false, disabled = false, part, ref, autofocus, label }: DugmeProps) {
   const className = buttonClass(look, size, full);
   // Kapalı bağlantı olmaz: basılamayan eylem her zaman kapalı düğmedir.
-  if (href && !disabled && !busy) return <Link href={href} className={className} data-part={part}>{children}</Link>;
+  if (href && !disabled && !busy) return <Link href={href} aria-label={label} className={className} data-part={part}>{children}</Link>;
   return (
-    <button ref={ref} type={type} onClick={onClick} disabled={disabled || busy} aria-busy={busy || undefined} className={className} data-part={part} data-autofocus={autofocus || undefined}>
+    <button ref={ref} type={type} onClick={onClick} disabled={disabled || busy} aria-busy={busy || undefined} aria-label={label} className={className} data-part={part} data-autofocus={autofocus || undefined}>
       {children}
     </button>
   );
