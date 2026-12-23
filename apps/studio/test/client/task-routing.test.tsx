@@ -95,7 +95,8 @@ describe("Görev modelleri ekranı", () => {
     await openMore();
     expect(document.querySelectorAll("tr[data-task]")).toHaveLength(MODEL_TASKS.length);
     expect(row("story").textContent).toContain(`x (gone) · ${tr("routing.mark.offline")}`);
-    expect(row("story").textContent).toContain(`big (Cloud) · ${tr("routing.mark.blocked")}`);
+    // Asıl model bağlı değil: çalışma ilk bağlı yedeği asıl yapar, ücretliyse bile ("kapalı" denemez).
+    expect(row("story").textContent).toContain(`big (Cloud) · ${tr("routing.mark.promoted")}`);
     expect(row("image").textContent).toContain(`sd (OmniRoute) · ${tr("routing.mark.unknown")}`);
     expect(row("image").textContent).toContain(`gone (codex) · ${tr("routing.mark.offline")}`);
     expect(row("image").textContent).toContain(`flux (fal.ai) · ${tr("routing.mark.blocked")}`);
@@ -287,12 +288,34 @@ describe("Görev modelleri ekranı", () => {
     await pick(detail("image"), tr("routing.main"), "local:img");
     expect(screen.getByRole("alert").textContent).toContain("502");
     expect(screen.queryByText(tr("routing.saved"))).toBeNull();
-    // Geri alma da başarısız olursa "geri alındı" denmez.
+    // Geri alma da başarısız olursa "geri alındı" denmez; eski hâl kaybolmaz, yeniden denenebilir.
     api.answer();
     await press(paidSwitch());
     api.answer(() => json({}, 500));
     await press(screen.getByRole("button", { name: tr("routing.undo") }));
     expect(screen.queryByText(tr("routing.undone"))).toBeNull();
+    api.answer();
+    await press(screen.getByRole("button", { name: tr("routing.undo") }));
+    expect(routingOf(api.puts)).toEqual(base().routing);
+    expect(screen.getByText(tr("routing.undone"))).toBeTruthy();
+  });
+
+  it("toplu atamanın yalnız yarısı yazılırsa söyler ve eskisine döndürmeyi önerir", async () => {
+    const api = server();
+    renderIn(<RoutingView initial={base()} />);
+    await press(screen.getByRole("button", { name: "Yazı: hepsine aynı modeli ver" }));
+    await pick(screen.getByRole("dialog"), tr("routing.assign.model"), "claude-opus-5-5");
+    api.answer(() => {
+      // İlk yazma (sıra) geçer, ikincisi (alt iş seçimleri) düşer.
+      api.answer(() => json({}, 500));
+      return json({ ...api.state, routing: api.puts.at(-1)!.body });
+    });
+    await press(within(screen.getByRole("dialog")).getByRole("button", { name: tr("routing.assign.apply") }));
+    expect(screen.getByRole("alert").textContent).toContain("500");
+    expect(screen.getByText(tr("routing.partial"))).toBeTruthy();
+    api.answer();
+    await press(screen.getByRole("button", { name: tr("routing.undo") }));
+    expect(api.puts.slice(-2)).toEqual([{ url: "/api/settings/routing", body: base().routing }, { url: "/api/settings/models", body: base().roleModels }]);
   });
 
   it("İngilizce arayüzde aynı ekran; bildirim süresi dolunca kalkar", async () => {
@@ -348,10 +371,18 @@ describe("Görev modelleri hesapları", () => {
     // Adı bir şey söylemeyen model servisiyle anılır.
     expect(modelLabel(data, task("speech"), "elevenlabs:tts", own)).toBe("ElevenLabs");
     expect(modelLabel(data, task("image"), "cli-image:codex", own)).toBe("Codex CLI");
-    expect(markOf(data, task("clip"), "fal:kling", 1, true)).toBe("offline");
-    expect(markOf(data, task("image"), "local:img", 1, false)).toBeUndefined();
+    expect(markOf(data, task("clip"), "fal:kling", true, ["a"])).toBe("offline");
+    expect(markOf(data, task("image"), "local:img", false, ["a"])).toBeUndefined();
     delete data.mediaOptions.clip;
-    expect(markOf(data, task("clip"), "fal:kling", 0, false)).toBe("offline");
+    expect(markOf(data, task("clip"), "fal:kling", false)).toBe("offline");
+    // Yazı işinde önünde bağlı model varsa ücretli yedek kapalıdır; yoksa asıl yerine çalışır. Medyada hep kapalıdır.
+    const paid = "openai:cloud:big";
+    expect(markOf(data, task("story"), paid, false, ["acp:gone:x", "claude-old-1"])).toBe("blocked");
+    expect(markOf(data, task("story"), paid, false, ["acp:gone:x"])).toBe("promoted");
+    expect(markOf(data, task("story"), paid, true, ["acp:gone:x"])).toBe("paid");
+    // Resim okuyamayan bağlı model çalışmada listeden düşmez: ardındaki yedek hâlâ yedektir.
+    expect(markOf(data, task("cast"), paid, false, ["acp:agy:g1"])).toBe("blocked");
+    expect(markOf(data, task("image"), "fal:img", false, ["codex:gone"])).toBe("blocked");
   });
 });
 

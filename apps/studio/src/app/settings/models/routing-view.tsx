@@ -60,7 +60,7 @@ function useTexts(data: RoutingSummary) {
 function Mark({ mark }: { mark: ModelMark | undefined }) {
   const { t } = useI18n();
   if (!mark) return null;
-  return <span data-part="not" className={`text-[12px]/[17px] ${mark === "offline" || mark === "blocked" ? "text-kit-red" : "text-kit-soft"}`}>{` · ${t(`routing.mark.${mark}`)}`}</span>;
+  return <span data-part="not" className={`text-[12px]/[17px] ${mark === "offline" || mark === "blocked" || mark === "promoted" ? "text-kit-red" : "text-kit-soft"}`}>{` · ${t(`routing.mark.${mark}`)}`}</span>;
 }
 
 /** Seçenekler servis başlıkları altında. */
@@ -96,10 +96,10 @@ function TaskDetail({ data, task, busy, onSave }: { data: RoutingSummary; task: 
   /** Listede olmayan kayıtlı seçim de görünür kalır. */
   const saved = (model: string | undefined) => {
     if (!model || listed(model)) return null;
-    const mark = markOf(data, task, model, 0, true);
+    const mark = markOf(data, task, model, true);
     return <option value={model}>{`${label(task, model)}${mark ? ` · ${t(`routing.mark.${mark}`)}` : ""}`}</option>;
   };
-  const offline = (model: string) => markOf(data, task, model, 0, true) === "offline";
+  const offline = (model: string) => markOf(data, task, model, true) === "offline";
   return (
     <div className="flex flex-col gap-3">
       <p className="text-kit-soft">{t(`task.${id}.what` as MessageKey)}</p>
@@ -118,7 +118,7 @@ function TaskDetail({ data, task, busy, onSave }: { data: RoutingSummary; task: 
           {models.slice(1).map((model, i) => (
             <li key={model} className="flex min-h-11 flex-wrap items-center gap-x-2 rounded-xl border border-kit-line px-3">
               <span className="text-kit-soft">{t("routing.fallback", { n: i + 1 })}</span>
-              <span className="min-w-0 break-words">{label(task, model)}<Mark mark={markOf(data, task, model, i + 1, allow)} /></span>
+              <span className="min-w-0 break-words">{label(task, model)}<Mark mark={markOf(data, task, model, allow, models.slice(0, i + 1))} /></span>
               {offline(model) && <Link className="kit-focus text-kit-small text-kit-accent underline" href={fixHref(model)}>{t("routing.fix")}</Link>}
               <button
                 type="button"
@@ -173,7 +173,7 @@ function TaskRow({ data, task, open, busy, onToggle, onSave }: { data: RoutingSu
   const picks = task.kind === "llm" ? task.roles.filter((r) => data.roleModels[r]).length : 0;
   const name = t(`task.${id}.name` as MessageKey);
   const entry = (model: string, index: number) => (
-    <>{label(task, model)}<Mark mark={markOf(data, task, model, index, Boolean(route?.allowPaidFallback))} /></>
+    <>{label(task, model)}<Mark mark={markOf(data, task, model, Boolean(route?.allowPaidFallback), models.slice(0, index))} /></>
   );
   return (
     <Fragment>
@@ -322,34 +322,46 @@ export function RoutingView({ initial }: { initial?: RoutingSummary }) {
 
   const say = (text: string, undo?: Change) => setToast((old) => ({ id: (old?.id ?? 0) + 1, text, undo }));
 
-  /** Önce sıra, sonra alt iş seçimleri yazılır; ekrandaki her zaman sunucunun döndürdüğüdür. */
-  const save = async (change: Change): Promise<boolean> => {
+  /** Önce sıra, sonra alt iş seçimleri yazılır; ekrandaki her zaman sunucunun döndürdüğüdür. `partial`: yalnız sıra yazıldı. */
+  const save = async (change: Change): Promise<"saved" | "partial" | "failed"> => {
     setBusy(true);
     setError("");
     setToast(undefined);
+    let wrote = false;
     try {
-      if (change.routing) setData(await send<RoutingSummary>("/api/settings/routing", change.routing));
+      if (change.routing) {
+        setData(await send<RoutingSummary>("/api/settings/routing", change.routing));
+        wrote = true;
+      }
       if (change.roleModels) {
         const roleModels = await send<ModelSettings>("/api/settings/models", change.roleModels);
         setData((cur) => ({ ...cur!, roleModels }));
       }
-      return true;
+      return "saved";
     } catch (e) {
       setError(t("routing.saveFailed", { error: (e as Error).message }));
-      return false;
+      return wrote ? "partial" : "failed";
     } finally {
       setBusy(false);
     }
   };
 
   const one = async (change: Change) => {
-    if (await save(change)) say(t("routing.saved"));
+    if ((await save(change)) === "saved") say(t("routing.saved"));
   };
 
   /** Toplu yazma elle verilmiş ayrıntıyı ezebilir: eskisi saklanır ve geri alınabilir. */
   const bulk = async (change: Change, text: string) => {
     const before: Change = { routing: data!.routing, ...(change.roleModels ? { roleModels: data!.roleModels } : {}) };
-    if (await save(change)) say(text, before);
+    const result = await save(change);
+    if (result === "saved") say(text, before);
+    else if (result === "partial") say(t("routing.partial"), before);
+  };
+
+  /** Geri alma yazılamazsa eski hâl elde kalır ve yeniden denenebilir. */
+  const undo = async (before: Change) => {
+    if ((await save(before)) === "saved") say(t("routing.undone"));
+    else say(t("routing.undoFailed"), before);
   };
 
   const toggle = (id: string) =>
@@ -420,7 +432,7 @@ export function RoutingView({ initial }: { initial?: RoutingSummary }) {
       <Bildirim
         text={toast?.text}
         id={toast?.id}
-        action={toast?.undo && { label: t("routing.undo"), onClick: () => void save(toast.undo!).then((ok) => ok && say(t("routing.undone"))) }}
+        action={toast?.undo && { label: t("routing.undo"), onClick: () => void undo(toast.undo!) }}
         onClose={() => setToast(undefined)}
       />
     </div>
