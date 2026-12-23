@@ -53,6 +53,7 @@ export const GameAssetInput = z.object({
   backgroundMode: z.enum(["auto", "chroma-key"]).default("auto"),
   backgroundColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#ff00ff"),
   styleLockId: z.string().min(1).optional(),
+  customStyleId: z.string().min(1).optional(),
   styleDescription: z.string().trim().min(1).optional(),
   count: z.number().int().min(1).max(30).default(1),
   maxCostMicroUsd: z.number().int().positive().optional(),
@@ -62,8 +63,8 @@ export const GameAssetInput = z.object({
   /** "Olmazsa denenecek": doluysa görevin sırası yerine geçer. */
   fallbackProviderIds: z.array(z.string().min(1)).max(8).optional(),
   agentModels: AgentModelOverrides.optional(),
-}).refine((input) => Boolean(input.styleLockId) !== Boolean(input.styleDescription), {
-  message: "Provide exactly one of styleLockId or styleDescription",
+}).refine((input) => [input.styleLockId, input.customStyleId, input.styleDescription].filter(Boolean).length === 1, {
+  message: "Provide exactly one style",
 }).superRefine((input, ctx) => {
   if (new Set(input.characterIds).size !== input.characterIds.length) ctx.addIssue({ code: "custom", path: ["characterIds"], message: "Character references must be unique" });
 });

@@ -148,6 +148,7 @@ export const CharacterWorkInput = z.object({
   budgetUsd: z.number().finite().positive().optional(),
   /** Görünümler bu stille çizilir (karakterin `artStyle` alanı yoksa paketin stil cümlesi). Verilmezse eski istem. */
   stylePackId: z.string().trim().min(1).optional(),
+  customStyleId: z.string().min(1).optional(),
   tier: z.enum(["economy", "standard", "premium"]).default("economy"),
   providerId: z.string().optional(),
   /** Sınır yazılmadıysa kullanıcının verdiği harcama onayı. */

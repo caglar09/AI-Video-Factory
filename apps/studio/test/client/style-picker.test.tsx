@@ -13,7 +13,8 @@ afterEach(() => {
 });
 
 const dialog = () => screen.getByRole("dialog");
-const cards = () => within(screen.getByRole("group", { name: /^(Stiller|Styles)$/ })).queryAllByRole("button");
+const gridItems = () => within(screen.getByRole("group", { name: /^(Stiller|Styles)$/ })).queryAllByRole("button");
+const cards = () => gridItems().filter((button) => button.hasAttribute("data-style-option"));
 const names = () => cards().map((card) => card.textContent);
 const search = (text: string) => fireEvent.change(screen.getByRole("searchbox"), { target: { value: text } });
 const filter = (name: string) => fireEvent.click(within(screen.getByRole("group", { name: /^(Stil grupları|Style groups)$/ })).getByRole("button", { name }));
@@ -98,7 +99,7 @@ describe("StilPenceresi", () => {
     renderIn(<StilPenceresi open value={{ stylePack: STYLE_PACKS[0]!.id }} onPick={vi.fn()} onClose={vi.fn()} />);
     const grid = document.querySelector<HTMLElement>("[data-part=stil-kartlari]")!;
     grid.style.gridTemplateColumns = "171px 171px";
-    const list = cards();
+    const list = gridItems();
     list[0]!.focus();
     fireEvent.keyDown(list[0]!, { key: "ArrowDown" });
     expect(document.activeElement).toBe(list[2]);
@@ -112,7 +113,7 @@ describe("StilPenceresi", () => {
 
   it("klavye: ızgara tek durak, oklar dört kolonda gezer, Home/End, Enter ön seçer", () => {
     renderIn(<StilPenceresi open value={{ stylePack: STYLE_PACKS[0]!.id }} onPick={vi.fn()} onClose={vi.fn()} />);
-    const list = cards();
+    const list = gridItems();
     expect(list.filter((card) => card.tabIndex === 0)).toHaveLength(1);
     list[0]!.focus();
     fireEvent.keyDown(list[0]!, { key: "ArrowRight" });
@@ -130,10 +131,10 @@ describe("StilPenceresi", () => {
     fireEvent.keyDown(list.at(-1)!, { key: "Home" });
     expect(document.activeElement).toBe(list[0]);
     fireEvent.keyDown(list[0]!, { key: "a" });
-    expect(cards()[0]!.tabIndex).toBe(0);
+    expect(list[0]!.tabIndex).toBe(0);
     fireEvent.click(list[3]!);
-    expect(cards()[3]!.getAttribute("aria-pressed")).toBe("true");
-    expect(cards()[3]!.tabIndex).toBe(0);
+    expect(list[3]!.getAttribute("aria-pressed")).toBe("true");
+    expect(list[3]!.tabIndex).toBe(0);
   });
 
   it("'Bu stili kullan' seçer ve kapatır; çift tık da; Kapat ve Esc seçimi değiştirmez", () => {
@@ -274,4 +275,28 @@ describe("StilSatiri", () => {
     renderIn(<Harness initial={{ stylePack: "custom", customStyleId: "c".repeat(32) }} customs={[{ id: "c".repeat(32), name: "Benim", palette: ["#000000", "#ffffff", "#888888"] }]} />);
     expect(screen.getByText("Benim")).toBeTruthy();
   });
+});
+
+it("creates an own style by measuring an image without a generation call", async () => {
+  const key = "library/style-references/" + "a".repeat(64) + ".jpg";
+  const profile = { version: 1, sha256: "a".repeat(64), width: 3, height: 1, sampledPixels: 3, palette: [{ color: "#ffffff", share: .4 }, { color: "#111111", share: .3 }, { color: "#ff0000", share: .3 }], tone: { p10: .2, median: .5, p90: .9, darkShare: .3, lightShare: .4 }, contrastSpan: .7, edgeDensity: .1 };
+  const api = vi.fn(async (url: string, init: RequestInit) => {
+    if (url === "/api/styles/measure") return new Response(JSON.stringify({ referenceKey: key, profile }), { status: 200 });
+    const body = JSON.parse(String(init.body));
+    return new Response(JSON.stringify({ id: "a".repeat(32), createdAt: "2026-12-23", ...body }), { status: 200 });
+  });
+  vi.stubGlobal("fetch", api);
+  const picked = vi.fn();
+  renderIn(<Harness onPick={picked} />);
+  fireEvent.click(screen.getByRole("button", { name: "Değiştir" }));
+  fireEvent.click(screen.getByRole("button", { name: /Kendi stilin/ }));
+  const file = new File([new Uint8Array([1, 2, 3])], "sample.png", { type: "image/png" });
+  fireEvent.change(screen.getByLabelText("Resmi buraya bırak veya seç"), { target: { files: [file] } });
+  await screen.findByTitle("#ff0000");
+  expect(api.mock.calls[0]![0]).toBe("/api/styles/measure");
+  fireEvent.change(screen.getByLabelText("Stil adı"), { target: { value: "Benim stilim" } });
+  fireEvent.click(screen.getByRole("button", { name: "Kaydet ve kullan" }));
+  await screen.findByText("Benim stilim");
+  expect(picked).toHaveBeenCalledWith({ stylePack: "custom", customStyleId: "a".repeat(32) });
+  expect(api.mock.calls.map(([url]) => url)).toEqual(["/api/styles/measure", "/api/styles/custom"]);
 });

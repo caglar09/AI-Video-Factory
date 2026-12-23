@@ -1,6 +1,14 @@
 // Araç panelinin çatısı, Gelişmiş bölümü, örnek resim alanı ve stil penceresinin metinleri (src/ui/kit/tool-panel.tsx,
 // advanced.tsx, reference-drop.tsx, style-picker.tsx). Düzen: common.ts başı.
 export const toolsTr = {
+  "tools.own.title": "Kendi stilin",
+  "tools.own.back": "Stiller",
+  "tools.own.drop": "Resmi buraya bırak veya seç",
+  "tools.own.colors": "Renkler",
+  "tools.own.describe": "Tarzını yaz",
+  "tools.own.manual": "Elle düzelt",
+  "tools.own.realistic": "Gerçekçi stil",
+  "tools.own.save": "Kaydet ve kullan",
   "tools.panel.close": "Paneli kapat",
   "tools.draft.stale": "Bu araç başka bir sekmede de açık ve orada değişti. Buradan yazmaya devam edersen buradaki geçerli olur.",
   "tools.draft.reload": "Oradakini getir",
@@ -63,6 +71,14 @@ export const toolsTr = {
 } as const;
 
 export const toolsEn: Record<keyof typeof toolsTr, string> = {
+  "tools.own.title": "Your own style",
+  "tools.own.back": "Styles",
+  "tools.own.drop": "Drop or choose an image",
+  "tools.own.colors": "Colors",
+  "tools.own.describe": "Describe its look",
+  "tools.own.manual": "Edit by hand",
+  "tools.own.realistic": "Realistic style",
+  "tools.own.save": "Save and use",
   "tools.panel.close": "Close the panel",
   "tools.draft.stale": "This tool is also open in another tab and changed there. If you keep typing here, this one wins.",
   "tools.draft.reload": "Bring that one here",

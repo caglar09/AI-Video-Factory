@@ -2,6 +2,8 @@ import { hostname } from "node:os";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { JsonlLedger } from "@ys/media-gateway";
 import { acquireLock, addGalleryItem, CharacterRepository, getInboxProject, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { paperPosterRecipe } from "@ys/core";
+import { saveCustomStyle } from "@ys/pipeline/light";
 import { VideoWorkInput } from "@ys/core/video-presets";
 import { putJson } from "@ys/storage";
 import { fakeProvider, registry, resetStudio } from "./fakes.ts";
@@ -416,6 +418,10 @@ describe("Projects API and detail loader", () => {
     expect((await projectRoute.PATCH(req("PATCH", { defaultCharacterIds: ["../bad"] }), params({ id: auto.id }))).status).toBe(400);
     expect((await projectRoute.PATCH(req("PATCH", { defaultStylePackId: "unknown-style" }), params({ id: auto.id }))).status).toBe(400);
 
+    const own = await saveCustomStyle(server.store(), paperPosterRecipe());
+    expect((await projectRoute.PATCH(req("PATCH", { defaultStylePackId: `custom:${"0".repeat(32)}` }), params({ id: auto.id }))).status).toBe(400);
+    const ownDefault = await projectRoute.PATCH(req("PATCH", { defaultStylePackId: `custom:${own.id}` }), params({ id: auto.id }));
+    expect(await ownDefault.json()).toMatchObject({ project: { defaultStylePackId: `custom:${own.id}` } });
     const defaults = await projectRoute.PATCH(req("PATCH", { defaultStylePackId: "flat-explainer", defaultCharacterIds: [character.id] }), params({ id: auto.id }));
     expect(await defaults.json()).toMatchObject({ project: { defaultStylePackId: "flat-explainer", defaultCharacterIds: [character.id] } });
     const videoDefaults = { lang: "en", voiceId: "JBFqnCBsd6RMkjVDRZzb", aspect: "1:1", look: "realistic" };

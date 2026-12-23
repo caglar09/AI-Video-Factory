@@ -291,3 +291,10 @@ describe("GET /api/gallery/zip", () => {
     expect(response.status).toBe(400);
   });
 });
+
+it("keeps non-video jobs out of the finished videos", async () => {
+  await new ProjectRepo(server.store()).createWork(sky, "photo", { prompt: "Bekleyen" });
+  resetJobsHubCache();
+  expect((await all({ kind: "video" })).entries.every((entry) => entry.kind === "video")).toBe(true);
+  resetJobsHubCache();
+});

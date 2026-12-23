@@ -117,3 +117,7 @@ describe("varsayılanlar", () => {
     expect(still).not.toHaveProperty("characterIds");
   });
 });
+
+it("opens with the project's saved custom style", () => {
+  expect(videoDefaults({ id: "p", name: "P", defaultCustomStyleId: "a".repeat(32) }, [])).toMatchObject({ style: "custom", customStyleId: "a".repeat(32) });
+});
