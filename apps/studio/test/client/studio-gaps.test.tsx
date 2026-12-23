@@ -100,10 +100,11 @@ describe("3D model paneli: kalan yollar", () => {
   it("başka sekmede değişen taslak yeniden yüklenebilir", async () => {
     panel();
     fireEvent.change(object(), { target: { value: "Tabure" } });
-    localStorage.setItem("ys.draft.model3d.none", JSON.stringify({ values: { prompt: "Sandık" }, at: Date.now() + 1000 }));
+    localStorage.setItem("ys.draft.model3d.none", JSON.stringify({ v: 1, at: new Date().toISOString(), values: { prompt: "Sandık" }, refs: [] }));
     act(() => { window.dispatchEvent(new StorageEvent("storage", { key: "ys.draft.model3d.none", newValue: "{}" })); });
     await press(tr("tools.draft.reload"));
     expect(screen.queryByRole("button", { name: tr("tools.draft.reload") })).toBeNull();
+    expect(object().value).toBe("Sandık");
   });
 });
 
@@ -132,10 +133,10 @@ describe("ortak panel parçaları", () => {
     hook.rerender({ body: "b" });
     await wait();
     expect(hook.result.current.cost).toBeUndefined();
+    expect(api).toHaveBeenCalledTimes(2);
     replies["/api/estimate"] = () => json({ providerId: "s", totalUsd: null });
     hook.rerender({ body: "c" });
-    await wait();
-    expect(hook.result.current.cost).toEqual({ usd: null, priceKnown: false, unknownProviders: [] });
+    await waitFor(() => expect(hook.result.current.cost).toEqual({ usd: null, priceKnown: false, unknownProviders: [] }));
   });
 });
 
@@ -181,6 +182,7 @@ describe("Stüdyo görünümü: kalan yollar", () => {
   it("panel kapatılır; çekim videosunda konuşma dökümü kapatılabilir", async () => {
     render(view({ tool: "character" }));
     await press(tr("tools.panel.close"));
+    expect(screen.queryByLabelText(tr("panels.character.name"))).toBeNull();
     cleanup();
     render(view({ tool: "model3d" }));
     await press(tr("tools.panel.close"));

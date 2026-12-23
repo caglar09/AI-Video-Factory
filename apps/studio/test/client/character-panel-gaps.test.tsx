@@ -164,6 +164,7 @@ describe("Karakter paneli seyrek yolları", () => {
     panel({ prefill: { values: { name: "Mira", description: "x", drawn: true, photo: false, style: pack.id }, returnTo: { target: { kind: "tool", tool: "video" } } } as never });
     await submit();
     expect(router.push).toHaveBeenCalledTimes(1);
+    expect(router.push.mock.calls[0]![0]).toContain("tool=video");
   });
 
   it("ağ hatası söylenir; eksik alanla yeniden dene bir şey göndermez", async () => {
@@ -198,8 +199,10 @@ describe("Karakter paneli seyrek yolları", () => {
     const onClose = vi.fn();
     panel({ onClose });
     type(label("panels.character.name"), "Mira");
+    localStorage.setItem("ys.draft.character.p1", JSON.stringify({ v: 1, at: new Date().toISOString(), values: { name: "Deniz" }, refs: [] }));
     act(() => void window.dispatchEvent(new StorageEvent("storage", { key: "ys.draft.character.p1", newValue: "{}" })));
     fireEvent.click(screen.getByRole("button", { name: label("tools.draft.reload") }));
+    expect((screen.getByLabelText(label("panels.character.name")) as HTMLInputElement).value).toBe("Deniz");
     fireEvent.click(screen.getByRole("button", { name: label("tools.panel.close") }));
     expect(onClose).toHaveBeenCalled();
   });

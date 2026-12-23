@@ -133,8 +133,10 @@ describe("Oyun varlığı paneli seyrek yolları", () => {
     expect(router.push).toHaveBeenCalledTimes(2);
     await submit();
     expect(posts()[0]![0]).toBe("/api/projects/projesiz/works");
+    localStorage.setItem("ys.draft.game-asset.none", JSON.stringify({ v: 1, at: new Date().toISOString(), values: { names: ["Elmas"] }, refs: [] }));
     act(() => void window.dispatchEvent(new StorageEvent("storage", { key: "ys.draft.game-asset.none", newValue: "{}" })));
     fireEvent.click(screen.getByRole("button", { name: tr("tools.draft.reload") }));
+    expect(screen.getByRole("button", { name: tr("panels.game.removeItem", { name: "Elmas" }) })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: tr("tools.panel.close") }));
     expect(onClose).toHaveBeenCalled();
   });

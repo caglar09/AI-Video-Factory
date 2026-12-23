@@ -79,17 +79,25 @@ describe("iş ayrıntısı", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(tr("common.actionFailed"));
   });
 
-  it("log okunamazsa söyler; ekrandan ayrılırken iptal edilen istek hata sayılmaz", async () => {
+  it("log okunamazsa söyler; iş güncellenince iptal edilen istek hata sayılmaz", async () => {
     vi.stubGlobal("fetch", serve([item("bad")], (url) => (url.startsWith("/api/jobs/logs") ? json({}, 500) : undefined)));
     renderIn(<JobsView />);
     expect((await screen.findByRole("alert")).textContent).toBe(tr("jobs.view.logsFailed"));
     cleanup();
-    let drop!: (error: Error) => void;
-    vi.stubGlobal("fetch", serve([item("bad")], (url) => (url.startsWith("/api/jobs/logs") ? new Promise<Response>((_ok, no) => { drop = no; }) : undefined)));
-    const view = renderIn(<JobsView />);
+    // İlk log isteği bekletilir; liste yenilenince işin zamanı değişir ve o istek iptal edilir.
+    let drop: ((error: Error) => void) | undefined;
+    let at = "2026-12-22T09:00:00.000Z";
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (!url.startsWith("/api/jobs/logs")) return json(hub([item("bad", { status: "running", cardState: "running", at })]));
+      return drop ? json({ attempts: null, activity: [] }) : new Promise<Response>((_ok, no) => { drop = no; });
+    }));
+    renderIn(<JobsView />);
     await row("Job bad");
-    view.unmount();
-    await act(async () => drop(new Error("aborted")));
+    await waitFor(() => expect(drop).toBeDefined());
+    at = "2026-12-22T09:05:00.000Z";
+    await act(async () => void document.dispatchEvent(new Event("visibilitychange")));
+    await act(async () => drop!(new Error("aborted")));
+    expect(screen.queryByText(tr("jobs.view.logsFailed"))).toBeNull();
   });
 
   it("ayrıntıdaki silme sorusu vazgeçilince kapanır", async () => {
@@ -207,12 +215,14 @@ describe("log ve durum sözleri", () => {
     expect(rowLine(stopped, tr, "tr")).toBe(tr("jobs.hub.stalled", { stage: stageText(tr, "generate") }));
   });
 
-  it("bütün loglar ekranından ayrılınca iptal edilen istek hata göstermez", async () => {
+  it("bütün loglarda süzgeç değişince iptal edilen istek hata göstermez", async () => {
     let drop!: (error: Error) => void;
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((_ok, no) => { drop = no; })));
-    const view = renderIn(<AllLogsView />);
-    view.unmount();
+    vi.stubGlobal("fetch", vi.fn((url: string) => (url.includes("errors=1") ? Promise.resolve(json({ items: [] })) : new Promise<Response>((_ok, no) => { drop = no; }))));
+    renderIn(<AllLogsView />);
+    await press(tr("jobs.view.errorsOnly"));
     await act(async () => drop(new Error("aborted")));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText(tr("jobs.view.logsEmpty"))).toBeTruthy();
   });
 });
 
