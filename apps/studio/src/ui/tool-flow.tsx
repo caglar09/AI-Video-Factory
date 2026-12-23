@@ -1,7 +1,7 @@
 "use client";
 
 import { MODELS_HREF } from "../lib/routes";
-import { TOOL_FLOWS, taskById, type Billing, type ModelTaskId, type TaskView, type ToolId } from "@ys/core/model-tasks";
+import { MISSING_MODEL_PREFIX, TOOL_FLOWS, taskById, type Billing, type ModelTaskId, type TaskView, type ToolId } from "@ys/core/model-tasks";
 import { useEffect, useState } from "react";
 import { useI18n } from "../app/locale-provider";
 import type { MessageKey } from "../lib/i18n";
@@ -45,6 +45,8 @@ export function ToolFlow({ tool }: { tool: ToolId }) {
                     <span className="text-muted">…</span>
                   ) : view.mixed ? (
                     <span className="text-muted">{t("route.mixed")}</span>
+                  ) : view.model?.startsWith(MISSING_MODEL_PREFIX) ? (
+                    <span className="text-muted">{t("route.unavailable")}</span>
                   ) : (
                     <span>
                       <code>{view.model ?? t("route.auto")}</code>{" "}

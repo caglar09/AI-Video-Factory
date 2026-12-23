@@ -144,8 +144,10 @@ export function cleanRouting(raw: unknown, known: RoutingKnown = {}): RoutingSet
     const parsed = TaskRoute.safeParse(value);
     if (!task || !parsed.success) continue;
     const models: string[] = [];
-    for (const model of parsed.data.models) {
-      const ok = task.kind !== "llm" || llmModelKnown(model, known);
+    for (const [index, model] of parsed.data.models.entries()) {
+      const available = task.kind !== "llm" || llmModelKnown(model, known);
+      const runtime = known.acp !== undefined || known.openaiProviders !== undefined;
+      const ok = available && (task.kind !== "llm" || !runtime || index === 0 || parsed.data.allowPaidFallback || llmFallbackAllowed(model, known.openaiProviders));
       if (ok && !models.includes(model)) models.push(model);
     }
     const auto = task.kind === "media" && !parsed.data.models.length && parsed.data.autoPaidFallback === true;
@@ -170,7 +172,7 @@ export function missingLlmTasks(raw: unknown, clean: RoutingSettings): ModelTask
   });
 }
 
-/** `unknown`: servis fiyat bildirmiyor; yedek süzgeci yalnız `paid` olanı eler. */
+/** `unknown`: servis fiyat bildirmiyor; LLM yedeklerinde ücretli gibi süzülür. */
 export type Billing = "free" | "subscription" | "paid" | "unknown";
 
 /** LLM seçiminin ücret türü: Claude ve ACP abonelik sayılır; OpenAI uyumlu örnek kendi faturalamasına göre. */
@@ -179,6 +181,12 @@ export function llmBilling(model: string, openaiProviders: readonly OpenAiProvid
   if (!openai) return "subscription";
   const provider = openaiProviders.find((p) => p.id === openai.instanceId);
   return provider?.billing.kind ?? "paid";
+}
+
+/** Ücretli veya fiyatı bilinmeyen yazı modelleri yalnız izinle yedek olur. */
+export function llmFallbackAllowed(model: string, providers: readonly OpenAiProviderConfig[] = []): boolean {
+  const billing = llmBilling(model, providers);
+  return billing === "free" || billing === "subscription";
 }
 
 /** Görevlerin birincil modeli ajan rollerine dağıtılır; ajan başına açık seçim (models.json) görevi ezer. */
@@ -193,7 +201,7 @@ export function routedModels(routing: RoutingSettings, roleModels: ModelSettings
 }
 
 /**
- * Ajan rolünün yedek zinciri (birincilden sonra). Ücretli yedekler `allowPaidFallback` kapalıyken çıkar.
+ * Ajan rolünün yedek zinciri (birincilden sonra). Ücretli ve fiyatı bilinmeyen yedekler `allowPaidFallback` kapalıyken çıkar.
  * Ajan başına açık seçim yalnız asıl modeli değiştirir; görevin yedekleri aynen denenir.
  */
 export function llmFallbacks(
@@ -205,7 +213,7 @@ export function llmFallbacks(
     if (task.kind !== "llm") continue;
     const route = routing.tasks[task.id];
     if (!route) continue;
-    const chain = route.models.slice(1).filter((m) => route.allowPaidFallback || llmBilling(m, openaiProviders) !== "paid");
+    const chain = route.models.slice(1).filter((m) => route.allowPaidFallback || llmFallbackAllowed(m, openaiProviders));
     if (!chain.length) continue;
     for (const role of task.roles) out[role] = chain;
   }
@@ -285,6 +293,7 @@ export function routingView(input: {
   routing: RoutingSettings;
   roleModels: ModelSettings;
   jobModels?: ModelSettings;
+  effectiveModels?: ModelSettings;
   openaiProviders?: readonly OpenAiProviderConfig[];
   providers: readonly RoutingProviderInfo[];
 }): TaskView[] {
@@ -295,6 +304,10 @@ export function routingView(input: {
       const resolved = task.roles.map((role) =>
         resolveRole(role, { jobModels: input.jobModels, roleModels: input.roleModels, routing: input.routing, openaiProviders: input.openaiProviders }),
       );
+      for (const result of resolved) {
+        const effective = input.jobModels?.[result.role] ?? input.effectiveModels?.[result.role];
+        if (effective) result.model = effective;
+      }
       const first = resolved[0]!;
       const mixed = resolved.some((r) => r.model !== first.model);
       return {
@@ -303,7 +316,7 @@ export function routingView(input: {
         model: mixed ? null : first.model,
         source: mixed ? "role" : first.source,
         mixed,
-        billing: mixed ? null : llmBilling(first.model, input.openaiProviders),
+        billing: mixed || first.model.startsWith(MISSING_MODEL_PREFIX) ? null : llmBilling(first.model, input.openaiProviders),
         fallbacks: mixed ? [] : first.fallbacks,
       };
     }

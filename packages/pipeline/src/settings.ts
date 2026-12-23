@@ -6,6 +6,8 @@ import {
   msg,
   type Capability,
   llmFallbacks,
+  llmFallbackAllowed,
+  MODEL_TASKS,
   missingLlmTasks,
   MISSING_MODEL_PREFIX,
   routedModels,
@@ -124,7 +126,9 @@ export async function loadAgentSettings(
     loadAcpSettings(store),
     resolveEffectiveOpenAiProviders({ store, ...options }),
   ]);
-  const roleModels = cleanModelSettings(await getJson(store, MODELS_KEY), backends, providers);
+  const rawRoleModels = await getJson(store, MODELS_KEY);
+  const savedRoleModels = cleanModelSettings(rawRoleModels);
+  const roleModels = cleanModelSettings(rawRoleModels, backends, providers);
   const stored = await readRouting(store);
   const routing = cleanRouting(stored, { acp: backends, openaiProviders: providers });
   const models: Partial<Record<AgentRole, string>> = { ...routedModels(routing, roleModels) };
@@ -133,13 +137,25 @@ export async function loadAgentSettings(
     // Liste yalnız LLM görevlerinden oluşur.
     for (const role of (taskById(id) as Extract<ModelTask, { kind: "llm" }>).roles) if (!Object.hasOwn(roleModels, role)) models[role] = `${MISSING_MODEL_PREFIX}${id}`;
   }
+  const fallbacks = llmFallbacks(routing, providers);
+  // Bağlantısı kopan ajan seçiminin yerine görevdeki ücretli model izinsiz geçmez.
+  for (const task of MODEL_TASKS) {
+    if (task.kind !== "llm") continue;
+    const route = routing.tasks[task.id];
+    if (route?.allowPaidFallback) continue;
+    for (const role of task.roles) {
+      if (!savedRoleModels[role] || roleModels[role]) continue;
+      models[role] = route?.models.find((model) => llmFallbackAllowed(model, providers)) as ModelSettings[AgentRole] ?? `${MISSING_MODEL_PREFIX}${task.id}`;
+      if (fallbacks[role]) fallbacks[role] = fallbacks[role].filter((model) => model !== models[role]);
+    }
+  }
   return {
     models: models as ModelSettings,
     roleModels,
     acp: backends,
     openaiProviders: providers,
     routing,
-    fallbacks: llmFallbacks(routing, providers),
+    fallbacks,
   };
 }
 

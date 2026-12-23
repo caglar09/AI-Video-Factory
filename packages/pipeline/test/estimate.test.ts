@@ -74,6 +74,16 @@ describe("estimateEpisode", () => {
     expect(e.warnings).toEqual([]);
   });
 
+  it("kullanılabilir modeli olmayan görevi tahminde varsayılan Claude gibi göstermez", () => {
+    const e = estimateEpisode(state(), { providers, latency: {}, models: { "story-architect": "missing:story" } as never });
+    expect(e.rows.find((r) => r.stage === "story")).toMatchObject({ priceKnown: false, costUsd: 0, reason: { key: "agent.routingMissing", params: { task: "story" } } });
+    expect(e.priceKnown).toBe(false);
+    for (const role of ["vector-designer:character", "vector-designer:background"]) {
+      const vector = estimateEpisode(state(), { providers, latency: {}, models: { [role]: "missing:drawing" } as never }, "vector");
+      expect(vector.rows.find((r) => r.stage === "concept")).toMatchObject({ priceKnown: false, reason: { key: "agent.routingMissing" } });
+    }
+  });
+
   it("kadro durağında tek üye yeniden çizdirilirken yalnız onun adayları sayılır", () => {
     const cast = { characters: [{ id: "c1" }], locations: [{ id: "l1" }] } as never;
     const count = (castDraw: { id: string; only: boolean } | undefined) =>

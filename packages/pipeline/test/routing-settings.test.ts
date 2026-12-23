@@ -66,6 +66,22 @@ describe("görev yönlendirme ayarları", () => {
     expect(settings.models["script-doctor"]).toBe("claude-opus-5-5");
   });
 
+  it("bağlantısız ajan seçimi görevdeki ücretli modeli yükseltmez", async () => {
+    const store = tempStore();
+    const provider = { id: "paid", label: "Paid", baseUrl: "https://api.groq.com/openai", enabled: true, capabilities: { chat: true }, models: { chat: ["m"] }, billing: { kind: "paid", chatInputPer1M: 1, chatOutputPer1M: 1 } };
+    const options = { baseEnv: { YS_OPENAI_PROVIDERS: JSON.stringify([provider]) }, dotenv: {} };
+    await saveModelSettings(store, { screenwriter: "acp:gone:x" }, { ...options, keepUnavailable: true });
+    expect((await loadAgentSettings(store, options)).models.screenwriter).toBe("missing:script");
+    await saveRoutingSettings(store, { tasks: { script: { models: ["openai:paid:m", "claude-haiku-5-5"], allowPaidFallback: false } } });
+    const selected = await loadAgentSettings(store, options);
+    expect(selected.models.screenwriter).toBe("claude-haiku-5-5");
+    expect(selected.fallbacks.screenwriter).toEqual([]);
+    await saveRoutingSettings(store, { tasks: { script: { models: ["openai:paid:m"], allowPaidFallback: false } } });
+    expect((await loadAgentSettings(store, options)).models.screenwriter).toBe("missing:script");
+    await saveRoutingSettings(store, { tasks: { script: { models: ["openai:paid:m"], allowPaidFallback: true } } });
+    expect((await loadAgentSettings(store, options)).models.screenwriter).toBe("openai:paid:m");
+  });
+
   it("medya yönlendirme kancası sırayı okur; ayar okunamazsa açık hata verir", async () => {
     const store = tempStore();
     const providers = [{ id: "a", local: true }, { id: "b", local: true }] as ProviderAdapter[];

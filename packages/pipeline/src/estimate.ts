@@ -207,7 +207,12 @@ function agentPrice(
   models: ModelSettings | undefined,
   roles: readonly AgentRole[],
   claudeUsd: number,
-): { providerId: string; costUsd: number } {
+): { providerId?: string; costUsd: number; priceKnown?: false; reason?: Msg } {
+  const missing = roles.find((role) => modelFor(role, "", models).startsWith(MISSING_MODEL_PREFIX));
+  if (missing) {
+    const task = modelFor(missing, "", models).slice(MISSING_MODEL_PREFIX.length);
+    return { costUsd: 0, priceKnown: false, reason: msg("agent.routingMissing", { agent: missing, task }) };
+  }
   const selected = roles.map((role) => modelFor(role, "", models)).filter((m) => m && !m.startsWith(MISSING_MODEL_PREFIX));
   const backends = roles.map((r) => acpBackend(models, r));
   if (backends.every(Boolean)) {
@@ -307,7 +312,7 @@ export function estimateEpisode(state: EpisodeState, ctx: EstimateContext, modeO
     );
     const locAgent = agentPrice(models, ["vector-designer:background"], locs * withReality(VECTOR.backgroundUsd));
     const conceptAgent =
-      charAgent.costUsd === 0 && locAgent.costUsd === 0
+      charAgent.priceKnown === false ? charAgent : locAgent.priceKnown === false ? locAgent : charAgent.costUsd === 0 && locAgent.costUsd === 0
         ? agentPrice(models, ["vector-designer:character", "vector-designer:background"], 0)
         : { providerId: "claude", costUsd: charAgent.costUsd + locAgent.costUsd };
     add({
