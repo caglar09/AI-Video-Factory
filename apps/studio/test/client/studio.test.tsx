@@ -103,6 +103,7 @@ describe("cardOf: beş durum", () => {
     expect(failed).toMatchObject({ sub: "fal servisine bağlanılamadı", primary: { id: "retry", label: "Tekrar dene" }, secondary: { id: "why", label: "Nedenini gör", href: "/jobs?job=w1" } });
     expect(card({ card: "error" }).sub).toBe("Fotoğraf, durdu");
     expect(card({ card: "error", failureAction: "other-model", failureButton: "Başka modelle dene" }).primary).toEqual({ id: "open", label: "Başka modelle dene", href: "/?tool=photo&project=p1&fromWork=w1", look: "light" });
+    expect(card({ kind: "game-asset", card: "error", unknownResult: true })).toMatchObject({ primary: { id: "open", href: "/projects/p1/works/w1?detail=1" } });
     expect(card({ card: "error", kind: "character", failureAction: "other-model" }).primary).toMatchObject({ href: "/projects/p1/works/w1?detail=1", label: tr("common.failure.other-model") });
     // Projesi ve videosu olmayan iş (karakter bankasına çizim) buradan yeniden başlatılmaz: kendi sayfasında açılır.
     const bank = card({ card: "error", kind: "character", id: "character-bank", projectId: undefined, episodeId: undefined, href: "/characters?new=1&kind=video" });
@@ -235,6 +236,21 @@ describe("Feed", () => {
     replies["/api/projects/"] = () => json({ error: "Kayıt okunamadı" }, 500);
     fireEvent.click(within(cardEl("Hatalı")).getByRole("button", { name: "Tekrar dene" }));
     await waitFor(() => expect(screen.getByText("Olmadı: Kayıt okunamadı")).toBeTruthy());
+  });
+
+  it("karttan oyun varlığı işini yalnız açıkça yeniden denenecek başarısız öğelerle sürdürür", async () => {
+    replies["/api/projects/p1/works"] = () => json({ work: {} });
+    feedOf([item({ kind: "game-asset", card: "error", retryItems: [1] })]);
+    fireEvent.click(within(cardEl("Demlik")).getByRole("button", { name: "Tekrar dene" }));
+    await waitFor(() => expect(calls("/api/projects/p1/works")).toHaveLength(1));
+    expect(bodyOf("/api/projects/p1/works")).toEqual({ workId: "w1", retryItems: [1] });
+  });
+
+  it("sonucu belirsiz oyun öğesi için kart seçimi iş sayfasına bırakır", () => {
+    feedOf([item({ kind: "game-asset", card: "error", retryItems: [1], unknownResult: true })]);
+    expect(screen.queryByRole("button", { name: "Tekrar dene" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Nedenini gör" }).getAttribute("href")).toBe("/projects/p1/works/w1?detail=1");
+    expect(calls("/api/projects/p1/works")).toHaveLength(0);
   });
 
   it("süren kartın süresi yerinde ilerler", async () => {

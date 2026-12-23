@@ -18,7 +18,7 @@ const utc = { timeZone: "UTC" };
 describe("log metni", () => {
   it("altı alanı yazar; devam satırları girintilidir", () => {
     const lines = jobLogLines(tr, "tr", { attempts: [attempt()] }, utc);
-    expect(lines[0]).toMatch(/^09:33:49  .*demo · m1  HTTP 400  .*5 sn$/);
+    expect(lines[0]).toBe("09:33:49  Üretim  demo · m1  HTTP 400  Başarısız  5 sn.");
     expect(lines.slice(1)).toEqual(["          tek örnek resim", "          only one reference", "          second line"]);
   });
   it("yalnız hatalar, eski iş ve günlere yayılan kayıt", () => {
@@ -29,7 +29,7 @@ describe("log metni", () => {
     expect(jobLogLines(tr, "tr", { attempts: null, activity: [{ ...line, at: "t" }] })[0]).toBe("t  eski satır");
   });
   it("süre, saat dilimi, indirme adresi ve bütün loglar", () => {
-    expect([durationText(713, "tr"), durationText(5000, "tr"), durationText(546_000, "tr")]).toEqual(["713 ms", "5 sn", "9 dk 6 sn"]);
+    expect([durationText(713, "tr"), durationText(5000, "tr"), durationText(546_000, "tr")]).toEqual(["713 msn", "5 sn.", "9 dk. 6 sn."]);
     expect([safeTimeZone("Europe/Istanbul"), safeTimeZone("Yok/Yer"), safeTimeZone(null)]).toEqual(["Europe/Istanbul", undefined, undefined]);
     expect(logDownloadHref("/x?download=1", true, "UTC")).toBe("/x?download=1&errors=1&tz=UTC");
     expect(logDownloadHref("/x?download=1", false, "")).toBe("/x?download=1");
@@ -72,9 +72,10 @@ describe("başka modelle dene", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     renderIn(<JobsView />);
-    await act(async () => void fireEvent.click(await screen.findByRole("button", { name: tr("job-failure.button.model") })));
+    await screen.findByRole("button", { name: /Cam şişe/ });
+    fireEvent.click(await screen.findByRole("button", { name: tr("job-failure.button.model") }));
     expect(screen.queryByRole("button", { name: "Demo" })).toBeNull();
-    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Öteki" })));
+    fireEvent.click(await screen.findByRole("button", { name: "Öteki" }));
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === "POST")!;
     expect(JSON.parse(post[1]!.body as string)).toEqual({ workId: "w", providerId: "other" });
     expect(screen.getByRole("link", { name: tr("job-failure.attempts.download") }).getAttribute("href")).toContain("/api/jobs/logs?job=w&project=p&download=1");
@@ -91,8 +92,8 @@ describe("bütün loglar", () => {
       return json(url.includes("cursor=") ? { items: [item("2")] } : { items: [item("1")], nextCursor: "c1" });
     }));
     renderIn(<AllLogsView />);
-    await act(async () => void fireEvent.click(await screen.findByRole("button", { name: tr("jobs.view.logsMore") })));
-    expect(screen.getByRole("region", { name: "İş 2" })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: tr("jobs.view.logsMore") }));
+    expect(await screen.findByRole("region", { name: "İş 2" })).toBeTruthy();
     expect(screen.getByRole("link", { name: tr("job-failure.attempts.download") }).getAttribute("href")).toContain("/api/jobs/logs?download=1");
     fireEvent.click(screen.getByRole("button", { name: tr("jobs.view.errorsOnly") }));
     await waitFor(() => expect(urls.at(-1)).toContain("errors=1"));

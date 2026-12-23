@@ -128,6 +128,7 @@ describe("doctor environment report", () => {
 
   it("matches OmniRoute and Codex enablement rules without exposing configured values in doctor output", async () => {
     const output = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.stubEnv("ELEVENLABS_API_KEY", "");
     vi.stubEnv("OMNIROUTE_IMAGE_MODEL", "private-model");
     vi.stubEnv("OMNIROUTE_URL", "https://private.example");
     vi.stubEnv("OMNIROUTE_KEY", "private-key");

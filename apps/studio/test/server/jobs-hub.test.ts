@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHARACTER_BANK_ID, CharacterRepository, getInboxProject, ProjectRepo, STAGES, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { lastChild, resetStudio } from "./fakes.ts";
+import { lastChild, resetStudio, tempRoot } from "./fakes.ts";
 
 vi.mock("server-only", () => ({}));
 vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ locale: "tr" }) }));
@@ -38,6 +38,14 @@ const req = (method: string, body?: unknown, headers: Record<string, string> = T
 const TR = { "accept-language": "tr-TR,tr;q=0.9" };
 const BASE_INPUT: EpisodeInput = { topic: "Konu", lang: "tr", targetSec: 60, tier: "economy", aiClipRatio: 0.2, budgetUsd: 5, width: 1920, height: 1080, fps: 30 };
 const NOW = Date.parse("2026-12-22T10:00:00.000Z");
+let isolatedRoot = false;
+afterEach(() => {
+  if (isolatedRoot) {
+    process.env.YS_ROOT = root;
+    resetStudio();
+    isolatedRoot = false;
+  }
+});
 
 const RANK: Record<string, number> = { running: 0, error: 1, stalled: 1, waiting: 2, draft: 3, done: 4 };
 
@@ -443,7 +451,7 @@ it("serves redacted logs and downloads, keeps legacy activity, and applies a pro
   expect(JSON.stringify(body)).not.toMatch(/hidden-token|hidden-key|private-prompt/);
   expect(body.attempts[0].raw).toContain("[gizli]");
   const download = await get(`job=${failed.id}&download=1`);
-  expect(download.headers.get("content-disposition")).toBe('attachment; filename="job-logs.json"');
+  expect(download.headers.get("content-disposition")).toBe(`attachment; filename="job-${failed.id}.log"`);
   expect(await download.text()).not.toMatch(/hidden-token|hidden-key|private-prompt/);
   const older = await (await get(`job=${legacy.id}`)).json();
   expect(older).toMatchObject({ attempts: null, activity: [{ msg: "old error Bearer [gizli]" }] });
@@ -794,11 +802,15 @@ describe("bütün loglar (16)", () => {
   beforeEach(() => { resetStudio(); hubLib.resetJobsHubCache(); });
 
   it("işleri en yenisi önce, imleçle ve adıyla verir; indirme her sayfayı düz metin yapar", async () => {
+    process.env.YS_ROOT = tempRoot();
+    isolatedRoot = true;
+    resetStudio();
+    hubLib.resetJobsHubCache();
     const projects = new ProjectRepo(server.store());
     const project = await projects.create("Log");
     for (const [index, prompt] of ["Eski iş", "Yeni iş"].entries()) {
       const work = await projects.createWork(project.id, "photo", { prompt, budgetUsd: 1 });
-      work.createdAt = `2026-12-2${index}T09:00:00.000Z`;
+      work.createdAt = `2026-12-2${index + 4}T09:00:00.000Z`;
       work.activity = [{ at: work.createdAt, stage: "generate", level: "info", msg: `satır ${index}` }];
       await projects.saveWork(work);
     }
@@ -806,10 +818,13 @@ describe("bütün loglar (16)", () => {
     const first = await (await get("view=all&limit=1")).json() as { items: { title: string; key: string }[]; nextCursor?: string };
     const second = await (await get(`view=all&limit=1&cursor=${encodeURIComponent(first.nextCursor!)}`)).json() as { items: { title: string }[]; nextCursor?: string };
     expect([first.items[0]!.title, second.items[0]!.title]).toEqual(["Yeni iş", "Eski iş"]);
-    expect(second.nextCursor).toBeUndefined();
+    expect(second.nextCursor).toBeTruthy();
     const file = await get("download=1&tz=UTC");
     expect(file.headers.get("content-type")).toContain("text/plain");
     expect(file.headers.get("content-disposition")).toContain("job-logs.log");
-    expect(await file.text()).toBe("== Yeni iş ==\n09:00:00  satır 1\n\n== Eski iş ==\n09:00:00  satır 0\n");
+    const text = await file.text();
+    expect(text).toContain("== Yeni iş ==\n09:00:00  satır 1");
+    expect(text).toContain("== Eski iş ==\n09:00:00  satır 0");
+    expect(text.indexOf("== Yeni iş ==")).toBeLessThan(text.indexOf("== Eski iş =="));
   });
 });

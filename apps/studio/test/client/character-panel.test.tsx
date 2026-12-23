@@ -122,7 +122,7 @@ describe("Karakter paneli", () => {
     await waitFor(() => expect((screen.getByLabelText("Adı") as HTMLInputElement).value).toBe("Mira"));
     await submit();
     expect(posts().map(([url]) => url)).toEqual(["/api/projects/p1/works"]);
-    expect(router.push).toHaveBeenCalledWith("/?tool=photo&project=p1&pick=mira");
+    expect(router.push).toHaveBeenCalledWith("/?tool=photo&project=p1&characterId=mira");
   });
 
   it("yalnız çizgi video: tek çizim isteği gider, kayıt ve iş açılmaz", async () => {

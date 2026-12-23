@@ -68,7 +68,8 @@ describe("İşler", () => {
     let fail = false;
     vi.stubGlobal("fetch", serve(list, (_url, init) => (init?.method === "POST" ? (fail ? json({ error: "Meşgul" }, 409) : json({})) : undefined)));
     renderIn(<JobsView />);
-    await act(async () => void fireEvent.click(await screen.findByRole("button", { name: tr("job-failure.button.retry") })));
+    await row("Job bad");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("job-failure.button.retry") })));
     expect(screen.getByText(tr("jobs.view.started"))).toBeTruthy();
     fireEvent.click(await row("Job vid"));
     fail = true;

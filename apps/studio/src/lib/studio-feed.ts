@@ -67,6 +67,12 @@ async function feedItem(item: ScanItem, { work, episode }: HubSource, byWork: Ma
     outputs,
     href: item.href,
   };
+  if (work?.kind === "game-asset") {
+    const items = work.items ?? [];
+    const retryItems = items.filter((entry) => entry.status === "failed").map((entry) => entry.index);
+    if (retryItems.length) base.retryItems = retryItems;
+    if (items.some((entry) => entry.status === "unknown")) base.unknownResult = true;
+  }
   if (card === "running") {
     const stages = episode ? STAGES : WORK_KINDS_BY_ID[item.kind].stages;
     const done = episode?.done ?? work?.done ?? {};
