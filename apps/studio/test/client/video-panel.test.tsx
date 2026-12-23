@@ -6,11 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const router = { push: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
-import { FootageForm } from "../../src/app/footage-form.tsx";
-import { MotionForm } from "../../src/app/motion-form.tsx";
-import { NewEpisodeForm } from "../../src/app/new-episode-form.tsx";
 import { DosyaAlani } from "../../src/app/studio/upload-field.tsx";
-import { YoutubeForm } from "../../src/app/youtube-form.tsx";
 import { json, renderIn, tr } from "./fixtures.tsx";
 import { advanced, button, DRAWN, isOn, ITEM, panel, people, picture, radio, send, toggle, type, valueOf, videoApi, type VideoApi } from "./video-fixtures.tsx";
 
@@ -27,35 +23,10 @@ const fileInput = () => document.querySelector('input[type="file"]') as HTMLInpu
 const addFiles = (...files: File[]) => act(async () => { fireEvent.change(fileInput(), { target: { files } }); });
 const start = "Senaryoyu yaz";
 
-/** Eski formda yeri olmayan alanlar; gövdenin kalanı bire bir aynı olmalı. */
-const NEW_FIELDS = ["look", "motionBrief", "aiClipRatio", "aspect", "fallbackProviderIds", "sceneImages"];
-const shared = (body: Record<string, unknown>) => Object.fromEntries(Object.entries(body).filter(([key]) => !NEW_FIELDS.includes(key)));
-
-describe("istek gövdesi eski formla aynı", () => {
-  const field = (id: string) => document.getElementById(id) as HTMLInputElement;
-  const named = (name: string) => document.querySelector(`input[name="${name}"]`)!;
-  const fill = (values: Record<string, string>) => { for (const [id, value] of Object.entries(values)) fireEvent.change(field(id), { target: { value } }); };
-  const oldTopic = async (api: VideoApi) => {
-    fireEvent.click(screen.getByRole("button", { name: /5\. / }));
-    await act(async () => { fireEvent.submit(document.querySelector("form")!); });
-    await waitFor(() => expect(api.creates).toHaveLength(1));
-    cleanup();
-    return api.creates.pop()!;
-  };
-
+// Beklenen gövdeler eski formların gönderdikleriyle birebir karşılaştırılarak yazıldı (F12); eski formlar F28'de silindi.
+describe("video panelinin istek gövdesi", () => {
   it("bir konu, Animasyon: dil, süre, kalite, ses, sınır, yayın yeri, karakter, model ve anahtarlar", async () => {
     const api = videoApi();
-    renderIn(<NewEpisodeForm video projectId="p2" cardOptions={[{ id: "evliya", name: "Evliya" }, { id: "mira", name: "Mira" }]} />);
-    fireEvent.click(field("motionMode-mixed"));
-    fireEvent.change(field("videoPreset"), { target: { value: "tiktok" } });
-    fill({ topic: "Galata Kulesi", lang: "en", minutes: "5", tier: "premium", voiceId: "", budgetUsd: "3", stylePack: "noir", styleHint: "sıcak ışık", series: "Kuleler" });
-    fireEvent.click(screen.getByRole("radio", { name: new RegExp(tr("form.chars.ready")) }));
-    for (const name of ["Evliya", "Mira"]) fireEvent.click(screen.getByLabelText(name));
-    await waitFor(() => expect(screen.getByLabelText("Medya sağlayıcısı / modeli").querySelectorAll("option").length).toBeGreaterThan(1));
-    fireEvent.change(screen.getByLabelText("Medya sağlayıcısı / modeli"), { target: { value: "fal:kling" } });
-    for (const name of ["music", "realism"]) fireEvent.click(named(name));
-    const old = await oldTopic(api);
-
     panel();
     advanced();
     type("Ne anlatılsın?", "Galata Kulesi");
@@ -77,19 +48,39 @@ describe("istek gövdesi eski formla aynı", () => {
     fireEvent.click(toggle("Müzik"));
     fireEvent.click(toggle("Gerçeğe bakarak çiz"));
     const body = await send(api);
-    expect(shared(body)).toEqual(old);
-    expect(body).toMatchObject({ look: "animation", motionMode: "mixed", videoPreset: "tiktok", vertical: true, short: false, cardCharacters: ["evliya", "mira"], providerId: "fal:kling" });
-    // Yalnız varsayılandan farklı olan yeni alanlar gider.
-    for (const key of ["motionBrief", "aiClipRatio", "aspect", "fallbackProviderIds", "sceneImages"]) expect(body).not.toHaveProperty(key);
+    expect(body).toMatchInlineSnapshot(`
+      {
+        "budgetUsd": 3,
+        "captions": true,
+        "cardCharacters": [
+          "evliya",
+          "mira",
+        ],
+        "lang": "en",
+        "look": "animation",
+        "minutes": 5,
+        "motionMode": "mixed",
+        "music": false,
+        "projectId": "p2",
+        "providerId": "fal:kling",
+        "qa": true,
+        "realism": false,
+        "series": "Kuleler",
+        "short": false,
+        "sideViews": false,
+        "styleHint": "sıcak ışık",
+        "stylePack": "noir",
+        "tier": "premium",
+        "topic": "Galata Kulesi",
+        "vertical": true,
+        "videoPreset": "tiktok",
+        "voiceId": "",
+      }
+    `);
   });
 
   it("bir konu, Çizgi: anlatan, kadro, çizgi ve çizgi videonun anahtarları", async () => {
     const api = videoApi();
-    renderIn(<NewEpisodeForm video initialVideoInput={{ episodeId: "eski", preset: "youtube", characterIds: [DRAWN(1), DRAWN(2)] }} />);
-    fill({ topic: "Kahvehaneler", minutes: "3", lineStyle: "sketch" });
-    for (const name of ["sideViews", "world", "reverseViews", "sfx"]) fireEvent.click(named(name));
-    const old = await oldTopic(api);
-
     panel({ project: undefined });
     type("Ne anlatılsın?", "Kahvehaneler");
     advanced();
@@ -101,36 +92,71 @@ describe("istek gövdesi eski formla aynı", () => {
     type("Çizgi", "sketch");
     for (const name of ["Yürürken yandan çiz", "3D sahne", "Aynı odayı iki yönden göster", "Ses efektleri"]) fireEvent.click(toggle(name));
     const body = await send(api);
-    expect(shared(body)).toEqual(old);
-    expect(body).toMatchObject({ look: "drawing", motionMode: "vector", presenter: DRAWN(1), bankCast: [DRAWN(2)], sfx: false, reverseViews: false, setDressing: true, world: true, sideViews: true });
-    expect(body).not.toHaveProperty("projectId");
+    expect(body).toMatchInlineSnapshot(`
+      {
+        "bankCast": [
+          "22222222222222222222222222222222",
+        ],
+        "captions": true,
+        "lang": "tr",
+        "lineStyle": "sketch",
+        "look": "drawing",
+        "minutes": 3,
+        "motionMode": "vector",
+        "music": true,
+        "presenter": "11111111111111111111111111111111",
+        "qa": true,
+        "realism": true,
+        "reverseViews": false,
+        "series": "",
+        "setDressing": true,
+        "sfx": false,
+        "short": true,
+        "sideViews": true,
+        "styleHint": "",
+        "stylePack": "auto",
+        "tier": "standard",
+        "topic": "Kahvehaneler",
+        "vertical": false,
+        "videoPreset": "youtube",
+        "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+        "world": true,
+      }
+    `);
   });
 
   it("bir konu, Gerçekçi: her çekim hareketli ve gerçekçi stil", async () => {
     const api = videoApi();
-    renderIn(<NewEpisodeForm video />);
-    fill({ topic: "İpek Yolu", minutes: "1", stylePack: "photoreal-cinematic" });
-    // Eski formda altyazı kapalı geliyordu; panelde açık gelir (tasarım).
-    fireEvent.click(named("captions"));
-    const old = await oldTopic(api);
     panel({ project: undefined });
     type("Ne anlatılsın?", "İpek Yolu");
     fireEvent.click(radio(/^Gerçekçi/));
     const body = await send(api);
-    expect(shared(body)).toEqual(old);
-    expect(body).toMatchObject({ look: "realistic", motionMode: "animated", qa: true });
+    expect(body).toMatchInlineSnapshot(`
+      {
+        "captions": true,
+        "lang": "tr",
+        "look": "realistic",
+        "minutes": 1,
+        "motionMode": "animated",
+        "music": true,
+        "qa": true,
+        "realism": true,
+        "series": "",
+        "short": true,
+        "sideViews": false,
+        "styleHint": "",
+        "stylePack": "photoreal-cinematic",
+        "tier": "standard",
+        "topic": "İpek Yolu",
+        "vertical": false,
+        "videoPreset": "youtube",
+        "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+      }
+    `);
   });
 
   it("kendi çekimlerim", async () => {
     const api = videoApi();
-    renderIn(<FootageForm projectId="p2" />);
-    await addFiles(file("yol.mp4"), file("ev.jpg", "image/jpeg"));
-    fill({ topic: "Kahve günü", texts: "Bir\nİki", sec: "45", lang: "en", budgetUsd: "2" });
-    for (const name of ["narration", "music"]) fireEvent.click(named(name));
-    await act(async () => { fireEvent.submit(document.querySelector("form")!); });
-    const old = api.creates.pop()!;
-    cleanup();
-
     panel();
     fireEvent.click(radio("Kendi çekimlerim"));
     expect(button("Kurguyu hazırla").disabled).toBe(true);
@@ -146,20 +172,41 @@ describe("istek gövdesi eski formla aynı", () => {
     type("Harcama sınırı ($)", "2");
     fireEvent.click(toggle("Sesle anlat"));
     fireEvent.click(toggle("Müzik"));
-    expect(await send(api, "Kurguyu hazırla")).toEqual(old);
+    expect(await send(api, "Kurguyu hazırla")).toMatchInlineSnapshot(`
+      {
+        "budgetUsd": 2,
+        "captions": true,
+        "footage": {
+          "narration": false,
+          "sec": 45,
+          "texts": [
+            "Bir",
+            "İki",
+          ],
+          "transcribe": true,
+          "uploads": [
+            {
+              "key": "uploads/footage/k.mp4",
+              "name": "yol.mp4",
+            },
+            {
+              "key": "uploads/footage/k.mp4",
+              "name": "ev.jpg",
+            },
+          ],
+        },
+        "lang": "en",
+        "music": false,
+        "projectId": "p2",
+        "sfx": true,
+        "topic": "Kahve günü",
+        "voiceId": "JBFqnCBsd6RMkjVDRZzb",
+      }
+    `);
   });
 
   it("YouTube videosu", async () => {
     const api = videoApi();
-    renderIn(<YoutubeForm projectId="p2" />);
-    fill({ url: "https://youtu.be/dQw4w9WgXcQ", topic: "para konuşulan yerler", count: "4", minSec: "25", maxSec: "50", lang: "de" });
-    fireEvent.click(named("rights"));
-    fireEvent.click(named("captions"));
-    fireEvent.click(named("transcribe"));
-    await act(async () => { fireEvent.submit(document.querySelector("form")!); });
-    const old = api.creates.pop()!;
-    cleanup();
-
     panel();
     fireEvent.click(radio("YouTube videosu"));
     type("Videonun adresi", "https://youtu.be/dQw4w9WgXcQ");
@@ -175,7 +222,24 @@ describe("istek gövdesi eski formla aynı", () => {
     type("Dil", "de");
     fireEvent.click(toggle("Altyazı"));
     fireEvent.click(toggle("Konuşmaları yazıya dök"));
-    expect(await send(api, "Videoyu incele")).toEqual(old);
+    expect(await send(api, "Videoyu incele")).toMatchInlineSnapshot(`
+      {
+        "captions": false,
+        "lang": "de",
+        "music": true,
+        "projectId": "p2",
+        "sfx": true,
+        "topic": "para konuşulan yerler",
+        "youtube": {
+          "count": 4,
+          "maxSec": 50,
+          "minSec": 25,
+          "rights": true,
+          "transcribe": false,
+          "url": "https://youtu.be/dQw4w9WgXcQ",
+        },
+      }
+    `);
     // Adres değişince onay yeniden istenir; işaret taslakta saklanmaz.
     type("Videonun adresi", "https://youtu.be/baska");
     expect(button("Videoyu incele").disabled).toBe(true);
@@ -184,16 +248,6 @@ describe("istek gövdesi eski formla aynı", () => {
 
   it("yazı ve grafik", async () => {
     const api = videoApi({ upload: () => json({ key: "uploads/footage/logo.png" }) });
-    renderIn(<MotionForm projectId="p2" />);
-    await addFiles(file("logo.png", "image/png"));
-    fill({ topic: "Yeni ürün", sec: "60", aspect: "vertical", colors: "#2563EB, kırmızı #f59e0b" });
-    fireEvent.click(document.querySelector('section input[type="checkbox"]:not([name])')!);
-    fill({ voiceId: "" });
-    fireEvent.click(named("sfx"));
-    await act(async () => { fireEvent.submit(document.querySelector("form")!); });
-    const old = api.creates.pop()!;
-    cleanup();
-
     panel();
     fireEvent.click(radio("Yazı ve grafik"));
     expect(screen.getByText("Önce filmin ne anlatacağını yaz.")).toBeTruthy();
@@ -209,7 +263,32 @@ describe("istek gövdesi eski formla aynı", () => {
     fireEvent.click(toggle("Sesle anlat"));
     type("Ses", "");
     fireEvent.click(toggle("Ses efektleri"));
-    expect(await send(api, "Filmi planla")).toEqual(old);
+    expect(await send(api, "Filmi planla")).toMatchInlineSnapshot(`
+      {
+        "captions": true,
+        "lang": "tr",
+        "motion": {
+          "colors": [
+            "#2563eb",
+            "#f59e0b",
+          ],
+          "narration": true,
+          "sec": 60,
+          "uploads": [
+            {
+              "key": "uploads/footage/logo.png",
+              "name": "logo.png",
+            },
+          ],
+          "vertical": true,
+        },
+        "music": true,
+        "projectId": "p2",
+        "sfx": false,
+        "topic": "Yeni ürün",
+        "voiceId": "",
+      }
+    `);
   });
 });
 

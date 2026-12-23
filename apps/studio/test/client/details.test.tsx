@@ -129,3 +129,14 @@ describe("Details", () => {
     expect(screen.getByText("Hata").querySelector("svg")).toBeTruthy();
   });
 });
+
+describe("çekimlerin teknik alanları", () => {
+  it("kamera, efekt ve referans planı yalnız olan alanlarla yazılır", () => {
+    const shot = (id: string, extra: object) => ({ id, sceneId: "s1", startMs: 0, endMs: 4000, ...extra });
+    const shots = [shot("s1-sh1", { camera: "slow push-in", ambience: "rain" }), shot("s1-sh2", { camera: "", ambience: "none" })];
+    show({ shots, refPlans: { "s1-sh1": { mode: "sheet", limit: 1, sent: 1, items: ["Mira: front"], locationDropped: false } } } as never);
+    const rows = document.querySelectorAll('[data-part="cekimler"] li');
+    expect(rows[0]!.textContent).toContain("slow push-in · efekt: rain · referans: karakter sayfası tek görselde (1/1): Mira: front");
+    expect(rows[1]!.textContent).not.toContain("efekt");
+  });
+});

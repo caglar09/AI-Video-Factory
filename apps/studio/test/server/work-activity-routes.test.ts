@@ -33,7 +33,6 @@ vi.mock("../../src/lib/server", () => ({
 }));
 
 const { GET } = await import("../../src/app/api/projects/[id]/works/[workId]/route.ts");
-const { loadDashboardData } = await import("../../src/lib/dashboard.ts");
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -84,47 +83,6 @@ describe("GET /api/projects/[id]/works/[workId] status", () => {
       at: new Date().toISOString(),
     };
     await repo.saveWork(work);
-    const dashboard = await loadDashboardData();
-    expect(dashboard.errorItems[0]?.errorText?.key).toBe("gw.noProvider");
-  });
-
-  it("PR 57 incelemesi: hata veren karakter çizimi ana sayfanın hata sayısına girer; kullanıcı iptali girmez", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ys-dashboard-bank-"));
-    dirs.push(dir);
-    fake.store = new FsAssetStore(dir);
-    fake.jobs.set("character-bank", { status: "error", endedAt: "2026-12-22T10:00:00.000Z" } as never);
-    const failed = await loadDashboardData();
-    expect(failed.errorCount).toBe(1);
-    expect(failed.errorItems[0]).toMatchObject({ kind: "character", titleKey: "jobs.hub.bankFailedTitle", href: "/?tool=character&kind=video" });
-    fake.jobs.set("character-bank", { status: "error", cancelled: true } as never);
-    expect((await loadDashboardData()).errorCount).toBe(0);
-    fake.jobs.set("character-bank", { status: "error" } as never);
-    expect((await loadDashboardData()).errorItems[0]?.at).toBeTruthy();
-  });
-
-  it("keeps the dashboard working when the character list cannot be read", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ys-dashboard-chars-"));
-    dirs.push(dir);
-    fake.store = new FsAssetStore(dir);
-    const spy = vi.spyOn(CharacterRepository.prototype, "list").mockRejectedValueOnce(new Error("unreadable"));
-    await expect(loadDashboardData()).resolves.toBeTruthy();
-    spy.mockRestore();
-  });
-
-  it("links a waiting job's character by name on the dashboard data", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "ys-dashboard-names-"));
-    dirs.push(dir);
-    fake.store = new FsAssetStore(dir);
-    await new CharacterRepository(fake.store).create({ name: "Mira", description: "kısa saç" });
-    const projects = new ProjectRepo(fake.store);
-    const project = await projects.create("Adlar");
-    const work = await projects.createWork(project.id, "character", {});
-    const mira = (await new CharacterRepository(fake.store).list())[0]!;
-    work.input = { characterId: mira.id };
-    work.lastError = { stage: "generate", message: "x", at: "2026-12-22T10:00:00.000Z" };
-    await projects.saveWork(work);
-    const dashboard = await loadDashboardData();
-    expect(JSON.stringify(dashboard.errorItems[0])).toContain("Mira");
   });
 
   it("returns bounded read-only episode activity and status for video works", async () => {

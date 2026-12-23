@@ -2,7 +2,6 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SharedCharacter } from "@ys/core";
-import { CharacterCreate } from "../../src/app/characters/character-create.tsx";
 import { CharactersView } from "../../src/app/characters/characters-view.tsx";
 import type { CharacterEntry, CharacterSummary } from "../../src/lib/character-library-types.ts";
 import { en, json, renderIn, tr } from "./fixtures.tsx";
@@ -15,48 +14,6 @@ vi.mock("../../src/app/characters/character-studio", () => ({ CharacterStudio: (
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); router.refresh.mockClear(); router.push.mockClear(); });
 type LibraryChar = SharedCharacter & { identityCard: { status: "draft" | "ready" } | null };
 const studio = (id: string, extra: Partial<LibraryChar> = {}) => ({ id, name: id, description: `Appearance ${id}`, distinctive: [], source: { type: "studio" as const }, referenceItemIds: [], identityCard: null, ...extra });
-
-describe("unified character library", () => {
-  it("keeps one selected character-creation form visible at a time", () => {
-    renderIn(<CharacterCreate initial={[]} series={[]} initialJob={null} />);
-    expect(screen.getByTestId("create-form").getAttribute("data-create-form")).toBe("identity");
-    fireEvent.click(screen.getByRole("button", { name: tr("characters.create.video") }));
-    expect(screen.getByTestId("create-form").getAttribute("data-create-form")).toBe("video");
-    fireEvent.click(screen.getByRole("button", { name: tr("characters.create.identity") }));
-    expect(screen.getByTestId("create-form").getAttribute("data-create-form")).toBe("identity");
-  });
-
-  it("keeps the create form behind a New character button on the library page and opens the new character's page after creating", () => {
-    renderIn(<CharacterCreate collapsible initial={[]} series={[]} initialJob={null} />);
-    expect(screen.queryByTestId("create-form")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: tr("characters.new") }));
-    expect(screen.getByTestId("create-form").getAttribute("data-hide-list")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "created" }));
-    expect(router.push).toHaveBeenCalledWith("/characters/mina%201");
-  });
-
-  it("opens the form at once for a photo and keeps the retry list when a character is given", () => {
-    renderIn(<CharacterCreate collapsible defaultOpen photoId="img-1" initialInput={{ characterId: "mina" }} initial={[]} series={[]} initialJob={null} />);
-    expect(screen.getByTestId("create-form").getAttribute("data-photo")).toBe("img-1");
-    expect(screen.getByTestId("create-form").getAttribute("data-hide-list")).toBe("false");
-    fireEvent.click(screen.getByRole("button", { name: "created" }));
-    expect(router.push).toHaveBeenCalled();
-  });
-
-  it("kayıttan sonra her zaman karakterin kendi sayfasına geçer", () => {
-    renderIn(<CharacterCreate initial={[]} series={[]} initialJob={null} />);
-    fireEvent.click(screen.getByRole("button", { name: "created" }));
-    expect(router.push).toHaveBeenCalledWith("/characters/mina%201");
-  });
-
-  it("PR 59 incelemesi: örnek fotoğraf eklenemezse karakter sayfası uyarıyla açılır; çizgi görünümünde fotoğraf notu çıkar", () => {
-    renderIn(<CharacterCreate photoId="img-1" initial={[]} series={[]} initialJob={null} />);
-    fireEvent.click(screen.getByRole("button", { name: "created-failed" }));
-    expect(router.push).toHaveBeenCalledWith("/characters/mina%201?referenceFailed=1");
-    fireEvent.click(screen.getByRole("button", { name: tr("characters.create.video") }));
-    expect(screen.getByText(tr("characters.photoNeedsRealistic"))).toBeTruthy();
-  });
-});
 
 describe("Karakterler ekranı (05)", () => {
   const entry = (id: string, summary: Partial<CharacterSummary>, extra: Partial<CharacterEntry> = {}): CharacterEntry => ({

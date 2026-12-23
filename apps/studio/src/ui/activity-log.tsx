@@ -10,7 +10,7 @@ import { dashboardErrorDetails } from "../lib/dashboard-error";
 import { formatters, type Locale, type MessageKey, type Translate } from "../lib/i18n";
 import type { JobView } from "../lib/types";
 import { resolveStageLabel } from "../lib/work-failure";
-import { plainRoleName } from "./model-picker";
+import { plainRoleName } from "../lib/role-name";
 
 const LEVEL_STYLE: Record<WorkActivityEntry["level"], string> = {
   stage: "text-white font-medium",

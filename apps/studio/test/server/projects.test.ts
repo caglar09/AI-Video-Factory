@@ -357,8 +357,6 @@ describe("Projects API and detail loader", () => {
     await new JsonlLedger(`${root}/.data/ledger.jsonl`).record({
       at: new Date().toISOString(), episodeId: photoErr.id, providerId: "omni:img", capability: "t2i", estimateMicros: 0, cacheHit: false, requestHash: "h4", priceKnown: false,
     });
-    const { loadDashboardData } = await import("../../src/lib/dashboard.ts");
-    expect((await loadDashboardData()).monthUnpriced).toBe(1);
     const priced = await projectsLib.loadProjectDetail(auto.id);
     expect(priced?.works.find((item) => item.work.id === photoErr.id)?.unpriced).toBe(1);
     expect(priced?.summary.cost.unpriced).toBe(1);
@@ -589,5 +587,19 @@ describe("Projects API and detail loader", () => {
     const list = vi.spyOn(server.store(), "list").mockRejectedValueOnce(new Error("disk error"));
     expect((await post({ targets: [{ type: "work", id: work.id }], add: [b.id] })).status).toBe(500);
     list.mockRestore();
+  });
+
+  it("video işi, bağlı bölümün çalışan işi ya da kilidiyle çalışıyor sayılır", async () => {
+    const video = (id: string, episodeId: string) => ({ id, projectId: "p-video", kind: "video", input: { episodeId } }) as never;
+    server.startJob("ep-job", "job.render", []);
+    const release = await acquireLock(server.store(), "ep-lock");
+    try {
+      const { runningWorkIds, lockedWorkIds } = await projectsLib.collectRunningAndLocked([video("w-job", "ep-job"), video("w-lock", "ep-lock")]);
+      expect([...runningWorkIds]).toEqual(["w-job"]);
+      expect([...lockedWorkIds]).toEqual(["w-lock"]);
+    } finally {
+      await release();
+      server.forgetJob("ep-job");
+    }
   });
 });

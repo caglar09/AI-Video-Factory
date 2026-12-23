@@ -31,7 +31,7 @@ vi.mock("../../src/lib/server", () => ({ store: () => ({}), repo: () => ({ load:
 vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ t: (key: string) => key, locale: "tr" }) }));
 vi.mock("../../src/lib/api", () => ({ isMissingEpisode: () => true }));
 vi.mock("../../src/app/projects/[id]/works/[workId]/model3d-work-view", () => ({ Model3dWorkView: ({ initialWork }: { initialWork: { lastError?: { message: string } } }) => <div data-model3d-work-view="">{initialWork.lastError?.message}</div> }));
-vi.mock("../../src/app/game-asset-form", () => ({ GameAssetForm: ({ initialWork }: { initialWork?: { lastError?: { message: string } } }) => <div data-game-asset-form="">{initialWork?.lastError?.message}</div> }));
+vi.mock("../../src/app/projects/[id]/works/[workId]/game-asset-work-view", () => ({ GameAssetWorkView: ({ initialWork }: { initialWork?: { lastError?: { message: string } } }) => <div data-game-asset-form="">{initialWork?.lastError?.message}</div> }));
 
 beforeEach(() => {
   state.work = { id: "w1", projectId: "p1", kind: "game-asset", input: {} };

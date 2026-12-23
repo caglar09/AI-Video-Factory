@@ -17,16 +17,10 @@ export function videoHref(id: string, tab?: string): string {
   return tab ? `${path}#${tab}` : path;
 }
 
-/** Paneli Stüdyo'da olan araçlar (F10 fotoğraf, F12 video, F13 kalanlar). */
-export const STUDIO_TOOLS: readonly string[] = ["photo", "video", "character", "game-asset", "model3d"];
-
 // Araç Stüdyo'da açılır (`/?tool=photo`).
 export function toolHref(kind: string, query: Query = {}): string {
-  if (STUDIO_TOOLS.includes(kind)) {
-    const params = query instanceof URLSearchParams ? query : new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined));
-    return studioHref(new URLSearchParams([["tool", kind], ...params]));
-  }
-  return withQuery(`/create/${encodeURIComponent(kind)}`, query);
+  const params = query instanceof URLSearchParams ? query : new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined));
+  return studioHref(new URLSearchParams([["tool", kind], ...params]));
 }
 
 // Stüdyo'nun kendisi, sorguyla (`/?tool=…&project=…`): araçtan gidip dönen akışın dönüş adresi (§7.8).
@@ -57,13 +51,12 @@ export const MODELS_HREF = "/settings/models";
 export const MCP_HREF = "/settings/mcp";
 
 export const PROJECT_TABS = {
-  video: "videos", photo: "photos", character: "characters", "game-asset": "game-assets", model3d: "models", library: "library",
+  video: "videos", photo: "photos", character: "characters", "game-asset": "game-assets", model3d: "models",
 } as const;
 
 export function projectHref(id: string, tab?: string): string {
   const kind = Object.entries(PROJECT_TABS).find(([, value]) => value === tab)?.[0];
-  // Galeri bir üretim türü değildir: eski adresin yönlendirmesi de `view` kullanır, `kind` galeri süzgecine kalır.
-  return withQuery(`/projects/${encodeURIComponent(id)}`, kind === "library" ? { view: kind } : { kind });
+  return withQuery(`/projects/${encodeURIComponent(id)}`, { kind });
 }
 
 // Videonun bir durağı, sorguyla (`/videos/<id>/cast?characterId=…`).

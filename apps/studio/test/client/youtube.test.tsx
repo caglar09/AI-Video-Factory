@@ -9,7 +9,6 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 import { approved, tabsOf } from "../../src/app/episodes/[id]/parts.tsx";
 import { AnalysisStop, atTime, clock, frameAt } from "../../src/app/videos/[id]/analysis-stop.tsx";
 import { ShortsStop } from "../../src/app/videos/[id]/shorts-stop.tsx";
-import { YoutubeForm } from "../../src/app/youtube-form.tsx";
 import { en, json, makeData, makeState, okAct, renderIn, tr } from "./fixtures.tsx";
 
 afterEach(() => {
@@ -166,70 +165,5 @@ describe("Short seçimi", () => {
     cleanup();
     shorts({ meta });
     expect(screen.getByText(tr("other-stops.youtube.notReady"))).toBeTruthy();
-  });
-});
-
-describe("YouTube formu", () => {
-  function mockApi(reply: (body: Record<string, unknown>) => Response | Promise<Response> = () => json({ id: "analiz" })) {
-    const bodies: Record<string, unknown>[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (_url: string, init: RequestInit) => {
-        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-        bodies.push(body);
-        return reply(body);
-      }),
-    );
-    return bodies;
-  }
-  const submit = () => act(async () => void fireEvent.submit(document.querySelector("form")!));
-
-  it("adres, sayılar, seçenekler ve hak onayı gönderilir; bölüm açılır", async () => {
-    const bodies = mockApi();
-    renderIn(<YoutubeForm projectId="project-1" />);
-    (document.getElementById("url") as HTMLInputElement).value = "https://youtu.be/dQw4w9WgXcQ";
-    (document.getElementById("topic") as HTMLTextAreaElement).value = "Sohbet";
-    (document.getElementById("count") as HTMLInputElement).value = "4";
-    fireEvent.click(document.querySelector('input[name="transcribe"]')!);
-    fireEvent.click(document.querySelector('input[name="rights"]')!);
-    await submit();
-    expect(bodies[0]).toEqual({
-      projectId: "project-1",
-      topic: "Sohbet",
-      lang: "tr",
-      captions: true,
-      music: true,
-      sfx: true,
-      youtube: { url: "https://youtu.be/dQw4w9WgXcQ", count: 4, minSec: 20, maxSec: 60, transcribe: false, rights: true },
-    });
-    expect(router.push).toHaveBeenCalledWith("/videos/analiz");
-  });
-
-  it("PR 63 incelemesi: art arda iki gönderim tek bölüm açar", async () => {
-    const bodies = mockApi();
-    renderIn(<YoutubeForm />);
-    await act(async () => { fireEvent.submit(document.querySelector("form")!); fireEvent.submit(document.querySelector("form")!); });
-    expect(bodies).toHaveLength(1);
-  });
-
-  it("sunucu hatası gösterilir; ağ düşerse genel hata", async () => {
-    let reply: () => Response | Promise<Response> = () => json({ error: "Geçerli bir YouTube video adresi değil: x" }, 400);
-    mockApi(() => reply());
-    renderIn(<YoutubeForm />);
-    await submit();
-    expect(screen.getByText("Geçerli bir YouTube video adresi değil: x")).toBeTruthy();
-    reply = () => json({}, 500);
-    await submit();
-    expect(screen.getByText(tr("form.failed"))).toBeTruthy();
-    // JSON olmayan gövde (vekil sunucu sayfası) da genel hata.
-    reply = () => new Response("<html>", { status: 502 });
-    await submit();
-    expect(screen.getByText(tr("form.failed"))).toBeTruthy();
-    cleanup();
-    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new Error("ağ"))));
-    renderIn(<YoutubeForm />, "en");
-    await submit();
-    expect(screen.getByText(en("form.failed"))).toBeTruthy();
-    expect((document.querySelector("button.btn-primary") as HTMLButtonElement).disabled).toBe(false);
   });
 });

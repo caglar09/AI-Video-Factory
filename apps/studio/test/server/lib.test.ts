@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { WORK_KINDS_REGISTRY } from "@ys/core";
 import { errorKey } from "../../src/lib/errors.ts";
 import { formatters, isLocale, localeFromHeader, translator, type MessageKey } from "../../src/lib/i18n.ts";
-import { statusLabel } from "../../src/lib/status.ts";
 import { VOICES } from "../../src/lib/voices.ts";
 
 describe("errorKey", () => {
@@ -32,22 +31,6 @@ describe("errorKey", () => {
   it("değişkenli mesajın parçalarını taşır; tanınmayanı undefined döner", () => {
     expect(errorKey("Seçim yapılmamış: c1, l2")).toEqual({ key: "err.missingSelection", vars: { items: "c1, l2" } });
     expect(errorKey("tamamen başka bir hata")).toBeUndefined();
-  });
-});
-
-describe("statusLabel", () => {
-  const t = translator("tr");
-  it("bitmiş, boşta ya da aşamasız durumda yalnız temel metin", () => {
-    expect(statusLabel(t, { status: "done", stage: "render" })).toBe("Tamamlandı");
-    expect(statusLabel(t, { status: "idle", stage: "voice" })).toBe("Beklemede");
-    expect(statusLabel(t, { status: "running" })).toBe("Çalışıyor");
-  });
-  it("bekleme onaylanacak kapıyı, diğerleri aşamayı söyler", () => {
-    expect(statusLabel(t, { status: "waiting", stage: "voice" })).toBe("Onay bekliyor · Konsept");
-    expect(statusLabel(t, { status: "waiting", stage: "cast" })).toBe("Onay bekliyor · Senaryo");
-    expect(statusLabel(t, { status: "waiting", stage: "render" })).toBe("Onay bekliyor · Önizleme");
-    expect(statusLabel(t, { status: "running", stage: "keyframes" })).toBe("Çalışıyor · Kareler");
-    expect(statusLabel(translator("en"), { status: "stalled", stage: "style" })).toBe("Stalled · Style");
   });
 });
 

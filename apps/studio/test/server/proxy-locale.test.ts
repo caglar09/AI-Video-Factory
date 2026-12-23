@@ -116,7 +116,7 @@ describe("locale", () => {
     req.cookie = "tr";
     const { locale, t, fmt } = await getI18n();
     expect(locale).toBe("tr");
-    expect(t("nav.episodes")).toBe("Videolar");
+    expect(t("common.nav.library")).toBe("Kütüphane");
     expect(fmt.number(1234)).toBe("1.234");
   });
 });

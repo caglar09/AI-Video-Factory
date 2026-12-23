@@ -252,7 +252,7 @@ describe("3D model hâli", () => {
 describe("oyun varlığı hâli", () => {
   const game = (over: Partial<ResultData> = {}) => base({
     kind: "game-asset", sourceKind: "game-asset", thumbs: [], position: undefined, characters: [], title: "Altın",
-    game: { sheet: true, running: false, zip: ["item-1"], tiles: [{ id: "item-1", key: KEY, title: "Altın", media: "image", review: false }, { id: "t2", key: KEY, title: "İksir", media: "image", review: true }] }, ...over,
+    game: { sheet: true, preview: true, running: false, zip: ["item-1"], tiles: [{ id: "item-1", key: KEY, title: "Altın", media: "image", review: false }, { id: "t2", key: KEY, title: "İksir", media: "image", review: true }] }, ...over,
   });
 
   it("shows the item grid, a flag on items to check and the download menu", () => {
@@ -266,12 +266,13 @@ describe("oyun varlığı hâli", () => {
     const menu = within(screen.getByRole("menu"));
     expect(menu.getByRole("menuitem", { name: tr("result.game.sheet") }).getAttribute("href")).toBe("/api/projects/evliya/works/work-1/atlas/sheet");
     expect(menu.getByRole("menuitem", { name: tr("result.game.engine") }).getAttribute("download")).toBe("manifest.json");
+    expect(menu.getByRole("menuitem", { name: tr("gameAsset.downloadPreview") }).getAttribute("href")).toBe("/api/projects/evliya/works/work-1/atlas/preview");
     expect(menu.getByRole("menuitem", { name: tr("result.game.zip") }).getAttribute("href")).toBe("/api/gallery/zip?ids=item-1");
     expect(menu.getByRole("menuitem", { name: tr("result.game.this") }).getAttribute("href")).toBe(`/api/assets/${KEY}`);
   });
 
   it("offers only this picture without a sheet or a job", () => {
-    renderIn(<ResultView data={game({ work: undefined, game: { sheet: false, zip: [], running: false, tiles: [{ id: "item-1", key: KEY, title: "Altın", media: "image", review: false }, { id: "t2", key: KEY, title: "İksir", media: "image", review: true }] } })} now={NOW} ask={false} />);
+    renderIn(<ResultView data={game({ work: undefined, game: { sheet: false, preview: true, zip: [], running: false, tiles: [{ id: "item-1", key: KEY, title: "Altın", media: "image", review: false }, { id: "t2", key: KEY, title: "İksir", media: "image", review: true }] } })} now={NOW} ask={false} />);
     fireEvent.click(screen.getByRole("button", { name: tr("result.game.download") }));
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([tr("result.game.this")]);
     expect(screen.queryByRole("link", { name: new RegExp(tr("result.action.again")) })).toBeNull();
