@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AGY_BACKEND, CharacterIdentityCard, msg, resetRuntimeEnv, setRedactedSecrets, type MessageLocale, type OpenAiProviderConfig } from "@ys/core";
+import { AGY_BACKEND, CharacterIdentityCard, paperPosterRecipe, msg, resetRuntimeEnv, setRedactedSecrets, type MessageLocale, type OpenAiProviderConfig } from "@ys/core";
 import type { CostEntry, ProviderAdapter } from "@ys/media-gateway";
 import {
   addGalleryItem,
@@ -13,6 +13,7 @@ import {
   EpisodeRepo,
   ProjectRepo,
   saveAcpSettings,
+  saveCustomStyle,
   STYLE_SAMPLES_KEY,
   type EpisodeState,
 } from "@ys/pipeline/light";
@@ -323,6 +324,12 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       expect(photoCreated.isError).not.toBe(true);
       expect((photoCreated.structuredContent as { job: null }).job).toBeNull();
 
+      const own = await saveCustomStyle(store, paperPosterRecipe());
+      const customPhoto = await conn.client.callTool({ name: "work_create", arguments: { kind: "photo", projectId: project.id, prompt: "Sea", budgetUsd: 1, customStyleId: own.id } });
+      expect(customPhoto.isError).not.toBe(true);
+      const customId = (customPhoto.structuredContent as { workId: string }).workId;
+      expect((await projectRepo.getWork(project.id, customId))?.input.customStyleId).toBe(own.id);
+
       // 2. Character work with inline newCharacter creation
       const charCreated = await conn.client.callTool({
         name: "work_create",
@@ -574,6 +581,9 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
     });
     const conn = await connectTestClient(deps);
     try {
+      const own = await saveCustomStyle(store, paperPosterRecipe());
+      const custom = await conn.client.callTool({ name: "styles_list", arguments: { includeCustom: true } });
+      expect(custom.structuredContent).toMatchObject({ customStyles: [{ id: own.id, name: own.recipe.name }] });
       const stylesAll = await conn.client.callTool({ name: "styles_list", arguments: {} });
       expect((stylesAll.structuredContent as { total: number }).total).toBeGreaterThan(20);
 

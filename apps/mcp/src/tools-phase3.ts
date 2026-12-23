@@ -21,6 +21,7 @@ import {
   getInboxProject,
   INBOX_PROJECT_ID,
   liveLockForKey,
+  listCustomStyles,
   ProjectRepo,
   updateLinks,
   workStatus,
@@ -542,6 +543,7 @@ export function registerPhase3ToolsAndResources(
         aspectRatio: z.enum(["16:9", "9:16", "1:1"]).optional(),
         sizePreset: z.enum(["small", "medium", "large"]).optional(),
         stylePackId: z.string().optional(),
+        customStyleId: z.string().optional(),
         styleLock: z.boolean().optional(),
         improvePrompt: z.boolean().optional(),
         tier: z.enum(["economy", "standard", "premium"]).optional(),
@@ -861,11 +863,12 @@ export function registerPhase3ToolsAndResources(
   server.registerTool(
     "styles_list",
     {
-      description: "List all built-in styles with ids, localized names, properties, and any stored sample image keys (free).",
+      description: "List built-in styles and sample keys; includeCustom also lists saved own style ids (free).",
       inputSchema: {
         locale: z.enum(["en", "tr"]).optional(),
         hasSamples: z.boolean().optional(),
         figureOnly: z.boolean().optional(),
+        includeCustom: z.boolean().optional(),
       },
     },
     (args) =>
@@ -876,7 +879,8 @@ export function registerPhase3ToolsAndResources(
           if (args.figureOnly && !item.figure) return false;
           return true;
         });
-        return { styles: filtered, total: filtered.length };
+        const customStyles = args.includeCustom ? (await listCustomStyles(deps.store)).map(({ id, recipe }) => ({ id, name: recipe.name, palette: recipe.palette, realistic: Boolean(recipe.realistic) })) : undefined;
+        return { styles: filtered, total: filtered.length, ...(customStyles ? { customStyles } : {}) };
       }),
   );
 }

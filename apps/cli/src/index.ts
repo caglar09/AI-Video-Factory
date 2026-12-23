@@ -39,7 +39,7 @@ import {
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
 import { approveWorkCost, EpisodeRepo, episodeSpendLimits, withCliCancellation } from "@ys/pipeline/service";
-import { acquireLockForKey, applyCharacterWorkAction, characterWorkRunning, CharacterRepository, CharacterWorkModule, type CharacterWorkAction, createMediaRouting, GameAssetWorkModule, jobLog, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, reopenGameAssetItems, resolveEffectiveEnv, runWork, shakyCardWarning } from "@ys/pipeline/light";
+import { acquireLockForKey, applyCharacterWorkAction, characterWorkRunning, CharacterRepository, CharacterWorkModule, type CharacterWorkAction, createMediaRouting, listCustomStyles, GameAssetWorkModule, jobLog, loadDotenvInto, Model3dWorkModule, PhotoWorkModule, ProjectRepo, reopenGameAssetItems, resolveEffectiveEnv, runWork, shakyCardWarning } from "@ys/pipeline/light";
 import { createStoreFromEnv } from "@ys/storage";
 import { isLocalizedError, LocalizedError, msg } from "@ys/core/messages";
 import { bankCommand } from "./bank.ts";
@@ -78,8 +78,8 @@ Komutlar:
                                     Bu uygulamanın kendi skills/ klasörünü seçilen ajanların skill dizinine kurar (ücretsiz)
   plan   --cap <yetenek> [--ref yol]...  Para harcamadan router sıralamasını gösterir
   image  --prompt "..." [--ref yol]...
-  photo new <proje> --prompt "..." [--budget <USD>] [--dry-run] [--mode variations|batch] [--count 3] [--batch-prompt "..."]... [--character id] [--ref itemId]...
-  character list | create --name "..." --desc "..." | new <proje> --character <id> [--budget <USD>] [--slot id]... | run <proje> <iş>
+  photo new <proje> --prompt "..." [--budget <USD>] [--dry-run] [--mode variations|batch] [--count 3] [--batch-prompt "..."]... [--character id] [--ref itemId]... [--custom-style-id id]
+  character list | create --name "..." --desc "..." | new <proje> --character <id> [--budget <USD>] [--slot id]... [--custom-style-id id] | run <proje> <iş>
                                     --slot verilirse adım adım: iki ana resim adayı, sonra yalnız seçilen kutular, sonra onay
   character select <proje> <iş> --item <aday>       Ana resmi seçer (önden görünüm)
   character views <proje> <iş> --slot right --slot back...  Yalnız seçilen kutuları çizer
@@ -91,7 +91,7 @@ Komutlar:
   photo run <proje> <iş>              Stüdyo işi veya önceden oluşturulan fotoğraf işini sürdürür
   model3d new <proje> --prompt "..." [--style-pack <id>] [--approve]
   model3d run|approve <proje> <iş>    3D model işini sürdürür veya önizleme kapısını onaylar
-  game-asset new <proje> --asset-name "iksir" --style "piksel sanat" [--max-cost-usd 2] [--count 30] [--dry-run]
+  game-asset new <proje> --asset-name "iksir" --style "piksel sanat" | --custom-style-id id [--max-cost-usd 2] [--count 30] [--dry-run]
   game-asset run <proje> <iş> [--retry-item 0]  Oyun varlığı işini sürdürür; belirsiz öğeler yalnız açık seçilince denenir
   game-asset export <proje> <iş> [--output-dir atlas-klasörü]  Onaylı atlas dosyalarını yerel diske indirir
   video  --image yol --prompt "..." [--last yol] [--duration 5]
@@ -100,7 +100,7 @@ Komutlar:
   music  --prompt "..." [--duration 60]
   cost   [--episode id]             Maliyet defteri özeti
   version                           Çalışan sürüm
-  styles                            Hazır stiller
+  styles [--custom]                 Hazır veya kaydedilmiş kendi stillerin
   styles samples [stil...]         Yeni video formunun stil önizlemeleri: videolardan alınır, eksikler çizilir
                                     (Claude + kapı, stil başına ~$0.2–0.3; tamamlanmış stil atlanır)
   library [--backfill]              Kütüphanedeki karakterler; --backfill eski videolardan kimlik yazar (ücretsiz)
@@ -270,6 +270,8 @@ async function main(): Promise<void> {
       curate: { type: "boolean", default: false },
       line: { type: "string" },
       "style-pack": { type: "string" },
+      "custom-style-id": { type: "string" },
+      custom: { type: "boolean", default: false },
       series: { type: "string" },
       backfill: { type: "boolean", default: false },
       vertical: { type: "boolean", default: false },
@@ -409,6 +411,10 @@ async function main(): Promise<void> {
   }
 
   if (command === "styles") {
+    if (values.custom) {
+      for (const style of await listCustomStyles(createStoreFromEnv(process.env))) console.log(`${style.id} ${style.recipe.name}`);
+      return;
+    }
     for (const p of STYLE_PACKS) console.log(`${p.id.padEnd(18)} ${p.name.tr} · ${p.lineStyle} · ${p.suits}`);
     return;
   }
@@ -660,6 +666,7 @@ async function main(): Promise<void> {
         aspectRatio: values.aspect,
         sizePreset: values.size,
         stylePackId: values["style-pack"],
+        customStyleId: values["custom-style-id"],
         styleLock: values["style-lock"],
         improvePrompt: values.improve,
         tier: values.tier,
@@ -722,6 +729,7 @@ async function main(): Promise<void> {
       description: values.desc ?? "",
       count: values.count ? Number(values.count) : undefined,
       styleLockId: values["style-lock-id"],
+      customStyleId: values["custom-style-id"],
       styleDescription: values.style,
       characterId: values.character,
       negativePrompt: values.negative ?? "",
@@ -805,7 +813,7 @@ async function main(): Promise<void> {
     const runCharacter = async (projectId: string, workId?: string) => {
       const state = workId ? await repo.getWork(projectId, workId) : null;
       if (workId && (!state || state.kind !== "character")) throw new Error(`Karakter işi bulunamadı: ${workId}`);
-      const input = state ? CharacterWorkInput.parse(state.input) : CharacterWorkInput.parse({ characterId: values.character, budgetUsd: values.budget ? positive("--budget", values.budget) : undefined, tier: values.tier, providerId: values.provider, ...(values.slot ? { slots: values.slot } : {}) });
+      const input = state ? CharacterWorkInput.parse(state.input) : CharacterWorkInput.parse({ characterId: values.character, customStyleId: values["custom-style-id"], budgetUsd: values.budget ? positive("--budget", values.budget) : undefined, tier: values.tier, providerId: values.provider, ...(values.slot ? { slots: values.slot } : {}) });
       // Denetim ile iş kilidi ayrı adımlardı: aynı anda verilen iki komut ikisi de denetimi geçebiliyordu. Karakter başına
       // bir çalıştırma kilidi önce alınır, iş bitince (hata olsa da) bırakılır. Stüdyo/MCP'nin `job-start.lock` dosyası kullanılmaz.
       const characterId = input.characterId;

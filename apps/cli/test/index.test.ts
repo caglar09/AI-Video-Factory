@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { CharacterIdentityCard, resetRuntimeEnv, setRedactedSecrets, STYLE_PACKS } from "@ys/core";
+import { CharacterIdentityCard, paperPosterRecipe, resetRuntimeEnv, setRedactedSecrets, STYLE_PACKS } from "@ys/core";
 import type { CostEntry, GenerationRequest, ProviderAdapter, RunOptions } from "@ys/media-gateway";
-import { acquireLockForKey, CharacterRepository, listGallery, loadLessons, patchLocalSecrets, ProjectRepo, saveConfigSettings, saveLessons } from "@ys/pipeline/light";
+import { acquireLockForKey, CharacterRepository, listGallery, loadLessons, patchLocalSecrets, ProjectRepo, saveConfigSettings, saveCustomStyle, saveLessons } from "@ys/pipeline/light";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 
 /**
@@ -543,6 +543,17 @@ describe("üretim komutları", () => {
     const resumed = await cli("photo", "run", project.id, work.id);
     expect(resumed.code).toBe(0);
     expect(lastGateway().generated[0]![0].prompt).toBe("İkinci");
+  });
+
+  it("lists saved styles and passes their id into photo work", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const style = await saveCustomStyle(store, paperPosterRecipe());
+    const project = await new ProjectRepo(store).create("Own style");
+    const listed = await cli("styles", "--custom");
+    expect(listed.out).toContain(style.id);
+    const result = await cli("photo", "new", project.id, "--prompt", "A kite", "--custom-style-id", style.id, "--budget", "1");
+    expect(result.code).toBe(0);
+    expect(lastGateway().generated[0]![0].prompt).toContain(style.recipe.promptPrefix);
   });
 
   it("photo reports invalid commands, missing IDs and unknown stored work", async () => {
