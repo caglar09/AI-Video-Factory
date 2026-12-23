@@ -6,7 +6,7 @@ import { formatText, isLocalizedError, WORK_KINDS_BY_ID } from "@ys/core";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
 import { GATES, STAGES, type EpisodeState } from "../src/state.ts";
 import { summarizeEpisode } from "../src/summaries.ts";
-import { addGalleryItem, deleteGalleryItem, deleteProject, getInboxProject, isAutoVideoProject, listGallery, migrateEpisodes, projectDeleteImpact, projectOverview, ProjectRepo, projectPrefixes, projectSummaries, queryGallery, referenceGallery, runWork, updateGalleryItem, workStatus, type WorkState } from "../src/works.ts";
+import { addGalleryItem, deleteGalleryItem, deleteProject, getInboxProject, isAutoVideoProject, listGallery, migrateEpisodes, projectDeleteImpact, projectOverview, ProjectRepo, projectPrefixes, projectSummaries, queryGallery, referenceGallery, renameGalleryItem, GALLERY_TITLE_MAX, runWork, updateGalleryItem, workStatus, type WorkState } from "../src/works.ts";
 import { updateLinks } from "../src/members.ts";
 
 class FakeStore {
@@ -436,6 +436,14 @@ describe("gallery helpers", () => {
     expect((await queryGallery(s, { projectId: "p2" })).total).toBe(0);
     await expect(deleteGalleryItem(s, "invalid")).rejects.toSatisfy(isLocalizedError);
     await expect(updateGalleryItem(s, { ...third, title: "Missing" })).rejects.toSatisfy(isLocalizedError);
+    // Ad verme: kırpılır, boş ad ve olmayan, bozuk ya da geçersiz kimlikli kayıt yerelleştirilmiş hatadır.
+    expect(await renameGalleryItem(s, second.id, `  ${"a".repeat(200)} `)).toMatchObject({ id: second.id, title: "a".repeat(GALLERY_TITLE_MAX) });
+    await expect(renameGalleryItem(s, second.id, "  ")).rejects.toMatchObject({ text: { key: "err.gallery.titleEmpty" } });
+    await expect(renameGalleryItem(s, "kotu", "x")).rejects.toMatchObject({ text: { key: "err.gallery.notFound" } });
+    await expect(renameGalleryItem(s, third.id, "x")).rejects.toMatchObject({ text: { key: "err.gallery.notFound" } });
+    const broken = globalThis.crypto.randomUUID();
+    await s.put(`gallery/items/${broken}.json`, new TextEncoder().encode("{"));
+    await expect(renameGalleryItem(s, broken, "x")).rejects.toMatchObject({ text: { key: "err.gallery.notFound" } });
 
     s.failItemRead = `gallery/items/${first.id}.json`;
     expect(await queryGallery(s, { characterId: "c1" })).toMatchObject({ total: 1, items: [] });

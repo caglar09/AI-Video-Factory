@@ -15,12 +15,12 @@ The UI is Turkish or English. The switch is in the header (cookie `ys-lang`). La
 
 | URL | What it is |
 |---|---|
-| `/` | Dashboard: running, waiting-for-approval, failed items, monthly spend |
+| `/` | **Studio**: tool rail (Video, Photo, Character, Game asset, 3D model). With no jobs yet it shows five examples and three "I already have a video" shortcuts; otherwise the job feed (newest 60 cards; filters All, Running, Waiting for approval, Done; a project picker above it). `/?tool=photo` opens the photo panel beside the feed (`&project=<id>` preselects a project); a started photo adds a card to the feed without leaving the page and the card turns into the picture when done. Each card has one main button (Stop, Resume, Retry, Read the script, Use in a video, Open video) and *More actions* (Download, Link to project, Remove from project, Make something like this, Rename, Delete). A card for a priced call waiting for spending approval shows the approval card. The other tools still open their old forms |
 | `/videos` | **Videos** list: search, status, series, style, sort, work queue, 20 per page |
 | `/episodes/<id>` | One video. Tabs: Overview, Script, Cast & concept, Shots, Cost & time, Activity (a YouTube analysis episode has *Analysis*) |
 | `/create` | All creation types |
 | `/create/video` | Video tabs: Video, Video from a topic, Short from your footage, From YouTube, Motion-graphics film (`?kind=footage`, `?kind=youtube`, `?kind=motion`) |
-| `/create/photo`, `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project) |
+| `/create/character`, `/create/game-asset`, `/create/model3d` | Media Studio forms (add `?project=<id>` to preselect a project). `/create/photo` now redirects to `/?tool=photo` |
 | `/projects`, `/projects/<id>`, `/projects/<id>/<tab>` | Projects; tabs Overview, Videos, Photos, Characters, Game assets, 3D models, Gallery |
 | `/projects/<id>/works/<workId>?detail=1` | One work: stages, live status, previews, approve/retry. Keep `?detail=1`: without it the address opens what the work made (its video, character or first output), or the job in `/jobs` when there is no output yet |
 | `/jobs` | **Jobs**: every job in one list with plain status; filters: All, Running, Waiting for approval, Error or stalled, Draft, Completed (a draft is not started, left half done, or an orphan whose video was deleted). Pick one to see what it did and open its log. Video jobs show no event list there: their log is the video's **Activity** tab. Lists over 200 jobs show the first 200 of the chosen filter. Failed, stopped and draft jobs have a checkbox: tick some (or *Select everything that can be deleted*) and *Delete selected* removes them in one go; a job's detail also has *Delete job*. Running, awaiting-approval and done jobs cannot be bulk-deleted |

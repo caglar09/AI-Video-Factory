@@ -2,9 +2,30 @@
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActiveJobs } from "../../src/app/active-jobs.tsx";
+import { MainFrame } from "../../src/app/main-frame.tsx";
 import { json, renderIn, tr } from "./fixtures.tsx";
 
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+const nav = vi.hoisted(() => ({ path: null as string | null }));
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<object>()), usePathname: () => nav.path }));
+
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); nav.path = null; });
+
+describe("Stüdyo sayfası", () => {
+  it("Stüdyo'da süren iş şeridi çizilmez ve yoklamaz; gövde kenardan kenara açılır", async () => {
+    nav.path = "/";
+    const api = vi.fn(async () => json({ jobs: [{ episodeId: "ep1", label: "job.render", startedAt: "2026-01-01T00:00:00Z" }] }));
+    vi.stubGlobal("fetch", api);
+    renderIn(<MainFrame><ActiveJobs /></MainFrame>);
+    await act(async () => {});
+    expect(api).not.toHaveBeenCalled();
+    expect(screen.queryByText("ep1")).toBeNull();
+    expect(screen.getByRole("main").className).toBe("focus:outline-none");
+    cleanup();
+    nav.path = "/projects";
+    renderIn(<MainFrame><p>Sayfa</p></MainFrame>);
+    expect(screen.getByRole("main").className).toContain("max-w-screen-2xl");
+  });
+});
 
 describe("ActiveJobs", () => {
   it("lists running jobs, cancels one and hides itself when none run", async () => {

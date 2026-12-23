@@ -36,6 +36,10 @@ export interface HubItem {
   /** Hatanın kısa, seçili dildeki özeti. */
   error?: string;
   at: string;
+  /** Kaydın açıldığı an (Stüdyo akışı en yeniyi önce gösterir). */
+  createdAt?: string;
+  /** Video işlerinde bölüm kimliği: durdurma ve tekrar deneme bölümün işine gider. */
+  episodeId?: string;
   /** İşin kendi sayfası (video için bölüm, diğerleri için iş sayfası). */
   href: string;
   /** Günlüğün tamamının olduğu sayfa. */

@@ -118,3 +118,37 @@ export function useWorkPoll<TJob extends PollJob>({
 
   return { polling, loadFailed, startPolling };
 }
+
+/** Stüdyo yoklaması (§8.3): süren iş varken 2,5 sn, yokken 15 sn; sekme gizliyken durur, görünür olunca hemen yoklar. */
+export const POLL_ACTIVE_MS = 2500;
+export const POLL_IDLE_MS = 15_000;
+
+/**
+ * Görünür sekmede `load`'u aralıkla çağırır. Bir istek bitmeden ikincisi başlamaz; `active` süren iş olup olmadığını söyler.
+ * `key` değişince (proje ya da süzgeç) hemen yeniden yoklar.
+ */
+export function useVisiblePoll(load: (signal: AbortSignal) => Promise<void>, active: boolean, key: string) {
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useEffect(() => {
+    let inFlight: AbortController | undefined;
+    const run = async () => {
+      if (document.hidden || inFlight) return;
+      const controller = new AbortController();
+      inFlight = controller;
+      try {
+        await loadRef.current(controller.signal);
+      } finally {
+        inFlight = undefined;
+      }
+    };
+    const timer = setInterval(() => void run(), active ? POLL_ACTIVE_MS : POLL_IDLE_MS);
+    const onVisible = () => { if (!document.hidden) void run(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      inFlight?.abort();
+    };
+  }, [active, key]);
+}

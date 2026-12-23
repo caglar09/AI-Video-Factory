@@ -117,6 +117,6 @@ describe("shared work shells", () => {
     const { default: ProjectWorkPage } = await import("../../src/app/projects/[id]/works/[workId]/page.tsx");
     const html = renderToStaticMarkup(await ProjectWorkPage({ params: Promise.resolve({ id: "p1", workId: "w1" }) }));
     expect(html).toContain("modelPicker.used");
-    expect(html).toContain("/create/photo?project=p1&amp;fromWork=w1");
+    expect(html).toContain("/?tool=photo&amp;project=p1&amp;fromWork=w1");
   });
 });

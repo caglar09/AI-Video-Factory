@@ -3,14 +3,23 @@ import { apiError, errorResponse, readJson } from "../../../../lib/api";
 import { deleteHubItems, loadJobsHubCached } from "../../../../lib/jobs-hub";
 import { HUB_DELETE_MAX, HUB_FILTERS, HUB_LIMIT, HUB_LIMIT_MAX, type HubDeleteTarget, type HubFilter } from "../../../../lib/jobs-hub-types";
 import { getI18n } from "../../../../lib/locale";
+import { loadStudioFeed } from "../../../../lib/studio-feed";
+import { FEED_FILTERS } from "../../../../lib/studio-feed-types";
 
 export const dynamic = "force-dynamic";
 
-/** İşler sayfası ve üst çubuk göstergesi için bütün işlerin durum özeti (`?summary=1` yalnız sayaçları verir). */
+/**
+ * İşler sayfası ve üst çubuk göstergesi için bütün işlerin durum özeti (`?summary=1` yalnız sayaçları verir).
+ * `?feed=1` Stüdyo akışıdır (02): en yeni kartlar, `filter=all|running|waiting|done`, `project=<id>|projesiz`.
+ */
 export async function GET(req: Request) {
   try {
     const { locale } = await getI18n();
     const params = new URL(req.url).searchParams;
+    if (params.get("feed") === "1") {
+      const filter = FEED_FILTERS.find((f) => f === params.get("filter")) ?? "all";
+      return Response.json(await loadStudioFeed(locale, { filter, project: params.get("project") || undefined }));
+    }
     const filter = HUB_FILTERS.find((f) => f === params.get("filter")) ?? ("all" as HubFilter);
     const asked = Number(params.get("limit"));
     const limit = Number.isInteger(asked) && asked > 0 ? Math.min(asked, HUB_LIMIT_MAX) : HUB_LIMIT;
@@ -22,10 +31,10 @@ export async function GET(req: Request) {
   }
 }
 
-/** Seçilen işleri toplu siler (`{ items: [{ id, projectId? }] }`). Yanıt her iş için sonucu verir. */
+/** Seçilen işleri toplu siler (`{ items: [{ id, projectId? }], done? }`; `done` Stüdyo kartının tek silmesidir, bitenleri de siler). Yanıt her iş için sonucu verir. */
 export async function DELETE(req: Request) {
   try {
-    const body = await readJson<{ items?: unknown }>(req);
+    const body = await readJson<{ items?: unknown; done?: unknown }>(req);
     const items = Array.isArray(body.items) ? body.items : [];
     const targets: HubDeleteTarget[] = [];
     for (const raw of items) {
@@ -37,7 +46,7 @@ export async function DELETE(req: Request) {
     }
     if (!targets.length || targets.length > HUB_DELETE_MAX) return apiError(req, msg("api.badJson"), 400);
     const { locale } = await getI18n();
-    return Response.json({ results: await deleteHubItems(locale, targets) });
+    return Response.json({ results: await deleteHubItems(locale, targets, { done: body.done === true }) });
   } catch (error) {
     return errorResponse(req, error, isLocalizedError(error) ? 400 : 500);
   }

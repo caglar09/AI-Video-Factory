@@ -23,7 +23,7 @@ const ref = (n: number, title?: string): RefItem => ({ id: ID(n), image: blob(n)
 
 describe("AracPaneli", () => {
   it("başlık, alanlar, altta ana düğme, not ve tutar; Enter göndermez, yalnız düğme gönderir", () => {
-    const onSubmit = vi.fn();
+    const onSubmit = vi.fn(async () => {});
     renderIn(<AracPaneli title="Fotoğraf üret" submitLabel="Fotoğrafı üret" note="Önce tarifi iyileştirir" cost={{ usd: null, priceKnown: false, unknownProviders: ["OmniRoute"] }} onSubmit={onSubmit}><label>Ne görünsün?<input /></label></AracPaneli>);
     const panel = screen.getByRole("region", { name: "Fotoğraf üret" });
     expect(panel.dataset.part).toBe("arac-paneli");
@@ -40,16 +40,16 @@ describe("AracPaneli", () => {
   });
 
   it("gönderim sırasında alanlar ve düğme kilitli; kapalı düğmenin nedeni yazılı", () => {
-    const { rerender } = renderIn(<AracPaneli title="Video yap" submitLabel="Senaryoyu yaz" busy onSubmit={vi.fn()}><input aria-label="Konu" /></AracPaneli>);
+    const { rerender } = renderIn(<AracPaneli title="Video yap" submitLabel="Senaryoyu yaz" busy onSubmit={vi.fn(async () => {})}><input aria-label="Konu" /></AracPaneli>);
     expect(screen.getByRole("region").getAttribute("aria-busy")).toBe("true");
     expect((screen.getByRole("group") as HTMLFieldSetElement).disabled).toBe(true);
     const submit = screen.getByRole("button", { name: "Senaryoyu yaz" }) as HTMLButtonElement;
     expect([submit.disabled, submit.getAttribute("aria-busy")]).toEqual([true, "true"]);
-    rerender(<AracPaneli title="Video yap" submitLabel="Senaryoyu yaz" disabled blocked="Evliya'nın ana resmi çiziliyor" onSubmit={vi.fn()}><input aria-label="Konu" /></AracPaneli>);
+    rerender(<AracPaneli title="Video yap" submitLabel="Senaryoyu yaz" disabled blocked="Evliya'nın ana resmi çiziliyor" onSubmit={vi.fn(async () => {})}><input aria-label="Konu" /></AracPaneli>);
     expect(screen.getByRole("region").getAttribute("aria-busy")).toBeNull();
     expect((screen.getByRole("button", { name: "Senaryoyu yaz" }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText("Evliya'nın ana resmi çiziliyor")).toBeTruthy();
-    rerender(<AracPaneli title="Video yap" submitLabel="Senaryoyu yaz" blocked="Gizli" onSubmit={vi.fn()}><input aria-label="Konu" /></AracPaneli>);
+    rerender(<AracPaneli title="Video yap" submitLabel="Senaryoyu yaz" blocked="Gizli" onSubmit={vi.fn(async () => {})}><input aria-label="Konu" /></AracPaneli>);
     expect(screen.queryByText("Gizli")).toBeNull();
   });
 
@@ -57,7 +57,7 @@ describe("AracPaneli", () => {
     const onAction = vi.fn();
     const onReload = vi.fn();
     const onClose = vi.fn();
-    renderIn(<AracPaneli title="Fotoğraf üret" submitLabel="Fotoğrafı üret" failure={{ sentence: "fal servisine bağlanılamadı", action: "retry" }} onFailureAction={onAction} staleDraft={{ onReload }} onClose={onClose} onSubmit={vi.fn()}><input aria-label="Tarif" /></AracPaneli>);
+    renderIn(<AracPaneli title="Fotoğraf üret" submitLabel="Fotoğrafı üret" failure={{ sentence: "fal servisine bağlanılamadı", action: "retry" }} onFailureAction={onAction} staleDraft={{ onReload }} onClose={onClose} onSubmit={vi.fn(async () => {})}><input aria-label="Tarif" /></AracPaneli>);
     expect(screen.getByRole("alert").textContent).toContain("fal servisine bağlanılamadı");
     fireEvent.click(screen.getByRole("button", { name: "Tekrar dene" }));
     expect(onAction).toHaveBeenCalledWith("retry");
@@ -91,17 +91,17 @@ describe("AracPaneli", () => {
   });
 
   it("eylemi verilmeyen hata düğmesiz görünür; Bağlantılar bağlantısı kalır; taslak saklanamıyorsa söylenir", () => {
-    const { rerender } = renderIn(<AracPaneli title="Fotoğraf üret" submitLabel="Fotoğrafı üret" draftUnsaved failure={{ sentence: "Bir şey ters gitti", action: "retry" }} onSubmit={vi.fn()}><span /></AracPaneli>);
+    const { rerender } = renderIn(<AracPaneli title="Fotoğraf üret" submitLabel="Fotoğrafı üret" draftUnsaved failure={{ sentence: "Bir şey ters gitti", action: "retry" }} onSubmit={vi.fn(async () => {})}><span /></AracPaneli>);
     expect(screen.getByRole("alert").textContent).toBe("Bir şey ters gitti");
     expect(screen.queryByRole("button", { name: "Tekrar dene" })).toBeNull();
     expect(screen.getByText(/Taslak bu tarayıcıda saklanamıyor/)).toBeTruthy();
-    rerender(<AracPaneli title="Fotoğraf üret" submitLabel="Fotoğrafı üret" failure={{ sentence: "Anahtar yok", action: "connections" }} onSubmit={vi.fn()}><span /></AracPaneli>);
+    rerender(<AracPaneli title="Fotoğraf üret" submitLabel="Fotoğrafı üret" failure={{ sentence: "Anahtar yok", action: "connections" }} onSubmit={vi.fn(async () => {})}><span /></AracPaneli>);
     expect(within(screen.getByRole("alert")).getByRole("link")).toBeTruthy();
     expect(screen.queryByText(/Taslak bu tarayıcıda saklanamıyor/)).toBeNull();
   });
 
   it("İngilizce metinler", () => {
-    renderIn(<AracPaneli title="Make a photo" submitLabel="Make the photo" staleDraft={{ onReload: vi.fn() }} onClose={vi.fn()} onSubmit={vi.fn()}><span /></AracPaneli>, "en");
+    renderIn(<AracPaneli title="Make a photo" submitLabel="Make the photo" staleDraft={{ onReload: vi.fn() }} onClose={vi.fn()} onSubmit={vi.fn(async () => {})}><span /></AracPaneli>, "en");
     expect(screen.getByRole("button", { name: "Bring that one here" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Close the panel" })).toBeTruthy();
   });

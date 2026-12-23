@@ -39,6 +39,8 @@ it("keeps every configured legacy redirect temporary and single-step", async () 
     "/tools": "/create",
     "/tools/model3d/:projectId/:workId": "/projects/:projectId/works/:workId?detail=1",
     "/tools/:kind": "/create/:kind",
+    "/create/photo": "/?tool=photo",
+    "/tools/photo": "/?tool=photo",
     "/episodes/new": "/?tool=video",
     "/projects/:id/videos": "/projects/:id?kind=video",
     "/projects/:id/photos": "/projects/:id?kind=photo",

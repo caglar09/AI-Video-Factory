@@ -3,6 +3,7 @@ import "server-only";
 import { attemptsKey, isWorkMember, readMembers, readAttempts, safeLogActivity, CHARACTER_BANK_ID, CharacterRepository, INBOX_PROJECT_ID, isShownProject, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
 import { errorText, formatText } from "@ys/core/messages";
 import { deleteEpisodeById, deleteWorkById } from "@ys/pipeline/service";
+import type { EpisodeSummary, WorkState } from "@ys/pipeline/light";
 import { HUB_DELETABLE, HUB_GROUPS, HUB_LIMIT, type HubDeleteResult, type HubDeleteTarget, type DraftReason, type HubData, type HubFilter, type HubItem } from "./jobs-hub-types";
 import { translator, type Locale } from "./i18n";
 import { collectRunningAndLocked, workTitle } from "./projects";
@@ -12,6 +13,12 @@ import { cardState } from "./card-state";
 import { explainStoredFailure } from "./work-failure";
 
 const ACTIVITY_TAIL = 12;
+
+/** Taramadaki kart: oluşturulma anı her kartta vardır (Stüdyo akışı onunla sıralar). */
+export type ScanItem = HubItem & { createdAt: string; cardState: NonNullable<HubItem["cardState"]> };
+
+/** Listedeki bir kartın kaynağı: iş kaydı, bağlı ya da tek başına video özeti. */
+export interface HubSource { work?: WorkState; episode?: EpisodeSummary }
 
 const rank = (status: WorkStatusId): number => ({ running: 0, error: 1, stalled: 1, waiting: 2, draft: 3, done: 4 })[status];
 
@@ -29,7 +36,9 @@ async function collectHub(locale: Locale, now: number) {
 
   const visibleProjects = projects.filter((project, index) => isShownProject(project, worksByProject[index]!));
   const memberships = await Promise.all(visibleProjects.map(async (project) => ({ project, members: await readMembers(storage, project.id) })));
-  const items: HubItem[] = [];
+  const items: ScanItem[] = [];
+  // Stüdyo akışı kartı zenginleştirirken kaydın kendisine bakar (çıktı, ilerleme, tutar sorusu); liste cevabına girmez.
+  const sources = new Map<string, HubSource>();
   const linked = new Set<string>();
   for (const [index, project] of projects.entries()) {
     for (const work of worksByProject[index]!) {
@@ -45,6 +54,7 @@ async function collectHub(locale: Locale, now: number) {
       const draftReason: DraftReason | undefined = (episode ?? work).stoppedAt ? "abandoned" : info.status !== "draft" ? undefined
         : episodeId && !episode ? "videoMissing"
           : Object.keys(episode?.done ?? work.done).length ? "abandoned" : "notStarted";
+      sources.set(`${project.id}/${work.id}`, { work, ...(episode ? { episode } : {}) });
       items.push({
         id: work.id,
         kind: work.kind,
@@ -60,6 +70,8 @@ async function collectHub(locale: Locale, now: number) {
         ...(draftReason ? { draftReason } : {}),
         ...(failureView ?? {}),
         at: work.heartbeatAt ?? work.lastError?.at ?? work.createdAt,
+        createdAt: work.createdAt,
+        ...(episodeId ? { episodeId } : {}),
         href: episode ? videoHref(episode.id) : workPage,
         logHref: episode ? videoHref(episode.id, "activity") : workPage,
         activity: safeLogActivity((work.activity ?? []).slice(-ACTIVITY_TAIL)),
@@ -72,9 +84,11 @@ async function collectHub(locale: Locale, now: number) {
     const status: WorkStatusId = episode.stoppedAt || info.status === "idle" ? "draft" : info.status;
     const card = cardState(episode, status);
     const failureView = card === "error" && episode.lastError ? await failureOf(storage, episode, episode.lastError, locale) : undefined;
+    sources.set(`/${episode.id}`, { episode });
     items.push({
       id: episode.id,
       kind: "video",
+      episodeId: episode.id,
       status,
       cardState: card,
       projectIds: [],
@@ -84,6 +98,7 @@ async function collectHub(locale: Locale, now: number) {
       ...(status === "draft" ? { draftReason: Object.keys(episode.done).length ? "abandoned" as const : "notStarted" as const } : {}),
       ...(failureView ?? {}),
       at: episode.heartbeatAt ?? episode.createdAt,
+      createdAt: episode.createdAt,
       href: videoHref(episode.id),
       logHref: videoHref(episode.id, "activity"),
       activity: [],
@@ -94,10 +109,10 @@ async function collectHub(locale: Locale, now: number) {
   // Kullanıcının kendi iptal ettiği çizim hata sayılmaz.
   if (bank && !bank.cancelled && (bank.status === "running" || bank.status === "error")) {
     const failed = bank.status === "error";
-    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", cardState: failed ? "error" : "running", title: translator(locale)((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at: bank.endedAt ?? new Date(now).toISOString(), href: failed ? bankJobHref(bank.bankForm) : "/characters?new=1&kind=video", ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: [] });
+    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", cardState: failed ? "error" : "running", title: translator(locale)((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at: bank.endedAt ?? new Date(now).toISOString(), createdAt: bank.startedAt, href: failed ? bankJobHref(bank.bankForm) : "/characters?new=1&kind=video", ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: [] });
   }
   items.sort((a, b) => rank(a.status) - rank(b.status) || b.at.localeCompare(a.at));
-  return { items, projects: visibleProjects.map(({ id, name }) => ({ id, name })) };
+  return { items, sources, projects: visibleProjects.map(({ id, name }) => ({ id, name })) };
 }
 
 interface HubQuery {
@@ -141,6 +156,11 @@ const withTimeout = <T>(promise: Promise<T>, ms: number): Promise<T> => new Prom
  * Süren tarama da paylaşılır; 2 sn tarama bittiğinde başlar (yavaş taramada hep eski kalmasın).
  */
 export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all", limit = HUB_LIMIT, query?: HubQuery): Promise<HubData> {
+  return applyFilter(await scanJobsCached(locale), filter, limit, query);
+}
+
+/** Bellekteki tam tarama (İşler, sayaç ve Stüdyo akışı aynı taramayı paylaşır). */
+export async function scanJobsCached(locale: Locale): Promise<Awaited<Scan>> {
   let entry = cache.get(locale);
   if (!entry || entry.until < Date.now()) {
     const fresh = { until: Number.POSITIVE_INFINITY, scan: collectHub(locale, Date.now()) };
@@ -149,7 +169,7 @@ export async function loadJobsHubCached(locale: Locale, filter: HubFilter = "all
     // Tarama biter bitmez süre başlar; hata olursa bellek atılır, bir sonraki istek yeniden dener.
     fresh.scan.then(() => { fresh.until = Date.now() + 2000; }, () => { cache.delete(locale); });
   }
-  return applyFilter(await withTimeout(entry.scan, HUB_SCAN_MS), filter, limit, query);
+  return withTimeout(entry.scan, HUB_SCAN_MS);
 }
 
 /** Yalnız testler için: bellekteki listeyi atar. */
@@ -158,11 +178,11 @@ export function resetJobsHubCache(): void {
 }
 
 /**
- * Seçilen işleri siler. Durum her işte yeniden okunur (liste eskimiş olabilir): yalnız hata, durmuş ve taslak işler
+ * Seçilen işleri siler (`done`: bitenler de). Durum her işte yeniden okunur (liste eskimiş olabilir): yalnız hata, durmuş ve taslak işler
  * silinir; çalışan, onay bekleyen ve biten iş reddedilir. Listede olmayan kimlik "bulunamadı" sayılır (silinmiş de olabilir). Bir işin hatası
  * diğerlerini durdurmaz; her iş için sonuç döner.
  */
-export async function deleteHubItems(locale: Locale, targets: readonly HubDeleteTarget[]): Promise<HubDeleteResult[]> {
+export async function deleteHubItems(locale: Locale, targets: readonly HubDeleteTarget[], { done = false }: { done?: boolean } = {}): Promise<HubDeleteResult[]> {
   const { items } = await collectHub(locale, Date.now());
   const byKey = new Map(items.map((item) => [`${item.projectId ?? ""}/${item.id}`, item]));
   const deps = { store: store(), repo: repo(), workDirOf, forgetJob, isBusy: episodeBusy, getJob };
@@ -170,7 +190,8 @@ export async function deleteHubItems(locale: Locale, targets: readonly HubDelete
   for (const target of targets) {
     const item = byKey.get(`${target.projectId ?? ""}/${target.id}`);
     if (!item) { results.push({ id: target.id, ok: false, title: target.id, error: translator(locale)("jobs.hub.delete.notFound") }); continue; }
-    if (!HUB_DELETABLE.includes(item.status)) { results.push({ id: target.id, ok: false, title: item.title, error: translator(locale)("jobs.hub.delete.notAllowed") }); continue; }
+    // Stüdyo kartının "Sil"i tek kartı ve onayla siler; biten iş de silinebilir (İşler'in toplu silmesi bitenleri seçtirmez).
+    if (!HUB_DELETABLE.includes(item.status) && !(done && item.status === "done")) { results.push({ id: target.id, ok: false, title: item.title, error: translator(locale)("jobs.hub.delete.notAllowed") }); continue; }
     try {
       // Karakter bankası çizimi bir bölüm ya da iş kaydı değil, yalnız Studio işidir: silmek listeden düşürmektir.
       if (!target.projectId && target.id === CHARACTER_BANK_ID) forgetJob(CHARACTER_BANK_ID);

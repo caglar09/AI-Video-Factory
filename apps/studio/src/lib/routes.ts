@@ -17,8 +17,15 @@ export function videoHref(id: string, tab?: string): string {
   return tab ? `${path}#${tab}` : path;
 }
 
-// Araç panelleri hazır olana kadar mevcut formlar açık kalır.
+/** Paneli Stüdyo'da hazır olan araçlar (F10 fotoğraf; F12 video, F13 kalanları ekler). */
+export const STUDIO_TOOLS: readonly string[] = ["photo"];
+
+// Paneli hazır araç Stüdyo'da açılır (`/?tool=photo`); kalanlar hazır olana kadar eski formlarda.
 export function toolHref(kind: string, query: Query = {}): string {
+  if (STUDIO_TOOLS.includes(kind)) {
+    const params = query instanceof URLSearchParams ? query : new URLSearchParams(Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== undefined));
+    return studioHref(new URLSearchParams([["tool", kind], ...params]));
+  }
   return withQuery(`/create/${encodeURIComponent(kind)}`, query);
 }
 

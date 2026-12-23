@@ -435,7 +435,7 @@ it("filters by project and gives each failure its own button and target", async 
     fireEvent.click(await screen.findByRole("button", { name: new RegExp(`Job ${id}`) }));
     return screen.getByRole("link", { name }).getAttribute("href");
   };
-  expect(await target("model", "Başka modelle dene")).toBe("/create/photo?project=p&fromWork=model");
+  expect(await target("model", "Başka modelle dene")).toBe("/?tool=photo&project=p&fromWork=model");
   expect(await target("video", "Tarifi değiştir")).toBe("/episodes/video");
   expect(await target("key", "Bağlantılarda düzelt")).toBe("/settings/connections");
   expect(await target("chain", "Görev modellerini aç")).toBe("/settings/models");

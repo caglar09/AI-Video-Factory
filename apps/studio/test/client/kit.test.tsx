@@ -516,6 +516,16 @@ describe("Menu", () => {
     key("Tab");
     expect(screen.queryByRole("menu")).toBeNull();
   });
+  it("indirme öğesi düz bağlantıdır, basınca menü kapanır; kapalı indirme düğme olarak durur", () => {
+    renderIn(<Menu items={[{ label: "İndir", href: "/api/assets/a.png", download: "" }, { label: "İndir kapalı", href: "/api/assets/b.png", download: "b.png", disabled: true }]} />);
+    fireEvent.click(button("Diğer işlemler"));
+    const link = screen.getByRole("menuitem", { name: "İndir" });
+    expect([link.tagName, link.getAttribute("href"), link.getAttribute("download")]).toEqual(["A", "/api/assets/a.png", ""]);
+    expect(screen.getByRole("menuitem", { name: "İndir kapalı" }).tagName).toBe("BUTTON");
+    link.addEventListener("click", (event) => event.preventDefault());
+    fireEvent.click(link);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
   it("seçince kapanır ve çalıştırır; kapalı öğe çalışmaz, bağlantı da kapatır", () => {
     const onSelect = vi.fn(), onDelete = vi.fn();
     renderIn(<Menu items={items(onSelect, onDelete)} label="Kart menüsü" />);

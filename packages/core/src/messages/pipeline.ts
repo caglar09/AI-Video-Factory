@@ -539,6 +539,7 @@ export const PIPELINE_MESSAGES = {
   "err.links.invalid": { tr: "Geçersiz bağlama isteği: hedefleri ve eklenecek ya da çıkarılacak projeyi verin", en: "Invalid link request: give the targets and the projects to add to or remove from" },
   "err.links.inbox": { tr: "“Projesiz üretimler”e bağlanmaz; üretimi projeden çıkarın", en: "Nothing can be linked to “No project”; remove the production from its project instead" },
   "err.gallery.notFound": { tr: "Galeri çıktısı bulunamadı: {id}", en: "Gallery output not found: {id}" },
+  "err.gallery.titleEmpty": { tr: "Ad boş olamaz.", en: "The name cannot be empty." },
   "err.gallery.indexUnavailable": { tr: "Galeri indeksi için atomik yazma bu depoda kullanılamıyor", en: "Atomic writes are unavailable for the gallery index store" },
   "err.gallery.indexBusy": { tr: "Galeri indeksi güncellenemedi; yeniden deneyin", en: "Could not update the gallery index; try again" },
   "err.work.stateMismatch": { tr: "Kaydedilmiş iş kimliği eşleşmiyor", en: "Persisted work identity does not match" },

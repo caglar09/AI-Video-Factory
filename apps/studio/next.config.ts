@@ -28,7 +28,7 @@ const config: NextConfig = {
   async redirects() {
     const temporary = (source: string, destination: string) => ({ source, destination, permanent: false });
     // Hedef ekranı hazır olmadığı için kapalı duranlar (plan §9.2) ve açacak fazlar:
-    //   /create/photo → F10 · /create/video → F12 · kalan /create/* ve /create → F13
+    //   /create/video → F12 · kalan /create/* ve /create → F13 (/create/photo F10'da açıldı)
     //   /episodes/<id> → /videos/<id>: F16 · /videos listesi → /library?kind=video: F24 · hepsini kalıcı (308) yapmak: F28
     const legacyListKeys = ["series", "q", "queue", "page"];
     return [
@@ -36,6 +36,8 @@ const config: NextConfig = {
         ...temporary("/", "/library?kind=video&view=productions"),
         has: [{ type: "query" as const, key }],
       })),
+      temporary("/create/photo", "/?tool=photo"),
+      temporary("/tools/photo", "/?tool=photo"),
       temporary("/tools", "/create"),
       temporary("/tools/model3d/:projectId/:workId", "/projects/:projectId/works/:workId?detail=1"),
       temporary("/tools/:kind", "/create/:kind"),
