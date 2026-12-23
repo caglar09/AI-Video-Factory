@@ -56,7 +56,8 @@ pnpm ys project delete <project> --mode keep|with-works   # mode required: ask t
 pnpm ys photo new <project> --prompt "…" [--budget 1] [--dry-run --mode variations|batch --count 3 --batch-prompt "…" --character id --ref itemId]
 pnpm ys photo run <project> <work>
 pnpm ys character list|create --name --desc|new <project> --character <id> [--budget 2] [--slot id]...|run <project> <work>
-pnpm ys character select|views|redraw|add-view|accept|approve <project> <work> [--item id] [--slot id]... [--note "…"] [--label "…" --desc "…"]   # stepped character work (see avf-media-studio-tools)
+pnpm ys character select|views|redraw|add-view|accept|approve <project> <work> [--item id] [--slot id]... [--note "…"] [--label "…" --desc "…"]   # stepped character work (see avf-media-studio-tools); accept also works while the work is drawing
+pnpm ys character edit <character-id> [--name "…"] [--desc "…"]   # rename / re-describe; drawn pictures stay
 pnpm ys game-asset new <project> --asset-name "…" --style "…" [--max-cost-usd 2] [--count 30 --dry-run]
 pnpm ys game-asset run <project> <work> [--retry-item 0]; pnpm ys game-asset export <project> <work> --output-dir dir
 pnpm ys model3d new <project> --prompt "…" [--style-pack id --approve]; model3d run|approve <project> <work>

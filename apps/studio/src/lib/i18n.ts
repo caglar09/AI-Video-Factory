@@ -14,6 +14,7 @@ import { toolsEn, toolsTr } from "./i18n/tools.ts";
 import { studioEn, studioTr } from "./i18n/studio.ts";
 import { videoStopsEn, videoStopsTr } from "./i18n/video-stops.ts";
 import { charactersEn, charactersTr } from "./i18n/characters.ts";
+import { characterBuildEn, characterBuildTr } from "./i18n/character-build.ts";
 import { libraryViewEn, libraryViewTr } from "./i18n/library-view.ts";
 import { resultEn, resultTr } from "./i18n/result.ts";
 import { projectsEn, projectsTr } from "./i18n/projects.ts";
@@ -36,7 +37,7 @@ const tr = {
   ...toolsTr,
   ...studioTr,
   ...videoStopsTr,
-  ...charactersTr,
+  ...charactersTr, ...characterBuildTr,
   ...libraryViewTr,
   ...resultTr,
   ...panelsTr,
@@ -1368,7 +1369,7 @@ const en: Record<MessageKey, string> = {
   ...toolsEn,
   ...studioEn,
   ...videoStopsEn,
-  ...charactersEn,
+  ...charactersEn, ...characterBuildEn,
   ...libraryViewEn,
   ...resultEn,
   ...panelsEn,
