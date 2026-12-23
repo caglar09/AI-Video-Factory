@@ -11,7 +11,7 @@ vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: str
 type Props = Record<string, unknown> & { act: (action: Record<string, unknown>) => Promise<boolean>; busy: boolean };
 /** Eski sekmelerin ve durak gövdelerinin sahteleri: hangi gövdenin hangi verilerle çizildiği okunur. */
 const stub = (name: string) => (props: Props) => (
-  <div data-body={name} data-busy={String(props.busy)} data-focus={JSON.stringify(props.focusScene ?? null)} data-issue={JSON.stringify((props.issueRequest as { issue?: unknown } | undefined)?.issue ?? null)}>
+  <div data-body={name} data-busy={String(props.busy)} data-focus={JSON.stringify(props.focusScene ?? null)} data-issue={JSON.stringify(props.issue ?? null)} data-done={String(props.doneHref)} data-project={String(props.projectId)}>
     <button type="button" onClick={() => void props.act({ type: "resume" })}>{`${name}:act`}</button>
     <button type="button" onClick={() => void props.act({ type: "approve-concept" })}>{`${name}:approve`}</button>
     {typeof props.onScene === "function" && <button type="button" onClick={() => (props.onScene as (id: string) => void)("s2")}>{`${name}:scene`}</button>}
@@ -23,7 +23,8 @@ vi.mock("../../src/app/videos/[id]/details", () => ({ Details: (p: Props) => stu
 vi.mock("../../src/app/videos/[id]/stop-status", () => ({
   StopStatus: ({ onSeeShots, detailsHref }: { onSeeShots: () => void; detailsHref: string }) => <button type="button" data-status={detailsHref} onClick={onSeeShots}>status</button>,
 }));
-vi.mock("../../src/app/episodes/[id]/steps", () => ({ ScriptTab: (p: Props) => stub("script-tab")(p), ConceptTab: (p: Props) => stub("concept-tab")(p), ShotsTab: (p: Props) => stub("shots-tab")(p) }));
+vi.mock("../../src/app/episodes/[id]/steps", () => ({ ScriptTab: (p: Props) => stub("script-tab")(p), ConceptTab: (p: Props) => stub("concept-tab")(p) }));
+vi.mock("../../src/app/videos/[id]/preview-stop", () => ({ PreviewStop: (p: Props) => stub("preview-stop")(p) }));
 vi.mock("../../src/app/episodes/[id]/overview", () => ({ OverviewTab: (p: Props) => stub("overview-tab")(p) }));
 vi.mock("../../src/app/episodes/[id]/youtube-report", () => ({ YoutubeTab: (p: Props) => stub("youtube-tab")(p) }));
 
@@ -122,7 +123,6 @@ describe("VideoShell: title and stops", () => {
 describe("VideoShell: stop bodies", () => {
   it.each([
     ["cast", "concept-tab", {}],
-    ["preview", "shots-tab", {}],
     ["done", "overview-tab", {}],
     ["edit", "script-tab", { footage: { sources: [] } }],
     ["script", "script-tab", { motion: {} }],
@@ -132,6 +132,18 @@ describe("VideoShell: stop bodies", () => {
     await show(stop, makeData(makeState({}, input as Partial<EpisodeState["input"]>)));
     expect(body()).toBe(name);
     expect(document.querySelector("section.card [data-body]")).toBeTruthy();
+  });
+
+  it("draws the preview stop with its own layout, the way to Done and the project", async () => {
+    mockApi(() => makeData(makeState()));
+    renderIn(<VideoShell id={ID} stop="preview" projectId="p1" />);
+    await act(async () => {});
+    await act(async () => {});
+    const drawn = document.querySelector("[data-body]")!;
+    expect(drawn.getAttribute("data-body")).toBe("preview-stop");
+    expect(document.querySelector("section.card [data-body]")).toBeNull();
+    expect(drawn.getAttribute("data-done")).toBe(`/videos/${ID}/done`);
+    expect(drawn.getAttribute("data-project")).toBe("p1");
   });
 
   it("asks for the stop's panel and waits for it", async () => {
@@ -171,7 +183,7 @@ describe("VideoShell: stop bodies", () => {
     await show("preview", makeData(makeState({}, { footage: { sources: [] } } as never)));
     expect(document.querySelector("[data-body]")!.getAttribute("data-issue")).toBe(JSON.stringify({ id: "q1", shotId: "s1-sh1" }));
     expect(sessionStorage.getItem(`ys.issue.${ID}`)).toBeNull();
-    await click(screen.getByRole("button", { name: "shots-tab:scene" }));
+    await click(screen.getByRole("button", { name: "preview-stop:scene" }));
     expect(nav.push).toHaveBeenLastCalledWith(`/videos/${ID}/edit?scene=s2`);
     cleanup();
     // Kayıt yoksa önizleme bulgu açmaz.

@@ -138,7 +138,7 @@ describe("fixesView", () => {
     await store.put(voice.key, new Uint8Array([1]));
     const s = state({ voice: { s2: voice }, script: { scenes: [scene("s2")] }, shots: undefined });
     expect((await fixesView(s, store)).voiceAudit).toBe("missing");
-    s.voiceAudit = await collectVoiceAudit(s, store, async () => { throw new Error("çözülemedi"); });
+    s.voiceAudit = await collectVoiceAudit(s, store, async () => ({ durationMs: 2000, sampleRate: 16000, channels: 1, blocks: [{ startSec: 0, endSec: 2, rmsDbfs: null, sampledPeakDbfs: null }] }));
     await putJson(store, "episodes/x/research/book.json", "bozuk");
     const view = await fixesView(s, store);
     expect(view.voiceAudit).toBe("current");

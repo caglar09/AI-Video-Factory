@@ -24,7 +24,7 @@ export function panelPayload(data: EpisodeResponse, panel: EpisodePanel): Episod
     // Footage kurgusu ve hareketli grafik filmi senaryo sekmesinde çizilir (22 Kas: bu alanlar gitmiyordu, sekme düz sahne listesine düşüyordu).
     script: ["script", "scriptNotes", "style", "voice", "pronunciations", "pronunciationOverrides", "pronunciationPlan", "narrationEdit", "voiceAudit", "footagePlan", "footageCuts", "footageScan", "footageCheck", "motionFilm", "motionLint"],
     concept: ["cast", "concept", "style", "assetChecks", "figurePreviews", "sideViews", "backgroundViews"],
-    shots: ["shots", "keyframes", "stills", "clips", "draftReview", "review", "style", "qa", "archives", "shotImages", "replans", "render", "short", "voiceAudit", "script", "cast", "vectorProps", "footageCuts", "footageScan"],
+    shots: ["shots", "keyframes", "stills", "clips", "draftReview", "review", "style", "qa", "archives", "shotImages", "replans", "render", "short", "voice", "voiceAudit", "script", "cast", "vectorProps", "footageCuts", "footageScan"],
     costs: [], activity: ["activity"], youtube: ["youtube"],
     // Ayrıntı ve log: aşamalar, maliyet, günlük ve künye (stil, ses, dersler, senaryo notları, tipografi).
     details: ["activity", "scriptNotes", "style", "voiceProviderId", "review", "render", "script"],
@@ -32,10 +32,9 @@ export function panelPayload(data: EpisodeResponse, panel: EpisodePanel): Episod
   for (const key of fields[panel]) if (key in s) Object.assign(base, { [key]: s[key] });
   // Koddan oynatma ayrı timeline ucunu kullanır; çekim tarifi kartlarda çizilmez.
   if (base.shots) base.shots = base.shots.map(({ vector: _vector, ...shot }) => shot);
-  if (panel === "overview") {
-    base.shots = base.shots?.slice(0, 1);
-    if (base.voice) base.voice = Object.fromEntries(Object.entries(base.voice).map(([id, voice]) => [id, { ...voice, words: [], text: undefined, spoken: undefined }]));
-  }
+  if (panel === "overview") base.shots = base.shots?.slice(0, 1);
+  // Kelime zamanları ağırdır; bu iki ekran sesin yalnız dosyasını ve süresini kullanır (Önizleme'de "Dinle").
+  if ((panel === "overview" || panel === "shots") && base.voice) base.voice = Object.fromEntries(Object.entries(base.voice).map(([id, voice]) => [id, { ...voice, words: [], text: undefined, spoken: undefined }]));
   const sceneShots = panel === "script" ? countBy(s.shots ?? []) : undefined;
   return { ...data, panel, state: base, ...(sceneShots ? { sceneShots } : {}), ...(s.render ? { hasVideo: true as const } : {}), library: panel === "concept" ? data.library : [], job: data.job ? { ...data.job, log: panel === "activity" || panel === "details" ? data.job.log : data.job.log.slice(-6) } : null };
 }

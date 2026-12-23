@@ -2,7 +2,7 @@
 import type { EpisodeState } from "@ys/pipeline/light";
 import { act as reactAct, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ScriptTab, ShotsTab } from "../../src/app/episodes/[id]/steps.tsx";
+import { ScriptTab } from "../../src/app/episodes/[id]/steps.tsx";
 import { frameFor, freshId, PLAN_LIMIT } from "../../src/app/episodes/[id]/footage-plan.tsx";
 import { tabsOf, TABS } from "../../src/app/episodes/[id]/parts.tsx";
 import { en, makeData, makeState, okAct, renderIn, tr } from "./fixtures.tsx";
@@ -202,14 +202,5 @@ describe("footage bölümü", () => {
     expect((screen.getAllByLabelText(en("footage.edit.from"))[0] as HTMLInputElement).value).toBe("1");
     fireEvent.click(screen.getByRole("button", { name: new RegExp(en("footage.plan.approve")) }));
     expect(act).toHaveBeenCalledWith({ type: "approve-script" });
-  });
-
-  it("çekimler sekmesi: kare taranmış görüntüden; yeniden çizim ve notla yeniden oluşturma yok", () => {
-    const shots = cuts.map((c) => ({ id: c.id, sceneId: c.beat, kind: "footage" as const, startMs: 0, endMs: 5200, description: c.why, imagePrompt: "", motionPrompt: "", camera: "static" as const }));
-    const extra = { id: "b9-sh1", sceneId: "b9", kind: "footage" as const, startMs: 5200, endMs: 6000, description: "kayıp", imagePrompt: "", motionPrompt: "", camera: "static" as const };
-    renderIn(<ShotsTab data={makeData(footageState({ footageCuts: cuts, shots: [...shots, extra] }))} busy={false} act={okAct()} />);
-    expect(screen.getByRole("img", { name: "b1-sh1" }).getAttribute("src")).toContain("fr/f1-3000.jpg");
-    expect(screen.queryByText(tr("prod.replanHint"))).toBeNull();
-    expect(screen.queryByText(tr("prod.pickFailed"), { exact: false })).toBeNull();
   });
 });
