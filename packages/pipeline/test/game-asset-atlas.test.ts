@@ -196,6 +196,8 @@ describe("game asset atlas packing", () => {
     expect(state.done).toMatchObject({ atlas: expect.any(String), export: expect.any(String) });
     expect(state.items!.map((item) => item.excluded ?? false)).toEqual([true, false]);
     expect(gateway.generate).toHaveBeenCalledTimes(3);
+    const seeds = (gateway.generate.mock.calls as unknown as [{ seed?: number }][]).map(([request]) => request.seed);
+    expect(seeds.map((seed) => seed === undefined)).toEqual([false, false, true]);
   });
 
   it("defaults to 2048 pages and rejects page sizes above 4096", () => {

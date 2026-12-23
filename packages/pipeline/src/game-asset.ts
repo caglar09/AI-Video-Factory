@@ -35,10 +35,12 @@ export async function runGameAssetItems(state: WorkState, deps: {
     await repo.saveWork(state);
     let result;
     try {
-      result = await deps.gateway.generate(deps.requests[item.index]!, {
+      const request = deps.requests[item.index]!;
+      // Yeniden çizimde tohum gönderilmez: aynı tohum aynı kusurlu resmi döndürür, ücreti yine alınır.
+      result = await deps.gateway.generate(item.redraw ? { ...request, seed: undefined } : request, {
         policy: { tier: "economy", useLocal: true }, episodeId: state.id, stage: "generate", refId: item.idempotencyKey,
         ...limits, fallbackProviderIds: input.fallbackProviderIds, noFallback: true, signal: deps.signal,
-        // Yeniden çizimde istek aynıdır: önbellekteki eski resim dönmesin.
+        // Yeniden çizimde istem aynıdır: önbellekteki eski resim dönmesin.
         ...(item.redraw ? { noCache: true } : {}),
       });
     } catch (error) {
