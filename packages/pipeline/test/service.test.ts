@@ -494,6 +494,7 @@ describe("@ys/pipeline/service edge cases", () => {
         "ep-footage",
         {
           script: { title: "F", logline: "L", scenes: [{ id: "s1", narration: "a" }] } as unknown as EpisodeState["script"],
+          done: { style: "t", story: "t", script: "t" },
         },
         { footage: { sources: [], narration: true, transcribe: true, texts: [] } },
       ),
@@ -527,12 +528,19 @@ describe("@ys/pipeline/service edge cases", () => {
     );
     expect(conceptRun.job).toEqual({ label: "job.produce", args: ["episode", "run", "ep-sel"] });
 
-    await repo.save(makeState("ep-noconcept", { script: { title: "S", logline: "L", scenes: [] } as unknown as EpisodeState["script"] }));
+    await repo.save(makeState("ep-noconcept", { script: { title: "S", logline: "L", scenes: [] } as unknown as EpisodeState["script"], done: { style: "t", story: "t", script: "t" } }));
     const noConcept = await approveEpisodeGate(
       { repo, isBusy: async () => false, startJob },
       { episodeId: "ep-noconcept", gate: "script" },
     );
     expect(noConcept.selected).toBeUndefined();
+
+    // Yarıda kalan yeniden yazma: eski metin onaylanmaz, kadro işi açılmaz.
+    await repo.save(makeState("ep-half", { script: { title: "S", logline: "L", scenes: [] } as unknown as EpisodeState["script"], done: { style: "t", story: "t" } }));
+    startJob.mockClear();
+    await expect(approveEpisodeGate({ repo, isBusy: async () => false, startJob }, { episodeId: "ep-half", gate: "script", startRun: true })).rejects.toThrow("henüz bitmedi");
+    expect((await repo.load("ep-half")).approvals).toBeUndefined();
+    expect(startJob).not.toHaveBeenCalled();
   });
 
   it("getEpisodeOutputs handles missing disk files and synthesizes packageText from state.package without short", async () => {

@@ -10,8 +10,11 @@ import type { MessageKey } from "./i18n";
 export type StopId = "script" | "cast" | "preview" | "done" | "edit" | "analysis" | "shorts";
 export type VideoKind = "topic" | "footage" | "film" | "youtube";
 export interface StopDef { id: StopId; stages: readonly Stage[]; gate?: Gate }
-/** done: geçilmiş; current: sırası gelen (sürüyor, onay ya da hata bekliyor); locked: henüz açılmaz. */
-export type StopState = "done" | "current" | "locked";
+/**
+ * done: geçilmiş; current: sırası gelen (sürüyor, onay ya da hata bekliyor); open: sırası gelmedi ama önceki video duruyor
+ * (müzik ya da efekt değişti, yenisi çıkana dek Bitti'de izlenir); locked: henüz açılmaz.
+ */
+export type StopState = "done" | "current" | "open" | "locked";
 export interface LiveStatus { status: RunStatus; stage?: Stage; cost?: true }
 
 const WRITE: readonly Stage[] = ["style", "story", "script"];
@@ -75,26 +78,34 @@ const gateOfStage = (stage: Stage): Gate => (stage === "render" ? "preview" : st
 
 /**
  * Sırası gelen durak. Süren, hata veren, takılan ya da tutar soran aşamanın durağı önce gelir; onay bekleyen bölümde
- * kapının durağı. Yoksa bitmemiş ilk aşamanın ya da onayı alınmamış kapının durağı; hepsi bittiyse son durak.
+ * kapının durağı. Yoksa bitmemiş ilk aşamanın ya da onayı alınmamış kapının durağı; hepsi bittiyse son durak. Bitmiş video
+ * onay kaydı olmasa da son duraktadır (kapılar sonradan eklendi): ardındaki aşama bitmiş kapı geçilmiş sayılır.
  */
 export function currentStop(state: Pick<EpisodeState, "input" | "done" | "approvals" | "shots" | "draftReview">, status?: LiveStatus): StopId {
   const stops = stopsOf(state);
+  const last = stops.at(-1)!;
   if (state.input.youtube) return state.done.review ? "shorts" : "analysis";
   if (status?.stage && (status.cost || ["running", "error", "stalled"].includes(status.status))) return stopOfStage(state, status.stage);
   if (status?.status === "waiting" && status.stage) {
     const gated = stops.find((stop) => stop.gate === gateOfStage(status.stage!));
     if (gated) return gated.id;
   }
-  for (const stop of stops) {
+  if (status?.status === "done") return last.id;
+  for (const [index, stop] of stops.entries()) {
     if (stop.stages.some((stage) => !state.done[stage])) return stop.id;
-    if (stop.gate && !approved(state as EpisodeState, stop.gate)) return stop.id;
+    // Kapıdan sonraki ilk aşama, sonraki durağın ilk aşamasıdır.
+    if (stop.gate && !state.done[stops[index + 1]!.stages[0]!] && !approved(state as EpisodeState, stop.gate)) return stop.id;
   }
-  return stops.at(-1)!.id;
+  return last.id;
 }
 
-/** Durağın hâli: geçilmiş ve sırası gelen açılır, ötesi kapalıdır. Türde olmayan durak kapalıdır. */
-export function stopStatus(state: Parameters<typeof currentStop>[0], stop: StopId, status?: LiveStatus): StopState {
+/**
+ * Durağın hâli: geçilmiş ve sırası gelen açılır, ötesi kapalıdır; videosu duran bölümde Bitti hep açılır. Türde olmayan durak
+ * kapalıdır. hasVideo: render kaydı panel yükünde olmayabilir, çatı cevaptaki `hasVideo`'yu verir.
+ */
+export function stopStatus(state: Parameters<typeof currentStop>[0] & { render?: unknown }, stop: StopId, status?: LiveStatus, hasVideo = Boolean(state.render)): StopState {
   const ids = stopsOf(state).map((s) => s.id);
   const at = ids.indexOf(stop), now = ids.indexOf(currentStop(state, status));
+  if (at > now && stop === "done" && hasVideo) return "open";
   return at < 0 || at > now ? "locked" : at === now ? "current" : "done";
 }

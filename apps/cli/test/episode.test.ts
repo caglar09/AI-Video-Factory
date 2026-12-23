@@ -548,7 +548,7 @@ describe("episode run, show, preview", () => {
 
 describe("episode approve ve select", () => {
   it("approve kapıyı onaylar ve kaydeder; kullanım hatası", async () => {
-    const { pipeline, calls } = fakePipeline([base({ script: { scenes: [] } as unknown as EpisodeState["script"], waitingFor: "script" })]);
+    const { pipeline, calls } = fakePipeline([base({ script: { scenes: [] } as unknown as EpisodeState["script"], waitingFor: "script", done: { style: "t", story: "t", script: "t" } })]);
     await episodeCommand(pipeline, "approve", "e1", { gate: "script" });
     expect(calls.saved[0]!.approvals?.script).toBeDefined();
     expect(calls.saved[0]!.waitingFor).toBeUndefined();

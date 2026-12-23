@@ -56,8 +56,42 @@ function afterScriptCost(data: EpisodeResponse): Estimate {
   return { usd: rows.reduce((n, r) => n + r.costUsd, 0), priceKnown: unpricedRows(rows) === 0, unknownProviders: [...new Set(unknown)], minutes: rows.reduce((n, r) => n + r.seconds, 0) / 60 };
 }
 
-/** Kaydedilmemiş metin varken sayfadan çıkmak (bağlantı ya da sekmeyi kapatmak) sorar. */
+const GUARD = "ysGuard";
+/**
+ * Tarayıcının Geri düğmesi: gezinme iptal edilemediği için metin yazılınca geçmişe aynı adresin bir kopyası eklenir; Geri önce
+ * onu tüketir ve sayfa durur. Kalınırsa kopya yeniden eklenir, çıkılırsa ya da metin kaydedilmişse bir adım daha geri gidilir.
+ */
+function useBackGuard(dirty: boolean, message: string) {
+  const armed = useRef(false);
+  const live = useRef({ dirty, message });
+  useEffect(() => { live.current = { dirty, message }; });
+  useEffect(() => {
+    const onCopy = () => Boolean(window.history.state?.[GUARD]);
+    // Öteki sayfadan Geri ile kopyanın üstüne dönülmüş olabilir.
+    armed.current = onCopy();
+    const href = window.location.href;
+    const pop = () => {
+      // Sayfa içi bağlantı (#…) da bu olayı üretir: adres değiştiyse ya da kopyanın üstündeysek kopya tüketilmemiştir.
+      if (!armed.current || window.location.href !== href || onCopy()) return;
+      if (live.current.dirty && !window.confirm(live.current.message)) return pushGuard();
+      armed.current = false;
+      window.history.back();
+    };
+    window.addEventListener("popstate", pop);
+    return () => window.removeEventListener("popstate", pop);
+  }, []);
+  useEffect(() => {
+    if (!dirty || armed.current) return;
+    armed.current = true;
+    pushGuard();
+  }, [dirty]);
+}
+// Next'in kendi geçmiş alanları korunur: kopya aynı sayfa sayılır, sayfa yeniden yüklenmez.
+const pushGuard = () => window.history.pushState({ ...window.history.state, [GUARD]: true }, "", window.location.href);
+
+/** Kaydedilmemiş metin varken sayfadan çıkmak (bağlantı, Geri ya da sekmeyi kapatmak) sorar. */
 function useLeaveGuard(dirty: boolean, message: string) {
+  useBackGuard(dirty, message);
   useEffect(() => {
     if (!dirty) return;
     const unload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
@@ -104,7 +138,10 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
   const canReopen = Boolean(state.approvals?.script && !state.approvals.concept && !state.input.autoApprove);
   // Senaryonun ardından iş yapılmış ya da onay verilmiş: dil sabit, baştan yazma da önce sorar.
   const settled = langLocked(state);
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // Dil değişimi ya da yeniden yazma yarıda: kayıttaki metin eski, yenisi yazılmadan ne onaylanır ne düzeltilir.
+  const unwritten = Boolean(state.script) && !state.done.script;
+  // base: yazmaya başlanan metin. Sahne başka yerden (CLI, MCP, öteki sekme) değiştiyse taslak düşer, yenisinin üstüne yazılmaz.
+  const [drafts, setDrafts] = useState<Record<string, { text: string; base: string }>>({});
   // Baştan yazma başlayınca artar: satırlar boş taslakla yeniden kurulur, eski metin yeni senaryonun üstüne yazılmaz.
   const [round, setRound] = useState(0);
   const [approving, setApproving] = useState(false);
@@ -112,7 +149,8 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
   const [ask, setAsk] = useState<Ask>();
   const answer = useRef<((ok: boolean) => void) | undefined>(undefined);
   const player = useRef<HTMLAudioElement>(null);
-  const dirty = scenes.filter((scene) => drafts[scene.id] !== undefined && drafts[scene.id]!.trim() !== scene.narration.trim());
+  const draftOf = (scene: Scene) => { const draft = drafts[scene.id]; return draft?.base === scene.narration ? draft.text : scene.narration; };
+  const dirty = scenes.filter((scene) => draftOf(scene).trim() !== scene.narration.trim());
   const edits = savedEdits(state) + dirty.length;
   useLeaveGuard(dirty.length > 0, t("video-stops.script.leave"));
 
@@ -125,9 +163,11 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
     if (box) { box.focus(); box.scrollIntoView?.({ block: "center" }); focused.current = focusScene; }
   }, [focusScene, scenes]);
 
-  const setDraft = useCallback((sceneId: string, text: string) => setDrafts((previous) => ({ ...previous, [sceneId]: text })), []);
-  const save = useCallback(async (sceneId: string, text: string) => {
-    const preview = await postEdit<{ changed: boolean; after: string; fingerprint: string }>(state.id, { type: "preview", sceneId, narration: text });
+  const setDraft = useCallback((scene: Scene, text: string) => setDrafts((previous) => ({ ...previous, [scene.id]: { text, base: scene.narration } })), []);
+  const save = useCallback(async ({ id: sceneId, narration: base }: Scene, text: string) => {
+    const preview = await postEdit<{ changed: boolean; before: string; after: string; fingerprint: string }>(state.id, { type: "preview", sceneId, narration: text });
+    // Ekrandaki metin bayat olabilir (yoklama arası): sunucudaki metin başkaysa üstüne yazılmaz.
+    if (preview.before !== base) throw new Error(t("video-stops.script.changed"));
     if (preview.changed && !(await act({ type: "edit-narration", sceneId, narration: preview.after, fingerprint: preview.fingerprint }))) throw new Error(t("video-stops.script.saveFailed"));
     setDrafts((previous) => { const next = { ...previous }; delete next[sceneId]; return next; });
   }, [act, state.id, t]);
@@ -145,7 +185,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
     setApproving(true);
     setNotice(undefined);
     try {
-      for (const scene of dirty) await save(scene.id, drafts[scene.id]!.trim());
+      for (const scene of dirty) await save(scene, draftOf(scene).trim());
       await act({ type: "approve-script" });
     } catch (cause) {
       setNotice((cause as Error).message);
@@ -179,8 +219,8 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
   const sample = Object.values(state.voice ?? {})[0];
   const quota = data.quota;
   const quotaLeft = quota ? quota.quota.limit - quota.quota.used : 0;
-  const heading = !state.script ? "video-stops.script.emptyTitle" : locked ? "video-stops.script.lockedTitle" : "video-stops.script.title";
-  const sub = !state.script ? (busy ? "video-stops.script.writing" : "video-stops.script.none") : locked ? (canReopen ? "video-stops.script.lockedSub" : "video-stops.script.approvedSub") : "video-stops.script.sub";
+  const heading = !state.script || unwritten ? "video-stops.script.emptyTitle" : locked ? "video-stops.script.lockedTitle" : "video-stops.script.title";
+  const sub = !state.script ? (busy ? "video-stops.script.writing" : "video-stops.script.none") : unwritten ? (busy ? "video-stops.script.rewriting" : "video-stops.script.halfway") : locked ? (canReopen ? "video-stops.script.lockedSub" : "video-stops.script.approvedSub") : "video-stops.script.sub";
 
   return (
     <>
@@ -196,7 +236,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                 const shots = data.sceneShots?.[scene.id] ?? 0;
                 const voiced = Boolean(state.voice?.[scene.id]);
                 const impact = voiced ? (shots ? t("video-stops.script.impact", { n: shots }) : t("video-stops.script.impactVoice")) : shots ? t("video-stops.script.impactShots", { n: shots }) : undefined;
-                const text = drafts[scene.id] ?? scene.narration;
+                const text = draftOf(scene);
                 const edit = state.narrationEdit?.sceneId === scene.id ? state.narrationEdit.id : undefined;
                 return (
                   <li key={scene.id} id={`scene-${state.id}-${scene.id}`} className="flex flex-wrap items-center gap-4 rounded-2xl border border-kit-line bg-kit-card p-3.5 focus-within:border-kit-accent">
@@ -208,12 +248,12 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
                         part={index === 0 ? "sahne-metni" : undefined}
                         label={t("video-stops.script.scene", { n: index + 1 })}
                         value={scene.narration}
-                        disabled={busy || locked}
+                        disabled={busy || locked || unwritten}
                         impact={impact}
                         hint={t("video-stops.script.lineHint", { sec: Math.max(1, Math.round((words(text) * 60) / langWordsPerMinute(state.input.lang))), words: words(text) })}
-                        onTextChange={(value) => setDraft(scene.id, value)}
-                        onSave={(value) => save(scene.id, value)}
-                        onUndo={edit && !busy && !locked ? () => void undo(edit) : undefined}
+                        onTextChange={(value) => setDraft(scene, value)}
+                        onSave={(value) => save(scene, value)}
+                        onUndo={edit && !busy && !locked && !unwritten ? () => void undo(edit) : undefined}
                       />
                     </div>
                     <span className="flex-none text-kit-soft">{t("video-stops.script.seconds", { n: sceneSeconds(state, scene) })}</span>
@@ -227,7 +267,7 @@ export function ScriptStop({ data, busy, act, focusScene }: { data: EpisodeRespo
         </div>
 
         <aside data-part="yan-panel" className="flex max-w-[460px] min-w-0 flex-[1_1_360px] flex-col gap-4 max-[1100px]:max-w-none">
-          {state.script && (locked
+          {state.script && !unwritten && (locked
             ? (
               <Kart part="onay-karti">
                 <h2 className="text-[16px]/[23px] font-semibold">{t("video-stops.script.lockedCard")}</h2>

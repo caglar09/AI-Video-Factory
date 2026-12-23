@@ -21,20 +21,24 @@ const story = { title: "Kahve Yasağı", logline: "Kahvenin yasaklandığı yıl
 const voice = (durationMs: number) => ({ key: "assets/v.mp3", mimeType: "audio/mpeg", durationMs, words: [], estimatedTiming: false, status: "done" as const, log: [], startedAt: "x" });
 
 type EditBody = Record<string, unknown>;
+const WRITTEN = { style: "x", story: "x", script: "x" } as EpisodeState["done"];
+/** Önizleme cevabına sunucudaki metni (`before`) ekler; handler başkasını verebilir. */
 function mockEdits(handler: (body: EditBody) => Response = (body) => json(body.type === "preview" ? { changed: true, after: String(body.narration), fingerprint: "fp" } : { fingerprint: "ufp" })) {
   const bodies: EditBody[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     expect(url).toBe(`/api/episodes/${ID}/edits`);
     const body = JSON.parse(String(init!.body)) as EditBody;
     bodies.push(body);
-    return handler(body);
+    const res = handler(body);
+    if (body.type !== "preview" || !res.ok) return res;
+    return json({ before: script.scenes.find((s) => s.id === body.sceneId)!.narration, ...((await res.json()) as object) });
   }));
   return bodies;
 }
 
 function show(over: Partial<EpisodeState> = {}, data: Partial<EpisodeResponse> = {}, opts: { busy?: boolean; focusScene?: string; locale?: "tr" | "en"; result?: boolean } = {}) {
   const act = vi.fn(async (_action: Record<string, unknown>) => opts.result ?? true);
-  const state = makeState({ script, story, ...over });
+  const state = makeState({ script, story, ...over, done: { ...WRITTEN, ...over.done } });
   const view = renderIn(<ScriptStop data={makeData(state, data)} busy={opts.busy ?? false} act={act} focusScene={opts.focusScene} />, opts.locale);
   return { act, view, state };
 }
@@ -203,6 +207,80 @@ describe("ScriptStop: approve and unsaved text", () => {
     link.remove();
   });
 
+  it("does not let the old text be approved or edited while a rewrite is unfinished", async () => {
+    show({ done: { script: undefined } as unknown as EpisodeState["done"], narrationEdit: { id: "ed1", at: "x", sceneId: "s1" } });
+    expect(screen.getByText(tr("video-stops.script.halfway"))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: tr("video-stops.script.approve") })).toBeNull();
+    expect(screen.queryByRole("button", { name: tr("common.undo") })).toBeNull();
+    expect(box(1).disabled).toBe(true);
+    // Yeni bir not ya da başka dil yazımı baştan başlatabilir.
+    expect(screen.getByRole("textbox", { name: tr("video-stops.script.noteLabel") })).toBeTruthy();
+    expect((screen.getByRole("combobox", { name: tr("video-stops.lang.label") }) as HTMLSelectElement).disabled).toBe(false);
+    cleanup();
+    show({ done: { script: undefined } as unknown as EpisodeState["done"] }, {}, { busy: true });
+    expect(screen.getByText(tr("video-stops.script.rewriting"))).toBeTruthy();
+  });
+
+  it("drops a draft when the scene changed elsewhere and never saves it over the new text", async () => {
+    const bodies = mockEdits();
+    const { act: send, view, state } = show();
+    await type(box(1), "Eski taslak");
+    const rewritten = { ...state, script: { scenes: [scene("s1", "Yeni senaryonun cümlesi."), script.scenes[1]!] } } as EpisodeState;
+    view.rerender(<LocaleProvider locale="tr"><ScriptStop data={makeData(rewritten)} busy={false} act={send} /></LocaleProvider>);
+    expect(box(1).value).toBe("Yeni senaryonun cümlesi.");
+    expect(screen.queryByText(tr("video-stops.script.unsaved", { n: 1 }))).toBeNull();
+    await click(screen.getByRole("button", { name: tr("video-stops.script.approve") }));
+    expect(bodies).toEqual([]);
+    expect(send.mock.calls.map((c) => c[0])).toEqual([{ type: "approve-script" }]);
+    cleanup();
+    // Ekran henüz yenilenmediyse sunucudaki metin farkı yakalanır.
+    mockEdits((body) => json({ changed: true, before: "Yeni senaryonun cümlesi.", after: body.narration, fingerprint: "fp" }));
+    const stale = show();
+    await type(box(1), "Eski taslak");
+    await click(screen.getByRole("button", { name: tr("video-stops.script.approve") }));
+    expect(stale.act).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe(tr("video-stops.script.changed"));
+  });
+
+  it("asks on the browser's Back button too", async () => {
+    let copy: unknown = null;
+    Object.defineProperty(window.history, "state", { configurable: true, get: () => copy });
+    const push = vi.spyOn(window.history, "pushState").mockImplementation(() => undefined);
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => undefined);
+    const pop = () => act(async () => void window.dispatchEvent(new Event("popstate")));
+    const confirm = vi.mocked(window.confirm);
+    show();
+    await pop();
+    expect(back).not.toHaveBeenCalled();
+    await type(box(1), "Yarım kalan");
+    expect(push).toHaveBeenCalledExactlyOnceWith({ ysGuard: true }, "", window.location.href);
+    // Kopyanın üstüne dönülmesi (sayfa içi bağlantıdan Geri) çıkış değildir.
+    copy = { ysGuard: true };
+    await pop();
+    expect(confirm).not.toHaveBeenCalled();
+    copy = null;
+    // Kalınca kopya yeniden eklenir.
+    confirm.mockReturnValueOnce(false);
+    await pop();
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(tr("video-stops.script.leave"));
+    expect(push).toHaveBeenCalledTimes(2);
+    expect(back).not.toHaveBeenCalled();
+    // Vazgeçince kopya durur; yeniden yazınca ikincisi eklenmez, Geri sormadan çıkar.
+    await click(screen.getByRole("button", { name: tr("common.cancel") }));
+    await type(box(1), "Yine");
+    expect(push).toHaveBeenCalledTimes(2);
+    await click(screen.getByRole("button", { name: tr("common.cancel") }));
+    await pop();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(back).toHaveBeenCalledTimes(1);
+    // Çıkmak seçilince de bir adım daha geri gidilir.
+    await type(box(1), "Son");
+    await pop();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(back).toHaveBeenCalledTimes(2);
+    Reflect.deleteProperty(window.history, "state");
+  });
+
   it("shows the approved card, goes to cast and can reopen the script", async () => {
     const { act: send } = show({ approvals: { script: "x" } });
     expect(screen.getByRole("heading", { name: tr("video-stops.script.lockedTitle") })).toBeTruthy();
@@ -218,7 +296,7 @@ describe("ScriptStop: approve and unsaved text", () => {
     // Otomatik onaylı bölümde onay geri alınmaz.
     show({}, {}, {});
     cleanup();
-    renderIn(<ScriptStop data={makeData(makeState({ script, approvals: { script: "x" } }, { autoApprove: true }))} busy={false} act={vi.fn()} />);
+    renderIn(<ScriptStop data={makeData(makeState({ script, done: WRITTEN, approvals: { script: "x" } }, { autoApprove: true }))} busy={false} act={vi.fn()} />);
     expect(screen.queryByRole("button", { name: tr("video-stops.script.reopen") })).toBeNull();
   });
 });

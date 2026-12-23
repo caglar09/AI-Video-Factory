@@ -82,13 +82,42 @@ describe("video stops", () => {
     expect(currentStop(state, { status: "waiting", stage: "cast" })).toBe("script");
     // Çekimde kadro kapısı yok: kayıttaki ilerleme karar verir.
     expect(currentStop(sample("footage", doneUntil("concept"), { script: "x" }), { status: "waiting", stage: "voice" })).toBe("preview");
-    expect(currentStop(state, { status: "waiting" })).toBe("cast");
+    // Aşamasız durumda kayıt karar verir: ses okunduysa kadro geçilmiştir, sıradaki önizleme onayıdır.
+    expect(currentStop(state, { status: "waiting" })).toBe("preview");
   });
 
   it("keeps a preview with weak scenes at the preview stop until it is approved", () => {
     const shots = [{ id: "s1-sh1", sceneId: "s1" }] as Sample["shots"];
     const state = sample("topic", doneUntil("timeline"), { script: "x", concept: "x" }, { input: { ...INPUTS.topic, autoApprove: true }, shots, draftReview: { rubric: REVIEW_RUBRIC, shots: {} } as Sample["draftReview"] });
     expect(currentStop(state)).toBe("preview");
+  });
+
+  it("opens Done for a finished video even without approval records", () => {
+    // Kapılar sonradan eklendi: eski videoda onay kaydı yok.
+    for (const kind of ["topic", "footage", "film"] as const) {
+      const state = sample(kind, doneUntil("review"));
+      expect(currentStop(state)).toBe("done");
+      expect(stopStatus(state, "done", { status: "done" })).toBe("current");
+    }
+    // Paket, Short ve inceleme aşamaları olmayan daha eski video da bitmiştir.
+    const old = sample("topic", doneUntil("render"), { script: "x" });
+    expect(currentStop(old)).toBe("done");
+    expect(currentStop({ ...old, done: { render: "t" } } as Sample, { status: "done" })).toBe("done");
+  });
+
+  it("keeps Done open while an earlier video exists", () => {
+    // Müzik değişti: kurgu ve video yeniden açıldı, eski video duruyor.
+    const { timeline: _timeline, render: _render, short: _short, ...done } = doneUntil("review");
+    const state = { ...sample("topic", done, { script: "x", concept: "x", preview: "x" }), render: { path: "a.mp4", at: "t" } } as Sample;
+    expect(currentStop(state)).toBe("preview");
+    expect(stopStatus(state, "done")).toBe("open");
+    expect(stopStatus(state, "done", { status: "running", stage: "timeline" })).toBe("open");
+    expect(stopStatus({ ...state, render: undefined } as Sample, "done")).toBe("locked");
+    // Panel yükünde render yoksa cevaptaki hasVideo geçerlidir.
+    expect(stopStatus({ ...state, render: undefined } as Sample, "done", undefined, true)).toBe("open");
+    // Yalnız Bitti açılır; türde olmayan durak kapalı kalır.
+    expect(stopStatus({ ...sample("topic", doneUntil("script")), render: { path: "a.mp4", at: "t" } } as Sample, "preview")).toBe("locked");
+    expect(stopStatus({ ...sample("youtube"), render: { path: "a.mp4", at: "t" } } as Sample, "done")).toBe("locked");
   });
 
   it("splits a YouTube analysis into analysis and Shorts", () => {

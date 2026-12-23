@@ -465,6 +465,10 @@ export const PIPELINE_MESSAGES = {
 
   // ---- Stüdyo eylemleri (actions.ts) ----
   "err.action.scriptFirst": { tr: "Önce senaryo üretilmeli", en: "The script must be generated first" },
+  "err.action.scriptUnfinished": {
+    tr: "Yeni senaryo henüz bitmedi; önce yazımı sürdür, sonra yeni metni onayla",
+    en: "The new script is not finished yet; continue the writing first, then approve the new text",
+  },
   "err.action.noCandidate": { tr: "Aday yok: {id}", en: "No candidate: {id}" },
   "err.action.scriptApproved": {
     tr: "Senaryo onaylandı; düzenlemek için önce onayı geri al",

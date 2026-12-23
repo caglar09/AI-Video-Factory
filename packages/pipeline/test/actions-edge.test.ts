@@ -59,6 +59,7 @@ describe("onay ve düzenleme: kenar durumlar", () => {
   it("senaryosuz senaryo onayı reddedilir; onaysız bölümde onay geri alma yalnız aşamaları açar", () => {
     const s = newEpisodeState(input);
     expect(() => approve(s, "script")).toThrow("Önce senaryo üretilmeli");
+    expect(() => approve({ ...s, script: { scenes: [] } }, "script")).toThrow("henüz bitmedi");
     s.done = { style: "x", story: "x", script: "x", cast: "x" };
     revokeApproval(s, "script");
     expect(s.done).toEqual({ style: "x", story: "x", script: "x" });

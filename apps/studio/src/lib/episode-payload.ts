@@ -37,7 +37,7 @@ export function panelPayload(data: EpisodeResponse, panel: EpisodePanel): Episod
     if (base.voice) base.voice = Object.fromEntries(Object.entries(base.voice).map(([id, voice]) => [id, { ...voice, words: [], text: undefined, spoken: undefined }]));
   }
   const sceneShots = panel === "script" ? countBy(s.shots ?? []) : undefined;
-  return { ...data, panel, state: base, ...(sceneShots ? { sceneShots } : {}), library: panel === "concept" ? data.library : [], job: data.job ? { ...data.job, log: panel === "activity" || panel === "details" ? data.job.log : data.job.log.slice(-6) } : null };
+  return { ...data, panel, state: base, ...(sceneShots ? { sceneShots } : {}), ...(s.render ? { hasVideo: true as const } : {}), library: panel === "concept" ? data.library : [], job: data.job ? { ...data.job, log: panel === "activity" || panel === "details" ? data.job.log : data.job.log.slice(-6) } : null };
 }
 
 function countBy(shots: readonly { sceneId: string }[]): Record<string, number> {

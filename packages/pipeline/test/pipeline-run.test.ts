@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentError } from "@ys/agents";
 import { loadResearch, mutateResearch, researchView } from "../src/research.ts";
 import { episodeFingerprint, saveNarrationEdit } from "../src/editing.ts";
-import { EpisodeRepo } from "../src/actions.ts";
+import { approve, EpisodeRepo } from "../src/actions.ts";
 import { applyPronunciationImpact, loadPronunciationBook, mutateSharedPronunciations, previewPronunciationImpact } from "../src/pronunciation-settings.ts";
 import { AGY_BACKEND, formatText, msg, STYLE_PACKS } from "@ys/core";
 import { BudgetExceededError, CostApprovalRequiredError } from "@ys/media-gateway";
@@ -175,6 +175,19 @@ describe("run düzeni", () => {
     expect(result.done.cast).toBeUndefined(); expect(h.gateway.requests).toHaveLength(0);
     const same = await h.pipeline.setLang(id, "de");
     expect(same.input.lang).toBe("de"); expect(callsOf("screenwriter")).toHaveLength(1);
+  });
+  it("dil değişimi yarıda kalırsa eski senaryo onaylanmaz; sürdürünce yeni senaryo yazılır ve kadrodan önce onay bekler", async () => {
+    const h = harness(), id = await h.seed(makeState({ autoApprove: false }, { story, style: STYLE, script: SCRIPT, done: { style: "t", story: "t", script: "t" } }));
+    onAgent("screenwriter", () => { throw new Error("kesildi"); });
+    await expect(h.pipeline.setLang(id, "de")).rejects.toThrow("kesildi");
+    const half = await h.pipeline.load(id);
+    expect(half.script).toEqual(SCRIPT); expect(half.done.script).toBeUndefined();
+    expect(() => approve(half, "script")).toThrow("henüz bitmedi");
+    onAgent("screenwriter", () => SCRIPT); onAgent("scriptDoctor", () => ({ script: SCRIPT, notes: [] }));
+    const result = await h.pipeline.run(id);
+    expect(result.done.script).toBeDefined(); expect(result.waitingFor).toBe("script");
+    expect(result.done.cast).toBeUndefined(); expect(h.gateway.requests).toHaveLength(0);
+    approve(result, "script"); expect(result.approvals!.script).toBeDefined();
   });
   it("bitmiş videoda dil değişmez: onaylar ve aşamalar durur, hiçbir ajan ya da ücretli çağrı çalışmaz", async () => {
     const done = { style: "t", story: "t", script: "t", cast: "t", concept: "t", voice: "t", render: "t" };

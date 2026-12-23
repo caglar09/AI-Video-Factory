@@ -983,6 +983,10 @@ describe("Bölüm sayfası", () => {
     expect(await html(VideoStopPage({ params: Promise.resolve({ id: "e1", stop: "script" }) }))).toContain('data-stop="script"');
     expect(await html(VideoStopPage({ params: Promise.resolve({ id: "e1", stop: "details" }) }))).toContain('data-stop="details"');
     await expect(VideoStopPage({ params: Promise.resolve({ id: "e1", stop: "done" }) })).rejects.toThrow("NEXT_REDIRECT:/videos/e1/script");
+    // Yenisi beklenirken eski video Bitti'de açılır.
+    fake.episodes = [ep("e2", { render: { path: "a.mp4", at: "t" } })];
+    expect(await html(VideoStopPage({ params: Promise.resolve({ id: "e2", stop: "done" }) }))).toContain('data-stop="done"');
+    fake.episodes = [ep("e1")];
     await expect(VideoStopPage({ params: Promise.resolve({ id: "e1", stop: "constructor" }) })).rejects.toThrow("NEXT_NOT_FOUND");
     await expect(VideoStopPage({ params: Promise.resolve({ id: "yok", stop: "script" }) })).rejects.toThrow("NEXT_NOT_FOUND");
   });

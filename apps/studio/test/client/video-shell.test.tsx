@@ -13,6 +13,7 @@ type Props = Record<string, unknown> & { act: (action: Record<string, unknown>) 
 const stub = (name: string) => (props: Props) => (
   <div data-body={name} data-busy={String(props.busy)} data-focus={JSON.stringify(props.focusScene ?? null)} data-issue={JSON.stringify((props.issueRequest as { issue?: unknown } | undefined)?.issue ?? null)}>
     <button type="button" onClick={() => void props.act({ type: "resume" })}>{`${name}:act`}</button>
+    <button type="button" onClick={() => void props.act({ type: "approve-concept" })}>{`${name}:approve`}</button>
     {typeof props.onScene === "function" && <button type="button" onClick={() => (props.onScene as (id: string) => void)("s2")}>{`${name}:scene`}</button>}
     {typeof props.onInspectIssue === "function" && <button type="button" onClick={() => (props.onInspectIssue as (issue: unknown) => void)({ id: "q1", shotId: "s1-sh1" })}>{`${name}:issue`}</button>}
   </div>
@@ -184,6 +185,47 @@ describe("VideoShell: stop bodies", () => {
     cleanup();
     await show("cast", makeData(makeState(), { job: { status: "running" } as EpisodeResponse["job"] }));
     expect(document.querySelector("[data-body]")!.getAttribute("data-busy")).toBe("true");
+  });
+});
+
+describe("VideoShell: after an approval and while the video is remade", () => {
+  const written = { style: "x", story: "x", script: "x", cast: "x", concept: "x" } as EpisodeState["done"];
+
+  it("moves to the next stop after an approval given on the page", async () => {
+    let approvals: EpisodeState["approvals"] = { script: "x" };
+    let revision = "r1";
+    await show("cast", () => makeData(makeState({ script, done: written, approvals }), { revision }), {
+      onAction: (action) => { if (action.type === "approve-concept") { approvals = { script: "x", concept: "x" }; revision = "r2"; } return json({ ok: true }); },
+    });
+    await click(screen.getByRole("button", { name: "concept-tab:act" }));
+    expect(nav.push).not.toHaveBeenCalled();
+    await click(screen.getByRole("button", { name: "concept-tab:approve" }));
+    expect(nav.push).toHaveBeenCalledExactlyOnceWith(`/videos/${ID}/preview`);
+  });
+
+  it("stays when the approval is refused or the work moves on by itself", async () => {
+    await show("cast", makeData(makeState({ script, done: written, approvals: { script: "x" } })), { onAction: () => json({ error: "x" }, 409) });
+    await click(screen.getByRole("button", { name: "concept-tab:approve" }));
+    expect(nav.push).not.toHaveBeenCalled();
+    cleanup();
+    await show("cast", makeData(makeState({ script, done: written, approvals: { script: "x", concept: "x" } })));
+    expect(nav.push).not.toHaveBeenCalled();
+    cleanup();
+    // Onay kabul edildi ama sıra hâlâ bu durakta: sayfa durur.
+    await show("cast", makeData(makeState({ script, done: written, approvals: { script: "x" } })));
+    await click(screen.getByRole("button", { name: "concept-tab:approve" }));
+    expect(nav.push).not.toHaveBeenCalled();
+  });
+
+  it("keeps Done linked and shows the progress there while the old video is replaced", async () => {
+    const remade = makeState({ script, done: { ...written, voice: "x", shots: "x", keyframes: "x", clips: "x", package: "x", review: "x" } as EpisodeState["done"], approvals: { script: "x", concept: "x", preview: "x" } });
+    await show("done", makeData(remade, { hasVideo: true, status: { status: "running", stage: "timeline" } }));
+    expect(body()).toBe("overview-tab");
+    expect(document.querySelector("[data-status]")).toBeTruthy();
+    expect(screen.getByRole("link", { name: tr("video-stops.stop.done") }).getAttribute("href")).toBe(`/videos/${ID}/done`);
+    cleanup();
+    await show("preview", makeData(remade));
+    expect(screen.queryByRole("link", { name: tr("video-stops.stop.done") })).toBeNull();
   });
 });
 

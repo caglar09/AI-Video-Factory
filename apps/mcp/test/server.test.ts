@@ -579,6 +579,7 @@ describe("apps/mcp server and jobs", () => {
           shots: { sh1: { score: 5, issues: [{ type: "blur", detail: "low" }], checks: {} } as never },
         },
         waitingFor: "script",
+        done: { style: "t", story: "t", script: "t" },
       }),
     );
 
@@ -1516,6 +1517,7 @@ describe("apps/mcp server and jobs", () => {
         const epW = (c1.structuredContent as { episodeId: string }).episodeId;
         await repo.update(epW, (s) => {
           s.script = { title: "T", logline: "L", scenes: [{ id: "s1", narration: "n" }] } as unknown as EpisodeState["script"];
+          s.done = { style: "t", story: "t", script: "t" };
           s.shots = [{ id: "sh1", sceneId: "s1", kind: "still_motion", startMs: 0, endMs: 1000, description: "d", imagePrompt: "p", motionPrompt: "m", camera: "static" }];
         });
         const appW = await wConn.client.callTool({ name: "episode_approve", arguments: { episodeId: epW, gate: "script", startRun: true, wait: 1 } });

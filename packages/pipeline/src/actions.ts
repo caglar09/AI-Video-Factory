@@ -162,6 +162,8 @@ export function approveCost(state: EpisodeState, seenUsd?: number): string[] {
 
 export function approve(state: EpisodeState, gate: Gate): void {
   if (gate === "script" && !state.script) throw new LocalizedError(msg("err.action.scriptFirst"));
+  // Dil değişimi ya da yeniden yazma yarıda kaldıysa kayıttaki metin eskidir: onaylanırsa yenisi okunmadan kadroya geçerdi.
+  if (gate === "script" && !state.done.script) throw new LocalizedError(msg("err.action.scriptUnfinished"));
   if (gate === "concept") {
     const missing = missingSelections(state);
     if (missing.length) throw new LocalizedError(msg("err.selection.missing", { ids: missing.join(", ") }));
