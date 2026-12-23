@@ -25,21 +25,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           >
             {t("nav.skipToContent")}
           </a>
-          <NavMenu />
+          <NavMenu update={update.available} />
           <ActiveJobs />
-          {update.available && update.latest && (
-            <div className="border-b border-accent/40 bg-accent/10">
-              <div className="mx-auto flex max-w-screen-2xl flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm">
-                <span className="font-medium text-accent">{t("update.available", { latest: update.latest.version, current: update.current })}</span>
-                <span className="text-muted">
-                  {t("update.how")} <code className="rounded bg-panel-2 px-1.5 py-0.5 text-xs">git pull &amp;&amp; pnpm install &amp;&amp; pnpm studio:build</code>
-                </span>
-                <a className="ml-auto underline decoration-line hover:text-white" href={update.latest.url} target="_blank" rel="noreferrer noopener">
-                  {t("update.notes")}
-                </a>
-              </div>
-            </div>
-          )}
           <MainFrame>{children}</MainFrame>
         </LocaleProvider>
       </body>

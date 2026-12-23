@@ -1,8 +1,10 @@
 "use client";
 
 import { CAPABILITY_TERMS, MODEL_TASKS, type Billing, type ModelTask, type ModelTaskId, type RoutingSettings, type TaskView } from "@ys/core/model-tasks";
+import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import type { MessageKey } from "../../lib/i18n";
+import { CONNECTIONS_HREF } from "../../lib/routes";
 import { useI18n } from "../locale-provider";
 import type { PickerOption } from "./model-picker";
 
@@ -46,7 +48,7 @@ function SlotPicker({ id, value, options, emptyLabel, providerLabel, modelLabel,
 }
 
 /** "Hangi görev hangi modelle çalışsın" ekranı: sade adlar, terim açıklamaları, sıralı yedekler, ücretli yedek izni. */
-export function TaskRouting({ initial, onGoProviders }: { initial?: RoutingSummary; onGoProviders?: () => void }) {
+export function TaskRouting({ initial }: { initial?: RoutingSummary }) {
   const { t } = useI18n();
   const [data, setData] = useState<RoutingSummary | undefined>(initial);
   const [moreOpen, setMoreOpen] = useState<Set<string>>(new Set());
@@ -184,7 +186,7 @@ export function TaskRouting({ initial, onGoProviders }: { initial?: RoutingSumma
                       {task.kind === "media" && options.length === 0 && (
                         <p className="mt-1 text-xs text-amber-400">
                           {t("route.noModels")}{" "}
-                          {onGoProviders && <button type="button" className="underline" onClick={onGoProviders}>{t("cat.goProviders")}</button>}
+                          <Link className="underline" href={CONNECTIONS_HREF}>{t("cat.goProviders")}</Link>
                         </p>
                       )}
                     </td>

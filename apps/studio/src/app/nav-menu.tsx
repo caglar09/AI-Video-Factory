@@ -11,10 +11,11 @@ const sections = new Map<string, NavId>([
   ["jobs", "jobs"], ["settings", "settings"],
 ]);
 
-export function NavMenu() {
+/** `update`: yeni sürüm çıktı (kök yerleşim sorar), Ayarlar bağlantısında nokta görünür. */
+export function NavMenu({ update }: { update?: boolean }) {
   const path = usePathname();
   const [, first = "", second] = path?.split("/") ?? [];
   // Bir videonun sayfası Stüdyo'dandır (ekran 08); video listesi Kütüphane'de kalır.
   const active = first === "videos" && second ? "studio" : sections.get(first);
-  return <UstMenu active={active} counts={useJobCounts()} />;
+  return <UstMenu active={active} counts={useJobCounts()} update={update} />;
 }

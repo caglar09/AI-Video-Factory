@@ -1,21 +1,14 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
-import { CONNECTIONS_HREF, MODELS_HREF } from "../../lib/routes";
-import { getI18n } from "../../lib/locale";
+import { updateInfo } from "../../lib/update";
+import { SettingsMenu } from "./settings-menu";
 
-const items = [
-  [CONNECTIONS_HREF, "shell.settings.connections"], [MODELS_HREF, "shell.settings.models"],
-  ["/settings/pricing", "nav.pricing"], ["/settings/costs", "nav.costs"],
-  ["/settings/rules", "nav.rules"], ["/settings/lessons", "nav.lessons"],
-  ["/settings/dev-tools", "nav.devTools"],
-] as const;
-
+/** Ayarlar çatısı (17): solda menü ve sürüm, sağda seçili sayfa. */
 export default async function SettingsLayout({ children }: { children: ReactNode }) {
-  const { t } = await getI18n();
-  return <div className="space-y-6">
-    <nav aria-label={t("nav.settings")} className="flex flex-wrap gap-2">
-      {items.map(([href, label]) => <Link key={href} href={href} className="btn-ghost kit-focus px-3 py-2">{t(label)}</Link>)}
-    </nav>
-    {children}
-  </div>;
+  const { current, latest, available } = await updateInfo();
+  return (
+    <div className="mx-auto flex max-w-[1192px] flex-wrap items-start gap-9">
+      <SettingsMenu version={current} latest={available ? latest : undefined} />
+      <div className="min-w-0 flex-[999_1_560px]">{children}</div>
+    </div>
+  );
 }

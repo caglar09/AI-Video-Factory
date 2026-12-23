@@ -7,8 +7,10 @@ import { OkSimgesi } from "./icons";
 /**
  * Panelin "Gelişmiş" bölümü (§8.2, Q1: yalnız uzman ayarı). Kapalıyken tek satır ve sağda özet ("Model otomatik"),
  * açıkken alanlar altta. Açık mı kapalı mı çağıran tutabilir (`open`, `onToggle`); tutmazsa bileşen kendisi tutar.
+ * `label` başlığı değiştirir ("Ayrıntı", "Bu bilgisayar"; F26).
  */
-export function GelismisBolum({ summary, children, defaultOpen = false, open, onToggle, part }: {
+export function GelismisBolum({ label, summary, children, defaultOpen = false, open, onToggle, part }: {
+  label?: string;
   summary?: string;
   children: ReactNode;
   defaultOpen?: boolean;
@@ -33,7 +35,7 @@ export function GelismisBolum({ summary, children, defaultOpen = false, open, on
         onClick={toggle}
         className={`kit-focus flex cursor-pointer items-center justify-between gap-3 text-left ${shown ? "min-h-8 font-medium text-kit-text" : "min-h-11 text-kit-soft hover:text-kit-text"}`}
       >
-        {t("tools.advanced")}
+        {label ?? t("tools.advanced")}
         <span className="flex items-center gap-2 text-kit-small">
           {!shown && summary}
           <span className={`flex ${shown ? "rotate-180" : "-rotate-90"}`}><OkSimgesi /></span>

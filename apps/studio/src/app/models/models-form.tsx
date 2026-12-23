@@ -10,11 +10,8 @@ import {
 } from "@ys/core/models";
 import type { OpenAiProviderConfig } from "@ys/core/openai-providers";
 import { useMemo, useState } from "react";
-import type { StudioConfigSnapshot } from "../../lib/config-types";
 import type { MessageKey } from "../../lib/i18n";
 import { useI18n } from "../locale-provider";
-import { AcpAgents } from "./acp-agents";
-import { ConfigCenter } from "./config-center";
 import { ModelPicker, pickerOptions } from "./model-picker";
 import { ModelRefresh, type ClaudeStatus } from "./model-refresh";
 
@@ -41,25 +38,21 @@ export function ModelsForm({
   acp = [],
   claude: initialClaude = { models: [] },
   openaiProviders = [],
-  initialConfig,
 }: {
   initial: ModelSettings;
   acp?: AcpBackend[];
   claude?: ClaudeStatus;
   openaiProviders?: OpenAiProviderConfig[];
-  initialConfig?: StudioConfigSnapshot;
 }) {
   const { t } = useI18n();
   const [settings, setSettings] = useState<ModelSettings>(initial);
   const [backends, setBackends] = useState<AcpBackend[]>(acp);
   const [claude, setClaude] = useState<ClaudeStatus>(initialClaude);
-  const [config, setConfig] = useState<StudioConfigSnapshot | undefined>(initialConfig);
   const [saved, setSaved] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
-  const effectiveOpenAi = config ? config.openaiProviders.items : openaiProviders;
   const options = useMemo(
-    () => pickerOptions(backends, t("models.group.claude"), effectiveOpenAi, claude.models.length ? claude.models : undefined),
-    [backends, claude, effectiveOpenAi, t],
+    () => pickerOptions(backends, t("models.group.claude"), openaiProviders, claude.models.length ? claude.models : undefined),
+    [backends, claude, openaiProviders, t],
   );
 
   /** Birden çok role aynı modeli tek kayıtla uygular; boş değer varsayılana döndürür. */
@@ -85,7 +78,7 @@ export function ModelsForm({
     }
   };
 
-  const agentsContent = (
+  return (
     <div className="grid gap-4">
       <div className="flex items-center justify-between gap-3 text-xs">
         <span className={saved === "error" ? "text-bad" : "text-muted"}>
@@ -111,14 +104,6 @@ export function ModelsForm({
           setBackends(r.acp.backends);
           setSettings(r.models);
           setClaude(r.claude);
-        }}
-      />
-      <AcpAgents
-        backends={backends}
-        allowedCommands={config?.allowedAcpCommands}
-        onSaved={(saved) => {
-          setBackends(saved.acp.backends);
-          setSettings(saved.models);
         }}
       />
       {GROUPS.map((g) => (
@@ -155,16 +140,4 @@ export function ModelsForm({
       ))}
     </div>
   );
-
-  if (config) {
-    return (
-      <ConfigCenter
-        config={config}
-        onConfigChange={setConfig}
-        onOpenAiModelsChange={setSettings}
-        agentsSlot={agentsContent}
-      />
-    );
-  }
-  return agentsContent;
 }
