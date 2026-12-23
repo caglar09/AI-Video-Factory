@@ -588,6 +588,8 @@ Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank refere
 | Settings | `styles_list`, `settings_models_get`, `settings_models_set` (`merge`), `settings_providers_get` |
 | Resources | `ys://episodes`, `ys://episodes/{id}`, `ys://bank`, `ys://gallery`, `ys://works/{id}` |
 
+`settings_models_set` reports rejected input roles in `ignoredKeys`. With `merge: true`, existing selections survive even if their service is disconnected; an invalid replacement leaves the previous selection intact.
+
 `episode_create` does not start production unless `startRun: true` (then runs `--until script`). Prefer: estimate → create → run until script → show → (user approves) → approve → run.
 
 ## Agent playbook (same on every surface)

@@ -86,12 +86,13 @@ describe("StilPenceresi", () => {
   });
 
   it("65 stili 200 ms içinde süzer (sahte resimlerle)", () => {
-    // Ölçüm happy-dom'da: her harf bir süzme ve çizim. Tarayıcıdaki ölçüm kanıt klasöründe.
+    // CPU süresi başka testlerin işlemciyi bekletmesinden etkilenmez; tarayıcı ölçümü kanıt klasöründe.
     renderIn(<StilPenceresi open value={NO_STYLE} onPick={vi.fn()} onClose={vi.fn()} />);
     for (const text of ["s", "su", "sul", "", "ta", "tarih", ""]) {
-      const start = performance.now();
+      const start = process.cpuUsage();
       act(() => search(text));
-      expect(performance.now() - start).toBeLessThan(200);
+      const elapsed = process.cpuUsage(start);
+      expect((elapsed.user + elapsed.system) / 1000).toBeLessThan(200);
     }
     expect(cards()).toHaveLength(STYLE_PACKS.length);
   });
