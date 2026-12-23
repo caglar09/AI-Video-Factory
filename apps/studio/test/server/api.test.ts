@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CharacterIdentityCard, STYLE_CUSTOM, STYLE_PACK_IDS, Timeline, withCardSlots } from "@ys/core";
 import { LocalizedError, msg } from "@ys/core/messages";
 import { JsonlLedger } from "@ys/media-gateway";
-import { acquireLockForKey, addGalleryItem, CharacterRepository, getInboxProject, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
+import { acquireLockForKey, addGalleryItem, CHARACTER_BANK_ID, CharacterRepository, getInboxProject, ProjectRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore, getJson, putJson, type AssetStore } from "@ys/storage";
 import { fakeProvider, lastChild, registry, resetStudio, spawn } from "./fakes.ts";
 
@@ -42,6 +42,7 @@ const models = await import("../../src/app/api/settings/models/route.ts");
 const characters = await import("../../src/app/api/characters/route.ts");
 const studioCharacters = await import("../../src/app/api/characters/studio/route.ts");
 const allCharacters = await import("../../src/app/api/characters/all/route.ts");
+const hubLib = await import("../../src/lib/jobs-hub.ts");
 const vectorDrawing = await import("../../src/app/api/characters/studio/[id]/vector/route.ts");
 const usageRoute = await import("../../src/app/api/characters/studio/[id]/usage/route.ts");
 const identityCard = await import("../../src/app/api/characters/studio/[id]/identity-card/route.ts");
@@ -1502,6 +1503,81 @@ describe("/api/characters", () => {
     const bad = await episodes.POST(post({ topic: "x", motionMode: "still", presenter: HOST }));
     expect(bad.status).toBe(400);
     expect(await bad.json()).toEqual({ error: "Karakter bankası yalnız vektör modunda kullanılabilir" });
+  });
+});
+
+describe("/api/characters/all kart özeti (F14)", () => {
+  const png = (n: number) => new Uint8Array([137, 80, 78, 71, n]);
+  const all = async () => ((await (await allCharacters.GET(new Request("http://localhost/api/characters/all"))).json()) as { characters: { id: string; name: string; role?: string; series?: string[]; summary: Record<string, unknown> }[] }).characters;
+  beforeEach(() => hubLib.resetJobsHubCache());
+
+  it("her karaktere durum, eksik sayısı, onay, çizgi çizimi ve bitmemiş işi ekler; banka ve stüdyo kaydı tek kart olur", async () => {
+    const store = server.store();
+    const characters = new CharacterRepository(store);
+    const projects = new ProjectRepo(store);
+    const host = await projects.create("Karakter özeti");
+    const img = (n: number) => addGalleryItem(store, png(n), { media: "image", mimeType: "image/png", source: { kind: "photo", projectId: host.id, workId: "w-ozet", stage: "generate" }, characterIds: [], tags: [] });
+    const [front, side, back, e1, e2, e3, e4, p1, p2, p3, p4, half, ref] = await Promise.all(Array.from({ length: 13 }, (_, i) => img(40 + i)));
+    const now = new Date().toISOString();
+    // Eski 11 resimlik onaylı kart: sol görünüm yok ama "Hazır".
+    const legacy = await characters.create({ name: "Eski kart", description: "A" });
+    await characters.saveIdentityCard(legacy.id, { id: "legacy-card", characterId: legacy.id, views: { front: front!.id, side: side!.id, back: back!.id }, expressions: [e1, e2, e3, e4].map((item, i) => ({ id: `e${i}`, label: ["happy", "sad", "angry", "surprised"][i]!, itemId: item!.id })), poses: [p1, p2, p3, p4].map((item, i) => ({ id: `p${i}`, label: ["standing", "walking", "sitting", "gesturing"][i]!, itemId: item!.id })), status: "ready", createdAt: now, updatedAt: now });
+    // Yalnız önden görünümlü taslak kart, işi bitmiş.
+    const draft = await characters.create({ name: "Taslak", description: "B" });
+    await characters.saveIdentityCard(draft.id, { id: "draft-card", characterId: draft.id, views: { front: half!.id }, expressions: [], poses: [], status: "draft", createdAt: now, updatedAt: now });
+    const finished = await projects.createWork(host.id, "character", { characterId: draft.id, budgetUsd: 1 });
+    finished.done = Object.fromEntries(["brief", "identity", "references", "generate", "review"].map((stage) => [stage, now])) as typeof finished.done;
+    await projects.saveWork(finished);
+    // Hata veren, onay bekleyen ve süren işler.
+    const broken = await characters.create({ name: "Bozuk", description: "C", referenceItemIds: [ref!.id] });
+    const failed = await projects.createWork(host.id, "character", { characterId: broken.id, budgetUsd: 1 });
+    failed.lastError = { stage: "generate", message: "boom", at: now };
+    await projects.saveWork(failed);
+    const waiting = await characters.create({ name: "Bekleyen", description: "D" });
+    const gate = await projects.createWork(host.id, "character", { characterId: waiting.id, budgetUsd: 1, slots: [] });
+    gate.waitingFor = "views";
+    await projects.saveWork(gate);
+    const making = await characters.create({ name: "Süren", description: "E" });
+    const run = await projects.createWork(host.id, "character", { characterId: making.id, budgetUsd: 1 });
+    await server.startJob(run.id, "job.script", []);
+    // Banka çizimi ve ona bağlanan stüdyo kaydı aynı kişidir: tek kart, rol ve seri bankadan.
+    const bankId = "c".repeat(32);
+    await bankCharacter(bankId, "Banka kişisi", { role: "sunucu", mascotOf: ["Tarih serisi"] });
+    const linked = await characters.create({ name: "Banka kişisi", description: "F" });
+    await characters.linkVector(linked.id, `library/vector/character/${bankId}.svg`);
+    // Aynı adlı iki ayrı kayıt iki kart kalır; çizgi çizimi süren karakter "Çiziliyor".
+    const twinA = await characters.create({ name: "İkiz", description: "G" });
+    const twinB = await characters.create({ name: "İkiz", description: "H" });
+    await server.startJob(CHARACTER_BANK_ID, "job.bankAdd", ["bank", "add", "--character-id", twinA.id]);
+
+    const list = await all();
+    const of = (id: string) => list.find((entry) => entry.id === id)!;
+    expect(of(legacy.id).summary).toMatchObject({ photo: "ready", approved: true, usable: true, missing: 1, vector: "none", image: front!.key });
+    expect(of(legacy.id).summary).not.toHaveProperty("work");
+    expect(of(draft.id).summary).toMatchObject({ photo: "incomplete", approved: false, usable: true, missing: 11, image: half!.key });
+    expect(of(broken.id).summary).toMatchObject({ photo: "failed", usable: false, missing: 0, image: ref!.key, work: { id: failed.id, projectId: host.id, state: "error" } });
+    expect(of(waiting.id).summary).toMatchObject({ photo: "waiting", work: { id: gate.id, state: "waiting", gate: "views" } });
+    expect(of(making.id).summary).toMatchObject({ photo: "running", work: { id: run.id, state: "running" } });
+    expect(of(making.id).summary).not.toHaveProperty("image");
+    expect(list.filter((entry) => entry.name === "Banka kişisi")).toHaveLength(1);
+    expect(of(linked.id)).toMatchObject({ role: "sunucu", series: ["Tarih serisi"], summary: { photo: "none", vector: "ready", videoId: bankId, drawn: true, image: `library/vector/character/${bankId}.svg` } });
+    expect(list.some((entry) => entry.id === bankId)).toBe(false);
+    expect(list.filter((entry) => entry.name === "İkiz").map((entry) => entry.id).sort()).toEqual([twinA.id, twinB.id].sort());
+    expect(of(twinA.id).summary).toMatchObject({ vector: "drawing" });
+    expect(of(twinB.id).summary).toMatchObject({ vector: "none" });
+    expect(of(twinB.id)).not.toHaveProperty("role");
+
+    // İş taraması ve galeri okunamazsa kartlar karttan çizilir.
+    hubLib.resetJobsHubCache();
+    vi.spyOn(hubLib, "scanJobsCached").mockRejectedValueOnce(new Error("disk"));
+    const get = store.get.bind(store);
+    vi.spyOn(store, "get").mockImplementation(async (key: string) => {
+      if (key.startsWith("gallery/")) throw new Error("offline");
+      return get(key);
+    });
+    const bare = await all();
+    expect(bare.find((entry) => entry.id === broken.id)!.summary).toMatchObject({ photo: "none" });
+    expect(bare.find((entry) => entry.id === broken.id)!.summary).not.toHaveProperty("image");
   });
 });
 

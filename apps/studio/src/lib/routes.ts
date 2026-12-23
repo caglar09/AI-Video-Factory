@@ -73,6 +73,19 @@ export function characterHref(id: string): string {
   return `/characters/${encodeURIComponent(id)}`;
 }
 
+// Karakterin görünüm ekleme ve onay akışı (06, 07); F15'e kadar bugünkü karakter sayfasını açar.
+export function characterBuildHref(id: string): string {
+  return `${characterHref(id)}/build`;
+}
+
+/** Yeni karakter kurmanın alanları: örnek fotoğraf ve çizgi çizimi formunun ön dolguları (başarısız denemenin bağlantısı). */
+export interface NewCharacterQuery { photo?: string; kind?: "video"; name?: string; description?: string; role?: string; pack?: string; lineStyle?: string; reference?: string }
+
+// Yeni karakter kurma; F13 karakter panelini Stüdyo'ya taşıyınca toolHref kendiliğinden `/?tool=character` verir.
+export function newCharacterHref(query: NewCharacterQuery = {}): string {
+  return toolHref("character", { ...query });
+}
+
 export const VIDEO_STOP_TABS = {
   script: "script", cast: "concept", preview: "shots", done: "overview",
   edit: "shots", analysis: "youtube", shorts: "youtube", details: "activity",
