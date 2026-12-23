@@ -431,8 +431,9 @@ describe("Stüdyo (/)", () => {
     // Adresteki seri önceki videodan önce gelir.
     expect((await studio({ tool: "video", from: "ep-eski", series: "Kuleler" })).videoPrefill!.values).toMatchObject({ series: "Kuleler", lang: "en" });
     expect((await studio({ tool: "video", project: project.id, again: orphan.id })).videoPrefill!.values).toMatchObject({ preset: "youtube-shorts", aspect: "9:16", model: "fal:kling" });
-    for (const query of [{ from: "ep-yok" }, { project: project.id, again: photo.id }, { project: project.id, again: "../kotu" }, { again: work.id }]) {
-      expect(await studio({ tool: "video", ...query } as Record<string, string>)).not.toHaveProperty("videoPrefill");
+    const empties: Record<string, string>[] = [{ from: "ep-yok" }, { project: project.id, again: photo.id }, { project: project.id, again: "../kotu" }, { again: work.id }];
+    for (const query of empties) {
+      expect(await studio({ tool: "video", ...query })).not.toHaveProperty("videoPrefill");
     }
   });
 });

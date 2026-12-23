@@ -490,7 +490,7 @@ it("shows a stopped job and a stopped video as stopped after Studio restarts, an
 const feedLib = await import("../../src/lib/studio-feed.ts");
 const dataLib = await import("../../src/lib/studio-data.ts");
 const galleryRoute = await import("../../src/app/api/gallery/[itemId]/route.ts");
-const { acquireLockForKey, addGalleryItem, listGallery, updateLinks } = await import("@ys/pipeline/light");
+const { acquireLockForKey, addGalleryItem, listGallery, saveCustomStyle, updateLinks } = await import("@ys/pipeline/light");
 const { CharacterIdentityCard, withCardSlots, WORK_KINDS_BY_ID } = await import("@ys/core");
 
 describe("Stüdyo akışı (F10)", () => {
@@ -728,6 +728,9 @@ describe("Stüdyo akışı (F10)", () => {
     const linked = await characters.create({ name: "Çizgili", description: "A" });
     await characters.linkVector(linked.id, figureKey);
     await projects.update(host.id, { defaults: { lang: "en", voiceId: "", look: "realistic" } });
+    const recipe = { name: "Benim stilim", artStyle: "a", promptPrefix: "p", negativeRules: [], palette: ["#112233", "#445566", "#778899"], lighting: "l", lensLanguage: "l", designNotes: "d", lineStyle: "outline" as const, texture: "none" as const, motionRules: "m", typographyRules: "t", reviewRules: ["r"] };
+    const mine = await saveCustomStyle(store, recipe);
+    const real = await saveCustomStyle(store, { ...recipe, name: "Gerçek", realistic: true });
     const created = await characters.create({ name: "Yalnız oluşturma", description: "A" });
     const { updatedAt: _u2, ...createdOnly } = created;
     await putJson(store, `library/characters/${created.id}/character.json`, createdOnly);
@@ -747,6 +750,8 @@ describe("Stüdyo akışı (F10)", () => {
     expect(data.projects.find((p) => p.id === host.id)).toEqual({ id: host.id, name: "Veri", image: `/api/assets/${f2.key}`, defaultStylePackId: "flat-explainer", defaultCharacterIds: [half.id, ready.id], aspect: "9:16", lang: "en", voiceId: "", look: "realistic" });
     expect(data.projects.find((p) => p.id === plain.id)).toEqual({ id: plain.id, name: "Düz" });
     expect(data.projects.some((p) => p.id === "projesiz")).toBe(false);
+    expect(data.video.customs).toHaveLength(2);
+    expect(data.video.customs).toEqual(expect.arrayContaining([{ id: mine.id, name: "Benim stilim", palette: recipe.palette }, { id: real.id, name: "Gerçek", palette: recipe.palette, realistic: true }]));
     expect(data.refOf(ref.id)).toEqual({ id: ref.id, image: `/api/assets/${ref.key}`, title: ref.title!.slice(0, 120) });
     expect(data.refOf(f1.id)).toEqual({ id: f1.id, image: `/api/assets/${f1.key}` });
     expect(data.refOf("yok")).toBeUndefined();

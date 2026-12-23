@@ -212,6 +212,8 @@ describe("@ys/pipeline/service edge cases", () => {
     const { id } = await createNormalEpisode(create, { topic: "Liman", sceneImages: [{ itemId: item.id, note: "sonda" }] }, { startRun: false });
     expect((await repo.load(id)).input.sceneImages).toEqual([{ itemId: item.id, note: "sonda" }]);
     await expect(createNormalEpisode(create, { topic: "Liman", sceneImages: [{ itemId: "yok" }] })).rejects.toThrow();
+    const { id: other } = await createEpisode(create, { topic: "Liman", sceneImages: [{ itemId: item.id }] }, { startRun: false });
+    expect((await repo.load(other)).input.sceneImages).toEqual([{ itemId: item.id }]);
     for (const kind of [{ footage: { uploads: [] } }, { youtube: { url: "https://youtu.be/x" } }, { motion: {} }]) {
       await expect(createEpisode(create, { topic: "x", ...kind, sceneImages: [{ itemId: item.id }] })).rejects.toThrow(/konudan|topic/i);
     }

@@ -114,6 +114,7 @@ describe("Video paneli: hareketli çekim", () => {
       estimate: () => json(videoEstimates({
         animated: { rows: [row({ stage: "clips", costUsd: 0, reason: "yok" }), row({ stage: "keyframes", costUsd: 0, priceKnown: false, reason: "yok" })] },
         mixed: { rows: [row({ stage: "clips", costUsd: 0, reason: "yok" })] },
+        still: { rows: [] },
       })),
     });
     panel();

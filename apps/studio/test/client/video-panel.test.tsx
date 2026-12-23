@@ -250,6 +250,16 @@ describe("Video paneli: bir konu", () => {
     expect(isOn(radio(/^Gerçekçi/))).toBe(true);
     type("Ne anlatılsın?", "Kare video");
     expect(await send(api)).toMatchObject({ aspect: "1:1", vertical: false, videoPreset: "youtube", stylePack: "photoreal-cinematic" });
+    // Yayın yeri biçimi birlikte getirir.
+    type("Nerede yayınlanacak?", "tiktok");
+    expect(isOn(radio("Dikey"))).toBe(true);
+    type("Nerede yayınlanacak?", "youtube");
+    expect(isOn(radio("Yatay"))).toBe(true);
+    // Yazı ve grafik kare çekilmez: kare projede yatay gelir.
+    fireEvent.click(radio("Kare"));
+    fireEvent.click(radio("Yazı ve grafik"));
+    expect(screen.queryByRole("radio", { name: "Kare" })).toBeNull();
+    expect(isOn(radio("Yatay"))).toBe(true);
   });
 
   it("ana düğme eksik alanda kapalıdır ve nedenini yazar", () => {
@@ -454,6 +464,11 @@ describe("Video paneli: bir konu", () => {
     await waitFor(() => expect(screen.getByText("Seri bozuk")).toBeTruthy());
     await press(start);
     await waitFor(() => expect(screen.getByText("Video başlatılamadı.")).toBeTruthy());
+    // Alan eksikken "Tekrar dene" istek göndermez.
+    type("Ne anlatılsın?", "");
+    await press("Tekrar dene");
+    expect(calls).toBe(3);
+    type("Ne anlatılsın?", " Galata ");
     await press("Tekrar dene");
     await waitFor(() => expect(calls).toBe(4));
     await press("Tekrar dene");
@@ -461,7 +476,6 @@ describe("Video paneli: bir konu", () => {
     await waitFor(() => expect(screen.getByText("Video başlatılamadı.")).toBeTruthy());
     await press("Tekrar dene");
     await waitFor(() => expect(onStarted).toHaveBeenLastCalledWith({ id: "v2", projectId: "", kind: "video", input: { topic: "Galata" } }));
-    // Kaynak değişince eski hata kalmaz; alan eksikken "Tekrar dene" istek göndermez.
     expect(screen.queryByText("Video başlatılamadı.")).toBeNull();
   });
 });
@@ -469,7 +483,7 @@ describe("Video paneli: bir konu", () => {
 describe("Video paneli: adresle gelen dolgu ve taslak", () => {
   it("dolgu taslağın üstüne bir kez yazılır; karakter ve resim konuya getirir", async () => {
     const api = videoApi();
-    localStorage.setItem("ys.draft.video.p2", JSON.stringify({ v: 1, at: new Date().toISOString(), values: { source: "youtube", topic: "Taslak konu", characterIds: ["mira"], sceneRefs: [picture(3), picture(1)] }, refs: [] }));
+    localStorage.setItem("ys.draft.video.p2", JSON.stringify({ v: 1, at: new Date().toISOString(), values: { source: "youtube", topic: "Taslak konu", characterIds: ["mira"], sceneRefs: [picture(3), picture(1), { id: "bozuk", image: "x" }] }, refs: [] }));
     const onPrefilled = vi.fn();
     panel({ prefill: { picks: ["evliya"], refs: [picture(1, "Kule")] }, onPrefilled });
     expect(onPrefilled).toHaveBeenCalledTimes(1);

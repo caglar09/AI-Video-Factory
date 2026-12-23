@@ -238,6 +238,10 @@ describe("Önizleme'de değiştirme", () => {
     setShotImage(s, "s1-sh1", image(1));
     expect(buildTimeline(s, (k) => k).visuals[0]).toMatchObject({ assetUrl: "k1" });
     expect(s.archives).toEqual({});
+    // Çekimin anlatım niyeti zaman çizgisinde kalır.
+    const intent = { subject: "a", action: "hold" as const, payoff: "p", narration: { startWord: 0, endWord: 1 }, reveal: 0.3, holdSec: 1 };
+    s.shots![0]!.intent = intent;
+    expect(buildTimeline(s, (k) => k).visuals[0]).toMatchObject({ intent });
     expect(s.approvals!.preview).toBeUndefined();
     expect(s.done).toMatchObject({ keyframes: "t", clips: "t" });
     expect(s.done.timeline).toBeUndefined();

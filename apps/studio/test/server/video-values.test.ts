@@ -1,8 +1,9 @@
 import type { VideoWorkInput } from "@ys/core/video-presets";
 import type { EpisodeInput } from "@ys/pipeline";
 import { describe, expect, it } from "vitest";
-import type { RefItem, StudioCharacter } from "../../src/app/studio/types.ts";
+import type { StudioCharacter } from "../../src/app/studio/types.ts";
 import { aspectValues, castOf, characterOf, motionOf, seriesValues, videoBody, videoDefaults, videoValuesOf, videoValuesOfWork, withPicks } from "../../src/app/studio/video-values.ts";
+import type { RefItem } from "../../src/ui/kit/reference-drop.tsx";
 
 const drawn = (id: string, mascotOf: string[] = []) => ({ id, pack: "flat-explainer", lineStyle: "flat", image: `/${id}.svg`, mascotOf });
 const person = (id: string, over: Partial<StudioCharacter> = {}): StudioCharacter => ({ id, name: id, state: "ready", usable: true, order: 0, ...over });
@@ -14,14 +15,14 @@ const refOf = (id: string) => (id === "silinmis" ? undefined : picture(id));
 const defaults = videoDefaults(undefined, people);
 
 /** Kayıtlı bölüm girdisinin panelin okuduğu alanları. */
-const input = (over: Partial<EpisodeInput> = {}) => ({ topic: "Galata", lang: "en", targetSec: 180, tier: "premium", width: 1920, height: 1080, motionMode: "mixed", aiClipRatio: 0.3, stylePack: "noir", ...over }) as EpisodeInput;
-const read = (over: Partial<EpisodeInput>, again = true, options: { style?: string; preset?: "tiktok" } = {}) => videoValuesOf(input(over), { again, characters: people, refOf, ...options });
+const input = (over: object = {}) => ({ topic: "Galata", lang: "en", targetSec: 180, tier: "premium", width: 1920, height: 1080, motionMode: "mixed", aiClipRatio: 0.3, stylePack: "noir", ...over }) as unknown as EpisodeInput;
+const read = (over: object, again = true, options: { style?: string; preset?: "tiktok" } = {}) => videoValuesOf(input(over), { again, characters: people, refOf, ...options });
 
 describe("önceki videodan dolan alanlar", () => {
   const full = {
     voiceId: "ses", budgetUsd: 3, captions: false, music: false, sfx: false, motionBrief: "yavaş", cardCharacters: ["evliya", "yok"], sceneImages: [{ itemId: R1, note: "başta" }, { itemId: R2 }, { itemId: "silinmis" }],
     styleHint: "sıcak", short: false, qa: false, realism: false, series: "Kuleler", providerId: "fal:kling", fallbackProviderIds: ["fal:veo"], agentModels: { director: "claude-haiku-5-5" },
-  } as Partial<EpisodeInput>;
+  };
 
   it("'Buna benzer üret' her alanı alır ve aynı istek gövdesini üretir", () => {
     const values = { ...defaults, ...read(full, true, { preset: "tiktok" }) };
@@ -43,25 +44,25 @@ describe("önceki videodan dolan alanlar", () => {
     const values = read({ motionMode: "vector", stylePack: "flat-explainer", presenter: "d2", bankCast: ["d1", "d9"], lineStyle: "ink", sideViews: true, reverseViews: false, setDressing: false, world: true, tier: "economy", width: 1080, height: 1920, agentModels: { "vector-director": "claude-haiku-5-5" } });
     expect(values).toMatchObject({ look: "drawing", motion: "", characterIds: ["kedi", "evliya"], presenter: "kedi", lineStyle: "ink", sideViews: true, reverseViews: false, setDressing: false, world: true, quality: "economy", aspect: "9:16", preset: "youtube-shorts", planModel: "claude-haiku-5-5" });
     expect(values).not.toHaveProperty("ratio");
-    expect(read({ customStyleId: "c1", presenter: "d9", tier: "eski" as never, width: 1080 })).toMatchObject({ style: "custom", customStyleId: "c1", presenter: "", characterIds: [], quality: "standard", aspect: "1:1" });
+    expect(read({ customStyleId: "c1", presenter: "d9", tier: "eski", width: 1080 })).toMatchObject({ style: "custom", customStyleId: "c1", presenter: "", characterIds: [], quality: "standard", aspect: "1:1" });
   });
 
   it("öteki kaynaklar: yüklenmiş dosyalar gelmez, ayarları gelir", () => {
     const youtube = { url: "https://youtu.be/x", count: 4, minSec: 20, maxSec: 50, transcribe: false, rights: true };
-    expect(read({ youtube } as Partial<EpisodeInput>)).toMatchObject({ source: "youtube", topic: "", note: "Galata", url: youtube.url, count: "4", minSec: "20", maxSec: "50", transcribe: false });
-    expect(read({ youtube } as Partial<EpisodeInput>, false)).not.toHaveProperty("url");
+    expect(read({ youtube })).toMatchObject({ source: "youtube", topic: "", note: "Galata", url: youtube.url, count: "4", minSec: "20", maxSec: "50", transcribe: false });
+    expect(read({ youtube }, false)).not.toHaveProperty("url");
     const footage = { uploads: [], sec: 45, texts: ["Bir", "İki"], narration: false, transcribe: false };
-    expect(read({ footage, targetSec: 45 } as Partial<EpisodeInput>)).toMatchObject({ source: "footage", sec: "45", texts: "Bir\nİki", footageNarration: false, transcribe: false });
-    expect(read({ footage: { uploads: [], sec: 45 } } as Partial<EpisodeInput>)).toMatchObject({ texts: "", footageNarration: true, transcribe: true });
-    expect(read({ footage } as Partial<EpisodeInput>, false)).toMatchObject({ texts: "" });
-    expect(read({ motion: { colors: ["#112233", "#445566"], narration: true }, targetSec: 60 } as Partial<EpisodeInput>)).toMatchObject({ source: "motion", sec: "60", colors: "#112233, #445566", filmNarration: true, aspect: "16:9" });
-    expect(read({ motion: {} } as Partial<EpisodeInput>)).toMatchObject({ colors: "", filmNarration: false });
+    expect(read({ footage, targetSec: 45 })).toMatchObject({ source: "footage", sec: "45", texts: "Bir\nİki", footageNarration: false, transcribe: false });
+    expect(read({ footage: { uploads: [], sec: 45 } })).toMatchObject({ texts: "", footageNarration: true, transcribe: true });
+    expect(read({ footage }, false)).toMatchObject({ texts: "" });
+    expect(read({ motion: { colors: ["#112233", "#445566"], narration: true }, targetSec: 60 })).toMatchObject({ source: "motion", sec: "60", colors: "#112233, #445566", filmNarration: true, aspect: "16:9" });
+    expect(read({ motion: {} })).toMatchObject({ colors: "", filmNarration: false });
   });
 
   it("videosu silinmiş işin kaydından kalan ayarlar", () => {
-    expect(videoValuesOfWork({ characterIds: ["d2", "d9"], stylePack: "flat-explainer", lineStyle: "ink", preset: "tiktok", providerId: "fal:kling", agentModels: { "vector-director": "claude-haiku-5-5" } } as VideoWorkInput, people))
+    expect(videoValuesOfWork({ episodeId: "v1", characterIds: ["d2", "d9"], stylePack: "flat-explainer", lineStyle: "ink", preset: "tiktok", providerId: "fal:kling", agentModels: { "vector-director": "claude-haiku-5-5" } } as unknown as VideoWorkInput, people))
       .toMatchObject({ look: "drawing", characterIds: ["kedi"], presenter: "kedi", style: "flat-explainer", lineStyle: "ink", preset: "tiktok", aspect: "9:16", model: "fal:kling", planModel: "claude-haiku-5-5" });
-    const bare = videoValuesOfWork({} as VideoWorkInput, people);
+    const bare = videoValuesOfWork({ episodeId: "v1" } as VideoWorkInput, people);
     expect(bare).toMatchObject({ look: "animation", style: "auto", lineStyle: "", model: "", planModel: "" });
     for (const key of ["characterIds", "preset"]) expect(bare).not.toHaveProperty(key);
   });
