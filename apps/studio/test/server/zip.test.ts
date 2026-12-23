@@ -1,3 +1,6 @@
+import { writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { crc32 } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 
@@ -68,6 +71,8 @@ describe("sıkıştırmasız ZIP yazıcı", () => {
       file("kırmızı demlik.png", bytes("küçük harf")),
       file("Boş.txt", new Uint8Array(0), new Date("1970-01-01T00:00:00Z")),
     ]));
+    // Elle denemek için örnek dosya (plan F24 kabul ölçütü: macOS ve `unzip -t` ile açılır).
+    writeFileSync(join(tmpdir(), "ys-zip-ornek.zip"), zip);
     const files = unzip(zip);
     expect(files.map((entry) => entry.name)).toEqual(["Kırmızı demlik.png", "Mira/önden.png", "Mira/önden (2).png", "kırmızı demlik (2).png", "Boş.txt"]);
     expect(files.map((entry) => entry.data)).toEqual(["demlik", "ön", "ikinci", "küçük harf", ""]);
