@@ -1,0 +1,831 @@
+// @vitest-environment happy-dom
+// Karakter kurma (06) ve görünüm onayı (07) ekranları (F15).
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BuildView } from "../../src/app/characters/[id]/build/build-view.tsx";
+import { CharacterExtras } from "../../src/app/characters/[id]/character-extras.tsx";
+import { LookIcon } from "../../src/app/characters/[id]/look-icons.tsx";
+import { LooksView } from "../../src/app/characters/[id]/looks-view.tsx";
+import type { BuildWork, CharacterBuild, LookBox, LookGroup } from "../../src/lib/character-build-types.ts";
+import { boxName, buildStep, buildStops, FIXED_GROUPS, keepReturn, parseBuildStep, returnKind, slotName } from "../../src/lib/character-steps.ts";
+import type { ReturnRequest } from "../../src/lib/return-to.ts";
+import { en, json, renderIn, tr } from "./fixtures.tsx";
+
+const router = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+
+beforeEach(() => { localStorage.clear(); });
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  router.refresh.mockClear();
+  router.push.mockClear();
+  router.replace.mockClear();
+});
+
+const box = (slotId: string, group: LookGroup, over: Partial<LookBox> = {}): LookBox => ({ slotId, group, reasons: [], accepted: false, requested: false, ...over });
+const pictured = (slotId: string): Partial<LookBox> => ({ itemId: `i-${slotId}`, image: `img/${slotId}.png` });
+/** On iki sabit kutu; `drawn` içindekilerin resmi vardır. */
+const fixed = (drawn: string[] = ["front"], over: Record<string, Partial<LookBox>> = {}): LookBox[] =>
+  FIXED_GROUPS.flatMap(({ group, slots }) => slots.map((slot) => box(slot, group, { ...(drawn.includes(slot) ? pictured(slot) : {}), ...over[slot] })));
+const ALL = FIXED_GROUPS.flatMap((group) => group.slots);
+
+const front = { itemId: "i-front", image: "img/front.png" };
+const build = (over: Partial<CharacterBuild> = {}): CharacterBuild => ({
+  id: "mira", name: "Mira", description: "Kırmızı paltolu", boxes: fixed(), candidates: [front, { itemId: "c2", image: "img/c2.png" }], front,
+  hasCard: true, usable: true, approved: false, image: "img/front.png", drawn: false, vector: "none", series: [], seriesChoices: [], references: [], referenceChoices: [], ...over,
+});
+/** Ana resmi olmayan yeni karakter. */
+const fresh = (over: Partial<CharacterBuild> = {}): CharacterBuild => build({ boxes: fixed([]), candidates: [], front: undefined, image: undefined, hasCard: false, usable: false, ...over });
+const work = (over: Partial<BuildWork> = {}): BuildWork => ({ id: "w1", projectId: "p1", state: "waiting", drawingMain: false, ...over });
+const cost = { usd: 0.4, ceilingUsd: 0.5, spentUsd: 0, providerId: "fal:x", unknownProviders: [] as string[], at: "2026-12-23T00:00:00.000Z" };
+
+const toVideo: ReturnRequest = { target: { kind: "tool", tool: "video" }, project: "p9" };
+const WORKS = "/api/projects/p1/works";
+const ACTION = "/api/projects/p1/works/w1";
+
+interface Call { url: string; method: string; body?: Record<string, unknown> }
+/** Sahte sunucu: çağrıları toplar; `answer` yoksa her şey başarılıdır. */
+function server(answer: (call: Call) => Response | Promise<Response> | undefined = () => undefined): Call[] {
+  const calls: Call[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    const call = { url, method: init?.method ?? "GET", ...(init?.body ? { body: JSON.parse(init.body as string) as Record<string, unknown> } : {}) };
+    calls.push(call);
+    const custom = await answer(call);
+    if (custom) return custom;
+    if (url === "/api/estimate") return json({ providerId: "fal:x", totalUsd: 0.4, priceKnown: true, unknownProviders: [] });
+    if (call.body?.action === "add-slot") return json({ slotId: `custom-${calls.filter((c) => c.body?.action === "add-slot").length}` });
+    if (call.body?.kind === "character") return json({ work: { id: "w-new", projectId: "p9" } });
+    return json({ ok: true });
+  }));
+  return calls;
+}
+const posts = (calls: Call[]) => calls.filter((call) => call.url !== "/api/estimate");
+
+const click = async (name: string | RegExp, scope: ReturnType<typeof within> | typeof screen = screen) => {
+  await act(async () => { fireEvent.click(scope.getByRole("button", { name })); });
+};
+const button = (name: string | RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+const link = (name: string | RegExp) => screen.getByRole("link", { name }).getAttribute("href");
+const part = (name: string) => document.querySelector(`[data-part="${name}"]`) as HTMLElement;
+const boxButton = (slot: string) => button(new RegExp(`^${tr(slotName(slot))}`));
+const count = (n: number) => screen.queryByText(tr("characterBuild.bar.selected", { n }));
+const flush = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+describe("adım mantığı", () => {
+  it("adres parametresinden yalnız bilinen adımlar okunur", () => {
+    expect(["describe", "main", "views", "approve", undefined].map((value) => parseBuildStep(value))).toEqual(["describe", "main", "views", undefined, undefined]);
+  });
+
+  it("iş durumuna göre açılacak adım", () => {
+    const at = (over: Partial<CharacterBuild>, asked?: "describe" | "main" | "views") => buildStep(build(over), asked);
+    expect(at({}, "describe")).toBe("describe");
+    expect(at({}, "main")).toBe("main");
+    expect(at({ usable: false })).toBe("main");
+    expect(at({ work: work({ drawingMain: true }) })).toBe("main");
+    expect(at({ work: work({ gate: "main" }) }, "views")).toBe("main");
+    expect(at({ work: work({ gate: "review" }) }, "views")).toBe("views");
+    expect(at({ work: work({ gate: "views" }) })).toBe("views");
+    expect(at({ work: work({ state: "running" }) })).toBe("review");
+    expect(at({ work: work({ gate: "review" }) })).toBe("review");
+    expect(at({ work: work({ gate: "cost" }) })).toBe("review");
+    expect(at({ work: work({ state: "stopped" }) })).toBe("views");
+    expect(at({ work: work({ state: "error" }), boxes: fixed(["front", "back"]) })).toBe("review");
+    expect(at({ work: work({ state: "error" }), boxes: fixed(["front"], { left: { requested: true } }) })).toBe("review");
+    expect(at({ work: work({ state: "done" }), boxes: fixed(["front", "back"]) })).toBe("review");
+    expect(at({ work: work({ state: "done" }) })).toBe("views");
+    expect(at({ approved: true })).toBe("review");
+    expect(at({})).toBe("views");
+  });
+
+  it("adım çizgisi: biten adım tıklanır, ana resim yokken sonraki adımlar tıklanmaz; dönüş isteği bağlantılarda kalır", () => {
+    const stops = buildStops(build({ approved: true, boxes: fixed(["front", "right"]) }), tr, toVideo);
+    expect(stops.map((stop) => [stop.id, stop.done])).toEqual([["describe", true], ["main", true], ["views", true], ["approve", true]]);
+    expect(stops[3]!.href).toBe("/characters/mira?return=video&project=p9");
+    const early = buildStops(fresh(), tr);
+    expect(early.map((stop) => stop.href !== undefined)).toEqual([true, true, false, false]);
+    expect(early.map((stop) => stop.done)).toEqual([true, false, false, false]);
+    expect(keepReturn("/x")).toBe("/x");
+  });
+
+  it("dönüş hedefinin ve kutunun adı", () => {
+    expect(returnKind(toVideo)).toBe("video");
+    expect(returnKind({ target: { kind: "cast", videoId: "v" } })).toBe("video");
+    expect(returnKind({ target: { kind: "project", id: "p" } })).toBe("project");
+    expect(boxName({ slotId: "custom-1", label: "At üstünde" }, tr)).toBe("At üstünde");
+    expect(boxName({ slotId: "back" }, tr)).toBe(tr("panels.character.slot.back"));
+    expect(slotName("expression-1")).toBe("panels.character.slot.happy");
+    // Her sabit kutunun iki dilde de adı vardır; ham anahtar ekrana düşmez.
+    for (const slot of ALL) for (const t of [tr, en]) expect(t(slotName(slot))).not.toContain("panels.");
+  });
+
+  it("her kutunun kendi simgesi vardır; özel görünüm yıldızla çizilir", () => {
+    const { container } = renderIn(<>{[...ALL, "custom"].map((slot) => <LookIcon key={slot} slotId={slot} />)}</>);
+    const drawings = [...container.querySelectorAll("svg")].map((svg) => svg.innerHTML);
+    expect(drawings).toHaveLength(13);
+    expect(new Set(drawings).size).toBe(13);
+  });
+});
+
+describe("06: ana resmi seç", () => {
+  it("adayları gösterir; başka aday seçilince iş ona geçer ve görünüm seçimine gidilir", async () => {
+    const calls = server();
+    renderIn(<BuildView build={build({ work: work({ gate: "main" }) })} step="main" />);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Mira");
+    expect(screen.getByText(tr("characterBuild.newSub"))).toBeTruthy();
+    const second = screen.getByRole("button", { name: tr("characterBuild.main.candidate", { n: 2 }) });
+    expect(second.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(second);
+    expect(second.getAttribute("aria-pressed")).toBe("true");
+    await click(tr("characterBuild.main.confirm"));
+    expect(calls).toEqual([{ url: ACTION, method: "POST", body: { action: "select-main", itemId: "c2" } }]);
+    expect(router.push).toHaveBeenCalledWith("/characters/mira/build?step=views");
+  });
+
+  it("seçili resim zaten ana resimse ve işte görünüm istenmişse istek göndermeden karakter sayfasına geçer", async () => {
+    const calls = server();
+    renderIn(<BuildView build={build({ work: work({ gate: "review" }), boxes: fixed(["front", "right"]), approved: true })} step="main" ret={toVideo} />);
+    expect(screen.getByText(tr("characterBuild.sub"))).toBeTruthy();
+    expect(link(new RegExp(tr("characterBuild.return.video")))).toBe("/?tool=video&project=p9&characterId=mira");
+    await click(tr("characterBuild.main.confirm"));
+    expect(calls).toEqual([]);
+    expect(router.push).toHaveBeenCalledWith("/characters/mira?return=video&project=p9");
+  });
+
+  it("iş yokken aday çizmek dönüşteki projede yeni iş açar; adaylar yoksa tek düğme vardır", async () => {
+    const calls = server();
+    renderIn(<BuildView build={fresh()} step="main" ret={toVideo} />);
+    expect(screen.getByText(tr("characterBuild.main.none"))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: tr("characterBuild.main.confirm") })).toBeNull();
+    await click(tr("characterBuild.main.draw"));
+    expect(calls).toEqual([{ url: "/api/projects/p9/works", method: "POST", body: { kind: "character", input: { characterId: "mira", slots: [] } } }]);
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("dönüş isteği yoksa iş projesiz açılır; hata tek cümleyle yazar", async () => {
+    const calls = server(() => json({ error: "Servis yok" }, 400));
+    renderIn(<BuildView build={fresh()} step="main" />);
+    await click(tr("characterBuild.main.draw"));
+    expect(calls[0]!.url).toBe("/api/projects/projesiz/works");
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.page.actionFailed", { reason: "Servis yok" }));
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("seçim kaydedilemezse sonraki adıma geçilmez; aday çizilirken düğmeler kapalıdır", async () => {
+    server(() => new Response("{}", { status: 409, headers: { "content-type": "application/json" } }));
+    renderIn(<BuildView build={build({ work: work({ gate: "main" }) })} step="main" />);
+    await click(tr("characterBuild.main.confirm"));
+    expect(router.push).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.page.actionFailed", { reason: "409" }));
+    cleanup();
+    renderIn(<BuildView build={build({ work: work({ state: "running", drawingMain: true }) })} step="main" />);
+    expect(screen.getByRole("status").textContent).toBe(tr("characterBuild.main.drawing"));
+    expect(button(tr("characterBuild.main.confirm")).disabled).toBe(true);
+    expect(button(tr("characterBuild.main.another")).disabled).toBe(true);
+    cleanup();
+    renderIn(<BuildView build={fresh({ work: work({ state: "running", drawingMain: true }) })} step="main" />);
+    expect(screen.queryByText(tr("characterBuild.main.none"))).toBeNull();
+    expect(screen.queryByRole("button", { name: tr("characterBuild.main.draw") })).toBeNull();
+  });
+
+  it("başka aday: işi varsa yeniden çizdirir; üç turdan sonra tarifi değiştirmeyi önerir", async () => {
+    const calls = server();
+    renderIn(<BuildView build={build({ work: work({ gate: "main" }) })} step="main" />);
+    await click(tr("characterBuild.main.another"));
+    expect(calls[0]!.body).toEqual({ action: "redraw-main" });
+    cleanup();
+    const many = Array.from({ length: 6 }, (_, i) => ({ itemId: `c${i}`, image: `img/c${i}.png` }));
+    renderIn(<BuildView build={build({ candidates: many, front: undefined, work: work({ gate: "main" }) })} step="main" />);
+    expect(screen.getByText(tr("characterBuild.main.manyTried"))).toBeTruthy();
+    expect(screen.getByRole("button", { name: tr("characterBuild.main.candidate", { n: 1 }) }).getAttribute("aria-pressed")).toBe("true");
+    await click(tr("characterBuild.main.anyway"));
+    expect(calls[1]!.body).toEqual({ action: "redraw-main" });
+    await click(tr("characterBuild.main.describe"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    // "Ana resmi seç" adımındayken pencere kapanınca adres değişmez.
+    await click(tr("characterBuild.edit.cancel"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("duran ya da hata veren iş nedeni, Devam et ve İşi gör ile gösterilir", async () => {
+    const calls = server();
+    renderIn(<BuildView build={build({ work: work({ state: "error", error: "Kota doldu" }) })} step="main" />);
+    expect(screen.getByRole("alert").textContent).toBe("Kota doldu");
+    expect(link(tr("characterBuild.page.details"))).toBe("/projects/p1/works/w1?detail=1");
+    await click(tr("characterBuild.page.resume"));
+    expect(calls).toEqual([{ url: WORKS, method: "POST", body: { workId: "w1" } }]);
+    cleanup();
+    renderIn(<BuildView build={build({ work: work({ state: "error" }) })} step="main" />);
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.page.failed"));
+    cleanup();
+    renderIn(<BuildView build={build({ work: work({ state: "stopped" }) })} step="main" />);
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.page.stopped"));
+  });
+
+  it("harcama onayı bekleyen iş onaylanır; onaylanmadan yeni aday çizdirilmez", async () => {
+    const calls = server();
+    renderIn(<BuildView build={fresh({ work: work({ gate: "cost", cost }) })} step="main" />);
+    expect(screen.queryByRole("button", { name: tr("characterBuild.main.draw") })).toBeNull();
+    await click(tr("cost.approve.action"));
+    expect(calls).toEqual([{ url: ACTION, method: "POST", body: { action: "approve-cost", usd: 0.4 } }]);
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("Tarif et adımı pencereyi açar; kayıt adı ve tarifi yazar, kapanınca adres sadeleşir", async () => {
+    let fail: Response | Error | undefined = json({ error: "Ad dolu" }, 400);
+    const calls: Call[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method ?? "GET", body: JSON.parse(init!.body as string) as Record<string, unknown> });
+      if (fail instanceof Error) throw fail;
+      return fail ?? json({ ok: true });
+    }));
+    renderIn(<BuildView build={build()} step="describe" ret={toVideo} />);
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText(tr("characterBuild.edit.name")), { target: { value: "Mira 2" } });
+    fireEvent.change(dialog.getByLabelText(tr("characterBuild.edit.description")), { target: { value: "Mavi paltolu" } });
+    await click(tr("characterBuild.edit.save"));
+    expect(calls[0]).toEqual({ url: "/api/characters/studio/mira", method: "PATCH", body: { name: "Mira 2", description: "Mavi paltolu" } });
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.page.actionFailed", { reason: "Ad dolu" }));
+    // Gövdesiz hata ve kopan bağlantı.
+    fail = new Response("bozuk", { status: 500 });
+    await click(tr("characterBuild.edit.save"));
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.page.actionFailed", { reason: "500" }));
+    fail = new Error("ağ");
+    await click(tr("characterBuild.edit.save"));
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.page.actionFailed", { reason: "" }));
+    fail = undefined;
+    fireEvent.change(dialog.getByLabelText(tr("characterBuild.edit.name")), { target: { value: " " } });
+    expect(button(tr("characterBuild.edit.save")).disabled).toBe(true);
+    fireEvent.change(dialog.getByLabelText(tr("characterBuild.edit.name")), { target: { value: "Mira" } });
+    await click(tr("characterBuild.edit.save"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(router.refresh).toHaveBeenCalled();
+    expect(router.replace).toHaveBeenCalledWith("/characters/mira/build?return=video&project=p9");
+  });
+});
+
+describe("06: görünümleri seç", () => {
+  const views = (over: Partial<CharacterBuild> = {}, ret?: ReturnRequest) => renderIn(<BuildView build={build(over)} step="views" ret={ret} />);
+
+  it("on iki kutu açık gelir; hazır setler ve tek kutu seçimi sayacı değiştirir, önden kapanmaz", () => {
+    server();
+    views();
+    expect(count(12)).toBeTruthy();
+    expect(boxButton("front").getAttribute("aria-disabled")).toBe("true");
+    expect(boxButton("front").textContent).toContain(tr("characterBuild.box.locked"));
+    fireEvent.click(boxButton("front"));
+    expect(count(12)).toBeTruthy();
+    const preset = (name: "angles" | "full" | "own") => button(new RegExp(`^${tr(`characterBuild.preset.${name}`)}`));
+    expect(preset("full").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(preset("angles"));
+    expect(count(4)).toBeTruthy();
+    expect(preset("angles").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(preset("own"));
+    expect(preset("own").getAttribute("aria-pressed")).toBe("true");
+    expect(count(4)).toBeTruthy();
+    fireEvent.click(boxButton("pose-1"));
+    expect(count(5)).toBeTruthy();
+    fireEvent.click(boxButton("pose-1"));
+    expect(count(4)).toBeTruthy();
+    fireEvent.click(preset("full"));
+    expect(count(12)).toBeTruthy();
+    expect(link(tr("characterBuild.bar.back"))).toBe("/characters/mira/build?step=main");
+  });
+
+  it("özel görünüm yazılır, silinir, en çok altı tanedir ve sayfa yeniden açılınca durur", () => {
+    server();
+    const stored = [box("custom-1", "custom", { label: "Kayıtlı", ...pictured("custom-1") })];
+    const { unmount } = views({ boxes: [...fixed(), ...stored] });
+    const input = () => screen.getByLabelText(tr("characterBuild.custom.label")) as HTMLInputElement;
+    const add = (value: string) => {
+      fireEvent.change(input(), { target: { value } });
+      fireEvent.submit(input().closest("form")!);
+    };
+    add("   ");
+    expect(count(13)).toBeTruthy();
+    add("At üstünde");
+    const long = "Profilden bakarken elinde uzun bir kitap tutuyor ve uzağa bakıyor";
+    add(long);
+    expect(count(15)).toBeTruthy();
+    expect(screen.getByTitle(long).textContent).toContain(long.slice(0, 40).trim());
+    fireEvent.click(screen.getByTitle(long));
+    fireEvent.click(button(tr("characterBuild.custom.remove", { name: "At üstünde" })));
+    expect(count(14)).toBeTruthy();
+    for (let i = 0; i < 4; i++) add(`Ek ${i}`);
+    expect(screen.getByText(tr("characterBuild.custom.limit", { n: 6 }))).toBeTruthy();
+    add("Yedinci");
+    expect(count(18)).toBeTruthy();
+    unmount();
+    views({ boxes: [...fixed(), ...stored] });
+    expect(count(18)).toBeTruthy();
+  });
+
+  it("işi olan karakterde yazılanlar eklenir, seçilenler üretilir ve karakter sayfasına geçilir", async () => {
+    const calls = server();
+    views({ work: work({ gate: "views" }) }, toVideo);
+    fireEvent.click(button(new RegExp(`^${tr("characterBuild.preset.angles")}`)));
+    fireEvent.change(screen.getByLabelText(tr("characterBuild.custom.label")), { target: { value: "Profil" } });
+    await click(tr("characterBuild.custom.add"));
+    await click(tr("characterBuild.bar.make", { n: 5 }));
+    expect(posts(calls).map((call) => call.body)).toEqual([
+      { action: "add-slot", label: "Profil" },
+      { action: "generate-slots", slots: ["right", "left", "back", "custom-1"] },
+    ]);
+    expect(router.push).toHaveBeenCalledWith("/characters/mira?return=video&project=p9");
+    expect(count(12)).toBeTruthy();
+  });
+
+  it("yarıda kalan gönderimde eklenen görünüm taslaktan düşer, hata yazar", async () => {
+    let added = 0;
+    server((call) => (call.body?.action === "add-slot" && ++added === 2 ? json({ error: "Sınır doldu" }, 400) : undefined));
+    views({ work: work({ gate: "views" }) });
+    for (const value of ["Bir", "İki"]) {
+      fireEvent.change(screen.getByLabelText(tr("characterBuild.custom.label")), { target: { value } });
+      fireEvent.click(button(tr("characterBuild.custom.add")));
+    }
+    await click(tr("characterBuild.bar.make", { n: 14 }));
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.page.actionFailed", { reason: "Sınır doldu" }));
+    expect(screen.queryByRole("button", { name: tr("characterBuild.custom.remove", { name: "Bir" }) })).toBeNull();
+    expect(screen.getByRole("button", { name: tr("characterBuild.custom.remove", { name: "İki" }) })).toBeTruthy();
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("işi olmayan karakterde seçim ve yazılanlarla tek iş açılır", async () => {
+    const calls = server();
+    views({ boxes: [...fixed(["front", "back"]), box("custom-2", "custom", { label: "Kayıtlı", ...pictured("custom-2") })] });
+    fireEvent.click(button(new RegExp(`^${tr("characterBuild.preset.angles")}`)));
+    expect(boxButton("back").textContent).toContain(tr("characterBuild.box.drawn"));
+    fireEvent.change(screen.getByLabelText(tr("characterBuild.custom.label")), { target: { value: "Profil" } });
+    fireEvent.click(button(tr("characterBuild.custom.add")));
+    await click(tr("characterBuild.bar.make", { n: 6 }));
+    expect(posts(calls)).toEqual([{
+      url: "/api/projects/projesiz/works", method: "POST",
+      body: { kind: "character", input: { characterId: "mira", mainItemId: "i-front", slots: ["right", "left", "custom-3"], customSlots: [{ slotId: "custom-3", label: "Profil" }] } },
+    }]);
+    expect(router.push).toHaveBeenCalledWith("/characters/mira");
+  });
+
+  it("dönüş projesi varsa iş orada açılır", async () => {
+    const calls = server();
+    views({}, toVideo);
+    await click(tr("characterBuild.bar.make", { n: 12 }));
+    expect(posts(calls)[0]!.url).toBe("/api/projects/p9/works");
+  });
+
+  it("tahmini tutar çubukta yazar; yeni görünüm yoksa ya da çizim sürerken üretme kapalıdır", async () => {
+    vi.useFakeTimers();
+    const calls = server();
+    views({ references: ["r1"] });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(calls[0]).toEqual({ url: "/api/estimate", method: "POST", body: expect.objectContaining({ kind: "character", mainItemId: "i-front", referenceItemIds: ["r1"] }) });
+    expect(part("secim-cubugu").textContent).toContain("0,40");
+    cleanup();
+    views({ boxes: fixed(ALL) });
+    expect(part("secim-cubugu").textContent).toContain(tr("characterBuild.bar.nothingNew"));
+    expect(button(tr("characterBuild.bar.make", { n: 12 })).disabled).toBe(true);
+    cleanup();
+    views({ work: work({ state: "running" }) });
+    expect(part("secim-cubugu").textContent).toContain(tr("characterBuild.bar.busy"));
+    expect(button(tr("characterBuild.bar.make", { n: 12 })).disabled).toBe(true);
+  });
+
+  it("soldaki küçük resim ana resmi değiştirir; Tarifi değiştir tarif adımına götürür", async () => {
+    const calls = server();
+    const many = [front, ...Array.from({ length: 5 }, (_, i) => ({ itemId: `c${i}`, image: `img/c${i}.png` }))];
+    views({ work: work({ gate: "views" }), candidates: many });
+    await click(tr("characterBuild.main.candidate", { n: 1 }));
+    expect(posts(calls)).toEqual([]);
+    await click(tr("characterBuild.main.candidate", { n: 2 }));
+    expect(posts(calls)[0]!.body).toEqual({ action: "select-main", itemId: "c0" });
+    await click(tr("characterBuild.main.anyway"));
+    expect(posts(calls)[1]!.body).toEqual({ action: "redraw-main" });
+    await click(tr("characterBuild.main.describe"));
+    expect(router.push).toHaveBeenCalledWith("/characters/mira/build?step=describe");
+  });
+
+  it("işi yoksa ya da çizim sürerken küçük resme basmak ana resmi değiştirmez", async () => {
+    const calls = server();
+    views();
+    await click(tr("characterBuild.main.candidate", { n: 2 }));
+    cleanup();
+    views({ work: work({ state: "running" }) });
+    await click(tr("characterBuild.main.candidate", { n: 2 }));
+    expect(posts(calls)).toEqual([]);
+  });
+});
+
+describe("07: görünüm onayı", () => {
+  const looks = (over: Partial<CharacterBuild> = {}, props: Partial<Parameters<typeof LooksView>[0]> = {}) =>
+    renderIn(<LooksView build={build(over)} packs={[{ id: "flat", name: "Düz" }, { id: "clay", name: "Kil" }]} {...props} />);
+  const ready = (over: Record<string, Partial<LookBox>> = {}) => fixed(ALL, over);
+  const poses = { "pose-2": { reasons: ["el bozuk"] }, "pose-3": { reasons: ["el bozuk"] }, "pose-4": { reasons: ["yüz farklı"] } };
+
+  it("özet kartı, hazır görünümler ve onay: eksik yoksa tek basışta onaylanır", async () => {
+    const calls = server();
+    looks({ boxes: ready() });
+    const summary = within(part("karakter-ozeti"));
+    expect(summary.getByRole("img").getAttribute("src")).toBe("/api/assets/img/front.png");
+    expect(summary.getAllByText(tr("characterBuild.card.afterApproval"))).toHaveLength(3);
+    expect(summary.getByText(tr("characterBuild.card.noDrawing"))).toBeTruthy();
+    expect(screen.getByRole("heading", { name: tr("characterBuild.page.ready", { n: 12 }) })).toBeTruthy();
+    expect(screen.getByText(tr("characterBuild.page.noFlag"))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: tr("characterBuild.box.redraw", { name: tr("panels.character.slot.front") }) })).toBeNull();
+    expect(link(tr("characterBuild.use.video"))).toBe("/?tool=video&characterId=mira");
+    expect(link(tr("characterBuild.use.photo"))).toBe("/?tool=photo&characterId=mira");
+    expect(link(tr("characterBuild.use.gameAsset"))).toBe("/?tool=game-asset&characterId=mira");
+    expect(link(tr("characterBuild.use.model3d"))).toBe("/?tool=model3d&characterId=mira");
+    await click(tr("characterBuild.page.approve"));
+    expect(posts(calls)).toEqual([{ url: "/api/characters/studio/mira/identity-card", method: "POST", body: { status: "ready" } }]);
+    expect(router.push).not.toHaveBeenCalled();
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("onaylı karakter yeşil bantla gelir; yalnız soldan görünüm eksikse ekleme önerilir", () => {
+    server();
+    looks({ boxes: ready(), approved: true });
+    expect(screen.getByRole("heading", { name: tr("characterBuild.page.approved") })).toBeTruthy();
+    expect(screen.getByText(tr("characterBuild.page.approvedSub"))).toBeTruthy();
+    expect(within(part("karakter-ozeti")).getAllByText(tr("characterBuild.card.ready"))).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: tr("characterBuild.page.approve") })).toBeNull();
+    expect(screen.queryByText(tr("characterBuild.page.noLeft"))).toBeNull();
+    cleanup();
+    looks({ boxes: fixed(ALL.filter((slot) => slot !== "left")), approved: true }, { ret: toVideo });
+    expect(screen.getByText(tr("characterBuild.page.noLeft"))).toBeTruthy();
+    expect(link(tr("characterBuild.page.addLeft"))).toBe("/characters/mira/build?step=views&return=video&project=p9");
+  });
+
+  it("eksik görünümde bir kez uyarır, ikinci basışta onaylar ve geldiği yere döner", async () => {
+    const calls = server();
+    looks({ boxes: fixed(["front"]) }, { ret: toVideo });
+    expect(screen.getByRole("heading", { name: tr("characterBuild.page.readyOne") })).toBeTruthy();
+    await click(tr("characterBuild.approveReturn.video"));
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.page.missing", { n: 11 }));
+    expect(posts(calls)).toEqual([]);
+    await click(tr("characterBuild.page.approveAnyway"));
+    expect(posts(calls)).toHaveLength(1);
+    expect(router.push).toHaveBeenCalledWith("/?tool=video&project=p9&characterId=mira");
+  });
+
+  it("onaylanamazsa dönülmez, neden yazar", async () => {
+    server(() => json({ error: "Kart okunamadı" }, 500));
+    looks({ boxes: ready() }, { ret: toVideo });
+    await click(tr("characterBuild.approveReturn.video"));
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.page.actionFailed", { reason: "Kart okunamadı" }));
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("işaretli görünümler nedenleriyle yazar ve tek düğmeyle yeniden çizilir", async () => {
+    const calls = server();
+    looks({ boxes: ready(poses), work: work({ gate: "review" }) });
+    expect(screen.getByText(tr("characterBuild.page.flagged", { n: 3, reasons: "el bozuk, yüz farklı" }))).toBeTruthy();
+    expect(screen.getAllByText("el bozuk")).toHaveLength(2);
+    await click(tr("characterBuild.page.redrawPoses", { n: 3 }));
+    expect(posts(calls)).toEqual([{ url: ACTION, method: "POST", body: { action: "redraw-slots", slots: ["pose-2", "pose-3", "pose-4"] } }]);
+    cleanup();
+    looks({ boxes: ready({ back: { reasons: ["kıyafet farklı"] }, "expression-1": { reasons: ["x"], accepted: true } }), work: work({ gate: "review" }) });
+    expect(screen.getByRole("button", { name: tr("characterBuild.page.redrawFlagged", { n: 1 }) })).toBeTruthy();
+    expect(screen.getByText(tr("characterBuild.box.accepted"))).toBeTruthy();
+  });
+
+  it("kutudan yeniden çizim not alır; vazgeçilirse istek gitmez", async () => {
+    const calls = server();
+    looks({ boxes: ready(), work: work({ state: "done" }) });
+    const redraw = tr("characterBuild.box.redraw", { name: tr("panels.character.slot.back") });
+    await click(redraw);
+    await click(tr("characterBuild.edit.cancel"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await click(redraw);
+    fireEvent.change(screen.getByLabelText(tr("characterBuild.redraw.note")), { target: { value: " yüzü net olsun " } });
+    await click(tr("characterBuild.redraw.action"));
+    expect(posts(calls)[0]!.body).toEqual({ action: "redraw-slots", slots: ["back"], note: "yüzü net olsun" });
+    await flush();
+    cleanup();
+    looks({ boxes: ready(), work: work({ state: "done" }) });
+    await click(redraw);
+    await click(tr("characterBuild.redraw.action"));
+    expect(posts(calls)[1]!.body).toEqual({ action: "redraw-slots", slots: ["back"] });
+  });
+
+  it("çizim sürerken istek sıraya girer ve bitince tek tek gönderilir", async () => {
+    const calls = server();
+    const running = build({ boxes: fixed(["front", "right", "back"], { left: { requested: true } }), work: work({ state: "running" }) });
+    const view = (value: CharacterBuild) => <LooksView build={value} packs={[]} />;
+    const { rerender } = renderIn(view(running));
+    expect(screen.getByRole("status").textContent).toContain(tr("characterBuild.page.drawing", { done: 2, total: 3 }));
+    expect(screen.getByText(tr("characterBuild.box.drawing"))).toBeTruthy();
+    for (const slot of ["right", "back"]) {
+      await click(tr("characterBuild.box.redraw", { name: tr(slotName(slot)) }));
+      await click(tr("characterBuild.redraw.action"));
+    }
+    expect(screen.getAllByText(tr("characterBuild.box.queued"))).toHaveLength(2);
+    expect(posts(calls)).toEqual([]);
+    const { LocaleProvider } = await import("../../src/app/locale-provider.tsx");
+    const wrap = (value: CharacterBuild) => <LocaleProvider locale="tr">{view(value)}</LocaleProvider>;
+    const idle = build({ boxes: fixed(["front", "right", "left", "back"]), work: work({ gate: "review" }) });
+    await act(async () => { rerender(wrap(idle)); });
+    expect(posts(calls).map((call) => call.body)).toEqual([{ action: "redraw-slots", slots: ["right"] }]);
+    // Aynı sayfa verisiyle ikincisi gönderilmez.
+    await flush();
+    expect(posts(calls)).toHaveLength(1);
+    await act(async () => { rerender(wrap({ ...idle })); });
+    expect(posts(calls).map((call) => call.body)).toEqual([{ action: "redraw-slots", slots: ["right"] }, { action: "redraw-slots", slots: ["back"] }]);
+    expect(screen.queryByText(tr("characterBuild.box.queued"))).toBeNull();
+  });
+
+  it("işi olmayan eski kartta yeniden çizim önce boş bir iş açar, sonra o işe gönderir", async () => {
+    const calls = server();
+    const old = build({ boxes: ready() });
+    const { rerender } = renderIn(<LooksView build={old} packs={[]} ret={toVideo} />);
+    await click(tr("characterBuild.box.redraw", { name: tr("panels.character.slot.back") }));
+    await click(tr("characterBuild.redraw.action"));
+    expect(posts(calls)).toEqual([{ url: "/api/projects/p9/works", method: "POST", body: { kind: "character", input: { characterId: "mira", mainItemId: "i-front", slots: [] } } }]);
+    const { LocaleProvider } = await import("../../src/app/locale-provider.tsx");
+    await act(async () => { rerender(<LocaleProvider locale="tr"><LooksView build={{ ...old, work: work({ gate: "review" }) }} packs={[]} ret={toVideo} /></LocaleProvider>); });
+    expect(posts(calls)[1]).toEqual({ url: ACTION, method: "POST", body: { action: "redraw-slots", slots: ["back"] } });
+  });
+
+  it("istek sürerken ikinci basış yeni istek göndermez", async () => {
+    let finish!: (value: Response) => void;
+    const calls = server((call) => (call.url === ACTION ? new Promise<Response>((resolve) => { finish = resolve; }) : undefined));
+    looks({ boxes: ready(), work: work({ state: "done" }) });
+    for (let i = 0; i < 2; i++) {
+      await click(tr("characterBuild.box.redraw", { name: tr("panels.character.slot.back") }));
+      await click(tr("characterBuild.redraw.action"));
+    }
+    expect(posts(calls)).toHaveLength(1);
+    await act(async () => { finish(json({ ok: true })); });
+  });
+
+  it("yeniden çizim reddedilirse neden yazar", async () => {
+    server(() => json({ error: "İş kilitli" }, 409));
+    looks({ boxes: ready(), work: work({ state: "done" }) });
+    await click(tr("characterBuild.box.redraw", { name: tr("panels.character.slot.back") }));
+    await click(tr("characterBuild.redraw.action"));
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.page.actionFailed", { reason: "İş kilitli" }));
+  });
+
+  it("büyük resim: nedeni, indirme ve Bunu kullan; yeniden çiz not penceresine geçer", async () => {
+    let refuse = true;
+    const calls = server((call) => (call.body?.action === "accept-slot" && refuse ? json({ error: "Kart değişti" }, 409) : undefined));
+    looks({ boxes: ready({ back: { reasons: ["kıyafet farklı"] }, left: { reasons: ["yan değil"], accepted: true } }), work: work({ state: "running" }) });
+    const open = async (slot: string) => click(tr("characterBuild.box.open", { name: tr(slotName(slot)) }));
+    await open("back");
+    const dialog = () => within(part("gorunum-penceresi"));
+    expect(dialog().getByText("kıyafet farklı")).toBeTruthy();
+    const download = dialog().getByRole("link", { name: tr("characterBuild.view.download") });
+    expect(download.getAttribute("href")).toBe("/api/assets/img/back.png");
+    expect(download.getAttribute("download")).toBe("mira-back.png");
+    await click(tr("characterBuild.view.use"));
+    expect(dialog().getByRole("alert").textContent).toBe(tr("characterBuild.page.actionFailed", { reason: "Kart değişti" }));
+    refuse = false;
+    await click(tr("characterBuild.view.use"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(posts(calls).at(-1)!.body).toEqual({ action: "accept-slot", slotId: "back" });
+    await open("left");
+    expect(dialog().getByText(new RegExp(tr("characterBuild.box.accepted")))).toBeTruthy();
+    expect(dialog().queryByRole("button", { name: tr("characterBuild.view.use") })).toBeNull();
+    await click(tr("common.close"));
+    await open("front");
+    expect(dialog().queryByRole("button", { name: tr("characterBuild.redraw.action") })).toBeNull();
+    await click(tr("common.close"));
+    await open("right");
+    await click(tr("characterBuild.redraw.action"), dialog());
+    expect(part("yeniden-cizim")).toBeTruthy();
+  });
+
+  it("çizilmemiş ama istenmiş görünüm boş kutuyla yazar; yarım kalan iş Devam et ile sürer", async () => {
+    const calls = server();
+    looks({ boxes: fixed(["front"], { left: { requested: true } }), work: work({ state: "stopped" }) });
+    expect(screen.getByText(tr("characterBuild.box.notDrawn"))).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.page.stopped"));
+    expect(link(tr("characterBuild.page.details"))).toBe("/projects/p1/works/w1?detail=1");
+    await click(tr("characterBuild.page.resume"));
+    expect(posts(calls)).toEqual([{ url: WORKS, method: "POST", body: { workId: "w1" } }]);
+    cleanup();
+    looks({ work: work({ state: "error" }) });
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.page.failed"));
+    cleanup();
+    server(() => json({ error: "Başlatılamadı" }, 500));
+    looks({ work: work({ state: "error", error: "Kota doldu" }) });
+    await click(tr("characterBuild.page.resume"));
+    expect(screen.getAllByRole("alert").map((node) => node.textContent)).toEqual(["Kota doldu", tr("characterBuild.page.actionFailed", { reason: "Başlatılamadı" })]);
+  });
+
+  it("harcama onayı bandın üstünde durur", async () => {
+    const calls = server();
+    looks({ work: work({ gate: "cost", cost }) });
+    await click(tr("cost.approve.action"));
+    expect(posts(calls)).toEqual([{ url: ACTION, method: "POST", body: { action: "approve-cost", usd: 0.4 } }]);
+  });
+
+  it("ana resmi olmayan karakter ana resim adımına yönlendirilir; adaylar çizilirken onay sorulmaz", () => {
+    server();
+    renderIn(<LooksView build={fresh()} packs={[]} />);
+    expect(screen.getByRole("heading", { name: tr("characterBuild.page.chooseMain") })).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: new RegExp(tr("characterBuild.step.main")) }).at(-1)!.getAttribute("href")).toBe("/characters/mira/build?step=main");
+    expect(screen.queryByRole("link", { name: tr("characterBuild.use.video") })).toBeNull();
+    expect(screen.queryByRole("button", { name: tr("characterBuild.add.button") })).toBeNull();
+    expect(screen.getByText(tr("characters.noDrawing"))).toBeTruthy();
+    expect(within(part("karakter-ozeti")).getAllByText(tr("characterBuild.card.noMain"))).toHaveLength(3);
+    cleanup();
+    looks({ work: work({ state: "running", drawingMain: true }) });
+    expect(screen.getByRole("status").textContent).toBe(tr("characterBuild.page.drawingMain"));
+    expect(screen.queryByRole("button", { name: tr("characterBuild.page.approve") })).toBeNull();
+  });
+
+  it("yalnız çizimi olan karakterde adım çizgisi yoktur, video düğmesi açıktır", () => {
+    server();
+    looks({ hasCard: false, usable: false, front: undefined, boxes: fixed([]), vector: "ready", drawn: true, image: "lib/mira.svg" });
+    expect(part("adim-cizgisi")).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Mira");
+    expect(link(tr("characterBuild.use.video"))).toBe("/?tool=video&characterId=mira");
+    expect(within(part("karakter-ozeti")).getByRole("img").className).toContain("object-contain");
+    expect(within(part("karakter-ozeti")).getByText(tr("characterBuild.card.ready"))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: tr("characterBuild.card.draw") })).toBeNull();
+  });
+
+  it("çizgi video için çizim stil seçtirir, tutarı yazar ve onaydan sonra başlar", async () => {
+    let refuse = true;
+    const calls = server(() => (refuse ? json({ error: "Zaten çiziliyor" }, 409) : undefined));
+    looks({ boxes: ready(), stylePack: "clay", drawingError: true });
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.card.drawFailed"));
+    await click(tr("characterBuild.card.draw"));
+    expect(within(part("cizim-penceresi").closest("dialog")!).getByText(tr("characterBuild.card.drawNote"))).toBeTruthy();
+    expect((screen.getByLabelText(tr("bank.add.pack")) as HTMLSelectElement).value).toBe("clay");
+    expect(posts(calls)).toEqual([]);
+    fireEvent.change(screen.getByLabelText(tr("bank.add.pack")), { target: { value: "flat" } });
+    await click(tr("characterBuild.card.drawStart"));
+    expect(screen.getByText(tr("characterBuild.page.actionFailed", { reason: "Zaten çiziliyor" }))).toBeTruthy();
+    refuse = false;
+    await click(tr("characterBuild.card.drawStart"));
+    expect(posts(calls).at(-1)).toEqual({ url: "/api/characters/studio/mira/vector", method: "POST", body: { confirmed: true, pack: "flat" } });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await click(tr("characterBuild.card.draw"));
+    await click(tr("characterBuild.edit.cancel"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    cleanup();
+    renderIn(<LooksView build={build({ stylePack: "yok" })} packs={[]} />);
+    await click(tr("characterBuild.card.draw"));
+    expect(button(tr("characterBuild.card.drawStart")).disabled).toBe(true);
+  });
+
+  it("çizim sürerken sayfa sık yenilenir", async () => {
+    vi.useFakeTimers();
+    server();
+    looks({ vector: "drawing" });
+    expect(within(part("karakter-ozeti")).getByText(tr("characterBuild.card.drawingNow"))).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("tarifi düzenle penceresi açılıp kapanır; örnek fotoğraf uyarısı ve alt bölümler gösterilir", async () => {
+    server();
+    looks({ description: "" }, { notice: "referenceFailed", extras: <p>alt bölüm</p> });
+    expect(screen.getByRole("alert").textContent).toBe(tr("characters.referenceFailed"));
+    expect(screen.getByText("alt bölüm")).toBeTruthy();
+    await click(tr("characterBuild.card.edit"));
+    expect(part("tarif-penceresi")).toBeTruthy();
+    await click(tr("characterBuild.edit.cancel"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("yeni görünüm: işi olan karakterde eklenir ve çizdirilir", async () => {
+    const calls = server();
+    looks({ boxes: ready(), work: work({ state: "done" }) });
+    await click(tr("characterBuild.add.button"));
+    expect(button(tr("characterBuild.add.action")).disabled).toBe(true);
+    const long = "Profilden bakarken elinde uzun bir kitap tutuyor ve uzağa bakıyor";
+    fireEvent.change(screen.getByLabelText(tr("characterBuild.custom.label")), { target: { value: long } });
+    await click(tr("characterBuild.add.action"));
+    expect(posts(calls).map((call) => call.body)).toEqual([
+      { action: "add-slot", label: long.slice(0, 40).trim(), description: long },
+      { action: "generate-slots", slots: ["custom-1"] },
+    ]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("yeni görünüm: işi yoksa yeni iş açar; hata penceresinde kalır", async () => {
+    let refuse = true;
+    const calls = server(() => (refuse ? json({ error: "Olmadı" }, 500) : undefined));
+    looks({ boxes: [...ready(), box("custom-2", "custom", { label: "Kayıtlı", ...pictured("custom-2") })] });
+    expect(screen.getByRole("region", { name: tr("characterBuild.group.custom") })).toBeTruthy();
+    await click(tr("characterBuild.add.button"));
+    expect(link(tr("characterBuild.add.ready"))).toBe("/characters/mira/build?step=views");
+    fireEvent.change(screen.getByLabelText(tr("characterBuild.custom.label")), { target: { value: "Profil" } });
+    await click(tr("characterBuild.add.action"));
+    expect(within(part("gorunum-ekleme")).getByRole("alert").textContent).toBe(tr("characterBuild.page.actionFailed", { reason: "Olmadı" }));
+    refuse = false;
+    await click(tr("characterBuild.add.action"));
+    expect(posts(calls).at(-1)!.body).toEqual({ kind: "character", input: { characterId: "mira", mainItemId: "i-front", slots: ["custom-3"], customSlots: [{ slotId: "custom-3", label: "Profil" }] } });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await click(tr("characterBuild.add.button"));
+    await click(tr("common.close"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("yeni görünüm: altı özel görünüm doluyken ya da çizim sürerken kapalıdır", async () => {
+    server();
+    const six = Array.from({ length: 6 }, (_, i) => box(`custom-${i + 1}`, "custom", { label: `Ek ${i}`, ...pictured(`custom-${i + 1}`) }));
+    looks({ boxes: [...ready(), ...six], work: work({ state: "running" }) });
+    await click(tr("characterBuild.add.button"));
+    const dialog = within(part("gorunum-ekleme"));
+    expect(dialog.getByText(tr("characterBuild.custom.limit", { n: 6 }))).toBeTruthy();
+    expect(dialog.getByText(tr("characterBuild.bar.busy"))).toBeTruthy();
+    expect(button(tr("characterBuild.add.action")).disabled).toBe(true);
+  });
+
+  it("İngilizcede de okunur", () => {
+    server();
+    renderIn(<LooksView build={build({ boxes: ready() })} packs={[]} />, "en");
+    expect(screen.getByRole("heading", { name: en("characterBuild.page.ready", { n: 12 }) })).toBeTruthy();
+  });
+});
+
+describe("07: seri yüzü, örnek fotoğraflar, işler ve kullanım", () => {
+  const extras = (over: Partial<CharacterBuild> = {}) => renderIn(<CharacterExtras build={build(over)} usageUrl="/api/characters/studio/mira/usage" />);
+  const emptyUsage = (call: Call) => (call.url.endsWith("/usage") ? json({ uses: [], jobs: [] }) : undefined);
+
+  it("çizimi olmayan karakter seri yüzü olamaz; fotoğraf ve kullanım yoksa yazar", async () => {
+    server(emptyUsage);
+    extras();
+    expect(screen.getByText(tr("characterBuild.series.needsDrawing"))).toBeTruthy();
+    expect(screen.getByText(tr("characters.referenceEmpty"))).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe(tr("characters.usageLoading"));
+    expect(await screen.findByText(tr("characters.usedInEmpty"))).toBeTruthy();
+    expect(screen.queryByText(tr("characters.jobs"))).toBeNull();
+  });
+
+  it("seri eklenir ve çıkarılır; hata yazar", async () => {
+    let refuse = false;
+    const calls = server((call) => emptyUsage(call) ?? (refuse ? json({ error: "Olmadı" }, 500) : undefined));
+    extras({ libraryId: "lib1", series: ["Masal"], seriesChoices: ["Uzay"] });
+    const input = screen.getByLabelText(tr("characterBuild.series.name")) as HTMLInputElement;
+    await act(async () => { fireEvent.submit(input.closest("form")!); });
+    fireEvent.change(input, { target: { value: " Uzay " } });
+    await click(tr("characterBuild.series.add"));
+    expect(calls.at(-1)).toEqual({ url: "/api/characters/mascot", method: "POST", body: { id: "lib1", series: "Uzay", on: true } });
+    expect(input.value).toBe("");
+    await click(tr("characterBuild.series.remove", { name: "Masal" }));
+    expect(calls.at(-1)!.body).toEqual({ id: "lib1", series: "Masal", on: false });
+    refuse = true;
+    fireEvent.change(input, { target: { value: "Deniz" } });
+    await click(tr("characterBuild.series.add"));
+    expect(screen.getByRole("alert").textContent).toBe(tr("characterBuild.page.actionFailed", { reason: "Olmadı" }));
+    expect(input.value).toBe("Deniz");
+  });
+
+  it("örnek fotoğraf eklenir; olmazsa yazar", async () => {
+    let refuse = true;
+    const calls = server((call) => emptyUsage(call) ?? (refuse ? json({ error: "x" }, 400) : undefined));
+    extras({ references: ["r0"], referenceChoices: [{ id: "r1", title: "Portre" }, { id: "r2" }] });
+    const select = screen.getByLabelText(tr("characters.addReference")) as HTMLSelectElement;
+    expect([...select.options].map((option) => option.textContent)).toEqual([tr("characters.chooseReference"), "Portre", "r2"]);
+    expect(screen.getByText("r0")).toBeTruthy();
+    fireEvent.change(select, { target: { value: "r1" } });
+    await click(tr("characters.addReference"));
+    expect(screen.getByRole("alert").textContent).toBe(tr("characters.referenceFailed"));
+    refuse = false;
+    await click(tr("characters.addReference"));
+    expect(calls.at(-1)).toEqual({ url: "/api/characters/studio/mira/references", method: "POST", body: { itemId: "r1" } });
+    expect([...select.options].map((option) => option.value)).toEqual(["", "r2"]);
+    expect(screen.getByText("Portre")).toBeTruthy();
+  });
+
+  it("karakterin işleri durumuyla listelenir ve silinir; kullanıldığı yerler ayrı yazar", async () => {
+    const jobs = [
+      { key: "j1", href: "/projects/p/works/w1", title: "Proje · bir", kind: "character", status: "error", projectId: "p", workId: "w1" },
+      { key: "j2", href: "/projects/p/works/w2", title: "Proje · iki", kind: "character" },
+    ];
+    server((call) => (call.url.endsWith("/usage") ? json({ uses: [{ key: "u", href: "/videos/v", title: "Film", kind: "video" }], jobs, truncated: true }) : undefined));
+    extras();
+    expect(await screen.findByText(tr("characters.jobs"))).toBeTruthy();
+    expect(screen.getByRole("link", { name: `Proje · bir · ${tr("work.status.error" as never)} · ${tr("characters.jobLog")}` }).getAttribute("href")).toBe("/projects/p/works/w1");
+    expect(screen.getByRole("link", { name: `Proje · iki · ${tr("characters.jobLog")}` })).toBeTruthy();
+    expect(screen.getByRole("link", { name: `Film · ${tr("work.kind.video.title" as never)}` }).getAttribute("href")).toBe("/videos/v");
+    expect(screen.getByText(tr("characters.usageTruncated"))).toBeTruthy();
+    await click(tr("work.delete"));
+    await click(tr("home.delete.yes"));
+    expect(screen.queryByText(/Proje · bir/)).toBeNull();
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("kullanım alınamazsa yazar; sayfadan çıkılınca geç gelen yanıt yok sayılır", async () => {
+    server(() => json({ error: "x" }, 500));
+    extras();
+    expect((await screen.findByRole("alert")).textContent).toBe(tr("characters.usageFailed"));
+    cleanup();
+    for (const answer of [(resolve: (value: Response) => void) => resolve(json({})), (resolve: (value: Response) => void) => resolve(new Response("bozuk"))]) {
+      let finish!: (value: Response) => void;
+      vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => { finish = resolve; })));
+      const view = extras();
+      view.unmount();
+      await act(async () => { answer(finish); await new Promise((resolve) => setTimeout(resolve, 0)); });
+    }
+    server((call) => (call.url.endsWith("/usage") ? json({}) : undefined));
+    extras();
+    expect(await screen.findByText(tr("characters.usedInEmpty"))).toBeTruthy();
+  });
+});

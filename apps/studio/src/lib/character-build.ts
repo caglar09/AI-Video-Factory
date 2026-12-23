@@ -68,7 +68,7 @@ export async function loadCharacterBuild(id: string, locale: Locale): Promise<Ch
   const input = found ? CharacterWorkInput.safeParse(found.work.input).data : undefined;
   const open = found && found.work.approved.review === undefined && found.work.done.review === undefined;
   // Kutusuz eski iş on bir görselin hepsini çizer.
-  const asked = new Set(open ? input?.slots ?? FIXED_GROUPS.flatMap((g) => [...g.slots]) : []);
+  const asked = new Set(open && input ? input.slots ?? FIXED_GROUPS.flatMap((g) => [...g.slots]) : []);
   const redraw = new Set(Object.keys((open && input?.redraw) || {}));
 
   const box = (slotId: string, group: LookBox["group"], drawn: CharacterCardSlot | undefined, custom?: { label: string; description?: string }): LookBox => {

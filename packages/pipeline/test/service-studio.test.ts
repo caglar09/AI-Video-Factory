@@ -1008,6 +1008,12 @@ describe("karakter işi eylemleri (F6): kilit, iş başlatma ve 409", () => {
     await first;
     const running = { store: t.store, getJob: () => ({ jobId: "j", episodeId: t.work.id, label: "x", status: "running" as const, startedAt: "t", log: [] }), startJob };
     await expect(handleProjectWorkAction(running, t.project.id, t.work.id, { action: "redraw-main" })).rejects.toMatchObject({ ysHttpStatus: 409 });
+    // F15: görünümü kabul etmek yalnız kartı değiştirir; çizim sürerken de olur, iş kaydına dokunmaz ve iş başlatmaz.
+    const saved = await t.repo.getWork(t.project.id, t.work.id);
+    startJob.mockClear();
+    await handleProjectWorkAction(running, t.project.id, t.work.id, { action: "accept-slot", slotId: "front" });
+    expect(await t.repo.getWork(t.project.id, t.work.id)).toEqual(saved);
+    expect(startJob).not.toHaveBeenCalled();
     // Aynı karakterin başka işi kilitliyse.
     const other = await t.repo.createWork(t.project.id, "character", { characterId: t.character.id });
     const otherLock = await acquireLockForKey(t.store, `${t.project.id}/${other.id}`, `projects/${t.project.id}/works/${other.id}/lock`);
