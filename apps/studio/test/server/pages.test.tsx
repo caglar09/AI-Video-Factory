@@ -9,7 +9,7 @@ import { QUALITY_GATE } from "@ys/core/rules";
 import type { CostEntry, ProviderAdapter, Quota } from "@ys/media-gateway";
 import { acquireLock, acquireLockForKey, addGalleryItem, CharacterRepository, ProjectRepo, saveLessons, saveModelSettings, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
 import { FsAssetStore, putJson, type AssetStore } from "@ys/storage";
-import { translator } from "../../src/lib/i18n.ts";
+import { formatters, translator } from "../../src/lib/i18n.ts";
 import { fakeProvider } from "./fakes.ts";
 
 /**
@@ -158,7 +158,7 @@ vi.mock("../../src/app/projects/[id]/photo-retry-button", () => ({
 }));
 vi.mock("../../src/app/locale-provider", () => ({
   LocaleProvider: ({ locale, children }: { locale: string; children: ReactNode }) => <div data-locale={locale}>{children}</div>,
-  useI18n: () => ({ t: translator("tr"), locale: "tr" }),
+  useI18n: () => ({ t: translator("tr"), locale: "tr", fmt: formatters("tr") }),
 }));
 vi.mock("../../src/app/characters/character-create", () => ({
   CharacterCreate: ({ initial, series, initialJob, defaultOpen, photoId, collapsible, initialKind, bankDraft }: { initial: { name: string }[]; series: string[]; initialJob: unknown; defaultOpen?: boolean; photoId?: string; collapsible?: boolean; initialKind?: string; bankDraft?: { name?: string } }) => (
@@ -220,7 +220,9 @@ const entry = (over: Partial<CostEntry>): CostEntry => ({
   ...over,
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  // Proje sayfası iş taramasını okur; bir testin belleği öbürüne taşınmasın.
+  (await import("../../src/lib/jobs-hub.ts")).resetJobsHubCache();
   fake.episodes = [];
   fake.loadError = undefined;
   fake.notices = [];
