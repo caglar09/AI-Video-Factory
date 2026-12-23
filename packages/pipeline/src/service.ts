@@ -1053,6 +1053,7 @@ export type EpisodeAction =
   | { type: "select"; entityId: string; index: number }
   | { type: "regenerate-concept" }
   | { type: "preview" }
+  | { type: "motion-trial" }
   | { type: "set-motion"; motionMode: MotionMode; aiClipRatio?: number; motionBrief?: string }
   | { type: "set-shot-motion"; shotIds: string[]; moving: boolean }
   | { type: "approve-concept" }
@@ -1192,6 +1193,9 @@ export async function dispatchEpisodeAction(
       break;
     case "preview":
       await deps.startJob(id, "job.preview", ["episode", "preview", id]);
+      break;
+    case "motion-trial":
+      await deps.startJob(id, "job.preview", ["episode", "preview", id, "--trial"]);
       break;
     case "set-motion": {
       if (!MOTION_MODES.includes(action.motionMode)) throw new LocalizedError(msg("api.badMotion"));

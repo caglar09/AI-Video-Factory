@@ -37,6 +37,7 @@ function assertCastOpen(state: EpisodeState): void {
 /** Konsepti yeniden açar; eski deneme kareleri ve hata artık geçerli değildir. */
 function reopenConcept(state: EpisodeState): void {
   delete state.concept!.previews;
+  delete state.concept!.trial;
   delete state.lastError;
   delete state.costRequest;
   delete state.waitingFor;

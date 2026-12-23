@@ -215,6 +215,8 @@ export const levelOf = (message: string): ActivityEntry["level"] =>
  * Vektör varlık tasarım sürümü (kütüphane anahtarının parçası). 30 Eki: karakterler iskelet v2; arka planlar
  * mobilyasız oda kabuğu + zemin çizgisi (shell2: orta bant boş, raf kalabalığı yok); nesneler gerçek boy ve yüzey bilgisiyle.
  */
+/** "Hareketi dene" klibinin süresi (sn). */
+const TRIAL_CLIP_SEC = 5;
 /** Tasarım isteği: gerçek bir özneyse internetten referans görsel aranacak sorgu. */
 type AssetBrief = VectorAssetBrief & { reference?: string; referenceIdentity?: string; referenceImages?: AgentImage[]; /** Kadro ya da nesne kimliği. */ id?: string; /** Kadro durağında yazılan not; önbellek anahtarına girmez. */ humanNote?: string };
 
@@ -3166,6 +3168,54 @@ export class EpisodePipeline {
     } catch (e) {
       if (!(e instanceof CostApprovalRequiredError)) throw e;
       await this.askCost(state, "concept", e, ["episode", "preview", state.id]);
+      return state;
+    }
+    await this.save(state);
+    return state;
+  }
+
+  /**
+   * "Hareketi dene" (kadro durağı): ilk sahnenin karesini çizip ondan tek, kısa bir klip üretir; kliplere para
+   * harcamadan hareketin nasıl durduğu görülür. Aşama değildir.
+   */
+  async motionTrial(id: string, signal?: AbortSignal): Promise<EpisodeState> {
+    const state = await this.load(id);
+    const { script, cast, concept } = state;
+    if (!script || !cast || !concept) throw new LocalizedError(msg("err.preview.needConcept"));
+    if (motionModeOf(state.input) === "vector") throw new LocalizedError(msg("err.preview.vector"));
+    const missing = missingSelections(state);
+    if (missing.length) throw new LocalizedError(msg("err.selection.missing", { ids: missing.join(", ") }));
+    const scene = script.scenes[0]!;
+    delete state.costRequest;
+    if (state.waitingFor === "cost") delete state.waitingFor;
+    try {
+      const frame = await this.keyframe(
+        state,
+        "concept",
+        `One single moment only — the opening moment of this scene, one camera angle, no collage, no insets: ${scene.visualIntent}`,
+        cast.characters.filter((c) => c.scenes.includes(scene.id)).map((c) => c.id),
+        cast.locations.find((l) => l.scenes.includes(scene.id))?.id,
+        signal,
+        scene.id,
+      );
+      const still = frame.files[0]!;
+      const res = await this.deps.gateway.generate(
+        {
+          capability: "i2v",
+          quality: "standard",
+          ...(state.input.providerId ? { providerId: state.input.providerId } : {}),
+          prompt: `${state.input.motionBrief ?? "Slow, natural movement of the people and the camera"}. Keep the exact art style, colors and character designs of the first frame; no new characters, no text.`,
+          refs: [{ role: "first_frame", bytes: await this.bytes(still.key), mimeType: still.mimeType }],
+          durationSec: TRIAL_CLIP_SEC,
+          aspectRatio: this.aspect(state),
+        },
+        this.runOptions(state, "concept", signal, "trial"),
+      );
+      concept.trial = { key: res.files[0]!.key, mimeType: res.files[0]!.mimeType };
+      this.log(msg("log.preview.trial", { scene: scene.id, provider: res.providerId }));
+    } catch (e) {
+      if (!(e instanceof CostApprovalRequiredError)) throw e;
+      await this.askCost(state, "concept", e, ["episode", "preview", state.id, "--trial"]);
       return state;
     }
     await this.save(state);

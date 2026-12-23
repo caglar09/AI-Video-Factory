@@ -281,6 +281,8 @@ export interface ConceptState {
   round?: number;
   /** Seçilen referanslarla üretilmiş deneme kareleri. */
   previews?: (AssetRef & { caption: string })[];
+  /** "Hareketi dene": ilk sahnenin karesinden üretilen tek klip. */
+  trial?: AssetRef;
 }
 
 /** Bir aşamanın son çalışmasının zamanlaması (maliyet, defterden aşamaya göre toplanır). */

@@ -18,7 +18,7 @@ function state(extra: Partial<EpisodeState> = {}, input: Record<string, unknown>
     script: SCRIPT as never,
     style: STYLE,
     cast: CAST,
-    concept: { candidates: { c1: [IMAGE] }, selected: { c1: IMAGE }, previews: [IMAGE] },
+    concept: { candidates: { c1: [IMAGE] }, selected: { c1: IMAGE }, previews: [{ ...IMAGE, caption: "c" }] },
     done: { style: "x", story: "x", script: "x", cast: "x", concept: "x" },
     approvals: { script: "x" },
     ...extra,
