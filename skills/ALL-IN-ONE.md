@@ -126,7 +126,7 @@ Top menu: Home, Projects, Videos, Jobs, Characters, Library, Create (menu of typ
 | Script stop | *Rewrite with the note* (note box beside the scenes), *Rewrite with sources* (under *Sources, pronunciation and voice check*) | Rewrites the script, with the note from the current text; asks first when hand edits, approvals or finished steps would be lost; the script must be approved again |
 | Script stop | *Language* select | Asks first, then rewrites the script in the new language (story kept). Closed once the script is approved, so a finished video never loses its approvals and paid steps; *Reopen the script* opens it again, otherwise start a new video |
 | Script stop, approved | *Reopen the script* | Takes back the script approval while the cast is not approved |
-| Cast stop | *Concept OK → Produce the video* | Approves drawings; voice-over, shots, frames, timeline run |
+| Cast stop | *Cast is good, make the video* | Approves drawings; voice-over, shots, frames, timeline run |
 | Preview stop | *Good as it is, make the video* | Starts the render (also with weak shots left) |
 | Preview stop | *Redraw this shot* (note box or list row), *Fix {n} weak shots at once* | Redraws or re-plans; revokes preview approval; may cost |
 | Preview stop | *Leave it* | Removes the row from the list only |
@@ -219,7 +219,7 @@ Submit button: **Write the script**. It starts only the story and script stages.
 4. ✋ **Script approval.** Edit narration per scene in place first (Script stop, `/videos/<id>/script`); *Rewrite with the note* rewrites from the current text with a note, the *Language* select rewrites in another language (both ask first when hand edits would be lost), *Rewrite with sources* is under *Sources, pronunciation and voice check*; approval can be revoked with *Reopen the script* until the cast is approved. If a rewrite or language change stops halfway, the old text can't be approved: continue the writing first, then approve the new script.
 5. **cast**: casting agent picks people/places/objects. Reuses approved library characters in the same style. Devices are objects; acting robots/mascots with limbs are people.
 6. **concept**: every character, place and prop is drawn then goes through the **quality gate**: planner studies references → blind reviewer says what it sees → gate scores recognisability, fidelity (and `limbs` for characters). Failures are redrawn with the defect list; key props get one simpler retry; a still-failing object is dropped and its scenes are replanned. For real people a likeness sheet (face shape, brows, hair, build, hex colours) is measured once from photos.
-7. ✋ **Concept approval.** The Cast stop shows each drawing with scores, references, defects, drawing plan; actions: *Use anyway*, *Reject and redraw*, *Redraw with a note*, *Generate new candidates*, *Use from library*, *Generate test frames with selections*.
+7. ✋ **Concept approval.** The Cast stop shows one card per person, place and thing: *Change*, *Redraw with a note*, *Use it anyway*, *Add something missing*, *Try the motion*; approve with *Cast is good, make the video* (details in `avf-video-review-and-fix`).
 8. **voice**: TTS per scene, word timings (provider timestamps or aligned from audio silences), pronunciation respelling.
 9. **shots**: director splits scenes into shots (who stands where, gesture, expression, camera, on-screen text, optional screen content, speech bubbles, map/flag/formula recipes). Code then fixes staging (physics of gestures, framing, name tags on first appearance, shot-size variety).
 10. **keyframes**: vector: draw props/backgrounds not yet drawn, then animation lint → replans scenes with defects; draft frame review. Raster: generate images.
@@ -270,12 +270,13 @@ Open `/videos/<id>`. The **next-action panel** above the stage rail says what is
 - *Generate script* if none; *Script OK → Go to concept* approves; *Revoke approval* reopens.
 - Footage and film episodes show their own edit/treatment here (see `avf-footage-youtube-film`).
 
-## Cast stop
-- Shows chosen candidate per character/place, quality-gate panel (recognisable x/10, fidelity x/10, limbs x/10, attempts, what a blind viewer saw, references, plan, defects).
-- Per drawing: *Use anyway* (accept a rejected one), *Reject and redraw* (optionally with a note for the illustrator, e.g. "horse on four legs, side view"), *Reuse character from library*. A human rejection draws a new derived key; the shared library is never overwritten.
-- Toggle *Reality check*; episode-level voice and motion can be changed here before approval.
-- *Generate new candidates*, *Generate test frames with selections* (raster).
-- *Concept OK → Produce the video* approves.
+## Cast stop (`/videos/<id>/cast`)
+One card per person, place and thing: picture, kind, scene and, if it did not pass the check, one plain sentence why. The side column has the approval card, the style, the look and motion settings.
+- A card that passed: *Change* (another candidate, or for a person a saved character) or *Redraw with a note* (only that one is drawn).
+- A card that failed the check: *Redraw* or *Use it anyway*; *What was it drawn from?* shows scores, references, attempts and defects. A missing candidate blocks approval and the card says what to do; warnings do not block it.
+- *Add something missing*: a person, place, thing or saved character. A name the script never mentions asks first. The director shows it in at least one shot, otherwise the Preview list says it is never seen.
+- *Look* (drawn ↔ realistic redraws the cast, asks first), *Motion shot* with a motion note (the card shows the clip cost as "at most"; the exact amount is asked later), *Try the motion* (one short clip), *Draw from real references* (drawn videos), *Back to the script*.
+- *Cast is good, make the video* approves and locks the settings. A human rejection draws a new derived key; the shared library is never overwritten.
 
 ## Preview stop (`/videos/<id>/preview`)
 The player, a shot strip under it (weak shots carry a warning mark) and, beside them, the list of things to look at, a note box for the selected shot and the approval card. Watching is free and makes no video file: the browser draws the timeline, without the final loudness pass. A paused frame matches the render and the player's length is the video's length. A rendered video plays on the Done stop.
@@ -487,7 +488,7 @@ Every agent has a default tier. The list is grouped (Story and script, Vector dr
 
 ---
 
-<!-- skill: avf-cli-and-mcp · Drive AI Video Factory without the browser: every `pnpm ys` command and the 40 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply. -->
+<!-- skill: avf-cli-and-mcp · Drive AI Video Factory without the browser: every `pnpm ys` command and the 42 MCP tools (`pnpm mcp`), how to start detached jobs, wait, approve gates, read outputs, and which safety limits apply. -->
 
 # CLI and MCP reference
 
@@ -520,7 +521,9 @@ pnpm ys episode approve-cost <id>          # approve the asked paid amount once 
 pnpm ys photo|character|game-asset approve-cost <project> <work>
 pnpm ys episode select <id> c1=2           # pick concept candidate
 pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3 [--note "…" | --moving on|off]   # redraw shots (note: animated/mixed/still, ≤300 characters) or make them moving/still without redrawing; then the episode runs on (new pictures and clips can cost)
-pnpm ys episode preview <id>               # test frames from the selected references
+pnpm ys episode preview <id> [--trial]     # test frames from the selected references; --trial: one short test clip
+pnpm ys episode redraw-cast <id> <cast id> [--note "…"]   # cast stop: only that person, place or thing
+pnpm ys episode add-cast <id> person|place|thing --name "…" --desc "…"   # or: character --character <card id or library key>
 pnpm ys episode rewrite-script <id> [--note "…"]   # script with sources (Claude); a note goes to the screenwriter, the current text is the starting point, approval and hand edits are dropped
 pnpm ys episode set-lang <id> <lang>      # rewrites the script in another language (story and hand-written pronunciations kept) and stops at the script gate; refused once the script is approved. `approve <id> script` is refused while a rewrite is unfinished: run the episode until the script first
 pnpm ys episode shorts <id> --candidates c1,c2 [--review] [--no-music]
@@ -566,7 +569,7 @@ Safety limits (shell env only): `YS_MCP_ALLOWED_DIRS` (local inputs, bank refere
 
 | Area | Tools |
 |---|---|
-| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aiClipRatio`, `aspect`, `sceneImages`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only, `providerId`, `agentModels`), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan` (vector), `episode_redraw` (`note` for animated/mixed/still, or `moving` true/false without redrawing), `episode_edit_narration`, `episode_rewrite_script` (optional `note`), `episode_set_lang` (`lang`; story kept, script and later stages reopen), `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
+| Episodes | `episode_list`, `episode_show`, `episode_status`, `episode_estimate` (free; with `motionBrief` the clip amount is an upper bound, `clipUpperUsd`), `episode_create` (`look`, `motionMode`, `motionBrief`, `aiClipRatio`, `aspect`, `sceneImages`), `episode_create_footage`, `episode_create_motion`, `episode_create_youtube`, `episode_make_shorts`, `episode_run` (until/from/only, `providerId`, `agentModels`), `episode_approve` (gate, select candidate, `force` for below-bar preview), `episode_replan` (vector), `episode_redraw` (`note` for animated/mixed/still, or `moving` true/false without redrawing), `episode_redraw_cast` (`castId`, `note`), `episode_add_cast` (`kind` person/place/thing/character), `episode_edit_narration`, `episode_rewrite_script` (optional `note`), `episode_set_lang` (`lang`; story kept, script and later stages reopen), `episode_set_options` (captions, sfx, music, short, world), `episode_delete`, `episode_cancel`, `episode_get_image`, `episode_outputs` |
 | Bank/gallery | `bank_list`, `bank_show`, `bank_add`, `gallery_list` (`project: "none"`, `work`, `sort`), `gallery_get_image` |
 | Projects | `links_set` (add/remove productions to projects), `project_delete` (`mode: keep|with-works` required; ask the user) |
 | Works | `work_list`, `work_show`, `work_logs`, `work_create` (`startRun` false by default), `work_run` (optional `providerId`, `agentModels`), `work_approve` (character steps: `select-main`, `redraw-main`, `generate-slots`, `redraw-slots`, `add-slot`, `accept-slot`, `approve`; game asset: `approve-items` with `indices`), `work_cancel`, `work_outputs` |
