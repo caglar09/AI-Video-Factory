@@ -207,3 +207,11 @@ it("lists waiting stops before half-done ones and drops the title's last full st
   expect(rows[0]).toContain("Rüya");
   expect(rows[1]).toBe("Akşam ışığı yarım kaldı");
 });
+
+it("shows running media work and offers retry and deletion for a failed photo", () => {
+  const make = (id: string, status: string) => ({ work: { id, projectId: "p1", kind: "photo", input: {}, createdAt: "2026-12-01T00:00:00Z" }, status: { status }, title: id });
+  renderIn(<ProjectView detail={{ ...detail, works: [make("çalışan", "running"), make("hatalı", "error")], gallery: [] } as unknown as ProjectDetail} />);
+  expect(screen.getByRole("link", { name: /çalışan/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Yeniden dene" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "İşi sil" })).toBeTruthy();
+});
