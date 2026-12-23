@@ -2,6 +2,7 @@
 import { Player, type PlayerRef } from "@remotion/player";
 import type { Timeline } from "@ys/core";
 import { Episode } from "@ys/video";
+import { cutsOf } from "@ys/video/cut";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../../locale-provider";
 
@@ -15,7 +16,8 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
  * (12 Kas, kullanıcı: "render etmeden saniye saniye oynatma olsa"). MP4 üretilmez, API çağrısı ve render kilidi gerekmez;
  * durdurulan kare render ile aynıdır, oynarken tarayıcı yetişemezse kare atlar (ses senkron kalır). Ses render'daki son
  * düzey ayarını (loudnorm) almaz. Bileşen yalnız tarayıcıda yüklenir (three, pixi ve paper `window` ister).
- * `shot` verilince oynatıcı o çekimin ilk karesine atlar; `seek` her istekte artar, aynı çekim yeniden istenebilir.
+ * `shot` verilince oynatıcı o çekime atlar; `seek` her istekte artar, aynı çekim yeniden istenebilir. Geçişin ilk
+ * karesinde ekranda hâlâ önceki çekim durduğu için, oynatılmayacaksa geçişin bittiği kareye gidilir.
  * Denetim çubuğu tasarımdaki gibidir (ekran 10); süre, render'ın çıkaracağı videonun süresidir (`onDuration`).
  * Oynarken ya da çubuk sürüklenirken ekrandaki çekim değişince `onShot` haber verir (şerit onu izler).
  */
@@ -57,9 +59,10 @@ export default function TimelinePlayer({ id, shot, seek, version, seconds, play 
   // Çekime atlama: zaman çizelgesi gelince ya da açıkken yeni istekte.
   useEffect(() => {
     if (!timeline) return;
-    const visual = shot ? timeline.visuals.find((v) => v.shotId === shot) : undefined;
-    if (seconds === undefined && !visual) return;
-    const target = Math.max(0, Math.min(timeline.durationInFrames - 1, seconds !== undefined ? Math.round(seconds * timeline.fps) : visual!.fromFrame));
+    const at = shot ? timeline.visuals.findIndex((v) => v.shotId === shot) : -1;
+    if (seconds === undefined && at < 0) return;
+    const entered = () => timeline.visuals[at]!.fromFrame + (play ? 0 : cutsOf(timeline.visuals, timeline.episodeId)[at]?.frames ?? 0);
+    const target = Math.max(0, Math.min(timeline.durationInFrames - 1, seconds !== undefined ? Math.round(seconds * timeline.fps) : entered()));
     player.current!.seekTo(target);
     setFrame(target);
     if (play) player.current!.play();

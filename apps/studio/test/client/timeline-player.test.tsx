@@ -106,10 +106,11 @@ describe("TimelinePlayer: bölümü render etmeden oynatır", () => {
   it("istenen çekime atlar; aynı çekim yeniden istenebilir, bilinmeyen çekim yok sayılır, play verilince oynar", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(TIMELINE)));
     const view = await open({ id: "e1", shot: "sh2", seek: 1 });
-    expect(controls.calls).toEqual(["seek:150", "pause"]);
+    // İki çekim ayrı sahnede: 18 karelik sahne geçişi bitince gelen çekim görünür.
+    expect(controls.calls).toEqual(["seek:168", "pause"]);
     const again = (props: Partial<Parameters<typeof TimelinePlayer>[0]>) => view.rerender(<LocaleProvider locale="tr"><TimelinePlayer id="e1" {...props} /></LocaleProvider>);
     again({ shot: "sh2", seek: 2 });
-    expect(seeks()).toEqual(["seek:150", "seek:150"]);
+    expect(seeks()).toEqual(["seek:168", "seek:168"]);
     again({ shot: "nope", seek: 3 });
     expect(seeks()).toHaveLength(2);
     again({ shot: "sh1", seek: 4, play: true });
@@ -120,6 +121,9 @@ describe("TimelinePlayer: bölümü render etmeden oynatır", () => {
     again({ seconds: 1000, seek: 6 });
     expect(seeks().at(-1)).toBe("seek:2399");
     again({ seconds: -5, seek: 7 });
+    expect(seeks().at(-1)).toBe("seek:0");
+    // İlk çekimin geçişi yoktur.
+    again({ shot: "sh1", seek: 8 });
     expect(seeks().at(-1)).toBe("seek:0");
   });
 
