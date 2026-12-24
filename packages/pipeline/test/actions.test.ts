@@ -110,6 +110,26 @@ describe("onay kapıları", () => {
   });
 });
 
+describe("içerik değişince onaylar", () => {
+  const all = { script: "t", concept: "t", preview: "t" };
+
+  it("onay geri alınınca sonraki kapıların onayı da düşer", () => {
+    const s = { ...baseState(), approvals: { ...all }, waitingFor: "preview" as const };
+    revokeApproval(s, "script");
+    expect(s.approvals).toEqual({});
+    expect(s.waitingFor).toBeUndefined();
+    const concept = { ...baseState(), approvals: { ...all } };
+    revokeApproval(concept, "concept");
+    expect(concept.approvals).toEqual({ script: "t" });
+  });
+
+  it("ses değişince önizleme yeniden sorulur, senaryo ve kadro onayı kalır", () => {
+    const s = { ...baseState(), approvals: { ...all } };
+    changeVoice(s, "yeni");
+    expect(s.approvals).toEqual({ script: "t", concept: "t" });
+  });
+});
+
 describe("changeVoice", () => {
   it("sesi ve zamanlamaya bağlı tüm aşamaları sıfırlar; render sonrası izin vermez", () => {
     const s = baseState();

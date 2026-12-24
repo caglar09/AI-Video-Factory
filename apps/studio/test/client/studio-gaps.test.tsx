@@ -128,7 +128,7 @@ describe("ortak panel parçaları", () => {
     replies["/api/estimate"] = () => json({}, 500);
     const hook = renderHook(({ body }) => useEstimate(body), { initialProps: { body: "a" } });
     await wait();
-    expect(hook.result.current).toEqual({ cost: undefined, missing: false, unknown: [] });
+    expect(hook.result.current).toEqual({ cost: undefined, missing: false, failed: true, unknown: [] });
     replies["/api/estimate"] = () => Promise.reject(new Error("ağ"));
     hook.rerender({ body: "b" });
     await wait();

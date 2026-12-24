@@ -2,6 +2,7 @@ import { MotionFilm, MotionScene } from "@ys/core";
 import { describe, expect, it } from "vitest";
 import { betterFilm, reviewShare } from "../src/motion-stages.ts";
 import { shortTimeline } from "../src/short.ts";
+import { onScreen } from "../src/state.ts";
 import { briefNumbers, clipSections, describeScene, filmOffsets, filmPosterMs, filmScript, filmShots, filmTimeline, fitSections, fitToVoice, fixPalette, illustrative, MOTION, normalizeFilm, numbersIn } from "../src/motion.ts";
 
 const PALETTE = { ground: "#f3efe6", ink: "#141414", accent: "#ff4f1f", alt: "#1e2a3a" };
@@ -199,7 +200,7 @@ describe("kapak ve Short'un ritim çizelgesi", () => {
 
   it("filmin Short'u kendi çizelgesini taşır; filmsiz timeline'a dokunmaz", () => {
     const f = normalizeFilm(film([kin({ beats: 16 }), kin({ beats: 16 })]), { ...opts, targetSec: 180 });
-    const t = filmTimeline({ episodeId: "e", lang: "en", fps: 30, width: 1920, height: 1080, film: f, images: [], voice: {}, captions: false });
+    const t = filmTimeline({ episodeId: "e", lang: "en", fps: 30, width: 1920, height: 1080, film: f, images: [], voice: {} });
     const short = shortTimeline(t, 8000, 16000);
     expect(short.motion!.sections.reduce((n, s) => n + s.bars, 0)).toBe(4);
     expect(shortTimeline({ ...t, motion: undefined }, 8000, 16000).motion).toBeUndefined();
@@ -238,9 +239,9 @@ describe("anlatım, senaryo, çekim ve timeline", () => {
     expect(shots[1]!.startMs).toBe(shots[0]!.endMs);
   });
 
-  it("timeline: sahne başına film görseli, anlatım sahne başında, altyazı isteğe bağlı, görünüm ve yazı tipi", () => {
+  it("timeline: sahne başına film görseli, anlatım sahne başında, altyazı her durumda hazır, görünüm ve yazı tipi", () => {
     const voice = { m2: { key: "v.mp3", durationMs: 1000, words: [{ text: "Süre", startMs: 100, endMs: 400 }] } };
-    const t = filmTimeline({ episodeId: "e", lang: "tr", fps: 30, width: 1920, height: 1080, film: f, images: ["img.png"], voice, captions: true });
+    const t = filmTimeline({ episodeId: "e", lang: "tr", fps: 30, width: 1920, height: 1080, film: f, images: ["img.png"], voice });
     expect(t.visuals).toHaveLength(10);
     expect(t.visuals[1]).toMatchObject({ shotId: "m2", kind: "motion_graphic", assetUrl: "", film: { id: "m2" } });
     const at = t.visuals[1]!.fromFrame;
@@ -249,9 +250,18 @@ describe("anlatım, senaryo, çekim ve timeline", () => {
     expect(t.motion).toEqual({ bpm: 120, palette: f.palette, type: "clear", images: ["img.png"], sections: f.sections });
     expect(t.typography).toEqual({ pair: "clear" });
     expect(t.durationInFrames).toBe(t.visuals.at(-1)!.fromFrame + t.visuals.at(-1)!.durationInFrames);
-    const silent = filmTimeline({ episodeId: "e", lang: "tr", fps: 30, width: 1920, height: 1080, film: f, images: [], voice, captions: false });
-    expect(silent.captions).toEqual([]);
-    expect(silent.speech).toHaveLength(1);
+    expect(t.captions).toEqual(t.speech);
+    // Görünürlük bölümün ayarında; altyazı kapalıyken kurulmuş eski kayıtta (boş dizi) kelimeler speech'ten gelir.
+    expect(onScreen({ input: { captions: false } }, t).captions).toEqual([]);
+    const old = { ...t, captions: [] };
+    expect(onScreen({ input: { captions: true } }, old).captions).toEqual(t.speech);
+    expect(onScreen({ input: {} }, old).captions).toEqual(t.speech);
+    expect(onScreen({ input: { captions: false } }, old).captions).toEqual([]);
+    // Film dışı ve konuşmasız timeline'a dokunulmaz.
+    const plain = { ...old, motion: undefined };
+    expect(onScreen({ input: {} }, plain)).toBe(plain);
+    const mute = { ...old, speech: [] };
+    expect(onScreen({ input: {} }, mute)).toBe(mute);
   });
 });
 

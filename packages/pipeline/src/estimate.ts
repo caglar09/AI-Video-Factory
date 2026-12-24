@@ -156,6 +156,8 @@ export interface EstimateContext {
   latency: Record<string, { avgMs: number; n: number }>;
   /** Kullanıcı model seçimleri (`acp:<ajan>:<model>` rolleri $0 sayılır). */
   models?: ModelSettings;
+  /** Karakter → kartındaki yön görünümü sayısı (`characterViewCounts`); yoksa karakter başına bir referans sayılır. */
+  characterViews?: Record<string, number>;
   /** Görev yönlendirmesi (yetenek → sağlayıcı sırası): tahmin gerçek üretimin seçeceği sağlayıcıyla yapılır. */
   routing?: (capability: Capability) => RouteChoice | undefined;
 }

@@ -518,6 +518,17 @@ it("sends only known failed game items and marks unknown results for explicit se
   expect(data.items.find(({ id }) => id === crashed.id)).toMatchObject({ unknownResult: true });
 });
 
+it("sends an exhausted photo work to its own page instead of a plain retry", async () => {
+  resetStudio(); hubLib.resetJobsHubCache();
+  const projects = new ProjectRepo(server.store());
+  const project = await projects.create("Hak doldu");
+  const work = await projects.createWork(project.id, "photo", { prompt: "fixture", photoOutputs: [{ index: 0, passed: false, draws: 3 }] });
+  work.lastError = { stage: "generate", message: "kalite", text: { key: "err.photo.qualityGate", params: { index: 1 } }, at: "2026-12-22T09:00:00.000Z" };
+  await projects.saveWork(work);
+  const data = await feedLib.loadStudioFeed("tr", { project: project.id });
+  expect(data.items.find(({ id }) => id === work.id)?.choiceHref).toBe(`/projects/${project.id}/works/${work.id}?detail=1`);
+});
+
 it("flags unfinished game asset items and keeps the atlas failure detail", async () => {
   resetStudio(); hubLib.resetJobsHubCache();
   const projects = new ProjectRepo(server.store());

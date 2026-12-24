@@ -43,7 +43,7 @@ pnpm ys episode shorts <id> --candidates c1,c2 [--review] [--no-music]
 pnpm ys episode audit|audit-voice|compare-style <id>   # free audits of existing output
 pnpm ys lessons [--curate]
 ```
-Resume = run again. `--from` regenerates a stage and everything after it (may cost). `--only render` renders alone. A run lock allows one run per episode; a stale lock is taken over only if its owner is provably dead.
+Resume = run again. `--from` regenerates a stage and everything after it (may cost) and drops the approvals of what it regenerates, so those gates ask again (`--from render` keeps a preview approval); `--only` does the same for the gates after that stage. `--only render` renders alone. A run lock allows one run per episode; a stale lock is taken over only if its owner is provably dead.
 
 ## Projects
 A project is optional: use `projesiz` (No project) as `<project>` in the commands below.

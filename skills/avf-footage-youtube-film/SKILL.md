@@ -26,7 +26,7 @@ For videos the user owns or has rights to (the form requires a rights checkbox).
 
 Run: download once (kept in library) → captions (hand-written first, never machine translations) or STT → scene cuts, frames, silences → `youtube-analyst` per ~6 min window (contact sheets + words + replay-graph heatmap + chapters) → `youtube-curator` ranks → edges snapped to word boundaries. No gates and no render. Interrupted runs resume from finished windows.
 
-Result is the **Analysis** stop (`/videos/<id>/analysis`): ranked candidates (hook, score, YouTube time links), scene log (energy/quality), cut suggestions. Tick candidates → **Make Shorts (N)** on the *Pick the Shorts* stop (`/videos/<id>/shorts`): each becomes a footage Short episode (original speech as captions, hook as text, own approval before render; with *Let me check the edits first* (`--review`) it stops at the Edit stop).
+Result is the **Analysis** stop (`/videos/<id>/analysis`): ranked candidates (hook, score, YouTube time links), scene log (energy/quality), cut suggestions. Tick candidates → **Make Shorts (N)** on the *Pick the Shorts* stop (`/videos/<id>/shorts`): each becomes a footage Short episode (original speech as captions, hook as text, own approval before render; with *Let me check the edits first* (`--review`) it stops at the Edit stop). Pressing the button again after a failed start continues the same Shorts instead of creating duplicates; a deleted Short makes its candidate selectable again. The *Add music* box starts from the analysis setting and overrides it either way (CLI: `--no-music` turns it off, without it the analysis setting applies; each CLI call creates new Shorts).
 
 ```sh
 pnpm ys episode new --youtube https://youtu.be/<id> --count 6 --min 20 --max 60 --lang en

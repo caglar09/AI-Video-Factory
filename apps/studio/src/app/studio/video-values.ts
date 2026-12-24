@@ -204,7 +204,7 @@ export function videoEstimateBody(values: VideoValues, characters: readonly Stud
     minutes: body.minutes,
     tier: body.tier,
     look: body.look,
-    motionMode: body.motionMode,
+    // Hareket seçimi gönderilmez: cevap her seçimin tutarını birlikte taşır.
     // Tutarı notun kendisi değil, var olması değiştirir.
     ...(body.motionBrief ? { motionBrief: "x" } : {}),
     ...(body.aiClipRatio !== undefined ? { aiClipRatio: body.aiClipRatio } : {}),

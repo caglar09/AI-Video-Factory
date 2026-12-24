@@ -87,7 +87,7 @@ export function VideoPanel({ project, projects, characters, choices, prefill, on
   const onBusy = (change: 1 | -1) => setUploads((count) => count + change);
 
   const topic = values.source === "topic";
-  const estimates = useVideoEstimates(topic && draft.ready ? JSON.stringify(videoEstimateBody(values, characters)) : undefined);
+  const { estimates, failed: estimateFailed } = useVideoEstimates(topic && draft.ready ? JSON.stringify(videoEstimateBody(values, characters)) : undefined);
   const motion = motionOf(values);
   const estimate = estimates?.[values.look === "drawing" ? "vector" : motion];
   const problem = videoProblem(values, { characters, uploading: uploads > 0, rights });
@@ -127,7 +127,7 @@ export function VideoPanel({ project, projects, characters, choices, prefill, on
       onSubmit={submit}
       disabled={Boolean(problem)}
       blocked={problem && t(problem.key, problem.vars)}
-      note={t(lacksImageService(estimate) ? "video-panel.noImages" : `video-panel.note.${values.source}`)}
+      note={estimateFailed ? t("common.cost.failed") : t(lacksImageService(estimate) ? "video-panel.noImages" : `video-panel.note.${values.source}`)}
       cost={estimate && totalCost(estimate, values.look !== "drawing" && motion !== "still" && values.motionBrief.trim() !== "")}
       costDetail={estimate && costDetail(estimate, t, locale)}
       failure={failure}

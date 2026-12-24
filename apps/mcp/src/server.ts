@@ -63,6 +63,7 @@ import {
   applyModelChoice,
   dispatchEpisodeAction,
   estimateProduction,
+  characterViewCounts,
   type PhotoEstimateResult,
   getEpisodeImage,
   getEpisodeOutputs,
@@ -629,7 +630,9 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
     },
     (args) =>
       runTool(async () => {
-        const result = estimateProduction(args as EstimateRequestBody, await deps.estimateContext());
+        const body = args as EstimateRequestBody;
+        const context = { ...(await deps.estimateContext()), characterViews: await characterViewCounts(deps.store, body) };
+        const result = estimateProduction(body, context);
         return formatEstimatePayload(result, locale);
       }),
   );

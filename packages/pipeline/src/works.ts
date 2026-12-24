@@ -552,12 +552,17 @@ export async function renameGalleryItem(store: AssetStore, id: string, title: st
 /** Çıktı adının üst sınırı. */
 export const GALLERY_TITLE_MAX = 120;
 
+/** Galeride bir dosyanın içeriğe göre adresi. */
+export async function galleryBlobKey(bytes: Uint8Array, mimeType: string): Promise<string> {
+  const hash = Array.from(new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes.slice().buffer as ArrayBuffer))).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const extension = ({ "image/jpeg": "jpg", "image/svg+xml": "svg", "model/gltf-binary": "glb", "video/mp4": "mp4", "audio/mpeg": "mp3" } as Record<string, string>)[mimeType] ?? mimeType.split("/").at(-1)?.replace(/[^a-z0-9]/gi, "").toLowerCase();
+  return `gallery/blobs/${hash}.${extension || "bin"}`;
+}
+
 export async function addGalleryItem(store: AssetStore, bytes: Uint8Array, meta: GalleryInput): Promise<GalleryItem> {
   validateId(meta.source.projectId);
   validateId(meta.source.workId);
-  const hash = Array.from(new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes.slice().buffer as ArrayBuffer))).map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  const extension = ({ "image/jpeg": "jpg", "image/svg+xml": "svg", "model/gltf-binary": "glb", "video/mp4": "mp4", "audio/mpeg": "mp3" } as Record<string, string>)[meta.mimeType] ?? meta.mimeType.split("/").at(-1)?.replace(/[^a-z0-9]/gi, "").toLowerCase();
-  const key = `gallery/blobs/${hash}.${extension || "bin"}`;
+  const key = await galleryBlobKey(bytes, meta.mimeType);
   const item = GalleryItem.parse({ ...meta, id: randomId(), key, bytes: bytes.byteLength, createdAt: new Date().toISOString() });
   if (!(await store.get(key))) await store.put(key, bytes, meta.mimeType);
   const itemKey = `gallery/items/${item.id}.json`;

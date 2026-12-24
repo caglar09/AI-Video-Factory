@@ -1,7 +1,8 @@
 import "server-only";
-import { cardSlotsOf, WORK_KINDS_BY_ID, type GalleryItem, type WorkKindId } from "@ys/core";
+import { cardSlotsOf, exhaustedPhotoIndices, WORK_KINDS_BY_ID, type GalleryItem, type WorkKindId } from "@ys/core";
 import { CharacterRepository, INBOX_PROJECT_ID, listGallery, STAGES } from "@ys/pipeline/light";
 import type { Locale } from "./i18n";
+import { workDetailHref } from "./routes";
 import { scanJobsCached, type HubSource, type ScanItem } from "./jobs-hub";
 import { getJob, repo, store } from "./server";
 import { FEED_LIMIT, type FeedData, type FeedFilter, type FeedItem, type FeedOutput } from "./studio-feed-types";
@@ -71,6 +72,8 @@ async function feedItem(item: ScanItem, { work, episode }: HubSource, byWork: Ma
     href: item.href,
     ...(item.picture ? { picture: item.picture } : {}),
   };
+  // Çizim hakkı dolan fotoğraf işinde "Tekrar dene" aynı hatayı verirdi: ücretli yeni çizim iş sayfasında seçilir.
+  if (work?.kind === "photo" && exhaustedPhotoIndices(work.input).length) base.choiceHref = workDetailHref(work.projectId, work.id);
   if (work?.kind === "game-asset") {
     const items = work.items ?? [];
     // Üretim ilk hatada durur: hiç gönderilmemiş öğeler de listeye girer, yoksa iş yeniden "tamamlanmadı" der.

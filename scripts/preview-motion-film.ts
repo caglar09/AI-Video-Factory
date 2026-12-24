@@ -41,7 +41,7 @@ const raw = MotionFilm.parse({
   ],
 });
 const film = normalizeFilm(raw, { brief, images: 0, colors: [], targetSec: 60, fps });
-const timeline = filmTimeline({ episodeId: "motion-film-preview", lang: "en", fps, width: portrait ? 1080 : 1920, height: portrait ? 1920 : 1080, film, images: [], voice: {}, captions: false });
+const timeline = filmTimeline({ episodeId: "motion-film-preview", lang: "en", fps, width: portrait ? 1080 : 1920, height: portrait ? 1920 : 1080, film, images: [], voice: {}});
 await writeFile(resolve(output, "timeline.json"), JSON.stringify(timeline, null, 2));
 console.log(JSON.stringify(lintFilm(film, fps), null, 2));
 const spans = sceneFrames(film.scenes, film.bpm, fps);

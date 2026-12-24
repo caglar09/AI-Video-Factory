@@ -2,6 +2,7 @@ import { CostApproval } from "./cost.ts";
 import type { GalleryMedia } from "./gallery.ts";
 import { z } from "zod";
 import { AgentModelOverrides } from "./models.ts";
+import { QUALITY_GATE } from "./rules.ts";
 import { LocalizedError, msg } from "./messages/index.ts";
 
 export const WORK_KINDS = ["video", "photo", "character", "game-asset", "model3d"] as const;
@@ -33,6 +34,11 @@ export interface GameAssetItemState {
   userAccepted?: boolean;
   /** Öğe öğe onayda işaretlenmedi: tek sayfaya girmez, kaydı ve dosyaları kalır. */
   excluded?: true;
+  /** Son çizimin tutarı ve fiyatının bilinmediği (yeniden çizimde toplam değil bu yazılır). Eski kayıtta yoktur. */
+  drawCostMicroUsd?: number;
+  drawPriceUnknown?: true;
+  /** Belirsiz/başarısız öğe için açık tekrar seçimi: harcama onayından sonra da sürer, gönderilince silinir. */
+  retry?: boolean;
   /** İncelemede "Yeniden çiz": aynı istek önbellekten değil yeniden çizilir; çizilince silinir. */
   redraw?: true;
 }
@@ -109,3 +115,22 @@ export const WORK_KINDS_REGISTRY: readonly WorkKind[] = [
 ];
 
 export const WORK_KINDS_BY_ID = Object.fromEntries(WORK_KINDS_REGISTRY.map((kind) => [kind.id, kind])) as Record<WorkKindId, WorkKind>;
+
+/** Fotoğraf işinde kullanıcının sonradan açtığı ek çizim hakkı (kare sırasına göre). */
+const extraPhotoDraws = (input: Record<string, unknown>): Record<string, number> => (input.photoExtraDraws ?? {}) as Record<string, number>;
+
+/** Bu karenin toplam çizim hakkı. */
+export const photoDrawLimit = (input: Record<string, unknown>, index: number): number => QUALITY_GATE.maxDraws + (extraPhotoDraws(input)[index] ?? 0);
+
+/** Kalite denetiminden geçemeyip hakkı dolan kareler: olağan sürdürme bunları yeniden çizmez. */
+export function exhaustedPhotoIndices(input: Record<string, unknown>): number[] {
+  const outputs = Array.isArray(input.photoOutputs) ? input.photoOutputs as { index: number; passed?: boolean; draws?: number; attempts?: number }[] : [];
+  return outputs.filter((output) => output.passed === false && (output.draws ?? output.attempts ?? 0) >= photoDrawLimit(input, output.index)).map((output) => output.index);
+}
+
+/** Hakkı dolan her kareye bir çizim hakkı ekler. */
+export function withExtraPhotoDraw(input: Record<string, unknown>): Record<string, unknown> {
+  const extra = { ...extraPhotoDraws(input) };
+  for (const index of exhaustedPhotoIndices(input)) extra[index] = (extra[index] ?? 0) + 1;
+  return { ...input, photoExtraDraws: extra };
+}

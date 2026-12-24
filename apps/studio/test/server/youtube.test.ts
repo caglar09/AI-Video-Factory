@@ -125,6 +125,40 @@ describe("rapordan Short ve panel", () => {
     expect((await server.repo().load(id)).youtube!.shorts!.map((s) => s.candidate)).toEqual(["c1", "c2"]);
   });
 
+  it("ikinci iş başlamazsa aynı gönderim yalnız başlamayanı sürdürür", async () => {
+    const id = await analysis();
+    const body = { type: "make-shorts", candidates: ["c1", "c2"], request: "istek-0001" };
+    let starts = 0;
+    const real = spawn.getMockImplementation()!;
+    spawn.mockImplementation((...args: Parameters<typeof spawn>) => {
+      if (++starts === 2) throw new Error("başlatılamadı");
+      return real(...args);
+    });
+    expect((await act(id, body)).status).toBeGreaterThanOrEqual(400);
+    const linked = (await server.repo().load(id)).youtube!.shorts!.map((s) => s.episodeId);
+    spawn.mockImplementation(real);
+    spawn.mockClear();
+    const res = await act(id, body);
+    expect(((await res.json()) as { ids: string[] }).ids).toEqual(linked);
+    expect(runArgs()).toEqual([["episode", "run", linked[1]!]]);
+    // Başlayıp aşama kaydı yazmış Short yeniden başlatılmaz.
+    const started = await server.repo().load(linked[1]!);
+    started.stats = { cast: { startedAt: "2026-12-01T00:00:00.000Z" } };
+    await server.repo().save(started);
+    spawn.mockClear();
+    await act(id, body);
+    expect(spawn.mock.calls.filter((c) => (c[1] as string[]).includes(linked[1]!))).toEqual([]);
+  });
+
+  it("silinen Short'un adayı panelde yeniden seçilebilir", async () => {
+    const id = await analysis();
+    const { ids } = (await (await act(id, { type: "make-shorts", candidates: ["c1", "c2"], review: true })).json()) as { ids: string[] };
+    await episode.DELETE(new Request(`http://localhost:3100/api/episodes/${ids[0]}`, { method: "DELETE", headers: TR }), { params: Promise.resolve({ id: ids[0]! }) });
+    const res = await episode.GET(new Request(`http://localhost:3100/api/episodes/${id}`, { headers: { ...TR, "x-ys-panel": "auto" } }), { params: Promise.resolve({ id }) });
+    const { state } = (await res.json()) as { state: EpisodeState };
+    expect(state.youtube!.shorts!.map((s) => s.candidate)).toEqual(["c2"]);
+  });
+
   it("aday seçilmemişse ya da analiz yoksa 400", async () => {
     const id = await analysis();
     const none = await act(id, { type: "make-shorts", candidates: "c1" });

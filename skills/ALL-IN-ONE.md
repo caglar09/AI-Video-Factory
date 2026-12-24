@@ -346,7 +346,7 @@ For videos the user owns or has rights to (the form requires a rights checkbox).
 
 Run: download once (kept in library) → captions (hand-written first, never machine translations) or STT → scene cuts, frames, silences → `youtube-analyst` per ~6 min window (contact sheets + words + replay-graph heatmap + chapters) → `youtube-curator` ranks → edges snapped to word boundaries. No gates and no render. Interrupted runs resume from finished windows.
 
-Result is the **Analysis** stop (`/videos/<id>/analysis`): ranked candidates (hook, score, YouTube time links), scene log (energy/quality), cut suggestions. Tick candidates → **Make Shorts (N)** on the *Pick the Shorts* stop (`/videos/<id>/shorts`): each becomes a footage Short episode (original speech as captions, hook as text, own approval before render; with *Let me check the edits first* (`--review`) it stops at the Edit stop).
+Result is the **Analysis** stop (`/videos/<id>/analysis`): ranked candidates (hook, score, YouTube time links), scene log (energy/quality), cut suggestions. Tick candidates → **Make Shorts (N)** on the *Pick the Shorts* stop (`/videos/<id>/shorts`): each becomes a footage Short episode (original speech as captions, hook as text, own approval before render; with *Let me check the edits first* (`--review`) it stops at the Edit stop). Pressing the button again after a failed start continues the same Shorts instead of creating duplicates; a deleted Short makes its candidate selectable again. The *Add music* box starts from the analysis setting and overrides it either way (CLI: `--no-music` turns it off, without it the analysis setting applies; each CLI call creates new Shorts).
 
 ```sh
 pnpm ys episode new --youtube https://youtu.be/<id> --count 6 --min 20 --max 60 --lang en
@@ -395,6 +395,8 @@ The photo panel sits beside Studio's job feed: What should it show? (*Add anothe
 Stages brief → prompt → generate → review. The panel fields: one or more descriptions (several make a batch; with one, *How many results?* makes variations), format (Landscape, Portrait, Square), size (Small, Medium, Large), style (*Stick closely to the style* locks its look), *Improve the description first* (art-director agent), up to 4 characters whose realistic look has a front view (an unapproved or incomplete look works, the form warns), up to 4 gallery reference photos (`i2i_multiref`), spending limit. Button *Make the photo* / *Make N photos*.
 Saved own styles can be listed with `pnpm ys styles --custom` or MCP `styles_list` with `includeCustom: true`. Use `customStyleId` in `work_create` (photo, game asset, character or 3D model) or `--custom-style-id <id>` with the corresponding CLI `new` command. For game assets, it replaces `styleLockId` and `styleDescription`. The saved recipe guides the work prompt.
 
+With a character, one picture gets three draws through the quality check; a normal resume keeps that count and draws nothing more. The work page then shows the price of one new picture and *Draw again*, a paid choice for the user (the CLI and MCP have no such option). Photo and game asset jobs are not started when the chosen model cannot take all the reference pictures the job sends (a character's views count); the panel says so.
+
 CLI: `pnpm ys photo new <project> --prompt "…" --budget 1 [--mode variations|batch --count 3 --batch-prompt "…"] [--character id] [--ref itemId] [--dry-run]`, `photo run <project> <work>`.
 
 ## Character (`/characters`, Studio `/?tool=character`)
@@ -410,11 +412,11 @@ CLI: `character list`, `character create --name "Mina" --desc "short dark hair, 
 Stages brief → prompt → generate → transparency → review → atlas → export. Fields: asset names (one per line, 1–30), set description, type (icon, item, tile, ui), item count, **style source** (a style description OR a style lock; required, no default), optional character with a realistic look (front view required), chroma-key colour (magenta default), padding (2 px), atlas size (default 2048, max 4096 single page), budget cap.
 Studio result page: each item has a checkbox (flawed ones start unchecked) and *Redraw*; *Approve selected, N* puts only the checked items on the sheet (`POST /api/projects/<p>/works/<w>` `{action: "approve-items", indices}`, then resume the work). MCP `work_approve` with `action: "approve-items", indices` does the same.
 Flow: generation → code removes background (transparent PNGs) with QC flags → ✋ **review approval** in Studio (accepting also accepts QC-flagged items, recorded `userAccepted`; failed/unknown items without usable PNG block export by name) → deterministic MaxRects BSSF atlas → files `manifest.json` (TexturePacker/Phaser compatible), `sheet.png`, `preview.png`.
-Unknown results stay blocked until explicitly retried by item index.
+Unknown results stay blocked until explicitly retried by item index; the choice survives a spending approval, and other unknown items are never sent with it.
 CLI: `game-asset new <project> --asset-name "Potion" --style "pixel art" --max-cost-usd 2 --count 30 [--dry-run]` (dry-run creates nothing and calls nothing), `game-asset run <project> <work> [--retry-item 0]`, `game-asset export <project> <work> --output-dir dir` (no paid calls, approved atlas only).
 
 ## 3D model (Studio `/?tool=model3d`)
-Stages plan → build → review. One prompt for one simple object, optional style (built-in or own; an own style wins over the character's)/character style/palette from a photo. `model3d-designer` agent returns a bounded JSON recipe (≤64 parts, ≤16 groups; box, cylinder, sphere, cone, torus; colour, roughness, metalness). Model code never runs; code builds the three.js scene and exports binary **GLB** in Node. No paid media call. Work waits at the **preview gate**: rotatable preview (drag, scroll, *Reset camera*), *Download GLB*, then approval on the result page (*Looks good*, *Build again*) or the work page (*Approve model*). Aim is shape/colour/proportion for simple objects, not photorealism.
+Stages plan → build → review. Re-creating keeps the earlier model in the gallery as its own item; when the job cannot start, the earlier approval and output stay. One prompt for one simple object, optional style (built-in or own; an own style wins over the character's)/character style/palette from a photo. `model3d-designer` agent returns a bounded JSON recipe (≤64 parts, ≤16 groups; box, cylinder, sphere, cone, torus; colour, roughness, metalness). Model code never runs; code builds the three.js scene and exports binary **GLB** in Node. No paid media call. Work waits at the **preview gate**: rotatable preview (drag, scroll, *Reset camera*), *Download GLB*, then approval on the result page (*Looks good*, *Build again*) or the work page (*Approve model*). Aim is shape/colour/proportion for simple objects, not photorealism.
 CLI: `model3d new <project> --prompt "wooden treasure chest with brass bands" [--style-pack id | --custom-style-id id] [--approve]`, `model3d run|approve <project> <work>`.
 
 ## Video from the same projects
@@ -537,7 +539,7 @@ pnpm ys episode shorts <id> --candidates c1,c2 [--review] [--no-music]
 pnpm ys episode audit|audit-voice|compare-style <id>   # free audits of existing output
 pnpm ys lessons [--curate]
 ```
-Resume = run again. `--from` regenerates a stage and everything after it (may cost). `--only render` renders alone. A run lock allows one run per episode; a stale lock is taken over only if its owner is provably dead.
+Resume = run again. `--from` regenerates a stage and everything after it (may cost) and drops the approvals of what it regenerates, so those gates ask again (`--from render` keeps a preview approval); `--only` does the same for the gates after that stage. `--only render` renders alone. A run lock allows one run per episode; a stale lock is taken over only if its owner is provably dead.
 
 ## Projects
 A project is optional: use `projesiz` (No project) as `<project>` in the commands below.

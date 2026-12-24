@@ -25,14 +25,14 @@ import { Anahtar } from "../../ui/kit/switch";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { LimitNote } from "../../ui/limit-note";
 import type { PhotoPrefill, PhotoValues, StudioCharacter, StudioProject } from "./types";
-import { characterStyleOf, isProjectStyle } from "./panel-common";
+import { characterStyleOf, isProjectStyle, refsSentence } from "./panel-common";
+import { useQuote } from "./use-quote";
 
 /** Kodun sınırları (`packages/core/src/photo.ts`): en çok 8 tarif ya da çeşit, karakter ve örnek resim birlikte en çok 4. */
 export const PHOTO_MAX_PROMPTS = 8;
 export const PHOTO_MAX_REFS = 4;
 /** Karakter kutularında görünen en çok kutu; fazlası "Bütün karakterler" penceresinde (§4.2). */
 const VISIBLE_CHARACTERS = 4;
-const ESTIMATE_DELAY_MS = 300;
 
 /** Sunucuya giden iş girdisi; ekranda kip adı geçmez, kip tarif ve sayı sayısından çıkar (§6.12). */
 export function photoInput(values: PhotoValues) {
@@ -84,7 +84,7 @@ export interface PhotoPanelProps {
   onClose?: () => void;
 }
 
-interface PhotoEstimateAnswer { totalUsd?: number | null; providerId?: string | null; priceKnown?: boolean; unknownProviders?: string[] }
+interface PhotoEstimateAnswer { totalUsd?: number | null; providerId?: string | null; priceKnown?: boolean; unknownProviders?: string[]; tooManyRefs?: { needed: number; max?: number } }
 
 /** Fotoğraf paneli (02, 04): eski foto formunun bütün alanları yeni yerlerinde (§5.3), taslak tarayıcıda saklanır. */
 export function PhotoPanel({ project, projects, characters, customs, prefill, onPrefilled, onStarted, onClose }: PhotoPanelProps) {
@@ -144,21 +144,10 @@ export function PhotoPanel({ project, projects, characters, customs, prefill, on
   const capability = selected.length || refs.length ? "i2i_multiref" : "t2i";
 
   // Tutar satırı: alanlar değişince kısa bekleyip sunucudan tahmin (§6.11). Fiyat bilinmiyorsa sayı yazılmaz.
-  const [estimate, setEstimate] = useState<PhotoEstimateAnswer>();
   const input = photoInput({ ...styled, characterIds: selected });
   // Sunucu toplu işin adedini tarif listesinden sayar; liste gitmezse "3 fotoğrafı üret" altında 1 fotoğrafın tutarı yazar.
   const estimateBody = JSON.stringify({ kind: "photo", mode: input.mode, count: input.count, batchPrompts: input.batchPrompts, aspectRatio: input.aspectRatio, characterIds: input.characterIds, referenceItemIds: input.referenceItemIds, providerId: values.model, ...(input.fallbackProviderIds ? { fallbackProviderIds: input.fallbackProviderIds } : {}), agentModels: input.agentModels ?? {} });
-  useEffect(() => {
-    let live = true;
-    const timer = setTimeout(() => {
-      void fetch("/api/estimate", { method: "POST", headers: { "content-type": "application/json" }, body: estimateBody })
-        .then(async (response) => {
-          if (response.ok && live) setEstimate((await response.json()) as PhotoEstimateAnswer);
-        })
-        .catch(() => {});
-    }, ESTIMATE_DELAY_MS);
-    return () => { live = false; clearTimeout(timer); };
-  }, [estimateBody]);
+  const { value: estimate, failed: estimateFailed } = useQuote<PhotoEstimateAnswer>(estimateBody);
   const cost: Estimate | undefined = estimate?.providerId
     ? { usd: estimate.totalUsd ?? null, priceKnown: estimate.priceKnown ?? estimate.totalUsd !== null, unknownProviders: estimate.unknownProviders ?? [] }
     : undefined;
@@ -169,7 +158,8 @@ export function PhotoPanel({ project, projects, characters, customs, prefill, on
   const blocked = !prompts.some((prompt) => prompt.trim()) ? t("studio.photo.needPrompt")
     : preparing ? t("studio.photo.preparing", { name: preparing.name })
       : broken ? broken.state === "drawn" ? <PhotoLookNeeded name={broken.name} onOpen={() => goComplete(broken.id)} /> : t("studio.photo.cantUse", { name: broken.name })
-        : selected.length + refs.length > PHOTO_MAX_REFS ? t("tools.ref.max", { max: PHOTO_MAX_REFS }) : undefined;
+        : selected.length + refs.length > PHOTO_MAX_REFS ? t("tools.ref.max", { max: PHOTO_MAX_REFS })
+          : estimate?.tooManyRefs ? refsSentence(estimate.tooManyRefs, t) : undefined;
 
   const [failure, setFailure] = useState<Failure>();
   const sending = useRef(false);
@@ -234,7 +224,7 @@ export function PhotoPanel({ project, projects, characters, customs, prefill, on
       disabled={Boolean(blocked)}
       blocked={blocked}
       cost={cost}
-      note={estimate && !estimate.providerId ? t("studio.photo.noService") : undefined}
+      note={estimateFailed ? t("common.cost.failed") : estimate && !estimate.providerId && !estimate.tooManyRefs ? t("studio.photo.noService") : undefined}
       failure={failure}
       onFailureAction={() => submit()}
       draftUnsaved={draft.unsaved}

@@ -256,6 +256,39 @@ describe("run düzeni", () => {
     expect(h.store.json(`episodes/${id}/run.lock.json`)).toBeNull();
   });
 
+  it("from ve only yeniden üretilen içeriğin onaylarını kaldırır; yalnız render tekrarında önizleme onayı kalır", async () => {
+    const h = harness();
+    const at = "2026-12-01T00:00:00.000Z";
+    const approved = { script: at, concept: at, preview: at };
+    const done = Object.fromEntries(STAGES.map((stage) => [stage, at]));
+    onAgent("screenwriter", () => SCRIPT);
+    onAgent("scriptDoctor", () => ({ script: SCRIPT, notes: [] }));
+    onAgent("castingDirector", () => CAST);
+    const seed = async () => h.seed(makeState({ autoApprove: false }, { story, script: SCRIPT, style: STYLE, cast: CAST, done: { ...done }, approvals: { ...approved } }));
+
+    const rewritten = await h.pipeline.run(await seed(), { from: "script" });
+    expect(rewritten.waitingFor).toBe("script");
+    expect(rewritten.approvals).toEqual({});
+    expect(rewritten.done.cast).toBeUndefined();
+
+    // Kadrodan yeniden üretim senaryo onayını korur, sonrakileri ister.
+    const recast = await h.pipeline.run(await seed(), { from: "cast", until: "cast" });
+    expect(recast.approvals).toEqual({ script: at });
+
+    // Yalnız senaryo aşaması: sonraki kapılar yeni metin için yeniden sorulur.
+    const only = await h.pipeline.run(await seed(), { only: "script" });
+    expect(only.approvals).toEqual({});
+
+    const id = await seed();
+    const state = await h.load(id);
+    state.waitingFor = "cost";
+    state.costRequest = { usd: 1, unknownProviders: [], providerId: "x" } as never;
+    await h.pipeline.save(state);
+    const rerender = await h.pipeline.run(id, { from: "package", until: "package" }).catch(() => h.load(id));
+    expect(rerender.approvals).toEqual(approved);
+    expect(rerender.costRequest).toBeUndefined();
+  });
+
   it("until ile durur, from sonrasını siler ve yeniden çalıştırır, only yalnız o aşamayı çalıştırır", async () => {
     const h = harness();
     onAgent("storyArchitect", () => story);

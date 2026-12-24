@@ -46,8 +46,7 @@ import {
   type OpenAiProviderBilling,
   type OpenAiProviderCapabilities,
   type OpenAiProviderModels,
-  type WorkKindId,
-} from "@ys/core";
+  type WorkKindId, exhaustedPhotoIndices, withExtraPhotoDraw } from "@ys/core";
 import { VideoWorkInput } from "@ys/core/video-presets";
 import type { ProviderAdapter } from "@ys/media-gateway";
 import { getJson, type AssetStore } from "@ys/storage";
@@ -638,6 +637,8 @@ export interface CreateOrResumeWorkBody {
   kind?: unknown;
   budgetUsd?: unknown;
   retryItems?: unknown;
+  /** Fotoğraf işi: hakkı dolan kare için bir yeni çizim (kullanıcının açık seçimi). */
+  newAttempt?: unknown;
   from?: unknown;
   /** Yalnız sürdürürken: başka servis ve rol → model ("Başka modelle dene"). */
   providerId?: unknown;
@@ -761,6 +762,33 @@ function workModelChoice(
   };
 }
 
+/** İş kaydını kilit altında yeniden okuyup değiştirir; önceki hâli geri alma için döner. */
+async function changeWork(store: AssetStore, projectId: string, workId: string, change: (work: WorkState) => void): Promise<{ before: WorkState; after: WorkState }> {
+  const release = await acquireLockForKey(store, `${projectId}/${workId}`, `projects/${projectId}/works/${workId}/lock`)
+    .catch((error: Error) => { throw Object.assign(error, { ysHttpStatus: 409 }); });
+  try {
+    const repo = new ProjectRepo(store);
+    const work = await repo.getWork(projectId, workId);
+    if (!work) throw Object.assign(new LocalizedError(msg("api.notFound")), { ysHttpStatus: 404 });
+    const before = structuredClone(work);
+    change(work);
+    await repo.saveWork(work);
+    return { before, after: structuredClone(work) };
+  } finally {
+    await release();
+  }
+}
+
+/** `changeWork` yazısını geri alır; arada başka biri yazdıysa ya da iş kilitliyse dokunmaz. */
+async function restoreWork(store: AssetStore, { before, after }: { before: WorkState; after: WorkState }): Promise<void> {
+  await changeWork(store, before.projectId, before.id, (work) => {
+    if (JSON.stringify(work) !== JSON.stringify(after)) return;
+    const current = work as unknown as Record<string, unknown>;
+    for (const key of Object.keys(current)) delete current[key];
+    Object.assign(work, before);
+  }).catch(() => {});
+}
+
 /** Aynı karakter için (hangi projede olursa olsun) başka bir karakter işi çalışıyor mu? İki iş aynı karta yazıp birbirini bozar. */
 async function characterJobRunning(deps: CreateOrResumeWorkDeps, characterId: string, exceptWorkId?: string): Promise<boolean> {
   return characterWorkRunning(deps.store, characterId, { ...(exceptWorkId ? { exceptWorkId } : {}), ...(deps.isBusy ? { isBusy: deps.isBusy } : {}) });
@@ -839,6 +867,8 @@ async function createOrResumeProjectWorkUnlocked(
   }
 
   const retryItems = body.retryItems;
+  /** İstek kabul edilirse iş girdisine yazılacak alanlar. */
+  const patch: Record<string, unknown> = {};
   if (work.kind === "game-asset") {
     const input = parseGameAssetProductionInput(work.input);
     if (input.projectId !== resolvedProjectId) throw new LocalizedError(msg("err.gameAsset.changed"));
@@ -861,10 +891,8 @@ async function createOrResumeProjectWorkUnlocked(
     } else if (work.kind === "photo") {
       const budgetUsd = PhotoWorkInput.shape.budgetUsd.parse(body.budgetUsd !== undefined ? body.budgetUsd : work.input.budgetUsd);
       checkWorkLimit(budgetUsd, options.maxBudgetUsd, options.requireLimit === true);
-      if (body.budgetUsd !== undefined) {
-        work.input = { ...work.input, budgetUsd };
-        await repo.saveWork(work);
-      }
+      // Yazma, isteği geri çevirebilecek bütün denetimlerden sonra ve iş kilidi altında yapılır.
+      if (body.budgetUsd !== undefined) patch.budgetUsd = budgetUsd;
     }
   }
 
@@ -877,7 +905,22 @@ async function createOrResumeProjectWorkUnlocked(
     fromStage = candidate;
   }
 
+  const newAttempt = body.newAttempt === true;
+  if (newAttempt && (!resumeId || work.kind !== "photo" || !exhaustedPhotoIndices(work.input).length)) {
+    throw new LocalizedError(msg("err.photo.noNewAttempt"));
+  }
+  const workId = work.id;
+  let forgetUnknown = false;
+  const applyPatch = (current: WorkState) => {
+    current.input = { ...current.input, ...patch };
+    // Hakkı dolan kareye kullanıcının seçtiği bir çizim daha verilir; sayaç sıfırlanmaz.
+    if (newAttempt) current.input = withExtraPhotoDraw(current.input);
+    if (forgetUnknown) delete current.input.unknownDraws;
+  };
+  const changes = () => newAttempt || forgetUnknown || Object.keys(patch).length > 0;
+
   if (options.startRun === false) {
+    if (changes()) work = (await changeWork(deps.store, resolvedProjectId, workId, applyPatch)).after;
     return { work, job: null, status: resumeId ? 200 : 201 };
   }
 
@@ -904,23 +947,21 @@ async function createOrResumeProjectWorkUnlocked(
   }
 
   // "Başka modelle dene": seçim, iş başlamadan hemen önce ve yalnız sürdürürken yazılır (yeni işin seçimi girdisindedir).
-  if (resumeId) {
-    const chosen = workModelChoice(work, body, availableProviders);
-    if (chosen) {
-      work.input = { ...work.input, ...chosen };
-      await repo.saveWork(work);
-    }
-  }
+  if (resumeId) Object.assign(patch, workModelChoice(work, body, availableProviders));
 
   // "Devam et": sonucu bilinmeyen çizimi yeniden (ücretli) göndermek kullanıcının kararıdır; hata bunu yazar.
-  if (resumeId && work.kind === "character" && work.input.unknownDraws) {
-    delete work.input.unknownDraws;
-    await repo.saveWork(work);
-  }
+  forgetUnknown = Boolean(resumeId) && work.kind === "character" && Boolean(work.input.unknownDraws);
 
-  if (resumeId && redraws.length && work.waitingFor === "review") {
-    await reopenGameAssetItems(deps.store, resolvedProjectId, work.id, redraws);
-    work = (await repo.getWork(resolvedProjectId, work.id)) ?? work;
+  // Başlatılamayan istek iz bırakmaz: yazılanlar (bütçe, model, ek çizim, yeniden çizim, belirsiz çizim işareti) geri alınır.
+  const reopen = Boolean(resumeId) && redraws.length > 0 && work.waitingFor === "review";
+  let written: { before: WorkState; after: WorkState } | undefined;
+  if (resumeId && (changes() || reopen)) {
+    written = await changeWork(deps.store, resolvedProjectId, workId, applyPatch);
+    if (reopen) {
+      await reopenGameAssetItems(deps.store, resolvedProjectId, workId, redraws);
+      written.after = (await repo.getWork(resolvedProjectId, workId)) ?? written.after;
+    }
+    work = written.after;
   }
 
   try {
@@ -933,6 +974,7 @@ async function createOrResumeProjectWorkUnlocked(
     return { work, job, status: resumeId ? 200 : 201 };
   } catch (error) {
     if (!resumeId) await repo.deleteWork(resolvedProjectId, work.id);
+    if (written) await restoreWork(deps.store, written);
     if (error instanceof Error) Object.assign(error, { ysHttpStatus: 409 });
     throw error;
   }
@@ -1019,19 +1061,22 @@ export async function handleProjectWorkAction(
       }
     }
 
-    delete current.done.plan;
-    delete current.done.build;
-    delete current.done.review;
-    delete current.approved.preview;
-    delete current.waitingFor;
-    delete current.lastError;
-    delete current.input.model3dRecipe;
-    delete current.input.model3dOutput;
-    await repo.saveWork(current);
+    const written = await changeWork(deps.store, projectId, workId, (work) => {
+      delete work.done.plan;
+      delete work.done.build;
+      delete work.done.review;
+      delete work.approved.preview;
+      delete work.waitingFor;
+      delete work.lastError;
+      delete work.input.model3dRecipe;
+      delete work.input.model3dOutput;
+    });
     try {
       const job = await deps.startJob(current.id, "job.model3d", ["model3d", "run", projectId, current.id]);
-      return { work: current, job };
+      return { work: written.after, job };
     } catch (error) {
+      // İş başlamadı: önceki onay ve çıktı geri gelir.
+      await restoreWork(deps.store, written);
       if (error instanceof Error) Object.assign(error, { ysHttpStatus: 409 });
       throw error;
     }

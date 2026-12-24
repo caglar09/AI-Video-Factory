@@ -25,6 +25,7 @@ export const PIPELINE_MESSAGES = {
   "err.photo.outputMissing": { tr: "Üretilen görsel depoda bulunamadı.", en: "Generated image was not found in storage." },
   "err.photo.characterNotReady": { tr: "Seçili karakterin hazır gerçekçi görünümü yok: {id}", en: "Selected character has no ready realistic look: {id}" },
   "err.photo.referenceMissing": { tr: "Seçili fotoğraf referansı bulunamadı: {id}", en: "Selected photo reference was not found: {id}" },
+  "err.photo.noNewAttempt": { tr: "Bu işte yeni çizim hakkı bekleyen bir fotoğraf yok.", en: "No photo of this job is waiting for a new try." },
   "err.photo.budgetRequired": { tr: "Ücretli görsel üretimine devam etmek için iş bütçe tavanı girin.", en: "Enter a per-work budget cap before continuing paid image generation." },
   "err.photo.qualityGate": { tr: "Fotoğraf {index} gerçekçi görünüm kalite kapısını geçemedi", en: "Photo {index} did not pass the realistic look quality gate" },
   "api.motionBrief.invalid": { tr: "Hareket notu en çok 300 karakter olabilir.", en: "Use up to 300 characters for the motion note." },

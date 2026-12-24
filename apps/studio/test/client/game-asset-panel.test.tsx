@@ -56,6 +56,18 @@ describe("Oyun varlığı paneli", () => {
     expect(text).not.toMatch(/atlas|extrude|workflow|padding/);
   });
 
+  it.each([
+    [{ totalUsd: null, providerId: null, tooManyRefs: { needed: 3, max: 1 } }, /en çok 1 alıyor/],
+    [undefined, /Tutar hesaplanamadı/],
+  ])("tutar yoksa nedeni yazar (%#)", async (answer, sentence) => {
+    api.mockImplementation(async () => json(answer ?? {}, answer ? 200 : 500));
+    panel();
+    fireEvent.change(items(), { target: { value: "Altın," } });
+    fireEvent.click(screen.getByRole("group", { name: "Hangi stilde?" }).querySelector("button")!);
+    await waitFor(() => expect(screen.getByRole("region").textContent).toMatch(sentence));
+    expect(screen.getByRole("region").textContent).not.toMatch(/Yaklaşık/);
+  });
+
   it("öğeler Enter, virgül ve yapıştırmayla eklenir, çıkarılır; stil seçilmeden gönderilmez", async () => {
     const onStarted = vi.fn();
     panel({ onStarted });
