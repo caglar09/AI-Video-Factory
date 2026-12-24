@@ -16,7 +16,7 @@ import { KapatSimgesi } from "../../ui/kit/icons";
 import { ModelSecici } from "../../ui/kit/model-select";
 import { StilPenceresi, type CustomStyleOption } from "../../ui/kit/style-picker";
 import { AracPaneli } from "../../ui/kit/tool-panel";
-import { characterStyleOf, Alan, FIELD, postJson, SinirAlani, useEstimate } from "./panel-common";
+import { characterStyleOf, Alan, FIELD, postJson, SinirAlani, useEstimate, refsSentence } from "./panel-common";
 import type { StartedWork } from "./photo-panel";
 import type { GameAssetPrefill, GameAssetValues, StudioCharacter, StudioProject } from "./types";
 
@@ -145,7 +145,8 @@ export function GameAssetPanel({ project, projects, characters, customs = [], pr
   const blocked = !names.length ? t("panels.game.needItems")
     : count > GAME_MAX_COUNT ? t("panels.game.tooMany", { n: count, max: GAME_MAX_COUNT })
       : !pack && !(styled.style === STYLE_CUSTOM && styled.customStyleId) && !values.styleText.trim() ? t("panels.game.needStyle")
-        : broken ? broken.state === "drawn" ? <PhotoLookNeeded name={broken.name} onOpen={() => goComplete(broken.id)} /> : t("studio.photo.cantUse", { name: broken.name }) : undefined;
+        : broken ? broken.state === "drawn" ? <PhotoLookNeeded name={broken.name} onOpen={() => goComplete(broken.id)} /> : t("studio.photo.cantUse", { name: broken.name })
+          : estimate.tooManyRefs ? refsSentence(estimate.tooManyRefs, t) : undefined;
 
   const [failure, setFailure] = useState<Failure>();
   const sending = useRef(false);
@@ -183,7 +184,7 @@ export function GameAssetPanel({ project, projects, characters, customs = [], pr
       disabled={Boolean(blocked)}
       blocked={blocked}
       cost={estimate.cost}
-      note={estimate.missing ? t("studio.photo.noService") : t("panels.game.note")}
+      note={estimate.failed ? t("common.cost.failed") : estimate.missing && !estimate.tooManyRefs ? t("studio.photo.noService") : t("panels.game.note")}
       failure={failure}
       onFailureAction={() => submit()}
       draftUnsaved={draft.unsaved}

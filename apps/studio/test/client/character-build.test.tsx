@@ -132,6 +132,15 @@ describe("adım mantığı", () => {
   });
 });
 
+describe("görünüm seçiminin tutarı", () => {
+  it("alınamazsa eski tutar yerine nedeni yazar", async () => {
+    server((call) => (call.url === "/api/estimate" ? json({}, 500) : undefined));
+    renderIn(<BuildView build={build({ work: work({ gate: "review" }) })} step="views" />);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
+    expect(part("secim-cubugu").textContent).toContain(tr("common.cost.failed"));
+  });
+});
+
 describe("06: ana resmi seç", () => {
   it("adayları gösterir; başka aday seçilince iş ona geçer ve görünüm seçimine gidilir", async () => {
     const calls = server();

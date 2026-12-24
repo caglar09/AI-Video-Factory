@@ -1,7 +1,7 @@
 import { designModel3d, type AgentDeps, type AgentError, type AgentResult, type Model3dOut, type Model3dPlanInput } from "@ys/agents";
 import { LocalizedError, Model3dBuildOutput, Model3dRecipe, Model3dWorkInput, msg, stylePackOf, trText } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
-import { addGalleryItem, listGallery, ProjectRepo, referenceGallery, type WorkModule, type WorkState } from "./works.ts";
+import { addGalleryItem, galleryBlobKey, listGallery, ProjectRepo, referenceGallery, type WorkModule, type WorkState } from "./works.ts";
 import { logWorkModelChoices, workAgentDepsWithActivity } from "./work-activity.ts";
 import { CharacterRepository } from "./characters.ts";
 import { customStylePrompt, loadCustomStyle } from "./custom-styles.ts";
@@ -95,8 +95,10 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
         const { exportModel3dGlb } = await import("./model3d-glb.ts");
         const glb = await exportModel3dGlb(recipe.data);
         const groups = [...new Set(recipe.data.parts.map((part) => part.group).filter((group): group is string => Boolean(group)))];
+        // Yalnız aynı içerikli kayıt yeniden kullanılır; yeniden kurulan model ayrı kayıt olur, eski sürüm durur.
+        const key = await galleryBlobKey(glb, "model/gltf-binary");
         const existingGallery = (await listGallery(deps.store, { kind: "model3d", sourceProjectId: state.projectId }))
-          .find((item) => item.source.workId === state.id);
+          .find((item) => item.source.workId === state.id && item.key === key);
         const item = existingGallery ?? await addGalleryItem(deps.store, glb, {
           media: "model3d",
           mimeType: "model/gltf-binary",

@@ -1,16 +1,16 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useId } from "react";
 import type { Billing } from "@ys/core";
+import type { Translate } from "../../lib/i18n";
 import { useI18n } from "../locale-provider";
 import { limitOf } from "../../lib/limit";
 import type { Estimate } from "../../ui/kit/cost-line";
 import { LimitNote } from "../../ui/limit-note";
 import type { StudioCharacter } from "./types";
+import { useQuote } from "./use-quote";
 
 /** Karakter, oyun varlığı ve 3D panellerinin ortak parçaları: istek, tutar tahmini, metin alanları, harcama sınırı. */
-
-const ESTIMATE_DELAY_MS = 300;
 
 /** Seçili stil projenin varsayılanı mı. Kendi stillerin hepsinin paket kimliği "custom" olduğundan kayıt kimliği de tutmalı. */
 export const isProjectStyle = (project: { defaultStylePackId?: string; defaultCustomStyleId?: string } | undefined, style: string, customStyleId = ""): boolean =>
@@ -37,37 +37,31 @@ export async function postJson<T>(url: string, body: unknown): Promise<Sent<T>> 
   return { ok: response.ok, status: response.status, body: (await response.json().catch(() => ({}))) as T & { error?: string } };
 }
 
-interface EstimateAnswer { totalUsd?: number | null; providerId?: string | null; priceKnown?: boolean; unknownProviders?: string[]; billing?: Billing; local?: boolean; drawingUnused?: boolean }
+interface EstimateAnswer { totalUsd?: number | null; providerId?: string | null; priceKnown?: boolean; unknownProviders?: string[]; billing?: Billing; local?: boolean; drawingUnused?: boolean; tooManyRefs?: { needed: number; max?: number } }
 
 /**
  * Düğmenin altındaki tutar (§6.11): gövde değişince kısa bekleyip sunucudan sorulur. `body` yoksa sorulmaz. Fiyat
- * bilinmiyorsa sayı yazılmaz. `missing`: cevap geldi ama işi yapabilecek servis yok.
+ * bilinmiyorsa sayı yazılmaz. `missing`: cevap geldi ama işi yapabilecek servis yok. `failed`: güncel girdinin tutarı
+ * hesaplanamadı.
  */
-export function useEstimate(body: string | undefined): { cost?: Estimate; missing: boolean; unknown: string[]; providerId?: string; billing?: Billing; local?: boolean; drawingUnused?: boolean } {
-  const [answer, setAnswer] = useState<{ body: string; value: EstimateAnswer }>();
-  useEffect(() => {
-    if (!body) return;
-    let live = true;
-    const timer = setTimeout(() => {
-      void fetch("/api/estimate", { method: "POST", headers: { "content-type": "application/json" }, body })
-        .then(async (response) => {
-          if (response.ok && live) setAnswer({ body, value: (await response.json()) as EstimateAnswer });
-        })
-        .catch(() => {});
-    }, ESTIMATE_DELAY_MS);
-    return () => { live = false; clearTimeout(timer); };
-  }, [body]);
-  const value = body ? answer?.value : undefined;
+export function useEstimate(body: string | undefined): { cost?: Estimate; missing: boolean; failed: boolean; unknown: string[]; providerId?: string; billing?: Billing; local?: boolean; drawingUnused?: boolean; tooManyRefs?: { needed: number; max?: number } } {
+  const { value, failed } = useQuote<EstimateAnswer>(body);
   return {
     cost: value?.providerId ? { usd: value.totalUsd ?? null, priceKnown: value.priceKnown ?? value.totalUsd !== null, unknownProviders: value.unknownProviders ?? [] } : undefined,
     missing: Boolean(value && !value.providerId),
+    failed,
     unknown: value?.unknownProviders ?? [],
     ...(value?.providerId ? { providerId: value.providerId } : {}),
     ...(value?.billing ? { billing: value.billing } : {}),
     ...(value?.local ? { local: true } : {}),
     ...(value?.drawingUnused ? { drawingUnused: true } : {}),
+    ...(value?.tooManyRefs ? { tooManyRefs: value.tooManyRefs } : {}),
   };
 }
+
+/** Model bu kadar referansı almıyorsa başlatmayı kapatan cümle. */
+export const refsSentence = (short: { needed: number; max?: number }, t: Translate): string =>
+  short.max === undefined ? t("tools.ref.noService", { needed: short.needed }) : t("tools.ref.modelMax", { needed: short.needed, max: short.max });
 
 /** Etiketli metin alanı; `rows` 1 ise tek satır. */
 export function Alan({ label, value, onChange, rows = 1, maxLength, placeholder, hint, part }: {

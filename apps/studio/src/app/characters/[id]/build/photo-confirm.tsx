@@ -25,7 +25,7 @@ export function PhotoConfirm({ build, ret }: { build: CharacterBuild; ret?: Retu
   const { front, work } = build;
   // Ana resim yoksa iki aday çizilir; varsa bu adımda resim çizilmez, tutar her yeni görünüm içindir.
   // Ana resim yokken karakterin çizimi de referans olarak gider; referans alan servis yoksa tahmin bunu söyler.
-  const { cost, missing, providerId, billing, local, drawingUnused } = useEstimate(JSON.stringify({
+  const { cost, missing, failed, providerId, billing, local, drawingUnused } = useEstimate(JSON.stringify({
     kind: "character",
     ...(front ? { slots: ["right"], mainItemId: front.itemId } : { slots: [], drawingRef: true }),
     referenceItemIds: build.references,
@@ -35,6 +35,7 @@ export function PhotoConfirm({ build, ret }: { build: CharacterBuild; ret?: Retu
 
   // Bilinmeyen ya da sıfır tutar "ücretsiz" diye yazılmaz; yalnız abonelik ve bu bilgisayar kendi cümlesini alır.
   const price = () => {
+    if (failed) return t("common.cost.failed");
     if (!cost) return t("character-build.photo.checking");
     if (!cost.priceKnown) return t("character-build.photo.unknownPrice", { detail: costText(cost, t, locale) });
     if (cost.usd === 0) {
@@ -51,7 +52,7 @@ export function PhotoConfirm({ build, ret }: { build: CharacterBuild; ret?: Retu
     : createWork(ret?.project ?? "projesiz", { characterId: build.id, slots: [], photoLook: look, ...(front ? { mainItemId: front.itemId } : {}) })));
 
   const rows = [
-    ["character-build.photo.service", providerId ?? (missing ? t("character-build.photo.noService") : t("character-build.photo.checking"))],
+    ["character-build.photo.service", providerId ?? (missing ? t("character-build.photo.noService") : failed ? "—" : t("character-build.photo.checking"))],
     ["character-build.photo.count", t(front ? "character-build.photo.countViews" : "character-build.photo.countCandidates")],
     ["character-build.photo.price", missing ? "—" : price()],
   ] as const;

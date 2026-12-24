@@ -614,7 +614,7 @@ describe("@ys/pipeline/service edge cases", () => {
     expect(estimateProduction({ kind: "character", slots: ["right"], mainItemId: "m" }, both)).toMatchObject({ providerId: "referansli" });
     expect(estimateProduction({ kind: "character" }, both)).toMatchObject({ providerId: "referansli" });
     // Görünüm de istenen işte resimlerin çoğu referansla çizilir.
-    expect(estimateProduction({ kind: "character", slots: ["right"] }, both)).toMatchObject({ providerId: "referansli" });
+    expect(estimateProduction({ kind: "character", slots: ["right"] }, both)).toMatchObject({ providerId: "yazidan, referansli" });
     const local = estimateProduction({ kind: "character", slots: [] }, ctx([image("comfy", ["t2i"], { local: true, price: { unit: "per_output", usd: 0 } })]));
     expect(local).toMatchObject({ billing: "free", local: true });
     expect(estimateProduction({ kind: "character", slots: [] }, ctx([]))).not.toHaveProperty("billing");

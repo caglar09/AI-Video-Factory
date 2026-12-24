@@ -21,6 +21,7 @@ import {
   type VideoProjectDefaults,
   type CastAddKind,
   type Billing,
+  directionRefs,
 } from "@ys/core";
 import { VIDEO_PRESETS, videoPresetOf, type VideoPresetId } from "@ys/core/video-presets";
 import type { CostEntry, CostGroup, ProviderAdapter, Quota } from "@ys/media-gateway";
@@ -59,7 +60,7 @@ import {
   type EpisodeRepo,
 } from "./actions.ts";
 import { importArchiveImage } from "./archive.ts";
-import { characterDrawCount } from "./character-work.ts";
+import { characterDrawCount, MAIN_CANDIDATES } from "./character-work.ts";
 import { loadCustomStyle } from "./custom-styles.ts";
 import { saveNarrationEdit, undoNarrationEdit } from "./editing.ts";
 import {
@@ -104,6 +105,7 @@ import {
 import { episodeRevision } from "./summaries.ts";
 import { exportIdentity } from "./quality.ts";
 import { loadCardCharacter } from "./card-refs.ts";
+import { CharacterRepository } from "./characters.ts";
 import { addCast, redrawCast, useCard, type CastCard, type NewCast } from "./cast.ts";
 import { acquireLockForKey, liveLock, liveLockForKey } from "./lock.ts";
 import { INBOX_PROJECT_ID, readMembers } from "./members.ts";
@@ -689,34 +691,55 @@ export interface PhotoEstimateResult {
   local?: boolean;
   /** Referans görsel alan servis yok: fotoğraf görünümü karakterin çizimi gönderilmeden üretilir. */
   drawingUnused?: boolean;
+  /** İşin göndereceği referans sayısını seçilen model (ya da hiçbir servis) almıyor. */
+  tooManyRefs?: { needed: number; max?: number };
 }
 
 const strings = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : []);
 
+/** Seçili karakterlerin kartında gönderilebilecek yön görünümü sayısı: tek karakterli iş hepsini gönderir. */
+export async function characterViewCounts(store: AssetStore, body: EstimateRequestBody): Promise<Record<string, number>> {
+  if (body.kind !== "photo" && body.kind !== "game-asset") return {};
+  const characters = new CharacterRepository(store);
+  const counts: Record<string, number> = {};
+  for (const id of new Set([...strings(body.characterIds), ...strings([body.characterId])])) {
+    const card = await characters.getIdentityCard(id).catch(() => null);
+    if (card) counts[id] = directionRefs(card).length;
+  }
+  return counts;
+}
+
+/** Aynı ücret ve yetenekteki çizimler: sayı ve her çağrıda giden referans sayısı. */
+interface ImagePart { count: number; refCount: number; main?: true }
+
 /** Görsel işlerinin adet, yetenek ve politikası: üretim kodunun gönderdiği isteklerle aynı. */
-function imageWorkShape(body: EstimateRequestBody): { count: number; refCount: number; tier: BudgetTier; quality: "draft" | "standard" | "hero" } {
+function imageWorkShape(body: EstimateRequestBody, views: Record<string, number>): { parts: ImagePart[]; tier: BudgetTier; quality: "draft" | "standard" | "hero" } {
   const tier = BudgetTier.catch("economy").parse(body.tier);
-  const charIds = new Set([...strings(body.characterIds), ...strings([body.characterId])]);
+  const charIds = [...new Set([...strings(body.characterIds), ...strings([body.characterId])])];
+  const references = strings(body.referenceItemIds).length;
+  // Tek karakterde (başka referans yokken) kartın bütün yönleri, çoklu seçimde yalnız ön görünümler gider.
+  const cardRefs = charIds.length === 1 && !references ? views[charIds[0]!] || 1 : charIds.length;
   if (body.kind === "character") {
     const slots = Array.isArray(body.slots) ? strings(body.slots) : undefined;
     const mainItemId = typeof body.mainItemId === "string" && body.mainItemId ? body.mainItemId : undefined;
-    // Yalnız iki aday istenen (kutusu boş) işte referans ve ana resim yoksa adaylar tariften çizilir (yazıdan resme).
-    // Onaylı fotoğraf görünümünde (`drawingRef`) karakterin çizimi de referanstır.
-    const refCount = slots?.length === 0 && !mainItemId && !body.drawingRef && !strings(body.referenceItemIds).length ? 0 : 1;
-    return { count: characterDrawCount({ ...(slots ? { slots } : {}), ...(mainItemId ? { mainItemId } : {}) }), refCount, tier, quality: "standard" };
+    const total = characterDrawCount({ ...(slots ? { slots } : {}), ...(mainItemId ? { mainItemId } : {}) });
+    if (!slots || mainItemId) return { parts: [{ count: total, refCount: 1 }], tier, quality: "standard" };
+    // Ana resim adayları fotoğraf ve çizim yoksa tariften çizilir (yazıdan resme); öteki görünümler seçilen resimden.
+    const main: ImagePart = { count: Math.min(total, MAIN_CANDIDATES), refCount: body.drawingRef || references ? 1 : 0, main: true };
+    const rest = total - main.count;
+    return { parts: rest ? [main, { count: rest, refCount: 1 }] : [main], tier, quality: "standard" };
   }
   if (body.kind === "game-asset") {
-    return { count: Math.max(1, Math.min(64, Math.trunc(Number(body.count)) || 1)), refCount: charIds.size, tier: "economy", quality: "standard" };
+    return { parts: [{ count: Math.max(1, Math.min(64, Math.trunc(Number(body.count)) || 1)), refCount: cardRefs }], tier: "economy", quality: "standard" };
   }
   const mode = body.mode === "variations" || body.mode === "batch" ? body.mode : "single";
   const count = mode === "batch" ? Math.max(1, strings(body.batchPrompts).length) : mode === "variations" ? Math.max(1, Math.min(8, Number(body.count) || 1)) : 1;
   const quality = body.quality === "hero" || body.quality === "draft" || body.quality === "standard" ? body.quality : "standard";
-  return { count, refCount: charIds.size + strings(body.referenceItemIds).length, tier, quality };
+  return { parts: [{ count, refCount: cardRefs + references }], tier, quality };
 }
 
 function estimateImageWork(body: EstimateRequestBody, ctx: EstimateContext, agentModels: AgentModelSelection): PhotoEstimateResult {
-  const { count, refCount, tier, quality } = imageWorkShape(body);
-  const capability = refCount > 0 ? "i2i_multiref" : "t2i";
+  const { parts, tier, quality } = imageWorkShape(body, ctx.characterViews ?? {});
   const aspectRatio: AspectRatio | undefined = body.aspectRatio === "16:9" || body.aspectRatio === "9:16" || body.aspectRatio === "1:1" ? body.aspectRatio : undefined;
   const providerId = typeof body.providerId === "string" && body.providerId ? body.providerId : undefined;
   const ask = (refs: number, pinned: string | undefined) => quoteRequest(
@@ -732,30 +755,45 @@ function estimateImageWork(body: EstimateRequestBody, ctx: EstimateContext, agen
     { tier, useLocal: true, ...(pinned ? { allow: [pinned] } : {}) },
     idList(body.fallbackProviderIds),
   );
-  let quote = ask(refCount, providerId);
   // Karakter işi elle seçilen model yeteneği taşımıyorsa otomatik seçime iner; çizim referansı hiçbir serviste yoksa
   // çizimsiz üretir. Tahmin de aynı sırayı izler: gösterilen servis gerçekten çağrılacak olandır.
+  const route = (refs: number) => {
+    const quote = ask(refs, providerId);
+    return body.kind === "character" && !quote.top && providerId ? ask(refs, undefined) : quote;
+  };
   const drawingRef = body.kind === "character" && Boolean(body.drawingRef) && !body.mainItemId;
-  if (body.kind === "character" && !quote.top && providerId) quote = ask(refCount, undefined);
-  const drawingUnused = drawingRef && !quote.top && !strings(body.referenceItemIds).length;
-  if (drawingUnused) {
-    quote = ask(0, providerId);
-    if (!quote.top && providerId) quote = ask(0, undefined);
-  }
-  const top = quote.top;
-  const known = !top || priceKnown(top.adapter.price);
+  let drawingUnused = false;
+  const quoted = parts.map((part) => {
+    const quote = route(part.refCount);
+    if (quote.top || !drawingRef || !part.main || strings(body.referenceItemIds).length) return { ...part, quote };
+    drawingUnused = true;
+    return { ...part, refCount: 0, quote: route(0) };
+  });
+  const first = quoted[0]!;
+  const tops = quoted.map((part) => part.quote.top);
+  const top = tops.every(Boolean) ? tops[0] : undefined;
+  // Fiyatı bilinmeyen kısım toplamdan düşülür; bilinen kısım yoksa tutar yazılmaz.
+  const priced = top ? quoted.filter((part) => priceKnown(part.quote.top!.adapter.price)) : [];
+  const known = !top || priced.length === quoted.length;
+  const units = new Set(quoted.map((part) => part.quote.top?.estimateMicros));
+  const total = priced.reduce((sum, part) => sum + part.quote.top!.estimateMicros * part.count, 0);
+  const reason = quoted.find((part) => part.quote.reason)?.quote.reason;
+  // Seçilen model (ya da hiçbir servis) bu kadar referansı birlikte almıyorsa iş başlamadan söylenir.
+  const short = body.kind !== "character" && !top && first.refCount > 1 && route(1).top;
+  const max = ctx.providers.find((adapter) => adapter.id === providerId)?.limits.maxRefs;
   return {
-    capability: drawingUnused ? "t2i" : capability,
+    capability: first.refCount > 0 ? "i2i_multiref" : "t2i",
     ...(drawingUnused ? { drawingUnused: true } : {}),
-    count,
-    providerId: top?.adapter.id ?? null,
-    unitUsd: top && known ? top.estimateMicros / 1_000_000 : null,
-    totalUsd: top && known ? (top.estimateMicros * count) / 1_000_000 : null,
+    ...(short ? { tooManyRefs: { needed: first.refCount, ...(max !== undefined ? { max } : {}) } } : {}),
+    count: parts.reduce((sum, part) => sum + part.count, 0),
+    providerId: top ? [...new Set(tops.map((entry) => entry!.adapter.id))].join(", ") : null,
+    unitUsd: top && known && units.size === 1 ? top.estimateMicros / 1_000_000 : null,
+    totalUsd: top && (known || priced.length) ? total / 1_000_000 : null,
     priceKnown: known,
-    unknownProviders: quote.unknownProviders,
-    ...(quote.reason ? { reason: quote.reason } : {}),
+    unknownProviders: [...new Set(quoted.flatMap((part) => part.quote.unknownProviders))],
+    ...(reason ? { reason } : {}),
     ...(body.kind === "character" && top ? { billing: billingOfAdapter(top.adapter), local: top.adapter.local } : {}),
-    providers: quote.ranked.map(({ adapter, estimateMicros }) => ({ id: adapter.id, unitUsd: priceKnown(adapter.price) ? estimateMicros / 1_000_000 : null })),
+    providers: first.quote.ranked.map(({ adapter, estimateMicros }) => ({ id: adapter.id, unitUsd: priceKnown(adapter.price) ? estimateMicros / 1_000_000 : null })),
     agentModels,
   };
 }
