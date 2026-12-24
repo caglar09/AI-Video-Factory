@@ -190,6 +190,8 @@ describe("İşler", () => {
     const list = [item("w", { status: "waiting", cardState: "waiting", gate: "review" }), item("r", { status: "running", cardState: "running" })];
     vi.stubGlobal("fetch", serve(list, (_url, init) => init?.method === "DELETE" ? json({ results: [{ id: "w", ok: true }] }) : undefined));
     renderIn(<JobsView />);
+    // Log isteği gidince ilk seçimin effect'i de çalışmıştır: daha önce tıklanırsa o effect seçimi geri alır.
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).startsWith("/api/jobs/logs"))).toBe(true));
     fireEvent.click(await row("Job r"));
     expect(screen.queryByRole("button", { name: tr("jobs.view.delete") })).toBeNull();
     fireEvent.click(await row("Job w"));
