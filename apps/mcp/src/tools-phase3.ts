@@ -570,6 +570,7 @@ export function registerPhase3ToolsAndResources(
             reference: z.string().optional(),
             stylePack: z.string().optional(),
             artStyle: z.string().optional(),
+            customStyleId: z.string().optional(),
             lineStyle: z.string().optional(),
             referenceItemIds: z.array(z.string()).optional(),
           })

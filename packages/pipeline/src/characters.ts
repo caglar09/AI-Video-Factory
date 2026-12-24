@@ -1,6 +1,8 @@
-import { CharacterIdentityCard, CharacterUpdate, isCardShaky, isCardUsable, isDrawnCharacter, PhotoLook, stylePackOf, LocalizedError, msg, NewCharacter, SharedCharacter, type Msg, type CharacterIdentityCard as IdentityCard, type CharacterUpdate as CharacterPatch, type NewCharacter as NewCharacterInput, type SharedCharacter as SharedCharacterRecord } from "@ys/core";
+import { CharacterIdentityCard, CharacterUpdate, drawingKeyOf, isCardShaky, isCardUsable, isDrawnCharacter, PhotoLook, stylePackOf, LocalizedError, msg, NewCharacter, SharedCharacter, type Msg, type CharacterIdentityCard as IdentityCard, type CharacterUpdate as CharacterPatch, type NewCharacter as NewCharacterInput, type SharedCharacter as SharedCharacterRecord } from "@ys/core";
 import { getJson, putJson, type AssetStore } from "@ys/storage";
-import { libraryIdOf, listLibraryCharacters, type LibraryCharacter } from "./library.ts";
+import { customStylePrompt, loadCustomStyle } from "./custom-styles.ts";
+import { libraryIdOf, listLibraryCharacters, seriesMascots, type LibraryCharacter } from "./library.ts";
+import { motionModeOf, type EpisodeInput } from "./state.ts";
 
 const CHARACTER_PREFIX = "library/characters/";
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
@@ -167,18 +169,72 @@ export async function shakyCardWarning(store: AssetStore, used: { characterId?: 
 }
 
 /**
+ * Çizgi olmayan videoda serinin çizim maskotları kadroya giremez: yerine resim çizdirilmez, fotoğraf işi de açılmaz.
+ * Fotoğraf kartıyla seçilmiş olanlar kadrodadır; kalanların adları kullanıcıya söylenir.
+ */
+export async function leftOutMascots(store: AssetStore, input: EpisodeInput): Promise<Msg | undefined> {
+  if (motionModeOf(input) === "vector") return undefined;
+  const mascots = await seriesMascots(store, input.series?.trim());
+  if (!mascots.length) return undefined;
+  const repository = new CharacterRepository(store);
+  const carded = new Set<string>();
+  for (const id of input.cardCharacters ?? []) {
+    const character = await repository.get(id).catch(() => null);
+    if (!character) continue;
+    carded.add(character.id);
+    const drawing = drawingKeyOf(character);
+    if (drawing) carded.add(libraryIdOf(drawing));
+  }
+  const names = mascots.filter((mascot) => !carded.has(mascot.id)).map((mascot) => mascot.name);
+  return names.length ? msg("log.bank.seriesNotDrawing", { names: names.join(", ") }) : undefined;
+}
+
+/**
  * Karakter işi girdisinin çizim karakteri kuralı: onaysız (`photoLook` yok) ücretli fotoğraf işi açılmaz. "drawing"
  * seçiminde iş karakterin kayıtlı stilini taşır, "realistic" seçiminde stil taşımaz. Öbür karakterlerde alan atılır.
  */
 export function withPhotoLook(character: SharedCharacterRecord | null, input: Record<string, unknown>): Record<string, unknown> {
-  const { photoLook, ...rest } = input;
+  const { photoLook, drawingRef: _client, ...rest } = input;
   if (!character || !isDrawnCharacter(character)) return rest;
   const look = PhotoLook.safeParse(photoLook).data;
   if (!look) throw Object.assign(new LocalizedError(msg("err.character.photoLookUnconfirmed", { name: character.name })), { ysHttpStatus: 409 });
   if (look === "realistic") {
     const { stylePackId: _pack, customStyleId: _custom, ...plain } = rest;
-    return { ...plain, photoLook: look };
+    return { ...plain, photoLook: look, drawingRef: true };
   }
   const saved = !rest.stylePackId && !rest.customStyleId && character.stylePack && stylePackOf(character.stylePack) ? { stylePackId: character.stylePack } : {};
-  return { ...rest, ...saved, photoLook: look };
+  return { ...rest, ...saved, photoLook: look, drawingRef: true };
+}
+
+/**
+ * Yeni karakter işinin stili açılışta çözülüp girdiye yazılır. İşin adını verdiği stil kazanır; vermediyse karakterinki
+ * alınır (kendi stili, paketi ya da serbest stil cümlesi). Adı verilen paket karakterin paketiyse karakterin kendi stil
+ * cümlesi kalır. Çizim karakterinde "realistic" seçimine stil yazılmaz.
+ */
+export async function withCharacterStyle(store: AssetStore, character: SharedCharacterRecord | null, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const { artStyle: _client, ...rest } = input;
+  if (!character || (isDrawnCharacter(character) && rest.photoLook === "realistic")) return rest;
+  const named = Boolean(rest.customStyleId || rest.stylePackId);
+  const wanted = named ? rest.customStyleId : character.customStyleId;
+  const custom = typeof wanted === "string" && wanted ? await loadCustomStyle(store, wanted) : undefined;
+  // Adı verilen kendi stil yoksa iş aşaması bunu söyler; yerine başka stil konmaz.
+  if (named && rest.customStyleId && !custom) return rest;
+  const packId = named ? rest.stylePackId : character.stylePack;
+  const pack = !custom && typeof packId === "string" ? stylePackOf(packId) : undefined;
+  const own = !custom && packId === character.stylePack;
+  const artStyle = (own && character.artStyle) || (custom ? customStylePrompt(custom.recipe) : pack?.promptPrefix)
+    || (rest.photoLook === "drawing" ? "hand-drawn illustration, not a photograph" : "");
+  const inherited = named ? {} : custom ? { customStyleId: wanted } : pack ? { stylePackId: pack.id } : {};
+  return { ...rest, ...inherited, artStyle };
+}
+
+/**
+ * Stili hiç olmayan karakterin ilk görünüm işi bir stil seçtiyse stil karaktere yazılır; sonraki işler onu alır.
+ */
+export async function keepFirstStyle(store: AssetStore, character: SharedCharacterRecord | null, input: Record<string, unknown>): Promise<void> {
+  if (!character || character.customStyleId || character.stylePack || character.artStyle || character.identityCardId) return;
+  const { customStyleId, stylePackId } = input;
+  const patch = typeof customStyleId === "string" && customStyleId && await loadCustomStyle(store, customStyleId) ? { customStyleId }
+    : typeof stylePackId === "string" && stylePackOf(stylePackId) ? { stylePack: stylePackId } : undefined;
+  if (patch) await new CharacterRepository(store).update(character.id, patch);
 }

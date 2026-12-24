@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CharacterIdentityCard, STYLE_AUTO, STYLE_CUSTOM, STYLE_PACK_IDS } from "@ys/core";
 import { addGalleryItem, CharacterRepository, EpisodeRepo, type EpisodeInput, type EpisodeState } from "@ys/pipeline/light";
-import { FsAssetStore } from "@ys/storage";
+import { FsAssetStore, putJson } from "@ys/storage";
 import { putReadyCard } from "../../../packages/pipeline/test/card-fixtures.ts";
 
 /** FFmpeg çalıştırılmaz: sahte execFile istenen çıktı dosyasını yazar. */
@@ -666,6 +666,18 @@ describe("episode new --card: kart uyarısı", () => {
     errors.mockClear();
     await episodeCommand(h.pipeline, "new", undefined, { topic: "Kale" }, store);
     expect(errors).not.toHaveBeenCalled();
+  });
+
+  it("çizgi olmayan videoda serinin çizim maskotunun kadroya girmeyeceğini stderr'de söyler", async () => {
+    const store = new FsAssetStore(mkdtempSync(join(tmpdir(), "ys-mascot-")));
+    const key = `library/vector/character/${"a".repeat(32)}.svg`;
+    await store.put(key, new TextEncoder().encode("<svg viewBox='0 0 1 1'></svg>"));
+    await putJson(store, `${key}.json`, { check: { kind: "character", name: "Kedi", recognizable: 8, passed: true }, identity: { name: "Kedi", description: "d", pack: "flat-explainer", artStyle: "flat", lineStyle: "outline", episodes: [], mascotOf: ["Kuleler"] } });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const h = fakePipeline();
+    await episodeCommand(h.pipeline, "new", undefined, { topic: "Kale", motion: "still", series: "Kuleler" }, store);
+    expect(errors.mock.calls.join(" ")).toContain("Serinin çizim karakteri bu videoda yer almayacak: Kedi");
   });
 });
 

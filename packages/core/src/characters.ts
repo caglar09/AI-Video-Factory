@@ -1,4 +1,5 @@
 import { CostApproval } from "./cost.ts";
+import { CUSTOM_STYLE_ID } from "./custom-style.ts";
 import { z } from "zod";
 import { isMsg, type Msg } from "./messages/index.ts";
 import { AgentModelOverrides } from "./models.ts";
@@ -14,6 +15,8 @@ export const SharedCharacter = z.object({
   stylePack: z.string().optional(),
   artStyle: z.string().optional(),
   lineStyle: z.string().optional(),
+  /** Karakterin kendi stili (`library/custom-styles`); yeni görünüm işleri stil adı vermezse bunu alır. */
+  customStyleId: z.string().regex(CUSTOM_STYLE_ID).optional(),
   source: z.discriminatedUnion("type", [
     z.object({ type: z.literal("bank"), key: z.string().regex(/^library\/vector\/character\/[0-9a-f]{32}\.svg$/) }),
     z.object({ type: z.literal("studio") }),
@@ -48,6 +51,7 @@ export const NewCharacter = z.object({
   stylePack: z.string().optional(),
   artStyle: z.string().optional(),
   lineStyle: z.string().optional(),
+  customStyleId: z.string().regex(CUSTOM_STYLE_ID).optional(),
   referenceItemIds: z.array(z.string()).default([]),
 });
 export type NewCharacter = z.input<typeof NewCharacter>;
@@ -60,6 +64,7 @@ export const CharacterUpdate = z.object({
   stylePack: z.string().optional(),
   artStyle: z.string().optional(),
   lineStyle: z.string().optional(),
+  customStyleId: z.string().regex(CUSTOM_STYLE_ID).optional(),
   referenceItemIds: z.array(z.string()).optional(),
   identityCardId: z.string().optional(),
   vector: z.object({ bankKey: z.string().regex(/^library\/vector\/character\/[0-9a-f]{32}\.svg$/) }).optional(),
@@ -167,6 +172,13 @@ export const CharacterWorkInput = z.object({
   /** Görünümler bu stille çizilir (karakterin `artStyle` alanı yoksa paketin stil cümlesi). Verilmezse eski istem. */
   stylePackId: z.string().trim().min(1).optional(),
   customStyleId: z.string().min(1).optional(),
+  /**
+   * İş açılırken çözülen stil cümlesi ("" = stil cümlesi yok). Varsa istemde bu kullanılır, karakter sonradan değişse de iş
+   * aynı kalır. Yoksa (eski iş) eski kural geçer. İş yazar.
+   */
+  artStyle: z.string().optional(),
+  /** Onaylı fotoğraf görünümü: ana resme karakterin çizimi de kimlik referansı gider. İş yazar. */
+  drawingRef: z.boolean().optional(),
   tier: z.enum(["economy", "standard", "premium"]).default("economy"),
   providerId: z.string().optional(),
   /** Sınır yazılmadıysa kullanıcının verdiği harcama onayı. */

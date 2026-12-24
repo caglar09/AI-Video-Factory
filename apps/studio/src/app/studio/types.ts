@@ -27,7 +27,14 @@ export interface StudioProject extends ProjectChoice {
 export interface StudioDrawing { id: string; pack: string; lineStyle: string; image: string; mascotOf: string[] }
 
 /** Karakter kutusu ve kullanılabilir mi (önden görünümü var mı; §7.8). `order` son kullanım sırasıdır. */
-export interface StudioCharacter extends CharacterBox { usable: boolean; order: number; drawn?: StudioDrawing }
+export interface StudioCharacter extends CharacterBox {
+  usable: boolean;
+  order: number;
+  drawn?: StudioDrawing;
+  /** Karakterin kayıtlı stili: seçilince fotoğraf ve oyun varlığı panellerinde ön seçilir. */
+  style?: string;
+  customStyleId?: string;
+}
 
 /** Panelin alanları; taslakta saklanan değerler bunlardır (useDraft). */
 export interface PhotoValues extends Record<string, unknown> {
@@ -42,6 +49,9 @@ export interface PhotoValues extends Record<string, unknown> {
   size: PhotoSize;
   improve: boolean;
   styleLock: boolean;
+  /** Kullanıcı stili ya da sıkı bağlılığı kendisi seçti: karakterin stili bunun üstüne yazmaz. */
+  styleChosen?: boolean;
+  lockChosen?: boolean;
   /** Harcama sınırı yazısı; boş "Sınır yok". */
   limit: string;
   model: string;
@@ -161,6 +171,8 @@ export interface GameAssetValues extends Record<string, unknown> {
   customStyleId?: string;
   /** Serbest stil tarifi; doluysa stil çipinin yerine geçer. */
   styleText: string;
+  /** Kullanıcı stili kendisi seçti: karakterin stili bunun üstüne yazmaz. */
+  styleChosen?: boolean;
   perItem: string;
   characterIds: string[];
   background: string;

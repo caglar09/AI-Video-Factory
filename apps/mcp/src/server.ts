@@ -50,6 +50,7 @@ import {
   type EstimateContext,
   type MotionMode,
   shakyCardWarning,
+  leftOutMascots,
 } from "@ys/pipeline/light";
 import {
   approveEpisodeGate,
@@ -693,13 +694,14 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
           created.job !== undefined
             ? await waitForEpisodeRun(deps, [created.id], args.wait, extra as ProgressExtra, locale)
             : undefined;
-        const warning = await shakyCardWarning(deps.store, { characterIds: args.cardCharacters });
+        const made = await deps.repo.load(created.id);
+        const warnings = [await shakyCardWarning(deps.store, { characterIds: args.cardCharacters }), await leftOutMascots(deps.store, made.input)].flatMap((warning) => (warning ? [formatText(locale, warning)] : []));
         return {
           episodeId: created.id,
           workId: created.workId,
           projectId: created.projectId,
           ...(created.job !== undefined ? { job: created.job } : { status: "idle" }),
-          ...(warning ? { warnings: [formatText(locale, warning)] } : {}),
+          ...(warnings.length ? { warnings } : {}),
           ...(waitResult ?? {}),
         };
       }),

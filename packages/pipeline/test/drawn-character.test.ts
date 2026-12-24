@@ -28,7 +28,7 @@ const svgKey = `library/vector/character/${hex}.svg`;
 async function acceptedDrawing(s: FsAssetStore, meta: { pack?: string; artStyle?: string } = { pack: "ottoman-miniature", artStyle: "Ottoman miniature painting, flat gouache" }): Promise<string> {
   const rejected = `library/vector/character/${hex}.rejected.svg`;
   const put = (key: string, value: unknown) => s.put(key, new TextEncoder().encode(typeof value === "string" ? value : JSON.stringify(value)));
-  await put(rejected, "<svg viewBox='0 0 10 10'/>");
+  await put(rejected, "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><rect width='10' height='10'/></svg>");
   await put(`${rejected}.json`, {
     realHeight: 1.7,
     identity: { name: "Evliya", description: "Turban, red kaftan", lineStyle: "outline", episodes: [], ...meta },

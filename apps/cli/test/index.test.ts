@@ -653,7 +653,7 @@ describe("üretim komutları", () => {
     const project = await new ProjectRepo(store).create("Çizim");
     const hex = "d1".padEnd(32, "0");
     const key = `library/vector/character/${hex}.svg`;
-    await store.put(key, new TextEncoder().encode("<svg viewBox='0 0 10 10'/>"));
+    await store.put(key, new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'><rect width='10' height='10'/></svg>"));
     await putJson(store, `${key}.json`, {
       realHeight: 1.7,
       identity: { name: "Evliya", description: "Turban", pack: "ottoman-miniature", artStyle: "gouache", lineStyle: "outline", episodes: [], bank: true },

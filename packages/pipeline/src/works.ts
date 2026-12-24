@@ -6,7 +6,7 @@ import { spendLabel, GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedErro
 import type { AssetStore } from "@ys/storage";
 import { customStyleIdOf, STYLE_CUSTOM } from "@ys/core/styles";
 import { deleteEpisode } from "./actions.ts";
-import { CharacterRepository, withPhotoLook } from "./characters.ts";
+import { CharacterRepository, keepFirstStyle, withCharacterStyle, withPhotoLook } from "./characters.ts";
 import { STALL_AFTER_MS } from "./estimate.ts";
 import { acquireLock, acquireLockForKey, liveLock } from "./lock.ts";
 import { grantsMembership, INBOX_PROJECT_ID, isAutoVideoProject, isShownProject, isItemMember, isWorkMember, membershipIndex, readMembers, readProjectRecords, withMembershipLock, type Members } from "./members.ts";
@@ -191,7 +191,11 @@ export class ProjectRepo {
       input = parsed.data;
     }
     // Stüdyo, CLI ve MCP karakter işini buradan açar. Okunamayan kimlik karakterin aşamasında hata verir.
-    if (kind === "character") input = withPhotoLook(await new CharacterRepository(this.store).get(String(input.characterId)).catch(() => null), input);
+    if (kind === "character") {
+      const character = await new CharacterRepository(this.store).get(String(input.characterId)).catch(() => null);
+      input = withPhotoLook(character, await withCharacterStyle(this.store, character, input));
+      await keepFirstStyle(this.store, character, input);
+    }
     const work: WorkState = { id: randomId(), projectId, kind, createdAt: new Date().toISOString(), input, done: {}, approved: {}, stats: {} };
     await putJson(this.store, workKey(projectId, work.id), work);
     return work;

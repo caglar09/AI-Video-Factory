@@ -667,6 +667,8 @@ export interface EstimateRequestBody {
   /** Karakter işi: seçilen kutular ve hazır ana resim (yoksa on bir görsel sayılır). */
   slots?: unknown;
   mainItemId?: unknown;
+  /** Onaylı fotoğraf görünümü: karakterin çizimi ana resme referans gider. */
+  drawingRef?: unknown;
 }
 
 /** Görsel üreten işlerin (fotoğraf, karakter, oyun görseli, 3D) tahmini. Fiyat bilinmiyorsa tutar `null`dır, sıfır değil. */
@@ -685,6 +687,8 @@ export interface PhotoEstimateResult {
   /** Karakter tahmininde seçilen servisin ücret türü ve bu bilgisayarda olup olmadığı: onay panelinin tutar cümlesi. */
   billing?: Billing;
   local?: boolean;
+  /** Referans görsel alan servis yok: fotoğraf görünümü karakterin çizimi gönderilmeden üretilir. */
+  drawingUnused?: boolean;
 }
 
 const strings = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string" && x.trim().length > 0) : []);
@@ -697,7 +701,8 @@ function imageWorkShape(body: EstimateRequestBody): { count: number; refCount: n
     const slots = Array.isArray(body.slots) ? strings(body.slots) : undefined;
     const mainItemId = typeof body.mainItemId === "string" && body.mainItemId ? body.mainItemId : undefined;
     // Yalnız iki aday istenen (kutusu boş) işte referans ve ana resim yoksa adaylar tariften çizilir (yazıdan resme).
-    const refCount = slots?.length === 0 && !mainItemId && !strings(body.referenceItemIds).length ? 0 : 1;
+    // Onaylı fotoğraf görünümünde (`drawingRef`) karakterin çizimi de referanstır.
+    const refCount = slots?.length === 0 && !mainItemId && !body.drawingRef && !strings(body.referenceItemIds).length ? 0 : 1;
     return { count: characterDrawCount({ ...(slots ? { slots } : {}), ...(mainItemId ? { mainItemId } : {}) }), refCount, tier, quality: "standard" };
   }
   if (body.kind === "game-asset") {
@@ -714,23 +719,34 @@ function estimateImageWork(body: EstimateRequestBody, ctx: EstimateContext, agen
   const capability = refCount > 0 ? "i2i_multiref" : "t2i";
   const aspectRatio: AspectRatio | undefined = body.aspectRatio === "16:9" || body.aspectRatio === "9:16" || body.aspectRatio === "1:1" ? body.aspectRatio : undefined;
   const providerId = typeof body.providerId === "string" && body.providerId ? body.providerId : undefined;
-  const quote = quoteRequest(
+  const ask = (refs: number, pinned: string | undefined) => quoteRequest(
     ctx,
     {
-      capability,
+      capability: refs > 0 ? "i2i_multiref" : "t2i",
       quality,
       prompt: "",
       aspectRatio,
-      ...(providerId ? { providerId } : {}),
-      ...(refCount > 0 ? { refs: Array.from({ length: refCount }, () => ({ role: "character" as const, bytes: new Uint8Array(), mimeType: "image/png" })) } : {}),
+      ...(pinned ? { providerId: pinned } : {}),
+      ...(refs > 0 ? { refs: Array.from({ length: refs }, () => ({ role: "character" as const, bytes: new Uint8Array(), mimeType: "image/png" })) } : {}),
     },
-    { tier, useLocal: true, ...(providerId ? { allow: [providerId] } : {}) },
+    { tier, useLocal: true, ...(pinned ? { allow: [pinned] } : {}) },
     idList(body.fallbackProviderIds),
   );
+  let quote = ask(refCount, providerId);
+  // Karakter işi elle seçilen model yeteneği taşımıyorsa otomatik seçime iner; çizim referansı hiçbir serviste yoksa
+  // çizimsiz üretir. Tahmin de aynı sırayı izler: gösterilen servis gerçekten çağrılacak olandır.
+  const drawingRef = body.kind === "character" && Boolean(body.drawingRef) && !body.mainItemId;
+  if (body.kind === "character" && !quote.top && providerId) quote = ask(refCount, undefined);
+  const drawingUnused = drawingRef && !quote.top && !strings(body.referenceItemIds).length;
+  if (drawingUnused) {
+    quote = ask(0, providerId);
+    if (!quote.top && providerId) quote = ask(0, undefined);
+  }
   const top = quote.top;
   const known = !top || priceKnown(top.adapter.price);
   return {
-    capability,
+    capability: drawingUnused ? "t2i" : capability,
+    ...(drawingUnused ? { drawingUnused: true } : {}),
     count,
     providerId: top?.adapter.id ?? null,
     unitUsd: top && known ? top.estimateMicros / 1_000_000 : null,

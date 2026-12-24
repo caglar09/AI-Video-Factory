@@ -22,7 +22,7 @@ export interface AracPaneliProps {
   busy?: boolean;
   /** Ana düğme kapalı (ör. eksik alan); nedeni `blocked` satırında yazılır. */
   disabled?: boolean;
-  blocked?: string;
+  blocked?: ReactNode;
   /** Düğmenin altındaki açıklama: "Önce senaryoyu okur, onaylarsın". */
   note?: string;
   /** Düğmenin altındaki tutar ve süre (§7.10, §10.6). */

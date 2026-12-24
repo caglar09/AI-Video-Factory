@@ -156,7 +156,7 @@ import { invalidateFrom, missingSelections, narrationKey, newEpisodeState, setLa
 import { alignWords } from "./align.ts";
 import { clipLastFrame, detectSilences, mapLimit, normalizeClip, probeDurationMs } from "./media.ts";
 import { anonymizeNames, castAliases } from "./names.ts";
-import { CharacterRepository } from "./characters.ts";
+import { CharacterRepository, leftOutMascots } from "./characters.ts";
 import { DEFAULT_REF_LIMIT, joinSheet, loadCardCharacter, planShotRefs, rankCardImages, shrinkRef, type CardCharacter } from "./card-refs.ts";
 import { drawingKey, readDrawing, recordRejectedDrawing } from "./drawings.ts";
 import { generateFlag, generateMap } from "./geo.ts";
@@ -3484,6 +3484,8 @@ export class EpisodePipeline {
       const library = vector ? (await this.libraryFor(state)).slice(0, 40) : [];
       // Karakter bankasından seçilenler ve serinin maskotları: casting aynı rol için yeni karakter uydurmasın.
       const bank = vector ? await this.bankCastFor(state) : [];
+      const leftOut = await leftOutMascots(this.deps.store, state.input);
+      if (leftOut) this.log(leftOut);
       // Gerçekçi modda kimlik kartlı karakterler: casting onlar için yeni karakter uydurmasın.
       const cards = vector ? [] : await this.cardCastFor(state);
       state.cast = await this.agent(

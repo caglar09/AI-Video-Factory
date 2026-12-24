@@ -846,6 +846,13 @@ describe("apps/mcp Phase 3 & Phase 4 tools and resources", () => {
       expect(episode.structuredContent).toMatchObject({ warnings: warning });
       const bare = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Harbour", motionMode: "still", budgetUsd: 1 } });
       expect(bare.structuredContent).not.toHaveProperty("warnings");
+
+      // Serinin çizim maskotu çizgi olmayan videoda kadroya girmez: söylenir.
+      const key = `library/vector/character/${"a".repeat(32)}.svg`;
+      await store.put(key, new TextEncoder().encode("<svg viewBox='0 0 1 1'></svg>"));
+      await store.put(`${key}.json`, new TextEncoder().encode(JSON.stringify({ check: { kind: "character", name: "Kedi", recognizable: 8, passed: true }, identity: { name: "Kedi", description: "d", pack: "flat-explainer", artStyle: "flat", lineStyle: "outline", episodes: [], mascotOf: ["Towers"] } })));
+      const series = await conn.client.callTool({ name: "episode_create", arguments: { topic: "Harbour", motionMode: "still", budgetUsd: 1, series: "Towers" } });
+      expect(series.structuredContent).toMatchObject({ warnings: [expect.stringContaining("A drawn series character will not appear in this video: Kedi")] });
     } finally {
       await conn.close();
     }

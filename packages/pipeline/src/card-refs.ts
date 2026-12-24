@@ -1,8 +1,8 @@
 import sharp from "sharp";
 import type { RefInput } from "@ys/media-gateway";
 import { CharacterRepository } from "./characters.ts";
-import { listGallery } from "./works.ts";
-import { isCardUsable, LocalizedError, msg, usableSlotsOf, type CharacterIdentityCard } from "@ys/core";
+import { listGallery, ProjectRepo } from "./works.ts";
+import { CharacterWorkInput, isCardUsable, isUploadItem, LocalizedError, msg, usableSlotsOf, type CharacterIdentityCard, type GalleryItem } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 
 /** Kimlik kartından bir görsel: hangi yuvadan geldiği ve baytları. */
@@ -270,7 +270,26 @@ export async function loadCardCharacter(store: AssetStore, characterId: string):
     }
     images.push({ slot: slot.slot, label: slot.label, ...(slot.description ? { description: slot.description } : {}), kind: slot.kind, key: item.key, mimeType: item.mimeType, bytes });
   }
-  return { id: character.id, name: character.name, description: character.description, distinctive: character.distinctive, images, ...(character.artStyle?.trim() ? { artStyle: character.artStyle.trim() } : {}) };
+  const front = gallery.get(slots.find((slot) => slot.slot === "front")!.itemId)!;
+  const artStyle = await lockStyleOf(store, character, front);
+  return { id: character.id, name: character.name, description: character.description, distinctive: character.distinctive, images, ...(artStyle ? { artStyle } : {}) };
+}
+
+/**
+ * Videoda bölüm stilinin yerine geçen stil, karttaki resimlerin çizildiği stildir: fotoğraf olan resimlere karakterin
+ * çizim stili yazılmaz. Karakterde kayıtlı stil yoksa bölümün stili kalır. Ön görünüşü çizen işin stili kazanır; resmin
+ * hangi işten geldiği bilinmiyorsa kayıtlı stil geçer.
+ */
+async function lockStyleOf(store: AssetStore, character: { artStyle?: string }, front: GalleryItem): Promise<string | undefined> {
+  const saved = character.artStyle?.trim();
+  // Yüklenen fotoğraf çizim değildir.
+  if (!saved || isUploadItem(front)) return undefined;
+  const work = await new ProjectRepo(store).getWork(front.source.projectId, front.source.workId).catch(() => null);
+  const input = work?.kind === "character" ? CharacterWorkInput.safeParse(work.input).data : undefined;
+  if (!input) return saved;
+  if (input.photoLook === "realistic") return undefined;
+  if (input.artStyle !== undefined) return input.artStyle || undefined;
+  return input.photoLook || input.stylePackId || input.customStyleId ? saved : undefined;
 }
 
 /** Kartın referans olabilen yuvaları kullanım sırasıyla: yönler, ifadeler, pozlar, özel görünümler. */

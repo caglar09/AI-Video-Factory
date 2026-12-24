@@ -127,7 +127,9 @@ export const characterBuildTr = {
   "character-build.view.download": "İndir",
 
   "character-build.photo.title": "Fotoğraf görünümü oluştur",
-  "character-build.photo.sub": "{name} bir çizim karakteri. Fotoğraf görünümündeki resimleri Claude değil, resim servisi üretir; çizimin servise örnek olarak gönderilmez. Sonuç çizimle birebir aynı olmayabilir.",
+  "character-build.photo.sub": "{name} bir çizim karakteri. Fotoğraf görünümündeki resimleri Claude değil, resim servisi üretir. Sonuç çizimle birebir aynı olmayabilir.",
+  "character-build.photo.drawingSent": "Çizimin, karakterin kim olduğunu gösteren örnek olarak bu servise gönderilir.",
+  "character-build.photo.drawingUnused": "Bağlı servislerin hiçbiri örnek görsel kabul etmiyor: çizimin gönderilmez, adaylar yalnız tariften çizilir.",
   "character-build.photo.service": "Resim servisi",
   "character-build.photo.count": "Üretilecek resim",
   "character-build.photo.countCandidates": "2 aday (görünümler sonra ayrıca seçilir)",
@@ -301,7 +303,9 @@ export const characterBuildEn: Record<keyof typeof characterBuildTr, string> = {
   "character-build.view.download": "Download",
 
   "character-build.photo.title": "Make a photo look",
-  "character-build.photo.sub": "{name} is a drawn character. The pictures of a photo look are made by an image service, not by Claude; your drawing is not sent to it as an example. The result may not match the drawing exactly.",
+  "character-build.photo.sub": "{name} is a drawn character. The pictures of a photo look are made by an image service, not by Claude. The result may not match the drawing exactly.",
+  "character-build.photo.drawingSent": "Your drawing is sent to this service as the example of who the character is.",
+  "character-build.photo.drawingUnused": "None of your connected services accepts an example picture: your drawing is not sent and the candidates are made from the description alone.",
   "character-build.photo.service": "Image service",
   "character-build.photo.count": "Pictures to make",
   "character-build.photo.countCandidates": "2 candidates (views are chosen later)",

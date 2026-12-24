@@ -43,6 +43,7 @@ async function describeWork(found: NonNullable<Awaited<ReturnType<typeof charact
   const drawingMain = state === "running" && !input?.mainItemId && (input?.mainTarget !== undefined ? candidates < input.mainTarget : !usable);
   return {
     id: work.id, projectId: work.projectId, state, drawingMain,
+    ...(input ? { engine: { tier: input.tier, ...(input.providerId ? { providerId: input.providerId } : {}), ...(input.fallbackProviderIds ? { fallbackProviderIds: input.fallbackProviderIds } : {}) } } : {}),
     ...(gate ? { gate } : {}),
     ...(error ? { error } : {}),
     ...(work.waitingFor === "cost" && work.costRequest ? { cost: work.costRequest } : {}),

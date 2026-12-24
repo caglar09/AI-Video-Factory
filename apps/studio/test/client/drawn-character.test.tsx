@@ -70,7 +70,7 @@ describe("onay paneli", () => {
     expect(panel).toContain(tr("character-build.photo.countCandidates"));
     expect(panel).toContain("0,40");
     expect(posts(calls)).toEqual([]);
-    expect(estimates(calls)).toEqual([{ kind: "character", slots: [], referenceItemIds: [], agentModels: {} }]);
+    expect(estimates(calls)).toEqual([{ kind: "character", slots: [], drawingRef: true, referenceItemIds: [], agentModels: {} }]);
     expect((screen.getByRole("radio", { name: tr("character-build.photo.drawing") }) as HTMLInputElement).checked).toBe(true);
     expect(href(tr("character-build.edit.cancel"))).toBe("/characters/evliya");
     await click(confirm);

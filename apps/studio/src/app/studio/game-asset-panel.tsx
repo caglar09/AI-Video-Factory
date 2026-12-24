@@ -9,14 +9,14 @@ import { limitOf } from "../../lib/limit";
 import { withReturn } from "../../lib/return-to";
 import { characterHref, toolHref } from "../../lib/routes";
 import { GelismisBolum } from "../../ui/kit/advanced";
-import { KarakterKutulari } from "../../ui/kit/character-boxes";
+import { KarakterKutulari, PhotoLookNeeded } from "../../ui/kit/character-boxes";
 import { Secenek } from "../../ui/kit/choice-group";
 import type { Failure } from "../../ui/kit/failure-line";
 import { KapatSimgesi } from "../../ui/kit/icons";
 import { ModelSecici } from "../../ui/kit/model-select";
 import { StilPenceresi, type CustomStyleOption, type StyleSamples } from "../../ui/kit/style-picker";
 import { AracPaneli } from "../../ui/kit/tool-panel";
-import { Alan, FIELD, postJson, SinirAlani, useEstimate } from "./panel-common";
+import { characterStyleOf, Alan, FIELD, postJson, SinirAlani, useEstimate } from "./panel-common";
 import type { StartedWork } from "./photo-panel";
 import type { GameAssetPrefill, GameAssetValues, StudioCharacter, StudioProject } from "./types";
 
@@ -116,7 +116,10 @@ export function GameAssetPanel({ project, projects, characters, samples, customs
   const selected = values.characterIds.filter((id) => known.has(id));
   const names = namesOf(values);
   const count = gameCount({ ...values, characterIds: selected });
-  const pack = packOf(values.style);
+  // Serbest stil tarifi de kullanıcının kendi seçimidir.
+  const own = values.styleText.trim() ? undefined : characterStyleOf(values, defaults, characters, selected);
+  const styled: GameAssetValues = own ? { ...values, ...own } : values;
+  const pack = packOf(styled.style);
 
   const [entry, setEntry] = useState("");
   const add = (text: string) => {
@@ -142,8 +145,8 @@ export function GameAssetPanel({ project, projects, characters, samples, customs
   const broken = characters.find((c) => selected.includes(c.id) && !c.usable);
   const blocked = !names.length ? t("panels.game.needItems")
     : count > GAME_MAX_COUNT ? t("panels.game.tooMany", { n: count, max: GAME_MAX_COUNT })
-      : !pack && !(values.style === STYLE_CUSTOM && values.customStyleId) && !values.styleText.trim() ? t("panels.game.needStyle")
-        : broken ? t("studio.photo.cantUse", { name: broken.name }) : undefined;
+      : !pack && !(styled.style === STYLE_CUSTOM && styled.customStyleId) && !values.styleText.trim() ? t("panels.game.needStyle")
+        : broken ? broken.state === "drawn" ? <PhotoLookNeeded name={broken.name} onOpen={() => goComplete(broken.id)} /> : t("studio.photo.cantUse", { name: broken.name }) : undefined;
 
   const [failure, setFailure] = useState<Failure>();
   const sending = useRef(false);
@@ -152,7 +155,7 @@ export function GameAssetPanel({ project, projects, characters, samples, customs
     sending.current = true;
     setFailure(undefined);
     try {
-      const sent = await postJson<{ work?: StartedWork }>(`/api/projects/${encodeURIComponent(project ?? "projesiz")}/works`, { kind: "game-asset", input: gameAssetInput({ ...values, characterIds: selected }, project) });
+      const sent = await postJson<{ work?: StartedWork }>(`/api/projects/${encodeURIComponent(project ?? "projesiz")}/works`, { kind: "game-asset", input: gameAssetInput({ ...styled, characterIds: selected }, project) });
       if (!sent.ok || !sent.body.work) {
         setFailure({ sentence: sent.body.error || t("panels.game.failed"), action: sent.status >= 500 ? "retry" : "wait" });
         return;
@@ -166,8 +169,9 @@ export function GameAssetPanel({ project, projects, characters, samples, customs
   }
 
   const back = { target: { kind: "tool" as const, tool: "game-asset" as const }, ...(project ? { project } : {}) };
+  const goComplete = (id: string) => router.push(withReturn(`${characterHref(id)}/build`, { ...back, pick: id }));
   const chip = (id: string, label: string) => (
-    <button key={id} type="button" aria-pressed={values.style === id && !values.styleText.trim()} onClick={() => set({ style: id, styleText: "" })} className={`kit-focus min-h-11 cursor-pointer rounded-xl border px-3.5 ${values.style === id && !values.styleText.trim() ? "border-kit-accent bg-kit-selected text-kit-accent" : "border-kit-line bg-kit-field text-kit-soft hover:text-kit-text"}`}>
+    <button key={id} type="button" aria-pressed={styled.style === id && !values.styleText.trim()} onClick={() => set({ style: id, styleText: "", styleChosen: true })} className={`kit-focus min-h-11 cursor-pointer rounded-xl border px-3.5 ${styled.style === id && !values.styleText.trim() ? "border-kit-accent bg-kit-selected text-kit-accent" : "border-kit-line bg-kit-field text-kit-soft hover:text-kit-text"}`}>
       {label}
     </button>
   );
@@ -235,9 +239,10 @@ export function GameAssetPanel({ project, projects, characters, samples, customs
           {extra && chip(extra.id, extra.name[locale])}
           <button type="button" onClick={() => setStyles(true)} className="kit-focus min-h-11 cursor-pointer rounded-xl border border-dashed border-kit-dashed px-3.5 text-kit-soft hover:text-kit-text">{t("panels.game.allStyles")}</button>
         </div>
-        {values.style === STYLE_CUSTOM && values.customStyleId && <p className="text-kit-tiny text-kit-soft">{[...createdStyles, ...customs].find((style) => style.id === values.customStyleId)?.name ?? t("tools.style.custom")}</p>}
+        {styled.style === STYLE_CUSTOM && styled.customStyleId && <p className="text-kit-tiny text-kit-soft">{[...createdStyles, ...customs].find((style) => style.id === styled.customStyleId)?.name ?? t("tools.style.custom")}</p>}
+        {own && <p className="text-kit-tiny text-kit-soft">{t("tools.style.fromCharacter")}</p>}
         {values.styleText.trim() && <p className="text-kit-tiny text-kit-soft">{t("panels.game.styleFromText")}</p>}
-        <StilPenceresi open={styles} value={{ stylePack: values.style, customStyleId: values.customStyleId }} customs={[...createdStyles, ...customs.filter((style) => !createdStyles.some((item) => item.id === style.id))]} onCreated={(style) => { setCreatedStyles((list) => [style, ...list]); router.refresh(); }} onPick={(pick) => set({ style: pick.stylePack, customStyleId: pick.customStyleId ?? "", styleText: "" })} onClose={() => setStyles(false)} samples={samples} />
+        <StilPenceresi open={styles} value={{ stylePack: styled.style, customStyleId: styled.customStyleId }} customs={[...createdStyles, ...customs.filter((style) => !createdStyles.some((item) => item.id === style.id))]} onCreated={(style) => { setCreatedStyles((list) => [style, ...list]); router.refresh(); }} onPick={(pick) => set({ style: pick.stylePack, customStyleId: pick.customStyleId ?? "", styleText: "", styleChosen: true })} onClose={() => setStyles(false)} samples={samples} />
       </div>
 
       <div className="flex flex-col gap-1">
@@ -256,7 +261,7 @@ export function GameAssetPanel({ project, projects, characters, samples, customs
             use="game-asset"
             onChange={(characterIds) => set({ characterIds })}
             onNew={() => router.push(withReturn(toolHref("character"), back))}
-            onComplete={(id) => router.push(withReturn(`${characterHref(id)}/build`, { ...back, pick: id }))}
+            onComplete={goComplete}
           />
         </div>
         <div className="flex items-center justify-between gap-3">

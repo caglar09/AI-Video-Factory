@@ -11,7 +11,7 @@ import { withReturn } from "../../lib/return-to";
 import { characterHref, toolHref } from "../../lib/routes";
 import { GelismisBolum } from "../../ui/kit/advanced";
 import { Dugme } from "../../ui/kit/button";
-import { KarakterKutulari } from "../../ui/kit/character-boxes";
+import { KarakterKutulari, PhotoLookNeeded } from "../../ui/kit/character-boxes";
 import { Secenek } from "../../ui/kit/choice-group";
 import type { Estimate } from "../../ui/kit/cost-line";
 import { Pencere } from "../../ui/kit/dialog";
@@ -25,7 +25,7 @@ import { Anahtar } from "../../ui/kit/switch";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { LimitNote } from "../../ui/limit-note";
 import type { PhotoPrefill, PhotoValues, StudioCharacter, StudioProject } from "./types";
-import { isProjectStyle } from "./panel-common";
+import { characterStyleOf, isProjectStyle } from "./panel-common";
 
 /** Kodun sınırları (`packages/core/src/photo.ts`): en çok 8 tarif ya da çeşit, karakter ve örnek resim birlikte en çok 4. */
 export const PHOTO_MAX_PROMPTS = 8;
@@ -134,16 +134,19 @@ export function PhotoPanel({ project, projects, characters, samples, customs, pr
 
   // Taslaktaki seçimde artık olmayan karakter varsa düşer (karakter silindi).
   const selected = values.characterIds.filter((id) => known.has(id));
+  // Karakterin stili ön seçilince sıkı bağlılık da açılır (yoksa paket yalnız kayda yazılır); kullanıcı kapatabilir.
+  const own = characterStyleOf(values, defaults, characters, selected);
+  const styled: PhotoValues = own ? { ...values, ...own, styleLock: values.lockChosen ? values.styleLock : true } : values;
   const prompts = values.prompts.length ? values.prompts : [""];
   const refs = values.refs.flatMap((item) => refItemOf(item) ?? []);
   const count = photoCount(values);
   const multiplePrompts = prompts.filter((prompt) => prompt.trim()).length > 1;
-  const hasStyle = values.style === STYLE_CUSTOM ? Boolean(values.customStyleId) : values.style !== STYLE_AUTO && Boolean(stylePackOf(values.style));
+  const hasStyle = styled.style === STYLE_CUSTOM ? Boolean(styled.customStyleId) : styled.style !== STYLE_AUTO && Boolean(stylePackOf(styled.style));
   const capability = selected.length || refs.length ? "i2i_multiref" : "t2i";
 
   // Tutar satırı: alanlar değişince kısa bekleyip sunucudan tahmin (§6.11). Fiyat bilinmiyorsa sayı yazılmaz.
   const [estimate, setEstimate] = useState<PhotoEstimateAnswer>();
-  const input = photoInput({ ...values, characterIds: selected });
+  const input = photoInput({ ...styled, characterIds: selected });
   // Sunucu toplu işin adedini tarif listesinden sayar; liste gitmezse "3 fotoğrafı üret" altında 1 fotoğrafın tutarı yazar.
   const estimateBody = JSON.stringify({ kind: "photo", mode: input.mode, count: input.count, batchPrompts: input.batchPrompts, aspectRatio: input.aspectRatio, characterIds: input.characterIds, referenceItemIds: input.referenceItemIds, providerId: values.model, ...(input.fallbackProviderIds ? { fallbackProviderIds: input.fallbackProviderIds } : {}), agentModels: input.agentModels ?? {} });
   useEffect(() => {
@@ -166,7 +169,7 @@ export function PhotoPanel({ project, projects, characters, samples, customs, pr
   const broken = characters.find((c) => selected.includes(c.id) && !c.usable && c.state !== "preparing");
   const blocked = !prompts.some((prompt) => prompt.trim()) ? t("studio.photo.needPrompt")
     : preparing ? t("studio.photo.preparing", { name: preparing.name })
-      : broken ? t("studio.photo.cantUse", { name: broken.name })
+      : broken ? broken.state === "drawn" ? <PhotoLookNeeded name={broken.name} onOpen={() => goComplete(broken.id)} /> : t("studio.photo.cantUse", { name: broken.name })
         : selected.length + refs.length > PHOTO_MAX_REFS ? t("tools.ref.max", { max: PHOTO_MAX_REFS }) : undefined;
 
   const [failure, setFailure] = useState<Failure>();
@@ -180,7 +183,7 @@ export function PhotoPanel({ project, projects, characters, samples, customs, pr
       const response = await fetch(`/api/projects/${encodeURIComponent(project ?? "projesiz")}/works`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ input: photoInput({ ...values, characterIds: selected }) }),
+        body: JSON.stringify({ input: photoInput({ ...styled, characterIds: selected }) }),
       });
       const body = (await response.json().catch(() => ({}))) as { work?: StartedWork; error?: string };
       if (!response.ok || !body.work) {
@@ -327,14 +330,14 @@ export function PhotoPanel({ project, projects, characters, samples, customs, pr
       </div>
 
       <StilSatiri
-        value={{ stylePack: values.style, customStyleId: values.customStyleId }}
+        value={{ stylePack: styled.style, customStyleId: styled.customStyleId }}
         customs={customs}
         onCreated={() => router.refresh()}
-        onChange={(pick) => set({ style: pick.stylePack, customStyleId: pick.customStyleId ?? "", ...(pick.stylePack === STYLE_AUTO ? { styleLock: false } : {}) })}
+        onChange={(pick) => set({ style: pick.stylePack, customStyleId: pick.customStyleId ?? "", styleChosen: true, ...(pick.stylePack === STYLE_AUTO ? { styleLock: false } : {}) })}
         allowNone
         noneKind="none"
         samples={samples}
-        hint={isProjectStyle(current, values.style, values.customStyleId) ? t("tools.style.fromProject") : undefined}
+        hint={own ? t("tools.style.fromCharacter") : isProjectStyle(current, values.style, values.customStyleId) ? t("tools.style.fromProject") : undefined}
       />
 
       <GelismisBolum summary={modelName ? t("studio.photo.modelPicked", { name: modelName }) : t("studio.photo.modelAuto")} part="gelismis">
@@ -361,7 +364,7 @@ export function PhotoPanel({ project, projects, characters, samples, customs, pr
           <option value="large">{t("studio.photo.large")}</option>
         </SecimKutusu>
         <Anahtar checked={values.improve} label={t("studio.photo.improve")} onChange={(improve) => set({ improve })} />
-        <Anahtar checked={hasStyle && values.styleLock} disabled={!hasStyle} label={t("studio.photo.styleLock")} hint={hasStyle ? undefined : t("studio.photo.styleLockOff")} onChange={(styleLock) => set({ styleLock })} />
+        <Anahtar checked={hasStyle && styled.styleLock} disabled={!hasStyle} label={t("studio.photo.styleLock")} hint={hasStyle ? undefined : t("studio.photo.styleLockOff")} onChange={(styleLock) => set({ styleLock, lockChosen: true })} />
         <div className="flex flex-col gap-2">
           <label htmlFor="harcama-siniri" className="font-medium">{t("studio.photo.limit")}</label>
           <input
