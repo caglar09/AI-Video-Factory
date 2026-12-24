@@ -115,7 +115,17 @@ export function AltyaziKelimeleri({ data, words: given, ms, pause, busy, act, fi
       reload();
     });
   };
-  const copy = () => run(async () => { router.push(videoHref(await copyVideo(id, input.voiceId ?? "", projectId))); });
+  // Başarıda düğme meşgul kalır: yeni sayfa açılana kadar ikinci basış ikinci bir kopya (ve ücretli bir iş) açardı.
+  const copy = async () => {
+    setWorking(true);
+    setError("");
+    try {
+      router.push(videoHref(await copyVideo(id, input.voiceId ?? "", projectId)));
+    } catch (cause) {
+      setError((cause as Error).message);
+      setWorking(false);
+    }
+  };
   const leave = (event: FocusEvent<HTMLDivElement>) => {
     if (!open && !event.currentTarget.contains(event.relatedTarget)) setHeld(undefined);
   };

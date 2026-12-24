@@ -243,6 +243,10 @@ describe("AltyaziKelimeleri: çıkmış videoda", () => {
     expect(fetchMock.mock.calls.at(-1)![0]).toBe(`/api/episodes/${ID}/action`);
     expect(posts()).toEqual([{ type: "copy-voice", voiceId: "v1", projectId: "p1" }]);
     expect(nav.push).toHaveBeenCalledWith("/videos/kopya-1");
+    // Yeni sayfa açılana kadar ikinci basış ikinci bir kopya açamaz.
+    await click(copyButton()!);
+    expect((copyButton() as HTMLButtonElement).disabled).toBe(true);
+    expect(posts()).toHaveLength(1);
   });
 
   it.each([
@@ -256,6 +260,7 @@ describe("AltyaziKelimeleri: çıkmış videoda", () => {
     expect(posts()).toEqual([{ type: "copy-voice", voiceId: "" }]);
     expect(screen.getByRole("alert").textContent).toBe(message);
     expect(nav.push).not.toHaveBeenCalled();
+    expect((copyButton() as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("kopyalanamayan videoda yalnız sonraki videolar için kaydedildiğini söyler", async () => {
