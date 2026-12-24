@@ -17,6 +17,10 @@ export const CostApproval = z.object({
   spentUsd: z.number().nonnegative().optional(),
   /** Hareket notlu videoda hareketli çekim listesi de onaylandı (plan §7.18, K17). Yeni çekim planı bunu kaldırır. */
   clips: z.boolean().optional(),
+  /** `clips` ile: onay anında hareketli olan çekimler. Fiyat bildirmeyen servis başka çekim için yeniden sorar. */
+  clipShots: z.array(z.string()).optional(),
+  /** `clips` ile: kartta adı yazan, fiyat bildirmeyen servisler. Listede olmayan böyle bir servis yeniden sorar. */
+  clipUnpriced: z.array(z.string()).optional(),
 });
 export type CostApproval = z.infer<typeof CostApproval>;
 

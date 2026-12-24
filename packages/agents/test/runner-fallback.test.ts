@@ -40,6 +40,20 @@ describe("yedek modeller", () => {
     expect(seen).toEqual(["claude-opus-5-5", "claude-haiku-5-5"]);
   });
 
+  it("tür ekli ajan adında (asset-planner:character) yedek model reddedilmez", async () => {
+    const seen: string[] = [];
+    const logs: string[] = [];
+    const res = await runStructured({ ...call, name: "asset-planner:character" }, {
+      queryFn: queryFor(["claude-opus-5-5"], seen),
+      fallbacks: { "asset-planner": ["claude-sonnet-5-5"] },
+      log: (m) => logs.push(m),
+    });
+    expect(res.model).toBe("claude-sonnet-5-5");
+    expect(seen).toEqual(["claude-opus-5-5", "claude-sonnet-5-5"]);
+    // Yedeğe geçiş satırı ilk modelin neden düştüğünü de yazar.
+    expect(logs.find((l) => l.includes("yedek deneniyor"))).toContain("boom");
+  });
+
   it("açık model seçimi ya da iptal varken yedeğe geçmez", async () => {
     const seen: string[] = [];
     await expect(

@@ -4,9 +4,10 @@ import { act as reactAct, cleanup, fireEvent, screen, within } from "@testing-li
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...rest }: { href: string; children: ReactNode }) => <a href={href} {...rest}>{children}</a> }));
 
-type PlayerProps = { id: string; shot?: string; seconds?: number; seek: number; version?: string; onDuration: (seconds: number) => void; onShot: (shotId: string) => void };
+type PlayerProps = { children?: (at: { words: { text: string; startMs: number; endMs: number }[]; ms: number; pause: () => void }) => ReactNode; id: string; shot?: string; seconds?: number; seek: number; version?: string; onDuration: (seconds: number) => void; onShot: (shotId: string) => void };
 // Oynatıcı ayrı parçadır (kendi testi var): burada ona verilenler okunur ve oynatma olayları testten tetiklenir.
 const player = vi.hoisted(() => ({ props: undefined as unknown, loaded: [] as { loader: () => Promise<{ default: unknown }>; options: unknown }[] }));
 vi.mock("next/dynamic", () => ({
@@ -84,6 +85,22 @@ const noteBox = (n: number) => screen.getByRole("textbox", { name: tr("preview.n
 const type = (element: Element, value: string) => fireEvent.change(element, { target: { value } });
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); player.props = undefined; });
+
+describe("PreviewStop: altyazıdan okunuş", () => {
+  const reads = () => json({ lang: "tr", revision: 1, fingerprint: "fp", effective: [], shared: [], overrides: {}, pending: null, lines: {}, outdated: ["s1"] });
+  const at = { words: [{ text: "Kahve.", startMs: 0, endMs: 500 }], ms: 0, pause: vi.fn() };
+  it.each([
+    ["video çıkmadıysa sesi yenilemeyi", {}, "video-stops.reads.redo"],
+    ["çıkmış videoda kopyayı", { render: "t" }, "video-stops.words.copy"],
+  ] as const)("oynatıcının altına kelimeleri koyar; %s önerir", async (_name, done, label) => {
+    api(() => view(), { [`/api/episodes/${ID}/pronunciations`]: reads });
+    await show({ data: makeData(videoState({ done: { timeline: "t1", concept: "t", ...done } as EpisodeState["done"] })) });
+    renderIn(<>{props().children!(at)}</>);
+    await reactAct(async () => {});
+    expect(button(tr("video-stops.words.fix", { word: "Kahve." }))).toBeTruthy();
+    expect(button(tr(label))).toBeTruthy();
+  });
+});
 
 describe("PreviewStop: oynatıcı, şerit ve liste", () => {
   it("oynatıcıyı yalnız tarayıcıda yüklenen ayrı parça olarak alır", async () => {

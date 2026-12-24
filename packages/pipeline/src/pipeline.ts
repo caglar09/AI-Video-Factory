@@ -914,7 +914,7 @@ export class EpisodePipeline {
       episodeId: state.id,
       stage,
       refId,
-      ...episodeSpendLimits(state, stage === "clips" || clip),
+      ...episodeSpendLimits(state, stage === "clips" || clip, refId),
       signal,
     };
   }

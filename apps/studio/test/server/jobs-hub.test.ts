@@ -156,6 +156,23 @@ describe("jobs hub", () => {
     expect(hub.counts.running).toBeGreaterThan(0);
   });
 
+  it("shows the bank drawing job's process log as its activity", async () => {
+    server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
+    lastChild().stderr!.emit("data", Buffer.from("(node:1) ExperimentalWarning: SQLite\n(Use `node --trace-warnings ...` to show)\n"));
+    lastChild().stdout!.emit("data", Buffer.from("ajan: likeness-analyst (m)\najan: likeness-analyst alt süreci düştü (x), 2 sn sonra yeniden deneniyor\n"));
+    const running = (await hubLib.loadJobsHub("tr", "all", NOW)).items.find((item) => item.id === CHARACTER_BANK_ID);
+    expect(running?.activity.map(({ msg, level }) => [msg, level])).toEqual([
+      ["ajan: likeness-analyst (m)", "info"],
+      ["ajan: likeness-analyst alt süreci düştü (x), 2 sn sonra yeniden deneniyor", "error"],
+    ]);
+    expect(Date.parse(running!.activity[0]!.at)).not.toBeNaN();
+    // Zamanı kaydedilmemiş son satır (çıkış kodu) işin bitiş anını alır.
+    lastChild().emit("close", 1);
+    hubLib.resetJobsHubCache();
+    const failed = (await hubLib.loadJobsHub("tr", "all", NOW)).items.find((item) => item.id === CHARACTER_BANK_ID);
+    expect(failed?.activity.at(-1)).toMatchObject({ level: "error", at: failed!.at });
+  });
+
   it("keeps listing when one lock file cannot be read and does not call that job stopped", async () => {
     const projects = new ProjectRepo(server.store());
     const project = await projects.create("Locks");
