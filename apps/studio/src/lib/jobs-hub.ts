@@ -1,6 +1,7 @@
 import { characterDrawingHref, newCharacterHref, videoHref, videoStopHref, workDetailHref } from "./routes";
 import "server-only";
 import { attemptsKey, isWorkMember, readMembers, readAttempts, safeLogActivity, CHARACTER_BANK_ID, CharacterRepository, deleteDrawing, listRejectedDrawings, INBOX_PROJECT_ID, isShownProject, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
+import { exhaustedPhotoIndices } from "@ys/core";
 import { errorText, formatText, LocalizedError, msg } from "@ys/core/messages";
 import { deleteEpisodeById, deleteWorkById } from "@ys/pipeline/service";
 import type { EpisodeSummary, RejectedDrawing, WorkState } from "@ys/pipeline/light";
@@ -107,7 +108,9 @@ async function collectHub(locale: Locale, now: number) {
         ...(info.gate ? { gate: info.gate } : {}),
         ...(draftReason ? { draftReason } : {}),
         ...(failureView ?? {}),
-        ...(work.kind === "game-asset" && work.items?.some(({ status }) => status === "unknown" || status === "failed" || status === "submitted") ? { itemRetry: true } : {}),
+        // Düz sürdürmenin yetmediği işler: yarım oyun varlığı öğeleri ve çizim hakkı dolan fotoğraf (aynı hatayı verirdi).
+        ...((work.kind === "game-asset" && work.items?.some(({ status }) => status === "unknown" || status === "failed" || status === "submitted"))
+          || (work.kind === "photo" && exhaustedPhotoIndices(work.input).length) ? { itemRetry: true } : {}),
         at: work.heartbeatAt ?? work.lastError?.at ?? work.createdAt,
         createdAt: work.createdAt,
         ...(episodeId ? { episodeId } : {}),

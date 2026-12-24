@@ -529,6 +529,23 @@ it("sends an exhausted photo work to its own page instead of a plain retry", asy
   expect(data.items.find(({ id }) => id === work.id)?.choiceHref).toBe(`/projects/${project.id}/works/${work.id}?detail=1`);
 });
 
+it("asks for the work page on the Jobs screen when a photo has used up its draws", async () => {
+  resetStudio(); hubLib.resetJobsHubCache();
+  const projects = new ProjectRepo(server.store());
+  const project = await projects.create("Hak doldu");
+  const failed = async (draws: number) => {
+    const work = await projects.createWork(project.id, "photo", { prompt: "fixture", photoOutputs: [{ index: 0, passed: false, draws }] });
+    work.lastError = { stage: "generate", message: "kalite", text: { key: "err.photo.qualityGate", params: { index: 1 } }, at: "2026-12-22T09:00:00.000Z" };
+    await projects.saveWork(work);
+    return work.id;
+  };
+  const exhausted = await failed(3);
+  const open = await failed(1);
+  const hub = await hubLib.loadJobsHub("tr", "all", NOW);
+  expect(hub.items.find(({ id }) => id === exhausted)).toMatchObject({ itemRetry: true, href: `/projects/${project.id}/works/${exhausted}?detail=1` });
+  expect(hub.items.find(({ id }) => id === open)).not.toHaveProperty("itemRetry");
+});
+
 it("flags unfinished game asset items and keeps the atlas failure detail", async () => {
   resetStudio(); hubLib.resetJobsHubCache();
   const projects = new ProjectRepo(server.store());

@@ -107,7 +107,7 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
   const broken = card === "error" || card === "stopped";
   // Karakter bankasına çizimin iş kaydı yoktur; videosu silinmiş iş de sürdürülemez.
   const resumable = broken && item.draftReason !== "videoMissing" && (item.kind === "video" ? Boolean(item.episodeId) : Boolean(item.projectId));
-  const target = resumable ? retryTarget(item, log?.attempts ?? null) : undefined;
+  const target = resumable && !item.itemRetry ? retryTarget(item, log?.attempts ?? null) : undefined;
   const failed = currentFailure(item, log?.attempts ?? null);
 
   const resume = async (choice: ModelChoice = {}) => {
@@ -158,7 +158,7 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
             <h2 className="text-[22px]/8 font-semibold tracking-[-.02em] [overflow-wrap:anywhere]">{item.title}</h2>
             <p className={`text-kit ${TONE[card]}`}>{statusText(item, t, locale)}</p>
           </div>
-          {/* Yarım kalmış oyun varlığı öğeleri yalnız tek tek seçilerek yeniden denenir; seçim iş sayfasında yapılır. */}
+          {/* Oyun varlığı öğesi seçimi ve hakkı dolan fotoğrafın ücretli yeni çizimi iş sayfasında yapılır. */}
           {resumable && (item.itemRetry
             ? <Dugme look="primary" size={48} href={item.href}>{retryLabel}</Dugme>
             : <Dugme look="primary" size={48} busy={busy} onClick={() => void resume()}>{retryLabel}</Dugme>)}
