@@ -99,8 +99,8 @@ export function ProjeSecici({ projects, value, onChange }: { projects: readonly 
         <span className="text-kit-soft"><OkSimgesi /></span>
       </button>
       {open && (
-        <div ref={popup} className="fixed z-50 flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto rounded-[14px] border border-kit-line-strong bg-kit-card p-1.5 shadow-xl">
-          <ul ref={list} role="listbox" aria-label={t("common.project.list")} onKeyDown={onListKey} className="max-h-72 min-h-11 overflow-y-auto">
+        <div ref={popup} className="fixed z-50 flex w-72 max-w-[calc(100vw-2rem)] flex-col no-scrollbar overflow-y-auto rounded-[14px] border border-kit-line-strong bg-kit-card p-1.5 shadow-xl">
+          <ul ref={list} role="listbox" aria-label={t("common.project.list")} onKeyDown={onListKey} className="max-h-72 min-h-11 no-scrollbar overflow-y-auto">
             {rows.map((row) => {
               const on = row.id === current?.id;
               return (

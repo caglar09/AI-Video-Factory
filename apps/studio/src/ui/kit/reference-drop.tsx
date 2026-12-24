@@ -206,7 +206,7 @@ export function LibraryPicker({ project, room, taken, onAdd, addLabel }: { proje
   return (
     <>
       {free.length === 0 && next === null ? <p className="text-kit-soft">{t("tools.ref.libraryEmpty")}</p> : (
-        <ul className="grid max-h-[min(480px,calc(100dvh-260px))] grid-cols-4 gap-3 overflow-y-auto p-[3px] max-[700px]:grid-cols-2">
+        <ul className="no-scrollbar grid max-h-[min(480px,calc(100dvh-260px))] grid-cols-4 gap-3 overflow-y-auto p-[3px] max-[700px]:grid-cols-2">
           {free.map((row) => {
             const on = picked.includes(row.id);
             const name = row.title || t("tools.ref.untitled");

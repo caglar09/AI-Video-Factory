@@ -202,7 +202,7 @@ export function OkunusSatiri({ id, sceneId, view, selection, busy, reload, act }
       )}
       {error && <p role="alert" className="break-words text-kit-red">{error}</p>}
       {open && (
-        <div ref={box} role="dialog" aria-label={t("video-stops.reads.label")} onKeyDown={onKeyDown} className="fixed z-50 w-[min(340px,calc(100vw-12px))] overflow-y-auto rounded-2xl border border-kit-line bg-kit-card p-4 text-kit text-kit-text shadow-xl">
+        <div ref={box} role="dialog" aria-label={t("video-stops.reads.label")} onKeyDown={onKeyDown} className="fixed z-50 w-[min(340px,calc(100vw-12px))] no-scrollbar overflow-y-auto rounded-2xl border border-kit-line bg-kit-card p-4 text-kit text-kit-text shadow-xl">
           <WordForm key={open.word} id={id} start={open.word} view={view} busy={busy} reload={reload} onDone={() => { close(); reload(); }} />
         </div>
       )}

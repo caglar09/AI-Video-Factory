@@ -62,7 +62,7 @@ export function PronunciationPanel({ id, busy, version }: { id: string; busy: bo
           <p>{t("pronunciation.affected", { scenes: impact.affected.join(", ") || "—", retained: impact.retained.join(", ") || "—" })}</p>
           <p>{t("edit.stages")}: {impact.stages.map((stage) => t(stageKey(stage))).join(", ") || "—"}</p>
           <p className="text-xs text-muted">{t("pronunciation.applyHint")}</p>
-          <ul className="max-h-80 space-y-2 overflow-auto">{impact.scenes.map((scene) => <li key={scene.sceneId} className="break-words border-t border-line pt-2"><p>{scene.sceneId} · {t(`pronunciation.status.${scene.status}`)}</p><p>{t("pronunciation.recorded")}: {scene.recorded ?? t("voiceAudit.unknown")}</p><p>{t("pronunciation.desired")}: {scene.spoken}</p><p className="text-xs text-muted">{scene.script}</p></li>)}</ul>
+          <ul className="max-h-80 space-y-2 no-scrollbar overflow-auto">{impact.scenes.map((scene) => <li key={scene.sceneId} className="break-words border-t border-line pt-2"><p>{scene.sceneId} · {t(`pronunciation.status.${scene.status}`)}</p><p>{t("pronunciation.recorded")}: {scene.recorded ?? t("voiceAudit.unknown")}</p><p>{t("pronunciation.desired")}: {scene.spoken}</p><p className="text-xs text-muted">{scene.script}</p></li>)}</ul>
           <button type="button" className="btn-primary" disabled={locked || !impact.affected.length} onClick={() => void post({ type: "apply", fingerprint: impact.fingerprint, revision: impact.revision, rulesFingerprint: impact.rulesFingerprint })}>{t("pronunciation.apply")}</button>
         </div>}
       </>}

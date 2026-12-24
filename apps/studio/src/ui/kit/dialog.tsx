@@ -75,7 +75,7 @@ function Acik({ title, onClose, size = "small", children, part, sub, tools, top 
       // Tarayıcı ikinci Esc'te pencereyi sormadan kapatabilir; ekran durumu geride kalmasın.
       onClose={(event) => { if (event.target === event.currentTarget && !event.currentTarget.open) onClose(); }}
       onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}
-      className={`${SIZES[size]} ${top ? "mx-auto mt-10 mb-auto max-h-[calc(100dvh-56px)] max-[1100px]:mt-4" : "m-auto max-h-[calc(100dvh-32px)]"} max-w-[calc(100vw-32px)] overflow-y-auto overscroll-contain rounded-[22px] border border-kit-line-strong bg-kit-card p-0 text-kit text-kit-text backdrop:bg-black/60`}
+      className={`${SIZES[size]} ${top ? "mx-auto mt-10 mb-auto max-h-[calc(100dvh-56px)] max-[1100px]:mt-4" : "m-auto max-h-[calc(100dvh-32px)]"} max-w-[calc(100vw-32px)] no-scrollbar overflow-y-auto overscroll-contain rounded-[22px] border border-kit-line-strong bg-kit-card p-0 text-kit text-kit-text backdrop:bg-black/60`}
     >
       {/* Boşluk içteki kutudadır: doğrudan dialog'a basmak yalnız dışarı basmak demektir. */}
       <div data-part={part} className="flex flex-col gap-[18px] p-6 max-[1100px]:p-4">

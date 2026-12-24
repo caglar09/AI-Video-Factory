@@ -234,7 +234,7 @@ function Acik({ value, onPick, onClose, title, sub, look, allowNone = false, non
         role="group"
         aria-label={t("tools.style.list")}
         data-part="stil-kartlari"
-        className="grid max-h-[min(506px,calc(100dvh-341px))] min-h-[180px] grid-cols-4 content-start gap-3 overflow-y-auto overscroll-contain max-[1100px]:grid-cols-2"
+        className="grid max-h-[min(506px,calc(100dvh-341px))] min-h-[180px] grid-cols-4 no-scrollbar content-start gap-3 overflow-y-auto overscroll-contain max-[1100px]:grid-cols-2"
       >
         {showOwn && <button type="button" data-grid-item tabIndex={focusKey === "own" ? 0 : -1} onKeyDown={(event) => move(event, 0)} onClick={() => setOwn(true)} className="kit-focus min-h-[160px] rounded-[14px] border border-dashed border-kit-line text-kit-accent">+ {t("tools.own.title")}</button>}
         {shown.length === 0 && <p className="col-span-full py-10 text-center text-kit-soft">{t("tools.style.empty")}</p>}
