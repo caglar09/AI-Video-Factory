@@ -18,6 +18,7 @@ const NUMBERED = [
   "paper-quilling", "origami", "wood-inlay", "mid-century", "ukiyo-e", "art-deco", "constructivist", "risograph", "linocut", "bauhaus",
   "swiss-poster", "silkscreen-travel", "art-nouveau", "synthwave", "space-sci-fi", "pixel", "cyberpunk", "watercolor", "crayon", "ink-wash",
   "gouache", "oil-impasto", "charcoal", "sand-art", "photoreal-cinematic",
+  "chibi", "sticker", "semi-real-portrait", "animated-film-3d", "game-hero-3d", "fantasy-hero", "caricature", "webtoon", "ligne-claire", "rubber-hose", "karagoz-shadow",
 ];
 const SIZE = { width: 640, height: 360 };
 /** Tarama ve doku ağırlıklı resimler de bu boyu aşmasın diye kalite sırayla düşürülür. */

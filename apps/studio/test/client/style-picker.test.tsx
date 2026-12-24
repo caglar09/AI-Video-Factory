@@ -26,7 +26,7 @@ function Harness({ initial = { stylePack: "ottoman-miniature" } as StylePick, on
 }
 
 describe("StilPenceresi", () => {
-  it("65 stil, sekiz süzgeç, dört kolon; seçili stil işaretli ve altta yazılı", () => {
+  it("76 stil, sekiz süzgeç, dört kolon; seçili stil işaretli ve altta yazılı", () => {
     renderIn(<StilPenceresi open value={{ stylePack: "ottoman-miniature" }} onPick={vi.fn()} onClose={vi.fn()} title="Projenin stilini seç" sub="Bundan sonra üretilenleri etkiler, eskiler değişmez." />);
     expect(dialog().getAttribute("aria-labelledby")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Projenin stilini seç" })).toBeTruthy();
@@ -85,7 +85,7 @@ describe("StilPenceresi", () => {
     expect(names()).toEqual(["Piksel (8-bit)"]);
   });
 
-  it("65 stili 200 ms içinde süzer (sahte resimlerle)", () => {
+  it("76 stili 200 ms içinde süzer (sahte resimlerle)", () => {
     // CPU süresi başka testlerin işlemciyi bekletmesinden etkilenmez; tarayıcı ölçümü kanıt klasöründe.
     renderIn(<StilPenceresi open value={NO_STYLE} onPick={vi.fn()} onClose={vi.fn()} />);
     for (const text of ["s", "su", "sul", "", "ta", "tarih", ""]) {
@@ -440,7 +440,8 @@ describe("karakter için stil seçimi", () => {
   it("çizgi çizimde gerçekçi paket de Diğerleri'ne geçer", () => {
     open("drawing");
     expect(headings()).not.toContain("Gerçekçi");
-    expect(tail(weak.length + 1)).toEqual([...weak, "Gerçekçi sinematik"].sort());
+    const photo = STYLE_PACKS.filter((p) => p.character.fit === "photo").map((p) => p.name.tr);
+    expect(tail(weak.length + photo.length)).toEqual([...weak, ...photo].sort());
   });
 
   it("aramada ve grup süzgecinde de sona ayrılır; seçili zayıf stil işaretli kalır ve seçilebilir", () => {

@@ -50,7 +50,8 @@ describe("video looks", () => {
     expect(stylePacksFor("realistic", packs).map((pack) => pack.id)).toEqual([DEFAULT_REALISTIC_STYLE_ID, "documentary-real"]);
     expect(stylePacksFor("animation", packs)).toHaveLength(STYLE_PACKS.length - 1);
     expect(stylePacksFor(undefined, packs)).toHaveLength(packs.length);
-    expect(stylePacksFor("drawing")).toEqual(stylePacksFor("animation"));
+    expect(stylePacksFor("drawing")).toEqual(stylePacksFor("animation").filter((p) => p.character.fit !== "photo"));
+    expect(stylePacksFor("drawing").map((p) => p.id)).not.toContain("semi-real-portrait");
     expect(allowsStyle("realistic", added)).toBe(true);
     expect(allowsStyle("drawing", added)).toBe(false);
   });

@@ -66,6 +66,17 @@ export const styleAboutTr = {
   "style-about.origami": "Katlanmış kâğıttan, keskin kırışıklı ve sade figürler.",
   "style-about.wood-inlay": "Farklı tonda ahşap parçaların yan yana kakılmasıyla yapılan resim.",
   "style-about.terracotta-relief": "Pişmiş kilden yontulmuş, hafif kabartmalı tek renk sahne.",
+  "style-about.chibi": "Kocaman başlar, kısa kollar ve parlak gözler çizime sevimli bir hava verir.",
+  "style-about.sticker": "Parlak renkli çıkartmanın kesim hattı boyunca beyaz bir şerit uzanır.",
+  "style-about.semi-real-portrait": "Doğal yüz hatları ve yumuşak fırça izleri, elle boyanmış hissi verir.",
+  "style-about.animated-film-3d": "Saç tutamları ve kumaş dokusu belli, yumuşak ışıklı 3D film karakterleri.",
+  "style-about.game-hero-3d": "İri, köşeli biçimler ve elle boyanmış ışıklar üç boyutlu oyun havası verir.",
+  "style-about.fantasy-hero": "Altın ışık, serin gölgeler ve ince dokularla destansı bir hava.",
+  "style-about.caricature": "İri başlar, kıvrak çizgiler ve hafif renk lekeleriyle sıcak bir karikatür.",
+  "style-about.webtoon": "İnce renkli çizgiler, yumuşak gölgeler ve parlak saçlı webtoon çizimi.",
+  "style-about.ligne-claire": "Hep aynı incelikte siyah çizgiler ve düz renklerle her ayrıntı net görünür.",
+  "style-about.rubber-hose": "Kolları bacakları lastik gibi kıvrılan eski siyah beyaz çizgi film.",
+  "style-about.karagoz-shadow": "Arkadan ışık alan, boyalı ve delikli deriden gölge oyunu kuklası.",
 } as const;
 
 export const styleAboutEn: Record<keyof typeof styleAboutTr, string> = {
@@ -134,4 +145,15 @@ export const styleAboutEn: Record<keyof typeof styleAboutTr, string> = {
   "style-about.origami": "Plain figures of folded paper with sharp creases.",
   "style-about.wood-inlay": "Picture pieced together from woods of different shades.",
   "style-about.terracotta-relief": "A single-colour scene carved in shallow relief from fired clay.",
+  "style-about.chibi": "Oversized heads, short arms and shiny eyes give a playful charm.",
+  "style-about.sticker": "A glossy, bright sticker with a white strip along its cut edge.",
+  "style-about.semi-real-portrait": "Natural features and soft brushstrokes give the image a hand-painted feel.",
+  "style-about.animated-film-3d": "Film-quality 3D characters with detailed hair, fabric and soft light.",
+  "style-about.game-hero-3d": "Chunky angular shapes and hand-painted highlights, like a 3D game.",
+  "style-about.fantasy-hero": "Golden light, cool shadows and finely painted textures lend an epic mood.",
+  "style-about.caricature": "Large heads, lively lines and light washes of colour, warm and friendly.",
+  "style-about.webtoon": "Fine coloured lines, soft shadows and glossy hair, like a modern webtoon.",
+  "style-about.ligne-claire": "Evenly thin black lines and flat colours keep every detail clear.",
+  "style-about.rubber-hose": "Arms and legs bend like rubber, recalling old black-and-white cartoons.",
+  "style-about.karagoz-shadow": "A shadow puppet of dyed, pierced leather, lit from behind.",
 };

@@ -382,6 +382,18 @@ describe("stil aşaması", () => {
     expect(h.logs).toContain("  özel stil: Özel çizim");
   });
 
+  it("otomatik çizgi video seçimi fotoğraf stillerini dışarıda tutar", async () => {
+    const h = harness();
+    onAgent("stylePicker", () => ({ packId: "chibi", reason: "uygun" }));
+    const id = await h.seed(makeState({ motionMode: "vector" }));
+    await h.pipeline.run(id, { until: "style" });
+    const packs = callsOf("stylePicker").at(-1)!.args[1] as typeof STYLE_PACKS;
+    const ids = packs.map((pack) => pack.id);
+    for (const id of ["semi-real-portrait", "animated-film-3d", "game-hero-3d", "fantasy-hero"]) expect(ids).not.toContain(id);
+    for (const id of ["chibi", "sticker", "caricature", "webtoon", "ligne-claire", "rubber-hose", "karagoz-shadow"]) expect(ids).toContain(id);
+    expect(ids).toContain("photoreal-cinematic");
+  });
+
   it("otomatik seçim: seri önceki paketi devralır; seri yoksa ajan seçer, bilinmeyen paket ilk pakete düşer", async () => {
     const h = harness();
     const old = makeState({ series: "Posta Tarihi" }, { style: { ...STYLE, pack: "ottoman-miniature" } });

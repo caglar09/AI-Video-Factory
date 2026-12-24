@@ -9,7 +9,7 @@ describe("paketin tek karaktere uygunluğu", () => {
       "blueprint", "cave-painting", "constructivist", "cyanotype", "frosted-glass", "greek-vase", "ink-wash",
       "isometric", "pictogram", "sand-art", "scratchboard", "silkscreen-travel", "swiss-poster", "technical-cutaway",
     ]);
-    expect(ids("photo")).toEqual(["photoreal-cinematic"]);
+    expect(ids("photo")).toEqual(["photoreal-cinematic", "semi-real-portrait", "animated-film-3d", "game-hero-3d", "fantasy-hero"]);
   });
 
   it("fotoğrafa uyan paket çizgi çizimde öne gelmez", () => {

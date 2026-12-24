@@ -23,7 +23,7 @@ Ortak çekirdek varlıkları, ajanları ve sağlayıcıları yönetir; her araç
 | --- | --- | --- |
 | Ajan katmanı | Claude (Agent SDK), Codex ve OpenCode (ACP), Antigravity; model seçici | Var |
 | Medya gateway'i | t2i, ses, STT; yönlendirme, maliyet defteri. Eklenecek: referans görselli üretim (i2i), 3D yetenekleri | Kısmen var |
-| Varlık kütüphanesi | Stil paketleri (64), karakter bankası, ortak galeri, içerik adresli depolama | Var, genelleştirilecek |
+| Varlık kütüphanesi | Stil paketleri (76), karakter bankası, ortak galeri, içerik adresli depolama | Var, genelleştirilecek |
 | Proje ve iş türü | Her iş `video`, `photo`, `character`, `game-asset`, `model3d` gibi bir tür ve kendi aşama listesiyle çalışır | Yeni (kısmen örneği var: footage, YouTube, motion-film) |
 | Araç modülleri | Aşamalar, onay kapıları, Studio ekranı, CLI komutu | Araç başına yeni |
 | Skill'ler | Araca bağlı, kullanıcının ekleyebildiği ajan yetenekleri (ör. 3D kod üretimi, istem iyileştirme) | Yeni |
