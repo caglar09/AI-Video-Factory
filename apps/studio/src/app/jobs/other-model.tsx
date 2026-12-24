@@ -90,7 +90,7 @@ export function OtherModel({ target, busy, onPick }: { target: RetryTarget; busy
             <Dugme size={40} href={TASK_MODELS_HREF}>{t("job-failure.button.models")}</Dugme>
           </>}
           {choices && choices.length > 0 && (
-            <ul className="flex max-h-64 w-full flex-col gap-1 overflow-y-auto">
+            <ul className="flex max-h-64 w-full flex-col gap-1 no-scrollbar overflow-y-auto">
               {choices.map((choice) => (
                 <li key={choice.value}>
                   <button type="button" disabled={busy} onClick={() => { setOpen(false); onPick(choiceOf(target, choice.value)); }} className="kit-focus min-h-10 w-full cursor-pointer rounded-lg px-3 text-left text-kit [overflow-wrap:anywhere] hover:bg-kit-card disabled:opacity-40">{choice.label}</button>

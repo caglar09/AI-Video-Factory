@@ -85,7 +85,7 @@ export function AracPaneli({ title, submitLabel, onSubmit, busy: busyProp = fals
       data-part="arac-paneli"
       className={`flex h-full min-h-0 min-w-[300px] flex-[0_1_368px] flex-col border-r border-kit-line bg-kit-card ${closable ? "max-[1100px]:fixed max-[1100px]:inset-0 max-[1100px]:z-40 max-[1100px]:w-full max-[1100px]:min-w-0 max-[1100px]:border-r-0" : ""}`}
     >
-      <div data-part="panel-alanlari" className="flex min-h-0 flex-1 flex-col gap-[22px] overflow-y-auto overscroll-contain p-5">
+      <div data-part="panel-alanlari" className="flex min-h-0 flex-1 flex-col gap-[22px] no-scrollbar overflow-y-auto overscroll-contain p-5">
         <div className="flex items-center justify-between gap-3">
           <h2 data-part="panel-basligi" className="min-w-0 flex-1 text-kit-panel font-semibold">{title}</h2>
           {closable && (
@@ -114,7 +114,7 @@ export function AracPaneli({ title, submitLabel, onSubmit, busy: busyProp = fals
         {cost && Boolean(costDetail?.length) && (
           <details className="text-center text-kit-tiny text-kit-soft">
             <summary className="kit-focus cursor-pointer rounded py-1">{costText(cost, t, locale)}</summary>
-            <dl className="mt-1.5 flex max-h-40 flex-col gap-1 overflow-y-auto text-left">
+            <dl className="mt-1.5 flex no-scrollbar max-h-40 flex-col gap-1 overflow-y-auto text-left">
               {costDetail!.map(({ label, value }, at) => <div key={at} className="flex justify-between gap-3"><dt>{label}</dt><dd className="text-right">{value}</dd></div>)}
             </dl>
           </details>

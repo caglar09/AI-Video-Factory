@@ -176,7 +176,7 @@ export function ModelMultiSelect({
         id={listId}
         role="listbox"
         aria-label={label}
-        className={`absolute left-0 right-0 top-full z-20 mt-1 max-h-64 gap-0.5 overflow-y-auto rounded border border-line bg-panel p-1 shadow-lg ${showList ? "grid" : "hidden"}`}
+        className={`absolute left-0 right-0 top-full z-20 mt-1 max-h-64 gap-0.5 no-scrollbar overflow-y-auto rounded border border-line bg-panel p-1 shadow-lg ${showList ? "grid" : "hidden"}`}
       >
         {showList &&
           groups.map((g) => {

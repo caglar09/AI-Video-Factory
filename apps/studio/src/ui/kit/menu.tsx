@@ -67,7 +67,7 @@ export function Menu({ items, label, trigger }: { items: readonly MenuItem[]; la
         {trigger ? trigger.text : "⋯"}
       </button>
       {open && (
-        <div ref={menu} id={id} role="menu" aria-label={name} onKeyDown={onKeyDown} className="fixed z-50 min-w-48 overflow-y-auto rounded-[14px] border border-kit-line-strong bg-kit-card p-1.5 text-kit shadow-xl">
+        <div ref={menu} id={id} role="menu" aria-label={name} onKeyDown={onKeyDown} className="fixed z-50 min-w-48 no-scrollbar overflow-y-auto rounded-[14px] border border-kit-line-strong bg-kit-card p-1.5 text-kit shadow-xl">
           {items.map((item) => {
             const className = `flex min-h-11 w-full items-center rounded-[10px] px-3 text-left -outline-offset-2 hover:bg-kit-field focus:bg-kit-field aria-disabled:cursor-not-allowed aria-disabled:opacity-40 ${item.danger ? "text-kit-red" : "text-kit-text"}`;
             if (item.href && item.download !== undefined && !item.disabled) return <a key={item.label} href={item.href} download={item.download} role="menuitem" tabIndex={-1} onClick={back} className={className}>{item.label}</a>;

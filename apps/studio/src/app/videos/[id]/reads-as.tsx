@@ -162,7 +162,7 @@ export function OkunusPenceresi({ anchor, onClose, ...form }: PencereProps): Rea
     onClose("escape");
   };
   return (
-    <div ref={box} role="dialog" aria-label={t("video-stops.reads.label")} onKeyDown={onKeyDown} className="fixed z-50 w-[min(340px,calc(100vw-12px))] overflow-y-auto rounded-2xl border border-kit-line bg-kit-card p-4 text-kit text-kit-text shadow-xl">
+    <div ref={box} role="dialog" aria-label={t("video-stops.reads.label")} onKeyDown={onKeyDown} className="fixed z-50 w-[min(340px,calc(100vw-12px))] no-scrollbar overflow-y-auto rounded-2xl border border-kit-line bg-kit-card p-4 text-kit text-kit-text shadow-xl">
       <WordForm start={form.word} id={form.id} view={form.view} busy={form.busy} reload={form.reload} onDone={form.onDone} />
     </div>
   );

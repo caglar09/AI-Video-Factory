@@ -411,7 +411,7 @@ function LinkDialog({ picked, projects, busy, onClose, onSave, onCreated, onErro
       <div className="flex flex-col gap-4">
         {picked.length > total && <p className="text-kit-small text-kit-soft">{t("library-view.link.cannot", { n: picked.length - total })}</p>}
         {projects.length === 0 ? <p className="text-kit-soft">{t("library-view.link.none")}</p> : (
-          <ul className="flex max-h-[50vh] flex-col gap-1 overflow-y-auto">
+          <ul className="flex max-h-[50vh] flex-col gap-1 no-scrollbar overflow-y-auto">
             {projects.map((project) => {
               const count = coverage(linkable, project.id);
               const choice = changes.get(project.id);

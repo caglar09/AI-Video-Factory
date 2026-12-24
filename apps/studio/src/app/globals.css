@@ -182,6 +182,14 @@ body {
   outline: 2px solid var(--color-kit-text);
 }
 
+/* İç kaydırma alanlarında çubuk görünmez; tekerlek, dokunma ve klavyeyle kaydırma sürer. Sayfanın çubuğuna verilmez. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
 @utility kit-focus {
   &:focus-visible {
     outline: 2px solid var(--color-kit-accent) !important;
