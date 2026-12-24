@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { msg, trText, type Capability } from "@ys/core";
 import { InMemoryLedger, MediaGateway, type PriceRule, type ProviderAdapter } from "@ys/media-gateway";
 import { approveCost, redrawShots, setMotion, setShotMotion } from "../src/actions.ts";
-import { clipsNeedOwnApproval } from "../src/cost-approval.ts";
+import { clipsNeedOwnApproval, episodeSpendLimits } from "../src/cost-approval.ts";
 import { remainingPaid } from "../src/estimate.ts";
 import type { EpisodeInput, EpisodeState, PlannedShotState } from "../src/state.ts";
 import { callsOf, onAgent, resetFakes } from "./pipeline-fakes.ts";
@@ -48,10 +48,10 @@ const planOf = (extra: object = {}, moving = [false, true, true, false]) => {
 /** İki sözcüklü, sekiz saniyelik sahne: sözcük başına dört saniyelik bir çekim. */
 const voice = (id: string) => ({ ...voiceOf(id, 8000), words: [{ text: "bir", startMs: 0, endMs: 500 }, { text: "iki", startMs: 4000, endMs: 4500 }] });
 
-function video(input: Partial<EpisodeInput>, o: { clip?: PriceRule; image?: PriceRule } = {}) {
+function video(input: Partial<EpisodeInput>, o: { clip?: PriceRule; image?: PriceRule; other?: PriceRule } = {}) {
   const store = new MemStore();
   const ledger = new InMemoryLedger();
-  const gateway = new MediaGateway({ store, ledger, providers: [provider("p:img", ["t2i", "i2i_multiref"], o.image ?? { unit: "free" }), provider("p:clip", ["i2v"], o.clip ?? CLIP)] });
+  const gateway = new MediaGateway({ store, ledger, providers: [provider("p:img", ["t2i", "i2i_multiref"], o.image ?? { unit: "free" }), provider("p:clip", ["i2v"], o.clip ?? CLIP), ...(o.other ? [provider("p:other", ["i2v"], o.other)] : [])] });
   const h = harness({ store, ledger, gateway });
   const state = makeState(
     { budgetUsd: undefined, qa: false, aiClipRatio: 0.2, motionMode: "animated", ...input },
@@ -65,12 +65,13 @@ function video(input: Partial<EpisodeInput>, o: { clip?: PriceRule; image?: Pric
 const run = async (h: Harness, state: EpisodeState) => {
   const id = await h.seed(state);
   const go = () => h.pipeline.run(id, { until: "clips" });
-  const approve = async () => {
+  const update = async (change: (s: EpisodeState) => void) => {
     const s = await h.load(id);
-    approveCost(s, s.costRequest!.usd);
+    change(s);
     await h.pipeline.save(s);
   };
-  return { id, go, approve, load: () => h.load(id) };
+  const approve = () => update((s) => approveCost(s, s.costRequest!.usd));
+  return { id, go, approve, update, load: () => h.load(id) };
 };
 
 describe("hangi çekimler hareketli olur", () => {
@@ -157,6 +158,58 @@ describe("ücretli klipten önce ayrı soru", () => {
     await h.pipeline.run(work.id, { from: "shots", until: "clips" });
     expect((await work.load()).waitingFor).toBe("cost");
     expect(clipCalls()).toBe(2);
+  });
+
+  it("fiyat bildirmeyen servis: onaydan sonra elle hareketli yapılan yeni çekim yeniden sorulur", async () => {
+    onAgent("director", () => planOf({ motionScope: "chosen" }));
+    const { h, state } = video({ motionBrief: "yalnız yolculuk" }, { clip: { unit: "unknown" } });
+    const work = await run(h, state);
+    await work.go();
+    await work.approve();
+    let now = await work.go();
+    expect(clipCalls()).toBe(2);
+
+    const added = now.shots!.find((s) => s.kind !== "ai_clip")!.id;
+    await work.update((s) => setShotMotion(s, [added], true));
+    await work.go();
+    now = await work.load();
+    expect(clipCalls()).toBe(2);
+    expect(now.costRequest).toMatchObject({ usd: 0, unknownProviders: ["p:clip"], clips: { shots: 4, moving: 3 } });
+
+    await work.approve();
+    now = await work.go();
+    expect(now.waitingFor).toBeUndefined();
+    expect(clipCalls()).toBe(3);
+  });
+
+  it("fiyatlı servise verilen onay, sonradan seçilen fiyat bildirmeyen servise geçmez", async () => {
+    onAgent("director", () => planOf({ motionScope: "chosen" }));
+    const { h, state } = video({ motionBrief: "yalnız yolculuk", providerId: "p:clip" }, { other: { unit: "unknown" } });
+    const work = await run(h, state);
+    await work.go();
+    await work.approve();
+    await work.update((s) => { s.input.providerId = "p:other"; });
+    let now = await work.go();
+    expect(calls.filter((id) => id === "p:other")).toEqual([]);
+    expect(now.costRequest).toMatchObject({ providerId: "p:other", unknownProviders: ["p:other"] });
+
+    await work.approve();
+    now = await work.go();
+    expect(now.waitingFor).toBeUndefined();
+    expect(calls.filter((id) => id === "p:other")).toHaveLength(2);
+  });
+
+  it("klip onayı fiyat bildirmeyen servise yalnız görülen çekimler için geçer", () => {
+    const base = { input: { motionBrief: "yolculuk" }, costApproval: { usd: 1, at: "t", clips: true, clipShots: ["a"], clipUnpriced: ["u"] } };
+    expect(episodeSpendLimits(base, true, "a")).toMatchObject({ requireCostApproval: true, approvedUnpriced: ["u"] });
+    expect(episodeSpendLimits(base, true, "b")).not.toHaveProperty("approvedUnpriced");
+    // Elle `ys video`: çekim kimliği yok, yalnız servise bakılır.
+    expect(episodeSpendLimits(base, true)).toMatchObject({ approvedUnpriced: ["u"] });
+    // Kapsamı yazılmamış eski onay fiyatsız servise geçmez; klip olmayan çağrı, sınırlı ve notsuz video etkilenmez.
+    expect(episodeSpendLimits({ ...base, costApproval: { usd: 1, at: "t", clips: true } }, true, "a")).not.toHaveProperty("approvedUnpriced");
+    for (const [state, clips] of [[base, false], [{ ...base, input: {} }, true], [{ ...base, input: { motionBrief: "yolculuk", budgetUsd: 2 } }, true]] as const) {
+      expect(episodeSpendLimits(state, clips, "b")).not.toHaveProperty("requireCostApproval");
+    }
   });
 
   it("yazılı sınır onaydır: fiyat bildirmeyen klip ayrıca sorulmaz; notsuz videoda da davranış değişmez", async () => {
