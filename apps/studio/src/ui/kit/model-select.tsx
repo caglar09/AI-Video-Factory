@@ -1,6 +1,6 @@
 "use client";
 
-import { MODEL_CHOICES, type AgentRole, type Capability } from "@ys/core";
+import { isClaudeModel, MODEL_CHOICES, type AgentRole, type Capability } from "@ys/core";
 import { useEffect, useState } from "react";
 import { useI18n } from "../../app/locale-provider";
 import { SecimKutusu } from "./select-box";
@@ -63,8 +63,12 @@ export function ModelSecici({ capability, role, value, onChange, label, part, ba
 
   const choices = loaded?.choices ?? [];
   const [backup = "", ...rest] = value.backups;
-  // Kayıtlı seçim listede yoksa sessizce silinmez; "bağlı değil" diye görünür.
-  const missing = (id: string) => id && !choices.some((choice) => choice.value === id) && <option value={id} disabled>{loaded ? t("common.model.notConnected", { name: id }) : id}</option>;
+  // Kayıtlı seçim listede yoksa sessizce silinmez. Claude modeli listede olmasa da çalışır; diğerleri "bağlı değil" görünür.
+  const missing = (id: string) => {
+    if (!id || choices.some((choice) => choice.value === id)) return null;
+    const works = Boolean(role) && isClaudeModel(id);
+    return <option value={id} disabled={!works}>{loaded && !works ? t("common.model.notConnected", { name: id }) : id}</option>;
+  };
   return (
     <div data-part={part} className="flex flex-col gap-2">
       <SecimKutusu label={label ?? t("common.model.pick")} value={value.model} onChange={(model) => onChange({ model, backups: model ? value.backups.filter((id) => id !== model) : [] })}>

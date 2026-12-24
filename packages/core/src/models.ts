@@ -12,7 +12,8 @@ import {
  * kullanıcı Stüdyo'nun Modeller sayfasından ajan başına başka bir model seçebilir. Seçim depoda
  * (`settings/models.json`) durur ve bir sonraki çalıştırmada geçerli olur.
  */
-export const MODEL_CHOICES = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"] as const;
+// Yedek liste (Claude Code'a sorulamadığında): güncel modeller ve sınıf varsayılanları.
+export const MODEL_CHOICES = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5"] as const;
 export type ModelChoice = (typeof MODEL_CHOICES)[number];
 
 /**
