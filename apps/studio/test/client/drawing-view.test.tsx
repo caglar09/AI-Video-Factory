@@ -111,4 +111,18 @@ describe("reddedilen çizim sayfası", () => {
     expect(screen.getByRole("link", { name: tr("drawing.open") }).getAttribute("href")).toBe("/characters/evliya");
     expect(screen.queryByRole("button", { name: tr("drawing.accept") })).toBeNull();
   });
+
+  it("not sınırı: sayaç görünür, aşan not gönderilmez ve kesilmez", async () => {
+    view();
+    const box = screen.getByRole("textbox");
+    expect(screen.getByText(tr("common.noteCount", { n: 0, max: 2000 }))).toBeTruthy();
+    fireEvent.change(box, { target: { value: "a".repeat(2003) } });
+    expect(screen.getByRole("alert").textContent).toBe(tr("common.noteTooLong", { over: 3 }));
+    expect((screen.getByRole("button", { name: tr("drawing.fix.submit") }) as HTMLButtonElement).disabled).toBe(true);
+    expect((box as HTMLTextAreaElement).value).toHaveLength(2003);
+    fireEvent.change(box, { target: { value: "a".repeat(2000) } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    await click(tr("drawing.fix.submit"));
+    expect((bodies()[0]![1] as { note: string }).note).toHaveLength(2000);
+  });
 });

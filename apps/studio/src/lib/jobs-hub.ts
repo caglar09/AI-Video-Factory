@@ -3,13 +3,13 @@ import "server-only";
 import { attemptsKey, isWorkMember, readMembers, readAttempts, safeLogActivity, CHARACTER_BANK_ID, CharacterRepository, deleteDrawing, listRejectedDrawings, INBOX_PROJECT_ID, isShownProject, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
 import { errorText, formatText, LocalizedError, msg } from "@ys/core/messages";
 import { deleteEpisodeById, deleteWorkById } from "@ys/pipeline/service";
-import type { EpisodeSummary, WorkState } from "@ys/pipeline/light";
+import type { EpisodeSummary, RejectedDrawing, WorkState } from "@ys/pipeline/light";
 import { HUB_DELETABLE, HUB_GROUPS, HUB_LIMIT, type HubDeleteResult, type HubDeleteTarget, type DraftReason, type HubData, type HubFilter, type HubItem } from "./jobs-hub-types";
-import { translator, type Locale } from "./i18n";
+import { type Translate, translator, type Locale } from "./i18n";
 import { collectRunningAndLocked, workTitle } from "./projects";
 import { bankJobHref } from "./bank-job-link";
 import { drawingBusy, drawingPicture } from "./drawing-screen";
-import { drawingSentence } from "./drawing-reasons";
+import { drawingScores, drawingSentence } from "./drawing-reasons";
 import { episodeBusy, forgetJob, getJob, repo, store, workDirOf } from "./server";
 import { cardState } from "./card-state";
 import { explainStoredFailure, workErrorSummaryText } from "./work-failure";
@@ -17,6 +17,8 @@ import { explainStoredFailure, workErrorSummaryText } from "./work-failure";
 const ACTIVITY_TAIL = 12;
 /** Reddedilen çizim kartının kimlik öneki (`drawing-<32 onaltılık>`). */
 const DRAWING_ITEM = "drawing-";
+/** Kaydı olmayan çizim kartları: süren banka işi ve reddedilen çizimler. */
+export const isDrawingJob = (id: string): boolean => id === CHARACTER_BANK_ID || /^drawing-[a-f0-9]{32}$/.test(id);
 
 /** Taramadaki kart: oluşturulma anı her kartta vardır (Stüdyo akışı onunla sıralar). */
 export type ScanItem = HubItem & { createdAt: string; cardState: NonNullable<HubItem["cardState"]> };
@@ -33,9 +35,27 @@ const BANK_LOG_ERROR = /başarısız|düştü|hazırlanamadı|çizilemedi|hata|e
 /** Banka çiziminin kalıcı kaydı yoktur (durum dosyası yazılmaz): olaylar alt sürecin çıktısından gelir. */
 function bankActivity(job: NonNullable<ReturnType<typeof getJob>>, fallbackAt: string): HubItem["activity"] {
   const lines = job.log.flatMap((line, index) => NODE_NOISE.test(line) ? [] : [{
-    at: job.logAt?.[index] ?? fallbackAt, stage: "concept", level: BANK_LOG_ERROR.test(line) ? "error" as const : "info" as const, msg: line.trim(),
+    at: job.logAt?.[index] ?? fallbackAt, stage: "concept", level: BANK_LOG_ERROR.test(line) ? "error" as const : "info" as const,
+    // Servisin hata gövdesi istemi yankılayabilir: satırdaki JSON gövdesi atılır, uzun satır kısaltılır.
+    msg: line.trim().replace(/\{\s*"[\s\S]*$/, "…").slice(0, 500),
   }]);
   return safeLogActivity(lines.slice(-BANK_LOG_TAIL));
+}
+
+/** Reddedilen çizimin logu: çalışan işin çıktısı duruyorsa o, ardından kayıttaki puanlar ve kusurlar. */
+function drawingActivity(t: Translate, drawing: RejectedDrawing, job: ReturnType<typeof getJob>, at: string): HubItem["activity"] {
+  const { check } = drawing;
+  const line = (level: "info" | "warn" | "error", text: string) => ({ at, stage: "concept", level, msg: text });
+  const record = check
+    ? [
+        line("error", t("jobs.hub.drawing.failed", {
+          n: check.attempts,
+          scores: drawingScores(check).map(({ kind, score, min }) => `${t(`drawing.score.${kind}`)} ${t("drawing.score.value", { score, min })}`).join(", "),
+        })),
+        ...check.defects.map((defect) => line("warn", t("jobs.hub.drawing.defect", { defect }))),
+      ]
+    : [line("info", t("jobs.hub.drawing.legacy"))];
+  return [...(job ? bankActivity(job, at) : [line("info", t("jobs.hub.drawing.gone"))]), ...safeLogActivity(record)];
 }
 
 const rank = (status: WorkStatusId): number => ({ running: 0, error: 1, stalled: 1, waiting: 2, draft: 3, done: 4 })[status];
@@ -129,13 +149,15 @@ async function collectHub(locale: Locale, now: number) {
   // Karakter bankasına çizim işi iş kaydı olmadan çalışan bir Studio işidir; listede ve sayaçta görünmeli.
   const bank = getJob(CHARACTER_BANK_ID);
   const fixed = bank?.bankForm?.drawing;
-  // Başarısız işin kalıcı kaydı varsa genel "tamamlanamadı" kartı yinelenmez.
-  const covered = bank?.status === "error" && drawings.some((drawing) => drawing.request && drawing.request.at >= bank.startedAt && drawing.request.at <= bank.endedAt!);
+  // Başarısız işin kalıcı kaydı varsa genel "tamamlanamadı" kartı yinelenmez; işin çıktısı o kaydın loguna girer.
+  const produced = bank?.status === "error"
+    ? drawings.find((drawing) => drawing.request && drawing.request.at >= bank.startedAt && drawing.request.at <= bank.endedAt!)
+    : undefined;
   // Kullanıcının kendi iptal ettiği çizim hata sayılmaz.
-  if (bank && !bank.cancelled && !covered && (bank.status === "running" || bank.status === "error")) {
+  if (bank && !bank.cancelled && !produced && (bank.status === "running" || bank.status === "error")) {
     const failed = bank.status === "error";
     const at = bank.endedAt ?? new Date(now).toISOString();
-    const name = fixed ? drawings.find((drawing) => drawing.id === fixed)?.name : undefined;
+    const name = (fixed ? drawings.find((drawing) => drawing.id === fixed)?.name : undefined) ?? bank.bankForm?.name;
     const href = failed || fixed ? bankJobHref(bank.bankForm) : newCharacterHref({ kind: "video" });
     items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", cardState: failed ? "error" : "running", title: name ?? t((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at, createdAt: bank.startedAt, href, ...(failed ? { error: t("jobs.hub.bankFailed") } : {}), activity: bankActivity(bank, at) });
   }
@@ -143,7 +165,7 @@ async function collectHub(locale: Locale, now: number) {
     // Düzeltmesi süren çizimin kartı, süren iştir.
     if (bank?.status === "running" && fixed === drawing.id) continue;
     const at = drawing.at ?? new Date(0).toISOString();
-    items.push({ id: `${DRAWING_ITEM}${drawing.id}`, kind: "character", status: "error", cardState: "error", projectIds: [], title: drawing.name, error: drawingSentence(t, drawing.check), at, createdAt: at, href: characterDrawingHref(drawing.id), picture: drawingPicture(drawing), activity: [] });
+    items.push({ id: `${DRAWING_ITEM}${drawing.id}`, kind: "character", status: "error", cardState: "error", projectIds: [], title: drawing.name, error: drawingSentence(t, drawing.check), at, createdAt: at, href: characterDrawingHref(drawing.id), picture: drawingPicture(drawing), activity: drawingActivity(t, drawing, drawing.id === produced?.id || drawing.id === fixed ? bank : undefined, at) });
   }
   items.sort((a, b) => rank(a.status) - rank(b.status) || b.at.localeCompare(a.at));
   return { items, sources, projects: visibleProjects.map(({ id, name }) => ({ id, name })) };

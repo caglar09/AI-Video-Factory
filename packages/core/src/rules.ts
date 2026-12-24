@@ -151,9 +151,12 @@ export interface GateScores {
 }
 
 /** Kapı kararı: tanınırlık eşiği, (referans varsa) sadakat eşiği ve (karakterde) uzuv eşiği birlikte sağlanmalı. */
+/** Uzuv notu verilmiş ve eşiğin altında (mekân ve nesnede not yoktur). */
+export const limbsFailed = (limbs: number | undefined): boolean => limbs !== undefined && limbs < QUALITY_GATE.limbsMin;
+
 export function gatePasses(kind: GatedKind, s: GateScores): boolean {
   if (s.recognizable < QUALITY_GATE.recognizableMin[kind]) return false;
-  if (s.limbs !== undefined && s.limbs < QUALITY_GATE.limbsMin) return false;
+  if (limbsFailed(s.limbs)) return false;
   return s.fidelity === undefined || s.fidelity >= QUALITY_GATE.fidelityMin;
 }
 
@@ -165,6 +168,9 @@ export function betterGate(kind: GatedKind, a: GateScores, b: GateScores | undef
   if (pa !== pb) return pa;
   return a.recognizable + (a.fidelity ?? 0) + (a.limbs ?? 0) > b.recognizable + (b.fidelity ?? 0) + (b.limbs ?? 0);
 }
+
+/** Reddedilen çizimin "Notla düzelt" notunun sınırı (karakter). Aşan not kesilmez, reddedilir. */
+export const BANK_NOTE_MAX = 2000;
 
 /** Set eşyası (input.setDressing): mekân başına en çok bu kadar set eşyası seçilir ve çizilir. */
 export const SET_PIECES = 2;

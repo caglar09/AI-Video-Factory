@@ -1,5 +1,6 @@
 "use client";
 
+import { BANK_NOTE_MAX } from "@ys/core";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { drawingScores } from "../../../../lib/drawing-reasons";
@@ -88,7 +89,7 @@ export function DrawingView({ data }: { data: Drawing }) {
               {error && <p role="alert" className="text-kit-small text-kit-red">{error}</p>}
             </div>
             <div className="flex flex-col gap-1.5">
-              <NotAlani part="not" label={t("drawing.fix.label")} placeholder={t("drawing.fix.placeholder")} submitLabel={t("drawing.fix.submit")} allowEmpty disabled={data.fixing || busy} onSubmit={(note) => send({ action: "fix", note })} />
+              <NotAlani part="not" max={BANK_NOTE_MAX} label={t("drawing.fix.label")} placeholder={t("drawing.fix.placeholder")} submitLabel={t("drawing.fix.submit")} allowEmpty disabled={data.fixing || busy} onSubmit={(note) => send({ action: "fix", note })} />
               <p className="text-kit-tiny text-kit-soft">{t("drawing.fix.hint")}</p>
             </div>
           </>

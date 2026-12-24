@@ -125,7 +125,7 @@ export const STYLE_PACKS: readonly StylePack[] = [
     negativeRules: [...NO_TEXT, "western linear perspective", "photorealism", "depictions of prophets or religious figures"],
     lineStyle: "outline",
     texture: "paper",
-    designNotes: "Flat colour areas without shading, fine dark outlines, gold accents on fabric and architecture, small patterned textiles. Faces simple and serene. Buildings in flat elevation with domes and arches.",
+    designNotes: "Flat colour areas without shading, fine dark outlines, gold accents on fabric and architecture, small patterned textiles. Faces simple and serene. People look painted in a manuscript: a round calm face, almond eyes under a fine upper lid line, thin arched brows, the nose a single fine line, a small mouth; clothes are flat jewel-coloured fields strewn with small repeated gold motifs (tulips, triple dots), with a contrasting lining, a patterned sash and clearly wound turban folds. Buildings in flat elevation with domes and arches.",
   },
   {
     id: "paper-cutout",

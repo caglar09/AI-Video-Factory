@@ -1,7 +1,12 @@
+import { listRejectedDrawings } from "@ys/pipeline/light";
 import { redirect } from "next/navigation";
 import { loadCharacterLibrary } from "../../lib/character-library";
+import { drawingSentence } from "../../lib/drawing-reasons";
+import { drawingPicture } from "../../lib/drawing-screen";
+import { translator } from "../../lib/i18n";
 import { getLocale } from "../../lib/locale";
-import { newCharacterHref, type NewCharacterQuery } from "../../lib/routes";
+import { characterDrawingHref, newCharacterHref, type NewCharacterQuery } from "../../lib/routes";
+import { store } from "../../lib/server";
 import { CharactersView } from "./characters-view";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +25,10 @@ export default async function CharactersPage({ searchParams }: { searchParams: P
     for (const key of FORM_FIELDS) if (field(key)) form[key] = field(key);
     redirect(newCharacterHref(form));
   }
-  const characters = await loadCharacterLibrary(await getLocale());
-  return <CharactersView characters={characters} />;
+  const locale = await getLocale();
+  const t = translator(locale);
+  const [characters, drawings] = await Promise.all([loadCharacterLibrary(locale), listRejectedDrawings(store()).catch(() => [])]);
+  // Kapıdan geçemeyen çizim karakter değildir: kartlara ve seçicilere karışmaz, yalnız kendi sayfasına bağlanır.
+  const rejected = drawings.map((drawing) => ({ id: drawing.id, name: drawing.name, href: characterDrawingHref(drawing.id), picture: drawingPicture(drawing), reason: drawingSentence(t, drawing.check) }));
+  return <CharactersView characters={characters} rejected={rejected} />;
 }

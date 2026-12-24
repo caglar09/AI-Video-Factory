@@ -99,7 +99,8 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
 
   const card = cardOf(item);
   // Banka çizimi deneme kaydı tutmaz: kaydın olmaması "eski sürümde yapıldı" demek değildir.
-  const unrecorded = item.status === "running" || (item.kind === "character" && !item.projectId);
+  const drawingJob = item.kind === "character" && !item.projectId;
+  const unrecorded = item.status === "running" || drawingJob;
   const localizedFailure = item.failureByLocale?.[locale];
   // Seçili dilin kaydı varsa ayrıntısı da oradandır; yoksa öteki dilin ayrıntısı gösterilmez.
   const failureDetail = localizedFailure ? localizedFailure.detail : item.failureDetail;
@@ -180,9 +181,9 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
       {logFailed && <p role="alert" className="text-kit text-kit-red">{t("jobs.view.logsFailed")}</p>}
       {!log && !logFailed && <p role="status" className="text-kit text-kit-soft">{t("common.loading")}</p>}
       {log && <>
-        <Kutu title={t("jobs.view.attempts")}><AttemptTable attempts={log.attempts} activity={log.activity} running={unrecorded} /></Kutu>
+        {!drawingJob && <Kutu title={t("jobs.view.attempts")}><AttemptTable attempts={log.attempts} activity={log.activity} running={unrecorded} /></Kutu>}
         <Kutu title={t("job-failure.attempts.log")} tools={<LogFilter errors={errorsOnly} onChange={setErrorsOnly} />}>
-          <TechnicalLog attempts={log.attempts} activity={log.activity} onlyErrors={errorsOnly} running={unrecorded} downloadHref={item.projectId || item.episodeId ? `/api/jobs/logs?${query}&download=1` : undefined} />
+          <TechnicalLog attempts={log.attempts} activity={log.activity} onlyErrors={errorsOnly} running={unrecorded} downloadHref={item.projectId || item.episodeId || drawingJob ? `/api/jobs/logs?${query}&download=1` : undefined} />
         </Kutu>
       </>}
       {deletable && (asking

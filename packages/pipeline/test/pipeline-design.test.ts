@@ -219,7 +219,7 @@ describe("designAsset: çizim ve kapı", () => {
     const state = vstate();
     const err = await design(h, state, RIDER).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AssetRejectedError);
-    expect((err as Error).message).toBe('Rider: kalite kapısı geçilemedi (tanınırlık 5/10 ("a thing"))');
+    expect((err as Error).message).toBe('Rider: kalite kapısı geçilemedi (tanınırlık 5/10 ("a thing"); tanınırlık eşiğin altında (en az 7))');
     const [key, check] = Object.entries(state.assetChecks!)[0]!;
     expect(check).toMatchObject({ passed: false, attempts: 3, recognizable: 5 });
     expect(check.rejectedKey).toBe(key.replace(/\.svg$/, ".rejected.svg"));
@@ -334,7 +334,7 @@ describe("designAsset: kütüphane güveni ve önceki ret", () => {
     await expect(design(h, state, HORSE)).rejects.toThrow("kalite kapısı geçilemedi (önceki deneme)");
     expect(callsOf("vectorDesigner")).toHaveLength(3);
     expect(callsOf("assetGate")).toHaveLength(gates);
-    expect(h.logs.at(-1)).toMatch(/^ {2}p-horse: bu bölümde kalite kapısından reddedilmişti \(tanınırlık 9\/10 .*gerçeğe sadakat 3\/10\), yeniden çizilmiyor$/);
+    expect(h.logs.at(-1)).toMatch(/^ {2}p-horse: bu bölümde kalite kapısından reddedilmişti \(tanınırlık 9\/10 .*gerçeğe sadakat 3\/10; sadakat eşiğin altında.*\), yeniden çizilmiyor$/);
 
     // Reddedilen SVG ya da metası kayıpsa kullanılamaz.
     state.input.realism = false;

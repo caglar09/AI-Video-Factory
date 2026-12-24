@@ -84,6 +84,17 @@ describe("başka modelle dene", () => {
   });
 });
 
+describe("çizim işinin logu", () => {
+  it("deneme tablosu yerine teknik log gösterilir ve indirilebilir", async () => {
+    const card: HubItem = { id: "drawing-x", kind: "character", status: "error", cardState: "error", projectIds: [], title: "Evliya", at: "2026-12-22T09:00:00Z", href: "/characters/drawing/x", activity: [line] };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.startsWith("/api/jobs/logs") ? json({ attempts: null, activity: [line] }) : json({ items: [card], truncated: false, counts: { total: 1 } })));
+    renderIn(<JobsView />);
+    expect(await screen.findByText(/eski satır/)).toBeTruthy();
+    expect(screen.queryByText(tr("jobs.view.attempts"))).toBeNull();
+    expect(screen.getByRole("link", { name: tr("job-failure.attempts.download") }).getAttribute("href")).toContain("/api/jobs/logs?job=drawing-x&download=1");
+  });
+});
+
 describe("bütün loglar", () => {
   const item = (key: string) => ({ key, id: key, title: `İş ${key}`, at: line.at, attempts: null, activity: [line] });
 

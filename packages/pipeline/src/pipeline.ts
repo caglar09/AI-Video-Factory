@@ -104,12 +104,18 @@ import {
   LocalizedError,
   msg,
   QUALITY_GATE,
+  type GatedKind,
+  BANK_NOTE_MAX,
   resolveLayout,
   reverseAssetId,
   RIG,
+  RIG_SIDE,
   sanitizeSvg,
   sideAssetId,
   stripBackdrop,
+  limbsFailed,
+  unweldLimbs,
+  weldLimbs,
   svgSize,
   trText,
   formatUsd,
@@ -227,6 +233,8 @@ interface DrawingResume {
   guess?: string;
   defects: string[];
   notes: string[];
+  /** Reddedilen çizimin uzuv notu: düşükse kol ve bacaklar baştan çizilir. */
+  limbs?: number;
 }
 
 /** Görsel kümesinin önbellek kimliği (sıra önemsiz). */
@@ -377,10 +385,20 @@ export const joinTexts = (items: Text[], key: "log.join.line" | "log.join.indent
   items.reduce((a, b) => msg(key, { a, b }));
 
 /** Kapı puanının okunur hali (tanınırlık, varsa gerçeğe sadakat). */
-const scoreText = (r: { scores: GateScores; guess: string }): Msg =>
-  r.scores.fidelity !== undefined
-    ? msg("log.gate.scoreFidelity", { recognizable: r.scores.recognizable, guess: r.guess, fidelity: r.scores.fidelity })
-    : msg("log.gate.score", { recognizable: r.scores.recognizable, guess: r.guess });
+/** Puanlar ve eşiğin altında kalanların adı: "✗" tek başına hangisinin düşük olduğunu söylemiyordu. */
+const scoreText = (kind: GatedKind, r: { scores: GateScores; guess: string }): Msg => {
+  const { recognizable, fidelity, limbs } = r.scores;
+  let score: Msg =
+    fidelity !== undefined
+      ? msg("log.gate.scoreFidelity", { recognizable, guess: r.guess, fidelity })
+      : msg("log.gate.score", { recognizable, guess: r.guess });
+  if (limbs !== undefined) score = msg("log.gate.limbs", { score, limbs });
+  const min = QUALITY_GATE.recognizableMin[kind];
+  if (recognizable < min) score = msg("log.gate.lowRecognizable", { score, min });
+  if (fidelity !== undefined && fidelity < QUALITY_GATE.fidelityMin) score = msg("log.gate.lowFidelity", { score, min: QUALITY_GATE.fidelityMin });
+  if (limbsFailed(limbs)) score = msg("log.gate.lowLimbs", { score, min: QUALITY_GATE.limbsMin });
+  return score;
+};
 
 /** Stil paketinin adı (katalogda paket başına TR + EN). */
 const packName = (id: string): Msg => msg(`style.pack.${id}` as MessageId);
@@ -637,6 +655,7 @@ export class EpisodePipeline {
     const svg = await this.deps.store.get(drawing.svgKey);
     const request: Partial<DrawingRequest> = drawing.request ?? {};
     const added = note?.trim();
+    if (added && added.length > BANK_NOTE_MAX) throw new LocalizedError(msg("err.bank.noteTooLong", { length: added.length, max: BANK_NOTE_MAX }));
     const notes = [...(request.notes ?? []), ...(added ? [added] : [])];
     const images = async (entries: DrawingRequest["references"]) =>
       entries && Promise.all(entries.map(async ({ key, mimeType }) => {
@@ -656,7 +675,7 @@ export class EpisodePipeline {
       examples: await images(request.examples),
       exampleIdentity: identityOf(request.examples),
       request: { ...request, notes },
-      resume: { key: drawingKey(id), svg: new TextDecoder().decode(svg!), guess: drawing.check?.guess, defects: drawing.check?.defects ?? [], notes },
+      resume: { key: drawingKey(id), svg: new TextDecoder().decode(svg!), guess: drawing.check?.guess, defects: drawing.check?.defects ?? [], notes, limbs: drawing.check?.limbs ?? undefined },
     });
     return { character, characterId: request.characterId };
   }
@@ -1426,10 +1445,10 @@ export class EpisodePipeline {
       if (check.passed) {
         await putJson(this.deps.store, `${key}.json`, { ...meta, check, identity: meta.identity ?? identity });
         record(check);
-        this.log(msg("log.asset.fromLibraryChecked", { name: brief.name, score: scoreText(res) }));
+        this.log(msg("log.asset.fromLibraryChecked", { name: brief.name, score: scoreText(brief.kind, res) }));
         return ref;
       }
-      this.log(msg("log.asset.libraryFailed", { name: brief.name, score: scoreText(res) }));
+      this.log(msg("log.asset.libraryFailed", { name: brief.name, score: scoreText(brief.kind, res) }));
     }
 
     // Daha önce reddedilen en iyi deneme, bugünkü kurala göre geçiyorsa (ör. gerçeklik denetimi kapatıldı) para
@@ -1450,7 +1469,7 @@ export class EpisodePipeline {
       // Bu bölümde zaten reddedildi: her devamda, çökme sonrası yeniden başlatmada ve taslak düzeltmede yeniden çizmek
       // hiç yakınsamıyordu (31 Eki üretim verisi: tekrar çizimlerin %16'sı geçti, büyük bölümlerde Claude harcamasının
       // ~%40'ı). Yeni çizim insan kararıyla gelir: Stüdyo'da reddetmek (notlu ya da notsuz) yeni anahtara taze çizim açar.
-      this.log(msg("log.asset.previouslyRejected", { name: brief.name, score: scoreText({ scores, guess: previous.guess }) }));
+      this.log(msg("log.asset.previouslyRejected", { name: brief.name, score: scoreText(brief.kind, { scores, guess: previous.guess }) }));
       throw new AssetRejectedError(msg("err.asset.rejectedBefore", { name: brief.name }));
     }
 
@@ -1485,6 +1504,7 @@ export class EpisodePipeline {
     // Yeniden çizim önceki denemenin üzerinden yapılır ve önceki izleyici tahminleri birikir: yalnız son kusur listesiyle
     // baştan çizen tasarımcı gidip geliyordu (renk mavi → kırmızı → mavi; 31 Eki üretim verisi).
     let lastDrawing = brief.resume?.svg;
+    let rebuildLimbs = limbsFailed(brief.resume?.limbs);
     const seen: string[] = brief.resume?.guess ? [brief.resume.guess] : [];
     const recognized: number[] = [];
     for (let attempt = 1; attempt <= QUALITY_GATE.maxDraws; attempt++) {
@@ -1492,7 +1512,7 @@ export class EpisodePipeline {
       const lessons = topLessons(await loadLessons(this.deps.store), "designer");
       let out: VectorAssetOut;
       try {
-        out = await this.agent(state, stage, vectorDesigner({ ...brief, lessons, references, fix, plan, likeness, previous: lastDrawing }, state.style!, this.agentDepsFor(state)));
+        out = await this.agent(state, stage, vectorDesigner({ ...brief, lessons, references, fix, plan, likeness, previous: lastDrawing && unweldLimbs(lastDrawing), rebuildLimbs }, state.style!, this.agentDepsFor(state)));
       } catch (e) {
         // Tasarımcının kendi hatası (uzun SVG'de şema denemesi tükendi, tur sınırı) bir çizim hakkını yer; plan ve önceki
         // kapı çağrıları boşa gitmesin diye varlık hemen düşürülmez. Diğer hatalar (iptal vb.) yukarı çıkar.
@@ -1508,6 +1528,7 @@ export class EpisodePipeline {
         if (brief.kind === "character") {
           const missing = RIG.required.filter((id) => !svg.includes(`id="${id}"`));
           if (missing.length) throw new LocalizedError(msg("err.asset.rigMissing", { parts: missing.join(", ") }));
+          svg = weldLimbs(svg, lineStyleOf(state), RIG.pivots);
         }
       } catch (e) {
         lastError = e;
@@ -1518,7 +1539,7 @@ export class EpisodePipeline {
       const res = await this.gateCheck(state, stage, brief, svg, references, plan, likeness);
       const passed = gatePasses(brief.kind, res.scores);
       if (betterGate(brief.kind, res.scores, best?.res.scores)) best = { svg, out, res };
-      this.log(msg("log.asset.attempt", { name: brief.name, attempt, score: scoreText(res), mark: passed ? "✓" : "✗" }));
+      this.log(msg("log.asset.attempt", { name: brief.name, attempt, score: scoreText(brief.kind, res), mark: passed ? "✓" : "✗" }));
       if (passed) break;
       recognized.push(res.scores.recognizable);
       if (attempt < QUALITY_GATE.maxDraws && recognized.length >= 2 && recognized.slice(0, 2).every((s) => s <= QUALITY_GATE.hopelessAtMost)) {
@@ -1527,6 +1548,7 @@ export class EpisodePipeline {
       }
       seen.push(res.guess);
       lastDrawing = svg;
+      rebuildLimbs = limbsFailed(res.scores.limbs);
       fix = [
         ...(humanFix ? [humanFix] : []),
         `- Viewers who did not know the name saw: ${seen.map((g) => `"${g}"`).join(", then ")}. It must read clearly as: ${plan?.subject ?? brief.name}.`,
@@ -1542,8 +1564,8 @@ export class EpisodePipeline {
       await this.deps.store.put(rejectedKey, new TextEncoder().encode(best.svg), ref.mimeType);
       await putJson(this.deps.store, `${rejectedKey}.json`, { ...metaOf(best.out, brief.kind), identity, check: { ...check, rejectedKey } });
       record({ ...check, rejectedKey });
-      this.log(msg("log.asset.rejected", { name: brief.name, draws, score: scoreText(best.res), defects: best.res.defects.join("; ") }));
-      throw new AssetRejectedError(msg("err.asset.rejected", { name: brief.name, score: scoreText(best.res) }));
+      this.log(msg("log.asset.rejected", { name: brief.name, draws, score: scoreText(brief.kind, best.res), defects: best.res.defects.join("; ") }));
+      throw new AssetRejectedError(msg("err.asset.rejected", { name: brief.name, score: scoreText(brief.kind, best.res) }));
     }
 
     await this.deps.store.put(key, new TextEncoder().encode(best.svg), ref.mimeType);
@@ -1587,7 +1609,7 @@ export class EpisodePipeline {
           name: brief.name,
           title: candidate.source.title,
           license: String(candidate.source.license),
-          score: scoreText(res),
+          score: scoreText(brief.kind, res),
           mark: passed ? "✓" : "✗",
         }),
       );
@@ -2995,7 +3017,11 @@ export class EpisodePipeline {
         out = await this.agent(
           state,
           "keyframes",
-          vectorDesigner({ ...view.designer(frontMeta), lineStyle: lineStyleOf(state), front, references, fix, previous }, state.style!, this.agentDepsFor(state)),
+          vectorDesigner(
+            { ...view.designer(frontMeta), lineStyle: lineStyleOf(state), front: unweldLimbs(front), references, fix, previous: previous && unweldLimbs(previous), rebuildLimbs: limbsFailed(best?.res.scores.limbs) },
+            state.style!,
+            this.agentDepsFor(state),
+          ),
         );
       } catch (e) {
         // Tasarımcının kendi hatası bir çizim hakkı yer; iptal gibi diğer hatalar yukarı çıkar.
@@ -3009,6 +3035,7 @@ export class EpisodePipeline {
         // Arka plan sahnenin tamamıdır: zemini atılmaz.
         svg = kind === "background" ? clean : stripBackdrop(clean, svgSize(clean));
         view.validate?.(svg);
+        if (kind === "character") svg = weldLimbs(svg, lineStyleOf(state), RIG_SIDE.pivots, true);
       } catch (e) {
         fix = `- The SVG was invalid: ${trText(errorText(e))}`;
         this.log(msg("log.asset.invalidSvg", { name: view.name, attempt, error: errorText(e) }));
@@ -3017,7 +3044,7 @@ export class EpisodePipeline {
       const res = await this.gateCheck(state, "keyframes", brief, svg, references);
       const passed = gatePasses(kind, res.scores);
       if (betterGate(kind, res.scores, best?.res.scores)) best = { svg, res };
-      this.log(msg("log.asset.attempt", { name: view.name, attempt, score: scoreText(res), mark: passed ? "✓" : "✗" }));
+      this.log(msg("log.asset.attempt", { name: view.name, attempt, score: scoreText(kind, res), mark: passed ? "✓" : "✗" }));
       if (passed) break;
       previous = svg;
       fix = res.defects.map((d) => `- ${d}`).join("\n");
