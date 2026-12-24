@@ -55,6 +55,8 @@ export const GameAssetInput = z.object({
   styleLockId: z.string().min(1).optional(),
   customStyleId: z.string().min(1).optional(),
   styleDescription: z.string().trim().min(1).optional(),
+  /** Stil kilidinde paketin sahnesiz tarifi kullanılır. İş açılırken yazılır; eski işte yoktur, istemi aynı kalır. */
+  plainGround: z.boolean().optional(),
   count: z.number().int().min(1).max(30).default(1),
   maxCostMicroUsd: z.number().int().positive().optional(),
   providerId: z.string().optional(),

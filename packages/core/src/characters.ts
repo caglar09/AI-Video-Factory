@@ -177,6 +177,11 @@ export const CharacterWorkInput = z.object({
    * aynı kalır. Yoksa (eski iş) eski kural geçer. İş yazar.
    */
   artStyle: z.string().optional(),
+  /**
+   * İstemler tek karakteri düz zeminde ister ve paketin sahnesiz tarifini kullanır. İş açılırken yazılır; eski işte yoktur,
+   * istemi aynı kalır.
+   */
+  plainGround: z.boolean().optional(),
   /** Onaylı fotoğraf görünümü: ana resme karakterin çizimi de kimlik referansı gider. İş yazar. */
   drawingRef: z.boolean().optional(),
   tier: z.enum(["economy", "standard", "premium"]).default("economy"),

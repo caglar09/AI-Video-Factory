@@ -421,3 +421,56 @@ describe("StilSatiri kapak görünümü (proje paneli)", () => {
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });
+
+describe("karakter için stil seçimi", () => {
+  const open = (characterUse: "photo" | "drawing" | undefined, value: StylePick = NO_STYLE, locale: "tr" | "en" = "tr") =>
+    renderIn(<StilPenceresi open value={value} characterUse={characterUse} onPick={vi.fn()} onClose={vi.fn()} />, locale);
+  const weak = STYLE_PACKS.filter((p) => p.character.fit === "weak").map((p) => p.name.tr);
+  const tail = (count: number) => names().slice(-count).sort();
+
+  it("uyanlar gruplarında önde, uymayanlar en sonda Diğerleri'nde; hiçbiri gizlenmez", () => {
+    open("photo");
+    expect(cards()).toHaveLength(STYLE_PACKS.length);
+    expect(headings().at(-1)).toBe("Diğerleri");
+    expect(tail(weak.length)).toEqual([...weak].sort());
+    // Fotoğraf görünümünde gerçekçi paket kendi grubundadır.
+    expect(headings()).toContain("Gerçekçi");
+  });
+
+  it("çizgi çizimde gerçekçi paket de Diğerleri'ne geçer", () => {
+    open("drawing");
+    expect(headings()).not.toContain("Gerçekçi");
+    expect(tail(weak.length + 1)).toEqual([...weak, "Gerçekçi sinematik"].sort());
+  });
+
+  it("aramada ve grup süzgecinde de sona ayrılır; seçili zayıf stil işaretli kalır ve seçilebilir", () => {
+    const onPick = vi.fn();
+    renderIn(<StilPenceresi open value={{ stylePack: "pictogram" }} characterUse="photo" onPick={onPick} onClose={vi.fn()} />, "en");
+    expect(cards().filter((card) => card.getAttribute("aria-pressed") === "true").map((card) => card.textContent)).toEqual(["Pictogram"]);
+    fireEvent.click(screen.getByRole("button", { name: "Use this style" }));
+    expect(onPick).toHaveBeenCalledWith({ stylePack: "pictogram" });
+    search("pictogram");
+    expect(headings()).toEqual(["Others"]);
+    expect(names()).toEqual(["Pictogram"]);
+    search("");
+    filter("Line");
+    expect(headings()).toEqual(["Others"]);
+    expect(names().at(-1)).toBeTruthy();
+    expect(cards()).toHaveLength(STYLE_PACKS.filter((p) => p.group === "line").length);
+  });
+
+  it("ok tuşları Diğerleri bölümüne iner", () => {
+    open("photo");
+    const items = gridItems();
+    act(() => { items.at(-1 - weak.length)!.focus(); });
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(gridItems().at(-weak.length));
+  });
+
+  it("karakter dışındaki ekranlarda düzen aynıdır", () => {
+    open(undefined);
+    expect(headings()).not.toContain("Diğerleri");
+    const order = STYLE_GROUPS.flatMap((group) => STYLE_PACKS.filter((p) => p.group === group).map((p) => p.name.tr));
+    expect(names()).toEqual(order);
+  });
+});

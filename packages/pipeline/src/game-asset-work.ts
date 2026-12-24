@@ -40,7 +40,10 @@ export function GameAssetWorkModule(deps: { store: AssetStore; gateway: Pick<Med
       prompt: async (state) => {
         const input = inputOf(state);
         const custom = input.customStyleId ? await loadCustomStyle(deps.store, input.customStyleId) : undefined;
-        const style = input.customStyleId ? custom && customStylePrompt(custom.recipe) : input.styleLockId ? stylePackOf(input.styleLockId)?.promptPrefix : input.styleDescription;
+        // Yeni işte paketin sahne/zemin sözü, istemin istediği düz zeminle çelişmesin diye sahnesiz tarifle değişir.
+        const pack = stylePackOf(input.styleLockId);
+        const locked = (input.plainGround ? pack?.character.look : undefined) ?? pack?.promptPrefix;
+        const style = input.customStyleId ? custom && customStylePrompt(custom.recipe) : input.styleLockId ? locked : input.styleDescription;
         if (!style) throw new LocalizedError(msg("err.photo.stylePack"));
         state.input.resolvedPrompts = Array.from({ length: input.count }, (_, index) => `${style}\n${input.assetType}: ${input.names[index % input.names.length]}. ${input.description} ${input.variants[index % (input.variants.length || 1)] ?? ""}. Isolated on a solid ${input.backgroundColor} background.`);
       },

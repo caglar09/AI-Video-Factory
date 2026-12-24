@@ -219,7 +219,7 @@ function DrawDialog({ build, onClose }: { build: CharacterBuild; onClose: () => 
       <div role="group" aria-label={t("bank.add.pack")} className="flex flex-col gap-2">
         <span className="font-medium">{t("bank.add.pack")}</span>
         {/* Çizim yalnız hazır paketle yapılır: kendi stilin burada yok. */}
-        <StilSatiri value={{ stylePack: pack }} canCreate={false} onChange={(pick) => setPack(pick.stylePack)} />
+        <StilSatiri value={{ stylePack: pack }} canCreate={false} characterUse="drawing" onChange={(pick) => setPack(pick.stylePack)} />
       </div>
       {error && <p role="alert" className="text-kit-red">{error}</p>}
       <div className="flex justify-end gap-2">

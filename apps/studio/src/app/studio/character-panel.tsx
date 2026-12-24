@@ -301,6 +301,7 @@ export function CharacterPanel({ project, projects, customs, prefill, onPrefille
         onChange={(pick) => set({ style: pick.stylePack, customStyleId: pick.customStyleId ?? "" })}
         allowNone
         noneKind="none"
+        characterUse={values.drawn ? "drawing" : "photo"}
         hint={isProjectStyle(current, values.style, values.customStyleId) ? t("tools.style.fromProject") : undefined}
       />
 
