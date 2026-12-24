@@ -114,6 +114,22 @@ describe("Karakterler ekranı (05)", () => {
     expect(screen.getByRole("link", { name: new RegExp(tr("characters.lib.newCard")) }).getAttribute("href")).toBe("/?tool=character");
   });
 
+  it("geçemeyen çizimler ayrı sırada durur, kendi sayfasına gider ve adla aranır", () => {
+    const rejected = [{ id: "d1", name: "Evliya", href: "/characters/drawing/d1", picture: "/api/assets/d1.svg", reason: "Kollar" }];
+    renderIn(<CharactersView characters={[]} rejected={rejected} />);
+    const section = document.querySelector("[data-part=reddedilen-cizimler]")!;
+    expect(section.querySelector("h2")!.textContent).toBe(tr("characters.lib.rejected", { n: "1" }));
+    expect(section.querySelector("a")!.getAttribute("href")).toBe("/characters/drawing/d1");
+    expect(section.textContent).toContain("Kollar");
+    const search = screen.getByRole("searchbox", { name: tr("characters.lib.search") });
+    fireEvent.change(search, { target: { value: " evl " } });
+    expect(document.querySelector("[data-part=reddedilen-cizimler]")).toBeTruthy();
+    expect(screen.queryByText(tr("characters.lib.noMatch"))).toBeNull();
+    fireEvent.change(search, { target: { value: "yok" } });
+    expect(document.querySelector("[data-part=reddedilen-cizimler]")).toBeNull();
+    expect(screen.getByText(tr("characters.lib.noMatch"))).toBeTruthy();
+  });
+
   it("İngilizcede süzgeç sözcükleri ve metinler İngilizce; boş kütüphanede yalnız yeni karakter kartı", () => {
     const view = renderIn(<CharactersView characters={[entry("Mira", { photo: "ready", usable: true }), entry("John", { vector: "ready", videoId: "v1" })]} />, "en");
     fireEvent.change(screen.getByRole("searchbox", { name: en("characters.lib.search") }), { target: { value: "drawn" } });

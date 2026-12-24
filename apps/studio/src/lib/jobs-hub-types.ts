@@ -29,7 +29,7 @@ export interface HubItem {
   failureButton?: string;
   /** Servis tarifi reddetti: düğme tarifin değiştiği ekrana götürür. */
   failureRecipe?: boolean;
-  /** Yarım kalan oyun varlığı öğeleri var: yeniden deneme iş sayfasında, öğe seçerek yapılır. */
+  /** Yeniden deneme iş sayfasında yapılır: oyun varlığında öğe seçilir, hakkı dolan fotoğrafta ücretli yeni çizim. */
   itemRetry?: boolean;
   projectIds?: string[];
   title: string;

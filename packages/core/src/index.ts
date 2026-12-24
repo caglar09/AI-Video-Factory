@@ -18,6 +18,7 @@ export * from "./geo.ts";
 export * from "./cost.ts";
 export * from "./rules.ts";
 export * from "./vector.ts";
+export * from "./limbs.ts";
 export * from "./effects.ts";
 export * from "./motion-film.ts";
 export * from "./figure.ts";

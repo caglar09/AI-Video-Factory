@@ -128,6 +128,16 @@ describe("İşler", () => {
     expect(screen.queryByRole("button", { name: tr("job-failure.button.model") })).toBeNull();
   });
 
+  it("çizim hakkı dolan fotoğraf iş sayfasından sürer; aynı hatayı verecek model seçimi çıkmaz", async () => {
+    const photo = item("shot", { status: "error", cardState: "error", stage: "generate", itemRetry: true });
+    const failed = { id: "a", at: "2026-12-22T09:00:00.000Z", stage: "generate", durationMs: 1, outcome: "failed", capability: "t2i", providerId: "demo" };
+    vi.stubGlobal("fetch", serve([photo], (url) => (url.startsWith("/api/jobs/logs") ? json({ attempts: [failed], activity: [] }) : undefined)));
+    renderIn(<JobsView />);
+    await screen.findByRole("table");
+    expect(screen.getByRole("link", { name: tr("job-failure.button.retry") }).getAttribute("href")).toBe(photo.href);
+    expect(screen.queryByRole("button", { name: tr("job-failure.button.model") })).toBeNull();
+  });
+
   it("içerik reddinde tarif düğmesi fotoğrafta forma, videoda videonun ekranına gider", async () => {
     const recipe = { status: "error", cardState: "error", stage: "generate", failureAction: "other-model", failureButton: tr("job-failure.button.recipe"), failureRecipe: true } as const;
     const list = [item("shot", recipe), item("vid", { ...recipe, kind: "video", stage: "keyframes", episodeId: "e2", href: "/videos/e2" })];

@@ -2,7 +2,7 @@ import { billingOfAdapter, priceKnown } from "@ys/media-gateway";
 import { claudeCatalogModels } from "./refresh-models.ts";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
-import {
+import { BANK_NOTE_MAX,
   type Billing,
   acpAllowed,
   AGENT_ROLES,
@@ -140,7 +140,10 @@ export async function startBankDrawingFix(
   if (await liveLock(deps.store, CHARACTER_BANK_ID).catch(() => undefined)) {
     throw Object.assign(new LocalizedError(msg("api.busy")), { ysHttpStatus: 409 });
   }
-  const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "";
+  const note = typeof body.note === "string" ? body.note.trim() : "";
+  if (note.length > BANK_NOTE_MAX) {
+    throw Object.assign(new LocalizedError(msg("err.bank.noteTooLong", { length: note.length, max: BANK_NOTE_MAX })), { ysHttpStatus: 400 });
+  }
   // `--note=` biçimi: "-" ile başlayan not seçenek sanılmasın.
   return deps.startJob(CHARACTER_BANK_ID, "job.bankFix", ["bank", "fix", id, ...(note ? [`--note=${note}`] : [])]);
 }

@@ -4,7 +4,7 @@ import { CHARACTER_BANK_ID } from "@ys/pipeline/light";
 import { lastChild, resetStudio, spawn } from "./fakes.ts";
 
 vi.mock("server-only", () => ({}));
-vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ locale: "tr" }) }));
+vi.mock("../../src/lib/locale", () => ({ getI18n: async () => ({ locale: "tr" }), getLocale: async () => "tr" }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NOT_FOUND");
@@ -33,6 +33,8 @@ const { bankJobHref } = await import("../../src/lib/bank-job-link.ts");
 const { translator } = await import("../../src/lib/i18n.ts");
 const { loadStudioFeed } = await import("../../src/lib/studio-feed.ts");
 const DrawingPage = (await import("../../src/app/characters/drawing/[drawingId]/page.tsx")).default;
+const logsRoute = await import("../../src/app/api/jobs/logs/route.ts");
+const CharactersPage = (await import("../../src/app/characters/page.tsx")).default;
 
 const DIR = "library/vector/character/";
 const hex = (c: string) => c.repeat(32);
@@ -202,6 +204,68 @@ describe("reddedilen karakter çizimi", () => {
     });
     await expect(hub()).resolves.toEqual(expect.any(Array));
     list.mockRestore();
+  });
+
+  it("reddedilen çizimin logu puanları ve kusurları yazar; iş çıktısı yoksa bunu söyler", async () => {
+    await drawing(hex("a"), "Evliya", saved("2026-12-24T10:00:00.000Z"));
+    await drawing(hex("b"), "Eski");
+    const items = await hub();
+    const line = (id: string) => items.find((item) => item.id === `drawing-${id}`)!.activity.map(({ msg }) => msg);
+    expect(line(hex("a"))).toEqual([
+      t("jobs.hub.drawing.gone"),
+      expect.stringContaining(t("drawing.score.value", { score: 5, min: 7 })),
+      t("jobs.hub.drawing.defect", { defect: "arms" }),
+    ]);
+    expect(line(hex("b"))).toEqual([t("jobs.hub.drawing.gone"), t("jobs.hub.drawing.legacy")]);
+  });
+
+  it("başarısız işin çıktısı ürettiği çizimin logunda durur; servis gövdesi atılır", async () => {
+    server.startJob(CHARACTER_BANK_ID, "job.bankAdd", []);
+    lastChild().stdout!.emit("data", Buffer.from('istek reddedildi HTTP 400 {"error":{"message":"gizli istem"}}\n'));
+    vi.setSystemTime(NOW + 1000);
+    await drawing(hex("a"), "Evliya", saved(new Date(Date.now()).toISOString()));
+    vi.setSystemTime(NOW + 2000);
+    lastChild().emit("close", 1);
+    const lines = (await hub()).find((item) => item.id === `drawing-${hex("a")}`)!.activity.map(({ msg }) => msg);
+    expect(lines[0]).toBe("istek reddedildi HTTP 400 …");
+    expect(lines.join("\n")).not.toContain("gizli istem");
+    expect(lines).not.toContain(t("jobs.hub.drawing.gone"));
+  });
+
+  it("süren çizim kartı yeni karakterin adını taşır", async () => {
+    server.startJob(CHARACTER_BANK_ID, "job.bankAdd", ["bank", "add", "--name", "Mina", "--desc", "Mavi ceket", "--pack", "flat-explainer", "--line", "flat", "--role", "sunucu"]);
+    expect((await hub()).find((item) => item.id === CHARACTER_BANK_ID)).toMatchObject({ title: "Mina" });
+  });
+
+  it("çizim kartının logu 404 vermez; indirilir, hata süzgeci çalışır, silinmiş kart 404", async () => {
+    await drawing(hex("a"), "Evliya", saved("2026-12-24T10:00:00.000Z"));
+    hubLib.resetJobsHubCache();
+    const get = (query: string) => logsRoute.GET(new Request(`http://localhost:3100/api/jobs/logs${query}`, { headers: { "accept-language": "tr" } }));
+    const all = await (await get(`?job=drawing-${hex("a")}`)).json();
+    expect(all).toMatchObject({ id: `drawing-${hex("a")}`, attempts: null });
+    expect(all.activity).toHaveLength(3);
+    const errors = await (await get(`?job=drawing-${hex("a")}&errors=1`)).json();
+    expect(errors.activity.map(({ level }: { level: string }) => level)).not.toContain("info");
+    const file = await get(`?job=drawing-${hex("a")}&download=1&tz=UTC`);
+    expect(file.headers.get("content-disposition")).toContain(`filename="job-drawing-${hex("a")}.log"`);
+    expect(await file.text()).toContain("arms");
+    expect((await get(`?job=drawing-${hex("9")}`)).status).toBe(404);
+  });
+
+  it("Karakterler sayfası geçemeyen çizimleri ayrı verir; depo okunamazsa boş", async () => {
+    await drawing(hex("a"), "Evliya", saved("2026-12-24T10:00:00.000Z"));
+    const page = () => CharactersPage({ searchParams: Promise.resolve({}) }) as Promise<{ props: { rejected: object[] } }>;
+    expect((await page()).props.rejected).toEqual([
+      { id: hex("a"), name: "Evliya", href: `/characters/drawing/${hex("a")}`, picture: expect.stringContaining(".rejected.svg"), reason: t("drawing.hub.reasons", { reasons: t("drawing.reason.limbs") }) },
+    ]);
+    // İsteği olmayan eski kayıtta dosya zamanı sorulur; depo orada hata verirse liste boş kalır, sayfa açılır.
+    await drawing(hex("b"), "Eski");
+    const modified = server.store().modifiedAt;
+    server.store().modifiedAt = async () => {
+      throw new Error("unreadable");
+    };
+    expect((await page()).props.rejected).toEqual([]);
+    server.store().modifiedAt = modified;
   });
 
   it("bağlantı: düzeltme işi çizimin sayfasına gider", () => {

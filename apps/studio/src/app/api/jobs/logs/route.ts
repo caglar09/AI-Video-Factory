@@ -1,9 +1,10 @@
 import { msg, safeErrorText } from "@ys/core";
-import { jobLog, jobLogs } from "@ys/pipeline/light";
+import { jobLog, jobLogs, safeLogActivity } from "@ys/pipeline/light";
 import { apiError } from "../../../../lib/api";
 import { translator } from "../../../../lib/i18n";
 import { allLogsText, jobLogLines, safeTimeZone } from "../../../../lib/job-log-text";
 import { allLogs, type AllLogItem } from "../../../../lib/job-logs";
+import { isDrawingJob, scanJobsCached } from "../../../../lib/jobs-hub";
 import { getI18n } from "../../../../lib/locale";
 import { getJob, store } from "../../../../lib/server";
 
@@ -46,6 +47,15 @@ export async function GET(req: Request) {
     if (!job && params.get("view") === "all") {
       const { locale } = await getI18n();
       return Response.json(await allLogs(locale, { cursor, limit, errors }), { headers: HEADERS });
+    }
+    // Karakter bankasına çizim ve reddedilen çizim iş kaydı tutmaz: log İşler listesindeki karttan gelir (404 değil).
+    if (job && isDrawingJob(job)) {
+      const { locale } = await getI18n();
+      const item = (await scanJobsCached(locale)).items.find((entry) => entry.id === job);
+      if (!item) return apiError(req, msg("err.work.recordMissing"), 404);
+      const result = { id: item.id, attempts: null, activity: safeLogActivity(item.activity, errors) };
+      if (download) return textFile(jobLogLines(translator(locale), locale, result, { errors, timeZone }).join("\n"), `job-${item.id}`);
+      return Response.json(result, { headers: HEADERS });
     }
     const storage = store();
     const possibleId = job?.replace(/-[0-9a-f]{8}$/, "");

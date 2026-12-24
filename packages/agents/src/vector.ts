@@ -35,12 +35,33 @@ const pivotList = (table: Record<string, readonly [number, number]>) =>
     .join("\n");
 const pivots = pivotList(RIG.pivots);
 
+/**
+ * Kol ve bacak kuralları (24 Ara): her parçaya kendi konturu, omza daire ve sabit kalınlık isteyen eski kurallar
+ * boru gibi üst üste dizilmiş kollar, eldiven eller ve dar paça çiziyordu (bir karakter 9 denemede 5/10). Kontur koddan
+ * gelir (`weldLimbs`), örnek çizim eklemin, elin ve bol giysinin nasıl kurulduğunu gösterir.
+ */
+const limbRules = (outlined: boolean): string => `Arms and legs (they bend at elbows and knees in every gesture, so each limb must read as ONE continuous sleeve or trouser leg, not as stacked tubes):
+- The big shapes of arm-l/r, forearm-l/r, leg-l/r and shin-l/r are FILL ONLY: no stroke on them, whatever the line style says.${outlined ? " Code draws one outline around each whole limb." : ""} Never draw a line, ring, band, ball, circle cap or shading edge at the shoulder, elbow or knee.
+- Each segment ends in a round end centred on its joint (radius = half the limb's width there) and the next segment starts with the same round end, so both have the same width at the joint. Draw the upper segment first, then the lower group on top of it (forearm over upper arm, shin over thigh).
+- One colour along a whole sleeve or trouser leg: no highlight or shadow shape on one segment that stops at a joint.
+- Widths: bare-body minimum for the upper arm ~40 px at the shoulder, ~30 at the elbow, ~22 at the wrist; legs ~48 at the hip, ~36 at the knee, ~28 at the ankle. Sleeves and trouser legs take the shape of the real garment: a tight sleeve tapers from shoulder to wrist; a wide robe or coat sleeve keeps growing toward the cuff (up to ~56 px); baggy trousers bulge out to ~56 px and gather at the ankle. The left leg stays left of x = 200 and the right leg right of it (each swings alone).
+- A long coat, robe or dress ends at y ≤ 600, just above the knee, so the legs read and can walk.
+- Never draw a seam, fold or edge line over the shoulder or inside the upper arm: the code outline already separates the arm from the chest.
+Hands (inside hand-l/r, outlined, ~1.2× real size): centred on the cuff (same middle x as the wrist), palm towards the thigh, a plump thumb standing apart on the inner side (towards the body centre) and rounded finger tips with short lines between them. Not a mitten blob and not thin sticks. Cuffs, gloves and shoes are separate shapes with their own outline.
+Worked example of the construction, LEFT (screen-left) arm and leg. Mirror it (x → 400 − x) for the right side and change colours, widths, garment and ornaments to fit this character. It shows a tight sleeve and narrow trousers: keep its round joint ends, but shape your own outlines for this costume instead of reusing its path data or colours:
+<g id="arm-l"><path fill="#2e6b4f" d="M119,310 C119,294 128,282 141,279 C153,282 162,292 163,308 C162,340 158,374 156,400 C156,409 149,416 140,416 C131,416 124,409 124,400 C121,370 119,340 119,310 Z"/>
+<g id="forearm-l"><g id="hand-l"><path fill="#e8c9a0" stroke="#1d1a24" stroke-width="3" d="M130,484 L150,484 C152,492 156,497 160,502 C165,508 170,516 166,521 C162,525 157,520 154,514 L154,537 C154,548 147,551 143,546 C139,553 131,551 130,544 C126,542 125,536 125,528 C125,510 126,496 130,484 Z"/><path fill="none" stroke="#b88f68" stroke-width="2" d="M143,546 L143,531 M134,547 L134,532 M154,514 C153,508 151,504 148,501"/></g>
+<path fill="#2e6b4f" d="M124,400 C124,391 131,384 140,384 C149,384 156,391 156,400 C158,424 155,454 151,488 L129,488 C125,454 122,424 124,400 Z"/><path fill="#d4a637" stroke="#1d1a24" stroke-width="3" d="M127,476 L153,476 L152,489 L128,489 Z"/></g></g>
+<g id="leg-l"><path fill="#6b3a6b" d="M151,520 C151,507 199,507 199,520 C200,562 198,600 193,630 C193,641 185,648 175,648 C165,648 157,641 157,630 C152,600 150,562 151,520 Z"/>
+<g id="shin-l"><path fill="#6b3a6b" d="M157,630 C157,619 165,612 175,612 C185,612 193,619 193,630 C200,656 198,690 188,722 L162,722 C152,690 150,656 157,630 Z"/><path fill="#7a4a2a" stroke="#1d1a24" stroke-width="3" d="M160,720 L190,720 L191,742 C191,748 186,750 178,750 L152,750 C142,750 139,742 147,737 C153,734 157,732 160,728 Z"/></g></g>`;
+
 /** Yan görünüş: aynı karakterin sağa bakan ikinci çizimi (yürürken kullanılır). */
 const SIDE_CANVAS = `Canvas: viewBox="0 0 ${RIG_SIDE.width} ${RIG_SIDE.height}", the SAME character in a strict SIDE VIEW (profile) FACING RIGHT, standing, feet at y≈750, body centred on x=200. Same height, proportions, outfit, colours and line style as the front view.
 The character is a puppet that code animates (walking). Use EXACTLY these group ids; each part rotates around the given point, so draw it in rest pose (arms hanging straight down beside the body, legs straight and together):
 ${pivotList(RIG_SIDE.pivots)}
 "-l" is the FAR side (partly hidden behind the body), "-r" the NEAR side (towards the camera). Nesting (required): <g id="leg-l"> contains <g id="shin-l"> (lower leg + shoe pointing right); same for leg-r/shin-r. <g id="arm-l"> contains the upper arm and <g id="forearm-l">; <g id="forearm-l"> contains the forearm and <g id="hand-l"> (the hand alone, wrist at the hand pivot); same for arm-r/forearm-r/hand-r. <g id="head"> contains neck, profile face (nose pointing right), hair, ear, <g id="brows">, <g id="eyes"> (one eye) and <g id="mouth">.
-Draw order: arm-l, leg-l, body, leg-r, head, arm-r (far limbs behind the body, near limbs in front). Make far limbs one shade darker. Every part overlaps its neighbour by ~15 px at the joint (round caps) so swinging never opens a gap.
+Draw order: arm-l, leg-l, body, leg-r, head, arm-r (far limbs behind the body, near limbs in front). Make far limbs one shade darker. Every part overlaps its neighbour by ~15 px at the joint so swinging never opens a gap.
+Arms and legs bend in every gesture and step: their big shapes are FILL ONLY (no stroke, whatever the line style says; code draws one outline around each whole limb), each segment ends in a round end centred on its joint with the same width as the next one, with no line, ring, band or shading edge at elbow or knee. Keep the widths of the garment in the front view.
 Anatomy: shoulder joint at (200, 300), hip at (200, 520), knee at (200, 630), ankle y≈735; arms reach mid-thigh. realHeight is the person's height (same as the front view).`;
 
 const SVG_RULES = `SVG rules:
@@ -77,6 +98,8 @@ export interface VectorAssetBrief {
   fix?: string;
   /** Düzeltilecek önceki deneme (temizlenmiş SVG): yeniden çizim baştan değil, bunun üzerinden yapılır. */
   previous?: string;
+  /** Önceki deneme uzuvdan kaldı: kol ve bacaklar onarılmaz, baştan çizilir (yamalanan borular hep boru kalıyordu). */
+  rebuildLimbs?: boolean;
   /** Çizimden önce hazırlanan plan (assetPlanner); tarifle çeliştiği yerde plan geçerlidir. */
   plan?: AssetPlan;
   /** Gerçek kişinin referanslarından ölçülen benzerlik kaydı (likenessAnalyst). */
@@ -213,6 +236,7 @@ export function vectorDesigner(
 ): Promise<AgentResult<VectorAssetOut>> {
   const side = brief.kind === "character" && brief.view === "side";
   const reverse = brief.kind === "background" && brief.view === "reverse";
+  const outlined = (brief.lineStyle ?? "outline") !== "flat";
   const canvas = side
     ? SIDE_CANVAS
     : brief.kind === "character"
@@ -220,12 +244,12 @@ export function vectorDesigner(
 The character is a puppet that code animates. Use EXACTLY these group ids; each part rotates around the given point, so draw it in rest pose (arms hanging straight down, legs straight):
 ${pivots}
 Nesting (required): <g id="leg-l"> contains <g id="shin-l"> (lower leg + shoe); same for leg-r/shin-r. <g id="arm-l"> contains the upper arm and <g id="forearm-l">; <g id="forearm-l"> contains the forearm and <g id="hand-l"> (the hand alone, wrist at the hand pivot); same for arm-r/forearm-r/hand-r. <g id="head"> contains neck, face, hair, ears, <g id="brows">, <g id="eyes"> and <g id="mouth">.
-Draw order: leg-l, leg-r, body, arm-l, arm-r, head. Every part must overlap its neighbour by ~15 px at the joint (round caps at shoulders, elbows, hips and knees) so rotation never opens a gap.
+Draw order: leg-l, leg-r, body, arm-l, arm-r, head. Parts overlap their neighbour by ~15 px at the joint so rotation never opens a gap.
 Anatomy: shoulders at y≈300, hips y≈520, knees y≈630, ankles y≈735; arms reach mid-thigh; a short neck (about 35 px) sitting in the collar; feet point slightly outward.
-Body shapes (the puppet must not look like boards and tubes): the torso has sloping shoulders, a chest and a waist, never a plain rectangle. Each upper arm starts with a rounded shoulder cap (a circle of radius ~22 centred on the shoulder pivot, drawn in the sleeve colour) that overlaps the torso, so the arm reads as attached when it swings. Limbs taper: upper arm ~40 px wide at the shoulder narrowing to ~30 at the elbow, forearm ~30 narrowing to ~24 at the wrist; legs ~48 at the hip narrowing to ~34 at the ankle; sleeves and trousers have a cuff or fold line. Elbow and knee ends of each segment are rounded and the next segment starts under them.
-Hands: a readable hand (~1.2× real size), palm towards the thigh, fingers grouped with a separate thumb on the front side, in skin colour with an outline; not a mitten blob or a stick end.
+Body: the torso has sloping shoulders, a chest and a waist, never a plain rectangle. Its shoulders slope from the neck down to about (138, 281) and (262, 281), where the upper arms grow out of them.
+${limbRules(outlined)}
 Limbs move in every gesture, so keep them clean: no stains, dirt, grease, bruises, patches or dark marks on the arms, forearms, hands or legs (they read as wounds when the arm swings); show a dirty job with a few small marks on the apron or clothes instead. Rolled-up sleeves are a thin fold line on the upper arm, not a thick band at the elbow; the bare forearm continues the arm's taper in skin colour, never a separate tube.
-Quality: a distinctive silhouette and outfit that tells who they are; 2–3 tone shading (a darker shape on the shadow side of face, clothes and limbs); expressive face with brows, eyes with highlights, nose and mouth. realHeight is the person's height (adults 1.6–1.9).`
+Quality: a distinctive silhouette and outfit that tells who they are; shading on the face and body as the art style asks (none in a flat style), never as bands on arms and legs; expressive face with brows, eyes with highlights, nose and mouth. realHeight is the person's height (adults 1.6–1.9).`
       : brief.kind === "background"
         ? `Canvas: viewBox="0 0 1920 1080". The EMPTY SHELL of the place, seen straight on: back wall (or sky/landscape outdoors), windows, doors, things hanging on the wall, and the floor plane. NO furniture, people, desks, tables, chairs or machines standing on the floor — those are separate props placed by code, otherwise characters end up standing on them.
 The wall meets the floor along a horizontal line at floorY (between 620 and 760, return it). Below floorY there is only plain floor (2 tones at most).
@@ -273,7 +297,11 @@ ${brief.description}${brief.plan ? `\n\n${planBlock(brief.plan)}` : ""}${brief.l
           : ""
       }${brief.fix ? `\n\nA quality reviewer rejected your previous drawing. Fix these problems:\n${brief.fix}` : ""}${
         brief.previous
-          ? `\n\nYour previous drawing is below. EDIT it instead of starting over: keep everything the reviewer did not criticise (layout, palette, proportions, ids) and change only what fixes the problems above.\n<previous_svg>\n${brief.previous}\n</previous_svg>`
+          ? `\n\nYour previous drawing is below. EDIT it instead of starting over: keep everything the reviewer did not criticise (layout, palette, proportions, ids) and change only what fixes the problems above.${
+              brief.rebuildLimbs
+                ? "\nEXCEPT the arms and legs, which failed: do not patch them. Delete everything inside arm-l, arm-r, leg-l and leg-r and draw those groups again from scratch as the arm and leg rules and the worked example describe, keeping only their garments and colours; reshape the torso's shoulders so the new arms join it."
+                : ""
+            }\n<previous_svg>\n${brief.previous}\n</previous_svg>`
           : ""
       }`,
       images: brief.examples?.length ? [...(brief.references ?? []), ...brief.examples] : brief.references,

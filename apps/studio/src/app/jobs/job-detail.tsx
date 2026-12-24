@@ -99,14 +99,15 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
 
   const card = cardOf(item);
   // Banka çizimi deneme kaydı tutmaz: kaydın olmaması "eski sürümde yapıldı" demek değildir.
-  const unrecorded = item.status === "running" || (item.kind === "character" && !item.projectId);
+  const drawingJob = item.kind === "character" && !item.projectId;
+  const unrecorded = item.status === "running" || drawingJob;
   const localizedFailure = item.failureByLocale?.[locale];
   // Seçili dilin kaydı varsa ayrıntısı da oradandır; yoksa öteki dilin ayrıntısı gösterilmez.
   const failureDetail = localizedFailure ? localizedFailure.detail : item.failureDetail;
   const broken = card === "error" || card === "stopped";
   // Karakter bankasına çizimin iş kaydı yoktur; videosu silinmiş iş de sürdürülemez.
   const resumable = broken && item.draftReason !== "videoMissing" && (item.kind === "video" ? Boolean(item.episodeId) : Boolean(item.projectId));
-  const target = resumable ? retryTarget(item, log?.attempts ?? null) : undefined;
+  const target = resumable && !item.itemRetry ? retryTarget(item, log?.attempts ?? null) : undefined;
   const failed = currentFailure(item, log?.attempts ?? null);
 
   const resume = async (choice: ModelChoice = {}) => {
@@ -157,7 +158,7 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
             <h2 className="text-[22px]/8 font-semibold tracking-[-.02em] [overflow-wrap:anywhere]">{item.title}</h2>
             <p className={`text-kit ${TONE[card]}`}>{statusText(item, t, locale)}</p>
           </div>
-          {/* Yarım kalmış oyun varlığı öğeleri yalnız tek tek seçilerek yeniden denenir; seçim iş sayfasında yapılır. */}
+          {/* Oyun varlığı öğesi seçimi ve hakkı dolan fotoğrafın ücretli yeni çizimi iş sayfasında yapılır. */}
           {resumable && (item.itemRetry
             ? <Dugme look="primary" size={48} href={item.href}>{retryLabel}</Dugme>
             : <Dugme look="primary" size={48} busy={busy} onClick={() => void resume()}>{retryLabel}</Dugme>)}
@@ -180,9 +181,9 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
       {logFailed && <p role="alert" className="text-kit text-kit-red">{t("jobs.view.logsFailed")}</p>}
       {!log && !logFailed && <p role="status" className="text-kit text-kit-soft">{t("common.loading")}</p>}
       {log && <>
-        <Kutu title={t("jobs.view.attempts")}><AttemptTable attempts={log.attempts} activity={log.activity} running={unrecorded} /></Kutu>
+        {!drawingJob && <Kutu title={t("jobs.view.attempts")}><AttemptTable attempts={log.attempts} activity={log.activity} running={unrecorded} /></Kutu>}
         <Kutu title={t("job-failure.attempts.log")} tools={<LogFilter errors={errorsOnly} onChange={setErrorsOnly} />}>
-          <TechnicalLog attempts={log.attempts} activity={log.activity} onlyErrors={errorsOnly} running={unrecorded} downloadHref={item.projectId || item.episodeId ? `/api/jobs/logs?${query}&download=1` : undefined} />
+          <TechnicalLog attempts={log.attempts} activity={log.activity} onlyErrors={errorsOnly} running={unrecorded} downloadHref={item.projectId || item.episodeId || drawingJob ? `/api/jobs/logs?${query}&download=1` : undefined} />
         </Kutu>
       </>}
       {deletable && (asking

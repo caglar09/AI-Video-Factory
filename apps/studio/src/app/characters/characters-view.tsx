@@ -24,11 +24,44 @@ function People() {
   );
 }
 
+export interface RejectedEntry {
+  id: string;
+  name: string;
+  href: string;
+  picture: string;
+  reason: string;
+}
+
+/** Kalite kontrolünden geçemeyen çizimler: küçük bir sıra; dokununca çizimin sayfası açılır. */
+function Rejected({ entries }: { entries: readonly RejectedEntry[] }) {
+  const { t } = useI18n();
+  if (!entries.length) return null;
+  return (
+    <section data-part="reddedilen-cizimler" aria-labelledby="rejected-drawings" className="flex flex-col gap-2">
+      <h2 id="rejected-drawings" className="text-[15px]/[22px] font-semibold">{t("characters.lib.rejected", { n: String(entries.length) })}</h2>
+      <ul className="flex gap-3 overflow-x-auto pb-1">
+        {entries.map((entry) => (
+          <li key={entry.id} className="flex-none">
+            <Link href={entry.href} className="kit-focus flex w-[280px] items-center gap-3 rounded-2xl border border-kit-line bg-kit-card p-2.5">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={entry.picture} alt="" className="size-14 flex-none rounded-lg bg-white object-contain" />
+              <span className="min-w-0">
+                <span className="block truncate font-medium" title={entry.name}>{entry.name}</span>
+                <span className="line-clamp-2 text-kit-small text-kit-soft">{entry.reason}</span>
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /**
  * Karakterler ekranı (05): yalnız kütüphane. Arama, "Yeni karakter" ve her karakter için tek kart; son kart yeni karakter kurar.
  * Oluşturma formları bu sayfada değildir: kurma akışı `newCharacterHref` ile araç ekranında açılır.
  */
-export function CharactersView({ characters }: { characters: readonly CharacterEntry[] }) {
+export function CharactersView({ characters, rejected = [] }: { characters: readonly CharacterEntry[]; rejected?: readonly RejectedEntry[] }) {
   const { t, locale } = useI18n();
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -36,6 +69,7 @@ export function CharactersView({ characters }: { characters: readonly CharacterE
   const lock = useRef(false);
   const [toast, setToast] = useState<{ text: string; id: number }>();
   const shown = useMemo(() => characters.filter((entry) => matchesQuery(entry, query, t, locale)), [characters, query, t, locale]);
+  const shownRejected = rejected.filter((entry) => entry.name.toLocaleLowerCase(locale).includes(query.trim().toLocaleLowerCase(locale)));
 
   // "Devam et": yarım kalan işi aynı girdiyle sürdürür; tıklama başına tek istek.
   async function resume(entry: CharacterEntry) {
@@ -71,7 +105,8 @@ export function CharactersView({ characters }: { characters: readonly CharacterE
         </div>
         <Dugme look="primary" href={newCharacterHref()} part="yeni-karakter">{t("characters.lib.new")}</Dugme>
       </div>
-      {query.trim() && !shown.length && <BosDurum text={t("characters.lib.noMatch")} />}
+      <Rejected entries={shownRejected} />
+      {query.trim() && !shown.length && !shownRejected.length && <BosDurum text={t("characters.lib.noMatch")} />}
       {!characters.length && <p className="text-kit-soft">{t("characters.lib.empty")}</p>}
       <div data-part="karakter-kartlari" className="grid grid-cols-[repeat(auto-fill,minmax(270px,1fr))] gap-[18px]">
         {shown.map((entry) => <CharacterCard key={entry.id} entry={entry} busy={busy === entry.id} onResume={(item) => void resume(item)} />)}

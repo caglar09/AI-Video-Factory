@@ -263,6 +263,7 @@ describe("@ys/pipeline/service Phase 3+4 Studio and MCP services", () => {
     expect(startJob).toHaveBeenLastCalledWith("character-bank", "job.bankFix", ["bank", "fix", id, "--note=-kollar"]);
     await startBankDrawingFix({ store, startJob }, { id, note: 5 });
     expect(startJob).toHaveBeenLastCalledWith("character-bank", "job.bankFix", ["bank", "fix", id]);
+    await expect(startBankDrawingFix({ store, startJob }, { id, note: "x".repeat(2001) })).rejects.toMatchObject({ ysHttpStatus: 400, message: "Not çok uzun: 2001 karakter. En fazla 2000 karakter yazılabilir." });
     await expect(startBankDrawingFix({ store, startJob }, {})).rejects.toMatchObject({ ysHttpStatus: 404 });
     const release = await acquireLock(store, "character-bank");
     await expect(startBankDrawingFix({ store, startJob }, { id })).rejects.toMatchObject({ ysHttpStatus: 409 });

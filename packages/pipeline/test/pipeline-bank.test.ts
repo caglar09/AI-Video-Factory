@@ -281,6 +281,30 @@ describe("karakter bankası: örnek fotoğraflar, reddedilen çizim ve notla dü
     await expect(h.pipeline.fixBankDrawing(id)).rejects.toThrow("Bu çizim zaten karakter bankasında.");
   });
 
+  it("uzuvdan kalan çizimde kol ve bacaklar baştan istenir, kontur koddan gelir ve uzun not kesilmeden reddedilir", async () => {
+    const h = harness();
+    const limb = (side: string) => `<g id="arm-${side}"><path d="M1,1L2,2Z" fill="#c33"/><g id="forearm-${side}"><path d="M1,1L2,2Z" fill="#c33"/></g></g>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 760">${["leg-l", "leg-r", "body", "head"].map((id) => `<g id="${id}"><path d="M0,0Z" fill="#333"/></g>`).join("")}${limb("l")}${limb("r")}</svg>`;
+    stub(9);
+    onAgent("vectorDesigner", () => ({ svg, realHeight: 1.75, grounded: true }));
+    onAgent("assetGate", () => ({ recognizable: 9, fidelity: 9, limbs: 5, defects: ["tube arms"] }));
+    await expect(h.pipeline.createBankCharacter({ ...base, pack: "ottoman-miniature" })).rejects.toThrow("uzuvlar 5/10; uzuvlar eşiğin altında (en az 7)");
+    const briefs = () => callsOf("vectorDesigner").map((call) => call.args[0] as { previous?: string; rebuildLimbs?: boolean });
+    expect(briefs().map((brief) => brief.rebuildLimbs)).toEqual([false, true, true]);
+    // Tasarımcı kodun eklediği kontur kopyalarını görmez; saklanan çizimde kopya vardır.
+    expect(briefs()[1]!.previous).not.toContain("weld-");
+    const [rejected] = onlyFile(h, ".rejected.svg");
+    expect(new TextDecoder().decode(h.store.map.get(rejected!)!)).toContain('id="weld-arm-l"');
+
+    const id = rejected!.slice(DIR.length).split(".")[0]!;
+    await expect(h.pipeline.fixBankDrawing(id, "x".repeat(2001))).rejects.toThrow("Not çok uzun: 2001 karakter. En fazla 2000 karakter yazılabilir.");
+    const designed = briefs().length;
+    await expect(h.pipeline.fixBankDrawing(id, "x".repeat(2000))).rejects.toBeInstanceOf(AssetRejectedError);
+    // Notla düzeltmenin ilk çizimi de uzuvları baştan ister (kayıttaki uzuv notu düşük).
+    expect(briefs()[designed]).toMatchObject({ rebuildLimbs: true });
+    expect(briefs()[designed]!.previous).not.toContain("weld-");
+  });
+
   it("bulunamayan çizim ve silinmiş örnek düzeltilemez; kaydı olmayan eski çizim de notsuz sürdürülür", async () => {
     const h = harness();
     await expect(h.pipeline.fixBankDrawing("f".repeat(32))).rejects.toThrow("Reddedilen çizim bulunamadı");

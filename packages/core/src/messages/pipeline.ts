@@ -72,6 +72,10 @@ export const PIPELINE_MESSAGES = {
   "log.join.indented": { tr: "{a}\n  {b}", en: "{a}\n  {b}" },
   "log.cached": { tr: ", önbellek", en: ", cached" },
   "log.gate.score": { tr: 'tanınırlık {recognizable}/10 ("{guess}")', en: 'recognizability {recognizable}/10 ("{guess}")' },
+  "log.gate.limbs": { tr: "{score}, uzuvlar {limbs}/10", en: "{score}, limbs {limbs}/10" },
+  "log.gate.lowRecognizable": { tr: "{score}; tanınırlık eşiğin altında (en az {min})", en: "{score}; recognizability is below the bar (at least {min})" },
+  "log.gate.lowFidelity": { tr: "{score}; sadakat eşiğin altında (en az {min})", en: "{score}; fidelity is below the bar (at least {min})" },
+  "log.gate.lowLimbs": { tr: "{score}; uzuvlar eşiğin altında (en az {min})", en: "{score}; limbs are below the bar (at least {min})" },
   "log.gate.scoreFidelity": {
     tr: 'tanınırlık {recognizable}/10 ("{guess}"), gerçeğe sadakat {fidelity}/10',
     en: 'recognizability {recognizable}/10 ("{guess}"), fidelity to reality {fidelity}/10',
@@ -526,6 +530,7 @@ export const PIPELINE_MESSAGES = {
   "err.bank.notFound": { tr: "Karakter bankasında yok: {id}", en: "Not in the character bank: {id}" },
   "err.bank.drawingNotFound": { tr: "Reddedilen çizim bulunamadı: {id}", en: "Rejected drawing not found: {id}" },
   "err.bank.drawingAccepted": { tr: "Bu çizim zaten karakter bankasında.", en: "This drawing is already in the character bank." },
+  "err.bank.noteTooLong": { tr: "Not çok uzun: {length} karakter. En fazla {max} karakter yazılabilir.", en: "The note is too long: {length} characters. At most {max} are allowed." },
   "err.bank.noPack": {
     tr: "{name} hazır bir stille çizilmedi (özel stil); stili yeniden kurulamadığı için bankadan seçilemez",
     en: "{name} was not drawn with a ready-made style (custom style); its style cannot be rebuilt, so it cannot be picked from the bank",
