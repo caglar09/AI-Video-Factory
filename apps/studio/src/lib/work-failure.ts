@@ -197,7 +197,7 @@ const WHOLE_JOB = new Set(["no_provider", "paid_fallback_off", "budget", "qualit
  */
 export function explainStoredFailure(failure: StoredFailure, attempts: readonly AttemptRecord[] | null, locale: Locale): Required<Failure> {
   // Sonucu bilinmeyen ücretli çizimde ne olduğunu ve yeni isteğin ücretli olduğunu hatanın kendisi söyler.
-  if (failure.text?.key === "err.character.drawUnknown") {
+  if (failure.text?.key === "err.character.drawUnknown" || failure.text?.key === "gw.unknownResult") {
     return { sentence: formatText(locale, failure.text), action: "retry", button: translator(locale)("job-failure.button.retry") };
   }
   const steps = (attempts ?? []).filter((entry) => entry.stage === failure.stage && entry.at <= failure.at);

@@ -22,6 +22,7 @@ import { getJson, putJson, type AssetStore } from "@ys/storage";
 import type { CostLedger } from "./ledger.ts";
 import { billing, priceKnown } from "./pricing.ts";
 import { billingOfAdapter, HealthTracker, noCandidateReason, noCandidateText, paidFallbackBlocked, rankProviders, taskNameOf, withJobFallbacks, type RankedProvider, type RouteChoice, type RoutePolicy } from "./router.ts";
+import { readUnknown, unknownKey, UnknownResultError, writeUnknown } from "./unknown.ts";
 import { ContentRejectedError, SubmittedJobError, type GenerationRequest, type ProviderAdapter, type Quota } from "./types.ts";
 
 export class NoProviderError extends LocalizedError {}
@@ -120,6 +121,8 @@ export interface RunOptions {
   fallbackProviderIds?: readonly string[];
   /** true: önbelleği atla (ör. reddedilen bir üretimi yeniden denemek için). */
   noCache?: boolean;
+  /** Sonucu bilinmeyen ücretli istek kaydedilir; kayıt durdukça bu öğe için yeniden gönderilmez (unknown.ts). */
+  holdUnknown?: boolean;
   /** Hata sonrası ikinci sağlayıcıyı deneme; belirsiz sonuçta tahmini ücreti deftere yaz. */
   noFallback?: boolean;
   /** Maliyet kaydında çağrının ait olduğu çekim/sahne/varlık. */
@@ -357,6 +360,11 @@ export class MediaGateway {
       const episode = run.episodeId;
       // Fiyatı bilinmiyorsa deftere "ücretsiz" sanılmasın diye işaretlenir.
       const unpriced = priceKnown(adapter.price) ? {} : ({ priceKnown: false } as const);
+      // Fiyatı bilinmeyen servis de ücretli sayılır; ücretsiz ve yerel servis eskisi gibi yeniden dener.
+      const paid = !priceKnown(adapter.price) || estimateMicros > 0;
+      const heldKey = run.holdUnknown && episode && paid ? unknownKey(episode, run.stage ?? "", run.refId ?? "") : undefined;
+      const pending = heldKey ? await readUnknown(store, heldKey) : undefined;
+      if (pending) throw new UnknownResultError(pending);
       const fits = await this.budgetTurn(episode, async () => {
         // Fiyat bildirmeyen servisi ne sınır ne onay tavanı durdurur: adıyla onaylanmadıysa hiç çağrılmaz.
         if (!priceKnown(adapter.price) && !run.approvedUnpriced?.includes(adapter.id)) {
@@ -433,6 +441,11 @@ export class MediaGateway {
         // ancak defter kaydından sonra bırakılır.
         if (error instanceof SubmittedJobError || (run.noFallback && !(error instanceof ContentRejectedError))) {
           this.health.recordFailure(adapter.id);
+          // Kayıt defterden önce yazılır: sonraki bir hata yeniden göndermeye yol açmasın.
+          const unknown = heldKey && error instanceof SubmittedJobError
+            ? { stage: run.stage ?? "", refId: run.refId ?? "", ...(error.jobId ? { jobId: error.jobId } : {}), at: new Date().toISOString() }
+            : undefined;
+          if (unknown) await writeUnknown(store, heldKey!, unknown);
           const durationMs = Date.now() - startedAt;
           this.log(`hata (ücretlendirilmiş olabilir): ${adapter.id}: ${message}`);
           emit({
@@ -470,7 +483,7 @@ export class MediaGateway {
           } finally {
             release();
           }
-          throw error;
+          throw unknown ? new UnknownResultError(unknown) : error;
         }
         // Çıktı filtreye takıldı ama üretim ücretlendi (ör. fal NSFW → siyah görsel): tahmin deftere yazılır, rezervasyon
         // kayıtla aynı sırada bırakılır; yine de başka sağlayıcı denenir (içerik reddi sağlayıcı arızası değil).

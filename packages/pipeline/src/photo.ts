@@ -272,6 +272,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
               stage: "generate",
               refId: `photo-${index + 1}-attempt-${attempt}`,
               ...limits,
+              holdUnknown: true,
               fallbackProviderIds: input.fallbackProviderIds,
               signal,
             });
@@ -301,7 +302,7 @@ export function PhotoWorkModule(deps: PhotoWorkDependencies): WorkModule {
           if (!hasCharacters) {
             const result = await gateway.generate({ capability: generationRefs.length ? "i2i_multiref" : "t2i", quality: input.quality, ...(input.providerId ? { providerId: input.providerId } : {}), prompt, negativePrompt, aspectRatio: input.aspectRatio, sizePreset: input.sizePreset, seed: seedFor(state.projectId, state.id, index), ...(generationRefs.length ? { refs: generationRefs } : {}) }, {
               policy: { tier: input.tier, useLocal: true, allow: input.providerId ? [input.providerId] : undefined }, episodeId: state.id, stage: "generate", refId: `photo-${index + 1}`, ...limits,
-              fallbackProviderIds: input.fallbackProviderIds, signal,
+              holdUnknown: true, fallbackProviderIds: input.fallbackProviderIds, signal,
             });
             const file = result.files[0];
             if (!file) throw new LocalizedError(msg("err.photo.noOutput"));

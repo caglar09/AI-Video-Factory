@@ -122,7 +122,7 @@ export async function releaseUploads(store: AssetStore, keys: string[]): Promise
   for (const key of keys) if (!waiting.has(key)) await store.delete(key);
 }
 
-export const episodePrefixes = (id: string): string[] => [`assets/stills/${id}/`, `assets/sfx/${id}/`, `assets/music/${id}/`, `assets/footage/${id}/`, `assets/youtube/${id}/`, `assets/motion/${id}/`, `episodes/${id}/`];
+export const episodePrefixes = (id: string): string[] => [`assets/stills/${id}/`, `assets/sfx/${id}/`, `assets/music/${id}/`, `assets/footage/${id}/`, `assets/youtube/${id}/`, `assets/motion/${id}/`, `unknown/${id}/`, `episodes/${id}/`];
 
 /**
  * Bölümü depodan siler (yarım kalmış ya da bitmiş); silinen dosya sayısını döner. Durum dosyası en son gider: yarıda

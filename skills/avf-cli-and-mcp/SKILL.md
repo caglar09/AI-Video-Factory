@@ -28,6 +28,7 @@ pnpm ys episode new --footage a.mp4 --footage b.jpg [--sec 30 --topic … --over
 pnpm ys episode new --youtube <url> [--count 6 --min 20 --max 60 --no-transcribe]
 pnpm ys episode new --film --topic "…" [--sec 30 --vertical --color "#hex" --asset logo.png --narration --voice id]
 pnpm ys episode run <id> [--until <stage>] [--from <stage>] [--only <stage>]   # stages: style story script voice shots keyframes clips timeline render
+pnpm ys episode run <id> --retry-unknown        # only after "no result … may have been charged": sends that paid request again (also `episode preview`, `photo run`); ask the user first
 pnpm ys episode show <id>                  # status, gates, scenes below the 8 bar
 pnpm ys episode approve <id> script|concept|preview
 pnpm ys episode approve-cost <id>          # approve once (a priced call of an episode without --budget, or any service that reports no price; with a motion note the clips are asked again when the shots are known)

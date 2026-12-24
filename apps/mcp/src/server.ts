@@ -78,6 +78,7 @@ import {
   type EpisodeAction,
   type EpisodeActionDeps,
   type EstimateRequestBody,
+  retryUnknownArgs,
 } from "@ys/pipeline/service";
 import { createStoreFromEnv, type AssetStore } from "@ys/storage";
 import { createJobRunner, type McpJobRunner } from "./jobs.ts";
@@ -996,6 +997,7 @@ export function createMcpServer(deps: McpServerDeps): McpServer {
           ...(until ? ["--until", until] : []),
           ...(from ? ["--from", from] : []),
           ...(only ? ["--only", only] : []),
+          ...(await retryUnknownArgs(deps.store, episodeId)),
         ];
         const job = await deps.jobs.start(
           episodeId,

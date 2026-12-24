@@ -36,6 +36,7 @@ import {
   type RunOptions,
   unpricedCalls,
   CostApprovalRequiredError,
+  forgetUnknown,
 } from "@ys/media-gateway";
 import { backfillLibraryIdentities, curateLessons, EpisodePipeline, listLibraryCharacters, loadLessons, saveLessons } from "@ys/pipeline";
 import { approveWorkCost, EpisodeRepo, episodeSpendLimits, withCliCancellation } from "@ys/pipeline/service";
@@ -92,7 +93,8 @@ Komutlar:
   character run <proje> <iş> [--retry-unknown]      Karakter işini sürdürür; sonucu bilinmeyen ücretli çizim
                                     yalnız --retry-unknown ile yeniden gönderilir
   character approve <proje> <iş>                    Kartı onaylar (eksik setle de; önden görünüm şart)
-  photo run <proje> <iş>              Stüdyo işi veya önceden oluşturulan fotoğraf işini sürdürür
+  photo run <proje> <iş> [--retry-unknown]  Stüdyo işi veya önceden oluşturulan fotoğraf işini sürdürür
+  episode run|preview <id> --retry-unknown  Sonucu bilinmeyen ücretli isteği yeniden gönderir
   model3d new <proje> --prompt "..." [--style-pack <id> | --custom-style-id id] [--approve]
   model3d run|approve <proje> <iş>    3D model işini sürdürür veya önizleme kapısını onaylar
   game-asset new <proje> --asset-name "iksir" --style "piksel sanat" | --custom-style-id id [--max-cost-usd 2] [--count 30] [--dry-run]
@@ -555,6 +557,7 @@ async function main(): Promise<void> {
       noNarration: values["no-narration"],
       noTranscribe: values["no-transcribe"],
       noMusic: values["no-music"],
+      retryUnknown: values["retry-unknown"],
       stylePack: values["style-pack"],
       motionBrief: values["motion-brief"],
       sceneImage: values["scene-image"],
@@ -717,6 +720,7 @@ async function main(): Promise<void> {
         return;
       }
       const work = state ?? await repo.createWork(projectId, "photo", input);
+      if (values["retry-unknown"]) await forgetUnknown(store, work.id);
       const agentDeps = await photoAgentDependencies(store, ledger, work.id, console.error);
       const qualityDeps = await characterAgentDependencies(store, ledger, work.id, console.error);
       const completed = await withCliCancellation((signal) => runWork(store, work, PhotoWorkModule({
