@@ -69,7 +69,7 @@ export function model3dValuesOf(input: Record<string, unknown>, refOf: (id: stri
   return {
     ...(textOf(input.prompt) ? { prompt: textOf(input.prompt)! } : {}),
     refs: reference ? [refOf(reference)].flatMap((item) => item ?? []) : [],
-    ...(textOf(input.stylePackId) ? { style: textOf(input.stylePackId)! } : {}),
+    ...(ownStyleOf(input) ?? (textOf(input.stylePackId) ? { style: textOf(input.stylePackId)! } : {})),
     characterId: textOf(input.characterId) ?? "",
     designModel: textOf(designModel) ?? "",
   };

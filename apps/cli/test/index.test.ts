@@ -556,6 +556,16 @@ describe("üretim komutları", () => {
     expect(lastGateway().generated[0]![0].prompt).toContain(style.recipe.promptPrefix);
   });
 
+  it("passes a saved style id into 3D model work", async () => {
+    const store = new FsAssetStore(join(dir, ".data", "assets"));
+    const style = await saveCustomStyle(store, paperPosterRecipe());
+    const repo = new ProjectRepo(store);
+    const project = await repo.create("Own 3D style");
+    const result = await cli("model3d", "new", project.id, "--prompt", "A stool", "--custom-style-id", style.id);
+    expect(result.code).toBe(0);
+    expect((await repo.listWorks(project.id))[0]!.input.customStyleId).toBe(style.id);
+  });
+
   it("photo reports invalid commands, missing IDs and unknown stored work", async () => {
     expect((await cli("photo", "run")).fail).toBe("Kullanım: photo run <proje> <iş>");
     expect((await cli("photo", "new")).fail).toBe("Kullanım: photo new <proje> --prompt ...");

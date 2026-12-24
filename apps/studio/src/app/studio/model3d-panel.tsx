@@ -1,6 +1,6 @@
 "use client";
 
-import { STYLE_AUTO, stylePackOf } from "@ys/core/styles";
+import { STYLE_AUTO, STYLE_CUSTOM, stylePackOf } from "@ys/core/styles";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../locale-provider";
 import { useDraft } from "../../lib/drafts";
@@ -9,7 +9,7 @@ import type { Failure } from "../../ui/kit/failure-line";
 import { ModelSecici } from "../../ui/kit/model-select";
 import { ReferansAlani, refItemOf } from "../../ui/kit/reference-drop";
 import { SecimKutusu } from "../../ui/kit/select-box";
-import { StilSatiri } from "../../ui/kit/style-picker";
+import { StilSatiri, type CustomStyleOption } from "../../ui/kit/style-picker";
 import { AracPaneli } from "../../ui/kit/tool-panel";
 import { Alan, postJson, isProjectStyle } from "./panel-common";
 import type { StartedWork } from "./photo-panel";
@@ -22,6 +22,7 @@ export function model3dInput(values: Model3dValues) {
   return {
     prompt: values.prompt.trim(),
     ...(style ? { stylePackId: style } : {}),
+    ...(values.style === STYLE_CUSTOM && values.customStyleId ? { customStyleId: values.customStyleId } : {}),
     ...(values.characterId ? { characterId: values.characterId } : {}),
     ...(reference ? { referenceItemId: reference } : {}),
     ...(values.designModel ? { agentModels: { "model3d-designer": values.designModel } } : {}),
@@ -32,6 +33,7 @@ export interface Model3dPanelProps {
   project?: string;
   projects: readonly StudioProject[];
   characters: readonly StudioCharacter[];
+  customs?: readonly CustomStyleOption[];
   prefill?: Model3dPrefill;
   onPrefilled?: () => void;
   onStarted: (work: StartedWork) => void;
@@ -39,13 +41,14 @@ export interface Model3dPanelProps {
 }
 
 /** 3D model paneli (04): nesne tarifi ve isteğe bağlı renk fotoğrafı; stil, karakter rengi ve model Gelişmiş'te. */
-export function Model3dPanel({ project, projects, characters, prefill, onPrefilled, onStarted, onClose }: Model3dPanelProps) {
+export function Model3dPanel({ project, projects, characters, customs, prefill, onPrefilled, onStarted, onClose }: Model3dPanelProps) {
   const { t } = useI18n();
   const current = projects.find((p) => p.id === project);
   const defaults = useMemo<Model3dValues>(() => ({
     prompt: "",
     refs: [],
-    style: current?.defaultStylePackId && stylePackOf(current.defaultStylePackId) ? current.defaultStylePackId : STYLE_AUTO,
+    style: current?.defaultCustomStyleId ? STYLE_CUSTOM : current?.defaultStylePackId && stylePackOf(current.defaultStylePackId) ? current.defaultStylePackId : STYLE_AUTO,
+    customStyleId: current?.defaultCustomStyleId ?? "",
     characterId: "",
     designModel: "",
   }), [current]);
@@ -107,11 +110,12 @@ export function Model3dPanel({ project, projects, characters, prefill, onPrefill
       </div>
       <GelismisBolum summary={values.designModel ? t("studio.photo.modelPicked", { name: values.designModel }) : t("studio.photo.modelAuto")} part="gelismis">
         <StilSatiri
-          value={{ stylePack: values.style }}
-          onChange={(pick) => set({ style: pick.stylePack })}
+          value={{ stylePack: values.style, customStyleId: values.customStyleId }}
+          customs={customs}
+          onChange={(pick) => set({ style: pick.stylePack, customStyleId: pick.customStyleId ?? "" })}
           allowNone
           noneKind="none"
-          hint={isProjectStyle(current, values.style) ? t("tools.style.fromProject") : undefined}
+          hint={isProjectStyle(current, values.style, values.customStyleId) ? t("tools.style.fromProject") : undefined}
         />
         <SecimKutusu label={t("panels.model3d.character")} value={characterId} onChange={(id) => set({ characterId: id })}>
           <option value="">{t("panels.model3d.noCharacter")}</option>

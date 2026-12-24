@@ -4,6 +4,7 @@ import type { AssetStore } from "@ys/storage";
 import { addGalleryItem, listGallery, ProjectRepo, referenceGallery, type WorkModule, type WorkState } from "./works.ts";
 import { logWorkModelChoices, workAgentDepsWithActivity } from "./work-activity.ts";
 import { CharacterRepository } from "./characters.ts";
+import { customStylePrompt, loadCustomStyle } from "./custom-styles.ts";
 import { measureImage } from "./image-profile.ts";
 
 export interface Model3dWorkDependencies {
@@ -23,13 +24,14 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
       plan: async (state, { signal, log }) => {
         const input = Model3dWorkInput.parse(state.input);
         const agentDeps = workAgentDepsWithActivity(deps.agentDeps, log, "plan");
-        let stylePackId = input.stylePackId;
+        // Kendi stil seçildiyse hazır paket de karakterden ya da örnek resimden gelen paket de kullanılmaz.
+        let stylePackId = input.customStyleId ? undefined : input.stylePackId;
         let characterIds: string[] = [];
         let characterStyle: { name?: string; artStyle?: string } | undefined;
         if (input.characterId) {
           const character = await new CharacterRepository(deps.store).get(input.characterId);
           if (!character) throw new LocalizedError(msg("err.photo.characterNotReady", { id: input.characterId }));
-          stylePackId ??= character.stylePack;
+          if (!input.customStyleId) stylePackId ??= character.stylePack;
           characterStyle = { name: character.name, artStyle: character.artStyle };
           characterIds = [character.id];
         }
@@ -38,7 +40,7 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
           const item = (await referenceGallery(deps.store, state.projectId)).find((candidate) => candidate.id === input.referenceItemId);
           const bytes = item?.media === "image" && item.mimeType.startsWith("image/") ? await deps.store.get(item.key) : undefined;
           if (!item || !bytes) throw new LocalizedError(msg("err.photo.referenceMissing", { id: input.referenceItemId }));
-          stylePackId ??= item.stylePack;
+          if (!input.customStyleId) stylePackId ??= item.stylePack;
           referenceBytes = bytes;
           characterIds = [...new Set([...characterIds, ...item.characterIds])];
         }
@@ -48,12 +50,20 @@ export function Model3dWorkModule(deps: Model3dWorkDependencies): WorkModule {
         state.input.resolvedStylePackId = stylePackId;
         state.input.resolvedCharacterIds = characterIds;
         if (Model3dRecipe.safeParse(state.input.model3dRecipe).success) return;
+        const custom = input.customStyleId ? await loadCustomStyle(deps.store, input.customStyleId) : undefined;
+        if (input.customStyleId && !custom) throw new LocalizedError(msg("err.model3d.stylePack"));
+        // Örnek resimden ya da istekten gelen renkler kendi stilin paletinin yerini stil metninde de alır.
+        const colors = custom && (palette ?? custom.recipe.palette);
+        const own = custom && { name: custom.recipe.name, artStyle: customStylePrompt({ ...custom.recipe, palette: colors! }), palette: colors! };
+        const styleName = own?.name ?? style?.name.en ?? characterStyle?.name;
+        const artStyle = own?.artStyle ?? style?.artStyle ?? characterStyle?.artStyle;
+        const planPalette = own?.palette ?? palette;
         logWorkModelChoices(log, "plan", undefined, input.agentModels);
         const planInput: Model3dPlanInput = {
           prompt: input.prompt,
-          ...((style?.name.en ?? characterStyle?.name) ? { styleName: style?.name.en ?? characterStyle?.name } : {}),
-          ...((style?.artStyle ?? characterStyle?.artStyle) ? { artStyle: style?.artStyle ?? characterStyle?.artStyle } : {}),
-          ...(palette?.length ? { palette } : {}),
+          ...(styleName ? { styleName } : {}),
+          ...(artStyle ? { artStyle } : {}),
+          ...(planPalette?.length ? { palette: planPalette } : {}),
         };
         const selectedAgentDeps = input.agentModels ? { ...agentDeps, models: { ...agentDeps?.models, ...input.agentModels } } : agentDeps;
         const raw = await (deps.planModel ?? ((req, opts) => designModel3d(req, selectedAgentDeps, {
