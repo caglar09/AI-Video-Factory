@@ -64,6 +64,35 @@ const click = async (element: Element) => { await act(async () => { fireEvent.cl
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const link = (name: string) => screen.getByRole("link", { name });
 
+describe("DoneStop: altyazıdan okunuş", () => {
+  const reads = { lang: "tr", revision: 1, fingerprint: "fp", effective: [], shared: [], overrides: {}, pending: null, lines: {}, outdated: [] };
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (url) => {
+      if (url.endsWith("/pronunciations")) return json(reads);
+      if (url.endsWith("/timeline?words")) return json({ words: [{ text: "Kahve", startMs: 0, endMs: 500 }, { text: "sonra", startMs: 6000, endMs: 6500 }] });
+      return new Response(null, { status: 206, headers: { "content-range": "bytes 0-0/1024" } });
+    });
+  });
+
+  it("videonun anındaki kelimeyi gösterir, basınca videoyu durdurur ve sesin yerinde değişmeyeceğini söyler", async () => {
+    await show(makeData(state({ short })));
+    expect(screen.getByText(tr("video-stops.words.finished"))).toBeTruthy();
+    const video = player();
+    const pause = vi.spyOn(video, "pause").mockImplementation(() => undefined);
+    act(() => { Object.defineProperty(video, "currentTime", { value: 6.2, writable: true, configurable: true }); fireEvent.timeUpdate(video); });
+    await click(button(tr("video-stops.words.fix", { word: "sonra" })));
+    expect(pause).toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: tr("video-stops.reads.label") })).toBeTruthy();
+  });
+
+  it("dikey Short'ta kelimeler yerine ana videoyu seçmesini söyler", async () => {
+    await show(makeData(state({ short })));
+    await click(within(screen.getByRole("group", { name: tr("done.outputs") })).getByRole("button", { name: tr("done.short") }));
+    expect(screen.getByText(tr("video-stops.words.mainOnly"))).toBeTruthy();
+    expect(screen.queryByRole("group", { name: tr("video-stops.words.label") })).toBeNull();
+  });
+});
+
 describe("chaptersOf", () => {
   it("yalnız zamanla başlayan satırları bölüm sayar", () => {
     expect(chaptersOf(pkg.description)).toEqual([{ at: 0, label: "Giriş" }, { at: 42, label: "Güneş ışığı" }, { at: 3723, label: "Son söz" }]);

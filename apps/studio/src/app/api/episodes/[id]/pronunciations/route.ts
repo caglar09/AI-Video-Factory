@@ -28,7 +28,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       if (input.estimate === true) return Response.json(await listenCost(state, gateway, entry.data.spoken), { headers: { "cache-control": "no-store" } });
       return Response.json(await listenWord({ state, gateway, ledger: ledger(), text: entry.data.spoken, approvedUsd: input.usd as number | undefined }), { headers: { "cache-control": "no-store" } });
     }
-    if (input.type === "preview") return Response.json(previewPronunciationImpact(state, await loadPronunciationBook(store())), { headers: { "cache-control": "no-store" } });
+    if (input.type === "preview") {
+      const impact = previewPronunciationImpact(state, await loadPronunciationBook(store()));
+      // Yeniden okunacak sahnelerin ses tahmini (çağrı yapılmaz); servis seçilemiyorsa yazılmaz, ekran "bilinmiyor" der.
+      const text = impact.scenes.filter((scene) => scene.status !== "current").map((scene) => scene.spoken).join(" ");
+      const voiceCost = text ? await listenCost(state, listenGateway(), text).catch(() => undefined) : undefined;
+      return Response.json({ ...impact, ...(voiceCost ? { voiceCost } : {}) }, { headers: { "cache-control": "no-store" } });
+    }
     if (input.type === "apply") {
       if (typeof input.fingerprint !== "string" || typeof input.rulesFingerprint !== "string" || !Number.isSafeInteger(input.revision)) return apiError(req, msg("err.pronunciation.invalid"));
       await applyPronunciationImpact({ id, store: store(), repo: repo(), fingerprint: input.fingerprint, revision: input.revision as number, rulesFingerprint: input.rulesFingerprint });

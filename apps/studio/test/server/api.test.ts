@@ -1034,6 +1034,17 @@ describe("GET /api/episodes/[id]/timeline", () => {
     expect((await (await get("t2")).json()).captions).toEqual([]);
   });
 
+  it("?words yalnız anlatımın kelime zamanlarını verir; altyazı kapalı olsa da, eski kayıtta altyazıdan", async () => {
+    const speech = [{ text: "selam", startMs: 0, endMs: 500 }];
+    const words = async (id: string) => (await timelineRoute.GET(new Request("http://x?words", { headers: TR }), params({ id }))).json();
+    await saveEpisode("t4", { timeline: { ...timeline, speech } }, { captions: false });
+    expect(await words("t4")).toEqual({ words: speech });
+    await saveEpisode("t5", { timeline });
+    expect(await words("t5")).toEqual({ words: timeline.captions });
+    await saveEpisode("t6", { timeline: { ...timeline, speech: undefined, captions: undefined } as unknown as EpisodeState["timeline"] });
+    expect(await words("t6")).toEqual({ words: [] });
+  });
+
   it("geçersiz kimlik 400, olmayan bölüm 404, zaman çizelgesi yoksa 404, başka hata 500", async () => {
     expect((await get("../x")).status).toBe(400);
     const missing = await get("yok", { "accept-language": "en" });

@@ -78,6 +78,22 @@ describe("listening to one word", () => {
     expect((await made.json()).key).toMatch(/^assets\//);
   });
 
+  it("adds a voice estimate for the scenes to be read again, without calling", async () => {
+    await fixture();
+    const generate = paidVoice();
+    // Kayıtlı okunuş güncel: yeniden okunacak sahne yok, tutar da yok.
+    expect((await (await post({ type: "preview" })).json()).voiceCost).toBeUndefined();
+    const view = await (await get()).json();
+    await post({ type: "put", scope: "episode", written: "C++", spoken: "sipp", fingerprint: view.fingerprint });
+    expect((await (await post({ type: "preview" })).json()).voiceCost).toEqual({ usd: 0.4, priceKnown: true, unknownProviders: [] });
+    // Ses servisi yoksa tutar yazılmaz; etki yine döner.
+    deps.gateway = new MediaGateway({ providers: [], store: deps.store as MemStore, ledger: new InMemoryLedger() });
+    const bare = await (await post({ type: "preview" })).json();
+    expect(bare.affected).toEqual(["s1"]);
+    expect(bare.voiceCost).toBeUndefined();
+    expect(generate).not.toHaveBeenCalled();
+  });
+
   it("refuses a bad word or amount and waits for a running job", async () => {
     await fixture();
     const generate = paidVoice();

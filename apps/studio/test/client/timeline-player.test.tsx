@@ -96,6 +96,19 @@ describe("TimelinePlayer: bölümü render etmeden oynatır", () => {
     expect(screen.getByText("1:05 / 1:20")).toBeTruthy();
   });
 
+  it("altına o anki zamanı, anlatımın kelimelerini ve durdurmayı verir", async () => {
+    const speech = [{ text: "merhaba", startMs: 0, endMs: 900 }];
+    vi.stubGlobal("fetch", vi.fn(async () => json({ ...TIMELINE, speech })));
+    const below = vi.fn((_at: { words: unknown; ms: number; pause: () => void }) => <p>altında</p>);
+    await open({ id: "e1", children: below });
+    await emit("frameupdate", 60);
+    expect(screen.getByText("altında")).toBeTruthy();
+    // Altyazı gömülmese de (captions boş) kelimeler anlatımdan gelir.
+    expect(below.mock.lastCall![0]).toMatchObject({ words: speech, ms: 2000 });
+    below.mock.lastCall![0].pause();
+    expect(controls.calls.at(-1)).toBe("pause");
+  });
+
   it("oynarken ekrandaki çekimi bir kez bildirir", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(TIMELINE)));
     const shown = vi.fn();
