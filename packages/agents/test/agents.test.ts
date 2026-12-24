@@ -395,6 +395,41 @@ describe("görsel denetçiler", () => {
     expect(a.prompt).toContain('said: "a horse" (confidence 8/10)');
   });
 
+  it("örnek fotoğraflar esin olarak ayrı anlatılır: sadakat ve referans kararı onlara bakmaz, tarif önceliklidir", async () => {
+    const brief = { kind: "character" as const, name: "Evliya", description: "gezgin" };
+    const guess = { guess: "a man", confidence: 8 };
+    const planOnly = await capture((d) => assetPlanner({ ...brief, examples: [img(1)] }, style, d));
+    expect(planOnly.system).toContain("The 1 attached image(s) are the user's examples.");
+    expect(planOnly.system).toContain("The written description wins");
+    expect(planOnly.system).toContain("referencesMatch never judges them and is null");
+    expect(planOnly.images).toEqual(["AQ=="]);
+    const planBoth = await capture((d) => assetPlanner({ ...brief, references: [img(5)], examples: [img(1)] }, style, d));
+    expect(planBoth.system).toContain("The first 1 attached image(s) are real references");
+    expect(planBoth.system).toContain("The last 1 attached image(s) are the user's examples.");
+    expect(planBoth.system).toContain("the face and build come from the real references");
+    expect(planBoth.images).toEqual(["BQ==", "AQ=="]);
+
+    const drawOnly = await capture((d) => vectorDesigner({ ...brief, examples: [img(1)] }, style, d));
+    expect(drawOnly.prompt).toContain("The 1 attached image(s) are the user's examples.");
+    expect(drawOnly.prompt).not.toContain("show the REAL subject");
+    expect(drawOnly.images).toEqual(["AQ=="]);
+    const drawBoth = await capture((d) => vectorDesigner({ ...brief, references: [img(5)], examples: [img(1)] }, style, d));
+    expect(drawBoth.prompt).toContain("The first 1 attached image(s) show the REAL subject");
+    expect(drawBoth.prompt).toContain("The last 1 attached image(s) are the user's examples.");
+    expect(drawBoth.prompt).toContain("The face and build come from the real subject");
+    expect(drawBoth.images).toEqual(["BQ==", "AQ=="]);
+
+    const gateOnly = await capture((d) => assetGate({ ...brief, guess, drawing: img(9), examples: [img(1)] }, d));
+    expect(gateOnly.system).toContain("The LAST image is the drawing. The 1 image(s) just before the drawing are the user's examples.");
+    expect(gateOnly.system).toContain("Never score fidelity against them");
+    expect(gateOnly.system).toContain("; fidelity is null.");
+    expect(gateOnly.images).toEqual(["AQ==", "CQ=="]);
+    const gateBoth = await capture((d) => assetGate({ ...brief, guess, drawing: img(9), references: [img(5)], examples: [img(1)] }, d));
+    expect(gateBoth.system).toContain("The first 1 image(s) are real reference photos");
+    expect(gateBoth.system).not.toContain("; fidelity is null.");
+    expect(gateBoth.images).toEqual(["BQ==", "AQ==", "CQ=="]);
+  });
+
   it("kör tahmin yalnız çizimi görür; kapı karakter ve arka plan için türüne göre denetler", async () => {
     const g = await capture((d) => assetGuess(img(1), d));
     expect(g.images).toEqual(["AQ=="]);

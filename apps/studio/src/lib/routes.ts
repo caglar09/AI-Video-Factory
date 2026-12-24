@@ -82,6 +82,11 @@ export function characterHref(id: string): string {
   return `/characters/${encodeURIComponent(id)}`;
 }
 
+/** Kalite kontrolünden geçemeyen banka çizimi. */
+export function characterDrawingHref(id: string): string {
+  return `/characters/drawing/${encodeURIComponent(id)}`;
+}
+
 // Karakter kurma (06): adım verilmezse iş durumundan seçilir; onay (07) karakter sayfasındadır.
 export function characterBuildHref(id: string, step?: "describe" | "main" | "views"): string {
   return withQuery(`${characterHref(id)}/build`, { step });

@@ -71,6 +71,8 @@ export interface VectorAssetBrief {
   lessons?: string[];
   /** Gerçek öznenin referans görselleri (internetten bulunan fotoğraf/tablo); varsa ona bakarak çizilir. */
   references?: AgentImage[];
+  /** Kullanıcının örnek görselleri: yalnız esin (EXAMPLE_RULE); sadakat ve benzerlik bunlardan ölçülmez. */
+  examples?: AgentImage[];
   /** Önceki çizimin referansla karşılaştırılmasından çıkan düzeltmeler. */
   fix?: string;
   /** Düzeltilecek önceki deneme (temizlenmiş SVG): yeniden çizim baştan değil, bunun üzerinden yapılır. */
@@ -88,6 +90,10 @@ export interface VectorAssetBrief {
   /** Ters açıda korunacak zemin çizgisi (onaylı görünüşün floorY'si): kesmede kişiler aynı yükseklikte kalır. */
   floorY?: number;
 }
+
+/** Kullanıcının örnek görselleri gerçek referans değil, esindir. Planlayıcı, tasarımcı ve kapı aynı kuralı görür. */
+export const EXAMPLE_RULE =
+  "The user's example pictures are INSPIRATION only, not photos of the subject: pictures gathered from here and there to help get a nice character out. Take clothing, colours, headwear and mood from them. The written description wins wherever they disagree. Do not copy their faces, text, logos, watermarks or backgrounds.";
 
 /** Varlık türünün kısıtı: plan bunun dışına çıkan her şeyi "moved" listesine ayırır. */
 const KIND_LIMITS: Record<VectorAssetBrief["kind"], string> = {
@@ -133,11 +139,13 @@ export type AssetPlanOut = z.infer<typeof AssetPlanOut>;
  * aynı ipuçlarına bakar. Yeniden çizimler aynı planı kullanır.
  */
 export function assetPlanner(
-  brief: Pick<VectorAssetBrief, "kind" | "name" | "description" | "references">,
+  brief: Pick<VectorAssetBrief, "kind" | "name" | "description" | "references" | "examples">,
   style: StyleBibleOut,
   deps?: AgentDeps,
 ): Promise<AgentResult<AssetPlanOut>> {
   const refs = brief.references ?? [];
+  const examples = brief.examples ?? [];
+  const images = [...refs, ...examples];
   return runStructured(
     {
       name: `asset-planner:${brief.kind}`,
@@ -150,10 +158,11 @@ This asset is ${KIND_LIMITS[brief.kind]}
 Anything in the description that does not fit these limits goes to "moved", and the subject is rewritten without it (e.g. "rider galloping on a horse" as a character → subject "a young 1860s rider standing, mail pouch strap across the chest", moved ["the horse: separate prop"]).
 Never change WHAT the asset is: the subject stays the same kind of thing as the description's main noun. A flat thing that carries a picture (magazine or book cover, poster, screen, painting, banknote, sign) is ONE object: keep its format (page proportions, border, masthead band, frame or bezel) and draw the depicted picture inside it; never replace the magazine with what is on its cover. When the description says "no text", keep text-like bands as plain bars instead of dropping them.
 Be concrete and countable: real proportions, number of legs/wheels/windows, which colours where. Prefer the few big features a viewer recognises over small detail.${refs.length ? `
-The ${refs.length} attached image(s) are real references found online; take shapes, proportions and colours from those that show the subject and ignore any that do not. If none of them shows the subject, say so (referencesMatch false) and give a better search query.` : ""}`,
+The ${examples.length ? "first " : ""}${refs.length} attached image(s) are real references found online; take shapes, proportions and colours from those that show the subject and ignore any that do not. If none of them shows the subject, say so (referencesMatch false) and give a better search query.` : ""}${examples.length ? `
+The ${refs.length ? "last " : ""}${examples.length} attached image(s) are the user's examples. ${EXAMPLE_RULE} They are not references: referencesMatch never judges them${refs.length ? ", and the face and build come from the real references" : " and is null"}.` : ""}`,
       prompt: `${brief.kind === "character" ? "Character" : brief.kind === "background" ? "Location" : "Object"}: ${brief.name}
 ${brief.description}`,
-      images: refs.length ? refs : undefined,
+      images: images.length ? images : undefined,
     },
     deps,
   );
@@ -256,14 +265,18 @@ ${brief.description}${brief.plan ? `\n\n${planBlock(brief.plan)}` : ""}${brief.l
           : side
           ? `\n\nThis is the approved FRONT view of this character (the attached image shows it rendered). Draw the same person in profile facing right: keep the identity (face shape, hair, headgear, outfit, colours, accessories, line weight) exactly.\n<front_svg>\n${brief.front}\n</front_svg>`
           : brief.references?.length
-          ? `\n\nThe ${brief.references.length} attached image(s) show the REAL subject. Realism is mandatory: match its silhouette, proportions, colours, materials and the number and arrangement of its distinctive parts (pins, windows, arches, domes, buttons, stripes, headgear, beard, glasses). Simplify textures into flat vector shapes in the art style; do not copy readable text, logos or watermarks. If a reference shows extra things around the subject, draw only the subject.`
+          ? `\n\nThe ${brief.examples?.length ? "first " : ""}${brief.references.length} attached image(s) show the REAL subject. Realism is mandatory: match its silhouette, proportions, colours, materials and the number and arrangement of its distinctive parts (pins, windows, arches, domes, buttons, stripes, headgear, beard, glasses). Simplify textures into flat vector shapes in the art style; do not copy readable text, logos or watermarks. If a reference shows extra things around the subject, draw only the subject.`
+          : ""
+      }${
+        brief.examples?.length
+          ? `\n\nThe ${brief.references?.length ? "last " : ""}${brief.examples.length} attached image(s) are the user's examples. ${EXAMPLE_RULE}${brief.references?.length ? " The face and build come from the real subject; the examples only suggest clothing, colours, headwear and mood." : ""}`
           : ""
       }${brief.fix ? `\n\nA quality reviewer rejected your previous drawing. Fix these problems:\n${brief.fix}` : ""}${
         brief.previous
           ? `\n\nYour previous drawing is below. EDIT it instead of starting over: keep everything the reviewer did not criticise (layout, palette, proportions, ids) and change only what fixes the problems above.\n<previous_svg>\n${brief.previous}\n</previous_svg>`
           : ""
       }`,
-      images: brief.references,
+      images: brief.examples?.length ? [...(brief.references ?? []), ...brief.examples] : brief.references,
     },
     deps,
   );

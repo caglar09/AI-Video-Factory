@@ -149,6 +149,23 @@ export const AssetCheck = z.object({
 });
 export type AssetCheck = z.infer<typeof AssetCheck>;
 
+const StoredImage = z.object({ key: z.string(), mimeType: z.string() });
+
+/** Kapıdan geçemeyen banka çiziminin isteği (reddedilen çizimin yanındaki JSON'da `draw`): düzeltme ve karaktere bağlama okur. */
+export const DrawingRequest = z.object({
+  at: z.string(),
+  role: z.string().optional(),
+  characterId: z.string().optional(),
+  /** Kimlik kartının görselleri (kimliği bunlar belirler). */
+  references: z.array(StoredImage).optional(),
+  /** Kullanıcının örnek görselleri (yalnız esin). */
+  examples: z.array(StoredImage).optional(),
+  agentModels: z.record(z.string(), z.string()).optional(),
+  /** Önceki düzeltme notları, sırayla. */
+  notes: z.array(z.string()).default([]),
+});
+export type DrawingRequest = z.infer<typeof DrawingRequest>;
+
 export const VectorAssetMeta = z.object({
   /** Gerçek yükseklik (metre): insan ~1,7, masa ~0,75, sandalye ~0,9, kitap ~0,25. */
   realHeight: z.number().positive().optional(),

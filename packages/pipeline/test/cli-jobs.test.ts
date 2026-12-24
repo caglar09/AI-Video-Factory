@@ -35,6 +35,7 @@ describe("killTree", () => {
     const { bankFormOf } = await import("../src/cli-jobs.ts");
     expect(bankFormOf(["episode", "run"])).toBeUndefined();
     expect(bankFormOf(["bank", "list"])).toBeUndefined();
+    expect(bankFormOf(["bank", "fix", "a".repeat(32), "--note=x"])).toEqual({ drawing: "a".repeat(32) });
     expect(bankFormOf(["bank", "add", "--name", "Mina", "--desc", "x", "--models", "{\"a\":1}", "--reference-images", "[]", "--pack", "p", "--line"])).toEqual({ name: "Mina", description: "x", pack: "p" });
   });
 });

@@ -1,18 +1,22 @@
-import { newCharacterHref, videoHref, videoStopHref, workDetailHref } from "./routes";
+import { characterDrawingHref, newCharacterHref, videoHref, videoStopHref, workDetailHref } from "./routes";
 import "server-only";
-import { attemptsKey, isWorkMember, readMembers, readAttempts, safeLogActivity, CHARACTER_BANK_ID, CharacterRepository, INBOX_PROJECT_ID, isShownProject, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
-import { errorText, formatText } from "@ys/core/messages";
+import { attemptsKey, isWorkMember, readMembers, readAttempts, safeLogActivity, CHARACTER_BANK_ID, CharacterRepository, deleteDrawing, listRejectedDrawings, INBOX_PROJECT_ID, isShownProject, ProjectRepo, summaryStatus, workStatus, type WorkStatusId } from "@ys/pipeline/light";
+import { errorText, formatText, LocalizedError, msg } from "@ys/core/messages";
 import { deleteEpisodeById, deleteWorkById } from "@ys/pipeline/service";
 import type { EpisodeSummary, WorkState } from "@ys/pipeline/light";
 import { HUB_DELETABLE, HUB_GROUPS, HUB_LIMIT, type HubDeleteResult, type HubDeleteTarget, type DraftReason, type HubData, type HubFilter, type HubItem } from "./jobs-hub-types";
 import { translator, type Locale } from "./i18n";
 import { collectRunningAndLocked, workTitle } from "./projects";
 import { bankJobHref } from "./bank-job-link";
+import { drawingBusy, drawingPicture } from "./drawing-screen";
+import { drawingSentence } from "./drawing-reasons";
 import { episodeBusy, forgetJob, getJob, repo, store, workDirOf } from "./server";
 import { cardState } from "./card-state";
 import { explainStoredFailure, workErrorSummaryText } from "./work-failure";
 
 const ACTIVITY_TAIL = 12;
+/** Reddedilen çizim kartının kimlik öneki (`drawing-<32 onaltılık>`). */
+const DRAWING_ITEM = "drawing-";
 
 /** Taramadaki kart: oluşturulma anı her kartta vardır (Stüdyo akışı onunla sıralar). */
 export type ScanItem = HubItem & { createdAt: string; cardState: NonNullable<HubItem["cardState"]> };
@@ -119,13 +123,27 @@ async function collectHub(locale: Locale, now: number) {
       activity: [],
     });
   }
+  // Kalite kontrolünden geçemeyen banka çizimleri depoda durur: Stüdyo yeniden başlasa da karttan açılır.
+  const drawings = await listRejectedDrawings(storage).catch(() => []);
+  const t = translator(locale);
   // Karakter bankasına çizim işi iş kaydı olmadan çalışan bir Studio işidir; listede ve sayaçta görünmeli.
   const bank = getJob(CHARACTER_BANK_ID);
+  const fixed = bank?.bankForm?.drawing;
+  // Başarısız işin kalıcı kaydı varsa genel "tamamlanamadı" kartı yinelenmez.
+  const covered = bank?.status === "error" && drawings.some((drawing) => drawing.request && drawing.request.at >= bank.startedAt && drawing.request.at <= bank.endedAt!);
   // Kullanıcının kendi iptal ettiği çizim hata sayılmaz.
-  if (bank && !bank.cancelled && (bank.status === "running" || bank.status === "error")) {
+  if (bank && !bank.cancelled && !covered && (bank.status === "running" || bank.status === "error")) {
     const failed = bank.status === "error";
     const at = bank.endedAt ?? new Date(now).toISOString();
-    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", cardState: failed ? "error" : "running", title: translator(locale)((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at, createdAt: bank.startedAt, href: failed ? bankJobHref(bank.bankForm) : newCharacterHref({ kind: "video" }), ...(failed ? { error: translator(locale)("jobs.hub.bankFailed") } : {}), activity: bankActivity(bank, at) });
+    const name = fixed ? drawings.find((drawing) => drawing.id === fixed)?.name : undefined;
+    const href = failed || fixed ? bankJobHref(bank.bankForm) : newCharacterHref({ kind: "video" });
+    items.push({ id: CHARACTER_BANK_ID, kind: "character", status: failed ? "error" : "running", cardState: failed ? "error" : "running", title: name ?? t((failed ? "jobs.hub.bankFailedTitle" : bank.label) as never), at, createdAt: bank.startedAt, href, ...(failed ? { error: t("jobs.hub.bankFailed") } : {}), activity: bankActivity(bank, at) });
+  }
+  for (const drawing of drawings) {
+    // Düzeltmesi süren çizimin kartı, süren iştir.
+    if (bank?.status === "running" && fixed === drawing.id) continue;
+    const at = drawing.at ?? new Date(0).toISOString();
+    items.push({ id: `${DRAWING_ITEM}${drawing.id}`, kind: "character", status: "error", cardState: "error", projectIds: [], title: drawing.name, error: drawingSentence(t, drawing.check), at, createdAt: at, href: characterDrawingHref(drawing.id), picture: drawingPicture(drawing), activity: [] });
   }
   items.sort((a, b) => rank(a.status) - rank(b.status) || b.at.localeCompare(a.at));
   return { items, sources, projects: visibleProjects.map(({ id, name }) => ({ id, name })) };
@@ -201,7 +219,8 @@ export function resetJobsHubCache(): void {
 export async function deleteHubItems(locale: Locale, targets: readonly HubDeleteTarget[], { done = false, waiting = false }: { done?: boolean; waiting?: boolean } = {}): Promise<HubDeleteResult[]> {
   const { items } = await collectHub(locale, Date.now());
   const byKey = new Map(items.map((item) => [`${item.projectId ?? ""}/${item.id}`, item]));
-  const deps = { store: store(), repo: repo(), workDirOf, forgetJob, isBusy: episodeBusy, getJob };
+  const storage = store();
+  const deps = { store: storage, repo: repo(), workDirOf, forgetJob, isBusy: episodeBusy, getJob };
   const results: HubDeleteResult[] = [];
   for (const target of targets) {
     const item = byKey.get(`${target.projectId ?? ""}/${target.id}`);
@@ -214,6 +233,11 @@ export async function deleteHubItems(locale: Locale, targets: readonly HubDelete
     try {
       // Karakter bankası çizimi bir bölüm ya da iş kaydı değil, yalnız Studio işidir: silmek listeden düşürmektir.
       if (!target.projectId && target.id === CHARACTER_BANK_ID) forgetJob(CHARACTER_BANK_ID);
+      else if (!target.projectId && target.id.startsWith(DRAWING_ITEM)) {
+        const id = target.id.slice(DRAWING_ITEM.length);
+        if (drawingBusy(id)) throw new LocalizedError(msg("api.busy"));
+        await deleteDrawing(storage, id);
+      }
       else if (target.projectId) await deleteWorkById(deps, target.projectId, target.id);
       else await deleteEpisodeById(deps, target.id);
       results.push({ id: target.id, ok: true });

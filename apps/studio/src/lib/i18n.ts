@@ -21,6 +21,7 @@ import { projectsEn, projectsTr } from "./i18n/projects.ts";
 import { videoPanelEn, videoPanelTr } from "./i18n/video-panel.ts";
 import { connectionsEn, connectionsTr } from "./i18n/connections.ts";
 import { mcpEn, mcpTr } from "./i18n/mcp.ts";
+import { drawingEn, drawingTr } from "./i18n/drawing.ts";
 import { panelsEn, panelsTr } from "./i18n/panels.ts";
 import { previewEn, previewTr } from "./i18n/preview.ts";
 import { doneEn, doneTr } from "./i18n/done.ts";
@@ -45,6 +46,7 @@ const tr = {
   ...libraryViewTr,
   ...resultTr,
   ...panelsTr,
+  ...drawingTr,
   ...previewTr,
   ...checksTr,
   ...otherStopsTr,
@@ -520,6 +522,7 @@ const tr = {
   "nav.rules": "Kurallar",
   "job.script": "Senaryo yazılıyor",
   "job.bankAdd": "Karakter bankası için çiziliyor",
+  "job.bankFix": "Çizim notla düzeltiliyor",
   "nav.devTools": "Geliştirici araçları",
   "job.devTools": "3D geliştirici araçları kuruluyor",
   "devTools.title": "Geliştirici araçları",
@@ -811,6 +814,7 @@ const en: Record<MessageKey, string> = {
   ...libraryViewEn,
   ...resultEn,
   ...panelsEn,
+  ...drawingEn,
   ...previewEn,
   ...checksEn,
   ...otherStopsEn,
@@ -1285,6 +1289,7 @@ const en: Record<MessageKey, string> = {
   "nav.rules": "Rules",
   "job.script": "Writing the script",
   "job.bankAdd": "Drawing for the character bank",
+  "job.bankFix": "Fixing the drawing with your note",
   "nav.devTools": "Developer tools",
   "job.devTools": "Installing 3D developer tools",
   "devTools.title": "Developer tools",

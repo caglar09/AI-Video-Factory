@@ -46,6 +46,8 @@ export interface FeedItem {
   slots?: (string | null)[];
   /** Karakter işi ana resmin seçilmesini bekliyorsa adaylar (kartta iki küçük resim). */
   mains?: { id: string; key: string }[];
+  /** Reddedilen karakter çiziminin resmi (tam adres). */
+  picture?: string;
   /** Videonun küçük resmi (galeri dışı dosya anahtarı). */
   thumbnail?: string;
   outputs: FeedOutput[];

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { stylePackOf } from "@ys/core";
+import sharp from "sharp";
 import { AssetRejectedError, CHARACTER_BANK_ID, type EpisodeState } from "../src/index.ts";
 import { callsOf, onAgent, refs, resetFakes } from "./pipeline-fakes.ts";
 import { CAST, CHARACTER_SVG, harness, makeState, SCRIPT, STYLE, voiceOf, vshot, type Harness } from "./pipeline-harness.ts";
@@ -198,5 +199,91 @@ describe("karakter bankası: yeni karakter", () => {
     expect(deps.models["asset-guess"]).toBe("openai:omniroute:cc/claude-sonnet-5-5");
     expect(deps.models["asset-gate"]).toBe("openai:omniroute:cc/claude-sonnet-5-5");
     expect((callsOf("vectorDesigner").at(-1)!.args.at(-1) as typeof deps).models["vector-designer:character"]).toBe("openai:omniroute:cc/claude-opus-5-5");
+  });
+});
+
+describe("karakter bankası: örnek fotoğraflar, reddedilen çizim ve notla düzeltme", () => {
+  const photo = async (red: number) => ({ mimeType: "image/png", data: new Uint8Array(await sharp({ create: { width: 2000, height: 100, channels: 3, background: { r: red, g: 0, b: 0 } } }).png().toBuffer()) });
+  const stub = (recognizable: number, defects: string[] = [], fidelity = 9) => {
+    onAgent("assetPlanner", () => ({ subject: "a traveller", moved: [], cues: [] }));
+    onAgent("vectorDesigner", () => ({ svg: CHARACTER_SVG, realHeight: 1.75, grounded: true }));
+    onAgent("assetGuess", () => ({ guess: "a man", confidence: 8 }));
+    onAgent("assetGate", () => ({ recognizable, fidelity, limbs: 9, defects }));
+  };
+  const base = { name: "Evliya", description: "gezgin", pack: "flat-explainer" };
+  const onlyFile = (h: Harness, suffix: string) => [...h.store.map.keys()].filter((key) => key.startsWith(DIR) && key.endsWith(suffix));
+
+  it("örnekler küçültülüp planlayıcı, tasarımcı ve kapıya ayrı gider; sadakat puanı ve web araması olmaz, anahtar ayrılır", async () => {
+    const h = harness();
+    // Kapı sadakat verse bile örnekten puan alınmaz.
+    stub(9, [], 2);
+    const added = await h.pipeline.createBankCharacter({ ...base, examples: [await photo(200)], exampleIdentity: "gallery/a" });
+    for (const agent of ["assetPlanner", "vectorDesigner", "assetGate"] as const) {
+      const brief = callsOf(agent)[0]!.args[0] as { references?: unknown; examples?: { mimeType: string; data: Uint8Array }[] };
+      expect(brief.references).toBeUndefined();
+      expect(brief.examples![0]!.mimeType).toBe("image/jpeg");
+      expect((await sharp(brief.examples![0]!.data).metadata()).width).toBe(1024);
+    }
+    expect(refs.find).not.toHaveBeenCalled();
+    expect(h.store.json<{ check: { fidelity?: number; passed: boolean } }>(`${added.key}.json`)!.check).toMatchObject({ passed: true });
+    expect(h.store.json<{ check: { fidelity?: number } }>(`${added.key}.json`)!.check.fidelity).toBeUndefined();
+
+    // Örnek değişince eski çizim ve plan kullanılmaz.
+    const other = await h.pipeline.createBankCharacter({ ...base, examples: [await photo(10)], exampleIdentity: "gallery/b" });
+    expect(other.key).not.toBe(added.key);
+    expect(callsOf("assetPlanner")).toHaveLength(2);
+  });
+
+  it("kapıdan geçemeyen çizimin yanına puanlar ve istek yazılır; düzeltme son denemenin üstünden sürer", async () => {
+    const h = harness();
+    stub(5, ["arms like tubes"]);
+    const imageKey = `gallery/blobs/${"e".repeat(64)}.png`;
+    const example = await photo(90);
+    h.store.map.set(imageKey, example.data);
+    const stored = [{ key: imageKey, mimeType: "image/png" }];
+    await expect(h.pipeline.createBankCharacter({ ...base, role: " gezgin ", examples: [example], exampleIdentity: imageKey, request: { characterId: "evliya-1", examples: stored, references: stored, agentModels: { "asset-planner": "claude-haiku-5-5" } } })).rejects.toBeInstanceOf(AssetRejectedError);
+    const [rejected] = onlyFile(h, ".rejected.svg");
+    const id = rejected!.slice(DIR.length).split(".")[0]!;
+    const record = () => h.store.json<any>(`${rejected}.json`)!;
+    expect(record().check).toMatchObject({ passed: false, recognizable: 5, defects: ["arms like tubes"], rejectedKey: rejected });
+    expect(record().draw).toMatchObject({ role: "gezgin", characterId: "evliya-1", notes: [], examples: stored });
+
+    // Düzeltme de geçemez: aynı anahtara yeni en iyi deneme yazılır, not birikir.
+    const designed = callsOf("vectorDesigner").length;
+    await expect(h.pipeline.fixBankDrawing(id, "  kollar kalın olsun ")).rejects.toBeInstanceOf(AssetRejectedError);
+    const first = callsOf("vectorDesigner")[designed]!.args[0] as { previous?: string; fix?: string; references?: unknown[]; examples?: unknown[] };
+    expect(first.previous).toContain("<svg");
+    expect(first.fix).toContain("- Human reviewer: kollar kalın olsun");
+    expect(first.fix).toContain('"a man"');
+    expect(first.fix).toContain("- arms like tubes");
+    expect(first.references).toHaveLength(1);
+    expect(first.examples).toHaveLength(1);
+    expect(record().draw.notes).toEqual(["kollar kalın olsun"]);
+    expect(onlyFile(h, ".rejected.svg")).toEqual([rejected]);
+    expect(callsOf("assetPlanner")).toHaveLength(1);
+    expect(callsOf("assetPlanner")[0]!.args.at(-1)).toBeDefined();
+
+    stub(9);
+    const fixed = await h.pipeline.fixBankDrawing(id);
+    expect(fixed.characterId).toBe("evliya-1");
+    expect(fixed.character).toMatchObject({ key: `${DIR}${id}.svg`, role: "gezgin", bank: true });
+    expect((callsOf("vectorDesigner").at(-1)!.args.at(-1) as { models: object }).models).toMatchObject({ "asset-planner": "claude-haiku-5-5" });
+    await expect(h.pipeline.fixBankDrawing(id)).rejects.toThrow("Bu çizim zaten karakter bankasında.");
+  });
+
+  it("bulunamayan çizim ve silinmiş örnek düzeltilemez; kaydı olmayan eski çizim de notsuz sürdürülür", async () => {
+    const h = harness();
+    await expect(h.pipeline.fixBankDrawing("f".repeat(32))).rejects.toThrow("Reddedilen çizim bulunamadı");
+    stub(5);
+    const gone = [{ key: `gallery/blobs/${"9".repeat(64)}.png`, mimeType: "image/png" }];
+    await expect(h.pipeline.createBankCharacter({ ...base, request: { examples: gone } })).rejects.toBeInstanceOf(AssetRejectedError);
+    const [rejected] = onlyFile(h, ".rejected.svg");
+    const id = rejected!.slice(DIR.length).split(".")[0]!;
+    await expect(h.pipeline.fixBankDrawing(id)).rejects.toThrow(gone[0]!.key);
+
+    const { check: _check, draw: _draw, ...legacy } = h.store.json<any>(`${rejected}.json`)!;
+    h.store.putJsonSync(`${rejected}.json`, legacy);
+    stub(9);
+    await expect(h.pipeline.fixBankDrawing(id)).resolves.toMatchObject({ character: { name: "Evliya" }, characterId: undefined });
   });
 });

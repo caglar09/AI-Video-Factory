@@ -129,6 +129,14 @@ describe("cardOf: beş durum", () => {
     expect(waiting.secondary).toMatchObject({ id: "why" });
   });
 
+  it("reddedilen çizim: kartta boş kutu yerine resim durur, Aç çizimin sayfasına gider", () => {
+    const href = "/characters/drawing/abc";
+    const rejected = card({ card: "error", kind: "character", id: "drawing-abc", projectId: undefined, href, picture: "/api/assets/x.rejected.svg?v=1", title: "Evliya" });
+    expect(rejected).toMatchObject({ visual: { type: "image", src: "/api/assets/x.rejected.svg?v=1", href, name: "Evliya", contain: true, paper: true }, primary: { id: "open", label: "Aç", href } });
+    const { container } = renderIn(<IsKarti onAction={vi.fn()} card={rejected} />);
+    expect(container.querySelector("img")!.className).toContain("bg-white");
+  });
+
   it("bitti: resim kart görseli, Videoda kullan ve menü; video Videoyu aç; çıktısız iş Aç", () => {
     const h = handlers({ project: "p1" });
     const done = card({ outputs: [{ id: "g1", key: "gallery/blobs/a.png", media: "image" }], projectIds: ["p1", "p2"] }, h);

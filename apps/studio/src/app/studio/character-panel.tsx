@@ -97,6 +97,8 @@ export function characterDrawing(values: CharacterValues, characterId?: string) 
     reference: values.reference.trim(),
     ...(characterId ? { characterId } : {}),
     ...(Object.keys(agentModels).length ? { agentModels } : {}),
+    // Çizgi çiziminde fotoğraflar yalnız esin olur; sunucu kimlikleri galeriden çözer.
+    ...(refIds(values).length ? { exampleItemIds: refIds(values) } : {}),
   };
 }
 
@@ -251,7 +253,8 @@ export function CharacterPanel({ project, projects, samples, customs, prefill, o
       <Alan label={t("panels.character.look")} value={values.description} rows={4} maxLength={800} placeholder={t("panels.character.lookExample")} hint={refs.length ? t("panels.character.lookFromPhoto") : undefined} onChange={(description) => set({ description })} part="tarif" />
       <div className="flex flex-col gap-1.5">
         <ReferansAlani value={refs} max={CHARACTER_MAX_REFS} project={project} label={t("panels.character.photo")} onChange={(next) => set({ refs: next })} part="ornek-resim" />
-        <p className="text-kit-tiny text-kit-soft">{t("panels.character.photoHint")}</p>
+        {(values.photo || !values.drawn) && <p className="text-kit-tiny text-kit-soft">{t("panels.character.photoHint")}</p>}
+        {values.drawn && <p className="text-kit-tiny text-kit-soft">{t("drawing.examples")}</p>}
       </div>
 
       {values.photo && (
