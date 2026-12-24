@@ -49,6 +49,14 @@ async function drive(p: Promise<unknown>, stepMs: number, steps = 20_000): Promi
 }
 
 describe("ACP ile yapılandırılmış çağrı", () => {
+  it("hata gövdesinin `details` alanını taşır", async () => {
+    const result = runStructured({ ...call, model: "acp:fake:m1" }, {
+      acp: [{ ...backend, models: [{ id: "m1", name: "M1" }] }],
+      acpSpawn: fakeAcp({ models: ["m1"], turns: [{ error: { code: -32603, message: "Internal error", data: { details: "disk dolu" } } }] }).spawn,
+    });
+    expect(formatText("en", safeErrorText(await result.catch((e: unknown) => e)))).toContain("disk dolu");
+  });
+
   it("desteklenmeyen modelin nedenini güvenli iş hatasında gösterir", async () => {
     const response = { message: JSON.stringify({ type: "error", status: 400, error: { type: "invalid_request_error", message: "The 'gpt-6.1-terra' model is not supported when using Codex with a ChatGPT account.", code: "model_not_found", token: "secret" } }), codex_error_info: "other" };
     const result = runStructured({ ...call, name: "vector-designer:character", model: "acp:fake:gpt-6.1-terra" }, {

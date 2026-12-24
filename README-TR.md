@@ -68,7 +68,7 @@ Demo, önizleme onayında durur; render'ı tamamlamak için [demo adımlarını]
 
 Varlıklar, maliyet defteri ve bölümler varsayılan olarak `.data` altında tutulur. Stüdyo'da giriş sistemi yoktur ve `127.0.0.1` üzerinde çalışır; ağ erişimini güvendiğiniz kişilerle sınırlayın. Yapılandırma için [Başlangıç](docs/GETTING_STARTED.md), ağ ayarları için [Stüdyo erişimi](docs/STUDIO.md#start-and-access) rehberine bakın.
 
-Codex yazı ve görsel denetim görevleri, mevcut girişle kurulu Codex CLI uygulama sunucusunu (0.180.0 veya yeni) kullanır. Kayıtlı `acp:codex:<model>` seçimleri geçerlidir; çağrılar yalıtılmış, araçsuz geçici oturumda yapılır. Yeni işlerin bu yolu kullanması için uygulamayı güncelledikten sonra Studio'yu yeniden başlatın.
+Codex yazı ve görsel denetim görevleri, mevcut girişle kurulu Codex CLI uygulama sunucusunu (0.180.0 veya yeni) kullanır. Kayıtlı `acp:codex:<model>` seçimleri geçerlidir; çağrılar yalıtılmış, araçsuz geçici oturumda yapılır. Yeni işlerin bu yolu kullanması için uygulamayı güncelledikten sonra Studio'yu yeniden başlatın. Düşen çağrı nedenini söyler (kota, giriş, desteklenmeyen model, geçici kesinti); Codex satırındaki *Dene* model isteği göndermeden yalnız CLI'ın kurulu ve yeterince yeni olduğunu sınar.
 
 ## Bağlantılar ve model ayarları
 

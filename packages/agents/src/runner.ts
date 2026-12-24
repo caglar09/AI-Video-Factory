@@ -5,7 +5,7 @@ import { AGENT_ROLES, acpAllowed, acpCommandLine, CODEX_BACKEND, cleanModelSetti
 import { z } from "zod";
 import { AcpRpcError, AcpSession, AcpToolError, type AcpBlock } from "./acp.ts";
 import { runOpenAi } from "./openai.ts";
-import { CodexSession } from "./codex-server.ts";
+import { CodexError, CodexSession } from "./codex-server.ts";
 import {
   AGENT_TIMEOUT_MS,
   AgentError,
@@ -319,8 +319,10 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
   const timeoutMs = AGENT_TIMEOUT_MS();
   const timer = setTimeout(() => abort.abort(), timeoutMs);
   let session: AcpSession | CodexSession | undefined;
+  // Hazır Codex tanımı, kurulu Codex CLI'ın uygulama sunucusuyla çalışır; izinli komut kuralı aynıdır.
+  const codex = backend.id === "codex" && acpCommandLine(backend) === acpCommandLine(CODEX_BACKEND) && acpAllowed(backend);
   try {
-    if (backend.id === "codex" && acpCommandLine(backend) === acpCommandLine(CODEX_BACKEND) && acpAllowed(backend)) {
+    if (codex) {
       session = await CodexSession.open(choice.model, call.effort, deps.codexSpawn, abort.signal);
     } else {
       const acpSession = await AcpSession.open(backend, deps.acpSpawn, abort.signal);
@@ -353,6 +355,16 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
     if (abort.signal.aborted) throw new AgentError(msg("agent.timeout", { agent: call.name, sec: timeoutMs / 1000 }), 0, model, call.name, true);
     if (e instanceof AgentError) throw e;
     if (e instanceof AcpToolError) throw new AgentError(msg("agent.acpTool", { agent: call.name, title: e.title }), 0, model, call.name);
+    if (e instanceof CodexError) {
+      throw new AgentError(
+        msg(`agent.codex.${e.reason}`, { agent: call.name, model: choice.model, code: e.code ?? e.reason }),
+        0,
+        model,
+        call.name,
+        e.transient,
+        { code: e.code ?? e.reason, httpStatus: e.httpStatus },
+      );
+    }
     if (e instanceof AcpRpcError) {
       throw new AgentError(
         /model_not_found/.test(e.message)
@@ -365,7 +377,7 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
         { ...failureDiagnostic(e), code: String(e.code) },
       );
     }
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new AgentError(msg("agent.acpSpawn", { agent: call.name, command: backend.command }), 0, model, call.name);
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new AgentError(msg("agent.acpSpawn", { agent: call.name, command: codex ? "codex" : backend.command }), 0, model, call.name);
     throw e;
   } finally {
     clearTimeout(timer);

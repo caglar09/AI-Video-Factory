@@ -18,7 +18,7 @@ afterEach(() => {
 describe("probeProvider (zero-cost checks)", () => {
   it("checks codex, say, and whisper CLIs without running generation", async () => {
     const runTool = vi.fn(async (cmd: string) => {
-      if (cmd === "codex") return "codex 0.16.0";
+      if (cmd === "codex") return "codex-cli 0.180.0";
       if (cmd === "say") return "Samantha en_US\nYelda tr_TR\n";
       if (cmd === "/bin/whisper") return "usage: whisper-cli";
       return undefined;
@@ -26,9 +26,11 @@ describe("probeProvider (zero-cost checks)", () => {
     const statFn = vi.fn(async () => ({ isFile: () => true }));
     const accessFn = vi.fn(async () => {});
 
-    expect(await probeProvider("codex", {}, { runTool })).toMatchObject({ ok: true, status: "ok", message: { key: "probe.versionOk", params: { version: "0.16.0" } } });
+    expect(await probeProvider("codex", {}, { runTool })).toMatchObject({ ok: true, status: "ok", message: { key: "probe.codexOk", params: { version: "0.180.0" } } });
+    expect(await probeProvider("codex", {}, { runTool: async () => "codex-cli 0.16.0" })).toMatchObject({ ok: false, status: "warn", message: { key: "probe.codexOld", params: { version: "0.16.0" } } });
+    expect(await probeProvider("codex", {}, { runTool: async () => "codex-cli 1.0.0" })).toMatchObject({ ok: true });
     expect(await probeProvider("codex", {}, { runTool: async () => undefined })).toMatchObject({ ok: false, status: "fail", message: { key: "probe.toolMissing" } });
-    expect(await probeProvider("codex", {}, { runTool: async () => "codex dev" })).toMatchObject({ ok: true, message: { key: "probe.versionOk", params: { version: "?" } } });
+    expect(await probeProvider("codex", {}, { runTool: async () => "codex dev" })).toMatchObject({ ok: true, message: { key: "probe.codexOk", params: { version: "?" } } });
 
     expect(await probeProvider("say", {}, { platform: "linux", runTool })).toMatchObject({ ok: false, message: { key: "gw.skip.sayDarwin" } });
     expect(await probeProvider("say", {}, { platform: "darwin", runTool })).toMatchObject({ ok: true, message: { key: "probe.sayVoices", params: { count: 2 } } });

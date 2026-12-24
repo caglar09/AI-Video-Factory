@@ -14,7 +14,7 @@ import { type AcpBackend, type AcpModel } from "@ys/core";
 
 /** Alt sürecin kullanılan yüzü (testler sahtesini verir). */
 export interface AcpChild {
-  stdin: { write(chunk: string): unknown };
+  stdin: { write(chunk: string): unknown; on?(event: "error", fn: (err: Error) => void): unknown; end?(): unknown };
   stdout: { on(event: "data", fn: (chunk: Buffer | string) => void): unknown };
   stderr: { on(event: "data", fn: (chunk: Buffer | string) => void): unknown };
   on(event: "exit", fn: (code: number | null) => void): unknown;

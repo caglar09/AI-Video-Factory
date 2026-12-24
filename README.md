@@ -68,7 +68,7 @@ The demo pauses for preview approval; follow the [demo steps](docs/CLI.md#local-
 
 Assets, the cost ledger and episodes are stored under `.data` by default. The Studio has no login and binds to `127.0.0.1`; keep network access limited to people you trust. See [Getting started](docs/GETTING_STARTED.md) for configuration and [Studio access](docs/STUDIO.md#start-and-access) for network setup.
 
-Codex text and visual-inspection tasks use the installed Codex CLI app server (0.180.0 or newer) with its existing login. Existing `acp:codex:<model>` selections remain valid; these calls use an isolated, tool-free temporary session. Restart Studio after updating the application so new jobs use this path.
+Codex text and visual-inspection tasks use the installed Codex CLI app server (0.180.0 or newer) with its existing login. Existing `acp:codex:<model>` selections remain valid; these calls use an isolated, tool-free temporary session. A failed call names its reason (quota, login, unsupported model, temporary outage); *Test* on the Codex row only checks that the CLI is installed and new enough, without a model request. Restart Studio after updating the application so new jobs use this path.
 
 ## Connections and model settings
 

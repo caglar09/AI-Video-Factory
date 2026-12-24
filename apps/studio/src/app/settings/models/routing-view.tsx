@@ -3,7 +3,7 @@
 import { TASK_GROUPS, freeToFallback, type ModelTask, type RoutingSettings, type TaskGroup } from "@ys/core/model-tasks";
 import { AGENT_ROLES, DEFAULT_TIER_MODEL, isClaudeModel, parseAcpChoice, type AgentRole, type ModelSetting, type ModelSettings } from "@ys/core/models";
 import Link from "next/link";
-import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useState } from "react";
 import type { MessageKey } from "../../../lib/i18n";
 import {
   assignGroup,
@@ -70,6 +70,36 @@ function Options({ options, text }: { options: ModelOption[]; text: (o: ModelOpt
       {options.filter((o) => o.group === group).map((o) => <option key={o.id} value={o.id}>{text(o)}</option>)}
     </optgroup>
   ));
+}
+
+type Remembered = Record<string, string[]>;
+
+/**
+ * Sıradan çıkarılan bağlı olmayan yedek seçeneklerde yoktur; geri eklenebilsin diye bu tarayıcıda anılır (yalnız kolaylık:
+ * sunucuya yeni bir kayıt biçimi eklenmez, depo kapalıysa ekran yine çalışır).
+ */
+const REMEMBERED_KEY = "ys.routing.models";
+
+function readRemembered(): Remembered {
+  try {
+    const raw: unknown = JSON.parse(window.localStorage.getItem(REMEMBERED_KEY) ?? "{}");
+    return Object.fromEntries(
+      Object.entries(raw ?? {}).flatMap(([id, models]) => (Array.isArray(models) ? [[id, models.filter((m): m is string => typeof m === "string")]] : [])),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function remember(routing: RoutingSettings): Remembered {
+  const out = readRemembered();
+  for (const [id, route] of Object.entries(routing.tasks)) out[id] = [...new Set([...(out[id] ?? []), ...route!.models])].slice(-20);
+  try {
+    window.localStorage.setItem(REMEMBERED_KEY, JSON.stringify(out));
+  } catch {
+    // depo kapalı ya da dolu
+  }
+  return out;
 }
 
 const fixHref = (id: string) => `${CONNECTIONS_HREF}?service=${encodeURIComponent(id)}`;
@@ -302,7 +332,9 @@ function AssignForm({ data, group, busy, onClose, onApply }: { data: RoutingSumm
 export function RoutingView({ initial }: { initial?: RoutingSummary }) {
   const { t } = useI18n();
   const [data, setData] = useState(initial);
-  const remembered = useRef<Record<string, string[]>>({});
+  const [remembered, setRemembered] = useState<Remembered>({});
+  // Tarayıcı deposu sunucuda yoktur: ilk çizimden sonra okunur.
+  useEffect(() => setRemembered(readRemembered()), []);
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -328,9 +360,7 @@ export function RoutingView({ initial }: { initial?: RoutingSummary }) {
 
   /** Önce sıra, sonra alt iş seçimleri yazılır; ekrandaki her zaman sunucunun döndürdüğüdür. `partial`: yalnız sıra yazıldı. */
   const save = async (change: Change): Promise<"saved" | "partial" | "failed"> => {
-    if (data) for (const [id, route] of Object.entries(data.routing.tasks)) {
-      remembered.current[id] = [...new Set([...(remembered.current[id] ?? []), ...(route?.models ?? [])])];
-    }
+    setRemembered(remember(data!.routing));
     setBusy(true);
     setError("");
     setToast(undefined);
@@ -404,7 +434,7 @@ export function RoutingView({ initial }: { initial?: RoutingSummary }) {
           </div>
           {error && <p role="alert" className="text-kit-small text-kit-red">{error}</p>}
           {TASK_GROUPS.map((group) => (
-            <GroupSection key={group} data={data} remembered={remembered.current} group={group} open={open} busy={busy} onToggle={toggle} onSave={(change) => void one(change)} onAssign={() => setAssign(group)} />
+            <GroupSection key={group} data={data} remembered={remembered} group={group} open={open} busy={busy} onToggle={toggle} onSave={(change) => void one(change)} onAssign={() => setAssign(group)} />
           ))}
           <div>
             <Dugme look="ghost" onClick={() => setCatalog(true)}>{t("routing.all")}</Dugme>

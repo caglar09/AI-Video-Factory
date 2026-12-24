@@ -82,6 +82,36 @@ const paidSwitch = () => screen.getByRole("switch", { name: tr("routing.paid") }
 const routingOf = (puts: { url: string; body: unknown }[]) => puts.filter((p) => p.url === "/api/settings/routing").at(-1)!.body as RoutingSettings;
 
 describe("Görev modelleri ekranı", () => {
+  it("çıkarılan bağlı olmayan yedek sayfa yenilendikten sonra da geri eklenir", async () => {
+    const initial = base();
+    initial.routing.tasks.story = { models: ["claude-opus-5-5", "acp:codex:gone"], allowPaidFallback: false };
+    const api = server(initial);
+    const first = renderIn(<RoutingView />);
+    await screen.findByRole("heading", { level: 2, name: "Yazı" });
+    await change("story");
+    await press(within(detail("story")).getByRole("button", { name: "Yedek 1 çıkar: gone (codex)" }));
+    first.unmount();
+    renderIn(<RoutingView />);
+    await screen.findByRole("heading", { level: 2, name: "Yazı" });
+    await change("story");
+    await pick(detail("story"), tr("routing.add"), "acp:codex:gone");
+    expect(routingOf(api.puts).tasks.story!.models).toEqual(["claude-opus-5-5", "acp:codex:gone"]);
+  });
+
+  it.each(["{bozuk", "null", '{"story":1}'])("bozuk ya da kapalı tarayıcı deposu (%s) ekranı bozmaz", async (stored) => {
+    window.localStorage.setItem("ys.routing.models", stored);
+    const write = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new Error("kapalı"); });
+    const initial = base();
+    initial.routing.tasks.story = { models: ["claude-opus-5-5", "acp:codex:gone"], allowPaidFallback: false };
+    const api = server(initial);
+    renderIn(<RoutingView />);
+    await screen.findByRole("heading", { level: 2, name: "Yazı" });
+    await change("story");
+    await press(within(detail("story")).getByRole("button", { name: "Yedek 1 çıkar: gone (codex)" }));
+    expect(routingOf(api.puts).tasks.story!.models).toEqual(["claude-opus-5-5"]);
+    write.mockRestore();
+  });
+
   it("kaldırılan abonelikli bağlı olmayan yedeği kayıt sonrasında geri ekler, fiyatı bilinmeyeni sunmaz", async () => {
     const initial = base();
     initial.routing.tasks.story = { models: ["claude-opus-5-5", "acp:codex:gone", "openai:gone:unknown"], allowPaidFallback: false };
