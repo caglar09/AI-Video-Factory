@@ -187,6 +187,27 @@ describe("insan kararı: kenar durumlar", () => {
     expect(s.vectorProps!["p-desk"]!.key).toBeUndefined();
   });
 
+  it("çizim kararı görüntüyü değiştirince önizleme onayı düşer, kurgu açık olsa da", async () => {
+    const store = tempStore();
+    const s: EpisodeState = {
+      ...newEpisodeState(input),
+      vectorProps: { "p-desk": { description: "desk", kind: "prop" } },
+      approvals: { script: "t", concept: "t", preview: "t" },
+      assetChecks: { [KEY]: check({ kind: "prop", entityId: "p-desk" }) },
+    };
+    await putJson(store, `${KEY}.json`, {});
+    await acceptAsset(store, s, KEY);
+    expect(s.approvals).toEqual({ script: "t", concept: "t" });
+    s.approvals!.preview = "t";
+    await rejectAsset(store, s, KEY);
+    expect(s.approvals).toEqual({ script: "t", concept: "t" });
+    // Yan görünüş kararı da kurguyu değiştirir.
+    s.approvals!.preview = "t";
+    s.assetChecks = { [KEY]: check({ entityId: "c1~side" }) };
+    await rejectAsset(store, s, KEY);
+    expect(s.approvals).toEqual({ script: "t", concept: "t" });
+  });
+
   it("kadrosuz bölümde kimlikli nesne reddi yalnız kaydı günceller", async () => {
     const store = tempStore();
     const s: EpisodeState = { ...newEpisodeState(input), assetChecks: { [KEY]: check({ kind: "prop", entityId: "p-yok" }) } };

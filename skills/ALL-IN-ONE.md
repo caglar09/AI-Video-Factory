@@ -346,7 +346,7 @@ For videos the user owns or has rights to (the form requires a rights checkbox).
 
 Run: download once (kept in library) → captions (hand-written first, never machine translations) or STT → scene cuts, frames, silences → `youtube-analyst` per ~6 min window (contact sheets + words + replay-graph heatmap + chapters) → `youtube-curator` ranks → edges snapped to word boundaries. No gates and no render. Interrupted runs resume from finished windows.
 
-Result is the **Analysis** stop (`/videos/<id>/analysis`): ranked candidates (hook, score, YouTube time links), scene log (energy/quality), cut suggestions. Tick candidates → **Make Shorts (N)** on the *Pick the Shorts* stop (`/videos/<id>/shorts`): each becomes a footage Short episode (original speech as captions, hook as text, own approval before render; with *Let me check the edits first* (`--review`) it stops at the Edit stop).
+Result is the **Analysis** stop (`/videos/<id>/analysis`): ranked candidates (hook, score, YouTube time links), scene log (energy/quality), cut suggestions. Tick candidates → **Make Shorts (N)** on the *Pick the Shorts* stop (`/videos/<id>/shorts`): each becomes a footage Short episode (original speech as captions, hook as text, own approval before render; with *Let me check the edits first* (`--review`) it stops at the Edit stop). Pressing the button again after a failed start continues the same Shorts instead of creating duplicates; a deleted Short makes its candidate selectable again. The *Add music* box starts from the analysis setting and overrides it either way (CLI: `--no-music` turns it off, without it the analysis setting applies; each CLI call creates new Shorts).
 
 ```sh
 pnpm ys episode new --youtube https://youtu.be/<id> --count 6 --min 20 --max 60 --lang en
@@ -537,7 +537,7 @@ pnpm ys episode shorts <id> --candidates c1,c2 [--review] [--no-music]
 pnpm ys episode audit|audit-voice|compare-style <id>   # free audits of existing output
 pnpm ys lessons [--curate]
 ```
-Resume = run again. `--from` regenerates a stage and everything after it (may cost). `--only render` renders alone. A run lock allows one run per episode; a stale lock is taken over only if its owner is provably dead.
+Resume = run again. `--from` regenerates a stage and everything after it (may cost) and drops the approvals of what it regenerates, so those gates ask again (`--from render` keeps a preview approval); `--only` does the same for the gates after that stage. `--only render` renders alone. A run lock allows one run per episode; a stale lock is taken over only if its owner is provably dead.
 
 ## Projects
 A project is optional: use `projesiz` (No project) as `<project>` in the commands below.

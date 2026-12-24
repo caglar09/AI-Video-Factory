@@ -274,7 +274,6 @@ export interface FilmTimelineInput {
   /** Görsellerin depo anahtarları (film.scenes'teki image dizinleri bunlara bakar). */
   images: readonly string[];
   voice: Readonly<Record<string, { key: string; durationMs: number; words: WordTiming[] }>>;
-  captions: boolean;
 }
 
 /** Filmin timeline'ı: sahne başına bir görsel (film), anlatım sahne başında, altyazı anlatım kelimelerinden. */
@@ -309,7 +308,8 @@ export function filmTimeline(t: FilmTimelineInput): Timeline {
     durationInFrames: Math.max(1, end),
     visuals,
     audio,
-    captions: t.captions ? words : [],
+    // Görünürlüğe `onScreen` karar verir: altyazı sonradan açılınca kelimeler hazır durur.
+    captions: words,
     speech: words,
     vectorAssets: {},
     palette: [t.film.palette.ground, t.film.palette.ink, t.film.palette.accent],

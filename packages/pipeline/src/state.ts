@@ -15,9 +15,16 @@ import type { FilmIssue } from "@ys/video/film";
 
 export type { MotionMode };
 
+/**
+ * Altyazı kapalıyken kurulmuş eski film timeline'ında altyazı dizisi boştur, anlatımın kelimeleri `speech`'tedir: altyazı
+ * sonradan açılınca (yeni seslendirme olmadan) oradan gelir.
+ */
+export const withFilmCaptions = (timeline: Timeline): Timeline =>
+  timeline.motion && !timeline.captions.length && timeline.speech?.length ? { ...timeline, captions: timeline.speech } : timeline;
+
 /** Ekranda gösterilecek zaman çizelgesi: altyazı gömülmeyecekse (`input.captions === false`) altyazısız. Render ve Stüdyo oynatıcısı ortak kullanır. */
 export const onScreen = (state: { input: { captions?: boolean } }, timeline: Timeline): Timeline =>
-  state.input.captions === false ? { ...timeline, captions: [] } : timeline;
+  state.input.captions === false ? { ...timeline, captions: [] } : withFilmCaptions(timeline);
 
 export const STAGES = [
   "style",

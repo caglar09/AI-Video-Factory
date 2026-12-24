@@ -206,7 +206,7 @@ describe("YouTube analizi ve Short'ları", () => {
     expect(calls.run.map((r) => r[0])).toEqual(["short-c1", "short-c3"]);
     expect(out.slice(0, 2)).toEqual(["short-c1", "short-c3"]);
     await episodeCommand(pipeline, "shorts", "analiz-1", { candidates: "c2", review: true });
-    expect(calls.shorts[1]).toEqual(["analiz-1", ["c2"], { review: true, music: true }]);
+    expect(calls.shorts[1]).toEqual(["analiz-1", ["c2"], { review: true }]);
     expect(calls.run).toHaveLength(2);
     await expect(episodeCommand(pipeline, "shorts", "analiz-1", {})).rejects.toThrow("Kullanım: episode shorts");
     await expect(episodeCommand(pipeline, "shorts", undefined, { candidates: "c1" })).rejects.toThrow("Kullanım: episode shorts");
@@ -229,6 +229,11 @@ describe("YouTube analizi ve Short'ları", () => {
     expect(out).toContain("  c1 [9/10] Soru (25 sn: 0:30–0:55)");
     expect(out).toContain("  c2 [6/10] Final (40 sn: 1:03:20–1:04:00) → short-x");
     expect(out).toContain("  Short üret: pnpm ys episode shorts analiz-1 --candidates c1");
+    // Silinmiş Short'un adayı "üretildi" görünmez, yeniden üretilmesi önerilir.
+    out = [];
+    await episodeCommand(pipeline, "show", "analiz-1", {}, { get: async () => undefined } as never);
+    expect(out.some((l) => l.includes("→ short-x"))).toBe(false);
+    expect(out).toContain("  c2 [6/10] Final (40 sn: 1:03:20–1:04:00)");
     out = [];
     await episodeCommand(pipeline, "show", "bos", {});
     expect(out.some((l) => l.startsWith("  Short üret"))).toBe(false);
