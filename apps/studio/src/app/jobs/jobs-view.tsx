@@ -109,6 +109,8 @@ export function JobsView({ initialJob, initialGroup, initialTab = "jobs" }: { in
             body: JSON.stringify({
               items: part.map((item) => ({ id: item.id, ...(item.projectId ? { projectId: item.projectId } : {}) })),
               ...(part.some((item) => item.status === "done") ? { done: true } : {}),
+              // Toplu seçimde onay bekleyen iş olmaz: bu bayrak yalnız ayrıntıdaki tek silmeden gider.
+              ...(part.some((item) => item.status === "waiting") ? { waiting: true } : {}),
             }),
           });
           const body = (await response.json().catch(() => ({}))) as { results?: HubDeleteResult[]; error?: string };

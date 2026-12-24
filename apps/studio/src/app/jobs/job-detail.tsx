@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { AttemptRecord, WorkActivityEntry } from "@ys/pipeline/light";
 import type { MessageKey } from "../../lib/i18n";
-import { HUB_DELETABLE, type HubItem } from "../../lib/jobs-hub-types";
+import type { HubItem } from "../../lib/jobs-hub-types";
 import { toolHref, videoStopHref } from "../../lib/routes";
 import { tryAnotherModelHref } from "../../lib/work-failure";
 import { AttemptTable, TechnicalLog } from "../../ui/kit/attempts";
@@ -144,7 +144,8 @@ export function JobDetail({ item, deleting, onDelete, onChanged }: Props) {
       : undefined;
   const retryLabel = t(card === "error" ? "job-failure.button.retry" : item.draftReason === "notStarted" ? "jobs.view.start" : "studio.action.resume");
   const waiting = card === "waiting" ? waitingAction(item) : undefined;
-  const deletable = HUB_DELETABLE.includes(item.status) || item.status === "done";
+  // Süren iş önce durdurulur; onay bekleyen iş de tek tek silinebilir.
+  const deletable = item.status !== "running";
 
   return (
     <section aria-label={item.title} className="flex min-w-0 flex-col gap-4">

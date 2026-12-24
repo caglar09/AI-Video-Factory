@@ -179,11 +179,11 @@ export function resetJobsHubCache(): void {
 }
 
 /**
- * Seçilen işleri siler (`done`: bitenler de). Durum her işte yeniden okunur (liste eskimiş olabilir): yalnız hata, durmuş ve taslak işler
- * silinir; çalışan, onay bekleyen ve biten iş reddedilir. Listede olmayan kimlik "bulunamadı" sayılır (silinmiş de olabilir). Bir işin hatası
+ * Seçilen işleri siler (`done`: bitenler de, `waiting`: onay bekleyenler de). Durum her işte yeniden okunur (liste eskimiş olabilir):
+ * hata, durmuş ve taslak işler silinir; biten ve onay bekleyen iş yalnız bayrağıyla, çalışan iş hiç silinmez. Listede olmayan kimlik "bulunamadı" sayılır (silinmiş de olabilir). Bir işin hatası
  * diğerlerini durdurmaz; her iş için sonuç döner.
  */
-export async function deleteHubItems(locale: Locale, targets: readonly HubDeleteTarget[], { done = false }: { done?: boolean } = {}): Promise<HubDeleteResult[]> {
+export async function deleteHubItems(locale: Locale, targets: readonly HubDeleteTarget[], { done = false, waiting = false }: { done?: boolean; waiting?: boolean } = {}): Promise<HubDeleteResult[]> {
   const { items } = await collectHub(locale, Date.now());
   const byKey = new Map(items.map((item) => [`${item.projectId ?? ""}/${item.id}`, item]));
   const deps = { store: store(), repo: repo(), workDirOf, forgetJob, isBusy: episodeBusy, getJob };
@@ -191,8 +191,11 @@ export async function deleteHubItems(locale: Locale, targets: readonly HubDelete
   for (const target of targets) {
     const item = byKey.get(`${target.projectId ?? ""}/${target.id}`);
     if (!item) { results.push({ id: target.id, ok: false, title: target.id, error: translator(locale)("jobs.hub.delete.notFound") }); continue; }
-    // Stüdyo kartının "Sil"i tek kartı ve onayla siler; biten iş de silinebilir (İşler'in toplu silmesi bitenleri seçtirmez).
-    if (!HUB_DELETABLE.includes(item.status) && !(done && item.status === "done")) { results.push({ id: target.id, ok: false, title: item.title, error: translator(locale)("jobs.hub.delete.notAllowed") }); continue; }
+    // Tek işin onaylanmış "Sil"i bitmiş ve onay bekleyen işi de siler; İşler'in toplu seçimi onay bekleyeni seçtirmez.
+    if (!HUB_DELETABLE.includes(item.status) && !(done && item.status === "done") && !(waiting && item.status === "waiting")) {
+      results.push({ id: target.id, ok: false, title: item.title, error: translator(locale)(item.status === "running" ? "work.delete.running" : "jobs.hub.delete.notAllowed") });
+      continue;
+    }
     try {
       // Karakter bankası çizimi bir bölüm ya da iş kaydı değil, yalnız Studio işidir: silmek listeden düşürmektir.
       if (!target.projectId && target.id === CHARACTER_BANK_ID) forgetJob(CHARACTER_BANK_ID);

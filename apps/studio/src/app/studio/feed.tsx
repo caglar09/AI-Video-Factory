@@ -104,8 +104,11 @@ export interface CardHandlers {
 /** Akış kaydını karta çevirir: durumun yazısı, görseli, tek ana düğmesi ve "⋯" menüsü (§4.2, §7.9). */
 export function cardOf(item: FeedItem, t: Translate, locale: string, now: number, handlers: CardHandlers): CardView {
   const log: JobCardAction = { id: "log", label: t("studio.action.log"), href: jobHref({ job: item.id }) };
-  const base = { id: item.id, state: item.card, title: item.title, sub: subOf(item, t, locale, now), visual: visualOf(item, t) };
-  if (item.card === "running") return { ...base, primary: { id: "stop", label: t("studio.action.stop") }, secondary: log };
+  const card = { id: item.id, state: item.card, title: item.title, sub: subOf(item, t, locale, now), visual: visualOf(item, t) };
+  if (item.card === "running") return { ...card, primary: { id: "stop", label: t("studio.action.stop") }, secondary: log };
+  // Süren iş dışında her kart silinebilir: yarıda kalan ve hata veren kartın da "⋯" menüsü vardır.
+  const erase: MenuItem = { label: t("studio.menu.delete"), danger: true, onSelect: () => handlers.onDelete(item) };
+  const base = { ...card, menu: [erase] };
   if (item.card === "waiting") {
     const primary = waitingAction(item, t);
     return { ...base, ...(primary ? { primary } : { secondary: log }) };
@@ -131,7 +134,7 @@ export function cardOf(item: FeedItem, t: Translate, locale: string, now: number
     ...(item.projectId && handlers.project && item.projectIds.includes(handlers.project) ? [{ label: t("studio.menu.unlink"), onSelect: () => handlers.onUnlink(item) }] : []),
     ...((item.kind === "photo" || item.kind === "video") && item.projectId ? [{ label: t("studio.menu.again"), href: toolHref(item.kind, { project: item.projectId, fromWork: item.id }) }] : []),
     ...(first ? [{ label: t("studio.menu.rename"), onSelect: () => handlers.onRename(item) }] : []),
-    { label: t("studio.menu.delete"), danger: true, onSelect: () => handlers.onDelete(item) },
+    erase,
   ];
   return { ...base, primary, menu };
 }
@@ -151,6 +154,17 @@ export function FeedFilters({ value, onChange }: { value: FeedFilter; onChange: 
 }
 
 type Dialog = { type: "link" | "rename" | "delete"; item: FeedItem };
+
+/** Silme sorusu: neyin gideceğini ve neyin kalacağını söyler. */
+function deleteText(item: FeedItem, t: Translate): string {
+  if (item.kind === "video") return t("studio.delete.video", { name: item.title });
+  return [
+    t("studio.delete.card", { name: item.title }),
+    item.kind === "game-asset" ? t("jobs.view.delete.gameFiles") : "",
+    item.kind === "character" ? t("studio.delete.character") : "",
+    item.projectIds.length > 1 ? t("jobs.view.delete.shared") : "",
+  ].filter(Boolean).join(" ");
+}
 
 async function send(url: string, method: string, body: unknown): Promise<Response> {
   return fetch(url, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -263,7 +277,7 @@ export function Feed({ items, filter, project, projects, truncated, onChanged, s
   const remove = (item: FeedItem) => {
     setDialog(undefined);
     void run(item, "delete", async () => {
-      const response = await send("/api/jobs/hub", "DELETE", { items: [{ id: item.id, ...(item.projectId ? { projectId: item.projectId } : {}) }], done: true });
+      const response = await send("/api/jobs/hub", "DELETE", { items: [{ id: item.id, ...(item.projectId ? { projectId: item.projectId } : {}) }], done: true, ...(item.card === "waiting" ? { waiting: true } : {}) });
       if (!response.ok) throw new Error(await reason(response));
       const { results } = (await response.json()) as { results: { ok: boolean; error?: string }[] };
       if (!results[0]?.ok) throw new Error(results[0]?.error);
@@ -340,7 +354,7 @@ export function Feed({ items, filter, project, projects, truncated, onChanged, s
         </form>
       </Pencere>
       <Pencere open={dialog?.type === "delete"} title={t("studio.delete.title")} onClose={() => setDialog(undefined)}>
-        <p>{dialog ? t(dialog.item.kind === "video" ? "studio.delete.video" : "studio.delete.card", { name: dialog.item.title }) : ""}</p>
+        <p>{dialog ? deleteText(dialog.item, t) : ""}</p>
         <div className="flex justify-end gap-2">
           <Dugme onClick={() => setDialog(undefined)}>{t("common.cancel")}</Dugme>
           <Dugme look="primary" onClick={() => remove(dialog!.item)}>{t("studio.menu.delete")}</Dugme>

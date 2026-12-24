@@ -71,6 +71,18 @@ describe("runLabel", () => {
 });
 
 describe("cardOf: beş durum", () => {
+  it("süren dışında her kartta Sil vardır: hata, duran ve onay bekleyen kart da silinir", () => {
+    expect(card({ card: "running" }).menu).toBeUndefined();
+    for (const over of [{ card: "error" }, { card: "stopped" }, { card: "waiting", gate: "review" }, { card: "waiting", gate: "cost" }, { kind: "game-asset", card: "stopped", unknownResult: true }] as const) {
+      const h = handlers();
+      const menu = card(over, h).menu!;
+      expect(menu.map((m) => m.label)).toEqual(["Sil"]);
+      expect(menu[0]).toMatchObject({ danger: true });
+      menu[0]!.onSelect!();
+      expect(h.onDelete).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it("sürüyor: süre yazısı, ilerleme, Durdur ve Logu aç", () => {
     const running = card({ card: "running", stage: "generate", startedAt: ago(2), progress: { done: 1, total: 4 } });
     expect(running).toMatchObject({ state: "running", sub: "Fotoğraf, şimdi başladı", visual: { type: "progress", label: "Resim çiziliyor", value: 0.25 }, primary: { id: "stop", label: "Durdur" }, secondary: { id: "log", href: "/jobs?job=w1" } });
@@ -294,6 +306,28 @@ describe("Feed", () => {
     expect(within(cardEl("Kayıtsız")).queryByRole("button", { name: tr("cost.approve.action") })).toBeNull();
   });
 
+  it("oyun varlığında atlas, karakterde karakterin kaldığı söylenir; onay bekleyen `waiting` ile silinir", async () => {
+    replies["/api/jobs/hub"] = () => json({ results: [{ ok: true }] });
+    feedOf([
+      item({ id: "g", kind: "game-asset", card: "error", title: "Simgeler" }),
+      item({ id: "c", kind: "character", card: "waiting", gate: "views", title: "Seyyah" }),
+    ]);
+    const ask = (title: string) => {
+      fireEvent.click(within(cardEl(title)).getByRole("button", { name: "Diğer işlemler" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Sil" }));
+      return screen.getByRole("dialog", { name: "Silinsin mi?" });
+    };
+    expect(ask("Simgeler").textContent).toContain(tr("jobs.view.delete.gameFiles"));
+    fireEvent.click(screen.getByRole("button", { name: tr("common.cancel") }));
+    expect(calls("/api/jobs/hub")).toHaveLength(0);
+    const dialog = ask("Seyyah");
+    expect(dialog.textContent).toContain(tr("studio.delete.character"));
+    expect(dialog.textContent).not.toContain(tr("jobs.view.delete.gameFiles"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sil" }));
+    await waitFor(() => expect(screen.getByText("Silindi.")).toBeTruthy());
+    expect(bodyOf("/api/jobs/hub")).toEqual({ items: [{ id: "c", projectId: "p1" }], done: true, waiting: true });
+  });
+
   it("menü: projeye bağla, projeden çıkar, adını değiştir ve sil; her biri bir istek ve bildirim", async () => {
     replies["/api/links"] = () => json({ ok: true });
     replies["/api/gallery/"] = () => json({ item: {} });
@@ -325,7 +359,7 @@ describe("Feed", () => {
     expect(calls("/api/gallery/g%201")[0]![1]!.method).toBe("PATCH");
     expect(bodyOf("/api/gallery/g%201")).toEqual({ title: "Kırmızı demlik" });
     menu("Sil");
-    expect(screen.getByText("Demlik kartı silinir. Çıkan resimler Kütüphane'de kalır.")).toBeTruthy();
+    expect(screen.getByText(`Demlik kartı silinir. Çıkan resimler Kütüphane'de kalır. ${tr("jobs.view.delete.shared")}`)).toBeTruthy();
     fireEvent.click(within(screen.getByRole("dialog", { name: "Silinsin mi?" })).getByRole("button", { name: "Sil" }));
     await waitFor(() => expect(screen.getByText("Silindi.")).toBeTruthy());
     expect(bodyOf("/api/jobs/hub")).toEqual({ items: [{ id: "w1", projectId: "p1" }], done: true });
@@ -359,7 +393,7 @@ describe("Feed", () => {
     fireEvent.submit(screen.getByLabelText("Yeni ad").closest("form")!);
     await waitFor(() => expect(screen.getByText("Olmadı: Ad boş olamaz.")).toBeTruthy());
     menu("Video", "Sil");
-    expect(screen.getByText("Video videosu silinir. Bu geri alınmaz.")).toBeTruthy();
+    expect(screen.getByText(tr("studio.delete.video", { name: "Video" }))).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: tr("common.cancel") }));
     menu("Video", "Sil");
     fireEvent.click(within(screen.getByRole("dialog", { name: "Silinsin mi?" })).getByRole("button", { name: "Sil" }));

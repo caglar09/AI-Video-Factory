@@ -9,6 +9,7 @@ import { useDraft } from "../../../../lib/drafts";
 import type { ReturnRequest } from "../../../../lib/return-to";
 import { characterBuildHref, characterHref, workDetailHref } from "../../../../lib/routes";
 import { approveWorkCostRequest, CostApprovalCard } from "../../../../ui/cost-approval-card";
+import { DeleteWorkButton } from "../../../../ui/delete-work-button";
 import { Dugme } from "../../../../ui/kit/button";
 import { costText } from "../../../../ui/kit/cost-line";
 import { TikSimgesi } from "../../../../ui/kit/icons";
@@ -54,6 +55,8 @@ function WorkNotice({ build, busy, onResume }: { build: CharacterBuild; busy: bo
       <div className="flex flex-wrap gap-2">
         <Dugme look="primary" busy={busy} onClick={onResume}>{t("character-build.page.resume")}</Dugme>
         <Dugme look="ghost" href={workDetailHref(work.projectId, work.id)}>{t("character-build.page.details")}</Dugme>
+        {/* Yalnız iş kaydı silinir; karakter ve çizilen resimleri kalır. */}
+        <DeleteWorkButton projectId={work.projectId} workId={work.id} title={build.name} running={false} kind="character" />
       </div>
     </div>
   );

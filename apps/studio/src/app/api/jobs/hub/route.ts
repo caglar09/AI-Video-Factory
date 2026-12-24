@@ -31,10 +31,13 @@ export async function GET(req: Request) {
   }
 }
 
-/** Seçilen işleri toplu siler (`{ items: [{ id, projectId? }], done? }`; `done` Stüdyo kartının tek silmesidir, bitenleri de siler). Yanıt her iş için sonucu verir. */
+/**
+ * Seçilen işleri siler (`{ items: [{ id, projectId? }], done?, waiting? }`; `done` bitenleri, `waiting` onay bekleyeni de siler:
+ * onu yalnız tek işin onaylanmış silmesi gönderir, toplu seçim göndermez). Yanıt her iş için sonucu verir.
+ */
 export async function DELETE(req: Request) {
   try {
-    const body = await readJson<{ items?: unknown; done?: unknown }>(req);
+    const body = await readJson<{ items?: unknown; done?: unknown; waiting?: unknown }>(req);
     const items = Array.isArray(body.items) ? body.items : [];
     const targets: HubDeleteTarget[] = [];
     for (const raw of items) {
@@ -46,7 +49,7 @@ export async function DELETE(req: Request) {
     }
     if (!targets.length || targets.length > HUB_DELETE_MAX) return apiError(req, msg("api.badJson"), 400);
     const { locale } = await getI18n();
-    return Response.json({ results: await deleteHubItems(locale, targets, { done: body.done === true }) });
+    return Response.json({ results: await deleteHubItems(locale, targets, { done: body.done === true, waiting: body.waiting === true }) });
   } catch (error) {
     return errorResponse(req, error, isLocalizedError(error) ? 400 : 500);
   }

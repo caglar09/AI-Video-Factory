@@ -178,6 +178,18 @@ describe("İşler", () => {
     expect(await screen.findByText(tr("common.actionFailed"))).toBeTruthy();
   });
 
+  it("onay bekleyen iş ayrıntıdan `waiting` ile silinir; süren işte Sil yoktur", async () => {
+    const list = [item("w", { status: "waiting", cardState: "waiting", gate: "review" }), item("r", { status: "running", cardState: "running" })];
+    vi.stubGlobal("fetch", serve(list, (_url, init) => init?.method === "DELETE" ? json({ results: [{ id: "w", ok: true }] }) : undefined));
+    renderIn(<JobsView />);
+    fireEvent.click(await row("Job r"));
+    expect(screen.queryByRole("button", { name: tr("jobs.view.delete") })).toBeNull();
+    fireEvent.click(await row("Job w"));
+    fireEvent.click(screen.getByRole("button", { name: tr("jobs.view.delete") }));
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("jobs.view.delete.confirm") })));
+    expect(posts("DELETE")).toEqual([["/api/jobs/hub", { items: [{ id: "w", projectId: "p" }], waiting: true }]]);
+  });
+
   it("proje süzgeci ve daha fazlası aynı isteğe girer", async () => {
     vi.stubGlobal("fetch", serve([five[1]!], undefined, { projects: [{ id: "p 1", name: "Mavi" }], truncated: true }));
     renderIn(<JobsView initialJob="bad" />);
