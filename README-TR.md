@@ -68,6 +68,8 @@ Demo, önizleme onayında durur; render'ı tamamlamak için [demo adımlarını]
 
 Varlıklar, maliyet defteri ve bölümler varsayılan olarak `.data` altında tutulur. Stüdyo'da giriş sistemi yoktur ve `127.0.0.1` üzerinde çalışır; ağ erişimini güvendiğiniz kişilerle sınırlayın. Yapılandırma için [Başlangıç](docs/GETTING_STARTED.md), ağ ayarları için [Stüdyo erişimi](docs/STUDIO.md#start-and-access) rehberine bakın.
 
+Codex yazı ve görsel denetim görevleri, mevcut girişle kurulu Codex CLI uygulama sunucusunu (0.180.0 veya yeni) kullanır. Kayıtlı `acp:codex:<model>` seçimleri geçerlidir; çağrılar yalıtılmış, araçsuz geçici oturumda yapılır. Yeni işlerin bu yolu kullanması için uygulamayı güncelledikten sonra Studio'yu yeniden başlatın.
+
 ## Bağlantılar ve model ayarları
 
 Stüdyo'yu başlattıktan sonra `.env` dosyasını elle düzenlemeden yapay zekâ servislerinizi tek listede yönetmek için **Ayarlar → Bağlantılar** (`/settings/connections`) sayfasını açın: anahtarlar, abonelikli ve yerel araçlar, ComfyUI iş dosyaları ve komut satırı programları (ACP ajanları). Düzeltilecek şeyler üstte tek düğmeyle durur; *Dene* ve *Hepsini dene* yalnız bağlantıya bakar. Alttaki *Bu bilgisayar* bölümünde video çizimi, yerel program ve sınır ayarları ile terminalden gelen değerler vardır. Yapılan değişiklikler Stüdyo kataloğunu yeniden başlatma gerekmeden yeniler ve yeni CLI ile worker işleri tarafından otomatik okunur:

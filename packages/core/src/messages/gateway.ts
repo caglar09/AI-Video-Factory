@@ -180,6 +180,7 @@ export const GATEWAY_MESSAGES = {
   },
   "agent.modelOverrideInvalid": { tr: "{agent}: seçilen ajan modeli katalogda izinli değil", en: "{agent}: selected agent model is not allowed by the catalog" },
   "agent.acpStop": { tr: "{agent}: ACP turu bitmeden durdu ({reason})", en: "{agent}: the ACP turn stopped early ({reason})" },
+  "agent.acpUnsupported": { tr: "{agent} ({backend}/{model}): model_not_found: model bu hesapta veya programda desteklenmiyor", en: "{agent} ({backend}/{model}): model_not_found: model is not supported by this account or program" },
   "agent.acpError": { tr: "{agent} ({backend}/{model}): ACP hatası: {detail}", en: "{agent} ({backend}/{model}): ACP error: {detail}" },
   "agent.acpTool": { tr: "{agent}: ACP ajanı araç kullanmaya kalktı ({title}), çağrı kesildi", en: "{agent}: the ACP agent started using a tool ({title}), the call was stopped" },
 

@@ -73,6 +73,8 @@ function redactAcpText(text: string): string {
 
 /** JSON-RPC hata gövdesini ve varsa stderr çıktısını tek satırda birleştirir (yalnız "Internal error" kalmasın). */
 function formatRpcError(error: { message?: string; data?: unknown }, stderr: string): string {
+  // Sağlayıcının ham gövdesi yerine kısa, bilinen hata kodu taşınır.
+  if (/model_not_found|model_not_in_accessible_catalog|not supported when using/i.test(JSON.stringify(error.data ?? ""))) return "model_not_found";
   const base = redactAcpText(error.message ?? "error");
   const parts = [base];
   if (error.data != null) {

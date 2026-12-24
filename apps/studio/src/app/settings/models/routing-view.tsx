@@ -1,9 +1,9 @@
 "use client";
 
-import { TASK_GROUPS, type ModelTask, type RoutingSettings, type TaskGroup } from "@ys/core/model-tasks";
-import { AGENT_ROLES, DEFAULT_TIER_MODEL, isClaudeModel, type AgentRole, type ModelSetting, type ModelSettings } from "@ys/core/models";
+import { TASK_GROUPS, freeToFallback, type ModelTask, type RoutingSettings, type TaskGroup } from "@ys/core/model-tasks";
+import { AGENT_ROLES, DEFAULT_TIER_MODEL, isClaudeModel, parseAcpChoice, type AgentRole, type ModelSetting, type ModelSettings } from "@ys/core/models";
 import Link from "next/link";
-import { Fragment, useCallback, useEffect, useId, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { MessageKey } from "../../../lib/i18n";
 import {
   assignGroup,
@@ -74,7 +74,7 @@ function Options({ options, text }: { options: ModelOption[]; text: (o: ModelOpt
 
 const fixHref = (id: string) => `${CONNECTIONS_HREF}?service=${encodeURIComponent(id)}`;
 
-function TaskDetail({ data, task, busy, onSave }: { data: RoutingSummary; task: ModelTask; busy: boolean; onSave: (change: Change) => void }) {
+function TaskDetail({ data, task, busy, onSave, remembered }: { data: RoutingSummary; task: ModelTask; busy: boolean; onSave: (change: Change) => void; remembered: readonly string[] }) {
   const { t, label, billing } = useTexts(data);
   const id = taskId(task);
   const route = data.routing.tasks[id];
@@ -82,7 +82,8 @@ function TaskDetail({ data, task, busy, onSave }: { data: RoutingSummary; task: 
   const allow = Boolean(route?.allowPaidFallback);
   const options = optionsOf(data, task);
   const listed = (model: string) => options.some((o) => o.id === model);
-  const rest = options.filter((o) => !models.includes(o.id));
+  const rest = options.filter((o) => !models.includes(o.id) && (allow || freeToFallback(o.billing)));
+  const offlineRest = remembered.filter((m) => !models.includes(m) && !listed(m) && (allow || (task.kind === "llm" && (isClaudeModel(m) || !!parseAcpChoice(m)))));
   const picks = task.kind === "llm" ? task.roles.filter((r) => data.roleModels[r]).length : 0;
   const order = (next: string[]) => onSave({ routing: setOrder(data.routing, task, next) });
   const pickRole = (role: AgentRole, value: string) => {
@@ -133,9 +134,10 @@ function TaskDetail({ data, task, busy, onSave }: { data: RoutingSummary; task: 
           ))}
         </ol>
       )}
-      {models.length > 0 && models.length < MAX_MODELS && rest.length > 0 && (
+      {models.length > 0 && models.length < MAX_MODELS && (rest.length > 0 || offlineRest.length > 0) && (
         <SecimKutusu label={t("routing.add")} value="" disabled={busy} onChange={(v) => order([...models, v])}>
           <option value="" disabled>{t("routing.pick")}</option>
+          {offlineRest.map((model) => <option key={model} value={model}>{label(task, model)} · {t("routing.mark.offline")}</option>)}
           <Options options={rest} text={optionText} />
         </SecimKutusu>
       )}
@@ -164,7 +166,7 @@ function TaskDetail({ data, task, busy, onSave }: { data: RoutingSummary; task: 
   );
 }
 
-function TaskRow({ data, task, open, busy, onToggle, onSave }: { data: RoutingSummary; task: ModelTask; open: boolean; busy: boolean; onToggle: () => void; onSave: (change: Change) => void }) {
+function TaskRow({ data, task, open, busy, onToggle, onSave, remembered }: { data: RoutingSummary; task: ModelTask; open: boolean; busy: boolean; onToggle: () => void; onSave: (change: Change) => void; remembered: readonly string[] }) {
   const { t, label } = useTexts(data);
   const panel = useId();
   const id = taskId(task);
@@ -204,14 +206,14 @@ function TaskRow({ data, task, open, busy, onToggle, onSave }: { data: RoutingSu
       <tr id={panel} hidden={!open} className="border-b border-kit-line last:border-0">
         <td colSpan={4} className="px-3.5 py-3.5">
           {/* Orta genişlikte tablo yana kayabilir; ayrıntı görünür genişlikte kalır. */}
-          {open && <div className="sticky left-3.5 max-w-[min(100%,calc(100vw-72px))]"><TaskDetail data={data} task={task} busy={busy} onSave={onSave} /></div>}
+          {open && <div className="sticky left-3.5 max-w-[min(100%,calc(100vw-72px))]"><TaskDetail data={data} task={task} busy={busy} onSave={onSave} remembered={remembered} /></div>}
         </td>
       </tr>
     </Fragment>
   );
 }
 
-function GroupSection({ data, group, open, busy, onToggle, onSave, onAssign }: {
+function GroupSection({ data, group, open, busy, onToggle, onSave, onAssign, remembered }: {
   data: RoutingSummary;
   group: TaskGroup;
   open: ReadonlySet<string>;
@@ -219,6 +221,7 @@ function GroupSection({ data, group, open, busy, onToggle, onSave, onAssign }: {
   onToggle: (id: string) => void;
   onSave: (change: Change) => void;
   onAssign: () => void;
+  remembered: Readonly<Record<string, readonly string[]>>;
 }) {
   const { t } = useI18n();
   const heading = useId();
@@ -228,7 +231,7 @@ function GroupSection({ data, group, open, busy, onToggle, onSave, onAssign }: {
   const rest = tasks.filter((task) => !task.front);
   const picks = rest.reduce((n, task) => n + (task.kind === "llm" ? task.roles.filter((r) => data.roleModels[r]).length : 0), 0);
   const name = t(`routing.group.${group}`);
-  const row = (task: ModelTask) => <TaskRow key={task.id} data={data} task={task} open={open.has(task.id)} busy={busy} onToggle={() => onToggle(task.id)} onSave={onSave} />;
+  const row = (task: ModelTask) => <TaskRow key={task.id} data={data} task={task} open={open.has(task.id)} busy={busy} onToggle={() => onToggle(task.id)} onSave={onSave} remembered={remembered[task.id] ?? []} />;
   return (
     <section aria-labelledby={heading} data-part="gorev-grubu" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -299,6 +302,7 @@ function AssignForm({ data, group, busy, onClose, onApply }: { data: RoutingSumm
 export function RoutingView({ initial }: { initial?: RoutingSummary }) {
   const { t } = useI18n();
   const [data, setData] = useState(initial);
+  const remembered = useRef<Record<string, string[]>>({});
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -324,6 +328,9 @@ export function RoutingView({ initial }: { initial?: RoutingSummary }) {
 
   /** Önce sıra, sonra alt iş seçimleri yazılır; ekrandaki her zaman sunucunun döndürdüğüdür. `partial`: yalnız sıra yazıldı. */
   const save = async (change: Change): Promise<"saved" | "partial" | "failed"> => {
+    if (data) for (const [id, route] of Object.entries(data.routing.tasks)) {
+      remembered.current[id] = [...new Set([...(remembered.current[id] ?? []), ...(route?.models ?? [])])];
+    }
     setBusy(true);
     setError("");
     setToast(undefined);
@@ -397,7 +404,7 @@ export function RoutingView({ initial }: { initial?: RoutingSummary }) {
           </div>
           {error && <p role="alert" className="text-kit-small text-kit-red">{error}</p>}
           {TASK_GROUPS.map((group) => (
-            <GroupSection key={group} data={data} group={group} open={open} busy={busy} onToggle={toggle} onSave={(change) => void one(change)} onAssign={() => setAssign(group)} />
+            <GroupSection key={group} data={data} remembered={remembered.current} group={group} open={open} busy={busy} onToggle={toggle} onSave={(change) => void one(change)} onAssign={() => setAssign(group)} />
           ))}
           <div>
             <Dugme look="ghost" onClick={() => setCatalog(true)}>{t("routing.all")}</Dugme>

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AGY_BACKEND, formatText, type AcpBackend } from "@ys/core";
+import { AGY_BACKEND, formatText, safeErrorText, type AcpBackend } from "@ys/core";
 import { z } from "zod";
 import { AcpRpcError, AcpSession, AgentError, discoverAcp, extractJson, nearestEffort, needsShell, runStructured, spawnAcp } from "../src/index.ts";
 import { fakeAcp, type FakeOptions } from "./acp-fake.ts";
@@ -49,6 +49,18 @@ async function drive(p: Promise<unknown>, stepMs: number, steps = 20_000): Promi
 }
 
 describe("ACP ile yapılandırılmış çağrı", () => {
+  it("desteklenmeyen modelin nedenini güvenli iş hatasında gösterir", async () => {
+    const response = { message: JSON.stringify({ type: "error", status: 400, error: { type: "invalid_request_error", message: "The 'gpt-6.1-terra' model is not supported when using Codex with a ChatGPT account.", code: "model_not_found", token: "secret" } }), codex_error_info: "other" };
+    const result = runStructured({ ...call, name: "vector-designer:character", model: "acp:fake:gpt-6.1-terra" }, {
+      acp: [{ ...backend, label: "Codex (codex-acp)", models: [{ id: "gpt-6.1-terra", name: "Terra" }] }],
+      acpSpawn: fakeAcp({ models: ["gpt-6.1-terra"], turns: [{ error: { code: -32603, message: "Internal error", data: response } }] }).spawn,
+    });
+    const error = await result.catch((e: unknown) => e);
+    const message = formatText("en", safeErrorText(error));
+    expect(message).toContain("model is not supported");
+    expect(message).not.toContain("secret");
+  });
+
   it("çağrı başına ACP modelini keşfedilmiş katalogdan doğrular", async () => {
     const agent = fakeAcp({ config: true, turns: [{ text: '{"ok":true}' }] });
     const selected = runStructured({ ...call, modelOverride: "acp:agy:m2" }, {
@@ -172,8 +184,8 @@ describe("ACP ile yapılandırılmış çağrı", () => {
     const unverifiedBackend = { ...backend, id: "codex", label: "Codex (codex-acp)", models: [{ id: "gpt-6-luna", name: "GPT-6 Luna", unverified: true }] };
     const errText = await errorText(runStructured({ ...call, model: "acp:codex:gpt-6-luna" }, { acp: [unverifiedBackend], acpSpawn: unverifiedAgent.spawn }));
     expect(errText).toContain("Codex (codex-acp)/gpt-6-luna");
-    expect(errText).toContain("model_not_in_accessible_catalog");
-    expect(errText).toContain("failed to decode models response: unknown variant 'max'");
+    expect(errText).toContain("model_not_found: model is not supported");
+    expect(errText).not.toContain("failed to decode models response");
   });
 
   it("JSON-RPC hatası: kota/aşırı yük geçici (yeniden denenir), giriş hatası değil; data/stderr detayı taşınır", async () => {
