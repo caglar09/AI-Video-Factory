@@ -111,7 +111,7 @@ import { acquireLockForKey, liveLock, liveLockForKey } from "./lock.ts";
 import { INBOX_PROJECT_ID, readMembers } from "./members.ts";
 import { deleteProject, getInboxProject, isListedProject, isProjectDeleteMode, listGallery, projectDeleteImpact, projectDefaults, ProjectRepo, removeEmptyProject, type EpisodeClaim, type ProjectDeleteImpact, type ProjectDeleteResult } from "./works.ts";
 import { youtubeInput } from "./youtube.ts";
-import { createYoutubeShorts } from "./youtube-shorts.ts";
+import { createYoutubeShorts, liveShorts } from "./youtube-shorts.ts";
 import type { CliJobView } from "./cli-jobs.ts";
 
 export * from "./cli-jobs.ts";
@@ -597,19 +597,24 @@ export async function createEpisode(
 }
 
 async function runMakeYoutubeShorts(
-  deps: Pick<EpisodeActionDeps, "store" | "startJob">,
+  deps: Pick<EpisodeActionDeps, "store" | "startJob" | "isBusy">,
   id: string,
-  params: { candidates: unknown; review?: boolean; music?: boolean; startRun?: boolean },
+  params: { candidates: unknown; review?: boolean; music?: boolean; request?: unknown; startRun?: boolean },
 ): Promise<{ ok: true; ids: string[]; review: boolean; jobs: unknown[] }> {
   const picks = Array.isArray(params.candidates)
     ? params.candidates.filter((c): c is string => typeof c === "string" && /^c\d{1,2}$/.test(c)).slice(0, 12)
     : [];
   if (!picks.length) throw new LocalizedError(msg("api.youtube.candidates"));
   const review = params.review === true;
-  const created = await createYoutubeShorts(deps.store, id, picks, { review, music: params.music !== false });
+  const request = typeof params.request === "string" && /^[A-Za-z0-9-]{8,64}$/.test(params.request) ? params.request : undefined;
+  const created = await createYoutubeShorts(deps.store, id, picks, { review, music: params.music, request });
   const jobs: unknown[] = [];
   if (!review && params.startRun !== false) {
-    for (const s of created) jobs.push(await deps.startJob(s.id, "job.produce", ["episode", "run", s.id]));
+    for (const s of created) {
+      // Aynı gönderimin tekrarında yalnız hiç başlamamış olanlar başlar (başlayıp düşen Short kendi sayfasından sürer).
+      if (s.stats || (await deps.isBusy(s.id, s, runStatusOf(s).status))) continue;
+      jobs.push(await deps.startJob(s.id, "job.produce", ["episode", "run", s.id]));
+    }
   }
   return { ok: true, ids: created.map((s) => s.id), review, jobs };
 }
@@ -911,6 +916,8 @@ export async function getEpisodeDetail(deps: EpisodeDetailDeps, id: string): Pro
       : [];
 
   const { timeline: _timeline, ...studioState } = state;
+  // Silinmiş Short'un adayı yeniden seçilebilsin (eski kopuk bağlar dahil); kayıt burada değiştirilmez.
+  if (studioState.youtube?.shorts) studioState.youtube = { ...studioState.youtube, shorts: await liveShorts(deps.store, studioState.youtube.shorts) };
   return {
     sourceRevision: episodeRevision(state),
     costRevision: costSnapshot.revision,
@@ -1158,7 +1165,7 @@ export type EpisodeAction =
   | { type: "set-series"; series?: string }
   | { type: "edit-footage"; plan: unknown }
   | { type: "remake-film"; note: unknown }
-  | { type: "make-shorts"; candidates: unknown; review?: unknown; music?: unknown }
+  | { type: "make-shorts"; candidates: unknown; review?: unknown; music?: unknown; request?: unknown }
   | { type: "cancel" };
 
 export interface EpisodeActionDeps {
@@ -1445,7 +1452,8 @@ export async function dispatchEpisodeAction(
       const res = await runMakeYoutubeShorts(deps, id, {
         candidates: action.candidates,
         review: action.review === true,
-        music: action.music !== false,
+        music: typeof action.music === "boolean" ? action.music : undefined,
+        request: action.request,
         startRun: true,
       });
       return { ok: true, ids: res.ids };

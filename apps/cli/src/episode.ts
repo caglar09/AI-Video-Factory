@@ -23,7 +23,7 @@ import {
   type MotionMode,
   type Stage,
 } from "@ys/pipeline";
-import { leftOutMascots, shakyCardWarning } from "@ys/pipeline/light";
+import { leftOutMascots, liveShorts, shakyCardWarning } from "@ys/pipeline/light";
 import type { ProviderAdapter } from "@ys/media-gateway";
 import type { AssetStore } from "@ys/storage";
 
@@ -193,7 +193,7 @@ export async function episodeCommand(
     case "shorts": {
       if (!id || !args.candidates?.trim()) throw new Error("Kullanım: episode shorts <analiz kimliği> --candidates c1,c2 [--review] [--no-music]");
       const picks = args.candidates.split(",").map((s) => s.trim()).filter(Boolean);
-      const created = await pipeline.createYoutubeShorts(id, picks, { review: args.review === true, music: !args.noMusic });
+      const created = await pipeline.createYoutubeShorts(id, picks, { review: args.review === true, ...(args.noMusic ? { music: false } : {}) });
       for (const s of created) console.log(s.id);
       // İncelemesiz Short'lar hemen üretilir (sırayla: kesim ve render makineyi paylaşır).
       if (!args.review) for (const s of created) printSummary(await withCliCancellation((signal) => pipeline.run(s.id, { signal })));
@@ -368,7 +368,10 @@ export async function episodeCommand(
     }
     case "show": {
       if (!id) throw new Error("bölüm kimliği gerekli");
-      printSummary(await pipeline.load(id));
+      const state = await pipeline.load(id);
+      // Silinmiş Short'un adayı "üretildi" görünmesin.
+      if (store && state.youtube?.shorts) state.youtube.shorts = await liveShorts(store, state.youtube.shorts);
+      printSummary(state);
       return;
     }
     default:

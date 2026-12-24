@@ -40,7 +40,7 @@ describe("footage yüklemesi", () => {
     const res = await send(JPEG, { "content-type": "image/jpeg", "x-file-name": encodeURIComponent("klasör\\alt/Gün doğumu.JPG") });
     expect(res.status).toBe(200);
     const body = (await res.json()) as { key: string; name: string; size: number };
-    expect(body.key).toMatch(/^uploads\/footage\/[0-9a-f]{24}\.jpg$/);
+    expect(body.key).toMatch(/^uploads\/footage\/[0-9a-f]{24}-[0-9a-f]{8}\.jpg$/);
     expect(body).toMatchObject({ name: "klasör_alt_Gün doğumu.JPG", size: JPEG.length });
     expect(await server.store().get(body.key)).toEqual(JPEG);
   });

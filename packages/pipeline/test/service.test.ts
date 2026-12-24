@@ -1,3 +1,4 @@
+import { UPLOAD_KEY } from "../src/footage.ts";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -747,6 +748,10 @@ describe("@ys/pipeline/service edge cases", () => {
     delete process.env.YS_FOOTAGE_MAX_MB;
     await expect(storeFootageUpload(store, { name: "", bytes: png })).rejects.toThrow(/\?/);
     await expect(storeFootageUpload(store, { name: "noext", bytes: png })).rejects.toThrow();
+    // Aynı dosyanın iki yüklemesi ayrı anahtar alır ve ikisi de bölüm açarken kabul edilir.
+    const [one, two] = [await storeFootageUpload(store, { name: "ok.png", bytes: png }), await storeFootageUpload(store, { name: "ok.png", bytes: png })];
+    expect(one.key).not.toBe(two.key);
+    expect([one.key, two.key].every((k) => UPLOAD_KEY.test(k))).toBe(true);
 
     // createYoutubeEpisode & createMotionEpisode missing sub-object defaults
     await expect(createYoutubeEpisode({ store, repo, providers: [], startJob: async () => undefined }, {})).rejects.toThrow();

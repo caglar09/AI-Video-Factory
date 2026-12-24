@@ -372,6 +372,45 @@ describe("adaydan Short", () => {
     expect(run.render).toBeUndefined();
   });
 
+  it("aynı gönderim yeniden Short açmaz; kimliksiz çağrı açar; silinen Short'un adayı yeniden üretilir", async () => {
+    const { h, id } = await analysed();
+    const request = "istek-0001";
+    const [first] = await h.pipeline.createYoutubeShorts(id, ["c1"], { request });
+    const again = await h.pipeline.createYoutubeShorts(id, ["c1", "c2"], { request });
+    expect(again[0]!.id).toBe(first!.id);
+    expect((await h.store.list("episodes/")).filter((k) => k.endsWith("/state.json"))).toHaveLength(3);
+    const [deliberate] = await h.pipeline.createYoutubeShorts(id, ["c1"]);
+    expect(deliberate!.id).not.toBe(first!.id);
+    // Silinen bölümün bağı düşer; aynı kimlikle gelen istek yenisini açar.
+    for (const key of await h.store.list(`episodes/${first!.id}/`)) await h.store.delete(key);
+    const [fresh] = await h.pipeline.createYoutubeShorts(id, ["c1"], { request });
+    expect(fresh!.id).not.toBe(first!.id);
+    expect((await h.load(id)).youtube!.shorts!.map((s) => s.episodeId)).toEqual([again[1]!.id, deliberate!.id, fresh!.id]);
+  });
+
+  it("bölüm yazılamazsa tekrar sahipsiz Short bırakmaz", async () => {
+    const { h, id } = await analysed();
+    const put = h.store.put.bind(h.store);
+    const failing = vi.spyOn(h.store, "put").mockImplementation(async (...args: Parameters<typeof put>) => {
+      const [k, b] = args;
+      if (k.endsWith("/state.json") && k !== `episodes/${id}/state.json`) throw new Error("disk dolu");
+      return put(...args);
+    });
+    await expect(h.pipeline.createYoutubeShorts(id, ["c1"], { request: "istek-0002" })).rejects.toThrow("disk dolu");
+    failing.mockRestore();
+    const [s] = await h.pipeline.createYoutubeShorts(id, ["c1"], { request: "istek-0002" });
+    expect((await h.load(id)).youtube!.shorts).toEqual([{ candidate: "c1", episodeId: s!.id, request: "istek-0002" }]);
+  });
+
+  it("müzik: açık seçim kazanır, seçim yoksa analizin ayarı kalır", async () => {
+    const h = harness();
+    const { id } = await h.pipeline.createYoutube(input({ qa: false, music: false }));
+    await h.pipeline.run(id);
+    const [on] = await h.pipeline.createYoutubeShorts(id, ["c1"], { music: true });
+    const [kept] = await h.pipeline.createYoutubeShorts(id, ["c2"]);
+    expect([on!.input.music, kept!.input.music]).toEqual([true, false]);
+  });
+
   it("analizi bitmemiş bölüm ve bilinmeyen aday reddedilir", async () => {
     const h = harness();
     const { id } = await h.pipeline.createYoutube(input());
