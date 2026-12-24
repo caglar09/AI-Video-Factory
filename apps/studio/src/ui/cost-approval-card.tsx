@@ -37,7 +37,7 @@ export function CostApprovalCard({ request, onApprove, onSeeShots, disabled }: {
   return (
     <OnayKarti
       part="cost-approval"
-      title={unpriced ? t("cost.approve.unpriced") : clips ? t("cost.approve.clips", { total: clips.shots, n: clips.moving, amount }) : t("cost.approve.title", { amount })}
+      title={unpriced ? (clips ? t("cost.approve.clipsUnpriced", { total: clips.shots, n: clips.moving }) : t("cost.approve.unpriced")) : clips ? t("cost.approve.clips", { total: clips.shots, n: clips.moving, amount }) : t("cost.approve.title", { amount })}
       action={{ label: t("cost.approve.action"), busy, disabled, onClick: () => void approve() }}
       cost={unpriced ? { usd: null, priceKnown: false, unknownProviders: request.unknownProviders } : { usd: request.ceilingUsd, priceKnown: true, unknownProviders: [], ceiling: true }}
       note={t("cost.approve.note")}
