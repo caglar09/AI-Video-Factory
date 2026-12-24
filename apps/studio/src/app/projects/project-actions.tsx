@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { GalleryItem } from "@ys/core";
 import type { ProjectDeleteImpact, ProjectDeleteMode } from "@ys/pipeline/light";
 import type { MessageKey } from "../../lib/i18n";
-import { projectHref } from "../../lib/routes";
+import { pictureSrc, projectHref } from "../../lib/routes";
 import { Dugme } from "../../ui/kit/button";
 import { Pencere } from "../../ui/kit/dialog";
 import { useI18n } from "../locale-provider";
@@ -211,7 +211,7 @@ export interface ProjectCoverDialogProps {
   onSaved: () => void;
 }
 
-const isPicture = (item: Pick<GalleryItem, "media">) => item.media === "image" || item.media === "svg";
+const isPicture = (item: Pick<GalleryItem, "media">) => item.media === "image" || item.media === "svg" || item.media === "model3d";
 
 /** Kapak penceresi: projenin resimleri arasından biri seçilir ya da son resimlerin kolajına dönülür. */
 export function ProjectCoverDialog(props: ProjectCoverDialogProps) {
@@ -268,7 +268,7 @@ function CoverDialog({ projectId, current, onClose, onSaved }: ProjectCoverDialo
                   onClick={() => void choose(item.id)}
                   className="kit-focus block aspect-square w-full cursor-pointer overflow-hidden rounded-[14px] border border-kit-line bg-kit-field aria-pressed:border-2 aria-pressed:border-kit-accent disabled:cursor-not-allowed"
                 >
-                  <img src={`/api/assets/${item.key}`} alt="" loading="lazy" className="size-full object-cover" />
+                  <img src={pictureSrc(item.key)} alt="" loading="lazy" className={`size-full ${item.media === "model3d" ? "object-contain" : "object-cover"}`} />
                 </button>
               </li>
             );

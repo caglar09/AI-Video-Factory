@@ -38,6 +38,11 @@ export function model3dThumbHref(key: string): string {
   return withQuery("/api/gallery/thumb", { key });
 }
 
+/** Depo anahtarının `<img>` adresi: 3D modelin (`.glb`) resmi çizilmiş PNG'sidir, ötekiler dosyanın kendisidir. */
+export function pictureSrc(key: string): string {
+  return key.endsWith(".glb") ? model3dThumbHref(key) : `/api/assets/${key}`;
+}
+
 export function resultHref(id: string): string {
   return `/library/${encodeURIComponent(id)}`;
 }

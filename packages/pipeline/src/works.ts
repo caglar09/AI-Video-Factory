@@ -705,7 +705,8 @@ export interface ProjectImage {
 
 /** Proje kartının kolajı en yeni bu kadar resimden kurulur (plan F22 adım 1). */
 export const PROJECT_IMAGES = 4;
-const isPicture = (item: Pick<GalleryItem, "media">) => item.media === "image" || item.media === "svg";
+/** Kapakta ve kolajda gösterilebilen çıktılar; 3D modelin resmi sunucuda çizilir (`model3d-thumb.ts`). */
+const isPicture = (item: Pick<GalleryItem, "media">) => item.media === "image" || item.media === "svg" || item.media === "model3d";
 
 export interface ProjectSummary {
   project: Project;
@@ -913,7 +914,7 @@ export async function projectSummaries(store: AssetStore, opts: ProjectSummaries
 }
 
 /**
- * Projenin kapağını seçer ya da (`null`) kolaja döner. Kapak, projede görünen bir resim olmalıdır (galeri resmi ya da SVG);
+ * Projenin kapağını seçer ya da (`null`) kolaja döner. Kapak, projede görünen bir resim olmalıdır (galeri resmi, SVG ya da 3D model);
  * başka projenin ya da hiç olmayan kaydın kimliği reddedilir. Sistem projesinin ("Projesiz") kapağı yoktur.
  */
 export async function setProjectCover(store: AssetStore, id: string, cover: string | null): Promise<Project | null> {

@@ -8,7 +8,7 @@ import { WORK_KINDS, type WorkKindId } from "@ys/core";
 import type { ProjectImage, ProjectSummary } from "@ys/pipeline/light";
 import type { MessageKey, Translate } from "../../lib/i18n";
 import type { ProjectsView as ProjectsViewData } from "../../lib/projects";
-import { jobHref, projectHref, studioHref, videoStopHref } from "../../lib/routes";
+import { jobHref, pictureSrc, projectHref, studioHref, videoStopHref } from "../../lib/routes";
 import type { FeedItem } from "../../lib/studio-feed-types";
 import { Dugme } from "../../ui/kit/button";
 import { BosDurum } from "../../ui/kit/empty";
@@ -84,7 +84,7 @@ export function Collage({ images, cover, height, fill = false }: { images: reado
   const grid = shown.length === 1 ? "grid-cols-1" : shown.length === 2 ? "grid-cols-[2fr_1fr]" : "grid-cols-[2fr_1fr] grid-rows-2";
   const cells = shown.map((image, index) => (
     <div key={image.key} className={`min-h-0 overflow-hidden ${index === 0 && shown.length === 3 ? "row-span-2" : ""}`}>
-      <img src={`/api/assets/${image.key}`} alt="" loading="lazy" className="block size-full object-cover" />
+      <img src={pictureSrc(image.key)} alt="" loading="lazy" className={`block size-full ${image.key.endsWith(".glb") ? "bg-kit-field object-contain" : "object-cover"}`} />
     </div>
   ));
   // Doldururken resimlerin kendi boyu satırları büyütmesin: ızgara kutuyu kaplar, kutunun boyunu yan sütun belirler.

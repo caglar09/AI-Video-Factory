@@ -115,6 +115,11 @@ describe("Projeler ekranının saf yardımcıları", () => {
     expect(imgs()).toHaveLength(2);
     expect(document.querySelector(".row-span-2")).toBeNull();
     expect((document.querySelector(".grid") as HTMLElement).style.height).toBe("210px");
+    // 3D modelin kapaktaki resmi çizilmiş PNG'sidir ve kırpılmaz.
+    rerender(<Collage images={[{ key: "gallery/blobs/m.glb", id: "m" }]} height={210} />);
+    const model = document.querySelector("img")!;
+    expect(model.getAttribute("src")).toBe("/api/gallery/thumb?key=gallery%2Fblobs%2Fm.glb");
+    expect(model.className).toContain("object-contain");
     rerender(<Collage images={[]} height={340} />);
     expect(imgs()).toEqual([]);
     expect(document.querySelector("svg")).toBeTruthy();
@@ -246,6 +251,7 @@ describe("ProjectsView", () => {
         { id: "11111111-1111-1111-1111-111111111111", media: "image", key: "gallery/blobs/a.png", title: "Avlu" },
         { id: "22222222-2222-2222-2222-222222222222", media: "video", key: "gallery/blobs/v.mp4" },
         { id: "33333333-3333-3333-3333-333333333333", media: "svg", key: "gallery/blobs/s.svg", title: " " },
+        { id: "44444444-4444-4444-4444-444444444444", media: "model3d", key: "gallery/blobs/m.glb", title: "Tabure" },
       ] });
       if (url.endsWith("?impact=1")) return json({ impact });
       if (init?.method === "DELETE") return json({ ok: true });
@@ -274,6 +280,7 @@ describe("ProjectsView", () => {
     expect(cover.getByRole("button", { name: "Avlu kapak olsun" }).getAttribute("aria-pressed")).toBe("true");
     expect(cover.getByRole("button", { name: "Adsız resim kapak olsun" }).getAttribute("aria-pressed")).toBe("false");
     expect(cover.queryAllByRole("img")).toHaveLength(0);
+    expect(cover.getByRole("button", { name: "Tabure kapak olsun" }).querySelector("img")!.getAttribute("src")).toBe("/api/gallery/thumb?key=gallery%2Fblobs%2Fm.glb");
     await act(async () => fireEvent.click(cover.getByRole("button", { name: "Adsız resim kapak olsun" })));
     expect(api).toHaveBeenLastCalledWith("/api/projects/p1", expect.objectContaining({ body: JSON.stringify({ cover: "33333333-3333-3333-3333-333333333333" }) }));
     expect(screen.getByText("Kapak değişti.")).toBeTruthy();
