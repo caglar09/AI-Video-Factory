@@ -16,6 +16,7 @@ import { frameFor } from "../../../lib/footage-plan";
 import { asset, modeOf, type Act } from "../../episodes/[id]/parts";
 import { FixList, reasonText } from "./fix-list";
 import { PictureWindow, type PictureChoice } from "./picture-window";
+import { AltyaziKelimeleri } from "./subtitle-words";
 
 /** Oynatıcı yalnız tarayıcıda yüklenir (three, pixi ve paper `window` ister). */
 const TimelinePlayer = dynamic(() => import("../../episodes/[id]/timeline-player"), { ssr: false });
@@ -324,7 +325,9 @@ export function PreviewStop({ data, busy, act, issue, onScene, doneHref, project
           <Kart><p>{t("preview.costWait")}</p></Kart>
         ) : state.done.timeline ? (
           <div data-part="oynatici">
-            <TimelinePlayer id={id} shot={seek.shot} seconds={seek.seconds} seek={seek.seq} version={state.done.timeline} onDuration={setDuration} onShot={follow} />
+            <TimelinePlayer id={id} shot={seek.shot} seconds={seek.seconds} seek={seek.seq} version={state.done.timeline} onDuration={setDuration} onShot={follow}>
+              {({ words, ms, pause }) => <AltyaziKelimeleri data={data} words={words} ms={ms} pause={pause} busy={busy} act={act} finished={Boolean(state.done.render)} projectId={projectId} />}
+            </TimelinePlayer>
           </div>
         ) : (
           <Kart><p>{t("preview.notReady")}</p></Kart>

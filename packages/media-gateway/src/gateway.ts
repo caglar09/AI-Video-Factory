@@ -113,6 +113,8 @@ export interface RunOptions {
   approvalCapMicros?: Micros;
   /** Ayrı onay bekleyen çağrıda fiyatı bildirilmeyen sağlayıcıyı da durdurur. */
   requireCostApproval?: boolean;
+  /** `requireCostApproval` ile: kullanıcının daha önce onayladığı, fiyat bildirmeyen servisler. */
+  approvedUnpriced?: readonly string[];
   /** Bu üretime özel yedek sırası ("Olmazsa denenecek"); doluysa görevin sırası yerine geçer. */
   fallbackProviderIds?: readonly string[];
   /** true: önbelleği atla (ör. reddedilen bir üretimi yeniden denemek için). */
@@ -355,7 +357,7 @@ export class MediaGateway {
       // Fiyatı bilinmiyorsa deftere "ücretsiz" sanılmasın diye işaretlenir.
       const unpriced = priceKnown(adapter.price) ? {} : ({ priceKnown: false } as const);
       const fits = await this.budgetTurn(episode, async () => {
-        if (run.requireCostApproval && !priceKnown(adapter.price)) {
+        if (run.requireCostApproval && !priceKnown(adapter.price) && !run.approvedUnpriced?.includes(adapter.id)) {
           const spent = episode ? (await ledger.spent(episode)) + (this.reserved.get(episode) ?? 0) : 0;
           throw new CostApprovalRequiredError(adapter.id, req.capability, estimateMicros, spent, undefined, [adapter.id]);
         }

@@ -44,10 +44,22 @@ export function clipsNeedOwnApproval(state: { input: { motionBrief?: string; bud
 
 /**
  * Bölümün bir ücretli çağrısına verilecek sınır. Klip çağrısı, klipler ayrıca onaylanmadıysa ilk onayın artanını
- * harcayamaz: sınır boş kalır, ağ geçidi çağrıdan önce durur.
+ * harcayamaz: sınır boş kalır, ağ geçidi çağrıdan önce durur. Fiyat bildirmeyen servisin tutarını sınır durduramaz;
+ * o yüzden ayrı onay da istenir ve onay yalnız görülen çekimlerle servislere geçer. `shotId` yoksa (elle `ys video`)
+ * çekim listesine bakılmaz.
  */
-export function episodeSpendLimits(state: { input: { motionBrief?: string; budgetUsd?: number }; costApproval?: CostApproval }, clips: boolean): ReturnType<typeof spendLimits> {
-  return spendLimits(state.input.budgetUsd, clips && clipsNeedOwnApproval(state) ? undefined : state.costApproval);
+export function episodeSpendLimits(
+  state: { input: { motionBrief?: string; budgetUsd?: number }; costApproval?: CostApproval },
+  clips: boolean,
+  shotId?: string,
+): Pick<RunOptions, "budgetCapMicros" | "approvalCapMicros" | "requireCostApproval" | "approvedUnpriced"> {
+  if (clips && clipsNeedOwnApproval(state)) return { requireCostApproval: true };
+  const limits = spendLimits(state.input.budgetUsd, state.costApproval);
+  if (!clips || !state.input.motionBrief || state.input.budgetUsd !== undefined) return limits;
+  // Buraya gelindiyse klipler onaylıdır (clipsNeedOwnApproval).
+  const { clipShots, clipUnpriced } = state.costApproval!;
+  const seen = shotId === undefined || clipShots?.includes(shotId);
+  return { ...limits, requireCostApproval: true, ...(seen && clipUnpriced ? { approvedUnpriced: clipUnpriced } : {}) };
 }
 
 /**

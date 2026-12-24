@@ -8,7 +8,7 @@ import { money } from "../../src/ui/kit/cost-line.tsx";
 import { LimitNote } from "../../src/ui/limit-note.tsx";
 import { WorkLivePanel } from "../../src/ui/work-activity-panel.tsx";
 import { limitOf } from "../../src/lib/limit.ts";
-import { json, renderIn, tr } from "./fixtures.tsx";
+import { en, json, renderIn, tr } from "./fixtures.tsx";
 
 const router = { push: vi.fn(), refresh: vi.fn() };
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -61,6 +61,15 @@ describe("harcama onayı kartı", () => {
     expect(screen.getByText(tr("cost.approve.unpriced"))).toBeTruthy();
     expect(document.body.textContent).not.toContain(money(0, "tr"));
     expect(document.body.textContent).not.toContain(tr("common.cost.none"));
+  });
+
+  it("hareketli çekimlerin fiyatı bildirilmiyorsa çekim sayısı ve fiyatın bilinmediği birlikte yazar", () => {
+    for (const [locale, text] of [["tr", tr], ["en", en]] as const) {
+      renderIn(<CostApprovalCard request={{ ...request, usd: 0, ceilingUsd: 0, unknownProviders: ["OmniRoute"], clips: { shots: 30, moving: 8 } }} onApprove={async () => {}} />, locale);
+      expect(screen.getByText(text("cost.approve.clipsUnpriced", { total: 30, n: 8 }))).toBeTruthy();
+      expect(document.body.textContent).not.toContain(money(0, locale));
+      cleanup();
+    }
   });
 
   it("hareket notlu video: ilk soru kliplerin sonra sorulacağını, ikincisi çekim sayısını yazar ve çekimleri açar", async () => {

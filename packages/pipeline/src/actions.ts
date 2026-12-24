@@ -171,10 +171,19 @@ export function setShotImage(state: EpisodeState, shotId: string, image?: ShotIm
 /** Bekleyen harcama sorusunu onaylar; işi sürdürecek komutu döndürür. */
 export function approveCost(state: EpisodeState, seenUsd?: number): string[] {
   // Hareketli çekim listesi bir kez onaylandıysa sonraki tutar soruları (ör. yeniden çizilen kare) onu düşürmez.
-  const clips = state.costApproval?.clips;
+  const { clips, clipShots, clipUnpriced } = state.costApproval ?? {};
   const approval = approvalFor(state.waitingFor, state.costRequest, seenUsd);
   if (state.costRequest!.trial) state.trialApproval = approval;
-  else state.costApproval = { ...(clips ? { clips } : {}), ...approval };
+  else {
+    // Kapsam: bu soruda görülen çekimler; fiyatsız servisler öncekilerle birikir (yoksa iki servis sırayla sordurur).
+    const scope = approval.clips
+      ? {
+          clipShots: state.shots!.filter((s) => s.kind === "ai_clip").map((s) => s.id),
+          clipUnpriced: [...new Set([...((clips && clipUnpriced) || []), ...state.costRequest!.unknownProviders])],
+        }
+      : {};
+    state.costApproval = { ...(clips ? { clips, clipShots, clipUnpriced } : {}), ...approval, ...scope };
+  }
   const retry = state.costRequest!.retry ?? ["episode", "run", state.id];
   delete state.costRequest;
   delete state.waitingFor;

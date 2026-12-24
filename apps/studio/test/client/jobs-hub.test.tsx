@@ -109,6 +109,14 @@ describe("İşler", () => {
     expect(screen.queryByRole("button", { name: tr("job-failure.button.retry") })).toBeNull();
   });
 
+  it("hata veren banka çiziminin süreç logu gösterilir, eski sürüm notu çıkmaz", async () => {
+    const bank = item("bank", { kind: "character", status: "error", cardState: "error", projectId: undefined, href: "/?tool=character", activity: [{ at: "2026-12-23T21:53:05.000Z", stage: "concept", level: "info", msg: "ajan: likeness-analyst (m)" }] });
+    vi.stubGlobal("fetch", serve([bank], (url) => (url.startsWith("/api/jobs/logs") ? json({ error: "yok" }, 404) : undefined)));
+    renderIn(<JobsView />);
+    await screen.findAllByText(/likeness-analyst/);
+    expect(screen.queryByText(tr("job-failure.attempts.legacy"))).toBeNull();
+  });
+
   it("yarım kalan oyun varlığı öğeleri iş sayfasından yeniden denenir", async () => {
     const game = item("game", { kind: "game-asset", status: "error", cardState: "error", stage: "generate", itemRetry: true });
     const failed = { id: "a", at: "2026-12-22T09:00:00.000Z", stage: "generate", durationMs: 1, outcome: "failed", capability: "t2i", providerId: "demo" };

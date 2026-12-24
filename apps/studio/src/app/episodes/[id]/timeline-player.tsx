@@ -3,7 +3,8 @@ import { Player, type PlayerRef } from "@remotion/player";
 import type { Timeline } from "@ys/core";
 import { Episode } from "@ys/video";
 import { cutsOf } from "@ys/video/cut";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { spokenWords } from "../../../lib/spoken-words";
 import { useI18n } from "../../locale-provider";
 
 /** Zaman çizelgesindeki göreli yollar (depo anahtarları, yazı tipleri) render'da public/ klasöründen, burada bu uçtan okunur. */
@@ -20,9 +21,11 @@ const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.fl
  * karesinde ekranda hâlâ önceki çekim durduğu için, oynatılmayacaksa geçişin bittiği kareye gidilir.
  * Denetim çubuğu tasarımdaki gibidir (ekran 10); süre, render'ın çıkaracağı videonun süresidir (`onDuration`).
  * Oynarken ya da çubuk sürüklenirken ekrandaki çekim değişince `onShot` haber verir (şerit onu izler).
+ * `children` oynatıcının altına, o anki zamanla çizilir: altyazı tuvalde olduğundan basılabilir kelimeler burada durur.
  */
-export interface TimelinePlayerProps { id: string; shot?: string; seek?: number; version?: string; seconds?: number; play?: boolean; onDuration?: (seconds: number) => void; onShot?: (shotId: string) => void }
-export default function TimelinePlayer({ id, shot, seek, version, seconds, play = false, onDuration, onShot }: TimelinePlayerProps) {
+export interface PlayerMoment { words: Timeline["captions"]; ms: number; pause: () => void }
+export interface TimelinePlayerProps { children?: (at: PlayerMoment) => ReactNode; id: string; shot?: string; seek?: number; version?: string; seconds?: number; play?: boolean; onDuration?: (seconds: number) => void; onShot?: (shotId: string) => void }
+export default function TimelinePlayer({ children, id, shot, seek, version, seconds, play = false, onDuration, onShot }: TimelinePlayerProps) {
   const { t } = useI18n();
   const [timeline, setTimeline] = useState<Timeline>();
   const [error, setError] = useState<string>();
@@ -95,6 +98,7 @@ export default function TimelinePlayer({ id, shot, seek, version, seconds, play 
   if (!timeline) return <div className={`${box} flex h-[min(520px,70vh)] items-center justify-center p-6`}><p className="text-kit text-kit-soft">{t("shots.play.loading")}</p></div>;
   const total = timeline.durationInFrames / timeline.fps;
   return (
+    <>
     <div className={box}>
       {/* Oynatılan görüntü ekran okuyucuya okunmaz (resimlerinin adı yoktur); denetimler aşağıdaki çubuktadır. packages/video'ya
           dokunulmaz: oradaki her değişiklik bütün render önbelleğini yeniden ürettirir. */}
@@ -122,5 +126,7 @@ export default function TimelinePlayer({ id, shot, seek, version, seconds, play 
         <span className="flex-none tabular-nums">{clock(frame / timeline.fps)} / {clock(total)}</span>
       </div>
     </div>
+    {children?.({ words: spokenWords(timeline), ms: (frame / timeline.fps) * 1000, pause: () => player.current!.pause() })}
+    </>
   );
 }

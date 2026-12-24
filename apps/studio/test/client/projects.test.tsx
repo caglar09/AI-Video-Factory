@@ -164,6 +164,8 @@ describe("ProjectsView", () => {
 
     const top = within(document.querySelector('[data-part="kaldigin-yer"]') as HTMLElement);
     expect(top.getByText("Kaldığın yer")).toBeTruthy();
+    // Dar ekranda sütun, kırpılan uzun satır kadar genişlemez; yoksa düğmeler kartın dışında kalır.
+    expect(top.getByText("Kaldığın yer").closest('[data-part="kaldigin-yer"] > div')!.className).toContain("min-w-0");
     expect(top.getByRole("link", { name: "Evliya Çelebi" }).getAttribute("href")).toBe("/projects/p1");
     expect(top.getByText("Senaryo onayını bekliyor")).toBeTruthy();
     expect(top.getByRole("link", { name: "Oku" }).getAttribute("href")).toBe("/videos/e1/script");
