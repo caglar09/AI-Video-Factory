@@ -4,7 +4,7 @@ import type { CostRequest } from "@ys/core";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "../locale-provider";
 import type { Translate } from "../../lib/i18n";
-import { CONNECTIONS_HREF, jobHref, MODELS_HREF, resultHref, toolHref, videoHref, videoStopHref } from "../../lib/routes";
+import { CONNECTIONS_HREF, jobHref, model3dThumbHref, MODELS_HREF, resultHref, toolHref, videoHref, videoStopHref } from "../../lib/routes";
 import { FEED_FILTERS, type FeedFilter, type FeedItem } from "../../lib/studio-feed-types";
 import { approveWorkCostRequest, CostApprovalCard } from "../../ui/cost-approval-card";
 import { Dugme } from "../../ui/kit/button";
@@ -88,6 +88,8 @@ function visualOf(item: FeedItem, t: Translate): JobCardVisual {
   if (item.preview?.length) return { type: "text", lines: item.preview };
   const image = item.outputs.find((output) => output.media === "image");
   if (image) return { type: "image", src: `/api/assets/${image.key}`, href: resultHref(image.id), name: item.title, drag: { id: image.id, image: `/api/assets/${image.key}`, title: item.title } };
+  const model = item.outputs.find((output) => output.media === "model3d");
+  if (model) return { type: "image", src: model3dThumbHref(model.key), href: item.href, name: item.title, contain: true };
   if (item.thumbnail && item.episodeId) return { type: "image", src: `/api/assets/${item.thumbnail}`, href: videoHref(item.episodeId), name: item.title };
   if (item.slots?.length) return { type: "slots", images: item.slots.map((key) => (key ? `/api/assets/${key}` : null)), name: t("studio.card.views", { name: item.title }) };
   return { type: "blank" };
@@ -104,14 +106,15 @@ export interface CardHandlers {
 /** Akış kaydını karta çevirir: durumun yazısı, görseli, tek ana düğmesi ve "⋯" menüsü (§4.2, §7.9). */
 export function cardOf(item: FeedItem, t: Translate, locale: string, now: number, handlers: CardHandlers): CardView {
   const log: JobCardAction = { id: "log", label: t("studio.action.log"), href: jobHref({ job: item.id }) };
-  const card = { id: item.id, state: item.card, title: item.title, sub: subOf(item, t, locale, now), visual: visualOf(item, t) };
+  const card = { id: item.id, state: item.card, title: item.title, sub: subOf(item, t, locale, now), href: item.href, visual: visualOf(item, t) };
   if (item.card === "running") return { ...card, primary: { id: "stop", label: t("studio.action.stop") }, secondary: log };
   // Süren iş dışında her kart silinebilir: yarıda kalan ve hata veren kartın da "⋯" menüsü vardır.
   const erase: MenuItem = { label: t("studio.menu.delete"), danger: true, onSelect: () => handlers.onDelete(item) };
   const base = { ...card, menu: [erase] };
   if (item.card === "waiting") {
     const primary = waitingAction(item, t);
-    return { ...base, ...(primary ? { primary } : { secondary: log }) };
+    // Kartın kendisi de bekleyen işin düğmesinin gittiği yere gider.
+    return { ...base, href: primary?.href ?? item.href, ...(primary ? { primary } : { secondary: log }) };
   }
   // Sonucu belirsiz öğe varken karttan sürdürülmez: seçim iş sayfasında yapılır.
   if (item.kind === "game-asset" && item.unknownResult && (item.card === "stopped" || item.card === "error")) {
@@ -136,7 +139,9 @@ export function cardOf(item: FeedItem, t: Translate, locale: string, now: number
     ...(first ? [{ label: t("studio.menu.rename"), onSelect: () => handlers.onRename(item) }] : []),
     erase,
   ];
-  return { ...base, primary, menu };
+  // Biten kartta "Kullan" bir sonraki işi sorar; karta basmak sonucun kendisini açar.
+  const href = item.kind === "video" && item.episodeId ? videoHref(item.episodeId) : image ? resultHref(image.id) : item.href;
+  return { ...base, href, primary, menu };
 }
 
 /** Akışın dört süzgeci (02): Hepsi, Süren, Onay bekleyen, Biten. */

@@ -112,7 +112,7 @@ describe("Kütüphane birleşik listesi (§7.3)", () => {
     expect(byTitle.get("Kırmızı demlik")).toMatchObject({ projects: expect.arrayContaining([sky, other]), usable: true, download: { href: `/api/assets/${photoA.key}`, name: "Kırmızı demlik.png" } });
     expect(byTitle.get("Altın")).toMatchObject({ contain: true, usable: false, image: `/api/assets/${atlas.key}` });
     expect(byTitle.get("adsız tarifi")).toMatchObject({ kind: "model3d", usable: false });
-    expect(byTitle.get("adsız tarifi")!.image).toBeUndefined();
+    expect(byTitle.get("adsız tarifi")).toMatchObject({ image: expect.stringMatching(/^\/api\/gallery\/thumb\?key=gallery%2Fblobs%2F/), contain: true });
     expect(page.options.projects).toEqual([{ id: sky, name: "Gökyüzü" }, { id: other, name: "Portre" }]);
     expect(page.options.series).toEqual(["Bilim"]);
     expect(page.options.styles).toEqual(expect.arrayContaining(["ink", "flat-explainer", "auto"]));

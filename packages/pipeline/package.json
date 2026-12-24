@@ -11,6 +11,7 @@
     "./acp": "./src/acp-settings.ts",
     "./refresh": "./src/refresh-models.ts",
     "./model3d-glb": "./src/model3d-glb.ts",
+    "./model3d-thumb": "./src/model3d-thumb.ts",
     "./service": "./src/service.ts",
     "./mcp-commands": "./src/mcp-commands.ts"
   },

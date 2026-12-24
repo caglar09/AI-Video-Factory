@@ -17,7 +17,7 @@ export interface JobCardAction { id: string; label: string; href?: string; look?
 /** Kartın üst bölümü (220 px): ilerleme, resim, metin (senaryo), karakter görünümleri ya da boş. */
 export type JobCardVisual =
   | { type: "progress"; label: string; value?: number }
-  | { type: "image"; src: string; href: string; name: string; drag?: RefItem }
+  | { type: "image"; src: string; href: string; name: string; drag?: RefItem; contain?: boolean }
   | { type: "text"; lines: readonly string[] }
   | { type: "slots"; images: readonly (string | null)[]; name: string }
   | { type: "blank" };
@@ -28,6 +28,8 @@ export interface CardView {
   title: string;
   /** Başlığın altındaki tek satır: tür ve süre, beklenen onay ya da hatanın cümlesi. */
   sub: string;
+  /** Kartın kendisine (resim, başlık, boş alan) basınca gidilen detay sayfası. */
+  href?: string;
   visual: JobCardVisual;
   primary?: JobCardAction;
   secondary?: JobCardAction;
@@ -48,16 +50,22 @@ export function IsKarti({ card, onAction, busy, part }: { card: CardView; onActi
     ? <Dugme size={40} look={action.look ?? look} href={action.href}>{action.label}</Dugme>
     : <Dugme size={40} look={action.look ?? look} busy={busy === action.id} disabled={Boolean(busy) && busy !== action.id} onClick={() => onAction(action.id)}>{action.label}</Dugme>;
   return (
-    <article data-part={part} aria-label={card.title} className={`flex flex-col overflow-hidden rounded-2xl border bg-kit-card text-kit text-kit-text ${card.state === "waiting" ? "border-kit-accent" : "border-kit-line"}`}>
-      <Visual visual={card.visual} />
+    <article data-part={part} aria-label={card.title} className={`relative flex flex-col overflow-hidden rounded-2xl border bg-kit-card text-kit text-kit-text ${card.state === "waiting" ? "border-kit-accent" : "border-kit-line"}`}>
+      {/* Başlık bağlantısı varken resim ayrı bir sekme durağı olmaz. */}
+      <Visual visual={card.visual} tabbable={!card.href} />
       <div className="flex flex-1 flex-col gap-2.5 px-4 pt-3.5 pb-4">
         <div className="min-w-0">
-          <div title={card.title} className="truncate font-semibold">{card.title}</div>
+          <div title={card.title} className="truncate font-semibold">
+            {/* Bağlantının alanı bütün karta yayılır (`after`): düğmeler içine gömülmez, üstte kalır. */}
+            {card.href
+              ? <Link href={card.href} className="outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-kit-accent">{card.title}</Link>
+              : card.title}
+          </div>
           <div className={`text-kit-small ${SUB_TONE[card.state]}`}>{card.sub}</div>
         </div>
-        {card.extra}
+        {card.extra && <div className="relative z-10">{card.extra}</div>}
         {(primary || secondary || card.menu?.length) && (
-          <div className="mt-auto flex flex-wrap items-center gap-2">
+          <div className="relative z-10 mt-auto flex flex-wrap items-center gap-2 self-start has-[[aria-expanded=true]]:z-30">
             {primary && button(primary, "secondary")}
             {secondary && button(secondary, "ghost")}
             {card.menu && card.menu.length > 0 && <Menu items={card.menu} />}
@@ -68,7 +76,7 @@ export function IsKarti({ card, onAction, busy, part }: { card: CardView; onActi
   );
 }
 
-function Visual({ visual }: { visual: JobCardVisual }) {
+function Visual({ visual, tabbable }: { visual: JobCardVisual; tabbable: boolean }) {
   const { t } = useI18n();
   const box = "h-[220px] flex-none bg-kit-field";
   if (visual.type === "progress") {
@@ -84,8 +92,8 @@ function Visual({ visual }: { visual: JobCardVisual }) {
   }
   if (visual.type === "image") {
     return (
-      <Link href={visual.href} aria-label={t("common.output.open", { name: visual.name })} onDragStart={visual.drag ? (event) => setGalleryDrag(event, visual.drag!) : undefined} className={`kit-focus block overflow-hidden ${box} -outline-offset-2!`}>
-        <img src={visual.src} alt="" loading="lazy" className="size-full object-cover object-[50%_24%]" />
+      <Link href={visual.href} tabIndex={tabbable ? undefined : -1} aria-label={t("common.output.open", { name: visual.name })} onDragStart={visual.drag ? (event) => setGalleryDrag(event, visual.drag!) : undefined} className={`kit-focus relative z-10 block overflow-hidden ${box} -outline-offset-2!`}>
+        <img src={visual.src} alt="" loading="lazy" className={`size-full ${visual.contain ? "object-contain" : "object-cover object-[50%_24%]"}`} />
       </Link>
     );
   }

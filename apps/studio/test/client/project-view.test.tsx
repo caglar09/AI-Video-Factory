@@ -129,6 +129,7 @@ it("shows every kind of waiting row, keeps the tab in the address and handles mi
   expect(screen.getByText("Bağlı video silinmiş")).toBeTruthy();
   expect(screen.getByRole("link", { name: /Tabure/ }).getAttribute("href")).toContain("/works/durdu");
   expect(screen.getByAltText("Üretilen görsel")).toBeTruthy();
+  expect(screen.getByAltText("Tabure").getAttribute("src")).toBe("/api/gallery/thumb?key=gallery%2Fn.glb");
   fireEvent.click(screen.getByRole("button", { name: /Fotoğraf 1/ }));
   expect(replace).toHaveBeenLastCalledWith(null, "", expect.stringContaining("photo"));
   fireEvent.click(screen.getByRole("button", { name: /Hepsi/ }));

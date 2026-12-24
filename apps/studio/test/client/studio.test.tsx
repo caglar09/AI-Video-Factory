@@ -143,7 +143,7 @@ describe("cardOf: beş durum", () => {
     const video = card({ kind: "video", episodeId: "ep1", projectId: undefined, projectIds: [], thumbnail: "ep1.jpg" });
     expect(video).toMatchObject({ primary: { id: "watch", href: "/videos/ep1" }, visual: { type: "image", src: "/api/assets/ep1.jpg", href: "/videos/ep1" } });
     expect(video.menu!.map((m) => m.label)).toEqual(["Sil"]);
-    expect(card({ kind: "model3d", outputs: [{ id: "g2", key: "m.glb", media: "model3d" }] })).toMatchObject({ primary: { id: "open", label: "Aç" }, visual: { type: "blank" } });
+    expect(card({ kind: "model3d", outputs: [{ id: "g2", key: "m.glb", media: "model3d" }] })).toMatchObject({ href: "/projects/p1/works/w1?detail=1", primary: { id: "open", label: "Aç" }, visual: { type: "image", src: "/api/gallery/thumb?key=m.glb", href: "/projects/p1/works/w1?detail=1", contain: true } });
   });
 
   it("biten işin zamanı: bugünse saat, değilse gün ve ay; İngilizce", () => {
@@ -154,6 +154,37 @@ describe("cardOf: beş durum", () => {
 });
 
 describe("IsKarti", () => {
+  it("kartın tamamı detaya gider; düğmeler bağlantının içinde değildir", () => {
+    const onAction = vi.fn();
+    const onSelect = vi.fn();
+    const { container } = renderIn(<IsKarti onAction={onAction} card={{ id: "w1", state: "done", title: "Tabure", sub: "s", href: "/library/g2", visual: { type: "image", src: "/a.png", href: "/library/g2", name: "Tabure", contain: true }, primary: { id: "resume", label: "Devam et" }, menu: [{ label: "Sil", onSelect }], extra: <button type="button">Ek</button> }} />);
+    const link = screen.getByRole("link", { name: "Tabure" });
+    expect(link.getAttribute("href")).toBe("/library/g2");
+    expect(link.className).toContain("after:inset-0");
+    expect(container.querySelector("a button, a a, button a")).toBeNull();
+    // Resim bağlantısı ikinci bir sekme durağı değildir.
+    expect(screen.getByRole("link", { name: tr("common.output.open", { name: "Tabure" }) }).tabIndex).toBe(-1);
+    expect(container.querySelector("img")!.className).toContain("object-contain");
+    const clicked = vi.fn((event: Event) => event.preventDefault());
+    link.addEventListener("click", clicked);
+    fireEvent.click(screen.getByRole("button", { name: "Devam et" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ek" }));
+    fireEvent.click(screen.getByRole("button", { name: tr("common.more") }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Sil" }));
+    expect(onSelect).toHaveBeenCalled();
+    expect(onAction).toHaveBeenCalledWith("resume");
+    expect(clicked).not.toHaveBeenCalled();
+  });
+
+  it("her durumda kartın gideceği yer vardır", () => {
+    const image = { id: "g1", key: "a.png", media: "image" };
+    expect(card({ outputs: [image] }).href).toBe("/library/g1");
+    expect(card({ kind: "video", episodeId: "ep1", projectId: undefined, projectIds: [] }).href).toBe("/videos/ep1");
+    expect(card({ outputs: [] }).href).toBe("/projects/p1/works/w1?detail=1");
+    for (const state of ["running", "stopped", "error"] as const) expect(card({ card: state }).href).toBe("/projects/p1/works/w1?detail=1");
+    expect(card({ card: "waiting", kind: "video", episodeId: "ep1", gate: "script" }).href).toBe("/videos/ep1/script");
+  });
+
   it("görseller ve düğmeler; süren eylem kilitler, öteki düğme kapanır", () => {
     const onAction = vi.fn();
     const { rerender } = renderIn(<IsKarti part="is-karti" onAction={onAction} card={{ id: "w1", state: "running", title: "Demlik", sub: "s", visual: { type: "progress", label: "Resim çiziliyor", value: 1.7 }, primary: { id: "stop", label: "Durdur" }, secondary: { id: "x", label: "Başka" } }} />);
