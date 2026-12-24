@@ -258,6 +258,12 @@ async function runOnce<T>(call: AgentCall<T>, deps: AgentDeps, attempt: number):
  */
 const NETWORK_ERROR = /ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE|EAI_AGAIN|ENOTFOUND|socket hang up|connection (refused|reset|error)|timed out|network/i;
 
+/** Alt sürecin gittiği özel API adresinin yalnız kökü: kullanıcı adı, yol ve sorgu günlüğe girmez. */
+function baseUrlOrigin(): string | undefined {
+  const base = getRuntimeEnv().ANTHROPIC_BASE_URL;
+  return base && URL.canParse(base) ? new URL(base).origin : undefined;
+}
+
 function finish<T>(call: AgentCall<T>, model: string, message: SDKResultMessage, deps: AgentDeps): AgentResult<T> {
   const cost = message.total_cost_usd;
   if (message.subtype !== "success") {
@@ -269,12 +275,15 @@ function finish<T>(call: AgentCall<T>, model: string, message: SDKResultMessage,
   // Önceden "şemaya uymayan çıktı" sanılıp yeniden denenmiyordu.
   if (message.is_error) {
     const status = message.api_error_status;
+    const network = status == null && NETWORK_ERROR.test(message.result);
+    const result = safeFailureRaw(message.result).slice(0, 200);
+    const url = network ? baseUrlOrigin() : undefined;
     throw new AgentError(
-      msg("agent.apiError", { agent: call.name, status: status ? ` ${status}` : "", result: safeFailureRaw(message.result).slice(0, 200) }),
+      url ? msg("agent.apiUnreachable", { agent: call.name, url, result }) : msg("agent.apiError", { agent: call.name, status: status ? ` ${status}` : "", result }),
       cost,
       model,
       call.name,
-      status === 429 || (typeof status === "number" && status >= 500) || (status == null && NETWORK_ERROR.test(message.result)),
+      status === 429 || (typeof status === "number" && status >= 500) || network,
       { ...failureDiagnostic({ raw: safeFailureRaw(message.result) }), httpStatus: status ?? undefined },
     );
   }

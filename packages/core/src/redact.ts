@@ -6,6 +6,7 @@ const URL_QUERY_RE = /(https?:\/\/[^\s"'<>?#]+)\?[^\s"'<>#)]*/gi;
 const PROMPT_ECHO_RE = /(?<![\w/])["']?(?:prompt|negative[_ -]?prompt)\b["']?\s*[:=]/i;
 // Ajan CLI'larının bilinen, kullanıcıya yol gösteren düz metin sonuçları (istem ya da yanıt gövdesi içermez).
 const KNOWN_AGENT_TEXT_RE = /not logged in|please run \/login|\/login\b|usage limit|limit reached|prompt is too long|credit balance|rate limit|overloaded|invalid api key|session expired/i;
+const API_ERROR_RE = /^API Error:/;
 const HTML_BODY_RE = /<!doctype\b|<html\b/i;
 // Dosya ve süreç hataları (ENOENT, ENOSPC…) da "E" ile başlar; onlar bağlantı hatası değildir.
 const NETWORK_CODE = /^(?:ECONN[A-Z]+|EAI_[A-Z]+|ENOTFOUND|ETIMEDOUT|EPIPE|EPROTO|EHOST[A-Z]+|ENET[A-Z]+|UND_ERR_[A-Z_]+)$/;
@@ -164,8 +165,8 @@ const BODY_PARAM_KEYS: Record<string, string[]> = {
 
 /**
  * Ajan sonucu "API Error: 400 {json}" biçiminde ya da düz metin gelebilir: JSON kısmından güvenli neden alınır,
- * bilinen düz metinler (giriş yok, kullanım sınırı, istem çok uzun…) geçirilir; bilinmeyen metin gizli kalır
- * ve kullanıcı ham süreç çıktısına yönlendirilir.
+ * CLI'nın "API Error:" satırı ve bilinen düz metinler (giriş yok, kullanım sınırı, istem çok uzun…) geçirilir;
+ * bilinmeyen metin gizli kalır.
  */
 function agentResultReason(value: string, maxLen: number): MsgParam {
   const trimmed = value.trim();
@@ -177,7 +178,9 @@ function agentResultReason(value: string, maxLen: number): MsgParam {
     const reason = sanitizeStringError(trimmed, maxLen);
     if (reason) return safe(reason);
   }
-  if (KNOWN_AGENT_TEXT_RE.test(trimmed) && !HTML_BODY_RE.test(trimmed) && !PROMPT_ECHO_RE.test(trimmed)) {
+  // "API Error: …" satırını CLI kendisi yazar (bağlantı reddi, HTTP hatası): nedeni yalnız o söyler. Modelin
+  // yazdığı serbest metin gizli kalır.
+  if ((API_ERROR_RE.test(trimmed) || KNOWN_AGENT_TEXT_RE.test(trimmed)) && !HTML_BODY_RE.test(trimmed) && !PROMPT_ECHO_RE.test(trimmed)) {
     return safe(redactSecrets(stripUrlQuery(trimmed.split(/\r?\n/, 1)[0]!)).replace(/\s+/g, " ").trim().slice(0, maxLen));
   }
   return msg("gw.rawOutput");

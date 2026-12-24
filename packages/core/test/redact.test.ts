@@ -146,6 +146,11 @@ describe("secret redaction helpers", () => {
     expect(result("Prompt is too long\nsecond line")).toEqual(reason("Prompt is too long"));
     expect(result("some unknown model output with the user's secret story")).toEqual({ key: "gw.rawOutput" });
     expect(result("usage limit <html>x</html>")).toEqual({ key: "gw.rawOutput" });
+    // CLI'nın kendi "API Error:" satırı nedeni söyler: gizli değerleri maskelenerek görünür.
+    expect(result("API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)")).toEqual(reason("API Error: Connection refused — a firewall or proxy may be blocking it (ECONNREFUSED)"));
+    expect(result("API Error: 401 Bearer abc.def rejected at https://u:p@gw.local/v1?key=1\nsecond")).toEqual(reason("API Error: 401 Bearer [gizli] rejected at https://gw.local/v1"));
+    expect(result("API Error: 502 <html>bad gateway</html>")).toEqual({ key: "gw.rawOutput" });
+    expect(result("API Error: 400 prompt: the secret story")).toEqual({ key: "gw.rawOutput" });
     expect(result('{"prompt":"leaked"}')).toEqual({ key: "gw.rawOutput" });
     expect(result("  ")).toBe("");
     // İkinci süzgeçte (günlük, hata ekranı) aynı neden görünür kalır.
