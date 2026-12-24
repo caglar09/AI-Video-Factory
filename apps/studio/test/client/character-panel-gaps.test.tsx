@@ -44,7 +44,7 @@ const panel = (props: Partial<CharacterPanelProps> = {}) => renderIn(<CharacterP
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const submit = () => act(async () => void fireEvent.click(screen.getByRole("button", { name: tr("panels.character.submit") })));
 const toggle = (name: string) => fireEvent.click(screen.getByRole("switch", { name }));
-const label = (key: Parameters<typeof tr>[0]) => tr(key);
+const label = (...args: Parameters<typeof tr>) => tr(...args);
 
 describe("karakter gövdesi: model seçimleri", () => {
   it("tahmin, plan ve çizim modelleri yalnız seçilince gider", () => {
@@ -55,6 +55,21 @@ describe("karakter gövdesi: model seçimleri", () => {
 });
 
 describe("Karakter paneli seyrek yolları", () => {
+  it("adım modelleri yan yana durur, her biri adımını ve boşken neyin kullanıldığını söyler", async () => {
+    panel();
+    fireEvent.click(screen.getByRole("button", { name: label("tools.advanced") }));
+    const keys = ["planModel", "drawnModel", "gateModel", "guessModel"] as const;
+    const hints = () => keys.map((key) => screen.queryByText(label(`panels.character.${key}Hint`, { task: label(key === "planModel" || key === "drawnModel" ? "task.drawing.name" : "task.asset-check.name") })));
+    // Yalnız fotoğraf görünümü: planlayan ve çizen model bir şeyi etkilemez, gösterilmez.
+    expect(hints().map(Boolean)).toEqual([false, false, true, true]);
+    toggle(label("panels.character.forDrawn"));
+    const selects = keys.map((key) => screen.getByLabelText(label(`panels.character.${key}`)));
+    const all = [...document.querySelectorAll("select")];
+    const first = all.indexOf(selects[0] as HTMLSelectElement);
+    expect(all.slice(first, first + 4)).toEqual(selects);
+    expect(hints().every(Boolean)).toBe(true);
+  });
+
   it("eksik gereksinimleri sırayla söyler; engelliyken gönderim yapılmaz", async () => {
     panel();
     type(label("panels.character.name"), "Mira");

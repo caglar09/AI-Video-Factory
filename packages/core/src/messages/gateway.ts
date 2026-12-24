@@ -59,7 +59,7 @@ export const GATEWAY_MESSAGES = {
   "gw.fal.errorType": { tr: "hata", en: "error" },
   "gw.fal.contentRejected": { tr: "fal içerik reddi: {body}", en: "fal content rejection: {body}" },
   "gw.reason": { tr: "{text}", en: "{text}" },
-  "gw.rawOutput": { tr: "ayrıntı gizlendi; ham çıktı için işin süreç günlüğüne bakın", en: "details hidden; see the job's raw process output" },
+  "gw.rawOutput": { tr: "ayrıntı gizlendi (tanınmayan hata metni)", en: "details hidden (unrecognised error text)" },
   // Önceki sürümlerin kayıtlarında bulunan ileti anahtarı.
   "gw.noDetails": { tr: "Servis okunabilir bir cevap vermedi", en: "The service returned no readable answer" },
   "gw.unreadableResponse": { tr: "Servis okunabilir bir cevap vermedi", en: "The service returned no readable answer" },
@@ -160,6 +160,10 @@ export const GATEWAY_MESSAGES = {
   "agent.timeout": { tr: "{agent}: {sec} sn içinde bitmedi", en: "{agent}: did not finish within {sec} s" },
   "agent.noResult": { tr: "{agent}: sonuç mesajı gelmedi", en: "{agent}: no result message received" },
   "agent.failed": { tr: "{agent}: {subtype}{detail} (maliyet ${cost})", en: "{agent}: {subtype}{detail} (cost ${cost})" },
+  "agent.apiUnreachable": {
+    tr: "{agent}: API'ye bağlanılamadı (ANTHROPIC_BASE_URL: {url}): {result}. O adresteki servisi başlatın ya da bu ayarı kaldırın",
+    en: "{agent}: could not reach the API (ANTHROPIC_BASE_URL: {url}): {result}. Start the service at that address or remove the setting",
+  },
   "agent.apiError": { tr: "{agent}: API hatası{status}: {result}", en: "{agent}: API error{status}: {result}" },
   "agent.schema": { tr: "{agent}: şemaya uymayan çıktı: {detail}", en: "{agent}: output does not match the schema: {detail}" },
   "agent.acpMissing": { tr: "{agent}: ACP ajanı \"{backend}\" tanımlı değil (Ayarlar → Bağlantılar)", en: "{agent}: ACP agent \"{backend}\" is not set up (Settings → Connections)" },

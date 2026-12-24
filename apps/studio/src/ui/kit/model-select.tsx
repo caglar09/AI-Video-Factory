@@ -37,7 +37,7 @@ export function ModelSecici({ capability, role, value, onChange, label, part, ba
   part?: string;
   /** false: yalnız model seçilir (bir işe yedek sırası verilemeyen yazı modelleri). */
   backups?: boolean;
-  /** Yedek seçiminin altındaki açıklama (ör. ücretli yedek izni kapalıyken de denenir). */
+  /** Seçimlerin altındaki açıklama. Yedekli seçicide yalnız model seçilince görünür (ör. ücretli yedek izni kapalıyken de denenir). */
   hint?: string;
 }) {
   const { t, locale } = useI18n();
@@ -82,7 +82,7 @@ export function ModelSecici({ capability, role, value, onChange, label, part, ba
         {missing(backup)}
         <Options choices={choices.filter((choice) => choice.value !== value.model)} />
       </SecimKutusu>}
-      {backups && hint && value.model && <p className="text-kit-tiny text-kit-soft">{hint}</p>}
+      {hint && (!backups || value.model) && <p className="text-kit-tiny text-kit-soft">{hint}</p>}
       {failed && <p role="status" className="text-kit-small text-kit-red">{t("common.model.loadFailed")}</p>}
     </div>
   );

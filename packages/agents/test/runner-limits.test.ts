@@ -160,6 +160,31 @@ describe("runStructured: kalan durumlar", () => {
     expect(n).toBe(2);
   });
 
+  it("ağ hatasında ANTHROPIC_BASE_URL ayarlıysa yalnız adresin kökü mesaja yazılır", async () => {
+    vi.useFakeTimers();
+    const refused = "API Error: Connection refused (ECONNREFUSED)";
+    const q = (() => (async function* () {
+      yield { type: "result", subtype: "success", is_error: true, api_error_status: null, result: refused, duration_ms: 1, total_cost_usd: 0 };
+    })()) as unknown as QueryFn;
+    for (const [base, expected] of [
+      ["http://user:pass@localhost:20128/v1?key=abc", `t: API'ye bağlanılamadı (ANTHROPIC_BASE_URL: http://localhost:20128): ${refused}. O adresteki servisi başlatın ya da bu ayarı kaldırın`],
+      ["bozuk adres", `t: API hatası: ${refused}`],
+      ["", `t: API hatası: ${refused}`],
+    ] as const) {
+      vi.stubEnv("ANTHROPIC_BASE_URL", base);
+      const lines: string[] = [];
+      const run = runStructured(call, { queryFn: q, log: (line) => lines.push(line) }).catch((e: unknown) => e);
+      await vi.runAllTimersAsync();
+      const err = (await run) as InstanceType<typeof AgentError>;
+      expect(err.message).toBe(expected);
+      expect(err.transient).toBe(true);
+      // Yeniden deneme satırı da nedeni taşır.
+      expect(lines.find((line) => line.includes("yeniden deneniyor"))).toContain("ECONNREFUSED");
+      expect(formatText("en", err.text)).toContain(refused);
+    }
+    vi.unstubAllEnvs();
+  });
+
   it("hata alt türünde modelin hata metinleri mesaja eklenir; kalıcı hatada önceki geçici denemelerin maliyeti de taşınır", async () => {
     vi.useFakeTimers();
     let n = 0;
