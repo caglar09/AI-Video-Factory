@@ -1720,7 +1720,7 @@ describe("motionTrial (hareketi dene)", () => {
     const waiting = await h.pipeline.motionTrial(id);
     const clipRun = h.gateway.generate.mock.calls[1]![1];
     expect(clipRun.approvalCapMicros).toBeUndefined();
-    expect(clipRun.requireCostApproval).toBe(true);
+    expect(clipRun.approvedUnpriced).toBeUndefined();
     expect(waiting.costRequest).toMatchObject({ usd: 0.2, trial: true, retry: ["episode", "preview", id, "--trial"] });
     expect(waiting.costRequest!.clips).toBeUndefined();
 
@@ -1731,7 +1731,7 @@ describe("motionTrial (hareketi dene)", () => {
     await h.pipeline.save(waiting);
     const done = await h.pipeline.motionTrial(id);
     const approved = h.gateway.generate.mock.calls.at(-1)![1];
-    expect(approved).toMatchObject({ approvalCapMicros: 250_000, requireCostApproval: false });
+    expect(approved).toMatchObject({ approvalCapMicros: 250_000 });
     expect(done.concept!.trial).toBeDefined();
     expect(done.trialApproval).toBeUndefined();
   });

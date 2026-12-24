@@ -201,23 +201,28 @@ describe("ücretli klipten önce ayrı soru", () => {
 
   it("klip onayı fiyat bildirmeyen servise yalnız görülen çekimler için geçer", () => {
     const base = { input: { motionBrief: "yolculuk" }, costApproval: { usd: 1, at: "t", clips: true, clipShots: ["a"], clipUnpriced: ["u"] } };
-    expect(episodeSpendLimits(base, true, "a")).toMatchObject({ requireCostApproval: true, approvedUnpriced: ["u"] });
+    expect(episodeSpendLimits(base, true, "a")).toMatchObject({ approvedUnpriced: ["u"] });
     expect(episodeSpendLimits(base, true, "b")).not.toHaveProperty("approvedUnpriced");
     // Elle `ys video`: çekim kimliği yok, yalnız servise bakılır.
     expect(episodeSpendLimits(base, true)).toMatchObject({ approvedUnpriced: ["u"] });
     // Kapsamı yazılmamış eski onay fiyatsız servise geçmez; klip olmayan çağrı, sınırlı ve notsuz video etkilenmez.
     expect(episodeSpendLimits({ ...base, costApproval: { usd: 1, at: "t", clips: true } }, true, "a")).not.toHaveProperty("approvedUnpriced");
     for (const [state, clips] of [[base, false], [{ ...base, input: {} }, true], [{ ...base, input: { motionBrief: "yolculuk", budgetUsd: 2 } }, true]] as const) {
-      expect(episodeSpendLimits(state, clips, "b")).not.toHaveProperty("requireCostApproval");
+      expect(episodeSpendLimits(state, clips, "b")).toHaveProperty("budgetUsd" in state.input ? "budgetCapMicros" : "approvalCapMicros");
     }
   });
 
-  it("yazılı sınır onaydır: fiyat bildirmeyen klip ayrıca sorulmaz; notsuz videoda da davranış değişmez", async () => {
+  it("yazılı sınır fiyat bildirmeyen klibi onaylamaz; adıyla bir kez onaylanır (notsuz videoda da)", async () => {
     for (const input of [{ motionBrief: "yalnız yolculuk", budgetUsd: 5 }, {}]) {
       calls.length = 0;
       onAgent("director", () => planOf());
       const { h, state } = video(input, { clip: { unit: "unknown" } });
-      const after = await (await run(h, state)).go();
+      const work = await run(h, state);
+      const waiting = await work.go();
+      expect(clipCalls()).toBe(0);
+      expect(waiting.costRequest).toMatchObject({ usd: 0, unknownProviders: [expect.any(String)] });
+      await work.approve();
+      const after = await work.go();
       expect(clipCalls()).toBe(4);
       expect(after.waitingFor).toBeUndefined();
     }

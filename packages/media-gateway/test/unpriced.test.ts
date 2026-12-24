@@ -53,15 +53,16 @@ describe("otomatik sırada ücretli yedek", () => {
 });
 
 describe("fiyatı bilinmeyen harcama", () => {
-  it("ayrı onay gerektiğinde fiyatı bilinmeyen sağlayıcı çağrılmaz", async () => {
+  it("sınır yazılsa da fiyatı bilinmeyen sağlayıcı onaysız çağrılmaz", async () => {
     calls.length = 0;
     const gateway = new MediaGateway({ providers: [provider("p:unknown", { unit: "unknown" })], store: new MemStore(), ledger: new InMemoryLedger() });
-    await expect(gateway.generate(req, { ...run, requireCostApproval: true })).rejects.toMatchObject({ providerId: "p:unknown", unknownProviders: ["p:unknown"] });
+    await expect(gateway.generate(req, { ...run, budgetCapMicros: usd(5) })).rejects.toMatchObject({ providerId: "p:unknown", unknownProviders: ["p:unknown"] });
     expect(calls).toEqual([]);
   });
-  it("bölümsüz çağrıda da ayrı onay istenir", async () => {
+  it("bölümsüz çağrıda da onay istenir; adıyla onaylanan çağrılır", async () => {
     const gateway = new MediaGateway({ providers: [provider("p:unknown", { unit: "unknown" })], store: new MemStore(), ledger: new InMemoryLedger() });
-    await expect(gateway.generate(req, { policy: run.policy, requireCostApproval: true })).rejects.toMatchObject({ providerId: "p:unknown" });
+    await expect(gateway.generate(req, { policy: run.policy, approvedUnpriced: ["p:başka"] })).rejects.toMatchObject({ providerId: "p:unknown", estimateMicros: 0 });
+    await expect(gateway.generate(req, { policy: run.policy, approvedUnpriced: ["p:unknown"] })).resolves.toMatchObject({ providerId: "p:unknown", priceKnown: false });
   });
   it("defter, sonuç ve olaylar işaretlenir; özet sayar", async () => {
     calls.length = 0;
@@ -69,7 +70,7 @@ describe("fiyatı bilinmeyen harcama", () => {
     const events: GatewayEvent[] = [];
     const log = vi.fn();
     const gateway = new MediaGateway({ providers: [provider("p:unknown", { unit: "unknown" })], store: new MemStore(), ledger, log });
-    const result = await gateway.generate(req, { ...run, onEvent: (e) => void events.push(e) });
+    const result = await gateway.generate(req, { ...run, approvedUnpriced: ["p:unknown"], onEvent: (e) => void events.push(e) });
     expect(result.priceKnown).toBe(false);
     expect(events.filter((e) => "priceKnown" in e).map((e) => e.type)).toEqual(["attempt", "success"]);
     expect(log.mock.calls.flat().join(" ")).not.toContain("$0");

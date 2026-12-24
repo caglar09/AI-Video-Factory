@@ -154,7 +154,7 @@ describe("reading line in the script", () => {
     await waitFor(() => expect(within(popup()).getByText(tr("video-stops.reads.chars", { n: "12" }))).toBeTruthy());
     expect(bodies).toEqual([{ type: "listen", written: "Hz.", spoken: "hazreti", estimate: true }]);
     await press(listen());
-    expect(bodies[1]).toEqual({ type: "listen", written: "Hz.", spoken: "hazreti", usd: 0 });
+    expect(bodies[1]).toEqual({ unpriced: [], type: "listen", written: "Hz.", spoken: "hazreti", usd: 0 });
     expect(popup().querySelector("audio")!.getAttribute("src")).toBe("/api/assets/assets/kelime.mp3");
     expect(play).toHaveBeenCalledOnce();
     fireEvent.change(field(tr("video-stops.reads.spoken")), { target: { value: "hazret" } });

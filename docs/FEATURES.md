@@ -188,7 +188,8 @@ models, TTS, Omni Flash video as an opt-in), ElevenLabs (voice, sound effects, m
 
 Estimates are shown before any money is spent. Requests are cached by content hash, so the same request is
 never paid twice. A per-episode budget cap is optional; without it a priced call waits for one spending approval
-(ceiling 1.25× the estimate). Either applies to paid image, voice and video APIs, never to services that do not report prices. Claude agent calls are
+(ceiling 1.25× the estimate). Either applies to paid image, voice and video APIs. A service that does not report its price is
+asked for by name before its first call in a job, even with a budget written. Claude agent calls are
 shown separately and do not count toward the cap.
 
 ## Choose a model per agent

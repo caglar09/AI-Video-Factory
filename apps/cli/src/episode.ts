@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { BudgetTier, DRAFT_REVIEW, formatUsd, spendLabel, trText, usd } from "@ys/core";
+import { askedLabel, BudgetTier, DRAFT_REVIEW, formatUsd, spendLabel, trText, usd } from "@ys/core";
 import {
   approve,
   approveCost,
@@ -414,7 +414,7 @@ const clock = (ms: number) => {
 };
 
 /** Sorulan tutar; tamamı fiyat bildirmeyen servisteyse "$0" yazılmaz. */
-const askedText = (request: NonNullable<EpisodeState["costRequest"]>) => spendLabel(usd(request.usd), !request.usd && request.unknownProviders.length > 0);
+const askedText = (request: NonNullable<EpisodeState["costRequest"]>) => askedLabel(request);
 
 function printSummary(s: EpisodeState): void {
   console.log(`Bölüm:   ${s.id}`);

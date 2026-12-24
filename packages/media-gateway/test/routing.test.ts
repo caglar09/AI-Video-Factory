@@ -171,12 +171,13 @@ describe("harcama kuralları ve §7.10 satırları", () => {
 
   it("fiyat bildirmeyen servis ana servisse, işe özel seçilmişse ya da anahtar açıksa çalışır", async () => {
     const calls: string[] = [];
+    const ok = { ...run, approvedUnpriced: ["omni"] };
     const providers = [codex(calls), omni(calls)];
     const main = routingFromSettings({ tasks: { image: { models: ["omni", "codex"], allowPaidFallback: false } } }, providers)("t2i")!;
-    await expect(gateway(providers, main).gw.generate(req, run)).resolves.toMatchObject({ providerId: "omni" });
+    await expect(gateway(providers, main).gw.generate(req, ok)).resolves.toMatchObject({ providerId: "omni" });
     const off: RouteChoice = { order: ["codex"], paidBlocked: true };
-    await expect(gateway(providers, off).gw.generate({ ...req, providerId: "omni" }, run)).resolves.toMatchObject({ providerId: "omni" });
-    await expect(gateway(providers, off).gw.generate({ ...req, prompt: "iş yedeği" }, { ...run, fallbackProviderIds: ["omni"] })).resolves.toMatchObject({ providerId: "omni" });
+    await expect(gateway(providers, off).gw.generate({ ...req, providerId: "omni" }, ok)).resolves.toMatchObject({ providerId: "omni" });
+    await expect(gateway(providers, off).gw.generate({ ...req, prompt: "iş yedeği" }, { ...ok, fallbackProviderIds: ["omni"] })).resolves.toMatchObject({ providerId: "omni" });
     expect(routingFromSettings({ tasks: { image: { models: ["codex", "omni"], allowPaidFallback: true } } }, providers)("t2i")).toEqual({ order: ["codex", "omni"] });
   });
 
@@ -184,26 +185,28 @@ describe("harcama kuralları ve §7.10 satırları", () => {
     const calls: string[] = [];
     const first = provider("omni:a", { quality: 0.9, price: { unit: "unknown" }, calls, fail: true });
     const second = provider("omni:b", { quality: 0.5, price: { unit: "unknown" }, calls });
-    await expect(gateway([first, second]).gw.generate(req, run)).rejects.toMatchObject({ text: { key: "gw.allFailed.paidOff" } });
+    await expect(gateway([first, second]).gw.generate(req, { ...run, approvedUnpriced: ["omni:a", "omni:b"] })).rejects.toMatchObject({ text: { key: "gw.allFailed.paidOff" } });
     expect(calls).toEqual(["omni:a"]);
-    await expect(gateway([first, second], { autoPaidFallback: true }).gw.generate(req, run)).resolves.toMatchObject({ providerId: "omni:b" });
+    await expect(gateway([first, second], { autoPaidFallback: true }).gw.generate(req, { ...run, approvedUnpriced: ["omni:a", "omni:b"] })).resolves.toMatchObject({ providerId: "omni:b" });
   });
 
-  it("seçilen sıra: fiyatı bildirmeyen yedek anahtar açıkken sorulmadan denenir; deftere fiyatsız yazılır", async () => {
+  it("seçilen sıra: fiyatı bildirmeyen yedek anahtar açıkken onaylıysa denenir; deftere fiyatsız yazılır", async () => {
     const calls: string[] = [];
     const providers = [codex(calls), omni(calls)];
     const route = routingFromSettings({ tasks: { image: { models: ["codex", "omni"], allowPaidFallback: true } } }, providers)("t2i")!;
     const { gw, ledger } = gateway(providers, route);
-    const result = await gw.generate(req, run);
+    const result = await gw.generate(req, { ...run, approvedUnpriced: ["omni"] });
     expect(result.providerId).toBe("omni");
     expect(calls).toEqual(["codex", "omni"]);
     expect(ledger.entries.at(-1)).toMatchObject({ providerId: "omni", priceKnown: false });
   });
 
-  it("yazılı sınır fiyat bildirmeyen servisi durdurmaz", async () => {
+  it("yazılı sınır fiyat bildirmeyen servisi onaylamaz; adıyla onaylanınca sınır onu durdurmaz", async () => {
     const calls: string[] = [];
     const { gw } = gateway([omni(calls)]);
-    await gw.generate(req, { ...run, budgetCapMicros: 0 });
+    await expect(gw.generate(req, { ...run, budgetCapMicros: 0 })).rejects.toMatchObject({ unknownProviders: ["omni"] });
+    expect(calls).toEqual([]);
+    await gw.generate(req, { ...run, budgetCapMicros: 0, approvedUnpriced: ["omni"] });
     expect(calls).toEqual(["omni"]);
   });
 
@@ -214,7 +217,7 @@ describe("harcama kuralları ve §7.10 satırları", () => {
     const saved = { models: ["omni", "bağlı:değil", "paid", "codex", "yerel"], allowPaidFallback: false };
     const route = routingFromSettings({ tasks: { image: saved } }, providers)("t2i")!;
     const { gw } = gateway(providers, route);
-    await expect(gw.generate(req, run)).resolves.toMatchObject({ providerId: "yerel" });
+    await expect(gw.generate(req, { ...run, approvedUnpriced: ["omni"] })).resolves.toMatchObject({ providerId: "yerel" });
     expect(calls).toEqual(["omni", "codex", "yerel"]);
   });
 

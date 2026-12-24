@@ -33,7 +33,7 @@ export async function listenCost(state: EpisodeState, gateway: MediaGateway, tex
   return { usd: estimateMicros / 1_000_000, priceKnown: known, unknownProviders: known ? [] : [adapter.id], ...(adapter.quota ? { chars: text.length } : {}), ...(paidBy ? { paidBy } : {}) };
 }
 
-export async function listenWord(opts: { state: EpisodeState; gateway: MediaGateway; ledger: CostLedger; text: string; approvedUsd?: number }): Promise<{ key: string }> {
+export async function listenWord(opts: { state: EpisodeState; gateway: MediaGateway; ledger: CostLedger; text: string; approvedUsd?: number; approvedUnpriced?: readonly string[] }): Promise<{ key: string }> {
   const { state, gateway } = opts;
   const { req, adapter, estimateMicros } = await planListen(state, gateway, opts.text);
   let caps: Pick<RunOptions, "budgetCapMicros" | "approvalCapMicros"> = {};
@@ -43,6 +43,8 @@ export async function listenWord(opts: { state: EpisodeState; gateway: MediaGate
     const allowed = (await opts.ledger.spent(state.id)) + estimateMicros;
     caps = state.input.budgetUsd !== undefined ? { budgetCapMicros: Math.min(usd(state.input.budgetUsd), allowed) } : { approvalCapMicros: allowed };
   }
-  const result = await gateway.generate(req, { policy: { tier: state.input.tier, allow: [adapter.id] }, episodeId: state.id, stage: "voice", refId: "listen", ...caps });
+  // Fiyat bildirmeyen ses: düğmenin yanında adı yazan servis (ya da bölüm onayındaki) çağrılır.
+  const unpriced = [...(state.costApproval?.unpriced ?? []), ...(opts.approvedUnpriced ?? [])];
+  const result = await gateway.generate(req, { policy: { tier: state.input.tier, allow: [adapter.id] }, episodeId: state.id, stage: "voice", refId: "listen", ...caps, approvedUnpriced: unpriced });
   return { key: result.files[0]!.key };
 }

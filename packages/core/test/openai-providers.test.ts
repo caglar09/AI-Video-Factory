@@ -18,6 +18,8 @@ import {
   openaiUsable,
   openaiInstanceIdFromSecretKey,
   openaiSecretKey,
+  askedLabel,
+  markUnpriced,
   parseAllowedRemoteHosts,
   readCappedResponse,
   readOpenAiProvidersFromEnv,
@@ -763,5 +765,24 @@ describe("fiyatsız ücretli servis", () => {
     expect(cleanOpenAiProvidersWithWarnings([off]).warnings).toEqual([]);
     const [unknown] = validateOpenAiProviders([{ ...raw("t2i"), billing: { kind: "unknown" } }]);
     expect(openaiUsable(unknown!)).toBe(true);
+  });
+});
+
+describe("fiyatı yazılmamış bağlantı ve fiyatsız harcama sorusu", () => {
+  const base = { id: "omni", label: "Omni", baseUrl: "http://localhost:20128", capabilities: { t2i: true }, models: { t2i: "m" } };
+
+  it("fiyat bilgisi olmayan kayıt 'bilinmiyor' sayılır; açık 'free' ücretsiz kalır", () => {
+    expect(normalizeOpenAiProvider(base).billing).toEqual({ kind: "unknown" });
+    expect(normalizeOpenAiProvider({ ...base, billing: null }).billing).toEqual({ kind: "unknown" });
+    expect(normalizeOpenAiProvider({ ...base, billing: { kind: "free" } }).billing).toEqual({ kind: "free" });
+  });
+
+  it("tamamı fiyatsız soruda $0 değil servis adı yazılır; bilinen tutar aynen kalır", () => {
+    expect(askedLabel({ usd: 0, unknownProviders: ["a", "b"] })).toBe("a, b: fiyat bildirmiyor");
+    expect(askedLabel({ usd: 0, unknownProviders: [] })).toBe("$0.0000");
+    expect(askedLabel({ usd: 2, unknownProviders: ["a"] })).toBe("$2.00");
+    expect(markUnpriced({ usd: 0, ceilingUsd: 0, unknownProviders: ["a"] }, "x")).toEqual({ usd: null, ceilingUsd: null, unknownProviders: ["a"], price: "x" });
+    expect(markUnpriced({ usd: 0, ceilingUsd: 3, unknownProviders: ["a"] }, "x")).toMatchObject({ usd: null, ceilingUsd: 3 });
+    expect(markUnpriced({ usd: 0, unknownProviders: [] })).toEqual({ usd: 0, unknownProviders: [] });
   });
 });

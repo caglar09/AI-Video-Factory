@@ -81,7 +81,9 @@ describe("/api/settings/routing", () => {
     await saveAcpSettings(state.store!, { backends: [{ id: "agy", label: "Antigravity", command: "agy", args: ["acp"], models: [{ id: "gemini-pro", name: "Gemini Pro" }], custom: [], efforts: [], images: false }] });
     const dir = dirs[0]!;
     await saveOpenAiProviders(state.store!, dir, [
-      { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", enabled: true, capabilities: { chat: true }, models: { chat: ["qwen:7b"] } },
+      { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", enabled: true, capabilities: { chat: true }, models: { chat: ["qwen:7b"] }, billing: { kind: "free" } },
+      // Fiyat yazılmamış kayıt ücretsiz sayılmaz.
+      { id: "plain", label: "Plain", baseUrl: "http://localhost:11438", enabled: true, capabilities: { chat: true }, models: { chat: ["m"] } },
       { id: "cloud", label: "Cloud", baseUrl: "http://localhost:11437", enabled: true, capabilities: { chat: true }, models: { chat: ["big"] }, billing: { kind: "paid", chatInputPer1M: 1, chatOutputPer1M: 1 } },
     ]);
     const body = await (await GET(new Request("http://localhost/api/settings/routing"))).json();
@@ -89,6 +91,7 @@ describe("/api/settings/routing", () => {
     expect(byValue["acp:agy:gemini-pro"]).toBe("subscription");
     expect(byValue["openai:ollama:qwen:7b"]).toBe("free");
     expect(byValue["openai:cloud:big"]).toBe("paid");
+    expect(byValue["openai:plain:m"]).toBe("unknown");
   });
 
   it("answers bad bodies and failures with an error response", async () => {

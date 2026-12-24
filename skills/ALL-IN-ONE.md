@@ -462,7 +462,7 @@ Precedence for every setting: **shell env > Studio panel > `.env` > code default
 ## Connections
 - *Add a service* asks for the kind, then the address or key. *Save and test* on a new OpenAI-compatible service first fetches its models; pick the ones to use and press it again (kinds with no model picked stay off). The short name cannot change after saving. Removing a service keeps its saved key on disk.
 - Warnings with one button: takes one example picture (*Set limit to 1* writes `i2iMaxRefs: 1`), key rejected, signed out, address unreachable, no price, old OmniRoute setup, Studio open to the network. They come from today's jobs; a passing test clears what it proves.
-- **OpenAI-compatible instance** (Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, Together): id, base URL, billing `free` (local/subscription), `paid` with explicit unit prices (required for image, speech and video; a record without them stays off and is never called until you add the price or choose `unknown`), or `unknown` (price not reported, the OmniRoute preset: pick it when you do not know the price; never shown as $0, not stopped by limits), capabilities chat / t2i / i2i / tts (`ttsVoice` optional; empty = the server picks the model's default voice) / video, **Most example pictures per request** (`i2iMaxRefs`, default 3; use 1 for servers that take one image so the character sheet merges into one image). *Get the models* calls free `GET /v1/models`; it never guesses capabilities. Keys: `OPENAI_COMPAT_KEY__<ID>`.
+- **OpenAI-compatible instance** (Ollama, LM Studio, OmniRoute, OpenAI, OpenRouter, Groq, Together): id, base URL, billing `free` (local/subscription), `paid` with explicit unit prices (required for image, speech and video; a record without them stays off and is never called until you add the price or choose `unknown`), or `unknown` (price not reported, the OmniRoute preset: pick it when you do not know the price; never shown as $0; every job asks before its first call to it; a record with no billing information counts as `unknown`), capabilities chat / t2i / i2i / tts (`ttsVoice` optional; empty = the server picks the model's default voice) / video, **Most example pictures per request** (`i2iMaxRefs`, default 3; use 1 for servers that take one image so the character sheet merges into one image). *Get the models* calls free `GET /v1/models`; it never guesses capabilities. Keys: `OPENAI_COMPAT_KEY__<ID>`.
 - Network safety: loopback accepts http/https; remote needs HTTPS on 443 and an allow-listed host or `YS_ALLOWED_REMOTE_HOSTS` / `YS_ALLOW_REMOTE_URLS=1`. `OMNIROUTE_URL` and `COMFYUI_URL` must be loopback unless `YS_ALLOW_REMOTE_URLS=1`.
 - Legacy `OMNIROUTE_URL/KEY/IMAGE_MODEL/I2I_ENABLED` still work; Connections offers a one-click move to an OpenAI-compatible instance that carries the key.
 - **Test** and *Test all* make no paid generation calls (versions, loopback/metadata only). Same check from terminal: `pnpm ys doctor`, `pnpm ys providers`.
@@ -484,7 +484,7 @@ Precedence: the job's own choice > one agent's model (*Expert*) > the task's ord
 - Paid: ElevenLabs voice, fal/Gemini images and clips, STT via Scribe.
 - `pnpm ys plan --cap t2i|i2i_multiref|i2v|tts|stt --duration 5` shows router ranking without spending.
 - Costs are integer micro-dollars; the budget cap blocks only paid media; agent usage never stops a call.
-- A spending limit is optional. Without one, a priced media call is never made: the job stops with `waitingFor: "cost"` and asks once ("about $0.40, continue?"). Approval sets a ceiling of 1.25× the estimate (rounded up); going over it asks again. A written limit is itself the approval. Services that do not report prices (`priceKnown: false`, listed in `unknownProviders`) cannot be limited.
+- A spending limit is optional. Without one, a priced media call is never made: the job stops with `waitingFor: "cost"` and asks once ("about $0.40, continue?"). Approval sets a ceiling of 1.25× the estimate (rounded up); going over it asks again. A written limit is itself the approval. A service that does not report its price (`priceKnown: false`, listed in `unknownProviders`) is never called without an approval, with or without a written limit: the job stops with `waitingFor: "cost"`, names it and says the price is unknown (never $0). One approval covers the named services for that job; a newly chosen one asks again. This covers images, speech, transcription and clips; text (LLM) calls are not asked.
 
 ## Typical setups
 1. **No paid media**: Claude login (or ACP agy) for agents, vector mode, Gemini TTS or macOS `say` or local OmniRoute `tts`, no keys.
@@ -524,7 +524,7 @@ pnpm ys episode new --film --topic "…" [--sec 30 --vertical --color "#hex" --a
 pnpm ys episode run <id> [--until <stage>] [--from <stage>] [--only <stage>]   # stages: style story script voice shots keyframes clips timeline render
 pnpm ys episode show <id>                  # status, gates, scenes below the 8 bar
 pnpm ys episode approve <id> script|concept|preview
-pnpm ys episode approve-cost <id>          # approve the asked paid amount once (episode without --budget; with a motion note the clips are asked again when the shots are known)
+pnpm ys episode approve-cost <id>          # approve once (a priced call of an episode without --budget, or any service that reports no price; with a motion note the clips are asked again when the shots are known)
 pnpm ys photo|character|game-asset approve-cost <project> <work>
 pnpm ys episode select <id> c1=2           # pick concept candidate
 pnpm ys episode redraw <id> --shots s1-sh1,s2-sh3 [--note "…" | --moving on|off]   # redraw shots (note: animated/mixed/still, ≤300 characters) or make them moving/still without redrawing; then the episode runs on (new pictures and clips can cost)
@@ -560,7 +560,7 @@ pnpm ys game-asset run <project> <work> [--retry-item 0]; pnpm ys game-asset exp
 pnpm ys model3d new <project> --prompt "…" [--style-pack id --approve]; model3d run|approve <project> <work>
 pnpm ys bank [list]; bank add --name --desc --pack [--line --role --reference]; bank fix <drawing> [--note "…"]; bank mascot <id> --series "S" [--remove]
 pnpm ys library [--backfill]
-pnpm ys image|video|tts|sfx|music …        # raw gateway calls (paid unless provider is free); use --provider to pin. video --episode of a motion-note episode needs its clip approval or --budget
+pnpm ys image|video|tts|sfx|music …        # raw gateway calls (paid unless provider is free); use --provider to pin. video --episode of a motion-note episode needs its clip approval or --budget; a service with no price needs --allow-unpriced <provider-id> (--budget does not cover it)
 pnpm ys skills [list|install]              # optional 3D skills for coding sessions
 pnpm ys skills avf [list|install] --agent claude,codex,opencode,antigravity|all [--project] [--dir path]   # installs THESE skills (skills/) into the chosen agent tools
 ```

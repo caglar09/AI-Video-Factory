@@ -2,7 +2,7 @@ import { attemptsKey, openAttempts } from "./attempts.ts";
 import { observeAttempts } from "./attempt-events.ts";
 import { costRequestOf } from "./cost-approval.ts";
 import { CostApprovalRequiredError } from "@ys/media-gateway";
-import { formatUsd, GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, stylePackOf, trText, usd, VideoProjectDefaultsPatch, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type CostRequest, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId, type VideoProjectDefaults } from "@ys/core";
+import { spendLabel, GalleryItem, GalleryMedia, GALLERY_ITEM_ID, isLocalizedError, LocalizedError, msg, safeErrorText, stylePackOf, trText, usd, VideoProjectDefaultsPatch, VideoWorkInput, WORK_KINDS, WORK_KINDS_BY_ID, type Capability, type CostRequest, type GameAssetItemState, type Micros, type Msg, type Text, type WorkKindId, type VideoProjectDefaults } from "@ys/core";
 import type { AssetStore } from "@ys/storage";
 import { customStyleIdOf, STYLE_CUSTOM } from "@ys/core/styles";
 import { deleteEpisode } from "./actions.ts";
@@ -1392,7 +1392,7 @@ export async function runWork(store: AssetStore, state: WorkState, module: WorkM
             at: failedAt,
             stage,
             level: "info",
-            text: msg("log.cost.waiting", { usd: formatUsd(usd(state.costRequest.usd)), provider: state.costRequest.providerId }),
+            text: msg("log.cost.waiting", { usd: spendLabel(usd(state.costRequest.usd), !state.costRequest.usd && state.costRequest.unknownProviders.length > 0), provider: state.costRequest.providerId }),
           });
           await putJson(store, workKey(state.projectId, state.id), state);
           return state;
