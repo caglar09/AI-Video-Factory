@@ -38,7 +38,7 @@ describe("stil resimleri ve açıklamaları", () => {
         const about = dictionary[`style-about.${pack.id}`] ?? "";
         expect(about.trim(), `${pack.id} ${locale} açıklama`).not.toBe("");
         // 390 px'teki kartın resmine sığacak kadar kısa.
-        expect(about.length, `${pack.id} ${locale}`).toBeLessThanOrEqual(86);
+        expect(about.length, `${pack.id} ${locale}`).toBeLessThanOrEqual(75);
       }
       expect(Object.keys(dictionary).filter((key) => key.startsWith("style-about.")).map((key) => key.slice("style-about.".length)).sort()).toEqual(ids);
     }

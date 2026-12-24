@@ -1214,7 +1214,7 @@ export const STYLE_PACKS: readonly StylePack[] = [
     lighting: "warm cinematic key, soft reflected fill and a gentle rim light",
     lensLanguage: "smooth eye-level tracking shots with subtle focus shifts between depth planes",
     promptPrefix: "polished 3D feature animation, rounded sculpted forms, finely textured materials, warm amber reflections, soft teal shadows, delicate highlights and subtle light scattering,",
-    character: { fit: "photo", look: "cinematic 3D feature animation with fine textures, slightly enlarged head and expressive eyes, softly rounded features, translucent skin, individually sculpted hair clumps, finely woven clothing and visible stitching" },
+    character: { fit: "photo", look: "film-quality 3D feature animation with fine textures, slightly enlarged head and expressive eyes, softly rounded features, translucent skin, individually sculpted hair clumps, finely woven clothing and visible stitching" },
     negativeRules: [...NO_TEXT, "matte clay", "plastic toy sheen", "photorealistic faces", "flat line art", "featureless surfaces"],
     lineStyle: "flat",
     texture: "none",

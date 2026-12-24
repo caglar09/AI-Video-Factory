@@ -23,7 +23,7 @@ const LABELS = new Set(["Animated"]);
 /** Uzman ipuçları ve teknik log iç adları yazabilir. */
 const FREE_KEY = /^(advanced|log)\./;
 
-export const forbiddenIn = (key: string, text: string): string | undefined => (FREE_KEY.test(key) || LABELS.has(text) ? undefined : FORBIDDEN_RE.exec(key === "style-about.animated-film-3d" ? text.replace("3D animated film", "3D film") : text)?.[1]);
+export const forbiddenIn = (key: string, text: string): string | undefined => (FREE_KEY.test(key) || LABELS.has(text) ? undefined : FORBIDDEN_RE.exec(text)?.[1]);
 
 const camel = (file: string) => file.replace(/-(\w)/g, (_m, c: string) => c.toUpperCase());
 const screens = await Promise.all(

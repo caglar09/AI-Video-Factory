@@ -23,7 +23,7 @@ describe("paketin tek karaktere uygunluğu", () => {
     const scene = /\b(background|backdrop|city|night|rainy?|wet|sunset|landscape|mountains?|misty|fog|moonlight|set|diorama|studio|space|grid|composition|poster|depth of field|cinematic|still|scene|wave|cloud|radiating|vase|wildlife|animal|specimen|figures|profile|projection|views)\b/i;
     const described = STYLE_PACKS.filter((p) => p.character.look);
     expect(described.length).toBeGreaterThanOrEqual(28);
-    for (const p of described.filter((p) => !["animated-film-3d", "karagoz-shadow"].includes(p.id))) expect(p.character.look, p.id).not.toMatch(scene);
+    for (const p of described) expect(p.character.look, p.id).not.toMatch(scene);
     // Araştırmada sahne ya da zemin sözü bulunan paketlerin hepsinin tarifi var.
     for (const id of ["synthwave", "cyberpunk", "silkscreen-travel", "ink-wash", "clay", "vinyl-toy", "chalkboard", "cave-painting", "greek-vase"]) expect(stylePackOf(id)!.character.look, id).toBeTruthy();
   });
