@@ -14,7 +14,7 @@ import { type AcpBackend, type AcpModel } from "@ys/core";
 
 /** Alt sürecin kullanılan yüzü (testler sahtesini verir). */
 export interface AcpChild {
-  stdin: { write(chunk: string): unknown };
+  stdin: { write(chunk: string): unknown; on?(event: "error", fn: (err: Error) => void): unknown; end?(): unknown };
   stdout: { on(event: "data", fn: (chunk: Buffer | string) => void): unknown };
   stderr: { on(event: "data", fn: (chunk: Buffer | string) => void): unknown };
   on(event: "exit", fn: (code: number | null) => void): unknown;
@@ -73,6 +73,8 @@ function redactAcpText(text: string): string {
 
 /** JSON-RPC hata gövdesini ve varsa stderr çıktısını tek satırda birleştirir (yalnız "Internal error" kalmasın). */
 function formatRpcError(error: { message?: string; data?: unknown }, stderr: string): string {
+  // Sağlayıcının ham gövdesi yerine kısa, bilinen hata kodu taşınır.
+  if (/model_not_found|model_not_in_accessible_catalog|not supported when using/i.test(JSON.stringify(error.data ?? ""))) return "model_not_found";
   const base = redactAcpText(error.message ?? "error");
   const parts = [base];
   if (error.data != null) {

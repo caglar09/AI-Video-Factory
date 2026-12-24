@@ -107,7 +107,13 @@ export async function probeProvider(
 
   if (target === "codex") {
     const out = await runTool("codex", ["--version"]);
-    return out === undefined ? fail(target, msg("probe.toolMissing")) : ok(target, msg("probe.versionOk", { version: versionOf(out) }));
+    if (out === undefined) return fail(target, msg("probe.toolMissing"));
+    // Yazı görevleri uygulama sunucusunu kullanır (0.180.0+). Okunamayan sürüm eski sayılmaz.
+    const version = versionOf(out);
+    const [major, minor] = version.split(".").map(Number);
+    return major === 0 && minor! < 180
+      ? { target, ok: false, status: "warn", message: msg("probe.codexOld", { version }) }
+      : ok(target, msg("probe.codexOk", { version }));
   }
 
   if (target === "say") {

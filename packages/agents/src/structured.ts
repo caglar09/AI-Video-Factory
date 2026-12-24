@@ -58,6 +58,8 @@ export interface AgentDeps {
   acp?: readonly AcpBackend[];
   /** ACP alt sürecini açan işlev (testler sahtesini verir). */
   acpSpawn?: AcpSpawn;
+  /** Codex uygulama sunucusu alt süreci (testlerde sahte). */
+  codexSpawn?: AcpSpawn;
   /** Tanımlı OpenAI uyumlu sağlayıcılar (`openai:<örnek>:<model>` seçimleri bunlarla çalışır). */
   openaiProviders?: readonly OpenAiProviderConfig[];
   /** OpenAI uyumlu API çağrıları için ağ/anahtar seçenekleri (testlerde sahte `fetch` enjekte edilir). */

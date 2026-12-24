@@ -177,7 +177,7 @@ export function ConnectionsView({ initialConfig, initialAcp, initialHealth, serv
                 <p className="text-kit-soft">{purposeOf(row, t, locale)}</p>
               </div>
               <div className="flex-[0_1_180px] text-kit-small">
-                <p className={`flex items-center gap-2 ${ink}`}><span aria-hidden="true" className={`size-2 flex-none rounded-full ${dot}`} />{t(`connections.state.${state}`)}</p>
+                <p className={`flex items-center gap-2 ${ink}`}><span aria-hidden="true" className={`size-2 flex-none rounded-full ${dot}`} />{t(row.kind === "codex" && note?.status === "ok" ? "connections.state.probed" : `connections.state.${state}`)}</p>
                 <p className="text-kit-soft">{t(`connections.billing.${row.billing}`)}</p>
               </div>
               <div className="flex gap-2">

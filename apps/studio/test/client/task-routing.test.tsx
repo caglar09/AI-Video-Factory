@@ -82,6 +82,51 @@ const paidSwitch = () => screen.getByRole("switch", { name: tr("routing.paid") }
 const routingOf = (puts: { url: string; body: unknown }[]) => puts.filter((p) => p.url === "/api/settings/routing").at(-1)!.body as RoutingSettings;
 
 describe("Görev modelleri ekranı", () => {
+  it("çıkarılan bağlı olmayan yedek sayfa yenilendikten sonra da geri eklenir", async () => {
+    const initial = base();
+    initial.routing.tasks.story = { models: ["claude-opus-5-5", "acp:codex:gone"], allowPaidFallback: false };
+    const api = server(initial);
+    const first = renderIn(<RoutingView />);
+    await screen.findByRole("heading", { level: 2, name: "Yazı" });
+    await change("story");
+    await press(within(detail("story")).getByRole("button", { name: "Yedek 1 çıkar: gone (codex)" }));
+    first.unmount();
+    renderIn(<RoutingView />);
+    await screen.findByRole("heading", { level: 2, name: "Yazı" });
+    await change("story");
+    await pick(detail("story"), tr("routing.add"), "acp:codex:gone");
+    expect(routingOf(api.puts).tasks.story!.models).toEqual(["claude-opus-5-5", "acp:codex:gone"]);
+  });
+
+  it.each(["{bozuk", "null", '{"story":1}'])("bozuk ya da kapalı tarayıcı deposu (%s) ekranı bozmaz", async (stored) => {
+    window.localStorage.setItem("ys.routing.models", stored);
+    const write = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => { throw new Error("kapalı"); });
+    const initial = base();
+    initial.routing.tasks.story = { models: ["claude-opus-5-5", "acp:codex:gone"], allowPaidFallback: false };
+    const api = server(initial);
+    renderIn(<RoutingView />);
+    await screen.findByRole("heading", { level: 2, name: "Yazı" });
+    await change("story");
+    await press(within(detail("story")).getByRole("button", { name: "Yedek 1 çıkar: gone (codex)" }));
+    expect(routingOf(api.puts).tasks.story!.models).toEqual(["claude-opus-5-5"]);
+    write.mockRestore();
+  });
+
+  it("kaldırılan abonelikli bağlı olmayan yedeği kayıt sonrasında geri ekler, fiyatı bilinmeyeni sunmaz", async () => {
+    const initial = base();
+    initial.routing.tasks.story = { models: ["claude-opus-5-5", "acp:codex:gone", "openai:gone:unknown"], allowPaidFallback: false };
+    const api = server(initial);
+    renderIn(<RoutingView />);
+    await screen.findByRole("heading", { level: 2, name: "Yazı" });
+    await change("story");
+    await press(within(detail("story")).getByRole("button", { name: "Yedek 1 çıkar: gone (codex)" }));
+    await press(within(detail("story")).getByRole("button", { name: "Yedek 1 çıkar: unknown (gone)" }));
+    const add = within(detail("story")).getByLabelText(tr("routing.add")) as HTMLSelectElement;
+    expect(Array.from(add.options).map((o) => o.value)).not.toContain("openai:gone:unknown");
+    await pick(detail("story"), tr("routing.add"), "acp:codex:gone");
+    expect(routingOf(api.puts).tasks.story!.models).toEqual(["claude-opus-5-5", "acp:codex:gone"]);
+  });
+
   it("üç bölümde 19 görevin hepsini, bağlantı ve ücret notlarıyla gösterir", async () => {
     server();
     renderIn(<RoutingView />);
@@ -129,8 +174,8 @@ describe("Görev modelleri ekranı", () => {
     expect(await screen.findByText(tr("routing.saved"))).toBeTruthy();
     await press(within(detail("image")).getByRole("button", { name: "Yedek 1 çıkar: gone (codex)" }));
     expect(routingOf(api.puts).tasks.image!.models).toEqual(["local:img", "fal:img"]);
-    await pick(detail("image"), tr("routing.add"), "omni:sd");
-    expect(routingOf(api.puts).tasks.image!.models).toEqual(["local:img", "fal:img", "omni:sd"]);
+    // Fiyatı bilinmeyen servis ücretli yedek kapalıyken yeniden eklenemez.
+    expect(within(detail("image")).queryByLabelText(tr("routing.add"))).toBeNull();
     await pick(detail("image"), tr("routing.main"), "");
     expect(routingOf(api.puts).tasks.image).toBeUndefined();
     expect(detail("image").textContent).toContain(tr("routing.unordered.media"));

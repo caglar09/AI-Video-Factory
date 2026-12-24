@@ -71,6 +71,13 @@ describe("servis listesi", () => {
 });
 
 describe("Dene", () => {
+  it("Codex denemesi yalnız bağlantının sınandığını söyler", async () => {
+    api();
+    show(snapshot(), { acp: [{ ...agy, id: "codex", label: "Codex" }] });
+    press("Codex: dene");
+    await within(service("Codex")).findByText("Yalnız bağlantı sınandı");
+  });
+
   it("dil değişince önceki sunucu notunu açıkça yeniletir", async () => {
     const config = snapshot();
     api(() => json({ status: "fail", detail: "Komut bulunamadı veya çalıştırılamadı" }));

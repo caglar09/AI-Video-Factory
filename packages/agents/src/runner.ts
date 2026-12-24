@@ -1,10 +1,11 @@
 import { agentAttemptObserver } from "./attempt-events.ts";
 import { failurePrompts, safeFailureRaw } from "@ys/core/failure-context";
 import { query, type Options, type SDKResultMessage, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { AGENT_ROLES, acpAllowed, cleanModelSettings, failureDiagnostic, safeErrorText, trText, getRuntimeEnv, LocalizedError, modelFor, MISSING_MODEL_PREFIX, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
+import { AGENT_ROLES, acpAllowed, acpCommandLine, CODEX_BACKEND, cleanModelSettings, failureDiagnostic, safeErrorText, trText, getRuntimeEnv, LocalizedError, modelFor, MISSING_MODEL_PREFIX, msg, parseAcpChoice, parseOpenAiChoice, readRuntimeEnv, resolveBareChatModel, tierModel, type ModelSetting, type ModelSettings, type Msg, type Text } from "@ys/core";
 import { z } from "zod";
 import { AcpRpcError, AcpSession, AcpToolError, type AcpBlock } from "./acp.ts";
 import { runOpenAi } from "./openai.ts";
+import { CodexError, CodexSession } from "./codex-server.ts";
 import {
   AGENT_TIMEOUT_MS,
   AgentError,
@@ -317,12 +318,19 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
   call.signal?.addEventListener("abort", forwardAbort, { once: true });
   const timeoutMs = AGENT_TIMEOUT_MS();
   const timer = setTimeout(() => abort.abort(), timeoutMs);
-  let session: AcpSession | undefined;
+  let session: AcpSession | CodexSession | undefined;
+  // Hazır Codex tanımı, kurulu Codex CLI'ın uygulama sunucusuyla çalışır; izinli komut kuralı aynıdır.
+  const codex = backend.id === "codex" && acpCommandLine(backend) === acpCommandLine(CODEX_BACKEND) && acpAllowed(backend);
   try {
-    session = await AcpSession.open(backend, deps.acpSpawn, abort.signal);
-    if (call.images?.length && !session.info.images) throw new AgentError(msg("agent.acpNoImages", { agent: call.name, backend: backend.label }), 0, model, call.name);
-    const unverified = backend.models.some((m) => m.id === choice.model && m.unverified);
-    await session.configure(choice.model, call.effort, backend.custom.some((m) => m.id === choice.model) || unverified);
+    if (codex) {
+      session = await CodexSession.open(choice.model, call.effort, deps.codexSpawn, abort.signal);
+    } else {
+      const acpSession = await AcpSession.open(backend, deps.acpSpawn, abort.signal);
+      session = acpSession;
+      if (call.images?.length && !acpSession.info.images) throw new AgentError(msg("agent.acpNoImages", { agent: call.name, backend: backend.label }), 0, model, call.name);
+      const unverified = backend.models.some((m) => m.id === choice.model && m.unverified);
+      await acpSession.configure(choice.model, call.effort, backend.custom.some((m) => m.id === choice.model) || unverified);
+    }
     const schema = JSON.stringify(toOutputSchema(call.schema));
     const initialBlocks: AcpBlock[] = [
       { type: "text", text: `${call.system}\n\n${UNTRUSTED_DATA_RULES}` },
@@ -347,9 +355,21 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
     if (abort.signal.aborted) throw new AgentError(msg("agent.timeout", { agent: call.name, sec: timeoutMs / 1000 }), 0, model, call.name, true);
     if (e instanceof AgentError) throw e;
     if (e instanceof AcpToolError) throw new AgentError(msg("agent.acpTool", { agent: call.name, title: e.title }), 0, model, call.name);
+    if (e instanceof CodexError) {
+      throw new AgentError(
+        msg(`agent.codex.${e.reason}`, { agent: call.name, model: choice.model, code: e.code ?? e.reason }),
+        0,
+        model,
+        call.name,
+        e.transient,
+        { code: e.code ?? e.reason, httpStatus: e.httpStatus },
+      );
+    }
     if (e instanceof AcpRpcError) {
       throw new AgentError(
-        msg("agent.acpError", { agent: call.name, backend: backend.label, model: choice.model, detail: safeFailureRaw(e.message).slice(0, 600) }),
+        /model_not_found/.test(e.message)
+          ? msg("agent.acpUnsupported", { agent: call.name, backend: backend.label, model: choice.model })
+          : msg("agent.acpError", { agent: call.name, backend: backend.label, model: choice.model, detail: safeFailureRaw(e.message).slice(0, 600) }),
         0,
         model,
         call.name,
@@ -357,7 +377,7 @@ async function runAcp<T>(call: AgentCall<T>, model: string, choice: { backend: s
         { ...failureDiagnostic(e), code: String(e.code) },
       );
     }
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new AgentError(msg("agent.acpSpawn", { agent: call.name, command: backend.command }), 0, model, call.name);
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new AgentError(msg("agent.acpSpawn", { agent: call.name, command: codex ? "codex" : backend.command }), 0, model, call.name);
     throw e;
   } finally {
     clearTimeout(timer);
