@@ -405,6 +405,11 @@ describe("photo work API", () => {
     expect(body.card).toMatchObject({ status: "draft", approvedAt: expect.any(String) });
     expect(body.missing).toHaveLength(11);
     expect(body.missing.slice(0, 3)).toEqual(["right", "left", "back"]);
+    // Ekranda görülmeyen bir resim varsa onay reddedilir; görülenler tamamsa geçer.
+    const unseen = await identityCard.POST(post({ status: "ready", items: [ids[0]] }), params({ id: character.id }));
+    expect(unseen.status).toBe(409);
+    expect((await identityCard.POST(post({ status: "ready", items: ids }), params({ id: character.id }))).status).toBe(200);
+    expect((await identityCard.POST(post({ status: "ready", items: "x" }), params({ id: character.id }))).status).toBe(400);
 
     const drawing = await vectorDrawing.POST(post({ confirmed: true }), params({ id: character.id }));
     expect(drawing.status).toBe(202);

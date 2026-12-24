@@ -22,8 +22,9 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
   try {
-    const body = await readJson<{ status?: unknown }>(req);
-    if (body.status !== "ready") return apiError(req, msg("api.badJson"));
+    const body = await readJson<{ status?: unknown; items?: unknown }>(req);
+    const { items } = body;
+    if (body.status !== "ready" || (items !== undefined && !(Array.isArray(items) && items.every((item) => typeof item === "string")))) return apiError(req, msg("api.badJson"));
     const repository = new CharacterRepository(store());
     if (!await repository.readIdentityCard(id)) return apiError(req, msg("err.character.notFound", { id }), 404);
     // Onay, okunan baytların üstüne yazılır: çalışan iş (CLI, MCP, Stüdyo) ya da arada değişen kart onayı sessizce ezemez.
@@ -33,6 +34,10 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
       }
       // Set eksik olabilir; önden görünüm şarttır. Eksik listesi cevapta döner.
       if (!isCardUsable(card)) throw new LocalizedError(msg("err.card.notReady", { name: (await repository.get(id))?.name ?? id }));
+      // Onay görüleni kapsar: ekran gönderdiği resimleri adıyla yazar (ad vermeyen istemci eskisi gibi onaylar).
+      if (items && !cardSlotsOf(card).every((slot) => (items as string[]).includes(slot.itemId))) {
+        throw Object.assign(new LocalizedError(msg("err.character.cardMoved")), { ysHttpStatus: 409 });
+      }
       return approveCard(card, new Date().toISOString());
     });
     if (!saved) return apiError(req, msg("err.character.cardChanged"), 409);

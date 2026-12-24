@@ -154,6 +154,21 @@ describe("çizilmiş karakter: fotoğraf görünümü yalnız onayla", () => {
     expect(generate).toHaveBeenCalledTimes(2);
   });
 
+  it("sonucu bilinmeyen çizim işareti yalnız açık sürdürmede kalkar", async () => {
+    const s = store();
+    const project = await new ProjectRepo(s).create("P");
+    const repo = new ProjectRepo(s);
+    const character = await new CharacterRepository(s).create({ name: "Ada", description: "d" });
+    const work = await repo.createWork(project.id, "character", { characterId: character.id, slots: [] });
+    work.input.unknownDraws = { main: { jobId: "job-7", at: "2026-12-24T10:00:00.000Z" } };
+    await repo.saveWork(work);
+    // Başlatmayan hazırlık işarete dokunmaz; yalnız gerçek "Devam et" kaldırır.
+    await createOrResumeProjectWork(deps(s), project.id, { kind: "character", workId: work.id }, { startRun: false });
+    expect((await repo.getWork(project.id, work.id))!.input.unknownDraws).toBeTruthy();
+    await createOrResumeProjectWork(deps(s), project.id, { kind: "character", workId: work.id });
+    expect((await repo.getWork(project.id, work.id))!.input.unknownDraws).toBeUndefined();
+  });
+
   it("eski onaysız iş ekrandaki onayla stil kazanır ve hiçbir şey çizdirmez", async () => {
     const s = store();
     const id = await acceptedDrawing(s);

@@ -59,7 +59,7 @@ import { runStatusOf } from "./estimate.ts";
 import { FOOTAGE_TYPES, sniffFootage } from "./footage.ts";
 import { CHARACTER_BANK_ID, listLibraryCharacters, type LibraryCharacter } from "./library.ts";
 import { characterWorkRunning } from "./character-jobs.ts";
-import { applyCharacterWorkAction, isCharacterWorkAction, type CharacterWorkAction } from "./character-work.ts";
+import { applyCharacterWorkAction, isCharacterWorkAction, type CharacterWorkAction, type CharacterWorkActionResult } from "./character-work.ts";
 import { reopenGameAssetItems } from "./game-asset.ts";
 import { approvalFor } from "./cost-approval.ts";
 import { appendWorkActivity } from "./work-activity.ts";
@@ -912,6 +912,12 @@ async function createOrResumeProjectWorkUnlocked(
     }
   }
 
+  // "Devam et": sonucu bilinmeyen çizimi yeniden (ücretli) göndermek kullanıcının kararıdır; hata bunu yazar.
+  if (resumeId && work.kind === "character" && work.input.unknownDraws) {
+    delete work.input.unknownDraws;
+    await repo.saveWork(work);
+  }
+
   if (resumeId && redraws.length && work.waitingFor === "review") {
     await reopenGameAssetItems(deps.store, resolvedProjectId, work.id, redraws);
     work = (await repo.getWork(resolvedProjectId, work.id)) ?? work;
@@ -1116,9 +1122,12 @@ async function runCharacterWorkAction(
   deps: { store: AssetStore; getJob: (id: string) => CliJobView | undefined; startJob: (workId: string, label: string, args: string[]) => Promise<unknown> },
   current: WorkState,
   body: CharacterWorkAction,
-): Promise<{ work: WorkState; job?: unknown; slotId?: string }> {
+): Promise<Omit<CharacterWorkActionResult, "run"> & { job?: unknown }> {
   const characterId = String(current.input.characterId);
-  if (body.action === "accept-slot") return { work: (await applyCharacterWorkAction(deps.store, current, body)).work };
+  if (body.action === "accept-slot") {
+    const { run: _run, ...accepted } = await applyCharacterWorkAction(deps.store, current, body);
+    return accepted;
+  }
   const releaseStart = await lockOr409(deps.store, `character-${characterId}`, `characters/${characterId}/job-start.lock`);
   try {
     if (deps.getJob(current.id)?.status === "running") throw busyError();
@@ -1134,10 +1143,11 @@ async function runCharacterWorkAction(
     } finally {
       await releaseWork();
     }
-    if (!result.run) return { work: result.work, ...(result.slotId ? { slotId: result.slotId } : {}) };
+    const { run, ...applied } = result;
+    if (!run) return applied;
     try {
       const job = await deps.startJob(result.work.id, WORK_JOB_LABELS.character, ["character", "run", result.work.projectId, result.work.id]);
-      return { work: result.work, job };
+      return { ...applied, job };
     } catch (error) {
       // Eylem kayıtlı kalır: "Devam et" aynı yerden sürdürür.
       if (error instanceof Error) Object.assign(error, { ysHttpStatus: 409 });

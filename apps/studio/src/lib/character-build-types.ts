@@ -52,6 +52,8 @@ export interface CharacterBuild {
   photoConfirm: boolean;
   /** On iki sabit kutu ve özel görünümler. */
   boxes: LookBox[];
+  /** Karttaki, hiçbir kutuda gösterilmeyen resimler (eski kimlikli ifade/pozlar): onay bunları da adıyla gönderir. */
+  hiddenItems?: string[];
   candidates: { itemId: string; image: string }[];
   front?: { itemId: string; image: string };
   work?: BuildWork;
